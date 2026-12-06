@@ -8,11 +8,12 @@ export function projectWildsEcologyInstance(
   y: number,
   shape: readonly [number, number, number],
   arrivalClearRadius = 0,
-  anchorElevation?: number
+  anchorElevation?: number,
+  actorElevation?: number
 ) {
   const insideArrivalClearing = Math.hypot(item.x, item.z) < arrivalClearRadius;
   return {
-    position: [item.x - player.x, y + wildsTerrainRelativeElevation(item.x, item.z, player, { anchorElevation }), item.z - player.z] as [number, number, number],
+    position: [item.x - player.x, y + wildsTerrainRelativeElevation(item.x, item.z, player, { anchorElevation, actorElevation }), item.z - player.z] as [number, number, number],
     scale: insideArrivalClearing
       ? [0, 0, 0] as [number, number, number]
       : [...shape] as [number, number, number]

@@ -36,6 +36,7 @@ export function MortalArenaScene({ state, roster, opponent, qualityProfile, impa
           gl.outputColorSpace = THREE.SRGBColorSpace;
           gl.toneMapping = THREE.ACESFilmicToneMapping;
           gl.toneMappingExposure = 1.12;
+          gl.transmissionResolutionScale = .5;
           window.__MORTAL_ARENA_DIAGNOSTICS__ = {
             canvas: { cssWidth: size.width, cssHeight: size.height, dpr: qualityProfile.dpr },
             rules: "mortal-arena@1.0.0",

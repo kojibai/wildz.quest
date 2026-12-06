@@ -2,7 +2,7 @@
 
 import { projectWildsTreePart } from "./wilds-tree-structure";
 import { wildsTerrainSurfaceTint } from "./wilds-place-presentation";
-import { createWildsGroundTexture, hydrateWildsGroundTexture } from "./wilds-ground-texture";
+import { useWildsGroundTexture } from "./wilds-ground-texture";
 import { createWildsGrassGeometry } from "./wilds-botanical-geometry";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
 import { useWildsFoliageBreeze } from "./use-wilds-foliage-breeze";
@@ -80,7 +80,8 @@ function useInstances(
   siteRuntime?: WildsSiteRuntimeProjection,
   siteSpaceId = "wildz.space.outer.v1",
   motionKind?: "timber" | "stone",
-  reducedMotion = false
+  reducedMotion = false,
+  sampledGround?: readonly number[]
 ) {
   const baseMatrices = useRef<THREE.Matrix4[]>([]);
   const groundYs = useRef<number[]>([]);
@@ -103,8 +104,8 @@ function useInstances(
     items.forEach((item, index) => {
       const shaped = shape(item);
       const offsetY = Array.isArray(shaped) ? y : shaped.y;
-      const projected = projectWildsEcologyInstance(item, { x: player.x, z: player.z }, offsetY, Array.isArray(shaped) ? shaped : shaped.scale, clearRadius, terrainElevation);
-      if (siteRuntime) {
+      const projected = projectWildsEcologyInstance(item, player, offsetY, Array.isArray(shaped) ? shaped : shaped.scale, clearRadius, terrainElevation, sampledGround?.[index]);
+      if (siteRuntime && !sampledGround) {
         const baseWorldY = terrainElevation + projected.position[1] - offsetY;
         projected.position[1] = offsetY + wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, item.x, item.z, baseWorldY) - terrainElevation;
       }
@@ -119,7 +120,7 @@ function useInstances(
     });
     baseMatrices.current.length = motionKind ? items.length : 0;
     if (mesh.current) mesh.current.instanceMatrix.needsUpdate = true;
-  }, [clearRadius, items, mesh, motionKind, player.x, player.z, shape, siteRuntime, siteSpaceId, terrainElevation, y]);
+  }, [clearRadius, items, mesh, motionKind, player, sampledGround, shape, siteRuntime, siteSpaceId, terrainElevation, y]);
   useFrame(() => {
     if (!motionKind || !mesh.current) return;
     const priorActiveIndex = previousActiveIndex.current;
@@ -466,9 +467,12 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     next.computeBoundingSphere();
     return next;
   }, [centerX, centerZ, qualityProfile.tier, terrainRadius, terrainPads]);
-  const terrainMap = useMemo(() => createWildsGroundTexture(color), [color]);
-  useEffect(() => hydrateWildsGroundTexture(terrainMap, color), [terrainMap, color]);
-  useEffect(()=>()=>terrainMap.dispose(),[terrainMap]);
+  const terrainMap = useWildsGroundTexture();
+  const terrainTint = useMemo(() => {
+    const biome = new THREE.Color(color).convertLinearToSRGB();
+    biome.setRGB(.55 + biome.r * .45, .55 + biome.g * .45, .55 + biome.b * .45, THREE.SRGBColorSpace);
+    return biome.multiply(new THREE.Color("#d5efe0"));
+  }, [color]);
   useEffect(()=>()=>geometry.dispose(),[geometry]);
   return (
     <mesh
@@ -476,7 +480,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
       receiveShadow
       position={[(centerX - terrainRadius) * WILDS_TILE_SIZE - player.x, -terrainElevation - .04, (centerZ - terrainRadius) * WILDS_TILE_SIZE - player.z]}
     >
-      <meshStandardMaterial color="#d5efe0" emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
+      <meshStandardMaterial color={terrainTint} emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
     </mesh>
   );
 }
@@ -507,7 +511,7 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
   ];
   return <group name="world-physical-water" position={position}>
     <mesh geometry={shallowGeometry} name="world-shallow-water" receiveShadow>
-      <meshPhysicalMaterial color="#479a96" emissive="#153c40" emissiveIntensity={.08} metalness={.03} opacity={.96} roughness={.12} side={THREE.DoubleSide} transparent clearcoat={qualityProfile.tier === "low" ? .48 : .94} clearcoatRoughness={.14} depthWrite />
+      <meshPhysicalMaterial color="#479a96" emissive="#153c40" emissiveIntensity={.08} metalness={.03} opacity={.96} roughness={.12} side={THREE.DoubleSide} forceSinglePass transparent clearcoat={qualityProfile.tier === "low" ? .48 : .94} clearcoatRoughness={.14} depthWrite />
     </mesh>
     <mesh geometry={deepGeometry} name="world-deep-water" receiveShadow>
       <meshPhysicalMaterial color="#205569" emissive="#102f3d" emissiveIntensity={.08} metalness={.06} roughness={.08} side={THREE.DoubleSide} clearcoat={qualityProfile.tier === "low" ? .56 : 1} clearcoatRoughness={.1} depthWrite />
@@ -582,7 +586,7 @@ function EcologyInstances({
 }) {
   const readability = useWildsReadability();
   const rockTexture = useWildsRockTexture();
-  const barkTexture = useWildsNaturalTexture("bark"), leafTexture = useWildsNaturalTexture("leaf");
+  const barkTexture = useWildsNaturalTexture("bark"), leafTexture = useWildsNaturalTexture("canopy");
   const foliageBreeze = useWildsFoliageBreeze(player, readability.motionScale === 0, kaiUPulse);
   const organic = useMemo(() => ({
     grass: createWildsGrassGeometry(),
@@ -616,11 +620,15 @@ function EcologyInstances({
   const anchorX = Math.floor(player.x / WILDS_TILE_SIZE) * WILDS_TILE_SIZE;
   const anchorZ = Math.floor(player.z / WILDS_TILE_SIZE) * WILDS_TILE_SIZE;
   const instanceAnchor = useMemo(() => ({ x: anchorX, z: anchorZ }), [anchorX, anchorZ]);
+  // Trunk and crown batches share one physical ground sample per tree. This
+  // also keeps their work animation rooted on the same construction grade.
+  const treeGround = useMemo(() => trees.map(({ x, z }) => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
+    wildsTerrainRelativeElevation(x, z, instanceAnchor, { anchorElevation: 0 }))), [trees, siteRuntime, siteSpaceId, instanceAnchor]);
   const treeClearRadius = 13.6;
-  useInstances(trunks, trees, instanceAnchor, 0, 0.64, treeScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0);
-  useInstances(lowerCrowns, trees, instanceAnchor, 0, 1.65, crownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0);
-  useInstances(upperCrowns, trees, instanceAnchor, 0, 2.16, upperCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0);
-  useInstances(middleCrowns, trees, instanceAnchor, 0, 2.68, middleCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0);
+  useInstances(trunks, trees, instanceAnchor, 0, .64, treeScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
+  useInstances(lowerCrowns, trees, instanceAnchor, 0, 1.65, crownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
+  useInstances(upperCrowns, trees, instanceAnchor, 0, 2.16, upperCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
+  useInstances(middleCrowns, trees, instanceAnchor, 0, 2.68, middleCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
   useInstances(shrubMesh, bushes, instanceAnchor, 0, 0.23, shrubScale, 1.45, siteRuntime, siteSpaceId);
   useInstances(rockMesh, rocks, instanceAnchor, 0, 0.13, rockScale, 1.2, siteRuntime, siteSpaceId, "stone", readability.motionScale === 0);
   useInstances(flowerMesh, flowers, instanceAnchor, 0, 0.15, flowerScale, 0, siteRuntime, siteSpaceId);
@@ -632,16 +640,16 @@ function EcologyInstances({
         <meshStandardMaterial vertexColors map={barkTexture} color="#806449" roughness={0.94} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, trees.length]} geometry={organic.lower} name="ecology-lower" ref={lowerCrowns}>
-        <meshStandardMaterial side={THREE.DoubleSide} onBeforeCompile={foliageBreeze} vertexColors map={leafTexture} color={palette?.deep ?? "#246b46"} emissive="#123c27" emissiveIntensity={.05 + readability.darkness * .15} roughness={0.82} />
+        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze} vertexColors map={leafTexture} color={palette?.deep ?? "#246b46"} emissive="#123c27" emissiveIntensity={.05 + readability.darkness * .15} roughness={0.82} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, trees.length]} geometry={organic.upper} name="ecology-upper" ref={upperCrowns}>
-        <meshStandardMaterial side={THREE.DoubleSide} onBeforeCompile={foliageBreeze} vertexColors map={leafTexture} color={palette?.mid ?? "#3d9250"} emissive="#174c2d" emissiveIntensity={.05 + readability.darkness * .16} roughness={0.78} />
+        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze} vertexColors map={leafTexture} color={palette?.mid ?? "#3d9250"} emissive="#174c2d" emissiveIntensity={.05 + readability.darkness * .16} roughness={0.78} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, trees.length]} geometry={organic.crown} name="ecology-crown" ref={middleCrowns}>
-        <meshStandardMaterial side={THREE.DoubleSide} onBeforeCompile={foliageBreeze} vertexColors color={palette?.highlight ?? "#4f9f58"} emissive="#1b512d" emissiveIntensity={.04 + readability.darkness * .14} roughness={.8} />
+        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze} vertexColors map={leafTexture} color={palette?.highlight ?? "#4f9f58"} emissive="#1b512d" emissiveIntensity={.04 + readability.darkness * .14} roughness={.8} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, bushes.length]} geometry={organic.shrub} name="ecology-shrub" ref={shrubMesh}>
-        <meshStandardMaterial side={THREE.DoubleSide} onBeforeCompile={foliageBreeze} vertexColors color={palette?.highlight ?? "#3b8d49"} emissive="#174329" emissiveIntensity={.04 + readability.darkness * .12} roughness={0.88} />
+        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze} vertexColors map={leafTexture} color={palette?.highlight ?? "#3b8d49"} emissive="#174329" emissiveIntensity={.04 + readability.darkness * .12} roughness={0.88} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, rocks.length]} receiveShadow geometry={organic.stone} name="ecology-stone" ref={rockMesh}>
         <meshStandardMaterial vertexColors map={rockTexture} color="#92988b" roughness={0.98} />

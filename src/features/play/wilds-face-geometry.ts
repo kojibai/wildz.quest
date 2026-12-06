@@ -136,9 +136,10 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
 }
 
 /** Same program for every face; each actor updates only its blink uniform. */
-export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68) {
+export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, surfaceRelief = 0) {
   const blink = { value: 0 };
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness,
+    bumpMap: surfaceRelief ? map : null, bumpScale: surfaceRelief });
   material.onBeforeCompile = shader => {
     shader.uniforms.wildsFaceBlink = blink;
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
@@ -161,6 +162,14 @@ export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68) {
         diffuseColor *= mix(sampledDiffuseColor, vec4(1.0), vFaceUntextured);
         #endif`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.23, vFaceOcular);");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
+      #ifdef USE_BUMPMAP
+        vec3 skinNormal = normal;
+      #endif
+      #include <normal_fragment_maps>
+      #ifdef USE_BUMPMAP
+        normal = normalize(mix(normal, skinNormal, vFaceUntextured));
+      #endif`);
     shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 1.0 - vFaceUntextured;");
   };
   material.customProgramCacheKey = () => "wildz.face-lids.v2";

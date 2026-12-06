@@ -73,23 +73,80 @@ async function loadPackBadgeTexture(target: THREE.Texture) {
   finally { loaded?.dispose(); }
 }
 
+type ExplorerLimbShape = "sleeve" | "forearm" | "thigh" | "calf";
+const limbProfiles: Record<ExplorerLimbShape, readonly number[]> = {
+  sleeve: [.59, .96, 1, .94, .79, .76, .71],
+  forearm: [.78, .98, 1, .89, .75, .58, .53],
+  thigh: [.89, 1, .96, .87, .77, .72, .68],
+  calf: [.81, .87, 1, .96, .74, .62, .56]
+};
+const limbGeometries = new Map<ExplorerLimbShape, THREE.LatheGeometry>();
+
+function explorerLimbGeometry(shape: ExplorerLimbShape) {
+  const shared = limbGeometries.get(shape);
+  if (shared) return shared;
+  const profile = limbProfiles[shape];
+  const rings = [...profile].reverse().map((width, index) => new THREE.Vector2(width, -.5 + index / (profile.length - 1)));
+  rings.unshift(new THREE.Vector2(0, -.5));
+  rings.push(new THREE.Vector2(0, .5));
+  const geometry = new THREE.LatheGeometry(rings, 10);
+  geometry.scale(1, 1, .89);
+  limbGeometries.set(shape, geometry);
+  return geometry;
+}
+
+let hairGeometry: THREE.SphereGeometry | undefined;
+
+function ExplorerHair({ long, color, texture }: { long: boolean; color: string; texture: THREE.Texture }) {
+  let geometry = hairGeometry;
+  if (!geometry) {
+    geometry = new THREE.SphereGeometry(.225, 24, 12, 0, Math.PI * 2, 0, Math.PI * .55);
+    const positions = geometry.getAttribute("position"), uv = geometry.getAttribute("uv");
+    const colors = new Float32Array(positions.count * 3);
+    for (let index = 0; index < positions.count; index++) {
+      const x = positions.getX(index), y = positions.getY(index), z = positions.getZ(index);
+      const angle = Math.atan2(z, x);
+      const front = Math.max(0, -Math.sin(angle));
+      const edge = 1 - uv.getY(index);
+      const lock = Math.sin(angle * 9 + edge * 3) * .43 + Math.sin(angle * 17 - edge * 4) * .17;
+      const thickness = 1 + lock * .075 * edge;
+      const hairline = front * (.025 + .034 * Math.abs(Math.cos(angle))) + lock * .022;
+      positions.setXYZ(index, x * thickness + edge * edge * lock * .01, y + edge * edge * hairline, z * thickness);
+      const shade = .95 + lock * .25 - edge * .13;
+      colors.set([shade, shade, shade], index * 3);
+    }
+    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    hairGeometry = geometry;
+  }
+  return (
+    <mesh castShadow position={[0, .069, .025]} scale={long ? [1.1, .9, 1.08] : [1.09, .76, 1.07]}>
+      <primitive object={geometry} attach="geometry" />
+      <meshStandardMaterial vertexColors map={texture} color={color} roughness={.78} />
+    </mesh>
+  );
+}
+
 function LimbSegment({
   color,
   length,
   radius,
-  skin = false
+  shape
 }: {
   color: string;
   length: number;
   radius: number;
-  skin?: boolean;
+  shape: ExplorerLimbShape;
 }) {
-  const cloth = useWildsCharacterTexture("cloth");
+  const skin = shape === "forearm";
+  const cloth = useWildsCharacterTexture(skin ? null : "cloth");
   const grain = useWildsNaturalTexture("skin");
+  const surface = skin ? grain : cloth;
   return (
-    <mesh castShadow position={[0, -length / 2, 0]}>
-      <capsuleGeometry args={[radius, Math.max(0.04, length - radius * 2), 5, 9]} />
-      <meshStandardMaterial map={skin ? grain : cloth} color={color} roughness={0.82} />
+    <mesh castShadow position={[0, -length / 2, 0]} scale={[radius, length, radius]}>
+      <primitive object={explorerLimbGeometry(shape)} attach="geometry" />
+      <meshStandardMaterial map={surface} color={color} roughness={skin ? .66 : .84} />
     </mesh>
   );
 }
@@ -173,7 +230,7 @@ function ExplorerBackpack({
   return (
     <group name="trail-pack" position={[0, 0.24, 0.2]} ref={backpackRef} rotation={[0.03, 0, 0]}>
       <mesh castShadow geometry={shellGeometry}>
-        <meshStandardMaterial map={leather} color="#8a603d" emissive="#3c2518" emissiveIntensity={0.055} metalness={0.03} roughness={0.76} />
+        <meshStandardMaterial map={leather} bumpMap={leather} bumpScale={.012} color="#8a603d" emissive="#3c2518" emissiveIntensity={0.055} metalness={0.03} roughness={0.76} />
       </mesh>
       <mesh castShadow geometry={hardwareGeometry}>
         <meshStandardMaterial color="#c7a85a" metalness={0.66} roughness={0.3} />
@@ -273,7 +330,7 @@ export function WildsExplorer({
     breathClock.current.observedAt = performance.now();
   }, [kaiUPulse]);
   const tiredness = 1 - Math.max(0, Math.min(100, bodyReadiness)) / 100;
-  const proofRender = character ? projectWildzExplorerRender(character) : null;
+  const proofRender = useMemo(() => character ? projectWildzExplorerRender(character) : null, [character]);
   const renderStyle = proofRender?.style ?? style;
   const appearance = proofRender?.appearance ?? {
     skin: palette.skin,
@@ -292,7 +349,7 @@ export function WildsExplorer({
   const clothTexture=useWildsCharacterTexture("cloth");
   const skinTexture=useWildsNaturalTexture("skin"),hairTexture=useWildsNaturalTexture("bark");
   const faceGeometry=useMemo(()=>createWildsExplorerFace(anatomy,appearance.skin,appearance.hair,remote),[anatomy,appearance.skin,appearance.hair,remote]);
-  const faceSurface=useMemo(()=>createWildsFaceMaterial(skinTexture),[skinTexture]);
+  const faceSurface=useMemo(()=>createWildsFaceMaterial(skinTexture, .64, remote ? 0 : .0025),[skinTexture,remote]);
   const blinkProfile=useMemo(()=>projectWildsBlinkProfile(anatomy.fingerprint,anatomy.detail.blinkMs),[anatomy]);
   const torsoGeometry=useMemo(()=>createWildsExplorerTorso(anatomy),[anatomy]);
   const handGeometry=useMemo(()=>({
@@ -315,6 +372,8 @@ export function WildsExplorer({
   const leftWrist = useRef<THREE.Mesh>(null), rightWrist = useRef<THREE.Mesh>(null);
   const leftKnee = useRef<THREE.Group>(null);
   const rightKnee = useRef<THREE.Group>(null);
+  const leftShin = useRef<THREE.Group>(null);
+  const rightShin = useRef<THREE.Group>(null);
   const satchel = useRef<THREE.Group>(null);
   const scarf = useRef<THREE.Mesh>(null);
   const aerialHarness = useRef<THREE.Group>(null);
@@ -338,9 +397,10 @@ export function WildsExplorer({
 
   useFrame((_, delta) => {
     if (!root.current) return;
-    const elapsed = performance.now() / 1_000;
-    faceSurface.blink.value = sampleWildsBlink(blinkProfile, elapsed * 1000, sleeping, readability.motionScale);
-    const moving = performance.now() < movingUntil.current;
+    const now = performance.now();
+    const elapsed = now / 1_000;
+    faceSurface.blink.value = sampleWildsBlink(blinkProfile, now, sleeping, readability.motionScale);
+    const moving = now < movingUntil.current;
     const aerialMode = aerialStateRef?.current.mode ?? "ground";
     const jumping = verticalTraversalRef?.current.jumpVelocity !== undefined;
     const grounded = !sleeping && !jumping && locomotion === "ground" && aerialMode === "ground";
@@ -349,12 +409,12 @@ export function WildsExplorer({
     const swimStroke = locomotion === "swim" ? Math.sin(elapsed * 3.8) * readability.motionScale : 0;
     const airborne = aerialMode !== "ground";
     const equipmentControl=equipmentControlsRef?.current;
-    const aiming=!sleeping&&!!heldCreationEquipment&&Boolean(equipmentControl&&(equipmentControl.aiming||performance.now()-equipmentControl.shotAt<180)||equipmentControl?.drawingAt!==null&&equipmentControl?.drawingAt!==undefined);
+    const aiming=!sleeping&&!!heldCreationEquipment&&Boolean(equipmentControl&&(equipmentControl.aiming||now-equipmentControl.shotAt<180)||equipmentControl?.drawingAt!==null&&equipmentControl?.drawingAt!==undefined);
     if(aiming&&equipmentControl){facing.current=Math.atan2(-equipmentControl.aimDirection.x,-equipmentControl.aimDirection.z);if(facingRef)facingRef.current=facing.current;}
     const leftAction = handActionsRef?.current.left ?? null, rightAction = handActionsRef?.current.right ?? null;
-    const leftPose = sampleWildsHandPose(sleeping ? null : leftAction, elapsed * 1000), rightPose = sampleWildsHandPose(sleeping ? null : rightAction, elapsed * 1000);
+    const leftPose = sampleWildsHandPose(sleeping ? null : leftAction, now), rightPose = sampleWildsHandPose(sleeping ? null : rightAction, now);
     const verticalVelocity = aerialStateRef?.current.verticalVelocity ?? 0;
-    const breath = (playerBodyBreathExpansion(breathClock.current.kaiUPulse, Math.max(0, performance.now() - breathClock.current.observedAt)) - .5) * .036 * (1 + tiredness * .5) * readability.motionScale;
+    const breath = (playerBodyBreathExpansion(breathClock.current.kaiUPulse, Math.max(0, now - breathClock.current.observedAt)) - .5) * .036 * (1 + tiredness * .5) * readability.motionScale;
     const bodyPitch = sleepPose ? sleepPose.pitch : locomotion === "swim"
       ? moving ? -1.42 : -0.78
       : airborne
@@ -366,7 +426,7 @@ export function WildsExplorer({
     writeWildsExplorerOrientation(root.current.rotation, sleepPose?.heading ?? facing.current, nextPitch, remote ? 0.11 : 1);
     root.current.position.x = sleepPose?.position[0] ?? 0;
     root.current.position.z = sleepPose?.position[2] ?? 0;
-    root.current.position.y = sleepPose ? sleepPose.position[1] + breath * .15 : grounded && moving ? Math.abs(Math.sin(elapsed * 11.5)) * 0.026 * readability.motionScale : 0;
+    root.current.position.y = sleepPose ? sleepPose.position[1] + breath * .15 : Math.abs(stride) * .026;
     if (hips.current) {
       hips.current.rotation.y = grounded ? stride * 0.08 : 0;
       hips.current.position.y = 0.72 + footPlant * 0.012;
@@ -393,6 +453,11 @@ export function WildsExplorer({
       if(leftKnee.current)leftKnee.current.rotation.x=.3;
       if(rightKnee.current)rightKnee.current.rotation.x=.3;
     }
+    // Flex the knee independently of the hip while keeping the same joint
+    // pivots, travel coordinate and contact height used by the base rig.
+    const kneeTuck = sleeping ? 0 : jumping ? -.42 : airborne ? -.28 : 0;
+    if (leftShin.current) leftShin.current.rotation.x = kneeTuck - (grounded ? Math.max(0, stride) * .53 : Math.max(0, swimStroke) * .22);
+    if (rightShin.current) rightShin.current.rotation.x = kneeTuck - (grounded ? Math.max(0, -stride) * .53 : Math.max(0, -swimStroke) * .22);
     if (!sleeping) {
       if(leftShoulder.current)leftShoulder.current.rotation.x=THREE.MathUtils.lerp(leftShoulder.current.rotation.x,leftPose.shoulderX,leftPose.weight);
       if(rightShoulder.current)rightShoulder.current.rotation.x=THREE.MathUtils.lerp(rightShoulder.current.rotation.x,rightPose.shoulderX,rightPose.weight);
@@ -403,11 +468,11 @@ export function WildsExplorer({
       // Bring the real hands into a narrow portrait eye view, without a second rig.
       if(leftShoulder.current)leftShoulder.current.position.x=firstPerson?-.12:-.25;
       if(rightShoulder.current)rightShoulder.current.position.x=firstPerson?.12:.25;
-      const recoil=equipmentControl?Math.max(0,1-(performance.now()-equipmentControl.shotAt)/160)*.15:0;
+      const recoil=equipmentControl?Math.max(0,1-(now-equipmentControl.shotAt)/160)*.15:0;
       if(leftShoulder.current)leftShoulder.current.rotation.x=Math.PI/2+.12+Math.asin(Math.max(-1,Math.min(1,equipmentControl?.aimDirection.y??0)))-recoil;
       if(rightShoulder.current)rightShoulder.current.rotation.x=Math.PI/2+.12+Math.asin(Math.max(-1,Math.min(1,equipmentControl?.aimDirection.y??0)))-recoil;
       if(leftElbow.current)leftElbow.current.rotation.x=-.12;
-      if(rightElbow.current)rightElbow.current.rotation.x=-.12-(equipmentControl?.drawingAt!==null&&equipmentControl?.drawingAt!==undefined?Math.min(1,(performance.now()-equipmentControl.drawingAt)/700)*.4:0);
+      if(rightElbow.current)rightElbow.current.rotation.x=-.12-(equipmentControl?.drawingAt!==null&&equipmentControl?.drawingAt!==undefined?Math.min(1,(now-equipmentControl.drawingAt)/700)*.4:0);
     }else{if(leftShoulder.current)leftShoulder.current.position.x=-.25;if(rightShoulder.current)rightShoulder.current.position.x=.25;}
     // Preserve inward palms at rest; each active wrist turns independently.
     if(leftWrist.current)leftWrist.current.rotation.y=aiming&&heldCreationEquipment?.hand==='left'?0:Math.PI/2-leftPose.wristY;
@@ -436,14 +501,14 @@ export function WildsExplorer({
           <capsuleGeometry args={[0.18, 0.2, 6, 12]} />
           <meshStandardMaterial map={clothTexture} color={appearance.outfitSecondary} emissive={appearance.outfitSecondary} emissiveIntensity={readability.actorEmissive * 0.6} roughness={appearance.materialRoughness} />
         </mesh>
-        <Leg boots={appearance.outfitSecondary} side={-1} knee={leftKnee} trousers={appearance.outfitSecondary} />
-        <Leg boots={appearance.outfitSecondary} side={1} knee={rightKnee} trousers={appearance.outfitSecondary} />
+        <Leg boots={appearance.outfitSecondary} side={-1} knee={leftKnee} shin={leftShin} trousers={appearance.outfitSecondary} />
+        <Leg boots={appearance.outfitSecondary} side={1} knee={rightKnee} shin={rightShin} trousers={appearance.outfitSecondary} />
       </group>
 
       <group name="spine" position={[0, 0.92, 0]} ref={spine}>
         <mesh castShadow position={[0, 0.2, 0]} scale={[outfitWidth * (renderStyle === "female" ? 0.86 : 1), 1, renderStyle === "female" ? 0.72 : 0.76]}>
           <primitive object={torsoGeometry} attach="geometry" />
-          <meshStandardMaterial map={clothTexture} color={appearance.outfitPrimary} emissive={appearance.outfitPrimary} emissiveIntensity={readability.actorEmissive} roughness={appearance.materialRoughness} />
+          <meshStandardMaterial map={clothTexture} bumpMap={remote ? null : clothTexture} bumpScale={.009} color={appearance.outfitPrimary} emissive={appearance.outfitPrimary} emissiveIntensity={readability.actorEmissive} roughness={appearance.materialRoughness} />
         </mesh>
         {remote ? <mesh castShadow position={[0, 0.24, 0.2]} scale={[0.78, 0.88, 0.52]}>
           <boxGeometry args={[0.42, 0.45, 0.22]} />
@@ -469,10 +534,7 @@ export function WildsExplorer({
         <mesh castShadow geometry={faceGeometry} name="identity-bound-face">
           <primitive attach="material" object={faceSurface.material}/>
         </mesh>
-        <mesh castShadow position={[0, 0.075, 0.025]} scale={renderStyle === "female" ? [1.1, 0.9, 1.08] : [1.09, 0.76, 1.07]}>
-          <sphereGeometry args={[0.225, 16, 12, 0, Math.PI*2, 0, Math.PI*.53]} />
-          <meshStandardMaterial map={hairTexture} color={appearance.hair} roughness={0.88} />
-        </mesh>
+        <ExplorerHair long={hairLength > 1} color={appearance.hair} texture={hairTexture} />
         <mesh
           castShadow
           name="rearHair"
@@ -518,9 +580,9 @@ function Arm({
 }) {
   return (
     <group name={side < 0 ? "leftShoulder" : "rightShoulder"} position={[side * 0.25, 0.43, 0]} ref={shoulder}>
-      <LimbSegment color={sleeve} length={0.35} radius={0.09} />
+      <LimbSegment shape="sleeve" color={sleeve} length={0.35} radius={0.09} />
       <group name={side < 0 ? "leftElbow" : "rightElbow"} position={[0, -0.29, 0]} ref={elbow}>
-        <LimbSegment skin color={skin} length={0.32} radius={0.068} />
+        <LimbSegment shape="forearm" color={skin} length={0.32} radius={0.068} />
         <mesh ref={wrist} castShadow name={side < 0 ? "leftHand" : "rightHand"} position={[0, -0.3, 0]} rotation={[0, -side * Math.PI / 2, 0]} geometry={handGeometry} material={handMaterial} />
         {equipment?<group position={[0,-.3,0]}><WildsHeldCreationEquipmentMesh equipment={equipment}/></group>:null}
       </group>
@@ -528,16 +590,39 @@ function Arm({
   );
 }
 
-function Leg({ boots, side, knee, trousers }: { boots: string; side: -1 | 1; knee: React.RefObject<THREE.Group | null>; trousers: string }) {
+let bootGeometry: THREE.SphereGeometry | undefined;
+
+function wildsExplorerBootGeometry() {
+  if (bootGeometry) return bootGeometry;
+  const boot = new THREE.SphereGeometry(1, 12, 8);
+  const positions = boot.getAttribute("position");
+  const colors = new Float32Array(positions.count * 3);
+  for (let index = 0; index < positions.count; index++) {
+    const x = positions.getX(index), y = positions.getY(index), z = positions.getZ(index);
+    const toe = -z;
+    const sole = THREE.MathUtils.smoothstep(-y, .34, .68);
+    const instep = Math.max(0, y) * (1 - THREE.MathUtils.smoothstep(toe, 0, .8));
+    positions.setXYZ(index, x * (1 + .12 * toe), Math.max(-.61, y * .65 + instep * .36), z);
+    const shade = 1 - sole * .42 - THREE.MathUtils.smoothstep(toe, .51, .87) * .13;
+    colors.set([shade, shade, shade], index * 3);
+  }
+  boot.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  boot.computeVertexNormals();
+  boot.computeBoundingSphere();
+  bootGeometry = boot;
+  return boot;
+}
+
+function Leg({ boots, side, knee, shin, trousers }: { boots: string; side: -1 | 1; knee: React.RefObject<THREE.Group | null>; shin: React.RefObject<THREE.Group | null>; trousers: string }) {
   const leather = useWildsCharacterTexture("leather");
   return (
     <group name={side < 0 ? "leftKnee" : "rightKnee"} position={[side * 0.12, -0.06, 0]} ref={knee}>
-      <LimbSegment color={trousers} length={0.39} radius={0.095} />
-      <group position={[0, -0.32, 0]}>
-        <LimbSegment color={trousers} length={0.35} radius={0.078} />
+      <LimbSegment shape="thigh" color={trousers} length={0.39} radius={0.095} />
+      <group name={side < 0 ? "leftShin" : "rightShin"} position={[0, -0.32, 0]} ref={shin}>
+        <LimbSegment shape="calf" color={trousers} length={0.35} radius={0.078} />
         <mesh castShadow position={[0, -0.34, -0.055]} scale={[.09,.07,.17]}>
-          <sphereGeometry args={[1,12,8]} />
-          <meshStandardMaterial map={leather} color={boots} roughness={0.9} />
+          <primitive object={wildsExplorerBootGeometry()} attach="geometry" />
+          <meshStandardMaterial vertexColors map={leather} color={boots} roughness={.83} />
         </mesh>
       </group>
     </group>

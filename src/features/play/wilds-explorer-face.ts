@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type {WildsExplorerAnatomy} from "./wilds-explorer-anatomy";
-import { WildsFaceGeometryBuilder, addWildsFaceEye } from "./wilds-face-geometry";
+import { WildsFaceGeometryBuilder, addWildsFaceEye, radialPatch } from "./wilds-face-geometry";
 
 /** Match the authored skull surface so identity-dependent lips never sink into it. */
 export function wildsExplorerFaceFrontDepth(anatomy: WildsExplorerAnatomy, x: number, y: number) {
@@ -19,6 +19,11 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
   const add = builder.add.bind(builder);
   const detail = anatomy.detail;
   const skinTint = new THREE.Color(skin), warmTint = new THREE.Color("#a86959");
+  const noseRelief = (x: number, y: number) => {
+    const bridge = Math.exp(-((x / (anatomy.noseWidth * detail.noseBridge * .58)) ** 2) - (((y - .006) / .053) ** 2));
+    const tip = Math.exp(-((x / (anatomy.noseWidth * .83)) ** 2) - (((y + .037) / .027) ** 2));
+    return anatomy.noseLength * (bridge * .47 + tip * detail.noseTip * .72);
+  };
   const head=new THREE.SphereGeometry(.225,remote?16:24,remote?12:20),positions=head.getAttribute("position");
   for(let i=0;i<positions.count;i++){
     const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i),jaw=THREE.MathUtils.smoothstep(-y,0,.225);
@@ -30,8 +35,16 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
   head.computeVertexNormals();
   add(head,(x,y,z)=>{
     const cheeks = z < -.08 ? Math.exp(-Math.pow((Math.abs(x)-.11)/.055,2)-Math.pow((y+.045)/.065,2)) : 0;
-    return skinTint.clone().lerp(warmTint,cheeks*.14).multiplyScalar(1+Math.sin(x*75+y*59)*detail.skinVariation);
+    const jawShade = THREE.MathUtils.smoothstep(-y, .08, .23) * .12;
+    return skinTint.clone().lerp(warmTint,cheeks*.2).multiplyScalar(1 - jawShade + Math.sin(x*75+y*59)*detail.skinVariation);
   });
+  const nose = radialPatch([0, .26, .47, .68, .84, 1], remote ? 10 : 15, (radius, angle) => {
+    const x = Math.cos(angle) * anatomy.noseWidth * 1.75 * radius;
+    const y = -.011 + Math.sin(angle) * .09 * radius;
+    const blend = 1 - THREE.MathUtils.smoothstep(radius, .65, 1);
+    return [x, y, wildsExplorerFaceFrontDepth(anatomy, x, y) - noseRelief(x, y) * blend + .005 * (1 - blend)];
+  }, -1);
+  add(nose, (_x, y) => skinTint.clone().lerp(warmTint, .17 * Math.exp(-(((y + .037) / .03) ** 2))));
   const lip=new THREE.Color(skin).lerp(new THREE.Color("#9f4e4a"),.28).getStyle();
   for(const side of [-1,1]) {
     const eyeY = .018 + side * detail.asymmetry;
@@ -39,10 +52,11 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
     addWildsFaceEye(builder, {center:[side*anatomy.eyeSpacing,eyeY,-.205],width:anatomy.eyeSize,height:anatomy.eyeSize*detail.eyeHeight,depth:-.012,tilt:side*detail.eyeTilt,skin,iris:anatomy.iris,seed:detail.irisSeed+side*.07,segments:remote?12:16,lidFold:remote?undefined:detail.lidFold});
     const brow=new THREE.CatmullRomCurve3([new THREE.Vector3(side*(anatomy.eyeSpacing-.032),.062,-.188),new THREE.Vector3(side*anatomy.eyeSpacing,.071+anatomy.browTilt*.04,-.201),new THREE.Vector3(side*(anatomy.eyeSpacing+.035),.06,-.18)]);
     add(new THREE.TubeGeometry(brow,6,.006,3,false),hair,[0,0,0]);
-    add(new THREE.SphereGeometry(.006,6,4),"#573a30",[side*anatomy.noseWidth*.62,-.047,-.214-anatomy.noseLength*.35],[1,.4,.5]);
+    const nostrilX = side * anatomy.noseWidth * .57;
+    const nostrilY = -.05;
+    const nostrilZ = wildsExplorerFaceFrontDepth(anatomy, nostrilX, nostrilY) - noseRelief(nostrilX, nostrilY);
+    add(new THREE.SphereGeometry(.006,6,4), skinTint.clone().multiplyScalar(.29).getStyle(), [nostrilX, nostrilY, nostrilZ], [1, .42, .35]);
   }
-  add(new THREE.SphereGeometry(1,10,8),skin,[0,-.006,-.2],[anatomy.noseWidth*.55*detail.noseBridge,.054,anatomy.noseLength*.8]);
-  add(new THREE.SphereGeometry(1,10,6),skin,[0,-.04,-.213],[anatomy.noseWidth,.02,anatomy.noseLength*.67*detail.noseTip]);
   const lipPoint = (x: number, y: number, relief: number) => new THREE.Vector3(x, y, wildsExplorerFaceFrontDepth(anatomy, x, y) - relief);
   const w = anatomy.mouthWidth;
   const upperLip = new THREE.CatmullRomCurve3([

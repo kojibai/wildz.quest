@@ -43,10 +43,12 @@ async function loadCharacterTexture(role: WildsCharacterSurface, target: THREE.T
 }
 
 /** Four bounded, shared, mapped assets. Loading never suspends the world. */
-export function useWildsCharacterTexture(role: WildsCharacterSurface) {
-  const texture = characterTexture(role);
+export function useWildsCharacterTexture(role: WildsCharacterSurface): THREE.Texture;
+export function useWildsCharacterTexture(role: WildsCharacterSurface | null): THREE.Texture | null;
+export function useWildsCharacterTexture(role: WildsCharacterSurface | null) {
+  const texture = role ? characterTexture(role) : null;
   useEffect(() => {
-    if (!requests.has(role)) requests.set(role, loadCharacterTexture(role, texture));
+    if (role && texture && !requests.has(role)) requests.set(role, loadCharacterTexture(role, texture));
   }, [role, texture]);
   return texture;
 }

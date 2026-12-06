@@ -320,6 +320,9 @@ export function WildsWorldCanvas({
           gl.outputColorSpace = THREE.SRGBColorSpace;
           gl.toneMapping = THREE.ACESFilmicToneMapping;
           gl.toneMappingExposure = 1.08;
+          // Refraction is already roughened by the material. Keep its scene
+          // copy at quarter pixel area while the visible draw stays native.
+          gl.transmissionResolutionScale = .5;
           if (WILDS_DIAGNOSTICS_ENABLED) publishWildsDiagnostics(gl, size, state, qualityProfile);
           onWorldInitialized?.();
         }}
@@ -536,9 +539,12 @@ function WildsScene({
     const bed = resolveWildsConstructionFunction(livingWorld, marker.componentId, "bed");
     return bed && bed.head === marker.componentHead && marker.spaceId === siteSpace.spaceId && canSleepInWildsBed(bed, state.player, siteSpace) ? bed : null;
   }, [livingWorld, state.playerBedRest, state.playerBreaths?.mode, state.player, siteSpace, swimming]);
-  const outdoorFloorY = useMemo(() => siteSpace.spaceId === "wildz.space.outer.v1"
-    ? Math.max(wildsTerrainElevation(state.player.x, state.player.z), wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, state.player.x, state.player.z, wildsTerrainElevation(state.player.x, state.player.z)))
-    : siteSpace.position.y, [siteRuntime, siteSpace.spaceId, siteSpace.position.y, state.player.x, state.player.z]);
+  const outdoorFloorY = useMemo(() => {
+    if (siteSpace.spaceId !== "wildz.space.outer.v1") return siteSpace.position.y;
+    const { x, z } = state.player;
+    const terrainY = wildsTerrainElevation(x, z);
+    return Math.max(terrainY, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, terrainY));
+  }, [siteRuntime, siteSpace.spaceId, siteSpace.position.y, state.player]);
   // Restored/stale floor coordinates cannot place the outdoor terrain above feet.
   // Retain elevated construction supports and the separate interior coordinate.
   const activeFloorY = Math.max(siteSpace.position.y, outdoorFloorY);

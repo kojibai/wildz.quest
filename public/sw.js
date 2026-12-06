@@ -53,6 +53,7 @@ function isImmutableShellAsset(pathname) {
     || pathname.startsWith("/_next/static/")
     || pathname.startsWith("/brand/")
     || pathname.startsWith("/icons/")
+    || pathname === "/textures/wilds-forest-loam.webp"
     || /^\/materials\/creation\/(?:wood|stone)-(?:diff|normal|rough)-(?:256|512)\.webp$/.test(pathname);
 }
 

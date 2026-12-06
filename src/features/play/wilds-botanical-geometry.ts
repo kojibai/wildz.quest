@@ -12,7 +12,8 @@ export function createWildsLeafCluster(triangles: 144 | 80): THREE.BufferGeometr
     positions.push(corePosition.getX(index), y, corePosition.getZ(index));
     const shade = .77 + (y + .58) * .14;
     colors.push(shade, shade, shade * .83);
-    uvs.push(coreUv.getX(index), coreUv.getY(index));
+    // The middle of the leaf atlas is opaque and also supplies core grain.
+    uvs.push(.48 + coreUv.getX(index) * .04, coreUv.getY(index));
   }
   const count = (triangles - corePosition.count / 3) / 2;
   core.dispose();

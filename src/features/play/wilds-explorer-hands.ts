@@ -11,6 +11,8 @@ export function createWildsExplorerHand(anatomy: WildsExplorerAnatomy, skin: str
   const positions: number[] = [], colors: number[] = [], indices: number[] = [];
   const skinColor = new THREE.Color(skin), nailColor = skinColor.clone().lerp(new THREE.Color("#e8cfc3"), .55);
   const jointColor = skinColor.clone().lerp(new THREE.Color("#925748"), .13);
+  const warmPalm = skinColor.clone().lerp(new THREE.Color("#c79077"), .21);
+  const tint = new THREE.Color();
   const digits: { name: string; base: Point; tip: Point }[] = [];
   function vertex(point: THREE.Vector3, tint: THREE.Color) {
     const index = positions.length / 3;
@@ -21,7 +23,7 @@ export function createWildsExplorerHand(anatomy: WildsExplorerAnatomy, skin: str
   function triangle(a: number, b: number, c: number) {
     indices.push(a, side === 1 ? b : c, side === 1 ? c : b);
   }
-  function tube(points: Point[], radii: readonly number[], segments: number, depthRatio = 1) {
+  function tube(points: Point[], radii: readonly number[], segments: number, depthRatio: number, palm = false) {
     const first = positions.length / 3;
     for (let ring = 0; ring < points.length; ring++) {
       const point = new THREE.Vector3(...points[ring]);
@@ -31,8 +33,12 @@ export function createWildsExplorerHand(anatomy: WildsExplorerAnatomy, skin: str
       const v = tangent.clone().cross(u).normalize();
       for (let segment = 0; segment < segments; segment++) {
         const angle = segment / segments * Math.PI * 2;
-        vertex(point.clone().addScaledVector(u, Math.cos(angle) * radii[ring])
-          .addScaledVector(v, Math.sin(angle) * radii[ring] * depthRatio), ring === 2 ? jointColor : skinColor);
+        const across = Math.cos(angle), around = Math.sin(angle);
+        const palmSide = Math.max(0, -around);
+        const palmPad = palm && ring > 1 ? 1 + palmSide * .28 * (.4 + Math.abs(across)) : 1;
+        tint.copy(ring === 2 ? jointColor : skinColor).lerp(warmPalm, palmSide * (palm ? .8 : .24));
+        vertex(point.clone().addScaledVector(u, across * radii[ring])
+          .addScaledVector(v, around * radii[ring] * depthRatio * palmPad), tint);
       }
     }
     for (let ring = 0; ring < points.length - 1; ring++) for (let segment = 0; segment < segments; segment++) {
@@ -71,7 +77,7 @@ export function createWildsExplorerHand(anatomy: WildsExplorerAnatomy, skin: str
   const palmRadii = [.031, .035, .052, .055, .048, .031].map(radius => radius * width);
   const palmPoints = remote ? palm.filter((_, index) => index !== 1) : palm;
   const selectedPalmRadii = remote ? palmRadii.filter((_, index) => index !== 1) : palmRadii;
-  tube(palmPoints, selectedPalmRadii, remote ? 6 : 8, .46);
+  tube(palmPoints, selectedPalmRadii, remote ? 6 : 8, .46, true);
   const fingers = [
     { name: "index", x: -.034, y: -.054, length: .092, radius: .011 },
     { name: "middle", x: -.011, y: -.062, length: .102, radius: .0115 },

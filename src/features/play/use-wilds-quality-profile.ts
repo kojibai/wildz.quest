@@ -10,9 +10,16 @@ import {
 } from "./wilds-quality-governor";
 import {
   selectWildsQualityProfile,
+  wildsDisplayDpr,
   wildsQualityProfileForTier,
   type WildsQualityProfile
 } from "./wilds-quality-profile";
+
+function displayDpr(tier: WildsQualityProfile["tier"]) {
+  const profile = wildsQualityProfileForTier(tier, false);
+  return typeof window === "undefined" ? profile.dpr
+    : wildsDisplayDpr(profile, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
+}
 
 function deviceProfile(reducedMotion: boolean) {
   if (typeof window === "undefined") return selectWildsQualityProfile({ width: 390, reducedMotion });
@@ -47,6 +54,7 @@ export function useWildsQualityProfile(): {
   const governorRef = useRef<WildsQualityGovernorState | null>(null);
   if (!governorRef.current) governorRef.current = createWildsQualityGovernor(initial.baseTier, initial.tier);
   const [tier, setTier] = useState(initial.tier);
+  const [dpr, setDpr] = useState(() => displayDpr(initial.tier));
 
   useEffect(() => {
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -60,6 +68,7 @@ export function useWildsQualityProfile(): {
         setReducedMotion(reduced);
         governorRef.current = createWildsQualityGovernor(base.tier, learnedTier);
         setTier(learnedTier);
+        setDpr(displayDpr(learnedTier));
       });
     };
     window.addEventListener("resize", recompute);
@@ -86,9 +95,10 @@ export function useWildsQualityProfile(): {
     if (current.tier !== previousTier) {
       writeWildsLearnedQualityTier(qualityStorage(), current.tier);
       setTier(current.tier);
+      setDpr(displayDpr(current.tier));
     }
   }, []);
 
-  const profile = useMemo(() => wildsQualityProfileForTier(tier, reducedMotion), [reducedMotion, tier]);
+  const profile = useMemo(() => ({ ...wildsQualityProfileForTier(tier, reducedMotion), dpr }), [dpr, reducedMotion, tier]);
   return { profile, reportFrameSample, reducedMotion };
 }

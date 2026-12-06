@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { selectWildsQualityProfile, wildsDisplayDpr, wildsQualityProfileForTier } from "../src/features/play/wilds-quality-profile";
 import {
   createWildsQualityGovernor,
   readWildsLearnedQualityTier,
@@ -77,6 +78,16 @@ describe("Wilds runtime quality governor", () => {
 });
 
 describe("Wilds adaptive quality integration", () => {
+  it("supports native 4K on HiDPI desktops and bounds the color buffer on larger displays", () => {
+    const high = selectWildsQualityProfile({ width: 1920, hardwareConcurrency: 10, reducedMotion: false });
+    assert.equal(high.tier, "high");
+    assert.equal(wildsDisplayDpr(high, 1920, 1080, 2), 2);
+    assert.equal(wildsDisplayDpr(high, 3840, 2160, 1), 1);
+    assert.equal(wildsDisplayDpr(high, 7680, 4320, 2), .5);
+    assert.equal(wildsDisplayDpr(high, 1920, 1080, 1), 1);
+    assert.equal(wildsDisplayDpr(wildsQualityProfileForTier("medium", false), 1920, 1080, 2), 1.25);
+    assert.equal(wildsDisplayDpr(wildsQualityProfileForTier("low", true), 390, 844, 3), 1);
+  });
   it("samples both world and arena render clocks through one responsive hook", () => {
     const hook = readFileSync("src/features/play/use-wilds-quality-profile.ts", "utf8");
     const world = readFileSync("src/features/play/WildsWorldCanvas.tsx", "utf8");

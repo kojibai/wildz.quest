@@ -3,7 +3,7 @@ export type WildsQualityTier = "low" | "medium" | "high";
 export type WildsQualityProfile = {
   tier: WildsQualityTier;
   reducedMotion: boolean;
-  dpr: 1 | 1.25 | 1.5;
+  dpr: number;
   shadowMapSize: 512 | 1024;
   foliage: number;
   particles: number;
@@ -34,13 +34,21 @@ export function selectWildsQualityProfile(input: {
   reducedMotion: boolean;
 }): WildsQualityProfile {
   const cores = input.hardwareConcurrency ?? 4;
-  const memory = input.deviceMemory ?? 4;
+  const memory = input.deviceMemory ?? (cores >= 8 ? 8 : 4);
   const tier: WildsQualityTier = input.width <= 380 || cores <= 2 || memory <= 2
     ? "low"
     : input.width < 900 || cores < 8 || memory < 8
       ? "medium"
       : "high";
   return wildsQualityProfileForTier(tier, input.reducedMotion);
+}
+
+// Keep native detail on supported displays within an eight-megapixel color
+// buffer. On a 1920 × 1080 HiDPI viewport this is exactly 3840 × 2160.
+export function wildsDisplayDpr(profile: WildsQualityProfile, width: number, height: number, nativeDpr: number) {
+  const maxDpr = profile.tier === "high" ? 2 : profile.dpr;
+  const requestedDpr = Math.min(maxDpr, nativeDpr);
+  return Math.min(requestedDpr, Math.sqrt((3840 * 2160) / Math.max(1, width * height)));
 }
 
 export function rendererBudgetStatus(

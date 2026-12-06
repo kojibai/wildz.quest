@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { sampleWildsTerrain } from "../src/features/play/wilds-terrain-authority";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { createWildsGroundTexture, hydrateWildsGroundTexture } from "../src/features/play/wilds-ground-texture";
+import { getWildsGroundTexture, hydrateWildsGroundTexture } from "../src/features/play/wilds-ground-texture";
 
-test("ground detail starts immediately, shares its decode, and ignores disposed consumers", async () => {
+test("streaming terrain shares one ground sampler and keeps its native decoded detail", async () => {
   const originalFetch = globalThis.fetch;
   const originalBitmap = globalThis.createImageBitmap;
   const originalDocument = globalThis.document;
@@ -14,26 +14,25 @@ test("ground detail starts immediately, shares its decode, and ignores disposed 
   let closed = 0;
   let resolveFetch!: (response: Response) => void;
   globalThis.fetch = (() => { requests++; return new Promise<Response>(resolve => { resolveFetch = resolve; }); }) as typeof fetch;
-  globalThis.createImageBitmap = (async () => { decodes++; return { close: () => { closed++; } }; }) as unknown as typeof createImageBitmap;
+  globalThis.createImageBitmap = (async () => { decodes++; return { width: 512, height: 512, close: () => { closed++; } }; }) as unknown as typeof createImageBitmap;
   globalThis.document = { createElement: () => ({ getContext: () => ({
-    drawImage() {}, getImageData: () => ({ data: new Uint8Array(128 * 128 * 4).fill(120) })
+    drawImage() {}, getImageData: () => ({ data: new Uint8Array(512 * 512 * 4).fill(120) })
   }) }) } as unknown as Document;
-  const live = createWildsGroundTexture("#335522");
-  const disposed = createWildsGroundTexture("#335522");
-  const before = new Uint8Array(live.image.data!);
-  const cancelLive = hydrateWildsGroundTexture(live, "#335522");
-  const cancelDisposed = hydrateWildsGroundTexture(disposed, "#335522");
-  cancelDisposed();
   try {
+    const ground = getWildsGroundTexture();
+    assert.equal(ground.image.width, 128, "ready immediately with local grain");
+    const pending = hydrateWildsGroundTexture();
+    assert.equal(hydrateWildsGroundTexture(), pending);
+    assert.equal(getWildsGroundTexture(), ground);
     assert.equal(requests, 1, "a fixed delay must not postpone settled ground detail");
     resolveFetch({ ok: true, blob: async () => new Blob(["texture"]) } as Response);
-    await new Promise(resolve => setImmediate(resolve));
+    await pending;
     assert.equal(decodes, 1);
     assert.equal(closed, 1);
-    assert.notDeepEqual(live.image.data, before);
-    assert.deepEqual(disposed.image.data, before);
+    assert.equal(getWildsGroundTexture(), ground);
+    assert.equal(ground.image.width, 512);
+    assert.equal(ground.image.data?.[0], 120);
   } finally {
-    cancelLive(); cancelDisposed(); live.dispose(); disposed.dispose();
     globalThis.fetch = originalFetch;
     globalThis.createImageBitmap = originalBitmap;
     globalThis.document = originalDocument;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { PlayState } from "@/features/play/game-state";
@@ -103,22 +103,40 @@ export function WildsAtmosphere({
 }
 
 function SunShafts({ strength, color }: { strength: number; color: string }) {
+  const geometry = useMemo(() => {
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+    const columns = [-1, -.4, .4, 1];
+    const rows = [-1, -.5, .45, 1];
+    [-1.8, -.5, .9].forEach((x, index) => {
+      const start = positions.length / 3;
+      const skew = index * .12;
+      for (let row = 0; row < rows.length; row++) {
+        for (let column = 0; column < columns.length; column++) {
+          const u = columns[column]!, v = rows[row]!;
+          const width = u * (.34 + index * .08) * (1 - v * .25);
+          positions.push(x + width * Math.cos(skew), v * 3.75, -index * .7 - width * Math.sin(skew));
+          colors.push(1, 1, 1, (1 - Math.abs(u)) * (1 - Math.abs(v)) * (.07 + index * .02));
+          if (!row || !column) continue;
+          const vertex = start + row * columns.length + column;
+          const above = vertex - columns.length;
+          indices.push(above - 1, vertex - 1, above, above, vertex - 1, vertex);
+        }
+      }
+    });
+    const shafts = new THREE.BufferGeometry();
+    shafts.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    shafts.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
+    shafts.setIndex(indices);
+    return shafts;
+  }, []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <group name="sun-shafts" position={[0, 2.8, -1.2]} rotation={[0, 0, -0.22]}>
-      {[-1.8, -0.5, 0.9].map((x, index) => (
-        <mesh key={x} position={[x, 0, index * -0.7]} rotation={[0, index * 0.12, 0]}>
-          <planeGeometry args={[0.7 + index * 0.16, 7.5]} />
-          <meshBasicMaterial
-            blending={THREE.AdditiveBlending}
-            color={color}
-            depthWrite={false}
-            opacity={(0.035 + index * 0.012) * strength}
-            side={THREE.DoubleSide}
-            transparent
-          />
-        </mesh>
-      ))}
-    </group>
+    <mesh name="sun-shafts" geometry={geometry} position={[0, 2.8, -1.2]} rotation={[0, 0, -.22]}>
+      <meshBasicMaterial blending={THREE.AdditiveBlending} color={color} depthWrite={false}
+        opacity={strength} side={THREE.DoubleSide} forceSinglePass transparent vertexColors />
+    </mesh>
   );
 }
 
