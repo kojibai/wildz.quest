@@ -22,3 +22,17 @@ export function wildzStreamingVoiceProfile(signature: string) {
     mouthResponse: Math.round((.82 + bytes[6]! / 255 * .36) * 1000) / 1000
   } as const;
 }
+
+/** Acoustic interpretation of the birth temperament. It never changes the
+ * proof voice signature or uses the speaking moment to choose a timbre. */
+export function wildzNeuralVoiceDelivery(profile: ReturnType<typeof wildzStreamingVoiceProfile>, temperament?: string) {
+  const birthTrait = temperament?.toLowerCase() ?? "";
+  const energy = /bold|fearless|mischievous|swift|playful|brave/.test(birthTrait) ? 1
+    : /calm|gentle|patient|steadfast|guardian|watchful/.test(birthTrait) ? -1 : 0;
+  const individuality = ((profile.seed >>> 1) & 0xffff) / 0xffff;
+  return {
+    voice: profile.seed & 1 ? "af_heart" as const : "am_michael" as const,
+    alternateShare: .04 + individuality * .14 + energy * .015,
+    rate: profile.rate + energy * .038
+  };
+}

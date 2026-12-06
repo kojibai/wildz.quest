@@ -15,7 +15,7 @@ The SDK, MCP, and AI skills do not create a second authority. The proof object r
 ## Immediate response path
 
 1. The already-rendered card has a memoized proof-brain projection.
-2. The acoustic payload is cached after PWA registration and initialized in a one-thread dedicated worker when the creature panel opens. Send only resumes the shared `AudioContext` under the same user gesture; it performs no model download or initialization.
+2. The acoustic payload is cached after PWA registration. Focusing the message composer or pressing a suggested prompt prepares the one-thread acoustic worker. Sending can also start preparation and resumes the shared `AudioContext` under the user gesture. Preparation does not hold up the reply or its proof append.
 3. The v120 living-subject runtime admits the exact card objects and asks its local Twin to observe the message at the exact Kai moment.
 4. `proofGroundedCreatureReply` forms a bounded autobiographical answer from innate self, capture, admitted lived events, condition, relationships, prior conversations, the current message, and the current Kai `uPulse`.
 5. Text begins rendering immediately. The accepted turn appends through the unchanged exact-head proof-memory path at `reply_done`; it never waits for audio or stream closure.
@@ -39,7 +39,7 @@ response graphemes
      vowels, voiced consonants, fricatives/plosives, pauses
 
 installed local neural renderer (preferred when ready)
-  -> proof-selected human timbre vector + q8 acoustic graph
+  -> proof-specific blend of the two pinned human timbre vectors + q8 acoustic graph
   -> proof/Kai-conditioned PCM in a dedicated one-thread WASM worker
 
 compact proof instrument (immediate acoustic floor)
@@ -56,6 +56,8 @@ Web Audio buffer
 ```
 
 Birth establishes identity. The current speaking moment may influence performance only inside narrow bounds, so it cannot replace the creature's recognizable voice or alter what was said. The exact micro-pulse phase anchors a complete inhale/exhale airflow envelope to `KAI_PULSE_DURATION_MS = (3 + sqrt(5)) * 1000`. The split comes directly from `/klok`: inhale is `1 + sqrt(5)` seconds and exhale is `2` seconds, producing the canonical Fibonacci/Golden proportion rather than an invented 50/50 waveform. Syllables ride inside that deterministic Golden breath. Reopening, exporting/importing, or transferring the same exact creature preserves its identity inputs and therefore its voice.
+
+The neural worker phonemizes the authored text with Kokoro and interpolates the pinned local vectors using the creature's expression signature and birth temperament. Temperament also shapes speaking rate. Inference runs on one WASM thread in the acoustic worker, leaving the game's graphics device available for rendering.
 
 This design is local-first and deterministic at the authority boundary. Wildz pins Kokoro 82M q8, the English tokenizer, two human timbre vectors, Transformers.js, and the one-thread ONNX Runtime WASM files by immutable revision and SHA-256. All files are served from the Wildz origin; Transformers remote loading is disabled. Download is background PWA preparation, model work runs only in a dedicated worker, and neither is awaited by text, memory, capture, identity, movement, or rendering. The adapter exists because v120 exposes the proof/performance contract but carries no offline vocoder payload; the exact requested v121 primitive is documented in [Receiz v121 offline acoustic renderer request](RECEIZ_V121_OFFLINE_VOICE_REQUEST.md).
 

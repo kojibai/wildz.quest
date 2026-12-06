@@ -1,9 +1,9 @@
 "use client";
 
-import type { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
+import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 
 type ProofVoiceProfile = ReturnType<typeof wildzStreamingVoiceProfile>;
-type RenderedVoice = Readonly<{ samples: Float32Array; sampleRate: number }>;
+type RenderedVoice = Readonly<{ samples: Float32Array<ArrayBuffer>; sampleRate: number }>;
 type WorkerReply =
   | Readonly<{ type: "ready"; backend?: "webgpu" | "wasm" }>
   | Readonly<{ type: "unavailable" }>
@@ -24,10 +24,12 @@ const pending = new Map<number, {
 
 function ensureWorker() {
   if (worker || typeof window === "undefined" || typeof Worker === "undefined") return worker;
-  worker = new Worker(new URL("./local-neural-voice.worker.ts", import.meta.url), {
-    name: "wildz-proof-voice",
-    type: "module"
-  });
+  try {
+    worker = new Worker(new URL("./local-neural-voice.worker.ts", import.meta.url), {
+      name: "wildz-proof-voice",
+      type: "module"
+    });
+  } catch { return null; }
   worker.addEventListener("message", (event: MessageEvent<WorkerReply>) => {
     if (event.data.type === "ready") {
       ready = true;
@@ -48,6 +50,7 @@ function ensureWorker() {
     request.cleanup();
     pending.delete(event.data.id);
     if (event.data.type === "rendered") {
+      backend = event.data.backend ?? backend;
       request.resolve({
         samples: new Float32Array(event.data.samples),
         sampleRate: event.data.sampleRate
@@ -90,13 +93,14 @@ export function renderLocalNeuralVoice(
   text: string,
   profile: ProofVoiceProfile,
   speakingUPulse: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  temperament?: string
 ): Promise<RenderedVoice> {
   if(signal?.aborted)return Promise.reject(new Error("wildz_local_neural_voice_canceled"));
   const localWorker = ensureWorker();
   if (!localWorker || !ready) return Promise.reject(new Error("wildz_local_neural_voice_not_ready"));
   const id = ++requestId;
-  const voice = profile.seed & 1 ? "af_heart" : "am_michael";
+  const delivery = wildzNeuralVoiceDelivery(profile, temperament);
   return new Promise<RenderedVoice>((resolve, reject) => {
     const cancel=()=>{
       const request=pending.get(id);if(!request)return;
@@ -117,10 +121,9 @@ export function renderLocalNeuralVoice(
       type: "render",
       id,
       text,
-      voice,
-      speed: profile.rate * momentCadence,
-      voiceSignature: profile.signature,
-      speakingUPulse
+      voice: delivery.voice,
+      alternateShare: delivery.alternateShare,
+      speed: delivery.rate * momentCadence
     });
   });
 }

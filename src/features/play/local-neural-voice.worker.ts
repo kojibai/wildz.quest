@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-import { env as transformersEnv } from "@huggingface/transformers";
+import { env as transformersEnv, RawAudio, Tensor } from "@huggingface/transformers";
 import { env as kokoroEnv, KokoroTTS } from "kokoro-js";
 import {createWorkerWorkQueue} from "./worker-work-queue";
 
@@ -8,8 +8,6 @@ const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
 const LOCAL_MODEL_ROOT = "/models/";
 const LOCAL_WASM_ROOT = "/vendor/onnxruntime/";
 const LOCAL_VOICE_ROOT = `/models/${MODEL_ID}/voices/`;
-const KOKORO_VOICE_CACHE = "kokoro-voices";
-const KOKORO_REMOTE_VOICE_ROOT = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/";
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
 
 type VoiceName = "af_heart" | "am_michael";
@@ -21,9 +19,8 @@ type WorkerRequest =
     id: number;
     text: string;
     voice: VoiceName;
+    alternateShare: number;
     speed: number;
-    voiceSignature: string;
-    speakingUPulse: number;
   }>;
 
 transformersEnv.allowLocalModels = true;
@@ -37,38 +34,63 @@ if (wasmBackend) {
 }
 kokoroEnv.wasmPaths = LOCAL_WASM_ROOT;
 
-let rendererPromise: ReturnType<typeof KokoroTTS.from_pretrained> | null = null;
-let rendererBackend: "webgpu" | "wasm" = "wasm";
+let rendererPromise: Promise<WildsNeuralRenderer> | null = null;
 const enqueue=createWorkerWorkQueue();
 const scheduled=new Set<number>(),canceled=new Set<number>();
 
-async function seedLocalVoice(voice: VoiceName) {
-  const cache = await caches.open(KOKORO_VOICE_CACHE);
-  const kokoroKey = `${KOKORO_REMOTE_VOICE_ROOT}${voice}.bin`;
-  if (await cache.match(kokoroKey)) return;
+async function loadLocalVoice(voice: VoiceName) {
   const response = await fetch(`${LOCAL_VOICE_ROOT}${voice}.bin`, { cache: "force-cache" });
   if (!response.ok) throw new Error("wildz_local_voice_vector_missing");
-  await cache.put(kokoroKey, response);
+  const vector = new Float32Array(await response.arrayBuffer());
+  if (vector.length !== 510 * 256) throw new Error("wildz_local_voice_vector_size");
+  return vector;
 }
 
-async function renderer() {
-  if (!rendererPromise) {
-    const voicesReady = Promise.all([
-      seedLocalVoice("af_heart"),
-      seedLocalVoice("am_michael")
-    ]);
-    const webgpuAvailable = "gpu" in navigator;
-    rendererBackend = webgpuAvailable ? "webgpu" : "wasm";
-    rendererPromise = voicesReady.then(async () => {
-      if (webgpuAvailable) {
-        try {
-          return await KokoroTTS.from_pretrained(MODEL_ID, { dtype: "q8", device: "webgpu" });
-        } catch {
-          rendererBackend = "wasm";
-        }
-      }
-      return KokoroTTS.from_pretrained(MODEL_ID, { dtype: "q8", device: "wasm" });
+/** Kokoro still phonemizes the actual words and renders them with its acoustic
+ * graph. The worker supplies the proof-derived blend at the style tensor. */
+class WildsNeuralRenderer extends KokoroTTS {
+  private alternateShare = 0;
+
+  constructor(renderer: KokoroTTS, private readonly vectors: readonly [Float32Array, Float32Array]) {
+    super(renderer.model, renderer.tokenizer);
+  }
+
+  render(request: Extract<WorkerRequest, { type: "render" }>) {
+    this.alternateShare = Math.max(0, Math.min(.25, request.alternateShare));
+    return this.generate(request.text.slice(0, 280), {
+      voice: request.voice,
+      speed: Math.max(.86, Math.min(1.14, request.speed))
     });
+  }
+
+  override async generate_from_ids(input: Tensor, { voice = "af_heart", speed = 1 } = {}) {
+    const row = Math.min(Math.max(input.dims.at(-1)! - 2, 0), 509) * 256;
+    const base = voice === "af_heart" ? 0 : 1;
+    const dominant = this.vectors[base], alternate = this.vectors[1 - base]!;
+    const style = new Float32Array(256);
+    for (let index = 0; index < style.length; index++) {
+      const sample = dominant[row + index]!;
+      style[index] = sample + (alternate[row + index]! - sample) * this.alternateShare;
+    }
+    const { waveform } = await this.model({
+      input_ids: input, style: new Tensor("float32", style, [1, 256]), speed: new Tensor("float32", [speed], [1])
+    });
+    return new RawAudio(waveform.data as Float32Array, 24_000);
+  }
+}
+
+function renderer() {
+  if (!rendererPromise) {
+    const vectors = Promise.all([loadLocalVoice("af_heart"), loadLocalVoice("am_michael")]);
+    // Keep acoustic inference off the game's graphics device. A browser may
+    // advertise WebGPU while routing this decoder through a slow adapter.
+    const model = KokoroTTS.from_pretrained(MODEL_ID, { dtype: "q8", device: "wasm" });
+    rendererPromise = Promise.all([model, vectors])
+      .then(([loadedModel, loadedVectors]) => new WildsNeuralRenderer(loadedModel, loadedVectors))
+      .catch(error => {
+        rendererPromise = null;
+        throw error;
+      });
   }
   return rendererPromise;
 }
@@ -77,9 +99,8 @@ workerScope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => 
   if(event.data.type === "cancel") {if(scheduled.has(event.data.id))canceled.add(event.data.id);return;}
   if (event.data.type === "prepare") {
     void renderer().then(() => {
-      workerScope.postMessage({ type: "ready", backend: rendererBackend });
+      workerScope.postMessage({ type: "ready", backend: "wasm" });
     }).catch(() => {
-      rendererPromise = null;
       workerScope.postMessage({ type: "unavailable" });
     });
     return;
@@ -90,17 +111,14 @@ workerScope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => 
   void enqueue(async () => {
     const voiceRenderer=await renderer();
     if(canceled.has(request.id))return;
-    const output = await voiceRenderer.generate(request.text.slice(0, 280), {
-      voice: request.voice,
-      speed: Math.max(.86, Math.min(1.14, request.speed))
-    });
+    const output = await voiceRenderer.render(request);
     if(canceled.has(request.id))return;
     const samples = new Float32Array(output.audio);
     workerScope.postMessage({
       type: "rendered",
       id: request.id,
       sampleRate: output.sampling_rate,
-      backend: rendererBackend,
+      backend: "wasm",
       samples: samples.buffer
     }, [samples.buffer]);
   },()=>canceled.has(request.id)).catch(() => {

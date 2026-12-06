@@ -21,6 +21,7 @@ import {
   unlockCreatureVoice,
   type CreatureVoiceChunk
 } from "./creature-voice-playback";
+import { prepareLocalNeuralVoice } from "./local-neural-voice";
 
 type ObserverResponse = {
   ok?: boolean;
@@ -151,6 +152,10 @@ export function CreatureConsciousnessPanel({
     if (mounted.current) onSpeakingChange?.(false);
   };
 
+  const prepareSpokenReply = () => {
+    if (voiceEnabled && !disabled) prepareLocalNeuralVoice();
+  };
+
   const completeFromLocalProofTwin = async (message: string, run: number, voiceStream: ReturnType<typeof beginCreatureVoiceStream> | null) => {
     const reply = proofGroundedCreatureReply(brain, message, kaiMoment.uPulse);
     // The full deterministic answer is already known. Start local acoustic
@@ -180,7 +185,7 @@ export function CreatureConsciousnessPanel({
     onObserved(turn);
     setDraft("");
     setStreamingExchange(null);
-    finishSpeaking();
+    if (!voiceStream) finishSpeaking();
   };
 
   const submit = async (message = draft) => {
@@ -199,7 +204,8 @@ export function CreatureConsciousnessPanel({
     const voiceStream = voiceEnabled
       ? beginCreatureVoiceStream(asset.id, brain.performance.neuralInterface, {
           uPulse: kaiMoment.uPulse,
-          birthMomentMs: Date.parse(asset.manifest.capturedAt)
+          birthMomentMs: Date.parse(asset.manifest.capturedAt),
+          temperament: brain.memory.innateSelf.temperament
         }, controller.signal, () => {
           if (mounted.current && run === voiceRun.current) finishSpeaking();
         }, () => {
@@ -353,7 +359,7 @@ export function CreatureConsciousnessPanel({
       </div>
 
       {!transcript.length ? <div className="wilds-creature-prompts">{suggestions.map((suggestion) => (
-        <button disabled={disabled || loading} key={suggestion} onClick={() => { setDraft(suggestion); void submit(suggestion); }} type="button">{suggestion}</button>
+        <button disabled={disabled || loading} key={suggestion} onPointerDown={prepareSpokenReply} onClick={() => { setDraft(suggestion); void submit(suggestion); }} type="button">{suggestion}</button>
       ))}</div> : null}
 
       <form onSubmit={(event) => {
@@ -369,6 +375,7 @@ export function CreatureConsciousnessPanel({
             id={`creature-chat-${asset.id}`}
             maxLength={600}
             onChange={(event) => setDraft(event.target.value)}
+            onFocus={prepareSpokenReply}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();

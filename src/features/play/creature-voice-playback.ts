@@ -35,7 +35,7 @@ export type CreatureVoiceStream = Readonly<{
 type ProofVoiceProfile = ReturnType<typeof wildzStreamingVoiceProfile>;
 type SpeechUnit = Readonly<{ kind: "vowel" | "voiced" | "noise" | "pause"; key: string; duration: number }>;
 
-type SpeakingMoment = Readonly<{ uPulse: number; birthMomentMs: number }>;
+type SpeakingMoment = Readonly<{ uPulse: number; birthMomentMs: number; temperament?: string }>;
 type PerformanceEnrichment = Readonly<{ durationScale: number; energy: readonly number[] }>;
 
 const VOWEL_FORMANTS: Readonly<Record<string, readonly [number, number, number]>> = {
@@ -185,7 +185,7 @@ function synthesizeProofVoice(
 }
 
 function conditionNeuralVoice(
-  samples: Float32Array,
+  samples: Float32Array<ArrayBuffer>,
   sampleRate: number,
   profile: ProofVoiceProfile,
   speakingMoment: SpeakingMoment
@@ -208,21 +208,29 @@ function conditionNeuralVoice(
   return samples;
 }
 
-function nextNeuralPhraseEnd(text: string, cursor: number, final: boolean) {
+export function nextNeuralPhraseEnd(text: string, cursor: number, final: boolean) {
   const remaining = text.slice(cursor);
   if (!remaining) return cursor;
-  const bounded = remaining.slice(0, 280);
+  const first = cursor === 0;
+  const ceiling = first ? 34 : 96;
+  const minimumClause = first ? 15 : 28;
+  const bounded = remaining.slice(0, ceiling);
   // First-audio latency is governed by the first inference length. Select the
-  // first natural clause instead of the last punctuation in the whole reply.
+  // first natural clause, then give the remaining words room to breathe.
   const punctuation = /[,.!?;:](?:\s|$)/g;
   for (const match of bounded.matchAll(punctuation)) {
     const end = (match.index ?? 0) + match[0].length;
-    if (end >= 28) return cursor + end;
+    if (end >= minimumClause && (end < bounded.length || remaining.length <= ceiling || /\s/.test(remaining[ceiling] ?? ""))) {
+      return cursor + end;
+    }
   }
-  if (!final && remaining.length < 56) return cursor;
-  const ceiling = Math.min(bounded.length, 72);
-  const wordEnd = bounded.lastIndexOf(" ", ceiling);
-  return cursor + (wordEnd >= 36 ? wordEnd + 1 : ceiling);
+  if (remaining.length <= ceiling) return final ? text.length : cursor;
+  const wordEnd = remaining.lastIndexOf(" ", ceiling);
+  // Do not cut a long word at the target chunk size. The worker's hard input
+  // ceiling still bounds pathological single tokens.
+  const boundary = wordEnd >= minimumClause ? wordEnd : remaining.indexOf(" ", ceiling);
+  if (boundary > 0) return cursor + Math.min(boundary + 1, 280);
+  return final || remaining.length >= 280 ? cursor + Math.min(remaining.length, 280) : cursor;
 }
 
 function audioContext() {
@@ -303,6 +311,8 @@ export function beginCreatureVoiceStream(
   const settle = (played: boolean) => {
     if (settled) return;
     settled = true;
+    signal.removeEventListener("abort", abort);
+    if (activeStreamCancel === abort) activeStreamCancel = null;
     stopMouth();
     analyser?.disconnect();
     filter?.disconnect();
@@ -378,7 +388,8 @@ export function beginCreatureVoiceStream(
       source.connect(graph.filter);
       sources.add(source);
       const startAt = Math.max(graph.context.currentTime + .012, nextStartAt);
-      nextStartAt = startAt + buffer.duration / source.playbackRate.value;
+      const effectiveRate = source.playbackRate.value * 2 ** (source.detune.value / 1_200);
+      nextStartAt = startAt + buffer.duration / effectiveRate;
       source.onended = () => {
         sources.delete(source);
         source.disconnect();
@@ -467,14 +478,14 @@ export function beginCreatureVoiceStream(
       if (settled || signal.aborted) return;
       const graph = await ensureGraph();
       try {
-        const rendered = await renderLocalNeuralVoice(phrase, neural, speakingMoment.uPulse,signal);
+        const rendered = await renderLocalNeuralVoice(phrase, neural, speakingMoment.uPulse, signal, speakingMoment.temperament);
         if(settled||signal.aborted)return;
-        const samples = Float32Array.from(conditionNeuralVoice(
+        const samples = conditionNeuralVoice(
           rendered.samples,
           rendered.sampleRate,
           neural,
           speakingMoment
-        ));
+        );
         const buffer = graph.context.createBuffer(1, samples.length, rendered.sampleRate);
         buffer.copyToChannel(samples, 0);
         scheduleBuffer(buffer, graph, "receiz-proof-neural-offline");
@@ -485,7 +496,7 @@ export function beginCreatureVoiceStream(
         const buffer = synthesizeProofVoice(graph.context, phrase, neural, speakingMoment, performanceEnrichment);
         scheduleBuffer(buffer, graph, "receiz-proof-source-filter");
       }
-    }).finally(() => {
+    }).catch(() => settle(false)).finally(() => {
       pendingDecodes -= 1;
       maybeFinish();
     });
@@ -511,6 +522,7 @@ export function beginCreatureVoiceStream(
     pushText(delta) {
       if (delta && !firstTextAt) firstTextAt = performance.now();
       accumulatedText += delta;
+      useLocalNeural ||= localNeuralVoiceReady();
       if (useLocalNeural) queueAvailableNeuralPhrases(false);
     },
     pushAudio(chunk) {

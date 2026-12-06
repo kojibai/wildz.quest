@@ -12,7 +12,7 @@ import { mountPanelComponent, panelElements } from "./support/panel-component-ha
 /** The real panel and playback adapter run here. Only platform Worker, audio,
  * and transport boundaries are replaced, so the test observes whether browsing
  * actually asks the acoustic worker to allocate its model. */
-test("Vault browsing starts no neural worker; a voice-enabled message starts its existing preparation", async () => {
+test("Vault browsing starts no neural worker; focusing a spoken conversation prepares it once", async () => {
   const ownerReceizId = "voice_intent_keeper", capturedAt = "2026-10-10T12:00:00.000Z";
   const card = (encounterId: string) => admitLegacyCard(sealCollectedCard({
     formId: "mintcub-1", ownerReceizId, encounterId, capturedAt
@@ -53,6 +53,11 @@ test("Vault browsing starts no neural worker; a voice-enabled message starts its
     assert.ok(button, `missing ${label}`);
     (button.props.onClick as () => void)();
   };
+  const focusComposer = () => {
+    const composer = panelElements(render()).find(element => element.type === "textarea");
+    assert.ok(composer);
+    (composer.props.onFocus as () => void)();
+  };
   const settle = async () => { for (let index = 0; index < 12; index++) await Promise.resolve(); };
   try {
     render();
@@ -64,6 +69,7 @@ test("Vault browsing starts no neural worker; a voice-enabled message starts its
     assert.equal(workers.length, 0, "scroll, selection, and presentation updates must remain acoustic-allocation free");
 
     click("Turn off creature voice");
+    focusComposer();
     click("How are you feeling?"); await settle();
     assert.equal(workers.length, 0, "a text-only conversation must not prepare neural voice");
 
@@ -73,8 +79,10 @@ test("Vault browsing starts no neural worker; a voice-enabled message starts its
     assert.equal(workers.length, 0, "a retired creature must not prepare neural voice");
 
     props = base; render();
+    focusComposer();
+    assert.equal(workers.length, 1, "voice-enabled compose intent prepares the local worker");
     click("How are you feeling?");
-    assert.equal(workers.length, 1, "an enabled spoken message must preserve local neural preparation");
+    assert.equal(workers.length, 1, "sending uses the worker already prepared by compose intent");
     assert.equal(workers[0]!.options?.name, "wildz-proof-voice");
     assert.match(workers[0]!.url, /local-neural-voice\.worker\.ts$/);
     assert.deepEqual(workers[0]!.messages, [{ type: "prepare" }]);
