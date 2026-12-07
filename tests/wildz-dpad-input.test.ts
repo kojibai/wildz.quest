@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { cameraRelativeMovement } from '../src/features/play/wilds-movement';
+import { cameraRelativeMovement, nextWildsMovementDeadline } from '../src/features/play/wilds-movement';
 
 // Exercise the component's handlers and effects with a deterministic DOM/RAF
 // boundary. React state commits can be held back to reproduce a busy render.
@@ -46,7 +46,7 @@ function mountDpad() {
     require(name: string) {
       if (name === 'react') return react;
       if (name === 'react/jsx-runtime') return { jsx: (type: unknown, props: unknown) => ({ type, props }), jsxs: (type: unknown, props: unknown) => ({ type, props }) };
-      if (name === './wilds-movement') return { cameraRelativeMovement };
+      if (name === './wilds-movement') return { cameraRelativeMovement, nextWildsMovementDeadline };
       if (name === '@/components/icons') return { Icons: {} };
       throw Error(`Unexpected component dependency: ${name}`);
     }

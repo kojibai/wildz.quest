@@ -3504,6 +3504,16 @@ button.wildz-work-capability:focus-visible { outline: 2px solid #b8f5d9; outline
 .wilds-battle-actions button[data-queued="true"],
 .wilds-battle-meta select[data-queued="true"] { outline: 2px solid #f7c948; outline-offset: -2px; }
 
+.wilds-battle-actions button[data-press-feedback] {
+  animation: wilds-battle-press 140ms ease-out;
+  outline: 2px solid #f7c948;
+  outline-offset: -2px;
+}
+
+@keyframes wilds-battle-press {
+  from { background-color: rgba(247, 201, 72, .28); }
+}
+
 .wilds-battle-meta {
   display: flex;
   align-items: flex-end;

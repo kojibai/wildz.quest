@@ -144,6 +144,33 @@ describe("Wilds synthesized audio", () => {
     assert.deepEqual(calls, ["buffer"]);
   });
 
+  it("prepares audio before input without resuming or playing until unlock", async () => {
+    const calls: string[] = [];
+    const audioParam = { setValueAtTime() {}, exponentialRampToValueAtTime() {} };
+    const runtime = createWildsAudioRuntime(() => {
+      calls.push("create");
+      return {
+        currentTime: 0,
+        destination: {},
+        resume: async () => { calls.push("resume"); },
+        close: async () => { calls.push("close"); },
+        createOscillator: () => ({
+          type: "sine", frequency: audioParam, connect() {}, disconnect() {},
+          start() { calls.push("play"); }, stop() {}
+        }),
+        createGain: () => ({ gain: audioParam, connect() {}, disconnect() {} })
+      };
+    });
+    runtime.prepare();
+    runtime.prepare();
+    runtime.play("battle-hit");
+    assert.deepEqual(calls, ["create"]);
+    await runtime.unlock();
+    runtime.play("battle-hit");
+    await runtime.destroy();
+    assert.deepEqual(calls, ["create", "resume", "play", "close"]);
+  });
+
   it("destroys every synthesized audio resource", async () => {
     const calls: string[] = [];
     const audioParam = {

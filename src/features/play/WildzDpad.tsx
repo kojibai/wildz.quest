@@ -2,10 +2,8 @@
 
 import { Icons } from "@/components/icons";
 import type { WildsInput } from "./game-state";
-import { cameraRelativeMovement, type WildsMovementMode } from "./wilds-movement";
+import { cameraRelativeMovement, nextWildsMovementDeadline, type WildsMovementMode } from "./wilds-movement";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-
-const MOVEMENT_REPEAT_MS = 45;
 
 export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSignal = 0, label }: {
   cameraHeadingRef: RefObject<number>;
@@ -34,11 +32,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
     if (Math.hypot(next.x, next.z) < 0.08) return;
     const relative = cameraRelativeMovement(next, cameraHeadingRef.current);
     if (dragging.current) {
-      const deadline = nextEmissionRef.current;
-      // Carry refresh quantization forward without replaying missed steps.
-      nextEmissionRef.current = deadline !== null && sampledAt - deadline < MOVEMENT_REPEAT_MS
-        ? deadline + MOVEMENT_REPEAT_MS
-        : sampledAt + MOVEMENT_REPEAT_MS;
+      nextEmissionRef.current = nextWildsMovementDeadline(nextEmissionRef.current, sampledAt);
     }
     input.current({ type: "move-vector", x: relative.x, z: relative.z, mode: mode.current });
   }, [cameraHeadingRef]);

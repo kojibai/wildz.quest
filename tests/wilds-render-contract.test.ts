@@ -958,7 +958,8 @@ it("keeps a cold audio context off Atlas gestures without consuming the next gam
 
   assert.match(trigger, /className="wildz-minimap"/);
   assert.match(map, /className=\{`wilds-world-map/);
-  assert.match(hook, /event\.target\.closest\("\.wildz-minimap, \.wilds-world-map"\)\) return;\s*window\.removeEventListener\("pointerdown", unlock\);\s*void unlockAudio\(\);/);
+  assert.match(hook, /event\.target\.closest\("\.wildz-minimap, \.wilds-world-map"\)\) return;/);
+  assert.match(hook, /if \(runtimeRef\.current\?\.isPrepared\(\)\) \{\s*void unlockAudio\(\);/);
   assert.match(hook, /window\.addEventListener\("pointerdown", unlock\);/);
 });
 

@@ -131,7 +131,7 @@ import {
   releaseModalAdmissionOwner,
   type ModalAdmissionToken
 } from "@/features/play/modal-admission";
-import { worldInputForKeyboardEvent } from "@/features/play/world-keyboard-routing";
+import { installWildsWorldKeyboardInput } from "@/features/play/world-keyboard-routing";
 import { projectWildsAudioScene } from "@/features/play/wilds-audio-scene";
 import { projectWildsBiome } from "@/features/play/wilds-biome";
 import type { WildsSettlementDistrictId } from "@/features/play/wilds-settlements";
@@ -2066,6 +2066,11 @@ export function PlayCampaign({
       ? { ...embodiedSnapshotRef.current.listener, y: verticalTraversalRef.current.worldY }
       : embodiedSnapshotRef.current.listener
   });
+  const [worldDrawn, setWorldDrawn] = useState(false);
+  const handleWorldReady = useCallback(() => {
+    setWorldDrawn(true);
+    onWorldReady?.();
+  }, [onWorldReady]);
   const presentation = useWildsPresentation({
     audioScene,
     encounter: {
@@ -2073,6 +2078,7 @@ export function PlayCampaign({
       proximity: state.encounter.phase === "idle" ? "cold" : state.encounter.proximity
     },
     enabled,
+    prepareAudio: worldDrawn && worldVisible && (worldInteractionEnabled || combatSurface === "wild"),
     embodiedEnabled: enabled && worldVisible && worldInteractionEnabled,
     readEmbodiedSnapshot,
     initialAudioSettings: initialPlayerContinuity?.settings.audio
@@ -2256,17 +2262,10 @@ export function PlayCampaign({
   }, [marketOnly, state.encounter.phase]);
 
   useEffect(() => {
-    if (marketOnly) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!worldInteractionEnabled) return;
-      const input = worldInputForKeyboardEvent(event);
-      if (!input) return;
-      event.preventDefault();
-      worldInputDispatcherRef.current?.(input);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [marketOnly, onComplete, worldInteractionEnabled]);
+    if (marketOnly || !worldInteractionEnabled) return;
+    return installWildsWorldKeyboardInput(window, (input) => worldInputDispatcherRef.current?.(input),
+      () => cameraHeadingRef.current, () => movementMode);
+  }, [marketOnly, movementMode, worldInteractionEnabled]);
 
   const activeGrove = activeGroveId ? livingWorld.snapshot?.groves[activeGroveId] ?? null : null;
   const activeCondition = activeAsset
@@ -4086,7 +4085,7 @@ export function PlayCampaign({
             <WildsWorldCanvas
               battleMotion={wildBattleMotion}
               monumentLightState={monumentLightState}
-              onWorldReady={onWorldReady}
+              onWorldReady={handleWorldReady}
               onWorldInitialized={onWorldInitialized}
               embodiedAudioSources={embodiedAudioSources}
               crewModes={crewPreferences?.byAssetId}

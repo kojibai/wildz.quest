@@ -20,6 +20,7 @@ import {
 import type { WildsAudioScene } from "@/features/play/wilds-audio-scene";
 import { createWildsEmbodiedAudioPlanner, WILDS_EMBODIED_AUDIO_ASSETS, type WildsEmbodiedSnapshot } from "./wilds-embodied-audio";
 import { wildzGameplayBackground } from "../../lib/performance/wildz-gameplay-background";
+import { scheduleAfterPaint } from "./schedule-after-paint";
 
 function restoreAudioSettings(initial?: unknown) {
   return initial ? normalizeWildsAudioSettings(initial) : { ...DEFAULT_WILDS_AUDIO_SETTINGS };
@@ -46,6 +47,7 @@ export function useWildsPresentation({
   encounter,
   audioScene,
   enabled,
+  prepareAudio = false,
   embodiedEnabled = false,
   readEmbodiedSnapshot,
   initialAudioSettings
@@ -53,6 +55,7 @@ export function useWildsPresentation({
   encounter: WildsEncounterAudioState;
   audioScene?: WildsAudioScene;
   enabled: boolean;
+  prepareAudio?: boolean;
   embodiedEnabled?: boolean;
   readEmbodiedSnapshot?: () => WildsEmbodiedSnapshot;
   initialAudioSettings?: unknown;
@@ -108,15 +111,45 @@ export function useWildsPresentation({
 
   useEffect(() => {
     if (!enabled || audioReady || audioSettings.muted) return;
-    const unlock = (event: PointerEvent) => {
-      // Opening or using the Atlas should not construct the game's audio context.
-      if (event.target instanceof Element && event.target.closest(".wildz-minimap, .wilds-world-map")) return;
-      window.removeEventListener("pointerdown", unlock);
-      void unlockAudio();
+    let cancelPreparation: (() => void) | undefined;
+    let needsUnlock = false;
+    const prepare = () => {
+      if (cancelPreparation) return;
+      cancelPreparation = scheduleAfterPaint(() => {
+        cancelPreparation = undefined;
+        if (document.hidden) return;
+        try {
+          runtimeRef.current?.prepare();
+          if (needsUnlock && navigator.userActivation?.hasBeenActive) void unlockAudio();
+        } catch { /* The next gesture can retry audio preparation. */ }
+      });
+    };
+    if (prepareAudio) prepare();
+    const unlock = (event: PointerEvent | KeyboardEvent) => {
+      if (!event.isTrusted || !(event.target instanceof Element)) return;
+      if (event.target.closest(".wildz-minimap, .wilds-world-map")) return;
+      if (!event.target.closest(".wilds-stage") && !(event instanceof KeyboardEvent && prepareAudio)) return;
+      if (event instanceof PointerEvent && (event.type === "pointerdown") !== (event.pointerType === "mouse")) return;
+      if (event instanceof KeyboardEvent && (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.key === "Escape")) return;
+      if (runtimeRef.current?.isPrepared()) {
+        void unlockAudio();
+      } else {
+        // Constructing the hardware context can block a cold device. Give the
+        // gesture its paint first and keep listening for an activating gesture.
+        needsUnlock = true;
+        prepare();
+      }
     };
     window.addEventListener("pointerdown", unlock);
-    return () => window.removeEventListener("pointerdown", unlock);
-  }, [audioReady, audioSettings.muted, enabled, unlockAudio]);
+    window.addEventListener("pointerup", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      cancelPreparation?.();
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("pointerup", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, [audioReady, audioSettings.muted, enabled, prepareAudio, unlockAudio]);
 
   useEffect(() => {
     const runtime = runtimeRef.current;

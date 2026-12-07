@@ -282,6 +282,7 @@ export function createWildsAudioRuntime(
   fetcher: (path: string) => Promise<WildsAudioFetchResponse> = (path) => fetch(path)
 ) {
   let context: WildsAudioContextLike | null = null;
+  let unlocked = false;
   let settings = { ...DEFAULT_WILDS_AUDIO_SETTINGS };
   let destroyed = false;
   let ambience: Array<{ oscillator: OscillatorLike; gain: GainLike }> = [];
@@ -294,6 +295,10 @@ export function createWildsAudioRuntime(
   let programSources: Array<{ source: AudioBufferSourceLike; gain: GainLike; kind: "music" | "ambience" }> = [];
   let programMemory: WildsAudioMemory = { activeProgramId: null, enteredAt: 0, recent: [] };
   let sceneRequest = 0;
+
+  const prepare = () => {
+    if (!destroyed) context ??= factory();
+  };
 
   const preload = async (assetIds: readonly string[]) => {
     if (!context || destroyed || !context.decodeAudioData || !context.createBufferSource) return;
@@ -331,7 +336,7 @@ export function createWildsAudioRuntime(
   };
 
   const play = (cue: WildsAudioCue) => {
-    if (!context || destroyed || settings.muted) return;
+    if (!context || !unlocked || destroyed || settings.muted) return;
     const assetId = audioAssetIdForCue(cue);
     const buffer = assetId ? buffers.get(assetId) : null;
     if (buffer && context.createBufferSource) {
@@ -378,7 +383,7 @@ export function createWildsAudioRuntime(
   };
   const startEmbodied = (sound: WildsEmbodiedSound, loop=false): AudioBufferSourceLike | null => {
     // Optional sounds never await samples and never synthesize a loading fallback.
-    if (!context || destroyed || settings.muted || embodiedSources.size >= 4) return null;
+    if (!context || !unlocked || destroyed || settings.muted || embodiedSources.size >= 4) return null;
     const buffer = buffers.get(sound.assetId);
     const volume = sound.gain * settings.master * (sound.group === "effects" ? settings.effects : settings.ambience);
     if (!buffer || !context.createBufferSource || !Number.isFinite(volume) || !Number.isFinite(sound.pan) || !Number.isFinite(sound.playbackRate) || volume <= 0) return null;
@@ -408,7 +413,7 @@ export function createWildsAudioRuntime(
   const playEmbodied = (sound: WildsEmbodiedSound) => Boolean(startEmbodied(sound));
   const setEmbodiedAirflow = (sound: WildsEmbodiedSound | null) => {
     const volume=sound ? sound.gain*settings.master*settings.ambience : 0;
-    if(!context||destroyed||settings.muted)return false;
+    if(!context||!unlocked||destroyed||settings.muted)return false;
     if(!sound||sound.assetId!=='flight-wind'||sound.group!=='ambience'||!Number.isFinite(volume)||!Number.isFinite(sound.playbackRate)||volume<=0){
       if(airflowSource){
         const source=airflowSource,voice=embodiedSources.get(source);airflowSource=null;
@@ -454,7 +459,7 @@ export function createWildsAudioRuntime(
   };
 
   const setScene = async (scene: WildsAudioScene) => {
-    if (!context || destroyed || settings.muted) return programMemory.activeProgramId;
+    if (!context || !unlocked || destroyed || settings.muted) return programMemory.activeProgramId;
     const request = ++sceneRequest;
     const nowMs = Date.now();
     const next = selectWildsAudioProgram(scene, programMemory, nowMs);
@@ -502,10 +507,13 @@ export function createWildsAudioRuntime(
   };
 
   return {
+    prepare,
+    isPrepared: () => context !== null,
     async unlock() {
-      if (destroyed) return;
-      context ??= factory();
+      prepare();
+      if (!context) return;
       await context.resume();
+      unlocked = !destroyed;
     },
     setSettings(next: WildsAudioSettings) {
       settings = normalizeWildsAudioSettings(next);
@@ -535,7 +543,7 @@ export function createWildsAudioRuntime(
       return programMemory.activeProgramId;
     },
     startAmbience() {
-      if (!context || destroyed || settings.muted || ambience.length > 0) return;
+      if (!context || !unlocked || destroyed || settings.muted || ambience.length > 0) return;
       ambience = [98, 147].map((frequency, index) => {
         const oscillator = context!.createOscillator();
         const gain = context!.createGain();

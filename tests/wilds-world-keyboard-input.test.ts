@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { WildsInput } from "../src/features/play/game-state";
+import { installWildsWorldKeyboardInput } from "../src/features/play/world-keyboard-routing";
+
+test("held keys follow the current view at the movement-pad cadence and stop on release", () => {
+  const events = new EventTarget();
+  const frames = new Map<number, FrameRequestCallback>();
+  const inputs: WildsInput[] = [];
+  let now = 0;
+  let frameId = 0;
+  let heading = 0;
+  const detach = installWildsWorldKeyboardInput({
+    addEventListener: events.addEventListener.bind(events) as Window["addEventListener"],
+    removeEventListener: events.removeEventListener.bind(events) as Window["removeEventListener"],
+    requestAnimationFrame(callback) { frames.set(++frameId, callback); return frameId; },
+    cancelAnimationFrame(id) { frames.delete(id); },
+    performance: { now: () => now } as Performance
+  }, (input) => inputs.push(input), () => heading, () => "walk");
+  const key = (type: string, key: string, repeat = false) => {
+    return events.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { key, repeat }));
+  };
+  const frame = (at: number) => {
+    now = at;
+    const pending = [...frames.values()];
+    frames.clear();
+    pending.forEach(callback => callback(now));
+  };
+
+  assert.equal(key("keydown", "w"), false);
+  assert.deepEqual(inputs, [{ type: "move-vector", mode: "walk", x: 0, z: -1 }]);
+  key("keydown", "w", true);
+  frame(17);
+  assert.equal(inputs.length, 1);
+  heading = Math.PI / 2;
+  frame(50);
+  const turned = inputs[1];
+  assert.equal(turned?.type, "move-vector");
+  assert.equal(turned.x, -1);
+  assert.ok(Math.abs(turned.z) < 1e-12);
+  key("keyup", "w");
+  frame(100);
+  assert.equal(inputs.length, 2);
+  key("keydown", "a");
+  events.dispatchEvent(new Event("blur"));
+  frame(160);
+  assert.equal(inputs.length, 3);
+  detach();
+  assert.equal(frames.size, 0);
+});

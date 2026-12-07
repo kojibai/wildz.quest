@@ -39,6 +39,10 @@ export function WildsBattle({
     if (motionActive) setQueuedAction(action);
     else onAction(action);
   };
+  const acknowledgePress = (target: EventTarget) => {
+    const button = target instanceof Element ? target.closest<HTMLButtonElement>("button:enabled") : null;
+    if (button) button.dataset.pressFeedback = "";
+  };
 
   useLayoutEffect(() => {
     if (motionActive || !queuedAction) return;
@@ -107,7 +111,14 @@ export function WildsBattle({
           </div>
         ) : (
           <>
-            <div className="wilds-battle-actions">
+            <div className="wilds-battle-actions"
+              onPointerDown={(event) => { if (event.button === 0) acknowledgePress(event.target); }}
+              onClickCapture={(event) => acknowledgePress(event.target)}
+              onAnimationEnd={(event) => {
+                if (event.animationName === "wilds-battle-press" && event.target instanceof HTMLButtonElement) {
+                  delete event.target.dataset.pressFeedback;
+                }
+              }}>
               <button data-queued={queuedAction?.type === "ability" && queuedAction.slot === 0 || undefined} disabled={battle.player.energy < 12} onClick={() => chooseAction({ type: "ability", slot: 0 })} type="button"><strong>{form?.abilities[0].name ?? "Pulse strike"}</strong><span>12 energy</span></button>
               <button data-queued={queuedAction?.type === "ability" && queuedAction.slot === 1 || undefined} disabled={battle.player.energy < 18} onClick={() => chooseAction({ type: "ability", slot: 1 })} type="button"><strong>{form?.abilities[1].name ?? "Bond burst"}</strong><span>18 energy</span></button>
               <button data-queued={queuedAction?.type === "guard" || undefined} onClick={() => chooseAction({ type: "guard" })} type="button"><strong>Guard</strong><span>Recover energy</span></button>
