@@ -33,7 +33,6 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
     title: WILDZ_PRODUCT.name
   },
   icons: {
@@ -84,7 +83,13 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className="wildz-document" style={{ background: "#09110d", colorScheme: "dark" }}>
-      <body style={{ background: "#09110d" }}><NativeInteractionGuard /><WildzClientErrorCapture />{children}<PwaController /></body>
+      <body style={{ background: "#09110d" }}>
+        <div aria-hidden="true" className="wildz-status-bar-color" style={{ backgroundColor: WILDZ_PRODUCT.themeColor }} />
+        <NativeInteractionGuard />
+        <WildzClientErrorCapture />
+        {children}
+        <PwaController />
+      </body>
     </html>
   );
 }

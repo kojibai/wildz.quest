@@ -1780,6 +1780,25 @@ html.wildz-document > body {
   color-scheme: dark;
 }
 
+.wildz-status-bar-color { display: none; }
+
+@media (display-mode: standalone) and (pointer: coarse) {
+  @supports (-webkit-touch-callout: none) {
+    /* WebKit samples the color of a fixed top edge taller than 10px.
+       The empty text clip gives it a color without painting over the HUD. */
+    .wildz-status-bar-color {
+      display: block;
+      position: fixed;
+      inset: 0 0 auto;
+      height: 12px;
+      z-index: 2147483647;
+      pointer-events: none;
+      -webkit-background-clip: text;
+      background-clip: text;
+    }
+  }
+}
+
 button {
   cursor: pointer;
 }
