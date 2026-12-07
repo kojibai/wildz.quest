@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { creatureForm } from "./creature-catalog";
 import type { BattleAction, BattleState } from "./battle-engine";
 import type { PortableCardAsset } from "./portable-card";
@@ -29,7 +29,8 @@ export function WildsBattle({
   const dialogRef = useRef<HTMLElement | null>(null);
   const dismissRef = useRef(onDismiss);
   dismissRef.current = onDismiss;
-  const active = inventory.find((asset) => asset.id === battle.player.id);
+  const playerAssetId = battle.player.id;
+  const active = useMemo(() => inventory.find((asset) => asset.id === playerAssetId), [inventory, playerAssetId]);
   const form = active ? creatureForm(active.manifest.formId) : null;
   const ended = battle.phase === "fled" || battle.phase === "defeated";
   const display = useSyncExternalStore(feedback.subscribe, feedback.getSnapshot, feedback.getSnapshot);
@@ -37,6 +38,14 @@ export function WildsBattle({
   const effectiveness = battle.player.element === battle.wild.element ? "even" : `${battle.player.element} vs ${battle.wild.element}`;
   const battleInputEnabled = encounterPhase === "player_turn" || encounterPhase === "capture_ready";
   const captureTransitioning = !ended && !battleInputEnabled;
+  // Contact feedback updates during the animation. Rebuild the card choices only
+  // when the roster, its active card, or the availability of the controls changes.
+  const canSwitch = !ended && battleInputEnabled;
+  const switchOptions = useMemo(() => canSwitch
+    ? inventory.filter((asset) => asset.id !== playerAssetId).map((asset) => (
+      <option key={asset.id} value={asset.id}>{asset.manifest.name} · Stage {asset.manifest.stage}</option>
+    ))
+    : null, [canSwitch, inventory, playerAssetId]);
   const [queuedAction, setQueuedAction] = useState<BattleAction | null>(null);
 
   const chooseAction = (action: BattleAction) => {
@@ -152,7 +161,7 @@ export function WildsBattle({
                   }}
                 >
                   <option value="">Choose verified card…</option>
-                  {inventory.filter((asset) => asset.id !== battle.player.id).map((asset) => <option key={asset.id} value={asset.id}>{asset.manifest.name} · Stage {asset.manifest.stage}</option>)}
+                  {switchOptions}
                 </select>
               </label>
             </div>

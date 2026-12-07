@@ -103,8 +103,11 @@ describe("Wilds adaptive quality integration", () => {
     const campaign = readFileSync("src/features/play/PlayCampaign.tsx", "utf8");
     assert.match(campaign, /import \{ WildsWorldCanvas \} from "@\/features\/play\/WildsWorldCanvas"/);
     assert.doesNotMatch(campaign, /const WildsWorldCanvas = dynamic/);
+    const prewarmedPanel = readFileSync("src/features/play/prewarmed-panel.tsx", "utf8");
+    assert.match(prewarmedPanel, /const Lazy=dynamic\(load,\{ssr:false/);
+    assert.match(campaign, /const atlasPanel = createPrewarmedPanel\(\(\) => import\("@\/features\/play\/WildsWorldMap"\)/);
+    assert.match(campaign, /const WildsWorldMap = memo\(atlasPanel\.Panel/);
     for (const surface of [
-      "WildsWorldMap",
       "WildsLandmarkExperience",
       "WildsSettlementExperience",
       "WildsEcologyExperience",

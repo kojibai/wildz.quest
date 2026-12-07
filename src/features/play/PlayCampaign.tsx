@@ -314,7 +314,8 @@ const WildsJourneyPanel = dynamic(() => import("./WildsJourneyPanel").then((mod)
 const WildsPlaytestPanel = dynamic(() => import("./WildsPlaytestPanel").then((mod) => mod.WildsPlaytestPanel), { ssr: false });
 // Retain the prepared atlas while closed without rebuilding it on every walking
 // update. Opening always receives the latest position, discovery and callbacks.
-const WildsWorldMap = memo(dynamic(() => import("@/features/play/WildsWorldMap").then((mod) => mod.WildsWorldMap), { ssr: false }),
+const atlasPanel = createPrewarmedPanel(() => import("@/features/play/WildsWorldMap").then((mod) => mod.WildsWorldMap));
+const WildsWorldMap = memo(atlasPanel.Panel,
   (previous, next) => !previous.open && !next.open);
 const WildsLandmarkExperience = dynamic(() => import("@/features/play/WildsLandmarkExperience").then((mod) => mod.WildsLandmarkExperience), { ssr: false });
 const WildsSettlementExperience = dynamic(() => import("@/features/play/WildsSettlementExperience").then((mod) => mod.WildsSettlementExperience), { ssr: false });
@@ -2074,6 +2075,14 @@ export function PlayCampaign({
     setWorldDrawn(true);
     onWorldReady?.();
   }, [onWorldReady]);
+  useEffect(() => {
+    if (!enabled || marketOnly || !worldVisible || !worldDrawn) return;
+    let current = true;
+    void wildzGameplayBackground.run(async () => {
+      if (current && !document.hidden) await atlasPanel.load();
+    }, { timeoutMs: 2_500 }).catch(() => { /* The map retries its module on open. */ });
+    return () => { current = false; };
+  }, [enabled, marketOnly, worldVisible, worldDrawn]);
   const presentation = useWildsPresentation({
     audioScene,
     encounter: {

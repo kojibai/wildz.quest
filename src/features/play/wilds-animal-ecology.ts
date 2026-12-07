@@ -52,6 +52,7 @@ export function wildsWildAnimalById(animalId: unknown): WildsWildAnimal | null {
 type Habitat = Readonly<{ radius: number; elevations: Float64Array }>;
 const HABITATS = new Map<string, Habitat>();
 const GRID = 9;
+export const WILDS_MAX_ANIMAL_HABITAT_RADIUS = .9;
 function animalHabitat(animal: WildsWildAnimal): Habitat {
   const key = `${animal.animalId}|${animal.anchor.x}|${animal.anchor.y}|${animal.anchor.z}`;
   const cached = HABITATS.get(key); if (cached) return cached;
@@ -59,8 +60,7 @@ function animalHabitat(animal: WildsWildAnimal): Habitat {
   const padding = animal.species === 'meadow-goat' ? .55 : .3;
   // Verify a whole local habitat, not just a loop's perimeter. Every generated
   // curve stays inside it. Static ground heights are reused at render frequency.
-  for (const radius of [.9, .6, .3, 0]) {
-    if (!radius) break;
+  for (const radius of [WILDS_MAX_ANIMAL_HABITAT_RADIUS, .6, .3]) {
     let blocked = false;
     for (let tz = Math.floor((animal.anchor.z - radius - padding) / WILDS_TERRAIN_TILE_SIZE); tz <= Math.floor((animal.anchor.z + radius + padding) / WILDS_TERRAIN_TILE_SIZE); tz++) {
       for (let tx = Math.floor((animal.anchor.x - radius - padding) / WILDS_TERRAIN_TILE_SIZE); tx <= Math.floor((animal.anchor.x + radius + padding) / WILDS_TERRAIN_TILE_SIZE); tx++) {

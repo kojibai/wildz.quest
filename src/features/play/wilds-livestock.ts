@@ -5,7 +5,8 @@ import { validateAdventureCondition, type AdventureCardCondition } from './adven
 import { verifyWildsStewardTool } from './wilds-steward-construction';
 import { projectWildsConstructionProgress, verifyWildsConstructionComponent, verifyWildsMaterialContribution, verifyWildsWorkContribution } from './wilds-construction-component';
 import type { WildsWorldProjection } from './wilds-world-state';
-import { wildsWildAnimalById, wildsWildAnimalsForTile, projectWildsWildAnimalPosition, createWildsAnimalFoodReceipt } from './wilds-animal-ecology';
+import { wildsWildAnimalById, wildsWildAnimalsForTile, projectWildsWildAnimalPosition, createWildsAnimalFoodReceipt, WILDS_MAX_ANIMAL_HABITAT_RADIUS } from './wilds-animal-ecology';
+import { WILDS_TERRAIN_TILE_SIZE } from './wilds-terrain-authority';
 import { resolveWorldCreationLivestockShelter, type WildsCreationShelterWorld } from './creation/world-source';
 import { validConstructionId } from './wilds-construction-project';
 
@@ -146,11 +147,18 @@ export function projectWildsWildAnimals(input: { player: { x: number; z: number;
   if (![input.player.x, input.player.z, input.radius].every(Number.isFinite) || input.radius < 0 || !validKai(input.kaiUPulse)
     || (input.spaceId && input.spaceId !== 'wildz.space.outer.v1')) return [];
   const radius = Math.min(96, input.radius), result = [];
-  for (let z = Math.floor((input.player.z - radius) / 12); z <= Math.floor((input.player.z + radius) / 12); z++)
-    for (let x = Math.floor((input.player.x - radius) / 12); x <= Math.floor((input.player.x + radius) / 12); x++)
+  const { x: playerX, z: playerZ } = input.player;
+  const tileSize = WILDS_TERRAIN_TILE_SIZE;
+  const minX = Math.floor((playerX - radius) / tileSize), maxX = Math.floor((playerX + radius) / tileSize);
+  const minZ = Math.floor((playerZ - radius) / tileSize), maxZ = Math.floor((playerZ + radius) / tileSize);
+  // A projected position rounds both axes to six decimal places.
+  const anchorReach = radius + WILDS_MAX_ANIMAL_HABITAT_RADIUS + .000001;
+  for (let z = minZ; z <= maxZ; z++)
+    for (let x = minX; x <= maxX; x++)
       for (const animal of wildsWildAnimalsForTile(x, z)) {
+        if (Math.hypot(playerX - animal.anchor.x, playerZ - animal.anchor.z) > anchorReach) continue;
         const motion = projectWildsWildAnimalPosition(animal, input.kaiUPulse), source = input.sourceStates?.[animal.animalId];
-        const distance = Math.hypot(input.player.x - motion.position.x, input.player.z - motion.position.z);
+        const distance = Math.hypot(playerX - motion.position.x, playerZ - motion.position.z);
         if (distance > radius) continue;
         const vertical = input.player.y === undefined || Math.abs(input.player.y - motion.position.y) <= 1.8;
         result.push({ ...animal, ...motion, head: wildsAnimalHead(animal.animalId, source), status: source?.status ?? 'wild' as const,

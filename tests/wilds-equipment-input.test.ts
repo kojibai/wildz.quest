@@ -6,7 +6,14 @@ import type {WildsEquipmentControls} from '../src/features/play/wilds-equipment-
 
 function setup(mode:'bow'|'rifle'){
  const saved=new Map(['window','document','HTMLElement','setInterval','clearInterval'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
- const windowTarget=new EventTarget(),documentTarget=new EventTarget(),intervals=new Map<number,()=>void>();let nextId=0;
+ const keyRegistrations: string[] = [];
+ class InputTarget extends EventTarget {
+   override addEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) {
+     if (type === 'keydown' || type === 'keyup') keyRegistrations.push(type);
+     super.addEventListener(type, callback, options);
+   }
+ }
+ const windowTarget=new InputTarget(),documentTarget=new EventTarget(),intervals=new Map<number,()=>void>();let nextId=0;
  class Element{constructor(readonly tagName:string){}isContentEditable=false;}
  Object.defineProperties(globalThis,{window:{configurable:true,value:windowTarget},document:{configurable:true,value:documentTarget},HTMLElement:{configurable:true,value:Element},setInterval:{configurable:true,value:(fn:()=>void)=>{intervals.set(++nextId,fn);return nextId;}},clearInterval:{configurable:true,value:(id:number)=>intervals.delete(id)}});
  const actions:WildsPlayerHandIntent[]=[],panel=mountPanelComponent(WildsPlayerActionPad);
@@ -17,7 +24,7 @@ function setup(mode:'bow'|'rifle'){
  const pointer=(side:'left'|'right',phase:'Down'|'Up'|'Cancel',id=side==='left'?1:2)=>{(button(side).props[`onPointer${phase}`]as(event:unknown)=>void)({button:0,pointerId:id,preventDefault(){},currentTarget:{setPointerCapture(){}}});};
  const key=(phase:'keydown'|'keyup',code:string,target:EventTarget=windowTarget)=>{const event=new Event(phase,{cancelable:true});Object.assign(event,{code,repeat:false,altKey:false,ctrlKey:false,metaKey:false,shiftKey:false});Object.defineProperty(event,'target',{value:target});windowTarget.dispatchEvent(event);};
  render();actions.length=0;
- return {actions,intervals,pointer,key,Element,render,cancel(){signal++;render();},switchGear(){equipment={...equipment,id:'gear-two'};render();},cleanup(){panel.unmount();for(const[key,descriptor]of saved){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}}};
+ return {actions,intervals,pointer,key,Element,render,keyRegistrations,cancel(){signal++;render();},switchGear(){equipment={...equipment,id:'gear-two'};render();},cleanup(){panel.unmount();for(const[key,descriptor]of saved){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}}};
 }
 test('bow supports independent held aim and draw, fires once on release, and canceled draw never shoots',()=>{
  const ui=setup('bow');try{
@@ -47,4 +54,30 @@ test('overlapping keyboard and pointer holds release only the last holder of eac
   ui.actions.length=0;ui.key('keydown','KeyE');ui.pointer('right','Down');ui.pointer('right','Up');assert.deepEqual(ui.actions,['draw']);ui.key('keyup','KeyE');assert.deepEqual(ui.actions,['draw','shoot']);
  }finally{ui.cleanup();}
  const gun=setup('rifle');try{gun.key('keydown','KeyE');gun.pointer('right','Down');gun.pointer('right','Up');assert.equal(gun.intervals.size,1);gun.key('keyup','KeyE');assert.equal(gun.intervals.size,0);}finally{gun.cleanup();}
+});
+
+test('a second pointer on the same hand cannot steal or release a held draw', () => {
+  const ui = setup('bow');
+  try {
+    ui.pointer('right', 'Down', 2);
+    ui.pointer('right', 'Down', 3);
+    ui.pointer('right', 'Up', 3);
+    ui.pointer('right', 'Cancel', 3);
+    assert.deepEqual(ui.actions, ['draw']);
+    ui.pointer('right', 'Up', 2);
+    assert.deepEqual(ui.actions, ['draw', 'shoot']);
+  } finally { ui.cleanup(); }
+});
+
+test('keyboard listeners remain attached across gameplay renders and equipment changes', () => {
+  const ui = setup('bow');
+  try {
+    ui.render();
+    ui.switchGear();
+    ui.render();
+    assert.deepEqual(ui.keyRegistrations, ['keydown', 'keyup']);
+    ui.key('keydown', 'KeyE');
+    ui.key('keyup', 'KeyE');
+    assert.deepEqual(ui.actions.slice(-2), ['draw', 'shoot']);
+  } finally { ui.cleanup(); }
 });

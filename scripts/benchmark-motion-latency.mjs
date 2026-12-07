@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import { mountFrameComponent } from '../.test-build/tests/support/frame-component-harness.js';
 import { createWildsFlightCameraControlState, writeWildsFlightCameraControlState } from '../.test-build/src/features/play/wilds-flight-camera.js';
 import { writeUnderwaterCameraTarget, isUnderwaterCameraSubmerged } from '../.test-build/src/features/play/wilds-underwater-camera.js';
+import { writeWildsEquipmentCameraOffset } from '../.test-build/src/features/play/wilds-equipment-camera.js';
+import { writeWildsMountainCameraPosition } from '../.test-build/src/features/play/wilds-site-runtime.js';
 
 const reference = process.argv[2] ?? 'HEAD';
 const baselineCommit = execFileSync('git', ['rev-parse', reference], { encoding: 'utf8' }).trim();
@@ -42,14 +44,15 @@ function measure(baseline) {
   const controls = { target: new THREE.Vector3(0, .9, 0), update() {} };
   const rig = mountFrameComponent(worldSource, ['CameraRig'], {
     useThree: () => ({ camera }), OrbitControls: 'orbit', createWildsFlightCameraControlState, writeWildsFlightCameraControlState,
-    writeUnderwaterCameraTarget, isUnderwaterCameraSubmerged,
+    writeUnderwaterCameraTarget, isUnderwaterCameraSubmerged, writeWildsEquipmentCameraOffset,
     writeWildsSiteRuntimeCamera: () => ({ floorY: 0, ceilingY: Infinity, flooded: false }),
-    wildsSiteRuntimeCameraIsFlooded: () => false, writeWildsInteriorCameraPosition: () => {}
+    wildsSiteRuntimeCameraIsFlooded: () => false, writeWildsInteriorCameraPosition: () => {},
+    writeWildsMountainCameraPosition
   });
   const tree = rig.render({ terrainElevation: 0, actualCameraSubmergedRef: { current: false },
     verticalTraversalRef: { current: { layer: 'air', offset: 3 } },
     aquaticPresentation: { mode: 'land', terrainElevation: 0, waterSurfaceY: 0, cameraSubmersionAllowed: false },
-    onCameraHeadingChange() {}, vistaHeading: null, siteRuntime: {}, siteSpace: { spaceId: 'wildz.space.outer.v1' }, player: { x: 0, z: 0 } });
+    onCameraHeadingChange() {}, vistaHeading: null, siteRuntime: { physical: { mountainFields: [] } }, siteSpace: { spaceId: 'wildz.space.outer.v1' }, player: { x: 0, z: 0 } });
   tree.props.ref.current = controls; rig.flushEffects();
   const flightCamera = response(rig, () => Math.abs(3.9 - controls.target.y), 3);
 

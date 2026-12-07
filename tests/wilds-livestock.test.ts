@@ -4,7 +4,7 @@ import { KAI_N_DAY_MICRO } from '../src/features/play/kai-klok-moment';
 import { initialPlayState, applyWildsInput, serializePlayState, restorePlayState, projectWildsRestedCompanionCondition } from '../src/features/play/game-state';
 import { createPlayerBreaths } from '../src/features/play/player-breath-energy';
 import { wildsWildAnimalsForTile, projectWildsWildAnimalPosition, type WildsWildAnimal } from '../src/features/play/wilds-animal-ecology';
-import { createWildsLivestockState, wildsAnimalHead, huntWildsAnimal, captureWildsLivestock, collectWildsLivestock, resolveWildsLivestockShelter, createWildsLivestockShelterSelector, selectWildsHuntingSupport, type WildsHusbandryWorld } from '../src/features/play/wilds-livestock';
+import { createWildsLivestockState, projectWildsWildAnimals, wildsAnimalHead, huntWildsAnimal, captureWildsLivestock, collectWildsLivestock, resolveWildsLivestockShelter, createWildsLivestockShelterSelector, selectWildsHuntingSupport, type WildsHusbandryWorld } from '../src/features/play/wilds-livestock';
 import { regionForPosition } from '../src/features/play/multiplayer-core';
 import { constructionProofDigest, createWildsConstructionProject } from '../src/features/play/wilds-construction-project';
 import { createWildsConstructionComponent, createWildsMaterialContribution, createWildsWorkContribution, projectWildsConstructionProgress } from '../src/features/play/wilds-construction-component';
@@ -72,6 +72,19 @@ test('landscape fauna wander deterministically while keeping one finite individu
   assert.notDeepEqual(first.position, later.position);
   assert.deepEqual(projectWildsWildAnimalPosition(animal, BASE), first);
   assert.ok(Math.hypot(first.position.x - animal.anchor.x, first.position.z - animal.anchor.z) <= 1);
+});
+test('wildlife that roams into range is projected even when its anchor is outside', () => {
+  const animal = animalFixture();
+  const { position } = projectWildsWildAnimalPosition(animal, BASE);
+  const dx = position.x - animal.anchor.x, dz = position.z - animal.anchor.z;
+  const travel = Math.hypot(dx, dz);
+  assert.ok(travel > 0);
+  const player = { x: position.x + dx / travel, y: position.y, z: position.z + dz / travel };
+  const radius = Math.hypot(player.x - position.x, player.z - position.z);
+  assert.ok(Math.hypot(player.x - animal.anchor.x, player.z - animal.anchor.z) > radius);
+  const projected = projectWildsWildAnimals({ player, radius, kaiUPulse: BASE }).find(value => value.animalId === animal.animalId);
+  assert.deepEqual(projected?.position, position);
+  assert.equal(projected?.canInteract, true);
 });
 test('wildlife covers visible ground within a breath instead of barely drifting over minutes', () => {
   const animals = [];

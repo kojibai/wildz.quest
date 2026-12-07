@@ -61,20 +61,27 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
     window.addEventListener("blur", cancel); document.addEventListener("visibilitychange", cancel);
     return () => {stop();window.removeEventListener("blur", cancel); document.removeEventListener("visibilitychange", cancel);};
   }, []);
-  useEffect(() => {
-    const keydown=(event:KeyboardEvent)=>{
+  const keyboard = useRef<{ down: (event: KeyboardEvent) => void; up: (event: KeyboardEvent) => void }>(null);
+  keyboard.current = {
+    down(event) {
       if(!enabled)return;
       const action=wildsPlayerActionKey(event,event.target instanceof HTMLElement?event.target:null);
       if(!action)return;
       if(action.kind==="jump"&&onJump){event.preventDefault();onJump();}
       if(action.kind==="hand"&&onHandAction){event.preventDefault();heldKeys.current.add(event.code);if(!pressGear(action.hand,`key:${event.code}`))onHandAction(action.hand,equipment?.mode==='tool'&&equipment.hand===action.hand&&!event.shiftKey?'use':action.intent);}
-    };
-    const keyup=(event:KeyboardEvent)=>{if(!heldKeys.current.delete(event.code))return;if(event.code==='KeyQ'||event.code==='KeyE')releaseGear(event.code==='KeyQ'?'left':'right',`key:${event.code}`);};
+    },
+    up(event) {
+      if (!heldKeys.current.delete(event.code)) return;
+      if (event.code === 'KeyQ' || event.code === 'KeyE') releaseGear(event.code === 'KeyQ' ? 'left' : 'right', `key:${event.code}`);
+    }
+  };
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => keyboard.current?.down(event);
+    const keyup = (event: KeyboardEvent) => keyboard.current?.up(event);
     window.addEventListener("keydown",keydown);
     window.addEventListener('keyup',keyup);
     return ()=>{window.removeEventListener("keydown",keydown);window.removeEventListener('keyup',keyup);};
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[enabled,onJump,onHandAction,equipment?.mode,equipment?.hand,equipment?.id]);
+  }, []);
   return <div className="wildz-player-action-pad" role="group" aria-label="Jump and hand controls">
     <button className="wildz-player-jump" aria-label="Jump" title="Jump · Space" disabled={!enabled || !onJump}
       onPointerDown={event => {if (event.button === 0) {event.preventDefault(); onJump?.();}}}
@@ -83,19 +90,20 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
     </button>
     {(["left", "right"] as const).map(hand => <button key={hand} className={`wildz-player-hand is-${hand}`} aria-label={wildsEquipmentHandLabel(hand,equipment)} title={`${wildsEquipmentHandLabel(hand,equipment)} · ${hand==='left'?'Q':'E'}`} disabled={!enabled || !onHandAction}
       onPointerDown={event => {
-        if (!enabled || event.button !== 0) return;
+        if (!enabled || event.button !== 0 || presses.current[hand]) return;
         event.preventDefault(); pointerClick.current[hand]=true; presses.current[hand] = {pointerId: event.pointerId, startedAt: performance.now()};
         try {event.currentTarget.setPointerCapture(event.pointerId);} catch { /* Release still binds the same pointer. */ }
         pressGear(hand,`pointer:${event.pointerId}`);
       }}
       onPointerUp={event => {
-        const press = presses.current[hand]; presses.current[hand] = null;
+        const press = presses.current[hand];
         if (!enabled || !press || press.pointerId !== event.pointerId) return;
+        presses.current[hand] = null;
         if(releaseGear(hand,`pointer:${event.pointerId}`))return;
         onHandAction?.(hand, performance.now() - press.startedAt >= 350 ? "grab" : equipment?.mode==='tool'&&equipment.hand===hand?'use':"strike");
       }}
-      onPointerCancel={stop}
-      onLostPointerCapture={() => {if(presses.current[hand])stop();}}
+      onPointerCancel={event => { if (presses.current[hand]?.pointerId === event.pointerId) stop(); }}
+      onLostPointerCapture={event => { if (presses.current[hand]?.pointerId === event.pointerId) stop(); }}
       onBlur={stop}
       onKeyDown={()=>{pointerClick.current[hand]=false;}}
       onClick={event => {if(pointerClick.current[hand]){pointerClick.current[hand]=false;return;}if(enabled&&event.detail===0){if(ranged){onHandAction?.(hand,hand==='left'?'aim':'shoot');if(hand==='left')onHandAction?.(hand,'release-aim');}else onHandAction?.(hand,event.shiftKey?'grab':equipment?.mode==='tool'&&equipment.hand===hand?'use':'strike');}}}
