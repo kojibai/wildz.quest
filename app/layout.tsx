@@ -36,6 +36,9 @@ export const metadata: Metadata = {
     statusBarStyle: "black-translucent",
     title: WILDZ_PRODUCT.name
   },
+  other: {
+    "apple-mobile-web-app-capable": "yes"
+  },
   icons: {
     icon: [
       { url: "/brand/wildz-mark.svg", type: "image/svg+xml" },

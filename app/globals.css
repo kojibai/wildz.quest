@@ -22,6 +22,8 @@
   --radius: 8px;
   --radius-lg: 12px;
   --sidebar-width: 224px;
+  --wildz-top-hud-inset: env(safe-area-inset-top);
+  --wildz-atlas-top-inset: env(safe-area-inset-top);
   color-scheme: dark;
 }
 
@@ -13486,7 +13488,7 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 
 .wilds-world-map-header {
   position: absolute;
-  top: max(12px, env(safe-area-inset-top));
+  top: max(12px, var(--wildz-atlas-top-inset));
   left: max(12px, env(safe-area-inset-left));
   z-index: 5;
   display: flex;
@@ -13777,7 +13779,7 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 }
 
 @media (max-width: 560px) {
-  .wilds-world-map-header { top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); padding: 8px 10px; border-radius: 16px; }
+  .wilds-world-map-header { top: max(10px, var(--wildz-atlas-top-inset)); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); padding: 8px 10px; border-radius: 16px; }
   .wilds-world-map-header .eyebrow { font-size: 9px; }
   .wilds-atlas-zoom { top: max(94px, calc(env(safe-area-inset-top) + 94px)); left: 10px; }
   .wilds-atlas-navigation { top: max(94px, calc(env(safe-area-inset-top) + 94px)); right: 10px; }
@@ -15819,7 +15821,7 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 
 .wildz-direction-compass {
   position: absolute;
-  top: calc(6px + env(safe-area-inset-top));
+  top: calc(6px + var(--wildz-top-hud-inset));
   left: 50%;
   width: min(244px, calc(100vw - 168px));
   height: 26px;
@@ -17559,7 +17561,7 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 /* Compact phone HUD; the minimap keeps its existing dimensions. */
 @media (max-width: 640px) and (orientation: portrait) {
   .wildz-reference-hud {
-    padding-top: calc(28px + env(safe-area-inset-top));
+    padding-top: calc(28px + var(--wildz-top-hud-inset));
     grid-template-columns: minmax(0, clamp(118px, 38vw, 168px)) minmax(44px, 1fr) 68px;
   }
   .wildz-direction-compass { height: 20px; width: min(216px, calc(100vw - 144px)); }
@@ -17586,7 +17588,7 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
   .wildz-mission-home > .wildz-mission-chip strong { font-size: 11px; }
   .wildz-mission-home > .wildz-mission-chip small { font-size: 6px; margin-left: 3px; }
   .wilds-left-instrument-home {
-    top: calc(74px + env(safe-area-inset-top));
+    top: calc(74px + var(--wildz-top-hud-inset));
     grid-template-columns: min(25vw, 84px) 36px;
     grid-template-rows: 36px 36px;
     gap: 4px;
@@ -17643,7 +17645,7 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
   .wildz-mission-home > .wildz-mission-chip strong { display: flex; align-items: baseline; justify-content: center; gap: 3px; }
   .wildz-mission-home > .wildz-mission-chip small { display: inline; margin: 0; letter-spacing: .1em; }
   .wilds-left-instrument-home {
-    top: calc(74px + env(safe-area-inset-top));
+    top: calc(74px + var(--wildz-top-hud-inset));
     width: var(--wildz-phone-identity);
     grid-template-columns: minmax(0, 1fr) var(--wildz-phone-row);
     grid-template-rows: repeat(2, var(--wildz-phone-row));
@@ -17653,7 +17655,7 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
     width: 100%; min-width: 0; border-radius: 15px;
   }
   .wilds-map-status-home {
-    top: calc(116px + env(safe-area-inset-top));
+    top: calc(116px + var(--wildz-top-hud-inset));
     grid-template-columns: minmax(0, 1fr) repeat(3, var(--wildz-phone-row));
     gap: var(--wildz-phone-gap);
   }
@@ -17696,7 +17698,7 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 }
 
 /* Atlas controls remain reachable while leaving the terrain open to gestures. */
-.wilds-atlas-controls { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 76px); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); z-index: 4; display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 8px; pointer-events: none; }
+.wilds-atlas-controls { position: absolute; top: calc(max(12px, var(--wildz-atlas-top-inset)) + 76px); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); z-index: 4; display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 8px; pointer-events: none; }
 .wilds-atlas-controls .wilds-atlas-zoom, .wilds-atlas-controls .wilds-atlas-navigation { position: static; pointer-events: auto; }
 .wilds-atlas-controls .wilds-atlas-navigation { margin-left: auto; }
 .wilds-atlas-controls button { min-height: 44px; min-width: 44px; }
@@ -17793,7 +17795,7 @@ html, body, body * {
   .wilds-world-map-header h2 { font-size: clamp(12px, 3.05vw, 17px); line-height: 1.25; text-wrap: initial; white-space: normal; }
   .wilds-world-map-header .eyebrow { font-size: 8px; letter-spacing: .13em; }
   .wilds-world-map-close { border-radius: 12px; background: rgb(131 235 207 / 5%); box-shadow: none; }
-  .wilds-atlas-controls { top: calc(max(12px, env(safe-area-inset-top)) + 76px); gap: 2px; }
+  .wilds-atlas-controls { gap: 2px; }
   .wilds-atlas-controls .wilds-atlas-zoom { flex: 1 1 auto; }
   .wilds-atlas-controls .wilds-atlas-zoom button { flex: 1 1 auto; min-width: 0; padding: 0 clamp(3px, 1vw, 8px); font-size: clamp(6.5px, 1.8vw, 9px); letter-spacing: .025em; }
   .wilds-atlas-controls .wilds-atlas-navigation { gap: 0; }
@@ -17984,3 +17986,17 @@ body:has(.wilds-stage.is-creation-placement) .wildz-pwa-notice { visibility: hid
 .wildz-shell-overlay:has([data-profile-market-card][data-open]) { inset: 12px; overflow: hidden; }
 .wildz-shell-overlay:has([data-profile-market-card][data-open]) > .wildz-profile-sheet { height: 100%; max-height: none; }
 @media (min-width: 760px) { .wildz-shell-overlay:has([data-profile-market-card][data-open]) { inset: 24px max(24px, calc((100vw - 1280px) / 2)); } }
+
+@media (display-mode: standalone) and (pointer: coarse) and (orientation: portrait) and (max-width: 640px) {
+  @supports (-webkit-touch-callout: none) and (text-wrap: pretty) {
+    /* Recent iPhone Home Screen apps can blur past the native top inset.
+       Use the extra clearance for UI only so the world still fills the screen. */
+    :root {
+      --wildz-top-hud-inset: calc(env(safe-area-inset-top) + min(28px, env(safe-area-inset-top) * .46));
+      /* The map title sits inside a padded header and clears the blur sooner. */
+      --wildz-atlas-top-inset: calc(env(safe-area-inset-top) + min(16px, env(safe-area-inset-top) * .26));
+    }
+
+    .wilds-stage { --wildz-stage-safe-top: var(--wildz-top-hud-inset); }
+  }
+}
