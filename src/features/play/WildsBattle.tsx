@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { creatureForm } from "./creature-catalog";
 import type { BattleAction, BattleState } from "./battle-engine";
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsLayeredEncounterProjection } from "./wilds-layered-encounters";
+import { emptyWildsBattleFeedback, type WildsBattleFeedback } from "./wilds-battle-motion";
 
 export function WildsBattle({
   battle,
+  feedback = emptyWildsBattleFeedback,
   motionActive = false,
   encounterPhase,
   encounterPlacement,
@@ -16,6 +18,7 @@ export function WildsBattle({
   onDismiss
 }: {
   battle: BattleState;
+  feedback?: WildsBattleFeedback;
   motionActive?: boolean;
   encounterPhase: string;
   encounterPlacement?: WildsLayeredEncounterProjection;
@@ -29,7 +32,8 @@ export function WildsBattle({
   const active = inventory.find((asset) => asset.id === battle.player.id);
   const form = active ? creatureForm(active.manifest.formId) : null;
   const ended = battle.phase === "fled" || battle.phase === "defeated";
-  const message = battle.transcript.at(-1)?.detail ?? "A wild creature challenges your active card.";
+  const display = useSyncExternalStore(feedback.subscribe, feedback.getSnapshot, feedback.getSnapshot);
+  const message = (display.battle ? display.message : battle.transcript.at(-1)?.detail) ?? "A wild creature challenges your active card.";
   const effectiveness = battle.player.element === battle.wild.element ? "even" : `${battle.player.element} vs ${battle.wild.element}`;
   const battleInputEnabled = encounterPhase === "player_turn" || encounterPhase === "capture_ready";
   const captureTransitioning = !ended && !battleInputEnabled;

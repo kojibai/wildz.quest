@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyBattleAction, startWildBattle } from "../src/features/play/battle-engine";
-import { WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, wildsBattleStrikes, wildsBattleStrikeTravel } from "../src/features/play/wilds-battle-motion";
+import { createWildsBattleFeedback, WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, wildsBattleStrikes, wildsBattleStrikeTravel } from "../src/features/play/wilds-battle-motion";
 
 const companion = { assetId: "companion", name: "Companion", health: 80, power: 16, guard: 8, speed: 10 };
 const wild = { formId: "wild", name: "Wild", health: 80, power: 10, guard: 6, speed: 8 };
@@ -28,4 +28,27 @@ test("the strike reaches contact before returning to its original position", () 
   assert.equal(wildsBattleStrikeTravel(WILDS_BATTLE_CONTACT_MS), 1);
   assert.ok(wildsBattleStrikeTravel(WILDS_BATTLE_CONTACT_MS + 16) < 1);
   assert.equal(wildsBattleStrikeTravel(WILDS_BATTLE_STRIKE_MS), 0);
+});
+
+test("each visible health meter advances only on its own contact", () => {
+  const before = startWildBattle({ encounterSeed: "meters", player: companion, wild });
+  const after = applyBattleAction(before, { type: "ability", slot: 0 });
+  const feedback = createWildsBattleFeedback(before);
+  feedback.prepare(after);
+  assert.equal(feedback.getSnapshot().battle, after);
+  assert.equal(feedback.getSnapshot().player, before.player);
+  assert.equal(feedback.getSnapshot().wild, before.wild);
+  assert.equal(feedback.getSnapshot().message, undefined);
+  feedback.contact(after, "player");
+  assert.equal(feedback.getSnapshot().wild, after.wild);
+  assert.equal(feedback.getSnapshot().player, before.player);
+  feedback.contact(after, "wild");
+  assert.equal(feedback.getSnapshot().player, after.player);
+  const switched = applyBattleAction(after, { type: "switch", player: { ...companion, assetId: "reserve", currentHealth: 57 } });
+  feedback.prepare(switched, 57);
+  assert.equal(feedback.getSnapshot().player?.hp, 57);
+  feedback.contact(after, "wild");
+  assert.equal(feedback.getSnapshot().player?.hp, 57, "late contact cannot change the incoming fighter");
+  feedback.finish(switched);
+  assert.equal(feedback.getSnapshot().player, switched.player);
 });

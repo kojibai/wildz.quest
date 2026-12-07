@@ -12,6 +12,7 @@ import { useWildsCharacterTexture } from "./wilds-character-material";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
 import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
+import { createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait } from "./wilds-explorer-gait";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { PlayState } from "@/features/play/game-state";
@@ -381,31 +382,38 @@ export function WildsExplorer({
   const rightWing = useRef<THREE.Mesh>(null);
   const previousPosition = useRef(worldPosition);
   const movingUntil = useRef(0);
+  const groundGait = useMemo(createWildsExplorerGait, []);
+  const gaitPose = useRef({ stride: 0, footPlant: 1, moving: false });
   const facing = useRef(0);
   const eyePoint = useMemo(() => new THREE.Vector3(), []);
 
   useLayoutEffect(() => {
     const dx = worldPosition.x - previousPosition.current.x;
     const dz = worldPosition.z - previousPosition.current.z;
-    if (Math.hypot(dx, dz) > 0.001) {
-      movingUntil.current = performance.now() + 280;
+    const distance = Math.hypot(dx, dz);
+    if (distance > 0.001) {
+      const now = performance.now();
+      if (remote) movingUntil.current = now + 280;
+      else recordWildsExplorerStep(groundGait, distance, now);
       facing.current = Math.atan2(-dx, -dz);
       if (facingRef) facingRef.current = facing.current;
     }
     previousPosition.current = worldPosition;
-  }, [worldPosition, facingRef]);
+  }, [worldPosition, facingRef, groundGait, remote]);
 
   useFrame((_, delta) => {
     if (!root.current) return;
     const now = performance.now();
     const elapsed = now / 1_000;
     faceSurface.blink.value = sampleWildsBlink(blinkProfile, now, sleeping, readability.motionScale);
-    const moving = now < movingUntil.current;
+    const gait = gaitPose.current;
+    if (!remote) writeWildsExplorerGait(gait, groundGait, now);
+    const moving = remote ? now < movingUntil.current : gait.moving;
     const aerialMode = aerialStateRef?.current.mode ?? "ground";
     const jumping = verticalTraversalRef?.current.jumpVelocity !== undefined;
     const grounded = !sleeping && !jumping && locomotion === "ground" && aerialMode === "ground";
-    const stride = grounded && moving ? Math.sin(elapsed * 11.5) * readability.motionScale : 0;
-    const footPlant = grounded && moving ? Math.max(0, Math.cos(elapsed * 23)) : grounded ? 1 : 0;
+    const stride = grounded && moving ? (remote ? Math.sin(elapsed * 11.5) : gait.stride) * readability.motionScale : 0;
+    const footPlant = grounded && moving ? (remote ? Math.max(0, Math.cos(elapsed * 23)) : gait.footPlant) : grounded ? 1 : 0;
     const swimStroke = locomotion === "swim" ? Math.sin(elapsed * 3.8) * readability.motionScale : 0;
     const airborne = aerialMode !== "ground";
     const equipmentControl=equipmentControlsRef?.current;
@@ -489,7 +497,8 @@ export function WildsExplorer({
       readability.motionScale,
       verticalVelocity
     );
-  });
+  // Resolve the local eye anchor before the camera projects this frame.
+  }, eyePoseRef ? -.4 : 0);
 
   const hairLength = appearance.hairProfile === "river-braid" || appearance.hairProfile === "fern-locks" ? 1.2 : 0.82;
   const outfitWidth = appearance.outfitProfile === "canopy-guard" ? 1.08 : appearance.outfitProfile === "rift-scout" ? 0.92 : 1;

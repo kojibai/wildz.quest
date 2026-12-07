@@ -132,6 +132,9 @@ import {
   type ModalAdmissionToken
 } from "@/features/play/modal-admission";
 import { installWildsWorldKeyboardInput } from "@/features/play/world-keyboard-routing";
+import { createWildsBattleFeedback } from "./wilds-battle-motion";
+import { isLivingCardAsset } from "./living-card-types";
+import { currentRevision } from "./living-card-proof";
 import { projectWildsAudioScene } from "@/features/play/wilds-audio-scene";
 import { projectWildsBiome } from "@/features/play/wilds-biome";
 import type { WildsSettlementDistrictId } from "@/features/play/wilds-settlements";
@@ -2115,17 +2118,30 @@ export function PlayCampaign({
   const kaiBeatKey = kaiExpression.transitionKey.beat;
   const kaiArkKey = kaiExpression.transitionKey.ark;
   const playPresentationCue = presentation.playCue;
-  const committedWildBattle = useRef(state.battle);
+  const [wildBattleFeedback] = useState(() => createWildsBattleFeedback(state.battle));
+  const previousBattleInventory = useRef(state.inventory);
   useLayoutEffect(() => {
-    committedWildBattle.current = state.battle;
-  }, [state.battle]);
+    const previous = wildBattleFeedback.getSnapshot().battle;
+    const battle = state.battle;
+    let incomingHealth: number | undefined;
+    if (previous && battle && previous.player.id !== battle.player.id && battle.transcript.at(-1)?.action === "switch") {
+      const card = previousBattleInventory.current.find(asset => asset.id === battle.player.id);
+      const vitality = card && isLivingCardAsset(card) ? currentRevision(card).growth.life?.vitality : undefined;
+      incomingHealth = Math.max(0, Math.min(battle.player.maxHp, Math.round(vitality ?? battle.player.maxHp)));
+    }
+    wildBattleFeedback.prepare(battle, incomingHealth);
+    previousBattleInventory.current = state.inventory;
+  }, [state.battle, state.inventory, wildBattleFeedback]);
   const [presentedWildBattle, setPresentedWildBattle] = useState<PlayState["battle"]>(null);
   const wildBattleMotionActive = !!state.battle?.transcript.length && state.battle !== presentedWildBattle;
   const wildBattleMotion = useMemo(() => ({
-    battleRef: committedWildBattle,
-    onPresented: setPresentedWildBattle,
+    feedback: wildBattleFeedback,
+    onPresented: (battle: PlayState["battle"]) => {
+      wildBattleFeedback.finish(battle);
+      setPresentedWildBattle(battle);
+    },
     onImpact: () => playPresentationCue("battle-hit")
-  }), [playPresentationCue]);
+  }), [playPresentationCue, wildBattleFeedback]);
   useEffect(() => {
     const next = { day: kaiDayKey, beat: kaiBeatKey, ark: kaiArkKey };
     const kind = kaiTransition(previousKaiTransitionKey.current, next);
@@ -4480,6 +4496,7 @@ export function PlayCampaign({
               <WildsBattle
                 key={state.battle.encounterSeed}
                 battle={state.battle}
+                feedback={wildBattleFeedback}
                 motionActive={wildBattleMotionActive}
                 encounterPhase={state.encounter.phase}
                 encounterPlacement={state.encounter.phase === "idle" ? undefined : state.encounter.placement}
@@ -4501,11 +4518,11 @@ export function PlayCampaign({
               <button aria-label="Show tracked destination on map" onClick={openWorldMap} type="button"><Icons.map size={16} /></button>
               <button aria-label="Clear tracked destination" onClick={() => setTrackedDestination(null)} type="button"><Icons.close size={16} /></button>
             </div> : null}
-            <div className={`wilds-event-toast${captureToastActive ? " is-capture" : ""}`} aria-live="polite">
+            {combatSurface !== "wild" || captureToastActive ? <div className={`wilds-event-toast${captureToastActive ? " is-capture" : ""}`} aria-live="polite">
               {captureToastActive ? <Icons.seal aria-hidden="true" size={19} /> : null}
               <span key={worldFeedbackRevision}>{riftError || (activeLandmarkId ? `${currentLandmark?.name ?? "Landmark"} entrance awakened.` : state.lastEvent)}</span>
               {captureToastActive ? <small>Portable proof sequence</small> : null}
-            </div>
+            </div> : null}
           </div>
 
         </div>

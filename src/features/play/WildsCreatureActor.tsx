@@ -160,6 +160,7 @@ export function WildsCreatureActor({
   locomotion = "ground",
   gait,
   poseRef,
+  battleAnchors,
   grounded = false
 }: {
   formId: string;
@@ -175,6 +176,7 @@ export function WildsCreatureActor({
   cadenceMs?: number;
   pose?: WildsCreaturePose;
   poseRef?: RefObject<WildsCreaturePose | null>;
+  battleAnchors?: { strike: RefObject<THREE.Group | null>; target: RefObject<THREE.Group | null> };
   locomotion?: WildsCreatureLocomotion;
   gait?: RefObject<WildsCompanionGait>;
   grounded?: boolean;
@@ -235,6 +237,11 @@ export function WildsCreatureActor({
     traits.geometry.eyeTilt, traits.geometry.pupil, traits.geometry.brow, traits.geometry.highlight, traits.geometry.signature,
     traits.eye, traits.mouth, traits.blinkMs]);
   const faceGeometry = useMemo(() => createWildsCreatureFace(faceTraits, threeCreatureColor(primary), threeCreatureColor(accent), threeCreatureColor(glow), identityToken ?? formId), [faceTraits, primary, accent, glow, identityToken, formId]);
+  const strikeZ = useMemo(() => {
+    if (!battleAnchors) return 0;
+    faceGeometry.computeBoundingBox();
+    return faceGeometry.boundingBox?.max.z ?? .22;
+  }, [battleAnchors, faceGeometry]);
   const faceSurface = useMemo(() => createWildsFaceMaterial(skinTexture, skinRoughness, skinRelief * .55), [skinTexture, skinRoughness, skinRelief]);
   const blinkProfile = useMemo(() => projectWildsBlinkProfile(identityToken ?? formId, faceTraits.blinkMs), [identityToken, formId, faceTraits.blinkMs]);
   const faceMesh = useRef<THREE.Mesh>(null);
@@ -305,7 +312,7 @@ export function WildsCreatureActor({
       wings.current.children[1]!.rotation.z = .55 - angle;
     }
     if (aura.current) aura.current.rotation.y = time * (framePose === "capture" ? 2.4 : 0.7) * motion;
-  });
+  }, battleAnchors ? -.16 : 0);
 
   const bodyScale: [number, number, number] = body === "long" || body === "serpentine"
     ? [identity.width * 0.78, identity.height * 0.72, 1.32]
@@ -324,6 +331,7 @@ export function WildsCreatureActor({
   return (
     <group name={`wilds-creature-${familyId}`} ref={root}>
       <group ref={bodyMotion} name="wilds-creature-body" rotation={[0, 0, identity.asymmetry * 0.08]}>
+        {battleAnchors ? <group ref={battleAnchors.target} position={[0, .06, (body === "serpentine" ? .25 : .4) * bodyScale[2]]} /> : null}
         <mesh castShadow scale={bodyScale}>
           {body === "armored" ? <dodecahedronGeometry args={[0.4, 1]} /> : body === "serpentine" ? <capsuleGeometry args={[0.25, 0.62, 7, 12]} /> : <sphereGeometry args={[0.4, 22, 16]} />}
           <meshStandardMaterial map={skinTexture} bumpMap={detailedTexture} bumpScale={skinRelief} color={renderedPrimary} emissive={renderedPrimary} emissiveIntensity={readableBodyColorFloor} roughness={skinRoughness} />
@@ -350,6 +358,7 @@ export function WildsCreatureActor({
       </group>
 
       <group name="wilds-creature-face" position={[0, 0.31, 0.3]} ref={head} scale={identity.head}>
+        {battleAnchors ? <group ref={battleAnchors.strike} position={[0, -.055, strikeZ]} /> : null}
         <mesh castShadow ref={faceMesh} geometry={faceGeometry} name="genome-bound-face">
           <primitive object={faceSurface.material} attach="material" emissive={renderedPrimary} emissiveIntensity={0.07 + readability.actorEmissive * 0.45} />
         </mesh>

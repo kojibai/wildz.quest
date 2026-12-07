@@ -10,6 +10,7 @@ import { canonicalPortableCardJson } from "./portable-card";
 import type { KaiTemporalRoot } from "./kai-temporal-root";
 import { createWildsRoamingBattleVerifier, projectWildsRoamingBattleReport, type WildsRoamingBattleIntent } from "./wilds-roaming-battle";
 import { shouldPollWildsRoamingEncounter, wildsRoamingEncounterHoldExpiry, type WildsRoamingEncounter, type WildsRoamingEncounterNotice } from "./wilds-roaming-encounter";
+import { createWildsRoamingRefresh, wildsRoamingRefreshDelay } from "./wilds-roaming-refresh";
 
 export type WildsRoamingBattleCard = { card: PortableCardAsset; cardAdmission?: WildzVaultCardMembershipProof | null };
 export type WildsOwnedRoamer = WildsRoamingBattleCard & { expeditionId: string };
@@ -63,6 +64,10 @@ export function useWildsRoamingBattle(input: WildsRoamingBattleControllerInput) 
   const settledIds = useRef(new Set<string>());
   const generation = useRef(0);
   const selection = useRef<string | null>(null);
+  const wakeRefresh = useRef<(() => void) | null>(null);
+  const noticesKey = useMemo(() => input.notices.filter(notice =>
+    sameWildzPlayerCoordinate(notice.defenderId, input.selfId) || sameWildzPlayerCoordinate(notice.challengerId, input.selfId)
+  ).map(notice => notice.id).sort().join("|"), [input.notices, input.selfId]);
   const persistIds = useCallback(() => {
     if (!latest.current.selfId) return;
     try { window.localStorage.setItem(`wildz:roaming-encounters:v1:${latest.current.selfId}`, JSON.stringify({ ids: [...knownIds.current].slice(-24), selectedId: selection.current })); } catch { /* server notices still recover live requests */ }
@@ -117,19 +122,20 @@ export function useWildsRoamingBattle(input: WildsRoamingBattleControllerInput) 
   useEffect(() => {
     if (!input.enabled || !input.selfId) return;
     let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let retry = false;
     const mine = generation.current;
     const poll = async () => {
+      retry = false;
       try {
         const current = latest.current;
         const nowKai = current.getKai().uPulse;
-        for (const [assetId, expiry] of lockExpiries.current) {
-          if (nowKai >= expiry) { locks.current.delete(assetId); lockExpiries.current.delete(assetId); current.onBattleLock(assetId, false); }
-        }
+        const selected = selection.current;
         const ids = [...new Set([...knownIds.current, ...current.notices.filter(notice => notice.expiresKaiUPulse > nowKai && (
           sameWildzPlayerCoordinate(notice.defenderId, current.selfId) || sameWildzPlayerCoordinate(notice.challengerId, current.selfId))
-        ).map(notice => notice.id)])].filter(id => !settledIds.current.has(id)).slice(-24);
-        for (const id of ids) {
+        ).map(notice => notice.id)])].filter(id => !settledIds.current.has(id));
+        const picked = selected === null ? -1 : ids.indexOf(selected);
+        const encounters = picked < 0 ? ids.slice(-24) : [ids.splice(picked, 1)[0]!, ...ids.slice(-23)];
+        for (const id of encounters) {
           if (disposed || mine !== generation.current) break;
           try {
           let row = await request(undefined, id);
@@ -189,18 +195,33 @@ export function useWildsRoamingBattle(input: WildsRoamingBattleControllerInput) 
             }
           }
           } catch (cause) {
+            retry = true;
             if (!disposed) setError(cause instanceof Error ? cause.message : "The roaming encounter could not be refreshed.");
           }
         }
-      } catch (cause) { if (!disposed) setError(cause instanceof Error ? cause.message : "The roaming encounter could not be refreshed."); }
-      if (!disposed) timer = setTimeout(() => void poll(), 1500);
+      } catch (cause) {
+        retry = true;
+        if (!disposed) setError(cause instanceof Error ? cause.message : "The roaming encounter could not be refreshed.");
+      }
     };
-    void poll();
-    return () => { disposed = true; clearTimeout(timer); };
+    const scheduler = createWildsRoamingRefresh(poll, () => wildsRoamingRefreshDelay(
+      retry || knownIds.current.size > 0, Boolean(selection.current && knownIds.current.has(selection.current)), !document.hidden
+    ));
+    const resume = () => { if (!document.hidden) scheduler.wake(); };
+    wakeRefresh.current = scheduler.wake;
+    scheduler.wake();
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      disposed = true;
+      scheduler.close();
+      wakeRefresh.current = null;
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
   }, [input.enabled, input.selfId, remember, unlock, reportStore, persistIds]);
 
-
-
+  useEffect(() => { wakeRefresh.current?.(); }, [noticesKey, selectedId]);
   const run = useCallback(async (work: () => Promise<void>) => {
     if (sending.current) return;
     sending.current = true; setPending(true); setError("");

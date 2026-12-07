@@ -45,6 +45,7 @@ export function mountFrameComponent(path: string, names: string[], environment: 
     frame(state: unknown = {}, delta = 1 / 60) {
       [...frames.values()].sort((a, b) => a.priority - b.priority).forEach(({ callback }) => callback(state, delta));
     },
+    priorities() { return [...frames.values()].map(({ priority }) => priority).sort((a, b) => a - b); },
     unmount() { slots.forEach(slot => slot.cleanup?.()); }
   };
 }

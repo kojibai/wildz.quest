@@ -12,6 +12,7 @@ import { createWildsCreatureFace, fallbackWildsCreatureFace } from '../src/featu
 import { createWildsFaceMaterial } from '../src/features/play/wilds-face-geometry';
 import { projectWildsBlinkProfile, sampleWildsBlink } from '../src/features/play/wilds-face-motion';
 import { writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose } from '../src/features/play/wilds-explorer-flight-pose';
+import { createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait } from '../src/features/play/wilds-explorer-gait';
 import { playerBodyBreathExpansion } from '../src/features/play/player-breath-energy';
 import { sampleWildsHandPose } from '../src/features/play/wilds-player-actions';
 import * as aerial from '../src/features/play/wilds-aerial-traversal';
@@ -175,6 +176,22 @@ test('world orbit uses the entire gesture immediately without residual damping',
   assert.equal(tree.props.maxDistance, 12.5);
 });
 
+test('explorer gait advances with traveled distance and plants during the next step window', () => {
+  const walking = createWildsExplorerGait(), running = createWildsExplorerGait();
+  const pose = { stride: 0, footPlant: 1, moving: false };
+  recordWildsExplorerStep(walking, .42, 100);
+  recordWildsExplorerStep(running, .525, 100);
+  writeWildsExplorerGait(pose, walking, 145);
+  const walkStride = pose.stride;
+  writeWildsExplorerGait(pose, running, 145);
+  assert.ok(pose.stride > walkStride);
+  writeWildsExplorerGait(pose, running, 162);
+  assert.deepEqual(pose, { stride: 0, footPlant: 1, moving: false });
+  recordWildsExplorerStep(running, 12, 163);
+  writeWildsExplorerGait(pose, running, 163);
+  assert.equal(pose.moving, false, 'a portal should not produce a footstep');
+});
+
 test('orbit changes publish camera-relative movement heading before another frame', () => {
   const { tree, camera, headings } = cameraRig();
   tree.props.camera.position.set(8, 5, 0);
@@ -239,9 +256,11 @@ test('local explorer faces the accepted movement on the first frame and keeps th
     createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
     writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose, playerBodyBreathExpansion, sampleWildsHandPose,
+    createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait,
     Leg: 'leg', Arm: 'arm', ExplorerBackpack: 'backpack', ExplorerHair: 'hair', ExplorerScubaKit: 'scuba', performance: { now: () => 1000 }
   });
-  const props = { style: 'male', worldPosition: { x: 0, z: 0 }, bodyReadiness: 100, aerialStateRef: { current: { mode: 'flight', verticalVelocity: 1 } } };
+  const props = { style: 'male', worldPosition: { x: 0, z: 0 }, bodyReadiness: 100, aerialStateRef: { current: { mode: 'flight', verticalVelocity: 1 } },
+    eyePoseRef: { current: { x: 0, y: 1.38, z: 0 } } };
   const root = new THREE.Group();
   const render = () => { const tree = explorer.render(props); tree.props.ref.current = root; explorer.flushEffects(); };
   render();
@@ -249,6 +268,9 @@ test('local explorer faces the accepted movement on the first frame and keeps th
   assert.ok(Math.abs(root.rotation.y + Math.PI / 2) < 1e-12, 'turning must not wait for yaw easing');
   assert.equal(root.rotation.x, -1.12, 'flight pose must match the current traversal state');
   assert.equal(root.rotation.order, 'YXZ');
+  const firstPersonCamera = cameraRig();
+  assert.ok(explorer.priorities()[0]! < firstPersonCamera.rig.priorities().at(-1)!, 'the eye pose is written before the final camera on the same frame');
+  firstPersonCamera.rig.unmount();
   explorer.unmount();
 });
 

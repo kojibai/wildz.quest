@@ -5,20 +5,30 @@ import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, Group, MeshBasicMaterial, Vector3 } from "three";
 import type { BattleState } from "./battle-engine";
 import type { WildsCreaturePose } from "./WildsCreatureActor";
-import { WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, wildsBattleStrikes, wildsBattleStrikeTravel, type WildsBattleSide } from "./wilds-battle-motion";
+import { WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, wildsBattleStrikes, wildsBattleStrikeTravel, type WildsBattleFeedback, type WildsBattleSide } from "./wilds-battle-motion";
 
 export type WildsBattleActorMount = {
   node: RefObject<Group | null>;
   pose: RefObject<WildsCreaturePose | null>;
+  strike: RefObject<Group | null>;
+  target: RefObject<Group | null>;
 };
 
 export type WildsBattleMotionControl = {
-  battleRef: RefObject<BattleState | null>;
+  feedback: WildsBattleFeedback;
   onPresented: (battle: BattleState | null) => void;
   onImpact: () => void;
 };
 
-const CONTACT_GAP = .74;
+export function useWildsBattleActor(): WildsBattleActorMount {
+  const node = useRef<Group>(null);
+  const pose = useRef<WildsCreaturePose>(null);
+  const strike = useRef<Group>(null);
+  const target = useRef<Group>(null);
+  return useMemo(() => ({ node, pose, strike, target }), []);
+}
+
+type BattleMotion = { strikes: WildsBattleSide[]; index: number; elapsed: number; sampled: number; contacted: boolean };
 
 function resetActor(actor: WildsBattleActorMount) {
   actor.pose.current = null;
@@ -27,6 +37,12 @@ function resetActor(actor: WildsBattleActorMount) {
     node.position.set(0, 0, 0);
     node.rotation.y = 0;
   }
+}
+
+function faceContact(node: Group, target: Vector3, scratch: Vector3, weight: number) {
+  node.position.set(0, 0, 0);
+  node.parent?.worldToLocal(scratch.copy(target));
+  node.rotation.y = Math.atan2(scratch.x, scratch.z) * weight;
 }
 
 export function WildsBattleMotion({ battle, player, wild, reducedMotion, suspended, control }: {
@@ -38,14 +54,14 @@ export function WildsBattleMotion({ battle, player, wild, reducedMotion, suspend
   control?: WildsBattleMotionControl;
 }) {
   const previous = useRef<BattleState | null>(null);
-  const motion = useRef<{ strikes: WildsBattleSide[]; index: number; elapsed: number; contacted: boolean } | null>(null);
+  const motion = useRef<BattleMotion | null>(null);
   const flash = useRef<Group>(null);
   const flashMaterial = useRef<MeshBasicMaterial>(null);
-  const scratch = useMemo(() => ({ attacker: new Vector3(), defender: new Vector3(), direction: new Vector3(), destination: new Vector3() }), []);
+  const scratch = useMemo(() => ({ origin: new Vector3(), target: new Vector3(), strike: new Vector3(), direction: new Vector3(), local: new Vector3() }), []);
 
   useLayoutEffect(() => {
     if (!suspended) return;
-    previous.current = control ? control.battleRef.current : battle;
+    previous.current = control ? control.feedback.getSnapshot().battle : battle;
     motion.current = null;
     resetActor(player);
     resetActor(wild);
@@ -53,25 +69,30 @@ export function WildsBattleMotion({ battle, player, wild, reducedMotion, suspend
     control?.onPresented(previous.current);
   }, [battle, control, player, suspended, wild]);
 
-  useFrame(({ camera, gl }, delta) => {
-    // Use the committed gameplay turn even when Canvas is still reconciling
-    // the same update. Switching fighters needs its newly mounted model.
-    const current = control ? control.battleRef.current : battle;
+  useFrame(({ gl }, delta) => {
+    // The HTML commit can reach the render loop before Canvas reconciles it.
+    const feedback = control?.feedback.getSnapshot();
+    const current = feedback ? feedback.battle : battle;
     if (current !== previous.current) {
       if (current !== battle && current?.player.id !== previous.current?.player.id) return;
-      const strikes = wildsBattleStrikes(previous.current, current);
+      const strikes = feedback?.strikes ?? wildsBattleStrikes(previous.current, current);
+      if (motion.current) {
+        resetActor(player);
+        resetActor(wild);
+        if (flash.current) flash.current.visible = false;
+      }
       previous.current = current;
-      motion.current = strikes.length ? { strikes, index: 0, elapsed: 0, contacted: false } : null;
+      motion.current = strikes.length ? { strikes, index: 0, elapsed: 0, sampled: 0, contacted: false } : null;
       if (!strikes.length) control?.onPresented(current);
     }
     const active = motion.current;
     if (!active) return;
-    const playerAttacks = active.strikes[active.index] === "player";
-    const attacker = playerAttacks ? player : wild;
-    const defender = playerAttacks ? wild : player;
-    const striking = attacker.node.current, receiving = defender.node.current;
-    const strikingAnchor = striking?.parent, receivingAnchor = receiving?.parent;
-    if (!striking || !receiving || !strikingAnchor || !receivingAnchor) {
+    const side = active.strikes[active.index];
+    const attacker = side === "player" ? player : wild;
+    const defender = side === "player" ? wild : player;
+    const striking = attacker.node.current;
+    const receiving = defender.node.current;
+    if (!striking?.parent || !receiving?.parent || !attacker.strike.current || !defender.target.current) {
       motion.current = null;
       resetActor(player);
       resetActor(wild);
@@ -80,53 +101,66 @@ export function WildsBattleMotion({ battle, player, wild, reducedMotion, suspend
       return;
     }
 
-    // Advance on rendered frames so a long frame cannot skip the contact beat.
-    const prior = active.elapsed;
-    if (process.env.NODE_ENV !== "production" && prior === 0) {
-      gl.domElement.dataset.wildsBattleStart = `${current?.turn}:${active.index}:${active.strikes[active.index]}`;
-    }
-    active.elapsed += Math.min(36, delta * 1_000) * (reducedMotion ? 3 : 1);
-    if (!active.contacted && active.elapsed >= WILDS_BATTLE_CONTACT_MS) active.elapsed = WILDS_BATTLE_CONTACT_MS;
-    const elapsed = active.elapsed;
-    const { attacker: origin, defender: target, direction, destination } = scratch;
-    strikingAnchor.getWorldPosition(origin);
-    receivingAnchor.getWorldPosition(target);
-    direction.subVectors(target, origin);
-    const distance = direction.length();
-    const travel = reducedMotion ? 0 : wildsBattleStrikeTravel(elapsed);
-    const reach = distance > CONTACT_GAP ? 1 - CONTACT_GAP / distance : 0;
-    const offset = reach * travel;
-    destination.copy(origin).addScaledVector(direction, offset);
-    destination.y += Math.sin(travel * Math.PI) * .23;
-    striking.position.copy(strikingAnchor.worldToLocal(destination));
-    destination.copy(target);
-    strikingAnchor.worldToLocal(destination);
-    if (Math.abs(destination.x) + Math.abs(destination.z) > .001) striking.rotation.y = Math.atan2(destination.x, destination.z);
-    attacker.pose.current = "attack";
+    const first = active.elapsed === 0;
+    if (process.env.NODE_ENV !== "production" && first) gl.domElement.dataset.wildsBattleStart = `${current?.turn}:${active.index}:${side}`;
+    active.elapsed += Math.min(first ? 32 : 64, delta * 1_000) * (reducedMotion ? 3 : 1);
+    // Sample contact on its own frame while carrying normal overrun into recovery.
+    active.sampled = Math.min(active.elapsed, active.contacted ? WILDS_BATTLE_STRIKE_MS : WILDS_BATTLE_CONTACT_MS);
+    const weight = Math.min(1, wildsBattleStrikeTravel(active.sampled) * 2);
+    striking.parent.getWorldPosition(scratch.origin);
+    receiving.parent.getWorldPosition(scratch.target);
+    faceContact(striking, scratch.target, scratch.local, weight);
+    faceContact(receiving, scratch.origin, scratch.local, weight);
+    const finished = active.sampled >= WILDS_BATTLE_STRIKE_MS;
+    attacker.pose.current = finished ? null : "attack";
+    defender.pose.current = finished ? null : active.sampled >= WILDS_BATTLE_CONTACT_MS ? "impact" : side === "player" ? "idle" : null;
+  }, -.2);
 
-    const contact = elapsed >= WILDS_BATTLE_CONTACT_MS;
-    if (contact) {
-      const recovery = Math.max(0, Math.min(1, (elapsed - WILDS_BATTLE_CONTACT_MS) / (WILDS_BATTLE_STRIKE_MS - WILDS_BATTLE_CONTACT_MS)));
-      defender.pose.current = "impact";
-      destination.copy(target).addScaledVector(direction, distance > .001 && !reducedMotion ? Math.sin(recovery * Math.PI) * .16 / distance : 0);
-      receiving.position.copy(receivingAnchor.worldToLocal(destination));
-      destination.copy(origin);
-      receivingAnchor.worldToLocal(destination);
-      if (Math.abs(destination.x) + Math.abs(destination.z) > .001) receiving.rotation.y = Math.atan2(destination.x, destination.z);
+  useFrame(({ camera, gl }) => {
+    const active = motion.current;
+    const current = previous.current;
+    if (!active || !current) return;
+    const side = active.strikes[active.index]!;
+    const attacker = side === "player" ? player : wild;
+    const defender = side === "player" ? wild : player;
+    const striking = attacker.node.current!;
+    const receiving = defender.node.current!;
+    const { origin, target, strike, direction, local } = scratch;
+    // The actor frame has applied both poses, including head pitch and scale.
+    // Align the rendered muzzle or beak with the receiving creature's chest.
+    attacker.strike.current!.getWorldPosition(strike);
+    defender.target.current!.getWorldPosition(target);
+    const elapsed = active.sampled;
+    const travel = reducedMotion ? 0 : wildsBattleStrikeTravel(elapsed);
+    striking.parent!.getWorldPosition(origin);
+    direction.subVectors(target, strike);
+    local.copy(origin).addScaledVector(direction, travel);
+    local.y += Math.sin(travel * Math.PI) * .23;
+    striking.position.copy(striking.parent!.worldToLocal(local));
+
+    if (elapsed >= WILDS_BATTLE_CONTACT_MS) {
+      const recovery = (elapsed - WILDS_BATTLE_CONTACT_MS) / (WILDS_BATTLE_STRIKE_MS - WILDS_BATTLE_CONTACT_MS);
+      receiving.parent!.getWorldPosition(local);
+      direction.subVectors(local, origin);
+      direction.y = 0;
+      direction.normalize();
+      if (!reducedMotion) local.addScaledVector(direction, Math.sin(recovery * Math.PI) * .16);
+      receiving.position.copy(receiving.parent!.worldToLocal(local));
       if (flash.current && flashMaterial.current) {
         flash.current.visible = recovery < 1;
-        flash.current.position.copy(target).addScaledVector(direction, distance > .001 ? -.35 / distance : 0);
-        flash.current.position.y += .62;
+        flash.current.position.copy(target);
         flash.current.quaternion.copy(camera.quaternion);
         flash.current.scale.setScalar(.18 + recovery * .44);
         flashMaterial.current.opacity = .78 * (1 - recovery);
       }
-      if (!active.contacted && prior < WILDS_BATTLE_CONTACT_MS) {
+      if (!active.contacted) {
         active.contacted = true;
+        active.elapsed = Math.min(active.elapsed, WILDS_BATTLE_CONTACT_MS + 48);
+        control?.feedback.contact(current, side);
         control?.onImpact();
         if (process.env.NODE_ENV !== "production") {
-          const separation = striking.getWorldPosition(destination).distanceTo(target);
-          gl.domElement.dataset.wildsBattleContact = `${current?.turn}:${active.index}:${active.strikes[active.index]}:${separation.toFixed(3)}`;
+          const separation = attacker.strike.current!.getWorldPosition(strike).distanceTo(target);
+          gl.domElement.dataset.wildsBattleContact = `${current.turn}:${active.index}:${side}:${separation.toFixed(3)}`;
         }
       }
     }
@@ -136,13 +170,13 @@ export function WildsBattleMotion({ battle, player, wild, reducedMotion, suspend
     if (flash.current) flash.current.visible = false;
     active.index += 1;
     if (active.index < active.strikes.length) {
-      active.elapsed = 0;
+      active.elapsed = active.sampled = 0;
       active.contacted = false;
     } else {
       motion.current = null;
       control?.onPresented(current);
     }
-  }, -.2);
+  }, -.12);
 
   return battle ? <group ref={flash} name="wilds-battle-contact" visible={false}>
     <mesh>
