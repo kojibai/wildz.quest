@@ -61,6 +61,7 @@ import { canSleepInWildsBed, resolveWildsConstructionFunction, projectWildsBedSl
 import { WildsExplorer } from "@/features/play/WildsExplorer";
 import { WildsAtmosphere } from "@/features/play/WildsAtmosphere";
 import { WildsUnderwaterAtmosphere } from "@/features/play/WildsUnderwaterAtmosphere";
+import { WildsBattleMotion, type WildsBattleActorMount, type WildsBattleMotionControl } from "./WildsBattleMotion";
 import { WildsCreatureActor, type WildsCreaturePose } from "@/features/play/WildsCreatureActor";
 import { projectEncounterCreatureVisualIdentity } from "@/features/play/creature-visual-identity";
 import { projectWorldProgression } from "@/features/play/world-progression";
@@ -151,6 +152,7 @@ const EMPTY_AERIAL_OBSTACLE_NEIGHBORHOOD = Object.freeze({ tileX: 0, tileZ: 0, o
 
 export function WildsWorldCanvas({
   monumentLightState,
+  battleMotion,
   homeResidents,
   activeWorkSource,
   sleepingCreationBed,
@@ -228,6 +230,7 @@ export function WildsWorldCanvas({
   homeResidents?: WildsHomeResidentsInput;
   activeWorkSource?: WildsActiveWorkSource | null;
   monumentLightState?:MonumentLightState;
+  battleMotion?: WildsBattleMotionControl;
   sleepingCreationBed?: CreationBedSource | null;
   nourishment?: Omit<WildsNourishmentEnvironmentProps, 'origin' | 'kaiUPulse' | 'spaceId'>;
   activeCapabilityFamily?: WildsWorldCapabilityFamily | null;
@@ -335,7 +338,7 @@ export function WildsWorldCanvas({
           <WildsFirstDrawPreparation onPrepared={setStartupPrepared} />
           <WildsFirstFrame onReady={onWorldReady} />
           {startupPrepared ? <WildsShaderPrewarm /> : null}
-          <WildsScene monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationProjections={creationProjections} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} onCreationNavigation={onCreationNavigation} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} />
+          <WildsScene battleMotion={battleMotion} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationProjections={creationProjections} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} onCreationNavigation={onCreationNavigation} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} />
         </Suspense>
         </WildsEmbodiedAudioContext.Provider>
       </Canvas>
@@ -350,6 +353,7 @@ function WildsFrameReporter({ onFrameSample }: { onFrameSample: (frameMs: number
 
 function WildsScene({
   monumentLightState,
+  battleMotion,
   suspended = false,
   homeResidents,
   activeWorkSource,
@@ -424,6 +428,7 @@ function WildsScene({
   homeResidents?: WildsHomeResidentsInput;
   activeWorkSource?: WildsActiveWorkSource | null;
   monumentLightState?:MonumentLightState;
+  battleMotion?: WildsBattleMotionControl;
   sleepingCreationBed?: CreationBedSource | null;
   nourishment?: Omit<WildsNourishmentEnvironmentProps, 'origin' | 'kaiUPulse' | 'spaceId'>;
   activeCapabilityFamily: WildsWorldCapabilityFamily | null;
@@ -573,6 +578,12 @@ function WildsScene({
     [siteSpace.spaceId, terrainTileX, terrainTileZ,siteRuntime.physical.sceneryClearance]
   );
   const crewObstacles = useMemo(() => [...WILDS_RENDERED_PHYSICAL_OBSTACLES, ...terrainObstacleNeighborhood.obstacles, ...livingPhysicalObstacles], [terrainObstacleNeighborhood, livingPhysicalObstacles]);
+  const playerBattleNode = useRef<THREE.Group>(null);
+  const playerBattlePose = useRef<WildsCreaturePose>(null);
+  const wildBattleNode = useRef<THREE.Group>(null);
+  const wildBattlePose = useRef<WildsCreaturePose>(null);
+  const playerBattleActor = useMemo(() => ({ node: playerBattleNode, pose: playerBattlePose }), []);
+  const wildBattleActor = useMemo(() => ({ node: wildBattleNode, pose: wildBattlePose }), []);
   const actualCameraSubmergedRef = useRef(false);
   const [firstPerson, setFirstPerson] = useState(false);
   const eyeHeight = useMemo(() => .82 * projectWildsExplorerAnatomy(explorerIdentityKey ?? character.identityRef).height * (1.57+.018*.85), [explorerIdentityKey, character.identityRef]);
@@ -642,7 +653,7 @@ function WildsScene({
         {siteSpace.spaceId==='wildz.space.outer.v1'&&clearancePiles?<WildsBuildingClearancePiles piles={clearancePiles} player={state.player} elevation={activeFloorY} onCollect={onCollectClearance}/>:null}
         {nourishment ? <WildsNourishmentEnvironment {...nourishment} qualityTier={qualityProfile.tier} harvestedSources={livingWorld?.harvestedSources} siteRuntime={siteRuntime} origin={{...state.player,y:activeFloorY}} kaiUPulse={kaiMoment.uPulse} spaceId={siteSpace.spaceId} /> : null}
         <WildsBossEnvironment livingWorld={livingWorld} player={state.player} qualityProfile={qualityProfile} terrainElevation={activeFloorY} />
-        <EncounterSequence onSearchPoint={onSearchPoint} state={state} terrainElevation={activeFloorY} siteRuntime={siteRuntime} siteSpace={siteSpace} />
+        <EncounterSequence battleActor={wildBattleActor} onSearchPoint={onSearchPoint} state={state} terrainElevation={activeFloorY} siteRuntime={siteRuntime} siteSpace={siteSpace} />
         {visibleRemotePlayers.map((player) => <RemoteExplorer key={player.playerId} player={player} localPlayer={state.player} onSelect={onSelectPlayer} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />)}
         {trainers.map((trainer, index) => (
           index < 10 && Math.hypot(trainer.position[0] - state.player.x, trainer.position[2] - state.player.z) <= 28
@@ -677,13 +688,15 @@ function WildsScene({
           worldPosition={state.player}
         />
           </group>
-        {!crewTravelRuntime?.current.has(state.selectedAssetId) && (<ActiveCompanion hunt={nourishment?.hunt} suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} key={`${state.selectedAssetId}:${siteSpace.spaceId}`} kaiUPulse={kaiMoment.uPulse} locomotion={swimming ? "swim" : aerialStateRef.current.mode !== "ground" ? "air" : "ground"} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} crewModes={crewModes} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} state={state} terrainElevation={activeFloorY} />)}
+        {!crewTravelRuntime?.current.has(state.selectedAssetId) && (<ActiveCompanion battleActor={playerBattleActor} hunt={nourishment?.hunt} suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} key={`${state.selectedAssetId}:${siteSpace.spaceId}`} kaiUPulse={kaiMoment.uPulse} locomotion={swimming ? "swim" : aerialStateRef.current.mode !== "ground" ? "air" : "ground"} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} crewModes={crewModes} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} state={state} terrainElevation={activeFloorY} />)}
       </AerialPlayerFrame>
-      {crewTravelRuntime?.current.get(state.selectedAssetId)?.spaceId === siteSpace.spaceId && (<ActiveCompanion hunt={nourishment?.hunt} suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} key={`${state.selectedAssetId}:${siteSpace.spaceId}`} kaiUPulse={kaiMoment.uPulse} locomotion="ground" activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} crewModes={crewModes} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} state={state} terrainElevation={activeFloorY} />)}
+      {crewTravelRuntime?.current.get(state.selectedAssetId)?.spaceId === siteSpace.spaceId && (<ActiveCompanion battleActor={playerBattleActor} hunt={nourishment?.hunt} suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} key={`${state.selectedAssetId}:${siteSpace.spaceId}`} kaiUPulse={kaiMoment.uPulse} locomotion="ground" activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} crewModes={crewModes} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} state={state} terrainElevation={activeFloorY} />)}
       <group name="grounded-support-companions" visible={!swimming}>
         <SupportCompanions suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} kaiUPulse={kaiMoment.uPulse} cards={supportCards} conditions={state.adventureConditions} crewModes={crewModes} obstacles={crewObstacles} player={state.player} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />
       </group>
       {crewTravelRuntime && <IndependentCrewTravel suspended={suspended} world={livingWorld} runtime={crewTravelRuntime} state={state} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} qualityProfile={qualityProfile} />}
+      <WildsBattleMotion battle={state.battle} control={battleMotion} player={playerBattleActor}
+        wild={wildBattleActor} reducedMotion={qualityProfile.reducedMotion} suspended={suspended} />
       {homeResidentsNearby && homeResidents && <WildsHomeResidents shelterPosition={homeResidents.shelterPosition} cards={homeResidentCards} player={state.player} terrainElevation={activeFloorY} reducedMotion={qualityProfile.reducedMotion} />}
       <Sparkles key={`wilds-world-sparkles-${worldSparkleCount}`} count={worldSparkleCount} scale={[8, 2.4, 8]} size={2.1} speed={qualityProfile.reducedMotion ? 0 : kaiExpression.particleSpeed} color={kaiExpression.accent} />
     </WildsReadabilityProvider>
@@ -1206,7 +1219,7 @@ function useCrewFollower(input: {
   return { group, gait };
 }
 
-function ActiveCompanion({ hunt, suspended = false, world, partyCanClimb, crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, activeWorkSource, activeCapabilityFamily, crewModes, obstacles, siteRuntime, siteSpace, state, terrainElevation }: { hunt?: WildsAnimalHuntPresentation | null; suspended?: boolean; world?: WildsWorldProjection | null; partyCanClimb?: boolean; crewTravelRuntime?: MutableRefObject<WildsCrewTravelRuntime>; crewRelocationKey?: string | number; kaiUPulse: number; locomotion: "ground" | "swim" | "air"; activeWorkSource?: WildsActiveWorkSource | null; activeCapabilityFamily: WildsWorldCapabilityFamily | null; crewModes?: WildsCrewModes; obstacles: readonly WildsTerrainObstacle[]; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; state: PlayState; terrainElevation: number }) {
+function ActiveCompanion({ hunt, battleActor, suspended = false, world, partyCanClimb, crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, activeWorkSource, activeCapabilityFamily, crewModes, obstacles, siteRuntime, siteSpace, state, terrainElevation }: { hunt?: WildsAnimalHuntPresentation | null; battleActor: WildsBattleActorMount; suspended?: boolean; world?: WildsWorldProjection | null; partyCanClimb?: boolean; crewTravelRuntime?: MutableRefObject<WildsCrewTravelRuntime>; crewRelocationKey?: string | number; kaiUPulse: number; locomotion: "ground" | "swim" | "air"; activeWorkSource?: WildsActiveWorkSource | null; activeCapabilityFamily: WildsWorldCapabilityFamily | null; crewModes?: WildsCrewModes; obstacles: readonly WildsTerrainObstacle[]; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; state: PlayState; terrainElevation: number }) {
   const card = selectedCard(state);
   const asset = state.inventory.find((candidate) => candidate.id === state.selectedAssetId);
   const formId = asset?.manifest.formId ?? `${card.id}-1`;
@@ -1216,6 +1229,12 @@ function ActiveCompanion({ hunt, suspended = false, world, partyCanClimb, crewTr
     return Boolean(mandate?.status === "active" && mandate.ownerReceizId === asset?.manifest.ownerReceizId);
   }, [asset]);
   const mode = (asset ? crewModes?.[asset.id] : undefined) ?? (legacyRoaming ? "roam" : "follow");
+  const combatant = isBattleTelemetryPhase(state.encounter.phase) ? state.battle?.player : undefined;
+  const fighterAsset = combatant
+    ? state.inventory.find((candidate) => candidate.id === combatant.id) ?? asset
+    : asset;
+  const fighterAppearance = useMemo(() => fighterAsset && fighterAsset !== asset
+    ? projectCardKaiAppearance(fighterAsset) : appearance, [fighterAsset, asset, appearance]);
   const seed = useMemo(() => Number.parseInt(asset?.proof.digest.slice(-6) ?? "0", 16) || 0, [asset?.proof.digest]);
   const condition = useMemo(() => {
     try { return asset ? readWildsCrewCondition(asset, state.adventureConditions) : undefined; } catch { return undefined; }
@@ -1228,7 +1247,7 @@ function ActiveCompanion({ hunt, suspended = false, world, partyCanClimb, crewTr
   const readability = useWildsReadability();
   const workPose = useRef<WildsCreaturePose>("curious");
   const hunting = Boolean(hunt && hunt.hunterAssetId === asset?.id);
-  const presentationPose = activeWorkSource && !hunting ? workPose : undefined;
+  const presentationPose = state.battle ? battleActor.pose : activeWorkSource && !hunting ? workPose : undefined;
   const huntMotion = useRef<THREE.Group>(null);
   useFrame(() => {
     if (!huntMotion.current) return;
@@ -1260,7 +1279,14 @@ function ActiveCompanion({ hunt, suspended = false, world, partyCanClimb, crewTr
     : null, [activeCapabilityFamily, activeWorkSource?.sourceId]);
   return (
     <group name="active-companion" ref={group} scale={0.82}>
-      <group ref={huntMotion}><WildsCreatureActor grounded gait={gait} poseRef={presentationPose} accent={appearance?.palette.accent ?? card.accent} anatomy={appearance?.anatomy} cadenceMs={appearance?.cadenceMs} face={appearance?.face} familyId={asset?.manifest.familyId ?? card.id} formId={formId} glow={appearance?.palette.glow ?? card.accent} identityToken={appearance?.fingerprint} locomotion={locomotion} morphology={appearance?.morphology} pose={hunting ? "attack" : capabilityPresentation?.actorPose ?? "curious"} primary={appearance?.palette.primary ?? card.color} secondary={appearance?.palette.secondary ?? card.color} /></group>
+      <group ref={huntMotion}>
+        <group ref={battleActor.node} name="wilds-battle-player-motion">
+          <WildsCreatureActor grounded gait={gait} poseRef={presentationPose} accent={fighterAppearance?.palette.accent ?? card.accent} anatomy={fighterAppearance?.anatomy} cadenceMs={fighterAppearance?.cadenceMs} face={fighterAppearance?.face} familyId={fighterAsset?.manifest.familyId ?? card.id} formId={fighterAsset?.manifest.formId ?? formId} glow={fighterAppearance?.palette.glow ?? card.accent} identityToken={fighterAppearance?.fingerprint} locomotion={locomotion} morphology={fighterAppearance?.morphology} pose={hunting ? "attack" : capabilityPresentation?.actorPose ?? "curious"} primary={fighterAppearance?.palette.primary ?? card.color} secondary={fighterAppearance?.palette.secondary ?? card.color} />
+          {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
+            <BattleWorldTelemetry fighter={state.battle.player} position={[0, 1.9, 0]} side="player" />
+          ) : null}
+        </group>
+      </group>
       {capabilityPresentation ? <>
         <mesh position={[0, .035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <torusGeometry args={[.58, .025, 8, 40]} />
@@ -1272,13 +1298,11 @@ function ActiveCompanion({ hunt, suspended = false, world, partyCanClimb, crewTr
         <torusGeometry args={[0.46, 0.035, 8, 36]} />
         <meshStandardMaterial color="#f4fff6" emissive="#7cdea5" emissiveIntensity={0.55} transparent opacity={0.92} />
       </mesh>
-      {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
-        <BattleWorldTelemetry fighter={state.battle.player} position={[0, 1.9, 0]} side="player" />
-      ) : (
+      {!state.battle || !isBattleTelemetryPhase(state.encounter.phase) ? (
         <Html center className="wilds-world-label" occlude={false} position={[0, 0.96, 0]} zIndexRange={[10, 0]}>
           <span>{asset?.manifest.name ?? card.name}</span>
         </Html>
-      )}
+      ) : null}
     </group>
   );
 }
@@ -1656,8 +1680,13 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
       camera.lookAt(cameraLookTarget);
     }
     if(equipmentControlsRef){camera.getWorldDirection(cameraAimDirection);const direction=equipmentControlsRef.current.aimDirection;direction.x=cameraAimDirection.x;direction.y=cameraAimDirection.y;direction.z=cameraAimDirection.z;const origin=equipmentControlsRef.current.viewOrigin;origin.x=player.x+camera.position.x;origin.y=terrainElevation+camera.position.y;origin.z=player.z+camera.position.z;}
-    const heading = Math.atan2(camera.position.x-(orbit?.target.x??0), camera.position.z-(orbit?.target.z??0));
-    if (Number.isFinite(lastHeading.current) && Math.abs(heading - lastHeading.current) < .001) return;
+    // Use the rendered view axis. Shoulder aim shifts both camera and target;
+    // measuring against the unshifted orbit pivot steers the player sideways.
+    const headingX = camera.position.x - cameraLookTarget.x;
+    const headingZ = camera.position.z - cameraLookTarget.z;
+    if (headingX * headingX + headingZ * headingZ < 1e-10) return;
+    const heading = Math.atan2(headingX, headingZ);
+    if (heading === lastHeading.current) return;
     lastHeading.current = heading;
     onCameraHeadingChange(heading);
   }
@@ -1777,12 +1806,14 @@ function Creature({
   card,
   formId = `${card.id}-1`,
   pose = "idle",
+  poseRef,
   identity,
   layer = "ground"
 }: {
   card: CreatureCard;
   formId?: string;
   pose?: WildsCreaturePose;
+  poseRef?: MutableRefObject<WildsCreaturePose | null>;
   identity?: Exclude<PlayState["encounter"], { phase: "idle" }>["discoveryIdentity"];
   layer?: WildsEncounterLayer;
 }) {
@@ -1819,6 +1850,7 @@ function Creature({
           locomotion={wildsEncounterActorLocomotion(layer)}
           morphology={appearance?.morphology}
           pose={pose}
+          poseRef={poseRef}
           primary={appearance?.palette.primary ?? card.color}
           secondary={appearance?.palette.secondary ?? card.color}
         />
@@ -1839,7 +1871,7 @@ function Creature({
   );
 }
 
-function EncounterSequence({ state, terrainElevation, siteRuntime, siteSpace, onSearchPoint }: { state: PlayState; terrainElevation: number; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; onSearchPoint: (point: WildsInteractionSurfacePoint) => void }) {
+function EncounterSequence({ battleActor, state, terrainElevation, siteRuntime, siteSpace, onSearchPoint }: { battleActor: WildsBattleActorMount; state: PlayState; terrainElevation: number; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; onSearchPoint: (point: WildsInteractionSurfacePoint) => void }) {
   const encounter = state.encounter;
   if (encounter.phase === "idle") return null;
   const searchPosition = Number.isFinite(encounter.searchPoint.surfaceWorldY)
@@ -1866,13 +1898,9 @@ function EncounterSequence({ state, terrainElevation, siteRuntime, siteSpace, on
   const card = creatureCards.find((candidate) => candidate.id === encounter.familyId);
   if (!card || !encounter.cover) return null;
   const localCard: CreatureCard = { ...card, position: [0, 0, 0] };
-  const lastBattleAction = state.battle?.transcript.at(-1)?.action;
   const pose: WildsCreaturePose = encounter.phase === "capture_ready" ? "capture"
     : state.battle?.wild.hpRatio !== undefined && state.battle.wild.hpRatio <= 0.3 ? "weakened"
-      : lastBattleAction === "ability" ? "impact"
-        : lastBattleAction && lastBattleAction !== "capture" ? "attack"
-        : encounter.phase === "battle_intro" ? "curious"
-          : "idle";
+      : encounter.phase === "battle_intro" ? "curious" : "idle";
   const placement = encounter.placement;
   const siteEncounter = placement ? writeWildsSiteRuntimeEncounter(
     { siteKey: null, spaceId: siteSpace.spaceId, layer: placement.layer, minY: placement.interactionBand.minY, maxY: placement.interactionBand.maxY },
@@ -1892,20 +1920,24 @@ function EncounterSequence({ state, terrainElevation, siteRuntime, siteSpace, on
     <group position={position} userData={{ encounterLayer: placement?.layer ?? "ground", encounterWorldY: encounterWorldY ?? null, placementIdentity: placement?.identity ?? null, siteKey: encounter.siteContext?.siteKey ?? siteEncounter?.siteKey ?? null, siteSpaceId: encounter.siteContext?.spaceId ?? siteEncounter?.spaceId ?? siteSpace.spaceId }}>
       <SearchPulse hint position={[0, 0, 0]} />
       <HabitatCover cover={encounter.cover} open={encounter.phase !== "emerging"} />
-      <group scale={encounter.phase === "capsule" ? 0.68 : encounter.phase === "sealed" || encounter.phase === "revealed" ? 0.01 : 1}>
-        <Creature card={localCard} formId={encounter.formId} identity={encounter.discoveryIdentity} layer={placement?.layer} pose={pose} />
+      <group ref={battleActor.node} name="wilds-battle-wild-motion">
+        <group scale={encounter.phase === "capsule" ? 0.68 : encounter.phase === "sealed" || encounter.phase === "revealed" ? 0.01 : 1}>
+          <Creature card={localCard} formId={encounter.formId} identity={encounter.discoveryIdentity} layer={placement?.layer} pose={pose} poseRef={battleActor.pose} />
+        </group>
+        {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
+          <BattleWorldTelemetry
+            captureReady={encounter.phase === "capture_ready"}
+            fighter={state.battle.wild}
+            position={[0, 2.15, 0]}
+            side="wild"
+          />
+        ) : null}
       </group>
-      {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
-        <BattleWorldTelemetry
-          captureReady={encounter.phase === "capture_ready"}
-          fighter={state.battle.wild}
-          position={[0, 2.15, 0]}
-          side="wild"
-        />
-      ) : null}
-      {encounter.phase === "capsule" || encounter.phase === "sealed" || encounter.phase === "revealed" ? (
-        <CaptureCapsule sealed={encounter.phase !== "capsule"} />
-      ) : null}
+      <CaptureCapsule
+        key={encounter.hotspotId}
+        visible={encounter.phase === "capsule" || encounter.phase === "sealed" || encounter.phase === "revealed"}
+        sealed={encounter.phase === "sealed" || encounter.phase === "revealed"}
+      />
     </group>
   );
 }
@@ -2024,13 +2056,13 @@ function HabitatCover({ cover, open }: { cover: HotspotCover; open: boolean }) {
   );
 }
 
-function CaptureCapsule({ sealed }: { sealed: boolean }) {
+function CaptureCapsule({ sealed, visible }: { sealed: boolean; visible: boolean }) {
   const ref = useRef<THREE.Group>(null);
   const elapsedRef = useRef(0);
   const speedRef = useRef(2.4);
   const bobRef = useRef(0.1);
   useFrame((_, delta) => {
-    if (!ref.current) return;
+    if (!ref.current || !visible) return;
     // A local presentation clock keeps the spin continuous across sealing;
     // multiplying the world clock by a new speed used to jump the ball's pose.
     const dt = Math.min(delta, 0.05);
@@ -2043,7 +2075,7 @@ function CaptureCapsule({ sealed }: { sealed: boolean }) {
     ref.current.scale.setScalar(scale);
   });
   return (
-    <group ref={ref} scale={1.08}>
+    <group ref={ref} scale={1.08} visible={visible} name="wilds-capture-capsule">
       <mesh castShadow>
         <sphereGeometry args={[0.62, 28, 20]} />
         <meshPhysicalMaterial color="#f7fff9" roughness={0.18} metalness={0.18} transmission={sealed ? 0.05 : 0.42} transparent opacity={sealed ? 0.94 : 0.7} clearcoat={1} />

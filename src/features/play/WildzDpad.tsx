@@ -5,6 +5,8 @@ import type { WildsInput } from "./game-state";
 import { cameraRelativeMovement, type WildsMovementMode } from "./wilds-movement";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
+const MOVEMENT_REPEAT_MS = 45;
+
 export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSignal = 0, label }: {
   cameraHeadingRef: RefObject<number>;
   movementMode: WildsMovementMode;
@@ -18,7 +20,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
   const captureTargetRef = useRef<HTMLButtonElement | null>(null);
   const boundsRef = useRef<DOMRect | null>(null);
   const frameRef = useRef<number | null>(null);
-  const lastEmissionRef = useRef<number | null>(null);
+  const nextEmissionRef = useRef<number | null>(null);
   const gestureRevisionRef = useRef(0);
   const input = useRef(onInput);
   const mode = useRef(movementMode);
@@ -31,7 +33,13 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
   const emitMovement = useCallback((next = vector.current, sampledAt = performance.now()) => {
     if (Math.hypot(next.x, next.z) < 0.08) return;
     const relative = cameraRelativeMovement(next, cameraHeadingRef.current);
-    if (dragging.current) lastEmissionRef.current = sampledAt;
+    if (dragging.current) {
+      const deadline = nextEmissionRef.current;
+      // Carry refresh quantization forward without replaying missed steps.
+      nextEmissionRef.current = deadline !== null && sampledAt - deadline < MOVEMENT_REPEAT_MS
+        ? deadline + MOVEMENT_REPEAT_MS
+        : sampledAt + MOVEMENT_REPEAT_MS;
+    }
     input.current({ type: "move-vector", x: relative.x, z: relative.z, mode: mode.current });
   }, [cameraHeadingRef]);
 
@@ -45,7 +53,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
     gestureRevisionRef.current++;
     if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
-    lastEmissionRef.current = null;
+    nextEmissionRef.current = null;
     vector.current = { x: 0, z: 0 };
     if (knobRef.current) knobRef.current.style.transform = "translate(0px, 0px)";
     setActive(false);
@@ -61,7 +69,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
     const tick = (now: number) => {
       if (!dragging.current || revision !== gestureRevisionRef.current) return;
       frameRef.current = null;
-      if (lastEmissionRef.current === null || now - lastEmissionRef.current >= 45) {
+      if (nextEmissionRef.current === null || now >= nextEmissionRef.current) {
         emitMovement(vector.current, now);
       }
       if (dragging.current && revision === gestureRevisionRef.current) frameRef.current = window.requestAnimationFrame(tick);
@@ -93,9 +101,9 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
     const movePointer = (event: PointerEvent) => {
       if (!dragging.current || activePointerIdRef.current !== event.pointerId) return;
       if (event.pointerType === 'mouse' && event.buttons === 0) reset();
-      else {
+      else if (!captureTargetRef.current || !event.composedPath().includes(captureTargetRef.current)) {
         const next = update(event);
-        if (lastEmissionRef.current === null) emitMovement(next);
+        if (nextEmissionRef.current === null) emitMovement(next);
       }
     };
     // Capture-phase document listeners survive a failed pointer capture and an
@@ -144,7 +152,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
       onPointerMove={(event) => {
         if (!dragging.current || activePointerIdRef.current !== event.pointerId) return;
         const next = update(event);
-        if (lastEmissionRef.current === null) emitMovement(next);
+        if (nextEmissionRef.current === null) emitMovement(next);
       }}
       onPointerUp={release}
       onContextMenu={(event) => { event.preventDefault(); reset(); }}

@@ -174,7 +174,7 @@ export function WildsCreatureActor({
   face?: CardKaiAppearance["face"];
   cadenceMs?: number;
   pose?: WildsCreaturePose;
-  poseRef?: RefObject<WildsCreaturePose>;
+  poseRef?: RefObject<WildsCreaturePose | null>;
   locomotion?: WildsCreatureLocomotion;
   gait?: RefObject<WildsCompanionGait>;
   grounded?: boolean;

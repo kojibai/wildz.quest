@@ -3491,6 +3491,7 @@ button.wildz-work-capability:focus-visible { outline: 2px solid #b8f5d9; outline
   color: #fff;
   background: rgba(255, 255, 255, 0.07);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .wilds-battle-actions button:disabled { opacity: 0.38; cursor: not-allowed; }
@@ -3498,6 +3499,10 @@ button.wildz-work-capability:focus-visible { outline: 2px solid #b8f5d9; outline
 .wilds-battle-actions button span { color: rgba(255, 255, 255, 0.58); font-size: 8px; }
 .wilds-battle-actions .wilds-battle-primary,
 .wilds-battle-primary { border-color: rgba(247, 201, 72, 0.52); background: rgba(247, 201, 72, 0.16); }
+
+.wilds-battle-actions button:enabled:active,
+.wilds-battle-actions button[data-queued="true"],
+.wilds-battle-meta select[data-queued="true"] { outline: 2px solid #f7c948; outline-offset: -2px; }
 
 .wilds-battle-meta {
   display: flex;

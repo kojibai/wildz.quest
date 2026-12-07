@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { creatureForm } from "./creature-catalog";
 import type { BattleAction, BattleState } from "./battle-engine";
 import type { PortableCardAsset } from "./portable-card";
@@ -8,6 +8,7 @@ import type { WildsLayeredEncounterProjection } from "./wilds-layered-encounters
 
 export function WildsBattle({
   battle,
+  motionActive = false,
   encounterPhase,
   encounterPlacement,
   inventory,
@@ -15,6 +16,7 @@ export function WildsBattle({
   onDismiss
 }: {
   battle: BattleState;
+  motionActive?: boolean;
   encounterPhase: string;
   encounterPlacement?: WildsLayeredEncounterProjection;
   inventory: PortableCardAsset[];
@@ -31,6 +33,18 @@ export function WildsBattle({
   const effectiveness = battle.player.element === battle.wild.element ? "even" : `${battle.player.element} vs ${battle.wild.element}`;
   const battleInputEnabled = encounterPhase === "player_turn" || encounterPhase === "capture_ready";
   const captureTransitioning = !ended && !battleInputEnabled;
+  const [queuedAction, setQueuedAction] = useState<BattleAction | null>(null);
+
+  const chooseAction = (action: BattleAction) => {
+    if (motionActive) setQueuedAction(action);
+    else onAction(action);
+  };
+
+  useLayoutEffect(() => {
+    if (motionActive || !queuedAction) return;
+    setQueuedAction(null);
+    if (battleInputEnabled) onAction(queuedAction);
+  }, [battleInputEnabled, motionActive, onAction, queuedAction]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -67,19 +81,19 @@ export function WildsBattle({
   }, [ended]);
 
   return (
-    <section aria-labelledby="wilds-battle-title" aria-modal="true" className={`wilds-battle phase-${battle.phase}`} data-encounter-layer={encounterPlacement?.layer ?? "ground"} data-encounter-world-y={encounterPlacement?.worldY} ref={dialogRef} role="dialog" tabIndex={-1}>
+    <section aria-labelledby="wilds-battle-title" aria-modal="true" className={`wilds-battle phase-${battle.phase}`} data-battle-motion={motionActive ? "active" : "idle"} data-encounter-layer={encounterPlacement?.layer ?? "ground"} data-encounter-world-y={encounterPlacement?.worldY} ref={dialogRef} role="dialog" tabIndex={-1}>
       <h2 className="sr-only" id="wilds-battle-title">Wild creature battle</h2>
       <div className="wilds-battle-turn"><span>Turn {battle.turn}</span><small>{battle.player.name} · Wild {battle.wild.name}{encounterPlacement ? ` · ${encounterPlacement.layer.replace("-", " ")}` : ""}</small></div>
       <div className="wilds-battle-console">
         <div className={`wilds-battle-intent intent-${battle.intent.kind}`} aria-label={`Wild intent: ${battle.intent.label}`}>
           <strong>{battle.intent.label}</strong><span>{battle.intent.detail}</span>
         </div>
-        <p aria-live="polite">{message}</p>
+        <p aria-live="polite">{message}{queuedAction ? <span className="sr-only"> Next action queued.</span> : null}</p>
         {battle.wild.conditions.length ? <div className="wilds-battle-conditions" aria-label="Wild creature conditions">
           {battle.wild.conditions.map((condition) => <span className="wilds-battle-condition" key={condition.kind}>{condition.kind.replace("_", " ")} · {condition.turns}</span>)}
         </div> : null}
         {ended ? (
-          <button className="wilds-battle-primary" onClick={onDismiss} type="button">Return to discovery</button>
+          <button className="wilds-battle-primary" disabled={motionActive} onClick={onDismiss} type="button">Return to discovery</button>
         ) : captureTransitioning ? (
           <div aria-live="assertive" className="wilds-battle-capture-transition" data-capture-phase={encounterPhase} role="status">
             <small>{encounterPhase === "battle_intro" ? "Encounter admission" : "Receiz capture sequence"}</small>
@@ -94,15 +108,16 @@ export function WildsBattle({
         ) : (
           <>
             <div className="wilds-battle-actions">
-              <button disabled={battle.player.energy < 12} onClick={() => onAction({ type: "ability", slot: 0 })} type="button"><strong>{form?.abilities[0].name ?? "Pulse strike"}</strong><span>12 energy</span></button>
-              <button disabled={battle.player.energy < 18} onClick={() => onAction({ type: "ability", slot: 1 })} type="button"><strong>{form?.abilities[1].name ?? "Bond burst"}</strong><span>18 energy</span></button>
-              <button onClick={() => onAction({ type: "guard" })} type="button"><strong>Guard</strong><span>Recover energy</span></button>
-              <button onClick={() => onAction({ type: "focus" })} type="button"><strong>Focus</strong><span>Read intent · {battle.player.focus}/3</span></button>
+              <button data-queued={queuedAction?.type === "ability" && queuedAction.slot === 0 || undefined} disabled={battle.player.energy < 12} onClick={() => chooseAction({ type: "ability", slot: 0 })} type="button"><strong>{form?.abilities[0].name ?? "Pulse strike"}</strong><span>12 energy</span></button>
+              <button data-queued={queuedAction?.type === "ability" && queuedAction.slot === 1 || undefined} disabled={battle.player.energy < 18} onClick={() => chooseAction({ type: "ability", slot: 1 })} type="button"><strong>{form?.abilities[1].name ?? "Bond burst"}</strong><span>18 energy</span></button>
+              <button data-queued={queuedAction?.type === "guard" || undefined} onClick={() => chooseAction({ type: "guard" })} type="button"><strong>Guard</strong><span>Recover energy</span></button>
+              <button data-queued={queuedAction?.type === "focus" || undefined} onClick={() => chooseAction({ type: "focus" })} type="button"><strong>Focus</strong><span>Read intent · {battle.player.focus}/3</span></button>
               <button
                 aria-label="Capture weakened creature"
+                data-queued={queuedAction?.type === "capture" || undefined}
                 className="wilds-battle-primary"
                 disabled={battle.wild.hpRatio > 0.3}
-                onClick={() => onAction({ type: "capture" })}
+                onClick={() => chooseAction({ type: "capture" })}
                 type="button"
               ><strong>{battle.wild.hpRatio <= 0.3 ? "Capture now" : "Weaken to 30%"}</strong><span>Seal into capsule</span></button>
             </div>
@@ -112,11 +127,12 @@ export function WildsBattle({
                 <span>Switch active card</span>
                 <select
                   aria-label="Switch active card"
+                  data-queued={queuedAction?.type === "switch" || undefined}
                   defaultValue=""
                   onChange={(event) => {
                     const asset = inventory.find((candidate) => candidate.id === event.target.value);
                     if (!asset) return;
-                    onAction({ type: "switch", player: { assetId: asset.id, name: asset.manifest.name, element: creatureForm(asset.manifest.formId)?.element, ...asset.manifest.stats, health: asset.manifest.stats.health * 2 } });
+                    chooseAction({ type: "switch", player: { assetId: asset.id, name: asset.manifest.name, element: creatureForm(asset.manifest.formId)?.element, ...asset.manifest.stats, health: asset.manifest.stats.health * 2 } });
                     event.currentTarget.value = "";
                   }}
                 >

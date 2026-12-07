@@ -134,7 +134,9 @@ function cameraRig() {
   const headings: number[] = [];
   const controls = { target: new THREE.Vector3(0, .9, 0), update() {} };
   const vertical = { layer: 'air', offset: 3 };
+  const equipment = { aiming: false, drawingAt: null, aimDirection: new THREE.Vector3(), viewOrigin: new THREE.Vector3() };
   const props = {
+    equipmentControlsRef: { current: equipment },
     terrainElevation: 10, actualCameraSubmergedRef: { current: false }, verticalTraversalRef: { current: vertical },
     aquaticPresentation: { mode: 'land', terrainElevation: 10, waterSurfaceY: 10, waterDepth: 0, actorLocalY: 0, actorWorldY: 10, cameraSubmersionAllowed: false },
     onCameraHeadingChange: (heading: number) => headings.push(heading), vistaHeading: null,
@@ -150,7 +152,7 @@ function cameraRig() {
   const tree = rig.render(props);
   tree.props.ref.current = controls;
   rig.flushEffects();
-  return { rig, tree, camera, controls, headings, props, vertical };
+  return { rig, tree, camera, controls, headings, props, vertical, equipment };
 }
 
 test('flight camera follows the current physical height on the first frame and preserves orbit offset', () => {
@@ -180,6 +182,19 @@ test('orbit changes publish camera-relative movement heading before another fram
   assert.equal(headings.at(-1), Math.PI / 2);
   assert.equal(camera.position.x, 8);
   assert.equal(camera.position.z, 0);
+});
+
+test('walking stays aligned to the rendered view as the shoulder camera turns', () => {
+  const { camera, equipment, headings, rig, tree } = cameraRig();
+  equipment.aiming = true;
+  rig.frame();
+  const view = new THREE.Vector3();
+  for (const x of [2, -4, 7]) {
+    tree.props.camera.position.set(x, 4, 3);
+    tree.props.onChange?.();
+    camera.getWorldDirection(view);
+    assert.ok(Math.abs(headings.at(-1)! - Math.atan2(-view.x, -view.z)) < 1e-12);
+  }
 });
 
 test('underwater height and ceiling clearance apply on the same display frame', () => {

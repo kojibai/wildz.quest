@@ -100,7 +100,7 @@ import {
   type PlayState,
   type WildsInput
 } from "@/features/play/game-state";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { wildzGameplayBackground } from "@/lib/performance/wildz-gameplay-background";
 import { canonicalPortableCardJson, sha256PortableBasis, verifyAnyWildsCard, type PortableCardAsset } from "@/features/play/portable-card";
 import { WildsCaptureReward } from "@/features/play/WildsCaptureReward";
@@ -2109,6 +2109,17 @@ export function PlayCampaign({
   const kaiBeatKey = kaiExpression.transitionKey.beat;
   const kaiArkKey = kaiExpression.transitionKey.ark;
   const playPresentationCue = presentation.playCue;
+  const committedWildBattle = useRef(state.battle);
+  useLayoutEffect(() => {
+    committedWildBattle.current = state.battle;
+  }, [state.battle]);
+  const [presentedWildBattle, setPresentedWildBattle] = useState<PlayState["battle"]>(null);
+  const wildBattleMotionActive = !!state.battle?.transcript.length && state.battle !== presentedWildBattle;
+  const wildBattleMotion = useMemo(() => ({
+    battleRef: committedWildBattle,
+    onPresented: setPresentedWildBattle,
+    onImpact: () => playPresentationCue("battle-hit")
+  }), [playPresentationCue]);
   useEffect(() => {
     const next = { day: kaiDayKey, beat: kaiBeatKey, ark: kaiArkKey };
     const kind = kaiTransition(previousKaiTransitionKey.current, next);
@@ -2225,15 +2236,14 @@ export function PlayCampaign({
     };
   }, []);
 
+  useLayoutEffect(() => {
+    if (marketOnly || state.encounter.phase !== "battle_intro") return;
+    const uPulse = kaiRuntimeClockRef.current?.read(performance.now(), observeWildsKaiUPulse()) ?? observeWildsKaiUPulse();
+    setState((current) => applyWildsInput(current, rootWildsInputInKai({ type: "start-battle", at: kaiUPulseToISOString(uPulse) }, uPulse)));
+  }, [marketOnly, state.encounter.phase]);
+
   useEffect(() => {
     if (marketOnly) return;
-    if (state.encounter.phase === "battle_intro") {
-      const timer = window.setTimeout(() => {
-        const uPulse = kaiRuntimeClockRef.current?.read(performance.now(), observeWildsKaiUPulse()) ?? observeWildsKaiUPulse();
-        setState((current) => applyWildsInput(current, rootWildsInputInKai({ type: "start-battle", at: kaiUPulseToISOString(uPulse) }, uPulse)));
-      }, 0);
-      return () => window.clearTimeout(timer);
-    }
     // Presentation time lets the capsule play before revealing the reward.
     // It runs locally and never waits for publication or network sync.
     const delay = state.encounter.phase === "emerging" ? 1_050 : state.encounter.phase === "capsule" ? 1_250 : state.encounter.phase === "sealed" ? 700 : null;
@@ -4074,6 +4084,7 @@ export function PlayCampaign({
             ref={gameplaySurfaceRef}
           >
             <WildsWorldCanvas
+              battleMotion={wildBattleMotion}
               monumentLightState={monumentLightState}
               onWorldReady={onWorldReady}
               onWorldInitialized={onWorldInitialized}
@@ -4468,12 +4479,15 @@ export function PlayCampaign({
 
             {exclusiveOwner === "combat" && combatSurface === "wild" && wildBattleActive && state.battle ? (
               <WildsBattle
+                key={state.battle.encounterSeed}
                 battle={state.battle}
+                motionActive={wildBattleMotionActive}
                 encounterPhase={state.encounter.phase}
                 encounterPlacement={state.encounter.phase === "idle" ? undefined : state.encounter.placement}
                 inventory={state.inventory}
                 onAction={(action) => dispatch({ type: "battle-action", action, at: new Date().toISOString() })}
                 onDismiss={() => {
+                  if (wildBattleMotionActive) return;
                   releasePlayModalOwner("combat");
                   dispatch({ type: "dismiss-reveal" });
                 }}

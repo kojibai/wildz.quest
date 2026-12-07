@@ -97,6 +97,23 @@ test('late frame callbacks preserve the original held-movement cadence', () => {
   pad.unmount();
 });
 
+test('walking while the camera turns samples the new heading without losing the movement cadence', () => {
+  const pad = mountDpad();
+  pad.initial.onPointerDown(pad.event());
+  for (let frame = 1; frame <= 60; frame++) {
+    pad.props.cameraHeadingRef.current = frame * .03;
+    const count = pad.inputs.length;
+    pad.step(1000 / 60);
+    if (pad.inputs.length === count) continue;
+    assert.equal(pad.inputs.length, count + 1);
+    const latest = pad.inputs.at(-1)!;
+    assert.ok(Math.abs(latest.x - Math.cos(frame * .03)) < 1e-12);
+    assert.ok(Math.abs(latest.z + Math.sin(frame * .03)) < 1e-12);
+  }
+  assert.equal(pad.inputs.length, 23);
+  pad.unmount();
+});
+
 test('dragging out of the D-pad center starts movement without waiting for the repeat clock', () => {
   const pad = mountDpad();
   pad.initial.onPointerDown(pad.event(1, { clientX: 50, clientY: 50 }));
