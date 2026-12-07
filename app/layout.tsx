@@ -33,6 +33,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
+    statusBarStyle: "black-translucent",
     title: WILDZ_PRODUCT.name
   },
   icons: {
