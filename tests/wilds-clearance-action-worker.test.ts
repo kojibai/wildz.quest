@@ -62,11 +62,14 @@ test('only compact qualified action projections cross back; full source and SDK 
 test('production RPC bridge keeps authorization on main, rejects foreign paths, and fences owner changes',async(t)=>{
  const {createWildsClearanceActionWorkerRuntime}=await import('../src/lib/receiz/wilds-clearance-action-worker-runtime');
  const sent:unknown[]=[],listeners=new Map<string,(event:MessageEvent)=>void>();let fetches=0,verifications=0,current=true;
+ const publications:unknown[]=[];
  const worker={postMessage:(value:unknown)=>sent.push(structuredClone(value)),terminate(){},addEventListener:(type:string,fn:(event:MessageEvent)=>void)=>listeners.set(type,fn),removeEventListener:(type:string)=>listeners.delete(type)} as unknown as Worker;
  const originalWorker=globalThis.Worker;globalThis.Worker=class {constructor(){return worker;}} as unknown as typeof Worker;t.after(()=>{globalThis.Worker=originalWorker;});
  const author={ownerReceizId:'fixture.receiz.id',actorSubjectId:'subject',actorSubjectHead:'head',grant:{accessToken:'fixture-token-main-only',applicationId:'wildz'},keyFile:{schema:'key',name:'name',version:1,issuedAt:'now',keyId:'key',alg:'Ed25519',owner:{uid:'owner',username:'fixture'},crypto:{publicKeyRawB64u:'public',privateKeyPkcs8B64u:'fixture-key-main-only'}}};
  const exactBytes=new Uint8Array([23,42,61]);
- const runtime=createWildsClearanceActionWorkerRuntime({configuration:{applicationId:'wildz',baseUrl:'https://receiz.com'},author,session:{authoritySessionHandle:'fixture-session-only'},gameplayOwnerId:'fixture',sdk:{},assertCurrent:()=>{if(!current)throw Error('owner_changed');},fetcher:async(request:RequestInfo|URL,init?:RequestInit)=>{
+ const runtime=createWildsClearanceActionWorkerRuntime({configuration:{applicationId:'wildz',baseUrl:'https://receiz.com'},author,session:{authoritySessionHandle:'fixture-session-only'},gameplayOwnerId:'fixture',
+  sdk:{sources:{async publishSealedSourceV124(value:unknown){publications.push(value);return {status:'published'};}}},
+  assertCurrent:()=>{if(!current)throw Error('owner_changed');},fetcher:async(request:RequestInfo|URL,init?:RequestInit)=>{
   if(request==='/api/document-verify'){
    assert.deepEqual([...new Headers(init?.headers)],[]);
    assert.ok(init?.body instanceof FormData);
@@ -94,6 +97,15 @@ test('production RPC bridge keeps authorization on main, rejects foreign paths, 
  const file=new File([exactBytes],'exact-source.receizbundle',{type:'application/vnd.receiz.bundle+json'});
  await verify(3,[['file',file],['mode','unexpected']]);assert.equal(verifications,0);assert.equal((sent.at(-1) as {ok:boolean}).ok,false);
  await verify(4,[['file',file]]);assert.equal(verifications,1);assert.equal((sent.at(-1) as {ok:boolean}).ok,true);
+ await callback(5,'/api/sdk/v1/sources/publish');assert.equal(fetches,1);assert.equal((sent.at(-1) as {ok:boolean}).ok,false);
+ const publication={applicationId:'wildz',authoritySessionHandle:'fixture-session-only',sourceArtifact:{schema:'receiz.sealed-artifact-bytes.v124',exactBytesB64u:'Fyo9'}};
+ const publish=async(id:number,value:unknown)=>{
+  emit({type:'callback',id,method:'publishSealedSource',args:[value]});await new Promise(resolve=>setTimeout(resolve,0));
+ };
+ await publish(6,{...publication,authoritySessionHandle:'another-session'});
+ assert.equal(publications.length,0);assert.equal((sent.at(-1) as {ok:boolean}).ok,false);
+ await publish(7,publication);
+ assert.deepEqual(publications,[publication]);assert.equal((sent.at(-1) as {ok:boolean}).ok,true);
  current=false;await callback(3,'/api/public-proof/by-url');assert.equal(fetches,1);assert.match((sent.at(-1) as {error:string}).error,/owner_changed/);
  emit({type:'result',ok:true,value:null});await assert.rejects(operation,/owner_changed/);
 });

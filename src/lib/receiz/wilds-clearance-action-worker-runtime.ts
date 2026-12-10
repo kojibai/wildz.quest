@@ -62,6 +62,15 @@ export function createWildsClearanceActionWorkerRuntime(input:WildsClearanceActi
     if(value.tenantHost!=='wildz.quest'||value.merchantReceizId!==input.author.ownerReceizId||!resourceSource&&!publisher)throw Error('wilds_clearance_signing_request_invalid');
     return input.sdk.publicStore.signPublish({...value,keyFile:input.author.keyFile,...(input.author.passphrase===undefined?{}:{passphrase:input.author.passphrase})});
    }
+   if(method==='publishSealedSource'){
+    const value=args[0] as Parameters<typeof input.sdk.sources.publishSealedSourceV124>[0]|undefined;
+    if(args.length!==1||value?.applicationId!==input.configuration.applicationId
+     ||value.authoritySessionHandle!==input.session.authoritySessionHandle
+     ||value.sourceArtifact?.schema!=='receiz.sealed-artifact-bytes.v124'
+     ||typeof value.sourceArtifact.exactBytesB64u!=='string'||value.sourceArtifact.exactBytesB64u.length>2_000_000)
+     throw Error('wilds_clearance_source_publication_invalid');
+    return input.sdk.sources.publishSealedSourceV124(value);
+   }
    if(method!=='fetch')throw Error('wilds_clearance_callback_invalid');
    const wire=args[1] as {headers:[string,string][];text?:string|null;form?:[string,string|File][]};
    const headers=new Headers(wire.headers);if(headers.has('authorization'))throw Error('wilds_clearance_worker_credentials_forbidden');
@@ -78,7 +87,7 @@ export function createWildsClearanceActionWorkerRuntime(input:WildsClearanceActi
    let body:BodyInit,path:string,nativeMethod:string,query:string;
    if(wire.form){const form=new FormData();for(const [name,value] of wire.form)form.append(name,value);path=String(form.get('wildzSdkPath'));nativeMethod=String(form.get('wildzSdkMethod'));query=String(form.get('wildzSdkQuery'));body=form;}
    else{if(typeof wire.text!=='string'||wire.text.length>2_000_000)throw Error('wilds_clearance_transport_invalid');const value=JSON.parse(wire.text);({path,method:nativeMethod,query}=value);body=wire.text;}
-   if(!isWildsWalletSourceSdkPathV128(path,nativeMethod,query)||![WILDS_RESOURCE_SOURCE_PUBLISHER_PATH_V128,'/api/public-proof/by-url','/api/public-proof/registry/feed','/api/sdk/v1/domains/verified-replay','/api/sdk/v1/sources/publish','/api/sdk/v1/assets/seal'].includes(path))throw Error('wilds_clearance_transport_invalid');
+   if(!isWildsWalletSourceSdkPathV128(path,nativeMethod,query)||![WILDS_RESOURCE_SOURCE_PUBLISHER_PATH_V128,'/api/public-proof/by-url','/api/public-proof/registry/feed','/api/sdk/v1/domains/verified-replay','/api/sdk/v1/assets/seal'].includes(path))throw Error('wilds_clearance_transport_invalid');
    if(path==='/api/public-proof/by-url'){const url=new URLSearchParams(query).get('url')??'';if(url!==WILDS_WALLET_RESOURCE_SOURCE_URL_V128&&!isWildsWalletResourceSourcePageUrlV128(url)&&!isWildsResourceSourceOwnerUrlV128(url))throw Error('wilds_clearance_transport_invalid');}
    headers.set('authorization',`Bearer ${input.author.grant.accessToken}`);
    const response=await (input.fetcher??fetch)('/api/wilds/wallet/source-sdk',{method:'POST',headers,body,credentials:'same-origin',cache:'no-store',redirect:'error',signal});

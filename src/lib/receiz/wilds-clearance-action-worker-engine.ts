@@ -10,9 +10,16 @@ export async function runWildsClearanceWorkerExchange(initial:WildsClearanceActi
   return new Response(response.bytes,{status:response.status,headers:response.headers});
  }});
  const author={...initial.author,signChallenge:async(challengeText:string)=>await callback('signChallenge',[challengeText]) as Awaited<ReturnType<NonNullable<typeof initial.author.signChallenge>>>};
- // SDK object is immutable; a local port overrides only device-held signing.
+ // The SDK instance that holds the credential also owns authenticated publication.
  const publicStore={...sdk.publicStore,signPublish:async(value:Parameters<typeof sdk.publicStore.signPublish>[0])=>await callback('signPublish',[value]) as Awaited<ReturnType<typeof sdk.publicStore.signPublish>>};
- const signingSdk=new Proxy(sdk,{get(target,key){if(key==='publicStore')return publicStore;const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
+ const publishSealedSourceV124:typeof sdk.sources.publishSealedSourceV124=async value=>
+  await callback('publishSealedSource',[value]) as Awaited<ReturnType<typeof sdk.sources.publishSealedSourceV124>>;
+ const sources={...sdk.sources,publishSealedSourceV124,publishSealedSource:publishSealedSourceV124};
+ const signingSdk=new Proxy(sdk,{get(target,key){
+  if(key==='publicStore')return publicStore;
+  if(key==='sources')return sources;
+  const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;
+ }});
  const locator=createWildsResourcePublicStoreLocatorV128({sdk:signingSdk,authority:author,sourceUrl:WILDS_WALLET_RESOURCE_SOURCE_URL_V128});
  const sealPreparedReplay: Parameters<typeof createWildsResourcePackageExchangeV128>[0]["sealPreparedReplay"] =
    method !== 'reserveCardOrigin' ? undefined : async prepare => {
