@@ -93,12 +93,12 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
   const metrics = useMemo(() => creatureDrawerMetrics(viewportHeight), [viewportHeight]);
   const height = metrics[snap];
   const mode = snap;
-  const entriesByAssetId = useMemo(() => new Map(entries.map((entry) => [entry.asset.id, entry])), [entries]);
-  const sortedEntries = useMemo(() => sortWildzCards(entries.map((entry) => entry.asset), cardOrder)
-    .flatMap((asset) => {
-      const entry = entriesByAssetId.get(asset.id);
-      return entry ? [entry] : [];
-    }), [cardOrder, entries, entriesByAssetId]);
+  const drawerOpen = mode !== "closed";
+  const sortedEntries = useMemo(() => {
+    if (!drawerOpen) return [];
+    const entriesByAssetId = new Map(entries.map((entry) => [entry.asset.id, entry]));
+    return sortWildzCards(entries.map((entry) => entry.asset), cardOrder).map((asset) => entriesByAssetId.get(asset.id)!);
+  }, [cardOrder, drawerOpen, entries]);
   const bookWindow = useMemo(() => creatureBookWindow(sortedEntries, bookPage, 1), [bookPage, sortedEntries]);
   const activeEntry = entries.find((entry) => entry.active) ?? null;
   const activeIndex = sortedEntries.findIndex((entry) => entry.active);
@@ -358,6 +358,7 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
       <span aria-hidden="true" className="wildz-creature-drawer-sweep" />
     </button> : null}
     <div aria-hidden={mode === "closed"} className="wildz-creature-drawer-content" id="wildz-creature-drawer-content" inert={mode === "closed" ? true : undefined}>
+      {drawerOpen ? <>
       <div className="wildz-creature-drawer-tools">
         <span>{sortedEntries.length} companion{sortedEntries.length === 1 ? "" : "s"} · {mode}</span>
         <label><span>Sort</span><select aria-label="Sort creature selector" onChange={(event) => changeCardOrder(event.target.value as WildzCardSort)} value={cardOrder}>
@@ -393,6 +394,7 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
         {sortedEntries.length ? <span aria-hidden="true" className="wildz-creature-window-end" style={{ flexBasis: RAIL_END_GUTTER }} /> : null}
         {!sortedEntries.length ? <p className="wildz-card-rail-empty">No living companions in the Vault yet.</p> : null}
       </div>}
+      </> : null}
     </div>
   </section>;
 });

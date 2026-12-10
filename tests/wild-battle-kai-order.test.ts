@@ -6,6 +6,7 @@ import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse, kaiUPulseToISOStrin
 import { isLivingCardAsset } from "../src/features/play/living-card-types";
 import { appendLivingCardHistory, currentCreatureHistoryProjection, currentRevision } from "../src/features/play/living-card-proof";
 import { verifyAnyWildsCard } from "../src/features/play/portable-card";
+import { readWildzRuntimeCheckpoint, writeWildzPendingInventoryCheckpoint, writeWildzRuntimeCheckpoint } from "../src/features/play/wildz-runtime-checkpoint";
 
 function captureReadyState() {
   const owner = "kai-capture-order";
@@ -69,6 +70,32 @@ test("capture retains exact Kai order through vitality settlement, reveal, repla
 test("capture still rejects an actually regressing Kai event", () => {
   const { state, uPulse } = captureReadyState();
   assert.throws(() => applyWildsInput(state, { type: "battle-action", action: { type: "capture" }, kaiUPulse: uPulse - 100000 }), /creature_history_kai_regression/);
+});
+
+test("the sealed checkpoint reopens exact capture and fighter history before the batched Vault write", () => {
+  const { state, uPulse, leaderId } = captureReadyState();
+  const scope = { keyId: "capture-checkpoint", actorId: "kai-capture-order" };
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); }
+  };
+  const captured = applyWildsInput(state, { type: "battle-action", action: { type: "capture" }, kaiUPulse: uPulse });
+  const sealed = applyWildsInput(captured, { type: "advance-encounter", at: kaiUPulseToISOString(uPulse), kaiUPulse: uPulse });
+  assert.equal(sealed.encounter.phase, "sealed");
+  writeWildzPendingInventoryCheckpoint(storage, { ...scope, playState: sealed, previousInventory: state.inventory });
+  writeWildzRuntimeCheckpoint(storage, { ...scope, playState: sealed });
+
+  const baseline = restorePlayState(serializePlayState(state), scope.actorId);
+  const reopened = readWildzRuntimeCheckpoint(storage, { ...scope, playState: baseline });
+  assert.equal(reopened.encounter.phase, "revealed");
+  assert.deepEqual(reopened.inventory, sealed.inventory);
+  const restoredFighter = reopened.inventory.find(card => card.id === leaderId)!;
+  assert.ok(isLivingCardAsset(restoredFighter));
+  assert.equal(restoredFighter.manifest.history?.events.at(-1)?.kai.uPulse, uPulse);
+  const replayed = applyWildsInput(reopened, { type: "battle-action", action: { type: "capture" }, kaiUPulse: uPulse });
+  assert.equal(replayed, reopened);
 });
 
 test("camp recovery preserves the exact gameplay pulse after capture damage", () => {

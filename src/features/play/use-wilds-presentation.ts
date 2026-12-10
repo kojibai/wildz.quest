@@ -48,6 +48,8 @@ export function useWildsPresentation({
   audioScene,
   enabled,
   prepareAudio = false,
+  gameplayVisible,
+  lastGameplayInput,
   embodiedEnabled = false,
   readEmbodiedSnapshot,
   initialAudioSettings
@@ -56,6 +58,8 @@ export function useWildsPresentation({
   audioScene?: WildsAudioScene;
   enabled: boolean;
   prepareAudio?: boolean;
+  gameplayVisible: boolean;
+  lastGameplayInput: () => number;
   embodiedEnabled?: boolean;
   readEmbodiedSnapshot?: () => WildsEmbodiedSnapshot;
   initialAudioSettings?: unknown;
@@ -64,6 +68,9 @@ export function useWildsPresentation({
   const [audioReady, setAudioReady] = useState(false);
   const [visualEvents, setVisualEvents] = useState<WildsVisualEvent[]>([]);
   const runtimeRef = useRef<ReturnType<typeof createWildsAudioRuntime> | null>(null);
+  const unlockInFlight = useRef<Promise<void> | null>(null);
+  const audioInputScope = useRef({ gameplayVisible, prepareAudio });
+  audioInputScope.current = { gameplayVisible, prepareAudio };
   const audioSceneRef = useRef(audioScene);
   audioSceneRef.current = audioScene;
   const audioSettingsRef = useRef(audioSettings);
@@ -85,50 +92,87 @@ export function useWildsPresentation({
     };
   }, [enabled]);
 
-  const unlockAudio = useCallback(async () => {
+  const unlockAudio = useCallback(() => {
     const runtime = runtimeRef.current;
-    if (!runtime) return;
-    try {
-      await runtime.unlock();
+    if (!runtime || unlockInFlight.current) return;
+    const unlocking = runtime.unlock().then(() => {
       if (runtimeRef.current !== runtime) return;
       runtime.setSettings(audioSettingsRef.current);
       runtime.startAmbience();
       setAudioReady(true);
-      void runtime.preload([
+      const cues = [
         "receiz-kai-turah-signature",
         "ui-confirm",
         "ui-error",
         "strike-slice",
         "door-open",
         "proof-latch"
-      ]).catch(() => {
-        // Sample loading is optional; cues can use their synthesized voices.
-      });
-    } catch {
+      ];
+      void (async () => {
+        for (const cue of cues) {
+          if (runtimeRef.current !== runtime) break;
+          await wildzGameplayBackground.run(() => runtime.preload([cue])).catch(() => undefined);
+        }
+      })();
+    }).catch(() => {
       if (runtimeRef.current === runtime) setAudioReady(false);
-    }
+    }).finally(() => {
+      if (unlockInFlight.current === unlocking) unlockInFlight.current = null;
+    });
+    unlockInFlight.current = unlocking;
   }, []);
 
   useEffect(() => {
     if (!enabled || audioReady || audioSettings.muted) return;
+    let cancelled = false;
     let cancelPreparation: (() => void) | undefined;
     let needsUnlock = false;
+    const stagePointers = new Set<number>();
+    const canPrepare = () => !cancelled && !document.hidden && stagePointers.size === 0
+      && (needsUnlock || !audioInputScope.current.gameplayVisible);
     const prepare = () => {
-      if (cancelPreparation) return;
-      cancelPreparation = scheduleAfterPaint(() => {
+      if (!canPrepare() || cancelPreparation || (runtimeRef.current?.isPrepared() && !needsUnlock)) return;
+      const run = () => {
         cancelPreparation = undefined;
-        if (document.hidden) return;
+        if (!canPrepare()) return;
+        // Native context construction can block the main thread. Let a held
+        // movement gesture keep its frame budget until the player pauses.
+        const quietIn = 250 - (performance.now() - lastGameplayInput());
+        if (quietIn > 0) {
+          const timer = window.setTimeout(() => { cancelPreparation = undefined; prepare(); }, quietIn);
+          cancelPreparation = () => window.clearTimeout(timer);
+          return;
+        }
         try {
           runtimeRef.current?.prepare();
           if (needsUnlock && navigator.userActivation?.hasBeenActive) void unlockAudio();
         } catch { /* The next gesture can retry audio preparation. */ }
-      });
+      };
+      if (typeof window.requestIdleCallback === "function") {
+        const idle = window.requestIdleCallback(run);
+        cancelPreparation = () => window.cancelIdleCallback(idle);
+      } else {
+        cancelPreparation = scheduleAfterPaint(run);
+      }
     };
-    if (prepareAudio) prepare();
+    // The context can warm during startup, before the level accepts input.
+    prepare();
+    const notePointer = (event: PointerEvent) => {
+      if (event.isTrusted && event.target instanceof Element && event.target.closest(".wilds-stage")) {
+        stagePointers.add(event.pointerId);
+      }
+    };
+    const releasePointer = (event: PointerEvent) => {
+      if (stagePointers.delete(event.pointerId)) prepare();
+    };
+    const resetPointers = () => {
+      stagePointers.clear();
+      prepare();
+    };
     const unlock = (event: PointerEvent | KeyboardEvent) => {
       if (!event.isTrusted || !(event.target instanceof Element)) return;
       if (event.target.closest(".wildz-minimap, .wilds-world-map")) return;
-      if (!event.target.closest(".wilds-stage") && !(event instanceof KeyboardEvent && prepareAudio)) return;
+      if (!event.target.closest(".wilds-stage") && !(event instanceof KeyboardEvent && audioInputScope.current.prepareAudio)) return;
       if (event instanceof PointerEvent && (event.type === "pointerdown") !== (event.pointerType === "mouse")) return;
       if (event instanceof KeyboardEvent && (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.key === "Escape")) return;
       if (runtimeRef.current?.isPrepared()) {
@@ -140,16 +184,27 @@ export function useWildsPresentation({
         prepare();
       }
     };
+    window.addEventListener("pointerdown", notePointer, true);
+    window.addEventListener("pointerup", releasePointer, true);
+    window.addEventListener("pointercancel", releasePointer, true);
     window.addEventListener("pointerdown", unlock);
     window.addEventListener("pointerup", unlock);
     window.addEventListener("keydown", unlock);
+    window.addEventListener("blur", resetPointers);
+    document.addEventListener("visibilitychange", resetPointers);
     return () => {
+      cancelled = true;
       cancelPreparation?.();
+      window.removeEventListener("pointerdown", notePointer, true);
+      window.removeEventListener("pointerup", releasePointer, true);
+      window.removeEventListener("pointercancel", releasePointer, true);
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("pointerup", unlock);
       window.removeEventListener("keydown", unlock);
+      window.removeEventListener("blur", resetPointers);
+      document.removeEventListener("visibilitychange", resetPointers);
     };
-  }, [audioReady, audioSettings.muted, enabled, prepareAudio, unlockAudio]);
+  }, [audioReady, audioSettings.muted, enabled, lastGameplayInput, unlockAudio]);
 
   useEffect(() => {
     const runtime = runtimeRef.current;

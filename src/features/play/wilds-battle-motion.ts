@@ -53,27 +53,9 @@ export function createWildsBattleFeedback(initial: BattleState | null) {
       subscribers.add(listener);
       return () => { subscribers.delete(listener); };
     },
-    prepare(battle: BattleState | null, incomingHealth?: number) {
+    prepare(battle: BattleState | null) {
       if (snapshot.battle === battle) return;
-      const next = settled(battle);
-      const before = snapshot.battle;
-      if (before && battle) {
-        next.strikes = wildsBattleStrikes(before, battle);
-        if (next.strikes.includes("player")) next.wild = before.wild;
-        if (next.strikes.includes("wild")) {
-          if (before.player.id === battle.player.id) next.player = before.player;
-          else if (incomingHealth !== undefined) {
-            next.player = { ...battle.player, hp: incomingHealth, hpRatio: incomingHealth / battle.player.maxHp };
-          }
-        }
-        if (next.strikes.length) next.message = snapshot.message;
-      }
-      publish(next);
-    },
-    contact(battle: BattleState, side: WildsBattleSide) {
-      if (snapshot.battle !== battle || !snapshot.strikes.includes(side)) return;
-      if (side === "player") publish({ ...snapshot, wild: battle.wild, message: battle.transcript.at(-1)?.detail });
-      else publish({ ...snapshot, player: battle.player, message: battle.transcript.at(-1)?.detail });
+      publish({ ...settled(battle), strikes: wildsBattleStrikes(snapshot.battle, battle) });
     },
     finish(battle: BattleState | null) {
       if (snapshot.battle === battle && snapshot.strikes.length) publish(settled(battle));

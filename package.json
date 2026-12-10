@@ -92,7 +92,8 @@
       "postcss": ">=8.5.10"
     },
     "patchedDependencies": {
-      "@receiz/sdk@129.5.0": "patches/@receiz__sdk@129.5.0.patch"
+      "@receiz/sdk@129.5.0": "patches/@receiz__sdk@129.5.0.patch",
+      "three-stdlib@2.36.1": "patches/three-stdlib@2.36.1.patch"
     }
   }
 }

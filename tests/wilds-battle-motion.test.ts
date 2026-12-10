@@ -30,25 +30,20 @@ test("the strike reaches contact before returning to its original position", () 
   assert.equal(wildsBattleStrikeTravel(WILDS_BATTLE_STRIKE_MS), 0);
 });
 
-test("each visible health meter advances only on its own contact", () => {
+test("accepted health and messages are visible before the strike animation", () => {
   const before = startWildBattle({ encounterSeed: "meters", player: companion, wild });
   const after = applyBattleAction(before, { type: "ability", slot: 0 });
   const feedback = createWildsBattleFeedback(before);
   feedback.prepare(after);
   assert.equal(feedback.getSnapshot().battle, after);
-  assert.equal(feedback.getSnapshot().player, before.player);
-  assert.equal(feedback.getSnapshot().wild, before.wild);
-  assert.equal(feedback.getSnapshot().message, undefined);
-  feedback.contact(after, "player");
-  assert.equal(feedback.getSnapshot().wild, after.wild);
-  assert.equal(feedback.getSnapshot().player, before.player);
-  feedback.contact(after, "wild");
   assert.equal(feedback.getSnapshot().player, after.player);
+  assert.equal(feedback.getSnapshot().wild, after.wild);
+  assert.equal(feedback.getSnapshot().message, after.transcript.at(-1)?.detail);
+  assert.deepEqual(feedback.getSnapshot().strikes, ["player", "wild"]);
   const switched = applyBattleAction(after, { type: "switch", player: { ...companion, assetId: "reserve", currentHealth: 57 } });
-  feedback.prepare(switched, 57);
-  assert.equal(feedback.getSnapshot().player?.hp, 57);
-  feedback.contact(after, "wild");
-  assert.equal(feedback.getSnapshot().player?.hp, 57, "late contact cannot change the incoming fighter");
+  feedback.prepare(switched);
+  feedback.finish(after);
+  assert.equal(feedback.getSnapshot().battle, switched, "finishing older motion cannot change the current turn");
   feedback.finish(switched);
   assert.equal(feedback.getSnapshot().player, switched.player);
 });

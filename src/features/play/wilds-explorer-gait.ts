@@ -13,7 +13,9 @@ export function recordWildsExplorerStep(state: ReturnType<typeof createWildsExpl
     return;
   }
   const interval = now - state.at;
-  state.duration = interval >= 24 && interval <= 64 ? interval : WILDS_MOVEMENT_REPEAT_MS;
+  // A 30 Hz display alternates 33 ms and 67 ms intervals for a held
+  // 45 ms control. Give successive steps room for either frame spacing.
+  state.duration = interval > 0 && interval <= 100 ? Math.max(67, interval) : WILDS_MOVEMENT_REPEAT_MS;
   state.at = now;
   state.step = distance;
   state.distance = (state.distance + distance) % STRIDE_CYCLE_DISTANCE;

@@ -1292,10 +1292,6 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     const worldTruthChanged = current.playState?.ownedWorldAdditions !== playState.ownedWorldAdditions;
     const identityTruthChanged = cardTruthChanged || worldTruthChanged;
     const snapshot = { ...current, playState, playerContinuity, crewCustody: current.playState?.inventory === playState.inventory ? current.crewCustody : pruneWildzCrewCustody(current.crewCustody, current.session.actorId, playState.inventory) };
-    continuityRef.current = snapshot;
-    if (cardTruthChanged) {
-      setContinuity(snapshot);
-    }
     const pendingSave = {
       snapshot,
       playState,
@@ -1306,13 +1302,28 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       durableChanged: identityTruthChanged,
       inventoryChanged: cardTruthChanged
     });
+    continuityRef.current = snapshot;
+    if (cardTruthChanged) {
+      setContinuity(snapshot);
+    }
+    // The journal carries the exact new cards. Commit the matching runtime
+    // head now so a cold reopen can recover them even before the batched Vault write.
+    const captureCheckpoint = playState.encounter.phase === "sealed"
+      ? runtimeCheckpointStore.write({
+        restoreEpoch: snapshot.restoreEpoch,
+        keyId: snapshot.session.keyId,
+        actorId: snapshot.session.actorId,
+        playState
+      })
+      : undefined;
     playerStateMutationRef.current += 1;
     playerStateSourceTimesRef.current.set(snapshot, {
       mutation: playerStateMutationRef.current,
       exportedAt: new Date().toISOString()
     });
     queueGlobalPlayerStateSync(snapshot);
-  }, [queueGlobalPlayerStateSync]);
+    return captureCheckpoint;
+  }, [queueGlobalPlayerStateSync, runtimeCheckpointStore]);
 
   const removeLostVaultAssets = useCallback((assetIds: readonly string[]) => {
     const current = continuityRef.current;

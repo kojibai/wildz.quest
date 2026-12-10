@@ -134,7 +134,6 @@ import {
 import { installWildsWorldKeyboardInput } from "@/features/play/world-keyboard-routing";
 import { createWildsBattleFeedback } from "./wilds-battle-motion";
 import { isLivingCardAsset } from "./living-card-types";
-import { currentRevision } from "./living-card-proof";
 import { projectWildsAudioScene } from "@/features/play/wilds-audio-scene";
 import { projectWildsBiome } from "@/features/play/wilds-biome";
 import type { WildsSettlementDistrictId } from "@/features/play/wilds-settlements";
@@ -427,7 +426,7 @@ export function PlayCampaign({
   initialPlayerContinuity?: WildzPlayerContinuity | null;
   crewCustody?: WildzCrewCustody | null;
   initialWorld?: { projection: WildsWorldProjection; mode: "receiz_live" | "kai_live" } | null;
-  onPlayStateChange: (state: PlayState, playerContinuity: WildzPlayerContinuity) => void;
+  onPlayStateChange: (state: PlayState, playerContinuity: WildzPlayerContinuity) => void | Promise<void>;
   onWorldReady?: () => void;
   onWorldInitialized?: () => void;
   worldVisible?: boolean;
@@ -507,7 +506,7 @@ export function PlayCampaign({
       cadenceMs: 140,
       publish: ({ state: nextState, continuity, onChange }) => {
         sourceAdmission.published(nextState);
-        onChange(nextState, continuity);
+        return onChange(nextState, continuity);
       }
     });
   }
@@ -2083,6 +2082,8 @@ export function PlayCampaign({
     }, { timeoutMs: 2_500 }).catch(() => { /* The map retries its module on open. */ });
     return () => { current = false; };
   }, [enabled, marketOnly, worldVisible, worldDrawn]);
+  const lastGameplayInputRef = useRef(Number.NEGATIVE_INFINITY);
+  const lastGameplayInput = useCallback(() => lastGameplayInputRef.current, []);
   const presentation = useWildsPresentation({
     audioScene,
     encounter: {
@@ -2090,6 +2091,8 @@ export function PlayCampaign({
       proximity: state.encounter.phase === "idle" ? "cold" : state.encounter.proximity
     },
     enabled,
+    gameplayVisible: worldVisible,
+    lastGameplayInput,
     prepareAudio: worldDrawn && worldVisible && (worldInteractionEnabled || combatSurface === "wild"),
     embodiedEnabled: enabled && worldVisible && worldInteractionEnabled,
     readEmbodiedSnapshot,
@@ -2128,19 +2131,9 @@ export function PlayCampaign({
   const kaiArkKey = kaiExpression.transitionKey.ark;
   const playPresentationCue = presentation.playCue;
   const [wildBattleFeedback] = useState(() => createWildsBattleFeedback(state.battle));
-  const previousBattleInventory = useRef(state.inventory);
   useLayoutEffect(() => {
-    const previous = wildBattleFeedback.getSnapshot().battle;
-    const battle = state.battle;
-    let incomingHealth: number | undefined;
-    if (previous && battle && previous.player.id !== battle.player.id && battle.transcript.at(-1)?.action === "switch") {
-      const card = previousBattleInventory.current.find(asset => asset.id === battle.player.id);
-      const vitality = card && isLivingCardAsset(card) ? currentRevision(card).growth.life?.vitality : undefined;
-      incomingHealth = Math.max(0, Math.min(battle.player.maxHp, Math.round(vitality ?? battle.player.maxHp)));
-    }
-    wildBattleFeedback.prepare(battle, incomingHealth);
-    previousBattleInventory.current = state.inventory;
-  }, [state.battle, state.inventory, wildBattleFeedback]);
+    wildBattleFeedback.prepare(state.battle);
+  }, [state.battle, wildBattleFeedback]);
   const [presentedWildBattle, setPresentedWildBattle] = useState<PlayState["battle"]>(null);
   const wildBattleMotionActive = !!state.battle?.transcript.length && state.battle !== presentedWildBattle;
   const wildBattleMotion = useMemo(() => ({
@@ -2273,18 +2266,26 @@ export function PlayCampaign({
     setState((current) => applyWildsInput(current, rootWildsInputInKai({ type: "start-battle", at: kaiUPulseToISOString(uPulse) }, uPulse)));
   }, [marketOnly, state.encounter.phase]);
 
+  const advanceCapture = useCallback((current: PlayState) => {
+    const uPulse = readActionKaiUPulse();
+    return applyWildsInput(current, rootWildsInputInKai({ type: "advance-encounter", at: kaiUPulseToISOString(uPulse) }, uPulse));
+  }, [readActionKaiUPulse]);
+  useLayoutEffect(() => {
+    const phase = state.encounter.phase;
+    if (marketOnly || (phase !== "emerging" && phase !== "capsule")) return;
+    setState(current => current.encounter.phase === phase ? advanceCapture(current) : current);
+  }, [advanceCapture, marketOnly, state.encounter.phase]);
   useEffect(() => {
-    if (marketOnly) return;
-    // Presentation time lets the capsule play before revealing the reward.
-    // It runs locally and never waits for publication or network sync.
-    const delay = state.encounter.phase === "emerging" ? 1_050 : state.encounter.phase === "capsule" ? 1_250 : state.encounter.phase === "sealed" ? 700 : null;
-    if (delay === null) return;
-    const timer = window.setTimeout(() => {
-      const uPulse = kaiRuntimeClockRef.current?.read(performance.now(), observeWildsKaiUPulse()) ?? observeWildsKaiUPulse();
-      setState((current) => applyWildsInput(current, rootWildsInputInKai({ type: "advance-encounter", at: kaiUPulseToISOString(uPulse) }, uPulse)));
-    }, delay);
-    return () => window.clearTimeout(timer);
-  }, [marketOnly, state.encounter.phase]);
+    const encounter = state.encounter;
+    if (marketOnly || encounter.phase !== "sealed" || !saveRestored) return;
+    let active = true;
+    // The publisher retains the exact local capture checkpoint. Network
+    // delivery runs separately, and the capsule animates on the reward itself.
+    void playStatePublisherRef.current?.flush().then(() => {
+      if (active) setState(current => current.encounter === encounter ? advanceCapture(current) : current);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [advanceCapture, marketOnly, saveRestored, state.encounter]);
 
   useEffect(() => {
     if (marketOnly || !worldInteractionEnabled) return;
@@ -2851,6 +2852,7 @@ export function PlayCampaign({
 
   const dispatch = (input: WildsInput) => {
     if (!interactionEnabled) return;
+    lastGameplayInputRef.current = performance.now();
     if (input.type === "select-asset") setNewRosterAssetId(null);
     const energyActivity=aerialStateRef.current.mode!=='ground'?aerialStateRef.current.mode:verticalTraversalRef.current.layer==='water'?'swim':'active';
     setState((current) => {
@@ -4512,7 +4514,6 @@ export function PlayCampaign({
                 inventory={state.inventory}
                 onAction={(action) => dispatch({ type: "battle-action", action, at: new Date().toISOString() })}
                 onDismiss={() => {
-                  if (wildBattleMotionActive) return;
                   releasePlayModalOwner("combat");
                   dispatch({ type: "dismiss-reveal" });
                 }}

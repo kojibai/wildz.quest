@@ -192,6 +192,20 @@ test('explorer gait advances with traveled distance and plants during the next s
   assert.equal(pose.moving, false, 'a portal should not produce a footstep');
 });
 
+test('held walking keeps the legs active across alternating 30 Hz step gaps', () => {
+  const walking = createWildsExplorerGait();
+  const pose = { stride: 0, footPlant: 1, moving: false };
+  recordWildsExplorerStep(walking, .42, 0);
+  recordWildsExplorerStep(walking, .42, 33);
+  writeWildsExplorerGait(pose, walking, 98);
+  assert.equal(pose.moving, true);
+  recordWildsExplorerStep(walking, .42, 99);
+  writeWildsExplorerGait(pose, walking, 164);
+  assert.equal(pose.moving, true);
+  writeWildsExplorerGait(pose, walking, 220);
+  assert.deepEqual(pose, { stride: 0, footPlant: 1, moving: false });
+});
+
 test('orbit changes publish camera-relative movement heading before another frame', () => {
   const { tree, camera, headings } = cameraRig();
   tree.props.camera.position.set(8, 5, 0);

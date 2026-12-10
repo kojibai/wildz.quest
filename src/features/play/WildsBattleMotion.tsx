@@ -156,7 +156,6 @@ export function WildsBattleMotion({ battle, player, wild, reducedMotion, suspend
       if (!active.contacted) {
         active.contacted = true;
         active.elapsed = Math.min(active.elapsed, WILDS_BATTLE_CONTACT_MS + 48);
-        control?.feedback.contact(current, side);
         control?.onImpact();
         if (process.env.NODE_ENV !== "production") {
           const separation = attacker.strike.current!.getWorldPosition(strike).distanceTo(target);

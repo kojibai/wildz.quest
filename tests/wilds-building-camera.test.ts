@@ -100,6 +100,24 @@ test('the existing outward two-finger pinch also leaves first person',()=>{
   mounted.unchangedAuthority();
 });
 
+test('adding or lifting a second finger does not jump the camera during a look gesture', () => {
+  const mounted = mountCamera(new THREE.Vector3(0, 2.1, 5.8), undefined, [], true);
+  mounted.orbit.enableDamping = false;
+  mounted.frame();
+  mounted.input('pointerdown', {pointerId: 1, pointerType: 'touch', pageX: 100, pageY: 320});
+  mounted.input('pointermove', {pointerId: 1, pointerType: 'touch', pageX: 100, pageY: 160});
+  const beforePinch = mounted.orbit.object.position.clone();
+  mounted.input('pointerdown', {pointerId: 2, pointerType: 'touch', pageX: 200, pageY: 160});
+  mounted.input('pointermove', {pointerId: 2, pointerType: 'touch', pageX: 200, pageY: 160});
+  assert.ok(mounted.orbit.object.position.distanceTo(beforePinch) < 1e-8, 'a stationary finger must not rotate or zoom');
+  mounted.input('pointermove', {pointerId: 3, pointerType: 'touch', pageX: 320, pageY: 720});
+  mounted.input('pointerup', {pointerId: 3, pointerType: 'touch'});
+  assert.ok(mounted.orbit.object.position.distanceTo(beforePinch) < 1e-8, 'the walking thumb does not orbit the camera');
+  mounted.input('pointerup', {pointerId: 2, pointerType: 'touch'});
+  mounted.input('pointermove', {pointerId: 1, pointerType: 'touch', pageX: 110, pageY: 160});
+  assert.ok(mounted.orbit.object.position.distanceTo(beforePinch) > .05, 'the remaining finger keeps rotating');
+});
+
 test('real camera freely zooms outside and inside a moved, rotated prompt building',()=>{
   const desired=turn(Math.sqrt(34.56),2.1,0),mounted=mountCamera(desired,house(),[],true);
   mounted.frame();

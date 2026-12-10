@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { creatureForm } from "./creature-catalog";
 import type { BattleAction, BattleState } from "./battle-engine";
 import type { PortableCardAsset } from "./portable-card";
@@ -46,22 +46,10 @@ export function WildsBattle({
       <option key={asset.id} value={asset.id}>{asset.manifest.name} · Stage {asset.manifest.stage}</option>
     ))
     : null, [canSwitch, inventory, playerAssetId]);
-  const [queuedAction, setQueuedAction] = useState<BattleAction | null>(null);
-
-  const chooseAction = (action: BattleAction) => {
-    if (motionActive) setQueuedAction(action);
-    else onAction(action);
-  };
   const acknowledgePress = (target: EventTarget) => {
     const button = target instanceof Element ? target.closest<HTMLButtonElement>("button:enabled") : null;
     if (button) button.dataset.pressFeedback = "";
   };
-
-  useLayoutEffect(() => {
-    if (motionActive || !queuedAction) return;
-    setQueuedAction(null);
-    if (battleInputEnabled) onAction(queuedAction);
-  }, [battleInputEnabled, motionActive, onAction, queuedAction]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -105,12 +93,12 @@ export function WildsBattle({
         <div className={`wilds-battle-intent intent-${battle.intent.kind}`} aria-label={`Wild intent: ${battle.intent.label}`}>
           <strong>{battle.intent.label}</strong><span>{battle.intent.detail}</span>
         </div>
-        <p aria-live="polite">{message}{queuedAction ? <span className="sr-only"> Next action queued.</span> : null}</p>
+        <p aria-live="polite">{message}</p>
         {battle.wild.conditions.length ? <div className="wilds-battle-conditions" aria-label="Wild creature conditions">
           {battle.wild.conditions.map((condition) => <span className="wilds-battle-condition" key={condition.kind}>{condition.kind.replace("_", " ")} · {condition.turns}</span>)}
         </div> : null}
         {ended ? (
-          <button className="wilds-battle-primary" disabled={motionActive} onClick={onDismiss} type="button">Return to discovery</button>
+          <button className="wilds-battle-primary" onClick={onDismiss} type="button">Return to discovery</button>
         ) : captureTransitioning ? (
           <div aria-live="assertive" className="wilds-battle-capture-transition" data-capture-phase={encounterPhase} role="status">
             <small>{encounterPhase === "battle_intro" ? "Encounter admission" : "Receiz capture sequence"}</small>
@@ -132,16 +120,15 @@ export function WildsBattle({
                   delete event.target.dataset.pressFeedback;
                 }
               }}>
-              <button data-queued={queuedAction?.type === "ability" && queuedAction.slot === 0 || undefined} disabled={battle.player.energy < 12} onClick={() => chooseAction({ type: "ability", slot: 0 })} type="button"><strong>{form?.abilities[0].name ?? "Pulse strike"}</strong><span>12 energy</span></button>
-              <button data-queued={queuedAction?.type === "ability" && queuedAction.slot === 1 || undefined} disabled={battle.player.energy < 18} onClick={() => chooseAction({ type: "ability", slot: 1 })} type="button"><strong>{form?.abilities[1].name ?? "Bond burst"}</strong><span>18 energy</span></button>
-              <button data-queued={queuedAction?.type === "guard" || undefined} onClick={() => chooseAction({ type: "guard" })} type="button"><strong>Guard</strong><span>Recover energy</span></button>
-              <button data-queued={queuedAction?.type === "focus" || undefined} onClick={() => chooseAction({ type: "focus" })} type="button"><strong>Focus</strong><span>Read intent · {battle.player.focus}/3</span></button>
+              <button disabled={battle.player.energy < 12} onClick={() => onAction({ type: "ability", slot: 0 })} type="button"><strong>{form?.abilities[0].name ?? "Pulse strike"}</strong><span>12 energy</span></button>
+              <button disabled={battle.player.energy < 18} onClick={() => onAction({ type: "ability", slot: 1 })} type="button"><strong>{form?.abilities[1].name ?? "Bond burst"}</strong><span>18 energy</span></button>
+              <button onClick={() => onAction({ type: "guard" })} type="button"><strong>Guard</strong><span>Recover energy</span></button>
+              <button onClick={() => onAction({ type: "focus" })} type="button"><strong>Focus</strong><span>Read intent · {battle.player.focus}/3</span></button>
               <button
                 aria-label="Capture weakened creature"
-                data-queued={queuedAction?.type === "capture" || undefined}
                 className="wilds-battle-primary"
                 disabled={battle.wild.hpRatio > 0.3}
-                onClick={() => chooseAction({ type: "capture" })}
+                onClick={() => onAction({ type: "capture" })}
                 type="button"
               ><strong>{battle.wild.hpRatio <= 0.3 ? "Capture now" : "Weaken to 30%"}</strong><span>Seal into capsule</span></button>
             </div>
@@ -151,12 +138,11 @@ export function WildsBattle({
                 <span>Switch active card</span>
                 <select
                   aria-label="Switch active card"
-                  data-queued={queuedAction?.type === "switch" || undefined}
                   defaultValue=""
                   onChange={(event) => {
                     const asset = inventory.find((candidate) => candidate.id === event.target.value);
                     if (!asset) return;
-                    chooseAction({ type: "switch", player: { assetId: asset.id, name: asset.manifest.name, element: creatureForm(asset.manifest.formId)?.element, ...asset.manifest.stats, health: asset.manifest.stats.health * 2 } });
+                    onAction({ type: "switch", player: { assetId: asset.id, name: asset.manifest.name, element: creatureForm(asset.manifest.formId)?.element, ...asset.manifest.stats, health: asset.manifest.stats.health * 2 } });
                     event.currentTarget.value = "";
                   }}
                 >

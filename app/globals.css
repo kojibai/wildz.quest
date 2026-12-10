@@ -3522,8 +3522,6 @@ button.wildz-work-capability:focus-visible { outline: 2px solid #b8f5d9; outline
 .wilds-battle-primary { border-color: rgba(247, 201, 72, 0.52); background: rgba(247, 201, 72, 0.16); }
 
 .wilds-battle-actions button:enabled:active,
-.wilds-battle-actions button[data-queued="true"],
-.wilds-battle-meta select[data-queued="true"] { outline: 2px solid #f7c948; outline-offset: -2px; }
 
 .wilds-battle-actions button[data-press-feedback] {
   animation: wilds-battle-press 140ms ease-out;
@@ -14279,7 +14277,7 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 
 .wilds-capture-showcase { position: relative; isolation: isolate; display: grid; gap: 14px; align-content: center; min-width: 0; }
 .wilds-capture-stage { position: relative; display: grid; min-height: 220px; place-items: center; overflow: hidden; border-radius: 22px; }
-.wilds-capture-capsule { position: relative; z-index: 2; display: grid; width: 132px; aspect-ratio: 1; place-items: center; overflow: hidden; background: linear-gradient(#66ecc4 0 46%, #072631 46% 54%, #f7fbeb 54%); border: 7px solid #d7fff2; border-radius: 42% 58% 48% 52%; box-shadow: 0 0 0 9px rgb(34 211 160 / 12%), 0 0 56px rgb(69 237 190 / 58%); animation: wilds-capsule-lock 1.5s cubic-bezier(.2,.8,.2,1) both; }
+.wilds-capture-capsule { position: relative; z-index: 2; display: grid; width: 132px; aspect-ratio: 1; place-items: center; overflow: hidden; background: linear-gradient(#66ecc4 0 46%, #072631 46% 54%, #f7fbeb 54%); border: 7px solid #d7fff2; border-radius: 42% 58% 48% 52%; box-shadow: 0 0 0 9px rgb(34 211 160 / 12%), 0 0 56px rgb(69 237 190 / 58%); animation: wilds-capsule-lock 320ms cubic-bezier(.2,.8,.2,1) both; }
 .wilds-capture-capsule span { width: 38px; aspect-ratio: 1; background: #effff9; border: 8px solid #082630; border-radius: 50%; box-shadow: 0 0 20px #fff; }
 .wilds-capture-capsule i { position: absolute; inset: 18px; border: 2px solid rgb(255 255 255 / 30%); border-radius: 40% 60% 46% 54%; transform: rotate(24deg); }
 .wilds-capture-proof-ring { position: absolute; width: 190px; aspect-ratio: 1; border: 2px dashed #66e9c1; border-radius: 50%; animation: wilds-proof-spin 8s linear infinite; }
@@ -14299,7 +14297,7 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 
 @keyframes wilds-foil-drift { to { background-position: 100% 100%; } }
 @keyframes wilds-proof-spin { to { transform: rotate(360deg); } }
-@keyframes wilds-capsule-lock { 0% { opacity: 0; transform: scale(.38) rotate(-22deg); } 62% { opacity: 1; transform: scale(1.08) rotate(5deg); } 100% { transform: scale(1) rotate(0); } }
+@keyframes wilds-capsule-lock { 0% { opacity: .85; transform: scale(.74) rotate(-14deg); } 65% { opacity: 1; transform: scale(1.06) rotate(4deg); } 100% { transform: scale(1) rotate(0); } }
 
 @media (max-width: 820px) {
   .wilds-inventory-layout { grid-template-columns: 1fr; }

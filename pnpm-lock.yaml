@@ -11,6 +11,9 @@ patchedDependencies:
   '@receiz/sdk@129.5.0':
     hash: f668ba3e61ada504f7189d9535e5e0d7166137f8b4fb6a77d2946155736517b6
     path: patches/@receiz__sdk@129.5.0.patch
+  three-stdlib@2.36.1:
+    hash: 6605061e1f608c64793742815e7e30702997f22d64030bed98ab7b40dd37cc14
+    path: patches/three-stdlib@2.36.1.patch
 
 importers:
 
@@ -2986,7 +2989,7 @@ snapshots:
       suspend-react: 0.1.3(react@19.2.7)
       three: 0.182.0
       three-mesh-bvh: 0.8.3(three@0.182.0)
-      three-stdlib: 2.36.1(three@0.182.0)
+      three-stdlib: 2.36.1(patch_hash=6605061e1f608c64793742815e7e30702997f22d64030bed98ab7b40dd37cc14)(three@0.182.0)
       troika-three-text: 0.52.4(three@0.182.0)
       tunnel-rat: 0.1.2(@types/react@19.2.17)(react@19.2.7)
       use-sync-external-store: 1.6.0(react@19.2.7)
@@ -4989,7 +4992,7 @@ snapshots:
     dependencies:
       three: 0.182.0
 
-  three-stdlib@2.36.1(three@0.182.0):
+  three-stdlib@2.36.1(patch_hash=6605061e1f608c64793742815e7e30702997f22d64030bed98ab7b40dd37cc14)(three@0.182.0):
     dependencies:
       '@types/draco3d': 1.4.10
       '@types/offscreencanvas': 2019.7.3
