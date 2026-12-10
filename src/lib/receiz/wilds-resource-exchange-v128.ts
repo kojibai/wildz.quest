@@ -486,7 +486,16 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
     // A prepared/accepted request must still recover its original predecessor.
    }
    if(sourceIds.length)return {kind:'source' as const,memberIds:sourceIds};
-   const accepted=latest?.events.some(item=>same(item.event,event))?latest:await append(event,beforeCommit,async state=>{await checkEffect(state);});
+   let accepted: Awaited<ReturnType<typeof append>>;
+   try {
+    accepted=latest?.events.some(item=>same(item.event,event))?latest:await append(event,beforeCommit,async state=>{await checkEffect(state);});
+   } catch(cause) {
+    // A legacy build can fail against the first replay before any native
+    // preparation exists. Close it with the same atomic publication fence.
+    const legacyBuild=(command.type==='creation.construct'||command.type==='creation.evolve')&&command.placementSourceHead===undefined;
+    if(legacyBuild&&cause instanceof Error&&cause.message==='creation_world_source_stale'&&await rejectUnprepared())return {kind:'rejected' as const,commandId:id};
+    throw cause;
+   }
    const admitted=accepted.events.find(item=>item.event.attemptId===event.attemptId&&item.event.ownerReceizId===owner);
    if(!admitted||!same(admitted.event,event))fail('attempt_conflict');
    const replay=await checkEffect(accepted.state),last=event.commands.at(-1)!;

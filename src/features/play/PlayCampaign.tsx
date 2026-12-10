@@ -1304,6 +1304,7 @@ export function PlayCampaign({
     if (current.keyId && current.ownerHandle) setWalletSourceRows({actorId: walletIdentityKey, incarnation: walletObservationEpoch ?? "legacy", keyId: current.keyId, owner: current.ownerHandle, rows});
   }, [walletAssetPort, walletSourceStore, markWalletObservationPending, walletObservationEpoch, walletIdentityKey]);
   admitResourceSourceCommandRef.current = async (entry, beforeAdmit) => {
+    const requestedEntry = entry;
     let command = entry.command;
     if(command.type==='creation.construct'||command.type==='creation.evolve'||command.type==='construction.component.adjust'||command.type==='construction.component.work'||command.type==='construction.component.deposit')await clearanceBeforeConstructionRef.current?.();
     let memberIds = "lotIds" in command ? command.lotIds : "resources" in command ? command.resources.map(lot => lot.id)
@@ -1341,19 +1342,30 @@ export function PlayCampaign({
     await assertScope();
     await resourceGameplayCapture.flush();
     await assertScope();
-    const sourceCommand = {kind: "world" as const, command, kaiUPulse: command.kai!.uPulse,
-      ...(entry.card ? {card: entry.card} : {}), ...("mandate" in command && command.mandate ? {groveMandate: command.mandate} : {})};
+    const sourceCommandFor = (candidate: typeof entry) => ({kind: "world" as const, command: candidate.command, kaiUPulse: candidate.command.kai!.uPulse,
+      ...(candidate.card ? {card: candidate.card} : {}), ...("mandate" in candidate.command && candidate.command.mandate ? {groveMandate: candidate.command.mandate} : {})});
     if (memberIds.length) {
       const runtime = await walletAssetPort.openClearanceRuntime();
-      await assertScope();
-      const routing = await runtime.exchange.admitMaterialCommand({attemptId: `material-replay:${command.commandId}`, command: sourceCommand}, finalFence, assertScope);
-      await assertScope();
-      if (routing.kind === "rejected") {
-        if (routing.commandId !== command.commandId) throw Error("The rejected material command differs from the saved action.");
+      const routeMaterial = async () => {
         await assertScope();
-        await walletSourceStore.finishMaterial(command.commandId);
-        throw Error("These materials or their plan changed. Reopen Build and choose a current action.");
+        const routing = await runtime.exchange.admitMaterialCommand({attemptId: `material-replay:${command.commandId}`, command: sourceCommandFor(entry)}, finalFence, assertScope);
+        await assertScope();
+        if (routing.kind === "rejected") {
+          if (routing.commandId !== command.commandId) throw Error("The rejected material command differs from the saved action.");
+          await walletSourceStore.finishMaterial(command.commandId);
+        }
+        return routing;
+      };
+      let routing = await routeMaterial();
+      const requested = requestedEntry.command;
+      const newBuild = (requested.type === 'creation.construct' || requested.type === 'creation.evolve') && requested.placementSourceHead !== undefined;
+      if (routing.kind === "rejected" && newBuild && command.commandId !== requested.commandId) {
+        entry = await walletSourceStore.prepareMaterial(requestedEntry);
+        command = entry.command;
+        if (command.commandId !== requested.commandId) throw Error("Another material action is being saved. Reopen Build and try again.");
+        routing = await routeMaterial();
       }
+      if (routing.kind === "rejected") throw Error("These materials or their plan changed. Reopen Build and choose a current action.");
       if (routing.kind === "ordinary") {
         if (routing.command.kind !== "world" || canonicalPortableCardJson(routing.command.command) !== canonicalPortableCardJson(command)) throw Error("The native material command differs from the saved action.");
         await assertScope();
@@ -1362,7 +1374,7 @@ export function PlayCampaign({
       if (routing.kind !== "source" || !routing.memberIds.length) throw Error("The material source could not be qualified.");
       selectedSourceIds = routing.memberIds;
     }
-    const request = {attemptId: `material-use:${command.commandId}`, memberIds: selectedSourceIds, command: sourceCommand};
+    const request = {attemptId: `material-use:${command.commandId}`, memberIds: selectedSourceIds, command: sourceCommandFor(entry)};
     const observed = await walletSourceUse.observe(request);
     await assertScope();
     const recovered = observed ?? await walletSourceUse.recover(request, finalFence);
