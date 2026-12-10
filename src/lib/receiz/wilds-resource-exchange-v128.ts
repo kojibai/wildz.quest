@@ -214,6 +214,7 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
  sdk:ReceizClient;database:WildzContinuityDatabase;authority:WildsResourceSourceAuthorV128;session:ReceizAuthoritySessionV124;
  gameplayOwnerId:string;locator:WildsResourceSourceLocatorV128;
  sealPreparedReplay?:Parameters<typeof createWildsResourceSourceClientV128>[0]["sealPreparedReplay"];
+ sealBuildReplay?:Parameters<typeof createWildsResourceSourceClientV128>[0]["sealBuildReplay"];
  resolveOriginal?:(card:PortableCardAsset)=>Promise<ReceizPortableSealedArtifactV124|null>;
 }>){
  const applicationId=input.authority.grant.applicationId;

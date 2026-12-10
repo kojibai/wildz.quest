@@ -180,6 +180,21 @@ test('a renewed build grant retains the sealed attempt and prepares the same log
  assert.notEqual(alternate.idempotencyKey,old.idempotencyKey);
 });
 
+test('referenced builds use the existing local replay capture while ordinary source issuance keeps its SDK seal',async()=>{
+ const fixture=await createFixture();let captures=0;
+ const client=createWildsResourceSourceClientV128({sdk:fixture.sdk,authority:fixture.authority,
+  session:fixture.session as never,recoveryStore:fixture.store,sealBuildReplay:async()=>{
+   captures++;throw Error('controlled_local_replay_capture');
+  }});
+ const attemptId='material-replay-reference:creation:construct:exact-capture';
+ await assert.rejects(client.publish({attemptId,page:fixture.page}),/controlled_local_replay_capture/);
+ assert.equal(fixture.sealedInputs.length,0);
+ assert.equal(await fixture.store.read(fixture.authority.ownerReceizId,attemptId),null);
+ assert.equal((await client.publish({attemptId:'collect:ordinary',page:fixture.page})).status,'pending');
+ assert.equal(captures,1);
+ assert.equal(fixture.sealedInputs.length,1);
+});
+
 test('clearance pickup fences held identity and gameplay owner before any locator, seal or publication access',async()=>{
  const fixture=await createFixture();let reads=0;
  const exchange=createWildsResourcePackageExchangeV128({sdk:fixture.sdk,database:fixture.storage,authority:fixture.authority,session:fixture.session as never,gameplayOwnerId:'explorer',locator:{read:async()=>{reads++;return null;},publish:async()=>assert.fail('foreign owner cannot publish')}});

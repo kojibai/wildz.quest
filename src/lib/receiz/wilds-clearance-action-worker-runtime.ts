@@ -35,7 +35,7 @@ export function createWildsClearanceActionWorkerRuntime(input:WildsClearanceActi
  resolveOriginal?:NonNullable<Parameters<typeof createWildsResourcePackageExchangeV128>[0]['resolveOriginal']>;
  fetcher?:typeof fetch;
  assertMarketCurrent?:()=>Promise<void>;
- marketReplayIdentity?:()=>Promise<Parameters<typeof import("./local-seal/market-replay").openWildzMarketReplaySealer>[0]["identity"]>;
+ replayIdentity?:()=>Promise<Parameters<typeof import("./local-seal/market-replay").openWildzMarketReplaySealer>[0]["identity"]>;
 }){
  const assertCurrent=()=>{input.assertCurrent();};
  const client=createWildsClearanceActionWorkerClient({
@@ -43,9 +43,9 @@ export function createWildsClearanceActionWorkerRuntime(input:WildsClearanceActi
   initialize:()=>{assertCurrent();return {configuration:input.configuration,author:wildsClearanceWorkerAuthor(input.author),session:input.session,gameplayOwnerId:input.gameplayOwnerId} satisfies WildsClearanceActionWorkerInitial;},
   async callback(method,args,signal){
    assertCurrent();
-   if(method==='marketReplayIdentity'){
-    if(!input.marketReplayIdentity)throw Error('wildz_market_replay_identity_required');
-    return input.marketReplayIdentity();
+   if(method==='replayIdentity'){
+    if(!input.replayIdentity)throw Error('wildz_replay_identity_required');
+    return input.replayIdentity();
    }
    if(method==='resolveOriginal'){const card=args[0] as PortableCardAsset;return input.resolveOriginal?input.resolveOriginal(card):null;}
    if(method==='signChallenge'){

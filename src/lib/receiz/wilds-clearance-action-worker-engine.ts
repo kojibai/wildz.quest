@@ -25,13 +25,14 @@ export async function runWildsClearanceWorkerExchange(initial:WildsClearanceActi
   const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;
  }});
  const locator=createWildsResourcePublicStoreLocatorV128({sdk:signingSdk,authority:author,sourceUrl:WILDS_WALLET_RESOURCE_SOURCE_URL_V128});
- const sealPreparedReplay: Parameters<typeof createWildsResourcePackageExchangeV128>[0]["sealPreparedReplay"] =
-   method !== 'reserveCardOrigin' ? undefined : async prepare => {
+ const sealReplay: NonNullable<Parameters<typeof createWildsResourcePackageExchangeV128>[0]["sealPreparedReplay"]> =
+   async prepare => {
     const {openWildzMarketReplaySealer}=await import('./local-seal/market-replay');
-    const identity=await callback('marketReplayIdentity',[]) as Parameters<typeof openWildzMarketReplaySealer>[0]['identity'];
+    const identity=await callback('replayIdentity',[]) as Parameters<typeof openWildzMarketReplaySealer>[0]['identity'];
     return (await openWildzMarketReplaySealer({author,identity})).sealPreparedReplay(prepare);
    };
- const exchange=createWildsResourcePackageExchangeV128({sdk:signingSdk,database:createWildzContinuityDatabase(),authority:author,session:initial.session,gameplayOwnerId:initial.gameplayOwnerId,locator,sealPreparedReplay,
+ const exchange=createWildsResourcePackageExchangeV128({sdk:signingSdk,database:createWildzContinuityDatabase(),authority:author,session:initial.session,gameplayOwnerId:initial.gameplayOwnerId,locator,
+  ...(method==='reserveCardOrigin'?{sealPreparedReplay:sealReplay}:method==='admitMaterialCommand'?{sealBuildReplay:sealReplay}:{}),
   resolveOriginal:async card=>await callback('resolveOriginal',[card]) as Awaited<ReturnType<NonNullable<Parameters<typeof createWildsResourcePackageExchangeV128>[0]['resolveOriginal']>>>});
  if(method==='reserveCardOrigin'){await callback('assertScope',[]);return exchange.reserveCardOrigin(args[0] as Parameters<typeof exchange.reserveCardOrigin>[0],async()=>{await callback('beforeCommit',[]);});}
  return projectWildsClearanceWorkerResult(method,await dispatchWildsClearanceWorkerExchange(exchange,method,args,async()=>{await callback('beforeCommit',[]);},async()=>{await callback('assertScope',[]);}));

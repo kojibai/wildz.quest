@@ -48,6 +48,14 @@ export async function openWildsResourcePackageExchangeBrowserV128(input:Readonly
  const grant=await initial.identity.exchangeProofAuthority({artifact:transport.artifact,challenge:signedGrantChallenge,applicationId:configuration.applicationId,scopes:WILDS_RESOURCE_SOURCE_WRITE_SCOPES_V128});
  const sdk=dependencies.createSdk({...configuration,accessToken:grant.accessToken,fetcher});
  const opened=await openWildsResourceSourceAuthorityV128({sdk,keyFile,grant,identityArtifact:transport.artifact,signedGrantChallenge});
+ const replayIdentity=async()=>{
+  const {readHeldWildsWalletStagedTradeIdentityOriginal}=await import('../../features/play/wallet/wilds-wallet-staged-trade-identity');
+  const original=await readHeldWildsWalletStagedTradeIdentityOriginal(input.keyId,opened.author.ownerReceizId);
+  if(opened.session.expiresAtKaiUPulse<=receizKaiNow().uPulse)throw Error('wilds_resource_source_authority_session_invalid');
+  const challenge=`WILDZ-STAGED-IDENTITY-SOURCE-V1\n${original.artifactSha256}\n${input.keyId}\n${opened.author.ownerReceizId}`;
+  const proof=await signReceizIdentityLoginProof({keyFile,challengeText:challenge});
+  return {original,challenge,proof};
+ };
  const locator=createWildsResourcePublicStoreLocatorV128({sdk,authority:opened.author,sourceUrl:WILDS_WALLET_RESOURCE_SOURCE_URL_V128});
  const nativeExchange=createWildsResourcePackageExchangeV128({sdk,database,authority:opened.author,session:opened.session,gameplayOwnerId:input.gameplayOwnerId,locator,
   ...(input.resolveOriginal?{resolveOriginal:input.resolveOriginal}:{})});
@@ -60,23 +68,14 @@ export async function openWildsResourcePackageExchangeBrowserV128(input:Readonly
     if((await defaultIdentityRepository.active())?.keyId!==input.keyId)throw Error('wildz_market_identity_changed');
     current();
    };
-   const worker=createWildsClearanceActionWorkerRuntime({configuration,author:opened.author,session:opened.session,gameplayOwnerId:input.gameplayOwnerId,sdk,assertCurrent:current,assertMarketCurrent,fetcher,
-     async marketReplayIdentity(){
-      const {readHeldWildsWalletStagedTradeIdentityOriginal}=await import('../../features/play/wallet/wilds-wallet-staged-trade-identity');
-      const original=await readHeldWildsWalletStagedTradeIdentityOriginal(input.keyId,opened.author.ownerReceizId);
-      current();
-      const challenge=`WILDZ-STAGED-IDENTITY-SOURCE-V1\n${original.artifactSha256}\n${input.keyId}\n${opened.author.ownerReceizId}`;
-      const proof=await signReceizIdentityLoginProof({keyFile,challengeText:challenge});
-      return {original,challenge,proof};
-     },
-   });
+   const worker=createWildsClearanceActionWorkerRuntime({configuration,author:opened.author,session:opened.session,gameplayOwnerId:input.gameplayOwnerId,sdk,assertCurrent:current,assertMarketCurrent,fetcher,replayIdentity});
    try{return await worker.exchange.reserveCardOrigin(request);}finally{worker.dispose();}
  }};
  // Exact grant/session live only in this operation's SDK closure. Recovery
  // stores public source bytes; it never stores an access token or signing key.
  return {openClearanceExchange:async(assertCurrent:()=>void)=>{
    const {createWildsClearanceActionWorkerRuntime}=await import('./wilds-clearance-action-worker-runtime');
-   return createWildsClearanceActionWorkerRuntime({configuration,author:opened.author,session:opened.session,gameplayOwnerId:input.gameplayOwnerId,sdk,assertCurrent,resolveOriginal:input.resolveOriginal,fetcher});
+   return createWildsClearanceActionWorkerRuntime({configuration,author:opened.author,session:opened.session,gameplayOwnerId:input.gameplayOwnerId,sdk,assertCurrent,resolveOriginal:input.resolveOriginal,fetcher,replayIdentity});
   },sdk,exchange,database,sourceAuthor:opened.author,session:opened.session,applicationId:configuration.applicationId,ownerReceizId:opened.author.ownerReceizId,keyId:keyFile.keyId,
   identityArtifactDigest:transport.artifactDigest,consentStatement:canonicalizeReceizV122({statementDigest})};
 }

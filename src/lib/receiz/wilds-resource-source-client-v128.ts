@@ -114,12 +114,15 @@ export function createWildsResourceSourceClientV128(input: Readonly<{
   session: ReceizAuthoritySessionV124;
   recoveryStore: WildsResourceSourceRecoveryStoreV128;
   sealPreparedReplay?: ReturnType<typeof createReceizOfflineSealer>["sealPreparedReplay"];
+  sealBuildReplay?: ReturnType<typeof createReceizOfflineSealer>["sealPreparedReplay"];
 }>) {
   const pending = new Map<string, Promise<WildsResourceSourcePublishResultV128>>();
   const execute = async (request: Readonly<{ attemptId: string; page: WildsResourceSourcePageV128; beforeCommit?: (sourceArtifact: ReceizPortableSealedArtifactV124) => Promise<void> }>, renewed = false): Promise<WildsResourceSourcePublishResultV128> => {
     if (!/^[A-Za-z0-9:._-]{6,180}$/.test(request.attemptId)) throw Error("wilds_resource_source_attempt_invalid");
     checkSession(input.authority, input.session);
     const page = structuredClone(request.page), ownerReceizId = input.authority.ownerReceizId;
+    const referencedBuild = /^material-(?:replay|use)-reference:/.test(request.attemptId);
+    const sealPreparedReplay = input.sealPreparedReplay ?? (referencedBuild ? input.sealBuildReplay : undefined);
     // Witness caches are rebuilt/checkable, so only the exact semantic source
     // coordinates belong to this attempt's immutable request binding.
     const attemptId = renewed ? `grant:${input.authority.grant.authorityDigest}:${request.attemptId}` : request.attemptId;
@@ -132,7 +135,7 @@ export function createWildsResourceSourceClientV128(input: Readonly<{
     if (retained && (retained.schema !== "wildz.resource-source-attempt.v128" || retained.ownerReceizId !== ownerReceizId
       || retained.attemptId !== attemptId || retained.requestDigest !== requestDigest)) return conflict();
     let prepared: Prepared | undefined;
-    if (input.sealPreparedReplay && retained && !retained.localReplaySeal) {
+    if (sealPreparedReplay && retained && !retained.localReplaySeal) {
       prepared = await revalidatePreparation(retained, page, input.authority.grant.applicationId);
       let needsCapturedSeal = !retained.sourceArtifact;
       if (retained.sourceArtifact) {
@@ -144,7 +147,7 @@ export function createWildsResourceSourceClientV128(input: Readonly<{
       if (needsCapturedSeal) {
         // Keep the old signed attempt and any Seal. The same logical append
         // can only use a new capture after proving the old attempt could not be admitted.
-        storageAttemptId = `local-kai:${requestDigest}`;
+        storageAttemptId = referencedBuild ? `local-kai:${requestDigest}:${attemptId}` : `local-kai:${requestDigest}`;
         retained = await input.recoveryStore.read(ownerReceizId, storageAttemptId);
         if (retained && (retained.schema !== "wildz.resource-source-attempt.v128" || retained.ownerReceizId !== ownerReceizId
           || retained.attemptId !== storageAttemptId || retained.requestDigest !== requestDigest
@@ -154,7 +157,6 @@ export function createWildsResourceSourceClientV128(input: Readonly<{
     }
     if (!retained) {
       let sourceArtifact: ReceizPortableSealedArtifactV124 | null = null;
-      const sealPreparedReplay = input.sealPreparedReplay;
       if (sealPreparedReplay) {
         let capturedPreparation: Prepared | undefined;
         const sealed = await sealPreparedReplay(async sealCapture => {
@@ -215,7 +217,7 @@ export function createWildsResourceSourceClientV128(input: Readonly<{
         // cannot first-publish a segment authored under the old grant. A
         // separately retained candidate carries the same event, append ID
         // and predecessor through the same native CAS.
-        if (renewed || !/^material-(?:replay|use)-reference:/.test(request.attemptId)
+        if (renewed || !referencedBuild
           || !(cause instanceof ReceizHttpError) || cause.status !== 503 || cause.message !== "SERVICE_CAPACITY_UNAVAILABLE") throw cause;
         const { sourceAuthority } = await revalidatePreparation(retained, page, input.authority.grant.applicationId);
         if (sourceAuthority.v123AuthorityDigest === input.authority.grant.authorityDigest
