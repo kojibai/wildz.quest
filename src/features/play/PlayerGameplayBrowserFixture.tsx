@@ -15,6 +15,7 @@ import { createWildsPlayerVault } from "./wilds-player-vault";
 import { sealCollectedCard } from "./portable-card";
 import { emptyAdventureCondition } from "./adventure/card-condition";
 import { projectWildsAquaticPresentationAtPosition } from "./wilds-aquatic-presentation";
+import { projectWildsWildAnimals } from './wilds-livestock';
 import { sampleWildsBuildGround } from "./wilds-build-ground";
 import {WildzMarketSheet} from '../market/WildzMarketSheet';
 import type {WildzMarketServiceV128} from '../market/wildz-market-service-v128';
@@ -44,7 +45,7 @@ async function admitFixtureUpload(owner: string, card: ReturnType<typeof sealCol
 
 /** Exercises the production canvas, input, rest and overlay path without a live identity. */
 export default function PlayerGameplayBrowserFixture() {
-  const [fixture, setFixture] = useState<(ReturnType<typeof createPlacementFixture> & { battle: boolean; building: boolean; shore: boolean; shelter: "inside" | "outside" | null; crewCustody?: WildzCrewCustody }) | null>(null);
+  const [fixture, setFixture] = useState<(ReturnType<typeof createPlacementFixture> & { battle: boolean; building: boolean; shore: boolean; shelter: "inside" | "outside" | null; start?: { x: number; z: number }; crewCustody?: WildzCrewCustody }) | null>(null);
   const [fixtureError, setFixtureError] = useState("");
   const [sleeping, setSleeping] = useState(false);
   const [movementMode, setMovementMode] = useState<"walk" | "run">("walk");
@@ -54,6 +55,13 @@ export default function PlayerGameplayBrowserFixture() {
   const [marketService, setMarketService] = useState<WildzMarketServiceV128|null>(null);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
+    const route = params.get('route');
+    const swim = route === 'swim';
+    const prey = route === 'hunt' ? projectWildsWildAnimals({ player: { x: 4995, z: 4999 }, radius: 25, kaiUPulse: observeWildsKaiUPulse() })[0] : undefined;
+    const start = swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
+      : route === 'orchard' ? { x: 4995.5, z: 4999.35 }
+      : route === 'berries' ? { x: 4996.85, z: 4998.05 }
+      : prey ? { x: prey.position.x, z: prey.position.z + 1.85 } : undefined;
     const quarry = params.get("companion") === "quarry";
     const imported = params.get("route") === "imported-building";
     const building = imported || params.get("route") === "building";
@@ -61,12 +69,13 @@ export default function PlayerGameplayBrowserFixture() {
     const current = createPlacementFixture(shelter
       ? {ownerId: "player_shelter_fixture", storageKey: "wildz:test-fixture:player-shelter:v3",
         anchor: { x: 5000, y: sampleWildsBuildGround(5000, 5000).elevation, z: 5000 }}
+      : swim ? { ownerId: 'player_swim_fixture', storageKey: 'wildz:test-fixture:swim:v1', formId: quarry ? 'titanseal-1' : 'ledgerfox-1' }
       : quarry
       ? {ownerId: "player_quarry_fixture", storageKey: "wildz:test-fixture:quarry:v1", formId: "titanseal-1"}
       : building ? {ownerId: imported ? "imported_build_fixture" : "player_building_fixture", storageKey: imported ? "wildz:test-fixture:imported-build:v1" : "wildz:test-fixture:player-building:v1", buildingMaterials: true, ...(imported ? {captureOwnerId:"fixture_capture_keeper"} : {})}
       : {ownerId: "player_gameplay_fixture", storageKey: "wildz:test-fixture:player-gameplay:v1"});
     let cancelled = false;
-    const ready = { ...current, battle: params.get("encounter") === "battle", building, shore: params.get("route") === "shore", shelter };
+    const ready = { ...current, battle: params.get("encounter") === "battle", building, shore: route === "shore", shelter, start };
     if (imported) void admitFixtureUpload(current.owner, current.card).then(crewCustody => {
       if (!cancelled) setFixture({...ready, crewCustody});
     }).catch(error => { if (!cancelled) setFixtureError(String(error)); });
@@ -92,7 +101,7 @@ export default function PlayerGameplayBrowserFixture() {
   const initial = useMemo(() => {
     if (!fixture) return null;
     const base = createOwnerBoundInitialPlayState(fixture.owner);
-    const player = fixture.shore ? { x: 4993.34316, z: 4949.43631 } : { x: 5000, z: fixture.shelter === "outside" ? 4997.4 : 5000 };
+    const player = fixture.start ?? (fixture.shore ? { x: 4993.34316, z: 4949.43631 } : { x: 5000, z: fixture.shelter === "outside" ? 4997.4 : 5000 });
     const runtime = prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(Math.floor(player.x / 128), Math.floor(player.z / 128)));
     const y = fixture.shelter === "inside" ? fixture.context.pose.position.y + .13 : projectWildsAquaticPresentationAtPosition({ ...player, airborne: false, canSwim: false,
       groundElevation: wildsSiteRuntimeGroundY(runtime, base.siteSpace.spaceId, player.x, player.z, Number.NaN) }).terrainElevation;
@@ -125,6 +134,7 @@ export default function PlayerGameplayBrowserFixture() {
       {localIdentity?<button type="button" onClick={()=>setMarketOpen(value=>!value)}>{marketOpen?'Close Market fixture':'Open Market fixture'}</button>:null}
       <output data-testid="gameplay-state" style={{fontSize: 7, maxWidth: 140, maxHeight: 24, overflow: "hidden", pointerEvents: "none"}}>{JSON.stringify({player: observed?.player ?? initial.player, mode: observed?.playerBreaths?.mode ?? initial.playerBreaths?.mode,
         event: observed?.lastEvent, cardXp: observed?.cardXp, progress: observed?.companionProgress[fixture.card.manifest.familyId], beans: observed?.beans,
+        ...(fixture.start ? { food: Object.keys(observed?.playerNourishment?.items ?? {}).length } : {}),
         ...(fixture.shelter ? { head: Object.values(fixture.queue.current().creations ?? {})[0]?.instance.head, floor: (observed ?? initial).siteSpace.position.y } : {})})}</output>
       {fixture.crewCustody && <output hidden data-testid="imported-creation-state">{JSON.stringify(Object.values(observed?.ownedWorldAdditions.creations ?? {}).map(({instance,command}) => ({
         id:instance.instanceId,head:instance.head,pose:instance.pose,plan:command.planDigest,worker:command.workerSources[0]?.card.manifest.ownerReceizId,materials:instance.embeddedResources

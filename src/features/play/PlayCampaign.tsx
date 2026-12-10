@@ -23,7 +23,7 @@ import { useWildsBurrowBuilder } from "./use-wilds-burrow-builder";
 import { WildsBurrowBuilderPanel } from "./WildsBurrowBuilderPanel";
 import { requestWildsDive, requestWildsJump } from "./wilds-vertical-traversal";
 import { createWildsPresenceMotion, WILDS_CROUCH_SPEED } from "./wilds-presence-motion";
-import {beginWildsHandAction, createWildsHandActionState, selectWildsHandTarget,readWildsEquipmentHand,rememberWildsEquipmentHand} from './wilds-player-actions';
+import {beginWildsHandAction, createWildsHandActionState, selectWildsHandTarget,readWildsEquipmentHand,rememberWildsEquipmentHand,WILDS_GATHER_CONTACT_MS} from './wilds-player-actions';
 import type {WildsPlayerHand, WildsPlayerHandIntent} from './WildsPlayerActionPad';
 import {prepareCreationHandAction} from './creation/hand-action';
 import {creationAimFromView} from './creation/equipment-aim';
@@ -151,7 +151,8 @@ import { createWildzGameplayPublisher, type WildzGameplayPublisher } from "@/lib
 import { friendlyWildsGameplayError, isWildsTemporalContinuityError } from "@/features/play/wilds-temporal-errors";
 import { kaiTransition, projectKaiWorldExpression, type KaiWorldExpression } from "@/features/play/kai-moment-expression";
 import { WildzCommandInsight } from "@/features/play/WildzCommandInsight";
-import { cameraRelativeMovement, type WildsMovementMode } from "@/features/play/wilds-movement";
+import { cameraRelativeMovement, WILDS_MOVEMENT_REPEAT_MS, type WildsMovementMode } from "@/features/play/wilds-movement";
+import { createWildsNourishmentPlantPlacement, projectWildsNourishmentPick, wildsNourishmentApproach } from './wilds-nourishment-visuals';
 import { resolveWildsContextAction } from "@/features/play/wilds-context-action";
 import { createWildsCreatureMandate, evaluateWildsCreatureConsent } from "@/features/play/wilds-creature-mandate";
 import { admitWildsGroveAction, previewWildsGroveAction, type WildsGroveActionKind } from "@/features/play/wilds-regenerative-grove";
@@ -290,7 +291,7 @@ import { WildsBodyReadout } from './command-center/WildsBodyReadout';
 import { WildsNourishmentPanel, type WildsNourishmentPlantProjection, type WildsWildAnimalProjection, type WildsOwnedLivestockProjection } from './WildsNourishmentPanel';
 import { projectWildsNourishmentPlants, wildsNourishmentSourceAt, availableWildsFood, WILDS_NOURISHMENT_GATHER_REACH, WILDS_NOURISHMENT_VERTICAL_REACH, WILDS_NOURISHMENT_PACK_CAPACITY, type WildsFoodItem } from './wilds-nourishment';
 import { WildsNourishmentActions } from './WildsNourishmentActions';
-import { confirmWildsAnimalHunt, WILDS_HUNT_PRESENTATION_MS, type WildsAnimalHuntRequest, type WildsAnimalHuntPresentation } from './wilds-animal-interaction';
+import { confirmWildsAnimalHunt, WILDS_HUNT_CONTACT_MS, WILDS_HUNT_PRESENTATION_MS, type WildsAnimalHuntRequest, type WildsAnimalHuntPresentation } from './wilds-animal-interaction';
 import { projectWildsWildAnimals, projectWildsOwnedLivestock, createWildsLivestockShelterSelector, selectWildsHuntingSupport, WILDS_ANIMAL_INTERACTION_REACH } from './wilds-livestock';
 import { projectWildsWildAnimalPosition } from './wilds-animal-ecology';
 import { projectWildsWorkCapabilityMeters, selectNearestWildsWorkSource, selectWildsResourceWorkPartner, type WildsVisibleWorkFamily } from "@/features/play/wilds-work-capability";
@@ -1672,9 +1673,17 @@ export function PlayCampaign({
     if (!playerHeadroomIsClear(point, WILDS_PLAYER_BODY_HEIGHT) && playerHeadroomIsClear(point, WILDS_PLAYER_CROUCHED_HEIGHT)) setPlayerStance(true);
   }, [aerialMode, aquaticPresentation.mode, playerHeadroomIsClear, presenceMotion, setPlayerStance, state.siteSpace.position]);
   const handActionsRef = useRef(createWildsHandActionState());
+  const plantPlacement = useMemo(createWildsNourishmentPlantPlacement, []);
+  const foodApproach = useRef<{
+    plant: WildsNourishmentPlantProjection; owner: string; head: string; hand: WildsPlayerHand;
+    pick: NonNullable<ReturnType<typeof projectWildsNourishmentPick>>; next: number; deadline: number;
+    action?: NonNullable<ReturnType<typeof createWildsHandActionState>[WildsPlayerHand]>;
+  } | null>(null);
+  const foodGrip = useRef<{ sourceId: string; cropDay: number; slot: number; at: number;
+    action: NonNullable<ReturnType<typeof createWildsHandActionState>[WildsPlayerHand]>; pickup: { tone: string; size: number } } | null>(null);
   const equipmentControlsRef=useRef(createWildsEquipmentControlState());
   const equipmentGestureGeneration=useRef(0);
-  const currentGatherActions=useRef<{food:(plant:WildsNourishmentPlantProjection)=>void;material:(source:WildsResourceSource)=>Promise<void>;livestock:(animal:WildsOwnedLivestockProjection)=>void}|null>(null);
+  const currentGatherActions=useRef<{food:(plant:WildsNourishmentPlantProjection,hand?:WildsPlayerHand)=>void;material:(source:WildsResourceSource)=>Promise<void>;livestock:(animal:WildsOwnedLivestockProjection)=>void}|null>(null);
   const lastGroundMovement = useRef<{input: WildsJumpMovement; at: number} | null>(null);
   const jumpTravelRef = useRef<WildsJumpTravel | null>(null);
   const jumpTravelDispatching = useRef(false);
@@ -1944,7 +1953,16 @@ export function PlayCampaign({
   }) : { hunter: null, blocker: null }, [worldOverlayState.panelKey, wildAnimalActionsOpen, state.playerLivestock, ownerReceizId, nourishmentKaiUPulse, activeAsset, huntingCondition, livingWorld.snapshot]);
   useEffect(() => {
     setNourishmentActionId(null); pendingHunt.current = null; setHuntPresentation(null);
+    foodApproach.current = null; foodGrip.current = null;
   }, [ownerReceizId, state.siteSpace.spaceId]);
+  useLayoutEffect(() => {
+    const grip = foodGrip.current;
+    const crop = grip && state.playerNourishment?.sources[grip.sourceId];
+    if (grip && crop?.cropDay === grip.cropDay && crop.harvested === grip.slot && crop.lastKaiUPulse === grip.at) {
+      foodGrip.current = null;
+      if (grip.action.gather) grip.action.gather.held = grip.pickup;
+    }
+  }, [state.playerNourishment]);
   useEffect(() => {
     if (modalOwner !== 'none' || worldOverlayState.panelKey !== null || creationOpen) setNourishmentActionId(null);
   }, [modalOwner, worldOverlayState.panelKey, creationOpen]);
@@ -2182,8 +2200,21 @@ export function PlayCampaign({
     const request = pendingHunt.current;
     if (!request) return;
     const confirmed = confirmWildsAnimalHunt(request, state.playerLivestock, performance.now());
-    if (confirmed) { pendingHunt.current = null; setHuntPresentation(confirmed); playHuntCue('battle-hit'); }
-  }, [state.playerLivestock, playHuntCue]);
+    if (confirmed) {
+      pendingHunt.current = null;
+      setHuntPresentation(confirmed);
+      if (!confirmed.hunterAssetId) {
+        const side = heldCreationEquipment?.hand ?? equipmentHand;
+        handActionsRef.current[side] = { intent: 'use', startedAt: confirmed.startedAtMs, target: confirmed.position };
+      }
+    }
+  }, [state.playerLivestock, equipmentHand, heldCreationEquipment?.hand]);
+  useEffect(() => {
+    if (!huntPresentation) return;
+    const at = huntPresentation.startedAtMs + (huntPresentation.reducedMotion ? 0 : WILDS_HUNT_CONTACT_MS);
+    const timer = window.setTimeout(() => playHuntCue('battle-hit'), Math.max(0, at - performance.now()));
+    return () => window.clearTimeout(timer);
+  }, [huntPresentation, playHuntCue]);
   const vaultWorldId = livingWorld.snapshot ? "wilds:global:v3" : initialPlayerContinuity?.canonicalCursor.worldId ?? "wilds:global:v3";
   const vaultWorldRevision = livingWorld.snapshot?.revision ?? initialPlayerContinuity?.canonicalCursor.revision ?? 0;
   const vaultWorldEventId = livingWorld.snapshot ? livingWorld.snapshot.cursor?.eventId ?? null : initialPlayerContinuity?.canonicalCursor.eventId ?? null;
@@ -2974,9 +3005,14 @@ export function PlayCampaign({
       return next;
     });
   };
-  const dispatchWorldInput = (input: WildsInput) => {
+  const dispatchWorldInput = (input: WildsInput, approachingFood = false) => {
     if (!canUseWorldStage()) return;
     if (input.type === "move" || input.type === "move-vector") {
+      if (!approachingFood && !jumpTravelDispatching.current && foodApproach.current) {
+        const { hand, action } = foodApproach.current;
+        if (action && handActionsRef.current[hand] === action) handActionsRef.current[hand] = null;
+        foodApproach.current = null;
+      }
       if (!jumpTravelDispatching.current) {
         if (verticalTraversalRef.current.jumpVelocity !== undefined) return;
         lastGroundMovement.current = {input, at: performance.now()};
@@ -3086,16 +3122,70 @@ export function PlayCampaign({
     setInspectedNourishmentId('sourceId' in source ? source.sourceId : source.animalId);
     setNourishmentActionId('sourceId' in source ? source.sourceId : source.animalId);
   };
-  const gatherFood = (plant: WildsNourishmentPlantProjection) => {
+  const gatherFood = (plant: WildsNourishmentPlantProjection, hand?: WildsPlayerHand) => {
     if (!canForage()) return;
     const actionKai = readActionKaiUPulse(), crop = wildsNourishmentSourceAt(plant, state.playerNourishment?.sources[plant.sourceId], actionKai);
     if (foodPackFull) { inspectNourishment(plant); showWorldFeedback('Your food pack is full. Eat a portion before gathering more.'); return; }
-    if (!crop.remaining || Math.hypot(state.player.x - plant.position.x, state.player.z - plant.position.z) > WILDS_NOURISHMENT_GATHER_REACH
-      || Math.abs(verticalTraversalRef.current.worldY - plant.position.y) > WILDS_NOURISHMENT_VERTICAL_REACH) {
+    if (!crop.remaining || state.siteSpace.spaceId !== 'wildz.space.outer.v1' || verticalTraversalRef.current.layer !== 'ground'
+      || Math.hypot(state.player.x - plant.position.x, state.player.z - plant.position.z) > 8) {
       inspectNourishment(plant); showWorldFeedback(crop.remaining ? 'Move closer on the ground to gather food.' : 'This crop is depleted. It grows back with Kai days.'); return;
     }
+    if (foodApproach.current?.plant.sourceId === plant.sourceId) return;
+    const pick = projectWildsNourishmentPick(plantPlacement({ ...plant, ...crop }, actionKai, livingWorld.currentSource()?.harvestedSources, siteRuntime), state.player);
+    if (!pick) return;
     beginWorldActionFeedback();
     setNourishmentActionId(null);
+    if (worldOverlayState.panelKey === 'satchel') dispatchStageOverlay({ type: 'panel', key: null });
+    const now = performance.now();
+    foodApproach.current = { plant, pick, head: crop.head, owner: ownerReceizId, hand: hand ?? (heldCreationEquipment?.hand === 'right' ? 'left' : 'right'), next: now + WILDS_MOVEMENT_REPEAT_MS, deadline: now + 4500 };
+  };
+  const advanceFoodApproach = () => {
+    const attempt = foodApproach.current;
+    if (!attempt) return;
+    const now = performance.now();
+    if (now < attempt.next) return;
+    if (!canUseWorldStage() || attempt.owner !== ownerReceizId || foodPackFull || state.siteSpace.spaceId !== 'wildz.space.outer.v1'
+      || state.playerBreaths?.mode === 'sleep' || state.playerBreaths?.mode === 'bed') {
+      foodApproach.current = null;
+      return;
+    }
+    const { plant, pick } = attempt;
+    const vertical = verticalTraversalRef.current;
+    if (now >= attempt.deadline || (vertical.layer !== 'ground' && (!attempt.action || vertical.jumpVelocity === undefined))) {
+      foodApproach.current = null;
+      showWorldFeedback('Find a clear spot beside the plant to reach its fruit.');
+      return;
+    }
+    if (!attempt.action) {
+      const toStand = Math.hypot(pick.stand.x - state.player.x, pick.stand.z - state.player.z);
+      if (toStand > .12) {
+        const next = wildsNourishmentApproach(state.player, plant.position, pick.stand, pick.clearance);
+        const dx = next.x - state.player.x, dz = next.z - state.player.z;
+        const scale = 1 / Math.max(.42, Math.hypot(dx, dz));
+        attempt.next = now + WILDS_MOVEMENT_REPEAT_MS;
+        dispatchWorldInput({ type: 'move-vector', mode: 'walk', x: dx * scale, z: dz * scale }, true);
+        return;
+      }
+      const height = pick.point.y - vertical.worldY;
+      if (height > 2.38 || (height > 1.49 && !jumpPlayer(true))) {
+        foodApproach.current = null;
+        showWorldFeedback('That fruit is too high to reach from here.');
+        return;
+      }
+      const action = { intent: 'grab' as const, startedAt: now, target: pick.point,
+        heading: Math.atan2(state.player.x - pick.point.x, state.player.z - pick.point.z), gather: { low: height < .75 } };
+      handActionsRef.current[attempt.hand] = action;
+      attempt.action = action;
+      attempt.next = now + WILDS_GATHER_CONTACT_MS;
+      return;
+    }
+    foodApproach.current = null;
+    const actionKai = readActionKaiUPulse();
+    const crop = wildsNourishmentSourceAt(plant, state.playerNourishment?.sources[plant.sourceId], actionKai);
+    if (crop.head !== attempt.head || !crop.remaining || !nourishmentPlants.some(row => row.sourceId === plant.sourceId)
+      || Math.hypot(state.player.x - plant.position.x, state.player.z - plant.position.z) > WILDS_NOURISHMENT_GATHER_REACH
+      || Math.abs(vertical.worldY - plant.position.y) > WILDS_NOURISHMENT_VERTICAL_REACH) return;
+    foodGrip.current = { action: attempt.action, pickup: pick.pickup, sourceId: plant.sourceId, cropDay: crop.cropDay, slot: crop.harvested + 1, at: actionKai };
     setState(current => {
       const nourishment = reconcileWildsNourishmentCustody(current.playerNourishment, livingWorld.currentSource(), ownerReceizId);
       return nourishment === current.playerNourishment ? current : { ...current, playerNourishment: nourishment };
@@ -3114,11 +3204,16 @@ export function PlayCampaign({
     if (Math.hypot(state.player.x - position.x, state.player.z - position.z) > WILDS_ANIMAL_INTERACTION_REACH
       || Math.abs(verticalTraversalRef.current.worldY - position.y) > 1.8) { showWorldFeedback('Move within reach on the same ground to hunt.'); return; }
     beginWorldActionFeedback();
+    const companion = presenceMotion.companion;
+    const hunterAt = support.hunter.kind === 'creature' && companion.spaceId === state.siteSpace.spaceId
+      && performance.now() - companion.atMs < 250 ? companion : null;
     pendingHunt.current = { animal, ownerReceizId, spaceId: state.siteSpace.spaceId, requestedKaiUPulse: actionKai,
       before: state.playerLivestock, hunterAssetId: support.hunter.kind === 'creature' ? support.hunter.assetId : null, reducedMotion: qualityProfile.reducedMotion,
-      from: { x: state.player.x + (support.hunter.kind === 'creature' ? -1.08 : 0), y: verticalTraversalRef.current.worldY + .7, z: state.player.z + (support.hunter.kind === 'creature' ? .42 : 0) },
+      from: hunterAt ? { x: hunterAt.x, y: hunterAt.y + .36, z: hunterAt.z }
+        : { x: state.player.x, y: verticalTraversalRef.current.worldY + .7, z: state.player.z },
       position, heading: motion.heading, gait: motion.gait, pose: motion.pose };
     setNourishmentActionId(null);
+    if (worldOverlayState.panelKey === 'satchel') dispatchStageOverlay({ type: 'panel', key: null });
     dispatch({ type: 'hunt-animal', ownerReceizId, animalId: animal.animalId, expectedAnimalHead: animal.head, kaiUPulse: actionKai, verticalWorldY: verticalTraversalRef.current.worldY,
       hunter: support.hunter, toolWorld: livingWorld.snapshot ?? undefined });
   };
@@ -3149,7 +3244,7 @@ export function PlayCampaign({
       || aquaticPresentation.mode === "swim" || state.battle || state.playerBreaths?.mode === "bed" || state.playerBreaths?.mode === "sleep") return;
     if (!presenceMotion.crouched || hasStandingRoom()) setPlayerStance(!presenceMotion.crouched);
   };
-  const jumpPlayer = () => {
+  const jumpPlayer = (forFruit = false) => {
     if(!canUseWorldStage()||state.battle||state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep')return;
     if(aerialStateRef.current.mode!=='ground'||aquaticPresentation.mode==='swim'){showWorldFeedback('Land on a dry surface to jump.');return;}
     const vertical=verticalTraversalRef.current;
@@ -3159,9 +3254,10 @@ export function PlayCampaign({
     const result=requestWildsJump(vertical,projectPlayerBreathState(state,readActionKaiUPulse()).energy);
     if (result.ok) {
       if (presenceMotion.crouched) setPlayerStance(false);
-      jumpTravelRef.current = captureWildsJumpTravel(lastGroundMovement.current, performance.now());
+      jumpTravelRef.current = forFruit ? null : captureWildsJumpTravel(lastGroundMovement.current, performance.now());
     }
     if(!result.ok)showWorldFeedback(result.reason);
+    return result.ok;
   };
   const usePlayerHand = (hand:WildsPlayerHand,intent:WildsPlayerHandIntent) => {
     const controls=equipmentControlsRef.current;
@@ -3248,7 +3344,7 @@ export function PlayCampaign({
     if(intent==='shoot'){showWorldFeedback('Check your equipped gear’s condition and aim.');return;}
     if(intent==='grab'||intent==='use'){
       for(const pile of clearancePiles)candidates.push({...pile.position,id:pile.pileId,spaceId:'wildz.space.outer.v1',qualified:!clearancePending&&(pile.kind!=='food'||!foodPackFull)&&canReachWildsClearancePile(pile,position,state.siteSpace.spaceId),run:()=>{void collectClearancePile(pile);}});
-      for(const plant of intent==='use'&&equipmentControls?.toolMode&&equipmentControls.toolMode!=='hoe'?[]:nourishmentPlants){const crop=wildsNourishmentSourceAt(plant,state.playerNourishment?.sources?.[plant.sourceId],actionKai);candidates.push({...plant.position,id:plant.sourceId,spaceId:'wildz.space.outer.v1',qualified:crop.valid&&crop.remaining>0&&!foodPackFull,run:()=>currentGatherActions.current?.food(plant)});}
+      for(const plant of intent==='use'&&equipmentControls?.toolMode&&equipmentControls.toolMode!=='hoe'?[]:nourishmentPlants){const crop=wildsNourishmentSourceAt(plant,state.playerNourishment?.sources?.[plant.sourceId],actionKai);candidates.push({...plant.position,id:plant.sourceId,spaceId:'wildz.space.outer.v1',qualified:crop.valid&&crop.remaining>0&&!foodPackFull,run:()=>currentGatherActions.current?.food(plant,hand)});}
       for(const animal of intent==='use'&&equipmentControls?.toolMode&&equipmentControls.toolMode!=='hoe'?[]:ownedLivestock)candidates.push({...animal.position,id:animal.animalId,spaceId:animal.spaceId,qualified:animal.canProduce&&!foodPackFull,run:()=>currentGatherActions.current?.livestock(animal)});
       if(state.siteSpace.spaceId==='wildz.space.outer.v1'){
         const region=wildsResourceRegionForPosition(state.player);
@@ -4287,6 +4383,7 @@ export function PlayCampaign({
               handActionsRef={handActionsRef}
               playerFacingRef={playerFacingRef}
               onJumpTravel={delta => {
+                advanceFoodApproach();
                 if (verticalTraversalRef.current.jumpVelocity === undefined) {jumpTravelRef.current = null; return;}
                 const travel = jumpTravelRef.current;
                 if (!travel || !canUseWorldStage()) return;
@@ -4587,7 +4684,7 @@ export function PlayCampaign({
             /> : null}
             <WildzWorldControls
               equipment={equipmentControls}
-              onJump={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:jumpPlayer}
+              onJump={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:()=>jumpPlayer()}
               crouched={quietStance}
               onCrouch={togglePlayerStance}
               onHandAction={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:usePlayerHand}

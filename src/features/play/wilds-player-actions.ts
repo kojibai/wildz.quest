@@ -5,11 +5,13 @@ export type WildsHandAction = {
  startedAt: number;
  heading?: number;
  target?: Readonly<{ x: number; y: number; z: number }>;
+ gather?: { low: boolean; held?: { tone: string; size: number } };
 };
 export type WildsHandActionState = Record<WildsPlayerHand, WildsHandAction | null>;
 export const createWildsHandActionState = (): WildsHandActionState => ({left:null,right:null});
 export const WILDS_UPPER_ARM_LENGTH = .29;
 export const WILDS_FOREARM_LENGTH = .30;
+export const WILDS_GATHER_CONTACT_MS = 340;
 const idleHandPose = { weight: 0, shoulderX: 0, elbowX: 0, wristY: 0 };
 /** Presentation preference only; equipped custody still comes from the admitted source. */
 export function readWildsEquipmentHand(ownerId:string):WildsPlayerHand{
@@ -28,6 +30,10 @@ export function sampleWildsHandPose(action:WildsHandAction|null,now:number) {
  if(t<0||t>=1||!Number.isFinite(t))return idleHandPose;
  // Anticipation, extension and recovery are continuous; idle orientation is untouched.
  const weight=Math.sin(Math.PI*t), extension=action?.intent==='grab'?Math.sin(Math.PI*t)**.55:Math.sin(Math.PI*Math.min(1,t*1.3));
+ if(action?.gather){
+  const reach=Math.max(0,1-Math.abs(t-.5)*2);
+  return {weight:reach*reach*(3-2*reach),shoulderX:0,elbowX:0,wristY:.27*weight};
+ }
  return {weight,shoulderX:1.45*extension,elbowX:action?.intent==='grab'?-.36*weight:-.85*(1-extension)*weight,wristY:action?.intent==='grab'?.4*weight:1.15*weight};
 }
 

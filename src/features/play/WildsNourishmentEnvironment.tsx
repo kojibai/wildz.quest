@@ -11,12 +11,10 @@ import { WildsAnimalHuntEffect } from './WildsAnimalHuntEffect';
 import { createWildsHuntAnimationFrame, writeWildsHuntAnimationFrame, type WildsAnimalHuntPresentation, type WildsHuntAnimationFrame } from './wilds-animal-interaction';
 import { projectWildsFaunaMotion, type WildsFaunaLifePose } from './wilds-fauna-motion';
 import { drawWildsFauna, type WildsFaunaPart } from './wilds-fauna-model';
-import { createWildsNourishmentPlantRenderCache, projectWildsFruitAttachments, type WildsNourishmentPlantRenderRow } from './wilds-nourishment-visuals';
+import { createWildsNourishmentPlantPlacement, createWildsNourishmentPlantRenderCache, projectWildsFruitAttachments, wildsBerryPosition, type WildsNourishmentPlantRenderRow } from './wilds-nourishment-visuals';
 import { createWildsFruitTouchRaycast } from './wilds-nourishment-picking';
 import { createWildsAppleGeometry, createWildsFoodLeafGeometry, createWildsNourishmentTexture } from './wilds-nourishment-materials';
-import { wildsTerrainObstaclesForTile, type WildsObstacleIndex, type WildsTerrainObstacle } from './wilds-terrain-obstacles';
-import { WILDS_TERRAIN_TILE_SIZE } from './wilds-terrain-authority';
-import { createWildsResourcePlacementProjector } from './wilds-resource-placements';
+import type { WildsObstacleIndex, WildsTerrainObstacle } from './wilds-terrain-obstacles';
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from './wilds-site-runtime';
 import type { WildsQualityTier } from './wilds-quality-profile';
 import type { WildsWorldProjection } from './wilds-world-state';
@@ -99,7 +97,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     projection: new THREE.Matrix4(),
     bounds: new THREE.Sphere()
   }), []);
-  const resourcePlacements=useMemo(createWildsResourcePlacementProjector,[]);
+  const plantPlacement=useMemo(createWildsNourishmentPlantPlacement,[]);
   const residentLivestock=useMemo(() => (props.livestock??[])
     .map(animal=>({animal,distance:Math.hypot(animal.position.x-props.origin.x,animal.position.z-props.origin.z)}))
     .filter(row=>row.animal.spaceId===(props.spaceId??'wildz.space.outer.v1')&&row.distance<=72)
@@ -181,7 +179,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
           add('leaf',x,ground+.35,z,.07,.14,.05,'#558743',.7,a,.3);
         }
         for(let item=0;item<plant.remaining;item++) for(let berry=0;berry<3;berry++) {
-          const a=item*2.399;add('body',p.x+Math.cos(a)*.25+(berry-1)*.024,ground+.37+berry*.018,p.z+Math.sin(a)*.25,.027,.029,.027,'#b94457');
+          const fp=wildsBerryPosition(plant,ground,item,berry);add('body',fp.x,fp.y,fp.z,.027,.029,.027,'#b94457');
         }
       } else for(let item=0;item<plant.remaining;item++) {
         const x=p.x+(item-.5)*.24;
@@ -330,10 +328,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     const rows=retainPlantRows(visiblePlants.map(plant=>{
       const pick=plantPicks.current.get(plant.sourceId)??{kind:'plant' as const,plant};
       pick.plant=plant;nextPlantPicks.set(plant.sourceId,pick);
-      const p=plant.position;
-      const groundY=props.siteRuntime?wildsSiteRuntimeGroundY(props.siteRuntime,props.spaceId??'wildz.space.outer.v1',p.x,p.z,p.y):p.y;
-      const obstacle=plant.kind==='fruit-tree'?wildsTerrainObstaclesForTile(Math.floor(p.x/WILDS_TERRAIN_TILE_SIZE),Math.floor(p.z/WILDS_TERRAIN_TILE_SIZE)).find(o=>o.id===plant.terrainTreeId):undefined;
-      return {plant,groundY,tree:obstacle?resourcePlacements([obstacle],props.harvestedSources,props.kaiUPulse,null).trees[0]:undefined};
+      return plantPlacement(plant,props.kaiUPulse,props.harvestedSources,props.siteRuntime);
     }));
     plantPicks.current=nextPlantPicks;
     if(renderedPlants.current!==rows){renderedPlants.current=rows;drawPlants(rows);}
@@ -363,7 +358,11 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   const activate=(event:ThreeEvent<MouseEvent>,collection:Record<Shape,Batch>,shape:Shape)=>{
     const pick=event.instanceId===undefined?undefined:collection[shape].picks[event.instanceId];if(!pick)return;event.stopPropagation();
     if(pick.kind==='hunt')return;
-    if(pick.kind==='plant'){if(latest.current.onInspect)latest.current.onInspect(pick.plant);else if(pick.plant.canGather)latest.current.onGather?.(pick.plant);}
+    if(pick.kind==='plant'){
+      if(latest.current.onGather && (shape==='apple' || pick.plant.kind==='berry-bush') && pick.plant.remaining && pick.plant.distance<=8) latest.current.onGather(pick.plant);
+      else if(latest.current.onInspect)latest.current.onInspect(pick.plant);
+      else if(pick.plant.canGather)latest.current.onGather?.(pick.plant);
+    }
     else latest.current.onInspect?.(pick.animal);
   };
   return <group ref={sceneGroup} name="wilds-nourishment-landscape"

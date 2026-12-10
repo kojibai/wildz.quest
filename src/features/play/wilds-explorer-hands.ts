@@ -111,6 +111,15 @@ export function createWildsExplorerHand(anatomy: WildsExplorerAnatomy, skin: str
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals(); geometry.computeBoundingSphere();
+  if (!remote) {
+    const grasp = geometry.getAttribute("position").clone();
+    for (let i = 0; i < grasp.count; i++) {
+      const bend = THREE.MathUtils.smoothstep(-grasp.getY(i), .058, .16);
+      grasp.setY(i, grasp.getY(i) + bend * .043);
+      grasp.setZ(i, grasp.getZ(i) + bend * .057);
+    }
+    geometry.morphAttributes.position = [grasp];
+  }
   geometry.userData.digits = digits;
   return geometry;
 }

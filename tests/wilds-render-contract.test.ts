@@ -124,13 +124,14 @@ describe("Receiz Wilds rendering contract", () => {
     const controls = await readFile("src/features/play/WildzWorldControls.tsx", "utf8");
     const atmosphere = await readFile("src/features/play/WildsUnderwaterAtmosphere.tsx", "utf8");
 
-    assert.match(explorer, /locomotion\?:\s*"ground" \| "swim"/);
+    assert.match(explorer, /const swimming = !sleeping && vertical\?\.layer === "water"/);
     assert.match(explorer, /name="wilds-scuba-kit"/);
     assert.match(explorer, /name="wilds-aerial-harness"/);
-    assert.match(explorer, /const grounded = !sleeping && !jumping && locomotion === "ground" && aerialMode === "ground"/);
+    assert.match(explorer, /const grounded = !sleeping && !jumping && !swimming && aerialMode === "ground"/);
     assert.match(explorer, /const stride = grounded && moving/);
-    assert.match(explorer, /const swimStroke = locomotion === "swim"/);
-    assert.match(explorer, /moving \? -1\.42 : -0\.78/);
+    assert.match(explorer, /writeWildsExplorerSwimPose/);
+    assert.match(explorer, /leftBoot\.current\.matrixWorld/);
+    assert.match(explorer, /rightBoot\.current\.matrixWorld/);
     assert.match(creature, /WildsCreatureLocomotion = "ground" \| "swim" \| "air"/);
     assert.match(creature, /projectWildsCreatureLocomotionFrame/);
     assert.match(world, /aquaticPresentation\.actorLocalY/);

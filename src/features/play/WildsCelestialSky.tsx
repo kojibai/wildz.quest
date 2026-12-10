@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { KaiWorldExpression } from "./kai-moment-expression";
 import { projectWildsConstellation, projectWildsStarField } from "./wilds-celestial-model";
@@ -47,11 +48,15 @@ function starGeometryFor(positions: Float32Array, brightness: Float32Array) {
 
 export function WildsCelestialSky({
   expression,
-  qualityProfile
+  qualityProfile,
+  submerged
 }: {
   expression: KaiWorldExpression;
   qualityProfile: WildsQualityProfile;
+  submerged?: RefObject<boolean>;
 }) {
+  const sky = useRef<THREE.Group>(null);
+  useFrame(() => { if (sky.current) sky.current.visible = !submerged?.current; });
   const field = useMemo(() => projectWildsStarField(qualityProfile.tier), [qualityProfile.tier]);
   const constellation = useMemo(() => projectWildsConstellation(expression.dayPhase), [expression.dayPhase]);
   const starGeometry = useMemo(() => starGeometryFor(field.positions, field.brightness), [field.brightness, field.positions]);
@@ -65,7 +70,7 @@ export function WildsCelestialSky({
 
   const celestialRotation = expression.dayProgress * Math.PI * 2;
   return (
-    <group name="wilds-celestial-sky">
+    <group ref={sky} name="wilds-celestial-sky">
       <mesh frustumCulled={false} renderOrder={-1_000}>
         <sphereGeometry args={[58, 24, 12]} />
         <shaderMaterial

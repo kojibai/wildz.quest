@@ -15,7 +15,7 @@ import {WildsGraphicsLifecycle} from '../pwa/WildsGraphicsLifecycle';
 import { WildsNourishmentEnvironment, type WildsNourishmentEnvironmentProps } from './WildsNourishmentEnvironment';
 import { WildsEmbodiedAudioContext, useWildsEmbodiedSource } from './WildsEmbodiedAudioContext';
 import { wildsContactSound, type WildsEmbodiedAudioRegistry, type WildsEmbodiedSnapshot, type WildsEmbodiedSound } from './wilds-embodied-audio';
-import type { WildsAnimalHuntPresentation } from './wilds-animal-interaction';
+import { createWildsHuntAnimationFrame, writeWildsHuntAnimationFrame, type WildsAnimalHuntPresentation } from './wilds-animal-interaction';
 import { projectCreationBedSleepPose, type CreationBedSource } from './creation/bed';
 import { WildsFirstFrame } from "./WildsFirstFrame";
 import { WildsFirstDrawPreparation } from "./WildsFirstDrawPreparation";
@@ -669,7 +669,7 @@ function WildsScene({
     <WildsReadabilityProvider value={readability}>
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
-      {!interior && <WildsCelestialSky expression={kaiExpression} qualityProfile={qualityProfile} />}
+      {!interior && <WildsCelestialSky expression={kaiExpression} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
       <WildsAtmosphere interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
       {!interior && <WildsKaiAtmosphereGeometry expression={kaiExpression} qualityProfile={qualityProfile} />}
       <CameraRig equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
@@ -744,7 +744,7 @@ function WildsScene({
             event.stopPropagation();
             if (playerSleeping) onSleepingPlayerTap?.(); else setFirstPerson(true);
           }}>
-          <WildsExplorer presenceMotion={presenceMotion} crouched={crouched} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
+          <WildsExplorer presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
           aerialPalette={{
             primary: activeAppearance?.palette.primary ?? "#c9fff0",
             accent: activeAppearance?.palette.accent ?? "#f5d46c",
@@ -760,8 +760,6 @@ function WildsScene({
           kaiUPulse={kaiMoment.uPulse}
           bodyReadiness={state.energy}
           sleepPose={sleepPose}
-          locomotion={swimming ? "swim" : "ground"}
-          scubaVisible={swimming}
           style={character.gender}
           groundSurfaceAt={outdoor ? outdoorSurfaceAt : undefined}
           sceneFloorY={activeFloorY}
@@ -1367,8 +1365,9 @@ function ActiveCompanion({ presenceMotion, hunt, battleActor, feedback, suspende
   const readability = useWildsReadability();
   const workPose = useRef<WildsCreaturePose>("curious");
   const hunting = Boolean(hunt && hunt.hunterAssetId === asset?.id);
-  const presentationPose = state.battle ? battleActor.pose : activeWorkSource && !hunting ? workPose : undefined;
+  const presentationPose = state.battle ? battleActor.pose : activeWorkSource || hunting ? workPose : undefined;
   const huntMotion = useRef<THREE.Group>(null);
+  const huntFrame = useMemo(createWildsHuntAnimationFrame, []);
   const attentionYaw = useRef(0);
   useFrame(() => {
     if (!huntMotion.current) return;
@@ -1405,13 +1404,17 @@ function ActiveCompanion({ presenceMotion, hunt, battleActor, feedback, suspende
       huntMotion.current.rotation.y = facing;
       return;
     }
-    if (!hunting || !hunt) { huntMotion.current.position.set(0, 0, 0); huntMotion.current.rotation.y = 0; return; }
-    const progress = hunting && hunt ? Math.max(0, Math.min(1, (performance.now() - hunt.startedAtMs) / 420)) : 1;
-    const surge = hunt.reducedMotion || progress === 1 ? 0 : Math.sin(progress * Math.PI) * .22;
-    const facing = hunting && hunt && group.current
-      ? Math.atan2(hunt.position.x - state.player.x - group.current.position.x, hunt.position.z - state.player.z - group.current.position.z) - group.current.rotation.y : 0;
-    huntMotion.current.position.set(Math.sin(facing) * surge, 0, Math.cos(facing) * surge);
-    huntMotion.current.rotation.y = facing;
+    if (!hunting || !hunt || !group.current) { huntMotion.current.position.set(0, 0, 0); huntMotion.current.rotation.set(0, 0, 0); return; }
+    writeWildsHuntAnimationFrame(huntFrame, now - hunt.startedAtMs, hunt.reducedMotion);
+    const dx = hunt.position.x - state.player.x - group.current.position.x;
+    const dz = hunt.position.z - state.player.z - group.current.position.z;
+    const facing = Math.atan2(dx, dz) - group.current.rotation.y;
+    const distance = Math.hypot(dx, dz);
+    const travel = Math.max(0, Math.min(3.4, distance - .48)) * huntFrame.approach / .82 - huntFrame.coil * .09;
+    const closingArc = Math.sin(huntFrame.flight * Math.PI) * .23;
+    huntMotion.current.position.set(Math.sin(facing) * travel, closingArc - huntFrame.coil * .08, Math.cos(facing) * travel);
+    huntMotion.current.rotation.set(huntFrame.coil * .18 - closingArc * .3, facing, 0);
+    workPose.current = huntFrame.coil > .05 ? 'coil' : huntFrame.flight < 1 || huntFrame.impact > .25 ? 'attack' : 'brace';
   }, -.2);
   const capabilityPresentation = useMemo(() => activeCapabilityFamily
     ? projectWildsCapabilityPresentation({ family: activeCapabilityFamily, targetId: activeWorkSource?.sourceId ?? null })
@@ -1433,7 +1436,7 @@ function ActiveCompanion({ presenceMotion, hunt, battleActor, feedback, suspende
         </mesh>
         {activeCapabilityFamily === "light" ? <pointLight color={capabilityPresentation.color} decay={1.8} distance={6} intensity={1.35} position={[0, .75, 0]} /> : null}
       </> : null}
-      <mesh position={[0, .025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[0, .025, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={locomotion !== "swim"}>
         <torusGeometry args={[0.46, 0.035, 8, 36]} />
         <meshStandardMaterial color="#f4fff6" emissive="#7cdea5" emissiveIntensity={0.55} transparent opacity={0.92} />
       </mesh>
@@ -1706,6 +1709,7 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
   const aimActive=useRef(false);
   const cameraAimDirection=useMemo(()=>new THREE.Vector3(),[]);
   const cameraLookTarget=useMemo(()=>new THREE.Vector3(),[]);
+  const swimCamera = useRef({ mix: 0, waterline: 0, clearance: 0 });
   const switchingView = useRef(false);
   const thirdPersonDistance = useRef(6);
   const thirdPersonFov=useRef(desiredCamera instanceof THREE.PerspectiveCamera?desiredCamera.fov:40);
@@ -1777,7 +1781,8 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
       orbit.zoomSpeed = controlState.zoomSpeed;
       const siteWorldY = terrainElevation;
       const siteCamera = writeWildsSiteRuntimeCamera(siteCameraRef.current, siteRuntime, siteSpace.spaceId, player.x, siteWorldY, player.z);
-      const clearance = verticalTraversalRef.current.offset;
+      const traversal = verticalTraversalRef.current;
+      const clearance = traversal.offset;
       if (firstPersonActive.current) writeWildsEmbodiedEyeAnchor(desiredCamera.position,orbit.target,eyePoseRef.current,clearance);
       const surfaceTargetY = firstPersonActive.current ? orbit.target.y : (aiming?1.25:.9) + clearance;
       const projection = cameraProjection.current;
@@ -1797,7 +1802,17 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
           siteDry.actorWorldY = siteWorldY + clearance;
           activeAquatic = siteDry;
       }
-      writeUnderwaterCameraTarget(activeAquatic, surfaceTargetY, desiredCamera.position.y - orbit.target.y, projection, clearance);
+      // The embodied view starts from the actual eye pose. Third-person uses
+      // the traversal anchor, then keeps the rendered orbit above the floor.
+      writeUnderwaterCameraTarget(activeAquatic, surfaceTargetY, desiredCamera.position.y - orbit.target.y, projection,
+        firstPersonActive.current ? surfaceTargetY : clearance);
+      const swim = swimCamera.current;
+      const swimView = traversal.layer === 'water' && activeAquatic.cameraSubmersionAllowed && !firstPersonActive.current;
+      swim.mix = THREE.MathUtils.damp(swim.mix, Number(swimView), swimView ? 10 : 15, Math.min(delta, .08));
+      if (swimView) {
+        swim.waterline = projection.localWaterSurfaceY;
+        swim.clearance = clearance;
+      }
       const priorTargetY = orbit.target.y;
       orbit.target.y = projection.targetY;
       desiredCamera.position.y += orbit.target.y - priorTargetY;
@@ -1807,15 +1822,9 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
         orbit.target.y = Math.min(priorCeilingTarget, localCeiling - .4);
         desiredCamera.position.y += orbit.target.y - priorCeilingTarget;
       }
-      actualCameraSubmergedRef.current = isUnderwaterCameraSubmerged(
-        desiredCamera.position.y,
-        projection.localWaterSurfaceY,
-        actualCameraSubmergedRef.current,
-        activeAquatic.cameraSubmersionAllowed,
-        false
-      );
     } else if (vistaHeading !== null) {
-      actualCameraSubmergedRef.current = false;
+      swimCamera.current.mix = 0;
+      cameraProjection.current.underwaterTargetActive = false;
     }
     publishCameraPose();
   }, -.25);
@@ -1839,11 +1848,29 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
       camera.position.copy(desiredCamera.position);
       const aiming=Boolean(equipmentControlsRef?.current.aiming||equipmentControlsRef?.current.drawingAt!==null&&equipmentControlsRef?.current.drawingAt!==undefined);
       writeWildsEquipmentCameraOffset(camera.position,orbit.target,cameraLookTarget,aiming,firstPersonActive.current);
+      const swim = swimCamera.current;
+      if (swim.mix > .001 && !firstPersonActive.current) {
+        // Preserve the saved orbit controls, keeping the rendered swim orbit
+        // above the seabed and centered on the swimmer instead of the floor.
+        const offset = camera.position.y - cameraLookTarget.y;
+        const portrait = camera instanceof THREE.PerspectiveCamera ? THREE.MathUtils.smoothstep(1 - camera.aspect, .12, .65) : 0;
+        const focus = Math.min(swim.waterline - .36, swim.clearance + .31 - portrait * .20);
+        const eye = Math.min(swim.waterline - .23, Math.max(.20, focus + offset * .6));
+        cameraLookTarget.y = THREE.MathUtils.lerp(cameraLookTarget.y, focus, swim.mix);
+        camera.position.y = THREE.MathUtils.lerp(camera.position.y, eye, swim.mix);
+        // In portrait, center the paired swimmers without biasing input heading.
+        const shift = portrait * swim.mix;
+        cameraLookTarget.x -= .34 * shift; camera.position.x -= .34 * shift;
+        cameraLookTarget.z += .13 * shift; camera.position.z += .13 * shift;
+      }
       const origin = cameraOrigin.current;
       origin.x = player.x; origin.y = terrainElevation; origin.z = player.z;
       if (siteSpace.spaceId !== "wildz.space.outer.v1") writeWildsInteriorCameraPosition(camera.position, siteRuntime, siteSpace.spaceId, origin, orbit.target.y);
       else writeWildsMountainCameraPosition(camera.position, siteRuntime, siteSpace.spaceId, origin, orbit.target);
       camera.lookAt(cameraLookTarget);
+      const projection = cameraProjection.current;
+      actualCameraSubmergedRef.current = isUnderwaterCameraSubmerged(camera.position.y, projection.localWaterSurfaceY,
+        actualCameraSubmergedRef.current, projection.underwaterTargetActive, vistaHeading !== null);
     }
     if(equipmentControlsRef){camera.getWorldDirection(cameraAimDirection);const direction=equipmentControlsRef.current.aimDirection;direction.x=cameraAimDirection.x;direction.y=cameraAimDirection.y;direction.z=cameraAimDirection.z;const origin=equipmentControlsRef.current.viewOrigin;origin.x=player.x+camera.position.x;origin.y=terrainElevation+camera.position.y;origin.z=player.z+camera.position.z;}
     // Use the rendered view axis. Shoulder aim shifts both camera and target;

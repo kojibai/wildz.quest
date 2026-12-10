@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {projectWildsExplorerAnatomy} from "../src/features/play/wilds-explorer-anatomy";
-import {createWildsExplorerFace,createWildsExplorerTorso} from "../src/features/play/wilds-explorer-face";
+import {createWildsExplorerFace,createWildsExplorerTorso,wildsExplorerFaceFrontDepth} from "../src/features/play/wilds-explorer-face";
 test("explorer faces derive deterministically from canonical identity coordinates",()=>{
   assert.deepEqual(projectWildsExplorerAnatomy("Explorer.receiz.id"),projectWildsExplorerAnatomy("@explorer"));
   const profiles=Array.from({length:100},(_,i)=>projectWildsExplorerAnatomy(`explorer_${i}`));
@@ -42,4 +42,21 @@ test("new facial detail remains stable across canonical identity aliases and dif
   const profiles = Array.from({ length: 256 }, (_, i) => projectWildsExplorerAnatomy(`face_${i}`));
   assert.ok(profiles.every(p => "detail" in p));
   assert.equal(new Set(profiles.map(p => JSON.stringify((p as typeof anatomy).detail))).size, 256);
+});
+
+test("each Explorer's ocular geometry stays on its own skull surface in profile", () => {
+  for (const identity of ['alder', 'ivy', 'cedar', 'fern', 'river', 'ash']) {
+    const anatomy = projectWildsExplorerAnatomy(identity);
+    for (const remote of [false, true]) {
+      const geometry = createWildsExplorerFace(anatomy, '#b97856', '#241a17', remote);
+      const positions = geometry.getAttribute('position'), eyes = geometry.getAttribute('faceOcular');
+      for (let i = 0; i < eyes.count; i++) {
+        if (!eyes.getX(i)) continue;
+        const surface = wildsExplorerFaceFrontDepth(anatomy, positions.getX(i), positions.getY(i));
+        const relief = surface - positions.getZ(i);
+        assert.ok(relief > 0 && relief < .018, `${identity}: eye relief ${relief} m`);
+      }
+      geometry.dispose();
+    }
+  }
 });

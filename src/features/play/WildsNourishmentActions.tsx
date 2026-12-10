@@ -1,6 +1,7 @@
 'use client';
 
 import { Icons } from '@/components/icons';
+import { WildsWorldInteractionPanel } from './WildsWorldInteractionPanel';
 import type { WildsNourishmentPlantProjection, WildsOwnedLivestockProjection, WildsWildAnimalProjection } from './WildsNourishmentPanel';
 
 export type WildsNourishmentActionSource = WildsNourishmentPlantProjection | WildsWildAnimalProjection | WildsOwnedLivestockProjection;
@@ -21,12 +22,11 @@ export type WildsNourishmentActionsProps = Readonly<{
 export function WildsNourishmentActions({ source, player, huntBlocker, captureBlocker, packFull, onClose, onHunt, onCapture, onProduce, onGather }: WildsNourishmentActionsProps) {
   if ('sourceId' in source) {
     const blocker = !source.remaining ? 'This crop grows back with Kai days.' : !source.canGather ? 'Move closer on the ground.' : packFull ? 'Eat a portion to make room.' : null;
-    return <section className="wilds-animal-actions" aria-label={`${source.label} actions`} onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
-      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
-      <header><span><strong>{source.label}</strong><small>{source.distance.toFixed(1)} m · {source.remaining} left</small></span><button type="button" className="wilds-animal-close" aria-label="Close food actions" onClick={onClose}><Icons.close size={15} /></button></header>
+    return <WildsWorldInteractionPanel label={`${source.label} actions`} compact onClose={onClose}
+      heading={<><span><strong>{source.label}</strong><small>{source.distance.toFixed(1)} m · {source.remaining} left</small></span><button type="button" aria-label="Close food actions" onClick={onClose}><Icons.close size={15} /></button></>}>
       <div className="wilds-animal-action-buttons"><button type="button" aria-label={`Gather ${source.label}`} disabled={Boolean(blocker)} title={blocker ?? 'Gather one portion into your food pack'} onClick={() => onGather(source)}><Icons.food size={18} /><span>Gather</span></button></div>
       {blocker ? <p>{blocker}</p> : null}
-    </section>;
+    </WildsWorldInteractionPanel>;
   }
   const animal = source;
   const wild = 'status' in animal;
@@ -38,11 +38,9 @@ export function WildsNourishmentActions({ source, player, huntBlocker, captureBl
   const captureReason = reachReason ?? captureBlocker;
   const produceReason = reachReason ?? packReason ?? (!wild && !animal.canProduce ? 'Produce grows after a full Kai day of husbandry.' : null);
   const captureNote = captureReason?.startsWith('Finish a nearby') ? 'Needs a nearby farm.' : captureReason;
-  return <section className="wilds-animal-actions" aria-label={`${animal.label} actions`}
-    onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
-    onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
-    <header><Icons.roam size={20} aria-hidden="true" /><span><strong>{animal.label}</strong><small>{distance.toFixed(1)} m · {wild ? 'Wildlife' : 'Your livestock'}</small></span>
-      <button type="button" className="wilds-animal-close" aria-label="Close animal actions" onClick={onClose}><Icons.close size={17} /></button></header>
+  return <WildsWorldInteractionPanel label={`${animal.label} actions`} compact onClose={onClose}
+    heading={<><Icons.roam size={20} aria-hidden="true" /><span><strong>{animal.label}</strong><small>{distance.toFixed(1)} m · {wild ? 'Wildlife' : 'Your livestock'}</small></span>
+      <button type="button" aria-label="Close animal actions" onClick={onClose}><Icons.close size={17} /></button></>}>
     <div className="wilds-animal-action-buttons">
       {wild ? <>
         <button type="button" aria-label={`Hunt ${animal.label}`} disabled={Boolean(huntReason)} title={huntReason ?? 'Hunt for one portion of meat'} onClick={() => onHunt(animal)}><Icons.meat size={18} /><span>Hunt</span></button>
@@ -51,5 +49,5 @@ export function WildsNourishmentActions({ source, player, huntBlocker, captureBl
     </div>
     {(wild ? huntReason : produceReason) ? <p>{wild ? huntReason : produceReason}</p> : null}
     {wild && animal.capturable && captureReason && captureReason !== reachReason ? <small className="wilds-animal-capture-reason">Capture: {captureNote}</small> : null}
-  </section>;
+  </WildsWorldInteractionPanel>;
 }

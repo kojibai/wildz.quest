@@ -73,18 +73,19 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
   center: Point; width: number; height: number; depth: number; tilt: number;
   skin: string; iris: string; seed: number; segments: number;
   pupil?: HeartboundPupilShape; highlight?: HeartboundHighlightShape; lidFold?: number;
-  /** Opt-in +z creature fitting; explorers retain their authored negative-z convention. */
+  /** Depth of the authored face at this point, in either face direction. */
   surface?: (x: number, y: number) => number;
 }) {
   const { center: [cx, cy, cz], width: w, height: h, depth, tilt, skin, iris, seed, segments } = options;
   const surface = options.surface;
+  const forward = Math.sign(depth);
   const toWorld = (x: number, y: number, z: number): Point => [cx + x, cy + y + x * tilt, (surface ? surface(cx+x, cy+y+x*tilt) : cz) + z];
   const seam = (x: number) => cy - h * .12 * (1 - Math.min(1, ((x - cx) / w) ** 2)) + (x - cx) * tilt;
-  const close: CloseAt = (x) => [x, seam(x), surface ? surface(x,seam(x)) + .003 : cz + depth * .08];
+  const close: CloseAt = (x) => [x, seam(x), surface ? surface(x,seam(x)) + forward * .003 : cz + depth * .08];
   const skinTint = new THREE.Color(skin), rimTint = skinTint.clone().multiplyScalar(.66);
   const eye = radialPatch([0, .58, 1], segments, (r, angle) => {
     const x = Math.cos(angle) * w * r, y = Math.sin(angle) * h * r;
-    return toWorld(x, y, (surface ? .003 : 0) + depth * (1 - r * r));
+    return toWorld(x, y, (surface ? forward * .003 : 0) + depth * (1 - r * r));
   }, depth);
   builder.add(eye, (x, _y) => new THREE.Color("#eee9dd").lerp(new THREE.Color("#b98079"), Math.max(0, Math.abs((x - cx) / w) - .64) * .48), undefined, undefined, close, true);
 
@@ -95,7 +96,7 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
     const shape = r <= .45 ? shaped : 1;
     const sx = pupilShape === "slit" && r <= .45 ? .3 : pupilShape === "oval" && r <= .45 ? .7 : 1;
     const x = Math.cos(angle) * irisRadius * r * shape * sx, y = Math.sin(angle) * irisRadius * r * shape;
-    return toWorld(x, y, surface ? .005 + depth * (1 - (x/w)**2 - (y/h)**2) : depth + depth * .05 * (1 - r * r));
+    return toWorld(x, y, surface ? forward * .0045 + depth * (1 - (x/w)**2 - (y/h)**2) : depth + depth * .05 * (1 - r * r));
   }, depth);
   builder.add(irisGeometry, (x, y) => {
     const radius = Math.hypot(x - cx, y - cy - (x - cx) * tilt) / irisRadius;
@@ -109,7 +110,7 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
   // A fixed outer socket and moving inner lid cover the globe as the aperture closes.
   const lid = radialPatch([1, 1.17, 1.32], segments, (r, angle) => {
     const x = Math.cos(angle) * w * r, y = Math.sin(angle) * h * r;
-    return toWorld(x, y, surface ? .003 - .006 * (r-1)/.32 : -Math.abs(depth) * .06 * (r - 1));
+    return toWorld(x, y, surface ? forward * (.003 - .008 * (r-1)/.32) : -Math.abs(depth) * .06 * (r - 1));
   }, depth);
   builder.add(lid, (x, y) => {
     const r = Math.hypot((x - cx) / w, (y - cy - (x - cx) * tilt) / h);
@@ -118,7 +119,7 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
     const r = Math.hypot((x - cx) / w, (y - cy - (x - cx) * tilt) / h);
     const weight = Math.max(0, 1 - (r - 1) / .32);
     const closedY = y + (seam(x) - y) * weight;
-    return [x, closedY, surface ? surface(x,closedY) + .006*weight - .003*(1-weight) : z + depth * .16 * weight];
+    return [x, closedY, surface ? surface(x,closedY) + forward * (.006*weight - .005*(1-weight)) : z + depth * .16 * weight];
   });
   if (options.lidFold) {
     const fold = new THREE.CatmullRomCurve3(Array.from({ length: 7 }, (_, i) => {
@@ -127,7 +128,7 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
     }));
     builder.add(new THREE.TubeGeometry(fold, 6, options.lidFold * .2, 3, false), rimTint.getStyle());
   }
-  const highlightDepth = (x: number, y: number) => surface ? .006 + depth*(1-(x/w)**2-(y/h)**2) : depth*1.07;
+  const highlightDepth = (x: number, y: number) => surface ? forward * .0055 + depth*(1-(x/w)**2-(y/h)**2) : depth*1.07;
   const highlight = toWorld(-irisRadius * .29, irisRadius * .33, highlightDepth(-irisRadius*.29,irisRadius*.33));
   builder.add(options.highlight === "diamond" ? new THREE.OctahedronGeometry(irisRadius * .14) : new THREE.SphereGeometry(irisRadius * .12, 5, 3),
     "#ffffff", highlight, options.highlight === "comet" ? [1.65, .7, .3] : [1, 1, .3], close, true);

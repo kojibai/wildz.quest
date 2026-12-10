@@ -6,7 +6,11 @@ import { createWildsFlightCameraControlState, writeWildsFlightCameraControlState
 import { writeUnderwaterCameraTarget, isUnderwaterCameraSubmerged } from '../src/features/play/wilds-underwater-camera';
 import { writeWildsEquipmentCameraOffset } from '../src/features/play/wilds-equipment-camera';
 import { projectWildsExplorerAnatomy } from '../src/features/play/wilds-explorer-anatomy';
-import { createWildsExplorerFace, createWildsExplorerTorso } from '../src/features/play/wilds-explorer-face';
+import { createWildsExplorerChestMark, createWildsExplorerFace, createWildsExplorerTorso } from '../src/features/play/wilds-explorer-face';
+import { createWildsExplorerFin } from '../src/features/play/wilds-explorer-fin';
+import { createWildsExplorerSwimPose, writeWildsExplorerSwimPose } from '../src/features/play/wilds-explorer-swim-pose';
+import { createWildsAppleGeometry } from '../src/features/play/wilds-nourishment-materials';
+import { writeExplorerFruitGrip } from '../src/features/play/WildsExplorer';
 import { createWildsExplorerHand } from '../src/features/play/wilds-explorer-hands';
 import { createWildsCreatureFace, fallbackWildsCreatureFace } from '../src/features/play/wilds-creature-face';
 import { createWildsFaceMaterial } from '../src/features/play/wilds-face-geometry';
@@ -52,6 +56,13 @@ test('battle pose changes reach the accepted pose on the first frame while ongoi
   root.rotation.z = .1;
   actor.frame();
   assert.ok(Math.abs(root.rotation.z - (.1 + (impact.rootRoll - .1) * (1 - Math.exp(-18 / 60)))) < 1e-12, 'continuing impact animation retains its original blend');
+  const swimmer = actor.render({ ...props, pose: 'idle', locomotion: 'swim' });
+  swimmer.props.ref.current = root;
+  actor.flushEffects();
+  for (let frame = 0; frame < 40; frame++) actor.frame();
+  assert.ok(root.rotation.x > .44, 'a round creature trims forward into a swim pose');
+  props.pose = 'idle'; render(); actor.frame();
+  assert.equal(root.rotation.x, 0, 'leaving water restores the grounded pose on the first frame');
 });
 
 test('state meters and the movement knob never animate behind their accepted values', () => {
@@ -281,7 +292,8 @@ test('local explorer faces the accepted movement on the first frame and keeps th
   const explorer = mountFrameComponent('src/features/play/WildsExplorer.tsx', ['WildsExplorer'], {
     useWildsReadability: () => ({ motionScale: 1 }),
     palette: { skin: '#b97856', hair: '#241a17' },
-    projectWildsExplorerAnatomy, createWildsExplorerFace, createWildsExplorerTorso, createWildsExplorerHand,
+    projectWildsExplorerAnatomy, createWildsExplorerFace, createWildsExplorerTorso, createWildsExplorerHand, createWildsExplorerChestMark,
+    createWildsExplorerFin, createWildsExplorerSwimPose, writeWildsExplorerSwimPose, createWildsAppleGeometry, writeExplorerFruitGrip,
     createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
     writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose, playerBodyBreathExpansion, sampleWildsHandPose,

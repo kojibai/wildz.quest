@@ -1,6 +1,7 @@
 'use client';
 
 import {useState} from 'react';
+import {WildsWorldInteractionPanel} from './WildsWorldInteractionPanel';
 import type {WildsMonumentDescriptor} from './wilds-discovery-monuments';
 import styles from './WildsMonumentPanel.module.css';
 
@@ -8,8 +9,7 @@ const lightNames=['Amber','Cyan','Violet'];
 export function WildsMonumentPanel({monument,lights,panorama,onPanorama,onScan,onLightChange}:{monument:WildsMonumentDescriptor;lights:readonly number[];panorama:boolean;onPanorama:()=>void;onScan:()=>void;onLightChange:(state:{id:string;lights:readonly number[];aligned:boolean})=>void}){
   const [reading,setReading]=useState(false);
   const aligned=lights.every((light,index)=>light===monument.puzzlePattern[index]);
-  return <aside className={styles.panel} aria-label={monument.name}>
-    <strong>{monument.name}</strong>
+  return <WildsWorldInteractionPanel label={monument.name} heading={<strong>{monument.name}</strong>}>
     {monument.type==='stone-arch'?<>
       <p>{reading?monument.lore:'Weathered inscriptions wait beneath the arch.'}</p>
       <button type="button" onClick={()=>setReading(value=>!value)}>{reading?'Close inscription':'Read inscription'}</button>
@@ -25,5 +25,5 @@ export function WildsMonumentPanel({monument,lights,panorama,onPanorama,onScan,o
       }}>{index+1} · {lightNames[light]}</button>)}</div>
       <p role="status">{aligned?`The light aligns. ${monument.lore}`:'Turn each prism to align the reflected light.'}</p>
     </>}
-  </aside>;
+  </WildsWorldInteractionPanel>;
 }

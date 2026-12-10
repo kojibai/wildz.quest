@@ -2,6 +2,12 @@ import type { WildsNourishmentPlant, projectWildsNourishmentPlants } from './wil
 import { projectWildsTreePart } from './wilds-tree-structure';
 import type { projectWildsObstaclePlacement } from './wilds-terrain-obstacles';
 import type { WildsResourceBodyProjection } from './wilds-work-presentation';
+import { wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
+import { WILDS_TERRAIN_TILE_SIZE } from './wilds-terrain-authority';
+import { createWildsResourcePlacementProjector } from './wilds-resource-placements';
+import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from './wilds-site-runtime';
+import type { WildsWorldProjection } from './wilds-world-state';
+import { WILDS_PLAYER_BODY_RADIUS } from './wilds-player-body';
 
 type TreePlacement = ReturnType<typeof projectWildsObstaclePlacement> & { resourceBody?: WildsResourceBodyProjection };
 export type WildsNourishmentPlantRenderRow = Readonly<{
@@ -9,6 +15,55 @@ export type WildsNourishmentPlantRenderRow = Readonly<{
   groundY: number;
   tree?: TreePlacement;
 }>;
+
+export function createWildsNourishmentPlantPlacement() {
+  const project = createWildsResourcePlacementProjector();
+  return (plant: WildsNourishmentPlantRenderRow['plant'], kai: number, harvested: WildsWorldProjection['harvestedSources'] | undefined, site?: WildsSiteRuntimeProjection) => {
+    const p = plant.position;
+    const groundY = site ? wildsSiteRuntimeGroundY(site, 'wildz.space.outer.v1', p.x, p.z, p.y) : p.y;
+    const obstacle = plant.kind === 'fruit-tree'
+      ? wildsTerrainObstaclesForTile(Math.floor(p.x / WILDS_TERRAIN_TILE_SIZE), Math.floor(p.z / WILDS_TERRAIN_TILE_SIZE)).find(item => item.id === plant.terrainTreeId)
+      : undefined;
+    return { plant, groundY, tree: obstacle ? project([obstacle], harvested, kai, null).trees[0] : undefined, trunkRadius: obstacle?.radius ?? 0 };
+  };
+}
+
+export function wildsBerryPosition(plant: WildsNourishmentPlant, groundY: number, item: number, berry: number) {
+  const angle = item * 2.399;
+  return { x: plant.position.x + Math.cos(angle) * .25 + (berry - 1) * .024, y: groundY + .37 + berry * .018, z: plant.position.z + Math.sin(angle) * .25 };
+}
+
+export function projectWildsNourishmentPick(row: WildsNourishmentPlantRenderRow & { trunkRadius: number }, player: { x: number; z: number }) {
+  const { plant, groundY, tree, trunkRadius } = row;
+  if (plant.remaining < 1) return null;
+  const index = plant.remaining - 1;
+  const fruit = tree && projectWildsFruitAttachments(plant, tree, plant.remaining)[index];
+  if (plant.kind === 'fruit-tree' && !fruit) return null;
+  const base = plant.position;
+  const point = fruit ? { ...fruit.position, y: fruit.position.y + groundY - base.y } : plant.kind === 'berry-bush'
+    ? wildsBerryPosition(plant, groundY, index, 1) : { x: base.x + (index - .5) * .24, y: groundY + .035, z: base.z };
+  const radial = Math.hypot(point.x - base.x, point.z - base.z);
+  const angle = fruit && radial > .001 ? Math.atan2(point.z - base.z, point.x - base.x) : Math.atan2(player.z - point.z, player.x - point.x);
+  const clearance = trunkRadius ? trunkRadius + WILDS_PLAYER_BODY_RADIUS + .08 : 0;
+  const reach = Math.max(.43, clearance - radial);
+  return {
+    point, stand: { x: point.x + Math.cos(angle) * reach, z: point.z + Math.sin(angle) * reach },
+    clearance, pickup: { size: fruit?.radius ?? (plant.kind === 'berry-bush' ? .038 : .057),
+      tone: fruit ? index % 2 ? '#bbd05c' : '#cf4a32' : plant.kind === 'berry-bush' ? '#b94457' : '#c4a675' }
+  };
+}
+
+/** When fruit hangs on the far side, walk around the real trunk using the same
+ * collision-checked movement steps the joystick uses. */
+export function wildsNourishmentApproach(player: { x: number; z: number }, tree: { x: number; z: number }, stand: { x: number; z: number }, clearance: number) {
+  if (!clearance) return stand;
+  const a = Math.atan2(player.z - tree.z, player.x - tree.x), b = Math.atan2(stand.z - tree.z, stand.x - tree.x);
+  const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  if (Math.abs(diff) < .38) return stand;
+  const angle = a + Math.sign(diff) * .38;
+  const radius = Math.max(clearance + .19, Math.min(1.55, Math.hypot(player.x - tree.x, player.z - tree.z)));
+  return { x: tree.x + Math.cos(angle) * radius, z: tree.z + Math.sin(angle) * radius };
+}
 
 /** Reach, crop heads and player-relative distances belong to picking, not GPU buffers. */
 export function createWildsNourishmentPlantRenderCache() {
@@ -34,7 +89,7 @@ export function projectWildsFruitAttachments(plant: WildsNourishmentPlant, tree:
   const fallen = Boolean(tree.resourceBody?.tree.stumpVisible);
   return Array.from({ length: Math.max(0, Math.min(plant.capacity, Math.floor(remaining))) }, (_, index) => {
     const angle = index * 2.399963 + tree.variant * .8;
-    const canopyPart = index % 2 ? 'upper' as const : 'lower' as const;
+    const canopyPart = index % 3 === 2 ? 'upper' as const : 'lower' as const;
     const canopy = projectWildsTreePart(tree, canopyPart);
     const localX = Math.cos(angle) * (fallen ? .34 : canopy.scale[0] * .43);
     const localZ = Math.sin(angle) * (fallen ? .34 : canopy.scale[2] * .43);
@@ -43,7 +98,7 @@ export function projectWildsFruitAttachments(plant: WildsNourishmentPlant, tree:
     const touchRadius = Math.min(.24, Math.max(radius, Math.hypot(localX, localZ) - tree.scale * .3));
     return { canopyPart, localX, localZ, fallen, radius, touchRadius, position: {
       x: plant.position.x + localX * Math.cos(heading) + localZ * Math.sin(heading),
-      y: plant.position.y + (fallen ? radius : canopy.y - canopy.scale[1] * .16),
+      y: plant.position.y + (fallen ? radius : canopy.y - canopy.scale[1] * (canopyPart === 'upper' ? .18 : .40 + (index % 2) * .1)),
       z: plant.position.z + localZ * Math.cos(heading) - localX * Math.sin(heading)
     } };
   });

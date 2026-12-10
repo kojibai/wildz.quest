@@ -51,9 +51,11 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
   for(const side of [-1,1]) {
     const eyeY = .018 + side * detail.asymmetry;
     add(new THREE.SphereGeometry(anatomy.earSize,8,6),(x,y,z)=>skinTint.clone().lerp(warmTint,z<.01&&Math.abs(y+.02)<.027?.23:0),[side*.217,-.02,.01],[.7,1.35,.65+detail.earAngle]);
-    addWildsFaceEye(builder, {center:[side*anatomy.eyeSpacing,eyeY,-.205],width:anatomy.eyeSize,height:anatomy.eyeSize*detail.eyeHeight,depth:-.012,tilt:side*detail.eyeTilt,skin,iris:anatomy.iris,seed:detail.irisSeed+side*.07,segments:remote?12:16,lidFold:remote?undefined:detail.lidFold});
-    const brow=new THREE.CatmullRomCurve3([new THREE.Vector3(side*(anatomy.eyeSpacing-.032),.062,-.188),new THREE.Vector3(side*anatomy.eyeSpacing,.071+anatomy.browTilt*.04,-.201),new THREE.Vector3(side*(anatomy.eyeSpacing+.035),.06,-.18)]);
-    add(new THREE.TubeGeometry(brow,6,.006,3,false),hair,[0,0,0]);
+    const surface = (x: number, y: number) => wildsExplorerFaceFrontDepth(anatomy, x, y);
+    addWildsFaceEye(builder, {center:[side*anatomy.eyeSpacing,eyeY,0],width:anatomy.eyeSize,height:anatomy.eyeSize*detail.eyeHeight,depth:-.006,tilt:side*detail.eyeTilt,skin,iris:anatomy.iris,seed:detail.irisSeed+side*.07,segments:remote?12:16,lidFold:remote?undefined:detail.lidFold,surface});
+    const browPoint = (x: number, y: number) => new THREE.Vector3(side * x, y, surface(side * x, y) - .002);
+    const brow=new THREE.CatmullRomCurve3([browPoint(anatomy.eyeSpacing-.032,.062),browPoint(anatomy.eyeSpacing,.071+anatomy.browTilt*.04),browPoint(anatomy.eyeSpacing+.035,.06)]);
+    add(new THREE.TubeGeometry(brow,6,.0045,3,false),hair);
     const nostrilX = side * anatomy.noseWidth * .57;
     const nostrilY = -.05;
     const nostrilZ = wildsExplorerFaceFrontDepth(anatomy, nostrilX, nostrilY) - noseRelief(nostrilX, nostrilY);
@@ -78,6 +80,46 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
 }
 
 export function createWildsExplorerTorso(anatomy:WildsExplorerAnatomy) {
-  const rings=[new THREE.Vector2(.17*anatomy.waist,-.25),new THREE.Vector2(.18*anatomy.waist,-.18),new THREE.Vector2(.2,-.05),new THREE.Vector2(.265*anatomy.shoulders,.16),new THREE.Vector2(.27*anatomy.shoulders,.23),new THREE.Vector2(.19,.3),new THREE.Vector2(.085,.34),new THREE.Vector2(.08,.39)];
-  const geometry=new THREE.LatheGeometry(rings,16);geometry.scale(1,1,.72);return geometry;
+  const profile = new THREE.SplineCurve([
+    new THREE.Vector2(.157 * anatomy.waist, -.26), new THREE.Vector2(.179 * anatomy.waist, -.16),
+    new THREE.Vector2(.185 * anatomy.waist, -.06), new THREE.Vector2(.217, .068),
+    new THREE.Vector2(.254 * anatomy.shoulders, .17), new THREE.Vector2(.258 * anatomy.shoulders, .214),
+    new THREE.Vector2(.22 * anatomy.shoulders, .258), new THREE.Vector2(.149, .299),
+    new THREE.Vector2(.084, .347), new THREE.Vector2(.079, .39)
+  ]);
+  const torso = new THREE.LatheGeometry(profile.getPoints(19), 24);
+  const vertices = torso.getAttribute('position');
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
+    const ribs = Math.exp(-(((y - .13) / .15) ** 2));
+    const shoulder = THREE.MathUtils.smoothstep(Math.abs(x), .09, .25) * THREE.MathUtils.smoothstep(y, .16, .26);
+    const shoulderSlope = shoulder * .017;
+    const back = Math.max(0, z) * (.63 + ribs * .087);
+    const chest = Math.min(0, z) * (.72 + ribs * .115);
+    vertices.setXYZ(i, x, y - shoulderSlope, back + chest + .009 * Math.sin((y + .1) * 7));
+  }
+  torso.computeVertexNormals();
+  return torso;
+}
+
+/** A shallow stitched mark, fitted to the actual cloth triangles. */
+export function createWildsExplorerChestMark(torso: THREE.BufferGeometry, scaleX: number, scaleZ: number, angle: number) {
+  const geometry = new THREE.TorusGeometry(.044, .004, 5, 28).rotateZ(angle).translate(0, .27, 0);
+  const position = geometry.getAttribute("position");
+  const material = new THREE.MeshBasicMaterial();
+  const collar = new THREE.Mesh(torso, material);
+  collar.position.y = .2;
+  collar.scale.set(scaleX, 1, scaleZ);
+  collar.updateMatrixWorld();
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, 0, 1));
+  const hits: THREE.Intersection[] = [];
+  for (let i = 0; i < position.count; i++) {
+    ray.ray.origin.set(position.getX(i), position.getY(i), -1);
+    hits.length = 0;
+    ray.intersectObject(collar, false, hits);
+    position.setZ(i, (hits[0]?.point.z ?? -.13) + position.getZ(i) - .001);
+  }
+  material.dispose();
+  geometry.computeVertexNormals();
+  return geometry;
 }

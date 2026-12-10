@@ -501,6 +501,27 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
   ), terrainPads), [centerX, centerZ, qualityProfile.tier, terrainRadius, terrainPads]);
   const shallowGeometry = useMemo(() => waterLayerGeometry(projection.shallow), [projection]);
   const deepGeometry = useMemo(() => waterLayerGeometry(projection.deep), [projection]);
+  const waveTime = useMemo(() => ({ value: 0 }), []);
+  const fitWaterUnderside = useMemo<THREE.Material['onBeforeCompile']>(() => shader => {
+    shader.uniforms.wildsWaveTime = waveTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWildsWater;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWildsWater = position.xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWildsWater;\nuniform float wildsWaveTime;')
+      .replace('#include <opaque_fragment>', `
+        if (!gl_FrontFacing) {
+          vec2 p = vWildsWater * .8;
+          float ripple = sin(p.x * 3.6 + sin(p.y * 1.8 + wildsWaveTime * .54))
+            * sin(p.y * 4.3 + sin(p.x * 1.2 - wildsWaveTime * .63));
+          float attenuation = 1.0 - smoothstep(4.0, 22.0, length(vViewPosition));
+          float light = smoothstep(.56, .98, ripple) * attenuation;
+          outgoingLight = mix(vec3(.011, .082, .105), outgoingLight, .25)
+            + vec3(.015, .13, .16) * light;
+        }
+        #include <opaque_fragment>`);
+  }, [waveTime]);
+  useFrame(({ clock }) => { waveTime.value = qualityProfile.reducedMotion ? 0 : clock.elapsedTime; });
   useEffect(()=>()=>{shallowGeometry.dispose();deepGeometry.dispose();},[shallowGeometry,deepGeometry]);
   const position: [number, number, number] = [
     projection.origin.x - player.x,
@@ -509,10 +530,10 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
   ];
   return <group name="world-physical-water" position={position}>
     <mesh geometry={shallowGeometry} name="world-shallow-water" receiveShadow>
-      <meshPhysicalMaterial color="#479a96" emissive="#153c40" emissiveIntensity={.08} metalness={.03} opacity={.96} roughness={.12} side={THREE.DoubleSide} forceSinglePass transparent clearcoat={qualityProfile.tier === "low" ? .48 : .94} clearcoatRoughness={.14} depthWrite />
+      <meshPhysicalMaterial color="#479a96" emissive="#153c40" emissiveIntensity={.08} metalness={.03} opacity={.96} roughness={.12} side={THREE.DoubleSide} forceSinglePass transparent clearcoat={qualityProfile.tier === "low" ? .48 : .94} clearcoatRoughness={.14} depthWrite onBeforeCompile={fitWaterUnderside} />
     </mesh>
     <mesh geometry={deepGeometry} name="world-deep-water" receiveShadow>
-      <meshPhysicalMaterial color="#205569" emissive="#102f3d" emissiveIntensity={.08} metalness={.06} roughness={.08} side={THREE.DoubleSide} clearcoat={qualityProfile.tier === "low" ? .56 : 1} clearcoatRoughness={.1} depthWrite />
+      <meshPhysicalMaterial color="#205569" emissive="#102f3d" emissiveIntensity={.08} metalness={.06} roughness={.08} side={THREE.DoubleSide} clearcoat={qualityProfile.tier === "low" ? .56 : 1} clearcoatRoughness={.1} depthWrite onBeforeCompile={fitWaterUnderside} />
     </mesh>
   </group>;
 }
