@@ -79,7 +79,9 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   const renderedPlants=useRef<readonly WildsNourishmentPlantRenderRow[]|null>(null);
   const renderedAnimals=useRef<readonly (WildsWildAnimalProjection|WildsOwnedLivestockProjection)[]>([]);
   const wildResidents = useRef<readonly WildsWildAnimalProjection[]>([]);
-  const listening = useRef(new Map<string, { x: number; y: number; z: number; atMs: number; startedAt: number; bodyYaw: number }>());
+  const listening = useRef(new Map<string, {
+    x: number; y: number; z: number; atMs: number; startedAt: number; sampledAt: number; bodyYaw: number; lookYaw: number;
+  }>());
   const observedContact = useRef(-Infinity);
   const nextSight = useRef({ atMs: 0, index: 0 });
   const reactionPose = useRef<WildsFaunaAttentionPose | null>(null);
@@ -91,6 +93,11 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   const fruitRaycast=useMemo(()=>createWildsFruitTouchRaycast(fruitTouchRadii.current),[]);
   const time=useRef<{observedKai:number;clock:ReturnType<typeof createWildsKaiRuntimeClock>|null;lastDraw:number}>({observedKai:props.kaiUPulse,clock:null,lastDraw:0});
   const transform=useMemo(()=>new THREE.Object3D(),[]), color=useMemo(()=>new THREE.Color(),[]);
+  const faunaView = useMemo(() => ({
+    frustum: new THREE.Frustum(),
+    projection: new THREE.Matrix4(),
+    bounds: new THREE.Sphere()
+  }), []);
   const resourcePlacements=useMemo(createWildsResourcePlacementProjector,[]);
   const residentLivestock=useMemo(() => (props.livestock??[])
     .map(animal=>({animal,distance:Math.hypot(animal.position.x-props.origin.x,animal.position.z-props.origin.z)}))
@@ -180,8 +187,13 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     }
     finish(plants.current,SHAPES);
   };
-  const drawAnimals=(kai:number)=>{
+  const drawAnimals=(kai:number, camera?: THREE.Camera)=>{
     const current=latest.current,outer=!current.spaceId||current.spaceId==='wildz.space.outer.v1';reset(animals.current,ANIMAL_SHAPES);
+    if (camera) {
+      camera.updateMatrixWorld();
+      faunaView.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      faunaView.frustum.setFromProjectionMatrix(faunaView.projection, camera.coordinateSystem);
+    }
     const presence = current.suspended ? null : current.presenceMotion;
     const contact = presence?.contact;
     const spaceId = current.spaceId ?? 'wildz.space.outer.v1';
@@ -201,6 +213,13 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         let audio=audioPositions.current.get(animal.animalId);
         if(!audio){audio={id:`fauna:${animal.animalId}`,kind:animal.species==='ground-bird'?'bird':'animal',position:{...p},spaceId:current.spaceId??'wildz.space.outer.v1',active:true,locomotion:'ground'};audioPositions.current.set(animal.animalId,audio);}
         Object.assign(audio.position,p);audio.position.y=groundY;audio.spaceId=current.spaceId??'wildz.space.outer.v1';audio.updatedAt=time.current.lastDraw;
+      }
+      if (camera && !effect) {
+        // Keep head turns, ears, horns and the selection ring inside the bound.
+        // Contact, awareness and audio have already been sampled at this pose.
+        faunaView.bounds.center.set(p.x - current.origin.x, groundY + .65 * pose.size - current.origin.y, p.z - current.origin.z);
+        faunaView.bounds.radius = (animal.species === "meadow-goat" ? 1.15 : .7) * pose.size;
+        if (!faunaView.frustum.intersectsSphere(faunaView.bounds)) return;
       }
       const size=effect?.scale??1,lean=effect?.lean??0,cosLean=Math.cos(lean),sinLean=Math.sin(lean);
       if(selectionRing.current&&current.selectedAnimalId===animal.animalId&&!effect){selectionRing.current.visible=true;selectionRing.current.position.set(p.x-sceneOrigin.current.x,groundY-sceneOrigin.current.y+.025,p.z-sceneOrigin.current.z);selectionRing.current.scale.setScalar(animal.species==='meadow-goat'?.55:.32);}
@@ -226,7 +245,9 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         const prior = listening.current.get(animal.animalId);
         if (prior) {
           prior.x = source.x; prior.y = source.y; prior.z = source.z; prior.atMs = now;
-        } else listening.current.set(animal.animalId, { x: source.x, y: source.y, z: source.z, atMs: now, startedAt: now, bodyYaw: 0 });
+        } else listening.current.set(animal.animalId, {
+          x: source.x, y: source.y, z: source.z, atMs: now, startedAt: now, sampledAt: now, bodyYaw: 0, lookYaw: 0
+        });
         const attention = presence.attention;
         attention.x = motion.position.x; attention.y = motion.position.y; attention.z = motion.position.z;
         attention.atMs = now; attention.spaceId = spaceId;
@@ -241,14 +262,20 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         else {
           const attentionPose = reactionPose.current ??= { ...motion.pose };
           Object.assign(attentionPose, motion.pose);
-          const turn = writeWildsFaunaAttention(attentionPose, reaction, motion.position, heading, now - reaction.startedAt, 1_450 - age, Boolean(current.reducedMotion));
-          const pivot = Math.min(.45, Math.abs(turn - reaction.bodyYaw) * 8);
+          const turnTarget = writeWildsFaunaAttention(attentionPose, reaction, motion.position, heading, now - reaction.startedAt, 1_450 - age, Boolean(current.reducedMotion));
+          const lookTarget = attentionPose.headYaw - motion.pose.headYaw + turnTarget;
+          const elapsed = Math.min(50, now - reaction.sampledAt);
+          const turnStep = THREE.MathUtils.clamp(turnTarget - reaction.bodyYaw, -.0038 * elapsed, .0038 * elapsed);
+          const pivot = Math.min(.45, Math.abs(turnStep) * 8);
           if (pivot > (attentionPose.footActivity ?? 0)) {
             attentionPose.footActivity = pivot;
             gait = (now - reaction.startedAt) * .018;
           }
-          reaction.bodyYaw = turn;
-          heading += turn;
+          reaction.sampledAt = now;
+          reaction.bodyYaw += turnStep;
+          reaction.lookYaw += THREE.MathUtils.clamp(lookTarget - reaction.lookYaw, -.008 * elapsed, .008 * elapsed);
+          attentionPose.headYaw = motion.pose.headYaw + reaction.lookYaw - reaction.bodyYaw;
+          heading += reaction.bodyYaw;
           pose = attentionPose;
         }
       }
@@ -318,11 +345,11 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     // immediately when picking, visibility, or the actual mounted batch changes.
     if(animalChanged||resourcesChanged||originChanged||presentationChanged){time.current.lastDraw=now;drawAnimals(clock!.read(now));}
   });
-  useFrame(()=>{
+  useFrame(({ camera })=>{
     const now=performance.now();
     if(!time.current.clock||(!renderedAnimals.current.length&&!latest.current.hunt))return;
     time.current.lastDraw=now;
-    drawAnimals(time.current.clock.read(now));
+    drawAnimals(time.current.clock.read(now), camera);
   });
   const activate=(event:ThreeEvent<MouseEvent>,collection:Record<Shape,Batch>,shape:Shape)=>{
     const pick=event.instanceId===undefined?undefined:collection[shape].picks[event.instanceId];if(!pick)return;event.stopPropagation();

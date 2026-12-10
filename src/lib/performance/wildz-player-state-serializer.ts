@@ -1,5 +1,7 @@
 import type { createWildsPlayerVault } from "../../features/play/wilds-player-vault";
 import type { WildzPlayerProjectionMessage } from "./wildz-player-state-projection";
+import type { ReceizKeyFile } from "@receiz/sdk";
+import type { WildzPlayerStatePublication } from "../receiz/wildz-player-state-signing";
 import { isAdmittedWildsCard } from "../../features/play/admitted-inventory";
 import { isNormalizedWildsExplorationAtlas, wildsExplorationCheckpointDelta, type WildsExplorationAtlas } from "../../features/play/wilds-exploration-atlas";
 
@@ -12,12 +14,21 @@ type WorkerReply =
 type ProjectionWorker = {
   onmessage: ((event: MessageEvent<WorkerReply>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
-  postMessage(message: WildzPlayerProjectionMessage): void;
+  postMessage(message: WildzPlayerProjectionMessage | WildzPlayerStateSigningMessage): void;
   terminate(): void;
+};
+
+export type WildzPlayerStateSigningMessage = {
+  id: string;
+  publication: WildzPlayerStatePublication;
+  actorId: string;
+  origin: string;
+  keyFile: ReceizKeyFile;
 };
 
 export type WildzPlayerStateSerializer = {
   serialize(input: WildzPlayerStateProjectionInput): Promise<string | null>;
+  sign(input: Omit<WildzPlayerStateSigningMessage, "id">): Promise<string | null>;
   close(): void;
 };
 
@@ -72,6 +83,20 @@ export function createWildzPlayerStateSerializer(options: {
   };
 
   return {
+    sign(input) {
+      const activeWorker = ensureWorker();
+      if (!activeWorker) return Promise.resolve(null);
+      const id = options.createId?.() ?? crypto.randomUUID();
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        try {
+          activeWorker.postMessage({ id, ...input });
+        } catch (cause) {
+          pending.delete(id);
+          reject(cause);
+        }
+      });
+    },
     serialize(input) {
       const activeWorker = ensureWorker();
       if (!activeWorker) return Promise.resolve(null);

@@ -104,6 +104,7 @@ import { startWildzSessionReconnect } from "@/lib/receiz/wildz-session-reconnect
 import { openWildzArtifactSameOrigin } from "@/lib/receiz/wildz-same-origin-verifier";
 import { canRestoreFocus } from "@/features/play/focus-recovery";
 import type { WildzPlayerStateRecord } from "@/lib/receiz/wildz-player-state-sync";
+import type { WildzPlayerStatePublication } from "@/lib/receiz/wildz-player-state-signing";
 import { wildzGameplayBackground } from "@/lib/performance/wildz-gameplay-background";
 import type { WildzPlayerStateReceipt } from "@/lib/performance/wildz-player-state-transport";
 import { readWildzPlayerDeliveryHead } from "@/features/identity/wildz-remote-player-admission";
@@ -1206,7 +1207,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   }, [claimAndRestoreVaultArtifact]);
 
   const queueGlobalPlayerStateSync = useCallback((snapshot: WildzContinuitySnapshot) => {
-    if (!proofSessionConnected || !snapshot.playState || !snapshot.playerContinuity
+    if (!proofSessionConnected || snapshot.session.localAuthority !== "verified" || !snapshot.playState || !snapshot.playerContinuity
       || !isCurrentWildzGameplaySource(continuityRef.current, snapshot)) return;
     playerStateSyncQueuedRef.current = snapshot;
     if (navigator.onLine === false || playerStateSyncTimerRef.current !== null || playerStateSyncInFlightRef.current) return;
@@ -1231,16 +1232,31 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           const player = createWildsPlayerVault(projectionInput);
           return JSON.stringify({ player });
         }, { timeoutMs: 1_500 });
-      }).then((body) => {
+      }).then(async (body) => {
         // A seal can be restored while the worker is preparing an old save.
         if (body === null || navigator.onLine === false || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
-        return fetch("/api/wilds/player-state", {
+        const submit = (payload: string) => fetch("/api/wilds/player-state", {
           method: "POST",
           credentials: "same-origin",
           cache: "no-store",
-          headers: { "content-type": "application/json", "x-wildz-player-state-response": "receipt" },
-          body
+          headers: {
+            "content-type": "application/json",
+            "x-wildz-player-state-response": "receipt",
+            "x-wildz-player-state-proof": "1"
+          },
+          body: payload
         });
+        const response = await submit(body);
+        if (response.status !== 202) return response;
+        const { publication } = await response.json() as { publication?: WildzPlayerStatePublication };
+        if (!publication || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
+        const keyFile = await readWildzIdentityForSigning(queued.session.keyId);
+        if (!keyFile || keyFile.keyId !== queued.session.keyId || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
+        const signedBody = await wildzPlayerStateSerializer.sign({
+          publication, actorId: queued.session.actorId, origin: window.location.origin, keyFile
+        });
+        if (!signedBody || !navigator.onLine || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
+        return submit(signedBody);
       }).then(async (response) => {
         if (!response) return;
         const result = await response.json().catch(() => null) as { ok?: boolean; error?: string; record?: WildzPlayerStateRecord | null; receipt?: WildzPlayerStateReceipt } | null;

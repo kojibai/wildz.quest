@@ -1,16 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { NextRequest } from "next/server";
+import { createReceizClient, createReceizIdIdentity, type ReceizPublicStoreSignedPublish } from "@receiz/sdk";
+import { POST as postPlayerState } from "../app/api/wilds/player-state/route";
 import { createOwnerBoundInitialPlayState } from "../src/features/play/game-state";
-import { createWildsPlayerVault, mergeWildsRemotePlayerPlayState } from "../src/features/play/wilds-player-vault";
+import { createWildsPlayerVault, mergeWildsRemotePlayerPlayState, type WildsPlayerVaultPayload } from "../src/features/play/wilds-player-vault";
 import { sealCollectedCard } from "../src/features/play/portable-card";
 import { emptyAdventureCondition } from "../src/features/play/adventure/card-condition";
 import { adventureConditionToHearttree } from "../src/features/play/hearttree/card-capability";
 import { appendLivingCardHistory } from "../src/features/play/living-card-proof";
 import { isLivingCardAsset } from "../src/features/play/living-card-types";
 import { mergePlayerContinuity } from "../src/features/identity/wildz-restore";
+import { createReceizCommerceAdapter } from "../src/lib/receiz/adapter";
+import { createWildzReceizIdProofSession, packWildzProofSession, WILDZ_PROOF_SESSION_COOKIE } from "../src/lib/receiz/wildz-proof-session";
+import { signWildzPlayerStatePublication, type WildzPlayerStatePublication } from "../src/lib/receiz/wildz-player-state-signing";
 import {
   convergeWildzPlayerState,
   findWildzPlayerStateRecord,
+  loadWildzPlayerState,
+  publishWildzPlayerState,
   WILDZ_PLAYER_STATE_SCHEMA,
   type WildzPlayerStateRecord
 } from "../src/lib/receiz/wildz-player-state-sync";
@@ -75,6 +83,121 @@ test("player-state route requires the verified Receiz actor and never accepts a 
   assert.match(source, /resolveWildsMultiplayerActor\(request, undefined/);
   assert.doesNotMatch(source, /guestId|playerId\s*[:=]\s*body/);
   assert.match(source, /publishWildzPlayerState\(request, actor, body\.player\)/);
+});
+
+test("the SDK publisher wraps a legacy Vault without exposing its history through public lookup", async (t) => {
+  const previous = process.env.RECEIZ_OAUTH_STATE_SECRET;
+  process.env.RECEIZ_OAUTH_STATE_SECRET = "disposable fixture secret for transport tests";
+  t.after(() => {
+    if (previous === undefined) delete process.env.RECEIZ_OAUTH_STATE_SECRET;
+    else process.env.RECEIZ_OAUTH_STATE_SECRET = previous;
+  });
+  const player = vault("wildz", "2026-08-26T02:00:00.000Z", { beans: 9, achievements: ["private-discovery"] });
+  const wireHead = (value: unknown) => JSON.parse(JSON.stringify(value));
+  const legacy = wireHead(convergeWildzPlayerState({ actorId: "wildz", current: null, incoming: player, now: player.exportedAt }));
+  let published: Record<string, unknown> = { data: legacy };
+  let writes = 0;
+  let unavailable = false;
+  const connect = () => createReceizCommerceAdapter({
+    baseUrl: "https://registry.example",
+    fetchImpl: async (input, init) => {
+      const request = new Request(input, init);
+      if (unavailable) return Response.json({ ok: false, error: "unavailable" }, { status: 503 });
+      if (new URL(request.url).pathname === "/api/public-proof/registry/feed") {
+        const feed = await request.json() as { records: Array<Record<string, unknown>> };
+        published = feed.records[0]!;
+        writes++;
+        return Response.json({ ok: true });
+      }
+      assert.equal(new URL(request.url).pathname, "/api/public-proof/by-url");
+      return Response.json({ ok: true, record: published });
+    }
+  });
+  const request = new NextRequest("https://wildz.quest/api/wilds/player-state");
+  const actor = { playerId: "wildz", handle: "wildz", receizActorId: "wildz", practice: false };
+  assert.deepEqual(await loadWildzPlayerState(request, actor, connect()), legacy);
+  const receipt = await publishWildzPlayerState(request, actor, player, connect());
+  assert.deepEqual(receipt, legacy, "transport migration retains the exact revision and carried source");
+  assert.deepEqual(Object.keys(published.data as object).sort(), ["ciphertext", "nonce", "schema", "tag"]);
+  assert.deepEqual(published.record, {});
+  assert.doesNotMatch(JSON.stringify(published), /private-discovery|actionHistory|proofDigest|inventory/);
+  assert.deepEqual(await loadWildzPlayerState(request, actor, connect()), legacy, "a fresh gateway instance reopens the same state");
+  await publishWildzPlayerState(request, actor, player, connect());
+  assert.equal(writes, 1);
+  await assert.rejects(loadWildzPlayerState(request, { ...actor, playerId: "another" }, connect()), /transport_invalid/);
+  unavailable = true;
+  await assert.rejects(publishWildzPlayerState(request, actor, player, connect()), /unavailable/);
+  assert.equal(writes, 1);
+  assert.equal(player.payloadDigest, legacy.sourceDigest);
+});
+
+test("a verified Identity Seal publishes the same encrypted player source through the signed SDK route", async (t) => {
+  const secret = "test-only disposable signed delivery context";
+  const baseUrl = "https://registry.example";
+  for (const [name, value] of Object.entries({ RECEIZ_OAUTH_STATE_SECRET: secret, RECEIZ_BASE_URL: baseUrl })) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
+  }
+  const identity = await createReceizIdIdentity({ username: "wildz", displayName: "Wildz test", deviceName: "Test" });
+  const session = createWildzReceizIdProofSession({ keyId: identity.keyFile.keyId, username: "wildz", displayName: null }, secret);
+  let writes = 0;
+  let stored: unknown = null;
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const upstream = new Request(input, init);
+    if (upstream.url.startsWith(baseUrl + "/api/public-proof/by-url?")) return Response.json({ ok: true, record: stored });
+    assert.equal(upstream.url, baseUrl + "/api/public-proof/registry/feed");
+    assert.equal(upstream.headers.get("authorization"), null);
+    const body = await upstream.json() as ReceizPublicStoreSignedPublish;
+    const proof = body.identityProof;
+    assert.ok(await createReceizClient().identity.verifyLoginProof({
+      keyFile: identity.keyFile, challengeB64Url: proof.challengeB64Url, signatureB64Url: proof.signatureB64Url
+    }));
+    assert.doesNotMatch(JSON.stringify(body), /private-discovery|actionHistory|privateKeyPkcs8/);
+    stored = body.feed.records[0];
+    writes++;
+    return Response.json({ ok: true });
+  });
+  const post = (data: object) => postPlayerState(new NextRequest("https://wildz.quest/api/wilds/player-state", {
+    method: "POST",
+    headers: {
+      cookie: `${WILDZ_PROOF_SESSION_COOKIE}=${packWildzProofSession(session, secret)}`,
+      "content-type": "application/json",
+      "x-wildz-player-state-response": "receipt",
+      "x-wildz-player-state-proof": "1"
+    },
+    body: JSON.stringify(data)
+  }));
+  const player = vault("wildz", "2026-08-26T02:00:00.000Z", { beans: 9, achievements: ["private-discovery"] });
+  const first = await post({ player });
+  assert.equal(first.status, 202);
+  const { publication } = await first.json() as { publication: WildzPlayerStatePublication };
+  const signed = await signWildzPlayerStatePublication(publication, "wildz", "https://wildz.quest", identity.keyFile);
+  const tampered = { ...signed, feed: { ...signed.feed, records: [] } };
+  assert.equal((await post({ signedPublication: tampered })).status, 400);
+  assert.equal(writes, 0);
+  const committed = await post({ signedPublication: signed });
+  assert.equal(committed.status, 200);
+  const { receipt } = await committed.json();
+  assert.equal(receipt.sourceDigest, player.payloadDigest);
+  assert.equal(receipt.revision, 1);
+  assert.equal((await post({ signedPublication: signed })).status, 200);
+  assert.equal(writes, 1);
+  const restored = await loadWildzPlayerState(new NextRequest(publication.sourceUrl), {
+    playerId: session.profileHandle, handle: session.profileHandle, receizActorId: session.actorId, practice: false
+  });
+  assert.deepEqual(restored?.player, JSON.parse(JSON.stringify(player)));
+  const signDraft = async (payload: WildsPlayerVaultPayload) => {
+    const prepared = await post({ player: payload });
+    assert.equal(prepared.status, 202);
+    const draft = await prepared.json() as { publication: WildzPlayerStatePublication };
+    return signWildzPlayerStatePublication(draft.publication, "wildz", "https://wildz.quest", identity.keyFile);
+  };
+  const olderDraft = await signDraft(vault("wildz", "2026-08-26T03:00:00.000Z", { beans: 10, achievements: [] }));
+  const newerDraft = await signDraft(vault("wildz", "2026-08-26T04:00:00.000Z", { beans: 11, achievements: [] }));
+  assert.equal((await post({ signedPublication: newerDraft })).status, 200);
+  assert.equal((await post({ signedPublication: olderDraft })).status, 409);
+  assert.equal(writes, 2);
 });
 
 test("an admitted collection update preserves local position without remounting the world", async () => {
