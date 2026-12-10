@@ -12,7 +12,7 @@ import { useWildsCharacterTexture } from "./wilds-character-material";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
 import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
-import { createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait, writeWildsWalkingShoulder } from "./wilds-explorer-gait";
+import { createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from "./wilds-explorer-gait";
 import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot } from "./wilds-explorer-footing";
 import { createWildsExplorerTrousers, writeWildsExplorerTrousers } from './wilds-explorer-trousers';
 import { createWildsExplorerFin } from "./wilds-explorer-fin";
@@ -637,9 +637,9 @@ export function WildsExplorer({
         }
         const hipY = hips.current.position.y - .06 + root.current.position.y;
         const reach = stride * .19 * (1 - stance * .5);
-        const swing = (1 - footPlant) * .095 * motion * (1 - stance * .38);
-        const leftDrop = hipY - WILDS_EXPLORER_BOOT_SOLE - contact.left - Math.max(0, -gait.sway) * swing;
-        const rightDrop = hipY - WILDS_EXPLORER_BOOT_SOLE - contact.right - Math.max(0, gait.sway) * swing;
+        const clearance = (running ? .16 : .119) * motion * (1 - stance * .48);
+        const leftDrop = hipY - WILDS_EXPLORER_BOOT_SOLE - contact.left - wildsWalkingFootLift(gait.sway, -1, clearance);
+        const rightDrop = hipY - WILDS_EXPLORER_BOOT_SOLE - contact.right - wildsWalkingFootLift(gait.sway, 1, clearance);
         if (pose.leftDrop !== leftDrop || pose.reach !== reach) {
           writeWildsExplorerFoot(leftKnee.current.rotation, leftShin.current.rotation, leftBoot.current.rotation, leftDrop, -reach);
         }
@@ -656,10 +656,11 @@ export function WildsExplorer({
         const rightHip = jumping ? .12 + jumpTuck * .22
           : grounded ? stride * .7 + compression * .30 + stance * .95 : airborne && moving ? .46 : .08;
         const kneeTuck = sleeping ? 0 : jumping ? -.2 - jumpTuck * .47 : airborne ? -.28 : -compression * .61 - stance * 1.75;
+        const swingPhase = grounded && moving ? (remote ? Math.cos(elapsed * 11.5) : gait.sway) * motion : 0;
         leftKnee.current.rotation.x = THREE.MathUtils.lerp(leftHip, swim.left.hip, wet);
         rightKnee.current.rotation.x = THREE.MathUtils.lerp(rightHip, swim.right.hip, wet);
-        leftShin.current.rotation.x = THREE.MathUtils.lerp(kneeTuck - Math.max(0, stride) * .53, swim.left.knee, wet);
-        rightShin.current.rotation.x = THREE.MathUtils.lerp(kneeTuck - Math.max(0, -stride) * .53, swim.right.knee, wet);
+        leftShin.current.rotation.x = THREE.MathUtils.lerp(kneeTuck - wildsWalkingFootLift(swingPhase, -1, .91), swim.left.knee, wet);
+        rightShin.current.rotation.x = THREE.MathUtils.lerp(kneeTuck - wildsWalkingFootLift(swingPhase, 1, .91), swim.right.knee, wet);
       }
     }
     if (scubaKit.current) scubaKit.current.visible = swimming;

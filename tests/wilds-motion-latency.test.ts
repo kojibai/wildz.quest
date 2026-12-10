@@ -18,7 +18,8 @@ import { createWildsCreatureFace, fallbackWildsCreatureFace } from '../src/featu
 import { createWildsFaceMaterial } from '../src/features/play/wilds-face-geometry';
 import { projectWildsBlinkProfile, sampleWildsBlink } from '../src/features/play/wilds-face-motion';
 import { writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose } from '../src/features/play/wilds-explorer-flight-pose';
-import { createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait, writeWildsWalkingShoulder } from '../src/features/play/wilds-explorer-gait';
+import { createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from '../src/features/play/wilds-explorer-gait';
+import { writeWildsExplorerFoot } from '../src/features/play/wilds-explorer-footing';
 import { playerBodyBreathExpansion } from '../src/features/play/player-breath-energy';
 import { createWildsExplorerJumpArms, sampleWildsHandPose, writeWildsExplorerJumpArms } from '../src/features/play/wilds-player-actions';
 import { createWildsSleepingRigPlacement } from '../src/features/play/wilds-sleep-contact';
@@ -27,6 +28,21 @@ import * as vertical from '../src/features/play/wilds-vertical-traversal';
 import * as ground from '../src/features/play/wilds-grounded-movement';
 import * as sites from '../src/features/play/wilds-site-runtime';
 import * as weather from '../src/features/play/wilds-kai-wind';
+
+test('the swinging knee flexes most as the boot passes the planted leg', () => {
+  const clearance = .119;
+  const kneeAt = (sway: number, side: -1 | 1) => {
+    const knee = new THREE.Euler();
+    writeWildsExplorerFoot(new THREE.Euler(), knee, new THREE.Euler(), .63 - wildsWalkingFootLift(sway, side, clearance), 0);
+    return knee.x;
+  };
+  assert.equal(wildsWalkingFootLift(-1, -1, clearance), clearance);
+  assert.equal(wildsWalkingFootLift(-1, 1, clearance), 0);
+  assert.equal(wildsWalkingFootLift(1, 1, clearance), clearance);
+  assert.equal(wildsWalkingFootLift(0, -1, clearance), 0);
+  assert.ok(kneeAt(-1, -1) < kneeAt(-1, 1) - .6);
+  assert.ok(kneeAt(1, 1) < kneeAt(1, -1) - .6);
+});
 
 test('walking shoulder sockets counter-swing and settle exactly at the reach anchors', () => {
   const left = new THREE.Vector3(), right = new THREE.Vector3();
@@ -316,7 +332,7 @@ test('local explorer faces the accepted movement on the first frame and keeps th
     createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
     writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose, playerBodyBreathExpansion, sampleWildsHandPose,
-    createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait, writeWildsWalkingShoulder, createWildsSleepingRigPlacement,
+    createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder, createWildsSleepingRigPlacement,
     Leg: 'leg', Arm: 'arm', ExplorerBackpack: 'backpack', ExplorerHair: 'hair', ExplorerScubaKit: 'scuba', performance: { now: () => 1000 }
   });
   const props = { style: 'male', worldPosition: { x: 0, z: 0 }, bodyReadiness: 100, aerialStateRef: { current: { mode: 'flight', verticalVelocity: 1 } },

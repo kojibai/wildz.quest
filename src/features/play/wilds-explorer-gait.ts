@@ -49,3 +49,10 @@ export function writeWildsWalkingShoulder(position: { x: number; y: number; z: n
   position.y = .43 + forward * .028 + load * .017;
   position.z = -forward * .105;
 }
+
+/** The swing foot clears the floor most as it passes the planted leg.
+ * Tying lift to stride length instead makes the knee straighten mid-swing. */
+export function wildsWalkingFootLift(sway: number, side: -1 | 1, lift: number): number {
+  const swing = Math.max(0, side * sway);
+  return swing * swing * lift;
+}
