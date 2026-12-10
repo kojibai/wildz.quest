@@ -2,7 +2,7 @@ import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 import type { WildsFootSurface } from "./wilds-embodied-audio";
 import type { WildsFaunaLifePose } from "./wilds-fauna-motion";
 import { wildsTerrainObstacleRayDistance } from "./wilds-terrain-obstacle-ray";
-import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
+import { queryWildsObstacles, type WildsObstacleIndex, type WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 
 type Point = { x: number; y: number; z: number };
 type Contact = Point & { atMs: number; sequence: number; spaceId: string; reach: number; surface: WildsFootSurface; landing: boolean };
@@ -19,6 +19,8 @@ export function createWildsPresenceMotion() {
     crouched: false,
     contact: { x: 0, y: 0, z: 0, atMs: -Infinity, sequence: 0, spaceId: "", reach: 0, surface: "grass", landing: false } as Contact,
     attention: { x: 0, y: 0, z: 0, atMs: -Infinity, spaceId: "" },
+    companion: { x: 0, y: 0, z: 0, atMs: -Infinity, spaceId: "" },
+    faunaBodies: [] as readonly WildsTerrainObstacle[],
     step: { x: NaN, z: NaN, spaceId: "", distance: 0 }
   };
 }
@@ -61,15 +63,20 @@ export function wildsPresenceAngle(from: number, to: number) {
 
 export function wildsFaunaSeesExplorer(animal: Point, heading: number, explorer: Point, crouched: boolean,
   cover?: WildsObstacleIndex) {
-  const x = explorer.x - animal.x, z = explorer.z - animal.z;
-  const y = explorer.y + (crouched ? .86 : 1.35) - (animal.y + .55);
+  return wildsFaunaSeesActor(animal, heading, explorer, crouched ? .86 : 1.35, crouched ? 2.5 : 5.5, cover);
+}
+
+export function wildsFaunaSeesActor(animal: Point, heading: number, actor: Point, height: number, range: number,
+  cover?: WildsObstacleIndex) {
+  const x = actor.x - animal.x, z = actor.z - animal.z;
+  const y = actor.y + height - (animal.y + .55);
   const distance = Math.hypot(x, y, z);
-  if (distance < .05 || distance > (crouched ? 2.5 : 5.5)) return false;
+  if (distance < .05 || distance > range) return false;
   if ((Math.sin(heading) * x + Math.cos(heading) * z) < distance * .34) return false;
   if (!cover) return true;
   const origin = { x: animal.x, y: animal.y + .55, z: animal.z };
   const direction = { x: x / distance, y: y / distance, z: z / distance };
-  const obstacles = queryWildsObstacles(cover, { minX: animal.x, maxX: explorer.x, minZ: animal.z, maxZ: explorer.z });
+  const obstacles = queryWildsObstacles(cover, { minX: animal.x, maxX: actor.x, minZ: animal.z, maxZ: actor.z });
   for (const obstacle of obstacles) {
     if (obstacle.material === "soft" || obstacle.kind === "aerial-hazard") continue;
     const hit = wildsTerrainObstacleRayDistance(origin, direction, obstacle, distance);
@@ -78,16 +85,20 @@ export function wildsFaunaSeesExplorer(animal: Point, heading: number, explorer:
   return true;
 }
 
-/** Head, ears and feeding react while the animal stays on its existing physical path. */
+/** Weight follows the gaze at rest while the animal keeps its habitat path. */
 export type WildsFaunaAttentionPose = { -readonly [Key in keyof WildsFaunaLifePose]: WildsFaunaLifePose[Key] };
 
 export function writeWildsFaunaAttention(pose: WildsFaunaAttentionPose, contact: Point, animal: Point,
   heading: number, ageMs: number, remainingMs: number, reducedMotion: boolean) {
-  const strength = Math.max(0, Math.min(1, ageMs / 120, remainingMs / 420));
+  const approach = Math.max(0, Math.min(1, ageMs / 120, remainingMs / 420));
+  const strength = approach * approach * (3 - 2 * approach);
   const yaw = wildsPresenceAngle(heading, Math.atan2(contact.x - animal.x, contact.z - animal.z));
-  pose.headYaw += Math.max(-1.2, Math.min(1.2, yaw)) * strength;
+  const bodyYaw = reducedMotion ? 0 : Math.max(-.62, Math.min(.62, yaw)) * strength
+    * Math.max(0, Math.min(1, (ageMs - 80) / 280)) * (1 - pose.locomotion);
+  pose.headYaw += Math.max(-1.2, Math.min(1.2, yaw)) * strength - bodyYaw;
   pose.headPitch -= .16 * strength;
   pose.forage *= 1 - strength;
   pose.chew *= 1 - strength;
   pose.ear += (reducedMotion ? .18 : .24 + Math.sin(ageMs * .037) * .09) * strength;
+  return bodyYaw;
 }

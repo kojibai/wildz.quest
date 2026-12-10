@@ -461,6 +461,7 @@ export function resolveWildsGroundMovement(
     groundBodyHeight?: number;
     obstacles?: readonly WildsTerrainObstacle[];
     additionalObstacles?: readonly WildsTerrainObstacle[];
+    faunaObstacles?: readonly WildsTerrainObstacle[];
     structureSupports?: readonly WildsStructureSupport[];
     additionalSupportAt?: WildsAdditionalGroundSupport;
     groundElevationAt?: WildsGroundElevationAt;
@@ -568,7 +569,10 @@ export function resolveWildsGroundMovement(
       obstacle,
       startTerrain.elevation + airborneClearance
     ));
-  const collision = resolveWildsObstacleMotion(start, target, obstacles, capsuleRadius);
+  // These moving bodies are already sampled and filtered at input time. Keep
+  // the cached spatial index reserved for the static obstacle projection.
+  const collision = resolveWildsObstacleMotion(start, target,
+    options.faunaObstacles?.length ? [...obstacles, ...options.faunaObstacles] : obstacles, capsuleRadius);
   const resolvedTerrain = collision.position.x === target.x && collision.position.z === target.z
     ? targetTerrain
     : terrainAt(collision.position);

@@ -560,12 +560,13 @@ function WildsScene({
     const bed = resolveWildsConstructionFunction(livingWorld, marker.componentId, "bed");
     return bed && bed.head === marker.componentHead && marker.spaceId === siteSpace.spaceId && canSleepInWildsBed(bed, state.player, siteSpace) ? bed : null;
   }, [livingWorld, state.playerBedRest, state.playerBreaths?.mode, state.player, siteSpace, swimming]);
-  const outdoorFloorY = useMemo(() => {
-    if (siteSpace.spaceId !== "wildz.space.outer.v1") return siteSpace.position.y;
-    const { x, z } = state.player;
+  const outdoorSurfaceAt = useCallback((x: number, z: number) => {
     const terrainY = wildsTerrainElevation(x, z);
     return Math.max(terrainY, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, terrainY));
-  }, [siteRuntime, siteSpace.spaceId, siteSpace.position.y, state.player]);
+  }, [siteRuntime, siteSpace.spaceId]);
+  const outdoor = siteSpace.spaceId === "wildz.space.outer.v1";
+  const outdoorFloorY = useMemo(() => outdoor ? outdoorSurfaceAt(state.player.x, state.player.z) : siteSpace.position.y,
+    [outdoor, outdoorSurfaceAt, state.player.x, state.player.z, siteSpace.position.y]);
   // Restored/stale floor coordinates cannot place the outdoor terrain above feet.
   // Retain elevated construction supports and the separate interior coordinate.
   const activeFloorY = Math.max(siteSpace.position.y, outdoorFloorY);
@@ -716,6 +717,8 @@ function WildsScene({
           locomotion={swimming ? "swim" : "ground"}
           scubaVisible={swimming}
           style={character.gender}
+          groundSurfaceAt={outdoor ? outdoorSurfaceAt : undefined}
+          sceneFloorY={activeFloorY}
           worldPosition={state.player}
         />
           </group>
@@ -1321,16 +1324,24 @@ function ActiveCompanion({ presenceMotion, hunt, battleActor, feedback, suspende
   const attentionYaw = useRef(0);
   useFrame(() => {
     if (!huntMotion.current) return;
+    const companion = presenceMotion?.companion;
+    const now = performance.now();
+    if (companion && group.current && group.current.visible && !suspended) {
+      companion.x = state.player.x + group.current.position.x;
+      companion.y = terrainElevation + group.current.position.y;
+      companion.z = state.player.z + group.current.position.z;
+      companion.spaceId = siteSpace.spaceId;
+      companion.atMs = now;
+    }
     workPose.current = hunting ? "attack" : capabilityPresentation?.actorPose ?? "curious";
     const attention = presenceMotion?.attention;
-    const age = attention ? performance.now() - attention.atMs : Infinity;
+    const age = attention ? now - attention.atMs : Infinity;
     attentionYaw.current = !suspended && !state.battle && !activeWorkSource && !hunting && attention
       && group.current && attention.spaceId === siteSpace.spaceId && age < 1_450
       ? Math.max(0, Math.min(1, age / 100, (1_450 - age) / 360)) * wildsPresenceAngle(group.current.rotation.y,
         Math.atan2(attention.x - state.player.x - group.current.position.x, attention.z - state.player.z - group.current.position.z))
       : 0;
     if (activeWorkSource && !hunting) {
-      const now = performance.now();
       const phase = projectWildsHarvestWorkPhase(activeWorkSource, now);
       completeWildsWorkPresentation(activeWorkSource, now);
       const working = phase === "work" || phase === "settle";

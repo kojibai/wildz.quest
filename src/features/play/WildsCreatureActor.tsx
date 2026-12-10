@@ -13,7 +13,7 @@ import { createWildsCreatureFace, fallbackWildsCreatureFace } from "./wilds-crea
 import { createWildsFaceMaterial } from "./wilds-face-geometry";
 import { projectWildsBlinkProfile, sampleWildsBlink } from "./wilds-face-motion";
 
-export type WildsCreaturePose = "idle" | "curious" | "work" | "attack" | "impact" | "weakened" | "capture";
+export type WildsCreaturePose = "idle" | "curious" | "work" | "attack" | "impact" | "weakened" | "capture" | "coil" | "brace";
 export type WildsCreatureLocomotion = "ground" | "swim" | "air";
 
 export type MutableWildsCreatureLocomotionFrame = {
@@ -294,13 +294,14 @@ export function WildsCreatureActor({
       const wave = !legged && groundedGait ? Math.sin(walking.current.distance * 7) * .10 * groundedGait : 0;
       // Shift weight above the supporting feet while the ground anchor stays put.
       bodyMotion.current.position.x = stepSide * .021;
-      bodyMotion.current.position.y = -support * .024;
+      bodyMotion.current.position.y = -support * .024 - (framePose === "coil" ? .076 : framePose === "brace" ? .032 : 0) * motion;
       bodyMotion.current.rotation.x = -groundedGait * .052 + support * .043;
       bodyMotion.current.rotation.y = wave * 1.8;
       bodyMotion.current.rotation.z = identity.asymmetry * .08 - stepSide * .067;
     }
     if (head.current) {
-      head.current.rotation.x = attack ? -0.22 : work ? -.14 + Math.sin(time * 4.2) * .08 * motion : framePose === "weakened" ? 0.16 : Math.sin(time * 0.9) * 0.045 * motion - support * .035;
+      head.current.rotation.x = attack ? -0.22 : work ? -.14 + Math.sin(time * 4.2) * .08 * motion : framePose === "weakened" ? 0.16
+        : framePose === "coil" ? .23 * motion : framePose === "brace" ? -.16 * motion : Math.sin(time * 0.9) * 0.045 * motion - support * .035;
       const attention = Math.max(-.85, Math.min(.85, attentionYaw?.current ?? 0));
       head.current.rotation.y = attention || (framePose === "curious" ? Math.sin(time * 1.4) * 0.18 * motion : 0);
       head.current.position.y = 0.31 + breath - support * .015;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   advanceWildsPresenceStride, createWildsPresenceMotion, recordWildsPresenceContact,
-  wildsFaunaHearsContact, wildsFaunaSeesExplorer, writeWildsFaunaAttention
+  wildsFaunaHearsContact, wildsFaunaSeesActor, wildsFaunaSeesExplorer, writeWildsFaunaAttention
 } from "../src/features/play/wilds-presence-motion";
 import { projectWildsFaunaMotion } from "../src/features/play/wilds-fauna-motion";
 import { wildsContactSound } from "../src/features/play/wilds-embodied-audio";
@@ -16,6 +16,21 @@ test("accepted horizontal strides emit spaced contacts and ignore relocation and
   assert.equal(advanceWildsPresenceStride(step, { x: 20, y: 0, z: 0 }, "woods", true, false, false), false);
   assert.equal(advanceWildsPresenceStride(step, { x: 21, y: 1, z: 0 }, "woods", false, false, false), false);
   assert.equal(advanceWildsPresenceStride(step, { x: 22, y: 0, z: 0 }, "shore", true, false, false), false);
+});
+
+test("wildlife can spot a low companion and glances before it pivots", () => {
+  const animal = { x: 0, y: 0, z: 0 };
+  const companion = { x: 1, y: 0, z: 2 };
+  assert.equal(wildsFaunaSeesActor(animal, 0, companion, .48, 4.4), true);
+  assert.equal(wildsFaunaSeesActor(animal, Math.PI, companion, .48, 4.4), false);
+  const { pose } = projectWildsFaunaMotion("turning-goat", "meadow-goat", 0, 0);
+  const early = { ...pose };
+  assert.equal(writeWildsFaunaAttention(early, companion, animal, 0, 65, 1300, false), 0);
+  assert.ok(early.headYaw > pose.headYaw);
+  const turn = writeWildsFaunaAttention({ ...pose }, companion, animal, 0, 360, 1000, false);
+  const settling = writeWildsFaunaAttention({ ...pose }, companion, animal, 0, 1320, 130, false);
+  assert.ok(turn > settling && settling > 0);
+  assert.equal(writeWildsFaunaAttention({ ...pose }, companion, animal, 0, 360, 1000, true), 0);
 });
 
 test("the same shallow-water contact produces local sound and a readable, bounded wildlife response", () => {

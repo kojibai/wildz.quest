@@ -27,6 +27,7 @@ import { WILDS_BOSS_FAMILIES } from "../src/features/play/wilds-boss-ecology";
 import { wildsBossPhysicalEnvelope } from "../src/features/play/wilds-boss-physical-envelope";
 import { WILDS_SETTLEMENT_PHYSICAL_DIMENSIONS } from "../src/features/play/wilds-physical-dimensions";
 import { projectWildsStructureSupports, wildsStructureSupportAt, type WildsStructureSupport } from "../src/features/play/wilds-structure-support";
+import { appendWildsFaunaBody } from "../src/features/play/wilds-fauna-contact";
 
 function obstacle(id: string, x: number, z: number, radius: number, material: WildsTerrainObstacle["material"] = "solid"): WildsTerrainObstacle {
   return {
@@ -62,6 +63,18 @@ test("a capsule cannot cross a solid trunk", () => {
 
   assert.ok(result.position.x < 1 - trunk.radius - 0.38 + 0.001);
   assert.deepEqual(result.blockedBy, [trunk.id]);
+});
+
+test("the movement sweep stops at a fauna body and permits travel around it or above it", () => {
+  const bodies: WildsTerrainObstacle[] = [];
+  const point = { x: 1, y: sampleWildsTerrain(1, 0).elevation, z: 0 };
+  appendWildsFaunaBody(bodies, { animalId: "goat", species: "meadow-goat" }, point, 0, 1, 1);
+  const approach = resolveWildsGroundMovement({ x: 0, z: 0 }, { x: 2, z: 0 }, { obstacles: [], faunaObstacles: bodies });
+  assert.ok(approach.position.x < point.x);
+  assert.ok(approach.blockedBy.every(id => id.startsWith("goat:body:")) && approach.blockedBy.length > 0);
+  const beside = resolveWildsGroundMovement({ x: 0, z: 1 }, { x: 2, z: 1 }, { obstacles: [], faunaObstacles: bodies });
+  assert.deepEqual(beside.position, { x: 2, z: 1 });
+  assert.equal(bodies.some(body => wildsObstacleBlocksVerticalBand(body, point.y + 1.2)), false);
 });
 
 test("actual airborne clearance passes above trees and small rocks only after clearing their tops", () => {

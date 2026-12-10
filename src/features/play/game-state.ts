@@ -132,8 +132,8 @@ export type { WildsSupportAssetIds } from "./wilds-v3-contracts";
 export type GameAction = "explore" | "train" | "mission";
 export type MoveDirection = "north" | "south" | "west" | "east";
 export type WildsInput = (
-  | { type: "move"; direction: MoveDirection; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
-  | { type: "move-vector"; x: number; z: number; mode?: WildsMovementMode; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
+  | { type: "move"; direction: MoveDirection; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
+  | { type: "move-vector"; x: number; z: number; mode?: WildsMovementMode; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
   | { type: "site-portal"; direction: "enter" | "exit"; siteKey: string; siteRuntime: WildsSiteRuntimeProjection }
   | { type: "apply-rift-grant"; grant: RiftTravelGrant; playerId: string }
   | { type: "record-world-activity"; activity: WildsActivityEntry }
@@ -2422,8 +2422,8 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const sceneryClearance = input.siteRuntime?.physical.sceneryClearance;
     const movement = currentSpace.spaceId === "wildz.space.outer.v1"
       ? input.type === "move"
-        ? movePlayer(state.player, input.direction, movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight)
-        : movePlayerVector(state.player, input.x, input.z, movementScale(input.mode ?? "walk"), movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight)
+        ? movePlayer(state.player, input.direction, movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight,input.faunaObstacles)
+        : movePlayerVector(state.player, input.x, input.z, movementScale(input.mode ?? "walk"), movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight,input.faunaObstacles)
       : movePlayerInsideSite(state.player, input);
     const siteMovement = input.siteRuntime ? writeWildsSiteRuntimeMovement(
       input.siteMovementOutput ?? { x: movement.position.x, z: movement.position.z, floorY: movement.elevation, ceilingY: Number.POSITIVE_INFINITY, surfaceId: null, flooded: false, blocked: false, blockedByClimb: false },
@@ -2460,7 +2460,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       const point=creationMovement.position;
       let ground=currentSpace.spaceId==='wildz.space.outer.v1'?resolveWildsGroundMovement(point,point,{
         capabilities:movementCapabilities,verticalWorldY:point.y,structureSupports:input.structureSupports,
-        additionalObstacles:input.additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight:bodyHeight
+        additionalObstacles:input.additionalObstacles,faunaObstacles:input.faunaObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight:bodyHeight
       }):null;
       let site=input.siteRuntime?writeWildsSiteRuntimeMovement(
         {x:point.x,z:point.z,floorY:point.y,ceilingY:Infinity,surfaceId:null,flooded:false,blocked:false,blockedByClimb:false},
@@ -2470,7 +2470,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       const settled={...point,y:floorY};
       if(ground&&Math.abs(floorY-point.y)>.00001)ground=resolveWildsGroundMovement(settled,settled,{
         capabilities:movementCapabilities,verticalWorldY:floorY,structureSupports:input.structureSupports,
-        additionalObstacles:input.additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight:bodyHeight
+        additionalObstacles:input.additionalObstacles,faunaObstacles:input.faunaObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight:bodyHeight
       });
       if(site&&Math.abs(floorY-point.y)>.00001)site=writeWildsSiteRuntimeMovement(site,input.siteRuntime!,currentSpace.spaceId,point.x,floorY,point.z,point.x,point.z,WILDS_PLAYER_BODY_RADIUS,floorY,movementCapabilities.includes('climb'),undefined,siteBodyHeight);
       const groundClear=!ground||(!ground.traversalBlockedBy&&Math.hypot(ground.position.x-point.x,ground.position.z-point.z)<=.00001);
@@ -2716,7 +2716,8 @@ function movePlayer(
   additionalSupportAt?: WildsAdditionalGroundSupport,
   groundElevationAt?: WildsGroundElevationAt,
   sceneryClearance?: readonly WildsBuildSceneryFootprint[],
-  groundBodyHeight?: number
+  groundBodyHeight?: number,
+  faunaObstacles?: readonly WildsTerrainObstacle[]
 ) {
   const next = { ...player };
 
@@ -2734,7 +2735,7 @@ function movePlayer(
     intended.x = clamp(intended.x, worldBounds.min, worldBounds.max);
     intended.z = clamp(intended.z, worldBounds.min, worldBounds.max);
   }
-  return resolveWildsGroundMovement(player, intended, { capabilities, aerialMode, verticalClearance, verticalWorldY, structureSupports, additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight });
+  return resolveWildsGroundMovement(player, intended, { capabilities, aerialMode, verticalClearance, verticalWorldY, structureSupports, additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight,faunaObstacles });
 }
 
 function movePlayerVector(
@@ -2752,7 +2753,8 @@ function movePlayerVector(
   additionalSupportAt?: WildsAdditionalGroundSupport,
   groundElevationAt?: WildsGroundElevationAt,
   sceneryClearance?: readonly WildsBuildSceneryFootprint[],
-  groundBodyHeight?: number
+  groundBodyHeight?: number,
+  faunaObstacles?: readonly WildsTerrainObstacle[]
 ) {
   const safeX = Number.isFinite(x) ? x : 0;
   const safeZ = Number.isFinite(z) ? z : 0;
@@ -2768,7 +2770,7 @@ function movePlayerVector(
     intended.x = clamp(intended.x, worldBounds.min, worldBounds.max);
     intended.z = clamp(intended.z, worldBounds.min, worldBounds.max);
   }
-  return resolveWildsGroundMovement(player, intended, { capabilities, aerialMode, verticalClearance, verticalWorldY, structureSupports, additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight });
+  return resolveWildsGroundMovement(player, intended, { capabilities, aerialMode, verticalClearance, verticalWorldY, structureSupports, additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight,faunaObstacles });
 }
 
 function movePlayerInsideSite(player: PlayState["player"], input: Extract<WildsInput, { type: "move" | "move-vector" }>) {

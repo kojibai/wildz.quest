@@ -2,6 +2,7 @@ import type { WildsAnimalSpecies } from './wilds-animal-ecology';
 import type { WildsFaunaLifePose } from './wilds-fauna-motion';
 export type WildsFaunaPart = 'body' | 'limb' | 'tip';
 export type WildsFaunaDraw = (shape: WildsFaunaPart, x: number, y: number, z: number, sx: number, sy: number, sz: number, color: string, tilt?: number, roll?: number, yaw?: number) => void;
+const stillFoot = { z: 0, lift: 0 };
 
 /** Local anatomy faces +Z. One shared instanced batch per shape, with articulated joints. */
 export function drawWildsFauna(species: WildsAnimalSpecies, gait: number, moving: boolean, grazing: boolean, draw: WildsFaunaDraw, life?: WildsFaunaLifePose) {
@@ -17,9 +18,11 @@ export function drawWildsFauna(species: WildsAnimalSpecies, gait: number, moving
   const headDrop = life ? life.forage * (goat ? .3 : bird ? .25 : .12) : grazing ? (goat ? .27 : .13) : 0;
   const headYaw = life?.headYaw ?? 0, headPitch = (life?.headPitch ?? 0) + (life?.forage ?? 0) * (goat ? .65 : .25);
   const pivotY = (goat ? .81 : bird ? .45 : .28) - headDrop, pivotZ = goat ? .28 : bird ? .14 : .13;
+  const sinPitch = Math.sin(headPitch), cosPitch = Math.cos(headPitch);
+  const sinYaw = Math.sin(headYaw), cosYaw = Math.cos(headYaw);
   const headPoint = (x:number,y:number,z:number):[number,number,number] => {
-    const dy=y-pivotY,dz=z-pivotZ,forward=dy*Math.sin(headPitch)+dz*Math.cos(headPitch);
-    return [x*Math.cos(headYaw)+forward*Math.sin(headYaw),pivotY+dy*Math.cos(headPitch)-dz*Math.sin(headPitch),pivotZ+forward*Math.cos(headYaw)-x*Math.sin(headYaw)];
+    const dy=y-pivotY,dz=z-pivotZ,forward=dy*sinPitch+dz*cosPitch;
+    return [x*cosYaw+forward*sinYaw,pivotY+dy*cosPitch-dz*sinPitch,pivotZ+forward*cosYaw-x*sinYaw];
   };
   const head = (x:number,y:number,z:number,sx:number,sy:number,sz:number,tone=coat,tilt=0,roll=0) => {
     const p=headPoint(x,y,z);body(...p,sx,sy,sz,tone,tilt+headPitch,roll,headYaw);
@@ -27,7 +30,7 @@ export function drawWildsFauna(species: WildsAnimalSpecies, gait: number, moving
   const eyeOpen = Math.max(.08, 1 - (life?.blink ?? 0));
   const foot = (phase: number, length: number) => {
     const stepping=life?.footActivity??activity;
-    if(!stepping)return {z:0,lift:0};
+    if(!stepping)return stillFoot;
     if (!life) return { z:Math.sin(phase)*length*.5*stepping, lift:Math.max(0,Math.sin(phase))*.075*stepping };
     const at=((phase/(Math.PI*2))%1+1)%1, swing=at>.62, travel=swing?(at-.62)/.38:at/.62;
     const eased=travel*travel*(3-2*travel);

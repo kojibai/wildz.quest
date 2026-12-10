@@ -1,7 +1,31 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createWildsVerticalTraversalState, requestWildsJump, resetWildsVerticalTraversalState, writeWildsVerticalTraversalStep} from '../src/features/play/wilds-vertical-traversal';
-import {createWildsHandActionState, beginWildsHandAction, sampleWildsHandPose, selectWildsHandTarget} from '../src/features/play/wilds-player-actions';
+import {createWildsHandActionState, beginWildsHandAction, sampleWildsHandPose, selectWildsHandTarget, wildsHandReachAngles, WILDS_UPPER_ARM_LENGTH, WILDS_FOREARM_LENGTH} from '../src/features/play/wilds-player-actions';
+import {writeWildsExplorerFoot, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH} from '../src/features/play/wilds-explorer-footing';
+
+test('each foot can reach its own floor height with the boot level', () => {
+ const thigh = {x: 0}, shin = {x: 0}, boot = {x: 0};
+ for (const [drop, forward] of [[.52, .17], [.61, -.09], [.29, 0]]) {
+  writeWildsExplorerFoot(thigh, shin, boot, drop, forward);
+  const ankleDrop = Math.cos(thigh.x) * WILDS_EXPLORER_THIGH + Math.cos(thigh.x + shin.x) * WILDS_EXPLORER_SHIN;
+  const ankleForward = Math.sin(thigh.x) * WILDS_EXPLORER_THIGH + Math.sin(thigh.x + shin.x) * WILDS_EXPLORER_SHIN;
+  assert.ok(Math.abs(ankleDrop - drop) < 1e-9);
+  assert.ok(Math.abs(ankleForward - forward) < 1e-9);
+  assert.ok(Math.abs(thigh.x + shin.x + boot.x) < 1e-9);
+ }
+});
+
+test('a targeted wrist reaches a nearby point and extends toward distant points', () => {
+ for (const [x, y, z] of [[-.17, -.27, -.31], [.14, -.17, -.32], [.6, -.4, -1.4]]) {
+  const {yaw, pitch, elbow} = wildsHandReachAngles(x, y, z);
+  const horizontal = Math.sin(pitch) * WILDS_UPPER_ARM_LENGTH + Math.sin(pitch + elbow) * WILDS_FOREARM_LENGTH;
+  const actualY = -Math.cos(pitch) * WILDS_UPPER_ARM_LENGTH - Math.cos(pitch + elbow) * WILDS_FOREARM_LENGTH;
+  const scale = Math.min(1, (WILDS_UPPER_ARM_LENGTH + WILDS_FOREARM_LENGTH - .001) / Math.hypot(x, y, z));
+  assert.ok(Math.hypot(-Math.sin(yaw) * horizontal - x * scale, actualY - y * scale,
+    -Math.cos(yaw) * horizontal - z * scale) < 1e-9);
+ }
+});
 import {WILDS_PLAYER_BODY_HEIGHT} from '../src/features/play/wilds-player-body';
 import {createWildsLandingContact, recordWildsLandingContact, wildsLandingCompression} from '../src/features/play/wilds-contact-motion';
 

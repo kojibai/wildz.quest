@@ -8,6 +8,9 @@ export type WildsHandAction = {
 };
 export type WildsHandActionState = Record<WildsPlayerHand, WildsHandAction | null>;
 export const createWildsHandActionState = (): WildsHandActionState => ({left:null,right:null});
+export const WILDS_UPPER_ARM_LENGTH = .29;
+export const WILDS_FOREARM_LENGTH = .30;
+const idleHandPose = { weight: 0, shoulderX: 0, elbowX: 0, wristY: 0 };
 /** Presentation preference only; equipped custody still comes from the admitted source. */
 export function readWildsEquipmentHand(ownerId:string):WildsPlayerHand{
  try{const hand=globalThis.sessionStorage.getItem(`wildz:equipment-hand:v1:${ownerId}`);return hand==='left'?'left':'right';}catch{return 'right';}
@@ -22,20 +25,21 @@ export function beginWildsHandAction(state:WildsHandActionState, hand:WildsPlaye
 }
 export function sampleWildsHandPose(action:WildsHandAction|null,now:number) {
  const duration=action?.intent==='grab'?680:440, t=action?(now-action.startedAt)/duration:1;
- if(t<0||t>=1||!Number.isFinite(t))return {weight:0,shoulderX:0,elbowX:0,wristY:0};
+ if(t<0||t>=1||!Number.isFinite(t))return idleHandPose;
  // Anticipation, extension and recovery are continuous; idle orientation is untouched.
  const weight=Math.sin(Math.PI*t), extension=action?.intent==='grab'?Math.sin(Math.PI*t)**.55:Math.sin(Math.PI*Math.min(1,t*1.3));
  return {weight,shoulderX:1.45*extension,elbowX:action?.intent==='grab'?-.36*weight:-.85*(1-extension)*weight,wristY:action?.intent==='grab'?.4*weight:1.15*weight};
 }
 
-/** Turn the rendered arm toward the already selected target within the rig's range. */
-export function wildsHandReachAngles(target: Readonly<{ x: number; y: number; z: number }>,
-  playerX: number, playerZ: number, shoulderY: number, heading: number) {
- const x = target.x - playerX, z = target.z - playerZ, y = target.y - shoulderY;
- const difference = Math.atan2(-x, -z) - heading;
- const yaw = Math.max(-.72, Math.min(.72, Math.atan2(Math.sin(difference), Math.cos(difference))));
- const pitch = Math.max(.25, Math.min(2.05, Math.PI / 2 + Math.atan2(y, Math.max(.025, Math.hypot(x, z)))));
- return { yaw, pitch };
+/** Bring the wrist to a target in shoulder space, limited by the two arm segments. */
+export function wildsHandReachAngles(x: number, y: number, z: number) {
+ const upper = WILDS_UPPER_ARM_LENGTH, lower = WILDS_FOREARM_LENGTH;
+ const horizontal = Math.hypot(x, z);
+ const distance = Math.min(upper + lower - .001, Math.max(.12, Math.hypot(horizontal, y)));
+ const bend = Math.acos((distance * distance - upper * upper - lower * lower) / (2 * upper * lower));
+ const yaw = Math.max(-1.25, Math.min(1.25, Math.atan2(-x, -z)));
+ const pitch = Math.atan2(horizontal, -y) + Math.atan2(lower * Math.sin(bend), upper + lower * Math.cos(bend));
+ return { yaw, pitch: Math.min(2.7, pitch), elbow: -bend };
 }
 export type WildsHandTarget={id:string;x:number;y:number;z:number;spaceId:string;qualified:boolean};
 /** Action-time targeting only. Qualification still belongs to the actual source admission. */

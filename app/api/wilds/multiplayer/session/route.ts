@@ -16,7 +16,6 @@ export async function POST(request: NextRequest) {
     const x = Number(body?.x);
     const z = Number(body?.z);
     const heading = Number(body?.heading ?? 0);
-    await hydrateWildsRoomFromReceiz(request, roomKey);
     const activeCard = authorizeWildsMultiplayerHeartbeatCard(
       actor,
       body?.card,
@@ -24,6 +23,7 @@ export async function POST(request: NextRequest) {
       body?.cardRef
     );
     const roamingCreatures = authorizeWildsRoamingPresence(actor, body?.roamingCreatures);
+    await hydrateWildsRoomFromReceiz(request, roomKey);
     const result = heartbeatWildsPresence({
       roomKey,
       playerId: actor.playerId,
@@ -44,6 +44,12 @@ export async function POST(request: NextRequest) {
       publication
     });
   } catch (error) {
+    // A compact heartbeat can reach a different server instance or follow a
+    // verified session change. The client resends the complete cards on a miss.
+    if (body?.cardRef && !body.card && error instanceof Error
+      && (error.message === "wilds_multiplayer_card_required" || error.message === "wilds_roaming_card_required")) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: 409 });
+    }
     return wildsMultiplayerError(error);
   }
 }

@@ -4,6 +4,7 @@ export type WildsBattleSide = "player" | "wild";
 
 export const WILDS_BATTLE_CONTACT_MS = 128;
 export const WILDS_BATTLE_STRIKE_MS = 224;
+export const WILDS_THROW_RELEASE_MS = 32;
 
 type WildsBattleGestureKind = "lunge" | "sweep" | "slam" | "throw";
 type WildsBattleGesture = {
@@ -55,12 +56,16 @@ export function wildsBattleStrikes(before: BattleState | null, after: BattleStat
   return strikes;
 }
 
-export function wildsBattleStrikeTravel(elapsedMs: number) {
+export function wildsBattleStrikeTravel(elapsedMs: number, kind: WildsBattleGestureKind = "lunge") {
   if (elapsedMs <= WILDS_BATTLE_CONTACT_MS) {
     const approach = Math.max(0, elapsedMs / WILDS_BATTLE_CONTACT_MS);
+    if (kind === "slam") return approach * (.45 + .55 * approach);
+    if (kind === "sweep") return approach * approach * (3 - 2 * approach);
     return 1 - (1 - approach) ** 2;
   }
   const recovery = Math.min(1, (elapsedMs - WILDS_BATTLE_CONTACT_MS) / (WILDS_BATTLE_STRIKE_MS - WILDS_BATTLE_CONTACT_MS));
+  if (kind === "slam") return 1 - recovery ** 2;
+  if (kind === "throw") return (1 - recovery) ** 2;
   return 1 - recovery * recovery * (3 - 2 * recovery);
 }
 

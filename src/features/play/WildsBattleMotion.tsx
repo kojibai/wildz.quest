@@ -5,7 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, Vector3 } from "three";
 import type { BattleState } from "./battle-engine";
 import type { WildsCreaturePose } from "./WildsCreatureActor";
-import { projectWildsBattleGesture, WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, wildsBattleStrikes, wildsBattleStrikeTravel, type WildsBattleFeedback, type WildsBattleSide } from "./wilds-battle-motion";
+import { projectWildsBattleGesture, WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, WILDS_THROW_RELEASE_MS, wildsBattleStrikes, wildsBattleStrikeTravel, type WildsBattleFeedback, type WildsBattleSide } from "./wilds-battle-motion";
 
 export type WildsBattleActorMount = {
   node: RefObject<Group | null>;
@@ -101,7 +101,11 @@ export function WildsBattleMotion({ battle, player, wild, reducedMotion, suspend
       if (!strikes.length) control?.onPresented(current);
     }
     const active = motion.current;
-    if (!active || !current) return;
+    if (!active || !current) {
+      wild.pose.current = reducedMotion || current?.phase !== "player_turn" ? null
+        : current.intent.kind === "break" ? "coil" : current.intent.kind === "recover" ? "brace" : null;
+      return;
+    }
     const side = active.strikes[active.index]!;
     const attacker = side === "player" ? player : wild;
     const defender = side === "player" ? wild : player;
@@ -132,7 +136,7 @@ export function WildsBattleMotion({ battle, player, wild, reducedMotion, suspend
     active.elapsed += Math.min(first ? 32 : 64, delta * 1_000) * (reducedMotion ? 3 : 1);
     // Sample contact on its own frame while carrying normal overrun into recovery.
     active.sampled = Math.min(active.elapsed, active.contacted ? WILDS_BATTLE_STRIKE_MS : WILDS_BATTLE_CONTACT_MS);
-    const weight = Math.min(1, wildsBattleStrikeTravel(active.sampled) * 2);
+    const weight = Math.min(1, wildsBattleStrikeTravel(active.sampled, active.gesture.kind) * 2);
     striking.parent.getWorldPosition(scratch.origin);
     receiving.parent.getWorldPosition(scratch.target);
     faceContact(striking, scratch.target, scratch.local, weight);
@@ -158,7 +162,7 @@ export function WildsBattleMotion({ battle, player, wild, reducedMotion, suspend
     attacker.strike.current!.getWorldPosition(strike);
     defender.target.current!.getWorldPosition(target);
     const elapsed = active.sampled;
-    const travel = reducedMotion ? 0 : wildsBattleStrikeTravel(elapsed);
+    const travel = reducedMotion ? 0 : wildsBattleStrikeTravel(elapsed, gesture.kind);
     striking.parent!.getWorldPosition(origin);
     direction.subVectors(target, strike);
     const arc = Math.sin(travel * Math.PI);
@@ -182,9 +186,9 @@ export function WildsBattleMotion({ battle, player, wild, reducedMotion, suspend
     }
     striking.position.copy(striking.parent!.worldToLocal(local));
     if (projectile.current) {
-      projectile.current.visible = thrown && !reducedMotion && elapsed <= WILDS_BATTLE_CONTACT_MS;
+      projectile.current.visible = thrown && !reducedMotion && elapsed >= WILDS_THROW_RELEASE_MS && elapsed <= WILDS_BATTLE_CONTACT_MS;
       if (projectile.current.visible) {
-        const phase = elapsed / WILDS_BATTLE_CONTACT_MS;
+        const phase = (elapsed - WILDS_THROW_RELEASE_MS) / (WILDS_BATTLE_CONTACT_MS - WILDS_THROW_RELEASE_MS);
         projectile.current.position.copy(strike).lerp(target, phase);
         projectile.current.position.y += Math.sin(phase * Math.PI) * .62 * gesture.weight * gesture.arcScale;
         projectile.current.rotation.set(phase * 6, phase * 4, gesture.spin * phase);

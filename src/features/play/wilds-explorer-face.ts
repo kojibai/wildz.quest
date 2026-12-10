@@ -33,6 +33,8 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
     positions.setXYZ(i,x*(anatomy.cheek*(1-jaw)+anatomy.jaw*jaw)*temple,y*anatomy.faceHeight,z*detail.depth-(z<0?cheek*.009+chin*detail.chin:0));
   }
   head.computeVertexNormals();
+  add(new THREE.CylinderGeometry(.076, .092, .16, remote ? 8 : 12), (_x, _y, z) =>
+    skinTint.clone().multiplyScalar(z < 0 ? .91 : .95), [0, -.225, .015]);
   add(head,(x,y,z)=>{
     const cheeks = z < -.08 ? Math.exp(-Math.pow((Math.abs(x)-.11)/.055,2)-Math.pow((y+.045)/.065,2)) : 0;
     const jawShade = THREE.MathUtils.smoothstep(-y, .08, .23) * .12;

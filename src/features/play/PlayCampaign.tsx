@@ -271,7 +271,7 @@ import { resolveWildsRequiredLandingPosition, wildsConstructionHeadroomIsClear }
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "@/features/play/wilds-player-body";
 import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities } from "@/features/play/creature-capability-identity";
 import { wildsTerrainElevation, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
-import { projectWildsRenderedLivingObstacles, wildsTerrainObstaclesForTile } from "@/features/play/wilds-terrain-obstacles";
+import { projectWildsRenderedLivingObstacles, wildsObstacleBlocksVerticalBand, wildsTerrainObstaclesForTile } from "@/features/play/wilds-terrain-obstacles";
 import { wildsBuildSceneryClearedAt } from './wilds-build-scenery';
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "@/features/play/wilds-structure-support";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from "@/features/play/wilds-discovery-sites";
@@ -2946,6 +2946,11 @@ export function PlayCampaign({
           x: (input.type === "move-vector" ? input.x : input.direction === "east" ? 1 : input.direction === "west" ? -1 : 0) * WILDS_CROUCH_SPEED,
           z: (input.type === "move-vector" ? input.z : input.direction === "south" ? 1 : input.direction === "north" ? -1 : 0) * WILDS_CROUCH_SPEED }
         : input;
+      const faunaBodies = presenceMotion.faunaBodies;
+      const faunaObstacles = faunaBodies.length && state.siteSpace.spaceId === "wildz.space.outer.v1"
+        ? faunaBodies.filter(body => wildsObstacleBlocksVerticalBand(body, verticalTraversalRef.current.worldY,
+          lowerBody ? WILDS_PLAYER_CROUCHED_HEIGHT : WILDS_PLAYER_BODY_HEIGHT))
+        : undefined;
       dispatch({
         ...input,
         ...movement,
@@ -2955,6 +2960,7 @@ export function PlayCampaign({
         siteDiscoveryOutput: siteDiscoveryOutputRef.current,
         structureSupports: livingStructureSupports,
         additionalObstacles: livingPhysicalObstacles,
+        faunaObstacles,
         creationNavigation:creationNavigation||undefined,
         aerialMode: airborne ? liveAerialMode : undefined,
         verticalClearance: verticalTraversalRef.current.offset,

@@ -28,6 +28,13 @@ test("the strike reaches contact before returning to its original position", () 
   assert.equal(wildsBattleStrikeTravel(WILDS_BATTLE_CONTACT_MS), 1);
   assert.ok(wildsBattleStrikeTravel(WILDS_BATTLE_CONTACT_MS + 16) < 1);
   assert.equal(wildsBattleStrikeTravel(WILDS_BATTLE_STRIKE_MS), 0);
+  for (const kind of ["lunge", "sweep", "slam", "throw"] as const) {
+    assert.ok(wildsBattleStrikeTravel(16, kind) > 0);
+    assert.equal(wildsBattleStrikeTravel(WILDS_BATTLE_CONTACT_MS, kind), 1);
+    assert.equal(wildsBattleStrikeTravel(WILDS_BATTLE_STRIKE_MS, kind), 0);
+  }
+  assert.ok(wildsBattleStrikeTravel(40, "slam") < wildsBattleStrikeTravel(40, "lunge"));
+  assert.ok(wildsBattleStrikeTravel(180, "slam") > wildsBattleStrikeTravel(180, "throw"));
 });
 
 test("accepted health and messages are visible before the strike animation", () => {

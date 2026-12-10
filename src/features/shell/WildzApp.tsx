@@ -188,6 +188,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const continuityRef = useRef<WildzContinuitySnapshot | null>(null);
   const [publicMarketService] = useState(() => standaloneMarket ? createWildzMarketPublicBrowseService() : null);
   const playerStateSyncTimerRef = useRef<number | null>(null);
+  const playerStateSyncRetryAtRef = useRef(0);
   const playerStateSyncInFlightRef = useRef(false);
   const playerStateSyncQueuedRef = useRef<WildzContinuitySnapshot | null>(null);
   const playerStateMutationRef = useRef(0);
@@ -538,6 +539,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       playerStateMutationRef.current = 0;
       playerStateSubmittedMutationRef.current = 0;
       playerStateSyncQueuedRef.current = null;
+      playerStateSyncRetryAtRef.current = 0;
       if (playerStateSyncTimerRef.current !== null) window.clearTimeout(playerStateSyncTimerRef.current);
       playerStateSyncTimerRef.current = null;
     }
@@ -1221,6 +1223,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       const mutationAtSubmit = source.mutation;
       const projectionInput = playerVaultInputFromSnapshot(queued, queued.playState, source.exportedAt);
       playerStateSyncInFlightRef.current = true;
+      let retryDelay = 15_000;
       void wildzPlayerStateSerializer.serialize(projectionInput).then((workerBody) => {
         if (workerBody !== null) return workerBody;
         if (navigator.onLine === false || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
@@ -1240,28 +1243,29 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         });
       }).then(async (response) => {
         if (!response) return;
-        const result = await response.json().catch(() => null) as { ok?: boolean; record?: WildzPlayerStateRecord | null; receipt?: WildzPlayerStateReceipt } | null;
+        const result = await response.json().catch(() => null) as { ok?: boolean; error?: string; record?: WildzPlayerStateRecord | null; receipt?: WildzPlayerStateReceipt } | null;
+        // Repeated movement must not keep rebuilding a complete delivery
+        // payload while the remote authorizer is rejecting the session.
+        if (response.status === 401 || response.status === 403 || result?.error === "unauthorized") retryDelay = 60_000;
         const head = readWildzPlayerDeliveryHead(queued, result?.record ?? result?.receipt, continuityRef.current);
         if (!response.ok || !result?.ok || !head) return;
         playerStateSubmittedMutationRef.current = Math.max(playerStateSubmittedMutationRef.current, mutationAtSubmit);
+        retryDelay = 0;
       }).catch(() => undefined).finally(() => {
         playerStateSyncInFlightRef.current = false;
-        const latest = playerStateSyncQueuedRef.current;
-        if (latest) {
+        const current = continuityRef.current;
+        if (isCurrentWildzGameplaySource(current, queued)) {
+          playerStateSyncRetryAtRef.current = retryDelay ? performance.now() + retryDelay : 0;
+        }
+        if (playerStateMutationRef.current > playerStateSubmittedMutationRef.current) {
+          // A profile refresh can replace the shell snapshot without a
+          // gameplay mutation. Retry a snapshot with its original save time.
+          const latest = playerStateSyncQueuedRef.current
+            ?? (current && playerStateSourceTimesRef.current.has(current) ? current : queued);
           queueGlobalPlayerStateSync(latest);
-        } else if (playerStateMutationRef.current > playerStateSubmittedMutationRef.current) {
-          const current = continuityRef.current;
-          if (current?.playState && current.playerContinuity) {
-            playerStateSyncQueuedRef.current = current;
-            playerStateSyncTimerRef.current = window.setTimeout(() => {
-              playerStateSyncTimerRef.current = null;
-              const latest = continuityRef.current;
-              if (latest) queueGlobalPlayerStateSync(latest);
-            }, 12_500);
-          }
         }
       });
-    }, 2_500);
+    }, Math.max(2_500, playerStateSyncRetryAtRef.current - performance.now()));
   }, [proofSessionConnected]);
 
   useEffect(() => {
