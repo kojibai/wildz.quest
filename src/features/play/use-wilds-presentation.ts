@@ -18,7 +18,7 @@ import {
   type WildsVisualEventKind
 } from "@/features/play/wilds-visual-events";
 import type { WildsAudioScene } from "@/features/play/wilds-audio-scene";
-import { createWildsEmbodiedAudioPlanner, WILDS_EMBODIED_AUDIO_ASSETS, type WildsEmbodiedSnapshot } from "./wilds-embodied-audio";
+import { createWildsEmbodiedAudioPlanner, WILDS_EMBODIED_AUDIO_ASSETS, type WildsEmbodiedSnapshot, type WildsEmbodiedSound } from "./wilds-embodied-audio";
 import { wildzGameplayBackground } from "../../lib/performance/wildz-gameplay-background";
 import { scheduleAfterPaint } from "./schedule-after-paint";
 
@@ -304,6 +304,9 @@ export function useWildsPresentation({
   const playCue = useCallback((cue: WildsAudioCue) => {
     runtimeRef.current?.play(cue);
   }, []);
+  const playContact = useCallback((sound: WildsEmbodiedSound) => {
+    runtimeRef.current?.playEmbodied(sound);
+  }, []);
 
   return {
     audioSettings,
@@ -311,6 +314,7 @@ export function useWildsPresentation({
     audioReady,
     unlockAudio,
     playCue,
+    playContact,
     visualEvents
   };
 }

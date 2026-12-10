@@ -1,4 +1,5 @@
 import { wildsTerrainElevation } from "./wilds-terrain-authority";
+import { WILDS_PLAYER_BODY_RADIUS } from "./wilds-player-body";
 import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { wildsDiscoverySiteDiagnostics, wildsMountainFieldValue, type WildsDiscoveryPhysicalNeighborhood, type WildsDiscoverySiteProjection, type WildsMountainField, type WildsMountainFieldNode, type WildsSiteSpaceState, type WildsSiteSurface } from "./wilds-discovery-sites";
 
@@ -37,14 +38,14 @@ let runtimeBuilds = 0, indexBuilds = 0, movementWrites = 0, aerialWrites = 0, ca
 const q = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
 const point = (x: number, y: number, z: number): Point3 => Object.freeze({ x: q(x), y: q(y), z: q(z) });
 
-function add<T extends Box>(index: Index<T>, value: T) {
+function add<T extends Box>(index: Index<T>, value: T, padding = 0) {
   let space = index.get(value.spaceId);
   if (!space) { space = new Map(); index.set(value.spaceId, space); }
   const yaw = 'yaw' in value && typeof value.yaw === 'number' ? value.yaw : 0;
   const margin = 'id' in value && typeof value.id === 'string' && value.id.startsWith('construction-terrain:') ? .6 : 0;
   const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw)),
-    hx = value.halfExtents.x * c + value.halfExtents.z * s + margin,
-    hz = value.halfExtents.x * s + value.halfExtents.z * c + margin;
+    hx = value.halfExtents.x * c + value.halfExtents.z * s + margin + padding,
+    hz = value.halfExtents.x * s + value.halfExtents.z * c + margin + padding;
   const minX = Math.floor((value.center.x - hx) / CELL), maxX = Math.floor((value.center.x + hx) / CELL);
   const minZ = Math.floor((value.center.z - hz) / CELL), maxZ = Math.floor((value.center.z + hz) / CELL);
   for (let x = minX; x <= maxX; x += 1) {
@@ -60,7 +61,7 @@ function buildIndex(physical: WildsDiscoveryPhysicalNeighborhood): RuntimeIndex 
   const mountains: Index<WildsMountainField> = new Map();
   const discoveries = new Map<number, Map<number, readonly WildsDiscoverySiteProjection[]>>();
   const interiorSites = new Map<string, WildsDiscoverySiteProjection>();
-  physical.surfaces.forEach((v) => add(surfaces, v)); physical.solids.forEach((v) => add(solids, v)); physical.ceilings.forEach((v) => add(ceilings, v)); physical.encounterVolumes.forEach((v) => add(encounters, v)); physical.waterVolumes.forEach((v) => add(waters, v)); physical.mountainFields.forEach((v) => add(mountains, v));
+  physical.surfaces.forEach((v) => add(surfaces, v)); physical.solids.forEach((v) => add(solids, v)); physical.ceilings.forEach((v) => add(ceilings, v, WILDS_PLAYER_BODY_RADIUS)); physical.encounterVolumes.forEach((v) => add(encounters, v)); physical.waterVolumes.forEach((v) => add(waters, v)); physical.mountainFields.forEach((v) => add(mountains, v));
   physical.sites.forEach((site) => {
     const minX = Math.floor((site.entrance.x - 14) / CELL), maxX = Math.floor((site.entrance.x + 14) / CELL);
     const minZ = Math.floor((site.entrance.z - 14) / CELL), maxZ = Math.floor((site.entrance.z + 14) / CELL);
@@ -92,6 +93,15 @@ function surfaceAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: numb
 }
 function contains(value: Readonly<{ center: Point3; halfExtents: Point3 }>, x: number, y: number, z: number, margin = 0) { return Math.abs(x - value.center.x) <= value.halfExtents.x + margin && Math.abs(y - value.center.y) <= value.halfExtents.y && Math.abs(z - value.center.z) <= value.halfExtents.z + margin; }
 function isBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number) { for (const solid of at(indexFor(runtime).solids, spaceId, x, z)) if (solid.kind !== "mountain-envelope" && contains(solid, x, y + .78, z, radius)) return true; return false; }
+export function wildsSiteHeadroomIsClear(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, footY: number, z: number, height: number, radius = WILDS_PLAYER_BODY_RADIUS) {
+  for (const ceiling of at(indexFor(runtime).ceilings, spaceId, x, z)) {
+    if (footY >= ceiling.center.y + ceiling.halfExtents.y - .00001 || footY + height <= ceiling.center.y - ceiling.halfExtents.y + .00001) continue;
+    const dx = Math.max(0, Math.abs(x - ceiling.center.x) - ceiling.halfExtents.x);
+    const dz = Math.max(0, Math.abs(z - ceiling.center.z) - ceiling.halfExtents.z);
+    if (dx * dx + dz * dz < radius * radius) return false;
+  }
+  return true;
+}
 function mountainFieldAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number) {
   let selected: WildsMountainField | undefined;
   let highest = Number.NEGATIVE_INFINITY;
@@ -244,9 +254,28 @@ function movementBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x
   const obstruction = mountainObstruction(runtime, spaceId, x, mountainReferenceY, z, radius, canClimb);
   return obstruction > .05 && obstruction >= sourceObstruction - .000001;
 }
-export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, runtime: WildsSiteRuntimeProjection, spaceId: string, sx: number, sy: number, sz: number, tx: number, tz: number, radius: number, fallback = sy, canClimb = false, airborneWorldY?: number) {
-  movementWrites += 1; output.blockedByClimb = false; const interior = spaceId !== OUTER; const targetY = Number.isFinite(airborneWorldY) ? airborneWorldY! : interior ? sy : fallback; const sourceObstruction = mountainObstruction(runtime, spaceId, sx, sy, sz, radius, canClimb); const targetClimbObstruction = Number.isFinite(airborneWorldY) ? 0 : mountainObstruction(runtime, spaceId, tx, sy, tz, radius, canClimb); let x = tx, z = tz, surface = surfaceAt(runtime, spaceId, x, targetY, z); const blocked = movementBlocked(runtime, spaceId, x, targetY, z, radius, canClimb, sourceObstruction, airborneWorldY, sy) || (interior && !surface);
-  if (blocked) { const xSurface = surfaceAt(runtime, spaceId, tx, targetY, sz); if ((!interior || xSurface) && !movementBlocked(runtime, spaceId, tx, targetY, sz, radius, canClimb, sourceObstruction, airborneWorldY, sy)) { z = sz; surface = xSurface; } else { const zSurface = surfaceAt(runtime, spaceId, sx, targetY, tz); if ((!interior || zSurface) && !movementBlocked(runtime, spaceId, sx, targetY, tz, radius, canClimb, sourceObstruction, airborneWorldY, sy)) { x = sx; surface = zSurface; } else { x = sx; z = sz; surface = surfaceAt(runtime, spaceId, x, sy, z); } } }
+export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, runtime: WildsSiteRuntimeProjection, spaceId: string, sx: number, sy: number, sz: number, tx: number, tz: number, radius: number, fallback = sy, canClimb = false, airborneWorldY?: number, groundBodyHeight?: number) {
+  movementWrites += 1; output.blockedByClimb = false;
+  const interior = spaceId !== OUTER;
+  const airborne = Number.isFinite(airborneWorldY);
+  const targetY = airborne ? airborneWorldY! : interior ? sy : fallback;
+  const sourceObstruction = mountainObstruction(runtime, spaceId, sx, sy, sz, radius, canClimb);
+  const targetClimbObstruction = airborne ? 0 : mountainObstruction(runtime, spaceId, tx, sy, tz, radius, canClimb);
+  const blockedAt = (x: number, z: number, surface: WildsSiteSurface | undefined, footY: number) =>
+    (interior && !surface) || movementBlocked(runtime, spaceId, x, targetY, z, radius, canClimb, sourceObstruction, airborneWorldY, sy)
+    || (groundBodyHeight !== undefined && !airborne && !wildsSiteHeadroomIsClear(runtime, spaceId, x, surface?.center.y ?? footY, z, groundBodyHeight, radius));
+  let x = tx, z = tz, surface = surfaceAt(runtime, spaceId, x, targetY, z);
+  const blocked = blockedAt(x, z, surface, targetY);
+  if (blocked) {
+    const xSurface = surfaceAt(runtime, spaceId, tx, targetY, sz);
+    const slideFloor = (x: number, z: number) => groundBodyHeight === undefined || interior ? sy : wildsTerrainElevation(x, z);
+    if (tx !== sx && tz !== sz && !blockedAt(tx, sz, xSurface, slideFloor(tx, sz))) { z = sz; surface = xSurface; }
+    else {
+      const zSurface = surfaceAt(runtime, spaceId, sx, targetY, tz);
+      if (tx !== sx && tz !== sz && !blockedAt(sx, tz, zSurface, slideFloor(sx, tz))) { x = sx; surface = zSurface; }
+      else { x = sx; z = sz; surface = surfaceAt(runtime, spaceId, x, sy, z); }
+    }
+  }
   output.x = q(x); output.z = q(z); output.blocked = blocked && x === sx && z === sz; output.blockedByClimb = output.blocked && targetClimbObstruction > .05;
   // Air height is a collision query, never the persistent ground/frame origin.
   // Without an authored surface, keep the caller's terrain floor underneath flight.

@@ -1,6 +1,11 @@
 import type {WildsPlayerHand, WildsPlayerHandIntent} from './WildsPlayerActionPad';
 
-export type WildsHandAction = {intent: WildsPlayerHandIntent; startedAt: number; heading?: number};
+export type WildsHandAction = {
+ intent: WildsPlayerHandIntent;
+ startedAt: number;
+ heading?: number;
+ target?: Readonly<{ x: number; y: number; z: number }>;
+};
 export type WildsHandActionState = Record<WildsPlayerHand, WildsHandAction | null>;
 export const createWildsHandActionState = (): WildsHandActionState => ({left:null,right:null});
 /** Presentation preference only; equipped custody still comes from the admitted source. */
@@ -21,6 +26,16 @@ export function sampleWildsHandPose(action:WildsHandAction|null,now:number) {
  // Anticipation, extension and recovery are continuous; idle orientation is untouched.
  const weight=Math.sin(Math.PI*t), extension=action?.intent==='grab'?Math.sin(Math.PI*t)**.55:Math.sin(Math.PI*Math.min(1,t*1.3));
  return {weight,shoulderX:1.45*extension,elbowX:action?.intent==='grab'?-.36*weight:-.85*(1-extension)*weight,wristY:action?.intent==='grab'?.4*weight:1.15*weight};
+}
+
+/** Turn the rendered arm toward the already selected target within the rig's range. */
+export function wildsHandReachAngles(target: Readonly<{ x: number; y: number; z: number }>,
+  playerX: number, playerZ: number, shoulderY: number, heading: number) {
+ const x = target.x - playerX, z = target.z - playerZ, y = target.y - shoulderY;
+ const difference = Math.atan2(-x, -z) - heading;
+ const yaw = Math.max(-.72, Math.min(.72, Math.atan2(Math.sin(difference), Math.cos(difference))));
+ const pitch = Math.max(.25, Math.min(2.05, Math.PI / 2 + Math.atan2(y, Math.max(.025, Math.hypot(x, z)))));
+ return { yaw, pitch };
 }
 export type WildsHandTarget={id:string;x:number;y:number;z:number;spaceId:string;qualified:boolean};
 /** Action-time targeting only. Qualification still belongs to the actual source admission. */

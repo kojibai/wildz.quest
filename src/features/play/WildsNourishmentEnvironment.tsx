@@ -14,13 +14,14 @@ import { drawWildsFauna, type WildsFaunaPart } from './wilds-fauna-model';
 import { createWildsNourishmentPlantRenderCache, projectWildsFruitAttachments, type WildsNourishmentPlantRenderRow } from './wilds-nourishment-visuals';
 import { createWildsFruitTouchRaycast } from './wilds-nourishment-picking';
 import { createWildsAppleGeometry, createWildsFoodLeafGeometry, createWildsNourishmentTexture } from './wilds-nourishment-materials';
-import { wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
+import { wildsTerrainObstaclesForTile, type WildsObstacleIndex } from './wilds-terrain-obstacles';
 import { WILDS_TERRAIN_TILE_SIZE } from './wilds-terrain-authority';
 import { createWildsResourcePlacementProjector } from './wilds-resource-placements';
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from './wilds-site-runtime';
 import type { WildsQualityTier } from './wilds-quality-profile';
 import type { WildsWorldProjection } from './wilds-world-state';
 import type { WildsNourishmentPlantProjection, WildsWildAnimalProjection, WildsOwnedLivestockProjection } from './WildsNourishmentPanel';
+import { wildsFaunaHearsContact, wildsFaunaSeesExplorer, writeWildsFaunaAttention, type WildsFaunaAttentionPose, type WildsPresenceMotion } from './wilds-presence-motion';
 
 export type WildsNourishmentEnvironmentProps = Readonly<{
   plants?: readonly WildsNourishmentPlantProjection[];
@@ -35,6 +36,10 @@ export type WildsNourishmentEnvironmentProps = Readonly<{
   selectedAnimalId?: string | null;
   hunt?: WildsAnimalHuntPresentation | null;
   reducedMotion?: boolean;
+  suspended?: boolean;
+  presenceMotion?: WildsPresenceMotion;
+  crouched?: boolean;
+  cover?: WildsObstacleIndex;
   onGather?: (plant: WildsNourishmentPlantProjection) => void;
   onInspect?: (source: WildsNourishmentPlantProjection | WildsWildAnimalProjection | WildsOwnedLivestockProjection) => void;
   onHunt?: (animal: WildsWildAnimalProjection) => void;
@@ -71,6 +76,12 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   const retainPlantRows=useMemo(createWildsNourishmentPlantRenderCache,[]);
   const renderedPlants=useRef<readonly WildsNourishmentPlantRenderRow[]|null>(null);
   const renderedAnimals=useRef<readonly (WildsWildAnimalProjection|WildsOwnedLivestockProjection)[]>([]);
+  const wildResidents = useRef<readonly WildsWildAnimalProjection[]>([]);
+  const listening = useRef(new Map<string, { x: number; y: number; z: number; atMs: number; startedAt: number }>());
+  const observedContact = useRef(-Infinity);
+  const nextSight = useRef({ atMs: 0, index: 0 });
+  const reactionPose = useRef<WildsFaunaAttentionPose | null>(null);
+  const sceneData = useMemo(() => ({ presence: props.presenceMotion }), [props.presenceMotion]);
   const fruitTouchRadii=useRef<number[]>([]);
   const fruitRaycast=useMemo(()=>createWildsFruitTouchRaycast(fruitTouchRadii.current),[]);
   const time=useRef<{observedKai:number;clock:ReturnType<typeof createWildsKaiRuntimeClock>|null;lastDraw:number}>({observedKai:props.kaiUPulse,clock:null,lastDraw:0});
@@ -166,6 +177,11 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   };
   const drawAnimals=(kai:number)=>{
     const current=latest.current,outer=!current.spaceId||current.spaceId==='wildz.space.outer.v1';reset(animals.current,ANIMAL_SHAPES);
+    const presence = current.suspended ? null : current.presenceMotion;
+    const contact = presence?.contact;
+    const now = time.current.lastDraw;
+    const heardNewContact = contact && contact.atMs > observedContact.current;
+    if (heardNewContact) observedContact.current = contact.atMs;
     if(selectionRing.current)selectionRing.current.visible=false;
     const drawAnimal=(animal:WildsWildAnimal,p:{x:number;y:number;z:number},heading:number,gait:number,moving:boolean,grazing:boolean,pose:WildsFaunaLifePose,effect?:WildsHuntAnimationFrame,overridePick?:Pick)=>{
       const pick=overridePick??animalPicks.current.get(animal.animalId),cos=Math.cos(heading),sin=Math.sin(heading);
@@ -183,8 +199,39 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         write(animals.current,shape,{x:p.x+localX*cos+localZ*sin,y:groundY+localY+(effect?.lift??0),z:p.z+localZ*cos-localX*sin},[sx*size,sy*size,sz*size],tone,pick,[tilt+lean,heading+yaw,roll]);
       },pose);
     };
-    if(outer) for(const animal of (current.animals??[]).filter(a=>a.status==='wild').slice(0,DETAIL[current.qualityTier??'medium'].animals)) {
-      const motion=projectWildsWildAnimalPosition(animal,kai);drawAnimal(animal,motion.position,motion.heading,motion.gait,motion.moving,motion.grazing,motion.pose);
+    const sightCheck = nextSight.current;
+    const sightAnimal = presence && now >= sightCheck.atMs && wildResidents.current.length
+      ? wildResidents.current[sightCheck.index % wildResidents.current.length]
+      : null;
+    if (sightAnimal) { sightCheck.atMs = now + 80; sightCheck.index++; }
+    if(outer) for(const animal of wildResidents.current) {
+      const motion = projectWildsWildAnimalPosition(animal, kai);
+      const spaceId = current.spaceId ?? 'wildz.space.outer.v1';
+      const heard = heardNewContact && wildsFaunaHearsContact(contact, motion.position, animal.species, spaceId, now);
+      const saw = animal === sightAnimal && wildsFaunaSeesExplorer(motion.position, motion.heading, current.origin, Boolean(current.crouched), current.cover);
+      if (presence && (heard || saw)) {
+        const source = heard ? contact : current.origin;
+        const prior = listening.current.get(animal.animalId);
+        if (prior) {
+          prior.x = source.x; prior.y = source.y; prior.z = source.z; prior.atMs = now;
+        } else listening.current.set(animal.animalId, { x: source.x, y: source.y, z: source.z, atMs: now, startedAt: now });
+        const attention = presence.attention;
+        attention.x = motion.position.x; attention.y = motion.position.y; attention.z = motion.position.z;
+        attention.atMs = now; attention.spaceId = spaceId;
+      }
+      let pose = motion.pose;
+      const reaction = listening.current.get(animal.animalId);
+      if (reaction && presence) {
+        const age = now - reaction.atMs;
+        if (age >= 1_450) listening.current.delete(animal.animalId);
+        else {
+          const attentionPose = reactionPose.current ??= { ...motion.pose };
+          Object.assign(attentionPose, motion.pose);
+          writeWildsFaunaAttention(attentionPose, reaction, motion.position, motion.heading, now - reaction.startedAt, 1_450 - age, Boolean(current.reducedMotion));
+          pose = attentionPose;
+        }
+      }
+      drawAnimal(animal,motion.position,motion.heading,motion.gait,motion.moving,motion.grazing,pose);
     }
     for(const animal of residentLivestock) {
       // The same individual behavior stays inside the farm's existing local extent.
@@ -229,10 +276,12 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     }));
     plantPicks.current=nextPlantPicks;
     if(renderedPlants.current!==rows){renderedPlants.current=rows;drawPlants(rows);}
-    const visibleAnimals=[...(outer?(props.animals??[]).filter(a=>a.status==='wild').slice(0,DETAIL[quality].animals):[]),...residentLivestock];
+    wildResidents.current = outer ? (props.animals ?? []).filter(animal => animal.status === 'wild').slice(0, DETAIL[quality].animals) : [];
+    const visibleAnimals=[...wildResidents.current,...residentLivestock];
     const nextAnimalPicks=new Map<string, Extract<Pick,{kind:'animal'}>>();
     for(const animal of visibleAnimals){const pick=animalPicks.current.get(animal.animalId)??{kind:'animal' as const,animal};pick.animal=animal;nextAnimalPicks.set(animal.animalId,pick);}
     animalPicks.current=nextAnimalPicks;
+    for (const id of listening.current.keys()) if (!outer || props.suspended || !nextAnimalPicks.has(id)) listening.current.delete(id);
     const animalChanged=visibleAnimals.length!==renderedAnimals.current.length||visibleAnimals.some((animal,index)=>{
       const prior=renderedAnimals.current[index]!;
       return animal.animalId!==prior.animalId||animal.species!==prior.species||animal.position.x!==prior.position.x||animal.position.y!==prior.position.y||animal.position.z!==prior.position.z;
@@ -254,7 +303,9 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     if(pick.kind==='plant'){if(latest.current.onInspect)latest.current.onInspect(pick.plant);else if(pick.plant.canGather)latest.current.onGather?.(pick.plant);}
     else latest.current.onInspect?.(pick.animal);
   };
-  return <group ref={sceneGroup} name="wilds-nourishment-landscape" position={[sceneOrigin.current.x-props.origin.x,sceneOrigin.current.y-props.origin.y,sceneOrigin.current.z-props.origin.z]}>
+  return <group ref={sceneGroup} name="wilds-nourishment-landscape"
+    userData={sceneData}
+    position={[sceneOrigin.current.x-props.origin.x,sceneOrigin.current.y-props.origin.y,sceneOrigin.current.z-props.origin.z]}>
     {SHAPES.map(shape=><instancedMesh key={`plant-${shape}`} name={`nourishment-plants-${shape}`} ref={mesh=>{plants.current[shape].mesh=mesh;}} args={[resources.geometries[shape],shape==='apple'?resources.fruitMaterial:resources.plantMaterial,CAPACITY]} raycast={shape==='apple'?fruitRaycast:undefined} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={event=>activate(event,plants.current,shape)} />)}
     {ANIMAL_SHAPES.map(shape=><instancedMesh key={`animal-${shape}`} name={`landscape-fauna-${shape}`} ref={mesh=>{animals.current[shape].mesh=mesh;mesh?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);}} args={[resources.geometries[shape],resources.animalMaterial,CAPACITY]} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={event=>activate(event,animals.current,shape)} />)}
     <mesh ref={selectionRing} name="selected-landscape-animal" visible={false} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><torusGeometry args={[1,.027,6,28]} /><meshBasicMaterial color="#dfebae" transparent opacity={.72} depthWrite={false} /></mesh>

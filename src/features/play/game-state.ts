@@ -1,3 +1,4 @@
+import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "./wilds-player-body";
 import {projectWildsClearanceHistory} from './wilds-building-clearance';
 import {resolveCreationMovement,resolveCreationFlight,creationFloorSupportAt,creationPositionIsClear,prepareCreationNavigation,type CreationNavigation} from './creation/navigation';
 import {createPlayerBreaths,restorePlayerBreaths,isPlayerBreaths,advancePlayerBreaths,recordPlayerExertion,playerBreathEnergy,recoverPlayerBreaths} from "./player-breath-energy";
@@ -131,8 +132,8 @@ export type { WildsSupportAssetIds } from "./wilds-v3-contracts";
 export type GameAction = "explore" | "train" | "mission";
 export type MoveDirection = "north" | "south" | "west" | "east";
 export type WildsInput = (
-  | { type: "move"; direction: MoveDirection; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
-  | { type: "move-vector"; x: number; z: number; mode?: WildsMovementMode; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
+  | { type: "move"; direction: MoveDirection; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
+  | { type: "move-vector"; x: number; z: number; mode?: WildsMovementMode; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
   | { type: "site-portal"; direction: "enter" | "exit"; siteKey: string; siteRuntime: WildsSiteRuntimeProjection }
   | { type: "apply-rift-grant"; grant: RiftTravelGrant; playerId: string }
   | { type: "record-world-activity"; activity: WildsActivityEntry }
@@ -2407,6 +2408,8 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
         ? traversalCapabilities.includes("glide")
         : false;
     const movementCapabilities = traversalCapabilities;
+    const bodyHeight = !admittedAirborne && input.crouched ? WILDS_PLAYER_CROUCHED_HEIGHT : WILDS_PLAYER_BODY_HEIGHT;
+    const siteBodyHeight = input.crouched === undefined ? undefined : bodyHeight;
     const currentSpace = state.siteSpace ?? normalizeWildsSiteSpaceState(undefined, {
       x: state.player.x,
       y: wildsTerrainElevation(state.player.x, state.player.z),
@@ -2419,8 +2422,8 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const sceneryClearance = input.siteRuntime?.physical.sceneryClearance;
     const movement = currentSpace.spaceId === "wildz.space.outer.v1"
       ? input.type === "move"
-        ? movePlayer(state.player, input.direction, movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance)
-        : movePlayerVector(state.player, input.x, input.z, movementScale(input.mode ?? "walk"), movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance)
+        ? movePlayer(state.player, input.direction, movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight)
+        : movePlayerVector(state.player, input.x, input.z, movementScale(input.mode ?? "walk"), movementCapabilities, admittedAirborne ? input.aerialMode : undefined, input.verticalClearance, admittedAirborne ? input.verticalWorldY : currentSpace.position.y, input.structureSupports, input.additionalObstacles, input.kaiUPulse,additionalSupportAt,groundElevationAt,sceneryClearance,bodyHeight)
       : movePlayerInsideSite(state.player, input);
     const siteMovement = input.siteRuntime ? writeWildsSiteRuntimeMovement(
       input.siteMovementOutput ?? { x: movement.position.x, z: movement.position.z, floorY: movement.elevation, ceilingY: Number.POSITIVE_INFINITY, surfaceId: null, flooded: false, blocked: false, blockedByClimb: false },
@@ -2431,41 +2434,48 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       state.player.z,
       movement.position.x,
       movement.position.z,
-      .38,
+      WILDS_PLAYER_BODY_RADIUS,
       movement.elevation,
       movementCapabilities.includes("climb"),
-      admittedAirborne ? input.verticalWorldY : undefined
+      admittedAirborne ? input.verticalWorldY : undefined,
+      admittedAirborne ? undefined : siteBodyHeight
     ) : null;
     if (siteMovement && !admittedAirborne && currentSpace.spaceId === "wildz.space.outer.v1") {
       const manualFloor = wildsStructureSupportAt({ x: siteMovement.x, z: siteMovement.z }, input.structureSupports, 0, currentSpace.position.y),createdFloor=additionalSupportAt?.({x:siteMovement.x,z:siteMovement.z},0,currentSpace.position.y);
       const builtFloor=createdFloor&&(!manualFloor||createdFloor.deckY>manualFloor.deckY)?createdFloor:manualFloor;
-      if (builtFloor && builtFloor.deckY >= siteMovement.floorY && builtFloor.deckY + 1.55 <= siteMovement.ceilingY) siteMovement.floorY = builtFloor.deckY;
+      if (builtFloor && builtFloor.deckY >= siteMovement.floorY && builtFloor.deckY + bodyHeight <= siteMovement.ceilingY) siteMovement.floorY = builtFloor.deckY;
     }
     const proposedPlayer=siteMovement?{x:siteMovement.x,z:siteMovement.z}:movement.position;
     const proposedY=siteMovement?.floorY??(currentSpace.spaceId==='wildz.space.outer.v1'?movement.elevation:currentSpace.position.y);
-    let creationMovement=input.creationNavigation?(admittedAirborne?resolveCreationFlight:resolveCreationMovement)(input.creationNavigation,currentSpace.spaceId,{x:state.player.x,y:admittedAirborne?(input.verticalWorldY??currentSpace.position.y):currentSpace.position.y,z:state.player.z},{x:proposedPlayer.x,y:admittedAirborne?(input.verticalWorldY??proposedY):proposedY,z:proposedPlayer.z},admittedAirborne?.35:.38):null;
+    const from = { x: state.player.x, y: currentSpace.position.y, z: state.player.z };
+    const to = { x: proposedPlayer.x, y: proposedY, z: proposedPlayer.z };
+    let creationMovement = input.creationNavigation
+      ? admittedAirborne
+        ? resolveCreationFlight(input.creationNavigation, currentSpace.spaceId, { ...from, y: input.verticalWorldY ?? from.y }, { ...to, y: input.verticalWorldY ?? to.y })
+        : resolveCreationMovement(input.creationNavigation, currentSpace.spaceId, from, to, WILDS_PLAYER_BODY_RADIUS, bodyHeight)
+      : null;
     if(creationMovement&&!admittedAirborne&&Math.hypot(creationMovement.position.x-proposedPlayer.x,creationMovement.position.z-proposedPlayer.z)>.00001){
       // Creation contact may slide sideways after terrain/site collision. The
       // adjusted endpoint must still satisfy both earlier collision domains.
       const point=creationMovement.position;
       let ground=currentSpace.spaceId==='wildz.space.outer.v1'?resolveWildsGroundMovement(point,point,{
         capabilities:movementCapabilities,verticalWorldY:point.y,structureSupports:input.structureSupports,
-        additionalObstacles:input.additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance
+        additionalObstacles:input.additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight:bodyHeight
       }):null;
       let site=input.siteRuntime?writeWildsSiteRuntimeMovement(
         {x:point.x,z:point.z,floorY:point.y,ceilingY:Infinity,surfaceId:null,flooded:false,blocked:false,blockedByClimb:false},
-        input.siteRuntime,currentSpace.spaceId,point.x,point.y,point.z,point.x,point.z,.38,ground?.elevation??point.y,movementCapabilities.includes('climb')
+        input.siteRuntime,currentSpace.spaceId,point.x,point.y,point.z,point.x,point.z,WILDS_PLAYER_BODY_RADIUS,ground?.elevation??point.y,movementCapabilities.includes('climb'),undefined,siteBodyHeight
       ):null;
       const floorY=ground||site?Math.max(ground?.elevation??-Infinity,site?.floorY??-Infinity):point.y;
       const settled={...point,y:floorY};
       if(ground&&Math.abs(floorY-point.y)>.00001)ground=resolveWildsGroundMovement(settled,settled,{
         capabilities:movementCapabilities,verticalWorldY:floorY,structureSupports:input.structureSupports,
-        additionalObstacles:input.additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance
+        additionalObstacles:input.additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight:bodyHeight
       });
-      if(site&&Math.abs(floorY-point.y)>.00001)site=writeWildsSiteRuntimeMovement(site,input.siteRuntime!,currentSpace.spaceId,point.x,floorY,point.z,point.x,point.z,.38,floorY,movementCapabilities.includes('climb'));
+      if(site&&Math.abs(floorY-point.y)>.00001)site=writeWildsSiteRuntimeMovement(site,input.siteRuntime!,currentSpace.spaceId,point.x,floorY,point.z,point.x,point.z,WILDS_PLAYER_BODY_RADIUS,floorY,movementCapabilities.includes('climb'),undefined,siteBodyHeight);
       const groundClear=!ground||(!ground.traversalBlockedBy&&Math.hypot(ground.position.x-point.x,ground.position.z-point.z)<=.00001);
-      const siteClear=!site||(!site.blocked&&Math.hypot(site.x-point.x,site.z-point.z)<=.00001&&floorY+1.55<=site.ceilingY+.00001);
-      if(!groundClear||!siteClear||!creationPositionIsClear(input.creationNavigation!,currentSpace.spaceId,settled,.38))creationMovement={position:{x:state.player.x,y:currentSpace.position.y,z:state.player.z},blocked:true};
+      const siteClear=!site||(!site.blocked&&Math.hypot(site.x-point.x,site.z-point.z)<=.00001&&floorY+bodyHeight<=site.ceilingY+.00001);
+      if(!groundClear||!siteClear||!creationPositionIsClear(input.creationNavigation!,currentSpace.spaceId,settled,WILDS_PLAYER_BODY_RADIUS,bodyHeight))creationMovement={position:{x:state.player.x,y:currentSpace.position.y,z:state.player.z},blocked:true};
       else creationMovement={...creationMovement,position:settled};
     }
     const nextPlayer=creationMovement?{x:creationMovement.position.x,z:creationMovement.position.z}:proposedPlayer;
@@ -2705,7 +2715,8 @@ function movePlayer(
   kaiUPulse?: number,
   additionalSupportAt?: WildsAdditionalGroundSupport,
   groundElevationAt?: WildsGroundElevationAt,
-  sceneryClearance?: readonly WildsBuildSceneryFootprint[]
+  sceneryClearance?: readonly WildsBuildSceneryFootprint[],
+  groundBodyHeight?: number
 ) {
   const next = { ...player };
 
@@ -2723,7 +2734,7 @@ function movePlayer(
     intended.x = clamp(intended.x, worldBounds.min, worldBounds.max);
     intended.z = clamp(intended.z, worldBounds.min, worldBounds.max);
   }
-  return resolveWildsGroundMovement(player, intended, { capabilities, aerialMode, verticalClearance, verticalWorldY, structureSupports, additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance });
+  return resolveWildsGroundMovement(player, intended, { capabilities, aerialMode, verticalClearance, verticalWorldY, structureSupports, additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight });
 }
 
 function movePlayerVector(
@@ -2740,7 +2751,8 @@ function movePlayerVector(
   kaiUPulse?: number,
   additionalSupportAt?: WildsAdditionalGroundSupport,
   groundElevationAt?: WildsGroundElevationAt,
-  sceneryClearance?: readonly WildsBuildSceneryFootprint[]
+  sceneryClearance?: readonly WildsBuildSceneryFootprint[],
+  groundBodyHeight?: number
 ) {
   const safeX = Number.isFinite(x) ? x : 0;
   const safeZ = Number.isFinite(z) ? z : 0;
@@ -2756,7 +2768,7 @@ function movePlayerVector(
     intended.x = clamp(intended.x, worldBounds.min, worldBounds.max);
     intended.z = clamp(intended.z, worldBounds.min, worldBounds.max);
   }
-  return resolveWildsGroundMovement(player, intended, { capabilities, aerialMode, verticalClearance, verticalWorldY, structureSupports, additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance });
+  return resolveWildsGroundMovement(player, intended, { capabilities, aerialMode, verticalClearance, verticalWorldY, structureSupports, additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight });
 }
 
 function movePlayerInsideSite(player: PlayState["player"], input: Extract<WildsInput, { type: "move" | "move-vector" }>) {

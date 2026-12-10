@@ -227,9 +227,7 @@ export function WildsEnvironment({
   const physicalObstacles = useMemo(() => outer ? filterWildsBuildScenery(tiles.flatMap((tile) => wildsTerrainObstaclesForTile(tile.tileX, tile.tileZ)),sceneryClearance) : EMPTY_VALUES, [outer, tiles,sceneryClearance]);
   const projectResourcePlacements = useMemo(createWildsResourcePlacementProjector, []);
   const { trees, rocks } = useMemo(() => projectResourcePlacements(physicalObstacles, livingWorld?.harvestedSources, kaiUPulse, activeWorkSource),
-    // Work identity includes restarts at the same source; other work fields do not affect transforms.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projectResourcePlacements, physicalObstacles, livingWorld?.harvestedSources, kaiUPulse, activeWorkSource?.sourceId, activeWorkSource?.startedAtMs]);
+    [projectResourcePlacements, physicalObstacles, livingWorld?.harvestedSources, kaiUPulse, activeWorkSource]);
   const bushes = useMemo(() => outer ? placements(tiles, "bushCount", 211, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,p.scale)) : EMPTY_PLACEMENTS, [outer, qualityProfile.foliage, tiles,sceneryClearance]);
   const flowers = useMemo(() => outer ? placements(tiles, "flowerCount", 401, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,.2)) : EMPTY_PLACEMENTS, [outer, qualityProfile.foliage, tiles,sceneryClearance]);
 

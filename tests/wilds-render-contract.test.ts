@@ -484,7 +484,9 @@ describe("Receiz Wilds rendering contract", () => {
     assert.match(controls, /<WildzCreatureDrawer/);
     assert.doesNotMatch(controls, /sortedCards\.map/);
     assert.doesNotMatch(creatureDrawer, /WildsInventory|cameraHeading|movementMode|playerPosition/);
-    assert.match(commandDock, /activeItem\s*\?[\s\S]*?activeItem\.content/);
+    assert.match(commandDock, /activeItem = items\.find\(\(item\) => item\.key === activeKey\)/);
+    assert.match(commandDock, /useMemo\(\(\) => activeItem\?\.renderContent\(\), \[activeItem\]\)/);
+    assert.match(commandDock, /\{activeItem && typeof document !== "undefined" \? createPortal\([\s\S]*?\{activeContent\}/);
     assert.match(controls, /bedSleep \? <button aria-label=\{bedSleep.sleeping \? "Wake up" : "Sleep in bed"\}/);
     assert.match(source, /key: "mission"/);
     assert.match(css, /\.mobile-play-wrap \.wilds-stage\s*\{[^}]*min-height:\s*0/);
@@ -783,6 +785,7 @@ describe("Receiz Wilds rendering contract", () => {
   });
 
   it("keeps creatures hidden until an exact terrain search reveals one", async () => {
+    const battleSwitch = await readFile("src/features/play/WildsBattleSwitch.tsx", "utf8");
     const state = await readFile("src/features/play/game-state.ts", "utf8");
     const world = await readFile("src/features/play/WildsWorldCanvas.tsx", "utf8");
     const environment = await readFile("src/features/play/WildsEnvironment.tsx", "utf8");
@@ -803,7 +806,8 @@ describe("Receiz Wilds rendering contract", () => {
     assert.match(battle, /wilds-battle-condition/);
     assert.match(battle, /type: "focus"/);
     assert.match(battle, /aria-label="Capture weakened creature"/);
-    assert.match(battle, /Switch active card/);
+    assert.match(battle, /<WildsBattleSwitch/);
+    assert.match(battleSwitch, /Switch active card/);
     assert.match(battle, /battle\.wild\.hpRatio > 0\.3/);
     assert.match(world, /function EncounterSequence/);
     assert.match(world, /const encounter = state\.encounter/);

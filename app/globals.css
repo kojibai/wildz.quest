@@ -3535,7 +3535,7 @@ button.wildz-work-capability:focus-visible { outline: 2px solid #b8f5d9; outline
 
 .wilds-battle-meta {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   color: #f7c948;
@@ -3543,8 +3543,83 @@ button.wildz-work-capability:focus-visible { outline: 2px solid #b8f5d9; outline
   font-weight: 800;
 }
 
-.wilds-battle-meta label { display: flex; align-items: center; gap: 6px; }
-.wilds-battle-meta select { max-width: 150px; min-height: 28px; border: 0; border-radius: 8px; font-size: 9px; }
+.wilds-switch { position: relative; flex: 0 1 190px; min-width: 122px; }
+.wilds-switch-toggle,
+.wilds-switch-option {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 17px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  padding: 5px 9px 5px 6px;
+  border: 1px solid #72cbaa59;
+  border-radius: 10px;
+  background: linear-gradient(115deg, #254d40, #152e28);
+  color: #effcf4;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.wilds-switch-toggle > span:nth-child(2),
+.wilds-switch-option > span:nth-child(2) { display: grid; gap: 2px; min-width: 0; }
+.wilds-switch-toggle strong,
+.wilds-switch-option strong { overflow: hidden; font-size: 12px; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.wilds-switch-toggle small,
+.wilds-switch-panel header small { color: #a7dfc7; font-size: 8px; font-weight: 850; letter-spacing: .095em; text-transform: uppercase; }
+.wilds-switch-toggle > svg,
+.wilds-switch-option > svg { color: #9cdbc0; }
+.wilds-switch-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.wilds-switch-toggle:disabled { border-color: #79938a40; background: #1b2b25; cursor: default; }
+.wilds-switch-toggle:disabled > svg { visibility: hidden; }
+.wilds-switch-mark {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--switch-accent) 46%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--switch-accent) 14%, #0d211b);
+  color: var(--switch-accent);
+}
+.wilds-switch-panel {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: calc(100% + 9px);
+  display: grid;
+  width: min(304px, calc(100vw - 42px));
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid #75d2ae80;
+  border-radius: 15px;
+  background: radial-gradient(ellipse at top right, #284d40, transparent 74%), #11251e;
+  box-shadow: 0 14px 28px #04120dc0, inset 0 1px #c4ffe326;
+}
+.wilds-switch-panel header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 4px; }
+.wilds-switch-panel header div { display: grid; gap: 4px; }
+.wilds-switch-panel header strong { color: #f2fae9; font-size: 14px; line-height: 1.15; }
+.wilds-switch-close {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  place-items: center;
+  border: 1px solid #a4dbc344;
+  border-radius: 8px;
+  background: #143026;
+  color: #b8e7d3;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.wilds-switch-options { display: grid; align-content: start; gap: 5px; max-height: min(216px, 28dvh); overflow: auto; overscroll-behavior: contain; padding: 2px; }
+.wilds-switch-option { min-height: 48px; background: #203c31; }
+.wilds-switch-option small { color: #b8cec2; font-size: 10px; }
+.wilds-switch button:enabled:active,
+.wilds-switch button:focus-visible { outline: 2px solid #9de8c5; outline-offset: -2px; }
+@media (hover: hover) {
+  .wilds-switch button:enabled:hover { border-color: #9de8c5; background: #305546; }
+}
 
 @media (max-width: 560px) {
   .wilds-battle { inset: 7px; bottom: var(--wildz-combat-control-clearance); }
@@ -3553,6 +3628,13 @@ button.wildz-work-capability:focus-visible { outline: 2px solid #b8f5d9; outline
   .wilds-battle-actions button { min-height: 41px; padding: 5px; }
   .wilds-battle-console { gap: 5px; padding: 7px; }
   .wilds-battle-intent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wilds-battle-meta > span { min-width: 0; line-height: 1.4; }
+  .wilds-switch { flex-basis: 154px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .wilds-switch-panel { top: auto; gap: 5px; }
+  .wilds-switch-panel header { min-height: 44px; }
+  .wilds-switch-options { max-height: min(140px, 24dvh); }
 }
 
 .wilds-canvas-wrap,
@@ -17315,6 +17397,8 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
     animation: none !important;
     transition: none !important;
   }
+
+  .wilds-sleep-cue i { animation: none !important; opacity: .72; }
 }
 
 /* Authoritative body-portal cascade: only the inner content viewport scrolls. */
@@ -17878,10 +17962,33 @@ body:has(.wilds-stage.is-creation-placement) .wildz-pwa-notice { visibility: hid
 .wildz-player-action-pad { display: grid; grid-template-columns: repeat(2,44px); gap: 4px 6px; width: 112px; padding: 8px; justify-self: end; border: 1px solid #8ed8bd55; border-radius: 32px 32px 26px 26px; background: linear-gradient(155deg,#1b3739e8,#0a1c23f2); box-shadow: inset 0 1px #ffffff12,0 7px 20px #0005; pointer-events: auto; touch-action: none; }
 .wildz-player-action-pad > button { position: relative; display: grid; place-items: center; width:44px; height:44px; min-height:44px; padding:0; border:1px solid #a2e7ce40; border-radius:50%; color:#d6f7e9; background:linear-gradient(145deg,#2f5754,#162e34); box-shadow:inset 0 1px #ffffff1f,0 2px 3px #0007; touch-action:none; -webkit-tap-highlight-color:transparent; }
 .wildz-player-action-pad > .wildz-player-jump { grid-column:1/-1; justify-self:center; color:#f7dfad; border-color:#dfc18155; }
+.wildz-player-action-pad.has-stance > .wildz-player-jump { grid-column:auto; }
+.wildz-player-action-pad > .wildz-player-crouch { color:#afdbc6; }
+.wildz-player-action-pad > .wildz-player-crouch[aria-pressed="true"] { color:#e0fff0; background:#285d4d; border-color:#a4eed0; }
 .wildz-player-action-pad .wildz-player-hand > small { position:absolute; bottom:3px; right:8px; font-size:7px; font-weight:800; line-height:1; color:#a6cabb; }
 .wildz-player-action-pad > button:active { transform:translateY(1px); background:#376d5e; box-shadow:inset 0 2px 4px #0006; }
 .wildz-player-action-pad > button:focus-visible { outline:2px solid #b7f2d5;outline-offset:3px; }
 .wildz-player-action-pad > button:disabled { opacity:.45; }
+
+.wilds-sleep-cue {
+  display: flex;
+  align-items: flex-start;
+  gap: 3px;
+  height: 17px;
+  color: #dbf3e5;
+  font-size: 11px;
+  font-weight: 700;
+  text-shadow: 0 1px 4px #0d2f26;
+  pointer-events: none;
+}
+.wilds-sleep-cue i { font-style: normal; animation: wilds-sleep-drift 2.8s ease-out infinite; }
+.wilds-sleep-cue i + i { font-size: 9px; animation-delay: .42s; }
+.wilds-sleep-cue[data-still="true"] i { animation: none; opacity: .72; }
+@keyframes wilds-sleep-drift {
+  0% { opacity: .28; transform: translateY(2px); }
+  24%, 56% { opacity: .82; }
+  100% { opacity: .22; transform: translateY(-9px); }
+}
 .wildz-player-equipment-readout { grid-column:1/-1; max-width:96px; text-align:center; color:#d3e9cb; font-size:9px; line-height:1.25; overflow-wrap:anywhere; pointer-events:none; }
 .wildz-equipment-reticle { position:fixed; left:50%; top:50%; width:20px; height:20px; transform:translate(-50%,-50%); border:1px solid #e1f4dba6; border-radius:50%; pointer-events:none; box-shadow:0 0 2px #071c14; }
 .wildz-equipment-reticle::before,.wildz-equipment-reticle::after { content:""; position:absolute; background:#e8f6df; box-shadow:0 0 2px #071c14; }

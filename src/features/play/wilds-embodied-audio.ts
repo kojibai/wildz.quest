@@ -8,6 +8,7 @@ export type WildsEmbodiedSource = {
 export type WildsEmbodiedSound = { assetId: string; gain: number; pan: number; playbackRate: number; group: 'effects' | 'ambience' };
 export type WildsEmbodiedSnapshot = {
   listener: WildsAudioPoint; heading: number; spaceId: string; grounded: boolean; running: boolean;
+  contactAudio?: boolean;
   swimming?: boolean; underwater?: boolean;
   aerialMode?: 'ground' | 'flight' | 'glide';
   sources: Iterable<WildsEmbodiedSource>;
@@ -20,6 +21,13 @@ const surfaceAssets: Record<WildsFootSurface, readonly string[]> = {
   trail: ['step-trail'], rock: ['step-rock'], 'mountain-rock': ['climb-rock'], wood: ['step-wood-1', 'step-wood-2'],
   'shallow-water': ['step-water-1', 'step-water-2'], 'deep-water': []
 };
+
+export function wildsContactSound(surface: WildsFootSurface, sequence: number, landing: boolean, crouched: boolean, running: boolean): WildsEmbodiedSound | null {
+  const assets = surfaceAssets[surface];
+  if (!assets.length) return null;
+  return { assetId: assets[sequence % assets.length]!, gain: landing ? .16 : crouched ? .034 : running ? .12 : .085,
+    pan: 0, playbackRate: landing ? .86 : sequence % 2 ? .96 : 1.04, group: 'effects' };
+}
 const finite = (point: WildsAudioPoint) => Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z);
 const distance = (a: WildsAudioPoint, b: WildsAudioPoint) => Math.hypot(a.x-b.x, a.y-b.y, a.z-b.z);
 const contactGains = [.94, 1, .97, .92, .98, .95] as const;
@@ -69,7 +77,7 @@ export function createWildsEmbodiedAudioPlanner() {
       if(step(listener,snapshot.listener,now,snapshot.swimming?1.1:snapshot.running?1.05:.72,snapshot.swimming?800:snapshot.running?220:320)) {
         const sound=snapshot.swimming
           ? {assetId:`swim-water-${listener.sequence%2+1}`,gain:.12,pan:0,playbackRate:1,group:'effects' as const}
-          : footfall(snapshot,snapshot.listener,listener,snapshot.running?.12:.085,0,'effects');
+          : snapshot.contactAudio ? null : footfall(snapshot,snapshot.listener,listener,snapshot.running?.12:.085,0,'effects');
         if(sound)sounds.push(sound);
       }
     } else { move(listener,snapshot.listener,now); listener.travelled=0; }

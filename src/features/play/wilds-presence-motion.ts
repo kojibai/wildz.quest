@@ -1,0 +1,93 @@
+import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
+import type { WildsFootSurface } from "./wilds-embodied-audio";
+import type { WildsFaunaLifePose } from "./wilds-fauna-motion";
+import { wildsTerrainObstacleRayDistance } from "./wilds-terrain-obstacle-ray";
+import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
+
+type Point = { x: number; y: number; z: number };
+type Contact = Point & { atMs: number; sequence: number; spaceId: string; reach: number; surface: WildsFootSurface; landing: boolean };
+const CONTACT_REACH: Record<WildsFootSurface, number> = {
+  grass: 3.5, soil: 4, sand: 3, trail: 4.5, rock: 5.5, "mountain-rock": 5.5,
+  wood: 6, "shallow-water": 8, "deep-water": 5
+};
+const HEARING: Record<WildsAnimalSpecies, number> = { hare: 1.2, "ground-bird": 1, "meadow-goat": .8 };
+export const WILDS_CROUCH_SPEED = .46;
+export const WILDS_CROUCH_EYE_DROP = .36;
+
+export function createWildsPresenceMotion() {
+  return {
+    crouched: false,
+    contact: { x: 0, y: 0, z: 0, atMs: -Infinity, sequence: 0, spaceId: "", reach: 0, surface: "grass", landing: false } as Contact,
+    attention: { x: 0, y: 0, z: 0, atMs: -Infinity, spaceId: "" },
+    step: { x: NaN, z: NaN, spaceId: "", distance: 0 }
+  };
+}
+export type WildsPresenceMotion = ReturnType<typeof createWildsPresenceMotion>;
+
+export function advanceWildsPresenceStride(step: WildsPresenceMotion["step"], position: Point, spaceId: string, grounded: boolean, crouched: boolean, running: boolean) {
+  const moved = Math.hypot(position.x - step.x, position.z - step.z);
+  if (spaceId !== step.spaceId || !grounded || !Number.isFinite(moved) || moved > 2.2) step.distance = 0;
+  else step.distance += moved;
+  step.x = position.x;
+  step.z = position.z;
+  step.spaceId = spaceId;
+  if (step.distance < (crouched ? .53 : running ? 1.05 : .72)) return false;
+  step.distance = 0;
+  return true;
+}
+
+export function recordWildsPresenceContact(contact: Contact, point: Point, spaceId: string, atMs: number,
+  surface: WildsFootSurface, landing: boolean, crouched: boolean, running: boolean) {
+  contact.x = point.x;
+  contact.y = point.y;
+  contact.z = point.z;
+  contact.atMs = atMs;
+  contact.sequence++;
+  contact.spaceId = spaceId;
+  contact.surface = surface;
+  contact.landing = landing;
+  contact.reach = CONTACT_REACH[surface] * (landing ? 1.25 : crouched ? .31 : running ? 1.12 : .72);
+}
+
+export function wildsFaunaHearsContact(contact: Contact, point: Point, species: WildsAnimalSpecies, spaceId: string, nowMs: number) {
+  if (contact.spaceId !== spaceId || nowMs < contact.atMs || nowMs - contact.atMs > 320) return false;
+  const reach = contact.reach * HEARING[species];
+  return (point.x - contact.x) ** 2 + (point.y - contact.y) ** 2 + (point.z - contact.z) ** 2 <= reach ** 2;
+}
+
+export function wildsPresenceAngle(from: number, to: number) {
+  return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+
+export function wildsFaunaSeesExplorer(animal: Point, heading: number, explorer: Point, crouched: boolean,
+  cover?: WildsObstacleIndex) {
+  const x = explorer.x - animal.x, z = explorer.z - animal.z;
+  const y = explorer.y + (crouched ? .86 : 1.35) - (animal.y + .55);
+  const distance = Math.hypot(x, y, z);
+  if (distance < .05 || distance > (crouched ? 2.5 : 5.5)) return false;
+  if ((Math.sin(heading) * x + Math.cos(heading) * z) < distance * .34) return false;
+  if (!cover) return true;
+  const origin = { x: animal.x, y: animal.y + .55, z: animal.z };
+  const direction = { x: x / distance, y: y / distance, z: z / distance };
+  const obstacles = queryWildsObstacles(cover, { minX: animal.x, maxX: explorer.x, minZ: animal.z, maxZ: explorer.z });
+  for (const obstacle of obstacles) {
+    if (obstacle.material === "soft" || obstacle.kind === "aerial-hazard") continue;
+    const hit = wildsTerrainObstacleRayDistance(origin, direction, obstacle, distance);
+    if (hit !== null && hit < distance - .04) return false;
+  }
+  return true;
+}
+
+/** Head, ears and feeding react while the animal stays on its existing physical path. */
+export type WildsFaunaAttentionPose = { -readonly [Key in keyof WildsFaunaLifePose]: WildsFaunaLifePose[Key] };
+
+export function writeWildsFaunaAttention(pose: WildsFaunaAttentionPose, contact: Point, animal: Point,
+  heading: number, ageMs: number, remainingMs: number, reducedMotion: boolean) {
+  const strength = Math.max(0, Math.min(1, ageMs / 120, remainingMs / 420));
+  const yaw = wildsPresenceAngle(heading, Math.atan2(contact.x - animal.x, contact.z - animal.z));
+  pose.headYaw += Math.max(-1.2, Math.min(1.2, yaw)) * strength;
+  pose.headPitch -= .16 * strength;
+  pose.forage *= 1 - strength;
+  pose.chew *= 1 - strength;
+  pose.ear += (reducedMotion ? .18 : .24 + Math.sin(ageMs * .037) * .09) * strength;
+}

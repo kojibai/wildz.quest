@@ -158,5 +158,6 @@ export function creationBedWakeFloor(source:unknown,player:Player,floorY:number,
 export function projectCreationBedSleepPose(source: unknown, player: Player, floorY: number, actorId: string, kaiUPulse: number): WildsBedSleepPose | null {
   if (!verifyCreationBedSource(source, actorId, kaiUPulse) || !canSleepInCreationBed(source, player, { spaceId: source.spaceId, position: { y: floorY } }, actorId, kaiUPulse)) return null;
   const { geometry } = source, yaw = geometry.yaw;
-  return { position: [geometry.center.x - player.x - Math.sin(yaw) * .72, geometry.center.y + geometry.halfExtents.y + .22 - floorY, geometry.center.z - player.z - Math.cos(yaw) * .72], heading: yaw, pitch: Math.PI / 2 };
+  return { position: [geometry.center.x - player.x - Math.sin(yaw) * .72, geometry.center.y + geometry.halfExtents.y + .22 - floorY, geometry.center.z - player.z - Math.cos(yaw) * .72],
+    surfaceY: geometry.center.y + geometry.halfExtents.y - floorY, heading: yaw, pitch: Math.PI / 2 };
 }

@@ -159,6 +159,7 @@ export function WildsCreatureActor({
   pose = "idle",
   locomotion = "ground",
   gait,
+  attentionYaw,
   poseRef,
   battleAnchors,
   grounded = false
@@ -179,6 +180,7 @@ export function WildsCreatureActor({
   battleAnchors?: { strike: RefObject<THREE.Group | null>; target: RefObject<THREE.Group | null> };
   locomotion?: WildsCreatureLocomotion;
   gait?: RefObject<WildsCompanionGait>;
+  attentionYaw?: RefObject<number>;
   grounded?: boolean;
 }) {
   const readability = useWildsReadability();
@@ -252,6 +254,7 @@ export function WildsCreatureActor({
   const acceptedPose = useRef<{ pose: WildsCreaturePose; locomotion: WildsCreatureLocomotion; grounded: boolean; height: number } | null>(null);
   const groundFlightActive = useRef(false);
   const walking = useRef({ distance: 0, sourceDistance: 0, weight: 0 });
+  const footStep = useRef({ z: 0, lift: 0 });
   useFrame((_, delta) => {
     if (!root.current) return;
     const framePose = poseRef?.current ?? pose;
@@ -283,25 +286,34 @@ export function WildsCreatureActor({
     root.current.rotation.z += (frame.rootRoll - root.current.rotation.z) * blend;
     if (changed) acceptedPose.current = { pose: framePose, locomotion: motionMode, grounded, height: identity.height };
     root.current.scale.setScalar(framePose === "capture" ? 0.9 + Math.sin(time * 5) * 0.035 * motion : 1);
+    const groundedGait = grounded && motionMode === "ground" && gait ? movingWeight * motion : 0;
+    const stepPhase = walking.current.distance * Math.PI * 2 / .65;
+    const stepSide = groundedGait && legged ? Math.sin(stepPhase) * groundedGait : 0;
+    const support = groundedGait && legged ? Math.cos(stepPhase * 2) * groundedGait : 0;
     if (bodyMotion.current) {
-      const slithering = grounded && motionMode === "ground" && !legged && gait;
-      const wave = slithering ? Math.sin(walking.current.distance * 7) * .10 * motion * walking.current.weight : 0;
-      bodyMotion.current.position.x = 0;
+      const wave = !legged && groundedGait ? Math.sin(walking.current.distance * 7) * .10 * groundedGait : 0;
+      // Shift weight above the supporting feet while the ground anchor stays put.
+      bodyMotion.current.position.x = stepSide * .021;
+      bodyMotion.current.position.y = -support * .024;
+      bodyMotion.current.rotation.x = -groundedGait * .052 + support * .043;
       bodyMotion.current.rotation.y = wave * 1.8;
+      bodyMotion.current.rotation.z = identity.asymmetry * .08 - stepSide * .067;
     }
     if (head.current) {
-      head.current.rotation.x = attack ? -0.22 : work ? -.14 + Math.sin(time * 4.2) * .08 * motion : framePose === "weakened" ? 0.16 : Math.sin(time * 0.9) * 0.045 * motion;
-      head.current.rotation.y = framePose === "curious" ? Math.sin(time * 1.4) * 0.18 * motion : 0;
-      head.current.position.y = 0.31 + breath;
+      head.current.rotation.x = attack ? -0.22 : work ? -.14 + Math.sin(time * 4.2) * .08 * motion : framePose === "weakened" ? 0.16 : Math.sin(time * 0.9) * 0.045 * motion - support * .035;
+      const attention = Math.max(-.85, Math.min(.85, attentionYaw?.current ?? 0));
+      head.current.rotation.y = attention || (framePose === "curious" ? Math.sin(time * 1.4) * 0.18 * motion : 0);
+      head.current.position.y = 0.31 + breath - support * .015;
     }
     if (limbs.current) {
       limbs.current.rotation.x = grounded && motionMode === "ground" ? 0 : frame.limbPitch;
       if (grounded && motionMode === "ground") for (const limb of limbs.current.children) {
         if (!limb.userData.walkFoot) continue;
         const {side, front, pad} = limb.userData;
-        const step = companionFootStep(walking.current.distance, side, front, motion > 0);
-        limb.position.z = front * .2 + step.z * walking.current.weight;
-        limb.position.y = (pad ? -.43 : -.3) * identity.height + step.lift * walking.current.weight;
+        const step = companionFootStep(walking.current.distance, side, front, groundedGait > 0, footStep.current);
+        limb.position.z = front * .2 + step.z * groundedGait;
+        limb.position.y = (pad ? -.43 : -.3) * identity.height + step.lift * groundedGait;
+        limb.rotation.x = (pad ? 0 : front * .14) - step.lift * groundedGait * 2.4;
       }
     }
     if (wings.current) {

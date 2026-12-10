@@ -17,6 +17,7 @@ import {
   type WildsTerrainObstacle
 } from "./wilds-terrain-obstacles";
 import { wildsStructureSupportAt, type WildsStructureSupport } from "./wilds-structure-support";
+import { WILDS_PLAYER_BODY_RADIUS } from "./wilds-player-body";
 
 type Point = Readonly<{ x: number; z: number }>;
 export type WildsAdditionalGroundSupport = (point:Point,inset:number,footY:number)=>{deckY:number}|null;
@@ -337,6 +338,16 @@ function pushOutsideObstacle(point: Point, obstacle: WildsTerrainObstacle, capsu
   };
 }
 
+export function wildsConstructionHeadroomIsClear(point: Point & { y: number }, obstacles: readonly WildsTerrainObstacle[], height: number) {
+  for (const obstacle of nearbyWildsMovementObstacles(obstacles, point, point, WILDS_PLAYER_BODY_RADIUS)) {
+    if (!obstacle.id.startsWith("wildz.component:") || !blockingObstacle(obstacle)) continue;
+    if (wildsObstacleVerticalBounds(obstacle).minimum <= point.y + .001 || !wildsObstacleBlocksVerticalBand(obstacle, point.y, height)) continue;
+    const outside = pushOutsideObstacle(point, obstacle, WILDS_PLAYER_BODY_RADIUS, { x: 1, z: 0 });
+    if (outside.x !== point.x || outside.z !== point.z) return false;
+  }
+  return true;
+}
+
 function firstSweepHit(start: Point, target: Point, obstacles: readonly WildsTerrainObstacle[], capsuleRadius: number) {
   const motionX = target.x - start.x;
   const motionZ = target.z - start.z;
@@ -447,6 +458,7 @@ export function resolveWildsGroundMovement(
     aerialMode?: "glide" | "flight";
     verticalClearance?: number;
     verticalWorldY?: number;
+    groundBodyHeight?: number;
     obstacles?: readonly WildsTerrainObstacle[];
     additionalObstacles?: readonly WildsTerrainObstacle[];
     structureSupports?: readonly WildsStructureSupport[];
@@ -550,7 +562,7 @@ export function resolveWildsGroundMovement(
   const obstacles = airborneClearance === null
     ? allObstacles.filter(obstacle => !obstacle.id.startsWith("wildz.component:") || (
       wildsObstacleVerticalBounds(obstacle).maximum > (collisionSupport?.deckY ?? footY) + .001
-      && wildsObstacleBlocksVerticalBand(obstacle, collisionSupport?.deckY ?? footY)
+      && wildsObstacleBlocksVerticalBand(obstacle, collisionSupport?.deckY ?? footY, options.groundBodyHeight)
     ))
     : allObstacles.filter((obstacle) => wildsObstacleBlocksVerticalBand(
       obstacle,

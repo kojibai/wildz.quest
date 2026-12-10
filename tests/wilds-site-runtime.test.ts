@@ -5,8 +5,22 @@ import { describe, it } from "node:test";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsMountainFieldValue } from "../src/features/play/wilds-discovery-sites";
 import { enterWildsSiteRuntime, exitWildsSiteRuntime, prepareWildsSiteRuntime, projectWildsSitePortalCue, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeEncounter, writeWildsSiteRuntimeLanding, writeWildsSiteRuntimeMovement } from "../src/features/play/wilds-site-runtime";
 import { createWildsVerticalTraversalState, writeWildsVerticalTraversalStep } from "../src/features/play/wilds-vertical-traversal";
+import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "../src/features/play/wilds-player-body";
+import { wildsSiteHeadroomIsClear } from "../src/features/play/wilds-site-runtime";
 
 describe("production Wilds site runtime", () => {
+  it("checks low overhangs across spatial cells at the active body height", () => {
+    const physical = admitWildsDiscoveryPhysicalNeighborhood(0, 0);
+    const spaceId = "wildz.space.outer.v1";
+    const ceiling = { id: "ceiling:test", siteKey: "test", spaceId, center: { x: 17.1, y: 101.45, z: 0 }, halfExtents: { x: 1, y: .1, z: 2 } };
+    const runtime = prepareWildsSiteRuntime({ ...physical, mountainFields: [], surfaces: [], solids: [], waterVolumes: [], ceilings: [ceiling] });
+    const output = { x: 0, z: 0, floorY: 0, ceilingY: 0, surfaceId: null, flooded: false, blocked: false, blockedByClimb: false };
+    assert.equal(wildsSiteHeadroomIsClear(runtime, spaceId, 15.9, 100, 0, WILDS_PLAYER_BODY_HEIGHT), false);
+    assert.equal(wildsSiteHeadroomIsClear(runtime, spaceId, 15.9, 100, 0, WILDS_PLAYER_CROUCHED_HEIGHT), true);
+    assert.equal(wildsSiteHeadroomIsClear(runtime, spaceId, 16, 102, 0, WILDS_PLAYER_BODY_HEIGHT), true);
+    assert.equal(writeWildsSiteRuntimeMovement(output, runtime, spaceId, 15.5, 100, 0, 16.2, 0, WILDS_PLAYER_BODY_RADIUS, 100, false, undefined, WILDS_PLAYER_BODY_HEIGHT).x, 15.5);
+    assert.equal(writeWildsSiteRuntimeMovement(output, runtime, spaceId, 15.5, 100, 0, 16.2, 0, WILDS_PLAYER_BODY_RADIUS, 100, false, undefined, WILDS_PLAYER_CROUCHED_HEIGHT).x, 16.2);
+  });
   it("does not turn falling water into a flat swimming surface at the mountaintop", () => {
     const physical = admitWildsDiscoveryPhysicalNeighborhood(-3, 0);
     const fall = physical.waterVolumes.find(water => water.kind === 'waterfall')!;

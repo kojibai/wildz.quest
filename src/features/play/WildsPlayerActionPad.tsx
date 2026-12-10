@@ -20,11 +20,21 @@ function JumpIcon() {
   </svg>;
 }
 
+function CrouchIcon() {
+  return <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="16" cy="6.25" r="2" />
+    <path d="m15 10-4 3-4.5-.5M15 10l2.75 3.5H21M11 13l4 3-3 3H7M11 13l-4 4H4" />
+  </svg>;
+}
+
 /** One controller housing; pointer cancellation never becomes an action. */
-export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, onHandAction}: {
+export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, onHandAction, crouched, onCrouch}: {
   enabled: boolean;
   cancelSignal: number;
   onJump?: () => void;
+  crouched?: boolean;
+  onCrouch?: () => void;
   onHandAction?: (hand: WildsPlayerHand, intent: WildsPlayerHandIntent) => void;
   equipment?:WildsEquipmentControls;
 }) {
@@ -68,6 +78,7 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
       const action=wildsPlayerActionKey(event,event.target instanceof HTMLElement?event.target:null);
       if(!action)return;
       if(action.kind==="jump"&&onJump){event.preventDefault();onJump();}
+      if(action.kind==="crouch"&&onCrouch){event.preventDefault();onCrouch();}
       if(action.kind==="hand"&&onHandAction){event.preventDefault();heldKeys.current.add(event.code);if(!pressGear(action.hand,`key:${event.code}`))onHandAction(action.hand,equipment?.mode==='tool'&&equipment.hand===action.hand&&!event.shiftKey?'use':action.intent);}
     },
     up(event) {
@@ -82,12 +93,16 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
     window.addEventListener('keyup',keyup);
     return ()=>{window.removeEventListener("keydown",keydown);window.removeEventListener('keyup',keyup);};
   }, []);
-  return <div className="wildz-player-action-pad" role="group" aria-label="Jump and hand controls">
-    <button className="wildz-player-jump" aria-label="Jump" title="Jump · Space" disabled={!enabled || !onJump}
+  return <div className={`wildz-player-action-pad${onCrouch ? " has-stance" : ""}`} role="group" aria-label={onCrouch ? "Jump, stance and hand controls" : "Jump and hand controls"}>
+    <button className="wildz-player-jump" aria-label="Jump" aria-keyshortcuts="Space" title="Jump · Space" disabled={!enabled || !onJump}
       onPointerDown={event => {if (event.button === 0) {event.preventDefault(); onJump?.();}}}
       onClick={event => {if (event.detail === 0) onJump?.();}} type="button">
       <JumpIcon />
     </button>
+    {onCrouch ? <button className="wildz-player-crouch" aria-label="Crouch" aria-keyshortcuts="C" aria-pressed={Boolean(crouched)}
+      title="Crouch · C" disabled={!enabled}
+      onPointerDown={event => { if (event.button === 0) { event.preventDefault(); onCrouch(); } }}
+      onClick={event => { if (event.detail === 0) onCrouch(); }} type="button"><CrouchIcon /></button> : null}
     {(["left", "right"] as const).map(hand => <button key={hand} className={`wildz-player-hand is-${hand}`} aria-label={wildsEquipmentHandLabel(hand,equipment)} title={`${wildsEquipmentHandLabel(hand,equipment)} · ${hand==='left'?'Q':'E'}`} disabled={!enabled || !onHandAction}
       onPointerDown={event => {
         if (!enabled || event.button !== 0 || presses.current[hand]) return;

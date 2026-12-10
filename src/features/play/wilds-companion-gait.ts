@@ -1,8 +1,10 @@
 export type WildsCompanionGait = { distance: number; speed: number };
 /** Distance-driven strides stop when travel stops, independent of frame rate. */
-export function companionFootStep(distance: number, side: number, front: number, moving: boolean) {
+export function companionFootStep(distance: number, side: number, front: number, moving: boolean, output = { z: 0, lift: 0 }) {
   const phase = distance * Math.PI * 2 / .65 + (side * front > 0 ? 0 : Math.PI);
-  return { z: moving ? Math.cos(phase) * .10 : 0, lift: moving ? Math.max(0, Math.sin(phase)) * .075 : 0 };
+  output.z = moving ? Math.cos(phase) * .10 : 0;
+  output.lift = moving ? Math.max(0, Math.sin(phase)) * .075 : 0;
+  return output;
 }
 
 const BIPED_ROWS = Object.freeze([1]);
@@ -22,5 +24,6 @@ export function writeWildsCompanionAnimation(state: WildsCompanionAnimation, gai
   state.sourceDistance = source;
   state.distance += Math.min(moved, .65 * 2 * dt);
   const target = Math.min(1, Math.max(0, (gait?.speed ?? 0) / .8));
-  state.weight += (target - state.weight) * (1 - Math.exp(-18 * dt));
+  state.weight += (target - state.weight) * (1 - Math.exp(-(target >= state.weight ? 20 : 14) * dt));
+  if (target === 0 && state.weight < .001) state.weight = 0;
 }

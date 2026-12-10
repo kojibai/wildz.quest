@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { wildsQuarryContactPulse, wildsQuarryStrikeIndex } from "../src/features/play/wilds-contact-motion";
 import {
   projectWildsCompanionWorkMotion,
   projectWildsResourceBody,
@@ -11,6 +12,17 @@ import {
 } from "../src/features/play/wilds-work-presentation";
 
 describe("living stewardship presentation", () => {
+  it("shares the quarry strike onset and recovery across the cue and rock motion", () => {
+    const motion = (elapsedMs: number) => projectWildsSourceWorkMotion({ kind: "stone", elapsedMs, active: true, reducedMotion: false });
+    assert.equal(wildsQuarryStrikeIndex(119), -1);
+    assert.equal(wildsQuarryStrikeIndex(120), 0);
+    assert.equal(wildsQuarryContactPulse(120), 1);
+    assert.equal(motion(119).lift, 0);
+    assert.ok(motion(120).lift > motion(220).lift);
+    assert.equal(motion(320).lift, 0);
+    assert.equal(wildsQuarryStrikeIndex(520), 1);
+    assert.deepEqual(motion(520), motion(120));
+  });
   it("finishes travel and a visible work cycle even when the harvest saves before arrival", () => {
     for (const kind of ["timber", "stone", "hay"] as const) {
       let completions = 0;

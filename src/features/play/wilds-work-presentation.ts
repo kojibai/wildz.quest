@@ -1,3 +1,5 @@
+import { wildsQuarryContactPulse } from "./wilds-contact-motion";
+
 export type WildsWorkPresentationPhase = "idle" | "approach" | "work" | "settle";
 
 export type WildsActiveWorkSource = Readonly<{
@@ -108,11 +110,11 @@ export function projectWildsSourceWorkMotion(input: Readonly<{
       scale: 1 + Math.sin(seconds * 12.4) * .008
     });
   }
-  const impact = Math.abs(Math.sin(seconds * 10.8));
+  const impact = wildsQuarryContactPulse(seconds * 1_000);
   return Object.freeze({
-    tiltX: Math.sin(seconds * 8.1) * .018,
-    tiltZ: Math.cos(seconds * 7.4) * .018,
-    lift: impact * .018,
+    tiltX: impact * .028,
+    tiltZ: -impact * .032,
+    lift: impact * .024,
     scale: 1 + impact * .045
   });
 }

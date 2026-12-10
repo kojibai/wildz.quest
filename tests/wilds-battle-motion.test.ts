@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyBattleAction, startWildBattle } from "../src/features/play/battle-engine";
-import { createWildsBattleFeedback, WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, wildsBattleStrikes, wildsBattleStrikeTravel } from "../src/features/play/wilds-battle-motion";
+import { createWildsBattleFeedback, projectWildsBattleGesture, WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, wildsBattleStrikes, wildsBattleStrikeTravel } from "../src/features/play/wilds-battle-motion";
 
 const companion = { assetId: "companion", name: "Companion", health: 80, power: 16, guard: 8, speed: 10 };
 const wild = { formId: "wild", name: "Wild", health: 80, power: 10, guard: 6, speed: 8 };
@@ -46,4 +46,24 @@ test("accepted health and messages are visible before the strike animation", () 
   assert.equal(feedback.getSnapshot().battle, switched, "finishing older motion cannot change the current turn");
   feedback.finish(switched);
   assert.equal(feedback.getSnapshot().player, switched.player);
+});
+
+test("an accepted ability slot changes the visual gesture without delaying the accepted turn", () => {
+  const before = startWildBattle({ encounterSeed: "gestures", player: { ...companion, element: "Stone" }, wild: { ...wild, element: "Tide" } });
+  const after = applyBattleAction(before, { type: "ability", slot: 1 });
+  const feedback = createWildsBattleFeedback(before);
+  feedback.prepare(after, { before, slot: 1 });
+  const accepted = feedback.getSnapshot();
+  assert.equal(accepted.battle, after);
+  assert.equal(accepted.wild?.hp, after.wild.hp);
+  assert.equal(projectWildsBattleGesture(after.player, accepted.playerSlot).kind, "throw");
+  assert.equal(projectWildsBattleGesture(after.player, 0).kind, "slam");
+  assert.equal(projectWildsBattleGesture(after.wild, 0).kind, "throw");
+  assert.notEqual(projectWildsBattleGesture(after.player, 1).color, projectWildsBattleGesture(after.wild, 0).color);
+  assert.deepEqual(projectWildsBattleGesture(after.wild, 0, "north-shore"), projectWildsBattleGesture(after.wild, 0, "north-shore"));
+  assert.notDeepEqual(projectWildsBattleGesture(after.wild, 0, "north-shore"), projectWildsBattleGesture(after.wild, 0, "deep-lake"));
+  assert.notDeepEqual(projectWildsBattleGesture(after.player, 1), projectWildsBattleGesture({ ...after.player, id: "other-stone" }, 1));
+  const mismatched = createWildsBattleFeedback(before);
+  mismatched.prepare(after, { before: { ...before }, slot: 1 });
+  assert.equal(mismatched.getSnapshot().playerSlot, 0);
 });

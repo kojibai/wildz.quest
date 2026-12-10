@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import {createWildsVerticalTraversalState, requestWildsJump, resetWildsVerticalTraversalState, writeWildsVerticalTraversalStep} from '../src/features/play/wilds-vertical-traversal';
 import {createWildsHandActionState, beginWildsHandAction, sampleWildsHandPose, selectWildsHandTarget} from '../src/features/play/wilds-player-actions';
 import {WILDS_PLAYER_BODY_HEIGHT} from '../src/features/play/wilds-player-body';
+import {createWildsLandingContact, recordWildsLandingContact, wildsLandingCompression} from '../src/features/play/wilds-contact-motion';
 
 const step = {layer: 'ground' as const, intent: 0 as const, terrainElevation: 2, stamina: 100, deltaSeconds: 1/60};
 test('jump rises, rejects double jump, and lands on the accepted floor', () => {
@@ -21,6 +22,20 @@ test('jump bounds frame spikes, stops at ceilings and clears on water or reset',
  assert.equal(requestWildsJump(state,0).ok,false);
  writeWildsVerticalTraversalStep(state,step);requestWildsJump(state,100);
  writeWildsVerticalTraversalStep(state,{...step,layer:'water',waterSurfaceY:6});assert.equal(state.jumpVelocity,undefined);
+});
+test('landing feedback follows the resolved floor and anchors shallow water effects at the surface', () => {
+ const contact=createWildsLandingContact(),point={x:2,z:3};
+ recordWildsLandingContact(contact,100,'outdoor',point,5,'ground',2,NaN);
+ recordWildsLandingContact(contact,100,'outdoor',point,-5,'air',2,NaN);
+ assert.equal(contact.atMs,-Infinity);
+ recordWildsLandingContact(contact,200,'outdoor',point,-6,'ground',2,NaN);
+ assert.deepEqual(contact,{atMs:200,spaceId:'outdoor',x:2,y:2,z:3,speed:6,surface:'ground'});
+ assert.equal(wildsLandingCompression(contact,200),1);
+ assert.equal(wildsLandingCompression(contact,330),.25);
+ assert.equal(wildsLandingCompression(contact,460),0);
+ recordWildsLandingContact(contact,500,'outdoor',point,-4,'ground',2,2.4);
+ assert.equal(contact.surface,'water');
+ assert.equal(contact.y,2.4);
 });
 test('hands animate independently, reject repeat windups and return to idle',()=>{
  const state=createWildsHandActionState();assert.equal(beginWildsHandAction(state,'left','strike',100),true);

@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  advanceWildsPresenceStride, createWildsPresenceMotion, recordWildsPresenceContact,
+  wildsFaunaHearsContact, wildsFaunaSeesExplorer, writeWildsFaunaAttention
+} from "../src/features/play/wilds-presence-motion";
+import { projectWildsFaunaMotion } from "../src/features/play/wilds-fauna-motion";
+import { wildsContactSound } from "../src/features/play/wilds-embodied-audio";
+import { buildWildsObstacleIndex, type WildsTerrainObstacle } from "../src/features/play/wilds-terrain-obstacles";
+
+test("accepted horizontal strides emit spaced contacts and ignore relocation and airborne travel", () => {
+  const { step } = createWildsPresenceMotion();
+  assert.equal(advanceWildsPresenceStride(step, { x: 0, y: 0, z: 0 }, "woods", true, false, false), false);
+  assert.equal(advanceWildsPresenceStride(step, { x: .4, y: 0, z: 0 }, "woods", true, false, false), false);
+  assert.equal(advanceWildsPresenceStride(step, { x: .8, y: 0, z: 0 }, "woods", true, false, false), true);
+  assert.equal(advanceWildsPresenceStride(step, { x: 20, y: 0, z: 0 }, "woods", true, false, false), false);
+  assert.equal(advanceWildsPresenceStride(step, { x: 21, y: 1, z: 0 }, "woods", false, false, false), false);
+  assert.equal(advanceWildsPresenceStride(step, { x: 22, y: 0, z: 0 }, "shore", true, false, false), false);
+});
+
+test("the same shallow-water contact produces local sound and a readable, bounded wildlife response", () => {
+  const { contact } = createWildsPresenceMotion();
+  const explorer = { x: 0, y: 0, z: 0 }, goat = { x: 5, y: 0, z: 0 };
+  recordWildsPresenceContact(contact, explorer, "shore", 100, "shallow-water", false, true, false);
+  assert.equal(wildsFaunaHearsContact(contact, goat, "meadow-goat", "shore", 110), false);
+  recordWildsPresenceContact(contact, explorer, "shore", 120, "shallow-water", true, true, false);
+  assert.equal(wildsFaunaHearsContact(contact, goat, "meadow-goat", "shore", 130), true);
+  assert.equal(wildsFaunaHearsContact(contact, goat, "meadow-goat", "other", 130), false);
+  assert.equal(wildsFaunaHearsContact(contact, goat, "meadow-goat", "shore", 450), false);
+  const { pose } = projectWildsFaunaMotion("goat", "meadow-goat", 100_000, 1);
+  const priorYaw = pose.headYaw;
+  writeWildsFaunaAttention(pose, explorer, goat, 0, 450, 1_000, false);
+  assert.ok(pose.headYaw < priorYaw);
+  assert.equal(pose.forage, 0);
+  const splash = wildsContactSound(contact.surface, contact.sequence, contact.landing, true, false);
+  const quietStep = wildsContactSound(contact.surface, contact.sequence, false, true, false);
+  assert.match(splash?.assetId ?? "", /^step-water-/);
+  assert.ok(splash!.gain > quietStep!.gain);
+});
+
+test("crouching reduces visual exposure and solid cover interrupts the animal's sight line", () => {
+  const goat = { x: 0, y: 0, z: 0 }, explorer = { x: 0, y: 0, z: 4 };
+  const rock: WildsTerrainObstacle = { id: "rock", kind: "rock", material: "solid", position: { x: 0, y: 0, z: 2 },
+    radius: .8, shape: { kind: "cylinder", radius: .8, height: 1.4 }, visualScale: 1 };
+  assert.equal(wildsFaunaSeesExplorer(goat, 0, explorer, false), true);
+  assert.equal(wildsFaunaSeesExplorer(goat, 0, explorer, true), false);
+  assert.equal(wildsFaunaSeesExplorer(goat, Math.PI, explorer, false), false);
+  assert.equal(wildsFaunaSeesExplorer(goat, 0, explorer, false, buildWildsObstacleIndex([rock])), false);
+});

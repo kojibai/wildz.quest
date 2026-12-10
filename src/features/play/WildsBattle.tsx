@@ -6,6 +6,7 @@ import type { BattleAction, BattleState } from "./battle-engine";
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsLayeredEncounterProjection } from "./wilds-layered-encounters";
 import { emptyWildsBattleFeedback, type WildsBattleFeedback } from "./wilds-battle-motion";
+import { WildsBattleSwitch } from "./WildsBattleSwitch";
 
 export function WildsBattle({
   battle,
@@ -40,12 +41,7 @@ export function WildsBattle({
   const captureTransitioning = !ended && !battleInputEnabled;
   // Contact feedback updates during the animation. Rebuild the card choices only
   // when the roster, its active card, or the availability of the controls changes.
-  const canSwitch = !ended && battleInputEnabled;
-  const switchOptions = useMemo(() => canSwitch
-    ? inventory.filter((asset) => asset.id !== playerAssetId).map((asset) => (
-      <option key={asset.id} value={asset.id}>{asset.manifest.name} · Stage {asset.manifest.stage}</option>
-    ))
-    : null, [canSwitch, inventory, playerAssetId]);
+  const reserves = useMemo(() => inventory.filter((asset) => asset.id !== playerAssetId), [inventory, playerAssetId]);
   const acknowledgePress = (target: EventTarget) => {
     const button = target instanceof Element ? target.closest<HTMLButtonElement>("button:enabled") : null;
     if (button) button.dataset.pressFeedback = "";
@@ -55,7 +51,7 @@ export function WildsBattle({
     const dialog = dialogRef.current;
     if (!dialog) return;
     const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+      'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
     ));
     const frame = window.requestAnimationFrame(() => (focusable()[0] ?? dialog).focus());
     const onKeyDown = (event: KeyboardEvent) => {
@@ -86,8 +82,7 @@ export function WildsBattle({
   }, [ended]);
 
   return (
-    <section aria-labelledby="wilds-battle-title" aria-modal="true" className={`wilds-battle phase-${battle.phase}`} data-battle-motion={motionActive ? "active" : "idle"} data-encounter-layer={encounterPlacement?.layer ?? "ground"} data-encounter-world-y={encounterPlacement?.worldY} ref={dialogRef} role="dialog" tabIndex={-1}>
-      <h2 className="sr-only" id="wilds-battle-title">Wild creature battle</h2>
+    <section aria-label="Wild creature battle" aria-modal="true" className={`wilds-battle phase-${battle.phase}`} data-battle-motion={motionActive ? "active" : "idle"} data-encounter-layer={encounterPlacement?.layer ?? "ground"} data-encounter-world-y={encounterPlacement?.worldY} ref={dialogRef} role="dialog" tabIndex={-1}>
       <div className="wilds-battle-turn"><span>Turn {battle.turn}</span><small>{battle.player.name} · Wild {battle.wild.name}{encounterPlacement ? ` · ${encounterPlacement.layer.replace("-", " ")}` : ""}</small></div>
       <div className="wilds-battle-console">
         <div className={`wilds-battle-intent intent-${battle.intent.kind}`} aria-label={`Wild intent: ${battle.intent.label}`}>
@@ -134,22 +129,9 @@ export function WildsBattle({
             </div>
             <div className="wilds-battle-meta">
               <span>{battle.player.energy}/50 energy · {battle.player.combo}x combo · {effectiveness}</span>
-              <label>
-                <span>Switch active card</span>
-                <select
-                  aria-label="Switch active card"
-                  defaultValue=""
-                  onChange={(event) => {
-                    const asset = inventory.find((candidate) => candidate.id === event.target.value);
-                    if (!asset) return;
-                    onAction({ type: "switch", player: { assetId: asset.id, name: asset.manifest.name, element: creatureForm(asset.manifest.formId)?.element, ...asset.manifest.stats, health: asset.manifest.stats.health * 2 } });
-                    event.currentTarget.value = "";
-                  }}
-                >
-                  <option value="">Choose verified card…</option>
-                  {switchOptions}
-                </select>
-              </label>
+              <WildsBattleSwitch fighter={battle.player} reserves={reserves} onSwitch={(asset) => {
+                onAction({ type: "switch", player: { assetId: asset.id, name: asset.manifest.name, element: creatureForm(asset.manifest.formId)?.element, ...asset.manifest.stats, health: asset.manifest.stats.health * 2 } });
+              }} />
             </div>
           </>
         )}

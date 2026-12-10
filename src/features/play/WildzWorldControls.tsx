@@ -59,6 +59,8 @@ export function WildzWorldControls({
   materialCounts = { hay: 0, timber: 0, stone: 0 },
   nourishment,
   onJump,
+  crouched,
+  onCrouch,
   onHandAction,
   equipment,
   dismissSignal,
@@ -102,6 +104,8 @@ export function WildzWorldControls({
   nourishment?: WildsNourishmentPillProps;
   equipment?:WildsEquipmentControls;
   onJump?: () => void;
+  crouched?: boolean;
+  onCrouch?: () => void;
   onHandAction?: (hand: WildsPlayerHand, intent: WildsPlayerHandIntent) => void;
   dismissSignal: number;
   exclusiveOwner: WorldOverlayOwner;
@@ -381,7 +385,7 @@ export function WildzWorldControls({
       </div>
 
       <div aria-hidden={movementHomeBlocked} className="wildz-construction-home wildz-quick-utilities" inert={movementHomeBlocked ? true : undefined}>
-          {equipment?.mode==='bow'||equipment?.mode==='rifle'?<div className="wildz-equipment-reticle" aria-hidden="true"><span/></div>:null}<WildsPlayerActionPad equipment={equipment} enabled={worldHomesEnabled} cancelSignal={gestureCancelSignal} onJump={onJump} onHandAction={onHandAction} />
+          {equipment?.mode==='bow'||equipment?.mode==='rifle'?<div className="wildz-equipment-reticle" aria-hidden="true"><span/></div>:null}<WildsPlayerActionPad equipment={equipment} enabled={worldHomesEnabled} cancelSignal={gestureCancelSignal} onJump={onJump} onHandAction={onHandAction} crouched={crouched} onCrouch={onCrouch} />
           <button
             aria-label={`${onOpenCreation ? "Create with creatures" : "Open Living Construction"}. Satchel has ${materialCounts.hay} hay, ${materialCounts.timber} timber, and ${materialCounts.stone} stone`}
             className="wildz-construction-control"

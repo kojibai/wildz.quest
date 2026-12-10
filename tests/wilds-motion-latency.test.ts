@@ -15,6 +15,7 @@ import { writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose } from 
 import { createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait } from '../src/features/play/wilds-explorer-gait';
 import { playerBodyBreathExpansion } from '../src/features/play/player-breath-energy';
 import { sampleWildsHandPose } from '../src/features/play/wilds-player-actions';
+import { createWildsSleepingRigPlacement } from '../src/features/play/wilds-sleep-contact';
 import * as aerial from '../src/features/play/wilds-aerial-traversal';
 import * as vertical from '../src/features/play/wilds-vertical-traversal';
 import * as ground from '../src/features/play/wilds-grounded-movement';
@@ -113,6 +114,19 @@ test('returning to ground clears a previous underwater display offset before dra
   assert.equal(group.position.y, 0, 'landing must not retain an old flight display offset');
 });
 
+test('stationary vertical frames reuse collision until position or admitted geometry changes', () => {
+  const { actor, props, render } = aerialPlayer();
+  const baseline = sites.wildsSiteRuntimeDiagnostics().aerialWrites;
+  actor.frame(); actor.frame(); actor.frame();
+  assert.equal(sites.wildsSiteRuntimeDiagnostics().aerialWrites - baseline, 1);
+  props.player = { x: .25, z: 0 };
+  render(); actor.frame();
+  assert.equal(sites.wildsSiteRuntimeDiagnostics().aerialWrites - baseline, 2);
+  props.siteRuntime = sites.prepareWildsSiteRuntime({ ...props.siteRuntime.physical });
+  render(); actor.frame();
+  assert.equal(sites.wildsSiteRuntimeDiagnostics().aerialWrites - baseline, 3);
+});
+
 test('accepted world movement has no residual translation on its first display frame', () => {
   const world = mountFrameComponent('src/features/play/WildsWorldCanvas.tsx', ['WorldFrame', 'SmoothWorldFrame']);
   const group = new THREE.Group();
@@ -178,15 +192,16 @@ test('world orbit uses the entire gesture immediately without residual damping',
 
 test('explorer gait advances with traveled distance and plants during the next step window', () => {
   const walking = createWildsExplorerGait(), running = createWildsExplorerGait();
-  const pose = { stride: 0, footPlant: 1, moving: false };
+  const pose = { stride: 0, footPlant: 1, moving: false, weight: 0, sway: 0 };
   recordWildsExplorerStep(walking, .42, 100);
   recordWildsExplorerStep(running, .525, 100);
   writeWildsExplorerGait(pose, walking, 145);
   const walkStride = pose.stride;
   writeWildsExplorerGait(pose, running, 145);
   assert.ok(pose.stride > walkStride);
+  assert.ok(pose.weight > 0 && pose.sway !== 0);
   writeWildsExplorerGait(pose, running, 162);
-  assert.deepEqual(pose, { stride: 0, footPlant: 1, moving: false });
+  assert.deepEqual(pose, { stride: 0, footPlant: 1, moving: false, weight: 0, sway: 0 });
   recordWildsExplorerStep(running, 12, 163);
   writeWildsExplorerGait(pose, running, 163);
   assert.equal(pose.moving, false, 'a portal should not produce a footstep');
@@ -194,7 +209,7 @@ test('explorer gait advances with traveled distance and plants during the next s
 
 test('held walking keeps the legs active across alternating 30 Hz step gaps', () => {
   const walking = createWildsExplorerGait();
-  const pose = { stride: 0, footPlant: 1, moving: false };
+  const pose = { stride: 0, footPlant: 1, moving: false, weight: 0, sway: 0 };
   recordWildsExplorerStep(walking, .42, 0);
   recordWildsExplorerStep(walking, .42, 33);
   writeWildsExplorerGait(pose, walking, 98);
@@ -203,7 +218,7 @@ test('held walking keeps the legs active across alternating 30 Hz step gaps', ()
   writeWildsExplorerGait(pose, walking, 164);
   assert.equal(pose.moving, true);
   writeWildsExplorerGait(pose, walking, 220);
-  assert.deepEqual(pose, { stride: 0, footPlant: 1, moving: false });
+  assert.deepEqual(pose, { stride: 0, footPlant: 1, moving: false, weight: 0, sway: 0 });
 });
 
 test('orbit changes publish camera-relative movement heading before another frame', () => {
@@ -270,7 +285,7 @@ test('local explorer faces the accepted movement on the first frame and keeps th
     createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
     writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose, playerBodyBreathExpansion, sampleWildsHandPose,
-    createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait,
+    createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait, createWildsSleepingRigPlacement,
     Leg: 'leg', Arm: 'arm', ExplorerBackpack: 'backpack', ExplorerHair: 'hair', ExplorerScubaKit: 'scuba', performance: { now: () => 1000 }
   });
   const props = { style: 'male', worldPosition: { x: 0, z: 0 }, bodyReadiness: 100, aerialStateRef: { current: { mode: 'flight', verticalVelocity: 1 } },

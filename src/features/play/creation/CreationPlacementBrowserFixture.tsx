@@ -7,12 +7,14 @@ import { createReceizInMemoryOfflineProofQueueStorage } from '@receiz/sdk';
 import { sealCollectedCard } from '../portable-card';
 import { emptyAdventureCondition } from '../adventure/card-condition';
 import { projectWildsResourceRegion } from '../wilds-resource-authority';
+import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from '../wilds-discovery-sites';
 import { createWildsMaterialHarvest, initialWildsHarvestedSourceState } from '../wilds-steward-construction';
 import { checkpointWildsWorld, initialWildsWorldProjection, replayWildsWorld, type WildsWorldCheckpoint, type WildsWorldProjection } from '../wilds-world-state';
 import { createWildsWorldEdgeAdmissionQueue, persistWildsWorldCommandDurably } from '../wilds-world-outbox';
 import { wildsQualityProfileForTier } from '../wilds-quality-profile';
 import { proposeLocalCreation } from '@/lib/receiz/wilds-local-creation-planner';
 import { compileCreation, type CreationCompileContext } from './compiler';
+import { projectCreationCompilePhysical } from './compile-environment';
 import { creationWorldSourceHead } from './world-source';
 import { combineCreationTechniques, projectCreationWorkers } from './capabilities';
 import { createWorldCreationController } from './world-controller';
@@ -25,9 +27,10 @@ const position = { x: 5000, y: 100, z: 5000 };
 const storageKey = 'wildz:test-fixture:creation-placement:v1';
 const profile = wildsQualityProfileForTier('low', false);
 
-export function createPlacementFixture(scope?:{ownerId:string;storageKey:string}) {
+export function createPlacementFixture(scope?:{ownerId:string;storageKey:string;formId?:string;anchor?:typeof position}) {
   const owner=scope?.ownerId??'fixture:creation-placement',saveKey=scope?.storageKey??storageKey;
-  const card = sealCollectedCard({ ownerReceizId: owner, formId: 'mintcub-1', encounterId: 'fixture:creation-placement', capturedAt });
+  const anchor = scope?.anchor ?? position;
+  const card = sealCollectedCard({ ownerReceizId: owner, formId: scope?.formId ?? 'mintcub-1', encounterId: 'fixture:creation-placement', capturedAt });
   const conditions = { [card.id]: emptyAdventureCondition(card.id) };
   const harvested = Array.from({ length: 25 }, (_, i) => projectWildsResourceRegion(i - 12, 0)).flat()
     .filter(source => source.kind === 'timber').slice(0, 20)
@@ -37,12 +40,15 @@ export function createPlacementFixture(scope?:{ownerId:string;storageKey:string}
   if (saved) world = replayWildsWorld([], JSON.parse(saved) as WildsWorldCheckpoint);
   const durable = createReceizInMemoryOfflineProofQueueStorage();
   const queue = createWildsWorldEdgeAdmissionQueue({ initialProjection: world, persist: candidate => persistWildsWorldCommandDurably(candidate, durable) });
-  const context: CreationCompileContext = { worldId: world.worldId, spaceId: 'wildz.space.outer.v1', sourceHead: creationWorldSourceHead(world), pose: { position, yaw: 0 }, budget: { timber: harvested.length }, techniques: combineCreationTechniques(projectCreationWorkers([card], conditions)), physical: [], quality: 'low' };
+  const coordinates = { worldId: world.worldId, spaceId: 'wildz.space.outer.v1', sourceHead: creationWorldSourceHead(world) };
+  const region = scope?.anchor ? wildsDiscoverySiteRegionForPosition(anchor) : null;
+  const physical = region ? projectCreationCompilePhysical({ ...coordinates, projections: [], obstacles: [], sites: admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z) }) : [];
+  const context: CreationCompileContext = { ...coordinates, pose: { position: anchor, yaw: 0 }, budget: { timber: harvested.length }, techniques: combineCreationTechniques(projectCreationWorkers([card], conditions)), physical, quality: 'low' };
   const proposal = proposeLocalCreation({ requestId: 'fixture:placed-home', actorId: owner, selected: null, message: 'Build a timber home with a usable bed', workers: [], context }, new AbortController().signal);
   if (!('definition' in proposal)) throw Error('creation_fixture_definition_missing');
   const definition = proposal.definition;
   const worker = createCreationPhysicalWorkerClient();
-  const controller = createWorldCreationController({ environment: () => ({ ownerId: owner, worldId: world.worldId, spaceId: context.spaceId }), world: queue.current, crew: () => ({ cards: [card], conditions }), position: () => position, compileContext: () => context,
+  const controller = createWorldCreationController({ environment: () => ({ ownerId: owner, worldId: world.worldId, spaceId: context.spaceId }), world: queue.current, crew: () => ({ cards: [card], conditions }), position: () => anchor, compileContext: () => context,
     admit: async (command, beforeAdmit) => {
       const projection = await queue.admit({ schema: 'receiz.wilds_world_outbox_entry.v1', actorId: owner, guestId: 'fixture:creation-placement', command, queuedAt: capturedAt }, { beforeAdmit });
       sessionStorage.setItem(saveKey, JSON.stringify(checkpointWildsWorld(projection)));

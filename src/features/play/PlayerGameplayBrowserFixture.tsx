@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPlacementFixture } from "./creation/CreationPlacementBrowserFixture";
+import { compileCreation } from "./creation/compiler";
+import { createCreationDefinition } from "./creation/definition";
+import { groundCreationCompileContext } from "./creation/ground-placement";
 import { applyWildsInput, createOwnerBoundInitialPlayState, type PlayState } from "./game-state";
 import { observeWildsKaiUPulse } from "./wilds-kai-runtime";
 import { PlayCampaign } from "./PlayCampaign";
@@ -9,12 +12,17 @@ import { generateWildzCharacter } from "../identity/wildz-genesis";
 import { admitWildsDiscoveryPhysicalNeighborhood } from "./wilds-discovery-sites";
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from "./wilds-site-runtime";
 import { createWildsPlayerVault } from "./wilds-player-vault";
+import { sealCollectedCard } from "./portable-card";
+import { emptyAdventureCondition } from "./adventure/card-condition";
+import { projectWildsAquaticPresentationAtPosition } from "./wilds-aquatic-presentation";
+import { sampleWildsBuildGround } from "./wilds-build-ground";
 import {WildzMarketSheet} from '../market/WildzMarketSheet';
 import type {WildzMarketServiceV128} from '../market/wildz-market-service-v128';
 
 /** Exercises the production canvas, input, rest and overlay path without a live identity. */
 export default function PlayerGameplayBrowserFixture() {
-  const [fixture, setFixture] = useState<ReturnType<typeof createPlacementFixture> | null>(null);
+  const [fixture, setFixture] = useState<(ReturnType<typeof createPlacementFixture> & { battle: boolean; shore: boolean; shelter: "inside" | "outside" | null }) | null>(null);
+  const [fixtureError, setFixtureError] = useState("");
   const [sleeping, setSleeping] = useState(false);
   const [movementMode, setMovementMode] = useState<"walk" | "run">("walk");
   const [observed, setObserved] = useState<PlayState | null>(null);
@@ -22,21 +30,62 @@ export default function PlayerGameplayBrowserFixture() {
   const [marketOpen, setMarketOpen] = useState(false);
   const [marketService, setMarketService] = useState<WildzMarketServiceV128|null>(null);
   useEffect(() => {
-    const current = createPlacementFixture({ownerId: "player_gameplay_fixture", storageKey: "wildz:test-fixture:player-gameplay:v1"});
-    setFixture(current);
-    return () => {current.controller.close(); current.worker.close();};
+    const params = new URLSearchParams(location.search);
+    const quarry = params.get("companion") === "quarry";
+    const shelter: "inside" | "outside" | null = params.get("route") === "shelter" ? params.has("inside") ? "inside" : "outside" : null;
+    const current = createPlacementFixture(shelter
+      ? {ownerId: "player_shelter_fixture", storageKey: "wildz:test-fixture:player-shelter:v3",
+        anchor: { x: 5000, y: sampleWildsBuildGround(5000, 5000).elevation, z: 5000 }}
+      : quarry
+      ? {ownerId: "player_quarry_fixture", storageKey: "wildz:test-fixture:quarry:v1", formId: "titanseal-1"}
+      : {ownerId: "player_gameplay_fixture", storageKey: "wildz:test-fixture:player-gameplay:v1"});
+    let cancelled = false;
+    const ready = { ...current, battle: params.get("encounter") === "battle", shore: params.get("route") === "shore", shelter };
+    if (!shelter) setFixture(ready);
+    else void (async () => {
+      if (!await current.controller.restore()) {
+        const node = current.definition.nodes[0]!;
+        const definition = createCreationDefinition({ schema: current.definition.schema, grammarVersion: 1,
+          creatorId: current.owner, seed: "fixture-low-shelter", assets: [], nodes: [{
+            ...node, id: "low-shelter", parentId: null, supports: [], attachments: [], behaviors: [],
+            material: "timber", pose: { position: { x: 0, y: 0, z: 0 }, yaw: 0 },
+            shape: { kind: "shell", width: 3, depth: 3, height: 1.65, thickness: .13, doorway: { width: 1.8, height: 1.45 } }
+          }] });
+        const compiled = compileCreation(definition, groundCreationCompileContext(definition, current.context));
+        if (compiled.status !== "ready") throw Error(compiled.blockers.map(blocker => blocker.message).join(" "));
+        const result = await current.controller.commit(definition, compiled.plan, [current.workerId]);
+        if (result.status !== "admitted") throw Error(result.status === "rejected" ? result.reason : "Shelter admission unresolved");
+      }
+      if (!cancelled) setFixture(ready);
+    })().catch(error => { if (!cancelled) setFixtureError(String(error)); });
+    return () => {cancelled = true; current.controller.close(); current.worker.close();};
   }, []);
   const initial = useMemo(() => {
     if (!fixture) return null;
-    const base = createOwnerBoundInitialPlayState(fixture.owner), player = {x: 5000, z: 5000};
+    const base = createOwnerBoundInitialPlayState(fixture.owner);
+    const player = fixture.shore ? { x: 4993.34316, z: 4949.43631 } : { x: 5000, z: fixture.shelter === "outside" ? 4997.4 : 5000 };
     const runtime = prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(Math.floor(player.x / 128), Math.floor(player.z / 128)));
-    const y = wildsSiteRuntimeGroundY(runtime, base.siteSpace.spaceId, player.x, player.z, Number.NaN);
+    const y = fixture.shelter === "inside" ? fixture.context.pose.position.y + .13 : projectWildsAquaticPresentationAtPosition({ ...player, airborne: false, canSwim: false,
+      groundElevation: wildsSiteRuntimeGroundY(runtime, base.siteSpace.spaceId, player.x, player.z, Number.NaN) }).terrainElevation;
     const state = {...base, inventory: [fixture.card], discoveredCardIds: [fixture.card.manifest.familyId], selectedAssetId: fixture.card.id, selectedCardId: fixture.card.manifest.familyId,
       adventureConditions: fixture.conditions, player, siteSpace: {...base.siteSpace, position: {...player, y}}};
+    if (fixture.battle) {
+      const reserves = ["voltray-1", "ledgerfox-1"].map(formId => sealCollectedCard({
+        formId, ownerReceizId: fixture.owner, encounterId: `fixture:battle-reserve:${formId}`, capturedAt: "2026-10-09T00:00:00.000Z"
+      }));
+      return applyWildsInput({ ...state, inventory: [fixture.card, ...reserves],
+        adventureConditions: { ...state.adventureConditions, ...Object.fromEntries(reserves.map(card => [card.id, emptyAdventureCondition(card.id)])) },
+        encounter: {
+        phase: "battle_intro", hotspotId: "fixture:battle-motion", searchedAt: "2026-10-09T00:00:00.000Z",
+        ownerReceizId: fixture.owner, familyId: "mintcub", formId: "mintcub-1", searchPoint: { x: player.x, z: player.z - 3 },
+        cover: "grass", proximity: "hot", trend: null
+      } }, { type: "start-battle", at: "2026-10-09T00:00:00.000Z" });
+    }
     return sleeping ? applyWildsInput(state, {type: "sleep", kaiUPulse: observeWildsKaiUPulse()}) : state;
   }, [fixture, sleeping]);
   const continuity = useMemo(() => fixture && initial ? createWildsPlayerVault({ playerId: fixture.owner, exportedAt: "2026-10-09T00:00:00.000Z", playState: initial,
     settings: { avatarStyle: null, movementMode, audio: {} }, personalEvents: [], canonicalCursor: { worldId: "wilds:global:v3", revision: 0, eventId: null }, receipts: [] }) : null, [fixture, initial, movementMode]);
+  if (fixtureError) return <pre role="alert">{fixtureError}</pre>;
   if (!fixture || !initial) return <p>Loading gameplay fixture…</p>;
   return <main className="wildz-app-shell">
     <nav aria-label="Gameplay fixture modes" style={{position: "fixed", top: 3, left: 3, zIndex: 2000, display: "flex", alignItems: "flex-start", gap: 5}}>
@@ -46,7 +95,8 @@ export default function PlayerGameplayBrowserFixture() {
       <button type="button" onClick={()=>setLocalIdentity(value=>!value)}>{localIdentity?'Remove local ID fixture':'Connect local ID fixture'}</button>
       {localIdentity?<button type="button" onClick={()=>setMarketOpen(value=>!value)}>{marketOpen?'Close Market fixture':'Open Market fixture'}</button>:null}
       <output data-testid="gameplay-state" style={{fontSize: 7, maxWidth: 140, maxHeight: 24, overflow: "hidden", pointerEvents: "none"}}>{JSON.stringify({player: observed?.player ?? initial.player, mode: observed?.playerBreaths?.mode ?? initial.playerBreaths?.mode,
-        event: observed?.lastEvent, cardXp: observed?.cardXp, progress: observed?.companionProgress[fixture.card.manifest.familyId], beans: observed?.beans})}</output>
+        event: observed?.lastEvent, cardXp: observed?.cardXp, progress: observed?.companionProgress[fixture.card.manifest.familyId], beans: observed?.beans,
+        ...(fixture.shelter ? { head: Object.values(fixture.queue.current().creations ?? {})[0]?.instance.head, floor: (observed ?? initial).siteSpace.position.y } : {})})}</output>
     </nav>
     {marketOpen&&localIdentity?<div style={{position:'fixed',inset:40,zIndex:1900,overflow:'auto'}}><WildzMarketSheet service={marketService} connected /></div>:null}
     <div className="wildz-app"><PlayCampaign key={`${sleeping}:${movementMode}`} enabled networkEnabled={false} creationController={fixture.controller}

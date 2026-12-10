@@ -21,6 +21,7 @@ import { composeWildsBurrowPhysical } from "./wilds-burrow";
 import { useWildsBurrowBuilder } from "./use-wilds-burrow-builder";
 import { WildsBurrowBuilderPanel } from "./WildsBurrowBuilderPanel";
 import { requestWildsDive, requestWildsJump } from "./wilds-vertical-traversal";
+import { createWildsPresenceMotion, WILDS_CROUCH_SPEED } from "./wilds-presence-motion";
 import {beginWildsHandAction, createWildsHandActionState, selectWildsHandTarget,readWildsEquipmentHand,rememberWildsEquipmentHand} from './wilds-player-actions';
 import type {WildsPlayerHand, WildsPlayerHandIntent} from './WildsPlayerActionPad';
 import {prepareCreationHandAction} from './creation/hand-action';
@@ -37,7 +38,7 @@ import { canSleepInWildsBed, selectWildsBedAtPlayer, resolveWildsConstructionFun
 
 import dynamic from "next/dynamic";
 import {createPrewarmedPanel} from './prewarmed-panel';
-import {creationFloorSupportAt,type CreationNavigation} from './creation/navigation';
+import {creationFloorSupportAt,creationPositionIsClear,type CreationNavigation} from './creation/navigation';
 import {reconcileWildsBedRest} from './wilds-bed-rest-runtime';
 import { startWildsVisibleDisplayClock } from "./wilds-visible-display-clock";
 import type {CreationController} from "./creation/controller";
@@ -266,14 +267,15 @@ import {
   type WildsVerticalTraversalIntent,
   type WildsVerticalTraversalState
 } from "@/features/play/wilds-vertical-traversal";
-import { resolveWildsRequiredLandingPosition } from "@/features/play/wilds-grounded-movement";
+import { resolveWildsRequiredLandingPosition, wildsConstructionHeadroomIsClear } from "@/features/play/wilds-grounded-movement";
+import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "@/features/play/wilds-player-body";
 import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities } from "@/features/play/creature-capability-identity";
 import { wildsTerrainElevation, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
 import { projectWildsRenderedLivingObstacles, wildsTerrainObstaclesForTile } from "@/features/play/wilds-terrain-obstacles";
 import { wildsBuildSceneryClearedAt } from './wilds-build-scenery';
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "@/features/play/wilds-structure-support";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from "@/features/play/wilds-discovery-sites";
-import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeEncounter, writeWildsSiteRuntimeLanding, writeWildsSiteRuntimeMovement } from "@/features/play/wilds-site-runtime";
+import { prepareWildsSiteRuntime, wildsSiteHeadroomIsClear, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeEncounter, writeWildsSiteRuntimeLanding, writeWildsSiteRuntimeMovement } from "@/features/play/wilds-site-runtime";
 import { mergeWildsMapDiscovery } from "@/features/play/wilds-map-image";
 import { discoverWildsExplorationSite, wildsExplorationContainsWorld } from "@/features/play/wilds-exploration-atlas";
 import { initialWildsHarvestedSourceState, projectWildsCreatureWorkFamilies, selectWildsTrailBridgeRotation } from "@/features/play/wilds-steward-construction";
@@ -1620,6 +1622,30 @@ export function PlayCampaign({
   ));
   const aerialStateRef = useRef<WildsAerialTraversalState>(initialAerialState);
   const verticalTraversalRef = useRef<WildsVerticalTraversalState>(createWildsVerticalTraversalState());
+  const [crouched, setCrouched] = useState(false);
+  const [presenceMotion] = useState(createWildsPresenceMotion);
+  const quietStance = crouched && aerialMode === "ground" && aquaticPresentation.mode !== "swim";
+  const setPlayerStance = useCallback((lowered: boolean) => {
+    presenceMotion.crouched = lowered;
+    setCrouched(lowered);
+  }, [presenceMotion]);
+  const playerHeadroomIsClear = useCallback((point: { x: number; y: number; z: number }, height: number) => {
+    const spaceId = state.siteSpace.spaceId;
+    const admittedNavigation = creationPhysical.navigation;
+    return wildsSiteHeadroomIsClear(siteRuntime, spaceId, point.x, point.y, point.z, height)
+      && (!admittedNavigation || creationPositionIsClear(admittedNavigation, spaceId, point, WILDS_PLAYER_BODY_RADIUS, height))
+      && (spaceId !== "wildz.space.outer.v1" || wildsConstructionHeadroomIsClear(point, livingPhysicalObstacles, height));
+  }, [state.siteSpace.spaceId, siteRuntime, creationPhysical.navigation, livingPhysicalObstacles]);
+  const stanceLocation = useRef<{ query: typeof playerHeadroomIsClear; point: typeof state.siteSpace.position } | null>(null);
+  useLayoutEffect(() => {
+    const point = state.siteSpace.position;
+    const previous = stanceLocation.current;
+    stanceLocation.current = { query: playerHeadroomIsClear, point };
+    const relocated = !previous || previous.query !== playerHeadroomIsClear
+      || Math.abs(previous.point.x - point.x) > 2 || Math.abs(previous.point.z - point.z) > 2 || Math.abs(previous.point.y - point.y) > 2;
+    if (!relocated || presenceMotion.crouched || aerialMode !== "ground" || aquaticPresentation.mode === "swim") return;
+    if (!playerHeadroomIsClear(point, WILDS_PLAYER_BODY_HEIGHT) && playerHeadroomIsClear(point, WILDS_PLAYER_CROUCHED_HEIGHT)) setPlayerStance(true);
+  }, [aerialMode, aquaticPresentation.mode, playerHeadroomIsClear, presenceMotion, setPlayerStance, state.siteSpace.position]);
   const handActionsRef = useRef(createWildsHandActionState());
   const equipmentControlsRef=useRef(createWildsEquipmentControlState());
   const equipmentGestureGeneration=useRef(0);
@@ -2045,6 +2071,7 @@ export function PlayCampaign({
     spaceId: state.siteSpace.spaceId,
     grounded: aerialStateRef.current.mode === "ground" && verticalTraversalRef.current.layer === "ground" && state.playerBreaths?.mode !== "bed",
     running: movementMode === "run",
+    contactAudio: true,
     swimming: aquaticPresentation.mode === "swim",
     underwater: aquaticPresentation.mode === "swim",
     sources: { *[Symbol.iterator]() { let inspected = 0; for (const read of embodiedAudioSources.values()) { if (++inspected > 64) break; const source = read(); if (source) yield source; } } },
@@ -2131,8 +2158,10 @@ export function PlayCampaign({
   const kaiArkKey = kaiExpression.transitionKey.ark;
   const playPresentationCue = presentation.playCue;
   const [wildBattleFeedback] = useState(() => createWildsBattleFeedback(state.battle));
+  const battleAbilityCue = useRef<{ before: NonNullable<PlayState["battle"]>; slot: 0 | 1 } | null>(null);
   useLayoutEffect(() => {
-    wildBattleFeedback.prepare(state.battle);
+    wildBattleFeedback.prepare(state.battle, battleAbilityCue.current);
+    battleAbilityCue.current = null;
   }, [state.battle, wildBattleFeedback]);
   const [presentedWildBattle, setPresentedWildBattle] = useState<PlayState["battle"]>(null);
   const wildBattleMotionActive = !!state.battle?.transcript.length && state.battle !== presentedWildBattle;
@@ -2459,6 +2488,10 @@ export function PlayCampaign({
   // catches up, rather than publishing bed reconciliation on every tick.
   const unresolvedBedClockReady=state.playerBreaths?.mode==='bed'&&!sleepingInBed&&kaiUPulse>=state.playerBreaths.lastKaiUPulse;
   const sleepHere = () => {
+    if (aerialStateRef.current.mode !== "ground" || verticalTraversalRef.current.layer !== "ground" || aquaticPresentation.mode !== "land") {
+      showWorldFeedback("Find dry ground to sleep.");
+      return;
+    }
     if (availableCreationBed) dispatch({ type: 'rest', creationBed: availableCreationBed });
     else if (availableBed) dispatch({ type: 'rest', bed: availableBed });
     else dispatch({ type: 'sleep' });
@@ -2890,8 +2923,17 @@ export function PlayCampaign({
       if (activeVistaId) setActiveVistaId(null);
       const liveAerialMode = aerialStateRef.current.mode;
       const airborne = liveAerialMode !== "ground";
+      const lowerBody = presenceMotion.crouched && !airborne && verticalTraversalRef.current.layer === "ground"
+        && !jumpTravelDispatching.current && aquaticPresentation.mode !== "swim";
+      const movement = lowerBody
+        ? { type: "move-vector" as const, mode: "walk" as const,
+          x: (input.type === "move-vector" ? input.x : input.direction === "east" ? 1 : input.direction === "west" ? -1 : 0) * WILDS_CROUCH_SPEED,
+          z: (input.type === "move-vector" ? input.z : input.direction === "south" ? 1 : input.direction === "north" ? -1 : 0) * WILDS_CROUCH_SPEED }
+        : input;
       dispatch({
         ...input,
+        ...movement,
+        crouched: lowerBody,
         siteRuntime,
         siteMovementOutput: siteMovementOutputRef.current,
         siteDiscoveryOutput: siteDiscoveryOutputRef.current,
@@ -3023,13 +3065,24 @@ export function PlayCampaign({
   };
 
   currentGatherActions.current={food:gatherFood,material:gatherStewardResource,livestock:collectLivestockFood};
+  const hasStandingRoom = () => playerHeadroomIsClear(state.siteSpace.position, WILDS_PLAYER_BODY_HEIGHT);
+  const togglePlayerStance = () => {
+    if (!canUseWorldStage() || aerialStateRef.current.mode !== "ground" || verticalTraversalRef.current.layer !== "ground"
+      || aquaticPresentation.mode === "swim" || state.battle || state.playerBreaths?.mode === "bed" || state.playerBreaths?.mode === "sleep") return;
+    if (!presenceMotion.crouched || hasStandingRoom()) setPlayerStance(!presenceMotion.crouched);
+  };
   const jumpPlayer = () => {
     if(!canUseWorldStage()||state.battle||state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep')return;
     if(aerialStateRef.current.mode!=='ground'||aquaticPresentation.mode==='swim'){showWorldFeedback('Land on a dry surface to jump.');return;}
     const vertical=verticalTraversalRef.current;
-    if(vertical.layer==='ground')vertical.worldY=state.siteSpace.position.y;
+    if (vertical.layer === "ground" && !hasStandingRoom()) return;
+    if (vertical.layer === "ground") vertical.worldY = Number.isFinite(state.siteSpace.position.y)
+      ? state.siteSpace.position.y : aquaticPresentation.terrainElevation;
     const result=requestWildsJump(vertical,projectPlayerBreathState(state,readActionKaiUPulse()).energy);
-    if (result.ok) jumpTravelRef.current = captureWildsJumpTravel(lastGroundMovement.current, performance.now());
+    if (result.ok) {
+      if (presenceMotion.crouched) setPlayerStance(false);
+      jumpTravelRef.current = captureWildsJumpTravel(lastGroundMovement.current, performance.now());
+    }
     if(!result.ok)showWorldFeedback(result.reason);
   };
   const usePlayerHand = (hand:WildsPlayerHand,intent:WildsPlayerHandIntent) => {
@@ -3124,6 +3177,8 @@ export function PlayCampaign({
       for(const animal of wildAnimals){const motion=projectWildsWildAnimalPosition(animal,actionKai);candidates.push({...motion.position,id:animal.animalId,spaceId:'wildz.space.outer.v1',qualified:animal.status==='wild'&&support.hunter?.kind==='tool'&&!foodPackFull,run:()=>huntAnimal(animal,true)});}
     }
     const target=selectWildsHandTarget(actor,candidates,3);
+    const activeHand = handActionsRef.current[hand];
+    if (target && activeHand) activeHand.target = { x: target.x, y: target.y, z: target.z };
     if(intent==='use'&&runEquipmentAction){afterEquipmentAction=target?()=>{const current=creationRuntime.current?.position();if(current&&Math.hypot(current.x-target.x,current.y-target.y,current.z-target.z)<=3)target.run();else showWorldFeedback('Tool used. Move closer to that resource.');}:undefined;runEquipmentAction();return;}
     if(target){target.run();return;}
     showWorldFeedback(intent==='grab'?'Reach toward your weapon, ripe food, ready farm produce, or a resource your crew can gather.':'Strike ready. Hold a hand near your weapon to equip it, then face an allowed target within reach.');
@@ -3237,6 +3292,7 @@ export function PlayCampaign({
       showWorldFeedback("Lead with a creature that can fly or glide to use this control.");
       return;
     }
+    if (plan.kind === "takeoff" && !hasStandingRoom()) return;
     const kind = plan.mode;
     const body = projectPlayerBreathState(state, readActionKaiUPulse());
     if (body.energy < (kind === "flight" ? 20 : plan.kind === "takeoff" ? 30 : 0)) {
@@ -3256,6 +3312,7 @@ export function PlayCampaign({
       return;
     }
     aerialStateRef.current = begun.state;
+    if (presenceMotion.crouched) setPlayerStance(false);
     writeWildsVerticalTraversalStep(verticalTraversalRef.current, {
       deltaSeconds: 0,
       initialOffset: Math.max(kind === "glide" ? .4 : .35, begun.state.altitude - groundElevation),
@@ -3758,7 +3815,7 @@ export function PlayCampaign({
       label: "Creature crew",
       icon: <Icons.roam size={21} />,
       dockVisible: false,
-      content: <WildsCrewPanel
+      renderContent: () => <WildsCrewPanel
         accompanyingAssetIds={[state.selectedAssetId, ...state.supportAssetIds.filter((id): id is string => Boolean(id))]}
         cards={crewCards}
         reports={crewExpeditions.reports}
@@ -3773,7 +3830,7 @@ export function PlayCampaign({
       icon: <Icons.pulse size={21} />,
       status: `${kaiMoment.latticeCoordinate} · ${kaiMoment.chakra} · ${commandModel.connection}`,
       dockVisible: false,
-      content: <WildsCommandCenter model={commandModel} onAction={executeCommandAction} />
+      renderContent: () => <WildsCommandCenter model={commandModel} onAction={executeCommandAction} />
     },
     {
       key: "mission",
@@ -3781,7 +3838,7 @@ export function PlayCampaign({
       icon: <Icons.trophy size={21} />,
       badge: `${sagaProgressPercent}%`,
       status: `${saga.act.ark} · ${saga.chapter.title}`,
-      content: (
+      renderContent: () => (
         <div className="wilds-command-content wilds-mission-content">
           <section className="wilds-saga-grid" aria-label="Explorer progression">
             <article className="wilds-saga-objective">
@@ -3852,7 +3909,7 @@ export function PlayCampaign({
       icon: <Icons.book size={21} />,
       badge: `${discoveredKaiLineages.size}/∞`,
       status: `${state.inventory.length} unique companions · ${nextHabitat}`,
-      content: (
+      renderContent: () => (
         <div className="wilds-command-content wilds-field-guide">
           <WildzCommandInsight label="Live discovery lead" value={nextHabitat} detail="Scan from your current trail position. The result changes the Guide, Vault, and explorer record together.">
             <button onClick={() => dispatchLayeredSearch(state.player)} type="button">Pulse this trail</button>
@@ -3890,7 +3947,7 @@ export function PlayCampaign({
       icon: <Icons.products size={21} />,
       badge: state.beans,
       status: `${state.beans} beans · ${state.fusionSparks} sparks`,
-      content: (
+      renderContent: () => (
         <div className="wilds-command-content wilds-satchel">
           <WildsBodyReadout body={livePlayerBody} onSleep={sleepHere} onWake={() => dispatch({ type: 'wake' })} />
           <WildsNourishmentPanel nourishment={walletVisibleNourishment} pending={foodSavePending} kaiUPulse={nourishmentKaiUPulse} fuelPercent={livePlayerBody.fuelPercent}
@@ -3950,7 +4007,7 @@ export function PlayCampaign({
       badge: `${stewardMaterials.hay}·${stewardMaterials.timber}·${stewardMaterials.stone}`,
       status: `${stewardMaterials.hay} hay · ${stewardMaterials.timber} timber · ${stewardMaterials.stone} stone`,
       dockVisible: false,
-      content: (
+      renderContent: () => (
         <div className="wilds-command-content wilds-construction-center">
           <div className="wilds-construction-center-lead">
             <span><small>Sovereign making</small><strong>Living Construction</strong><em>Shape useful places from exact materials gathered in this world.</em></span>
@@ -3979,7 +4036,7 @@ export function PlayCampaign({
       icon: <Icons.assets size={21} />,
       badge: `${trailPack.length}/3`,
       status: `${trailSynergy.score}% synergy`,
-      content: (
+      renderContent: () => (
         <div className="wilds-command-content wilds-heartbeat-content">
           <WildzCommandInsight label="Pack consequence" value={`${trailSynergy.score}% synergy`} detail={trailSynergy.score >= 70 ? "Scout, capture, and recovery support are resonating." : trailSynergy.score >= 45 ? "Scout and support roles are active; another complementary role deepens the loop." : "Bond and diversify the pack to unlock stronger shared effects."} />
           <div className="wilds-command-content-lead">
@@ -4039,7 +4096,7 @@ export function PlayCampaign({
       icon: <Icons.box size={21} />,
       badge: state.inventory.length,
       status: `${state.inventory.length} sealed · ${activeAsset?.manifest.name ?? "No leader"}`,
-      content: (
+      renderContent: () => (
         <div className="wilds-command-content wilds-vault-command-content">
           <WildzCommandInsight label="Collection consequence" value={activeAsset?.manifest.name ?? "Choose a leader"} detail="Vault selection becomes the active explorer companion in the drawer, Trail Pack, and battle." />
           <div className="wilds-vault-sheet-heading"><span><small>Portable card vault</small><strong>{state.inventory.length} sealed {state.inventory.length === 1 ? "card" : "cards"}</strong></span><button className="wilds-open-market" onClick={openMarketFromVault} type="button"><Icons.store size={18} /> Open Market</button></div>
@@ -4160,6 +4217,11 @@ export function PlayCampaign({
               pressurePotential={traversalPotentials.pressure}
               aquaticPresentation={aquaticPresentation}
               state={presentationState}
+              crouched={quietStance}
+              running={movementMode === "run"}
+              presenceMotion={presenceMotion}
+              contactSurfaceAt={embodiedSnapshot.surfaceAt}
+              onPresenceSound={presentation.playContact}
               character={character}
               remotePlayers={multiplayer.remotePlayers}
               qualityProfile={qualityProfile}
@@ -4450,6 +4512,8 @@ export function PlayCampaign({
             <WildzWorldControls
               equipment={equipmentControls}
               onJump={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:jumpPlayer}
+              crouched={quietStance}
+              onCrouch={togglePlayerStance}
               onHandAction={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:usePlayerHand}
               onOpenCreation={()=>{
                 continuousBuilder.close();burrowBuilder.close();dispatchStageOverlay({type:'dismiss'});
@@ -4511,8 +4575,11 @@ export function PlayCampaign({
                 motionActive={wildBattleMotionActive}
                 encounterPhase={state.encounter.phase}
                 encounterPlacement={state.encounter.phase === "idle" ? undefined : state.encounter.placement}
-                inventory={state.inventory}
-                onAction={(action) => dispatch({ type: "battle-action", action, at: new Date().toISOString() })}
+                inventory={homeCompanions}
+                onAction={(action) => {
+                  battleAbilityCue.current = action.type === "ability" && state.battle ? { before: state.battle, slot: action.slot } : null;
+                  dispatch({ type: "battle-action", action, at: new Date().toISOString() });
+                }}
                 onDismiss={() => {
                   releasePlayModalOwner("combat");
                   dispatch({ type: "dismiss-reveal" });

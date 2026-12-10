@@ -3,6 +3,8 @@ import { WILDS_MOVEMENT_REPEAT_MS } from "./wilds-movement";
 const STRIDE_CYCLE_DISTANCE = 4.6;
 const PLANT_MS = 16;
 
+export type WildsExplorerGaitPose = { stride: number; footPlant: number; moving: boolean; weight: number; sway: number };
+
 export function createWildsExplorerGait() {
   return { distance: 0, step: 0, at: Number.NEGATIVE_INFINITY, duration: WILDS_MOVEMENT_REPEAT_MS };
 }
@@ -22,7 +24,7 @@ export function recordWildsExplorerStep(state: ReturnType<typeof createWildsExpl
 }
 
 export function writeWildsExplorerGait(
-  output: { stride: number; footPlant: number; moving: boolean },
+  output: WildsExplorerGaitPose,
   state: ReturnType<typeof createWildsExplorerGait>,
   now: number
 ) {
@@ -31,6 +33,8 @@ export function writeWildsExplorerGait(
   const strength = Math.min(1, state.step / .23) * Math.min(1, Math.max(0, (state.duration + PLANT_MS - elapsed) / PLANT_MS));
   const phase = (state.distance - state.step * (1 - progress)) * Math.PI * 2 / STRIDE_CYCLE_DISTANCE;
   output.moving = strength > 0;
-  output.stride = Math.sin(phase) * strength;
+  output.weight = strength;
+  output.sway = strength ? Math.cos(phase) * strength : 0;
+  output.stride = strength ? Math.sin(phase) * strength : 0;
   output.footPlant = 1 - (1 - Math.max(0, Math.cos(phase * 2))) * strength;
 }

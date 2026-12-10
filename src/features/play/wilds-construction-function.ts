@@ -106,12 +106,13 @@ export function selectWildsBedAtPlayer(world: WildsWorldProjection, player: { x:
   return null;
 }
 
-export type WildsBedSleepPose = Readonly<{ position: readonly [number, number, number]; heading: number; pitch: number }>;
+export type WildsBedSleepPose = Readonly<{ position: readonly [number, number, number]; heading: number; pitch: number; surfaceY?: number; slopeX?: number }>;
 /** Local actor coordinates relative to the player's physical floor; proof geometry stays in world coordinates. */
 export function projectWildsBedSleepPose(bed: WildsConstructionFunctionSource, player: { x: number; z: number }, floorY: number): WildsBedSleepPose {
   const angle = bed.component.transform.rotationQuarterTurns * Math.PI / 2;
   const box = bed.component.placement.geometry;
   return { position: [box.center.x - player.x + Math.cos(angle) * .72,
     box.center.y + box.halfExtents.y + .22 - floorY, box.center.z - player.z - Math.sin(angle) * .72],
+    surfaceY: box.center.y + box.halfExtents.y - floorY,
     heading: angle - Math.PI / 2, pitch: Math.PI / 2 };
 }

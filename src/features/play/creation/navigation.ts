@@ -1,7 +1,8 @@
 import type {CreationPhysicalProjection} from './projection';
 import type {CreationPoint} from './types';
 import type {CreationSolid,CreationSurface} from './geometry';
-const CELL=16,STEP=.26,HEIGHT=1.55;
+import { WILDS_PLAYER_BODY_HEIGHT as HEIGHT } from '../wilds-player-body';
+const CELL=16,STEP=.26;
 type Entry<T>=Readonly<{instanceId:string;value:T}>;
 type SpaceIndex=Readonly<{solids:Map<string,Entry<CreationSolid>[]>;surfaces:Map<string,Entry<CreationSurface>[]>}>;
 export type CreationNavigation=Readonly<{instanceCount:number;spaces:ReadonlyMap<string,SpaceIndex>}>;
@@ -24,8 +25,8 @@ export function creationFloorSupportAt(runtime:CreationNavigation,spaceId:string
 }
 /** Circle against an oriented footprint gives rounded doorway corners and a
  * wall normal for sliding. Vertically separated floors and ceilings stay clear. */
-function contact(s:CreationSolid,p:CreationPoint,radius:number){
- if(p.y>=s.center.y+s.halfExtents.y-.00001||p.y+HEIGHT<=s.center.y-s.halfExtents.y+.00001)return null;
+function contact(s:CreationSolid,p:CreationPoint,radius:number,height=HEIGHT){
+ if(p.y>=s.center.y+s.halfExtents.y-.00001||p.y+height<=s.center.y-s.halfExtents.y+.00001)return null;
  const q=local(s,p),hx=s.halfExtents.x,hz=s.halfExtents.z;
  const dx=q.x-Math.max(-hx,Math.min(hx,q.x)),dz=q.z-Math.max(-hz,Math.min(hz,q.z)),distance=Math.hypot(dx,dz);
  let nx:number,nz:number,depth:number;
@@ -34,13 +35,13 @@ function contact(s:CreationSolid,p:CreationPoint,radius:number){
  const c=Math.cos(s.yaw),sn=Math.sin(s.yaw);
  return {x:nx*c+nz*sn,z:nz*c-nx*sn,depth};
 }
-function blocked(index:SpaceIndex,p:CreationPoint,radius:number){return (index.solids.get(key(p.x,p.z))||[]).some(({value:s})=>contact(s,p,radius)!==null);}
-export function creationPositionIsClear(runtime:CreationNavigation,spaceId:string,p:CreationPoint,radius=.35){
- if(![p.x,p.y,p.z,radius].every(Number.isFinite)||radius<0||radius>.5)return false;
- const index=runtime.spaces.get(spaceId);return !index||!blocked(index,p,radius);
+function blocked(index:SpaceIndex,p:CreationPoint,radius:number,height=HEIGHT){return (index.solids.get(key(p.x,p.z))||[]).some(({value:s})=>contact(s,p,radius,height)!==null);}
+export function creationPositionIsClear(runtime:CreationNavigation,spaceId:string,p:CreationPoint,radius=.35,height=HEIGHT){
+ if(![p.x,p.y,p.z,radius,height].every(Number.isFinite)||radius<0||radius>.5||height<=0)return false;
+ const index=runtime.spaces.get(spaceId);return !index||!blocked(index,p,radius,height);
 }
-export function resolveCreationMovement(runtime:CreationNavigation,spaceId:string,from:CreationPoint,to:CreationPoint,radius=.35){
- if(![from.x,from.y,from.z,to.x,to.y,to.z,radius].every(Number.isFinite)||radius<0||radius>.5)throw Error('creation_movement_invalid');
+export function resolveCreationMovement(runtime:CreationNavigation,spaceId:string,from:CreationPoint,to:CreationPoint,radius=.35,height=HEIGHT){
+ if(![from.x,from.y,from.z,to.x,to.y,to.z,radius,height].every(Number.isFinite)||radius<0||radius>.5||height<=0)throw Error('creation_movement_invalid');
  const index=runtime.spaces.get(spaceId);if(!index)return {position:to,blocked:false};
  const distance=Math.hypot(to.x-from.x,to.z-from.z),steps=Math.max(1,Math.ceil(distance/.08));
  if(steps>256)return {position:from,blocked:true};
@@ -51,7 +52,7 @@ export function resolveCreationMovement(runtime:CreationNavigation,spaceId:strin
   for(let pass=0;pass<4;pass++){
    let adjusted=false;
    for(const {value:s} of index.solids.get(key(next.x,next.z))||[]){
-    const overlap=contact(s,next,radius);if(!overlap)continue;
+    const overlap=contact(s,next,radius,height);if(!overlap)continue;
     // Recover small landing/restore overlaps without teleporting out of a large solid.
     if(overlap.depth>radius+.08)return {position,blocked:true};
     next.x+=overlap.x*(overlap.depth+.00001);next.z+=overlap.z*(overlap.depth+.00001);hit=true;adjusted=true;
@@ -59,7 +60,7 @@ export function resolveCreationMovement(runtime:CreationNavigation,spaceId:strin
    if(!adjusted)break;
   }
   next.y=floor(index,next,baseY,radius);
-  if(blocked(index,next,radius))return {position,blocked:true};
+  if(blocked(index,next,radius,height))return {position,blocked:true};
   position=next;
  }
  return {position,blocked:hit};

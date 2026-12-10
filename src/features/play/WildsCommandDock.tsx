@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icons } from "@/components/icons";
 import type { WorldOverlayOwner } from "./world-overlay-state";
@@ -15,7 +15,7 @@ export type WildsCommandItem = {
   badge?: string | number;
   status?: string;
   dockVisible?: boolean;
-  content: ReactNode;
+  renderContent: () => ReactNode;
 };
 
 const WORLD_TOOLS_SWIPE_UP_PX = 44;
@@ -75,6 +75,7 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
   const priorActiveKey = useRef<WildsCommandKey | null>(panelKey);
   const activeKey = panelKey;
   const activeItem = items.find((item) => item.key === activeKey) ?? null;
+  const activeContent = useMemo(() => activeItem?.renderContent(), [activeItem]);
 
   const openCommandItem = useCallback((key: WildsCommandKey) => {
     originTriggerRef.current = toolsTriggerRef.current;
@@ -375,7 +376,7 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
                 </button>
               </header>
             </div>
-            <div className="wilds-command-sheet-content">{activeItem.content}</div>
+            <div className="wilds-command-sheet-content">{activeContent}</div>
           </section>
         </div>
       ), document.body) : null}

@@ -4,7 +4,8 @@ import {creationDefinitionFixture,creationContextFixture} from './support/creati
 import {createCreationInstance,sealCreationInstance} from '../src/features/play/creation/instance';
 import {compileCreation} from '../src/features/play/creation/compiler';
 import {projectCreationPhysical} from '../src/features/play/creation/projection';
-import {prepareCreationNavigation,resolveCreationMovement,findCreationRoute} from '../src/features/play/creation/navigation';
+import {creationPositionIsClear,prepareCreationNavigation,resolveCreationMovement,findCreationRoute} from '../src/features/play/creation/navigation';
+import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from '../src/features/play/wilds-player-body';
 import {resolveCreationInteraction} from '../src/features/play/creation/interactions';
 import {applyWildsInput,initialPlayState} from '../src/features/play/game-state';
 import {emptyCreationState} from '../src/features/play/creation/state';
@@ -20,6 +21,23 @@ test('a sealed candidate or transport admission cannot enter the playable store'
 test('projection rejects altered plan stages even when digest text is unchanged',()=>{const f=fixture();assert.throws(()=>projectCreationPhysical(f.instance,f.definition,{...f.plan,stages:[['step9']]}),/seal/);});
 
 test('leaving a raised created floor returns to the real ground instead of floating',()=>{const f=fixture(),projection=projectCreationPhysical(f.instance,f.definition,f.plan),runtime=prepareCreationNavigation([projection]),start=projection.walkable.at(-1)!.center,end={...start,x:4,y:0};const result=resolveCreationMovement(runtime,'surface',start,end);assert.equal(result.blocked,false);assert.equal(result.position.y,0);});
+
+test('a low roof only admits the crouched body and preserves full-height collision at walls', () => {
+ const f = fixture();
+ const projection = projectCreationPhysical(f.instance, f.definition, f.plan);
+ const roof = { id: 'roof', center: { x: 0, y: 1.45, z: 0 }, halfExtents: { x: 1, y: .1, z: 2 }, yaw: 0 };
+ const wall = { id: 'wall', center: { x: 1, y: .65, z: 0 }, halfExtents: { x: .1, y: .65, z: 2 }, yaw: 0 };
+ const runtime = prepareCreationNavigation([{ ...projection, solids: [roof, wall], walkable: [] }]);
+ const from = { x: 0, y: 0, z: -3 }, beneath = { x: 0, y: 0, z: 0 };
+ assert.equal(resolveCreationMovement(runtime, 'surface', from, beneath, WILDS_PLAYER_BODY_RADIUS).blocked, true);
+ const entered = resolveCreationMovement(runtime, 'surface', from, beneath, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT);
+ assert.equal(entered.blocked, false);
+ assert.ok(Math.hypot(entered.position.x, entered.position.y, entered.position.z) < .00001);
+ assert.equal(creationPositionIsClear(runtime, 'surface', beneath, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_BODY_HEIGHT), false);
+ assert.equal(resolveCreationMovement(runtime, 'surface', beneath, { ...beneath, x: 2 }, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT).blocked, true);
+ assert.equal(resolveCreationMovement(runtime, 'surface', beneath, from, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT).blocked, false);
+ assert.equal(creationPositionIsClear(runtime, 'surface', from, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_BODY_HEIGHT), true);
+});
 
 test('gameplay movement consumes the admitted creation navigation cache and charges only actual travel',()=>{const base=creationDefinitionFixture().nodes[0],p=initialPlayState.player,definition=creationDefinitionFixture({nodes:[{...base,shape:{kind:'box',width:.2,height:20,depth:5},pose:{position:{x:p.x+.65,y:-2,z:p.z},yaw:0}}]}),context=creationContextFixture({spaceId:'wildz.space.outer.v1',budget:{timber:100}}),compiled=compileCreation(definition,context);if(compiled.status!=='ready')throw Error('fixture');const initial=createCreationInstance({instanceId:'wall',definition,ownerId:'owner',worldId:'wildz',spaceId:context.spaceId,pose:context.pose,kaiUPulse:1}),{head,...basis}=initial;void head;const nav=prepareCreationNavigation([projectCreationPhysical(sealCreationInstance({...basis,stage:'functional'}),definition,compiled.plan)]),input={type:'move' as const,direction:'east' as const,creationNavigation:nav},unobstructed=applyWildsInput(initialPlayState,{type:'move',direction:'east'}),blocked=applyWildsInput(initialPlayState,input);assert.ok(blocked.player.x<unobstructed.player.x);assert.ok(blocked.player.x-p.x<.25);assert.ok(blocked.energy>=unobstructed.energy);});
 
