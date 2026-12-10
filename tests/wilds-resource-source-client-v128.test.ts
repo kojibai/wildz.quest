@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { createReceizIdentityKeyFile, createReceizProofAuthorityChallenge, deriveReceizPortableOwnershipContinuity, deriveReceizSubjectIdV122, digestReceizCanonicalV122, parseReceizPortableAssetDocument, receizBase64UrlDecode, receizBase64UrlEncode, receizKaiNow, serializeReceizIdentityArtifact, sha256ReceizBytes, signReceizIdentityLoginProof, type ReceizClient } from "@receiz/sdk";
 import { createWildsResourceSourceClientV128, createWildsResourceSourceRecoveryStoreV128, openWildsResourceSourceAuthorityV128 } from "../src/lib/receiz/wilds-resource-source-client-v128";
@@ -10,7 +11,7 @@ import {createWildsResourcePackageExchangeV128} from '../src/lib/receiz/wilds-re
 import type {WildsClearancePickupProposalV128} from '../src/lib/receiz/wilds-clearance-admission-v128';
 import {paidClearanceTrace} from './support/clearance-source-fixture';
 import {decodeWildsResourceEventV128} from '../src/lib/receiz/wilds-resource-event-codec-v128';
-import { prepareWildsCardOriginReference, readWildsResourceReplayEvent } from '../src/lib/receiz/wilds-resource-card-origin-transport-v128';
+import { oversizedWildsGameplayV128, prepareWildsCardOriginReference, prepareWildsGameplayReferenceV128, readWildsResourceReplayEvent } from '../src/lib/receiz/wilds-resource-card-origin-transport-v128';
 import { locateWildzMarketSourceOriginalV128 } from '../src/lib/receiz/wildz-market-source-original-locator-v128';
 import type { WildsResourceJournalEventV128 } from '../src/lib/receiz/wilds-resource-journal-v128';
 
@@ -90,6 +91,52 @@ test('lost encoded-event seal reply keeps the identical candidate and raw paid t
  const child=JSON.parse(new TextDecoder().decode(receizBase64UrlDecode(stored.preparation.candidate.carrier.segment.exactSegmentBytesB64u)));
  const encoded=JSON.parse(new TextDecoder().decode(receizBase64UrlDecode(child.replay.additions[0].exactEventBytesB64u)));
  assert.equal(encoded.schema,'wildz.resource-event-bytes.v2');assert.deepEqual(await decodeWildsResourceEventV128(encoded),event);
+});
+
+test('oversized build replay keeps every Original and exact command across archive and held-only reopen',async()=>{
+ const f=await createFixture(),paid=await paidClearanceTrace();
+ const bytes=randomBytes(847_740);
+ const original={schema:'receiz.sealed-artifact-bytes.v124',filename:'creature-with-history.receizbundle',mimeType:'application/octet-stream',
+  exactBytesB64u:receizBase64UrlEncode(bytes),artifactSha256:await sha256ReceizBytes(bytes),payloadSha256:'b'.repeat(64)} as const;
+ const last=paid.commands.at(-1);
+ assert.ok(last?.kind==='world'&&last.command.type==='creation.construct');
+ const event={schema:'wildz.resource-command.v128',kind:'replay',attemptId:'material-replay:build-fixture',ownerReceizId:f.authority.ownerReceizId,
+  gameplayOwnerId:'explorer',commands:[...paid.commands.slice(0,2).map(entry=>entry.kind==='world'?{...entry,cardOriginal:original}:entry),
+   {...last,workerOriginals:{[last.command.workerSources[0].card.id]:original}}]} as const;
+ assert.equal(oversizedWildsGameplayV128(event),true);
+ const inline=await prepareWildsResourceSourcePageV128({authority:f.authority,page:{...f.page,event}});
+ assert.ok(inline.candidate.proofObject.payload.bytes.byteLength>4_500_000);
+ const pages=new Map<string,unknown>();let archives=0,reads=0;
+ const wire=await prepareWildsGameplayReferenceV128(event,source=>{
+  archives++;
+  return locateWildzMarketSourceOriginalV128(source,async (value,ref)=>{pages.set(ref.digest,value);});
+ });
+ assert.equal(archives,1);
+ const page={...f.page,event:wire};
+ const compact=await prepareWildsResourceSourcePageV128({authority:f.authority,page});
+ assert.ok(compact.candidate.proofObject.payload.bytes.byteLength<500_000);
+ const attemptId='material-replay-reference:build-fixture';
+ for(let retry=0;retry<2;retry++)assert.equal((await f.create().publish({attemptId,page})).status,'pending');
+ assert.deepEqual(f.sealedInputs[0],f.sealedInputs[1]);
+ const held=new Map<string,typeof original>();
+ const custody={read:async (digest:string)=>held.has(digest)?{artifact:held.get(digest)!,predecessors:[]}:null,
+  retain:async (input:{bytes:Uint8Array;filename:string;mimeType:string})=>{
+   assert.deepEqual(Buffer.from(input.bytes),bytes);
+   assert.equal(input.filename,original.filename);
+   assert.equal(input.mimeType,original.mimeType);
+   held.set(original.artifactSha256,original);
+   return original;
+  }};
+ const archiveSdk={publicStore:{restoreLatest:async({url}:{url:string})=>{
+  reads++;return {storeStateRecord:{schema:'wildz.resource-source-page-locator.v128',page:pages.get(url.split('/').at(-1)!)}};
+ }}} as unknown as ReceizClient;
+ assert.deepEqual(await readWildsResourceReplayEvent(archiveSdk,wire,{custody}),event);
+ assert.equal(reads,pages.size);
+ const offlineSdk={publicStore:{restoreLatest:async()=>{throw Error('archive offline');}}} as unknown as ReceizClient;
+ assert.deepEqual(await readWildsResourceReplayEvent(offlineSdk,wire,{custody}),event);
+ await assert.rejects(readWildsResourceReplayEvent(offlineSdk,{...wire,event:{...wire.event,attemptId:'changed'}},{custody}),/origin_event_digest/);
+ const first=pages.keys().next().value!;pages.set(first,{schema:'wildz.market-source-bytes-page.v128',part:'AA'});
+ await assert.rejects(readWildsResourceReplayEvent(archiveSdk,wire,{custody:null}),/bytes_page_digest/);
 });
 
 test("resource source storage failure prevents all seal and publication writes", async () => {

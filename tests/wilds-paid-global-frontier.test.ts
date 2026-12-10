@@ -3,6 +3,7 @@ import {creationWorldSourceHead,creationWorldAvailability} from '../src/features
 import {selectCreationResources} from '../src/features/play/creation/resources';
 import * as journal from '../src/lib/receiz/wilds-resource-journal-v128';
 import {wildsResourceSourceNamespaceV128} from '../src/lib/receiz/wilds-resource-exchange-v128';
+import {oversizedWildsGameplayV128} from '../src/lib/receiz/wilds-resource-card-origin-transport-v128';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -39,7 +40,7 @@ for(const mode of ['overlap','adjacent','same-owner-overlap','legacy-site-overla
  if(mode==='established-legacy-site-overlap'){previousEvent=event;before=await reduceWildsResourceJournalV128(initialWildsResourceJournalV128(),event,{ownerReceizId:event.ownerReceizId,verifyCard:async()=>{}});event=paid;}
  const reachesPublisher=mode==='adjacent'||mode==='legacy-site-adjacent';
  const proof={custodyArtifact:{artifactSha256:'fixture'}},verified={state:before,predecessor:{head:{head:'1'.repeat(64)}},events:[{event:previousEvent}]};let publications=0;
- const deps={...journal,...clearance,wildsResourceSourceNamespaceV128,input:{database:createMemoryWildzContinuityDatabase(),locator:{read:async()=>proof},sdk:{},authority:{keyFile:{keyId:'fixture'}}},owner:event.ownerReceizId,key:(id:string)=>id,current:async()=>verified,canonicalPortableCardJson,same:(a:unknown,b:unknown)=>canonicalPortableCardJson(a)===canonicalPortableCardJson(b),fail:(reason:string)=>{throw Error(reason);},applicationId:'wildz',verifyWildsResourceSourceProofV128:async()=>verified,reduceWildsResourceJournalV128,initialWildsResourceJournalV128,WILDS_RESOURCE_GENESIS_HEAD_V128,verifyWildsResourceGameplayCardV128:async()=>{},publisher:{publish:async()=>{publications++;throw Error('controlled_native_boundary');}}};
+ const deps={...journal,...clearance,wildsResourceSourceNamespaceV128,oversizedWildsGameplayV128,input:{database:createMemoryWildzContinuityDatabase(),locator:{read:async()=>proof},sdk:{},authority:{keyFile:{keyId:'fixture'}}},owner:event.ownerReceizId,key:(id:string)=>id,current:async()=>verified,canonicalPortableCardJson,same:(a:unknown,b:unknown)=>canonicalPortableCardJson(a)===canonicalPortableCardJson(b),fail:(reason:string)=>{throw Error(reason);},applicationId:'wildz',verifyWildsResourceSourceProofV128:async()=>verified,reduceWildsResourceJournalV128,initialWildsResourceJournalV128,WILDS_RESOURCE_GENESIS_HEAD_V128,verifyWildsResourceGameplayCardV128:async()=>{},publisher:{publish:async()=>{publications++;throw Error('controlled_native_boundary');}}};
  const append=new Function(...Object.keys(deps),code+'return append;')(...Object.values(deps));
  await assert.rejects(append(event),reachesPublisher?/controlled_native_boundary/:mode==='same-owner-overlap'?/creation_world_terrain_occupied/:/established_structure_overlap/);
  assert.equal(publications,reachesPublisher?1:0);assert.equal(Object.keys(before.traces).length,1);
@@ -54,7 +55,7 @@ test('actual append simultaneous owners bind one predecessor, recover accepted l
  const barrier=new Promise<void>(resolve=>{release=resolve;});
  function client(owner:string){
   const database=createMemoryWildzContinuityDatabase();
-  const deps={...journal,...clearance,wildsResourceSourceNamespaceV128,input:{database,locator:{read:async()=>located},sdk:{},authority:{keyFile:{keyId:'fixture'}}},owner,key:(id:string)=>id,current:async(proof:object|null)=>proof?proofs.get(proof):null,canonicalPortableCardJson,same:(x:unknown,y:unknown)=>canonicalPortableCardJson(x)===canonicalPortableCardJson(y),fail:(reason:string)=>{throw Error(reason);},applicationId:'wildz',verifyWildsResourceSourceProofV128:async(_sdk:unknown,proof:object)=>proofs.get(proof),verifyWildsResourceGameplayCardV128:async()=>{},publisher:{publish:async({page}:{page:{event:WildsResourceJournalEventV128;predecessor:Verified['predecessor']|null}})=>{
+  const deps={...journal,...clearance,wildsResourceSourceNamespaceV128,oversizedWildsGameplayV128,input:{database,locator:{read:async()=>located},sdk:{},authority:{keyFile:{keyId:'fixture'}}},owner,key:(id:string)=>id,current:async(proof:object|null)=>proof?proofs.get(proof):null,canonicalPortableCardJson,same:(x:unknown,y:unknown)=>canonicalPortableCardJson(x)===canonicalPortableCardJson(y),fail:(reason:string)=>{throw Error(reason);},applicationId:'wildz',verifyWildsResourceSourceProofV128:async(_sdk:unknown,proof:object)=>proofs.get(proof),verifyWildsResourceGameplayCardV128:async()=>{},publisher:{publish:async({page}:{page:{event:WildsResourceJournalEventV128;predecessor:Verified['predecessor']|null}})=>{
    publications++;if(++entered===2)release();if(entered<=2)await barrier;
    const latest=located?proofs.get(located)!:null;
    if((page.predecessor?.head.head??null)!==(latest?.predecessor.head.head??null))throw Error('controlled_native_cas_stale');

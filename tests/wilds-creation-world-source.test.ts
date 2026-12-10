@@ -319,6 +319,36 @@ test('chat construction survives resource replay with a different unrelated worl
   } finally { controller.close(); }
 });
 
+test('chat retry adopts the exact retained construction and its one material debit', async () => {
+  const f = fixture();
+  let world: WildsWorldProjection = f.world;
+  let newCommandId = '';
+  const service = WildsWorldService.fromLocalProjection(world);
+  const controller = createWorldCreationController({
+    environment: () => ({ ownerId: actorId, worldId: world.worldId, spaceId: f.context.spaceId }),
+    world: () => world, crew: () => ({ cards: [f.card], conditions: { [f.card.id]: f.condition } }),
+    position: () => f.context.pose.position, compileContext: () => f.context,
+    admit: async (command, fence) => {
+      newCommandId = command.commandId;
+      const held = entry(f.command);
+      await fence(held);
+      const admitted = service.execute(f.command, authority);
+      await fence.beforeApply?.(held);
+      world = admitted.projection;
+      return admitted;
+    },
+    project: async (instance, definition, plan) => projectCreationPhysical(instance, definition, plan)
+  });
+  try {
+    const result = await controller.commit(f.definition, f.plan, [f.card.id]);
+    assert.notEqual(newCommandId, f.command.commandId);
+    assert.equal(result.status, 'admitted');
+    assert.deepEqual(Object.keys(world.creations ?? {}), [f.command.instanceId]);
+    assert.deepEqual(world.consumedMaterialLots, { [f.lotId]: f.command.instanceId });
+    assert.equal(controller.snapshot().projections[0].instanceId, f.command.instanceId);
+  } finally { controller.close(); }
+});
+
 test('durable aggregate lot conflict rejects a second stale-device source before visible adoption', async () => {
   const f = fixture(), storage = createReceizInMemoryOfflineProofQueueStorage();
   const first = createWildsWorldEdgeAdmissionQueue({ initialProjection: f.world, persist: candidate => persistWildsWorldCommandDurably(candidate, storage) });

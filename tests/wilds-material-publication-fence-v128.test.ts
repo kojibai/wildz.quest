@@ -8,7 +8,7 @@ const owner='alice.receiz.id';
 // Store-boundary data only: no claim of native acceptance or artifact validation.
 const command={kind:'world',command:{type:'material.cache.take',commandId:'material:test-one'},kaiUPulse:1} as unknown as Extract<WildsResourceGameplayCommandV128,{kind:'world'}>;
 const preparation=(attemptId:string)=>({schema:'wildz.resource-source-attempt.v128',ownerReceizId:owner,attemptId,requestDigest:'immutable-request',idempotencyKey:'fixed',preparation:{},predecessorArtifact:null,sourceArtifact:null}) as Parameters<ReturnType<typeof createWildsResourceSourceRecoveryStoreV128>['reserve']>[0];
-for(const route of ['material-replay:','material-use:']){
+for(const route of ['material-replay:','material-use:','material-replay-reference:','material-use-reference:']){
  test(`${route} two stores: rejection wins transaction before concurrent reserve`,async()=>{
   const db=createMemoryWildzContinuityDatabase(),tabA=createWildsResourceSourceRecoveryStoreV128(db),tabB=createWildsResourceSourceRecoveryStoreV128(db);
   const [rejection,reserve]=await Promise.allSettled([rejectUnpreparedWildsMaterialV128(db,owner,command),tabB.reserve(preparation(route+command.command.commandId))]);

@@ -2,7 +2,7 @@ import type {WildzContinuityDatabase,WildzContinuityTransaction} from '../storag
 import {canonicalPortableCardJson} from '../../features/play/portable-card';
 import type {WildsResourceGameplayCommandV128} from './wilds-resource-gameplay-v128';
 const fenceKey=(owner:string,id:string)=>JSON.stringify(['wildz.material-publication-fence.v128',owner,id]);
-const commandId=(attempt:string)=>/^(?:material-replay|material-use):(.+)$/.exec(attempt)?.[1];
+const commandId=(attempt:string)=>/^material-(?:replay|use)(?:-reference)?:(.+)$/.exec(attempt)?.[1];
 /** This fence cancels local publication only; it never establishes custody. */
 export async function assertWildsMaterialPublicationOpenV128(tx:WildzContinuityTransaction,owner:string,attempt:string){
  const id=commandId(attempt);
@@ -16,6 +16,7 @@ export async function rejectUnpreparedWildsMaterialV128(database:WildzContinuity
  return database.transaction(['meta'],'readwrite',async tx=>{
   for(const attempt of [`material-replay:${id}`,`material-use:${id}`]){
    if(await tx.get('meta',JSON.stringify(['wildz.resource-source-attempt.v128',owner,attempt])))return false;
+   if(await tx.get('meta',JSON.stringify(['wildz.resource-source-attempt.v128',owner,attempt.replace(':','-reference:')])))return false;
    const exchange=await tx.get<{after?:unknown;event?:{commands?:WildsResourceGameplayCommandV128[]}}>('meta',JSON.stringify(['wildz.resource-exchange-attempt.v128',owner,attempt]));
    if(exchange?.after)return false;
    const saved=exchange?.event?.commands?.at(-1);

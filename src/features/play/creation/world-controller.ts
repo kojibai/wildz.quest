@@ -3,6 +3,7 @@ import type { PortableCardAsset } from '../portable-card';
 import type { PlayState } from '../game-state';
 import { checkpointWildsWorld, replayWildsWorld, type WildsWorldProjection } from '../wilds-world-state';
 import type { WildsWorldEvent } from '../wilds-world-event';
+import type { WildsWorldOutboxEntry } from '../wilds-world-outbox';
 import type { CreationController } from './controller';
 import { createCreationPhysicalStore } from './physical-store';
 import { createCreationCurrentSourcePort, type CreationCurrentSource } from './current-source';
@@ -21,9 +22,12 @@ export type WorldCreationControllerInput = Readonly<{
   crew: () => Readonly<{ cards: readonly PortableCardAsset[]; conditions: PlayState['adventureConditions'] }>;
   position: () => Readonly<{ x: number; y: number; z: number }>;
   compileContext: (plan: CreationPlan) => CreationCompileContext | null;
-  admit: (command: WildsCreationBuildCommand, beforeAdmit: () => Promise<void>) => Promise<Readonly<{ projection: WildsWorldProjection; events: readonly WildsWorldEvent[] }>>;
+  admit: (command: WildsCreationBuildCommand, beforeAdmit: CreationAdmissionFence) => Promise<Readonly<{ projection: WildsWorldProjection; events: readonly WildsWorldEvent[] }>>;
   project: Parameters<typeof createCreationPhysicalStore>[0]['project'];
 }>;
+type CreationAdmissionFence = ((entry?:WildsWorldOutboxEntry)=>Promise<void>) & {
+  beforeApply?:(entry:WildsWorldOutboxEntry)=>Promise<void>;
+};
 
 /** Concrete adapter to the same admitted local world/outbox used by manual materials.
  * The world callback must be the installed edge queue's currentSource; arbitrary
@@ -130,27 +134,54 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
         const fields = { commandId: operationId, definition, context, planDigest: plan.digest, workerSources, resources: resources.lots, actorPosition, reachRule, placementSourceHead };
         command = structuredClone(selected ? { ...fields, type: 'creation.evolve' as const, instanceId: selected.instanceId, expectedHead: selected.head } : { ...fields, type: 'creation.construct' as const, instanceId: `creation:instance:${crypto.randomUUID()}` });
       } catch (error) { return reject(error instanceof Error ? error.message : 'The build sources could not be prepared.'); }
-      const unknown = (): CreationCommitResult => ({ status: 'unknown', operationId: command.commandId });
+      let target = command;
+      const unknown = (): CreationCommitResult => ({ status: 'unknown', operationId: target.commandId });
+      const resolveTarget = (entry?:WildsWorldOutboxEntry):WildsCreationBuildCommand => {
+        if (!entry) return command;
+        const saved = entry.command;
+        if (entry.actorId !== scope.ownerId || saved.type !== command.type || saved.definition.digest !== command.definition.digest
+          || saved.context.worldId !== scope.worldId || saved.context.spaceId !== scope.spaceId
+          || saved.type === 'creation.evolve' && (command.type !== 'creation.evolve' || saved.instanceId !== command.instanceId || saved.expectedHead !== command.expectedHead))
+          throw Error('Reopen the draft for the build already being saved.');
+        return saved;
+      };
       let authorizedForPersistence = false;
+      const beforeAdmit:CreationAdmissionFence = async entry => {
+        if (!scopeMatches(scope)) throw Error('creation_world_scope_changed');
+        const exact = resolveTarget(entry), current = input.world(), crew = input.crew();
+        let exactPlan = plan;
+        if (!current) throw Error('creation_world_final_source_changed');
+        if (exact.commandId === command.commandId) {
+          const context = input.compileContext(plan);
+          if (creationWorldSourceHead(current) !== command.context.sourceHead || !context || !same(groundCreationCompileContext(definition, { ...withoutSelectedPhysical(context), pose: plan.pose, techniques: command.context.techniques }), command.context)) throw Error('creation_world_final_source_changed');
+        } else {
+          const compiled = compileCreation(exact.definition, exact.context);
+          if (compiled.status !== 'ready' || compiled.plan.digest !== exact.planDigest
+            || (exact.placementSourceHead === undefined ? creationWorldSourceHead(current) !== exact.context.sourceHead
+              : creationPlacementSourceHead(current,exact.context,exact.resources) !== exact.placementSourceHead)) throw Error('creation_world_final_source_changed');
+          exactPlan = compiled.plan;
+        }
+        for (const expected of exact.workerSources) {
+          const card = crew.cards.find(candidate => candidate.id === expected.card.id);
+          if (!card || !same(card, expected.card) || !same(crew.conditions[card.id], expected.condition)) throw Error('creation_world_final_worker_changed');
+        }
+        creationWorldWorkers(exact.workerSources, scope.ownerId);
+        if (!creationBuildInReach(exactPlan, input.position(), exact.reachRule)) throw Error('Move within 12 metres of your creation preview to build.');
+        target = exact;
+        authorizedForPersistence = true;
+      };
+      beforeAdmit.beforeApply = async entry => {
+        if (!scopeMatches(scope)) throw Error('creation_world_scope_changed');
+        target = resolveTarget(entry);
+      };
       try {
-        await input.admit(command, async () => {
-          if (!scopeMatches(scope)) throw Error('creation_world_scope_changed');
-          const current = input.world(), crew = input.crew(), context = input.compileContext(plan);
-          if (!current || creationWorldSourceHead(current) !== command.context.sourceHead || !context || !same(groundCreationCompileContext(definition, { ...withoutSelectedPhysical(context), pose: plan.pose, techniques: command.context.techniques }), command.context)) throw Error('creation_world_final_source_changed');
-          for (const expected of command.workerSources) {
-            const card = crew.cards.find(candidate => candidate.id === expected.card.id);
-            if (!card || !same(card, expected.card) || !same(crew.conditions[card.id], expected.condition)) throw Error('creation_world_final_worker_changed');
-          }
-          creationWorldWorkers(command.workerSources, scope.ownerId);
-          if (!creationBuildInReach(plan, input.position(), command.reachRule)) throw Error('Move within 12 metres of your creation preview to build.');
-          authorizedForPersistence = true;
-        });
+        await input.admit(command, beforeAdmit);
         if (!scopeMatches(scope)) return unknown();
-        return await adopt(command.instanceId, command.commandId, command.planDigest);
+        return await adopt(target.instanceId, target.commandId, target.planDigest);
       } catch (error) {
         if (!scopeMatches(scope)) return unknown();
         if (!authorizedForPersistence) return reject(error instanceof Error ? error.message : 'The build sources changed before saving.');
-        try { return await adopt(command.instanceId, command.commandId, command.planDigest); } catch { return unknown(); }
+        try { return await adopt(target.instanceId, target.commandId, target.planDigest); } catch { return unknown(); }
       }
     },
     async recover(operationId: string, plan: CreationPlan): Promise<CreationCommitResult> {

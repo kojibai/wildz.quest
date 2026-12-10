@@ -31,7 +31,7 @@ import {replayWildsResourceJournalOwnerV128,initialWildsResourceJournalV128,redu
  type WildsResourceJournalV128,type WildsResourceJournalEventV128,type WildsResourceJournalPackageV128,type WildsResourceCardOriginV128} from './wilds-resource-journal-v128';
 import {wildsResourceUseSpentMemberIdsV128,wildsResourceUseEffectMemberIdsV128} from './wilds-resource-journal-v128';
 import {deriveWildsClearanceCommandV128,captureWildsClearanceAdmissionV128,classifyWildsClearanceRecoveryV128,type WildsClearancePickupProposalV128} from './wilds-clearance-admission-v128';
-import {prepareWildsCardOriginReference,readWildsResourceReplayEvent,retainWildsCardOriginOriginal} from './wilds-resource-card-origin-transport-v128';
+import {oversizedWildsGameplayV128,prepareWildsCardOriginReference,prepareWildsGameplayReferenceV128,readWildsResourceReplayEvent,retainWildsCardOriginOriginal,type WildsReferencedGameplayV128} from './wilds-resource-card-origin-transport-v128';
 import type {WildzMarketSourceOriginalReferenceV128} from './wildz-market-source-original-locator-v128';
 
 type WildsResourceReplayEvent = {event:WildsResourceJournalEventV128;appendId:string;head:string;kaiUPulse:number;sealKai:string};
@@ -239,7 +239,7 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
  }
  async function append(event:WildsResourceJournalEventV128,beforeCommit?:()=>Promise<void>,validateState?:(state:WildsResourceJournalV128)=>Promise<void>){
   const retentionKey=key(event.attemptId),eventBytes=canonicalPortableCardJson(event);
-  type Attempt={schema:'wildz.resource-exchange-attempt.v128';event:WildsResourceJournalEventV128;before:WildsResourceSourceProofV128|null;after?:WildsResourceSourceProofV128;originReference?:WildzMarketSourceOriginalReferenceV128};
+  type Attempt={schema:'wildz.resource-exchange-attempt.v128';event:WildsResourceJournalEventV128;before:WildsResourceSourceProofV128|null;after?:WildsResourceSourceProofV128;originReference?:WildzMarketSourceOriginalReferenceV128;gameplayReference?:WildsReferencedGameplayV128};
   let retained=await input.database.read<Attempt>('meta',retentionKey);
   if(retained&&(retained.schema!=='wildz.resource-exchange-attempt.v128'||canonicalPortableCardJson(retained.event)!==eventBytes))fail('attempt_conflict');
   let admittedBefore:Awaited<ReturnType<typeof current>>|undefined;
@@ -284,6 +284,32 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
   await validateState?.(state);
   const appendId=`wildz:resource:${owner}:${event.attemptId}`;
   let sourceAttemptId=event.attemptId,transportEvent:unknown=event;
+  if(oversizedWildsGameplayV128(event)){
+   const inline=await recoveryStore.read(owner,event.attemptId);
+   // Preserve every prior preparation. Only an unsealed request outside the
+   // bridge limit can resume through a different serialization.
+   if(!inline||(!inline.sourceArtifact&&inline.preparation.candidate.proofObject.payload.bytes.byteLength>=WILDZ_SOURCE_REQUEST_LIMIT)){
+    if(!retained.gameplayReference){
+     const archiveOriginal=input.locator.archiveOriginal;
+     if(!archiveOriginal)return fail('gameplay_archive_required');
+     const reference=await prepareWildsGameplayReferenceV128(event,async original=>{
+      await retainWildsCardOriginOriginal(original,input.database);
+      return archiveOriginal(original);
+     });
+     retained=await input.database.transaction(['meta'],'readwrite',async tx=>{
+      const prior=await tx.get<Attempt>('meta',retentionKey);
+      if(!prior||canonicalPortableCardJson(prior.event)!==eventBytes)return fail('attempt_conflict');
+      if(prior.gameplayReference)return prior;
+      const next={...prior,gameplayReference:reference};
+      await tx.put('meta',next,retentionKey);return next;
+     });
+    }
+    transportEvent=retained.gameplayReference!;
+    sourceAttemptId=/^material-(?:replay|use):/.test(event.attemptId)
+     ?event.attemptId.replace(':','-reference:')
+     :`gameplay-reference:${sha256PortableBasis(event.attemptId).slice(7)}`;
+   }
+  }
   if(event.kind==='card-origin'&&(retained.originReference||event.sourceOriginal.exactBytesB64u.length>CARD_ORIGIN_REFERENCE_THRESHOLD)){
    const inline=await recoveryStore.read(owner,event.attemptId);
    // Carry any prior sealed Original or usable inline preparation unchanged.
