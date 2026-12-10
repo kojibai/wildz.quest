@@ -61,17 +61,39 @@ test('only compact qualified action projections cross back; full source and SDK 
 });
 test('production RPC bridge keeps authorization on main, rejects foreign paths, and fences owner changes',async(t)=>{
  const {createWildsClearanceActionWorkerRuntime}=await import('../src/lib/receiz/wilds-clearance-action-worker-runtime');
- const sent:unknown[]=[],listeners=new Map<string,(event:MessageEvent)=>void>();let fetches=0,current=true;
+ const sent:unknown[]=[],listeners=new Map<string,(event:MessageEvent)=>void>();let fetches=0,verifications=0,current=true;
  const worker={postMessage:(value:unknown)=>sent.push(structuredClone(value)),terminate(){},addEventListener:(type:string,fn:(event:MessageEvent)=>void)=>listeners.set(type,fn),removeEventListener:(type:string)=>listeners.delete(type)} as unknown as Worker;
  const originalWorker=globalThis.Worker;globalThis.Worker=class {constructor(){return worker;}} as unknown as typeof Worker;t.after(()=>{globalThis.Worker=originalWorker;});
  const author={ownerReceizId:'fixture.receiz.id',actorSubjectId:'subject',actorSubjectHead:'head',grant:{accessToken:'fixture-token-main-only',applicationId:'wildz'},keyFile:{schema:'key',name:'name',version:1,issuedAt:'now',keyId:'key',alg:'Ed25519',owner:{uid:'owner',username:'fixture'},crypto:{publicKeyRawB64u:'public',privateKeyPkcs8B64u:'fixture-key-main-only'}}};
- const runtime=createWildsClearanceActionWorkerRuntime({configuration:{applicationId:'wildz',baseUrl:'https://receiz.com'},author,session:{authoritySessionHandle:'fixture-session-only'},gameplayOwnerId:'fixture',sdk:{},assertCurrent:()=>{if(!current)throw Error('owner_changed');},fetcher:async(request:RequestInfo|URL,init?:RequestInit)=>{assert.equal(request,'/api/wilds/wallet/source-sdk');assert.equal(new Headers(init?.headers).get('authorization'),'Bearer fixture-token-main-only');fetches++;return Response.json({ok:true,record:null});}} as unknown as Parameters<typeof createWildsClearanceActionWorkerRuntime>[0]);
- const operation=runtime.exchange.readCurrent();await new Promise(resolve=>setTimeout(resolve,0));
+ const exactBytes=new Uint8Array([23,42,61]);
+ const runtime=createWildsClearanceActionWorkerRuntime({configuration:{applicationId:'wildz',baseUrl:'https://receiz.com'},author,session:{authoritySessionHandle:'fixture-session-only'},gameplayOwnerId:'fixture',sdk:{},assertCurrent:()=>{if(!current)throw Error('owner_changed');},fetcher:async(request:RequestInfo|URL,init?:RequestInit)=>{
+  if(request==='/api/document-verify'){
+   assert.deepEqual([...new Headers(init?.headers)],[]);
+   assert.ok(init?.body instanceof FormData);
+   assert.deepEqual([...init.body.keys()],['file']);
+   const file=init.body.get('file');assert.ok(file instanceof File);
+   assert.equal(file.name,'exact-source.receizbundle');
+   assert.deepEqual(new Uint8Array(await file.arrayBuffer()),exactBytes);
+   verifications++;
+  }else{
+   assert.equal(request,'/api/wilds/wallet/source-sdk');
+   assert.equal(new Headers(init?.headers).get('authorization'),'Bearer fixture-token-main-only');
+   fetches++;
+  }
+  return Response.json({ok:true,record:null});
+ }} as unknown as Parameters<typeof createWildsClearanceActionWorkerRuntime>[0]);
+ const operation=runtime.exchange.admitMaterialCommand({attemptId:'fixture:build',command:{} as never});await new Promise(resolve=>setTimeout(resolve,0));
  assert.equal(JSON.stringify(sent[0]).includes('main-only'),false);
  const emit=(value:unknown)=>listeners.get('message')!({data:value} as MessageEvent);
  const callback=async(id:number,path:string)=>{emit({type:'callback',id,method:'fetch',args:['/api/wilds/wallet/source-sdk',{headers:[],text:JSON.stringify({path,method:'GET',query:'url=https%3A%2F%2Fwildz.quest%2Freceiz%2Fresource-source-v128',body:null})}]});await new Promise(resolve=>setTimeout(resolve,0));};
  await callback(1,'/api/private/arbitrary');assert.equal(fetches,0);assert.equal((sent.at(-1) as {ok:boolean}).ok,false);
  await callback(2,'/api/public-proof/by-url');assert.equal(fetches,1);assert.equal((sent.at(-1) as {ok:boolean}).ok,true);
+ const verify=async(id:number,form:unknown[])=>{
+  emit({type:'callback',id,method:'fetch',args:['/api/document-verify',{headers:[],form}]});await new Promise(resolve=>setTimeout(resolve,0));
+ };
+ const file=new File([exactBytes],'exact-source.receizbundle',{type:'application/vnd.receiz.bundle+json'});
+ await verify(3,[['file',file],['mode','unexpected']]);assert.equal(verifications,0);assert.equal((sent.at(-1) as {ok:boolean}).ok,false);
+ await verify(4,[['file',file]]);assert.equal(verifications,1);assert.equal((sent.at(-1) as {ok:boolean}).ok,true);
  current=false;await callback(3,'/api/public-proof/by-url');assert.equal(fetches,1);assert.match((sent.at(-1) as {error:string}).error,/owner_changed/);
  emit({type:'result',ok:true,value:null});await assert.rejects(operation,/owner_changed/);
 });

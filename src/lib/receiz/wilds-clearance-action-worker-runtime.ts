@@ -65,7 +65,9 @@ export function createWildsClearanceActionWorkerRuntime(input:WildsClearanceActi
    if(method!=='fetch')throw Error('wilds_clearance_callback_invalid');
    const wire=args[1] as {headers:[string,string][];text?:string|null;form?:[string,string|File][]};
    const headers=new Headers(wire.headers);if(headers.has('authorization'))throw Error('wilds_clearance_worker_credentials_forbidden');
-   if(args[0]==='/api/document-verify'&&input.marketReplayIdentity){
+   // Native replay and custody issuance both require SDK verification of the
+   // returned exact file. Relay only that file to the public verifier.
+   if(args[0]==='/api/document-verify'){
     const file=wire.form?.[0];
     if(wire.form?.length!==1||file?.[0]!=='file'||!(file[1] instanceof File))throw Error('wilds_clearance_transport_invalid');
     const form=new FormData();form.set('file',file[1]);
