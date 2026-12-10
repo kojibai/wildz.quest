@@ -38,6 +38,8 @@ export type WildsCreationConstructCommand = Readonly<{
   context: CreationCompileContext; planDigest: string; workerSources: readonly WildsCreationWorkerSource[];
   resources: readonly CreationSelectedLot[]; actorPosition: Readonly<{ x: number; y: number; z: number }>;
   reachRule?: CreationBuildReachRule;
+  /** Exact inputs shared by the local preview world and the admitted material replay. */
+  placementSourceHead?: string;
   /** Candidate checkpoints; native shared source admission must independently bind them. */
   clearanceSourceCheckpoints?: WildsBuildingClearanceSourceCheckpoints;
 }>;
@@ -56,6 +58,12 @@ export const CREATION_WORLD_PHYSICAL_EVOLUTION_RULE_HEAD = constructionProofDige
   construct: CREATION_WORLD_PHYSICAL_BUILD_RULE_HEAD, evolution: CREATION_EVOLUTION_RULE_HEAD,
   maximumPredecessors: 64, identity: 'owner-current-head-compare-and-swap', history: 'exact-flat-source-and-event-citations' });
 function creationWorldBuildRuleHead(command: WildsCreationBuildCommand): string {
+  const geometry = creationWorldGeometryRuleHead(command);
+  if (command.placementSourceHead === undefined) return geometry;
+  if (!validConstructionHead(command.placementSourceHead)) throw Error('creation_world_placement_source_invalid');
+  return constructionProofDigest({ id: 'creation.world.placement-source.v1', geometry });
+}
+function creationWorldGeometryRuleHead(command: WildsCreationBuildCommand): string {
   if (creationClearsNaturalScenery(command.context)) {
     if(command.definition.nodes.some(node=>node.behaviors.some(behavior=>behavior.id==='weapon'||behavior.id==='tool'))) throw Error('creation_world_portable_terrain_invalid');
     if(command.reachRule!==undefined&&command.reachRule!==CREATION_PHYSICAL_BUILD_REACH_RULE.id)throw Error('creation_world_reach_rule_invalid');
@@ -151,6 +159,30 @@ export function mergeWorldCreationSourceRows(left: CreationPersistenceInput, rig
 /** A binding to the existing admitted world source, never an identity or proof authenticator. */
 export function creationWorldSourceHead(world: WildsWorldProjection): string { return checkpointWildsWorld(world).projectionDigest; }
 
+/** Bind placement to the source inputs it uses. The preview still carries the
+ * exact local checkpoint in its plan. Material replay can have a different
+ * event cursor and still carry the same lots, footing, and predecessor. */
+export function creationPlacementSourceHead(world: WildsWorldProjection, context: CreationCompileContext, resources: readonly CreationSelectedLot[]): string {
+  const { x, z } = context.pose.position;
+  return constructionProofDigest({
+    worldId: world.worldId, spaceId: context.spaceId, pose: context.pose,
+    floor: creationUsesTerrainSupport(context) ? creationWorldFloorY(world, x, z) : null,
+    predecessor: context.evolution ? world.creations?.[context.evolution.instanceId]?.instance.head ?? null : null,
+    materials: resources.map(({ id }) => {
+      const lot = world.materialLots[id];
+      return {
+        id, head: lot?.head ?? null, custodian: lot ? wildsMaterialCustodian(world, lot) : null,
+        spentBy: world.consumedMaterialLots[id] ?? null, reservedBy: world.reservedMaterialLots[id] ?? null,
+        storedIn: world.storedMaterialLots[id] ?? null
+      };
+    })
+  });
+}
+
+function creationWorldFloorY(world: WildsWorldProjection, x: number, z: number): number {
+  return sampleWildsConstructionTerrainAt(projectWildsConstructionTerrain(world), x, z, sampleWildsBuildGround(x, z).elevation);
+}
+
 export function creationWorldAvailability(world: WildsWorldProjection, actorId: string) {
   return {
     actorId,
@@ -206,7 +238,7 @@ function canonicalCreationWorldSolids(world: WildsWorldProjection, plan: Creatio
 
 /** Exact footprint check shared by the preview and source boundary. Never writes or spends materials. */
 function assertCanonicalWorldCreationPlacement(world: WildsWorldProjection, plan: CreationPlan, context?: CreationCompileContext) {
-  if (context && creationUsesTerrainSupport(context)) assertCreationTerrainSupport(plan,sampleWildsConstructionTerrainAt(projectWildsConstructionTerrain(world),plan.pose.position.x,plan.pose.position.z,sampleWildsBuildGround(plan.pose.position.x,plan.pose.position.z).elevation),creationClearsNaturalScenery(context));
+  if (context && creationUsesTerrainSupport(context)) assertCreationTerrainSupport(plan, creationWorldFloorY(world, plan.pose.position.x, plan.pose.position.z), creationClearsNaturalScenery(context));
   const canonicalSolids = canonicalCreationWorldSolids(world, plan).filter(solid=>!context||!creationClearsNaturalScenery(context)||!isWildsNaturalSceneryId(solid.id));
   if(context&&creationUsesTerrainSupport(context))assertCreationTerrainObjectsClear(plan,canonicalSolids,creationClearsNaturalScenery(context));
   if (plan.chunks.some(chunk => chunk.solids.some(solid => canonicalSolids.some(other => overlapsCreationSolids(solid, other))))) throw Error('creation_world_canonical_overlap');
@@ -232,7 +264,8 @@ export function resolveWorldCreationBuild(world: WildsWorldProjection, command: 
   const prior = world.creations?.[command.instanceId];
   if (!validConstructionId(command.commandId) || !validConstructionId(command.instanceId) || !validConstructionId(actorId) || !validConstructionKai(kaiUPulse) || !validConstructionHead(command.planDigest) || !['creation.construct', 'creation.evolve'].includes(command.type) || (command.type === 'creation.construct' ? !!prior : !prior)) throw Error('creation_world_command_invalid');
   const definition = parseCreationDefinition(command.definition), context = command.context;
-  if (definition.creatorId !== actorId || context.worldId !== world.worldId || context.sourceHead !== creationWorldSourceHead(world)) throw Error('creation_world_source_stale');
+  if (definition.creatorId !== actorId || context.worldId !== world.worldId
+    || command.placementSourceHead === undefined && context.sourceHead !== creationWorldSourceHead(world)) throw Error('creation_world_source_stale');
   if (command.type === 'creation.construct' && context.evolution) throw Error('creation_world_source_stale');
   if (command.type === 'creation.evolve') {
     const verified = projectWildsCreationPersistence({ ...world, creations: { [command.instanceId]: prior! } }).creations[command.instanceId];
@@ -252,6 +285,7 @@ export function resolveWorldCreationBuild(world: WildsWorldProjection, command: 
   }
   const selected = selectCreationResources(Object.values(world.materialLots), context.budget, fresh.plan.requiredResources, creationWorldAvailability(world, actorId));
   if (Object.keys(selected.deficits).length || selected.lots.length > CREATION_WORLD_RULE.maximumMaterialLots || constructionProofDigest(selected.lots) !== constructionProofDigest(command.resources)) throw Error('creation_world_materials_unavailable');
+  if (command.placementSourceHead !== undefined && command.placementSourceHead !== creationPlacementSourceHead(world, context, selected.lots)) throw Error('creation_world_placement_source_changed');
   assertAdmittedWorldCreationPlacement(world, fresh.plan,context);
   const instance = command.type === 'creation.evolve' ? reviseCreationInstance(prior!.instance, prior!.command.definition, definition, selected.lots, kaiUPulse) : constructInstance(command, kaiUPulse);
   const history = command.type === 'creation.evolve' ? [...(prior!.history ?? []), { ...sourceCore(prior!), eventId: world.creationEvents![command.instanceId].eventId }] : undefined;

@@ -9,7 +9,7 @@ import { createCreationCurrentSourcePort, type CreationCurrentSource } from './c
 import { compileCreation, verifyCreationPlan, type CreationCompileContext, type CreationPlan } from './compiler';
 import { combineCreationTechniques, projectCreationWorkers } from './capabilities';
 import { selectCreationResources } from './resources';
-import { assertWorldCreationPlacement, creationWorldAvailability, creationWorldSourceHead, creationWorldWorkers, compileWorldCreationSource, projectWildsCreationPersistence, creationWorldSourceHistory, creationWorldReplacementSafe, type WildsCreationBuildCommand, type WildsCreationSourceRecord } from './world-source';
+import { assertWorldCreationPlacement, creationPlacementSourceHead, creationWorldAvailability, creationWorldSourceHead, creationWorldWorkers, compileWorldCreationSource, projectWildsCreationPersistence, creationWorldSourceHistory, creationWorldReplacementSafe, type WildsCreationBuildCommand, type WildsCreationSourceRecord } from './world-source';
 import { creationPlacementMessage } from './placement-message';
 import type { CreationCommitResult, CreationDefinition, CreationInstanceRef } from './types';
 import { creationBuildInReach, CREATION_PHYSICAL_BUILD_REACH_RULE } from './build-reach';
@@ -126,7 +126,8 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
         const operationId = `creation:${selected ? 'evolve' : 'construct'}:${crypto.randomUUID()}`;
         const actorPosition = input.position(), reachRule = CREATION_PHYSICAL_BUILD_REACH_RULE.id;
         if (!creationBuildInReach(compiled.plan, actorPosition, reachRule)) throw Error('Move within 12 metres of your creation preview to build.');
-        const fields = { commandId: operationId, definition, context, planDigest: plan.digest, workerSources, resources: resources.lots, actorPosition, reachRule };
+        const placementSourceHead = creationPlacementSourceHead(world, context, resources.lots);
+        const fields = { commandId: operationId, definition, context, planDigest: plan.digest, workerSources, resources: resources.lots, actorPosition, reachRule, placementSourceHead };
         command = structuredClone(selected ? { ...fields, type: 'creation.evolve' as const, instanceId: selected.instanceId, expectedHead: selected.head } : { ...fields, type: 'creation.construct' as const, instanceId: `creation:instance:${crypto.randomUUID()}` });
       } catch (error) { return reject(error instanceof Error ? error.message : 'The build sources could not be prepared.'); }
       const unknown = (): CreationCommitResult => ({ status: 'unknown', operationId: command.commandId });

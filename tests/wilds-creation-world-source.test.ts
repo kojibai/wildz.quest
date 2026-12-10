@@ -7,7 +7,7 @@ import { emptyAdventureCondition } from '../src/features/play/adventure/card-con
 import { sealCollectedCard } from '../src/features/play/portable-card';
 import { projectWildsResourceRegion } from '../src/features/play/wilds-resource-authority';
 import { createWildsMaterialHarvest, initialWildsHarvestedSourceState } from '../src/features/play/wilds-steward-construction';
-import { initialWildsWorldProjection, checkpointWildsWorld, replayWildsWorld, reduceWildsWorldEvent } from '../src/features/play/wilds-world-state';
+import { initialWildsWorldProjection, checkpointWildsWorld, replayWildsWorld, reduceWildsWorldEvent, type WildsWorldProjection } from '../src/features/play/wilds-world-state';
 import { WildsWorldService } from '../src/features/play/wilds-world-service';
 import { assertWildsCreationOutboxContinuity, createWildsWorldEdgeAdmissionQueue, persistWildsWorldCommandDurably, restoreWildsWorldEdgeSource, preserveWildsConstructionHistory, type WildsWorldOutboxEntry } from '../src/features/play/wilds-world-outbox';
 import { createWildsWorldEvent } from '../src/features/play/wilds-world-event';
@@ -285,6 +285,38 @@ test('world controller installs real finite admission and refuses a crew conditi
   assert.equal(writes, 1); assert.equal(controller.snapshot().projections.length, 1);
   assert.equal(queue.current().consumedMaterialLots[f.lotId], controller.snapshot().projections[0].instanceId);
   assert.equal(constructionProofDigest(controller.snapshot().definitions[f.definition.digest]), constructionProofDigest(f.definition));
+});
+
+test('chat construction survives resource replay with a different unrelated world cursor', async () => {
+  const f = fixture();
+  let world: WildsWorldProjection = { ...f.world, revision: 1, recentEventIds: ['story:unrelated-world-event'] };
+  const context = { ...f.context, sourceHead: creationWorldSourceHead(world) };
+  const preview = compileCreation(f.definition, context);
+  assert.equal(preview.status, 'ready');
+  if (preview.status !== 'ready') throw Error('fixture_compile');
+  assert.notEqual(context.sourceHead, creationWorldSourceHead(f.world));
+
+  const resourceReplay = WildsWorldService.fromLocalProjection(f.world);
+  const controller = createWorldCreationController({
+    environment: () => ({ ownerId: actorId, worldId: f.world.worldId, spaceId: context.spaceId }),
+    world: () => world, crew: () => ({ cards: [f.card], conditions: { [f.card.id]: f.condition } }),
+    position: () => context.pose.position, compileContext: () => context,
+    admit: async (command, beforeAdmit) => {
+      await beforeAdmit();
+      const admitted = resourceReplay.execute(command, authority);
+      world = admitted.projection;
+      return admitted;
+    },
+    project: async (instance, definition, plan) => projectCreationPhysical(instance, definition, plan)
+  });
+  try {
+    const placed = await controller.commit(f.definition, preview.plan, [f.card.id]);
+    assert.equal(placed.status, 'admitted');
+    if (placed.status !== 'admitted') throw Error('fixture_not_admitted');
+    assert.equal(world.consumedMaterialLots[f.lotId], placed.instance.instanceId);
+    assert.equal(compileWorldCreationSource(world.creations![placed.instance.instanceId]).digest, preview.plan.digest);
+    assert.equal(projectWildsCreationPersistence(world).creations[placed.instance.instanceId].instance.head, placed.instance.head);
+  } finally { controller.close(); }
 });
 
 test('durable aggregate lot conflict rejects a second stale-device source before visible adoption', async () => {
