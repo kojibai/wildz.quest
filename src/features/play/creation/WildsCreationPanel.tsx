@@ -10,7 +10,7 @@ import type {CreationInstance} from './instance';
 import { usePanelPosition } from './use-panel-position';
 import { GripHorizontal } from 'lucide-react';
 import { WildsCreatureThumbnail } from '../WildsCreatureThumbnail';
-import { Box, Hammer, Minus, Mountain, Move, RotateCw, Send, Sparkles, Tractor, Trees, Users, Wheat, X } from 'lucide-react';
+import { Box, Check, Hammer, Minus, Mountain, Move, RotateCw, Send, Sparkles, Tractor, Trees, Users, Wheat, X } from 'lucide-react';
 import type { CreationConversationState, CreationConversationEvent } from './conversation';
 import type { CreationWorker } from './capabilities';
 import type { PortableCardAsset } from '../portable-card';
@@ -34,7 +34,10 @@ export function WildsCreationPanel({onCreateGear,onGatherHay,onCreateFarm,onSave
  const resourceCount=Object.values(state.budget).reduce((total,n)=>total+n,0);
  const c=(key:string)=>classes[key]||`creation-${key}`,busy=['planning','committing','recovering'].includes(state.status);
  const menuHeading=(title:string,description:string)=><div className={c('menuHeading')}><strong>{title}</strong><small>{description}</small></div>;
- if(state.minimized)return <button className={c('minimized')} onClick={()=>onChange({type:'minimize'})} aria-label="Expand creation conversation" title="Open creation conversation"><Sparkles size={18}/></button>;
+ if(state.minimized){
+  const placed=state.status==='idle'&&state.instance&&state.reason;
+  return <><button className={c('minimized')} data-placed={placed?true:undefined} onClick={()=>onChange({type:'minimize'})} aria-label="Expand creation conversation" title={placed||'Open creation conversation'}>{placed?<Check size={20} aria-hidden="true"/>:<Sparkles size={18} aria-hidden="true"/>}</button>{placed&&<span className={c('placementAnnouncement')} role="status">{placed}</span>}</>;
+ }
  return <section ref={panelPosition.ref} style={panelPosition.style} className={c('panel')} aria-label="Create with creatures" onKeyDown={event=>event.stopPropagation()}>
   <header className={c('header')}><button className={c('dragHandle')} type="button" aria-label="Move creation panel" title="Drag to move. Arrow keys move the panel; Home resets it." {...panelPosition.handle}><GripHorizontal size={16}/><Sparkles size={17}/><strong>Create</strong></button><div><button type="button" aria-label="Minimize creation conversation" onClick={()=>onChange({type:'minimize'})}><Minus size={17}/></button><button type="button" aria-label="Close creation conversation" onClick={onClose}><X size={18}/></button></div></header>
   <div className={c('body')}>

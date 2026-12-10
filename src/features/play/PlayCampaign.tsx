@@ -111,7 +111,7 @@ import { WildsTransformation } from "@/features/play/WildsTransformation";
 import { WildsChildCeremony } from "@/features/play/WildsChildCeremony";
 import { useWildsMultiplayer } from "@/features/play/use-wilds-multiplayer";
 import { useWildsMessenger } from "@/features/play/use-wilds-messenger";
-import { useWildsWorld } from "@/features/play/use-wilds-world";
+import { scheduleWildsWorldBackgroundSync, useWildsWorld } from "@/features/play/use-wilds-world";
 import { projectWildsOwnedWorldAdditions, sameWildsOwnedWorldAdditions } from "@/features/play/wilds-player-world-additions";
 import { hasHeldWildsConstructionMaterials, wildsMaterialCustodian, type WildsWorldProjection } from "@/features/play/wilds-world-state";
 import { WildsBalancedStatusHud } from "@/features/play/WildsBalancedStatusHud";
@@ -1900,10 +1900,26 @@ export function PlayCampaign({
       buildingId=command.instanceId;const source=world.creations?.[buildingId];if(!source||!source.command.context.physical.some(chunk=>chunk.chunkId==='wildz.creation.terrain-support.v2')||Object.values(source.instance.nodeStates).some(node=>node.kind==='equipment'))return;buildingHead=source.instance.head;
     }else{buildingId=command.componentId;const component=world.constructionComponents[buildingId];if(!component||component.evidence.physical.groundSupport!=='wildz.build-ground.v2'||!['foundation','floor','path','garden','workshop'].includes(component.kind))return;
       const progress=projectWildsConstructionProgress(component,Object.values(world.constructionMaterialContributions),Object.values(world.constructionWorkContributions));if(progress.stage==='planned')return;buildingHead=component.head;}
-    setClearancePending(true);showWorldFeedback('Building placed. Saving the cleared resources beside it…');
-    try{const result=await (await openClearanceController()).derive({attemptId:`clearance-build:${sha256PortableBasis(command.commandId).slice(7)}`,buildingId,buildingHead,kaiUPulse:readActionKaiUPulse()});showWorldFeedback(result?.status==='admitted'?'Cleared resources are ready beside the property.':'Building saved. Its shared resources are pending; gather here to resume.');}
-    catch(error){showWorldFeedback(error instanceof Error?error.message:'Building saved. Shared resources are waiting to finish.');}
-    finally{setClearancePending(false);}
+    const expected={...walletTradeIdentityRef.current},spaceId=walletSourceLive.current.state.siteSpace.spaceId;
+    const sameScope=()=>{
+      const identity=walletTradeIdentityRef.current,live=walletSourceLive.current;
+      return identity.keyId===expected.keyId&&identity.ownerHandle===expected.ownerHandle&&identity.incarnation===expected.incarnation
+        &&live.ownerReceizId===entry.actorId&&live.state.siteSpace.spaceId===spaceId;
+    };
+    const controller=await openClearanceController();
+    if(!sameScope())return;
+    // Persist the exact clearance request before the build returns. The existing
+    // queue can resume it after reload without waiting for remote delivery here.
+    await controller.retainConstruction({attemptId:`clearance-build:${sha256PortableBasis(command.commandId).slice(7)}`,buildingId,buildingHead,kaiUPulse:readActionKaiUPulse()});
+    scheduleWildsWorldBackgroundSync(()=>{
+      if(!sameScope())return;
+      setClearancePending(true);
+      void controller.syncConstruction().then(result=>{
+        if(result&&sameScope())showWorldFeedback(result.status==='admitted'?'Cleared resources are ready beside the property.':'Shared resources are syncing. Gather here to resume.');
+      }).catch(()=>{
+        if(sameScope())showWorldFeedback('Shared resources are waiting. Gather here to resume.');
+      }).finally(()=>{if(sameScope())setClearancePending(false);});
+    });
   };
 
   const huntingCondition = activeAsset ? projectWildsRestedCompanionCondition(state, nourishmentKaiUPulse, activeAsset.id) : undefined;
@@ -4295,7 +4311,7 @@ export function PlayCampaign({
                 claimPlayModalOwner("dream");
                 setDreamTrial(createWildsDreamTrial(activeAsset.id, readActionKaiUPulse()));
               }}
-              searchEnabled={worldInteractionEnabled && (creationOpen || discoveryActive || Boolean(stewardPlacementMode) || continuousBuilder.open || burrowBuilder.open)}
+              searchEnabled={worldInteractionEnabled && (creationPlacing || discoveryActive || Boolean(stewardPlacementMode) || continuousBuilder.open || burrowBuilder.open)}
               resourcePending={Boolean(livingWorld.pendingCommand)}
               resourceCompanionReady={Boolean(activeCondition && activeCondition.fatigue < 85 && activeCondition.injuries.length < 4)}
               livingWorld={livingWorld.snapshot}
@@ -4314,7 +4330,7 @@ export function PlayCampaign({
               trainers={sagaTrainers}
               onSelectTrainer={(trainer) => openTrainerEncounter(trainer, "world")}
               onSearchPoint={(point) => {
-                if(creationOpen){creationPoint.current?.({x:point.x,y:point.surfaceWorldY,z:point.z});return;}
+                if(creationPlacing){creationPoint.current?.({x:point.x,y:point.surfaceWorldY,z:point.z});return;}
                 if (burrowBuilder.open) { burrowBuilder.point(point); return; }
                 if (continuousBuilder.open) { continuousBuilder.point(point); return; }
                 if (stewardPlacementMode) {

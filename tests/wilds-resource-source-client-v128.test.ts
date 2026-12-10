@@ -378,14 +378,16 @@ test('a stale legacy build on first resource replay is retired only before seal 
  const command = { kind: 'world', kaiUPulse: prior.kaiUPulse, command: { ...prior.command, workerSources: [] } } as const;
  const attemptId = `material-replay:${command.command.commandId}`;
  const fixture = await createFixture(), owner = fixture.authority.ownerReceizId;
+ let locatorReads=0;
  const exchange = createWildsResourcePackageExchangeV128({ sdk: fixture.sdk, database: fixture.storage,
   authority: fixture.authority, session: fixture.session as never, gameplayOwnerId: 'explorer',
-  locator: { read: async () => null, publish: async () => assert.fail('stale build must never publish') } });
+  locator: { read: async () => {locatorReads++;return null;}, publish: async () => assert.fail('stale build must never publish') } });
  const reject = () => exchange.admitMaterialCommand({ attemptId, command }, async () => assert.fail('stale build must never prepare'));
  const preparedKey = JSON.stringify(['wildz.resource-source-attempt.v128', owner, attemptId]);
  await fixture.storage.transaction(['meta'], 'readwrite', tx => tx.put('meta', { heldPreparation: true }, preparedKey));
  await assert.rejects(reject(), /creation_world_source_stale/);
  assert.deepEqual(await fixture.storage.read('meta', preparedKey), { heldPreparation: true });
+ assert.equal(locatorReads,1,'the exact current read is reused by the append');
  await fixture.storage.transaction(['meta'], 'readwrite', tx => tx.delete('meta', preparedKey));
  assert.deepEqual(await reject(), { kind: 'rejected', commandId: command.command.commandId });
  assert.deepEqual(await reject(), { kind: 'rejected', commandId: command.command.commandId });

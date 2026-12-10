@@ -90,7 +90,9 @@ test('placement requests survive runtime-open interruption and reload before nat
  let opens=0,flushes=0;const attempts:unknown[]=[];
  const common={database,binding,live:()=>live,flush:async()=>{flushes++;},apply:async()=>true};
  const first=api.createWildsClearanceInteraction({...common,openRuntime:async()=>{opens++;throw Error('fixture runtime unavailable');}});
- await assert.rejects(first.derive(request),/runtime unavailable/);assert.equal(await first.pending(),true);assert.equal(opens,1);
+ await first.retainConstruction(request);
+ assert.equal(await first.pending(),true);assert.equal(opens,0,'placement only saves the exact request');
+ await assert.rejects(first.syncConstruction(),/runtime unavailable/);assert.equal(await first.pending(),true);assert.equal(opens,1);
  const second=api.createWildsClearanceInteraction({...common,openRuntime:async()=>({exchange:{recoverClearance:async()=>null,deriveClearance:async(value:unknown)=>{attempts.push(value);return {status:'admitted',members:[]};}}})});
  assert.equal((await second.resume())?.status,'admitted');assert.equal(await second.pending(),false);assert.equal(attempts.length,1);
  assert.deepEqual(attempts[0],{...request,kaiUPulse:live.kaiUPulse});assert.equal(flushes,2,'history flush completes before runtime and never waits on its own construction callback');

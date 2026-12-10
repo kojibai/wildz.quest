@@ -78,6 +78,12 @@ export function createWildsClearanceInteraction(input:{database:WildzContinuityD
    await input.database.transaction(['meta'],'readwrite',async tx=>{const rows=await tx.get<readonly DeriveRequest[]>('meta',queueKey)??[];await tx.put('meta',rows.filter(row=>row.attemptId!==request.attemptId),queueKey);});
   }
  };
+ const retainConstruction=async(request:DeriveRequest)=>{assertOwner();await enqueue(request);};
+ const syncConstruction=()=>serialized(async()=>{
+  assertOwner();await input.flush();const {exchange}=await input.openRuntime(),old=await read();
+  if(old&&!old.settled){const outcome=await complete(old,exchange);if(outcome.status!=='admitted'&&outcome.status!=='rejected')return outcome;}
+  return drain(exchange);
+ });
  return {
   pending:async()=>{const attempt=await read();return Boolean(attempt&&(!attempt.settled||applied!==id(attempt))||(await queue())?.length);},
   resume:()=>serialized(async()=>{assertOwner();const attempt=await read();if(!attempt&&!(await queue())?.length)return null;await input.flush();const {exchange}=await input.openRuntime();
@@ -96,10 +102,7 @@ export function createWildsClearanceInteraction(input:{database:WildzContinuityD
    const proposal=planWildsClearancePickupV128({source,clearanceId:pile.clearanceId,pileId:pile.pileId,expectedHead:source.predecessor.head.head,ownerReceizId:input.binding.ownerHandle,gameplayOwnerId:input.binding.gameplayOwnerId,player:live.player,spaceId:live.spaceId,kaiUPulse:live.kaiUPulse,commandId});
    const attempt:Attempt={binding:input.binding,request:{kind:'pickup',proposal}};await save(attempt);return complete(attempt,exchange);
   }),
-  derive:async(request:DeriveRequest)=>{assertOwner();await enqueue(request);return serialized(async()=>{
-   await input.flush();const {exchange}=await input.openRuntime(),old=await read();
-   if(old&&!old.settled){const outcome=await complete(old,exchange);if(outcome.status!=='admitted'&&outcome.status!=='rejected')return outcome;}
-   return drain(exchange);
-  });}
+  retainConstruction,syncConstruction,
+  derive:async(request:DeriveRequest)=>{await retainConstruction(request);return syncConstruction();}
  };
 }

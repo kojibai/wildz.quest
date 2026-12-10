@@ -38,7 +38,9 @@ test("campaign projects one modal owner and gates underlying world input", () =>
   assert.match(campaign, /exclusiveOwner=\{exclusiveOwner\}/);
   assert.match(campaign, /const worldInteractionEnabled = canAcceptPlayShellInput\(interactionEnabled, modalOwner, commandPanelOpen\)/);
   assert.match(campaign, /if \(!worldInteractionEnabled\) return/);
-  assert.match(campaign, /searchEnabled=\{worldInteractionEnabled && \(creationOpen \|\| discoveryActive \|\| Boolean\(stewardPlacementMode\) \|\| continuousBuilder.open \|\| burrowBuilder.open\)\}/);
+  assert.match(campaign, /searchEnabled=\{worldInteractionEnabled && \(creationPlacing \|\| discoveryActive \|\| Boolean\(stewardPlacementMode\) \|\| continuousBuilder.open \|\| burrowBuilder.open\)\}/);
+  assert.match(campaign, /if\(creationPlacing\)\{creationPoint\.current\?\.\(/);
+  assert.match(campaign, /onPlacementModeChange=\{setCreationPlacing\}/);
 });
 
 test("exclusive ownership dismisses multiplayer expansions and blocks roster and challenge actions", () => {

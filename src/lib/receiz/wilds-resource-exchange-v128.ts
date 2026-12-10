@@ -238,14 +238,15 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
    if(latest.head!==verified.predecessor.head.head||latest.cursor!==verified.predecessor.head.cursor)fail('source_locator_outdated');}
   return verified;
  }
- async function append(event:WildsResourceJournalEventV128,beforeCommit?:()=>Promise<void>,validateState?:(state:WildsResourceJournalV128)=>Promise<void>){
+ async function append(event:WildsResourceJournalEventV128,beforeCommit?:()=>Promise<void>,validateState?:(state:WildsResourceJournalV128)=>Promise<void>,
+  observed?:{current:Awaited<ReturnType<typeof current>>;verifyCard:(card:PortableCardAsset,original:ReceizPortableSealedArtifactV124)=>Promise<void>}){
   const retentionKey=key(event.attemptId),eventBytes=canonicalPortableCardJson(event);
   type Attempt={schema:'wildz.resource-exchange-attempt.v128';event:WildsResourceJournalEventV128;before:WildsResourceSourceProofV128|null;after?:WildsResourceSourceProofV128;originReference?:WildzMarketSourceOriginalReferenceV128;gameplayReference?:WildsReferencedGameplayV128};
   let retained=await input.database.read<Attempt>('meta',retentionKey);
   if(retained&&(retained.schema!=='wildz.resource-exchange-attempt.v128'||canonicalPortableCardJson(retained.event)!==eventBytes))fail('attempt_conflict');
   let admittedBefore:Awaited<ReturnType<typeof current>>|undefined;
   if(!retained){
-   const before=await locate(),admitted=await current(before);
+   const admitted=observed?observed.current:await current(await locate()),before=admitted?.proof??null;
    if(event.kind==='card-origin'&&admitted?.events.some(item=>same(item.event,event)))return admitted;
    const value:Attempt={schema:'wildz.resource-exchange-attempt.v128',event,before};
    retained=await input.database.transaction(['meta'],'readwrite',async tx=>{const existing=await tx.get<Attempt>('meta',retentionKey);
@@ -273,12 +274,19 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
   // source onward; recover the existing event, never reserve its units again.
   let previous=admittedBefore;
   if(previous===undefined){
-   const located=await locate();
-   if(located&&!same(located,retained.before)){const latest=await current(located);if(latest?.events.some(item=>same(item.event,event)))return latest;}
-   previous=retained.before?await verifyWildsResourceSourceProofV128(input.sdk,retained.before,{applicationId,historical:true}):null;
+   const located=observed?observed.current?.proof??null:await locate();
+   const samePredecessor=located!==null&&same(located,retained.before);
+   if(observed?.current&&samePredecessor)previous=observed.current;
+   else {
+    if(located&&!samePredecessor){
+     const latest=observed?observed.current:await current(located);
+     if(latest?.events.some(item=>same(item.event,event)))return latest;
+    }
+    previous=retained.before?await verifyWildsResourceSourceProofV128(input.sdk,retained.before,{applicationId,historical:true}):null;
+   }
   }
   const state=await reduceWildsResourceJournalV128(previous?.state??initialWildsResourceJournalV128(),event,{ownerReceizId:owner,expectedNativeHead:previous?.predecessor.head.head??WILDS_RESOURCE_GENESIS_HEAD_V128,
-    verifyCard:(card,original)=>verifyWildsResourceGameplayCardV128(input.sdk,owner,input.authority.keyFile.keyId,card,original),
+    verifyCard:observed?.verifyCard??((card,original)=>verifyWildsResourceGameplayCardV128(input.sdk,owner,input.authority.keyFile.keyId,card,original)),
     verifyCardOrigin:(card,original)=>verifyWildsResourceCardOriginSourceV128(input.sdk,owner,input.authority.keyFile.keyId,card,original),
     verifyPackage:(artifact,record)=>nativePackageWitness(input.sdk,artifact,record)});
   await assertWildsPaidPlacementFrontierV128(previous?.state??initialWildsResourceJournalV128(),event,state);
@@ -489,9 +497,21 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
     event={schema:'wildz.resource-command.v128',...(sourceIds.length?{kind:'use' as const,useCommandId:id,attemptId:`material-use:${id}`}:{kind:'replay' as const,attemptId:request.attemptId}),ownerReceizId:owner,gameplayOwnerId:input.gameplayOwnerId,
      commands:[...history.commands.filter(item=>wildsResourceGameplayCommandIdV128(item)!==id),enriched]};
    }
+   // This dispatch replays the same exact card Originals for planning, admission,
+   // and the before/after projection. Reuse a successful opening for those bytes.
+   const cardChecks=new Map<string,{card:string;original:ReceizPortableSealedArtifactV124;verification:Promise<void>}>();
+   const verifyCard=(card:PortableCardAsset,original:ReceizPortableSealedArtifactV124)=>{
+    const key=`${card.id}:${original.artifactSha256}`,basis=canonicalPortableCardJson(card),held=cardChecks.get(key);
+    if(held&&held.card===basis&&held.original.exactBytesB64u===original.exactBytesB64u
+     &&held.original.payloadSha256===original.payloadSha256&&held.original.mimeType===original.mimeType
+     &&held.original.filename===original.filename&&held.original.schema===original.schema)return held.verification;
+    const verification=verifyWildsResourceGameplayCardV128(input.sdk,owner,input.authority.keyFile.keyId,card,original);
+    if(cardChecks.size<16)cardChecks.set(key,{card:basis,original:{...original},verification});
+    return verification;
+   };
    const checkEffect=async(state:WildsResourceJournalV128)=>{
     const replay=await replayWildsResourceJournalOwnerV128(state,owner,input.gameplayOwnerId,state.traces[owner]?.commands??event.commands,
-     (card,original)=>verifyWildsResourceGameplayCardV128(input.sdk,owner,input.authority.keyFile.keyId,card,original));
+     verifyCard);
     if(!replay.eventsByCommand[id]?.length)fail('material_effect_required');
     return replay;
    };
@@ -499,7 +519,7 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
     let verificationFailed=false,planningRejected=false;
     try{
      const state=await reduceWildsResourceJournalV128(latest.state,event,{ownerReceizId:owner,expectedNativeHead:latest.predecessor.head.head,
-      verifyCard:async(card,original)=>{try{await verifyWildsResourceGameplayCardV128(input.sdk,owner,input.authority.keyFile.keyId,card,original);}catch(cause){verificationFailed=true;throw cause;}}});
+      verifyCard:async(card,original)=>{try{await verifyCard(card,original);}catch(cause){verificationFailed=true;throw cause;}}});
      await assertWildsPaidPlacementFrontierV128(latest.state,event,state);
      // The reducer has verified the exact command/card bytes. Its projection
      // stage is deterministic; network verification failure never rejects.
@@ -515,7 +535,7 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
    if(sourceIds.length)return {kind:'source' as const,memberIds:sourceIds};
    let accepted: Awaited<ReturnType<typeof append>>;
    try {
-    accepted=latest?.events.some(item=>same(item.event,event))?latest:await append(event,beforeCommit,async state=>{await checkEffect(state);});
+    accepted=latest?.events.some(item=>same(item.event,event))?latest:await append(event,beforeCommit,async state=>{await checkEffect(state);},{current:latest,verifyCard});
    } catch(cause) {
     // A legacy build can fail against the first replay before any native
     // preparation exists. Close it with the same atomic publication fence.
@@ -527,7 +547,7 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
    if(!admitted||!same(admitted.event,event))fail('attempt_conflict');
    const replay=await checkEffect(accepted.state),last=event.commands.at(-1)!;
    const prior=await replayWildsResourceJournalOwnerV128(accepted.state,owner,input.gameplayOwnerId,event.commands.slice(0,-1),
-    (card,original)=>verifyWildsResourceGameplayCardV128(input.sdk,owner,input.authority.keyFile.keyId,card,original));
+    verifyCard);
    const events=replay.eventsByCommand[id]!;
    const admittedSource=last.kind==='world'&&isWildsEdgeImmediateConstructionCommand(last.command)?{anchorId:id,checkpoint:checkpointWildsWorld(prior.world),events}:undefined;
    if(admittedSource&&last.kind==='world')verifyWildsWorldAdmittedSource({schema:'receiz.wilds_world_outbox_entry.v1',actorId:input.gameplayOwnerId,guestId:'native-material-replay',queuedAt:new Date(0).toISOString(),command:last.command,admittedSource});

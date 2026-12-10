@@ -17,7 +17,13 @@ function Page({chunk,library,loadMaps=true}:{chunk:CreationChunk;library:ReturnT
  return <mesh geometry={geometry} material={materials} raycast={()=>{}}/>;
 }
 export default function WildsCreationPreview({preview,viewer}:{preview:CreationPreview;viewer?:CreationPoint}) {
- return <WildsCreationDraftMesh geometry={preview.plan} pose={preview.pose} definition={preview.definition} viewer={viewer}/>;
+ const {position}=preview.pose;
+ return <>
+  <WildsCreationDraftMesh geometry={preview.plan} pose={preview.pose} definition={preview.definition} viewer={viewer}/>
+  {preview.saving&&<mesh name="creation-saving-marker" position={[position.x-(viewer?.x??0),position.y-(viewer?.y??0)+.04,position.z-(viewer?.z??0)]} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}>
+   <ringGeometry args={[.72,.77,24]}/><meshBasicMaterial color="#f2cf86" transparent opacity={.85} depthWrite={false}/>
+  </mesh>}
+ </>;
 }
 export function useCreationRenderMaterials() {
  const lease=useMemo(()=>({epoch:0,library:createCreationMaterialLibrary({resolution:256,anisotropy:1})}),[]);

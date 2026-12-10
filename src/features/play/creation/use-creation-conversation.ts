@@ -11,6 +11,7 @@ import {creationCompileEnvironmentHead} from './compile-environment';
 import {constructionProofDigest} from '../wilds-construction-project';
 import {creationGoalKey,encodeCreationGoal,reopenCreationGoal} from './saved-goal';
 import { combineCreationTechniques, type CreationWorker } from './capabilities';
+import { yieldWildzForeground } from '../../../lib/performance/wildz-foreground-yield';
 import type { CreationCompileContext, CreationDraftGeometry, CreationPlan } from './compiler';
 import type { CreationCommitResult, CreationDefinition, CreationInstanceRef } from './types';
 function rememberAdmittedGoal(state:CreationConversationState,instance:CreationInstanceRef){
@@ -93,7 +94,7 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
    }
    void compileCreationPreview({definition:current.definition!,context:{...creationCompileContextForConversation(current,input.context),pose,budget,techniques:combineCreationTechniques(workers)},owned:input.context.budget,mode:current.budgetMode,current:currentRequest,compile:(definition,context)=>getClient().compile(id,definition,context,atlasDraft)}).then(preview=>{if(!preview)return;const {result,budget}=preview,quote=creationQuote(result);if(quote)dispatch({type:'quote',requestId:id,quote,budget});if(result.status==='ready'){compiledEnvironmentRef.current=head;compiledMaterialRef.current=JSON.stringify(input.context.budget);dispatch({type:'compiled',requestId:id,plan:result.plan});}else {if(atlasDraft)setDraftGeometry(result.draftGeometry?{definitionDigest:current.definition!.digest,geometry:result.draftGeometry}:null);dispatch({type:'blocked',requestId:id,reason:result.blockers.map(b=>b.message).join(' ')});}}).catch(error=>{if(active.current?.id===id&&!abort.signal.aborted)dispatch({type:'blocked',requestId:id,reason:error instanceof Error?error.message:'This placement could not be prepared. Try moving it.'});});
   };
-  if(event.type==='placement'){const timer=setTimeout(()=>{if(!abort.signal.aborted)run();},120);abort.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});}else run();
+  if(event.type==='placement'&&event.continuous){const timer=setTimeout(()=>{if(!abort.signal.aborted)run();},120);abort.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});}else run();
  },[cancel,getClient,input.ownerId,input.spaceId,input.context,input.workers,environmentHead,atlasDraft]);
  const automaticCompileKey=useRef<string|null>(null);
  useEffect(()=>{
@@ -121,25 +122,31 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
   if(commitInFlight.current||current.status!=='preview'||!current.plan||!current.definition
     ||current.ownerId!==environment.ownerId||current.spaceId!==environment.spaceId
     ||compiledMaterialRef.current!==environment.budget||compiledEnvironmentRef.current!==environment.head)return;
-  const placementFailure=input.validatePlacement?.(current.plan,current.definition);
-  if(placementFailure){dispatch({type:'blocked',reason:placementFailure});return;}
   if(!input.commit){dispatch({type:'blocked',reason:'Live construction is awaiting authenticated world admission. Your preview is saved.'});return;}
-  if(current.targetDefinition&&current.targetDefinition.digest!==current.definition.digest){
-   try{
-    const scope={ownerId:current.ownerId,spaceId:current.spaceId};
-    const refs=[{kind:'definition' as const,id:current.definition.digest},...(current.instance?[{kind:'instance' as const,id:current.instance.instanceId}]:[])];
-    for(const ref of refs)localStorage.setItem(creationGoalKey(scope,ref),encodeCreationGoal(scope,ref,current.targetDefinition));
-   }catch{
-    dispatch({type:'blocked',reason:'The full design could not be saved locally. Free some browser storage before building a section; no materials have been spent.'});
-    return;
-   }
-  }
   // Retain the plan for visible preview and recovery, while fencing duplicate confirmation.
   compiledEnvironmentRef.current=null;
   commitInFlight.current=true;
-  dispatch({type:'commit'});
+  dispatch({type:'commit',minimize:atlasDraft?undefined:true});
   const sameScope=()=>environmentRef.current.ownerId===current.ownerId&&environmentRef.current.spaceId===current.spaceId;
   try{
+   // Let the pending placement reach the screen before compiling or touching custody.
+   await yieldWildzForeground();
+   if(!sameScope())return;
+   if(environmentRef.current.budget!==environment.budget||environmentRef.current.head!==environment.head){
+    dispatch({type:'blocked',reason:'The site or materials changed. Check this placement and try again.'});return;
+   }
+   const placementFailure=input.validatePlacement?.(current.plan,current.definition);
+   if(placementFailure){dispatch({type:'blocked',reason:placementFailure});return;}
+   if(current.targetDefinition&&current.targetDefinition.digest!==current.definition.digest){
+    try{
+     const scope={ownerId:current.ownerId,spaceId:current.spaceId};
+     const refs=[{kind:'definition' as const,id:current.definition.digest},...(current.instance?[{kind:'instance' as const,id:current.instance.instanceId}]:[])];
+     for(const ref of refs)localStorage.setItem(creationGoalKey(scope,ref),encodeCreationGoal(scope,ref,current.targetDefinition));
+    }catch{
+     dispatch({type:'blocked',reason:'The full design could not be saved locally. Free some browser storage before building a section; no materials have been spent.'});
+     return;
+    }
+   }
    const workers=input.workers.filter(worker=>current.workerIds.includes(worker.assetId));
    const context=groundCreationCompileContext(current.definition,{
     ...creationCompileContextForConversation(current,input.context),pose:current.placement,budget:current.budget,techniques:combineCreationTechniques(workers)
@@ -154,7 +161,7 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
   }catch{
    if(sameScope())dispatch({type:'unknown',operationId:current.plan.digest});
   }finally{commitInFlight.current=false;}
- },[input]);
+ },[input,atlasDraft]);
  return {state,change,ask,build,canBuild:Boolean(input.commit)&&!placementReason&&state.status==='preview'&&compiledEnvironmentRef.current===environmentHead&&compiledMaterialRef.current===materialFence,cancel,
   draftReady:loadedKey===storageKey, draftGeometry:draftGeometry?.definitionDigest===state.definition?.digest?draftGeometry?.geometry:undefined};
 }

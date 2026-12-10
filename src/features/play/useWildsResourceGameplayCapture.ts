@@ -51,7 +51,9 @@ export function useWildsResourceGameplayCapture(input:{enabled:boolean;automatic
       const pulse=entry.command.kai?.uPulse;if(!Number.isSafeInteger(pulse))return;
       record({kind:'world',command:entry.command,kaiUPulse:pulse!,...(entry.card?{card:entry.card}:{}),...(groveMandate?{groveMandate}:{})});
       const binding={ownerHandle:live.current.ownerHandle,gameplayOwnerId:live.current.gameplayOwnerId},scope=live.current.captureScope;
-      return persistence.current.then(async()=>{if(active.current&&live.current.enabled&&live.current.automatic!==false&&binding.ownerHandle===live.current.ownerHandle&&binding.gameplayOwnerId===live.current.gameplayOwnerId&&scope===live.current.captureScope)await live.current.onConstructionCaptured?.(entry);}).catch(()=>undefined);
+      return persistence.current.then(()=>{
+        if(!error.current&&active.current&&live.current.enabled&&live.current.automatic!==false&&binding.ownerHandle===live.current.ownerHandle&&binding.gameplayOwnerId===live.current.gameplayOwnerId&&scope===live.current.captureScope)return live.current.onConstructionCaptured?.(entry);
+      }).catch(()=>undefined);
     },[record]),
     async flush(){await persistence.current;if(error.current)throw Error(error.current);}
   };

@@ -207,6 +207,8 @@
 .welcome .manualEntry { display: inline-flex; align-items: center; gap: 7px; margin-top: 8px; min-height: 44px; }
 .minimized { position: fixed; bottom: calc(136px + env(safe-area-inset-bottom)); right: max(16px, env(safe-area-inset-right)); z-index: 2147483000; border: 1px solid #c6dfaa55; color: #e7efda; background: #152b23; border-radius: 50%; padding: 0; display: grid; place-items: center; width: 44px; height: 44px; box-shadow: 0 4px 16px #0005; cursor: pointer; touch-action: none; }
 .minimized:focus-visible { outline: 2px solid #d5e7a8; outline-offset: 3px; }
+.minimized[data-placed] { color: #d6f2ba; border-color: #b9dd9880; background: #1e3c2c; }
+.placementAnnouncement { position: fixed; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .placementControls { position: fixed; z-index: 2147482999; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; pointer-events: none; }
 .placementControls :global(.wildz-dpad) { position: relative; inset: auto; width: 94px; height: 94px; transform: none; pointer-events: auto; }
 .placementTools { display: grid; justify-items: end; gap: 8px; min-width: 0; max-width: min(240px, calc(100% - 104px)); }
@@ -216,6 +218,12 @@
 .placementButtons .placeButton { color: #172819; background: #bcd794; border-color: #dfefcb; }
 .placementButtons button:disabled { background: #233d31; border-color: #95c7ad40; color: #a2b3a8; cursor: default; }
 .placementButtons button:focus-visible { outline: 2px solid #d5e7a8; outline-offset: 3px; }
+.placementButtons .placeButton:not(:disabled):active { transform: scale(.94); }
+.placementControls[data-saving] .placeButton { border-color: #f2cf866b; color: #f2cf86; }
+@media (prefers-reduced-motion: no-preference) {
+  .savingSpinner { animation: creation-saving-spin 1s linear infinite; }
+}
+@keyframes creation-saving-spin { to { transform: rotate(360deg); } }
 @media (hover: hover) and (pointer: fine) {
   .panel button:not(:disabled):hover { background-color: #d5ecc315; }
   .menus summary:hover, .menus > button.manual:hover { border-color: #c7d5a967; color: #edf1d4; }

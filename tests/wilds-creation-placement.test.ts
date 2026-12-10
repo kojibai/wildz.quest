@@ -11,6 +11,7 @@ import {prepareAffordableCreation} from '../src/features/play/creation/affordabl
 import * as draft from '../src/features/play/creation/draft';
 import * as compileEnvironment from '../src/features/play/creation/compile-environment';
 import * as groundPlacement from '../src/features/play/creation/ground-placement';
+import { yieldWildzForeground } from '../src/lib/performance/wildz-foreground-yield';
 import { constructionProofDigest } from '../src/features/play/wilds-construction-project';
 import { planCreation } from '../src/features/play/creation/planner';
 import { applyCreationPatch } from '../src/features/play/creation/patch';
@@ -78,6 +79,7 @@ async function mountConversation(saved?: string, overrides: Partial<Parameters<t
       if (name === './draft') return draft;
       if (name === './compile-environment') return compileEnvironment;
       if (name === './ground-placement') return groundPlacement;
+      if (name === '../../../lib/performance/wildz-foreground-yield') return { yieldWildzForeground };
       if (name === './capabilities') return capabilities;
       if (name === '../wilds-construction-project') return { constructionProofDigest };
       if (name === './worker-client') return { createCreationWorkerClient: () => ({ async compile(_id: string, definition: Parameters<typeof compileCreation>[0], context: Parameters<typeof compileCreation>[1]) { return compileCreation(definition, context); }, async phase(_id:string,definition:Parameters<typeof compileCreation>[0],context:Parameters<typeof compileCreation>[1],mode:'automatic'|'manual'){return options.phase?options.phase(definition,context,mode):prepareAffordableCreation(definition,context,mode);}, cancel() {}, close() {} }) };
@@ -125,7 +127,6 @@ test('moving a draft fences the previous placement immediately and a repeated co
   preview.change({type:'placement',pose});
   await preview.build();
   assert.equal(session.commits(),0);
-  await new Promise(resolve=>setTimeout(resolve,150));
   const moved=await session.settle();
   assert.equal(moved.canBuild,true);
   assert.equal(moved.state.plan?.pose.yaw,pose.yaw);
@@ -133,6 +134,31 @@ test('moving a draft fences the previous placement immediately and a repeated co
   await session.settle();
   assert.equal(session.commits(),1);
  } finally {session.unmount();}
+});
+
+test('a confirmed world preview holds its exact pose while saving and reveals success after admission', async () => {
+  let finish!: (result: Awaited<ReturnType<NonNullable<Parameters<typeof useCreationConversation>[0]['commit']>>>) => void;
+  const session = await mountConversation(undefined, { commit: () => new Promise(resolve => { finish = resolve; }) });
+  try {
+    const preview = await session.change({ type: 'selection', definition: session.definition, workerIds: ['worker'] });
+    const saving = preview.build();
+    await session.settle();
+    const pending = session.current();
+    assert.equal(pending.state.status, 'committing');
+    assert.equal(pending.state.minimized, true);
+    assert.equal(pending.canBuild, false);
+    assert.equal(pending.state.instance, null);
+    await session.change({ type: 'placement', pose: { ...pending.state.placement, yaw: Math.PI } });
+    assert.deepEqual(session.current().state.placement, preview.state.placement);
+    const instance = { instanceId: 'creation:placed', head: 'sha256:' + 'c'.repeat(64), definitionDigest: session.definition.digest };
+    finish({ status: 'admitted', instance });
+    await saving;
+    await session.settle();
+    assert.equal(session.current().state.minimized, true);
+    assert.equal(session.current().state.plan, null);
+    assert.deepEqual(session.current().state.instance, instance);
+    assert.equal(session.current().state.reason, 'Built and saved in the world.');
+  } finally { session.unmount(); }
 });
 
 test('a fresh starter draft selects a ready companion while a reopened draft preserves its crew choice', async () => {
