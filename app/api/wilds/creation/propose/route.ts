@@ -1,6 +1,6 @@
 import {readBoundedRequestText,RequestBodyTooLargeError} from '@/lib/http/read-bounded-body';
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveWildzGameplayCookieActor } from '@/lib/receiz/wildz-cookie-actor';
+import { resolveWildzCookieActor, resolveWildzGameplayCookieActor } from '@/lib/receiz/wildz-cookie-actor';
 import { readWildzProofSessionCookie } from '@/lib/receiz/wildz-proof-session';
 import { canCurrentWildzOwnerObserveCreature } from '@/lib/receiz/wildz-creature-observer-ownership';
 import { planWildsCreation } from '@/lib/receiz/wilds-creation-planner';
@@ -40,6 +40,15 @@ export async function POST(request:NextRequest){
   for(const lot of input.lots)if(verifyWildsMaterialLot(lot)&&lot.ownerReceizId===actor.actorId&&!seen.has(lot.lotId)){seen.add(lot.lotId);carried[lot.kind]=(carried[lot.kind]||0)+lot.quantity;}
   const budget=Object.fromEntries(Object.entries(input.context.budget).map(([kind,ceiling])=>[kind,Math.min(ceiling,carried[kind]||0)]));
   const authenticated={requestId:input.requestId,actorId:actor.actorId,message:input.message,selected:input.selected,workers,context:{...input.context,budget,techniques:[...new Set(workers.flatMap(w=>w.techniques))]}};
-  return reply(await planWildsCreation(authenticated,actor,request.signal));
+  // Proof-only play can propose locally. Resolve the connected token inside
+  // the optional generation timeout, after validating the local evidence.
+  return reply(await planWildsCreation(authenticated,{
+   actorId:actor.actorId,
+   accessToken:actor.accessToken,
+   async resolveAccessToken(){
+    const connected=await resolveWildzCookieActor(request);
+    return connected.actorId===actor.actorId&&connected.profileHandle===actor.profileHandle?connected.accessToken:undefined;
+   }
+  },request.signal));
  }catch(error){if(error instanceof RequestBodyTooLargeError)return reply({status:'blocked',reason:'Creation request too large.'},413);return reply({status:'unavailable',reason:error instanceof Error&&error.message.startsWith('receiz_')?'Connect your authenticated Wildz account to use the creation planner.':'The creation planner could not accept this request. Your draft is saved.'},422);}
 }

@@ -7,10 +7,14 @@ import { initializeCreationComponents } from '../../features/play/creation/compo
 import { LocalCreationPlannerError, proposeLocalCreation } from './wilds-local-creation-planner';
 import { WILDZ_RECEIZ_APPLICATION_ID } from './wildz-application';
 import { qualifyWildzV124Operations, WILDZ_V124_TWIN_OPERATIONS } from './v124-runtime-policy';
-function createQualifiedReceizCreationPlanner(actor:{actorId:string;accessToken?:string}):CreationPlannerPort {
+type CreationPlannerActor = { actorId: string; accessToken?: string; resolveAccessToken?: () => Promise<string | undefined> };
+
+function createQualifiedReceizCreationPlanner(actor:CreationPlannerActor):CreationPlannerPort {
  return {async propose(request,signal){
-  if(!actor.accessToken||actor.actorId!==request.actorId)throw Error('creation_generation_authority_unavailable');
-  const client=createReceizClient({applicationId:WILDZ_RECEIZ_APPLICATION_ID,accessToken:actor.accessToken,...(process.env.RECEIZ_BASE_URL?{baseUrl:process.env.RECEIZ_BASE_URL}:{})});
+  if(actor.actorId!==request.actorId)throw Error('creation_generation_authority_unavailable');
+  const accessToken=actor.accessToken??await actor.resolveAccessToken?.();
+  if(!accessToken||signal.aborted)throw Error('creation_generation_authority_unavailable');
+  const client=createReceizClient({applicationId:WILDZ_RECEIZ_APPLICATION_ID,accessToken,...(process.env.RECEIZ_BASE_URL?{baseUrl:process.env.RECEIZ_BASE_URL}:{})});
   const qualification=await qualifyWildzV124Operations({qualifyRuntimeV124:input=>client.runtime.qualifyV124(input)},WILDZ_V124_TWIN_OPERATIONS);
   if(!qualification.available||signal.aborted)throw Error('creation_generator_unqualified');
   const message=[
@@ -37,10 +41,10 @@ function createQualifiedReceizCreationPlanner(actor:{actorId:string;accessToken?
 /** Local proposals require verified ownership, never delegated write authority.
  * Receiz enhancement is explicitly opt-in and must qualify; failure keeps the local draft.
  */
-export function createReceizCreationPlanner(actor:{actorId:string;accessToken?:string}):CreationPlannerPort {
+export function createReceizCreationPlanner(actor:CreationPlannerActor):CreationPlannerPort {
  return {async propose(request,signal){
   if(actor.actorId!==request.actorId)throw new LocalCreationPlannerError('Creation owner changed. Your draft is saved.');
-  const generated=Boolean(actor.accessToken&&process.env.RECEIZ_CREATION_REMOTE_ENHANCEMENT==='true');
+  const generated=Boolean((actor.accessToken||actor.resolveAccessToken)&&process.env.RECEIZ_CREATION_REMOTE_ENHANCEMENT==='true');
   if(!generated||/^(?:```(?:json)?\s*)?\{/i.test(request.message.trimStart()))return proposeLocalCreation(request,signal);
   let local:CreationPlannerProposal|null=null,localError:LocalCreationPlannerError|null=null;
   try { local=proposeLocalCreation(request,signal); }
@@ -67,7 +71,7 @@ export function createReceizCreationPlanner(actor:{actorId:string;accessToken?:s
 }
 
 /** Preserve a local grammar explanation through the shared provider boundary. */
-export async function planWildsCreation(request:CreationPlannerRequest,actor:{actorId:string;accessToken?:string},signal:AbortSignal):Promise<CreationPlannerResult>{
+export async function planWildsCreation(request:CreationPlannerRequest,actor:CreationPlannerActor,signal:AbortSignal):Promise<CreationPlannerResult>{
  const planner=createReceizCreationPlanner(actor);let reason:string|undefined;
  const result=await planCreation(request,{async propose(input,abort){try{return await planner.propose(input,abort);}catch(error){if(error instanceof LocalCreationPlannerError)reason=error.message;throw error;}}},signal);
  return reason&&result.status==='unavailable'&&!signal.aborted?{status:'blocked',reason}:result;

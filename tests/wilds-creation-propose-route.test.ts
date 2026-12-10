@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { NextRequest } from 'next/server';
 import { POST } from '../app/api/wilds/creation/propose/route';
 import { createWildzReceizIdProofSession, packWildzProofSession, WILDZ_PROOF_SESSION_COOKIE } from '../src/lib/receiz/wildz-proof-session';
+import { WILDZ_RECEIZ_SESSION_SCOPE } from '../src/lib/receiz/wildz-auth-url';
 import { sealCollectedCard, type PortableCardAsset } from '../src/features/play/portable-card';
 import { sealConstructionProof } from '../src/features/play/wilds-construction-project';
 import { compileCreation } from '../src/features/play/creation/compiler';
@@ -41,6 +42,59 @@ test('creation POST accepts a verified identity session without a bearer or remo
     globalThis.fetch = priorFetch;
     if (priorSecret === undefined) delete process.env.RECEIZ_OAUTH_STATE_SECRET;
     else process.env.RECEIZ_OAUTH_STATE_SECRET = priorSecret;
+  }
+});
+
+test('creation POST qualifies remote generation only for the connected owner and keeps the local draft when unavailable', async (t) => {
+  const prior = {
+    flag: process.env.RECEIZ_CREATION_REMOTE_ENHANCEMENT,
+    secret: process.env.RECEIZ_OAUTH_STATE_SECRET,
+    base: process.env.RECEIZ_BASE_URL,
+  };
+  const secret = 'creation-route-connected-test-secret-with-adequate-length';
+  process.env.RECEIZ_CREATION_REMOTE_ENHANCEMENT = 'true';
+  process.env.RECEIZ_OAUTH_STATE_SECRET = secret;
+  process.env.RECEIZ_BASE_URL = 'https://receiz.example';
+  const actorId = 'connected_keeper', token = 'creation-test-player-token';
+  const session = createWildzReceizIdProofSession({ keyId: 'creation_connected_identity_key', username: actorId, displayName: 'Connected Keeper' }, secret);
+  const proofCookie = `${WILDZ_PROOF_SESSION_COOKIE}=${packWildzProofSession(session, secret)}`;
+  const card = sealCollectedCard({ ownerReceizId: actorId, formId: 'mintcub-1', encounterId: 'creation-route-connected', capturedAt: '2026-10-05T12:00:00.000Z' });
+  const body = { requestId: 'creation-route-connected', actorId, message: 'Build a timber table', selected: null,
+    workers: projectCreationWorkers([card], { [card.id]: emptyAdventureCondition(card.id) }), context: creationContextFixture(), cards: [card], cardAdmissions: {}, lots: [] };
+  const paths: string[] = [];
+  let connectedOwner = actorId;
+  t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input);
+    assert.equal(url.origin, 'https://receiz.example');
+    assert.equal(new Headers(init?.headers).get('authorization'), `Bearer ${token}`);
+    paths.push(url.pathname);
+    if (url.pathname === '/api/oidc/userinfo') return Response.json({ sub: `usr_${connectedOwner}`, preferred_username: connectedOwner });
+    assert.equal(url.pathname, '/api/sdk/v1/runtime/qualify');
+    return new Response(null, { status: 503 });
+  });
+  const post = async (cookie: string) => {
+    const response = await POST(new NextRequest('http://localhost/api/wilds/creation/propose', { method: 'POST', headers: { cookie }, body: JSON.stringify(body) }));
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.status, 'proposed');
+    assert.equal(result.proposal.definition.creatorId, actorId);
+  };
+  const connectedCookie = `${proofCookie}; receiz_access_token=${token}; receiz_session_scope=${WILDZ_RECEIZ_SESSION_SCOPE}`;
+  try {
+    await post(connectedCookie);
+    assert.deepEqual(paths.splice(0), ['/api/oidc/userinfo', '/api/sdk/v1/runtime/qualify']);
+    connectedOwner = 'different_keeper';
+    await post(connectedCookie);
+    assert.deepEqual(paths.splice(0), ['/api/oidc/userinfo']);
+    await post(proofCookie);
+    assert.deepEqual(paths.splice(0), []);
+    process.env.RECEIZ_CREATION_REMOTE_ENHANCEMENT = 'false';
+    await post(connectedCookie);
+    assert.deepEqual(paths, []);
+  } finally {
+    for (const [key, value] of Object.entries({ RECEIZ_CREATION_REMOTE_ENHANCEMENT: prior.flag, RECEIZ_OAUTH_STATE_SECRET: prior.secret, RECEIZ_BASE_URL: prior.base })) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
   }
 });
 
