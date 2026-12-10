@@ -4,7 +4,6 @@ import { projectWildsResourceBody, type WildsActiveWorkSource } from "./wilds-wo
 import type { WildsWorldProjection } from "./wilds-world-state";
 
 type HarvestState = WildsWorldProjection["harvestedSources"][string];
-export type WildsSolidRockPlacement = Readonly<{ radius: number; height: number; baseY: number }>;
 
 /** Reuse the exact presentation result until the next replenishment boundary.
  * Replacing the admitted observation or rewinding the display clock resamples it. */
@@ -31,7 +30,6 @@ export function createWildsResourceCapacityReader() {
  * admitted capacity or the exact work animation actually changes. */
 export function createWildsResourcePlacementProjector() {
   type Placement = ReturnType<typeof projectWildsObstaclePlacement> & {
-    solidRock?: WildsSolidRockPlacement;
     resourceBody: ReturnType<typeof projectWildsResourceBody>;
     working: boolean;
     workStartedAtMs: number | undefined;
@@ -61,9 +59,6 @@ export function createWildsResourcePlacementProjector() {
         || placement.workStartedAtMs !== workStartedAtMs || placement.workSource !== (working && work.arrival ? work : undefined)) {
         placement = {
           ...projectWildsObstaclePlacement(obstacle),
-          ...(obstacle.kind === "rock" && obstacle.material === "solid" && obstacle.shape.kind === "cylinder" ? {
-            solidRock: { radius: obstacle.shape.radius, height: obstacle.shape.height, baseY: obstacle.position.y }
-          } : {}),
           resourceBody: projectWildsResourceBody({ kind: source.kind === "timber" ? "timber" : "stone", capacity: source.capacity, availableCapacity }),
           working,
           workStartedAtMs,

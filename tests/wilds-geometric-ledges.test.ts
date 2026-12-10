@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { admitWildsDiscoveryPhysicalNeighborhood, type WildsDiscoveryPhysicalNeighborhood, type WildsMountainField, type WildsSiteSurface } from '../src/features/play/wilds-discovery-sites';
 import { projectWildsGeometricLedges } from '../src/features/play/wilds-geometric-ledges';
 import { resolveWildsLedgeLanding } from '../src/features/play/wilds-ledge-landing';
 import { findWildsJumpLedge, wildsLedgeLanding } from '../src/features/play/wilds-ledge-traversal';
-import { createWildsVaultBoulderGeometry } from '../src/features/play/wilds-organic-geometry';
-import { createWildsResourcePlacementProjector } from '../src/features/play/wilds-resource-placements';
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from '../src/features/play/wilds-site-runtime';
 import { wildsTerrainElevation } from '../src/features/play/wilds-terrain-authority';
 import { wildsObstacleVerticalBounds, wildsTerrainObstaclesForTile } from '../src/features/play/wilds-terrain-obstacles';
@@ -73,24 +70,6 @@ test('a procedural rock away from Fernveil supports a dry vault over its actual 
   const edge = projectWildsGeometricLedges(runtime, OUTER, from, heading).find(candidate => candidate.id === `geometry-vault:${rock.id}`);
   assert.ok(edge?.vault && edge.vaultOver);
   assert.equal(edge.y, wildsObstacleVerticalBounds(rock).maximum);
-  const placement = createWildsResourcePlacementProjector()([rock], undefined, 0, null).rocks[0]?.solidRock;
-  assert.ok(placement);
-  const mesh = new Mesh(createWildsVaultBoulderGeometry(), new MeshBasicMaterial());
-  mesh.position.set(rock.position.x, placement.baseY, rock.position.z);
-  mesh.scale.set(placement.radius, placement.height, placement.radius);
-  const ray = new Raycaster();
-  const down = new Vector3(0, -1, 0);
-  for (let turn = 0; turn < 72; turn++) {
-    mesh.rotation.y = turn * Math.PI / 36;
-    mesh.updateMatrixWorld(true);
-    for (const palm of [-.25, .25]) {
-      ray.set(new Vector3(edge.x + palm, edge.y + .5, edge.z), down);
-      const hit = ray.intersectObject(mesh, false)[0];
-      assert.ok(hit && Math.abs(hit.point.y - edge.y) < .000001, 'both palms land on the visible stone crown');
-    }
-  }
-  mesh.geometry.dispose();
-  mesh.material.dispose();
   const landing = wildsLedgeLanding(edge, 0);
   assert.ok(landing.y < edge.y && landing.z < rock.position.z - rock.shape.radius);
   assert.deepEqual(resolveWildsLedgeLanding({ ledgeId: edge.id, along: 0, siteRuntime: runtime, approachHeading: heading }, OUTER, from)?.position, landing);

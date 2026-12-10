@@ -6,8 +6,8 @@ import { useWildsGroundTexture } from "./wilds-ground-texture";
 import { createWildsGrassGeometry } from "./wilds-botanical-geometry";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
 import { useWildsFoliageBreeze } from "./use-wilds-foliage-breeze";
-import { createWildsOrganicGeometry, createWildsVaultBoulderGeometry } from "./wilds-organic-geometry";
-import { applyWildsRockUV, useWildsRockTexture } from "./wilds-rock-material";
+import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
+import { useWildsRockTexture } from "./wilds-rock-material";
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -28,7 +28,7 @@ import { buildWildsTerrainPatchProjection, buildWildsTerrainRibbonProjection, bu
 import { wildsConstructionTerrainPadsInBounds, type WildsConstructionTerrainPad } from './wilds-construction-terrain';
 import { filterWildsBuildScenery, wildsBuildSceneryClearedAt } from './wilds-build-scenery';
 import { wildsTerrainObstaclesForTile } from "@/features/play/wilds-terrain-obstacles";
-import { createWildsResourcePlacementProjector, type WildsSolidRockPlacement } from "./wilds-resource-placements";
+import { createWildsResourcePlacementProjector } from "./wilds-resource-placements";
 import { projectWildsHarvestWorkPhase, projectWildsSourceWorkMotion, type WildsActiveWorkSource, type WildsResourceBodyProjection } from "@/features/play/wilds-work-presentation";
 import { projectWildsOverlooks, type WildsOverlookId } from "@/features/play/wilds-overlooks";
 import { WildsWorldArt } from "@/features/play/WildsWorldArt";
@@ -45,7 +45,7 @@ const PHI = (1 + Math.sqrt(5)) / 2;
 const GOLDEN_ANGLE = Math.PI * 2 / (PHI * PHI);
 
 type Tile = WildsBiomeTile & { key: string; tileX: number; tileZ: number };
-type Placement = { x: number; z: number; scale: number; variant: number; solidRock?: WildsSolidRockPlacement; resourceBody?: WildsResourceBodyProjection; working?: boolean; workStartedAtMs?: number; workSource?: WildsActiveWorkSource };
+type Placement = { x: number; z: number; scale: number; variant: number; resourceBody?: WildsResourceBodyProjection; working?: boolean; workStartedAtMs?: number; workSource?: WildsActiveWorkSource };
 const EMPTY_TILES = Object.freeze([]) as unknown as Tile[];
 const EMPTY_PLACEMENTS = Object.freeze([]) as unknown as Placement[];
 const EMPTY_VALUES = Object.freeze([]) as readonly never[];
@@ -625,8 +625,7 @@ function EcologyInstances({
     upper: createWildsOrganicGeometry("canopy").scale(.56, .56, .56),
     crown: createWildsOrganicGeometry("crown").scale(.52, .52, .52),
     shrub: createWildsOrganicGeometry("shrub"),
-    stone: createWildsOrganicGeometry("stone"),
-    boulder: applyWildsRockUV(createWildsVaultBoulderGeometry())
+    stone: createWildsOrganicGeometry("stone")
   }), []);
   useEffect(() => () => Object.values(organic).forEach((geometry) => geometry.dispose()), [organic]);
   const trunks = useRef<THREE.InstancedMesh>(null);
@@ -635,7 +634,6 @@ function EcologyInstances({
   const middleCrowns = useRef<THREE.InstancedMesh>(null);
   const shrubMesh = useRef<THREE.InstancedMesh>(null);
   const rockMesh = useRef<THREE.InstancedMesh>(null);
-  const boulderMesh = useRef<THREE.InstancedMesh>(null);
   const flowerMesh = useRef<THREE.InstancedMesh>(null);
   const grassMesh = useRef<THREE.InstancedMesh>(null);
   const treeScale = useMemo(() => (item: Placement) => projectWildsTreePart(item, "trunk"), []);
@@ -643,14 +641,7 @@ function EcologyInstances({
   const upperCrownScale = useMemo(() => (item: Placement) => projectWildsTreePart(item, "upper"), []);
   const middleCrownScale = useMemo(() => (item: Placement) => projectWildsTreePart(item, "crown"), []);
   const shrubScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * 0.56, item.scale * 0.38, item.scale * 0.52], []);
-  const rockScale = useMemo(() => (item: Placement) => {
-    const body = item.resourceBody?.rock.scale ?? 1;
-    return [item.scale * .32 * body, item.scale * .21 * body, item.scale * .38 * body] as [number, number, number];
-  }, []);
-  const boulderScale = useMemo(() => (item: Placement) => {
-    const { radius, height } = item.solidRock!;
-    return { y: 0, scale: [radius, height, radius] as [number, number, number], tint: 1 - (item.resourceBody?.rock.fracture ?? 0) * .32 };
-  }, []);
+  const rockScale = useMemo(() => (item: Placement): [number, number, number] => { const body = item.resourceBody?.rock.scale ?? 1; return [item.scale * 0.32 * body, item.scale * 0.21 * body, item.scale * 0.38 * body]; }, []);
   const flowerScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * 0.09, item.scale * 0.22, item.scale * 0.09], []);
   const grassScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * .24, item.scale * (qualityProfile.tier === "low" ? .22 : .3), item.scale * .24], [qualityProfile.tier]);
   // Instance transforms belong to a terrain tile, not each walking sample.
@@ -663,22 +654,13 @@ function EcologyInstances({
   // also keeps their work animation rooted on the same construction grade.
   const treeGround = useMemo(() => trees.map(({ x, z }) => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
     wildsTerrainRelativeElevation(x, z, instanceAnchor, { anchorElevation: 0 }))), [trees, siteRuntime, siteSpaceId, instanceAnchor]);
-  const { smallStones, boulders, boulderGround } = useMemo(() => {
-    const smallStones: Placement[] = [], boulders: Placement[] = [], boulderGround: number[] = [];
-    for (const rock of rocks) {
-      if (rock.solidRock) { boulders.push(rock); boulderGround.push(rock.solidRock.baseY); }
-      else smallStones.push(rock);
-    }
-    return { smallStones, boulders, boulderGround };
-  }, [rocks]);
   const treeClearRadius = 13.6;
   useInstances(trunks, trees, instanceAnchor, 0, .64, treeScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
   useInstances(lowerCrowns, trees, instanceAnchor, 0, 1.65, crownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
   useInstances(upperCrowns, trees, instanceAnchor, 0, 2.16, upperCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
   useInstances(middleCrowns, trees, instanceAnchor, 0, 2.68, middleCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
   useInstances(shrubMesh, bushes, instanceAnchor, 0, 0.23, shrubScale, 1.45, siteRuntime, siteSpaceId);
-  useInstances(rockMesh, smallStones, instanceAnchor, 0, .13, rockScale, 1.2, siteRuntime, siteSpaceId, "stone", readability.motionScale === 0);
-  useInstances(boulderMesh, boulders, instanceAnchor, 0, 0, boulderScale, 1.2, siteRuntime, siteSpaceId, "stone", readability.motionScale === 0, boulderGround);
+  useInstances(rockMesh, rocks, instanceAnchor, 0, 0.13, rockScale, 1.2, siteRuntime, siteSpaceId, "stone", readability.motionScale === 0);
   useInstances(flowerMesh, flowers, instanceAnchor, 0, 0.15, flowerScale, 0, siteRuntime, siteSpaceId);
   useInstances(grassMesh, flowers, instanceAnchor, 0, .11, grassScale, .8, siteRuntime, siteSpaceId);
 
@@ -699,12 +681,9 @@ function EcologyInstances({
       <instancedMesh args={[undefined, undefined, bushes.length]} geometry={organic.shrub} name="ecology-shrub" ref={shrubMesh}>
         <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze} vertexColors map={leafTexture} color={palette?.highlight ?? "#3b8d49"} emissive="#174329" emissiveIntensity={.04 + readability.darkness * .12} roughness={0.88} />
       </instancedMesh>
-      {smallStones.length ? <instancedMesh args={[undefined, undefined, smallStones.length]} receiveShadow geometry={organic.stone} name="ecology-stone" ref={rockMesh}>
+      <instancedMesh args={[undefined, undefined, rocks.length]} receiveShadow geometry={organic.stone} name="ecology-stone" ref={rockMesh}>
         <meshStandardMaterial vertexColors map={rockTexture} color="#92988b" roughness={0.98} />
-      </instancedMesh> : null}
-      {boulders.length ? <instancedMesh args={[undefined, undefined, boulders.length]} receiveShadow geometry={organic.boulder} name="ecology-boulders" ref={boulderMesh}>
-        <meshStandardMaterial vertexColors map={rockTexture} color="#a3a9a7" roughness={0.97} />
-      </instancedMesh> : null}
+      </instancedMesh>
       <instancedMesh args={[undefined, undefined, flowers.length]} ref={flowerMesh}>
         <octahedronGeometry args={[1, 0]} />
         <meshStandardMaterial color="#ffd66f" emissive="#ff8da6" emissiveIntensity={0.12} roughness={0.7} />
