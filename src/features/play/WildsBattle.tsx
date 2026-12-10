@@ -5,7 +5,7 @@ import { creatureForm } from "./creature-catalog";
 import type { BattleAction, BattleState } from "./battle-engine";
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsLayeredEncounterProjection } from "./wilds-layered-encounters";
-import { emptyWildsBattleFeedback, type WildsBattleFeedback } from "./wilds-battle-motion";
+import { emptyWildsBattleFeedback, wildsBattleMoveName, type WildsBattleFeedback } from "./wilds-battle-motion";
 import { WildsBattleSwitch } from "./WildsBattleSwitch";
 
 export function WildsBattle({
@@ -33,6 +33,8 @@ export function WildsBattle({
   const playerAssetId = battle.player.id;
   const active = useMemo(() => inventory.find((asset) => asset.id === playerAssetId), [inventory, playerAssetId]);
   const form = active ? creatureForm(active.manifest.formId) : null;
+  const wildForm = creatureForm(battle.wild.id);
+  const incomingMove = wildForm ? wildsBattleMoveName(wildForm.id, battle.intent.kind === "break" ? 1 : 0) : battle.intent.label;
   const ended = battle.phase === "fled" || battle.phase === "defeated";
   const display = useSyncExternalStore(feedback.subscribe, feedback.getSnapshot, feedback.getSnapshot);
   const message = (display.battle ? display.message : battle.transcript.at(-1)?.detail) ?? "A wild creature challenges your active card.";
@@ -85,8 +87,8 @@ export function WildsBattle({
     <section aria-label="Wild creature battle" aria-modal="true" className={`wilds-battle phase-${battle.phase}`} data-battle-motion={motionActive ? "active" : "idle"} data-encounter-layer={encounterPlacement?.layer ?? "ground"} data-encounter-world-y={encounterPlacement?.worldY} ref={dialogRef} role="dialog" tabIndex={-1}>
       <div className="wilds-battle-turn"><span>Turn {battle.turn}</span><small>{battle.player.name} · Wild {battle.wild.name}{encounterPlacement ? ` · ${encounterPlacement.layer.replace("-", " ")}` : ""}</small></div>
       <div className="wilds-battle-console">
-        <div className={`wilds-battle-intent intent-${battle.intent.kind}`} aria-label={`Wild intent: ${battle.intent.label}`}>
-          <strong>{battle.intent.label}</strong><span>{battle.intent.detail}</span>
+        <div className={`wilds-battle-intent intent-${battle.intent.kind}`} aria-label={`Wild intent: ${battle.intent.label} · ${incomingMove}`}>
+          <strong>{incomingMove}</strong><span>{battle.intent.detail}</span>
         </div>
         <p aria-live="polite">{message}</p>
         {battle.wild.conditions.length ? <div className="wilds-battle-conditions" aria-label="Wild creature conditions">
@@ -115,8 +117,8 @@ export function WildsBattle({
                   delete event.target.dataset.pressFeedback;
                 }
               }}>
-              <button disabled={battle.player.energy < 12} onClick={() => onAction({ type: "ability", slot: 0 })} type="button"><strong>{form?.abilities[0].name ?? "Pulse strike"}</strong><span>12 energy</span></button>
-              <button disabled={battle.player.energy < 18} onClick={() => onAction({ type: "ability", slot: 1 })} type="button"><strong>{form?.abilities[1].name ?? "Bond burst"}</strong><span>18 energy</span></button>
+              <button disabled={battle.player.energy < 12} onClick={() => onAction({ type: "ability", slot: 0 })} type="button"><strong>{wildsBattleMoveName(form?.id ?? "", 0)}</strong><span>12 energy</span></button>
+              <button disabled={battle.player.energy < 18} onClick={() => onAction({ type: "ability", slot: 1 })} type="button"><strong>{wildsBattleMoveName(form?.id ?? "", 1)}</strong><span>18 energy</span></button>
               <button onClick={() => onAction({ type: "guard" })} type="button"><strong>Guard</strong><span>Recover energy</span></button>
               <button onClick={() => onAction({ type: "focus" })} type="button"><strong>Focus</strong><span>Read intent · {battle.player.focus}/3</span></button>
               <button

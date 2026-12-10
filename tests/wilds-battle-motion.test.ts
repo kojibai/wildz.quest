@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyBattleAction, startWildBattle } from "../src/features/play/battle-engine";
-import { createWildsBattleFeedback, projectWildsBattleGesture, WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, wildsBattleStrikes, wildsBattleStrikeTravel } from "../src/features/play/wilds-battle-motion";
+import { creatureForms } from "../src/features/play/creature-catalog";
+import { createWildsBattleFeedback, projectWildsBattleGesture, WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, wildsBattleMoveName, wildsBattleStrikes, wildsBattleStrikeTravel } from "../src/features/play/wilds-battle-motion";
 
 const companion = { assetId: "companion", name: "Companion", health: 80, power: 16, guard: 8, speed: 10 };
 const wild = { formId: "wild", name: "Wild", health: 80, power: 10, guard: 6, speed: 8 };
@@ -35,6 +36,31 @@ test("the strike reaches contact before returning to its original position", () 
   }
   assert.ok(wildsBattleStrikeTravel(40, "slam") < wildsBattleStrikeTravel(40, "lunge"));
   assert.ok(wildsBattleStrikeTravel(180, "slam") > wildsBattleStrikeTravel(180, "throw"));
+});
+
+test("every catalog form has two distinct fight moves within the existing contact and recovery budget", () => {
+  const kinds = new Set<string>();
+  const signatures = new Set<string>();
+  for (const form of creatureForms) {
+    const battle = startWildBattle({ encounterSeed: "roster", player: companion, wild: { ...wild, formId: form.id, element: form.element } });
+    const quick = projectWildsBattleGesture(battle.wild, 0);
+    const heavy = projectWildsBattleGesture(battle.wild, 1);
+    assert.notEqual(quick.kind, heavy.kind, form.id);
+    assert.notEqual(wildsBattleMoveName(form.id, 0), wildsBattleMoveName(form.id, 1), form.id);
+    for (const move of [quick, heavy]) {
+      kinds.add(move.kind);
+      const at = (ms: number) => wildsBattleStrikeTravel(ms, move.kind, move.contactMs, move.endMs);
+      assert.ok(at(16) > 0, form.id);
+      assert.equal(at(move.contactMs), 1);
+      assert.equal(at(move.endMs), 0);
+      assert.ok(move.contactMs <= WILDS_BATTLE_CONTACT_MS && move.endMs <= WILDS_BATTLE_STRIKE_MS);
+    }
+    signatures.add(JSON.stringify([quick, heavy]));
+  }
+  assert.ok(kinds.size >= 7);
+  assert.equal(signatures.size, creatureForms.length);
+  assert.equal(wildsBattleMoveName("voltray-1", 0), "Static Dive");
+  assert.equal(wildsBattleMoveName("titanseal-1", 0), "Faultline Stomp");
 });
 
 test("accepted health and messages are visible before the strike animation", () => {

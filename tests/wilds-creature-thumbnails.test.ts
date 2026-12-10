@@ -61,5 +61,6 @@ test("D-pad preserves camera-relative analog movement and visible stick travel",
   assert.match(dpad, /addEventListener\("blur"/);
   assert.match(controls, /movementMode/);
   assert.match(campaign, /cameraHeadingRef=\{cameraHeadingRef\}/);
-  assert.match(campaign, /onInput=\{dispatchWorldInput\}/);
+  assert.match(campaign, /onInput=\{dispatchJoystickInput\}/);
+  assert.match(campaign, /flushSync\(\(\) => dispatchWorldInput\(input\)\)/);
 });

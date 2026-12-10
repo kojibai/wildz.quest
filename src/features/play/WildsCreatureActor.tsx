@@ -12,6 +12,7 @@ import { useWildsReadability } from "./WildsReadabilityContext";
 import { createWildsCreatureFace, fallbackWildsCreatureFace } from "./wilds-creature-face";
 import { createWildsFaceMaterial } from "./wilds-face-geometry";
 import { projectWildsBlinkProfile, sampleWildsBlink } from "./wilds-face-motion";
+import type { WildsBattleAttackPose } from "./WildsBattleMotion";
 
 export type WildsCreaturePose = "idle" | "curious" | "work" | "attack" | "impact" | "weakened" | "capture" | "coil" | "brace";
 export type WildsCreatureLocomotion = "ground" | "swim" | "air";
@@ -177,7 +178,7 @@ export function WildsCreatureActor({
   cadenceMs?: number;
   pose?: WildsCreaturePose;
   poseRef?: RefObject<WildsCreaturePose | null>;
-  battleAnchors?: { strike: RefObject<THREE.Group | null>; target: RefObject<THREE.Group | null> };
+  battleAnchors?: { strike: RefObject<THREE.Group | null>; target: RefObject<THREE.Group | null>; attack: RefObject<WildsBattleAttackPose | null> };
   locomotion?: WildsCreatureLocomotion;
   gait?: RefObject<WildsCompanionGait>;
   attentionYaw?: RefObject<number>;
@@ -258,6 +259,7 @@ export function WildsCreatureActor({
   useFrame((_, delta) => {
     if (!root.current) return;
     const framePose = poseRef?.current ?? pose;
+    const strike = battleAnchors?.attack.current;
     writeWildsCompanionAnimation(walking.current, gait?.current ?? null, delta);
     const now = performance.now();
     const time = now / 1_000;
@@ -298,16 +300,20 @@ export function WildsCreatureActor({
       bodyMotion.current.rotation.x = -groundedGait * .052 + support * .043;
       bodyMotion.current.rotation.y = wave * 1.8;
       bodyMotion.current.rotation.z = identity.asymmetry * .08 - stepSide * .067;
+      if (strike) {
+        bodyMotion.current.position.y -= strike.tuck * .13 * motion;
+        bodyMotion.current.rotation.z += strike.bank * motion;
+      }
     }
     if (head.current) {
-      head.current.rotation.x = attack ? -0.22 : work ? -.14 + Math.sin(time * 4.2) * .08 * motion : framePose === "weakened" ? 0.16
+      head.current.rotation.x = attack ? strike ? strike.head * motion : -.22 : work ? -.14 + Math.sin(time * 4.2) * .08 * motion : framePose === "weakened" ? 0.16
         : framePose === "coil" ? .23 * motion : framePose === "brace" ? -.16 * motion : Math.sin(time * 0.9) * 0.045 * motion - support * .035;
       const attention = Math.max(-.85, Math.min(.85, attentionYaw?.current ?? 0));
       head.current.rotation.y = attention || (framePose === "curious" ? Math.sin(time * 1.4) * 0.18 * motion : 0);
       head.current.position.y = 0.31 + breath - support * .015;
     }
     if (limbs.current) {
-      limbs.current.rotation.x = grounded && motionMode === "ground" ? 0 : frame.limbPitch;
+      limbs.current.rotation.x = strike ? -.55 * strike.tuck * motion : grounded && motionMode === "ground" ? 0 : frame.limbPitch;
       if (grounded && motionMode === "ground") for (const limb of limbs.current.children) {
         if (!limb.userData.walkFoot) continue;
         const {side, front, pad} = limb.userData;
@@ -318,9 +324,10 @@ export function WildsCreatureActor({
       }
     }
     if (wings.current) {
-      const angle = motionMode === "air" && wingPlan.kind === "glide-membrane"
+      const lift = motionMode === "air" && wingPlan.kind === "glide-membrane"
         ? .12 + Math.sin(time * 1.35 + identity.marking) * .07 * motion
         : frame.wingAngle;
+      const angle = lift + (strike?.wings ?? 0) * motion;
       wings.current.children[0]!.rotation.z = -.55 + angle;
       wings.current.children[1]!.rotation.z = .55 - angle;
     }

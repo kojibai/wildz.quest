@@ -1,4 +1,5 @@
 "use client";
+import { flushSync } from "react-dom";
 import { wildsFoodConsumptionRoute } from './wilds-native-inventory-display';
 import {useWildsWalletResourceRowsHydration} from "./wallet/useWildsWalletResourceRowsHydration";
 import { createWildzWalletObservationPort, type WildzWalletPresentation } from "../../lib/receiz/wildz-wallet-presentation";
@@ -2112,6 +2113,7 @@ export function PlayCampaign({
     }, { timeoutMs: 2_500 }).catch(() => { /* The map retries its module on open. */ });
     return () => { current = false; };
   }, [enabled, marketOnly, worldVisible, worldDrawn]);
+  const presentFirstMovement = useRef<(() => void) | null>(null);
   const lastGameplayInputRef = useRef(Number.NEGATIVE_INFINITY);
   const lastGameplayInput = useCallback(() => lastGameplayInputRef.current, []);
   const presentation = useWildsPresentation({
@@ -2971,6 +2973,13 @@ export function PlayCampaign({
     dispatch(input);
   };
   worldInputDispatcherRef.current = dispatchWorldInput;
+  const dispatchJoystickInput = (input: WildsInput, firstStep?: boolean) => {
+    if (!firstStep || !presentFirstMovement.current) return dispatchWorldInput(input);
+    const before = committedPlayerPose.current;
+    flushSync(() => dispatchWorldInput(input));
+    const after = committedPlayerPose.current;
+    if (after.x !== before.x || after.z !== before.z) presentFirstMovement.current?.();
+  };
   const canForage = () => interactionEnabled && !state.battle && modalOwner === 'none' && (canUseWorldStage() || worldOverlayState.panelKey === 'satchel');
   const eatFood = (item: WildsFoodItem) => {
     if (!canForage()||foodSaveInFlight.current||foodUnavailableForExchange(livingWorld.currentSource(),ownerReceizId,item.itemId)||walletSourceLocksRef.current.has(item.itemId)) return;
@@ -4189,6 +4198,7 @@ export function PlayCampaign({
             ref={gameplaySurfaceRef}
           >
             <WildsWorldCanvas
+              presentFirstMovement={presentFirstMovement}
               battleMotion={wildBattleMotion}
               monumentLightState={monumentLightState}
               onWorldReady={handleWorldReady}
@@ -4556,7 +4566,7 @@ export function PlayCampaign({
               overlayState={worldOverlayState}
               onAudioCue={presentation.playCue}
               onCardOrderChange={setCardOrder}
-              onInput={dispatchWorldInput}
+              onInput={dispatchJoystickInput}
               onMovementModeChange={setMovementMode}
               onRequestedCommandHandled={() => setRequestedCommand(null)}
               bedSleep={availableBed || availableCreationBed || state.playerBreaths?.mode === 'sleep' ? { sleeping: sleepingInBed || state.playerBreaths?.mode === 'sleep', onToggle: () => {

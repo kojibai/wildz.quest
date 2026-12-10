@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSignal = 0, label }: {
   cameraHeadingRef: RefObject<number>;
   movementMode: WildsMovementMode;
-  onInput: (input: WildsInput) => void;
+  onInput: (input: WildsInput, firstStep?: boolean) => void;
   cancelSignal?: number;
   label?: string;
 }) {
@@ -31,10 +31,11 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
   const emitMovement = useCallback((next = vector.current, sampledAt = performance.now()) => {
     if (Math.hypot(next.x, next.z) < 0.08) return;
     const relative = cameraRelativeMovement(next, cameraHeadingRef.current);
+    const firstStep = dragging.current && nextEmissionRef.current === null;
     if (dragging.current) {
       nextEmissionRef.current = nextWildsMovementDeadline(nextEmissionRef.current, sampledAt);
     }
-    input.current({ type: "move-vector", x: relative.x, z: relative.z, mode: mode.current });
+    input.current({ type: "move-vector", x: relative.x, z: relative.z, mode: mode.current }, firstStep);
   }, [cameraHeadingRef]);
 
   const reset = useCallback(() => {

@@ -1,4 +1,5 @@
 import type { BattleElement, BattleFighter, BattleState } from "./battle-engine";
+import { creatureForm, type CreatureRenderRecipe } from "./creature-catalog";
 
 export type WildsBattleSide = "player" | "wild";
 
@@ -6,7 +7,8 @@ export const WILDS_BATTLE_CONTACT_MS = 128;
 export const WILDS_BATTLE_STRIKE_MS = 224;
 export const WILDS_THROW_RELEASE_MS = 32;
 
-type WildsBattleGestureKind = "lunge" | "sweep" | "slam" | "throw";
+type WildsBattleGestureKind = "lunge" | "sweep" | "slam" | "throw" | "dart" | "pounce" | "dive" | "charge" | "coil";
+type WildsBattleMove = readonly [name: string, kind: WildsBattleGestureKind];
 type WildsBattleGesture = {
   kind: WildsBattleGestureKind;
   color: string;
@@ -15,6 +17,11 @@ type WildsBattleGesture = {
   arcScale: number;
   spin: number;
   shape: number;
+  lift: number;
+  reachPitch: number;
+  windup: number;
+  contactMs: number;
+  endMs: number;
 };
 const BATTLE_GESTURES: Record<BattleElement, readonly [WildsBattleGestureKind, WildsBattleGestureKind, string]> = {
   Grove: ["sweep", "throw", "#9fd471"],
@@ -25,21 +32,78 @@ const BATTLE_GESTURES: Record<BattleElement, readonly [WildsBattleGestureKind, W
   Stone: ["slam", "throw", "#cfaa7d"]
 };
 
+const SIGNATURE_MOVES: Readonly<Record<string, readonly [WildsBattleMove, WildsBattleMove]>> = {
+  mintcub: [["Briar Pounce", "pounce"], ["Seed Sling", "throw"]],
+  voltray: [["Static Dive", "dive"], ["Arc Javelin", "dart"]],
+  ledgerfox: [["Undertow Sweep", "sweep"], ["Riptide Rush", "charge"]],
+  titanseal: [["Faultline Stomp", "slam"], ["Rampart Charge", "charge"]]
+};
+
+const BODY_MOVES: Record<CreatureRenderRecipe["body"], readonly [WildsBattleMove, WildsBattleMove]> = {
+  round: [["Pounce", "pounce"], ["Volley", "throw"]],
+  long: [["Sweep", "sweep"], ["Rush", "charge"]],
+  armored: [["Stomp", "slam"], ["Charge", "charge"]],
+  winged: [["Dive", "dive"], ["Bolt", "dart"]],
+  serpentine: [["Coil Strike", "coil"], ["Lash", "sweep"]]
+};
+
+// Lift, head pitch at extension, and the contact beat in milliseconds.
+const STRIKE_SHAPES: Record<WildsBattleGestureKind, readonly [number, number, number]> = {
+  lunge: [.19, -.24, 108],
+  sweep: [.10, .08, 114],
+  slam: [.43, .28, 128],
+  throw: [.62, -.32, 116],
+  dart: [.09, -.16, 96],
+  pounce: [.32, -.18, 106],
+  dive: [.56, .44, 104],
+  charge: [.055, .34, 120],
+  coil: [.22, -.4, 112]
+};
+
+function moveForForm(form: NonNullable<ReturnType<typeof creatureForm>>, slot: 0 | 1): WildsBattleMove {
+  const signature = SIGNATURE_MOVES[form.familyId];
+  if (signature) return signature[slot];
+  if (slot === 1 && form.anatomy.detail === "horns") return ["Gore Rush", "charge"];
+  if (slot === 1 && form.anatomy.detail === "tail" && form.anatomy.body !== "long") return ["Tail Lash", "sweep"];
+  if (slot === 1 && form.anatomy.detail === "wings" && form.anatomy.body !== "winged") return ["Wing Dive", "dive"];
+  return BODY_MOVES[form.anatomy.body][slot];
+}
+
+export function wildsBattleMoveName(formId: string, slot: 0 | 1) {
+  const form = creatureForm(formId);
+  if (!form) return slot ? "Bond burst" : "Pulse strike";
+  const [name] = moveForForm(form, slot);
+  return SIGNATURE_MOVES[form.familyId]
+    ? (form.stage === 1 ? name : `${form.name}'s ${name}`)
+    : `${form.element} ${name}`;
+}
+
 /** Project existing fighter traits into body weight and handedness once per accepted strike. */
-export function projectWildsBattleGesture(fighter: BattleFighter, slot: 0 | 1, encounterIdentity = ""): WildsBattleGesture {
+export function projectWildsBattleGesture(fighter: BattleFighter, slot: 0 | 1, encounterIdentity = "", formId = fighter.id): WildsBattleGesture {
   const element = BATTLE_GESTURES[fighter.element];
-  const identity = fighter.id + encounterIdentity;
+  const form = creatureForm(formId);
+  const kind = form ? moveForForm(form, slot)[1] : element[slot];
+  const [lift, reachPitch, baseContact] = STRIKE_SHAPES[kind];
+  const identity = `${formId}/${fighter.id}/${encounterIdentity}`;
   let seed = 0x811c9dc5 ^ slot;
   for (let index = 0; index < identity.length; index++) seed = Math.imul(seed ^ identity.charCodeAt(index), 0x01000193);
   const flank = seed & 1 ? 1 : -1;
+  const mass = Math.min(.35, fighter.guard / Math.max(1, fighter.speed) * .15);
+  const contactMs = form ? Math.min(WILDS_BATTLE_CONTACT_MS, baseContact + mass * 24) : WILDS_BATTLE_CONTACT_MS;
   return {
-    kind: element[slot],
+    kind,
     color: element[2],
-    weight: .85 + Math.min(.35, fighter.guard / Math.max(1, fighter.speed) * .15),
+    weight: .85 + mass,
     bank: flank * (.65 + ((seed >>> 8) & 255) / 510),
     arcScale: .82 + ((seed >>> 16) & 255) / 640,
     spin: flank * (4 + ((seed >>> 24) & 255) / 64),
-    shape: .7 + ((seed >>> 1) & 127) / 170
+    shape: .7 + ((seed >>> 1) & 127) / 170,
+    lift,
+    reachPitch,
+    windup: .13 + ((seed >>> 6) & 63) / 340,
+    contactMs,
+    endMs: form ? Math.min(WILDS_BATTLE_STRIKE_MS, contactMs + (kind === "slam" || kind === "charge" ? 100 : 82) + mass * 32)
+      : WILDS_BATTLE_STRIKE_MS
   };
 }
 
@@ -56,16 +120,19 @@ export function wildsBattleStrikes(before: BattleState | null, after: BattleStat
   return strikes;
 }
 
-export function wildsBattleStrikeTravel(elapsedMs: number, kind: WildsBattleGestureKind = "lunge") {
-  if (elapsedMs <= WILDS_BATTLE_CONTACT_MS) {
-    const approach = Math.max(0, elapsedMs / WILDS_BATTLE_CONTACT_MS);
-    if (kind === "slam") return approach * (.45 + .55 * approach);
-    if (kind === "sweep") return approach * approach * (3 - 2 * approach);
+export function wildsBattleStrikeTravel(elapsedMs: number, kind: WildsBattleGestureKind = "lunge",
+  contactMs = WILDS_BATTLE_CONTACT_MS, endMs = WILDS_BATTLE_STRIKE_MS) {
+  if (elapsedMs <= contactMs) {
+    const approach = Math.max(0, elapsedMs / contactMs);
+    if (kind === "slam" || kind === "charge") return approach * (.45 + .55 * approach);
+    if (kind === "sweep" || kind === "coil") return approach * approach * (3 - 2 * approach);
+    if (kind === "dive") return approach * (.16 + .84 * approach * approach);
+    if (kind === "pounce") return approach * (1.2 - .2 * approach);
     return 1 - (1 - approach) ** 2;
   }
-  const recovery = Math.min(1, (elapsedMs - WILDS_BATTLE_CONTACT_MS) / (WILDS_BATTLE_STRIKE_MS - WILDS_BATTLE_CONTACT_MS));
-  if (kind === "slam") return 1 - recovery ** 2;
-  if (kind === "throw") return (1 - recovery) ** 2;
+  const recovery = Math.min(1, (elapsedMs - contactMs) / (endMs - contactMs));
+  if (kind === "slam" || kind === "charge") return 1 - recovery ** 2;
+  if (kind === "throw" || kind === "dart") return (1 - recovery) ** 2;
   return 1 - recovery * recovery * (3 - 2 * recovery);
 }
 

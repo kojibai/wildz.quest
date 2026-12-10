@@ -116,7 +116,7 @@ export function WildzWorldControls({
   requestedCommand?: WildsCommandKey | null;
   onRequestedCommandHandled?: () => void;
   onCardOrderChange: (order: WildzCardSort) => void;
-  onInput: (input: WildsInput) => void;
+  onInput: (input: WildsInput, firstStep?: boolean) => void;
   onMovementModeChange: (mode: WildsMovementMode) => void;
   onSelectCard: (assetId: string) => void;
   onRest: () => void;
@@ -175,8 +175,8 @@ export function WildzWorldControls({
           ? `Glide recharging · ${aerialEnergy}%`
           : `Glide ready · ${aerialEnergy}%`
         : null;
-  const handleInput = useCallback((input: WildsInput) => {
-    if (worldHomesEnabled) forwardInput(input);
+  const handleInput = useCallback((input: WildsInput, firstStep?: boolean) => {
+    if (worldHomesEnabled) forwardInput(input, firstStep);
   }, [forwardInput, worldHomesEnabled]);
   const handleToolsOpenChange = useCallback((open: boolean) => {
     if (!toolsHomeBlocked) overlayDispatch({ type: "tools", open });
