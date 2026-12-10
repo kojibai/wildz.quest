@@ -1,4 +1,4 @@
-import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from './wilds-discovery-sites';
+import { admitWildsOriginalDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from './wilds-discovery-sites';
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from './wilds-site-runtime';
 import { sampleWildsTerrain, sampleWildsTerrainAtGroundElevation, WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from './wilds-terrain-authority';
 
@@ -31,7 +31,7 @@ export function sampleWildsBuildGround(x: number, z: number) {
   const region = wildsDiscoverySiteRegionForPosition({ x, z }), key = `${region.x}:${region.z}`;
   let runtime = runtimes.get(key);
   if (!runtime) {
-    runtime = prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z));
+    runtime = prepareWildsSiteRuntime(admitWildsOriginalDiscoveryPhysicalNeighborhood(region.x, region.z));
     runtimes.set(key, runtime);
     if (runtimes.size > 16) runtimes.delete(runtimes.keys().next().value!);
   }

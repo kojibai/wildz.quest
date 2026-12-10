@@ -61,6 +61,10 @@ function waterGeometry(chute: WildsWaterfallChute, origin: Readonly<{ x: number;
   const positions: number[] = [], uv: number[] = [], kind: number[] = [], colors: number[] = [];
   const columns = tier === "low" ? 1 : tier === "medium" ? 2 : 3;
   const waterTint = new THREE.Color(chute.seed % 2 ? "#a0c8bd" : "#99c4ca");
+  const alongX = chute.pool.x - chute.source.x, alongZ = chute.pool.z - chute.source.z;
+  const alongLength = Math.hypot(alongX, alongZ);
+  const crossX = alongLength > .001 ? -alongZ / alongLength : 1;
+  const crossZ = alongLength > .001 ? alongX / alongLength : 0;
   function vertex(x: number, y: number, z: number, u: number, v: number, mode: number) {
     positions.push(x - origin.x, y - origin.y, z - origin.z); uv.push(u, v); kind.push(mode);
     colors.push(waterTint.r, waterTint.g, waterTint.b);
@@ -70,8 +74,8 @@ function waterGeometry(chute: WildsWaterfallChute, origin: Readonly<{ x: number;
     for (let column = 0; column < columns; column++) {
       const left = column / columns, right = (column + 1) / columns;
       const widthStart = chute.width * (segment === 1 ? .8 : 1), widthEnd = chute.width * (segment === chute.flowPath.length - 1 ? 1.2 : 1);
-      const top = (u: number) => vertex(start.x + (u - .5) * widthStart, start.y, start.z, u, chute.source.y - start.y, 0);
-      const bottom = (u: number) => vertex(end.x + (u - .5) * widthEnd, end.y, end.z, u, chute.source.y - end.y, 0);
+      const top = (u: number) => vertex(start.x + (u - .5) * widthStart * crossX, start.y, start.z + (u - .5) * widthStart * crossZ, u, chute.source.y - start.y, 0);
+      const bottom = (u: number) => vertex(end.x + (u - .5) * widthEnd * crossX, end.y, end.z + (u - .5) * widthEnd * crossZ, u, chute.source.y - end.y, 0);
       top(left); bottom(left); top(right); top(right); bottom(left); bottom(right);
     }
   }
@@ -93,7 +97,7 @@ function waterGeometry(chute: WildsWaterfallChute, origin: Readonly<{ x: number;
 
 export function createWildsWaterfallBatches(chute: WildsWaterfallChute, origin: Readonly<{ x: number; y: number; z: number }>, tier: WildsQualityTier): readonly WildsDiscoveryBatch[] {
   const rocks = chute.parts.map(part => partGeometry(part, tier, part.tint));
-  return Object.freeze([mergeRole("stone", rocks), Object.freeze({ material: "water" as const, geometry: waterGeometry(chute, origin, tier) })]);
+  return Object.freeze([...(rocks.length ? [mergeRole("stone", rocks)] : []), Object.freeze({ material: "water" as const, geometry: waterGeometry(chute, origin, tier) })]);
 }
 
 export function createWildsFlowMaterial(time: { value: number }) {

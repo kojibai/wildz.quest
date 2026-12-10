@@ -1,4 +1,5 @@
 import { WILDS_PLAYER_BODY_HEIGHT } from "./wilds-player-body";
+import type { WildsLedgeTraversal } from './wilds-ledge-traversal';
 
 export type WildsVerticalTraversalLayer = "ground" | "water" | "air";
 export type WildsVerticalTraversalIntent = -1 | 0 | 1;
@@ -14,6 +15,8 @@ export type WildsVerticalTraversalState = {
   targetWorldY?: number;
   /** Transient ballistic jump; never a companion flight capability. */
   jumpVelocity?: number;
+  ledge?: WildsLedgeTraversal;
+  ledgeRelease?: Readonly<{ x: number; z: number; startY: number }>;
 };
 
 export type WildsVerticalTraversalStep = {
@@ -67,13 +70,24 @@ export function resetWildsVerticalTraversalState(state: WildsVerticalTraversalSt
   state.safeMax = 0;
   delete state.targetWorldY;
   delete state.jumpVelocity;
+  delete state.ledge;
+  delete state.ledgeRelease;
   return state;
+}
+
+/** Ease the body back over its admitted foothold during the ballistic release. */
+export function wildsLedgeReleaseBlend(state: WildsVerticalTraversalState) {
+  if (!state.ledgeRelease) return 0;
+  const floor = state.worldY - state.offset;
+  const height = state.ledgeRelease.startY - floor;
+  const standing = bounded(state.offset / Math.max(.02, height), 0, 1);
+  return standing * standing * (3 - 2 * standing);
 }
 
 export const WILDS_JUMP_SPEED = 6.1;
 export const WILDS_JUMP_GRAVITY = 14;
 export function requestWildsJump(state: WildsVerticalTraversalState, stamina: number) {
-  if (state.layer !== "ground" || state.jumpVelocity !== undefined) return {ok: false as const, reason: "Land before jumping again."};
+  if (state.layer !== "ground" || state.jumpVelocity !== undefined || state.ledge) return {ok: false as const, reason: "Land before jumping again."};
   if (!Number.isFinite(stamina) || stamina <= 0) return {ok: false as const, reason: "Rest before jumping."};
   state.jumpVelocity = WILDS_JUMP_SPEED;
   state.layer = "air";
@@ -100,6 +114,16 @@ export function writeWildsVerticalTraversalStep(
   const delta = bounded(input.deltaSeconds, 0, .1);
   state.layer = input.layer;
   state.intent = input.intent;
+
+  if (state.ledge && input.layer !== 'water' && !input.powered && !input.assistedGlide) {
+    state.layer = 'air';
+    state.worldY = state.ledge.worldY;
+    state.offset = state.worldY - input.terrainElevation;
+    state.safeMin = 0;
+    state.safeMax = state.ledge.y - input.terrainElevation;
+    return state;
+  }
+  delete state.ledge;
 
   if (state.jumpVelocity !== undefined && input.layer !== "water" && input.powered !== true && input.assistedGlide !== true) {
     const floor = input.terrainElevation;

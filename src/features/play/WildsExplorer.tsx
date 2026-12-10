@@ -16,6 +16,7 @@ import { createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGai
 import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot } from "./wilds-explorer-footing";
 import { createWildsExplorerFin } from "./wilds-explorer-fin";
 import { createWildsExplorerSwimPose, writeWildsExplorerSwimPose } from "./wilds-explorer-swim-pose";
+import { createWildsExplorerLedgePose, prepareWildsExplorerLedgeHands, stowWildsExplorerLedgeEquipment, writeWildsExplorerLedgeHand, writeWildsExplorerLedgePose } from "./wilds-explorer-ledge-pose";
 import { wildsLandingCompression, type WildsLandingContact } from "./wilds-contact-motion";
 import { WILDS_CROUCH_EYE_DROP, type WildsPresenceMotion } from "./wilds-presence-motion";
 import { createWildsSleepingRigPlacement, sameWildsSleepSupport } from "./wilds-sleep-contact";
@@ -409,6 +410,7 @@ export function WildsExplorer({
   const leftElbow = useRef<THREE.Group>(null);
   const rightElbow = useRef<THREE.Group>(null);
   const leftWrist = useRef<THREE.Mesh>(null), rightWrist = useRef<THREE.Mesh>(null);
+  const leftEquipment = useRef<THREE.Group>(null), rightEquipment = useRef<THREE.Group>(null);
   const leftFruit = useRef<THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>>(null);
   const rightFruit = useRef<THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>>(null);
   const fruitGeometry = useMemo(() => remote ? null : createWildsAppleGeometry(), [remote]);
@@ -421,6 +423,7 @@ export function WildsExplorer({
   const rightBoot = useRef<THREE.Group>(null);
   const scubaKit = useRef<THREE.Group>(null);
   const fins = useRef<THREE.InstancedMesh>(null);
+  const climbing = useMemo(() => remote ? null : createWildsExplorerLedgePose(), [remote]);
   const swim = useMemo(createWildsExplorerSwimPose, []);
   const swimPivot = useMemo(() => new THREE.Vector3(), []);
   const finGeometry = useMemo(() => remote ? null : createWildsExplorerFin(), [remote]);
@@ -479,17 +482,22 @@ export function WildsExplorer({
     const aerialMode = aerialStateRef?.current.mode ?? "ground";
     const vertical = verticalTraversalRef?.current;
     const swimming = !sleeping && vertical?.layer === "water";
+    const ledge = !sleeping ? vertical?.ledge : undefined;
+    const ledgePose = ledge && climbing ? writeWildsExplorerLedgePose(climbing, ledge, now, readability.motionScale, root.current.scale.x) : null;
+    const droppingGrip = climbing?.attached && !ledgePose;
+    if (droppingGrip) climbing.attached = false;
     const jumpVelocity = vertical?.jumpVelocity;
-    const jumping = jumpVelocity !== undefined;
+    const jumping = !ledge && jumpVelocity !== undefined;
     const jumpTuck = jumping ? THREE.MathUtils.clamp((jumpVelocity + 5) / 7.5, 0, 1) : 0;
-    const grounded = !sleeping && !jumping && !swimming && aerialMode === "ground";
+    const grounded = !sleeping && !jumping && !swimming && aerialMode === "ground" && !ledge;
+    const slide = grounded ? THREE.MathUtils.clamp(presenceMotion?.slide ?? 0, 0, 1) : 0;
     const load = bodyLoad.current;
     const motion = readability.motionScale;
     const landing = landingContactRef?.current;
     const compression = grounded && landing ? wildsLandingCompression(landing, now) * motion : 0;
     const dt = Math.min(delta, .05);
-    const drive = grounded && !remote ? gait.weight : 0;
-    const stanceTarget = Number(grounded && (presenceMotion?.crouched ?? crouched));
+    const drive = grounded && !remote ? gait.weight * (1 - slide) : 0;
+    const stanceTarget = Number(grounded && !slide && (presenceMotion?.crouched ?? crouched));
     load.crouch = motion > 0 ? THREE.MathUtils.damp(load.crouch, stanceTarget, 22, dt) : stanceTarget;
     const stance = load.crouch;
     // The feet follow accepted travel immediately. The torso carries the previous
@@ -499,9 +507,9 @@ export function WildsExplorer({
     load.turn *= Math.exp(-13 * dt);
     writeWildsExplorerSwimPose(swim, swimming ? vertical.worldY : undefined, groundGait.step, now - groundGait.at, load.turn, motion, delta);
     const wet = sleeping ? 0 : swim.blend;
-    const sway = grounded && !remote ? gait.sway * motion : 0;
-    const stride = grounded && moving ? (remote ? Math.sin(elapsed * 11.5) : gait.stride) * motion : 0;
-    const footPlant = grounded && moving ? (remote ? Math.max(0, Math.cos(elapsed * 23)) : gait.footPlant) : grounded ? 1 : 0;
+    const sway = grounded && !remote ? gait.sway * motion * (1 - slide) : 0;
+    const stride = grounded && moving ? (remote ? Math.sin(elapsed * 11.5) : gait.stride) * motion * (1 - slide) : 0;
+    const footPlant = grounded && moving ? (remote ? Math.max(0, Math.cos(elapsed * 23)) : gait.footPlant) * (1 - slide) : grounded ? 1 : 0;
     load.armSwing = motion ? THREE.MathUtils.damp(load.armSwing, stride, 17, dt) : 0;
     load.lateral = motion ? THREE.MathUtils.damp(load.lateral, sway, 15, dt) : 0;
     load.bounce = motion ? THREE.MathUtils.damp(load.bounce, grounded && moving ? Math.abs(stride) : 0, 21, dt) : 0;
@@ -509,12 +517,12 @@ export function WildsExplorer({
     const counter = load.lateral;
     const elbowRest = -.095 - (running ? load.drive * .37 : load.drive * .096) * motion;
     const looseArm = grounded ? Math.sin(elapsed * 1.42) * .021 * (1 - load.drive) * motion : 0;
-    const airborne = aerialMode !== "ground";
+    const airborne = aerialMode !== "ground" && !ledge;
     const equipmentControl=equipmentControlsRef?.current;
-    const aiming=!sleeping&&!!heldCreationEquipment&&Boolean(equipmentControl&&(equipmentControl.aiming||now-equipmentControl.shotAt<180)||equipmentControl?.drawingAt!==null&&equipmentControl?.drawingAt!==undefined);
+    const aiming=!sleeping&&!ledge&&!!heldCreationEquipment&&Boolean(equipmentControl&&(equipmentControl.aiming||now-equipmentControl.shotAt<180)||equipmentControl?.drawingAt!==null&&equipmentControl?.drawingAt!==undefined);
     if(aiming&&equipmentControl){facing.current=Math.atan2(-equipmentControl.aimDirection.x,-equipmentControl.aimDirection.z);if(facingRef)facingRef.current=facing.current;}
     const leftAction = handActionsRef?.current.left ?? null, rightAction = handActionsRef?.current.right ?? null;
-    const leftPose = sampleWildsHandPose(sleeping ? null : leftAction, now), rightPose = sampleWildsHandPose(sleeping ? null : rightAction, now);
+    const leftPose = sampleWildsHandPose(sleeping || ledge ? null : leftAction, now), rightPose = sampleWildsHandPose(sleeping || ledge ? null : rightAction, now);
     const gather = leftAction?.gather && leftPose.weight ? leftAction : rightAction?.gather && rightPose.weight ? rightAction : null;
     const lowerForFruit = gather?.gather?.low ? Math.max(leftPose.weight, rightPose.weight) : 0;
     const verticalVelocity = aerialStateRef?.current.verticalVelocity ?? 0;
@@ -526,47 +534,73 @@ export function WildsExplorer({
       ? THREE.MathUtils.damp(root.current.rotation.x, bodyPitch, 7, delta)
       : THREE.MathUtils.lerp(bodyPitch, swim.pitch, wet);
     const turnBlend = remote ? .11 : wet && motion ? 1 - Math.exp(-12 * dt) : 1;
-    if (gather?.heading !== undefined) {
-      facing.current = gather.heading;
+    const contactHeading = ledge?.heading ?? gather?.heading;
+    if (contactHeading !== undefined) {
+      facing.current = contactHeading;
       if (facingRef) facingRef.current = facing.current;
     }
     writeWildsExplorerOrientation(root.current.rotation, sleepPose?.heading ?? facing.current, nextPitch, gather ? 1 - Math.exp(-22 * dt) : turnBlend);
     root.current.position.x = sleepPose?.position[0] ?? 0;
     root.current.position.z = sleepPose?.position[2] ?? 0;
-    root.current.position.y = sleepPose ? sleepContact.current?.height ?? sleepPose.position[1] : load.bounce * (running ? .038 : .021) - (firstPerson ? 0 : compression * .044);
+    root.current.position.y = sleepPose ? sleepContact.current?.height ?? sleepPose.position[1] : ledge ? 0 : load.bounce * (running ? .038 : .021) - (firstPerson ? 0 : compression * .044);
     if (wet) {
       root.current.rotateY(swim.bank * wet);
       swimPivot.set(0, .72, 0).applyEuler(root.current.rotation).multiplyScalar(root.current.scale.x * wet);
       root.current.position.sub(swimPivot);
       root.current.position.y += (.52 + swim.lift) * root.current.scale.x * wet;
+    } else if (slide) {
+      // Keep the seat behind the heels while collision follows the normal player origin.
+      swimPivot.set(0, 0, .12 * slide).applyEuler(root.current.rotation);
+      root.current.position.add(swimPivot);
     }
     if (hips.current) {
       hips.current.rotation.y = grounded ? -load.armSwing * .085 : 0;
-      hips.current.rotation.z = counter * .051;
-      hips.current.position.x = counter * .023;
-      hips.current.position.y = 0.72 + footPlant * 0.012 - compression * .022 - stance * .32 - lowerForFruit * .21;
+      hips.current.rotation.z = ledgePose?.lean ?? (counter * .051 - slide * .071);
+      hips.current.position.x = ledgePose ? 0 : counter * .023;
+      hips.current.position.y = ledgePose?.hipY ?? (0.72 + footPlant * 0.012 - compression * .022 - stance * .32 - lowerForFruit * .21 - slide * .36);
     }
     if (spine.current) {
       spine.current.rotation.y = grounded ? load.armSwing * .106 - load.turn * .39 : 0;
-      spine.current.position.x = counter * .007;
-      spine.current.position.y = .92 - stance * (WILDS_CROUCH_EYE_DROP / root.current.scale.x - .033) - lowerForFruit * .33;
-      spine.current.rotation.x = grounded ? tiredness * .09 - drive * motion * .077 + braking * .105 - compression * .19 - stance * .32 - lowerForFruit * .70 : 0;
-      spine.current.rotation.z = grounded ? -counter * .055 + load.turn * motion + looseArm * .33 : 0;
-      spine.current.scale.y = sleeping ? 1 : 1 + breath;
+      spine.current.position.x = ledgePose ? 0 : counter * .007;
+      spine.current.position.y = ledgePose?.spineY ?? (.92 - stance * (WILDS_CROUCH_EYE_DROP / root.current.scale.x - .033) - lowerForFruit * .33 - slide * .36);
+      spine.current.position.z = ledgePose?.spineZ ?? 0;
+      spine.current.rotation.x = ledgePose?.spinePitch ?? (grounded ? tiredness * .09 - drive * motion * .077 + braking * .105 - compression * .19 - stance * .32 - lowerForFruit * .70 + slide * .19 : jumping ? -.13 * (1 - jumpTuck) : 0);
+      spine.current.rotation.z = ledgePose ? -ledgePose.lean : grounded ? -counter * .055 + load.turn * motion + looseArm * .33 : 0;
+      spine.current.scale.y = sleeping || ledgePose ? 1 : 1 + breath;
       spine.current.scale.z = sleeping ? 1 + breath * .4 : 1;
     }
     if (leftShoulder.current) leftShoulder.current.rotation.x = THREE.MathUtils.lerp(grounded ? swing + looseArm : airborne ? -.42 : 0, swim.shoulder, wet);
     if (rightShoulder.current) rightShoulder.current.rotation.x = THREE.MathUtils.lerp(grounded ? -swing - looseArm * .71 : airborne ? -.42 : 0, swim.shoulder, wet);
-    if (leftElbow.current) leftElbow.current.rotation.x = THREE.MathUtils.lerp(grounded ? elbowRest - Math.max(0, swing + counter * .07) * .4 : -.08, swim.elbow, wet);
-    if (rightElbow.current) rightElbow.current.rotation.x = THREE.MathUtils.lerp(grounded ? elbowRest - Math.max(0, -swing - counter * .07) * .4 : -.08, swim.elbow, wet);
+    if (leftElbow.current) leftElbow.current.rotation.set(THREE.MathUtils.lerp(grounded ? elbowRest - Math.max(0, swing + counter * .07) * .4 : -.08, swim.elbow, wet), 0, 0);
+    if (rightElbow.current) rightElbow.current.rotation.set(THREE.MathUtils.lerp(grounded ? elbowRest - Math.max(0, -swing - counter * .07) * .4 : -.08, swim.elbow, wet), 0, 0);
     if (jumping) {
-      if (leftShoulder.current) leftShoulder.current.rotation.x = -.18 - jumpTuck * .32;
-      if (rightShoulder.current) rightShoulder.current.rotation.x = -.24 - jumpTuck * .18;
+      if (leftShoulder.current) leftShoulder.current.rotation.x = .23 + jumpTuck * .88;
+      if (rightShoulder.current) rightShoulder.current.rotation.x = .18 + jumpTuck * .73;
+      if (leftElbow.current) leftElbow.current.rotation.x = -.23 - jumpTuck * .38;
+      if (rightElbow.current) rightElbow.current.rotation.x = -.2 - jumpTuck * .33;
+    } else if (slide) {
+      if (leftShoulder.current) leftShoulder.current.rotation.x = THREE.MathUtils.lerp(leftShoulder.current.rotation.x, .39, slide);
+      if (rightShoulder.current) rightShoulder.current.rotation.x = THREE.MathUtils.lerp(rightShoulder.current.rotation.x, .19, slide);
+      if (leftElbow.current) leftElbow.current.rotation.x = THREE.MathUtils.lerp(leftElbow.current.rotation.x, -.46, slide);
+      if (rightElbow.current) rightElbow.current.rotation.x = THREE.MathUtils.lerp(rightElbow.current.rotation.x, -.28, slide);
     }
     if (hips.current && leftKnee.current && leftShin.current && leftBoot.current
       && rightKnee.current && rightShin.current && rightBoot.current) {
       const pose = footPose.current;
-      if (!remote && !firstPerson && grounded && !wet) {
+      if (ledgePose) {
+        pose.reach = NaN;
+        writeWildsExplorerFoot(leftKnee.current.rotation, leftShin.current.rotation, leftBoot.current.rotation, ledgePose.leftDrop, ledgePose.leftReach);
+        writeWildsExplorerFoot(rightKnee.current.rotation, rightShin.current.rotation, rightBoot.current.rotation, ledgePose.rightDrop, ledgePose.rightReach);
+        leftBoot.current.rotation.x += .29 * (1 - ledgePose.crest);
+        rightBoot.current.rotation.x += .19 * (1 - ledgePose.crest);
+      } else if (slide) {
+        pose.reach = NaN;
+        const drop = hips.current.position.y - .06 - WILDS_EXPLORER_BOOT_SOLE;
+        writeWildsExplorerFoot(leftKnee.current.rotation, leftShin.current.rotation, leftBoot.current.rotation, drop, .43 * slide);
+        writeWildsExplorerFoot(rightKnee.current.rotation, rightShin.current.rotation, rightBoot.current.rotation, drop, .23 * slide);
+        leftBoot.current.rotation.x += .18 * slide;
+        rightBoot.current.rotation.x -= .055 * slide;
+      } else if (!remote && !firstPerson && grounded && !wet) {
         const scale = root.current.scale.x;
         const contact = footing.current;
         const { x, z } = worldPosition;
@@ -648,8 +682,8 @@ export function WildsExplorer({
       if (rightElbow.current) rightElbow.current.rotation.x = -.14;
     } else {
       const relaxedSpread = grounded ? .076 + Math.abs(swing) * .045 : 0;
-      if (leftShoulder.current) leftShoulder.current.rotation.z = -(relaxedSpread + swim.sweep * wet) * (1 - leftPose.weight);
-      if (rightShoulder.current) rightShoulder.current.rotation.z = (relaxedSpread + swim.sweep * wet) * (1 - rightPose.weight);
+      if (leftShoulder.current) leftShoulder.current.rotation.z = -(relaxedSpread + swim.sweep * wet + .57 * slide) * (1 - leftPose.weight);
+      if (rightShoulder.current) rightShoulder.current.rotation.z = (relaxedSpread + swim.sweep * wet + .46 * slide) * (1 - rightPose.weight);
     }
     const torso = spine.current;
     if (!aiming && !sleeping && torso && (leftAction?.target && leftPose.weight || rightAction?.target && rightPose.weight)) {
@@ -681,19 +715,34 @@ export function WildsExplorer({
       if(rightElbow.current)rightElbow.current.rotation.x=-.12-(equipmentControl?.drawingAt!==null&&equipmentControl?.drawingAt!==undefined?Math.min(1,(now-equipmentControl.drawingAt)/700)*.4:0);
     }else{if(leftShoulder.current)leftShoulder.current.position.x=-.25;if(rightShoulder.current)rightShoulder.current.position.x=.25;}
     // Preserve inward palms at rest; each active wrist turns independently.
-    if(leftWrist.current)leftWrist.current.rotation.y=aiming&&heldCreationEquipment?.hand==='left'?0:Math.PI/2-leftPose.wristY + swing * .17 * (1 - leftPose.weight);
-    if(rightWrist.current)rightWrist.current.rotation.y=aiming&&heldCreationEquipment?.hand==='right'?0:-Math.PI/2+rightPose.wristY + swing * .17 * (1 - rightPose.weight);
+    if(leftWrist.current)leftWrist.current.rotation.set(0,aiming&&heldCreationEquipment?.hand==='left'?0:Math.PI/2-leftPose.wristY + swing * .17 * (1 - leftPose.weight),0);
+    if(rightWrist.current)rightWrist.current.rotation.set(0,aiming&&heldCreationEquipment?.hand==='right'?0:-Math.PI/2+rightPose.wristY + swing * .17 * (1 - rightPose.weight),0);
     writeExplorerFruitGrip(leftWrist.current, leftFruit.current, leftAction?.gather, leftPose.weight);
     writeExplorerFruitGrip(rightWrist.current, rightFruit.current, rightAction?.gather, rightPose.weight);
+    if (ledge && ledgePose && torso) {
+      prepareWildsExplorerLedgeHands(ledgePose, torso, ledge.heading);
+      if (leftShoulder.current && leftElbow.current && leftWrist.current) {
+        writeWildsExplorerLedgeHand(ledgePose, ledge, -1, worldPosition, sceneFloorY, root.current.scale.x, leftShoulder.current, leftElbow.current, leftWrist.current);
+      }
+      if (rightShoulder.current && rightElbow.current && rightWrist.current) {
+        writeWildsExplorerLedgeHand(ledgePose, ledge, 1, worldPosition, sceneFloorY, root.current.scale.x, rightShoulder.current, rightElbow.current, rightWrist.current);
+      }
+      if (leftEquipment.current) stowWildsExplorerLedgeEquipment(ledgePose, root.current, leftEquipment.current, -1);
+      if (rightEquipment.current) stowWildsExplorerLedgeEquipment(ledgePose, root.current, rightEquipment.current, 1);
+    } else if (droppingGrip) {
+      if (leftEquipment.current) { leftEquipment.current.position.set(0,-WILDS_FOREARM_LENGTH,0); leftEquipment.current.quaternion.identity(); }
+      if (rightEquipment.current) { rightEquipment.current.position.set(0,-WILDS_FOREARM_LENGTH,0); rightEquipment.current.quaternion.identity(); }
+    }
     if (head.current && spine.current) {
       // The neck extends forward from the collar as the torso folds. Its base
       // remains inside the collar while the jaw clears the shoulder line.
       headAnchor.set(0, .65 + stance * .05, -.01 - stance * .014)
         .applyEuler(spine.current.rotation).add(spine.current.position);
       head.current.position.copy(headAnchor);
-      head.current.rotation.x = grounded ? tiredness * .07 + spine.current.rotation.x * (.24 - stance * .08) : 0;
+      head.current.rotation.x = ledgePose ? .16 * (1 - ledgePose.stage) - spine.current.rotation.x * .58
+        : grounded ? tiredness * .07 + spine.current.rotation.x * (.24 - stance * .08) : 0;
       head.current.rotation.z = spine.current.rotation.z * .3;
-      head.current.rotation.y = sleeping ? .12 : Math.sin(elapsed * .72) * (moving ? .035 : .09) * motion;
+      head.current.rotation.y = ledgePose ? 0 : sleeping ? .12 : Math.sin(elapsed * .72) * (moving ? .035 : .09) * motion;
       if (eyePoseRef) {
         eyePoint.set(0, .018, -.205).multiplyScalar(.85).applyEuler(head.current.rotation).add(head.current.position)
           .multiplyScalar(root.current.scale.x).applyEuler(root.current.rotation).add(root.current.position);
@@ -754,8 +803,8 @@ export function WildsExplorer({
             </mesh>}
           </>
         ) : null}
-        <Arm equipment={heldCreationEquipment?.hand==='left'?heldCreationEquipment:undefined} wrist={leftWrist} fruitRef={leftFruit} fruitGeometry={fruitGeometry} elbow={leftElbow} shoulder={leftShoulder} side={-1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.left} handMaterial={handMaterial} />
-        <Arm equipment={heldCreationEquipment?.hand==='right'?heldCreationEquipment:undefined} wrist={rightWrist} fruitRef={rightFruit} fruitGeometry={fruitGeometry} elbow={rightElbow} shoulder={rightShoulder} side={1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.right} handMaterial={handMaterial} />
+        <Arm equipment={heldCreationEquipment?.hand==='left'?heldCreationEquipment:undefined} equipmentRef={leftEquipment} wrist={leftWrist} fruitRef={leftFruit} fruitGeometry={fruitGeometry} elbow={leftElbow} shoulder={leftShoulder} side={-1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.left} handMaterial={handMaterial} />
+        <Arm equipment={heldCreationEquipment?.hand==='right'?heldCreationEquipment:undefined} equipmentRef={rightEquipment} wrist={rightWrist} fruitRef={rightFruit} fruitGeometry={fruitGeometry} elbow={rightElbow} shoulder={rightShoulder} side={1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.right} handMaterial={handMaterial} />
       </group>
 
       <group name="head" visible={!firstPerson || sleeping} position={[0, 1.57, -0.01]} ref={head} scale={.85}>
@@ -804,6 +853,7 @@ export function writeExplorerFruitGrip(wrist: THREE.Mesh | null, fruit: THREE.Me
 
 function Arm({
   equipment,
+  equipmentRef,
   wrist,
   elbow,
   shoulder,
@@ -816,6 +866,7 @@ function Arm({
   fruitGeometry
 }: {
   equipment?:WildsHeldCreationEquipment;
+  equipmentRef: React.RefObject<THREE.Group | null>;
   wrist: React.RefObject<THREE.Mesh | null>;
   elbow: React.RefObject<THREE.Group | null>;
   shoulder: React.RefObject<THREE.Group | null>;
@@ -837,7 +888,7 @@ function Arm({
             <meshStandardMaterial roughness={.48} />
           </mesh>}
         </mesh>
-        {equipment?<group position={[0,-WILDS_FOREARM_LENGTH,0]}><WildsHeldCreationEquipmentMesh equipment={equipment}/></group>:null}
+        {equipment?<group ref={equipmentRef} position={[0,-WILDS_FOREARM_LENGTH,0]}><WildsHeldCreationEquipmentMesh equipment={equipment}/></group>:null}
       </group>
     </group>
   );

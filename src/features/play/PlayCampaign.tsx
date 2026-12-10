@@ -260,6 +260,10 @@ import {
   type WildsAerialTraversalState
 } from "@/features/play/wilds-aerial-traversal";
 import { projectWildsAquaticPresentationAtPosition } from "@/features/play/wilds-aquatic-presentation";
+import { beginWildsMantle, findWildsJumpLedge, startWildsLedgeTraversal, steerWildsLedge, writeWildsLedgePose } from './wilds-ledge-traversal';
+import { projectWildsGeometricLedges } from './wilds-geometric-ledges';
+import { projectWildsConstructionLedges } from './wilds-construction-ledges';
+import { resolveWildsLedgeContact, resolveWildsLedgeLanding } from './wilds-ledge-landing';
 import { wildsOverlookAt } from "@/features/play/wilds-overlooks";
 import {projectWildsMonuments,appendWildsDiscoveryVisualSolids,WILDS_MONUMENT_INTERACTION_RADIUS} from './wilds-discovery-monuments';
 import {WildsMonumentPanel} from './WildsMonumentPanel';
@@ -278,7 +282,7 @@ import { projectWildsRenderedLivingObstacles, wildsObstacleBlocksVerticalBand, w
 import { wildsBuildSceneryClearedAt } from './wilds-build-scenery';
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "@/features/play/wilds-structure-support";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from "@/features/play/wilds-discovery-sites";
-import { prepareWildsSiteRuntime, wildsSiteHeadroomIsClear, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeEncounter, writeWildsSiteRuntimeLanding, writeWildsSiteRuntimeMovement } from "@/features/play/wilds-site-runtime";
+import { prepareWildsSiteRuntime, wildsSiteHeadroomIsClear, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeEncounter, writeWildsSiteRuntimeLanding, writeWildsSiteRuntimeMovement } from "@/features/play/wilds-site-runtime";
 import { mergeWildsMapDiscovery } from "@/features/play/wilds-map-image";
 import { discoverWildsExplorationSite, wildsExplorationContainsWorld } from "@/features/play/wilds-exploration-atlas";
 import { initialWildsHarvestedSourceState, projectWildsCreatureWorkFamilies, selectWildsTrailBridgeRotation } from "@/features/play/wilds-steward-construction";
@@ -1617,8 +1621,8 @@ export function PlayCampaign({
     [sites, bosses, structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions]
   );
   const livingStructureSupports = useMemo(
-    () => structures ? projectWildsStructureSupports({ structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions }) : [],
-    [structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions]
+    () => structures ? projectWildsStructureSupports({ structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions }, state.siteSpace.spaceId) : [],
+    [structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions, state.siteSpace.spaceId]
   );
   const selectConstructionTerrain=useMemo(createWildsConstructionTerrainSelector,[]);
   const constructionTerrainPads=useMemo(()=>selectConstructionTerrain(livingWorld.snapshot),[selectConstructionTerrain,livingWorld.snapshot]);
@@ -1634,21 +1638,30 @@ export function PlayCampaign({
     return created&&(!manual||created.deckY>manual.deckY)?created:manual;
   },[creationNavigation,livingStructureSupports,state.player,state.siteSpace]);
   const [aerialMode, setAerialMode] = useState<WildsAerialMode>("ground");
-  const aquaticPresentation = useMemo(() => projectWildsAquaticPresentationAtPosition({
-    x: state.player.x,
-    z: state.player.z,
-    canSwim,
-    airborne: aerialMode !== "ground",
-    groundElevation: state.siteSpace.spaceId === "wildz.space.outer.v1"
-      ? wildsSiteRuntimeGroundY(siteRuntime, state.siteSpace.spaceId, state.player.x, state.player.z, Number.NaN) : null,
-    supportElevation: playerStructureSupport?.deckY ?? null
-  }), [aerialMode, canSwim, playerStructureSupport?.deckY, siteRuntime, state.player.x, state.player.z, state.siteSpace.spaceId]);
+  const aquaticPresentation = useMemo(() => {
+    const x = state.player.x, z = state.player.z;
+    const spaceId = state.siteSpace.spaceId;
+    const localWater = state.siteSpace.flooded || spaceId === 'wildz.space.outer.v1' ? writeWildsSiteRuntimeCamera({ floorY: 0, ceilingY: Infinity, flooded: false, waterSurfaceY: NaN },
+      siteRuntime, spaceId, x, state.siteSpace.position.y, z) : undefined;
+    return projectWildsAquaticPresentationAtPosition({ x, z, canSwim, airborne: aerialMode !== 'ground',
+      groundElevation: spaceId === 'wildz.space.outer.v1' ? wildsSiteRuntimeGroundY(siteRuntime, spaceId, x, z, NaN) : null,
+      supportElevation: playerStructureSupport?.deckY ?? null,
+      siteWater: localWater && wildsSiteRuntimeCameraIsFlooded(localWater) ? localWater : undefined });
+  }, [aerialMode, canSwim, playerStructureSupport?.deckY, siteRuntime, state.player.x, state.player.z,
+    state.siteSpace.spaceId, state.siteSpace.flooded, state.siteSpace.position.y]);
   const [initialAerialState] = useState(() => createGroundedWildsAerialState(
     state.player,
     aquaticPresentation.terrainElevation
   ));
   const aerialStateRef = useRef<WildsAerialTraversalState>(initialAerialState);
   const verticalTraversalRef = useRef<WildsVerticalTraversalState>(createWildsVerticalTraversalState());
+  const ledgeGeometryCache = useRef<{ runtime: typeof siteRuntime; navigation: typeof creationNavigation; supports: typeof livingStructureSupports;
+    space: string; x: number; y: number; z: number; heading: number; edges: ReturnType<typeof projectWildsGeometricLedges> } | null>(null);
+  const ledgeGripSource = useRef<{ runtime: typeof siteRuntime; navigation: typeof creationNavigation; supports: typeof livingStructureSupports } | null>(null);
+  const [ledgeStage, setLedgeStage] = useState<'hang' | 'mantle' | null>(null);
+  const ledgeNearby = useMemo(() => (siteRuntime.physical.climbLedges ?? []).some(edge => edge.spaceId === state.siteSpace.spaceId
+    && Math.abs(state.siteSpace.position.y - edge.y) < 2.5 && Math.hypot(state.player.x - edge.x, state.player.z - edge.z) < 3.1),
+  [siteRuntime, state.player, state.siteSpace]);
   const [crouched, setCrouched] = useState(false);
   const [presenceMotion] = useState(createWildsPresenceMotion);
   const quietStance = crouched && aerialMode === "ground" && aquaticPresentation.mode !== "swim";
@@ -1686,6 +1699,7 @@ export function PlayCampaign({
   const currentGatherActions=useRef<{food:(plant:WildsNourishmentPlantProjection,hand?:WildsPlayerHand)=>void;material:(source:WildsResourceSource)=>Promise<void>;livestock:(animal:WildsOwnedLivestockProjection)=>void}|null>(null);
   const lastGroundMovement = useRef<{input: WildsJumpMovement; at: number} | null>(null);
   const jumpTravelRef = useRef<WildsJumpTravel | null>(null);
+  const slideTravel = useRef<{ movement: WildsJumpTravel; remaining: number; spaceId: string } | null>(null);
   const jumpTravelDispatching = useRef(false);
   const [equipmentHand,setEquipmentHand]=useState<WildsPlayerHand>('right');
   useEffect(()=>setEquipmentHand(readWildsEquipmentHand(ownerReceizId)),[ownerReceizId]);
@@ -1704,10 +1718,12 @@ export function PlayCampaign({
   useEffect(() => {
     handActionsRef.current.left=null;handActionsRef.current.right=null;clearWildsEquipmentControlState(equipmentControlsRef.current);
     jumpTravelRef.current = null;
+    slideTravel.current = null;
+    presenceMotion.slide = 0;
     lastGroundMovement.current = null;
     const vertical=verticalTraversalRef.current;
     if(vertical.jumpVelocity!==undefined){const floor=vertical.worldY-vertical.offset;resetWildsVerticalTraversalState(vertical);vertical.worldY=floor;}
-  },[gestureCancelSignal, ownerReceizId]);
+  },[gestureCancelSignal, ownerReceizId, presenceMotion]);
   const verticalIntentRef = useRef<WildsVerticalTraversalIntent>(0);
   const horizontalAllowedRef = useRef(true);
   const worldInputDispatcherRef = useRef<((input: WildsInput) => void) | null>(null);
@@ -1722,6 +1738,7 @@ export function PlayCampaign({
     verticalIntentRef.current = 0;
     horizontalAllowedRef.current = true;
     setAerialMode("ground");
+    setLedgeStage(null);
     setAerialEnergy(100);
     setTraversalReadout({ layer: "ground", value: 0, safeMin: 0, safeMax: 0, blockerId: null });
   }, [aquaticPresentation.terrainElevation, state.player]);
@@ -2952,18 +2969,24 @@ export function PlayCampaign({
   }, []);
   const handleScenePortal = useCallback((siteKey: string, direction: "enter" | "exit") => {
     if (!canUseWorldStage()) return;
+    let verticalWorldY: number | undefined;
     if (direction === "enter") {
+      const portal = siteRuntime.physical.portals.find(candidate => candidate.siteKey === siteKey);
       const discovery = writeWildsSiteRuntimeDiscovery({ siteKey: null }, siteRuntime, state.siteSpace.spaceId,
         state.player.x, state.siteSpace.position.y, state.player.z, 14);
-      if (discovery.siteKey !== siteKey) return;
-      const portal = siteRuntime.physical.portals.find(candidate => candidate.siteKey === siteKey);
+      if (!portal?.requiresSubmersion && discovery.siteKey !== siteKey) return;
       const firstSurface = portal ? siteRuntime.physical.surfaces.find(surface => surface.spaceId === portal.toSpaceId) : null;
       if (firstSurface?.flooded && !activeTraversalCapabilities.includes("swim")) {
         showWorldFeedback("This entrance opens underwater. Lead with a creature that can swim.");
         return;
       }
+      if (portal?.requiresSubmersion) {
+        const vertical = verticalTraversalRef.current;
+        if (vertical.layer !== 'water') { showWorldFeedback('Swim to the submerged opening behind the falls.'); return; }
+        verticalWorldY = vertical.worldY;
+      }
     }
-    worldInputDispatcherRef.current?.({ type: "site-portal", direction, siteKey, siteRuntime });
+    worldInputDispatcherRef.current?.({ type: "site-portal", direction, siteKey, siteRuntime, verticalWorldY });
   }, [activeTraversalCapabilities, canUseWorldStage, showWorldFeedback, siteRuntime, state.player, state.siteSpace]);
 
   if (!enabled) {
@@ -3005,16 +3028,38 @@ export function PlayCampaign({
       return next;
     });
   };
-  const dispatchWorldInput = (input: WildsInput, approachingFood = false) => {
+  const dispatchWorldInput = (input: WildsInput, approachingFood = false, sliding = false) => {
     if (!canUseWorldStage()) return;
     if (input.type === "move" || input.type === "move-vector") {
+      const ledge = verticalTraversalRef.current.ledge;
+      if (ledge) {
+        if (!jumpTravelDispatching.current && !approachingFood) {
+          const x = input.type === 'move-vector' ? input.x : Number(input.direction === 'east') - Number(input.direction === 'west');
+          const z = input.type === 'move-vector' ? input.z : Number(input.direction === 'south') - Number(input.direction === 'north');
+          const action = steerWildsLedge(ledge, x, z);
+          if (action === 'mantle') pullUp();
+          else if (action === 'drop') dropLedge();
+        }
+        return;
+      }
       if (!approachingFood && !jumpTravelDispatching.current && foodApproach.current) {
         const { hand, action } = foodApproach.current;
         if (action && handActionsRef.current[hand] === action) handActionsRef.current[hand] = null;
         foodApproach.current = null;
       }
+      if (!sliding && slideTravel.current) {
+        const travel = slideTravel.current.movement.input;
+        if (input.type !== 'move-vector' || travel.type !== 'move-vector' || input.x * travel.x + input.z * travel.z >= -.2) return;
+        stopSlide();
+      }
       if (!jumpTravelDispatching.current) {
-        if (verticalTraversalRef.current.jumpVelocity !== undefined) return;
+        if (verticalTraversalRef.current.jumpVelocity !== undefined) {
+          if (verticalTraversalRef.current.ledgeRelease) return;
+          const travel = jumpTravelRef.current;
+          if (travel) travel.input = input;
+          else jumpTravelRef.current = { input, elapsedMs: 0 };
+          return;
+        }
         lastGroundMovement.current = {input, at: performance.now()};
       }
       if (activeWorldCapability === "anchor" || activeWorldCapability === "camouflage" || activeWorldCapability === "track" || activeWorldCapability === "current" || activeWorldCapability === "dive") {
@@ -3032,14 +3077,15 @@ export function PlayCampaign({
           z: (input.type === "move-vector" ? input.z : input.direction === "south" ? 1 : input.direction === "north" ? -1 : 0) * WILDS_CROUCH_SPEED }
         : input;
       const faunaBodies = presenceMotion.faunaBodies;
+      const lowCollision = lowerBody || sliding;
       const faunaObstacles = faunaBodies.length && state.siteSpace.spaceId === "wildz.space.outer.v1"
         ? faunaBodies.filter(body => wildsObstacleBlocksVerticalBand(body, verticalTraversalRef.current.worldY,
-          lowerBody ? WILDS_PLAYER_CROUCHED_HEIGHT : WILDS_PLAYER_BODY_HEIGHT))
+          lowCollision ? WILDS_PLAYER_CROUCHED_HEIGHT : WILDS_PLAYER_BODY_HEIGHT))
         : undefined;
       dispatch({
         ...input,
         ...movement,
-        crouched: lowerBody,
+        crouched: lowCollision,
         siteRuntime,
         siteMovementOutput: siteMovementOutputRef.current,
         siteDiscoveryOutput: siteDiscoveryOutputRef.current,
@@ -3238,21 +3284,162 @@ export function PlayCampaign({
   };
 
   currentGatherActions.current={food:gatherFood,material:gatherStewardResource,livestock:collectLivestockFood};
+  const ledgeInput = (ledge: NonNullable<WildsVerticalTraversalState['ledge']>) => ({
+    type: 'climb-ledge' as const, ledgeId: ledge.edge.id, along: ledge.along, approachHeading: ledge.approachHeading, siteRuntime,
+    creationNavigation: creationNavigation || undefined, structureSupports: livingStructureSupports, additionalObstacles: livingPhysicalObstacles
+  });
+  const findLedge = (height: number, heading: number) => {
+    const space = state.siteSpace.spaceId;
+    const { x, z } = state.player, y = state.siteSpace.position.y;
+    const feet = { x, y: height, z };
+    const authored = findWildsJumpLedge(siteRuntime.physical.climbLedges ?? [], space, feet, heading);
+    if (authored) return authored;
+    let cached = ledgeGeometryCache.current;
+    if (!cached || cached.runtime !== siteRuntime || cached.navigation !== creationNavigation || cached.supports !== livingStructureSupports
+      || cached.space !== space || cached.x !== x || cached.y !== y || cached.z !== z || cached.heading !== heading) {
+      const anchor = { x, y, z };
+      cached = { runtime: siteRuntime, navigation: creationNavigation, supports: livingStructureSupports, space, x, y, z, heading,
+        edges: [...projectWildsGeometricLedges(siteRuntime, space, anchor, heading),
+          ...projectWildsConstructionLedges({ creationNavigation: creationNavigation || undefined, structureSupports: livingStructureSupports }, space, anchor, heading)] };
+      ledgeGeometryCache.current = cached;
+    }
+    return findWildsJumpLedge(cached.edges, space, feet, heading);
+  };
+  const pullUp = () => {
+    const grip = verticalTraversalRef.current.ledge;
+    if (!grip || grip.phase !== 'hang') return;
+    if (!resolveWildsLedgeLanding(ledgeInput(grip), state.siteSpace.spaceId, { ...state.player, y: state.siteSpace.position.y })) {
+      showWorldFeedback('There is no standing room above this grip. Move along the ledge or drop.'); return;
+    }
+    beginWildsMantle(grip);
+    setLedgeStage('mantle');
+  };
+  const dropLedge = (forced = false) => {
+    const vertical = verticalTraversalRef.current;
+    const grip = vertical.ledge;
+    if (!grip || (grip.phase !== 'hang' && !forced)) return;
+    vertical.ledgeRelease = { x: grip.actorX - state.player.x, z: grip.actorZ - state.player.z, startY: grip.worldY };
+    delete vertical.ledge;
+    vertical.jumpVelocity = -.52;
+    jumpTravelRef.current = null;
+    setLedgeStage(null);
+  };
+  const advanceLedge = (delta: number) => {
+    const vertical = verticalTraversalRef.current;
+    let grip = vertical.ledge;
+    if (grip && !grip.pending && Math.hypot(grip.source.x - state.player.x, grip.source.z - state.player.z) > .00001) {
+      delete vertical.ledge;
+      setLedgeStage(null);
+      return;
+    }
+    if (!canUseWorldStage() || (!grip && vertical.jumpVelocity === undefined)) return;
+    const previousSource = ledgeGripSource.current;
+    if (grip && !grip.pending && (previousSource?.runtime !== siteRuntime || previousSource.navigation !== creationNavigation || previousSource.supports !== livingStructureSupports)) {
+      const edge = resolveWildsLedgeContact(ledgeInput(grip), state.siteSpace.spaceId, { ...state.player, y: state.siteSpace.position.y });
+      if (!edge || Math.hypot(edge.x - grip.edge.x, edge.y - grip.edge.y, edge.z - grip.edge.z) > .012 || Math.cos(edge.heading - grip.heading) < .9999) {
+        dropLedge(true);
+        return;
+      }
+      ledgeGripSource.current = { runtime: siteRuntime, navigation: creationNavigation, supports: livingStructureSupports };
+    }
+    if (!grip) {
+      if (foodApproach.current?.action || vertical.ledgeRelease) return;
+      const travel = jumpTravelRef.current?.input;
+      const heading = travel?.type === 'move-vector' && Math.hypot(travel.x, travel.z) > .08
+        ? Math.atan2(-travel.x, -travel.z) : playerFacingRef.current;
+      const feet = { ...state.player, y: vertical.worldY };
+      const candidate = findLedge(feet.y, heading);
+      if (!candidate) return;
+      grip = startWildsLedgeTraversal(candidate.edge, candidate.along, feet, heading);
+      if (grip.edge.vault && !resolveWildsLedgeLanding(ledgeInput(grip), state.siteSpace.spaceId, { ...state.player, y: state.siteSpace.position.y })) return;
+      vertical.ledge = grip;
+      ledgeGripSource.current = { runtime: siteRuntime, navigation: creationNavigation, supports: livingStructureSupports };
+      delete vertical.jumpVelocity;
+      jumpTravelRef.current = null;
+      handActionsRef.current.left = handActionsRef.current.right = null;
+      clearWildsEquipmentControlState(equipmentControlsRef.current);
+      setLedgeStage(grip.phase);
+      presentation.playContact({ assetId: 'climb-rock', gain: .17, pan: 0, playbackRate: 1, group: 'effects' });
+    }
+    const floor = vertical.worldY - vertical.offset;
+    if (grip.pending && Math.hypot(state.player.x - grip.landing.x, state.player.z - grip.landing.z) < .00001) {
+      resetWildsVerticalTraversalState(vertical);
+      vertical.worldY = state.siteSpace.position.y;
+      setLedgeStage(null);
+      return;
+    }
+    const finished = writeWildsLedgePose(grip, delta);
+    vertical.worldY = grip.worldY;
+    vertical.offset = grip.worldY - floor;
+    if (grip.pending && grip.elapsed > 1.35) {
+      if (grip.edge.vault) { dropLedge(true); return; }
+      grip.pending = false;
+      grip.phase = 'hang'; grip.elapsed = .115; grip.progress = 0;
+      setLedgeStage('hang');
+      return;
+    }
+    if (finished && !grip.pending) {
+      const input = ledgeInput(grip);
+      if (resolveWildsLedgeLanding(input, state.siteSpace.spaceId, { ...state.player, y: state.siteSpace.position.y })) {
+        grip.pending = true;
+        dispatch(input);
+      } else {
+        if (grip.edge.vault) { dropLedge(true); return; }
+        grip.phase = 'hang'; grip.elapsed = .115; grip.progress = 0;
+        setLedgeStage('hang');
+        showWorldFeedback('The landing is blocked. Move along the ledge or drop.');
+      }
+    }
+  };
   const hasStandingRoom = () => playerHeadroomIsClear(state.siteSpace.position, WILDS_PLAYER_BODY_HEIGHT);
+  const stopSlide = () => { slideTravel.current = null; presenceMotion.slide = 0; };
+  const slideSlope = (x: number, z: number) => {
+    const ahead = { x: state.player.x + x * .85, z: state.player.z + z * .85 };
+    return state.siteSpace.position.y - wildsSiteRuntimeGroundY(siteRuntime, state.siteSpace.spaceId, ahead.x, ahead.z, wildsTerrainElevation(ahead.x, ahead.z));
+  };
+  const advanceSlide = (delta: number) => {
+    const slide = slideTravel.current;
+    if (!slide) return;
+    const direction = slide.movement.input;
+    if (direction.type !== 'move-vector' || !canUseWorldStage() || slide.spaceId !== state.siteSpace.spaceId
+      || verticalTraversalRef.current.layer !== 'ground' || aquaticPresentation.mode !== 'land') { stopSlide(); return; }
+    const dt = Math.min(.10, delta);
+    slide.remaining -= dt;
+    const strength = Math.min(1, slide.remaining / .24);
+    if (strength <= .06 || slideSlope(direction.x, direction.z) < -.12) { stopSlide(); return; }
+    presenceMotion.slide = strength;
+    const steps = advanceWildsJumpTravel(slide.movement, dt);
+    for (let step = 0; step < steps; step++) dispatchWorldInput({ ...direction, x: direction.x * strength, z: direction.z * strength }, false, true);
+  };
   const togglePlayerStance = () => {
+    if (canUseWorldStage() && verticalTraversalRef.current.ledge) { dropLedge(); return; }
     if (!canUseWorldStage() || aerialStateRef.current.mode !== "ground" || verticalTraversalRef.current.layer !== "ground"
       || aquaticPresentation.mode === "swim" || state.battle || state.playerBreaths?.mode === "bed" || state.playerBreaths?.mode === "sleep") return;
+    if (slideTravel.current) { stopSlide(); return; }
+    const recent = lastGroundMovement.current;
+    const move = recent?.input;
+    if (!presenceMotion.crouched && recent && move?.type === 'move-vector' && move.mode === 'run' && performance.now() - recent.at < 160 && aquaticPresentation.mode === 'land') {
+      const magnitude = Math.hypot(move.x, move.z);
+      if (magnitude > .7 && slideSlope(move.x / magnitude, move.z / magnitude) > .17) {
+        slideTravel.current = { movement: { input: { ...move, x: move.x / magnitude, z: move.z / magnitude }, elapsedMs: 0 }, remaining: .64, spaceId: state.siteSpace.spaceId };
+        presenceMotion.slide = 1;
+        presentation.playContact({ assetId: 'climb-rock', gain: .13, pan: 0, playbackRate: .84, group: 'effects' });
+        return;
+      }
+    }
     if (!presenceMotion.crouched || hasStandingRoom()) setPlayerStance(!presenceMotion.crouched);
   };
   const jumpPlayer = (forFruit = false) => {
     if(!canUseWorldStage()||state.battle||state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep')return;
     if(aerialStateRef.current.mode!=='ground'||aquaticPresentation.mode==='swim'){showWorldFeedback('Land on a dry surface to jump.');return;}
     const vertical=verticalTraversalRef.current;
+    if (vertical.ledge) { if (!forFruit) pullUp(); return false; }
     if (vertical.layer === "ground" && !hasStandingRoom()) return;
     if (vertical.layer === "ground") vertical.worldY = Number.isFinite(state.siteSpace.position.y)
       ? state.siteSpace.position.y : aquaticPresentation.terrainElevation;
     const result=requestWildsJump(vertical,projectPlayerBreathState(state,readActionKaiUPulse()).energy);
     if (result.ok) {
+      stopSlide();
       if (presenceMotion.crouched) setPlayerStance(false);
       jumpTravelRef.current = forFruit ? null : captureWildsJumpTravel(lastGroundMovement.current, performance.now());
     }
@@ -3264,6 +3451,9 @@ export function PlayCampaign({
     if(intent==='cancel'){equipmentGestureGeneration.current++;clearWildsEquipmentControlState(controls);return;}
     if(intent==='release-aim'){controls.aiming=false;return;}
     if(!canUseWorldStage()||state.battle||state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep')return;
+    const vertical = verticalTraversalRef.current;
+    if (vertical.ledge) { if (intent === 'grab') pullUp(); return; }
+    if (intent === 'grab' && vertical.layer === 'ground' && findLedge(vertical.worldY + .54, playerFacingRef.current)) { jumpPlayer(); return; }
     const now=performance.now(),gestureGeneration=equipmentGestureGeneration.current;
     if(intent==='aim'){controls.aiming=true;return;}
     if(intent==='draw'){controls.drawingAt=now;return;}
@@ -3462,7 +3652,7 @@ export function PlayCampaign({
     });
   };
   const toggleAerialTraversal = (requestedKind: "flight" | "glide" = activeTraversalCapabilities.includes("flight") ? "flight" : "glide") => {
-    if (!canUseWorldStage()) return;
+    if (!canUseWorldStage() || verticalTraversalRef.current.ledge) return;
     const groundElevation = Number.isFinite(state.siteSpace?.position.y)
       ? state.siteSpace.position.y
       : aquaticPresentation.terrainElevation;
@@ -4383,6 +4573,9 @@ export function PlayCampaign({
               handActionsRef={handActionsRef}
               playerFacingRef={playerFacingRef}
               onJumpTravel={delta => {
+                advanceLedge(delta);
+                if (verticalTraversalRef.current.ledge) return;
+                advanceSlide(delta);
                 advanceFoodApproach();
                 if (verticalTraversalRef.current.jumpVelocity === undefined) {jumpTravelRef.current = null; return;}
                 const travel = jumpTravelRef.current;
@@ -4685,6 +4878,8 @@ export function PlayCampaign({
             <WildzWorldControls
               equipment={equipmentControls}
               onJump={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:()=>jumpPlayer()}
+              ledgeStage={ledgeStage}
+              ledgeNearby={ledgeNearby}
               crouched={quietStance}
               onCrouch={togglePlayerStance}
               onHandAction={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:usePlayerHand}

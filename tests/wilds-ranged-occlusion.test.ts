@@ -16,7 +16,7 @@ import {projectWildsResourceRegion} from '../src/features/play/wilds-resource-au
 import {createWildsMaterialHarvest,initialWildsHarvestedSourceState} from '../src/features/play/wilds-steward-construction';
 import {prepareCreationHandAction} from '../src/features/play/creation/hand-action';
 import {wildsTerrainElevation} from '../src/features/play/wilds-terrain-authority';
-import {admitWildsDiscoveryPhysicalNeighborhood,wildsMountainFieldValue} from '../src/features/play/wilds-discovery-sites';
+import {admitWildsDiscoveryPhysicalNeighborhood, admitWildsOriginalDiscoveryPhysicalNeighborhood,wildsMountainFieldValue} from '../src/features/play/wilds-discovery-sites';
 import {assertCreationRangedHitUnoccluded} from '../src/features/play/creation/ranged-occlusion';
 import {createWildsWorldEvent} from '../src/features/play/wilds-world-event';
 import {constructionProofDigest} from '../src/features/play/wilds-construction-project';
@@ -149,7 +149,7 @@ function historicalSceneryFixture(center:CreationPoint):WildsBuildingClearanceV1
  return {...basis,clearanceId:`wildz:clearance:${constructionProofDigest(basis).slice(7)}`};
 }
 test('actual ranged ray is blocked by a natural chute before clearance and passes after clearance',()=>{
- const physical=appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(0,0));
+ const physical=appendWildsDiscoveryVisualSolids(admitWildsOriginalDiscoveryPhysicalNeighborhood(0,0));
  const box=physical.solids.find(solid=>solid.id==='waterfall-chute:wildz.site.v1:0:0:0:7b8d5862806d8173:3')!;
  assert.ok(box);
  const start={x:box.center.x,y:box.center.y-1.25,z:box.center.z+1.5},end={...start,z:box.center.z-1.5};

@@ -146,6 +146,12 @@ export function projectWildsWaterfallChute(site: WildsDiscoverySiteProjection): 
   if (chuteCache.has(site)) return chuteCache.get(site)!;
   if (!site.waterfall) { chuteCache.set(site, null); return null; }
   const water = site.waterfall, seed = hash(`${site.key}:chute`);
+  if (site.crossing) {
+    const result = Object.freeze({ siteKey: site.key, source: water.source, pool: water.pool, flowPath: water.flowPath,
+      width: 2.22, seed, parts: Object.freeze([]), physicalSolids: Object.freeze([]) });
+    chuteCache.set(site, result);
+    return result;
+  }
   const parts: WildsMonumentPart[] = [], physicalSolids: WildsMonumentSolid[] = [];
   const sourceHeight = water.source.y - site.entrance.y;
   function rock(x: number, bottom: number, z: number, width: number, height: number, depth: number, lane: number) {

@@ -384,7 +384,7 @@ describe("Receiz Wilds rendering contract", () => {
     assert.match(explorer, /footPlant/);
     assert.match(world, /<WildsExplorer/);
     assert.match(explorer, /name="hips" position=\{\[0, 0\.72, 0\]\}/);
-    assert.match(explorer, /hips\.current\.position\.y = 0\.72 \+ footPlant \* 0\.012/);
+    assert.match(explorer, /hips\.current\.position\.y = ledgePose\?\.hipY \?\? \(0\.72 \+ footPlant \* 0\.012/);
     assert.match(explorer, /position=\{\[side \* WILDS_EXPLORER_HIP_HALF_WIDTH, -0\.06, 0\]\} ref=\{knee\}/);
     assert.match(explorer, /length=\{0\.39\} radius=\{0\.095\}/);
     assert.doesNotMatch(explorer, /"leftLeg"/);

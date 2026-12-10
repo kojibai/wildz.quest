@@ -16,7 +16,7 @@ import { overlapsCreationSolids } from './geometry';
 import type { CreationSolid } from './geometry';
 import { WILDS_RENDERED_PHYSICAL_OBSTACLES, projectWildsRenderedLivingObstacles, wildsTerrainObstaclesForTile } from '../wilds-terrain-obstacles';
 import { WILDS_TERRAIN_TILE_SIZE } from '../wilds-terrain-authority';
-import { admitWildsDiscoveryPhysicalNeighborhood } from '../wilds-discovery-sites';
+import { admitWildsOriginalDiscoveryPhysicalNeighborhood } from '../wilds-discovery-sites';
 import { composeWildsBurrowPhysical } from '../wilds-burrow';
 import { composeWildsInteriorConstruction } from '../wilds-construction-physics';
 import type { CreationDefinition } from './types';
@@ -232,7 +232,7 @@ function canonicalCreationWorldSolids(world: WildsWorldProjection, plan: Creatio
   let knownSpace = plan.spaceId === 'wildz.space.outer.v1';
   for (const key of regions) {
     const [x, z] = key.split(':').map(Number);
-    const physical = composeWildsInteriorConstruction(composeWildsBurrowPhysical(admitWildsDiscoveryPhysicalNeighborhood(x, z), world.burrows), world);
+    const physical = composeWildsInteriorConstruction(composeWildsBurrowPhysical(admitWildsOriginalDiscoveryPhysicalNeighborhood(x, z), world.burrows), world);
     knownSpace ||= physical.surfaces.some(surface => surface.spaceId === plan.spaceId);
     for (const solid of physical.solids) if (solid.spaceId === plan.spaceId && solid.kind !== 'mountain-envelope') solids.push({ id: solid.id, yaw: 0, center: solid.center, halfExtents: solid.halfExtents });
     for (const solid of physical.ceilings) if (solid.spaceId === plan.spaceId) solids.push({ id: solid.id, yaw: 0, center: solid.center, halfExtents: solid.halfExtents });

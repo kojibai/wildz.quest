@@ -26,13 +26,14 @@ import { useWildsReadability } from "@/features/play/WildsReadabilityContext";
 import { projectWildsEcologyInstance } from "@/features/play/wilds-ecology-placement";
 import { buildWildsTerrainPatchProjection, buildWildsTerrainRibbonProjection, buildWildsTerrainWaterProjection, gradeWildsTerrainMeshProjection, gradeWildsTerrainWaterProjection, wildsTerrainRelativeElevation } from "@/features/play/wilds-terrain-rendering";
 import { createWildsConstructionTerrainSelector, wildsConstructionTerrainPadsInBounds, type WildsConstructionTerrainPad } from './wilds-construction-terrain';
-import { filterWildsBuildScenery, projectWildsBuildSceneryFootprints, wildsBuildSceneryClearedAt } from './wilds-build-scenery';
+import { filterWildsBuildScenery, wildsBuildSceneryClearedAt } from './wilds-build-scenery';
 import { wildsTerrainObstaclesForTile } from "@/features/play/wilds-terrain-obstacles";
-import { createWildsResourcePlacementProjector } from "./wilds-resource-placements";
+import { createWildsResourcePlacementProjector, type WildsSolidRockPlacement } from "./wilds-resource-placements";
 import { projectWildsHarvestWorkPhase, projectWildsSourceWorkMotion, type WildsActiveWorkSource, type WildsResourceBodyProjection } from "@/features/play/wilds-work-presentation";
 import { projectWildsOverlooks, type WildsOverlookId } from "@/features/play/wilds-overlooks";
 import { WildsWorldArt } from "@/features/play/WildsWorldArt";
 import { WildsDiscoverySites } from "@/features/play/WildsDiscoverySites";
+import { WildsClimbingLandmarks } from "./WildsClimbingLandmarks";
 import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites";
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
 
@@ -42,7 +43,7 @@ const PHI = (1 + Math.sqrt(5)) / 2;
 const GOLDEN_ANGLE = Math.PI * 2 / (PHI * PHI);
 
 type Tile = WildsBiomeTile & { key: string; tileX: number; tileZ: number };
-type Placement = { x: number; z: number; scale: number; variant: number; resourceBody?: WildsResourceBodyProjection; working?: boolean; workStartedAtMs?: number; workSource?: WildsActiveWorkSource };
+type Placement = { x: number; z: number; scale: number; variant: number; solidRock?: WildsSolidRockPlacement; resourceBody?: WildsResourceBodyProjection; working?: boolean; workStartedAtMs?: number; workSource?: WildsActiveWorkSource };
 const EMPTY_TILES = Object.freeze([]) as unknown as Tile[];
 const EMPTY_PLACEMENTS = Object.freeze([]) as unknown as Placement[];
 const EMPTY_VALUES = Object.freeze([]) as readonly never[];
@@ -75,7 +76,7 @@ function useInstances(
   player: PlayState["player"],
   terrainElevation: number,
   y: number,
-  shape: (item: Placement) => [number, number, number] | { y: number; scale: [number, number, number] },
+  shape: (item: Placement) => [number, number, number] | { y: number; scale: [number, number, number]; tint?: number },
   clearRadius = 0,
   siteRuntime?: WildsSiteRuntimeProjection,
   siteSpaceId = "wildz.space.outer.v1",
@@ -101,6 +102,7 @@ function useInstances(
     const scale = new THREE.Vector3();
     const position = new THREE.Vector3();
     const euler = new THREE.Euler();
+    const color = new THREE.Color();
     items.forEach((item, index) => {
       const shaped = shape(item);
       const offsetY = Array.isArray(shaped) ? y : shaped.y;
@@ -114,12 +116,16 @@ function useInstances(
       quaternion.setFromEuler(euler.set(0, seededUnit(item.x * 73 + item.z * 137, item.variant + 17) * Math.PI * 2, 0));
       matrix.compose(position.set(...projected.position), quaternion, scale);
       mesh.current?.setMatrixAt(index, matrix);
+      if (!Array.isArray(shaped) && shaped.tint !== undefined) mesh.current?.setColorAt(index, color.setScalar(shaped.tint));
       if (motionKind) {
         (baseMatrices.current[index] ??= new THREE.Matrix4()).copy(matrix);
       }
     });
     baseMatrices.current.length = motionKind ? items.length : 0;
-    if (mesh.current) mesh.current.instanceMatrix.needsUpdate = true;
+    if (mesh.current) {
+      mesh.current.instanceMatrix.needsUpdate = true;
+      if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true;
+    }
   }, [clearRadius, items, mesh, motionKind, player, sampledGround, shape, siteRuntime, siteSpaceId, terrainElevation, y]);
   useFrame(() => {
     if (!motionKind || !mesh.current) return;
@@ -223,7 +229,7 @@ export function WildsEnvironment({
     return projected;
   }, [centerX, centerZ, missionProgress, outer, worldMastery]);
 
-  const sceneryClearance = useMemo(()=>projectWildsBuildSceneryFootprints(terrainPads.filter(pad=>pad.clearsScenery)),[terrainPads]);
+  const sceneryClearance = siteRuntime.physical.sceneryClearance ?? EMPTY_VALUES;
   const physicalObstacles = useMemo(() => outer ? filterWildsBuildScenery(tiles.flatMap((tile) => wildsTerrainObstaclesForTile(tile.tileX, tile.tileZ)),sceneryClearance) : EMPTY_VALUES, [outer, tiles,sceneryClearance]);
   const projectResourcePlacements = useMemo(createWildsResourcePlacementProjector, []);
   const { trees, rocks } = useMemo(() => projectResourcePlacements(physicalObstacles, livingWorld?.harvestedSources, kaiUPulse, activeWorkSource),
@@ -242,6 +248,7 @@ export function WildsEnvironment({
       </group>
       <group name="world-layer-mid">
         <WildsDiscoverySites lightState={monumentLightState} elevation={terrainElevation} onPortal={onSitePortal} player={player} runtime={siteRuntime} space={siteSpace} qualityTier={qualityProfile.tier} reducedMotion={qualityProfile.reducedMotion} />
+        {outer && siteRuntime.physical.climbingLandmarks?.length ? <WildsClimbingLandmarks landmarks={siteRuntime.physical.climbingLandmarks} player={player} elevation={terrainElevation} /> : null}
         {outer ? <><EcologyInstances kaiUPulse={kaiUPulse} bushes={bushes} flowers={flowers} palette={tiles[12]?.canopy} player={player} qualityProfile={qualityProfile} rocks={rocks} siteRuntime={siteRuntime} siteSpaceId={siteSpace.spaceId} terrainElevation={terrainElevation} trees={trees} />
         <FlagshipLandmarkEntrances detail={qualityProfile.tier !== "low"} livingWorld={livingWorld} player={player} terrainElevation={terrainElevation} worldMode={worldMode} />
         <LivingWorldSites player={player} terrainElevation={terrainElevation} world={livingWorld} />
@@ -630,7 +637,14 @@ function EcologyInstances({
   const upperCrownScale = useMemo(() => (item: Placement) => projectWildsTreePart(item, "upper"), []);
   const middleCrownScale = useMemo(() => (item: Placement) => projectWildsTreePart(item, "crown"), []);
   const shrubScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * 0.56, item.scale * 0.38, item.scale * 0.52], []);
-  const rockScale = useMemo(() => (item: Placement): [number, number, number] => { const body = item.resourceBody?.rock.scale ?? 1; return [item.scale * 0.32 * body, item.scale * 0.21 * body, item.scale * 0.38 * body]; }, []);
+  const rockScale = useMemo(() => (item: Placement) => {
+    const body = item.resourceBody?.rock.scale ?? 1;
+    const tint = 1 - (item.resourceBody?.rock.fracture ?? 0) * .32;
+    const scale: [number, number, number] = item.solidRock
+      ? [item.solidRock.radius, item.solidRock.height, item.solidRock.radius]
+      : [item.scale * .32 * body, .13 + item.scale * .185 * body, item.scale * .38 * body];
+    return { y: 0, scale, tint };
+  }, []);
   const flowerScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * 0.09, item.scale * 0.22, item.scale * 0.09], []);
   const grassScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * .24, item.scale * (qualityProfile.tier === "low" ? .22 : .3), item.scale * .24], [qualityProfile.tier]);
   // Instance transforms belong to a terrain tile, not each walking sample.
@@ -643,13 +657,15 @@ function EcologyInstances({
   // also keeps their work animation rooted on the same construction grade.
   const treeGround = useMemo(() => trees.map(({ x, z }) => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
     wildsTerrainRelativeElevation(x, z, instanceAnchor, { anchorElevation: 0 }))), [trees, siteRuntime, siteSpaceId, instanceAnchor]);
+  const rockGround = useMemo(() => rocks.map(({ x, z, solidRock }) => solidRock?.baseY ?? wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
+    wildsTerrainRelativeElevation(x, z, instanceAnchor, { anchorElevation: 0 }))), [rocks, siteRuntime, siteSpaceId, instanceAnchor]);
   const treeClearRadius = 13.6;
   useInstances(trunks, trees, instanceAnchor, 0, .64, treeScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
   useInstances(lowerCrowns, trees, instanceAnchor, 0, 1.65, crownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
   useInstances(upperCrowns, trees, instanceAnchor, 0, 2.16, upperCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
   useInstances(middleCrowns, trees, instanceAnchor, 0, 2.68, middleCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
   useInstances(shrubMesh, bushes, instanceAnchor, 0, 0.23, shrubScale, 1.45, siteRuntime, siteSpaceId);
-  useInstances(rockMesh, rocks, instanceAnchor, 0, 0.13, rockScale, 1.2, siteRuntime, siteSpaceId, "stone", readability.motionScale === 0);
+  useInstances(rockMesh, rocks, instanceAnchor, 0, 0, rockScale, 1.2, siteRuntime, siteSpaceId, "stone", readability.motionScale === 0, rockGround);
   useInstances(flowerMesh, flowers, instanceAnchor, 0, 0.15, flowerScale, 0, siteRuntime, siteSpaceId);
   useInstances(grassMesh, flowers, instanceAnchor, 0, .11, grassScale, .8, siteRuntime, siteSpaceId);
 

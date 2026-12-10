@@ -1,6 +1,9 @@
 import { wildsCaveExteriorSolids } from "./wilds-cave-exterior";
 import { sampleWildsTerrain } from "./wilds-terrain-authority";
 import type { WildsTraversalCapability } from "./wilds-traversal-capabilities";
+import type { WildsClimbLedge } from './wilds-ledge-traversal';
+import { isWildsWaterfallCrossing, projectWildsWaterfallCrossing } from './wilds-waterfall-crossing';
+import { projectWildsRegionClimbingLandmark, type WildsClimbingLandmark } from './wilds-climbing-landmarks';
 
 export const WILDS_DISCOVERY_SITE_VERSION = "wildz.discovery-site.v1" as const;
 export const WILDS_DISCOVERY_SITE_REGION_SIZE = 128;
@@ -48,6 +51,7 @@ export type WildsDiscoverySiteProjection = Readonly<{
   regionX: number;
   regionZ: number;
   slot: number;
+  crossing?: true;
   family: WildsDiscoverySiteFamily;
   entrance: Point3 & Readonly<{ radius: number; layer: "ground" | "water" | "air" }>;
   collisionEnvelope: Readonly<{ center: Point3; halfExtents: Point3 }>;
@@ -98,7 +102,7 @@ export type WildsSiteSurface = Readonly<{
   id: string;
   siteKey: string;
   spaceId: string;
-  kind: "terrain-overlay" | "interior-floor";
+  kind: "terrain-overlay" | "interior-floor" | "crossing-floor";
   center: Point3;
   halfExtents: Point3;
   flooded: boolean;
@@ -120,6 +124,8 @@ export type WildsMountainField = Readonly<{
 
 export type WildsDiscoveryPhysicalNeighborhood = Readonly<{
   sceneryClearance?: readonly import('./wilds-build-scenery').WildsBuildSceneryFootprint[];
+  climbLedges?: readonly WildsClimbLedge[];
+  climbingLandmarks?: readonly WildsClimbingLandmark[];
   version: "wildz.site-physical-neighborhood.v1";
   regionX: number;
   regionZ: number;
@@ -128,7 +134,10 @@ export type WildsDiscoveryPhysicalNeighborhood = Readonly<{
   solids: readonly Readonly<{ id: string; siteKey: string; spaceId: string; center: Point3; halfExtents: Point3; kind?: "mountain-envelope" }>[];
   mountainFields: readonly WildsMountainField[];
   ceilings: readonly Readonly<{ id: string; siteKey: string; spaceId: string; center: Point3; halfExtents: Point3 }>[];
-  portals: readonly Readonly<{ id: string; siteKey: string; position: Point3; fromSpaceId: "wildz.space.outer.v1"; toSpaceId: string }>[];
+  portals: readonly Readonly<{ id: string; siteKey: string; position: Point3; fromSpaceId: "wildz.space.outer.v1"; toSpaceId: string;
+    requiresSubmersion?: boolean;
+    returnPassage?: Readonly<{ position: Point3; destination: Point3; surfaceId: string }>;
+    emergencyLanding?: Point3; }>[];
   waterVolumes: readonly Readonly<{
     id: string;
     siteKey: string;
@@ -164,6 +173,8 @@ export type WildsSiteSpaceState = Readonly<{
 const regionCache = new Map<string, readonly WildsDiscoverySiteProjection[]>();
 const neighborhoodCache = new Map<string, readonly WildsDiscoverySiteProjection[]>();
 const physicalNeighborhoodCache = new Map<string, WildsDiscoveryPhysicalNeighborhood>();
+const originalPhysicalNeighborhoodCache = new Map<string, WildsDiscoveryPhysicalNeighborhood>();
+let originalFernveilSite: WildsDiscoverySiteProjection | undefined;
 type PhysicalIndex = Readonly<{
   surfaces: Map<string, Map<number, Map<number, readonly WildsSiteSurface[]>>>;
   ceilings: Map<string, Map<number, Map<number, readonly WildsDiscoveryPhysicalNeighborhood["ceilings"][number][]>>>;
@@ -344,7 +355,7 @@ function interiorFor(
   });
 }
 
-function buildSite(regionX: number, regionZ: number, slot: number): WildsDiscoverySiteProjection {
+function buildSite(regionX: number, regionZ: number, slot: number, includeTraversal = true): WildsDiscoverySiteProjection {
   const quadrantX = slot % 2;
   const quadrantZ = Math.floor(slot / 2);
   const laneX = (quadrantX === 0 ? .25 : .75) + (hashUnit(regionX, regionZ, slot, 11) - .5) * .12;
@@ -360,9 +371,15 @@ function buildSite(regionX: number, regionZ: number, slot: number): WildsDiscove
   const entranceY = layer === "air" ? terrain.elevation + 12 : terrain.elevation;
   const entrance = Object.freeze({ ...freezePoint(x, entranceY, z), radius: layer === "air" ? 4.5 : 2.2, layer });
   const mountain = mountainFor(regionX, regionZ, slot, entrance);
-  const waterfall = waterfallFor(regionX, regionZ, slot, entrance, mountain?.summitY ?? null);
+  const key = `wildz.site.v1:${regionX}:${regionZ}:${slot}:${hash64(regionX, regionZ, slot, 23).toString(16).padStart(16, "0")}`;
+  const crossing = includeTraversal && isWildsWaterfallCrossing({ regionX, regionZ, slot }) ? projectWildsWaterfallCrossing({ key, entrance }) : null;
+  const waterfall = crossing?.waterfall ?? waterfallFor(regionX, regionZ, slot, entrance, mountain?.summitY ?? null);
   const interiorAnchor = waterfall?.hiddenEntrance ?? entrance;
-  const interior = interiorFor(regionX, regionZ, slot, interiorAnchor, family, waterfall?.hiddenEntrance !== null && waterfall !== null);
+  const interior = crossing ? Object.freeze({ kind: 'cave' as const, scaleClass: 'cavern' as const, streamRadius: 18,
+    chambers: Object.freeze([Object.freeze({id: 'chamber:pool', center: crossing.lowerPortal, radius: 2.5}),
+      Object.freeze({id: 'chamber:shelf', center: crossing.caveExit, radius: 1.55})]),
+    exits: Object.freeze([crossing.lowerPortal, crossing.halfShelf]) })
+    : interiorFor(regionX, regionZ, slot, interiorAnchor, family, waterfall?.hiddenEntrance !== null && waterfall !== null);
   const ordinaryStart = freezePoint(entrance.x, entrance.y, entrance.z + (slot === 1 ? 6 : -6));
   const ordinaryEnd = freezePoint(entrance.x, entrance.y + (mountain ? 1.5 : 0), entrance.z + 5);
   const requirement: WildsDiscoveryRouteRequirement = layer === "water" ? "swim" : layer === "air" ? "glide" : mountain ? "climb" : "track";
@@ -372,23 +389,27 @@ function buildSite(regionX: number, regionZ: number, slot: number): WildsDiscove
       safe: true,
       requirements: Object.freeze([]) as readonly WildsDiscoveryRouteRequirement[],
       rewardTier: 0 as const,
-      points: Object.freeze([ordinaryStart, entrance, ordinaryEnd])
+      points: Object.freeze(crossing ? [crossing.approach, crossing.lookout] : [ordinaryStart, entrance, ordinaryEnd])
     }),
     Object.freeze({
       id: `site-route:${regionX}:${regionZ}:${slot}:ability`,
       safe: false,
       requirements: Object.freeze([requirement]),
       rewardTier: mountain?.scaleClass === "massif" ? 3 as const : 2 as const,
-      points: Object.freeze([entrance, freezePoint(entrance.x + 2, mountain?.summitY ?? entrance.y + 4, entrance.z - 3)])
-    })
+      points: Object.freeze(crossing ? crossing.ledges.filter(ledge => !ledge.vault).map(ledge => freezePoint(ledge.x, ledge.y, ledge.z))
+        : [entrance, freezePoint(entrance.x + 2, mountain?.summitY ?? entrance.y + 4, entrance.z - 3)])
+    }),
+    ...(crossing ? [Object.freeze({ id: `site-route:${regionX}:${regionZ}:${slot}:pool`, safe: false,
+      requirements: Object.freeze(['swim' as const]), rewardTier: 2 as const, points: Object.freeze([crossing.lowerPortal, crossing.halfShelf]) })] : [])
   ]);
   const extent = mountain?.scaleClass === "massif" ? 46 : mountain?.scaleClass === "mountain" ? 28 : 14;
   return Object.freeze({
     version: WILDS_DISCOVERY_SITE_VERSION,
-    key: `wildz.site.v1:${regionX}:${regionZ}:${slot}:${hash64(regionX, regionZ, slot, 23).toString(16).padStart(16, "0")}`,
+    key,
     regionX,
     regionZ,
     slot,
+    ...(crossing ? { crossing: true as const } : {}),
     family,
     entrance,
     collisionEnvelope: Object.freeze({
@@ -517,18 +538,24 @@ function interiorSpaceId(siteKey: string) {
   return `wildz.space.v1:${siteKey}:interior`;
 }
 
-function buildPhysicalNeighborhood(regionX: number, regionZ: number): WildsDiscoveryPhysicalNeighborhood {
-  const sites = admitWildsDiscoveryNeighborhood(regionX, regionZ);
+function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTraversal: boolean): WildsDiscoveryPhysicalNeighborhood {
+  const admitted = admitWildsDiscoveryNeighborhood(regionX, regionZ);
+  const sites = includeTraversal || !admitted.some(site => site.crossing) ? admitted : Object.freeze(admitted.map(site =>
+    site.crossing ? originalFernveilSite ??= buildSite(site.regionX, site.regionZ, site.slot, false) : site));
   const surfaces: WildsSiteSurface[] = [];
   const solids: Array<WildsDiscoveryPhysicalNeighborhood["solids"][number]> = [];
   const mountainFields: WildsMountainField[] = [];
   const ceilings: Array<WildsDiscoveryPhysicalNeighborhood["ceilings"][number]> = [];
   const portals: Array<WildsDiscoveryPhysicalNeighborhood["portals"][number]> = [];
+  const climbLedges: WildsClimbLedge[] = [];
+  const climbingLandmarks: WildsClimbingLandmark[] = [];
+  const sceneryClearance: NonNullable<WildsDiscoveryPhysicalNeighborhood['sceneryClearance']>[number][] = [];
   const waterVolumes: Array<WildsDiscoveryPhysicalNeighborhood["waterVolumes"][number]> = [];
   const encounterVolumes: Array<WildsDiscoveryPhysicalNeighborhood["encounterVolumes"][number]> = [];
 
   for (const site of sites) {
     const outerId = outerSpaceId();
+    const crossing = site.crossing ? projectWildsWaterfallCrossing(site) : null;
     surfaces.push(Object.freeze({
       id: `surface:${site.key}:outer`,
       siteKey: site.key,
@@ -538,7 +565,7 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number): WildsDisco
       halfExtents: freezePoint(Math.max(3, site.entrance.radius * 2), .12, Math.max(3, site.entrance.radius * 2)),
       flooded: site.entrance.layer === "water"
     }));
-    for (let routeIndex = 0; routeIndex < site.routes.length; routeIndex += 1) {
+    for (let routeIndex = 0; !crossing && routeIndex < site.routes.length; routeIndex += 1) {
       const route = site.routes[routeIndex]!;
       for (let pointIndex = 0; pointIndex < route.points.length; pointIndex += 1) {
         const point = route.points[pointIndex]!;
@@ -590,7 +617,9 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number): WildsDisco
             const passAmount = Math.min(1, Math.abs(x - site.entrance.x) / passWidth);
             const valley = site.slot === 1 ? 1 : passAmount * passAmount * (3 - 2 * passAmount);
             const shoulder = .9 + hashUnit(site.regionX, site.regionZ, site.slot, 401 + row * columns + column + (side < 0 ? 0 : 997)) * .1;
-            const profile = rounded * valley * shoulder;
+            const fernveil = crossing && side === 1 ? Math.min(1, Math.max(0,
+              Math.hypot(x - site.entrance.x - 5, z - site.entrance.z + 2) / 22 - .65) / .5) : 1;
+            const profile = rounded * valley * shoulder * fernveil;
             const topY = terrain.elevation + height * profile;
             nodes.push(Object.freeze({ x, z, baseY: quantize(terrain.elevation), topY: quantize(topY) }));
           }
@@ -619,7 +648,25 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number): WildsDisco
       }
     }
 
-    if (site.interior.kind === "cave") {
+    if (crossing) {
+      const spaceId = interiorSpaceId(site.key);
+      surfaces.push(...crossing.exterior, ...crossing.caveFloors);
+      solids.push(...crossing.solids);
+      ceilings.push(...crossing.caveCeilings);
+      climbLedges.push(...crossing.ledges);
+      sceneryClearance.push(crossing.scenery);
+      portals.push(Object.freeze({ id: `portal:${site.key}:entrance`, siteKey: site.key, fromSpaceId: outerId, toSpaceId: spaceId,
+        position: crossing.lowerPortal, requiresSubmersion: true, emergencyLanding: crossing.emergencyLanding,
+        returnPassage: Object.freeze({ position: crossing.caveExit, destination: crossing.halfShelf, surfaceId: crossing.halfwaySurfaceId }) }));
+      for (const floor of crossing.caveFloors) {
+        if (!floor.flooded) continue;
+        const waterY = crossing.poolTop - .16;
+        waterVolumes.push(Object.freeze({ id: `water:${floor.id}`, siteKey: site.key, spaceId, kind: 'flooded-interior' as const,
+          center: freezePoint(floor.center.x, (floor.center.y + waterY) / 2, floor.center.z),
+          halfExtents: freezePoint(floor.halfExtents.x, (waterY - floor.center.y) / 2, floor.halfExtents.z),
+          source: floor.center, lip: floor.center, flowPath: Object.freeze([floor.center]), pool: floor.center, current: .18 }));
+      }
+    } else if (site.interior.kind === "cave") {
       const spaceId = interiorSpaceId(site.key);
       const flooded = site.entrance.layer === "water";
       for (let chamberIndex = 0; chamberIndex < site.interior.chambers.length; chamberIndex += 1) {
@@ -731,8 +778,8 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number): WildsDisco
         siteKey: site.key,
         spaceId: outerId,
         kind: "pool" as const,
-        center: freezePoint(water.pool.x, water.pool.y + .45, water.pool.z),
-        halfExtents: freezePoint(3.5, .55, 3.5),
+        center: crossing?.poolCenter ?? freezePoint(water.pool.x, water.pool.y + .45, water.pool.z),
+        halfExtents: crossing?.poolHalfExtents ?? freezePoint(3.5, .55, 3.5),
         source: water.source,
         lip: water.lip,
         flowPath: water.flowPath,
@@ -742,11 +789,24 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number): WildsDisco
     }
   }
 
+  for (const owner of includeTraversal ? sites.filter(site => site.slot === 0) : []) {
+    const ownedSites = sites.filter(site => site.regionX === owner.regionX && site.regionZ === owner.regionZ);
+    const landmark = projectWildsRegionClimbingLandmark(owner.regionX, owner.regionZ, WILDS_DISCOVERY_SITE_REGION_SIZE, ownedSites);
+    if (!landmark) continue;
+    climbingLandmarks.push(landmark);
+    surfaces.push(...landmark.surfaces);
+    solids.push(...landmark.solids);
+    climbLedges.push(...landmark.ledges);
+    sceneryClearance.push(landmark.scenery);
+  }
   physicalNeighborhoodsBuilt += 1;
   const physical = Object.freeze({
     version: "wildz.site-physical-neighborhood.v1" as const,
     regionX,
     regionZ,
+    ...(climbLedges.length ? { climbLedges: Object.freeze(climbLedges) } : {}),
+    ...(sceneryClearance.length ? { sceneryClearance: Object.freeze(sceneryClearance) } : {}),
+    ...(climbingLandmarks.length ? { climbingLandmarks: Object.freeze(climbingLandmarks) } : {}),
     sites,
     surfaces: Object.freeze(surfaces),
     solids: Object.freeze(solids),
@@ -761,14 +821,23 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number): WildsDisco
 }
 
 export function admitWildsDiscoveryPhysicalNeighborhood(regionX: number, regionZ: number) {
+  return readPhysicalNeighborhood(regionX, regionZ, physicalNeighborhoodCache, true);
+}
+
+/** The immutable v1 landscape referenced by sealed creation and clearance rules. */
+export function admitWildsOriginalDiscoveryPhysicalNeighborhood(regionX: number, regionZ: number) {
+  return readPhysicalNeighborhood(regionX, regionZ, originalPhysicalNeighborhoodCache, false);
+}
+
+function readPhysicalNeighborhood(regionX: number, regionZ: number, cache: typeof physicalNeighborhoodCache, includeTraversal: boolean) {
   assertedRegion(regionX, "region_x");
   assertedRegion(regionZ, "region_z");
   const key = `${regionX}:${regionZ}`;
-  const cached = physicalNeighborhoodCache.get(key);
+  const cached = cache.get(key);
   if (cached) return cached;
-  const projection = buildPhysicalNeighborhood(regionX, regionZ);
-  physicalNeighborhoodCache.set(key, projection);
-  trimCache(physicalNeighborhoodCache, MAX_NEIGHBORHOOD_CACHE_SIZE);
+  const projection = buildPhysicalNeighborhood(regionX, regionZ, includeTraversal);
+  cache.set(key, projection);
+  trimCache(cache, MAX_NEIGHBORHOOD_CACHE_SIZE);
   return projection;
 }
 
@@ -863,6 +932,11 @@ export function normalizeWildsSiteSpaceState(value: unknown, legacyPosition: Poi
   if (candidate.spaceId === outerSpaceId()) {
     const region = wildsDiscoverySiteRegionForPosition({ x: restoredX, z: restoredZ });
     const physical = admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z);
+    const supports = indexedValues(physicalIndexes.get(physical)!.surfaces, outerSpaceId(), restoredX, restoredZ) ?? EMPTY_INDEX_VALUES;
+    const crossingSupport = supports.find(surface => surface.kind === 'crossing-floor' && surface.id === candidate.surfaceId
+      && Math.abs(restoredX - surface.center.x) <= surface.halfExtents.x && Math.abs(restoredZ - surface.center.z) <= surface.halfExtents.z
+      && Math.abs(restoredY - surface.center.y) <= .002);
+    if (crossingSupport) return Object.freeze({ ...legacyOuterSpace(freezePoint(restoredX, crossingSupport.center.y, restoredZ)), surfaceId: crossingSupport.id });
     let selected: WildsMountainField | null = null;
     let selectedTop = Number.NEGATIVE_INFINITY;
     for (const field of physical.mountainFields) {

@@ -13,7 +13,7 @@ import * as resourcePlacements from '../src/features/play/wilds-resource-placeme
 import * as terrainObstacles from '../src/features/play/wilds-terrain-obstacles';
 import * as terrain from '../src/features/play/wilds-terrain-authority';
 import * as runtime from '../src/features/play/wilds-site-runtime';
-import { admitWildsDiscoveryPhysicalNeighborhood } from '../src/features/play/wilds-discovery-sites';
+import { admitWildsDiscoveryPhysicalNeighborhood, admitWildsOriginalDiscoveryPhysicalNeighborhood } from '../src/features/play/wilds-discovery-sites';
 import { mountFrameComponent } from './support/frame-component-harness';
 import { createWildsMovingInstancesRuntime, writeWildsMovingInstances } from '../src/features/play/wilds-moving-instances';
 
@@ -48,7 +48,7 @@ test('grove pollinators stay above their rotating mountain path and reset when t
 });
 
 test('hunt impact remains at the mountain animal instead of its old base-land coordinate',()=>{
-  const physical=admitWildsDiscoveryPhysicalNeighborhood(0,0),position={x:40,y:0,z:40};
+  const physical=admitWildsOriginalDiscoveryPhysicalNeighborhood(0,0),position={x:40,y:0,z:40};
   const field={id:'mountain:hunt',siteKey:'hunt',spaceId:'wildz.space.outer.v1' as const,
     center:{x:40,y:5,z:40},halfExtents:{x:2,y:5,z:2},columns:2,rows:2,
     nodes:[[-2,-2],[2,-2],[-2,2],[2,2]].map(([x,z])=>({x:40+x!,z:40+z!,baseY:0,topY:10}))};

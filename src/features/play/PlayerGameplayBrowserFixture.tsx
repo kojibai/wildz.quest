@@ -9,7 +9,8 @@ import { applyWildsInput, createOwnerBoundInitialPlayState, type PlayState } fro
 import { observeWildsKaiUPulse } from "./wilds-kai-runtime";
 import { PlayCampaign } from "./PlayCampaign";
 import { generateWildzCharacter } from "../identity/wildz-genesis";
-import { admitWildsDiscoveryPhysicalNeighborhood } from "./wilds-discovery-sites";
+import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySitesForRegion } from "./wilds-discovery-sites";
+import { projectWildsWaterfallCrossing } from './wilds-waterfall-crossing';
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from "./wilds-site-runtime";
 import { createWildsPlayerVault } from "./wilds-player-vault";
 import { sealCollectedCard } from "./portable-card";
@@ -45,7 +46,7 @@ async function admitFixtureUpload(owner: string, card: ReturnType<typeof sealCol
 
 /** Exercises the production canvas, input, rest and overlay path without a live identity. */
 export default function PlayerGameplayBrowserFixture() {
-  const [fixture, setFixture] = useState<(ReturnType<typeof createPlacementFixture> & { battle: boolean; building: boolean; shore: boolean; shelter: "inside" | "outside" | null; start?: { x: number; z: number }; crewCustody?: WildzCrewCustody }) | null>(null);
+  const [fixture, setFixture] = useState<(ReturnType<typeof createPlacementFixture> & { battle: boolean; building: boolean; shore: boolean; waterfall: boolean; builtLedge: boolean; shelter: "inside" | "outside" | null; start?: { x: number; z: number }; crewCustody?: WildzCrewCustody }) | null>(null);
   const [fixtureError, setFixtureError] = useState("");
   const [sleeping, setSleeping] = useState(false);
   const [movementMode, setMovementMode] = useState<"walk" | "run">("walk");
@@ -57,37 +58,60 @@ export default function PlayerGameplayBrowserFixture() {
     const params = new URLSearchParams(location.search);
     const route = params.get('route');
     const swim = route === 'swim';
+    const waterfall = route === 'waterfall';
+    const builtLedge = route === 'built-ledge';
+    const regionalLedge = route === 'regional-ledge'
+      ? admitWildsDiscoveryPhysicalNeighborhood(3, 2).climbingLandmarks?.find(value => value.id === 'wildz.climbing-landmark.v1:3:2')?.ledges[1]
+      : undefined;
+    const crossing = waterfall ? projectWildsWaterfallCrossing(wildsDiscoverySitesForRegion(0, 0)[0]!) : null;
+    const checkpoint = params.get('checkpoint');
+    const firstLedge = crossing?.ledges[0];
+    const vault = crossing?.ledges.find(ledge=>ledge.vault);
+    const waterfallStart = crossing && firstLedge && vault
+      ? checkpoint === 'trail' ? crossing.approach : checkpoint === 'pool' ? crossing.lowerPortal
+        : checkpoint === 'lookout' ? crossing.lookout : checkpoint === 'vault' ? { x: vault.x + .75, z: vault.z }
+          : checkpoint === 'slide' ? { x: 531.45, z: 541.80 }
+          : { x: firstLedge.x + .57, z: firstLedge.z }
+      : undefined;
     const prey = route === 'hunt' ? projectWildsWildAnimals({ player: { x: 4995, z: 4999 }, radius: 25, kaiUPulse: observeWildsKaiUPulse() })[0] : undefined;
-    const start = swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
+    const regionalStart = regionalLedge ? { x: regionalLedge.x + Math.sin(regionalLedge.heading) * .56, z: regionalLedge.z + Math.cos(regionalLedge.heading) * .56 } : undefined;
+    const start = waterfallStart ?? regionalStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
+      : route === 'vault-rock' ? { x: 182.230797, z: 209.294679 }
+      : builtLedge ? { x: 5000, z: 5001.90 }
       : route === 'orchard' ? { x: 4995.5, z: 4999.35 }
       : route === 'berries' ? { x: 4996.85, z: 4998.05 }
-      : prey ? { x: prey.position.x, z: prey.position.z + 1.85 } : undefined;
+      : prey ? { x: prey.position.x, z: prey.position.z + 1.85 } : undefined);
     const quarry = params.get("companion") === "quarry";
+    const capability = params.get('companion');
+    const crossingCompanion = capability === 'flight' ? 'voltray-1' : capability === 'climb' ? 'coralbeak-1' : capability === 'swim' || checkpoint === 'pool' ? 'ledgerfox-1' : 'mintcub-1';
     const imported = params.get("route") === "imported-building";
     const building = imported || params.get("route") === "building";
     const shelter: "inside" | "outside" | null = params.get("route") === "shelter" ? params.has("inside") ? "inside" : "outside" : null;
-    const current = createPlacementFixture(shelter
-      ? {ownerId: "player_shelter_fixture", storageKey: "wildz:test-fixture:player-shelter:v3",
+    const current = createPlacementFixture(shelter || builtLedge
+      ? {ownerId: builtLedge ? 'player_built_ledge_fixture' : 'player_shelter_fixture',
+        storageKey: builtLedge ? 'wildz:test-fixture:built-ledge:v1' : 'wildz:test-fixture:player-shelter:v3',
         anchor: { x: 5000, y: sampleWildsBuildGround(5000, 5000).elevation, z: 5000 }}
       : swim ? { ownerId: 'player_swim_fixture', storageKey: 'wildz:test-fixture:swim:v1', formId: quarry ? 'titanseal-1' : 'ledgerfox-1' }
+      : waterfall ? { ownerId: 'player_fernveil_fixture', storageKey: 'wildz:test-fixture:fernveil:v1', formId: crossingCompanion }
       : quarry
       ? {ownerId: "player_quarry_fixture", storageKey: "wildz:test-fixture:quarry:v1", formId: "titanseal-1"}
       : building ? {ownerId: imported ? "imported_build_fixture" : "player_building_fixture", storageKey: imported ? "wildz:test-fixture:imported-build:v1" : "wildz:test-fixture:player-building:v1", buildingMaterials: true, ...(imported ? {captureOwnerId:"fixture_capture_keeper"} : {})}
       : {ownerId: "player_gameplay_fixture", storageKey: "wildz:test-fixture:player-gameplay:v1"});
     let cancelled = false;
-    const ready = { ...current, battle: params.get("encounter") === "battle", building, shore: route === "shore", shelter, start };
+    const ready = { ...current, battle: params.get("encounter") === "battle", building, shore: route === "shore", waterfall, builtLedge, shelter, start };
     if (imported) void admitFixtureUpload(current.owner, current.card).then(crewCustody => {
       if (!cancelled) setFixture({...ready, crewCustody});
     }).catch(error => { if (!cancelled) setFixtureError(String(error)); });
-    else if (!shelter) setFixture(ready);
+    else if (!shelter && !builtLedge) setFixture(ready);
     else void (async () => {
       if (!await current.controller.restore()) {
         const node = current.definition.nodes[0]!;
         const definition = createCreationDefinition({ schema: current.definition.schema, grammarVersion: 1,
-          creatorId: current.owner, seed: "fixture-low-shelter", assets: [], nodes: [{
-            ...node, id: "low-shelter", parentId: null, supports: [], attachments: [], behaviors: [],
+          creatorId: current.owner, seed: builtLedge ? 'fixture-climbing-deck' : 'fixture-low-shelter', assets: [], nodes: [{
+            ...node, id: builtLedge ? 'climbing-deck' : 'low-shelter', parentId: null, supports: [], attachments: [], behaviors: [],
             material: "timber", pose: { position: { x: 0, y: 0, z: 0 }, yaw: 0 },
-            shape: { kind: "shell", width: 3, depth: 3, height: 1.65, thickness: .13, doorway: { width: 1.8, height: 1.45 } }
+            shape: builtLedge ? { kind: 'box', width: 2.6, depth: 2.6, height: 1.84 }
+              : { kind: 'shell', width: 3, depth: 3, height: 1.65, thickness: .13, doorway: { width: 1.8, height: 1.45 } }
           }] });
         const compiled = compileCreation(definition, groundCreationCompileContext(definition, current.context));
         if (compiled.status !== "ready") throw Error(compiled.blockers.map(blocker => blocker.message).join(" "));
@@ -105,8 +129,11 @@ export default function PlayerGameplayBrowserFixture() {
     const runtime = prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(Math.floor(player.x / 128), Math.floor(player.z / 128)));
     const y = fixture.shelter === "inside" ? fixture.context.pose.position.y + .13 : projectWildsAquaticPresentationAtPosition({ ...player, airborne: false, canSwim: false,
       groundElevation: wildsSiteRuntimeGroundY(runtime, base.siteSpace.spaceId, player.x, player.z, Number.NaN) }).terrainElevation;
-    const state = {...base, inventory: [fixture.card], discoveredCardIds: [fixture.card.manifest.familyId], selectedAssetId: fixture.card.id, selectedCardId: fixture.card.manifest.familyId,
-      adventureConditions: fixture.conditions, player, siteSpace: {...base.siteSpace, position: {...player, y}}};
+    const reserves = fixture.waterfall ? ['ledgerfox-1','voltray-1','coralbeak-1'].filter(formId=>formId!==fixture.card.manifest.formId).map(formId=>sealCollectedCard({
+      formId, ownerReceizId: fixture.owner, encounterId: `fixture:fernveil:${formId}`, capturedAt: '2026-10-09T00:00:00.000Z'
+    })) : [];
+    const state = {...base, inventory: [fixture.card,...reserves], discoveredCardIds: [fixture.card,...reserves].map(card=>card.manifest.familyId), selectedAssetId: fixture.card.id, selectedCardId: fixture.card.manifest.familyId,
+      adventureConditions: { ...fixture.conditions, ...Object.fromEntries(reserves.map(card=>[card.id,emptyAdventureCondition(card.id)])) }, player, siteSpace: {...base.siteSpace, position: {...player, y}}};
     if (fixture.battle) {
       const reserves = ["voltray-1", "ledgerfox-1"].map(formId => sealCollectedCard({
         formId, ownerReceizId: fixture.owner, encounterId: `fixture:battle-reserve:${formId}`, capturedAt: "2026-10-09T00:00:00.000Z"
@@ -135,7 +162,8 @@ export default function PlayerGameplayBrowserFixture() {
       <output data-testid="gameplay-state" style={{fontSize: 7, maxWidth: 140, maxHeight: 24, overflow: "hidden", pointerEvents: "none"}}>{JSON.stringify({player: observed?.player ?? initial.player, mode: observed?.playerBreaths?.mode ?? initial.playerBreaths?.mode,
         event: observed?.lastEvent, cardXp: observed?.cardXp, progress: observed?.companionProgress[fixture.card.manifest.familyId], beans: observed?.beans,
         ...(fixture.start ? { food: Object.keys(observed?.playerNourishment?.items ?? {}).length } : {}),
-        ...(fixture.shelter ? { head: Object.values(fixture.queue.current().creations ?? {})[0]?.instance.head, floor: (observed ?? initial).siteSpace.position.y } : {})})}</output>
+        ...(fixture.waterfall ? { siteSpace: (observed ?? initial).siteSpace } : {}),
+        ...(fixture.shelter || fixture.builtLedge ? { head: Object.values(fixture.queue.current().creations ?? {})[0]?.instance.head, floor: (observed ?? initial).siteSpace.position.y } : {})})}</output>
       {fixture.crewCustody && <output hidden data-testid="imported-creation-state">{JSON.stringify(Object.values(observed?.ownedWorldAdditions.creations ?? {}).map(({instance,command}) => ({
         id:instance.instanceId,head:instance.head,pose:instance.pose,plan:command.planDigest,worker:command.workerSources[0]?.card.manifest.ownerReceizId,materials:instance.embeddedResources
       })))}</output>}

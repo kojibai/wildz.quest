@@ -59,6 +59,8 @@ export function WildzWorldControls({
   materialCounts = { hay: 0, timber: 0, stone: 0 },
   nourishment,
   onJump,
+  ledgeStage,
+  ledgeNearby = false,
   crouched,
   onCrouch,
   onHandAction,
@@ -104,6 +106,8 @@ export function WildzWorldControls({
   nourishment?: WildsNourishmentPillProps;
   equipment?:WildsEquipmentControls;
   onJump?: () => void;
+  ledgeStage?: 'hang' | 'mantle' | null;
+  ledgeNearby?: boolean;
   crouched?: boolean;
   onCrouch?: () => void;
   onHandAction?: (hand: WildsPlayerHand, intent: WildsPlayerHandIntent) => void;
@@ -288,7 +292,7 @@ export function WildzWorldControls({
       : aquaticPresentation?.mode === "wade"
         ? "Shallow water · wading"
         : null;
-  const traversalStatus = projectWildsTraversalStatus({
+  const traversalStatus = ledgeStage === 'hang' ? 'Ledge held · Jump to pull up' : ledgeStage === 'mantle' ? 'Pulling up' : projectWildsTraversalStatus({
     aerialMode,
     aquaticMode: aquaticPresentation?.mode ?? "land",
     aquaticStatus,
@@ -301,7 +305,7 @@ export function WildzWorldControls({
     && verticalReadout.value < WILDS_POWERED_FLIGHT_CRUISE_CLEARANCE - .05
       ? Math.max(0, Math.min(100, Math.round(verticalReadout.value / WILDS_POWERED_FLIGHT_CRUISE_CLEARANCE * 100)))
       : null;
-  const verticalStatus = verticalReadout.layer === "air"
+  const verticalStatus = ledgeStage === 'hang' ? 'Move sideways to shimmy · Crouch to drop' : ledgeStage ? null : verticalReadout.layer === "air"
     ? flightObstruction
       ? `${verticalReadout.value.toFixed(1)} m altitude · ${flightObstruction.label} · ${flightObstruction.guidance}`
       : clearAirClimb !== null
@@ -311,7 +315,7 @@ export function WildzWorldControls({
       : `${verticalReadout.value.toFixed(1)} m altitude · open sky to ${verticalReadout.safeMax.toFixed(1)} m`
     : verticalReadout.layer === "water" && aquaticPresentation
       ? `${verticalReadout.value.toFixed(1)} m deep · safe ${(aquaticPresentation.waterDepth - verticalReadout.safeMax).toFixed(1)}–${(aquaticPresentation.waterDepth - verticalReadout.safeMin).toFixed(1)} m`
-      : null;
+      : ledgeNearby && aquaticPresentation?.mode !== 'swim' ? 'Jump toward the ledge to catch it' : null;
 
   useEffect(() => {
     if (requestedCommand && exclusiveOwner !== "none" && exclusiveOwner !== "command") requestHandled();
@@ -385,7 +389,7 @@ export function WildzWorldControls({
       </div>
 
       <div aria-hidden={movementHomeBlocked} className="wildz-construction-home wildz-quick-utilities" inert={movementHomeBlocked ? true : undefined}>
-          {equipment?.mode==='bow'||equipment?.mode==='rifle'?<div className="wildz-equipment-reticle" aria-hidden="true"><span/></div>:null}<WildsPlayerActionPad equipment={equipment} enabled={worldHomesEnabled} cancelSignal={gestureCancelSignal} onJump={onJump} onHandAction={onHandAction} crouched={crouched} onCrouch={onCrouch} />
+          {!ledgeStage && (equipment?.mode==='bow'||equipment?.mode==='rifle')?<div className="wildz-equipment-reticle" aria-hidden="true"><span/></div>:null}<WildsPlayerActionPad equipment={equipment} enabled={worldHomesEnabled} cancelSignal={gestureCancelSignal} onJump={onJump} onHandAction={onHandAction} crouched={crouched} onCrouch={onCrouch} ledgeStage={ledgeStage} />
           <button
             aria-label={`${onOpenCreation ? "Create with creatures" : "Open Living Construction"}. Satchel has ${materialCounts.hay} hay, ${materialCounts.timber} timber, and ${materialCounts.stone} stone`}
             className="wildz-construction-control"

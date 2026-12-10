@@ -11,6 +11,19 @@ function insert<T extends CreationSolid|CreationSurface>(map:Map<string,Entry<T>
 export function prepareCreationNavigation(projections:readonly CreationPhysicalProjection[]):CreationNavigation{const instances=new Map<string,string>(),spaces=new Map<string,SpaceIndex>();for(const p of projections){const previous=instances.get(p.instanceId);if(previous){if(previous!==p.head)throw Error('creation_projection_head_conflict');continue;}instances.set(p.instanceId,p.head);const index=spaces.get(p.spaceId)||{solids:new Map(),surfaces:new Map()};p.solids.forEach(value=>insert(index.solids,{instanceId:p.instanceId,value}));p.walkable.forEach(value=>insert(index.surfaces,{instanceId:p.instanceId,value}));spaces.set(p.spaceId,index);}return {instanceCount:instances.size,spaces};}
 function local(v:CreationSolid|CreationSurface,p:CreationPoint){const x=p.x-v.center.x,z=p.z-v.center.z,c=Math.cos(v.yaw),s=Math.sin(v.yaw);return {x:x*c-z*s,z:x*s+z*c};}
 function floor(index:SpaceIndex,p:CreationPoint,baseY:number,radius:number){let y=baseY;for(const {value:s} of index.surfaces.get(key(p.x,p.z))||[]){const q=local(s,p);if(Math.abs(q.x)<=s.halfExtents.x+radius&&Math.abs(q.z)<=s.halfExtents.z+radius&&s.center.y<=p.y+STEP&&s.center.y>=baseY)y=Math.max(y,s.center.y);}return y;}
+
+export function creationClimbSurfacesNear(runtime: CreationNavigation, spaceId: string, point: CreationPoint) {
+  const nearby = new Map<string, Entry<CreationSurface>>();
+  const index = runtime.spaces.get(spaceId);
+  if (index) {
+    for (let x = Math.floor((point.x - 1) / CELL); x <= Math.floor((point.x + 1) / CELL); x++) {
+      for (let z = Math.floor((point.z - 1) / CELL); z <= Math.floor((point.z + 1) / CELL); z++) {
+        for (const entry of index.surfaces.get(`${x}:${z}`) ?? []) nearby.set(`${entry.instanceId}:${entry.value.id}`, entry);
+      }
+    }
+  }
+  return nearby;
+}
 /** Prepared, space-local supports inform terrain traversal before collision.
  * A floor above the reachable step band cannot grant support from underneath. */
 export function creationFloorSupportAt(runtime:CreationNavigation,spaceId:string,p:CreationPoint,inset=0){

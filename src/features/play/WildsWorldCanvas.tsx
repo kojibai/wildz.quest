@@ -117,6 +117,7 @@ import type { WildsTraversalCapability } from "@/features/play/wilds-traversal-c
 import type { WildsOverlookId } from "@/features/play/wilds-overlooks";
 import { isUnderwaterCameraSubmerged, writeUnderwaterCameraTarget, type MutableUnderwaterCameraProjection } from "@/features/play/wilds-underwater-camera";
 import {
+  wildsLedgeReleaseBlend,
   writeWildsVerticalTraversalStep,
   type WildsVerticalTraversalIntent,
   type WildsVerticalTraversalState,
@@ -738,7 +739,7 @@ function WildsScene({
             : null
         ))}
       </WorldFrame>
-      <AerialPlayerFrame running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} suspended={suspended} onJumpTravel={onJumpTravel} creationNavigation={creationNavigation} kaiUPulse={kaiMoment.uPulse} aquaticPresentation={aquaticPresentation} capabilities={aerialCapabilities} flightEndurancePotential={flightEndurancePotential} horizontalAllowedRef={horizontalAllowedRef} liftPotential={liftPotential} livingPhysicalObstacles={livingPhysicalObstacles} pressurePotential={pressurePotential} swimStamina={state.energy} onEnergyChange={onAerialEnergyChange} onModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} player={state.player} runtime={aerialStateRef} terrainObstacleNeighborhood={terrainObstacleNeighborhood} verticalIntentRef={verticalIntentRef} verticalTraversalRef={verticalTraversalRef} siteRuntime={siteRuntime} siteSpace={siteSpace} landingContactRef={landingContactRef}>
+      <AerialPlayerFrame sceneFloorY={activeFloorY} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} suspended={suspended} onJumpTravel={onJumpTravel} creationNavigation={creationNavigation} kaiUPulse={kaiMoment.uPulse} aquaticPresentation={aquaticPresentation} capabilities={aerialCapabilities} flightEndurancePotential={flightEndurancePotential} horizontalAllowedRef={horizontalAllowedRef} liftPotential={liftPotential} livingPhysicalObstacles={livingPhysicalObstacles} pressurePotential={pressurePotential} swimStamina={state.energy} onEnergyChange={onAerialEnergyChange} onModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} player={state.player} runtime={aerialStateRef} terrainObstacleNeighborhood={terrainObstacleNeighborhood} verticalIntentRef={verticalIntentRef} verticalTraversalRef={verticalTraversalRef} siteRuntime={siteRuntime} siteSpace={siteSpace} landingContactRef={landingContactRef}>
         <group userData={{wildsLocalPlayer: true}} onClick={(event) => {
             if (!playerTapEnabled || event.delta > 5) return;
             event.stopPropagation();
@@ -783,7 +784,8 @@ function WildsScene({
   );
 }
 
-function AerialPlayerFrame({ running, presenceMotion, contactSurfaceAt, onPresenceSound, suspended, creationNavigation, kaiUPulse, aquaticPresentation, capabilities, children, onJumpTravel, flightEndurancePotential, horizontalAllowedRef, liftPotential, livingPhysicalObstacles, pressurePotential, swimStamina, onEnergyChange, onModeChange, onLandingRequired, onVerticalReadoutChange, player, runtime, terrainObstacleNeighborhood, verticalIntentRef, verticalTraversalRef, siteRuntime, siteSpace, landingContactRef }: {
+function AerialPlayerFrame({ sceneFloorY, running, presenceMotion, contactSurfaceAt, onPresenceSound, suspended, creationNavigation, kaiUPulse, aquaticPresentation, capabilities, children, onJumpTravel, flightEndurancePotential, horizontalAllowedRef, liftPotential, livingPhysicalObstacles, pressurePotential, swimStamina, onEnergyChange, onModeChange, onLandingRequired, onVerticalReadoutChange, player, runtime, terrainObstacleNeighborhood, verticalIntentRef, verticalTraversalRef, siteRuntime, siteSpace, landingContactRef }: {
+  sceneFloorY?: number;
   running: boolean;
   suspended: boolean;
   presenceMotion?: WildsPresenceMotion;
@@ -890,7 +892,8 @@ function AerialPlayerFrame({ running, presenceMotion, contactSurfaceAt, onPresen
 
     const activeGroundElevation = typeof siteCollision.floorY === "number" && Number.isFinite(siteCollision.floorY) ? siteCollision.floorY : groundElevation;
     const activeWaterSurfaceY = typeof siteCollision.waterSurfaceY === "number" && Number.isFinite(siteCollision.waterSurfaceY) ? siteCollision.waterSurfaceY : aquaticPresentation.waterSurfaceY;
-    const siteFlooded = siteCollision.flooded && activeGroundElevation <= activeWaterSurfaceY + .05;
+    const siteFlooded = siteCollision.flooded && activeGroundElevation <= activeWaterSurfaceY + .05
+      && (siteInterior || activeWaterSurfaceY - activeGroundElevation > 1.35);
     const aerialInput = runtimeStep.current;
     aerialInput.weatherLoad = 0;
     if (!siteInterior && runtime.current.mode !== "ground") {
@@ -998,9 +1001,13 @@ function AerialPlayerFrame({ running, presenceMotion, contactSurfaceAt, onPresen
       onVerticalReadoutChange(layer, readoutValue, currentVertical.safeMin, currentVertical.safeMax, blockerId);
     }
     if (group.current) {
-      const actorLocalY = layer === "ground" ? 0 : currentVertical.offset;
+      const ledge = currentVertical.ledge;
+      const release = currentVertical.ledgeRelease;
+      const releaseBlend = wildsLedgeReleaseBlend(currentVertical);
+      const actorLocalY = ledge ? ledge.worldY - (sceneFloorY ?? activeGroundElevation) : layer === "ground" ? 0 : currentVertical.offset;
       // Display the same height used by collision and the camera this frame.
-      group.current.position.y = actorLocalY;
+      group.current.position.set(ledge ? ledge.actorX - player.x : (release?.x ?? 0) * releaseBlend,
+        actorLocalY, ledge ? ledge.actorZ - player.z : (release?.z ?? 0) * releaseBlend);
     }
   }, -2);
   return <group ref={group}>{children}</group>;
@@ -1747,6 +1754,22 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
   const siteAquaticRef = useRef({ mode: "swim" as const, terrainElevation: 0, waterSurfaceY: 0, waterDepth: 0, actorLocalY: 0, actorWorldY: 0, cameraSubmersionAllowed: true, scubaVisible: true });
   const siteDryRef = useRef({ mode: "land" as const, terrainElevation: 0, waterSurfaceY: 0, waterDepth: 0, actorLocalY: 0, actorWorldY: 0, cameraSubmersionAllowed: false, scubaVisible: false });
   const flightControls = useRef(createWildsFlightCameraControlState());
+  const cameraSpace = useRef(siteSpace.spaceId);
+  useLayoutEffect(() => {
+    const previous = cameraSpace.current;
+    cameraSpace.current = siteSpace.spaceId;
+    const orbit = controls.current;
+    if (!orbit || firstPersonActive.current || previous === siteSpace.spaceId || siteSpace.spaceId !== 'wildz.space.outer.v1') return;
+    const exit = siteRuntime.physical.portals.find(portal => portal.toSpaceId === previous)?.returnPassage;
+    if (!exit || exit.surfaceId !== siteSpace.surfaceId) return;
+    // The cave orbit faces its back wall on exit. Give the revealed shelf its
+    // open west view, then resume normal player-controlled orbit immediately.
+    swimCamera.current.mix = 0;
+    orbit.maxDistance = 12.5;
+    orbit.target.set(0, .9, 0);
+    desiredCamera.position.set(-5, 3, 0);
+    orbit.update();
+  }, [desiredCamera, siteRuntime, siteSpace.spaceId, siteSpace.surfaceId]);
   useEffect(() => {
     const orbit = controls.current;
     if (!orbit) return;
@@ -1768,7 +1791,7 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
   useFrame((_, delta) => {
     const orbit = controls.current;
     if (orbit && vistaHeading === null) {
-      const controlState = writeWildsFlightCameraControlState(flightControls.current, verticalTraversalRef.current.layer === "air", delta);
+      const controlState = writeWildsFlightCameraControlState(flightControls.current, verticalTraversalRef.current.layer === "air" && !verticalTraversalRef.current.ledge, delta);
       orbit.dampingFactor = controlState.dampingFactor;
       orbit.maxDistance = siteSpace.spaceId === "wildz.space.outer.v1" ? controlState.maxDistance : 4;
       orbit.minDistance = firstPersonActive.current ? WILDS_FIRST_PERSON_DISTANCE : siteSpace.spaceId === "wildz.space.outer.v1" && verticalTraversalRef.current.layer === "air" ? controlState.minDistance : .45;
@@ -1787,7 +1810,7 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
       const surfaceTargetY = firstPersonActive.current ? orbit.target.y : (aiming?1.25:.9) + clearance;
       const projection = cameraProjection.current;
       let activeAquatic = aquaticPresentation;
-      if (wildsSiteRuntimeCameraIsFlooded(siteCamera)) {
+      if (wildsSiteRuntimeCameraIsFlooded(siteCamera) && siteWorldY <= siteCamera.waterSurfaceY + .05) {
           const siteAquatic = siteAquaticRef.current;
           siteAquatic.terrainElevation = siteCamera.floorY;
           siteAquatic.waterSurfaceY = siteCamera.waterSurfaceY;
@@ -1848,6 +1871,15 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
       camera.position.copy(desiredCamera.position);
       const aiming=Boolean(equipmentControlsRef?.current.aiming||equipmentControlsRef?.current.drawingAt!==null&&equipmentControlsRef?.current.drawingAt!==undefined);
       writeWildsEquipmentCameraOffset(camera.position,orbit.target,cameraLookTarget,aiming,firstPersonActive.current);
+      const vertical = verticalTraversalRef.current;
+      const { ledge, ledgeRelease: release } = vertical;
+      if (ledge || release) {
+        const blend = wildsLedgeReleaseBlend(vertical);
+        const x = ledge ? ledge.actorX - player.x : (release?.x ?? 0) * blend;
+        const z = ledge ? ledge.actorZ - player.z : (release?.z ?? 0) * blend;
+        camera.position.x += x; cameraLookTarget.x += x;
+        camera.position.z += z; cameraLookTarget.z += z;
+      }
       const swim = swimCamera.current;
       if (swim.mix > .001 && !firstPersonActive.current) {
         // Preserve the saved orbit controls, keeping the rendered swim orbit

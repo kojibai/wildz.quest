@@ -9,6 +9,7 @@ import { projectWildsExplorerAnatomy } from '../src/features/play/wilds-explorer
 import { createWildsExplorerChestMark, createWildsExplorerFace, createWildsExplorerTorso } from '../src/features/play/wilds-explorer-face';
 import { createWildsExplorerFin } from '../src/features/play/wilds-explorer-fin';
 import { createWildsExplorerSwimPose, writeWildsExplorerSwimPose } from '../src/features/play/wilds-explorer-swim-pose';
+import { createWildsExplorerLedgePose } from '../src/features/play/wilds-explorer-ledge-pose';
 import { createWildsAppleGeometry } from '../src/features/play/wilds-nourishment-materials';
 import { writeExplorerFruitGrip } from '../src/features/play/WildsExplorer';
 import { createWildsExplorerHand } from '../src/features/play/wilds-explorer-hands';
@@ -294,6 +295,7 @@ test('local explorer faces the accepted movement on the first frame and keeps th
     palette: { skin: '#b97856', hair: '#241a17' },
     projectWildsExplorerAnatomy, createWildsExplorerFace, createWildsExplorerTorso, createWildsExplorerHand, createWildsExplorerChestMark,
     createWildsExplorerFin, createWildsExplorerSwimPose, writeWildsExplorerSwimPose, createWildsAppleGeometry, writeExplorerFruitGrip,
+    createWildsExplorerLedgePose,
     createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
     writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose, playerBodyBreathExpansion, sampleWildsHandPose,

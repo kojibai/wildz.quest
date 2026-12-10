@@ -70,6 +70,7 @@ import { addWildsTrailResourceUnits, isWildsTrailResourceBalance, restoreWildsTr
 import {createWildsExplorerProgress,restoreWildsExplorerProgress,projectWildsExplorerProgress,type WildsExplorerProgress} from "./wilds-explorer-progression";
 import { validateRiftGrant, type RiftTravelGrant } from "./wilds-rift-travel";
 import { movementScale, type WildsMovementMode } from "./wilds-movement";
+import { resolveWildsLedgeLanding, type WildsLedgeLandingInput } from './wilds-ledge-landing';
 import { resolveWildsGroundMovement, type WildsAdditionalGroundSupport, type WildsGroundElevationAt } from "./wilds-grounded-movement";
 import type { WildsBuildSceneryFootprint } from './wilds-build-scenery';
 import { regionForPosition } from "./multiplayer-core";
@@ -81,7 +82,7 @@ import {
   type WildsExplorationAtlas
 } from "./wilds-exploration-atlas";
 import { admitWildsDiscoveryPhysicalNeighborhood, isCanonicalWildsDiscoverySiteKey, normalizeWildsSiteSpaceState, wildsDiscoverySiteRegionForPosition, type WildsSiteSpaceState } from "./wilds-discovery-sites";
-import { enterWildsSiteRuntime, exitWildsSiteRuntime, forceExitWildsSiteRuntime, prepareWildsSiteRuntime, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeMovement, type WildsSiteDiscoveryOutput, type WildsSiteMovementOutput, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
+import { enterWildsSiteRuntime, exitWildsSiteRuntime, forceExitWildsSiteRuntime, prepareWildsSiteRuntime, wildsSiteRuntimeGroundY, wildsSiteRuntimeRequiresSwimming, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeMovement, type WildsSiteDiscoveryOutput, type WildsSiteMovementOutput, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import {
   projectWildsTraversalCapabilities,
   type WildsTraversalCapability
@@ -134,7 +135,8 @@ export type MoveDirection = "north" | "south" | "west" | "east";
 export type WildsInput = (
   | { type: "move"; direction: MoveDirection; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
   | { type: "move-vector"; x: number; z: number; mode?: WildsMovementMode; aerialMode?: "glide" | "flight"; verticalClearance?: number; verticalWorldY?: number; crouched?: boolean; structureSupports?: readonly WildsStructureSupport[]; additionalObstacles?: readonly WildsTerrainObstacle[]; faunaObstacles?: readonly WildsTerrainObstacle[]; creationNavigation?:CreationNavigation; siteRuntime?: WildsSiteRuntimeProjection; siteMovementOutput?: WildsSiteMovementOutput; siteDiscoveryOutput?: WildsSiteDiscoveryOutput }
-  | { type: "site-portal"; direction: "enter" | "exit"; siteKey: string; siteRuntime: WildsSiteRuntimeProjection }
+  | { type: "site-portal"; direction: "enter" | "exit"; siteKey: string; siteRuntime: WildsSiteRuntimeProjection; verticalWorldY?: number }
+  | ({ type: 'climb-ledge' } & WildsLedgeLandingInput)
   | { type: "apply-rift-grant"; grant: RiftTravelGrant; playerId: string }
   | { type: "record-world-activity"; activity: WildsActivityEntry }
   | { type: "energy-tick" }
@@ -1367,7 +1369,7 @@ export function applyWildsInput(state: PlayState, input: WildsInput): PlayState 
 function reduceWildsInputWithBreaths(state:PlayState,input:WildsInput):PlayState{
   if(input.type==='gather-food'||input.type==='eat-food')return reduceWildsNourishmentInput(state,input);
   if(input.type==='hunt-animal'||input.type==='capture-livestock'||input.type==='collect-livestock')return reduceWildsLivestockInput(state,input);
-  if(!['move','move-vector','rest','train','capture','battle-action','use-field-ability','record-steward-work','energy-tick','wake','sleep'].includes(input.type))return reduceWildsInput(state,input);
+  if(!['move','move-vector','climb-ledge','rest','train','capture','battle-action','use-field-ability','record-steward-work','energy-tick','wake','sleep'].includes(input.type))return reduceWildsInput(state,input);
   if(input.type==='reset')return reduceWildsInput(state,input);
   if(input.energyActivity&&!['active','swim','flight','glide'].includes(input.energyActivity))return state;
   const inCombat=Boolean(state.battle&&!['captured','fled','defeated'].includes(state.battle.phase));
@@ -1400,6 +1402,7 @@ function reduceWildsInputWithBreaths(state:PlayState,input:WildsInput):PlayState
   if(input.type==='battle-action'&&reduced.battle===state.battle)cost=0;
   if(input.type==='use-field-ability'&&reduced.inventory===state.inventory&&reduced.companionProgress===state.companionProgress)cost=0;
   if((input.type==='move'||input.type==='move-vector')&&reduced!==base){const distance=Math.hypot(reduced.player.x-state.player.x,reduced.player.z-state.player.z),rise=Math.max(0,reduced.siteSpace.position.y-state.siteSpace.position.y);cost=distance*(input.type==='move-vector'&&input.mode==='run'?.09:.03)+rise*.2;}
+  else if(input.type==='climb-ledge'&&reduced!==base)cost=.12+Math.max(0,reduced.siteSpace.position.y-state.siteSpace.position.y)*.2;
   else if(reduced===base||reduced===state||input.type==='rest'||input.type==='sleep'||input.type==='energy-tick')cost=0;
   breaths=recordPlayerExertion(breaths,cost,!['use-field-ability','record-steward-work','battle-action'].includes(input.type));
   if(reduced===state&&state.playerBreaths===breaths)return state;
@@ -2374,10 +2377,16 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       y: wildsTerrainElevation(state.player.x, state.player.z),
       z: state.player.z
     });
+    const submergedEntry = input.direction === 'enter' && input.siteRuntime.physical.portals.some(portal => portal.siteKey === input.siteKey && portal.requiresSubmersion);
+    if (submergedEntry) {
+      const leader = selectedAsset(state);
+      if (!Number.isFinite(input.verticalWorldY) || !leader
+        || !projectWildsTraversalCapabilities(leader, state.adventureConditions[leader.id] ?? emptyAdventureCondition(leader.id)).capabilities.includes('swim')) return state;
+    }
     const nextSpace = input.direction === "enter"
       ? enterWildsSiteRuntime(input.siteRuntime, input.siteKey, {
         x: state.player.x,
-        y: wildsTerrainElevation(state.player.x, state.player.z),
+        y: submergedEntry ? input.verticalWorldY! : wildsTerrainElevation(state.player.x, state.player.z),
         z: state.player.z
       })
       : exitWildsSiteRuntime(input.siteRuntime, currentSpace, input.siteKey)
@@ -2392,6 +2401,19 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       explorationAtlas: discoverWildsExplorationSite(state.explorationAtlas, nextSpace.siteKey ?? currentSpace.siteKey ?? input.siteKey),
       lastEvent: input.direction === "enter" ? "Entered a persistent hidden world site." : "Returned to the living outer world."
     };
+  }
+
+  if (input.type === 'climb-ledge') {
+    if (state.battle || state.energy <= 0 || state.playerBreaths?.mode === 'bed' || state.playerBreaths?.mode === 'sleep') return state;
+    const space = state.siteSpace;
+    const landing = resolveWildsLedgeLanding(input, space.spaceId, { ...state.player, y: space.position.y });
+    if (!landing) return state;
+    const { position, surfaceId } = landing;
+    const discovery = writeWildsSiteRuntimeDiscovery({ siteKey: null }, input.siteRuntime, space.spaceId, position.x, position.y, position.z);
+    return { ...state, activeAction: 'explore', player: { x: position.x, z: position.z },
+      siteSpace: { ...space, position, surfaceId, flooded: false },
+      explorationAtlas: discovery.siteKey ? discoverWildsExplorationSite(state.explorationAtlas, discovery.siteKey) : state.explorationAtlas,
+      lastEvent: landing.vault ? 'Vaulted the obstacle.' : input.ledgeId.startsWith('construction-lip:') ? 'Pulled up onto the deck.' : 'Pulled up onto solid rock.' };
   }
 
   if (input.type === "move" || input.type === "move-vector") {
@@ -2440,6 +2462,11 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       admittedAirborne ? input.verticalWorldY : undefined,
       admittedAirborne ? undefined : siteBodyHeight
     ) : null;
+    if (siteMovement?.flooded && input.siteRuntime && currentSpace.spaceId === 'wildz.space.outer.v1' && !admittedAirborne && !movementCapabilities.includes('swim')
+      && wildsSiteRuntimeRequiresSwimming(input.siteRuntime, currentSpace.spaceId, siteMovement.x, siteMovement.z, siteMovement.floorY)) {
+      const lastEvent = 'Deep water ahead. Lead with an aquatic creature to swim.';
+      return state.lastEvent === lastEvent ? state : { ...state, lastEvent };
+    }
     if (siteMovement && !admittedAirborne && currentSpace.spaceId === "wildz.space.outer.v1") {
       const manualFloor = wildsStructureSupportAt({ x: siteMovement.x, z: siteMovement.z }, input.structureSupports, 0, currentSpace.position.y),createdFloor=additionalSupportAt?.({x:siteMovement.x,z:siteMovement.z},0,currentSpace.position.y);
       const builtFloor=createdFloor&&(!manualFloor||createdFloor.deckY>manualFloor.deckY)?createdFloor:manualFloor;

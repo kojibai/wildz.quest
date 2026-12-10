@@ -211,8 +211,9 @@ export function composeWildsConstructionTerrain(physical: WildsDiscoveryPhysical
   }
   // Own only the derived footprint; mutable callers remain independently
   // observable and cannot invalidate a cached movement index by mutation.
-  const sceneryClearance=projectWildsBuildSceneryFootprints(local.filter(pad=>pad.clearsScenery));
-  const solids=physical.solids.filter(solid=>!solid.id.startsWith('waterfall-chute:')||!wildsBuildSceneryClearedAt(sceneryClearance,solid.center.x,solid.center.z,Math.hypot(solid.halfExtents.x,solid.halfExtents.z)));
+  const constructionClearance=projectWildsBuildSceneryFootprints(local.filter(pad=>pad.clearsScenery));
+  const sceneryClearance=physical.sceneryClearance?.length ? Object.freeze([...physical.sceneryClearance,...constructionClearance]) : constructionClearance;
+  const solids=physical.solids.filter(solid=>!solid.id.startsWith('waterfall-chute:')||!wildsBuildSceneryClearedAt(constructionClearance,solid.center.x,solid.center.z,Math.hypot(solid.halfExtents.x,solid.halfExtents.z)));
   return { ...physical, mountainFields,solids, sceneryClearance, surfaces: [...physical.surfaces, ...grading.map(pad => ({
     id: `construction-terrain:${pad.id}`, siteKey: `construction-terrain:${pad.id}`, spaceId: 'wildz.space.outer.v1',
     kind: 'terrain-overlay' as const, center: pad.center, halfExtents: { ...pad.halfExtents, y: 0 }, yaw: pad.yaw, flooded: false

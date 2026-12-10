@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   admitWildsDiscoveryNeighborhood,
   admitWildsDiscoveryPhysicalNeighborhood,
+  admitWildsOriginalDiscoveryPhysicalNeighborhood,
   normalizeWildsSiteSpaceState,
   projectWildsDiscoverySiteApproach,
   projectWildsSiteEncounterContext,
@@ -183,10 +184,10 @@ describe("persistent deterministic Wilds discovery sites", () => {
     ]) assert.equal(projectWildsDiscoverySiteOverflight(mountain, invalid).admitted, false);
   });
 
-  it("keeps every ordinary mountain route clear of its own admitted ridge solids", () => {
+  it("keeps every original ordinary mountain route clear of its own admitted ridge solids", () => {
     for (let regionZ = -10; regionZ <= 10; regionZ += 1) {
       for (let regionX = -10; regionX <= 10; regionX += 1) {
-        const physical = admitWildsDiscoveryPhysicalNeighborhood(regionX, regionZ);
+        const physical = admitWildsOriginalDiscoveryPhysicalNeighborhood(regionX, regionZ);
         for (const site of physical.sites.filter((candidate) => candidate.mountain)) {
           const solids = physical.solids.filter((solid) => solid.siteKey === site.key);
           const ordinary = site.routes.find((route) => route.safe && route.requirements.length === 0)!;
@@ -419,8 +420,8 @@ describe("persistent deterministic Wilds discovery sites", () => {
     assert.equal(currentPhysicalSite, currentRegion[retained.slot]);
   });
 
-  it("physically represents every chamber and keeps neighboring admitted sites separated", () => {
-    const physical = admitWildsDiscoveryPhysicalNeighborhood(0, 0);
+  it("physically represents every original chamber and keeps neighboring admitted sites separated", () => {
+    const physical = admitWildsOriginalDiscoveryPhysicalNeighborhood(0, 0);
     for (const site of physical.sites) {
       for (const route of site.routes) {
         for (const point of route.points) {

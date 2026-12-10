@@ -17420,6 +17420,7 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 
 @media (max-width: 640px) and (orientation: portrait) {
   .wildz-app .wilds-search-reticle { top: calc(104px + var(--wildz-stage-safe-top)); left: 50%; width: clamp(80px, 21vw, 92px); min-width: 0; max-width: none; padding-inline: 4px; overflow: visible; font-size: clamp(6.5px, 1.65vw, 8.5px); line-height: 1.12; white-space: nowrap; transform: translateX(-50%); }
+  .wildz-app .wilds-event-toast { width: min(180px, 34vw); min-width: 0; box-sizing: border-box; overflow-wrap: anywhere; pointer-events: none; }
   .wilds-map-status-home .wilds-live-pill.event { position: fixed !important; grid-column: auto; width: min(29vw, 132px); min-width: 0; min-height: clamp(32px, 10vw, 44px); height: auto; padding-inline: clamp(3px, 1.35vw, 8px); justify-content: center; gap: clamp(1px, .7vw, 3px); font-size: clamp(5.5px, 1.85vw, 9px); letter-spacing: -.015em; }
   .wilds-map-status-home .wilds-live-pill.event:not(.ecology) { top: calc(154px + var(--wildz-stage-safe-top)); right: max(1.5vw, env(safe-area-inset-right)); }
   .wilds-map-status-home .wilds-live-pill.event.ecology { top: calc(154px + var(--wildz-stage-safe-top)); right: calc(max(1.5vw, env(safe-area-inset-right)) + min(29vw, 132px) + min(1vw, 6px)); left: auto; }
@@ -17602,6 +17603,10 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
   .wilds-continuous-builder.is-compact .wilds-builder-inspector > strong { font-size: 11px; }
 }
 .wilds-site-portal-control button { min-height: 44px; padding: 8px 12px; border: 1px solid #9be3c680; border-radius: 22px; background: #102d26ef; color: #e6fff0; font: 600 12px/1.2 system-ui; white-space: nowrap; }
+.wilds-fernveil-passage-action { position: absolute; z-index: 12; top: 59%; inset-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); display: flex; justify-content: center; pointer-events: none; }
+.wilds-stage:is(.is-command-panel-open, .is-world-tools-open, .multiplayer-roster-open) > .wilds-fernveil-passage-action { display: none; }
+.wilds-fernveil-passage-action button { max-width: 100%; font-size: 14px; white-space: normal; pointer-events: auto; box-shadow: 0 6px 24px #031b16aa; }
+.wilds-fernveil-passage-action button:focus-visible { outline: 2px solid #d7ffe8; outline-offset: 3px; }
 .wilds-cave-exit-escape { position: fixed; right: max(16px, env(safe-area-inset-right)); top: max(72px, calc(env(safe-area-inset-top) + 56px)); z-index: 5; pointer-events: auto; }
 .wilds-cave-exit-escape button { min-height: 46px; padding: 10px 16px; border: 1px solid #9be3c680; border-radius: 24px; background: #102d26ef; color: #e6fff0; font: 800 12px/1.2 system-ui; box-shadow: 0 8px 24px #0008; }
 @media (max-width: 600px) {

@@ -1,5 +1,6 @@
 import { wildsTerrainElevation } from "./wilds-terrain-authority";
 import { WILDS_PLAYER_BODY_RADIUS } from "./wilds-player-body";
+import { WILDS_SWIM_SURFACE_CLEARANCE } from './wilds-vertical-traversal';
 import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { wildsDiscoverySiteDiagnostics, wildsMountainFieldValue, type WildsDiscoveryPhysicalNeighborhood, type WildsDiscoverySiteProjection, type WildsMountainField, type WildsMountainFieldNode, type WildsSiteSpaceState, type WildsSiteSurface } from "./wilds-discovery-sites";
 
@@ -83,7 +84,7 @@ function surfaceAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: numb
   let support: WildsSiteSurface | undefined;
   let nearest: WildsSiteSurface | undefined, distance = Number.POSITIVE_INFINITY;
   for (const surface of at(indexFor(runtime).surfaces, spaceId, x, z)) {
-    if (Math.abs(x - surface.center.x) > surface.halfExtents.x || Math.abs(z - surface.center.z) > surface.halfExtents.z || y < surface.center.y - .75 || y > surface.center.y + 2.25) continue;
+    if (Math.abs(x - surface.center.x) > surface.halfExtents.x + .000001 || Math.abs(z - surface.center.z) > surface.halfExtents.z + .000001 || y < surface.center.y - .75 || y > surface.center.y + 2.25) continue;
     if(surface.id.startsWith("wildz.support.component:") && surface.center.y>=y-.05 && surface.center.y<=y+.65
       && (!support || surface.center.y>support.center.y)
       && !at(indexFor(runtime).ceilings,spaceId,x,z).some(c=>Math.abs(x-c.center.x)<=c.halfExtents.x && Math.abs(z-c.center.z)<=c.halfExtents.z && c.center.y-c.halfExtents.y>surface.center.y+.01 && c.center.y-c.halfExtents.y<surface.center.y+1.55))support=surface;
@@ -111,9 +112,19 @@ function mountainFieldAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x
   }
   return selected;
 }
+function crossingFloorAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number) {
+  let top: WildsSiteSurface | undefined;
+  for (const floor of at(indexFor(runtime).surfaces, spaceId, x, z)) {
+    if (floor.kind === 'crossing-floor' && Math.abs(x - floor.center.x) <= floor.halfExtents.x + .000001
+      && Math.abs(z - floor.center.z) <= floor.halfExtents.z + .000001 && (!top || floor.center.y > top.center.y)) top = floor;
+  }
+  return top;
+}
 export function wildsSiteRuntimeGroundY(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, fallback: number) {
   const grading = constructionGroundAt(runtime, spaceId, x, z);
   if (grading) return grading.center.y;
+  const crossing = crossingFloorAt(runtime, spaceId, x, z);
+  if (crossing) return crossing.center.y;
   const mountain = mountainFieldAt(runtime, spaceId, x, z);
   return mountain ? wildsMountainFieldValue(mountain, x, z, "topY") : fallback;
 }
@@ -222,6 +233,8 @@ function floorAndCeiling(output: { floorY: number; ceilingY: number; flooded: bo
   output.floorY = surface?.center.y ?? fallback; output.ceilingY = Number.POSITIVE_INFINITY; output.flooded = surface?.flooded ?? false;
   const mountain = mountainFieldAt(runtime, spaceId, x, z);
   if (mountain) { output.floorY = wildsMountainFieldValue(mountain, x, z, "topY"); output.flooded = false; if ("surfaceId" in output) output.surfaceId = mountain.id; }
+  const crossing = crossingFloorAt(runtime, spaceId, x, z);
+  if (crossing) { output.floorY = crossing.center.y; output.flooded = false; if ('surfaceId' in output) output.surfaceId = crossing.id; }
   const grading = constructionGroundAt(runtime, spaceId, x, z);
   if (grading) { output.floorY = grading.center.y; output.flooded = false; if ('surfaceId' in output) output.surfaceId = grading.id; }
   for (const ceiling of at(indexFor(runtime).ceilings, spaceId, x, z)) { if (Math.abs(x - ceiling.center.x) > ceiling.halfExtents.x || Math.abs(z - ceiling.center.z) > ceiling.halfExtents.z) continue; const underside = ceiling.center.y - ceiling.halfExtents.y; if (underside >= output.floorY && underside < output.ceilingY) output.ceilingY = underside; }
@@ -261,9 +274,12 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
   const targetY = airborne ? airborneWorldY! : interior ? sy : fallback;
   const sourceObstruction = mountainObstruction(runtime, spaceId, sx, sy, sz, radius, canClimb);
   const targetClimbObstruction = airborne ? 0 : mountainObstruction(runtime, spaceId, tx, sy, tz, radius, canClimb);
-  const blockedAt = (x: number, z: number, surface: WildsSiteSurface | undefined, footY: number) =>
-    (interior && !surface) || movementBlocked(runtime, spaceId, x, targetY, z, radius, canClimb, sourceObstruction, airborneWorldY, sy)
-    || (groundBodyHeight !== undefined && !airborne && !wildsSiteHeadroomIsClear(runtime, spaceId, x, surface?.center.y ?? footY, z, groundBodyHeight, radius));
+  const blockedAt = (x: number, z: number, surface: WildsSiteSurface | undefined, footY: number) => {
+    const crossing = crossingFloorAt(runtime, spaceId, x, z);
+    return (interior && !surface) || (!airborne && crossing !== undefined && crossing.center.y > sy + .54)
+      || movementBlocked(runtime, spaceId, x, !airborne && crossing ? crossing.center.y : targetY, z, radius, canClimb, sourceObstruction, airborneWorldY, sy)
+      || (groundBodyHeight !== undefined && !airborne && !wildsSiteHeadroomIsClear(runtime, spaceId, x, crossing?.center.y ?? surface?.center.y ?? footY, z, groundBodyHeight, radius));
+  };
   let x = tx, z = tz, surface = surfaceAt(runtime, spaceId, x, targetY, z);
   const blocked = blockedAt(x, z, surface, targetY);
   if (blocked) {
@@ -287,6 +303,16 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
 export function writeWildsSiteRuntimeCamera(output: { floorY: number; ceilingY: number; flooded: boolean; waterSurfaceY: number }, runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number) { cameraWrites += 1; floorAndCeiling(output, runtime, spaceId, x, y, z, y); return output; }
 export function wildsSiteRuntimeCameraIsFlooded(camera: Readonly<{ floorY: number; flooded: boolean; waterSurfaceY: number }>) {
   return camera.flooded && Number.isFinite(camera.waterSurfaceY) && camera.floorY <= camera.waterSurfaceY + .05;
+}
+function crossingPoolAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number) {
+  if (spaceId !== OUTER) return undefined;
+  return at(indexFor(runtime).waters, spaceId, x, z).find(water => water.kind === 'pool'
+    && runtime.physical.portals.some(portal => portal.siteKey === water.siteKey && portal.requiresSubmersion)
+    && Math.abs(x - water.center.x) <= water.halfExtents.x && Math.abs(z - water.center.z) <= water.halfExtents.z);
+}
+export function wildsSiteRuntimeRequiresSwimming(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, floorY: number) {
+  const pool = crossingPoolAt(runtime, spaceId, x, z);
+  return !!pool && pool.center.y + pool.halfExtents.y - floorY >= WILDS_SWIM_SURFACE_CLEARANCE;
 }
 export function writeWildsSiteRuntimeAerialCollision(output: { obstacleTopY: number; ceilingY: number; protectedAirspace: boolean; blockerId: string | null; floorY?: number; flooded?: boolean; waterSurfaceY?: number }, runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, footY: number, z: number, height: number, radius: number, fallbackFloorY = footY) {
   aerialWrites += 1; output.obstacleTopY = Number.NaN; output.ceilingY = Number.NaN; output.protectedAirspace = false; output.blockerId = null; const headY = footY + height;
@@ -326,8 +352,7 @@ export function writeWildsSiteRuntimeLanding(output: { x: number; z: number; flo
       const x = q(requestedX + Math.cos(angle) * distance), z = q(requestedZ + Math.sin(angle) * distance);
       const surface = surfaceAt(runtime, spaceId, x, requestedY, z);
       if ((spaceId !== OUTER && !surface) || isBlocked(runtime, spaceId, x, surface?.center.y ?? requestedY, z, radius)) continue;
-      const mountain = mountainFieldAt(runtime, spaceId, x, z);
-      output.x = x; output.z = z; output.floorY = mountain ? wildsMountainFieldValue(mountain, x, z, "topY") : surface?.center.y ?? requestedY; output.found = true; return output;
+    output.x = x; output.z = z; output.floorY = wildsSiteRuntimeGroundY(runtime, spaceId, x, z, surface?.center.y ?? requestedY); output.found = true; return output;
     }
   }
   return output;
@@ -335,6 +360,10 @@ export function writeWildsSiteRuntimeLanding(output: { x: number; z: number; flo
 export function enterWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, siteKey: string, position: Point3): WildsSiteSpaceState | null {
   const portal = runtime.physical.portals.find((value) => value.siteKey === siteKey);
   if (!portal || Math.hypot(portal.position.x - position.x, portal.position.z - position.z) > WILDS_SITE_PORTAL_INTERACTION_RADIUS || Math.abs(portal.position.y - position.y) > 3) return null;
+  if (portal.requiresSubmersion) {
+    const pool = crossingPoolAt(runtime, portal.fromSpaceId, position.x, position.z);
+    if (!pool || !Number.isFinite(position.y) || pool.center.y + pool.halfExtents.y - position.y < WILDS_SWIM_SURFACE_CLEARANCE - .002) return null;
+  }
   const surfaces = runtime.physical.surfaces.filter((value) => value.spaceId === portal.toSpaceId);
   const surface = surfaces.find((value) => Math.abs(portal.position.x - value.center.x) <= value.halfExtents.x && Math.abs(portal.position.z - value.center.z) <= value.halfExtents.z) ?? surfaces[0];
   return surface ? Object.freeze({ version: "wildz.site-space-state.v1", spaceId: portal.toSpaceId, siteKey: portal.siteKey, surfaceId: surface.id, position: point(portal.position.x, surface.center.y, portal.position.z), flooded: surface.flooded }) : null;
@@ -342,8 +371,17 @@ export function enterWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, siteK
 export function exitWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, state: WildsSiteSpaceState, requestedSiteKey: string): WildsSiteSpaceState | null {
   if (!state.siteKey || state.spaceId === OUTER || state.siteKey !== requestedSiteKey) return null;
   const portal = runtime.physical.portals.find((value) => value.siteKey === state.siteKey && value.toSpaceId === state.spaceId);
+  const passage = portal?.returnPassage;
+  if (passage && Math.hypot(passage.position.x - state.position.x, passage.position.z - state.position.z) <= WILDS_SITE_PORTAL_INTERACTION_RADIUS
+    && Math.abs(passage.position.y - state.position.y) <= 1.25) {
+    const landing = crossingFloorAt(runtime, OUTER, passage.destination.x, passage.destination.z);
+    if (landing?.id !== passage.surfaceId || !wildsSiteHeadroomIsClear(runtime, OUTER, passage.destination.x, landing.center.y, passage.destination.z, 1.55)) return null;
+    return Object.freeze({ version: 'wildz.site-space-state.v1', spaceId: OUTER, siteKey: null, surfaceId: landing.id,
+      position: point(passage.destination.x, landing.center.y, passage.destination.z), flooded: false });
+  }
   if (!portal || Math.hypot(portal.position.x - state.position.x, portal.position.z - state.position.z) > WILDS_SITE_PORTAL_INTERACTION_RADIUS || Math.abs((enterWildsSiteRuntime(runtime, portal.siteKey, portal.position)?.position.y ?? portal.position.y) - state.position.y) > 3) return null;
-  return Object.freeze({ version: "wildz.site-space-state.v1", spaceId: OUTER, siteKey: null, surfaceId: null, position: point(portal.position.x, portal.position.y, portal.position.z), flooded: false });
+  const landing = portal.emergencyLanding ?? portal.position;
+  return Object.freeze({ version: "wildz.site-space-state.v1", spaceId: OUTER, siteKey: null, surfaceId: null, position: point(landing.x, landing.y, landing.z), flooded: false });
 }
 
 /** Emergency exit for the persistent Leave cave control. */
@@ -351,7 +389,8 @@ export function forceExitWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, s
   if (!state.siteKey || state.spaceId === OUTER || state.siteKey !== requestedSiteKey) return null;
   const portal = runtime.physical.portals.find((value) => value.siteKey === state.siteKey && value.toSpaceId === state.spaceId);
   if (!portal || !Number.isFinite(portal.position.x + portal.position.y + portal.position.z)) return null;
-  return Object.freeze({ version: "wildz.site-space-state.v1", spaceId: OUTER, siteKey: null, surfaceId: null, position: point(portal.position.x, portal.position.y, portal.position.z), flooded: false });
+  const landing = portal.emergencyLanding ?? portal.position;
+  return Object.freeze({ version: "wildz.site-space-state.v1", spaceId: OUTER, siteKey: null, surfaceId: null, position: point(landing.x, landing.y, landing.z), flooded: false });
 }
 export function wildsSiteRuntimeDiagnostics() { const a = wildsDiscoverySiteDiagnostics(); return Object.freeze({ runtimeBuilds, indexBuilds, movementWrites, aerialWrites, cameraWrites, encounterWrites, discoveryWrites, landingWrites, authorityBuilds: a.regionsBuilt + a.neighborhoodsBuilt + a.physicalNeighborhoodsBuilt + a.surfaceIndexesBuilt }); }
 
@@ -382,13 +421,35 @@ function mountainCameraTriangleHit(ax: number, ay: number, az: number, dx: numbe
   return contact>=entry&&contact<=exit?contact:hit;
 }
 
+function crossingCameraSolidHit(ax: number, ay: number, az: number, dx: number, dy: number, dz: number, box: Box, hit: number) {
+  let enter = 0, exit = hit;
+  for (let axis = 0; axis < 3; axis++) {
+    const from = axis === 0 ? ax - box.center.x : axis === 1 ? ay - box.center.y : az - box.center.z;
+    const delta = axis === 0 ? dx : axis === 1 ? dy : dz;
+    const half = (axis === 0 ? box.halfExtents.x : axis === 1 ? box.halfExtents.y : box.halfExtents.z) + .16;
+    if (Math.abs(delta) < .000001) {
+      if (Math.abs(from) >= half) return hit;
+      continue;
+    }
+    const t0 = (-half - from) / delta, t1 = (half - from) / delta;
+    enter = Math.max(enter, Math.min(t0, t1));
+    exit = Math.min(exit, Math.max(t0, t1));
+    if (enter >= exit) return hit;
+  }
+  // A chest anchor can cross the lip during a mantle. It still needs its
+  // available movement camera on that frame.
+  return enter > 0 ? enter : hit;
+}
+
 /** Adjust only the rendered outdoor camera, preserving OrbitControls' desired
  * pose. Prepared local cells and exact mountain triangles require no mesh rays,
  * allocations, terrain generation or new collision index on camera frames. */
 export function writeWildsMountainCameraPosition(output: { x: number; y: number; z: number }, runtime: WildsSiteRuntimeProjection,
   spaceId: string, origin: Point3, target: Point3) {
   if(spaceId!==OUTER||runtime.physical.mountainFields.length===0)return output;
-  const index=indexFor(runtime).mountains.get(spaceId);
+  const fields = indexFor(runtime);
+  const index=fields.mountains.get(spaceId);
+  const solids=fields.solids.get(spaceId);
   if(!index)return output;
   const ax=origin.x+target.x, ay=origin.y+target.y, az=origin.z+target.z;
   const dx=output.x-target.x, dy=output.y-target.y, dz=output.z-target.z;
@@ -401,6 +462,9 @@ export function writeWildsMountainCameraPosition(output: { x: number; y: number;
   let hit=1,triangles=0,candidates=0;
   if((maxX-minX+1)*(maxZ-minZ+1)>64)hit=0;
   else query: for(let cellX=minX;cellX<=maxX;cellX++)for(let cellZ=minZ;cellZ<=maxZ;cellZ++) {
+    for (const solid of solids?.get(cellX)?.get(cellZ) ?? EMPTY) {
+      if (solid.id.includes(':crossing:')) hit = crossingCameraSolidHit(ax, ay, az, dx, dy, dz, solid, hit);
+    }
     for(const field of index.get(cellX)?.get(cellZ)??EMPTY) {
       if(++candidates>4096){hit=0;break query;}
       const left=field.center.x-field.halfExtents.x, near=field.center.z-field.halfExtents.z;
@@ -448,7 +512,10 @@ export function writeWildsInteriorCameraPosition(output: { x: number; y: number;
     let supported = false;
     for (const floor of at(index.surfaces, spaceId, x, z)) {
       if (floor.id.startsWith("wildz.support.component:")) continue;
-      if (Math.abs(x - floor.center.x) <= floor.halfExtents.x - .18 && Math.abs(z - floor.center.z) <= floor.halfExtents.z - .18 && y >= floor.center.y + .18) { supported = true; break; }
+      // Fernveil's steps meet edge to edge along x. Keep camera clearance at
+      // the long walls without carving an unsupported slit across each riser.
+      const xMargin = floor.id.includes(':interior-crossing:') ? -.000001 : .18;
+      if (Math.abs(x - floor.center.x) <= floor.halfExtents.x - xMargin && Math.abs(z - floor.center.z) <= floor.halfExtents.z - .18 && y >= floor.center.y + .18) { supported = true; break; }
     }
     if (!supported) break;
     let blocked = false;

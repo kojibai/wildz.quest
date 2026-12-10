@@ -100,6 +100,16 @@ function nearbySupports(supports: readonly WildsStructureSupport[], point: Reado
   return cells.get(`${Math.floor(point.x / 16)}:${Math.floor(point.z / 16)}`) ?? [];
 }
 
+/** Bounded lookup for contacts whose foothold lies just outside a deck. */
+export function wildsStructureSupportsNear(supports: readonly WildsStructureSupport[], point: Readonly<{ x: number; z: number }>) {
+  if (supports.length < 64) return supports;
+  const result = new Set<WildsStructureSupport>();
+  for (const dx of [-1, 1]) for (const dz of [-1, 1]) {
+    for (const support of nearbySupports(supports, { x: point.x + dx, z: point.z + dz })) result.add(support);
+  }
+  return result;
+}
+
 export function wildsStructureSupportAt(
   point: Readonly<{ x: number; z: number }>,
   supports: readonly WildsStructureSupport[] | undefined,

@@ -27,6 +27,7 @@ export type WildsAquaticPositionInput = Readonly<{
   airborne: boolean;
   groundElevation?: number | null;
   supportElevation?: number | null;
+  siteWater?: Readonly<{ floorY: number; waterSurfaceY: number }>;
 }>;
 
 let terrainProjections = 0;
@@ -69,6 +70,14 @@ export function projectWildsAquaticPresentationAtPosition(input: WildsAquaticPos
     canSwim: input.canSwim,
     airborne: input.airborne
   });
+  if (input.siteWater && (input.supportElevation ?? -Infinity) < input.siteWater.waterSurfaceY) {
+    const { floorY: terrainElevation, waterSurfaceY } = input.siteWater;
+    const waterDepth = Math.max(0, waterSurfaceY - terrainElevation);
+    const mode = input.airborne || waterDepth <= .05 ? 'land' : waterDepth <= 1.35 ? 'wade' : input.canSwim ? 'swim' : 'blocked';
+    const actorLocalY = mode === 'swim' ? Math.max(.32, waterDepth - Math.min(2.1, Math.max(1.35, waterDepth * .42))) : 0;
+    return Object.freeze({ mode, terrainElevation, waterSurfaceY, waterDepth, actorLocalY, actorWorldY: terrainElevation + actorLocalY,
+      cameraSubmersionAllowed: mode === 'swim' || mode === 'blocked', scubaVisible: mode === 'swim' });
+  }
   if (input.supportElevation === null || input.supportElevation === undefined || !Number.isFinite(input.supportElevation)) return projected;
   const elevation = quantize(input.supportElevation);
   return Object.freeze({

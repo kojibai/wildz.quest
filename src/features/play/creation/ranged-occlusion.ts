@@ -1,6 +1,6 @@
 import type {WildsWorldProjection} from '../wilds-world-state';
 import {constructionProofDigest} from '../wilds-construction-project';
-import {admitWildsDiscoveryPhysicalNeighborhood,wildsDiscoverySiteRegionForPosition,wildsMountainFieldValue,type WildsMountainField} from '../wilds-discovery-sites';
+import {admitWildsOriginalDiscoveryPhysicalNeighborhood,wildsDiscoverySiteRegionForPosition,wildsMountainFieldValue,type WildsMountainField} from '../wilds-discovery-sites';
 import {appendWildsDiscoveryVisualSolids} from '../wilds-discovery-monuments';
 import {composeWildsBurrowPhysical} from '../wilds-burrow';
 import {composeWildsInteriorConstruction} from '../wilds-construction-physics';
@@ -113,7 +113,7 @@ export function assertCreationRangedHitUnoccluded(world:WildsWorldProjection,com
  // same natural/authored solids as movement, composed before any ray test.
  const clearsScenery=pads.some(pad=>pad.clearsScenery);
  for(let regionX=first.x;regionX<=last.x;regionX++)for(let regionZ=first.z;regionZ<=last.z;regionZ++){
-  const ungraded=composeWildsInteriorConstruction(composeWildsBurrowPhysical(admitWildsDiscoveryPhysicalNeighborhood(regionX,regionZ),world.burrows),world);
+  const ungraded=composeWildsInteriorConstruction(composeWildsBurrowPhysical(admitWildsOriginalDiscoveryPhysicalNeighborhood(regionX,regionZ),world.burrows),world);
   const physical=clearsScenery?composeWildsConstructionTerrain(appendWildsDiscoveryVisualSolids(ungraded),pads):ungraded;
   for(const box of [...physical.solids.filter(solid=>solid.kind!=='mountain-envelope'),...physical.ceilings,...physical.surfaces.filter(surface=>surface.kind==='interior-floor')]){
    if(box.spaceId!==command.spaceId||seen.has(box.id))continue;seen.add(box.id);assertClear(boxDistance(origin,direction,box,distance));

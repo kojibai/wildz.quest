@@ -29,7 +29,7 @@ function CrouchIcon() {
 }
 
 /** One controller housing; pointer cancellation never becomes an action. */
-export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, onHandAction, crouched, onCrouch}: {
+export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, onHandAction, crouched, onCrouch, ledgeStage}: {
   enabled: boolean;
   cancelSignal: number;
   onJump?: () => void;
@@ -37,6 +37,7 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
   onCrouch?: () => void;
   onHandAction?: (hand: WildsPlayerHand, intent: WildsPlayerHandIntent) => void;
   equipment?:WildsEquipmentControls;
+  ledgeStage?: 'hang' | 'mantle' | null;
 }) {
   const presses = useRef<Record<WildsPlayerHand, {pointerId: number; startedAt: number} | null>>({left: null, right: null});
   const pointerClick = useRef<Record<WildsPlayerHand,boolean>>({left:false,right:false});
@@ -123,13 +124,13 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
     return ()=>{window.removeEventListener("keydown",keydown);window.removeEventListener('keyup',keyup);};
   }, []);
   return <div className={`wildz-player-action-pad${onCrouch ? " has-stance" : ""}`} role="group" aria-label={onCrouch ? "Jump, stance and hand controls" : "Jump and hand controls"}>
-    <button className="wildz-player-jump" aria-label="Jump" aria-keyshortcuts="Space" title="Jump · Space" disabled={!enabled || !onJump}
+    <button className="wildz-player-jump" aria-label={ledgeStage === 'hang' ? 'Pull up' : 'Jump'} aria-keyshortcuts="Space" title={ledgeStage === 'hang' ? 'Pull up · Space' : 'Jump · Space'} disabled={!enabled || !onJump || ledgeStage === 'mantle'}
       onPointerDown={event => {if (event.button === 0) {event.preventDefault(); onJump?.();}}}
       onClick={event => {if (event.detail === 0) onJump?.();}} type="button">
       <JumpIcon />
     </button>
-    {onCrouch ? <button className="wildz-player-crouch" aria-label="Crouch" aria-keyshortcuts="C" aria-pressed={Boolean(crouched)}
-      title="Crouch · C" disabled={!enabled}
+    {onCrouch ? <button className="wildz-player-crouch" aria-label={ledgeStage === 'hang' ? 'Drop from ledge' : 'Crouch'} aria-keyshortcuts="C" aria-pressed={ledgeStage ? undefined : Boolean(crouched)}
+      title={ledgeStage === 'hang' ? 'Drop from ledge · C' : 'Crouch · C'} disabled={!enabled || ledgeStage === 'mantle'}
       onPointerDown={event => { if (event.button === 0) { event.preventDefault(); onCrouch(); } }}
       onClick={event => { if (event.detail === 0) onCrouch(); }} type="button"><CrouchIcon /></button> : null}
     {(["left", "right"] as const).map(hand => <button key={hand} className={`wildz-player-hand is-${hand}`} aria-label={wildsEquipmentHandLabel(hand,equipment)} title={`${wildsEquipmentHandLabel(hand,equipment)} · ${hand==='left'?'Q':'E'}`} disabled={!enabled || !onHandAction}

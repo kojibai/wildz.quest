@@ -59,9 +59,9 @@ test('owned-additions persistence and remote refresh retain global clearance his
 
 test('natural waterfall chute rocks clear while authored monument solids remain protected',async()=>{
  const {isWildsNaturalSceneryId}=await import('../src/features/play/wilds-build-scenery');
- const {wildsDiscoverySitesForRegion}=await import('../src/features/play/wilds-discovery-sites');
+ const {admitWildsOriginalDiscoveryPhysicalNeighborhood}=await import('../src/features/play/wilds-discovery-sites');
  const {projectWildsWaterfallChute}=await import('../src/features/play/wilds-discovery-monuments');
- const site=Array.from({length:30},(_,i)=>wildsDiscoverySitesForRegion(i,-i)).flat().find(site=>site.waterfall)!;
+ const site=admitWildsOriginalDiscoveryPhysicalNeighborhood(0,0).sites.find(site=>site.regionX===0&&site.regionZ===0&&site.slot===0)!;
  const chute=projectWildsWaterfallChute(site)!;assert.ok(chute.parts.length);
  for(const part of chute.parts)assert.equal(isWildsNaturalSceneryId(part.solidId!),true);
  assert.equal(isWildsNaturalSceneryId('monument:arch:stone:0'),false);
