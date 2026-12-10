@@ -79,7 +79,7 @@ export async function resolveWildsResourceGameplayOriginalsV128(input:Readonly<{
   if(entry.kind==='world'){
    if(entry.card&&!entry.cardOriginal){const artifact=await input.resolveOriginal(entry.card);if(artifact)entry.cardOriginal=artifact;}
    if(entry.command.type==='creation.construct'||entry.command.type==='creation.evolve')for(const source of entry.command.workerSources){
-    if(!entry.workerOriginals?.[source.card.id]){const artifact=await input.resolveOriginal(source.card);if(artifact)entry.workerOriginals={...entry.workerOriginals,[source.card.id]:artifact};}
+    if(!source.custody&&!entry.workerOriginals?.[source.card.id]){const artifact=await input.resolveOriginal(source.card);if(artifact)entry.workerOriginals={...entry.workerOriginals,[source.card.id]:artifact};}
    }
   }else if(entry.kind==='animal.hunt'&&entry.hunter.kind==='creature'&&!entry.cardOriginal){const artifact=await input.resolveOriginal(entry.hunter.asset);if(artifact)entry.cardOriginal=artifact;}
  }

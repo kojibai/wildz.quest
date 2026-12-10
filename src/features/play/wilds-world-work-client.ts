@@ -1,5 +1,5 @@
 import type { WildsWorldWork } from "./wilds-world-work";
-import { projectWildsWorldOutboxCooperatively, prepareAndPersistWildsWorldOutboxEntry, prepareWildsWorldOutboxEntry, persistWildsWorldCommandDurably, readExactWildsWorldOutboxEntry, readWildsWorldOutbox as readOutbox, acknowledgeWildsWorldCommand as acknowledgeOutbox, restoreWildsWorldEdgeSource as restoreOutbox } from "./wilds-world-outbox";
+import { projectWildsWorldOutboxCooperatively, prepareAndPersistWildsWorldOutboxEntry, prepareQualifiedWildsWorldOutboxEntry, prepareWildsWorldOutboxEntry, persistWildsWorldCommandDurably, readExactWildsWorldOutboxEntry, readWildsWorldOutbox as readOutbox, acknowledgeWildsWorldCommand as acknowledgeOutbox, restoreWildsWorldEdgeSource as restoreOutbox } from "./wilds-world-outbox";
 import type { WildsWorldOutboxEntry } from "./wilds-world-outbox";
 import type { WildsWorldProjection } from "./wilds-world-state";
 import type { ReceizOfflineProofQueueStorage } from '@receiz/sdk';
@@ -42,7 +42,7 @@ export function createWildsWorldWorkerClient(createWorker?: () => WorkPort, opti
     if (work.kind === 'project') return projectWildsWorldOutboxCooperatively(work.base, work.actorId, work.entries);
     if (work.kind === 'prepare-persist') {
       const saved = uncertain ? await readExactWildsWorldOutboxEntry(work.entry, options.storage) : null;
-      return saved ? prepareWildsWorldOutboxEntry(work.base, saved, work.anchorId)
+      return saved ? prepareQualifiedWildsWorldOutboxEntry(work.base, saved, work.anchorId)
         : prepareAndPersistWildsWorldOutboxEntry(work.base, work.entry, work.anchorId, entry => persistWildsWorldCommandDurably(entry, options.storage));
     }
     if (work.kind === 'persist') {
@@ -50,7 +50,7 @@ export function createWildsWorldWorkerClient(createWorker?: () => WorkPort, opti
       if (!saved) await persistWildsWorldCommandDurably(work.entry, options.storage);
       return undefined;
     }
-    if (work.kind === 'prepare') return prepareWildsWorldOutboxEntry(work.base, work.entry, work.anchorId);
+    if (work.kind === 'prepare') return prepareQualifiedWildsWorldOutboxEntry(work.base, work.entry, work.anchorId);
     if (work.kind === 'read') return readOutbox(work.actorId, options.storage);
     if (work.kind === 'acknowledge') return acknowledgeOutbox(work.actorId, work.commandId, options.storage);
     return restoreOutbox(work.base, work.actorId, options.storage);

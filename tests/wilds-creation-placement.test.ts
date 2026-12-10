@@ -29,7 +29,7 @@ import { emptyAdventureCondition } from '../src/features/play/adventure/card-con
 import { projectWildsResourceRegion } from '../src/features/play/wilds-resource-authority';
 import { createWildsMaterialHarvest, initialWildsHarvestedSourceState } from '../src/features/play/wilds-steward-construction';
 import { checkpointWildsWorld, initialWildsWorldProjection, replayWildsWorld } from '../src/features/play/wilds-world-state';
-import { createWildsWorldEdgeAdmissionQueue, persistWildsWorldCommandDurably } from '../src/features/play/wilds-world-outbox';
+import { createWildsWorldEdgeAdmissionQueue, persistWildsWorldCommandDurably, restoreWildsWorldEdgeSource } from '../src/features/play/wilds-world-outbox';
 import { createReceizInMemoryOfflineProofQueueStorage } from '@receiz/sdk';
 import { createCreationSceneRuntime } from '../src/features/play/creation/scene-runtime';
 import { createCreationRenderGeometry } from '../src/features/play/creation/render-geometry';
@@ -302,6 +302,18 @@ for (const workflow of ['ask', 'select', 'restore'] as const) {
       assert.equal(source.command.resources.length, preview.requiredResources.timber);
       assert.ok(source.command.resources.every(lot => queue.current().consumedMaterialLots[lot.id] === instanceId));
       assert.equal(replayWildsWorld([], checkpointWildsWorld(queue.current())).creations![instanceId].instance.head, source.instance.head);
+      const reopened = await restoreWildsWorldEdgeSource(world, owner, storage);
+      const cold = createWorldCreationController({
+        environment: controller.scope, world: () => reopened, crew: () => ({ cards, conditions }), position: () => context.pose.position,
+        compileContext: () => null, admit: async () => { throw Error('cold_reopen_must_not_write'); },
+        project: async (instance, definition, plan) => projectCreationPhysical(instance, definition, plan)
+      });
+      try {
+        const draftResult = await draft.restoreCreationDraft(session.saved(), { ownerId: owner, spaceId: context.spaceId }, ref => cold.resolve(ref.instanceId));
+        assert.equal(draftResult.status, 'ready');
+        assert.equal(draftResult.status === 'ready' && draftResult.selected?.instance.head, source.instance.head);
+        assert.deepEqual(reopened.creations![instanceId], source);
+      } finally { cold.close(); }
       await session.current().build();
       assert.equal(Object.keys(queue.current().creations!).length, 1);
     } finally { session.unmount(); controller.close(); }

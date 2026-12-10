@@ -31,10 +31,10 @@ const position = { x: 5000, y: 100, z: 5000 };
 const storageKey = 'wildz:test-fixture:creation-placement:v1';
 const profile = wildsQualityProfileForTier('low', false);
 
-export function createPlacementFixture(scope?:{ownerId:string;storageKey:string;formId?:string;anchor?:typeof position;buildingMaterials?:boolean}) {
+export function createPlacementFixture(scope?:{ownerId:string;storageKey:string;formId?:string;anchor?:typeof position;buildingMaterials?:boolean;captureOwnerId?:string}) {
   const owner=scope?.ownerId??'fixture:creation-placement',saveKey=scope?.storageKey??storageKey;
   const anchor = scope?.anchor ?? position;
-  const card = sealCollectedCard({ ownerReceizId: owner, formId: scope?.formId ?? 'mintcub-1', encounterId: 'fixture:creation-placement', capturedAt });
+  const card = sealCollectedCard({ ownerReceizId: scope?.captureOwnerId ?? owner, formId: scope?.formId ?? 'mintcub-1', encounterId: 'fixture:creation-placement', capturedAt });
   const conditions = { [card.id]: emptyAdventureCondition(card.id) };
   const sources = Array.from({ length: 25 }, (_, i) => projectWildsResourceRegion(i - 12, 0)).flat();
   const timber = sources.filter(source => source.kind === 'timber').slice(0, 20);

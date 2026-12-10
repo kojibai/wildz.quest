@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Icons } from "@/components/icons";
 import { applyArenaIntent, createArenaMatch, type ArenaIntent } from "./arena-match";
 import { HearttreeRuntimeExperience } from "./hearttree/HearttreeRuntimeExperience";
+import type { WildzVaultCardAdmission } from "@/lib/receiz/wildz-vault-card-admission";
 import type { HearttreeCardCondition } from "./hearttree/card-capability";
 import type { HearttreeReceipt } from "./hearttree/receipt";
 import type { PortableCardAsset } from "./portable-card";
@@ -25,12 +26,13 @@ function CardPin({ card, accent }: { card: PortableCardAsset | null; accent: str
   ) : <div className="wilds-hearttree-card-pin"><strong>A verified card is required</strong></div>;
 }
 
-export function WildsLandmarkExperience({ access, card, roster = [], hearttreeConditions, hearttreeSquadAssetIds, guestId, landmarkId, onExit, onUnlock, onArenaCommit, onAudioCue, onHearttreeReceipt, onHearttreeSquadChange, worldMode }: {
+export function WildsLandmarkExperience({ access, card, roster = [], hearttreeConditions, hearttreeSquadAssetIds, vaultAdmission, guestId, landmarkId, onExit, onUnlock, onArenaCommit, onAudioCue, onHearttreeReceipt, onHearttreeSquadChange, worldMode }: {
   access: WildsLandmarkAccess | null;
   card: PortableCardAsset | null;
   roster?: readonly PortableCardAsset[];
   hearttreeConditions: Readonly<Record<string, HearttreeCardCondition>>;
   hearttreeSquadAssetIds: readonly string[];
+  vaultAdmission?: WildzVaultCardAdmission;
   guestId: string;
   landmarkId: WildsLandmarkId | null;
   onExit: () => void;
@@ -72,6 +74,7 @@ export function WildsLandmarkExperience({ access, card, roster = [], hearttreeCo
     return <HearttreeRuntimeExperience
       cards={roster.length ? roster : [card]}
       conditions={hearttreeConditions}
+      vaultAdmission={vaultAdmission}
       guestId={guestId}
       initialSquadAssetIds={hearttreeSquadAssetIds}
       onExit={onExit}

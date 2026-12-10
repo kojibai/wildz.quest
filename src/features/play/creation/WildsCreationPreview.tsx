@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import type { CreationDefinition, CreationPoint, CreationPose } from './types';
 import type { CreationChunk, CreationDraftGeometry } from './compiler';
 import { creationPreviewTransform, type CreationPreview } from './preview';
@@ -33,10 +33,10 @@ export function useCreationRenderMaterials() {
 export function WildsCreationRenderPages({chunks,library}:{chunks:readonly CreationChunk[];library:ReturnType<typeof createCreationMaterialLibrary>}) {
  return <>{chunks.map(chunk=><Page key={chunk.id} chunk={chunk} library={library}/>)}</>;
 }
-function PreviewPage({chunk,library,fit}:{chunk:CreationChunk;library:ReturnType<typeof createCreationMaterialLibrary>;fit?:CreationKitFit}) {
+const PreviewPage = memo(function PreviewPage({chunk,library,fit}:{chunk:CreationChunk;library:ReturnType<typeof createCreationMaterialLibrary>;fit?:CreationKitFit}) {
  const {model,useFallbackMaterials}=useCreationKitModel(fit?.model);
  return fit&&model?<CreationKitMesh fit={fit} model={model} shadow={false}/>:<Page chunk={chunk} library={library} loadMaps={useFallbackMaterials}/>;
-}
+});
 
 export function WildsCreationDraftMesh({geometry,pose,viewer,definition}:{geometry:CreationDraftGeometry;pose:CreationPose;viewer?:CreationPoint;definition?:CreationDefinition}) {
  const library=useCreationRenderMaterials();

@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icons } from "@/components/icons";
+import { createWildzVaultCardMembershipProof, type WildzVaultCardAdmission } from "@/lib/receiz/wildz-vault-card-admission";
+import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
 import type { PortableCardAsset } from "../portable-card";
 import { emptyHearttreeCondition, type HearttreeCardCondition } from "./card-capability";
 import type { HearttreeMortalConsent } from "./consequences";
@@ -13,9 +15,10 @@ import { useHearttreeExpedition } from "./use-hearttree-expedition";
 
 type WorldMode = "receiz_live" | "kai_live" | "local_practice" | "connecting";
 
-export function HearttreeRuntimeExperience({ cards, conditions, guestId, initialSquadAssetIds, onExit, onReceipt, onSquadChange, onUnlock, worldMode }: {
+export function HearttreeRuntimeExperience({ cards, conditions, vaultAdmission, guestId, initialSquadAssetIds, onExit, onReceipt, onSquadChange, onUnlock, worldMode }: {
   cards: readonly PortableCardAsset[];
   conditions: Readonly<Record<string, HearttreeCardCondition>>;
+  vaultAdmission?: WildzVaultCardAdmission;
   guestId: string;
   initialSquadAssetIds: readonly string[];
   onExit: () => void;
@@ -42,6 +45,11 @@ export function HearttreeRuntimeExperience({ cards, conditions, guestId, initial
         squadPins: expedition.definition.squadPins,
         acceptedAt: new Date().toISOString()
       } : null;
+      const cardAdmissions = vaultAdmission ? Object.fromEntries(expedition.selectedCards.flatMap(card => {
+        if (sameWildzPlayerCoordinate(card.manifest.ownerReceizId, vaultAdmission.playerHandle)) return [];
+        try { return [[card.id, createWildzVaultCardMembershipProof(vaultAdmission, card)]]; }
+        catch { return []; }
+      })) : undefined;
       const response = await fetch("/api/wilds/hearttree", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -49,6 +57,7 @@ export function HearttreeRuntimeExperience({ cards, conditions, guestId, initial
           guestId,
           idempotencyKey: `hearttree-${expedition.transcript.digest.slice(7, 31)}`,
           cards: expedition.selectedCards,
+          cardAdmissions,
           priorConditions: Object.fromEntries(expedition.selectedCards.map((card) => [card.id, conditions[card.id] ?? emptyHearttreeCondition(card.id)])),
           definition: expedition.definition,
           transcript: expedition.transcript,

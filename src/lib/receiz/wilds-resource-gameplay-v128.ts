@@ -17,6 +17,7 @@ import {wildsWorldSourceGenesis,wildsWorldSourceEmission} from '../../features/p
 import {initialWildsHarvestedSourceState} from '../../features/play/wilds-steward-construction';
 import type {WildsApplicationResourceCustodyV128} from '../../features/play/wilds-world-state';
 import {wildsMaterialCustodian} from '../../features/play/wilds-world-state';
+import {qualifyCreationBuildCustody} from '../../features/play/creation/world-worker-custody';
 // Only this replay issues custody entries. Persisted JSON cannot retain this
 // qualification; explicit use reconstructs it from the SDK-admitted source.
 const qualifiedApplicationCustody = new WeakMap<object,Readonly<{memberId:string;head:string}>>();
@@ -64,7 +65,7 @@ export function validateWildsResourceGameplayCommandV128(command:WildsResourceGa
 /** Replay only exact commands from the fixed source genesis. A caller cannot
  * supply inventory, tools, shelters, source checkpoints or a replacement grove.
  * Card evidence is independently admitted by the production SDK port on Send. */
-export async function replayWildsResourceGameplayV128(input:Readonly<{gameplayOwnerId:string;commands:readonly WildsResourceGameplayCommandV128[];imports?:readonly WildsResourceGameplayImportV128[];excludedFood?:readonly Readonly<{itemId:string;fromKaiUPulse:number;untilKaiUPulse?:number}>[];excludedMembers?:readonly Readonly<{memberId:string;packageId:string;fromKaiUPulse:number;untilKaiUPulse?:number}>[];verifyCard?:(card:PortableCardAsset,original:ReceizPortableSealedArtifactV124)=>Promise<void>}>) {
+export async function replayWildsResourceGameplayV128(input:Readonly<{gameplayOwnerId:string;commands:readonly WildsResourceGameplayCommandV128[];imports?:readonly WildsResourceGameplayImportV128[];excludedFood?:readonly Readonly<{itemId:string;fromKaiUPulse:number;untilKaiUPulse?:number}>[];excludedMembers?:readonly Readonly<{memberId:string;packageId:string;fromKaiUPulse:number;untilKaiUPulse?:number}>[];verifyCard?:(card:PortableCardAsset,original:ReceizPortableSealedArtifactV124)=>Promise<void>;crewSourceAuthor?:Readonly<{actorId:string;keyId:string}>}>) {
  if(!/^[a-z0-9][a-z0-9:._-]{0,511}$/i.test(input.gameplayOwnerId)||!Array.isArray(input.commands)||input.commands.length>WILDS_RESOURCE_GAMEPLAY_MAX_COMMANDS_V128
   ||new TextEncoder().encode(canonicalPortableCardJson(input.commands)).length>WILDS_RESOURCE_GAMEPLAY_MAX_BYTES_V128)fail('trace_invalid');
  const commands=structuredClone(input.commands),owner=input.gameplayOwnerId;
@@ -105,7 +106,10 @@ export async function replayWildsResourceGameplayV128(input:Readonly<{gameplayOw
   if(entry.kind==='world'){
    const command=entry.command,before=service.snapshot();
    if(entry.card)await card(entry.card,entry.cardOriginal);
-   if(command.type==='creation.construct'||command.type==='creation.evolve')for(const source of command.workerSources)await card(source.card,entry.workerOriginals?.[source.card.id]);
+   if(command.type==='creation.construct'||command.type==='creation.evolve'){
+    await qualifyCreationBuildCustody(command, owner, {replayIdentity: input.crewSourceAuthor});
+    for(const source of command.workerSources)if(!source.custody)await card(source.card,entry.workerOriginals?.[source.card.id]);
+   }
    if(command.type==='grove.observe'){
     const genesis=wildsWorldSourceGenesis().groves.find(g=>g.groveId===command.grove.groveId);
     if(!genesis||!same(genesis,command.grove)||!same(wildsWorldSourceGenesis().emission,command.emission))fail('grove_genesis_invalid');

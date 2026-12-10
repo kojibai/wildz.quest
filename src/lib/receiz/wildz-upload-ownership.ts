@@ -92,6 +92,14 @@ export async function readWildzOwnerUploadOwnershipClaims(database:WildzContinui
   &&cards.has(claim.assetId)&&wildzUploadCardRootDigest(cards.get(claim.assetId)!)===claim.cardRootDigest);
 }
 
+/** Reopen an exact upload already retained by this device, even after another
+ * upload advances the card's current custody head. */
+export async function readWildzUploadOwnershipAttempt(database: WildzContinuityDatabase, keyId: string, assetId: string, attemptId: string) {
+ const raw = await database.read<unknown>('meta', attemptKey(keyId, assetId, attemptId));
+ const [signed] = await verifyWildzPublishedOwnershipClaims([raw]);
+ return signed?.claim.keyId === keyId && signed.claim.assetId === assetId && signed.claim.attemptId === attemptId ? signed : null;
+}
+
 /** Call only after an explicit card/Vault upload has durably admitted its exact
  * cards. Keep each immutable attempt and exact coordinate through every retry. */
 export async function recordWildzUploadOwnershipClaims(input:Readonly<{

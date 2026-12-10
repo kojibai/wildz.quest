@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CREATION_WORLD_RULE_HEAD, CREATION_WORLD_PHYSICAL_EVOLUTION_RULE_HEAD } from '../src/features/play/creation/world-source';
 import { CREATION_PHYSICAL_BUILD_REACH_RULE } from '../src/features/play/creation/build-reach';
-import { createReceizInMemoryOfflineProofQueueStorage } from '@receiz/sdk';
+import { createReceizIdIdentity, createReceizInMemoryOfflineProofQueueStorage } from '@receiz/sdk';
 import { emptyAdventureCondition } from '../src/features/play/adventure/card-condition';
 import { sealCollectedCard } from '../src/features/play/portable-card';
 import { projectWildsResourceRegion } from '../src/features/play/wilds-resource-authority';
@@ -36,6 +36,10 @@ import { createWildzContinuityDatabase } from '../src/lib/storage/wildz-indexed-
 import { createFakeIndexedDb } from './support/fake-indexed-db';
 import type { ReceizOfflineProofQueueSnapshot } from '@receiz/sdk';
 import { publishWildsConstructionEntry } from '../src/features/play/wilds-construction-publication';
+import { bindCreationWorkerCustody, qualifyCreationBuildCustody } from '../src/features/play/creation/world-worker-custody';
+import { admitWildzUploadClaimCrewCustody } from '../src/lib/receiz/wildz-artifact-codec';
+import { recordWildzUploadOwnershipClaims } from '../src/lib/receiz/wildz-upload-ownership';
+import { createMemoryWildzContinuityDatabase } from './support/memory-wildz-continuity-database';
 
 const actorId = 'owner:creation-world', pulse = '2026-10-06T12:00:00.000Z';
 const authority = { actorId, canonical: true, pulse, occurredAt: pulse, uPulse: 20 };
@@ -201,6 +205,43 @@ test('owner alias matching cannot admit another owner, a forged card or a mismat
     assert.throws(() => service.execute({ ...f.command, workerSources: [worker] }, { ...authority, actorId: 'creation_keeper' }), /creation_world_worker_source_invalid/);
     assert.deepEqual(service.snapshot(), f.world);
   }
+});
+
+test('imported crew places the exact preview with its original card and immutable upload receipt', async () => {
+  const owner = 'creation_keeper', f = fixture(owner, 'capture_keeper');
+  const identity = await createReceizIdIdentity({ username: owner, displayName: 'Keeper' });
+  const session = { keyId: identity.keyFile.keyId, actorId: owner, localAuthority: 'verified' as const, remoteStatus: 'offline' as const };
+  const database = createMemoryWildzContinuityDatabase(), storage = createReceizInMemoryOfflineProofQueueStorage();
+  const claims = await recordWildzUploadOwnershipClaims({ database, session, keyFile: identity.keyFile, assets: [f.card],
+    sourceBytes: new TextEncoder().encode(JSON.stringify(f.card)), attemptId: 'placed-upload', kaiUPulse: '10000001', uploadedAt: pulse });
+  const tag = await admitWildzUploadClaimCrewCustody({ session, cards: [f.card], claims });
+  assert.ok(tag);
+  await assert.rejects(() => bindCreationWorkerCustody(f.command.workerSources[0], owner, {owner}), /custody_unavailable/);
+  const queue = createWildsWorldEdgeAdmissionQueue({ initialProjection: f.world, persist: entry => persistWildsWorldCommandDurably(entry, storage) });
+  const controller = createWorldCreationController({ environment: () => ({ ownerId: owner, worldId: f.world.worldId, spaceId: f.context.spaceId }), world: queue.current,
+    crew: () => ({ cards: [f.card], conditions: { [f.card.id]: f.condition }, custody: tag }), position: () => f.plan.pose.position,
+    compileContext: () => f.context, admit: async (command, beforeAdmit) => ({
+      projection: await queue.admit({schema:'receiz.wilds_world_outbox_entry.v1',actorId:owner,guestId:'creation-import',command,queuedAt:pulse},{beforeAdmit}), events: []
+    }), project: async (instance, definition, plan) => projectCreationPhysical(instance, definition, plan) });
+  try {
+    const result = await controller.commit(f.definition, f.plan, [f.card.id]);
+    assert.equal(result.status, 'admitted');
+    const [source] = Object.values(queue.current().creations!);
+    assert.deepEqual(source.command.workerSources[0].card, f.card);
+    assert.equal(source.command.workerSources[0].card.manifest.ownerReceizId, 'capture_keeper');
+    assert.equal(source.command.planDigest, f.plan.digest);
+    assert.deepEqual(source.instance.pose, f.plan.pose);
+    assert.equal(queue.current().consumedMaterialLots[f.lotId], source.instance.instanceId);
+    const cold = await restoreWildsWorldEdgeSource(f.world, owner, storage, {identity:session,database});
+    assert.deepEqual(cold.creations![source.instance.instanceId], source);
+    const forged = structuredClone(source.command);
+    const reference = forged.workerSources[0].custody;
+    assert.equal(reference?.kind, 'local-upload-v1');
+    if (reference?.kind !== 'local-upload-v1') throw Error('fixture_missing_custody');
+    (reference.receipt as string[])[0] = reference.receipt[0].replace('placed-upload', 'altered-upload');
+    await assert.rejects(() => qualifyCreationBuildCustody(forged, owner, {held:{identity:session,database}}), /custody_unavailable/);
+    assert.throws(() => WildsWorldService.fromLocalProjection(f.world).execute(forged, {...authority,actorId:owner}), /worker_source_invalid/);
+  } finally { controller.close(); }
 });
 
 test('source boundary rejects altered plans, foreign cards, exhausted crew and omitted canonical tree chunks', () => {

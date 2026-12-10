@@ -44,6 +44,7 @@ export type WildsResourceJournalAdmissionV128=Readonly<{
  ownerReceizId:string;
  expectedNativeHead?:string;
  verifyCard?:CardVerifier;
+ crewSourceKeyId?:string;
  verifyCardOrigin?:CardVerifier;
  verifyPackage?:(artifact:ReceizPortableSealedArtifactV124,record:WildsResourceJournalPackageV128)=>Promise<Readonly<{genesisOwnerReceizId:string;artifactSha256:string}>>;
 }>;
@@ -66,7 +67,7 @@ export function wildsResourceUseEffectMemberIdsV128(state:WildsResourceJournalV1
 }
 /** Input state is independently root/source-admitted before production use.
  * Imports come exclusively from prior actual recipient-authored unpack CAS. */
-export async function replayWildsResourceJournalOwnerV128(before:WildsResourceJournalV128,ownerReceizId:string,gameplayOwnerId:string,commands:readonly WildsResourceGameplayCommandV128[],verifyCard?:CardVerifier){
+export async function replayWildsResourceJournalOwnerV128(before:WildsResourceJournalV128,ownerReceizId:string,gameplayOwnerId:string,commands:readonly WildsResourceGameplayCommandV128[],verifyCard?:CardVerifier,crewSourceKeyId?:string){
  // The exact previously admitted card/Original pair remains historical truth
  // when the source author rotates keys. New or altered evidence still goes
  // through the current independent SDK verifier.
@@ -91,7 +92,8 @@ export async function replayWildsResourceJournalOwnerV128(before:WildsResourceJo
  return replayWildsResourceGameplayV128({gameplayOwnerId,commands,
   imports:Object.values(before.imports).filter(item=>item.ownerReceizId===ownerReceizId).map(item=>({packageId:item.package.packageId,receiptId:item.unpackAppendId,kaiUPulse:item.kaiUPulse,sourceArtifactSha256:item.sourceArtifactSha256,members:item.package.members})),
   excludedFood:excluded.filter(item=>item.kind==='food'),
-  excludedMembers:excluded.filter(item=>item.kind!=='food'),verifyCard:admitCard});
+  excludedMembers:excluded.filter(item=>item.kind!=='food'),verifyCard:admitCard,
+  ...(crewSourceKeyId ? { crewSourceAuthor: { actorId: ownerReceizId, keyId: crewSourceKeyId } } : {})});
 }
 export async function reduceWildsResourceJournalV128(before:WildsResourceJournalV128,raw:WildsResourceJournalEventV128,admission:WildsResourceJournalAdmissionV128):Promise<WildsResourceJournalV128>{
  const event=structuredClone(raw);
@@ -122,7 +124,7 @@ export async function reduceWildsResourceJournalV128(before:WildsResourceJournal
   const existingId=`wildz:package:${sha256PortableBasis(canonicalPortableCardJson({ownerReceizId:event.ownerReceizId,commandId:event.attemptId})).slice(7)}`,existingRecord=before.packages[existingId];
   if(existingRecord){if(existingRecord.package.createdKaiUPulse!==event.createdKaiUPulse||existingRecord.recipientHandle!==event.recipientHandle||!same(existingRecord.package.members.map(member=>member.id).sort(),[...event.memberIds].sort())||!same(previous?.commands??[],event.commands))fail('attempt_conflict');return before;}
   }
-  const replay=await replayWildsResourceJournalOwnerV128(before,event.ownerReceizId,event.gameplayOwnerId,event.commands,admission.verifyCard);
+ const replay=await replayWildsResourceJournalOwnerV128(before,event.ownerReceizId,event.gameplayOwnerId,event.commands,admission.verifyCard,admission.crewSourceKeyId);
   const unseen=event.commands.slice(previous?.commands.length??0);
   for(const entry of unseen){
    const id=entry.kind==='food.gather'?entry.sourceId:entry.kind==='world'&&entry.command.type==='resource.material.harvest'?entry.command.source.sourceId:null;
@@ -171,7 +173,7 @@ export async function reduceWildsResourceJournalV128(before:WildsResourceJournal
       continuation=loose?.ownerReceizId===event.ownerReceizId&&loose.member.kind==='material'
        &&(command.direction==='deposit'?replay.world.storedMaterialLots[command.lotId]===command.cacheId:!replay.world.storedMaterialLots[command.lotId]);
      }else if(previous&&(command.type==='creation.evolve'||command.type==='creation.action'||command.type==='tool.steward.equip')){
-      const prior=await replayWildsResourceJournalOwnerV128(before,event.ownerReceizId,event.gameplayOwnerId,previous.commands,admission.verifyCard);
+      const prior=await replayWildsResourceJournalOwnerV128(before,event.ownerReceizId,event.gameplayOwnerId,previous.commands,admission.verifyCard,admission.crewSourceKeyId);
       if(command.type==='tool.steward.equip')continuation=Boolean(prior.world.stewardTools[command.toolId]?.ownerReceizId===event.gameplayOwnerId&&replay.world.equippedStewardTools[event.gameplayOwnerId]===command.toolId&&prior.world.equippedStewardTools[event.gameplayOwnerId]!==command.toolId);
       else{
        const request=command.type==='creation.action'?command.actionRequest:null;

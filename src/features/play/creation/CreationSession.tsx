@@ -19,11 +19,13 @@ import { WildsCreationPanel,type CreationPanelObject } from './WildsCreationPane
 import {createGearDefinition,type CreationGearPreset} from './equipment-presets';
 import styles from './creation.module.css';
 import type {CreationObjectLibraryInput} from './library-session';
+import type { CreationDraftObject } from './draft';
 export type CreationSessionProps={onGatherHay?:()=>void;validatePlacement?:(plan:CreationPlan,definition?:CreationDefinition)=>string|null;newPlacementPose?:()=>CreationPose;onSaveObject?:(instanceId:string)=>Promise<void>;displayName?:string;objectLibrary?:CreationObjectLibraryInput;classes?:Record<string,string>;objects?:readonly CreationPanelObject[];ownerId:string;spaceId:string;cards:readonly PortableCardAsset[];conditions:PlayState['adventureConditions'];lots:readonly WildsMaterialLotV1[];context:CreationCompileContext;cardAdmissions:Readonly<Record<string,unknown>>;onPreview:(preview:CreationPreview|null)=>void;onClose:()=>void;onManualBuild:()=>void;planner?:CreationPlannerPort;recover?:(operationId:string,plan:CreationPlan)=>Promise<CreationCommitResult>;commit?:(definition:CreationDefinition,plan:CreationPlan,workerIds:readonly string[],selected?:CreationInstanceRef|null,context?:CreationCompileContext)=>Promise<CreationCommitResult>;placementRef?:MutableRefObject<((position:CreationPose['position'])=>void)|null>;headingRef?:RefObject<number>;onPlacementModeChange?:(active:boolean)=>void;onMovementInput?:(input:WildsInput,immediate?:boolean)=>void};
+type CreationWorldDraftReader = (ref: CreationInstanceRef) => Promise<CreationDraftObject | null>;
 const subscribeToClient=()=>()=>{};
 const clientSnapshot=()=>true;
 const serverSnapshot=()=>false;
-function CreationSession(input:CreationSessionProps){
+function CreationSession(input:CreationSessionProps & { readWorldDraft?: CreationWorldDraftReader }){
  const mounted=useSyncExternalStore(subscribeToClient,clientSnapshot,serverSnapshot);
  const defaultHeading=useRef(0);
  const [gathering,setGathering]=useState(false);
@@ -32,7 +34,17 @@ function CreationSession(input:CreationSessionProps){
  const planner=useMemo<CreationPlannerPort>(()=>input.planner||{propose(request,signal){const client=proposalClient.current||(proposalClient.current=createCreationProposalClient());return client.propose(request,{cards:input.cards,cardAdmissions:input.cardAdmissions,lots:input.lots,allowLocalOnUnavailable:true},signal);}},[input.planner,input.cards,input.cardAdmissions,input.lots]);
  useEffect(()=>()=>{proposalClient.current?.close();proposalClient.current=null;},[]);
  const library=input.objectLibrary;
- const restoreObject=useCallback(async (ref:CreationInstanceRef)=>{if(!library||library.scope.actorId!==input.ownerId)return null;const entry=await library.port.read(library.scope,ref.instanceId);if(!entry||entry.status!=='owned'||!entry.artifact)return null;const instance=entry.artifact.payload.checkpoint.instances[0],definition=entry.artifact.payload.checkpoint.definitions.find(d=>d.digest===instance.definitionDigest);return definition?{definition,instance,custodyOwnerId:library.scope.actorId}:null;},[library,input.ownerId]);
+ const readWorldDraft = input.readWorldDraft;
+ const restoreObject = useCallback(async (ref: CreationInstanceRef) => {
+  const worldObject = await readWorldDraft?.(ref);
+  if (worldObject) return worldObject;
+  if (!library || library.scope.actorId !== input.ownerId) return null;
+  const entry = await library.port.read(library.scope, ref.instanceId);
+  if (entry?.status !== 'owned' || !entry.artifact) return null;
+  const { instances: [instance], definitions } = entry.artifact.payload.checkpoint;
+  const definition = definitions.find(candidate => candidate.digest === instance.definitionDigest);
+  return definition ? { definition, instance, custodyOwnerId: library.scope.actorId } : null;
+ }, [library, input.ownerId, readWorldDraft]);
  const starterPrompt=useMemo(()=>creationShelterStarterPrompt({displayName:input.displayName,pose:input.context.pose}),[input.displayName,input.context.pose]);
  const conversation=useCreationConversation({validatePlacement:input.validatePlacement,starterPrompt,ownerId:input.ownerId,spaceId:input.spaceId,workers,context:input.context,planner,restoreObject,recover:input.recover,commit:input.commit?async (plan,definition,workerIds,selected,context)=>input.commit!(definition,plan,workerIds,selected,context):undefined});
  const place=conversation.change;

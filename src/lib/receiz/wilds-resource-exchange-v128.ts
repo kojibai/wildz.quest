@@ -127,6 +127,7 @@ export async function reduceWildsOpenedResourceEventV128(sdk:ReceizClient,state:
    if(!claim||BigInt(event.kaiUPulse)<BigInt(claim.sealKai)*1_000_000n||BigInt(event.kaiUPulse)>=sealExclusiveUPulse)fail('unpack_causal_time_invalid');
   }
  const next=await reduceWildsResourceJournalV128(state,event,{ownerReceizId:sourceOwner,expectedNativeHead:previousHead,
+   crewSourceKeyId:sourceKeyId,
    verifyCard:(card,original)=>verifyWildsResourceGameplayCardV128(sdk,event.ownerReceizId,sourceKeyId,card,original),
    verifyCardOrigin:(card,original)=>verifyWildsResourceCardOriginSourceV128(sdk,event.ownerReceizId,sourceKeyId,card,original),
    verifyPackage:(artifact,record)=>nativePackageWitness(sdk,artifact,record)});
@@ -286,6 +287,7 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
    }
   }
   const state=await reduceWildsResourceJournalV128(previous?.state??initialWildsResourceJournalV128(),event,{ownerReceizId:owner,expectedNativeHead:previous?.predecessor.head.head??WILDS_RESOURCE_GENESIS_HEAD_V128,
+    crewSourceKeyId:input.authority.keyFile.keyId,
     verifyCard:observed?.verifyCard??((card,original)=>verifyWildsResourceGameplayCardV128(input.sdk,owner,input.authority.keyFile.keyId,card,original)),
     verifyCardOrigin:(card,original)=>verifyWildsResourceCardOriginSourceV128(input.sdk,owner,input.authority.keyFile.keyId,card,original),
     verifyPackage:(artifact,record)=>nativePackageWitness(input.sdk,artifact,record)});
@@ -490,7 +492,7 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
     let enriched=structuredClone(raw);
     if(input.resolveOriginal){
      if(enriched.card&&!enriched.cardOriginal){const original=await input.resolveOriginal(enriched.card);if(original)enriched={...enriched,cardOriginal:original};}
-     if(enriched.command.type==='creation.construct'||enriched.command.type==='creation.evolve')for(const source of enriched.command.workerSources){if(!enriched.workerOriginals?.[source.card.id]){const original=await input.resolveOriginal(source.card);if(original)enriched={...enriched,workerOriginals:{...enriched.workerOriginals,[source.card.id]:original}};}}
+     if(enriched.command.type==='creation.construct'||enriched.command.type==='creation.evolve')for(const source of enriched.command.workerSources){if(!source.custody&&!enriched.workerOriginals?.[source.card.id]){const original=await input.resolveOriginal(source.card);if(original)enriched={...enriched,workerOriginals:{...enriched.workerOriginals,[source.card.id]:original}};}}
     }
     const prior=history.commands.find(item=>wildsResourceGameplayCommandIdV128(item)===id);
     if(prior&&!same(prior,enriched))fail('attempt_conflict');
@@ -519,7 +521,7 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
     let verificationFailed=false,planningRejected=false;
     try{
      const state=await reduceWildsResourceJournalV128(latest.state,event,{ownerReceizId:owner,expectedNativeHead:latest.predecessor.head.head,
-      verifyCard:async(card,original)=>{try{await verifyCard(card,original);}catch(cause){verificationFailed=true;throw cause;}}});
+      crewSourceKeyId:input.authority.keyFile.keyId,verifyCard:async(card,original)=>{try{await verifyCard(card,original);}catch(cause){verificationFailed=true;throw cause;}}});
      await assertWildsPaidPlacementFrontierV128(latest.state,event,state);
      // The reducer has verified the exact command/card bytes. Its projection
      // stage is deterministic; network verification failure never rejects.
@@ -585,7 +587,7 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
    let enriched=structuredClone(request.command);
    if(!retained&&enriched.kind==='world'&&input.resolveOriginal){
     if(enriched.card&&!enriched.cardOriginal){const original=await input.resolveOriginal(enriched.card);if(original)enriched={...enriched,cardOriginal:original};}
-    if(enriched.command.type==='creation.construct'||enriched.command.type==='creation.evolve')for(const source of enriched.command.workerSources){if(!enriched.workerOriginals?.[source.card.id]){const original=await input.resolveOriginal(source.card);if(original)enriched={...enriched,workerOriginals:{...enriched.workerOriginals,[source.card.id]:original}};}}
+    if(enriched.command.type==='creation.construct'||enriched.command.type==='creation.evolve')for(const source of enriched.command.workerSources){if(!source.custody&&!enriched.workerOriginals?.[source.card.id]){const original=await input.resolveOriginal(source.card);if(original)enriched={...enriched,workerOriginals:{...enriched.workerOriginals,[source.card.id]:original}};}}
    }
    const commands=history?[...history.commands.filter(entry=>wildsResourceGameplayCommandIdV128(entry)!==id),enriched]:null;
    const event=retained?.event??{schema:'wildz.resource-command.v128' as const,kind:'use' as const,attemptId:request.attemptId,ownerReceizId:owner,gameplayOwnerId:input.gameplayOwnerId,commands:commands!,useCommandId:id};

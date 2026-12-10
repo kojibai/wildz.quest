@@ -4,6 +4,10 @@ import { applyWildsInput, initialPlayState, type PlayState } from "../src/featur
 import { admitLegacyCard, currentRevision } from "../src/features/play/living-card-proof";
 import { sealCollectedCard } from "../src/features/play/portable-card";
 import { isWildsCrewPhysicallyActive, settleWildsCrewPendingGrowth } from "../src/features/play/wilds-crew-passive-settlement";
+import { createReceizIdIdentity } from "@receiz/sdk";
+import { recordWildzUploadOwnershipClaims } from "../src/lib/receiz/wildz-upload-ownership";
+import { admitWildzUploadClaimCrewCustody } from "../src/lib/receiz/wildz-artifact-codec";
+import { createMemoryWildzContinuityDatabase } from "./support/memory-wildz-continuity-database";
 function queuedTravel():PlayState {
  const at="2026-07-13T11:00:00.000Z";
  const card=admitLegacyCard(sealCollectedCard({formId:"mintcub-1",ownerReceizId:"travel_player",encounterId:"crew-physical-trip",capturedAt:at}),at);
@@ -29,6 +33,21 @@ it("does not let stale owner or proof suppress passive work",()=>{
  trips.set(card.id,{owner:"travel_player",proofDigest:"old-proof"});
  assert.equal(isWildsCrewPhysicallyActive(card,"travel_player",trips),false);
  assert.equal(settleWildsCrewPendingGrowth(state,"travel_player",trips).pendingTravelGrowthEvents.length,0);
+});
+it("holds an imported creature's exact travel head under the signed upload custody", async () => {
+ const state=queuedTravel(),card=state.inventory[0]!;
+ const identity=await createReceizIdIdentity({username:"new_keeper",displayName:"Keeper"});
+ const session={ keyId: identity.keyFile.keyId, actorId:"new_keeper", localAuthority:"verified" as const, remoteStatus:"offline" as const };
+ const claims=await recordWildzUploadOwnershipClaims({ database:createMemoryWildzContinuityDatabase(), session, keyFile:identity.keyFile, assets:[card],
+  sourceBytes:new Uint8Array([1]), attemptId:"offline-trip-upload",kaiUPulse:"123000001",uploadedAt:"2026-10-12T12:00:00.000Z" });
+ const custody=await admitWildzUploadClaimCrewCustody({session,cards:[card],claims});
+ const trips=new Map([[card.id,{owner:session.actorId,proofDigest:card.proof.digest}]]);
+ assert.equal(isWildsCrewPhysicallyActive(card,session.actorId,trips,custody),true);
+ assert.equal(isWildsCrewPhysicallyActive(card,session.actorId,trips,{owner:session.actorId}),false);
+ assert.equal(settleWildsCrewPendingGrowth(state,session.actorId,trips,1,custody),state);
+ trips.clear();
+ assert.equal(settleWildsCrewPendingGrowth(state,session.actorId,trips,1,custody).pendingTravelGrowthEvents.length,0);
+ assert.equal(card.manifest.ownerReceizId,"travel_player");
 });
 it("bounded settlement skips protected events without discarding or reordering them",()=>{
  const state=queuedTravel(),card=state.inventory[0]!,pending=state.pendingTravelGrowthEvents[0]!;

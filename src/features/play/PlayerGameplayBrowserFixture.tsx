@@ -18,10 +18,33 @@ import { projectWildsAquaticPresentationAtPosition } from "./wilds-aquatic-prese
 import { sampleWildsBuildGround } from "./wilds-build-ground";
 import {WildzMarketSheet} from '../market/WildzMarketSheet';
 import type {WildzMarketServiceV128} from '../market/wildz-market-service-v128';
+import type { WildzCrewCustody } from '@/lib/receiz/wildz-artifact-codec';
+
+async function admitFixtureUpload(owner: string, card: ReturnType<typeof sealCollectedCard>) {
+  const [{ createReceizIdIdentity }, { defaultIdentityRepository, defaultContinuityDatabase: database }, upload, codec] = await Promise.all([
+    import('@receiz/sdk'), import('@/lib/receiz/wildz-active-identity'), import('@/lib/receiz/wildz-upload-ownership'), import('@/lib/receiz/wildz-artifact-codec')
+  ]);
+  let session = await defaultIdentityRepository.active();
+  if (session?.actorId !== owner) {
+    const { keyFile } = await createReceizIdIdentity({ username: owner, displayName: 'Imported crew fixture' });
+    const prepared = await defaultIdentityRepository.prepare(keyFile);
+    await database.transaction(['identities','meta'], 'readwrite', tx => defaultIdentityRepository.writePrepared(tx, prepared, true));
+    session = prepared.session;
+  }
+  const active = session;
+  const claims = await upload.readWildzOwnerUploadOwnershipClaims(database, active, [card]);
+  const retained = claims.length ? claims : await defaultIdentityRepository.withKeyFile(active.keyId, keyFile => upload.recordWildzUploadOwnershipClaims({
+    database, session: active, keyFile, assets: [card], sourceBytes: new TextEncoder().encode(JSON.stringify(card)),
+    attemptId: 'fixture-imported-crew', kaiUPulse: '10000001', uploadedAt: card.manifest.capturedAt
+  }));
+  const custody = await codec.admitWildzUploadClaimCrewCustody({ session: active, cards: [card], claims: retained });
+  if (!custody) throw Error('fixture_imported_crew_custody_missing');
+  return custody;
+}
 
 /** Exercises the production canvas, input, rest and overlay path without a live identity. */
 export default function PlayerGameplayBrowserFixture() {
-  const [fixture, setFixture] = useState<(ReturnType<typeof createPlacementFixture> & { battle: boolean; building: boolean; shore: boolean; shelter: "inside" | "outside" | null }) | null>(null);
+  const [fixture, setFixture] = useState<(ReturnType<typeof createPlacementFixture> & { battle: boolean; building: boolean; shore: boolean; shelter: "inside" | "outside" | null; crewCustody?: WildzCrewCustody }) | null>(null);
   const [fixtureError, setFixtureError] = useState("");
   const [sleeping, setSleeping] = useState(false);
   const [movementMode, setMovementMode] = useState<"walk" | "run">("walk");
@@ -32,18 +55,22 @@ export default function PlayerGameplayBrowserFixture() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const quarry = params.get("companion") === "quarry";
-    const building = params.get("route") === "building";
+    const imported = params.get("route") === "imported-building";
+    const building = imported || params.get("route") === "building";
     const shelter: "inside" | "outside" | null = params.get("route") === "shelter" ? params.has("inside") ? "inside" : "outside" : null;
     const current = createPlacementFixture(shelter
       ? {ownerId: "player_shelter_fixture", storageKey: "wildz:test-fixture:player-shelter:v3",
         anchor: { x: 5000, y: sampleWildsBuildGround(5000, 5000).elevation, z: 5000 }}
       : quarry
       ? {ownerId: "player_quarry_fixture", storageKey: "wildz:test-fixture:quarry:v1", formId: "titanseal-1"}
-      : building ? {ownerId: "player_building_fixture", storageKey: "wildz:test-fixture:player-building:v1", buildingMaterials: true}
+      : building ? {ownerId: imported ? "imported_build_fixture" : "player_building_fixture", storageKey: imported ? "wildz:test-fixture:imported-build:v1" : "wildz:test-fixture:player-building:v1", buildingMaterials: true, ...(imported ? {captureOwnerId:"fixture_capture_keeper"} : {})}
       : {ownerId: "player_gameplay_fixture", storageKey: "wildz:test-fixture:player-gameplay:v1"});
     let cancelled = false;
     const ready = { ...current, battle: params.get("encounter") === "battle", building, shore: params.get("route") === "shore", shelter };
-    if (!shelter) setFixture(ready);
+    if (imported) void admitFixtureUpload(current.owner, current.card).then(crewCustody => {
+      if (!cancelled) setFixture({...ready, crewCustody});
+    }).catch(error => { if (!cancelled) setFixtureError(String(error)); });
+    else if (!shelter) setFixture(ready);
     else void (async () => {
       if (!await current.controller.restore()) {
         const node = current.definition.nodes[0]!;
@@ -99,11 +126,14 @@ export default function PlayerGameplayBrowserFixture() {
       <output data-testid="gameplay-state" style={{fontSize: 7, maxWidth: 140, maxHeight: 24, overflow: "hidden", pointerEvents: "none"}}>{JSON.stringify({player: observed?.player ?? initial.player, mode: observed?.playerBreaths?.mode ?? initial.playerBreaths?.mode,
         event: observed?.lastEvent, cardXp: observed?.cardXp, progress: observed?.companionProgress[fixture.card.manifest.familyId], beans: observed?.beans,
         ...(fixture.shelter ? { head: Object.values(fixture.queue.current().creations ?? {})[0]?.instance.head, floor: (observed ?? initial).siteSpace.position.y } : {})})}</output>
+      {fixture.crewCustody && <output hidden data-testid="imported-creation-state">{JSON.stringify(Object.values(observed?.ownedWorldAdditions.creations ?? {}).map(({instance,command}) => ({
+        id:instance.instanceId,head:instance.head,pose:instance.pose,plan:command.planDigest,worker:command.workerSources[0]?.card.manifest.ownerReceizId,materials:instance.embeddedResources
+      })))}</output>}
     </nav>
     {marketOpen&&localIdentity?<div style={{position:'fixed',inset:40,zIndex:1900,overflow:'auto'}}><WildzMarketSheet service={marketService} connected /></div>:null}
     <div className="wildz-app"><PlayCampaign key={`${sleeping}:${movementMode}`} enabled networkEnabled={false} creationController={fixture.building ? undefined : fixture.controller}
       ownerReceizId={fixture.owner} initialState={initial} initialWorld={{projection: fixture.queue.current(), mode: "kai_live"}}
-      initialPlayerContinuity={continuity}
+      initialPlayerContinuity={continuity} crewCustody={fixture.crewCustody}
       character={generateWildzCharacter({identityRef: fixture.owner, kaiPulse: "1", gender: "female", version: 1})}
       playerDisplayName="Gameplay fixture" walletAuthorityGeneration="fixture" walletIdentityKey={fixture.owner}
       walletReadIdentityKey={localIdentity?'a'.repeat(64):undefined} walletPublicUsername={localIdentity?'player_gameplay_fixture':null}

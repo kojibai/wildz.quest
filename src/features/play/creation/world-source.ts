@@ -30,9 +30,11 @@ import {projectWildsConstructionTerrain,sampleWildsConstructionTerrainAt} from '
 import {sampleWildsBuildGround} from '../wilds-build-ground';
 import { assertCreationTerrainSupport, assertCreationTerrainObjectsClear, creationUsesTerrainSupport, creationClearsNaturalScenery } from './ground-placement';
 import { isWildsNaturalSceneryId } from '../wilds-build-scenery';
+import { isCreationWorkerSourceQualified } from './world-worker-custody';
+import type { WildzCrewCustodyReference } from '../../../lib/receiz/wildz-artifact-codec';
 
 export const CREATION_WORLD_RULE = Object.freeze({ id: 'creation.world.construct.v1', componentRuleHead: CREATION_COMPONENT_RULE_HEAD, techniqueRule: CREATURE_CREATION_TECHNIQUE_RULE_V1, maximumWorkers: 32, maximumMaterialLots: 256, maximumTerrainTiles: 256, work: 'source-card-techniques', custody: 'exact-finite-lot-consumption', readiness: 'local-condition-restricts-source-capability', physical: 'canonical-terrain-discovery-burrows-construction-and-admitted-creations' });
-export type WildsCreationWorkerSource = Readonly<{ card: PortableCardAsset; condition: AdventureCardCondition }>;
+export type WildsCreationWorkerSource = Readonly<{ card: PortableCardAsset; condition: AdventureCardCondition; custody?: WildzCrewCustodyReference }>;
 export type WildsCreationConstructCommand = Readonly<{
   type: 'creation.construct'; commandId: string; instanceId: string; definition: CreationDefinition;
   context: CreationCompileContext; planDigest: string; workerSources: readonly WildsCreationWorkerSource[];
@@ -58,10 +60,13 @@ export const CREATION_WORLD_PHYSICAL_EVOLUTION_RULE_HEAD = constructionProofDige
   construct: CREATION_WORLD_PHYSICAL_BUILD_RULE_HEAD, evolution: CREATION_EVOLUTION_RULE_HEAD,
   maximumPredecessors: 64, identity: 'owner-current-head-compare-and-swap', history: 'exact-flat-source-and-event-citations' });
 function creationWorldBuildRuleHead(command: WildsCreationBuildCommand): string {
-  const geometry = creationWorldGeometryRuleHead(command);
-  if (command.placementSourceHead === undefined) return geometry;
-  if (!validConstructionHead(command.placementSourceHead)) throw Error('creation_world_placement_source_invalid');
-  return constructionProofDigest({ id: 'creation.world.placement-source.v1', geometry });
+  let rule = creationWorldGeometryRuleHead(command);
+  if (command.placementSourceHead !== undefined) {
+    if (!validConstructionHead(command.placementSourceHead)) throw Error('creation_world_placement_source_invalid');
+    rule = constructionProofDigest({ id: 'creation.world.placement-source.v1', geometry: rule });
+  }
+  return command.workerSources.some(worker => worker.custody !== undefined)
+    ? constructionProofDigest({ id: 'creation.world.worker-custody.v1', predecessor: rule }) : rule;
 }
 function creationWorldGeometryRuleHead(command: WildsCreationBuildCommand): string {
   if (creationClearsNaturalScenery(command.context)) {
@@ -193,10 +198,10 @@ export function creationWorldAvailability(world: WildsWorldProjection, actorId: 
 }
 
 /** Current device conditions can suppress canonical card techniques; they cannot grant techniques. */
-export function creationWorldWorkers(sources: readonly WildsCreationWorkerSource[], actorId: string) {
+export function creationWorldWorkers(sources: readonly WildsCreationWorkerSource[], actorId: string, commandDigest?: string) {
   if (!sources.length || sources.length > CREATION_WORLD_RULE.maximumWorkers || new Set(sources.map(s => s.card.id)).size !== sources.length) throw Error('creation_world_workers_invalid');
   for (const source of sources) {
-    if (!verifyAnyWildsCard(source.card).ok || (source.card.manifest.ownerReceizId !== actorId && !sameWildzPlayerCoordinate(source.card.manifest.ownerReceizId, actorId) ) || source.condition.assetId !== source.card.id) throw Error('creation_world_worker_source_invalid');
+    if (!verifyAnyWildsCard(source.card).ok || !isCreationWorkerSourceQualified(source, actorId, commandDigest) || source.condition.assetId !== source.card.id) throw Error('creation_world_worker_source_invalid');
     validateAdventureCondition(source.condition);
   }
   const cards = sources.map(source => source.card);
@@ -273,7 +278,7 @@ export function resolveWorldCreationBuild(world: WildsWorldProjection, command: 
   }
   if (!command.actorPosition || ![command.actorPosition.x, command.actorPosition.y, command.actorPosition.z].every(Number.isFinite)
     || command.reachRule === undefined && !creationBuildInReach({ pose: context.pose, chunks: [] }, command.actorPosition)) throw Error('creation_world_build_out_of_reach');
-  const workers = creationWorldWorkers(command.workerSources, actorId);
+  const workers = creationWorldWorkers(command.workerSources, actorId, constructionProofDigest(command));
   if (constructionProofDigest([...context.techniques].sort()) !== constructionProofDigest(combineCreationTechniques(workers))) throw Error('creation_world_technique_source_mismatch');
   const fresh = compileCreation(definition, context);
   if (fresh.status !== 'ready' || fresh.plan.digest !== command.planDigest || fresh.plan.requiredWork < 1) throw Error('creation_world_plan_stale');
@@ -371,7 +376,7 @@ function compileWorldCreationCore(source: WildsCreationSourceRecord, prior: Wild
   const compiled = compileCreation(source.command.definition, source.command.context);
   if (compiled.status !== 'ready' || compiled.plan.requiredWork < 1 || compiled.plan.digest !== source.command.planDigest || constructionProofDigest(compiled.plan.pose) !== constructionProofDigest(source.instance.pose) || compiled.plan.worldId !== source.instance.worldId || compiled.plan.spaceId !== source.instance.spaceId) throw Error('creation_world_record_plan_invalid');
   if (source.command.reachRule && !creationBuildInReach(compiled.plan, source.command.actorPosition, source.command.reachRule)) throw Error('creation_world_build_out_of_reach');
-  const workers = creationWorldWorkers(source.command.workerSources, source.instance.ownerId);
+  const workers = creationWorldWorkers(source.command.workerSources, source.instance.ownerId, source.commandDigest);
   if (constructionProofDigest([...source.command.context.techniques].sort()) !== constructionProofDigest(combineCreationTechniques(workers))) throw Error('creation_world_record_crew_invalid');
   const paid = source.command.resources.reduce<Record<string, number>>((totals, resource) => ({ ...totals, [resource.kind]: (totals[resource.kind] ?? 0) + resource.quantity }), {});
   if (source.command.resources.length > CREATION_WORLD_RULE.maximumMaterialLots || new Set(source.command.resources.map(resource => resource.id)).size !== source.command.resources.length || source.command.resources.some(resource => resource.quantity !== 1 || !validConstructionHead(resource.head)) || constructionProofDigest(paid) !== constructionProofDigest(compiled.plan.requiredResources)) throw Error('creation_world_record_materials_invalid');

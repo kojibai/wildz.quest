@@ -15,11 +15,13 @@ import { creationPlacementMessage } from './placement-message';
 import type { CreationCommitResult, CreationDefinition, CreationInstanceRef } from './types';
 import { creationBuildInReach, CREATION_PHYSICAL_BUILD_REACH_RULE } from './build-reach';
 import { groundCreationCompileContext } from './ground-placement';
+import { bindCreationWorkerCustody, qualifyCreationBuildCustody } from './world-worker-custody';
+import type { WildzCrewCustody } from '../../../lib/receiz/wildz-artifact-codec';
 
 export type WorldCreationControllerInput = Readonly<{
   environment: () => Readonly<{ ownerId: string; worldId: string; spaceId: string }>;
   world: () => WildsWorldProjection | null;
-  crew: () => Readonly<{ cards: readonly PortableCardAsset[]; conditions: PlayState['adventureConditions'] }>;
+  crew: () => Readonly<{ cards: readonly PortableCardAsset[]; conditions: PlayState['adventureConditions']; custody?: WildzCrewCustody | null }>;
   position: () => Readonly<{ x: number; y: number; z: number }>;
   compileContext: (plan: CreationPlan) => CreationCompileContext | null;
   admit: (command: WildsCreationBuildCommand, beforeAdmit: CreationAdmissionFence) => Promise<Readonly<{ projection: WildsWorldProjection; events: readonly WildsWorldEvent[] }>>;
@@ -113,26 +115,29 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
       let command: WildsCreationBuildCommand;
       try {
         const crew = input.crew(), candidates = projectCreationWorkers(crew.cards, crew.conditions);
-        const workerSources = workerIds.map(id => {
+        const workerSources = await Promise.all(workerIds.map(async id => {
           const worker = candidates.find(candidate => candidate.assetId === id || candidate.subjectId === id), card = crew.cards.find(candidate => candidate.id === worker?.assetId);
           if (!card || !crew.conditions[card.id]) throw Error('creation_world_worker_missing');
-          const source = { card, condition: crew.conditions[card.id] };
-          return source;
-        });
-        const workers = creationWorldWorkers(workerSources, scope.ownerId), rawContext = input.compileContext(plan);
+          return bindCreationWorkerCustody({ card, condition: crew.conditions[card.id] }, scope.ownerId, crew.custody);
+        }));
+        if (!scopeMatches(scope)) throw Error('creation_world_scope_changed');
+        const workers = workerSources.map(source => candidates.find(candidate => candidate.assetId === source.card.id)!), rawContext = input.compileContext(plan);
         if (!rawContext) throw Error('creation_world_context_unavailable');
         const context = groundCreationCompileContext(definition, { ...withoutSelectedPhysical(rawContext), pose: plan.pose, techniques: combineCreationTechniques(workers) });
         if (context.sourceHead !== creationWorldSourceHead(world)) throw Error('creation_world_source_stale');
-        const compiled = compileCreation(definition, context);
-        if (compiled.status !== 'ready' || compiled.plan.digest !== plan.digest) throw Error('creation_world_plan_stale');
+        // The preview already carries its exact compiler inputs. The world
+        // admission worker independently recompiles before spending anything.
+        if (plan.definitionDigest !== definition.digest || plan.contextDigest !== constructionProofDigest(context)) throw Error('creation_world_plan_stale');
         const resources = selectCreationResources(Object.values(world.materialLots), context.budget, plan.requiredResources, creationWorldAvailability(world, scope.ownerId));
         if (Object.keys(resources.deficits).length) throw Error('creation_world_materials_unavailable');
         const operationId = `creation:${selected ? 'evolve' : 'construct'}:${crypto.randomUUID()}`;
         const actorPosition = input.position(), reachRule = CREATION_PHYSICAL_BUILD_REACH_RULE.id;
-        if (!creationBuildInReach(compiled.plan, actorPosition, reachRule)) throw Error('Move within 12 metres of your creation preview to build.');
+        if (!creationBuildInReach(plan, actorPosition, reachRule)) throw Error('Move within 12 metres of your creation preview to build.');
         const placementSourceHead = creationPlacementSourceHead(world, context, resources.lots);
         const fields = { commandId: operationId, definition, context, planDigest: plan.digest, workerSources, resources: resources.lots, actorPosition, reachRule, placementSourceHead };
         command = structuredClone(selected ? { ...fields, type: 'creation.evolve' as const, instanceId: selected.instanceId, expectedHead: selected.head } : { ...fields, type: 'creation.construct' as const, instanceId: `creation:instance:${crypto.randomUUID()}` });
+        await qualifyCreationBuildCustody(command, scope.ownerId, { live: crew.custody ?? null });
+        creationWorldWorkers(command.workerSources, scope.ownerId, constructionProofDigest(command));
       } catch (error) { return reject(error instanceof Error ? error.message : 'The build sources could not be prepared.'); }
       let target = command;
       const unknown = (): CreationCommitResult => ({ status: 'unknown', operationId: target.commandId });
@@ -161,11 +166,17 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
               : creationPlacementSourceHead(current,exact.context,exact.resources) !== exact.placementSourceHead)) throw Error('creation_world_final_source_changed');
           exactPlan = compiled.plan;
         }
-        for (const expected of exact.workerSources) {
-          const card = crew.cards.find(candidate => candidate.id === expected.card.id);
-          if (!card || !same(card, expected.card) || !same(crew.conditions[card.id], expected.condition)) throw Error('creation_world_final_worker_changed');
+        let latest = crew;
+        if (exact.workerSources.some(source => source.custody)) {
+          await qualifyCreationBuildCustody(exact, scope.ownerId, { live: crew.custody ?? null });
+          latest = input.crew();
+          if (!scopeMatches(scope) || input.world() !== current || latest.custody !== crew.custody) throw Error('creation_world_final_worker_changed');
         }
-        creationWorldWorkers(exact.workerSources, scope.ownerId);
+        for (const expected of exact.workerSources) {
+          const card = latest.cards.find(candidate => candidate.id === expected.card.id);
+          if (!card || !same(card, expected.card) || !same(latest.conditions[card.id], expected.condition)) throw Error('creation_world_final_worker_changed');
+        }
+        creationWorldWorkers(exact.workerSources, scope.ownerId, constructionProofDigest(exact));
         if (!creationBuildInReach(exactPlan, input.position(), exact.reachRule)) throw Error('Move within 12 metres of your creation preview to build.');
         target = exact;
         authorizedForPersistence = true;

@@ -353,6 +353,7 @@ export function useWildsWorld(input: {
     for(const event of events)activityListener.current?.(projectWildsStoryActivity(event));
     return projection;
   },[edgeQueue]);
+  const currentApplicationResourceSource = useCallback(() => resourceSourceWorld.current, []);
 
   const projectPending = useCallback((base: WildsWorldProjection, entries: WildsWorldOutboxEntry[], adopt = false) => reconcileWildsWorldOutboxProjection({
     base, entries, actorId: input.actorId, current: edgeQueue.current,
@@ -768,9 +769,10 @@ export function useWildsWorld(input: {
     pendingCommand,
     submitCivicCommand: (command: WildsCityCommand) => post(command, null),
     refresh,
+    restoreLocalSource: restoreSession,
     adoptServerWorld,
     adoptApplicationResourceWorld,
-    currentApplicationResourceSource:()=>resourceSourceWorld.current,
+    currentApplicationResourceSource,
     digBurrow: (request:WildsBurrowRequest,actorPosition:{x:number;y:number;z:number}) => post({type:"construction.burrow.dig",request,actorPosition,cardProofDigest:input.activeCard?.proof.digest??"",commandId:commandId("command:burrow")}),
     createConstructionProject: (name: string, region: { x: number; z: number }) => post({ type: "construction.project.create", name, region, commandId: commandId("command:construction:project") }, null),
     placeConstructionComponent: (projectId: string, placement: WildsBlueprintPlacement, request: WildsConstructionPlacementRequest, actorPosition: { x: number; z: number }) => post({ type: "construction.component.place", projectId, placement, request, actorPosition, commandId: commandId("command:construction:place") }, null),
@@ -827,14 +829,15 @@ export function useWildsWorld(input: {
       const projection=await post(command,null,{beforeAdmit,onAdmitted:(_projection,admitted)=>{events.push(...admitted);}});
       return {projection,events};
     },
-    admitCreation: async (
+    admitCreation: (
       command: Extract<WildsWorldCommand, {type:"creation.construct"|"creation.evolve"}>,
       beforeAdmit: () => Promise<void>
-    ) => {
-      const events: WildsWorldEvent[] = [];
-      const projection = await post(command, null, { beforeAdmit, onAdmitted: (_projection, admitted) => { events.push(...admitted); } });
-      return { projection, events };
-    },
+    ) => new Promise<Readonly<{ projection: WildsWorldProjection; events: readonly WildsWorldEvent[] }>>((resolve, reject) => {
+      // Complete placement once the exact source is durable and applied. The
+      // post still finishes its ordered capture and delivery on the same command.
+      void post(command, null, { beforeAdmit, onAdmitted: (projection, events) => resolve({ projection, events }) })
+        .then(projection => resolve({ projection, events: [] }), reject);
+    }),
     admitCrewHarvest: async (
       command:Extract<WildsWorldCommand,{type:"resource.material.harvest"}>,
       authority:Readonly<{card:PortableCardAsset;cardAdmission?:WildzVaultCardMembershipProof|null}>,

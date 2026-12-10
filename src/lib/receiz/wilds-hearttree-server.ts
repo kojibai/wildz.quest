@@ -8,7 +8,7 @@ import { replayHearttreeTranscript, type HearttreeTranscript } from "@/features/
 import { verifyAnyWildsCard, type PortableCardAsset } from "@/features/play/portable-card";
 import { platform } from "@/lib/platform";
 import { createReceizCommerceAdapter } from "./adapter";
-import { resolveWildsMultiplayerActor, type WildsMultiplayerActor } from "./wilds-multiplayer-server";
+import { resolveWildsMultiplayerActor, wildsActorHasCardCustody, type WildsMultiplayerActor } from "./wilds-multiplayer-server";
 
 export type HearttreeAdmissionProjection = Readonly<{
   schema: "receiz.wilds.hearttree_projection.v1";
@@ -29,6 +29,7 @@ type HearttreeAdmissionBody = Readonly<{
   guestId?: unknown;
   idempotencyKey: string;
   cards: readonly PortableCardAsset[];
+  cardAdmissions?: Readonly<Record<string, unknown>>;
   priorConditions: Readonly<Record<string, HearttreeCardCondition>>;
   definition: HearttreeExpeditionDefinition;
   transcript: HearttreeTranscript;
@@ -104,7 +105,8 @@ function bodyValue(value: unknown): HearttreeAdmissionBody {
 function authorizeCards(actor: WildsMultiplayerActor, body: HearttreeAdmissionBody) {
   return body.cards.map((card) => {
     if (!verifyAnyWildsCard(card).ok) throw new Error("hearttree_card_proof_invalid");
-    if (!actor.practice && card.manifest.ownerReceizId !== actor.handle && card.manifest.ownerReceizId !== "wilds.player.receiz.id") throw new Error("hearttree_card_owner_invalid");
+    if (!actor.practice && card.manifest.ownerReceizId !== actor.handle && card.manifest.ownerReceizId !== "wilds.player.receiz.id"
+      && !wildsActorHasCardCustody(actor, card, body.cardAdmissions?.[card.id])) throw new Error("hearttree_card_owner_invalid");
     const condition = body.priorConditions[card.id] ?? emptyHearttreeCondition(card.id);
     return projectHearttreeCard(card, condition);
   });

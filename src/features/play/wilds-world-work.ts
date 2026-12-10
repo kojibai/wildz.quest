@@ -1,5 +1,5 @@
 import {
-  prepareWildsWorldOutboxEntry,
+  prepareQualifiedWildsWorldOutboxEntry,
   enqueueWildsWorldCommand,
   readWildsWorldOutbox,
   acknowledgeWildsWorldCommand,
@@ -20,7 +20,7 @@ export type WildsWorldWork =
 export async function performWildsWorldWork(work: WildsWorldWork) {
   switch (work.kind) {
     case "project": return projectWildsWorldOutboxCooperatively(work.base, work.actorId, work.entries);
-    case "prepare": return prepareWildsWorldOutboxEntry(work.base, work.entry, work.anchorId);
+    case "prepare": return prepareQualifiedWildsWorldOutboxEntry(work.base, work.entry, work.anchorId);
     case "persist": await enqueueWildsWorldCommand(work.entry); return undefined;
     case "read": return readWildsWorldOutbox(work.actorId);
     case "acknowledge": return acknowledgeWildsWorldCommand(work.actorId, work.commandId);

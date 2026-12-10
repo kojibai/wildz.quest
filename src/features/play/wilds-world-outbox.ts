@@ -20,6 +20,7 @@ import { compareWildsWorldEvents, type WildsWorldEvent } from "./wilds-world-eve
 import { constructionProofDigest, verifyWildsConstructionProject, verifyWildsConstructionChunk } from "./wilds-construction-project";
 import { isWildsEdgeAdmittedCommand } from "./wilds-world-authority";
 import { creationWorldEventMatches, isWorldCreationSuccessor, type WildsCreationBuildCommand } from './creation/world-source';
+import { prepareCreationWorldCustody, qualifyCreationBuildCustody, type WildzHeldCreationWorkerSources } from './creation/world-worker-custody';
 
 export type WildsWorldAdmittedSource = { anchorId: string; checkpoint?: WildsWorldCheckpoint; events: WildsWorldEvent[] };
 export type WildsWorldOutboxEntry = {
@@ -328,6 +329,16 @@ export function prepareWildsWorldOutboxEntry(base: WildsWorldProjection, entry: 
   };
 }
 
+export async function qualifyWildsWorldOutboxEntry(entry: WildsWorldOutboxEntry, held?: WildzHeldCreationWorkerSources) {
+  if (isCreationBuild(entry.command)) await qualifyCreationBuildCustody(entry.command, entry.actorId, { held });
+}
+
+export async function prepareQualifiedWildsWorldOutboxEntry(base: WildsWorldProjection, entry: WildsWorldOutboxEntry, anchorId?: string | null) {
+  await prepareCreationWorldCustody(base.creations);
+  await qualifyWildsWorldOutboxEntry(entry);
+  return prepareWildsWorldOutboxEntry(base, entry, anchorId);
+}
+
 function compactWildsWorldAdmissionAnchor(entry: WildsWorldOutboxEntry, anchorId?: string | null) {
   return entry.admittedSource && anchorId
     ? { ...entry, admittedSource: { anchorId, events: entry.admittedSource.events } }
@@ -342,7 +353,7 @@ export async function prepareAndPersistWildsWorldOutboxEntry(
   anchorId?: string | null,
   persist: (entry: WildsWorldOutboxEntry) => Promise<unknown> = persistWildsWorldCommandDurably
 ): Promise<ReturnType<typeof prepareWildsWorldOutboxEntry>> {
-  const prepared = prepareWildsWorldOutboxEntry(base, entry, anchorId);
+  const prepared = await prepareQualifiedWildsWorldOutboxEntry(base, entry, anchorId);
   if (prepared.projection === base || prepared.projection.revision === base.revision) return prepared;
   const durable = compactWildsWorldAdmissionAnchor(prepared.entry, anchorId);
   try { await persist(durable); }
@@ -379,9 +390,14 @@ export function projectWildsWorldOutbox(base: WildsWorldProjection, actorId: str
  * are identical to the synchronous projector. */
 export async function projectWildsWorldOutboxCooperatively(base: WildsWorldProjection, actorId: string, entries: WildsWorldOutboxEntry[]) {
   let projection = base;
+  await prepareCreationWorldCustody(base.creations);
   let started = performance.now();
   for (const entry of entries) {
-    projection = projectWildsWorldOutbox(projection, actorId, [entry]);
+    if (actorId !== entry.actorId) continue;
+    try {
+      await qualifyWildsWorldOutboxEntry(entry);
+      projection = projectWildsWorldOutbox(projection, actorId, [entry]);
+    } catch { /* Retain an unresolved command for exact recovery. */ }
     if (performance.now() - started >= 8) {
       await new Promise<void>(resolve => setTimeout(resolve, 0));
       started = performance.now();
@@ -503,7 +519,7 @@ export function createWildsWorldEdgeAdmissionQueue(input: {
         const fused = !admission && Boolean(input.prepareAndPersist);
         const prepared = fused
           ? await input.prepareAndPersist!(projection, exact, anchorId)
-          : await (input.prepare ?? prepareWildsWorldOutboxEntry)(projection, exact, anchorId);
+          : await (input.prepare ?? prepareQualifiedWildsWorldOutboxEntry)(projection, exact, anchorId);
         if (prepared.projection === projection || prepared.projection.revision === projection.revision) return projection;
         const durable = compactWildsWorldAdmissionAnchor(prepared.entry, anchorId);
         if(admission){
@@ -539,7 +555,8 @@ export async function drainWildsWorldOutbox(actorId: string, publish: (entry: Wi
 }
 
 /** Settled SDK envelopes also retain edge source after successful publication. */
-export async function restoreWildsWorldEdgeSource(base: WildsWorldProjection, actorId: string, storage = defaultStorage(actorId)) {
+export async function restoreWildsWorldEdgeSource(base: WildsWorldProjection, actorId: string, storage = defaultStorage(actorId), held?: WildzHeldCreationWorkerSources) {
+  await prepareCreationWorldCustody(base.creations, held);
   const queue = await createReceizOfflineProofQueue({ ownerId: actorId, storage });
   const snapshot = queue.snapshot();
   let projection = base;
@@ -557,7 +574,7 @@ export async function restoreWildsWorldEdgeSource(base: WildsWorldProjection, ac
         try { projection = preserveWildsConstructionHistory(verifyWildsWorldAdmittedSource(entry), projection); } catch { /* Invalid sources never acquire authority. */ }
       }
     }
-  });
+  }, held);
   return projection;
 }
 
@@ -567,7 +584,8 @@ export async function restoreWildsWorldEdgeSource(base: WildsWorldProjection, ac
 async function visitWildsWorldStoredSources(
   snapshot: ReceizOfflineProofQueueSnapshot,
   actorId: string,
-  visit: (entry: WildsWorldOutboxEntry, source?: { base: WildsWorldProjection; projection: WildsWorldProjection }) => void
+  visit: (entry: WildsWorldOutboxEntry, source?: { base: WildsWorldProjection; projection: WildsWorldProjection }) => void,
+  held?: WildzHeldCreationWorkerSources
 ) {
   const pendingIds = new Set(snapshot.pending.map(item => item.id));
   const anchors = new Map<string, WildsWorldProjection>();
@@ -581,8 +599,11 @@ async function visitWildsWorldStoredSources(
     const source = entry.admittedSource;
     if (!source && !pendingIds.has(entry.command.commandId)) continue;
     let verified: { base: WildsWorldProjection; projection: WildsWorldProjection } | undefined;
+    try { await qualifyWildsWorldOutboxEntry(entry, held); }
+    catch { continue; }
     if (source) {
       try {
+        await prepareCreationWorldCustody(source.checkpoint?.projection.creations, held);
         const sourceBase = source.checkpoint ? replayWildsWorld([], source.checkpoint) : anchors.get(source.anchorId);
         if (!sourceBase) throw Error("wilds_world_source_anchor_missing");
         verified = { base: sourceBase, projection: verifyWildsWorldAdmittedSource(entry, sourceBase) };

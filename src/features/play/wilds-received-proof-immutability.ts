@@ -1,3 +1,5 @@
+import { prepareCreationWorldCustody } from './creation/world-worker-custody';
+
 export const WILDS_WORLD_TRANSFER_PROOF_MAPS = ["constructionProjects", "constructionChunks", "constructionComponents",
   "constructionMaterialContributions", "constructionWorkContributions", "materialLots"] as const;
 const retainedProofs = new WeakSet<object>();
@@ -22,17 +24,18 @@ export function cloneRetainedWildsWorldProofs<T extends object>(world: T): T {
     row && typeof row === "object" && retainedProofs.has(row) ? row : structuredClone(row)]));
   return copy as T;
 }
-
 /** Prepare the first verified geometry in yielding slices before publishing a
  * received world. Subsequent synchronous render selectors reuse the same rows. */
 export async function prepareReceivedWildsWorldProofs<T>(projection: T, options: { cancelled?(): boolean } = {}): Promise<T> {
   if (options.cancelled?.()) return projection;
   retainReceivedWildsWorldProofs(projection);
   if (!projection || typeof projection !== "object") return projection;
+  const world = projection as unknown as import("./wilds-world-state").WildsWorldProjection;
+  await prepareCreationWorldCustody(world.creations);
+  if (options.cancelled?.()) return projection;
   const rows = Object.getOwnPropertyDescriptor(projection, "constructionComponents");
   if (!rows || !("value" in rows) || !rows.value || typeof rows.value !== "object" || !Object.keys(rows.value).length) return projection;
   const components = Object.entries(rows.value) as Rows;
-  const world = projection as unknown as import("./wilds-world-state").WildsWorldProjection;
   const context = { components, material: Object.entries(world.constructionMaterialContributions ?? {}), work: Object.entries(world.constructionWorkContributions ?? {}) };
   const first = components[0]?.[1];
   const previous = first && typeof first === "object" ? preparedGeometry.get(first) : undefined;

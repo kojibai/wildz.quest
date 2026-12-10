@@ -1,5 +1,5 @@
 import {ownershipSyncProjection,wildzOwnershipWitnessProjectionRecord} from "./wildz-ownership-reconcile";
-import {verifyWildzPublishedOwnershipClaims,readWildzOwnerUploadOwnershipClaims,wildzUploadCardRootDigest} from "./wildz-upload-ownership";
+import {verifyWildzPublishedOwnershipClaims,readWildzOwnerUploadOwnershipClaims,wildzUploadCardRootDigest,type WildzSignedUploadOwnershipClaim} from "./wildz-upload-ownership";
 import { migrateWildsInventoryCard } from "../../features/play/wilds-inventory-convergence";
 import { isLivingCardAsset } from "../../features/play/living-card-types";
 import { livingCardHasIrreversibleMortality, verifyLivingCardRetirementAuthority } from "../../features/play/living-card-proof";
@@ -43,7 +43,9 @@ import { openWildzSealedDocument } from "./wildz-sealed-document";
 /** Operational custody is issued only while inspecting an opened native source. */
 export type WildzCrewCustody = Readonly<{ owner: string }>;
 export type WildzCrewCustodySource = Readonly<{ artifactSha256: string; assetIds: readonly string[] }>;
-type CrewCustodyEntry = { card: PortableCardAsset; artifactSha256: string; nativeBearer?: true; localUpload?: true; localUploadKaiUPulse?: string; ownershipWitness?: WildzOwnershipWitness | null };
+type CrewCustodyEntry = { card: PortableCardAsset; artifactSha256: string; nativeBearer?: true; localUpload?: true; localUploadKaiUPulse?: string; uploadClaim?: WildzSignedUploadOwnershipClaim; ownershipWitness?: WildzOwnershipWitness | null };
+export type WildzCrewCustodyReference = Readonly<{artifactSha256: string; kind: 'native-bearer-v128' | 'opened-artifact'}>
+  | Readonly<{artifactSha256: string; kind: 'local-upload-v1'; attemptId: string; keyId: string; receipt: readonly string[]}>;
 const crewAdmissions = new WeakMap<WildzCrewCustody, readonly CrewCustodyEntry[]>();
 const crewCardChecks = new WeakMap<WildzCrewCustody, WeakMap<PortableCardAsset, boolean>>();
 const inspectionCrewAdmissions = new WeakMap<object, WildzCrewCustody>();
@@ -154,17 +156,35 @@ export function canOperateWildzCrewCard(card: PortableCardAsset, owner: string, 
   return allowed;
 }
 
+/** References point back to admitted exact sources. The reference alone never
+ * authorizes an action. A verifier must reopen it or match it to live custody. */
+export function wildzCrewCustodyReferences(card: PortableCardAsset, owner: string, token?: WildzCrewCustody | null): WildzCrewCustodyReference[] {
+  if (!token || !sameWildzPlayerCoordinate(token.owner, owner)) return [];
+  return (crewAdmissions.get(token) ?? []).flatMap((entry): WildzCrewCustodyReference[] => {
+    if (!crewEntryAdmitsCard(entry, card)) return [];
+    if (entry.uploadClaim) {
+      const { attemptId, keyId } = entry.uploadClaim.claim;
+      // Chunk the existing signed receipt so it fits the world's plain-data
+      // string slots. The concatenated canonical bytes are preserved exactly.
+      const receipt = canonicalPortableCardJson(entry.uploadClaim).match(/[\s\S]{1,2048}/g)!;
+      return [{ kind: 'local-upload-v1', artifactSha256: entry.artifactSha256, attemptId, keyId, receipt }];
+    }
+    return [{ kind: entry.nativeBearer ? 'native-bearer-v128' : 'opened-artifact', artifactSha256: entry.artifactSha256 }];
+  });
+}
+
 /** Local gameplay admission under the upload law; it carries no native witness,
  * successor or settlement authority. Only actual signed, root-bound claims issue it. */
 export async function admitWildzUploadClaimCrewCustody(input: Readonly<{
   session: Pick<WildzIdentitySession, "keyId" | "actorId">; cards: readonly PortableCardAsset[]; claims: readonly unknown[];
 }>) {
   const claims = await verifyWildzPublishedOwnershipClaims(input.claims);
-  const entries = claims.flatMap(({claim}) => {
+  const entries = claims.flatMap(signed => {
+    const { claim } = signed;
     const card = input.cards.find(card => card.id === claim.assetId);
     return claim.keyId === input.session.keyId && sameWildzPlayerCoordinate(claim.ownerReceizId, input.session.actorId)
       && card && verifyAnyWildsCard(card).ok && wildzUploadCardRootDigest(card) === claim.cardRootDigest
-      ? [{card: structuredClone(card), artifactSha256: claim.sourceArtifactSha256, localUpload: true as const, localUploadKaiUPulse: claim.kaiUPulse}] : [];
+      ? [{card: structuredClone(card), artifactSha256: claim.sourceArtifactSha256, localUpload: true as const, localUploadKaiUPulse: claim.kaiUPulse, uploadClaim: signed}] : [];
   });
   return entries.length ? issueCrewCustody(input.session.actorId, entries) : null;
 }

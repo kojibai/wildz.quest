@@ -85,21 +85,22 @@ export async function resolveWildsMultiplayerActor(
   };
 }
 
-export function authorizeWildsMultiplayerCard(actor: WildsMultiplayerActor, value: unknown, admission?: unknown) {
-  if (!value || typeof value !== "object") throw new Error("wilds_multiplayer_card_required");
-  const asset = value as PortableCardAsset;
+export function wildsActorHasCardCustody(actor: WildsMultiplayerActor, asset: PortableCardAsset, admission?: unknown) {
   const owner = asset.manifest?.ownerReceizId;
   const directlyOwned = sameWildzPlayerCoordinate(owner ?? "", actor.handle);
-  const admittedFromVault = !actor.practice
-    && !directlyOwned
-    && Boolean(actor.vaultCardRootSha256)
-    && verifyWildzVaultCardMembershipProof({
-      expectedRoot: actor.vaultCardRootSha256!,
+  const vaultRoot = actor.vaultCardRootSha256;
+  return directlyOwned || Boolean(!actor.practice && vaultRoot && verifyWildzVaultCardMembershipProof({
+      expectedRoot: vaultRoot,
       expectedPlayerHandle: actor.handle,
       card: asset,
       proof: admission
-    });
-  if (!actor.practice && !directlyOwned && !admittedFromVault) {
+    }));
+}
+
+export function authorizeWildsMultiplayerCard(actor: WildsMultiplayerActor, value: unknown, admission?: unknown) {
+  if (!value || typeof value !== "object") throw new Error("wilds_multiplayer_card_required");
+  const asset = value as PortableCardAsset;
+  if (!actor.practice && !wildsActorHasCardCustody(actor, asset, admission)) {
     throw new Error("wilds_multiplayer_card_owner_invalid");
   }
   return pvpCardFromAsset(asset);

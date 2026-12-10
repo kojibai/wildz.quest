@@ -39,6 +39,7 @@ import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordin
 import { extractVerifiedWildzCards } from "../../lib/receiz/wildz-cross-platform-cards";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
 import { removeWildzAssetsFromActiveVault } from "./wildz-ownership-reconciliation";
+import { prepareCreationWorldCustody } from "../play/creation/world-worker-custody";
 
 export type WildzRestoreCandidate =
   | {
@@ -400,6 +401,7 @@ export async function loadWildzRestoredOwnerState(input: {
     if (record.keyId === input.session.keyId && record.actorId === input.session.actorId
       && (record.schema === OWNER_STATE_SCHEMA || record.schema === LEGACY_OWNER_PLAY_STATE_SCHEMA)
       && Array.isArray(record.playState?.inventory)) {
+      if (input.session.localAuthority === "verified") await prepareCreationWorldCustody(record.playState.ownedWorldAdditions?.creations, { identity: input.session, database: input.database });
       const remembered = await restoreWildzInventoryMemory(input.database, input.session, record.playState.inventory);
       const inventory = remembered ?? await prepareWildsIncomingInventory(record.playState.inventory);
       // Older installs acquire the authenticated local head once. A storage or

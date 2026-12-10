@@ -54,6 +54,7 @@ import type { CreationSessionProps } from "./creation/CreationSession";
 import { describeWildsPoint } from "./wilds-world-geography";
 import {projectPlayerBreathState, playerBreathReadout} from "./player-breath-energy";
 import type { CreationCompileContext } from "./creation/compiler";
+import type { CreationInstanceRef } from "./creation/types";
 import creationPanelClasses from "./creation/creation.module.css";
 import { useWildsResourceExchange } from './use-wilds-resource-exchange';
 import { foodUnavailableForExchange } from './wilds-resource-exchange-inventory';
@@ -573,8 +574,8 @@ export function PlayCampaign({
   const settleLivingCreatures = useCallback(() => setState((current) => {
       const at = new Date().toISOString();
       const hidden = document.visibilityState === "hidden";
-      const travelSettled = settleWildsCrewPendingGrowth(current, ownerReceizId, physicalCrewTrips.current, hidden ? Infinity : 1);
-      const passiveCards = travelSettled.inventory.filter(asset => !isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current));
+      const travelSettled = settleWildsCrewPendingGrowth(current, ownerReceizId, physicalCrewTrips.current, hidden ? Infinity : 1, crewCustody);
+      const passiveCards = travelSettled.inventory.filter(asset => !isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current, crewCustody));
       // A timer for one due companion must not replay the entire restored crew
       // on a movement frame. The next inventory commit schedules the next due
       // companion; hidden-page settlement can still drain the whole collection.
@@ -593,7 +594,7 @@ export function PlayCampaign({
         ownerReceizId,
         at
       }), travelSettled));
-    }), [ownerReceizId]);
+    }), [ownerReceizId, crewCustody]);
   useEffect(() => {
     if (marketOnly) return;
     const settleWhenHidden = () => {
@@ -1311,6 +1312,11 @@ export function PlayCampaign({
       : "lotId" in command ? [command.lotId] : [];
     let selectedSourceIds: string[] = [];
     const sourceWorld = livingWorld.currentApplicationResourceSource();
+    const custodyBuild = (command.type === 'creation.construct' || command.type === 'creation.evolve')
+      && command.workerSources.some(worker => worker.custody) ? command : null;
+    if (custodyBuild && entry.actorId === ownerReceizId
+      && (custodyBuild.type === 'creation.construct' || !sourceWorld?.creations?.[custodyBuild.instanceId])
+      && hasHeldWildsConstructionMaterials({ world: livingWorld.currentSource(), actorId: entry.actorId, command: custodyBuild, lockedMemberIds: walletSourceLocksRef.current })) return null;
     const sourceCreation = (command.type === "creation.construct" || command.type === "creation.evolve") && sourceWorld
       && command.context.sourceHead === creationWorldSourceHead(sourceWorld);
     const sourceOwnerAction = command.type === "creation.action" && Boolean(sourceWorld?.creations?.[command.actionRequest.instanceId]);
@@ -1714,11 +1720,9 @@ export function PlayCampaign({
   const nearbyMonument=useMemo(()=>state.siteSpace.spaceId==='wildz.space.outer.v1'?monuments.find(monument=>
     Math.hypot(monument.position.x-state.player.x,monument.position.z-state.player.z)<=WILDS_MONUMENT_INTERACTION_RADIUS
     &&Math.abs(monument.position.y-state.siteSpace.position.y)<2):null,[monuments,state.player,state.siteSpace]);
-  const readApplicationCreationWorld = livingWorld.currentApplicationResourceSource, readBaselineCreationWorld = livingWorld.currentSource;
-  // Opening Build reads already admitted local source. Specific material
-  // commands still qualify their exact custody in admitResourceSourceCommand.
-  const currentCreationWorldSource = useCallback(() => readApplicationCreationWorld() ?? readBaselineCreationWorld(),
-  [readApplicationCreationWorld, readBaselineCreationWorld]);
+  // The edge source already carries both its durable local builds and admitted
+  // application resource successors. The latter still spend through their own rail.
+  const currentCreationWorldSource = livingWorld.currentSource;
   const atlasWorldReader = useRef(currentCreationWorldSource);
   atlasWorldReader.current = currentCreationWorldSource;
   const readAtlasWorldSource = useCallback(() => atlasWorldReader.current(), []);
@@ -1733,10 +1737,20 @@ export function PlayCampaign({
       physical: { projections: creationPhysical.projections, obstacles: livingPhysicalObstacles, sites: sitePhysical }
     });
   }, [creationOpen, creationContext, state.siteSpace.spaceId, creationWorldSnapshot, currentCreationWorldSource, creationPhysical.projections, livingPhysicalObstacles, sitePhysical]);
+  const validateWorldCreation = useCallback<NonNullable<CreationSessionProps['validatePlacement']>>((plan, definition) =>
+    localCreation.controller.validatePlacement(plan, liveCreationContext ?? undefined, definition), [localCreation.controller, liveCreationContext]);
+  const restoreLocalWorld = livingWorld.restoreLocalSource;
+  const readWorldCreationDraft = useCallback(async (ref: CreationInstanceRef) => {
+    const controller = localCreation.controller;
+    const held = await controller.resolve(ref.instanceId);
+    if (held) return held;
+    await restoreLocalWorld();
+    return controller.resolve(ref.instanceId);
+  }, [localCreation.controller, restoreLocalWorld]);
   creationRuntime.current={
     environment:()=>({ownerId:ownerReceizId,worldId:'wilds:global:v3',spaceId:state.siteSpace.spaceId}),
     world:currentCreationWorldSource,
-    crew:()=>({cards:crewCards,conditions:state.adventureConditions}),
+    crew:()=>({cards:crewCards,conditions:state.adventureConditions,custody:crewCustody}),
     position:()=>({x:state.player.x,y:verticalTraversalRef.current.layer==='ground'?state.siteSpace.position.y:verticalTraversalRef.current.worldY,z:state.player.z}),
     compileContext:plan=>{
       const requested = creationCommitContexts.current.get(plan.digest);
@@ -1778,7 +1792,7 @@ export function PlayCampaign({
   useEffect(() => {
     if (marketOnly) return;
     const nextDueAt = state.inventory.reduce<number | null>((earliest, asset) => {
-      if (isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current)) return earliest;
+      if (isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current, crewCustody)) return earliest;
       const dueAt = nextCreatureContinuityDueAt(asset);
       return dueAt === null || (earliest !== null && earliest <= dueAt) ? earliest : dueAt;
     }, null);
@@ -1786,16 +1800,16 @@ export function PlayCampaign({
     const delay = Math.max(0, Math.min(2_147_000_000, nextDueAt - Date.now()));
     const timer = window.setTimeout(settleLivingCreatures, delay);
     return () => window.clearTimeout(timer);
-  }, [marketOnly, settleLivingCreatures, state.inventory, ownerReceizId, crewExpeditions.activeTripRevision]);
+  }, [marketOnly, settleLivingCreatures, state.inventory, ownerReceizId, crewCustody, crewExpeditions.activeTripRevision]);
   useEffect(() => {
     if (marketOnly) return;
     if (shellOverlayOwner === "none" || !state.pendingTravelGrowthEvents.length) return;
     let cancelled = false;
     void wildzGameplayBackground.run(() => {
-      if (!cancelled) setState((current) => settleWildsCrewPendingGrowth(current, ownerReceizId, physicalCrewTrips.current, 1));
+      if (!cancelled) setState((current) => settleWildsCrewPendingGrowth(current, ownerReceizId, physicalCrewTrips.current, 1, crewCustody));
     });
     return () => { cancelled = true; };
-  }, [marketOnly, shellOverlayOwner, state.pendingTravelGrowthEvents, ownerReceizId, crewExpeditions.activeTripRevision]);
+  }, [marketOnly, shellOverlayOwner, state.pendingTravelGrowthEvents, ownerReceizId, crewCustody, crewExpeditions.activeTripRevision]);
   const earnedWorldPhi = useMemo(() => projectWildsEarnedPhi({ awards: Object.values(livingWorld.snapshot?.stewardPhiAwards ?? {}), ownerReceizId }), [livingWorld.snapshot?.stewardPhiAwards, ownerReceizId]);
   const witnessedSites = useRef<{ owner: string; keys: readonly string[] }>({ owner: ownerReceizId, keys: state.explorationAtlas.siteKeys });
   useEffect(() => {
@@ -4557,7 +4571,8 @@ export function PlayCampaign({
                 return {position:wildsBuildGroundPoint(p,liveCreationContext.spaceId,sampleWildsConstructionTerrainAt(constructionTerrainPads,p.x,p.z,sampleWildsBuildGround(p.x,p.z).elevation)),yaw:liveCreationContext.pose.yaw};
               }}
               recover={suppliedCreationController ? undefined : localCreation.controller.recover}
-              validatePlacement={suppliedCreationController ? undefined : (plan,definition)=>localCreation.controller.validatePlacement(plan,liveCreationContext,definition)}
+              validatePlacement={suppliedCreationController ? undefined : validateWorldCreation}
+              readWorldDraft={suppliedCreationController ? undefined : readWorldCreationDraft}
               onSaveObject={async instanceId => {
                 const saved = await saveWorldCreationProofImage({ instanceId, resolve: localCreation.controller.resolve, world: livingWorld.currentSource, library: () => creationLibrary || null });
                 const url = URL.createObjectURL(new Blob([saved.bytes.slice().buffer as ArrayBuffer], {type: saved.mimeType}));
@@ -4729,6 +4744,7 @@ export function PlayCampaign({
         roster={state.inventory}
         hearttreeConditions={state.hearttreeConditions}
         hearttreeSquadAssetIds={state.hearttreeSquadAssetIds}
+        vaultAdmission={currentVaultAdmission}
         guestId={multiplayer.guestId}
         landmarkId={exclusiveOwner === "landmark" && activeLandmarkId !== "wayfinder-hollow" ? activeLandmarkId : null}
         onExit={() => {

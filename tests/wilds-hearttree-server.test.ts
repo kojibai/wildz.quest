@@ -7,6 +7,7 @@ import { createHearttreeRuntime, stepHearttreeRuntime } from "../src/features/pl
 import { hearttreeTranscript } from "../src/features/play/hearttree/transcript";
 import { sealCollectedCard } from "../src/features/play/portable-card";
 import { executeHearttreeAdmission, resetHearttreeAdmissionForTests, type HearttreeAdmissionDependencies } from "../src/lib/receiz/wilds-hearttree-server";
+import { createWildzVaultCardMembershipProof, deriveWildzVaultCardAdmission } from "../src/lib/receiz/wildz-vault-card-admission";
 
 function submitted() {
   const card = sealCollectedCard({ formId: "mintcub-1", ownerReceizId: "player.one", encounterId: "server", capturedAt: "2026-07-16T18:00:00.000Z" });
@@ -62,6 +63,22 @@ describe("Receiz Hearttree replay admission", () => {
     await assert.rejects(() => executeHearttreeAdmission(request, base, wrongOwner.deps), /hearttree_card_owner_invalid/);
     await assert.rejects(() => executeHearttreeAdmission(request, { ...base, definition: { ...base.definition, squadPins: [{ ...base.definition.squadPins[0]!, proofDigest: "sha256:changed" }] } }, dependencies().deps), /hearttree/);
     await assert.rejects(() => executeHearttreeAdmission(request, { ...base, transcript: { ...base.transcript, finalStateDigest: "sha256:changed" } }, dependencies().deps), /hearttree_transcript_digest_invalid/);
+  });
+
+  it("admits a held card through the bound Vault proof without changing its capture source", async () => {
+    resetHearttreeAdmissionForTests();
+    const body = submitted();
+    const card = body.cards[0]!;
+    const admission = deriveWildzVaultCardAdmission({ cards: [card], playerHandle: "current_keeper" });
+    const proof = createWildzVaultCardMembershipProof(admission, card);
+    const { deps, calls } = dependencies();
+    deps.resolveActor = async () => ({ playerId: "current_keeper", receizActorId: "current_keeper", handle: "current_keeper", practice: false, vaultCardRootSha256: admission.root });
+    await assert.rejects(() => executeHearttreeAdmission(request, { ...body, cardAdmissions: { [card.id]: { ...proof, root: 'sha256:' + '0'.repeat(64) } } }, deps), /hearttree_card_owner_invalid/);
+    assert.deepEqual(calls, []);
+    const result = await executeHearttreeAdmission(request, { ...body, cardAdmissions: { [card.id]: proof } }, deps);
+    assert.equal(result.receipt?.actorId, "current_keeper");
+    assert.equal(card.manifest.ownerReceizId, "player.one");
+    assert.deepEqual(calls, ["publish", "audit"]);
   });
 
   it("returns the same committed result for a duplicate idempotency key", async () => {
