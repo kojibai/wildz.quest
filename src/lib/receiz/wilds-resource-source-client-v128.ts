@@ -219,8 +219,11 @@ export function createWildsResourceSourceClientV128(input: Readonly<{
           || !(cause instanceof ReceizHttpError) || cause.status !== 503 || cause.message !== "SERVICE_CAPACITY_UNAVAILABLE") throw cause;
         const { sourceAuthority } = await revalidatePreparation(retained, page, input.authority.grant.applicationId);
         if (sourceAuthority.v123AuthorityDigest === input.authority.grant.authorityDigest
-          || sourceAuthority.ownerReceizId !== ownerReceizId || sourceAuthority.actorSubjectId !== input.authority.actorSubjectId
+          || sourceAuthority.ownerReceizId !== ownerReceizId
           || sourceAuthority.v123KeyId !== input.authority.keyFile.keyId) throw cause;
+        // A recreated device grant may admit a different operation subject
+        // for the same owner key. Its live session authorizes only the new
+        // candidate. The earlier sealed subject and proof remain intact.
         return execute(request, true);
       }
       if (publication.artifactSha256 !== sourceArtifact.artifactSha256 || publication.sourceKind !== "replay-segment"

@@ -160,11 +160,12 @@ test('a renewed build grant retains the sealed attempt and prepares the same log
   observations++;assert.deepEqual(request.sourceArtifact,original);
   throw new ReceizHttpError(503,{error:'SERVICE_CAPACITY_UNAVAILABLE'});
  }},assets:{async createProofObject(){seals++;throw Error('controlled_replacement_seal');}}} as unknown as ReceizClient;
- const create=(authority:typeof fixture.authority)=>createWildsResourceSourceClientV128({sdk,authority,session:fixture.session as never,recoveryStore:fixture.store});
+ const create=(authority:typeof fixture.authority)=>createWildsResourceSourceClientV128({sdk,authority,
+  session:{...fixture.session,actorSubjectId:authority.actorSubjectId} as never,recoveryStore:fixture.store});
  const sameGrant=await create(fixture.authority).publish({attemptId,page});
  assert.equal(sameGrant.status,'pending');
  assert.equal(seals,0);
- const authority={...fixture.authority,grant:{...fixture.authority.grant,authorityDigest:'f'.repeat(64)}};
+ const authority={...fixture.authority,actorSubjectId:`receiz:subject:${'f'.repeat(64)}`,grant:{...fixture.authority.grant,authorityDigest:'f'.repeat(64)}};
  const outcome=await create(authority).publish({attemptId,page});
  assert.equal(outcome.status,'pending');
  assert.equal(outcome.message,'controlled_replacement_seal');
