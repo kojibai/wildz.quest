@@ -1,8 +1,9 @@
+import {ReceizHttpError} from '@receiz/sdk';
 import {mergeQualifiedWildsResourceWorldV128} from '../../features/play/wilds-resource-application-world-v128';
 import {createWildzContinuityDatabase} from '../storage/wildz-indexed-db';
 import {createWildsWalletSourceSdkClientV128,WILDS_WALLET_RESOURCE_SOURCE_URL_V128} from '../../features/play/wallet/wilds-wallet-source-sdk-v128';
 import {createWildsResourcePackageExchangeV128,createWildsResourcePublicStoreLocatorV128} from './wilds-resource-exchange-v128';
-import type {WildsClearanceActionWorkerInitial} from './wilds-clearance-action-worker-runtime';
+import type {WildsClearanceActionWorkerInitial,WildsWorkerSourcePublicationReply} from './wilds-clearance-action-worker-runtime';
 export async function runWildsClearanceWorkerExchange(initial:WildsClearanceActionWorkerInitial,method:string,args:unknown[],callback:(method:string,args:unknown[])=>Promise<unknown>){
  const sdk=createWildsWalletSourceSdkClientV128({...initial.configuration,fetcher:async(request,init)=>{
   const body=init?.body instanceof FormData?{form:[...init.body.entries()]}:{text:init?.body??null};
@@ -12,8 +13,11 @@ export async function runWildsClearanceWorkerExchange(initial:WildsClearanceActi
  const author={...initial.author,signChallenge:async(challengeText:string)=>await callback('signChallenge',[challengeText]) as Awaited<ReturnType<NonNullable<typeof initial.author.signChallenge>>>};
  // The SDK instance that holds the credential also owns authenticated publication.
  const publicStore={...sdk.publicStore,signPublish:async(value:Parameters<typeof sdk.publicStore.signPublish>[0])=>await callback('signPublish',[value]) as Awaited<ReturnType<typeof sdk.publicStore.signPublish>>};
- const publishSealedSourceV124:typeof sdk.sources.publishSealedSourceV124=async value=>
-  await callback('publishSealedSource',[value]) as Awaited<ReturnType<typeof sdk.sources.publishSealedSourceV124>>;
+ const publishSealedSourceV124:typeof sdk.sources.publishSealedSourceV124=async value=>{
+  const reply=await callback('publishSealedSource',[value]) as WildsWorkerSourcePublicationReply;
+  if(!reply.ok)throw new ReceizHttpError(503,{error:'SERVICE_CAPACITY_UNAVAILABLE'});
+  return reply.publication;
+ };
  const sources={...sdk.sources,publishSealedSourceV124,publishSealedSource:publishSealedSourceV124};
  const signingSdk=new Proxy(sdk,{get(target,key){
   if(key==='publicStore')return publicStore;

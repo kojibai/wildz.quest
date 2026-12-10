@@ -1,4 +1,4 @@
-import {canonicalizeReceizV122,signReceizIdentityLoginProof,type ReceizAuthoritySessionV124,type ReceizClient} from '@receiz/sdk';
+import {canonicalizeReceizV122,ReceizHttpError,signReceizIdentityLoginProof,type ReceizAuthoritySessionV124,type ReceizClient} from '@receiz/sdk';
 import type {PortableCardAsset} from '../../features/play/portable-card';
 import {isWildsWalletResourceSourcePageUrlV128,isWildsWalletSourceSdkPathV128,WILDS_WALLET_RESOURCE_SOURCE_URL_V128} from '../../features/play/wallet/wilds-wallet-source-sdk-v128';
 import {isWildsResourceSourceOwnerUrlV128,WILDS_RESOURCE_SOURCE_PUBLISHER_NAMESPACE_V128,WILDS_RESOURCE_SOURCE_PUBLISHER_PATH_V128,wildzSourceOwnerUrlsV128} from './wildz-owned-source-locator-v128';
@@ -16,6 +16,9 @@ export type WildsClearanceActionWorkerInitial=Readonly<{
  configuration:{applicationId:string;baseUrl:string};author:WildsResourceSourceAuthorV128;
  session:ReceizAuthoritySessionV124;gameplayOwnerId:string;
 }>;
+export type WildsWorkerSourcePublicationReply=
+ | Readonly<{ok:true;publication:Awaited<ReturnType<ReceizClient['sources']['publishSealedSourceV124']>>}>
+ | Readonly<{ok:false}>;
 /** Closed public author projection. No encrypted/private key, passphrase, grant
  * token or identity artifact is copied into the admission worker. Its existing
  * short-lived session handle is required by exact SDK request/receipt binding. */
@@ -69,7 +72,13 @@ export function createWildsClearanceActionWorkerRuntime(input:WildsClearanceActi
      ||value.sourceArtifact?.schema!=='receiz.sealed-artifact-bytes.v124'
      ||typeof value.sourceArtifact.exactBytesB64u!=='string'||value.sourceArtifact.exactBytesB64u.length>2_000_000)
      throw Error('wilds_clearance_source_publication_invalid');
-    return input.sdk.sources.publishSealedSourceV124(value);
+    try{
+     return {ok:true,publication:await input.sdk.sources.publishSealedSourceV124(value)} satisfies WildsWorkerSourcePublicationReply;
+    }catch(cause){
+     if(cause instanceof ReceizHttpError&&cause.status===503&&cause.message==='SERVICE_CAPACITY_UNAVAILABLE')
+      return {ok:false} satisfies WildsWorkerSourcePublicationReply;
+     throw cause;
+    }
    }
    if(method!=='fetch')throw Error('wilds_clearance_callback_invalid');
    const wire=args[1] as {headers:[string,string][];text?:string|null;form?:[string,string|File][]};

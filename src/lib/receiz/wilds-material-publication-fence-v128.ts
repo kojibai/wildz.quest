@@ -2,7 +2,7 @@ import type {WildzContinuityDatabase,WildzContinuityTransaction} from '../storag
 import {canonicalPortableCardJson} from '../../features/play/portable-card';
 import type {WildsResourceGameplayCommandV128} from './wilds-resource-gameplay-v128';
 const fenceKey=(owner:string,id:string)=>JSON.stringify(['wildz.material-publication-fence.v128',owner,id]);
-const commandId=(attempt:string)=>/^material-(?:replay|use)(?:-reference)?:(.+)$/.exec(attempt)?.[1];
+const commandId=(attempt:string)=>/^(?:grant:[a-f0-9]{64}:)?material-(?:replay|use)(?:-reference)?:(.+)$/.exec(attempt)?.[1];
 /** This fence cancels local publication only; it never establishes custody. */
 export async function assertWildsMaterialPublicationOpenV128(tx:WildzContinuityTransaction,owner:string,attempt:string){
  const id=commandId(attempt);

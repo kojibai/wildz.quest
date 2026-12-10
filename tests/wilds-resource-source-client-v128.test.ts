@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { ReceizHttpError } from "@receiz/sdk";
 import { test } from "node:test";
 import { createReceizIdentityKeyFile, createReceizProofAuthorityChallenge, deriveReceizPortableOwnershipContinuity, deriveReceizSubjectIdV122, digestReceizCanonicalV122, parseReceizPortableAssetDocument, receizBase64UrlDecode, receizBase64UrlEncode, receizKaiNow, serializeReceizIdentityArtifact, sha256ReceizBytes, signReceizIdentityLoginProof, type ReceizClient } from "@receiz/sdk";
 import { createWildsResourceSourceClientV128, createWildsResourceSourceRecoveryStoreV128, openWildsResourceSourceAuthorityV128 } from "../src/lib/receiz/wilds-resource-source-client-v128";
@@ -143,6 +144,39 @@ test("resource source storage failure prevents all seal and publication writes",
   const fixture = await createFixture(database(true));
   await assert.rejects(fixture.create().publish({ attemptId: "collect:one", page: fixture.page }), /storage unavailable/);
   assert.equal(fixture.sealedInputs.length, 0);
+});
+
+test('a renewed build grant retains the sealed attempt and prepares the same logical append under the active grant',async()=>{
+ const fixture=await createFixture(),owner=fixture.authority.ownerReceizId;
+ const attemptId='material-replay-reference:creation:construct:retained';
+ const page={...fixture.page,appendId:'exact:logical:placement'};
+ await fixture.create().publish({attemptId,page});
+ const prepared=(await fixture.store.read(owner,attemptId))!;
+ const original={schema:'receiz.sealed-artifact-bytes.v124',exactBytesB64u:'eA',artifactSha256:'a'.repeat(64),
+  payloadSha256:'b'.repeat(64),filename:'retained-source.receizbundle',mimeType:'application/vnd.receiz.bundle+json'} as const;
+ const old=await fixture.store.retainSource(prepared,original);
+ let observations=0,seals=0;
+ const sdk={sources:{async publishSealedSourceV124(request:{sourceArtifact:typeof original}){
+  observations++;assert.deepEqual(request.sourceArtifact,original);
+  throw new ReceizHttpError(503,{error:'SERVICE_CAPACITY_UNAVAILABLE'});
+ }},assets:{async createProofObject(){seals++;throw Error('controlled_replacement_seal');}}} as unknown as ReceizClient;
+ const create=(authority:typeof fixture.authority)=>createWildsResourceSourceClientV128({sdk,authority,session:fixture.session as never,recoveryStore:fixture.store});
+ const sameGrant=await create(fixture.authority).publish({attemptId,page});
+ assert.equal(sameGrant.status,'pending');
+ assert.equal(seals,0);
+ const authority={...fixture.authority,grant:{...fixture.authority.grant,authorityDigest:'f'.repeat(64)}};
+ const outcome=await create(authority).publish({attemptId,page});
+ assert.equal(outcome.status,'pending');
+ assert.equal(outcome.message,'controlled_replacement_seal');
+ assert.equal(observations,2);
+ assert.equal(seals,1);
+ assert.deepEqual(await fixture.store.read(owner,attemptId),old);
+ const alternate=await fixture.store.read(owner,`grant:${authority.grant.authorityDigest}:${attemptId}`);
+ assert.ok(alternate);
+ assert.equal(alternate.preparation.replay.head,old.preparation.replay.head);
+ assert.deepEqual(alternate.preparation.replay.additions,old.preparation.replay.additions);
+ assert.equal(alternate.predecessorArtifact,old.predecessorArtifact);
+ assert.notEqual(alternate.idempotencyKey,old.idempotencyKey);
 });
 
 test('clearance pickup fences held identity and gameplay owner before any locator, seal or publication access',async()=>{

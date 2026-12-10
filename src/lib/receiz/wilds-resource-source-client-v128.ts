@@ -1,10 +1,10 @@
 import {
   canonicalizeReceizV122, createReceizProofAuthorityChallenge, digestReceizCanonicalV122, signReceizIdentityLoginProof,
   parseReceizPortableAssetDocument, prepareReceizDomainReplaySegmentProofObjectCandidateV124,
-  proofAuthorityChallengeBasisV123, readReceizIdentityArtifact, verifyReceizIdentityLoginProof,
+  proofAuthorityChallengeBasisV123, readReceizIdentityArtifact, ReceizHttpError, verifyReceizIdentityLoginProof,
   prepareReceizSubjectSourceProofObjectCandidateV124, receizBase64UrlDecode, receizBase64UrlEncode, receizKaiNow,
   serializeReceizPortableAssetDocument, sha256ReceizBytes, transportReceizSealedArtifactV124,
-  type ReceizAuthoritySessionV124, type ReceizClient, type ReceizKeyFile,
+  type ReceizAuthoritySessionV124, type ReceizClient, type ReceizDomainReplayProofSegmentChildV124, type ReceizKeyFile,
   type ReceizPortableSealedArtifactV124, type ReceizProofAuthorityChallengeV123,
   type ReceizProofAuthorityV123,
 } from "@receiz/sdk";
@@ -69,7 +69,7 @@ async function revalidatePreparation(value: SourceAttempt, page: WildsResourceSo
   const portable = await parseReceizPortableAssetDocument(JSON.parse(new TextDecoder().decode(bytes)));
   const carrier = JSON.parse(new TextDecoder().decode(receizBase64UrlDecode(portable.payload.bytesBase64Url)));
   if (carrier.schema !== "receiz.domain-replay-segment-proof.v124") throw Error("wilds_resource_source_recovery_invalid");
-  const child = JSON.parse(new TextDecoder().decode(receizBase64UrlDecode(carrier.segment.exactSegmentBytesB64u)));
+  const child = JSON.parse(new TextDecoder().decode(receizBase64UrlDecode(carrier.segment.exactSegmentBytesB64u))) as ReceizDomainReplayProofSegmentChildV124;
   const addition = child.replay.additions[0];
   const transportEvent=JSON.parse(new TextDecoder().decode(receizBase64UrlDecode(addition.exactEventBytesB64u)));
   const retainedEvent=await decodeWildsResourceEventV128(transportEvent);
@@ -97,7 +97,7 @@ async function revalidatePreparation(value: SourceAttempt, page: WildsResourceSo
     || canonicalizeReceizV122(candidate.carrier) !== canonicalizeReceizV122(prepared.candidate.carrier)
     || canonicalizeReceizV122(child.replay) !== canonicalizeReceizV122(prepared.replay)
     || child.sourceAuthority.ownerReceizId !== value.ownerReceizId) throw Error("wilds_resource_source_recovery_invalid");
-  return { ...prepared, candidate, appendIndex: new Map(prepared.appendIndex) };
+  return { ...prepared, candidate, appendIndex: new Map(prepared.appendIndex), sourceAuthority: child.sourceAuthority };
 }
 
 function checkSession(authority: WildsResourceSourceAuthorV128, session: ReceizAuthoritySessionV124) {
@@ -116,20 +116,21 @@ export function createWildsResourceSourceClientV128(input: Readonly<{
   sealPreparedReplay?: ReturnType<typeof createReceizOfflineSealer>["sealPreparedReplay"];
 }>) {
   const pending = new Map<string, Promise<WildsResourceSourcePublishResultV128>>();
-  const execute = async (request: Readonly<{ attemptId: string; page: WildsResourceSourcePageV128; beforeCommit?: (sourceArtifact: ReceizPortableSealedArtifactV124) => Promise<void> }>): Promise<WildsResourceSourcePublishResultV128> => {
+  const execute = async (request: Readonly<{ attemptId: string; page: WildsResourceSourcePageV128; beforeCommit?: (sourceArtifact: ReceizPortableSealedArtifactV124) => Promise<void> }>, renewed = false): Promise<WildsResourceSourcePublishResultV128> => {
     if (!/^[A-Za-z0-9:._-]{6,180}$/.test(request.attemptId)) throw Error("wilds_resource_source_attempt_invalid");
     checkSession(input.authority, input.session);
     const page = structuredClone(request.page), ownerReceizId = input.authority.ownerReceizId;
     // Witness caches are rebuilt/checkable, so only the exact semantic source
     // coordinates belong to this attempt's immutable request binding.
+    const attemptId = renewed ? `grant:${input.authority.grant.authorityDigest}:${request.attemptId}` : request.attemptId;
     const requestDigest = await digestReceizCanonicalV122({ schema: "wildz.resource-source-request.v128", ownerReceizId, applicationId: input.authority.grant.applicationId,
-      attemptId: request.attemptId, domainId: page.domainId, registryDigest: page.registryDigest, reducerDigest: page.reducerDigest,
+      attemptId, domainId: page.domainId, registryDigest: page.registryDigest, reducerDigest: page.reducerDigest,
       genesisHead: page.genesisHead, appendId: page.appendId, event: page.event, namespace: page.namespace,
       namespaceName: page.namespaceName, namespaceHead: page.namespaceHead, predecessorArtifactSha256: page.predecessor?.artifact.artifactSha256 ?? null });
-    let storageAttemptId = request.attemptId;
+    let storageAttemptId = attemptId;
     let retained = await input.recoveryStore.read(ownerReceizId, storageAttemptId);
     if (retained && (retained.schema !== "wildz.resource-source-attempt.v128" || retained.ownerReceizId !== ownerReceizId
-      || retained.attemptId !== request.attemptId || retained.requestDigest !== requestDigest)) return conflict();
+      || retained.attemptId !== attemptId || retained.requestDigest !== requestDigest)) return conflict();
     let prepared: Prepared | undefined;
     if (input.sealPreparedReplay && retained && !retained.localReplaySeal) {
       prepared = await revalidatePreparation(retained, page, input.authority.grant.applicationId);
@@ -206,7 +207,22 @@ export function createWildsResourceSourceClientV128(input: Readonly<{
       // proof preparation and durable Original retention, immediately before
       // the source CAS. They never become replay bytes or recovery authority.
       await request.beforeCommit?.(sourceArtifact);
-      const publication = await input.sdk.sources.publishSealedSourceV124({ applicationId: input.authority.grant.applicationId, authoritySessionHandle: input.session.authoritySessionHandle, sourceArtifact });
+      let publication;
+      try {
+        publication = await input.sdk.sources.publishSealedSourceV124({ applicationId: input.authority.grant.applicationId, authoritySessionHandle: input.session.authoritySessionHandle, sourceArtifact });
+      } catch (cause) {
+        // Ask Receiz to recover the exact original first. A new device grant
+        // cannot first-publish a segment authored under the old grant. A
+        // separately retained candidate carries the same event, append ID
+        // and predecessor through the same native CAS.
+        if (renewed || !/^material-(?:replay|use)-reference:/.test(request.attemptId)
+          || !(cause instanceof ReceizHttpError) || cause.status !== 503 || cause.message !== "SERVICE_CAPACITY_UNAVAILABLE") throw cause;
+        const { sourceAuthority } = await revalidatePreparation(retained, page, input.authority.grant.applicationId);
+        if (sourceAuthority.v123AuthorityDigest === input.authority.grant.authorityDigest
+          || sourceAuthority.ownerReceizId !== ownerReceizId || sourceAuthority.actorSubjectId !== input.authority.actorSubjectId
+          || sourceAuthority.v123KeyId !== input.authority.keyFile.keyId) throw cause;
+        return execute(request, true);
+      }
       if (publication.artifactSha256 !== sourceArtifact.artifactSha256 || publication.sourceKind !== "replay-segment"
         || !["published", "idempotent"].includes(publication.status)) throw Error("wilds_resource_source_publication_unconfirmed");
       return { status: "published", sourceArtifact, preparation: prepared, publication };
