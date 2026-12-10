@@ -38,7 +38,7 @@ import { canSleepInWildsBed, selectWildsBedAtPlayer, resolveWildsConstructionFun
 
 import dynamic from "next/dynamic";
 import {createPrewarmedPanel} from './prewarmed-panel';
-import {creationFloorSupportAt,creationPositionIsClear,type CreationNavigation} from './creation/navigation';
+import {creationFloorSupportAt,creationPositionIsClear} from './creation/navigation';
 import {reconcileWildsBedRest} from './wilds-bed-rest-runtime';
 import { startWildsVisibleDisplayClock } from "./wilds-visible-display-clock";
 import type {CreationController} from "./creation/controller";
@@ -473,9 +473,9 @@ export function PlayCampaign({
     return () => { current = false; };
   }, [enabled, marketOnly, worldVisible, ownerReceizId]);
   const creationPhysical=useSyncExternalStore(creationController?.subscribe||subscribeEmptyCreation,()=>creationController?.scope().ownerId===ownerReceizId?creationController.snapshot():EMPTY_CREATION_WORLD,()=>EMPTY_CREATION_WORLD);
-  const [creationScene,setCreationScene]=useState<{source:typeof creationPhysical;navigation:CreationNavigation|null}|null>(null);
-  const creationNavigation=creationScene?.source===creationPhysical?creationScene.navigation:null;
-  const handleCreationNavigation=useCallback((navigation:CreationNavigation|null)=>setCreationScene({source:creationPhysical,navigation}),[creationPhysical]);
+  // Movement uses the indexed, admitted body as soon as it is held locally.
+  // GPU pages may upload later without publishing a second physical state.
+  const creationNavigation = creationPhysical.navigation?.instanceCount ? creationPhysical.navigation : null;
   const [creationOpen,setCreationOpen]=useState(false);
   const [creationPlacing,setCreationPlacing]=useState(false);
   const [creationPreview,setCreationPreview]=useState<CreationPreview|null>(null);
@@ -698,13 +698,16 @@ export function PlayCampaign({
   const updateCameraHeading = useCallback((heading: number) => {
     cameraHeadingRef.current = heading;
   }, []);
-  const [playerHeading, setPlayerHeading] = useState(0);
+  const committedPlayerPose = useRef({ ...state.player, heading: 0 });
+  const deltaX = state.player.x - committedPlayerPose.current.x;
+  const deltaZ = state.player.z - committedPlayerPose.current.z;
+  const travelDistance = Math.hypot(deltaX, deltaZ);
+  const playerHeading = travelDistance > .0001 ? Math.atan2(deltaX, -deltaZ) : committedPlayerPose.current.heading;
   const [dreamTrial, setDreamTrial] = useState<WildsDreamTrial | null>(null);
   useEffect(() => { setDreamTrial(null); }, [ownerReceizId, state.siteSpace.spaceId]);
   useEffect(() => {
     if (!["bed", "sleep"].includes(state.playerBreaths?.mode ?? "")) setDreamTrial(null);
   }, [state.playerBreaths?.mode]);
-  const previousPlayerPosition = useRef(state.player);
   const [movementMode, setMovementMode] = useState<WildsMovementMode>(() => initialPlayerContinuity?.settings.movementMode ?? "walk");
   const [cardOrder, setCardOrder] = useState<WildzCardOrder>(() => initialPlayerContinuity?.settings.cardOrder ?? "rarity");
   const { memories: journeyMemories, remember: rememberJourney, journal: journeyJournal, ready: journeyReady } = useWildsJourney(marketOnly ? "" : ownerReceizId, state.journeyJournal);
@@ -860,7 +863,6 @@ export function PlayCampaign({
   }, [deckCards]);
   const nextHabitat = guideFamilies.find((family) => !discoveredByFamily.has(family.id))?.habitat ?? "the living frontier";
   const visibleGuideFamilies = guideFamilies.slice(0, 24);
-  const hudModel = projectWildzHud(state, { username: ownerReceizId, displayName: playerDisplayName },kaiUPulse);
   const cardAdmission = useMemo<WildzVaultCardMembershipProof | null>(() => {
     if (!activeAsset) return null;
     try {
@@ -1631,11 +1633,10 @@ export function PlayCampaign({
   }, [presenceMotion]);
   const playerHeadroomIsClear = useCallback((point: { x: number; y: number; z: number }, height: number) => {
     const spaceId = state.siteSpace.spaceId;
-    const admittedNavigation = creationPhysical.navigation;
     return wildsSiteHeadroomIsClear(siteRuntime, spaceId, point.x, point.y, point.z, height)
-      && (!admittedNavigation || creationPositionIsClear(admittedNavigation, spaceId, point, WILDS_PLAYER_BODY_RADIUS, height))
+      && (!creationNavigation || creationPositionIsClear(creationNavigation, spaceId, point, WILDS_PLAYER_BODY_RADIUS, height))
       && (spaceId !== "wildz.space.outer.v1" || wildsConstructionHeadroomIsClear(point, livingPhysicalObstacles, height));
-  }, [state.siteSpace.spaceId, siteRuntime, creationPhysical.navigation, livingPhysicalObstacles]);
+  }, [state.siteSpace.spaceId, siteRuntime, creationNavigation, livingPhysicalObstacles]);
   const stanceLocation = useRef<{ query: typeof playerHeadroomIsClear; point: typeof state.siteSpace.position } | null>(null);
   useLayoutEffect(() => {
     const point = state.siteSpace.position;
@@ -1809,8 +1810,10 @@ export function PlayCampaign({
     cursor: livingWorld.snapshot?.cursor ?? null
   }), [kaiUPulse, livingWorld.mode, livingWorld.snapshot?.cursor]);
   const livePlayerEnergy=useMemo(()=>projectPlayerBreathState({energy:state.energy,playerBreaths:state.playerBreaths},kaiMoment.uPulse),[state.energy,state.playerBreaths,kaiMoment.uPulse]);
-  const livePlayerBody=useMemo(()=>playerBreathReadout(livePlayerEnergy.playerBreaths),[livePlayerEnergy.playerBreaths]);
   const presentationState=useMemo(()=>({...state,...livePlayerEnergy}),[state,livePlayerEnergy]);
+  const hudModel = useMemo(() => projectWildzHud(presentationState, { username: ownerReceizId, displayName: playerDisplayName }),
+    [ownerReceizId, playerDisplayName, presentationState]);
+  const livePlayerBody = hudModel.energy.breaths ?? playerBreathReadout(livePlayerEnergy.playerBreaths);
   // An action settles at the live clock between display ticks. Its source must
   // not appear invalid/depleted while the displayed pulse catches up.
   const nourishmentKaiUPulse = Math.max(kaiUPulse, state.playerNourishment?.lastKaiUPulse ?? 0, state.playerLivestock?.lastKaiUPulse ?? 0);
@@ -2209,14 +2212,10 @@ export function PlayCampaign({
     };
   }, [marketOnly]);
 
-  useEffect(() => {
-    const previous = previousPlayerPosition.current;
-    const deltaX = state.player.x - previous.x;
-    const deltaZ = state.player.z - previous.z;
-    previousPlayerPosition.current = state.player;
-    if (Math.hypot(deltaX, deltaZ) > 3) resetTransientTraversal(state.player, aquaticPresentation.terrainElevation);
-    if (Math.hypot(deltaX, deltaZ) > 0.0001) setPlayerHeading(Math.atan2(deltaX, -deltaZ));
-  }, [aquaticPresentation.terrainElevation, resetTransientTraversal, state.player]);
+  useLayoutEffect(() => {
+    committedPlayerPose.current = { ...state.player, heading: playerHeading };
+    if (travelDistance > 3) resetTransientTraversal(state.player, aquaticPresentation.terrainElevation);
+  }, [aquaticPresentation.terrainElevation, playerHeading, resetTransientTraversal, state.player, travelDistance]);
 
   const joinedInvite = useRef(false);
   useEffect(() => {
@@ -2867,6 +2866,25 @@ export function PlayCampaign({
     else if (stewardPlacementPreview.blueprintId === "trail-bridge") void placeTrailBridge(stewardPlacementPreview.point);
     else void placeStewardGroundStructure(stewardPlacementPreview.blueprintId, stewardPlacementPreview.point);
   };
+  const nearbyOverlook = useMemo(() => wildsOverlookAt(state.player), [state.player]);
+  const handleWorldResource = useCallback((source: WildsResourceSource) => {
+    void currentGatherActions.current?.material(source);
+  }, []);
+  const handleScenePortal = useCallback((siteKey: string, direction: "enter" | "exit") => {
+    if (!canUseWorldStage()) return;
+    if (direction === "enter") {
+      const discovery = writeWildsSiteRuntimeDiscovery({ siteKey: null }, siteRuntime, state.siteSpace.spaceId,
+        state.player.x, state.siteSpace.position.y, state.player.z, 14);
+      if (discovery.siteKey !== siteKey) return;
+      const portal = siteRuntime.physical.portals.find(candidate => candidate.siteKey === siteKey);
+      const firstSurface = portal ? siteRuntime.physical.surfaces.find(surface => surface.spaceId === portal.toSpaceId) : null;
+      if (firstSurface?.flooded && !activeTraversalCapabilities.includes("swim")) {
+        showWorldFeedback("This entrance opens underwater. Lead with a creature that can swim.");
+        return;
+      }
+    }
+    worldInputDispatcherRef.current?.({ type: "site-portal", direction, siteKey, siteRuntime });
+  }, [activeTraversalCapabilities, canUseWorldStage, showWorldFeedback, siteRuntime, state.player, state.siteSpace]);
 
   if (!enabled) {
     if (marketOnly) return null;
@@ -2880,8 +2898,6 @@ export function PlayCampaign({
       </section>
     );
   }
-
-  const nearbyOverlook = wildsOverlookAt(state.player);
 
   const dispatch = (input: WildsInput) => {
     if (!interactionEnabled) return;
@@ -4183,11 +4199,9 @@ export function PlayCampaign({
               stewardPlacementPreview={stewardPlacementPreview}
               burrowPreview={burrowBuilder.preview ? {...burrowBuilder.preview,blocker:burrowBuilder.blocker} : null}
               creationPreview={creationPreview}
-              creationProjections={creationPhysical.projections}
               creationNavigation={creationNavigation||undefined}
               creationSource={creationPhysical}
               creationWorldId={creationController?.scope().worldId||'wilds:global:v3'}
-              onCreationNavigation={handleCreationNavigation}
               constructionPreview={continuousBuilder.preview}
               constructionSelectionEnabled={continuousBuilder.selectionEnabled && worldInteractionEnabled}
               onSelectConstruction={continuousBuilder.selectComponent}
@@ -4267,21 +4281,8 @@ export function PlayCampaign({
                 dispatchLayeredSearch(point);
               }}
               clearancePiles={clearancePiles} onCollectClearance={pile=>{void collectClearancePile(pile);}}
-              onInteractResource={(source) => { void gatherStewardResource(source); }}
-              onSitePortal={(siteKey, direction) => {
-                if (!canUseWorldStage()) return;
-                const discovery = writeWildsSiteRuntimeDiscovery({ siteKey: null }, siteRuntime, state.siteSpace.spaceId, state.player.x, state.siteSpace.position.y, state.player.z, 14);
-                if (direction === "enter" && discovery.siteKey !== siteKey) return;
-                if (direction === "enter") {
-                  const portal = siteRuntime.physical.portals.find((candidate) => candidate.siteKey === siteKey);
-                  const firstSurface = portal ? siteRuntime.physical.surfaces.find((surface) => surface.spaceId === portal.toSpaceId) : null;
-                  if (firstSurface?.flooded && !activeTraversalCapabilities.includes("swim")) {
-                    showWorldFeedback("This entrance opens underwater. Lead with a creature that can swim.");
-                    return;
-                  }
-                }
-                dispatch({ type: "site-portal", direction, siteKey, siteRuntime });
-              }}
+              onInteractResource={handleWorldResource}
+              onSitePortal={handleScenePortal}
               onSelectOverlook={(overlookId) => {
                 if (!canUseWorldStage() || aerialMode !== "ground" || nearbyOverlook?.id !== overlookId) return;
                 setActiveVistaId((current) => current === overlookId ? null : overlookId);

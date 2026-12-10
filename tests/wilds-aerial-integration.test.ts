@@ -130,7 +130,8 @@ describe("Wildz aerial and vista integration", () => {
   it("resets transient height after identity restore and large coordinate discontinuities", async () => {
     const campaign = await readFile("src/features/play/PlayCampaign.tsx", "utf8");
 
-    assert.match(campaign, /Math\.hypot\(deltaX, deltaZ\) > 3[\s\S]*resetTransientTraversal/);
+    assert.match(campaign, /const travelDistance = Math\.hypot\(deltaX, deltaZ\)/);
+    assert.match(campaign, /if \(travelDistance > 3\) resetTransientTraversal/);
     assert.match(campaign, /setState\(restoredPlayState\);[\s\S]*resetTransientTraversal\(restoredPlayState\.player/);
     assert.match(campaign, /type: "apply-rift-grant"[\s\S]*resetTransientTraversal\(result\.grant\.destination/);
   });

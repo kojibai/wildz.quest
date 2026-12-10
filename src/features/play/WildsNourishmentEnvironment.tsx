@@ -284,12 +284,14 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     for (const id of listening.current.keys()) if (!outer || props.suspended || !nextAnimalPicks.has(id)) listening.current.delete(id);
     const animalChanged=visibleAnimals.length!==renderedAnimals.current.length||visibleAnimals.some((animal,index)=>{
       const prior=renderedAnimals.current[index]!;
-      return animal.animalId!==prior.animalId||animal.species!==prior.species||animal.position.x!==prior.position.x||animal.position.y!==prior.position.y||animal.position.z!==prior.position.z;
+      return animal.animalId!==prior.animalId||animal.species!==prior.species;
     });
     renderedAnimals.current=visibleAnimals;
     const presentationChanged=renderedHunt.current!==props.hunt||renderedSelection.current!==props.selectedAnimalId;
     renderedHunt.current=props.hunt;renderedSelection.current=props.selectedAnimalId;
-    if(clockChanged||animalChanged||resourcesChanged||originChanged||presentationChanged){time.current.lastDraw=now;drawAnimals(clock!.read(now));}
+    // The next frame draws continuous motion at the latest coordinates. Draw
+    // immediately when picking, visibility, or the actual mounted batch changes.
+    if(animalChanged||resourcesChanged||originChanged||presentationChanged){time.current.lastDraw=now;drawAnimals(clock!.read(now));}
   });
   useFrame(()=>{
     const now=performance.now();

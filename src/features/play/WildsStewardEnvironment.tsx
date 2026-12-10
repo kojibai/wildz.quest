@@ -2,9 +2,10 @@
 
 import {wildsBuildSceneryClearedAt} from './wilds-build-scenery';
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, type ComponentProps } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { projectWildsResourcePresentationAvailability as projectWildsResourceAvailability, type WildsResourceSource } from "./wilds-resource-authority";
+import type { WildsResourceSource } from "./wilds-resource-authority";
+import { createWildsResourceCapacityReader } from "./wilds-resource-placements";
 import type { WildsWorldProjection } from "./wilds-world-state";
 import type { WildsStructureV1 } from "./wilds-steward-construction";
 import { projectWildsTerrainActorPosition } from "./wilds-terrain-rendering";
@@ -76,10 +77,6 @@ function createMaterials() {
 type Geometry = ReturnType<typeof createGeometry>;
 type Materials = ReturnType<typeof createMaterials>;
 
-function Shared({ geometry, material, ...props }: { geometry: THREE.BufferGeometry; material: THREE.Material } & ComponentProps<"mesh">) {
-  return <mesh {...props}><primitive attach="geometry" object={geometry} /><primitive attach="material" object={material} /></mesh>;
-}
-
 function writeConstructionStage(group: THREE.Group | null, progress: number, start: number, end: number) {
   if (!group) return;
   const local = Math.max(0, Math.min(1, (progress - start) / Math.max(.001, end - start)));
@@ -106,21 +103,16 @@ export function WildsStewardEnvironment({ activeWorkSource, placementPreview, li
   // Depend on that projection without closing over the moving player object.
   const nearbySources = siteSpaceId === "wildz.space.outer.v1" ? constructionSourcesNear(player) : null;
   const retired=useMemo(()=>new Set(Object.values(livingWorld?.buildingClearances??{}).flatMap(clearance=>clearance.sources.map(source=>source.sourceId))),[livingWorld?.buildingClearances]);
+  const capacityAt = useMemo(createWildsResourceCapacityReader, []);
   const sources = useMemo(() => {
     const projected: Array<{ source: WildsResourceSource; availableCapacity: number }> = [];
     if (!nearbySources) return projected;
     for (const source of nearbySources) {
       if(retired.has(source.sourceId)||wildsBuildSceneryClearedAt(siteRuntime.physical.sceneryClearance??[],source.position.x,source.position.z,.7))continue;
-      const state = livingWorld?.harvestedSources[source.sourceId];
-      const availability = projectWildsResourceAvailability(source, {
-        admittedHarvestedCapacity: state?.harvestedCapacity ?? 0,
-        lastHarvestKaiPulse: state?.lastHarvestKaiPulse ?? "0",
-        currentKaiPulse: String(kaiUPulse)
-      });
-      projected.push({ source, availableCapacity: availability.availableCapacity });
+      projected.push({ source, availableCapacity: capacityAt(source, livingWorld?.harvestedSources[source.sourceId], kaiUPulse) });
     }
     return projected;
-  }, [kaiUPulse, livingWorld?.harvestedSources, nearbySources,retired,siteRuntime.physical.sceneryClearance]);
+  }, [capacityAt, kaiUPulse, livingWorld?.harvestedSources, nearbySources, retired, siteRuntime.physical.sceneryClearance]);
   const structureIndex = useMemo(() => createWildsProximityIndex(
     Object.values(livingWorld?.structures ?? {}), (structure) => structure.structureId
   ), [livingWorld?.structures]);
@@ -137,7 +129,10 @@ export function WildsStewardEnvironment({ activeWorkSource, placementPreview, li
   }, [geometry, materials]);
   return <group name="wilds-steward-world">
     {placementPreview && siteSpaceId === "wildz.space.outer.v1" ? <StewardPlacementGhost geometry={geometry} materials={materials} player={player} preview={placementPreview} terrainElevation={terrainElevation} /> : null}
-    {sources.map(({ source, availableCapacity }) => <ResourceManifestation activeWorkSource={activeWorkSource} availableCapacity={availableCapacity} companionQualified={companionWorkFamilies.includes(source.requirements.creature)} companionReady={companionReady} geometry={geometry} key={source.sourceId} materials={materials} onInteract={onInteractSource} pending={pending && activeWorkSource?.sourceId === source.sourceId} player={player} siteRuntime={siteRuntime} siteSpaceId={siteSpaceId} source={source} terrainElevation={terrainElevation} />)}
+    {sources.map(({ source, availableCapacity }) => {
+      const work = activeWorkSource?.sourceId === source.sourceId ? activeWorkSource : null;
+      return <MemoResourceManifestation activeWorkSource={work} availableCapacity={availableCapacity} companionQualified={companionWorkFamilies.includes(source.requirements.creature)} companionReady={companionReady} geometry={geometry} key={source.sourceId} materials={materials} onInteract={onInteractSource} pending={pending && Boolean(work)} player={player} siteRuntime={siteRuntime} siteSpaceId={siteSpaceId} source={source} terrainElevation={terrainElevation} />;
+    })}
     {constructionSites.map((site) => <PartialConstructionSite geometry={geometry} key={site.siteId} materials={materials} player={player} site={site} terrainElevation={terrainElevation} />)}
     {structures.map((structure) => structure.blueprint === "trail-bridge"
       ? <TrailBridge geometry={geometry} key={structure.structureId} materials={materials} player={player} structure={structure} terrainElevation={terrainElevation} />
@@ -161,9 +156,9 @@ function PartialConstructionSite({ geometry, materials, player, site, terrainEle
   const material = site.stage === "materials-ready" ? materials.siteReady : materials.sitePlaced;
   const scaleZ = site.blueprint === "trail-bridge" ? 1.45 : .9;
   return <group name={`construction-site-${site.siteId}`} position={position} rotation={[0, rotation, 0]} userData={{ interactable: "construction-site", siteId: site.siteId, stage: site.stage }}>
-    <Shared geometry={geometry.siteMarker} material={material} position={[0, .05, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[1, scaleZ, 1]} />
-    {[[-2.15, .62, -1.7], [2.15, .62, -1.7], [-2.15, .62, 1.7], [2.15, .62, 1.7]].map((point, index) => <Shared castShadow geometry={geometry.post} key={index} material={material} position={point as [number, number, number]} scale={[.62, .48, .62]} />)}
-    {site.contributedLots.map((entry, index) => <Shared geometry={entry.kind === "timber" ? geometry.workChip : geometry.capacityPip} key={entry.lotId}
+    <mesh geometry={geometry.siteMarker} material={material} position={[0, .05, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[1, scaleZ, 1]} />
+    {[[-2.15, .62, -1.7], [2.15, .62, -1.7], [-2.15, .62, 1.7], [2.15, .62, 1.7]].map((point, index) => <mesh castShadow geometry={geometry.post} key={index} material={material} position={point as [number, number, number]} scale={[.62, .48, .62]} />)}
+    {site.contributedLots.map((entry, index) => <mesh geometry={entry.kind === "timber" ? geometry.workChip : geometry.capacityPip} key={entry.lotId}
       material={entry.kind === "timber" ? materials.timberChip : materials.stoneChip} position={[-.75 + index % 3 * .75, .18 + Math.floor(index / 3) * .16, 0]} scale={[1.7, 1.7, 1.7]} />)}
   </group>;
 }
@@ -185,20 +180,20 @@ function StewardPlacementGhost({ geometry, materials, player, preview, terrainEl
   const material = preview.valid ? materials.ghostValid : materials.ghostInvalid;
   const rotation = preview.rotationQuarterTurns * Math.PI / 2;
   return <group name={`steward-placement-ghost-${preview.blueprintId}`} position={position} rotation={[0, rotation, 0]} userData={{ previewOnly: true, valid: preview.valid }}>
-    <Shared geometry={geometry.ghostMarker} material={material} position={[0, .04, 0]} rotation={[-Math.PI / 2, 0, 0]} />
+    <mesh geometry={geometry.ghostMarker} material={material} position={[0, .04, 0]} rotation={[-Math.PI / 2, 0, 0]} />
     {preview.blueprintId === "trail-bridge" ? <>
-      <Shared geometry={geometry.bridgeDeck} material={material} position={[0, .28, 0]} />
-      {[-1.42, 1.42].map((x) => <Shared geometry={geometry.bridgeRail} key={x} material={material} position={[x, 1.05, 0]} />)}
+      <mesh geometry={geometry.bridgeDeck} material={material} position={[0, .28, 0]} />
+      {[-1.42, 1.42].map((x) => <mesh geometry={geometry.bridgeRail} key={x} material={material} position={[x, 1.05, 0]} />)}
     </> : preview.blueprintId === "steward-workbench" ? <>
-      <Shared geometry={geometry.benchTop} material={material} position={[0, 1.35, 0]} />
-      {[[-1.25, .65, -.48], [1.25, .65, -.48], [-1.25, .65, .48], [1.25, .65, .48]].map((point, index) => <Shared geometry={geometry.benchLeg} key={index} material={material} position={point as [number, number, number]} />)}
+      <mesh geometry={geometry.benchTop} material={material} position={[0, 1.35, 0]} />
+      {[[-1.25, .65, -.48], [1.25, .65, -.48], [-1.25, .65, .48], [1.25, .65, .48]].map((point, index) => <mesh geometry={geometry.benchLeg} key={index} material={material} position={point as [number, number, number]} />)}
     </> : preview.blueprintId === "trail-cache" ? <>
-      <Shared geometry={geometry.cacheBody} material={material} position={[0, .68, 0]} />
-      <Shared geometry={geometry.cacheLid} material={material} position={[0, 1.43, 0]} />
+      <mesh geometry={geometry.cacheBody} material={material} position={[0, .68, 0]} />
+      <mesh geometry={geometry.cacheLid} material={material} position={[0, 1.43, 0]} />
     </> : <>
-      <Shared geometry={geometry.foundation} material={material} position={[0, .24, 0]} />
-      {[[-2.45, 1.55, -1.95], [2.45, 1.55, -1.95], [-2.45, 1.55, 1.95], [2.45, 1.55, 1.95]].map((point, index) => <Shared geometry={geometry.post} key={index} material={material} position={point as [number, number, number]} />)}
-      <Shared geometry={geometry.roof} material={material} position={[0, 3.25, 0]} rotation={[0, Math.PI / 4, 0]} scale={[1, 1, .82]} />
+      <mesh geometry={geometry.foundation} material={material} position={[0, .24, 0]} />
+      {[[-2.45, 1.55, -1.95], [2.45, 1.55, -1.95], [-2.45, 1.55, 1.95], [2.45, 1.55, 1.95]].map((point, index) => <mesh geometry={geometry.post} key={index} material={material} position={point as [number, number, number]} />)}
+      <mesh geometry={geometry.roof} material={material} position={[0, 3.25, 0]} rotation={[0, Math.PI / 4, 0]} scale={[1, 1, .82]} />
     </>}
   </group>;
 }
@@ -210,9 +205,9 @@ function StewardWorkbench({ geometry, materials, player, structure, terrainEleva
   const position = projectWildsTerrainActorPosition(structure.position, player, 0, { actorElevation: structure.position.y, anchorElevation: terrainElevation });
   const rotation = structure.rotationQuarterTurns * Math.PI / 2;
   return <group name={`steward-workbench-${structure.structureId}`} position={position} rotation={[0, rotation, 0]} userData={{ interactable: "workbench", structureId: structure.structureId }}>
-    <Shared castShadow receiveShadow geometry={geometry.benchTop} material={materials.workshopWood} position={[0, 1.35, 0]} />
-    {[[-1.25, .65, -.48], [1.25, .65, -.48], [-1.25, .65, .48], [1.25, .65, .48]].map((point, index) => <Shared castShadow geometry={geometry.benchLeg} key={index} material={materials.workshopWood} position={point as [number, number, number]} />)}
-    <Shared geometry={geometry.toolRack} material={materials.workshopMetal} position={[0, 1.62, 0]} />
+    <mesh castShadow receiveShadow geometry={geometry.benchTop} material={materials.workshopWood} position={[0, 1.35, 0]} />
+    {[[-1.25, .65, -.48], [1.25, .65, -.48], [-1.25, .65, .48], [1.25, .65, .48]].map((point, index) => <mesh castShadow geometry={geometry.benchLeg} key={index} material={materials.workshopWood} position={point as [number, number, number]} />)}
+    <mesh geometry={geometry.toolRack} material={materials.workshopMetal} position={[0, 1.62, 0]} />
   </group>;
 }
 
@@ -223,9 +218,9 @@ function TrailCache({ geometry, materials, player, structure, terrainElevation }
   const position = projectWildsTerrainActorPosition(structure.position, player, 0, { actorElevation: structure.position.y, anchorElevation: terrainElevation });
   const rotation = structure.rotationQuarterTurns * Math.PI / 2;
   return <group name={`trail-cache-${structure.structureId}`} position={position} rotation={[0, rotation, 0]} userData={{ interactable: "trail-cache", structureId: structure.structureId }}>
-    <Shared castShadow receiveShadow geometry={geometry.cacheBody} material={materials.cacheWood} position={[0, .68, 0]} />
-    <Shared castShadow geometry={geometry.cacheLid} material={materials.workshopWood} position={[0, 1.43, 0]} />
-    {[-.85, .85].map((x) => <Shared geometry={geometry.cacheBand} key={x} material={materials.workshopMetal} position={[x, .7, 0]} />)}
+    <mesh castShadow receiveShadow geometry={geometry.cacheBody} material={materials.cacheWood} position={[0, .68, 0]} />
+    <mesh castShadow geometry={geometry.cacheLid} material={materials.workshopWood} position={[0, 1.43, 0]} />
+    {[-.85, .85].map((x) => <mesh geometry={geometry.cacheBand} key={x} material={materials.workshopMetal} position={[x, .7, 0]} />)}
   </group>;
 }
 
@@ -244,8 +239,6 @@ function ResourceManifestation({ activeWorkSource, geometry, materials, onIntera
   siteRuntime: WildsSiteRuntimeProjection;
   siteSpaceId: string;
 }) {
-  const readability = useWildsReadability();
-  const impact = useRef<THREE.Group>(null);
   const timber = source.kind === "timber";
   const hay = source.kind === "hay";
   const actorElevation = useMemo(() => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, source.position.x, source.position.z, source.position.y), [siteRuntime, siteSpaceId, source.position.x, source.position.y, source.position.z]);
@@ -259,50 +252,63 @@ function ResourceManifestation({ activeWorkSource, geometry, materials, onIntera
           : affordance.state === "working" ? materials.sourceWorking
             : materials.sourceRecovering;
   const ratio = Math.max(0, Math.min(1, availableCapacity / source.capacity));
-  const pips = Math.ceil(ratio * 4);
-  useFrame(() => {
-    if (!impact.current) return;
-    // Idle sources have no animated fragments. Avoid allocating/freeze-projecting
-    // work state for every visible source on every walking frame.
-    if (activeWorkSource?.sourceId !== source.sourceId || activeWorkSource.arrival?.atMs === null
-      || projectWildsHarvestWorkPhase(activeWorkSource, performance.now()) !== "work") {
-      impact.current.visible = false;
-      return;
-    }
-    const elapsedMs = performance.now() - (activeWorkSource.arrival?.atMs ?? activeWorkSource.startedAtMs);
-    const work = projectWildsWorkPresentation({
-      sourceId: source.sourceId,
-      activeSourceId: activeWorkSource?.sourceId ?? null,
-      commandPending: true,
-      commandSettled: false,
-      elapsedMs: elapsedMs + 280,
-      reducedMotion: readability.motionScale === 0
-    });
-    impact.current.visible = work.impact > .02;
-    impact.current.rotation.y = elapsedMs * .006;
-    impact.current.scale.setScalar(.35 + work.impact * .9);
-  });
   return <group name={`steward-source-${source.sourceId}`} onClick={(event) => {
     // Invisible resource proxies widen touch targets, but visible food/wildlife
     // under the same touch owns its action rather than harvesting through it.
     if (event.object.name === "resource-tap-proxy" && event.intersections.some(hit => hit.object.userData.nourishment)) return;
     event.stopPropagation(); if (!pending) onInteract?.(source);
   }} position={position} userData={{ affordance: affordance.state, availableCapacity, capacity: source.capacity }}>
-    <Shared geometry={timber ? geometry.timberRing : geometry.stoneRing} material={material} position={[0, .055, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[.82 + ratio * .18, .82 + ratio * .18, 1]} />
+    <ResourceMarker geometry={geometry} materials={materials} material={material} timber={timber} hay={hay} ratio={ratio} />
+    {activeWorkSource ? <ResourceWorkFragments activeWorkSource={activeWorkSource} geometry={geometry.workChip}
+      material={timber ? materials.timberChip : hay ? materials.hayBlade : materials.stoneChip} height={timber ? .78 : .34} /> : null}
+    <mesh name="resource-tap-proxy" geometry={geometry.sourceHit} material={materials.sourceHit} position={[0, timber ? 1.8 : hay ? .45 : .38, 0]} scale={timber ? [1, 1, 1] : [.72, hay ? .22 : .2, .72]} />
+  </group>;
+}
+
+const MemoResourceManifestation = memo(ResourceManifestation);
+
+const ResourceMarker = memo(function ResourceMarker({ geometry, materials, material, timber, hay, ratio }: {
+  geometry: Geometry; materials: Materials; material: THREE.Material; timber: boolean; hay: boolean; ratio: number;
+}) {
+  return <>
+    <mesh geometry={timber ? geometry.timberRing : geometry.stoneRing} material={material} position={[0, .055, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[.82 + ratio * .18, .82 + ratio * .18, 1]} />
     {hay ? <group name="hay-source-manifestation">
-      {Array.from({ length: 9 }, (_, index) => { const angle = index / 9 * Math.PI * 2; return <Shared castShadow geometry={geometry.hayTuft} key={index} material={materials.hayBlade} position={[Math.cos(angle) * (.18 + index % 3 * .12), .34, Math.sin(angle) * (.18 + index % 3 * .12)]} rotation={[0, angle, (index % 2 ? 1 : -1) * .12]} />; })}
+      {Array.from({ length: 9 }, (_, index) => { const angle = index / 9 * Math.PI * 2; return <mesh castShadow geometry={geometry.hayTuft} key={index} material={materials.hayBlade} position={[Math.cos(angle) * (.18 + index % 3 * .12), .34, Math.sin(angle) * (.18 + index % 3 * .12)]} rotation={[0, angle, (index % 2 ? 1 : -1) * .12]} />; })}
     </group> : null}
-    {Array.from({ length: pips }, (_, index) => {
+    {Array.from({ length: Math.ceil(ratio * 4) }, (_, index) => {
       const angle = index / 4 * Math.PI * 2;
-      return <Shared geometry={geometry.capacityPip} key={index} material={material} position={[Math.cos(angle) * .78, .08, Math.sin(angle) * .78]} />;
+      return <mesh geometry={geometry.capacityPip} key={index} material={material} position={[Math.cos(angle) * .78, .08, Math.sin(angle) * .78]} />;
     })}
-    <group name="work-impact-fragments" position={[0, timber ? .78 : .34, 0]} ref={impact} visible={false}>
-      {Array.from({ length: 6 }, (_, index) => {
-        const angle = index / 6 * Math.PI * 2;
-        return <Shared geometry={geometry.workChip} key={index} material={timber ? materials.timberChip : hay ? materials.hayBlade : materials.stoneChip} position={[Math.cos(angle) * (.2 + index * .035), .06 + (index % 3) * .08, Math.sin(angle) * (.2 + index * .035)]} rotation={[angle, angle * .5, 0]} />;
-      })}
-    </group>
-    <Shared name="resource-tap-proxy" geometry={geometry.sourceHit} material={materials.sourceHit} position={[0, timber ? 1.8 : hay ? .45 : .38, 0]} scale={timber ? [1, 1, 1] : [.72, hay ? .22 : .2, .72]} />
+  </>;
+});
+
+function ResourceWorkFragments({ activeWorkSource, geometry, material, height }: {
+  activeWorkSource: WildsActiveWorkSource; geometry: THREE.BufferGeometry; material: THREE.Material; height: number;
+}) {
+  const readability = useWildsReadability();
+  const impact = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const group = impact.current;
+    if (!group) return;
+    const now = performance.now();
+    if (projectWildsHarvestWorkPhase(activeWorkSource, now) !== "work") {
+      group.visible = false;
+      return;
+    }
+    const elapsedMs = now - (activeWorkSource.arrival?.atMs ?? activeWorkSource.startedAtMs);
+    const work = projectWildsWorkPresentation({
+      sourceId: activeWorkSource.sourceId, activeSourceId: activeWorkSource.sourceId, commandPending: true,
+      commandSettled: false, elapsedMs: elapsedMs + 280, reducedMotion: readability.motionScale === 0
+    });
+    group.visible = work.impact > .02;
+    group.rotation.y = elapsedMs * .006;
+    group.scale.setScalar(.35 + work.impact * .9);
+  });
+  return <group name="work-impact-fragments" position={[0, height, 0]} ref={impact} visible={false}>
+    {Array.from({ length: 6 }, (_, index) => {
+      const angle = index / 6 * Math.PI * 2;
+      return <mesh geometry={geometry} key={index} material={material} position={[Math.cos(angle) * (.2 + index * .035), .06 + (index % 3) * .08, Math.sin(angle) * (.2 + index * .035)]} rotation={[angle, angle * .5, 0]} />;
+    })}
   </group>;
 }
 
@@ -341,15 +347,15 @@ function TrailShelter({ geometry, materials, player, structure, terrainElevation
   const rotation = structure.rotationQuarterTurns * Math.PI / 2;
   return <group name={`trail-shelter-${structure.structureId}`} position={position} rotation={[0, rotation, 0]}>
     <group name="construction-stage-foundation" ref={foundation} scale={[1, .035, 1]}>
-      <Shared castShadow receiveShadow geometry={geometry.foundation} material={materials.foundation} position={[0, .2, 0]} />
+      <mesh castShadow receiveShadow geometry={geometry.foundation} material={materials.foundation} position={[0, .2, 0]} />
     </group>
     <group name="construction-stage-frame" ref={frame} scale={[1, .035, 1]} visible={false}>
-      {[[-2.45, 1.55, -1.95], [2.45, 1.55, -1.95], [-2.45, 1.55, 1.95], [2.45, 1.55, 1.95]].map((point, index) => <Shared castShadow geometry={geometry.post} key={index} material={materials.wood} position={point as [number, number, number]} />)}
-      <Shared castShadow geometry={geometry.beam} material={materials.wood} position={[0, 2.65, -1.95]} />
-      <Shared castShadow geometry={geometry.beam} material={materials.wood} position={[0, 2.65, 1.95]} />
+      {[[-2.45, 1.55, -1.95], [2.45, 1.55, -1.95], [-2.45, 1.55, 1.95], [2.45, 1.55, 1.95]].map((point, index) => <mesh castShadow geometry={geometry.post} key={index} material={materials.wood} position={point as [number, number, number]} />)}
+      <mesh castShadow geometry={geometry.beam} material={materials.wood} position={[0, 2.65, -1.95]} />
+      <mesh castShadow geometry={geometry.beam} material={materials.wood} position={[0, 2.65, 1.95]} />
     </group>
     <group name="construction-stage-finish" ref={finish} scale={[1, .035, 1]} visible={false}>
-      <Shared ref={roof} castShadow geometry={geometry.roof} material={materials.roof} position={[0, 3.25, 0]} rotation={[0, Math.PI / 4, 0]} scale={[1, 1, .82]} />
+      <mesh ref={roof} castShadow geometry={geometry.roof} material={materials.roof} position={[0, 3.25, 0]} rotation={[0, Math.PI / 4, 0]} scale={[1, 1, .82]} />
     </group>
   </group>;
 }
@@ -380,15 +386,15 @@ function TrailBridge({ geometry, materials, player, structure, terrainElevation 
   const plankSlots = [-3.55, -2.85, -2.15, -1.45, -.75, -.05, .65, 1.35, 2.05, 2.75, 3.45];
   return <group name={`trail-bridge-${structure.structureId}`} position={position} rotation={[0, rotation, 0]}>
     <group name="construction-stage-foundation" ref={foundation} scale={[1, .035, 1]}>
-      {[-1.12, 1.12].flatMap((x) => [-3.65, 3.65].map((z) => <Shared castShadow geometry={geometry.bridgeFooting} key={`footing-${x}-${z}`} material={materials.foundation} position={[x, -.62, z]} />))}
+      {[-1.12, 1.12].flatMap((x) => [-3.65, 3.65].map((z) => <mesh castShadow geometry={geometry.bridgeFooting} key={`footing-${x}-${z}`} material={materials.foundation} position={[x, -.62, z]} />))}
     </group>
     <group name="construction-stage-frame" ref={frame} scale={[1, .035, 1]} visible={false}>
-      <Shared castShadow receiveShadow geometry={geometry.bridgeDeck} material={materials.bridgeEdge} position={[0, -.13, 0]} />
-      {plankSlots.map((z, index) => <Shared castShadow receiveShadow geometry={geometry.bridgePlank} key={index} material={materials.bridgeWood} position={[0, .035, z]} />)}
+      <mesh castShadow receiveShadow geometry={geometry.bridgeDeck} material={materials.bridgeEdge} position={[0, -.13, 0]} />
+      {plankSlots.map((z, index) => <mesh castShadow receiveShadow geometry={geometry.bridgePlank} key={index} material={materials.bridgeWood} position={[0, .035, z]} />)}
     </group>
     <group name="construction-stage-finish" ref={finish} scale={[1, .035, 1]} visible={false}>
-      {[-1.42, 1.42].map((x) => <Shared castShadow geometry={geometry.bridgeRail} key={`rail-${x}`} material={materials.bridgeEdge} position={[x, .72, 0]} />)}
-      {[-1.42, 1.42].flatMap((x) => [-3.7, -1.25, 1.25, 3.7].map((z) => <Shared castShadow geometry={geometry.bridgePost} key={`post-${x}-${z}`} material={materials.bridgeEdge} position={[x, .48, z]} />))}
+      {[-1.42, 1.42].map((x) => <mesh castShadow geometry={geometry.bridgeRail} key={`rail-${x}`} material={materials.bridgeEdge} position={[x, .72, 0]} />)}
+      {[-1.42, 1.42].flatMap((x) => [-3.7, -1.25, 1.25, 3.7].map((z) => <mesh castShadow geometry={geometry.bridgePost} key={`post-${x}-${z}`} material={materials.bridgeEdge} position={[x, .48, z]} />))}
     </group>
   </group>;
 }

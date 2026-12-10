@@ -3,7 +3,7 @@
 import { WILDS_CAVE_EXTERIOR } from "./wilds-cave-exterior";
 import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { memo, useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { useWildsRockTexture, applyWildsRockUV } from "./wilds-rock-material";
 import { createWildsCaveBatch, naturalWildsCaveWalls } from "./wilds-cave-geometry";
@@ -17,7 +17,7 @@ import type { WildsQualityTier } from "./wilds-quality-profile";
 
 type DiscoveryMaterials = Readonly<{ stone: THREE.MeshStandardMaterial; bronze: THREE.MeshStandardMaterial; light: THREE.MeshStandardMaterial; alignedLight: THREE.MeshStandardMaterial; water: THREE.MeshStandardMaterial }>;
 
-export function WildsDiscoverySites({ runtime, player, space, elevation = space.position.y, onPortal, qualityTier = "medium", reducedMotion = false, lightState = null }: {
+export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, player, space, elevation = space.position.y, onPortal, qualityTier = "medium", reducedMotion = false, lightState = null }: {
   runtime: WildsSiteRuntimeProjection;
   player: PlayState["player"];
   space: WildsSiteSpaceState;
@@ -104,9 +104,9 @@ export function WildsDiscoverySites({ runtime, player, space, elevation = space.
     })}
     {nearbyMonuments.map(({ monument, distance }) => <DiscoveryMonument key={monument.id} monument={monument} materials={materials} player={player} elevation={elevation} qualityTier={distance <= WILDS_MONUMENT_DETAIL_RADIUS ? qualityTier : "low"} lightState={lightState?.id === monument.id ? lightState : null} />)}
   </group>;
-}
+});
 
-function MountainSurface({ color, distant, site, surface }: {
+const MountainSurface = memo(function MountainSurface({ color, distant, site, surface }: {
   color: string;
   distant: boolean;
   site: WildsDiscoverySiteProjection;
@@ -132,13 +132,13 @@ function MountainSurface({ color, distant, site, surface }: {
   return <mesh castShadow={!distant} geometry={geometry} name={surface.id} receiveShadow>
     <meshStandardMaterial map={texture} color={color} roughness={.98} side={2} />
   </mesh>;
-}
+});
 
-function WaterfallFlow({ site, materials, qualityTier,physical }: { site: WildsDiscoverySiteProjection; materials: DiscoveryMaterials; qualityTier: WildsQualityTier;physical:WildsSiteRuntimeProjection['physical'] }) {
+const WaterfallFlow = memo(function WaterfallFlow({ site, materials, qualityTier,physical }: { site: WildsDiscoverySiteProjection; materials: DiscoveryMaterials; qualityTier: WildsQualityTier;physical:WildsSiteRuntimeProjection['physical'] }) {
   const batches = useMemo(() => {const chute=projectWildsWaterfallChute(site)!,ids=new Set(physical.solids.map(solid=>solid.id));return createWildsWaterfallBatches({...chute,parts:chute.parts.filter(part=>!physical.sceneryClearance?.length||ids.has(part.solidId!))},site.entrance,qualityTier);}, [site, qualityTier,physical]);
   useEffect(() => () => disposeBatches(batches), [batches]);
   return <>{batches.map(batch => <mesh key={batch.material} name={`waterfall-${batch.material}:${site.key}`} geometry={batch.geometry} material={materials[batch.material]} receiveShadow={batch.material === "stone"} />)}</>;
-}
+});
 
 function DiscoveryMonument({ monument, materials, player, elevation, qualityTier, lightState }: { monument: WildsMonumentDescriptor; materials: DiscoveryMaterials; player: { x: number; z: number }; elevation: number; qualityTier: WildsQualityTier; lightState: WildsMonumentLightState | null }) {
   const light0 = lightState?.lights[0] ?? 0, light1 = lightState?.lights[1] ?? 0, light2 = lightState?.lights[2] ?? 0;
@@ -173,7 +173,7 @@ function CaveSurfaces({boxes,role,player,elevation}:{boxes:Parameters<typeof cre
 }
 
 
-function CaveEntrance({ interior = false, dug = false }: { interior?: boolean; dug?: boolean }) {
+const CaveEntrance = memo(function CaveEntrance({ interior = false, dug = false }: { interior?: boolean; dug?: boolean }) {
   const texture = useWildsRockTexture();
   const geometry = useMemo(() => {
     const arch = new THREE.TorusGeometry(1.05, .34, 5, 12);
@@ -200,4 +200,4 @@ function CaveEntrance({ interior = false, dug = false }: { interior?: boolean; d
     <mesh geometry={geometry}><meshStandardMaterial map={texture} color="#70685a" roughness={.98} /></mesh>
     <mesh position={[0, 0, -.12]}><circleGeometry args={[1.01, 16]} /><meshBasicMaterial color={interior ? "#31463b" : "#020304"} side={THREE.FrontSide} /></mesh>
   </group>;
-}
+});

@@ -27,7 +27,9 @@ describe("retained resource rendering", () => {
     const harvested = { [source.sourceId]: { harvestedCapacity: source.capacity, lastHarvestKaiPulse: "1000000" } } as WildsWorldProjection["harvestedSources"];
     const work: WildsActiveWorkSource = { sourceId: source.sourceId, kind: "timber", position: source.position, startedAtMs: 10, settledAtMs: null };
     const pristine = project(obstacles, {}, 0, null);
-    for (const pulse of [0, 1_000_000, 1_000_000 + source.replenishment.intervalPulses, 1_000_000 + source.replenishment.intervalPulses * source.capacity]) {
+    const firstRegrowth = 1_000_000 + source.replenishment.intervalPulses;
+    for (const pulse of [0, 1_000_000, firstRegrowth - 1, firstRegrowth, firstRegrowth + 1,
+      1_000_000 + source.replenishment.intervalPulses * source.capacity, firstRegrowth - 1]) {
       for (const activeWork of [null, work, { ...work, startedAtMs: 20 }]) {
         const actual = project(obstacles, harvested, pulse, activeWork);
         const expected = obstacles.filter(obstacle => obstacle.kind === "tree").map(obstacle => {

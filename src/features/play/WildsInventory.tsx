@@ -114,8 +114,8 @@ export function WildsInventory({
   const [vaultMessage, setVaultMessage] = useState("");
   const [fusionOpen, setFusionOpen] = useState(false);
   const [fusionParentB, setFusionParentB] = useState("");
-  const [compact, setCompact] = useState(false);
-  const [origin, setOrigin] = useState("https://receiz.app");
+  const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 820px)").matches);
+  const origin = typeof window === "undefined" ? "https://receiz.app" : window.location.origin;
   const [qr, setQr] = useState("");
   const [publicLinkStatus, setPublicLinkStatus] = useState("");
   const [importing, setImporting] = useState(false);
@@ -206,10 +206,6 @@ export function WildsInventory({
     setRarity("all");
     setPage(inventoryPageForAsset(inventoryIds, focusedAssetId, pageSize));
   }, [focusedAssetId, orderedInventory, pageSize]);
-
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
 
   useEffect(() => {
     setQr("");
@@ -580,7 +576,7 @@ export function WildsInventory({
         {selected && selectedForm ? (
           <aside className={`wilds-inventory-detail${selectedRetired ? " is-retired" : ""}`}>
             <div className={`wilds-selected-card-stage${cardSaveState === "success" ? " is-secured" : ""}`}>
-              {selectedRetired ? <div className="wilds-vault-card-memorial"><WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={false} /><strong>Retired memorial · swipe to view death record</strong></div> : <WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={speakingAssetId === selected.id} />}
+              {selectedRetired ? <div className="wilds-vault-card-memorial"><WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={false} deferBack /><strong>Retired memorial · swipe to view death record</strong></div> : <WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={speakingAssetId === selected.id} deferBack />}
               {cardSaveState === "success" ? <span aria-hidden="true" className="wilds-card-save-celebration"><i /><i /><i /><i /></span> : null}
             </div>
             {publicLinkStatus ? <div role="status" className={`wilds-card-public-link-status ${styles.publicLinkStatus}`}><Icons.external aria-hidden="true" size={18} /><div><strong>Public sharing link</strong><span>{publicLinkStatus}</span></div></div> : null}

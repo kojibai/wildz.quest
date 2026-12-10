@@ -34,14 +34,14 @@ const Page = memo(function Page({ chunk, materials, onRendered }: {
     });
     return <mesh ref={mesh} geometry={geometry} material={shared} onAfterRender={(_renderer, _scene, _camera, _geometry, _material, group) => onRendered(chunk.id, group?.count ?? chunk.positions.length / 3)} castShadow receiveShadow/>;
 });
-/** Only the admission store can supply source projections. Rendering and collision share paced page residency. */
+/** Only the admission store supplies the source projections for paced scene residency. */
 export default memo(function WildsCreations({ source, worldId, spaceId, position, profile, onNavigation }: {
     source: Pick<CreationPhysicalSnapshot, 'projections' | 'definitions'>;
     worldId: string;
     spaceId: string;
     position: CreationPoint;
     profile: WildsQualityProfile;
-    onNavigation: (navigation: CreationNavigation | null) => void;
+    onNavigation?: (navigation: CreationNavigation | null) => void;
 }) {
     const gl = useThree(state => state.gl), [runtime] = useState(() => createCreationSceneRuntime({ defer: work => queueMicrotask(work) }));
     const snapshot = useSyncExternalStore(runtime.subscribe, runtime.snapshot, runtime.snapshot), lifecycle = useMemo(() => ({ epoch: 0 }), []);
@@ -58,10 +58,10 @@ export default memo(function WildsCreations({ source, worldId, spaceId, position
         // Selection is batched by source/space/quality and a small spatial cell, outside the render callback.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [source, worldId, spaceId, profile, gl, runtime, materials, tileX, tileZ, height]);
-    useEffect(() => { onNavigation(snapshot.navigation); }, [snapshot.navigation, onNavigation]);
+    useEffect(() => { onNavigation?.(snapshot.navigation); }, [snapshot.navigation, onNavigation]);
     useEffect(() => { const epoch = ++lifecycle.epoch; return () => { queueMicrotask(() => { if (lifecycle.epoch === epoch) {
         runtime.close();
-        onNavigation(null);
+        onNavigation?.(null);
     } }); }; }, [runtime, onNavigation, lifecycle]);
     useFrame(() => { renderMeter.current.calls = 0; renderMeter.current.triangles = 0; runtime.paint(); });
     return <group position={creationSceneOffset(position)} name="source-admitted-creations">{snapshot.renderProjections.map(p => <group key={`${p.instanceId}:${p.head}`} name={p.instanceId}>{p.chunks.map(chunk => <Page key={chunk.id} chunk={chunk} materials={materials} onRendered={onRendered}/>)}</group>)}</group>;

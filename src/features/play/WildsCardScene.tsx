@@ -1,17 +1,19 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { PortableCardAsset } from "./portable-card";
 import { WildsCard } from "./WildsCard";
 import { WildsCardBack } from "./WildsCardBack";
 import type { AdventureCardCondition } from "./adventure/card-condition";
 
-export function WildsCardScene({ asset, origin, qr, condition, onSaveProof, tapToFlip = false, speaking = false, flipped:controlledFlipped,onFlippedChange,interactive=true,front }: { asset: PortableCardAsset; origin: string; qr: string; condition?: AdventureCardCondition | null; tapToFlip?: boolean; speaking?: boolean; onSaveProof?: () => Promise<void>;flipped?:boolean;onFlippedChange?(flipped:boolean):void;interactive?:boolean;front?:React.ReactNode }) {
+export function WildsCardScene({ asset, origin, qr, condition, onSaveProof, tapToFlip = false, speaking = false, flipped:controlledFlipped,onFlippedChange,interactive=true,front,deferBack=false }: { asset: PortableCardAsset; origin: string; qr: string; condition?: AdventureCardCondition | null; tapToFlip?: boolean; speaking?: boolean; onSaveProof?: () => Promise<void>;flipped?:boolean;onFlippedChange?(flipped:boolean):void;interactive?:boolean;front?:React.ReactNode;deferBack?:boolean }) {
   const scene = useRef<HTMLDivElement>(null);
   const lastGesture = useRef(-Infinity);
   const swipeStart = useRef<{ x: number; y: number; pointerId: number; startedAt: number; interactive: boolean } | null>(null);
   const [localFlipped, setFlipped] = useState(false);
   const flipped=controlledFlipped??localFlipped;
+  const [openedBack, setOpenedBack] = useState<PortableCardAsset | null>(flipped ? asset : null);
+  useEffect(() => { if (deferBack && flipped) setOpenedBack(asset); }, [asset, deferBack, flipped]);
   const flip = () => {if(onFlippedChange)onFlippedChange(!flipped);else setFlipped(value=>!value);};
   return (
     <div
@@ -85,7 +87,9 @@ export function WildsCardScene({ asset, origin, qr, condition, onSaveProof, tapT
       <div className="wilds-card-float">
         <div className={`wilds-card-flipper${flipped ? " is-flipped" : ""}`}>
           <div aria-hidden={flipped} className="wilds-card-face wilds-card-face-front" inert={flipped ? true : undefined}>{front??<WildsCard asset={asset} condition={condition} speaking={speaking} interactive={interactive}/>}</div>
-          <div aria-hidden={!flipped} className="wilds-card-face wilds-card-face-back" inert={!flipped ? true : undefined}><WildsCardBack onSaveProof={onSaveProof} asset={asset} condition={condition} origin={origin} qr={qr} /></div>
+          <div aria-hidden={!flipped} className="wilds-card-face wilds-card-face-back" inert={!flipped ? true : undefined}>
+            {!deferBack || flipped || openedBack === asset ? <WildsCardBack onSaveProof={onSaveProof} asset={asset} condition={condition} origin={origin} qr={qr} /> : null}
+          </div>
         </div>
       </div>
     </div>
