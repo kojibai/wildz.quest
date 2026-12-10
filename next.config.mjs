@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { workerDeploymentPlugin } from "./scripts/worker-deployment-plugin.mjs";
@@ -74,6 +76,11 @@ const nextConfig = {
   },
   reactStrictMode: true,
   webpack(config, { isServer, webpack, buildId, config: nextOptions }) {
+    if (config.cache?.type === "filesystem") {
+      // Patched packages can change exports while keeping their published version.
+      const dependencyDigest = createHash("sha256").update(readFileSync(new URL("./pnpm-lock.yaml", import.meta.url))).digest("hex");
+      config.cache.version = `${config.cache.version ?? ""}|${dependencyDigest}`;
+    }
     if (!isServer) {
       isolateMarketValueWorker(config.optimization?.splitChunks);
       config.plugins.push(new webpack.DefinePlugin({
