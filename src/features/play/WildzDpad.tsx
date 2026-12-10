@@ -2,13 +2,13 @@
 
 import { Icons } from "@/components/icons";
 import type { WildsInput } from "./game-state";
-import { cameraRelativeMovement, nextWildsMovementDeadline, type WildsMovementMode } from "./wilds-movement";
+import { cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline, type WildsMovementMode } from "./wilds-movement";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
 export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSignal = 0, label }: {
   cameraHeadingRef: RefObject<number>;
   movementMode: WildsMovementMode;
-  onInput: (input: WildsInput, firstStep?: boolean) => void;
+  onInput: (input: WildsInput, immediate?: boolean) => void;
   cancelSignal?: number;
   label?: string;
 }) {
@@ -19,6 +19,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
   const boundsRef = useRef<DOMRect | null>(null);
   const frameRef = useRef<number | null>(null);
   const nextEmissionRef = useRef<number | null>(null);
+  const lastDriven = useRef<{ x: number; z: number } | null>(null);
   const gestureRevisionRef = useRef(0);
   const input = useRef(onInput);
   const mode = useRef(movementMode);
@@ -28,14 +29,15 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
   input.current = onInput;
   mode.current = movementMode;
 
-  const emitMovement = useCallback((next = vector.current, sampledAt = performance.now()) => {
+  const emitMovement = useCallback((next = vector.current, sampledAt = performance.now(), turning = false) => {
     if (Math.hypot(next.x, next.z) < 0.08) return;
     const relative = cameraRelativeMovement(next, cameraHeadingRef.current);
-    const firstStep = dragging.current && nextEmissionRef.current === null;
+    const immediate = dragging.current && (nextEmissionRef.current === null || turning);
     if (dragging.current) {
       nextEmissionRef.current = nextWildsMovementDeadline(nextEmissionRef.current, sampledAt);
+      lastDriven.current = next;
     }
-    input.current({ type: "move-vector", x: relative.x, z: relative.z, mode: mode.current }, firstStep);
+    input.current({ type: "move-vector", x: relative.x, z: relative.z, mode: mode.current }, immediate);
   }, [cameraHeadingRef]);
 
   const reset = useCallback(() => {
@@ -49,6 +51,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
     if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
     nextEmissionRef.current = null;
+    lastDriven.current = null;
     vector.current = { x: 0, z: 0 };
     if (knobRef.current) knobRef.current.style.transform = "translate(0px, 0px)";
     setActive(false);
@@ -88,6 +91,15 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
     return next;
   }, []);
 
+  const steer = useCallback((event: { clientX: number; clientY: number }) => {
+    const next = update(event);
+    const deadline = nextEmissionRef.current;
+    const now = performance.now();
+    if (deadline === null || canStepOnJoystickTurn(lastDriven.current, next, deadline, now)) {
+      emitMovement(next, now, true);
+    }
+  }, [emitMovement, update]);
+
   useEffect(() => {
     const stop = () => reset();
     const finishPointer = (event: PointerEvent) => {
@@ -97,8 +109,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
       if (!dragging.current || activePointerIdRef.current !== event.pointerId) return;
       if (event.pointerType === 'mouse' && event.buttons === 0) reset();
       else if (!captureTargetRef.current || !event.composedPath().includes(captureTargetRef.current)) {
-        const next = update(event);
-        if (nextEmissionRef.current === null) emitMovement(next);
+        steer(event);
       }
     };
     // Capture-phase document listeners survive a failed pointer capture and an
@@ -116,7 +127,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
       document.removeEventListener("visibilitychange", stop);
       reset();
     };
-  }, [emitMovement, reset, update]);
+  }, [reset, steer]);
 
   const release = (event?: ReactPointerEvent<HTMLButtonElement>) => {
     if (event && activePointerIdRef.current !== event.pointerId) return;
@@ -146,8 +157,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
       }}
       onPointerMove={(event) => {
         if (!dragging.current || activePointerIdRef.current !== event.pointerId) return;
-        const next = update(event);
-        if (nextEmissionRef.current === null) emitMovement(next);
+        steer(event);
       }}
       onPointerUp={release}
       onContextMenu={(event) => { event.preventDefault(); reset(); }}

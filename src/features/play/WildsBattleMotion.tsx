@@ -6,8 +6,21 @@ import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, Vector3 } from "three
 import type { BattleState } from "./battle-engine";
 import type { WildsCreaturePose } from "./WildsCreatureActor";
 import { projectWildsBattleGesture, WILDS_THROW_RELEASE_MS, wildsBattleStrikes, wildsBattleStrikeTravel, type WildsBattleFeedback, type WildsBattleSide } from "./wilds-battle-motion";
+import type { WildsBattleGestureKind } from "./wilds-battle-moves";
 
 export type WildsBattleAttackPose = { head: number; tuck: number; bank: number; wings: number };
+
+const WILD_INTENT_POSES: Readonly<Record<WildsBattleGestureKind, WildsBattleAttackPose>> = {
+  lunge: { head: -.10, tuck: .20, bank: 0, wings: 0 },
+  sweep: { head: .04, tuck: .13, bank: .19, wings: 0 },
+  slam: { head: -.17, tuck: -.14, bank: 0, wings: 0 },
+  throw: { head: -.26, tuck: .07, bank: -.12, wings: .15 },
+  dart: { head: .10, tuck: .08, bank: 0, wings: .19 },
+  pounce: { head: .07, tuck: .36, bank: 0, wings: 0 },
+  dive: { head: .29, tuck: .23, bank: .08, wings: -.50 },
+  charge: { head: .32, tuck: .19, bank: 0, wings: 0 },
+  coil: { head: -.10, tuck: .29, bank: -.14, wings: 0 }
+};
 
 export type WildsBattleActorMount = {
   node: RefObject<Group | null>;
@@ -104,6 +117,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
         if (flash.current) flash.current.visible = false;
         if (projectile.current) projectile.current.visible = false;
       }
+      wild.attack.current = null;
       previous.current = current;
       motion.current = strikes.length ? { strikes, playerSlot: feedback?.playerSlot ?? 0, wildSlot: feedback?.wildSlot ?? 0,
         gesture: null, index: 0, elapsed: 0, sampled: 0, contacted: false,
@@ -112,8 +126,9 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
     }
     const active = motion.current;
     if (!active || !current) {
-      wild.pose.current = reducedMotion || current?.phase !== "player_turn" ? null
-        : current.intent.kind === "break" ? "coil" : current.intent.kind === "recover" ? "brace" : null;
+      const intent = !reducedMotion && current?.phase === "player_turn" ? current.intent : undefined;
+      wild.pose.current = intent?.kind === "break" ? "coil" : intent?.kind === "recover" ? "brace" : null;
+      wild.attack.current = intent?.move && intent.kind !== "recover" ? WILD_INTENT_POSES[intent.move.kind] : null;
       return;
     }
     const side = active.strikes[active.index]!;

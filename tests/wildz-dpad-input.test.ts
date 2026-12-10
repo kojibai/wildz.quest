@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { cameraRelativeMovement, nextWildsMovementDeadline } from '../src/features/play/wilds-movement';
+import { cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline } from '../src/features/play/wilds-movement';
 
 // Exercise the component's handlers and effects with a deterministic DOM/RAF
 // boundary. React state commits can be held back to reproduce a busy render.
@@ -11,7 +11,7 @@ function mountDpad() {
   const slots: { value: any; deps?: unknown[]; cleanup?: () => void }[] = [];
   let cursor = 0, now = 0, nextFrame = 0, effects: (() => void)[] = [];
   const frames = new Map<number, (now: number) => void>();
-  const inputs: { type: string; x: number; z: number }[] = [];
+  const inputs: { type: string; x: number; z: number; immediate: boolean }[] = [];
   const window = Object.assign(new EventTarget(), {
     requestAnimationFrame(callback: (now: number) => void) { frames.set(++nextFrame, callback); return nextFrame; },
     cancelAnimationFrame(id: number) { frames.delete(id); }
@@ -46,7 +46,7 @@ function mountDpad() {
     require(name: string) {
       if (name === 'react') return react;
       if (name === 'react/jsx-runtime') return { jsx: (type: unknown, props: unknown) => ({ type, props }), jsxs: (type: unknown, props: unknown) => ({ type, props }) };
-      if (name === './wilds-movement') return { cameraRelativeMovement, nextWildsMovementDeadline };
+      if (name === './wilds-movement') return { cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline };
       if (name === '@/components/icons') return { Icons: {} };
       throw Error(`Unexpected component dependency: ${name}`);
     }
@@ -58,7 +58,8 @@ function mountDpad() {
     hasPointerCapture() { return false; }, releasePointerCapture() {}
   };
   const knob = { style: { transform: '' } };
-  const props = { cameraHeadingRef: { current: 0 }, movementMode: 'walk', cancelSignal: 0, onInput: (input: any) => inputs.push(input) };
+  const props = { cameraHeadingRef: { current: 0 }, movementMode: 'walk', cancelSignal: 0,
+    onInput: (input: Omit<(typeof inputs)[number], 'immediate'>, immediate: boolean) => inputs.push({ ...input, immediate }) };
   const render = () => {
     cursor = 0;
     const tree = testModule.exports.WildzDpad(props);
@@ -125,6 +126,21 @@ test('dragging out of the D-pad center starts movement without waiting for the r
   assert.equal(pad.inputs.length, 1, 'immediate feedback must not add repeat steps');
   pad.step(30);
   assert.equal(pad.inputs.length, 2);
+  pad.unmount();
+});
+
+test('a held reversal spends one pending step immediately without adding repeat steps', () => {
+  const pad = mountDpad();
+  pad.initial.onPointerDown(pad.event());
+  pad.step(8);
+  pad.initial.onPointerMove(pad.event(1, { clientX: 8 }));
+  assert.deepEqual(pad.inputs.map(({ x, immediate }) => [x, immediate]), [[1, true], [-1, true]]);
+
+  for (let i = 0; i < 20; i++) pad.initial.onPointerMove(pad.event(1, { clientX: i % 2 ? 92 : 8 }));
+  pad.step(44);
+  assert.equal(pad.inputs.length, 2, 'the early step is already paid through the pending deadline');
+  pad.step(38);
+  assert.deepEqual(pad.inputs.map(({ x, immediate }) => [x, immediate]), [[1, true], [-1, true], [1, false]]);
   pad.unmount();
 });
 

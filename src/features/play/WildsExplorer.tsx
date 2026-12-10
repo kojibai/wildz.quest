@@ -600,11 +600,12 @@ export function WildsExplorer({
     if(leftWrist.current)leftWrist.current.rotation.y=aiming&&heldCreationEquipment?.hand==='left'?0:Math.PI/2-leftPose.wristY;
     if(rightWrist.current)rightWrist.current.rotation.y=aiming&&heldCreationEquipment?.hand==='right'?0:-Math.PI/2+rightPose.wristY;
     if (head.current && spine.current) {
-      // Use the collar's pivot so the chin follows the lean of the torso.
-      // The head carries a fraction of the tilt to keep the gaze forward.
-      headAnchor.set(0, .65, -.01).applyEuler(spine.current.rotation).add(spine.current.position);
+      // The neck extends forward from the collar as the torso folds. Its base
+      // remains inside the collar while the jaw clears the shoulder line.
+      headAnchor.set(0, .65 + stance * .05, -.01 - stance * .014)
+        .applyEuler(spine.current.rotation).add(spine.current.position);
       head.current.position.copy(headAnchor);
-      head.current.rotation.x = grounded ? tiredness * .07 + spine.current.rotation.x * .24 : 0;
+      head.current.rotation.x = grounded ? tiredness * .07 + spine.current.rotation.x * (.24 - stance * .08) : 0;
       head.current.rotation.z = spine.current.rotation.z * .3;
       head.current.rotation.y = sleeping ? .12 : Math.sin(elapsed * .72) * (moving ? .035 : .09) * motion;
       if (eyePoseRef) {

@@ -1,5 +1,6 @@
 import type { BattleElement, BattleFighter, BattleState } from "./battle-engine";
-import { creatureForm, type CreatureRenderRecipe } from "./creature-catalog";
+import { creatureForm } from "./creature-catalog";
+import { wildsBattleMoveForForm, type WildsBattleGestureKind } from "./wilds-battle-moves";
 
 export type WildsBattleSide = "player" | "wild";
 
@@ -7,8 +8,6 @@ export const WILDS_BATTLE_CONTACT_MS = 128;
 export const WILDS_BATTLE_STRIKE_MS = 224;
 export const WILDS_THROW_RELEASE_MS = 32;
 
-type WildsBattleGestureKind = "lunge" | "sweep" | "slam" | "throw" | "dart" | "pounce" | "dive" | "charge" | "coil";
-type WildsBattleMove = readonly [name: string, kind: WildsBattleGestureKind];
 type WildsBattleGesture = {
   kind: WildsBattleGestureKind;
   color: string;
@@ -32,21 +31,6 @@ const BATTLE_GESTURES: Record<BattleElement, readonly [WildsBattleGestureKind, W
   Stone: ["slam", "throw", "#cfaa7d"]
 };
 
-const SIGNATURE_MOVES: Readonly<Record<string, readonly [WildsBattleMove, WildsBattleMove]>> = {
-  mintcub: [["Briar Pounce", "pounce"], ["Seed Sling", "throw"]],
-  voltray: [["Static Dive", "dive"], ["Arc Javelin", "dart"]],
-  ledgerfox: [["Undertow Sweep", "sweep"], ["Riptide Rush", "charge"]],
-  titanseal: [["Faultline Stomp", "slam"], ["Rampart Charge", "charge"]]
-};
-
-const BODY_MOVES: Record<CreatureRenderRecipe["body"], readonly [WildsBattleMove, WildsBattleMove]> = {
-  round: [["Pounce", "pounce"], ["Volley", "throw"]],
-  long: [["Sweep", "sweep"], ["Rush", "charge"]],
-  armored: [["Stomp", "slam"], ["Charge", "charge"]],
-  winged: [["Dive", "dive"], ["Bolt", "dart"]],
-  serpentine: [["Coil Strike", "coil"], ["Lash", "sweep"]]
-};
-
 // Lift, head pitch at extension, and the contact beat in milliseconds.
 const STRIKE_SHAPES: Record<WildsBattleGestureKind, readonly [number, number, number]> = {
   lunge: [.19, -.24, 108],
@@ -60,29 +44,11 @@ const STRIKE_SHAPES: Record<WildsBattleGestureKind, readonly [number, number, nu
   coil: [.22, -.4, 112]
 };
 
-function moveForForm(form: NonNullable<ReturnType<typeof creatureForm>>, slot: 0 | 1): WildsBattleMove {
-  const signature = SIGNATURE_MOVES[form.familyId];
-  if (signature) return signature[slot];
-  if (slot === 1 && form.anatomy.detail === "horns") return ["Gore Rush", "charge"];
-  if (slot === 1 && form.anatomy.detail === "tail" && form.anatomy.body !== "long") return ["Tail Lash", "sweep"];
-  if (slot === 1 && form.anatomy.detail === "wings" && form.anatomy.body !== "winged") return ["Wing Dive", "dive"];
-  return BODY_MOVES[form.anatomy.body][slot];
-}
-
-export function wildsBattleMoveName(formId: string, slot: 0 | 1) {
-  const form = creatureForm(formId);
-  if (!form) return slot ? "Bond burst" : "Pulse strike";
-  const [name] = moveForForm(form, slot);
-  return SIGNATURE_MOVES[form.familyId]
-    ? (form.stage === 1 ? name : `${form.name}'s ${name}`)
-    : `${form.element} ${name}`;
-}
-
 /** Project existing fighter traits into body weight and handedness once per accepted strike. */
 export function projectWildsBattleGesture(fighter: BattleFighter, slot: 0 | 1, encounterIdentity = "", formId = fighter.id): WildsBattleGesture {
   const element = BATTLE_GESTURES[fighter.element];
   const form = creatureForm(formId);
-  const kind = form ? moveForForm(form, slot)[1] : element[slot];
+  const kind = form ? wildsBattleMoveForForm(form, slot)[1] : element[slot];
   const [lift, reachPitch, baseContact] = STRIKE_SHAPES[kind];
   const identity = `${formId}/${fighter.id}/${encounterIdentity}`;
   let seed = 0x811c9dc5 ^ slot;
@@ -169,7 +135,7 @@ export function createWildsBattleFeedback(initial: BattleState | null) {
       const before = snapshot.battle;
       const strikes = wildsBattleStrikes(before, battle);
       const playerSlot = cue && cue.before === before && strikes.includes("player") ? cue.slot : 0;
-      const wildSlot = before?.intent.kind === "break" ? 1 : 0;
+      const wildSlot = before?.intent.move?.slot ?? (before?.intent.kind === "break" ? 1 : 0);
       publish({ ...settled(battle), strikes, playerSlot, wildSlot });
     },
     finish(battle: BattleState | null) {

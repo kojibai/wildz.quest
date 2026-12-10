@@ -1,4 +1,6 @@
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
+import { creatureForm } from "./creature-catalog";
+import { WILDS_MOVE_COUNTERPLAY, wildsBattleMoveForForm, type WildsBattleGestureKind } from "./wilds-battle-moves";
 
 export type BattleParticipantInput = {
   assetId?: string;
@@ -20,6 +22,7 @@ export type BattleIntent = {
   label: "Strike" | "Break" | "Recover";
   detail: string;
   power: number;
+  move?: { slot: 0 | 1; kind: WildsBattleGestureKind };
 };
 
 export type BattleFighter = {
@@ -62,6 +65,7 @@ export type BattleState = {
   wild: BattleFighter;
   intent: BattleIntent;
   transcript: BattleTranscriptEntry[];
+  tactics?: "anatomy-v1";
 };
 
 export type BattleGrowthAward = {
@@ -135,16 +139,30 @@ function roll(state: BattleState, action: string, transcriptDigest: string) {
   return Number.parseInt(digest.slice(7, 15), 16) / 0xffffffff;
 }
 
-function intentFor(encounterSeed: string, wildId: string, turn: number): BattleIntent {
+const legacyWildIntent: BattleIntent = Object.freeze({
+  kind: "recover", label: "Recover", detail: "The wild is gathering itself behind a lighter attack.", power: .62
+});
+
+function intentFor(encounterSeed: string, wildId: string, turn: number, tactics?: BattleState["tactics"]): BattleIntent {
+  const form = tactics === "anatomy-v1" ? creatureForm(wildId) : undefined;
+  // The original sampler included the sha256: prefix and always reached Recover.
+  // Replay that result for encounters saved under the original rules.
+  if (!form) return legacyWildIntent;
   const digest = sha256PortableBasis(canonicalPortableCardJson({ encounterSeed, wildId, turn, purpose: "wild-intent-v2" }));
-  const value = Number.parseInt(digest.slice(0, 8), 16) % 6;
-  if (value <= 2) return { kind: "strike", label: "Strike", detail: "A quick direct attack is coming.", power: 1 };
-  if (value <= 4) return { kind: "break", label: "Break", detail: "A heavy hit will punish an open stance.", power: 1.28 };
-  return { kind: "recover", label: "Recover", detail: "The wild is gathering itself behind a lighter attack.", power: 0.62 };
+  const value = Number.parseInt(digest.slice(7, 15), 16) % 6;
+  const intent: Pick<BattleIntent, "kind" | "label" | "power"> = value <= 2
+    ? { kind: "strike", label: "Strike", power: .76 }
+    : value <= 4 ? { kind: "break", label: "Break", power: .94 }
+      : { kind: "recover", label: "Recover", power: .46 };
+  const slot = intent.kind === "break" ? 1 : 0;
+  const [, kind] = wildsBattleMoveForForm(form, slot);
+  return { ...intent, move: { slot, kind }, detail: intent.kind === "recover"
+    ? "A lighter follow-up. Press the opening."
+    : WILDS_MOVE_COUNTERPLAY[kind].tell };
 }
 
 function nextIntent(state: BattleState, turn: number) {
-  return intentFor(state.encounterSeed, state.wild.id, turn);
+  return intentFor(state.encounterSeed, state.wild.id, turn, state.tactics);
 }
 
 function tickConditions(fighterState: BattleFighter): BattleFighter {
@@ -171,13 +189,16 @@ export function startWildBattle(input: {
   wild: BattleParticipantInput;
 }): BattleState {
   const wild = fighter(input.wild, "wild");
+  // Encounters already held before this release keep their original rules.
+  const tactics = creatureForm(wild.id) ? "anatomy-v1" : undefined;
   return {
     encounterSeed: input.encounterSeed,
     phase: "player_turn",
     turn: 1,
     player: fighter(input.player, "player"),
     wild,
-    intent: intentFor(input.encounterSeed, wild.id, 1),
+    intent: intentFor(input.encounterSeed, wild.id, 1, tactics),
+    ...(tactics ? { tactics } : {}),
     transcript: []
   };
 }
@@ -205,13 +226,20 @@ export function battleGrowthAwards(previous: BattleState, next: BattleState, opt
   return awards;
 }
 
-function wildCounter(state: BattleState, player: BattleFighter, wild: BattleFighter, guarded: boolean, transcriptDigest: string) {
+function wildCounter(state: BattleState, player: BattleFighter, wild: BattleFighter, defense: "guard" | "focus" | "open", transcriptDigest: string) {
+  const guarded = defense !== "open";
   const variance = Math.floor(roll(state, `wild:${guarded ? "guarded" : "open"}`, transcriptDigest) * 4);
   const breakIntent = state.intent.kind === "break";
   const effectiveGuard = breakIntent && !guarded ? player.guard * 0.45 : player.guard;
   const raw = 8 + Math.floor(wild.power * 0.18) - Math.floor(effectiveGuard * 0.08) + variance;
-  const damage = Math.max(2, Math.round(raw * state.intent.power * (guarded ? (breakIntent ? 0.58 : 0.42) : 1)));
-  return withHp(player, player.hp - damage);
+  const move = state.tactics === "anatomy-v1" && state.intent.move ? WILDS_MOVE_COUNTERPLAY[state.intent.move.kind] : undefined;
+  const mitigation = guarded ? move?.[defense] ?? (breakIntent ? 0.58 : 0.42) : 1;
+  const damage = Math.max(2, Math.round(raw * state.intent.power * mitigation));
+  const hit = withHp(player, player.hp - damage);
+  const openHit = !guarded && state.intent.kind !== "recover" ? move?.openHit : undefined;
+  if (!openHit) return hit;
+  const [resource, amount] = openHit;
+  return { ...hit, [resource]: Math.max(0, hit[resource] - amount) };
 }
 
 export function applyBattleAction(state: BattleState, action: BattleAction): BattleState {
@@ -224,7 +252,7 @@ export function applyBattleAction(state: BattleState, action: BattleAction): Bat
 
   if (action.type === "switch") {
     const player = fighter(action.player, "player");
-    const afterCounter = wildCounter(state, player, state.wild, false, transcriptDigest);
+    const afterCounter = wildCounter(state, player, state.wild, "open", transcriptDigest);
     const phase = afterCounter.hp === 0 ? "defeated" : state.wild.hpRatio <= 0.3 ? "capture_ready" : "player_turn";
     const turn = state.turn + 1;
     return { ...state, phase, turn, player: afterCounter, wild: tickConditions(state.wild), intent: nextIntent(state, turn), transcript: entry(state, "switch", `Switched to ${player.name}.`, afterCounter, state.wild) };
@@ -235,7 +263,7 @@ export function applyBattleAction(state: BattleState, action: BattleAction): Bat
     if (roll(state, "capture", transcriptDigest) <= chance) {
       return { ...state, phase: "captured", transcript: entry(state, "capture", "Capture locked.", state.player, state.wild) };
     }
-    const player = wildCounter(state, state.player, state.wild, false, transcriptDigest);
+    const player = wildCounter(state, state.player, state.wild, "open", transcriptDigest);
     const turn = state.turn + 1;
     return {
       ...state,
@@ -255,7 +283,7 @@ export function applyBattleAction(state: BattleState, action: BattleAction): Bat
       focus: Math.min(3, state.player.focus + 1),
       combo: Math.min(9, state.player.combo + 1)
     };
-    const player = wildCounter(state, prepared, state.wild, true, transcriptDigest);
+    const player = wildCounter(state, prepared, state.wild, "focus", transcriptDigest);
     const turn = state.turn + 1;
     return {
       ...state,
@@ -270,7 +298,7 @@ export function applyBattleAction(state: BattleState, action: BattleAction): Bat
 
   if (action.type === "guard") {
     const energized = { ...state.player, energy: Math.min(50, state.player.energy + 16) };
-    const player = wildCounter(state, energized, state.wild, true, transcriptDigest);
+    const player = wildCounter(state, energized, state.wild, "guard", transcriptDigest);
     const turn = state.turn + 1;
     return {
       ...state,
@@ -303,7 +331,7 @@ export function applyBattleAction(state: BattleState, action: BattleAction): Bat
   if (wild.hp === 0) {
     return { ...state, phase: "fled", turn: state.turn + 1, player: spent, wild, transcript: entry(state, "ability", "The wild creature was knocked out and fled.", spent, wild) };
   }
-  const player = wildCounter(state, spent, wild, false, transcriptDigest);
+  const player = wildCounter(state, spent, wild, "open", transcriptDigest);
   const recovered = { ...player, energy: Math.min(50, player.energy + 4) };
   const phase = player.hp === 0 ? "defeated" : wild.hpRatio <= 0.3 ? "capture_ready" : "player_turn";
   const turn = state.turn + 1;

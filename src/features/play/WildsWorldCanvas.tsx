@@ -182,7 +182,7 @@ export function WildsWorldCanvas({
   onWorldReady,
   onWorldInitialized,
   embodiedAudioSources,
-  presentFirstMovement,
+  presentJoystickMovement,
   onCameraHeadingChange,
   onSleepingPlayerTap,
   playerTapEnabled = true,
@@ -313,20 +313,20 @@ export function WildsWorldCanvas({
   onWorldReady?: () => void;
   onWorldInitialized?: () => void;
   embodiedAudioSources?: WildsEmbodiedAudioRegistry;
-  presentFirstMovement?: MutableRefObject<(() => void) | null>;
+  presentJoystickMovement?: MutableRefObject<(() => void) | null>;
 }) {
   const [startupPrepared, setStartupPrepared] = useState(false);
   const order = useRef(0);
-  const expedited = useMemo(createFirstMovementScene, []);
+  const expedited = useMemo(createImmediateMovementScene, []);
   const scene = { order: ++order.current, content: <WildsScene crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
   useLayoutEffect(() => {
-    if (!presentFirstMovement || !startupPrepared || suspended) return;
+    if (!presentJoystickMovement || !startupPrepared || suspended) return;
     // The input handler calls this after the gameplay root commits its accepted
     // move. Commit that same scene before the next draw without running another
     // simulation step or advancing past the normal collision result.
     const present = () => flushCanvas(() => expedited.publish(scene));
-    presentFirstMovement.current = present;
-    return () => { presentFirstMovement.current = null; };
+    presentJoystickMovement.current = present;
+    return () => { presentJoystickMovement.current = null; };
   });
   return (
     <div
@@ -362,7 +362,7 @@ export function WildsWorldCanvas({
           <WildsFirstDrawPreparation onPrepared={setStartupPrepared} />
           <WildsFirstFrame onReady={onWorldReady} />
           {startupPrepared ? <WildsShaderPrewarm /> : null}
-          <FirstMovementScene scene={scene} expedited={expedited} />
+          <ImmediateMovementScene scene={scene} expedited={expedited} />
         </Suspense>
         </WildsEmbodiedAudioContext.Provider>
       </Canvas>
@@ -372,7 +372,7 @@ export function WildsWorldCanvas({
 
 type WildsSceneRevision = { order: number; content: ReactNode };
 
-function createFirstMovementScene() {
+function createImmediateMovementScene() {
   let current: WildsSceneRevision | null = null;
   const subscribers = new Set<() => void>();
   return {
@@ -388,9 +388,9 @@ function createFirstMovementScene() {
   };
 }
 
-function FirstMovementScene({ scene, expedited }: {
+function ImmediateMovementScene({ scene, expedited }: {
   scene: WildsSceneRevision;
-  expedited: ReturnType<typeof createFirstMovementScene>;
+  expedited: ReturnType<typeof createImmediateMovementScene>;
 }) {
   const latest = useSyncExternalStore(expedited.subscribe, expedited.read, expedited.read);
   // Canvas's regular scheduler may still deliver an earlier scene afterward.

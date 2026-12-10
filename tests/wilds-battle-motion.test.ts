@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { applyBattleAction, startWildBattle } from "../src/features/play/battle-engine";
 import { creatureForms } from "../src/features/play/creature-catalog";
-import { createWildsBattleFeedback, projectWildsBattleGesture, WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, wildsBattleMoveName, wildsBattleStrikes, wildsBattleStrikeTravel } from "../src/features/play/wilds-battle-motion";
+import { createWildsBattleFeedback, projectWildsBattleGesture, WILDS_BATTLE_CONTACT_MS, WILDS_BATTLE_STRIKE_MS, wildsBattleStrikes, wildsBattleStrikeTravel } from "../src/features/play/wilds-battle-motion";
+import { wildsBattleMoveName } from "../src/features/play/wilds-battle-moves";
 
 const companion = { assetId: "companion", name: "Companion", health: 80, power: 16, guard: 8, speed: 10 };
 const wild = { formId: "wild", name: "Wild", health: 80, power: 10, guard: 6, speed: 8 };
@@ -61,6 +62,47 @@ test("every catalog form has two distinct fight moves within the existing contac
   assert.equal(signatures.size, creatureForms.length);
   assert.equal(wildsBattleMoveName("voltray-1", 0), "Static Dive");
   assert.equal(wildsBattleMoveName("titanseal-1", 0), "Faultline Stomp");
+});
+
+test("wild tells favor different responses and the open-hit penalty uses the move that was shown", () => {
+  const match = (formId: string, kind: "strike" | "break") => {
+    for (let seed = 0; seed < 40; seed++) {
+      const battle = startWildBattle({ encounterSeed: `counterplay-${seed}`, player: companion, wild: { ...wild, formId } });
+      if (battle.intent.kind === kind) return battle;
+    }
+    throw new Error(`No ${kind} for ${formId}`);
+  };
+  const dive = match("voltray-1", "strike");
+  const stomp = match("titanseal-1", "strike");
+  assert.equal(dive.intent.move?.kind, "dive");
+  assert.equal(stomp.intent.move?.kind, "slam");
+  assert.match(dive.intent.detail, /Focus/);
+  assert.match(stomp.intent.detail, /Guard/);
+  const health = (battle: typeof dive, type: "guard" | "focus") => applyBattleAction(battle, { type }).player.hp;
+  assert.ok(health(dive, "focus") > health(dive, "guard"));
+  assert.ok(health(stomp, "guard") > health(stomp, "focus"));
+
+  const dart = match("voltray-1", "break");
+  const attack = { type: "ability", slot: 0 } as const;
+  const exchanged = applyBattleAction(dart, attack);
+  assert.equal(dart.intent.move?.kind, "dart");
+  assert.equal(exchanged.player.energy, 36);
+  assert.deepEqual(applyBattleAction(JSON.parse(JSON.stringify(dart)), attack), exchanged);
+  const feedback = createWildsBattleFeedback(dart);
+  feedback.prepare(exchanged);
+  assert.equal(feedback.getSnapshot().wildSlot, dart.intent.move?.slot);
+});
+
+test("an encounter held before anatomy tactics keeps its original counter and transcript on reopen", () => {
+  const before = startWildBattle({ encounterSeed: "held-encounter", player: companion, wild });
+  const held = { ...before, wild: { ...before.wild, id: "voltray-1" } };
+  const restored = JSON.parse(JSON.stringify(held)) as typeof held;
+  const guard = applyBattleAction(restored, { type: "guard" });
+  const focus = applyBattleAction(restored, { type: "focus" });
+  assert.equal(guard.player.hp, focus.player.hp);
+  assert.equal(guard.tactics, undefined);
+  assert.equal(guard.intent.move, undefined);
+  assert.deepEqual(guard.transcript, applyBattleAction(held, { type: "guard" }).transcript);
 });
 
 test("accepted health and messages are visible before the strike animation", () => {

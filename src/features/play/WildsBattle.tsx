@@ -5,7 +5,8 @@ import { creatureForm } from "./creature-catalog";
 import type { BattleAction, BattleState } from "./battle-engine";
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsLayeredEncounterProjection } from "./wilds-layered-encounters";
-import { emptyWildsBattleFeedback, wildsBattleMoveName, type WildsBattleFeedback } from "./wilds-battle-motion";
+import { emptyWildsBattleFeedback, type WildsBattleFeedback } from "./wilds-battle-motion";
+import { wildsBattleMoveName } from "./wilds-battle-moves";
 import { WildsBattleSwitch } from "./WildsBattleSwitch";
 
 export function WildsBattle({
@@ -34,7 +35,8 @@ export function WildsBattle({
   const active = useMemo(() => inventory.find((asset) => asset.id === playerAssetId), [inventory, playerAssetId]);
   const form = active ? creatureForm(active.manifest.formId) : null;
   const wildForm = creatureForm(battle.wild.id);
-  const incomingMove = wildForm ? wildsBattleMoveName(wildForm.id, battle.intent.kind === "break" ? 1 : 0) : battle.intent.label;
+  const wildSlot = battle.intent.move?.slot ?? (battle.intent.kind === "break" ? 1 : 0);
+  const incomingMove = wildForm ? wildsBattleMoveName(wildForm.id, wildSlot) : battle.intent.label;
   const ended = battle.phase === "fled" || battle.phase === "defeated";
   const display = useSyncExternalStore(feedback.subscribe, feedback.getSnapshot, feedback.getSnapshot);
   const message = (display.battle ? display.message : battle.transcript.at(-1)?.detail) ?? "A wild creature challenges your active card.";

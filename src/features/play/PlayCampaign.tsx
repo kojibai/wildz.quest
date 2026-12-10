@@ -2113,7 +2113,7 @@ export function PlayCampaign({
     }, { timeoutMs: 2_500 }).catch(() => { /* The map retries its module on open. */ });
     return () => { current = false; };
   }, [enabled, marketOnly, worldVisible, worldDrawn]);
-  const presentFirstMovement = useRef<(() => void) | null>(null);
+  const presentJoystickMovement = useRef<(() => void) | null>(null);
   const lastGameplayInputRef = useRef(Number.NEGATIVE_INFINITY);
   const lastGameplayInput = useCallback(() => lastGameplayInputRef.current, []);
   const presentation = useWildsPresentation({
@@ -2973,12 +2973,12 @@ export function PlayCampaign({
     dispatch(input);
   };
   worldInputDispatcherRef.current = dispatchWorldInput;
-  const dispatchJoystickInput = (input: WildsInput, firstStep?: boolean) => {
-    if (!firstStep || !presentFirstMovement.current) return dispatchWorldInput(input);
+  const dispatchJoystickInput = (input: WildsInput, immediate?: boolean) => {
+    if (!immediate || !presentJoystickMovement.current) return dispatchWorldInput(input);
     const before = committedPlayerPose.current;
     flushSync(() => dispatchWorldInput(input));
     const after = committedPlayerPose.current;
-    if (after.x !== before.x || after.z !== before.z) presentFirstMovement.current?.();
+    if (after.x !== before.x || after.z !== before.z) presentJoystickMovement.current?.();
   };
   const canForage = () => interactionEnabled && !state.battle && modalOwner === 'none' && (canUseWorldStage() || worldOverlayState.panelKey === 'satchel');
   const eatFood = (item: WildsFoodItem) => {
@@ -4198,7 +4198,7 @@ export function PlayCampaign({
             ref={gameplaySurfaceRef}
           >
             <WildsWorldCanvas
-              presentFirstMovement={presentFirstMovement}
+              presentJoystickMovement={presentJoystickMovement}
               battleMotion={wildBattleMotion}
               monumentLightState={monumentLightState}
               onWorldReady={handleWorldReady}
