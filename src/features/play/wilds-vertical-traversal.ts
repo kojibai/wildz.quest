@@ -15,6 +15,7 @@ export type WildsVerticalTraversalState = {
   targetWorldY?: number;
   /** Transient ballistic jump; never a companion flight capability. */
   jumpVelocity?: number;
+  passiveFall?: boolean;
   ledge?: WildsLedgeTraversal;
   ledgeRelease?: Readonly<{ x: number; z: number; startY: number }>;
 };
@@ -33,6 +34,7 @@ export type WildsVerticalTraversalStep = {
   obstacleTopY?: number;
   ceilingY?: number;
   initialOffset?: number;
+  steppedOff?: boolean;
 };
 
 const WATER_FLOOR_CLEARANCE = .32;
@@ -70,6 +72,7 @@ export function resetWildsVerticalTraversalState(state: WildsVerticalTraversalSt
   state.safeMax = 0;
   delete state.targetWorldY;
   delete state.jumpVelocity;
+  delete state.passiveFall;
   delete state.ledge;
   delete state.ledgeRelease;
   return state;
@@ -125,6 +128,12 @@ export function writeWildsVerticalTraversalStep(
   }
   delete state.ledge;
 
+  if (input.steppedOff && priorLayer === "ground" && input.layer === "ground" && state.jumpVelocity === undefined
+    && state.worldY > input.terrainElevation + .62) {
+    state.jumpVelocity = 0;
+    state.passiveFall = true;
+  }
+
   if (state.jumpVelocity !== undefined && input.layer !== "water" && input.powered !== true && input.assistedGlide !== true) {
     const floor = input.terrainElevation;
     const ceiling = Number.isFinite(input.ceilingY) ? Math.max(floor, input.ceilingY! - WILDS_PLAYER_BODY_HEIGHT - .06) : Infinity;
@@ -149,6 +158,7 @@ export function writeWildsVerticalTraversalStep(
     return state;
   }
   delete state.jumpVelocity;
+  delete state.passiveFall;
 
   if (input.layer === "ground") {
     resetWildsVerticalTraversalState(state);

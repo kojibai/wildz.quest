@@ -18,7 +18,7 @@ import { createWildsCreatureFace, fallbackWildsCreatureFace } from '../src/featu
 import { createWildsFaceMaterial } from '../src/features/play/wilds-face-geometry';
 import { projectWildsBlinkProfile, sampleWildsBlink } from '../src/features/play/wilds-face-motion';
 import { writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose } from '../src/features/play/wilds-explorer-flight-pose';
-import { createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait } from '../src/features/play/wilds-explorer-gait';
+import { createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait, writeWildsWalkingShoulder } from '../src/features/play/wilds-explorer-gait';
 import { playerBodyBreathExpansion } from '../src/features/play/player-breath-energy';
 import { createWildsExplorerJumpArms, sampleWildsHandPose, writeWildsExplorerJumpArms } from '../src/features/play/wilds-player-actions';
 import { createWildsSleepingRigPlacement } from '../src/features/play/wilds-sleep-contact';
@@ -27,6 +27,21 @@ import * as vertical from '../src/features/play/wilds-vertical-traversal';
 import * as ground from '../src/features/play/wilds-grounded-movement';
 import * as sites from '../src/features/play/wilds-site-runtime';
 import * as weather from '../src/features/play/wilds-kai-wind';
+
+test('walking shoulder sockets counter-swing and settle exactly at the reach anchors', () => {
+  const left = new THREE.Vector3(), right = new THREE.Vector3();
+  writeWildsWalkingShoulder(left, -1, .52, .34, 1);
+  writeWildsWalkingShoulder(right, 1, .52, .34, 1);
+  assert.ok(left.z < -.03 && right.z > .03);
+  assert.ok(left.y > right.y);
+  writeWildsWalkingShoulder(left, -1, -.52, -.34, 1);
+  writeWildsWalkingShoulder(right, 1, -.52, -.34, 1);
+  assert.ok(left.z > .03 && right.z < -.03 && left.y < right.y);
+  writeWildsWalkingShoulder(left, -1, .52, .34, 0);
+  writeWildsWalkingShoulder(right, 1, .52, .34, 0);
+  assert.deepEqual([left.x, left.y, Math.abs(left.z)], [-.25, .43, 0]);
+  assert.deepEqual([right.x, right.y, Math.abs(right.z)], [.25, .43, 0]);
+});
 import * as exposure from '../src/features/play/wilds-weather-exposure';
 import * as body from '../src/features/play/wilds-player-body';
 import { admitWildsDiscoveryPhysicalNeighborhood } from '../src/features/play/wilds-discovery-sites';
@@ -301,7 +316,7 @@ test('local explorer faces the accepted movement on the first frame and keeps th
     createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
     writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose, playerBodyBreathExpansion, sampleWildsHandPose,
-    createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait, createWildsSleepingRigPlacement,
+    createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait, writeWildsWalkingShoulder, createWildsSleepingRigPlacement,
     Leg: 'leg', Arm: 'arm', ExplorerBackpack: 'backpack', ExplorerHair: 'hair', ExplorerScubaKit: 'scuba', performance: { now: () => 1000 }
   });
   const props = { style: 'male', worldPosition: { x: 0, z: 0 }, bodyReadiness: 100, aerialStateRef: { current: { mode: 'flight', verticalVelocity: 1 } },

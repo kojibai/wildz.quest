@@ -93,12 +93,13 @@ test('counted house floors have walkable stairs and clear room entrances after w
     position = walk(position, world({ x: landingX, y: gallery.pose.position.y + gallery.shape.height, z: first.pose.position.z }));
     for (const step of steps) {
       assert.ok(step.shape.height <= .2 + 1e-9 && step.shape.depth >= 1.4);
-      position = walk(position, world({ ...step.pose.position, y: step.pose.position.y + step.shape.height }));
+      position = walk(position, { ...world(step.pose.position), y: position.y });
     }
     assert.ok(Math.abs(position.y - context.pose.position.y - last.pose.position.y - last.shape.height) < 1e-7);
     position = walk(position, world({ x: -landingX, y: last.pose.position.y + last.shape.height, z: last.pose.position.z }));
     const upperGallery = definition.nodes.find(n => n.id === `gallery-${flight + 1}`)!;
-    walk(position, world({ x: -landingX, y: upperGallery.pose.position.y + upperGallery.shape.height, z: upperGallery.pose.position.z }));
+    const arrived = walk(position, world({ x: -landingX, y: position.y - context.pose.position.y, z: upperGallery.pose.position.z }));
+    assert.ok(Math.abs(arrived.y - context.pose.position.y - upperGallery.pose.position.y - upperGallery.shape.height) < 1e-7);
   }
 });
 

@@ -25,7 +25,7 @@ import { WAYFINDER_HOLLOW } from "@/features/play/wilds-settlements";
 import { useWildsReadability } from "@/features/play/WildsReadabilityContext";
 import { projectWildsEcologyInstance } from "@/features/play/wilds-ecology-placement";
 import { buildWildsTerrainPatchProjection, buildWildsTerrainRibbonProjection, buildWildsTerrainWaterProjection, gradeWildsTerrainMeshProjection, gradeWildsTerrainWaterProjection, wildsTerrainRelativeElevation } from "@/features/play/wilds-terrain-rendering";
-import { createWildsConstructionTerrainSelector, wildsConstructionTerrainPadsInBounds, type WildsConstructionTerrainPad } from './wilds-construction-terrain';
+import { wildsConstructionTerrainPadsInBounds, type WildsConstructionTerrainPad } from './wilds-construction-terrain';
 import { filterWildsBuildScenery, wildsBuildSceneryClearedAt } from './wilds-build-scenery';
 import { wildsTerrainObstaclesForTile } from "@/features/play/wilds-terrain-obstacles";
 import { createWildsResourcePlacementProjector, type WildsSolidRockPlacement } from "./wilds-resource-placements";
@@ -33,6 +33,7 @@ import { projectWildsHarvestWorkPhase, projectWildsSourceWorkMotion, type WildsA
 import { projectWildsOverlooks, type WildsOverlookId } from "@/features/play/wilds-overlooks";
 import { WildsWorldArt } from "@/features/play/WildsWorldArt";
 import { WildsDiscoverySites } from "@/features/play/WildsDiscoverySites";
+import type { WildsMonumentLightState } from './wilds-monument-geometry';
 import { WildsClimbingLandmarks } from "./WildsClimbingLandmarks";
 import { WildsBuildingShowcases } from './WildsBuildingShowcases';
 import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites";
@@ -180,6 +181,7 @@ function useInstances(
 
 export function WildsEnvironment({
   monumentLightState,
+  constructionTerrainPads = EMPTY_VALUES,
   activeWorkSource,
   kaiUPulse,
   player,
@@ -194,7 +196,8 @@ export function WildsEnvironment({
   onSitePortal,
   onSelectOverlook
 }: {
-  monumentLightState?:Readonly<{id:string;lights:readonly number[];aligned:boolean}>|null;
+  constructionTerrainPads?: readonly WildsConstructionTerrainPad[];
+  monumentLightState?: WildsMonumentLightState | null;
   activeWorkSource?: WildsActiveWorkSource | null;
   kaiUPulse: number;
   player: PlayState["player"];
@@ -212,11 +215,9 @@ export function WildsEnvironment({
   const outer = siteSpace.spaceId === "wildz.space.outer.v1";
   const centerX = Math.floor(player.x / WILDS_TILE_SIZE);
   const centerZ = Math.floor(player.z / WILDS_TILE_SIZE);
-  const selectTerrain = useMemo(createWildsConstructionTerrainSelector, []);
-  const allTerrainPads = useMemo(() => selectTerrain(livingWorld), [selectTerrain, livingWorld]);
-  const terrainPads = useMemo(() => Object.freeze(wildsConstructionTerrainPadsInBounds(allTerrainPads,
+  const terrainPads = useMemo(() => Object.freeze(wildsConstructionTerrainPadsInBounds(constructionTerrainPads,
     (centerX - 4) * WILDS_TILE_SIZE, (centerZ - 4) * WILDS_TILE_SIZE,
-    (centerX + 5) * WILDS_TILE_SIZE, (centerZ + 5) * WILDS_TILE_SIZE)), [allTerrainPads, centerX, centerZ]);
+    (centerX + 5) * WILDS_TILE_SIZE, (centerZ + 5) * WILDS_TILE_SIZE)), [constructionTerrainPads, centerX, centerZ]);
   const tiles = useMemo(() => {
     if (!outer) return EMPTY_TILES;
     const projected: Tile[] = [];

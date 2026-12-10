@@ -38,3 +38,14 @@ export function writeWildsExplorerGait(
   output.stride = strength ? Math.sin(phase) * strength : 0;
   output.footPlant = 1 - (1 - Math.max(0, Math.cos(phase * 2))) * strength;
 }
+
+/** Translate the shoulder socket with the stride before the upper arm swings.
+ * The other shoulder recedes and yields under the opposite foot. */
+export function writeWildsWalkingShoulder(position: { x: number; y: number; z: number }, side: -1 | 1,
+  swing: number, weightShift: number, allowance: number) {
+  const forward = -side * swing * allowance;
+  const load = side * weightShift * allowance;
+  position.x = side * (.25 + Math.abs(forward) * .012);
+  position.y = .43 + forward * .028 + load * .017;
+  position.z = -forward * .105;
+}

@@ -1,4 +1,4 @@
-import { DataTexture, MeshStandardMaterial, TextureLoader, RepeatWrapping, SRGBColorSpace, NoColorSpace, RGBAFormat, UnsignedByteType, LinearMipmapLinearFilter, Vector2, type Texture } from 'three';
+import { DataTexture, MeshStandardMaterial, TextureLoader, RepeatWrapping, SRGBColorSpace, NoColorSpace, RGBAFormat, UnsignedByteType, LinearMipmapLinearFilter, type Texture } from 'three';
 type Surface='timber'|'stone'|'hay';
 type Options={resolution:256|512;anisotropy:number;load?:(url:string)=>Promise<Texture>};
 const SOURCE:Partial<Record<Surface,string>>={timber:'wood',stone:'stone'};
@@ -19,6 +19,11 @@ function fallback(surface:Surface):DataTexture {
 export function createCreationMaterialLibrary(options:Options){
   const materials=new Map<Surface,MeshStandardMaterial>(), textures=new Map<Surface,Texture[]>(), jobs=new Map<Surface,Promise<void>>();
   let closed=false;
+  const neutralMaps = [
+    new DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1),
+    new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+  ];
+  for (const texture of neutralMaps) texture.needsUpdate = true;
   const loader=options.load || ((url:string)=>new Promise<Texture>((resolve,reject)=>new TextureLoader().load(url,resolve,undefined,reject)));
   const configure=(t:Texture,albedo:boolean)=>{
     t.colorSpace=albedo?SRGBColorSpace:NoColorSpace;t.wrapS=t.wrapT=RepeatWrapping;
@@ -32,6 +37,13 @@ export function createCreationMaterialLibrary(options:Options){
     if(!m){
       const t=fallback(surface);configure(t,true);textures.set(surface,[t]);
       m=new MeshStandardMaterial({map:t,bumpMap:t,bumpScale:surface==='stone'?.025:.012,roughness:surface==='timber'?.72:.94,metalness:0});
+      if (SOURCE[surface]) {
+        // Keep the same program when detailed maps arrive during play.
+        m.bumpMap = null;
+        m.normalMap = neutralMaps[0];
+        m.roughnessMap = neutralMaps[1];
+        m.normalScale.set(.55, .55);
+      }
       m.name='creation:'+surface;materials.set(surface,m);
     }
     return m;
@@ -51,12 +63,12 @@ export function createCreationMaterialLibrary(options:Options){
         const maps=loaded.map(result=>(result as PromiseFulfilledResult<Texture>).value);
         maps.forEach((t,i)=>configure(t,i===0));
         const prior=textures.get(surface)||[];textures.set(surface,maps);
-        m.map=maps[0];m.normalMap=maps[1];m.roughnessMap=maps[2];m.bumpMap=null;m.normalScale=new Vector2(.55,.55);m.needsUpdate=true;
+        m.map=maps[0];m.normalMap=maps[1];m.roughnessMap=maps[2];
         prior.forEach(t=>t.dispose());
       })();
       jobs.set(surface,job);return job;
     },
     textureBytes(){return [...textures.values()].reduce((sum,maps)=>sum+(maps.length===1?textureBytes(128):maps.length*textureBytes(options.resolution)),0);},
-    dispose(){if(closed)return;closed=true;materials.forEach(m=>m.dispose());new Set([...textures.values()].flat()).forEach(t=>t.dispose());materials.clear();textures.clear();}
+    dispose(){if(closed)return;closed=true;materials.forEach(m=>m.dispose());new Set([...textures.values()].flat()).forEach(t=>t.dispose());neutralMaps.forEach(t=>t.dispose());materials.clear();textures.clear();}
   };
 }

@@ -17,6 +17,7 @@ test('materials load only when requested and reuse the same three maps across al
   const library=createCreationMaterialLibrary({resolution:256,anisotropy:2,load:async url=>{requests.push(url);return new Texture();}});
   assert.equal(requests.length,0);
   const wood=library.material('timber');
+  const materialVersion = wood.version;
   assert.equal(library.material('timber'),wood);
   assert.equal(requests.length,0);
   await Promise.all([library.load('timber'),library.load('timber')]);
@@ -25,6 +26,7 @@ test('materials load only when requested and reuse the same three maps across al
   assert.equal(wood.map?.colorSpace,SRGBColorSpace);
   assert.equal(wood.normalMap?.colorSpace,NoColorSpace);
   assert.equal(wood.roughnessMap?.colorSpace,NoColorSpace);
+  assert.equal(wood.version, materialVersion, 'loading detail must not invalidate the active shader');
   assert.equal(wood.map?.wrapS,RepeatWrapping);
   assert.equal(wood.map?.anisotropy,2);
   assert.equal(library.textureBytes(), 3*Math.ceil(256*256*4*4/3));
@@ -46,11 +48,12 @@ test('failed or late map loads retain the immediate surface and release unused t
 test('a read failure leaves the whole fallback coherent and disposes partial downloads', async () => {
   const textures:Texture[]=[];let count=0,disposed=0;
   const library=createCreationMaterialLibrary({resolution:512,anisotropy:1,load:async()=>{if(++count===2)throw Error('offline');const t=new Texture();t.addEventListener('dispose',()=>disposed++);textures.push(t);return t;}});
-  const material=library.material('stone'),fallback=material.map;
+  const material=library.material('stone'),fallback=material.map,neutralNormal=material.normalMap;
   await library.load('stone');
   assert.equal(material.map,fallback);
   assert.equal(disposed,2);
-  assert.equal(material.normalMap,null);
+  assert.ok(neutralNormal);
+  assert.equal(material.normalMap,neutralNormal);
   assert.ok(library.textureBytes()<=Math.ceil(128*128*4*4/3));
   library.dispose();
 });

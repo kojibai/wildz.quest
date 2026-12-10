@@ -14,7 +14,7 @@ function Page({chunk,library,loadMaps=true}:{chunk:CreationChunk;library:ReturnT
  }),[chunk,library]);
  useEffect(()=>{if(loadMaps)chunk.materials.forEach(m=>{void library.load(m.material);});},[chunk,library,loadMaps]);
  useEffect(()=>()=>geometry.dispose(),[geometry]);
- return <mesh geometry={geometry} material={materials} raycast={()=>{}}/>;
+ return <mesh geometry={geometry} material={materials} receiveShadow raycast={()=>{}}/>;
 }
 export default function WildsCreationPreview({preview,viewer}:{preview:CreationPreview;viewer?:CreationPoint}) {
  const {position}=preview.pose;

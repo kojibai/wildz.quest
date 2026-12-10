@@ -47,6 +47,26 @@ test('later phases retain every built node and pay only new parts',()=>{
  assert.equal(prepareAffordableCreation(modified,context,'manual').status,'blocked');
 });
 
+test('a phase cannot end partway up a staircase or expose an upper floor without its landing', () => {
+ const context = creationContextFixture({ budget: { timber: 1_000 } });
+ const proposal = proposeLocalCreation({ requestId: 'three-floors', actorId: 'owner', message: 'Build a timber house with 3 floors', selected: null, workers: [], context }, new AbortController().signal);
+ if (!('definition' in proposal)) throw Error('expected a three-floor design');
+ const target = proposal.definition;
+ for (const timber of [44, 49, 59, 70, 71]) {
+  const phase = prepareAffordableCreation(target, { ...context, budget: { timber } }, 'manual');
+  if (phase.status !== 'ready') throw Error(`expected a usable section at ${timber} timber`);
+  const ids = new Set(phase.definition.nodes.map(node => node.id));
+  for (const floor of [1, 2]) {
+   const stairs = target.nodes.filter(node => node.id.startsWith(`stair-${floor}-step-`));
+   if (!stairs.some(node => ids.has(node.id)) && !ids.has(`gallery-${floor + 1}`)) continue;
+   assert.ok(stairs.every(node => ids.has(node.id)));
+   assert.ok(ids.has(`landing-${floor + 1}`));
+   assert.ok(ids.has(`gallery-${floor + 1}`));
+  }
+  if (timber === 71) assert.equal(phase.definition.digest, target.digest);
+ }
+});
+
 test('saved goal hints reject account, space, reference and built-geometry mismatches',async()=>{
  const target=goal(),part=prepareAffordableCreation(target,creationContextFixture({budget:{timber:1}}),'manual');if(part.status!=='ready')throw Error('phase');
  const scope={ownerId:'owner',spaceId:'surface'},ref={kind:'instance' as const,id:'built'},raw=encodeCreationGoal(scope,ref,target);

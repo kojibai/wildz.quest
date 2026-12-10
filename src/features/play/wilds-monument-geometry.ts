@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { WildsMonumentDescriptor, WildsMonumentPart, WildsWaterfallChute } from "./wilds-discovery-monuments";
 import type { WildsQualityTier } from "./wilds-quality-profile";
 
-export type WildsMonumentLightState = Readonly<{ id: string; lights: readonly number[]; aligned: boolean }>;
+export type WildsMonumentLightState = Readonly<{ id: string; lights: readonly number[]; aligned: boolean; activationAtMs?: number }>;
 export type WildsDiscoveryBatch = Readonly<{ material: "stone" | "bronze" | "light" | "water"; geometry: THREE.BufferGeometry }>;
 const LIGHT_COLORS = ["#edbc62", "#77d9dd", "#b4a0ef"] as const;
 

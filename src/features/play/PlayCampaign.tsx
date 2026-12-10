@@ -267,6 +267,7 @@ import { resolveWildsLedgeContact, resolveWildsLedgeLanding } from './wilds-ledg
 import { wildsOverlookAt } from "@/features/play/wilds-overlooks";
 import {projectWildsMonuments,appendWildsDiscoveryVisualSolids,WILDS_MONUMENT_INTERACTION_RADIUS} from './wilds-discovery-monuments';
 import {WildsMonumentPanel} from './WildsMonumentPanel';
+import type { WildsMonumentLightState } from './wilds-monument-geometry';
 import { WildsWorldInteractionPanel } from './WildsWorldInteractionPanel';
 import {
   createWildsVerticalTraversalState,
@@ -828,7 +829,7 @@ export function PlayCampaign({
   }, [activeAsset, activeTraversalCapabilities, state.adventureConditions]);
   const canSwim = activeTraversalCapabilities.includes("swim");
   const [activeVistaId, setActiveVistaId] = useState<string | null>(null);
-  const [monumentLightState,setMonumentLightState]=useState<Readonly<{id:string;lights:readonly number[];aligned:boolean}>|null>(null);
+  const [monumentLightState, setMonumentLightState] = useState<WildsMonumentLightState | null>(null);
   const [showcasePanelId, setShowcasePanelId] = useState<string | null>(null);
   const [showcaseStarterPrompt, setShowcaseStarterPrompt] = useState<string>();
   const deckCards = state.inventory;
@@ -3365,7 +3366,7 @@ export function PlayCampaign({
       ledgeGripSource.current = { runtime: siteRuntime, navigation: creationNavigation, supports: livingStructureSupports };
     }
     if (!grip) {
-      if (foodApproach.current?.action || vertical.ledgeRelease) return;
+      if (foodApproach.current?.action || vertical.ledgeRelease || vertical.passiveFall) return;
       const travel = jumpTravelRef.current?.input;
       const heading = travel?.type === 'move-vector' && Math.hypot(travel.x, travel.z) > .08
         ? Math.atan2(-travel.x, -travel.z) : playerFacingRef.current;
@@ -4561,10 +4562,12 @@ export function PlayCampaign({
             className={`wilds-stage${creationPlacing ? " is-creation-placement" : ""}${state.encounter.phase === "hint" ? ` signal-${state.encounter.proximity}` : ""}${combatSurface === "pvp" ? " pvp-active" : ""}${multiplayerRosterOpen ? " multiplayer-roster-open" : ""}${combatSurface === "wild" ? " wild-battle-active" : ""}${commandPanelOpen ? " is-command-panel-open" : ""}${worldOverlayState.toolsOpen ? " is-world-tools-open" : ""}`}
             aria-label="Receiz Wilds playable 3D world"
             ref={gameplaySurfaceRef}
+            tabIndex={-1}
           >
             <WildsWorldCanvas
               presentJoystickMovement={presentJoystickMovement}
               battleMotion={wildBattleMotion}
+              constructionTerrainPads={constructionTerrainPads}
               monumentLightState={monumentLightState}
               onWorldReady={handleWorldReady}
               onWorldInitialized={onWorldInitialized}
@@ -4675,7 +4678,12 @@ export function PlayCampaign({
             />
 
             {nearbyMonument&&worldInteractionEnabled&&!creationOpen&&!continuousBuilder.open&&!burrowBuilder.open&&aerialMode==='ground'&&state.playerBreaths?.mode!=='bed'?<WildsMonumentPanel key={nearbyMonument.id} monument={nearbyMonument} lights={monumentLightState?.id===nearbyMonument.id?monumentLightState.lights:[0,0,0]} panorama={activeVistaId===nearbyMonument.id}
-              onLightChange={setMonumentLightState}
+              onLightChange={next => {
+                if (next.aligned && (!monumentLightState?.aligned || monumentLightState.id !== next.id)) {
+                  presentation.playCue('route-complete');
+                  setMonumentLightState({ ...next, activationAtMs: performance.now() });
+                } else setMonumentLightState(next);
+              }}
               onPanorama={()=>{if(canUseWorldStage())setActiveVistaId(current=>current===nearbyMonument.id?null:nearbyMonument.id);}}
               onScan={()=>{if(canUseWorldStage())dispatchLayeredSearch({x:nearbyMonument.position.x,z:nearbyMonument.position.z,surfaceWorldY:nearbyMonument.position.y});}}/>:null}
             {activeShowcase && worldInteractionEnabled && exclusiveOwner === 'none' && !creationOpen && !continuousBuilder.open && !burrowBuilder.open && !nearbyMonument && aerialMode === 'ground' ? (
@@ -4904,6 +4912,7 @@ export function PlayCampaign({
                 window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
               }} objectLibrary={creationLibrary} classes={creationPanelClasses} lots={availableMaterialLots} context={liveCreationContext} commit={(...args)=>commitCreation("world",...args)} objects={Object.values(creationPhysical.instances).flatMap(instance=>creationPhysical.definitions[instance.definitionDigest]?[{instance,definition:creationPhysical.definitions[instance.definitionDigest]}]:[])}
               cardAdmissions={creationCardAdmissions}
+              onBuildStart={() => gameplaySurfaceRef.current?.focus({ preventScroll: true })}
               onMovementInput={dispatchJoystickInput} headingRef={cameraHeadingRef} onPlacementModeChange={setCreationPlacing}
               placementRef={creationPoint} onPreview={setCreationPreview} onClose={closeCreation}
               onManualBuild={openManualFromCreation}

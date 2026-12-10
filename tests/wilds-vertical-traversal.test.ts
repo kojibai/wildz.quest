@@ -11,6 +11,19 @@ import {
 import { WILDS_PLAYER_BODY_HEIGHT } from "../src/features/play/wilds-player-body";
 
 describe("Wildz bounded vertical traversal", () => {
+  it("falls under gravity after stepping off a high dry edge without starting a jump", () => {
+    const state = createWildsVerticalTraversalState();
+    const input = { deltaSeconds: .05, intent: 0, layer: "ground", terrainElevation: 8, stamina: 100 } as const;
+    writeWildsVerticalTraversalStep(state, input);
+    writeWildsVerticalTraversalStep(state, { ...input, terrainElevation: 4, steppedOff: true });
+    assert.equal(state.passiveFall, true);
+    assert.equal(state.layer, "air");
+    assert.ok(state.worldY < 8 && state.worldY > 7.9);
+    for (let step = 0; step < 35; step++) writeWildsVerticalTraversalStep(state, { ...input, terrainElevation: 4 });
+    assert.equal(state.worldY, 4);
+    assert.equal(state.layer, "ground");
+    assert.equal(state.passiveFall, undefined);
+  });
   it("dives and rises only inside the exact water surface and seabed band", () => {
     const state = createWildsVerticalTraversalState();
     writeWildsVerticalTraversalStep(state, {

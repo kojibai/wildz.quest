@@ -3,7 +3,7 @@
 import { WILDS_CAVE_EXTERIOR } from "./wilds-cave-exterior";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { memo, useEffect, useMemo } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { createPortal } from 'react-dom';
 import * as THREE from "three";
 import { useWildsRockTexture, applyWildsRockUV } from "./wilds-rock-material";
@@ -125,7 +125,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
         </> : null}
       </group>;
     })}
-    {nearbyMonuments.map(({ monument, distance }) => <DiscoveryMonument key={monument.id} monument={monument} materials={materials} player={player} elevation={elevation} qualityTier={distance <= WILDS_MONUMENT_DETAIL_RADIUS ? qualityTier : "low"} lightState={lightState?.id === monument.id ? lightState : null} />)}
+    {nearbyMonuments.map(({ monument, distance }) => <DiscoveryMonument key={monument.id} monument={monument} materials={materials} player={player} elevation={elevation} qualityTier={distance <= WILDS_MONUMENT_DETAIL_RADIUS ? qualityTier : "low"} lightState={lightState?.id === monument.id ? lightState : null} reducedMotion={reducedMotion} />)}
   </group>;
 });
 
@@ -193,14 +193,52 @@ const WaterfallFlow = memo(function WaterfallFlow({ site, materials, qualityTier
   return <>{batches.map(batch => <mesh key={batch.material} name={`waterfall-${batch.material}:${site.key}`} geometry={batch.geometry} material={materials[batch.material]} receiveShadow={batch.material === "stone"} />)}</>;
 });
 
-function DiscoveryMonument({ monument, materials, player, elevation, qualityTier, lightState }: { monument: WildsMonumentDescriptor; materials: DiscoveryMaterials; player: { x: number; z: number }; elevation: number; qualityTier: WildsQualityTier; lightState: WildsMonumentLightState | null }) {
+function DiscoveryMonument({ monument, materials, player, elevation, qualityTier, lightState, reducedMotion }: { monument: WildsMonumentDescriptor; materials: DiscoveryMaterials; player: { x: number; z: number }; elevation: number; qualityTier: WildsQualityTier; lightState: WildsMonumentLightState | null; reducedMotion: boolean }) {
   const light0 = lightState?.lights[0] ?? 0, light1 = lightState?.lights[1] ?? 0, light2 = lightState?.lights[2] ?? 0;
   const aligned = lightState?.aligned ?? false;
   const batches = useMemo(() => createWildsMonumentBatches(monument, qualityTier, { id: monument.id, lights: [light0, light1, light2], aligned }), [monument, qualityTier, light0, light1, light2, aligned]);
   useEffect(() => () => disposeBatches(batches), [batches]);
   return <group name={`discovery-monument:${monument.type}:${monument.siteKey}`} position={[monument.position.x - player.x, monument.position.y - elevation, monument.position.z - player.z]}>
     {batches.map(batch => <mesh key={batch.material} name={`${monument.id}:${batch.material}`} geometry={batch.geometry} material={batch.material === "light" && aligned ? materials.alignedLight : materials[batch.material]} receiveShadow={batch.material === "stone"} />)}
+    {monument.type === 'prism' && aligned && <PrismResonance light={materials.alignedLight}
+      activationAtMs={lightState?.activationAtMs} reducedMotion={reducedMotion} />}
   </group>;
+}
+
+function PrismResonance({ light, activationAtMs, reducedMotion }: { light: THREE.MeshStandardMaterial; activationAtMs?: number; reducedMotion: boolean }) {
+  const ripple = useRef<THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>>(null);
+  const progress = useMemo(() => ({ value: 0 }), []);
+  const uniforms = useMemo(() => ({ progress }), [progress]);
+  useEffect(() => () => { light.emissiveIntensity = .8; }, [light]);
+  useFrame(() => {
+    if (progress.value === 1) return;
+    const t = reducedMotion || activationAtMs === undefined ? 1 : Math.min(1, (performance.now() - activationAtMs) / 1_850);
+    progress.value = t;
+    light.emissiveIntensity = reducedMotion ? 1.05 : .88 + (1 - t) ** 2 * 1.65;
+    if (ripple.current) {
+      ripple.current.material.uniforms.progress.value = t;
+      ripple.current.visible = t < 1;
+    }
+  });
+  return reducedMotion ? null : <mesh ref={ripple} visible={false} name="prism-alignment-ripple" position={[0, .058, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+    <planeGeometry args={[12, 12]} />
+    <shaderMaterial uniforms={uniforms} transparent blending={THREE.AdditiveBlending} depthWrite={false}
+      vertexShader={`varying vec2 vDisc;
+       void main() { vDisc = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`}
+      fragmentShader={`varying vec2 vDisc;
+       uniform float progress;
+       void main() {
+         float radius = length(vDisc);
+         float travel = .11 + .77 * progress;
+         float outer = 1.0 - smoothstep(.012, .046, abs(radius - travel));
+         float inner = 1.0 - smoothstep(.014, .040, abs(radius - max(.075, travel - .11)));
+         vec3 violet = vec3(.57, .39, .98);
+         vec3 cyan = vec3(.28, .92, .94);
+         vec3 amber = vec3(1.0, .74, .34);
+         float fade = (1.0 - progress) * (.75 + .25 * smoothstep(0.0, .11, progress));
+         gl_FragColor = vec4(mix(mix(violet, cyan, smoothstep(.07, .43, progress)), amber, smoothstep(.5, .87, progress)), (outer + inner * .41) * fade);
+       }`} />
+  </mesh>;
 }
 
 function disposeBatches(batches: readonly WildsDiscoveryBatch[]) { for (const batch of batches) batch.geometry.dispose(); }

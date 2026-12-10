@@ -490,6 +490,10 @@ export function resolveWildsGroundMovement(
     ? intendedTerrain
     : terrainAt(target);
   const targetSupport = supportAt(target,capsuleRadius);
+  const standingOnTerrain = Math.abs(footY - startTerrain.elevation) <= .08;
+  const missingAt = (terrain: typeof startTerrain) => terrain.traversal.find(requirement =>
+    !capabilities.has(requirement.kind)
+    && !(requirement.kind === "climb" && standingOnTerrain && terrain.elevation < footY - .18))?.kind;
   const airborneClearance = options.aerialMode
     ? Math.max(0, Number.isFinite(options.verticalWorldY)
       ? options.verticalWorldY! - startTerrain.elevation
@@ -532,8 +536,8 @@ export function resolveWildsGroundMovement(
   }
   const missingTraversal = airborneClearance !== null
     ? null
-    : (intendedSupport ? null : intendedTerrain.traversal.find((requirement) => !capabilities.has(requirement.kind))?.kind)
-      ?? (targetSupport ? null : targetTerrain.traversal.find((requirement) => !capabilities.has(requirement.kind))?.kind)
+    : (intendedSupport ? null : missingAt(intendedTerrain))
+      ?? (targetSupport ? null : missingAt(targetTerrain))
       ?? null;
   if (missingTraversal) {
     return {
@@ -579,7 +583,7 @@ export function resolveWildsGroundMovement(
   const resolvedSupport = supportAt(collision.position,0);
   const pushedIntoMissingTraversal = airborneClearance !== null
     ? null
-    : resolvedSupport ? null : resolvedTerrain.traversal.find((requirement) => !capabilities.has(requirement.kind))?.kind ?? null;
+    : resolvedSupport ? null : missingAt(resolvedTerrain) ?? null;
   if (pushedIntoMissingTraversal) {
     return {
       position: { ...start },
