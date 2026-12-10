@@ -1042,6 +1042,19 @@ export function PlayCampaign({
     clearIncompatibleModalState(owner);
     claimExclusiveOwner(owner, restoreOrigin);
   }, [claimExclusiveOwner, clearIncompatibleModalState]);
+  const [resumeWalletDeposit, setResumeWalletDeposit] = useState(false);
+  const openWalletTerminal = walletController.openTerminal, navigateWallet = walletController.navigate;
+  useEffect(() => {
+    if (!enabled || !walletReadIdentityKey || !walletPublicUsername) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("walletDeposit") !== "1") return;
+    url.searchParams.delete("walletDeposit");
+    window.history.replaceState(window.history.state, "", url);
+    setResumeWalletDeposit(true);
+    navigateWallet("overview");
+    claimPlayModalOwner("wallet");
+    openWalletTerminal();
+  }, [enabled, walletReadIdentityKey, walletPublicUsername, claimPlayModalOwner, navigateWallet, openWalletTerminal]);
   const beginPlayModalAdmission = useCallback(() => beginModalAdmission(modalAdmissionRef.current), []);
   const commitPlayModalAdmission = useCallback((token: ModalAdmissionToken | null, owner: Exclude<typeof exclusiveOwner, "none" | "command">) => {
     if (!canCommitModalAdmission(modalAdmissionRef.current, token)) return false;
@@ -4803,6 +4816,8 @@ export function PlayCampaign({
             />
 
             {exclusiveOwner === "wallet" ? <WildsWalletTerminal
+              resumeFunding={resumeWalletDeposit}
+              fundingScope={walletReadIdentityKey && walletTradeOwnerHandle ? { keyId: walletReadIdentityKey, ownerHandle: walletTradeOwnerHandle } : undefined}
               inventoryCounts={{ resourceUnitsPending: walletSourceRowsPending, resourceUnits: projectWildsWalletPlayStateSeed({ ...state, playerNourishment: walletVisibleNourishment }).resourceUnits + availableMaterialLots.length + availableWalletResourceLots.reduce((total, lot) => total + lot.quantity, 0) + walletPackagedResourceUnits + walletSourcePackedUnits, creatureCards: state.inventory.length }}
               actionHistory={state.actionHistory}
               livingOperations={livingWorld.snapshot?.livingOperations}
@@ -4860,7 +4875,7 @@ export function PlayCampaign({
                 if (!response.ok || !payload?.claimUrl) throw new Error(payload?.error ?? "wilds_material_transfer_failed");
                 return { claimUrl: payload.claimUrl };
               }}
-              onClose={() => closeOwnedModal("wallet")}
+              onClose={() => { setResumeWalletDeposit(false); closeOwnedModal("wallet"); }}
               onNavigate={walletController.navigate}
               onOpenVaultCard={(assetId) => {
                 setVaultFocusedAssetId(assetId);

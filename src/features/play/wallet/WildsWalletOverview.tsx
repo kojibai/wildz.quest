@@ -4,9 +4,10 @@ import type { WildsWalletPresentationState } from "./wilds-wallet-controller";
 import { formatWildsPhiExact, formatWildsUsdCents } from "./wilds-wallet-format";
 import type { WildsStewardPhiAwardV1 } from "../wilds-steward-construction";
 import { totalWildsStewardPhiMicro } from "./wilds-wallet-inventory";
+import { WildsWalletAddFunds } from "./WildsWalletAddFunds";
 import { PhiNetworkAmount } from "./PhiNetworkMark";
 
-export function WildsWalletOverview({ state, stewardPhiAwards = [], inventoryCounts, ledgerProps, onNavigate, onRefresh }: { inventoryCounts?: { resourceUnits: number; creatureCards: number; resourceUnitsPending?: boolean }; ledgerProps?: Omit<WildsWalletLedgerProps, "state">; state: WildsWalletPresentationState; stewardPhiAwards?: readonly WildsStewardPhiAwardV1[]; onNavigate(page: "send" | "receive" | "ledger"): void; onRefresh?(): void }) {
+export function WildsWalletOverview({ fundingScope, resumeFunding, state, stewardPhiAwards = [], inventoryCounts, ledgerProps, onNavigate, onRefresh }: { fundingScope?: { keyId: string; ownerHandle: string }; resumeFunding?: boolean; inventoryCounts?: { resourceUnits: number; creatureCards: number; resourceUnitsPending?: boolean }; ledgerProps?: Omit<WildsWalletLedgerProps, "state">; state: WildsWalletPresentationState; stewardPhiAwards?: readonly WildsStewardPhiAwardV1[]; onNavigate(page: "send" | "receive" | "ledger"): void; onRefresh?(): void }) {
   if (!state.summary && state.readFailureCode) return <div className="wilds-wallet-message" role="status"><b>Wallet connection pending</b><span>Retrying the balance connection. Reference: {state.readFailureCode}.</span>{onRefresh ? <button onClick={onRefresh} type="button">Retry connection</button> : null}</div>;
   if (["idle", "loading", "source-verified", "verified"].includes(state.status) && !state.summary) return <div className="wilds-wallet-message" role="status"><b>Verifying reserve</b><span>Reading admitted wallet state…</span></div>;
   if (state.status === "authority-required") return <div className="wilds-wallet-message" role="status"><b>Authorization required</b><span>Your world remains preserved while wallet access is secured.</span></div>;
@@ -32,6 +33,7 @@ export function WildsWalletOverview({ state, stewardPhiAwards = [], inventoryCou
       <div><dt>Creature cards</dt><dd>{inventoryCounts?.creatureCards.toLocaleString("en-US") ?? (summary.assetCountsStatus === "available" ? summary.transferableCardCount : "—")}</dd></div>
     </dl>
     <div className="wilds-wallet-primary-actions"><button onClick={() => onNavigate("send")} type="button">Send</button><button onClick={() => onNavigate("receive")} type="button">Receive</button></div>
+    {fundingScope && <WildsWalletAddFunds key={fundingScope.keyId + fundingScope.ownerHandle} scope={fundingScope} resume={resumeFunding} onRefresh={onRefresh} />}
     <WildsWalletLedger {...ledgerProps} state={state} stewardPhiAwards={stewardPhiAwards} preview onOpenLedger={() => onNavigate("ledger")} />
   </section>;
 }

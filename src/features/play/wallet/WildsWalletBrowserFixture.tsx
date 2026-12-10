@@ -40,7 +40,7 @@ const nourishmentFixture = (() => {
   const animal = wildsWildAnimalsForTile(-4, -4).find(candidate => candidate.species === "ground-bird")!;
   return creditWildsAnimalFood(nourishment, createWildsAnimalFoodReceipt(animal, "hunt", 0, 100)).state;
 })();
-export function WildsWalletEdgeBrowserFixture({ connectionPending = false }: { connectionPending?: boolean } = {}) {
+export function WildsWalletEdgeBrowserFixture({ connectionPending = false, showFunding = false }: { connectionPending?: boolean; showFunding?: boolean } = {}) {
   const [state, setState] = useState<WildsWalletPresentationState>({
     ...fixtureState("verified"),
     balanceBasis: "current",
@@ -83,7 +83,7 @@ export function WildsWalletEdgeBrowserFixture({ connectionPending = false }: { c
       setState((current) => ({ ...current, page: "send", transfer: { ...current.transfer, phase: "amount", recipientUsername: username, recipientLocator: locator, amountPhiMicro } }));
     }
   };
-  return <main className="wildz-app" data-testid="wallet-edge-browser-fixture"><WildsWalletTerminal cards={initialPlayState.inventory} inventoryCounts={{ resourceUnits: 244, creatureCards: 46 }} nourishment={nourishmentFixture} materialLots={materialFixtures} resourceCards={[{ id: "resource:fixture:one", title: "Farm supplies", summary: "2 vegetables · 1 timber", status: "packed", transferable: true, unpackable: true, cancellable: false }]} onSendAsset={async (request) => ({ status: "sent", message: `Sent to @${request.recipientHandle.replace(/\.receiz\.id$/, "")} · awaiting acceptance` })} publicUsername="explorer" resourceLots={[resourceFixture]} state={state} {...fixtureActions} /></main>;
+  return <main className="wildz-app" data-testid="wallet-edge-browser-fixture"><WildsWalletTerminal fundingScope={showFunding ? { keyId: "a".repeat(64), ownerHandle: "explorer.receiz.id" } : undefined} cards={initialPlayState.inventory} inventoryCounts={{ resourceUnits: 244, creatureCards: 46 }} nourishment={nourishmentFixture} materialLots={materialFixtures} resourceCards={[{ id: "resource:fixture:one", title: "Farm supplies", summary: "2 vegetables · 1 timber", status: "packed", transferable: true, unpackable: true, cancellable: false }]} onSendAsset={async (request) => ({ status: "sent", message: `Sent to @${request.recipientHandle.replace(/\.receiz\.id$/, "")} · awaiting acceptance` })} publicUsername="explorer" resourceLots={[resourceFixture]} state={state} {...fixtureActions} /></main>;
 }
 export function WildsWalletBrowserFixture() {
   return <div id="wilds-wallet-browser-fixture">{[["verified", fixtureState("verified")], ["offline-verified", fixtureState("offline-verified")], ["unknown", fixtureState("verified", "unknown")], ["zero-write", fixtureState("verified", "zero-write")], ["committed", fixtureState("verified", "committed")]].map(([name, state]) => <div data-fixture-state={name as string} key={name as string}><WildsWalletTerminal publicUsername="fixture-explorer" state={state as WildsWalletControllerState} {...actions} /></div>)}</div>;
