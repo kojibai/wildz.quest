@@ -1,5 +1,5 @@
 import {
-  canonicalizeReceizV122, createReceizProofAuthorityChallenge, digestReceizCanonicalV122, signReceizIdentityLoginProof,
+  canonicalizeReceizV122, createReceizProofAuthorityChallenge, deriveReceizV123ProofAuthorityGrant, digestReceizCanonicalV122, signReceizIdentityLoginProof,
   parseReceizPortableAssetDocument, prepareReceizDomainReplaySegmentProofObjectCandidateV124,
   proofAuthorityChallengeBasisV123, readReceizIdentityArtifact, ReceizHttpError, verifyReceizIdentityLoginProof,
   prepareReceizSubjectSourceProofObjectCandidateV124, receizBase64UrlDecode, receizBase64UrlEncode, receizKaiNow,
@@ -103,6 +103,11 @@ async function revalidatePreparation(value: SourceAttempt, page: WildsResourceSo
 function checkSession(authority: WildsResourceSourceAuthorV128, session: ReceizAuthoritySessionV124) {
   if (session.applicationId !== authority.grant.applicationId || session.audience !== authority.grant.applicationId || session.actorSubjectId !== authority.actorSubjectId
     || session.identityKeyId !== authority.keyFile.keyId || session.identityArtifactSha256 !== authority.grant.artifactDigest
+    || (authority.replayGrant && (session.revocationHead !== authority.replayGrant.revocationHead
+      || session.identityArtifactSha256 !== authority.replayGrant.artifactDigest
+      || session.identityKeyId !== authority.replayGrant.keyId
+      || session.applicationId !== authority.replayGrant.applicationId
+      || canonicalizeReceizV122(session.grantedScopes) !== canonicalizeReceizV122(authority.replayGrant.grantedScopes)))
     || session.expiresAtKaiUPulse <= receizKaiNow().uPulse) throw Error("wilds_resource_source_authority_session_invalid");
 }
 
@@ -121,11 +126,12 @@ export function createWildsResourceSourceClientV128(input: Readonly<{
     if (!/^[A-Za-z0-9:._-]{6,180}$/.test(request.attemptId)) throw Error("wilds_resource_source_attempt_invalid");
     checkSession(input.authority, input.session);
     const page = structuredClone(request.page), ownerReceizId = input.authority.ownerReceizId;
+    const replayGrant = input.authority.replayGrant ?? input.authority.grant;
     const referencedBuild = /^material-(?:replay|use)-reference:/.test(request.attemptId);
     const sealPreparedReplay = input.sealPreparedReplay ?? (referencedBuild ? input.sealBuildReplay : undefined);
     // Witness caches are rebuilt/checkable, so only the exact semantic source
     // coordinates belong to this attempt's immutable request binding.
-    const attemptId = renewed ? `grant:${input.authority.grant.authorityDigest}:${request.attemptId}` : request.attemptId;
+    const attemptId = renewed ? `grant:${replayGrant.authorityDigest}:${request.attemptId}` : request.attemptId;
     const requestDigest = await digestReceizCanonicalV122({ schema: "wildz.resource-source-request.v128", ownerReceizId, applicationId: input.authority.grant.applicationId,
       attemptId, domainId: page.domainId, registryDigest: page.registryDigest, reducerDigest: page.reducerDigest,
       genesisHead: page.genesisHead, appendId: page.appendId, event: page.event, namespace: page.namespace,
@@ -220,7 +226,7 @@ export function createWildsResourceSourceClientV128(input: Readonly<{
         if (renewed || !referencedBuild
           || !(cause instanceof ReceizHttpError) || cause.status !== 503 || cause.message !== "SERVICE_CAPACITY_UNAVAILABLE") throw cause;
         const { sourceAuthority } = await revalidatePreparation(retained, page, input.authority.grant.applicationId);
-        if (sourceAuthority.v123AuthorityDigest === input.authority.grant.authorityDigest
+        if (sourceAuthority.v123AuthorityDigest === replayGrant.authorityDigest
           || sourceAuthority.ownerReceizId !== ownerReceizId
           || sourceAuthority.v123KeyId !== input.authority.keyFile.keyId) throw cause;
         // A recreated device grant may admit a different operation subject
@@ -326,6 +332,16 @@ export async function openWildsResourceSourceAuthorityV128(input: Readonly<{
   const session = await reopenWildsIssuedAuthoritySession(input.sdk.runtime, { applicationId: input.grant.applicationId, actorSubjectId: actorSubject.subjectId,
     subjectSourceArtifact, proofArtifact: input.identityArtifact, signedChallenge: signedSessionChallenge,
     requestedRails: [], requiredNamespaces: [], audience: input.grant.applicationId });
-  return { session, subjectSourceArtifact, author: { grant: input.grant, keyFile: input.keyFile,
-    ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }), ownerReceizId, actorSubjectId: actorSubject.subjectId, actorSubjectHead: actorSubject.head } satisfies WildsResourceSourceAuthorV128 };
+  // Receiz issues the session against the fresh signed challenge's grant.
+  // The initial exchange bearer is still used for SDK transport.
+  const { applicationId, keyId, artifactDigest, grantedScopes: scopes } = input.grant;
+  const challengeBasis = proofAuthorityChallengeBasisV123({ challenge: signedSessionChallenge, applicationId, artifactDigest, scopes });
+  const { responseBasis, authorityDigest } = await deriveReceizV123ProofAuthorityGrant({
+    applicationId, keyId, artifactDigest, scopes, challenge: challengeBasis,
+  });
+  const author = { grant: input.grant, replayGrant: { ...responseBasis, authorityDigest }, keyFile: input.keyFile,
+    ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }), ownerReceizId,
+    actorSubjectId: actorSubject.subjectId, actorSubjectHead: actorSubject.head } satisfies WildsResourceSourceAuthorV128;
+  checkSession(author, session);
+  return { session, subjectSourceArtifact, author };
 }

@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { ReceizHttpError } from "@receiz/sdk";
 import { test } from "node:test";
-import { createReceizIdentityKeyFile, createReceizProofAuthorityChallenge, deriveReceizPortableOwnershipContinuity, deriveReceizSubjectIdV122, digestReceizCanonicalV122, parseReceizPortableAssetDocument, receizBase64UrlDecode, receizBase64UrlEncode, receizKaiNow, serializeReceizIdentityArtifact, sha256ReceizBytes, signReceizIdentityLoginProof, type ReceizClient } from "@receiz/sdk";
+import {
+  createReceizIdentityKeyFile, createReceizProofAuthorityChallenge, deriveReceizV123ProofAuthorityGrant,
+  proofAuthorityChallengeBasisV123, ReceizHttpError, deriveReceizPortableOwnershipContinuity,
+  deriveReceizSubjectIdV122, digestReceizCanonicalV122, parseReceizPortableAssetDocument,
+  receizBase64UrlDecode, receizBase64UrlEncode, receizKaiNow, serializeReceizIdentityArtifact,
+  sha256ReceizBytes, signReceizIdentityLoginProof, type ReceizClient,
+} from "@receiz/sdk";
 import { createWildsResourceSourceClientV128, createWildsResourceSourceRecoveryStoreV128, openWildsResourceSourceAuthorityV128 } from "../src/lib/receiz/wilds-resource-source-client-v128";
 import type { WildzContinuityDatabase } from "../src/lib/storage/wildz-indexed-db";
-import { prepareWildsResourceSourcePageV128 } from "../src/lib/receiz/wilds-resource-source-v128";
+import { prepareWildsResourceSourcePageV128, type WildsResourceSourceAuthorV128 } from "../src/lib/receiz/wilds-resource-source-v128";
 import {canonicalPortableCardJson,sha256PortableBasis} from '../src/features/play/portable-card';
 import {queueWildsResourceGameplayV128} from '../src/lib/receiz/wilds-resource-gameplay-store-v128';
 import {createWildsResourcePackageExchangeV128} from '../src/lib/receiz/wilds-resource-exchange-v128';
@@ -160,20 +165,34 @@ test('a renewed build grant retains the sealed attempt and prepares the same log
   observations++;assert.deepEqual(request.sourceArtifact,original);
   throw new ReceizHttpError(503,{error:'SERVICE_CAPACITY_UNAVAILABLE'});
  }},assets:{async createProofObject(){seals++;throw Error('controlled_replacement_seal');}}} as unknown as ReceizClient;
- const create=(authority:typeof fixture.authority)=>createWildsResourceSourceClientV128({sdk,authority,
-  session:{...fixture.session,actorSubjectId:authority.actorSubjectId} as never,recoveryStore:fixture.store});
+ const create=(authority:WildsResourceSourceAuthorV128, revocationHead=authority.replayGrant?.revocationHead)=>createWildsResourceSourceClientV128({sdk,authority,
+  session:{...fixture.session,actorSubjectId:authority.actorSubjectId,grantedScopes:authority.grant.grantedScopes,revocationHead} as never,recoveryStore:fixture.store});
  const sameGrant=await create(fixture.authority).publish({attemptId,page});
  assert.equal(sameGrant.status,'pending');
  assert.equal(seals,0);
- const authority={...fixture.authority,actorSubjectId:`receiz:subject:${'f'.repeat(64)}`,grant:{...fixture.authority.grant,authorityDigest:'f'.repeat(64)}};
+ const { applicationId, keyId, artifactDigest, grantedScopes: scopes } = fixture.authority.grant;
+ const { challenge } = createReceizProofAuthorityChallenge({
+  applicationId, artifactDigest, scopes, consentStatementDigest: '9'.repeat(64), ttlPulses: 60,
+ });
+ const sessionGrant = await deriveReceizV123ProofAuthorityGrant({
+  applicationId, keyId, artifactDigest, scopes,
+  challenge: proofAuthorityChallengeBasisV123({ challenge, applicationId, artifactDigest, scopes }),
+ });
+ const authority={...fixture.authority,actorSubjectId:`receiz:subject:${'f'.repeat(64)}`,
+  replayGrant:{...sessionGrant.responseBasis,authorityDigest:sessionGrant.authorityDigest}};
+ assert.notEqual(authority.replayGrant.authorityDigest, authority.grant.authorityDigest);
+ await assert.rejects(create(authority,authority.grant.revocationHead).publish({attemptId,page}),/authority_session_invalid/);
  const outcome=await create(authority).publish({attemptId,page});
  assert.equal(outcome.status,'pending');
  assert.equal(outcome.message,'controlled_replacement_seal');
  assert.equal(observations,2);
  assert.equal(seals,1);
  assert.deepEqual(await fixture.store.read(owner,attemptId),old);
- const alternate=await fixture.store.read(owner,`grant:${authority.grant.authorityDigest}:${attemptId}`);
+ const alternate=await fixture.store.read(owner,`grant:${authority.replayGrant.authorityDigest}:${attemptId}`);
  assert.ok(alternate);
+ const segment=JSON.parse(new TextDecoder().decode(receizBase64UrlDecode(alternate.preparation.candidate.carrier.segment.exactSegmentBytesB64u)));
+ assert.equal(segment.sourceAuthority.v123AuthorityDigest,sessionGrant.authorityDigest);
+ assert.equal(segment.sourceAuthority.actorSubjectId,authority.actorSubjectId);
  assert.equal(alternate.preparation.replay.head,old.preparation.replay.head);
  assert.deepEqual(alternate.preparation.replay.additions,old.preparation.replay.additions);
  assert.equal(alternate.predecessorArtifact,old.predecessorArtifact);

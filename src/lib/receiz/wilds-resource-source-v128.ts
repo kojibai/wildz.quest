@@ -20,6 +20,8 @@ export const WILDS_RESOURCE_SOURCE_WRITE_SCOPES_V128 = Object.freeze([
 
 export type WildsResourceSourceAuthorV128 = Readonly<{
   grant: ReceizProofAuthorityV123;
+  /** Signed-session grant coordinates for the replay, without a bearer. */
+  replayGrant?: Omit<ReceizProofAuthorityV123, "accessToken">;
   keyFile: ReceizKeyFile;
   passphrase?: string;
   /** Dedicated clearance worker delegates exact consent signing to held custody. */
@@ -57,7 +59,7 @@ const encode = (value: unknown) => new TextEncoder().encode(canonicalizeReceizV1
 const fail = (reason: string): never => { throw new Error(`wilds_resource_source_${reason}`); };
 
 function checkAuthor(author: WildsResourceSourceAuthorV128) {
-  const grant = author.grant, username = author.keyFile.owner.username?.trim().toLowerCase();
+  const grant = author.replayGrant ?? author.grant, username = author.keyFile.owner.username?.trim().toLowerCase();
   if (!username || author.ownerReceizId !== `${username}.receiz.id` || grant.keyId !== author.keyFile.keyId) fail("identity_mismatch");
   if (grant.schema !== "receiz.identity.proof-authority.v123" || typeof grant.applicationId !== "string" || !grant.applicationId.trim()
     || !WILDS_RESOURCE_SOURCE_WRITE_SCOPES_V128.every(scope => grant.grantedScopes.includes(scope))) fail("write_authority_required");
@@ -120,7 +122,8 @@ export async function prepareWildsResourceSourcePageV128(input: Readonly<{
   sealCapture?: ReceizOfflineReplaySealCapture;
 }>) {
   checkAuthor(input.authority);
-  const author = input.authority, APP = author.grant.applicationId, page = structuredClone(input.page), previous = page.predecessor;
+  const author = input.authority, grant = author.replayGrant ?? author.grant;
+  const APP = grant.applicationId, page = structuredClone(input.page), previous = page.predecessor;
   if (![page.genesisHead, page.registryDigest, page.reducerDigest, page.namespaceHead].every(value => DIGEST.test(value))
     || !page.domainId || !page.appendId || !page.namespaceName) fail("page_invalid");
   if (previous && (previous.head.applicationId !== APP || previous.head.domainId !== page.domainId
@@ -145,9 +148,9 @@ export async function prepareWildsResourceSourcePageV128(input: Readonly<{
   const insertionWitnesses = [indexWitness(previous?.appendIndex ?? new Map(), page.appendId)];
   const causalParentWitnesses = causalParents.map(id => indexWitness(previous!.appendIndex, id));
   const portable = { ownership: { ownerReceizId: author.ownerReceizId, custody: "current" as const, proofRef: "genesis" }, provenance: { root: `profile:${author.keyFile.owner.username!.trim().toLowerCase()}`, appends: [] }, settlement: { state: "none" } };
-  const actorSubjectBindingDigest = await digestReceizCanonicalV122({ schema: "receiz.v124.actor-subject-binding", applicationId: APP, ownerReceizId: author.ownerReceizId, keyId: author.grant.keyId });
-  const proofHeadBindingDigest = await digestReceizCanonicalV122({ schema: "receiz.v124.proof-head-binding", applicationId: APP, authorityDigest: author.grant.authorityDigest, artifactDigest: author.grant.artifactDigest, revocationHead: author.grant.revocationHead, actorSubjectBindingDigest });
-  const sourceAuthority = await createReceizDomainReplaySourceAuthorityV124({ applicationId: APP, audience: APP, domainId: page.domainId, ownerReceizId: author.ownerReceizId, actorSubjectId: author.actorSubjectId, actorSubjectHead: author.actorSubjectHead, v123AuthorityDigest: author.grant.authorityDigest, v123KeyId: author.grant.keyId, v123IdentityArtifactDigest: author.grant.artifactDigest, proofHeadBindingDigest, acceptedHead: replay.head, ownership: portable.ownership, provenance: portable.provenance });
+  const actorSubjectBindingDigest = await digestReceizCanonicalV122({ schema: "receiz.v124.actor-subject-binding", applicationId: APP, ownerReceizId: author.ownerReceizId, keyId: grant.keyId });
+  const proofHeadBindingDigest = await digestReceizCanonicalV122({ schema: "receiz.v124.proof-head-binding", applicationId: APP, authorityDigest: grant.authorityDigest, artifactDigest: grant.artifactDigest, revocationHead: grant.revocationHead, actorSubjectBindingDigest });
+  const sourceAuthority = await createReceizDomainReplaySourceAuthorityV124({ applicationId: APP, audience: APP, domainId: page.domainId, ownerReceizId: author.ownerReceizId, actorSubjectId: author.actorSubjectId, actorSubjectHead: author.actorSubjectHead, v123AuthorityDigest: grant.authorityDigest, v123KeyId: grant.keyId, v123IdentityArtifactDigest: grant.artifactDigest, proofHeadBindingDigest, acceptedHead: replay.head, ownership: portable.ownership, provenance: portable.provenance });
   const { sealCapture } = input;
   // The standalone SDK challenge factory samples its own live Kai after asynchronous
   // intent hashing. A rollover must rebuild the unsigned time-bound tuple;
@@ -156,13 +159,13 @@ export async function prepareWildsResourceSourcePageV128(input: Readonly<{
   const prepareTimedConsent = async () => {
     for (let attempt = 0; attempt < 4; attempt++) {
       const kai = sealCapture?.kai ?? receizKaiNow();
-      if (kai.pulse < author.grant.issuedAtKai || kai.pulse >= author.grant.expiresAtKai) fail("authority_expired");
+      if (kai.pulse < grant.issuedAtKai || kai.pulse >= grant.expiresAtKai) fail("authority_expired");
       const journalAppends = await createReceizDomainAppendCommandsV124({ replay, replayReceipt, kai, acceptedAtKaiUPulses: [kai.uPulse], externalCausalParentHeads: causalParents.map(appendId => ({ appendId, head: previous!.appendIndex.get(appendId)!.newHead })) });
       const sourceIntent = await createReceizDomainReplaySourceIntentV124({ applicationId: APP, audience: APP, domainId: page.domainId, registryDigest: page.registryDigest, reducerDigest: page.reducerDigest, acceptedHead: replay.head, sourceKai: kai, predecessorArtifactSha256: previous?.artifact.artifactSha256 ?? null, replay, replayReceipt, journalAppends, causalParentWitnesses, sourceAuthority, ownership: portable.ownership, provenance: portable.provenance });
-      const ttlPulses = Math.min(60, author.grant.expiresAtKai - (sealCapture?.kai.pulse ?? receizKaiNow().pulse));
+      const ttlPulses = Math.min(60, grant.expiresAtKai - (sealCapture?.kai.pulse ?? receizKaiNow().pulse));
       if (ttlPulses < 1) fail("authority_expired");
       const createChallenge = sealCapture?.createProofAuthorityChallenge ?? createReceizProofAuthorityChallenge;
-      const challenge = createChallenge({ applicationId: APP, artifactDigest: author.grant.artifactDigest, scopes: author.grant.grantedScopes, consentStatementDigest: sourceIntent.consentStatementDigest, ttlPulses });
+      const challenge = createChallenge({ applicationId: APP, artifactDigest: grant.artifactDigest, scopes: grant.grantedScopes, consentStatementDigest: sourceIntent.consentStatementDigest, ttlPulses });
       if (kai.pulse >= challenge.challenge.issuedAtKai && kai.pulse < challenge.challenge.expiresAtKai) return { kai, journalAppends, sourceIntent, challenge };
       if (sealCapture) return fail("seal_coordinate_mismatch");
     }
@@ -171,7 +174,7 @@ export async function prepareWildsResourceSourcePageV128(input: Readonly<{
   const { kai, journalAppends, sourceIntent, challenge } = await prepareTimedConsent();
   const challengeText = new TextDecoder().decode(receizBase64UrlDecode(challenge.challengeB64Url));
   const proof = author.signChallenge ? await author.signChallenge(challengeText) : await signReceizIdentityLoginProof({ keyFile: author.keyFile, challengeText, ...(author.passphrase === undefined ? {} : { passphrase: author.passphrase }) });
-  const authoringEvidence: ReceizDomainReplaySourceAuthoringEvidenceV124 = { schema: "receiz.domain-replay-source-authoring-evidence.v124", identity: { schema: "receiz.identity-public-verification.v124", identityArtifactDigest: author.grant.artifactDigest, keyId: author.keyFile.keyId, alg: author.keyFile.alg, publicKeyRawB64u: author.keyFile.crypto.publicKeyRawB64u, authority: { projectionIsIdentityAuthority: false, strongerTruth: "receiz-identity-artifact" } }, signedChallenge: { ...challenge.challenge, proof }, scopes: author.grant.grantedScopes, consentStatementDigest: sourceIntent.consentStatementDigest, authority: { evidenceIsProofAuthority: false, evidenceIsIdentityAuthority: false, grantIsIdentityAuthority: false, strongerTruth: "receiz-identity-artifact" } };
+  const authoringEvidence: ReceizDomainReplaySourceAuthoringEvidenceV124 = { schema: "receiz.domain-replay-source-authoring-evidence.v124", identity: { schema: "receiz.identity-public-verification.v124", identityArtifactDigest: grant.artifactDigest, keyId: author.keyFile.keyId, alg: author.keyFile.alg, publicKeyRawB64u: author.keyFile.crypto.publicKeyRawB64u, authority: { projectionIsIdentityAuthority: false, strongerTruth: "receiz-identity-artifact" } }, signedChallenge: { ...challenge.challenge, proof }, scopes: grant.grantedScopes, consentStatementDigest: sourceIntent.consentStatementDigest, authority: { evidenceIsProofAuthority: false, evidenceIsIdentityAuthority: false, grantIsIdentityAuthority: false, strongerTruth: "receiz-identity-artifact" } };
 
   const segmentIndex = (previous?.head.segmentCount ?? 0) + 1;
   const fibonacci = { basis: "sparse-checkpoint/v1" as const, operationCount: segmentIndex, checkpoints: receizCompositeFibonacciDistancesUpTo(segmentIndex).filter(distance => distance < segmentIndex).map(distance => ({ distance, operationCount: segmentIndex - distance, artifactDigest: previous!.sourceArtifactShas[segmentIndex - distance - 1]! })) };

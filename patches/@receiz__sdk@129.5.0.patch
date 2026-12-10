@@ -25,7 +25,7 @@ index 51e3b82df4db477459ec830b15eb18e4c483de63..e13bf14e56f38b5657bd9357f74876be
                  signatureB64Url: segment.signatureB64u,
              });
 diff --git a/dist/offlineSeal.d.ts b/dist/offlineSeal.d.ts
-index a224937..40668d0 100644
+index a224937172ee85f7c82f8c233d53e9c00765e562..40668d098307be93b9116c2834d1b316f8b0ed60 100644
 --- a/dist/offlineSeal.d.ts
 +++ b/dist/offlineSeal.d.ts
 @@ -1,3 +1,9 @@
@@ -78,7 +78,7 @@ index a224937..40668d0 100644
  //# sourceMappingURL=offlineSeal.d.ts.map
 \ No newline at end of file
 diff --git a/dist/offlineSeal.js b/dist/offlineSeal.js
-index 870ba7f..6a33f6b 100644
+index 870ba7f9bfb13128afcb5adffd5b172f0ffeea45..6a33f6bd4b2044d00a8785c498a6edb0f01445fa 100644
 --- a/dist/offlineSeal.js
 +++ b/dist/offlineSeal.js
 @@ -7,6 +7,8 @@ import { verifyReceizSignatureV4 } from "./verifier/signatureV4.js";
@@ -190,7 +190,7 @@ index 870ba7f..6a33f6b 100644
  }
 +export { readReceizDomainReplaySegmentSourceV124, verifyAndReadReceizDomainReplayProofObjectV124 } from "./v124ReplayProofObject.js";
 diff --git a/dist/offlineSealImplementation.js b/dist/offlineSealImplementation.js
-index 55e8a96..7c1d230 100644
+index 55e8a9647097c40e01724fb7474652889e4d0064..7c1d230a5fe5f7576fc8116922d0ab4753b05a89 100644
 --- a/dist/offlineSealImplementation.js
 +++ b/dist/offlineSealImplementation.js
 @@ -2984,3 +2984,5 @@ async function gu(e, t) { let o = await fu(e), i = du(o), r = i.toString(), a =
@@ -199,8 +199,84 @@ index 55e8a96..7c1d230 100644
  export { Ru as DOCUMENT_SEAL_GROTH16_PROOF_MANIFEST, ps as coerceReceizSignatureV4DeviceCert, gu as generateDocumentSealGroth16ProofWithResources, cs as maybeSignReceizBundleV4, pu as receizeDocumentBytesCore, su as receizedContentType };
 +
 +export { _a as captureOfflineSealKaiUpulse };
+diff --git a/dist/v123ProofAuthority.d.ts b/dist/v123ProofAuthority.d.ts
+index 0756ec592653e6c8325de54b552c06a36f43f037..b19a67554ce8f64bddb0076f4c4c232eecfd5e2b 100644
+--- a/dist/v123ProofAuthority.d.ts
++++ b/dist/v123ProofAuthority.d.ts
+@@ -60,6 +60,18 @@ export declare function proofAuthorityChallengeBasisV123(input: Readonly<{
+     expiresAtKai: number;
+     consentStatementDigest: string;
+ }>;
++/** Computes the existing signed challenge's grant coordinates without issuing a bearer or proof authority. */
++export declare function deriveReceizV123ProofAuthorityGrant(input: Readonly<{
++    applicationId: string;
++    keyId: string;
++    artifactDigest: string;
++    scopes: readonly string[];
++    challenge: ReturnType<typeof proofAuthorityChallengeBasisV123>;
++}>): Promise<Readonly<{
++    responseBasis: Omit<ReceizProofAuthorityV123, "authorityDigest" | "accessToken">;
++    revocationHead: string;
++    authorityDigest: string;
++}>>;
+ export declare function validateReceizProofAuthorityV123(value: unknown): Promise<ReceizProofAuthorityV123>;
+ export declare function createReceizProofAuthorityExchangeV123(request: RemoteRequest): (input: ReceizProofAuthorityExchangeInputV123) => Promise<ReceizProofAuthorityV123>;
+ export {};
+diff --git a/dist/v123ProofAuthority.js b/dist/v123ProofAuthority.js
+index 0fa83373ba4f591e0155def943129c2880af61c5..1b92d1d799daff08388fe4abf1cfb504071147b8 100644
+--- a/dist/v123ProofAuthority.js
++++ b/dist/v123ProofAuthority.js
+@@ -4,6 +4,48 @@ import { canonicalizeReceizV122, digestReceizCanonicalV122 } from "./v122Canonic
+ const SHA256 = /^[0-9a-f]{64}$/;
+ const TOKEN = /^[A-Za-z0-9:._-]{1,100}$/;
+ function fail(code) { throw new TypeError(code); }
++/** Computes the existing signed challenge's grant coordinates. The result
++ * carries no bearer, admission, or proof authority. */
++export async function deriveReceizV123ProofAuthorityGrant(input) {
++    const scopes = normalizeReceizProofAuthorityScopesV123(input.scopes);
++    if (input.challenge.applicationId !== input.applicationId
++        || input.challenge.audience !== input.applicationId
++        || input.challenge.artifactDigest !== input.artifactDigest
++        || canonicalizeReceizV122(input.challenge.scopes) !== canonicalizeReceizV122(scopes)) {
++        throw new TypeError("V123_PROOF_AUTHORITY_GRANT_COORDINATE_INVALID");
++    }
++    const revocationHead = await digestReceizCanonicalV122({
++        schema: "receiz.proof-authority.revocation-head.v123",
++        applicationId: input.applicationId,
++        keyId: input.keyId,
++        artifactDigest: input.artifactDigest,
++        scopes,
++        nonce: input.challenge.nonce,
++    });
++    const responseBasis = Object.freeze({
++        schema: "receiz.identity.proof-authority.v123",
++        applicationId: input.applicationId,
++        keyId: input.keyId,
++        artifactDigest: input.artifactDigest,
++        grantedScopes: scopes,
++        issuedAtKai: input.challenge.issuedAtKai,
++        expiresAtKai: input.challenge.expiresAtKai,
++        nonce: input.challenge.nonce,
++        revocationHead,
++        tokenType: "Bearer",
++        expiresIn: 300,
++        refreshable: false,
++        authority: Object.freeze({
++            grantIsIdentityAuthority: false,
++            strongerTruth: "receiz-identity-artifact",
++        }),
++    });
++    return Object.freeze({
++        responseBasis,
++        revocationHead,
++        authorityDigest: await digestReceizCanonicalV122(responseBasis),
++    });
++}
+ async function exactBytes(input) {
+     if (typeof input === "string")
+         return new TextEncoder().encode(input);
 diff --git a/dist/v124ProofAuthorityChallenge.d.ts b/dist/v124ProofAuthorityChallenge.d.ts
-index 8fc0203..23d6c2e 100644
+index 8fc02030cf1a8c0e817dec49ee408ace19143c3f..23d6c2e381b0c660cff8c40c8337e2a783b3d077 100644
 --- a/dist/v124ProofAuthorityChallenge.d.ts
 +++ b/dist/v124ProofAuthorityChallenge.d.ts
 @@ -12,4 +12,5 @@ export type CreatedReceizProofAuthorityChallenge = Readonly<{
@@ -211,7 +287,7 @@ index 8fc0203..23d6c2e 100644
  //# sourceMappingURL=v124ProofAuthorityChallenge.d.ts.map
 \ No newline at end of file
 diff --git a/dist/v124ProofAuthorityChallenge.js b/dist/v124ProofAuthorityChallenge.js
-index e7ef3a8..4559755 100644
+index e7ef3a80fd0e9792f18004646d8da35796da1016..4559755fd10131df08a80197484a8140c217fec5 100644
 --- a/dist/v124ProofAuthorityChallenge.js
 +++ b/dist/v124ProofAuthorityChallenge.js
 @@ -48,6 +48,10 @@ function randomNonce() {

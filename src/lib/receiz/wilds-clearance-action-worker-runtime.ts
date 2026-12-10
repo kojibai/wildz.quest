@@ -25,7 +25,7 @@ export type WildsWorkerSourcePublicationReply=
 export function wildsClearanceWorkerAuthor(author:WildsResourceSourceAuthorV128):WildsResourceSourceAuthorV128{
  const key=author.keyFile;
  return {ownerReceizId:author.ownerReceizId,actorSubjectId:author.actorSubjectId,actorSubjectHead:author.actorSubjectHead,
-  grant:{...author.grant,accessToken:''},keyFile:{schema:key.schema,name:key.name,version:key.version,issuedAt:key.issuedAt,keyId:key.keyId,alg:key.alg,
+  grant:{...author.grant,accessToken:''},replayGrant:author.replayGrant,keyFile:{schema:key.schema,name:key.name,version:key.version,issuedAt:key.issuedAt,keyId:key.keyId,alg:key.alg,
    owner:{uid:key.owner.uid,username:key.owner.username,email:null,displayName:null},attestation:null,portableState:null,
    crypto:{publicKeyRawB64u:key.crypto.publicKeyRawB64u,privateKeyPkcs8CiphertextB64u:'',kdf:{name:'PBKDF2-SHA256',iterations:0,saltB64u:''},cipher:{name:'AES-GCM-256',ivB64u:'',aad:''}}}};
 }
