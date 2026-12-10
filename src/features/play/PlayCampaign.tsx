@@ -267,6 +267,7 @@ import { resolveWildsLedgeContact, resolveWildsLedgeLanding } from './wilds-ledg
 import { wildsOverlookAt } from "@/features/play/wilds-overlooks";
 import {projectWildsMonuments,appendWildsDiscoveryVisualSolids,WILDS_MONUMENT_INTERACTION_RADIUS} from './wilds-discovery-monuments';
 import {WildsMonumentPanel} from './WildsMonumentPanel';
+import { WildsWorldInteractionPanel } from './WildsWorldInteractionPanel';
 import {
   createWildsVerticalTraversalState,
   resetWildsVerticalTraversalState,
@@ -828,6 +829,8 @@ export function PlayCampaign({
   const canSwim = activeTraversalCapabilities.includes("swim");
   const [activeVistaId, setActiveVistaId] = useState<string | null>(null);
   const [monumentLightState,setMonumentLightState]=useState<Readonly<{id:string;lights:readonly number[];aligned:boolean}>|null>(null);
+  const [showcasePanelId, setShowcasePanelId] = useState<string | null>(null);
+  const [showcaseStarterPrompt, setShowcaseStarterPrompt] = useState<string>();
   const deckCards = state.inventory;
   const priorVaultIdsRef = useRef<Set<string> | null>(null);
   if (!priorVaultIdsRef.current) priorVaultIdsRef.current = new Set(state.inventory.map((asset) => asset.id));
@@ -1632,6 +1635,13 @@ export function PlayCampaign({
     [siteRegion.x, siteRegion.z, worldGeometry,constructionTerrainPads]
   );
   const siteRuntime = useMemo(() => prepareWildsSiteRuntime(sitePhysical), [sitePhysical]);
+  const activeShowcase = state.siteSpace.spaceId === 'wildz.space.outer.v1' ? sitePhysical.buildingShowcases?.find(building =>
+    Math.abs(state.player.x - building.origin.x) <= building.clearance.halfExtents.x - .45
+    && Math.abs(state.player.z - building.origin.z) <= building.clearance.halfExtents.z + .55
+    && Math.abs(state.siteSpace.position.y - building.origin.y) <= 2.05) : undefined;
+  const plans = activeShowcase?.plans;
+  const plansInReach = plans && Math.hypot(state.player.x - plans.x, state.player.z - plans.z) <= 1.4
+    && Math.abs(state.siteSpace.position.y - plans.y) <= 1.12;
   const playerStructureSupport = useMemo(() => {
     const manual=wildsStructureSupportAt(state.player,livingStructureSupports,0,state.siteSpace.position.y);
     const created=creationNavigation?creationFloorSupportAt(creationNavigation,state.siteSpace.spaceId,state.siteSpace.position):null;
@@ -2647,6 +2657,18 @@ export function PlayCampaign({
   const openLivingConstruction = (focus: "tools" | "storage" | null = null) => {
     continuousBuilder.close(); setConstructionFocus(focus);
     dispatchStageOverlay({ type: "panel", key: "construction" });
+  };
+  const openWorldCreationPanel = (starterPrompt?: string) => {
+    continuousBuilder.close(); burrowBuilder.close(); dispatchStageOverlay({ type: 'dismiss' });
+    setShowcasePanelId(null);
+    setShowcaseStarterPrompt(starterPrompt);
+    const forward = cameraRelativeMovement({ x: 0, z: -3 }, cameraHeadingRef.current);
+    const point = { x: state.player.x + forward.x, y: state.siteSpace.position.y, z: state.player.z + forward.z };
+    const ground = sampleWildsConstructionTerrainAt(constructionTerrainPads, point.x, point.z, sampleWildsBuildGround(point.x, point.z).elevation);
+    setCreationContext({ worldId: 'wilds:global:v3', spaceId: state.siteSpace.spaceId,
+      pose: { position: wildsBuildGroundPoint(point, state.siteSpace.spaceId, ground), yaw: 0 },
+      budget: { ...stewardMaterials }, techniques: [], quality: qualityProfile.tier === 'low' ? 'low' : 'high' });
+    setCreationOpen(true);
   };
 
   const createStewardMandate = (
@@ -4656,6 +4678,17 @@ export function PlayCampaign({
               onLightChange={setMonumentLightState}
               onPanorama={()=>{if(canUseWorldStage())setActiveVistaId(current=>current===nearbyMonument.id?null:nearbyMonument.id);}}
               onScan={()=>{if(canUseWorldStage())dispatchLayeredSearch({x:nearbyMonument.position.x,z:nearbyMonument.position.z,surfaceWorldY:nearbyMonument.position.y});}}/>:null}
+            {activeShowcase && worldInteractionEnabled && exclusiveOwner === 'none' && !creationOpen && !continuousBuilder.open && !burrowBuilder.open && !nearbyMonument && aerialMode === 'ground' ? (
+              showcasePanelId === activeShowcase.id ? <WildsWorldInteractionPanel compact key={activeShowcase.id} label={activeShowcase.name}
+                heading={<strong>{activeShowcase.name}</strong>} onClose={() => setShowcasePanelId(null)}>
+                <p>{activeShowcase.description}</p>
+                <button type="button" onClick={() => openWorldCreationPanel(activeShowcase.buildPrompt)}>Use this building idea</button>
+                <button type="button" onClick={() => setShowcasePanelId(null)}>Close</button>
+              </WildsWorldInteractionPanel> : <div className="wilds-site-portal-control wilds-showcase-interaction">
+                <button type="button" onClick={() => setShowcasePanelId(activeShowcase.id)}>{activeShowcase.name}</button>
+                {plansInReach ? <button type="button" onClick={() => openWorldCreationPanel(activeShowcase.buildPrompt)}>Study the cottage plan</button> : null}
+              </div>
+            ) : null}
             {burrowBuilder.open && worldInteractionEnabled ? <WildsBurrowBuilderPanel builder={burrowBuilder} /> : null}
             {continuousBuilder.open && worldInteractionEnabled ? <WildsContinuousBuilderPanel builder={continuousBuilder} materials={stewardMaterials} onOpenCatalogue={() => openLivingConstruction()} onUse={kind => {
               if (kind !== "bed") { openLivingConstruction(kind === "workshop" ? "tools" : "storage"); return; }
@@ -4851,6 +4884,7 @@ export function PlayCampaign({
 
             {creationOpen && liveCreationContext ? <CreationSession
               key={`${ownerReceizId}:${state.siteSpace.spaceId}`}
+              starterPrompt={showcaseStarterPrompt}
               displayName={playerDisplayName} ownerId={ownerReceizId} spaceId={state.siteSpace.spaceId} cards={crewCards} conditions={state.adventureConditions}
               newPlacementPose={() => {
                 const runtime = creationRuntime.current;
@@ -4883,13 +4917,7 @@ export function PlayCampaign({
               crouched={quietStance}
               onCrouch={togglePlayerStance}
               onHandAction={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:usePlayerHand}
-              onOpenCreation={()=>{
-                continuousBuilder.close();burrowBuilder.close();dispatchStageOverlay({type:'dismiss'});
-                const forward=cameraRelativeMovement({x:0,z:-3},cameraHeadingRef.current);
-                const point={x:state.player.x+forward.x,y:state.siteSpace.position.y,z:state.player.z+forward.z};
-                setCreationContext({worldId:'wilds:global:v3',spaceId:state.siteSpace.spaceId,pose:{position:wildsBuildGroundPoint(point,state.siteSpace.spaceId,sampleWildsConstructionTerrainAt(constructionTerrainPads,point.x,point.z,sampleWildsBuildGround(point.x,point.z).elevation)),yaw:0},budget:{...stewardMaterials},techniques:[],quality:qualityProfile.tier==='low'?'low':'high'});
-                setCreationOpen(true);
-              }}
+              onOpenCreation={() => openWorldCreationPanel()}
               onOpenCrew={() => setRequestedCommand("crew")}
               onBeginConstruction={()=>selectLivingBuildPiece(continuousBuilder.kind)}
               buildingActive={continuousBuilder.open||burrowBuilder.open}

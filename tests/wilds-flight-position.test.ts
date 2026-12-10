@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { applyWildsInput, initialPlayState } from "../src/features/play/game-state";
 import { sealCollectedCard } from "../src/features/play/portable-card";
 import { admitWildsDiscoveryPhysicalNeighborhood } from "../src/features/play/wilds-discovery-sites";
-import { prepareWildsSiteRuntime, writeWildsSiteRuntimeLanding } from "../src/features/play/wilds-site-runtime";
+import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeLanding } from "../src/features/play/wilds-site-runtime";
 import { wildsTerrainElevation } from "../src/features/play/wilds-terrain-authority";
 import { projectWildsAquaticPresentationAtPosition } from "../src/features/play/wilds-aquatic-presentation";
 import { createWildsVerticalTraversalState, writeWildsVerticalTraversalStep } from "../src/features/play/wilds-vertical-traversal";
@@ -21,7 +21,9 @@ test("powered flight advances horizontal position while retaining the physical f
   aerial.altitude = 30;
   for (let index = 0; index < 40; index++) {
     state = applyWildsInput(state, { type: "move-vector", x: 1, z: 0, aerialMode: "flight", verticalWorldY: aerial.altitude, verticalClearance: 30, siteRuntime: runtime });
-    assert.equal(state.siteSpace.position.y, wildsTerrainElevation(state.player.x, state.player.z), "airborne altitude must not become the persistent ground origin");
+    const { x, z } = state.player;
+    assert.equal(state.siteSpace.position.y, wildsSiteRuntimeGroundY(runtime, state.siteSpace.spaceId, x, z, wildsTerrainElevation(x, z)),
+      "the persistent origin stays on the exact local floor, including foundations under flight");
   }
   assert.ok(state.player.x > 15, "horizontal flight must advance beyond the launch neighborhood");
   assert.equal(state.siteSpace.position.x, state.player.x);

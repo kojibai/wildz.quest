@@ -17607,6 +17607,9 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wilds-stage:is(.is-command-panel-open, .is-world-tools-open, .multiplayer-roster-open) > .wilds-fernveil-passage-action { display: none; }
 .wilds-fernveil-passage-action button { max-width: 100%; font-size: 14px; white-space: normal; pointer-events: auto; box-shadow: 0 6px 24px #031b16aa; }
 .wilds-fernveil-passage-action button:focus-visible { outline: 2px solid #d7ffe8; outline-offset: 3px; }
+.wilds-showcase-interaction { position: absolute; z-index: 12; top: 56%; inset-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; pointer-events: none; }
+.wilds-showcase-interaction button { pointer-events: auto; font-size: 13px; box-shadow: 0 6px 24px #031b16aa; }
+.wilds-stage.is-world-tools-open > .wilds-showcase-interaction { display: none; }
 .wilds-cave-exit-escape { position: fixed; right: max(16px, env(safe-area-inset-right)); top: max(72px, calc(env(safe-area-inset-top) + 56px)); z-index: 5; pointer-events: auto; }
 .wilds-cave-exit-escape button { min-height: 46px; padding: 10px 16px; border: 1px solid #9be3c680; border-radius: 24px; background: #102d26ef; color: #e6fff0; font: 800 12px/1.2 system-ui; box-shadow: 0 8px 24px #0008; }
 @media (max-width: 600px) {

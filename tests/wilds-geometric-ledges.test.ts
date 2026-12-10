@@ -5,7 +5,7 @@ import { admitWildsDiscoveryPhysicalNeighborhood, type WildsDiscoveryPhysicalNei
 import { projectWildsGeometricLedges } from '../src/features/play/wilds-geometric-ledges';
 import { resolveWildsLedgeLanding } from '../src/features/play/wilds-ledge-landing';
 import { findWildsJumpLedge, wildsLedgeLanding } from '../src/features/play/wilds-ledge-traversal';
-import { createWildsOrganicGeometry } from '../src/features/play/wilds-organic-geometry';
+import { createWildsVaultBoulderGeometry } from '../src/features/play/wilds-organic-geometry';
 import { createWildsResourcePlacementProjector } from '../src/features/play/wilds-resource-placements';
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from '../src/features/play/wilds-site-runtime';
 import { wildsTerrainElevation } from '../src/features/play/wilds-terrain-authority';
@@ -75,13 +75,13 @@ test('a procedural rock away from Fernveil supports a dry vault over its actual 
   assert.equal(edge.y, wildsObstacleVerticalBounds(rock).maximum);
   const placement = createWildsResourcePlacementProjector()([rock], undefined, 0, null).rocks[0]?.solidRock;
   assert.ok(placement);
-  const mesh = new Mesh(createWildsOrganicGeometry('stone'), new MeshBasicMaterial());
+  const mesh = new Mesh(createWildsVaultBoulderGeometry(), new MeshBasicMaterial());
   mesh.position.set(rock.position.x, placement.baseY, rock.position.z);
   mesh.scale.set(placement.radius, placement.height, placement.radius);
   const ray = new Raycaster();
   const down = new Vector3(0, -1, 0);
-  for (let turn = 0; turn < 12; turn++) {
-    mesh.rotation.y = turn * Math.PI / 6;
+  for (let turn = 0; turn < 72; turn++) {
+    mesh.rotation.y = turn * Math.PI / 36;
     mesh.updateMatrixWorld(true);
     for (const palm of [-.25, .25]) {
       ray.set(new Vector3(edge.x + palm, edge.y + .5, edge.z), down);

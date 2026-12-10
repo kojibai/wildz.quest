@@ -122,7 +122,7 @@ function boulderVaults(runtime: WildsSiteRuntimeProjection, from: Point, heading
       if (runtime.physical.sceneryClearance && wildsBuildSceneryClearedAt(runtime.physical.sceneryClearance, rock.position.x, rock.position.z, radius)) continue;
       // Both palms sit on the inscribed crown, including when the natural cap
       // rotates with the boulder's scenery instance.
-      const palmRadius = radius * .86;
+      const palmRadius = radius * .78;
       const palmChord = Math.sqrt(palmRadius * palmRadius - .25 * .25);
       const sin = dx / distance, cos = dz / distance;
       const x = q(rock.position.x + sin * palmChord), z = q(rock.position.z + cos * palmChord);

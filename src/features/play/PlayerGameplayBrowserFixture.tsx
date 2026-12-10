@@ -11,6 +11,7 @@ import { PlayCampaign } from "./PlayCampaign";
 import { generateWildzCharacter } from "../identity/wildz-genesis";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySitesForRegion } from "./wilds-discovery-sites";
 import { projectWildsWaterfallCrossing } from './wilds-waterfall-crossing';
+import { WILDS_BUILDING_SHOWCASES } from './wilds-building-showcases';
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from "./wilds-site-runtime";
 import { createWildsPlayerVault } from "./wilds-player-vault";
 import { sealCollectedCard } from "./portable-card";
@@ -65,6 +66,9 @@ export default function PlayerGameplayBrowserFixture() {
       : undefined;
     const crossing = waterfall ? projectWildsWaterfallCrossing(wildsDiscoverySitesForRegion(0, 0)[0]!) : null;
     const checkpoint = params.get('checkpoint');
+    const showcase = route === 'showcase' ? WILDS_BUILDING_SHOWCASES.find(building => building.id.endsWith(params.get('building') ?? 'alderspan-manor')) : undefined;
+    const showcaseStart = showcase && checkpoint === 'workbench' && showcase.plans
+      ? { x: showcase.plans.x, z: showcase.plans.z + 1 } : showcase ? { x: showcase.entrance.x, z: showcase.entrance.z + 2.78 } : undefined;
     const firstLedge = crossing?.ledges[0];
     const vault = crossing?.ledges.find(ledge=>ledge.vault);
     const waterfallStart = crossing && firstLedge && vault
@@ -75,7 +79,7 @@ export default function PlayerGameplayBrowserFixture() {
       : undefined;
     const prey = route === 'hunt' ? projectWildsWildAnimals({ player: { x: 4995, z: 4999 }, radius: 25, kaiUPulse: observeWildsKaiUPulse() })[0] : undefined;
     const regionalStart = regionalLedge ? { x: regionalLedge.x + Math.sin(regionalLedge.heading) * .56, z: regionalLedge.z + Math.cos(regionalLedge.heading) * .56 } : undefined;
-    const start = waterfallStart ?? regionalStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
+    const start = waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
       : route === 'vault-rock' ? { x: 182.230797, z: 209.294679 }
       : builtLedge ? { x: 5000, z: 5001.90 }
       : route === 'orchard' ? { x: 4995.5, z: 4999.35 }

@@ -45,8 +45,8 @@ export function writeWildsExplorerSwimPose(
   pose.pitch = -1.08 - pose.thrust * .36 + pose.rise * .28;
   pose.bank = (Math.sin(pose.phase) * kick * .17 - turn * .7) * motion;
   pose.lift = Math.cos(pose.phase * 2) * kick * .035;
-  pose.shoulder = .47 + pose.thrust * .77 + scull * (.18 - pose.thrust * .11);
-  pose.elbow = -.56 + pose.thrust * .27 - scull * .12;
+  pose.shoulder = .38 + pose.thrust * .68 + scull * (.18 - pose.thrust * .11);
+  pose.elbow = .34 - pose.thrust * .16 + scull * .10;
   pose.sweep = .29 - pose.thrust * .17 + Math.cos(pose.scull) * motion * .12;
 
   // Start the flutter at the hip. The knee and pointed ankle follow behind it,

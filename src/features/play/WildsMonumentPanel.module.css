@@ -41,7 +41,7 @@
 }
 .panel button:focus-visible { outline: 2px solid #f2d36d; outline-offset: -3px; }
 .panel button:disabled { opacity: .5; cursor: default; }
-.panel .handle { flex: none; cursor: grab; touch-action: none; user-select: none; background: #1a3428; }
+.panel .handle { display: grid; width: 44px; padding: 0; place-items: center; flex: none; cursor: grab; touch-action: none; user-select: none; background: #1a3428; }
 .panel .handle:active { cursor: grabbing; }
 .lights { display: flex; flex-wrap: wrap; gap: .35rem; }
 .lights button { flex: 1 0 auto; }

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {projectWildsExplorerAnatomy} from "../src/features/play/wilds-explorer-anatomy";
 import {createWildsExplorerFace,createWildsExplorerTorso,wildsExplorerFaceFrontDepth} from "../src/features/play/wilds-explorer-face";
+import { createWildsExplorerTrousers, writeWildsExplorerTrousers } from '../src/features/play/wilds-explorer-trousers';
+import { Group, Vector3 } from 'three';
 test("explorer faces derive deterministically from canonical identity coordinates",()=>{
   assert.deepEqual(projectWildsExplorerAnatomy("Explorer.receiz.id"),projectWildsExplorerAnatomy("@explorer"));
   const profiles=Array.from({length:100},(_,i)=>projectWildsExplorerAnatomy(`explorer_${i}`));
@@ -59,4 +61,33 @@ test("each Explorer's ocular geometry stays on its own skull surface in profile"
       geometry.dispose();
     }
   }
+});
+test('waist, saddle and thighs share a lightweight mesh and follow distinct live joints', () => {
+ const rig = createWildsExplorerTrousers(true), other = createWildsExplorerTrousers(true);
+ assert.equal(rig.mesh.geometry, other.mesh.geometry);
+ assert.notEqual(rig.mesh.skeleton, other.mesh.skeleton);
+ const geometry = rig.mesh.geometry;
+ const joints = geometry.getAttribute('skinIndex'), weights = geometry.getAttribute('skinWeight');
+ const vertices = geometry.getAttribute('position');
+ const edges = Array.from({ length: vertices.count }, () => new Set<number>());
+ const triangles = geometry.index!;
+ assert.ok(triangles.count / 3 < 520);
+ for (let i = 0; i < triangles.count; i += 3) {
+   const a = triangles.getX(i), b = triangles.getX(i + 1), c = triangles.getX(i + 2);
+   edges[a]!.add(b).add(c); edges[b]!.add(a).add(c); edges[c]!.add(a).add(b);
+ }
+ const connected = new Set<number>([0]);
+ for (const i of connected) for (const neighbor of edges[i]!) connected.add(neighbor);
+ assert.equal(connected.size, vertices.count);
+ const hips = new Group(), torso = new Group(), left = new Group(), right = new Group();
+ hips.position.y = .72; torso.position.y = .94; torso.rotation.x = -.31; left.rotation.x = .72; right.rotation.x = -.2;
+ writeWildsExplorerTrousers(rig, hips, torso, left, right);
+ rig.mesh.updateMatrixWorld(true);
+ for (const [joint, expected] of [[1, -1], [2, -1], [3, 1]]) {
+   const i = Array.from({ length: joints.count }, (_, index) => index).find(index => joints.getY(index) === joint && weights.getY(index) === 1)!;
+   const point = new Vector3().fromBufferAttribute(vertices, i);
+   const posed = rig.mesh.applyBoneTransform(i, point.clone());
+   assert.ok(Math.sign(posed.z - point.z) === expected, `joint ${joint} did not follow its own pose`);
+ }
+ for (const item of [rig, other]) { item.mesh.skeleton.dispose(); item.material.dispose(); }
 });

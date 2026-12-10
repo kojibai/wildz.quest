@@ -34,7 +34,30 @@ export function sampleWildsHandPose(action:WildsHandAction|null,now:number) {
   const reach=Math.max(0,1-Math.abs(t-.5)*2);
   return {weight:reach*reach*(3-2*reach),shoulderX:0,elbowX:0,wristY:.27*weight};
  }
- return {weight,shoulderX:1.45*extension,elbowX:action?.intent==='grab'?-.36*weight:-.85*(1-extension)*weight,wristY:action?.intent==='grab'?.4*weight:1.15*weight};
+ return {weight,shoulderX:1.45*extension,elbowX:action?.intent==='grab'?.23*weight:.60*(1-extension)*weight,wristY:action?.intent==='grab'?.4*weight:1.15*weight};
+}
+
+export function createWildsExplorerJumpArms() {
+ return { leftShoulder: 0, rightShoulder: 0, leftElbow: 0, rightElbow: 0, spread: 0 };
+}
+
+const smoothUnit = (t: number) => { const v = Math.max(0, Math.min(1, t)); return v * v * (3 - 2 * v); };
+
+/** Drive the arms from the live jump velocity. In this rig positive elbow X
+ * flexes the forearm toward the chest, including while the upper arm is raised. */
+export function writeWildsExplorerJumpArms(pose: ReturnType<typeof createWildsExplorerJumpArms>, progress: number, swing: number, motion: number) {
+ const drive = smoothUnit(progress / .24) * (1 - smoothUnit((progress - .47) / .53));
+ const reach = smoothUnit((progress - .19) / .21) * (1 - smoothUnit((progress - .57) / .36));
+ const recovering = smoothUnit((progress - .61) / .39);
+ const offset = swing * .21 * motion;
+ const shoulder = -.15 + drive * 1.08 + recovering * .39;
+ const elbow = .28 + drive * .61 - reach * .60 + recovering * .07;
+ pose.leftShoulder = shoulder + offset;
+ pose.rightShoulder = shoulder - offset;
+ pose.leftElbow = elbow + offset * .22;
+ pose.rightElbow = elbow - offset * .22;
+ pose.spread = .08 + recovering * .25;
+ return pose;
 }
 
 /** Bring the wrist to a target in shoulder space, limited by the two arm segments. */
@@ -44,8 +67,8 @@ export function wildsHandReachAngles(x: number, y: number, z: number) {
  const distance = Math.min(upper + lower - .001, Math.max(.12, Math.hypot(horizontal, y)));
  const bend = Math.acos((distance * distance - upper * upper - lower * lower) / (2 * upper * lower));
  const yaw = Math.max(-1.25, Math.min(1.25, Math.atan2(-x, -z)));
- const pitch = Math.atan2(horizontal, -y) + Math.atan2(lower * Math.sin(bend), upper + lower * Math.cos(bend));
- return { yaw, pitch: Math.min(2.7, pitch), elbow: -bend };
+ const pitch = Math.atan2(horizontal, -y) - Math.atan2(lower * Math.sin(bend), upper + lower * Math.cos(bend));
+ return { yaw, pitch: Math.min(2.7, pitch), elbow: bend };
 }
 export type WildsHandTarget={id:string;x:number;y:number;z:number;spaceId:string;qualified:boolean};
 /** Action-time targeting only. Qualification still belongs to the actual source admission. */

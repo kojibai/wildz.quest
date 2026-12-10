@@ -10,6 +10,7 @@ import { createWildsExplorerChestMark, createWildsExplorerFace, createWildsExplo
 import { createWildsExplorerFin } from '../src/features/play/wilds-explorer-fin';
 import { createWildsExplorerSwimPose, writeWildsExplorerSwimPose } from '../src/features/play/wilds-explorer-swim-pose';
 import { createWildsExplorerLedgePose } from '../src/features/play/wilds-explorer-ledge-pose';
+import { createWildsExplorerTrousers, writeWildsExplorerTrousers } from '../src/features/play/wilds-explorer-trousers';
 import { createWildsAppleGeometry } from '../src/features/play/wilds-nourishment-materials';
 import { writeExplorerFruitGrip } from '../src/features/play/WildsExplorer';
 import { createWildsExplorerHand } from '../src/features/play/wilds-explorer-hands';
@@ -19,7 +20,7 @@ import { projectWildsBlinkProfile, sampleWildsBlink } from '../src/features/play
 import { writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose } from '../src/features/play/wilds-explorer-flight-pose';
 import { createWildsExplorerGait, recordWildsExplorerStep, writeWildsExplorerGait } from '../src/features/play/wilds-explorer-gait';
 import { playerBodyBreathExpansion } from '../src/features/play/player-breath-energy';
-import { sampleWildsHandPose } from '../src/features/play/wilds-player-actions';
+import { createWildsExplorerJumpArms, sampleWildsHandPose, writeWildsExplorerJumpArms } from '../src/features/play/wilds-player-actions';
 import { createWildsSleepingRigPlacement } from '../src/features/play/wilds-sleep-contact';
 import * as aerial from '../src/features/play/wilds-aerial-traversal';
 import * as vertical from '../src/features/play/wilds-vertical-traversal';
@@ -295,7 +296,8 @@ test('local explorer faces the accepted movement on the first frame and keeps th
     palette: { skin: '#b97856', hair: '#241a17' },
     projectWildsExplorerAnatomy, createWildsExplorerFace, createWildsExplorerTorso, createWildsExplorerHand, createWildsExplorerChestMark,
     createWildsExplorerFin, createWildsExplorerSwimPose, writeWildsExplorerSwimPose, createWildsAppleGeometry, writeExplorerFruitGrip,
-    createWildsExplorerLedgePose,
+    createWildsExplorerLedgePose, createWildsExplorerJumpArms, writeWildsExplorerJumpArms, WILDS_JUMP_SPEED: vertical.WILDS_JUMP_SPEED,
+    createWildsExplorerTrousers, writeWildsExplorerTrousers,
     createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
     writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose, playerBodyBreathExpansion, sampleWildsHandPose,

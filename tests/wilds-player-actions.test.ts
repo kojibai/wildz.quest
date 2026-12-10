@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createWildsVerticalTraversalState, requestWildsJump, resetWildsVerticalTraversalState, writeWildsVerticalTraversalStep} from '../src/features/play/wilds-vertical-traversal';
-import {createWildsHandActionState, beginWildsHandAction, sampleWildsHandPose, selectWildsHandTarget, wildsHandReachAngles, WILDS_UPPER_ARM_LENGTH, WILDS_FOREARM_LENGTH} from '../src/features/play/wilds-player-actions';
+import {createWildsExplorerJumpArms, beginWildsHandAction, createWildsHandActionState, sampleWildsHandPose, selectWildsHandTarget, wildsHandReachAngles, writeWildsExplorerJumpArms, WILDS_UPPER_ARM_LENGTH, WILDS_FOREARM_LENGTH} from '../src/features/play/wilds-player-actions';
 import {writeWildsExplorerFoot, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH} from '../src/features/play/wilds-explorer-footing';
 
 test('each foot can reach its own floor height with the boot level', () => {
@@ -19,11 +19,25 @@ test('each foot can reach its own floor height with the boot level', () => {
 test('a targeted wrist reaches a nearby point and extends toward distant points', () => {
  for (const [x, y, z] of [[-.17, -.27, -.31], [.14, -.17, -.32], [.6, -.4, -1.4]]) {
   const {yaw, pitch, elbow} = wildsHandReachAngles(x, y, z);
+  assert.ok(elbow > 0, 'forearm folds toward the chest');
   const horizontal = Math.sin(pitch) * WILDS_UPPER_ARM_LENGTH + Math.sin(pitch + elbow) * WILDS_FOREARM_LENGTH;
   const actualY = -Math.cos(pitch) * WILDS_UPPER_ARM_LENGTH - Math.cos(pitch + elbow) * WILDS_FOREARM_LENGTH;
   const scale = Math.min(1, (WILDS_UPPER_ARM_LENGTH + WILDS_FOREARM_LENGTH - .001) / Math.hypot(x, y, z));
   assert.ok(Math.hypot(-Math.sin(yaw) * horizontal - x * scale, actualY - y * scale,
     -Math.cos(yaw) * horizontal - z * scale) < 1e-9);
+ }
+});
+
+test('jump elbows flex forward, lengthen through the reach, and open to absorb the landing', () => {
+ const scratch = createWildsExplorerJumpArms();
+ const sample = (progress: number) => ({ ...writeWildsExplorerJumpArms(scratch, progress, .6, 1) });
+ const push = sample(.22), reach = sample(.48), landing = sample(.94);
+ assert.ok(push.leftElbow > .65 && reach.leftElbow < push.leftElbow * .55);
+ assert.ok(reach.leftShoulder > sample(0).leftShoulder + .8);
+ assert.ok(landing.spread > reach.spread && landing.leftShoulder < reach.leftShoulder);
+ for (let i = 0; i <= 60; i++) {
+  const arms = sample(i / 60);
+  assert.ok(arms.leftElbow > 0 && arms.rightElbow > 0);
  }
 });
 import {WILDS_PLAYER_BODY_HEIGHT} from '../src/features/play/wilds-player-body';

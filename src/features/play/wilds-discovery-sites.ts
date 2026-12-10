@@ -4,6 +4,7 @@ import type { WildsTraversalCapability } from "./wilds-traversal-capabilities";
 import type { WildsClimbLedge } from './wilds-ledge-traversal';
 import { isWildsWaterfallCrossing, projectWildsWaterfallCrossing } from './wilds-waterfall-crossing';
 import { projectWildsRegionClimbingLandmark, type WildsClimbingLandmark } from './wilds-climbing-landmarks';
+import { wildsShowcaseBuildingsForNeighborhood, type WildsBuildingShowcase } from './wilds-building-showcases';
 
 export const WILDS_DISCOVERY_SITE_VERSION = "wildz.discovery-site.v1" as const;
 export const WILDS_DISCOVERY_SITE_REGION_SIZE = 128;
@@ -126,6 +127,7 @@ export type WildsDiscoveryPhysicalNeighborhood = Readonly<{
   sceneryClearance?: readonly import('./wilds-build-scenery').WildsBuildSceneryFootprint[];
   climbLedges?: readonly WildsClimbLedge[];
   climbingLandmarks?: readonly WildsClimbingLandmark[];
+  buildingShowcases?: readonly WildsBuildingShowcase[];
   version: "wildz.site-physical-neighborhood.v1";
   regionX: number;
   regionZ: number;
@@ -799,6 +801,13 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
     climbLedges.push(...landmark.ledges);
     sceneryClearance.push(landmark.scenery);
   }
+  const buildingShowcases = includeTraversal ? wildsShowcaseBuildingsForNeighborhood(regionX, regionZ, WILDS_DISCOVERY_SITE_REGION_SIZE) : [];
+  for (const building of buildingShowcases) {
+    surfaces.push(...building.surfaces);
+    solids.push(...building.solids);
+    climbLedges.push(...building.ledges);
+    sceneryClearance.push(building.clearance);
+  }
   physicalNeighborhoodsBuilt += 1;
   const physical = Object.freeze({
     version: "wildz.site-physical-neighborhood.v1" as const,
@@ -807,6 +816,7 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
     ...(climbLedges.length ? { climbLedges: Object.freeze(climbLedges) } : {}),
     ...(sceneryClearance.length ? { sceneryClearance: Object.freeze(sceneryClearance) } : {}),
     ...(climbingLandmarks.length ? { climbingLandmarks: Object.freeze(climbingLandmarks) } : {}),
+    ...(buildingShowcases.length ? { buildingShowcases: Object.freeze(buildingShowcases) } : {}),
     sites,
     surfaces: Object.freeze(surfaces),
     solids: Object.freeze(solids),

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { GripHorizontal } from 'lucide-react';
 import styles from './WildsMonumentPanel.module.css';
 
 /** A contextual panel shares the world stage while remaining above its controls. */
@@ -52,7 +53,7 @@ export function WildsWorldInteractionPanel({ label, heading, compact = false, on
           if(!direction){setPosition(null);return;}
           const edge=area.getBoundingClientRect(),rect=card.getBoundingClientRect();
           setPosition(boundMonumentPosition(rect.left-edge.left+direction[0],rect.top-edge.top+direction[1],area,card));
-        }}>Move</button>
+        }}><GripHorizontal aria-hidden="true" size={18} strokeWidth={1.8} /></button>
     </header>
     <div className={styles.content}>
       {children}
