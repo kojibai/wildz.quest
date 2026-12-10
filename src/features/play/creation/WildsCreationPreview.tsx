@@ -1,21 +1,23 @@
 'use client';
 import { useEffect, useMemo } from 'react';
-import type { CreationPoint, CreationPose } from './types';
+import type { CreationDefinition, CreationPoint, CreationPose } from './types';
 import type { CreationChunk, CreationDraftGeometry } from './compiler';
 import { creationPreviewTransform, type CreationPreview } from './preview';
 import { createCreationRenderGeometry } from './render-geometry';
 import { createCreationMaterialLibrary } from './material-library';
-function Page({chunk,library}:{chunk:CreationChunk;library:ReturnType<typeof createCreationMaterialLibrary>}) {
+import { creationKitFit, type CreationKitFit } from './creation-kit';
+import { CreationKitMesh, useCreationKitModel } from './CreationKitMesh';
+function Page({chunk,library,loadMaps=true}:{chunk:CreationChunk;library:ReturnType<typeof createCreationMaterialLibrary>;loadMaps?:boolean}) {
  const geometry=useMemo(()=>createCreationRenderGeometry(chunk),[chunk]);
  const materials=useMemo(()=>chunk.materials.map(m=>{
    return library.material(m.material);
  }),[chunk,library]);
- useEffect(()=>{chunk.materials.forEach(m=>{void library.load(m.material);});},[chunk,library]);
+ useEffect(()=>{if(loadMaps)chunk.materials.forEach(m=>{void library.load(m.material);});},[chunk,library,loadMaps]);
  useEffect(()=>()=>geometry.dispose(),[geometry]);
  return <mesh geometry={geometry} material={materials} raycast={()=>{}}/>;
 }
 export default function WildsCreationPreview({preview,viewer}:{preview:CreationPreview;viewer?:CreationPoint}) {
- return <WildsCreationDraftMesh geometry={preview.plan} pose={preview.pose} viewer={viewer}/>;
+ return <WildsCreationDraftMesh geometry={preview.plan} pose={preview.pose} definition={preview.definition} viewer={viewer}/>;
 }
 export function useCreationRenderMaterials() {
  const lease=useMemo(()=>({epoch:0,library:createCreationMaterialLibrary({resolution:256,anisotropy:1})}),[]);
@@ -25,10 +27,15 @@ export function useCreationRenderMaterials() {
 export function WildsCreationRenderPages({chunks,library}:{chunks:readonly CreationChunk[];library:ReturnType<typeof createCreationMaterialLibrary>}) {
  return <>{chunks.map(chunk=><Page key={chunk.id} chunk={chunk} library={library}/>)}</>;
 }
-export function WildsCreationDraftMesh({geometry,pose,viewer}:{geometry:CreationDraftGeometry;pose:CreationPose;viewer?:CreationPoint}) {
+function PreviewPage({chunk,library,fit}:{chunk:CreationChunk;library:ReturnType<typeof createCreationMaterialLibrary>;fit?:CreationKitFit}) {
+ const {model,useFallbackMaterials}=useCreationKitModel(fit?.model);
+ return fit&&model?<CreationKitMesh fit={fit} model={model} shadow={false}/>:<Page chunk={chunk} library={library} loadMaps={useFallbackMaterials}/>;
+}
+
+export function WildsCreationDraftMesh({geometry,pose,viewer,definition}:{geometry:CreationDraftGeometry;pose:CreationPose;viewer?:CreationPoint;definition?:CreationDefinition}) {
  const library=useCreationRenderMaterials();
  // Ghosts have no collision/use authority. Large world residency is qualified separately.
- const pages=useMemo(()=>{let vertices=0;return geometry.chunks.filter(chunk=>{vertices+=chunk.positions.length/3;return vertices<=48000;}).slice(0,2);},[geometry]);
+ const pages=useMemo(()=>{let vertices=0;return geometry.chunks.filter(chunk=>{vertices+=chunk.positions.length/3;return vertices<=48000;}).slice(0,2).map(chunk=>({chunk,fit:creationKitFit(definition,chunk)}));},[geometry,definition]);
  const transform=creationPreviewTransform({plan:geometry,pose},viewer);
- return <group position={transform.position} rotation={[0,transform.yaw,0]} name="creation-nonphysical-preview"><WildsCreationRenderPages chunks={pages} library={library}/></group>;
+ return <group position={transform.position} rotation={[0,transform.yaw,0]} name="creation-nonphysical-preview">{pages.map(({chunk,fit})=><PreviewPage key={chunk.id} chunk={chunk} library={library} fit={fit}/>)}</group>;
 }

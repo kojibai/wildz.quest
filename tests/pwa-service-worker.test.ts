@@ -7,6 +7,21 @@ const RELEASE = "qa-a";
 const SHELL_CACHE = `wildz-shell-${RELEASE}`;
 const PUBLIC_CACHE = `wildz-public-${RELEASE}`;
 
+test('creation art is cached on first use and reopens offline without fetching in advance', async () => {
+  const path = '/models/creation-kit/v1/timber-table.glb';
+  let offline = false;
+  const worker = createWorkerHarness({ release: RELEASE, fetch: async () => {
+    if (offline) throw Error('network unavailable');
+    return new Response('bundled model', { headers: { 'content-type': 'model/gltf-binary' } });
+  } });
+  assert.deepEqual(await worker.cacheKeys(SHELL_CACHE), []);
+  const request = { method: 'GET', mode: 'cors', url: `https://wildz.quest${path}` };
+  assert.equal(await (await worker.dispatchFetch(request)).response?.text(), 'bundled model');
+  offline = true;
+  assert.equal(await (await worker.dispatchFetch(request)).response?.text(), 'bundled model');
+  assert.equal(worker.fetchCalls.length, 1);
+});
+
 test("a settled public profile streams to the browser before offline persistence finishes", async () => {
   const encoder = new TextEncoder();
   let finish!: () => void;

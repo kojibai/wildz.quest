@@ -12,7 +12,7 @@ export class LocalCreationPlannerError extends Error {
 function unsupported(reason: string, allowGeneratedProposal = false): never {
   throw new LocalCreationPlannerError(`${reason} Your draft is saved.`, allowGeneratedProposal);
 }
-type Intent = 'home' | 'bed' | 'storage' | 'table' | 'bench' | 'garden' | 'tool' | 'weapon' | 'box' | 'cylinder' | 'ellipsoid' | 'arch' | 'shell' | 'extrusion';
+type Intent = 'home' | 'bed' | 'storage' | 'table' | 'bench' | 'garden' | 'tool' | 'weapon' | 'box' | 'cylinder' | 'ellipsoid' | 'arch' | 'shell' | 'extrusion' | 'stone-wall' | 'timber-deck';
 const nouns: Readonly<Record<Intent, RegExp>> = {
   home: /\b(homes?|shelters?|houses?|rooms?|cabins?|huts?|mansions?|manors?)\b/,
   bed: /\b(bed|mattress)\b/,
@@ -28,6 +28,8 @@ const nouns: Readonly<Record<Intent, RegExp>> = {
   arch: /\barch\b/,
   shell: /\bshell\b/,
   extrusion: /\bextrusion\b/,
+  'stone-wall': /\b(?:stone|masonry)\s+(?:wall|rampart)\b/,
+  'timber-deck': /\b(?:timber|wooden|wood)\s+(?:deck|platform|boardwalk)\b/,
 };
 const number = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
 const unit = '(?:\\s*(?:m|meters?|metres?))?';
@@ -51,7 +53,7 @@ function dimensions(text: string): Dimensions {
 const materialNames = '(hay|timber|wood|wooden|stone|straw)';
 const normalizeMaterial = (value: string) => value === 'wood' || value === 'wooden' ? 'timber' : value === 'straw' ? 'hay' : value;
 function materialFor(text: string, intent: Intent, request: CreationPlannerRequest, fallback?: string): string {
-  const intentWords: Record<Intent, string> = { home: 'homes?|shelters?|houses?|rooms?|cabins?|huts?|mansions?|manors?', bed: 'bed|mattress', storage: 'storage|chest|crate', table: 'table', bench: 'bench', garden: 'garden|planter', tool: 'tool|hammer|axe|pickaxe|shovel', weapon: 'weapon|sword|spear', box: 'box|block|cube', cylinder: 'cylinder', ellipsoid: 'ellipsoid|sphere|ball', arch: 'arch', shell: 'shell', extrusion: 'extrusion' };
+  const intentWords: Record<Intent, string> = { home: 'homes?|shelters?|houses?|rooms?|cabins?|huts?|mansions?|manors?', bed: 'bed|mattress', storage: 'storage|chest|crate', table: 'table', bench: 'bench', garden: 'garden|planter', tool: 'tool|hammer|axe|pickaxe|shovel', weapon: 'weapon|sword|spear', box: 'box|block|cube', cylinder: 'cylinder', ellipsoid: 'ellipsoid|sphere|ball', arch: 'arch', shell: 'shell', extrusion: 'extrusion', 'stone-wall': 'wall|rampart', 'timber-deck': 'deck|platform|boardwalk' };
   const targeted = text.match(new RegExp(`\\b${materialNames}\\s+(?:(?:usable|small|large|raised)\\s+)*(?:${intentWords[intent]})\\b`)) || text.match(new RegExp(`\\b(?:${intentWords[intent]})\\s+(?:made of|in|of|from|using)\\s+${materialNames}\\b`));
   if (targeted) return normalizeMaterial(targeted[1]);
   const general = text.match(new RegExp(`\\b(?:use|using|with|from|made of|into|make it|make this)\\s+${materialNames}\\b`));
@@ -124,7 +126,7 @@ function equipmentNodes(intent: 'tool' | 'weapon', request: CreationPlannerReque
 }
 function intentFor(text: string): Intent | null {
   // A garden bed is a planter, not a sleeping bed.
-  return (['home', 'garden', 'tool', 'weapon', 'storage', 'table', 'bench', 'bed', 'cylinder', 'ellipsoid', 'arch', 'shell', 'extrusion', 'box'] as Intent[]).find(intent => nouns[intent].test(text)) || null;
+  return (['home', 'garden', 'tool', 'weapon', 'storage', 'table', 'bench', 'bed', 'stone-wall', 'timber-deck', 'cylinder', 'ellipsoid', 'arch', 'shell', 'extrusion', 'box'] as Intent[]).find(intent => nouns[intent].test(text)) || null;
 }
 const smallCounts: Readonly<Record<string, number>> = Object.freeze({ zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 });
 const countTens: Readonly<Record<string, number>> = Object.freeze({ twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 });
@@ -206,6 +208,13 @@ function buildingNodes(request: CreationPlannerRequest, text: string, counts: { 
   return nodes;
 }
 function composition(intent: Intent, request: CreationPlannerRequest, text: string): CreationNode[] {
+  if (intent === 'stone-wall' || intent === 'timber-deck') {
+    const wall = intent === 'stone-wall', { width, height, depth, thickness } = dimensions(text);
+    const shape: CreationShape = wall
+      ? { kind: 'catalog', piece: 'solid-wall', width: width ?? 3, height: height ?? 2.5, depth: depth ?? thickness ?? .3 }
+      : { kind: 'catalog', piece: 'platform', width: width ?? 3, height: height ?? thickness ?? .24, depth: depth ?? 3 };
+    return [node(intent, shape, wall ? 'stone' : 'timber')];
+  }
   if (intent === 'home') {
     const counts = buildingCounts(text);
     if (counts.rooms > 1 || counts.floors > 1) return buildingNodes(request, text, counts);

@@ -58,7 +58,7 @@ function CreationSession(input:CreationSessionProps){
  };
  const change=conversation.change,onPreview=input.onPreview,opened=useRef(false);
  useEffect(()=>{if(!opened.current){opened.current=true;change({type:'open'});}},[change]);
- useEffect(()=>{onPreview(conversation.state.plan?createCreationPreview(conversation.state.plan,conversation.state.placement):null);},[conversation.state.plan,conversation.state.placement,onPreview]);
+ useEffect(()=>{onPreview(conversation.state.plan?createCreationPreview(conversation.state.plan,conversation.state.placement,conversation.state.definition??undefined):null);},[conversation.state.plan,conversation.state.placement,conversation.state.definition,onPreview]);
  useEffect(()=>()=>onPreview(null),[onPreview]);
  const placementActive=conversation.state.minimized&&!gathering&&Boolean(conversation.state.definition);
  const placementStatus=conversation.state.status==='committing'||conversation.state.status==='recovering'?'saving'

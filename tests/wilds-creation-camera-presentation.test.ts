@@ -21,6 +21,7 @@ function mountPage(chunk:CreationChunk,{viewer=origin,strictMemo=false}:{viewer?
   const body=source.slice(source.indexOf('const Page ='),source.indexOf('/** Only the admission store'));
   const exports={Page:null as unknown as (props:unknown)=>{props:{geometry:THREE.BufferGeometry;material:THREE.Material[];ref?:{current:THREE.Mesh|null}}}};
   const scope={exports,memo:(fn:unknown)=>fn,Vector3:THREE.Vector3,prepareCreationCameraCutaway,
+    useCreationKitModel:()=>({model:undefined,useFallbackMaterials:true}),
     createCreationRenderGeometry(input:CreationChunk){builds++;return createCreationRenderGeometry(input);},
     // React StrictMode keeps the first memo result after evaluating the factory
     // a second time to expose side effects in render preparation.

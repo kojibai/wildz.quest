@@ -10,6 +10,7 @@ import * as materialLibrary from '../src/features/play/creation/material-library
 import * as sceneRuntime from '../src/features/play/creation/scene-runtime';
 import * as preview from '../src/features/play/creation/preview';
 import * as residency from '../src/features/play/creation/residency';
+import * as creationKit from '../src/features/play/creation/creation-kit';
 import { wildsQualityProfileForTier } from '../src/features/play/wilds-quality-profile';
 
 test('mounting the creation renderer schedules its first scene refresh with a valid browser receiver', () => {
@@ -32,7 +33,8 @@ test('mounting the creation renderer schedules its first scene refresh with a va
     './scene-runtime': { ...sceneRuntime, createCreationSceneRuntime(input: Parameters<typeof sceneRuntime.createCreationSceneRuntime>[0]) {
       runtime = sceneRuntime.createCreationSceneRuntime(input);
       return runtime;
-    } }, './preview': preview, './residency': residency
+    } }, './preview': preview, './residency': residency,
+    './creation-kit': creationKit, './CreationKitMesh': {}
   };
   const testModule = { exports: {} as { default: (input: unknown) => unknown } };
   const output = ts.transpileModule(readFileSync('src/features/play/creation/WildsCreations.tsx', 'utf8'), {

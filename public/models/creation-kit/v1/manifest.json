@@ -1,0 +1,66 @@
+{
+  "license": "CC0-1.0",
+  "licenseUrl": "https://polyhaven.com/license",
+  "models": [
+    {
+      "file": "stone-wall.glb",
+      "bytes": 76092,
+      "sha256": "8720b3f08464301c13919ea19e5965d5c9920221521cd12fd4e65351c7681ace",
+      "source": "https://polyhaven.com/a/modular_fort_01",
+      "author": "Rico Cilliers",
+      "sourceMesh": "modular_fort_01_wall_thin_straight_03",
+      "sourceGltfSha256": "829ac97d4c5c5672d3055d772e0ef4b545ad93cb4b639296f34e3ddf04cf9faf",
+      "triangles": 406,
+      "materials": 2,
+      "textureEdge": 320
+    },
+    {
+      "file": "timber-deck.glb",
+      "bytes": 53304,
+      "sha256": "64abaa95453af6024431b8dbee99c1c69947d8e9d156a276e9f8c07049d8e30e",
+      "source": "https://polyhaven.com/a/modular_wooden_pier",
+      "author": "Rico Cilliers",
+      "sourceMesh": "modular_wooden_pier_planks",
+      "sourceGltfSha256": "eeea9853deb63e43510f8d9d6af21963c88adab77e17ccac9f9b8d3a7d34a923",
+      "triangles": 460,
+      "materials": 1,
+      "textureEdge": 320
+    },
+    {
+      "file": "timber-table.glb",
+      "bytes": 27388,
+      "sha256": "62c15619239ee207d94977c8a90083eb876d9429f7db92a769bc08c4ae9721c6",
+      "source": "https://polyhaven.com/a/wooden_table_02",
+      "author": "Serhii Khromov",
+      "sourceMesh": "wooden_table_02",
+      "sourceGltfSha256": "bb38e301840cb629d72c43c83fdb7fb308518efe2d0bc01e1ed0e9a9e43ed9d3",
+      "triangles": 196,
+      "materials": 1,
+      "textureEdge": 320
+    },
+    {
+      "file": "wood-axe.glb",
+      "bytes": 41480,
+      "sha256": "8de6fe90836e82caaa701a6c4716dff33306aa2b556f6f3292faaabdfe6b0640",
+      "source": "https://polyhaven.com/a/wooden_axe_03",
+      "author": "Ulan Cabanilla",
+      "sourceMesh": "wooden_axe_03",
+      "sourceGltfSha256": "50f920315e42dfa49160e0dd84b1857743ce166389ce52472ff67e05d6f35b9a",
+      "triangles": 560,
+      "materials": 1,
+      "textureEdge": 320
+    },
+    {
+      "file": "trail-rifle.glb",
+      "bytes": 69152,
+      "sha256": "a73e445d8a1f4e025fecf1ed6743936a285802c472a87e43179b1759cf405be0",
+      "source": "https://polyhaven.com/a/bolt_action_rifle_7_62",
+      "author": "Mateusz Sadek",
+      "sourceMesh": "bolt_action_rifle_7_62",
+      "sourceGltfSha256": "60a5c7a745625dd38275756ca359170ffadcd427827ff5a161af3149bdabb9ec",
+      "triangles": 780,
+      "materials": 1,
+      "textureEdge": 320
+    }
+  ]
+}

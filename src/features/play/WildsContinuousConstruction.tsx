@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type Ref } from "react";
 import { WildsConstructionGestureHandles } from "./WildsConstructionGestureHandles";
 import * as THREE from "three";
 import type { WildsInteractionSurfacePoint } from "./wilds-surface-interaction";
@@ -10,6 +10,21 @@ import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import type { WildsWorldProjection } from "./wilds-world-state";
 import type { WildsBlueprintPlacement } from "./wilds-world-construction";
 import { indexWildsConstruction, constructionGeometryForCollections } from "./wilds-construction-neighborhood";
+import { CREATION_KIT_RADIUS, CREATION_KIT_WORLD_LIMIT, constructionKitModel, type CreationKitFit } from './creation/creation-kit';
+import { CreationKitMesh, useCreationKitModel } from './creation/CreationKitMesh';
+
+function ConstructionSurface({ position, geometry, material, fit, groupRef }: {
+  position: [number, number, number]; geometry: THREE.BufferGeometry; material: THREE.Material;
+  fit?: CreationKitFit; groupRef?: Ref<THREE.Object3D>;
+}) {
+  const { model } = useCreationKitModel(fit?.model);
+  if (!fit || !model) return <mesh ref={groupRef as Ref<THREE.Mesh>} castShadow receiveShadow position={position} geometry={geometry} material={material} dispose={null}/>;
+  return <group ref={groupRef as Ref<THREE.Group>}>
+    {/* Keep the original picking volume, including the clearances of adjacent pieces. */}
+    <mesh visible={false} position={position} geometry={geometry} material={material} dispose={null}/>
+    <CreationKitMesh fit={fit} model={model}/>
+  </group>;
+}
 
 export function WildsContinuousConstruction({ world, player, terrainElevation, preview, selectable, onSelect, onDrag, activeComponentId, spaceId="wildz.space.outer.v1" }: {
   spaceId?:string;
@@ -40,7 +55,7 @@ export function WildsContinuousConstruction({ world, player, terrainElevation, p
   },[controls,gl]);
   const root = useRef<THREE.Group>(null);
   const origin = useRef(new THREE.Vector3());
-  const cutaways = useRef(new Map<string, { mesh: THREE.Mesh; box: { center: { x: number; y: number; z: number }; halfExtents: { x: number; y: number; z: number } } }>());
+  const cutaways = useRef(new Map<string, { mesh: THREE.Object3D; box: { center: { x: number; y: number; z: number }; halfExtents: { x: number; y: number; z: number } } }>());
   const cameraPoint = useRef({ x: 0, y: 0, z: 0 });
   const actorPoint = useRef({ x: 0, y: 0, z: 0 });
   useFrame(({ camera }) => {
@@ -75,6 +90,14 @@ export function WildsContinuousConstruction({ world, player, terrainElevation, p
   const pieces = queryComponents ? queryComponents({ minX: player.x - 64, maxX: player.x + 64, minZ: player.z - 64, maxZ: player.z + 64 })
     .filter(component => (component.evidence.spaceId ?? "wildz.space.outer.v1") === spaceId
       && Math.hypot(component.transform.position.x - player.x, component.transform.position.z - player.z) <= 64) : [];
+  const kitPieces = new Map(pieces.flatMap(component => {
+    const model = constructionKitModel(component.kind), center = component.transform.position;
+    const distance = (center.x - player.x) ** 2 + (center.z - player.z) ** 2;
+    if (!model || distance > CREATION_KIT_RADIUS ** 2 || !projectGeometry) return [];
+    const { stage, solids } = projectGeometry(component);
+    return (stage === 'functional' || stage === 'finished') && solids.length === 1
+      ? [{ id: component.componentId, model, distance }] : [];
+  }).sort((a, b) => a.distance - b.distance).slice(0, CREATION_KIT_WORLD_LIMIT).map(row => [row.id, row.model]));
   // Reuse the already admitted stage projection; bound local lighting regardless
   // of how many fixtures are built. No shadow maps or per-frame scene scans.
   const interiorLights: typeof pieces = [];
@@ -112,12 +135,19 @@ export function WildsContinuousConstruction({ world, player, terrainElevation, p
         {planned ? <group name="construction-plan-stakes">
           {[-1, 1].flatMap(x => [-1, 1].map(z => <mesh key={`${x}:${z}`} position={[box.center.x + x * box.halfExtents.x, box.center.y - box.halfExtents.y + .3, box.center.z + z * box.halfExtents.z]}><boxGeometry args={[.09, .6, .09]} /><meshStandardMaterial color="#9dddbf" /></mesh>))}
           <mesh position={[box.center.x, box.center.y - box.halfExtents.y + .025, box.center.z]}><boxGeometry args={[box.halfExtents.x * 2, .05, box.halfExtents.z * 2]} /><meshStandardMaterial color="#72d9b7" transparent opacity={.32} depthWrite={false} /></mesh>
-        </group> : geometry.solids.map(solid => <mesh castShadow receiveShadow key={solid.id} ref={mesh => {
+        </group> : geometry.solids.map(solid => {
+          const model = kitPieces.get(component.componentId);
+          const yaw = component.transform.rotationQuarterTurns * Math.PI / 2;
+          const { center, halfExtents: half } = solid;
+          const turned = component.transform.rotationQuarterTurns % 2 !== 0;
+          const fit: CreationKitFit | undefined = model ? { model, yaw, position: [center.x, center.y - half.y, center.z],
+            size: [(turned ? half.z : half.x) * 2, half.y * 2, (turned ? half.x : half.z) * 2] } : undefined;
+          return <ConstructionSurface key={solid.id} fit={fit} groupRef={mesh => {
           if (mesh && ["wall", "partition", "room", "roof", "solid-wall", "window-wall", "pitched-roof", "gable"].includes(component.kind) && !solid.id.endsWith(":floor")) {
             cutaways.current.set(solid.id, { mesh, box: solid });
           } else cutaways.current.delete(solid.id);
-        }} position={[solid.center.x, solid.center.y, solid.center.z]} geometry={surfaces.geometry(solid.halfExtents)} material={surfaces.material(component.kind, geometry.stage)} dispose={null}>
-        </mesh>)}
+        }} position={[center.x, center.y, center.z]} geometry={surfaces.geometry(half)} material={surfaces.material(component.kind, geometry.stage)}/>;
+        })}
         {(geometry.stage === "functional" || geometry.stage === "finished") && component.kind === "bed" && <group name="finished-bed-mattress" position={[box.center.x, box.center.y + box.halfExtents.y, box.center.z]} rotation={[0, component.transform.rotationQuarterTurns * Math.PI / 2, 0]}>
           <mesh castShadow receiveShadow position={[0, .055, 0]}><boxGeometry args={[1.92, .11, 1.02]} /><meshStandardMaterial color="#b8cdb1" roughness={.94} /></mesh>
           <mesh castShadow position={[-.68, .14, 0]}><boxGeometry args={[.42, .12, .82]} /><meshStandardMaterial color="#e4e9d7" roughness={.96} /></mesh>

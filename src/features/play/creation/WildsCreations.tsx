@@ -3,7 +3,7 @@ import { memo, useMemo, useEffect, useState, useRef, useSyncExternalStore, useCa
 import { useFrame, useThree } from '@react-three/fiber';
 import { createCreationRenderGeometry } from './render-geometry';
 import { prepareCreationCameraCutaway } from './camera-presentation';
-import { Vector3, type Mesh } from 'three';
+import { Vector3, type Group, type Mesh } from 'three';
 import { createCreationMaterialLibrary } from './material-library';
 import type { CreationPhysicalSnapshot } from './physical-store';
 import type { CreationNavigation } from './navigation';
@@ -13,25 +13,33 @@ import type { WildsQualityProfile } from '../wilds-quality-profile';
 import { createCreationSceneRuntime } from './scene-runtime';
 import { creationSceneOffset } from './preview';
 import { deriveCreationResidencyBudget } from './residency';
-const Page = memo(function Page({ chunk, materials, onRendered }: {
+import { CREATION_KIT_RADIUS, CREATION_KIT_WORLD_LIMIT, creationKitFit, type CreationKitFit } from './creation-kit';
+import { CreationKitMesh, useCreationKitModel } from './CreationKitMesh';
+
+const Page = memo(function Page({ chunk, materials, onRendered, fit }: {
     chunk: CreationChunk;
     materials: ReturnType<typeof createCreationMaterialLibrary>;
     onRendered: (id: string, vertices: number) => void;
+    fit?: CreationKitFit;
 }) {
+    const { model, useFallbackMaterials } = useCreationKitModel(fit?.model);
     const geometry = useMemo(() => createCreationRenderGeometry(chunk), [chunk]);
     const cutaway = useMemo(() => prepareCreationCameraCutaway(chunk, geometry), [chunk, geometry]);
-    const mesh = useRef<Mesh>(null), origin = useRef(new Vector3()), cameraPoint = useRef(new Vector3()), targetPoint = useRef(new Vector3());
+    const mesh = useRef<Mesh>(null), art = useRef<Group>(null), origin = useRef(new Vector3()), cameraPoint = useRef(new Vector3()), targetPoint = useRef(new Vector3());
     const shared = useMemo(() => chunk.materials.map(m => materials.material(m.material)), [chunk, materials]);
-    useEffect(() => { chunk.materials.forEach(m => { void materials.load(m.material); }); }, [chunk, materials]);
+    useEffect(() => { if (useFallbackMaterials) chunk.materials.forEach(m => { void materials.load(m.material); }); }, [chunk, materials, useFallbackMaterials]);
     useEffect(() => () => { geometry.dispose(); }, [geometry]);
     useFrame(({ camera, controls }) => {
-        if (!mesh.current) return;
-        mesh.current.getWorldPosition(origin.current);
+        const root = mesh.current ?? art.current?.parent;
+        if (!root) return;
+        root.getWorldPosition(origin.current);
         cameraPoint.current.copy(camera.position).sub(origin.current);
         const target = (controls as { target?: CreationPoint } | null)?.target;
         targetPoint.current.set(target?.x ?? 0, target?.y ?? .9, target?.z ?? 0).sub(origin.current);
         cutaway.write(cameraPoint.current, targetPoint.current);
+        if (art.current) art.current.visible = fit?.model !== 'stone-wall' || geometry.drawRange.count !== 0;
     });
+    if (fit && model) return <CreationKitMesh fit={fit} model={model} groupRef={art} onRendered={vertices => onRendered(chunk.id, vertices)}/>;
     return <mesh ref={mesh} geometry={geometry} material={shared} onAfterRender={(_renderer, _scene, _camera, _geometry, _material, group) => onRendered(chunk.id, group?.count ?? chunk.positions.length / 3)} castShadow receiveShadow/>;
 });
 /** Only the admission store supplies the source projections for paced scene residency. */
@@ -52,6 +60,16 @@ export default memo(function WildsCreations({ source, worldId, spaceId, position
     const materials = materialLease.library;
     useEffect(() => { const epoch = ++materialLease.epoch; return () => { queueMicrotask(() => { if (materialLease.epoch === epoch) materialLease.library.dispose(); }); }; }, [materialLease]);
     const tileX = Math.floor(position.x / 8), tileZ = Math.floor(position.z / 8), height = Math.round(position.y * 4);
+    const nearbyModels = useMemo(() => {
+        const x = tileX * 8 + 4, z = tileZ * 8 + 4;
+        return new Map(snapshot.renderProjections.flatMap(projection => projection.chunks.flatMap(chunk => {
+            const definition = source.definitions[projection.definitionDigest];
+            const fit = creationKitFit(definition, chunk);
+            if (!fit) return [];
+            const distance = (fit.position[0] - x) ** 2 + (fit.position[2] - z) ** 2;
+            return distance <= CREATION_KIT_RADIUS ** 2 ? [{ id: chunk.id, fit, distance }] : [];
+        })).sort((a, b) => a.distance - b.distance).slice(0, CREATION_KIT_WORLD_LIMIT).map(row => [row.id, row.fit]));
+    }, [snapshot.renderProjections, source.definitions, tileX, tileZ]);
     useEffect(() => {
         const budget = deriveCreationResidencyBudget(profile, { drawCalls: Math.max(0, gl.info.render.calls - renderMeter.current.calls), triangles: Math.max(0, gl.info.render.triangles - renderMeter.current.triangles), textureBytes: materials.textureBytes(), maximumTextureBytes: materials.maximumTextureBytes }, reserveNearbyCreations);
         runtime.refresh(source, budget);
@@ -65,5 +83,5 @@ export default memo(function WildsCreations({ source, worldId, spaceId, position
         onNavigation?.(null);
     } }); }; }, [runtime, onNavigation, lifecycle]);
     useFrame(() => { renderMeter.current.calls = 0; renderMeter.current.triangles = 0; runtime.paint(); });
-    return <group position={creationSceneOffset(position)} name="source-admitted-creations">{snapshot.renderProjections.map(p => <group key={`${p.instanceId}:${p.head}`} name={p.instanceId}>{p.chunks.map(chunk => <Page key={chunk.id} chunk={chunk} materials={materials} onRendered={onRendered}/>)}</group>)}</group>;
+    return <group position={creationSceneOffset(position)} name="source-admitted-creations">{snapshot.renderProjections.map(p => <group key={`${p.instanceId}:${p.head}`} name={p.instanceId}>{p.chunks.map(chunk => <Page key={chunk.id} chunk={chunk} materials={materials} onRendered={onRendered} fit={nearbyModels.get(chunk.id)}/>)}</group>)}</group>;
 });

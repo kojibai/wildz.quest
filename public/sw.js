@@ -54,7 +54,8 @@ function isImmutableShellAsset(pathname) {
     || pathname.startsWith("/brand/")
     || pathname.startsWith("/icons/")
     || pathname === "/textures/wilds-forest-loam.webp"
-    || /^\/materials\/creation\/(?:wood|stone)-(?:diff|normal|rough)-(?:256|512)\.webp$/.test(pathname);
+    || /^\/materials\/creation\/(?:wood|stone)-(?:diff|normal|rough)-(?:256|512)\.webp$/.test(pathname)
+    || /^\/models\/creation-kit\/v1\/(?:stone-wall|timber-deck|timber-table|wood-axe|trail-rifle)\.glb$/.test(pathname);
 }
 
 function isWildzAudio(pathname) {
