@@ -10,11 +10,19 @@ import {canAccessCreation} from './access';
 import type {CreationPoint} from './types';
 
 /** Action-time qualification from held current sources, never a frame scan or local adoption. */
-export function prepareCreationHandAction(input:Readonly<{world:WildsWorldProjection;actorId:string;position:CreationPoint;spaceId:string;heading:number;kaiUPulse:number;operationId:string;intent:'grab'|'strike'|'shoot'|'use';aim?:CreationAim;excludedInstanceIds?:ReadonlySet<string>}>):WildsCreationActionCommand|null{
+export function prepareCreationHandAction(input:Readonly<{world:WildsWorldProjection;actorId:string;position:CreationPoint;spaceId:string;heading:number;kaiUPulse:number;operationId:string;intent:'grab'|'strike'|'shoot'|'use'|'unequip';aim?:CreationAim;excludedInstanceIds?:ReadonlySet<string>}>):WildsCreationActionCommand|null{
  const {world,actorId,position,spaceId,heading,kaiUPulse,operationId,intent}=input;
  const held=Object.values(world.creations??{}).find(source=>!input.excludedInstanceIds?.has(source.instance.instanceId)&&currentCreationEquipment(source.instance,actorId));
  const equipment=held&&currentCreationEquipment(held.instance,actorId);
  const profile=equipment&&creationEquipmentProfile(equipment.actionProfileId);
+ if(intent==='unequip'){
+  if(!held||!equipment||held.instance.spaceId!==spaceId)return null;
+  const command:WildsCreationActionCommand={type:'creation.action',commandId:operationId,actorPosition:position,spaceId,actionRequest:{
+   action:'unequip',slot:'hand',operationId,actorId,instanceId:held.instance.instanceId,nodeId:equipment.nodeId,kaiUPulse,
+   expectedHeads:{[held.instance.instanceId]:held.instance.head,[`actor:${actorId}`]:creationWorldActorHead(world,actorId)}
+  }};
+  try{resolveWorldCreationAction(world,command,actorId,kaiUPulse);return command;}catch{return null;}
+ }
  if(intent==='shoot'||intent==='use'){
   if(!held||!equipment||!profile?.mode||intent==='shoot'&&(!['bow','rifle'].includes(profile.mode)||!validCreationAim(input.aim))||intent==='use'&&profile.kind!=='tool')return null;
   const expectedHeads={[held.instance.instanceId]:held.instance.head,[`actor:${actorId}`]:creationWorldActorHead(world,actorId)};

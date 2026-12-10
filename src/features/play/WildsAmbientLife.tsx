@@ -90,12 +90,14 @@ function writeAmbientInstances(
 }
 
 export function WildsAmbientLife({
+  compactBirds = false,
   enabled,
   player,
   qualityProfile,
   siteRuntime,
   terrainElevation
 }: {
+  compactBirds?: boolean;
   enabled: boolean;
   player: PlayState["player"];
   qualityProfile: WildsQualityProfile;
@@ -111,7 +113,7 @@ export function WildsAmbientLife({
   const aerial = useMemo(() => membersFor(projections, "aerial"), [projections]);
   const birdTime=useMemo(()=>({value:0}),[]);
   const birdMaterial=useMemo(()=>createWildsAmbientBirdMaterial(birdTime),[birdTime]);
-  const birdGeometry=useMemo(createWildsAmbientBirdGeometry,[]);
+  const birdGeometry=useMemo(()=>createWildsAmbientBirdGeometry(compactBirds),[compactBirds]);
   const fishMaterial=useMemo(()=>createWildsAmbientFishMaterial(birdTime),[birdTime]);
   const fishGeometry=useMemo(createWildsAmbientFishGeometry,[]);
   useLayoutEffect(()=>{

@@ -95,11 +95,16 @@ export function deriveCreationResidencyBudget(profile: WildsQualityProfile, usag
     triangles: number;
     textureBytes: number;
     maximumTextureBytes: number;
-}): CreationResidencyBudget {
+}, reserveNearbyCreations = false): CreationResidencyBudget {
     if (Object.values(usage).some(n => !Number.isSafeInteger(n) || n < 0))
         throw Error('creation_scene_usage_invalid');
     const tier = profile.tier === 'low' ? 1 : profile.tier === 'medium' ? 2 : 4;
     // Small regional pages can share a larger support closure while still
     // fitting the unchanged geometry, draw, texture, and upload ceilings.
-    return { maximumPages: 8 * tier, maximumVertices: Math.min(24000 * tier, Math.max(0, profile.maxTriangles - usage.triangles) * 3), maximumDrawCalls: Math.min(12 * tier, Math.max(0, profile.maxDrawCalls - usage.drawCalls)), maximumTextureBytes: Math.max(0, usage.maximumTextureBytes - usage.textureBytes), maximumUploadBytesPerPaint: 98304 * tier };
+    // The world reserves a small resident allocation so a dense scenery frame
+    // cannot make nearby admitted structures disappear. Distant previews and
+    // independent surfaces still use the measured allowance alone.
+    const vertices = Math.max(reserveNearbyCreations ? 6000 : 0, (profile.maxTriangles - usage.triangles) * 3);
+    const calls = Math.max(reserveNearbyCreations ? 6 : 0, profile.maxDrawCalls - usage.drawCalls);
+    return { maximumPages: 8 * tier, maximumVertices: Math.min(24000 * tier, vertices), maximumDrawCalls: Math.min(12 * tier, calls), maximumTextureBytes: Math.max(0, usage.maximumTextureBytes - usage.textureBytes), maximumUploadBytesPerPaint: 98304 * tier };
 }

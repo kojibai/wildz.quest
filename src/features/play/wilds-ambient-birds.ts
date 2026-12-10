@@ -22,7 +22,7 @@ export function writeWildsAmbientBirdPath(out: WildsAmbientBirdFlightFrame, path
 }
 
 /** One shared bird mesh: rounded anatomy, a pointed beak, fan tail and feathered wings. */
-export function createWildsAmbientBirdGeometry() {
+export function createWildsAmbientBirdGeometry(compact = false) {
   const parts: THREE.BufferGeometry[] = [];
   const append = (source: THREE.BufferGeometry, tone: string, wingSide = 0) => {
     const geometry = source.index ? source.toNonIndexed() : source;
@@ -35,7 +35,8 @@ export function createWildsAmbientBirdGeometry() {
     parts.push(geometry);
   };
   const rounded = (x: number, y: number, z: number, sx: number, sy: number, sz: number, tone: string, segments = 8, rings = 5) => {
-    append(new THREE.SphereGeometry(1, segments, rings).scale(sx, sy, sz).translate(x, y, z), tone);
+    append(new THREE.SphereGeometry(1, compact ? Math.min(segments, 6) : segments, compact ? Math.min(rings, 3) : rings)
+      .scale(sx, sy, sz).translate(x, y, z), tone);
   };
   rounded(0, 0, -.08, .22, .24, .59, '#a9b4b9');
   rounded(0, -.105, .05, .17, .145, .4, '#d9dcd3');

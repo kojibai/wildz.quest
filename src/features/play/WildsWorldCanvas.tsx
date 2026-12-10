@@ -664,6 +664,7 @@ function WildsScene({
   }, [activeFloorY, aerialStateRef, explorerIdentityKey, outdoorFloorY, siteRuntime, siteSpace.spaceId, sleepingBed,
     sleepingCreationBed, sleepingKai, state.player, state.playerBreaths?.mode, swimming]);
   useEffect(() => { setFirstPerson(false); }, [explorerIdentityKey, siteSpace.spaceId, playerSleeping, vistaHeading]);
+  const hasAdmittedCreations = Boolean(creationSource?.projections.length);
   return (
     <WildsReadabilityProvider value={readability}>
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
@@ -706,10 +707,10 @@ function WildsScene({
           onSitePortal={onSitePortal}
         />
         {burrowPreview && <WildsBurrowGhost preview={burrowPreview} player={state.player} elevation={activeFloorY} />}
-        <WildsAmbientLife enabled={siteSpace.spaceId === "wildz.space.outer.v1"} player={state.player} qualityProfile={qualityProfile} siteRuntime={siteRuntime} terrainElevation={activeFloorY} />
+        <WildsAmbientLife enabled={siteSpace.spaceId === "wildz.space.outer.v1"} player={state.player} qualityProfile={qualityProfile} siteRuntime={siteRuntime} terrainElevation={activeFloorY} compactBirds={hasAdmittedCreations} />
         <WildsEcologyEnvironment livingWorld={livingWorld} player={state.player} terrainElevation={activeFloorY} worldMode={worldMode} siteRuntime={siteRuntime} />
         <WildsRegenerativeGroveEnvironment livingWorld={livingWorld} player={state.player} terrainElevation={activeFloorY} siteRuntime={siteRuntime} />
-        {creationSource?.projections.length&&creationWorldId?<WildsCreations source={creationSource} worldId={creationWorldId} spaceId={siteSpace.spaceId} position={{x:state.player.x,y:activeFloorY,z:state.player.z}} profile={qualityProfile}/>:null}
+        {creationSource?.projections.length&&creationWorldId?<WildsCreations source={creationSource} worldId={creationWorldId} spaceId={siteSpace.spaceId} position={{x:state.player.x,y:activeFloorY,z:state.player.z}} profile={qualityProfile} reserveNearbyCreations/>:null}
         {creationPreview ? <WildsCreationPreview preview={creationPreview} viewer={{x:state.player.x,y:activeFloorY,z:state.player.z}} /> : null}
         <WildsContinuousConstruction spaceId={siteSpace.spaceId} world={livingWorld} player={state.player} terrainElevation={activeFloorY} preview={constructionPreview} selectable={constructionSelectionEnabled} onSelect={onSelectConstruction} onDrag={onDragConstruction} activeComponentId={activeConstructionId} />
         <WildsStewardEnvironment
@@ -727,7 +728,7 @@ function WildsScene({
           terrainElevation={activeFloorY}
         />
         {siteSpace.spaceId==='wildz.space.outer.v1'&&clearancePiles?<WildsBuildingClearancePiles piles={clearancePiles} player={state.player} elevation={activeFloorY} onCollect={onCollectClearance}/>:null}
-        {nourishment ? <WildsNourishmentEnvironment {...nourishment} crouched={crouched} cover={wildlifeCover} presenceMotion={presenceMotion} suspended={suspended} qualityTier={qualityProfile.tier} harvestedSources={livingWorld?.harvestedSources} siteRuntime={siteRuntime} origin={{...state.player,y:activeFloorY}} kaiUPulse={kaiMoment.uPulse} spaceId={siteSpace.spaceId} /> : null}
+        {nourishment ? <WildsNourishmentEnvironment {...nourishment} compactScenery={hasAdmittedCreations} crouched={crouched} cover={wildlifeCover} presenceMotion={presenceMotion} suspended={suspended} qualityTier={qualityProfile.tier} harvestedSources={livingWorld?.harvestedSources} siteRuntime={siteRuntime} origin={{...state.player,y:activeFloorY}} kaiUPulse={kaiMoment.uPulse} spaceId={siteSpace.spaceId} /> : null}
         <WildsBossEnvironment livingWorld={livingWorld} player={state.player} qualityProfile={qualityProfile} terrainElevation={activeFloorY} />
         <EncounterSequence battleActor={wildBattleActor} feedback={battleMotion?.feedback} onSearchPoint={onSearchPoint} state={state} terrainElevation={activeFloorY} siteRuntime={siteRuntime} siteSpace={siteSpace} />
         {visibleRemotePlayers.map((player) => <RemoteExplorer key={player.playerId} player={player} localPlayer={state.player} onSelect={onSelectPlayer} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />)}

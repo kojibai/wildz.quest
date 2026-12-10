@@ -6,8 +6,12 @@ import type { CreationDefinition, CreationNode, CreationPatch, CreationShape } f
 import { CREATION_MATERIALS } from '../../features/play/creation/registry';
 
 /** A bounded intent grammar, not a language model or construction authority. */
-export class LocalCreationPlannerError extends Error {}
-function unsupported(reason: string): never { throw new LocalCreationPlannerError(`${reason} Your draft is saved.`); }
+export class LocalCreationPlannerError extends Error {
+  constructor(message: string, readonly allowGeneratedProposal = false) { super(message); }
+}
+function unsupported(reason: string, allowGeneratedProposal = false): never {
+  throw new LocalCreationPlannerError(`${reason} Your draft is saved.`, allowGeneratedProposal);
+}
 type Intent = 'home' | 'bed' | 'storage' | 'table' | 'bench' | 'garden' | 'tool' | 'weapon' | 'box' | 'cylinder' | 'ellipsoid' | 'arch' | 'shell' | 'extrusion';
 const nouns: Readonly<Record<Intent, RegExp>> = {
   home: /\b(homes?|shelters?|houses?|rooms?|cabins?|huts?|mansions?|manors?)\b/,
@@ -98,10 +102,15 @@ function furnitureNodes(intent: 'storage' | 'table' | 'bench', request: Creation
     const shape = withDimensions(box(1.2, .6, .7), dim);
     return [node('storage', shape, material, undefined, null, [], 'storage'), node('storage-lid', box(shape.width, .05, shape.depth), material, { x: 0, y: shape.height, z: 0 }, 'storage', ['storage'])];
   }
-  const shape = withDimensions(box(intent === 'bench' ? 1.4 : 1.2, .08, intent === 'bench' ? .45 : .8), dim), height = intent === 'bench' ? .45 : .75;
-  return [node(`${intent}-left`, box(.1, height, shape.depth), material, { x: -shape.width / 2 + .05, y: 0, z: 0 }),
-    node(`${intent}-right`, box(.1, height, shape.depth), material, { x: shape.width / 2 - .05, y: 0, z: 0 }),
-    node(intent, shape, material, { x: 0, y: height, z: 0 }, null, [`${intent}-left`, `${intent}-right`])];
+  const bench = intent === 'bench';
+  const width = dim.width ?? (bench ? 1.4 : 1.2), depth = dim.depth ?? (bench ? .45 : .8);
+  const thickness = dim.thickness ?? .08, height = dim.height ?? (bench ? .53 : .83);
+  const supportHeight = height - thickness, supportWidth = Math.min(.1, width / 4);
+  if (supportHeight <= .01) unsupported(`The ${intent} height needs room for its top and supports. Increase the height or use a thinner top.`);
+  const support = box(supportWidth, supportHeight, depth), offset = (width - supportWidth) / 2;
+  return [node(`${intent}-left`, support, material, { x: -offset, y: 0, z: 0 }),
+    node(`${intent}-right`, support, material, { x: offset, y: 0, z: 0 }),
+    node(intent, box(width, thickness, depth), material, { x: 0, y: supportHeight, z: 0 }, null, [`${intent}-left`, `${intent}-right`])];
 }
 function equipmentNodes(intent: 'tool' | 'weapon', request: CreationPlannerRequest, text: string): CreationNode[] {
   const material = materialFor(text, intent, request), gripMaterial = (request.context.budget.timber || 0) > 0 ? 'timber' : material;
@@ -243,7 +252,7 @@ function patchFor(request: CreationPlannerRequest, text: string): CreationPatch 
   }
   shape = withDimensions(shape, {});
   const material = materialFor(text, intent || 'box', request, target.material);
-  if (JSON.stringify(shape) === JSON.stringify(target.shape) && material === target.material) unsupported('For this selected object, ask to add a supported component, name dimensions in meters, use hay, timber or stone, or provide an explicit graph patch.');
+  if (JSON.stringify(shape) === JSON.stringify(target.shape) && material === target.material) unsupported('For this selected object, ask to add a supported component, name dimensions in meters, use hay, timber or stone, or provide an explicit graph patch.', true);
   return { baseDigest: selected.digest, operations: [{ op: 'update', id: target.id, changes: { shape, material } }] };
 }
 function checkComponents(definition: CreationDefinition): void {
@@ -297,7 +306,7 @@ export function proposeLocalCreation(request: CreationPlannerRequest, signal: Ab
   if (/\b(metal|steel|iron|gold|glass|plastic|concrete|brick|clay|marble|silver|copper)\b/.test(text)) unsupported('Only hay, timber and stone are registered creation materials. Choose one of those materials or keep this draft for a future material law.');
   if (/\bsweep\b/.test(text)) unsupported('A sweep needs an explicit graph with a finite horizontal points path.');
   const intent = intentFor(text);
-  if (!intent && !request.selected) unsupported('I could not map that prompt to a supported local intent. Ask for a home, bed, storage chest, table, bench, garden bed, hammer, axe, shovel, sword, spear, box, cylinder, ellipsoid or arch, with dimensions in meters and hay, timber or stone. An explicit graph can compose supported parts more precisely.');
+  if (!intent && !request.selected) unsupported('I could not map that prompt to a supported local intent. Ask for a home, bed, storage chest, table, bench, garden bed, hammer, axe, shovel, sword, spear, box, cylinder, ellipsoid or arch, with dimensions in meters and hay, timber or stone. An explicit graph can compose supported parts more precisely.', true);
   if (request.selected) {
     const patch = patchFor(request, text);
     checkComponents(applyCreationPatch(request.selected, patch));

@@ -24,7 +24,8 @@ function setup(mode:'bow'|'rifle'){
  const pointer=(side:'left'|'right',phase:'Down'|'Up'|'Cancel',id=side==='left'?1:2)=>{(button(side).props[`onPointer${phase}`]as(event:unknown)=>void)({button:0,pointerId:id,preventDefault(){},currentTarget:{setPointerCapture(){}}});};
  const key=(phase:'keydown'|'keyup',code:string,target:EventTarget=windowTarget)=>{const event=new Event(phase,{cancelable:true});Object.assign(event,{code,repeat:false,altKey:false,ctrlKey:false,metaKey:false,shiftKey:false});Object.defineProperty(event,'target',{value:target});windowTarget.dispatchEvent(event);};
  render();actions.length=0;
- return {actions,intervals,pointer,key,Element,render,keyRegistrations,cancel(){signal++;render();},switchGear(){equipment={...equipment,id:'gear-two'};render();},cleanup(){panel.unmount();for(const[key,descriptor]of saved){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}}};
+ const outside=(type:string,pointerId:number,buttons=0)=>documentTarget.dispatchEvent(Object.assign(new Event(type),{pointerId,buttons,pointerType:'mouse'}));
+ return {actions,intervals,pointer,key,Element,render,keyRegistrations,outside,cancel(){signal++;render();},switchGear(){equipment={...equipment,id:'gear-two'};render();},cleanup(){panel.unmount();for(const[key,descriptor]of saved){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}}};
 }
 test('bow supports independent held aim and draw, fires once on release, and canceled draw never shoots',()=>{
  const ui=setup('bow');try{
@@ -80,4 +81,27 @@ test('keyboard listeners remain attached across gameplay renders and equipment c
     ui.key('keyup', 'KeyE');
     assert.deepEqual(ui.actions.slice(-2), ['draw', 'shoot']);
   } finally { ui.cleanup(); }
+});
+
+test('an outside release ends the same bow draw once, and a missed rifle release stops repeating', () => {
+ const bow = setup('bow');
+ try {
+  bow.pointer('right', 'Down');
+  bow.outside('pointerup', 9);
+  assert.deepEqual(bow.actions, ['draw']);
+  bow.outside('pointerup', 2);
+  bow.pointer('right', 'Up');
+  assert.deepEqual(bow.actions, ['draw', 'shoot']);
+  bow.pointer('right', 'Down');
+  bow.outside('pointercancel', 2);
+  bow.outside('pointerup', 2);
+  assert.deepEqual(bow.actions, ['draw', 'shoot', 'draw', 'cancel']);
+ } finally { bow.cleanup(); }
+ const rifle = setup('rifle');
+ try {
+  rifle.pointer('right', 'Down');
+  rifle.outside('pointermove', 2, 0);
+  assert.equal(rifle.intervals.size, 0);
+  assert.deepEqual(rifle.actions, ['shoot', 'cancel']);
+ } finally { rifle.cleanup(); }
 });

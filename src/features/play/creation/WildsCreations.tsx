@@ -35,12 +35,13 @@ const Page = memo(function Page({ chunk, materials, onRendered }: {
     return <mesh ref={mesh} geometry={geometry} material={shared} onAfterRender={(_renderer, _scene, _camera, _geometry, _material, group) => onRendered(chunk.id, group?.count ?? chunk.positions.length / 3)} castShadow receiveShadow/>;
 });
 /** Only the admission store supplies the source projections for paced scene residency. */
-export default memo(function WildsCreations({ source, worldId, spaceId, position, profile, onNavigation }: {
+export default memo(function WildsCreations({ source, worldId, spaceId, position, profile, reserveNearbyCreations = false, onNavigation }: {
     source: Pick<CreationPhysicalSnapshot, 'projections' | 'definitions'>;
     worldId: string;
     spaceId: string;
     position: CreationPoint;
     profile: WildsQualityProfile;
+    reserveNearbyCreations?: boolean;
     onNavigation?: (navigation: CreationNavigation | null) => void;
 }) {
     const gl = useThree(state => state.gl), [runtime] = useState(() => createCreationSceneRuntime({ defer: work => queueMicrotask(work) }));
@@ -52,12 +53,12 @@ export default memo(function WildsCreations({ source, worldId, spaceId, position
     useEffect(() => { const epoch = ++materialLease.epoch; return () => { queueMicrotask(() => { if (materialLease.epoch === epoch) materialLease.library.dispose(); }); }; }, [materialLease]);
     const tileX = Math.floor(position.x / 8), tileZ = Math.floor(position.z / 8), height = Math.round(position.y * 4);
     useEffect(() => {
-        const budget = deriveCreationResidencyBudget(profile, { drawCalls: Math.max(0, gl.info.render.calls - renderMeter.current.calls), triangles: Math.max(0, gl.info.render.triangles - renderMeter.current.triangles), textureBytes: materials.textureBytes(), maximumTextureBytes: materials.maximumTextureBytes });
+        const budget = deriveCreationResidencyBudget(profile, { drawCalls: Math.max(0, gl.info.render.calls - renderMeter.current.calls), triangles: Math.max(0, gl.info.render.triangles - renderMeter.current.triangles), textureBytes: materials.textureBytes(), maximumTextureBytes: materials.maximumTextureBytes }, reserveNearbyCreations);
         runtime.refresh(source, budget);
         runtime.select({ worldId, spaceId, position: { x: position.x, y: position.y, z: position.z }, radius: 64, limit: 128 });
         // Selection is batched by source/space/quality and a small spatial cell, outside the render callback.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [source, worldId, spaceId, profile, gl, runtime, materials, tileX, tileZ, height]);
+    }, [source, worldId, spaceId, profile, gl, runtime, materials, tileX, tileZ, height, reserveNearbyCreations]);
     useEffect(() => { onNavigation?.(snapshot.navigation); }, [snapshot.navigation, onNavigation]);
     useEffect(() => { const epoch = ++lifecycle.epoch; return () => { queueMicrotask(() => { if (lifecycle.epoch === epoch) {
         runtime.close();

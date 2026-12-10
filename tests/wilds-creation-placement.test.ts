@@ -115,6 +115,38 @@ test('selecting a saved creation draft compiles a placeable plan without another
   session.unmount();
 });
 
+test('moving a draft fences the previous placement immediately and a repeated confirmation admits only once', async () => {
+ const session=await mountConversation();
+ try {
+  await session.change({type:'workers',ids:['worker']});
+  const preview=await session.change({type:'selection',definition:session.definition});
+  assert.equal(preview.canBuild,true);
+  const pose={...preview.state.placement,yaw:Math.PI/2};
+  preview.change({type:'placement',pose});
+  await preview.build();
+  assert.equal(session.commits(),0);
+  await new Promise(resolve=>setTimeout(resolve,150));
+  const moved=await session.settle();
+  assert.equal(moved.canBuild,true);
+  assert.equal(moved.state.plan?.pose.yaw,pose.yaw);
+  await Promise.all([moved.build(),moved.build()]);
+  await session.settle();
+  assert.equal(session.commits(),1);
+ } finally {session.unmount();}
+});
+
+test('a fresh starter draft selects a ready companion while a reopened draft preserves its crew choice', async () => {
+ const overrides={starterPrompt:'Build a timber room'};
+ const fresh=await mountConversation(undefined,overrides);
+ assert.deepEqual(fresh.current().state.workerIds,['worker']);
+ await fresh.change({type:'workers',ids:[]});
+ const saved=fresh.saved();
+ fresh.unmount();
+ const reopened=await mountConversation(saved,overrides);
+ assert.deepEqual(reopened.current().state.workerIds,[]);
+ reopened.unmount();
+});
+
 test('a world refresh recompiles the current placement instead of silently disabling Build', async () => {
   const session = await mountConversation();
   await session.change({ type: 'workers', ids: ['worker'] });

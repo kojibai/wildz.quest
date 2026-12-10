@@ -204,13 +204,18 @@
 .previewActions > div { display: flex; justify-content: space-between; align-items: center; }
 .previewActions > button { width: 100%; background: linear-gradient(145deg, #d6dfae, #adc889); color: #18241c; border-color: #d6dfae80; font-weight: 650; }
 .previewActions > small { display: block; font-size: 10px; margin-top: 7px; }
+.welcome .manualEntry { display: inline-flex; align-items: center; gap: 7px; margin-top: 8px; min-height: 44px; }
 .minimized { position: fixed; bottom: calc(136px + env(safe-area-inset-bottom)); right: max(16px, env(safe-area-inset-right)); z-index: 2147483000; border: 1px solid #c6dfaa55; color: #e7efda; background: #152b23; border-radius: 50%; padding: 0; display: grid; place-items: center; width: 44px; height: 44px; box-shadow: 0 4px 16px #0005; cursor: pointer; touch-action: none; }
 .minimized:focus-visible { outline: 2px solid #d5e7a8; outline-offset: 3px; }
-.placementControls { position: fixed; z-index: 2147482999; left: max(16px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); width: 94px; height: 94px; pointer-events: none; }
+.placementControls { position: fixed; z-index: 2147482999; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; pointer-events: none; }
 .placementControls :global(.wildz-dpad) { position: relative; inset: auto; width: 94px; height: 94px; transform: none; pointer-events: auto; }
-.placeButton { position: absolute; inset: 25px; border-radius: 50%; width: 44px; height: 44px; z-index: 2; pointer-events: auto; display: grid; place-items: center; color: #172819; background: #bcd794; border: 1px solid #dfefcb; cursor: pointer; }
-.placeButton:disabled { background: #233d31; color: #a2b3a8; cursor: default; }
-.placeButton:focus-visible { outline: 2px solid #d5e7a8; outline-offset: 3px; }
+.placementTools { display: grid; justify-items: end; gap: 8px; min-width: 0; max-width: min(240px, calc(100% - 104px)); }
+.placementTools p { margin: 0; padding: 7px 10px; border: 1px solid #96c3a945; border-radius: 10px; background: #142c26ee; color: #e5f2e9; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.placementButtons { display: flex; gap: 8px; }
+.placementButtons button { pointer-events: auto; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 1px solid #95c7ad64; border-radius: 14px; background: #19352eed; color: #d3eadb; box-shadow: 0 5px 16px #0005; cursor: pointer; touch-action: manipulation; }
+.placementButtons .placeButton { color: #172819; background: #bcd794; border-color: #dfefcb; }
+.placementButtons button:disabled { background: #233d31; border-color: #95c7ad40; color: #a2b3a8; cursor: default; }
+.placementButtons button:focus-visible { outline: 2px solid #d5e7a8; outline-offset: 3px; }
 @media (hover: hover) and (pointer: fine) {
   .panel button:not(:disabled):hover { background-color: #d5ecc315; }
   .menus summary:hover, .menus > button.manual:hover { border-color: #c7d5a967; color: #edf1d4; }

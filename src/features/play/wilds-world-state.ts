@@ -240,6 +240,28 @@ export function wildsMaterialCustodian(projection: Pick<WildsWorldProjection, "m
   return projection.materialCustody?.[lot.lotId]?.ownerReceizId ?? lot.ownerReceizId;
 }
 
+/** Route exact materials already held in the baseline world back through that
+ * world's normal admission. Application source custody needs its own port. */
+export function hasHeldWildsConstructionMaterials(input: Readonly<{
+  world: WildsWorldProjection | null;
+  actorId: string;
+  command: Readonly<{ type: 'construction.component.deposit'; lotIds: readonly string[] }
+    | { type: 'creation.construct' | 'creation.evolve'; resources: readonly Readonly<{ id: string; head: string }>[] }>;
+  lockedMemberIds: ReadonlySet<string>;
+}>) {
+  const { world, actorId, command, lockedMemberIds } = input;
+  if (!world) return false;
+  const sources = command.type === 'construction.component.deposit'
+    ? command.lotIds.map(id => ({ id, head: null })) : command.resources;
+  return sources.length > 0 && sources.every(({ id, head }) => {
+    const lot = world.materialLots[id];
+    return !world.applicationSourceCustody?.[id] && !lockedMemberIds.has(id)
+      && !world.consumedMaterialLots[id] && !world.reservedMaterialLots[id] && !world.storedMaterialLots[id]
+      && verifyWildsMaterialLot(lot) && lot.lotId === id && (head === null || lot.head === head)
+      && wildsMaterialCustodian(world, lot) === actorId;
+  });
+}
+
 export function initialWildsWorldProjection(): WildsWorldProjection {
   return {
     creations: {},

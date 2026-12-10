@@ -85,9 +85,11 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
       }
       if (!project) throw new Error("construction_project_missing");
       const fresh = previewWildsContinuousBuild(current, owner, kind, preview.request);
+      if (!fresh.placement.valid || !inReach(fresh.placement.transform.position)) throw new Error("wilds_construction_placement_changed");
       const before = new Set(Object.keys(current.constructionComponents));
       const result = await world.placeConstructionComponent(project.projectId, fresh.placement, preview.request, player);
-      const component = Object.values(result.constructionComponents).find(c => !before.has(c.componentId) && c.ownerReceizId === owner);
+      const component = Object.values(result.constructionComponents).find(c => !before.has(c.componentId) && c.ownerReceizId === owner
+        && c.projectId === project.projectId && c.placement.placementId === fresh.placement.placementId);
       if (component) { setSelectedId(component.componentId); setInspecting(true); }
       setPointer(null);
       feedback(`${wildsConstructionLabel(kind)} planned and locked. Add materials, then build each stage. You can do the work yourself.`);
@@ -136,16 +138,8 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
     selectKind: (next: WildsConstructionKind) => { if (lock.current) return; dragSource.current=null; setDragging(false); setAdjustmentHead(null); setInspecting(false); setKind(next); setPointer(null); setSelectedId(null); setError(null); },
     selectComponent: (id: string) => { if (lock.current || adjusting) return; setInspecting(true); setAdjustmentHead(null); setSelectedId(id); setPointer(null); setOpen(true); setError(null); },
     point: (next: WildsInteractionSurfacePoint) => {
-      // Construction admits locally; unrelated global sync must not swallow a placement tap.
-      if (lock.current || !snapshot) return;
-      if (inspecting || adjusting) return;
+      if (lock.current || inspecting || adjusting) return;
       setPointer(next); setSelectedId(null); setError(null);
-      try {
-        const tapped = previewWildsContinuousBuild(snapshot, owner, kind, { ...(spaceId!=="wildz.space.outer.v1"?{spaceId}:{}), pointer: { x: next.x, y: next.surfaceWorldY ?? sampleWildsTerrain(next.x, next.z).elevation, z: next.z }, rotationQuarterTurns: rotation, heightStep: height, surfaceSnap: snapEnabled, snapVersion: 2, landscapeRule:'wildz.build-ground.v2' });
-        if (!tapped.placement.valid) { const reason = tapped.placement.cues.map(wildsConstructionCue).join(" "); setError(reason); feedback(reason); return; }
-        if (!inReach(tapped.placement.transform.position)) { const reason = "Move within 6 metres of this spot, then tap to place your piece."; setError(reason); feedback(reason); return; }
-        placePreview(tapped);
-      } catch { setError("This spot could not be resolved. Tap a clear ground spot to try again."); }
     },
     beginAdjustment: () => {
       if (!selected || selected.ownerReceizId !== owner || lock.current) return;
@@ -163,8 +157,9 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
     rotate: () => setRotation(value => (value + 1) % 4),
     raise: () => setHeight(value => Math.min(32, value + 1)),
     lower: () => setHeight(value => Math.max(-32, value - 1)),
-    undoPreview: () => { setPointer(null); setHeight(0); setRotation(0); },
-    place: () => placePreview(preview),
+    undoPreview: () => { if (!lock.current) { setPointer(null); setError(null); } },
+    hasPlacementPoint: pointer !== null,
+    place: () => { if (!placeBlocker) placePreview(preview); },
     addCarried: () => void run(async () => {
       if (!selected || !deposit.length || !inReach(selected.transform.position)) return;
       await world.depositConstructionMaterial(selected.componentId, selected.head, deposit, player);

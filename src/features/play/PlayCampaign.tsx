@@ -113,7 +113,7 @@ import { useWildsMultiplayer } from "@/features/play/use-wilds-multiplayer";
 import { useWildsMessenger } from "@/features/play/use-wilds-messenger";
 import { useWildsWorld } from "@/features/play/use-wilds-world";
 import { projectWildsOwnedWorldAdditions, sameWildsOwnedWorldAdditions } from "@/features/play/wilds-player-world-additions";
-import { wildsMaterialCustodian, type WildsWorldProjection } from "@/features/play/wilds-world-state";
+import { hasHeldWildsConstructionMaterials, wildsMaterialCustodian, type WildsWorldProjection } from "@/features/play/wilds-world-state";
 import { WildsBalancedStatusHud } from "@/features/play/WildsBalancedStatusHud";
 import { useWildsPresentation } from "@/features/play/use-wilds-presentation";
 import type { WildsEmbodiedAudioRegistry, WildsEmbodiedSnapshot } from "./wilds-embodied-audio";
@@ -150,7 +150,7 @@ import { createWildzGameplayPublisher, type WildzGameplayPublisher } from "@/lib
 import { friendlyWildsGameplayError, isWildsTemporalContinuityError } from "@/features/play/wilds-temporal-errors";
 import { kaiTransition, projectKaiWorldExpression, type KaiWorldExpression } from "@/features/play/kai-moment-expression";
 import { WildzCommandInsight } from "@/features/play/WildzCommandInsight";
-import type { WildsMovementMode } from "@/features/play/wilds-movement";
+import { cameraRelativeMovement, type WildsMovementMode } from "@/features/play/wilds-movement";
 import { resolveWildsContextAction } from "@/features/play/wilds-context-action";
 import { createWildsCreatureMandate, evaluateWildsCreatureConsent } from "@/features/play/wilds-creature-mandate";
 import { admitWildsGroveAction, previewWildsGroveAction, type WildsGroveActionKind } from "@/features/play/wilds-regenerative-grove";
@@ -480,7 +480,7 @@ export function PlayCampaign({
   const [creationOpen,setCreationOpen]=useState(false);
   const [creationPlacing,setCreationPlacing]=useState(false);
   const [creationPreview,setCreationPreview]=useState<CreationPreview|null>(null);
-  const creationPoint=useRef<((pose:CreationCompileContext["pose"])=>void)|null>(null);
+  const creationPoint=useRef<((position:CreationCompileContext["pose"]["position"])=>void)|null>(null);
   const [creationContext,setCreationContext]=useState<CreationContextSeed|null>(null);
   const [atlasBuildOpen, setAtlasBuildOpen] = useState(false);
   const [atlasBuildMoving, setAtlasBuildMoving] = useState(false);
@@ -1314,7 +1314,12 @@ export function PlayCampaign({
       && command.context.sourceHead === creationWorldSourceHead(sourceWorld);
     const sourceOwnerAction = command.type === "creation.action" && Boolean(sourceWorld?.creations?.[command.actionRequest.instanceId]);
     if (!memberIds.length && !sourceCreation && !sourceOwnerAction) return null;
-    if (!walletAssetPort || !walletSourceUse || !walletSourceStore) throw Error("Unlock the same Explorer before using received materials.");
+    if (!walletAssetPort || !walletSourceUse || !walletSourceStore) {
+      if (!sourceWorld && entry.actorId === ownerReceizId
+        && (command.type === "construction.component.deposit" || command.type === "creation.construct" || command.type === "creation.evolve")
+        && hasHeldWildsConstructionMaterials({ world: livingWorld.currentSource(), actorId: entry.actorId, command, lockedMemberIds: walletSourceLocksRef.current })) return null;
+      throw Error("Unlock the same Explorer before using received materials.");
+    }
     const expectedIdentity = {...walletTradeIdentityRef.current};
     const hasMaterial = memberIds.length > 0;
     if (hasMaterial) {
@@ -1657,7 +1662,7 @@ export function PlayCampaign({
   const jumpTravelDispatching = useRef(false);
   const [equipmentHand,setEquipmentHand]=useState<WildsPlayerHand>('right');
   useEffect(()=>setEquipmentHand(readWildsEquipmentHand(ownerReceizId)),[ownerReceizId]);
-  const pendingCreationHand=useRef<{operationId:string;ownerId:string}|null>(null);
+  const pendingCreationHand=useRef<{operationId:string;ownerId:string;awaitingReceipt?:boolean}|null>(null);
   const heldCreationEquipment=useMemo(()=>{
     const instance=Object.values(creationPhysical.instances).find(instance=>currentCreationEquipment(instance,ownerReceizId));
     const node=instance&&currentCreationEquipment(instance,ownerReceizId);
@@ -3125,8 +3130,14 @@ export function PlayCampaign({
     if(intent==='aim'){controls.aiming=true;return;}
     if(intent==='draw'){controls.drawingAt=now;return;}
     if(intent==='shoot'){controls.drawingAt=null;}
-    if((intent==='shoot'||intent==='use')&&pendingCreationHand.current)return;
-    if(!beginWildsHandAction(handActionsRef.current,hand,intent,now))return;
+    const pending=pendingCreationHand.current;
+    if(pending){
+      const receipt=pending.awaitingReceipt?livingWorld.currentSource()?.constructionCommandReceipts[pending.operationId]:undefined;
+      if(pending.ownerId!==ownerReceizId||receipt?.actorId===ownerReceizId)pendingCreationHand.current=null;
+      else if(intent==='shoot'||intent==='use'||intent==='unequip')return;
+    }
+    const handPoseStarted=beginWildsHandAction(handActionsRef.current,hand,intent==='unequip'?'grab':intent,now);
+    if(!handPoseStarted&&intent!=='unequip')return;
     const actionKai=readActionKaiUPulse(), position={x:state.player.x,y:verticalTraversalRef.current.worldY,z:state.player.z};
     const actor={...position,spaceId:state.siteSpace.spaceId,heading:playerFacingRef.current};
     const candidates:Array<{id:string;x:number;y:number;z:number;spaceId:string;qualified:boolean;run:()=>void}>=[];
@@ -3146,7 +3157,7 @@ export function PlayCampaign({
         const pending=pendingCreationHand.current;
         if(pending&&pending.ownerId===ownerReceizId&&!livingWorld.currentSource()?.constructionCommandReceipts[pending.operationId]){showWorldFeedback('Your last hand action is still being saved. Wait for confirmation before trying again.');return;}
         let exact=withWildsWorldCommandKai(creationCommand,createKaiTemporalRoot(deriveKaiKlokMomentFromUPulse({uPulse:actionKai,authority:livingWorld.mode==='receiz_live'||livingWorld.mode==='kai_live'?'world':'local'})));
-        const pendingAttempt = {operationId: exact.commandId, ownerId: ownerReceizId};
+        const pendingAttempt = { operationId: exact.commandId, ownerId: ownerReceizId, awaitingReceipt: false };
         pendingCreationHand.current = pendingAttempt;
         const sameHandAttempt = () => pendingCreationHand.current === pendingAttempt && creationRuntime.current?.environment().ownerId === ownerReceizId;
         let prepared=false;
@@ -3164,7 +3175,7 @@ export function PlayCampaign({
           }
           return livingWorld.admitCreationAction(exact,async()=>{
           const current = sourceCandidate ? livingWorld.currentApplicationResourceSource() : livingWorld.currentSource(),scope=creationRuntime.current?.environment(),currentPosition=creationRuntime.current?.position();
-          if(!current||scope?.ownerId!==ownerReceizId||scope.spaceId!==exact.spaceId||!currentPosition||intent==='grab'&&Math.hypot(currentPosition.x-position.x,currentPosition.y-position.y,currentPosition.z-position.z)>.2||creationWorldActorHead(current,ownerReceizId)!==exact.actionRequest.expectedHeads[`actor:${ownerReceizId}`])throw Error('Your position or the target changed. Face it and try again.');
+          if(!current||scope?.ownerId!==ownerReceizId||scope.spaceId!==exact.spaceId||!currentPosition||(intent==='grab'||intent==='unequip')&&Math.hypot(currentPosition.x-position.x,currentPosition.y-position.y,currentPosition.z-position.z)>.2||creationWorldActorHead(current,ownerReceizId)!==exact.actionRequest.expectedHeads[`actor:${ownerReceizId}`])throw Error('Your position or the target changed. Face it and try again.');
           prepared=true;
           });
         })().then(async()=>{
@@ -3174,14 +3185,16 @@ export function PlayCampaign({
           if(intent==='grab'){setEquipmentHand(hand);rememberWildsEquipmentHand(ownerReceizId,hand);}
           pendingCreationHand.current=null;
           if(intent==='use'&&afterEquipmentAction&&equipmentGestureGeneration.current===gestureGeneration&&creationRuntime.current?.environment().spaceId===actor.spaceId)afterEquipmentAction();
-          else showWorldFeedback(intent==='grab'?'Equipped. Your hand controls now match this gear.':intent==='shoot'?exact.actionRequest.action==='damage'?'Shot landed.':'Shot saved.':intent==='use'?'Tool used. Face a matching resource within reach.':'Weapon strike landed.');
+          else showWorldFeedback(intent==='grab'?'Equipped. Your hand controls now match this gear.':intent==='unequip'?'Gear returned. Your hands are free.':intent==='shoot'?exact.actionRequest.action==='damage'?'Shot landed.':'Shot saved.':intent==='use'?'Tool used. Face a matching resource within reach.':'Weapon strike landed.');
         }).catch(error=>{
           if (!sameHandAttempt()) return;
           const admitted=Boolean(livingWorld.currentSource()?.constructionCommandReceipts[exact.commandId]);
           if(!prepared||admitted)pendingCreationHand.current=null;
+          else pendingAttempt.awaitingReceipt=true;
           showWorldFeedback(admitted?'Your hand action was saved. The view is catching up.':prepared?'Your hand action could not be confirmed yet. It is held to prevent a duplicate.':error instanceof Error?error.message.replaceAll('_',' '):'The target changed. Try again.');
         });
       };
+      if(intent==='unequip'){runAction();return;}
       if(intent==='shoot'){
         controls.shotAt=now;controls.shotKind=equipmentControls?.mode==='bow'?'bow':'rifle';controls.shotRange=creationCommand.actionRequest.action==='damage'&&'equipment'in creationCommand.actionRequest&&creationCommand.actionRequest.equipment?.hitPosition?Math.hypot(creationCommand.actionRequest.equipment.hitPosition.x-position.x,creationCommand.actionRequest.equipment.hitPosition.y-position.y-1.25,creationCommand.actionRequest.equipment.hitPosition.z-position.z):(equipmentControls?.mode==='rifle'?56:32);
         controls.shotOrigin={x:position.x,y:position.y+1.25,z:position.z};controls.shotDirection={...aim!.direction};runAction();return;
@@ -3189,6 +3202,8 @@ export function PlayCampaign({
       if(intent==='use')runEquipmentAction=runAction;
       else candidates.push({...nodePosition,id:creationCommand.commandId,spaceId:actor.spaceId,qualified:true,run:runAction});
     }
+    if(intent==='unequip'){showWorldFeedback('Return to where you picked up this gear, then put it back.');return;}
+    if(intent==='shoot'){showWorldFeedback('Check your equipped gear’s condition and aim.');return;}
     if(intent==='grab'||intent==='use'){
       for(const pile of clearancePiles)candidates.push({...pile.position,id:pile.pileId,spaceId:'wildz.space.outer.v1',qualified:!clearancePending&&(pile.kind!=='food'||!foodPackFull)&&canReachWildsClearancePile(pile,position,state.siteSpace.spaceId),run:()=>{void collectClearancePile(pile);}});
       for(const plant of intent==='use'&&equipmentControls?.toolMode&&equipmentControls.toolMode!=='hoe'?[]:nourishmentPlants){const crop=wildsNourishmentSourceAt(plant,state.playerNourishment?.sources?.[plant.sourceId],actionKai);candidates.push({...plant.position,id:plant.sourceId,spaceId:'wildz.space.outer.v1',qualified:crop.valid&&crop.remaining>0&&!foodPackFull,run:()=>currentGatherActions.current?.food(plant)});}
@@ -4287,7 +4302,7 @@ export function PlayCampaign({
               trainers={sagaTrainers}
               onSelectTrainer={(trainer) => openTrainerEncounter(trainer, "world")}
               onSearchPoint={(point) => {
-                if(creationOpen){creationPoint.current?.({position:{x:point.x,y:point.surfaceWorldY,z:point.z},yaw:creationPreview?.plan.pose.yaw||0});return;}
+                if(creationOpen){creationPoint.current?.({x:point.x,y:point.surfaceWorldY,z:point.z});return;}
                 if (burrowBuilder.open) { burrowBuilder.point(point); return; }
                 if (continuousBuilder.open) { continuousBuilder.point(point); return; }
                 if (stewardPlacementMode) {
@@ -4509,7 +4524,8 @@ export function PlayCampaign({
                 const runtime = creationRuntime.current;
                 if (!runtime || runtime.environment().spaceId !== liveCreationContext.spaceId) throw Error('Your location changed. Reopen the builder here.');
                 const position = runtime.position();
-                const p={...position,x:position.x+3};
+                const forward=cameraRelativeMovement({x:0,z:-3},cameraHeadingRef.current);
+                const p={...position,x:position.x+forward.x,z:position.z+forward.z};
                 return {position:wildsBuildGroundPoint(p,liveCreationContext.spaceId,sampleWildsConstructionTerrainAt(constructionTerrainPads,p.x,p.z,sampleWildsBuildGround(p.x,p.z).elevation)),yaw:liveCreationContext.pose.yaw};
               }}
               recover={suppliedCreationController ? undefined : localCreation.controller.recover}
@@ -4521,7 +4537,7 @@ export function PlayCampaign({
                 window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
               }} objectLibrary={creationLibrary} classes={creationPanelClasses} lots={availableMaterialLots} context={liveCreationContext} commit={(...args)=>commitCreation("world",...args)} objects={Object.values(creationPhysical.instances).flatMap(instance=>creationPhysical.definitions[instance.definitionDigest]?[{instance,definition:creationPhysical.definitions[instance.definitionDigest]}]:[])}
               cardAdmissions={creationCardAdmissions}
-              onMovementInput={dispatchWorldInput} headingRef={cameraHeadingRef} onPlacementModeChange={setCreationPlacing}
+              onMovementInput={dispatchJoystickInput} headingRef={cameraHeadingRef} onPlacementModeChange={setCreationPlacing}
               placementRef={creationPoint} onPreview={setCreationPreview} onClose={closeCreation}
               onManualBuild={openManualFromCreation}
               onGatherHay={() => gatherNearestStewardResource("gather")}
@@ -4534,7 +4550,9 @@ export function PlayCampaign({
               onHandAction={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:usePlayerHand}
               onOpenCreation={()=>{
                 continuousBuilder.close();burrowBuilder.close();dispatchStageOverlay({type:'dismiss'});
-                setCreationContext({worldId:'wilds:global:v3',spaceId:state.siteSpace.spaceId,pose:{position:wildsBuildGroundPoint({x:state.player.x+3,y:state.siteSpace.position.y,z:state.player.z},state.siteSpace.spaceId,sampleWildsConstructionTerrainAt(constructionTerrainPads,state.player.x+3,state.player.z,sampleWildsBuildGround(state.player.x+3,state.player.z).elevation)),yaw:0},budget:{...stewardMaterials},techniques:[],quality:qualityProfile.tier==='low'?'low':'high'});
+                const forward=cameraRelativeMovement({x:0,z:-3},cameraHeadingRef.current);
+                const point={x:state.player.x+forward.x,y:state.siteSpace.position.y,z:state.player.z+forward.z};
+                setCreationContext({worldId:'wilds:global:v3',spaceId:state.siteSpace.spaceId,pose:{position:wildsBuildGroundPoint(point,state.siteSpace.spaceId,sampleWildsConstructionTerrainAt(constructionTerrainPads,point.x,point.z,sampleWildsBuildGround(point.x,point.z).elevation)),yaw:0},budget:{...stewardMaterials},techniques:[],quality:qualityProfile.tier==='low'?'low':'high'});
                 setCreationOpen(true);
               }}
               onOpenCrew={() => setRequestedCommand("crew")}

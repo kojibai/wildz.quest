@@ -28,7 +28,7 @@ test('choosing a new farm replaces a distant restored placement with the latest 
     if (name === 'react/jsx-runtime') return jsxRuntime;
     if (name === 'react') return { memo: (fn: unknown) => fn, useMemo: (fn: () => unknown) => fn(),
       useState: (value: unknown) => [value, () => {}],
-      useCallback: (fn: unknown) => fn, useRef: (value: unknown) => ({ current: value }), useEffect() {}, useSyncExternalStore: () => true };
+      useCallback: (fn: unknown) => fn, useRef: (value: unknown) => ({ current: value }), useEffect() {}, useLayoutEffect() {}, useSyncExternalStore: () => true };
     if (name === 'react-dom') return { createPortal: (children: unknown) => children };
     if (name === './equipment-presets') return {};
     if (name === './farm-layout') return { createFarmLayoutDefinition };

@@ -25,6 +25,7 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
  const compiledEnvironmentRef=useRef<string|null>(null),compiledMaterialRef=useRef<string|null>(null);
  const environmentRef=useRef({ownerId:input.ownerId,spaceId:input.spaceId,head:environmentHead,budget:JSON.stringify(input.context.budget)});environmentRef.current={ownerId:input.ownerId,spaceId:input.spaceId,head:environmentHead,budget:JSON.stringify(input.context.budget)};
  const active=useRef<{id:string;abort:AbortController}|null>(null),stateRef=useRef(state);stateRef.current=state;
+ const commitInFlight=useRef(false);
  const recoveryRef=useRef(input.recover);recoveryRef.current=input.recover;
  useEffect(()=>{
   if(state.status!=='recovering'||!state.operationId||!state.plan||!input.recover)return;
@@ -56,7 +57,17 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
  const restoreObject=input.restoreObject;
  const restoreSetupRef=useRef({workers:input.workers,budget:input.context.budget});restoreSetupRef.current={workers:input.workers,budget:input.context.budget};
  const starterPromptRef=useRef(input.starterPrompt);starterPromptRef.current=input.starterPrompt;
- useEffect(()=>{let cancelled=false;setLoadedKey(null);void (async()=>{let raw:string|null=null;try{raw=localStorage.getItem(storageKey);if(raw===null){if(!cancelled){if(starterPromptRef.current)dispatch({type:'starter',text:starterPromptRef.current});setLoadedKey(storageKey);}return;}const restored=await restoreCreationDraft(raw,{ownerId:input.ownerId,spaceId:input.spaceId},restoreObject);if(cancelled)return;dispatch({type:'draft',text:restored.draft});if(restored.status==='ready'){const setup=restoreSetupRef.current;dispatch({type:'workers',ids:restored.workerIds.filter(id=>setup.workers.some(worker=>worker.assetId===id&&worker.ready))});dispatch({type:'budget',mode:restored.budgetMode,budget:Object.fromEntries(Object.entries(restored.budget).map(([kind,amount])=>[kind,Math.min(amount,setup.budget[kind]||0)]))});if(restored.placement&&!atlasDraft)dispatch({type:'placement',pose:restored.placement});if(restored.selected){const object=restored.selected;dispatch({type:'selection',definition:object.definition,pose:object.instance.pose,instance:{instanceId:object.instance.instanceId,head:object.instance.head,definitionDigest:object.definition.digest}});}if(restored.definition){dispatch({type:'request',requestId:'restore'});dispatch({type:'proposal',requestId:'restore',definition:restored.definition,reply:'Saved creation draft restored.'});dispatch({type:'invalidate'});}if(restored.targetDefinition)dispatch({type:'target',definition:restored.targetDefinition});setLoadedKey(storageKey);}else{try{localStorage.setItem(storageKey+':recovery:'+constructionProofDigest(raw).slice(7),raw);setLoadedKey(storageKey);}catch{/* Preserve the original if recovery storage is unavailable. */}dispatch({type:'blocked',reason:restored.reason});}}catch{if(!cancelled)dispatch({type:'blocked',reason:'Saved draft could not be reopened. Its original is retained.'});}})();return()=>{cancelled=true;};},[storageKey,input.ownerId,input.spaceId,restoreObject,atlasDraft]);
+ useEffect(()=>{let cancelled=false;setLoadedKey(null);void (async()=>{let raw:string|null=null;try{raw=localStorage.getItem(storageKey);if(raw===null){
+    if(!cancelled){
+     if(starterPromptRef.current){
+      dispatch({type:'starter',text:starterPromptRef.current});
+      const ready=restoreSetupRef.current.workers.find(worker=>worker.ready);
+      if(ready)dispatch({type:'workers',ids:[ready.assetId]});
+     }
+     setLoadedKey(storageKey);
+    }
+    return;
+   }const restored=await restoreCreationDraft(raw,{ownerId:input.ownerId,spaceId:input.spaceId},restoreObject);if(cancelled)return;dispatch({type:'draft',text:restored.draft});if(restored.status==='ready'){const setup=restoreSetupRef.current;dispatch({type:'workers',ids:restored.workerIds.filter(id=>setup.workers.some(worker=>worker.assetId===id&&worker.ready))});dispatch({type:'budget',mode:restored.budgetMode,budget:Object.fromEntries(Object.entries(restored.budget).map(([kind,amount])=>[kind,Math.min(amount,setup.budget[kind]||0)]))});if(restored.placement&&!atlasDraft)dispatch({type:'placement',pose:restored.placement});if(restored.selected){const object=restored.selected;dispatch({type:'selection',definition:object.definition,pose:object.instance.pose,instance:{instanceId:object.instance.instanceId,head:object.instance.head,definitionDigest:object.definition.digest}});}if(restored.definition){dispatch({type:'request',requestId:'restore'});dispatch({type:'proposal',requestId:'restore',definition:restored.definition,reply:'Saved creation draft restored.'});dispatch({type:'invalidate'});}if(restored.targetDefinition)dispatch({type:'target',definition:restored.targetDefinition});setLoadedKey(storageKey);}else{try{localStorage.setItem(storageKey+':recovery:'+constructionProofDigest(raw).slice(7),raw);setLoadedKey(storageKey);}catch{/* Preserve the original if recovery storage is unavailable. */}dispatch({type:'blocked',reason:restored.reason});}}catch{if(!cancelled)dispatch({type:'blocked',reason:'Saved draft could not be reopened. Its original is retained.'});}})();return()=>{cancelled=true;};},[storageKey,input.ownerId,input.spaceId,restoreObject,atlasDraft]);
  useEffect(()=>{if(loadedKey!==storageKey||state.ownerId!==input.ownerId||state.spaceId!==input.spaceId)return;try{localStorage.setItem(storageKey,JSON.stringify({ownerId:state.ownerId,spaceId:state.spaceId,draft:state.draft,definition:atlasDraft&&state.instance?null:state.definition,targetDefinition:state.targetDefinition,instance:atlasDraft?null:state.instance,workerIds:state.workerIds,budget:state.budget,budgetMode:state.budgetMode,placement:state.placement}));}catch{}},[state.ownerId,state.spaceId,state.draft,state.definition,state.targetDefinition,state.instance,state.workerIds,state.budget,state.budgetMode,state.placement,storageKey,input.ownerId,input.spaceId,loadedKey,atlasDraft]);
  const change=useCallback((event:Parameters<typeof dispatch>[0])=>{
   if(['workers','budget','placement','selection','phase','full-design','close'].includes(event.type))cancel();
@@ -68,6 +79,7 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
    }catch{/* The proof-backed section still opens if local design hints are unavailable. */}
   }
   if(current===before||!current.definition||!['workers','budget','placement','selection','phase','full-design'].includes(event.type)||['committing','recovering'].includes(current.status))return;
+  compiledEnvironmentRef.current=null;
   const ids=event.type==='workers'?event.ids:current.workerIds,workers=input.workers.filter(w=>ids.includes(w.assetId));
   const pose=event.type==='placement'?event.pose:current.placement,budget=event.type==='budget'?event.budget:current.budget;
   if(!workers.length||workers.some(worker=>!worker.ready)){dispatch({type:'blocked',reason:'Choose ready creatures to build this saved design.'});return;}
@@ -104,10 +116,45 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
    if(compiled.status==='ready'){compiledEnvironmentRef.current=head;compiledMaterialRef.current=JSON.stringify(input.context.budget);dispatch({type:'compiled',requestId:id,plan:compiled.plan});}else {if(atlasDraft)setDraftGeometry(compiled.draftGeometry?{definitionDigest:definition.digest,geometry:compiled.draftGeometry}:null);dispatch({type:'blocked',requestId:id,reason:compiled.blockers.map(b=>b.message).join(' ')});}
   }catch(error){dispatch({type:'blocked',requestId:id,reason:error instanceof Error?error.message:'Could not preview this draft.'});}
  },[cancel,input,getClient,environmentHead,atlasDraft]);
- const build=useCallback(async()=>{const current=stateRef.current;if(compiledMaterialRef.current!==environmentRef.current.budget||compiledEnvironmentRef.current!==environmentRef.current.head||!current.plan||!current.definition||['committing','recovering'].includes(current.status))return;const placementFailure=input.validatePlacement?.(current.plan,current.definition);if(placementFailure){dispatch({type:'blocked',reason:placementFailure});return;}if(!input.commit){dispatch({type:'blocked',reason:'Live construction is awaiting authenticated world admission. Your preview is saved.'});return;}if(current.targetDefinition&&current.targetDefinition.digest!==current.definition.digest){
-  try{const scope={ownerId:current.ownerId,spaceId:current.spaceId},refs=[{kind:'definition' as const,id:current.definition.digest},...(current.instance?[{kind:'instance' as const,id:current.instance.instanceId}]:[])];for(const ref of refs)localStorage.setItem(creationGoalKey(scope,ref),encodeCreationGoal(scope,ref,current.targetDefinition));}
-  catch{dispatch({type:'blocked',reason:'The full design could not be saved locally. Free some browser storage before building a section; no materials have been spent.'});return;}
- }dispatch({type:'commit'});try{const workers=input.workers.filter(worker=>current.workerIds.includes(worker.assetId));const context=groundCreationCompileContext(current.definition,{...creationCompileContextForConversation(current,input.context),pose:current.placement,budget:current.budget,techniques:combineCreationTechniques(workers)});const result=await input.commit(current.plan,current.definition,current.workerIds,current.instance,context);if(environmentRef.current.ownerId!==current.ownerId||environmentRef.current.spaceId!==current.spaceId)return;if(result.status==='admitted'){rememberAdmittedGoal(current,result.instance);dispatch({type:'admitted',instance:result.instance});}else if(result.status==='unknown')dispatch({type:'unknown',operationId:result.operationId});else dispatch({type:'blocked',reason:result.reason});}catch{if(environmentRef.current.ownerId===current.ownerId&&environmentRef.current.spaceId===current.spaceId)dispatch({type:'unknown',operationId:current.plan.digest});}},[input]);
+ const build=useCallback(async()=>{
+  const current=stateRef.current, environment=environmentRef.current;
+  if(commitInFlight.current||current.status!=='preview'||!current.plan||!current.definition
+    ||current.ownerId!==environment.ownerId||current.spaceId!==environment.spaceId
+    ||compiledMaterialRef.current!==environment.budget||compiledEnvironmentRef.current!==environment.head)return;
+  const placementFailure=input.validatePlacement?.(current.plan,current.definition);
+  if(placementFailure){dispatch({type:'blocked',reason:placementFailure});return;}
+  if(!input.commit){dispatch({type:'blocked',reason:'Live construction is awaiting authenticated world admission. Your preview is saved.'});return;}
+  if(current.targetDefinition&&current.targetDefinition.digest!==current.definition.digest){
+   try{
+    const scope={ownerId:current.ownerId,spaceId:current.spaceId};
+    const refs=[{kind:'definition' as const,id:current.definition.digest},...(current.instance?[{kind:'instance' as const,id:current.instance.instanceId}]:[])];
+    for(const ref of refs)localStorage.setItem(creationGoalKey(scope,ref),encodeCreationGoal(scope,ref,current.targetDefinition));
+   }catch{
+    dispatch({type:'blocked',reason:'The full design could not be saved locally. Free some browser storage before building a section; no materials have been spent.'});
+    return;
+   }
+  }
+  // Retain the plan for visible preview and recovery, while fencing duplicate confirmation.
+  compiledEnvironmentRef.current=null;
+  commitInFlight.current=true;
+  dispatch({type:'commit'});
+  const sameScope=()=>environmentRef.current.ownerId===current.ownerId&&environmentRef.current.spaceId===current.spaceId;
+  try{
+   const workers=input.workers.filter(worker=>current.workerIds.includes(worker.assetId));
+   const context=groundCreationCompileContext(current.definition,{
+    ...creationCompileContextForConversation(current,input.context),pose:current.placement,budget:current.budget,techniques:combineCreationTechniques(workers)
+   });
+   const result=await input.commit(current.plan,current.definition,current.workerIds,current.instance,context);
+   if(!sameScope())return;
+   if(result.status==='admitted'){
+    rememberAdmittedGoal(current,result.instance);
+    dispatch({type:'admitted',instance:result.instance});
+   }else if(result.status==='unknown')dispatch({type:'unknown',operationId:result.operationId});
+   else dispatch({type:'blocked',reason:result.reason});
+  }catch{
+   if(sameScope())dispatch({type:'unknown',operationId:current.plan.digest});
+  }finally{commitInFlight.current=false;}
+ },[input]);
  return {state,change,ask,build,canBuild:Boolean(input.commit)&&!placementReason&&state.status==='preview'&&compiledEnvironmentRef.current===environmentHead&&compiledMaterialRef.current===materialFence,cancel,
   draftReady:loadedKey===storageKey, draftGeometry:draftGeometry?.definitionDigest===state.definition?.digest?draftGeometry?.geometry:undefined};
 }

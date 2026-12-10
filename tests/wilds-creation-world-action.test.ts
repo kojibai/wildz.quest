@@ -51,6 +51,27 @@ test('admitted equip and strike change target and weapon once, survive source re
  const restored=replayWildsWorld([],checkpointWildsWorld(after));assert.equal(restored.creations!.target.instance.head,after.creations!.target.instance.head);
  assert.ok(compileWorldCreationSource(restored.creations!.target));assert.equal(Object.keys(projectWildsCreationPersistence(restored).creations).length,2);
 });
+test('returning gear uses its original placement and retains wear through cold replay',()=>{
+ const service=fixture();
+ execute(service,equip(service));
+ execute(service,damage(service));
+ const held=service.snapshot().creations!.weapon.instance;
+ const request={world:service.snapshot(),actorId:actor,position,spaceId:held.spaceId,heading:0,kaiUPulse:40,operationId:'hand:return',intent:'unequip' as const};
+ assert.equal(prepareCreationHandAction({...request,position:{...position,x:position.x+4}}),null);
+ const action=prepareCreationHandAction(request);
+ assert.ok(action);
+ const {projection}=execute(service,action);
+ const returned=projection.creations!.weapon.instance;
+ assert.deepEqual(returned.pose,held.pose);
+ const before=held.nodeStates.part,after=returned.nodeStates.part;
+ assert.ok(before.kind==='equipment'&&after.kind==='equipment');
+ assert.equal(after.durability,before.durability);
+ assert.equal(after.equippedBy,null);
+ assert.equal(execute(service,action).events.length,0);
+ const reopened=replayWildsWorld([],checkpointWildsWorld(projection));
+ assert.equal(reopened.creations!.weapon.instance.head,returned.head);
+ assert.equal(reopened.creations!.target.instance.nodeStates.part.condition,96);
+});
 test('the post owner-action guard admits no-card equip and strike only after the final gameplay fence',async()=>{
  const service=fixture(),order:string[]=[],events:string[]=[];
  const queue=createWildsWorldEdgeAdmissionQueue({initialProjection:service.snapshot(),persist:async()=>{order.push('persist');},onAdmitted:(_world,_entry,admitted)=>{events.push(...admitted.map(event=>event.kind));}});

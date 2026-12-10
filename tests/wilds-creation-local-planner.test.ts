@@ -280,6 +280,24 @@ test('unsupported prompts explain the available grammar and preserve the selecte
   }
 });
 
+test('an unfamiliar natural-language design can reach qualified generation and keeps its local explanation if unavailable', async (t) => {
+  const previousFlag = process.env.RECEIZ_CREATION_REMOTE_ENHANCEMENT;
+  process.env.RECEIZ_CREATION_REMOTE_ENHANCEMENT = 'true';
+  const fetcher = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  const actor = { actorId: 'owner', accessToken: 'fixture-generation-token' };
+  try {
+    const raw = request({ message: 'Build a timber moon-shaped lookout' });
+    const result = await planWildsCreation(raw, actor, new AbortController().signal);
+    assert.equal(fetcher.mock.callCount(), 1);
+    assert.equal(result.status, 'blocked');
+    if (result.status === 'blocked') assert.match(result.reason, /draft is saved/);
+    await planWildsCreation(request({ message: 'Build a teleport portal' }), actor, new AbortController().signal);
+    assert.equal(fetcher.mock.callCount(), 1, 'unsupported physical behavior never becomes an approximate draft');
+  } finally {
+    if (previousFlag === undefined) delete process.env.RECEIZ_CREATION_REMOTE_ENHANCEMENT; else process.env.RECEIZ_CREATION_REMOTE_ENHANCEMENT = previousFlag;
+  }
+});
+
 test('explicit graphs are parsed faithfully and unknown mechanics are refused', async () => {
   const definition = creationDefinitionFixture(), input = request({ message: JSON.stringify(definition) });
   const result = await propose(input); assert.equal(result.status, 'proposed');
@@ -312,4 +330,22 @@ test('leading decimal dimensions and material-only edits are never silently rein
   assert.equal(edited.status, 'proposed');
   if (edited.status !== 'proposed' || !('patch' in edited.proposal)) throw Error('Expected material patch');
   assert.equal(applyCreationPatch(selected, edited.proposal.patch).nodes[0].material, 'stone');
+});
+
+test('furniture dimensions describe the assembled object and keep the top on its supports', async () => {
+  const input = request({ message: 'Build a timber table 2.4 m wide, 1.1 m high and .8 m deep with a .12 m thick top' });
+  const result = await propose(input);
+  if (result.status !== 'proposed' || !('definition' in result.proposal)) throw Error('Expected table');
+  const definition = result.proposal.definition;
+  const top = definition.nodes.find(node => node.id === 'table')!;
+  assert.equal(top.shape.height, .12);
+  assert.equal(top.pose.position.y + top.shape.height, 1.1);
+  for (const leg of definition.nodes.filter(node => node.id !== top.id)) assert.equal(leg.shape.height, top.pose.position.y);
+  const compiled = compileCreation(definition, input.context);
+  if (compiled.status !== 'ready') throw Error(JSON.stringify(compiled.blockers));
+  const bounds = compiled.plan.chunks.map(chunk => chunk.bounds);
+  for (const [axis, expected] of [['x', 2.4], ['y', 1.1], ['z', .8]] as const) {
+    const size = Math.max(...bounds.map(b => b.max[axis])) - Math.min(...bounds.map(b => b.min[axis]));
+    assert.ok(Math.abs(size - expected) < .001, `${axis} size was ${size}`);
+  }
 });

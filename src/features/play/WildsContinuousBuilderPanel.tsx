@@ -3,10 +3,10 @@ import { useEffect, useState } from "react";
 import { useWildsFloatingPanel } from "./use-wilds-floating-panel";
 import { WildsConstructionPieceCatalog, WILDS_BUILD_PIECE_GROUPS as groups } from "./WildsConstructionPieceCatalog";
 import { WildsExplainedAction } from "./WildsExplainedAction";
-import { Check, GripHorizontal, Lock, Unlock } from "lucide-react";
+import { Check, GripHorizontal, Lock, Unlock, X } from "lucide-react";
 import { Icons } from "@/components/icons";
 import type { useWildsContinuousBuilder } from "./use-wilds-continuous-builder";
-import { wildsConstructionCue, wildsConstructionLabel } from "./wilds-continuous-builder";
+import { wildsConstructionLabel } from "./wilds-continuous-builder";
 import { cumulativeWildsConstructionMaterials, wildsConstructionRecipe } from "./wilds-construction-recipes";
 import type { WildsConstructionKind } from "./wilds-world-construction";
 
@@ -23,6 +23,7 @@ export function WildsContinuousBuilderPanel({ builder, materials, onOpenCatalogu
   useEffect(()=>{if(builder.selected)setMinimized(false);},[builder.selected]);
   const cost = cumulativeWildsConstructionMaterials(wildsConstructionRecipe(builder.kind), "finished");
   const next = builder.progress?.stages.find(stage => !stage.complete);
+  const placing = !builder.inspecting && !builder.adjusting && !builder.selected;
   if (minimized) return <button className="wilds-builder-restore" type="button" aria-label="Restore build panel" onClick={() => setMinimized(false)}><Icons.construction size={18} /><span>Build<small>{wildsConstructionLabel(builder.selected?.kind ?? builder.kind)}</small></span></button>;
   return <aside ref={floating.ref} style={floating.style} className={`wilds-continuous-builder${expanded ? " is-expanded" : " is-compact"}`} aria-label="Build with pieces">
     <header><button className="wilds-panel-drag-handle" type="button" aria-label="Move build panel" title="Drag to move; arrow keys to reposition; Home to reset" {...floating.handle}><GripHorizontal size={18}/></button><span><small>Living Construction</small><select aria-label="Choose building piece" value={builder.selected ? "" : builder.kind} onChange={event => { builder.selectKind(event.target.value as WildsConstructionKind); setExpanded(false); }}><option value="" disabled>{builder.selected ? `${wildsConstructionLabel(builder.selected.kind)} · selected` : "Choose a piece"}</option>{groups.map(group => <optgroup key={group.label} label={group.label}>{group.kinds.map(kind => <option key={kind} value={kind}>{wildsConstructionLabel(kind)}</option>)}</optgroup>)}</select></span><button className="wilds-builder-tray-toggle" type="button" aria-expanded={expanded} aria-label={expanded ? "Compact build tray" : "Expand build tray"} onClick={() => setExpanded(value => !value)}>{expanded ? "Less" : "More"}</button><button aria-label="Minimize build panel" type="button" onClick={() => setMinimized(true)}>−</button><button aria-label="Close piece builder" onClick={builder.close} type="button"><Icons.close size={18} /></button></header>
@@ -31,7 +32,14 @@ export function WildsContinuousBuilderPanel({ builder, materials, onOpenCatalogu
       <span><Icons.timber size={15} /><b>{materials.timber}</b><small>Timber</small></span>
       <span><Icons.quarry size={15} /><b>{materials.stone}</b><small>Stone</small></span>
     </div>
-    <div className="wilds-builder-catalog-link">{onOpenCatalogue && <button type="button" onClick={onOpenCatalogue}>Blueprints, tools & storage</button>}<small>{builder.inspecting ? "Tap a piece to inspect it. It stays locked." : "Tap clear ground to place. Tap a layout to add materials and build."}</small></div>
+    {placing && <section className="wilds-builder-placement" aria-label="Piece placement">
+      {!builder.hasPlacementPoint ? <p role="status">Tap the ground to preview your piece.</p> : <div className="wilds-builder-placement-actions">
+        <WildsExplainedAction className="wilds-builder-confirm" label={`Place ${wildsConstructionLabel(builder.kind).toLowerCase()} plan`} pending={builder.busy} blocker={builder.placeBlocker} onAction={builder.place} />
+        <button type="button" disabled={builder.busy} aria-label="Clear placement preview" title="Clear placement preview" onClick={builder.undoPreview}><X size={18} aria-hidden="true" /></button>
+      </div>}
+      <p className="wilds-builder-cost">Full build · {cost.hay} hay · {cost.timber} timber · {cost.stone} stone</p>
+    </section>}
+    <div className="wilds-builder-catalog-link">{onOpenCatalogue && <button type="button" onClick={onOpenCatalogue}>Blueprints, tools & storage</button>}</div>
     {!builder.adjusting && <button type="button" aria-pressed={builder.inspecting} onClick={builder.inspecting ? () => builder.selectKind(builder.kind) : builder.editPieces}>{builder.inspecting ? "Back to building" : "Edit placed pieces"}</button>}
     {builder.toggleSnap && <button type="button" aria-pressed={builder.snapEnabled} disabled={Boolean(builder.busy)} onClick={builder.toggleSnap}>
       {builder.snapEnabled ? "Snap to structure · on" : "Free placement · grid"}
@@ -72,13 +80,7 @@ export function WildsContinuousBuilderPanel({ builder, materials, onOpenCatalogu
         <div className="wilds-builder-actions"><WildsExplainedAction label="Add what I carry" pending={Boolean(builder.busy)} blocker={builder.depositBlocker} onAction={builder.addCarried} /><WildsExplainedAction label={`Build ${next.stage}`} pending={Boolean(builder.busy)} blocker={builder.workBlocker} onAction={builder.work} /></div>
         <p>You do the work yourself. No companion or workbench is required.</p>
       </> : <p>Finished. Choose another piece above to keep building.</p>}
-    </section> : builder.inspecting ? <p role="status">Tap a layout to add materials and build, or choose it below. Nothing moves until you unlock it.</p> : <section className="wilds-builder-placement" aria-label="Piece placement">
-      <strong className="wilds-builder-piece-name">{wildsConstructionLabel(builder.kind)}</strong>
-      <p>{builder.preview ? builder.preview.valid ? builder.canPlace ? "This piece fits. Tap the world to place, or use Place below." : "Move closer to place this piece (within 6 metres)." : builder.preview.cues.map(wildsConstructionCue).join(" ") : "Choose a piece and tap to place. Placed pieces lock automatically; select one and unlock to adjust."}</p>
-      <p className="wilds-builder-cost">Full build: {cost.hay} hay · {cost.timber} timber · {cost.stone} stone</p>
-
-      {builder.preview && <WildsExplainedAction className="wilds-builder-confirm" label={`Place ${wildsConstructionLabel(builder.kind).toLowerCase()} plan`} pending={Boolean(builder.busy)} blocker={builder.placeBlocker} onAction={builder.place} />}
-    </section>}
+    </section> : builder.inspecting ? <p role="status">Tap a placed piece to add materials, build, or adjust it.</p> : null}
     {!builder.adjusting && builder.nearbyPieces.length > 0 && <details className="wilds-builder-palette"><summary>Continue nearby builds ({builder.nearbyPieces.length})</summary><section><div>{builder.nearbyPieces.map((piece, index) => <button type="button" key={piece.componentId} onClick={() => builder.selectComponent(piece.componentId)}>{wildsConstructionLabel(piece.kind)} {index + 1}</button>)}</div></section></details>}
     <details hidden={builder.adjusting} open={!builder.selected} className="wilds-builder-palette"><summary>Choose building pieces</summary>
       <WildsConstructionPieceCatalog selected={builder.selected ? undefined : builder.kind} onSelect={kind => { builder.selectKind(kind); setExpanded(false); }} />

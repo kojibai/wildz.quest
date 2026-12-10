@@ -34,6 +34,7 @@ export type WildsNourishmentEnvironmentProps = Readonly<{
   qualityTier?: WildsQualityTier;
   harvestedSources?: WildsWorldProjection['harvestedSources'];
   siteRuntime?: WildsSiteRuntimeProjection;
+  compactScenery?: boolean;
   selectedAnimalId?: string | null;
   hunt?: WildsAnimalHuntPresentation | null;
   reducedMotion?: boolean;
@@ -128,6 +129,9 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       fruitMaterial:new THREE.MeshStandardMaterial({color:'#ffffff',map:fruit,roughness:.48}), textures:[coat,fruit,leaf]
     };
   },[quality]);
+  const compactPlantBody = useMemo(() => props.compactScenery ? new THREE.SphereGeometry(1, 7, 4) : null, [props.compactScenery]);
+  const renderedPlantBody = useRef(compactPlantBody);
+  useEffect(() => () => compactPlantBody?.dispose(), [compactPlantBody]);
   const renderedResources=useRef(resources);
   useEffect(()=>()=>{Object.values(resources.geometries).forEach(g=>g.dispose());resources.animalMaterial.dispose();resources.plantMaterial.dispose();resources.fruitMaterial.dispose();resources.textures.forEach(t=>t.dispose());},[resources]);
   const write=(collection:Record<Shape,Batch>, shape:Shape, p:{x:number;y:number;z:number}, scale:[number,number,number], tone:string, pick:Pick, rotation:[number,number,number]=[0,0,0])=>{
@@ -300,6 +304,11 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     }
     latest.current=props;
     const resourcesChanged=renderedResources.current!==resources;
+    if (renderedPlantBody.current !== compactPlantBody) {
+      renderedPlantBody.current = compactPlantBody;
+      renderedPlants.current = null;
+      plants.current.body.tones = [];
+    }
     const originChanged=Math.abs(sceneOrigin.current.x-props.origin.x)>128
       ||Math.abs(sceneOrigin.current.y-props.origin.y)>128||Math.abs(sceneOrigin.current.z-props.origin.z)>128;
     if(originChanged){sceneOrigin.current={...props.origin};sceneGroup.current?.position.set(0,0,0);renderedPlants.current=null;}
@@ -360,7 +369,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   return <group ref={sceneGroup} name="wilds-nourishment-landscape"
     userData={sceneData}
     position={[sceneOrigin.current.x-props.origin.x,sceneOrigin.current.y-props.origin.y,sceneOrigin.current.z-props.origin.z]}>
-    {SHAPES.map(shape=><instancedMesh key={`plant-${shape}`} name={`nourishment-plants-${shape}`} ref={mesh=>{plants.current[shape].mesh=mesh;}} args={[resources.geometries[shape],shape==='apple'?resources.fruitMaterial:resources.plantMaterial,CAPACITY]} raycast={shape==='apple'?fruitRaycast:undefined} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={event=>activate(event,plants.current,shape)} />)}
+    {SHAPES.map(shape=><instancedMesh key={`plant-${shape}`} name={`nourishment-plants-${shape}`} ref={mesh=>{plants.current[shape].mesh=mesh;}} args={[shape==='body'&&compactPlantBody?compactPlantBody:resources.geometries[shape],shape==='apple'?resources.fruitMaterial:resources.plantMaterial,CAPACITY]} raycast={shape==='apple'?fruitRaycast:undefined} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={event=>activate(event,plants.current,shape)} />)}
     {ANIMAL_SHAPES.map(shape=><instancedMesh key={`animal-${shape}`} name={`landscape-fauna-${shape}`} ref={mesh=>{animals.current[shape].mesh=mesh;mesh?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);}} args={[resources.geometries[shape],resources.animalMaterial,CAPACITY]} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={event=>activate(event,animals.current,shape)} />)}
     <mesh ref={selectionRing} name="selected-landscape-animal" visible={false} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><torusGeometry args={[1,.027,6,28]} /><meshBasicMaterial color="#dfebae" transparent opacity={.72} depthWrite={false} /></mesh>
     {props.hunt?<WildsAnimalHuntEffect hunt={props.hunt} origin={sceneOrigin} reducedMotion={props.reducedMotion??false} siteRuntime={props.siteRuntime}/>:null}

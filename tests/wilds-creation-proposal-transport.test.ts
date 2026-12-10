@@ -52,6 +52,14 @@ test('canceled HTTP proposals cannot turn into a late local fallback',async()=>{
  assert.equal((await pending).status,'unavailable');
 });
 
+test('the chat can propose a build while its generation endpoint is unreachable', async () => {
+ const input=request(),evidence={cards:[card],cardAdmissions:{},lots:[],allowLocalOnUnavailable:true},signal=new AbortController().signal;
+ const result=await runCreationProposal(input,evidence,signal,async()=>{throw TypeError('offline');});
+ assert.deepEqual(result,{status:'proposed',proposal:proposeLocalCreation(input,signal)});
+ const blocked={status:'blocked',reason:'Current creature ownership could not be verified.'};
+ assert.deepEqual(await runCreationProposal(input,evidence,signal,async()=>Response.json(blocked,{status:403})),blocked);
+});
+
 test('proposal worker cancellation rejects pending work and never admits its stale reply',async()=>{
  let sent:unknown,terminated=0;
  const port:CreationProposalWorkerPort={onmessage:null,onerror:null,postMessage(value){sent=value;},terminate(){terminated++;}};

@@ -17464,6 +17464,7 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wilds-builder-resources b, .wilds-builder-needed b { font-variant-numeric: tabular-nums; }
 .wilds-builder-resources small { grid-column: 1 / -1; text-align: center; color: #9db5a9; font-size: 10px; }
 .wilds-builder-placement, .wilds-builder-inspector { display: grid; gap: 9px; }
+.wilds-builder-placement-actions { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: start; gap: 6px; }
 .wilds-continuous-builder p { margin: 0; color: #bacbc2; font-size: 11px; line-height: 1.5; }
 .wilds-builder-transforms { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .wilds-builder-transforms > span { font-size: 10px; font-variant-numeric: tabular-nums; }
@@ -17960,15 +17961,15 @@ body:has(.wilds-stage.is-creation-placement) .wildz-pwa-notice { visibility: hid
 .wildz-construction-home .wildz-construction-counts { gap:2px; }
 .wildz-construction-home .wildz-construction-counts b { display:flex; justify-content:center; min-height:17px; padding:0 1px; gap:3px; border:0; background:transparent; }
 .wildz-player-action-pad { display: grid; grid-template-columns: repeat(2,44px); gap: 4px 6px; width: 112px; padding: 8px; justify-self: end; border: 1px solid #8ed8bd55; border-radius: 32px 32px 26px 26px; background: linear-gradient(155deg,#1b3739e8,#0a1c23f2); box-shadow: inset 0 1px #ffffff12,0 7px 20px #0005; pointer-events: auto; touch-action: none; }
-.wildz-player-action-pad > button { position: relative; display: grid; place-items: center; width:44px; height:44px; min-height:44px; padding:0; border:1px solid #a2e7ce40; border-radius:50%; color:#d6f7e9; background:linear-gradient(145deg,#2f5754,#162e34); box-shadow:inset 0 1px #ffffff1f,0 2px 3px #0007; touch-action:none; -webkit-tap-highlight-color:transparent; }
+.wildz-player-action-pad > button, .wildz-player-equipment-row > button { position: relative; display: grid; place-items: center; width:44px; height:44px; min-height:44px; padding:0; border:1px solid #a2e7ce40; border-radius:50%; color:#d6f7e9; background:linear-gradient(145deg,#2f5754,#162e34); box-shadow:inset 0 1px #ffffff1f,0 2px 3px #0007; touch-action:none; -webkit-tap-highlight-color:transparent; }
 .wildz-player-action-pad > .wildz-player-jump { grid-column:1/-1; justify-self:center; color:#f7dfad; border-color:#dfc18155; }
 .wildz-player-action-pad.has-stance > .wildz-player-jump { grid-column:auto; }
 .wildz-player-action-pad > .wildz-player-crouch { color:#afdbc6; }
 .wildz-player-action-pad > .wildz-player-crouch[aria-pressed="true"] { color:#e0fff0; background:#285d4d; border-color:#a4eed0; }
 .wildz-player-action-pad .wildz-player-hand > small { position:absolute; bottom:3px; right:8px; font-size:7px; font-weight:800; line-height:1; color:#a6cabb; }
-.wildz-player-action-pad > button:active { transform:translateY(1px); background:#376d5e; box-shadow:inset 0 2px 4px #0006; }
-.wildz-player-action-pad > button:focus-visible { outline:2px solid #b7f2d5;outline-offset:3px; }
-.wildz-player-action-pad > button:disabled { opacity:.45; }
+.wildz-player-action-pad > button:active, .wildz-player-equipment-row > button:active { transform:translateY(1px); background:#376d5e; box-shadow:inset 0 2px 4px #0006; }
+.wildz-player-action-pad > button:focus-visible, .wildz-player-equipment-row > button:focus-visible { outline:2px solid #b7f2d5;outline-offset:3px; }
+.wildz-player-action-pad > button:disabled, .wildz-player-equipment-row > button:disabled { opacity:.45; }
 
 .wilds-sleep-cue {
   display: flex;
@@ -17989,7 +17990,9 @@ body:has(.wilds-stage.is-creation-placement) .wildz-pwa-notice { visibility: hid
   24%, 56% { opacity: .82; }
   100% { opacity: .22; transform: translateY(-9px); }
 }
-.wildz-player-equipment-readout { grid-column:1/-1; max-width:96px; text-align:center; color:#d3e9cb; font-size:9px; line-height:1.25; overflow-wrap:anywhere; pointer-events:none; }
+.wildz-player-equipment-readout { min-width:0; text-align:center; color:#d3e9cb; font-size:9px; line-height:1.25; overflow-wrap:anywhere; pointer-events:none; }
+.wildz-player-equipment-row { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 0; }
+.wildz-player-action-pad .wildz-player-equipment-row > button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 12px; }
 .wildz-equipment-reticle { position:fixed; left:50%; top:50%; width:20px; height:20px; transform:translate(-50%,-50%); border:1px solid #e1f4dba6; border-radius:50%; pointer-events:none; box-shadow:0 0 2px #071c14; }
 .wildz-equipment-reticle::before,.wildz-equipment-reticle::after { content:""; position:absolute; background:#e8f6df; box-shadow:0 0 2px #071c14; }
 .wildz-equipment-reticle::before { width:2px; height:8px; left:8px; top:5px; }

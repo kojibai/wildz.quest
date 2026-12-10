@@ -62,7 +62,7 @@ function Controls({data}:{data:ReturnType<typeof fixture>}){
  const gear:WildsEquipmentControls|undefined=equipmentNode?.kind==='equipment'&&equipmentProfile?{id:equipment!.instance.instanceId,mode:equipmentProfile.mode==='bow'?'bow':equipmentProfile.mode==='rifle'?'rifle':equipmentProfile.kind==='tool'?'tool':'melee',hand,label:equipmentProfile.label??'Legacy weapon',durability:equipmentNode.durability,capacity:equipmentNode.capacity}:undefined;
  const action=async(side:WildsPlayerHand,intent:WildsPlayerHandIntent)=>{
   if(intent==='cancel'){clearWildsEquipmentControlState(controls.current);return;}if(intent==='release-aim'){controls.current.aiming=false;return;}if(intent==='aim'){controls.current.aiming=true;return;}if(intent==='draw'){controls.current.drawingAt=performance.now();return;}if(intent==='shoot')controls.current.drawingAt=null;
-  if(!beginWildsHandAction(hands.current,side,intent,performance.now()))return;hands.current[side]!.heading=0;
+  if(!beginWildsHandAction(hands.current,side,intent==='unequip'?'grab':intent,performance.now())&&intent!=='unequip')return;hands.current[side]!.heading=0;
   if(intent==='strike'&&equipment?.hand!==side){setStatus(`${side} punch · no admitted weapon damage`);return;}
   const kaiUPulse=Math.max(observeWildsKaiUPulse(),(data.service.snapshot().cursor?.uPulse??0)+1),command=prepareCreationHandAction({world:data.service.snapshot(),actorId:owner,position,spaceId,heading:0,kaiUPulse,operationId:`fixture:hand:${crypto.randomUUID()}`,intent,...(intent==='shoot'?{aim:{direction:{x:0,y:0,z:-1}}}:{})});
   if(!command){setStatus(`${side} ${intent} · no qualified target`);return;}

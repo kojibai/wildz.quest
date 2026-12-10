@@ -35,7 +35,7 @@ export function reduceCreationConversation(state:CreationConversationState,event
  if(event.type==='request')return {...state,requestId:event.requestId,status:'planning',plan:null,quote:null,reason:null,history:[...state.history,{role:'user',text:state.draft}].slice(-40) as CreationConversationState['history']};
  if(event.type==='proposal'){if(event.requestId!==state.requestId||state.status!=='planning'||event.definition.creatorId!==(state.instance?state.definition?.creatorId:state.ownerId))return state;return {...state,definition:event.definition,targetDefinition:null,targetQuote:null,history:[...state.history,{role:'assistant',text:event.reply}].slice(-40) as CreationConversationState['history']};}
  if(event.type==='compiled'){if(event.requestId!==state.requestId||event.plan.definitionDigest!==state.definition?.digest)return state;return {...state,quote:{definitionDigest:event.plan.definitionDigest,requiredResources:event.plan.requiredResources,requiredWork:event.plan.requiredWork},plan:event.plan,placement:event.plan.pose,status:'preview',draft:'',minimized:event.minimize?true:state.minimized};}
- if(event.type==='blocked'){if(event.requestId&&event.requestId!==state.requestId)return state;return {...state,status:'blocked',minimized:false,reason:creationPlacementMessage(event.reason)};}
+ if(event.type==='blocked'){if(event.requestId&&event.requestId!==state.requestId)return state;return {...state,status:'blocked',reason:creationPlacementMessage(event.reason)};}
  if(event.type==='commit')return state.plan?{...state,status:'committing',reason:null}:state;
  return state;
 }

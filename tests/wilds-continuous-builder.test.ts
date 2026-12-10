@@ -1,7 +1,7 @@
 import { resolveWildsGroundMovement } from "../src/features/play/wilds-grounded-movement";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { initialWildsWorldProjection, checkpointWildsWorld } from "../src/features/play/wilds-world-state";
+import { initialWildsWorldProjection, checkpointWildsWorld, hasHeldWildsConstructionMaterials } from "../src/features/play/wilds-world-state";
 import { WildsWorldService } from "../src/features/play/wilds-world-service";
 import { previewWildsContinuousBuild, selectWildsConstructionDeposit } from "../src/features/play/wilds-continuous-builder";
 import { projectWildsConstructionObstacles } from "../src/features/play/wilds-construction-physics";
@@ -9,6 +9,9 @@ import { projectWildsStructureSupports, wildsStructureSupportAt } from "../src/f
 import { createWildsMaterialContribution, createWildsWorkContribution, projectWildsConstructionProgress } from "../src/features/play/wilds-construction-component";
 import { canonicalPortableCardJson, sha256PortableBasis } from "../src/features/play/portable-card";
 import type { WildsMaterialLotV1 } from "../src/features/play/wilds-steward-construction";
+import { useWildsContinuousBuilder } from "../src/features/play/use-wilds-continuous-builder";
+import type { useWildsWorld } from "../src/features/play/use-wilds-world";
+import { mountPanelComponent } from "./support/panel-component-harness";
 
 const actorId = "owner";
 const authority = { actorId, canonical: true, occurredAt: "2026-09-07T12:00:00.000Z", pulse: "2026-09-07T12:00:00.000Z", uPulse: 10 };
@@ -32,6 +35,23 @@ function finish(kind: "foundation" | "stair" | "floor") {
   return { ...f, world: { ...f.world, constructionMaterialContributions: Object.fromEntries(materials.map(m => [m.contributionId, m])), constructionWorkContributions: { [work.contributionId]: work } }, materials, work };
 }
 
+test("local construction routes only exact, unencumbered held materials to baseline admission", () => {
+  const own = lot(1, "stone"), id = own.lotId;
+  const world = { ...initialWildsWorldProjection(), materialLots: { [id]: own } };
+  const deposit = { type: "construction.component.deposit" as const, lotIds: [id] };
+  const construct = { type: "creation.construct" as const, resources: [{ id, head: own.head }] };
+  const qualifies = (patch: Partial<typeof world> = {}, command: typeof deposit | typeof construct = deposit, lockedMemberIds = new Set<string>(), actor = actorId) =>
+    hasHeldWildsConstructionMaterials({ world: { ...world, ...patch }, actorId: actor, command, lockedMemberIds });
+  assert.equal(qualifies(), true);
+  assert.equal(qualifies({}, construct), true);
+  assert.equal(qualifies({}, { ...construct, resources: [{ id, head: `sha256:${"f".repeat(64)}` }] }), false);
+  assert.equal(qualifies({}, deposit, new Set([id])), false);
+  assert.equal(qualifies({}, deposit, new Set(), "another-explorer"), false);
+  assert.equal(qualifies({ reservedMaterialLots: { [id]: "build:reserved" } }), false);
+  assert.equal(qualifies({ materialLots: { [id]: { ...own, quality: 2 } } }), false);
+  assert.equal(qualifies({ materialLots: {} }), false);
+});
+
 test("zero-material preview is disposable and confirmation persists an admitted plan", () => {
   const world = initialWildsWorldProjection();
   const before = checkpointWildsWorld(world);
@@ -43,6 +63,38 @@ test("zero-material preview is disposable and confirmation persists an admitted 
   assert.equal(projectWildsConstructionObstacles(f.world).length, 0);
   assert.equal(projectWildsStructureSupports(f.world).length, 0);
   assert.deepEqual(new WildsWorldService({ checkpoint: checkpointWildsWorld(f.world) }).snapshot(), f.world);
+});
+
+test("ground taps and rotation stay in preview until the player confirms one exact plan", async () => {
+  const service = new WildsWorldService();
+  let builder!: ReturnType<typeof useWildsContinuousBuilder>;
+  const panel = mountPanelComponent(() => {
+    const world = {
+      snapshot: service.snapshot(),
+      createConstructionProject: async (name, region) => service.execute({type:"construction.project.create",name,region,commandId:"preview:project"},authority).projection,
+      placeConstructionComponent: async (projectId, placement, request, actorPosition) => service.execute({type:"construction.component.place",projectId,placement,request,actorPosition,commandId:"preview:confirm"},authority).projection
+    } satisfies Pick<ReturnType<typeof useWildsWorld>, "snapshot" | "createConstructionProject" | "placeConstructionComponent">;
+    builder = useWildsContinuousBuilder({ world: world as ReturnType<typeof useWildsWorld>, owner: actorId, player: request.pointer, lots: [], feedback() {} });
+    return null;
+  });
+  const render = () => { panel.render(null); return builder; };
+  render().begin();
+  render().point({ x: request.pointer.x, z: request.pointer.z, surfaceWorldY: request.pointer.y });
+  const preview = render();
+  assert.ok(preview.preview?.valid, preview.placeBlocker ?? undefined);
+  assert.equal(service.snapshot().revision, 0);
+  preview.rotate();
+  const rotated = render();
+  assert.equal(rotated.preview?.transform.rotationQuarterTurns, 1);
+  assert.equal(service.snapshot().revision, 0);
+  rotated.place(); rotated.place();
+  await new Promise(resolve => setImmediate(resolve));
+  const placed = render();
+  assert.equal(placed.selected?.transform.rotationQuarterTurns, 1);
+  assert.equal(Object.keys(service.snapshot().constructionComponents).length, 1);
+  const reopened = new WildsWorldService({ checkpoint: structuredClone(checkpointWildsWorld(service.snapshot())) }).snapshot();
+  assert.equal(reopened.constructionComponents[placed.selected!.componentId].head, placed.selected!.head);
+  panel.unmount();
 });
 test("completed construction projects matching physical solids and walkable support", () => {
   const f = finish("foundation");

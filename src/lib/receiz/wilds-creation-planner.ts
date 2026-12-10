@@ -1,7 +1,7 @@
 import { createReceizClient } from '@receiz/sdk';
 import { normalizeCreatureTwinReply } from '../../features/play/creature-consciousness';
 import { CREATION_BEHAVIORS, CREATION_MATERIALS } from '../../features/play/creation/registry';
-import { planCreation, type CreationPlannerPort, type CreationPlannerRequest, type CreationPlannerResult } from '../../features/play/creation/planner';
+import { CreationPlannerBlockedError, planCreation, type CreationPlannerPort, type CreationPlannerProposal, type CreationPlannerRequest, type CreationPlannerResult } from '../../features/play/creation/planner';
 import { applyCreationPatch } from '../../features/play/creation/patch';
 import { initializeCreationComponents } from '../../features/play/creation/components';
 import { LocalCreationPlannerError, proposeLocalCreation } from './wilds-local-creation-planner';
@@ -18,11 +18,19 @@ function createQualifiedReceizCreationPlanner(actor:{actorId:string;accessToken?
    'Definition: {schema:"wildz.creation-definition.v1",grammarVersion:1,seed:string,creatorId:string,nodes:[],assets:[]}. Omit digest. Nodes: {id,parentId:null or prior node id,pose:{position:{x,y,z},yaw},shape:{kind,width,height,depth,thickness?,doorway?:{width,height},piece?,points?},material,attachments:[],supports:[],behaviors:[]}. Use positive finite dimensions. Positions are local base positions in meters. Shapes: box, vertical elliptical cylinder, ellipsoid (rounded volume), shell with real doorway, arch, horizontal sweep, rectangular extrusion, catalog using existing architectural pieces. Put inhabitable space in shells with an open doorway. Curved cylinders and ellipsoids have conservative bounding-box colliders; keep player paths clear of those bounds. Use these for rounded handles, vessels, cushions and natural silhouettes. No arbitrary scripts.',
    'Model real construction: human-scale clearances, readable doorway, habitable interior, protective roof, and properly supported parts. When a home or shelter is requested, include a physically separate usable bed node (bed behavior v1) and a habitat behavior on its room; keep the doorway and circulation path clear. Beds require at least 0.7m by 1.9m footprint and height 0.1m to 1m. Compose a mattress and pillow only from selected finite resources. Tools and weapons must be composed from a recognizable grip and working part with their real registered behavior, not a decorative box. Use supporting beams, trim and material changes where resources permit; no floating ornaments or fake mechanics. Material textures are provided by the renderer.',
    'Patches: {baseDigest,operations:[{op:"add",node},{op:"update",id,changes},{op:"remove",id}]}. Resolve "it" only to selected. Keep stable node IDs. At most 128 nodes/operations per response; large projects grow via patches. Unsupported mechanics must be explained, not replaced by decorative lookalikes.',
+   'Keep the requested shape, dimensions, materials and function. For a request that cannot be represented by registered parts and behaviors, return {requestId,blockedReason} and explain the limitation without substituting another object.',
    JSON.stringify({requestId:request.requestId,creatorId:request.selected?.creatorId||actor.actorId,message:request.message,selected:request.selected,techniques:request.workers.flatMap(w=>w.techniques),resourceCeiling:request.context.budget,materials:CREATION_MATERIALS,behaviors:CREATION_BEHAVIORS}),
   ].join('\n');
   const response=await client.world.message(WILDZ_RECEIZ_APPLICATION_ID,{action:'message',message,visitorKey:`creation:${actor.actorId}`,threadKey:`creation:${request.context.spaceId}:${request.selected?.seed||request.requestId}`,allowBrowserVoiceFallback:false,clientContext:{mode:'structured-creation-proposal',physical:false,writes:0},clientUserMessageId:request.requestId,clientOperationId:request.requestId,quoteExpiresAt:new Date(Date.now()+9*60000).toISOString()});
   if(signal.aborted||response.ok!==true)throw Error('creation_generation_unavailable');
-  return normalizeCreatureTwinReply(response.reply);
+  const reply=normalizeCreatureTwinReply(response.reply);
+  let refusal: {requestId?:string;blockedReason?:string}|null;
+  try {
+   refusal=JSON.parse(reply.replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''));
+  }catch{return reply;}
+  if(refusal?.requestId===request.requestId&&typeof refusal.blockedReason==='string'&&refusal.blockedReason.trim())
+   throw new CreationPlannerBlockedError(refusal.blockedReason.trim());
+  return reply;
  }};
 }
 
@@ -32,8 +40,12 @@ function createQualifiedReceizCreationPlanner(actor:{actorId:string;accessToken?
 export function createReceizCreationPlanner(actor:{actorId:string;accessToken?:string}):CreationPlannerPort {
  return {async propose(request,signal){
   if(actor.actorId!==request.actorId)throw new LocalCreationPlannerError('Creation owner changed. Your draft is saved.');
-  const local=proposeLocalCreation(request,signal);
-  if(!actor.accessToken||process.env.RECEIZ_CREATION_REMOTE_ENHANCEMENT!=='true')return local;
+  const generated=Boolean(actor.accessToken&&process.env.RECEIZ_CREATION_REMOTE_ENHANCEMENT==='true');
+  if(!generated||/^(?:```(?:json)?\s*)?\{/i.test(request.message.trimStart()))return proposeLocalCreation(request,signal);
+  let local:CreationPlannerProposal|null=null,localError:LocalCreationPlannerError|null=null;
+  try { local=proposeLocalCreation(request,signal); }
+  catch(error){if(!(error instanceof LocalCreationPlannerError)||!error.allowGeneratedProposal)throw error;localError=error;}
+  const fallback=()=>{if(local)return local;throw localError;};
   const remoteAbort=new AbortController(),cancel=()=>remoteAbort.abort();
   signal.addEventListener('abort',cancel,{once:true});
   const timer=setTimeout(cancel,4000);
@@ -42,7 +54,7 @@ export function createReceizCreationPlanner(actor:{actorId:string;accessToken?:s
    if(remote.status==='proposed'){
     const definition='definition'in remote.proposal?remote.proposal.definition:request.selected?applyCreationPatch(request.selected,remote.proposal.patch):null;
     if(definition){
-     if(request.selected&&(definition.seed!==request.selected.seed||request.selected.nodes.some(n=>!definition.nodes.some(next=>next.id===n.id))))return local;
+     if(request.selected&&(definition.seed!==request.selected.seed||request.selected.nodes.some(n=>!definition.nodes.some(next=>next.id===n.id))))return fallback();
      initializeCreationComponents(definition,0);
      return remote.proposal;
     }
@@ -50,7 +62,7 @@ export function createReceizCreationPlanner(actor:{actorId:string;accessToken?:s
   }catch{ /* A qualified remote enhancement is optional; the deterministic proposal remains usable. */ }
   finally{clearTimeout(timer);signal.removeEventListener('abort',cancel);}
   if(signal.aborted)throw Error('creation_generation_cancelled');
-  return local;
+  return fallback();
  }};
 }
 

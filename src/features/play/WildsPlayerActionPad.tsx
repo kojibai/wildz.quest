@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Crosshair, Target, Hammer } from 'lucide-react';
+import { Crosshair, Target, Hammer, Undo2 } from 'lucide-react';
 import {wildsEquipmentHandLabel,type WildsEquipmentControls} from './wilds-equipment-controls';
 import {wildsPlayerActionKey} from "./player-action-key";
 
 export type WildsPlayerHand = "left" | "right";
-export type WildsPlayerHandIntent = "strike" | "grab" | "aim" | "release-aim" | "draw" | "shoot" | "use" | "cancel";
+export type WildsPlayerHandIntent = "strike" | "grab" | "aim" | "release-aim" | "draw" | "shoot" | "use" | "unequip" | "cancel";
 
 function HandIcon({side}: {side: WildsPlayerHand}) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={side === "left" ? {transform: "scaleX(-1)"} : undefined}>
@@ -61,6 +61,19 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
     else {if(repeatFire.current!==null)clearInterval(repeatFire.current);repeatFire.current=null;if(equipment?.mode==='bow')onHandAction?.(hand,'shoot');}
     return true;
   };
+  const finishPointer = (pointerId: number, cancelled: boolean) => {
+    const hand = presses.current.left?.pointerId === pointerId ? 'left'
+      : presses.current.right?.pointerId === pointerId ? 'right' : null;
+    if (!hand) return;
+    if (cancelled || !enabled) { stop(); return; }
+    const press = presses.current[hand]!;
+    presses.current[hand] = null;
+    if (releaseGear(hand, `pointer:${pointerId}`)) return;
+    const holding = performance.now() - press.startedAt >= 350;
+    onHandAction?.(hand, holding ? 'grab' : equipment?.mode === 'tool' && equipment.hand === hand ? 'use' : 'strike');
+  };
+  const pointerFinish = useRef(finishPointer);
+  pointerFinish.current = finishPointer;
   useEffect(() => {
     stop();
     return stop;
@@ -68,8 +81,24 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
   }, [enabled, cancelSignal,equipment?.mode,equipment?.hand,equipment?.id]);
   useEffect(() => {
     const cancel = () => stop();
+    const release = (event: PointerEvent) => pointerFinish.current(event.pointerId, false);
+    const cancelPointer = (event: PointerEvent) => pointerFinish.current(event.pointerId, true);
+    const recoverMouse = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' && event.buttons === 0) cancelPointer(event);
+    };
     window.addEventListener("blur", cancel); document.addEventListener("visibilitychange", cancel);
-    return () => {stop();window.removeEventListener("blur", cancel); document.removeEventListener("visibilitychange", cancel);};
+    // These listeners also cover releases when capture is refused or an overlay consumes the event.
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('pointercancel', cancelPointer, true);
+    document.addEventListener('pointermove', recoverMouse, true);
+    return () => {
+      stop();
+      window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', cancel);
+      document.removeEventListener('pointerup', release, true);
+      document.removeEventListener('pointercancel', cancelPointer, true);
+      document.removeEventListener('pointermove', recoverMouse, true);
+    };
   }, []);
   const keyboard = useRef<{ down: (event: KeyboardEvent) => void; up: (event: KeyboardEvent) => void }>(null);
   keyboard.current = {
@@ -110,19 +139,17 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
         try {event.currentTarget.setPointerCapture(event.pointerId);} catch { /* Release still binds the same pointer. */ }
         pressGear(hand,`pointer:${event.pointerId}`);
       }}
-      onPointerUp={event => {
-        const press = presses.current[hand];
-        if (!enabled || !press || press.pointerId !== event.pointerId) return;
-        presses.current[hand] = null;
-        if(releaseGear(hand,`pointer:${event.pointerId}`))return;
-        onHandAction?.(hand, performance.now() - press.startedAt >= 350 ? "grab" : equipment?.mode==='tool'&&equipment.hand===hand?'use':"strike");
-      }}
-      onPointerCancel={event => { if (presses.current[hand]?.pointerId === event.pointerId) stop(); }}
-      onLostPointerCapture={event => { if (presses.current[hand]?.pointerId === event.pointerId) stop(); }}
+      onPointerUp={event => finishPointer(event.pointerId, false)}
+      onPointerCancel={event => finishPointer(event.pointerId, true)}
+      onLostPointerCapture={event => finishPointer(event.pointerId, true)}
       onBlur={stop}
       onKeyDown={()=>{pointerClick.current[hand]=false;}}
       onClick={event => {if(pointerClick.current[hand]){pointerClick.current[hand]=false;return;}if(enabled&&event.detail===0){if(ranged){onHandAction?.(hand,hand==='left'?'aim':'shoot');if(hand==='left')onHandAction?.(hand,'release-aim');}else onHandAction?.(hand,event.shiftKey?'grab':equipment?.mode==='tool'&&equipment.hand===hand?'use':'strike');}}}
       type="button">{ranged?hand==='left'?<Crosshair size={22}/>:<Target size={22}/>:equipment?.mode==='tool'&&equipment.hand===hand?<Hammer size={22}/>:<HandIcon side={hand}/>}<small aria-hidden="true">{hand === "left" ? "L" : "R"}</small></button>)}
-    {equipment?<span className="wildz-player-equipment-readout" role="status">{equipment.label} · {equipment.durability}/{equipment.capacity}</span>:null}
+    {equipment ? <div className="wildz-player-equipment-row">
+      <span className="wildz-player-equipment-readout" role="status">{equipment.label} · {equipment.durability}/{equipment.capacity}</span>
+      <button type="button" aria-label="Put gear back" title="Return gear to where you picked it up" disabled={!enabled || !onHandAction}
+        onClick={() => { stop(); onHandAction?.(equipment.hand, 'unequip'); }}><Undo2 size={16} aria-hidden="true" /></button>
+    </div> : null}
   </div>;
 }

@@ -21,7 +21,7 @@ import type {WildzMarketServiceV128} from '../market/wildz-market-service-v128';
 
 /** Exercises the production canvas, input, rest and overlay path without a live identity. */
 export default function PlayerGameplayBrowserFixture() {
-  const [fixture, setFixture] = useState<(ReturnType<typeof createPlacementFixture> & { battle: boolean; shore: boolean; shelter: "inside" | "outside" | null }) | null>(null);
+  const [fixture, setFixture] = useState<(ReturnType<typeof createPlacementFixture> & { battle: boolean; building: boolean; shore: boolean; shelter: "inside" | "outside" | null }) | null>(null);
   const [fixtureError, setFixtureError] = useState("");
   const [sleeping, setSleeping] = useState(false);
   const [movementMode, setMovementMode] = useState<"walk" | "run">("walk");
@@ -32,15 +32,17 @@ export default function PlayerGameplayBrowserFixture() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const quarry = params.get("companion") === "quarry";
+    const building = params.get("route") === "building";
     const shelter: "inside" | "outside" | null = params.get("route") === "shelter" ? params.has("inside") ? "inside" : "outside" : null;
     const current = createPlacementFixture(shelter
       ? {ownerId: "player_shelter_fixture", storageKey: "wildz:test-fixture:player-shelter:v3",
         anchor: { x: 5000, y: sampleWildsBuildGround(5000, 5000).elevation, z: 5000 }}
       : quarry
       ? {ownerId: "player_quarry_fixture", storageKey: "wildz:test-fixture:quarry:v1", formId: "titanseal-1"}
+      : building ? {ownerId: "player_building_fixture", storageKey: "wildz:test-fixture:player-building:v1", buildingMaterials: true}
       : {ownerId: "player_gameplay_fixture", storageKey: "wildz:test-fixture:player-gameplay:v1"});
     let cancelled = false;
-    const ready = { ...current, battle: params.get("encounter") === "battle", shore: params.get("route") === "shore", shelter };
+    const ready = { ...current, battle: params.get("encounter") === "battle", building, shore: params.get("route") === "shore", shelter };
     if (!shelter) setFixture(ready);
     else void (async () => {
       if (!await current.controller.restore()) {
@@ -99,7 +101,7 @@ export default function PlayerGameplayBrowserFixture() {
         ...(fixture.shelter ? { head: Object.values(fixture.queue.current().creations ?? {})[0]?.instance.head, floor: (observed ?? initial).siteSpace.position.y } : {})})}</output>
     </nav>
     {marketOpen&&localIdentity?<div style={{position:'fixed',inset:40,zIndex:1900,overflow:'auto'}}><WildzMarketSheet service={marketService} connected /></div>:null}
-    <div className="wildz-app"><PlayCampaign key={`${sleeping}:${movementMode}`} enabled networkEnabled={false} creationController={fixture.controller}
+    <div className="wildz-app"><PlayCampaign key={`${sleeping}:${movementMode}`} enabled networkEnabled={false} creationController={fixture.building ? undefined : fixture.controller}
       ownerReceizId={fixture.owner} initialState={initial} initialWorld={{projection: fixture.queue.current(), mode: "kai_live"}}
       initialPlayerContinuity={continuity}
       character={generateWildzCharacter({identityRef: fixture.owner, kaiPulse: "1", gender: "female", version: 1})}
