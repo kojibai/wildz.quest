@@ -963,8 +963,14 @@ it("keeps a cold audio context off Atlas gestures without consuming the next gam
   assert.match(trigger, /className="wildz-minimap"/);
   assert.match(map, /className=\{`wilds-world-map/);
   assert.match(hook, /event\.target\.closest\("\.wildz-minimap, \.wilds-world-map"\)\) return;/);
-  assert.match(hook, /if \(runtimeRef\.current\?\.isPrepared\(\)\) \{\s*void unlockAudio\(\);/);
-  assert.match(hook, /window\.addEventListener\("pointerdown", unlock\);/);
+  const warmup = hook.slice(hook.indexOf("const prepare ="), hook.indexOf("const notePointer"));
+  assert.match(warmup, /runtimeRef\.current\?\.prepare\(\)/);
+  assert.doesNotMatch(warmup, /unlockAudio\(\)/);
+  const gesture = hook.slice(hook.indexOf("const unlock ="), hook.indexOf('window.addEventListener("pointerdown", notePointer'));
+  assert.match(gesture, /void unlockAudio\(\);/);
+  assert.doesNotMatch(gesture, /\bprepare\(\)|hasBeenActive/);
+  assert.match(hook, /window\.addEventListener\("pointerup", unlock, true\);/);
+  assert.match(hook, /window\.addEventListener\("keydown", unlock, true\);/);
 });
 
 it("Atlas Build opens on the held view and keeps detailed placement terrain bounded", async () => {

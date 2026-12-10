@@ -126,12 +126,11 @@ export function useWildsPresentation({
     if (!enabled || audioReady || audioSettings.muted) return;
     let cancelled = false;
     let cancelPreparation: (() => void) | undefined;
-    let needsUnlock = false;
     const stagePointers = new Set<number>();
     const canPrepare = () => !cancelled && !document.hidden && stagePointers.size === 0
-      && (needsUnlock || !audioInputScope.current.gameplayVisible);
+      && !audioInputScope.current.gameplayVisible;
     const prepare = () => {
-      if (!canPrepare() || cancelPreparation || (runtimeRef.current?.isPrepared() && !needsUnlock)) return;
+      if (!canPrepare() || cancelPreparation || runtimeRef.current?.isPrepared()) return;
       const run = () => {
         cancelPreparation = undefined;
         if (!canPrepare()) return;
@@ -145,7 +144,6 @@ export function useWildsPresentation({
         }
         try {
           runtimeRef.current?.prepare();
-          if (needsUnlock && navigator.userActivation?.hasBeenActive) void unlockAudio();
         } catch { /* The next gesture can retry audio preparation. */ }
       };
       if (typeof window.requestIdleCallback === "function") {
@@ -173,23 +171,19 @@ export function useWildsPresentation({
       if (!event.isTrusted || !(event.target instanceof Element)) return;
       if (event.target.closest(".wildz-minimap, .wilds-world-map")) return;
       if (!event.target.closest(".wilds-stage") && !(event instanceof KeyboardEvent && audioInputScope.current.prepareAudio)) return;
-      if (event instanceof PointerEvent && (event.type === "pointerdown") !== (event.pointerType === "mouse")) return;
+      // Keep context construction off the opening frame of a mouse drag.
+      // Touch release and key presses can unlock directly even if warmup never ran.
+      if (event instanceof PointerEvent && (event.button !== 0
+        || (event.type === "pointerdown" && (event.pointerType !== "mouse" || !runtimeRef.current?.isPrepared())))) return;
       if (event instanceof KeyboardEvent && (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.key === "Escape")) return;
-      if (runtimeRef.current?.isPrepared()) {
-        void unlockAudio();
-      } else {
-        // Constructing the hardware context can block a cold device. Give the
-        // gesture its paint first and keep listening for an activating gesture.
-        needsUnlock = true;
-        prepare();
-      }
+      void unlockAudio();
     };
     window.addEventListener("pointerdown", notePointer, true);
     window.addEventListener("pointerup", releasePointer, true);
     window.addEventListener("pointercancel", releasePointer, true);
     window.addEventListener("pointerdown", unlock);
-    window.addEventListener("pointerup", unlock);
-    window.addEventListener("keydown", unlock);
+    window.addEventListener("pointerup", unlock, true);
+    window.addEventListener("keydown", unlock, true);
     window.addEventListener("blur", resetPointers);
     document.addEventListener("visibilitychange", resetPointers);
     return () => {
@@ -199,8 +193,8 @@ export function useWildsPresentation({
       window.removeEventListener("pointerup", releasePointer, true);
       window.removeEventListener("pointercancel", releasePointer, true);
       window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("pointerup", unlock);
-      window.removeEventListener("keydown", unlock);
+      window.removeEventListener("pointerup", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
       window.removeEventListener("blur", resetPointers);
       document.removeEventListener("visibilitychange", resetPointers);
     };
