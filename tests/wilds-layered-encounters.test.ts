@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   hotspotsForRegion,
+  nearbyHiddenHotspots,
   searchHiddenHotspots,
   wildsHotspotProjectionDiagnostics,
   type HiddenHotspot
@@ -20,13 +21,27 @@ import { WILDS_WATERLINE_ELEVATION } from "../src/features/play/wilds-terrain-re
 import { applyWildsInput, initialPlayState } from "../src/features/play/game-state";
 import { projectWildsCreatureLocomotionFrame } from "../src/features/play/WildsCreatureActor";
 import { isWildsClimbingForm } from "../src/features/play/wilds-creature-habitat";
-import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition, wildsMountainSurfaceAt } from "../src/features/play/wilds-discovery-sites";
+import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoveryMountainSurfaceAt, wildsDiscoverySiteDiagnostics, wildsDiscoverySiteRegionForPosition, wildsMountainSurfaceAt } from "../src/features/play/wilds-discovery-sites";
 import { creatureForm } from "../src/features/play/creature-catalog";
 import { encounterFromSearch } from "../src/features/play/encounter-state";
 import { projectWildsInteractionSurfacePoint } from "../src/features/play/wilds-surface-interaction";
 import { prepareWildsSiteRuntime } from "../src/features/play/wilds-site-runtime";
 
 describe("deterministic layered Wilds encounters", () => {
+  it("projects cold nearby encounters without building collision neighborhoods or their indexes", () => {
+    const before = wildsDiscoverySiteDiagnostics();
+    const nearby = nearbyHiddenHotspots({ x: 5028, z: 4971 });
+    const after = wildsDiscoverySiteDiagnostics();
+    assert.ok(nearby.length > 0);
+    assert.equal(after.physicalNeighborhoodsBuilt, before.physicalNeighborhoodsBuilt);
+    assert.equal(after.surfaceIndexesBuilt, before.surfaceIndexesBuilt);
+    for (const hotspot of nearby) {
+      const region = wildsDiscoverySiteRegionForPosition(hotspot.position);
+      const physical = admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z);
+      assert.deepEqual(wildsDiscoveryMountainSurfaceAt(hotspot.x, hotspot.z), wildsMountainSurfaceAt(physical, hotspot.x, hotspot.z));
+    }
+  });
+
   it("preserves the exact clicked mountain skin for the visible search pulse", () => {
     let mountainPoint: { x: number; z: number; worldY: number } | null = null;
     let runtime: ReturnType<typeof prepareWildsSiteRuntime> | null = null;

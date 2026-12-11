@@ -6,7 +6,7 @@ import {
   type WildsLayeredEncounterProjection
 } from "./wilds-layered-encounters";
 import { sampleWildsTerrain, type WildsTerrainSurface } from "./wilds-terrain-authority";
-import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition, wildsMountainSurfaceAt } from "./wilds-discovery-sites";
+import { wildsDiscoveryMountainSurfaceAt } from "./wilds-discovery-sites";
 
 export const ENCOUNTER_REGION_SIZE = 24;
 const HOTSPOTS_PER_REGION = 6;
@@ -93,7 +93,6 @@ function candidatePriority(candidate: HotspotCandidate) {
 
 function buildRegionProjection(regionX: number, regionZ: number): readonly HiddenHotspot[] {
   const cellSize = ENCOUNTER_REGION_SIZE / CANDIDATE_GRID_SIZE;
-  const physicalByRegion = new Map<string, ReturnType<typeof admitWildsDiscoveryPhysicalNeighborhood>>();
   const sampled = Array.from({ length: CANDIDATES_PER_REGION }, (_, index) => {
     const column = index % CANDIDATE_GRID_SIZE;
     const row = Math.floor(index / CANDIDATE_GRID_SIZE);
@@ -102,15 +101,8 @@ function buildRegionProjection(regionX: number, regionZ: number): readonly Hidde
       z: regionZ * ENCOUNTER_REGION_SIZE + row * cellSize + cellSize * (0.32 + seededUnit(regionZ, regionX, index * 2 + 2) * 0.36)
     });
     const admittedPosition = Object.freeze({ x: Math.round(position.x * 1_000_000) / 1_000_000, z: Math.round(position.z * 1_000_000) / 1_000_000 });
-    const siteRegion = wildsDiscoverySiteRegionForPosition(admittedPosition);
-    const siteKey = `${siteRegion.x}:${siteRegion.z}`;
-    let physical = physicalByRegion.get(siteKey);
-    if (!physical) {
-      physical = admitWildsDiscoveryPhysicalNeighborhood(siteRegion.x, siteRegion.z);
-      physicalByRegion.set(siteKey, physical);
-    }
     const terrain = sampleWildsTerrain(admittedPosition.x, admittedPosition.z);
-    const mountain = isWater(terrain.surface) ? null : wildsMountainSurfaceAt(physical, admittedPosition.x, admittedPosition.z);
+    const mountain = isWater(terrain.surface) ? null : wildsDiscoveryMountainSurfaceAt(admittedPosition.x, admittedPosition.z);
     terrainSamples += 1;
     return { index, position: admittedPosition, surface: terrain.surface, ...(mountain ? { mountainWorldY: mountain.worldY } : {}) };
   });

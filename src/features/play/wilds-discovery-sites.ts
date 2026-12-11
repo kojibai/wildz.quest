@@ -540,6 +540,90 @@ function interiorSpaceId(siteKey: string) {
   return `wildz.space.v1:${siteKey}:interior`;
 }
 
+// Keep ridge bounds cheap to query. The sampled field is shared by encounter
+// placement and the full physical neighborhood once either actually needs it.
+type MountainRidge = {
+  side: number;
+  radius: number;
+  halfX: number;
+  halfZ: number;
+  centerX: number;
+  centerZ: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  field?: WildsMountainField;
+};
+const mountainRidgesBySite = new WeakMap<WildsDiscoverySiteProjection, readonly MountainRidge[]>();
+
+function mountainRidgesForSite(site: WildsDiscoverySiteProjection): readonly MountainRidge[] {
+  if (!site.mountain) return EMPTY_INDEX_VALUES;
+  const cached = mountainRidgesBySite.get(site);
+  if (cached) return cached;
+  const radius = site.mountain.scaleClass === "massif" ? 46 : site.mountain.scaleClass === "mountain" ? 28 : 14;
+  const halfX = radius * .82;
+  const halfZ = radius * .82;
+  const centerZ = site.entrance.z - (site.slot === 1 ? halfZ : 0);
+  const ridges = (site.slot === 1 ? [1] : [-1, 1]).map(side => {
+    const centerX = site.slot === 1 ? site.entrance.x : site.entrance.x + side * radius * .78;
+    const minX = quantize(centerX) - quantize(halfX);
+    const minZ = quantize(centerZ) - quantize(halfZ);
+    return { side, radius, halfX, halfZ, centerX, centerZ, minX, minZ,
+      maxX: minX + quantize(halfX) * 2, maxZ: minZ + quantize(halfZ) * 2 };
+  });
+  mountainRidgesBySite.set(site, ridges);
+  return ridges;
+}
+
+function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRidge): WildsMountainField {
+  if (ridge.field) return ridge.field;
+  const mountain = site.mountain!;
+  const { side, halfX, halfZ, centerX, centerZ } = ridge;
+  const columns = 11;
+  const rows = 11;
+  const height = mountain.summitY - site.entrance.y;
+  const passWidth = mountain.scaleClass === "massif" ? 16 : mountain.scaleClass === "mountain" ? 10 : 5;
+  const nodes: WildsMountainFieldNode[] = [];
+  for (let row = 0; row < rows; row += 1) {
+    const zAmount = row / (rows - 1);
+    const z = quantize(centerZ - halfZ + zAmount * halfZ * 2);
+    for (let column = 0; column < columns; column += 1) {
+      const xAmount = column / (columns - 1);
+      const x = quantize(centerX - halfX + xAmount * halfX * 2);
+      const terrain = sampleWildsTerrain(x, z);
+      terrainSamples += 1;
+      const normalizedX = (x - centerX) / halfX;
+      const normalizedZ = (z - centerZ) / halfZ;
+      const radial = Math.hypot(normalizedX, normalizedZ);
+      const edge = Math.max(0, 1 - radial);
+      const rounded = edge * edge * (3 - 2 * edge);
+      const passAmount = Math.min(1, Math.abs(x - site.entrance.x) / passWidth);
+      const valley = site.slot === 1 ? 1 : passAmount * passAmount * (3 - 2 * passAmount);
+      const shoulder = .9 + hashUnit(site.regionX, site.regionZ, site.slot, 401 + row * columns + column + (side < 0 ? 0 : 997)) * .1;
+      const fernveil = site.crossing && side === 1 ? Math.min(1, Math.max(0,
+        Math.hypot(x - site.entrance.x - 5, z - site.entrance.z + 2) / 22 - .65) / .5) : 1;
+      const profile = rounded * valley * shoulder * fernveil;
+      const topY = terrain.elevation + height * profile;
+      nodes.push(Object.freeze({ x, z, baseY: quantize(terrain.elevation), topY: quantize(topY) }));
+    }
+  }
+  const minimumBase = Math.min(...nodes.map((node) => node.baseY)) - .25;
+  const maximumTop = Math.max(...nodes.map((node) => node.topY));
+  const field = Object.freeze({
+    id: `mountain-field:${site.key}:${side < 0 ? "west" : "east"}`,
+    siteKey: site.key,
+    spaceId: outerSpaceId(),
+    center: freezePoint(centerX, (minimumBase + maximumTop) / 2, centerZ),
+    halfExtents: freezePoint(halfX, (maximumTop - minimumBase) / 2, halfZ),
+    columns,
+    rows,
+    nodes: Object.freeze(nodes)
+  });
+  ridge.field = field;
+  return field;
+}
+
 function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTraversal: boolean): WildsDiscoveryPhysicalNeighborhood {
   const admitted = admitWildsDiscoveryNeighborhood(regionX, regionZ);
   const sites = includeTraversal || !admitted.some(site => site.crossing) ? admitted : Object.freeze(admitted.map(site =>
@@ -591,63 +675,17 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
       halfExtents: freezePoint(5, 2.5, 5)
     }));
 
-    if (site.mountain) {
-      const height = site.mountain.summitY - site.entrance.y;
-      const radius = site.mountain.scaleClass === "massif" ? 46 : site.mountain.scaleClass === "mountain" ? 28 : 14;
-      for (const side of (site.slot === 1 ? [1] : [-1, 1])) {
-        const columns = 11;
-        const rows = 11;
-        const halfX = radius * .82;
-        const halfZ = radius * .82;
-        const centerX = site.slot === 1 ? site.entrance.x : site.entrance.x + side * radius * .78;
-        const centerZ = site.entrance.z - (site.slot === 1 ? halfZ : 0);
-        const passWidth = site.mountain.scaleClass === "massif" ? 16 : site.mountain.scaleClass === "mountain" ? 10 : 5;
-        const nodes: WildsMountainFieldNode[] = [];
-        for (let row = 0; row < rows; row += 1) {
-          const zAmount = row / (rows - 1);
-          const z = quantize(centerZ - halfZ + zAmount * halfZ * 2);
-          for (let column = 0; column < columns; column += 1) {
-            const xAmount = column / (columns - 1);
-            const x = quantize(centerX - halfX + xAmount * halfX * 2);
-            const terrain = sampleWildsTerrain(x, z);
-            terrainSamples += 1;
-            const normalizedX = (x - centerX) / halfX;
-            const normalizedZ = (z - centerZ) / halfZ;
-            const radial = Math.hypot(normalizedX, normalizedZ);
-            const edge = Math.max(0, 1 - radial);
-            const rounded = edge * edge * (3 - 2 * edge);
-            const passAmount = Math.min(1, Math.abs(x - site.entrance.x) / passWidth);
-            const valley = site.slot === 1 ? 1 : passAmount * passAmount * (3 - 2 * passAmount);
-            const shoulder = .9 + hashUnit(site.regionX, site.regionZ, site.slot, 401 + row * columns + column + (side < 0 ? 0 : 997)) * .1;
-            const fernveil = crossing && side === 1 ? Math.min(1, Math.max(0,
-              Math.hypot(x - site.entrance.x - 5, z - site.entrance.z + 2) / 22 - .65) / .5) : 1;
-            const profile = rounded * valley * shoulder * fernveil;
-            const topY = terrain.elevation + height * profile;
-            nodes.push(Object.freeze({ x, z, baseY: quantize(terrain.elevation), topY: quantize(topY) }));
-          }
-        }
-        const minimumBase = Math.min(...nodes.map((node) => node.baseY)) - .25;
-        const maximumTop = Math.max(...nodes.map((node) => node.topY));
-        const field = Object.freeze({
-          id: `mountain-field:${site.key}:${side < 0 ? "west" : "east"}`,
-          siteKey: site.key,
-          spaceId: outerId,
-          center: freezePoint(centerX, (minimumBase + maximumTop) / 2, centerZ),
-          halfExtents: freezePoint(halfX, (maximumTop - minimumBase) / 2, halfZ),
-          columns,
-          rows,
-          nodes: Object.freeze(nodes)
-        });
-        mountainFields.push(field);
-        solids.push(Object.freeze({
-          id: `solid:${site.key}:ridge-${side < 0 ? "west" : "east"}`,
-          siteKey: site.key,
-          spaceId: outerId,
-          center: field.center,
-          halfExtents: freezePoint(radius * .28, field.halfExtents.y, radius * .58),
-          kind: "mountain-envelope" as const
-        }));
-      }
+    for (const ridge of mountainRidgesForSite(site)) {
+      const field = readMountainField(site, ridge);
+      mountainFields.push(field);
+      solids.push(Object.freeze({
+        id: `solid:${site.key}:ridge-${ridge.side < 0 ? "west" : "east"}`,
+        siteKey: site.key,
+        spaceId: outerId,
+        center: field.center,
+        halfExtents: freezePoint(ridge.radius * .28, field.halfExtents.y, ridge.radius * .58),
+        kind: "mountain-envelope" as const
+      }));
     }
 
     if (crossing) {
@@ -851,7 +889,18 @@ function readPhysicalNeighborhood(regionX: number, regionZ: number, cache: typeo
   return projection;
 }
 
-export function wildsMountainSurfaceAt(physical: WildsDiscoveryPhysicalNeighborhood, x: number, z: number) {
+export function wildsDiscoveryMountainSurfaceAt(x: number, z: number) {
+  const region = wildsDiscoverySiteRegionForPosition({ x, z });
+  const fields: WildsMountainField[] = [];
+  for (const site of admitWildsDiscoveryNeighborhood(region.x, region.z)) {
+    for (const ridge of mountainRidgesForSite(site)) {
+      if (x >= ridge.minX && x <= ridge.maxX && z >= ridge.minZ && z <= ridge.maxZ) fields.push(readMountainField(site, ridge));
+    }
+  }
+  return wildsMountainSurfaceAt({ mountainFields: fields }, x, z);
+}
+
+export function wildsMountainSurfaceAt(physical: Pick<WildsDiscoveryPhysicalNeighborhood, "mountainFields">, x: number, z: number) {
   let selected: Readonly<{ fieldId: string; siteKey: string; worldY: number; rise: number }> | null = null;
   for (const field of physical.mountainFields) {
     const worldY = wildsMountainFieldValue(field, x, z, "topY");
