@@ -50,6 +50,13 @@ export function useWildsResourceGameplayCapture(input:{enabled:boolean;automatic
       if(entry.actorId!==live.current.gameplayOwnerId)return;
       const pulse=entry.command.kai?.uPulse;if(!Number.isSafeInteger(pulse))return;
       record({kind:'world',command:entry.command,kaiUPulse:pulse!,...(entry.card?{card:entry.card}:{}),...(groveMandate?{groveMandate}:{})});
+      // The authoritative world command is already durable in the local outbox
+      // before this callback. Keep its exact activity capture queued, but do not
+      // make ordinary harvesting wait for the secondary history transaction.
+      // Construction still waits below because its clearance capture is part of
+      // the admitted build flow; explicit wallet/source flushes also await this
+      // queue before material custody can advance.
+      if(entry.command.type!=='creation.construct'&&entry.command.type!=='creation.evolve')return;
       const binding={ownerHandle:live.current.ownerHandle,gameplayOwnerId:live.current.gameplayOwnerId},scope=live.current.captureScope;
       return persistence.current.then(()=>{
         if(!error.current&&active.current&&live.current.enabled&&live.current.automatic!==false&&binding.ownerHandle===live.current.ownerHandle&&binding.gameplayOwnerId===live.current.gameplayOwnerId&&scope===live.current.captureScope)return live.current.onConstructionCaptured?.(entry);

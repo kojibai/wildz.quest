@@ -2,6 +2,8 @@ import type { WildsWorldWork } from "./wilds-world-work";
 import { projectWildsWorldOutboxCooperatively, prepareAndPersistWildsWorldOutboxEntry, prepareQualifiedWildsWorldOutboxEntry, prepareWildsWorldOutboxEntry, persistWildsWorldCommandDurably, readExactWildsWorldOutboxEntry, readWildsWorldOutbox as readOutbox, acknowledgeWildsWorldCommand as acknowledgeOutbox, restoreWildsWorldEdgeSource as restoreOutbox } from "./wilds-world-outbox";
 import type { WildsWorldOutboxEntry } from "./wilds-world-outbox";
 import type { WildsWorldProjection } from "./wilds-world-state";
+import type { WildsConstructionTerrainSource, WildsConstructionTerrainPad } from './wilds-construction-terrain';
+import { projectWildsConstructionTerrain } from './wilds-construction-terrain';
 import type { ReceizOfflineProofQueueStorage } from '@receiz/sdk';
 import { prepareReceivedWildsWorldProofs } from "./wilds-received-proof-immutability";
 import { emitWildsPlaytestDuration } from "./wilds-playtest-events";
@@ -53,6 +55,7 @@ export function createWildsWorldWorkerClient(createWorker?: () => WorkPort, opti
     if (work.kind === 'prepare') return prepareQualifiedWildsWorldOutboxEntry(work.base, work.entry, work.anchorId);
     if (work.kind === 'read') return readOutbox(work.actorId, options.storage);
     if (work.kind === 'acknowledge') return acknowledgeOutbox(work.actorId, work.commandId, options.storage);
+    if (work.kind === 'construction-terrain') return projectWildsConstructionTerrain(work.world as WildsWorldProjection);
     return restoreOutbox(work.base, work.actorId, options.storage);
   };
   const onMain = async (work: WorkerWork, uncertain = false) => {
@@ -146,6 +149,8 @@ export const readWildsWorldOutbox = (actorId: string) =>
   client.run({ kind: "read", actorId }) as Promise<WildsWorldOutboxEntry[]>;
 export const restoreWildsWorldEdgeSource = (base: WildsWorldProjection, actorId: string) =>
   client.run({ kind: "restore", base, actorId }) as Promise<WildsWorldProjection>;
+export const projectWildsConstructionTerrainAsync = (world: WildsConstructionTerrainSource) =>
+  client.run({ kind: 'construction-terrain', world }) as Promise<readonly WildsConstructionTerrainPad[]>;
 export const acknowledgeWildsWorldCommand = (actorId: string, commandId: string) =>
   client.run({ kind: "acknowledge", actorId, commandId }) as Promise<WildsWorldOutboxEntry[]>;
 export function acknowledgeWildsWorldPublication(entry: WildsWorldOutboxEntry, publication: { commandId: string; globallyPublished: boolean }) {

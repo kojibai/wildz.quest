@@ -6,6 +6,7 @@ import { initialWildsWorldProjection } from "../src/features/play/wilds-world-st
 import { createWildsConstructionProject, verifyWildsConstructionProject } from "../src/features/play/wilds-construction-project.js";
 import { retainReceivedWildsWorldProofs } from "../src/features/play/wilds-received-proof-immutability.js";
 import { encodeWildsWorldWorkerResult } from "../src/features/play/wilds-world-worker-transfer.js";
+import { performWildsWorldWork } from "../src/features/play/wilds-world-work.js";
 
 test("admitting another action transfers only changed world fields and retains exact immutable proofs", async () => {
   type Port = ReturnType<NonNullable<Parameters<typeof createWildsWorldWorkerClient>[0]>>;
@@ -67,6 +68,29 @@ test("world worker matches out-of-order replies to their requests", async () => 
   assert.deepEqual(await first, ["first"]);
   assert.deepEqual(await second, ["second"]);
   client.close();
+});
+
+test("saved construction terrain is projected through the world worker with the existing source projector", async () => {
+  type Port = ReturnType<NonNullable<Parameters<typeof createWildsWorldWorkerClient>[0]>>;
+  type ReplyEvent = Parameters<NonNullable<Port["onmessage"]>>[0];
+  const world = initialWildsWorldProjection();
+  const expected = await performWildsWorldWork({ kind: "construction-terrain", world });
+  let posted: string | null = null;
+  let worker: Port;
+  worker = { onmessage: null, onerror: null, terminate() {}, postMessage(message) {
+    const request = structuredClone(message);
+    posted = request.work.kind;
+    assert.equal(request.work.kind, 'construction-terrain');
+    void performWildsWorldWork(request.work).then(value => worker.onmessage?.({
+      data: { id: request.id, ok: true, value: structuredClone(value) }
+    } as ReplyEvent));
+  } };
+  const client = createWildsWorldWorkerClient(() => worker);
+  try {
+    const actual = await client.run({ kind: "construction-terrain", world });
+    assert.equal(posted, "construction-terrain");
+    assert.deepEqual(actual, expected);
+  } finally { client.close(); }
 });
 
 test("world worker rejects interrupted writes rather than replaying uncertain mutations", async () => {

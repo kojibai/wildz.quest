@@ -7,6 +7,7 @@ import { enterWildsSiteRuntime, exitWildsSiteRuntime, prepareWildsSiteRuntime, p
 import { createWildsVerticalTraversalState, writeWildsVerticalTraversalStep } from "../src/features/play/wilds-vertical-traversal";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "../src/features/play/wilds-player-body";
 import { wildsSiteHeadroomIsClear } from "../src/features/play/wilds-site-runtime";
+import { wildsTerrainElevation } from "../src/features/play/wilds-terrain-authority";
 
 describe("production Wilds site runtime", () => {
   it("checks low overhangs across spatial cells at the active body height", () => {
@@ -140,12 +141,20 @@ describe("production Wilds site runtime", () => {
     assert.equal(movement.blocked, false);
     assert.equal(movement.floorY, center.topY);
 
-    const outwardX = center.x + Math.sign(center.x - field.center.x || 1) * .5;
-    writeWildsSiteRuntimeMovement(movement, runtime, field.spaceId, center.x, center.topY, center.z, outwardX, center.z, .38, center.topY, false);
+    const beyond = [
+      { x: field.center.x + field.halfExtents.x + 1, z: center.z },
+      { x: field.center.x - field.halfExtents.x - 1, z: center.z },
+      { x: center.x, z: field.center.z + field.halfExtents.z + 1 },
+      { x: center.x, z: field.center.z - field.halfExtents.z - 1 }
+    ].find(point => !runtime.physical.mountainFields.some(candidate => candidate.spaceId === field.spaceId
+      && Math.abs(point.x - candidate.center.x) <= candidate.halfExtents.x
+      && Math.abs(point.z - candidate.center.z) <= candidate.halfExtents.z))!;
+    writeWildsSiteRuntimeMovement(movement, runtime, field.spaceId, center.x, center.topY, center.z, beyond.x, beyond.z, .38, center.topY, false);
     assert.notEqual(movement.x, center.x);
     assert.equal(movement.blocked, false);
+    assert.equal(movement.floorY, wildsTerrainElevation(movement.x, movement.z), "walking beyond the cliff edge descends onto the real terrain floor");
 
-    writeWildsSiteRuntimeMovement(movement, runtime, field.spaceId, center.x, center.baseY, center.z, outwardX, center.z, .38, center.baseY, false);
+    writeWildsSiteRuntimeMovement(movement, runtime, field.spaceId, center.x, center.baseY, center.z, beyond.x, beyond.z, .38, center.baseY, false);
     assert.notEqual(movement.x, center.x);
     assert.equal(movement.blocked, false);
   });

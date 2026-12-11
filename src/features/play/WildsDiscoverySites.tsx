@@ -103,7 +103,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
       const dug = site.key.startsWith("wildz.burrow.site.v1:");
       const visuals = visualsBySite.get(site.key)!;
       return <group key={site.key} name={`discovery-site:${site.key}`} position={[x, site.entrance.y - elevation, z]} userData={{ lod: approach.lod, physical: approach.physical, siteKey: approach.siteKey }}>
-        {site.mountain ? visuals.mountainSurfaces.map((surface) => <MountainSurface color={mountainScaleClass === "massif" ? "#5b6570" : "#687263"} distant={approach.lod === "distant"} key={surface.id} site={site} surface={surface} />) : approach.lod === "distant" ? <mesh name={`discovery-site-beacon:${site.key}`} position={[0, 2.4, 0]}>
+        {site.mountain ? visuals.mountainSurfaces.map((surface) => <MountainSurface distant={approach.lod === "distant"} key={surface.id} site={site} surface={surface} />) : approach.lod === "distant" ? <mesh name={`discovery-site-beacon:${site.key}`} position={[0, 2.4, 0]}>
           <ringGeometry args={[.32, .48, 20]} /><meshBasicMaterial color="#7fe8c4" opacity={.58} side={2} transparent /></mesh> : null}
         {crossing && distance < 118 ? <FernveilCrossing site={site} physical={runtime.physical} material={materials.stone} /> : null}
         {crossing && distance >= 13 && distance <= 72 ? <Html center position={[2.2, 7.45, 1.8]} zIndexRange={[6, 0]} pointerEvents="none">
@@ -159,13 +159,13 @@ const FernveilCrossing = memo(function FernveilCrossing({ site, physical, materi
   return <mesh name="fernveil-falls-limestone" geometry={geometry} material={material} castShadow receiveShadow />;
 });
 
-const MountainSurface = memo(function MountainSurface({ color, distant, site, surface }: {
-  color: string;
+const MountainSurface = memo(function MountainSurface({ distant, site, surface }: {
   distant: boolean;
   site: WildsDiscoverySiteProjection;
   surface: ReturnType<typeof projectWildsDiscoverySiteVisuals>["mountainSurfaces"][number];
 }) {
   const texture = useWildsRockTexture();
+  const material = useMemo(() => new THREE.MeshStandardMaterial({ map: texture, color: surface.rockTone, roughness: .98, side: 2 }), [texture, surface.rockTone]);
   const geometry = useMemo(() => {
     const positions = new Float32Array(surface.positions.length);
     for (let index = 0; index < surface.positions.length; index += 3) {
@@ -182,8 +182,9 @@ const MountainSurface = memo(function MountainSurface({ color, distant, site, su
     return applyWildsRockUV(flat);
   }, [site, surface]);
   useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => material.dispose(), [material]);
   return <mesh castShadow={!distant} geometry={geometry} name={surface.id} receiveShadow>
-    <meshStandardMaterial map={texture} color={color} roughness={.98} side={2} />
+    <primitive attach="material" object={material} />
   </mesh>;
 });
 

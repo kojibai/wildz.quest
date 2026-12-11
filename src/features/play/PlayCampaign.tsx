@@ -31,7 +31,8 @@ import {creationWorldActorHead} from './creation/world-action';
 import {creationWorldSourceHead} from './creation/world-source';
 import {currentCreationEquipment,creationEquipmentProfile} from './creation/equipment';
 import {createWildsEquipmentControlState,clearWildsEquipmentControlState,type WildsEquipmentControls} from './wilds-equipment-controls';
-import {createWildsConstructionTerrainSelector,composeWildsConstructionTerrain,sampleWildsConstructionTerrainAt} from './wilds-construction-terrain';
+import {wildsConstructionTerrainSourceTrigger,composeWildsConstructionTerrain,projectWildsConstructionTerrain,sampleWildsConstructionTerrainAt,type WildsConstructionTerrainPad} from './wilds-construction-terrain';
+import {projectWildsConstructionTerrainAsync} from './wilds-world-work-client';
 import {wildsBuildGroundPoint,sampleWildsBuildGround} from './wilds-build-ground';
 import {creationNodePoses} from './creation/projection';
 import {withWildsWorldCommandKai} from './wilds-world-authority';
@@ -1641,8 +1642,33 @@ export function PlayCampaign({
     () => structures ? projectWildsStructureSupports({ structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions }, state.siteSpace.spaceId) : [],
     [structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions, state.siteSpace.spaceId]
   );
-  const selectConstructionTerrain=useMemo(createWildsConstructionTerrainSelector,[]);
-  const constructionTerrainPads=useMemo(()=>selectConstructionTerrain(livingWorld.snapshot),[selectConstructionTerrain,livingWorld.snapshot]);
+  const [constructionTerrainPads,setConstructionTerrainPads]=useState<readonly WildsConstructionTerrainPad[]>(Object.freeze([]));
+  const constructionTerrainTrigger=useMemo(()=>wildsConstructionTerrainSourceTrigger(livingWorld.snapshot),[livingWorld.snapshot]);
+  const constructionTerrainSourceRef=useRef(livingWorld.snapshot);
+  constructionTerrainSourceRef.current=livingWorld.snapshot;
+  const constructionTerrainPadSignature=useRef('');
+  useEffect(()=>{
+    let current=true;
+    const world=constructionTerrainSourceRef.current;
+    if(!world){constructionTerrainPadSignature.current='';setConstructionTerrainPads(Object.freeze([]));return()=>{current=false;};}
+    void projectWildsConstructionTerrainAsync(world).then(pads=>{
+      if(!current)return;
+      const signature=canonicalPortableCardJson(pads);
+      if(signature===constructionTerrainPadSignature.current)return;
+      constructionTerrainPadSignature.current=signature;
+      setConstructionTerrainPads(pads);
+    }).catch(error=>{
+      if(!current)return;
+      // The worker is an execution location only. If it is unavailable, project
+      // the same admitted source through the existing deterministic projector.
+      try{
+        const pads=projectWildsConstructionTerrain(world);
+        const signature=canonicalPortableCardJson(pads);
+        if(signature!==constructionTerrainPadSignature.current){constructionTerrainPadSignature.current=signature;setConstructionTerrainPads(pads);}
+      }catch{console.error('Wilds construction terrain projection failed',error);}
+    });
+    return()=>{current=false;};
+  },[constructionTerrainTrigger]);
   const siteRegion = wildsDiscoverySiteRegionForPosition(state.player);
   const sitePhysical = useMemo(
     () => composeWildsConstructionTerrain(composeWildsInteriorConstruction(composeWildsBurrowPhysical(appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(siteRegion.x, siteRegion.z)),worldGeometry?.burrows),worldGeometry),constructionTerrainPads),

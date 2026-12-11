@@ -295,9 +295,9 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
   output.x = q(x); output.z = q(z); output.blocked = blocked && x === sx && z === sz; output.blockedByClimb = output.blocked && targetClimbObstruction > .05;
   // Air height is a collision query, never the persistent ground/frame origin.
   // Without an authored surface, keep the caller's terrain floor underneath flight.
-  const floorFallback = !interior && (x !== tx || z !== tz)
+  const floorFallback = !interior && !airborne
     ? wildsTerrainElevation(output.x, output.z)
-    : Number.isFinite(airborneWorldY) ? fallback : targetY;
+    : airborne ? fallback : targetY;
   floorAndCeiling(output, runtime, spaceId, output.x, surface?.center.y ?? targetY, output.z, floorFallback); return output;
 }
 export function writeWildsSiteRuntimeCamera(output: { floorY: number; ceilingY: number; flooded: boolean; waterSurfaceY: number }, runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number) { cameraWrites += 1; floorAndCeiling(output, runtime, spaceId, x, y, z, y); return output; }

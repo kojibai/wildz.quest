@@ -10,6 +10,7 @@ import { defaultContinuityDatabase } from "../src/lib/receiz/wildz-active-identi
 import { readWildsResourceGameplayHistoryV128 } from "../src/lib/receiz/wilds-resource-gameplay-store-v128";
 import { mountPanelComponent } from "./support/panel-component-harness";
 import { createMemoryWildzContinuityDatabase } from "./support/memory-wildz-continuity-database";
+import type { WildsWorldOutboxEntry } from "../src/features/play/wilds-world-outbox";
 
 test("standalone commerce allocates no expedition scheduler and enabling gameplay restores that lifecycle", () => {
   const timers = new Set<number>(), descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -65,5 +66,24 @@ test("standalone capture stops new automatic history while explicit wallet flush
     capture.captureInput(state, afterSecond, second); state = afterSecond as typeof state; render(false); await capture.flush();
     assert.equal((await readWildsResourceGameplayHistoryV128(database, owner, owner)).commands.length, 1,
       "standalone commerce must not append automatic gameplay history");
+  } finally { panel.unmount(); }
+});
+
+test("ordinary material harvest does not wait for its secondary activity-history write", async context => {
+  const database = createMemoryWildzContinuityDatabase();
+  context.mock.method(defaultContinuityDatabase, "transaction", database.transaction.bind(database));
+  const owner = "harvest_latency_keeper.receiz.id", pulse = 100_000_000;
+  let capture!: ReturnType<typeof useWildsResourceGameplayCapture>;
+  type Props = Parameters<typeof useWildsResourceGameplayCapture>[0];
+  const panel = mountPanelComponent((props: Props) => { capture = useWildsResourceGameplayCapture(props); return null; });
+  try {
+    panel.render({ enabled: true, ownerHandle: owner, gameplayOwnerId: owner, state: initialPlayState }); panel.flushEffects();
+    const entry = { schema: "receiz.wilds_world_outbox_entry.v1", actorId: owner, guestId: owner,
+      command: { type: "resource.material.harvest", commandId: "harvest:latency:one", kai: { uPulse: pulse } }, queuedAt: new Date(0).toISOString() } as unknown as WildsWorldOutboxEntry;
+    assert.equal(capture.captureWorld(entry), undefined, "the admitted harvest can settle without waiting on the duplicate history write");
+    await capture.flush();
+    const history = await readWildsResourceGameplayHistoryV128(database, owner, owner);
+    assert.equal(history.commands.length, 1);
+    assert.equal(history.commands[0]?.kind === "world" ? history.commands[0].command.commandId : null, "harvest:latency:one");
   } finally { panel.unmount(); }
 });

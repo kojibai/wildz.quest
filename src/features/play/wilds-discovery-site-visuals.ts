@@ -5,6 +5,7 @@ type SiteWater = WildsDiscoveryPhysicalNeighborhood["waterVolumes"][number];
 export type WildsDiscoveryMountainSurface = Readonly<{
   id: string;
   shape: "terrain-ridge";
+  rockTone: string;
   columns: number;
   rows: number;
   positions: readonly number[];
@@ -24,6 +25,10 @@ export type WildsDiscoveryWaterSurface = Readonly<{
 const q = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
 
 function mountainSurface(field: WildsMountainField): WildsDiscoveryMountainSurface {
+  const seed = Number.parseInt(field.siteKey.slice(-6), 16) >>> 0;
+  const hue = 28 + Math.round(seed / 0xffffff * 190);
+  const saturation = 14 + (seed >>> 7) % 12;
+  const lightness = 30 + (seed >>> 13) % 8;
   const positions: number[] = [];
   const indices: number[] = [];
   for (const node of field.nodes) positions.push(node.x, node.topY, node.z);
@@ -39,6 +44,7 @@ function mountainSurface(field: WildsMountainField): WildsDiscoveryMountainSurfa
   return Object.freeze({
     id: field.id,
     shape: "terrain-ridge" as const,
+    rockTone: `hsl(${hue}, ${saturation}%, ${lightness}%)`,
     columns: field.columns,
     rows: field.rows,
     positions: Object.freeze(positions),

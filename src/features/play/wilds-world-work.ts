@@ -8,6 +8,7 @@ import {
   type WildsWorldOutboxEntry
 } from "./wilds-world-outbox";
 import type { WildsWorldProjection } from "./wilds-world-state";
+import { projectWildsConstructionTerrain, type WildsConstructionTerrainSource } from './wilds-construction-terrain';
 
 export type WildsWorldWork =
   | { kind: "prepare"; base: WildsWorldProjection; entry: WildsWorldOutboxEntry; anchorId?: string | null }
@@ -15,7 +16,8 @@ export type WildsWorldWork =
   | { kind: "read"; actorId: string }
   | { kind: "acknowledge"; actorId: string; commandId: string }
   | { kind: "project"; base: WildsWorldProjection; actorId: string; entries: WildsWorldOutboxEntry[] }
-  | { kind: "restore"; base: WildsWorldProjection; actorId: string };
+  | { kind: "restore"; base: WildsWorldProjection; actorId: string }
+  | { kind: "construction-terrain"; world: WildsConstructionTerrainSource };
 
 export async function performWildsWorldWork(work: WildsWorldWork) {
   switch (work.kind) {
@@ -25,5 +27,6 @@ export async function performWildsWorldWork(work: WildsWorldWork) {
     case "read": return readWildsWorldOutbox(work.actorId);
     case "acknowledge": return acknowledgeWildsWorldCommand(work.actorId, work.commandId);
     case "restore": return restoreWildsWorldEdgeSource(work.base, work.actorId);
+    case "construction-terrain": return projectWildsConstructionTerrain(work.world as WildsWorldProjection);
   }
 }

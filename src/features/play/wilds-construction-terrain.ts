@@ -38,6 +38,44 @@ function footingPads(solids: readonly CreationSolid[], id: string, ownerId: stri
 }
 
 const emptyCollection = Object.freeze({});
+const constructionTerrainIdentities = new WeakMap<object, number>();
+let constructionTerrainIdentitySequence = 0;
+function constructionTerrainIdentity(value: object) {
+  let identity = constructionTerrainIdentities.get(value);
+  if (identity === undefined) { identity = ++constructionTerrainIdentitySequence; constructionTerrainIdentities.set(value, identity); }
+  return identity;
+}
+export type WildsConstructionTerrainSource = Pick<WildsWorldProjection, 'creations' | 'creationEvents' | 'materialLots' | 'materialCustody'
+  | 'applicationSourceCustody' | 'consumedMaterialLots' | 'constructionComponents' | 'constructionMaterialContributions'
+  | 'constructionWorkContributions' | 'buildingClearances'>;
+export function wildsConstructionTerrainSourceIsImmutable(world: WildsConstructionTerrainSource | null | undefined) {
+  return [world?.creations, world?.creationEvents, world?.materialLots, world?.materialCustody, world?.applicationSourceCustody,
+    world?.consumedMaterialLots, world?.constructionComponents, world?.constructionMaterialContributions,
+    world?.constructionWorkContributions, world?.buildingClearances].every(value => deeplyImmutable(value ?? emptyCollection));
+}
+/** Cheap render dependency only; the worker still verifies and projects the
+ * exact admitted source. Frozen source collections share this token across
+ * unrelated world updates; mutable sources include their snapshot identity. */
+export function wildsConstructionTerrainSourceTrigger(world: WildsConstructionTerrainSource | null | undefined) {
+  if (!world) return '';
+  const collections = [world.creations, world.creationEvents, world.materialLots, world.materialCustody, world.applicationSourceCustody,
+    world.consumedMaterialLots, world.constructionComponents, world.constructionMaterialContributions,
+    world.constructionWorkContributions, world.buildingClearances].map(value => value ?? emptyCollection);
+  const ids = collections.map(constructionTerrainIdentity).join(':');
+  return collections.every(Object.isFrozen) ? ids : `${ids}:${constructionTerrainIdentity(world as object)}`;
+}
+export function wildsConstructionTerrainSourceKey(world: WildsConstructionTerrainSource | null | undefined) {
+  const heads = (collection: Readonly<Record<string, { head: string }>>) => Object.entries(collection).map(([id, record]) => [id, record.head]).sort((a, b) => a[0].localeCompare(b[0]));
+  return world ? canonicalPortableCardJson({
+    creations: Object.entries(world.creations ?? {}).filter(([, source]) => creationSupportsTerrain(source)).sort(([a], [b]) => a.localeCompare(b)).map(([id, source]) => [id,
+      source.instance.head, source.commandDigest, source.ruleHead, source.instance.ownerId,
+      source.instance.embeddedResources.map(ref => {
+        const lot = world.materialLots[ref.id];
+        return [ref.id, lot?.head ?? null, lot ? wildsMaterialCustodian(world, lot) : null, world.consumedMaterialLots[ref.id] ?? null];
+      })]),
+    clearances: world.buildingClearances ?? null, components: heads(world.constructionComponents), materials: heads(world.constructionMaterialContributions), work: heads(world.constructionWorkContributions)
+  }) : '';
+}
 /** Cache solely by immutable source/custody collections. Draft project maps do
  * not affect the landscape. Mutable imports always execute the full verifier. */
 export function createWildsConstructionLandscapeCache<T>() {
@@ -118,17 +156,8 @@ function projectWildsConstructionTerrainUncached(world: WildsWorldProjection): W
 export function createWildsConstructionTerrainSelector() {
   let sourceSignature = '', padSignature = '', pads: readonly WildsConstructionTerrainPad[] = Object.freeze([]);
   return (world: WildsWorldProjection | null | undefined) => {
-    const heads = (collection: Readonly<Record<string, { head: string }>>) => Object.entries(collection).map(([id, record]) => [id, record.head]).sort((a, b) => a[0].localeCompare(b[0]));
-    const nextSource = world ? canonicalPortableCardJson({
-      creations: Object.entries(world.creations ?? {}).filter(([, source]) => creationSupportsTerrain(source)).sort(([a], [b]) => a.localeCompare(b)).map(([id, source]) => [id,
-        source.instance.head, source.commandDigest, source.ruleHead, source.instance.ownerId,
-        source.instance.embeddedResources.map(ref => {
-          const lot = world.materialLots[ref.id];
-          return [ref.id, lot?.head ?? null, lot ? wildsMaterialCustodian(world, lot) : null, world.consumedMaterialLots[ref.id] ?? null];
-        })]),
-      clearances: world.buildingClearances ?? null, components: heads(world.constructionComponents), materials: heads(world.constructionMaterialContributions), work: heads(world.constructionWorkContributions)
-    }) : '';
-    const immutable = [world?.creations, world?.creationEvents, world?.materialLots, world?.materialCustody, world?.applicationSourceCustody, world?.consumedMaterialLots, world?.constructionComponents, world?.constructionMaterialContributions, world?.constructionWorkContributions, world?.buildingClearances].every(value => deeplyImmutable(value ?? emptyCollection));
+    const nextSource = wildsConstructionTerrainSourceKey(world);
+    const immutable = wildsConstructionTerrainSourceIsImmutable(world);
     if (immutable && nextSource === sourceSignature) return pads;
     const next = world ? projectWildsConstructionTerrain(world) : [], signature = canonicalPortableCardJson(next);
     sourceSignature = nextSource;

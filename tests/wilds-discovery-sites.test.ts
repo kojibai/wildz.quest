@@ -19,6 +19,7 @@ import {
   wildsSiteSurfaceAt
 } from "../src/features/play/wilds-discovery-sites";
 import { sampleWildsTerrain } from "../src/features/play/wilds-terrain-authority";
+import { projectWildsDiscoverySiteVisuals } from "../src/features/play/wilds-discovery-site-visuals";
 
 describe("persistent deterministic Wilds discovery sites", () => {
   it("bounds site admission to canonical playable regions and clips edge neighborhoods", () => {
@@ -121,6 +122,19 @@ describe("persistent deterministic Wilds discovery sites", () => {
         }
       }
     }
+  });
+
+  it("gives each cliff landmark a stable, site-specific rock palette", () => {
+    const visuals = [[0, 0], [-5, -5], [8, -7], [11, 3], [-9, 12], [4, -13]].flatMap(([x, z]) => {
+      const site = wildsDiscoverySitesForRegion(x!, z!).find(candidate => candidate.slot === 0)!;
+      const physical = admitWildsDiscoveryPhysicalNeighborhood(x!, z!);
+      return projectWildsDiscoverySiteVisuals(site, physical.mountainFields.filter(field => field.siteKey === site.key), []).mountainSurfaces;
+    });
+    assert.ok(new Set(visuals.map(surface => surface.rockTone)).size >= 6, "nearby landmarks should not reuse the same stone finish");
+    const site = wildsDiscoverySitesForRegion(0, 0).find(candidate => candidate.slot === 0)!;
+    const physical = admitWildsDiscoveryPhysicalNeighborhood(0, 0);
+    assert.equal(projectWildsDiscoverySiteVisuals(site, physical.mountainFields.filter(field => field.siteKey === site.key), []).mountainSurfaces[0]?.rockTone, visuals[0]?.rockTone,
+      "reopening a landmark preserves its individual finish");
   });
 
   it("projects rounded mountain terrain with broad public foothills instead of walls or pyramids", () => {
