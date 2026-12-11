@@ -2832,12 +2832,6 @@ export function PlayCampaign({
       showWorldFeedback("Land beside a hay patch to gather it.");
       return;
     }
-    const pile=clearancePiles.filter(pile=>(family==='lumber'?pile.kind==='timber':family==='quarry'?pile.kind==='stone':true)&&canReachWildsClearancePile(pile,nourishmentPlayer,state.siteSpace.spaceId)).sort((a,b)=>Math.hypot(a.position.x-state.player.x,a.position.z-state.player.z)-Math.hypot(b.position.x-state.player.x,b.position.z-state.player.z))[0];
-    if(pile){void collectClearancePile(pile);return;}
-    if(walletAssetPort){
-      try{const controller=await openClearanceController();if(await controller.pending()){setClearancePending(true);showWorldFeedback('Recovering your saved clearance…');const result=await controller.resume();showWorldFeedback(result?.status==='admitted'?'Your saved resources are ready.':result?.status==='rejected'?'The pile changed. Gather again to collect what remains.':'Your saved resources are still pending. Make room in the food pack and try again here.');setClearancePending(false);return;}}
-      catch(error){setClearancePending(false);showWorldFeedback(error instanceof Error?error.message:'Your saved resources are pending.');return;}
-    }
     const candidates = [] as Array<{ source: WildsResourceSource; availableCapacity: number }>;
     // Hay is sparse. Discover it on this explicit action using the nine already
     // cached resource regions, rather than scanning farther on walking frames.
@@ -2861,6 +2855,19 @@ export function PlayCampaign({
       candidates.push({ source, availableCapacity: availability.availableCapacity });
     }
     const source = selectNearestWildsWorkSource(candidates, family, state.player, 5.5);
+    // The left-side lumber/quarry controls mean “work the nearby living source.”
+    // A retained clearance is a separate, location-bound action. Let a nearby
+    // natural source win first so an old pickup cannot hijack the shortcut.
+    if (source) {
+      void gatherStewardResource(source, true);
+      return;
+    }
+    const pile=clearancePiles.filter(pile=>(family==='lumber'?pile.kind==='timber':family==='quarry'?pile.kind==='stone':true)&&canReachWildsClearancePile(pile,nourishmentPlayer,state.siteSpace.spaceId)).sort((a,b)=>Math.hypot(a.position.x-state.player.x,a.position.z-state.player.z)-Math.hypot(b.position.x-state.player.x,b.position.z-state.player.z))[0];
+    if(pile){void collectClearancePile(pile);return;}
+    if(walletAssetPort){
+      try{const controller=await openClearanceController();if(await controller.pending()){setClearancePending(true);showWorldFeedback('Recovering your saved clearance…');const result=await controller.resume();showWorldFeedback(result?.status==='admitted'?'Your saved resources are ready.':result?.status==='rejected'?'The pile changed. Gather again to collect what remains.':'Your saved resources are still pending. Make room in the food pack and try again here.');setClearancePending(false);return;}}
+      catch(error){setClearancePending(false);showWorldFeedback(error instanceof Error?error.message:'Your saved resources are pending.');return;}
+    }
     if (!source) {
       const destination = selectNearestWildsWorkSource(candidates, family, state.player, 1000);
       const material = family === "lumber" ? "timber" : family === "gather" ? "hay" : "stone";
@@ -2868,7 +2875,6 @@ export function PlayCampaign({
       showWorldFeedback(destination ? "Follow the marked resource, then gather inside its ring." : `No available ${material} nearby. Explore farther to find some.`);
       return;
     }
-    void gatherStewardResource(source, true);
   };
 
   const placeTrailShelter = async (position: { x: number; z: number }) => {

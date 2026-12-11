@@ -18105,3 +18105,40 @@ body:has(.wilds-stage.is-creation-placement) .wildz-pwa-notice { visibility: hid
     .wilds-stage { --wildz-stage-safe-top: var(--wildz-top-hud-inset); }
   }
 }
+
+/* Active world prompts stay readable and actionable above the touch layer. */
+.wilds-steward-placement-hud,
+.wilds-tracked-destination {
+  z-index: calc(var(--wildz-layer-expanded-controls) + 4);
+}
+
+@media (pointer: coarse) and (max-width: 760px) and (orientation: portrait) {
+  .wilds-steward-placement-hud {
+    top: clamp(250px, 31dvh, 320px);
+    bottom: auto;
+    max-height: min(46dvh, 360px);
+    overflow-y: auto;
+  }
+
+  .wilds-tracked-destination {
+    top: clamp(258px, 33dvh, 330px);
+    bottom: auto;
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) {
+  .wilds-steward-placement-hud {
+    top: max(68px, calc(env(safe-area-inset-top) + 54px));
+    right: auto;
+    bottom: auto;
+    left: 50%;
+    width: min(420px, 48vw);
+    max-height: 54dvh;
+    overflow-y: auto;
+  }
+
+  .wilds-tracked-destination {
+    top: max(68px, calc(env(safe-area-inset-top) + 54px));
+    bottom: auto;
+  }
+}

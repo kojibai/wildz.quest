@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { admitWildsDiscoveryPhysicalNeighborhood } from '../src/features/play/wilds-discovery-sites';
+import { admitWildsDiscoveryPhysicalNeighborhood, wildsMountainFieldValue } from '../src/features/play/wilds-discovery-sites';
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from '../src/features/play/wilds-site-runtime';
-import { sampleWildsTerrain, WILDS_TERRAIN_TILE_SIZE } from '../src/features/play/wilds-terrain-authority';
+import { sampleWildsTerrain, wildsTerrainElevation, WILDS_TERRAIN_TILE_SIZE } from '../src/features/play/wilds-terrain-authority';
 import { projectCreationCompilePhysical } from '../src/features/play/creation/compile-environment';
 import { compileCreation } from '../src/features/play/creation/compiler';
 import { createWildsBlueprintPreview, previewWildsBlueprintPlacement } from '../src/features/play/wilds-world-construction';
@@ -26,7 +26,7 @@ import { groundCreationCompileContext, assertCreationTerrainObjectsClear } from 
 import { WildsWorldService } from '../src/features/play/wilds-world-service';
 import { projectCreationPhysical } from '../src/features/play/creation/projection';
 import { prepareCreationNavigation, resolveCreationMovement } from '../src/features/play/creation/navigation';
-import { sampleWildsBuildGround } from '../src/features/play/wilds-build-ground';
+import { sampleWildsBuildGrading, sampleWildsBuildGround } from '../src/features/play/wilds-build-ground';
 import { createGearDefinition } from '../src/features/play/creation/equipment-presets';
 import { createWorldCreationController } from '../src/features/play/creation/world-controller';
 import { creatureForms } from '../src/features/play/creature-catalog';
@@ -128,6 +128,26 @@ test('cut and fill level the mountain under an entire compound and preserve the 
   for (const [dx, dz] of [[-10, -10], [10, 10], [0, 0], [0, -12]] as const)
     assert.ok(Math.abs(wildsSiteRuntimeGroundY(actual, outer, pad.center.x + dx, pad.center.z + dz, -8) - .603307) < .00001);
   assert.equal(sampleWildsConstructionTerrainAt([pad], 2, 2, 7.874786), 7.874786);
+});
+
+test('construction terrain keeps exact grades while limiting new field samples to overlapping cliffs and pads', () => {
+  const physical = admitWildsDiscoveryPhysicalNeighborhood(-5, -5);
+  const local: WildsConstructionTerrainPad = { id: 'paid:local', ownerId: 'owner', sourceHead: 'sha256:' + 'a'.repeat(64),
+    center: { x: -751.915372, y: .603307, z: -739.954461 }, halfExtents: { x: 4, z: 3 }, yaw: .2 };
+  const overlap: WildsConstructionTerrainPad = { ...local, id: 'paid:overlap', center: { ...local.center, x: local.center.x + 2.5 }, yaw: -.1 };
+  const distant: WildsConstructionTerrainPad = { ...local, id: 'paid:distant', center: { x: -630, y: 18, z: -620 }, halfExtents: { x: 8, z: 8 } };
+  const composed = composeWildsConstructionTerrain(physical, [local, overlap, distant]);
+  const added = composed.mountainFields.find(field => field.id === `construction-terrain:${local.id}`);
+  assert.ok(added);
+  for (const node of added.nodes) {
+    let original = wildsTerrainElevation(node.x, node.z), mountain = -Infinity;
+    for (const field of physical.mountainFields) {
+      const height = wildsMountainFieldValue(field, node.x, node.z, 'topY');
+      if (Number.isFinite(height)) mountain = Math.max(mountain, height);
+    }
+    if (Number.isFinite(mountain)) original = mountain;
+    assert.equal(node.topY, sampleWildsBuildGrading([local, overlap, distant], node.x, node.z, original));
+  }
 });
 
 test('graded earth renders above a formerly submerged footprint and removes water triangles there', () => {

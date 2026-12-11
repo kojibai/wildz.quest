@@ -193,15 +193,23 @@ export function composeWildsConstructionTerrain(physical: WildsDiscoveryPhysical
       hx = c * pad.halfExtents.x + s * pad.halfExtents.z + FLAT_APRON + EDGE_BLEND,
       hz = s * pad.halfExtents.x + c * pad.halfExtents.z + FLAT_APRON + EDGE_BLEND,
       columns = Math.ceil(hx * 4) + 1, rows = Math.ceil(hz * 4) + 1;
+    const minX = pad.center.x - hx, maxX = pad.center.x + hx, minZ = pad.center.z - hz, maxZ = pad.center.z + hz;
+    // Terrain grading only has an effect inside this pad's blend footprint.
+    // Restrict each grid sample to those planes so building a new floor does
+    // not repeatedly scan every distant pad and mountain in the world region.
+    const nearbyGrading = wildsConstructionTerrainPadsInBounds(grading, minX, minZ, maxX, maxZ);
+    const nearbyMountains = physical.mountainFields.filter(field => field.spaceId === 'wildz.space.outer.v1'
+      && field.center.x + field.halfExtents.x >= minX && field.center.x - field.halfExtents.x <= maxX
+      && field.center.z + field.halfExtents.z >= minZ && field.center.z - field.halfExtents.z <= maxZ);
     const nodes: WildsMountainField['nodes'][number][] = [];
     let minimum = Infinity, maximum = -Infinity;
     for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
       const x = q(pad.center.x - hx + column / (columns - 1) * hx * 2),
         z = q(pad.center.z - hz + row / (rows - 1) * hz * 2);
       let original = wildsTerrainElevation(x, z), mountain = -Infinity;
-      for (const field of physical.mountainFields) { const y = wildsMountainFieldValue(field, x, z, 'topY'); if (Number.isFinite(y)) mountain = Math.max(mountain, y); }
+      for (const field of nearbyMountains) { const y = wildsMountainFieldValue(field, x, z, 'topY'); if (Number.isFinite(y)) mountain = Math.max(mountain, y); }
       if (Number.isFinite(mountain)) original = mountain;
-      const topY = sampleWildsBuildGrading(grading, x, z, original);
+      const topY = sampleWildsBuildGrading(nearbyGrading, x, z, original);
       minimum = Math.min(minimum, original, topY); maximum = Math.max(maximum, original, topY);
       nodes.push({ x, z, baseY: Math.min(original, topY), topY });
     }
