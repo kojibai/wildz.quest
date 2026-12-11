@@ -127,8 +127,7 @@ export function useWildsPresentation({
     let cancelled = false;
     let cancelPreparation: (() => void) | undefined;
     const stagePointers = new Set<number>();
-    const canPrepare = () => !cancelled && !document.hidden && stagePointers.size === 0
-      && (!audioInputScope.current.gameplayVisible || audioInputScope.current.prepareAudio);
+    const canPrepare = () => !cancelled && !document.hidden && stagePointers.size === 0;
     const prepare = () => {
       if (!canPrepare() || cancelPreparation || runtimeRef.current?.isPrepared()) return;
       const run = () => {
@@ -146,12 +145,7 @@ export function useWildsPresentation({
           runtimeRef.current?.prepare();
         } catch { /* The next gesture can retry audio preparation. */ }
       };
-      if (typeof window.requestIdleCallback === "function") {
-        const idle = window.requestIdleCallback(run);
-        cancelPreparation = () => window.cancelIdleCallback(idle);
-      } else {
-        cancelPreparation = scheduleAfterPaint(run);
-      }
+      cancelPreparation = scheduleAfterPaint(run);
     };
     // The context can warm during startup, before the level accepts input.
     prepare();
@@ -198,7 +192,7 @@ export function useWildsPresentation({
       window.removeEventListener("blur", resetPointers);
       document.removeEventListener("visibilitychange", resetPointers);
     };
-  }, [audioReady, audioSettings.muted, enabled, lastGameplayInput, unlockAudio]);
+  }, [audioReady, audioSettings.muted, enabled, gameplayVisible, lastGameplayInput, prepareAudio, unlockAudio]);
 
   useEffect(() => {
     const runtime = runtimeRef.current;
