@@ -81,7 +81,8 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
 
 export function createWildsExplorerTorso(anatomy:WildsExplorerAnatomy) {
   const profile = new THREE.SplineCurve([
-    new THREE.Vector2(.157 * anatomy.waist, -.26), new THREE.Vector2(.179 * anatomy.waist, -.16),
+    new THREE.Vector2(.157 * anatomy.waist, -.26), new THREE.Vector2(.174 * anatomy.waist, -.19),
+    new THREE.Vector2(.182 * anatomy.waist, -.12), new THREE.Vector2(.179 * anatomy.waist, -.08),
     new THREE.Vector2(.185 * anatomy.waist, -.06), new THREE.Vector2(.217, .068),
     new THREE.Vector2(.254 * anatomy.shoulders, .17), new THREE.Vector2(.258 * anatomy.shoulders, .214),
     new THREE.Vector2(.22 * anatomy.shoulders, .258), new THREE.Vector2(.149, .299),

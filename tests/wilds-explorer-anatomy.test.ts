@@ -91,3 +91,16 @@ test('waist, saddle and thighs share a lightweight mesh and follow distinct live
  }
  for (const item of [rig, other]) { item.mesh.skeleton.dispose(); item.material.dispose(); }
 });
+test('shirt hem overlaps the trouser waistband with a smooth fitted edge', () => {
+ const anatomy = projectWildsExplorerAnatomy('hem');
+ const torso = createWildsExplorerTorso(anatomy), positions = torso.getAttribute('position');
+ let lowest = 0, hemRadius = 0;
+ for (let i = 0; i < positions.count; i++) {
+   const y = positions.getY(i);
+   if (y < lowest) lowest = y;
+   if (y > -.15 && y < -.105) hemRadius = Math.max(hemRadius, Math.abs(positions.getX(i)));
+ }
+ assert.ok(lowest < -.15, 'shirt hem should extend below the waist seam');
+ assert.ok(hemRadius > .17 * anatomy.waist, 'shirt hem should cover the trouser waistband');
+ torso.dispose();
+});
