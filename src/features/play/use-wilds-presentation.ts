@@ -69,6 +69,7 @@ export function useWildsPresentation({
   const [visualEvents, setVisualEvents] = useState<WildsVisualEvent[]>([]);
   const runtimeRef = useRef<ReturnType<typeof createWildsAudioRuntime> | null>(null);
   const unlockInFlight = useRef<Promise<void> | null>(null);
+  const audioReadyRef = useRef(false);
   const audioInputScope = useRef({ gameplayVisible, prepareAudio });
   audioInputScope.current = { gameplayVisible, prepareAudio };
   const audioSceneRef = useRef(audioScene);
@@ -84,6 +85,8 @@ export function useWildsPresentation({
 
   useEffect(() => {
     if (!enabled) return;
+    audioReadyRef.current = false;
+    setAudioReady(false);
     const runtime = createWildsAudioRuntime(browserAudioContext);
     runtimeRef.current = runtime;
     return () => {
@@ -99,7 +102,12 @@ export function useWildsPresentation({
       if (runtimeRef.current !== runtime) return;
       runtime.setSettings(audioSettingsRef.current);
       runtime.startAmbience();
+      const wasReady = audioReadyRef.current;
+      audioReadyRef.current = true;
       setAudioReady(true);
+      // iOS can suspend Web Audio while a PWA is backgrounded. A later trusted
+      // gesture must resume the existing context, without reloading startup cues.
+      if (wasReady) return;
       const cues = [
         "receiz-kai-turah-signature",
         "ui-confirm",
@@ -123,11 +131,11 @@ export function useWildsPresentation({
   }, []);
 
   useEffect(() => {
-    if (!enabled || audioReady || audioSettings.muted) return;
+    if (!enabled || audioSettings.muted) return;
     let cancelled = false;
     let cancelPreparation: (() => void) | undefined;
     const stagePointers = new Set<number>();
-    const canPrepare = () => !cancelled && !document.hidden && stagePointers.size === 0;
+    const canPrepare = () => !cancelled && !audioReady && !document.hidden && stagePointers.size === 0;
     const prepare = () => {
       if (!canPrepare() || cancelPreparation || runtimeRef.current?.isPrepared()) return;
       const run = () => {

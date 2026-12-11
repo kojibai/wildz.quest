@@ -154,6 +154,24 @@ describe("production Wilds site runtime", () => {
     assert.equal(movement.blocked, false);
     assert.equal(movement.floorY, wildsTerrainElevation(movement.x, movement.z), "walking beyond the cliff edge descends onto the real terrain floor");
 
+    // Normal joystick input advances in short steps. The capsule can still
+    // overlap the higher ridge while its centre has already started downhill.
+    for (const direction of [{ x: 1, z: 0 }, { x: 0, z: 1 }]) {
+      let x = center.x, z = center.z, y = center.topY;
+      let descended = false;
+      for (let step = 0; step < 80; step += 1) {
+        writeWildsSiteRuntimeMovement(movement, runtime, field.spaceId, x, y, z,
+          x + direction.x * .18, z + direction.z * .18, .38, y, false);
+        assert.equal(movement.blocked, false, `short downhill step ${step} must not be mistaken for a climb`);
+        if (movement.floorY < y - .001) descended = true;
+        x = movement.x; z = movement.z; y = movement.floorY;
+        if (!runtime.physical.mountainFields.some(candidate => candidate.spaceId === field.spaceId
+          && Math.abs(x - candidate.center.x) <= candidate.halfExtents.x
+          && Math.abs(z - candidate.center.z) <= candidate.halfExtents.z)) break;
+      }
+      assert.equal(descended, true, "short-step walking carries the player down the mountain");
+    }
+
     writeWildsSiteRuntimeMovement(movement, runtime, field.spaceId, center.x, center.baseY, center.z, beyond.x, beyond.z, .38, center.baseY, false);
     assert.notEqual(movement.x, center.x);
     assert.equal(movement.blocked, false);

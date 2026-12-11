@@ -256,7 +256,7 @@ function mountainObstruction(runtime: WildsSiteRuntimeProjection, spaceId: strin
   const rise = mountainCircleValue(runtime, spaceId, x, z, radius, "rise");
   return Number.isFinite(top) && rise > 2.2 ? Math.max(0, top - y) : 0;
 }
-function movementBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number, canClimb: boolean, sourceObstruction: number, airborneWorldY?: number, mountainReferenceY = y) {
+function movementBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number, canClimb: boolean, sourceObstruction: number, airborneWorldY?: number, mountainReferenceY = y, descending = false) {
   if (isBlocked(runtime, spaceId, x, y, z, radius)) return true;
   if (Number.isFinite(airborneWorldY)) {
     const top = mountainCircleValue(runtime, spaceId, x, z, radius, "topY");
@@ -265,7 +265,11 @@ function movementBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x
   // Compare both ends of a slope from the same standing height. Comparing the
   // destination to its seabed can turn a downhill step into an uphill obstacle.
   const obstruction = mountainObstruction(runtime, spaceId, x, mountainReferenceY, z, radius, canClimb);
-  return obstruction > .05 && obstruction >= sourceObstruction - .000001;
+  // A capsule still overlaps the uphill side of a ridge for several short
+  // steps after its feet have started descending. That retained overlap is not
+  // a new climb obstruction: let the lower destination floor carry the player
+  // off the ridge, while a rising destination remains climb-gated.
+  return obstruction > .05 && !descending && obstruction >= sourceObstruction - .000001;
 }
 export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, runtime: WildsSiteRuntimeProjection, spaceId: string, sx: number, sy: number, sz: number, tx: number, tz: number, radius: number, fallback = sy, canClimb = false, airborneWorldY?: number, groundBodyHeight?: number) {
   movementWrites += 1; output.blockedByClimb = false;
@@ -274,10 +278,13 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
   const targetY = airborne ? airborneWorldY! : interior ? sy : fallback;
   const sourceObstruction = mountainObstruction(runtime, spaceId, sx, sy, sz, radius, canClimb);
   const targetClimbObstruction = airborne ? 0 : mountainObstruction(runtime, spaceId, tx, sy, tz, radius, canClimb);
+  const sourceGroundY = wildsSiteRuntimeGroundY(runtime, spaceId, sx, sz, sy);
+  const targetGroundY = wildsSiteRuntimeGroundY(runtime, spaceId, tx, tz, wildsTerrainElevation(tx, tz));
+  const descending = !airborne && targetGroundY < sourceGroundY - .03;
   const blockedAt = (x: number, z: number, surface: WildsSiteSurface | undefined, footY: number) => {
     const crossing = crossingFloorAt(runtime, spaceId, x, z);
     return (interior && !surface) || (!airborne && crossing !== undefined && crossing.center.y > sy + .54)
-      || movementBlocked(runtime, spaceId, x, !airborne && crossing ? crossing.center.y : targetY, z, radius, canClimb, sourceObstruction, airborneWorldY, sy)
+      || movementBlocked(runtime, spaceId, x, !airborne && crossing ? crossing.center.y : targetY, z, radius, canClimb, sourceObstruction, airborneWorldY, sy, descending)
       || (groundBodyHeight !== undefined && !airborne && !wildsSiteHeadroomIsClear(runtime, spaceId, x, crossing?.center.y ?? surface?.center.y ?? footY, z, groundBodyHeight, radius));
   };
   let x = tx, z = tz, surface = surfaceAt(runtime, spaceId, x, targetY, z);
