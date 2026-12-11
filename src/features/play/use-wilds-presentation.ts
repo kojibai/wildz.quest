@@ -128,7 +128,7 @@ export function useWildsPresentation({
     let cancelPreparation: (() => void) | undefined;
     const stagePointers = new Set<number>();
     const canPrepare = () => !cancelled && !document.hidden && stagePointers.size === 0
-      && !audioInputScope.current.gameplayVisible;
+      && (!audioInputScope.current.gameplayVisible || audioInputScope.current.prepareAudio);
     const prepare = () => {
       if (!canPrepare() || cancelPreparation || runtimeRef.current?.isPrepared()) return;
       const run = () => {
