@@ -1,5 +1,7 @@
 "use client";
 
+import { personalAddress } from "./wilds-field-reaction";
+
 import {creatureVoiceExpression} from "./creature-voice-expression";
 import {creatureJourney} from "./creature-journey";
 import { recallWildsJourney, type WildsJourneyMemory } from "./wilds-journey";
@@ -84,7 +86,7 @@ function observerError(error: string | undefined) {
 
 export function CreatureConsciousnessPanel({
   asset,
-  ownerReceizId,
+  ownerReceizId, firstName,
   kaiMoment,
   playerPosition,
   journeyMemories = [],
@@ -95,6 +97,7 @@ export function CreatureConsciousnessPanel({
 }: {
   asset: PortableCardAsset;
   ownerReceizId: string;
+  firstName?: string;
   kaiMoment: KaiKlokMoment;
   playerPosition: Readonly<{ x: number; z: number }>;
   journeyMemories?: readonly WildsJourneyMemory[];
@@ -104,6 +107,9 @@ export function CreatureConsciousnessPanel({
   onSpeakingChange?: (speaking: boolean) => void;
 }) {
   const [journalRecollection, setJournalRecollection] = useState<string | null>(null);
+  const [address, setAddress] = useState<{ user:string; words:string; direct:boolean } | null>(null);
+  const lastAddress = useRef(-Infinity);
+  useEffect(() => { setAddress(null); lastAddress.current = -Infinity; }, [asset.id, firstName, ownerReceizId]);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -211,6 +217,21 @@ export function CreatureConsciousnessPanel({
           if (mounted.current && run === voiceRun.current) onSpeakingChange?.(true);
         })
       : null;
+    // A private form of address stays outside the portable, signed transcript.
+    const local = personalAddress(firstName ?? "", normalized, performance.now() - lastAddress.current < 180000);
+    setAddress(local ? {user:normalized,...local} : null);
+    if (local) {
+      lastAddress.current = performance.now();
+      voiceStream?.pushText(local.words);
+      if (local.direct) {
+        voiceStream?.finish();
+        setDraft("");
+        setStreamingExchange(null);
+        setLoading(false);
+        if (!voiceStream) finishSpeaking();
+        return;
+      }
+    }
     let committed = false;
     try {
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -349,7 +370,7 @@ export function CreatureConsciousnessPanel({
         {transcript.length ? transcript.slice(-6).map((turn) => (
           <div className="wilds-creature-exchange" key={turn.digest}>
             <p className="from-owner"><span>You</span>{turn.userText}</p>
-            <p className="from-creature"><span>{asset.manifest.name}</span>{turn.creatureText}</p>
+            <p className="from-creature"><span>{asset.manifest.name}</span>{!streamingExchange && address && !address.direct && turn === transcript.at(-1) && address.user === turn.userText ? address.words : ""}{turn.creatureText}</p>
           </div>
         )) : (
           <div className="wilds-creature-awakening">
@@ -357,9 +378,13 @@ export function CreatureConsciousnessPanel({
             <p><strong>{asset.manifest.name} is listening.</strong> Its real stats, lineage, condition, personality, and lived proof history are loaded as its brain.</p>
           </div>
         )}
+        {address?.direct && <div className="wilds-creature-exchange">
+          <p className="from-owner"><span>You</span>{address.user}</p>
+          <p className="from-creature"><span>{asset.manifest.name}</span>{address.words}</p>
+        </div>}
         {streamingExchange ? <div className="wilds-creature-exchange" aria-live="polite">
           <p className="from-owner"><span>You</span>{streamingExchange.user}</p>
-          <p className="from-creature"><span>{asset.manifest.name}</span>{streamingExchange.reply || "…"}</p>
+          <p className="from-creature"><span>{asset.manifest.name}</span>{address?.words}{streamingExchange.reply || "…"}</p>
         </div> : null}
         {loading ? <p className="wilds-creature-thinking"><i /><i /><i /> {asset.manifest.name} is forming a memory…</p> : null}
       </div>

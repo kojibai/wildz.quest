@@ -35,3 +35,19 @@ export function writeWildsRollingFoot(
   writeWildsExplorerFoot(thigh, shin, boot, drop - lift, forward);
   boot.x += roll;
 }
+
+/** Ankle position on the local contact plane. Hold the downhill extension
+ * within the existing leg span, with a little bend remaining for impact. */
+export function wildsSlopingAnkleDrop(drop: number, forward: number, grade: number) {
+  if (!grade || !forward) return drop;
+  const limit = WILDS_EXPLORER_THIGH + WILDS_EXPLORER_SHIN - .001;
+  const extension = Math.sqrt(Math.max(0, limit * limit - forward * forward));
+  const offset = Math.max(-.055, Math.min(.085, grade * forward));
+  return Math.min(extension, drop - offset);
+}
+
+/** Tilt the leg back beneath a shifting pelvis. The boot counter-rotates
+ * independently, leaving the head, view and collision frame untouched. */
+export function wildsPlantedLegTilt(shift: number, roll: number, drop: number, swing: number) {
+  return (-roll - Math.atan2(shift, Math.max(.28, drop))) * (1 - Math.max(0, swing) * .72);
+}

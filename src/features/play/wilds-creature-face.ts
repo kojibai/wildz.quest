@@ -98,7 +98,10 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
     const centerY=mouthY+(smiling?.021*(x/mouthWidth)**2:0);
     const r=Math.hypot(x/mouthWidth,(y-centerY)/mouthHeight);
     return r<.65?mouthTint:lipTint;
-  },undefined,undefined,undefined,false,true);
+  },undefined,undefined,undefined,false,true,(x,y)=>{
+    const center = mouthY + (smiling ? .021*(x/mouthWidth)**2 : 0);
+    return (y-center)*(beaked ? 1.12 : 1.38) - .008;
+  });
   if(face.mouth==="fang") for(const side of [-1,1]) {
     const x=side*mouthWidth*.62,y=mouthY+.002;
     const fang=new THREE.ConeGeometry(.009,.026,5);fang.rotateZ(Math.PI);

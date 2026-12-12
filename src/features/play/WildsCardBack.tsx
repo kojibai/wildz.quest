@@ -7,6 +7,8 @@ import { downloadPortableCard, portableCardPngBlob, readPortableCardFromPng, typ
 import { compactProofFingerprint, projectLivingCardDossier } from "./living-card-dossier";
 import { cardDeathRecord } from "./card-death-record";
 import type { AdventureCardCondition } from "./adventure/card-condition";
+import { wildsCardMilestones } from "./wilds-card-milestones";
+import styles from "./WildsCardMilestones.module.css";
 import type { PortableCardAsset } from "./portable-card";
 
 function label(value: string) {
@@ -16,6 +18,8 @@ function label(value: string) {
 export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { asset: PortableCardAsset; origin: string; qr: string; condition?: AdventureCardCondition | null; onSaveProof?: () => Promise<void> }) {
   const dossier = useMemo(() => projectLivingCardDossier(asset, origin), [asset, origin]);
   const death = useMemo(() => cardDeathRecord(asset, condition), [asset, condition]);
+  const chapter = death ? null : wildsCardMilestones(asset);
+  const life = chapter?.life;
   const [copyStatus, setCopyStatus] = useState("");
   const [proofDetailsOpen, setProofDetailsOpen] = useState(false);
   const [pngProof, setPngProof] = useState<PortableCardPngProof | null>(null);
@@ -46,6 +50,29 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
             <div><dt>Source receipt</dt><dd><code>{death.sourceReceiptDigest}</code></dd></div>
           </dl>
         </section> : null}
+
+        {chapter && <section className={styles.chapter} aria-label="Companion milestones">
+          <span>{asset.manifest.name} · Milestones</span>
+          {chapter.origin && <div className={styles.line}>
+            <small>Stage {chapter.origin.stage} → {chapter.stage}</small>
+            {chapter.rank > 0 && <strong>Ascension {chapter.rank}</strong>}
+          </div>}
+          {life && <>
+            <div className={styles.line}>
+              <strong>Vitality · {life.vitality}/{life.maxVitality}</strong>
+              {chapter.campGain > 0 && <b>+{chapter.campGain} at camp</b>}
+            </div>
+            <div className={styles.meter} aria-hidden="true" data-low={life.vitality <= life.maxVitality * .3 || undefined}>
+              <i style={{ width: `${100 * life.vitality / Math.max(1, life.maxVitality)}%` }} />
+            </div>
+            <div className={styles.line}>
+              <small>{life.victories} {life.victories === 1 ? "win" : "wins"}</small>
+              {life.repairedScars.length > 0 && <small>{life.repairedScars.length} {life.repairedScars.length === 1 ? "mark" : "marks"} healed</small>}
+              {life.injuries.length > 0 && <small>{life.injuries.length} {life.injuries.length === 1 ? "injury" : "injuries"}</small>}
+            </div>
+            {life.vitality < life.maxVitality && <p>Lead with {asset.manifest.name} and rest at camp to restore vitality. A bed speeds up recovery.</p>}
+          </>}
+        </section>}
 
         <section className="wilds-card-back-birth">
           <span>{dossier.birth.pulse}</span>

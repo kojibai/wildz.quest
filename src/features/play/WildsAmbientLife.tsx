@@ -3,6 +3,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
+import { wildsAmbientResponse, type WildsEnvironmentResponse } from "./wilds-environment-response";
 import type { PlayState } from "./game-state";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
 import {
@@ -18,6 +20,7 @@ import { WILDS_WATERLINE_ELEVATION } from './wilds-terrain-rendering';
 type AmbientMember = Readonly<{ life: WildsAmbientLifeProjection; member: number; phase: number; frequency: number }>;
 type AmbientView = { frustum: THREE.Frustum; bounds: THREE.Sphere; projection: THREE.Matrix4 };
 type AmbientRuntime = {
+  field?: WildsEnvironmentResponse;
   matrix: THREE.Matrix4;
   quaternion: THREE.Quaternion;
   rotation: THREE.Euler;
@@ -56,6 +59,7 @@ function writeAmbientInstances(
 ) {
   if (!mesh) return;
   const animation = mesh.geometry.getAttribute(members[0]?.life.medium === "aquatic" ? "fishSwim" : "birdFlight");
+  const field = runtime.field;
   let count = 0, changed = false;
   for (let index = 0; index < members.length; index += 1) {
     const entry = members[index]!;
@@ -71,16 +75,26 @@ function writeAmbientInstances(
     const flight=entry.life.medium==='aerial'?writeWildsAmbientBirdPath(runtime.flight,path,progress):null;
     const directionX = flight?.directionX ?? next.x - point.x;
     const directionZ = flight?.directionZ ?? next.z - point.z;
-    const worldX = (flight?.x ?? point.x + directionX * amount) - directionZ * separation;
-    const worldZ = (flight?.z ?? point.z + directionZ * amount) + directionX * separation;
+    let worldX = (flight?.x ?? point.x + directionX * amount) - directionZ * separation;
+    let worldZ = (flight?.z ?? point.z + directionZ * amount) + directionX * separation;
+    if (flight && field) {
+      // Small crosswind drift relative to the fixed shared path. Follow the
+      // existing floor check at the displaced point before banking away.
+      worldX += field.weather.windX * .062;
+      worldZ += field.weather.windZ * .062;
+    }
     const rawWorldY = (flight?.y ?? point.y + (next.y - point.y) * amount) + (entry.life.medium === "aerial" ? separation * .24 : separation * .08);
     let size = entry.life.medium === "aquatic" ? .16 + entry.life.variant * .025 : .19 + entry.life.variant * .025;
     const pathFloorY = (point.floorY ?? rawWorldY - size) + ((next.floorY ?? rawWorldY - size) - (point.floorY ?? rawWorldY - size)) * amount;
     const floorY = wildsSiteRuntimeGroundY(siteRuntime, "wildz.space.outer.v1", worldX, worldZ, entry.life.medium === "aerial" ? rawWorldY : pathFloorY);
     if (entry.life.medium === "aquatic") size = Math.max(0, Math.min(size, (WILDS_WATERLINE_ELEVATION - floorY - .01) / 1.1));
+    const startle = field && field.disturbance > 0
+      ? wildsAmbientResponse(field, !flight, worldX - playerX, rawWorldY, worldZ - playerZ) : 0;
+    // Fish dive within their own water column. Birds climb away. Neither
+    // changes the projected path or the underlying position of an encounter.
     const worldY = entry.life.medium === "aerial"
-      ? Math.max(rawWorldY, floorY + .65, WILDS_WATERLINE_ELEVATION + .65)
-      : THREE.MathUtils.clamp(rawWorldY, floorY + size * .55 + .005, WILDS_WATERLINE_ELEVATION - size * .55 - .005);
+      ? Math.max(rawWorldY, floorY + .65, WILDS_WATERLINE_ELEVATION + .65) + startle * 1.35
+      : THREE.MathUtils.clamp(rawWorldY - .42 * startle, floorY + size * .55 + .005, WILDS_WATERLINE_ELEVATION - size * .55 - .005);
     runtime.position.set(
       worldX - playerX,
       worldY - terrainElevation,
@@ -99,10 +113,12 @@ function writeAmbientInstances(
       animation.setXY(count, entry.phase, entry.frequency);
       changed = true;
     }
+    const away = startle * THREE.MathUtils.clamp(
+      directionZ * (worldX - playerX) - directionX * (worldZ - playerZ), -1, 1);
     runtime.rotation.set(
-      entry.life.medium === "aquatic" ? Math.sin(progress * Math.PI * 2) * .08 : flight!.pitch,
-      Math.atan2(directionX, directionZ),
-      entry.life.medium === "aerial" ? flight!.bank : 0
+      entry.life.medium === "aquatic" ? Math.sin(progress * Math.PI * 2) * .08 + startle * .13 : flight!.pitch - startle * .23,
+      Math.atan2(directionX, directionZ) + away * .43,
+      entry.life.medium === "aerial" ? flight!.bank - away * .43 : 0
     );
     runtime.quaternion.setFromEuler(runtime.rotation);
     runtime.scale.set(size, size, size);
@@ -179,7 +195,7 @@ export function WildsAmbientLife({
     aerialMesh.current?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   }, [aquatic.length, aerial.length]);
 
-  useFrame(({ clock, camera }) => {
+  useFrame(({ clock, camera, scene }) => {
     if (!enabled || (!aquatic.length && !aerial.length)) return;
     if (camera) {
       camera.updateMatrixWorld();
@@ -190,6 +206,7 @@ export function WildsAmbientLife({
     const timeSeconds = qualityProfile.reducedMotion ? 0 : clock.elapsedTime;
     birdTime.value=timeSeconds;
     const runtime = runtimeRef.current!;
+    runtime.field = scene && !qualityProfile.reducedMotion ? wildsFieldForScene(scene) : undefined;
     writeAmbientInstances(aquaticMesh.current, aquatic, timeSeconds, currentPlayer.x, currentPlayer.z, terrainElevationRef.current, siteRuntime, runtime, camera ? view : undefined);
     writeAmbientInstances(aerialMesh.current, aerial, timeSeconds, currentPlayer.x, currentPlayer.z, terrainElevationRef.current, siteRuntime, runtime, camera ? view : undefined);
   });

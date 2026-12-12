@@ -1,0 +1,32 @@
+.chapter {
+  display: grid;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+  color: #ebf8eb;
+}
+.chapter .line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 11px; }
+.chapter .line strong { color: #ffdb8d; }
+.chapter .line small { font-size: 10px; }
+.chapter .line b { color: #9df6d7; }
+.chapter .meter { overflow: hidden; background: #edf3ee1b; border-radius: 3px; height: 4px; }
+.meter i { display: block; height: 100%; background: linear-gradient(90deg, #66b998, #b7efcf); }
+.meter[data-low] i { background: #f0b478; }
+section.chapter p { font-size: 10px; color: #c6ddd9; margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .surface[data-moment]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 85%, transparent 40%, #8bffe36b 64%, transparent 80%);
+    animation: bloom 780ms ease-out both;
+    pointer-events: none;
+  }
+  .surface[data-moment="evolved"]::after {
+    background: radial-gradient(ellipse at 50% 65%, transparent 25%, #fff3a18a 49%, transparent 69%);
+  }
+}
+@keyframes bloom {
+  from { transform: scale(.5); opacity: 0; }
+  26% { opacity: .9; }
+  to { transform: scale(1.36); opacity: 0; }
+}

@@ -147,6 +147,7 @@ export function wildsCreatureWingGeometry(kind: Exclude<ActorWingRenderPlan["kin
 }
 
 export function WildsCreatureActor({
+  fieldExpression, injuryCount = 0,
   formId,
   familyId,
   primary,
@@ -183,6 +184,8 @@ export function WildsCreatureActor({
   locomotion?: WildsCreatureLocomotion;
   gait?: RefObject<WildsCompanionGait>;
   attentionYaw?: RefObject<number>;
+  fieldExpression?: import("./WildsFieldCompanion").FieldExpression;
+  injuryCount?: number;
   grounded?: boolean;
 }) {
   const readability = useWildsReadability();
@@ -285,6 +288,9 @@ export function WildsCreatureActor({
     writeWildsCompanionAnimation(walking.current, gait?.current ?? null, delta);
     const now = performance.now();
     const time = now / 1_000;
+    const speaking = fieldExpression && now < fieldExpression.end && framePose === "curious" ? fieldExpression : null;
+    const emphasis = speaking ? Math.sin(Math.PI * Math.min(1,(now-speaking.start)/730)) * readability.motionScale : 0;
+    faceSurface.speech.value = speaking ? speaking.mouth * readability.motionScale : 0;
     faceSurface.blink.value = sampleWildsBlink(blinkProfile, now, false, readability.motionScale);
     // Pose refs are authoritative during active work/battle, without React updates.
     if (faceMesh.current) faceMesh.current.scale.y = framePose === "weakened" ? .86 : framePose === "attack" ? .94 : 1;
@@ -309,7 +315,9 @@ export function WildsCreatureActor({
       ? (1 - movingWeight) * motion : 0;
     const gesture = framePose === "curious" ? expression?.greeting : expression?.gesture;
     const peak = resting ? Math.max(0, (inhale - .82) / .18) : 0;
-    const accentMotion = peak * peak * resting;
+    const accentMotion = speaking
+      ? emphasis * (speaking.tone === "joy" && !injuryCount ? 1 : .26) * (1-movingWeight)
+      : peak * peak * resting * (injuryCount ? .35 : 1);
     if (ear.current) ear.current.rotation.z = -.36 + (gesture === "ear-flick" ? accentMotion * .42 : 0);
     const swimEffort = swimming ? .2 + .8 * movingWeight : 0;
     if (swimming) swimPhase.current = (swimPhase.current + Math.min(delta, .05) * (2.3 + swimEffort * 5.5)) % (2 * Math.PI);
@@ -355,7 +363,12 @@ export function WildsCreatureActor({
       head.current.rotation.x -= frame.rootPitch * trim * .64;
       const attention = Math.max(-.85, Math.min(.85, attentionYaw?.current ?? 0));
       head.current.rotation.y = attention || (framePose === "curious" ? Math.sin(time * 1.4) * 0.18 * motion : 0);
-      head.current.rotation.z = resting * (expression?.tilt ?? 0);
+      head.current.rotation.z = resting * (expression?.tilt ?? 0) + emphasis * (speaking?.tone === "wonder" ? .16 : .045);
+      if (speaking) head.current.rotation.x += emphasis * (speaking.tone === "alert" ? -.15 : .08) + faceSurface.speech.value * .04;
+      if (injuryCount && framePose === "curious") {
+        head.current.rotation.x += Math.min(.13,injuryCount*.04) + .025*support;
+        if (bodyMotion.current) bodyMotion.current.rotation.z += .035*groundedGait*(1 + stepSide);
+      }
       if (expression) {
         head.current.rotation.x += resting * expression.pitch + (gesture === "proud-nod" ? .17 * accentMotion : 0);
         if (!attention) head.current.rotation.y += resting * (expression.gaze + inhale * expression.scan);

@@ -11,3 +11,7 @@
 .actions button:active { background: #426149; }
 .actions button:focus-visible { outline: 2px solid #d4eeb2; outline-offset: 3px; }
 @media (max-width: 420px) { .story { padding: 14px; } }
+.guest { display: flex; align-items: center; gap: 12px; padding-top: 8px; border-top: 1px solid #33534c; }
+.guest .guestPortrait { flex: 0 0 60px; width: 60px; height: 60px; border-radius: 50%; background: radial-gradient(var(--creature-glow),#143532 75%); }
+.guest .note { margin: 2px 0 0; }
+.guest .note::first-letter { text-transform: uppercase; }

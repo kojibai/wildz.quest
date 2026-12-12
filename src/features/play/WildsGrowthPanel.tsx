@@ -1,6 +1,8 @@
 "use client";
 
 import {useState} from "react";
+import {WildsPageJump} from "./WildsPageJump";
+import styles from "./WildsInventory.module.css";
 import {creatureJourney} from "./creature-journey";
 import {creatureForm} from "./creature-catalog";
 import { growthReadiness } from "./growth-engine";
@@ -45,6 +47,7 @@ export function WildsGrowthPanel({
   retired: boolean;
   cooldown?: string;
 }) {
+  const [historyIndex, setHistoryIndex] = useState(0);
   const [open, setOpen] = useState(false);
   const name = asset.manifest.name;
   const cooling = cooldown && Date.parse(cooldown) > Date.parse(now);
@@ -58,6 +61,11 @@ export function WildsGrowthPanel({
     </section>;
   }
 
+  const revisions = asset.manifest.revisions;
+  const perPage = 8;
+  const pages = Math.ceil(revisions.length / perPage);
+  const page = Math.min(historyIndex, pages - 1);
+  const end = revisions.length - page * perPage;
   const projection = currentCreatureHistoryProjection(asset);
   const revision = currentRevision(asset);
   const {level, xp, bond} = projection;
@@ -115,7 +123,12 @@ export function WildsGrowthPanel({
       </>}
       <details onToggle={e => setOpen(e.currentTarget.open)}>
         <summary>Growth history <span>{asset.manifest.revisions.length} sealed {asset.manifest.revisions.length === 1 ? "moment" : "moments"}</span></summary>
-        {open && <ol>{[...asset.manifest.revisions].reverse().map((entry) => (
+        {open && pages > 1 && <nav className={styles.historyPages} aria-label="Growth history pages">
+          <button type="button" disabled={page === 0} onClick={() => setHistoryIndex(page - 1)}>Newer</button>
+          <WildsPageJump label="Growth page" page={page} pages={pages} onPage={setHistoryIndex} />
+          <button type="button" disabled={page + 1 >= pages} onClick={() => setHistoryIndex(page + 1)}>Older</button>
+        </nav>}
+        {open && <ol>{revisions.slice(Math.max(0,end-perPage),end).reverse().map((entry) => (
           <li key={entry.digest}><b>#{entry.revision + 1}</b><span>{entry.reason.label}</span><time dateTime={entry.sealedAt}>{new Date(entry.sealedAt).toLocaleDateString()}</time></li>
         ))}</ol>}
       </details>

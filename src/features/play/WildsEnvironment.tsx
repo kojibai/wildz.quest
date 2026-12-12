@@ -7,7 +7,7 @@ import { createWildsTerrainPatchStream } from "./wilds-terrain-stream";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
 import { createWildsGrassGeometry } from "./wilds-botanical-geometry";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
-import { foliageWindForScene, useWildsFoliageBreeze } from "./use-wilds-foliage-breeze";
+import { foliageWindForScene, useWildsFoliageBreeze, wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
 import { useWildsRockTexture } from "./wilds-rock-material";
 
@@ -448,7 +448,7 @@ function mergeDisposableGeometries(parts: THREE.BufferGeometry[]) {
 
 function WorldWatercourses({ player, qualityProfile, terrainElevation }: { player: PlayState["player"]; qualityProfile: WildsQualityProfile; terrainElevation: number }) {
   const river = useMemo(() => createWildsWaterSurface(true), []);
-  useFrame(({ clock, scene }) => river.update(0, 0, qualityProfile.reducedMotion ? 0 : clock.elapsedTime, scene, foliageWindForScene(scene)));
+  useFrame(({ clock, scene }) => river.update(0, 0, qualityProfile.reducedMotion ? 0 : clock.elapsedTime, scene, foliageWindForScene(scene), wildsFieldForScene(scene), player));
   const geometry = useMemo(() => terrainRibbonGeometry([
     { x: 148, z: -118 }, { x: 116, z: -88 }, { x: 82, z: -61 }, { x: 48, z: -34 },
     { x: 18, z: -12 }, { x: 4, z: 2 }, { x: -21, z: 31 }, { x: -55, z: 66 },
@@ -479,6 +479,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     return next;
   }, [buildWildsTerrainPatchProjection, centerX, centerZ, qualityProfile.tier, terrainRadius, terrainPads]);
   const terrainMap = useWildsGroundTexture();
+  const loam = useRef<THREE.MeshStandardMaterial>(null);
   const terrainTint = useMemo(() => {
     const biome = new THREE.Color(color).convertLinearToSRGB();
     biome.setRGB(.55 + biome.r * .45, .55 + biome.g * .45, .55 + biome.b * .45, THREE.SRGBColorSpace);
@@ -486,6 +487,16 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     // texture contrast under indirect light instead of crushing the shadows.
     return biome.multiply(new THREE.Color("#d5efe0")).multiplyScalar(2.1);
   }, [color]);
+  useFrame(({ scene }) => {
+    const material = loam.current;
+    if (!material) return;
+    const wetness = wildsFieldForScene(scene)?.rain ?? 0;
+    const roughness = .96 - .37 * wetness;
+    if (material.roughness !== roughness) {
+      material.roughness = roughness;
+      material.color.copy(terrainTint).multiplyScalar(1 - .12 * wetness);
+    }
+  });
   useEffect(()=>()=>geometry.dispose(),[geometry]);
   return (
     <mesh
@@ -493,7 +504,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
       receiveShadow
       position={[(centerX - terrainRadius) * WILDS_TILE_SIZE - player.x, -terrainElevation - .04, (centerZ - terrainRadius) * WILDS_TILE_SIZE - player.z]}
     >
-      <meshStandardMaterial color={terrainTint} emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
+      <meshStandardMaterial ref={loam} color={terrainTint} emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
     </mesh>
   );
 }
@@ -522,7 +533,7 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
   }, [projection]);
   const water = useMemo(() => createWildsWaterSurface(), []);
   useFrame(({ clock, scene }) => water.update(projection.origin.x, projection.origin.z,
-    qualityProfile.reducedMotion ? 0 : clock.elapsedTime, scene, foliageWindForScene(scene)));
+    qualityProfile.reducedMotion ? 0 : clock.elapsedTime, scene, foliageWindForScene(scene), wildsFieldForScene(scene), player));
   useEffect(()=>()=>{shallowGeometry.dispose();deepGeometry.dispose();},[shallowGeometry,deepGeometry]);
   const position: [number, number, number] = [
     projection.origin.x - player.x,

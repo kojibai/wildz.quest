@@ -1,0 +1,173 @@
+"use client";
+
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { Html } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
+import * as THREE from "three";
+import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
+import { beginCreatureVoiceStream, creatureVoiceBusy } from "./creature-voice-playback";
+import { creatureVoiceSignature } from "./creature-voice-signature";
+import { companionTemperament } from "./companion-collection";
+import type { PlayState } from "./game-state";
+import type { PortableCardAsset } from "./portable-card";
+import type { AdventureCardCondition } from "./adventure/card-condition";
+import type { WildsWorldProjection } from "./wilds-world-state";
+import type { WildsPresenceMotion } from "./wilds-presence-motion";
+import type { WildsSiteRuntimeProjection } from "./wilds-site-runtime";
+import { nearbyWildsEcologySites } from "./wilds-nearby-ecology";
+import { projectWildsDiscoveryHint } from "./wilds-discovery-hint";
+import { indexWildsPoints } from "./wilds-ordered-spatial-index";
+import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
+import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
+import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
+import { createFieldAttention, noticeField, type FieldObservation, type FieldReaction } from "./wilds-field-reaction";
+import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
+import styles from "./WildsFieldCompanion.module.css";
+
+export type FieldInput = {
+  owner: string; enabled: boolean; firstName: string; volume: number; voiceContext: () => AudioContext | null;
+  memories: FieldObservation["shared"]; capabilities: FieldObservation["capabilities"]; home?: FieldObservation["home"];
+};
+export const FieldContext = createContext<FieldInput | undefined>(undefined);
+export type FieldExpression = {
+  mouth: number; start: number; end: number; tone?: FieldReaction["tone"]; target?: FieldReaction["target"];
+};
+
+// The actor, its private speech and directional attention all read this one
+// short-lived performance. No writes to the shared world or creature history.
+export function WildsFieldCompanion({asset, condition, actor, motion, world, state, presence, travel, runtime,
+  terrainY, cover, uPulse, blocked, label, accent, hideLabel}: {
+  asset?: PortableCardAsset; condition?: AdventureCardCondition; actor: RefObject<THREE.Group | null>;
+  motion: FieldExpression; world?: WildsWorldProjection | null; state: PlayState; presence?: WildsPresenceMotion;
+  travel: FieldObservation["travel"]; runtime: WildsSiteRuntimeProjection; terrainY: number;
+  cover?: WildsObstacleIndex; uPulse:number; blocked:boolean; label:string; accent:string; hideLabel:boolean;
+}) {
+  const field = useContext(FieldContext);
+  const [line,setLine] = useState<FieldReaction|null>(null);
+  const memory = useMemo(createFieldAttention, [field?.owner, asset?.id]);
+  const admitted = !!condition;
+  const speaker = useMemo(() => asset && admitted ? wildzStreamingVoiceProfile(creatureVoiceSignature(asset)) : null,
+    [asset, admitted]);
+  const temperament = useMemo(() => asset ? companionTemperament(asset) ?? "" : "", [asset]);
+  const shared = useMemo(() => field?.memories.filter(m => m.companionId === asset?.id) ?? [], [field?.memories,asset?.id]);
+  const trails = useMemo(() => indexWildsPoints(runtime.sites, site => site.entrance),[runtime.sites]);
+  const known = useMemo(() => new Set(state.explorationAtlas.siteKeys), [state.explorationAtlas.siteKeys]);
+  const fallbackWeather = useMemo(createWildsKaiWeatherSample, []);
+  const next = useRef(0);
+  const voice = useRef<AbortController | null>(null);
+  const anchor = useRef<HTMLDivElement>(null);
+  const vector = useMemo(() => new THREE.Vector3(), []);
+  const active = !!(field?.enabled && !blocked && condition && !condition.retiredAt && condition.life !== "dead" &&
+    asset && speaker && state.siteSpace.spaceId === "wildz.space.outer.v1" &&
+    (state.encounter.phase === "idle" || state.encounter.phase === "hint"));
+  const volume = field?.volume ?? 0;
+
+  useEffect(() => {
+    const clear = () => {
+      voice.current?.abort();
+      motion.mouth = motion.end = 0;
+      motion.target = undefined;
+      setLine(null);
+    };
+    if (!active) { clear(); return; }
+    const hide = () => { if (document.hidden) clear(); };
+    document.addEventListener("visibilitychange",hide);
+    return () => {
+      document.removeEventListener("visibilitychange",hide);
+      voice.current?.abort();
+      motion.mouth = motion.end = 0;
+      motion.target = undefined;
+    };
+  }, [active,motion]);
+  useEffect(() => { voice.current?.abort(); }, [volume]);
+  useFrame(({scene}) => {
+    if (!active || !field || !asset || !condition || !speaker || document.hidden) return;
+    const now = performance.now();
+    if (now < next.current) return;
+    next.current = now + 300;
+    const group = actor.current;
+    const close = group?.visible && group.position.lengthSq() < 81;
+    if (line) {
+      if (!close || now >= motion.end || motion.end <= 0) {
+        voice.current?.abort();
+        motion.end = motion.mouth = 0;
+        motion.target = undefined;
+        setLine(null);
+      }
+      return;
+    }
+    if (!close || now < memory.next - 15000 || creatureVoiceBusy()) return;
+    const player = state.player;
+    const {x,z} = player;
+    const hint = projectWildsDiscoveryHint(state.encounter);
+    const attention = presence?.attention;
+    const animal = attention && attention.spaceId === state.siteSpace.spaceId && now-attention.atMs < 1100
+      && Math.hypot(x-attention.x,z-attention.z) <= 8 ? {x:attention.x,z:attention.z,species:attention.species} : undefined;
+    const weather = wildsFieldForScene(scene)?.weather ?? fallbackWeather;
+    if (weather === fallbackWeather) writeWildsKaiWeather(weather,uPulse,x,z);
+    const roof = weather.precipitation > .22 && cover &&
+      writeWildsWeatherExposure({rain:0,wind:1,sheltered:false},weather,{x,y:terrainY,z},
+        queryWildsObstacles(cover,{minX:x-1,maxX:x+1,minZ:z-1,maxZ:z+1})).sheltered;
+    const reaction = noticeField(memory,{
+      player, firstName:field.firstName, seed:speaker.seed, quiet:/quiet|patient|cautious|gentle|shy/i.test(temperament),
+      fatigue:condition.fatigue, injuries:condition.injuries.length, stage:asset.manifest.stage,
+      weather: roof ? "shelter" : weather.storm ? "storm" : weather.precipitation < .22 ? "dry" : weather.snow ? "snow" : "rain",
+      signal:hint ? {key:hint.medium,medium:hint.medium,point:hint.point} : undefined,
+      travel, animal, home:field.home, shared, returning:shared.length>0,
+      nearby:nearbyWildsEcologySites(world?.ecologySites,player).map(item=>item.site),
+      trails:trails(player,32), visited:known, capabilities:field.capabilities
+    },now);
+    if (!reaction) return;
+    motion.start = now;
+    motion.end = now + Math.max(3500, 1500 + reaction.text.length * 67);
+    motion.tone = reaction.tone;
+    motion.target = reaction.target;
+    setLine(reaction);
+    const context = volume > 0 && field.voiceContext();
+    if (!context) return;
+    const controller = new AbortController();
+    voice.current = controller;
+    const soft = reaction.tone === "soft";
+    const excited = reaction.tone === "joy" || reaction.tone === "alert";
+    // Schedule synthesis after this frame. Never wait for a model, permission
+    // prompt, service or response, and never interrupt a deliberate dialogue.
+    const start = window.setTimeout(() => {
+      if (controller.signal.aborted || context.state !== "running" || document.hidden || creatureVoiceBusy()) return;
+      const stream = beginCreatureVoiceStream(asset.id, speaker, {
+        uPulse, birthMomentMs:Date.parse(asset.manifest.capturedAt), quickVoice:true,
+        fieldContext:context, temperament, onMouth: amount => { motion.mouth = Math.min(1,amount / Math.max(.15,volume)); },
+        performance: {
+          register:soft ? -28 : excited ? 54 : 12, rate:(soft ? .95 : excited ? 1.05 : 1) - .0007*condition.fatigue,
+          emphasis:excited ? .04 : .018, presence:volume*(soft ? .86 : 1), air:soft ? -.55 : .45
+        }
+      },controller.signal);
+      stream.pushText(reaction.text);
+      stream.finish();
+    }, 0);
+    controller.signal.addEventListener("abort",()=>window.clearTimeout(start),{once:true});
+  });
+
+  if (hideLabel) return null;
+  if (!line || !active) return <Html center className="wilds-world-label" occlude={false} position={[0,.96,0]} zIndexRange={[10,0]}>
+    <span>{label}</span>
+  </Html>;
+  return <Html position={[0,1.42,0]} zIndexRange={[18,12]} style={{pointerEvents:"none"}}
+    calculatePosition={(node,camera,size)=>{
+      vector.setFromMatrixPosition(node.matrixWorld).project(camera);
+      const x = (vector.x+1)*size.width/2;
+      const y = (1-vector.y)*size.height/2;
+      const wide = size.height <= 500 && size.width > size.height;
+      const narrow = !wide && size.width <= 360;
+      const half = narrow ? Math.min(122,size.width*.44) : Math.min(108,size.width*.31);
+      // Leave space for the top instruments. In short landscapes the gap
+      // between the two instrument clusters is the only clear sight line.
+      const inset = wide ? Math.min(166, size.width/2 - half) : 9;
+      const center = THREE.MathUtils.clamp(x, half+inset, size.width-half-inset);
+      anchor.current?.style.setProperty("--tail",THREE.MathUtils.clamp(x-center,17-half,half-17)+"px");
+      return [center, wide ? 153 : Math.max(narrow ? 237 : size.width < 641 ? 254 : 106,y)];
+    }}>
+    <div ref={anchor} style={{"--accent": accent} as CSSProperties} className={styles.balloon} role="status" data-tone={line.tone}>
+      <strong>{label}</strong><span>{line.text}</span>
+    </div>
+  </Html>;
+}

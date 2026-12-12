@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { WildsEnvironmentResponse } from "./wilds-environment-response";
 import type { WildsTerrainWaterProjection } from "./wilds-terrain-rendering";
 import { WILDS_TERRAIN_TILE_SIZE } from "./wilds-terrain-authority";
 
@@ -30,9 +31,11 @@ export function createWildsWaterSurface(river = false) {
   const sky = { value: new THREE.Color("#80c7df") };
   const mist = { value: new THREE.Color("#b9e5ea") };
   const wind = { value: new THREE.Vector2() };
+  const swimmer = { value: new THREE.Vector4() };
+  const activity = { value: new THREE.Vector2() };
   const swell = { value: river ? .006 : .032 };
   const compile: THREE.Material["onBeforeCompile"] = shader => {
-    Object.assign(shader.uniforms, { wildsOrigin: origin, wildsWaveTime: time, wildsSky: sky, wildsMist: mist, wildsBreeze: wind, wildsSwell: swell });
+    Object.assign(shader.uniforms, { wildsOrigin: origin, wildsWaveTime: time, wildsSky: sky, wildsMist: mist, wildsBreeze: wind, wildsSwell: swell, wildsSwimmer: swimmer, wildsActivity: activity });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
         varying vec2 vWildsWater;
@@ -52,7 +55,9 @@ export function createWildsWaterSurface(river = false) {
         varying vec2 vWildsWater;
         uniform float wildsWaveTime;
         uniform vec3 wildsSky, wildsMist;
-        uniform vec2 wildsBreeze;`)
+        uniform vec2 wildsBreeze, wildsActivity;
+        uniform vec4 wildsSwimmer;
+        float wildsFoam = 0.0;`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         if (gl_FrontFacing) {
           float t = wildsWaveTime;
@@ -65,6 +70,37 @@ export function createWildsWaterSurface(river = false) {
           float fleck = sin(dot(p, vec2(286., 413.)) - 3.61 * t + 2.2 * ripple);
           vec2 slope = vec2(.037, .0185) * crest + vec2(-.012, .032) * crossWave
             + detail * (vec2(.017, .046) * chop + vec2(.021, -.036) * ripple + vec2(.016, .023) * fleck + wildsBreeze * (chop + ripple));
+          // Local phase lives in the same rebased coordinates as the swell.
+          // The response only perturbs lighting. Never move the swim plane.
+          if (wildsActivity.x > .001) {
+            vec2 local = p * (192.0 / 6.28318530718) - wildsSwimmer.xy;
+            float r2 = dot(local, local);
+            if (r2 < 16.0) {
+              vec2 forward = wildsSwimmer.zw;
+              vec2 across = vec2(-forward.y, forward.x);
+              float behind = -dot(local, forward);
+              float side = dot(local, across);
+              float radius = sqrt(r2 + .0001);
+              float weight = wildsActivity.x * (1.0 - smoothstep(.35, 3.85, radius));
+              float bow = cos(radius * 14.0 - 6.4 * t) * (1.0 - smoothstep(.25, 1.45, radius));
+              float reach = abs(side) - .28 - max(0.0, behind) * .41;
+              float track = smoothstep(-.32, .15, behind) * (1.0 - smoothstep(.0, .54, abs(reach)));
+              float crestV = cos(reach * 12.0 - t * 3.4 + behind * 3.0);
+              slope += weight * (.085 * bow * local / radius + .16 * track * crestV * (across * sign(side) + forward * .41));
+              wildsFoam = weight * (.14 * track * max(0., crestV) + .06 * max(0., bow));
+            }
+          }
+          // A seeded drop expands and fades before its cell resets.
+          if (wildsActivity.y > .03 && detail > .0) {
+            vec2 grid = p * (288.0 / 6.28318530718);
+            vec2 cell = mod(floor(grid), 288.0);
+            float seed = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 4375.85453);
+            vec2 drop = fract(grid) - .5 + .21 * (fract(vec2(13.0, 17.0) * seed) - .5);
+            float age = fract(t * .88 + seed);
+            float radius = length(drop);
+            float ring = (1.0 - smoothstep(.0, .047, abs(radius - age * .33))) * (1.0 - age);
+            slope += drop * ring * wildsActivity.y * detail * 1.45;
+          }
           normal = normalize(normal - mat3(viewMatrix) * vec3(slope.x, 0., slope.y));
           nonPerturbedNormal = normal;
         }`)
@@ -77,6 +113,7 @@ export function createWildsWaterSurface(river = false) {
           float grazing = 1.0 - clamp(dot(eye, normal), 0., 1.);
           float fresnel = .055 + .79 * grazing * grazing * grazing;
           outgoingLight = mix(outgoingLight, skyLight, fresnel);
+          outgoingLight += wildsFoam * skyLight;
           #if NUM_DIR_LIGHTS > 0
             float glint = max(0., dot(reflected, directionalLights[0].direction));
             outgoingLight += directionalLights[0].color * (.065 * pow(glint, 40.) + .38 * pow(glint, 320.));
@@ -94,8 +131,13 @@ export function createWildsWaterSurface(river = false) {
   };
   return {
     compile,
-    update(x: number, z: number, seconds: number, scene: THREE.Scene, breeze?: THREE.Vector2) {
+    update(x: number, z: number, seconds: number, scene: THREE.Scene, breeze?: THREE.Vector2,
+      field?: WildsEnvironmentResponse, player?: { x: number; z: number }) {
       origin.value.set(x % 192, z % 192);
+      const wake = !river && player && field ? field.wake : 0;
+      activity.value.set(wake, field?.rain ?? 0);
+      if (wake && player && field) swimmer.value.set(player.x - x + origin.value.x, player.z - z + origin.value.y,
+        field.directionX, field.directionZ);
       time.value = seconds % (200 * Math.PI);
       if (scene.background instanceof THREE.Color) sky.value.copy(scene.background);
       mist.value.copy(scene.fog?.color ?? sky.value);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { foliageWindForScene } from './use-wilds-foliage-breeze';
+import { foliageWindForScene, wildsFieldForScene } from './use-wilds-foliage-breeze';
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { PlayState } from "@/features/play/game-state";
@@ -74,10 +74,10 @@ export function WildsAtmosphere({
   const hot = encounter.phase === "hint" && encounter.proximity === "hot";
   // A neutral skylight preserves material colors; the existing celestial key supplies warmth.
   const skyLight = useMemo(() => new THREE.Color("#d8e8e5")
-    .lerp(new THREE.Color(expression.sky.tint), .28 + expression.night.amount * .72)
+    .lerp(new THREE.Color(expression.sky.tint), .28 + expression.night.amount * .51)
     .getStyle(), [expression.sky.tint, expression.night.amount]);
   const groundLight = useMemo(() => new THREE.Color("#6c7956")
-    .lerp(new THREE.Color("#050811"), expression.night.amount)
+    .lerp(new THREE.Color("#344956"), expression.night.amount)
     .getStyle(), [expression.night.amount]);
   // Keep a soft front fill and let it favor the shadow side as the sun travels. Ease through dusk
   // instead of switching the entire scene to blue at a single threshold.
@@ -90,7 +90,7 @@ export function WildsAtmosphere({
   </group>;
   return (
     <group name={`verdant-atmosphere-${biome.weather}`}>
-      <hemisphereLight color={skyLight} groundColor={groundLight} intensity={(expression.lighting.hemisphere + .5 * (1 - expression.night.amount)) * biome.luminosity * (1 - readability.darkness * 0.42)} />
+      <hemisphereLight color={skyLight} groundColor={groundLight} intensity={(expression.lighting.hemisphere + .5 - .24 * expression.night.amount) * biome.luminosity * (1 - readability.darkness * 0.42)} />
       <directionalLight
         castShadow
         color={celestialKey.color}
@@ -118,6 +118,10 @@ export function WildsAtmosphere({
 }
 
 function SunShafts({ strength, color }: { strength: number; color: string }) {
+  const shaftsMaterial = useRef<THREE.MeshBasicMaterial>(null);
+  useFrame(({ scene }) => {
+    if (shaftsMaterial.current) shaftsMaterial.current.opacity = strength * (1 - .72 * (wildsFieldForScene(scene)?.rain ?? 0));
+  });
   const geometry = useMemo(() => {
     const positions: number[] = [];
     const colors: number[] = [];
@@ -149,7 +153,7 @@ function SunShafts({ strength, color }: { strength: number; color: string }) {
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
     <mesh name="sun-shafts" geometry={geometry} position={[0, 2.8, -1.2]} rotation={[0, 0, -.22]}>
-      <meshBasicMaterial blending={THREE.AdditiveBlending} color={color} depthWrite={false}
+      <meshBasicMaterial ref={shaftsMaterial} blending={THREE.AdditiveBlending} color={color} depthWrite={false}
         opacity={strength} side={THREE.DoubleSide} forceSinglePass transparent vertexColors />
     </mesh>
   );
@@ -217,8 +221,16 @@ function PollenDrift({ count, weather, speed, tint }: { count: number; weather: 
   }, [motes]);
   useFrame(({ scene }, delta) => {
     const air = drift.air.value;
-    if (!readability.motionScale) { air.set(0, 0, 0); return; }
+    if (!readability.motionScale) {
+      air.set(0, 0, 0);
+      if (mesh.current && !Array.isArray(mesh.current.material)) mesh.current.material.opacity = .72;
+      return;
+    }
     const wind = foliageWindForScene(scene);
+    const field = wildsFieldForScene(scene);
+    if (mesh.current && !Array.isArray(mesh.current.material)) {
+      mesh.current.material.opacity = .72 * (1 - .83 * (field?.rain ?? 0));
+    }
     air.z += Math.min(.05, delta) * (weather === "pollen-drift" ? 3.5 : 2.4) * speed;
     const lift = 30 + 26 * Math.sin(air.z * .55);
     air.x = (wind?.x ?? 0) * lift;

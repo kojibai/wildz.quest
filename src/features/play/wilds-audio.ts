@@ -509,6 +509,8 @@ export function createWildsAudioRuntime(
   return {
     prepare,
     isPrepared: () => context !== null,
+    // Reuse the gesture-unlocked stage. A caption never constructs or resumes audio.
+    voiceContext: () => unlocked && !destroyed && !settings.muted ? context : null,
     async unlock() {
       prepare();
       if (!context) return;

@@ -45,6 +45,8 @@ export function WildsBalancedStatusHud({
     onUnlock: () => void;
     ready: boolean;
     settings: WildsAudioSettingsValue;
+    fieldVoice?: boolean;
+    setFieldVoice?: (enabled: boolean) => void;
   };
   battleModalOwned: boolean;
   blocked: boolean;
@@ -106,6 +108,8 @@ export function WildsBalancedStatusHud({
           onUnlock={audio.onUnlock}
           ready={audio.ready}
           settings={audio.settings}
+          fieldVoice={audio.fieldVoice}
+          setFieldVoice={audio.setFieldVoice}
         />
         {walletEnabled ? <WildsWalletInstrument disabled={!interactionEnabled} onOpen={onOpenWallet} state={wallet} /> : null}
         <button

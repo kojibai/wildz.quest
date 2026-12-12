@@ -27,3 +27,47 @@
   color: #effff7;
   font-size: 16px;
 }
+.family {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border-block: 1px solid #a6e6cc30;
+  color: #eefdf7;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.family summary { min-height: 46px; padding: 13px 2px; font-weight: 700; cursor: pointer; }
+.family summary span { color: #ace6cd; font-size: 12px; margin-left: 10px; font-weight: 550; }
+.family p, .relative small { color: #aed0c8; font-size: 12px; }
+.family button {
+  padding: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.family nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.family nav input { max-width: 70px; }
+.family button:disabled { opacity: .5; cursor: default; }
+.family button:focus-visible, .family summary:focus-visible { outline: 2px solid #ffdf90; outline-offset: -2px; }
+.family button:enabled:hover { background: #1f443b; }
+.family .relative { width: 100%; display: grid; align-items: center; grid-template-columns: 46px minmax(0,1fr) 18px; gap: 10px; text-align: left; }
+.relative strong { display: block; font-size: 14px; }
+.family .relativeArt { width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(var(--creature-glow), #193733 75%); }
+.historyPages { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center; }
+.historyPages button {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid #8bcfbc66;
+  background: #183a39;
+  color: #e3f9ec;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 6px 12px;
+}
+.historyPages button:disabled { opacity: .45; cursor: default; }
+.historyPages input { max-width: 64px; }

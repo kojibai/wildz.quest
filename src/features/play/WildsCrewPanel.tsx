@@ -1,6 +1,11 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {Icons} from "@/components/icons";
+import type {HeldConditions} from "./companion-collection";
+import {projectWildsTraversalCapabilities} from "./wilds-traversal-capabilities";
+import {emptyAdventureCondition} from "./adventure/card-condition";
+import {currentCreatureHistoryProjection} from "./living-card-proof";
+import {isLivingCardAsset} from "./living-card-types";
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsCrewMode } from "./wilds-crew-preferences";
 import type { WildsCrewTravelHistory } from "./WildsCrewTravelJournal";
@@ -19,8 +24,10 @@ export type WildsCrewView = {
   sort: WildsCrewSort;
 };
 
-export function WildsCrewPanel({ owner, viewRef, cards, modes, accompanyingAssetIds, reports = {}, onOpenCard, onModeChange, readHistory }: {
+export function WildsCrewPanel({ owner, viewRef, cards, modes, leaderId, cardConditions, accompanyingAssetIds, reports = {}, onOpenCard, onModeChange, readHistory }: {
   owner?: string;
+  leaderId?: string;
+  cardConditions?: HeldConditions;
   viewRef?: RefObject<WildsCrewView | null>;
   cards: readonly PortableCardAsset[];
   reports?: Readonly<Record<string, string>>;
@@ -37,7 +44,15 @@ export function WildsCrewPanel({ owner, viewRef, cards, modes, accompanyingAsset
   const [sort, setSort] = useState<WildsCrewSort>(initial?.sort ?? "collection");
   const searchRef = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const entries = useMemo(() => indexWildsCrewCards(cards), [cards]);
+  const entries = useMemo(() => indexWildsCrewCards(cards, cardConditions), [cards, cardConditions]);
+  const leader = useMemo(() => {
+    if (!leaderId) return null;
+    const card = cards.find(asset => asset.id === leaderId);
+    if (!card) return null;
+    const condition = isLivingCardAsset(card) ? currentCreatureHistoryProjection(card).condition
+      : cardConditions?.[card.id] ?? emptyAdventureCondition(card.id);
+    return {id: card.id, capabilities: projectWildsTraversalCapabilities(card,condition).capabilities};
+  }, [leaderId, cards, cardConditions]);
   const [region, setRegion] = useState(initial?.habitat ?? "");
   const habitat = entries.habitats.has(region) ? region : "";
   const matches = useMemo(() => selectWildsCrewCards({entries, query, habitat, filter, sort, modes, accompanyingAssetIds}),
@@ -63,15 +78,15 @@ export function WildsCrewPanel({ owner, viewRef, cards, modes, accompanyingAsset
       <div className={styles.tools}>
         <div className={styles.search}>
           <Icons.search size={18} aria-hidden="true" />
-          <input ref={searchRef} type="search" aria-label="Search creature crew" placeholder="Name, species or rarity" value={query}
+          <input ref={searchRef} type="search" aria-label="Search creature crew" placeholder="Name, trait, ability…" value={query}
             onChange={event => {setQuery(event.target.value); goToPage(0);}} />
           {query ? <button type="button" aria-label="Clear creature search" onClick={() => {setQuery(""); goToPage(0); searchRef.current?.focus();}}><Icons.close size={16} aria-hidden="true" /></button> : null}
         </div>
         <label className={styles.sort}>
           <Icons.sliders size={17} aria-hidden="true" />
-          <span aria-hidden="true">{sort === "collection" ? "Sort" : sort === "name" ? "A–Z" : sort === "rarity" ? "Rarity" : "Newest"}</span>
+          <span aria-hidden="true">{sort === "collection" ? "Sort" : sort === "name" ? "A–Z" : sort === "rarity" ? "Rarity" : sort === "bond" ? "Bond" : "Newest"}</span>
           <select aria-label="Sort creature crew" value={sort} onChange={event => {setSort(event.target.value as WildsCrewSort); goToPage(0);}}>
-            <option value="collection">Collection order</option><option value="name">Name A–Z</option><option value="newest">Newest</option><option value="rarity">Rarest first</option>
+            <option value="collection">Collection order</option><option value="name">Name A–Z</option><option value="newest">Newest</option><option value="rarity">Rarest first</option><option value="bond">Strongest bond</option>
           </select>
         </label>
       </div>
@@ -99,8 +114,13 @@ export function WildsCrewPanel({ owner, viewRef, cards, modes, accompanyingAsset
         </nav> : null}
       </div>
     </div> : null}
+    {cards.length > 1 && <div className={styles.shortcuts} role="group" aria-label="Find companions by experience">
+      {["Care","Family","Lumber","Quarry","Victory","Healed"].map(term =>
+        <button key={term} type="button" aria-pressed={query === term}
+          onClick={() => { setQuery(query === term ? "" : term); goToPage(0); }}>{term}</button>)}
+    </div>}
     {cards.length === 0 ? <p className="wilds-expedition-empty">Your next companion begins the story. Find a creature to start your crew.</p> : browse.total===0 ? <div className={styles.empty}><Icons.search size={25} aria-hidden="true" /><strong>No creatures found.</strong><p>Try another name or switch back to all creatures.</p><button type="button" onClick={reset}>Show all creatures</button></div> : <div className={`wilds-expedition-list ${styles.grid}`}>
-      {browse.cards.map(card => <WildsCrewCreatureControls key={card.id} card={card} mode={modes[card.id]}
+      {browse.cards.map(card => <WildsCrewCreatureControls key={card.id} leader={leader} condition={cardConditions?.[card.id]} card={card} mode={modes[card.id]}
         accompanying={accompanying.has(card.id)} report={reports[card.id]}
         onOpenCard={onOpenCard} onModeChange={onModeChange} readHistory={readHistory} />)}
     </div>}

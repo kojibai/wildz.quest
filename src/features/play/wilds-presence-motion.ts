@@ -19,7 +19,7 @@ export function createWildsPresenceMotion() {
     crouched: false,
     slide: 0,
     contact: { x: 0, y: 0, z: 0, atMs: -Infinity, sequence: 0, spaceId: "", reach: 0, surface: "grass", landing: false } as Contact,
-    attention: { x: 0, y: 0, z: 0, atMs: -Infinity, spaceId: "" },
+    attention: { species: undefined as WildsAnimalSpecies | undefined, x: 0, y: 0, z: 0, atMs: -Infinity, spaceId: "" },
     companion: { x: 0, y: 0, z: 0, atMs: -Infinity, spaceId: "" },
     faunaBodies: [] as readonly WildsTerrainObstacle[],
     step: { x: NaN, z: NaN, spaceId: "", distance: 0 }

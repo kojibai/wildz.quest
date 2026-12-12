@@ -1,0 +1,93 @@
+.battle { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.battle .turn { max-width: 100%; font-size: 10px; }
+.battle .turn small { font-size: 10px; }
+.battle .console {
+  justify-self: center;
+  width: min(100%, 740px);
+  min-width: 0;
+  background: linear-gradient(155deg, rgba(18,40,37,.97), rgba(9,23,26,.97));
+  border-color: #a7ebd13b;
+  font-variant-numeric: tabular-nums;
+}
+.console .cue {
+  --intent: #ffdc93;
+  display: grid;
+  grid-template-columns: minmax(0,.85fr) minmax(0,1.9fr);
+  gap: 8px;
+  padding: 6px 8px;
+  background: linear-gradient(110deg, color-mix(in srgb,var(--intent) 12%,transparent), #ffffff06);
+  border-color: color-mix(in srgb,var(--intent) 30%,transparent);
+  border-left: 3px solid var(--intent);
+}
+.console .cue[data-mood="focus"] { --intent: #c2d1ff; }
+.console .cue[data-mood="guard"] { --intent: #89e4de; }
+.console .cue[data-mood="defeated"] { --intent: #ffb6a0; }
+.console .cue strong { font-size: 11px; color: var(--intent); overflow-wrap: anywhere; }
+.console .cue span { font-size: 11px; line-height: 1.25; white-space: normal; color: #eef9ef; overflow-wrap: anywhere; }
+.console .result {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 11px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  gap: 8px;
+}
+.result b { flex-shrink: 0; color: #ffba9d; font-weight: 750; }
+.console .condition { font-size: 9px; text-transform: capitalize; color: #d6e1ec; background: #91b1ca1e; }
+.console .condition[data-state="guard_broken"] { color: #ffe194; background: #e9bd5f20; }
+.console .actions button { min-height: 44px; padding: 6px 3px; align-content: center; }
+.console .actions button strong { font-size: 11px; line-height: 1.18; overflow-wrap: anywhere; }
+.console .actions button span { font-size: 10px; line-height: 1.2; color: #c6dcd9; }
+.console .actions button[data-counter] {
+  color: #baf2e6;
+  border-color: #8eeadc8f;
+  box-shadow: inset 0 -2px #87d9c477;
+  background: #64cdb314;
+}
+.console .actions button[data-ready] {
+  border-color: #f9d576a1;
+  background: linear-gradient(145deg,#f4ce6b35,#ccb5571f);
+  color: #fff2bd;
+}
+.energy { display: grid; gap: 3px; }
+.energy b { color: #f8de86; font-size: 11px; }
+.energy[data-low] b { color: #ffbf99; }
+.energy small { color: #c3d8d4; font-size: 10px; }
+.console .reserves {
+  max-height: calc(100dvh - var(--wildz-combat-control-clearance) - 84px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  grid-template-columns: minmax(0,1fr);
+}
+.reserves .search, .reserves .pages input {
+  border-radius: 10px; background: #0e211e; color: #e5ffef;
+  border: 1px solid #9ed9bc4a; padding: 6px 10px;
+  min-width: 0; min-height: 44px; font-size: 16px;
+}
+.reserves .search::placeholder { color: #b9d2c7; }
+.reserves .pages { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px; }
+.reserves .pages input { width: 56px; text-align: center; }
+.pages button {
+  min-height: 44px; padding: 5px 10px; font-size: 12px; border-radius: 10px;
+  background: #204c3d; border: 1px solid #86cfb459; color: #d6fdef;
+}
+.pages button:disabled { opacity: .5; }
+.advantage { color: #ffde95; }
+@media (max-width: 560px) {
+  .actions button:last-child { grid-column: 1 / -1; grid-auto-flow: column; justify-content: center; align-items: center; gap: 10px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .battle .console { gap: 4px; padding: 5px; }
+  .console .cue { grid-template-columns: auto 1fr; padding: 3px 6px; }
+  .console .actions { grid-template-columns: repeat(5,minmax(0,1fr)); gap: 3px; }
+  .console .actions button:last-child { grid-column: auto; grid-auto-flow: row; gap: 2px; }
+  .console .actions button { padding-block: 3px; }
+  .console .actions button strong { font-size: 10px; }
+  .console .actions button span { font-size: 9px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .result b { animation: impact 260ms ease-out; }
+}
+@keyframes impact { from { transform: translateY(2px); color: #fff4d7; } }

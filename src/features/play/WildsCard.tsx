@@ -3,10 +3,12 @@
 import React, { memo, useEffect, useMemo, useRef } from "react";
 import { creatureForm } from "./creature-catalog";
 import { inheritedCreatureColor } from "./wilds-inherited-color";
+import { wildsCardMilestones } from "./wilds-card-milestones";
+import styles from "./WildsCardMilestones.module.css";
 import { wildsCardFoil } from "./wilds-card-foil";
 import { projectWildsCardFinish } from "./wilds-collectible-art";
 import { wildsCardArtwork } from "./wilds-card-artwork";
-import { currentCreatureHistoryProjection } from "./living-card-proof";
+import { currentCreatureHistoryProjection, currentRevision } from "./living-card-proof";
 import { isLivingCardAsset } from "./living-card-types";
 import { cardDeathRecord } from "./card-death-record";
 import type { AdventureCardCondition } from "./adventure/card-condition";
@@ -28,6 +30,18 @@ export const WildsCard = memo(function WildsCard({ asset, compact = false, condi
   const livedAppearance = useMemo(() => projectWildsCardFinish(asset), [asset]);
   const foil = useMemo(() => form ? wildsCardFoil(asset.proof.digest, form.foil, livedAppearance.events) : "",
     [asset.proof.digest, form, livedAppearance.events]);
+  const showMilestones = interactive && !death;
+  const visibleRevision = useRef<{ id: string; digest: string } | null>(null);
+  useEffect(() => {
+    const node = card.current;
+    const chapter = showMilestones ? wildsCardMilestones(asset) : null;
+    const before = visibleRevision.current;
+    const digest = isLivingCardAsset(asset) ? currentRevision(asset).digest : asset.proof.digest;
+    visibleRevision.current = { id: asset.id, digest };
+    if (!node || !chapter?.moment || before?.id !== asset.id || before.digest !== chapter.previous) return;
+    node.dataset.moment = chapter.moment;
+    return () => { delete node.dataset.moment; };
+  }, [asset, showMilestones]);
   const sheen = useRef<HTMLDivElement>(null);
   const bounds = useRef<DOMRect | null>(null);
   const light = (event: React.PointerEvent<HTMLElement>) => {
@@ -71,7 +85,7 @@ export const WildsCard = memo(function WildsCard({ asset, compact = false, condi
   return (
     <article
       aria-label={`${asset.manifest.name}, Level ${level}, Stage ${form.stage}, ${form.rarity} Wilds card`}
-      className={`wilds-collectible-card foil-${form.foil}${compact ? " compact" : ""}${death ? " is-dead" : ""}`}
+      className={`wilds-collectible-card foil-${form.foil} ${styles.surface}${compact ? " compact" : ""}${death ? " is-dead" : ""}`}
       data-conscious={interactive ? "true" : "false"}
       data-care-memory={livedAppearance.care}
       data-lived={livedAppearance.events > 0 ? "true" : "false"}

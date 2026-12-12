@@ -4,18 +4,21 @@ import { useLayoutEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { KAI_PULSE_DURATION_MS } from "./kai-klok-moment";
-import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
+import { createWildsEnvironmentResponse, type WildsEnvironmentResponse } from "./wilds-environment-response";
+import { writeWildsKaiWeather } from "./wilds-kai-wind";
 
 // One sample per scene supplies plants, clothing, drifting pollen and water.
-const winds = new WeakMap<THREE.Scene, THREE.Vector2>();
-export function foliageWindForScene(scene: THREE.Scene) { return winds.get(scene); }
+const winds = new WeakMap<THREE.Scene, { wind: { value: THREE.Vector2 }; field: WildsEnvironmentResponse }>();
+export function foliageWindForScene(scene: THREE.Scene) { return winds.get(scene)?.wind.value; }
+export function wildsFieldForScene(scene: THREE.Scene) { return winds.get(scene)?.field; }
 
 /** Presentation only. Kai selects the field; elapsed time only bridges snapshots.
  * A stale Kai source stops extrapolating after one second. No new clock or fetch. */
 export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedMotion: boolean, kaiUPulse: number, anchorX: number, anchorZ: number) {
   const breeze = useMemo(() => {
     const wind = { value: new THREE.Vector2() };
-    const vector = createWildsKaiWeatherSample();
+    const field = createWildsEnvironmentResponse();
+    const vector = field.weather;
     const anchor = { pulse: 0, elapsed: 0 };
     const phase = { value: 0 };
     const material = (blade: boolean): THREE.MeshStandardMaterial["onBeforeCompile"] => shader => {
@@ -35,25 +38,29 @@ export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedM
           #endif
           mvPosition = modelViewMatrix * mvPosition;`));
     };
-    return { wind, vector, anchor, phase, canopy: material(false), grass: material(true), scene: null as THREE.Scene | null };
+    return { wind, field, vector, anchor, phase, canopy: material(false), grass: material(true), scene: null as THREE.Scene | null };
   }, []);
   useLayoutEffect(() => {
     breeze.anchor.pulse = kaiUPulse;
     breeze.anchor.elapsed = performance.now();
   }, [breeze, kaiUPulse]);
   useLayoutEffect(() => () => {
-    if (breeze.scene && winds.get(breeze.scene) === breeze.wind.value) winds.delete(breeze.scene);
+    if (breeze.scene && winds.get(breeze.scene) === breeze) winds.delete(breeze.scene);
     breeze.scene = null;
   }, [breeze]);
   useFrame(({ scene, clock }) => {
     if (scene !== breeze.scene) {
       breeze.scene = scene;
-      winds.set(scene, breeze.wind.value);
+      winds.set(scene, breeze);
     }
-    if (reducedMotion) { breeze.wind.value.set(0, 0); return; }
+    // Explorer publishes after this callback. A missing explorer must not
+    // leave a wake or startle response suspended at the previous position.
+    breeze.field.disturbance = breeze.field.wake = 0;
+    if (reducedMotion) { breeze.field.rain = 0; breeze.wind.value.set(0, 0); return; }
     const elapsed = Math.min(1_000, Math.max(0, performance.now() - breeze.anchor.elapsed));
     const visualPulse = breeze.anchor.pulse + Math.floor(elapsed / KAI_PULSE_DURATION_MS * 1_000_000);
     writeWildsKaiWeather(breeze.vector, visualPulse, player.x, player.z);
+    breeze.field.rain = breeze.vector.precipitation * THREE.MathUtils.smoothstep(breeze.vector.temperature, .30, .34);
     breeze.phase.value = (anchorX * .71 + anchorZ * .34 - clock.elapsedTime * 2.05) % (Math.PI * 2);
     breeze.wind.value.set(breeze.vector.windX * .003, breeze.vector.windZ * .003);
   }, -.45);

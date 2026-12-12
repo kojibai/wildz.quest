@@ -264,6 +264,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         });
         const attention = presence.attention;
         attention.x = motion.position.x; attention.y = motion.position.y; attention.z = motion.position.z;
+        attention.species = animal.species;
         attention.atMs = now; attention.spaceId = spaceId;
       }
       let pose = motion.pose;

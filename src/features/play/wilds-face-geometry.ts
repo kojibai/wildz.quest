@@ -10,21 +10,24 @@ type CloseAt = (x: number, y: number, z: number) => Point;
 export class WildsFaceGeometryBuilder {
   private parts: THREE.BufferGeometry[] = [];
 
-  add(geometry: THREE.BufferGeometry, color: string | ColorAt, position: Point = [0, 0, 0], scale: Point = [1, 1, 1], close?: CloseAt, ocular = false, untextured = ocular) {
+  add(geometry: THREE.BufferGeometry, color: string | ColorAt, position: Point = [0, 0, 0], scale: Point = [1, 1, 1], close?: CloseAt, ocular = false, untextured = ocular, speech?: (x:number,y:number) => number) {
     geometry.scale(...scale);
     geometry.translate(...position);
     const positions = geometry.getAttribute("position");
     if (!geometry.index) geometry.setIndex(Array.from({ length: positions.count }, (_, index) => index));
     const colors = new Float32Array(positions.count * 3);
+    const mouth = new Float32Array(positions.count);
     const closed = new Float32Array(positions.count * 3);
     const tint = typeof color === "string" ? new THREE.Color(color) : null;
     for (let i = 0; i < positions.count; i++) {
       const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
       const c = tint ?? (color as ColorAt)(x, y, z, i);
       c.toArray(colors, i * 3);
+      if (speech) mouth[i] = speech(x,y);
       if (close) closed.set(close(x, y, z), i * 3);
       else { closed[i*3] = x; closed[i*3+1] = y; closed[i*3+2] = z; }
     }
+    geometry.setAttribute("faceMouth", new THREE.BufferAttribute(mouth, 1));
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geometry.setAttribute("faceClosed", new THREE.BufferAttribute(closed, 3));
     geometry.setAttribute("faceOcular", new THREE.BufferAttribute(new Float32Array(positions.count).fill(ocular ? 1 : 0), 1));
@@ -165,11 +168,15 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
 /** Same program for every face; each actor updates only its blink uniform. */
 export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, surfaceRelief = 0) {
   const blink = { value: 0 };
+  const speech = { value: 0 };
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness,
     bumpMap: surfaceRelief ? map : null, bumpScale: surfaceRelief });
   material.onBeforeCompile = shader => {
     shader.uniforms.wildsFaceBlink = blink;
+    shader.uniforms.wildsSpeech = speech;
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
+      attribute float faceMouth;
+      uniform float wildsSpeech;
       attribute vec3 faceClosed;
       attribute vec3 faceClosedNormal;
       attribute float faceOcular;
@@ -181,6 +188,8 @@ export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, sur
         objectNormal = normalize(mix(objectNormal, faceClosedNormal, wildsFaceBlink));`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         transformed = mix(transformed, faceClosed, wildsFaceBlink);
+        transformed.y += faceMouth * wildsSpeech;
+        transformed.z += abs(faceMouth) * wildsSpeech * .24;
         vFaceOcular = faceOcular;
         vFaceUntextured = faceUntextured;`);
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vFaceOcular;\nvarying float vFaceUntextured;")
@@ -207,6 +216,6 @@ export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, sur
         outgoingLight += vFaceOcular * vec3(.68, .82, 1.) * upper * (.034 + .16 * edge * edge);
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => "wildz.face-lids.v3";
-  return { material, blink };
+  material.customProgramCacheKey = () => "wildz.face-lids.v4";
+  return { material, blink, speech };
 }

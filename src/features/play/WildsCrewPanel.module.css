@@ -188,3 +188,40 @@
   .identity .portrait { width: 68px; height: 68px; }
   .filters button, .region { font-size: 11px; }
 }
+.shortcuts {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+  padding: 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+  scrollbar-width: thin;
+}
+.shortcuts button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding-inline: 14px;
+  background: #0b2326;
+  color: #c6e7dc;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font: 650 12px/1.3 system-ui, sans-serif;
+  cursor: pointer;
+}
+.shortcuts button[aria-pressed="true"] { background: #1a493c; border-color: var(--mint); color: #beffe7; }
+.shortcuts button:hover { border-color: var(--mint); }
+.shortcuts button:focus-visible { outline: 2px solid #ffdf90; }
+.traits {
+  display: flex;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 0 2px 10px;
+  color: #c2ded6;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.traits span::first-letter { text-transform: uppercase; }
+.traits b { color: #f6db96; }

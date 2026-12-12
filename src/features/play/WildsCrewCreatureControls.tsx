@@ -1,4 +1,7 @@
 "use client";
+import {companionCare, companionTemperament} from "./companion-collection";
+import {emptyAdventureCondition, type AdventureCardCondition} from "./adventure/card-condition";
+import {projectWildsTraversalCapabilities, type WildsTraversalCapability} from "./wilds-traversal-capabilities";
 import { Icons } from "@/components/icons";
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsCrewMode } from "./wilds-crew-preferences";
@@ -9,8 +12,10 @@ import {currentCreatureHistoryProjection} from "./living-card-proof";
 import styles from "./WildsCrewPanel.module.css";
 
 /** Both Vault and the HUD issue commands to the campaign's expedition controller. */
-export function WildsCrewCreatureControls({ card, mode, accompanying, report, disabled = false, onOpenCard, onModeChange, readHistory }: {
+export function WildsCrewCreatureControls({ card, mode, leader, condition, accompanying, report, disabled = false, onOpenCard, onModeChange, readHistory }: {
   card: PortableCardAsset;
+  leader?: {id: string; capabilities: readonly WildsTraversalCapability[]} | null;
+  condition?: AdventureCardCondition;
   mode?: WildsCrewMode;
   accompanying: boolean;
   report?: string;
@@ -21,7 +26,16 @@ export function WildsCrewCreatureControls({ card, mode, accompanying, report, di
 }) {
   const progress = isLivingCardAsset(card) ? currentCreatureHistoryProjection(card) : null;
   const { name, species, rarity } = card.manifest;
+  const care = companionCare(card, condition);
+  const fit = (() => {
+    if (care || !leader || leader.id === card.id || disabled) return null;
+    const skills = projectWildsTraversalCapabilities(card, progress?.condition ?? condition ?? emptyAdventureCondition(card.id));
+    const extra = skills.capabilities.filter(skill => !leader.capabilities.includes(skill));
+    if (extra.includes("flight")) return "Flight";
+    return extra.includes("swim") ? "Swimming" : extra.includes("climb") ? "Climbing" : extra.includes("glide") ? "Gliding" : null;
+  })();
   return <fieldset className={`wilds-expedition-card ${styles.card}`} data-accompanying={accompanying} aria-label={name}>
+    <>
     <div className={styles.identity}>
       <WildsCreatureThumbnail asset={card} className={styles.portrait} />
       <div>
@@ -33,6 +47,11 @@ export function WildsCrewCreatureControls({ card, mode, accompanying, report, di
       {onOpenCard && <button className={styles.cardLink} type="button" aria-label={`Open ${name} in Vault`}
         onClick={() => onOpenCard(card.id)}><Icons.chevronRight size={19} aria-hidden="true" /></button>}
     </div>
+    {onOpenCard && <div className={styles.traits}>
+      <span>{companionTemperament(card)}</span>
+      {care ? <b>{care}</b> : leader?.id === card.id ? <b>Leading</b> : fit ? <b>{fit} as leader</b> : null}
+    </div>}
+    </>
     <div role="group" aria-label={`${card.manifest.name} movement`} className="wilds-expedition-actions">
       {(["follow", "roam"] as const).map(value => <button key={value} disabled={disabled} type="button" aria-pressed={mode === value}
         onClick={() => onModeChange(card.id, value)}>

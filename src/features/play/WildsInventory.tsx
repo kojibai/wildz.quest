@@ -31,6 +31,8 @@ import type { WildsPlayerVaultPayload, createWildsPlayerVault } from "./wilds-pl
 import type { WildzPreparedIdentityOwnedCard } from "@/lib/receiz/wildz-identity-adapter";
 import { WildsCardScene } from "./WildsCardScene";
 import { WildsCreatureThumbnail } from "./WildsCreatureThumbnail";
+import {companionQuery, companionSearch} from "./companion-collection";
+import {WildsCardFamily} from "./WildsCardFamily";
 import { WildsGrowthPanel } from "./WildsGrowthPanel";
 import { CreatureConsciousnessPanel } from "./CreatureConsciousnessPanel";
 import { CreatureContinuityPanel } from "./CreatureContinuityPanel";
@@ -64,7 +66,7 @@ import { friendlyWildzRestoreError } from "@/features/identity/wildz-restore";
 
 export function WildsInventory({
   state,
-  ownerReceizId,
+  ownerReceizId, firstName,
   kaiMoment,
   focusedAssetId,
   cardOrder,
@@ -84,6 +86,7 @@ export function WildsInventory({
   readCrewHistory?: WildsCrewTravelHistory;
   state: PlayState;
   ownerReceizId: string;
+  firstName?: string;
   kaiMoment: KaiKlokMoment;
   focusedAssetId: string | null;
   cardOrder: WildzCardSort;
@@ -149,21 +152,17 @@ export function WildsInventory({
   const secondParent = useMemo(() => fusionOpen && fusionParentB && selectedId !== fusionParentB
     ? state.inventory.find(asset => asset.id === fusionParentB) : undefined, [fusionOpen, fusionParentB, selectedId, state.inventory]);
   const orderedInventory = useMemo(() => sortWildzCards(state.inventory, cardOrder), [cardOrder, state.inventory]);
+  const searchText = useMemo(() => companionSearch(orderedInventory, state.adventureConditions), [orderedInventory, state.adventureConditions]);
   const matches = useMemo(() => {
-    const terms = new Map<string,string>();
-    const needle = query.trim().toLowerCase();
-    return orderedInventory.filter((asset) => {
+    const tokens = companionQuery(query);
+    return orderedInventory.filter((asset, index) => {
       const form = creatureForm(asset.manifest.formId);
       if (!form || (rarity !== "all" && form.rarity !== rarity)) return false;
-      if (!needle || asset.manifest.name.toLowerCase().includes(needle)) return true;
-      let text = terms.get(form.id);
-      if (!text) {
-        text = `${form.name} ${form.species} ${form.habitat} ${form.abilities.map(ability => ability.name).join(" ")} ${form.cardNumber}`.toLowerCase();
-        terms.set(form.id, text);
-      }
-      return text.includes(needle) || asset.manifest.species.toLowerCase().includes(needle);
+      if (!tokens.length) return true;
+      const text = searchText(index);
+      return tokens.every(token => text.includes(token));
     });
-  }, [orderedInventory, query, rarity]);
+  }, [orderedInventory, query, rarity, searchText]);
   const pageSize = inventoryPageSize(compact);
   const previousPageSize = useRef(pageSize);
   const inventoryIds = useMemo(() => orderedInventory.map(asset => asset.id), [orderedInventory]);
@@ -535,7 +534,7 @@ export function WildsInventory({
         </section>
       ) : null}
       <div className="wilds-inventory-toolbar">
-        <input aria-label="Search creature cards" onChange={(event) => { setQuery(event.target.value); setPage(0); }} placeholder="Search creatures, habitats, abilities…" type="search" value={query} />
+        <input aria-label="Search creature cards" onChange={(event) => { setQuery(event.target.value); setPage(0); }} placeholder="Name, trait, habitat, ability…" type="search" value={query} />
         <select aria-label="Filter card rarity" onChange={(event) => { setRarity(event.target.value); setPage(0); }} value={rarity}>
           <option value="all">All rarities</option><option value="trail">Trail</option><option value="uncommon">Uncommon</option><option value="rare">Rare</option><option value="mythic">Mythic</option><option value="eternal">Eternal</option>
         </select>
@@ -605,6 +604,12 @@ export function WildsInventory({
               {cardSaveState === "success" ? <span aria-hidden="true" className="wilds-card-save-celebration"><i /><i /><i /><i /></span> : null}
             </div>
             {publicLinkStatus ? <div role="status" className={`wilds-card-public-link-status ${styles.publicLinkStatus}`}><Icons.external aria-hidden="true" size={18} /><div><strong>Public sharing link</strong><span>{publicLinkStatus}</span></div></div> : null}
+            <WildsCardFamily key={selected.id} card={selected} inventory={orderedInventory} onInspect={id => {
+              setQuery("");
+              setRarity("all");
+              setPage(inventoryPageForAsset(inventoryIds, id, pageSize));
+              setSelectedId(id);
+            }} />
             <WildsGrowthPanel
               key={selected.id} asset={selected} retired={selectedRetired}
               catalystIds={state.ascensionCatalysts}
@@ -619,6 +624,7 @@ export function WildsInventory({
               progress={state.livingProgress[selected.id] ?? null}
             />
             <CreatureConsciousnessPanel
+              firstName={firstName}
               asset={selected}
               ownerReceizId={ownerReceizId}
               kaiMoment={kaiMoment}

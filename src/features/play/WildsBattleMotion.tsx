@@ -55,6 +55,7 @@ type BattleMotion = {
   sampled: number;
   contacted: boolean;
   guarded: boolean;
+  focused: boolean;
 };
 
 function resetActor(actor: WildsBattleActorMount) {
@@ -118,15 +119,22 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
         if (projectile.current) projectile.current.visible = false;
       }
       wild.attack.current = null;
+      player.pose.current = null;
       previous.current = current;
       motion.current = strikes.length ? { strikes, playerSlot: feedback?.playerSlot ?? 0, wildSlot: feedback?.wildSlot ?? 0,
         gesture: null, index: 0, elapsed: 0, sampled: 0, contacted: false,
-        guarded: current?.transcript.at(-1)?.action === "guard" } : null;
+        guarded: current?.transcript.at(-1)?.action === "guard",
+        focused: current?.transcript.at(-1)?.action === "focus" } : null;
       if (!strikes.length) control?.onPresented(current);
     }
     const active = motion.current;
     if (!active || !current) {
       const intent = !reducedMotion && current?.phase === "player_turn" ? current.intent : undefined;
+      // A winded companion shifts its weight after contact. Keep movement and
+      // the next input immediate, without extending the accepted strike.
+      player.pose.current = !reducedMotion && current && current.player.hpRatio <= .3
+        ? current.player.hp === 0 ? "weakened" : "brace"
+        : null;
       wild.pose.current = intent?.kind === "break" ? "coil" : intent?.kind === "recover" ? "brace" : null;
       wild.attack.current = intent?.move && intent.kind !== "recover" ? WILD_INTENT_POSES[intent.move.kind] : null;
       return;
@@ -151,7 +159,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
       active.gesture = side === "player"
         ? projectWildsBattleGesture(current.player, active.playerSlot, "", playerFormId)
         : projectWildsBattleGesture(current.wild, active.wildSlot, current.encounterSeed, wildFormId);
-      flashMaterial.current?.color.set(active.gesture.color);
+      flashMaterial.current?.color.set(active.guarded ? "#89e4de" : active.focused ? "#c2d1ff" : active.gesture.color);
       projectileMaterial.current?.color.set(active.gesture.color);
       if (process.env.NODE_ENV !== "production") {
         gl.domElement.dataset.wildsBattleStart = `${current.turn}:${active.index}:${side}`;
@@ -170,7 +178,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
     faceContact(receiving, scratch.origin, scratch.local, weight);
     const finished = active.sampled >= endMs;
     attacker.pose.current = finished ? null : "attack";
-    defender.pose.current = finished ? null : active.guarded ? "brace"
+    defender.pose.current = finished ? null : active.guarded ? "brace" : active.focused ? "coil"
       : active.sampled >= contactMs ? "impact" : side === "player" ? "idle" : null;
     if (!finished && !reducedMotion) {
       const pose = attackPose.current;
@@ -245,14 +253,23 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
       direction.subVectors(local, origin);
       direction.y = 0;
       direction.normalize();
-      if (!reducedMotion) local.addScaledVector(direction, (1 - recovery) ** 2 * (active.guarded ? .065 : .18) * gesture.weight);
+      if (!reducedMotion) {
+        // Lean into a block, turn aside when focused, or absorb the full
+        // impact. Only touch display transforms, after exact contact.
+        const recoil = Math.sin(Math.PI * recovery) * (1 - recovery) * gesture.weight;
+        const distance = active.guarded ? .065 : active.focused ? .085 : .18;
+        local.addScaledVector(direction, (1 - recovery) ** 2 * distance * gesture.weight);
+        receiving.rotation.x = recoil * (active.guarded ? .06 : active.focused ? -.05 : -.16);
+        receiving.rotation.z = recoil * gesture.bank * (active.focused ? .22 : active.guarded ? .035 : .095);
+      }
       receiving.position.copy(receiving.parent!.worldToLocal(local));
       if (flash.current && flashMaterial.current) {
         flash.current.visible = recovery < 1;
         flash.current.position.copy(target);
         flash.current.quaternion.copy(camera.quaternion);
-        flash.current.scale.setScalar(.18 + recovery * .44);
-        flashMaterial.current.opacity = .78 * (1 - recovery);
+        const size = reducedMotion ? .26 : .18 + recovery * .44;
+        flash.current.scale.set(size, size * (active.guarded ? 1.25 : active.focused ? .62 : 1), size);
+        flashMaterial.current.opacity = (reducedMotion ? .32 : .78) * (1 - recovery);
       }
       if (!active.contacted) {
         active.contacted = true;

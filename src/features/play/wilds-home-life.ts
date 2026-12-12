@@ -1,6 +1,7 @@
+import type {PortableCardAsset} from "./portable-card";
 /** Home suggestions project admitted structures and owned companions; they grant no resources. */
 export type WildsHomeAction = "rest" | "craft" | "storage" | "invite";
-export type WildsHomeResident = Readonly<{ id: string; name: string }>;
+export type WildsHomeResident = Readonly<{ id: string; name: string; card?: PortableCardAsset }>;
 export type WildsHomeStructure = Readonly<{ structureId: string; blueprint: string; position: { x: number; z: number } }>;
 export type WildsHomeLife = Readonly<{
   title: string;

@@ -1,0 +1,181 @@
+import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
+import type { WildsEcologyFamilyId, WildsEcologySite } from "./wilds-ecology";
+import type { WildsDiscoverySiteFamily, WildsDiscoverySiteProjection, WildsDiscoveryRouteRequirement } from "./wilds-discovery-sites";
+import type { WildsJourneyMemory } from "./wilds-journey";
+import { projectWildsDiscoveryAccess } from "./wilds-discovery-story";
+import { wildsTrailDirection } from "./wilds-journey-discovery";
+
+type Point = Readonly<{x:number;z:number}>;
+type Tone = "wonder" | "soft" | "alert" | "joy";
+export type FieldReaction = {
+  key: string; text: string; tone: Tone; target?: Point; named: boolean;
+};
+
+// This is a private form of address. Never include it in the voice signature,
+// observer history, remote prompts, presence messages or transferred artifacts.
+export function explorerFirstName(value?: string | null) {
+  const name = value?.normalize("NFC").trim().replace(/\s+/gu, " ");
+  if (!name || /^(?:wildz?|wilds?|receiz|guest|player|explorer|trainer|anonymous)(?: explorer)?(?:[ _-]*\d+)?$/i.test(name)
+    || /[@/:\u202a-\u202e\u2066-\u2069]/u.test(name)) return "";
+  const first = name.split(" ")[0]!;
+  return /^[\p{L}][\p{L}\p{M}’'-]{0,23}$/u.test(first) ? first : "";
+}
+
+const ecology: Record<WildsEcologyFamilyId, readonly [string,string,string]> = {
+  "settlement-distress": ["A distress call. Can we help?", "Someone needs us by those beacons!", "The beacons are steady again. I can breathe."],
+  "stormfront": ["That storm is close. Stay with me.", "Hear the storm? Let's find cover.", "Look at the glass the storm left behind."],
+  "creature-migration": ["So many little tracks. Let's go quietly.", "They're moving together. Can we watch?", "Look, a nesting place. Soft steps here."],
+  "resource-bloom": ["Look what's growing over there!", "A bloom! Let's gather a little.", "See those shoots? The meadow is growing back."],
+  "unstable-portal": ["That light is wobbling. Careful.", "The air is folding over there!", "Just a sliver of light left in the rift."],
+  "wandering-market": ["A traveling market! Want to look?", "Let's peek at the stalls.", "They left the lanterns along the trail."],
+  "echo-ruin": ["Can you hear the echoes in those stones?", "Old stones. Shall we listen?", "I wonder what those stones remember."],
+  "convergence-festival": ["A festival! Let's get closer.", "Can we join the celebration?", "The ribbons are still here."]
+};
+
+const trail: Record<WildsDiscoverySiteFamily, string> = {
+  cave:"A cave", "mountain-pass":"A mountain pass", "hidden-valley":"A hidden valley",
+  canyon:"A canyon", "submerged-grotto":"A flooded grotto", reef:"A reef", trench:"A deep trench",
+  ruin:"Old ruins", "canopy-route":"A path in the trees", spring:"A spring", cavern:"A cavern", "sky-island":"A floating island"
+};
+
+const revisit = {
+  met: ["This is where we met. I remember you.", "Right here. Our very first hello."],
+  built: ["We built something together here.", "I remember helping you build here."],
+  discovered: ["Remember finding this place together?", "I know this spot. We found it together."],
+  harvest: ["We've gathered here together before.", "I remember this gathering spot."],
+  home: ["I know this place. We've rested here.", "Remember our quiet time here?"]
+} as const;
+
+export type FieldObservation = {
+  player: Point; firstName: string; seed: number; quiet: boolean;
+  fatigue: number; injuries: number; stage: number;
+  weather: "dry" | "rain" | "storm" | "snow" | "shelter";
+  travel: "ground" | "air" | "swim";
+  signal?: { key: string; medium: "water" | "air" | "ground"; point: Point };
+  nearby: readonly WildsEcologySite[];
+  trails: readonly WildsDiscoverySiteProjection[];
+  visited: ReadonlySet<string>;
+  capabilities: readonly WildsDiscoveryRouteRequirement[];
+  shared: readonly WildsJourneyMemory[];
+  home?: Point;
+  animal?: Point & {species?: WildsAnimalSpecies};
+  returning: boolean;
+};
+
+export function createFieldAttention() {
+  return {
+    spoken: new Map<string,number>(), next: 0, lastName: -Infinity, last: "",
+    previous: null as Pick<FieldObservation,"weather"|"travel"|"injuries"|"stage"|"fatigue"> | null,
+    metAt: -1, greeted: false, lastMemory: "", started: false, lines: 0
+  };
+}
+export type FieldAttention = ReturnType<typeof createFieldAttention>;
+const distance = (p:Point,q:Point) => Math.hypot(p.x-q.x,p.z-q.z);
+
+// Session-local presentation only. Sample fresh conditions instead of
+// queuing lines about a scene the explorer may already have left.
+export function noticeField(state: FieldAttention, o: FieldObservation, now: number): FieldReaction | null {
+  if (!state.started) {
+    state.started = true;
+    state.metAt = now;
+    state.lastMemory = o.shared.at(-1)?.id ?? "";
+  }
+  const before = state.previous;
+  const latest = o.shared.at(-1);
+  const fresh = latest && latest.id !== state.lastMemory;
+  state.lastMemory = latest?.id ?? "";
+  state.previous = { weather:o.weather, travel:o.travel, injuries:o.injuries, stage:o.stage, fatigue:o.fatigue };
+  const pick = (a:string,b:string) => o.quiet || (o.seed + state.lines) % 2 === 0 ? a : b;
+  function say(key:string, words:string, tone:Tone, target?:Point, personal=false, urgent=false): FieldReaction | null {
+    if (now < state.next - (urgent ? 15000 : 0) || now - (state.spoken.get(key) ?? -Infinity) < 240000 || words === state.last) return null;
+    const named = personal && !!o.firstName && now - state.lastName >= 180000;
+    const text = named ? words.replace(/([.!?])$/, (end) => ", " + o.firstName + end) : words;
+    if (named) state.lastName = now;
+    state.last = words;
+    if (!state.spoken.has(key) && state.spoken.size >= 64) state.spoken.delete(state.spoken.keys().next().value!);
+    state.spoken.set(key, now);
+    state.next = now + 25500 + o.seed % 9000 + (o.quiet ? 9000 : 0);
+    state.lines++;
+    state.greeted = true;
+    return {key,text,tone,target,named};
+  }
+  if (before && o.stage > before.stage) return say("growth:"+o.stage, "I feel taller. Do I look different?", "joy", undefined, true, true);
+  if (before && o.injuries > before.injuries) return say("hurt", "That stung. Stay close for a little?", "soft", undefined, true, true);
+  if (before && (o.injuries < before.injuries || (before.fatigue > 40 && o.fatigue < before.fatigue - 20)))
+    return say("care","That feels better. Thank you!", "joy", undefined, true, true);
+  if (o.signal && distance(o.player,o.signal.point) <= 28) {
+    const line = say("signal:"+o.signal.key, o.signal.medium === "water" ? "Something stirred in the water." :
+      o.signal.medium === "air" ? "Look up. I caught a little movement!" : "Shh. Something's moving over there.", "alert", o.signal.point, false, true);
+    if (line) return line;
+  }
+  for (const site of o.nearby) {
+    if (distance(site.position,o.player) > Math.min(22, site.radius+10)) continue;
+    if (site.phase !== "active" && site.phase !== "discovered" && site.phase !== "aftermath") continue;
+    const words = ecology[site.familyId];
+    const after = site.phase === "aftermath";
+    const danger = !after && (site.familyId==="stormfront" || site.familyId==="settlement-distress" || site.familyId==="unstable-portal");
+    const line = say(site.id+(after ? ":after" : ":near"), after ? words[2] : pick(words[0],words[1]),
+      danger ? "alert" : after ? "soft" : "wonder", site.position, false, danger || after);
+    if (line) return line;
+  }
+  if (now < state.next || (!fresh && now-state.metAt < 1200)) return null;
+  if (o.injuries || o.fatigue >= 70) {
+    const line = say("rest", o.injuries ? "I'm a little sore. Can we rest?" : "My legs feel heavy. Let's take a breath.", "soft", undefined, true);
+    if (line) return line;
+  }
+  if (fresh && latest && distance(o.player,latest.position) < 10) {
+    const words = {built:"We made that together!",discovered:"We found it!",home:"I like resting here with you.",harvest:"Good teamwork!",met:"Hello. Can I come with you?"};
+    return say("place:"+latest.id,words[latest.kind],"joy",latest.position,true);
+  }
+  for (const memory of o.shared) {
+    if (distance(o.player,memory.position)>7) continue;
+    const line = say("place:"+memory.id, pick(revisit[memory.kind][0],revisit[memory.kind][1]),"soft",memory.position,memory.kind==="met");
+    if (line) return line;
+  }
+  if (o.home && distance(o.player,o.home)<6) {
+    const line = say("home","We're home. Let's stay a moment.", "soft", o.home, true);
+    if (line) return line;
+  }
+  if (before && o.weather === "dry" && ["storm","rain","snow"].includes(before.weather)) {
+    const line = say("clear", before.weather === "storm" ? "It's quiet again. I was glad you were here." :
+      before.weather === "snow" ? "The last flake! Did you catch it?" : "The rain stopped. I miss the little taps.", "soft");
+    if (line) return line;
+  }
+  if (o.weather !== "dry") {
+    const words = {storm:"The wind's picking up. Stay close.",rain:"Listen to the rain. All those tiny taps.",snow:"Snow! Catch one before it melts.",shelter:"Hear the rain on the roof?"};
+    const line = say(o.weather, words[o.weather], o.weather==="storm"?"alert":"soft");
+    if (line) return line;
+  }
+  if (o.travel !== "ground" && before?.travel !== o.travel)
+    return say(o.travel,o.travel==="air" ? "We're up! Look how small everything is." : "Into the water! I'll stay beside you.","joy");
+  if (o.animal) {
+    const words = o.animal.species === "hare" ? pick("Look at those ears. Can the hare hear us?", "A hare! I bet I could hop like that.")
+      : o.animal.species === "ground-bird" ? pick("Shh. A little bird. Let's stay still.", "That bird spotted us! Should I say hello?")
+      : o.animal.species === "meadow-goat" ? pick("A meadow goat. Let's give it room.", "Oh! A goat. Do you think it likes me?")
+      : "Easy now. Let's watch without scaring them.";
+    const line = say("wildlife",words, "soft", o.animal);
+    if (line) return line;
+  }
+  let best: WildsDiscoverySiteProjection | undefined;
+  let range = 32;
+  for (const site of o.trails) {
+    const d = distance(o.player,site.entrance);
+    if (d < 5 || d >= range || o.visited.has(site.key) || state.spoken.has("trail:"+site.key)) continue;
+    if (!projectWildsDiscoveryAccess(site,o.capabilities).ready) continue;
+    range = d; best = site;
+  }
+  if (best) return say("trail:"+best.key,trail[best.family]+" "+wildsTrailDirection(o.player,best.entrance)+". "+pick("Want to peek?","Let's explore!"),"wonder",best.entrance);
+  if (!state.greeted && now - state.metAt < 12000) {
+    if (o.returning) return say("return",pick("I'm glad you're back.","There you are! I missed you."),"soft",undefined,true);
+    return say("join",pick("I'll stay close. Shall we explore?","I'm ready! You pick the trail."),"joy",undefined,true);
+  }
+  return null;
+}
+
+export function personalAddress(firstName: string, message: string, recent: boolean) {
+  if (/^(?:hey[, ]+)?(?:what(?:'s|’s| is) my (?:first )?name|do you (?:know|remember) my name|say my name|what do you call me)[?.! ]*$/i.test(message))
+    return { direct:true, words:firstName ? `You're ${firstName}. I know that one!` : "I don't know your name yet. You can add one to your profile." };
+  if (firstName && !recent && /^(?:i['’]m back|i missed you|i love you|good ?night)[.! ]*$/i.test(message))
+    return { direct:false, words:`${firstName}… ` };
+  return null;
+}

@@ -221,6 +221,7 @@ import {
 } from "@/features/play/trainer-encounter";
 import { creatureCareNotificationSchedule, WILDZ_CARE_PERIODIC_TAG } from "@/features/pwa/creature-care-schedule";
 import { WILDZ_CARE_NOTIFICATIONS_READY, WILDZ_CARE_SCHEDULE_MESSAGE } from "@/features/pwa/pwa-events";
+import { explorerFirstName } from "./wilds-field-reaction";
 import { WildsWorldCanvas } from "@/features/play/WildsWorldCanvas";
 import { createWildsDreamTrial, type WildsDreamTrial } from "./wilds-dream-trial";
 import { useWildsWalletStagedTrade } from "./wallet/useWildsWalletStagedTrade";
@@ -1027,7 +1028,7 @@ export function PlayCampaign({
   const homeLife = useMemo(() => !missionOpen || !journeyHome ? null : projectWildsHomeLife({
     structures: journeyStructures,
     preferredHomeId: journeyHome.structureId,
-    companions: homeCompanions.map(asset => ({ id: asset.id, name: asset.manifest.name })),
+    companions: homeCompanions.map(asset => ({ id: asset.id, name: asset.manifest.name, card: asset })),
     activeCompanionId: activeAsset?.id,
     now: homeDay * 86_400_000
   }), [missionOpen, journeyStructures, journeyHome, homeCompanions, activeAsset?.id, homeDay]);
@@ -2311,6 +2312,12 @@ export function PlayCampaign({
     readEmbodiedSnapshot,
     initialAudioSettings: initialPlayerContinuity?.settings.audio
   });
+  const [fieldVoice, setFieldVoice] = useState(true);
+  const firstName = useMemo(() => {
+    const name = playerDisplayName.trim().toLowerCase();
+    if (name === ownerReceizId.toLowerCase() || name === walletPublicUsername?.toLowerCase()) return "";
+    return explorerFirstName(playerDisplayName);
+  }, [ownerReceizId, playerDisplayName, walletPublicUsername]);
   const playHuntCue = presentation.playCue;
   useEffect(() => {
     const request = pendingHunt.current;
@@ -4320,6 +4327,8 @@ export function PlayCampaign({
         key={ownerReceizId}
         owner={ownerReceizId}
         viewRef={crewView}
+        leaderId={activeAsset?.id}
+        cardConditions={state.adventureConditions}
         onOpenCard={id => {
           setCrewCard({owner: ownerReceizId, id});
           dispatchStageOverlay({type: "panel", key: "vault"});
@@ -4601,6 +4610,7 @@ export function PlayCampaign({
             <button className="wilds-open-market" onClick={openMarketFromVault} type="button"><Icons.store size={18} /> Open Market</button>
           </div>
           <WildsInventory
+            firstName={firstName}
             readCrewHistory={crewExpeditions.history}
             state={state}
             ownerReceizId={ownerReceizId}
@@ -4668,6 +4678,14 @@ export function PlayCampaign({
             tabIndex={-1}
           >
             <WildsWorldCanvas
+              field={{
+                enabled: enabled && worldVisible && worldDrawn && worldInteractionEnabled && !sleepingInBed &&
+                  exclusiveOwner === "none" && !worldOverlayState.panelKey && !mapOpen,
+                owner: ownerReceizId, firstName, memories: journeyMemories, home: journeyHome?.position,
+                capabilities: activeTraversalCapabilities, voiceContext: presentation.voiceContext,
+                volume: fieldVoice && presentation.audioReady && !presentation.audioSettings.muted
+                  ? presentation.audioSettings.master * presentation.audioSettings.effects : 0
+              }}
               presentJoystickMovement={presentJoystickMovement}
               battleMotion={wildBattleMotion}
               constructionTerrainPads={constructionTerrainPads}
@@ -4861,7 +4879,7 @@ export function PlayCampaign({
                 onChange: (settings) => { if (canUseWorldStage()) presentation.setAudioSettings(settings); },
                 onUnlock: () => { if (canUseWorldStage()) void presentation.unlockAudio(); },
                 ready: presentation.audioReady,
-                settings: presentation.audioSettings
+                fieldVoice, setFieldVoice, settings: presentation.audioSettings
               }}
               battleModalOwned={exclusiveOwner === "combat" && combatSurface === "pvp"}
               blocked={backgroundHomesBlocked}

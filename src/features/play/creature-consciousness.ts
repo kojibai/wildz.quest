@@ -24,6 +24,7 @@ import {
   verifyAnyWildsCard,
   type PortableCardAsset
 } from "./portable-card";
+import { creatureVoiceSignature } from "./creature-voice-signature";
 import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 
 export const CREATURE_BRAIN_SCHEMA = "receiz.wildz.creature_brain.v1" as const;
@@ -174,7 +175,7 @@ function brainUnsigned(asset: PortableCardAsset) {
   const statMaximum = Math.max(1, ...Object.values(asset.manifest.stats));
   const speedRatio = asset.manifest.stats.speed / statMaximum;
   const bondRatio = dossier.gameplay.bond / 100;
-  const voiceSignature = `expression:${sha256PortableBasis(`${asset.id}:${asset.manifest.variant.traits.visualFingerprint}`).slice(7, 23)}`;
+  const voiceSignature = creatureVoiceSignature(asset);
   const observerMemory = living && history ? currentCreatureHistoryProjection(living).observerMemory : undefined;
   const continuity = living && history ? currentCreatureHistoryProjection(living).continuity : undefined;
   const captureKind = living?.manifest.birth.kind ?? "capture";

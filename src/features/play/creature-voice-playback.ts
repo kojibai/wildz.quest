@@ -43,6 +43,8 @@ type SpeakingMoment = Readonly<{
   temperament?: string;
   performance?: ReturnType<typeof creatureVoiceExpression>;
   quickVoice?: boolean;
+  fieldContext?: AudioContext;
+  onMouth?: (value: number) => void;
   phrases?: ReturnType<typeof createVoicePhraseCache>;
 }>;
 
@@ -307,6 +309,8 @@ export async function unlockCreatureVoice() {
   return context.state === "running";
 }
 
+export function creatureVoiceBusy() { return activeStreamCancel !== null; }
+
 export function cancelCreatureVoice() {
   activeStreamCancel?.();
   activeStreamCancel = null;
@@ -346,10 +350,11 @@ export function beginCreatureVoiceStream(
   let resolveCompleted!: (played: boolean) => void;
   const completed = new Promise<boolean>((resolve) => { resolveCompleted = resolve; });
 
+  const mouth = speakingMoment.onMouth ?? ((amount: number) => emitMouth(assetId, amount));
   const stopMouth = () => {
     if (animationFrame) cancelAnimationFrame(animationFrame);
     animationFrame = 0;
-    emitMouth(assetId, 0);
+    mouth(0);
   };
 
   const settle = (played: boolean) => {
@@ -386,20 +391,21 @@ export function beginCreatureVoiceStream(
     const animate = () => {
       if (!analyser || settled || sources.size === 0) {
         animationFrame = 0;
-        emitMouth(assetId, 0);
+        mouth(0);
         return;
       }
       analyser.getByteTimeDomainData(waveform);
       const energy = waveform.reduce((sum, value) => sum + Math.abs(value - 128), 0) / waveform.length / 31;
-      emitMouth(assetId, Math.max(.02, Math.min(1, energy * neural.mouthResponse)));
+      mouth(Math.max(.02, Math.min(1, energy * neural.mouthResponse)));
       animationFrame = requestAnimationFrame(animate);
     };
     animate();
   };
 
   const ensureGraph = async () => {
-    context = audioContext();
-    if (context.state !== "running") await context.resume();
+    context = speakingMoment.fieldContext ?? audioContext();
+    if (!speakingMoment.fieldContext && context.state !== "running") await context.resume();
+    if (settled || signal.aborted) throw new Error("creature_voice_cancelled");
     if (context.state !== "running") throw new Error("creature_voice_audio_locked");
     if (analyser && filter && gain) return { context, analyser, filter, gain };
     analyser = context.createAnalyser();

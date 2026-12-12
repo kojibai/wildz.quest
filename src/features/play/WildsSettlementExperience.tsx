@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { WildsCreatureThumbnail } from "./WildsCreatureThumbnail";
+import { companionCare } from "./companion-collection";
 import { Icons } from "@/components/icons";
 import { createWildsCivicEvent, type WildsCivicEvent, type WildsCivicProjection } from "./wilds-civic-history";
 import type { WildsPresence } from "./multiplayer-core";
@@ -52,15 +54,16 @@ export function WildsSettlementExperience({
   const previousFocus = useRef<HTMLElement | null>(null);
   const routePhase = useRef(route.phase);
   routePhase.current = route.phase;
-  const verifiedCard = Boolean(card && verifyAnyWildsCard(card).ok);
+  const verifiedCard = Boolean(open && districtId === "mosslight-atelier" && card && verifyAnyWildsCard(card).ok);
   const district = WAYFINDER_HOLLOW.districts.find((item) => item.id === districtId)!;
 
   useEffect(() => setRoute(createWildsRouteMemory(`wayfinder:${actorId}`)), [actorId]);
 
   const requestExit = useCallback(() => {
     if (routePhase.current === "active" && !window.confirm("Leave the active route memory? Your current route will reset.")) return;
+    if (routePhase.current === "active") setRoute(createWildsRouteMemory(`wayfinder:${actorId}`));
     onExit();
-  }, [onExit]);
+  }, [onExit, actorId]);
 
   useEffect(() => {
     if (!open) return;
@@ -101,13 +104,15 @@ export function WildsSettlementExperience({
     if (route.phase !== "complete" && next.phase === "complete") emit("puzzle.completed", `route-memory:${next.id}`, 5);
   }, [emit, onAudioCue, route]);
 
+  if (!open || typeof document === "undefined") return null;
   const panel = districtId === "trail-gate" ? <TrailGate civic={civic} emit={emit} />
     : districtId === "dawn-commons" ? <DawnCommons remotePlayers={remotePlayers} worldMode={worldMode} />
       : districtId === "mosslight-atelier" ? <MosslightAtelier card={card} civic={civic} emit={emit} verifiedCard={verifiedCard} />
-        : districtId === "cartographer-house" ? <CartographerHouse onInput={routeInput} route={route} />
+        : districtId === "cartographer-house" ? <CartographerHouse onInput={routeInput} route={route}
+          recorded={civic.completedSourceIds.includes(`route-memory:${route.id}`)}
+          onReview={() => setRoute(createWildsRouteMemory(`wayfinder:${actorId}`))} />
           : <MonumentWalk civic={civic} emit={emit} livingWorld={livingWorld} worldMode={worldMode} />;
 
-  if (!open || typeof document === "undefined") return null;
   return createPortal(
     <section aria-labelledby="wilds-settlement-title" aria-modal="true" className="wilds-settlement-experience" ref={dialog} role="dialog" tabIndex={-1}>
       <header className="wilds-settlement-header">
@@ -140,9 +145,15 @@ export function WildsSettlementExperience({
 function TrailGate({ civic, emit }: { civic: WildsCivicProjection; emit: (kind: WildsCivicEvent["kind"], sourceId: string, reputation: number, digest?: string | null) => void }) {
   const met = civic.completedSourceIds.includes("resident:mira-vale");
   const oriented = civic.completedSourceIds.includes("orientation");
+  const greeting = !met ? "A world becomes home when you can find your way back. Let me show you the Hollow."
+    : !oriented ? "Welcome back. Shall we trace the trail from here to the square?"
+    : !civic.completedSourceIds.includes("resident:oren-moss") ? "Look for the warm windows of Mosslight Atelier. Oren can attune your companion there."
+    : !civic.events.some(event => event.kind === "puzzle.completed") ? "Three turns. Think you can remember them? The cartographer has a trail for you."
+    : !civic.completedSourceIds.includes("world-archive") ? "You know the trails well. Ask Sola on Monument Walk about the stories they hold."
+    : "You’ve found your way home again. Take a breath. Dawn Commons is just up the path.";
   return <div className="wilds-settlement-resident-layout">
     <Resident crest="MV" name="Mira Vale" title="First Wayfinder" />
-    <div className="wilds-settlement-dialogue"><p>“A world becomes home when you can find your way back. Let me show you how the Hollow connects to every trail.”</p><div className="wilds-settlement-actions"><button disabled={met} onClick={() => emit("resident.met", "resident:mira-vale", 2)} type="button">{met ? "Mira remembers you" : "Meet Mira"}</button><button disabled={oriented} onClick={() => emit("service.completed", "orientation", 5)} type="button">{oriented ? "Orientation complete" : "Begin orientation"}</button></div></div>
+    <div className="wilds-settlement-dialogue"><p>“{greeting}”</p><div className="wilds-settlement-actions"><button disabled={met} onClick={() => emit("resident.met", "resident:mira-vale", 2)} type="button">{met ? "Mira remembers you" : "Meet Mira"}</button><button disabled={oriented} onClick={() => emit("service.completed", "orientation", 5)} type="button">{oriented ? "Orientation complete" : "Begin orientation"}</button></div></div>
   </div>;
 }
 
@@ -154,15 +165,46 @@ function MosslightAtelier({ card, civic, emit, verifiedCard }: { card: PortableC
   const met = civic.completedSourceIds.includes("resident:oren-moss");
   const sourceId = card ? `card-attunement:${card.id}` : "card-attunement:none";
   const attuned = civic.completedSourceIds.includes(sourceId);
+  const greeting = card && verifiedCard && attuned
+    ? companionCare(card)
+      ? `I remember ${card.manifest.name}. Take a little time together before you head out again.`
+      : `I remember ${card.manifest.name}. That light is easy to pick out, even in a crowd.`
+    : met ? "Good to see you. Who did you bring to my workshop today?"
+    : "An attunement records your visit together. Your companion keeps every part of their story.";
   return <div className="wilds-settlement-resident-layout">
     <Resident crest="OM" name="Oren Moss" title="Cardwright" />
-    <div className="wilds-settlement-dialogue"><p>“A companion’s proof is already alive. Attunement does not rewrite it—it remembers where the two of you stood together.”</p>{card ? <div className="wilds-attunement-card"><span style={{ background: card.manifest.variant.traits.palette.primary }}>{card.manifest.name.slice(0, 2).toUpperCase()}</span><div><strong>{card.manifest.name}</strong><small>{verifiedCard ? "Offline proof verified" : "Proof verification failed"}</small><code>{card.proof.digest.slice(7, 23)}</code></div></div> : <div className="wilds-attunement-empty">Choose a verified active card before visiting the atelier.</div>}<div className="wilds-settlement-actions"><button disabled={met} onClick={() => emit("resident.met", "resident:oren-moss", 2)} type="button">{met ? "Oren remembers you" : "Meet Oren"}</button><button disabled={!verifiedCard || attuned || !card} onClick={() => card && emit("service.completed", sourceId, 5, card.proof.digest)} type="button">{attuned ? "Companion attuned" : "Attune verified card"}</button></div></div>
+    <div className="wilds-settlement-dialogue"><p>“{greeting}”</p>{card ? <div className="wilds-attunement-card">{verifiedCard ? <WildsCreatureThumbnail asset={card} /> : <span>?</span>}<div><strong>{card.manifest.name}</strong><small>{verifiedCard ? "Offline proof verified" : "Proof verification failed"}</small><code>{card.proof.digest.slice(7, 23)}</code></div></div> : <div className="wilds-attunement-empty">Choose a verified active card before visiting the atelier.</div>}<div className="wilds-settlement-actions"><button disabled={met} onClick={() => emit("resident.met", "resident:oren-moss", 2)} type="button">{met ? "Oren remembers you" : "Meet Oren"}</button><button disabled={!verifiedCard || attuned || !card} onClick={() => card && emit("service.completed", sourceId, 5, card.proof.digest)} type="button">{attuned ? "Companion attuned" : "Attune verified card"}</button></div></div>
   </div>;
 }
 
-function CartographerHouse({ onInput, route }: { onInput: (direction: WildsRouteDirection | "begin") => void; route: ReturnType<typeof createWildsRouteMemory> }) {
+export function CartographerHouse({ onInput, route, onReview, recorded }: {
+  onInput: (direction: WildsRouteDirection | "begin") => void;
+  route: ReturnType<typeof createWildsRouteMemory>;
+  onReview: () => void;
+  recorded: boolean;
+}) {
   const names = { north: "North", east: "East", south: "South", west: "West" } as const;
-  return <div className="wilds-route-memory"><div className="wilds-route-orbit" aria-hidden="true"><span>N</span><span>E</span><span>S</span><span>W</span><i /></div><div><span>Route memory · {route.phase}</span><h4>{route.phase === "briefing" ? "Read the three-point trail" : route.phase === "complete" ? "The route is yours" : `${route.step} of ${route.sequence.length} remembered`}</h4><p>{route.phase === "briefing" ? `Remember: ${route.sequence.map((item) => names[item]).join(" · ")}` : route.phase === "complete" ? "This route has been sealed into your civic history." : `Choose the next direction. Mistakes ${route.mistakes}/3.`}</p>{route.phase === "briefing" ? <button className="wilds-route-begin" onClick={() => onInput("begin")} type="button">Begin route</button> : <div className="wilds-route-controls">{(["north", "west", "east", "south"] as const).map((direction) => <button disabled={route.phase === "complete"} key={direction} onClick={() => onInput(direction)} type="button">{names[direction]}</button>)}</div>}</div></div>;
+  const exhausted = route.phase === "active" && route.mistakes >= 3;
+  const directions = route.sequence.map(item => names[item]).join(" · ");
+  const remembered = route.sequence.slice(0,route.step).map(item => names[item]).join(" · ");
+  return <div className="wilds-route-memory">
+    <div className="wilds-route-orbit" aria-hidden="true"><span>N</span><span>E</span><span>S</span><span>W</span><i /></div>
+    <div>
+      <span>Route memory · {recorded ? "Recorded" : route.phase}</span>
+      <h4>{route.phase === "briefing" ? "Read the three-point trail" : route.phase === "complete" ? "The route is yours"
+        : exhausted ? "Take another look at the map" : `${route.step} of ${route.sequence.length} remembered`}</h4>
+      <p role="status">{route.phase === "briefing" ? directions : route.phase === "complete"
+        ? recorded ? "This route is in your civic history." : "You remembered every turn."
+        : exhausted ? "You can study the same trail and try again."
+        : `${remembered || (route.mistakes ? "Start from the trail gate again." : "Choose the first direction.")} · Mistakes ${route.mistakes}/3`}</p>
+      {route.phase === "briefing"
+        ? <button className="wilds-route-begin" onClick={() => onInput("begin")} type="button">{recorded ? "Practice route" : "Begin route"}</button>
+        : exhausted || route.phase === "complete"
+          ? <button className="wilds-route-begin" onClick={onReview} type="button">Review route</button>
+          : <div className="wilds-route-controls">{(["north", "west", "east", "south"] as const).map(direction =>
+            <button key={direction} onClick={() => onInput(direction)} type="button">{names[direction]}</button>)}</div>}
+    </div>
+  </div>;
 }
 
 function MonumentWalk({ civic, emit, livingWorld, worldMode }: { civic: WildsCivicProjection; emit: (kind: WildsCivicEvent["kind"], sourceId: string, reputation: number, digest?: string | null) => void; livingWorld?: WildsWorldProjection | null; worldMode: WildsSettlementWorldMode }) {

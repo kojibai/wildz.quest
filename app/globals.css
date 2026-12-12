@@ -18251,3 +18251,118 @@ body:has(.wilds-stage.is-creation-placement) .wildz-pwa-notice { visibility: hid
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 560px) {
   .wilds-wallet-navigation button { grid-template-columns: 1fr; grid-template-rows: 16px auto; justify-items: center; }
 }
+
+/* Sound opens from the instrument rail. Keep the entire panel above the play controls. */
+.wilds-stage .wilds-left-instrument-home:has(> .wilds-audio-settings[open]) {
+  z-index: calc(var(--wildz-layer-expanded-controls) + 21);
+}
+.wilds-left-instrument-home .wilds-audio-settings[open] > summary {
+  border-color: #93eac7;
+  color: #b0ffdc;
+}
+.wilds-left-instrument-home .wilds-audio-sheet {
+  box-sizing: border-box;
+  padding: 8px 15px 10px;
+  gap: 4px;
+  border-color: #51796b;
+  border-radius: 20px;
+  background: linear-gradient(155deg, #14332f, #091c20 84%);
+  box-shadow: inset 0 1px #ffffff14, 0 14px 30px #02191ba6;
+  backdrop-filter: none;
+  scrollbar-width: thin;
+  font-family: system-ui, sans-serif;
+}
+.wilds-left-instrument-home .wilds-audio-sheet-head {
+  min-height: 48px;
+  padding: 0 0 6px;
+  border-bottom: 1px solid #bfffe222;
+}
+.wilds-left-instrument-home .wilds-audio-sheet-head strong { font-size: 15px; color: #fff9e9; }
+.wilds-left-instrument-home .wilds-audio-sheet-head span { font-size: 11px; font-weight: 600; color: #9ae1c7; }
+.wilds-left-instrument-home .wilds-audio-sheet label { min-height: 44px; gap: 0 8px; cursor: pointer; }
+.wilds-left-instrument-home .wilds-audio-sheet label span { font-size: 12px; color: #f4f8ef; font-weight: 600; }
+.wilds-left-instrument-home .wilds-audio-sheet output { color: #a9ead6; font: 650 12px system-ui,sans-serif; font-variant-numeric: tabular-nums; }
+.wilds-left-instrument-home .wilds-audio-sheet input[type="range"] { min-width: 0; height: 26px; margin: 0; touch-action: pan-y; }
+.wilds-left-instrument-home .wilds-audio-mute {
+  border-top: 1px solid #bfffe21c;
+  justify-content: space-between;
+}
+.wilds-left-instrument-home .wilds-audio-mute input {
+  order: 1;
+  appearance: none;
+  width: 38px;
+  height: 23px;
+  padding: 3px;
+  margin: 0;
+  border-radius: 20px;
+  background: #425a5b;
+  cursor: pointer;
+}
+.wilds-left-instrument-home .wilds-audio-mute input::before {
+  display: block;
+  content: "";
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #f4f8ee;
+}
+.wilds-left-instrument-home .wilds-audio-mute input:checked { background: #7fe3be; }
+.wilds-left-instrument-home .wilds-audio-mute input:checked::before { background: #102d29; transform: translateX(15px); }
+@media (max-width: 460px) {
+  .wilds-left-instrument-home > .wilds-audio-settings[open] { position: static; }
+  .wilds-left-instrument-home .wilds-audio-sheet {
+    width: min(300px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    max-height: calc(100dvh - 172px - var(--wildz-top-hud-inset,0px) - env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 540px) {
+  .wilds-left-instrument-home .wilds-audio-sheet {
+    position: fixed;
+    inset: max(8px, env(safe-area-inset-top)) auto auto max(8px, env(safe-area-inset-left));
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}
+@media (min-width: 440px) and (max-height: 440px) {
+  .wilds-left-instrument-home .wilds-audio-sheet {
+    width: min(470px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 20px;
+  }
+  .wilds-left-instrument-home .wilds-audio-sheet-head { grid-column: 1 / -1; }
+}
+
+/* Fit routine trail messages into the gap between the action clusters. */
+@media (max-width: 414px) and (orientation: portrait) {
+  .wildz-app .wilds-stage:not(.is-world-tools-open) .wilds-event-toast:not(.is-capture) {
+    width: min(150px, calc(100vw - 240px));
+    left: calc(50% - 10px);
+    padding: 6px;
+  }
+}
+@media (max-width: 339px) and (orientation: portrait) {
+  .wildz-app .wilds-stage:not(.is-world-tools-open) .wilds-event-toast:not(.is-capture) {
+    bottom: max(106px, calc(env(safe-area-inset-bottom) + 102px));
+    font-size: 9.5px;
+    line-height: 1.2;
+    padding: 6px 4px;
+  }
+}
+@media (max-width: 309px) and (orientation: portrait) {
+  .wildz-app .wilds-stage:not(.is-world-tools-open) .wilds-event-toast:not(.is-capture) {
+    bottom: max(192px, calc(env(safe-area-inset-bottom) + 188px));
+    width: calc(100vw - 136px);
+    left: 8px;
+    transform: none;
+  }
+  .wildz-app .wilds-stage .wildz-traversal-status {
+    top: calc(100% + 1px);
+    bottom: auto;
+    left: calc(50vw - 12px);
+    width: calc(100vw - 182px);
+    padding: 3px 4px;
+    transform: translateX(-50%);
+    text-align: center;
+    letter-spacing: 0;
+    font-size: 9px;
+  }
+}
