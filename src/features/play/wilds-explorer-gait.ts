@@ -1,9 +1,9 @@
 import { WILDS_MOVEMENT_REPEAT_MS } from "./wilds-movement";
 
-// World travel is accelerated. Keep a full walk near 1.2 cycles per second
-// and a run near 1.7 without changing accepted movement or camera timing.
-const WALK_CYCLE = 7.8;
-const RUN_CYCLE = 6.8;
+// Accelerated world travel. At full input, about 3.2 walking steps or
+// 4.5 running steps per second. Only the pose consumes these distances.
+const WALK_CYCLE = 5.8;
+const RUN_CYCLE = 5.2;
 const PLANT_MS = 16;
 
 export type WildsExplorerGaitPose = { stride: number; footPlant: number; moving: boolean; weight: number; sway: number };
@@ -42,7 +42,10 @@ export function writeWildsExplorerGait(
   output.moving = strength > 0;
   output.weight = strength;
   output.sway = strength ? Math.cos(phase) * strength : 0;
-  output.stride = strength ? Math.sin(phase) * strength : 0;
+  // A planted boot should track the ground at nearly constant speed through
+  // mid-stance, rather than lingering at either end of a sine wave.
+  const travel = strength ? Math.sin(phase) : 0;
+  output.stride = travel * (.78 + .22 * travel * travel) * strength;
   // The pelvis is highest over one planted foot and sinks at double support.
   output.footPlant = 1 - output.stride * output.stride;
 }

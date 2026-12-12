@@ -128,14 +128,17 @@ export function writeWildsVerticalTraversalStep(
   }
   delete state.ledge;
 
-  if (input.steppedOff && priorLayer === "ground" && input.layer === "ground" && state.jumpVelocity === undefined
-    && state.worldY > input.terrainElevation + .62) {
+  // The camera can already be above a swimming column while the feet are
+  // still metres above it. Keep gravity until physical contact with the water.
+  const aboveWater = input.layer === "water" && Number.isFinite(input.waterSurfaceY) && state.worldY > input.waterSurfaceY!;
+  if (input.steppedOff && priorLayer === "ground" && (input.layer === "ground" || aboveWater) && state.jumpVelocity === undefined
+    && state.worldY > (aboveWater ? input.waterSurfaceY! : input.terrainElevation) + .62) {
     state.jumpVelocity = 0;
     state.passiveFall = true;
   }
 
-  if (state.jumpVelocity !== undefined && input.layer !== "water" && input.powered !== true && input.assistedGlide !== true) {
-    const floor = input.terrainElevation;
+  if (state.jumpVelocity !== undefined && (input.layer !== "water" || aboveWater) && input.powered !== true && input.assistedGlide !== true) {
+    const floor = aboveWater ? input.waterSurfaceY! : input.terrainElevation;
     const ceiling = Number.isFinite(input.ceilingY) ? Math.max(floor, input.ceilingY! - WILDS_PLAYER_BODY_HEIGHT - .06) : Infinity;
     let remaining = delta;
     // Small deterministic substeps bound collision travel even after a stalled frame.
@@ -146,16 +149,25 @@ export function writeWildsVerticalTraversalStep(
       state.worldY = Math.min(ceiling, Math.max(floor, nextY));
       if (nextY >= ceiling) state.jumpVelocity = Math.min(0, state.jumpVelocity);
       if (state.worldY <= floor && state.jumpVelocity <= 0) {
+        if (aboveWater) {
+          state.layer = "water";
+          delete state.jumpVelocity;
+          delete state.passiveFall;
+          delete state.ledgeRelease;
+          break;
+        }
         resetWildsVerticalTraversalState(state); state.worldY = quantize(floor); return state;
       }
       remaining -= dt;
     }
-    state.layer = "air";
-    state.worldY = quantize(state.worldY);
-    state.offset = quantize(state.worldY - floor);
-    state.safeMin = 0;
-    state.safeMax = quantize(Math.min(WILDS_JUMP_SPEED ** 2 / (2 * WILDS_JUMP_GRAVITY), ceiling - floor));
-    return state;
+    if (state.jumpVelocity !== undefined) {
+      state.layer = "air";
+      state.worldY = quantize(state.worldY);
+      state.offset = quantize(state.worldY - input.terrainElevation);
+      state.safeMin = 0;
+      state.safeMax = quantize(Math.min(WILDS_JUMP_SPEED ** 2 / (2 * WILDS_JUMP_GRAVITY), ceiling - floor));
+      return state;
+    }
   }
   delete state.jumpVelocity;
   delete state.passiveFall;

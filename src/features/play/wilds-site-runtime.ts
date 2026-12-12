@@ -93,7 +93,27 @@ function surfaceAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: numb
   return support??nearest;
 }
 function contains(value: Readonly<{ center: Point3; halfExtents: Point3 }>, x: number, y: number, z: number, margin = 0) { return Math.abs(x - value.center.x) <= value.halfExtents.x + margin && Math.abs(y - value.center.y) <= value.halfExtents.y && Math.abs(z - value.center.z) <= value.halfExtents.z + margin; }
-function isBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number) { for (const solid of at(indexFor(runtime).solids, spaceId, x, z)) if (solid.kind !== "mountain-envelope" && contains(solid, x, y + .78, z, radius)) return true; return false; }
+function isBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number,
+  sx = x, sy = y, sz = z) {
+  for (const solid of at(indexFor(runtime).solids, spaceId, x, z)) {
+    if (solid.kind === "mountain-envelope" || !contains(solid, x, y + .78, z, radius)) continue;
+    // At a drop the destination is already on the lower floor, but the back
+    // of the capsule can still overlap the slab it is leaving. Only release
+    // outward motion from its top or further separation along the same face.
+    if (spaceId === OUTER && (solid.id.startsWith("wildz.climbing-landmark.v1:") || solid.id.includes(":crossing:"))) {
+      const { center: c, halfExtents: h } = solid;
+      const dx = x - c.x, dz = z - c.z, px = sx - c.x, pz = sz - c.z;
+      const outsideX = Math.abs(dx) > h.x + .000001, outsideZ = Math.abs(dz) > h.z + .000001;
+      const onTop = Math.abs(sy - c.y - h.y) <= .00001 && Math.abs(px) <= h.x + .000001 && Math.abs(pz) <= h.z + .000001;
+      if (onTop && (outsideX || outsideZ) && y < sy) continue;
+      if (Math.abs(px) <= h.x + radius && Math.abs(pz) <= h.z + radius &&
+        ((outsideX && Math.abs(px) > h.x && px * (x - sx) > 0) ||
+         (outsideZ && Math.abs(pz) > h.z && pz * (z - sz) > 0))) continue;
+    }
+    return true;
+  }
+  return false;
+}
 export function wildsSiteHeadroomIsClear(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, footY: number, z: number, height: number, radius = WILDS_PLAYER_BODY_RADIUS) {
   for (const ceiling of at(indexFor(runtime).ceilings, spaceId, x, z)) {
     if (footY >= ceiling.center.y + ceiling.halfExtents.y - .00001 || footY + height <= ceiling.center.y - ceiling.halfExtents.y + .00001) continue;
@@ -256,8 +276,8 @@ function mountainObstruction(runtime: WildsSiteRuntimeProjection, spaceId: strin
   const rise = mountainCircleValue(runtime, spaceId, x, z, radius, "rise");
   return Number.isFinite(top) && rise > 2.2 ? Math.max(0, top - y) : 0;
 }
-function movementBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number, canClimb: boolean, sourceObstruction: number, airborneWorldY?: number, mountainReferenceY = y, descending = false) {
-  if (isBlocked(runtime, spaceId, x, y, z, radius)) return true;
+function movementBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number, canClimb: boolean, sourceObstruction: number, airborneWorldY?: number, mountainReferenceY = y, descending = false, sx = x, sz = z) {
+  if (isBlocked(runtime, spaceId, x, y, z, radius, sx, mountainReferenceY, sz)) return true;
   if (Number.isFinite(airborneWorldY)) {
     const top = mountainCircleValue(runtime, spaceId, x, z, radius, "topY");
     return Number.isFinite(top) && top + .35 > airborneWorldY!;
@@ -283,8 +303,11 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
   const descending = !airborne && targetGroundY < sourceGroundY - .03;
   const blockedAt = (x: number, z: number, surface: WildsSiteSurface | undefined, footY: number) => {
     const crossing = crossingFloorAt(runtime, spaceId, x, z);
+    // A diagonal slide beside a cliff has its own ground height. The rejected
+    // target may be on top of the wall, above the actual collision band.
+    const collisionY = airborne ? targetY : crossing?.center.y ?? footY;
     return (interior && !surface) || (!airborne && crossing !== undefined && crossing.center.y > sy + .54)
-      || movementBlocked(runtime, spaceId, x, !airborne && crossing ? crossing.center.y : targetY, z, radius, canClimb, sourceObstruction, airborneWorldY, sy, descending)
+      || movementBlocked(runtime, spaceId, x, collisionY, z, radius, canClimb, sourceObstruction, airborneWorldY, sy, descending, sx, sz)
       || (groundBodyHeight !== undefined && !airborne && !wildsSiteHeadroomIsClear(runtime, spaceId, x, crossing?.center.y ?? surface?.center.y ?? footY, z, groundBodyHeight, radius));
   };
   let x = tx, z = tz, surface = surfaceAt(runtime, spaceId, x, targetY, z);

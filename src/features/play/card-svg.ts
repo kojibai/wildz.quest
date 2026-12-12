@@ -1,6 +1,9 @@
 import QRCode from "qrcode";
 import {creatureForm} from "./creature-catalog";
-import {renderWildsCollectibleArt} from "./wilds-collectible-art";
+import {wildsCardFoil} from "./wilds-card-foil";
+import {projectWildsCardFinish,renderWildsCollectibleArt} from "./wilds-collectible-art";
+import {wildsCardArtwork} from "./wilds-card-artwork";
+import {inheritedCreatureColor} from "./wilds-inherited-color";
 import {currentCreatureHistoryProjection} from "./living-card-proof";
 import {isLivingCardAsset} from "./living-card-types";
 import {projectLivingCardStory} from "./living-card-dossier";
@@ -64,9 +67,12 @@ export function renderWildsCardSvg(asset: PortableCardAsset, options: { origin?:
   const form = creatureForm(asset.manifest.formId);
   if (!form) throw new Error("wilds_card_form_unknown");
   const stats = asset.manifest.stats;
-  const palette = asset.manifest.variant.traits.palette;
-  const heartboundArt = renderWildsCollectibleArt(asset,{width:640,height:405});
-  const foilOpacity = form.foil === "standard" ? 0.08 : form.foil === "shimmer" ? 0.2 : 0.32;
+  const base = asset.manifest.variant.traits.palette;
+  const palette = {primary: inheritedCreatureColor(base.primary), accent: inheritedCreatureColor(base.accent)};
+  // Reuse immutable live portraits. A mutable import may change between calls.
+  const heartboundArt = Object.isFrozen(asset) ? wildsCardArtwork(asset)
+    : renderWildsCollectibleArt(asset, {width:640,height:405});
+  const foil = wildsCardFoil(asset.proof.digest, form.foil, projectWildsCardFinish(asset).events);
   const statRows = [
     statRow("HEALTH", stats.health, 0, palette.primary),
     statRow("POWER", stats.power, 126, palette.accent),
@@ -82,22 +88,28 @@ export function renderWildsCardSvg(asset: PortableCardAsset, options: { origin?:
   return `<svg xmlns="http://www.w3.org/2000/svg" width="750" height="1050" viewBox="0 0 750 1050" role="img" aria-labelledby="title description">
   <title id="title">${xml(asset.manifest.name)} Wilds card</title><desc id="description">Level ${level}, Stage ${asset.manifest.stage} ${xml(asset.manifest.rarity)} portable Receiz card. ${xml(story)}</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#06151e"/><stop offset=".5" stop-color="#103345"/><stop offset="1" stop-color="#07141c"/></linearGradient>
-    <linearGradient id="foil" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#ff5ead"/><stop offset=".22" stop-color="#ffd75e"/><stop offset=".45" stop-color="#70ffcc"/><stop offset=".7" stop-color="#71a9ff"/><stop offset="1" stop-color="#c772ff"/></linearGradient>
-    <filter id="glow"><feGaussianBlur stdDeviation="18"/></filter>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0f3443"/><stop offset=".55" stop-color="#06131b"/><stop offset="1" stop-color="#102b38"/></linearGradient>
+    <linearGradient id="alloy" x1="0" y1="0" x2=".9" y2="1">
+      <stop stop-color="#fff6c7"/><stop offset=".12" stop-color="${xml(palette.accent)}"/><stop offset=".25" stop-color="#426385"/><stop offset=".37" stop-color="#ffefbb"/><stop offset=".52" stop-color="#c89053"/><stop offset=".64" stop-color="#fffacb"/><stop offset=".76" stop-color="${xml(palette.accent)}"/><stop offset=".88" stop-color="#6889b3"/><stop offset="1" stop-color="#ffe8a8"/>
+    </linearGradient>
+    <linearGradient id="silk" x2="1" y2=".5"><stop stop-color="#fff2be"/><stop offset=".48" stop-color="#fff"/><stop offset="1" stop-color="#ffe3a3"/></linearGradient>
     <clipPath id="art"><rect x="55" y="164" width="640" height="405" rx="35"/></clipPath>
   </defs>
-  <rect x="12" y="12" width="726" height="1026" rx="50" fill="url(#bg)" stroke="${xml(palette.accent)}" stroke-width="18"/>
-  <rect x="35" y="35" width="680" height="980" rx="34" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="2"/>
-  <path d="M55 132h640" stroke="${xml(palette.primary)}" stroke-width="4"/>
-  <text x="58" y="94" fill="#fff" font-family="system-ui,sans-serif" font-size="${Math.max(20,Math.min(42,Math.floor(540/(Math.max(1,asset.manifest.name.length)*.6))))}" font-weight="900">${xml(asset.manifest.name)}</text>
-  <text x="692" y="75" text-anchor="end" fill="${xml(palette.accent)}" font-family="system-ui,sans-serif" font-size="18" font-weight="800">STAGE ${asset.manifest.stage}</text>
-  <text x="692" y="102" text-anchor="end" fill="${xml(palette.accent)}" font-family="system-ui,sans-serif" font-size="18" font-weight="800">LV. ${level}</text>
+  <rect x="12" y="12" width="726" height="1026" rx="50" fill="url(#bg)" stroke="url(#alloy)" stroke-width="16"/>
+  <svg x="21" y="21" width="708" height="1008">${foil}</svg>
+  <rect x="35" y="35" width="680" height="980" rx="34" fill="none" stroke="url(#alloy)" stroke-opacity=".65" stroke-width="2"/>
+  <path d="M55 138H355M395 138H695" stroke="url(#alloy)" stroke-width="3"/>
+  <path d="M375 124Q378 135 391 138Q378 141 375 152Q372 141 359 138Q372 135 375 124ZM338 138l5-5 5 5-5 5ZM402 138l5-5 5 5-5 5Z" fill="#ffecb2"/>
+  <text x="58" y="103" fill="url(#silk)" font-family="system-ui,sans-serif" font-size="${Math.max(20,Math.min(54,Math.floor(540/(Math.max(1,asset.manifest.name.length)*.6))))}" font-weight="900">${xml(asset.manifest.name)}</text>
+  <text x="692" y="75" text-anchor="end" fill="#ffe7a8" font-family="system-ui,sans-serif" font-size="18" font-weight="800">STAGE ${asset.manifest.stage}</text>
+  <text x="692" y="102" text-anchor="end" fill="#ffe7a8" font-family="system-ui,sans-serif" font-size="18" font-weight="800">LV. ${level}</text>
   <text x="692" y="124" text-anchor="end" fill="#b9d1da" font-family="system-ui,sans-serif" font-size="14" font-weight="700">${xml(asset.manifest.cardNumber)}</text>
-  <g clip-path="url(#art)"><rect x="55" y="164" width="640" height="405" fill="#0d2632"/><circle cx="358" cy="330" r="230" fill="${xml(palette.glow)}" opacity=".2" filter="url(#glow)"/><g transform="translate(55 164)">${heartboundArt}</g><rect x="55" y="164" width="640" height="405" fill="url(#foil)" opacity="${foilOpacity}"/></g>
-  <rect x="55" y="164" width="640" height="405" rx="35" fill="none" stroke="${xml(palette.accent)}" stroke-width="5"/>
-  <text x="70" y="604" fill="${xml(palette.accent)}" font-family="system-ui,sans-serif" font-size="17" font-weight="850" letter-spacing="2">${xml(asset.manifest.rarity.toUpperCase())} · ${xml(asset.manifest.foil.toUpperCase())}</text>
-  <text x="680" y="604" text-anchor="end" fill="#b9d1da" font-family="system-ui,sans-serif" font-size="17" font-weight="700">${xml(form.species)}</text>
+  <g clip-path="url(#art)"><g transform="translate(55 164)">${heartboundArt}</g></g>
+  <rect x="55" y="164" width="640" height="405" rx="35" fill="none" stroke="url(#alloy)" stroke-width="5"/>
+  <path d="M49 236V188Q49 158 82 158H130 M620 158H668Q701 158 701 188V236 M49 497V544Q49 575 82 575H130 M620 575H668Q701 575 701 544V497" fill="none" stroke="#fff0bd" stroke-width="2"/>
+  <path d="M60 180L71 147 79 168 105 174 79 182 72 205ZM690 559L677 585 668 565 642 558 668 551 677 530Z" fill="url(#alloy)" stroke="#fff5ca"/>
+  <text x="70" y="607" fill="#ffe4a0" font-family="system-ui,sans-serif" font-size="17" font-weight="850" letter-spacing="2">${xml(asset.manifest.rarity.toUpperCase())} · ${xml(asset.manifest.foil.toUpperCase())}</text>
+  <text x="680" y="607" text-anchor="end" fill="#b9d1da" font-family="system-ui,sans-serif" font-size="17" font-weight="700">${xml(form.species)}</text>
   <g transform="translate(65 630)">${statRows}</g>
   <g data-card-lower="saved-story-split" transform="translate(65 727)">
     <g data-card-powers="left-half" data-column-width="300">
@@ -106,7 +118,7 @@ export function renderWildsCardSvg(asset: PortableCardAsset, options: { origin?:
     </g>
     <g data-card-story="right-half" data-column-width="300" transform="translate(320 0)"><rect width="300" height="190" rx="22" fill="#0a202b" stroke="${xml(palette.accent)}" stroke-opacity=".52"/><circle cx="266" cy="28" r="16" fill="${xml(palette.primary)}" opacity=".16"/><path d="M256 28h20M266 18v20" stroke="${xml(palette.accent)}" stroke-width="2" stroke-linecap="round" opacity=".72"/><text x="20" y="31" fill="${xml(palette.accent)}" font-family="system-ui,sans-serif" font-size="13" font-weight="900" letter-spacing="1.6">LIVING STORY</text><text x="20" y="60" fill="#c7dbe2" font-family="system-ui,sans-serif" font-size="13">${svgTextTspans(story, { x: 20, lineHeight: 19, maxChars: 34, maxLines: 6 })}</text></g>
   </g>
-  <text x="65" y="960" fill="#7896a1" font-family="ui-monospace,monospace" font-size="12">${xml(asset.proof.digest)}</text>${premiumQrSvg(cardPath, 621, 927, palette.accent)}
-  <text x="65" y="990" fill="#fff" font-family="system-ui,sans-serif" font-size="15" font-weight="750">RECEIZ WILDS · PORTABLE PROOF CARD</text><text x="600" y="990" text-anchor="end" fill="${xml(palette.accent)}" font-family="system-ui,sans-serif" font-size="15" font-weight="850">${xml(portableCardStatusLabel(asset.status).toUpperCase())}</text>
+  <text x="65" y="960" fill="#c4d6df" font-family="ui-monospace,monospace" font-size="12">${xml(asset.proof.digest)}</text>${premiumQrSvg(cardPath, 621, 927, palette.accent)}
+  <text x="65" y="990" fill="#fff" font-family="system-ui,sans-serif" font-size="15" font-weight="750">RECEIZ WILDS · PORTABLE PROOF CARD</text><text x="600" y="990" text-anchor="end" fill="#aeffe1" font-family="system-ui,sans-serif" font-size="15" font-weight="850">${xml(portableCardStatusLabel(asset.status).toUpperCase())}</text>
 </svg>`;
 }

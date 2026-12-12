@@ -1,3 +1,4 @@
+import { nearbyWildsConstruction } from './wilds-construction-neighborhood';
 import { KAI_N_DAY_MICRO } from './kai-klok-moment';
 import { creatureForm } from './creature-catalog';
 import { verifyAnyWildsCard, type PortableCardAsset } from './portable-card';
@@ -124,7 +125,7 @@ export function selectWildsLivestockShelter(world: WildsHusbandryWorld, player: 
   return nearestLivestockShelter(world, player, spaceId, id => resolveWildsLivestockShelter(world, id, ownerReceizId));
 }
 function nearestLivestockShelter(world: WildsHusbandryWorld, player: { x: number; z: number }, spaceId: string, resolve: (id: string) => WildsLivestockShelter | null) {
-  const ids = [...Object.values(world.constructionComponents).filter(c => ['garden', 'habitat', 'room'].includes(c.kind)
+  const ids = [...nearbyWildsConstruction(world.constructionComponents, player, 8).filter(c => ['garden', 'habitat', 'room'].includes(c.kind)
     && Math.hypot(c.transform.position.x - player.x, c.transform.position.z - player.z) <= 8).map(c => c.componentId), ...Object.keys(world.creations ?? {})];
   return ids.map(resolve).filter((source): source is WildsLivestockShelter => Boolean(source && source.spaceId === spaceId
     && Math.hypot(source.position.x - player.x, source.position.z - player.z) <= 8))
@@ -168,10 +169,14 @@ export function projectWildsWildAnimals(input: { player: { x: number; z: number;
 }
 export function projectWildsOwnedLivestock(state: WildsLivestockState | undefined, world: WildsHusbandryWorld, kaiUPulse: number) {
   if (!state || !validKai(kaiUPulse)) return [];
+  // Scope verification reuse to this one projection of this owner and world.
+  const shelters = new Map<string, WildsLivestockShelter | null>();
+  const day = Number(BigInt(kaiUPulse) / KAI_N_DAY_MICRO);
   return Object.values(state.animals).filter(source => source.status === 'captured').flatMap(source => {
-    const animal = wildsWildAnimalById(source.animalId), shelter = resolveWildsLivestockShelter(world, source.shelterId!, state.ownerReceizId);
+    const animal = wildsWildAnimalById(source.animalId), id = source.shelterId!;
+    if (!shelters.has(id)) shelters.set(id, resolveWildsLivestockShelter(world, id, state.ownerReceizId));
+    const shelter = shelters.get(id);
     if (!animal || !shelter || shelter.head !== source.shelterHead) return [];
-    const day = Number(BigInt(kaiUPulse) / KAI_N_DAY_MICRO);
     return [{ ...animal, position: shelter.position, shelterId: shelter.shelterId, spaceId: shelter.spaceId, head: wildsAnimalHead(source.animalId, source),
       canProduce: Boolean(animal.product && kaiUPulse - source.capturedKaiUPulse! >= Number(KAI_N_DAY_MICRO) && source.lastProductDay !== day) }];
   });

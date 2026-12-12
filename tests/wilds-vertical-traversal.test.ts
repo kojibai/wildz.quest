@@ -558,3 +558,18 @@ it("a tapped dive continues across frames and stops at its target without a held
   assert.equal(state.targetWorldY, undefined);
   assert.ok(state.worldY > initial - 2);
 });
+
+it("preserves ballistic height over open water until surface contact", () => {
+  const state = createWildsVerticalTraversalState();
+  const input = { deltaSeconds: .05, intent: 0, layer: "water", terrainElevation: -4, waterSurfaceY: 0, stamina: 100 } as const;
+  writeWildsVerticalTraversalStep(state, { ...input, layer: "ground", terrainElevation: 8 });
+  writeWildsVerticalTraversalStep(state, { ...input, steppedOff: true });
+  assert.equal(state.layer, "air");
+  assert.ok(state.worldY > 7.9 && state.worldY < 8);
+  assert.ok(Math.abs(state.offset - state.worldY - 4) < .00001);
+  for (let i = 0; i < 30; i++) writeWildsVerticalTraversalStep(state, input);
+  assert.equal(state.layer, "water");
+  assert.equal(state.passiveFall, undefined);
+  assert.equal(state.jumpVelocity, undefined);
+  assert.ok(state.worldY < 0 && state.worldY > -4);
+});

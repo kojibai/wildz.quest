@@ -60,3 +60,36 @@ test('dry regional routes are distributed without replacing published paths', ()
   }
   assert.ok(admitted >= 15, `Only ${admitted} of 25 regions in the inland sample have formations`);
 });
+
+test('coastal summit at 5193, -31508 permits short outward steps, jumps and descent through the climbing route', () => {
+  const runtime = prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(40, -247));
+  function start(x: number, z: number): PlayState {
+    const y = wildsSiteRuntimeGroundY(runtime, OUTER, x, z, wildsTerrainElevation(x, z));
+    return { ...initialPlayState, player: { x, z }, siteSpace: { ...initialPlayState.siteSpace, position: { x, y, z } } };
+  }
+  function move(state: PlayState, x: number, z: number, clearance = 0) {
+    return applyWildsInput(state, { type: 'move-vector', mode: 'walk', x, z, siteRuntime: runtime, crouched: false,
+      verticalWorldY: state.siteSpace.position.y + clearance, verticalClearance: clearance });
+  }
+  for (const clearance of [0, 1]) {
+    const corner = start(5193.1, -31508.46);
+    assert.equal(corner.siteSpace.position.y, 8.234228);
+    for (const [x, z] of [[0, 1], [-1, 0], [-1, 1]] as const) {
+      const first = move(corner, x, z, clearance);
+      assert.ok(first.siteSpace.position.y < 0);
+      const second = move(first, x, z, clearance);
+      assert.ok(Math.hypot(second.player.x - first.player.x, second.player.z - first.player.z) > .1);
+      assert.deepEqual(move(first, -x, -z).player, first.player, "the underside cannot become a way up");
+    }
+  }
+  let state = start(5195.6, -31510.81);
+  const visited = new Set<number>([state.siteSpace.position.y]);
+  for (let i = 0; i < 24; i++) {
+    const next = move(state, 1, 0);
+    assert.ok(next.player.x > state.player.x, 'no invisible wall on the way down');
+    assert.ok(next.siteSpace.position.y <= state.siteSpace.position.y);
+    visited.add(next.siteSpace.position.y);
+    state = next;
+  }
+  assert.equal(visited.size, 6, 'summit, three lower tiers, vault and foot');
+});

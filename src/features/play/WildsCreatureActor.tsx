@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { creatureForm } from "./creature-catalog";
 import { threeCreatureColor, type CardKaiAppearance } from "./card-kai-appearance";
 import { useWildsReadability } from "./WildsReadabilityContext";
+import { createWildsCreatureBody } from "./wilds-creature-coat";
 import { createWildsCreatureFace, fallbackWildsCreatureFace } from "./wilds-creature-face";
 import { createWildsFaceMaterial } from "./wilds-face-geometry";
 import { projectWildsBlinkProfile, sampleWildsBlink } from "./wilds-face-motion";
@@ -202,7 +203,10 @@ export function WildsCreatureActor({
   const footRows = companionFootRows(anatomy?.locomotion ?? (body === "serpentine" ? "serpentine" : body === "winged" ? "flying" : "quadruped"));
   const legged = footRows.length > 0;
   const detail = anatomy?.detail ?? form?.anatomy.detail ?? "ears";
-  const auraKind = form?.anatomy.aura ?? "prism";
+  const expression = anatomy?.expression;
+  const iris = expression?.iris ?? glow;
+  const auraKind = expression?.aura ?? form?.anatomy.aura ?? "prism";
+  const intensity = expression?.intensity ?? .78;
   const wingPlan = projectActorWingRenderPlan(anatomy);
   const wingGeometry = wingPlan.kind === "none" ? null : wildsCreatureWingGeometry(wingPlan.kind);
   const gripPlan = projectActorGripRenderPlan(anatomy);
@@ -239,7 +243,16 @@ export function WildsCreatureActor({
     traits.geometry.muzzle, traits.geometry.eyeSize, traits.geometry.eyeSpacing, traits.geometry.eyeHeight,
     traits.geometry.eyeTilt, traits.geometry.pupil, traits.geometry.brow, traits.geometry.highlight, traits.geometry.signature,
     traits.eye, traits.mouth, traits.blinkMs]);
-  const faceGeometry = useMemo(() => createWildsCreatureFace(faceTraits, threeCreatureColor(primary), threeCreatureColor(accent), threeCreatureColor(glow), identityToken ?? formId), [faceTraits, primary, accent, glow, identityToken, formId]);
+  const { pattern, topology, density, asymmetry, build, shoulder, hip, paw, chest, limb, tail: tailMark, eye, cheek, forehead } = anatomy?.coat ?? {};
+  const markings = useMemo(() => topology && pattern !== undefined ? {
+    pattern, topology, density: density!, asymmetry: asymmetry!, build: build!, shoulder: shoulder!, hip: hip!,
+    paw: paw!, chest: !!chest, limb: !!limb, tail: !!tailMark, eye: !!eye, cheek: !!cheek, forehead: !!forehead
+  } : undefined, [pattern, topology, density, asymmetry, build, shoulder, hip, paw, chest, limb, tailMark, eye, cheek, forehead]);
+  const bodyGeometry = useMemo(() => createWildsCreatureBody(body, markings, threeCreatureColor(primary),
+    threeCreatureColor(secondary), threeCreatureColor(accent)), [body, markings, primary, secondary, accent]);
+  useEffect(() => () => bodyGeometry.dispose(), [bodyGeometry]);
+  const pawWidth = 1 + ((markings?.paw ?? 1) - 1) * .6;
+  const faceGeometry = useMemo(() => createWildsCreatureFace(faceTraits, threeCreatureColor(primary), threeCreatureColor(accent), threeCreatureColor(iris), identityToken ?? formId, markings), [faceTraits, primary, accent, iris, identityToken, formId, markings]);
   const strikeZ = useMemo(() => {
     if (!battleAnchors) return 0;
     faceGeometry.computeBoundingBox();
@@ -259,6 +272,7 @@ export function WildsCreatureActor({
   const swimTrim = useRef(0);
   const fins = useRef<THREE.Group>(null);
   const tail = useRef<THREE.Mesh>(null);
+  const ear = useRef<THREE.Mesh>(null);
   const footStep = useRef({ z: 0, lift: 0 });
   useFrame((_, delta) => {
     if (!root.current) return;
@@ -272,7 +286,9 @@ export function WildsCreatureActor({
     if (faceMesh.current) faceMesh.current.scale.y = framePose === "weakened" ? .86 : framePose === "attack" ? .94 : 1;
     const cadence = cadenceMs ? Math.max(0.7, Math.min(3.4, 3_000 / cadenceMs)) : 2.1;
     const motion = readability.motionScale;
-    const breath = Math.sin(time * cadence + identity.marking * 4) * 0.025 * motion;
+    const cycle = time * cadence + identity.marking * 4;
+    const inhale = Math.sin(cycle);
+    const breath = inhale * .025 * motion * (expression?.breath ?? 1);
     const attack = framePose === "attack";
     const work = framePose === "work";
     // Snapshot-driven stop/start must not flip a winged creature between air and ground every frame.
@@ -284,6 +300,13 @@ export function WildsCreatureActor({
     const swimming = motionMode === "swim";
     swimTrim.current = motion ? THREE.MathUtils.damp(swimTrim.current, Number(swimming), 10, Math.min(.05, delta)) : Number(swimming);
     const trim = swimming ? swimTrim.current : 0;
+    // Blend out display gestures as soon as movement, work or combat takes over.
+    const resting = expression && motionMode === "ground" && !strike && (framePose === "idle" || framePose === "curious")
+      ? (1 - movingWeight) * motion : 0;
+    const gesture = framePose === "curious" ? expression?.greeting : expression?.gesture;
+    const peak = resting ? Math.max(0, (inhale - .82) / .18) : 0;
+    const accentMotion = peak * peak * resting;
+    if (ear.current) ear.current.rotation.z = -.36 + (gesture === "ear-flick" ? accentMotion * .42 : 0);
     const swimEffort = swimming ? .2 + .8 * movingWeight : 0;
     if (swimming) swimPhase.current = (swimPhase.current + Math.min(delta, .05) * (2.3 + swimEffort * 5.5)) % (2 * Math.PI);
     const paddle = swimming ? Math.sin(swimPhase.current + identity.marking * 3) * swimEffort * motion : 0;
@@ -292,7 +315,8 @@ export function WildsCreatureActor({
       frame.rootRoll = paddle * .07;
       frame.limbPitch = legged ? .38 * trim + paddle * .16 : 0;
     }
-    const rootY = grounded && motionMode === "ground" ? (legged ? .48 * identity.height : body === "serpentine" ? .56 : .4 * identity.height * .9) : frame.rootY;
+    const hop = gesture === "tiny-hop" ? accentMotion * .085 : 0;
+    const rootY = hop + (grounded && motionMode === "ground" ? (legged ? .48 * identity.height : body === "serpentine" ? .56 : .4 * identity.height * .9) : frame.rootY);
     const previous = acceptedPose.current;
     const changed = !previous || previous.pose !== framePose || previous.locomotion !== motionMode || previous.grounded !== grounded || previous.height !== identity.height;
     // Show accepted battle/locomotion state immediately; the continuing breath,
@@ -310,11 +334,11 @@ export function WildsCreatureActor({
     if (bodyMotion.current) {
       const wave = !legged && groundedGait ? Math.sin(walking.current.distance * 7) * .10 * groundedGait : 0;
       // Shift weight above the supporting feet while the ground anchor stays put.
-      bodyMotion.current.position.x = stepSide * .021;
+      bodyMotion.current.position.x = stepSide * .021 + resting * (expression?.balance ?? 0) * .22;
       bodyMotion.current.position.y = -support * .024 - (framePose === "coil" ? .076 : framePose === "brace" ? .032 : 0) * motion;
       bodyMotion.current.rotation.x = -groundedGait * .052 + support * .043;
       bodyMotion.current.rotation.y = wave * 1.8 + paddle * (hasTail ? .24 : .07);
-      bodyMotion.current.rotation.z = identity.asymmetry * .08 - stepSide * .067;
+      bodyMotion.current.rotation.z = identity.asymmetry * .08 - stepSide * .067 + resting * inhale * (expression?.sway ?? 0);
       bodyMotion.current.scale.set(1 + trim * .025, 1 - trim * .12, 1 + trim * .14);
       if (strike) {
         bodyMotion.current.position.y -= strike.tuck * .13 * motion;
@@ -327,7 +351,13 @@ export function WildsCreatureActor({
       head.current.rotation.x -= frame.rootPitch * trim * .64;
       const attention = Math.max(-.85, Math.min(.85, attentionYaw?.current ?? 0));
       head.current.rotation.y = attention || (framePose === "curious" ? Math.sin(time * 1.4) * 0.18 * motion : 0);
-      head.current.position.y = 0.31 + breath - support * .015 - .10 * trim;
+      head.current.rotation.z = resting * (expression?.tilt ?? 0);
+      if (expression) {
+        head.current.rotation.x += resting * expression.pitch + (gesture === "proud-nod" ? .17 * accentMotion : 0);
+        if (!attention) head.current.rotation.y += resting * (expression.gaze + inhale * expression.scan);
+        if (framePose === "brace") head.current.rotation.x += expression.brace * motion;
+      }
+      head.current.position.y = 0.31 + (expression?.neck ?? 0) + breath - support * .015 - .10 * trim;
       head.current.position.z = .3 + .11 * trim;
     }
     if (limbs.current) {
@@ -336,9 +366,10 @@ export function WildsCreatureActor({
         if (!limb.userData.walkFoot) continue;
         const {side, front, pad} = limb.userData;
         const step = companionFootStep(walking.current.distance, side, front, groundedGait > 0, footStep.current);
-        limb.position.z = front * .2 + step.z * groundedGait - trim * .06 + paddle * side * front * .075;
-        limb.position.y = (pad ? -.43 : -.3) * identity.height + step.lift * groundedGait + trim * .075;
-        limb.rotation.x = (pad ? 0 : front * .14) - step.lift * groundedGait * 2.4 + paddle * .52 * side * front;
+        const wave = gesture === "paw-wave" && side === 1 && front === 1 ? accentMotion : 0;
+        limb.position.z = front * .2 + wave * .12 + step.z * groundedGait * (expression?.stride ?? 1) - trim * .06 + paddle * side * front * .075;
+        limb.position.y = (pad ? -.43 : -.3) * identity.height + wave * .19 + step.lift * groundedGait + trim * .075;
+        limb.rotation.x = (pad ? 0 : front * .14) - wave * 1.6 - step.lift * groundedGait * 2.4 + paddle * .52 * side * front;
         limb.rotation.z = pad ? 0 : side * (-.08 - trim * .26);
       }
     }
@@ -351,19 +382,19 @@ export function WildsCreatureActor({
       tail.current.position.z = -.36 - trim * .34;
       // Counterbalance the hips with a slight phase lag on each step.
       const balance = groundedGait ? Math.sin(stepPhase - .55) * groundedGait : 0;
-      tail.current.rotation.set(.15 - trim * .38 + breath * 1.4, paddle * -.68 - balance * .28, -.68 + trim * .44 + balance * .12);
+      tail.current.rotation.set(.15 - trim * .38 + breath * 1.4, paddle * -.68 - balance * .28, -.68 + trim * .44 + balance * .12 + (gesture === "tail-heart" ? accentMotion * .72 : 0));
     }
     if (wings.current) {
       const lift = motionMode === "air" && wingPlan.kind === "glide-membrane"
         ? .12 + Math.sin(time * 1.35 + identity.marking) * .07 * motion
         : frame.wingAngle;
-      const angle = lift + (strike?.wings ?? 0) * motion;
+      const angle = lift + (strike?.wings ?? 0) * motion + (gesture === "wing-bow" ? accentMotion * .38 : 0);
       wings.current.children[0]!.rotation.z = -.55 + angle;
       wings.current.children[1]!.rotation.z = .55 - angle;
     }
     if (aura.current) {
       aura.current.visible = !swimming || framePose === 'capture';
-      aura.current.rotation.y = time * (framePose === "capture" ? 2.4 : 0.7) * motion;
+      aura.current.rotation.y = (expression?.phase ?? 0) + time * (framePose === "capture" ? 2.4 : 0.7) * motion;
     }
   }, battleAnchors ? -.16 : 0);
 
@@ -374,6 +405,7 @@ export function WildsCreatureActor({
       : body === "armored"
         ? [identity.width * 1.08, identity.height * 0.9, 1]
         : [identity.width, identity.height, 0.94];
+  bodyScale[2] *= expression?.trunk ?? 1;
   const bodyColorFloor = pose === "capture" ? 0.2 : 0.11;
   const readableBodyColorFloor = Math.max(bodyColorFloor, readability.actorEmissive);
   const renderedPrimary = threeCreatureColor(primary);
@@ -386,8 +418,8 @@ export function WildsCreatureActor({
       <group ref={bodyMotion} name="wilds-creature-body" rotation={[0, 0, identity.asymmetry * 0.08]}>
         {battleAnchors ? <group ref={battleAnchors.target} position={[0, .06, (body === "serpentine" ? .25 : .4) * bodyScale[2]]} /> : null}
         <mesh castShadow scale={bodyScale}>
-          {body === "armored" ? <dodecahedronGeometry args={[0.4, 1]} /> : body === "serpentine" ? <capsuleGeometry args={[0.25, 0.62, 7, 12]} /> : <sphereGeometry args={[0.4, 22, 16]} />}
-          <meshStandardMaterial map={skinTexture} bumpMap={detailedTexture} bumpScale={skinRelief} color={renderedPrimary} emissive={renderedPrimary} emissiveIntensity={readableBodyColorFloor} roughness={skinRoughness} />
+          <primitive object={bodyGeometry} attach="geometry" />
+          <meshStandardMaterial vertexColors map={skinTexture} bumpMap={detailedTexture} bumpScale={skinRelief} emissive={renderedPrimary} emissiveIntensity={readableBodyColorFloor} roughness={skinRoughness} />
         </mesh>
         {body === "armored" ? [-0.22, 0, 0.22].map((x) => <mesh castShadow key={x} position={[x, 0.31, -0.06]} rotation={[0, 0, x * 0.6]}><coneGeometry args={[0.075, 0.28, 5]} /><meshStandardMaterial color={renderedAccent} roughness={0.46} /></mesh>) : null}
         {body === "serpentine" ? [0, 1, 2].map((index) => <mesh castShadow key={index} position={[0.12 + index * 0.15, -0.12 - index * 0.055, -0.3 - index * 0.18]} rotation={[0.5, 0, -0.5]} scale={1 - index * 0.14}><sphereGeometry args={[0.2, 12, 9]} /><meshStandardMaterial map={skinTexture} color={renderedPrimary} roughness={0.62} /></mesh>) : null}
@@ -395,16 +427,16 @@ export function WildsCreatureActor({
 
       <group name="wilds-creature-limbs" ref={limbs}>
         {wingGeometry ? <group name={wingPlan.kind} ref={wings}>{[-1, 1].map((side) => (
-          <mesh castShadow key={side} position={[side * .29, .14, -.04]} rotation={[.15, 0, side * .55]} scale={[side, 1, 1]}>
+          <mesh castShadow key={side} position={[side * .29, .14, -.04]} rotation={[.15, 0, side * .55]} scale={[side * (expression?.wings ?? 1), 1, 1]}>
             <primitive object={wingGeometry} attach="geometry" />
             <meshStandardMaterial side={THREE.DoubleSide} vertexColors map={skinTexture} color={renderedSecondary} emissive={renderedSecondary} emissiveIntensity={.08} roughness={wingPlan.kind === "glide-membrane" ? .48 : .74} />
           </mesh>
         ))}</group> : null}
         {legged ? [-1, 1].flatMap((side) => footRows.map((front) => (
-          <mesh castShadow key={`${side}:${front}`} userData={{ walkFoot: true, side, front }} scale={[1, identity.height, 1]}
+          <mesh castShadow key={`${side}:${front}`} userData={{ walkFoot: true, side, front }} scale={[pawWidth, identity.height, pawWidth]}
             position={[side * .26, -.3 * identity.height, front * .2]} rotation={[front * .14, 0, side * -.08]}>
             <primitive object={creaturePawGeometry()} attach="geometry" />
-            <meshStandardMaterial vertexColors map={skinTexture} color={renderedPrimary} roughness={skinRoughness} />
+            <meshStandardMaterial vertexColors map={skinTexture} color={markings?.limb ? renderedSecondary : renderedPrimary} roughness={skinRoughness} />
           </mesh>
         ))) : null}
         {gripPlan.padCount ? [-1, 1].flatMap((side) => [-1, 1].map((front) => <mesh castShadow key={`grip:${side}:${front}`} userData={{walkFoot:true,side,front,pad:true}} name="functional-grip-pad" position={[side * 0.27, -0.43 * identity.height, front * 0.2]} scale={[0.09, 0.035, 0.11]}><sphereGeometry args={[1, 10, 7]} /><meshStandardMaterial color={renderedAccent} roughness={0.82} /></mesh>)) : null}
@@ -415,26 +447,26 @@ export function WildsCreatureActor({
         <mesh castShadow ref={faceMesh} geometry={faceGeometry} name="genome-bound-face">
           <primitive object={faceSurface.material} attach="material" emissive={renderedPrimary} emissiveIntensity={0.07 + readability.actorEmissive * 0.45} />
         </mesh>
-        <CreatureIdentityDetail texture={skinTexture} accent={renderedAccent} glow={renderedGlow} hasCrest={hasCrest} hasEars={hasEars} hasFins={hasFins} hasFrills={hasFrills} hasHorns={hasHorns} hasShell={hasShell} hasTail={hasTail} hasVoltrayCrown={hasVoltrayCrown} secondary={renderedSecondary} fins={fins} tail={tail} />
+        <CreatureIdentityDetail ear={ear} expression={expression} texture={skinTexture} accent={renderedAccent} glow={renderedGlow} hasCrest={hasCrest} hasEars={hasEars} hasFins={hasFins} hasFrills={hasFrills} hasHorns={hasHorns} hasShell={hasShell} hasTail={hasTail} hasVoltrayCrown={hasVoltrayCrown} secondary={renderedSecondary} tailColor={markings?.tail ? renderedAccent : renderedSecondary} fins={fins} tail={tail} />
       </group>
 
       <group name={`wilds-creature-aura-${auraKind}`} ref={aura} position={[0, -0.35, 0]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]}><torusGeometry args={[0.48, 0.025, 7, 30]} /><meshStandardMaterial color={renderedGlow} emissive={renderedGlow} emissiveIntensity={0.52} transparent opacity={0.78} /></mesh>
-        {[0, 1, 2].map((index) => <mesh key={index} position={[Math.cos(index * 2.1) * 0.38, 0.08 + index * 0.045, Math.sin(index * 2.1) * 0.38]} rotation={[0, index, 0]}><octahedronGeometry args={[0.035 + identity.marking * 0.018, 0]} /><meshBasicMaterial color={index === 1 ? renderedAccent : renderedGlow} /></mesh>)}
+        <mesh rotation={[-Math.PI / 2, 0, 0]}><torusGeometry args={[0.48, 0.025, 7, 30]} /><meshStandardMaterial color={renderedGlow} emissive={renderedGlow} emissiveIntensity={0.52} transparent opacity={.38 + intensity * .4} /></mesh>
+        {[0, 1, 2].map((index) => <mesh key={index} position={[Math.cos(index * 2.1) * 0.38, 0.08 + index * 0.045, Math.sin(index * 2.1) * 0.38]} rotation={[0, index, 0]} scale={[1, expression?.aspect ?? 1, 1]}><octahedronGeometry args={[.022 + intensity * .025 + identity.marking * .008, 0]} /><meshBasicMaterial color={index === 1 ? renderedAccent : renderedGlow} /></mesh>)}
       </group>
     </group>
   );
 }
 
-function CreatureIdentityDetail({ texture, accent, glow, hasCrest, hasEars, hasFins, hasFrills, hasHorns, hasShell, hasTail, hasVoltrayCrown, secondary, fins, tail }: { texture: THREE.Texture; accent: string; glow: string; hasCrest: boolean; hasEars: boolean; hasFins: boolean; hasFrills: boolean; hasHorns: boolean; hasShell: boolean; hasTail: boolean; hasVoltrayCrown: boolean; secondary: string; fins: React.RefObject<THREE.Group | null>; tail: React.RefObject<THREE.Mesh | null> }) {
+function CreatureIdentityDetail({ ear, expression, texture, accent, glow, hasCrest, hasEars, hasFins, hasFrills, hasHorns, hasShell, hasTail, hasVoltrayCrown, secondary, tailColor, fins, tail }: { ear: React.RefObject<THREE.Mesh | null>; expression: CardKaiAppearance["anatomy"]["expression"]; texture: THREE.Texture; accent: string; glow: string; hasCrest: boolean; hasEars: boolean; hasFins: boolean; hasFrills: boolean; hasHorns: boolean; hasShell: boolean; hasTail: boolean; hasVoltrayCrown: boolean; secondary: string; tailColor: string; fins: React.RefObject<THREE.Group | null>; tail: React.RefObject<THREE.Mesh | null> }) {
   return <>
-    {hasEars ? [-1, 1].map((side) => <mesh castShadow key={`ear-${side}`} position={[side * 0.22, 0.27, -0.03]} rotation={[0, 0, side * -0.36]} scale={[0.7, 1.1, 0.5]}><coneGeometry args={[0.12, 0.34, 5]} /><meshStandardMaterial map={texture} color={secondary} roughness={0.66} /></mesh>) : null}
-    {hasTail ? <mesh ref={tail} castShadow position={[0.34, -0.22, -0.36]} rotation={[0.15, 0, -0.68]}><capsuleGeometry args={[0.06, 0.42, 5, 8]} /><meshStandardMaterial map={texture} color={secondary} roughness={0.72} /></mesh> : null}
-    {hasHorns ? [-1, 1].map((side) => <mesh castShadow key={`horn-${side}`} position={[side * 0.2, 0.25, 0]} rotation={[0.2, 0, side * -0.22]}><coneGeometry args={[0.055, 0.26, 7]} /><meshStandardMaterial color={glow} roughness={0.44} /></mesh>) : null}
+    {hasEars ? [-1, 1].map((side) => <mesh castShadow key={`ear-${side}`} ref={side === 1 ? ear : undefined} position={[side * 0.22, 0.27, -0.03]} rotation={[0, 0, side * -0.36]} scale={[0.7, 1.1 * (expression?.ears ?? 1), 0.5]}><coneGeometry args={[0.12, 0.34, 5]} /><meshStandardMaterial map={texture} color={secondary} roughness={0.66} /></mesh>) : null}
+    {hasTail ? <mesh ref={tail} scale={[1, expression?.tail ?? 1, 1]} castShadow position={[0.34, -0.22, -0.36]} rotation={[0.15, 0, -0.68]}><capsuleGeometry args={[0.06, 0.42, 5, 8]} /><meshStandardMaterial map={texture} color={tailColor} roughness={0.72} /></mesh> : null}
+    {hasHorns ? [-1, 1].map((side) => <mesh castShadow key={`horn-${side}`} scale={[1, expression?.horns ?? 1, 1]} position={[side * 0.2, 0.25, 0]} rotation={[0.2, 0, side * -0.22]}><coneGeometry args={[0.055, 0.26, 7]} /><meshStandardMaterial color={glow} roughness={0.44} /></mesh>) : null}
     {hasFins ? <group ref={fins}>{[-1, 1].map((side) => <mesh castShadow key={`fin-${side}`} name="fin" position={[side * 0.34, -0.04, -0.18]} rotation={[0, 0, side * -0.85]} scale={[0.22, 0.42, 0.12]}><coneGeometry args={[0.22, 1, 3]} /><meshStandardMaterial map={texture} color={secondary} roughness={0.48} /></mesh>)}</group> : null}
     {hasFrills ? <mesh name="frill" position={[0, 0.33, -0.05]} rotation={[0, Math.PI / 4, 0]} scale={[0.22, 0.22, 0.12]}><octahedronGeometry args={[1, 0]} /><meshStandardMaterial color={accent} roughness={0.42} /></mesh> : null}
     {hasVoltrayCrown ? <mesh name="voltray-crown" position={[0, 0.38, -0.08]} rotation={[0, Math.PI / 4, 0]} scale={[0.1, 0.18, 0.1]}><octahedronGeometry args={[1, 0]} /><meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={0.18} /></mesh> : null}
-    {hasCrest ? <mesh position={[0, 0.3, -0.03]}><octahedronGeometry args={[0.14, 0]} /><meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.12} /></mesh> : null}
+    {hasCrest ? <mesh scale={[1, expression?.crest ?? 1, 1]} position={[0, 0.3, -0.03]}><octahedronGeometry args={[0.14, 0]} /><meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.12} /></mesh> : null}
     {hasShell ? <mesh castShadow position={[0, -0.13, -0.32]} scale={[1.05, 0.82, 0.36]}><sphereGeometry args={[0.28, 12, 9]} /><meshStandardMaterial map={texture} color={secondary} roughness={0.8} /></mesh> : null}
   </>;
 }

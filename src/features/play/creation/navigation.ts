@@ -12,6 +12,15 @@ export function prepareCreationNavigation(projections:readonly CreationPhysicalP
 function local(v:CreationSolid|CreationSurface,p:CreationPoint){const x=p.x-v.center.x,z=p.z-v.center.z,c=Math.cos(v.yaw),s=Math.sin(v.yaw);return {x:x*c-z*s,z:x*s+z*c};}
 function floor(index:SpaceIndex,p:CreationPoint,baseY:number,radius:number){let y=baseY;for(const {value:s} of index.surfaces.get(key(p.x,p.z))||[]){const q=local(s,p);if(Math.abs(q.x)<=s.halfExtents.x+radius&&Math.abs(q.z)<=s.halfExtents.z+radius&&s.center.y<=p.y+STEP&&s.center.y>=baseY)y=Math.max(y,s.center.y);}return y;}
 
+/** Beds have a solid body. The existing spatial buckets include .5m of
+ * padding, plus .1m here for the diagonal of a rotated .4m interaction rim. */
+export function hasNearbyCreationSolid(runtime: CreationNavigation, spaceId: string, x: number, z: number) {
+  const index = runtime.spaces.get(spaceId)?.solids;
+  if (!index) return false;
+  return index.has(key(x - .1, z - .1)) || index.has(key(x - .1, z + .1))
+    || index.has(key(x + .1, z - .1)) || index.has(key(x + .1, z + .1));
+}
+
 export function creationClimbSurfacesNear(runtime: CreationNavigation, spaceId: string, point: CreationPoint) {
   const nearby = new Map<string, Entry<CreationSurface>>();
   const index = runtime.spaces.get(spaceId);

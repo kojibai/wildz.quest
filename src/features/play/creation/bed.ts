@@ -7,7 +7,7 @@ import { creationNodePoses } from './projection';
 import { canAccessCreation } from './access';
 import type { WildsBedSleepPose } from '../wilds-construction-function';
 import { validConstructionId, validConstructionKai } from '../wilds-construction-project';
-import {creationPositionIsClear,type CreationNavigation} from './navigation';
+import {creationPositionIsClear,hasNearbyCreationSolid,type CreationNavigation} from './navigation';
 
 export type CreationBedSource = Readonly<{ schema: 'wildz.creation-bed-source.v1'; structureId: string; instanceId: string; nodeId: string; head: string; ownerReceizId: string; worldId: string; spaceId: string; position: CreationPose['position']; pose: CreationPose; geometry: CreationSolid }>;
 export type CreationBedSnapshot = CreationPhysicalSnapshot | (() => CreationPhysicalSnapshot);
@@ -103,6 +103,7 @@ export function selectCreationBedAtPlayer(snapshot: CreationBedSnapshot, player:
   try {
     if (![player.x, player.z, space.position.y].every(Number.isFinite)) return null;
     const current = readSnapshot(snapshot);
+    if (!hasNearbyCreationSolid(current.navigation, space.spaceId, player.x, player.z)) return null;
     const beds: CreationBedSource[] = [];
     for (const projection of current.projections) {
       if (!isAdmittedCreationProjection(projection) || projection.spaceId !== space.spaceId) continue;

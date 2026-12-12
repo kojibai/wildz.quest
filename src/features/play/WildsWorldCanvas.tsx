@@ -63,7 +63,7 @@ import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
 import { WildsEnvironment } from "@/features/play/WildsEnvironment";
 import { canSleepInWildsBed, resolveWildsConstructionFunction, projectWildsBedSleepPose } from "./wilds-construction-function";
 import { WildsExplorer } from "@/features/play/WildsExplorer";
-import { WildsAtmosphere } from "@/features/play/WildsAtmosphere";
+import { useWildsCelestialKey, WildsAtmosphere } from "@/features/play/WildsAtmosphere";
 import { WildsUnderwaterAtmosphere } from "@/features/play/WildsUnderwaterAtmosphere";
 import { emptyWildsBattleFeedback, type WildsBattleFeedback } from "./wilds-battle-motion";
 import { WildsBattleMotion, useWildsBattleActor, type WildsBattleActorMount, type WildsBattleMotionControl } from "./WildsBattleMotion";
@@ -560,7 +560,8 @@ function WildsScene({
   resourceCompanionReady: boolean;
 }) {
   const world = projectWorldProgression(state.worldMastery);
-  const kaiExpression = projectKaiWorldExpression(kaiMoment);
+  const kaiExpression = useMemo(() => projectKaiWorldExpression(kaiMoment), [kaiMoment]);
+  const celestialKey = useWildsCelestialKey(kaiExpression);
   const normalizedVisualSettings = useMemo(() => normalizeWildsVisualSettings(visualSettings), [visualSettings]);
   const interior = siteSpace.spaceId !== "wildz.space.outer.v1";
   const darkness = projectWildsAuthoredDarkness({
@@ -673,13 +674,27 @@ function WildsScene({
   }, [activeFloorY, aerialStateRef, explorerIdentityKey, outdoorFloorY, siteRuntime, siteSpace.spaceId, sleepingBed,
     sleepingCreationBed, sleepingKai, state.player, state.playerBreaths?.mode, swimming]);
   useEffect(() => { setFirstPerson(false); }, [explorerIdentityKey, siteSpace.spaceId, playerSleeping, vistaHeading]);
+  const boot = useMemo<WildsPresenceMotion["contact"]>(() => ({
+    x: 0, y: 0, z: 0, atMs: -Infinity, sequence: 0, spaceId: siteSpace.spaceId, reach: 0, surface: "grass", landing: false
+  }), [siteSpace.spaceId]);
+  const animatedSteps = !!presenceMotion && !!contactSurfaceAt && !firstPerson && !!readability.motionScale && !suspended;
+  const plantBoot = (x: number, z: number) => {
+    if (!contactSurfaceAt || !presenceMotion) return;
+    boot.x = x; boot.y = activeFloorY; boot.z = z;
+    boot.surface = contactSurfaceAt(boot, siteSpace.spaceId);
+    if (boot.surface === "shallow-water") boot.y = aquaticPresentation.waterSurfaceY;
+    boot.atMs = performance.now();
+    boot.sequence++;
+    const sound = onPresenceSound && wildsContactSound(boot.surface, boot.sequence, false, presenceMotion.crouched, running);
+    if (sound) onPresenceSound?.(sound);
+  };
   const hasAdmittedCreations = Boolean(creationSource?.projections.length);
   return (
     <WildsReadabilityProvider value={readability}>
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
-      {!interior && <WildsCelestialSky expression={kaiExpression} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
-      <WildsAtmosphere interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
+      {!interior && <WildsCelestialSky expression={kaiExpression} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
+      <WildsAtmosphere celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
       {!interior && <WildsKaiAtmosphereGeometry expression={kaiExpression} qualityProfile={qualityProfile} />}
       <CameraRig equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
       <WildsUnderwaterAtmosphere cameraSubmergedRef={actualCameraSubmergedRef} qualityProfile={qualityProfile} surfaceFog={interior ? "#020304" : kaiFog} surfaceFogFar={interior ? 22 : fogFar} surfaceFogNear={interior ? 2 : fogNear} surfaceSky={interior ? "#020304" : kaiSky} />
@@ -694,7 +709,7 @@ function WildsScene({
         starCount: wildsStarCountForTier(qualityProfile.tier)
       }} qualityProfile={qualityProfile} siteRuntime={siteRuntime} state={state} /> : null}
       <WorldFrame>
-        <WildsGroundContactEffects landing={landingContactRef} presenceMotion={presenceMotion} work={activeWorkSource} player={state.player}
+        <WildsGroundContactEffects boot={animatedSteps ? boot : undefined} landing={landingContactRef} presenceMotion={presenceMotion} work={activeWorkSource} player={state.player}
           floorY={activeFloorY} spaceId={siteSpace.spaceId} siteRuntime={siteRuntime} profile={qualityProfile} suspended={suspended} />
         {equipmentControlsRef?<WildsEquipmentEffects controls={equipmentControlsRef} player={state.player} floorY={activeFloorY}/>:null}
         <SearchableTerrain
@@ -747,13 +762,13 @@ function WildsScene({
             : null
         ))}
       </WorldFrame>
-      <AerialPlayerFrame sceneFloorY={activeFloorY} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} suspended={suspended} onJumpTravel={onJumpTravel} creationNavigation={creationNavigation} kaiUPulse={kaiMoment.uPulse} aquaticPresentation={aquaticPresentation} capabilities={aerialCapabilities} flightEndurancePotential={flightEndurancePotential} horizontalAllowedRef={horizontalAllowedRef} liftPotential={liftPotential} livingPhysicalObstacles={livingPhysicalObstacles} pressurePotential={pressurePotential} swimStamina={state.energy} onEnergyChange={onAerialEnergyChange} onModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} player={state.player} runtime={aerialStateRef} terrainObstacleNeighborhood={terrainObstacleNeighborhood} verticalIntentRef={verticalIntentRef} verticalTraversalRef={verticalTraversalRef} siteRuntime={siteRuntime} siteSpace={siteSpace} landingContactRef={landingContactRef}>
+      <AerialPlayerFrame animatedSteps={animatedSteps} sceneFloorY={activeFloorY} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} suspended={suspended} onJumpTravel={onJumpTravel} creationNavigation={creationNavigation} kaiUPulse={kaiMoment.uPulse} aquaticPresentation={aquaticPresentation} capabilities={aerialCapabilities} flightEndurancePotential={flightEndurancePotential} horizontalAllowedRef={horizontalAllowedRef} liftPotential={liftPotential} livingPhysicalObstacles={livingPhysicalObstacles} pressurePotential={pressurePotential} swimStamina={state.energy} onEnergyChange={onAerialEnergyChange} onModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} player={state.player} runtime={aerialStateRef} terrainObstacleNeighborhood={terrainObstacleNeighborhood} verticalIntentRef={verticalIntentRef} verticalTraversalRef={verticalTraversalRef} siteRuntime={siteRuntime} siteSpace={siteSpace} landingContactRef={landingContactRef}>
         <group userData={{wildsLocalPlayer: true}} onClick={(event) => {
             if (!playerTapEnabled || event.delta > 5) return;
             event.stopPropagation();
             if (playerSleeping) onSleepingPlayerTap?.(); else setFirstPerson(true);
           }}>
-          <WildsExplorer presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
+          <WildsExplorer onBootPlant={animatedSteps ? plantBoot : undefined} presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
           aerialPalette={{
             primary: activeAppearance?.palette.primary ?? "#c9fff0",
             accent: activeAppearance?.palette.accent ?? "#f5d46c",
@@ -792,7 +807,8 @@ function WildsScene({
   );
 }
 
-function AerialPlayerFrame({ sceneFloorY, running, presenceMotion, contactSurfaceAt, onPresenceSound, suspended, creationNavigation, kaiUPulse, aquaticPresentation, capabilities, children, onJumpTravel, flightEndurancePotential, horizontalAllowedRef, liftPotential, livingPhysicalObstacles, pressurePotential, swimStamina, onEnergyChange, onModeChange, onLandingRequired, onVerticalReadoutChange, player, runtime, terrainObstacleNeighborhood, verticalIntentRef, verticalTraversalRef, siteRuntime, siteSpace, landingContactRef }: {
+function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion, contactSurfaceAt, onPresenceSound, suspended, creationNavigation, kaiUPulse, aquaticPresentation, capabilities, children, onJumpTravel, flightEndurancePotential, horizontalAllowedRef, liftPotential, livingPhysicalObstacles, pressurePotential, swimStamina, onEnergyChange, onModeChange, onLandingRequired, onVerticalReadoutChange, player, runtime, terrainObstacleNeighborhood, verticalIntentRef, verticalTraversalRef, siteRuntime, siteSpace, landingContactRef }: {
+  animatedSteps?: boolean;
   sceneFloorY?: number;
   running: boolean;
   suspended: boolean;
@@ -967,7 +983,7 @@ function AerialPlayerFrame({ sceneFloorY, running, presenceMotion, contactSurfac
         if (landed) point.y = landingContactRef.current.y;
         else if (surface === "shallow-water") point.y = activeWaterSurfaceY;
         recordWildsPresenceContact(presenceMotion.contact, point, siteSpace.spaceId, performance.now(), surface, landed, quiet, running);
-        const sound = onPresenceSound && wildsContactSound(surface, presenceMotion.contact.sequence, landed, quiet, running);
+        const sound = (landed || !animatedSteps) && onPresenceSound && wildsContactSound(surface, presenceMotion.contact.sequence, landed, quiet, running);
         if (sound) onPresenceSound?.(sound);
       }
     }

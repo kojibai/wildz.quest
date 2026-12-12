@@ -41,8 +41,9 @@ function writeBurst(
   }
 }
 
-export function WildsGroundContactEffects({ landing, presenceMotion, work, player, floorY, spaceId, siteRuntime, profile, suspended }: {
+export function WildsGroundContactEffects({ boot, landing, presenceMotion, work, player, floorY, spaceId, siteRuntime, profile, suspended }: {
   landing: RefObject<WildsLandingContact>;
+  boot?: WildsPresenceMotion["contact"];
   presenceMotion?: WildsPresenceMotion;
   work?: WildsActiveWorkSource | null;
   player: Readonly<{ x: number; z: number }>;
@@ -76,7 +77,7 @@ export function WildsGroundContactEffects({ landing, presenceMotion, work, playe
     const now = performance.now();
     const contact = landing.current;
     const landingAge = contact.spaceId === spaceId ? now - contact.atMs : Infinity;
-    const footfall = presenceMotion?.contact;
+    const footfall = boot ?? presenceMotion?.contact;
     const wadeAge = footfall?.surface === "shallow-water" && !footfall.landing && footfall.spaceId === spaceId ? now - footfall.atMs : Infinity;
     const landedInWater = contact.surface === "water" && landingAge >= 0 && landingAge < 480;
     const rippleAt = landedInWater ? contact : footfall;

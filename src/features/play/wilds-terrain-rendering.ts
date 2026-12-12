@@ -1,7 +1,7 @@
 import { WILDS_TERRAIN_TILE_SIZE, WILDS_TERRAIN_VERSION, WILDS_TERRAIN_WATER_SURFACE_ELEVATION, sampleWildsTerrain, wildsTerrainElevation, type WildsTerrainSurface } from "./wilds-terrain-authority";
 import { buildWildsTerrainTile, wildsTerrainTileKey, type WildsTerrainTileData } from "./wilds-terrain-tiles";
 import {wildsConstructionGradingPads,wildsConstructionTerrainPadsInBounds,type WildsConstructionTerrainPad} from './wilds-construction-terrain';
-import {sampleWildsBuildGrading} from './wilds-build-ground';
+import {sampleWildsBuildGrading, WILDS_BUILD_FLAT_APRON, WILDS_BUILD_EDGE_BLEND} from './wilds-build-ground';
 
 type WorldPoint = Readonly<{ x: number; z: number }>;
 
@@ -66,15 +66,35 @@ export function gradeWildsTerrainMeshProjection(mesh: WildsTerrainMeshProjection
 export function gradeWildsTerrainWaterProjection(water: WildsTerrainWaterProjection, pads: readonly WildsConstructionTerrainPad[]): WildsTerrainWaterProjection {
   pads = wildsConstructionGradingPads(pads);
   if (!pads.length) return water;
-  const grade=(layer:WildsTerrainWaterLayer):WildsTerrainWaterLayer=>{
-    const indices:number[]=[];
-    for(let offset=0;offset<layer.indices.length;offset+=3){
-      const triangle=layer.indices.slice(offset,offset+3),x=triangle.reduce((sum,index)=>sum+layer.positions[index*3],0)/3+water.origin.x,
-        z=triangle.reduce((sum,index)=>sum+layer.positions[index*3+2],0)/3+water.origin.z,raw=wildsTerrainElevation(x,z),graded=sampleWildsBuildGrading(pads,x,z,raw);
-      if(graded!==raw&&graded>water.waterline)continue;
-      indices.push(...triangle);
+  // Grading operates on a rotated rectangle expanded in both local axes.
+  // Outside its envelope the already quantized raw height cannot change.
+  const reach = WILDS_BUILD_FLAT_APRON + WILDS_BUILD_EDGE_BLEND;
+  const bounds = pads.map(pad => {
+    const c = Math.abs(Math.cos(pad.yaw)), s = Math.abs(Math.sin(pad.yaw));
+    const w = pad.halfExtents.x + reach, d = pad.halfExtents.z + reach;
+    return { x: pad.center.x, z: pad.center.z, dx: c*w + s*d, dz: s*w + c*d };
+  });
+  const grade = (layer: WildsTerrainWaterLayer): WildsTerrainWaterLayer => {
+    const { positions, indices } = layer;
+    let kept: number[] | undefined;
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = indices[i]*3, b = indices[i+1]*3, c = indices[i+2]*3;
+      const x = (positions[a]+positions[b]+positions[c])/3 + water.origin.x;
+      const z = (positions[a+2]+positions[b+2]+positions[c+2])/3 + water.origin.z;
+      let nearby = false;
+      for (const area of bounds) {
+        if (Math.abs(area.x-x) <= area.dx && Math.abs(area.z-z) <= area.dz) { nearby = true; break; }
+      }
+      if (nearby) {
+        const raw = wildsTerrainElevation(x,z), graded = sampleWildsBuildGrading(pads,x,z,raw);
+        if (graded !== raw && graded > water.waterline) {
+          kept ??= indices.slice(0,i);
+          continue;
+        }
+      }
+      kept?.push(indices[i],indices[i+1],indices[i+2]);
     }
-    return indices.length===layer.indices.length?layer:{...layer,indices};
+    return kept ? {...layer, indices: kept} : layer;
   };
   const shallow=grade(water.shallow),deep=grade(water.deep);
   return shallow===water.shallow&&deep===water.deep?water:{...water,shallow,deep};
@@ -278,7 +298,8 @@ export function buildWildsTerrainWaterProjection(
   centerTileZ: number,
   radius: number,
   segments: number,
-  terrainPads: readonly WildsConstructionTerrainPad[] = []
+  terrainPads: readonly WildsConstructionTerrainPad[] = [],
+  layout: "cells" | "indexed" = "cells"
 ): WildsTerrainWaterProjection {
   terrainPads = wildsConstructionGradingPads(terrainPads);
   if (!Number.isInteger(radius) || radius < 0 || radius > 4) throw new Error("wilds_terrain_water_radius_invalid");
@@ -291,12 +312,27 @@ export function buildWildsTerrainWaterProjection(
   const shallow = { positions: [] as number[], normals: [] as number[], indices: [] as number[] };
   const deep = { positions: [] as number[], normals: [] as number[], indices: [] as number[] };
 
+  // Share adjacent corners within each tile and water layer. Store index + 1
+  // so the same two scratch tables can be cleared and reused for every tile.
+  const capacity = layout === "indexed" ? (Math.max(32, segments) + 1) ** 2 : 0;
+  const near = new Uint32Array(capacity), far = new Uint32Array(capacity);
+  function corner(layer: typeof shallow, table: Uint32Array, key: number, x: number, z: number) {
+    if (table[key]) return table[key] - 1;
+    layer.normals.push(0,1,0);
+    const next = layer.positions.push(x, waterline, z) / 3;
+    if (capacity) table[key] = next;
+    return next - 1;
+  }
+
   for (let tileZ = centerTileZ - radius; tileZ <= centerTileZ + radius; tileZ += 1) {
     for (let tileX = centerTileX - radius; tileX <= centerTileX + radius; tileX += 1) {
       const affected = wildsConstructionTerrainPadsInBounds(terrainPads, tileX * WILDS_TERRAIN_TILE_SIZE, tileZ * WILDS_TERRAIN_TILE_SIZE,
         (tileX + 1) * WILDS_TERRAIN_TILE_SIZE, (tileZ + 1) * WILDS_TERRAIN_TILE_SIZE).length > 0;
       const tileSegments = affected ? Math.max(32, segments) : segments, cellSize = WILDS_TERRAIN_TILE_SIZE / tileSegments;
       const surfaces = cachedWaterSurfaces(tileX, tileZ, tileSegments, cellSize);
+      const stride = tileSegments + 1;
+      near.fill(0,0,stride*stride);
+      far.fill(0,0,stride*stride);
       for (let gridZ = 0; gridZ < tileSegments; gridZ += 1) {
         for (let gridX = 0; gridX < tileSegments; gridX += 1) {
           const worldX = tileX * WILDS_TERRAIN_TILE_SIZE + gridX * cellSize;
@@ -305,19 +341,12 @@ export function buildWildsTerrainWaterProjection(
           // plane on land, while submerged route shoulders can no longer punch square
           // holes through the ocean merely because their cell center is a trail.
           const layer = surfaces[gridZ * tileSegments + gridX] === 1 ? shallow : deep;
-          const vertexOffset = layer.positions.length / 3;
-          const x0 = worldX - origin.x;
-          const z0 = worldZ - origin.z;
-          const x1 = x0 + cellSize;
-          const z1 = z0 + cellSize;
-          layer.positions.push(
-            x0, waterline, z0,
-            x0, waterline, z1,
-            x1, waterline, z0,
-            x1, waterline, z1
-          );
-          layer.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-          layer.indices.push(vertexOffset, vertexOffset + 1, vertexOffset + 2, vertexOffset + 2, vertexOffset + 1, vertexOffset + 3);
+          const table = layer === shallow ? near : far;
+          const key = gridZ * stride + gridX;
+          const x = worldX - origin.x, z = worldZ - origin.z;
+          const a = corner(layer,table,key,x,z), b = corner(layer,table,key+stride,x,z+cellSize);
+          const c = corner(layer,table,key+1,x+cellSize,z), d = corner(layer,table,key+stride+1,x+cellSize,z+cellSize);
+          layer.indices.push(a,b,c,c,b,d);
         }
       }
     }

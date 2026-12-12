@@ -1,3 +1,4 @@
+import { projectCreatureExpression, type CreatureExpression } from "./wilds-creature-expression";
 import { creatureForm, creatureForms } from "./creature-catalog";
 import { deriveKaiCreatureBirth } from "./kai-creature-birth";
 import { deriveKaiKlokMoment } from "./kai-klok-moment";
@@ -5,7 +6,7 @@ import { deriveBirthGenome } from "./heartbound-genome";
 import { identityForGenome } from "./heartbound-identity";
 import { currentLivingGenome } from "./living-card-proof";
 import { projectCardCreatureLevelAppearance } from "./wilds-creature-level-appearance";
-import { isLivingCardAsset, type LivingCardGenome } from "./living-card-types";
+import { isLivingCardAsset, type LivingCardGenome, type HeartboundIdentityV2 } from "./living-card-types";
 import { deriveCardVariantV3 } from "./card-variant";
 import { validateLivingCreatureIdentity, type LivingCreatureIdentityV3 } from "./living-taxonomy";
 import { sha256PortableBasis, type PortableCardAsset } from "./portable-card";
@@ -35,6 +36,23 @@ export type CreatureVisualAppendages = Readonly<{
   crest: FunctionalAppendage;
 }>;
 
+export type CreatureCoat = Readonly<{
+  pattern: string;
+  build: HeartboundIdentityV2["body"]["build"];
+  shoulder: number;
+  hip: number;
+  paw: number;
+  topology: HeartboundIdentityV2["markings"]["topology"];
+  density: number;
+  asymmetry: number;
+  forehead: boolean;
+  eye: boolean;
+  cheek: boolean;
+  chest: boolean;
+  limb: boolean;
+  tail: boolean;
+}>;
+
 export type CreatureVisualIdentity = Readonly<{
   formId: string;
   palette: Readonly<{ primary: string; secondary: string; accent: string; glow: string }>;
@@ -43,6 +61,8 @@ export type CreatureVisualIdentity = Readonly<{
     detail: string;
     locomotion: "biped" | "quadruped" | "flying" | "serpentine";
     surface: string;
+    coat?: CreatureCoat;
+    expression?: CreatureExpression;
   }>;
   appendages: CreatureVisualAppendages;
   morphology: Readonly<{ head: number; torso: number; limb: number; symmetry: number }>;
@@ -77,6 +97,8 @@ export function projectLivingGenomeCreatureVisualIdentity(
   overrides: VisualIdentityOverrides = {}
 ): CreatureVisualIdentity {
   const identity = identityForGenome(genome, sha256PortableBasis(`wildz.creature.face:${genome.identityAnchor}`));
+  const { body, markings } = identity;
+  const sites = markings.placements;
   return {
     formId,
     palette: { ...genome.palette },
@@ -84,7 +106,14 @@ export function projectLivingGenomeCreatureVisualIdentity(
       body: genome.anatomy.body,
       detail: genome.anatomy.detail,
       locomotion: genome.skeleton.locomotion,
-      surface: genome.surface.kind
+      surface: genome.surface.kind,
+      expression: projectCreatureExpression(genome),
+      coat: {
+        pattern: genome.surface.pattern, build: body.build, shoulder: body.shoulder, hip: body.hip, paw: body.paw,
+        topology: markings.topology, density: markings.density, asymmetry: markings.asymmetry,
+        forehead: sites.includes("forehead"), eye: sites.includes("eye"), cheek: sites.includes("cheek"),
+        chest: sites.includes("chest"), limb: sites.includes("limb"), tail: sites.includes("tail")
+      }
     },
     appendages: projectGenomeCreatureVisualAppendages(genome),
     face: { geometry: { ...identity.faceGeometry }, eye: genome.face.eye, mouth: genome.face.mouth, blinkMs: identity.behavior.blinkMs },

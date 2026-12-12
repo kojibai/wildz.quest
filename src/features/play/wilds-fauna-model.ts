@@ -14,7 +14,11 @@ export function drawWildsFauna(species: WildsAnimalSpecies, gait: number, moving
   const part: WildsFaunaDraw = (shape, x, y, z, sx, sy, sz, tone, tilt=0, roll=0, yaw=0) => draw(shape,x*size,y*size,z*size,sx*size,sy*size,sz*size,tone,tilt,roll,yaw);
   const body = (x: number, y: number, z: number, sx: number, sy: number, sz: number, tone = coat, tilt = 0, roll = 0, yaw=0) => part('body', x, y + hop, z, sx, sy, sz, tone, tilt, roll, yaw);
   const expansion = 1 + (life?.breath ?? 0) * .025;
-  const torso = (x: number, y: number, z: number, sx: number, sy: number, sz: number, tone=coat) => body(x,y,z,sx*expansion,sy*(1+(life?.breath??0)*.012),sz,tone);
+  // Shift the rib cage over the supporting limb without moving the feet
+  // or changing habitat coordinates. A hare pushes off with both rear legs.
+  const weight = bird ? pace * .011 : goat ? pace * .008 : 0;
+  const torso = (x: number, y: number, z: number, sx: number, sy: number, sz: number, tone=coat) =>
+    body(x + weight, y + (life?.breath ?? 0) * sy * .018, z, sx*expansion, sy*(1+(life?.breath??0)*.012), sz, tone, 0, -weight * 2);
   const headDrop = life ? life.forage * (goat ? .3 : bird ? .25 : .12) : grazing ? (goat ? .27 : .13) : 0;
   const headYaw = life?.headYaw ?? 0, headPitch = (life?.headPitch ?? 0) + (life?.forage ?? 0) * (goat ? .65 : .25);
   const pivotY = (goat ? .81 : bird ? .45 : .28) - headDrop, pivotZ = goat ? .28 : bird ? .14 : .13;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { kaiTransition, type KaiTransitionKind, type KaiWorldExpression } from "./kai-moment-expression";
@@ -14,11 +14,23 @@ export function WildsKaiAtmosphereGeometry({ expression, qualityProfile }: { exp
   const beatKey = expression.transitionKey.beat;
   const arkKey = expression.transitionKey.ark;
   const count = Math.max(4, Math.min(16, Math.round(expression.particles.geometrySides * Math.max(0.45, qualityProfile.particles))));
-  const points = useMemo(() => Array.from({ length: count }, (_, index) => {
-    const angle = index / count * Math.PI * 2;
-    const radius = 2.2 + (index % 2) * 0.18;
-    return { x: Math.cos(angle) * radius, y: Math.sin(angle * 2) * 0.18, z: Math.sin(angle) * radius, angle };
-  }), [count]);
+  const points = useRef<THREE.InstancedMesh>(null);
+  const pointMaterial = useRef<THREE.MeshBasicMaterial>(null);
+  const ringMaterial = useRef<THREE.MeshBasicMaterial>(null);
+  useLayoutEffect(() => {
+    const batch = points.current;
+    if (!batch) return;
+    const matrix = new THREE.Matrix4(), color = new THREE.Color();
+    for (let i=0; i<count; i++) {
+      const angle = i / count * Math.PI * 2, radius = 2.2 + (i % 2) * .18;
+      const size = .025 + (i % 3) * .008;
+      matrix.makeScale(size,size,size).setPosition(Math.cos(angle)*radius, Math.sin(angle*2)*.18, Math.sin(angle)*radius);
+      batch.setMatrixAt(i, matrix);
+      batch.setColorAt(i, color.set(i % 2 ? expression.sky.tint : expression.accent));
+    }
+    batch.instanceMatrix.needsUpdate = true;
+    if (batch.instanceColor) batch.instanceColor.needsUpdate = true;
+  }, [count, expression.accent, expression.sky.tint]);
   useEffect(() => {
     const next = { day: dayKey, beat: beatKey, ark: arkKey };
     const kind = kaiTransition(priorKey.current, next);
@@ -32,25 +44,21 @@ export function WildsKaiAtmosphereGeometry({ expression, qualityProfile }: { exp
     const progress = active ? Math.min(1, (performance.now() - active.startedAt) / (active.kind === "ark" ? 1_100 : 480)) : 1;
     const breath = active && progress < 1 ? Math.sin(progress * Math.PI) * (active.kind === "ark" ? 0.12 : 0.045) : 0;
     if (qualityProfile.particles > 0.35) group.current.scale.setScalar(1 + breath);
-    group.current.traverse((child) => {
-      if (!(child instanceof THREE.Mesh) || !(child.material instanceof THREE.Material)) return;
-      const material = child.material as THREE.Material & { opacity: number };
-      const base = typeof material.userData.baseOpacity === "number" ? material.userData.baseOpacity : material.opacity;
-      material.userData.baseOpacity = base;
-      material.opacity = Math.min(1, base * (1 + breath * 2));
-    });
+    const opacity = expression.particles.opacity * (1 + breath * 2);
+    if (ringMaterial.current) ringMaterial.current.opacity = Math.min(1, opacity * .18);
+    if (pointMaterial.current) pointMaterial.current.opacity = Math.min(1, opacity * .55);
     if (progress >= 1) transition.current = null;
   });
   return (
     <group name={`kai-ark-geometry-${expression.dayPhase}`} position={[0, 4.6, -4]} ref={group}>
       <mesh rotation={[Math.PI / 2, 0, 0]}>
         <ringGeometry args={[2.12, 2.14, count]} />
-        <meshBasicMaterial color={expression.accent} depthWrite={false} opacity={expression.particles.opacity * 0.18} side={THREE.DoubleSide} transparent />
+        <meshBasicMaterial ref={ringMaterial} color={expression.accent} depthWrite={false} opacity={expression.particles.opacity * 0.18} side={THREE.DoubleSide} transparent />
       </mesh>
-      {points.map((point, index) => <mesh key={index} position={[point.x, point.y, point.z]} scale={0.025 + (index % 3) * 0.008}>
+      <instancedMesh ref={points} args={[undefined, undefined, count]}>
         <octahedronGeometry args={[1, 0]} />
-        <meshBasicMaterial color={index % 2 ? expression.sky.tint : expression.accent} depthWrite={false} opacity={expression.particles.opacity * 0.55} transparent />
-      </mesh>)}
+        <meshBasicMaterial ref={pointMaterial} depthWrite={false} opacity={expression.particles.opacity * .55} transparent />
+      </instancedMesh>
     </group>
   );
 }

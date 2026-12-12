@@ -1,8 +1,9 @@
+import { inheritedCreatureColor } from "./wilds-inherited-color";
 import { creatureForm } from "./creature-catalog";
 import type { CardVariantTraits } from "./card-variant";
 import { deriveKaiCreatureBirth, type KaiCreatureBirthProfile } from "./kai-creature-birth";
 import { deriveKaiKlokMoment } from "./kai-klok-moment";
-import { projectCardCreatureVisualIdentity, type CreatureVisualAppendages, type CreatureVisualFace } from "./creature-visual-identity";
+import { projectCardCreatureVisualIdentity, type CreatureVisualIdentity, type CreatureVisualAppendages, type CreatureVisualFace } from "./creature-visual-identity";
 import type { PortableCardAsset } from "./portable-card";
 import type { LivingCreatureIdentityV3 } from "./living-taxonomy";
 
@@ -18,13 +19,7 @@ export type CardKaiAppearance = {
     glow: string;
   };
   morphology: { head: number; torso: number; limb: number; symmetry: number };
-  anatomy: {
-    body: "round" | "long" | "winged" | "serpentine" | "armored";
-    detail: string;
-    locomotion: "biped" | "quadruped" | "flying" | "serpentine";
-    surface: string;
-    appendages: CreatureVisualAppendages;
-  };
+  anatomy: CreatureVisualIdentity["anatomy"] & { appendages: CreatureVisualAppendages };
   cadenceMs: number;
   face: CreatureVisualFace;
   fingerprint: string;
@@ -35,6 +30,7 @@ const MODERN_HSL = /^hsl\(\s*(-?\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+
 
 /** Preserve the sealed hue while adapting CSS Color 4 HSL for Three.js. */
 export function threeCreatureColor(value: string) {
+  if (value.startsWith("color-mix(")) return inheritedCreatureColor(value);
   const match = value.match(MODERN_HSL);
   return match ? `hsl(${match[1]}, ${match[2]}%, ${match[3]}%)` : value;
 }

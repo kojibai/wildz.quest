@@ -21,7 +21,8 @@ export function mountFrameComponent(path: string, names: string[], environment: 
   };
   const jsx = (type: unknown, props: unknown) => ({ type, props });
   const code = ts.transpileModule(`${declaration.getText(source)}\nmodule.exports = ${declaration.name!.text};`, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }
+    // Match the application target. ES5 array lowering skips Map and Set iteration.
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }
   }).outputText;
   const testModule = { exports: {} as unknown as (...args: any[]) => any };
   runInNewContext(code, {

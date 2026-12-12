@@ -837,7 +837,6 @@ export function PlayCampaign({
   const [showcaseStarterPrompt, setShowcaseStarterPrompt] = useState<string>();
   const deckCards = state.inventory;
   const priorVaultIdsRef = useRef<Set<string> | null>(null);
-  if (!priorVaultIdsRef.current) priorVaultIdsRef.current = new Set(state.inventory.map((asset) => asset.id));
   const [newRosterAssetId, setNewRosterAssetId] = useState<string | null>(null);
   const [initialVaultAdmission] = useState<WildzVaultCardAdmission>(() => vaultAdmission ?? deriveWildzVaultCardAdmission({
     cards: initialState.inventory,
@@ -845,13 +844,15 @@ export function PlayCampaign({
   }));
   const currentVaultAdmission = vaultAdmission ?? initialVaultAdmission;
   useEffect(() => {
-    const prior = priorVaultIdsRef.current!;
-    const added = state.inventory.filter((asset) => !prior.has(asset.id));
-    priorVaultIdsRef.current = new Set(state.inventory.map((asset) => asset.id));
-    if (!added.length) return;
-    const newest = [...added].sort((left, right) =>
-      Date.parse(right.manifest.capturedAt) - Date.parse(left.manifest.capturedAt)
-    )[0];
+    const prior = priorVaultIdsRef.current;
+    const ids = new Set<string>();
+    let newest: PortableCardAsset | undefined;
+    for (const asset of state.inventory) {
+      ids.add(asset.id);
+      if (prior && !prior.has(asset.id) && (!newest || Date.parse(asset.manifest.capturedAt) > Date.parse(newest.manifest.capturedAt))) newest = asset;
+    }
+    priorVaultIdsRef.current = ids;
+    if (!newest) return;
     setNewRosterAssetId(newest?.id ?? null);
   }, [state.inventory]);
   useEffect(() => {
@@ -3144,7 +3145,9 @@ export function PlayCampaign({
         stopSlide();
       }
       if (!jumpTravelDispatching.current) {
-        if (verticalTraversalRef.current.jumpVelocity !== undefined) {
+        // A walk-off follows live steering only. Replaying the last input as
+        // jump momentum would carry a short tap across several lower tiers.
+        if (verticalTraversalRef.current.jumpVelocity !== undefined && !verticalTraversalRef.current.passiveFall) {
           if (verticalTraversalRef.current.ledgeRelease) return;
           const travel = jumpTravelRef.current;
           if (travel) travel.input = input;
@@ -4676,7 +4679,7 @@ export function PlayCampaign({
                 if (verticalTraversalRef.current.ledge) return;
                 advanceSlide(delta);
                 advanceFoodApproach();
-                if (verticalTraversalRef.current.jumpVelocity === undefined) {jumpTravelRef.current = null; return;}
+                if (verticalTraversalRef.current.jumpVelocity === undefined || verticalTraversalRef.current.passiveFall) {jumpTravelRef.current = null; return;}
                 const travel = jumpTravelRef.current;
                 if (!travel || !canUseWorldStage()) return;
                 const steps = advanceWildsJumpTravel(travel, delta);

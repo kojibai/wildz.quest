@@ -1,3 +1,4 @@
+import { projectWildsExplorerHair } from "../src/features/play/wilds-explorer-hair";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
@@ -62,6 +63,7 @@ import * as exposure from '../src/features/play/wilds-weather-exposure';
 import * as body from '../src/features/play/wilds-player-body';
 import { admitWildsDiscoveryPhysicalNeighborhood } from '../src/features/play/wilds-discovery-sites';
 import { creatureForm } from '../src/features/play/creature-catalog';
+import { createWildsCreatureBody } from '../src/features/play/wilds-creature-coat';
 import * as creatureMotion from '../src/features/play/WildsCreatureActor';
 import { companionFootRows, companionFootStep, writeWildsCompanionAnimation } from '../src/features/play/wilds-companion-gait';
 import { threeCreatureColor } from '../src/features/play/card-kai-appearance';
@@ -69,7 +71,7 @@ import { readFileSync } from 'node:fs';
 
 test('battle pose changes reach the accepted pose on the first frame while ongoing animation keeps its cadence', () => {
   const actor = mountFrameComponent('src/features/play/WildsCreatureActor.tsx', ['WildsCreatureActor'], {
-    ...creatureMotion, creatureForm, companionFootRows, companionFootStep, writeWildsCompanionAnimation, threeCreatureColor,
+    ...creatureMotion, createWildsCreatureBody, creatureForm, companionFootRows, companionFootStep, writeWildsCompanionAnimation, threeCreatureColor,
     createWildsCreatureFace, fallbackWildsCreatureFace, createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsReadability: () => ({ motionScale: 1, actorEmissive: .1 }),
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
@@ -325,7 +327,7 @@ test('local explorer faces the accepted movement on the first frame and keeps th
   const explorer = mountFrameComponent('src/features/play/WildsExplorer.tsx', ['WildsExplorer'], {
     useWildsReadability: () => ({ motionScale: 1 }),
     palette: { skin: '#b97856', hair: '#241a17' },
-    projectWildsExplorerAnatomy, createWildsExplorerFace, createWildsExplorerTorso, createWildsExplorerHand, createWildsExplorerChestMark,
+    projectWildsExplorerAnatomy, projectWildsExplorerHair, createWildsExplorerFace, createWildsExplorerTorso, createWildsExplorerHand, createWildsExplorerChestMark,
     createWildsExplorerFin, createWildsExplorerSwimPose, writeWildsExplorerSwimPose, createWildsAppleGeometry, writeExplorerFruitGrip,
     createWildsExplorerLedgePose, createWildsExplorerJumpArms, writeWildsExplorerJumpArms, WILDS_JUMP_SPEED: vertical.WILDS_JUMP_SPEED,
     createWildsExplorerTrousers, writeWildsExplorerTrousers,

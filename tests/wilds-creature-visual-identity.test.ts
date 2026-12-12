@@ -3,9 +3,14 @@ import { test } from "node:test";
 import { projectCardCreatureVisualIdentity } from "../src/features/play/creature-visual-identity.js";
 import { sealCollectedCard } from "../src/features/play/portable-card.js";
 import { projectActorWingRenderPlan } from "../src/features/play/WildsCreatureActor.js";
-import { projectCardKaiAppearance } from "../src/features/play/card-kai-appearance.js";
+import { projectCardKaiAppearance, threeCreatureColor } from "../src/features/play/card-kai-appearance.js";
 import { deriveBirthGenome } from "../src/features/play/heartbound-genome.js";
 import { createWildsCreatureFace } from "../src/features/play/wilds-creature-face.js";
+import { applyWildsInput, initialPlayState } from "../src/features/play/game-state";
+import { currentLivingGenome } from "../src/features/play/living-card-proof";
+import { isLivingCardAsset } from "../src/features/play/living-card-types";
+import { renderWildsCollectibleArt } from "../src/features/play/wilds-collectible-art";
+import { createWildsCreatureBody } from "../src/features/play/wilds-creature-coat";
 
 const pseudoWingCard = sealCollectedCard({
   formId: "titanseal-1",
@@ -77,4 +82,53 @@ test("genome face geometry is batched, can close its eyes, and stays below the p
   const changed = createWildsCreatureFace({ ...visual.face, geometry: { ...visual.face.geometry, cheek: 1.24, eyeSpacing: 1.16, muzzle: 1.18 } }, "#66aa77", "#bbdd66", "#338855", visual.fingerprint);
   assert.notDeepEqual(geometry.getAttribute("position").array, changed.getAttribute("position").array);
   geometry.dispose(); changed.dispose();
+});
+
+
+test("a fused child's inherited colors survive a serialized round trip, collectible gradients and WebGL", () => {
+  const second = sealCollectedCard({ formId: "voltray-1", ownerReceizId: "wilds.player.receiz.id", encounterId: "fusion-test-b", capturedAt: "2026-07-13T15:00:00.000Z" });
+  const ready = applyWildsInput(initialPlayState, { type: "import-card", asset: second });
+  const fused = applyWildsInput(ready, { type: "fuse-cards", parentAId: ready.inventory[0]!.id, parentBId: second.id, inheritance: "balanced", fusedAt: "2026-07-13T17:00:00.000Z" });
+  const child = fused.inventory.at(-1)!;
+  assert.ok(isLivingCardAsset(child) && child.manifest.birth.kind === "fusion");
+  const before = JSON.stringify(child);
+  const { palette, anatomy } = projectCardKaiAppearance(child);
+  const inherited = currentLivingGenome(child);
+  assert.ok(anatomy.expression);
+  assert.equal(anatomy.expression.iris, undefined, "do not import one parent's discovery pigment");
+  assert.equal(anatomy.expression.markings, undefined);
+  assert.equal(anatomy.expression.aura, inherited.auraProfile.kind);
+  assert.equal(anatomy.expression.intensity, inherited.auraProfile.intensity);
+  assert.equal(anatomy.expression.celebration, inherited.identity!.behavior.celebration);
+  assert.deepEqual(palette, currentLivingGenome(child).palette);
+  const art = renderWildsCollectibleArt(child, {width:640, height:405});
+  for (const value of Object.values(palette)) {
+    assert.match(value, /^color-mix/);
+    const color = threeCreatureColor(value);
+    assert.match(color, /^#[0-9a-f]{6}$/);
+    assert.ok(art.includes('stop-color="' + color + '"'));
+  }
+  assert.doesNotMatch(art, /color-mix|#8ebfaf/);
+  assert.equal(JSON.stringify(child), before);
+  assert.equal(renderWildsCollectibleArt(JSON.parse(before), {width:640,height:405}), art);
+  assert.equal(threeCreatureColor("color-mix(in oklch, color-mix(in oklch, #f00 50%, hsl(0 100% 50%)) 48%, #ff0000)"), "#ff0000");
+  assert.equal(threeCreatureColor("color-mix(in oklch, #ff0000 50%, #0000ff)"), "#ba00c2");
+});
+
+test("sealed build, marking sites and coat density follow the genome in one repeatable body mesh", () => {
+  const visual = projectCardCreatureVisualIdentity(trueWingCard);
+  const genome = deriveBirthGenome({formId:trueWingCard.manifest.formId,proofDigest:trueWingCard.proof.digest,variant:trueWingCard.manifest.variant.traits});
+  const coat = visual.anatomy.coat!;
+  assert.equal(coat.pattern, genome.surface.pattern);
+  assert.equal(coat.shoulder, genome.identity!.body.shoulder);
+  assert.equal(coat.density, genome.identity!.markings.density);
+  for (const site of genome.identity!.markings.placements) assert.equal(coat[site],true);
+  const build = (traits: typeof coat) => createWildsCreatureBody(visual.anatomy.body,traits,"#24658c","#ffeecc","#e68143");
+  const a = build(coat), b = build(structuredClone(coat)), other = build({...coat, chest:!coat.chest, shoulder:coat.shoulder+.08});
+  assert.equal(a.groups.length,0);
+  for (const key of ["position","color"]) {
+    assert.deepEqual(a.getAttribute(key).array,b.getAttribute(key).array);
+    assert.notDeepEqual(a.getAttribute(key).array,other.getAttribute(key).array);
+  }
+  for (const item of [a,b,other]) item.dispose();
 });

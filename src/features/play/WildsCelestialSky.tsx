@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, type RefObject } from "react";
+import type { useWildsCelestialKey } from "./WildsAtmosphere";
+import { foliageWindForScene } from "./use-wilds-foliage-breeze";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { KaiWorldExpression } from "./kai-moment-expression";
@@ -11,18 +13,47 @@ const SKY_VERTEX_SHADER = `
 varying vec3 vSkyDirection;
 void main() {
   vSkyDirection = normalize(position);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+  gl_Position = clip.xyww;
 }
 `;
 
 const SKY_FRAGMENT_SHADER = `
 uniform vec3 uZenith;
 uniform vec3 uHorizon;
+uniform vec3 uMist;
+uniform vec3 uLight;
+uniform vec3 uGlow;
+uniform vec2 uDrift;
+uniform float uNight;
+float cloudHash(vec2 p) {
+  vec3 h = fract(p.xyx * vec3(.1031, .1030, .0973));
+  h += dot(h, h.yzx + 33.33);
+  return fract((h.x + h.y) * h.z);
+}
+float cloudLayer(vec2 point) {
+  vec2 p = floor(point), f = fract(point);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(cloudHash(p), cloudHash(p + vec2(1.,0.)), f.x),
+             mix(cloudHash(p + vec2(0.,1.)), cloudHash(p + 1.), f.x), f.y);
+}
 varying vec3 vSkyDirection;
 void main() {
-  float heightMix = smoothstep(0.02, 0.88, clamp(vSkyDirection.y, 0.0, 1.0));
-  gl_FragColor = vec4(mix(uHorizon, uZenith, heightMix), 1.0);
+  vec3 ray = normalize(vSkyDirection);
+  vec3 sky = mix(uHorizon, uZenith, smoothstep(.015, .72, ray.y));
+  if (ray.y > 0.) {
+    float alignLight = max(0., dot(ray, uLight));
+    float halo = pow(alignLight, 13.);
+    sky += uGlow * (.27 * halo + .48 * pow(alignLight, 155.) + 2.4 * smoothstep(.99942, .99976, alignLight));
+    vec2 p = ray.xz * (2.4 / (ray.y + .18)) - uDrift;
+    float density = cloudLayer(p) * .6 + cloudLayer(p * 2.37 + 8.4) * .28 + cloudLayer(p * 5.1) * .12;
+    float cover = smoothstep(.46, .74, density) * smoothstep(.005, .11, ray.y);
+    vec3 vapor = mix(uHorizon, uZenith, .48) * .69 + uGlow * (.37 + halo * .52);
+    sky = mix(sky, vapor, cover * (.6 - .36 * uNight));
+  }
+  gl_FragColor = vec4(sky, 1.);
   #include <tonemapping_fragment>
+  gl_FragColor.rgb = mix(uMist, gl_FragColor.rgb, smoothstep(-.025, .115, ray.y));
   #include <colorspace_fragment>
 }
 `;
@@ -48,30 +79,48 @@ function starGeometryFor(positions: Float32Array, brightness: Float32Array) {
 
 export function WildsCelestialSky({
   expression,
+  celestialKey,
   qualityProfile,
   submerged
 }: {
   expression: KaiWorldExpression;
+  celestialKey: ReturnType<typeof useWildsCelestialKey>;
   qualityProfile: WildsQualityProfile;
   submerged?: RefObject<boolean>;
 }) {
   const sky = useRef<THREE.Group>(null);
-  useFrame(() => { if (sky.current) sky.current.visible = !submerged?.current; });
+  const drift = useMemo(() => new THREE.Vector2(), []);
+  const mist = useMemo(() => new THREE.Color(), []);
+  useFrame(({ scene, camera }, delta) => {
+    if (!sky.current) return;
+    sky.current.visible = !submerged?.current;
+    if (!sky.current.visible) return;
+    sky.current.position.copy(camera.position);
+    if (scene.fog) mist.copy(scene.fog.color); else mist.set(expression.sky.horizon);
+    const breeze = foliageWindForScene(scene);
+    if (breeze && !qualityProfile.reducedMotion) drift.addScaledVector(breeze, Math.min(.05, delta) * 2.5);
+  });
   const field = useMemo(() => projectWildsStarField(qualityProfile.tier), [qualityProfile.tier]);
   const constellation = useMemo(() => projectWildsConstellation(expression.dayPhase), [expression.dayPhase]);
   const starGeometry = useMemo(() => starGeometryFor(field.positions, field.brightness), [field.brightness, field.positions]);
   const constellationGeometry = useMemo(() => geometryFor(constellation.positions), [constellation.positions]);
   const skyUniforms = useMemo(() => ({
     uZenith: { value: new THREE.Color(expression.sky.zenith) },
-    uHorizon: { value: new THREE.Color(expression.sky.horizon) }
-  }), [expression.sky.horizon, expression.sky.zenith]);
+    uHorizon: { value: new THREE.Color(expression.sky.horizon) },
+    uMist: { value: mist },
+    uDrift: { value: drift },
+    uNight: { value: expression.night.amount },
+    uLight: { value: celestialKey.direction },
+    uGlow: { value: celestialKey.glow }
+  }), [celestialKey, drift, mist, expression]);
   useEffect(() => () => starGeometry.dispose(), [starGeometry]);
   useEffect(() => () => constellationGeometry.dispose(), [constellationGeometry]);
 
   const celestialRotation = expression.dayProgress * Math.PI * 2;
   return (
     <group ref={sky} name="wilds-celestial-sky">
-      <mesh frustumCulled={false} renderOrder={-1_000}>
+      {/* Far depth after opaque geometry avoids shading sky behind the landscape. */}
+      <mesh frustumCulled={false} renderOrder={1_000}>
         <sphereGeometry args={[58, 24, 12]} />
         <shaderMaterial
           depthWrite={false}

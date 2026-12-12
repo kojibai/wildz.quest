@@ -1,3 +1,4 @@
+import { createWildsResidentSelector } from '../src/features/play/wilds-resident-livestock';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
@@ -102,7 +103,7 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   const audio=new Map(),shapes=['body','limb','tip','apple','leaf'];
   const mounted=mountFrameComponent('src/features/play/WildsNourishmentEnvironment.tsx',['WildsNourishmentEnvironment'],{
     ...animalEcology,...faunaMotion,...faunaModel,...visuals,...picking,...materials,...interaction,...kai,...resourcePlacements,...terrainObstacles,...terrain,...runtime,
-    useContext:()=>audio,WildsEmbodiedAudioContext:{},performance:{now:()=>100},
+    createWildsResidentSelector,useContext:()=>audio,WildsEmbodiedAudioContext:{},performance:{now:()=>100},
     createWildsNourishmentTexture:()=>new THREE.Texture(),CAPACITY:1536,SHAPES:shapes,ANIMAL_SHAPES:shapes.slice(0,3),
     DETAIL:{medium:{plants:32,animals:10,livestock:4,segments:10,rings:6}},
     batches:()=>Object.fromEntries(shapes.map(s=>[s,{mesh:null,count:0,picks:[],tones:[],colorsChanged:false}]))
@@ -125,5 +126,10 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   for(let i=0;i<limb.count;i++){limb.getMatrixAt(i,matrix);minY=Math.min(minY,matrix.elements[13]);}
   assert.ok(minY>-.5,'feet must not remain ten metres inside the mountain');
   assert.deepEqual(animal.anchor,anchor,'presentation cannot rewrite the canonical animal');
+  const reader=audio.get(`fauna:${animal.animalId}`);
+  mounted.render({animals:[{...projected}],origin:{...p,x:p.x+.1,y:p.y+10},kaiUPulse:0,siteRuntime,selectedAnimalId:animal.animalId});
+  mounted.flushEffects();
+  assert.equal(audio.get(`fauna:${animal.animalId}`),reader,'walking past a resident should keep its audio reader');
   mounted.unmount();
+  assert.equal(audio.size,0);
 });

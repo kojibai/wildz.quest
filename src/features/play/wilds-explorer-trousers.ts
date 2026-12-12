@@ -5,6 +5,9 @@ const SIDES = 20;
 const HIP_Y = -.06;
 const BIND_WAIST_Y = .20;
 const sharedGeometry = new Map<boolean, THREE.BufferGeometry>();
+export function wildsExplorerWaist(slim: boolean) {
+  return { width: slim ? .139 : .155, front: .087, back: .084 };
+}
 
 /** One connected cloth mesh branches at the saddle into two leg tubes.
  * Blended weights make the waist follow the jacket and the trousers follow
@@ -14,7 +17,7 @@ function geometryFor(slim: boolean) {
   if (cached) return cached;
   const positions: number[] = [], indices: number[] = [], uv: number[] = [];
   const skinIndices: number[] = [], skinWeights: number[] = [];
-  const waist = slim ? .139 : .155;
+  const { width: waist, front, back } = wildsExplorerWaist(slim);
   const vertex = (x: number, y: number, z: number, u: number, bone: number, weight: number) => {
     const i = positions.length / 3;
     positions.push(x, y, z);
@@ -32,8 +35,8 @@ function geometryFor(slim: boolean) {
   };
 
   const rings = [
-    { y: .243, x: waist, front: .087, back: .084, weight: 1 },
-    { y: .151, x: waist * 1.012, front: .094, back: .095, weight: .73 },
+    { y: .218, x: waist, front, back, weight: 1 },
+    { y: .151, x: waist * 1.012, front: .094, back: .095, weight: .93 },
     { y: .064, x: .178, front: .104, back: .131, weight: .24 },
     { y: -.025, x: .206, front: .107, back: .145, weight: 0 },
     { y: -.092, x: .203, front: .093, back: .131, weight: 0 }

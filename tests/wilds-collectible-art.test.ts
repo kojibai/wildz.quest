@@ -7,7 +7,7 @@ import {currentLivingGenome} from '../src/features/play/living-card-proof';
 import {renderHeartboundSvg} from '../src/features/play/heartbound-renderer';
 import {projectCardCreatureLevelAppearance} from '../src/features/play/wilds-creature-level-appearance';
 import {projectWildsCardArtHabitat,renderWildsCollectibleArt} from '../src/features/play/wilds-collectible-art';
-import {renderWildsCardSvg} from '../src/features/play/card-export';
+import {renderWildsCardSvg,embedPortableCardInPng,readWildzProofAppendsFromPng,verifyPortableCardPng} from '../src/features/play/card-export';
 import {wildsCardArtwork} from '../src/features/play/wilds-card-artwork';
 
 test('portraits stay deterministic and leave the complete genome/proof history byte-exact',()=>{
@@ -63,4 +63,36 @@ test('habitat-free portraits keep the historical full-body geometry and centered
   assert.match(historical.slice(0,historical.indexOf('>')),/viewBox="0 0 560 440"/);
   for(const geometry of historical.matchAll(/\b(?:d|transform|transform-origin)="[^"]*"/g))assert.ok(art.includes(geometry[0]),`lost anatomy ${geometry[0]}`);
  }
+});
+
+test("collectible pose and material survive saved PNG verification and exact history reopen", async () => {
+  for (const asset of marketFixtureCards) {
+    const before = canonicalPortableCardJson(asset);
+    const portrait = wildsCardArtwork(asset);
+    const svg = renderWildsCardSvg(asset);
+    assert.ok(svg.includes(portrait));
+    assert.match(portrait,/data-portrait-build="plush"/);
+    assert.match(portrait,/translate\(280 228\) scale\([\d.]+\) translate\(-280 -220\)/);
+    assert.doesNotMatch(svg,/NaN|undefined|<filter\b|<image\b/);
+    const raster = await sharp(Buffer.from(svg)).png().toBuffer();
+    assert.ok(svg.includes('data-card-metal="'+asset.manifest.foil+'"'));
+    assert.ok(svg.indexOf('data-card-metal=') < svg.indexOf('data-art-edition='));
+    // Render the live portrait at print scale. Exclude the stamped frame.
+    const window = {left:72,top:208,width:606,height:310};
+    const reference = `<svg xmlns="http://www.w3.org/2000/svg" width="750" height="1050"><g transform="translate(55 164)">${portrait}</g></svg>`;
+    const live = await sharp(Buffer.from(reference)).extract(window).ensureAlpha().raw().toBuffer();
+    const saved = await sharp(raster).extract(window).ensureAlpha().raw().toBuffer();
+    let drift = 0;
+    for (let i=0; i<saved.length; i++) drift+=Math.abs(saved[i]-live[i]);
+    assert.ok(drift/saved.length<.01, "foil must stay off the creature and habitat");
+    const png = embedPortableCardInPng(raster,asset);
+    const result = verifyPortableCardPng(png);
+    assert.ok(result.ok);
+    const append = readWildzProofAppendsFromPng(png).find(entry => entry.kind === 'card');
+    const current = append && 'asset' in append ? append.asset : result.asset;
+    assert.ok(current && verifyAnyWildsCard(current).ok);
+    assert.equal(canonicalPortableCardJson(current),before);
+    assert.equal(canonicalPortableCardJson(asset),before);
+    assert.equal(renderWildsCardSvg(current),svg);
+  }
 });

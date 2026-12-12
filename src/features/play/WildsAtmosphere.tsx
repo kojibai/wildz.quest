@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { foliageWindForScene } from './use-wilds-foliage-breeze';
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { PlayState } from "@/features/play/game-state";
@@ -12,7 +13,43 @@ import type { WildsNightRig } from "@/features/play/wilds-night-visibility";
 import { WildsLantern } from "@/features/play/WildsLantern";
 import { useWildsReadability } from "@/features/play/WildsReadabilityContext";
 
+export function useWildsCelestialKey(expression: KaiWorldExpression) {
+  return useMemo(() => {
+    const sun = new THREE.Vector3(
+      Math.cos(expression.sun.azimuth) * 8,
+      expression.sun.elevation * 9,
+      Math.sin(expression.sun.azimuth) * 8
+    ).normalize();
+    const moon = new THREE.Vector3(
+      Math.cos(expression.celestial.moon.azimuth) * 8,
+      expression.celestial.moon.elevation * 9,
+      Math.sin(expression.celestial.moon.azimuth) * 8
+    ).normalize();
+    const position = sun.lerp(moon, expression.night.amount).normalize();
+    const color = new THREE.Color(expression.sun.color)
+      .lerp(new THREE.Color(expression.celestial.moon.color), expression.night.amount);
+    return {
+      color: color.getStyle(),
+      glow: color.multiplyScalar(1 - expression.night.amount * .86),
+      direction: position,
+      intensity: THREE.MathUtils.lerp(expression.sun.intensity, expression.celestial.moon.intensity, expression.night.amount),
+      position: position.clone().multiplyScalar(9).toArray() as [number, number, number]
+    };
+  }, [
+    expression.celestial.moon.azimuth,
+    expression.celestial.moon.color,
+    expression.celestial.moon.elevation,
+    expression.celestial.moon.intensity,
+    expression.night.amount,
+    expression.sun.azimuth,
+    expression.sun.color,
+    expression.sun.elevation,
+    expression.sun.intensity
+  ]);
+}
+
 export function WildsAtmosphere({
+  celestialKey,
   encounter,
   missionProgress,
   player,
@@ -21,6 +58,7 @@ export function WildsAtmosphere({
   nightRig,
   interior = false
 }: {
+  celestialKey: ReturnType<typeof useWildsCelestialKey>;
   encounter: PlayState["encounter"];
   missionProgress: number;
   player: PlayState["player"];
@@ -34,37 +72,6 @@ export function WildsAtmosphere({
   const tileZ = Math.floor(player.z / WILDS_TILE_SIZE);
   const biome = useMemo(() => projectWildsBiome(tileX, tileZ, missionProgress), [missionProgress, tileX, tileZ]);
   const hot = encounter.phase === "hint" && encounter.proximity === "hot";
-  const celestialKey = useMemo(() => {
-    const sun = new THREE.Vector3(
-      Math.cos(expression.sun.azimuth) * 8,
-      expression.sun.elevation * 9,
-      Math.sin(expression.sun.azimuth) * 8
-    ).normalize();
-    const moon = new THREE.Vector3(
-      Math.cos(expression.celestial.moon.azimuth) * 8,
-      expression.celestial.moon.elevation * 9,
-      Math.sin(expression.celestial.moon.azimuth) * 8
-    ).normalize();
-    const position = sun.lerp(moon, expression.night.amount).normalize().multiplyScalar(9);
-    const color = new THREE.Color(expression.sun.color)
-      .lerp(new THREE.Color(expression.celestial.moon.color), expression.night.amount)
-      .getStyle();
-    return {
-      color,
-      intensity: THREE.MathUtils.lerp(expression.sun.intensity, expression.celestial.moon.intensity, expression.night.amount),
-      position: position.toArray() as [number, number, number]
-    };
-  }, [
-    expression.celestial.moon.azimuth,
-    expression.celestial.moon.color,
-    expression.celestial.moon.elevation,
-    expression.celestial.moon.intensity,
-    expression.night.amount,
-    expression.sun.azimuth,
-    expression.sun.color,
-    expression.sun.elevation,
-    expression.sun.intensity
-  ]);
   // A neutral skylight preserves material colors; the existing celestial key supplies warmth.
   const skyLight = useMemo(() => new THREE.Color("#d8e8e5")
     .lerp(new THREE.Color(expression.sky.tint), .28 + expression.night.amount * .72)
@@ -172,7 +179,23 @@ function CanopyShadows() {
 
 function PollenDrift({ count, weather, speed, tint }: { count: number; weather: string; speed: number; tint: string }) {
   const readability = useWildsReadability();
-  const group = useRef<THREE.Group>(null);
+  const drift = useMemo(() => {
+    const air = { value: new THREE.Vector3() };
+    const compile: THREE.Material["onBeforeCompile"] = shader => {
+      shader.uniforms.uPollenAir = air;
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
+        uniform vec3 uPollenAir;`).replace("#include <project_vertex>", THREE.ShaderChunk.project_vertex.replace(
+        "mvPosition = modelViewMatrix * mvPosition;", `
+        #ifdef USE_INSTANCING
+          float seed = instanceMatrix[3].z + instanceMatrix[3].y * 3.5;
+          float wave = sin(seed + uPollenAir.z * (.7 + .03 * seed));
+          mvPosition.xz += uPollenAir.xy * (1.0 + .46 * wave);
+          mvPosition.y += .15 * (wave - sin(seed));
+        #endif
+        mvPosition = modelViewMatrix * mvPosition;`));
+    };
+    return { air, compile };
+  }, []);
   const mesh = useRef<THREE.InstancedMesh>(null);
   const motes = useMemo(() => Array.from({ length: count }, (_, index) => ({
     x: Math.sin(index * 91.7) * 5.6,
@@ -192,17 +215,20 @@ function PollenDrift({ count, weather, speed, tint }: { count: number; weather: 
     });
     if (mesh.current) mesh.current.instanceMatrix.needsUpdate = true;
   }, [motes]);
-  useFrame(() => {
-    if (!group.current) return;
-    const elapsed = performance.now() / 1_000;
-    group.current.rotation.y = elapsed * (weather === "pollen-drift" ? 0.035 : 0.018) * speed * readability.motionScale;
-    group.current.position.y = Math.sin(elapsed * 0.55) * 0.08 * readability.motionScale;
+  useFrame(({ scene }, delta) => {
+    const air = drift.air.value;
+    if (!readability.motionScale) { air.set(0, 0, 0); return; }
+    const wind = foliageWindForScene(scene);
+    air.z += Math.min(.05, delta) * (weather === "pollen-drift" ? 3.5 : 2.4) * speed;
+    const lift = 30 + 26 * Math.sin(air.z * .55);
+    air.x = (wind?.x ?? 0) * lift;
+    air.y = (wind?.y ?? 0) * lift;
   });
   return (
-    <group name="pollen-drift" ref={group}>
+    <group name="pollen-drift">
       <instancedMesh args={[undefined, undefined, motes.length]} frustumCulled={false} ref={mesh}>
         <octahedronGeometry args={[1, 0]} />
-        <meshBasicMaterial color={weather === "sun-shower" ? "#d8fbff" : tint} depthWrite={false} transparent opacity={0.72} />
+        <meshBasicMaterial onBeforeCompile={drift.compile} color={weather === "sun-shower" ? "#d8fbff" : tint} depthWrite={false} transparent opacity={0.72} />
       </instancedMesh>
     </group>
   );

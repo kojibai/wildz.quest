@@ -21,8 +21,9 @@ export class WildsFaceGeometryBuilder {
     for (let i = 0; i < positions.count; i++) {
       const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
       const c = tint ?? (color as ColorAt)(x, y, z);
-      colors.set([c.r, c.g, c.b], i * 3);
-      closed.set(close ? close(x, y, z) : [x, y, z], i * 3);
+      c.toArray(colors, i * 3);
+      if (close) closed.set(close(x, y, z), i * 3);
+      else { closed[i*3] = x; closed[i*3+1] = y; closed[i*3+2] = z; }
     }
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geometry.setAttribute("faceClosed", new THREE.BufferAttribute(closed, 3));
@@ -37,10 +38,13 @@ export class WildsFaceGeometryBuilder {
     this.parts = [];
     if (!geometry) throw new Error("wildz_face_geometry_merge_failed");
     geometry.computeVertexNormals();
-    const closed = geometry.clone();
-    closed.setAttribute("position", geometry.getAttribute("faceClosed").clone());
+    // Normals only need the index and the closed positions. Share both
+    // instead of cloning the whole merged actor and its material masks.
+    const closed = new THREE.BufferGeometry();
+    closed.setIndex(geometry.index);
+    closed.setAttribute("position", geometry.getAttribute("faceClosed"));
     closed.computeVertexNormals();
-    geometry.setAttribute("faceClosedNormal", closed.getAttribute("normal").clone());
+    geometry.setAttribute("faceClosedNormal", closed.getAttribute("normal"));
     closed.dispose();
     geometry.computeBoundingSphere();
     return geometry;
@@ -87,7 +91,9 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
     const x = Math.cos(angle) * w * r, y = Math.sin(angle) * h * r;
     return toWorld(x, y, (surface ? forward * .003 : 0) + depth * (1 - r * r));
   }, depth);
-  builder.add(eye, (x, _y) => new THREE.Color("#eee9dd").lerp(new THREE.Color("#b98079"), Math.max(0, Math.abs((x - cx) / w) - .64) * .48), undefined, undefined, close, true);
+  const sclera = new THREE.Color("#eee9dd"), corner = new THREE.Color("#b98079");
+  builder.add(eye, (x, y) => sclera.clone().lerp(corner, Math.max(0, Math.abs((x - cx) / w) - .64) * .48)
+    .multiplyScalar(1 - .32 * THREE.MathUtils.smoothstep((y - cy - (x-cx)*tilt) / h, .28, 1)), undefined, undefined, close, true);
 
   const irisRadius = Math.min(w * .48, h * .92), irisTint = new THREE.Color(iris);
   const irisGeometry = radialPatch([0, .38, .45, .7, .9, 1], segments, (r, angle) => {
@@ -171,8 +177,16 @@ export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, sur
       #ifdef USE_BUMPMAP
         normal = normalize(mix(normal, skinNormal, vFaceUntextured));
       #endif`);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 1.0 - vFaceUntextured;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 1.0 - vFaceUntextured;")
+      .replace("#include <opaque_fragment>", `
+        // Soft skylight on the cornea, independent of the skin bump texture.
+        vec3 viewRay = normalize(vViewPosition);
+        vec3 reflection = reflect(-viewRay, normal);
+        float upper = smoothstep(.08, .72, dot(reflection, viewMatrix[1].xyz));
+        float edge = 1. - clamp(dot(viewRay, normal), 0., 1.);
+        outgoingLight += vFaceOcular * vec3(.68, .82, 1.) * upper * (.034 + .16 * edge * edge);
+        #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => "wildz.face-lids.v2";
+  material.customProgramCacheKey = () => "wildz.face-lids.v3";
   return { material, blink };
 }

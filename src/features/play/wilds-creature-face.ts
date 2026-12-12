@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { deriveHeartboundIdentity } from "./heartbound-identity";
 import { sha256PortableBasis } from "./portable-card";
-import type { CreatureVisualFace } from "./creature-visual-identity";
+import { coatPattern } from "./wilds-creature-coat";
+import type { CreatureCoat, CreatureVisualFace } from "./creature-visual-identity";
 import { WildsFaceGeometryBuilder, addWildsFaceEye, radialPatch } from "./wilds-face-geometry";
 import { createWildsFaceSurface } from "./wilds-face-surface";
 import { wildsFaceUnit } from "./wilds-face-motion";
@@ -12,7 +13,7 @@ export function fallbackWildsCreatureFace(token: string, familyId: string): Crea
   return {geometry:identity.faceGeometry,eye:"round",mouth:"smile",blinkMs:identity.behavior.blinkMs};
 }
 
-export function createWildsCreatureFace(face: CreatureVisualFace, primary: string, accent: string, iris: string, token: string) {
+export function createWildsCreatureFace(face: CreatureVisualFace, primary: string, accent: string, iris: string, token: string, coat?: CreatureCoat) {
   const builder = new WildsFaceGeometryBuilder(), add = builder.add.bind(builder);
   const f = face.geometry, seed = wildsFaceUnit(token, 97);
   const tint = new THREE.Color(primary), marking = new THREE.Color(accent);
@@ -25,10 +26,16 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
     p.setXYZ(i,x*.82*(f.cheek*(1-jaw)+f.jaw*jaw)*tapered,y*.72*(1+top*(f.forehead-1))*(f.head==="long"?1.1:1),z*.6+muzzle);
   }
   const surface = createWildsFaceSurface(head);
+  const motif = coat && coatPattern(coat);
   add(head,(x,y,z)=>{
     const cheek=z>.1?Math.exp(-Math.pow((Math.abs(x)-.15)/.085,2)-Math.pow((y+.04)/.06,2)):0;
     const stripe=z>.12&&y>.11?Math.exp(-Math.pow((x-(seed-.5)*.04)/.045,2)):0;
-    return tint.clone().lerp(marking,cheek*.2+stripe*.26);
+    if (!coat || !motif) return tint.clone().lerp(marking,cheek*.2+stripe*.26);
+    const socket = z > .06 ? Math.exp(-(((Math.abs(x)-.125*f.eyeSpacing)/.079)**2) - (((y-.049)/.069)**2)) : 0;
+    const blaze = z > 0 ? Math.exp(-((x/.118)**2)-(((y-.155)/.09)**2)) : 0;
+    const mask = Math.max(coat.cheek ? cheek : 0, coat.eye ? socket : 0, coat.forehead ? blaze : 0);
+    return tint.clone().lerp(marking, mask * (.16 + .59 * motif(x/.26, y/.23)))
+      .multiplyScalar(1 - socket * .22 - .19 * THREE.MathUtils.smoothstep(-y, .06, .21));
   });
   // Keep each complete socket inside the actual triangle silhouette. A proportional fit
   // retains trait differences and also bounds malformed legacy eye-height values.

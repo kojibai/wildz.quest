@@ -1,6 +1,7 @@
 'use client';
 
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { createWildsResidentSelector } from './wilds-resident-livestock';
 import { WildsEmbodiedAudioContext } from './WildsEmbodiedAudioContext';
 import type { WildsEmbodiedSource } from './wilds-embodied-audio';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
@@ -98,24 +99,35 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     bounds: new THREE.Sphere()
   }), []);
   const plantPlacement=useMemo(createWildsNourishmentPlantPlacement,[]);
-  const residentLivestock=useMemo(() => (props.livestock??[])
-    .map(animal=>({animal,distance:Math.hypot(animal.position.x-props.origin.x,animal.position.z-props.origin.z)}))
-    .filter(row=>row.animal.spaceId===(props.spaceId??'wildz.space.outer.v1')&&row.distance<=72)
-    .sort((a,b)=>a.distance-b.distance||a.animal.animalId.localeCompare(b.animal.animalId))
-    .slice(0,DETAIL[quality].livestock).map(row=>row.animal),
-    [props.livestock,props.origin.x,props.origin.z,props.spaceId,quality]);
-  useEffect(()=>{
-    if(!audioRegistry)return;
-    const positions=audioPositions.current;
-    const sources=[...(props.animals??[]).filter(a=>a.status==='wild').slice(0,DETAIL[quality].animals),...residentLivestock];
-    const retained=new Set(sources.map(animal=>animal.animalId));
-    for(const id of positions.keys())if(!retained.has(id))positions.delete(id);
-    const readers=sources.map(animal=>{
-      const id=`fauna:${animal.animalId}`,read=()=>positions.get(animal.animalId)??null;
-      audioRegistry.set(id,read);return {id,read};
-    });
-    return ()=>{for(const {id,read} of readers)if(audioRegistry.get(id)===read)audioRegistry.delete(id);};
-  },[audioRegistry,props.animals,residentLivestock,quality]);
+  const selectResidents = useMemo(() => createWildsResidentSelector(props.livestock ?? []), [props.livestock]);
+  const residentLivestock = selectResidents(props.origin, props.spaceId ?? 'wildz.space.outer.v1', DETAIL[quality].livestock);
+  const visibleWild = useMemo(() => !props.spaceId || props.spaceId === 'wildz.space.outer.v1'
+    ? (props.animals ?? []).filter(a => a.status === 'wild').slice(0, DETAIL[quality].animals) : [],
+    [props.animals, props.spaceId, quality]);
+  const visibleAnimals = useMemo(() => [...visibleWild, ...residentLivestock], [visibleWild, residentLivestock]);
+  const audioReaders = useMemo(() => new Map<string, () => WildsEmbodiedSource | null>(), []);
+  useEffect(() => {
+    if (!audioRegistry) return;
+    const positions = audioPositions.current;
+    for (const [id, read] of audioReaders) {
+      if (visibleAnimals.some(animal => animal.animalId === id)) continue;
+      if (audioRegistry.get(`fauna:${id}`) === read) audioRegistry.delete(`fauna:${id}`);
+      audioReaders.delete(id);
+      positions.delete(id);
+    }
+    for (const { animalId: id } of visibleAnimals) {
+      if (audioReaders.has(id)) continue;
+      const read = () => positions.get(id) ?? null;
+      audioReaders.set(id, read);
+      audioRegistry.set(`fauna:${id}`, read);
+    }
+  }, [audioRegistry, audioReaders, visibleAnimals]);
+  useEffect(() => () => {
+    for (const [id, read] of audioReaders) {
+      if (audioRegistry?.get(`fauna:${id}`) === read) audioRegistry.delete(`fauna:${id}`);
+    }
+    audioReaders.clear();
+  }, [audioRegistry, audioReaders]);
   const resources=useMemo(()=>{
     const coat=createWildsNourishmentTexture('coat'), fruit=createWildsNourishmentTexture('fruit'), leaf=createWildsNourishmentTexture('leaf');
     // Instance colors do not require a vertex-color attribute. Enabling vertexColors on
@@ -132,11 +144,11 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   useEffect(() => () => compactPlantBody?.dispose(), [compactPlantBody]);
   const renderedResources=useRef(resources);
   useEffect(()=>()=>{Object.values(resources.geometries).forEach(g=>g.dispose());resources.animalMaterial.dispose();resources.plantMaterial.dispose();resources.fruitMaterial.dispose();resources.textures.forEach(t=>t.dispose());},[resources]);
-  const write=(collection:Record<Shape,Batch>, shape:Shape, p:{x:number;y:number;z:number}, scale:[number,number,number], tone:string, pick:Pick, rotation:[number,number,number]=[0,0,0])=>{
+  const write=(collection:Record<Shape,Batch>, shape:Shape, x:number, y:number, z:number, sx:number, sy:number, sz:number, tone:string, pick:Pick, tilt:number, heading:number, roll:number)=>{
     const batch=collection[shape], mesh=batch.mesh;
     if(!mesh||batch.count>=CAPACITY) return;
-    transform.position.set(p.x-sceneOrigin.current.x,p.y-sceneOrigin.current.y,p.z-sceneOrigin.current.z);
-    transform.scale.set(...scale);transform.rotation.set(rotation[0],rotation[1],rotation[2],'YXZ');transform.updateMatrix();
+    transform.position.set(x-sceneOrigin.current.x,y-sceneOrigin.current.y,z-sceneOrigin.current.z);
+    transform.scale.set(sx,sy,sz);transform.rotation.set(tilt,heading,roll,'YXZ');transform.updateMatrix();
     mesh.setMatrixAt(batch.count,transform.matrix);
     if(batch.tones[batch.count]!==tone){mesh.setColorAt(batch.count,color.set(tone));batch.tones[batch.count]=tone;batch.colorsChanged=true;}
     batch.picks[batch.count++]=pick;
@@ -161,7 +173,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     fruitTouchRadii.current.length=0;
     for(const {plant,groundY:ground,tree:placement} of rows) {
       const pick=plantPicks.current.get(plant.sourceId)!, p=plant.position;
-      const add=(shape:Shape,x:number,y:number,z:number,sx:number,sy:number,sz:number,tone:string,tilt=0,heading=0,roll=0)=>write(plants.current,shape,{x,y,z},[sx,sy,sz],tone,pick,[tilt,heading,roll]);
+      const add=(shape:Shape,x:number,y:number,z:number,sx:number,sy:number,sz:number,tone:string,tilt=0,heading=0,roll=0)=>write(plants.current,shape,x,y,z,sx,sy,sz,tone,pick,tilt,heading,roll);
       if(plant.kind==='fruit-tree') {
         if(!placement)continue;
         for(const [index,fruit] of projectWildsFruitAttachments(plant,placement,plant.remaining).entries()) {
@@ -227,7 +239,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       if(selectionRing.current&&current.selectedAnimalId===animal.animalId&&!effect){selectionRing.current.visible=true;selectionRing.current.position.set(p.x-sceneOrigin.current.x,groundY-sceneOrigin.current.y+.025,p.z-sceneOrigin.current.z);selectionRing.current.scale.setScalar(animal.species==='meadow-goat'?.55:.32);}
       drawWildsFauna(animal.species,gait,moving,grazing,(shape,x,y,z,sx,sy,sz,tone,tilt=0,roll=0,yaw=0)=>{
         const localY=(y*cosLean-z*sinLean)*size,localZ=(y*sinLean+z*cosLean)*size,localX=x*size;
-        write(animals.current,shape,{x:p.x+localX*cos+localZ*sin,y:groundY+localY+(effect?.lift??0),z:p.z+localZ*cos-localX*sin},[sx*size,sy*size,sz*size],tone,pick,[tilt+lean,heading+yaw,roll]);
+        write(animals.current,shape,p.x+localX*cos+localZ*sin,groundY+localY+(effect?.lift??0),p.z+localZ*cos-localX*sin,sx*size,sy*size,sz*size,tone,pick,tilt+lean,heading+yaw,roll);
       },pose);
     };
     const sightCheck = nextSight.current;
@@ -332,16 +344,18 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     }));
     plantPicks.current=nextPlantPicks;
     if(renderedPlants.current!==rows){renderedPlants.current=rows;drawPlants(rows);}
-    wildResidents.current = outer ? (props.animals ?? []).filter(animal => animal.status === 'wild').slice(0, DETAIL[quality].animals) : [];
-    const visibleAnimals=[...wildResidents.current,...residentLivestock];
-    const nextAnimalPicks=new Map<string, Extract<Pick,{kind:'animal'}>>();
-    for(const animal of visibleAnimals){const pick=animalPicks.current.get(animal.animalId)??{kind:'animal' as const,animal};pick.animal=animal;nextAnimalPicks.set(animal.animalId,pick);}
-    animalPicks.current=nextAnimalPicks;
-    for (const id of listening.current.keys()) if (!outer || props.suspended || !nextAnimalPicks.has(id)) listening.current.delete(id);
+    wildResidents.current = visibleWild;
     const animalChanged=visibleAnimals.length!==renderedAnimals.current.length||visibleAnimals.some((animal,index)=>{
       const prior=renderedAnimals.current[index]!;
       return animal.animalId!==prior.animalId||animal.species!==prior.species;
     });
+    if (animalChanged) {
+      const nextAnimalPicks=new Map<string, Extract<Pick,{kind:'animal'}>>();
+      for(const animal of visibleAnimals) nextAnimalPicks.set(animal.animalId, animalPicks.current.get(animal.animalId) ?? {kind:'animal', animal});
+      animalPicks.current=nextAnimalPicks;
+    }
+    for (const animal of visibleAnimals) animalPicks.current.get(animal.animalId)!.animal=animal;
+    for (const id of listening.current.keys()) if (!outer || props.suspended || !animalPicks.current.has(id)) listening.current.delete(id);
     renderedAnimals.current=visibleAnimals;
     const presentationChanged=renderedHunt.current!==props.hunt||renderedSelection.current!==props.selectedAnimalId;
     renderedHunt.current=props.hunt;renderedSelection.current=props.selectedAnimalId;

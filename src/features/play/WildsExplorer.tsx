@@ -1,9 +1,11 @@
 "use client";
 import type {WildsEquipmentControlState} from './wilds-equipment-controls';
 
+import { foliageWindForScene } from "./use-wilds-foliage-breeze";
 import { playerBodyBreathExpansion } from "./player-breath-energy";
 
 import { projectWildsExplorerAnatomy } from "./wilds-explorer-anatomy";
+import { createWildsExplorerHair, projectWildsExplorerHair } from "./wilds-explorer-hair";
 import { createWildsExplorerChestMark, createWildsExplorerFace, createWildsExplorerTorso } from "./wilds-explorer-face";
 import { createWildsExplorerHand } from "./wilds-explorer-hands";
 import { createWildsFaceMaterial } from "./wilds-face-geometry";
@@ -107,35 +109,14 @@ function explorerLimbGeometry(shape: ExplorerLimbShape) {
   return geometry;
 }
 
-let hairGeometry: THREE.SphereGeometry | undefined;
-
-function ExplorerHair({ long, color, texture }: { long: boolean; color: string; texture: THREE.Texture }) {
-  let geometry = hairGeometry;
-  if (!geometry) {
-    geometry = new THREE.SphereGeometry(.225, 24, 12, 0, Math.PI * 2, 0, Math.PI * .55);
-    const positions = geometry.getAttribute("position"), uv = geometry.getAttribute("uv");
-    const colors = new Float32Array(positions.count * 3);
-    for (let index = 0; index < positions.count; index++) {
-      const x = positions.getX(index), y = positions.getY(index), z = positions.getZ(index);
-      const angle = Math.atan2(z, x);
-      const front = Math.max(0, -Math.sin(angle));
-      const edge = 1 - uv.getY(index);
-      const lock = Math.sin(angle * 9 + edge * 3) * .43 + Math.sin(angle * 17 - edge * 4) * .17;
-      const thickness = 1 + lock * .075 * edge;
-      const hairline = front * (.025 + .034 * Math.abs(Math.cos(angle))) + lock * .022;
-      positions.setXYZ(index, x * thickness + edge * edge * lock * .01, y + edge * edge * hairline, z * thickness);
-      const shade = .95 + lock * .25 - edge * .13;
-      colors.set([shade, shade, shade], index * 3);
-    }
-    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    geometry.computeVertexNormals();
-    geometry.computeBoundingSphere();
-    hairGeometry = geometry;
-  }
+function ExplorerHair({ anatomy, profile, color, seed, texture }: ReturnType<typeof projectWildsExplorerHair> & {
+  anatomy: ReturnType<typeof projectWildsExplorerAnatomy>; texture: THREE.Texture
+}) {
+  const geometry = useMemo(() => createWildsExplorerHair(anatomy, profile, seed), [anatomy, profile, seed]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh castShadow position={[0, .069, .025]} scale={long ? [1.1, .9, 1.08] : [1.09, .76, 1.07]}>
-      <primitive object={geometry} attach="geometry" />
-      <meshStandardMaterial vertexColors map={texture} color={color} roughness={.78} />
+    <mesh castShadow name="rearHair" geometry={geometry}>
+      <meshStandardMaterial vertexColors map={texture} color={color} roughness={.74} />
     </mesh>
   );
 }
@@ -313,6 +294,7 @@ export function WildsExplorer({
   style,
   worldPosition,
   groundSurfaceAt,
+  onBootPlant,
   sceneFloorY = 0,
   remote = false,
   running = false,
@@ -336,6 +318,7 @@ export function WildsExplorer({
   identityKey?:string;
   style: ExplorerStyle;
   worldPosition: PlayState["player"];
+  onBootPlant?: (x: number, z: number) => void;
   groundSurfaceAt?: (x: number, z: number) => number;
   sceneFloorY?: number;
   remote?: boolean;
@@ -381,15 +364,18 @@ export function WildsExplorer({
   };
   const anatomy=useMemo(()=>projectWildsExplorerAnatomy(identityKey??character?.identityRef??`wildz:explorer:${style}`),[identityKey,character?.identityRef,style]);
   const clothTexture=useWildsCharacterTexture("cloth");
-  const skinTexture=useWildsNaturalTexture("skin"),hairTexture=useWildsNaturalTexture("bark");
-  const faceGeometry=useMemo(()=>createWildsExplorerFace(anatomy,appearance.skin,appearance.hair,remote),[anatomy,appearance.skin,appearance.hair,remote]);
+  const skinTexture=useWildsNaturalTexture("skin"),hairTexture=useWildsCharacterTexture("fur");
+  const hair = useMemo(() => projectWildsExplorerHair(anatomy.fingerprint, appearance.hair, appearance.hairProfile, proofRender?.character.digest),
+    [anatomy.fingerprint, appearance.hair, appearance.hairProfile, proofRender?.character.digest]);
+  const faceGeometry=useMemo(()=>createWildsExplorerFace(anatomy,appearance.skin,hair.color,remote),[anatomy,appearance.skin,hair.color,remote]);
   const faceSurface=useMemo(()=>createWildsFaceMaterial(skinTexture, .64, remote ? 0 : .0025),[skinTexture,remote]);
   const blinkProfile=useMemo(()=>projectWildsBlinkProfile(anatomy.fingerprint,anatomy.detail.blinkMs),[anatomy]);
-  const torsoGeometry=useMemo(()=>createWildsExplorerTorso(anatomy),[anatomy]);
   const outfitWidth = appearance.outfitProfile === "canopy-guard" ? 1.08 : appearance.outfitProfile === "rift-scout" ? .92 : 1;
   const torsoWidth = outfitWidth * (renderStyle === "female" ? .86 : 1);
   const torsoDepth = renderStyle === "female" ? .72 : .76;
   const slim = renderStyle === 'female';
+  const torsoGeometry = useMemo(() => createWildsExplorerTorso(anatomy, torsoWidth, torsoDepth, slim),
+    [anatomy, torsoWidth, torsoDepth, slim]);
   const trousers = useMemo(() => createWildsExplorerTrousers(slim), [slim]);
   useLayoutEffect(() => {
     const material = trousers.material;
@@ -400,8 +386,8 @@ export function WildsExplorer({
     material.roughness = appearance.materialRoughness;
   }, [trousers, clothTexture, appearance.outfitSecondary, appearance.materialRoughness, readability.actorEmissive]);
   useEffect(() => () => { trousers.mesh.skeleton.dispose(); trousers.material.dispose(); }, [trousers]);
-  const chestMark = useMemo(() => remote ? null : createWildsExplorerChestMark(torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed * Math.PI),
-    [torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed, remote]);
+  const chestMark = useMemo(() => remote ? null : createWildsExplorerChestMark(torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed, appearance.signatureMark),
+    [torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed, appearance.signatureMark, remote]);
   useEffect(() => () => chestMark?.dispose(), [chestMark]);
   const handGeometry=useMemo(()=>({
     left:createWildsExplorerHand(anatomy,appearance.skin,-1,remote),
@@ -450,8 +436,8 @@ export function WildsExplorer({
   const movingUntil = useRef(0);
   const groundGait = useMemo(createWildsExplorerGait, []);
   const gaitPose = useRef({ stride: 0, footPlant: 1, moving: false, weight: 0, sway: 0 });
-  const bodyLoad = useRef({ drive: 0, turn: 0, crouch: 0, armSwing: 0, forearmSwing: 0, lateral: 0, bounce: 0, stride: 0, sway: 0 });
-  const footing = useRef({ sample: groundSurfaceAt, x: NaN, z: NaN, heading: NaN, floor: NaN, left: 0, right: 0 });
+  const bodyLoad = useRef({ plant: 0, slope: 0, drive: 0, turn: 0, crouch: 0, armSwing: 0, forearmSwing: 0, lateral: 0, bounce: 0, stride: 0, sway: 0 });
+  const footing = useRef({ sample: groundSurfaceAt, x: NaN, z: NaN, heading: NaN, floor: NaN, slope: 0, left: 0, right: 0 });
   const footPose = useRef({ leftDrop: NaN, rightDrop: NaN, reach: NaN, sway: NaN, running: false });
   const facing = useRef(0);
   const eyePoint = useMemo(() => new THREE.Vector3(), []);
@@ -483,7 +469,7 @@ export function WildsExplorer({
     previousPosition.current = worldPosition;
   }, [worldPosition, facingRef, groundGait, remote, running]);
 
-  useFrame((_, delta) => {
+  useFrame(({ scene }, delta) => {
     if (!root.current) return;
     const now = performance.now();
     const elapsed = now / 1_000;
@@ -523,7 +509,11 @@ export function WildsExplorer({
     // settles on release. Facing, body position and input remain immediate.
     const walking = grounded && !remote && motion > 0 && !slide && !wet && Number.isFinite(groundGait.at);
     const stride = grounded && moving ? (remote ? Math.sin(elapsed * 11.5) : gait.stride) : 0;
-    const response = moving ? 38 : 24;
+    const response = moving ? 54 : 24;
+    const grade = walking && moving && !firstPerson ? footing.current.slope : 0;
+    load.slope = THREE.MathUtils.damp(load.slope, grade, 14, dt);
+    const incline = walking && !firstPerson ? load.slope : 0;
+    if (!walking || !moving || !onBootPlant) load.plant = 0;
     load.stride = walking ? THREE.MathUtils.damp(load.stride, stride, response, dt) : 0;
     load.sway = walking ? THREE.MathUtils.damp(load.sway, gait.sway, response, dt) : 0;
     if (!moving && Math.abs(load.stride) + Math.abs(load.sway) < .001) load.stride = load.sway = 0;
@@ -581,14 +571,14 @@ export function WildsExplorer({
       hips.current.rotation.y = grounded ? legTravel * .125 * armFreedom : 0;
       hips.current.rotation.z = ledgePose?.lean ?? (counter * .051 - slide * .071);
       hips.current.position.x = ledgePose ? 0 : counter * .037;
-      hips.current.position.y = ledgePose?.hipY ?? (0.72 + footPlant * 0.012 - compression * .022 - stance * .32 - lowerForFruit * .21 - slide * .36);
+      hips.current.position.y = ledgePose?.hipY ?? (0.72 + footPlant * 0.012 - (firstPerson ? 0 : .021 * legTravel * legTravel + .035 * Math.abs(incline)) - compression * .022 - stance * .32 - lowerForFruit * .21 - slide * .36);
     }
     if (spine.current) {
       spine.current.rotation.y = grounded ? -load.armSwing * .20 * armFreedom - load.turn * .39 : 0;
       spine.current.position.x = ledgePose ? 0 : counter * .020;
       spine.current.position.y = ledgePose?.spineY ?? (.92 - stance * (WILDS_CROUCH_EYE_DROP / root.current.scale.x - .033) - lowerForFruit * .33 - slide * .36);
       spine.current.position.z = ledgePose?.spineZ ?? 0;
-      spine.current.rotation.x = ledgePose?.spinePitch ?? (grounded ? tiredness * .09 - load.drive * motion * (running ? .125 : .055) + braking * .105 - compression * .19 - stance * .32 - lowerForFruit * .70 + slide * .19 : jumping ? -.13 * (1 - jumpTuck) : 0);
+      spine.current.rotation.x = ledgePose?.spinePitch ?? (grounded ? tiredness * .09 - load.drive * motion * (running ? .125 : .055) + braking * .105 - incline * .25 - compression * .19 - stance * .32 - lowerForFruit * .70 + slide * .19 : jumping ? -.13 * (1 - jumpTuck) : 0);
       spine.current.rotation.z = ledgePose ? -ledgePose.lean : grounded ? -counter * .041 + load.turn * motion + looseArm * .33 : 0;
       spine.current.scale.y = sleeping || ledgePose ? 1 : 1 + breath;
       spine.current.scale.z = sleeping ? 1 + breath * .4 : 1;
@@ -635,6 +625,10 @@ export function WildsExplorer({
         if (contact.x !== x || contact.z !== z || contact.heading !== heading || contact.floor !== floor || contact.sample !== groundSurfaceAt) {
           const width = WILDS_EXPLORER_HIP_HALF_WIDTH * scale;
           const dx = width * Math.cos(heading), dz = -width * Math.sin(heading);
+          const distance = Math.hypot(x - contact.x, z - contact.z);
+          if (distance > .001 && distance <= 2.2 && Math.abs(floor - contact.floor) < .55) {
+            contact.slope = THREE.MathUtils.clamp((floor - contact.floor) / distance, -.45, .45);
+          } else if (!Number.isFinite(distance) || distance > 2.2 || contact.floor !== floor) contact.slope = 0;
           contact.x = x; contact.z = z; contact.heading = heading; contact.floor = floor; contact.sample = groundSurfaceAt;
           contact.left = contact.right = 0;
           if (groundSurfaceAt && Math.abs(groundSurfaceAt(x, z) - floor) < .06) {
@@ -646,8 +640,20 @@ export function WildsExplorer({
         }
         const hipY = hips.current.position.y - .06 + root.current.position.y / scale;
         const rollHeight = WILDS_EXPLORER_HIP_HALF_WIDTH * Math.sin(hips.current.rotation.z);
-        const reach = legTravel * (running ? .22 : .20) * (1 - stance * .5);
-        const clearance = (running ? .145 : .082) * (1 - stance * .48);
+        const reach = legTravel * (running ? .283 : .255) * (1 - stance * .5 - Math.abs(incline) * .24);
+        const clearance = ((running ? .16 : .106) + Math.max(0, incline) * .07) * (1 - stance * .48);
+        // Sway changes sign at double support. The new load-bearing boot
+        // drives presentation only. Wildlife still hears actual travelled distance.
+        if (onBootPlant && moving && motion && Math.abs(sway) > .025) {
+          const side = sway > 0 ? -1 : 1;
+          if (side !== load.plant) {
+            const across = (side * WILDS_EXPLORER_HIP_HALF_WIDTH + hips.current.position.x) * scale;
+            const forward = side * reach * scale;
+            const cos = Math.cos(heading), sin = Math.sin(heading);
+            onBootPlant(x + across * cos - forward * sin, z - across * sin - forward * cos);
+            load.plant = side;
+          }
+        }
         const leftDrop = hipY - rollHeight - WILDS_EXPLORER_BOOT_SOLE - contact.left - wildsWalkingFootLift(sway, -1, clearance);
         const rightDrop = hipY + rollHeight - WILDS_EXPLORER_BOOT_SOLE - contact.right - wildsWalkingFootLift(sway, 1, clearance);
         const strideChanged = pose.reach !== reach || pose.sway !== sway || pose.running !== running;
@@ -782,7 +788,7 @@ export function WildsExplorer({
       head.current.rotation.x = ledgePose ? .16 * (1 - ledgePose.stage) - spine.current.rotation.x * .58
         : grounded ? tiredness * .07 + spine.current.rotation.x * (.24 - stance * .08) : 0;
       head.current.rotation.z = spine.current.rotation.z * .3;
-      head.current.rotation.y = ledgePose ? 0 : sleeping ? .12 : Math.sin(elapsed * .72) * (moving ? .035 : .09) * motion;
+      head.current.rotation.y = ledgePose ? 0 : sleeping ? .12 : (Math.sin(elapsed * .72) * (moving ? .035 : .09) + (grounded && !firstPerson && !aiming ? load.turn * .68 : 0)) * motion;
       if (eyePoseRef) {
         eyePoint.set(0, .018, -.205).multiplyScalar(.85).applyEuler(head.current.rotation).add(head.current.position)
           .multiplyScalar(root.current.scale.x).applyEuler(root.current.rotation).add(root.current.position);
@@ -790,7 +796,12 @@ export function WildsExplorer({
       }
     }
     if (satchel.current) { satchel.current.rotation.z = grounded ? load.forearmSwing * -.075 - load.turn * motion : 0; satchel.current.visible = !sleeping; }
-    if (scarf.current) scarf.current.rotation.x = 0.18 + Math.sin(elapsed * 5.5) * (moving ? 0.12 : 0.035) * readability.motionScale;
+    if (scarf.current) {
+      const wind = motion && !remote && !wet && !sleeping ? foliageWindForScene(scene) : undefined;
+      const crosswind = wind ? wind.x * Math.cos(facing.current) - wind.y * Math.sin(facing.current) : 0;
+      scarf.current.rotation.x = .18 + (Math.sin(elapsed * 5.5) * (moving ? .12 : .035) + load.drive * .06) * motion;
+      scarf.current.rotation.z = -crosswind * 7 - load.turn * motion * .4;
+    }
     if (aerialHarness.current) aerialHarness.current.visible = airborne && !remote;
     if (leftWing.current && rightWing.current) writeWildsExplorerWingFlightPose(
       leftWing.current,
@@ -810,7 +821,6 @@ export function WildsExplorer({
   // Resolve the local eye anchor before the camera projects this frame.
   }, eyePoseRef ? -.4 : 0);
 
-  const hairLength = appearance.hairProfile === "river-braid" || appearance.hairProfile === "fern-locks" ? 1.2 : 0.82;
 
   return (
     <group name={sleeping ? "wilds-explorer-sleeping" : `wilds-explorer-${renderStyle}`} ref={root} scale={.82*anatomy.height}>
@@ -823,7 +833,7 @@ export function WildsExplorer({
       <group name="spine" position={[0, 0.92, 0]} ref={spine}>
         <mesh castShadow position={[0, 0.2, 0]} scale={[torsoWidth, 1, torsoDepth]}>
           <primitive object={torsoGeometry} attach="geometry" />
-          <meshStandardMaterial map={clothTexture} bumpMap={remote ? null : clothTexture} bumpScale={.009} color={appearance.outfitPrimary} emissive={appearance.outfitPrimary} emissiveIntensity={readability.actorEmissive} roughness={appearance.materialRoughness} />
+          <meshStandardMaterial map={clothTexture} color={appearance.outfitPrimary} emissive={appearance.outfitPrimary} emissiveIntensity={readability.actorEmissive} roughness={appearance.materialRoughness} />
         </mesh>
         {remote ? <mesh castShadow position={[0, 0.24, 0.2]} scale={[0.78, 0.88, 0.52]}>
           <boxGeometry args={[0.42, 0.45, 0.22]} />
@@ -844,27 +854,11 @@ export function WildsExplorer({
         <Arm equipment={heldCreationEquipment?.hand==='right'?heldCreationEquipment:undefined} equipmentRef={rightEquipment} wrist={rightWrist} fruitRef={rightFruit} fruitGeometry={fruitGeometry} elbow={rightElbow} shoulder={rightShoulder} side={1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.right} handMaterial={handMaterial} />
       </group>
 
-      <group name="head" visible={!firstPerson || sleeping} position={[0, 1.57, -0.01]} ref={head} scale={.85}>
+      <group name="head" visible={!firstPerson || sleeping} position={[0, 1.57, -0.01]} ref={head} scale={[.70, .85, .85]}>
         <mesh castShadow geometry={faceGeometry} name="identity-bound-face">
-          <primitive attach="material" object={faceSurface.material}/>
+          <primitive attach="material" object={faceSurface.material} emissive={appearance.skin} emissiveIntensity={readability.actorEmissive * .48}/>
         </mesh>
-        <ExplorerHair long={hairLength > 1} color={appearance.hair} texture={hairTexture} />
-        <mesh
-          castShadow
-          name="rearHair"
-          position={[0, renderStyle === "female" ? -0.045 : -0.005, 0.135]}
-          scale={[renderStyle === "female" ? 1.12 : 1.08, hairLength, renderStyle === "female" ? 0.8 : 0.72]}
-        >
-          <sphereGeometry args={[0.205, 16, 12]} />
-          <meshStandardMaterial map={hairTexture} color={appearance.hair} roughness={0.9} />
-        </mesh>
-        {renderStyle === "female" ? (
-          <mesh castShadow position={[0, -0.13, 0.19]} rotation={[-0.22, 0, 0]}>
-            <capsuleGeometry args={[0.075, 0.3, 5, 9]} />
-            <meshStandardMaterial map={hairTexture} color={appearance.hair} roughness={0.9} />
-          </mesh>
-        ) : null}
-
+        <ExplorerHair anatomy={anatomy} {...hair} texture={hairTexture} />
       </group>
       {sleeping && !remote ? <Html center position={[.09, 1.66, -.36]} style={{ pointerEvents: "none" }}>
         <span aria-hidden="true" className="wilds-sleep-cue" data-still={readability.motionScale === 0}><i>z</i><i>z</i></span>

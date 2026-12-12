@@ -732,17 +732,25 @@ function restorePlayStateSource(
       ? restoredInventory.map((asset) => reissuePlaceholderAsset(asset, ownerReceizId))
       : restoredInventory;
     const migratedAssetIds = new Map(restoredInventory.map((asset, index) => [asset.id, ownerScopedInventory[index]?.id ?? asset.id]));
-    const inventoryWithMigrations = discoveredCardIds.reduce<PortableCardAsset[]>((assets, cardId, index) => {
-      if (assets.some((asset) => asset.manifest.familyId === cardId)
-        || quarantinedInventory.some(asset => asset.manifest.familyId === cardId)) return assets;
-      const sealed = sealCollectedCard({
-        formId: `${cardId}-1`,
-        ownerReceizId: ownerReceizId ?? LEGACY_PLACEHOLDER_OWNER,
-        encounterId: `legacy-${cardId}`,
-        capturedAt: new Date(Date.UTC(2026, 5, 29, 12, index)).toISOString()
+    // The admitted session already has the exact list. Only legacy recovery
+    // needs family membership, including quarantined and newly sealed entries.
+    let inventoryWithMigrations = ownerScopedInventory;
+    if (!sameSessionInventory && discoveredCardIds.length) {
+      const families = new Set(ownerScopedInventory.map(asset => asset.manifest.familyId));
+      for (const asset of quarantinedInventory) families.add(asset.manifest.familyId);
+      discoveredCardIds.forEach((cardId, index) => {
+        if (families.has(cardId)) return;
+        const sealed = sealCollectedCard({
+          formId: `${cardId}-1`,
+          ownerReceizId: ownerReceizId ?? LEGACY_PLACEHOLDER_OWNER,
+          encounterId: `legacy-${cardId}`,
+          capturedAt: new Date(Date.UTC(2026, 5, 29, 12, index)).toISOString()
+        });
+        if (inventoryWithMigrations === ownerScopedInventory) inventoryWithMigrations = [...ownerScopedInventory];
+        inventoryWithMigrations.push(sealed);
+        families.add(sealed.manifest.familyId);
       });
-      return [...assets, sealed];
-    }, ownerScopedInventory);
+    }
     const migratedInventory = sameSessionInventory ?? admitLocallySealedWildsInventory(admitAndMergeInventory(inventoryWithMigrations));
     const restoredHearttreeReceipts = Array.isArray(saved.hearttreeReceipts)
       ? saved.hearttreeReceipts.filter((receipt): receipt is HearttreeReceipt => Boolean(receipt) && verifyHearttreeReceipt(receipt as HearttreeReceipt).ok).slice(-512)
@@ -931,7 +939,7 @@ function restorePlayStateSource(
         ...(saved.companionProgress ?? {})
       },
       livingProgress: Object.fromEntries(migratedInventory.map((asset) => {
-        const originalId = [...migratedAssetIds].find(([, migratedId]) => migratedId === asset.id)?.[0] ?? asset.id;
+        const originalId = originalAssetIds.get(asset.id) ?? asset.id;
         const savedProgress = saved.livingProgress?.[asset.id] ?? saved.livingProgress?.[originalId];
         const admitted = isLivingCardAsset(asset) ? currentRevision(asset).growth : emptyLivingGrowth(0);
         return [asset.id, savedProgress && Array.isArray(savedProgress.eventIds) ? savedProgress : admitted];

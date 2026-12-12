@@ -5,8 +5,8 @@ import { renderWildsCardSvg } from "../../features/play/card-export";
 
 // Share the small rendered front between the page and image route in the
 // same server process. Full histories and ownership authority stay out.
-const scope = globalThis as typeof globalThis & { __wildzPreparedCardArtworkV1?: Map<string, string> };
-const artwork = scope.__wildzPreparedCardArtworkV1 ??= new Map<string, string>();
+const scope = globalThis as typeof globalThis & { __wildzPreparedCardArtworkV2?: Map<string, string> };
+const artwork = scope.__wildzPreparedCardArtworkV2 ??= new Map<string, string>();
 const key = (id: string, digest: string, origin: string) => JSON.stringify([id, digest, origin]);
 
 export function preparedWildzCardArtwork(id: string, digest: string, origin: string) {
@@ -29,7 +29,7 @@ function retainedArtwork(id: string, digest: string, origin: string, rendered?: 
     const svg = rendered ?? preparedWildzCardArtwork(id, digest, origin);
     if (!svg) throw Error("wildz_card_front_not_prepared");
     return svg;
-  }, ["wildz-profile-front-v1", id, digest, origin], { revalidate: false })();
+  }, ["wildz-profile-front-v2", id, digest, origin], { revalidate: false })();
 }
 export async function persistVerifiedWildzCardArtwork(asset: PortableCardAsset, origin: string) {
   prepareVerifiedWildzCardArtwork(asset, origin);

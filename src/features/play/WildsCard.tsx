@@ -2,6 +2,9 @@
 
 import React, { memo, useEffect, useMemo, useRef } from "react";
 import { creatureForm } from "./creature-catalog";
+import { inheritedCreatureColor } from "./wilds-inherited-color";
+import { wildsCardFoil } from "./wilds-card-foil";
+import { projectWildsCardFinish } from "./wilds-collectible-art";
 import { wildsCardArtwork } from "./wilds-card-artwork";
 import { currentCreatureHistoryProjection } from "./living-card-proof";
 import { isLivingCardAsset } from "./living-card-types";
@@ -22,18 +25,22 @@ export const WildsCard = memo(function WildsCard({ asset, compact = false, condi
   const death = cardDeathRecord(asset, condition);
   const level = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset).level : 1;
   const fusionBorn = isLivingCardAsset(asset) && asset.manifest.birth.kind === "fusion";
-  const livedAppearance = useMemo(() => {
-    if (!isLivingCardAsset(asset)) return { events: 0, bonds: 0, discoveries: 0, care: "none" };
-    const continuity = currentCreatureHistoryProjection(asset).continuity;
-    const events = continuity?.events ?? [];
-    const lastCare = [...events].reverse().find((event) => ["feed", "comfort", "treat", "neglect"].includes(event.kind));
-    return {
-      events: Math.min(24, events.length),
-      bonds: Math.min(12, continuity?.relationships.length ?? 0),
-      discoveries: Math.min(12, continuity?.discoveries.length ?? 0),
-      care: lastCare?.kind ?? "none"
-    };
-  }, [asset]);
+  const livedAppearance = useMemo(() => projectWildsCardFinish(asset), [asset]);
+  const foil = useMemo(() => form ? wildsCardFoil(asset.proof.digest, form.foil, livedAppearance.events) : "",
+    [asset.proof.digest, form, livedAppearance.events]);
+  const sheen = useRef<HTMLDivElement>(null);
+  const bounds = useRef<DOMRect | null>(null);
+  const light = (event: React.PointerEvent<HTMLElement>) => {
+    if (!sheen.current) return;
+    const box = bounds.current ??= event.currentTarget.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const position = .75*(event.clientX-box.left)/box.width + .25*(event.clientY-box.top)/box.height;
+    sheen.current.style.setProperty("--foil-shift", (Math.min(1,Math.max(0,position))*50-25).toFixed(1)+"%");
+  };
+  const rest = () => {
+    bounds.current = null;
+    sheen.current?.style.removeProperty("--foil-shift");
+  };
   const stats = [
     ["Health", asset.manifest.stats.health],
     ["Power", asset.manifest.stats.power],
@@ -70,19 +77,23 @@ export const WildsCard = memo(function WildsCard({ asset, compact = false, condi
       data-lived={livedAppearance.events > 0 ? "true" : "false"}
       data-speaking={speaking ? "true" : "false"}
       ref={card}
+      onPointerMove={interactive ? light : undefined}
+      onPointerDown={interactive ? light : undefined}
+      onPointerLeave={interactive ? rest : undefined}
+      onPointerCancel={interactive ? rest : undefined}
+      onPointerUp={interactive ? rest : undefined}
       style={{
-        "--card-primary": variant.palette.primary,
-        "--card-accent": variant.palette.accent,
-        "--card-glow": variant.palette.glow,
+        "--card-primary": inheritedCreatureColor(variant.palette.primary),
+        "--card-accent": inheritedCreatureColor(variant.palette.accent),
+        "--card-glow": inheritedCreatureColor(variant.palette.glow),
         "--card-body-scale": variant.bodyScale,
         "--card-motion": `${variant.animationMs}ms`,
-        "--lived-foil": String(.12 + livedAppearance.events * .012),
-        "--lived-saturation": String(1 + livedAppearance.bonds * .025),
-        "--lived-hue": `${livedAppearance.discoveries * 2}deg`,
+        "--lived-saturation": String(livedAppearance.saturation),
+        "--lived-hue": `${livedAppearance.hue}deg`,
         ...creatureConsciousnessMotion(asset, condition?.fatigue ?? 0)
       } as React.CSSProperties}
     >
-      <div className="wilds-card-foil" aria-hidden="true" />
+      <div className="wilds-card-foil" ref={sheen} aria-hidden="true" dangerouslySetInnerHTML={{ __html: foil }} />
       <header>
         <div><strong>{asset.manifest.name}</strong><span>{form.species}</span></div>
         <div>{fusionBorn ? <span aria-label="Hatched from a lineage egg" className="wilds-card-hatched-mark"><i /><i /></span> : null}<b>Lv. {level} · STAGE {form.stage}</b><small>{form.cardNumber}</small></div>

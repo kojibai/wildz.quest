@@ -14070,21 +14070,26 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   --card-primary: #38d989;
   --card-accent: #f5d36c;
   --card-glow: #62c8ff;
+  --card-metal: linear-gradient(140deg, #fff6c7, var(--card-accent) 12%, #426385 25%, #ffefbb 37%, #c89053 52%, #fffacb 64%, var(--card-accent) 76%, #6889b3 88%, #ffe8a8);
   --card-border: 8px;
   --card-radius: 25px;
   position: relative;
   isolation: isolate;
   display: grid;
-  gap: 11px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) repeat(5, auto);
+  container-type: inline-size;
+  gap: 6px;
   width: min(100%, 380px);
   aspect-ratio: 5 / 7;
   min-height: 0;
-  padding: 17px;
+  padding: 14px;
   overflow: hidden;
   contain: layout style;
   color: #f7fcff;
-  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--card-glow) 24%, transparent), transparent 36%), linear-gradient(145deg, #0f3443, #06131b 55%, #102b38);
-  border: var(--card-border) solid var(--card-accent);
+  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--card-glow) 22%, transparent), transparent 45%) padding-box,
+    linear-gradient(145deg, #0f3443, #06131b 55%, #102b38) padding-box, var(--card-metal) border-box;
+  border: var(--card-border) solid transparent;
   border-radius: var(--card-radius);
   backface-visibility: hidden;
   box-shadow: inset 0 0 0 2px rgb(255 255 255 / 23%), 0 22px 60px rgb(0 0 0 / 38%);
@@ -14094,8 +14099,9 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   --card-border: 6px;
   --card-radius: 19px;
   width: min(250px, 64vw);
-  padding: 11px;
-  gap: 7px;
+  grid-template-rows: auto minmax(0, 1fr) repeat(4, auto);
+  padding: 9px;
+  gap: 4px;
 }
 
 .wilds-card-foil {
@@ -14105,31 +14111,28 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   overflow: hidden;
   contain: paint;
   border-radius: calc(var(--card-radius) - var(--card-border));
-  opacity: 0.1;
-  background: conic-gradient(from 10deg, #ff72bf, #ffe66f, #77ffd0, #72a7ff, #d27bff, #ff72bf);
   background-clip: padding-box;
-  mix-blend-mode: screen;
-  background-size: 220% 220%;
+  pointer-events: none;
   backface-visibility: hidden;
-  transform: translateZ(0);
-  animation: wilds-foil-drift 7s ease-in-out infinite alternate;
 }
 
+.wilds-card-foil > svg { display: block; width: 100%; height: 100%; }
 .wilds-collectible-card > :not(.wilds-card-foil) { position: relative; z-index: 1; }
 
-.wilds-collectible-card.foil-shimmer .wilds-card-foil { opacity: 0.24; }
-.wilds-collectible-card.foil-prism .wilds-card-foil { opacity: 0.38; }
-.wilds-collectible-card.foil-eternal .wilds-card-foil { opacity: 0.52; filter: saturate(1.35); }
+@media (prefers-reduced-motion: no-preference) {
+  .wilds-collectible-card[data-conscious="true"] .wilds-card-foil::after {
+    content: "";
+    position: absolute;
+    inset: 0 -50%;
+    opacity: .52;
+    background: linear-gradient(118deg, transparent 30%, #8452ff28 40%, #65ffe344 46%, #ffffff80 49%, #ffefa638 51%, #ff6aa62b 54%, transparent 63%);
+    transform: translate3d(var(--foil-shift, 0%), 0, 0);
+    transition: transform 90ms ease-out;
+  }
+}
 .wilds-collectible-card[data-lived="true"] .wilds-card-foil {
-  opacity: max(var(--lived-foil, .12), .18);
   filter: saturate(var(--lived-saturation, 1)) hue-rotate(var(--lived-hue, 0deg));
 }
-.wilds-collectible-card[data-lived="true"] .wilds-card-art {
-  filter: saturate(var(--lived-saturation, 1)) hue-rotate(var(--lived-hue, 0deg));
-}
-.wilds-collectible-card[data-care-memory="comfort"] .heartbound-card-art [data-slot="aura_front"] { opacity: .94; }
-.wilds-collectible-card[data-care-memory="treat"] .heartbound-card-art [data-slot="aura_back"] { opacity: 1; }
-.wilds-collectible-card[data-care-memory="neglect"] .wilds-card-art { filter: saturate(.7) brightness(.82); }
 
 .wilds-collectible-card > header,
 .wilds-collectible-card > footer,
@@ -14149,7 +14152,8 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   justify-items: end;
 }
 
-.wilds-collectible-card > header strong { font-size: clamp(18px, 3vw, 27px); }
+.wilds-collectible-card > header strong { font-size: clamp(18px, 3vw, 27px); color: #fff3ce; letter-spacing: -.03em; line-height: 1.05; }
+.wilds-collectible-card > header b { color: #ffe7a8; font-size: clamp(7px, 3.4cqi, 11px); }
 .wilds-collectible-card > header span,
 .wilds-collectible-card > header small,
 .wilds-collectible-card > footer,
@@ -14161,13 +14165,15 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   min-height: 0;
   place-items: center;
   overflow: hidden;
-  background: radial-gradient(circle, color-mix(in srgb, var(--card-glow) 40%, #102c37), #061923 72%);
-  border: 2px solid color-mix(in srgb, var(--card-accent) 70%, transparent);
+  border: 2px solid transparent;
+  background: linear-gradient(#102c37, #061923) padding-box, var(--card-metal) border-box;
   border-radius: 17px;
 }
 
 .heartbound-card-art {
   aspect-ratio: 16 / 10;
+  align-self: center;
+  max-height: 100%;
   width: 100%;
 }
 
@@ -14279,7 +14285,9 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 .wilds-card-eye { position: absolute; top: 48%; width: 8px; height: 8px; background: #04141b; border-radius: 50%; }
 .wilds-card-eye.left { left: 43%; }
 .wilds-card-eye.right { right: 43%; }
-.wilds-card-rarity span { color: var(--card-accent); }
+.wilds-card-rarity span { color: #ffe4a0; letter-spacing: .11em; }
+.wilds-card-rarity::before { content: ""; order: 1; flex: 1; height: 1px; margin: auto 0; background: var(--card-metal); opacity: .72; }
+.wilds-card-rarity b { order: 2; }
 .wilds-card-front-story { display: -webkit-box; margin: 0; overflow: hidden; color: #b9d1da; font-size: 10px; line-height: 1.4; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 
 .wilds-card-stats {
@@ -14305,8 +14313,27 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 .wilds-card-abilities strong { font-size: 11px; }
 .wilds-card-abilities b { color: var(--card-accent); font-size: 11px; }
 .wilds-card-abilities p { grid-column: 1 / -1; margin: 0; color: #9ab4be; font-size: 8px; line-height: 1.25; }
-.wilds-collectible-card > footer { align-items: center; margin-top: auto; }
+.wilds-collectible-card > footer { align-items: center; margin-top: auto; color: #d4e6ed; }
 .wilds-collectible-card code { color: #6fe5c1; font-size: 9px; }
+
+/* The portrait gets the available row. Keep the footer and labels
+   outside the painting, including when a card sits in a narrow panel. */
+@container (max-width: 305px) {
+  .wilds-collectible-card > header strong { font-size: clamp(12px, 6cqi, 18px); }
+  .wilds-collectible-card .wilds-card-abilities > div { padding: 4px 6px; }
+  .wilds-collectible-card .wilds-card-stats div { padding: 3px 1px; }
+}
+@container (max-width: 272px) {
+  .wilds-collectible-card > header :is(small, span),
+  .wilds-collectible-card > footer,
+  .wilds-collectible-card .wilds-card-rarity,
+  .wilds-collectible-card .wilds-card-front-story { font-size: clamp(6px, 3.4cqi, 9px); }
+  .wilds-collectible-card .wilds-card-abilities > div { padding: 2px 4px; }
+  .wilds-collectible-card .wilds-card-abilities :is(strong,b),
+  .wilds-collectible-card .wilds-card-stats dd { font-size: clamp(7px, 4cqi, 11px); }
+  .wilds-collectible-card .wilds-card-stats div { padding: 2px 1px; }
+  .wilds-collectible-card .wilds-card-abilities p { font-size: 7px; }
+}
 
 .wilds-capture-backdrop {
   position: fixed;
@@ -14377,7 +14404,6 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 .wilds-capture-action > span { font-size: 13px; font-weight: 950; }
 .wilds-capture-action > small { color: rgb(6 42 33 / 70%); font-size: 8px; font-weight: 850; letter-spacing: .05em; text-transform: uppercase; }
 
-@keyframes wilds-foil-drift { to { background-position: 100% 100%; } }
 @keyframes wilds-proof-spin { to { transform: rotate(360deg); } }
 @keyframes wilds-capsule-lock { 0% { opacity: .85; transform: scale(.74) rotate(-14deg); } 65% { opacity: 1; transform: scale(1.06) rotate(4deg); } 100% { transform: scale(1) rotate(0); } }
 
