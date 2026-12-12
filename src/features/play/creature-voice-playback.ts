@@ -42,6 +42,7 @@ type SpeakingMoment = Readonly<{
   birthMomentMs: number;
   temperament?: string;
   performance?: ReturnType<typeof creatureVoiceExpression>;
+  quickVoice?: boolean;
   phrases?: ReturnType<typeof createVoicePhraseCache>;
 }>;
 
@@ -247,8 +248,8 @@ export function nextNeuralPhraseEnd(text: string, cursor: number, final: boolean
   const remaining = text.slice(cursor);
   if (!remaining) return cursor;
   const first = cursor === 0;
-  const ceiling = first ? 34 : 96;
-  const minimumClause = first ? 15 : 28;
+  const ceiling = first ? 22 : 64;
+  const minimumClause = first ? 9 : 18;
   const bounded = remaining.slice(0, ceiling);
   // First-audio latency is governed by the first inference length. Select the
   // first natural clause, then give the remaining words room to breathe.
@@ -260,7 +261,12 @@ export function nextNeuralPhraseEnd(text: string, cursor: number, final: boolean
     }
   }
   if (remaining.length <= ceiling) return final ? text.length : cursor;
-  const wordEnd = remaining.lastIndexOf(" ", ceiling);
+  let wordEnd = remaining.lastIndexOf(" ", ceiling);
+  if (first && wordEnd > minimumClause) {
+    const opening = remaining.slice(0, wordEnd);
+    const weakEnd = /\s(?:a|an|the|my|your|our|and|but|of|to|with|for|in|on|at|is|are)(?: (?:first|last|little|next))?$/i.exec(opening);
+    if (weakEnd && weakEnd.index >= minimumClause) wordEnd = weakEnd.index;
+  }
   // Do not cut a long word at the target chunk size. The worker's hard input
   // ceiling still bounds pathological single tokens.
   const boundary = wordEnd >= minimumClause ? wordEnd : remaining.indexOf(" ", ceiling);
@@ -319,6 +325,7 @@ export function beginCreatureVoiceStream(
   onEnded?: () => void,
   onStarted?: () => void
 ): CreatureVoiceStream {
+  const inference = new AbortController();
   const delivery = speakingMoment.performance;
   const turnCadence = momentCadence(neural, speakingMoment.uPulse);
   let context: AudioContext | null = null;
@@ -364,6 +371,7 @@ export function beginCreatureVoiceStream(
 
   const abort = () => {
     if (settled) return;
+    inference.abort();
     for (const source of sources) {
       try { source.stop(); } catch { /* already stopped */ }
       source.disconnect();
@@ -517,7 +525,8 @@ export function beginCreatureVoiceStream(
     }
   };
 
-  let useLocalNeural = localNeuralVoiceReady();
+  const neuralAvailable = () => !speakingMoment.quickVoice && localNeuralVoiceReady();
+  let useLocalNeural = neuralAvailable();
   let neuralTextCursor = 0;
   let neuralChain = Promise.resolve();
 
@@ -527,9 +536,9 @@ export function beginCreatureVoiceStream(
       if (settled || signal.aborted) return;
       const graph = await ensureGraph();
       try {
-        const render = () => renderLocalNeuralVoice(phrase, neural, signal, speakingMoment.temperament);
+        const render = () => renderLocalNeuralVoice(phrase, neural, inference.signal, speakingMoment.temperament);
         const rendered = await (speakingMoment.phrases
-          ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, signal, render) : render());
+          ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, inference.signal, render) : render());
         if(settled||signal.aborted)return;
         const raw = trimNeuralPadding(rendered.samples, rendered.sampleRate);
         const buffer = graph.context.createBuffer(1, raw.length, rendered.sampleRate);
@@ -566,13 +575,14 @@ export function beginCreatureVoiceStream(
   cancelCreatureVoice();
   activeStreamCancel = abort;
   signal.addEventListener("abort", abort, { once: true });
-  prepareLocalNeuralVoice();
+  if (!speakingMoment.quickVoice) prepareLocalNeuralVoice();
 
   return {
     pushText(delta) {
+      if (finishing || settled || signal.aborted) return;
       if (delta && !firstTextAt) firstTextAt = performance.now();
       accumulatedText += delta;
-      useLocalNeural ||= localNeuralVoiceReady();
+      useLocalNeural ||= neuralAvailable();
       if (useLocalNeural) queueAvailableNeuralPhrases(false);
     },
     pushAudio(chunk) {
@@ -582,7 +592,7 @@ export function beginCreatureVoiceStream(
     finish() {
       if (finishing || settled) return;
       finishing = true;
-      useLocalNeural ||= localNeuralVoiceReady();
+      useLocalNeural ||= neuralAvailable();
       if (useLocalNeural) queueAvailableNeuralPhrases(true);
       else {
         // The compact proof instrument starts without waiting for installation;

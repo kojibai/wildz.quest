@@ -1,3 +1,4 @@
+import { WILDS_RESOURCE_PACKAGE_MAX_MEMBERS } from "./wilds-resource-package-limits";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 import { verifyWildsMaterialLot, type WildsMaterialLotV1 } from "./wilds-steward-construction";
 import { verifyWildsResourceLot, type WildsResourceLotV1 } from "./wilds-resource-lot";
@@ -28,7 +29,7 @@ export type WildsResourcePackageInput = Readonly<{
   members: readonly WildsResourcePackageMember[];
 }>;
 
-export const WILDS_RESOURCE_PACKAGE_MAX_MEMBERS = 64;
+export { WILDS_RESOURCE_PACKAGE_MAX_MEMBERS };
 export const WILDS_RESOURCE_PACKAGE_MAX_BYTES = 512 * 1024;
 
 function deepFreeze<T>(value: T): T {

@@ -18,6 +18,7 @@ export function WildsWalletAddFunds({ scope, onRefresh, resume }: {
   const [amount, setAmount] = useState("");
   const [saved, setSaved] = useState<Saved>(null);
   const [working, setWorking] = useState(false);
+  const [settling, setSettling] = useState(false);
   const [status, setStatus] = useState("");
   const id = useId();
   const mounted = useRef(false);
@@ -28,7 +29,7 @@ export function WildsWalletAddFunds({ scope, onRefresh, resume }: {
   const cents = parseWildzDepositAmount(amount);
 
   async function perform(action: "read" | "start" | "check", original = saved) {
-    if (inFlight.current) return;
+    if (inFlight.current || action === "start" && (!cents || saved)) return;
     inFlight.current = true;
     setWorking(true);
     setStatus("");
@@ -42,6 +43,7 @@ export function WildsWalletAddFunds({ scope, onRefresh, resume }: {
       } else if (action === "check" && original?.stage === "checkout") {
         const result = await funding.checkWalletDeposit(scope, original, isCurrent);
         if (!isCurrent()) return;
+        setSettling(result.status === "settling");
         if (result.status === "credited") {
           setStatus(`${formatWildsPhiExact(result.amountPhiMicro)} PHI added to your Wallet.`);
           setSaved(null);
@@ -54,15 +56,16 @@ export function WildsWalletAddFunds({ scope, onRefresh, resume }: {
         else setStatus("This deposit is still open.");
       } else {
         const next = await funding.readWalletDeposit(scope);
-        if (isCurrent()) setSaved(next);
+        if (isCurrent()) { setSaved(next); if (next?.stage !== "checkout") setSettling(false); }
       }
     } catch (error) {
       if (!isCurrent()) return;
+      if (action === "check") checks.current = 3;
       setStatus(error instanceof Error ? error.message : "The deposit is temporarily unavailable.");
       if (action === "start") {
         try {
           const next = await (await loadFunding()).readWalletDeposit(scope);
-          if (isCurrent()) setSaved(next);
+          if (isCurrent()) { setSaved(next); if (next?.stage !== "checkout") setSettling(false); }
         } catch { /* Keep the original error on screen. */ }
       }
     } finally {
@@ -82,21 +85,38 @@ export function WildsWalletAddFunds({ scope, onRefresh, resume }: {
     if (resume && session) void loadSaved.current("check", { stage: "checkout", checkout: session });
   }, [resume, session]);
 
+  // Read only the original checkout. Bounded polling stops when hidden,
+  // closed, settled or manually interrupted. Never reopen a payment here.
+  const checks = useRef(0);
+  useEffect(() => {
+    if (!open || !session || !settling || working || checks.current >= 3) return;
+    const timeout = window.setTimeout(() => {
+      if (document.visibilityState !== "visible") return;
+      checks.current += 1;
+      void loadSaved.current("check", { stage: "checkout", checkout: session });
+    }, 3000 * 2 ** checks.current);
+    return () => window.clearTimeout(timeout);
+  }, [open, session, settling, working]);
+
   return <div className={styles.root}>
     <button className={styles.toggle} type="button" aria-expanded={open} aria-controls={id} onClick={() => {
-      if (!open) void perform("read");
+      if (!open) { checks.current = 0; void perform("read"); }
       setOpen(!open);
     }}><Plus size={17} aria-hidden="true" />Add funds</button>
     {open && <section className={styles.panel} id={id} aria-label="Add funds">
       {saved?.stage === "submitting" ? <p role="status">Receiz is still confirming this checkout. Keep this device and recovery reference <code>{saved.basis.reference}</code>.</p>
         : session ? <>
           <div className={styles.summary}><CreditCard size={19} aria-hidden="true" /><span>Card deposit</span><strong>{formatWildsUsdCents(session.cents)}</strong></div>
-          <a className={styles.secondary} href={session.checkoutUrl}>Continue secure checkout</a>
+          {!settling && <a className={styles.secondary} href={session.checkoutUrl}>Continue secure checkout</a>}
           <button type="button" className={styles.secondary} disabled={working} onClick={() => void perform("check")}>{working ? "Checking…" : "Check deposit status"}</button>
         </> : <form onSubmit={event => { event.preventDefault(); void perform("start"); }}>
           <label className={styles.label} htmlFor={id + "-amount"}>Deposit amount</label>
           <div className={styles.entry}><span aria-hidden="true">$</span><input id={id + "-amount"} inputMode="decimal" value={amount}
+            aria-invalid={Boolean(amount.trim() && !cents)} aria-describedby={id + "-limits"}
             maxLength={9} placeholder="0.00" disabled={working} onChange={event => setAmount(event.target.value)} /><span>USD</span></div>
+          <p id={id + "-limits"} role={amount.trim() && !cents ? "status" : undefined}>{amount.trim() && !cents
+            ? "Enter $0.50 to $100,000.00 with up to two decimal places."
+            : "Minimum $0.50 · Maximum $100,000.00"}</p>
           <div className={styles.presets} aria-label="Suggested amounts">{["10", "25", "50"].map(preset =>
             <button key={preset} type="button" disabled={working} aria-pressed={cents === preset + "00"} onClick={() => setAmount(preset + ".00")}>${preset}</button>)}</div>
           <button className={styles.primary} type="submit" disabled={!cents || working}><CreditCard size={16} aria-hidden="true" />

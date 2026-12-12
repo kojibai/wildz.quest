@@ -108,6 +108,8 @@ export function WildsWalletSend({ state, ...actions }: { state: WildsWalletContr
   const amountError = amount.trim() && !amountMicro ? "Enter a positive amount with up to 6 decimal places."
     : amountMicro && availableMicro && BigInt(amountMicro) > BigInt(availableMicro) ? "This amount exceeds your available PHI."
       : null;
+  const remaining = availableMicro && amountMicro && !amountError
+    ? formatWildsPhiExact((BigInt(availableMicro) - BigInt(amountMicro)).toString()) : null;
   const exactAmount = transfer.amountPhiMicro ? formatWildsPhiExact(transfer.amountPhiMicro) : "0";
   const busy = transfer.phase === "stage" || transfer.phase === "signing" || transfer.phase === "authorize-pending";
   const step = transfer.phase === "recipient" ? 0 : transfer.phase === "amount" ? 1 : 2;
@@ -147,6 +149,7 @@ export function WildsWalletSend({ state, ...actions }: { state: WildsWalletContr
       <div className={styles.amountEntry}><label htmlFor="wilds-wallet-amount">PHI amount</label><div className={styles.amountField}><span aria-hidden="true">Φ</span><input aria-describedby="wilds-wallet-amount-help" aria-invalid={Boolean(amountError)} autoComplete="off" autoFocus id="wilds-wallet-amount" inputMode="decimal" maxLength={31} onChange={event => setAmount(event.target.value)} placeholder="0" value={amount} /></div></div>
       {state.summary ? <p className={styles.balance}>{availableMicro ? "Available" : "Last known balance"}<PhiNetworkAmount value={formatWildsPhiExact(state.summary.admittedPhiMicro)} />{availableMicro && availableMicro !== "0" ? <button className={styles.balanceButton} onClick={() => setAmount(formatWildsPhiExact(availableMicro))} type="button">Use full balance</button> : null}</p> : null}
       <p className={amountError ? styles.error : styles.hint} id="wilds-wallet-amount-help" role={amountError ? "status" : undefined}>{amountError ?? "Send any amount from 0.000001 PHI."}</p>
+      {remaining !== null && <p className={styles.balance} aria-live="polite">Balance after payment <PhiNetworkAmount value={remaining} /></p>}
       <button className={styles.primary} disabled={!amountMicro || Boolean(amountError)} type="submit">Review payment</button>
       <div className="wilds-wallet-edit-actions"><button onClick={() => actions.onEditTransfer("recipient")} type="button">Edit recipient</button><button onClick={resetTransfer} type="button">Cancel transfer</button></div>
     </form> : null}

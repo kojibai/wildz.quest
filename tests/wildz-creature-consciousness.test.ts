@@ -442,3 +442,32 @@ test("the proof Twin streams its full brain-grounded reply before committing mem
   assert.match(route, /observerHead:\s*brain\.memory\.observerHead/);
   assert.match(route, /type: "reply_done"/);
 });
+
+test("an individual greeting belongs to the creature and the admitted conversation", () => {
+  const original = initialPlayState.inventory[0]!;
+  const brain = projectCreatureBrain(original);
+  const message = "Can we make a secret hello?";
+  const reply = proofGroundedCreatureReply(brain,message);
+  assert.match(reply,/secret hello/i);
+  const turn = createObservedCreatureTurn({brain, message, reply, ownerActorId: original.manifest.ownerReceizId,
+    observedAt:new Date(Date.parse(original.proof.sealedAt)+10000).toISOString(),observer:"receiz-twin-local"});
+  const state = applyWildsInput(structuredClone(initialPlayState), {type:"record-creature-observation",turn});
+  const reopened = projectCreatureBrain(JSON.parse(JSON.stringify(state.inventory.find(card=>card.id===original.id))));
+  const answer = proofGroundedCreatureReply(reopened,"yes!");
+  assert.match(answer,/ours|know that one/i);
+  assert.ok(answer.includes(reply.split("answer with ")[1]!.replace(/\.$/, "")));
+  assert.doesNotMatch(proofGroundedCreatureReply(brain,"yes!"),/ours|know that one/i);
+  assert.notEqual(proofGroundedCreatureReply(reopened,"yes!"),proofGroundedCreatureReply(reopened,"no thanks"));
+  assert.match(proofGroundedCreatureReply(reopened,"why?"),/crowd/);
+  assert.equal(brain.memory.observedTurns.length,0);
+});
+
+test("a greeting follows the actual bonding gesture, fatigue and tone of the question", () => {
+  const brain = projectCreatureBrain(initialPlayState.inventory[0]!);
+  const withGesture = (signatureGesture:string) => ({...brain,performance:{...brain.performance,expression:{...brain.performance.expression,signatureGesture}}});
+  assert.match(proofGroundedCreatureReply(withGesture("ear-flick"), "Hey!"),/ears/);
+  assert.match(proofGroundedCreatureReply(withGesture("paw wave"), "Hey!"),/paw/);
+  const hurt = {...brain,embodiment:{...brain.embodiment,condition:{...brain.embodiment.condition,injuryCount:1}}};
+  assert.match(proofGroundedCreatureReply(hurt, "Want to race?"), /sore/);
+  assert.doesNotMatch(proofGroundedCreatureReply(brain, "I'm sad"), /race/i);
+});

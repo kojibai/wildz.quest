@@ -3,6 +3,7 @@
 import type { WildsActivityEntry } from "./wilds-activity-history";
 import type { WildsLivingOperationPlanV1 } from "../wilds-living-operation";
 import React, { useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Wallet, Send, QrCode, Boxes, ArrowLeftRight, History, Gift } from "lucide-react";
 import { RECEIZ_SDK_VERSION } from "@receiz/sdk";
 import type { WildsWalletControllerState, WildsWalletPage, WildsWalletPresentationState } from "./wilds-wallet-controller";
 import { PhiNetworkMark } from "./PhiNetworkMark";
@@ -25,11 +26,11 @@ import type { WildsWalletTradeInboxItem } from "./wilds-wallet-trade-messaging";
 import type { WildsWalletStagedTradeInboxItem } from "./wilds-wallet-staged-trade-inbox";
 import type { WildsWalletStagedTradeIncomingAsset, WildsWalletStagedTradeAcceptIncomingAsset } from "./wilds-wallet-staged-trade-types";
 
-const pages: readonly Readonly<{ page: WildsWalletPage; label: string; mark: string }>[] = [
-  { page: "overview", label: "Overview", mark: "◫" }, { page: "send", label: "Send", mark: "↗" },
-  { page: "receive", label: "Receive", mark: "↙" }, { page: "assets", label: "Assets", mark: "◇" },
-  { page: "trade", label: "Trade", mark: "⇄" },
-  { page: "ledger", label: "Ledger", mark: "≡" }
+const pages: readonly Readonly<{ page: WildsWalletPage; label: string; Icon: typeof Wallet }>[] = [
+  { page: "overview", label: "Overview", Icon: Wallet }, { page: "send", label: "Send", Icon: Send },
+  { page: "receive", label: "Receive", Icon: QrCode }, { page: "assets", label: "Assets", Icon: Boxes },
+  { page: "trade", label: "Trade", Icon: ArrowLeftRight },
+  { page: "ledger", label: "Ledger", Icon: History }
 ];
 
 export function nextWildsWalletPageForKey(page: WildsWalletPage, key: string): WildsWalletPage | null {
@@ -54,7 +55,10 @@ export type WildsWalletTerminalActions = WildsWalletSendActions & Readonly<{
   onReturnToMessages?(): void;
 }>;
 
-export function WildsWalletTerminal({ fundingScope, resumeFunding, actionHistory, livingOperations, cards = [], cardConditions = {}, materialLots = [], ledgerMaterialLots, inventoryCounts, nourishment, resourceLots = [], resourceCards = [], stewardPhiAwards = [], onPrepareCard, onListCard, marketListedAssetIds, onSendCard, onSendMaterial, onSendResource, onSendAsset, onUnpackResourceCard, onProposeTrade, incomingTrades, incomingAgreements, incomingAssets, onAcceptIncomingAsset, nativeTradeResults, onApproveTrade, onRecoverTrade, publicUsername, state, ...actions }: {
+const emptyRows: readonly never[] = [];
+const emptyMap = {};
+
+export function WildsWalletTerminal({ fundingScope, resumeFunding, actionHistory, livingOperations, cards = emptyRows, cardConditions = emptyMap, materialLots = emptyRows, ledgerMaterialLots, inventoryCounts, nourishment, resourceLots = emptyRows, resourceCards = emptyRows, stewardPhiAwards = emptyRows, onPrepareCard, onListCard, marketListedAssetIds, onSendCard, onSendMaterial, onSendResource, onSendAsset, onUnpackResourceCard, onProposeTrade, incomingTrades, incomingAgreements, incomingAssets, onAcceptIncomingAsset, nativeTradeResults, onApproveTrade, onRecoverTrade, publicUsername, state, ...actions }: {
   fundingScope?: { keyId: string; ownerHandle: string };
   resumeFunding?: boolean;
   actionHistory?: readonly WildsActivityEntry[];
@@ -108,13 +112,21 @@ export function WildsWalletTerminal({ fundingScope, resumeFunding, actionHistory
         <span className="wilds-wallet-identity"><b title={publicUsername ? `@${publicUsername}` : undefined}>{publicUsername ? `@${publicUsername}` : "PUBLIC HANDLE NOT AVAILABLE"}</b><small data-wallet-authority={authority.toLowerCase().replaceAll(" ", "-")}>{authority}</small></span>
         <button aria-label="Close sovereign wallet" disabled={!closeAllowed} onClick={actions.onClose} type="button">×</button>
       </header>
-      {state.operationError ? <p className="wilds-wallet-state-strip" role="status">{state.operationError}</p> : null}
-      <nav aria-label="Wallet terminal" className="wilds-wallet-navigation" role="tablist">{pages.map((item, index) => <button aria-controls={`wilds-wallet-panel-${item.page}`} aria-selected={state.page === item.page} key={item.page} onClick={() => actions.onNavigate(item.page)} onKeyDown={moveTab} ref={(node) => { tabRefs.current[index] = node; }} role="tab" tabIndex={state.page === item.page ? 0 : -1} type="button"><i aria-hidden="true">{item.mark}</i><span>{item.label}</span></button>)}</nav>
-      <main className="wilds-wallet-terminal-content" id={`wilds-wallet-panel-${state.page}`} role="tabpanel">
+      <nav aria-label="Wallet terminal" className="wilds-wallet-navigation" role="tablist">{pages.map((item, index) => <button aria-controls={`wilds-wallet-panel-${item.page}`} aria-selected={state.page === item.page} key={item.page} onClick={() => actions.onNavigate(item.page)} onKeyDown={moveTab} ref={(node) => { tabRefs.current[index] = node; }} role="tab" tabIndex={state.page === item.page ? 0 : -1} type="button"><item.Icon aria-hidden="true" size={17} strokeWidth={1.8}/><span>{item.label}</span></button>)}</nav>
+      <main key={state.page} className="wilds-wallet-terminal-content" id={`wilds-wallet-panel-${state.page}`} role="tabpanel">
+        {state.operationError ? <p className="wilds-wallet-state-strip" role="status">{state.operationError}</p> : null}
+        {(state.page === "assets" || state.page === "send" && state.transfer.phase === "recipient") && <div className="wilds-wallet-send-kind" role="group" aria-label="What to send">
+          <button type="button" aria-pressed={state.page === "send"} onClick={() => actions.onNavigate("send")}><Send size={16} aria-hidden="true"/>Send PHI</button>
+          <button type="button" aria-pressed={state.page === "assets"} onClick={() => actions.onNavigate("assets")}><Boxes size={17} aria-hidden="true"/>Send assets</button>
+        </div>}
+        {(state.page === "overview" || state.page === "receive") && Boolean(incomingAssets?.length || incomingAgreements?.length) &&
+          <button className="wilds-wallet-inbox-link" type="button" onClick={() => actions.onNavigate("trade")}>
+            <Gift size={18} aria-hidden="true"/>{incomingAssets?.length ? "View incoming deliveries" : "Review gifts and exchanges"}<span>→</span>
+          </button>}
         {state.page === "overview" ? <WildsWalletOverview fundingScope={fundingScope} resumeFunding={resumeFunding} inventoryCounts={inventoryCounts} ledgerProps={{ actionHistory, livingOperations, cards, materialLots: ledgerMaterialLots ?? materialLots, resourceLots, nourishment, resourceCards }} state={state} stewardPhiAwards={stewardPhiAwards} onNavigate={actions.onNavigate} onRefresh={actions.onRefresh} /> : null}
         {state.page === "send" ? <WildsWalletSend state={state} {...actions} /> : null}
         {state.page === "receive" ? <WildsWalletReceive publicUsername={publicUsername} state={state} onRequestReceive={actions.onRequestReceive} /> : null}
-        {state.page === "assets" ? <WildsWalletAssets cards={cards} cardConditions={cardConditions} inventoryCounts={inventoryCounts} materialLots={materialLots} nourishment={nourishment} resourceLots={resourceLots} resourceCards={resourceCards} stewardPhiAwards={stewardPhiAwards} publicUsername={publicUsername} onSendAsset={onSendAsset} onUnpackResourceCard={onUnpackResourceCard} onOpenVaultCard={closeAllowed ? actions.onOpenVaultCard : undefined} onPrepareCard={onPrepareCard} onListCard={onListCard} marketListedAssetIds={marketListedAssetIds} onSendCard={onSendCard} onSendMaterial={onSendMaterial} onSendResource={onSendResource} state={state} /> : null}
+        {state.page === "assets" ? <WildsWalletAssets key={JSON.stringify([state.identityKey, publicUsername])} cards={cards} cardConditions={cardConditions} inventoryCounts={inventoryCounts} materialLots={materialLots} nourishment={nourishment} resourceLots={resourceLots} resourceCards={resourceCards} stewardPhiAwards={stewardPhiAwards} publicUsername={publicUsername} onSendAsset={onSendAsset} onUnpackResourceCard={onUnpackResourceCard} onOpenVaultCard={closeAllowed ? actions.onOpenVaultCard : undefined} onPrepareCard={onPrepareCard} onListCard={onListCard} marketListedAssetIds={marketListedAssetIds} onSendCard={onSendCard} onSendMaterial={onSendMaterial} onSendResource={onSendResource} state={state} /> : null}
         {state.page === "trade" ? <WildsWalletTrade key={publicUsername ?? "signed-out"} cards={cards} nourishment={nourishment} materialLots={materialLots} resourceLots={resourceLots} resourceCards={resourceCards} publicUsername={publicUsername} onProposeTrade={onProposeTrade} incomingTrades={incomingTrades} incomingAgreements={incomingAgreements} incomingAssets={incomingAssets} onAcceptIncomingAsset={onAcceptIncomingAsset} nativeTradeResults={nativeTradeResults} onApproveTrade={onApproveTrade} onRecoverTrade={onRecoverTrade} /> : null}
         {state.page === "ledger" ? <WildsWalletLedger actionHistory={actionHistory} livingOperations={livingOperations} cards={cards} materialLots={ledgerMaterialLots ?? materialLots} resourceLots={resourceLots} nourishment={nourishment} resourceCards={resourceCards} state={state} stewardPhiAwards={stewardPhiAwards} /> : null}
       </main>

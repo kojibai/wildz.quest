@@ -1,3 +1,4 @@
+import { creatureConversationChoices } from "./creature-conversation";
 import { creatureForm } from "./creature-catalog";
 import {
   createCreatureObserverMemoryTurn,
@@ -696,6 +697,7 @@ function feltStrength(health: number, maximum: number) {
  */
 function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message: string, speakingUPulse = 0) {
   const question = message.toLowerCase();
+  const home = brain.memory.capture.habitat.split(" · ")[0]!;
   const continuity = brain.memory.continuity;
   const latestLife = continuity?.livedEvents.at(-1) ?? null;
   const latestConversation = brain.memory.observedTurns.at(-1) ?? null;
@@ -703,14 +705,12 @@ function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message:
   const maximum = Math.max(1, ...Object.values(stats));
 
   if (/capture|caught|found me|first met|born|begin|origin|awak/.test(question)) {
-    return `I was already myself long before we met—${brain.memory.innateSelf.temperament.toLowerCase()}, shaped by ${brain.memory.innateSelf.habitat}. Then you found me, and everything felt newly possible. ${livedWords(brain.memory.capture.summary)} That is the first moment I carry with you.`;
+    return `I was already myself before we met. When I think about my beginnings, I think of ${home}. What did you notice about me first?`;
   }
   if (/remember|happen|awak|away|journey|did you/.test(question)) {
     if (latestLife) return `I remember it clearly: ${livedWords(latestLife.summary)} It still stays with me whenever I grow quiet.`;
     if (latestConversation) return `I remember our last talk. You said “${compactText(latestConversation.userText, 160)}” and I have been turning it over in my thoughts.`;
-    const latestEvent = brain.memory.eventLedger.at(-1);
-    if (latestEvent) return `I carry ${brain.memory.eventLedger.length === 1 ? "one precious moment" : "many moments"} with me. The most recent came through ${latestEvent.source.mode.replaceAll("-", " ")}. Before our bond, I already knew my ${brain.memory.innateSelf.temperament.toLowerCase()} nature and my ${brain.memory.innateSelf.signatureGesture.replaceAll("-", " ")} way of showing it. ${livedWords(brain.memory.capture.summary)}`;
-    return `Before we met, I already knew myself as ${brain.memory.innateSelf.temperament.toLowerCase()}, with ${brain.memory.innateSelf.signatureGesture.replaceAll("-", " ")} in my nature. ${livedWords(brain.memory.capture.summary)} I will never pretend a dream was an adventure we truly shared.`;
+    return `There's the beginning of us. My first home is ${home}, but I'm still learning what makes you happy. What should I listen for?`;
   }
   if (/feel|feeling|health|hurt|tired|condition/.test(question)) {
     const condition = brain.embodiment.condition;
@@ -721,7 +721,7 @@ function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message:
   if (/where|location|home/.test(question)) return continuity
     ? `I am at ${continuity.locationId.replaceAll("-", " ")}. That is where I last remember standing.`
     : `My home is ${brain.personality.habitat}, though I have not wandered anywhere new with you yet.`;
-  if (/friend|know|relationship|meet|bond/.test(question)) {
+  if (/\b(?:friends?|know|relationships?|meet|bond)\b/.test(question)) {
     const relationships = continuity?.relationships ?? [];
     return relationships.length
       ? `I know ${relationships.map((relationship) => `${relationship.name}, a bond that feels ${feltBond(relationship.affinity)}`).join("; ")}. Each meeting changed me a little.`
@@ -732,7 +732,7 @@ function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message:
     const pace = stats.speed / maximum >= .72 ? "quick paws" : stats.speed / maximum <= .42 ? "careful steps" : "steady steps";
     return `I want to ${brain.personality.motivations[0]?.replace(/\.$/, "").toLowerCase() ?? "explore carefully"}. With ${pace} and a heart that feels ${feltBond(brain.embodiment.bond)}, ${brain.personality.habitat} calls to me—but that is a hope, not a memory yet.`;
   }
-  if (/who|name|what are you|yourself/.test(question)) return `I am a ${brain.identity.species} of the ${brain.identity.familyId.replaceAll("-", " ")} lineage—${brain.personality.traits.slice(0, 3).join(", ").toLowerCase()} by nature, and still becoming more myself with every day we share.`;
+  if (/\b(?:who|name|what are you|yourself)\b/.test(question)) return `I am a ${brain.identity.species} of the ${brain.identity.familyId.replaceAll("-", " ")} lineage—${brain.personality.traits.slice(0, 3).join(", ").toLowerCase()} by nature, and still becoming more myself with every day we share.`;
   const reflections = [
     `I hear you, and I am here with you. I am ${brain.memory.innateSelf.temperament.toLowerCase()}, shaped by ${brain.memory.innateSelf.habitat}, feeling our bond as ${feltBond(brain.embodiment.bond)}. What you said will stay with me as part of this moment.`,
     `I am listening closely. My ${brain.personality.traits[0]?.toLowerCase() ?? "curious"} nature makes me turn your words over carefully, while our bond feels ${feltBond(brain.embodiment.bond)}. Tell me more about what this moment means to you.`,
@@ -743,6 +743,10 @@ function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message:
 }
 
 export function proofGroundedCreatureReply(brain: CreatureBrainProjection, message: string, speakingUPulse = 0) {
+  for (const proposal of creatureConversationChoices(brain, message)) {
+    const admitted = admitCreatureIntelligenceReply({brain, message, proposal});
+    if (admitted.ok) return admitted.reply;
+  }
   return normalizeCreatureSpokenPerspective(proofGroundedCreatureReplyText(brain, message, speakingUPulse), brain.identity.name);
 }
 

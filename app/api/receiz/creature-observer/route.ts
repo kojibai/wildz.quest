@@ -46,14 +46,10 @@ async function streamProofReply(
   send: (value: unknown) => void,
   signal: AbortSignal
 ) {
-  const words = reply.match(/\S+\s*/g) ?? [reply];
-  for (let index = 0; index < words.length; index += 3) {
-    if (signal.aborted) throw new Error("creature_observer_cancelled");
-    send({ type: "reply_delta", delta: words.slice(index, index + 3).join("") });
-    if (index + 3 < words.length) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 18));
-    }
-  }
+  if (signal.aborted) throw new Error("creature_observer_cancelled");
+  // Admission already produced the complete reply. Do not simulate typing
+  // between the first audible phrase and the exact memory boundary.
+  send({ type: "reply_delta", delta: reply });
 }
 
 function withinPerformanceBudget<T>(promise: Promise<T>) {
@@ -157,6 +153,8 @@ export async function POST(request: NextRequest) {
                     const generationMessage = [
                       observerContext.instruction,
                       "The supplied creatureBrain proof object is the source authority. Your response is only a proposed representation and cannot add a memory, event, relationship, condition, or fact that is absent from that source.",
+                      "Let the recent exchange guide short replies like yes, why, and the other one. If corrected, take the correction seriously without converting it into a lived event. If a reference is unclear, ask one small, specific question.",
+                      "You are a creature. Let your own temperament, sensory world, movements and bond shape what catches your attention. Use only anatomy you actually have. You can disagree, hesitate, tease, or want quiet. Avoid human routines, roleplay directions and scripted noises. Start with a short, speakable thought. Leave room for their turn.",
                       "Compose one new direct response in the creature's natural voice. Do not repeat or closely paraphrase any recent admitted reply. If the source does not establish a past experience, plainly distinguish uncertainty, imagination, hope, or intention from memory.",
                       `Present Kai causal context: ${JSON.stringify(observerContext.presentKaiMoment)}`,
                       `Recent admitted replies that must not be repeated: ${JSON.stringify(recentReplies)}`,

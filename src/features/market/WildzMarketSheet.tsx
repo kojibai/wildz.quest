@@ -37,6 +37,9 @@ function PurchaseCard({purchase,ownerHandle,disabled,onApprove,onResume,onAccept
   })}</ol>
   <dl className={styles.terms}><div><dt>Buyer</dt><dd>{handle(purchase.buyerHandle)}</dd></div><div><dt>Seller</dt><dd>{handle(purchase.sellerHandle)}</dd></div><div><dt>Listing price</dt><dd>{formatWildsUsdCents(purchase.priceUsdCents)}</dd></div><div><dt>Exact payment</dt><dd>{formatWildsPhiExact(purchase.amountPhiMicro)} Phi</dd></div></dl>
   {purchase.phase==='review'||purchase.phase==='awaiting-approvals'?<p className={styles.note}>Both players approve these exact terms. Payment and delivery complete in separate steps.</p>:null}
+  {buyer && purchase.phase==='review' && <p className={styles.note}>Pay {formatWildsPhiExact(purchase.amountPhiMicro)} Phi from Wallet. If you need to add funds, review the quote again before paying.</p>}
+  {buyer && purchase.phase==='payment-pending' && <p className={styles.note}>Check the original payment before starting another purchase.</p>}
+  {buyer && purchase.phase==='paid' && <p className={styles.note}>Payment confirmed. Your purchase is waiting for delivery.</p>}
   {purchase.message?<p className={styles.note}>{purchase.message}</p>:null}
   <div className={styles.actions}>
    {purchase.canApprove&&(buyer||seller)?<button type="button" className={styles.primary} disabled={disabled} onClick={onApprove}>{seller?`Approve sale to ${handle(purchase.buyerHandle)}`:'Approve purchase'}</button>:null}

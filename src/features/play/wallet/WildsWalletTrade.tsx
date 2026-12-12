@@ -22,8 +22,12 @@ import styles from "./WildsWalletTrade.module.css";
 function describeTradeAsset(asset: WildsWalletAssetSendAsset) {
   if (asset.kind === "creature") return `Creature · ${asset.assetId}`;
   if (asset.kind === "package") return `Resource package · ${asset.packageId}`;
+  const materials = asset.materialLotIds;
+  const kind = materials.length && materials.every(id => id.startsWith("wildz:material:timber:")) ? "timber"
+    : materials.length && materials.every(id => id.startsWith("wildz:material:stone:")) ? "stone"
+    : materials.length && materials.every(id => id.startsWith("wildz:material:hay:")) ? "hay" : null;
   return [asset.foodItemIds.length ? `${asset.foodItemIds.length} food unit${asset.foodItemIds.length === 1 ? "" : "s"}` : "",
-    asset.materialLotIds.length ? `${asset.materialLotIds.length} material lot${asset.materialLotIds.length === 1 ? "" : "s"}` : "",
+    kind ? `${materials.length} × ${kind}` : asset.materialLotIds.length ? `${asset.materialLotIds.length} material lot${asset.materialLotIds.length === 1 ? "" : "s"}` : "",
     asset.resourceLotIds.length ? `${asset.resourceLotIds.length} resource lot${asset.resourceLotIds.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
 }
 
@@ -120,6 +124,17 @@ export function WildsWalletTrade({ publicUsername, cards = [], nourishment, mate
   const receivingGift = gift && !!publicUsername && sameWildzPlayerCoordinate(agreement.second.senderHandle, publicUsername);
   return <section aria-labelledby="wilds-wallet-trade-title" className={styles.panel}>
     <header><small>PEER EXCHANGE</small><h2 id="wilds-wallet-trade-title">{gift ? "Review gift" : agreement ? "Review final exchange" : review ? "Review trade package" : inReplyTo ? "Build your counteroffer" : "Build a trade"}</h2><p>{gift ? "Review the exact gift before agreeing to receive it." : "Combine PHI, creatures and resources in one offer."}</p></header>
+    {incomingAssets.length ? <div className={styles.inbox}><h3>Ready to receive</h3>{incomingAssets.map(item => <article key={item.leg.legId}>
+      <h4>@{item.leg.senderHandle} · {describeTradeAsset(item.leg.request.asset)}</h4>
+      <p>{item.status === "projection-pending" ? "Delivery is verified. Add the same saved received asset to your wallet." : item.status === "pending" ? "Check the same acceptance. Its original source will be preserved." : "This is the next delivery in your approved agreement."}</p>
+      <button disabled={busy || !onAcceptIncomingAsset} type="button" onClick={() => { void acceptIncoming(item); }}>{busy ? "Checking acceptance…" : item.status === "projection-pending" ? "Refresh received asset" : item.status === "pending" ? "Check same acceptance" : item.authority.plan.agreement.purpose === "gift" ? "Accept gift delivery" : "Accept received asset"}</button>
+    </article>)}</div> : null}
+    {receiveResult ? <p role="status">{receiveResult.message}</p> : null}
+    {!agreement && incomingAgreements.length ? <div className={styles.inbox}><h3>Agreements to review</h3>{incomingAgreements.map(item => <article key={item.id}>
+      <h4>@{item.senderHandle} · {item.agreement.purpose === "gift" ? "Gift" : "Staged exchange"}</h4>
+      <ul className={styles.package}>{item.agreement.first.draft.offered.assets.map((asset, index) => <li key={index}>{describeTradeAsset(asset)}</li>)}</ul>
+      <button disabled={busy || !onApproveTrade} type="button" onClick={() => { setAgreement(item.agreement); setExchange(null); setError(""); }}>{item.agreement.purpose === "gift" ? "Review gift" : "Review final exchange"}</button>
+    </article>)}</div> : null}
     {agreement ? <>
       {(gift ? [agreement.first] : [agreement.first, agreement.second]).map(side => <div key={side.senderHandle}><h3>@{side.senderHandle} sends</h3>{side.draft.offered.phiMicro !== "0" ? <p>{formatWildsPhiExact(side.draft.offered.phiMicro)} Φ</p> : null}<ul className={styles.package}>{side.draft.offered.assets.map((asset, index) => <li key={index}>{describeTradeAsset(asset)}</li>)}</ul></div>)}
       <p>{gift ? "Both people approve this exact gift. Once it is delivered, the recipient accepts it below. Nothing is requested in return." : "Both people approve these exact packages. Sends then complete in order. Completed sends remain delivered if a later send needs recovery."}</p>
@@ -127,6 +142,7 @@ export function WildsWalletTrade({ publicUsername, cards = [], nourishment, mate
       {exchange?.status === "awaiting-peer" || exchange?.status === "pending" ? <button disabled={busy || !onRecoverTrade} onClick={() => {void approve(true);}} type="button">{busy ? "Checking…" : gift ? "Check same gift" : "Check same exchange"}</button> : null}
       {exchange?.status === "committed" && exchange.assetRecoveryRequired ? <button disabled={busy || !onRecoverTrade} onClick={() => {void approve(true);}} type="button">{busy ? "Refreshing assets…" : "Refresh received assets"}</button> : null}
       {exchange ? <p role="status">{exchange.message}</p> : null}
+      {exchange && exchange.status !== "failed" && <button type="button" disabled={busy} onClick={() => {setAgreement(null); setExchange(null); setReceiveResult(null);}}>Back to inbox</button>}
     </> : review ? <>
       <dl className={styles.review}><div><dt>Trade with</dt><dd>@{review.recipientHandle}</dd></div><div><dt>Your PHI</dt><dd>{formatWildsPhiExact(review.offered.phiMicro)} Φ</dd></div><div><dt>Requested PHI</dt><dd>{formatWildsPhiExact(review.requestedPhiMicro)} Φ</dd></div></dl>
       <ul className={styles.package}>{savedReview?.labels.map(({id, label, quantity}) => <li key={id}><span>{label}</span><b>{quantity}</b></li>)}</ul>
@@ -156,17 +172,6 @@ export function WildsWalletTrade({ publicUsername, cards = [], nourishment, mate
       {requestNote ? <p className={styles.requestPreview}>{requestNote}<small>{requestNote.length}/500 characters</small></p> : null}
       <button onClick={prepare} type="button">Review package</button>
     </>}
-    {!agreement && incomingAgreements.length ? <div><h3>Agreements to review</h3>{incomingAgreements.map(item => <article key={item.id}>
-      <h4>@{item.senderHandle} · {item.agreement.purpose === "gift" ? "Gift" : "Staged exchange"}</h4>
-      <ul className={styles.package}>{item.agreement.first.draft.offered.assets.map((asset, index) => <li key={index}>{describeTradeAsset(asset)}</li>)}</ul>
-      <button disabled={busy || !onApproveTrade} type="button" onClick={() => { setAgreement(item.agreement); setExchange(null); setError(""); }}>{item.agreement.purpose === "gift" ? "Review gift" : "Review final exchange"}</button>
-    </article>)}</div> : null}
-    {incomingAssets.length ? <div><h3>Ready to receive</h3>{incomingAssets.map(item => <article key={item.leg.legId}>
-      <h4>@{item.leg.senderHandle} · {describeTradeAsset(item.leg.request.asset)}</h4>
-      <p>{item.status === "projection-pending" ? "Delivery is verified. Add the same saved received asset to your wallet." : item.status === "pending" ? "Check the same acceptance. Its original source will be preserved." : "This is the next delivery in your approved agreement."}</p>
-      <button disabled={busy || !onAcceptIncomingAsset} type="button" onClick={() => { void acceptIncoming(item); }}>{busy ? "Checking acceptance…" : item.status === "projection-pending" ? "Refresh received asset" : item.status === "pending" ? "Check same acceptance" : item.authority.plan.agreement.purpose === "gift" ? "Accept gift delivery" : "Accept received asset"}</button>
-    </article>)}</div> : null}
-    {receiveResult ? <p role="status">{receiveResult.message}</p> : null}
     {!agreement && incomingTrades.length ? <div><h3>Trade inbox</h3>{incomingTrades.map(item => <article key={item.id}>
       <h4>@{item.senderHandle} · {item.message.stage === "counteroffer" ? "Counteroffer" : "Trade offer"}</h4>
       <p>{formatWildsPhiExact(item.message.draft.offered.phiMicro)} Φ · {item.message.draft.offered.assets.length} asset selection{item.message.draft.offered.assets.length === 1 ? "" : "s"}</p>

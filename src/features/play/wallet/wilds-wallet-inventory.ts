@@ -44,3 +44,23 @@ export function totalWildsStewardPhiMicro(
     return total + BigInt(award.amountPhiMicro);
   }, 0n).toString();
 }
+
+export function groupWildsWalletMaterials(lots: readonly import("../wilds-steward-construction").WildsMaterialLotV1[]) {
+  const groups = new Map<typeof lots[number]["kind"], typeof lots[number][]>();
+  for (const lot of lots) {
+    const group = groups.get(lot.kind);
+    if (group) group.push(lot);
+    else groups.set(lot.kind, [lot]);
+  }
+  return Array.from(groups, ([kind, members]) => {
+    // Spend lower grades first, with a stable order within a grade.
+    members.sort((a, b) => a.quality - b.quality);
+    return {
+      id: `material:${members[0]!.lotId}`, kind,
+      label: kind === "timber" ? "Living Timber" : kind === "stone" ? "Foundation Stone" : "Hay",
+      quantity: members.length, adjustableQuantity: true,
+      detail: members.length > 1 ? "Lowest quality first. Select an individual unit below to choose a specific one." : undefined,
+      asset: { kind: "inventory" as const, foodItemIds: [], materialLotIds: members.map(lot => lot.lotId), resourceLotIds: [] }
+    };
+  });
+}

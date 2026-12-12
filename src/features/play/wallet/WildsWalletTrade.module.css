@@ -45,3 +45,11 @@
 .package { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .package li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 10px; background: #12212a; }
 @media (max-width: 420px) { .columns { gap: 8px; }.panel { gap: 15px; }.panel input { padding: 11px; }.selector { padding: 10px; }.asset { padding: 10px; gap: 8px; }.asset label { gap: 8px; }.asset > input { width: 64px; }.selectedFilter { margin-left: 0; } }
+.inbox { display: grid; min-width: 0; gap: 12px; }
+.inbox h3, .inbox h4 { margin: 0; overflow-wrap: anywhere; }
+.inbox article { display: grid; gap: 10px; padding: 14px; background: #102625; border-radius: 14px; border: 1px solid #a5e8d43b; min-width: 0; }
+.inbox article button { background: #a5e8d4; color: #081b1b; font-weight: 700; }
+.choicePages { display: flex; justify-content: space-between; gap: 4px; align-items: center; flex-wrap: wrap; }
+.panel .choicePages button { padding: 8px; font-size: 12px; min-width: 48px; }
+.panel .choicePages label { display: flex; align-items: center; gap: 6px; }
+.panel .choicePages input { width: 58px; padding: 6px; text-align: center; font-size: 16px; }

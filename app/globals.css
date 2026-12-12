@@ -734,8 +734,8 @@ body {
 .wilds-wallet-vault-pill { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 88px; min-height: 44px; padding: 0 15px; border: 1px solid rgba(113, 231, 255, .34); border-radius: 999px; color: #dcfaff; background: linear-gradient(115deg, rgba(56, 210, 224, .13), rgba(156, 100, 255, .1)); box-shadow: inset 0 1px rgba(255,255,255,.08), 0 7px 20px rgba(0,0,0,.18); font-size: 10px; font-weight: 850; letter-spacing: .05em; }
 .wilds-wallet-vault-pill:hover, .wilds-wallet-vault-pill:focus-visible { border-color: rgba(129, 239, 255, .64); color: #fff; background: linear-gradient(115deg, rgba(63, 224, 237, .2), rgba(171, 107, 255, .16)); }
 .wilds-wallet-vault-pill:active { transform: translateY(1px); }
-.wilds-wallet-card-stage { display: grid; width: min(100%, 270px); aspect-ratio: 5 / 7; place-items: center; }
-.wilds-wallet-card-stage .wilds-card-scene { width: 100%; min-height: 0; aspect-ratio: 5 / 7; }
+.wilds-wallet-card-stage { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; width: min(100%, 270px); aspect-ratio: 5 / 7; place-items: center; }
+.wilds-wallet-card-stage .wilds-card-scene { width: 100%; min-width: 0; overflow: clip; min-height: 0; aspect-ratio: 5 / 7; }
 .wilds-wallet-card-stage .wilds-card-float { height: 100%; animation: none; transform: none; }
 .wilds-wallet-card-stage .wilds-collectible-card {
   --card-border: 6px;
@@ -813,7 +813,15 @@ body {
 @media (orientation: landscape) and (max-height: 500px) {
   .wilds-left-instrument-home { grid-template-columns: 104px 44px; }
   .wilds-left-instrument-home > .wilds-kai-command-pill, .wilds-left-instrument-home > .wilds-wallet-instrument { width: 104px; }
-  .wilds-wallet-terminal-header { grid-column: 1 / -1; min-height: calc(52px + env(safe-area-inset-top)); padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }.wilds-wallet-terminal-content { padding-top: 12px; padding-bottom: 12px; }.wilds-wallet-navigation { grid-row: 2; grid-column: 1; grid-template-columns: 78px; padding: 6px max(5px, env(safe-area-inset-left)); border-top: 0; border-right: 1px solid rgba(177,208,193,.18); }.wilds-wallet-terminal { grid-template: auto minmax(0,1fr) auto / 88px minmax(0,1fr); }.wilds-wallet-terminal-content { grid-row: 2; grid-column: 2; }.wilds-wallet-terminal footer { grid-row: 3; grid-column: 1 / -1; }.wilds-wallet-navigation button { grid-template-columns: 18px minmax(0,1fr); grid-template-rows: 1fr; justify-items: start; min-height: 44px; }.wilds-wallet-navigation span { font-size: 8px; }
+  .wilds-wallet-terminal { grid-template: auto minmax(0,1fr) auto auto / minmax(0,1fr); }
+  .wilds-wallet-terminal-content { grid-row: 2; grid-column: 1; padding-block: 12px; }
+  .wilds-wallet-terminal .wilds-wallet-terminal-header { grid-column: 1 / -1; grid-row: 1; min-height: 52px; padding-block: max(4px, env(safe-area-inset-top)) 4px; }
+  .wilds-wallet-terminal .wilds-wallet-navigation {
+    grid-row: 4; grid-column: 1; grid-template-columns: repeat(6,minmax(0,1fr)); border: 0;
+    padding: 4px max(6px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));
+  }
+  .wilds-wallet-navigation button { grid-template-columns: auto auto; grid-template-rows: 1fr; justify-content: center; align-items: center; padding: 2px; min-height: 44px; }
+  .wilds-wallet-terminal > footer { grid-row: 3; grid-column: 1; padding-block: 4px; min-height: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .wilds-wallet-terminal, .wilds-wallet-terminal *, .wilds-wallet-instrument, .wilds-wallet-instrument * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -18182,3 +18190,64 @@ body:has(.wilds-stage.is-creation-placement) .wildz-pwa-notice { visibility: hid
   display: grid; gap: 7px; padding: 12px; background: #061b2080; border-radius: 12px;
 }
 .wilds-recovery strong { color: #ffe6a4; font-size: 14px; }
+
+.wilds-creature-consciousness .wilds-creature-quick-voice { display: flex; gap: 10px; align-items: center; min-height: 44px; font-size: 13px; color: #dffaf2; cursor: pointer; }
+.wilds-creature-quick-voice input { width: 18px; height: 18px; accent-color: #76e9c6; }
+.wilds-creature-quick-voice small { display: block; color: #a8c7c2; font-size: 11px; }
+
+/* Keep every wallet category in reach, including on narrow phones. */
+.wilds-wallet-terminal .wilds-wallet-navigation button { gap: 5px; }
+.wilds-wallet-terminal .wilds-wallet-navigation button[aria-selected="true"] svg { color: #82f0ca; }
+.wilds-wallet-terminal .wilds-wallet-navigation button span { font-size: 11px; line-height: 1.25; }
+.wilds-wallet-send-kind, .wilds-wallet-inbox-link {
+  display: flex; align-items: center; gap: 5px; padding: 4px; margin: 0 auto 18px;
+  width: 100%; max-width: 760px; background: #081317; border: 1px solid #94dac02e; border-radius: 16px;
+}
+.wilds-wallet-send-kind button, .wilds-wallet-terminal .wilds-wallet-inbox-link {
+  display: flex; gap: 8px; align-items: center; justify-content: center; min-height: 44px;
+  border-radius: 12px; font-size: 13px; font-weight: 700; color: #aec7c5;
+}
+.wilds-wallet-send-kind button { flex: 1; padding: 6px; border: 0; background: transparent; }
+.wilds-wallet-send-kind button[aria-pressed="true"], .wilds-wallet-terminal .wilds-wallet-inbox-link {
+  color: #aff9da; background: #183b35; box-shadow: inset 0 0 0 1px #8df9cd38;
+}
+.wilds-wallet-terminal .wilds-wallet-inbox-link { padding: 12px; }
+.wilds-wallet-inbox-link span { margin-left: auto; }
+.wilds-wallet-layer[data-wallet-page="assets"] .wilds-wallet-surface { gap: 14px; }
+.wilds-wallet-terminal :is(.wilds-wallet-asset-filters,.wilds-wallet-ledger-filters) {
+  display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; overflow: visible; padding: 0;
+}
+.wilds-wallet-terminal :is(.wilds-wallet-asset-filters,.wilds-wallet-ledger-filters) button {
+  display: grid; gap: 7px 3px; justify-items: start; align-content: center;
+  padding: 11px; border-radius: 13px; background: #142229; border: 1px solid #b0d5d51e; color: #cfe1df;
+}
+.wilds-wallet-terminal :is(.wilds-wallet-asset-filters,.wilds-wallet-ledger-filters) button[aria-pressed="true"] {
+  background: linear-gradient(125deg,#194539,#123032); color: #ddfff4; border-color: #78e5bc;
+}
+.wilds-wallet-terminal :is(.wilds-wallet-asset-filters,.wilds-wallet-ledger-filters) button span {
+  grid-column: 1/-1; white-space: normal; overflow-wrap: anywhere; font-size: 12px; text-transform: none; letter-spacing: 0;
+}
+.wilds-wallet-terminal :is(.wilds-wallet-asset-filters,.wilds-wallet-ledger-filters) button b { font-size: 12px; justify-self: end; }
+.wilds-wallet-asset-filters svg { color: #9ceacd; }
+.wilds-wallet-asset-filters button:nth-child(2) svg { color: #d0b1fd; }
+.wilds-wallet-asset-filters button:nth-child(3) svg { color: #ffa699; }
+.wilds-wallet-asset-filters button:nth-child(5) svg { color: #a2cbff; }
+.wilds-wallet-asset-filters button:nth-child(6) svg { color: #f8d68e; }
+.wilds-wallet-holdings summary { line-height: 44px; color: #adc8bd; font-size: 13px; cursor: pointer; }
+.wilds-wallet-terminal .wilds-wallet-asset-search input { font-weight: 500; line-height: 1.35; font-size: 16px; border-radius: 12px; }
+.wilds-wallet-terminal .wilds-wallet-resource-vault article > button { min-height: 44px; font-size: 12px; text-transform:none; letter-spacing: 0; }
+.wilds-wallet-terminal .wilds-wallet-surface input { font-size: 16px; }
+.wilds-wallet-terminal .wilds-wallet-terminal-content { scrollbar-gutter: auto; }
+.wilds-wallet-terminal .wilds-wallet-ledger-filters button { grid-template-columns: 1fr; justify-items: center; gap: 4px; }
+.wilds-wallet-terminal .wilds-wallet-ledger-filters button b { justify-self: center; }
+@media (max-width: 360px) {
+  .wilds-wallet-terminal .wilds-wallet-navigation button span { font-size: 9px; }
+  .wilds-wallet-terminal :is(.wilds-wallet-asset-filters,.wilds-wallet-ledger-filters) button { padding: 8px; }
+  .wilds-wallet-terminal :is(.wilds-wallet-asset-filters,.wilds-wallet-ledger-filters) button span { font-size: 11px; }
+}
+.wilds-wallet-terminal .wilds-wallet-asset-filters button b { grid-column: 2; grid-row: 1; }
+
+.wilds-wallet-navigation { min-height: 0; overflow-y: auto; }
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 560px) {
+  .wilds-wallet-navigation button { grid-template-columns: 1fr; grid-template-rows: 16px auto; justify-items: center; }
+}

@@ -82,3 +82,14 @@ test("wishlist merges duplicate display names and carries requested quantities o
   assert.equal(createWildsWalletTradeRequestNote(wishlist, {}, "  Living Honey  "), "Living Honey");
   assert.throws(() => createWildsWalletTradeRequestNote(wishlist, { [wishlist[0]!.id]: 0 }, ""), /whole quantity/);
 });
+
+test("ten thousand trade choices stay searchable beyond the mounted page", () => {
+  const inventory = Array.from({length:10_000}, (_,index) => ({
+    ...card, id: `card:${index}`, manifest: {...card.manifest, name: `Companion ${index}`}
+  }));
+  const markup = renderToStaticMarkup(<WildsWalletTrade publicUsername="alice" cards={inventory} recoveryStore={recoveryStore} />);
+  assert.match(markup, /aria-label="Offer page"/);
+  assert.equal((markup.match(/aria-label="Add Companion /g) ?? []).length,96);
+  const choices = projectWildsWalletTradeSelections({cards:inventory});
+  assert.deepEqual(filterWildsWalletTradeChoices(choices,{query:"Companion 9999"}), [choices.at(-1)]);
+});

@@ -4,7 +4,7 @@ import type { WildsMaterialLotV1 } from "../wilds-steward-construction";
 import type { WildsResourceLotV1 } from "../wilds-resource-lot";
 import type { ExchangeCard } from "../WildsResourceExchange";
 import type { WildsWalletAssetSendSelection } from "./wilds-wallet-asset-send";
-import { projectWildsWalletFoodInventory } from "./wilds-wallet-inventory";
+import { groupWildsWalletMaterials, projectWildsWalletFoodInventory } from "./wilds-wallet-inventory";
 
 export const wildsWalletTradeCategories = [
   { id: "food", label: "Food" },
@@ -27,7 +27,7 @@ export function projectWildsWalletTradeSelections({ cards = [], nourishment, mat
   return [
     ...cards.filter(card => card.status === "sealed_local" || card.status === "verified").map(card => ({ category: "creatures" as const, id: `creature:${card.id}`, label: card.manifest.name, quantity: 1, asset: { kind: "creature" as const, assetId: card.id } })),
     ...projectWildsWalletFoodInventory(nourishment).map(food => ({ category: "food" as const, id: `food:${food.id}`, label: food.label, quantity: food.quantity, adjustableQuantity: true, asset: { kind: "inventory" as const, foodItemIds: food.itemIds, materialLotIds: [], resourceLotIds: [] } })),
-    ...materialLots.map(lot => ({ category: "materials" as const, id: `material:${lot.lotId}`, label: lot.kind === "timber" ? "Living Timber" : lot.kind === "stone" ? "Foundation Stone" : "Hay", quantity: 1, asset: { kind: "inventory" as const, foodItemIds: [], materialLotIds: [lot.lotId], resourceLotIds: [] } })),
+    ...groupWildsWalletMaterials(materialLots).map(group => ({ ...group, category: "materials" as const, detail: group.quantity > 1 ? "Lowest quality first" : undefined })),
     ...resourceLots.map(lot => ({ category: "food" as const, id: `resource:${lot.lotId}`, label: "Living Honey", quantity: lot.quantity, detail: "Whole sealed lot", asset: { kind: "inventory" as const, foodItemIds: [], materialLotIds: [], resourceLotIds: [lot.lotId] } })),
     ...resourceCards.filter(card => card.transferable).map(card => ({ category: "packages" as const, id: `package:${card.id}`, label: card.title, detail: card.summary, quantity: 1, asset: { kind: "package" as const, packageId: card.id } }))
   ];

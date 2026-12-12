@@ -212,13 +212,17 @@ export function kaiUPulseToISOString(uPulse: number) {
  * callers that already possess an admitted Kai coordinate must use
  * deriveKaiKlokMomentFromUPulse so no native micro-pulse is rounded away.
  */
+export function kaiUPulseFromISOString(occurredAt: string) {
+  const epochMs = Date.parse(occurredAt);
+  if (!Number.isFinite(epochMs) || new Date(epochMs).toISOString() !== occurredAt) {
+    throw new Error("wilds_kai_moment_time_invalid");
+  }
+  return safeInteger(microPulsesFromEpochMs(epochMs));
+}
+
 export function deriveKaiKlokMoment(input: {
   occurredAt: string;
   authority: KaiMomentAuthority;
 }): KaiKlokMoment {
-  const epochMs = Date.parse(input.occurredAt);
-  if (!Number.isFinite(epochMs) || new Date(epochMs).toISOString() !== input.occurredAt) {
-    throw new Error("wilds_kai_moment_time_invalid");
-  }
-  return momentFromMicroPulses(microPulsesFromEpochMs(epochMs), input.authority);
+  return momentFromMicroPulses(BigInt(kaiUPulseFromISOString(input.occurredAt)), input.authority);
 }

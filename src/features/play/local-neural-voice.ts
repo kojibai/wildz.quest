@@ -30,7 +30,9 @@ function ensureWorker() {
       type: "module"
     });
   } catch { return null; }
+  const instance = worker;
   worker.addEventListener("message", (event: MessageEvent<WorkerReply>) => {
+    if (worker !== instance) return;
     if (event.data.type === "ready") {
       ready = true;
       backend = event.data.backend ?? "wasm";
@@ -58,6 +60,7 @@ function ensureWorker() {
     } else request.reject();
   });
   worker.addEventListener("error", () => {
+    if (worker !== instance) return;
     ready = false;
     preparing = false;
     for (const request of pending.values()) {
@@ -107,15 +110,25 @@ export function renderLocalNeuralVoice(
   const id = ++requestId;
   const delivery = wildzNeuralVoiceDelivery(profile, temperament);
   return new Promise<RenderedVoice>((resolve, reject) => {
+    const interrupt = () => {
+      // Busy WASM cannot process a cancel message until inference finishes.
+      // Only retire this worker when no other request still needs it.
+      if (worker === localWorker && !pending.size) {
+        ready = false;
+        preparing = false;
+        worker = null;
+        localWorker.terminate();
+      } else localWorker.postMessage({ type: "cancel", id });
+    };
     const cancel=()=>{
       const request=pending.get(id);if(!request)return;
       pending.delete(id);window.clearTimeout(request.timeout);request.cleanup();
-      localWorker.postMessage({type:"cancel",id});reject(new Error("wildz_local_neural_voice_canceled"));
+      interrupt();reject(new Error("wildz_local_neural_voice_canceled"));
     };
     const timeout = window.setTimeout(() => {
       signal?.removeEventListener("abort",cancel);
       pending.delete(id);
-      localWorker.postMessage({type:"cancel",id});
+      interrupt();
       reject(new Error("wildz_local_neural_voice_timeout"));
     }, 15_000);
     pending.set(id, { resolve, reject: () => reject(new Error("wildz_local_neural_voice_failed")), timeout, cleanup:()=>signal?.removeEventListener("abort",cancel) });

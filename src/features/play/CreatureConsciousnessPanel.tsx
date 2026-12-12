@@ -107,6 +107,7 @@ export function CreatureConsciousnessPanel({
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [quickVoice, setQuickVoice] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [ephemeralTurn, setEphemeralTurn] = useState<CreatureObserverMemoryTurn | null>(null);
   const [streamingExchange, setStreamingExchange] = useState<{ user: string; reply: string } | null>(null);
@@ -140,6 +141,7 @@ export function CreatureConsciousnessPanel({
 
   useEffect(() => {
     setDraft("");
+    setLoading(false);
     setJournalRecollection(null);
     setError("");
     setEphemeralTurn(null);
@@ -157,23 +159,13 @@ export function CreatureConsciousnessPanel({
   };
 
   const prepareSpokenReply = () => {
-    if (voiceEnabled && !disabled) prepareLocalNeuralVoice();
+    if (voiceEnabled && !quickVoice && !disabled) prepareLocalNeuralVoice();
   };
 
   const completeFromLocalProofTwin = async (message: string, run: number, voiceStream: ReturnType<typeof beginCreatureVoiceStream> | null) => {
     const reply = proofGroundedCreatureReply(brain, message, kaiMoment.uPulse);
-    // The full deterministic answer is already known. Start local acoustic
-    // rendering immediately while the same words reveal progressively in UI.
+    if (!mounted.current || run !== voiceRun.current) return;
     voiceStream?.pushText(reply);
-    const chunks = reply.match(/\S+\s*/g) ?? [reply];
-    let streamed = "";
-    for (let index = 0; index < chunks.length; index += 3) {
-      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-      if (!mounted.current || run !== voiceRun.current) throw new Error("creature_observer_cancelled");
-      const delta = chunks.slice(index, index + 3).join("");
-      streamed += delta;
-      setStreamingExchange((current) => current ? { ...current, reply: streamed } : current);
-    }
     const latestProofTime = Math.max(Date.parse(asset.proof.sealedAt), Date.parse(asset.manifest.capturedAt));
     const turn = createObservedCreatureTurn({
       brain,
@@ -209,8 +201,9 @@ export function CreatureConsciousnessPanel({
       ? beginCreatureVoiceStream(asset.id, brain.performance.neuralInterface, {
           uPulse: kaiMoment.uPulse,
           birthMomentMs: Date.parse(asset.manifest.capturedAt),
-          phrases: phrases.current ??= createVoicePhraseCache(),
-          performance: creatureVoiceExpression(brain, creatureJourney(asset)),
+          quickVoice,
+          phrases: quickVoice ? undefined : phrases.current ??= createVoicePhraseCache(),
+          performance: creatureVoiceExpression(brain, creatureJourney(asset), normalized),
           temperament: brain.memory.innateSelf.temperament
         }, controller.signal, () => {
           if (mounted.current && run === voiceRun.current) finishSpeaking();
@@ -218,6 +211,7 @@ export function CreatureConsciousnessPanel({
           if (mounted.current && run === voiceRun.current) onSpeakingChange?.(true);
         })
       : null;
+    let committed = false;
     try {
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         await completeFromLocalProofTwin(normalized, run, voiceStream);
@@ -245,8 +239,8 @@ export function CreatureConsciousnessPanel({
         throw new Error(failure?.error || "creature_observer_unavailable");
       }
       let result: ObserverResponse | null = null;
-      let committed = false;
       for await (const event of observerEvents(response)) {
+        if (!mounted.current || run !== voiceRun.current || committed) continue;
         if (event.type === "reply_delta" && event.delta) {
           setStreamingExchange((current) => current ? { ...current, reply: current.reply + event.delta } : current);
           voiceStream?.pushText(event.delta);
@@ -286,6 +280,8 @@ export function CreatureConsciousnessPanel({
       });
       else finishSpeaking();
     } catch (cause) {
+      // A late transport error after reply_done cannot mint another local turn.
+      if (committed || !mounted.current || run !== voiceRun.current) return;
       const code = cause instanceof Error ? cause.message : "creature_observer_unavailable";
       const proofTwinCanRecover = code === "creature_observer_unavailable"
         || code === "creature_observer_intelligence_unavailable"
@@ -310,7 +306,7 @@ export function CreatureConsciousnessPanel({
         setError(observerError(code));
       }
     } finally {
-      if (mounted.current) setLoading(false);
+      if (mounted.current && run === voiceRun.current) setLoading(false);
     }
   };
 
@@ -333,7 +329,6 @@ export function CreatureConsciousnessPanel({
             setVoiceEnabled(next);
             if (!next) phrases.current = null;
             if (!next) {
-              voiceRun.current += 1;
               voicePlayback.current?.abort();
               cancelCreatureVoice();
               emitCreatureMouthMotion(asset.id, 0);
@@ -344,6 +339,10 @@ export function CreatureConsciousnessPanel({
         >{voiceEnabled ? "Voice on" : "Voice off"}</button>
       </header>
 
+      {voiceEnabled && <label className="wilds-creature-quick-voice">
+        <input type="checkbox" checked={quickVoice} onChange={event => setQuickVoice(event.currentTarget.checked)} />
+        <span>Quick voice <small>Faster replies with a simpler sound</small></span>
+      </label>}
       {journalRecollection ? <aside className="wilds-creature-journal" aria-label="Explorer journal recollection" aria-live="polite"><strong>Shared journey</strong><p>{journalRecollection}</p><small>Explorer notes carried in your Identity Seal; separate from verified creature memory.</small></aside> : null}
 
       <div className="wilds-creature-transcript" aria-live="polite">
