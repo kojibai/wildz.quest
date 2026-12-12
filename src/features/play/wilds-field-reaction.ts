@@ -9,6 +9,7 @@ import { wildsTrailDirection } from "./wilds-journey-discovery";
 type Point = Readonly<{x:number;z:number}>;
 type Tone = "wonder" | "soft" | "alert" | "joy";
 export type FieldReaction = {
+  offerLight?:boolean;
   route?: { label:string; x:number; z:number; companionSite:string };
   key: string; text: string; tone: Tone; target?: Point; named: boolean;
 };
@@ -41,6 +42,7 @@ const trail: Record<WildsDiscoverySiteFamily, string> = {
 };
 
 const revisit = {
+  camp: ["I remember our fire here. The sparks went so high.", "This was our little patch of warmth."],
   met: ["This is where we met. I remember you.", "Right here. Our very first hello."],
   built: ["We built something together here.", "I remember helping you build here."],
   discovered: ["Remember finding this place together?", "I know this spot. We found it together."],
@@ -63,13 +65,19 @@ export type FieldObservation = {
   home?: Point;
   animal?: Point & {species?: WildsAnimalSpecies};
   returning: boolean;
+  fire?:Point;
+  torch?:boolean;
+  canIlluminate?:boolean;
+  packFriend?:{name:string;count:number};
+  meetDistance?:number;
+  element?:string;
 };
 
 export function createFieldAttention() {
   return {
     spoken: new Map<string,number>(), next: 0, lastName: -Infinity, last: "",
     restX:0, restZ:0, restedAt:0, traveled:false, restingTogether:false, suggestedSite:"",
-    previous: null as Pick<FieldObservation,"companion"|"weather"|"travel"|"injuries"|"stage"|"fatigue"> | null,
+    previous: null as Pick<FieldObservation,"meetDistance"|"torch"|"companion"|"weather"|"travel"|"injuries"|"stage"|"fatigue"> | null,
     metAt: -1, greeted: false, lastMemory: "", started: false, lines: 0
   };
 }
@@ -98,7 +106,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   const latest = o.shared.at(-1);
   const fresh = latest && latest.id !== state.lastMemory;
   state.lastMemory = latest?.id ?? "";
-  state.previous = { companion:o.companion, weather:o.weather, travel:o.travel, injuries:o.injuries, stage:o.stage, fatigue:o.fatigue };
+  state.previous = { meetDistance:o.meetDistance,torch:o.torch,companion:o.companion, weather:o.weather, travel:o.travel, injuries:o.injuries, stage:o.stage, fatigue:o.fatigue };
   const pick = (a:string,b:string) => o.quiet || (o.seed + state.lines) % 2 === 0 ? a : b;
   function say(key:string, words:string, tone:Tone, target?:Point, personal=false, urgent=false): FieldReaction | null {
     if (now < state.next - (urgent ? 15000 : 0) || now - (state.spoken.get(key) ?? -Infinity) < 240000 || words === state.last) return null;
@@ -136,6 +144,10 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
       if (line) { state.suggestedSite = ""; return line; }
     } else if (!o.tracking && !fresh) state.suggestedSite = "";
   }
+  if (o.meetDistance!==undefined && o.meetDistance<=5 && (before?.meetDistance??0)>5) {
+    const hello=say("rendezvous",o.quiet?"There they are. Shall we say hello?":"We caught up! Look who’s here!","joy",undefined,false,true);
+    if(hello) return hello;
+  }
   if (o.signal && distance(o.player,o.signal.point) <= 28) {
     const line = say("signal:"+o.signal.key, friend?.healing && friend.losses ? "Movement. Can we watch from here this time?" : o.signal.medium === "water" ? "Something stirred in the water." :
       o.signal.medium === "air" ? "Look up. I caught a little movement!" : "Shh. Something's moving over there.", "alert", o.signal.point, false, true);
@@ -152,16 +164,36 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     if (line) return line;
   }
   if (now < state.next || (!fresh && now-state.metAt < 1200)) return null;
+  if(o.fire && o.travel==="ground" && distance(o.fire,o.player)<4) {
+    const familiar=o.packFriend;
+    const words=friend?.healing || friend?.tired ? "Could we rest here? The warmth helps." :
+      o.weather==="snow" ? "Watch the snow disappear over our fire." :
+      o.weather==="storm" || o.weather==="rain" ? "Hear that hiss? Rain on the coals." :
+      familiar && familiar.count>1 ? pick("I saved a warm spot for "+familiar.name+".",familiar.name+" and I know this little ritual.") :
+      familiar ? "Come sit by me, "+familiar.name+"!" :
+      o.element==="Ember" ? "That little flame moves just like me!" :
+      pick("If I sit right here, we both get warm.","One spark, two sparks… there goes another!");
+    const warm=say("campfire",words,friend?.curious && !friend.healing?"wonder":"soft",o.fire);
+    if(warm) return warm;
+  }
+  if(o.canIlluminate && !o.fire && !o.torch && o.travel==="ground") {
+    const offer=say("offer-light",pick("It’s dark. Want a little light?","I can light the way. Shall I?"),"soft");
+    if(offer) return {...offer,offerLight:true};
+  }
+  if(o.torch && !before?.torch) {
+    const line=say("torch",pick("We’re taking a little bit of camp with us.","Look at our shadows walking together!"),"wonder");
+    if(line) return line;
+  }
   if (o.injuries || friend?.healing || o.fatigue >= 70) {
     const line = say("rest", o.injuries || friend?.healing ? "I'm a little sore. Can we rest?" : "My legs feel heavy. Let's take a breath.", "soft", undefined, true);
     if (line) return line;
   }
   if (fresh && latest && distance(o.player,latest.position) < 10) {
-    const words = {built:"We made that together!",discovered:"We found it!",home:"I like resting here with you.",harvest:"Good teamwork!",met:"Hello. Can I come with you?"};
+    const words = {camp:"Our fire caught!",built:"We made that together!",discovered:"We found it!",home:"I like resting here with you.",harvest:"Good teamwork!",met:"Hello. Can I come with you?"};
     return say("place:"+latest.id,words[latest.kind],"joy",latest.position,true);
   }
   for (const memory of o.shared) {
-    if (distance(o.player,memory.position)>7) continue;
+    if (distance(o.player,memory.position)>7 || (memory.kind==="camp" && o.fire)) continue;
     const line = say("place:"+memory.id, pick(revisit[memory.kind][0],revisit[memory.kind][1]),"soft",memory.position,memory.kind==="met");
     if (line) return line;
   }
@@ -182,7 +214,10 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   }
   if (o.weather !== "dry") {
     const words = {storm:"The wind's picking up. Stay close.",rain:"Listen to the rain. All those tiny taps.",snow:"Snow! Catch one before it melts.",shelter:"Hear the rain on the roof?"};
-    const line = say(o.weather, words[o.weather], o.weather==="storm"?"alert":"soft");
+    const feeling=o.weather==="storm" && (o.quiet || friend?.healing) ? "That rumble… can I walk on your side?" :
+      o.weather==="rain" && friend?.curious ? "The raindrops are racing. See them?" :
+      o.weather==="snow" && o.element==="Ember" ? "Stay near me. I can keep us warm." : words[o.weather];
+    const line = say(o.weather, feeling, o.weather==="storm"?"alert":"soft");
     if (line) return line;
   }
   if (o.travel !== "ground" && before?.travel !== o.travel)

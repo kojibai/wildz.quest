@@ -66,13 +66,17 @@ export function createVoicePhraseCache() {
   };
 }
 
-export function trimNeuralPadding(samples: Float32Array<ArrayBuffer>, hz: number) {
+export function trimNeuralPadding(samples: Float32Array<ArrayBuffer>, hz: number, phrase?: string) {
   let start = 0, end = samples.length;
   while (start < end && Math.abs(samples[start]!) < .001) start++;
   if (start === end) throw new Error("wildz_silent_voice_phrase");
   while (end > start && Math.abs(samples[end - 1]!) < .001) end--;
   // Leave attack and breath tails intact, including soft consonants.
-  return samples.subarray(Math.max(0, start - Math.round(hz * .045)), end + Math.round(hz * .105));
+  // At a join both buffers contribute padding. Retain a little more
+  // space after a sentence than between clauses, without retiming speech.
+  const attack = phrase === undefined ? .045 : .025;
+  const release = phrase === undefined ? .105 : /[.!?…]["’”)]*$/.test(phrase) ? .065 : .035;
+  return samples.subarray(Math.max(0, start - Math.round(hz * attack)), end + Math.round(hz * release));
 }
 type PerformanceEnrichment = Readonly<{ durationScale: number; energy: readonly number[] }>;
 
@@ -96,7 +100,11 @@ function proofSpeechUnits(text: string, rate: number) {
       continue;
     }
     if (/[.,!?;:]/.test(token)) {
-      units.push({ kind: "pause", key: token, duration: (/[.!?]/.test(token) ? .19 : .1) / rate });
+      // Punctuation clusters ("...", "?!") are one breath.
+      const duration = (/[.!?]/.test(token) ? .12 : .074) / rate;
+      const prior = units.at(-1);
+      if (prior?.kind === "pause") units.pop();
+      units.push({ kind: "pause", key: token, duration: Math.max(duration, prior?.kind === "pause" ? prior.duration : 0) });
       continue;
     }
     const vowel = token.match(/[aeiouy]/)?.[0];
@@ -249,6 +257,20 @@ function conditionNeuralVoice(
 export function nextNeuralPhraseEnd(text: string, cursor: number, final: boolean) {
   const remaining = text.slice(cursor);
   if (!remaining) return cursor;
+  // A short reply already in hand can be performed as one utterance.
+  // Never wait for another token to fill a batch. Keep partial replies
+  // and long openings on the low-latency first-clause path below.
+  const ready = remaining.slice(0, 64);
+  const sentences = ready.matchAll(/[.!?]+["’”)]*(?=\s|$)/g);
+  let complete = 0, last = 0;
+  for (const match of sentences) {
+    const end = match.index + match[0].length;
+    if (end === ready.length && remaining.length > end && !/\s/.test(remaining[end]!)) break;
+    if (ready.slice(last, end).trim().length < 2) continue;
+    last = end;
+    complete++;
+  }
+  if (complete >= 2) return cursor + last;
   const first = cursor === 0;
   const ceiling = first ? 22 : 64;
   const minimumClause = first ? 9 : 18;
@@ -258,7 +280,8 @@ export function nextNeuralPhraseEnd(text: string, cursor: number, final: boolean
   const punctuation = /[,.!?;:](?:\s|$)/g;
   for (const match of bounded.matchAll(punctuation)) {
     const end = (match.index ?? 0) + match[0].length;
-    if (end >= minimumClause && (end < bounded.length || remaining.length <= ceiling || /\s/.test(remaining[ceiling] ?? ""))) {
+    const sentence = /[.!?]/.test(match[0]) && bounded.slice(0,end).trim().length >= 4;
+    if ((sentence || end >= minimumClause) && (end < bounded.length || remaining.length <= ceiling || /\s/.test(remaining[ceiling] ?? ""))) {
       return cursor + end;
     }
   }
@@ -536,17 +559,25 @@ export function beginCreatureVoiceStream(
   let neuralTextCursor = 0;
   let neuralChain = Promise.resolve();
 
+  // One worker, two outstanding phrases at most. Let the worker start
+  // the next phrase while the main thread conditions the previous one.
+  // Playback stays ordered even when the second phrase is a cache hit.
+  let inFlight = 0;
   const queueNeuralPhrase = (phrase: string) => {
-    pendingDecodes += 1;
+    pendingDecodes++;
+    inFlight++;
+    const render = () => renderLocalNeuralVoice(phrase, neural, inference.signal, speakingMoment.temperament);
+    const audio = (speakingMoment.phrases
+      ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, inference.signal, render)
+      : render()).catch(() => null);
     neuralChain = neuralChain.then(async () => {
       if (settled || signal.aborted) return;
       const graph = await ensureGraph();
       try {
-        const render = () => renderLocalNeuralVoice(phrase, neural, inference.signal, speakingMoment.temperament);
-        const rendered = await (speakingMoment.phrases
-          ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, inference.signal, render) : render());
-        if(settled||signal.aborted)return;
-        const raw = trimNeuralPadding(rendered.samples, rendered.sampleRate);
+        const rendered = await audio;
+        if (settled || signal.aborted) return;
+        if (!rendered) throw new Error("creature_voice_unavailable");
+        const raw = trimNeuralPadding(rendered.samples, rendered.sampleRate, phrase);
         const buffer = graph.context.createBuffer(1, raw.length, rendered.sampleRate);
         // Condition the playback copy only. Replayed words get fresh Kai
         // breath and current emotional delivery without mutating the cache.
@@ -561,20 +592,22 @@ export function beginCreatureVoiceStream(
         const buffer = synthesizeProofVoice(graph.context, phrase, neural, speakingMoment, performanceEnrichment);
         scheduleBuffer(buffer, phrase, graph, "receiz-proof-source-filter");
       }
-    }).catch(() => settle(false)).finally(() => {
-      pendingDecodes -= 1;
+    }).catch(() => abort()).finally(() => {
+      inFlight--;
+      pendingDecodes--;
+      queueAvailableNeuralPhrases(finishing);
       maybeFinish();
     });
   };
 
   const queueAvailableNeuralPhrases = (final: boolean) => {
-    for (;;) {
+    while (!settled && !signal.aborted && inFlight < 2) {
       const end = nextNeuralPhraseEnd(accumulatedText, neuralTextCursor, final);
       if (end <= neuralTextCursor) break;
       const phrase = accumulatedText.slice(neuralTextCursor, end).trim();
       neuralTextCursor = end;
       if (phrase) queueNeuralPhrase(phrase);
-      if (!final) break;
+
     }
   };
 

@@ -1,8 +1,8 @@
 import {WildzCommandInsight} from "./WildzCommandInsight";
 import {trailStatus,type CampAction,type CampKit,type TrailConditions} from "./wilds-trail-light";
 
-export function WildsCampControls({kit,conditions,act,notice}:{
-  kit:CampKit; conditions:TrailConditions; act:(action:CampAction)=>void; notice:string;
+export function WildsCampControls({kit,conditions,act,notice,track}:{
+  track?:()=>void; kit:CampKit; conditions:TrailConditions; act:(action:CampAction)=>void; notice:string;
 }) {
   const {near,fire,dry,torch,flashlight}=trailStatus(kit,conditions);
   const ready=dry && conditions.handsFree;
@@ -15,6 +15,7 @@ export function WildsCampControls({kit,conditions,act,notice}:{
   return <WildzCommandInsight label="Trail lights" value={title} detail={help}>
     {!fire && <button type="button" disabled={!ready} onClick={()=>act(kit.kindling?"build":"gather")}>
       {kit.kindling?"Build bonfire":"Gather kindling"}</button>}
+    {fire && !near && track && <button type="button" onClick={track}>Find bonfire</button>}
     {near && !torch && <button type="button" disabled={!ready} onClick={()=>act("light")}>Light a stick</button>}
     {near && <button type="button" onClick={()=>act("douse")}>Put out bonfire</button>}
     {torch || flashlight ? <button type="button" onClick={()=>act("stow")}>{torch?"Put out torch":"Stow flashlight"}</button>

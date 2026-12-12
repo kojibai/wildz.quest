@@ -200,7 +200,7 @@ export function publicCardNeedsClientVerification(
 export async function requireGloballyAvailablePublicWildsCard(
   asset: PortableCardAsset,
   fetcher: typeof fetch = globalThis.fetch,
-  options: PublicWildsCardRegistrationOptions = {}
+  options: PublicWildsCardRegistrationOptions & { readOnly?: boolean } = {}
 ) {
   const readPublicRevision = async () => {
     options.signal?.throwIfAborted();
@@ -217,6 +217,7 @@ export async function requireGloballyAvailablePublicWildsCard(
   // A card already live at this exact revision needs no publication credentials or upload.
   const existing = await waitForPublicCardRegistration(readPublicRevision(), options.signal);
   if (existing) return existing;
+  if (options.readOnly) throw new Error("wildz_card_identity_seal_required");
   // An old upload acknowledgment cannot override the anonymous read we just
   // performed. Otherwise every profile retry reuses that cached acknowledgment
   // and never republishes a revision that is missing from the public projection.

@@ -20,3 +20,10 @@ test('the latest owner uses exact uPulse even within one displayed Kai pulse and
  assert.equal(latestWildzOwnershipClaims([next,first]).heads.get(id)?.ownerReceizId,'second.receiz.id');
  assert.equal(latestWildzOwnershipClaims([first,next]).heads.get(id)?.ownerReceizId,'second.receiz.id');
 });
+
+test('badge math agrees with the chart on duplicate endpoints and invalid USD rows',()=>{
+ const points=['2','1','2','1','01','0'].map((kaiUPulse,i)=>({kaiUPulse,phiMicro:String(i+1),usdCents:i===5?null:String(i+1)}));
+ assert.equal(wildzMarketValueChange(points,'usd'),'-2500');
+ assert.equal(wildzMarketValueChange(points,'phi'),'-5000');
+ assert.equal(wildzMarketValueChange(points.slice(4),'usd'),null);
+});

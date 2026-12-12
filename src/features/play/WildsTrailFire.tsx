@@ -4,6 +4,7 @@ import { useFrame } from "@react-three/fiber";
 import { useContext, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { FlashlightLens } from "./WildsLantern";
 import { useWildsReadability } from "./WildsReadabilityContext";
 import type { TrailLight, Bonfire } from "./wilds-trail-light";
@@ -56,12 +57,14 @@ function Flame({small=false}:{small?:boolean}) {
   useEffect(()=>()=>shape.dispose(),[shape]);
   const {motionScale}=useWildsReadability();
   const size=small?.31:1, power=small?3.6:9;
-  useFrame(({clock})=>{
+  useFrame(({clock,scene})=>{
     if(!motionScale || !mesh.current || !light.current) return;
     const t=clock.elapsedTime+(small?3:0);
     const swell=.072*Math.sin(7*t)+.043*Math.sin(15*t);
     mesh.current.scale.y=size*(1+swell);
-    mesh.current.rotation.z=.065*Math.sin(t*5);
+    const weather=small?undefined:wildsFieldForScene(scene)?.weather;
+    mesh.current.rotation.x=THREE.MathUtils.clamp((weather?.windZ??0)*.22,-.32,.32);
+    mesh.current.rotation.z=.065*Math.sin(t*5)-THREE.MathUtils.clamp((weather?.windX??0)*.22,-.32,.32);
     mesh.current.rotation.y=t*.82;
     light.current.intensity=power*(1+swell*.65);
   });

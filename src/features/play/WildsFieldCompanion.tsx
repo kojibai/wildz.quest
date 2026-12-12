@@ -7,6 +7,9 @@ import * as THREE from "three";
 import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import { beginCreatureVoiceStream, creatureVoiceBusy } from "./creature-voice-playback";
 import { creatureVoiceSignature } from "./creature-voice-signature";
+import { useWildsReadability } from "./WildsReadabilityContext";
+import { creatureForm } from "./creature-catalog";
+import type { TrailLight } from "./wilds-trail-light";
 import type { TrailCharacter } from "./companion-presence";
 import { projectWildsDiscoveryAccess } from "./wilds-discovery-story";
 import type { PlayState } from "./game-state";
@@ -26,13 +29,15 @@ import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import styles from "./WildsFieldCompanion.module.css";
 
 export type FieldInput = {
+  fire?:TrailLight["fire"]; hand?:TrailLight["hand"]; activeLight?:boolean;
+  packFriend?:FieldObservation["packFriend"]; meetDistance?:number; illuminate?:()=>void;
   track?: (destination: NonNullable<FieldReaction["route"]>) => void;
   owner: string; enabled: boolean; firstName: string; volume: number; voiceContext: () => AudioContext | null;
   memories: FieldObservation["shared"]; capabilities: FieldObservation["capabilities"]; home?: FieldObservation["home"];
 };
 export const FieldContext = createContext<FieldInput | undefined>(undefined);
 export type FieldExpression = {
-  mouth: number; start: number; end: number; tone?: FieldReaction["tone"]; target?: FieldReaction["target"];
+  settle?:number; mouth: number; start: number; end: number; tone?: FieldReaction["tone"]; target?: FieldReaction["target"];
 };
 
 // The actor, its private speech and directional attention all read this one
@@ -45,6 +50,14 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
   cover?: WildsObstacleIndex; uPulse:number; blocked:boolean; label:string; accent:string; hideLabel:boolean;
 }) {
   const field = useContext(FieldContext);
+  const {darkness}=useWildsReadability();
+  const closeFire=field?.fire && Math.abs(field.fire.y-terrainY)<1.5 &&
+    Math.hypot(field.fire.x-state.player.x,field.fire.z-state.player.z)<4 ? field.fire : undefined;
+  const offerLight=activeLightOffer();
+  function activeLightOffer(){
+    return darkness>.46 && !field?.hand && !field?.activeLight && !closeFire &&
+      travel==="ground" && !blocked && field?.enabled ? field.illuminate : undefined;
+  }
   const [line,setLine] = useState<FieldReaction|null>(null);
   const memory = useMemo(createFieldAttention, [field?.owner, asset?.id]);
   const admitted = !!condition;
@@ -82,7 +95,12 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     };
   }, [active,motion]);
   useEffect(() => { voice.current?.abort(); }, [volume]);
-  useFrame(({scene}) => {
+  useFrame(({scene},delta) => {
+    const settle=active && closeFire && travel==="ground" ? 1 : 0;
+    if(settle || motion.settle) {
+      motion.settle=THREE.MathUtils.damp(motion.settle??0,settle,settle?1.8:6,Math.min(delta,.1));
+      if(!settle && motion.settle<.001) motion.settle=0;
+    }
     if (!active || !field || !asset || !condition || !speaker || document.hidden) return;
     const now = performance.now();
     if (now < next.current) return;
@@ -90,7 +108,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     const group = actor.current;
     const close = group?.visible && group.position.lengthSq() < 81;
     if (line) {
-      if (!close || now >= motion.end || motion.end <= 0) {
+      if (!close || (line.offerLight && !offerLight) || (line.key==="campfire" && !closeFire) || now >= motion.end || motion.end <= 0) {
         voice.current?.abort();
         motion.end = motion.mouth = 0;
         motion.target = undefined;
@@ -115,6 +133,8 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       fatigue:condition.fatigue, injuries:character?.injuries ?? condition.injuries.length, stage:asset.manifest.stage,
       weather: roof ? "shelter" : weather.storm ? "storm" : weather.precipitation < .22 ? "dry" : weather.snow ? "snow" : "rain",
       signal:hint ? {key:hint.medium,medium:hint.medium,point:hint.point} : undefined,
+      fire:closeFire,torch:field.hand==="torch",canIlluminate:!!offerLight,
+      packFriend:field.packFriend,meetDistance:field.meetDistance,element:creatureForm(asset.manifest.formId)?.element,
       travel, animal, home:field.home, shared, returning:shared.length>0,
       nearby:nearbyWildsEcologySites(world?.ecologySites,player).map(item=>item.site),
       trails:trails(player,32), visited:known, capabilities:field.capabilities
@@ -171,7 +191,16 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       return [center, wide ? 153 : Math.max(narrow ? 237 : size.width < 641 ? 254 : 106,y)];
     }}>
     <div ref={anchor} style={{"--accent": accent} as CSSProperties} className={styles.balloon} role="status" data-tone={line.tone}>
-      <strong>{label}{offer && <button type="button" className={styles.track}
+      <strong>{label}{line.offerLight && offerLight && <button type="button" className={styles.track}
+        aria-label={`Use Living Light with ${label}`} onPointerDown={event=>event.stopPropagation()}
+        onClick={event=>{
+          event.stopPropagation();
+          if(!active || performance.now()>=motion.end) return;
+          motion.end=motion.mouth=0;
+          voice.current?.abort();
+          setLine(null);
+          offerLight();
+        }}>Light up</button>}{offer && <button type="button" className={styles.track}
         aria-label={`Track ${route.label} with ${label}`}
         onPointerDown={event=>event.stopPropagation()}
         onClick={event=>{

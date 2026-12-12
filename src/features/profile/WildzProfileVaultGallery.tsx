@@ -8,7 +8,7 @@ import type { WildzMarketOwnedCard } from "@/lib/receiz/wildz-market-collection"
 import type { WildzMarketServiceV128 } from "../market/wildz-market-service-v128";
 import { CardValue } from "../market/WildzMarketCardValue";
 import { createWildzMarketValueBrowserPortV129 } from "../market/wildz-market-value-browser-v129";
-import { wildzMarketValueChange, type WildzMarketValueRead } from "../market/wildz-market-value";
+import { wildzMarketValueBadge, type WildzMarketValueRead } from "../market/wildz-market-value";
 import { DeferredProfileCardPreview } from "./DeferredProfileCardPreview";
 import { WildzProfileMarketCard } from "./WildzProfileMarketCard";
 import type { PublicWildzCard } from "./public-profile";
@@ -20,11 +20,8 @@ import { calculateWildzMarketLocalSummaryV129 } from "../market/wildz-market-val
 import { receizKaiNow } from "@receiz/sdk";
 
 type DisplayValue = Pick<WildzMarketOwnedCard, "value" | "valueUnavailable"> & { digest: string };
-const summary = (digest: string, result: WildzMarketValueRead): DisplayValue => ({ digest, ...(result.status === "ready" ? { value: {
-  proofValuePhiMicro: result.value.proofValuePhiMicro, displayUsdCents: result.value.displayUsdCents,
-  valuationKaiUPulse: result.value.valuationKaiUPulse, algorithm: result.value.algorithm,
-  changeBps: wildzMarketValueChange(result.value.samples, result.value.displayUsdCents === null ? "phi" : "usd")
-} } : { valueUnavailable: result.message }) });
+const summary = (digest: string, result: WildzMarketValueRead): DisplayValue => ({ digest, ...(result.status === "ready"
+  ? { value: wildzMarketValueBadge(result.value) } : { valueUnavailable: result.message }) });
 const exactValue = (card: Pick<PublicWildzCard, "id" | "proofDigest">, value?: WildzMarketValueRead) => value?.status === "ready" && value.value.assetId === card.id && value.value.proofDigest === card.proofDigest ? value : undefined;
 const closedValue = (): Promise<WildzMarketValueRead> => Promise.resolve({ status: "unavailable", message: "Open the profile to refresh this value." });
 

@@ -47,7 +47,7 @@ test('SDK local card calculation preserves exact discovery uPulse and determinis
  assert.equal(value.samples.length,32);assert.equal(value.samples.at(-1)!.kaiUPulse,evaluation.valuationKaiUPulse);
  assert.ok(value.replay);const replay=JSON.parse(value.replay.json);
  assert.equal(replay.schema,'wildz.local-card-value-replay.v129');assert.equal(replay.writesPerformed,0);
- assert.equal(replay.modelAlgorithm,'wildz.local-card-value.sdk129-rarity.v1');
+ assert.equal(replay.modelAlgorithm,'wildz.local-card-value.sdk129-rarity.v2');
  assert.equal(replay.sdkProofValuePhiMicro,'23964596');
  assert.equal(replay.rarityAdjustment.rarity,'trail');
  assert.equal(replay.rarityAdjustment.rarityMultiplierBps,'10000');
@@ -68,10 +68,10 @@ test('SDK local card calculation preserves exact discovery uPulse and determinis
 
 const rarityCases=[
  {rarity:'trail',formId:'mintcub-1',bps:'10000',amount:'23964596',usd:'2396'},
- {rarity:'uncommon',formId:'voltray-1',bps:'12500',amount:'29955745',usd:'2996'},
- {rarity:'rare',formId:'aerobeak-1',bps:'15000',amount:'35946894',usd:'3595'},
- {rarity:'mythic',formId:'ledgerfox-1',bps:'20000',amount:'47929192',usd:'4793'},
- {rarity:'eternal',formId:'echobeak-1',bps:'30000',amount:'71893788',usd:'7189'}
+ {rarity:'uncommon',formId:'voltray-1',bps:'70700',amount:'169429694',usd:'16943'},
+ {rarity:'rare',formId:'aerobeak-1',bps:'316200',amount:'757760526',usd:'75776'},
+ {rarity:'mythic',formId:'ledgerfox-1',bps:'3162300',amount:'7578324193',usd:'757832'},
+ {rarity:'eternal',formId:'echobeak-1',bps:'10000000',amount:'23964596000',usd:'2396460'}
 ] as const;
 function rarityCard(formId:string){
  const discovered=discoverLivingCreature({encounterId:`local-value:rarity:${formId}`,form:creatureForm(formId)!,
@@ -98,15 +98,15 @@ test('sealed rarity monotonically boosts the Wildz value and every SDK-based rep
   assert.equal(replay.rarityAdjustment.sourceReference,'manifest.rarity');
   assert.equal(replay.rarityAdjustment.rarity,expected.rarity);
   assert.equal(replay.rarityAdjustment.rarityMultiplierBps,expected.bps);
-  assert.equal(replay.modelPolicy.schema,'wildz.local-card-rarity-policy.v1');
-  assert.equal(replay.modelPolicy.version,'1');
+  assert.equal(replay.modelPolicy.schema,'wildz.local-card-rarity-policy.v2');
+  assert.equal(replay.modelPolicy.version,'2');
   assert.equal(replay.modelPolicy.authority,'wildz-display-model-only');
-  assert.deepEqual(replay.modelPolicy.multipliersBps,{trail:'10000',uncommon:'12500',rare:'15000',mythic:'20000',eternal:'30000'});
+  assert.deepEqual(replay.modelPolicy.multipliersBps,{trail:'10000',uncommon:'70700',rare:'316200',mythic:'3162300',eternal:'10000000'});
   assert.match(replay.modelPolicyChecksum,/^[0-9a-f]{64}$/);
   assert.equal(replay.modelPolicyChecksum,await digestReceizCanonicalV122(replay.modelPolicy));
   assert.equal(replay.rarityAdjustment.policyChecksum,replay.modelPolicyChecksum);
   assert.deepEqual(replay.rarityAdjustment.policy,replay.modelPolicy);
-  assert.equal(replay.modelPolicy.rounding.formula,'floor((sdkProofValuePhiMicro * rarityMultiplierBps + 5000) / 10000)');
+  assert.equal(replay.modelPolicy.rounding.formula,'floor((sdkProofValuePhiMicro * rarityMultiplierBps * growthMultiplierUnits + 50000000000000) / 100000000000000)');
   for(const sample of replay.samples){
    const sdk=computeIntrinsicUnsigned(replay.inputs.metadata,Number(BigInt(sample.kaiUPulse)/1_000_000n));
    const baseline=BigInt(Math.round(sdk.unsigned.valuePhi*1_000_000));
@@ -132,13 +132,13 @@ test('sealed rarity monotonically boosts the Wildz value and every SDK-based rep
 test('rarity uses integer half-up on SDK-rounded microPhi before USD conversion',async()=>{
  const rare=await calculate(rarityCard('aerobeak-1'),{...evaluation,valuationKaiUPulse:'14063113000000'});
  assert.equal(rare.status,'ready');if(rare.status!=='ready')return;
- // SDK 23.927515227506518 Phi -> 23927515 microPhi; 1.5x has an exact .5 remainder.
- assert.equal(rare.value.proofValuePhiMicro,'35891273');
+ // SDK 23.927515227506518 Phi -> 23927515 microPhi; 31.62× leaves a .30 remainder.
+ assert.equal(rare.value.proofValuePhiMicro,'756588024');
  const eternal=await calculate(rarityCard('echobeak-1'),{...evaluation,valuationKaiUPulse:'14063112000000'});
  assert.equal(eternal.status,'ready');if(eternal.status!=='ready')return;
- // Rounding 3x the SDK float would be 71423563; the published rounded input gives 71423562.
- assert.equal(eternal.value.proofValuePhiMicro,'71423562');
- assert.equal(eternal.value.displayUsdCents,'7142');
+ // Scale the rounded SDK amount, never the unrounded float.
+ assert.equal(eternal.value.proofValuePhiMicro,'23807854000');
+ assert.equal(eternal.value.displayUsdCents,'2380785');
 });
 
 test('a fresh identity needs no held Wallet rate to get deterministic USD from its sealed card',async()=>{
@@ -188,4 +188,39 @@ test('the complete verified object supplies deterministic artwork even if its di
  assert.equal(result.status,'unavailable');assert.ok(result.artworkSvg?.includes(card.manifest.name));assert.ok(result.artworkSvg?.includes(card.proof.digest));assert.equal(JSON.stringify(card),before);
  const altered=structuredClone(card);altered.manifest.rarity='eternal';
  assert.equal((await complete!(altered,evaluation)).artworkSvg,undefined);
+});
+
+test('golden-ratio bands keep raising the bonus after ten with smaller positive steps',async()=>{
+ const {ascensionValueUnits:bonus}=await import('../src/features/play/ascension-value');
+ assert.equal(bonus(0),0n);assert.equal(bonus(10),10000000000n);
+ assert.equal(bonus(11)-bonus(10),618033988n);
+ assert.equal(bonus(16)-bonus(15),618033988n);
+ assert.equal(bonus(17)-bonus(16),381966011n);
+ assert.equal(bonus(27)-bonus(26),236067977n);
+ let step=1000000000n;
+ for(let rank=1;rank<=16384;rank++){
+  const next=bonus(rank)-bonus(rank-1);
+  assert.ok(next>0n&&next<=step);
+  step=next;
+ }
+ assert.ok(bonus(1000000)>bonus(999999));
+ assert.ok(bonus(1000000)<110000000000n);
+});
+
+test('the capture timeline reads exact intermediate moments offline without changing the held object',async context=>{
+ context.mock.method(globalThis,'fetch',async()=>assert.fail('No network for timeline'));
+ const signal=new AbortController().signal,before=JSON.stringify(card);
+ const timeline=await localCard.createWildzMarketTimeline(card,signal);
+ assert.equal(timeline.origin,13789278183603);
+ assert.throws(()=>timeline.at(timeline.origin-1));
+ for(const at of [timeline.origin,timeline.origin+173219,14063111123456]){
+  const selected=timeline.at(at);
+  const exact=summarize(card,{valuationKaiUPulse:String(at)})!;
+  assert.equal(selected.phiMicro,exact.proofValuePhiMicro);
+  assert.equal(selected.usdCents,exact.displayUsdCents);
+  assert.equal(timeline.at(at),selected);
+ }
+ const altered=structuredClone(card);altered.manifest.rarity='eternal';
+ await assert.rejects(localCard.createWildzMarketTimeline(altered,signal),/SEAL_INVALID/);
+ assert.equal(JSON.stringify(card),before);
 });

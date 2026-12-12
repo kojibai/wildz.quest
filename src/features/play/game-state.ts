@@ -54,7 +54,7 @@ import { verifyWildsDreamTrial, type WildsDreamTrial, type WildsDreamTap } from 
 import { discoverLivingCreature, validateLivingCreatureIdentity, type LivingCreatureIdentityV3 } from "./living-taxonomy";
 import { applyBattleAction, battleGrowthAwards, battleTranscriptDigest, startWildBattle, type BattleAction, type BattleState } from "./battle-engine";
 import type { FusionInheritance } from "./card-fusion";
-import { applyGrowthEvent, buildTransformationCandidate, growthReadiness, nextGrowthRequirements, type GrowthEvent } from "./growth-engine";
+import { applyGrowthEvent, ascensionRequirements, buildTransformationCandidate, earnedGrowthIds, growthReadiness, growthReferences, nextGrowthRequirements, type GrowthEvent } from "./growth-engine";
 import {
   admitLegacyCard,
   appendLivingCardHistory,
@@ -66,6 +66,7 @@ import {
 } from "./living-card-proof";
 import { deriveAscensionGenome } from "./heartbound-genome";
 import { isLivingCardAsset, type GrowthPath, type LivingGrowthSnapshot } from "./living-card-types";
+import { fusionPlan, type FusionReview } from "./fusion-plan";
 import { createLivingChildTransaction, lineageEligibility } from "./living-lineage";
 import { worldMasteryAward, type WorldMasteryVerb } from "./world-progression";
 import { addWildsTrailResourceUnits, isWildsTrailResourceBalance, restoreWildsTrailResourceBalance, WILDS_EXPEDITION_SPARK_REWARD } from "./wilds-trail-resources";
@@ -164,7 +165,7 @@ export type WildsInput = (
   | { type: "settle-creature-care"; assetId: string; ownerReceizId: string; at: string }
   | { type: "import-card"; asset: PortableCardAsset }
   | { type: "transfer-card-out"; assetId: string }
-  | { type: "fuse-cards"; parentAId: string; parentBId: string; inheritance: FusionInheritance; fusedAt: string }
+  | { type: "fuse-cards"; parentAId: string; parentBId: string; inheritance: FusionInheritance; fusedAt: string; review?: FusionReview }
   | { type: "evolve"; assetId: string; evolvedAt: string }
   | { type: "record-growth"; assetId: string; event: GrowthEvent }
   | { type: "settle-pending-travel-growth"; limit?: number }
@@ -176,7 +177,7 @@ export type WildsInput = (
   | { type: "ascend-card"; assetId: string; at: string }
   | { type: "finish-transformation" }
   | { type: "finish-lineage-reveal" }
-  | { type: "train"; cardId?: string; at?: string }
+  | { type: "train"; assetId?: string; cardId?: string; at?: string }
   | { type: "dream-trial"; trial: WildsDreamTrial; taps: readonly WildsDreamTap[] }
   | { type: "use-field-ability"; assetId: string; abilityIndex: number; usedAt: string }
   | { type: "record-steward-work"; assetId: string }
@@ -514,7 +515,7 @@ export function createOwnerBoundInitialPlayState(ownerReceizId: string, createdA
     selectedCardId: starter.manifest.familyId,
     selectedAssetId: starter.id,
     supportAssetIds: EMPTY_WILDS_SUPPORT_ASSET_IDS,
-    livingProgress: { [starter.id]: emptyLivingGrowth(0) },
+    livingProgress: { [starter.id]: currentCreatureHistoryProjection(starter).growth },
     adventureConditions: { [starter.id]: emptyAdventureCondition(starter.id) },
     hearttreeConditions: { [starter.id]: emptyHearttreeCondition(starter.id) },
     hearttreeReceipts: [],
@@ -685,7 +686,11 @@ export function normalizeWildsSupportAssetIds(
   leaderAssetId: string
 ): WildsSupportAssetIds {
   const input = Array.isArray(values) ? values : [];
-  const admitted = new Set(inventory.map((asset) => asset.id));
+  const admitted = new Set<string>();
+  for (const asset of inventory) {
+    if(asset.id===input[0] || asset.id===input[1]) admitted.add(asset.id);
+    if(admitted.size===2) break;
+  }
   const seen = new Set<string>();
   const normalized = [0, 1].map((slot) => {
     const value = input[slot];
@@ -945,6 +950,8 @@ function restorePlayStateSource(
       livingProgress: Object.fromEntries(migratedInventory.map((asset) => {
         const originalId = originalAssetIds.get(asset.id) ?? asset.id;
         const savedProgress = saved.livingProgress?.[asset.id] ?? saved.livingProgress?.[originalId];
+        if (isLivingCardAsset(asset) && asset.manifest.history && asset.manifest.history.events.length > 1)
+          return [asset.id, currentCreatureHistoryProjection(asset).growth];
         const admitted = isLivingCardAsset(asset) ? currentRevision(asset).growth : emptyLivingGrowth(0);
         return [asset.id, savedProgress && Array.isArray(savedProgress.eventIds) ? savedProgress : admitted];
       })),
@@ -1212,6 +1219,10 @@ export function canDiscover(state: PlayState) {
 }
 
 function growthForAsset(state: PlayState, asset: PortableCardAsset) {
+  if (isLivingCardAsset(asset) && asset.manifest.history) {
+    const held = currentCreatureHistoryProjection(asset).growth;
+    if (held.eventIds.length || held.achievementIds.length || held.completedQuestIds.length || held.life) return held;
+  }
   return state.livingProgress[asset.id]
     ?? (isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset).growth : emptyLivingGrowth(state.companionProgress[asset.manifest.familyId]?.bond ?? 0));
 }
@@ -1227,16 +1238,23 @@ export function exactCompanionProgress(state: Pick<PlayState, "companionProgress
   return state.companionProgress[asset.manifest.familyId] ?? { level: 1, xp: 0, bond: 0 };
 }
 
-function appendRecordedGrowthToExactCard(state: PlayState, assetId: string, event: GrowthEvent): PlayState {
+function appendRecordedGrowthToExactCard(state: PlayState, assetId: string, event: GrowthEvent, earnedXp: number, recordedGrowth: LivingGrowthSnapshot): PlayState {
   const asset = state.inventory.find((candidate) => candidate.id === assetId);
   if (!asset || !isLivingCardAsset(asset)) return state;
   const prior = currentCreatureHistoryProjection(asset);
-  const familyProgress = state.selectedAssetId === asset.id
-    ? state.companionProgress[asset.manifest.familyId] ?? { level: prior.level, xp: prior.xp, bond: prior.bond }
-    : { level: prior.level, xp: prior.xp, bond: prior.bond };
-  const recordedGrowth = growthForAsset(state, asset);
+  // Only accepted gameplay outcomes supply XP. A sibling's cached level
+  // must never overwrite this individual's carried checkpoint.
+  const training = event.kind === "bond_moment" || event.kind === "ability_mastery" && !earnedXp;
+  const directed = training && state.selectedAssetId === asset.id ? state.companionProgress[asset.manifest.familyId] : undefined;
+  const total = prior.xp + (prior.level < 10 ? earnedXp : 0);
+  const familyProgress = directed ?? {
+    level: Math.min(10, prior.level + Math.floor(total / 100)), xp: total % 100, bond: prior.bond
+  };
   const growth = { ...recordedGrowth, bond: Math.max(recordedGrowth.bond, familyProgress.bond) };
   const condition = state.adventureConditions[asset.id] ?? prior.condition;
+  const compact = earnedXp > 0 && growth.eventIds.length > prior.growth.eventIds.length
+    && growth.bond === prior.bond + (event.path === "bond" ? event.amount : 0)
+    && (condition === prior.condition || canonicalPortableCardJson(condition) === canonicalPortableCardJson(prior.condition));
   const eventKai = event.kaiUPulse === undefined
     ? null
     : deriveKaiKlokMomentFromUPulse({ uPulse: event.kaiUPulse, authority: "local" });
@@ -1263,7 +1281,9 @@ function appendRecordedGrowthToExactCard(state: PlayState, assetId: string, even
           authority: "local"
         },
         evidence: { sourceEventIds: [event.eventId] },
-        effects: [{
+        effects: compact ? [{
+          kind: "progress", xpDelta: prior.level === 10 ? 0 : earnedXp, growthEvents: [event]
+        }] : [{
           kind: "legacy-checkpoint",
           projection: {
             ...prior,
@@ -1283,7 +1303,7 @@ function appendRecordedGrowthToExactCard(state: PlayState, assetId: string, even
     return {
       ...state,
       inventory: admitLocallySealedWildsInventory(state.inventory.map((candidate) => candidate.id === updated.id ? updated : candidate)),
-      livingProgress: { ...state.livingProgress, [updated.id]: growth },
+      livingProgress: { ...state.livingProgress, [updated.id]: currentCreatureHistoryProjection(updated).growth },
       pendingSyncAssetIds: Array.from(new Set([...state.pendingSyncAssetIds, updated.id]))
     };
   } catch {
@@ -1291,13 +1311,19 @@ function appendRecordedGrowthToExactCard(state: PlayState, assetId: string, even
   }
 }
 
-function applyRecordedGrowth(state: PlayState, asset: PortableCardAsset, event: GrowthEvent): PlayState {
-  const prior = growthForAsset(state, asset);
+function applyRecordedGrowth(state: PlayState, asset: PortableCardAsset, event: GrowthEvent, earnedXp = 0): PlayState {
+  if (!isLivingCardAsset(asset) && asset.manifest.variant.generatorVersion === 3) {
+    asset = migrateWildsInventoryCard(asset);
+  }
+  const prior = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset).growth : growthForAsset(state, asset);
+  const ids = isLivingCardAsset(asset) ? earnedGrowthIds(asset) : prior.eventIds;
+  if (ids.includes(event.eventId)) return state;
   let prepared = event;
-  if (isLivingCardAsset(asset) && event.kind) {
+  if (isLivingCardAsset(asset) && asset.manifest.stage === 3 && event.kind) {
     const quest = nextGrowthRequirements(asset, event.occurredAt).quest;
-    const matchingEvents = prior.eventIds.filter((id) => id.startsWith(`${event.kind}:`)).length + (prior.eventIds.includes(event.eventId) ? 0 : 1);
-    if (quest.eventKind === event.kind && matchingEvents >= quest.target) prepared = { ...event, questId: quest.id };
+    if (quest.eventKind === event.kind && ids.filter(id => id.startsWith(event.kind + ":")).length + 1 >= quest.target) {
+      prepared = { ...event, questId: quest.id };
+    }
   }
   let progress: LivingGrowthSnapshot;
   try {
@@ -1305,9 +1331,11 @@ function applyRecordedGrowth(state: PlayState, asset: PortableCardAsset, event: 
   } catch {
     return { ...state, lastEvent: "That growth event could not be verified." };
   }
-  if (progress === state.livingProgress[asset.id]) return state;
+  if (progress === prior) return state;
+  const tier = isLivingCardAsset(asset) && event.achievementId?.startsWith("boss_victory")
+    ? ascensionRequirements(currentRevision(asset).ascensionRank + 1).catalystTier : 2;
   const catalyst = event.achievementId?.startsWith("boss_victory")
-    ? `ascension:tier:2:${event.eventId.replace(/[^a-zA-Z0-9_-]/g, "-")}`
+    ? `ascension:tier:${tier}:${event.eventId.replace(/[^a-zA-Z0-9_-]/g, "-")}`
     : null;
   const next = {
     ...state,
@@ -1315,11 +1343,26 @@ function applyRecordedGrowth(state: PlayState, asset: PortableCardAsset, event: 
     ascensionCatalysts: catalyst ? Array.from(new Set([...state.ascensionCatalysts, catalyst])) : state.ascensionCatalysts,
     lastEvent: event.achievementId ? `${asset.manifest.name} earned ${event.achievementId.replaceAll("_", " ")}.` : `${asset.manifest.name} grew through ${event.path}.`
   };
-  return appendRecordedGrowthToExactCard(next, asset.id, prepared);
+  if (!isLivingCardAsset(asset)) return next;
+  const admitted = state.inventory.includes(asset) ? next : {
+    ...next, inventory: admitLocallySealedWildsInventory(next.inventory.map(card => card.id === asset.id ? asset : card))
+  };
+  const sealed = appendRecordedGrowthToExactCard(admitted, asset.id, prepared, earnedXp, growthReferences(progress));
+  if (sealed.inventory === admitted.inventory) return {...state, lastEvent:sealed.lastEvent};
+  if (!earnedXp) return sealed;
+  const current = sealed.inventory.find(card=>card.id===asset.id)!;
+  const progressNow = exactCompanionProgress(sealed,current);
+  const projected = sealed.selectedAssetId === asset.id
+    ? {...sealed, companionProgress:{...sealed.companionProgress,[asset.manifest.familyId]:progressNow}} : sealed;
+  return progressNow.level > exactCompanionProgress(state,asset).level
+    ? withWorldProgress(advanceLivingMission(projected,2)) : projected;
 }
 
 function applyRecordedGrowthEvents(state: PlayState, asset: PortableCardAsset, events: GrowthEvent[]) {
-  return events.reduce((next, event) => applyRecordedGrowth(next, asset, event), state);
+  return events.reduce((next, event) => {
+    const current = next === state ? asset : next.inventory.find(card => card.id === asset.id);
+    return current ? applyRecordedGrowth(next, current, event, event.amount) : next;
+  }, state);
 }
 
 function strongestGrowthPath(progress: LivingGrowthSnapshot): GrowthPath {
@@ -1517,7 +1560,7 @@ function settlePlayerRestFromBreaths(before:PlayState,next:PlayState,kaiUPulse:n
  const amount=Math.min(100,units),at=kaiUPulseToISOString(kaiUPulse),healed=healWildBattleCard(leader,amount,at,kaiUPulse),condition=next.adventureConditions[leader.id];
  marker={assetId:leader.id,settledKaiUPulse:marker.settledKaiUPulse+units*interval,bed:mode==='bed'};
  const recoveredCondition=condition?{...condition,fatigue:Math.max(0,condition.fatigue-amount)}:null;
- return {...next,playerRestRecovery:marker,inventory:healed!==leader?admitLocallySealedWildsInventory(next.inventory.map(asset=>asset.id===leader.id?healed:asset)):next.inventory,livingProgress:healed!==leader&&isLivingCardAsset(healed)?{...next.livingProgress,[leader.id]:currentRevision(healed).growth}:next.livingProgress,pendingSyncAssetIds:healed!==leader?[...new Set([...next.pendingSyncAssetIds,leader.id])]:next.pendingSyncAssetIds,adventureConditions:recoveredCondition?{...next.adventureConditions,[leader.id]:recoveredCondition}:next.adventureConditions,hearttreeConditions:recoveredCondition?{...next.hearttreeConditions,[leader.id]:adventureConditionToHearttree(recoveredCondition)}:next.hearttreeConditions};
+ return {...next,playerRestRecovery:marker,inventory:healed!==leader?admitLocallySealedWildsInventory(next.inventory.map(asset=>asset.id===leader.id?healed:asset)):next.inventory,livingProgress:healed!==leader&&isLivingCardAsset(healed)?{...next.livingProgress,[leader.id]:currentCreatureHistoryProjection(healed).growth}:next.livingProgress,pendingSyncAssetIds:healed!==leader?[...new Set([...next.pendingSyncAssetIds,leader.id])]:next.pendingSyncAssetIds,adventureConditions:recoveredCondition?{...next.adventureConditions,[leader.id]:recoveredCondition}:next.adventureConditions,hearttreeConditions:recoveredCondition?{...next.hearttreeConditions,[leader.id]:adventureConditionToHearttree(recoveredCondition)}:next.hearttreeConditions};
 }
 
 function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
@@ -1529,7 +1572,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       || state.battle || pulse === undefined || !verifyWildsDreamTrial(input.trial, input.taps, pulse)
       || pulse < (state.playerBreaths?.lastKaiUPulse ?? 0)
       || state.actionHistory?.some(entry => entry.id === input.trial.id)) return state;
-    const trained = reduceWildsInput(state, rootWildsInputInKai({type: "train", cardId: asset.manifest.familyId}, pulse));
+    const trained = reduceWildsInput(state, rootWildsInputInKai({type: "train", assetId: asset.id, cardId: asset.manifest.familyId}, pulse));
     if (trained.cardXp === state.cardXp) return trained;
     return {...trained, activeAction: "explore", lastEvent: `${asset.manifest.name} carried 40 XP home from the dream. Your body is still resting.`,
       actionHistory: appendWildsActivity(trained.actionHistory, {id: input.trial.id, kind: "activity", title: "Dream echo won",
@@ -1558,7 +1601,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const limit = input.limit === undefined ? state.pendingTravelGrowthEvents.length : Math.max(1, Math.floor(input.limit) || 1);
     return state.pendingTravelGrowthEvents.slice(0, limit).reduce<PlayState>((next, pending) => {
       const asset = next.inventory.find((candidate) => candidate.id === pending.assetId);
-      return asset ? applyRecordedGrowth(next, asset, pending.event) : next;
+      return asset ? applyRecordedGrowth(next, asset, pending.event, 1) : next;
     }, { ...state, pendingTravelGrowthEvents: state.pendingTravelGrowthEvents.slice(limit) });
   }
 
@@ -1588,7 +1631,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       return {
         ...state,
         inventory: admitLocallySealedWildsInventory(state.inventory.map((candidate) => candidate.id === observed.id ? observed : candidate)),
-        livingProgress: { ...state.livingProgress, [observed.id]: currentRevision(observed).growth },
+        livingProgress: { ...state.livingProgress, [observed.id]: currentCreatureHistoryProjection(observed).growth },
         pendingSyncAssetIds: Array.from(new Set([...state.pendingSyncAssetIds, observed.id])),
         lastEvent: `${observed.manifest.name} remembered your conversation in its portable proof brain.`
       };
@@ -1619,7 +1662,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       beans: state.beans - result.cost,
       inventory: admitLocallySealedWildsInventory(state.inventory.map((candidate) => candidate.id === result.asset.id ? result.asset : candidate)),
       livingProgress: isLivingCardAsset(result.asset)
-        ? { ...state.livingProgress, [result.asset.id]: currentRevision(result.asset).growth }
+        ? { ...state.livingProgress, [result.asset.id]: currentCreatureHistoryProjection(result.asset).growth }
         : state.livingProgress,
       pendingSyncAssetIds: Array.from(new Set([...state.pendingSyncAssetIds, result.asset.id])),
       lastEvent: input.action === "feed"
@@ -1675,7 +1718,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       ...state,
       inventory: admitLocallySealedWildsInventory(state.inventory.map((candidate) => candidate.id === result.asset.id ? result.asset : candidate)),
       livingProgress: isLivingCardAsset(result.asset)
-        ? { ...state.livingProgress, [result.asset.id]: currentRevision(result.asset).growth }
+        ? { ...state.livingProgress, [result.asset.id]: currentCreatureHistoryProjection(result.asset).growth }
         : state.livingProgress,
       pendingSyncAssetIds: Array.from(new Set([...state.pendingSyncAssetIds, result.asset.id])),
       lastEvent: `${result.asset.manifest.name} ${verb}.`
@@ -1693,7 +1736,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     if (growthForAsset(state, asset).eventIds.includes(abilityEventId)) return state;
     const current = exactCompanionProgress(state, asset);
     const xpGain = Math.max(1, Math.round(ability.power / 12));
-    const totalXp = current.xp + xpGain;
+    const totalXp = current.xp + (current.level < 10 ? xpGain : 0);
     const levelGain = Math.floor(totalXp / 100);
     const next = {
       level: Math.min(10, current.level + levelGain),
@@ -1715,9 +1758,11 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       occurredAt: input.usedAt,
       kaiUPulse: input.kaiUPulse
     });
-    return grown.lastEvent.endsWith("could not be verified.")
-      ? { ...state, lastEvent: grown.lastEvent }
-      : { ...grown, lastEvent: nextState.lastEvent };
+    if (grown.lastEvent.endsWith("could not be verified.") || (isLivingCardAsset(asset) && grown.inventory === state.inventory)) {
+      return { ...state, lastEvent: grown.lastEvent };
+    }
+    const outcome = { ...grown, lastEvent: nextState.lastEvent };
+    return next.level > current.level ? withWorldProgress(advanceLivingMission(outcome, 2)) : outcome;
   }
 
 
@@ -1829,7 +1874,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     if (input.assetId !== null) {
       const asset = state.inventory.find((candidate) => candidate.id === input.assetId);
       const otherSlot = input.slot === 0 ? 1 : 0;
-      if (!asset || !isPlayableAsset(state, asset.id) || asset.id === state.selectedAssetId || current[otherSlot] === asset.id) {
+      if (!asset || !isPlayableCardAsset(asset,state.adventureConditions) || asset.id === state.selectedAssetId || current[otherSlot] === asset.id) {
         return { ...state, lastEvent: "That companion cannot occupy this support slot." };
       }
     }
@@ -1914,7 +1959,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     let ascended;
     try {
       ascended = appendLivingCardRevision({
-        asset,
+        asset, historyKaiUPulse: input.kaiUPulse,
         revision: {
           sealedAt: input.at,
           kaiPulse: String(kai.uPulse),
@@ -1928,10 +1973,13 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
           genomeDelta: nextGenome,
           stats: { ...asset.manifest.stats },
           abilityNames: asset.manifest.abilityNames,
-          title: `${asset.manifest.name} · Ascension ${candidate.ascensionRank}`,
+          // Rank already lives in the revision. The birth name remains
+          // part of the verified identity through every transformation.
+          title: prior.title,
           childEventIds: [...prior.childEventIds]
         }
       });
+      if (!verifyAnyWildsCard(ascended).ok) throw new Error("wilds_ascension_invalid");
     } catch {
       return { ...state, lastEvent: "Ascension sealing failed. Nothing was consumed." };
     }
@@ -2020,6 +2068,17 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const parentA = state.inventory.find((asset) => asset.id === input.parentAId);
     const parentB = state.inventory.find((asset) => asset.id === input.parentBId);
     if (!parentA || !parentB || !isPlayableAsset(state, parentA.id) || !isPlayableAsset(state, parentB.id)) return state;
+    const plan = fusionPlan(state, parentA, parentB, Date.parse(input.fusedAt));
+    const review = input.review;
+    if (!plan.valid || !["balanced","parent_a","parent_b"].includes(input.inheritance)) return state;
+    if (review && (review.first !== parentA.proof.digest || review.second !== parentB.proof.digest
+      || review.beans !== plan.beans || review.a !== plan.a || review.b !== plan.b || plan.missing > 0)) {
+      return {...state, lastEvent:"Your pair or balance changed. Review the new total before continuing."};
+    }
+    // Only this explicitly reviewed attempt may exchange game resources.
+    // Keep both timers and every unit untouched until all three seals succeed.
+    const spend = review ? plan.beans : 0;
+    const sparks = state.fusionSparks + (spend && plan.spark ? 1 : 0);
     const kai = input.kaiUPulse === undefined
       ? deriveKaiKlokMoment({ occurredAt: input.fusedAt, authority: "local" })
       : deriveKaiKlokMomentFromUPulse({ uPulse: input.kaiUPulse, authority: "local" });
@@ -2030,8 +2089,8 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       sparkId: `spark:${input.fusedAt}`,
       kaiPulse: String(kai.uPulse),
       createdAt: input.fusedAt,
-      fusionSparks: state.fusionSparks,
-      recovery: state.fusionCooldowns
+      fusionSparks: sparks,
+      recovery: spend && (plan.a || plan.b) ? {} : state.fusionCooldowns
     };
     const eligibility = lineageEligibility(transactionInput);
     if (!eligibility.ok) return { ...state, lastEvent: eligibility.availableAt ? `A parent is resting until ${eligibility.availableAt}.` : "Earn a Fusion Spark and choose two eligible parents." };
@@ -2047,20 +2106,21 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       ...state,
       achievements: Array.from(new Set([...state.achievements, "first_fusion_child"])),
       discoveredCardIds: Array.from(new Set([...state.discoveredCardIds, transaction.child.manifest.familyId])),
-      fusionSparks: state.fusionSparks - transaction.sparkConsumed,
+      beans: state.beans - spend,
+      fusionSparks: sparks - transaction.sparkConsumed,
       fusionCooldowns: { ...state.fusionCooldowns, [parentA.id]: transaction.recoveryUntil, [parentB.id]: transaction.recoveryUntil },
       inventory: admitLocallySealedWildsInventory([...state.inventory.map((asset) => replacements.get(asset.id) ?? asset), transaction.child]),
       livingProgress: {
         ...state.livingProgress,
-        [transaction.parentA.id]: currentRevision(transaction.parentA).growth,
-        [transaction.parentB.id]: currentRevision(transaction.parentB).growth,
-        [transaction.child.id]: currentRevision(transaction.child).growth
+        [transaction.parentA.id]: currentCreatureHistoryProjection(transaction.parentA).growth,
+        [transaction.parentB.id]: currentCreatureHistoryProjection(transaction.parentB).growth,
+        [transaction.child.id]: currentCreatureHistoryProjection(transaction.child).growth
       },
       pendingSyncAssetIds: Array.from(new Set([...state.pendingSyncAssetIds, transaction.parentA.id, transaction.parentB.id, transaction.child.id])),
       selectedAssetId: transaction.child.id,
       selectedCardId: transaction.child.manifest.familyId,
       lineageReveal: { childId: transaction.child.id, parentIds: [parentA.id, parentB.id], eventId: transaction.eventId },
-      lastEvent: `${parentA.manifest.name} and ${parentB.manifest.name} created ${transaction.child.manifest.name}. Both parents remain usable.`
+      lastEvent: `${parentA.manifest.name} and ${parentB.manifest.name} created ${transaction.child.manifest.name}. Both parents remain usable.${spend ? ` Spent ${spend} Trail Beans.` : ""}`
     }, "lineage");
   }
 
@@ -2114,7 +2174,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
           ...resolved,
           inventory: admitLocallySealedWildsInventory(state.inventory.map((asset) => asset.id === settledCard.id ? settledCard : asset)),
           ...(isLivingCardAsset(settledCard) ? {
-            livingProgress: { ...resolved.livingProgress, [settledCard.id]: currentRevision(settledCard).growth },
+            livingProgress: { ...resolved.livingProgress, [settledCard.id]: currentCreatureHistoryProjection(settledCard).growth },
             pendingSyncAssetIds: Array.from(new Set([...resolved.pendingSyncAssetIds, settledCard.id]))
           } : {})
         };
@@ -2128,7 +2188,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const asset = state.inventory.find((candidate) => candidate.id === battle.player.id);
     if (!asset) return resolved;
     const wild = state.encounter.formId ? creatureForm(state.encounter.formId) : null;
-    const occurredAt = state.encounter.searchedAt;
+    const occurredAt = input.at ?? state.encounter.searchedAt;
     const awards = battleGrowthAwards(state.battle, battle, { boss: wild?.rarity === "mythic" || wild?.rarity === "eternal" });
     const progressed = applyRecordedGrowthEvents(resolved, asset, awards.map((award) => ({
       ...award,
@@ -2222,7 +2282,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       amount: 6,
       occurredAt: input.searchedAt,
       kaiUPulse: input.kaiUPulse
-    });
+    }, 6);
     return { ...progressed, lastEvent };
   }
 
@@ -2342,7 +2402,12 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     if (!unlocked) {
       return { ...state, lastEvent: `Keep growing together. Each new growth milestone has a ${oddsLabel(next.rarity)} chance to unlock ${next.name}.` };
     }
-    const evolved = evolvePortableCard({ previous, nextFormId: next.id, evolvedAt: input.evolvedAt, growth });
+    let evolved;
+    try {
+      evolved = evolvePortableCard({ previous, nextFormId: next.id, evolvedAt: input.evolvedAt, kaiUPulse: input.kaiUPulse, growth });
+    } catch {
+      return { ...state, lastEvent: "Evolution could not be sealed. Your progress is still here. Try again in the Vault." };
+    }
     const revision = currentRevision(evolved);
     return {
       ...state,
@@ -2590,7 +2655,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
         : kaiUPulseToISOString(input.kaiUPulse),
       kaiUPulse: input.kaiUPulse
     };
-    const alreadyRecorded = growthForAsset(state, leader).eventIds.includes(event.eventId)
+    const alreadyRecorded = (isLivingCardAsset(leader) ? earnedGrowthIds(leader) : growthForAsset(state, leader).eventIds).includes(event.eventId)
       || state.pendingTravelGrowthEvents.some((pending) => pending.assetId === leader.id && pending.event.eventId === event.eventId);
     const queued = alreadyRecorded ? moved : {
       ...moved,
@@ -2677,17 +2742,27 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   }
 
   if (input.type === "train") {
-    const targetCardId = input.cardId ?? state.selectedCardId;
-    if (!state.discoveredCardIds.includes(targetCardId)) return state;
+    // A restored bearer can precede the discovery index. An exact request
+    // must never fall through to another member of the same family.
+    const exact = input.assetId !== undefined;
+    const picked = state.inventory.find(asset => asset.id === (input.assetId ?? state.selectedAssetId));
+    const targetCardId = input.cardId ?? (exact ? picked?.manifest.familyId : undefined) ?? state.selectedCardId;
+    if (!exact && !state.discoveredCardIds.includes(targetCardId)) return state;
+    const eligible = (asset: PortableCardAsset) => asset.manifest.familyId === targetCardId
+      && isPlayableCardAsset(asset, state.adventureConditions);
+    let targetAsset = picked && eligible(picked) ? picked : undefined;
+    if (!exact && !targetAsset) {
+      for (let i = state.inventory.length - 1; i >= 0; i--) {
+        const candidate = state.inventory[i]!;
+        if (eligible(candidate)) { targetAsset = candidate; break; }
+      }
+    }
+    if (!targetAsset) return exact
+      ? { ...state, lastEvent: "This card is unavailable for training. Check your leader and its vitality." }
+      : state;
     if (state.energy < 20) {
       return { ...state, lastEvent: "Not enough energy to train. Make camp before the next session." };
     }
-    const selectedTarget = state.inventory.find((asset) => asset.id === state.selectedAssetId
-      && asset.manifest.familyId === targetCardId
-      && isPlayableAsset(state, asset.id));
-    const targetAsset = selectedTarget
-      ?? [...state.inventory].reverse().find((asset) => asset.manifest.familyId === targetCardId && isPlayableAsset(state, asset.id));
-    if (!targetAsset) return state;
     // A new discovery can still be a portable capture in this session.
     // Use the same admission as cold reopen before its first bond append.
     const currentProgress = exactCompanionProgress(state, targetAsset);
@@ -2697,12 +2772,12 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     if (cooldownUntil && Date.parse(cooldownUntil) > Date.parse(trainedAt)) {
       return { ...state, lastEvent: `${targetAsset.manifest.name} is resting after your last bond moment.` };
     }
-    const totalXp = currentProgress.xp + 40;
+    const totalXp = currentProgress.xp + (currentProgress.level < 10 ? 40 : 0);
     const leveledUp = totalXp >= 100 && currentProgress.level < 10;
     const nextProgress = {
       level: Math.min(10, currentProgress.level + (leveledUp ? 1 : 0)),
       xp: currentProgress.level >= 10 ? Math.min(99, totalXp) : totalXp % 100,
-      bond: Math.min(100, currentProgress.bond + 1)
+      bond: Math.min(1_000_000, currentProgress.bond + 1)
     };
 
     const trainee = targetAsset.manifest.variant.generatorVersion === 3

@@ -92,3 +92,13 @@ export function sanitizeWildsMessage(input: string) {
   }
   return text;
 }
+
+/** Only a currently public, available presence may supply a local meet-up
+ * waypoint. Nothing is sent, subscribed to or saved in the explorer record. */
+export function meetupDestination(player: WildsPresence | undefined, now:number) {
+  if(!player || player.practice || player.status!=="available" ||
+     !Number.isFinite(player.x) || !Number.isFinite(player.z)) return null;
+  const age=now-Date.parse(player.lastSeenAt);
+  if(!Number.isFinite(age) || age< -WILDS_PRESENCE_TTL_MS || age>=WILDS_PRESENCE_TTL_MS) return null;
+  return {label:"Meet "+player.handle,x:player.x,z:player.z,peerId:player.playerId};
+}

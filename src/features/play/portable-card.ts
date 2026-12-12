@@ -542,6 +542,7 @@ export function evolvePortableCard(input: {
   previous: PortableCardAsset;
   nextFormId: string;
   evolvedAt: string;
+  kaiUPulse?: number;
   growth?: LivingCardAsset["manifest"]["revisions"][number]["growth"];
 }): LivingCardAsset {
   const verified = verifyAnyWildsCard(input.previous);
@@ -566,9 +567,10 @@ export function evolvePortableCard(input: {
     : birthProfile ? `${next.name.replace(/[^a-z0-9]/gi, "")} ${birthProfile.name.epithet}` : displayCreatureName(next.id, next.name);
   return appendLivingCardRevision({
     asset: living,
+    historyKaiUPulse: input.kaiUPulse,
     revision: {
       sealedAt: input.evolvedAt,
-      kaiPulse: String(kai.uPulse),
+      kaiPulse: String(input.kaiUPulse ?? kai.uPulse),
       reason: { kind: "stage", label: `Earned evolution into ${next.name}` },
       stage: next.stage,
       ascensionRank: prior.ascensionRank,

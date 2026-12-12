@@ -1,5 +1,6 @@
 "use client";
 
+import {WildzCardDetail} from "./WildzCardDetail";
 import Image from 'next/image';
 import {WildzMarketGalleryPage} from './WildzMarketGalleryPage';
 import {wildzMarketGalleryRows} from './wildz-market-gallery-layout';
@@ -13,7 +14,8 @@ export {CardValue} from './WildzMarketCardValue';
 import type {WildzMarketListingViewV128} from './wildz-market-service-v128';
 import {discoverWildzMarketListings,type WildzMarketDiscovery as Discovery,type WildzMarketSort} from './wildz-market-discovery';
 import {parseWildzMarketUsdInput} from './wildz-market-presentation';
-import {formatWildsPhiExact,formatWildsUsdCents} from '../play/wallet/wilds-wallet-format';
+import {MarketAmount} from './WildzMarketAmount';
+import {formatWildsUsdCents} from '../play/wallet/wilds-wallet-format';
 import styles from './WildzMarketSheet.module.css';
 import type {WildzMarketOwnedCard} from '../../lib/receiz/wildz-market-collection';
 import {discoverWildzOwnedCards,wildzMarketRarityOptions,wildzMarketCardRarity,compareWildzMarketRarity} from './wildz-market-discovery';
@@ -41,7 +43,7 @@ function ListingCard({listing,featured,card,priority,onView,openOnTap=false,near
  return <article className={featured?styles.featuredListing:styles.resourceListing} data-listing-id={listing.listingId}>
   {card?<CardValue card={card} onChart={()=>onView(true)}/>:null}
   <div className={`${styles.listingMedia}${card?` ${styles.completeCardMedia}`:''}`}>{card?<WildzMarketCardPreview key={wildzMarketCardKey(card)} card={card} onUnavailable={()=>setUnavailable(true)} openOnTap={openOnTap} nearby={nearby} readCard={readCard} onOpen={()=>onView()} front={<MarketCardArtwork card={card} priority={priority} onUnavailable={()=>setUnavailable(true)}/>}/>:<MarketArtwork kind={listing.kind} large={featured} priority={priority}/>}</div>
-  <div className={styles.listingInfo}><div><h3>{listing.title}</h3><p>{marketHandle(listing.sellerHandle)}</p></div><strong>{formatWildsUsdCents(listing.priceUsdCents)}</strong></div>
+  <div className={styles.listingInfo}><div><h3>{listing.title}</h3><p>{marketHandle(listing.sellerHandle)}</p></div><strong><MarketAmount amount={listing.priceUsdCents} unit="usd"/></strong></div>
   <button type="button" className={featured?styles.primary:styles.rowAction} aria-label={`View listing · ${listing.title}`} onClick={()=>onView()}>{featured?<><span>View listing</span><ChevronRight size={20}/></>:<ChevronRight size={22}/>}</button>
  </article>;
 }
@@ -208,19 +210,18 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  </section>;
 }
 
-export function WildzMarketListingDetail({listing,card,ownerHandle,busy,unavailable,onBack,onReview,onManage,onChart}:{listing:WildzMarketListingViewV128;card?:WildzMarketOwnedCard;ownerHandle:string;busy:boolean;unavailable:boolean;onBack():void;onReview():void;onManage():void;onChart():void}){
+export function WildzMarketListingDetail({listing,card,onAsset,ownerHandle,busy,unavailable,onBack,onReview,onManage,onChart}:{listing:WildzMarketListingViewV128;card?:WildzMarketOwnedCard;onAsset?(asset:NonNullable<WildzMarketOwnedCard["asset"]>):void;ownerHandle:string;busy:boolean;unavailable:boolean;onBack():void;onReview():void;onManage():void;onChart():void}){
  const heading=useRef<HTMLHeadingElement>(null);
  const own=listing.sellerHandle===ownerHandle;
  useEffect(()=>{heading.current?.focus({preventScroll:true});},[listing.listingId]);
  const asset=listing.asset;
- return <section className={styles.detail} aria-label="Listing details">
-  <div className={styles.detailNav}><button type="button" className={styles.backLink} onClick={onBack}><ArrowLeft size={19}/>Back to listings</button>{card?<CardValue card={card} onChart={onChart} compact/>:null}</div>
-  <div className={styles.detailLayout}><div className={styles.detailMedia}>{card?<WildzMarketCardPreview key={wildzMarketCardKey(card)} card={card} full front={<MarketCardArtwork card={card}/>}/>:<MarketArtwork kind={listing.kind} large/>}{!card&&listing.kind!=='creature'?<p className={styles.artCaption}>Collection artwork</p>:null}</div><div className={styles.detailBody}>
-   <span className={styles.kindLabel}>{marketKind(listing.kind)}</span><h2 tabIndex={-1} ref={heading}>{listing.title}</h2><p className={styles.seller}>Listed by <strong>{marketHandle(listing.sellerHandle)}</strong></p>
+ return <WildzCardDetail onAsset={onAsset} label="Listing details" kind={marketKind(listing.kind)} title={listing.title} heading={heading} share={card ?? (asset.kind === "creature" ? {assetId: asset.assetId, ownerHandle: listing.sellerHandle} : undefined)}
+  navigation={<><button type="button" className={styles.backLink} onClick={onBack}><ArrowLeft size={19}/>Back to listings</button>{card?<CardValue card={card} onChart={onChart} compact/>:null}</>}
+  media={onRead => <>{card?<WildzMarketCardPreview key={wildzMarketCardKey(card)} card={card} full onRead={onRead} front={<MarketCardArtwork card={card}/>}/>:<MarketArtwork kind={listing.kind} large/>}{!card&&listing.kind!=='creature'?<p className={styles.artCaption}>Collection artwork</p>:null}</>}>
+   <p className={styles.seller}>Listed by <strong>{marketHandle(listing.sellerHandle)}</strong></p>
    <dl className={styles.detailFacts}><div><dt>Asset type</dt><dd>{marketKind(listing.kind)}</dd></div><div><dt>Listing status</dt><dd>{listing.status==='active'?'Active':listing.status==='reserved'?'Reserved':listing.status==='sold'?'Sold':'Closed'}</dd></div>{asset.kind==='inventory'?<><div><dt>Food items</dt><dd>{asset.foodItemIds.length}</dd></div><div><dt>Material lots</dt><dd>{asset.materialLotIds.length}</dd></div><div><dt>Resource lots</dt><dd>{asset.resourceLotIds.length}</dd></div></>:<div><dt>Quantity</dt><dd>{asset.kind==='creature'?'One creature':'One complete package'}</dd></div>}</dl>
    <details className={styles.provenance}><summary>Asset & listing references</summary><dl><div><dt>Listing ID</dt><dd>{listing.listingId}</dd></div>{asset.kind==='creature'||asset.kind==='package'?<div><dt>{asset.kind==='creature'?'Creature ID':'Package ID'}</dt><dd>{asset.kind==='creature'?asset.assetId:asset.packageId}</dd></div>:null}</dl><p>Collection artwork represents the asset category. The references above identify this exact listing.</p></details>
    <div className={styles.purchaseDock}><span>Listed price</span><strong>{formatWildsUsdCents(listing.priceUsdCents)} <small>USD</small></strong><p>Exact Phi shown before approval</p>{own?<button type="button" className={styles.primary} onClick={onManage}>Manage your listing<ArrowRight size={20}/></button>:<button type="button" className={styles.primary} disabled={busy||unavailable||!listing.canBuy||listing.status!=='active'} onClick={onReview}>{busy?'Preparing review…':'Review purchase'}<ArrowRight size={20}/></button>}{!own&&!listing.canBuy?<p className={styles.connectionNote}>Purchase connection pending. The seller needs to enable purchases for this listing.</p>:null}<p className={styles.dockNote}>Wallet payment · Card funding available</p></div>
    <details className={styles.provenance}><summary>Purchase & delivery</summary><p>Review the named buyer, seller and exact Phi amount before approving. Both players approve the terms. Payment and delivery complete in separate steps.</p><p>If your wallet is short, card checkout adds funds before purchase approval. Your activity keeps the same purchase available to resume.</p></details>
-  </div></div>
- </section>;
+ </WildzCardDetail>;
 }

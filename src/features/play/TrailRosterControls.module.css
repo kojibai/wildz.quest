@@ -1,0 +1,10 @@
+.row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;min-width:0;align-items:center}
+.row .filter,.row input,.row .button,.pager button[type="button"] {min-width:0;min-height:44px;border-radius:13px;background:#142d2b;color:#c6ebe1;border:1px solid #7cdeb638;padding:6px 9px;font:650 13px/1.25 system-ui;display:flex;justify-content:center;align-items:center;gap:6px}
+.row .filter,.row input {width:100%;font-size:16px}
+.row .button span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .button[aria-pressed="true"] {color:#ffe498;background:#382e1d;border-color:#dcad5778}
+.row small {grid-column:1/-1}
+.pager {display:flex;align-items:center;justify-content:center;gap:12px}
+.pager button[type="button"] {width:44px;font-size:22px}
+.pager button:disabled {opacity:.45}
+.row :focus-visible,.pager :focus-visible {outline:2px solid #82f6c9;outline-offset:-2px}

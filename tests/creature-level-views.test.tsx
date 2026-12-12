@@ -7,6 +7,7 @@ import { admitLegacyCard, currentCreatureHistoryProjection } from "../src/featur
 import { sealCollectedCard } from "../src/features/play/portable-card";
 import { projectWildzHud } from "../src/features/play/wildz-gameplay-hud";
 import { isLivingCardAsset } from "../src/features/play/living-card-types";
+import { renderWildsCardSvg } from "../src/features/play/card-svg";
 import { WildsCard } from "../src/features/play/WildsCard";
 import { WildsCardBack } from "../src/features/play/WildsCardBack";
 
@@ -33,6 +34,11 @@ test("card front and back distinguish earned level two from evolution stage one"
   const asset = selectedAsset(levelTwoState())!;
   const front = renderToStaticMarkup(<WildsCard asset={asset} />);
   const back = renderToStaticMarkup(<WildsCardBack asset={asset} origin="https://wildz.quest" qr="" />);
+  const exported = renderWildsCardSvg(asset);
+  assert.match(exported, /Level 2, Stage 1/);
+  assert.ok(isLivingCardAsset(asset));
+  const bond = currentCreatureHistoryProjection(asset).bond;
+  assert.ok(exported.includes(`>${bond}</text>`));
   assert.match(front, /Lv\. 2/);
   assert.match(front, /STAGE 1/);
   assert.match(back, /Level 2/);

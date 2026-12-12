@@ -5,7 +5,7 @@ import {mergeWildsConversationHistory,type WildsConversation} from '../play/wild
 import {canonicalPortableCardJson,verifyAnyWildsCard,type PortableCardAsset} from '../play/portable-card';
 import {sameWildzPlayerCoordinate} from '../../lib/receiz/wildz-player-coordinate';
 import type {WildzMarketValuePort,WildzMarketValueRead} from './wildz-market-value';
-import {wildzMarketValueChange} from './wildz-market-value';
+import {wildzMarketValueBadge} from './wildz-market-value';
 import {createWildzMarketOfferAttemptStore,type WildzMarketOfferAttemptStore} from './wildz-market-offer-attempts';
 import type {WildzMarketOffer} from './wildz-market-offers';
 
@@ -28,12 +28,15 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
  let pendingOffers:readonly WildzMarketOffer[]=[];
  let snapshot=base.snapshot(),busy=false,unsubscribe:(()=>void)|null=null,unsubscribeConversations:(()=>void)|null=null;
  const current=()=>{const binding=input.currentIdentity();if(binding.ownerHandle!==base.binding.ownerHandle||binding.keyId!==base.binding.keyId)throw Error('The Explorer changed. Reopen Market.');};
- let projectedCards:typeof cards|undefined, projectedMessages:typeof conversations|undefined;
+ // Market prices are display-only. Only refreshed claims and inbox changes
+ // affect offers, so a chart tick never needs to replay the message history.
+ let projectedMessages:typeof conversations|undefined;
+ const cardIndex=new Map<string,number>();
  let offers:WildzMarketSnapshotV128['offers'];
  const project=(next=base.snapshot())=>{
-  if(cards!==projectedCards||conversations!==projectedMessages){
+  if(conversations!==projectedMessages){
    offers=projectWildzMarketOffers(conversations,base.binding.ownerHandle,cards);
-   projectedCards=cards;projectedMessages=conversations;
+   projectedMessages=conversations;
   }
   snapshot={...next,collection:cards,transfers,pendingOffers,offers,collectionMessage};
   return snapshot;
@@ -48,6 +51,9 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
     const value=prior.get(`${card.assetId}:${card.proofDigest}:${card.ownerHandle}`),asset=sameWildzPlayerCoordinate(card.ownerHandle,base.binding.ownerHandle)?held.get(`${card.assetId}:${card.proofDigest}`):undefined;
     return {...card,...(asset&&verifyAnyWildsCard(asset).ok?{asset}:{}),...(value?{value}:{})};
    });
+   projectedMessages=undefined;
+   cardIndex.clear();
+   cards.forEach((card,index)=>{if(!cardIndex.has(card.assetId))cardIndex.set(card.assetId,index);});
    transfers=value.transfers;communityLoaded=true;collectionMessage='';
    if(paint&&listeners.size)emit();
   });
@@ -64,13 +70,41 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
   const peer=base.binding.ownerHandle===message.offer.ownerHandle?message.offer.buyerHandle:message.offer.ownerHandle;
   const admitted=admitWildzMarketOfferMessage(message,base.binding.ownerHandle,peer);await input.publish(admitted,peer);current();
   const next=await input.readConversations();current();conversations=mergeWildsConversationHistory(conversations,next);
+  if(admitted.kind==='market-offer-response'){
+   const reply=project().offers?.find(item=>item.offer.offerId===admitted.offer.offerId);
+   if(!reply||reply.status!==admitted.outcome||reply.listingId!==admitted.listingId
+    ||canonicalPortableCardJson(reply.offer)!==canonicalPortableCardJson(admitted.offer)){
+    throw Error('Your response is awaiting confirmation in Messages. Check this same offer again.');
+   }
+  }
  };
  const service:WildzMarketServiceV128={...base,
   snapshot:()=>project(),
   releaseValue:()=>input.value?.release?.(),
   ...(base.readHistory?{async readHistory(){await base.readHistory!();current();return emit();}}:{}),
- async readValue(id){current();let result:WildzMarketValueRead;try{result=input.value?await input.value.read(id):{status:'unavailable',message:'No local valuation is available for this card yet.'};}catch{result={status:'unavailable',message:'Value could not refresh. Open the chart to retry.'};}current();
-  if(result.status==='ready'){const projection=result.value;cards=cards.map(card=>card.assetId===id&&card.proofDigest===projection.proofDigest?{...card,valueUnavailable:undefined,value:{proofValuePhiMicro:projection.proofValuePhiMicro,displayUsdCents:projection.displayUsdCents,valuationKaiUPulse:projection.valuationKaiUPulse,algorithm:projection.algorithm,changeBps:wildzMarketValueChange(projection.samples,projection.displayUsdCents===null?'phi':'usd')}}:card);}else{const message=result.message;cards=cards.map(card=>card.assetId===id?{...card,valueUnavailable:message}:card);}emit();return result;},
+  async readValue(id){
+   current();
+   const original=cards[cardIndex.get(id)??-1];
+   let result:WildzMarketValueRead;
+   try{result=input.value?await input.value.read(id):{status:'unavailable',message:'No local valuation is available for this card yet.'};}
+   catch{result={status:'unavailable',message:'Value could not refresh. Open the chart to retry.'};}
+   current();
+   const index=cardIndex.get(id),card=index===undefined?undefined:cards[index];
+   if(index===undefined||!card)return result;
+   let updated:WildzMarketOwnedCard;
+   if(result.status==='ready'){
+    const projection=result.value;
+    if(projection.assetId!==id||card.proofDigest!==projection.proofDigest)return result;
+    const value=wildzMarketValueBadge(projection),prior=card.value;
+    if(prior&&!card.valueUnavailable&&prior.valuationKaiUPulse===value.valuationKaiUPulse&&prior.proofValuePhiMicro===value.proofValuePhiMicro
+     &&prior.displayUsdCents===value.displayUsdCents&&prior.algorithm===value.algorithm&&prior.changeBps===value.changeBps)return result;
+    updated={...card,valueUnavailable:undefined,value};
+   }else{
+    if(card!==original||card.valueUnavailable===result.message)return result;
+    updated={...card,valueUnavailable:result.message};
+   }
+   const next=cards.slice();next[index]=updated;cards=next;emit();return result;
+  },
   subscribe(listener){current();listeners.add(listener);if(!unsubscribe)unsubscribe=base.subscribe(next=>{try{current();project(next);for(const listener of listeners)listener(snapshot);}catch{/* disposed identity */}});
    if(!unsubscribeConversations&&input.subscribeConversations)unsubscribeConversations=input.subscribeConversations(next=>{try{current();conversations=mergeWildsConversationHistory(conversations,next);emit();}catch{/* disposed identity */}});
    return()=>{listeners.delete(listener);if(!listeners.size){unsubscribe?.();unsubscribe=null;unsubscribeConversations?.();unsubscribeConversations=null;}};},
@@ -80,7 +114,7 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
    if(results[0].status==='rejected')snapshot={...snapshot,message:results[0].reason instanceof Error?results[0].reason.message:'Purchase source could not refresh.'};return snapshot;},
   makeOffer:request=>locked(async()=>{
    if(!await refreshCommunity())throw Error('Refresh the current owner and Messages before sending this offer.');
-   const card=cards.find(card=>card.assetId===request.assetId);if(!card)throw new InvalidOffer('This card is no longer in the public owned collection.');
+   const card=cards[cardIndex.get(request.assetId)??-1];if(!card)throw new InvalidOffer('This card is no longer in the public owned collection.');
    pendingOffers=attempts.load();const held=pendingOffers.find(v=>v.offerId===request.attemptId);
    if(held&&(held.assetId!==request.assetId||held.priceUsdCents!==request.priceUsdCents))throw new InvalidOffer('This saved offer has different terms.');
    const candidate={schema:'wildz.market-offer.v1' as const,offerId:request.attemptId,assetId:card.assetId,title:card.title,proofDigest:card.proofDigest,
@@ -93,7 +127,7 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
    if(!held){if(pendingOffers.length>=32)throw new InvalidOffer('Check your saved offers before sending another.');pendingOffers=[...pendingOffers,offer];attempts.write(pendingOffers);}
    await publish({kind:'market-offer',offer});
    if(!project().offers?.some(v=>v.offer.offerId===offer.offerId&&canonicalPortableCardJson(v.offer)===canonicalPortableCardJson(offer)))return {status:'pending',message:'Check this same offer to confirm that it reached Messages.'};
-   pendingOffers=pendingOffers.filter(v=>v.offerId!==offer.offerId);attempts.write(pendingOffers);emit();return {status:'completed',message:'Offer sent. The owner can review it in Messages and Market.'};
+   pendingOffers=pendingOffers.filter(v=>v.offerId!==offer.offerId);attempts.write(pendingOffers);return {status:'completed',message:'Offer sent. The owner can review it in Messages and Market.'};
   }),
   respondToOffer:(id,outcome)=>locked(async()=>{
    if(!await refreshCommunity())throw Error('Refresh the current owner and Messages before responding.');
@@ -106,7 +140,7 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
    if(item.status!=='pending'&&!acceptedRetry)throw Error('This offer is no longer available.');
    if(outcome==='withdrawn'?owner!==offer.buyerHandle:owner!==offer.ownerHandle)throw Error('Only the named participant may respond to this offer.');
    if(outcome==='accepted'){
-    const card=cards.find(card=>card.assetId===offer.assetId);if(!card)throw Error('The current card could not be checked. Retry this same offer to confirm its owner.');
+    const card=cards[cardIndex.get(offer.assetId)??-1];if(!card)throw Error('The current card could not be checked. Retry this same offer to confirm its owner.');
     if(!sameWildzMarketOfferOwner(card,offer))throw Error('The owner changed. A new offer is required.');
     await base.read();current();
     const exactListing=(listingId:string)=>base.snapshot().listings.find(listing=>listing.listingId===listingId&&listing.asset.kind==='creature'&&listing.asset.assetId===offer.assetId&&listing.sellerHandle===owner&&listing.priceUsdCents===offer.priceUsdCents);

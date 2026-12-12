@@ -3,7 +3,7 @@ import { mergeWildsPlayerPlayStates } from "../src/features/play/wilds-player-va
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  mergeWildsJourneyJournal, sanitizeWildsJourneyJournal, recallWildsJourney,
+  sharedCampCounts, mergeWildsJourneyJournal, sanitizeWildsJourneyJournal, recallWildsJourney,
   parseWildsJourney, rememberWildsJourney, sanitizeWildsJourney, sanitizeWildsJourneyInput,
   wildsJourneyMemoryId, wildsJourneyStorageKey, WILDS_JOURNEY_LIMIT,
   type WildsJourneyInput, type WildsJourneyMemory
@@ -113,4 +113,13 @@ it("retains both devices' notes when restoring with local scalar preference", ()
     const merged = mergeWildsPlayerPlayStates({ local, restored, actorId: "alice", preferLocalState });
     assert.equal(merged.journeyJournal?.memories.length, 2);
   }
+});
+
+it("only counts both companions at the same fire once after reopen",()=>{
+  const camp = event({kind:"camp",subjectId:"flame",companionId:"leader"});
+  const both=rememberWildsJourney(rememberWildsJourney([],camp,1),{...camp,companionId:"support"},2);
+  const other=rememberWildsJourney(both,{...camp,companionId:"away",position:{x:99,z:99}},3);
+  const reopened=parseWildsJourney(JSON.stringify([...other,...both]));
+  assert.deepEqual([...sharedCampCounts(reopened,"leader",["support","away"])],[["support",1]]);
+  assert.match(recallWildsJourney(reopened,"support","our camp")!,/bonfire/);
 });

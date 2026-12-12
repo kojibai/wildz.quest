@@ -1,5 +1,5 @@
 import type { BattleState } from "./battle-engine";
-import { appendLivingCardRevision, admitLegacyCard, currentRevision } from "./living-card-proof";
+import { appendLivingCardRevision, admitLegacyCard, currentCreatureHistoryProjection, currentRevision } from "./living-card-proof";
 import { isLivingCardAsset, type LivingCardAsset, type LivingCardLifeSnapshot } from "./living-card-types";
 import { canonicalPortableCardJson, sha256PortableBasis, type PortableCardAsset } from "./portable-card";
 import { createCreatureLife } from "../games/lifecycle/creature-life-event";
@@ -20,7 +20,7 @@ function appendLife(card: LivingCardAsset, life: LivingCardLifeSnapshot, sealedA
     stage: prior.stage,
     ascensionRank: prior.ascensionRank,
     formId: prior.formId,
-    growth: { ...prior.growth, life },
+    growth: { ...currentCreatureHistoryProjection(card).growth, life },
     qualifyingAchievementIds: prior.qualifyingAchievementIds,
     consumedCatalystId: null,
     genomeDelta: {},

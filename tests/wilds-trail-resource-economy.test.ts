@@ -1,3 +1,4 @@
+import {fusionPlan,recoveryTime} from "../src/features/play/fusion-plan";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyWildsInput, createOwnerBoundInitialPlayState, restorePlayState, serializePlayState } from "../src/features/play/game-state";
@@ -75,4 +76,51 @@ test("beans pay for actual creature feeding and treatment without changing birth
   const treated = applyWildsInput(fed, { type: "care-for-creature", assetId: asset.id, ownerReceizId: owner, action: "treat", at: "2026-07-15T12:01:00.000Z" });
   assert.equal(treated.beans, state.beans - 11);
   assert.deepEqual(treated.inventory[0]?.manifest.variant, asset.manifest.variant);
+});
+
+test("reviewed breeding consumes only the exact shortage and rest skips after the child seals",()=>{
+  const start=initial(),a=start.inventory[0]!;
+  const b=sealCollectedCard({formId:"voltray-1",ownerReceizId:owner,encounterId:"early-return",capturedAt:at});
+  const ready={...start,inventory:[a,b],beans:180,fusionSparks:0};
+  const plan=fusionPlan(ready,a,b,Date.parse(at));
+  assert.equal(plan.beans,60);
+  const action={type:"fuse-cards" as const,parentAId:a.id,parentBId:b.id,inheritance:"parent_b" as const,fusedAt:at,review:plan.review};
+  const first=applyWildsInput(ready,action);
+  assert.equal(first.inventory.length,3);
+  assert.equal(first.inventory[2]!.manifest.familyId,b.manifest.familyId);
+  assert.equal(first.beans,120);
+  assert.equal(first.fusionSparks,0);
+  const replay=applyWildsInput(first,action);
+  assert.equal(replay.inventory,first.inventory);
+  assert.equal(replay.beans,120);
+  const restored=restorePlayState(serializePlayState(first),owner);
+  const later="2026-07-15T13:00:00.000Z";
+  const quote=fusionPlan(restored,restored.inventory.find(c=>c.id===a.id)!,restored.inventory.find(c=>c.id===b.id)!,Date.parse(later));
+  assert.equal(quote.beans,120);
+  assert.equal(recoveryTime(quote.a,Date.parse(later)),"23h");
+  const again={...action,fusedAt:later,review:quote.review};
+  const short={...restored,beans:103};
+  assert.equal(fusionPlan(short,a,b,Date.parse(later)).shortfallCents,17);
+  for(const [state,input] of [[short,again],[restored,{...again,review:{...quote.review,beans:1}}],
+    [restored,{...again,fusedAt:"2026-07-16T13:00:00.000Z"}]] as const){
+    const denied=applyWildsInput(state,input);
+    assert.equal(denied.inventory,state.inventory);
+    assert.equal(denied.beans,state.beans);
+    assert.equal(denied.fusionCooldowns,state.fusionCooldowns);
+  }
+  const next=applyWildsInput(restored,again);
+  assert.equal(next.inventory.length,4);
+  assert.equal(next.beans,0);
+  assert.equal(next.fusionSparks,0);
+  assert.equal(next.fusionCooldowns[a.id],"2026-07-16T13:00:00.000Z");
+});
+
+test("a mismatched pair cannot spend Trail Beans even with a matching cost review",()=>{
+  const start=initial(),a=start.inventory[0]!;
+  const b=sealCollectedCard({formId:"voltray-1",ownerReceizId:"another",encounterId:"other-parent",capturedAt:at});
+  const state={...start,inventory:[a,b],beans:60,fusionSparks:0};
+  const {review}=fusionPlan(state,a,b,Date.parse(at));
+  const denied=applyWildsInput(state,{type:"fuse-cards",parentAId:a.id,parentBId:b.id,inheritance:"balanced",fusedAt:at,review});
+  assert.equal(denied.beans,60);
+  assert.equal(denied.inventory,state.inventory);
 });

@@ -3,72 +3,119 @@
 import Link from "next/link";
 import Image from "next/image";
 import QRCode from "qrcode";
-import { useEffect, useMemo, useState } from "react";
-import { standaloneCardUrl } from "./card-export";
+import { Suspense, use, useEffect, useState } from "react";
+import { WildzMarketAssetInsights } from "../market/WildzMarketInsights";
+import { createWildzMarketValueBrowserPortV129 } from "../market/wildz-market-value-browser-v129";
+import { WildzCardDetail } from "../market/WildzCardDetail";
+import styles from "../market/WildzMarketSheet.module.css";
+import { WILDZ_PRODUCT } from "@/lib/wildz/product";
 import type { PortableCardAsset } from "./portable-card";
 import { WildsCardScene } from "./WildsCardScene";
-import type { PublicWildsCardRecord } from "./public-card-registry";
+import { parsePublicWildsCardRecord, type PublicWildsCardRecord } from "./public-card-record";
 
-export function WildsCardPage({ assetId, initialRecord = null }: { assetId: string; initialRecord?: PublicWildsCardRecord | null }) {
-  const initialAsset = initialRecord?.assetId === assetId ? initialRecord.asset : null;
-  const [asset, setAsset] = useState<PortableCardAsset | null>(initialAsset);
-  const [tab, setTab] = useState<"Overview" | "Proof" | "Lineage" | "Offers">("Overview");
-  const [qr, setQr] = useState("");
-  const [origin, setOrigin] = useState("https://receiz.app");
-  const [loading, setLoading] = useState(!initialAsset);
-  useEffect(() => {
-    setOrigin(window.location.origin);
-    void QRCode.toDataURL(standaloneCardUrl(assetId, window.location.origin), { errorCorrectionLevel: "M", margin: 4, width: 160 }).then(setQr);
-  }, [assetId]);
+type PublicRead = PublicWildsCardRecord | null | Promise<PublicWildsCardRecord | null>;
+type CardRequest = {assetId: string; profileHandle?: string; initialRecord?: PublicRead};
+
+export function WildsCardPage(request: CardRequest) {
+  return <CardSource key={JSON.stringify([request.assetId,request.profileHandle])} {...request}/>;
+}
+
+function CardSource({assetId, profileHandle, initialRecord = null}: CardRequest) {
+  const [held, setHeld] = useState<PortableCardAsset | null>(null);
+  const [fallback, setFallback] = useState<PublicWildsCardRecord | null | undefined>();
   useEffect(() => {
     const controller = new AbortController();
-    const serverAsset = initialRecord?.assetId === assetId ? initialRecord.asset : null;
-    setAsset(serverAsset);
-    setLoading(!serverAsset);
     void (async () => {
       try {
         // A verified card already held by this browser is stronger and fresher
         // truth than an eventually consistent public projection.
-        const { resolveLocalWildzCard } = await import("@/lib/receiz/wildz-local-card-resolver");
-        const localAsset = await resolveLocalWildzCard(assetId);
+        const localAsset = await import("@/lib/receiz/wildz-local-card-resolver")
+          .then(({resolveLocalWildzCard}) => resolveLocalWildzCard(assetId)).catch(() => null);
         if (controller.signal.aborted) return;
         if (localAsset) {
-          setAsset(localAsset);
-          setLoading(false);
+          setHeld(localAsset);
           return;
         }
+        const serverAsset = await initialRecord;
         if (serverAsset) return;
-        const response = await fetch(`/api/cards/${encodeURIComponent(assetId)}`, { signal: controller.signal });
-        const result = response.ok
-          ? await response.json() as { record?: { asset?: PortableCardAsset } }
-          : null;
         if (controller.signal.aborted) return;
-        setAsset(result?.record?.asset ?? null);
+        const response = await fetch(`/api/cards/${encodeURIComponent(assetId)}` +
+          (profileHandle ? `?profile=${encodeURIComponent(profileHandle)}` : ""),
+          { signal: controller.signal, cache: "no-store", credentials: "omit" });
+        const result = response.ok ? await response.json() : null;
+        if (controller.signal.aborted) return;
+        const record = result?.ok === true ? parsePublicWildsCardRecord(result.record) : null;
+        setFallback(record?.assetId === assetId ? record : null);
       } catch {
-        // The missing-state UI is the bounded failure surface.
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setFallback(null);
       }
     })();
     return () => controller.abort();
-  }, [assetId, initialRecord]);
-  const detail = useMemo(() => {
-    if (!asset) return "This proof-sealed card is not stored on this device yet.";
-    if (tab === "Proof") return `${asset.proof.kind} · ${asset.proof.digest}`;
-    if (tab === "Lineage") return asset.manifest.lineage.parentAssetIds?.length ? `Fusion child of ${asset.manifest.lineage.parentAssetIds.join(" + ")}` : asset.manifest.lineage.previousAssetId ? `Evolved from ${asset.manifest.lineage.previousAssetId}` : "Original capture seal";
-    if (tab === "Offers") return "Buy, trade, and multi-card offers settle only after owner acceptance and proof verification.";
-    return `${asset.manifest.species} · Stage ${asset.manifest.stage} · Potential ${asset.manifest.variant.traits.potential} · ${asset.manifest.rarity}`;
-  }, [asset, tab]);
+  }, [assetId, initialRecord, profileHandle]);
 
-  return (
-    <main className="wilds-public-card-page">
-      <Link className="wilds-card-home" href="/#play">← Back to Wilds</Link>
-      {asset ? <WildsCardScene asset={asset} origin={origin} qr={qr} tapToFlip /> : <div className="wilds-card-missing"><strong>{loading ? "Resolving verified card…" : "Verified public card unavailable"}</strong><p>{loading ? "Checking its portable proof and public Receiz projection." : "The card may not have been registered from its originating domain yet."}</p></div>}
-      <section className="wilds-card-dock" aria-label="Card details and transactions">
-        <div className="wilds-card-dock-tabs">{(["Overview", "Proof", "Lineage", "Offers"] as const).map((item) => <button aria-pressed={tab === item} key={item} onClick={() => setTab(item)} type="button">{item}</button>)}</div>
-        <p>{detail}</p>
-        <div className="wilds-card-dock-actions"><Link href={`/?card=${encodeURIComponent(assetId)}&action=buy#exchange`}>Buy card</Link><Link href={`/?card=${encodeURIComponent(assetId)}&action=offer#exchange`}>Make offer</Link><Link href={`/?card=${encodeURIComponent(assetId)}&action=trade#exchange`}>Propose trade</Link>{qr ? <Link aria-label="Open this standalone card page" className="wilds-card-qr-link" href={standaloneCardUrl(assetId, origin)}><Image alt="QR code for this standalone card page" height={36} src={qr} unoptimized width={36} /></Link> : null}</div>
-      </section>
-    </main>
-  );
+  // Only the public view suspends. Its request can supply a matching QR
+  // later, without replacing or delaying a held card.
+  if (held) return <CardView assetId={assetId} asset={held} publication={initialRecord} held/>;
+  return <Suspense fallback={<CardView assetId={assetId} loading/>}>
+    <PublishedView assetId={assetId} publication={fallback === undefined ? initialRecord : fallback} pending={fallback === undefined}/>
+  </Suspense>;
+}
+
+function PublishedView({assetId, publication, pending}: {assetId: string; publication: PublicRead; pending: boolean}) {
+  const initialRecord = publication && "then" in publication ? use(publication) : publication;
+  const asset = initialRecord?.assetId === assetId ? initialRecord.asset : null;
+  return <CardView assetId={assetId} asset={asset} publication={initialRecord} loading={!asset && pending}/>;
+}
+
+function CardView({assetId, asset, held, publication = null, loading}: {
+  assetId: string; asset?: PortableCardAsset | null; held?: boolean; publication?: PublicRead; loading?: boolean;
+}) {
+  const [published, setPublished] = useState<PublicWildsCardRecord | null>(null);
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve(publication).then(record => { if (active) setPublished(record); });
+    return () => { active = false; };
+  }, [publication]);
+  const url = asset && published?.assetId === asset.id && published.asset.proof.digest === asset.proof.digest
+    ? published.sourceUrl : "";
+  const [qr, setQr] = useState("");
+  useEffect(() => {
+    let active = true;
+    setQr("");
+    if (url) void QRCode.toDataURL(url, { errorCorrectionLevel: "M", margin: 4, width: 160 })
+      .then(value => { if (active) setQr(value); }, () => undefined);
+    return () => { active = false; };
+  }, [url]);
+  const navigation = <>
+    <Link className="wilds-card-home" href="/#play">← Back to Wildz</Link>
+    <Link className={styles.cardRoute} href={`/market?card=${encodeURIComponent(assetId)}`}>Open in Market →</Link>
+  </>;
+  return <main className={`${styles.sheet} ${styles.standalone}`}>
+    <div className={styles.cardContent}>
+      {asset ? <><WildzCardDetail asset={asset} label="Creature details" navigation={navigation}
+        kind={`${asset.manifest.rarity} · Stage ${asset.manifest.stage}`} title={asset.manifest.name}
+        media={<div className={styles.cardPreview} data-full>
+          <WildsCardScene asset={asset} origin={WILDZ_PRODUCT.origin} qr={url ? qr : ""} tapToFlip interactive/>
+        </div>}>
+        <div className={styles.reading}>
+          {held && <Link href={`/?card=${encodeURIComponent(assetId)}#play`}>View in Vault</Link>}
+          {qr && url && <Link aria-label="Open this standalone card page" className={styles.shareQr} href={url}>
+            <Image alt="QR code for this standalone card page" height={96} src={qr} unoptimized width={96} />Public card link</Link>}
+        </div>
+      </WildzCardDetail><StandaloneInsights key={asset.proof.digest} asset={asset}/></> : <>
+        <div className={styles.detailNav}>{navigation}</div>
+        <div className="wilds-card-missing" role="status"><strong>{loading ? "Opening card…" : "Card unavailable here"}</strong>
+          <p>{loading ? "Checking this device and the public card." : "This device has no verified copy and the public revision could not be loaded."}</p></div>
+      </>}
+    </div>
+  </main>;
+}
+
+function StandaloneInsights({asset}: {asset: PortableCardAsset}) {
+  const [reader] = useState(() => {
+    const local = createWildzMarketValueBrowserPortV129({card:id=>id===asset.id?asset:null, artwork:false});
+    return {readValue:local.read, release:local.release};
+  });
+  useEffect(() => () => reader.release?.(), [reader]);
+  return <WildzMarketAssetInsights asset={asset} assetId={asset.id} proofDigest={asset.proof.digest} service={reader} sales={[]} transfers={[]}/>;
 }

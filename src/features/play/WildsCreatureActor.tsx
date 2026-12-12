@@ -313,6 +313,7 @@ export function WildsCreatureActor({
     // Blend out display gestures as soon as movement, work or combat takes over.
     const resting = expression && motionMode === "ground" && !strike && (framePose === "idle" || framePose === "curious")
       ? (1 - movingWeight) * motion : 0;
+    const warmth=resting*(fieldExpression?.settle??0);
     const gesture = framePose === "curious" ? expression?.greeting : expression?.gesture;
     const peak = resting ? Math.max(0, (inhale - .82) / .18) : 0;
     const accentMotion = speaking
@@ -347,7 +348,7 @@ export function WildsCreatureActor({
       const wave = !legged && groundedGait ? Math.sin(walking.current.distance * 7) * .10 * groundedGait : 0;
       // Shift weight above the supporting feet while the ground anchor stays put.
       bodyMotion.current.position.x = stepSide * .021 + resting * (expression?.balance ?? 0) * .22;
-      bodyMotion.current.position.y = -support * .024 - (framePose === "coil" ? .076 : framePose === "brace" ? .032 : 0) * motion;
+      bodyMotion.current.position.y = -warmth * .024 -support * .024 - (framePose === "coil" ? .076 : framePose === "brace" ? .032 : 0) * motion;
       bodyMotion.current.rotation.x = -groundedGait * .052 + support * .043;
       bodyMotion.current.rotation.y = wave * 1.8 + paddle * (hasTail ? .24 : .07);
       bodyMotion.current.rotation.z = identity.asymmetry * .08 - stepSide * .067 + resting * inhale * (expression?.sway ?? 0);
@@ -361,6 +362,7 @@ export function WildsCreatureActor({
       head.current.rotation.x = attack ? strike ? strike.head * motion : -.22 : work ? -.14 + Math.sin(time * 4.2) * .08 * motion : framePose === "weakened" ? 0.16
         : framePose === "coil" ? .23 * motion : framePose === "brace" ? -.16 * motion : Math.sin(time * 0.9) * 0.045 * motion - support * .035;
       head.current.rotation.x -= frame.rootPitch * trim * .64;
+      head.current.rotation.x += warmth*(.11+.027*inhale);
       const attention = Math.max(-.85, Math.min(.85, attentionYaw?.current ?? 0));
       head.current.rotation.y = attention || (framePose === "curious" ? Math.sin(time * 1.4) * 0.18 * motion : 0);
       head.current.rotation.z = resting * (expression?.tilt ?? 0) + emphasis * (speaking?.tone === "wonder" ? .16 : .045);

@@ -1,7 +1,7 @@
 import { creatureForm } from "./creature-catalog";
-import { applyGrowthEvent } from "./growth-engine";
+import { applyGrowthEvent, growthReferences } from "./growth-engine";
 import { deriveFusionGenome, validateGenome } from "./heartbound-genome";
-import { admitLegacyCard, appendLivingCardRevision, currentLivingGenome, currentRevision, verifyLivingCard } from "./living-card-proof";
+import { admitLegacyCard, appendLivingCardRevision, currentCreatureHistoryProjection, currentLivingGenome, currentRevision, verifyLivingCard } from "./living-card-proof";
 import { isLivingCardAsset, type LivingCardAsset } from "./living-card-types";
 import { canonicalPortableCardJson, sealDiscoveredCard, sha256PortableBasis, verifyAnyWildsCard, type PortableCardAsset } from "./portable-card";
 import type { FusionInheritance } from "./card-fusion";
@@ -44,7 +44,7 @@ function livingParent(asset: PortableCardAsset, at: string) {
 
 function parenthoodRevision(parent: LivingCardAsset, childId: string, eventId: string, createdAt: string, kaiPulse: string) {
   const prior = currentRevision(parent);
-  const growth = applyGrowthEvent(prior.growth, {
+  const growth = applyGrowthEvent(currentCreatureHistoryProjection(parent).growth, {
     eventId: `descendant_milestone:${eventId}`,
     kind: "descendant_milestone",
     path: "legacy",
@@ -62,7 +62,7 @@ function parenthoodRevision(parent: LivingCardAsset, childId: string, eventId: s
       stage: prior.stage,
       ascensionRank: prior.ascensionRank,
       formId: prior.formId,
-      growth,
+      growth: growthReferences(growth),
       qualifyingAchievementIds: ["verified_parenthood"],
       consumedCatalystId: null,
       genomeDelta: {},

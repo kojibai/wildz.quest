@@ -6,7 +6,7 @@ import {createWildzMarketPublicationSdkV128,readWildzMarketPublicationsV128,proj
 import {readWildzMarketCollection} from './wildz-market-community-service';
 import {createWildzMarketValueBrowserPortV129} from './wildz-market-value-browser-v129';
 import {readWildzMarketCard} from './wildz-market-card-preparation';
-import {wildzMarketValueChange,type WildzMarketValuePort} from './wildz-market-value';
+import {wildzMarketValueBadge,type WildzMarketValuePort} from './wildz-market-value';
 
 /** Public display is independent of account recovery. This service has no
  * signer, private storage, approval or financial write port. The existing
@@ -23,8 +23,9 @@ export function createWildzMarketPublicBrowseService(input:Readonly<{
  const listeners=new Set<(snapshot:WildzMarketSnapshotV128)=>void>();
  let snapshot:WildzMarketSnapshotV128={status:'loading',message:'',listings:[],purchases:[],sellables:[],collection:[]};
  let pending:Promise<WildzMarketSnapshotV128>|null=null;
+ const cardIndex=new Map<string,number>();
  const value=input.value??createWildzMarketValueBrowserPortV129({usdPerPhiMicrocents:input.usdPerPhiMicrocents,card:id=>{
-  const card=snapshot.collection?.find(card=>card.assetId===id);return card?readWildzMarketCard(card):null;
+  const card=snapshot.collection?.[cardIndex.get(id)??-1];return card?readWildzMarketCard(card):null;
  }});
  const emit=()=>{for(const listener of listeners)listener(snapshot);return snapshot;};
  const unavailable=async():Promise<WildzMarketResultV128>=>({status:'failed',message:'Your local identity is opening. Try this action again in a moment.'});
@@ -40,6 +41,7 @@ export function createWildzMarketPublicBrowseService(input:Readonly<{
     const native=results[0].status==='fulfilled'?results[0].value:null;
     const ads=results[1].status==='fulfilled'?results[1].value:null;
     const collection=results[2].status==='fulfilled'?results[2].value:null;
+    if(collection){cardIndex.clear();collection.cards.forEach((card,i)=>{if(!cardIndex.has(card.assetId))cardIndex.set(card.assetId,i);});}
     const listings={...ads?.state.listings,...native?.state.listings};
     snapshot={...snapshot,status:collection||native||ads?'ready':'unavailable',
      message:results.some(result=>result.status==='rejected')?'Some public listings could not refresh. Available cards remain browsable.':'',
@@ -55,11 +57,11 @@ export function createWildzMarketPublicBrowseService(input:Readonly<{
   async readValue(id){
    const result=await value.read(id);
    if(result.status==='ready'){
-    const projection=result.value;
-    snapshot={...snapshot,collection:snapshot.collection?.map(card=>card.assetId===id&&card.proofDigest===projection.proofDigest?{...card,value:{
-     proofValuePhiMicro:projection.proofValuePhiMicro,displayUsdCents:projection.displayUsdCents,valuationKaiUPulse:projection.valuationKaiUPulse,
-     algorithm:projection.algorithm,changeBps:wildzMarketValueChange(projection.samples,projection.displayUsdCents===null?'phi':'usd')
-    }}:card)};emit();
+    const projection=result.value,index=cardIndex.get(id),cards=snapshot.collection;
+    if(!cards||index===undefined||projection.assetId!==id||cards[index]?.proofDigest!==projection.proofDigest)return result;
+    const card=cards[index],next=cards.slice();
+    next[index]={...card,value:wildzMarketValueBadge(projection)};
+    snapshot={...snapshot,collection:next};emit();
    }
    return result;
   },releaseValue:()=>value.release?.(),

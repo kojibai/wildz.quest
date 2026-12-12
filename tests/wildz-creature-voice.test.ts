@@ -72,6 +72,12 @@ test("an open conversation reuses only exact dry phrases within its bounded spea
   const trimmed = trimNeuralPadding(first.samples, first.sampleRate);
   assert.equal(trimmed.length, 12000 + 1080 + 2520);
   assert.equal(trimmed[1080],first.samples[6000]);
+  const sentence = trimNeuralPadding(first.samples, 24000, "Ready?");
+  const clause = trimNeuralPadding(first.samples, 24000, "Over here,");
+  assert.equal(sentence.length, 12000 + 600 + 1560);
+  assert.equal(clause.length, 12000 + 600 + 840);
+  assert.equal(sentence[600], first.samples[6000]);
+  assert.equal(first.samples.length,24000);
   assert.throws(()=>trimNeuralPadding(new Float32Array(800),24000),/silent_voice/);
   await phrases("Hello!",wildzStreamingVoiceProfile("expression:0123476789abcdef"),"gentle",signal,render);
   await phrases("Hello!",voice,"bold",signal,render);
@@ -83,4 +89,15 @@ test("an open conversation reuses only exact dry phrases within its bounded spea
   await phrases("cancel",voice,"gentle",signal,render);
   await phrases("cancel",voice,"gentle",new AbortController().signal,render);
   assert.equal(renders,10);
+});
+
+test("short sentences already available share one inference without waiting for a partial ending", () => {
+  const line = "Come with me! I see a light. Let's go together.";
+  assert.equal(nextNeuralPhraseEnd(line,0,false),line.length);
+  const incomplete = "Right here. Can you see it? Look at";
+  const end = nextNeuralPhraseEnd(incomplete,0,false);
+  assert.equal(incomplete.slice(0,end),"Right here. Can you see it?");
+  assert.equal(nextNeuralPhraseEnd(incomplete,end,false),end);
+  assert.equal(nextNeuralPhraseEnd(incomplete,end,true),incomplete.length);
+  assert.equal(nextNeuralPhraseEnd("Hello!",0,false),6);
 });

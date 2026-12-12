@@ -24,6 +24,7 @@ export function WildzProfileMarketCard({ card, active, focusChart, onBack, profi
   readCard(card: WildzMarketOwnedCard, signal?: AbortSignal): Promise<PortableCardAsset>;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const [openedAsset,setOpenedAsset]=useState<PortableCardAsset>();
   const [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const scrollToChart = useCallback(() => {
     const chart = root.current?.querySelector<HTMLElement>('[aria-label="Live proof value"]');
@@ -41,7 +42,7 @@ export function WildzProfileMarketCard({ card, active, focusChart, onBack, profi
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onBack(); }
   }}>
     <div className={styles.marketScroll} data-market-scroll><div className={styles.content}>
-      <WildzMarketOwnedDetail card={card} service={service} busy={busy} onBack={onBack} onViewOwner={onBack} backLabel="Back to profile" onChart={scrollToChart}
+      <WildzMarketOwnedDetail onAsset={setOpenedAsset} card={card} service={service} busy={busy} onBack={onBack} onViewOwner={onBack} backLabel="Back to profile" onChart={scrollToChart}
         front={<Image alt={`${card.title} · complete creature card`} src={artwork ?? profileVaultCardImageUrl(card.assetId, profileHandle)} width={750} height={1050} unoptimized priority className={styles.cardArtwork} />}
         readCard={readCard} deferCardRead
         onOffer={async request => {
@@ -52,7 +53,7 @@ export function WildzProfileMarketCard({ card, active, focusChart, onBack, profi
           finally { setBusy(false); }
         }} />
       {message ? <p className={styles.status} role="status">{message}</p> : null}
-      <WildzMarketAssetInsights assetId={card.assetId} proofDigest={card.proofDigest} service={valueReader} readDetails={readDetails} initialValue={initialValue} active={active} sales={service?.snapshot().history ?? []} transfers={service?.snapshot().transfers ?? []} />
+      <WildzMarketAssetInsights asset={card.asset??openedAsset} assetId={card.assetId} proofDigest={card.proofDigest} service={valueReader} readDetails={readDetails} initialValue={initialValue} active={active} sales={service?.snapshot().history ?? []} transfers={service?.snapshot().transfers ?? []} />
     </div></div>
   </div>;
 }

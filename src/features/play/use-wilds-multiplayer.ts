@@ -361,7 +361,7 @@ export function useWildsMultiplayer(input: {
   }, [guestId, input.activeCard, input.position, roomKey, selfId]);
 
   const globalPlayers = atlasPresence?.players ?? EMPTY_GLOBAL_PLAYERS;
-  const remotePlayers = useMemo(() => {
+  const visiblePeers = useMemo(() => {
     const newestByPlayer = new Map<string, WildsPresence>();
     const roomPlayers = input.surfaceOpen ? snapshot?.players ?? [] : [];
     for (const player of [...roomPlayers, ...globalPlayers]) {
@@ -370,8 +370,12 @@ export function useWildsMultiplayer(input: {
     }
     return [...newestByPlayer.values()]
     .filter((player) => player.playerId !== selfId && player.status !== "private")
-    .sort((left, right) => Math.hypot(left.x - input.position.x, left.z - input.position.z) - Math.hypot(right.x - input.position.x, right.z - input.position.z))
-  }, [globalPlayers, input.position.x, input.position.z, input.surfaceOpen, selfId, snapshot?.players]);
+  }, [globalPlayers, input.surfaceOpen, selfId, snapshot?.players]);
+  const remotePlayers=useMemo(()=>{
+    if(visiblePeers.length<2) return visiblePeers;
+    const squared=(p:WildsPresence)=>(p.x-input.position.x)**2+(p.z-input.position.z)**2;
+    return [...visiblePeers].sort((a,b)=>squared(a)-squared(b));
+  },[visiblePeers,input.position.x,input.position.z]);
   const selectedPlayer = remotePlayers.find((player) => player.playerId === selectedPlayerId) ?? null;
   const selectPlayer = useCallback((player: WildsPresence | null) => setSelectedPlayerId(player?.playerId ?? null), []);
   const activeBattle = snapshot?.battles.find((battle) => battle.phase === "active" && Boolean(battle.players[selfId]))

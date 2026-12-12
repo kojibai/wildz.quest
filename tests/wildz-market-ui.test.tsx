@@ -185,3 +185,26 @@ test('prepayment reviews offer withdrawal and refreshed quotes only when the sou
  const uncertain=renderToStaticMarkup(<WildzMarketSheet service={paid.service} connected initialTab="activity"/>);
  assert.doesNotMatch(uncertain,/>Cancel purchase<\/button>|>Review current quote<\/button>/);assert.match(uncertain,/>Resume purchase<\/button>/);
 });
+
+test('a shared card opens its live listing or exact unlisted detail without starting a trade',()=>{
+ const held=initialPlayState.inventory[0]!;
+ const card={assetId:held.id,title:held.manifest.name,proofDigest:held.proof.digest,ownerHandle:seller,claimKaiUPulse:null,claimHead:null,asset:held};
+ for(const listed of [false,true]){
+   const listings=listed ? [{...fixture().service.snapshot().listings[0]!,asset:{kind:'creature' as const,assetId:held.id},title:card.title}] : [];
+   const f=fixture({collection:[card],listings});
+   const html=renderToStaticMarkup(<WildzMarketSheet service={f.service} connected initialAssetId={held.id}/>);
+   assert.ok(html.includes(listed?'aria-label="Listing details"':'aria-label="Creature details"'));
+   assert.ok(html.includes('/u/seller/cards/'+encodeURIComponent(held.id)));
+   assert.ok(html.includes('aria-label="Card details and transactions"'));
+   assert.equal(f.calls(),0);
+ }
+});
+
+test('card prices keep every digit and cent even beyond safe integer precision',async()=>{
+ const {MarketAmount}=await import('../src/features/market/WildzMarketAmount');
+ for(const [amount,expected] of [['118243619','$1,182,436.19'],['12345678901234567890123456789012','$123,456,789,012,345,678,901,234,567,890.12']] as const){
+  const html=renderToStaticMarkup(<MarketAmount amount={amount} unit="usd"/>);
+  assert.equal(html.replace(/<[^>]*>/g,''),expected);
+ }
+ assert.equal(renderToStaticMarkup(<MarketAmount amount="123456789012345678901" unit="phi"/>).replace(/<[^>]*>/g,''),'123456789012345.678901 Φ');
+});

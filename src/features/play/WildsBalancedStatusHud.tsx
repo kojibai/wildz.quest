@@ -25,6 +25,7 @@ export function WildsBalancedStatusHud({
   kaiMoment,
   modalOwned,
   multiplayer,
+  onMeet,
   messenger,
   onEnterRaid,
   onOpenCommandCenter,
@@ -56,6 +57,7 @@ export function WildsBalancedStatusHud({
   kaiMoment: KaiKlokMoment;
   modalOwned: boolean;
   multiplayer: WildsMultiplayerController;
+  onMeet?:(id:string)=>void;
   messenger: WildsMessengerController;
   onEnterRaid: (bossId: string) => void;
   onOpenCommandCenter: () => void;
@@ -80,7 +82,7 @@ export function WildsBalancedStatusHud({
         dismissSignal={dismissSignal}
         interactionEnabled={homeInteractionEnabled}
         modalOwned={modalOwned}
-        multiplayer={multiplayer}
+        multiplayer={multiplayer} onMeet={onMeet}
         messenger={messenger}
         onRosterOpenChange={onRosterOpenChange}
         position={player}

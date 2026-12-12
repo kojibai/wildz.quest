@@ -1,5 +1,6 @@
+import { MAX_REFERENCES } from "./creature-history";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
-import { currentLivingProjection, currentRevision } from "./living-card-proof";
+import { currentCreatureHistoryProjection, currentRevision } from "./living-card-proof";
 import type { GrowthPath, LivingCardAsset, LivingGrowthSnapshot } from "./living-card-types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -51,12 +52,12 @@ export type GrowthReadiness = {
 };
 
 const QUESTS: ReadonlyArray<Omit<CharacterQuest, "id">> = [
-  { eventKind: "battle_win", path: "battle", target: 3, label: "Win three battles while this companion leads." },
-  { eventKind: "ability_mastery", path: "battle", target: 5, label: "Use a signature ability successfully five times." },
-  { eventKind: "habitat_discovery", path: "exploration", target: 2, label: "Discover two new habitat signals together." },
-  { eventKind: "active_travel", path: "bond", target: 8, label: "Cross eight expedition milestones as active companions." },
-  { eventKind: "bond_moment", path: "bond", target: 4, label: "Complete four meaningful bond moments." },
-  { eventKind: "descendant_milestone", path: "legacy", target: 1, label: "Reach a new verified family milestone." }
+  { eventKind: "battle_win", path: "battle", target: 3, label: "wild battles won as leader" },
+  { eventKind: "ability_mastery", path: "battle", target: 5, label: "ability mastery milestones in battle or in the field" },
+  { eventKind: "habitat_discovery", path: "exploration", target: 2, label: "new habitat signals discovered together" },
+  { eventKind: "active_travel", path: "bond", target: 8, label: "new trail cells crossed as leader" },
+  { eventKind: "bond_moment", path: "bond", target: 4, label: "training sessions together" },
+  { eventKind: "descendant_milestone", path: "legacy", target: 1, label: "children welcomed as a parent" }
 ];
 
 export function applyGrowthEvent(progress: LivingGrowthSnapshot, event: GrowthEvent): LivingGrowthSnapshot {
@@ -92,20 +93,22 @@ export function ascensionRequirements(rank: number) {
 
 export function characterQuest(asset: LivingCardAsset, rank: number): CharacterQuest {
   if (!Number.isSafeInteger(rank) || rank < 1) throw new Error("wilds_rank_invalid");
-  const projection = currentLivingProjection(asset);
+  // Anchor the assignment to entry into this form/rank. Healing or a new
+  // child can advance the revision without changing the quest in progress.
+  const revision = currentRevision(asset);
+  const entry = asset.manifest.revisions.find(item => item.stage === revision.stage && item.ascensionRank === revision.ascensionRank) ?? revision;
   const seed = sha256PortableBasis(canonicalPortableCardJson({
     assetId: asset.id,
     rank,
-    genome: projection.revisionDigest,
-    temperament: projection.genome.face.identityAnchor
+    genome: entry.digest,
+    temperament: asset.manifest.birthGenome.face.identityAnchor
   }));
-  const index = Number.parseInt(seed.slice(7, 15), 16) % QUESTS.length;
-  const template = QUESTS[index]!;
-  return {
-    ...template,
-    id: `quest:${asset.id}:${rank}:${template.eventKind}`,
-    target: template.target + Math.floor(Math.log2(rank + 1))
-  };
+  const prefix = `quest:${asset.id}:${rank}:`;
+  const earned = currentCreatureHistoryProjection(asset).growth.completedQuestIds.find(id => id.startsWith(prefix));
+  const template = QUESTS.find(q => prefix + q.eventKind === earned)
+    ?? QUESTS[Number.parseInt(seed.slice(7, 15), 16) % QUESTS.length]!;
+  const target = template.target + Math.floor(Math.log2(rank + 1));
+  return { ...template, id: prefix + template.eventKind, target, label: `${target} ${template.label}` };
 }
 
 export function nextGrowthRequirements(asset: LivingCardAsset, at: string): GrowthRequirements {
@@ -125,6 +128,38 @@ export function nextGrowthRequirements(asset: LivingCardAsset, at: string): Grow
   return { mode: "ascension", ascensionRank: rank, ...ascensionRequirements(rank), quest: characterQuest(asset, rank) };
 }
 
+// The inline projection has a finite reference budget. Once full, the
+// existing history event and its evidence still carry each activity ID.
+// Keep every earlier reference and derive later ones from the same chain.
+export function growthReferences(progress: LivingGrowthSnapshot) {
+  return progress.eventIds.length <= MAX_REFERENCES ? progress
+    : { ...progress, eventIds: progress.eventIds.slice(0, MAX_REFERENCES) };
+}
+
+export function earnedGrowthIds(asset: LivingCardAsset, projection = currentCreatureHistoryProjection(asset), through = Infinity) {
+  const ids = projection.growth.eventIds;
+  if (ids.length < MAX_REFERENCES) return ids;
+  const all = new Set(ids);
+  for (const event of asset.manifest.history?.events ?? []) {
+    if (event.sequence > through) break;
+    const id = event.source.activityId;
+    if (event.rulesetVersion === "wildz.gameplay.v4-alpha" && event.eventId === `history:${id}`
+      && event.evidence.sourceEventIds?.includes(id)) all.add(id);
+  }
+  const revision = through === Infinity ? currentRevision(asset)
+    : asset.manifest.revisions.find(item => item.digest === projection.livingRevisionDigest);
+  for (const id of revision?.childEventIds ?? []) {
+    if (id.startsWith("lineage:")) all.add(`descendant_milestone:${id}`);
+  }
+  return [...all];
+}
+
+export function questProgress(asset: LivingCardAsset, quest: CharacterQuest) {
+  const growth = currentCreatureHistoryProjection(asset).growth;
+  if (growth.completedQuestIds.includes(quest.id)) return quest.target;
+  return Math.min(quest.target, earnedGrowthIds(asset).filter(id => id.startsWith(quest.eventKind + ":")).length);
+}
+
 export function growthReadiness(
   asset: LivingCardAsset,
   context: { progress: LivingGrowthSnapshot; catalystIds: string[] },
@@ -137,7 +172,8 @@ export function growthReadiness(
   const missing: GrowthReadiness["missing"] = [];
   if (progress.bond < requirements.bond) missing.push("bond");
   if (!availableAchievements.length) missing.push("achievement");
-  if (!progress.completedQuestIds.includes(requirements.quest.id)) missing.push("character_quest");
+  if (!progress.completedQuestIds.includes(requirements.quest.id)
+    && questProgress(asset, requirements.quest) < requirements.quest.target) missing.push("character_quest");
   if (!selectedCatalystId) missing.push("catalyst");
   if (progress.recoveryUntil && Date.parse(progress.recoveryUntil) > Date.parse(at)) missing.push("recovery");
   return {

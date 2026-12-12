@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  canInteractWithPresence,
+  meetupDestination, canInteractWithPresence,
   createInviteRoom,
   expirePresence,
   regionForPosition,
@@ -126,6 +126,11 @@ describe("Wilds live multiplayer core", () => {
       { playerId: "far", handle: "far", style: "male" as const, x: 160, z: 160, heading: 0, status: "available" as const, lastSeenAt: new Date(now).toISOString(), practice: false, activeCard: card("far") },
       { playerId: "stale", handle: "stale", style: "male" as const, x: 2, z: 2, heading: 0, status: "available" as const, lastSeenAt: new Date(now - 16_000).toISOString(), practice: false, activeCard: card("stale") }
     ];
+    const peer=players[1]!;
+    assert.deepEqual(meetupDestination(peer,now), {x:7,z:2,label:"Meet near",peerId:"near"});
+    assert.equal(meetupDestination({...peer,status:"private"},now),null);
+    assert.equal(meetupDestination({...peer,practice:true},now),null);
+    assert.equal(meetupDestination(peer,now+13000),null);
     assert.deepEqual(expirePresence(players, now).map((player) => player.playerId), ["self", "near", "far"]);
     assert.deepEqual(visiblePresence(players, { x: 0, z: 0 }, "self", now).map((player) => player.playerId), ["near"]);
     assert.equal(canInteractWithPresence(players[1], { x: 0, z: 0 }, now), true);

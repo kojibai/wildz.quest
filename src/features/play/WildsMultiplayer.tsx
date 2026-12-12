@@ -30,6 +30,7 @@ export function WildsMultiplayer({
   modalOwned,
   messenger = unavailableMessenger,
   multiplayer,
+  onMeet,
   position,
   onRosterOpenChange
 }: {
@@ -39,6 +40,7 @@ export function WildsMultiplayer({
   modalOwned: boolean;
   messenger?: WildsMessengerController;
   multiplayer: WildsMultiplayerController;
+  onMeet?:(id:string)=>void;
   position: { x: number; z: number };
   onRosterOpenChange?: (open: boolean) => void;
 }) {
@@ -186,6 +188,11 @@ export function WildsMultiplayer({
             messenger.openMessenger({ id: selected.playerId, handle: selected.handle });
             multiplayer.selectPlayer(null);
           }} type="button"><Icons.send size={17} /><span><strong>Message {selected.handle}</strong><small>{selected.practice ? "A Receiz ID is required for lasting messages" : "Private · ongoing · available anywhere"}</small></span><Icons.chevronRight size={16} /></button>
+          {onMeet && !selected.practice && selected.status==="available" &&
+            <button className="wilds-player-message" type="button" disabled={!interactionEnabled}
+              onClick={()=>{onMeet(selected.playerId); multiplayer.selectPlayer(null);setRosterOpen(false);}}>
+              <Icons.map size={17}/><span><strong>Meet on the trail</strong><small>Show a waypoint while they’re available</small></span><Icons.chevronRight size={16}/>
+            </button>}
           {!canInteract ? <p className="wilds-live-distance">Move within {WILDS_INTERACTION_DISTANCE}m to battle. Messaging works from anywhere.</p> : null}
           <div className="wilds-challenge-modes">
             <button disabled={!interactionEnabled || !canInteract} onClick={async () => {

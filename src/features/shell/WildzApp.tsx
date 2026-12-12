@@ -170,7 +170,7 @@ function clearWildzAuthQuery() {
   window.history.replaceState(window.history.state, "", next);
 }
 
-export function WildzApp({ initialOverlay = null, marketPresentation = "popover" }: { initialOverlay?: WildzOverlay; marketPresentation?: "popover" | "page" }) {
+export function WildzApp({ initialOverlay = null, marketPresentation = "popover", initialMarketAssetId }: { initialMarketAssetId?: string; initialOverlay?: WildzOverlay; marketPresentation?: "popover" | "page" }) {
   const router = useRouter();
   const standaloneMarket = marketPresentation === "page";
   const [overlay, setOverlay] = useState<WildzOverlay>(initialOverlay);
@@ -1478,6 +1478,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           onExportVault={() => saveCombinedVault()}
           onPrepareVault={prewarmCombinedVault}
           vaultAdmission={vaultAdmission}
+          admittedProofObjects={admittedProofObjects}
           onRestoreArtifact={claimAndRestoreVaultArtifact}
           onRestoreRoamingCapture={restoreRoamingCapture}
           onOpenProfile={(origin) => openShellOverlay({ kind: "profile", username: `@${ownerUsername}` }, origin)}
@@ -1574,6 +1575,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             connected={standaloneMarket || identity?.localAuthority === 'verified' || proofSessionConnected}
             initialTab={marketCardReturn ? 'activity' : 'browse'}
             initialOfferId={overlay.offerId}
+            initialAssetId={standaloneMarket && !marketCardReturn ? initialMarketAssetId : undefined}
             service={marketService && marketService.binding.keyId === identity?.keyId
               && sameWildzPlayerCoordinate(marketService.binding.ownerHandle, ownerUsername) ? marketService : publicMarketService}
             identityControl={standaloneMarket ? {username:ownerUsername,onImport:activateIdentitySeal} : undefined}

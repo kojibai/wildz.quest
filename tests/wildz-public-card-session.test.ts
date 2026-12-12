@@ -325,3 +325,16 @@ test('publication acknowledgments are isolated by collector identity',async()=>{
  }
  assert.equal(uploads,2);
 });
+
+test("a disconnected Vault may verify an exact public copy but cannot initiate a publication", async () => {
+  const asset = initialPlayState.inventory[0]!;
+  const record = createPublicWildsCardRecord(asset, "https://wildz.quest", "2026-10-07T06:00:00.000Z");
+  const methods: string[] = [];
+  const read: typeof fetch = async (_, init) => {
+    methods.push(init?.method ?? "GET");
+    return methods.length === 1 ? Response.json({ok:true,record}) : Response.json({ok:false},{status:404});
+  };
+  assert.equal((await publicCardRegistry.requireGloballyAvailablePublicWildsCard(asset, read, {readOnly:true})).assetId,asset.id);
+  await assert.rejects(publicCardRegistry.requireGloballyAvailablePublicWildsCard(asset, read, {readOnly:true}),/identity_seal_required/);
+  assert.deepEqual(methods,["GET","GET"]);
+});

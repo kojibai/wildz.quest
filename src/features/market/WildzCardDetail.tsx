@@ -1,0 +1,69 @@
+"use client";
+
+import { useState, useMemo, useCallback, type ReactNode, type Ref } from "react";
+import type { PortableCardAsset } from "../play/portable-card";
+import { currentCreatureHistoryProjection } from "../play/living-card-proof";
+import { isLivingCardAsset } from "../play/living-card-types";
+import Link from "next/link";
+import { parseWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
+import styles from "./WildzMarketSheet.module.css";
+
+/** The same full card, title and reading order in the gallery, listing and public link.
+ * Only Market supplies a live offer or a purchase review. */
+export function WildzCardDetail({ label, navigation, media, kind, title, heading, children, share, asset, onAsset }: {
+  label: string;
+  navigation: ReactNode;
+  media: ReactNode | ((onRead: (asset: PortableCardAsset) => void) => ReactNode);
+  asset?: PortableCardAsset;
+  onAsset?(asset: PortableCardAsset): void;
+  kind: string;
+  title: string;
+  heading?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+  share?: { asset?: PortableCardAsset; assetId: string; ownerHandle: string; proofDigest?: string; artworkOwnerHandle?: string };
+}) {
+  const [read, setRead] = useState<PortableCardAsset | null>(null);
+  const receive = useCallback((loaded: PortableCardAsset) => {
+    setRead(loaded);
+    onAsset?.(loaded);
+  }, [onAsset]);
+  const candidate = share?.asset ?? read;
+  const complete = asset ?? (candidate && candidate.id === share?.assetId && candidate.proof.digest === share.proofDigest ? candidate : null);
+  const handle = share && parseWildzPlayerCoordinate(share.ownerHandle || share.artworkOwnerHandle || "")?.actorId;
+  return <section className={styles.detail} aria-label={label}>
+    <div className={styles.detailNav}>{navigation}</div>
+    <div className={styles.detailLayout}>
+      <div className={styles.detailMedia}>{typeof media === "function" ? media(receive) : media}</div>
+      <div className={styles.detailBody}>
+        <span className={styles.kindLabel}>{kind}</span>
+        <h2 tabIndex={heading ? -1 : undefined} ref={heading}>{title}</h2>
+        {share && children}
+        {complete && <CardReading key={complete.id} asset={complete} />}
+        {!share && children}
+        {share && <Link prefetch={false} className={styles.cardRoute}
+          href={`${handle ? `/u/${handle}` : ""}/cards/${encodeURIComponent(share.assetId)}`}>Open standalone card ↗</Link>}
+      </div>
+    </div>
+  </section>;
+}
+
+function CardReading({asset}: {asset: PortableCardAsset}) {
+  const [tab, setTab] = useState<"Overview" | "Proof" | "Lineage" | "Offers">("Overview");
+  const growth = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset) : null;
+  const detail = useMemo(() => {
+    if (tab === "Proof") return `${asset.proof.kind} · ${asset.proof.digest}`;
+    if (tab === "Lineage") return asset.manifest.lineage.parentAssetIds?.length ? `Fusion child of ${asset.manifest.lineage.parentAssetIds.join(" + ")}` : asset.manifest.lineage.previousAssetId ? `Evolved from ${asset.manifest.lineage.previousAssetId}` : "Original capture seal";
+    if (tab === "Offers") return "Market shows available listings and offer options. You approve any payment separately.";
+    const level = growth ? `Level ${growth.level} · ${growth.level === 10 ? `Ascension ${growth.ascensionRank}` : `${growth.xp}/100 XP`} · ` : "";
+    return `${asset.manifest.species} · ${level}Stage ${asset.manifest.stage} · Potential ${asset.manifest.variant.traits.potential} · ${asset.manifest.rarity}`;
+  }, [asset, tab, growth]);
+
+  return <section className={styles.reading} aria-label="Card details and transactions">
+          <div className="wilds-card-dock-tabs">{(["Overview", "Proof", "Lineage", "Offers"] as const).map(item =>
+            <button aria-pressed={tab === item} key={item} onClick={() => setTab(item)} type="button">{item}</button>)}</div>
+          <p>{detail}</p>
+          {tab === "Overview" && <dl className={styles.detailFacts}>
+            {Object.entries(asset.manifest.stats).map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{key === "bond" && growth ? growth.bond : value}</dd></div>)}
+          </dl>}
+  </section>;
+}

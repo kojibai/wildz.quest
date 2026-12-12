@@ -60,12 +60,12 @@ test('a partial inbox refresh retains the owner’s original offer and acceptanc
  assert.equal(r.counts().listCalls,1);
 });
 
-function runtime(owner=buyer.handle,liveInbox=false){
+function runtime(owner=buyer.handle,liveInbox=false,delayResponse=false){
  let snap:WildzMarketSnapshotV128={status:'ready',message:'',listings:[],sellables:[],purchases:[]},conversations:readonly WildsConversation[]=[],currentCard=card,stored:readonly WildzMarketOffer[]=[],publicationCalls=0,listCalls=0,failReply=false,activationPending=false,activationUnobserved=false;
  const activations:string[]=[],listingAttempts:string[]=[];let inboxListener:((value:readonly WildsConversation[])=>void)|null=null;
  const binding={ownerHandle:owner,keyId:'f'.repeat(64)},failed=async()=>({status:'failed' as const,message:'No purchase operation in this test.'});
  const base:WildzMarketServiceV128={binding,snapshot:()=>snap,subscribe:()=>()=>{},read:async()=>snap,cancel:failed,list:async input=>{listCalls++;listingAttempts.push(input.attemptId);const listingId=`market:listing:${'d'.repeat(64)}`;snap={...snap,listings:[{listingId,asset:input.asset,title:card.title,kind:'creature',sellerHandle:seller.handle,priceUsdCents:input.priceUsdCents,status:'active',canBuy:false,canCancel:true,canActivate:true}]};return {status:'listed',listingId,message:'Public listing confirmed. Purchase connection pending.'};},activateListing:async listingId=>{activations.push(listingId);if(activationPending)return {status:'pending',listingId,message:'Purchase connection pending: artifact_seal_failed'};if(!activationUnobserved)snap={...snap,listings:snap.listings.map(v=>v.listingId===listingId?{...v,canActivate:false}:v)};return {status:'listed',listingId,message:'Purchases enabled.'};},previewPurchase:async()=>{throw Error('No preview authorized.');},approvePurchase:failed,resume:failed,accept:failed,receive:failed};
- const service=withWildzMarketCommunity(base,{currentIdentity:()=>binding,readCollection:async()=>({cards:[currentCard],transfers:[]}),readConversations:async()=>conversations,...(liveInbox?{subscribeConversations(listener:(value:readonly WildsConversation[])=>void){inboxListener=listener;listener(conversations);return()=>{inboxListener=null;};}}:{}),offerAttempts:{load:()=>stored,write:v=>{stored=structuredClone(v);}},publish:async context=>{publicationCalls++;conversations=[notice(context).conversation];if(failReply){failReply=false;throw Error('Lost acknowledgement.');}}});
+ const service=withWildzMarketCommunity(base,{currentIdentity:()=>binding,readCollection:async()=>({cards:[currentCard],transfers:[]}),readConversations:async()=>conversations,...(liveInbox?{subscribeConversations(listener:(value:readonly WildsConversation[])=>void){inboxListener=listener;listener(conversations);return()=>{inboxListener=null;};}}:{}),offerAttempts:{load:()=>stored,write:v=>{stored=structuredClone(v);}},publish:async context=>{publicationCalls++;if(delayResponse){delayResponse=false;return;}conversations=[notice(context).conversation];if(failReply){failReply=false;throw Error('Lost acknowledgement.');}}});
  return {service,setCards:(value:WildzMarketOwnedCard)=>{currentCard=value;},setConversations:(value:readonly WildsConversation[])=>{conversations=value;},pushInbox:(value:readonly WildsConversation[])=>{conversations=value;inboxListener?.(value);},setListings:(listings:WildzMarketSnapshotV128['listings'])=>{snap={...snap,listings};},connectionPending:(value=true)=>{activationPending=value;},connectionUnobserved:()=>{activationUnobserved=true;},activations:()=>activations,listingAttempts:()=>listingAttempts,fail:()=>{failReply=true;},counts:()=>({publicationCalls,listCalls}),stored:()=>stored};
 }
 
@@ -190,4 +190,41 @@ test('Market reuses an exact whole object already held by the current owner',asy
  const altered=structuredClone(asset);altered.manifest.stats.power++;
  const invalid=withWildzMarketCommunity(base,{...options,...{readOwnCards:()=>[altered]}});await invalid.read();
  assert.equal(invalid.snapshot().collection?.[0]?.asset,undefined);
+});
+
+test('an unobserved offer response stays pending, then retries the exact listing without another sale',async()=>{
+ const r=runtime(seller.handle,false,true),proposal=offer('late-response-001');
+ r.setConversations([notice({kind:'market-offer',offer:proposal}).conversation]);
+ const first=await r.service.respondToOffer!(proposal.offerId,'accepted');
+ assert.equal(first.status,'pending');
+ assert.equal(r.service.snapshot().offers?.[0]?.status,'pending');
+ const retry=await r.service.respondToOffer!(proposal.offerId,'accepted');
+ assert.equal(retry.status,'listed');
+ assert.equal(r.service.snapshot().offers?.[0]?.status,'accepted');
+ assert.equal(r.counts().listCalls,1);
+ assert.equal(r.service.snapshot().purchases.length,0);
+});
+
+test('price refreshes preserve offer projections and suppress duplicate notifications',async()=>{
+ const base=runtime().service;
+ const messages=[notice({kind:'market-offer',offer:offer('value-refresh-001')}).conversation];
+ let currentCard=card,events=0;
+ const service=withWildzMarketCommunity(base,{currentIdentity:()=>base.binding,readCollection:async()=>({cards:[currentCard],transfers:[]}),
+  readConversations:async()=>messages,publish:async()=>assert.fail('read only'),
+  value:{read:async()=>({status:'unavailable',message:'Offline'})}});
+ await service.read();
+ const original=service.snapshot().offers;
+ assert.equal(original?.[0]?.status,'pending');
+ const unsubscribe=service.subscribe(()=>{events++;});
+ const start=events;
+ await service.readValue!(card.assetId);
+ const after=service.snapshot();
+ await service.readValue!(card.assetId);
+ assert.equal(events,start+1);
+ assert.equal(service.snapshot().collection,after.collection);
+ assert.equal(service.snapshot().offers,original);
+ currentCard={...card,claimHead:'next'};
+ await service.read();
+ assert.equal(service.snapshot().offers?.[0]?.status,'stale');
+ unsubscribe();
 });

@@ -11,6 +11,11 @@ import {createMemoryWildzContinuityDatabase} from "./support/memory-wildz-contin
 import {createWildzMarketArchiveStoreV128} from "../src/features/market/wildz-market-archive-v128";
 import {createWildzMarketFundingPortV128} from '../src/features/market/wildz-market-funding-port-v128';
 import {prepareWildzMarketFundingV128,wildzMarketFundingReferenceV128} from '../src/lib/receiz/wildz-market-funding-v128';
+import {withWildzMarketCommunity} from "../src/features/market/wildz-market-community-service";
+import type {WildzMarketOffer} from "../src/features/market/wildz-market-offers";
+import {wildzMarketOfferMessageId} from "../src/features/market/wildz-market-offers";
+import {appendWildsDirectMessage} from "../src/features/play/wilds-messenger-ledger";
+import type {WildsConversation} from "../src/features/play/wilds-messenger-core";
 const path="../src/features/market/wildz-market-controller-v128.js";
 test("market construction and cached subscriptions do not enroll sources or touch the wallet",async()=>{
  const marketModule=await import(path).catch(()=>({}));assert.equal(typeof marketModule.createWildzMarketControllerV128,"function");
@@ -22,9 +27,9 @@ test("market construction and cached subscriptions do not enroll sources or touc
 const digest=(value:unknown)=>sha256PortableBasis(canonicalPortableCardJson(value)).slice(7);
 const clone=<T>(value:T):T=>structuredClone(value);
 function memory(){let value:unknown=null;return {load:()=>clone(value),write:(_key:string,next:unknown)=>{value=clone(next);},withLock:async<T>(_key:string,action:()=>Promise<T>)=>action()};}
-async function fixture(funding?:{ensure(input:unknown,allowCheckout:boolean):Promise<any>},publicListings=false,publishCardValue?: (asset: {kind:'creature';assetId:string})=>Promise<void>){
+async function fixture(funding?:{ensure(input:unknown,allowCheckout:boolean):Promise<any>},publicListings=false,publishCardValue?: (asset: {kind:'creature';assetId:string})=>Promise<void>,assetId='card:one'){
  const marketModule=await import(path);
- const asset={kind:"creature" as const,assetId:"card:one"};
+ const asset={kind:"creature" as const,assetId};
  const selection={asset,semanticIds:[`creature:profile:bob:${"b".repeat(64)}`],sourceDigest:"d".repeat(64),summary:"Bob's creature",resourceUnits:0,creatureCount:1};
  let reserveLost=false,reserveUnobserved=false,nativeListLost=false,nativeListDeferred=false,nativeListWrites=0,publicCancelLost=false;const nativeListEvents=new Map<string,unknown>();let sourceState=reduceWildzMarketSourceV128(initialWildzMarketSourceV128(),{schema:"wildz.market-source-command.v128",kind:"list",attemptId:"listing:one",actorHandle:"bob.receiz.id",listingId:"market:listing:one",selection,priceUsdCents:125},"bob.receiz.id");
  if(publicListings)sourceState=initialWildzMarketSourceV128();
@@ -344,4 +349,52 @@ test('an unavailable public valuation proof cannot disable an already admitted p
  const result=await seller.service.list({asset:{kind:'creature',assetId:'card:one'},priceUsdCents:'125',attemptId:'public:value:pending'});
  assert.equal(result.status,'listed');assert.match(result.message,/value proof pending/);assert.doesNotMatch(result.message,/Purchase connection pending/);
  await buyer.service.read();assert.equal(buyer.service.snapshot().listings[0]!.canBuy,true);assert.equal(f.executeCount(),0);
+});
+
+test("one offer reaches the same public listing, named purchase, single debit and accepted delivery after reopen",async()=>{
+ const alice={id:"offer-flow-alice",handle:"alice.receiz.id"},bob={id:"offer-flow-bob",handle:"bob.receiz.id"};
+ const card={assetId:"wilds:"+"a".repeat(24),title:"Bob's creature",proofDigest:"sha256:"+"d".repeat(64),
+  ownerHandle:bob.handle,claimKaiUPulse:"100000001",claimHead:"claim:one"};
+ const f=await fixture(undefined,true,undefined,card.assetId);
+ let conversations:readonly WildsConversation[]=[];
+ const open=async(actor:typeof alice)=>{
+  const {service}=await f.make(actor===alice?"alice":"bob");
+  let saved:readonly WildzMarketOffer[]=[];
+  return withWildzMarketCommunity(service,{
+   currentIdentity:()=>service.binding,readCollection:async()=>({cards:[card],transfers:[]}),
+   offerAttempts:{load:()=>saved,write:next=>{saved=clone(next);}},
+   readConversations:async()=>conversations,
+   publish:async context=>{
+    const row=appendWildsDirectMessage({sender:actor,recipient:actor===alice?bob:alice,body:"Market offer",
+     clientMessageId:wildzMarketOfferMessageId(context),context,now:"2026-12-12T17:00:00.000Z"});
+    conversations=[row.conversation];
+   }
+  });
+ };
+ const buyer=await open(alice),seller=await open(bob),attemptId="market:offer:roundtrip-001";
+ const sent=await buyer.makeOffer!({assetId:card.assetId,priceUsdCents:"125",attemptId});
+ assert.equal(sent.status,"completed",sent.message);
+ const reply=await seller.respondToOffer!(attemptId,"accepted");
+ assert.equal(reply.status,"listed",reply.message);
+ const listingId=reply.listingId!;
+ const refreshed=await buyer.read();
+ assert.equal(refreshed.offers?.[0]?.listingId,listingId);
+ assert.ok(refreshed.listings.some(l=>l.listingId===listingId&&l.canBuy&&l.priceUsdCents==="125"));
+ const review=await buyer.previewPurchase(listingId);
+ assert.equal(review.priceUsdCents,"125");assert.equal(review.sellerHandle,bob.handle);
+ assert.equal(review.buyerHandle,alice.handle);assert.equal(f.executeCount(),0);
+ const id=review.purchaseId;
+ assert.equal((await buyer.approvePurchase(id)).status,"awaiting-peer");
+ await seller.read();
+ assert.equal((await seller.approvePurchase(id)).status,"awaiting-peer");
+ const peer=f.messages.find(message=>message.senderHandle===bob.handle&&(message.context as {kind:string}).kind==="trade-staged-approval")!;
+ await buyer.receive(peer.context,bob.handle);
+ assert.equal(f.executeCount(),1);
+ assert.equal((await seller.resume(id)).status,"awaiting-acceptance");
+ assert.equal((await buyer.accept(id)).status,"pending");
+ assert.equal((await seller.resume(id)).status,"completed");
+ const cold=await (await open(alice)).read();
+ assert.equal(f.sourceState().listings[listingId]!.status,"sold");
+ assert.ok(!cold.listings.some(l=>l.listingId===listingId&&l.canBuy));
+ assert.equal(f.executeCount(),1);assert.equal(f.nativeListWrites(),1);
 });

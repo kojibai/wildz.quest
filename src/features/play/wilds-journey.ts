@@ -1,6 +1,6 @@
 /** Personal recollections only: this journal never grants resources, ownership, or growth. */
 export const WILDS_JOURNEY_LIMIT = 80;
-export type WildsJourneyKind = "met" | "harvest" | "built" | "discovered" | "home";
+export type WildsJourneyKind = "met" | "harvest" | "built" | "discovered" | "home" | "camp";
 export type WildsJourneyInput = {
   kind: WildsJourneyKind;
   subjectId: string;
@@ -10,7 +10,7 @@ export type WildsJourneyInput = {
   position: { x: number; z: number };
 };
 export type WildsJourneyMemory = WildsJourneyInput & { id: string; timestamp: number };
-const kinds = new Set<WildsJourneyKind>(["met", "harvest", "built", "discovered", "home"]);
+const kinds = new Set<WildsJourneyKind>(["met", "harvest", "built", "discovered", "home", "camp"]);
 const shortString = (value: unknown, limit: number): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim().slice(0, limit) : undefined;
 
@@ -93,11 +93,12 @@ export function recallWildsJourney(
   memories: readonly WildsJourneyMemory[], companionId: string, question: string,
   position?: Readonly<{ x: number; z: number }>
 ): string | null {
-  if (!/remember|memory|memories|together|home|met|built|explor/i.test(question)) return null;
+  if (!/remember|memory|memories|together|home|met|built|explor|camp|bonfire/i.test(question)) return null;
   const shared = sanitizeWildsJourney(memories).filter(memory => memory.companionId === companionId);
   const nearby = position ? shared.filter(memory => Math.hypot(memory.position.x - position.x, memory.position.z - position.z) <= 8) : [];
   const memory = /meet|met|first/i.test(question)
     ? shared.find(memory => memory.kind === "met")
+    : /camp|bonfire/i.test(question) ? [...shared].reverse().find(memory=>memory.kind==="camp")
     : /home|built/i.test(question)
       ? [...shared].reverse().find(memory => memory.kind === "home" || memory.kind === "built")
       : nearby.at(-1) ?? shared.at(-1);
@@ -105,8 +106,28 @@ export function recallWildsJourney(
   const action: Record<WildsJourneyKind, string> = {
     met: "you first met this companion", harvest: "you gathered resources with this companion",
     built: "you completed construction with this companion", discovered: "you discovered a place with this companion",
-    home: "you rested at home with this companion"
+    camp: "you lit a bonfire with this companion", home: "you rested at home with this companion"
   };
   const here = position && Math.hypot(memory.position.x - position.x, memory.position.z - position.z) <= 8;
   return `Your explorer journal remembers that ${action[memory.kind]} near (${Math.round(memory.position.x)}, ${Math.round(memory.position.z)}).${here ? " You are back near that shared place." : ""}`;
+}
+
+// Count only shared fires recorded for both members of the current pack.
+// No proximity guesses, imported labels, ownership or stat changes.
+export function sharedCampCounts(memories:readonly WildsJourneyMemory[], leader:string, supports:readonly string[]) {
+  const fires=new Map<string,Set<string>>();
+  const counts=new Map<string,number>();
+  for(const note of memories) {
+    if(note.kind!=="camp" || !note.companionId) continue;
+    const id=note.companionId;
+    if(id!==leader && !supports.includes(id)) continue;
+    const key=JSON.stringify([note.subjectId,note.position.x,note.position.z]);
+    const present=fires.get(key)??new Set<string>();
+    present.add(id);
+    fires.set(key,present);
+  }
+  for(const group of fires.values()) if(group.has(leader)) {
+    for(const id of group) if(id!==leader) counts.set(id,(counts.get(id)??0)+1);
+  }
+  return counts;
 }

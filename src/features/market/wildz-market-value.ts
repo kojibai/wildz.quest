@@ -8,6 +8,8 @@ export type WildzMarketValueProjection=Readonly<{
  /** The local display runs the SDK law over the game's sealed card inputs.
   * It does not claim SDK native artifact admission or spendable Settlement. */
  valueSource?:'local-card-model';
+ pinnedRate?:string;
+ modifiers?:Readonly<{rarity:string;rarityMultiplierBps:string;growthMultiplierUnits:string}>;
  localModel?:Readonly<{
   source:Readonly<{originKind:'sealed-discovery-upulse'|'sealed-birth-timestamp-projection';originReference:string;cardSealKind:string;cardProofDigest:string;originKaiUPulse:string;originKaiPulse:string}>;
   metadata:SigilMetadataLite;unsigned:UnsignedSeal;appliedDefaults:readonly ValuationLegacyDefault[];
@@ -32,10 +34,28 @@ export function formatWildzMarketKai(upulse:string){
  if(!/^(?:0|[1-9][0-9]{0,39})$/.test(upulse))return '☤KAI —';
  return `☤KAI ${(BigInt(upulse)/1_000_000n).toLocaleString('en-US')}`;
 }
+const validPoint=(p:WildzMarketValuePoint,unit:'usd'|'phi')=>
+ /^(?:0|[1-9][0-9]*)$/.test(p.kaiUPulse)&&/^(?:0|[1-9][0-9]*)$/.test(unit==='phi'?p.phiMicro:p.usdCents??'');
+
+// A collection badge needs just the endpoints. Keep the chart's last valid
+// sample at duplicate coordinates without constructing or sorting SVG points.
 export function wildzMarketValueChange(points:readonly WildzMarketValuePoint[],unit:'phi'|'usd'){
- const ordered=wildzMarketValueGeometry(points,unit).points;if(ordered.length<2)return null;
- const first=ordered[0]!.point,last=ordered.at(-1)!.point,a=BigInt(unit==='usd'?first.usdCents!:first.phiMicro),b=BigInt(unit==='usd'?last.usdCents!:last.phiMicro);
- return a===0n?null:((b-a)*10000n/a).toString();
+ let start:bigint|undefined,end:bigint|undefined,first='',last='';
+ for(const point of points){
+  if(!validPoint(point,unit))continue;
+  const at=BigInt(point.kaiUPulse),amount=unit==='phi'?point.phiMicro:point.usdCents!;
+  if(start===undefined||at<=start){start=at;first=amount;}
+  if(end===undefined||at>=end){end=at;last=amount;}
+ }
+ if(start===end||first==='0')return null;
+ const a=BigInt(first);
+ return ((BigInt(last)-a)*10000n/a).toString();
+}
+
+export function wildzMarketValueBadge(projection:WildzMarketValueProjection){
+ const {proofValuePhiMicro,displayUsdCents,valuationKaiUPulse,algorithm}=projection;
+ const changeBps=wildzMarketValueChange(projection.samples,displayUsdCents===null?'phi':'usd');
+ return {proofValuePhiMicro,displayUsdCents,valuationKaiUPulse,algorithm,changeBps};
 }
 export function formatWildzMarketValueChange(bps:string){
  if(!/^-?(?:0|[1-9][0-9]{0,29})$/.test(bps))return '—';
@@ -46,7 +66,7 @@ export function formatWildzMarketValueChange(bps:string){
 /** Exact integer geometry, including coordinates above Number's safe range.
  * Chart pixels are presentation; amounts and uPulse retain their exact bytes. */
 export function wildzMarketValueGeometry(points:readonly WildzMarketValuePoint[],unit:'phi'|'usd'){
- const selected=points.filter(p=>/^(?:0|[1-9][0-9]*)$/.test(p.kaiUPulse)&&/^(?:0|[1-9][0-9]*)$/.test(unit==='phi'?p.phiMicro:p.usdCents??''));
+ const selected=points.filter(p=>validPoint(p,unit));
  const unique=new Map(selected.map(p=>[p.kaiUPulse,p]));
  const ordered=[...unique.values()].sort((a,b)=>BigInt(a.kaiUPulse)<BigInt(b.kaiUPulse)?-1:BigInt(a.kaiUPulse)>BigInt(b.kaiUPulse)?1:0);
  if(!ordered.length)return {points:[],line:'',minimum:'0',maximum:'0'};

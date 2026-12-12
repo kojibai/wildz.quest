@@ -6,7 +6,6 @@ import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordin
 import { publishWildzCardWithIdentityProof } from "../../lib/receiz/wildz-card-identity-publication";
 import type { WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
 import { useEffect, useRef } from "react";
-import { wildzJsonSerializer } from "../../lib/performance/wildz-json-serializer";
 import { wildzGameplayBackground } from "../../lib/performance/wildz-gameplay-background";
 import { requireGloballyAvailablePublicWildsCard } from "./public-card-registry";
 import { verifyAnyWildsCard, type PortableCardAsset } from "./portable-card";
@@ -60,19 +59,40 @@ export async function publicCardPublicationQueueCooperatively(
   const candidates = [...assets].sort((left, right) =>
     left.id.localeCompare(right.id) || left.proof.digest.localeCompare(right.proof.digest));
   const waiting: PortableCardAsset[] = [];
+  let verified = 0;
   for (let index = 0; index < candidates.length; index += 1) {
     const asset = candidates[index]!;
     try {
       if (!publishedPins.has(`${asset.id}:${asset.proof.digest}`)) {
         const admitted = wildzVaultAdmissionCarriesProofObject(options.proofObjects, asset);
+        if (!admitted) verified++;
         if (admitted || verifyCard(asset)) waiting.push(asset);
       }
     } catch {
       // Invalid cards never enter the public projection.
     }
-    if ((index + 1) % batchSize === 0 && index + 1 < candidates.length) await yieldControl();
+    if (verified >= batchSize && index + 1 < candidates.length) {
+      verified = 0;
+      await yieldControl();
+    }
   }
   return waiting;
+}
+
+export async function ownerCardPublicationOptions(
+  asset: PortableCardAsset, profileHandle?: string, custody?: WildzCrewCustody | null,
+  proofObjects?: WildzAdmittedVaultProofObjects
+) {
+  const session = await defaultIdentityRepository.active();
+  if (!session || !sameWildzPlayerCoordinate(session.actorId, profileHandle ?? session.actorId)) {
+    throw new Error("wildz_card_identity_seal_required");
+  }
+  const ownershipClaims = await readWildzOwnerPublishedOwnershipClaims(defaultContinuityDatabase, session, [asset], custody);
+  return {
+    ownershipClaims, proofObjects, profileHandle,
+    publishWithIdentityProof: (card: PortableCardAsset, signal?: AbortSignal) =>
+      publishWildzCardWithIdentityProof(card, { signal, custody, ownershipClaims, profileHandle })
+  };
 }
 
 export function usePublicCardPublisher(
@@ -100,45 +120,40 @@ export function usePublicCardPublisher(
       if (cancelled || publishing || navigator.onLine === false) return;
       publishing = true;
       try {
-      const now = Date.now();
-      const waiting = await publicCardPublicationQueueCooperatively(assets, publishedPins.current, { proofObjects });
-      const queue = waiting.filter((asset) => (retryAt.current.get(`${asset.id}:${asset.proof.digest}`) ?? 0) <= now);
-      for (const asset of queue) {
-        if (cancelled) break;
-        const pin = `${asset.id}:${asset.proof.digest}`;
-        controller = new AbortController();
-        const requestController = controller;
-        const deadline = setTimeout(() => requestController.abort(), 30_000);
-        // A restored card already readable at its exact revision needs no
-        // upload. Only missing or changed revisions enter the publication rail.
-        const session = await defaultIdentityRepository.active();
-        if (!session || !sameWildzPlayerCoordinate(session.actorId, profileHandle ?? session.actorId)) break;
-        const ownershipClaims = await readWildzOwnerPublishedOwnershipClaims(defaultContinuityDatabase, session, [asset], custody);
-        const published = await requireGloballyAvailablePublicWildsCard(asset, globalThis.fetch, {
-          ownershipClaims,
-          proofObjects,
-          profileHandle,
-          publishWithIdentityProof: (card, signal) => publishWildzCardWithIdentityProof(card, { signal, custody, ownershipClaims, profileHandle }),
-          signal: requestController.signal,
-          prepareBody: async (value) => await wildzJsonSerializer.serialize(value)
-            ?? wildzGameplayBackground.run(() => JSON.stringify(value))
-        }).then(() => true, () => false).finally(() => clearTimeout(deadline));
-        controller = undefined;
-        if (cancelled) return;
-        if (published) {
-          publishedPins.current.add(pin);
-          retryAt.current.delete(pin);
-        } else {
-          retryAt.current.set(pin, Date.now() + RETRY_AFTER_MS);
+        // Start the first reads without waiting for a full Vault scan. A bad
+        // claim or a stalled card must not strand the remainder of the queue.
+        let nextRetryAt = Infinity;
+        for (let start = 0; start < assets.length && !cancelled; start += 32) {
+          if (start && start % 512 === 0) await yieldToBrowser();
+          const waiting = await publicCardPublicationQueueCooperatively(
+            assets.slice(start, start + 32), publishedPins.current, { proofObjects });
+          for (const asset of waiting) {
+            if (cancelled) return;
+            const pin = `${asset.id}:${asset.proof.digest}`;
+            const due = retryAt.current.get(pin) ?? 0;
+            if (due > Date.now()) { nextRetryAt = Math.min(nextRetryAt, due); continue; }
+            const request = new AbortController();
+            controller = request;
+            const deadline = setTimeout(() => request.abort(), 30_000);
+            try {
+              const options = await ownerCardPublicationOptions(asset, profileHandle, custody, proofObjects);
+              request.signal.throwIfAborted();
+              await requireGloballyAvailablePublicWildsCard(asset, globalThis.fetch, { ...options, signal: request.signal });
+              if (cancelled) return;
+              publishedPins.current.add(pin);
+              retryAt.current.delete(pin);
+            } catch {
+              if (cancelled) return;
+              const retry = Date.now() + RETRY_AFTER_MS;
+              retryAt.current.set(pin, retry);
+              nextRetryAt = Math.min(nextRetryAt, retry);
+            } finally {
+              clearTimeout(deadline);
+              controller = undefined;
+            }
+          }
         }
-      }
-      if (cancelled) return;
-      const nextRetryAt = waiting
-        .filter((asset) => !publishedPins.current.has(`${asset.id}:${asset.proof.digest}`))
-        .map((asset) => retryAt.current.get(`${asset.id}:${asset.proof.digest}`))
-        .filter((value): value is number => typeof value === "number")
-        .sort((left, right) => left - right)[0];
-      if (nextRetryAt) retryTimer = setTimeout(schedulePublication, Math.max(0, nextRetryAt - Date.now()));
+        if (!cancelled && Number.isFinite(nextRetryAt)) retryTimer = setTimeout(schedulePublication, Math.max(0, nextRetryAt - Date.now()));
       } finally { publishing = false; }
     };
 

@@ -129,3 +129,20 @@ test("a shared pause follows travel and carried battle outcomes affect the next 
   assert.equal(noticeField(state,{...won,companion:{...won.companion,healing:true}},180000)?.key,"worn");
   assert.equal(noticeField(state,won,240000)?.key,"healed");
 });
+
+test("light offers, a shared camp and the torch respond to the moment and respect the quiet interval",()=>{
+  for(const [extra,key] of [
+    [{canIlluminate:true},"offer-light"],
+    [{fire:{x:1,z:0},canIlluminate:true,packFriend:{name:"Fern",count:2}},"campfire"],
+    [{torch:true,canIlluminate:true},"torch"]
+  ] as const){
+    const state=createFieldAttention();
+    noticeField(state,observation,0);
+    const scene={...observation,...extra};
+    const first=noticeField(state,scene,1500);
+    assert.equal(first?.key,key);
+    assert.equal(!!first?.offerLight,key==="offer-light");
+    if(key==="campfire") assert.match(first!.text,/Fern/);
+    assert.equal(noticeField(state,scene,2000),null);
+  }
+});

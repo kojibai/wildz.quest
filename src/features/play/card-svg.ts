@@ -75,17 +75,18 @@ export function renderWildsCardSvg(asset: PortableCardAsset, options: { origin?:
     : renderWildsCollectibleArt(asset, {width:640,height:405});
   const stock = cardStock(form);
   const foil = wildsCardFoil(asset.proof.digest, form, projectWildsCardFinish(asset).events);
+  const progress = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset) : null;
+  const level = progress?.level ?? 1;
   const statRows = [
     statRow("HEALTH", stats.health, 0, palette.primary),
     statRow("POWER", stats.power, 126, palette.accent),
     statRow("GUARD", stats.guard, 252, palette.primary),
     statRow("SPEED", stats.speed, 378, palette.accent),
-    statRow("BOND", stats.bond, 504, palette.primary)
+    statRow("BOND", progress?.bond ?? stats.bond, 504, palette.primary)
   ].join("");
   const abilityOne = form.abilities[0];
   const abilityTwo = form.abilities[1];
   const story = projectLivingCardStory(asset).excerpt;
-  const level = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset).level : 1;
   const cardPath = standaloneCardUrl(asset.id, options.origin ?? WILDZ_PRODUCT.origin);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="750" height="1050" viewBox="0 0 750 1050" role="img" aria-labelledby="title description">
   <title id="title">${xml(asset.manifest.name)} Wilds card</title><desc id="description">Level ${level}, Stage ${asset.manifest.stage} ${xml(asset.manifest.rarity)} portable Receiz card. ${xml(story)}</desc>

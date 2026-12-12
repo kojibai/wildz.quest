@@ -26,7 +26,6 @@ export const WildsCard = memo(function WildsCard({ asset, previousPortrait, repl
   const creatureSvg = useMemo(() => wildsCardArtwork(asset), [asset]);
   const story = useMemo(() => projectLivingCardStory(asset), [asset]);
   const death = cardDeathRecord(asset, condition);
-  const level = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset).level : 1;
   const fusionBorn = isLivingCardAsset(asset) && asset.manifest.birth.kind === "fusion";
   const livedAppearance = useMemo(() => projectWildsCardFinish(asset), [asset]);
   const foil = useMemo(() => form ? wildsCardFoil(asset.proof.digest, form, livedAppearance.events, "front") : "",
@@ -56,12 +55,14 @@ export const WildsCard = memo(function WildsCard({ asset, previousPortrait, repl
     bounds.current = null;
     sheen.current?.style.removeProperty("--foil-shift");
   };
+  const progress = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset) : null;
+  const level = progress?.level ?? 1;
   const stats = [
     ["Health", asset.manifest.stats.health],
     ["Power", asset.manifest.stats.power],
     ["Guard", asset.manifest.stats.guard],
     ["Speed", asset.manifest.stats.speed],
-    ["Bond", asset.manifest.stats.bond]
+    ["Bond", progress?.bond ?? asset.manifest.stats.bond]
   ] as const;
   const capabilityRuntime = useMemo(() => projectCreatureRuntimeCapabilities(
     projectCreatureCapabilityIdentity(asset),

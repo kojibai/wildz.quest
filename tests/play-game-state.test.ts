@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   applyWildsInput,
   canDiscover,
+  exactCompanionProgress,
   createOwnerBoundInitialPlayState,
   initialPlayState,
   restorePlayState,
@@ -864,6 +865,9 @@ describe("Receiz Wilds game state", () => {
 
     assert.equal(restored.pendingTravelGrowthEvents.length, 1);
     assert.notEqual(settled.inventory, restored.inventory);
+    assert.equal(exactCompanionProgress(settled, settled.inventory[0]!).xp, 1);
+    const reopened = restorePlayState(serializePlayState(settled), "travel.player");
+    assert.equal(exactCompanionProgress(reopened, reopened.inventory[0]!).xp, 1);
     assert.equal(settled.livingProgress[ready.selectedAssetId]!.paths.bond, ready.livingProgress[ready.selectedAssetId]!.paths.bond + 1);
     assert.deepEqual((settled as PlayState & { pendingTravelGrowthEvents?: unknown[] }).pendingTravelGrowthEvents, []);
     assert.equal(replay, settled);

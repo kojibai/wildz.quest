@@ -29,7 +29,7 @@ const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const IDENTITY = /^[a-z0-9:._-]{1,180}$/i;
 const MAX_EVENTS = 16_384;
 const MAX_EFFECTS = 32;
-const MAX_REFERENCES = 512;
+export const MAX_REFERENCES = 512;
 export const MAX_CREATURE_OBSERVER_TURNS = 256;
 export const MAX_CREATURE_OBSERVER_USER_TEXT = 600;
 export const MAX_CREATURE_OBSERVER_REPLY_TEXT = 2_400;
@@ -456,7 +456,7 @@ function assertCheckpointDoesNotRegress(prior: CreatureHistoryProjection, next: 
     )) throw new Error("creature_history_projection_regression");
 }
 
-function applyEffects(prior: CreatureHistoryProjection | null, effects: readonly CreatureHistoryEffect[]) {
+export function applyEffects(prior: CreatureHistoryProjection | null, effects: readonly CreatureHistoryEffect[]) {
   if (!effects.length || effects.length > MAX_EFFECTS) throw new Error("creature_history_effects_invalid");
   let projection = prior;
   for (const effect of effects) {

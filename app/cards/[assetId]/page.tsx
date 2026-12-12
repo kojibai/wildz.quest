@@ -31,6 +31,6 @@ export async function generateMetadata({ params }: { params: Promise<{ assetId: 
 export default async function StandaloneWildzCardPage({ params }: { params: Promise<{ assetId: string }> }) {
   const { assetId } = await params;
   const parsed = parsePublicCardParam(assetId);
-  const initialRecord = await publicCard(parsed.assetId);
+  const initialRecord = publicCard(parsed.assetId);
   return <WildsCardPage assetId={parsed.assetId} initialRecord={initialRecord} />;
 }

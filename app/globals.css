@@ -1151,8 +1151,9 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wildz-profile-card-entry { display: grid; min-width: 0; align-content: start; overflow: hidden; border: 1px solid rgba(151,226,155,.2); border-radius: 18px; background: linear-gradient(155deg, rgba(29,72,52,.9), rgba(5,23,18,.96)); box-shadow: 0 12px 26px rgba(0,0,0,.2); }
 .wildz-profile-card-entry > [data-market-value-asset] { display: grid; min-width: 0; min-height: 52px; gap: 4px; margin: 0; padding: 9px 10px; border: 0; border-bottom: 1px solid rgba(151,226,155,.14); background: rgba(5,23,18,.5); text-decoration: none; }
 .wildz-profile-card-entry > [data-market-value-asset] > span { font-size: 9px; }
-.wildz-profile-card-entry > [data-market-value-asset] > div { min-width: 0; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
-.wildz-profile-card-entry > [data-market-value-asset] strong { font-size: 14px; overflow-wrap: anywhere; }
+.wildz-profile-card-entry > [data-market-value-asset] > div { width: 100%; min-width: 0; justify-content: space-between; flex-wrap: nowrap; gap: 4px; }
+.wildz-profile-card-entry > [data-market-value-asset] > div { font-size: 14px; }
+.wildz-profile-card-entry > [data-market-value-asset] strong { font-size: inherit; white-space: nowrap; }
 .wildz-profile-card-entry > [data-market-value-asset] small { font-size: 9px; }
 .wildz-profile-card-entry > [data-market-value-asset]:hover { background: rgba(48,121,96,.25); }
 .wildz-profile-card-entry > [data-market-value-asset]:focus-visible { outline: 3px solid rgba(113,232,195,.78); outline-offset: -3px; }
@@ -18443,4 +18444,22 @@ body:has(.wilds-stage.is-creation-placement) .wildz-pwa-notice { visibility: hid
   display: inline-flex; align-items:center; justify-content:center; gap:9px; min-height:44px;
   border:1px solid #ffdf934a; border-radius:15px; padding:0 18px;
   color:#ffe6a6; background:linear-gradient(115deg,#264738,#112e2c); font:inherit; font-weight:750; cursor:pointer;
+}
+
+/* The egg and the child occupy the same stage throughout the reveal. */
+.wilds-ceremony-backdrop.lineage {align-items:safe center;overscroll-behavior:contain;}
+.lineage .wilds-ceremony {min-width:0;max-width:100%;}
+.lineage .wilds-ceremony-copy {min-width:0;overflow-wrap:anywhere;}
+.lineage .wilds-birth-traits {display:flex;align-items:center;gap:6px;text-transform:capitalize;color:#e5f5da;font-size:14px;}
+.wilds-birth-traits i {flex:0 0 16px;height:16px;border-radius:50%;border:1px solid #fff7;}
+.wilds-hatch-stage > :is(.wilds-lineage-egg,.wilds-hatched-card) {grid-area:1/1;}
+.wilds-hatch-stage[data-phase="revealed"] .wilds-lineage-egg {pointer-events:none;z-index:1;}
+.wilds-hatched-card .wilds-card-scene {width:100%;min-height:0;aspect-ratio:5/7;}
+.wilds-hatched-card .wilds-card-float {height:100%;}
+@media(max-width:740px) {
+  .lineage .wilds-ceremony {grid-template-columns:minmax(0,1fr);gap:12px;padding:14px;}
+  .lineage .wilds-ceremony-copy {justify-items:center;gap:5px;}
+  .lineage .wilds-ceremony-copy p {font-size:13px;}
+  .lineage .wilds-hatch-stage {width:100%;min-height:0;grid-area:auto;}
+  .lineage .wilds-hatched-card {width:min(100%,310px,max(214px,calc((100dvh - 298px)*.714)));}
 }

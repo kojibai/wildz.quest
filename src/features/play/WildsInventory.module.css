@@ -158,3 +158,57 @@
 .rarityGuide dt {text-transform:capitalize}
 .rarityGuide dd {margin:0;font-weight:800;font-variant-numeric:tabular-nums;color:#fff3c8}
 .rarityGuide p {line-height:1.45;margin:10px 0}
+
+.openCard {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  color: #b5edd6;
+  background: #132d28;
+  border: 1px solid #a6e6cc35;
+  border-radius: 14px;
+  text-decoration: none;
+  font-weight: 650;
+  font-size: 14px;
+}
+.openCard::after { content: "↗"; }
+
+.nest {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;
+  border:1px solid #efcc844d;border-radius:22px;padding:16px;color:#eff6e9;
+  background:radial-gradient(ellipse at 50% 26%, #24504b, transparent 66%), #091e20;
+  text-align:left;font-size:14px;line-height:1.45;
+}
+.nest header,.progress {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;}
+.nest header strong {font-size:18px;}
+.nest header span,.progress span,.review strong {color:#ffe4a1;font-weight:700;}
+.nest progress {width:100%;height:8px;accent-color:#85e1bc;}
+.nest p {margin:0;color:#bcdbd2;font-size:13px;}
+.nest label,.nest .fusionPicker {display:grid;gap:6px;min-width:0;font-weight:650;}
+.nest select,.nest input {display:block;width:100%;min-width:0;min-height:44px;font-size:16px;color:#ebfffa;padding:8px;border:1px solid #acdace42;background:#081917;border-radius:12px;}
+.nest summary {padding:12px 0;cursor:pointer;color:#a3e6cf;min-height:44px;}
+.nest button {min-height:46px;white-space:normal;}
+.pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.pair>div,.review {display:grid;gap:5px;background:#00161475;border-radius:14px;border:1px solid #d4fbe428;padding:12px;}
+.pair>div {justify-items:center;text-align:center;overflow-wrap:anywhere;}
+.pair .portrait,.pair b {width:min(100%,94px);height:86px;display:grid;place-items:center;}
+.pair b {color:#fbd486;font-size:32px;}
+.pair small {color:#bcdfd1;}
+.pair .portrait {
+  background:radial-gradient(ellipse,color-mix(in srgb,var(--creature-glow) 35%,transparent),transparent 70%);
+  width:86px;border-radius:50%;border:1px solid #b8ffdb29;
+}
+.pair {position:relative;gap:12px;}
+.pair::after {
+  content:"✦";position:absolute;left:50%;top:56px;transform:translate(-50%,-50%);
+  display:grid;place-items:center;background:#122c25;color:#ffe6a6;border:1px solid #e6c58266;
+  width:28px;height:28px;border-radius:50%;box-shadow:0 2px 16px #02100d66;
+}
+.review small {display:block;margin-top:8px;color:#a4c4b9;}
+.nest progress {appearance:none;background:#102824;border:0;border-radius:8px;}
+.nest progress::-webkit-progress-bar {background:#102824;border-radius:8px;}
+.nest progress::-webkit-progress-value {border-radius:8px;background:linear-gradient(90deg,#5adaae,#ffe394);}
+.nest progress::-moz-progress-bar {border-radius:8px;background:linear-gradient(90deg,#5adaae,#ffe394);}
+.nest button[type=button]:global(.button-outline) {color:#cef8ea;background:#10271f;border:1px solid #8ebba543;}

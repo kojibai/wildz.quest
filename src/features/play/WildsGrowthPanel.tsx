@@ -3,12 +3,13 @@
 import {useState} from "react";
 import {WildsPageJump} from "./WildsPageJump";
 import styles from "./WildsInventory.module.css";
+import {ascensionValueUnits,growthPercentLabel} from "./ascension-value";
 import {growthMoment} from "./wilds-growth-moment";
 import momentStyles from "./WildsCardMilestones.module.css";
 import {creatureJourney} from "./creature-journey";
 import {oddsLabel} from "./wilds-rarity";
 import {creatureForm} from "./creature-catalog";
-import { growthReadiness } from "./growth-engine";
+import { growthReadiness, questProgress } from "./growth-engine";
 import { currentCreatureHistoryProjection, currentRevision } from "./living-card-proof";
 import { isLivingCardAsset, type GrowthPath, type LivingGrowthSnapshot } from "./living-card-types";
 import type { PortableCardAsset } from "./portable-card";
@@ -23,10 +24,10 @@ const PATH_LABELS: Record<GrowthPath, string> = {
 };
 
 const MISSING_LABELS = {
-  bond: "Build the required bond through journeys and care.",
+  bond: "Build bond by training or exploring new ground.",
   achievement: "Earn an unused qualifying achievement.",
   character_quest: "Complete this companion's character quest.",
-  catalyst: "Earn the required Ascension Catalyst through play.",
+  catalyst: "Lead a victory against a Mythic or Eternal creature.",
   recovery: "Let this companion finish its recovery period."
 } as const;
 
@@ -35,13 +36,15 @@ export function WildsGrowthPanel({
   progress,
   catalystIds,
   now,
-  onAscend, onTrain, onRest, onLead, onEvolve, resting, retired, cooldown
+  energy, lastAction, onAscend, onTrain, onRest, onLead, onEvolve, resting, retired, cooldown
 }: {
   asset: PortableCardAsset;
   progress: LivingGrowthSnapshot | null;
   catalystIds: string[];
   now: string;
   onAscend: () => void;
+  energy?: number;
+  lastAction?: {id: string; title: string; detail: string};
   onTrain: () => void;
   onRest: () => void;
   onLead?: () => void;
@@ -54,9 +57,24 @@ export function WildsGrowthPanel({
   const [open, setOpen] = useState(false);
   const name = asset.manifest.name;
   const cooling = cooldown && Date.parse(cooldown) > Date.parse(now);
-  const train = <button type="button" className="button button-primary" disabled={!!cooling} onClick={onTrain}>
-    {cooling ? `Resting · ${Math.ceil((Date.parse(cooldown) - Date.parse(now))/60000)} min` : `Train with ${name}`}
-  </button>;
+  const [attempt, setAttempt] = useState<{previous?: string} | null>(null);
+  const tired = energy !== undefined && energy < 20;
+  const result = attempt && lastAction?.title === "train" && lastAction.id !== attempt.previous
+    ? lastAction.detail : null;
+  const train = <>
+    <button type="button" className="button button-primary" disabled={!!cooling || tired} onClick={() => {
+      setAttempt({previous: lastAction?.id});
+      onTrain();
+    }}>
+      {cooling ? `Resting · ${Math.ceil((Date.parse(cooldown) - Date.parse(now))/60000)} min`
+        : tired ? `Train at 20 energy · ${Math.floor(energy)}/20` : `Train with ${name}`}
+    </button>
+    <div role="status">
+      {result && <p>{result}</p>}
+      {tired && <p>{resting ? "Resting at camp. Training unlocks at 20 energy." : "Rest at camp to recover energy."}</p>}
+    </div>
+    {tired && !resting && <button className="button button-outline" type="button" onClick={onRest}>Rest at camp</button>}
+  </>;
   if (!isLivingCardAsset(asset)) {
     return <section className="wilds-growth-panel">
       <p className="wilds-growth-legacy">This verified legacy card becomes living when its next earned action is sealed.</p>
@@ -84,10 +102,11 @@ export function WildsGrowthPanel({
     <section className="wilds-growth-panel" aria-label="Living card growth">
       <header aria-live="polite">
         <div><span>{name} · Stage {revision.stage}{revision.ascensionRank ? ` · Ascension ${revision.ascensionRank}` : ""}</span>
-          <strong>Level {level} · {level >= 10 ? "Max level" : `${xp} / 100 XP`}</strong></div>
+          <strong>Level {level} · {level >= 10 ? revision.stage===3 ? "Ascension path" : "Ready for growth" : `${xp} / 100 XP`}</strong></div>
         <b>{bond} bond</b>
       </header>
       <progress aria-label="Experience toward next level" value={level >= 10 ? 100 : xp} max={100} />
+      {!retired && level < 10 && <p>{100 - xp} XP to Level {level+1} · Train +40 · New trail cell +1 · New habitat signal +6 · Battle win +18 or +24</p>}
       {journey?.bond ? <p>{journey.bond === 1 ? `A first light appeared on ${name}’s coat after your first milestone together.`
         : `${journey.bond === 63 ? "63+" : journey.bond} shared milestones. The lights on ${name}’s coat grow with your bond.`}</p> : null}
       {latest && <div key={latest.current.digest} className={momentStyles.memory} role="status" data-kind={latest.kind}>
@@ -108,9 +127,9 @@ export function WildsGrowthPanel({
         : recovering ? (!resting && <button className="button button-primary" type="button" onClick={onRest}>Rest with {name}</button>) : train)}
       {next && !retired && <div className="wilds-growth-next">
         <span>Stage {next.stage} · {next.rarity} · {oddsLabel(next.rarity)}</span><strong>{next.name}</strong>
-        <p>Level {level} / {next.evolution.level} · Bond {bond} / {next.evolution.bond}</p>
+        <p>{level>=next.evolution.level ? "Level ready" : `Level ${level} / ${next.evolution.level}`} · {bond>=next.evolution.bond ? "Bond ready" : `Bond ${bond} / ${next.evolution.bond}`}</p>
         {onEvolve ? <button type="button" className="button button-primary" onClick={onEvolve}>Evolve into {next.name}</button>
-          : <p>Train together for 40 XP. Once level and bond are ready, each new growth milestone gives one chance. An unlocked evolution stays ready.</p>}
+          : <p>With level and bond ready, each new growth milestone gives one chance to evolve, even at Level 10.</p>}
       </div>}
       <div className="wilds-growth-paths">
         {(Object.entries(paths) as Array<[GrowthPath, number]>).map(([path, value]) => (
@@ -121,7 +140,10 @@ export function WildsGrowthPanel({
       <div className="wilds-growth-next">
         <span>What remains</span>
         <strong>{requirements.mode === "ascension" ? `Ascension ${requirements.ascensionRank}` : "Next evolution"}</strong>
-        <p>{requirements.quest.label}</p>
+        {requirements.mode === "ascension" && <p>Next rank adds {growthPercentLabel(ascensionValueUnits(requirements.ascensionRank) - ascensionValueUnits(requirements.ascensionRank - 1))} of the rarity-adjusted base to the Wildz estimate.</p>}
+        <p>{questProgress(asset, requirements.quest)} / {requirements.quest.label}</p>
+        <p>Bond {bond} / {requirements.bond} · Tier {requirements.catalystTier} Catalyst</p>
+        {readiness.missing.includes("recovery") && readiness.progress.recoveryUntil && <p>Recovering until {new Date(readiness.progress.recoveryUntil).toLocaleString()}</p>}
         {readiness.missing.length ? (
           <ul>{readiness.missing.map((missing) => <li key={missing}>{MISSING_LABELS[missing]}</li>)}</ul>
         ) : <p className="wilds-growth-ready">Every gate is earned. The next form is ready to seal.</p>}

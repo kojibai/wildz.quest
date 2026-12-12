@@ -107,3 +107,64 @@ test("elapsed camp recovery persists the exact creature revision and history", (
   assert.equal(rested.pendingSyncAssetIds.includes(recovered.id), true);
   assert.deepEqual(rested.livingProgress[recovered.id], currentRevision(recovered).growth);
 });
+
+test("Vault trains the exact restored sibling without discovery bookkeeping and never substitutes a sibling", () => {
+  const owner = "sibling_keeper";
+  const capturedAt = "2026-08-11T12:00:00.000Z";
+  const pair = ["a","b"].map(encounterId => admitLegacyCard(sealCollectedCard({
+    formId:"voltray-1", ownerReceizId:owner, encounterId, capturedAt
+  }), capturedAt));
+  const state = {...createOwnerBoundInitialPlayState(owner, capturedAt), inventory:pair,
+    selectedAssetId:pair[0]!.id, selectedCardId:"voltray", discoveredCardIds:[] as string[]};
+  const kaiUPulse = deriveKaiKlokMoment({occurredAt:"2026-08-11T13:00:00.000Z",authority:"local"}).uPulse;
+  const input = {type:"train" as const, assetId:pair[1]!.id, cardId:"voltray", kaiUPulse};
+  const trained = applyWildsInput(state,input);
+  assert.equal(trained.inventory[0],pair[0]);
+  assert.equal(trained.selectedAssetId,input.assetId);
+  const card = trained.inventory[1]!;
+  assert.ok(isLivingCardAsset(card));
+  assert.equal(currentCreatureHistoryProjection(card).xp,40);
+  assert.match(trained.actionHistory.at(-1)!.detail,/40 XP/);
+  const repeat = applyWildsInput(trained,input);
+  assert.equal(repeat.inventory,trained.inventory);
+  assert.equal(repeat.beans,trained.beans);
+  assert.equal(repeat.energy,trained.energy);
+  assert.match(repeat.lastEvent,/resting/);
+  for(const invalid of [{...input,assetId:"gone"},{...input,cardId:"mintcub"}]){
+    const blocked = applyWildsInput(state,invalid);
+    assert.equal(blocked.inventory,state.inventory);
+    assert.equal(blocked.beans,state.beans);
+    assert.match(blocked.lastEvent,/unavailable/);
+  }
+});
+
+test("a full inline reference list still earns travel XP once and reopens with the same prior history", async () => {
+  const {appendLivingCardHistory, verifyLivingCard} = await import("../src/features/play/living-card-proof");
+  const {earnedGrowthIds} = await import("../src/features/play/growth-engine");
+  const {restorePlayState, serializePlayState} = await import("../src/features/play/game-state");
+  const owner = "long_trail_keeper";
+  const base = createOwnerBoundInitialPlayState(owner,"2026-08-11T10:00:00.000Z");
+  const card = base.inventory[0]!;
+  assert.ok(isLivingCardAsset(card));
+  const prior = currentCreatureHistoryProjection(card);
+  const eventIds = Array.from({length:512},(_,i)=>`active_travel:${card.id}:0:${i}`);
+  const held = appendLivingCardHistory({asset:card,event:{
+    eventId:"migration:old-travel", occurredAt:"2026-08-11T10:01:00.000Z",
+    rulesetVersion:"wildz.gameplay.v4-alpha",source:{authority:"local",mode:"world",actorId:owner,activityId:"old-travel"},
+    effects:[{kind:"legacy-checkpoint",projection:{...prior,level:6,xp:12,growth:{...prior.growth,eventIds}}}], evidence:{}
+  }});
+  const kaiUPulse = deriveKaiKlokMoment({occurredAt:"2026-08-11T10:05:00.000Z",authority:"local"}).uPulse;
+  const moved = applyWildsInput({...base,inventory:[held],player:{x:7.9,z:0}}, {type:"move",direction:"east",kaiUPulse});
+  assert.equal(moved.pendingTravelGrowthEvents.length,1);
+  const settled = applyWildsInput(moved,{type:"settle-pending-travel-growth"});
+  const reopened = restorePlayState(serializePlayState(settled),owner);
+  const grown = reopened.inventory[0]!;
+  assert.ok(isLivingCardAsset(grown) && verifyLivingCard(grown).ok);
+  assert.deepEqual(currentCreatureHistoryProjection(grown).growth.eventIds,eventIds);
+  assert.equal(currentCreatureHistoryProjection(grown).xp,13);
+  assert.equal(earnedGrowthIds(grown).length,513);
+  assert.equal(earnedGrowthIds(grown, currentCreatureHistoryProjection(held), held.manifest.history!.events.length).length,512);
+  assert.equal(grown.manifest.history?.events.at(-1)?.parentDigest,held.manifest.history?.headDigest);
+  const replay = applyWildsInput({...reopened,pendingTravelGrowthEvents:moved.pendingTravelGrowthEvents},{type:"settle-pending-travel-growth"});
+  assert.equal(replay.inventory[0]!.proof.digest,grown.proof.digest);
+});

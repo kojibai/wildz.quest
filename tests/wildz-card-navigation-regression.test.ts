@@ -67,3 +67,19 @@ test("standalone and send controls retain local truth and mobile focus", () => {
   assert.match(consciousness, /event\.currentTarget\.blur\(\)/);
   assert.match(css, /@media \(max-width: 820px\)[\s\S]*?\.wilds-creature-consciousness textarea,[\s\S]*?\.wilds-card-send-control input \{ font-size: 16px; \}/);
 });
+
+test("owner and canonical QR links share one full Market card with verified source fallback",()=>{
+  const read=(path:string)=>readFileSync(path,"utf8");
+  const scoped=read("app/u/[handle]/cards/[assetId]/page.tsx");
+  assert.match(scoped,/resolvePublicWildsCardRecord\(id, WILDZ_PRODUCT.origin, owner.actorId\)/);
+  assert.match(scoped,/<WildsCardPage assetId=\{id\} profileHandle=\{owner.actorId\}/);
+  const page=read("src/features/play/WildsCardPage.tsx");
+  assert.match(page,/parsePublicWildsCardRecord\(result.record\)/);
+  assert.match(page,/record\?\.assetId === assetId/);
+  assert.match(page,/\/market\?card=\$\{encodeURIComponent\(assetId\)\}/);
+  for(const file of [page,read("src/features/market/WildzMarketDiscovery.tsx"),read("src/features/market/WildzMarketCommunity.tsx")]){
+    assert.match(file,/<WildzCardDetail /);
+  }
+  const vault=read("src/features/play/WildsInventory.tsx");
+  assert.match(vault,/wilds-selected-card-stage[\s\S]+wilds-save-card-button[\s\S]+<WildsCardFamily key=\{`family:[\s\S]+<WildsGrowthPanel\s+key=\{`growth:/);
+});
