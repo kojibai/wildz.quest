@@ -1,3 +1,4 @@
+import {creatureJourney} from "./creature-journey";
 import { projectCreatureExpression, type CreatureExpression } from "./wilds-creature-expression";
 import { discoveryMark, portraitTraits } from "./wilds-portrait-traits";
 import { wildsFaceUnit as unit } from "./wilds-face-motion";
@@ -219,13 +220,43 @@ function historyPaint(finish: ReturnType<typeof readCardFinish>, id:string) {
  return `<filter id="${id}-history" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="${saturation}"/><feColorMatrix type="hueRotate" values="${hue}"/>${shade}</filter>`;
 }
 
+// The marks live inside the authored torso transform, below the face and
+// behind the paws. Their placement survives resizing, leveling and healing.
+function journeyMarks(asset: PortableCardAsset, id: string) {
+ const memory = creatureJourney(asset);
+ if (!memory) return "";
+ const {side, angle, warmth, damage, mending} = memory;
+ let silk = "";
+ if (warmth) {
+  const count = Math.min(5, Math.ceil(Math.log2(1 + memory.bond)));
+  const arc = Math.round(unit(asset.id, 93) * 20);
+  const lights = Array.from({length:count}, (_,i) => {
+   const y = i * 11, x = 7 * Math.sin(i + arc);
+   return `<path transform="translate(${x.toFixed(1)} ${y}) scale(${i ? ".82" : "1.18"})" d="M0 -8Q1 -1 7 0Q1 1 0 8Q-1 1 -7 0Q-1 -1 0 -8Z" fill="url(#${id}-glow)" stroke="#fff7d4" stroke-width="1.6"/>`;
+  }).join("");
+  silk = `<g data-bond-lights="${count}" transform="translate(${memory.bondSide*23} 313) rotate(${memory.bondSide*(9+arc/2)})" opacity="${(.68+.32*warmth).toFixed(2)}">${lights}</g>`;
+ }
+ if (!damage && !mending) return silk;
+ const cut = "M-16 11Q-8 1 -3 0L-1 2Q7 -6 17 -11M-6 13Q0 6 9 2";
+ const depth = (.24 + .68 * damage).toFixed(2);
+ return silk + `<g data-battle-mark="${mending ? damage ? "mending" : "healed" : "hurt"}" transform="translate(${side*42} 339) scale(${side} 1) rotate(${angle})" fill="none" stroke-linecap="round" stroke-linejoin="round">
+ <path d="${cut}" stroke="#3a1e3b" opacity="${depth}" stroke-width="${(2+5*damage).toFixed(2)}"/>
+ <path d="${cut}" transform="translate(0 1)" stroke="${mending ? "#edac47" : "#faad8f"}" stroke-width="${mending ? 2.8 : 1.8}" stroke-dasharray="${mending && damage ? `${(1-damage)*59} 65` : "none"}"/>
+ <path d="${cut}" transform="translate(0 2)" stroke="#fff2c6" stroke-width="1.1"/>
+ ${mending && !damage ? '<path d="M11 -17Q12 -9 18 -8Q12 -7 11 0Q10 -7 4 -8Q10 -9 11 -17" fill="#fff6c2"/>' : ""}
+ </g>`;
+}
+
 /** Presentation edition only. The original proof renderer and its historical
  * digest law stay intact. Geometry is the existing genome/earned-level view. */
-export function renderWildsCollectibleArt(asset:PortableCardAsset,options:Readonly<{width:number;height:number;pose?:HeartboundPose;habitat?:boolean}>){
+export function renderWildsCollectibleArt(asset:PortableCardAsset,options:Readonly<{width:number;height:number;pose?:HeartboundPose;habitat?:boolean|"transparent"}>){
  const genome=isLivingCardAsset(asset)?currentLivingGenome(asset):deriveBirthGenome({formId:asset.manifest.formId,proofDigest:asset.proof.digest,variant:asset.manifest.variant.traits}),growth=projectCardCreatureLevelAppearance(asset);
- const finish = options.habitat===false ? undefined : projectWildsCardFinish(asset);
+ // The historical habitat:false view preserves its original contours.
+ // A transparent collectible omits only scenery and its cast shadow.
+ const collectible = options.habitat !== false;
+ const finish = collectible ? projectWildsCardFinish(asset) : undefined;
  const seed=genome.identityAnchor;
- const id=`wca-${sha256PortableBasis(`${seed}:${asset.proof.digest}:${growth.level}:${options.pose??'card'}:${finish?.care}:${finish?.hue}:${finish?.saturation}`).slice(7,23)}`;
+ const id=`wca-${options.habitat === "transparent" ? "mini-" : ""}${sha256PortableBasis(`${seed}:${asset.proof.digest}:${growth.level}:${options.pose??'card'}:${finish?.care}:${finish?.hue}:${finish?.saturation}`).slice(7,23)}`;
  // Materialize only the display copy. Original proof rendering and palette stay byte-identical.
  const palette = genome.palette;
  const p = {
@@ -233,15 +264,15 @@ export function renderWildsCollectibleArt(asset:PortableCardAsset,options:Readon
   accent: inheritedCreatureColor(palette.accent), glow: inheritedCreatureColor(palette.glow)
  };
  const display = {...genome, palette: p};
- const traits=options.habitat!==false && genome.presentation ? projectCreatureExpression(genome) : undefined;
+ const traits=collectible && genome.presentation ? projectCreatureExpression(genome) : undefined;
  const original=renderHeartboundSvg(display,options.pose??'card',{width:options.width,height:options.height,title:asset.manifest.name,fit:'full-body',levelAppearance:growth});
- const habitat=projectWildsCardArtHabitat(asset,genome),scene=options.habitat===false?null:scenery(habitat,display,id);
+ const habitat=projectWildsCardArtHabitat(asset,genome),scene=!collectible || options.habitat==="transparent"?null:scenery(habitat,display,id);
  const paints=Object.entries(p).sort(([a],[b])=>a.localeCompare(b));
  const gradients=paints.map(([key,c])=>`<radialGradient id="${id}-${key}" cx=".42" cy=".38" r=".69" fx=".27" fy=".15"><stop stop-color="#fff4cd"/><stop offset=".23" stop-color="${xml(color(c))}"/><stop offset=".57" stop-color="${xml(color(c))}"/><stop offset=".86" stop-color="#172040"/><stop offset="1" stop-color="${color(p.glow)}"/></radialGradient>`).join('');
  const eyes=`<radialGradient id="${id}-down" cx=".45" cy=".4" r=".66"><stop stop-color="#fffcdd"/><stop offset=".64" stop-color="#ffe4bd"/><stop offset="1" stop-color="${color(p.secondary)}"/></radialGradient><linearGradient id="${id}-iris" x2=".18" y2="1"><stop stop-color="#0a102f"/><stop offset=".4" stop-color="${color(traits?.iris??p.secondary)}"/><stop offset=".74" stop-color="${color(p.glow)}"/><stop offset="1" stop-color="#fff4cb"/></linearGradient>
  <linearGradient id="${id}-sclera" x2="0" y2="1"><stop stop-color="#7e94ba"/><stop offset=".48" stop-color="#fffaff"/><stop offset="1" stop-color="#fff4ce"/></linearGradient>`;
  let body=original.slice(original.indexOf('>')+1,original.lastIndexOf('</svg>'));
- if(scene && (!options.pose||options.pose==='card')) {
+ if(collectible && (!options.pose||options.pose==='card')) {
   if(traits) body=standingPortrait(body,display,id,traits);
   if(display.presentation?.face.head==='crested'){
    body=body.replace('Q164 35 225 17L280 2L335 17Q396 35 403 107',
@@ -257,7 +288,7 @@ export function renderWildsCollectibleArt(asset:PortableCardAsset,options:Readon
     const fit=Math.min(Number(scale),.944/growth.limb);
     return `transform="translate(280 228) scale(${fit.toFixed(4)}) translate(-280 -220)">`;
    });
-  body=body.replace('<g data-slot="aura_back">',`<ellipse cx="280" cy="411" rx="157" ry="21" fill="url(#${id}-pool)"/><g data-slot="aura_back">`);
+  if(scene) body=body.replace('<g data-slot="aura_back">',`<ellipse cx="280" cy="411" rx="157" ry="21" fill="url(#${id}-pool)"/><g data-slot="aura_back">`);
  }
  // Shade the authored anatomy and add surface-specific texture inside its paths.
  body=body.replace(/<path\b[^>]*\/>/g,path=>{
@@ -266,9 +297,12 @@ export function renderWildsCollectibleArt(asset:PortableCardAsset,options:Readon
   const grain=path.replace(/fill="[^"]*"/,`fill="url(#${id}-texture)"`).replace(/stroke="[^"]*"/g,'stroke="none"').replace(/opacity="[^"]*"/g,'');
   return `${painted}<g opacity=".24">${grain}</g>`;
  });
- if(scene && traits) {
+ if(traits) {
   body=polishPortrait(body,display,id,traits);
   body=portraitTraits(body,display,traits,id);
+  const marks = journeyMarks(asset,id);
+  if (marks) body=body.replace(/(<g data-slot="torso"><g [^>]*>.*?)<\/g><\/g>/s,
+    (_,start)=>start+(body.includes("data-portrait-build=")?marks:`<g transform="translate(280 0)">${marks}</g>`)+"</g></g>");
  }
  if(finish?.care==="comfort") body=body.replace('data-slot="aura_front"', 'data-slot="aura_front" opacity=".94"');
  // Scenery covers the portrait viewport; anatomy retains the proof renderer's
@@ -277,5 +311,5 @@ export function renderWildsCollectibleArt(asset:PortableCardAsset,options:Readon
  const root=original.slice(0,original.indexOf('>')).replace('viewBox="0 0 560 440"',`viewBox="0 0 ${options.width} ${options.height}"`).replace('data-heartbound=',`data-art-edition="${WILDS_COLLECTIBLE_ART_EDITION}" data-habitat-source="${habitat.source}" data-habitat-region="${xml(habitat.region)}" data-art-identity="${xml(seed)}" data-heartbound=`);
  const tint=finish ? historyPaint(finish,id) : '';
  const layers=(scene?viewport('habitat-back',scene.back,'slice'):'')+viewport('creature',body,'meet')+(scene?viewport('habitat-front',scene.front,'slice'):'');
- return root+`><defs>${gradients}${texture(genome.surface.kind,`${id}-texture`,traits?genome.surface.pattern:seed)}${scene?eyes+scene.defs+tint:''}</defs>${tint?`<g filter="url(#${id}-history)">${layers}</g>`:layers}</svg>`;
+ return root+`><defs>${gradients}${texture(genome.surface.kind,`${id}-texture`,traits?genome.surface.pattern:seed)}${collectible?eyes+(scene?.defs ?? '')+tint:''}</defs>${tint?`<g filter="url(#${id}-history)">${layers}</g>`:layers}</svg>`;
 }

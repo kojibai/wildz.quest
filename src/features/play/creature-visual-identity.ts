@@ -1,3 +1,4 @@
+import {creatureJourney} from "./creature-journey";
 import { projectCreatureExpression, type CreatureExpression } from "./wilds-creature-expression";
 import { creatureForm, creatureForms } from "./creature-catalog";
 import { deriveKaiCreatureBirth } from "./kai-creature-birth";
@@ -16,6 +17,9 @@ export type CreatureVisualFace = Readonly<{
   eye: LivingCardGenome["face"]["eye"];
   mouth: LivingCardGenome["face"]["mouth"];
   blinkMs: number;
+  irisScale?: number;
+  blush?: number;
+  catchlights?: number;
 }>;
 
 export type FunctionalAppendage = Readonly<{
@@ -51,6 +55,7 @@ export type CreatureCoat = Readonly<{
   chest: boolean;
   limb: boolean;
   tail: boolean;
+  discovery?: CreatureExpression["markings"];
 }>;
 
 export type CreatureVisualIdentity = Readonly<{
@@ -99,6 +104,7 @@ export function projectLivingGenomeCreatureVisualIdentity(
   const identity = identityForGenome(genome, sha256PortableBasis(`wildz.creature.face:${genome.identityAnchor}`));
   const { body, markings } = identity;
   const sites = markings.placements;
+  const expression = projectCreatureExpression(genome);
   return {
     formId,
     palette: { ...genome.palette },
@@ -107,8 +113,9 @@ export function projectLivingGenomeCreatureVisualIdentity(
       detail: genome.anatomy.detail,
       locomotion: genome.skeleton.locomotion,
       surface: genome.surface.kind,
-      expression: projectCreatureExpression(genome),
+      expression,
       coat: {
+        discovery: expression?.markings,
         pattern: genome.surface.pattern, build: body.build, shoulder: body.shoulder, hip: body.hip, paw: body.paw,
         topology: markings.topology, density: markings.density, asymmetry: markings.asymmetry,
         forehead: sites.includes("forehead"), eye: sites.includes("eye"), cheek: sites.includes("cheek"),
@@ -176,32 +183,49 @@ export function projectEncounterCreatureVisualIdentity(input: {
     proofDigest: input.identity.identityDigest,
     variant: traits
   }, { generatorVersion: 3 });
-  return projectLivingGenomeCreatureVisualIdentity(genome, form.id, {
-    morphology: {
-      head: input.identity.anatomy.head,
-      torso: input.identity.anatomy.torso,
-      limb: input.identity.anatomy.limb,
-      symmetry: input.identity.anatomy.asymmetry
-    },
-    cadenceMs: input.identity.motion.cadenceMs,
-    fingerprint: input.identity.visualFingerprint
-  });
+  return projectLivingGenomeCreatureVisualIdentity(genome, form.id, discoveryTraits(input.identity));
 }
 
-export function projectCardCreatureVisualIdentity(asset: PortableCardAsset): CreatureVisualIdentity {
-  const visual=projectBaseCardCreatureVisualIdentity(asset);
+function discoveryTraits(identity: LivingCreatureIdentityV3): VisualIdentityOverrides {
+  const {head, torso, limb, asymmetry} = identity.anatomy;
+  return {
+    morphology: {head, torso, limb, symmetry: asymmetry},
+    cadenceMs: identity.motion.cadenceMs,
+    fingerprint: identity.visualFingerprint
+  };
+}
+
+export function projectCardCreatureVisualIdentity(asset: PortableCardAsset, view: "identity" | "portrait" = "identity"): CreatureVisualIdentity {
+  let visual=projectBaseCardCreatureVisualIdentity(asset, view);
   const growth=projectCardCreatureLevelAppearance(asset);
+  const journey = view === "portrait" ? creatureJourney(asset) : undefined;
+  const expression = visual.anatomy.expression;
+  if (journey && expression) {
+    // Existing motion channels carry earned familiarity and tired posture.
+    // Keep locomotion, collision, capability and the immutable genome intact.
+    const {warmth, damage} = journey;
+    visual = {...visual, anatomy: {...visual.anatomy, expression: {...expression,
+      pitch: expression.pitch + damage * .13 - warmth * .035,
+      tilt: expression.tilt * (1 + warmth * .6),
+      breath: expression.breath * (1 + damage * .22),
+      intensity: expression.intensity * (1 + warmth * .15 - damage * .27),
+      sway: expression.sway * (1 + warmth * .4 - damage * .35)
+    }}};
+  }
   if(growth.level===1)return visual;
   return {...visual,morphology:{...visual.morphology,head:visual.morphology.head*growth.head,
     torso:visual.morphology.torso*growth.torso,limb:visual.morphology.limb*growth.limb}};
 }
 
-function projectBaseCardCreatureVisualIdentity(asset: PortableCardAsset): CreatureVisualIdentity {
+function projectBaseCardCreatureVisualIdentity(asset: PortableCardAsset, view: "identity" | "portrait"): CreatureVisualIdentity {
   const form = creatureForm(asset.manifest.formId);
   if (!form) throw new Error("wilds_creature_visual_form_unknown");
   const variant = asset.manifest.variant;
   const living = isLivingCardAsset(asset);
-  if (variant.generatorVersion === 3 && form.stage === 1 && (!living || asset.manifest.birth.kind !== "fusion")) {
+  // Discovery identity stays exact across capture and migration. For the
+  // actor's display use the same carried traits as the collectible portrait.
+  if (view === "identity" && variant.generatorVersion === 3 && form.stage === 1
+    && (!living || asset.manifest.birth.kind !== "fusion")) {
     return projectEncounterCreatureVisualIdentity({ identity: variant.traits.identity, formId: form.id });
   }
   const genome = living
@@ -216,11 +240,10 @@ function projectBaseCardCreatureVisualIdentity(asset: PortableCardAsset): Creatu
       return projectLivingGenomeCreatureVisualIdentity(genome, form.id);
     }
     const identity = variant.traits.identity;
-    return projectLivingGenomeCreatureVisualIdentity(genome, form.id, {
-      morphology: { head: identity.anatomy.head, torso: identity.anatomy.torso, limb: identity.anatomy.limb, symmetry: identity.anatomy.asymmetry },
-      cadenceMs: identity.motion.cadenceMs,
-      fingerprint: identity.visualFingerprint
-    });
+    if (form.stage === 1 && !validateLivingCreatureIdentity(identity).ok) {
+      throw new Error("wilds_encounter_visual_identity_invalid");
+    }
+    return projectLivingGenomeCreatureVisualIdentity(genome, form.id, discoveryTraits(identity));
   }
   if (variant.generatorVersion === 2) {
     const profile = variant.traits.birthProfile;

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {renderToStaticMarkup} from "react-dom/server";
-import {browseWildsCrewCards,indexWildsCrewCards,WILDS_CREW_PAGE_SIZE} from "../src/features/play/wilds-crew-browser";
+import {browseWildsCrewCards,selectWildsCrewCards,pageWildsCrewCards,indexWildsCrewCards,WILDS_CREW_PAGE_SIZE} from "../src/features/play/wilds-crew-browser";
 import {sealCollectedCard,type PortableCardAsset} from "../src/features/play/portable-card";
-import {WildsCrewPanel} from "../src/features/play/WildsCrewPanel";
+import {mountPanelComponent,panelElements} from "./support/panel-component-harness";
+import {WildsCrewPanel,type WildsCrewView} from "../src/features/play/WildsCrewPanel";
 import {WildsCrewCreatureControls} from "../src/features/play/WildsCrewCreatureControls";
 import {renderPortableCreatureThumbnail} from "../src/features/play/WildsCreatureThumbnail";
 
@@ -66,4 +67,56 @@ test("the paw panel shows bounded actual identity portraits with search, filters
 test("empty eligible crew stays a useful empty state without fake selectable creatures",()=>{
   const html=renderToStaticMarkup(<WildsCrewPanel cards={[]} modes={{}} accompanyingAssetIds={["stale"]} onModeChange={()=>{}} />);
   assert.match(html,/Find a creature to start your crew/);assert.doesNotMatch(html,/data-identity-signature=|Follow \/ recall/);
+});
+
+test("crew opening and paging reuse eligible cards without searching or re-sorting the roster", () => {
+  const cards = collection(501);
+  const input = options(cards);
+  let searches = 0;
+  const entries = {...input.entries, searchText(index: number) {
+    searches++;
+    return input.entries.searchText(index);
+  }};
+  const all = selectWildsCrewCards({...input, entries});
+  assert.equal(all, cards);
+  assert.equal(pageWildsCrewCards(all, 41).cards[0], cards[492]);
+  assert.equal(searches, 0);
+  const sorted = selectWildsCrewCards({...input, entries, query: "rare", sort: "newest"});
+  assert.equal(searches, cards.length);
+  assert.equal(pageWildsCrewCards(sorted, 1).cards[0], cards[462]);
+  assert.equal(pageWildsCrewCards(sorted, 0).cards[0], cards[498]);
+  assert.equal(searches, cards.length);
+});
+
+test("Crew bookmarks restore only browsing controls for the same explorer and recheck the current roster", () => {
+  const viewRef: {current: WildsCrewView | null} = {
+    current: {owner: "A", query: "rare", sort: "newest", filter: "all", page: 41}
+  };
+  const props = {owner: "A", viewRef, cards: collection(13), modes: {}, accompanyingAssetIds: [], onModeChange() {}};
+  const crew = mountPanelComponent(WildsCrewPanel);
+  const first = panelElements(crew.render(props));
+  crew.flushEffects();
+  assert.equal(viewRef.current?.page, 0);
+  assert.equal(first.find(element => element.props["aria-label"] === "Search creature crew")?.props.value, "rare");
+  assert.equal(first.find(element => element.type === WildsCrewCreatureControls)?.props.card, props.cards[12]);
+  crew.unmount();
+  const next = mountPanelComponent(WildsCrewPanel);
+  const other = panelElements(next.render({...props, owner: "B"}));
+  assert.equal(other.find(element => element.props["aria-label"] === "Search creature crew")?.props.value, "");
+  assert.equal(other.find(element => element.type === WildsCrewCreatureControls)?.props.card, props.cards[0]);
+  next.unmount();
+});
+
+test("24,001 companions use bounded controls, exact page jumps and composable habitat filters", () => {
+  const a = sealCollectedCard({formId:"mintcub-1",ownerReceizId:"keeper",encounterId:"grove",capturedAt:"2026-10-07T12:00:00.000Z"});
+  const b = sealCollectedCard({formId:"titanseal-1",ownerReceizId:"keeper",encounterId:"gate",capturedAt:"2026-10-07T12:01:00.000Z"});
+  const cards = Array.from({length:24001},(_,i)=>({...((i%2)?a:b),id:String(i)}));
+  const input=options(cards);
+  const html=renderToStaticMarkup(<WildsCrewPanel cards={cards} modes={{}} accompanyingAssetIds={[]} onModeChange={()=>{}} />);
+  assert.ok((html.match(/<option/g)??[]).length < 12);
+  assert.equal((html.match(/data-identity-signature=/g)??[]).length,12);
+  assert.equal(browseWildsCrewCards({...input,page:2000}).cards[0],cards[24000]);
+  const result=browseWildsCrewCards({...input,habitat:"Titan Gate",query:"titanseal",page:1000});
+  assert.equal(result.total,12001);
+  assert.deepEqual(result.cards,[cards[24000]]);
 });

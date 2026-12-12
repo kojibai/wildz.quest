@@ -1,5 +1,7 @@
 "use client";
 
+import {creatureVoiceExpression} from "./creature-voice-expression";
+import {creatureJourney} from "./creature-journey";
 import { recallWildsJourney, type WildsJourneyMemory } from "./wilds-journey";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icons } from "@/components/icons";
@@ -16,7 +18,7 @@ import type { PortableCardAsset } from "./portable-card";
 import type { KaiKlokMoment } from "./kai-klok-moment";
 import type { WildzVaultCardMembershipProof } from "@/lib/receiz/wildz-vault-card-admission";
 import {
-  beginCreatureVoiceStream,
+  beginCreatureVoiceStream, createVoicePhraseCache,
   cancelCreatureVoice,
   unlockCreatureVoice,
   type CreatureVoiceChunk
@@ -117,6 +119,7 @@ export function CreatureConsciousnessPanel({
   }, [asset, ephemeralTurn]);
   const brain = useMemo(() => projectCreatureBrain(asset), [asset]);
   const mounted = useRef(true);
+  const phrases = useRef<ReturnType<typeof createVoicePhraseCache> | null>(null);
   const voiceRun = useRef(0);
   const voicePlayback = useRef<AbortController | null>(null);
 
@@ -127,6 +130,7 @@ export function CreatureConsciousnessPanel({
     // proof instrument still speaks immediately while neural voice prepares.
     return () => {
       mounted.current = false;
+      phrases.current = null;
       voiceRun.current += 1;
       voicePlayback.current?.abort();
       cancelCreatureVoice();
@@ -205,6 +209,8 @@ export function CreatureConsciousnessPanel({
       ? beginCreatureVoiceStream(asset.id, brain.performance.neuralInterface, {
           uPulse: kaiMoment.uPulse,
           birthMomentMs: Date.parse(asset.manifest.capturedAt),
+          phrases: phrases.current ??= createVoicePhraseCache(),
+          performance: creatureVoiceExpression(brain, creatureJourney(asset)),
           temperament: brain.memory.innateSelf.temperament
         }, controller.signal, () => {
           if (mounted.current && run === voiceRun.current) finishSpeaking();
@@ -325,6 +331,7 @@ export function CreatureConsciousnessPanel({
           onClick={() => {
             const next = !voiceEnabled;
             setVoiceEnabled(next);
+            if (!next) phrases.current = null;
             if (!next) {
               voiceRun.current += 1;
               voicePlayback.current?.abort();

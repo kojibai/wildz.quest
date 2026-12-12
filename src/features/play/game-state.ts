@@ -1209,7 +1209,7 @@ export function canDiscover(state: PlayState) {
 
 function growthForAsset(state: PlayState, asset: PortableCardAsset) {
   return state.livingProgress[asset.id]
-    ?? (isLivingCardAsset(asset) ? currentRevision(asset).growth : emptyLivingGrowth(state.companionProgress[asset.manifest.familyId]?.bond ?? 0));
+    ?? (isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset).growth : emptyLivingGrowth(state.companionProgress[asset.manifest.familyId]?.bond ?? 0));
 }
 
 export function exactCompanionProgress(state: Pick<PlayState, "companionProgress">, asset: PortableCardAsset) {
@@ -1217,6 +1217,9 @@ export function exactCompanionProgress(state: Pick<PlayState, "companionProgress
     const projection = currentCreatureHistoryProjection(asset);
     return { level: projection.level, xp: projection.xp, bond: projection.bond };
   }
+  // An unadmitted discovery has no earned XP yet. Use its own birth bond,
+  // even when another member of the same family has already evolved.
+  if (asset.manifest.variant.generatorVersion === 3) return {level: 1, xp: 0, bond: asset.manifest.stats.bond};
   return state.companionProgress[asset.manifest.familyId] ?? { level: 1, xp: 0, bond: 0 };
 }
 
@@ -2325,7 +2328,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const previous = state.inventory.find((asset) => asset.id === input.assetId);
     if (!previous || !isPlayableAsset(state, previous.id) || previous.manifest.stage >= 3) return state;
     const next = creatureForm(`${previous.manifest.familyId}-${previous.manifest.stage + 1}`);
-    const progress = state.companionProgress[previous.manifest.familyId] ?? { level: 1, xp: 0, bond: 0 };
+    const progress = exactCompanionProgress(state, previous);
     if (!next || progress.level < next.evolution.level || progress.bond < next.evolution.bond) {
       return { ...state, lastEvent: `${previous.manifest.name} needs more levels and bond before evolving.` };
     }
@@ -2673,6 +2676,8 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const targetAsset = selectedTarget
       ?? [...state.inventory].reverse().find((asset) => asset.manifest.familyId === targetCardId && isPlayableAsset(state, asset.id));
     if (!targetAsset) return state;
+    // A new discovery can still be a portable capture in this session.
+    // Use the same admission as cold reopen before its first bond append.
     const currentProgress = exactCompanionProgress(state, targetAsset);
     const trainedAt = input.at ?? new Date(Date.UTC(2026, 6, 13, 12, currentProgress.bond * 15)).toISOString();
     if (!Number.isFinite(Date.parse(trainedAt))) return state;
@@ -2681,15 +2686,19 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       return { ...state, lastEvent: `${targetAsset.manifest.name} is resting after your last bond moment.` };
     }
     const totalXp = currentProgress.xp + 40;
-    const leveledUp = totalXp >= 100;
+    const leveledUp = totalXp >= 100 && currentProgress.level < 10;
     const nextProgress = {
       level: Math.min(10, currentProgress.level + (leveledUp ? 1 : 0)),
-      xp: leveledUp ? totalXp - 100 : totalXp,
+      xp: currentProgress.level >= 10 ? Math.min(99, totalXp) : totalXp % 100,
       bond: Math.min(100, currentProgress.bond + 1)
     };
 
+    const trainee = targetAsset.manifest.variant.generatorVersion === 3
+      ? migrateWildsInventoryCard(targetAsset) : targetAsset;
     let trained = withWorldProgress({
       ...state,
+      inventory: trainee === targetAsset ? state.inventory : admitLocallySealedWildsInventory(
+        state.inventory.map(card => card === targetAsset ? trainee : card)),
       activeAction: "train",
       beans: addWildsTrailResourceUnits(state.beans, 4),
       cardXp: state.cardXp + 10,
@@ -2700,6 +2709,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       energy: state.energy,
       lastEvent: leveledUp
         ? `${targetAsset.manifest.name} reached Level ${nextProgress.level}. A new mastery tier is active.`
+        : currentProgress.level === 10 ? `${targetAsset.manifest.name} trained with you at maximum level.`
         : `${targetAsset.manifest.name} gained 40 XP and strengthened your bond.`,
       selectedAssetId: targetAsset.id,
       selectedCardId: targetCardId,
@@ -2708,7 +2718,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     if (nextProgress.level > currentProgress.level) {
       trained = awardWorldMastery(advanceLivingMission(trained, 2), "training");
     }
-    const progressed = applyRecordedGrowth(trained, targetAsset, {
+    const progressed = applyRecordedGrowth(trained, trainee, {
       eventId: `bond_moment:${targetAsset.id}:${trainedAt}`,
       kind: "bond_moment",
       path: "bond",
@@ -2716,6 +2726,9 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       occurredAt: trainedAt,
       kaiUPulse: input.kaiUPulse
     });
+    if (isLivingCardAsset(trainee) && progressed.inventory === trained.inventory) {
+      return {...state, lastEvent: progressed.lastEvent};
+    }
     return { ...progressed, lastEvent: trained.lastEvent };
   }
 

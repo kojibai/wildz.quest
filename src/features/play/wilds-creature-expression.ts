@@ -43,6 +43,9 @@ export function projectCreatureExpression(genome: LivingCardGenome) {
   const aura = auraProfile.kind;
   return {
     iris: discovery?.palette.eye.css,
+    portraitFace: genome.presentation?.face,
+    paw: genome.presentation?.body.paw ?? 1,
+    headRatio: 1 + ((genome.presentation?.body.headToBody ?? 1) - 1) * .28,
     markings: discovery?.markings,
     neck: (body.neck - 1) * .09,
     balance: body.centerOfGravity,

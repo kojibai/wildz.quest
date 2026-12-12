@@ -21,3 +21,15 @@ test('a cold panel keeps its component identity when loading completes, preservi
  const reopened=mountPanelComponent(warm.Panel);
  assert.equal((reopened.render({name:'Reopened'}) as ReactElement).type,Ready);reopened.unmount();
 });
+
+test("an unavailable background module can be retried with current panel props", async () => {
+  let reads = 0;
+  const warm = createPrewarmedPanel(async () => {
+    if (++reads === 1) throw new Error("offline");
+    return Ready;
+  });
+  await assert.rejects(warm.load(), /offline/);
+  await Promise.all([warm.load(), warm.load()]);
+  assert.equal(reads, 2);
+  assert.equal(renderToStaticMarkup(<warm.Panel name="Latest" />), "<div>Latest</div>");
+});

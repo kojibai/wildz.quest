@@ -4,8 +4,20 @@ import { useMemo } from "react";
 import {renderWildsCollectibleArt} from "./wilds-collectible-art";
 import type { PortableCardAsset } from "./portable-card";
 
+// Share the same immutable revision across the HUD, drawer, Crew and Vault.
+let portraits = new WeakMap<PortableCardAsset, string>();
+let portraitCount = 0;
 export function renderPortableCreatureThumbnail(asset: PortableCardAsset) {
-  return renderWildsCollectibleArt(asset,{width:180,height:180,pose:"idle",habitat:false});
+  const cached = portraits.get(asset);
+  if (cached !== undefined) return cached;
+  const svg = renderWildsCollectibleArt(asset, {width: 180, height: 180, habitat: "transparent"});
+  if (Object.isFrozen(asset)) {
+    // The roster itself keeps visited cards alive. Bound the SVG cache too.
+    if (portraitCount >= 120) { portraits = new WeakMap(); portraitCount = 0; }
+    portraits.set(asset, svg);
+    portraitCount++;
+  }
+  return svg;
 }
 
 export function WildsCreatureThumbnail({ asset, className = "" }: { asset: PortableCardAsset; className?: string }) {

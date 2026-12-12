@@ -1,64 +1,109 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {Icons} from "@/components/icons";
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsCrewMode } from "./wilds-crew-preferences";
 import type { WildsCrewTravelHistory } from "./WildsCrewTravelJournal";
 import { WildsCrewCreatureControls } from "./WildsCrewCreatureControls";
-import {browseWildsCrewCards,indexWildsCrewCards,type WildsCrewFilter,type WildsCrewSort} from "./wilds-crew-browser";
+import {pageWildsCrewCards,selectWildsCrewCards,indexWildsCrewCards,type WildsCrewFilter,type WildsCrewSort} from "./wilds-crew-browser";
+import {MAX_PAGE_OPTIONS, WildsPageJump} from "./WildsPageJump";
 import styles from "./WildsCrewPanel.module.css";
 
-export function WildsCrewPanel({ cards, modes, accompanyingAssetIds, reports = {}, onModeChange, readHistory }: {
+// A bookmark for this campaign only. Always resolve it against the current admitted roster.
+export type WildsCrewView = {
+  owner: string;
+  page: number;
+  query: string;
+  habitat?: string;
+  filter: WildsCrewFilter;
+  sort: WildsCrewSort;
+};
+
+export function WildsCrewPanel({ owner, viewRef, cards, modes, accompanyingAssetIds, reports = {}, onOpenCard, onModeChange, readHistory }: {
+  owner?: string;
+  viewRef?: RefObject<WildsCrewView | null>;
   cards: readonly PortableCardAsset[];
   reports?: Readonly<Record<string, string>>;
   modes: Readonly<Record<string, WildsCrewMode>>;
   accompanyingAssetIds: readonly string[];
+  onOpenCard?: (id: string) => void;
   onModeChange: (assetId: string, mode: WildsCrewMode) => void;
   readHistory?: WildsCrewTravelHistory;
 }) {
-  const [page, setPage] = useState(0);
-  const [query,setQuery]=useState("");
-  const [filter,setFilter]=useState<WildsCrewFilter>("all");
-  const [sort,setSort]=useState<WildsCrewSort>("collection");
-  const searchRef=useRef<HTMLInputElement>(null);
-  const entries=useMemo(()=>indexWildsCrewCards(cards),[cards]);
-  const browse=useMemo(()=>browseWildsCrewCards({entries,query,filter,sort,modes,accompanyingAssetIds,page}),[entries,query,filter,sort,modes,accompanyingAssetIds,page]);
-  const accompanying=useMemo(()=>new Set(accompanyingAssetIds),[accompanyingAssetIds]);
-  const reset=()=>{setQuery("");setFilter("all");setPage(0);searchRef.current?.focus();};
-  return <div className={`wilds-command-content wilds-expedition-panel ${styles.panel}`}>
-    <header className={`wilds-expedition-intro ${styles.intro}`}><span>Your creature crew</span><h3>Find a familiar face.</h3><p>Choose who to recall or send exploring. Each portrait belongs to that creature.</p></header>
+  const [initial] = useState(() => owner && viewRef?.current?.owner === owner ? viewRef.current : null);
+  const [page, setPage] = useState(initial?.page ?? 0);
+  const [query, setQuery] = useState(initial?.query ?? "");
+  const [filter, setFilter] = useState<WildsCrewFilter>(initial?.filter ?? "all");
+  const [sort, setSort] = useState<WildsCrewSort>(initial?.sort ?? "collection");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const entries = useMemo(() => indexWildsCrewCards(cards), [cards]);
+  const [region, setRegion] = useState(initial?.habitat ?? "");
+  const habitat = entries.habitats.has(region) ? region : "";
+  const matches = useMemo(() => selectWildsCrewCards({entries, query, habitat, filter, sort, modes, accompanyingAssetIds}),
+    [entries, query, habitat, filter, sort, modes, accompanyingAssetIds]);
+  const browse = pageWildsCrewCards(matches, page);
+  useEffect(() => {
+    if (owner && viewRef) viewRef.current = {owner, page: browse.page, query, habitat, filter, sort};
+  }, [owner, viewRef, browse.page, query, habitat, filter, sort]);
+  const accompanying = useMemo(() => new Set(accompanyingAssetIds), [accompanyingAssetIds]);
+  const goToPage = (next: number) => {
+    setPage(next);
+    panel.current?.closest(".wilds-command-sheet-content")?.scrollTo(0, 0);
+  };
+  const reset = () => {
+    setQuery("");
+    setFilter("all");
+    setRegion("");
+    goToPage(0);
+    searchRef.current?.focus();
+  };
+  return <div ref={panel} className={`wilds-command-content wilds-expedition-panel ${styles.panel}`}>
     {cards.length ? <div className={styles.browser}>
-      <div className={styles.search}>
-        <Icons.search size={18} aria-hidden="true" />
-        <input ref={searchRef} type="search" aria-label="Search creature crew" placeholder="Search name, species or rarity" value={query}
-          onChange={event=>{setQuery(event.target.value);setPage(0);}} />
-        {query ? <button type="button" aria-label="Clear creature search" onClick={()=>{setQuery("");setPage(0);searchRef.current?.focus();}}><Icons.close size={16} aria-hidden="true" /></button> : null}
-      </div>
       <div className={styles.tools}>
-        <div className={styles.filters} role="group" aria-label="Filter creature crew">
-          {([["all","All"],["with-you","With you"],["roaming","Roam mode"]] as const).map(([value,label])=><button type="button" key={value} aria-pressed={filter===value}
-            onClick={()=>{setFilter(value);setPage(0);}}>{label}</button>)}
+        <div className={styles.search}>
+          <Icons.search size={18} aria-hidden="true" />
+          <input ref={searchRef} type="search" aria-label="Search creature crew" placeholder="Name, species or rarity" value={query}
+            onChange={event => {setQuery(event.target.value); goToPage(0);}} />
+          {query ? <button type="button" aria-label="Clear creature search" onClick={() => {setQuery(""); goToPage(0); searchRef.current?.focus();}}><Icons.close size={16} aria-hidden="true" /></button> : null}
         </div>
-        <label className={styles.sort}><span>Sort</span><select aria-label="Sort creature crew" value={sort} onChange={event=>{setSort(event.target.value as WildsCrewSort);setPage(0);}}>
-          <option value="collection">Collection order</option><option value="name">Name A–Z</option><option value="newest">Newest</option>
-        </select></label>
+        <label className={styles.sort}>
+          <Icons.sliders size={17} aria-hidden="true" />
+          <span aria-hidden="true">{sort === "collection" ? "Sort" : sort === "name" ? "A–Z" : sort === "rarity" ? "Rarity" : "Newest"}</span>
+          <select aria-label="Sort creature crew" value={sort} onChange={event => {setSort(event.target.value as WildsCrewSort); goToPage(0);}}>
+            <option value="collection">Collection order</option><option value="name">Name A–Z</option><option value="newest">Newest</option><option value="rarity">Rarest first</option>
+          </select>
+        </label>
+      </div>
+      <div className={styles.filters} data-regions={entries.habitats.size > 1} role="group" aria-label="Filter creature crew">
+        {([["all","All"],["with-you","With you"],["roaming","Roam mode"]] as const).map(([value,label]) =>
+          <button type="button" key={value} aria-pressed={filter === value}
+            onClick={() => {setFilter(value); goToPage(0);}}>{label}</button>)}
+        {entries.habitats.size > 1 && <label className={styles.region} data-active={!!habitat}>
+          <span>{habitat || "Habitat"}</span><Icons.chevronDown size={13} aria-hidden="true" />
+          <select aria-label="Filter by habitat" value={habitat} onChange={e => {setRegion(e.target.value); goToPage(0);}}>
+            <option value="">All habitats · {entries.habitats.size}</option>
+            {Array.from(entries.habitats, ([name, count]) => <option key={name} value={name}>{name} · {count}</option>)}
+          </select>
+        </label>}
       </div>
       <div className={styles.results}>
         <span role="status" aria-live="polite">{browse.total?`${browse.first}–${browse.last} of ${browse.total}`:"0"} creature{browse.total===1?"":"s"}{browse.total!==cards.length?` · ${cards.length} in crew`:""}</span>
         {browse.pageCount>1 ? <nav aria-label="Crew pages" className={styles.pagination}>
-          <button type="button" aria-label="Previous crew page" disabled={browse.page===0} onClick={()=>setPage(browse.page-1)}><Icons.chevronLeft size={18} aria-hidden="true" /></button>
-          <label><span className={styles.srOnly}>Crew page</span><select aria-label="Crew page" value={browse.page} onChange={event=>setPage(Number(event.target.value))}>
+          <button type="button" aria-label="Previous crew page" disabled={browse.page===0} onClick={()=>goToPage(browse.page-1)}><Icons.chevronLeft size={18} aria-hidden="true" /></button>
+          {browse.pageCount > MAX_PAGE_OPTIONS ? <WildsPageJump label="Crew page" page={browse.page} pages={browse.pageCount} onPage={goToPage} /> :
+          <label><span aria-hidden="true">{browse.page + 1} / {browse.pageCount}</span><Icons.chevronDown size={14} aria-hidden="true" /><select aria-label="Crew page" value={browse.page} onChange={event=>goToPage(Number(event.target.value))}>
             {Array.from({length:browse.pageCount},(_,index)=><option key={index} value={index}>{index+1} / {browse.pageCount}</option>)}
-          </select></label>
-          <button type="button" aria-label="Next crew page" disabled={browse.page===browse.pageCount-1} onClick={()=>setPage(browse.page+1)}><Icons.chevronRight size={18} aria-hidden="true" /></button>
+          </select></label>}
+          <button type="button" aria-label="Next crew page" disabled={browse.page===browse.pageCount-1} onClick={()=>goToPage(browse.page+1)}><Icons.chevronRight size={18} aria-hidden="true" /></button>
         </nav> : null}
       </div>
     </div> : null}
     {cards.length === 0 ? <p className="wilds-expedition-empty">Your next companion begins the story. Find a creature to start your crew.</p> : browse.total===0 ? <div className={styles.empty}><Icons.search size={25} aria-hidden="true" /><strong>No creatures found.</strong><p>Try another name or switch back to all creatures.</p><button type="button" onClick={reset}>Show all creatures</button></div> : <div className={`wilds-expedition-list ${styles.grid}`}>
       {browse.cards.map(card => <WildsCrewCreatureControls key={card.id} card={card} mode={modes[card.id]}
         accompanying={accompanying.has(card.id)} report={reports[card.id]}
-        onModeChange={onModeChange} readHistory={readHistory} />)}
+        onOpenCard={onOpenCard} onModeChange={onModeChange} readHistory={readHistory} />)}
     </div>}
-    <p className="wilds-expedition-footnote">Exploration brings back memories of real places visited. Companions pause when they need care.</p>
+    {browse.total > 0 ? <p className="wilds-expedition-footnote">Exploring companions record places in their travel journals and pause when they need care.</p> : null}
   </div>;
 }

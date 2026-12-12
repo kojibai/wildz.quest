@@ -1,5 +1,6 @@
 "use client";
 
+import type {creatureVoiceExpression} from "./creature-voice-expression";
 import type { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import {
   KAI_BREATH_INHALE_SHARE,
@@ -8,8 +9,9 @@ import {
 import {
   localNeuralVoiceReady,
   localNeuralVoiceBackend,
+  momentCadence,
   prepareLocalNeuralVoice,
-  renderLocalNeuralVoice
+  renderLocalNeuralVoice, type RenderedVoice
 } from "./local-neural-voice";
 
 let sharedAudioContext: AudioContext | null = null;
@@ -35,7 +37,40 @@ export type CreatureVoiceStream = Readonly<{
 type ProofVoiceProfile = ReturnType<typeof wildzStreamingVoiceProfile>;
 type SpeechUnit = Readonly<{ kind: "vowel" | "voiced" | "noise" | "pause"; key: string; duration: number }>;
 
-type SpeakingMoment = Readonly<{ uPulse: number; birthMomentMs: number; temperament?: string }>;
+type SpeakingMoment = Readonly<{
+  uPulse: number;
+  birthMomentMs: number;
+  temperament?: string;
+  performance?: ReturnType<typeof creatureVoiceExpression>;
+  phrases?: ReturnType<typeof createVoicePhraseCache>;
+}>;
+
+// Only the open conversation owns unconditioned audio. Six short phrases,
+// at most 2.3 MB. No text or audio is persisted or shared across cards.
+export function createVoicePhraseCache() {
+  const entries = new Map<string, RenderedVoice>();
+  return async (phrase: string, voice: ProofVoiceProfile, temperament: string | undefined,
+    signal: AbortSignal, render: () => Promise<RenderedVoice>) => {
+    const key = JSON.stringify([voice.signature, temperament, phrase]);
+    const prior = entries.get(key);
+    if (prior) return prior;
+    const output = await render();
+    if (!signal.aborted && output.samples.byteLength <= 384_000) {
+      if (entries.size >= 6) entries.delete(entries.keys().next().value!);
+      entries.set(key, output);
+    }
+    return output;
+  };
+}
+
+export function trimNeuralPadding(samples: Float32Array<ArrayBuffer>, hz: number) {
+  let start = 0, end = samples.length;
+  while (start < end && Math.abs(samples[start]!) < .001) start++;
+  if (start === end) throw new Error("wildz_silent_voice_phrase");
+  while (end > start && Math.abs(samples[end - 1]!) < .001) end--;
+  // Leave attack and breath tails intact, including soft consonants.
+  return samples.subarray(Math.max(0, start - Math.round(hz * .045)), end + Math.round(hz * .105));
+}
 type PerformanceEnrichment = Readonly<{ durationScale: number; energy: readonly number[] }>;
 
 const VOWEL_FORMANTS: Readonly<Record<string, readonly [number, number, number]>> = {
@@ -284,6 +319,8 @@ export function beginCreatureVoiceStream(
   onEnded?: () => void,
   onStarted?: () => void
 ): CreatureVoiceStream {
+  const delivery = speakingMoment.performance;
+  const turnCadence = momentCadence(neural, speakingMoment.uPulse);
   let context: AudioContext | null = null;
   let analyser: AnalyserNode | null = null;
   let filter: BiquadFilterNode | null = null;
@@ -353,10 +390,10 @@ export function beginCreatureVoiceStream(
   };
 
   const ensureGraph = async () => {
-    if (context && analyser && filter && gain) return { context, analyser, filter, gain };
     context = audioContext();
     if (context.state !== "running") await context.resume();
     if (context.state !== "running") throw new Error("creature_voice_audio_locked");
+    if (analyser && filter && gain) return { context, analyser, filter, gain };
     analyser = context.createAnalyser();
     analyser.fftSize = 64;
     analyser.smoothingTimeConstant = .2;
@@ -364,9 +401,9 @@ export function beginCreatureVoiceStream(
     filter.type = "peaking";
     filter.frequency.value = neural.brightnessHz;
     filter.Q.value = .72;
-    filter.gain.value = (neural.pitch - 1) * 28;
+    filter.gain.value = (neural.pitch - 1) * 28 + (delivery?.air ?? 0);
     gain = context.createGain();
-    gain.gain.value = neural.volume;
+    gain.gain.value = neural.volume * (delivery?.presence ?? 1);
     filter.connect(gain);
     gain.connect(analyser);
     analyser.connect(context.destination);
@@ -375,6 +412,7 @@ export function beginCreatureVoiceStream(
 
   const scheduleBuffer = (
     buffer: AudioBuffer,
+    phrase: string,
     graph: Awaited<ReturnType<typeof ensureGraph>>,
     engine: "receiz-proof-source-filter" | "receiz-proof-neural-offline"
   ) => {
@@ -382,14 +420,25 @@ export function beginCreatureVoiceStream(
       const source = graph.context.createBufferSource();
       source.buffer = buffer;
       source.playbackRate.value = 1;
-      source.detune.value = engine === "receiz-proof-neural-offline"
-        ? 1_200 * Math.log2(neural.pitch)
+      const cents = engine === "receiz-proof-neural-offline"
+        ? 1_200 * Math.log2(neural.pitch) + (delivery?.register ?? 0)
         : 0;
+      if (source.detune) source.detune.value = cents;
       source.connect(graph.filter);
       sources.add(source);
       const startAt = Math.max(graph.context.currentTime + .012, nextStartAt);
-      const effectiveRate = source.playbackRate.value * 2 ** (source.detune.value / 1_200);
+      const cadence = engine === "receiz-proof-neural-offline" ? turnCadence : 1;
+      const rate = (delivery?.rate ?? 1) * cadence * (source.detune ? 1 : 2 ** (cents / 1200));
+      const effectiveRate = rate * 2 ** ((source.detune?.value ?? 0) / 1200);
       nextStartAt = startAt + buffer.duration / effectiveRate;
+      // A symmetric rise or fall has the same integrated rate as a flat
+      // phrase, keeping adjacent buffers and mouth analysis in sync.
+      source.playbackRate.value = rate;
+      if (delivery && buffer.duration > .16 && source.playbackRate.linearRampToValueAtTime) {
+        const arc = delivery.emphasis * (/\?$/.test(phrase.trimEnd()) ? 1 : /!$/.test(phrase.trimEnd()) ? -.95 : -.56);
+        source.playbackRate.setValueAtTime(rate * (1 - arc), startAt);
+        source.playbackRate.linearRampToValueAtTime(rate * (1 + arc), nextStartAt);
+      }
       source.onended = () => {
         sources.delete(source);
         source.disconnect();
@@ -461,7 +510,7 @@ export function beginCreatureVoiceStream(
     try {
       const graph = await ensureGraph();
       const buffer = synthesizeProofVoice(graph.context, accumulatedText, neural, speakingMoment, performanceEnrichment);
-      scheduleBuffer(buffer, graph, "receiz-proof-source-filter");
+      scheduleBuffer(buffer, accumulatedText, graph, "receiz-proof-source-filter");
     } finally {
       pendingDecodes -= 1;
       maybeFinish();
@@ -478,23 +527,24 @@ export function beginCreatureVoiceStream(
       if (settled || signal.aborted) return;
       const graph = await ensureGraph();
       try {
-        const rendered = await renderLocalNeuralVoice(phrase, neural, speakingMoment.uPulse, signal, speakingMoment.temperament);
+        const render = () => renderLocalNeuralVoice(phrase, neural, signal, speakingMoment.temperament);
+        const rendered = await (speakingMoment.phrases
+          ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, signal, render) : render());
         if(settled||signal.aborted)return;
-        const samples = conditionNeuralVoice(
-          rendered.samples,
-          rendered.sampleRate,
-          neural,
-          speakingMoment
-        );
-        const buffer = graph.context.createBuffer(1, samples.length, rendered.sampleRate);
-        buffer.copyToChannel(samples, 0);
-        scheduleBuffer(buffer, graph, "receiz-proof-neural-offline");
+        const raw = trimNeuralPadding(rendered.samples, rendered.sampleRate);
+        const buffer = graph.context.createBuffer(1, raw.length, rendered.sampleRate);
+        // Condition the playback copy only. Replayed words get fresh Kai
+        // breath and current emotional delivery without mutating the cache.
+        const channel = buffer.getChannelData(0);
+        channel.set(raw);
+        conditionNeuralVoice(channel, rendered.sampleRate, neural, speakingMoment);
+        scheduleBuffer(buffer, phrase, graph, "receiz-proof-neural-offline");
       } catch {
         if(settled||signal.aborted)return;
         // The proof instrument is an always-local acoustic floor. This affects
         // neither authored text nor memory and is never surfaced as a failure.
         const buffer = synthesizeProofVoice(graph.context, phrase, neural, speakingMoment, performanceEnrichment);
-        scheduleBuffer(buffer, graph, "receiz-proof-source-filter");
+        scheduleBuffer(buffer, phrase, graph, "receiz-proof-source-filter");
       }
     }).catch(() => settle(false)).finally(() => {
       pendingDecodes -= 1;

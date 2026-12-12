@@ -77,6 +77,7 @@ import { buildWildsRoamingPresenceUploads, projectWildsRemoteRoamingMarkers, typ
 import { createWildsPlayStateSourceAdmission, retainWildsLocalPosition, admitWildsForwardPosition } from "./wilds-play-state-source";
 import type { WildsCrewMapSource } from "./wilds-crew-map";
 import { useWildsCrewExpeditions } from "./use-wilds-crew-expeditions";
+import type { WildsCrewView } from "./WildsCrewPanel";
 import { recordWildsCrewModeObservation } from "./wilds-crew-observations";
 import { sanitizeWildsCrewPreferences, setWildsCrewPreference } from "./wilds-crew-preferences";
 import { projectWildsEarnedPhi } from "./wilds-earned-phi";
@@ -318,12 +319,26 @@ const inventoryPanel=createPrewarmedPanel(()=>import("@/features/play/WildsInven
 const loadWildsInventory=inventoryPanel.load;
 const WildsInventory=inventoryPanel.Panel;
 const WildsDreamWorld = dynamic(() => import("./WildsDreamWorld"), { ssr: false });
-const WildsCrewPanel = dynamic(() => import("./WildsCrewPanel").then((mod) => mod.WildsCrewPanel), { ssr: false });
-const WildsCommandCenter = dynamic(() => import("@/features/play/command-center/WildsCommandCenter").then((mod) => mod.WildsCommandCenter), { ssr: false });
-const WildsSagaPanel = dynamic(() => import("@/features/play/WildsSagaPanel").then((mod) => mod.WildsSagaPanel), { ssr: false });
-const WildsStewardCraftPanel = dynamic(() => import("@/features/play/WildsStewardCraftPanel").then((mod) => mod.WildsStewardCraftPanel), { ssr: false });
-const WildsJourneyPanel = dynamic(() => import("./WildsJourneyPanel").then((mod) => mod.WildsJourneyPanel), { ssr: false });
+const emptyCrewModes = {};
+const crewPanel = createPrewarmedPanel(() => import("./WildsCrewPanel").then((mod) => mod.WildsCrewPanel));
+const WildsCrewPanel = crewPanel.Panel;
+const commandCenterPanel = createPrewarmedPanel(() => import("@/features/play/command-center/WildsCommandCenter").then((mod) => mod.WildsCommandCenter));
+const WildsCommandCenter = commandCenterPanel.Panel;
+const sagaPanel = createPrewarmedPanel(() => import("@/features/play/WildsSagaPanel").then((mod) => mod.WildsSagaPanel));
+const WildsSagaPanel = sagaPanel.Panel;
+const stewardPanel = createPrewarmedPanel(() => import("@/features/play/WildsStewardCraftPanel").then((mod) => mod.WildsStewardCraftPanel));
+const WildsStewardCraftPanel = stewardPanel.Panel;
+const journeyPanel = createPrewarmedPanel(() => import("./WildsJourneyPanel").then((mod) => mod.WildsJourneyPanel));
+const WildsJourneyPanel = journeyPanel.Panel;
 const WildsPlaytestPanel = dynamic(() => import("./WildsPlaytestPanel").then((mod) => mod.WildsPlaytestPanel), { ssr: false });
+
+function PlaytestTools({ playtest }: { playtest: ReturnType<typeof useWildsPlaytest> }) {
+  const [open, setOpen] = useState(false);
+  return <details className="wilds-story-tools" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary><span><Icons.analytics size={15} aria-hidden="true" />Playtest tools</span><Icons.chevronDown size={14} aria-hidden="true" /></summary>
+    {open && <WildsPlaytestPanel playtest={playtest} />}
+  </details>;
+}
 // Retain the prepared atlas while closed without rebuilding it on every walking
 // update. Opening always receives the latest position, discovery and callbacks.
 const atlasPanel = createPrewarmedPanel(() => import("@/features/play/WildsWorldMap").then((mod) => mod.WildsWorldMap));
@@ -502,6 +517,7 @@ export function PlayCampaign({
   const crewCustody = useMemo(() => mergeWildzCrewCustody(ownerReceizId,
     [suppliedCrewCustody, receivedCrewCustody && receivedCrewCustody.keyId === walletReadIdentityKey && receivedCrewCustody.owner === ownerReceizId ? receivedCrewCustody.token : null], state.inventory),
   [ownerReceizId, suppliedCrewCustody, receivedCrewCustody, walletReadIdentityKey, state.inventory]);
+  const crewView = useRef<WildsCrewView | null>(null);
   const crewPreferences = useMemo(() => sanitizeWildsCrewPreferences(state.crewPreferences, state.inventory, ownerReceizId, crewCustody), [state.crewPreferences, state.inventory, ownerReceizId, crewCustody]);
   const admittedSourceStateRef = useRef(initialState);
   const [sourceAdmission] = useState(createWildsPlayStateSourceAdmission);
@@ -767,7 +783,9 @@ export function PlayCampaign({
   const [stewardPlacementPreview, setStewardPlacementPreview] = useState<WildsStewardPlacement | null>(null);
   const [requestedCommand, setRequestedCommand] = useState<WildsCommandKey | null>(null);
   useEffect(() => { if (requestedCommand) markPlaytest("panel", "success"); }, [requestedCommand, markPlaytest]);
-  const [vaultFocusedAssetId, setVaultFocusedAssetId] = useState<string | null>(null);
+  const [crewCard, setCrewCard] = useState<{owner:string; id:string} | null>(null);
+  const [requestedVaultAssetId, setVaultFocusedAssetId] = useState<string | null>(null);
+  const vaultFocusedAssetId = crewCard?.owner === ownerReceizId ? crewCard.id : requestedVaultAssetId;
   const [commandDismissSignal, setCommandDismissSignal] = useState(0);
   const [activeTrainer, setActiveTrainer] = useState<WildsTrainerProjection | null>(null);
   const [trainerEncounter, setTrainerEncounter] = useState<TrainerEncounterState | null>(null);
@@ -1019,6 +1037,7 @@ export function PlayCampaign({
       && sameWildzPlayerCoordinate(site.placedByReceizId, ownerReceizId)),
   [missionOpen, state.ownedWorldAdditions.constructionSites, ownerReceizId]);
   useEffect(() => {
+    if (worldOverlayState.panelKey !== 'vault') setCrewCard(null);
     if (worldOverlayState.panelKey !== 'satchel') setStoredFoodFocusSignal(0);
   }, [worldOverlayState.panelKey]);
   const exclusiveOwner = commandPanelOpen ? "command" : modalOwner;
@@ -1869,11 +1888,15 @@ export function PlayCampaign({
     void localCreation.controller.restore().then(settled,settled);
     return()=>{current=false;};
   },[marketOnly,localCreation,suppliedCreationController,livingWorld.snapshot?.creations,state.siteSpace.spaceId]);
-  const accompanyingCrew = useMemo(() => state.inventory.filter(card => card.id === state.selectedAssetId || state.supportAssetIds.includes(card.id)).slice(0, 3), [state.inventory, state.selectedAssetId, state.supportAssetIds]);
+  const crewSelection = useMemo(() => [
+    state.selectedAssetId, ...state.supportAssetIds.filter((id): id is string => Boolean(id))
+  ], [state.selectedAssetId, state.supportAssetIds]);
+  const accompanyingAssetIds = useMemo(() => state.inventory.filter(card => crewSelection.includes(card.id))
+    .slice(0, 3).map(card => card.id), [state.inventory, crewSelection]);
   const crewControlScope = useRef({ owner: ownerReceizId, inventory: state.inventory, custody: crewCustody });
   crewControlScope.current = { owner: ownerReceizId, inventory: state.inventory, custody: crewCustody };
   const crewExpeditions = useWildsCrewExpeditions({ enabled: !marketOnly, owner: ownerReceizId, state, cards: crewCards, custody: crewCustody,
-    accompanyingAssetIds: accompanyingCrew.map(card=>card.id), siteRuntime, obstacles: livingPhysicalObstacles,
+    accompanyingAssetIds, siteRuntime, obstacles: livingPhysicalObstacles,
     feedback: showWorldFeedback,
     onResumed: assetId => setState(current => current.crewPreferences?.ownerReceizId === ownerReceizId && current.crewPreferences.byAssetId[assetId] === "roam" ? current
       : ({ ...current, crewPreferences: setWildsCrewPreference(current.crewPreferences, current.inventory, ownerReceizId, assetId, "roam", crewCustody) })),
@@ -2263,8 +2286,12 @@ export function PlayCampaign({
     if (!enabled || marketOnly || !worldVisible || !worldDrawn) return;
     let current = true;
     void wildzGameplayBackground.run(async () => {
-      if (current && !document.hidden) await atlasPanel.load();
-    }, { timeoutMs: 2_500 }).catch(() => { /* The map retries its module on open. */ });
+      if (current && !document.hidden) {
+        // Warm code only after the first world frame. Each panel still reads
+        // the latest props on open and can retry a failed background import.
+        await Promise.all([atlasPanel.load(), crewPanel.load(), journeyPanel.load(), sagaPanel.load(), commandCenterPanel.load(), stewardPanel.load()]);
+      }
+    }, { timeoutMs: 2_500 }).catch(() => { /* Panels retry their own modules on open. */ });
     return () => { current = false; };
   }, [enabled, marketOnly, worldVisible, worldDrawn]);
   const presentJoystickMovement = useRef<(() => void) | null>(null);
@@ -4290,11 +4317,18 @@ export function PlayCampaign({
       icon: <Icons.roam size={21} />,
       dockVisible: false,
       renderContent: () => <WildsCrewPanel
-        accompanyingAssetIds={[state.selectedAssetId, ...state.supportAssetIds.filter((id): id is string => Boolean(id))]}
+        key={ownerReceizId}
+        owner={ownerReceizId}
+        viewRef={crewView}
+        onOpenCard={id => {
+          setCrewCard({owner: ownerReceizId, id});
+          dispatchStageOverlay({type: "panel", key: "vault"});
+        }}
+        accompanyingAssetIds={crewSelection}
         cards={crewCards}
         reports={crewExpeditions.reports}
         readHistory={crewExpeditions.history}
-        modes={crewPreferences?.byAssetId ?? {}}
+        modes={crewPreferences?.byAssetId ?? emptyCrewModes}
         onModeChange={handleCrewModeChange}
       />
     },
@@ -4373,7 +4407,7 @@ export function PlayCampaign({
             </div></section>
             <div className="wilds-story-collection wilds-saga-deck-count"><Icons.assets size={22} aria-hidden="true" /><div><small>Your living collection</small><strong>{deckCards.length}/∞ living cards in your deck</strong></div></div>
           </div>
-          <details className="wilds-story-tools"><summary><span><Icons.analytics size={15} aria-hidden="true" />Playtest tools</span><Icons.chevronDown size={14} aria-hidden="true" /></summary><WildsPlaytestPanel playtest={playtest} /></details>
+          <PlaytestTools playtest={playtest} />
         </div>
       )
     },
@@ -4385,11 +4419,11 @@ export function PlayCampaign({
       status: `${state.inventory.length} unique companions · ${nextHabitat}`,
       renderContent: () => (
         <div className="wilds-command-content wilds-field-guide">
-          <WildzCommandInsight label="Live discovery lead" value={nextHabitat} detail="Scan from your current trail position. The result changes the Guide, Vault, and explorer record together.">
+          <WildzCommandInsight label="Next habitat" value={nextHabitat} detail="Scan from here to update your Guide, Vault and explorer record.">
             <button onClick={() => dispatchLayeredSearch(state.player)} type="button">Pulse this trail</button>
           </WildzCommandInsight>
           <div className="wilds-command-content-lead">
-            <span><small>Living species lineages</small><strong>{discoveredKaiLineages.size} deterministic lineages encountered</strong></span>
+            <span><small>Living species lineages</small><strong>{discoveredKaiLineages.size} lineages encountered</strong></span>
             <b>∞ possible</b>
           </div>
           <div className="wilds-field-guide-tip">
@@ -4420,7 +4454,7 @@ export function PlayCampaign({
       label: "Foraging Satchel",
       icon: <Icons.products size={21} />,
       badge: state.beans,
-      status: `${state.beans} beans · ${state.fusionSparks} sparks`,
+      status: `${state.beans} beans · ${state.fusionSparks} ${state.fusionSparks === 1 ? "spark" : "sparks"}`,
       renderContent: () => (
         <div className="wilds-command-content wilds-satchel">
           <WildsBodyReadout body={livePlayerBody} onSleep={sleepHere} onWake={() => dispatch({ type: 'wake' })} />
@@ -4483,14 +4517,6 @@ export function PlayCampaign({
       dockVisible: false,
       renderContent: () => (
         <div className="wilds-command-content wilds-construction-center">
-          <div className="wilds-construction-center-lead">
-            <span><small>Sovereign making</small><strong>Living Construction</strong><em>Shape useful places from exact materials gathered in this world.</em></span>
-            <div aria-label={`${stewardMaterials.hay} hay, ${stewardMaterials.timber} timber, and ${stewardMaterials.stone} stone in Satchel`}>
-              <b><Icons.sparkle size={16} />{stewardMaterials.hay}</b>
-              <b><Icons.timber size={16} />{stewardMaterials.timber}</b>
-              <b><Icons.quarry size={16} />{stewardMaterials.stone}</b>
-            </div>
-          </div>
           <WildsStewardCraftPanel onSelectPiece={selectLivingBuildPiece} focusSection={constructionFocus} projection={stewardCraft} nearbySite={nearbyConstructionSite} siteDistance={nearbyConstructionSite ? Math.hypot(nearbyConstructionSite.position.x - state.player.x, nearbyConstructionSite.position.z - state.player.z) : 0} tools={stewardTools} equippedToolId={livingWorld.snapshot?.equippedStewardTools?.[ownerReceizId] ?? null} nearbyWorkbench={Boolean(nearbyStewardWorkbench)} nearbyCache={Boolean(nearbyTrailCache)} stored={{ timber: storedStewardLots.filter((lot) => lot?.kind === "timber").length, stone: storedStewardLots.filter((lot) => lot?.kind === "stone").length }} onContributeSite={(site) => void contributeNearbyConstructionSite(site)} onWorkSite={(site) => void workNearbyConstructionSite(site)} onCraftTool={(kind) => void craftStewardTool(kind)} onEquipTool={(toolId) => { beginWorldActionFeedback(); void livingWorld.equipStewardTool(toolId).then(() => showWorldFeedback("Field tool equipped. Matching work now preserves one higher grade of material while durability remains.")).catch((error) => handleStoryCommandError(error, "That tool could not be equipped.")); }} onStoreMaterial={(kind) => void moveStewardMaterial(kind, "deposit")} onWithdrawMaterial={(kind) => void moveStewardMaterial(kind, "withdraw")} onSelectBlueprint={(blueprintId) => {
             beginWorldActionFeedback();
             continuousBuilder.close();
@@ -4512,11 +4538,7 @@ export function PlayCampaign({
       status: `${trailSynergy.score}% synergy`,
       renderContent: () => (
         <div className="wilds-command-content wilds-heartbeat-content">
-          <WildzCommandInsight label="Pack consequence" value={`${trailSynergy.score}% synergy`} detail={trailSynergy.score >= 70 ? "Scout, capture, and recovery support are resonating." : trailSynergy.score >= 45 ? "Scout and support roles are active; another complementary role deepens the loop." : "Bond and diversify the pack to unlock stronger shared effects."} />
-          <div className="wilds-command-content-lead">
-            <span><small>Wilds Heartbeat</small><strong>One leader · two bonded supports</strong></span>
-            <b>{trailSynergy.score}%</b>
-          </div>
+          <WildzCommandInsight label="Wilds Heartbeat" value={`${trailPack.length} of 3 slots filled`} detail={trailSynergy.score >= 70 ? "Scout, capture and recovery are working together." : trailSynergy.score >= 45 ? "Scout and support are active. Different roles raise synergy." : "Bond with companions and combine different roles to raise synergy."} />
           <div className="wilds-heartbeat-pack" aria-label="Trail Pack leader and support companions">
             {trailPack.map((card, index) => {
               const progress = exactCompanionProgress(state, card);
@@ -4541,8 +4563,8 @@ export function PlayCampaign({
             <span><small>Active effects</small><strong>{trailSynergy.score >= 70 ? "Scout · capture · recovery" : trailSynergy.score >= 45 ? "Scout · support" : "Bonding"}</strong></span>
           </div>
           {deckCards.length > 1 ? <div className="wilds-heartbeat-reserve" aria-label="Choose Trail Pack supports">
-            <small>Shape support composition</small>
-            <div>{deckCards.filter((card) => card.id !== activeAsset?.id).slice(0, 12).map((card) => {
+            <small>Choose support companions</small>
+            <div>{deckCards.slice(0, 13).filter((card) => card.id !== activeAsset?.id).slice(0, 12).map((card) => {
               const selected = trailSupportCards.some((support) => support.id === card.id);
               return <button
                 aria-label={`${selected ? "Replace" : "Choose"} ${card.manifest.name} as support`}
@@ -4572,8 +4594,12 @@ export function PlayCampaign({
       status: `${state.inventory.length} sealed · ${activeAsset?.manifest.name ?? "No leader"}`,
       renderContent: () => (
         <div className="wilds-command-content wilds-vault-command-content">
-          <WildzCommandInsight label="Collection consequence" value={activeAsset?.manifest.name ?? "Choose a leader"} detail="Vault selection becomes the active explorer companion in the drawer, Trail Pack, and battle." />
-          <div className="wilds-vault-sheet-heading"><span><small>Portable card vault</small><strong>{state.inventory.length} sealed {state.inventory.length === 1 ? "card" : "cards"}</strong></span><button className="wilds-open-market" onClick={openMarketFromVault} type="button"><Icons.store size={18} /> Open Market</button></div>
+          <div className="wilds-vault-sheet-heading">
+            {crewCard?.owner === ownerReceizId ? <button className="wilds-open-market" type="button"
+              onClick={() => dispatchStageOverlay({type:"panel", key:"crew"})}><Icons.chevronLeft size={16} aria-hidden="true" /> Back to crew</button>
+              : <span><small>Portable card vault</small><strong>Choose your companion for the trail and battle.</strong></span>}
+            <button className="wilds-open-market" onClick={openMarketFromVault} type="button"><Icons.store size={18} /> Open Market</button>
+          </div>
           <WildsInventory
             readCrewHistory={crewExpeditions.history}
             state={state}
@@ -4801,8 +4827,9 @@ export function PlayCampaign({
 
             <div aria-hidden={referenceHomeBlocked} className="wildz-reference-home" inert={referenceHomeBlocked ? true : undefined}>
               <WildzReferenceHud
-              remoteCrewMarkers={remoteCrewMarkers}
-              crewMapSource={crewMapSource}
+                identityKey={ownerReceizId}
+                remoteCrewMarkers={remoteCrewMarkers}
+                crewMapSource={crewMapSource}
                 character={character}
                 interactionEnabled={worldInteractionEnabled}
                 modalOwned={exclusiveOwner !== "none"}

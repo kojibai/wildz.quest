@@ -60,9 +60,14 @@ export function useWorldOverlayDirector({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && exclusiveOwner === "none") resetTransientState({ type: "dismiss" });
     };
-    const onViewportChange = () => resetTransientState({ type: "viewport-change" });
+    const onViewportChange = () => {
+      // Mobile keyboards and rotation resize the viewport. A mounted sheet
+      // can reflow without dropping its focused field or releasing the world.
+      if (state.panelKey && exclusiveOwner === "none") cancelGestures();
+      else resetTransientState({ type: "viewport-change" });
+    };
     const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") onViewportChange();
+      if (document.visibilityState === "hidden") resetTransientState({ type: "viewport-change" });
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -75,7 +80,7 @@ export function useWorldOverlayDirector({
       window.removeEventListener("orientationchange", onViewportChange);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [exclusiveOwner, resetTransientState]);
+  }, [exclusiveOwner, resetTransientState, state.panelKey]);
 
   useEffect(() => {
     if (priorDismissSignal.current === dismissSignal) return;

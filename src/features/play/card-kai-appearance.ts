@@ -40,7 +40,7 @@ export function projectCardKaiAppearance(asset: PortableCardAsset): CardKaiAppea
   if (!form) throw new Error("wilds_kai_appearance_form_unknown");
 
   const variant = asset.manifest.variant;
-  const visual = projectCardCreatureVisualIdentity(asset);
+  const visual = projectCardCreatureVisualIdentity(asset, "portrait");
   const palette = visual.palette;
   const profilePalette: CardVariantTraits["palette"] = {
     primary: palette.primary,

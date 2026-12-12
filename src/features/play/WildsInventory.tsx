@@ -10,6 +10,7 @@ import Link from "next/link";
 import QRCode from "qrcode";
 import { emitWildsPlaytestEvent } from "./wilds-playtest-events";
 import { Icons } from "@/components/icons";
+import {MAX_PAGE_OPTIONS, WildsPageJump} from "./WildsPageJump";
 import { sortWildzCards, type WildzCardSort } from "./card-sort";
 import {
   cardSavePresentation,
@@ -25,7 +26,7 @@ import {
 } from "./card-export";
 import { cardArtifactFingerprint, createPreparedCardArtifactCache } from "./prepared-card-artifact";
 import { exactCompanionProgress, type PlayState, type WildsInput } from "./game-state";
-import type { KaiKlokMoment } from "./kai-klok-moment";
+import {kaiUPulseToISOString, type KaiKlokMoment} from "./kai-klok-moment";
 import type { WildsPlayerVaultPayload, createWildsPlayerVault } from "./wilds-player-vault";
 import type { WildzPreparedIdentityOwnedCard } from "@/lib/receiz/wildz-identity-adapter";
 import { WildsCardScene } from "./WildsCardScene";
@@ -39,6 +40,7 @@ import {
   inventoryPageForAsset,
   inventoryPageSize,
   inventorySwipePageDelta,
+  rebaseInventoryPage,
   shouldCaptureInventorySwipe
 } from "./inventory-pagination";
 import { WildsVerifiedBadge } from "./WildsVerifiedBadge";
@@ -104,7 +106,6 @@ export function WildsInventory({
 }) {
   const [query, setQuery] = useState("");
   const [rarity, setRarity] = useState("all");
-  const [page, setPage] = useState(0);
   const [selectedId, setSelectedId] = useState(focusedAssetId ?? state.selectedAssetId ?? state.inventory.at(-1)?.id ?? "");
   const [priceUsd, setPriceUsd] = useState("25.00");
   const [listing, setListing] = useState(false);
@@ -145,18 +146,37 @@ export function WildsInventory({
     () => createPreparedCardArtifactCache(preparePortableCardArtifact),
     []
   );
+  const secondParent = useMemo(() => fusionOpen && fusionParentB && selectedId !== fusionParentB
+    ? state.inventory.find(asset => asset.id === fusionParentB) : undefined, [fusionOpen, fusionParentB, selectedId, state.inventory]);
   const orderedInventory = useMemo(() => sortWildzCards(state.inventory, cardOrder), [cardOrder, state.inventory]);
-  const matches = useMemo(() => orderedInventory.filter((asset) => {
-    const form = creatureForm(asset.manifest.formId);
-    if (!form) return false;
-    const haystack = `${form.name} ${form.species} ${form.habitat} ${form.abilities.map((ability) => ability.name).join(" ")} ${form.cardNumber}`.toLowerCase();
-    return haystack.includes(query.trim().toLowerCase()) && (rarity === "all" || form.rarity === rarity);
-  }), [orderedInventory, query, rarity]);
+  const matches = useMemo(() => {
+    const terms = new Map<string,string>();
+    const needle = query.trim().toLowerCase();
+    return orderedInventory.filter((asset) => {
+      const form = creatureForm(asset.manifest.formId);
+      if (!form || (rarity !== "all" && form.rarity !== rarity)) return false;
+      if (!needle || asset.manifest.name.toLowerCase().includes(needle)) return true;
+      let text = terms.get(form.id);
+      if (!text) {
+        text = `${form.name} ${form.species} ${form.habitat} ${form.abilities.map(ability => ability.name).join(" ")} ${form.cardNumber}`.toLowerCase();
+        terms.set(form.id, text);
+      }
+      return text.includes(needle) || asset.manifest.species.toLowerCase().includes(needle);
+    });
+  }, [orderedInventory, query, rarity]);
   const pageSize = inventoryPageSize(compact);
+  const previousPageSize = useRef(pageSize);
+  const inventoryIds = useMemo(() => orderedInventory.map(asset => asset.id), [orderedInventory]);
+  const [page, setPage] = useState(() => focusedAssetId
+    ? inventoryPageForAsset(inventoryIds, focusedAssetId, pageSize)
+    : 0);
   const pages = Math.max(1, Math.ceil(matches.length / pageSize));
+  const pageOptions = useMemo(() => pages > 3 && pages <= MAX_PAGE_OPTIONS ? Array.from({length: pages}, (_, index) =>
+    <option key={index} value={index}>{index + 1} / {pages}</option>) : null, [pages]);
   const safePage = clampInventoryPage(page, matches.length, pageSize);
   const visible = matches.slice(safePage * pageSize, safePage * pageSize + pageSize);
-  const selected = state.inventory.find((asset) => asset.id === selectedId) ?? visible[0] ?? state.inventory[0];
+  const selectedById = useMemo(() => state.inventory.find(asset => asset.id === selectedId), [state.inventory, selectedId]);
+  const selected = selectedById ?? visible[0] ?? state.inventory[0];
   const selectedArtifactFingerprint = useMemo(() => selected ? cardArtifactFingerprint(selected) : "", [selected]);
   playerVaultRef.current = playerVaultInput ?? playerVault;
   selectedCardRef.current = selected;
@@ -187,13 +207,14 @@ export function WildsInventory({
   }, []);
 
   useEffect(() => {
-    setPage((current) => clampInventoryPage(current, matches.length, pageSize));
+    const previous = previousPageSize.current;
+    previousPageSize.current = pageSize;
+    setPage(current => rebaseInventoryPage(current, previous, pageSize, matches.length));
   }, [matches.length, pageSize]);
 
   useEffect(() => {
     const priorFocusedAssetId = previousFocusedAssetId.current;
     previousFocusedAssetId.current = focusedAssetId;
-    const inventoryIds = orderedInventory.map((asset) => asset.id);
     const focusChanged = focusedAssetId !== priorFocusedAssetId;
     setSelectedId((current) => resolveInventoryDetailSelection({
       selectedId: current,
@@ -205,7 +226,7 @@ export function WildsInventory({
     setQuery("");
     setRarity("all");
     setPage(inventoryPageForAsset(inventoryIds, focusedAssetId, pageSize));
-  }, [focusedAssetId, orderedInventory, pageSize]);
+  }, [focusedAssetId, inventoryIds, pageSize]);
 
   useEffect(() => {
     setQr("");
@@ -413,7 +434,7 @@ export function WildsInventory({
   return (
     <section className="wilds-inventory" aria-label="Portable creature card inventory">
       <header className="wilds-vault-compact-header">
-        <div><span>Portable collection</span><h3>Wilds Inventory</h3><p>{state.inventory.length} sealed forms · unlimited unique variants</p>{state.quarantinedInventory?.length ? <p role="status">Retirement verification pending: {state.quarantinedInventory.map(card => card.manifest.name).join(", ")}. Their complete records are preserved in your saves and unavailable for play.</p> : null}</div>
+        <div><h3>Wilds Inventory</h3><p>{matches.length} of {state.inventory.length} sealed cards</p>{state.quarantinedInventory?.length ? <p role="status">Retirement verification pending: {state.quarantinedInventory.map(card => card.manifest.name).join(", ")}. Their complete records are preserved in your saves and unavailable for play.</p> : null}</div>
         <div className="wilds-vault-actions">
           <button aria-busy={importing} aria-label="Import card or vault" className={`wilds-import-card wilds-action-feedback${importing ? " wilds-action-busy" : ""}`} disabled={importing} onClick={() => {
             if (!importInput.current) return;
@@ -497,13 +518,15 @@ export function WildsInventory({
         <section className="wilds-fusion-sheet" aria-label="Create a fusion child">
           <div><span>Earned creation</span><strong>{state.fusionSparks} Fusion Spark{state.fusionSparks === 1 ? "" : "s"}</strong><p>Each child costs one Spark. Your starter Spark permits the first breeding; completing an expedition earns another. Both parents stay in your vault and rest for 24 hours.</p><p>Next Spark: {state.missionProgress}/100 expedition progress. Captures, successful battles and companion level-ups advance it.</p></div>
           <label>Parent A<strong>{selected?.manifest.name ?? "Select a card below"}</strong></label>
-          <label>Parent B<select aria-label="Second fusion parent" onChange={(event) => setFusionParentB(event.target.value)} value={fusionParentB}><option value="">Choose a different card…</option>{state.inventory.filter((asset) => asset.id !== selected?.id).map((asset) => <option key={asset.id} value={asset.id}>{asset.manifest.name} · {asset.manifest.variant.traits.visualFingerprint}</option>)}</select></label>
+          {state.inventory.length > MAX_PAGE_OPTIONS ? <FusionPicker key={selected?.id} cards={state.inventory}
+            exclude={selected?.id} chosen={secondParent} choose={setFusionParentB} /> :
+          <label>Parent B<select aria-label="Second fusion parent" onChange={(event) => setFusionParentB(event.target.value)} value={fusionParentB}><option value="">Choose a different card…</option>{state.inventory.filter((asset) => asset.id !== selected?.id).map((asset) => <option key={asset.id} value={asset.id}>{asset.manifest.name} · {asset.manifest.variant.traits.visualFingerprint}</option>)}</select></label>}
           <button
             className="button button-primary"
-            disabled={!selected || !fusionParentB || state.fusionSparks < 1}
+            disabled={!selected || !secondParent || state.fusionSparks < 1}
             onClick={() => {
-              if (!selected || !fusionParentB) return;
-              onInput({ type: "fuse-cards", parentAId: selected.id, parentBId: fusionParentB, inheritance: "balanced", fusedAt: new Date().toISOString() });
+              if (!selected || !secondParent) return;
+              onInput({ type: "fuse-cards", parentAId: selected.id, parentBId: secondParent.id, inheritance: "balanced", fusedAt: new Date().toISOString() });
               setFusionParentB("");
               setFusionOpen(false);
             }}
@@ -567,9 +590,11 @@ export function WildsInventory({
         </div>
         <div className="wilds-vault-page-controls" aria-label="Vault pages">
           <button aria-label="Previous vault page" disabled={safePage === 0} onClick={() => changePage(safePage - 1)} type="button"><Icons.chevronLeft aria-hidden="true" size={17} /></button>
+          {pages > MAX_PAGE_OPTIONS ? <WildsPageJump label="Vault page" pages={pages} page={safePage} onPage={changePage} /> : pageOptions ? <select className="wilds-vault-page-picker" aria-label="Vault page" value={safePage}
+            onChange={event => changePage(Number(event.target.value))}>{pageOptions}</select> :
           <div className="wilds-vault-page-dots">
             {Array.from({ length: pages }, (_, index) => <button aria-label={`Go to vault page ${index + 1}`} aria-pressed={safePage === index} key={index} onClick={() => changePage(index)} type="button"><span /></button>)}
-          </div>
+          </div>}
           <button aria-label="Next vault page" disabled={safePage + 1 >= pages} onClick={() => changePage(safePage + 1)} type="button"><Icons.chevronRight aria-hidden="true" size={17} /></button>
         </div>
         </div>
@@ -580,6 +605,19 @@ export function WildsInventory({
               {cardSaveState === "success" ? <span aria-hidden="true" className="wilds-card-save-celebration"><i /><i /><i /><i /></span> : null}
             </div>
             {publicLinkStatus ? <div role="status" className={`wilds-card-public-link-status ${styles.publicLinkStatus}`}><Icons.external aria-hidden="true" size={18} /><div><strong>Public sharing link</strong><span>{publicLinkStatus}</span></div></div> : null}
+            <WildsGrowthPanel
+              key={selected.id} asset={selected} retired={selectedRetired}
+              catalystIds={state.ascensionCatalysts}
+              now={kaiUPulseToISOString(kaiMoment.uPulse)}
+              cooldown={state.bondCooldowns[selected.id]}
+              resting={["camp","bed","sleep"].includes(state.playerBreaths?.mode ?? "")}
+              onLead={state.selectedAssetId === selected.id ? undefined : () => onInput({type:"select-asset", assetId:selected.id})}
+              onTrain={() => onInput({type:"train", cardId:selected.manifest.familyId, at:new Date().toISOString()})}
+              onRest={() => onInput({type:"rest", at:new Date().toISOString()})}
+              onEvolve={canEvolve ? () => onInput({ type: "evolve", assetId: selected.id, evolvedAt: new Date().toISOString() }) : undefined}
+              onAscend={() => onInput({ type: "ascend-card", assetId: selected.id, at: new Date().toISOString() })}
+              progress={state.livingProgress[selected.id] ?? null}
+            />
             <CreatureConsciousnessPanel
               asset={selected}
               ownerReceizId={ownerReceizId}
@@ -661,22 +699,46 @@ export function WildsInventory({
                   >{listing ? "Verifying…" : "Verify + list on Exchange"}</button>
                 </div>
               ) : selected.status === "listed" || marketListedAssetIds.includes(selected.id) ? <span className="wilds-apex-label">Listed in Market</span> : null}
-              {next ? <button className="button button-outline" disabled={selectedRetired || !canEvolve} onClick={() => onInput({ type: "evolve", assetId: selected.id, evolvedAt: new Date().toISOString() })} type="button">{selectedRetired ? "Retired creatures cannot evolve" : canEvolve ? `Evolve into ${next.name}` : `Needs L${next.evolution.level} · Bond ${next.evolution.bond}`}</button> : <span className="wilds-apex-label">{selectedRetired ? "Retired memorial" : "Apex form reached"}</span>}
               {downloadMessage ? <p aria-live="polite">{downloadMessage}</p> : null}
               {sendMessage ? <p aria-live="polite">{sendMessage}</p> : null}
               {listingMessage ? <p aria-live="polite">{listingMessage}</p> : null}
             </div>
-            <WildsGrowthPanel
-              asset={selected}
-              catalystIds={state.ascensionCatalysts}
-              now={new Date().toISOString()}
-              onAscend={() => onInput({ type: "ascend-card", assetId: selected.id, at: new Date().toISOString() })}
-              progress={state.livingProgress[selected.id] ?? null}
-            />
+
           </aside>
         ) : null}
       </div>
       <footer><span>Page {safePage + 1} of {pages}</span></footer>
     </section>
   );
+}
+
+// Keep the candidate list local to this control. Typing never remounts the
+// selected card, schedules an export or starts the voice worker.
+function FusionPicker({cards, exclude, chosen, choose}: {
+  cards: PlayState["inventory"]; exclude?: string; chosen?: PlayState["inventory"][number]; choose: (id:string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const candidates = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return cards.filter(({id, manifest}) => id !== exclude && (!needle ||
+      manifest.name.toLowerCase().includes(needle) || manifest.species.toLowerCase().includes(needle)
+      || manifest.variant.traits.visualFingerprint.toLowerCase().includes(needle)));
+  }, [cards, exclude, query]);
+  const size = 32, pages = Math.ceil(candidates.length / size), index = Math.max(0, Math.min(page, pages - 1));
+  const visible = candidates.slice(index * size, (index+1) * size);
+  return <div className={styles.fusionPicker}>
+    <label>Parent B<input type="search" value={query} aria-label="Find a fusion parent" placeholder="Name, species or fingerprint"
+      onChange={e => {setQuery(e.target.value); setPage(0); choose("");}} /></label>
+    <select aria-label="Second fusion parent" value={chosen?.id ?? ""} onChange={e => choose(e.target.value)}>
+      <option value="">{candidates.length ? "Choose a different card…" : "No matches"}</option>
+      {(chosen && !visible.includes(chosen) ? [chosen, ...visible] : visible).map(card => <option key={card.id} value={card.id}>
+        {card.manifest.name} · {card.manifest.variant.traits.visualFingerprint}</option>)}
+    </select>
+    {pages > 1 && <div className="wilds-vault-page-controls">
+      <button type="button" aria-label="Previous parents" disabled={!index} onClick={() => setPage(index-1)}>‹</button>
+      <WildsPageJump label="Fusion page" page={index} pages={pages} onPage={setPage} />
+      <button type="button" aria-label="Next parents" disabled={index+1>=pages} onClick={() => setPage(index+1)}>›</button>
+    </div>}
+  </div>;
 }

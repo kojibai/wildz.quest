@@ -233,26 +233,30 @@ export function WildsCreatureActor({
   const hasSealedFace = Boolean(face);
   const fallbackFace = useMemo(() => hasSealedFace ? null : fallbackWildsCreatureFace(identityToken ?? formId, familyId), [hasSealedFace, identityToken, formId, familyId]);
   const traits = face ?? fallbackFace!;
+  const portrait = expression?.portraitFace;
   const faceTraits = useMemo(() => ({
     geometry: { head: traits.geometry.head, cheek: traits.geometry.cheek, forehead: traits.geometry.forehead,
-      jaw: traits.geometry.jaw, muzzle: traits.geometry.muzzle, eyeSize: traits.geometry.eyeSize,
-      eyeSpacing: traits.geometry.eyeSpacing, eyeHeight: traits.geometry.eyeHeight, eyeTilt: traits.geometry.eyeTilt,
-      pupil: traits.geometry.pupil, brow: traits.geometry.brow, highlight: traits.geometry.highlight, signature: traits.geometry.signature },
+      jaw: traits.geometry.jaw, muzzle: traits.geometry.muzzle, eyeSize: portrait?.eyeSize ?? traits.geometry.eyeSize,
+      eyeSpacing: traits.geometry.eyeSpacing, eyeHeight: traits.geometry.eyeHeight, eyeTilt: portrait?.eyeTilt ?? traits.geometry.eyeTilt,
+      pupil: portrait?.pupil ?? traits.geometry.pupil, brow: traits.geometry.brow, highlight: portrait?.highlight ?? traits.geometry.highlight, signature: traits.geometry.signature },
+    irisScale: portrait?.irisScale, blush: portrait?.blush, catchlights: portrait?.catchlights,
     eye: traits.eye, mouth: traits.mouth, blinkMs: traits.blinkMs
-  }), [traits.geometry.head, traits.geometry.cheek, traits.geometry.forehead, traits.geometry.jaw,
+  }), [portrait?.irisScale, portrait?.pupil, portrait?.eyeSize, portrait?.eyeTilt, portrait?.highlight, portrait?.blush, portrait?.catchlights, traits.geometry.head, traits.geometry.cheek, traits.geometry.forehead, traits.geometry.jaw,
     traits.geometry.muzzle, traits.geometry.eyeSize, traits.geometry.eyeSpacing, traits.geometry.eyeHeight,
     traits.geometry.eyeTilt, traits.geometry.pupil, traits.geometry.brow, traits.geometry.highlight, traits.geometry.signature,
     traits.eye, traits.mouth, traits.blinkMs]);
   const { pattern, topology, density, asymmetry, build, shoulder, hip, paw, chest, limb, tail: tailMark, eye, cheek, forehead } = anatomy?.coat ?? {};
+  const {placement, motif, density: inkDensity, topology: inkTopology} = anatomy?.coat?.discovery ?? {};
   const markings = useMemo(() => topology && pattern !== undefined ? {
+    discovery: placement ? {placement, motif: motif!, density: inkDensity!, topology: inkTopology!} : undefined,
     pattern, topology, density: density!, asymmetry: asymmetry!, build: build!, shoulder: shoulder!, hip: hip!,
     paw: paw!, chest: !!chest, limb: !!limb, tail: !!tailMark, eye: !!eye, cheek: !!cheek, forehead: !!forehead
-  } : undefined, [pattern, topology, density, asymmetry, build, shoulder, hip, paw, chest, limb, tailMark, eye, cheek, forehead]);
+  } : undefined, [placement, motif, inkDensity, inkTopology, pattern, topology, density, asymmetry, build, shoulder, hip, paw, chest, limb, tailMark, eye, cheek, forehead]);
   const bodyGeometry = useMemo(() => createWildsCreatureBody(body, markings, threeCreatureColor(primary),
-    threeCreatureColor(secondary), threeCreatureColor(accent)), [body, markings, primary, secondary, accent]);
+    threeCreatureColor(secondary), threeCreatureColor(accent), anatomy?.surface), [body, markings, primary, secondary, accent, anatomy?.surface]);
   useEffect(() => () => bodyGeometry.dispose(), [bodyGeometry]);
-  const pawWidth = 1 + ((markings?.paw ?? 1) - 1) * .6;
-  const faceGeometry = useMemo(() => createWildsCreatureFace(faceTraits, threeCreatureColor(primary), threeCreatureColor(accent), threeCreatureColor(iris), identityToken ?? formId, markings), [faceTraits, primary, accent, iris, identityToken, formId, markings]);
+  const pawWidth = (1 + ((markings?.paw ?? 1) - 1) * .6) * (expression?.paw ?? 1);
+  const faceGeometry = useMemo(() => createWildsCreatureFace(faceTraits, threeCreatureColor(primary), threeCreatureColor(accent), threeCreatureColor(iris), identityToken ?? formId, markings, anatomy?.surface), [anatomy?.surface, faceTraits, primary, accent, iris, identityToken, formId, markings]);
   const strikeZ = useMemo(() => {
     if (!battleAnchors) return 0;
     faceGeometry.computeBoundingBox();
@@ -394,7 +398,14 @@ export function WildsCreatureActor({
     }
     if (aura.current) {
       aura.current.visible = !swimming || framePose === 'capture';
-      aura.current.rotation.y = (expression?.phase ?? 0) + time * (framePose === "capture" ? 2.4 : 0.7) * motion;
+      const celebrating = framePose === "capture";
+      const celebration = celebrating ? expression?.celebration : undefined;
+      aura.current.rotation.y = (expression?.phase ?? 0) + time * (celebration === "spin" ? 3.5 : celebrating ? 2.4 : .7) * motion;
+      if (celebrating || changed) {
+        aura.current.position.y = -.35 + (celebration === "leap" ? .12 * (1 + inhale) * motion : 0);
+        aura.current.rotation.x = (celebration === "bow" ? .22 : celebration === "flutter" ? .17 * inhale : 0) * motion;
+        aura.current.scale.setScalar(celebration === "glow" ? 1 + .12 * inhale * motion : 1);
+      }
     }
   }, battleAnchors ? -.16 : 0);
 
@@ -429,25 +440,25 @@ export function WildsCreatureActor({
         {wingGeometry ? <group name={wingPlan.kind} ref={wings}>{[-1, 1].map((side) => (
           <mesh castShadow key={side} position={[side * .29, .14, -.04]} rotation={[.15, 0, side * .55]} scale={[side * (expression?.wings ?? 1), 1, 1]}>
             <primitive object={wingGeometry} attach="geometry" />
-            <meshStandardMaterial side={THREE.DoubleSide} vertexColors map={skinTexture} color={renderedSecondary} emissive={renderedSecondary} emissiveIntensity={.08} roughness={wingPlan.kind === "glide-membrane" ? .48 : .74} />
+            <meshStandardMaterial side={THREE.DoubleSide} vertexColors map={skinTexture} color={placement?.includes("wings") ? renderedAccent : renderedSecondary} emissive={renderedSecondary} emissiveIntensity={.08} roughness={wingPlan.kind === "glide-membrane" ? .48 : .74} />
           </mesh>
         ))}</group> : null}
         {legged ? [-1, 1].flatMap((side) => footRows.map((front) => (
           <mesh castShadow key={`${side}:${front}`} userData={{ walkFoot: true, side, front }} scale={[pawWidth, identity.height, pawWidth]}
             position={[side * .26, -.3 * identity.height, front * .2]} rotation={[front * .14, 0, side * -.08]}>
             <primitive object={creaturePawGeometry()} attach="geometry" />
-            <meshStandardMaterial vertexColors map={skinTexture} color={markings?.limb ? renderedSecondary : renderedPrimary} roughness={skinRoughness} />
+            <meshStandardMaterial vertexColors map={skinTexture} color={markings?.limb || placement?.includes("paws") ? renderedSecondary : renderedPrimary} roughness={skinRoughness} />
           </mesh>
         ))) : null}
         {gripPlan.padCount ? [-1, 1].flatMap((side) => [-1, 1].map((front) => <mesh castShadow key={`grip:${side}:${front}`} userData={{walkFoot:true,side,front,pad:true}} name="functional-grip-pad" position={[side * 0.27, -0.43 * identity.height, front * 0.2]} scale={[0.09, 0.035, 0.11]}><sphereGeometry args={[1, 10, 7]} /><meshStandardMaterial color={renderedAccent} roughness={0.82} /></mesh>)) : null}
       </group>
 
-      <group name="wilds-creature-face" position={[0, 0.31, 0.3]} ref={head} scale={identity.head}>
+      <group name="wilds-creature-face" position={[0, 0.31, 0.3]} ref={head} scale={identity.head * (expression?.headRatio ?? 1)}>
         {battleAnchors ? <group ref={battleAnchors.strike} position={[0, -.055, strikeZ]} /> : null}
         <mesh castShadow ref={faceMesh} geometry={faceGeometry} name="genome-bound-face">
           <primitive object={faceSurface.material} attach="material" emissive={renderedPrimary} emissiveIntensity={0.07 + readability.actorEmissive * 0.45} />
         </mesh>
-        <CreatureIdentityDetail ear={ear} expression={expression} texture={skinTexture} accent={renderedAccent} glow={renderedGlow} hasCrest={hasCrest} hasEars={hasEars} hasFins={hasFins} hasFrills={hasFrills} hasHorns={hasHorns} hasShell={hasShell} hasTail={hasTail} hasVoltrayCrown={hasVoltrayCrown} secondary={renderedSecondary} tailColor={markings?.tail ? renderedAccent : renderedSecondary} fins={fins} tail={tail} />
+        <CreatureIdentityDetail ear={ear} expression={expression} texture={skinTexture} accent={renderedAccent} glow={renderedGlow} hasCrest={hasCrest} hasEars={hasEars} hasFins={hasFins} hasFrills={hasFrills} hasHorns={hasHorns} hasShell={hasShell} hasTail={hasTail} hasVoltrayCrown={hasVoltrayCrown} secondary={renderedSecondary} tailColor={markings?.tail || placement?.includes("tail") ? renderedAccent : renderedSecondary} fins={fins} tail={tail} />
       </group>
 
       <group name={`wilds-creature-aura-${auraKind}`} ref={aura} position={[0, -0.35, 0]}>

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { deriveHeartboundIdentity } from "./heartbound-identity";
 import { sha256PortableBasis } from "./portable-card";
-import { coatPattern } from "./wilds-creature-coat";
+import { coatPattern, discoveryPigment } from "./wilds-creature-coat";
 import type { CreatureCoat, CreatureVisualFace } from "./creature-visual-identity";
 import { WildsFaceGeometryBuilder, addWildsFaceEye, radialPatch } from "./wilds-face-geometry";
 import { createWildsFaceSurface } from "./wilds-face-surface";
@@ -13,7 +13,7 @@ export function fallbackWildsCreatureFace(token: string, familyId: string): Crea
   return {geometry:identity.faceGeometry,eye:"round",mouth:"smile",blinkMs:identity.behavior.blinkMs};
 }
 
-export function createWildsCreatureFace(face: CreatureVisualFace, primary: string, accent: string, iris: string, token: string, coat?: CreatureCoat) {
+export function createWildsCreatureFace(face: CreatureVisualFace, primary: string, accent: string, iris: string, token: string, coat?: CreatureCoat, surfaceKind?: string) {
   const builder = new WildsFaceGeometryBuilder(), add = builder.add.bind(builder);
   const f = face.geometry, seed = wildsFaceUnit(token, 97);
   const tint = new THREE.Color(primary), marking = new THREE.Color(accent);
@@ -27,6 +27,11 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
   }
   const surface = createWildsFaceSurface(head);
   const motif = coat && coatPattern(coat);
+  const ink = discoveryPigment(coat), placement = coat?.discovery?.placement;
+  const forehead = placement?.includes("forehead") || placement?.includes("brow");
+  const cheeks = placement?.includes("cheeks"), eyes = placement?.includes("eyes");
+  const blush = new THREE.Color("#ff9983");
+  const down = surfaceKind === "fur" && face.mouth !== "beak" ? new THREE.Color("#ffe4bd") : null;
   add(head,(x,y,z)=>{
     const cheek=z>.1?Math.exp(-Math.pow((Math.abs(x)-.15)/.085,2)-Math.pow((y+.04)/.06,2)):0;
     const stripe=z>.12&&y>.11?Math.exp(-Math.pow((x-(seed-.5)*.04)/.045,2)):0;
@@ -34,12 +39,22 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
     const socket = z > .06 ? Math.exp(-(((Math.abs(x)-.125*f.eyeSpacing)/.079)**2) - (((y-.049)/.069)**2)) : 0;
     const blaze = z > 0 ? Math.exp(-((x/.118)**2)-(((y-.155)/.09)**2)) : 0;
     const mask = Math.max(coat.cheek ? cheek : 0, coat.eye ? socket : 0, coat.forehead ? blaze : 0);
-    return tint.clone().lerp(marking, mask * (.16 + .59 * motif(x/.26, y/.23)))
+    const color = tint.clone();
+    if (down && z > .09 && y < 0) {
+      const distance = Math.hypot((Math.abs(x)-.047)/(.092*f.muzzle), (y+.101)/.072);
+      color.lerp(down, .82 * (1 - THREE.MathUtils.smoothstep(distance, .48, 1.45)));
+    }
+    if (ink && z > 0) {
+      const site = forehead ? blaze : cheeks ? cheek : eyes ? socket : 0;
+      if (site > 0) color.lerp(marking, site * ink(x/.26, y/.23));
+    }
+    if (face.blush) color.lerp(blush, cheek * face.blush * .55);
+    return color.lerp(marking, mask * (.16 + .59 * motif(x/.26, y/.23)))
       .multiplyScalar(1 - socket * .22 - .19 * THREE.MathUtils.smoothstep(-y, .06, .21));
   });
   // Keep each complete socket inside the actual triangle silhouette. A proportional fit
   // retains trait differences and also bounds malformed legacy eye-height values.
-  const eyeWidth=.06*f.eyeSize,eyeHeight=eyeWidth*(face.eye==="almond"?.59:face.eye==="crescent"?.5:.78)*THREE.MathUtils.clamp(Number.isFinite(f.eyeHeight)?f.eyeHeight:1,.7,1.2);
+  const eyeWidth=(face.irisScale ? .071 : .06)*f.eyeSize,eyeHeight=eyeWidth*(face.eye==="almond"?.59:face.eye==="crescent"?.5:.78)*THREE.MathUtils.clamp(Number.isFinite(f.eyeHeight)?f.eyeHeight:1,.7,1.2);
   for(const side of [-1,1]) {
     const y=.045+(side*(seed-.5)*.009),tilt=side*f.eyeTilt*Math.PI/180;
     let fit=1;
@@ -54,7 +69,7 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
       fit*=.94;
     }
     const x=side*.125*f.eyeSpacing*fit,w=eyeWidth*fit,h=eyeHeight*fit;
-    addWildsFaceEye(builder,{center:[x,y,0],width:w,height:h,depth:.009,tilt,skin:primary,iris,seed:seed+side*.11,segments:16,pupil:f.pupil,highlight:f.highlight,surface});
+    addWildsFaceEye(builder,{center:[x,y,0],width:w,height:h,depth:.009,tilt,skin:primary,iris,seed:seed+side*.11,segments:16,irisScale:face.irisScale,catchlights:face.catchlights,pupil:f.pupil,highlight:f.highlight,surface});
     const browY=y+h*1.5,browTilt=f.brow==="heroic"?-.013:f.brow==="curious"?.016:f.brow==="mischievous"?side*.013:0;
     const brow=new THREE.CatmullRomCurve3([[-w*.8,-browTilt],[0,.012],[w*.8,browTilt]].map(([dx,dy])=>new THREE.Vector3(x+dx,browY+dy,surface(x+dx,browY+dy)+.002)));
     add(new THREE.TubeGeometry(brow,5,.004,3,false),tint.clone().multiplyScalar(.58).getStyle());

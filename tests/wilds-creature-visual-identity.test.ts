@@ -132,3 +132,19 @@ test("sealed build, marking sites and coat density follow the genome in one repe
   }
   for (const item of [a,b,other]) item.dispose();
 });
+
+test("discovery pigment changes the coat without adding geometry or changing its anchors", () => {
+  const visual = projectCardCreatureVisualIdentity(trueWingCard);
+  const build = (placement: string) => createWildsCreatureBody(visual.anatomy.body, {
+    ...visual.anatomy.coat!, discovery: {motif: "vesica", placement, density: .8, topology: "bloom"}
+  }, "#103860", "#ffeed0", "#f06141", "fur");
+  const rear = build("spine and tail"), front = build("forehead and chest");
+  try {
+    assert.deepEqual(rear.getAttribute("position").array, front.getAttribute("position").array);
+    assert.notDeepEqual(rear.getAttribute("color").array, front.getAttribute("color").array);
+    assert.equal(rear.groups.length, 0);
+  } finally {
+    rear.dispose();
+    front.dispose();
+  }
+});

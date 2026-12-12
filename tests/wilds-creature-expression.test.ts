@@ -63,3 +63,36 @@ test("gestures respect inherited anatomy and omit unavailable parts", () => {
   genome.appendages.wings = "pulse-wing-2";
   assert.equal(projectCreatureExpression(genome)?.greeting, "wing-bow");
 });
+
+test("transparent thumbnails use the same collectible anatomy, iris and markings without the habitat", async () => {
+  const {renderPortableCreatureThumbnail} = await import("../src/features/play/WildsCreatureThumbnail");
+  const body = (svg: string) => svg.match(/<svg data-art-layer="creature"[^>]*>([\s\S]*?)<\/svg>/)?.[1]
+    ?.replaceAll("wca-mini-", "wca-")
+    .replace(/<ellipse cx="280" cy="411" rx="157" ry="21" fill="url\(#[^"]+-pool\)"\/>/, "");
+  for (const card of marketFixtureCards) {
+    const thumbnail = renderPortableCreatureThumbnail(card);
+    const art = wildsCardArtwork(card);
+    assert.ok(body(art));
+    assert.equal(body(thumbnail), body(art));
+    assert.doesNotMatch(thumbnail, /data-art-layer="habitat-/);
+    const ids = new Set([...thumbnail.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
+    for (const ref of thumbnail.matchAll(/url\(#([^)]+)\)/g)) assert.ok(ids.has(ref[1]), ref[1]);
+  }
+});
+
+test("stage-one living actors keep the carried genome and discovery traits across cold reopen", () => {
+  for (const card of marketFixtureCards) {
+    const genome = currentLivingGenome(card);
+    const before = JSON.stringify(card);
+    const appearance = projectCardKaiAppearance(card);
+    const expression = appearance.anatomy.expression;
+    assert.equal(card.manifest.stage, 1);
+    assert.equal(appearance.fingerprint, appearance.discoveryIdentity!.visualFingerprint);
+    assert.deepEqual(appearance.face.geometry, genome.identity!.faceGeometry);
+    assert.deepEqual(appearance.anatomy.expression, projectCreatureExpression(genome));
+    assert.deepEqual(projectCardKaiAppearance(JSON.parse(before)), appearance);
+    assert.equal(JSON.stringify(card), before);
+    assert.deepEqual(expression?.portraitFace, genome.presentation?.face);
+    assert.equal(expression?.paw, genome.presentation?.body.paw);
+  }
+});

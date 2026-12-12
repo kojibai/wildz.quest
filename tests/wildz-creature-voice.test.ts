@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { wildzNeuralVoiceDelivery, wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 import { nextNeuralPhraseEnd } from "../src/features/play/creature-voice-playback";
+import { momentCadence } from "../src/features/play/local-neural-voice";
 
 test("proof signatures produce stable low-latency neural voice and articulation settings", () => {
   const signature = "expression:0123456789abcdef";
@@ -46,4 +47,40 @@ test("neural speech starts on a short complete phrase and preserves the full rep
   const first = nextNeuralPhraseEnd(noPunctuation, 0, false);
   assert.ok(first <= 35);
   assert.equal(noPunctuation[first - 1], " ");
+});
+
+test("an open conversation reuses only exact dry phrases within its bounded speaker cache", async () => {
+  const {createVoicePhraseCache, trimNeuralPadding} = await import("../src/features/play/creature-voice-playback");
+  const phrases = createVoicePhraseCache();
+  const voice = wildzStreamingVoiceProfile("expression:0123456789abcdef");
+  const controller = new AbortController();
+  const signal = controller.signal;
+  let renders = 0;
+  const render = async () => {
+    renders++;
+    const samples = new Float32Array(24_000);
+    samples.fill(.1,6000,18000);
+    return {samples, sampleRate:24_000};
+  };
+  const first = await phrases("Hello!", voice, "gentle", signal, render);
+  const repeated = await phrases("Hello!", voice, "gentle", signal, render);
+  assert.equal(renders,1);
+  assert.equal(repeated, first);
+  const originalCadence = momentCadence(voice, 0);
+  assert.equal(momentCadence(voice, 0), originalCadence);
+  assert.notEqual(momentCadence(voice, 512), originalCadence);
+  const trimmed = trimNeuralPadding(first.samples, first.sampleRate);
+  assert.equal(trimmed.length, 12000 + 1080 + 2520);
+  assert.equal(trimmed[1080],first.samples[6000]);
+  assert.throws(()=>trimNeuralPadding(new Float32Array(800),24000),/silent_voice/);
+  await phrases("Hello!",wildzStreamingVoiceProfile("expression:0123476789abcdef"),"gentle",signal,render);
+  await phrases("Hello!",voice,"bold",signal,render);
+  assert.equal(renders,3);
+  for (const word of ["one","two","three","four"]) await phrases(word,voice,"gentle",signal,render);
+  await phrases("Hello!",voice,"gentle",signal,render);
+  assert.equal(renders,8);
+  controller.abort();
+  await phrases("cancel",voice,"gentle",signal,render);
+  await phrases("cancel",voice,"gentle",new AbortController().signal,render);
+  assert.equal(renders,10);
 });

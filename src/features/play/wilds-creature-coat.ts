@@ -21,22 +21,38 @@ export function coatPattern(mark: Mark) {
       case "constellation": field = Math.cos(3 * u + offset) * Math.sin(v * 3 - u); break;
       case "ribbon": field = Math.cos(3 * u - 1.2 * Math.sin(v + offset)); break;
       case "ember": field = Math.sin(3 * u + Math.sin(v + offset)) * Math.cos(v - u); break;
+      default: return 0;
     }
     return THREE.MathUtils.smoothstep(field, .36 - mark.density, 1.17 - mark.density * .55);
   };
 }
 
-type Torso = Mark & Pick<CreatureCoat, "build" | "shoulder" | "hip" | "chest" | "tail">;
+/** Discovery pigment follows the named sites. Compute the field only when
+ * building a mesh, independently of the inherited coat and world clock. */
+export function discoveryPigment(coat?: Pick<CreatureCoat, "discovery" | "asymmetry">) {
+  const ink = coat?.discovery;
+  if (!ink || !coat) return;
+  const field = coatPattern({pattern: ink.motif, density: ink.density, asymmetry: coat.asymmetry,
+    topology: ink.topology as CreatureCoat["topology"]});
+  return (x: number, y: number) => (.35 + .58 * field(x, y)) * ink.density;
+}
+
+type Torso = Mark & Pick<CreatureCoat, "discovery" | "build" | "shoulder" | "hip" | "chest" | "tail">;
 export function createWildsCreatureBody(body: CreatureVisualIdentity["anatomy"]["body"], coat: Torso | undefined,
-  primary: string, secondary: string, accent: string) {
+  primary: string, secondary: string, accent: string, surface?: string) {
   const geometry = body === "armored" ? new THREE.DodecahedronGeometry(.4, 1)
     : body === "serpentine" ? new THREE.CapsuleGeometry(.25, .62, 7, 12)
     : new THREE.SphereGeometry(.4, 22, 16);
   const p = geometry.getAttribute("position");
+  const down = new THREE.Color("#ffe4bd").lerp(new THREE.Color(secondary), .12);
+  const soft = surface === "fur" || surface === "feather";
   const colors = new Float32Array(p.count * 3);
   const base = new THREE.Color(primary), belly = new THREE.Color(secondary), pigment = new THREE.Color(accent);
   const color = new THREE.Color();
   const motif = coat && coatPattern(coat);
+  const ink = discoveryPigment(coat);
+  const sites = coat?.discovery?.placement;
+  const dorsal = sites?.includes("spine"), flank = sites?.includes("flank"), bib = sites?.includes("chest");
   const depth = body === "serpentine" ? .25 : .4;
   const breadth = coat?.build === "guardian" || coat?.build === "athletic" ? .07 : coat?.build === "plush" ? -.04 : 0;
   for (let i = 0; i < p.count; i++) {
@@ -45,11 +61,22 @@ export function createWildsCreatureBody(body: CreatureVisualIdentity["anatomy"][
     const chest = THREE.MathUtils.smoothstep(z, -.36, .72);
     const underside = THREE.MathUtils.smoothstep(-y + z * .32, .13, .92);
     color.copy(base).lerp(belly, .36 * underside);
+    // Carry the portrait's light bib into the existing vertex colors. Keep
+    // the inherited markings above the down and the leg anchors unchanged.
+    if (soft) {
+      const bibWidth = 1 - THREE.MathUtils.smoothstep(Math.abs(x) + .28 * Math.abs(y + .15), .32, .67);
+      color.lerp(down, .87 * bibWidth * THREE.MathUtils.smoothstep(z, .36, .83));
+    }
     if (coat && motif) {
       const width = THREE.MathUtils.lerp((coat.hip - 1) * .32, (coat.shoulder - 1) * .36 + breadth, chest);
       p.setX(i, p.getX(i) * (1 + width - .045 * (1 - z * z) * (1 - y)));
       const mask = (coat.chest ? chest : 0) + (coat.tail ? THREE.MathUtils.smoothstep(-z, .3, .94) : 0);
       color.lerp(pigment, mask * motif(x, y + z * .28) * (.32 + .38 * coat.density));
+    }
+    if (ink && (dorsal || flank || bib)) {
+      const site = dorsal ? Math.max(0, y, -z) * (1 - Math.abs(x)) :
+        flank ? Math.abs(x) : Math.max(0, z) * (1 - Math.abs(x));
+      color.lerp(pigment, site * ink(x, y + .5 * z));
     }
     color.multiplyScalar(.82 + .18 * y - .12 * chest * Math.max(y, 0)).toArray(colors, i * 3);
   }

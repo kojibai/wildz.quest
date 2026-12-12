@@ -109,3 +109,27 @@ test("a warm exact prepared card reaches Save synchronously without another payl
     await flush();
   } finally { panel.unmount(); runtime.restore(); }
 });
+
+test("a focused Vault opens on the exact card and large page jumps keep its detail selected", () => {
+  const f = setup();
+  const inventory = Array.from({length: 25}, (_, index) => {
+    const capturedAt = new Date(Date.parse(occurredAt) + index * 1000).toISOString();
+    return admitLegacyCard(sealCollectedCard({formId: "mintcub-1", ownerReceizId: "keeper",
+      encounterId: `focused-${index}`, capturedAt}), capturedAt);
+  });
+  const focusedAssetId = inventory[24]!.id;
+  const props = {...f.props, state: {...f.props.state, inventory}, focusedAssetId, cardOrder: "oldest" as const};
+  const view = mountPanelComponent(WildsInventory);
+  const elements = panelElements(view.render(props));
+  const picker = elements.find(el => el.props["aria-label"] === "Vault page");
+  assert.ok(picker);
+  assert.equal(picker.props.value, 3);
+  assert.ok(elements.some(el => el.props["aria-label"] === "Vault page 4 of 4"));
+  assert.ok(elements.some(el => el.key === focusedAssetId && el.props["aria-pressed"] === true));
+  (picker.props.onChange as (event: {target: {value: string}}) => void)({target: {value: "0"}});
+  const first = panelElements(view.render(props));
+  assert.ok(first.some(el => el.props["aria-label"] === "Vault page 1 of 4"));
+  assert.ok(first.some(el => el.props.asset === inventory[24]));
+  assert.deepEqual(f.counts(), {hashes: 0, preparations: 0});
+  view.unmount();
+});

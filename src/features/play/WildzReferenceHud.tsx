@@ -1,15 +1,17 @@
 "use client";
 
 import type { WildsCrewMapMarker, WildsCrewMapSource } from "./wilds-crew-map";
-import type { CSSProperties } from "react";
+import { WildsExplorerPortrait } from "./WildsExplorerPortrait";
+import { useMemo, type CSSProperties } from "react";
 import type { WildzCharacterGenesis } from "../identity/wildz-genesis";
 import { projectWildsExplorerAppearance } from "./wilds-explorer-appearance";
 import type { WildzHudModel } from "./wildz-gameplay-hud";
 import { WildzDirectionCompass } from "./WildzDirectionCompass";
 import { WildzMinimap } from "./WildzMinimap";
 
-export function WildzReferenceHud({ model, crewMapSource, remoteCrewMarkers, heading, character, interactionEnabled, modalOwned, onOpenMap, onOpenMission, onOpenProfile }: {
+export function WildzReferenceHud({ model, identityKey, crewMapSource, remoteCrewMarkers, heading, character, interactionEnabled, modalOwned, onOpenMap, onOpenMission, onOpenProfile }: {
   model: WildzHudModel;
+  identityKey?: string;
   crewMapSource?: WildsCrewMapSource;
   remoteCrewMarkers?: readonly WildsCrewMapMarker[];
   heading: number;
@@ -20,7 +22,7 @@ export function WildzReferenceHud({ model, crewMapSource, remoteCrewMarkers, hea
   onOpenMission: () => void;
   onOpenProfile: () => void;
 }) {
-  const appearance = projectWildsExplorerAppearance(character);
+  const appearance = useMemo(() => projectWildsExplorerAppearance(character), [character]);
   const explorerName = model.player.displayName || model.player.username;
   return <div aria-hidden={modalOwned} className={`wildz-reference-hud${modalOwned ? " is-modal-owned" : ""}`} inert={modalOwned ? true : undefined}>
     <WildzDirectionCompass heading={heading} x={model.location.x} z={model.location.z} />
@@ -34,15 +36,10 @@ export function WildzReferenceHud({ model, crewMapSource, remoteCrewMarkers, hea
           data-outfit={appearance.outfitProfile}
           data-signature={appearance.signatureMark}
           style={{
-            "--wildz-explorer-hair": appearance.hair,
-            "--wildz-explorer-outfit": appearance.outfitPrimary,
-            "--wildz-explorer-outfit-secondary": appearance.outfitSecondary,
-            "--wildz-explorer-skin": appearance.skin
+            "--wildz-explorer-outfit-secondary": appearance.outfitSecondary
           } as CSSProperties}
         >
-          <span className="wildz-explorer-portrait-head"><i /></span>
-          <span className="wildz-explorer-portrait-body" />
-          <b className="wildz-explorer-portrait-signature" />
+          <WildsExplorerPortrait identityKey={identityKey ?? character.identityRef} digest={character.digest} appearance={appearance} />
         </div>
         <div>
           <small>Explorer · Lv. {model.player.level}{model.energy.breaths && model.energy.breaths.condition !== 'ready' ? ` · ${model.energy.breaths.condition}` : ''}</small>

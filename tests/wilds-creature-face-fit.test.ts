@@ -155,3 +155,21 @@ test('explorer texture bypass still equals its ocular mask on the negative-z fac
     g.dispose();
   }
 });
+
+test("collectible iris size and cheek color keep the animation rig and geometry budget", () => {
+  const surfaces = [.68, .86].map(irisScale => createWildsCreatureFace({
+    ...base, irisScale, blush: irisScale / 2, catchlights: 3,
+    geometry: {...base.geometry, eyeSize: 1.38, eyeSpacing: 1.12, eyeTilt: 4, cheek: .84}
+  }, "#336688", "#dd6644", "#57e1f7", "portrait-fit"));
+  try {
+    for (const geometry of surfaces) {
+      verifySockets(geometry);
+      assert.ok(geometry.index!.count / 3 < 1808);
+      assert.equal(geometry.groups.length, 0);
+    }
+    assert.equal(surfaces[0]!.index!.count, surfaces[1]!.index!.count);
+    assert.notDeepEqual(surfaces[0]!.getAttribute("position").array, surfaces[1]!.getAttribute("position").array);
+  } finally {
+    surfaces.forEach(surface => surface.dispose());
+  }
+});

@@ -21,14 +21,21 @@ export function WildsBodyReadout({ body, onOpenSatchel, onSleep, onWake }: { bod
     </div>
     <p className="wilds-body-limiting">{limiting} currently sets your readiness.</p>
     <dl>
-      <div><dt>Fuel</dt><dd>{body.fuelPercent.toFixed(1)}%</dd><p>Your reserve for work. Camp and nourishment replenish it.</p></div>
-      <div><dt>Strain</dt><dd>{body.strainPercent.toFixed(1)}%</dd><p>Recent exertion. Quiet time eases it; camp and bed rest ease it faster.</p></div>
-      <div><dt>Fatigue</dt><dd>{body.fatiguePercent.toFixed(1)}%</dd><p>Longer weariness. Being awake adds it slowly; sleep restores it, faster in bed.</p></div>
+      <div><dt>Fuel</dt><dd>{body.fuelPercent.toFixed(1)}%</dd></div>
+      <div><dt>Strain</dt><dd>{body.strainPercent.toFixed(1)}%</dd></div>
+      <div><dt>Fatigue</dt><dd>{body.fatiguePercent.toFixed(1)}%</dd></div>
     </dl>
     <div className="wilds-body-breaths"><strong>{body.remainingDayBreaths.toLocaleString("en-US")} breaths left this Kai day</strong><span>{body.elapsedBreaths.toLocaleString("en-US")} elapsed · {body.effortToday.toFixed(1)} effort today</span></div>
-    <p>Breaths follow every Kai pulse, including time away. Readiness reflects what your body did during those breaths. A new day renews the breath cycle, while fuel and fatigue carry forward.</p>
-    <p>Chilling can raise readiness as strain settles. Camp restores fuel. Sleep anywhere to restore deeper fatigue; a usable bed offers better recovery. Moving wakes you.</p>
-    {onOpenSatchel ? <button onClick={onOpenSatchel} type="button">Open Satchel</button> : null}
-    {(body.mode === 'sleep' || body.mode === 'bed') && onWake ? <button onClick={onWake} type="button">Wake up</button> : onSleep ? <button onClick={onSleep} type="button">Sleep here</button> : null}
+    <details>
+      <summary>How energy and rest work</summary>
+      <p><strong>Fuel</strong> powers your work. Eat or rest at camp to replenish it.</p>
+      <p><strong>Strain</strong> comes from recent exertion. Quiet time eases it, especially at camp or in bed.</p>
+      <p><strong>Fatigue</strong> builds while awake. Sleep anywhere to recover, or use a bed for faster recovery. Moving wakes you.</p>
+      <p>Breaths follow every Kai pulse, including time away. Each new day renews the breath cycle. Fuel and fatigue carry forward.</p>
+    </details>
+    <div className="wilds-body-actions">
+      {onOpenSatchel ? <button onClick={onOpenSatchel} type="button">Open Satchel</button> : null}
+      {(body.mode === 'sleep' || body.mode === 'bed') && onWake ? <button onClick={onWake} type="button">Wake up</button> : onSleep ? <button onClick={onSleep} type="button">Sleep here</button> : null}
+    </div>
   </section>;
 }

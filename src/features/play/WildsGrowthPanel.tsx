@@ -1,7 +1,10 @@
 "use client";
 
-import { growthReadiness, nextGrowthRequirements } from "./growth-engine";
-import { currentLivingProjection, currentRevision } from "./living-card-proof";
+import {useState} from "react";
+import {creatureJourney} from "./creature-journey";
+import {creatureForm} from "./creature-catalog";
+import { growthReadiness } from "./growth-engine";
+import { currentCreatureHistoryProjection, currentRevision } from "./living-card-proof";
 import { isLivingCardAsset, type GrowthPath, type LivingGrowthSnapshot } from "./living-card-types";
 import type { PortableCardAsset } from "./portable-card";
 
@@ -27,34 +30,75 @@ export function WildsGrowthPanel({
   progress,
   catalystIds,
   now,
-  onAscend
+  onAscend, onTrain, onRest, onLead, onEvolve, resting, retired, cooldown
 }: {
   asset: PortableCardAsset;
   progress: LivingGrowthSnapshot | null;
   catalystIds: string[];
   now: string;
   onAscend: () => void;
+  onTrain: () => void;
+  onRest: () => void;
+  onLead?: () => void;
+  onEvolve?: () => void;
+  resting: boolean;
+  retired: boolean;
+  cooldown?: string;
 }) {
-  if (!isLivingCardAsset(asset) || !progress) {
-    return <p className="wilds-growth-legacy">This verified legacy card becomes living when its next earned action is sealed.</p>;
+  const [open, setOpen] = useState(false);
+  const name = asset.manifest.name;
+  const cooling = cooldown && Date.parse(cooldown) > Date.parse(now);
+  const train = <button type="button" className="button button-primary" disabled={!!cooling} onClick={onTrain}>
+    {cooling ? `Resting · ${Math.ceil((Date.parse(cooldown) - Date.parse(now))/60000)} min` : `Train with ${name}`}
+  </button>;
+  if (!isLivingCardAsset(asset)) {
+    return <section className="wilds-growth-panel">
+      <p className="wilds-growth-legacy">This verified legacy card becomes living when its next earned action is sealed.</p>
+      {!retired && (onLead ? <button type="button" className="button button-primary" onClick={onLead}>Travel with {name}</button> : train)}
+    </section>;
   }
 
-  const projection = currentLivingProjection(asset);
+  const projection = currentCreatureHistoryProjection(asset);
   const revision = currentRevision(asset);
-  const requirements = nextGrowthRequirements(asset, now);
-  const readiness = growthReadiness(asset, { progress, catalystIds }, now);
-
+  const {level, xp, bond} = projection;
+  const {life} = projection.growth;
+  const paths = projection.growth.paths;
+  const next = revision.stage < 3 ? creatureForm(`${asset.manifest.familyId}-${revision.stage+1}`) : null;
+  const readiness = !next && !retired ? growthReadiness(asset, { progress:progress ?? projection.growth, catalystIds }, now) : null;
+  const requirements = readiness?.requirements;
+  const journey = creatureJourney(asset);
+  const recovering = life && life.vitality < life.maxVitality && !retired;
   return (
     <section className="wilds-growth-panel" aria-label="Living card growth">
-      <header>
-        <div><span>Living card · Sealed moment {projection.revision + 1}</span><strong>Stage {projection.stage}{projection.ascensionRank ? ` · Ascension ${projection.ascensionRank}` : ""}</strong></div>
-        <b>{progress.bond} bond</b>
+      <header aria-live="polite">
+        <div><span>{name} · Stage {revision.stage}{revision.ascensionRank ? ` · Ascension ${revision.ascensionRank}` : ""}</span>
+          <strong>Level {level} · {level >= 10 ? "Max level" : `${xp} / 100 XP`}</strong></div>
+        <b>{bond} bond</b>
       </header>
+      <progress aria-label="Experience toward next level" value={level >= 10 ? 100 : xp} max={100} />
+      {journey?.bond ? <p>{journey.bond === 1 ? `A first light appeared on ${name}’s coat after your first milestone together.`
+        : `${journey.bond === 63 ? "63+" : journey.bond} shared milestones. The lights on ${name}’s coat grow with your bond.`}</p> : null}
+      {recovering ? <div className="wilds-recovery" aria-live="polite">
+        <strong>Vitality · {life.vitality} / {life.maxVitality}</strong>
+        <progress aria-label="Vitality" value={life.vitality} max={life.maxVitality} />
+        <p>{onLead ? `Bring ${name} along as leader to heal together at camp.` : resting ?
+          `${name} is resting beside you. Stay a little longer to recover vitality.` :
+          `Rest together to help ${name} heal. A fine gold line will remain where the mark was.`}</p>
+      </div> : journey?.mending ? <p>{name} is back at full vitality. The gold on {journey.side > 0 ? "the right" : "the left"} marks a wound that healed.</p> : null}
+      {!retired && (onLead ? <button className="button button-primary" type="button" onClick={onLead}>Travel with {name}</button>
+        : recovering ? (!resting && <button className="button button-primary" type="button" onClick={onRest}>Rest with {name}</button>) : train)}
+      {next && !retired && <div className="wilds-growth-next">
+        <span>Next form · Stage {next.stage}</span><strong>{next.name}</strong>
+        <p>Level {level} / {next.evolution.level} · Bond {bond} / {next.evolution.bond}</p>
+        {onEvolve ? <button type="button" className="button button-primary" onClick={onEvolve}>Evolve into {next.name}</button>
+          : <p>Train together for 40 XP. Travel milestones and training strengthen your bond.</p>}
+      </div>}
       <div className="wilds-growth-paths">
-        {(Object.entries(progress.paths) as Array<[GrowthPath, number]>).map(([path, value]) => (
+        {(Object.entries(paths) as Array<[GrowthPath, number]>).map(([path, value]) => (
           <span key={path}><small>{PATH_LABELS[path]}</small><strong>{value}</strong></span>
         ))}
       </div>
+      {requirements && readiness && <>
       <div className="wilds-growth-next">
         <span>What remains</span>
         <strong>{requirements.mode === "ascension" ? `Ascension ${requirements.ascensionRank}` : "Next evolution"}</strong>
@@ -68,11 +112,12 @@ export function WildsGrowthPanel({
           {readiness.ready ? `Begin Ascension ${requirements.ascensionRank}` : `Ascension ${requirements.ascensionRank} locked`}
         </button>
       ) : null}
-      <details>
+      </>}
+      <details onToggle={e => setOpen(e.currentTarget.open)}>
         <summary>Growth history <span>{asset.manifest.revisions.length} sealed {asset.manifest.revisions.length === 1 ? "moment" : "moments"}</span></summary>
-        <ol>{[...asset.manifest.revisions].reverse().map((entry) => (
+        {open && <ol>{[...asset.manifest.revisions].reverse().map((entry) => (
           <li key={entry.digest}><b>#{entry.revision + 1}</b><span>{entry.reason.label}</span><time dateTime={entry.sealedAt}>{new Date(entry.sealedAt).toLocaleDateString()}</time></li>
-        ))}</ol>
+        ))}</ol>}
       </details>
       <small className="wilds-growth-proof">Earlier sealed moments stay unchanged · {revision.digest.slice(0, 14)}…</small>
     </section>

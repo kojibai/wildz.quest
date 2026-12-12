@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { HeartboundHighlightShape, HeartboundPupilShape } from "./living-card-types";
 
 type Point = readonly [number, number, number];
-type ColorAt = (x: number, y: number, z: number) => THREE.Color;
+type ColorAt = (x: number, y: number, z: number, vertex: number) => THREE.Color;
 type CloseAt = (x: number, y: number, z: number) => Point;
 
 /** Skin, ocular surfaces and eyelids merge into one draw. Closed poses stay on the GPU. */
@@ -20,7 +20,7 @@ export class WildsFaceGeometryBuilder {
     const tint = typeof color === "string" ? new THREE.Color(color) : null;
     for (let i = 0; i < positions.count; i++) {
       const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
-      const c = tint ?? (color as ColorAt)(x, y, z);
+      const c = tint ?? (color as ColorAt)(x, y, z, i);
       c.toArray(colors, i * 3);
       if (close) closed.set(close(x, y, z), i * 3);
       else { closed[i*3] = x; closed[i*3+1] = y; closed[i*3+2] = z; }
@@ -76,7 +76,7 @@ export function radialPatch(radii: readonly number[], segments: number, point: (
 export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
   center: Point; width: number; height: number; depth: number; tilt: number;
   skin: string; iris: string; seed: number; segments: number;
-  pupil?: HeartboundPupilShape; highlight?: HeartboundHighlightShape; lidFold?: number;
+  irisScale?: number; catchlights?: number; pupil?: HeartboundPupilShape; highlight?: HeartboundHighlightShape; lidFold?: number;
   /** Depth of the authored face at this point, in either face direction. */
   surface?: (x: number, y: number) => number;
 }) {
@@ -95,22 +95,31 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
   builder.add(eye, (x, y) => sclera.clone().lerp(corner, Math.max(0, Math.abs((x - cx) / w) - .64) * .48)
     .multiplyScalar(1 - .32 * THREE.MathUtils.smoothstep((y - cy - (x-cx)*tilt) / h, .28, 1)), undefined, undefined, close, true);
 
-  const irisRadius = Math.min(w * .48, h * .92), irisTint = new THREE.Color(iris);
-  const irisGeometry = radialPatch([0, .38, .45, .7, .9, 1], segments, (r, angle) => {
+  // Match the authored iris to the aperture, including almond-shaped eyes.
+  // Human and legacy faces retain their round iris and original radius.
+  const scale = options.irisScale;
+  const irisRadius = scale ? w * scale : Math.min(w * .48, h * .92);
+  const irisHeight = scale ? h * scale : irisRadius;
+  const irisTint = new THREE.Color(iris);
+  const rings = [0, .38, .45, .7, .9, 1];
+  const irisGeometry = radialPatch(rings, segments, (r, angle) => {
     const pupilShape = options.pupil;
     const shaped = pupilShape === "star" ? 1 + Math.cos(angle * 5) * .2 : pupilShape === "crescent" ? 1 + Math.cos(angle) * .28 : 1;
     const shape = r <= .45 ? shaped : 1;
     const sx = pupilShape === "slit" && r <= .45 ? .3 : pupilShape === "oval" && r <= .45 ? .7 : 1;
-    const x = Math.cos(angle) * irisRadius * r * shape * sx, y = Math.sin(angle) * irisRadius * r * shape;
+    const x = Math.cos(angle) * irisRadius * r * shape * sx, y = Math.sin(angle) * irisHeight * r * shape;
     return toWorld(x, y, surface ? forward * .0045 + depth * (1 - (x/w)**2 - (y/h)**2) : depth + depth * .05 * (1 - r * r));
   }, depth);
-  builder.add(irisGeometry, (x, y) => {
-    const radius = Math.hypot(x - cx, y - cy - (x - cx) * tilt) / irisRadius;
-    if (radius < .42) return new THREE.Color("#111716");
+  const pupil = new THREE.Color("#111716"), amber = new THREE.Color("#c9a45d");
+  builder.add(irisGeometry, (x, y, _z, vertex) => {
+    // The pupil boundary follows the shaped ring even at a star's tips.
+    const radius = scale ? rings[Math.floor(vertex / (segments + 1))]!
+      : Math.hypot(x - cx, y - cy - (x - cx) * tilt) / irisRadius;
+    if (radius < .42) return pupil;
     if (radius > .94) return irisTint.clone().multiplyScalar(.38);
     const angle = Math.atan2(y - cy, x - cx);
     const fibers = .78 + Math.sin(angle * 19 + seed * 9) * .12 + Math.cos(angle * 31 + seed * 5) * .08;
-    return irisTint.clone().multiplyScalar(fibers).lerp(new THREE.Color("#c9a45d"), Math.max(0, .65 - radius) * .4);
+    return irisTint.clone().multiplyScalar(fibers).lerp(amber, Math.max(0, .65 - radius) * .4);
   }, undefined, undefined, close, true);
 
   // A fixed outer socket and moving inner lid cover the globe as the aperture closes.
@@ -135,11 +144,22 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
     builder.add(new THREE.TubeGeometry(fold, 6, options.lidFold * .2, 3, false), rimTint.getStyle());
   }
   const highlightDepth = (x: number, y: number) => surface ? forward * .0055 + depth*(1-(x/w)**2-(y/h)**2) : depth*1.07;
-  const highlight = toWorld(-irisRadius * .29, irisRadius * .33, highlightDepth(-irisRadius*.29,irisRadius*.33));
-  builder.add(options.highlight === "diamond" ? new THREE.OctahedronGeometry(irisRadius * .14) : new THREE.SphereGeometry(irisRadius * .12, 5, 3),
+  const hx = -irisRadius * (scale ? .38 : .29), hy = irisHeight * (scale ? .45 : .33);
+  const highlight = toWorld(hx, hy, highlightDepth(hx, hy));
+  builder.add(options.highlight === "diamond" ? new THREE.OctahedronGeometry(irisRadius * (scale ? .22 : .14)) : new THREE.SphereGeometry(irisRadius * (scale ? .18 : .12), 5, 3),
     "#ffffff", highlight, options.highlight === "comet" ? [1.65, .7, .3] : [1, 1, .3], close, true);
-  if (options.highlight === "double") builder.add(new THREE.SphereGeometry(irisRadius * .07, 4, 3), "#ffffff",
-    toWorld(irisRadius * .2, -irisRadius * .16, highlightDepth(irisRadius*.2,-irisRadius*.16)), [1, 1, .3], close, true);
+  if (options.catchlights === 3) {
+    // Two eight-triangle glints use the same budget as one small sphere.
+    for (const side of [-1, 1]) {
+      const x = irisRadius * (side < 0 ? -.16 : .38), y = -irisHeight * (side < 0 ? .58 : .39);
+      builder.add(new THREE.OctahedronGeometry(irisRadius * (side < 0 ? .065 : .105)), "#ffffff",
+        toWorld(x, y, highlightDepth(x, y)), [1, 1, .3], close, true);
+    }
+  } else if (options.highlight === "double" || options.catchlights) {
+    const x = irisRadius * (scale ? .32 : .2), y = -irisHeight * (scale ? .36 : .16);
+    builder.add(new THREE.SphereGeometry(irisRadius * .07, 4, 3), "#ffffff",
+      toWorld(x, y, highlightDepth(x, y)), [1, 1, .3], close, true);
+  }
 }
 
 /** Same program for every face; each actor updates only its blink uniform. */

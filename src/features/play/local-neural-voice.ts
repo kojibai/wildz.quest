@@ -3,7 +3,7 @@
 import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 
 type ProofVoiceProfile = ReturnType<typeof wildzStreamingVoiceProfile>;
-type RenderedVoice = Readonly<{ samples: Float32Array<ArrayBuffer>; sampleRate: number }>;
+export type RenderedVoice = Readonly<{ samples: Float32Array<ArrayBuffer>; sampleRate: number }>;
 type WorkerReply =
   | Readonly<{ type: "ready"; backend?: "webgpu" | "wasm" }>
   | Readonly<{ type: "unavailable" }>
@@ -88,11 +88,16 @@ export function localNeuralVoiceBackend() {
   return backend;
 }
 
-/** Renders words already authored by the proof Twin; the renderer has no semantic authority. */
+// Compute once per turn, even when every phrase reuses prior audio.
+export function momentCadence(profile: ProofVoiceProfile, speakingUPulse: number) {
+  const momentSeed = (Math.trunc(speakingUPulse) ^ Math.imul(profile.seed, 0x9e3779b1)) >>> 0;
+  return .992 + ((momentSeed >>> 9) % 17) / 1_000;
+}
+
+/** Renders words already authored by the proof Twin. The renderer has no semantic authority. */
 export function renderLocalNeuralVoice(
   text: string,
   profile: ProofVoiceProfile,
-  speakingUPulse: number,
   signal?: AbortSignal,
   temperament?: string
 ): Promise<RenderedVoice> {
@@ -115,15 +120,13 @@ export function renderLocalNeuralVoice(
     }, 15_000);
     pending.set(id, { resolve, reject: () => reject(new Error("wildz_local_neural_voice_failed")), timeout, cleanup:()=>signal?.removeEventListener("abort",cancel) });
     signal?.addEventListener("abort",cancel,{once:true});
-    const momentSeed = (Math.trunc(speakingUPulse) ^ Math.imul(profile.seed, 0x9e3779b1)) >>> 0;
-    const momentCadence = .992 + ((momentSeed >>> 9) % 17) / 1_000;
     localWorker.postMessage({
       type: "render",
       id,
       text,
       voice: delivery.voice,
       alternateShare: delivery.alternateShare,
-      speed: delivery.rate * momentCadence
+      speed: delivery.rate
     });
   });
 }

@@ -24,28 +24,21 @@ function capturedTime(card: WildzCardSortRecord) {
   return Number.isFinite(value) ? value : null;
 }
 
-function compareCapturedAt(left: WildzCardSortRecord, right: WildzCardSortRecord, direction: "newest" | "oldest") {
-  const leftTime = capturedTime(left);
-  const rightTime = capturedTime(right);
-  if (leftTime === null && rightTime !== null) return 1;
-  if (leftTime !== null && rightTime === null) return -1;
-  if (leftTime !== null && rightTime !== null && leftTime !== rightTime) {
-    return direction === "newest" ? rightTime - leftTime : leftTime - rightTime;
-  }
-  return 0;
-}
-
 function deterministicCardOrder(left: WildzCardSortRecord, right: WildzCardSortRecord) {
   return left.id.localeCompare(right.id);
 }
 
 export function sortWildzCards<T extends WildzCardSortRecord>(cards: readonly T[], sort: WildzCardSort): T[] {
-  return [...cards].sort((left, right) => {
+  // Parse each instant once, even when thousands of same-rarity cards tie.
+  const direction = sort === "oldest" ? 1 : -1;
+  return cards.map(card => ({card, time: capturedTime(card)})).sort((a, b) => {
+    const left = a.card, right = b.card;
     if (sort === "rarity") {
       const rarityDifference = RARITY_RANK[right.manifest.rarity] - RARITY_RANK[left.manifest.rarity];
       if (rarityDifference) return rarityDifference;
-      return compareCapturedAt(left, right, "newest") || deterministicCardOrder(left, right);
     }
-    return compareCapturedAt(left, right, sort) || deterministicCardOrder(left, right);
-  });
+    if (a.time === null && b.time !== null) return 1;
+    if (a.time !== null && b.time === null) return -1;
+    return ((a.time ?? 0) - (b.time ?? 0)) * direction || deterministicCardOrder(left, right);
+  }).map(entry => entry.card);
 }
