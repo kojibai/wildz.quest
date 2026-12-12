@@ -137,7 +137,9 @@ test("a new starter can earn all ten levels and both stages, including a post-ca
     assert.equal(trace.rarityAdjustment.growth.evolvedStages,"2");
     assert.equal(trace.rarityAdjustment.growth.level,"10");
     assert.equal(trace.rarityAdjustment.growth.ascensionRank,String(rank));
-    const expected=(baseline*BigInt(trace.rarityAdjustment.rarityMultiplierBps)*growth+50000000000000n)/100000000000000n;
+    assert.equal(trace.rarityAdjustment.nameBonus.original,"Toepueh");
+    assert.equal(trace.rarityAdjustment.nameBonus.nameMultiplierBps,"11000");
+    const expected=(baseline*BigInt(trace.rarityAdjustment.rarityMultiplierBps)*growth*11000n+500000000000000000000n)/1000000000000000000000n;
     assert.equal(result.value.proofValuePhiMicro,expected.toString());
     assert.equal(result.value.samples.at(-1)?.phiMicro,expected.toString());
     assert.equal(calculateWildzMarketLocalSummaryV129(asset,atValue)?.displayUsdCents,result.value.displayUsdCents);

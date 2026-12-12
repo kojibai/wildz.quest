@@ -1,4 +1,4 @@
-import type { CreatureForm, CreatureRenderRecipe } from "./creature-catalog";
+import { formsForFamily, type CreatureForm, type CreatureRenderRecipe } from "./creature-catalog";
 import type { KaiArkName, KaiKlokMoment } from "./kai-klok-moment";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 
@@ -147,8 +147,29 @@ function momentSuffix(seed: string) {
   return pattern.map((kind, index) => pick(kind === "v" ? NAME_VOWELS : NAME_CONSONANTS, seed, 13 + index * 9)).join("");
 }
 
-function resolveName(seed: string, grammar: FamilyGrammar, occupiedNames: ReadonlySet<string>) {
-  for (let collisionLane = 0; collisionLane < 64; collisionLane += 1) {
+// Use independent bytes of the existing discovery fingerprint. Only the birth
+// form participates. Neither evolving nor trying another lane gets another roll.
+export function discoveryNameRoll(fingerprint: string) {
+  return Number.parseInt(fingerprint.slice(-2), 16) ^ Number.parseInt(fingerprint.slice(0, 2), 16);
+}
+
+function shortDiscoveryName(form: CreatureForm, fingerprint: string) {
+  if (form.stage !== 1 || form.rarity === "trail" || form.rarity === "uncommon") return;
+  const roll = discoveryNameRoll(fingerprint);
+  if (roll > 16 || (roll === 0 && form.rarity === "rare")) return;
+  const letter = (letters: string, offset: number) =>
+    letters[Number.parseInt(fingerprint.slice(offset, offset + 2), 16) % letters.length]!;
+  const prefix = letter("BDFGKLMNPRSTVZ", 2) + letter("aeiou", 4);
+  const suffix = roll === 0
+    ? letter("klmnrsx", 6)
+    : letter("bdkfglmnrstvz", 6) + letter("aiou", 8) + (roll % 2 ? letter("lnrsx", 10) : "");
+  return { prefix, suffix, display: prefix + suffix, collisionLane: 0 };
+}
+
+function resolveName(seed: string, form: CreatureForm, grammar: FamilyGrammar, occupiedNames: ReadonlySet<string>) {
+  const short = shortDiscoveryName(form, seed.slice(7, 31));
+  if (short && !occupiedNames.has(short.display.toLowerCase())) return short;
+  for (let collisionLane = short ? 1 : 0; collisionLane < 64; collisionLane += 1) {
     const laneSeed = sha256PortableBasis(`${seed}:name:${collisionLane}`);
     const prefix = pick(grammar.roots, laneSeed, 1).slice(0, 2);
     const suffix = momentSuffix(laneSeed);
@@ -181,7 +202,7 @@ export function discoverLivingCreature(basis: LivingCreatureDiscoveryBasis, occu
     kai: { pulse: basis.moment.pulse, ark: basis.moment.ark, coordinate: basis.moment.coordinate }
   }));
   const grammar = familyGrammar(basis.form);
-  const name = resolveName(seed, grammar, occupiedNames);
+  const name = resolveName(seed, basis.form, grammar, occupiedNames);
   const hue = (basis.moment.hue * 0.54 + basis.form.positionSeed * 0.17 + unit(seed, 2) * 96) % 360;
   const primary = colorTrait(hue, 62 + unit(seed, 12) * 22, 38 + unit(seed, 20) * 24);
   const secondary = colorTrait(hue + 22 + unit(seed, 28) * 54, 54 + unit(seed, 36) * 30, 34 + unit(seed, 44) * 28);
@@ -217,6 +238,15 @@ export function discoverLivingCreature(basis: LivingCreatureDiscoveryBasis, occu
   return provisional;
 }
 
+function matchesShortDiscovery(identity: LivingCreatureIdentityV3) {
+  const { name, visualFingerprint, family, species } = identity;
+  if (!("prefix" in name) || name.collisionLane !== 0 || !/^[a-f0-9]{24}$/.test(visualFingerprint)) return false;
+  const birthForm = formsForFamily(family.id)[0];
+  if (!birthForm || species.id !== `species:${family.id}:${visualFingerprint.slice(0, 12)}`) return false;
+  const expected = shortDiscoveryName(birthForm, visualFingerprint);
+  return !!expected && name.prefix === expected.prefix && name.suffix === expected.suffix;
+}
+
 export function validateLivingCreatureIdentity(identity: LivingCreatureIdentityV3) {
   const errors: string[] = [];
   if (identity.version !== 3 || !identity.encounterId.trim()) errors.push("identity_header_invalid");
@@ -225,7 +255,8 @@ export function validateLivingCreatureIdentity(identity: LivingCreatureIdentityV
     && identity.name.display === `${identity.name.prefix}${identity.name.suffix}`
     && /^[A-Z][a-z]{1,6}$/.test(identity.name.display)
     && ((/^[A-Z][a-z]$/.test(identity.name.prefix) && /^[a-z]{5}$/.test(identity.name.suffix))
-      || (/^[A-Z][a-z]{2}$/.test(identity.name.prefix) && /^[a-z]{2,4}$/.test(identity.name.suffix)));
+      || (/^[A-Z][a-z]{2}$/.test(identity.name.prefix) && /^[a-z]{2,4}$/.test(identity.name.suffix))
+      || matchesShortDiscovery(identity));
   const legacyNameValid = "given" in identity.name
     && identity.name.display === `${identity.name.given} ${identity.name.epithet}`
     && /^[A-Z][a-z]{2,7}$/.test(identity.name.given)

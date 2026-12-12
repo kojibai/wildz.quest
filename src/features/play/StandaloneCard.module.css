@@ -1,0 +1,56 @@
+.actions,.controls,.footer,.identity>div,.proof h3,.check {display:flex;align-items:center;gap:10px}
+.actions {margin-left:auto}
+.actions .share,.vault,.dialog .close {border:1px solid #35493f;background:#101f1b;color:#d4e6dc;border-radius:99px;padding:0 15px;min-height:44px;font-size:13px;text-decoration:none;display:inline-flex;align-items:center;gap:8px}
+.identity {min-width:0}
+.identity>div,.footer {color:#a0b7af;font:600 11px/1.3 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}
+.identity [data-rarity] {--tier:#c5d9cc;color:var(--tier);background:color-mix(in srgb,var(--tier) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tier) 28%,transparent);padding:5px 9px;border-radius:6px;font:700 10px/1.2 system-ui;letter-spacing:.12em}
+.identity [data-rarity=uncommon]{--tier:#a4ef95}
+.identity [data-rarity=rare]{--tier:#85caff}
+.identity [data-rarity=mythic]{--tier:#ddb4ff}
+.identity [data-rarity=eternal]{--tier:#ffdf90}
+.identity h1 {margin:7px 0 4px;font-size:clamp(26px,5.6vw,48px);letter-spacing:-.045em;line-height:1.06;overflow-wrap:anywhere}
+.identity p,.dialog p,.proof p,.empty p {margin:0;color:#aac0b6;font-size:13px;line-height:1.55}
+.identity p {text-transform:capitalize}
+.stage {position:relative;isolation:isolate;min-width:0;align-self:start;padding:10px 0 0;display:grid;justify-items:center;gap:14px}
+.stage::before {content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(ellipse,#acc3ff1c,transparent 70%)}
+.vault {padding:0 18px;font-weight:550;background:#0d1a16}
+.footer {border-top:1px solid #23372f;margin-top:28px;padding:22px 0 6px;justify-content:space-between;font-size:10px}
+.dialog {width:min(360px,92vw);max-height:90dvh;padding:0;color:#f5fff6;background:#10211b;border:1px solid #3b5748;border-radius:24px;box-shadow:0 25px 90px #0009}
+.dialog::backdrop {background:#030b09da}
+.dialog>div {padding:28px 20px 12px;display:grid;text-align:center;justify-items:center;gap:13px}
+.dialog .close {position:absolute;top:8px;right:8px;width:44px;justify-content:center;padding:0;background:transparent;border:none}
+.dialog h2 {margin:0 26px!important;font-size:23px;overflow-wrap:anywhere}
+.dialog img {width:min(205px,100%);height:auto;border-radius:14px;image-rendering:pixelated}
+.dialog code {font-size:12px;color:#c9e0d5;overflow-wrap:anywhere;max-width:100%;user-select:all}
+.dialog p[role=status] {min-height:20px}
+.controls {flex-wrap:wrap;gap:7px}
+.controls button,.controls label {position:relative;font-size:12px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:10px 12px;font-weight:650;border:1px solid #395344;background:#162821;color:#e7f8ef;cursor:pointer}
+.controls button:first-child {background:#cbf281;color:#112213}
+.controls input {position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.controls label:focus-within {outline:2px solid #cbf281}
+.proof {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(18px,4vw,44px);margin-top:22px;font-size:13px}
+.proof>div {min-width:0}
+.proof h3 {font-size:18px;letter-spacing:-.02em;margin:0 0 8px}
+.proof h3 svg,.check svg {color:#c7f67d;flex:none}
+.proof p {margin:10px 0 15px;font-size:13px}
+.proof [role=status]:empty {display:none}
+.facts {margin:15px 0 0}
+.facts div {border-top:1px solid #30453a}
+.facts div {padding:10px 0}
+.facts dt {font-size:11px;color:#a0baa9}
+.facts dd,.proof pre,.check code {margin:4px 0 0;color:#e1f1e9;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;user-select:text}
+.proof pre {padding:16px;background:#07100e;color:#cef6db;max-height:48dvh;overflow:auto;white-space:pre-wrap;word-break:break-all;border-radius:12px}
+.check {align-items:flex-start;margin:10px 0}
+.check code {display:block;color:#a4bdaf}
+.empty {max-width:440px;margin:20vh auto 0;text-align:center}
+.empty strong {display:block;font-size:26px;margin-bottom:12px}
+@media(max-width:740px){
+ .proof {grid-template-columns:minmax(0,1fr)}
+ .actions {gap:6px}
+ .actions .share {width:44px;padding:0;justify-content:center}
+ .share span {display:none}
+ .identity>div {font-size:9px;gap:6px;letter-spacing:.02em;flex-wrap:wrap}
+ .identity [data-rarity] {padding:4px 6px;font-size:9px}
+ .identity p {font-size:11px}
+ .stage {width:100%;gap:10px;padding-top:0}
+}

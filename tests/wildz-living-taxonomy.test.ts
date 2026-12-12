@@ -24,7 +24,10 @@ test("living taxonomy creates compact unique family-coherent creatures", () => {
   const identities = Array.from({ length: 1_024 }, (_, index) => discoverLivingCreature(basis(index)));
   assert.equal(new Set(identities.map((identity) => identity.name.display)).size, identities.length);
   assert.equal(new Set(identities.map((identity) => identity.identityDigest)).size, identities.length);
-  for (const identity of identities) {
+  for (const [index, identity] of identities.entries()) {
+    const form = creatureForms[index % creatureForms.length]!;
+    if (form.stage !== 1 || form.rarity === "trail" || form.rarity === "uncommon") assert.equal(identity.name.display.length, 7);
+    if (identity.name.display.length === 3) assert.ok(form.rarity === "mythic" || form.rarity === "eternal");
     assert.match(identity.name.display, /^[A-Z][a-z]{1,6}$/);
     assert.ok(identity.name.display.length <= 7, identity.name.display);
     assert.ok("prefix" in identity.name);
@@ -80,4 +83,37 @@ test("every creature carries embodied emotional and motion traits", () => {
     else assert.ok(value >= 1_750 && value <= 4_500);
   }
   assert.notEqual(identity.personality.temperament, identity.personality.contrast);
+});
+
+test("birth rarity only grants eligibility and occupied short names use the standard fallback", () => {
+  for (const [id, index, expected] of [
+    ["aerobeak-1", 0, "Moykuji"], ["aerobeak-1", 159, "Veileys"],
+    ["aerobeak-1", 9, "Sola"], ["aerobeak-1", 18, "Vekan"],
+    ["ledgerfox-1", 95, "Dun"], ["ledgerfox-1", 1, "Mayhauc"],
+    ["echobeak-1", 58, "Del"], ["echobeak-1", 0, "Ciupoyj"]
+  ] as const) {
+    const input = basis(index, creatureForms.findIndex(form => form.id === id));
+    const original = discoverLivingCreature(input);
+    assert.equal(original.name.display, expected);
+    assert.deepEqual(discoverLivingCreature(input), original);
+    if (expected.length === 7) continue;
+    const occupied = new Set([expected.toLowerCase()]);
+    const fallback = discoverLivingCreature(input, occupied);
+    assert.equal(fallback.name.collisionLane, 1);
+    assert.equal(fallback.name.display.length, 7);
+    assert.deepEqual(discoverLivingCreature(input, occupied), fallback);
+    const edited = structuredClone(original);
+    assert.ok("prefix" in edited.name);
+    edited.name.prefix = "Za";
+    edited.name.display = edited.name.prefix + edited.name.suffix;
+    edited.identityDigest = livingCreatureIdentityDigest(edited);
+    assert.ok(validateLivingCreatureIdentity(edited).errors.includes("name_invalid"));
+  }
+});
+
+test("the original seven-letter discovery stays valid even when its seed now allows a shorter name", () => {
+  const held = discoverLivingCreature(basis(95, creatureForms.findIndex(form => form.id === "ledgerfox-1")));
+  held.name = { prefix: "Pe", suffix: "ysyke", display: "Peysyke", collisionLane: 0 };
+  held.identityDigest = "sha256:1f1f539bcf119408484d4eeeef78d30539747374ca423932d3a0ca32cb55108a";
+  assert.deepEqual(validateLivingCreatureIdentity(JSON.parse(JSON.stringify(held))).errors, []);
 });

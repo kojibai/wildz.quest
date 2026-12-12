@@ -26,13 +26,13 @@ test('first-paint summaries synchronously preserve the exact sealed rarity and U
   assert.equal(summary.proofValuePhiMicro,expected.amount);assert.equal(summary.displayUsdCents,expected.usd);
   const detailed=await calculate(selected,evaluation);
   assert.equal(detailed.status,'ready');if(detailed.status!=='ready')continue;
-  const first=BigInt(detailed.value.samples[0]!.usdCents!),last=BigInt(detailed.value.displayUsdCents!);
+  const first=BigInt(detailed.value.samples[0]!.phiMicro),last=BigInt(detailed.value.proofValuePhiMicro);
   assert.equal(summary.changeBps,first===0n?null:((last-first)*10000n/first).toString(),'the badge uses the same complete chart window');
  }
  const invalid=structuredClone(card);invalid.manifest.name='tampered';
  assert.equal(summarize(invalid,evaluation),null);
  assert.equal(summarize(card,{...evaluation,valuationKaiUPulse:'01'}),null);
- assert.equal(summarize(card,{valuationKaiUPulse:evaluation.valuationKaiUPulse})?.displayUsdCents,'219486');
+ assert.equal(summarize(card,{valuationKaiUPulse:evaluation.valuationKaiUPulse})?.displayUsdCents,'219');
  assert.equal(summarize(card,{...evaluation,valuationKaiUPulse:'13789277000570'})?.changeBps,null,'a new card has no earlier chart point');
  assert.equal(summarize(card,{...evaluation,valuationKaiUPulse:'13789277000569'}),null);
 });
@@ -41,13 +41,13 @@ test('SDK local card calculation preserves exact discovery uPulse and determinis
  assert.equal(result.status,'ready');if(result.status!=='ready')return;
  const value=result.value;
  assert.equal(value.originKaiUPulse,'13789277000570');assert.equal(value.originKaiPulse,'13789277');
- assert.equal(value.valuationKaiUPulse,'14063111123456');assert.equal(value.proofValuePhiMicro,'23964596');
- assert.equal(value.displayUsdCents,'2396');assert.equal(value.valueSource,'local-card-model');
+ assert.equal(value.valuationKaiUPulse,'14063111123456');assert.equal(value.proofValuePhiMicro,'23965');
+ assert.equal(value.displayUsdCents,'2');assert.equal(value.valueSource,'local-card-model');
  assert.equal(value.proofArtifactDigest,undefined);assert.equal(value.sdkProjection,undefined);
  assert.equal(value.samples.length,32);assert.equal(value.samples.at(-1)!.kaiUPulse,evaluation.valuationKaiUPulse);
  assert.ok(value.replay);const replay=JSON.parse(value.replay.json);
  assert.equal(replay.schema,'wildz.local-card-value-replay.v129');assert.equal(replay.writesPerformed,0);
- assert.equal(replay.modelAlgorithm,'wildz.local-card-value.sdk129-rarity.v2');
+ assert.equal(replay.modelAlgorithm,'wildz.local-card-value.sdk129-rarity.v3');
  assert.equal(replay.sdkProofValuePhiMicro,'23964596');
  assert.equal(replay.rarityAdjustment.rarity,'trail');
  assert.equal(replay.rarityAdjustment.rarityMultiplierBps,'10000');
@@ -61,17 +61,17 @@ test('SDK local card calculation preserves exact discovery uPulse and determinis
  // This catches interpolation or values that differ from the actual SDK law.
  for(const sample of replay.samples){
   const original=computeIntrinsicUnsigned(replay.inputs.metadata,Number(BigInt(sample.kaiUPulse)/1_000_000n));
-  assert.equal(String(Math.round(original.unsigned.valuePhi*1_000_000)),sample.phiMicro);
+  assert.equal(String((BigInt(Math.round(original.unsigned.valuePhi*1_000_000))+500n)/1000n),sample.phiMicro);
  }
  assert.deepEqual(await calculate(card,evaluation),result);
 });
 
 const rarityCases=[
- {rarity:'trail',formId:'mintcub-1',bps:'10000',amount:'23964596',usd:'2396'},
- {rarity:'uncommon',formId:'voltray-1',bps:'70700',amount:'169429694',usd:'16943'},
- {rarity:'rare',formId:'aerobeak-1',bps:'316200',amount:'757760526',usd:'75776'},
- {rarity:'mythic',formId:'ledgerfox-1',bps:'3162300',amount:'7578324193',usd:'757832'},
- {rarity:'eternal',formId:'echobeak-1',bps:'10000000',amount:'23964596000',usd:'2396460'}
+ {rarity:'trail',formId:'mintcub-1',bps:'10000',nameBps:'10500',amount:'25163',usd:'3'},
+ {rarity:'uncommon',formId:'voltray-1',bps:'70700',nameBps:'10500',amount:'177901',usd:'18'},
+ {rarity:'rare',formId:'aerobeak-1',bps:'316200',nameBps:'11000',amount:'833537',usd:'83'},
+ {rarity:'mythic',formId:'ledgerfox-1',bps:'3162300',nameBps:'10000',amount:'7578324',usd:'758'},
+ {rarity:'eternal',formId:'echobeak-1',bps:'10000000',nameBps:'10000',amount:'23964596',usd:'2396'}
 ] as const;
 function rarityCard(formId:string){
  const discovered=discoverLivingCreature({encounterId:`local-value:rarity:${formId}`,form:creatureForm(formId)!,
@@ -97,20 +97,22 @@ test('sealed rarity monotonically boosts the Wildz value and every SDK-based rep
   assert.equal(replay.unsigned.valuePhi,23.964596153100075);
   assert.equal(replay.rarityAdjustment.sourceReference,'manifest.rarity');
   assert.equal(replay.rarityAdjustment.rarity,expected.rarity);
+  assert.equal(replay.rarityAdjustment.nameBonus.nameMultiplierBps,expected.nameBps);
   assert.equal(replay.rarityAdjustment.rarityMultiplierBps,expected.bps);
-  assert.equal(replay.modelPolicy.schema,'wildz.local-card-rarity-policy.v2');
-  assert.equal(replay.modelPolicy.version,'2');
+  assert.equal(replay.modelPolicy.schema,'wildz.local-card-rarity-policy.v3');
+  assert.equal(replay.modelPolicy.version,'3');
   assert.equal(replay.modelPolicy.authority,'wildz-display-model-only');
+  assert.equal(replay.modelPolicy.baseDivisor,'1000');
   assert.deepEqual(replay.modelPolicy.multipliersBps,{trail:'10000',uncommon:'70700',rare:'316200',mythic:'3162300',eternal:'10000000'});
   assert.match(replay.modelPolicyChecksum,/^[0-9a-f]{64}$/);
   assert.equal(replay.modelPolicyChecksum,await digestReceizCanonicalV122(replay.modelPolicy));
   assert.equal(replay.rarityAdjustment.policyChecksum,replay.modelPolicyChecksum);
   assert.deepEqual(replay.rarityAdjustment.policy,replay.modelPolicy);
-  assert.equal(replay.modelPolicy.rounding.formula,'floor((sdkProofValuePhiMicro * rarityMultiplierBps * growthMultiplierUnits + 50000000000000) / 100000000000000)');
+  assert.equal(replay.modelPolicy.rounding.formula,'floor((sdkProofValuePhiMicro * rarityMultiplierBps * growthMultiplierUnits * nameMultiplierBps + 500000000000000000000) / 1000000000000000000000)');
   for(const sample of replay.samples){
    const sdk=computeIntrinsicUnsigned(replay.inputs.metadata,Number(BigInt(sample.kaiUPulse)/1_000_000n));
    const baseline=BigInt(Math.round(sdk.unsigned.valuePhi*1_000_000));
-   const adjusted=((baseline*BigInt(expected.bps)+5000n)/10000n).toString();
+   const adjusted=((baseline*BigInt(expected.bps)*BigInt(expected.nameBps)+50000000000n)/100000000000n).toString();
    assert.equal(sample.phiMicro,adjusted);
    assert.equal(sample.usdCents,quoteReceizDisplayUsdV122(adjusted,evaluation.usdPerPhiMicrocents));
   }
@@ -132,13 +134,13 @@ test('sealed rarity monotonically boosts the Wildz value and every SDK-based rep
 test('rarity uses integer half-up on SDK-rounded microPhi before USD conversion',async()=>{
  const rare=await calculate(rarityCard('aerobeak-1'),{...evaluation,valuationKaiUPulse:'14063113000000'});
  assert.equal(rare.status,'ready');if(rare.status!=='ready')return;
- // SDK 23.927515227506518 Phi -> 23927515 microPhi; 31.62× leaves a .30 remainder.
- assert.equal(rare.value.proofValuePhiMicro,'756588024');
+ // SDK 23.927515227506518 Phi -> 23927515 microPhi; apply 31.62×, 1.10× and 1/1,000 together before rounding.
+ assert.equal(rare.value.proofValuePhiMicro,'832247');
  const eternal=await calculate(rarityCard('echobeak-1'),{...evaluation,valuationKaiUPulse:'14063112000000'});
  assert.equal(eternal.status,'ready');if(eternal.status!=='ready')return;
  // Scale the rounded SDK amount, never the unrounded float.
- assert.equal(eternal.value.proofValuePhiMicro,'23807854000');
- assert.equal(eternal.value.displayUsdCents,'2380785');
+ assert.equal(eternal.value.proofValuePhiMicro,'23807854');
+ assert.equal(eternal.value.displayUsdCents,'2381');
 });
 
 test('a fresh identity needs no held Wallet rate to get deterministic USD from its sealed card',async()=>{

@@ -1,13 +1,16 @@
 "use client";
 
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {ArrowDownToLine,ArrowRightLeft,ChartNoAxesCombined,ChevronDown} from 'lucide-react';
 import type {WildzMarketServiceV128} from './wildz-market-service-v128';
 import type {WildzMarketSale} from './wildz-market-history';
 import type {WildzMarketTransfer} from '../../lib/receiz/wildz-market-collection';
-import {formatWildzMarketKai,type WildzMarketValueRead} from './wildz-market-value';
+import {formatWildzMarketKai,type WildzMarketValueRead,type WildzMarketValueProjection} from './wildz-market-value';
 import {growthPercentLabel,unitsPerBps} from '../play/ascension-value';
-import {WildzValueChart} from './WildzValueChart';
+import {isLivingCardAsset} from '../play/living-card-types';
+import {ProofFold,ProofFields} from '../play/ProofFields';
+import {ValueMovement} from './ValueMovement';
+import {WildzValueChart,type ChartMovement} from './WildzValueChart';
 import type {PortableCardAsset} from '../play/portable-card';
 import {millisecondsUntilNextKaiPulse} from '../play/kai-klok-moment';
 import {MarketAmount} from './WildzMarketAmount';
@@ -31,9 +34,12 @@ export function WildzMarketTradeHistory({sales,transfers,assetId}:{sales:readonl
  </section>;
 }
 
-export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,sales,transfers,initialValue,readDetails,active=true}:{ask?:string;asset?:PortableCardAsset;assetId:string;proofDigest:string;service:Pick<WildzMarketServiceV128,'readValue'>|null;sales:readonly WildzMarketSale[];transfers:readonly WildzMarketTransfer[];initialValue?:WildzMarketValueRead;readDetails?():Promise<WildzMarketValueRead>;active?:boolean}){
+export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,sales,transfers,initialValue,readDetails,active=true,showcase}:{showcase?:{identity:ReactNode;media:ReactNode};ask?:string;asset?:PortableCardAsset;assetId:string;proofDigest:string;service:Pick<WildzMarketServiceV128,'readValue'>|null;sales:readonly WildzMarketSale[];transfers:readonly WildzMarketTransfer[];initialValue?:WildzMarketValueRead;readDetails?():Promise<WildzMarketValueRead>;active?:boolean}){
+ const [movement,setMovement]=useState<ChartMovement>();
  const [calculationOpen,setCalculationOpen]=useState(false);
  const [read,setRead]=useState<{assetId:string;service:Pick<WildzMarketServiceV128,'readValue'>;result:WildzMarketValueRead}|null>(null),[unit,setUnit]=useState<'phi'|'usd'>('usd');
+ const needDetails=calculationOpen&&!!readDetails;
+ const headline=useRef<HTMLElement>(null);
  const valuePanel=useRef<HTMLElement>(null);
  useEffect(()=>{
   if(!active||!service?.readValue)return;
@@ -50,7 +56,7 @@ export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,
      return {assetId,service,result};
     });
    };
-   try{retain(await(calculationOpen&&readDetails?readDetails():service.readValue!(assetId)));}
+   try{retain(await(needDetails&&readDetails?readDetails():service.readValue!(assetId)));}
    catch{retain({status:'unavailable',message:'Value could not refresh. Try reopening this card.'});}
    finally{pending=false;}
   };
@@ -60,31 +66,110 @@ export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,
    void refresh();
    timer=setTimeout(schedule,millisecondsUntilNextKaiPulse()+20);
   };
+  const shown=new Set<Element>();
   const observer=new IntersectionObserver(entries=>{
-   const next=entries.some(entry=>entry.isIntersecting);
+   for(const entry of entries){if(entry.isIntersecting)shown.add(entry.target);else shown.delete(entry.target);}
+   const next=shown.size>0;
    if(visible!==next){visible=next;schedule();}
   });
+  if(headline.current)observer.observe(headline.current);
   if(valuePanel.current)observer.observe(valuePanel.current);
   schedule();
   document.addEventListener('visibilitychange',schedule);
   return()=>{current=false;observer.disconnect();clearTimeout(timer);document.removeEventListener('visibilitychange',schedule);};
- },[assetId,proofDigest,service,active,calculationOpen,readDetails,initialValue]);
+ },[assetId,proofDigest,service,active,needDetails,readDetails,initialValue]);
  const result=read?.assetId===assetId&&read.service===service?read.result:initialValue??null;
  const value=result?.status==='ready'&&result.value.assetId===assetId&&result.value.proofDigest===proofDigest?result.value:null;
  const displayUnit=unit==='usd'&&value?.displayUsdCents===null?'phi':unit;
  const held=asset?.id===assetId&&asset.proof.digest===proofDigest?asset:undefined;
  const label=(phi:string,usd:string|null)=>displayUnit==='phi'?<MarketAmount amount={phi} unit="phi"/>:usd===null?'—':<MarketAmount amount={usd} unit="usd"/>;
  const modifiers=value?.valueSource==='local-card-model'?value.modifiers:null;
- const download=()=>{if(!value?.replay)return;const blob=new Blob([value.replay.json],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=value.replay.filename.replace(/[^a-zA-Z0-9._-]/g,'_');link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);};
- return <div className={styles.insights}>
-  <section ref={valuePanel} className={styles.valuePanel} aria-label="Live proof value" tabIndex={-1}><div className={styles.valueHeading}><span><i/>Live proof value</span><nav aria-label="Value currency"><button type="button" aria-pressed={displayUnit==='usd'} disabled={!value||value.displayUsdCents===null} onClick={()=>setUnit('usd')}>USD</button><button type="button" aria-pressed={displayUnit==='phi'} onClick={()=>setUnit('phi')}>Φ</button></nav></div>
-   <strong className={styles.liveValue}>{value?label(value.proofValuePhiMicro,value.displayUsdCents):'—'}</strong><p className={styles.valueEquivalent}>{value?(displayUnit==='usd'?<MarketAmount amount={value.proofValuePhiMicro} unit="phi"/>:value.displayUsdCents===null?'USD basis unavailable':<MarketAmount amount={value.displayUsdCents} unit="usd"/>):null}</p>
-   {modifiers?<p className={styles.modifiers}><span>{modifiers.rarity} ×{(Number(modifiers.rarityMultiplierBps)/10000).toLocaleString('en-US')}</span><span>Growth +{growthPercentLabel(BigInt(modifiers.growthMultiplierUnits)-10000n*unitsPerBps)}</span></p>:null}
+ const namePercent=(Number(modifiers?.nameMultiplierBps??10000)-10000)/100;
+ const bonus=modifiers?BigInt(modifiers.growthMultiplierUnits)-10000n*unitsPerBps:0n;
+ const price=value?label(value.proofValuePhiMicro,value.displayUsdCents):'—';
+ return <div className={showcase?styles.showcase:styles.insights}>
+  {showcase&&<>
+   <header ref={headline} className={styles.cardHeadline}>
+    {showcase.identity}
+    <button className={styles.pricePill} type="button" onClick={()=>{
+      valuePanel.current?.scrollIntoView({block:'nearest'});
+      valuePanel.current?.focus({preventScroll:true});
+    }}>
+     <span>Estimated value</span>
+     <strong>{price}</strong>
+     <span>{movement?.period==='Since capture'?'All':movement?.period??'Recent'} <ValueMovement bps={movement?.bps} period={movement?.period??'Recent'}/></span>
+    </button>
+   </header>
+   {showcase.media}
+  </>}
+
+  <section ref={valuePanel} className={styles.valuePanel} aria-label="Live proof value" tabIndex={-1}><div className={styles.valueHeading}><span><i/>{showcase?'Value history':'Live proof value'}</span><nav aria-label="Value currency"><button type="button" aria-pressed={displayUnit==='usd'} disabled={!value||value.displayUsdCents===null} onClick={()=>setUnit('usd')}>USD</button><button type="button" aria-pressed={displayUnit==='phi'} onClick={()=>setUnit('phi')}>Φ</button></nav></div>
+   {!showcase&&<strong className={styles.liveValue}>{price}</strong>}<p className={styles.valueEquivalent}>{value?(displayUnit==='usd'?<MarketAmount amount={value.proofValuePhiMicro} unit="phi"/>:value.displayUsdCents===null?'USD basis unavailable':<MarketAmount amount={value.displayUsdCents} unit="usd"/>):null}</p>
+   {modifiers?<p className={styles.modifiers}><span>{modifiers.rarity} ×{(Number(modifiers.rarityMultiplierBps)/10000).toLocaleString('en-US')}</span>{namePercent>0&&<span>Original name +{namePercent}%</span>}{bonus>0n&&<span>Progression bonus +{growthPercentLabel(bonus)}</span>}</p>:null}
    {ask&&<p className={styles.ask}>Seller asks <MarketAmount unit="usd" amount={ask}/></p>}
-   <p className={styles.valueSubline}>{value?formatWildzMarketKai(value.valuationKaiUPulse):result?.status==='unavailable'?result.message:service?.readValue?'Checking proof value…':'No verified valuation is available for this card yet.'}</p>
-   {value?<WildzValueChart key={proofDigest} asset={held} value={value} unit={displayUnit}/>:null}
-   <details className={styles.valueDetails} onToggle={event=>setCalculationOpen(event.currentTarget.open)}><summary>How this value is calculated<ChevronDown size={17}/></summary>{calculationOpen?(value?<>{modifiers?<p>Lifetime estimates replay the recorded growth and rarity at each moment. The downloadable live snapshot uses the current form across its recent window. Each level above 1 adds 5%, each evolved stage adds 25% and the first ten Ascensions add 10% each. Later ranks keep adding smaller bonuses along the golden ratio curve. Sellers set their own prices.</p>:null}
-   <p>{value.algorithm} · Policy {value.policyChecksum}</p><ol className={styles.calculation}>{value.calculation.map(term=><li key={term.id}><strong>{term.label}</strong><code>{term.formula}</code><dl>{Object.entries(term.operands).map(([key,operand])=><div key={key}><dt>{key}</dt><dd>{operand}</dd></div>)}</dl><b>{term.result} {term.unit}</b>{term.sourceReferences.length?<details><summary>Source references</summary>{term.sourceReferences.map(ref=><p key={ref}>{ref}</p>)}</details>:null}</li>)}</ol><dl className={styles.valueProof}><div><dt>Card proof</dt><dd>{value.proofDigest}</dd></div>{value.proofArtifactDigest?<div><dt>Public sealed proof</dt><dd>{value.proofArtifactDigest}</dd></div>:null}<div><dt>{value.valueSource==='local-card-model'?'Sealed discovery moment':'First public proof'}</dt><dd>{value.originKaiUPulse?formatWildzMarketKai(value.originKaiUPulse):value.originKaiPulse?`☤KAI ${BigInt(value.originKaiPulse).toLocaleString('en-US')} · whole-pulse precision`:"Unavailable"}</dd></div><div><dt>History head</dt><dd>{value.historyHead??"No carried history"}</dd></div><div><dt>Projection</dt><dd>{value.projectionDigest}</dd></div>{value.priceBasisDigest?<div><dt>USD basis</dt><dd>{value.priceBasisDigest}</dd></div>:null}</dl>{value.localModel?<details><summary>Local SDK inputs & defaults</summary><p>SDK moment value × the sealed rarity and earned growth multipliers, computed on this device. The complete replay includes both rules and every rounding step.</p><pre className={styles.tableScroll}>{JSON.stringify(value.localModel,null,2)}</pre></details>:null}{value.sdkProjection?<details><summary>Complete SDK inputs & diagnostics</summary><pre className={styles.tableScroll}>{JSON.stringify(value.sdkProjection,null,2)}</pre></details>:null}{value.replay?<button type="button" onClick={download}><ArrowDownToLine size={17}/>Download offline replay</button>:null}</>:<p>The published calculation, complete inputs, policy version and proof references will appear with the verified value.</p>):null}</details>
-  </section><WildzMarketTradeHistory assetId={assetId} sales={sales} transfers={transfers}/>
+   {(!showcase||!value)&&<p className={styles.valueSubline}>{value?formatWildzMarketKai(value.valuationKaiUPulse):result?.status==='unavailable'?result.message:service?.readValue?'Checking proof value…':'No verified valuation is available for this card yet.'}</p>}
+   {value?<WildzValueChart key={proofDigest} asset={held} value={value} unit={displayUnit} onMovement={showcase?setMovement:undefined}/>:null}
+   <details className={styles.valueDetails} onToggle={event=>{
+    setCalculationOpen(event.currentTarget.open);
+   }}>
+    <summary>How this value is calculated<ChevronDown size={17}/></summary>
+    {calculationOpen&&(value?<ValueDetails value={value} namePercent={namePercent} asset={held}/>:<p>The calculation will appear with the verified value.</p>)}
+   </details>
+  </section>{!showcase&&<WildzMarketTradeHistory assetId={assetId} sales={sales} transfers={transfers}/>}
+ </div>;
+}
+
+function ReplayFields({json}:{json:string}){
+ const replay=useMemo(()=>{try{return JSON.parse(json);}catch{return json;}},[json]);
+ return <ProofFields value={replay}/>;
+}
+
+function ValueDetails({value,namePercent,asset}:{value:WildzMarketValueProjection;namePercent:number;asset?:PortableCardAsset}){
+ const download=()=>{if(!value?.replay)return;const blob=new Blob([value.replay.json],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=value.replay.filename.replace(/[^a-zA-Z0-9._-]/g,'_');link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ const nameTerms=namePercent>0?value.calculation.find(term=>term.id==='nameMultiplierBps')?.operands:null;
+ const result=value.calculation.find(term=>term.id==='proofValuePhiMicro')?.operands;
+ const usd=value.calculation.find(term=>term.id==='displayUsdCents')?.operands;
+ return <div className={styles.valueBreakdown}>
+  {value.valueSource==='local-card-model'&&<>
+   <p>Wildz divides the SDK baseline by 1,000, then applies rarity, growth and the original name. Sellers set their own prices.</p>
+   {nameTerms&&<p><strong>{nameTerms.original} · +{namePercent}%</strong><br/>
+    {[Number(nameTerms.lengthBps)>0&&`Name length +${Number(nameTerms.lengthBps)/100}%`,
+      Number(nameTerms.spellingBps)>0&&`Pronunciation +${Number(nameTerms.spellingBps)/100}%`].filter(Boolean).join(' · ')}</p>}
+   {result?.nameMultiplierBps&&<div className={styles.arithmetic}>
+    <strong>Wildz estimate · microΦ</strong>
+    <code>floor(({result.sdkProofValuePhiMicro} × {result.rarityMultiplierBps} × {result.growthMultiplierUnits} × {result.nameMultiplierBps} + {result.roundingOffset}) ÷ {result.denominator}) = {value.proofValuePhiMicro}</code>
+    {usd&&<><strong>USD · cents</strong><code>floor(({usd.proofValuePhiMicro} × {usd.usdPerPhiMicrocents} + 500000000000) ÷ 1000000000000) = {value.displayUsdCents}</code></>}
+   </div>}
+   <ProofFold title="Rates, bonuses &amp; time">
+    <p>Rarity and name use 10,000 basis points per 1×. Growth uses millionths of a basis point. The final divisor includes these scales and the 1,000× base reduction. Adding half the divisor before taking the integer part rounds ties up.</p>
+    <p>Three, four and five letters add 100%, 50% and 25% respectively. Simple spelling adds 10% for one or two recognized vowel groups, or 5% for three. Both bonuses add together once. Nicknames have no effect.</p>
+    <p>Each level above 1 adds 5%, each evolved stage adds 25% and the first ten Ascensions add 10% each. Later ranks add smaller bonuses along the golden ratio curve.</p>
+    <p>The lifetime chart replays growth and rarity at each moment. The recent replay uses current milestones and a single display rate across its samples. Movement compares the difference between the endpoints to the starting value before rounding to cents.</p>
+   </ProofFold>
+  </>}
+  <ProofFold title={`Calculation steps · ${value.calculation.length}`}>
+   <p>{value.algorithm} · {value.policyChecksum}</p>
+   {value.calculation.map((term,index)=><ProofFold key={term.id} title={`${index+1}. ${term.label}`}>
+    <div className={styles.arithmetic}><code>{term.formula}</code><strong>{term.result} {term.unit}</strong></div>
+    <ProofFields value={term.operands}/>
+    {term.sourceReferences.length>0&&<ProofFold title="Source references"><ProofFields value={term.sourceReferences}/></ProofFold>}
+   </ProofFold>)}
+  </ProofFold>
+  <ProofFold title="Source digests &amp; coordinates">
+   <ProofFields value={{assetId:value.assetId,cardProof:value.proofDigest,proofArtifactDigest:value.proofArtifactDigest??null,
+    originProofDigest:value.originProofDigest??null,valuationHistoryHead:value.historyHead,
+    ...(asset&&isLivingCardAsset(asset)&&asset.manifest.history?{cardHistoryHead:asset.manifest.history.headDigest}:{}),
+    originKaiUPulse:value.originKaiUPulse,
+    valuationKaiUPulse:value.valuationKaiUPulse,algorithm:value.algorithm,policyChecksum:value.policyChecksum,
+    priceBasisDigest:value.priceBasisDigest,projectionDigest:value.projectionDigest}}/>
+   {value.valueSource==='local-card-model'&&<p>These references describe the estimate. The game card carries its own history and seal.</p>}
+  </ProofFold>
+  {value.localModel&&<ProofFold title="Local SDK inputs &amp; defaults"><ProofFields value={value.localModel}/></ProofFold>}
+  {value.sdkProjection&&<ProofFold title="Complete SDK inputs &amp; diagnostics"><ProofFields value={value.sdkProjection}/></ProofFold>}
+  <ProofFold title={`Recent samples · ${value.samples.length}`}><ProofFields value={value.samples}/></ProofFold>
+  {value.replay&&<>
+   <ProofFold title="Full replay &amp; policy"><ReplayFields json={value.replay.json}/></ProofFold>
+   <button type="button" onClick={download}><ArrowDownToLine size={17}/>Download offline replay</button>
+  </>}
  </div>;
 }

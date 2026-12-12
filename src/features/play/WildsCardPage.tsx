@@ -3,7 +3,11 @@
 import Link from "next/link";
 import Image from "next/image";
 import QRCode from "qrcode";
-import { Suspense, use, useEffect, useState } from "react";
+import { ArrowUpRight, Copy, QrCode, Share2, X } from "lucide-react";
+import { canonicalPublicProofJson } from "./living-card-dossier";
+import { downloadCardJson, StandaloneCardProof } from "./StandaloneCardProof";
+import layout from "./StandaloneCard.module.css";
+import { Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { WildzMarketAssetInsights } from "../market/WildzMarketInsights";
 import { createWildzMarketValueBrowserPortV129 } from "../market/wildz-market-value-browser-v129";
 import { WildzCardDetail } from "../market/WildzCardDetail";
@@ -78,44 +82,87 @@ function CardView({assetId, asset, held, publication = null, loading}: {
   }, [publication]);
   const url = asset && published?.assetId === asset.id && published.asset.proof.digest === asset.proof.digest
     ? published.sourceUrl : "";
-  const [qr, setQr] = useState("");
+  const [code,setCode]=useState<{url:string;data:string}>();
   useEffect(() => {
     let active = true;
-    setQr("");
-    if (url) void QRCode.toDataURL(url, { errorCorrectionLevel: "M", margin: 4, width: 160 })
-      .then(value => { if (active) setQr(value); }, () => undefined);
+    if (url) void QRCode.toDataURL(url, {errorCorrectionLevel:"M",margin:4,width:492,color:{dark:"#071b16",light:"#ffffff"}})
+      .then(data=>{if(active)setCode({url,data});},()=>undefined);
     return () => { active = false; };
   }, [url]);
+  const qr=code?.url===url?code.data:"";
   const navigation = <>
-    <Link className="wilds-card-home" href="/#play">← Back to Wildz</Link>
-    <Link className={styles.cardRoute} href={`/market?card=${encodeURIComponent(assetId)}`}>Open in Market →</Link>
+    <Link className="wilds-card-home" href="/#play">
+      <Image src="/brand/wildz-wordmark.svg" width={115} height={23} alt="Back to Wildz" unoptimized/>
+    </Link>
+    <div className={layout.actions}>
+      {url&&<ShareCard key={url} url={url} qr={qr} name={asset!.manifest.name}/>}
+      <Link className={styles.cardRoute} href={`/market?card=${encodeURIComponent(assetId)}`} prefetch={false}>Open in Market <ArrowUpRight size={16}/></Link>
+    </div>
   </>;
   return <main className={`${styles.sheet} ${styles.standalone}`}>
     <div className={styles.cardContent}>
-      {asset ? <><WildzCardDetail asset={asset} label="Creature details" navigation={navigation}
-        kind={`${asset.manifest.rarity} · Stage ${asset.manifest.stage}`} title={asset.manifest.name}
-        media={<div className={styles.cardPreview} data-full>
-          <WildsCardScene asset={asset} origin={WILDZ_PRODUCT.origin} qr={url ? qr : ""} tapToFlip interactive/>
+      {asset ? <WildzCardDetail asset={asset} label="Creature details" navigation={navigation}
+        kind={asset.manifest.rarity} title={asset.manifest.name}
+        proof={<StandaloneCardProof asset={asset}/>}
+        showcase={media=><StandaloneInsights key={`chart:${asset.proof.digest}`} asset={asset} media={media}/>}
+        media={<div className={layout.stage}>
+          <div className={styles.cardPreview} data-full>
+            <WildsCardScene asset={asset} origin={WILDZ_PRODUCT.origin} qr={qr} tapToFlip interactive
+              deferBack
+              onSaveProof={async()=>downloadCardJson(asset,canonicalPublicProofJson(asset))}/>
+          </div>
+          {held&&<Link href={`/?card=${encodeURIComponent(assetId)}#play`} className={layout.vault} prefetch={false}>View in Vault</Link>}
         </div>}>
-        <div className={styles.reading}>
-          {held && <Link href={`/?card=${encodeURIComponent(assetId)}#play`}>View in Vault</Link>}
-          {qr && url && <Link aria-label="Open this standalone card page" className={styles.shareQr} href={url}>
-            <Image alt="QR code for this standalone card page" height={96} src={qr} unoptimized width={96} />Public card link</Link>}
-        </div>
-      </WildzCardDetail><StandaloneInsights key={asset.proof.digest} asset={asset}/></> : <>
+        <footer className={layout.footer}><span>Wildz · Creature card</span><span>{asset.manifest.cardNumber}</span></footer>
+      </WildzCardDetail> : <>
         <div className={styles.detailNav}>{navigation}</div>
-        <div className="wilds-card-missing" role="status"><strong>{loading ? "Opening card…" : "Card unavailable here"}</strong>
+        <div className={layout.empty} role="status"><strong>{loading ? "Opening card…" : "Card unavailable here"}</strong>
           <p>{loading ? "Checking this device and the public card." : "This device has no verified copy and the public revision could not be loaded."}</p></div>
       </>}
     </div>
   </main>;
 }
 
-function StandaloneInsights({asset}: {asset: PortableCardAsset}) {
+function ShareCard({url,qr,name}:{url:string;qr:string;name:string}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  const [status,setStatus]=useState("");
+  async function copy(){
+    try{await navigator.clipboard.writeText(url);setStatus("Card link copied.");}
+    catch{setStatus("Select the address above to copy it.");}
+  }
+  return <>
+    <button type="button" className={layout.share} aria-haspopup="dialog" aria-label="Share card" onClick={()=>{setStatus("");dialog.current?.showModal();}}>
+      <QrCode size={18}/><span>Share</span>
+    </button>
+    <dialog ref={dialog} className={layout.dialog} aria-label="Share card" onClick={e=>{if(e.target===e.currentTarget)dialog.current?.close();}}>
+      <div>
+        <button type="button" className={layout.close} aria-label="Close sharing" onClick={()=>dialog.current?.close()}><X size={18}/></button>
+        <h2>{name}</h2><p>Scan to open this card in Wildz</p>
+        {qr&&<Image alt="QR code for this standalone card page" height={205} src={qr} unoptimized width={205}/>}
+        <code>{url}</code>
+        <div className={layout.controls}>
+          <button type="button" onClick={copy}><Copy size={16}/>Copy link</button>
+          {typeof navigator!=="undefined"&&navigator.share&&<button type="button" onClick={async()=>{
+            try{await navigator.share({title:name+" · Wildz",url});}
+            catch(error){if(!(error instanceof Error&&error.name==="AbortError"))setStatus("Use Copy link to share this card.");}
+          }}><Share2 size={16}/>Share</button>}
+        </div>
+        <p role="status">{status}</p>
+      </div>
+    </dialog>
+  </>;
+}
+
+function StandaloneInsights({asset,media}: {asset: PortableCardAsset;media:ReactNode}) {
   const [reader] = useState(() => {
     const local = createWildzMarketValueBrowserPortV129({card:id=>id===asset.id?asset:null, artwork:false});
     return {readValue:local.read, release:local.release};
   });
   useEffect(() => () => reader.release?.(), [reader]);
-  return <WildzMarketAssetInsights asset={asset} assetId={asset.id} proofDigest={asset.proof.digest} service={reader} sales={[]} transfers={[]}/>;
+  return <WildzMarketAssetInsights asset={asset} assetId={asset.id} proofDigest={asset.proof.digest} service={reader} sales={[]} transfers={[]}
+    showcase={{media,identity:<div className={layout.identity}>
+      <div><span data-rarity={asset.manifest.rarity}>{asset.manifest.rarity}</span>{asset.manifest.cardNumber}</div>
+      <h1>{asset.manifest.name}</h1>
+      <p>{asset.manifest.species} · Stage {asset.manifest.stage} · {asset.manifest.foil}</p>
+    </div>}}/>;
 }

@@ -6,6 +6,8 @@ import type { PortableCardAsset } from "@/features/play/portable-card";
 import { WildsCard } from "@/features/play/WildsCard";
 import type { WildzMarketOwnedCard } from "@/lib/receiz/wildz-market-collection";
 import type { WildzMarketServiceV128 } from "../market/wildz-market-service-v128";
+import { watchValuePulses } from "../market/visible-value-pulses";
+import { millisecondsUntilNextKaiPulse } from "../play/kai-klok-moment";
 import { CardValue } from "../market/WildzMarketCardValue";
 import { createWildzMarketValueBrowserPortV129 } from "../market/wildz-market-value-browser-v129";
 import { wildzMarketValueBadge, type WildzMarketValueRead } from "../market/wildz-market-value";
@@ -158,8 +160,8 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
     };
     assetReaderRef.current = readAsset;
     const port = createWildzMarketValueBrowserPortV129({ card: readAsset, artwork: false });
-    const preparedUntil = new Map(cards.filter(card => exactValue(card, initialSeed?.values[card.id])).map(card => [card.id, Date.now() + 5500]));
-    const badgeUntil = new Map([...initialValues.keys()].map(id => [id, Date.now() + 5500]));
+    const preparedUntil = new Map(cards.filter(card => exactValue(card, initialSeed?.values[card.id])).map(card => [card.id, Date.now() + millisecondsUntilNextKaiPulse()]));
+    const badgeUntil = new Map([...initialValues.keys()].map(id => [id, Date.now() + millisecondsUntilNextKaiPulse()]));
     const valueReader = { async readValue(assetId: string, details = false) {
       const entry = collection.get(assetId);
       const held = entry ? projections.current.get(`${assetId}:${entry.proofDigest}`) ?? exactValue({ id: assetId, proofDigest: entry.proofDigest }, initialSeed?.values[assetId]) : undefined;
@@ -170,8 +172,8 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
       // Keep the chart and calculation, without retaining duplicate SVG artwork.
       const carried: WildzMarketValueRead = result.status === "ready" ? { status: "ready", value: result.value } : { status: "unavailable", message: result.message };
       projections.current.set(`${assetId}:${card.proofDigest}`, carried);
-      preparedUntil.set(assetId, Date.now() + 5500);
-      badgeUntil.set(assetId, Date.now() + 5500);
+      preparedUntil.set(assetId, Date.now() + millisecondsUntilNextKaiPulse());
+      badgeUntil.set(assetId, Date.now() + millisecondsUntilNextKaiPulse());
       while (projections.current.size > 48) projections.current.delete(projections.current.keys().next().value!);
       setValues(previous => new Map(previous).set(assetId, summary(card.proofDigest, result)));
       return result;
@@ -188,7 +190,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
         const value = asset ? calculateWildzMarketLocalSummaryV129(asset, { valuationKaiUPulse: String(receizKaiNow().uPulse) }) : null;
         if (controller.signal.aborted) return;
         if (entry && value?.assetId === assetId && value.proofDigest === entry.proofDigest) {
-          badgeUntil.set(assetId, Date.now() + 5500);
+          badgeUntil.set(assetId, Date.now() + millisecondsUntilNextKaiPulse());
           setValues(previous => new Map(previous).set(assetId, { digest: entry.proofDigest, value }));
         } else await valueReader.readValue(assetId);
       } finally { pending.delete(assetId); }
@@ -205,11 +207,9 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
       if (observer) observer.observe(badge); else if (badge.dataset.marketValueAsset) visible.add(badge.dataset.marketValueAsset);
     }
     if (!observer) refreshVisible();
-    const timer = window.setInterval(refreshVisible, 5500);
-    document.addEventListener("visibilitychange", refreshVisible);
+    const stop = watchValuePulses(refreshVisible);
     return () => {
-      controller.abort(); observer?.disconnect(); window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refreshVisible);
+      controller.abort(); observer?.disconnect(); stop();
       if (readerRef.current === valueReader) readerRef.current = null;
       if (assetReaderRef.current === readAsset) assetReaderRef.current = null;
       port.dispose?.();

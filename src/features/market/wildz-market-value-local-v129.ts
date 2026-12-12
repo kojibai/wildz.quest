@@ -1,3 +1,4 @@
+import {namePolicy,sealedNameBonus} from './wildz-name-bonus';
 import {canonicalizeReceizV122,digestReceizCanonicalV122,quoteReceizDisplayUsdV122} from '@receiz/sdk';
 import {computeIntrinsicUnsigned,stableStringify,SIGIL_VALUATION_ALGORITHM,SIGIL_VALUATION_POLICY_CHECKSUM,
  SIGIL_VALUATION_POLICY,SIGIL_VALUATION_ROUNDING,type SigilMetadataLite} from '@receiz/sdk/valuation';
@@ -34,25 +35,25 @@ export async function calculateWildzMarketLocalCardV129(card:PortableCardAsset,e
  if(!svg){svg=renderWildsCardSvg(card);artwork.set(key,svg);while(artwork.size>8)artwork.delete(artwork.keys().next().value!);}
  return {...await readVerifiedValue(card,evaluation),artworkSvg:svg,artworkAssetId:card.id,artworkProofDigest:card.proof.digest};
 }
-const LOCAL_MODEL_ALGORITHM='wildz.local-card-value.sdk129-rarity.v2';
+const LOCAL_MODEL_ALGORITHM='wildz.local-card-value.sdk129-rarity.v3';
 // This is a Wildz display policy over verified game-card fields. It is not
 // part of the Receiz Sigil policy and never changes its numerical inputs.
-const RARITY_POLICY=Object.freeze({schema:'wildz.local-card-rarity-policy.v2',version:'2',
+const RARITY_POLICY=Object.freeze({schema:'wildz.local-card-rarity-policy.v3',version:'3',baseDivisor:'1000',
  algorithm:LOCAL_MODEL_ALGORITHM,authority:'wildz-display-model-only',sourceReference:'manifest.rarity',
  multipliersBps:Object.freeze({trail:'10000',uncommon:'70700',rare:'316200',mythic:'3162300',eternal:'10000000'}),
- growthBps:growthValuePolicy,
- rounding:Object.freeze({input:'SDK-rounded microPhi',method:'integer-half-up',denominator:'100000000000000',offset:'50000000000000',
-  formula:'floor((sdkProofValuePhiMicro * rarityMultiplierBps * growthMultiplierUnits + 50000000000000) / 100000000000000)'})});
+ growthBps:growthValuePolicy,namePolicy,
+ rounding:Object.freeze({input:'SDK-rounded microPhi',method:'integer-half-up',denominator:'1000000000000000000000',offset:'500000000000000000000',
+  formula:'floor((sdkProofValuePhiMicro * rarityMultiplierBps * growthMultiplierUnits * nameMultiplierBps + 500000000000000000000) / 1000000000000000000000)'})});
 
 // One immutable set of milestones for the entire chart window. A stage the
 // creature was born with earns no evolution credit. Never count event rows.
-function cardAdjustment(card:PortableCardAsset){
+function cardAdjustment(card:PortableCardAsset,nameMultiplierBps:string){
  const progress=isLivingCardAsset(card)?currentCreatureHistoryProjection(card):null;
  const birthStage=isLivingCardAsset(card)?card.manifest.revisions[0]!.stage:card.manifest.stage;
  const level=progress?.level??1,stage=progress?.stage??birthStage,ascensionRank=progress?.ascensionRank??0;
- return milestoneAdjustment(card.manifest.rarity,birthStage,level,stage,ascensionRank);
+ return milestoneAdjustment(card.manifest.rarity,birthStage,level,stage,ascensionRank,nameMultiplierBps);
 }
-function milestoneAdjustment(rarity:PortableCardAsset['manifest']['rarity'],birthStage:number,level:number,stage:number,ascensionRank:number){
+function milestoneAdjustment(rarity:PortableCardAsset['manifest']['rarity'],birthStage:number,level:number,stage:number,ascensionRank:number,nameMultiplierBps:string){
  const evolvedStages=Math.max(0,stage-birthStage);
  const rates=RARITY_POLICY.growthBps;
  const ascensionUnits=ascensionValueUnits(ascensionRank);
@@ -61,7 +62,7 @@ function milestoneAdjustment(rarity:PortableCardAsset['manifest']['rarity'],birt
  const growth={level:String(level),birthStage:String(birthStage),stage:String(stage),evolvedStages:String(evolvedStages),
   ascensionRank:String(ascensionRank),ascensionUnits:String(ascensionUnits)};
  const rarityMultiplierBps=RARITY_POLICY.multipliersBps[rarity];
- const factor=BigInt(rarityMultiplierBps)*BigInt(growthMultiplierUnits);
+ const factor=BigInt(rarityMultiplierBps)*BigInt(growthMultiplierUnits)*BigInt(nameMultiplierBps);
  const offset=BigInt(RARITY_POLICY.rounding.offset),denominator=BigInt(RARITY_POLICY.rounding.denominator);
  const adjust=(sdkPhiMicro:string)=>((BigInt(sdkPhiMicro)*factor+offset)/denominator).toString();
  return {rarity,rarityMultiplierBps,growth,growthMultiplierUnits,adjust};
@@ -99,7 +100,9 @@ function verifiedSourceInput(card:PortableCardAsset){
    :living?'manifest.birth.bornAt':'manifest.capturedAt',
   cardSealKind:card.proof.kind,cardProofDigest:card.proof.digest,originKaiUPulse,originKaiPulse};
  if(!Object.hasOwn(RARITY_POLICY.multipliersBps,manifest.rarity))throw Error('LOCAL_VALUE_RARITY_INVALID');
- return {metadata,source,...cardAdjustment(card)};
+ const name=manifest.variant.generatorVersion===3?manifest.variant.traits.identity.name:null;
+ const nameBonus=sealedNameBonus(name&&'prefix' in name?name.display:'');
+ return {metadata,source,nameBonus,...cardAdjustment(card,nameBonus.nameMultiplierBps)};
 }
 function phiMicro(valuePhi:number){
  // Preserve the SDK's published binary64 law and display rounding verbatim.
@@ -129,10 +132,10 @@ export function calculateWildzMarketLocalSummaryV129(card:PortableCardAsset,eval
   const proofValuePhiMicro=amountAt(at);
   const convert=(amount:string)=>amount==='0'?'0':quoteReceizDisplayUsdV122(amount,rate);
   const displayUsdCents=convert(proofValuePhiMicro);
-  const start=at-BigInt(MAX_SAMPLES-1)*1_000_000n,first=at===origin?0n:BigInt(convert(amountAt(start<origin?origin:start)));
+  const start=at-BigInt(MAX_SAMPLES-1)*1_000_000n,first=at===origin?0n:BigInt(amountAt(start<origin?origin:start));
   return {assetId:card.id,proofDigest:card.proof.digest,proofValuePhiMicro,displayUsdCents,
    valuationKaiUPulse:evaluation.valuationKaiUPulse,algorithm:SIGIL_VALUATION_ALGORITHM,
-   changeBps:at===origin||first===0n?null:((BigInt(displayUsdCents)-first)*10000n/first).toString()};
+   changeBps:at===origin||first===0n?null:((BigInt(proofValuePhiMicro)-first)*10000n/first).toString()};
  }catch{return null;}
 }
 
@@ -148,7 +151,7 @@ export async function calculateWildzMarketLocalValueV129(card:PortableCardAsset,
 
 async function readVerifiedValue(card:PortableCardAsset,evaluation:WildzMarketLocalValueEvaluationV129):Promise<WildzMarketValueRead>{
  try{
-  const at=coordinate(evaluation.valuationKaiUPulse),{metadata,source,rarity,rarityMultiplierBps,growth,growthMultiplierUnits,adjust}=verifiedSourceInput(card),origin=coordinate(source.originKaiUPulse);
+  const at=coordinate(evaluation.valuationKaiUPulse),{metadata,source,rarity,rarityMultiplierBps,growth,growthMultiplierUnits,nameBonus,adjust}=verifiedSourceInput(card),origin=coordinate(source.originKaiUPulse);
   if(at<origin)throw Error('LOCAL_VALUE_EVALUATION_BEFORE_ORIGIN');
   const rateProjection=evaluation.usdPerPhiMicrocents==null?await calculateReceizLocalDisplayRateV129(evaluation.valuationKaiUPulse):null;
   const rate=evaluation.usdPerPhiMicrocents??rateProjection!.usdPerPhiMicrocents;
@@ -168,13 +171,13 @@ async function readVerifiedValue(card:PortableCardAsset,evaluation:WildzMarketLo
   const computation=computeIntrinsicUnsigned(metadata,Number(at/1_000_000n));
   const sdkProofValuePhiMicro=phiMicro(computation.unsigned.valuePhi),proofValuePhiMicro=adjust(sdkProofValuePhiMicro),displayUsdCents=convert(proofValuePhiMicro);
   const samples:WildzMarketValuePoint[]=coordinates.map(kaiUPulse=>{
-   if(kaiUPulse===evaluation.valuationKaiUPulse)return {kaiUPulse,phiMicro:proofValuePhiMicro,usdCents:displayUsdCents};
+   if(kaiUPulse===evaluation.valuationKaiUPulse)return {kaiUPulse,phiMicro:proofValuePhiMicro,usdCents:displayUsdCents,usdPerPhiMicrocents:rate};
    const point=computeIntrinsicUnsigned(metadata,Number(BigInt(kaiUPulse)/1_000_000n));
    const amount=adjust(phiMicro(point.unsigned.valuePhi));
-   return {kaiUPulse,phiMicro:amount,usdCents:convert(amount)};
+   return {kaiUPulse,phiMicro:amount,usdCents:convert(amount),usdPerPhiMicrocents:rate};
   });
   const rarityAdjustment={policy:RARITY_POLICY,policyChecksum:modelPolicyChecksum,rarity,sourceReference:'manifest.rarity',
-   sdkProofValuePhiMicro,rarityMultiplierBps,growth,growthMultiplierUnits,proofValuePhiMicro};
+   sdkProofValuePhiMicro,rarityMultiplierBps,growth,growthMultiplierUnits,nameBonus,proofValuePhiMicro};
   const localModel={source,metadata,unsigned:computation.unsigned,appliedDefaults:computation.appliedDefaults,unknownInputs,
    rounding:SIGIL_VALUATION_ROUNDING,modelAlgorithm:LOCAL_MODEL_ALGORITHM,rarityAdjustment};
   const calculation=[...computation.calculation,
@@ -189,8 +192,12 @@ async function readVerifiedValue(card:PortableCardAsset,evaluation:WildzMarketLo
     operands:{...growth,...RARITY_POLICY.growthBps},result:growthMultiplierUnits,unit:'millionths of a basis point',
     sourceReferences:[source.cardProofDigest,modelPolicyChecksum,...(isLivingCardAsset(card)
      ?['manifest.revisions[0].stage','currentCreatureHistoryProjection']:['manifest.stage'])]},
-   {id:'proofValuePhiMicro',label:'Wildz rarity and growth value',formula:RARITY_POLICY.rounding.formula,
-    operands:{sdkProofValuePhiMicro,rarityMultiplierBps,growthMultiplierUnits,roundingOffset:RARITY_POLICY.rounding.offset,denominator:RARITY_POLICY.rounding.denominator},
+   {id:'nameMultiplierBps',label:'Original name multiplier',formula:'10000 + lengthBps + spellingBps',
+    operands:{original:nameBonus.original,lengthBps:nameBonus.lengthBps,spellingBps:nameBonus.spellingBps},
+    result:nameBonus.nameMultiplierBps,unit:'basis points',
+    sourceReferences:[source.cardProofDigest,modelPolicyChecksum,...(nameBonus.original?[namePolicy.source]:[])]},
+   {id:'proofValuePhiMicro',label:'Wildz estimate · 1/1,000 base × rarity × growth × name',formula:RARITY_POLICY.rounding.formula,
+    operands:{sdkProofValuePhiMicro,rarityMultiplierBps,growthMultiplierUnits,nameMultiplierBps:nameBonus.nameMultiplierBps,baseDivisor:RARITY_POLICY.baseDivisor,roundingOffset:RARITY_POLICY.rounding.offset,denominator:RARITY_POLICY.rounding.denominator},
     result:proofValuePhiMicro,unit:'microPhi',sourceReferences:[source.cardProofDigest,modelPolicyChecksum]}];
   if(rateProjection)calculation.push({id:'usdPerPhiMicrocents',label:'Receiz local USD/Φ rate',
    formula:'quotePhiForUsd(anonymousWalletContext, DEFAULT_ISSUANCE_POLICY) -> toFixed(8) * 100000000',
@@ -217,7 +224,7 @@ async function readVerifiedValue(card:PortableCardAsset,evaluation:WildzMarketLo
   const projectionDigest=await digestReceizCanonicalV122(publicReplay);
   const value:WildzMarketValueProjection={assetId:card.id,proofDigest:card.proof.digest,historyHead:null,
    algorithm:SIGIL_VALUATION_ALGORITHM,policyChecksum:SIGIL_VALUATION_POLICY_CHECKSUM,projectionDigest,
-   valueSource:'local-card-model',modifiers:{rarity,rarityMultiplierBps,growthMultiplierUnits},...(rateProjection?{}:{pinnedRate:rate}),localModel,originKaiUPulse:source.originKaiUPulse,originKaiPulse:source.originKaiPulse,
+   valueSource:'local-card-model',modifiers:{rarity,rarityMultiplierBps,growthMultiplierUnits,nameMultiplierBps:nameBonus.nameMultiplierBps},...(rateProjection?{}:{pinnedRate:rate}),localModel,originKaiUPulse:source.originKaiUPulse,originKaiPulse:source.originKaiPulse,
    valuationKaiUPulse:evaluation.valuationKaiUPulse,proofValuePhiMicro,marketReferenceValuePhiMicro:null,
    displayUsdCents,priceBasisDigest,sampleKind:'recomputed-model-samples',samples,calculation,
    replay:{filename:`wildz-local-value-${card.id.replace(/^wilds:/,'')}-v129.json`,json:canonicalizeReceizV122({...publicReplay,projectionDigest})}};
@@ -234,7 +241,7 @@ async function readVerifiedValue(card:PortableCardAsset,evaluation:WildzMarketLo
 export async function createWildzMarketTimeline(card:PortableCardAsset,signal:AbortSignal,pinnedRate?:string){
  signal.throwIfAborted();
  if(!verifyAnyWildsCard(card).ok)throw Error('LOCAL_VALUE_CARD_SEAL_INVALID');
- const {metadata,source}=verifiedSourceInput(card);
+ const {metadata,source,nameBonus}=verifiedSourceInput(card);
  const origin=Math.max(Number(source.originKaiUPulse),kaiUPulseFromISOString(card.manifest.capturedAt));
  const living=isLivingCardAsset(card)?card.manifest:null;
  const birth=living?.revisions[0],birthStage=birth?.stage??card.manifest.stage;
@@ -244,7 +251,7 @@ export async function createWildzMarketTimeline(card:PortableCardAsset,signal:Ab
   if(last&&last.level===level&&last.stage===stage&&last.rank===rank&&last.formId===formId)return;
   const rarity=formId===card.manifest.formId?card.manifest.rarity:creatureForm(formId)?.rarity;
   if(!rarity)throw Error('LOCAL_VALUE_RARITY_INVALID');
-  const {adjust}=milestoneAdjustment(rarity,birthStage,level,stage,rank);
+  const {adjust}=milestoneAdjustment(rarity,birthStage,level,stage,rank,nameBonus.nameMultiplierBps);
   milestones.push({at:Math.max(at,last?.at??origin),level,stage,rank,formId,adjust});
  }
  add(origin,birth?.formId??card.manifest.formId,1,birthStage,0);
@@ -273,7 +280,7 @@ export async function createWildzMarketTimeline(card:PortableCardAsset,signal:Ab
   const sdk=computeIntrinsicUnsigned(metadata,Math.floor(uPulse/1000000));
   const amount=milestones[milestoneIndex(uPulse)]!.adjust(phiMicro(sdk.unsigned.valuePhi));
   const rate=pinnedRate??receizLocalDisplayRateAmountV129(kaiUPulse);
-  const point={kaiUPulse,phiMicro:amount,usdCents:amount==='0'?'0':quoteReceizDisplayUsdV122(amount,rate)};
+  const point={kaiUPulse,phiMicro:amount,usdPerPhiMicrocents:rate,usdCents:amount==='0'?'0':quoteReceizDisplayUsdV122(amount,rate)};
   if(cache.size>=768)cache.delete(cache.keys().next().value!);
   cache.set(uPulse,point);
   return point;

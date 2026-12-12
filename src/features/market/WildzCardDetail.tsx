@@ -10,7 +10,9 @@ import styles from "./WildzMarketSheet.module.css";
 
 /** The same full card, title and reading order in the gallery, listing and public link.
  * Only Market supplies a live offer or a purchase review. */
-export function WildzCardDetail({ label, navigation, media, kind, title, heading, children, share, asset, onAsset }: {
+export function WildzCardDetail({ label, navigation, media, kind, title, heading, children, share, asset, onAsset, showcase, proof }: {
+  showcase?(media: ReactNode): ReactNode;
+  proof?: ReactNode;
   label: string;
   navigation: ReactNode;
   media: ReactNode | ((onRead: (asset: PortableCardAsset) => void) => ReactNode);
@@ -32,7 +34,11 @@ export function WildzCardDetail({ label, navigation, media, kind, title, heading
   const handle = share && parseWildzPlayerCoordinate(share.ownerHandle || share.artworkOwnerHandle || "")?.actorId;
   return <section className={styles.detail} aria-label={label}>
     <div className={styles.detailNav}>{navigation}</div>
-    <div className={styles.detailLayout}>
+    {showcase && complete ? <>
+      {showcase(typeof media === "function" ? media(receive) : media)}
+      <CardReading key={complete.proof.digest} asset={complete} proof={proof}/>
+      {children}
+    </> : <div className={styles.detailLayout}>
       <div className={styles.detailMedia}>{typeof media === "function" ? media(receive) : media}</div>
       <div className={styles.detailBody}>
         <span className={styles.kindLabel}>{kind}</span>
@@ -43,11 +49,11 @@ export function WildzCardDetail({ label, navigation, media, kind, title, heading
         {share && <Link prefetch={false} className={styles.cardRoute}
           href={`${handle ? `/u/${handle}` : ""}/cards/${encodeURIComponent(share.assetId)}`}>Open standalone card ↗</Link>}
       </div>
-    </div>
+    </div>}
   </section>;
 }
 
-function CardReading({asset}: {asset: PortableCardAsset}) {
+function CardReading({asset,proof}: {asset: PortableCardAsset;proof?:ReactNode}) {
   const [tab, setTab] = useState<"Overview" | "Proof" | "Lineage" | "Offers">("Overview");
   const growth = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset) : null;
   const detail = useMemo(() => {
@@ -61,9 +67,17 @@ function CardReading({asset}: {asset: PortableCardAsset}) {
   return <section className={styles.reading} aria-label="Card details and transactions">
           <div className="wilds-card-dock-tabs">{(["Overview", "Proof", "Lineage", "Offers"] as const).map(item =>
             <button aria-pressed={tab === item} key={item} onClick={() => setTab(item)} type="button">{item}</button>)}</div>
+          {tab==="Proof"&&proof ? proof : <>
           <p>{detail}</p>
+          {tab==="Offers"&&proof&&<Link href={`/market?card=${encodeURIComponent(asset.id)}`}>View in Market →</Link>}
+          {tab==="Lineage"&&proof&&<dl className={styles.detailFacts}>
+            <div><dt>Root card</dt><dd>{asset.manifest.lineage.rootAssetId}</dd></div>
+            <div><dt>Captured</dt><dd>{asset.manifest.capturedAt}</dd></div>
+            {isLivingCardAsset(asset)&&<div><dt>Children</dt><dd>{asset.manifest.lineage.childAssetIds.length}</dd></div>}
+          </dl>}
           {tab === "Overview" && <dl className={styles.detailFacts}>
             {Object.entries(asset.manifest.stats).map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{key === "bond" && growth ? growth.bond : value}</dd></div>)}
           </dl>}
+          </>}
   </section>;
 }

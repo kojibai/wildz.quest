@@ -2,6 +2,8 @@
 
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import Image from 'next/image';
+import {HouseResalePrice} from './HouseResalePrice';
+import {isWildzHouse} from './wildz-house-pricing';
 import {sellableBatch,sellPage,sellPageSize} from './wildz-market-stock';
 import {canonicalPortableCardJson} from '../play/portable-card';
 import {ArrowLeft,ArrowRight,Clock3,Compass,Leaf,Package,Tag,UserRound,ScanLine} from 'lucide-react';
@@ -102,6 +104,8 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
  const savedListing=snapshot.pendingListings?.[0];
  const savedAttempt=savedListing?{request:{asset:savedListing.asset,priceUsdCents:savedListing.priceUsdCents,attemptId:savedListing.attemptId},title:savedListing.title,summary:savedListing.summary}:null;
  const held=service?(listingAttempt?.service===service?listingAttempt:readWildzMarketListingUiAttempt(service)??savedAttempt):null;
+ const resaleId=!held&&service&&isWildzHouse(service.binding.ownerHandle)&&!selected?.disabledReason&&selected?.asset.kind==='creature'?selected.asset.assetId:null;
+ const resaleCard=resaleId?snapshot.collection?.find(card=>card.assetId===resaleId&&isWildzHouse(card.ownerHandle)):undefined;
  const active=useMemo(()=>snapshot.listings.filter(item=>item.status==='active'),[snapshot.listings]);
  const own=useMemo(()=>snapshot.listings.filter(item=>item.sellerHandle===service?.binding.ownerHandle&&(item.status==='active'||item.status==='reserved'||item.canCancel)),[snapshot.listings,service]);
  // Keep the reviewed purchase first but never resurrect a superseded quote.
@@ -201,7 +205,7 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
     {tab!=='browse'&&identityControl?<MarketIdentityControl {...identityControl}/>:null}
     {unavailable?<p className={styles.status} role="status">Connect your Receiz ID to browse and trade.</p>:null}
     {!unavailable&&(ui.message||snapshot.status==='unavailable'&&snapshot.message)?<p className={styles.status} role="status" data-error={ui.error||undefined}>{ui.message||snapshot.message}</p>:null}
-    {tab==='browse'?detailed?<WildzMarketListingDetail onAsset={setOpenedAsset} listing={detailed} card={listedCard} ownerHandle={service?.binding.ownerHandle??''} busy={busy} unavailable={unavailable} onBack={backToListings} onReview={()=>preview(detailed.listingId)} onManage={()=>{setActivityScope('listings');changeTab('activity');}} onChart={scrollToChart}/>:detailedCard?<WildzMarketOwnedDetail onAsset={setOpenedAsset} card={detailedCard} service={service} busy={busy||unavailable} onBack={backToListings} onChart={scrollToChart} onOffer={async request=>{if(!service?.makeOffer)return;const result=await runtime.run('Send offer',()=>service.makeOffer!(request));showResult(result);if(result?.status==='completed'&&live.current.service===service){setActivityScope('offers');changeTab('activity');}return result;}}/>:null:null}
+    {tab==='browse'?detailed?<WildzMarketListingDetail onAsset={setOpenedAsset} listing={detailed} card={listedCard} ownerHandle={service?.binding.ownerHandle??''} busy={busy} unavailable={unavailable} onBack={backToListings} onReview={()=>preview(detailed.listingId)} onManage={()=>{setActivityScope('listings');changeTab('activity');}} onChart={scrollToChart}/>:detailedCard?<WildzMarketOwnedDetail onAsset={setOpenedAsset} card={detailedCard} onReviewOffers={()=>{setActivityScope('offers');changeTab('activity');}} service={service} busy={busy||unavailable} onBack={backToListings} onChart={scrollToChart} onOffer={async request=>{if(!service?.makeOffer)return;const result=await runtime.run('Send offer',()=>service.makeOffer!(request));showResult(result);if(result?.status==='completed'&&live.current.service===service){setActivityScope('offers');changeTab('activity');}return result;}}/>:null:null}
     {linkedId && !detailReady && snapshot.status==="ready" &&
       <p role="status" className={styles.status}>This card isn’t in the current Market results. <button type="button" onClick={backToListings}>Browse all</button></p>}
     <div hidden={tab!=='browse'||detailReady}>
@@ -231,6 +235,8 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
       </div>
     </label>:null}
     <div className={`wildz-market-consequence ${styles.selection}`}><span className={styles.icon} aria-hidden="true"><AssetIcon kind={held?.request.asset.kind??selected?.kind??'package'}/></span><div><strong>{held?.title??selected?.title??(choice?'Choose a valid quantity':'No matching assets')}</strong><p>{held?.summary??selected?.summary}</p></div></div>
+    {service&&resaleCard&&<HouseResalePrice key={wildzMarketCardKey(resaleCard)} service={service} assetId={resaleCard.assetId}
+      proofDigest={resaleCard.proofDigest} disabled={busy||unavailable} onSelect={value=>setPrice({service,value,asset:assetKey})}/>}
     <label className={styles.field}>Price in USD<div className={styles.priceInput}><span aria-hidden="true">$</span><input aria-label="Price in USD" inputMode="decimal" autoComplete="off" placeholder="0.00" value={held?formatWildsUsdCents(held.request.priceUsdCents).replace(/[$,]/g,''):priceText} disabled={unavailable||busy||Boolean(held)||!selected||!!selected.disabledReason} onChange={event=>{if(service)setPrice({service,value:event.target.value,asset:assetKey});}}/></div></label>
     {!held&&parsedCents&&!cents?<p className={styles.note}>Maximum listing price is $10,000,000.00.</p>:null}
     <p className={styles.note}>One price for the full selection. You approve the buyer and exact payment before selling.</p>

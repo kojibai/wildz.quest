@@ -6,7 +6,8 @@ import type {PortableCardAsset} from "../play/portable-card";
 import {KAI_PULSE_DURATION_MS,kaiUPulseToISOString,kaiUPulseFromISOString} from "../play/kai-klok-moment";
 import {formatWildsPhiExact,formatWildsUsdCents} from "../play/wallet/wilds-wallet-format";
 import {createWildzMarketTimeline} from "./wildz-market-value-local-v129";
-import {formatWildzMarketValueChange,wildzMarketValueChange,wildzMarketValueGeometry,type WildzMarketValuePoint,type WildzMarketValueProjection} from "./wildz-market-value";
+import {wildzMarketValueChange,wildzMarketValueGeometry,type WildzMarketValuePoint,type WildzMarketValueProjection} from "./wildz-market-value";
+import {ValueMovement} from "./ValueMovement";
 import {MarketAmount} from "./WildzMarketAmount";
 import styles from "./WildzMarketSheet.module.css";
 
@@ -21,7 +22,8 @@ function kai(u:number){
  return "☤KAI "+s.slice(0,-6)+"."+s.slice(-6);
 }
 
-export function WildzValueChart({asset,value,unit}:{asset?:PortableCardAsset;value:WildzMarketValueProjection;unit:"phi"|"usd"}){
+export type ChartMovement = {period:string; bps:string|null};
+export function WildzValueChart({asset,value,unit,onMovement}:{onMovement?:(movement:ChartMovement)=>void;asset?:PortableCardAsset;value:WildzMarketValueProjection;unit:"phi"|"usd"}){
  const [range,setRange]=useState<Range>("All"),[open,setOpen]=useState(false);
  const [history,setHistory]=useState<{asset:PortableCardAsset;timeline?:Timeline;rate?:string}>();
  const [series,setSeries]=useState<{timeline:Timeline;range:Range;points:WildzMarketValuePoint[]}>();
@@ -57,7 +59,7 @@ export function WildzValueChart({asset,value,unit}:{asset?:PortableCardAsset;val
    let deadline=performance.now()+4;
    for(const coordinate of [...coords].sort((a,b)=>a-b)){
     if(cancelled)return;
-    points.push(coordinate===now?{kaiUPulse:value.valuationKaiUPulse,phiMicro:value.proofValuePhiMicro,usdCents:value.displayUsdCents}:model.at(coordinate));
+    points.push(coordinate===now?{kaiUPulse:value.valuationKaiUPulse,phiMicro:value.proofValuePhiMicro,usdCents:value.displayUsdCents,usdPerPhiMicrocents:value.samples.at(-1)?.usdPerPhiMicrocents}:model.at(coordinate));
     if(performance.now()>deadline){
      await new Promise<void>(resolve=>setTimeout(resolve,0));deadline=performance.now()+4;
     }
@@ -66,7 +68,7 @@ export function WildzValueChart({asset,value,unit}:{asset?:PortableCardAsset;val
   }
   void sample(timeline).catch(()=>{if(!cancelled)setSeries(undefined);});
   return ()=>{cancelled=true;};
- },[timeline,start,now,range,value.displayUsdCents,value.proofValuePhiMicro,value.valuationKaiUPulse]);
+ },[timeline,start,now,range,value]);
  useEffect(()=>()=>{if(frame.current)cancelAnimationFrame(frame.current);},[]);
  const full=series&&series.timeline===timeline&&series.range===range?series:undefined;
  const points=useMemo(()=>{
@@ -74,11 +76,13 @@ export function WildzValueChart({asset,value,unit}:{asset?:PortableCardAsset;val
   const end=full.points.at(-1);
   if(end?.kaiUPulse===value.valuationKaiUPulse)return full.points;
   // Keep the visible endpoint synchronized while a new grid is computed.
-  const live={kaiUPulse:value.valuationKaiUPulse,phiMicro:value.proofValuePhiMicro,usdCents:value.displayUsdCents};
+  const live={kaiUPulse:value.valuationKaiUPulse,phiMicro:value.proofValuePhiMicro,usdCents:value.displayUsdCents,usdPerPhiMicrocents:value.samples.at(-1)?.usdPerPhiMicrocents};
   return [...full.points.filter(p=>Number(p.kaiUPulse)<now),live];
  },[full,now,value]);
  const geometry=useMemo(()=>wildzMarketValueGeometry(points,unit),[points,unit]);
  const change=useMemo(()=>wildzMarketValueChange(points,unit),[points,unit]);
+ const period=full?(range==="All"?"Since capture":range):"Recent";
+ useEffect(()=>{onMovement?.({period,bps:change});},[onMovement,period,change]);
  const first=geometry.points[0]?.point,last=geometry.points.at(-1)?.point;
  if(!first||!last)return <p className={styles.note}>Chart data unavailable.</p>;
  const left=Number(first.kaiUPulse),right=Number(last.kaiUPulse),span=right-left;
@@ -95,7 +99,7 @@ export function WildzValueChart({asset,value,unit}:{asset?:PortableCardAsset;val
   const vertex=p.x+","+p.y;
   return p.x<x&&(geometry.points[i+1]?.x??x)>x?[vertex,x+","+y]:[vertex];
  }).join(" ");
- const trend=change!==null&&BigInt(change)<0?"#ffad89":"#bcf77c";
+ const trend=!change||change==="0"?"#a1c7bc":BigInt(change)<0?"#ffad89":"#bcf77c";
  const reset=()=>{cancelAnimationFrame(frame.current);frame.current=0;setCursor(null);};
  const scrub=(clientX:number,svg:SVGSVGElement)=>{
   const rect=svg.getBoundingClientRect();
@@ -111,8 +115,8 @@ export function WildzValueChart({asset,value,unit}:{asset?:PortableCardAsset;val
  return <div className={styles.instrument}>
   {timeline&&<nav className={styles.range} aria-label="Chart range">{(Object.keys(windows) as Range[]).map(key=>
    <button type="button" key={key} aria-pressed={key===range} onClick={()=>{reset();setRange(key);}}>{key}</button>)}</nav>}
-  <div className={styles.cursorLine}><span>{cursor===null?(full?range==="All"?"Since capture":range:"Recent"):"Selected"} · {time(Number(selected.kaiUPulse))} UTC</span>
-   <strong style={{color:trend}}>{cursor===null&&change!==null?formatWildzMarketValueChange(change):<MarketAmount amount={active} unit={unit}/>}</strong>
+  <div className={styles.cursorLine} data-active={cursor!==null}><span>{cursor===null?period:"Selected"} · {time(Number(selected.kaiUPulse))} UTC</span>
+   <strong style={{color:trend}}>{cursor===null?<ValueMovement bps={change} period={period}/>:<MarketAmount amount={active} unit={unit}/>}</strong>
    <small>{kai(Number(selected.kaiUPulse))}</small>
    {milestone&&<small>Level {milestone.level} · Stage {milestone.stage} · Ascension {milestone.rank}</small>}
   </div>

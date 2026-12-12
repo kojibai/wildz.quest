@@ -2,14 +2,14 @@ import type { ReceizProofValueProjectionV129, SigilMetadataLite, UnsignedSeal, V
 
 /** Display DTO for a canonical SDK projection or an explicitly labeled local
  * game-card model using the SDK law. A value grants no custody or payment. */
-export type WildzMarketValuePoint=Readonly<{kaiUPulse:string;phiMicro:string;usdCents:string|null}>;
+export type WildzMarketValuePoint=Readonly<{kaiUPulse:string;phiMicro:string;usdCents:string|null;usdPerPhiMicrocents?:string}>;
 export type WildzMarketValueProjection=Readonly<{
  assetId:string;proofDigest:string;historyHead:string|null;algorithm:string;policyChecksum:string;projectionDigest:string;
  /** The local display runs the SDK law over the game's sealed card inputs.
   * It does not claim SDK native artifact admission or spendable Settlement. */
  valueSource?:'local-card-model';
  pinnedRate?:string;
- modifiers?:Readonly<{rarity:string;rarityMultiplierBps:string;growthMultiplierUnits:string}>;
+ modifiers?:Readonly<{rarity:string;rarityMultiplierBps:string;growthMultiplierUnits:string;nameMultiplierBps?:string}>;
  localModel?:Readonly<{
   source:Readonly<{originKind:'sealed-discovery-upulse'|'sealed-birth-timestamp-projection';originReference:string;cardSealKind:string;cardProofDigest:string;originKaiUPulse:string;originKaiPulse:string}>;
   metadata:SigilMetadataLite;unsigned:UnsignedSeal;appliedDefaults:readonly ValuationLegacyDefault[];
@@ -40,16 +40,18 @@ const validPoint=(p:WildzMarketValuePoint,unit:'usd'|'phi')=>
 // A collection badge needs just the endpoints. Keep the chart's last valid
 // sample at duplicate coordinates without constructing or sorting SVG points.
 export function wildzMarketValueChange(points:readonly WildzMarketValuePoint[],unit:'phi'|'usd'){
- let start:bigint|undefined,end:bigint|undefined,first='',last='';
+ let first:WildzMarketValuePoint|undefined,last:WildzMarketValuePoint|undefined;
  for(const point of points){
   if(!validPoint(point,unit))continue;
-  const at=BigInt(point.kaiUPulse),amount=unit==='phi'?point.phiMicro:point.usdCents!;
-  if(start===undefined||at<=start){start=at;first=amount;}
-  if(end===undefined||at>=end){end=at;last=amount;}
+  if(!first||BigInt(point.kaiUPulse)<=BigInt(first.kaiUPulse))first=point;
+  if(!last||BigInt(point.kaiUPulse)>=BigInt(last.kaiUPulse))last=point;
  }
- if(start===end||first==='0')return null;
- const a=BigInt(first);
- return ((BigInt(last)-a)*10000n/a).toString();
+ if(!first||!last||first.kaiUPulse===last.kaiUPulse)return null;
+ // Compare before display rounding. A low-price card can move inside one cent.
+ const precise=unit==='usd'&&[first,last].every(p=>/^[1-9][0-9]*$/.test(p.usdPerPhiMicrocents??'')&&validPoint(p,'phi'));
+ const amount=(p:WildzMarketValuePoint)=>precise?BigInt(p.phiMicro)*BigInt(p.usdPerPhiMicrocents!):BigInt(unit==='phi'?p.phiMicro:p.usdCents!);
+ const a=amount(first);
+ return a===0n?null:((amount(last)-a)*10000n/a).toString();
 }
 
 export function wildzMarketValueBadge(projection:WildzMarketValueProjection){

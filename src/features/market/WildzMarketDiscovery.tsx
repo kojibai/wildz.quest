@@ -1,5 +1,6 @@
 "use client";
 
+import {watchValuePulses} from "./visible-value-pulses";
 import {WildzCardDetail} from "./WildzCardDetail";
 import Image from 'next/image';
 import {WildzMarketGalleryPage} from './WildzMarketGalleryPage';
@@ -170,14 +171,14 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  useEffect(()=>{
   if(!active||!onReadValue)return;
   let reading=false,cancelled=false;
-  const timer=window.setInterval(()=>{
+  const stop=watchValuePulses(()=>{
    if(cancelled||reading||document.visibilityState!=='visible'||!discoveryRoot.current)return;
    const root=discoveryRoot.current.closest('[data-market-scroll]')?.getBoundingClientRect();if(!root)return;
    const ids=[...new Set(Array.from(discoveryRoot.current.querySelectorAll<HTMLElement>('[data-market-value-asset]')).flatMap(badge=>{const rect=badge.getBoundingClientRect();return rect.bottom>root.top&&rect.top<root.bottom?[badge.dataset.marketValueAsset!]:[];}))];
    reading=true;let next=0;
    void Promise.all(Array.from({length:Math.min(2,ids.length)},async()=>{while(!cancelled&&next<ids.length){try{await onReadValue(ids[next++]!);}catch{/* retain the previous pulse */}}})).finally(()=>{reading=false;});
-  },5500);
-  return()=>{cancelled=true;window.clearInterval(timer);};
+  });
+  return()=>{cancelled=true;stop();};
  },[active,onReadValue]);
  const [rowSizes,setRowSizes]=useState({identity:browseIdentity,width:0,card:0,resource:0});
  const onHeight=useCallback((index:number,height:number,width:number)=>{

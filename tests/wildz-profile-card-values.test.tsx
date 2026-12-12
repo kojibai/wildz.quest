@@ -84,7 +84,7 @@ function browser() {
     terminate() { this.stopped = true; }
   }
   Object.defineProperties(globalThis, {
-    window: { configurable: true, value: { location: { origin: "https://wildz.quest", href: "https://wildz.quest/u/profile-values" }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, setInterval: (callback: () => void) => { tick = callback; return 1; }, clearInterval: () => { cleared = true; } } },
+    window: { configurable: true, value: { location: { origin: "https://wildz.quest", href: "https://wildz.quest/u/profile-values" }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, setTimeout: (callback: () => void) => { tick = callback; return 1; }, clearTimeout: () => { cleared = true; } } },
     document: { configurable: true, value: doc },
     self: { configurable: true, value: { setTimeout } },
     Worker: { configurable: true, value: ValueWorker },
