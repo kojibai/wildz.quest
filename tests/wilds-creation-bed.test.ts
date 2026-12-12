@@ -170,3 +170,14 @@ test('a retained bed source becomes unusable after current transfer, damage or o
   await f.update({ nodeStates: { bed: { ...state, condition: 0 } } });
   assert.equal(resolveCreationBed(f.store.snapshot, 'creation:bed', 'bed', 'recipient', 3), null);
 });
+
+test('passing a distant creation does not enumerate its saved node states', async () => {
+  const f = await fixture(), original = f.store.snapshot();
+  let reads = 0;
+  const instances = new Proxy(original.instances, { get(target, key, receiver) {
+    reads++;
+    return Reflect.get(target, key, receiver);
+  } });
+  assert.equal(selectCreationBedAtPlayer({...original, instances}, {x: 999, z: 500}, f.space, "owner", 2), null);
+  assert.equal(reads, 0);
+});

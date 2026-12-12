@@ -4,6 +4,7 @@ import { KAI_PULSE_DURATION_MS } from "./kai-klok-moment";
 import type { WildsCrewDisposition } from "./wilds-crew-policy";
 import type { WildsCrewNavigationPoint } from "./wilds-crew-navigation";
 
+export const WILDS_CREW_RESTORE_WINDOW = 24;
 export const WILDS_CREW_EXPEDITION_ARRIVAL_RADIUS = .8;
 export const WILDS_CREW_EXPEDITION_OBSERVE_UPULSES = Math.ceil(1000 / KAI_PULSE_DURATION_MS * 1_000_000);
 export type WildsCrewExpeditionPoint = Readonly<WildsCrewNavigationPoint>;
@@ -184,7 +185,21 @@ export function createWildsCrewExpeditions(database:WildzContinuityDatabase=crea
     }
     return commit(await seal(next),previous,requestDigest);
   };
-  return Object.freeze({read,
+  // One read-only transaction per small roster window. Verify each exact head
+  // independently after the transaction closes so a bad row cannot hide a peer.
+  async function readWindow(owner: string, assets: readonly string[]) {
+    if (assets.length > WILDS_CREW_RESTORE_WINDOW) return fail("window_invalid");
+    if (!id(owner) || !assets.every(id)) return Promise.allSettled(assets.map(asset => read(owner, asset)));
+    try {
+      const rows = await database.transaction(["meta"], "readonly", tx =>
+        Promise.all(assets.map(asset => tx.get<WildsCrewExpedition>("meta", key(owner, asset, "head")))));
+      return Promise.allSettled(rows.map(async (row, i) => row ? verify(row, owner, assets[i]!) : null));
+    } catch {
+      // An individual read may still succeed after a transaction abort.
+      return Promise.allSettled(assets.map(asset => read(owner, asset)));
+    }
+  }
+  return Object.freeze({read, readWindow,
     async start(input:WildsCrewExpeditionStart){
       const request=structuredClone(input);
       if(!id(request.ownerReceizId)||!id(request.assetId)||!id(request.requestId)||!pulse(request.kaiUPulse))return fail("input_invalid");

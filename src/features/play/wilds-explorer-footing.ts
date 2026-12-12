@@ -20,3 +20,18 @@ export function writeWildsExplorerFoot(
   shin.x = -bend;
   boot.x = bend - hipAngle;
 }
+
+/** Heel contact at the front, flat mid-stance, then roll over the toe.
+ * Raise the ankle by the pivot's arc before solving the existing leg chain.
+ * Boot mesh spans -.055 +/- .17 along local Z, with the sole below the ankle. */
+export function writeWildsRollingFoot(
+  thigh: { x: number }, shin: { x: number }, boot: { x: number },
+  drop: number, forward: number, swing: number, running: boolean
+) {
+  const travel = Math.min(1, Math.max(-1, forward / (running ? .22 : .2)));
+  const roll = travel * travel * (travel > 0 ? .14 : -.24) - .14 * Math.max(0, swing);
+  const pivot = roll > 0 ? .065 : -.18;
+  const lift = pivot * Math.sin(roll) + WILDS_EXPLORER_BOOT_SOLE * (Math.cos(roll) - 1);
+  writeWildsExplorerFoot(thigh, shin, boot, drop - lift, forward);
+  boot.x += roll;
+}

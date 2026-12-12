@@ -42,3 +42,17 @@ export function createWildsOrderedSpatialIndex<T>(values: readonly T[], bounds: 
     return nearby;
   };
 }
+
+type Point = Readonly<{ x: number; z: number }>;
+
+/** Snapshot-local point queries retain the original order for first-match interactions. */
+export function indexWildsPoints<T>(values: readonly T[], position: (value: T) => Point) {
+  const query = createWildsOrderedSpatialIndex(values, value => {
+    const { x, z } = position(value);
+    return { minX: x, maxX: x, minZ: z, maxZ: z };
+  });
+  return (point: Point, radius: number) => query({
+    minX: point.x - radius, maxX: point.x + radius,
+    minZ: point.z - radius, maxZ: point.z + radius
+  });
+}

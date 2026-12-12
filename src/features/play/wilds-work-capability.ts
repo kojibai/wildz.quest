@@ -62,12 +62,16 @@ export function selectWildsResourceWorkPartner(
   family: WildsResourceWorkFamily,
   activeAssetId?: string | null
 ): PortableCardAsset | null {
-  const ready = assets.filter((asset) => {
+  let first: PortableCardAsset | null = null;
+  for (const asset of assets) {
+    if (first && asset.id !== activeAssetId) continue;
     const condition = conditions[asset.id];
-    if (condition && (condition.life === "dead" || condition.retiredAt || condition.fatigue >= 85 || condition.injuries.length >= 4)) return false;
-    return projectWildsCreatureWorkFamilies(creatureForm(asset.manifest.formId)?.element ?? "").includes(family);
-  });
-  return ready.find((asset) => asset.id === activeAssetId) ?? ready[0] ?? null;
+    if (condition && (condition.life === "dead" || condition.retiredAt || condition.fatigue >= 85 || condition.injuries.length >= 4)) continue;
+    if (!projectWildsCreatureWorkFamilies(creatureForm(asset.manifest.formId)?.element ?? "").includes(family)) continue;
+    if (activeAssetId == null || asset.id === activeAssetId) return asset;
+    first ??= asset;
+  }
+  return first;
 }
 
 export function selectNearestWildsWorkSource(

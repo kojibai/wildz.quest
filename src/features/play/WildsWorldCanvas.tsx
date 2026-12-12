@@ -144,7 +144,7 @@ import type { WildsWorldCapabilityFamily } from "@/features/play/wilds-world-cap
 import { projectWildsCapabilityPresentation } from "@/features/play/wilds-capability-presentation";
 import { projectWildsDiscoveryHint } from "@/features/play/wilds-discovery-hint";
 import { creatureContinuityProjection } from "@/features/play/creature-continuity";
-import { readWildsCrewCondition } from "./wilds-crew-policy";
+import { createWildsTravelReadiness, readWildsCrewCondition } from "./wilds-crew-policy";
 import { canWildsCrewTravel, createWildsCrewPhysicalSampler } from "./wilds-crew-physical-navigation";
 import { createWildsCrewPathStepState, planWildsCrewPathNearTarget, wildsCrewRouteNeedsReplan, writeWildsCrewAlongsideTarget, writeWildsCrewTransportPosition, writeWildsCrewFollowingStep, type WildsCrewNavigationPoint, type WildsCrewNavigationAuthority } from "./wilds-crew-navigation";
 import { buildWildsObstacleIndex, WILDS_RENDERED_PHYSICAL_OBSTACLES } from "./wilds-terrain-obstacles";
@@ -1494,12 +1494,7 @@ function IndependentCrewTravel({ suspended = false, world, runtime, state, obsta
   siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; terrainElevation: number; qualityProfile: WildsQualityProfile;
 }) {
   const cards = useMemo(() => new Map(state.inventory.map(card => [card.id, card])), [state.inventory]);
-  const readiness = useMemo(() => new Map(state.inventory.map(card => {
-    try {
-      const condition=readWildsCrewCondition(card, state.adventureConditions);
-      return [card.id,{ready:canWildsCrewTravel(condition),canClimb:condition?projectWildsTraversalCapabilities(card,condition).capabilities.includes("climb"):false}] as const;
-    } catch { return [card.id,{ready:false,canClimb:false}] as const; }
-  })), [state.inventory, state.adventureConditions]);
+  const readiness = useMemo(() => createWildsTravelReadiness(state.adventureConditions), [state.adventureConditions]);
   const travelAuthority = useMemo(() => createWildsCrewTravelAuthority({runtime:siteRuntime,spaceId:siteSpace.spaceId,obstacles,world}), [siteRuntime,siteSpace.spaceId,obstacles,world]);
   const latest = useRef({ suspended, state, cards, readiness, travelAuthority, spaceId:siteSpace.spaceId, terrainElevation, qualityProfile });
   latest.current = { suspended, state, cards, readiness, travelAuthority, spaceId:siteSpace.spaceId, terrainElevation, qualityProfile };
@@ -1515,7 +1510,7 @@ function IndependentCrewTravel({ suspended = false, world, runtime, state, obsta
       if(entry.spaceId!==current.spaceId||!entry.position){candidates.current.delete(assetId);return null;}
       if(party){
         candidates.current.delete(assetId);
-        const readiness=current.readiness.get(assetId);
+        const readiness=current.readiness(card);
         return readiness?.ready?current.travelAuthority(entry.position,readiness.canClimb):null;
       }
       if(!candidates.current.has(assetId)&&candidates.current.size>=12){
@@ -1528,7 +1523,7 @@ function IndependentCrewTravel({ suspended = false, world, runtime, state, obsta
         if(farthestId&&Math.hypot(entry.position.x-current.state.player.x,entry.position.z-current.state.player.z)<farthest)candidates.current.delete(farthestId);
       }
       if(candidates.current.has(assetId)||candidates.current.size<12)candidates.current.set(assetId,card);
-      const readiness=current.readiness.get(assetId);
+      const readiness=current.readiness(card);
       return readiness?.ready?current.travelAuthority(entry.position,readiness.canClimb):null;
     }});
     const timer=window.setInterval(()=>scheduler.tick(),WILDS_CREW_PHYSICAL_TICK_MS);

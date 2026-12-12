@@ -35,6 +35,7 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
   const snapshot = world.snapshot;
   const components = snapshot?.constructionComponents;
   const queryComponents = useMemo(() => components ? indexWildsConstruction(components) : null, [components]);
+  const localComponents = (queryComponents ? queryComponents({ minX: player.x - 24, maxX: player.x + 24, minZ: player.z - 24, maxZ: player.z + 24 }) : []);
   const selected = selectedId ? snapshot?.constructionComponents[selectedId] ?? null : null;
   const progress = useMemo(() => selected && snapshot ? projectWildsConstructionProgressFromWorld(snapshot, selected.componentId) : null, [selected, snapshot]);
   const adjusting = adjustmentHead !== null;
@@ -127,7 +128,8 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
         setAdjustmentHead(null);setPointer(null);feedback("Piece moved and locked. Materials and progress preserved.");
       });
     },
-    nearbyPieces: (queryComponents ? queryComponents({ minX: player.x - 24, maxX: player.x + 24, minZ: player.z - 24, maxZ: player.z + 24 }) : []).filter(component => component.ownerReceizId === owner && (component.evidence.spaceId??"wildz.space.outer.v1")===spaceId && Math.hypot(component.transform.position.x - player.x, component.transform.position.z - player.z) <= 24),
+    localComponents,
+    nearbyPieces: localComponents.filter(component => component.ownerReceizId === owner && (component.evidence.spaceId??"wildz.space.outer.v1")===spaceId && Math.hypot(component.transform.position.x - player.x, component.transform.position.z - player.z) <= 24),
     snapEnabled, toggleSnap: () => { if (!lock.current && !dragSource.current) setSnapEnabled(value => !value); },
     open, kind, rotation, height, error, adjusting, adjustBlocker, placeBlocker, depositBlocker, workBlocker, preview: adjusting ? adjustment ? {...adjustment.placement, valid:adjustment.placement.valid && !adjustment.blocker} : null : preview?.placement ?? null, selected, progress, busy,
     canPlace: Boolean(preview?.placement.valid && inReach(preview.placement.transform.position)),

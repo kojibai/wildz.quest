@@ -69,9 +69,14 @@ export function WildsAtmosphere({
   const skyLight = useMemo(() => new THREE.Color("#d8e8e5")
     .lerp(new THREE.Color(expression.sky.tint), .28 + expression.night.amount * .72)
     .getStyle(), [expression.sky.tint, expression.night.amount]);
-  const groundLight = useMemo(() => new THREE.Color("#2d5a39")
+  const groundLight = useMemo(() => new THREE.Color("#6c7956")
     .lerp(new THREE.Color("#050811"), expression.night.amount)
     .getStyle(), [expression.night.amount]);
+  // Keep a soft front fill and let it favor the shadow side as the sun travels. Ease through dusk
+  // instead of switching the entire scene to blue at a single threshold.
+  const fillColor = useMemo(() => new THREE.Color("#e0edff")
+    .lerp(new THREE.Color("#9fb8ff"), THREE.MathUtils.smoothstep(expression.night.amount, 0, .65)),
+  [expression.night.amount]);
   if (interior) return <group name="cave-local-lighting">
     <ambientLight intensity={.012} color="#5b6770" />
     <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
@@ -85,6 +90,8 @@ export function WildsAtmosphere({
         intensity={celestialKey.intensity * biome.luminosity * (1 - readability.darkness * 0.32)}
         position={celestialKey.position}
         shadow-intensity={expression.lighting.shadow}
+        shadow-normalBias={.015}
+        shadow-radius={1.4}
         shadow-camera-bottom={-8}
         shadow-camera-left={-8}
         shadow-camera-right={8}
@@ -92,7 +99,8 @@ export function WildsAtmosphere({
         shadow-mapSize-height={qualityProfile.shadowMapSize}
         shadow-mapSize-width={qualityProfile.shadowMapSize}
       />
-      <directionalLight color={expression.night.amount > 0.25 ? "#9fb8ff" : "#e4e8db"} intensity={nightRig.characterFill * 0.6 + nightRig.rim + .5 * (1 - expression.night.amount)} position={[4, 4, 6]} />
+      <directionalLight color={fillColor} intensity={nightRig.characterFill * 0.6 + nightRig.rim + .54 * (1 - expression.night.amount)}
+        position={[3 - celestialKey.position[0] * .38, 4, 6 - celestialKey.position[2] * .38]} />
       <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
       <SunShafts color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />
       <CanopyShadows />

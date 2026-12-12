@@ -136,6 +136,12 @@ export default function PlayerGameplayBrowserFixture() {
     const reserves = fixture.waterfall ? ['ledgerfox-1','voltray-1','coralbeak-1'].filter(formId=>formId!==fixture.card.manifest.formId).map(formId=>sealCollectedCard({
       formId, ownerReceizId: fixture.owner, encounterId: `fixture:fernveil:${formId}`, capturedAt: '2026-10-09T00:00:00.000Z'
     })) : [];
+    if (new URLSearchParams(location.search).has("largeRoster")) {
+      for (let i = 0; i < 500; i++) reserves.push(sealCollectedCard({
+        formId: i % 2 ? "mintcub-1" : "titanseal-1", ownerReceizId: fixture.owner,
+        encounterId: `fixture:large-roster:${i}`, capturedAt: "2026-10-09T00:00:00.000Z"
+      }));
+    }
     const state = {...base, inventory: [fixture.card,...reserves], discoveredCardIds: [fixture.card,...reserves].map(card=>card.manifest.familyId), selectedAssetId: fixture.card.id, selectedCardId: fixture.card.manifest.familyId,
       adventureConditions: { ...fixture.conditions, ...Object.fromEntries(reserves.map(card=>[card.id,emptyAdventureCondition(card.id)])) }, player, siteSpace: {...base.siteSpace, position: {...player, y}}};
     if (fixture.battle) {
@@ -163,7 +169,7 @@ export default function PlayerGameplayBrowserFixture() {
       <button type="button" onClick={() => setMovementMode(mode => mode === "walk" ? "run" : "walk")}>{movementMode === "walk" ? "Running fixture" : "Walking fixture"}</button>
       <button type="button" onClick={()=>setLocalIdentity(value=>!value)}>{localIdentity?'Remove local ID fixture':'Connect local ID fixture'}</button>
       {localIdentity?<button type="button" onClick={()=>setMarketOpen(value=>!value)}>{marketOpen?'Close Market fixture':'Open Market fixture'}</button>:null}
-      <output data-testid="gameplay-state" style={{fontSize: 7, maxWidth: 140, maxHeight: 24, overflow: "hidden", pointerEvents: "none"}}>{JSON.stringify({player: observed?.player ?? initial.player, mode: observed?.playerBreaths?.mode ?? initial.playerBreaths?.mode,
+      <output data-testid="gameplay-state" style={{fontSize: 7, maxWidth: 140, maxHeight: 24, overflow: "hidden", pointerEvents: "none"}}>{JSON.stringify({cards: (observed ?? initial).inventory.length, player: observed?.player ?? initial.player, mode: observed?.playerBreaths?.mode ?? initial.playerBreaths?.mode,
         event: observed?.lastEvent, cardXp: observed?.cardXp, progress: observed?.companionProgress[fixture.card.manifest.familyId], beans: observed?.beans,
         ...(fixture.start ? { food: Object.keys(observed?.playerNourishment?.items ?? {}).length } : {}),
         ...(fixture.waterfall ? { siteSpace: (observed ?? initial).siteSpace } : {}),

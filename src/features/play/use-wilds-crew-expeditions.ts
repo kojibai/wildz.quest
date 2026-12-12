@@ -3,7 +3,7 @@ import { createWildsCrewBattleRecallQueue } from "./wilds-crew-battle-recall";
 import { createWildsRoamingReportStore } from "./wilds-roaming-report-store";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { observeWildsCrewTravelPause } from "./wilds-crew-travel-pause";
-import { createWildsCrewExpeditions, wildsCrewReturnNeedsRetarget, WILDS_CREW_EXPEDITION_ARRIVAL_RADIUS, WILDS_CREW_EXPEDITION_OBSERVE_UPULSES, type WildsCrewExpedition } from "./wilds-crew-expedition";
+import { WILDS_CREW_RESTORE_WINDOW, createWildsCrewExpeditions, wildsCrewReturnNeedsRetarget, WILDS_CREW_EXPEDITION_ARRIVAL_RADIUS, WILDS_CREW_EXPEDITION_OBSERVE_UPULSES, type WildsCrewExpedition } from "./wilds-crew-expedition";
 import { prepareWildsCrewDisposition, readWildsCrewCondition } from "./wilds-crew-policy";
 import { prepareWildsCrewExpeditionStops } from "./wilds-crew-expedition-stops";
 import { canWildsCrewTravel } from "./wilds-crew-physical-navigation";
@@ -161,20 +161,32 @@ export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;card
       const ticket=g.begin(card.id);if(!ticket)return [];protect(ticket);return [ticket];
     });
     // Restore the roster in bounded batches; stored trips survive active/support selection.
-    void (async()=>{for(let offset=0;offset<tickets.length;offset+=3){
-      await Promise.all(tickets.slice(offset,offset+3).map(ticket=>getStore().read(ticket.owner,ticket.assetId).then(row=>{
-        if(!g.valid(ticket)||!row){release(ticket);return;}
-        if(row.proofDigest!==ticket.proofDigest){
-          release(ticket);
-          setReports(old=>({...old,[ticket.assetId]:row.phase==="completed"?"Earlier trip has ended. Its history is preserved.":"Earlier trip belongs to another card proof. Choose Roam to start a new trip, or Recall to end it."}));
-          if(row.phase==="completed")latest.current.onFinished(ticket.assetId);
-          return;
-        }
-        publish(row,ticket,true);
-      }).catch(()=>{release(ticket);if(g.valid(ticket))latest.current.feedback("Creature travel history could not be restored.");})));
-      if(offset+3<tickets.length)await new Promise<void>(resolve=>setTimeout(resolve,0));
-      if(latest.current.owner!==current.owner)return;
-    }})();
+    void (async () => {
+      for (let offset = 0; offset < tickets.length; offset += WILDS_CREW_RESTORE_WINDOW) {
+        if (latest.current.owner !== current.owner) return;
+        const batch = tickets.slice(offset, offset + WILDS_CREW_RESTORE_WINDOW);
+        const results = await getStore().readWindow(current.owner, batch.map(ticket => ticket.assetId));
+        batch.forEach((ticket, index) => {
+          try {
+            const result = results[index]!;
+            if (result.status === "rejected") throw result.reason;
+            const row = result.value;
+            if (!g.valid(ticket) || !row) { release(ticket); return; }
+            if (row.proofDigest !== ticket.proofDigest) {
+              release(ticket);
+              setReports(old => ({...old, [ticket.assetId]: row.phase === "completed" ? "Earlier trip has ended. Its history is preserved." : "Earlier trip belongs to another card proof. Choose Roam to start a new trip, or Recall to end it."}));
+              if (row.phase === "completed") latest.current.onFinished(ticket.assetId);
+              return;
+            }
+            publish(row, ticket, true);
+          } catch {
+            release(ticket);
+            if (g.valid(ticket)) latest.current.feedback("Creature travel history could not be restored.");
+          }
+        });
+        if (offset + batch.length < tickets.length) await new Promise<void>(resolve => setTimeout(resolve, 0));
+      }
+    })();
     // Only changed creatures are invalidated; another card's care or selection cannot restart a trip.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[enabled,input.owner,rosterKey]);

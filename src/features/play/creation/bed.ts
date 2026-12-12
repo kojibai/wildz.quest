@@ -106,22 +106,25 @@ export function selectCreationBedAtPlayer(snapshot: CreationBedSnapshot, player:
     const beds: CreationBedSource[] = [];
     for (const projection of current.projections) {
       if (!isAdmittedCreationProjection(projection) || projection.spaceId !== space.spaceId) continue;
-      const instance = current.instances[projection.instanceId];
-      if (!instance) continue;
-      for (const state of Object.values(instance.nodeStates)) {
-        if (state.kind !== 'bed') continue;
-        // Admitted chunk bounds are a broad phase only. Beds in reach still
-        // undergo every current-source, access and mattress-footprint check.
-        if (!projection.chunks.some(chunk => chunk.nodeIds.includes(state.nodeId)
-          && player.x >= chunk.bounds.min.x - Math.SQRT2 * .4 && player.x <= chunk.bounds.max.x + Math.SQRT2 * .4
-          && player.z >= chunk.bounds.min.z - Math.SQRT2 * .4 && player.z <= chunk.bounds.max.z + Math.SQRT2 * .4
+      // Reject distant buildings before enumerating potentially thousands of
+      // node states. Only the admitted chunks containing this point can match.
+      const margin = Math.SQRT2 * .4;
+      for (const chunk of projection.chunks) {
+        if (!(player.x >= chunk.bounds.min.x - margin && player.x <= chunk.bounds.max.x + margin
+          && player.z >= chunk.bounds.min.z - margin && player.z <= chunk.bounds.max.z + margin
           && space.position.y > chunk.bounds.min.y - .8 && space.position.y < chunk.bounds.max.y + .8)) continue;
-        // A room and its bed can share one page. Test the actual admitted
-        // mattress before hashing the entire definition just to offer Sleep.
-        const mattress = projection.solids.find(solid => solid.id === `${state.nodeId}:body`);
-        if (!mattress || !withinBedFootprint(mattress, player, space)) continue;
-        const source = resolveCreationBed(snapshot, instance.instanceId, state.nodeId, actorId, kaiUPulse);
-        if (source && canSleepInCreationBed(source, player, space, actorId, kaiUPulse)) beds.push(source);
+        const instance = current.instances[projection.instanceId];
+        if (!instance) continue;
+        for (const nodeId of chunk.nodeIds) {
+          const state = instance.nodeStates[nodeId];
+          if (state?.kind !== 'bed' || state.nodeId !== nodeId) continue;
+          // A room and its bed can share one page. Test the actual admitted
+          // mattress before hashing the entire definition just to offer Sleep.
+          const mattress = projection.solids.find(solid => solid.id === `${state.nodeId}:body`);
+          if (!mattress || !withinBedFootprint(mattress, player, space)) continue;
+          const source = resolveCreationBed(snapshot, instance.instanceId, state.nodeId, actorId, kaiUPulse);
+          if (source && canSleepInCreationBed(source, player, space, actorId, kaiUPulse)) beds.push(source);
+        }
       }
     }
     return beds.sort((a, b) => Math.hypot(a.geometry.center.x - player.x, a.geometry.center.z - player.z) - Math.hypot(b.geometry.center.x - player.x, b.geometry.center.z - player.z) || a.structureId.localeCompare(b.structureId))[0] || null;

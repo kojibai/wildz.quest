@@ -17,7 +17,8 @@ import { isWildsCrewPhysicallyActive, settleWildsCrewPendingGrowth, type WildsCr
 import { nextWildsPartyTravelRevision } from "./wilds-party-transport";
 import { composeWildsInteriorConstruction } from "./wilds-construction-physics";
 import { createWildsWorldGeometrySelector } from "./wilds-world-geometry-selector";
-import { nearestWildsVisible } from "./wilds-nearest-visible";
+import { indexWildsPoints } from "./wilds-ordered-spatial-index";
+import { createNearestWildsHome, nearestWildsVisible } from "./wilds-nearest-visible";
 import { composeWildsBurrowPhysical } from "./wilds-burrow";
 import { useWildsBurrowBuilder } from "./use-wilds-burrow-builder";
 import { WildsBurrowBuilderPanel } from "./WildsBurrowBuilderPanel";
@@ -785,10 +786,13 @@ export function PlayCampaign({
   const crewCards = useMemo(() => homeCompanions.filter(card => canOperateWildzCrewCard(card, ownerReceizId, crewCustody)), [homeCompanions, ownerReceizId, crewCustody]);
   const journeyStructures = useMemo(() => Object.values(state.ownedWorldAdditions.structures).filter(item => sameWildzPlayerCoordinate(item.ownerReceizId, ownerReceizId)), [state.ownedWorldAdditions.structures, ownerReceizId]);
   const journeyShelters = useMemo(() => journeyStructures.filter(item => item.blueprint === "trail-shelter"), [journeyStructures]);
-  const journeyHome = useMemo(() => [...journeyShelters].sort((a, b) => Math.hypot(a.position.x-state.player.x,a.position.z-state.player.z)-Math.hypot(b.position.x-state.player.x,b.position.z-state.player.z))[0], [journeyShelters, state.player.x, state.player.z]);
+  const nearestHome = useMemo(() => createNearestWildsHome(journeyShelters), [journeyShelters]);
+  const journeyHome = nearestHome(state.player.x, state.player.z);
   const homeResidents = useMemo(() => journeyHome ? { shelterPosition: journeyHome.position, cards: homeCompanions } : undefined, [journeyHome, homeCompanions]);
   const homeCompanionResidents = useMemo(() => homeCompanions.map(asset => ({ id: asset.id, name: asset.manifest.name })), [homeCompanions]);
-  const homeLife = useMemo(() => projectWildsHomeLife({ structures: journeyStructures, preferredHomeId: journeyHome?.structureId, companions: homeCompanionResidents, activeCompanionId: activeAsset?.id, now: Date.parse(kaiUPulseToISOString(kaiUPulse)) }), [journeyStructures, journeyHome?.structureId, homeCompanionResidents, activeAsset?.id, kaiUPulse]);
+  // The home routine only changes at a day boundary, not on every display pulse.
+  const homeDay = useMemo(() => Math.floor(Date.parse(kaiUPulseToISOString(kaiUPulse)) / 86_400_000), [kaiUPulse]);
+  const homeLife = useMemo(() => projectWildsHomeLife({ structures: journeyStructures, preferredHomeId: journeyHome?.structureId, companions: homeCompanionResidents, activeCompanionId: activeAsset?.id, now: homeDay * 86_400_000 }), [journeyStructures, journeyHome?.structureId, homeCompanionResidents, activeAsset?.id, homeDay]);
   const unfinishedJourneyShelter = useMemo(() => Object.values(state.ownedWorldAdditions.constructionSites).find(site => site.blueprint === "trail-shelter" && site.stage !== "complete" && sameWildzPlayerCoordinate(site.placedByReceizId, ownerReceizId)), [state.ownedWorldAdditions.constructionSites, ownerReceizId]);
   const civic = useMemo(() => projectWildsCivicHistory(state.civicEvents), [state.civicEvents]);
 
@@ -1865,18 +1869,20 @@ export function PlayCampaign({
   roamingPresenceReader.current = () => networkEnabled ? buildWildsRoamingPresenceUploads(crewMapSource, card => createWildzVaultCardMembershipProof(currentVaultAdmission, card)) : [];
   const remoteCrewMarkers = useMemo(() => projectWildsRemoteRoamingMarkers(multiplayer.remotePlayers, multiplayer.selfId), [multiplayer.remotePlayers, multiplayer.selfId]);
   physicalCrewTrips.current = crewExpeditions.activeTrips.current;
+  // Trip restoration changes membership in batches. Resolve continuity once per
+  // inventory, then only test cards with a mandate against the live trip set.
+  const continuitySchedule = useMemo(() => marketOnly ? [] : state.inventory.flatMap(asset => {
+    const dueAt = nextCreatureContinuityDueAt(asset);
+    return dueAt === null ? [] : [{ asset, dueAt }];
+  }).sort((a, b) => a.dueAt - b.dueAt), [marketOnly, state.inventory]);
   useEffect(() => {
-    if (marketOnly) return;
-    const nextDueAt = state.inventory.reduce<number | null>((earliest, asset) => {
-      if (isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current, crewCustody)) return earliest;
-      const dueAt = nextCreatureContinuityDueAt(asset);
-      return dueAt === null || (earliest !== null && earliest <= dueAt) ? earliest : dueAt;
-    }, null);
+    const nextDueAt = continuitySchedule.find(({ asset }) =>
+      !isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current, crewCustody))?.dueAt ?? null;
     if (nextDueAt === null) return;
     const delay = Math.max(0, Math.min(2_147_000_000, nextDueAt - Date.now()));
     const timer = window.setTimeout(settleLivingCreatures, delay);
     return () => window.clearTimeout(timer);
-  }, [marketOnly, settleLivingCreatures, state.inventory, ownerReceizId, crewCustody, crewExpeditions.activeTripRevision]);
+  }, [continuitySchedule, settleLivingCreatures, ownerReceizId, crewCustody, crewExpeditions.activeTripRevision]);
   useEffect(() => {
     if (marketOnly) return;
     if (shellOverlayOwner === "none" || !state.pendingTravelGrowthEvents.length) return;
@@ -2613,13 +2619,18 @@ export function PlayCampaign({
       ? localCreation.controller.validatePlacement(plan, atlasContext, definition) : null
   ), [atlasContext, suppliedCreationController, state.siteSpace.spaceId, localCreation.controller]);
   const stewardWorkMeters = useMemo(() => projectWildsWorkCapabilityMeters(activeAsset ?? null, activeCondition), [activeAsset, activeCondition]);
-  const ownedFunctionalPieces = useMemo(() => Object.values(livingWorld.snapshot?.constructionComponents ?? {})
-    .filter(component => sameWildzPlayerCoordinate(component.ownerReceizId, ownerReceizId)), [livingWorld.snapshot?.constructionComponents, ownerReceizId]);
-  const ownedStructures = useMemo(() => Object.values(livingWorld.snapshot?.structures ?? {})
-    .filter(structure => sameWildzPlayerCoordinate(structure.ownerReceizId, ownerReceizId)), [livingWorld.snapshot?.structures, ownerReceizId]);
-  const unfinishedConstructionSites = useMemo(() => Object.values(livingWorld.snapshot?.constructionSites ?? {})
-    .filter(site => site.stage !== "complete"), [livingWorld.snapshot?.constructionSites]);
-  const nearbyFunctionalPieces = useMemo(() => ownedFunctionalPieces.filter(component => Math.hypot(component.transform.position.x - state.player.x, component.transform.position.z - state.player.z) <= 6), [ownedFunctionalPieces, state.player.x, state.player.z]);
+  const continuousBuilder = useWildsContinuousBuilder({ spaceId:state.siteSpace.spaceId, world: livingWorld, owner: ownerReceizId, player: state.player, lots: availableMaterialLots, feedback: showWorldFeedback });
+  const nearbyFunctionalPieces = useMemo(() => continuousBuilder.localComponents.filter(component =>
+    (component.kind === "workshop" || component.kind === "storage")
+    && sameWildzPlayerCoordinate(component.ownerReceizId, ownerReceizId)
+    && Math.hypot(component.transform.position.x - state.player.x, component.transform.position.z - state.player.z) <= 6),
+  [continuousBuilder.localComponents, ownerReceizId, state.player.x, state.player.z]);
+  const queryStructures = useMemo(() => indexWildsPoints(Object.values(livingWorld.snapshot?.structures ?? {})
+    .filter(structure => sameWildzPlayerCoordinate(structure.ownerReceizId, ownerReceizId)), structure => structure.position),
+  [livingWorld.snapshot?.structures, ownerReceizId]);
+  const ownedStructures = queryStructures(state.player, 6);
+  const querySites = useMemo(() => indexWildsPoints(Object.values(livingWorld.snapshot?.constructionSites ?? {})
+    .filter(site => site.stage !== "complete"), site => site.position), [livingWorld.snapshot?.constructionSites]);
   const availableBed = useMemo(() => livingWorld.snapshot && !state.battle && aerialMode === "ground" && aquaticPresentation.mode !== "swim"
     ? selectWildsBedAtPlayer(livingWorld.snapshot, state.player, state.siteSpace) : null,
   [livingWorld.snapshot, state.battle, state.player, state.siteSpace, aerialMode, aquaticPresentation.mode]);
@@ -2663,11 +2674,8 @@ export function PlayCampaign({
     ?? nearbyFunctionalPieces.filter(component => component.kind === "workshop").map(component => resolveWildsConstructionFunction(livingWorld.snapshot!, component.componentId, "workshop")).find(Boolean) ?? null, [livingWorld.snapshot, ownedStructures, nearbyFunctionalPieces, state.player.x, state.player.z]);
   const nearbyTrailCache = useMemo(() => ownedStructures.find(structure => structure.blueprint === "trail-cache" && Math.hypot(structure.position.x - state.player.x, structure.position.z - state.player.z) <= 6)
     ?? nearbyFunctionalPieces.filter(component => component.kind === "storage").map(component => resolveWildsConstructionFunction(livingWorld.snapshot!, component.componentId, "storage")).find(Boolean) ?? null, [livingWorld.snapshot, ownedStructures, nearbyFunctionalPieces, state.player.x, state.player.z]);
-  const nearbyConstructionSite = useMemo(() => unfinishedConstructionSites
-    .filter((site) => Math.hypot(site.position.x - state.player.x, site.position.z - state.player.z) <= 7)
-    .sort((left, right) => Math.hypot(left.position.x - state.player.x, left.position.z - state.player.z)
-      - Math.hypot(right.position.x - state.player.x, right.position.z - state.player.z) || left.siteId.localeCompare(right.siteId))[0] ?? null,
-  [unfinishedConstructionSites, state.player.x, state.player.z]);
+  const nearbyConstructionSite = nearestWildsVisible(querySites(state.player, 7), state.player, 7,
+    (left, right) => left.siteId.localeCompare(right.siteId))?.candidate ?? null;
   const nearbyLivingSiteCandidates = useMemo(() => Object.values(livingWorld.snapshot?.sites ?? {})
     .filter(site => Boolean(site.bossId) && site.phase !== "memorialized" && site.phase !== "expired"), [livingWorld.snapshot?.sites]);
   const nearbyEcologyCandidates = useMemo(() => Object.values(livingWorld.snapshot?.ecologySites ?? {})
@@ -2684,7 +2692,6 @@ export function PlayCampaign({
     selectedBlueprintId: stewardPlacementMode,
     workMeters: stewardWorkMeters
   }), [activeAsset?.manifest.name, activeCard.name, availableMaterialLots, livingWorld.pendingCommand, stewardPlacementMode, stewardWorkMeters]);
-  const continuousBuilder = useWildsContinuousBuilder({ spaceId:state.siteSpace.spaceId, world: livingWorld, owner: ownerReceizId, player: state.player, lots: availableMaterialLots, feedback: showWorldFeedback });
 
   const burrowBuilder = useWildsBurrowBuilder({world:livingWorld,physical:sitePhysical,space:state.siteSpace,player:state.player,owner:ownerReceizId,card:activeAsset,feedback:showWorldFeedback,onDig:()=>{spendWorldCapability("burrow");},onEnter:(siteKey)=>dispatch({type:"site-portal",direction:"enter",siteKey,siteRuntime})});
   const selectLivingBuildPiece = (kind: Parameters<typeof continuousBuilder.selectKind>[0]) => {
@@ -3606,11 +3613,18 @@ export function PlayCampaign({
       for(const animal of intent==='use'&&equipmentControls?.toolMode&&equipmentControls.toolMode!=='hoe'?[]:ownedLivestock)candidates.push({...animal.position,id:animal.animalId,spaceId:animal.spaceId,qualified:animal.canProduce&&!foodPackFull,run:()=>currentGatherActions.current?.livestock(animal)});
       if(state.siteSpace.spaceId==='wildz.space.outer.v1'){
         const region=wildsResourceRegionForPosition(state.player);
+        const partners = new Map<WildsResourceSource["requirements"]["creature"], boolean>();
         for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)for(const source of projectWildsResourceRegion(region.x+dx,region.z+dz)){
+          // A source outside the hand's horizontal reach cannot pass the 3D test.
+          if (Math.abs(source.position.x - actor.x) > 3 || Math.abs(source.position.z - actor.z) > 3) continue;
           if(retiredClearanceSources.has(source.sourceId)||wildsBuildSceneryClearedAt(sitePhysical.sceneryClearance??[],source.position.x,source.position.z,.7))continue;
           if(intent==='use'&&equipmentControls?.toolMode==='axe'&&source.kind!=='timber'||intent==='use'&&equipmentControls?.toolMode==='pickaxe'&&source.kind!=='stone')continue;
           const harvested=livingWorld.snapshot?.harvestedSources[source.sourceId],available=projectWildsResourceAvailability(source,{admittedHarvestedCapacity:harvested?.harvestedCapacity??0,lastHarvestKaiPulse:harvested?.lastHarvestKaiPulse??'0',currentKaiPulse:String(actionKai)});
-          const partner=source.kind==='hay'||Boolean(selectWildsResourceWorkPartner(state.inventory,state.adventureConditions,source.requirements.creature,activeAsset?.id));
+          const family = source.requirements.creature;
+          if (source.kind !== "hay" && !partners.has(family)) {
+            partners.set(family, Boolean(selectWildsResourceWorkPartner(state.inventory, state.adventureConditions, family)));
+          }
+          const partner = source.kind === "hay" || partners.get(family) === true;
           candidates.push({x:source.position.x,y:wildsSiteRuntimeGroundY(siteRuntime,actor.spaceId,source.position.x,source.position.z,wildsTerrainElevation(source.position.x,source.position.z)),z:source.position.z,id:source.sourceId,spaceId:'wildz.space.outer.v1',qualified:available.availableCapacity>0&&!available.clockPending&&partner&&!livingWorld.pendingCommand,run:()=>{void currentGatherActions.current?.material(source);}});
         }
       }

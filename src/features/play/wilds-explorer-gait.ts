@@ -1,26 +1,33 @@
 import { WILDS_MOVEMENT_REPEAT_MS } from "./wilds-movement";
 
-const STRIDE_CYCLE_DISTANCE = 4.6;
+// World travel is accelerated. Keep a full walk near 1.2 cycles per second
+// and a run near 1.7 without changing accepted movement or camera timing.
+const WALK_CYCLE = 7.8;
+const RUN_CYCLE = 6.8;
 const PLANT_MS = 16;
 
 export type WildsExplorerGaitPose = { stride: number; footPlant: number; moving: boolean; weight: number; sway: number };
 
 export function createWildsExplorerGait() {
-  return { distance: 0, step: 0, at: Number.NEGATIVE_INFINITY, duration: WILDS_MOVEMENT_REPEAT_MS };
+  return { phase: 0, pending: 0, step: 0, at: Number.NEGATIVE_INFINITY, duration: WILDS_MOVEMENT_REPEAT_MS };
 }
 
-export function recordWildsExplorerStep(state: ReturnType<typeof createWildsExplorerGait>, distance: number, now: number) {
+export function recordWildsExplorerStep(state: ReturnType<typeof createWildsExplorerGait>, distance: number, now: number, running = false) {
   if (distance > 2.2) {
     Object.assign(state, createWildsExplorerGait());
     return;
   }
   const interval = now - state.at;
+  // Start each new interpolation exactly where the previous one reached.
+  // Preserve the unfinished part, including when several inputs share a frame.
+  const remaining = state.pending * (1 - Math.min(1, Math.max(0, interval / state.duration)));
+  state.phase = (state.phase + state.pending - remaining) % 1;
+  state.pending = remaining + distance / (running ? RUN_CYCLE : WALK_CYCLE);
   // A 30 Hz display alternates 33 ms and 67 ms intervals for a held
   // 45 ms control. Give successive steps room for either frame spacing.
   state.duration = interval > 0 && interval <= 100 ? Math.max(67, interval) : WILDS_MOVEMENT_REPEAT_MS;
   state.at = now;
   state.step = distance;
-  state.distance = (state.distance + distance) % STRIDE_CYCLE_DISTANCE;
 }
 
 export function writeWildsExplorerGait(
@@ -31,12 +38,13 @@ export function writeWildsExplorerGait(
   const elapsed = now - state.at;
   const progress = Math.min(1, Math.max(0, elapsed / state.duration));
   const strength = Math.min(1, state.step / .23) * Math.min(1, Math.max(0, (state.duration + PLANT_MS - elapsed) / PLANT_MS));
-  const phase = (state.distance - state.step * (1 - progress)) * Math.PI * 2 / STRIDE_CYCLE_DISTANCE;
+  const phase = (state.phase + state.pending * progress) * Math.PI * 2;
   output.moving = strength > 0;
   output.weight = strength;
   output.sway = strength ? Math.cos(phase) * strength : 0;
   output.stride = strength ? Math.sin(phase) * strength : 0;
-  output.footPlant = 1 - (1 - Math.max(0, Math.cos(phase * 2))) * strength;
+  // The pelvis is highest over one planted foot and sinks at double support.
+  output.footPlant = 1 - output.stride * output.stride;
 }
 
 /** Translate the shoulder socket with the stride before the upper arm swings.

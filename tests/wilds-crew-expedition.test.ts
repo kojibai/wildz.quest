@@ -171,3 +171,29 @@ it("shows a restored current trip when its older journal rows are absent", async
  assert.equal(history.nextCursor,null);
  assert.deepEqual((await store.history("other","asset")).observations,[]);
 });
+
+it("reopens a roster window in one transaction, isolates damaged rows and retains exact history", async () => {
+  const db = createMemoryWildzContinuityDatabase();
+  const trip = await createWildsCrewExpeditions(db).start(start);
+  const key = JSON.stringify(["wildz.crew.expedition.v1", "owner", "broken", "head", ""]);
+  await db.transaction(["meta"], "readwrite", tx => tx.put("meta", {...trip, assetId: "broken"}, key));
+  const before = db.dump();
+  let transactions = 0;
+  const store = createWildsCrewExpeditions({
+    read: db.read,
+    transaction(stores, mode, operation) {
+      transactions++;
+      assert.equal(mode, "readonly");
+      return db.transaction(stores, mode, operation);
+    }
+  });
+  const results = await store.readWindow("owner", ["absent", "broken", "asset"]);
+  assert.equal(transactions, 1);
+  assert.deepEqual(results[0], {status: "fulfilled", value: null});
+  assert.equal(results[1].status, "rejected");
+  assert.deepEqual(results[2], {status: "fulfilled", value: trip});
+  assert.deepEqual(await store.readWindow("other", ["asset"]), [{status: "fulfilled", value: null}]);
+  db.failNextTransaction();
+  assert.deepEqual(await store.readWindow("owner", ["asset"]), [results[2]]);
+  assert.deepEqual(db.dump(), before);
+});

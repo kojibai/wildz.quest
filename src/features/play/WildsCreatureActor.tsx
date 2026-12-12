@@ -349,7 +349,9 @@ export function WildsCreatureActor({
     }
     if (tail.current) {
       tail.current.position.z = -.36 - trim * .34;
-      tail.current.rotation.set(.15 - trim * .38, paddle * -.68, -.68 + trim * .44);
+      // Counterbalance the hips with a slight phase lag on each step.
+      const balance = groundedGait ? Math.sin(stepPhase - .55) * groundedGait : 0;
+      tail.current.rotation.set(.15 - trim * .38 + breath * 1.4, paddle * -.68 - balance * .28, -.68 + trim * .44 + balance * .12);
     }
     if (wings.current) {
       const lift = motionMode === "air" && wingPlan.kind === "glide-membrane"

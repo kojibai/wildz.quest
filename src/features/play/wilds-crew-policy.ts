@@ -1,3 +1,5 @@
+import { isAdmittedWildsCard } from "./admitted-inventory";
+import { projectWildsTraversalCapabilities } from "./wilds-traversal-capabilities";
 import { deriveBirthGenome } from "./heartbound-genome";
 import { emptyAdventureCondition } from "./adventure/card-condition";
 import { isLivingCardAsset } from "./living-card-types";
@@ -88,4 +90,25 @@ export function chooseWildsCrewWork(input: {
 export function readWildsCrewCondition(card: PortableCardAsset, conditions: Readonly<Record<string, AdventureCardCondition | undefined>>) {
   if (!verifyAnyWildsCard(card).ok) return undefined;
   return conditions[card.id] ?? (isLivingCardAsset(card) ? currentCreatureHistoryProjection(card).condition : emptyAdventureCondition(card.id));
+}
+
+/** Called only for travelers reached by the physical scheduler. Rebuild when
+ * the conditions change. Weak keys keep readiness tied to the exact card. */
+export function createWildsTravelReadiness(conditions: Readonly<Record<string, AdventureCardCondition | undefined>>) {
+  const results = new WeakMap<PortableCardAsset, { ready: boolean; canClimb: boolean }>();
+  return (card: PortableCardAsset) => {
+    const prior = results.get(card);
+    if (prior) return prior;
+    let ready = false, canClimb = false;
+    try {
+      const condition = readWildsCrewCondition(card, conditions);
+      if (condition && canWildsCrewTravel(condition)) {
+        canClimb = projectWildsTraversalCapabilities(card, condition).capabilities.includes("climb");
+        ready = true;
+      }
+    } catch { /* An invalid condition or capability cannot authorize movement. */ }
+    const result = Object.freeze({ ready, canClimb });
+    if (isAdmittedWildsCard(card)) results.set(card, result);
+    return result;
+  };
 }
