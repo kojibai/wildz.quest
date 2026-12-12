@@ -7,7 +7,7 @@ export type WildzMarketFundingRequestV128=Readonly<{action:'create'|'check'|'rea
 export type WildzMarketFundingResultV128=Readonly<{status:'ready'|'checkout'|'pending'|'expired'|'review-required';message:string;sessionId?:string;checkoutUrl?:string;topupUsdCents?:string}>;
 export type WildzMarketFundingDependenciesV128=Readonly<{
  currentKai():number;origin:string;returnPath?:'/'|'/market';walletSummary():Promise<unknown>;
- checkout(input:Readonly<{amountUsd:string;currency:'usd';uiMode:'hosted';referenceId:string;description:string;successUrl:string;cancelUrl:string}>):Promise<unknown>;
+ checkout(input:Readonly<{accountFunding:true;amountUsd:string;currency:'usd';uiMode:'hosted';referenceId:string;description:string;successUrl:string;cancelUrl:string}>):Promise<unknown>;
  checkoutSession(input:Readonly<{sessionId:string}>):Promise<unknown>;
 }>;
 const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -36,6 +36,7 @@ export async function prepareWildzMarketFundingV128(request:WildzMarketFundingRe
   if(!object(response)||response.ok!==true||!object(response.session))throw Error('The original card checkout could not be checked.');
   checked=response.session;
   if(checked.sessionId!==request.sessionId||checked.referenceId!==referenceId||checked.currency!=='usd'||checked.amountUsdCents!==request.topupUsdCents)throw Error('The card checkout differs from this saved purchase.');
+  if(checked.isPaid===true&&response.settlement==null)return {status:'pending',message:'Receiz is confirming your wallet credit. Resume this same checkout shortly.'};
   if(checked.isPaid===true&&(!object(response.settlement)||response.settlement.userId!==owner.ownerReceizId||response.settlement.amountUsdCents!==request.topupUsdCents||!unsigned(response.settlement.amountPhiMicro)||BigInt(response.settlement.amountPhiMicro)===0n))throw Error('The card checkout settlement belongs to another buyer or amount.');
  }
  const wallet=await deps.walletSummary(),actual=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:owner.ownerReceizId,ownerHandle:owner.profileHandle,priceUsdCents:quote.priceUsdCents,currentKai:deps.currentKai()});
@@ -46,7 +47,7 @@ export async function prepareWildzMarketFundingV128(request:WildzMarketFundingRe
  if(checked){
   if(checked.state==='expired')return {status:'expired',message:'This card checkout expired. No purchase payment was sent. Approve again to open a new checkout.'};
   if(checked.isPaid===true)return {status:'pending',message:'Your card payment is confirmed. Check this same purchase again while the spendable wallet balance updates.'};
-  if(checked.state==='open'&&typeof checked.checkoutUrl==='string')return {status:'checkout',message:'Your wallet is short. Continue the same saved card checkout; funds stay in your wallet until you approve the purchase.',sessionId:request.sessionId,topupUsdCents:request.topupUsdCents,checkoutUrl:validateWildzCardCheckoutUrlV128(checked.checkoutUrl)};
+  if(checked.state==='open'&&typeof checked.checkoutUrl==='string')return {status:'checkout',message:'Your wallet is short. Continue the same saved card checkout; funds stay in your wallet until you approve the purchase.',sessionId:request.sessionId,topupUsdCents:request.topupUsdCents,checkoutUrl:validateWildzCardCheckoutUrlV128(checked.checkoutUrl,request.sessionId)};
   return {status:'pending',message:'The original card checkout has not funded your wallet. Check this same session before creating another.'};
  }
  // Round the missing native value up to USD cents, respecting the provider's
@@ -58,10 +59,10 @@ export async function prepareWildzMarketFundingV128(request:WildzMarketFundingRe
  const returnUrl=new URL(deps.returnPath==='/market'?'/market':'/',deps.origin);returnUrl.searchParams.set('marketPurchase',request.purchaseId);
  const success=new URL(returnUrl);success.searchParams.set('cardCheckout','returned');
  const cancel=new URL(returnUrl);cancel.searchParams.set('cardCheckout','cancelled');
- const response=await deps.checkout({amountUsd:`${topup/100n}.${(topup%100n).toString().padStart(2,'0')}`,currency:'usd',uiMode:'hosted',referenceId,
+ const response=await deps.checkout({accountFunding:true,amountUsd:`${topup/100n}.${(topup%100n).toString().padStart(2,'0')}`,currency:'usd',uiMode:'hosted',referenceId,
   description:'Fund your Receiz wallet for a Wildz Market purchase',successUrl:success.toString(),cancelUrl:cancel.toString()});
  if(!object(response)||response.ok!==true||!object(response.checkout))throw Error('The card checkout response is uncertain. Check your wallet before trying again.');
  const checkout=response.checkout;
  if(checkout.mode!=='hosted'||!sessionId(checkout.sessionId)||checkout.amountUsdCents!==topup.toString()||checkout.currency!=='usd'||checkout.referenceId!==referenceId)throw Error('The hosted card checkout response does not match this purchase.');
- return {status:'checkout',sessionId:checkout.sessionId,checkoutUrl:validateWildzCardCheckoutUrlV128(checkout.url),topupUsdCents:topup.toString(),message:`Your wallet is short. Card checkout adds $${topup/100n}.${(topup%100n).toString().padStart(2,'0')} to your wallet. Return to Market to approve payment and receive the asset.`};
+ return {status:'checkout',sessionId:checkout.sessionId,checkoutUrl:validateWildzCardCheckoutUrlV128(checkout.url,checkout.sessionId),topupUsdCents:topup.toString(),message:`Your wallet is short. Card checkout adds $${topup/100n}.${(topup%100n).toString().padStart(2,'0')} to your wallet. Return to Market to approve payment and receive the asset.`};
 }

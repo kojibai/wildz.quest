@@ -707,7 +707,15 @@ describe("Receiz Wilds game state", () => {
         mintcub: { level: 10, xp: 0, bond: 100 }
       }
     };
-    const evolved = applyWildsInput(ready, {
+    // This legacy card's first winning Uncommon draw is #150. Its battle
+    // path and revision history must survive the additional bond milestones.
+    let unlocked = ready;
+    for (let i = 1; i < 150; i++) {
+      assert.equal(applyWildsInput(unlocked, {type:"evolve",assetId:base.id,evolvedAt:"2026-07-14T15:00:00.000Z"}).inventory,ready.inventory);
+      unlocked = applyWildsInput(unlocked, {type:"record-growth",assetId:base.id,
+        event:{eventId:"active_travel:odds:"+i,kind:"active_travel",path:"bond",amount:1,occurredAt:new Date(Date.UTC(2026,6,14,14,0,i)).toISOString()}});
+    }
+    const evolved = applyWildsInput(unlocked, {
       type: "evolve",
       assetId: base.id,
       evolvedAt: "2026-07-14T15:00:00.000Z"

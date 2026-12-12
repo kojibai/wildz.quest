@@ -2,10 +2,12 @@ import { readFile } from "node:fs/promises";
 import {
   createReceizClient,
   ReceizHttpError,
+  RECEIZ_RELEASE_VERSION,
   receizOidcScopesForRails
 } from "@receiz/sdk";
 
-const TARGET_MAJOR = 129;
+const TARGET_RELEASE = "129.5.0";
+const TARGET_MAJOR = semverMajor(TARGET_RELEASE);
 const REQUIRED_STRICT_CAPABILITIES = [
   "identity",
   "wallet",
@@ -144,15 +146,10 @@ const installedAiSkills = await readJson(new URL("../node_modules/@receiz/ai-ski
 const sdk = versionDetails(pkg?.dependencies?.["@receiz/sdk"], installedSdk?.version);
 const mcp = versionDetails(pkg?.devDependencies?.["@receiz/mcp-server"], installedMcp?.version);
 const aiSkills = versionDetails(pkg?.devDependencies?.["@receiz/ai-skills"], installedAiSkills?.version);
-const compatible = [
-  sdk.requestedMajor,
-  sdk.installedMajor,
-  mcp.requestedMajor,
-  mcp.installedMajor,
-  aiSkills.requestedMajor,
-  aiSkills.installedMajor
-]
-  .every((value) => value === TARGET_MAJOR);
+const compatible = RECEIZ_RELEASE_VERSION === TARGET_RELEASE &&
+  [sdk, mcp, aiSkills].every(({ requested, installed }) =>
+    requested === TARGET_RELEASE && installed === TARGET_RELEASE
+  );
 const present = (name) => Boolean(process.env[name]);
 const strictLive = process.argv.slice(2).includes("--strict-live");
 
@@ -237,6 +234,7 @@ if (strictLive) {
     aiSkillsCompatibility: aiSkills.requested,
     versions: {
       targetMajor: TARGET_MAJOR,
+      targetRelease: TARGET_RELEASE,
       compatible,
       sdk,
       mcp,

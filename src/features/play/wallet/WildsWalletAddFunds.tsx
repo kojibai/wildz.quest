@@ -17,6 +17,7 @@ export function WildsWalletAddFunds({ scope, onRefresh, resume }: {
   const [open, setOpen] = useState(Boolean(resume));
   const [amount, setAmount] = useState("");
   const [saved, setSaved] = useState<Saved>(null);
+  const [readFailed, setReadFailed] = useState(false);
   const [working, setWorking] = useState(false);
   const [settling, setSettling] = useState(false);
   const [status, setStatus] = useState("");
@@ -29,7 +30,7 @@ export function WildsWalletAddFunds({ scope, onRefresh, resume }: {
   const cents = parseWildzDepositAmount(amount);
 
   async function perform(action: "read" | "start" | "check", original = saved) {
-    if (inFlight.current || action === "start" && (!cents || saved)) return;
+    if (inFlight.current || action === "start" && (!cents || saved || readFailed)) return;
     inFlight.current = true;
     setWorking(true);
     setStatus("");
@@ -56,17 +57,18 @@ export function WildsWalletAddFunds({ scope, onRefresh, resume }: {
         else setStatus("This deposit is still open.");
       } else {
         const next = await funding.readWalletDeposit(scope);
-        if (isCurrent()) { setSaved(next); if (next?.stage !== "checkout") setSettling(false); }
+        if (isCurrent()) { setReadFailed(false); setSaved(next); if (next?.stage !== "checkout") setSettling(false); }
       }
     } catch (error) {
       if (!isCurrent()) return;
+      if (action === "read") { setReadFailed(true); setSaved(null); setSettling(false); }
       if (action === "check") checks.current = 3;
       setStatus(error instanceof Error ? error.message : "The deposit is temporarily unavailable.");
       if (action === "start") {
         try {
           const next = await (await loadFunding()).readWalletDeposit(scope);
-          if (isCurrent()) { setSaved(next); if (next?.stage !== "checkout") setSettling(false); }
-        } catch { /* Keep the original error on screen. */ }
+          if (isCurrent()) { setReadFailed(false); setSaved(next); if (next?.stage !== "checkout") setSettling(false); }
+        } catch { if (isCurrent()) setReadFailed(true); }
       }
     } finally {
       inFlight.current = false;
@@ -78,24 +80,43 @@ export function WildsWalletAddFunds({ scope, onRefresh, resume }: {
   loadSaved.current = perform;
   useEffect(() => {
     mounted.current = true;
-    if (resume) void loadSaved.current("read");
+    if (resume) { setOpen(true); void loadSaved.current("read"); }
     return () => { mounted.current = false; };
   }, [resume]);
   useEffect(() => {
-    if (resume && session) void loadSaved.current("check", { stage: "checkout", checkout: session });
-  }, [resume, session]);
+    if (!resume || !session || !open) return;
+    const checkOnReturn = () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", checkOnReturn);
+      checks.current = 0;
+      void loadSaved.current("check", { stage: "checkout", checkout: session });
+    };
+    document.addEventListener("visibilitychange", checkOnReturn);
+    checkOnReturn();
+    return () => document.removeEventListener("visibilitychange", checkOnReturn);
+  }, [resume, session, open]);
 
   // Read only the original checkout. Bounded polling stops when hidden,
   // closed, settled or manually interrupted. Never reopen a payment here.
   const checks = useRef(0);
   useEffect(() => {
     if (!open || !session || !settling || working || checks.current >= 3) return;
-    const timeout = window.setTimeout(() => {
-      if (document.visibilityState !== "visible") return;
+    let timeout: number | undefined;
+    const check = () => {
+      if (document.visibilityState !== "visible" || inFlight.current || checks.current >= 3) return;
       checks.current += 1;
       void loadSaved.current("check", { stage: "checkout", checkout: session });
-    }, 3000 * 2 ** checks.current);
-    return () => window.clearTimeout(timeout);
+    };
+    const visibility = () => {
+      window.clearTimeout(timeout);
+      if (document.visibilityState === "visible") check();
+    };
+    if (document.visibilityState === "visible") timeout = window.setTimeout(check, 3000 * 2 ** checks.current);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", visibility);
+    };
   }, [open, session, settling, working]);
 
   return <div className={styles.root}>
@@ -104,7 +125,9 @@ export function WildsWalletAddFunds({ scope, onRefresh, resume }: {
       setOpen(!open);
     }}><Plus size={17} aria-hidden="true" />Add funds</button>
     {open && <section className={styles.panel} id={id} aria-label="Add funds">
-      {saved?.stage === "submitting" ? <p role="status">Receiz is still confirming this checkout. Keep this device and recovery reference <code>{saved.basis.reference}</code>.</p>
+      {readFailed ? <button type="button" disabled={working} className={styles.secondary} onClick={() => void perform("read")}>
+        {working ? "Checking…" : "Retry saved deposit"}
+      </button> : saved?.stage === "submitting" ? <p role="status">Receiz is still confirming this checkout. Keep this device and recovery reference <code>{saved.basis.reference}</code>.</p>
         : session ? <>
           <div className={styles.summary}><CreditCard size={19} aria-hidden="true" /><span>Card deposit</span><strong>{formatWildsUsdCents(session.cents)}</strong></div>
           {!settling && <a className={styles.secondary} href={session.checkoutUrl}>Continue secure checkout</a>}

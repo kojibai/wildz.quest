@@ -130,7 +130,7 @@ export function WildsWalletTerminal({ fundingScope, resumeFunding, actionHistory
         {state.page === "trade" ? <WildsWalletTrade key={publicUsername ?? "signed-out"} cards={cards} nourishment={nourishment} materialLots={materialLots} resourceLots={resourceLots} resourceCards={resourceCards} publicUsername={publicUsername} onProposeTrade={onProposeTrade} incomingTrades={incomingTrades} incomingAgreements={incomingAgreements} incomingAssets={incomingAssets} onAcceptIncomingAsset={onAcceptIncomingAsset} nativeTradeResults={nativeTradeResults} onApproveTrade={onApproveTrade} onRecoverTrade={onRecoverTrade} /> : null}
         {state.page === "ledger" ? <WildsWalletLedger actionHistory={actionHistory} livingOperations={livingOperations} cards={cards} materialLots={ledgerMaterialLots ?? materialLots} resourceLots={resourceLots} nourishment={nourishment} resourceCards={resourceCards} state={state} stewardPhiAwards={stewardPhiAwards} /> : null}
       </main>
-      <footer><span>{`RECEIZ V${RECEIZ_SDK_VERSION.split(".")[0]} · PROOF-NATIVE CUSTODY`}</span><span>PRIVATE · NO-STORE</span></footer>
+      <footer><span>{`RECEIZ V${RECEIZ_SDK_VERSION} · PROOF-NATIVE CUSTODY`}</span><span>PRIVATE · NO-STORE</span></footer>
     </section>
   </div>;
 }

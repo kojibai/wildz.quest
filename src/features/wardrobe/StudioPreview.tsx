@@ -1,0 +1,75 @@
+"use client";
+
+import { Canvas, useThree } from "@react-three/fiber";
+import { Component, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Rotate3D } from "lucide-react";
+import { WildsExplorer } from "../play/WildsExplorer";
+import { WildsExplorerPortrait } from "../play/WildsExplorerPortrait";
+import { projectWildsExplorerAppearance } from "../play/wilds-explorer-appearance";
+import { dress, type Category, type Look } from "./styles";
+import type { WildzCharacterGenesis } from "../identity/wildz-genesis";
+import css from "./studio.module.css";
+
+const origin = {x: 0, z: 0};
+function Lens({ focus }: {focus: Category}) {
+  const {camera, invalidate, size} = useThree();
+  useLayoutEffect(() => {
+    const [y, distance]: [number, number] = focus === "boots" ? [.24, 1.25] : focus === "cut" || focus === "dye" ?
+      [1.27, 1.16] : focus === "trim" ? [.95, 1.54] : [.80, 3.18];
+    camera.position.set(0, y + .15, -distance * Math.max(1, .64 * size.height / size.width));
+    camera.lookAt(0, y, 0);
+    invalidate();
+  }, [camera, focus, size, invalidate]);
+  return null;
+}
+
+class WebGLBoundary extends Component<{children: ReactNode; fallback: ReactNode}> {
+  state = {failed: false};
+  static getDerivedStateFromError() { return {failed: true}; }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
+
+export function StudioPreview({ character, identityKey, look, focus }: {
+  character: WildzCharacterGenesis; identityKey: string; look: Look; focus: Category;
+}) {
+  const [angle, setAngle] = useState(-.22);
+  const drag = useRef<{x:number;angle:number;id:number} | null>(null);
+  const portrait = <div className={css.portrait}>
+    <WildsExplorerPortrait identityKey={identityKey} digest={character.digest} appearance={dress(projectWildsExplorerAppearance(character),look)}/>
+    <small>Portrait preview</small>
+  </div>;
+  return <div className={css.stage} tabIndex={0} role="group" aria-label="Explorer preview. Drag or use arrow keys to rotate."
+    onKeyDown={event => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        setAngle(a => a + (event.key === "ArrowLeft" ? .35 : -.35));
+      }
+    }}
+    onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      drag.current = {x:event.clientX, angle, id:event.pointerId};
+    }}
+    onPointerMove={event => {
+      const start = drag.current;
+      if (start?.id === event.pointerId) setAngle(start.angle + (event.clientX-start.x)*.016);
+    }}
+    onLostPointerCapture={() => {drag.current = null;}}>
+    <div className={css.arc}/>
+    {focus === "outfit" && <div className={css.plinth}/>}
+    <WebGLBoundary fallback={portrait}>
+      <Canvas fallback={portrait} camera={{position:[0,1,-3.65],fov:36}} dpr={[1,1.6]} frameloop="demand" gl={{alpha:true,antialias:true}}>
+        <Lens focus={focus}/>
+        <hemisphereLight intensity={1.55} color="#fff3e9" groundColor="#adc8ce"/>
+        <directionalLight position={[-3,4,-4]} intensity={2.6} color="#fff2dc"/>
+        <directionalLight position={[2,2,2]} intensity={3.3} color="#8fffea"/>
+        <Suspense fallback={null}>
+          <group rotation={[0,angle,0]}>
+            <WildsExplorer character={character} look={look} identityKey={identityKey} style={character.gender} worldPosition={origin}/>
+          </group>
+        </Suspense>
+      </Canvas>
+    </WebGLBoundary>
+    <span className={css.rotate}><Rotate3D size={16}/> Rotate</span>
+  </div>;
+}

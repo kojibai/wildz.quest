@@ -246,7 +246,7 @@ test("the production env template contains only standalone Wildz variables and a
   assert.match(template, /^# RECEIZ_ACCESS_TOKEN=$/m);
 });
 
-test("Receiz doctor verifies requested and installed SDK/MCP/AI-skills major 129", () => {
+test("Receiz doctor verifies requested and installed SDK/MCP/AI-skills exact release", () => {
   const result = spawnSync(process.execPath, ["scripts/receiz-doctor.mjs"], {
     cwd: process.cwd(),
     encoding: "utf8"
@@ -256,6 +256,7 @@ test("Receiz doctor verifies requested and installed SDK/MCP/AI-skills major 129
   const report = JSON.parse(result.stdout) as {
     versions: {
       targetMajor: number;
+      targetRelease: string;
       compatible: boolean;
       sdk: { requested: string; installed: string; requestedMajor: number; installedMajor: number };
       mcp: { requested: string; installed: string; requestedMajor: number; installedMajor: number };
@@ -264,6 +265,7 @@ test("Receiz doctor verifies requested and installed SDK/MCP/AI-skills major 129
   };
   assert.deepEqual(report.versions, {
     targetMajor: 129,
+    targetRelease: "129.5.0",
     compatible: true,
     sdk: {
       requested: "129.5.0",

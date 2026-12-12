@@ -1,4 +1,5 @@
 'use client';
+import {resolveHeldSelection} from "../../features/market/wildz-market-stock";
 import {defaultContinuityDatabase,defaultIdentityRepository} from './wildz-active-identity';
 import {readWildzIdentityForSigning} from './wildz-identity-signing-read';
 import {createWildzMarketPublicationSdkV128,createWildzMarketPublicationSourceV128} from './wildz-market-publication-v128';
@@ -10,7 +11,7 @@ import type {WildzMarketSelectionV128} from './wildz-market-source-types-v128';
 /** A public offer from the current local Explorer. Its display fingerprint
  * carries no native title; purchase reopens the exact native asset privately. */
 export function selectWildzMarketAdvertisementV128(asset:WildsWalletAssetSendAsset,held:readonly WildsWalletAssetSendSelection[],ownerHandle:string):WildzMarketSelectionV128{
- const selected=held.find(item=>canonicalPortableCardJson(item.asset)===canonicalPortableCardJson(asset));
+ const selected=resolveHeldSelection(held,asset);
  if(!selected)throw Error('This selection changed. Reopen Market and choose a held item.');
  const digest=(value:unknown)=>sha256PortableBasis(canonicalPortableCardJson(value)).slice(7);
  const semanticIds=asset.kind==='inventory'?[...asset.foodItemIds,...asset.materialLotIds,...asset.resourceLotIds].map(id=>`resource:${id}`).sort()

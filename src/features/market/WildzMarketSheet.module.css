@@ -278,3 +278,15 @@
  .listingGrid[data-mobile-columns="2"] .featuredListing>.primary>svg {width:16px;flex-shrink:0;}
 }
 @media(max-width:380px) {.detailNav {gap:8px;}.detailNav .tileValue>span {display:none;}.sheet .detailNav>.tileValue {padding-inline:11px;}.sheet .detailNav>.backLink {font-size:11px;gap:6px;}.detailNav .tileValue strong {font-size:14px;}}
+.stockNav {display:flex;align-items:center;justify-content:space-between;color:var(--market-muted);font-size:13px;font-variant-numeric:tabular-nums;margin:-12px 0}
+.stockNav button,.priceInput button {min-width:44px;min-height:44px}
+.sellLayout,.sellForm,.sellForm>.field {min-width:0}
+.sellForm {grid-template-columns:minmax(0,1fr)}
+
+.backdrop[data-tab="sell"] {height:240px;mask-image:linear-gradient(155deg,#0005,transparent 70%),linear-gradient(#0009,transparent 90%)}
+.sellForm .priceInput:focus-within {border-color:var(--market-accent);box-shadow:0 0 0 2px #c8f17a24}
+.sellForm .priceInput input:focus-visible {outline:none}
+@media(max-width:760px) {
+ .sellForm {gap:13px}
+ .stockNav {margin:-6px 0}
+}

@@ -7,7 +7,7 @@ import {validateWildzCardCheckoutUrlV128} from '../../lib/receiz/wildz-card-chec
 type Purchase=Readonly<{purchaseId:string;quote:WildzMarketConnectQuoteV128}>;
 type Saved=Readonly<{schema:'wildz.market-funding.v128';keyId:string;ownerHandle:string;purchase:Purchase;phase:'creating'|'checkout'|'expired';sessionId?:string;topupUsdCents?:string;checkoutUrl?:string}>;
 export type WildzMarketFundingPortV128=Readonly<{ensure(purchase:Purchase,allowCheckout:boolean):Promise<WildzMarketFundingResultV128>}>;
-export type WildzMarketFundingStoreV128=Readonly<{read(key:string):Promise<unknown>;write(key:string,value:unknown):Promise<void>;withLock<T>(key:string,action:()=>Promise<T>):Promise<T>}>;
+export type WildzMarketFundingStoreV128=Readonly<{read(key:string):Promise<unknown>;write(key:string,value:unknown,expected:unknown):Promise<void>;withLock<T>(key:string,action:()=>Promise<T>):Promise<T>}>;
 export function createWildzMarketFundingPortV128(input:Readonly<{
  keyId:string;ownerHandle:string;currentIdentity():Readonly<{keyId:string;ownerHandle:string}>;
  store:WildzMarketFundingStoreV128;authorize():Promise<boolean>;
@@ -30,32 +30,36 @@ export function createWildzMarketFundingPortV128(input:Readonly<{
    }
    if(saved?.phase==='checkout'){
     const result=await input.request({...base,action:'check',sessionId:saved.sessionId!,topupUsdCents:saved.topupUsdCents!});current();
-    if(result.status==='expired')await input.store.write(key,{...saved,phase:'expired'});current();
+    if(result.status==='expired')await input.store.write(key,{...saved,phase:'expired'},saved);current();
     if(result.status==='checkout'){
      if(result.sessionId!==saved.sessionId||result.topupUsdCents!==saved.topupUsdCents)throw Error('The original card checkout session changed.');
-     validateWildzCardCheckoutUrlV128(result.checkoutUrl);
+     validateWildzCardCheckoutUrlV128(result.checkoutUrl,result.sessionId);
      // Incoming peer messages may check existing funding but cannot navigate
      // away from gameplay or create a new card checkout.
      if(!allowCheckout)return pending('Your wallet is short. Resume this purchase in Market to continue its saved card checkout.');
     }
     return result;
    }
-   if(!allowCheckout){const result=await input.request({...base,action:'read'});current();return result;}
+   if(!allowCheckout){
+    const result=await input.request({...base,action:'read'});current();
+    return result.status==='checkout'?pending('Resume this purchase in Market to review card funding.'):result;
+   }
+   const previous=saved;
    saved={schema:'wildz.market-funding.v128',keyId:input.keyId,ownerHandle:input.ownerHandle,purchase:structuredClone(purchase),phase:'creating'};
-   await input.store.write(key,saved);current();
+   await input.store.write(key,saved,previous);current();
    let result:WildzMarketFundingResultV128;
    try{result=await input.request({...base,action:'create'});current();}
    catch(cause){
     current();
     // Only a response proving no checkout dispatch permits a later retry.
-    if(cause instanceof WildzMarketFundingNoDispatchV128)await input.store.write(key,null);
+    if(cause instanceof WildzMarketFundingNoDispatchV128)await input.store.write(key,null,saved);
     return pending(cause instanceof Error?cause.message:'The original card checkout response is uncertain.');
    }
    if(result.status==='checkout'){
-    const url=validateWildzCardCheckoutUrlV128(result.checkoutUrl);
+    const url=validateWildzCardCheckoutUrlV128(result.checkoutUrl,result.sessionId);
     if(!/^cs_[a-zA-Z0-9_]{8,200}$/.test(result.sessionId??'')||!/^\d{1,8}$/.test(result.topupUsdCents??''))throw Error('The hosted card checkout session is invalid.');
-    await input.store.write(key,{...saved,phase:'checkout',sessionId:result.sessionId,topupUsdCents:result.topupUsdCents,checkoutUrl:url});current();
-   }else if(result.status==='ready'||result.status==='review-required')await input.store.write(key,null);
+    await input.store.write(key,{...saved,phase:'checkout',sessionId:result.sessionId,topupUsdCents:result.topupUsdCents,checkoutUrl:url},saved);current();
+   }else if(result.status==='ready'||result.status==='review-required')await input.store.write(key,null,saved);
    current();return result;
   });
  }};

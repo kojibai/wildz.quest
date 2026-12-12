@@ -1,3 +1,4 @@
+import {readBoundedRequestText} from "@/lib/http/read-bounded-body";
 import { NextRequest, NextResponse } from "next/server";
 import { createReceizCommerceAdapter } from "@/lib/receiz/adapter";
 import { resolveWildzMarketFundingAuthority, wildsWalletAuthorityStatusFor } from "@/lib/receiz/wilds-wallet-route-authority";
@@ -13,8 +14,7 @@ export async function POST(request: NextRequest) {
   try {
     const origin = canonicalWildzAppOrigin(request.nextUrl.origin);
     if (request.headers.get("origin") !== origin) throw Error("Start card funding from the Wildz Wallet.");
-    const text = await request.text();
-    if (text.length > 2048) throw Error("The deposit request is too large.");
+    const text = await readBoundedRequestText(request,2048);
     const authority = await resolveWildzMarketFundingAuthority(request);
     const adapter = createReceizCommerceAdapter({ accessToken: authority.accessToken });
     const result = await prepareWildzWalletCardFunding(JSON.parse(text), {

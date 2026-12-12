@@ -10,7 +10,9 @@ import type { WildzMarketServiceV128 } from "../market/wildz-market-service-v128
 import { WildzProfileVaultGallery } from "./WildzProfileVaultGallery";
 import { WildsBodyReadout } from '../play/command-center/WildsBodyReadout';
 import { useWildsBodyReadout, type WildsBodyReadoutInput } from '../play/use-wilds-body-readout';
-import { Camera, Check, CloudUpload, Download, Link, LoaderCircle, Pencil, Share2, Upload, X } from "lucide-react";
+import dynamic from "next/dynamic";
+import type { StudioProps } from "../wardrobe/ExplorerStudio";
+import { Shirt, Camera, Check, CloudUpload, Download, Link, LoaderCircle, Pencil, Share2, Upload, X } from "lucide-react";
 import Image from "next/image";
 import { memo, useEffect, useRef, useState } from "react";
 import {
@@ -48,7 +50,10 @@ async function profileImageFromFile(file: File) {
   }
 }
 
-export const WildzProfileSheet = memo(function WildzProfileSheet({ profile, vaultAssets, initialSeed, marketService, bodyState, active = true, publicationStatus = "published", shareEnabled = true, editable = false, signingAvailable = true, identitySaveScope, onAuthenticateIdentitySeal, onSaveIdentitySeal, onSaveProfile, publishing = false, publicationMessage, publicationFailure, onRetryPublication }: {
+const Studio = dynamic(() => import("../wardrobe/ExplorerStudio"), { ssr: false });
+
+export const WildzProfileSheet = memo(function WildzProfileSheet({ studio, profile, vaultAssets, initialSeed, marketService, bodyState, active = true, publicationStatus = "published", shareEnabled = true, editable = false, signingAvailable = true, identitySaveScope, onAuthenticateIdentitySeal, onSaveIdentitySeal, onSaveProfile, publishing = false, publicationMessage, publicationFailure, onRetryPublication }: {
+  studio?: StudioProps;
   profile: PublicWildzProfile;
   initialSeed?: WildzProfilePageSeed;
   marketService?: WildzMarketServiceV128 | null;
@@ -176,6 +181,8 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ profile, vaul
     }
   };
 
+  const [styling, setStyling] = useState(false);
+  useEffect(() => { if (!active) setStyling(false); }, [active]);
   return <div className="wildz-profile-sheet" hidden={!active} aria-hidden={!active ? true : undefined} inert={!active ? true : undefined}>
     <header className="wildz-profile-head"><div className="wildz-profile-avatar">{draftAvatar ? <Image alt="" height={58} src={draftAvatar} unoptimized priority width={58} /> : profile.displayName.slice(0, 2).toUpperCase()}</div><div>
       <span>Explorer profile</span><h2>{profile.displayName}</h2><p className="wildz-profile-handle">{profile.username}{editable ? <span className="wildz-profile-sync" data-state={publishing ? "syncing" : publicationStatus} role="status" aria-live="polite" aria-label={publicationMessage} title={publicationMessage}>
@@ -183,6 +190,10 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ profile, vaul
       </span> : null}</p>
     </div>{editable ? <button className="wildz-profile-edit-trigger" aria-label="Edit profile" aria-pressed={editing} onClick={() => setEditing((value) => !value)} type="button"><Pencil aria-hidden="true" size={18} /></button> : null}</header>
 
+    {editable && studio && <>
+      <button className="wildz-studio-trigger" type="button" aria-haspopup="dialog" onClick={() => setStyling(true)}><Shirt size={18}/> Style explorer</button>
+      {active && styling && <Studio key={studio.scope} {...studio} onClose={() => setStyling(false)} />}
+    </>}
     {body ? <WildsBodyReadout body={body} /> : null}
     {editable && publicationDetailsOpen && publicationStatus !== "published" ? <section className="wildz-profile-publication" aria-label="Profile publication">
       <p role="status" aria-live="polite">{publicationFailure || publicationMessage}</p>

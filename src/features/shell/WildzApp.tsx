@@ -1,5 +1,7 @@
 "use client";
 
+import { lookKey, type Look } from "../wardrobe/styles";
+
 import { recordWildzUploadOwnershipClaims, retainVerifiedWildzUploadOwnershipClaims, verifyWildzPublishedOwnershipClaims } from "../../lib/receiz/wildz-upload-ownership";
 import { readWildzOwnerPublishedOwnershipClaims } from "../../lib/receiz/wildz-published-ownership";
 import { receizBase64UrlDecode } from "@receiz/sdk";
@@ -314,6 +316,21 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const readCurrentBodyState = useCallback(() => continuityRef.current?.playState ?? undefined, []);
   const publishableOwnerAssets = ownerPlayState.inventory;
   const ownerUsername = identity?.username ?? identity?.actorId ?? "explorer";
+  const wardrobeOwner = ownerUsername.replace(/\.receiz\.id$/, "") + ".receiz.id";
+  const [worn, setWorn] = useState<{scope: string; look: Look} | null>(null);
+  const wardrobeScope = identity && campaignCharacter ? identity.keyId + "/" + campaignCharacter.digest : "";
+  const equipped = wardrobeScope && worn?.scope === wardrobeScope && Object.keys(worn.look).length ? worn.look : undefined;
+  useEffect(() => {
+    if (!wardrobeScope) return;
+    let active = true;
+    void defaultContinuityDatabase.read("meta",lookKey(wardrobeScope)).then(async preference => {
+      if (!active || !preference || !Object.keys(preference).length) return;
+      const {readEquipped} = await import("../wardrobe/custody");
+      const look = await readEquipped(wardrobeScope, wardrobeOwner);
+      if (active) setWorn(previous => previous?.scope === wardrobeScope ? previous : {scope: wardrobeScope, look});
+    }).catch(() => { /* Never clear a held look on a read failure. */ });
+    return () => { active = false; };
+  }, [wardrobeScope, wardrobeOwner]);
   const ownerDisplayName=savedProfileName && savedProfileName.keyId === identity?.keyId
     ? savedProfileName.name
     : identity?.displayName;
@@ -493,6 +510,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       if (event.target instanceof Node && !shellOverlayRef.current?.contains(event.target)) focusFirst();
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (shellOverlayRef.current?.querySelector("[data-wardrobe]")) return;
       if (event.key === "Escape") {
         if (shellOverlayRef.current?.querySelector("[data-profile-card-viewer]")) return;
         event.preventDefault();
@@ -1433,7 +1451,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           worldVisible={worldPainted}
           campaignName="Wildz"
           creationLibrary={creationAccountLibrary}
-          character={campaignCharacter}
+          character={campaignCharacter} look={equipped}
           enabled={!standaloneMarket}
           marketOnly={standaloneMarket}
           marketMessengerPrincipal={marketMessengerPrincipal?.keyId===identity.keyId&&marketMessengerPrincipal.actorId===identity.actorId?marketMessengerPrincipal.principal:undefined}
@@ -1523,6 +1541,11 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             } : undefined}
             publicationMessage={viewingOwnProfile ? ownerPublicationStatus === "ready" ? "Profile is live" : ownerPublicationStatus === "publishing" ? "Syncing profile in the background" : !proofSessionConnected && identity?.localAuthority !== "verified" ? "Saved here · publishes automatically when connected with your Identity Seal" : !(character ?? campaignCharacter) ? "Saved here · publishes after your explorer is ready" : "Saved here · syncing will retry automatically" : undefined}
             publishing={ownerPublicationStatus === "publishing"}
+            studio={viewingOwnProfile && identity && campaignCharacter ? {
+              character: campaignCharacter, identityKey: ownerUsername, keyId: identity.keyId,
+              ownerHandle: wardrobeOwner,
+              scope: wardrobeScope, equipped, onEquip: look => setWorn({scope: wardrobeScope, look})
+            } : undefined}
             editable={viewingOwnProfile}
             signingAvailable={identity?.localAuthority === "verified"}
             onAuthenticateIdentitySeal={activateIdentitySeal}

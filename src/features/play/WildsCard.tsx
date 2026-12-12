@@ -5,7 +5,8 @@ import { creatureForm } from "./creature-catalog";
 import { inheritedCreatureColor } from "./wilds-inherited-color";
 import { wildsCardMilestones } from "./wilds-card-milestones";
 import styles from "./WildsCardMilestones.module.css";
-import { wildsCardFoil } from "./wilds-card-foil";
+import { cardOrigin, oddsLabel } from "./wilds-rarity";
+import { cardStock, cardSurface, wildsCardFoil } from "./wilds-card-foil";
 import { projectWildsCardFinish } from "./wilds-collectible-art";
 import { wildsCardArtwork } from "./wilds-card-artwork";
 import { currentCreatureHistoryProjection, currentRevision } from "./living-card-proof";
@@ -28,7 +29,7 @@ export const WildsCard = memo(function WildsCard({ asset, previousPortrait, repl
   const level = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset).level : 1;
   const fusionBorn = isLivingCardAsset(asset) && asset.manifest.birth.kind === "fusion";
   const livedAppearance = useMemo(() => projectWildsCardFinish(asset), [asset]);
-  const foil = useMemo(() => form ? wildsCardFoil(asset.proof.digest, form.foil, livedAppearance.events) : "",
+  const foil = useMemo(() => form ? wildsCardFoil(asset.proof.digest, form, livedAppearance.events, "front") : "",
     [asset.proof.digest, form, livedAppearance.events]);
   const showMilestones = interactive && !death;
   const visibleRevision = useRef<{ id: string; digest: string } | null>(null);
@@ -82,21 +83,28 @@ export const WildsCard = memo(function WildsCard({ asset, previousPortrait, repl
     };
   }, [asset.id, interactive, speaking]);
   if (!form) return null;
+  const stock = cardStock(form);
+  const origin = cardOrigin(asset);
+  const odds = oddsLabel(form.rarity);
+  const reactive = interactive && form.foil !== "standard";
   return (
     <article
       aria-label={`${asset.manifest.name}, Level ${level}, Stage ${form.stage}, ${form.rarity} Wilds card`}
       className={`wilds-collectible-card foil-${form.foil} ${styles.surface}${compact ? " compact" : ""}${death ? " is-dead" : ""}`}
+      data-finish={stock.key}
+      data-holo={stock.holographic}
       data-conscious={interactive ? "true" : "false"}
       data-care-memory={livedAppearance.care}
       data-lived={livedAppearance.events > 0 ? "true" : "false"}
       data-speaking={speaking ? "true" : "false"}
       ref={card}
-      onPointerMove={interactive ? light : undefined}
-      onPointerDown={interactive ? light : undefined}
-      onPointerLeave={interactive ? rest : undefined}
-      onPointerCancel={interactive ? rest : undefined}
-      onPointerUp={interactive ? rest : undefined}
+      onPointerMove={reactive ? light : undefined}
+      onPointerDown={reactive ? light : undefined}
+      onPointerLeave={reactive ? rest : undefined}
+      onPointerCancel={reactive ? rest : undefined}
+      onPointerUp={reactive ? rest : undefined}
       style={{
+        ...cardSurface(stock),
         "--card-primary": inheritedCreatureColor(variant.palette.primary),
         "--card-accent": inheritedCreatureColor(variant.palette.accent),
         "--card-glow": inheritedCreatureColor(variant.palette.glow),
@@ -120,7 +128,11 @@ export const WildsCard = memo(function WildsCard({ asset, previousPortrait, repl
         <div aria-label={`${asset.manifest.name} is alive on the card face${speaking ? " and speaking" : ""}`} className="wilds-card-art heartbound-card-art" dangerouslySetInnerHTML={{ __html: creatureSvg }} />
       )}
       {death ? <div className="wilds-card-death-mark"><span>Memorial</span><strong>Deceased</strong></div> : null}
-      <div className="wilds-card-rarity"><span>{form.rarity}</span><b>{form.foil}</b></div>
+      <div className="wilds-card-rarity">
+        <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d={stock.crest}/></svg>{form.rarity}</span>
+        <small title="Current odds for this tier per eligible find or evolution opportunity">{odds}</small>
+        <b>{origin} · {form.foil === "eternal" ? "Holo" : form.foil}</b>
+      </div>
       {!compact ? <p className="wilds-card-front-story" title={story.full}>{story.excerpt}</p> : null}
       <dl className="wilds-card-stats">
         {stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}

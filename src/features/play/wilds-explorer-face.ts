@@ -97,7 +97,7 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
   return builder.finish();
 }
 
-export function createWildsExplorerTorso(anatomy:WildsExplorerAnatomy, scaleX = 1, scaleZ = .76, slim = false) {
+export function createWildsExplorerTorso(anatomy:WildsExplorerAnatomy, scaleX = 1, scaleZ = .76, slim = false, edition?:string, rank=0) {
   const waist = wildsExplorerWaist(slim);
   // Fit width and depth independently. The chest turns toward the neck
   // before the shoulders, so light rolls over the clavicles without a shelf.
@@ -144,6 +144,24 @@ export function createWildsExplorerTorso(anatomy:WildsExplorerAnatomy, scaleX = 
     const back = THREE.MathUtils.lerp(.97, .88, THREE.MathUtils.smoothstep(y, -.16, .12));
     const fabric = .003 * Math.cos(6 * Math.atan2(x,z) + y*7) * Math.exp(-(((y+.09)/.084)**2));
     vertices.setXYZ(i, x, y - neckline, z / radius * (depth + fabric) * (z < 0 ? 1 : back));
+  }
+  // Weave the edition into the existing vertices, including a darker collar
+  // and hem. Duplicate the first column at the side seam. No extra draw pass.
+  if (edition) {
+    const colors = new Float32Array(vertices.count * 3);
+    for (let i = 0; i < vertices.count; i++) {
+      const row = i % rows.length, column = Math.floor(i / rows.length) % 24;
+      const bit = (column * rows.length + row) % 256;
+      const thread = (parseInt(edition[Math.floor(bit/4)],16) >> (bit%4)) & 1;
+      const band = row < 4 || row > 16 ? .45 : row === 4 || row === 16 ? 1.25 : 1;
+      const light = band * (thread ? 1.09 : .86);
+      const piping = row === 4 || row === 16 || (rank >= 3 && row === 14 && column%2===0);
+      const accent = rank && (piping || (rank===4 && thread && row%3===0)) ? rank*.24 : 0;
+      colors[i*3] = light + accent * (rank===2 ? 2 : .8);
+      colors[i*3+1] = light + accent;
+      colors[i*3+2] = light + accent * (rank===2 ? .1 : 1.7);
+    }
+    torso.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   }
   torso.computeVertexNormals();
   return torso;

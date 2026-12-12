@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseWildzDepositAmount, prepareWildzWalletCardFunding } from "../src/lib/receiz/wildz-wallet-card-funding";
+import { isWildzDepositSession, parseWildzDepositAmount, prepareWildzWalletCardFunding } from "../src/lib/receiz/wildz-wallet-card-funding";
 
 const reference = "123e4567-e89b-42d3-a456-426614174000";
 const ownerHandle = "explorer.receiz.id";
@@ -48,4 +48,11 @@ test("a card redirect or paid session without account settlement cannot credit t
   await assert.rejects(prepareWildzWalletCardFunding(request, dependencies({ ...settled, settlement: { ...settled.settlement, userId: "another-user" } })), /another account/);
   await assert.rejects(prepareWildzWalletCardFunding(request, dependencies({ ...settled, session: { ...session, referenceId: "other" } })), /different deposit session/);
   await assert.rejects(prepareWildzWalletCardFunding({ ...request, ownerHandle: "different.receiz.id" }, dependencies(settled)), /another Wallet/);
+});
+
+test("a hosted deposit URL for a different session cannot be opened or resumed", () => {
+  const saved = { reference, cents, sessionId, checkoutUrl };
+  assert.equal(isWildzDepositSession({ ...saved, checkoutUrl: checkoutUrl + "#stripe" }), true);
+  assert.equal(isWildzDepositSession({ ...saved, sessionId: "cs_test_funding_456" }), false);
+  assert.equal(isWildzDepositSession({ ...saved, checkoutUrl: checkoutUrl.replace("123","%34%35%36") }), false);
 });

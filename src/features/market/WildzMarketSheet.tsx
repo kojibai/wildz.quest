@@ -2,6 +2,8 @@
 
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import Image from 'next/image';
+import {sellableBatch,sellPage,sellPageSize} from './wildz-market-stock';
+import {canonicalPortableCardJson} from '../play/portable-card';
 import {ArrowLeft,ArrowRight,Clock3,Compass,Leaf,Package,Tag,UserRound,ScanLine} from 'lucide-react';
 import type {WildzMarketPurchasePhaseV128,WildzMarketPurchaseReviewV128,WildzMarketResultV128,WildzMarketServiceV128,WildzMarketSnapshotV128} from './wildz-market-service-v128';
 import {createWildzMarketUiActionRuntime,parseWildzMarketUsdInput,readWildzMarketListingUiAttempt,retainWildzMarketListingUiAttempt,releaseWildzMarketListingUiAttempt,type WildzMarketUiActionState,type WildzMarketListingUiAttempt} from './wildz-market-presentation';
@@ -81,17 +83,27 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
  const snapshot=view.service===service?view.snapshot:service?.snapshot()??empty;
  const unavailable=!connected||!service,busy=Boolean(ui.busy);
  const [selection,setSelection]=useState<{service:WildzMarketServiceV128;id:string}|null>(null);
- const [price,setPrice]=useState<{service:WildzMarketServiceV128;value:string}|null>(null);
+ const [price,setPrice]=useState<{service:WildzMarketServiceV128;value:string;asset:string}|null>(null);
+ const [search,setSearch]=useState('');
+ const [page,setPage]=useState(0);
+ const [quantity,setQuantity]=useState('1');
+ const changeStock=(query:string,index:number,id?:string)=>{
+  setSearch(query);setPage(index);setPrice(null);setQuantity('1');
+  setSelection(service&&id?{service,id}:null);
+ };
  const [listingAttempt,setListingAttempt]=useState<(WildzMarketListingUiAttempt&{service:WildzMarketServiceV128})|null>(()=>{const held=service?readWildzMarketListingUiAttempt(service):null;return service&&held?{service,...held}:null;});
  const [review,setReview]=useState<{service:WildzMarketServiceV128;value:WildzMarketPurchaseReviewV128}|null>(null);
- const selected=snapshot.sellables.find(item=>item.id===(selection?.service===service?selection.id:null))??snapshot.sellables.find(item=>!item.disabledReason)??snapshot.sellables[0];
- const priceText=price?.service===service?price.value:'',parsedCents=parseWildzMarketUsdInput(priceText);
+ const stock=useMemo(()=>sellPage(tab==='sell'?snapshot.sellables:[],search,page),[snapshot.sellables,tab,search,page]);
+ const choice=stock.rows.find(item=>item.id===(selection?.service===service?selection.id:null))??stock.rows.find(item=>!item.disabledReason)??stock.rows[0];
+ const selected=choice?sellableBatch(choice,Number(quantity)):null;
+ const assetKey=selected?canonicalPortableCardJson(selected.asset):'';
+ const priceText=price?.service===service&&price.asset===assetKey?price.value:'',parsedCents=parseWildzMarketUsdInput(priceText);
  const cents=parsedCents&&BigInt(parsedCents)<=1_000_000_000n?parsedCents:null;
  const savedListing=snapshot.pendingListings?.[0];
  const savedAttempt=savedListing?{request:{asset:savedListing.asset,priceUsdCents:savedListing.priceUsdCents,attemptId:savedListing.attemptId},title:savedListing.title,summary:savedListing.summary}:null;
  const held=service?(listingAttempt?.service===service?listingAttempt:readWildzMarketListingUiAttempt(service)??savedAttempt):null;
- const active=snapshot.listings.filter(item=>item.status==='active');
- const own=snapshot.listings.filter(item=>item.sellerHandle===service?.binding.ownerHandle&&(item.status==='active'||item.status==='reserved'||item.canCancel));
+ const active=useMemo(()=>snapshot.listings.filter(item=>item.status==='active'),[snapshot.listings]);
+ const own=useMemo(()=>snapshot.listings.filter(item=>item.sellerHandle===service?.binding.ownerHandle&&(item.status==='active'||item.status==='reserved'||item.canCancel)),[snapshot.listings,service]);
  const purchases=[...snapshot.purchases];
  if(review?.service===service&&!purchases.some(item=>item.purchaseId===review.value.purchaseId))purchases.unshift(review.value);
  const offers=snapshot.offers??[];
@@ -164,16 +176,16 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
   }).then(result=>{
    if(live.current.service!==service||!result)return;
    showResult(result);
-   if(result.status==='listed'||result.status==='failed'){if(attemptId)releaseWildzMarketListingUiAttempt(service,attemptId);setListingAttempt(null);if(result.status==='listed')setTab('activity');}
+   if(result.status==='listed'||result.status==='failed'){if(attemptId)releaseWildzMarketListingUiAttempt(service,attemptId);setListingAttempt(null);if(result.status==='listed'){changeStock('',0);setTab('activity');}}
   });
  };
 
  return <div className={`wildz-market-sheet ${styles.sheet}`} aria-label="Player market" onKeyDown={event=>{if(event.key==='Escape'&&(detailed||detailedCard)){event.stopPropagation();setDetail(null);}}}>
   <div className={styles.marketScroll} ref={scroll} data-market-scroll tabIndex={-1}>
-   <div className={styles.backdrop} aria-hidden="true"><Image src="/images/market/forest-header.webp" alt="" fill sizes="100vw" priority/></div>
+   <div className={styles.backdrop} data-tab={tab} aria-hidden="true"><Image src="/images/market/forest-header.webp" alt="" fill sizes="100vw" priority/></div>
    <div className={styles.content}>
     <header className={styles.header}><button type="button" className={styles.backLink} onClick={()=>{if(onClose)onClose();else changeTab('browse');}}><ArrowLeft size={22}/>Back to world</button><div className={styles.brand}><Image src="/brand/wildz-wordmark.svg" alt="Wildz" width={320} height={64} style={{height:"auto"}}/><span>/</span><span>Market</span></div><button type="button" className={styles.account} aria-label="View your market activity" onClick={()=>changeTab('activity')}><UserRound size={23}/></button></header>
-    {!detailed&&!detailedCard?<div className={styles.hero}><h2>{tab==='browse'?<>Find your legend.</>:tab==='sell'?<>Make room for<br/>new adventures.</>:<>Every trade.<br/>All in one place.</>}</h2><p>{tab==='browse'?'Creatures and resources. Yours to explore.':tab==='sell'?'Your creatures and resources. A new player’s next discovery.':'Your purchases, sales, offers and ownership history.'}</p></div>:null}
+    {!detailed&&!detailedCard&&tab!=='sell'?<div className={styles.hero}><h2>{tab==='browse'?<>Find your legend.</>:<>Every trade.<br/>All in one place.</>}</h2><p>{tab==='browse'?'Creatures and resources. Yours to explore.':'Your purchases, sales, offers and ownership history.'}</p></div>:null}
     {tab!=='browse'&&identityControl?<MarketIdentityControl {...identityControl}/>:null}
     {unavailable?<p className={styles.status} role="status">Connect your Receiz ID to browse and trade.</p>:null}
     {!unavailable&&(ui.message||snapshot.status==='unavailable'&&snapshot.message)?<p className={styles.status} role="status" data-error={ui.error||undefined}>{ui.message||snapshot.message}</p>:null}
@@ -189,14 +201,28 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
   {tab==='sell'?<section aria-label="Sell an asset" className={styles.stack}>
    <div className={styles.sectionHeading}><h3>Choose what to list</h3><span>From your wallet</span></div>
    {snapshot.sellables.length||held?<div className={styles.sellLayout}><div className={styles.sellForm}>
-    <label className={styles.field}>Asset<select value={held?held.request.attemptId:selected?.id??''} disabled={unavailable||busy||Boolean(held)} onChange={event=>{if(service)setSelection({service,id:event.target.value});}}>{held?<option value={held.request.attemptId}>{held.title}</option>:snapshot.sellables.map(item=><option key={item.id} value={item.id} disabled={Boolean(item.disabledReason)}>{item.title}{item.disabledReason?` · ${item.disabledReason}`:''}</option>)}</select></label>
-    <div className={`wildz-market-consequence ${styles.selection}`}><span className={styles.icon} aria-hidden="true"><AssetIcon kind={held?.request.asset.kind??selected?.kind??'package'}/></span><div><strong>{held?.title??selected?.title}</strong><p>{held?.summary??selected?.summary}</p></div></div>
-    <label className={styles.field}>Price in USD<div className={styles.priceInput}><span aria-hidden="true">$</span><input aria-label="Price in USD" inputMode="decimal" autoComplete="off" placeholder="0.00" value={held?formatWildsUsdCents(held.request.priceUsdCents).replace(/[$,]/g,''):priceText} disabled={unavailable||busy||Boolean(held)} onChange={event=>{if(service)setPrice({service,value:event.target.value});}}/></div></label>
+    {!held&&(snapshot.sellables.length>sellPageSize||search)?<>
+     <label className={styles.field}>Search inventory<div className={styles.priceInput}><input type="search" placeholder="Name, type or ID" value={search} disabled={busy} onChange={e=>changeStock(e.target.value,0)}/></div></label>
+     {stock.total>sellPageSize?<div className={styles.stockNav}>
+      <button type="button" aria-label="Previous assets" disabled={busy||!stock.start} onClick={()=>changeStock(search,stock.start/sellPageSize-1)}><ArrowLeft size={17}/></button>
+      <span aria-live="polite">{stock.start+1}–{stock.start+stock.rows.length} of {stock.total.toLocaleString("en-US")}</span>
+      <button type="button" aria-label="Next assets" disabled={busy||stock.start+stock.rows.length>=stock.total} onClick={()=>changeStock(search,stock.start/sellPageSize+1)}><ArrowRight size={17}/></button>
+     </div>:null}
+    </>:null}
+    <label className={styles.field}>Asset<select value={held?held.request.attemptId:choice?.id??''} disabled={unavailable||busy||Boolean(held)||!choice} onChange={event=>changeStock(search,page,event.target.value)}>{held?<option value={held.request.attemptId}>{held.title}</option>:stock.rows.length?stock.rows.map(item=><option key={item.id} value={item.id} disabled={Boolean(item.disabledReason)}>{item.title}{item.disabledReason?` · ${item.disabledReason}`:''}</option>):<option value="">Try another search</option>}</select></label>
+    {!held&&choice?.maxQuantity&&choice.maxQuantity>1?<label className={styles.field}>Quantity · up to {choice.maxQuantity} per listing
+      <div className={styles.priceInput}><input type="number" aria-label="Listing quantity" value={quantity} min={1} max={choice.maxQuantity} inputMode="numeric" disabled={unavailable||busy}
+        onChange={e=>{setQuantity(e.target.value);setPrice(null);}}/>
+        <button type="button" disabled={unavailable||busy} onClick={()=>{setQuantity(String(choice.maxQuantity));setPrice(null);}}>Max</button>
+      </div>
+    </label>:null}
+    <div className={`wildz-market-consequence ${styles.selection}`}><span className={styles.icon} aria-hidden="true"><AssetIcon kind={held?.request.asset.kind??selected?.kind??'package'}/></span><div><strong>{held?.title??selected?.title??(choice?'Choose a valid quantity':'No matching assets')}</strong><p>{held?.summary??selected?.summary}</p></div></div>
+    <label className={styles.field}>Price in USD<div className={styles.priceInput}><span aria-hidden="true">$</span><input aria-label="Price in USD" inputMode="decimal" autoComplete="off" placeholder="0.00" value={held?formatWildsUsdCents(held.request.priceUsdCents).replace(/[$,]/g,''):priceText} disabled={unavailable||busy||Boolean(held)||!selected||!!selected.disabledReason} onChange={event=>{if(service)setPrice({service,value:event.target.value,asset:assetKey});}}/></div></label>
     {!held&&parsedCents&&!cents?<p className={styles.note}>Maximum listing price is $10,000,000.00.</p>:null}
-    <p className={styles.note}>This selection is listed together. You approve the named buyer and exact payment before the sale proceeds.</p>
+    <p className={styles.note}>One price for the full selection. You approve the buyer and exact payment before selling.</p>
     {held?<p className={styles.note}>The listing response is pending. Check this same listing to continue.</p>:null}
     <button type="button" className={styles.primary} disabled={unavailable||busy||!held&&(!cents||!selected||Boolean(selected.disabledReason))} onClick={list}>{busy&&ui.busy!=='Read market'?'Checking…':held?'Check listing':`List${cents?` for ${formatWildsUsdCents(cents)}`:' asset'}`}</button>
-   </div><aside className={styles.sellPreview} aria-label="Listing preview"><MarketArtwork kind={held?.request.asset.kind??selected?.kind??'package'} large/><div><small>Listing preview · collection artwork</small><h3>{held?.title??selected?.title}</h3><p>{handle(service?.binding.ownerHandle??'')}</p><strong>{held?formatWildsUsdCents(held.request.priceUsdCents):cents?formatWildsUsdCents(cents):'Set your price'}</strong></div></aside></div>:<div className={styles.empty}><Package size={32}/><h3>Ready for your next listing</h3><p>Available creatures and resource packages appear here after your wallet is ready.</p></div>}
+   </div><aside className={styles.sellPreview} aria-label="Listing preview"><MarketArtwork kind={held?.request.asset.kind??selected?.kind??'package'} large/><div><small>Listing preview · collection artwork</small><h3>{held?.title??selected?.title??(choice?'Choose a valid quantity':'No matching assets')}</h3><p>{handle(service?.binding.ownerHandle??'')}</p><strong>{held?formatWildsUsdCents(held.request.priceUsdCents):cents?formatWildsUsdCents(cents):'Set your price'}</strong></div></aside></div>:<div className={styles.empty}><Package size={32}/><h3>Ready for your next listing</h3><p>Available creatures and resource packages appear here after your wallet is ready.</p></div>}
   </section>:null}
   {tab==='activity'?<section aria-label="Market activity" className={styles.stack}>
    <nav className={styles.activityFilters} aria-label="Activity filters">{(['all','purchases','sales','listings','offers','history'] as const).map(scope=><button type="button" key={scope} aria-pressed={activityScope===scope} onClick={()=>setActivityScope(scope)}>{scope==='all'?'All activity':scope==='purchases'?'Purchases':scope==='sales'?'Sales':scope==='offers'?'Offers':scope==='history'?'History':'Listings'}</button>)}</nav>

@@ -93,3 +93,9 @@ test("ten thousand trade choices stay searchable beyond the mounted page", () =>
   const choices = projectWildsWalletTradeSelections({cards:inventory});
   assert.deepEqual(filterWildsWalletTradeChoices(choices,{query:"Companion 9999"}), [choices.at(-1)]);
 });
+
+test("server render leaves browser-held trade recovery to the original device", () => {
+  const markup = renderToStaticMarkup(<WildsWalletTrade publicUsername="alice" cards={cards} />);
+  assert.match(markup, /aria-busy="true"/);
+  assert.doesNotMatch(markup, /Build a trade|Review package|Send trade offer/);
+});

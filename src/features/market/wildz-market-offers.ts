@@ -53,9 +53,8 @@ export function projectWildzMarketOffers(conversations:readonly WildsConversatio
  const results=new Map<string,WildzMarketOfferView>();
  const replies:WildzMarketOfferMessage[]=[],conflicts=new Set<string>();
  for(const conversation of conversations){
-  const messages=[...conversation.messages].sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+  const messages=conversation.messages.filter(message=>!message.deletedAt&&!message.editedAt&&message.context&&(message.context.kind==="market-offer"||message.context.kind==="market-offer-response")).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
   for(const message of messages){
-   if(message.deletedAt||message.editedAt||!message.context||!['market-offer','market-offer-response'].includes(message.context.kind))continue;
    try{
     const admitted=admitWildzMarketOfferMessage(message.context,message.senderHandle,message.recipientHandle),offer=admitted.offer;
     if(![offer.buyerHandle,offer.ownerHandle].includes(handle)||message.clientMessageId!==wildzMarketOfferMessageId(admitted)
@@ -77,8 +76,11 @@ export function projectWildzMarketOffers(conversations:readonly WildsConversatio
   else results.set(reply.offer.offerId,{...prior,status:reply.outcome,...(reply.outcome==='accepted'?{listingId:reply.listingId}:{})});
  }
  for(const id of conflicts)results.delete(id);
+ if(!results.size)return [];
+ const owners=new Map<string,WildzMarketOwnedCard>();
+ for(const card of cards)if(!owners.has(card.assetId))owners.set(card.assetId,card);
  return [...results.values()].map(item=>{
-  const card=cards.find(card=>card.assetId===item.offer.assetId);
+  const card=owners.get(item.offer.assetId);
   // A missing retrieval row cannot establish a transfer or expire a proposal.
   // Acceptance independently refreshes and checks the exact current card.
   return item.status==='pending'&&card&&!sameWildzMarketOfferOwner(card,item.offer)?{...item,status:'stale' as const}:item;

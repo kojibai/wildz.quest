@@ -6,6 +6,7 @@ import styles from "./WildsInventory.module.css";
 import {growthMoment} from "./wilds-growth-moment";
 import momentStyles from "./WildsCardMilestones.module.css";
 import {creatureJourney} from "./creature-journey";
+import {oddsLabel} from "./wilds-rarity";
 import {creatureForm} from "./creature-catalog";
 import { growthReadiness } from "./growth-engine";
 import { currentCreatureHistoryProjection, currentRevision } from "./living-card-proof";
@@ -106,10 +107,10 @@ export function WildsGrowthPanel({
       {!retired && (onLead ? <button className="button button-primary" type="button" onClick={onLead}>Travel with {name}</button>
         : recovering ? (!resting && <button className="button button-primary" type="button" onClick={onRest}>Rest with {name}</button>) : train)}
       {next && !retired && <div className="wilds-growth-next">
-        <span>Next form · Stage {next.stage}</span><strong>{next.name}</strong>
+        <span>Stage {next.stage} · {next.rarity} · {oddsLabel(next.rarity)}</span><strong>{next.name}</strong>
         <p>Level {level} / {next.evolution.level} · Bond {bond} / {next.evolution.bond}</p>
         {onEvolve ? <button type="button" className="button button-primary" onClick={onEvolve}>Evolve into {next.name}</button>
-          : <p>Train together for 40 XP. Travel milestones and training strengthen your bond.</p>}
+          : <p>Train together for 40 XP. Once level and bond are ready, each new growth milestone gives one chance. An unlocked evolution stays ready.</p>}
       </div>}
       <div className="wilds-growth-paths">
         {(Object.entries(paths) as Array<[GrowthPath, number]>).map(([path, value]) => (

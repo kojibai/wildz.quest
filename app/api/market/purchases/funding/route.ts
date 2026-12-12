@@ -1,3 +1,4 @@
+import {readBoundedRequestText} from "@/lib/http/read-bounded-body";
 import {NextRequest,NextResponse} from 'next/server';
 import {receizKaiNow} from '@receiz/sdk';
 import {createReceizCommerceAdapter} from '@/lib/receiz/adapter';
@@ -14,7 +15,7 @@ export async function POST(request:NextRequest){
   const origin=canonicalWildzAppOrigin(request.nextUrl.origin);
   if(request.headers.get('origin')!==origin)throw Error('The card checkout must start from Wildz.');
   const authority=await resolveWildzMarketFundingAuthority(request);
-  const text=await request.text();if(text.length>4096)throw Error('The saved purchase checkout request is too large.');
+  const text=await readBoundedRequestText(request,4096);
   const adapter=createReceizCommerceAdapter({accessToken:authority.accessToken});
   // A display destination never changes the saved purchase or funding
   // authority. Restrict it to the two same-origin Market entry surfaces.

@@ -8,6 +8,11 @@ import { compactProofFingerprint, projectLivingCardDossier } from "./living-card
 import { cardDeathRecord } from "./card-death-record";
 import type { AdventureCardCondition } from "./adventure/card-condition";
 import { wildsCardMilestones } from "./wilds-card-milestones";
+import { WildsRarityGuide } from "./WildsRarityGuide";
+import { cardOrigin, oddsLabel } from "./wilds-rarity";
+import { cardStock, cardSurface, wildsCardFoil } from "./wilds-card-foil";
+import { projectWildsCardFinish } from "./wilds-collectible-art";
+import { creatureForm } from "./creature-catalog";
 import styles from "./WildsCardMilestones.module.css";
 import type { PortableCardAsset } from "./portable-card";
 
@@ -25,19 +30,33 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
   const [pngProof, setPngProof] = useState<PortableCardPngProof | null>(null);
   const [generatingPngProof, setGeneratingPngProof] = useState(false);
 
+  const form = creatureForm(asset.manifest.formId);
+  const foil = useMemo(() => form ? wildsCardFoil(asset.proof.digest, form, projectWildsCardFinish(asset).events, "back") : "", [asset,form]);
+  if (!form) return null;
+  const stock = cardStock(form);
+  const turn = parseInt(asset.proof.digest.slice(7,11),16) % 90;
   return (
-    <article aria-label="Living card back" className="wilds-card-back">
+    <article aria-label="Living card back" className="wilds-card-back" data-finish={stock.key}
+      data-holo={stock.holographic} style={cardSurface(stock) as React.CSSProperties}>
+      <div className="wilds-card-foil" aria-hidden="true" dangerouslySetInnerHTML={{__html:foil}}/>
       <div className="wilds-card-back-scroll">
         <header>
-          <div><span>Living companion dossier</span><strong>{asset.manifest.name}</strong></div>
-          <b>Level {dossier.gameplay.level} · {asset.manifest.rarity} · Stage {asset.manifest.stage}</b>
+          <svg className="wilds-card-crest" aria-hidden="true" viewBox="0 0 48 48">
+            <circle cx="24" cy="24" r="22" strokeDasharray="1 3.32" transform={`rotate(${turn} 24 24)`}/>
+            <circle cx="24" cy="24" r="18.5" opacity=".6"/>
+            <path transform="translate(12 12)" d={stock.crest}/>
+          </svg>
+          <div><span>{form.rarity} · {form.foil === "eternal" ? "Celestial foil" : form.foil}</span><strong>{asset.manifest.name}</strong>
+            <small>{cardOrigin(asset)} · Level {dossier.gameplay.level} · Stage {asset.manifest.stage}</small></div>
+          <b>Tier odds<br/>{oddsLabel(form.rarity)}</b>
         </header>
 
-        <section className="wilds-card-back-story">
-          <span>Character story</span>
+        <section className="wilds-card-back-story" aria-label="Character story">
+          <span>Living companion dossier</span>
           <p>{dossier.story}</p>
         </section>
 
+        <WildsRarityGuide />
         {death ? <section className="wilds-card-back-death" aria-label="Permanent death record">
           <span>Permanent life event</span>
           <h2>Death recorded</h2>

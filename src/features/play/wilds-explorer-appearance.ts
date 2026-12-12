@@ -21,6 +21,13 @@ const MATERIAL_ROUGHNESS: Record<WildzCharacterGenesis["traits"]["material"], nu
 };
 
 export type WildsExplorerAppearance = {
+  boots?: string;
+  trim?: string;
+  cutSeed?: string;
+  hairRank?: number;
+  bootRank?: number;
+  outfitRank?: number;
+  trimRank?: number;
   skin: string;
   hair: string;
   hairProfile: string;

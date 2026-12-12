@@ -26,3 +26,25 @@ test('a changed identity or refused same-device authorization cannot create card
  const f=fixture();f.switch();await assert.rejects(f.open().ensure(purchase,true),/identity/);assert.equal(f.counts().creates,0);
  const denied=fixture();denied.deny();assert.equal((await denied.open().ensure(purchase,true)).status,'pending');assert.equal(denied.counts().creates,0);
 });
+
+test('separate tab queues cannot both create checkout from one observed state',async()=>{
+ const {marketFundingStore}=await import('../src/features/market/wildz-market-funding-browser-v128');
+ const {createMemoryWildzContinuityDatabase}=await import('./support/memory-wildz-continuity-database');
+ const db=createMemoryWildzContinuityDatabase();
+ const binding={keyId:"k",ownerHandle:quote.ownerHandle};
+ let authorizeCount=0,dispatchCount=0,release!:()=>void;
+ const rendezvous=new Promise<void>(resolve=>{release=resolve;});
+ const tab=()=>createWildzMarketFundingPortV128({...binding,currentIdentity:()=>binding,
+  store:{...marketFundingStore(db),withLock:async(_key,action)=>action()},
+  authorize:async()=>{if(++authorizeCount===2)release();await rendezvous;return true;},
+  request:async request=>{
+   if(request.action==="create")dispatchCount++;
+   return {status:"checkout",sessionId:"cs_test_12345678",checkoutUrl:"https://checkout.stripe.com/c/pay/cs_test_12345678",topupUsdCents:"125",message:"checkout"};
+  }});
+ const results=await Promise.allSettled([tab().ensure(purchase,true),tab().ensure(purchase,true)]);
+ assert.equal(dispatchCount,1);
+ assert.equal(results.filter(r=>r.status==="rejected").length,1);
+ assert.equal((await tab().ensure(purchase,false)).status,"pending");
+ assert.equal((await tab().ensure(purchase,true)).status,"checkout");
+ assert.equal(dispatchCount,1);
+});

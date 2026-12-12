@@ -1,4 +1,6 @@
 "use client";
+
+import type { Look } from "../wardrobe/styles";
 import { flushSync } from "react-dom";
 import { wildsFoodConsumptionRoute } from './wilds-native-inventory-display';
 import {useWildsWalletResourceRowsHydration} from "./wallet/useWildsWalletResourceRowsHydration";
@@ -227,6 +229,7 @@ import { createWildsDreamTrial, type WildsDreamTrial } from "./wilds-dream-trial
 import { useWildsWalletStagedTrade } from "./wallet/useWildsWalletStagedTrade";
 import type { WildzMarketServiceV128 } from "../market/wildz-market-service-v128";
 import { createLazyWildzMarketServiceV128 } from "../market/wildz-lazy-market-service-v128";
+import { resolveHeldSelection } from "../market/wildz-market-stock";
 import { projectWildzMarketHeldSelectionsV128 } from "../market/wildz-market-held-selections-v128";
 import { createWildsWalletAssetPortV128 } from "./wallet/wilds-wallet-asset-port-v128";
 import { createWildsWalletResourceProjectionStoreV128 } from "./wallet/wilds-wallet-resource-projection-store-v128";
@@ -405,6 +408,7 @@ export function PlayCampaign({
   onComplete,
   ownerReceizId,
   character,
+  look,
   playerDisplayName = "Wildz Explorer",
   onListAsset,
   onMarketServiceChange,
@@ -445,6 +449,7 @@ export function PlayCampaign({
   onComplete?: (beans: number) => void;
   ownerReceizId: string;
   character: WildzCharacterGenesis;
+  look?: Look;
   playerDisplayName?: string;
   onListAsset?: (asset: PortableCardAsset, priceCents: number) => Promise<PortableCardAsset | null>;
   onMarketServiceChange?: (service: WildzMarketServiceV128 | null) => void;
@@ -1513,8 +1518,8 @@ export function PlayCampaign({
         import("../market/wildz-market-service-v128"), import("../../lib/receiz/wildz-market-source-browser-v128"), import("../../lib/receiz/wildz-market-public-read-v128"), import("../../lib/receiz/wildz-market-publication-browser-v128"), import("../market/wildz-market-funding-browser-v128"), import("../market/wildz-market-community-service"), import("../market/wildz-market-card-preparation"), import("../market/wildz-market-value-browser-v129")
       ]);
       currentIdentity();
-      const qualifySelection = (asset: WildsWalletAssetSendRequest["asset"], options?: {allowPrompt?: boolean}) => walletAssetPort.qualifyListing(asset,
-        marketReadSelectionsRef.current().find(selection => JSON.stringify(selection.asset) === JSON.stringify(asset))?.label, options);
+      const qualifySelection = (asset: WildsWalletAssetSendRequest["asset"], options?: {allowPrompt?: boolean; previousSummary?: string}) => walletAssetPort.qualifyListing(asset,
+        resolveHeldSelection(marketReadSelectionsRef.current(),asset,options?.previousSummary)?.label, options);
       const readSource = createWildzMarketPublicReadSourceV128();
       const base = createWildzMarketServiceV128({keyId, ownerHandle, currentIdentity,
         readSelections: () => marketReadSelectionsRef.current(), qualifySelection,
@@ -2602,9 +2607,14 @@ export function PlayCampaign({
     .filter(record => record.status !== "unpacked" && sameWildzPlayerCoordinate(record.ownerReceizId, ownerReceizId))
     .reduce((total, record) => total + record.package.members.reduce((units, member) => units + (member.kind === "resource" ? member.resourceLot.quantity : 1), 0), 0), [livingWorld.snapshot?.resourcePackages, ownerReceizId]);
   const walletResourceCards = useMemo(() => [...resourceExchange.cards, ...walletSourceProjection.cards.filter(card => card.ownerHandle === walletTradeOwnerHandle && card.kind !== "sent" && (card.kind !== "unpacked" || card.unpackable))], [resourceExchange.cards, walletSourceProjection.cards, walletTradeOwnerHandle]);
-  marketReadSelectionsRef.current = () => projectWildzMarketHeldSelectionsV128({cards: walletSourceLive.current.state.inventory,
-    canOperate: card => canOperateWildzCrewCard(card, walletSourceLive.current.ownerReceizId, walletSourceLive.current.crewCustody),
-    nourishment: walletVisibleNourishment, materialLots: availableMaterialLots, resourceLots: availableWalletResourceLots, resourceCards: walletResourceCards});
+  // Build display rows only on Market demand. Reuse them across status updates
+  // until any inventory or custody input changes. Qualification still opens the source.
+  marketReadSelectionsRef.current = useMemo(() => {
+    let rows: readonly WildsWalletAssetSendSelection[] | undefined;
+    return () => rows ??= projectWildzMarketHeldSelectionsV128({cards: state.inventory,
+      canOperate: card => canOperateWildzCrewCard(card, ownerReceizId, crewCustody),
+      nourishment: walletVisibleNourishment, materialLots: availableMaterialLots, resourceLots: availableWalletResourceLots, resourceCards: walletResourceCards});
+  }, [state.inventory, ownerReceizId, crewCustody, walletVisibleNourishment, availableMaterialLots, availableWalletResourceLots, walletResourceCards]);
   const walletSourcePackedUnits = useMemo(() => currentWalletSourceRows.filter(row => row.currentOwnerHandle === row.ownerHandle && row.kind !== "unpacked" && row.kind !== "sent").reduce((total, row) => total + row.memberRefs.reduce((units, member) => units + member.quantity, 0), 0), [currentWalletSourceRows]);
   const { stewardMaterials, atlasBuildBudget } = useMemo(() => {
     const counts = { hay: 0, timber: 0, stone: 0 };
@@ -4759,7 +4769,7 @@ export function PlayCampaign({
               presenceMotion={presenceMotion}
               contactSurfaceAt={embodiedSnapshot.surfaceAt}
               onPresenceSound={presentation.playContact}
-              character={character}
+              character={character} look={look}
               remotePlayers={multiplayer.remotePlayers}
               qualityProfile={qualityProfile}
               onFrameSample={reportFrameSample}
@@ -4862,7 +4872,7 @@ export function PlayCampaign({
                 identityKey={ownerReceizId}
                 remoteCrewMarkers={remoteCrewMarkers}
                 crewMapSource={crewMapSource}
-                character={character}
+                character={character} look={look}
                 interactionEnabled={worldInteractionEnabled}
                 modalOwned={exclusiveOwner !== "none"}
                 heading={playerHeading}

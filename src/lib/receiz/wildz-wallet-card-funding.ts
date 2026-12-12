@@ -28,7 +28,7 @@ export function isWildzDepositSession(value: unknown): value is CheckoutSession 
   if (!isWildzDepositBasis(value)) return false;
   const session = value as Partial<CheckoutSession>;
   if (!sessionIdValid(session.sessionId)) return false;
-  try { return validateWildzCardCheckoutUrlV128(session.checkoutUrl) === session.checkoutUrl; }
+  try { return validateWildzCardCheckoutUrlV128(session.checkoutUrl, session.sessionId) === session.checkoutUrl; }
   catch { return false; }
 }
 

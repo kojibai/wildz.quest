@@ -80,7 +80,9 @@ function isWater(surface: WildsTerrainSurface) {
   return surface === "shallow-water" || surface === "deep-water";
 }
 
-function fallbackLandCover(surface: WildsTerrainSurface): HotspotCover {
+export function projectedCover(habitatCover: HotspotCover, surface: WildsTerrainSurface): HotspotCover {
+  if (isWater(surface)) return "water";
+  if (habitatCover !== "water") return habitatCover;
   return surface === "rock" ? "rock" : surface === "grass" ? "flowers" : "grass";
 }
 
@@ -122,11 +124,7 @@ function buildRegionProjection(regionX: number, regionZ: number): readonly Hidde
   const hotspots = selected.map((candidate, slot) => {
     const form = selectWildsHabitatForm(candidate.surface, seededUnit(regionX, regionZ, candidate.index + 8_003), { climbing: candidate.mountainWorldY !== undefined });
     const habitatCover = coverForHabitat(form.habitat, form.positionSeed);
-    const cover = isWater(candidate.surface)
-      ? "water" as const
-      : habitatCover === "water"
-        ? fallbackLandCover(candidate.surface)
-        : habitatCover;
+    const cover = projectedCover(habitatCover, candidate.surface);
     const placement = projectWildsLayeredEncounter({
       regionX,
       regionZ,

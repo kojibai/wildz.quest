@@ -73,9 +73,14 @@ test("shared time lights up only this companion and a sibling cannot grant or bl
     assert.equal(creatureJourney(current)?.bond,i+1);
     assert.ok(wildsCardArtwork(current).includes("data-bond-lights"));
   }
+  const eligible = state.inventory[1]!;
+  assert.ok(isLivingCardAsset(eligible));
+  assert.equal(currentCreatureHistoryProjection(eligible).level,4);
+  const retry = applyWildsInput(state,{type:"evolve",assetId:eligible.id,evolvedAt:"2026-10-11T11:10:00.000Z"});
+  assert.equal(retry.inventory[1],eligible);
+  for (let i=9;i<20;i++) state=applyWildsInput(state,{type:"train",at:new Date(Date.UTC(2026,9,11,9,i*15)).toISOString()});
   const trained = state.inventory[1]!;
   assert.ok(isLivingCardAsset(trained));
-  assert.equal(currentCreatureHistoryProjection(trained).level,4);
   assert.equal(canonicalPortableCardJson(state.inventory[0]),previous);
   const at = "2026-10-11T14:00:00.000Z";
   const weaker = {...state, companionProgress:{mintcub:{level:1,xp:0,bond:0}}};

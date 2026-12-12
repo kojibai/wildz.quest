@@ -49,3 +49,12 @@ test('checkout cannot redirect to an arbitrary destination or change the current
  for(const url of ['https://evil.test/pay','javascript:alert(1)','https://checkout.stripe.com.evil.test','https://user@checkout.stripe.com/c/pay','http://checkout.stripe.com/c/pay'])assert.throws(()=>validateWildzCardCheckoutUrlV128(url));
  const f=fixture();await assert.rejects(prepareWildzMarketFundingV128({action:'create',purchaseId,quote},{...owner,profileHandle:'bob.receiz.id'},f.deps));assert.equal(f.count(),0);
 });
+
+test('a paid checkout awaiting its settlement stays pending even when another deposit covers the amount',async()=>{
+ const f=fixture("500000");
+ const sessionId="cs_test_12345678";
+ f.session({ok:true,session:{sessionId,state:"paid",isPaid:true,currency:"usd",amountUsdCents:"125",referenceId:wildzMarketFundingReferenceV128(owner.profileHandle,purchaseId,quote)},settlement:null});
+ const result=await prepareWildzMarketFundingV128({action:"check",purchaseId,quote,sessionId,topupUsdCents:"125"},owner,f.deps);
+ assert.equal(result.status,"pending");
+ assert.equal(f.count(),0);
+});

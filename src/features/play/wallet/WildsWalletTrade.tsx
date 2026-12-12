@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PortableCardAsset } from "../portable-card";
 import type { WildsNourishmentState } from "../wilds-nourishment";
 import type { WildsMaterialLotV1 } from "../wilds-steward-construction";
@@ -31,7 +31,19 @@ function describeTradeAsset(asset: WildsWalletAssetSendAsset) {
     asset.resourceLotIds.length ? `${asset.resourceLotIds.length} resource lot${asset.resourceLotIds.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
 }
 
-export function WildsWalletTrade({ publicUsername, cards = [], nourishment, materialLots = [], resourceLots = [], resourceCards = [], incomingTrades = [], incomingAgreements = [], incomingAssets = [], onAcceptIncomingAsset, nativeTradeResults = {}, onProposeTrade, onApproveTrade, onRecoverTrade, recoveryStore = wildsWalletBrowserTradeRecoveryStore }: {
+// A server render cannot see a browser-held review. Hydrate the same shell
+// first, then open the saved review exactly once. In-game mounts are already
+// client-side and read it synchronously without an effect or a network call.
+const subscribeToClient = () => () => {};
+export function WildsWalletTrade(props: React.ComponentProps<typeof TradePanel>) {
+  const client = useSyncExternalStore(subscribeToClient, () => true, () => false);
+  if (!client && props.publicUsername && (props.recoveryStore ?? wildsWalletBrowserTradeRecoveryStore) === wildsWalletBrowserTradeRecoveryStore) {
+    return <section className={styles.panel} aria-label="Trade" aria-busy="true">Opening trade…</section>;
+  }
+  return <TradePanel key={props.publicUsername} {...props} />;
+}
+
+function TradePanel({ publicUsername, cards, nourishment, materialLots, resourceLots, resourceCards, incomingTrades = [], incomingAgreements = [], incomingAssets = [], onAcceptIncomingAsset, nativeTradeResults = {}, onProposeTrade, onApproveTrade, onRecoverTrade, recoveryStore = wildsWalletBrowserTradeRecoveryStore }: {
   publicUsername: string | null;
   cards?: readonly PortableCardAsset[];
   nourishment?: WildsNourishmentState;
@@ -72,10 +84,10 @@ export function WildsWalletTrade({ publicUsername, cards = [], nourishment, mate
   const agreementDigest=useMemo(()=>agreement?wildsWalletTradeAgreementDigest(agreement):null,[agreement]);
   const nativeResult=agreementDigest?nativeTradeResults[agreementDigest]:undefined;
   useEffect(()=>{if(nativeResult)setExchange(nativeResult);},[nativeResult]);
-  const selections = useMemo(() => projectWildsWalletTradeSelections({ cards, nourishment, materialLots, resourceLots, resourceCards }), [cards, nourishment, materialLots, resourceLots, resourceCards]);
+  const editing = !agreement && !review;
+  const selections = useMemo(() => !editing ? [] : projectWildsWalletTradeSelections({ cards, nourishment, materialLots, resourceLots, resourceCards }), [editing, cards, nourishment, materialLots, resourceLots, resourceCards]);
   const wishlist = useMemo(() => projectWildsWalletTradeWishlist(selections.filter(item => item.category !== "creatures")), [selections]);
   const requestNote = createWildsWalletTradeRequestNote(wishlist, requestedAssets, note, requestedCreatureName);
-  const chosen = selections.filter(item => selected[item.id] !== undefined).map(selection => ({ selection, quantity: selected[selection.id]! }));
   const prepare = () => {
     try {
       if (!publicUsername) throw Error("Sign in with your Receiz ID to propose a trade.");
@@ -83,6 +95,13 @@ export function WildsWalletTrade({ publicUsername, cards = [], nourishment, mate
       const amount = phi.trim() ? parseWildsPhiInput(phi, { allowZero: true }) : "0";
       const requested = requestedPhi.trim() ? parseWildsPhiInput(requestedPhi, { allowZero: true }) : "0";
       if (amount === null || requested === null) throw Error("Enter an exact PHI amount with up to six decimal places.");
+      // Resolve exact units only when reviewing. Typing a recipient, amount
+      // or note never needs to scan the entire collection.
+      const chosen = selections.filter(item => selected[item.id] !== undefined).map(selection => ({ selection, quantity: selected[selection.id]! }));
+      if (chosen.length !== Object.keys(selected).length) {
+        setSelected(Object.fromEntries(chosen.map(({selection, quantity}) => [selection.id, quantity])));
+        throw Error("Your inventory changed. Check the remaining selections before reviewing this trade.");
+      }
       const draft = createWildsWalletTradeDraft({ attemptId: `wallet:trade:${crypto.randomUUID()}`, recipient, selfHandle: publicUsername,
         phiMicro: amount, requestedPhiMicro: requested, requestNote, selections: chosen });
       const saved: WildsWalletTradeReview = { schema: "wildz.wallet.trade-review.v1", owner: publicUsername, draft,

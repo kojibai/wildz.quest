@@ -1,5 +1,6 @@
 "use client";
 
+import { projectSellableStock } from "./wildz-market-stock";
 import { receizKaiNow } from "@receiz/sdk";
 import { canonicalPortableCardJson, sha256PortableBasis } from "../play/portable-card";
 import { parseWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
@@ -37,7 +38,7 @@ export type WildzMarketServiceInputV128=Readonly<{
  /** Optional public valuation proof publication after an explicit seller action.
   * Its outcome grants no payment/asset authority and cannot gate a purchase. */
  publishCardValue?(asset:WildsWalletAssetSendAsset,sourceDigest?:string):Promise<void>;
- qualifySelection(asset:WildsWalletAssetSendAsset,options?:{allowPrompt?:boolean}):Promise<WildzMarketSelectionV128>;
+ qualifySelection(asset:WildsWalletAssetSendAsset,options?:{allowPrompt?:boolean;previousSummary?:string}):Promise<WildzMarketSelectionV128>;
  readSelections:WildzMarketReadSelectionsV128;
  funding?:WildzMarketFundingPortV128;
  staged:Omit<WildsWalletStagedTradeAdapterInput,"keyId"|"ownerHandle"|"currentIdentity"|"phi"|"marketExecution">;
@@ -213,7 +214,7 @@ export function createWildzMarketControllerV128(input:WildzMarketServiceInputV12
    const checkpoint=savedPlan(plan),terms=termsFor(plan);let listing=await reservation(plan);
    if(phase==="approve"){
     if(checkpoint.reviewRequired||terms.quote.expiresAtKai<=kai()){replacePurchase({...checkpoint,reviewRequired:true,message:new QuoteChanged().message});throw new QuoteChanged();}
-    if(input.ownerHandle===terms.sellerHandle&&!same(await input.qualifySelection(terms.asset),listing.selection))throw Error("The seller's current source changed. Review a new qualified listing.");
+    if(input.ownerHandle===terms.sellerHandle&&!same(await input.qualifySelection(terms.asset,{previousSummary:listing.selection.summary}),listing.selection))throw Error("The seller's current source changed. Review a new qualified listing.");
    }
    if(phase==="send-phi"){if(input.ownerHandle!==terms.buyerHandle||checkpoint.reviewRequired)throw new QuoteChanged();await approvals(plan);}
    if(phase==="send-asset"||phase==="accept-asset"){
@@ -245,10 +246,10 @@ export function createWildzMarketControllerV128(input:WildzMarketServiceInputV12
  };
  const emit=(message=snapshot.message)=>{
   current();includePublications();const record=load(),listings=Object.values(sourceSnapshot?.state.listings??{});
-  snapshot={status:"ready",message,history:projectWildzMarketSales(sourceSnapshot,completedHistory),listings:listings.map(listing=>({listingId:listing.listingId,title:listing.selection.summary,kind:listing.selection.asset.kind,asset:listing.selection.asset,sellerHandle:listing.sellerHandle,priceUsdCents:String(listing.priceUsdCents),status:listing.status,canBuy:listing.status==="active"&&listing.sellerHandle!==input.ownerHandle&&(!input.publication||nativeListingIds.has(listing.listingId))&&publicationSnapshot?.state.listings[listing.listingId]?.status!=='cancelled',canActivate:!!input.publication&&listing.sellerHandle===input.ownerHandle&&listing.status==='active'&&!nativeListingIds.has(listing.listingId),canCancel:listing.sellerHandle===input.ownerHandle&&(listing.status==="active"||listing.status==="cancelled"&&publicationSnapshot?.state.listings[listing.listingId]?.status==='active')||listing.status==="reserved"&&[listing.reservation?.buyerHandle,listing.reservation?.sellerHandle].includes(input.ownerHandle)&&["reserved","approved"].includes(listing.reservation!.phase)})),purchases:record.purchases.map(view),pendingListings:record.lists.filter(attempt=>!attempt.published).map(attempt=>({...attempt,title:attempt.selection?.summary??"Saved source listing",summary:attempt.selection?.summary??"Check this exact source and price."})),sellables:input.readSelections().map(selection=>{
- const locked=listings.some(listing=>["active","reserved"].includes(listing.status)&&same(listing.selection.asset,selection.asset))||record.lists.some(attempt=>!attempt.published&&same(attempt.asset,selection.asset));
-   return {id:selection.id,title:selection.label,kind:selection.asset.kind,asset:selection.asset,summary:selection.detail??selection.label,...(locked?{disabledReason:"This source has an active listing or an exact listing continuation."}:{})};
-  })};for(const listener of listeners)listener(snapshot);return snapshot;
+  snapshot={status:"ready",message,history:projectWildzMarketSales(sourceSnapshot,completedHistory),listings:listings.map(listing=>({listingId:listing.listingId,title:listing.selection.summary,kind:listing.selection.asset.kind,asset:listing.selection.asset,sellerHandle:listing.sellerHandle,priceUsdCents:String(listing.priceUsdCents),status:listing.status,canBuy:listing.status==="active"&&listing.sellerHandle!==input.ownerHandle&&(!input.publication||nativeListingIds.has(listing.listingId))&&publicationSnapshot?.state.listings[listing.listingId]?.status!=='cancelled',canActivate:!!input.publication&&listing.sellerHandle===input.ownerHandle&&listing.status==='active'&&!nativeListingIds.has(listing.listingId),canCancel:listing.sellerHandle===input.ownerHandle&&(listing.status==="active"||listing.status==="cancelled"&&publicationSnapshot?.state.listings[listing.listingId]?.status==='active')||listing.status==="reserved"&&[listing.reservation?.buyerHandle,listing.reservation?.sellerHandle].includes(input.ownerHandle)&&["reserved","approved"].includes(listing.reservation!.phase)})),purchases:record.purchases.map(view),pendingListings:record.lists.filter(attempt=>!attempt.published).map(attempt=>({...attempt,title:attempt.selection?.summary??"Saved source listing",summary:attempt.selection?.summary??"Check this exact source and price."})),sellables:projectSellableStock(input.readSelections(),[
+    ...listings.filter(listing=>listing.status==="active"||listing.status==="reserved").map(listing=>listing.selection.asset),
+    ...record.lists.filter(attempt=>!attempt.published).map(attempt=>attempt.asset)
+  ])};for(const listener of listeners)listener(snapshot);return snapshot;
  };
  const rememberResult=async(id:string,result:WildsWalletStagedTradeResult):Promise<WildzMarketResultV128>=>{
   let checkpoint=purchase(id);replacePurchase({...checkpoint,message:result.message,...(result.assetRecoveryRequired?{assetRecoveryRequired:true}: {})});

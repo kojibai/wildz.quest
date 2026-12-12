@@ -1,13 +1,13 @@
 "use client";
 
-import { useId, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { memo, useId, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { filterWildsWalletTradeChoices, wildsWalletTradeCategories, type WildsWalletTradeCategory, type WildsWalletTradeChoice } from "./wilds-wallet-trade-selection";
 import { WildsPageJump } from "../WildsPageJump";
 import styles from "./WildsWalletTrade.module.css";
 
 const choicesPerPage = 96;
 
-export function WildsWalletTradeAssetSelector({ mode, choices, selected, onChange }: {
+export const WildsWalletTradeAssetSelector = memo(function WildsWalletTradeAssetSelector({ mode, choices, selected, onChange }: {
   mode: "offer" | "request";
   choices: readonly WildsWalletTradeChoice[];
   selected: Readonly<Record<string, number>>;
@@ -74,4 +74,4 @@ export function WildsWalletTradeAssetSelector({ mode, choices, selected, onChang
     </div>
     <small>{pages > 1 ? `${page * choicesPerPage + 1}–${page * choicesPerPage + rows.length} · ` : ""}{visible.length} of {choices.length} {offered ? "available selections" : "item names"}{offered ? " · Up to 32 selections and 64 distinct units per offer" : " · Add other requests in the note below"}</small>
   </section>;
-}
+});

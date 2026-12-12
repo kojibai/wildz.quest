@@ -31,7 +31,7 @@ export const WildsExplorerPortrait = memo(function WildsExplorerPortrait({ ident
       </radialGradient>
     </defs>
     <path d="M0 103Q2 80 40 77H60Q98 80 100 103" fill={appearance.outfitPrimary}/>
-    <path d="M21 102L27 81M79 102L73 81" stroke={appearance.outfitSecondary} strokeWidth="8"/>
+    <path d="M21 102L27 81M79 102L73 81" stroke={appearance.trim ?? appearance.outfitSecondary} strokeWidth="8"/>
     <path d="M39 68V81Q50 94 61 81V68" fill={appearance.skin}/>
     <g transform={`translate(50 48) scale(${face.cheek} ${face.faceHeight})`}>
       <path d="M-30-4C-46-11-36 16-27 11M30-4C46-11 36 16 27 11" fill={appearance.skin}/>

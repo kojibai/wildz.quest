@@ -77,3 +77,15 @@ test("a late source update after an Explorer closes neither paints nor throws in
   current = false;
   assert.doesNotThrow(() => deliver(snapshot)); assert.equal(paints, before); lazy.dispose();
 });
+
+test("overlapping market browse reads coalesce and a later refresh reads again",async()=>{
+ let reads=0;
+ const lazy=createLazyWildzMarketServiceV128({binding,currentBinding:()=>binding,open:async()=>fixture({
+  async read(){reads++;return snapshot;}
+ })});
+ await Promise.all(Array.from({length:12},()=>lazy.service.read()));
+ assert.equal(reads,1);
+ await lazy.service.read();
+ assert.equal(reads,2);
+ lazy.dispose();
+});

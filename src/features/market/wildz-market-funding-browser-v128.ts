@@ -1,17 +1,31 @@
 'use client';
+import {canonicalPortableCardJson} from '../play/portable-card';
+import type {WildzContinuityDatabase} from '../../lib/storage/wildz-indexed-db';
 import {defaultContinuityDatabase} from '../../lib/receiz/wildz-active-identity';
 import {authorizeWildsWalletReadWithIdentity} from '../play/wallet/wilds-wallet-read-authorization';
 import {createWildzMarketFundingPortV128,WildzMarketFundingNoDispatchV128,type WildzMarketFundingStoreV128} from './wildz-market-funding-port-v128';
 import type {WildzMarketFundingResultV128} from '../../lib/receiz/wildz-market-funding-v128';
 const queues=new Map<string,Promise<unknown>>();
-const store:WildzMarketFundingStoreV128={
- read:key=>defaultContinuityDatabase.read('meta',key),write:(key,value)=>defaultContinuityDatabase.transaction(['meta'],'readwrite',tx=>value===null?tx.delete('meta',key):tx.put('meta',value,key)),
+// A per-tab queue cannot serialize two windows without Web Locks. Compare
+// inside the same IndexedDB transaction before dispatching a hosted checkout.
+export function marketFundingStore(database:WildzContinuityDatabase):WildzMarketFundingStoreV128 {
+ return {
+ read:key=>database.read('meta',key),
+ write:(key,value,expected)=>database.transaction(['meta'],'readwrite',async tx=>{
+  const current=await tx.get('meta',key);
+  if(canonicalPortableCardJson(current)!==canonicalPortableCardJson(expected))
+   throw Error('Another window updated this checkout. Resume the saved purchase.');
+  if(value===null)await tx.delete('meta',key);
+  else await tx.put('meta',value,key);
+ }),
  async withLock(key,action){
   if(typeof navigator!=='undefined'&&navigator.locks)return navigator.locks.request(key,action);
   const pending=queues.get(key)??Promise.resolve(),next=pending.catch(()=>undefined).then(action);queues.set(key,next);
   try{return await next;}finally{if(queues.get(key)===next)queues.delete(key);}
  }
 };
+}
+const store=marketFundingStore(defaultContinuityDatabase);
 export function createWildzMarketFundingBrowserV128(input:Readonly<{keyId:string;ownerHandle:string;currentIdentity():Readonly<{keyId:string;ownerHandle:string}>}>){
  return createWildzMarketFundingPortV128({...input,store,authorize:()=>authorizeWildsWalletReadWithIdentity(input.keyId,undefined,'market-funding'),
   request:async body=>{

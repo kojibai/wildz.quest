@@ -44,26 +44,43 @@ export function createLazyWildzMarketServiceV128(input: Readonly<{
     const next = await open(); current();
     const result = await action(next); current(); return result;
   };
+  // Multiple panels can mount in one frame. Only share an outstanding
+  // browse read on this binding. Mutating operations never share a result.
+  let reading: Promise<WildzMarketSnapshotV128> | null = null;
+  const mutate = <T,>(action:(next:WildzMarketServiceV128)=>Promise<T>) => {
+    reading=null;
+    return run(action).finally(()=>{reading=null;});
+  };
   const lazy: WildzMarketServiceV128 = {
     binding: input.binding, snapshot: () => snapshot,
     subscribe(listener) {
       current(); listeners.add(listener); attach();
       return () => { listeners.delete(listener); if (!listeners.size) { unsubscribe?.(); unsubscribe = null; } };
     },
-    read: () => run(next => next.read()),
+    read: async () => {
+      current();
+      if (!reading) {
+        const operation=run(next=>next.read());
+        reading=operation;
+        void operation.finally(()=>{if(reading===operation)reading=null;}).catch(()=>undefined);
+      }
+      const result=await reading;
+      current();
+      return result;
+    },
     readHistory: () => run(next => next.readHistory ? next.readHistory() : Promise.resolve(next.snapshot())),
     readValue: id => run(next => next.readValue ? next.readValue(id) : Promise.resolve({status:'unavailable',message:'No verified valuation is available for this card yet.'})),
     releaseValue: () => service?.releaseValue?.(),
-    list: request => run(next => next.list(request)),
-    cancel: id => run(next => next.cancel(id)),
-    activateListing: id => run(next => next.activateListing ? next.activateListing(id) : Promise.resolve({status:'failed',message:'Reopen Market to activate this listing.'})),
-    makeOffer: request => run(next => next.makeOffer ? next.makeOffer(request) : Promise.resolve({status:'failed',message:'Reopen Market to make an offer.'})),
-    respondToOffer: (id,outcome) => run(next => next.respondToOffer ? next.respondToOffer(id,outcome) : Promise.resolve({status:'failed',message:'Reopen Market to respond to an offer.'})),
-    previewPurchase: id => run(next => next.previewPurchase(id)),
-    approvePurchase: id => run(next => next.approvePurchase(id)),
-    resume: id => run(next => next.resume(id)),
-    accept: id => run(next => next.accept(id)),
-    receive: (context, sender) => run(next => next.receive(context, sender)),
+    list: request => mutate(next => next.list(request)),
+    cancel: id => mutate(next => next.cancel(id)),
+    activateListing: id => mutate(next => next.activateListing ? next.activateListing(id) : Promise.resolve({status:'failed',message:'Reopen Market to activate this listing.'})),
+    makeOffer: request => mutate(next => next.makeOffer ? next.makeOffer(request) : Promise.resolve({status:'failed',message:'Reopen Market to make an offer.'})),
+    respondToOffer: (id,outcome) => mutate(next => next.respondToOffer ? next.respondToOffer(id,outcome) : Promise.resolve({status:'failed',message:'Reopen Market to respond to an offer.'})),
+    previewPurchase: id => mutate(next => next.previewPurchase(id)),
+    approvePurchase: id => mutate(next => next.approvePurchase(id)),
+    resume: id => mutate(next => next.resume(id)),
+    accept: id => mutate(next => next.accept(id)),
+    receive: (context, sender) => mutate(next => next.receive(context, sender)),
   };
   return { service: lazy, opened: () => service !== null, dispose() { disposed = true; service?.releaseValue?.(); unsubscribe?.(); unsubscribe = null; listeners.clear(); } };
 }

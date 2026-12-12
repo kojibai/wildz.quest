@@ -150,3 +150,11 @@
 @media (max-width: 359px) {
   .guide .guideToggle, .guideFilters button { font-size: 11px; }
 }
+
+.rarityGuide { font-size:12px; color:#c3dcd7; border:1px solid #b1e4db2b; border-radius:15px; background:#071c20; padding:0 12px }
+.rarityGuide summary { cursor:pointer; line-height:44px; font-weight:800; color:#f2dfaf }
+.rarityGuide select { font:inherit; font-size:16px; background:#12332d; border:1px solid #81c6b857; border-radius:10px; padding:0 8px; min-height:44px; width:100%; color:#edf8f1 }
+.rarityGuide dl div { display:flex; align-items:center; justify-content:space-between; gap:4px; border-bottom:1px solid #ffffff12; padding:7px 0 }
+.rarityGuide dt {text-transform:capitalize}
+.rarityGuide dd {margin:0;font-weight:800;font-variant-numeric:tabular-nums;color:#fff3c8}
+.rarityGuide p {line-height:1.45;margin:10px 0}

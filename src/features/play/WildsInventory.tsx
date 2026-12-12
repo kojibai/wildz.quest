@@ -31,6 +31,9 @@ import type { WildsPlayerVaultPayload, createWildsPlayerVault } from "./wilds-pl
 import type { WildzPreparedIdentityOwnedCard } from "@/lib/receiz/wildz-identity-adapter";
 import { WildsCardScene } from "./WildsCardScene";
 import { WildsCreatureThumbnail } from "./WildsCreatureThumbnail";
+import {WildsRarityGuide} from "./WildsRarityGuide";
+import {oddsLabel} from "./wilds-rarity";
+import {evolutionAvailable} from "./wilds-evolution-odds";
 import {WildsCollectionGuide} from "./WildsCollectionGuide";
 import {indexVaultCollection} from "./wilds-collection-guide";
 import {companionQuery, companionSearch} from "./companion-collection";
@@ -186,9 +189,8 @@ export function WildsInventory({
     state.adventureConditions[selected.id]?.life === "dead"
     || (isLivingCardAsset(selected) && currentRevision(selected).growth.life?.retired)
   ));
-  const progress = selected ? exactCompanionProgress(state, selected) : null;
   const next = selectedForm && selectedForm.stage < 3 ? creatureForm(`${selectedForm.familyId}-${selectedForm.stage + 1}`) : null;
-  const canEvolve = Boolean(next && progress && progress.level >= next.evolution.level && progress.bond >= next.evolution.bond);
+  const canEvolve = useMemo(() => !!selected && !!next && evolutionAvailable(selected,next), [selected,next]);
   const cardSave = cardSavePresentation(cardSaveState);
   const cardSaving = cardSave.busy;
   const selectedSpeakingId = selected?.id ?? null;
@@ -552,6 +554,7 @@ export function WildsInventory({
           <option value="oldest">Oldest</option>
         </select>
       </div>
+      <WildsRarityGuide />
       <WildsCollectionGuide guide={guide} onInspect={inspectHeldCard} />
       <div className="wilds-inventory-layout">
         <div
@@ -589,7 +592,7 @@ export function WildsInventory({
               <span className="wilds-vault-card-copy">
                 <span className="wilds-inventory-card-xp">{cardProgress.xp} XP</span>
                 <strong className="wilds-creature-name"><span>{asset.manifest.name}</span><WildsVerifiedBadge /></strong>
-                <small>Lv. {cardProgress.level} · Stage {form.stage} · {form.rarity} · Bond {cardProgress.bond}</small>
+                <small>Lv. {cardProgress.level} · Stage {form.stage} · {form.rarity} · {oddsLabel(form.rarity)} · Bond {cardProgress.bond}</small>
                 <b>{retired ? "Retired memorial · permanently unplayable" : `${asset.manifest.stats.power} PWR · ${portableCardStatusLabel(asset.status)}`}</b>
               </span>
             </button>;

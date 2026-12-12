@@ -54,7 +54,7 @@ export function encounterFromSearch(
   const preservedIdentity = previousActive?.hotspotId === hotspotId
     ? previousActive?.discoveryIdentity ?? discoveryIdentity
     : discoveryIdentity;
-  const preserveDiscoveredForm = Boolean(preservedIdentity && previousActive?.hotspotId === hotspotId);
+  const preserveDiscoveredForm = Boolean(previousActive?.discoveryIdentity && previousActive.hotspotId === hotspotId);
   const placement = previousActive?.hotspotId === hotspotId && previousActive?.placement
     ? previousActive.placement
     : result.hotspot.placement;

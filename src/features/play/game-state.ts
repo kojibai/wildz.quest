@@ -45,6 +45,8 @@ import {
 import { compareWildsInventoryHistoryHeads, migrateWildsInventoryCard } from "./wilds-inventory-convergence";
 import { encounterFromSearch, idleEncounterState, isCapturableEncounter, type EncounterState } from "./encounter-state";
 import { hotspotsForRegion, nearbyHiddenHotspots, searchHiddenHotspots } from "./hidden-hotspots";
+import { evolutionAvailable, evolutionWins } from "./wilds-evolution-odds";
+import { oddsLabel, rarityTicket, tierAt, wildsTiers } from "./wilds-rarity";
 import { applyKaiAffinityToHotspot } from "./kai-encounter-affinity";
 import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse, kaiUPulseToISOString } from "./kai-klok-moment";
 import { rootWildsInputInKai } from "./wilds-input-temporal-root";
@@ -343,6 +345,7 @@ export const creatureCards: CreatureCard[] = creatureFamilies.map((family, index
   };
 });
 
+const starterPools = new Map(wildsTiers.map(tier => [tier,creatureCards.filter(card=>card.rarity === tier)]));
 const MAX_NEARBY_CREATURES = 12;
 const ENCOUNTER_REGION_SIZE = 24;
 const nearbyCreatureRegionCache = new Map<string, CreatureCard[]>();
@@ -360,10 +363,11 @@ export function nearbyCreatureCards(player: Pick<PlayState, "player">["player"])
   if (cached) return cached;
   const regionSeed = Math.abs((regionX * 73856093) ^ (regionZ * 19349663));
   const cards: CreatureCard[] = [];
-  if (Math.abs(regionX) <= 1 && Math.abs(regionZ) <= 1) cards.push(...creatureCards.slice(0, 4));
+  if (Math.abs(regionX) <= 1 && Math.abs(regionZ) <= 1) cards.push(...creatureCards.slice(0, 4).filter(card => card.rarity === "trail" || card.rarity === "uncommon"));
   for (let slot = 0; cards.length < MAX_NEARBY_CREATURES && slot < 20; slot += 1) {
-    const index = 4 + ((regionSeed + slot * 47) % (creatureCards.length - 4));
-    const source = creatureCards[index]!;
+    const tier = tierAt(rarityTicket("wild","region",regionKey,String(slot)));
+    const pool = starterPools.get(tier)!;
+    const source = pool[(regionSeed + slot * 47) % pool.length]!;
     if (cards.some((card) => card.id === source.id)) continue;
     cards.push({
       ...source,
@@ -409,9 +413,9 @@ function kaiBornStarterCardForOwner(ownerReceizId: string, createdAt: string) {
     ownerReceizId,
     capturedAt
   }));
-  const familyIndex = Number.parseInt(choice.slice(7, 15), 16) % creatureFamilies.length;
-  const family = creatureFamilies[familyIndex]!;
-  const form = creatureForm(family.formIds[0]);
+  const pool = starterPools.get(tierAt(rarityTicket("starter",ownerReceizId)))!;
+  const family = pool[Number.parseInt(choice.slice(7, 15), 16) % pool.length]!;
+  const form = creatureForm(family.id + "-1");
   if (!form) throw new Error("wilds_starter_form_missing");
   const encounterId = `starter:${choice.slice(7, 31)}`;
   const identity = discoverLivingCreature({
@@ -2332,7 +2336,13 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     if (!next || progress.level < next.evolution.level || progress.bond < next.evolution.bond) {
       return { ...state, lastEvent: `${previous.manifest.name} needs more levels and bond before evolving.` };
     }
-    const evolved = evolvePortableCard({ previous, nextFormId: next.id, evolvedAt: input.evolvedAt, growth: growthForAsset(state, previous) });
+    const growth = isLivingCardAsset(previous) ? currentCreatureHistoryProjection(previous).growth : growthForAsset(state,previous);
+    const unlocked = isLivingCardAsset(previous) ? evolutionAvailable(previous,next)
+      : evolutionWins(previous.id,next,growth.eventIds.length);
+    if (!unlocked) {
+      return { ...state, lastEvent: `Keep growing together. Each new growth milestone has a ${oddsLabel(next.rarity)} chance to unlock ${next.name}.` };
+    }
+    const evolved = evolvePortableCard({ previous, nextFormId: next.id, evolvedAt: input.evolvedAt, growth });
     const revision = currentRevision(evolved);
     return {
       ...state,

@@ -22,10 +22,13 @@ test("an earned stage compares only the exact carried predecessor and closes wit
   const input = {type:"evolve" as const,assetId:card.id,evolvedAt:"2026-10-11T14:00:00.000Z"};
   assert.equal(applyWildsInput(state,input).transformation,null);
   let earlier = state.inventory;
-  for (let i=0;i<9;i++) {
+  // This individual reaches the level gate first, then earns its first
+  // Uncommon unlock on growth ordinal 20.
+  for (let i=0;i<20;i++) {
     earlier = state.inventory;
     state=applyWildsInput(state,{type:"train",at:new Date(Date.UTC(2026,9,11,9,i*15)).toISOString()});
   }
+  assert.equal(applyWildsInput({...state,inventory:earlier},input).transformation,null);
   const evolved=applyWildsInput(state,input);
   const asset=evolved.inventory[1]!;
   assert.ok(isLivingCardAsset(asset));

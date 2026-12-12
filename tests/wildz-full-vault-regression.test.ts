@@ -20,7 +20,8 @@ import {
   readWildzPlayerVaultAppendFromPng
 } from "../src/features/play/card-export";
 import { createWildsPlayerVault } from "../src/features/play/wilds-player-vault";
-import { sealCollectedCard, verifyAnyWildsCard } from "../src/features/play/portable-card";
+import { isLivingCardAsset } from "../src/features/play/living-card-types";
+import { canonicalPortableCardJson, sealCollectedCard, verifyAnyWildsCard } from "../src/features/play/portable-card";
 import { generateWildzCharacter } from "../src/features/identity/wildz-genesis";
 import {
   loadWildzRestoredPlayState,
@@ -424,6 +425,23 @@ test("generated 97-card identity Vault survives inspection, both restore surface
   assert.ok(idCardColdSession);
   const idCardColdState = await loadWildzRestoredPlayState({ database: idCard.database, session: idCardColdSession });
   assert.deepEqual(idCardColdState?.inventory.map((asset) => asset.id).sort(), fixture.expectedIds);
+  // An identical list of IDs alone cannot detect regenerated proof history.
+  // Compare the exported player inventory and follow every legacy root.
+  const byId = (inventory: PlayState["inventory"]) => [...inventory].sort((a, b) => a.id.localeCompare(b.id));
+  // Portable JSON encodes both JavaScript signed zeroes as 0. Compare the
+  // exact portable bytes at the file boundary, then the objects on disk.
+  const restoredCards = byId(idCardOutcome.playState.inventory);
+  assert.equal(canonicalPortableCardJson(restoredCards), canonicalPortableCardJson(byId(fixture.playerState.inventory)));
+  assert.ok(idCardColdState);
+  assert.deepEqual(byId(idCardColdState.inventory), restoredCards);
+  assert.equal(idCardColdSession.keyId, idCardOutcome.session.keyId);
+  const originals = new Map(fixture.cards.map(card => [card.id, card.proof.digest]));
+  for (const card of idCardColdState.inventory) {
+    assert.ok(isLivingCardAsset(card));
+    assert.ok(card.manifest.history);
+    assert.equal(card.manifest.history.rootProofDigest, originals.get(card.id));
+    assert.equal(verifyAnyWildsCard(card).ok, true);
+  }
 
   const v3Outcome = await restoreWildzArtifactForSurface({
     surface: "card-vault",

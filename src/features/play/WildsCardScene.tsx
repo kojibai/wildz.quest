@@ -15,7 +15,7 @@ export function WildsCardScene({ asset, origin, qr, condition, onSaveProof, tapT
     const node = scene.current;
     if (!node) return;
     delete node.dataset.dragging;
-    for (const key of ["--turn-drag","--tilt-x","--tilt-y","--creature-gaze-x","--creature-gaze-y","--shine-x","--shine-y"])
+    for (const key of ["--turn-drag","--tilt-x","--tilt-y","--creature-gaze-x","--creature-gaze-y","--shine-x","--shine-y","--back-light"])
       node.style.removeProperty(key);
   };
   const lastGesture = useRef(-Infinity);
@@ -76,7 +76,7 @@ export function WildsCardScene({ asset, origin, qr, condition, onSaveProof, tapT
       onPointerLeave={() => { if (!swipeStart.current) resetTilt(); }}
       onPointerMove={(event) => {
         const start = swipeStart.current;
-        if (start?.interactive || (!start && (flipped || event.pointerType !== "mouse"))) return;
+        if (start?.interactive || (!start && event.pointerType !== "mouse")) return;
         if (start && event.pointerId !== start.pointerId) return;
         const rect = bounds.current ??= event.currentTarget.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
@@ -96,7 +96,10 @@ export function WildsCardScene({ asset, origin, qr, condition, onSaveProof, tapT
             node.style.setProperty("--turn-drag",Math.max(-65,Math.min(65,dx/rect.width*125))+"deg");
           }
         }
-        if (flipped) return;
+        if (flipped) {
+          if (asset.manifest.foil !== "standard") node.style.setProperty("--back-light", (x*40+y*10)+"%");
+          return;
+        }
         const maximum = Math.max(1, ...Object.values(asset.manifest.stats));
         const gazeRange = 2.5 + asset.manifest.stats.speed / maximum * 4.5;
         node.style.setProperty("--tilt-y", `${x * 14}deg`);

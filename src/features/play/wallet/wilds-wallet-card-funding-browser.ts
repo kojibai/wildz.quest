@@ -12,9 +12,9 @@ const depositRef = (value?: Deposit | null) => value?.stage === "submitting" ? v
 
 export async function readWalletDeposit(scope: Scope): Promise<Deposit | null> {
   const saved = await database.read<Deposit>("meta", keyFor(scope));
-  if (!saved) return null;
-  if (saved.stage === "submitting" && isWildzDepositBasis(saved.basis)
-    || saved.stage === "checkout" && isWildzDepositSession(saved.checkout)) return saved;
+  if (saved === null) return null;
+  if (saved && (saved.stage === "submitting" && isWildzDepositBasis(saved.basis)
+    || saved.stage === "checkout" && isWildzDepositSession(saved.checkout))) return saved;
   throw Error("The saved deposit could not be read. Keep this device to recover it.");
 }
 
@@ -22,7 +22,8 @@ async function replaceDeposit(scope: Scope, expected: string | undefined, next?:
   const key = keyFor(scope);
   await database.transaction(["meta"], "readwrite", async tx => {
     const current = await tx.get<Deposit>("meta", key);
-    if (depositRef(current) !== expected) throw Error("This Wallet deposit changed in another tab. Reopen the Wallet.");
+    // A damaged record with no usable reference is still occupied.
+    if (expected === undefined ? current !== null : depositRef(current) !== expected) throw Error("This Wallet deposit changed in another tab. Reopen the Wallet.");
     if (next) await tx.put("meta", next, key);
     else await tx.delete("meta", key);
   });

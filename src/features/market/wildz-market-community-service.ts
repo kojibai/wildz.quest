@@ -28,20 +28,31 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
  let pendingOffers:readonly WildzMarketOffer[]=[];
  let snapshot=base.snapshot(),busy=false,unsubscribe:(()=>void)|null=null,unsubscribeConversations:(()=>void)|null=null;
  const current=()=>{const binding=input.currentIdentity();if(binding.ownerHandle!==base.binding.ownerHandle||binding.keyId!==base.binding.keyId)throw Error('The Explorer changed. Reopen Market.');};
- const project=(next=base.snapshot())=>{snapshot={...next,collection:cards,transfers,pendingOffers,offers:projectWildzMarketOffers(conversations,base.binding.ownerHandle,cards),collectionMessage};return snapshot;};
+ let projectedCards:typeof cards|undefined, projectedMessages:typeof conversations|undefined;
+ let offers:WildzMarketSnapshotV128['offers'];
+ const project=(next=base.snapshot())=>{
+  if(cards!==projectedCards||conversations!==projectedMessages){
+   offers=projectWildzMarketOffers(conversations,base.binding.ownerHandle,cards);
+   projectedCards=cards;projectedMessages=conversations;
+  }
+  snapshot={...next,collection:cards,transfers,pendingOffers,offers,collectionMessage};
+  return snapshot;
+ };
  const emit=()=>{current();const next=project();for(const listener of listeners)listener(next);return next;};
- const refreshCommunity=async()=>{
-  const results=await Promise.allSettled([input.readCollection(),input.readConversations()]);current();
-  if(results[0].status==='fulfilled'){
+ const refreshCommunity=async(paint=false)=>{
+  const collection=input.readCollection().then(value=>{
+   current();
    const prior=new Map(cards.map(card=>[`${card.assetId}:${card.proofDigest}:${card.ownerHandle}`,card.value]));
    const held=new Map((input.readOwnCards?.()??[]).map(asset=>[`${asset.id}:${asset.proof.digest}`,asset]));
-   cards=results[0].value.cards.map(card=>{
+   cards=value.cards.map(card=>{
     const value=prior.get(`${card.assetId}:${card.proofDigest}:${card.ownerHandle}`),asset=sameWildzPlayerCoordinate(card.ownerHandle,base.binding.ownerHandle)?held.get(`${card.assetId}:${card.proofDigest}`):undefined;
     return {...card,...(asset&&verifyAnyWildsCard(asset).ok?{asset}:{}),...(value?{value}:{})};
    });
-   transfers=results[0].value.transfers;communityLoaded=true;collectionMessage='';
-  }
-  else collectionMessage=cards.length?'Showing saved collection. Refresh to check current owners.':'The owned creature collection could not refresh. Listings remain available.';
+   transfers=value.transfers;communityLoaded=true;collectionMessage='';
+   if(paint&&listeners.size)emit();
+  });
+  const results=await Promise.allSettled([collection,input.readConversations()]);current();
+  if(results[0].status==='rejected')collectionMessage=cards.length?'Showing saved collection. Refresh to check current owners.':'The owned creature collection could not refresh. Listings remain available.';
   if(results[1].status==='fulfilled')conversations=mergeWildsConversationHistory(conversations,results[1].value);
   return results[0].status==='fulfilled'&&results[1].status==='fulfilled';
  };
@@ -63,7 +74,7 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
   subscribe(listener){current();listeners.add(listener);if(!unsubscribe)unsubscribe=base.subscribe(next=>{try{current();project(next);for(const listener of listeners)listener(snapshot);}catch{/* disposed identity */}});
    if(!unsubscribeConversations&&input.subscribeConversations)unsubscribeConversations=input.subscribeConversations(next=>{try{current();conversations=mergeWildsConversationHistory(conversations,next);emit();}catch{/* disposed identity */}});
    return()=>{listeners.delete(listener);if(!listeners.size){unsubscribe?.();unsubscribe=null;unsubscribeConversations?.();unsubscribeConversations=null;}};},
-  async read(){const results=await Promise.allSettled([base.read(),refreshCommunity()]);current();
+  async read(){const results=await Promise.allSettled([base.read(),refreshCommunity(true)]);current();
    try{pendingOffers=attempts.load();}catch{collectionMessage='Saved offer terms could not be read. Sending new offers requires working local storage.';}
    emit();if(results[0].status==='rejected'&&!communityLoaded)throw results[0].reason;
    if(results[0].status==='rejected')snapshot={...snapshot,message:results[0].reason instanceof Error?results[0].reason.message:'Purchase source could not refresh.'};return snapshot;},

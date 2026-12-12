@@ -1,5 +1,7 @@
 "use client";
 
+import { dress, type Look } from "../wardrobe/styles";
+
 import type { WildsCrewMapMarker, WildsCrewMapSource } from "./wilds-crew-map";
 import { WildsExplorerPortrait } from "./WildsExplorerPortrait";
 import { useMemo, type CSSProperties } from "react";
@@ -9,20 +11,21 @@ import type { WildzHudModel } from "./wildz-gameplay-hud";
 import { WildzDirectionCompass } from "./WildzDirectionCompass";
 import { WildzMinimap } from "./WildzMinimap";
 
-export function WildzReferenceHud({ model, identityKey, crewMapSource, remoteCrewMarkers, heading, character, interactionEnabled, modalOwned, onOpenMap, onOpenMission, onOpenProfile }: {
+export function WildzReferenceHud({ model, identityKey, crewMapSource, remoteCrewMarkers, heading, character, look, interactionEnabled, modalOwned, onOpenMap, onOpenMission, onOpenProfile }: {
   model: WildzHudModel;
   identityKey?: string;
   crewMapSource?: WildsCrewMapSource;
   remoteCrewMarkers?: readonly WildsCrewMapMarker[];
   heading: number;
   character: WildzCharacterGenesis;
+  look?: Look;
   interactionEnabled: boolean;
   modalOwned: boolean;
   onOpenMap: () => void;
   onOpenMission: () => void;
   onOpenProfile: () => void;
 }) {
-  const appearance = useMemo(() => projectWildsExplorerAppearance(character), [character]);
+  const appearance = useMemo(() => dress(projectWildsExplorerAppearance(character), look), [character, look]);
   const explorerName = model.player.displayName || model.player.username;
   return <div aria-hidden={modalOwned} className={`wildz-reference-hud${modalOwned ? " is-modal-owned" : ""}`} inert={modalOwned ? true : undefined}>
     <WildzDirectionCompass heading={heading} x={model.location.x} z={model.location.z} />

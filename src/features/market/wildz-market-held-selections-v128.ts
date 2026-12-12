@@ -4,7 +4,7 @@ import type { WildsMaterialLotV1 } from "../play/wilds-steward-construction";
 import type { WildsResourceLotV1 } from "../play/wilds-resource-lot";
 import type { ExchangeCard } from "../play/WildsResourceExchange";
 import type { WildsWalletAssetSendSelection } from "../play/wallet/wilds-wallet-asset-send";
-import { projectWildsWalletFoodInventory } from "../play/wallet/wilds-wallet-inventory";
+import { groupWildsWalletMaterials, projectWildsWalletFoodInventory } from "../play/wallet/wilds-wallet-inventory";
 
 /** Cached display selections only. Listing always reopens the actual SDK source
  * and independently qualifies every member; this helper grants no custody. */
@@ -21,12 +21,11 @@ export function projectWildzMarketHeldSelectionsV128(input: Readonly<{
       asset: { kind: "creature" as const, assetId: card.id }
     })),
     ...projectWildsWalletFoodInventory(input.nourishment).map(food => ({
-      id: `food:${food.id}`, label: food.label, detail: "Exact available portions", quantity: Math.min(64, food.quantity),
-      asset: { kind: "inventory" as const, foodItemIds: food.itemIds.slice(0, 64), materialLotIds: [], resourceLotIds: [] }
+      id: `food:${food.id}`, label: food.label, detail: "Exact available portions", quantity: food.quantity, adjustableQuantity: true,
+      asset: { kind: "inventory" as const, foodItemIds: food.itemIds, materialLotIds: [], resourceLotIds: [] }
     })),
-    ...input.materialLots.map(lot => ({
-      id: `material:${lot.lotId}`, label: lot.kind === "timber" ? "Living Timber" : lot.kind === "stone" ? "Foundation Stone" : "Hay", quantity: 1,
-      asset: { kind: "inventory" as const, foodItemIds: [], materialLotIds: [lot.lotId], resourceLotIds: [] }
+    ...groupWildsWalletMaterials(input.materialLots).map(group => ({
+      ...group, detail: "Whole units · lowest quality first"
     })),
     ...input.resourceLots.map(lot => ({
       id: `resource:${lot.lotId}`, label: "Living Honey", detail: `${lot.quantity} units · whole sealed lot`, quantity: lot.quantity,

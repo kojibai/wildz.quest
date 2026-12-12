@@ -25,7 +25,7 @@ export type WildzMarketPurchaseReviewV128 = Readonly<{
 }>;
 export type WildzMarketSellableV128 = Readonly<{
   id: string; title: string; kind: WildsWalletAssetSendAsset["kind"]; asset: WildsWalletAssetSendAsset;
-  summary: string; disabledReason?: string;
+  summary: string; disabledReason?: string; maxQuantity?: number;
 }>;
 export type WildzMarketSnapshotV128 = Readonly<{
   status: "ready" | "loading" | "unavailable"; message: string;

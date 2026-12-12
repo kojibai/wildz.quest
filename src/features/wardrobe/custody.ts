@@ -1,0 +1,129 @@
+import { defaultContinuityDatabase } from "../../lib/receiz/wildz-active-identity";
+import { createReceizClient } from "@receiz/sdk";
+import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
+import { followsStyle, openStyle, type StyleOriginal } from "../../lib/receiz/wildz-wardrobe";
+import type { WildsWalletBearerOpenPort } from "../play/wallet/wilds-wallet-bearer-gift-proof";
+import { categories, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
+
+const closetKey = (scope:string) => "wildz:styles:heads:" + scope.slice(0,scope.lastIndexOf("/"));
+const draftKey = (scope:string) => "wildz:styles:draft:" + scope;
+const pendingKey = (scope:string) => "wildz:styles:issue:" + scope;
+const sourceKey = (digest:string) => "wildz:styles:original:" + digest;
+type Heads = Record<string,string>;
+
+// Only locators and appearance preferences are mutable. Each retained original
+// remains byte-exact. Every reopen independently verifies the selected sources.
+export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: WildsWalletBearerOpenPort) {
+  async function openHead(id:string, sha:string) {
+    const source = await openStyle(await database.read("meta",sourceKey(sha)),artifacts);
+    if (source.original.artifactSha256 !== sha || source.item.id !== id)
+      throw Error("Invalid wardrobe original.");
+    return source;
+  }
+
+  async function retain(scope:string, handle:string, original:StyleOriginal) {
+    return retainOpened(scope,handle,await openStyle(original,artifacts));
+  }
+
+  async function retainOpened(scope:string, handle:string, source:Awaited<ReturnType<typeof openStyle>>) {
+    const {id} = source.item;
+    const key = closetKey(scope);
+    const before = (await database.read<Heads>("meta",key))?.[id];
+    const previous = before && await openHead(id,before);
+    if ((!source.derived.appendCount && handle !== tailor) || (source.derived.ownerReceizId !== handle && (!previous || previous.derived.ownerReceizId !== handle))
+      || (previous && !followsStyle(previous,source))) throw Error("This original cannot replace the current wardrobe piece.");
+    await database.transaction(["meta"],"readwrite",async tx => {
+      const heads = await tx.get<Heads>("meta",key) ?? {};
+      if (handle === tailor && await tx.get("meta",pendingKey(scope)) === designCode(source.item))
+        await tx.delete("meta",pendingKey(scope));
+      if (heads[id] === source.original.artifactSha256) return;
+      if (heads[id] !== before) throw Error("Wardrobe changed.");
+      await tx.put("meta",source.original,sourceKey(source.original.artifactSha256));
+      heads[id] = source.original.artifactSha256;
+      await tx.put("meta",heads,key);
+    });
+    return source.item;
+  }
+
+  async function readPieces(heads:Heads,handle:string,ids:string[]) {
+    const pieces: Piece[] = [];
+    for (const id of ids) {
+      const digest = heads[id];
+      if (!digest) continue;
+      const source = await openHead(id,digest);
+      if (source.derived.ownerReceizId === handle) pieces.push(source.item);
+    }
+    return pieces;
+  }
+
+  async function readEquipped(scope:string,handle:string) {
+    const selection = await database.read<Selection>("meta",lookKey(scope));
+    if (!selection) return {};
+    const heads = await database.read<Heads>("meta",closetKey(scope)) ?? {};
+    return resolveLook(selection, await readPieces(heads,handle,categories.flatMap(slot => selection[slot] ?? [])));
+  }
+
+  async function loadCloset(scope:string,handle:string) {
+    const heads = await database.read<Heads>("meta",closetKey(scope)) ?? {};
+    const pieces = await readPieces(heads,handle,Object.keys(heads));
+    const selection = await database.read<Selection>("meta",lookKey(scope)) ?? {};
+    const draft = await database.read<Selection>("meta",draftKey(scope));
+    return {pieces,issued:new Set(Object.keys(heads)),equipped:resolveLook(selection,pieces),draft};
+  }
+
+  async function saveEquipped(scope:string,handle:string,selection:Selection) {
+    const key = closetKey(scope);
+    const heads = await database.read<Heads>("meta",key) ?? {};
+    const pieces = await readPieces(heads,handle,Object.values(selection));
+    const look = resolveLook(selection,pieces);
+    if (Object.keys(look).length !== Object.keys(selection).length) throw Error("Missing wardrobe originals.");
+    await database.transaction(["meta"],"readwrite",async tx => {
+      const current = await tx.get<Heads>("meta",key);
+      if (pieces.some(item => current?.[item.id] !== heads[item.id])) throw Error("Wardrobe changed.");
+      await tx.put("meta",selection,lookKey(scope));
+    });
+    return look;
+  }
+  function saveDraft(scope:string, selection:Selection) {
+    return database.transaction(["meta"],"readwrite",tx => tx.put("meta",selection,draftKey(scope)));
+  }
+  async function pendingDesign(scope:string) {
+    const code = await database.read<string>("meta",pendingKey(scope));
+    return code ? fromDesignCode(code) : null;
+  }
+
+  async function generate(scope:string, handle:string, item:Piece,
+    seal:(request:{code:string;confirmEdition:string})=>Promise<StyleOriginal>) {
+    const code = designCode(item);
+    if (handle !== tailor || fromDesignCode(code).id !== item.id) throw Error("Invalid house design.");
+    // A pending recipe only allows resuming a lost response. It never grants custody.
+    const digest = await database.transaction(["meta"],"readwrite",async tx => {
+      const pending = await tx.get<string>("meta",pendingKey(scope));
+      if (pending && pending !== code) throw Error("Resolve the previous edition first.");
+      const held = (await tx.get<Heads>("meta",closetKey(scope)))?.[item.id];
+      if (!held) await tx.put("meta",code,pendingKey(scope));
+      else if (pending === code) await tx.delete("meta",pendingKey(scope));
+      return held;
+    });
+    if (digest) {
+      const held = await openHead(item.id,digest);
+      if (held.derived.ownerReceizId !== tailor || held.derived.appendCount) throw Error("Already transferred.");
+    } else {
+      const source = await openStyle(await seal({code,confirmEdition:item.id}),artifacts);
+      if (source.item.id !== item.id || source.derived.ownerReceizId !== tailor || source.derived.appendCount)
+        throw Error("Unexpected edition.");
+      await retainOpened(scope,handle,source);
+    }
+  }
+  async function backupOriginal(scope:string, handle:string, id:string) {
+    const digest = (await database.read<Heads>("meta",closetKey(scope)))?.[id];
+    if (!digest) throw Error("Missing piece.");
+    const source = await openHead(id,digest);
+    const seal = source.opened.sealedArtifact;
+    if (source.derived.ownerReceizId !== handle || seal.kind !== "receiz.native-record-seal")
+      throw Error("The selected piece changed owners.");
+    return createReceizClient().artifacts.download(seal);
+  }
+  return {retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
+}
+export const {retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);

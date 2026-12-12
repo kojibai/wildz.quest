@@ -10,6 +10,14 @@ Run MCP from an agent host with `pnpm exec receiz-mcp`. Public reads need no bea
 
 V129 aligns complete source custody, first-seal ownership, deterministic coordinates, and verified append continuity. It retains the V125 lawful-action and edge-value tools with their original protocol names. Wildz retains the existing V124 runtime methods under the V129 package; historical proofs require no byte migration. Declaring an operation in the contract does not activate a new gameplay payout or authorize a database migration.
 
+### Checking the installed release
+
+Run `pnpm receiz:doctor` to compare the requested and installed SDK, MCP and AI skills with the exact Wildz release. Wallet displays the SDK version in use. The package check covers the workspace. A desktop agent can launch a separate copy from its plugin directory.
+
+For a desktop update, use the coordinated Receiz distribution from the intended source revision. Verify the archive with its matching `scripts/test_receiz_codex_plugin.mjs`, then check the launcher and marketplace cache against the distribution hashes. Start a fresh connection and inspect MCP `initialize` for the server version and `receiz_capabilities` in describe mode for its supported range. An open connection can keep serving the earlier release. Keep existing device custody and execution profiles intact.
+
+The desktop distribution built from Receiz main at `38eeb04f6` and the published Wildz dependencies both identify as 129.5.0. The former includes 357 MCP tools and 713 SDK exports. The published release has 356 tools and 705 exports. Keep the app bound to the lockfile and check each operation against its installed package. A version label alone does not establish identical contents, access to a tool, or live payment readiness.
+
 ## v129 application contract, registry, and checker
 
 `receiz.app.json` defines Wildz with the stable `receiz.app.contract.v1` schema and selects `artifact-first` authority with `allowDatabaseAuthority: false`. The installed v129 compiler/checker binds the repository to registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `c4e0cff348b62f31db2bb2ffdeec533a92ca3a6d476757bb9b559ac58a7875e1`.
