@@ -57,3 +57,27 @@
   .balloon { padding: 6px 10px; font-size: 12px; line-height: 1.2; }
   .balloon strong { margin-bottom: 1px; font-size: 10px; }
 }
+.balloon strong:has(.track) {
+  padding-right: 58px;
+  text-align: left;
+}
+.balloon .track {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  min-width: 62px;
+  min-height: 44px;
+  padding: 0 5px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: #ffe1a3;
+  pointer-events: auto;
+  font: 750 11px/1 system-ui,sans-serif;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.balloon .track:focus-visible { outline: 2px solid #ffe1a3; }
+@media (max-width:360px), (max-height:500px) {
+  .balloon .track { padding-bottom: 18px; }
+}

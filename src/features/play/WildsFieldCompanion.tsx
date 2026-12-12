@@ -7,7 +7,8 @@ import * as THREE from "three";
 import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import { beginCreatureVoiceStream, creatureVoiceBusy } from "./creature-voice-playback";
 import { creatureVoiceSignature } from "./creature-voice-signature";
-import { companionTemperament } from "./companion-collection";
+import type { TrailCharacter } from "./companion-presence";
+import { projectWildsDiscoveryAccess } from "./wilds-discovery-story";
 import type { PlayState } from "./game-state";
 import type { PortableCardAsset } from "./portable-card";
 import type { AdventureCardCondition } from "./adventure/card-condition";
@@ -25,6 +26,7 @@ import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import styles from "./WildsFieldCompanion.module.css";
 
 export type FieldInput = {
+  track?: (destination: NonNullable<FieldReaction["route"]>) => void;
   owner: string; enabled: boolean; firstName: string; volume: number; voiceContext: () => AudioContext | null;
   memories: FieldObservation["shared"]; capabilities: FieldObservation["capabilities"]; home?: FieldObservation["home"];
 };
@@ -36,8 +38,8 @@ export type FieldExpression = {
 // The actor, its private speech and directional attention all read this one
 // short-lived performance. No writes to the shared world or creature history.
 export function WildsFieldCompanion({asset, condition, actor, motion, world, state, presence, travel, runtime,
-  terrainY, cover, uPulse, blocked, label, accent, hideLabel}: {
-  asset?: PortableCardAsset; condition?: AdventureCardCondition; actor: RefObject<THREE.Group | null>;
+  terrainY, cover, uPulse, blocked, label, accent, hideLabel, character}: {
+  character?: TrailCharacter; asset?: PortableCardAsset; condition?: AdventureCardCondition; actor: RefObject<THREE.Group | null>;
   motion: FieldExpression; world?: WildsWorldProjection | null; state: PlayState; presence?: WildsPresenceMotion;
   travel: FieldObservation["travel"]; runtime: WildsSiteRuntimeProjection; terrainY: number;
   cover?: WildsObstacleIndex; uPulse:number; blocked:boolean; label:string; accent:string; hideLabel:boolean;
@@ -48,7 +50,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
   const admitted = !!condition;
   const speaker = useMemo(() => asset && admitted ? wildzStreamingVoiceProfile(creatureVoiceSignature(asset)) : null,
     [asset, admitted]);
-  const temperament = useMemo(() => asset ? companionTemperament(asset) ?? "" : "", [asset]);
+  const temperament = character?.temperament ?? "";
   const shared = useMemo(() => field?.memories.filter(m => m.companionId === asset?.id) ?? [], [field?.memories,asset?.id]);
   const trails = useMemo(() => indexWildsPoints(runtime.sites, site => site.entrance),[runtime.sites]);
   const known = useMemo(() => new Set(state.explorationAtlas.siteKeys), [state.explorationAtlas.siteKeys]);
@@ -109,8 +111,8 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       writeWildsWeatherExposure({rain:0,wind:1,sheltered:false},weather,{x,y:terrainY,z},
         queryWildsObstacles(cover,{minX:x-1,maxX:x+1,minZ:z-1,maxZ:z+1})).sheltered;
     const reaction = noticeField(memory,{
-      player, firstName:field.firstName, seed:speaker.seed, quiet:/quiet|patient|cautious|gentle|shy/i.test(temperament),
-      fatigue:condition.fatigue, injuries:condition.injuries.length, stage:asset.manifest.stage,
+      player, firstName:field.firstName, seed:speaker.seed, quiet:character?.quiet ?? false, companion:character, tracking:!field.track,
+      fatigue:condition.fatigue, injuries:character?.injuries ?? condition.injuries.length, stage:asset.manifest.stage,
       weather: roof ? "shelter" : weather.storm ? "storm" : weather.precipitation < .22 ? "dry" : weather.snow ? "snow" : "rain",
       signal:hint ? {key:hint.medium,medium:hint.medium,point:hint.point} : undefined,
       travel, animal, home:field.home, shared, returning:shared.length>0,
@@ -151,6 +153,8 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
   if (!line || !active) return <Html center className="wilds-world-label" occlude={false} position={[0,.96,0]} zIndexRange={[10,0]}>
     <span>{label}</span>
   </Html>;
+  const route = line.route;
+  const offer = route && field?.track && !known.has(route.companionSite);
   return <Html position={[0,1.42,0]} zIndexRange={[18,12]} style={{pointerEvents:"none"}}
     calculatePosition={(node,camera,size)=>{
       vector.setFromMatrixPosition(node.matrixWorld).project(camera);
@@ -167,7 +171,21 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       return [center, wide ? 153 : Math.max(narrow ? 237 : size.width < 641 ? 254 : 106,y)];
     }}>
     <div ref={anchor} style={{"--accent": accent} as CSSProperties} className={styles.balloon} role="status" data-tone={line.tone}>
-      <strong>{label}</strong><span>{line.text}</span>
+      <strong>{label}{offer && <button type="button" className={styles.track}
+        aria-label={`Track ${route.label} with ${label}`}
+        onPointerDown={event=>event.stopPropagation()}
+        onClick={event=>{
+          event.stopPropagation();
+          const site = trails(state.player,32).find(item=>item.key===route.companionSite);
+          if (!site || known.has(site.key) || site.entrance.x!==route.x || site.entrance.z!==route.z ||
+              Math.hypot(route.x-state.player.x,route.z-state.player.z)>32 ||
+              !projectWildsDiscoveryAccess(site,field.capabilities).ready) return;
+          memory.suggestedSite = route.companionSite;
+          field.track?.(route);
+          voice.current?.abort();
+          motion.end = motion.mouth = 0;
+          setLine(null);
+        }}>Track ↗</button>}</strong><span>{line.text}</span>
     </div>
   </Html>;
 }

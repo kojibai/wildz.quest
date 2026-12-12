@@ -97,3 +97,35 @@ test("a shared build gets a fresh reaction and a storm passing brings relief", (
   assert.equal(explorerFirstName("Ari J."),"Ari");
   assert.doesNotMatch(personalAddress("","What is my name?",false)!.words,/Explorer/);
 });
+
+test("a suggested trail preserves a chosen route and celebrates only a witnessed discovery",()=>{
+  const site = { key:"ruin-1",family:"ruin",entrance:{x:15,z:0,layer:"ground"},routes:[] } as unknown as WildsDiscoverySiteProjection;
+  const state = createFieldAttention();
+  noticeField(state,observation,0);
+  const view = {...observation,trails:[site]};
+  assert.equal(noticeField(state,{...view,tracking:true},14000),null);
+  const route=noticeField(state,view,16000)?.route;
+  assert.deepEqual(route,{x:15,z:0,label:"What the wild kept",companionSite:site.key});
+  state.suggestedSite=site.key;
+  assert.equal(noticeField(state,{...view,tracking:true,player:site.entrance},51000),null);
+  const shared=[{id:"actual",kind:"discovered" as const,subjectId:site.key,position:site.entrance,label:"Discovered a ruin",timestamp:51500}];
+  const arrived={...view,shared,player:site.entrance,visited:new Set([site.key])};
+  assert.match(noticeField(state,arrived,52000)!.text,/found it/);
+  assert.equal(noticeField(state,arrived,98000),null);
+});
+
+test("a shared pause follows travel and carried battle outcomes affect the next reaction",()=>{
+  const state=createFieldAttention();
+  const companion = {temperament:"curious",quiet:false,curious:true,bond:80,confidence:.8,wins:0,losses:0,healing:false,injuries:0,tired:false,healed:0,side:-1,lead:.2};
+  const view={...observation,companion};
+  noticeField(state,view,0);
+  assert.equal(noticeField(state,view,50000),null);
+  const stop={...view,player:{x:8,z:0}};
+  assert.equal(noticeField(state,stop,60000),null);
+  assert.equal(noticeField(state,stop,70000)?.key,"quiet");
+  assert.equal(noticeField(state,stop,112000),null);
+  const won={...stop,companion:{...companion,wins:1}};
+  assert.match(noticeField(state,won,120000)!.text,/first win/);
+  assert.equal(noticeField(state,{...won,companion:{...won.companion,healing:true}},180000)?.key,"worn");
+  assert.equal(noticeField(state,won,240000)?.key,"healed");
+});

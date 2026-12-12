@@ -31,6 +31,8 @@ import type { WildsPlayerVaultPayload, createWildsPlayerVault } from "./wilds-pl
 import type { WildzPreparedIdentityOwnedCard } from "@/lib/receiz/wildz-identity-adapter";
 import { WildsCardScene } from "./WildsCardScene";
 import { WildsCreatureThumbnail } from "./WildsCreatureThumbnail";
+import {WildsCollectionGuide} from "./WildsCollectionGuide";
+import {indexVaultCollection} from "./wilds-collection-guide";
 import {companionQuery, companionSearch} from "./companion-collection";
 import {WildsCardFamily} from "./WildsCardFamily";
 import { WildsGrowthPanel } from "./WildsGrowthPanel";
@@ -152,20 +154,20 @@ export function WildsInventory({
   const secondParent = useMemo(() => fusionOpen && fusionParentB && selectedId !== fusionParentB
     ? state.inventory.find(asset => asset.id === fusionParentB) : undefined, [fusionOpen, fusionParentB, selectedId, state.inventory]);
   const orderedInventory = useMemo(() => sortWildzCards(state.inventory, cardOrder), [cardOrder, state.inventory]);
-  const searchText = useMemo(() => companionSearch(orderedInventory, state.adventureConditions), [orderedInventory, state.adventureConditions]);
+  const guide = useMemo(() => indexVaultCollection(orderedInventory), [orderedInventory]);
+  const inventoryIds = guide.inventoryIds;
+  const search = useMemo(() => companionSearch(orderedInventory, state.adventureConditions), [orderedInventory, state.adventureConditions]);
   const matches = useMemo(() => {
     const tokens = companionQuery(query);
+    if (!tokens.length && rarity === "all" && guide.allKnown) return orderedInventory;
     return orderedInventory.filter((asset, index) => {
       const form = creatureForm(asset.manifest.formId);
       if (!form || (rarity !== "all" && form.rarity !== rarity)) return false;
-      if (!tokens.length) return true;
-      const text = searchText(index);
-      return tokens.every(token => text.includes(token));
+      return !tokens.length || search.matches(index, tokens);
     });
-  }, [orderedInventory, query, rarity, searchText]);
+  }, [orderedInventory, query, rarity, search, guide.allKnown]);
   const pageSize = inventoryPageSize(compact);
   const previousPageSize = useRef(pageSize);
-  const inventoryIds = useMemo(() => orderedInventory.map(asset => asset.id), [orderedInventory]);
   const [page, setPage] = useState(() => focusedAssetId
     ? inventoryPageForAsset(inventoryIds, focusedAssetId, pageSize)
     : 0);
@@ -322,6 +324,12 @@ export function WildsInventory({
     if (saveResetTimer.current !== null) window.clearTimeout(saveResetTimer.current);
   }, []);
 
+  const inspectHeldCard = (id: string) => {
+    setQuery("");
+    setRarity("all");
+    setPage(inventoryPageForAsset(inventoryIds, id, pageSize));
+    setSelectedId(id);
+  };
   const changePage = (nextPage: number) => setPage(clampInventoryPage(nextPage, matches.length, pageSize));
   const endSwipe = (
     target: HTMLElement,
@@ -544,6 +552,7 @@ export function WildsInventory({
           <option value="oldest">Oldest</option>
         </select>
       </div>
+      <WildsCollectionGuide guide={guide} onInspect={inspectHeldCard} />
       <div className="wilds-inventory-layout">
         <div
           className="wilds-inventory-page"
@@ -600,16 +609,11 @@ export function WildsInventory({
         {selected && selectedForm ? (
           <aside className={`wilds-inventory-detail${selectedRetired ? " is-retired" : ""}`}>
             <div className={`wilds-selected-card-stage${cardSaveState === "success" ? " is-secured" : ""}`}>
-              {selectedRetired ? <div className="wilds-vault-card-memorial"><WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={false} deferBack /><strong>Retired memorial · swipe to view death record</strong></div> : <WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={speakingAssetId === selected.id} deferBack />}
+              {selectedRetired ? <div className="wilds-vault-card-memorial"><WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={false} deferBack tapToFlip /><strong>Retired memorial · swipe to view death record</strong></div> : <WildsCardScene onSaveProof={() => saveVerifiedCard(selected)} asset={selected} condition={state.adventureConditions[selected.id]} origin={origin} qr={qr} speaking={speakingAssetId === selected.id} deferBack tapToFlip />}
               {cardSaveState === "success" ? <span aria-hidden="true" className="wilds-card-save-celebration"><i /><i /><i /><i /></span> : null}
             </div>
             {publicLinkStatus ? <div role="status" className={`wilds-card-public-link-status ${styles.publicLinkStatus}`}><Icons.external aria-hidden="true" size={18} /><div><strong>Public sharing link</strong><span>{publicLinkStatus}</span></div></div> : null}
-            <WildsCardFamily key={selected.id} card={selected} inventory={orderedInventory} onInspect={id => {
-              setQuery("");
-              setRarity("all");
-              setPage(inventoryPageForAsset(inventoryIds, id, pageSize));
-              setSelectedId(id);
-            }} />
+            <WildsCardFamily key={selected.id} card={selected} inventory={orderedInventory} onInspect={inspectHeldCard} />
             <WildsGrowthPanel
               key={selected.id} asset={selected} retired={selectedRetired}
               catalystIds={state.ascensionCatalysts}

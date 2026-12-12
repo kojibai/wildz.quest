@@ -56,10 +56,12 @@ export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedM
     // Explorer publishes after this callback. A missing explorer must not
     // leave a wake or startle response suspended at the previous position.
     breeze.field.disturbance = breeze.field.wake = 0;
-    if (reducedMotion) { breeze.field.rain = 0; breeze.wind.value.set(0, 0); return; }
+    breeze.field.nowMs = 0;
     const elapsed = Math.min(1_000, Math.max(0, performance.now() - breeze.anchor.elapsed));
     const visualPulse = breeze.anchor.pulse + Math.floor(elapsed / KAI_PULSE_DURATION_MS * 1_000_000);
     writeWildsKaiWeather(breeze.vector, visualPulse, player.x, player.z);
+    // Keep the world facts available for captions even when visual motion is disabled.
+    if (reducedMotion) { breeze.field.rain = 0; breeze.wind.value.set(0, 0); return; }
     breeze.field.rain = breeze.vector.precipitation * THREE.MathUtils.smoothstep(breeze.vector.temperature, .30, .34);
     breeze.phase.value = (anchorX * .71 + anchorZ * .34 - clock.elapsedTime * 2.05) % (Math.PI * 2);
     breeze.wind.value.set(breeze.vector.windX * .003, breeze.vector.windZ * .003);

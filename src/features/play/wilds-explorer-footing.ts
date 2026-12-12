@@ -51,3 +51,44 @@ export function wildsSlopingAnkleDrop(drop: number, forward: number, grade: numb
 export function wildsPlantedLegTilt(shift: number, roll: number, drop: number, swing: number) {
   return (-roll - Math.atan2(shift, Math.max(.28, drop))) * (1 - Math.max(0, swing) * .72);
 }
+
+type StopPose = {
+  active: boolean; elapsed: number; lead: number; impulse: number;
+  stagger: number; lift: number; sink: number;
+};
+
+/**
+ * On release, tip over the leading boot and let the rear boot take a short
+ * settling step. Hold a small stagger rather than sliding both soles back to
+ * centre. Only animation consumes this state, never travel or the camera.
+ */
+export function writeWildsStopPose(
+  pose: StopPose, dt: number, walking: boolean, moving: boolean,
+  stride: number, sway: number, drive: number, running: boolean
+) {
+  if (!walking) {
+    pose.active = false;
+    pose.stagger = pose.lift = pose.sink = pose.impulse = 0;
+    return;
+  }
+  if (moving) {
+    pose.active = true;
+    pose.elapsed = 0;
+    pose.impulse = drive;
+    // When the legs cross, the boot currently bearing weight stays forward.
+    pose.lead = Math.abs(stride) > .12 ? stride : (sway > 0 ? -.12 : .12);
+    pose.stagger *= Math.exp(-dt * 37);
+    if (Math.abs(pose.stagger) < .0001) pose.stagger = 0;
+    pose.lift = pose.sink = 0;
+    return;
+  }
+  if (!pose.active) return;
+  const t = pose.elapsed = Math.min(1, pose.elapsed + dt / (running ? .24 : .19));
+  // Follow the same rate as the previous swinging stride's decay.
+  const weight = 1 - Math.exp(-24 * t * (running ? .24 : .19));
+  pose.stagger = Math.sign(pose.lead) * Math.min(.105, .032 + .09 * Math.abs(pose.lead)) * pose.impulse * weight;
+  const arc = 4 * t * (1 - t) * pose.impulse;
+  pose.lift = arc * (running ? .047 : .032) * Math.min(1, 3 * Math.abs(pose.lead));
+  pose.sink = arc * (1 - t) * (running ? .047 : .027);
+  if (t === 1) pose.active = false;
+}

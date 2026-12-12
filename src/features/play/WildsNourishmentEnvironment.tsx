@@ -21,6 +21,9 @@ import type { WildsQualityTier } from './wilds-quality-profile';
 import type { WildsWorldProjection } from './wilds-world-state';
 import type { WildsNourishmentPlantProjection, WildsWildAnimalProjection, WildsOwnedLivestockProjection } from './WildsNourishmentPanel';
 import { wildsFaunaHearsContact, wildsFaunaSeesActor, wildsFaunaSeesExplorer, writeWildsFaunaAttention, type WildsFaunaAttentionPose, type WildsPresenceMotion } from './wilds-presence-motion';
+import { createFaunaExposure, writeFaunaWeather } from './wilds-fauna-weather';
+import { wildsFieldForScene } from './use-wilds-foliage-breeze';
+import type { WildsKaiWeatherSample } from './wilds-kai-wind';
 import { appendWildsFaunaBody } from './wilds-fauna-contact';
 
 export type WildsNourishmentEnvironmentProps = Readonly<{
@@ -83,6 +86,9 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     x: number; y: number; z: number; atMs: number; startedAt: number; sampledAt: number; bodyYaw: number; lookYaw: number;
   }>());
   const observedContact = useRef(-Infinity);
+  const exposureById = useRef(new Map<string, ReturnType<typeof createFaunaExposure>>());
+  const weatherPose = useRef<WildsFaunaAttentionPose | null>(null);
+  const witness = useRef({id:"", atMs:-Infinity, x:0, y:0, z:0});
   const nextSight = useRef({ atMs: 0, index: 0 });
   const reactionPose = useRef<WildsFaunaAttentionPose | null>(null);
   const sceneData = useMemo(() => ({ presence: props.presenceMotion }), [props.presenceMotion]);
@@ -201,7 +207,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     }
     finish(plants.current,SHAPES);
   };
-  const drawAnimals=(kai:number, camera?: THREE.Camera)=>{
+  const drawAnimals=(kai:number, camera?: THREE.Camera, weather?: WildsKaiWeatherSample)=>{
     const current=latest.current,outer=!current.spaceId||current.spaceId==='wildz.space.outer.v1';reset(animals.current,ANIMAL_SHAPES);
     if (camera) {
       camera.updateMatrixWorld();
@@ -235,6 +241,22 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         faunaView.bounds.radius = (animal.species === "meadow-goat" ? 1.15 : .7) * pose.size;
         if (!faunaView.frustum.intersectsSphere(faunaView.bounds)) return;
       }
+      if (weather && outer && !effect && !current.reducedMotion && !current.suspended) {
+        let exposure = exposureById.current.get(animal.animalId);
+        if (exposure || weather.precipitation > .04 || weather.windSpeed > 2.4) {
+          if (!exposure) {
+            exposure = createFaunaExposure();
+            exposureById.current.set(animal.animalId,exposure);
+          }
+          const visual = weatherPose.current ??= {...pose};
+          Object.assign(visual,pose);
+          writeFaunaWeather(exposure, visual, animal.species, heading, p, groundY, weather, current.cover,
+            now, listening.current.has(animal.animalId));
+          pose = visual;
+          if (exposure.load < .001 && now - exposure.shedAt > 675 && weather.precipitation < .04 && weather.windSpeed < 2.4)
+            exposureById.current.delete(animal.animalId);
+        }
+      }
       const size=effect?.scale??1,lean=effect?.lean??0,cosLean=Math.cos(lean),sinLean=Math.sin(lean);
       if(selectionRing.current&&current.selectedAnimalId===animal.animalId&&!effect){selectionRing.current.visible=true;selectionRing.current.position.set(p.x-sceneOrigin.current.x,groundY-sceneOrigin.current.y+.025,p.z-sceneOrigin.current.z);selectionRing.current.scale.setScalar(animal.species==='meadow-goat'?.55:.32);}
       drawWildsFauna(animal.species,gait,moving,grazing,(shape,x,y,z,sx,sy,sz,tone,tilt=0,roll=0,yaw=0)=>{
@@ -255,13 +277,27 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       const sawCompanion = !heard && !saw && animal === sightAnimal && companion?.spaceId === spaceId && now - companion.atMs < 250
         && wildsFaunaSeesActor(motion.position, motion.heading, companion, .48, 4.4, current.cover);
       const source = heard ? contact : saw ? current.origin : sawCompanion ? companion : null;
-      if (presence && source) {
+      // A second animal may notice its neighbour raise its head. Use the
+      // current rotating sight sample and never relay a reaction twice.
+      const neighbour = witness.current;
+      const social = !source && animal === sightAnimal && animal.animalId !== neighbour.id
+        && now - neighbour.atMs > 150 && now - neighbour.atMs < 1350
+        && wildsFaunaSeesActor(motion.position, motion.heading, neighbour, .44, 4.2, current.cover);
+      const cue = source ?? (social ? neighbour : null);
+      if (presence && cue) {
         const prior = listening.current.get(animal.animalId);
         if (prior) {
-          prior.x = source.x; prior.y = source.y; prior.z = source.z; prior.atMs = now;
+          prior.x = cue.x; prior.y = cue.y; prior.z = cue.z; prior.atMs = now;
         } else listening.current.set(animal.animalId, {
-          x: source.x, y: source.y, z: source.z, atMs: now, startedAt: now, sampledAt: now, bodyYaw: 0, lookYaw: 0
+          x: cue.x, y: cue.y, z: cue.z, atMs: now, startedAt: now, sampledAt: now, bodyYaw: 0, lookYaw: 0
         });
+      }
+      if (presence && source) {
+        if (now - neighbour.atMs > 1350) {
+          neighbour.id = animal.animalId;
+          neighbour.x = motion.position.x; neighbour.y = motion.position.y; neighbour.z = motion.position.z;
+          neighbour.atMs = now;
+        }
         const attention = presence.attention;
         attention.x = motion.position.x; attention.y = motion.position.y; attention.z = motion.position.z;
         attention.species = animal.species;
@@ -357,6 +393,8 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     }
     for (const animal of visibleAnimals) animalPicks.current.get(animal.animalId)!.animal=animal;
     for (const id of listening.current.keys()) if (!outer || props.suspended || !animalPicks.current.has(id)) listening.current.delete(id);
+    for (const id of exposureById.current.keys()) if (!outer || props.suspended || !animalPicks.current.has(id)) exposureById.current.delete(id);
+    if (!outer || props.suspended || !animalPicks.current.has(witness.current.id)) witness.current.atMs = -Infinity;
     renderedAnimals.current=visibleAnimals;
     const presentationChanged=renderedHunt.current!==props.hunt||renderedSelection.current!==props.selectedAnimalId;
     renderedHunt.current=props.hunt;renderedSelection.current=props.selectedAnimalId;
@@ -364,11 +402,11 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     // immediately when picking, visibility, or the actual mounted batch changes.
     if(animalChanged||resourcesChanged||originChanged||presentationChanged){time.current.lastDraw=now;drawAnimals(clock!.read(now));}
   });
-  useFrame(({ camera })=>{
+  useFrame(({ camera, scene })=>{
     const now=performance.now();
     if(!time.current.clock||(!renderedAnimals.current.length&&!latest.current.hunt))return;
     time.current.lastDraw=now;
-    drawAnimals(time.current.clock.read(now), camera);
+    drawAnimals(time.current.clock.read(now), camera, scene ? wildsFieldForScene(scene)?.weather : undefined);
   });
   const activate=(event:ThreeEvent<MouseEvent>,collection:Record<Shape,Batch>,shape:Shape)=>{
     const pick=event.instanceId===undefined?undefined:collection[shape].picks[event.instanceId];if(!pick)return;event.stopPropagation();

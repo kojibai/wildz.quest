@@ -1,4 +1,5 @@
 "use client";
+import { trailCharacter, writeTrailLead } from "./companion-presence";
 import { WildsFieldCompanion, FieldContext, type FieldInput, type FieldExpression } from "./WildsFieldCompanion";
 import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import {WildsBuildingClearancePiles} from './WildsBuildingClearancePiles';
@@ -51,7 +52,6 @@ import { Html, OrbitControls, Sparkles } from "@react-three/drei";
 import * as THREE from "three";
 import {
   creatureCards,
-  playableInventory,
   selectedCard,
   type CreatureCard,
   type PlayState
@@ -626,14 +626,17 @@ function WildsScene({
   const activeFloorY = Math.max(siteSpace.position.y, outdoorFloorY);
   const homeResidentsNearby = homeResidents && siteSpace.spaceId === "wildz.space.outer.v1"
     && Math.hypot(homeResidents.shelterPosition.x-state.player.x,homeResidents.shelterPosition.z-state.player.z) <= 30;
-  const ownedResidentIds = useMemo(() => homeResidentsNearby
-    ? playableInventory({ inventory: state.inventory, adventureConditions: state.adventureConditions }).map(card => card.id)
-    : [], [homeResidentsNearby, state.inventory, state.adventureConditions]);
+  // PlayCampaign already selected the playable inventory for this exact source.
+  // Never intersect a stale projection by id with a different inventory.
+  const ownedResidentIds = useMemo(() => homeResidentsNearby && homeResidents
+    && homeResidents.inventory === state.inventory && homeResidents.conditions === state.adventureConditions
+      ? homeResidents.cards.map(card => card.id) : [],
+    [homeResidentsNearby, homeResidents, state.inventory, state.adventureConditions]);
   const homeResidentCards = useMemo(() => {
     // Runtime membership mutates in place; this token invalidates resident exclusion.
     void crewTravelMembershipRevision;
     return homeResidentsNearby && homeResidents ? projectWildsHomeResidents({
-    candidates: homeResidents.cards, ownedIds: ownedResidentIds,
+    candidates: homeResidents.cards, ownedIds: ownedResidentIds, day: homeResidents.day,
     excludedIds: wildsCrewResidentExcludedIds([activeAsset?.id ?? "", ...supportCards.map(card => card.id)], crewTravelRuntime?.current ?? new Map()),
     shelterPosition: homeResidents.shelterPosition, player: homeResidents.shelterPosition,
     spaceId: "wildz.space.outer.v1"
@@ -807,7 +810,7 @@ function WildsScene({
         playerFormId={playerBattleForm}
         wild={wildBattleActor} wildFormId={state.encounter.phase === "idle" ? undefined : state.encounter.formId}
         reducedMotion={qualityProfile.reducedMotion} suspended={suspended} />
-      {homeResidentsNearby && homeResidents && <WildsHomeResidents shelterPosition={homeResidents.shelterPosition} cards={homeResidentCards} player={state.player} terrainElevation={activeFloorY} reducedMotion={qualityProfile.reducedMotion} />}
+      {homeResidentsNearby && homeResidents && <WildsHomeResidents shelterPosition={homeResidents.shelterPosition} runtime={siteRuntime} obstacles={crewObstacles} suspended={suspended || !!state.battle} conditions={state.adventureConditions} cards={homeResidentCards} player={state.player} terrainElevation={activeFloorY} reducedMotion={qualityProfile.reducedMotion} />}
       <Sparkles key={`wilds-world-sparkles-${worldSparkleCount}`} count={worldSparkleCount} scale={[8, 2.4, 8]} size={2.1} speed={qualityProfile.reducedMotion ? 0 : kaiExpression.particleSpeed} color={kaiExpression.accent} />
     </WildsReadabilityProvider>
   );
@@ -1110,7 +1113,7 @@ function isBattleTelemetryPhase(phase: PlayState["encounter"]["phase"]) {
 function useCrewFollower(input: {
   player: PlayState["player"]; terrainElevation: number; siteRuntime: WildsSiteRuntimeProjection;
   siteSpace: WildsSiteSpaceState; obstacles: readonly WildsTerrainObstacle[];
-  assetId: string; proofDigest: string; crewTravelRuntime?: MutableRefObject<WildsCrewTravelRuntime>; crewRelocationKey?: string | number; kaiUPulse: number; locomotion?: "ground" | "swim" | "air"; enabled: boolean; mode: "follow" | "roam"; cadenceMs: number; seed: number; offsetX: number; offsetZ: number;
+  assetId: string; proofDigest: string; crewTravelRuntime?: MutableRefObject<WildsCrewTravelRuntime>; crewRelocationKey?: string | number; kaiUPulse: number; locomotion?: "ground" | "swim" | "air"; enabled: boolean; mode: "follow" | "roam"; cadenceMs: number; seed: number; lead?: number; offsetX: number; offsetZ: number;
   workSource?: WildsActiveWorkSource | null;
   partyCanClimb?: boolean;
   suspended?: boolean;
@@ -1144,6 +1147,7 @@ function useCrewFollower(input: {
   }));
   const priorLocomotion = useRef(input.locomotion ?? "ground");
   const returningFromWork = useRef(false);
+  const initiative = useRef({x:0,z:0});
   const alongside = useRef({ playerX: input.player.x, playerZ: input.player.z,
     changedAt: performance.now(), movingUntil: 0, speed: 0, initialized: false });
   const heading = useRef({ playerX: input.player.x, playerZ: input.player.z, heading: 0, desiredHeading: 0 });
@@ -1168,8 +1172,13 @@ function useCrewFollower(input: {
     if (current.mode === "follow" && !current.workSource && !current.crewTravelRuntime?.current.has(current.assetId)) {
       // The original companion formation is player-relative. Rotating this
       // destination and independently chasing each input packet caused vibration.
-      target.current.x = current.player.x + current.offsetX;
-      target.current.z = current.player.z + current.offsetZ;
+      const lead = initiative.current;
+      if (current.lead && !returningFromWork.current) {
+        const dx = current.player.x - alongside.current.playerX, dz = current.player.z - alongside.current.playerZ;
+        if (dx || dz) writeTrailLead(lead,dx,dz,Math.hypot(dx,dz),current.lead);
+      } else lead.x = lead.z = 0;
+      target.current.x = current.player.x + current.offsetX + lead.x;
+      target.current.z = current.player.z + current.offsetZ + lead.z;
     } else writeWildsCrewAlongsideTarget(target.current, heading.current, current.player, current.offsetX, delta);
     let x = target.current.x, z = target.current.z;
     const excursion = current.mode === "roam" && (!current.locomotion || current.locomotion === "ground") ? current.crewTravelRuntime?.current.get(current.assetId) : undefined;
@@ -1290,8 +1299,8 @@ function useCrewFollower(input: {
       // substeps run for an ordinary following companion.
       p.x = target.current.x; p.y = target.current.y; p.z = target.current.z;
       const localY = current.locomotion && current.locomotion !== "ground" ? 0 : p.y - current.terrainElevation;
-      group.current.position.x = current.offsetX;
-      group.current.position.z = current.offsetZ;
+      group.current.position.x = current.offsetX + initiative.current.x;
+      group.current.position.z = current.offsetZ + initiative.current.z;
       group.current.position.y = follow.initialized
         ? THREE.MathUtils.damp(group.current.position.y, localY, 6.5, Math.min(delta, .05)) : localY;
       follow.initialized = true;
@@ -1399,10 +1408,12 @@ function ActiveCompanion({ cover, asset, appearance, presenceMotion, hunt, battl
   const travelerCanClimb = useMemo(() => {
     try { return Boolean(asset && condition && projectWildsTraversalCapabilities(asset,condition).capabilities.includes("climb")); } catch { return false; }
   }, [asset,condition]);
-  const { group, gait } = useCrewFollower({ suspended, world, travelerCanClimb, partyCanClimb, assetId: asset?.id ?? state.selectedAssetId, proofDigest: asset?.proof.digest ?? "", crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, enabled, player: state.player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance?.cadenceMs ?? 3200, seed, offsetX: -1.08, offsetZ: .42, workSource: activeWorkSource });
   const readability = useWildsReadability();
-  const workPose = useRef<WildsCreaturePose>("curious");
+  const character = useMemo(() => asset && condition ? trailCharacter(asset,condition) : undefined,[asset,condition]);
   const hunting = Boolean(hunt && hunt.hunterAssetId === asset?.id);
+  const groundedFollow = !state.battle && !hunting && !activeWorkSource && mode === "follow" && locomotion === "ground";
+  const { group, gait } = useCrewFollower({ suspended, world, travelerCanClimb, partyCanClimb, assetId: asset?.id ?? state.selectedAssetId, proofDigest: asset?.proof.digest ?? "", crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, enabled, player: state.player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance?.cadenceMs ?? 3200, seed, offsetX: groundedFollow ? character?.side ?? -1.08 : -1.08, lead: groundedFollow && enabled && readability.motionScale ? character?.lead : 0, offsetZ: .42, workSource: activeWorkSource });
+  const workPose = useRef<WildsCreaturePose>("curious");
   const presentationPose = state.battle ? battleActor.pose : activeWorkSource || hunting ? workPose : undefined;
   const huntMotion = useRef<THREE.Group>(null);
   const huntFrame = useMemo(createWildsHuntAnimationFrame, []);
@@ -1478,7 +1489,7 @@ function ActiveCompanion({ cover, asset, appearance, presenceMotion, hunt, battl
     <group name="active-companion" ref={group} scale={0.82}>
       <group ref={huntMotion}>
         <group ref={battleActor.node} name="wilds-battle-player-motion">
-          <WildsCreatureActor fieldExpression={expression} injuryCount={condition?.injuries.length} grounded gait={gait} attentionYaw={attentionYaw} poseRef={presentationPose} battleAnchors={battleActor} accent={fighterAppearance?.palette.accent ?? card.accent} anatomy={fighterAppearance?.anatomy} cadenceMs={fighterAppearance?.cadenceMs} face={fighterAppearance?.face} familyId={fighterAsset?.manifest.familyId ?? card.id} formId={fighterAsset?.manifest.formId ?? formId} glow={fighterAppearance?.palette.glow ?? card.accent} identityToken={fighterAppearance?.fingerprint} locomotion={locomotion} morphology={fighterAppearance?.morphology} pose={hunting ? "attack" : capabilityPresentation?.actorPose ?? "curious"} primary={fighterAppearance?.palette.primary ?? card.color} secondary={fighterAppearance?.palette.secondary ?? card.color} />
+          <WildsCreatureActor fieldExpression={expression} injuryCount={character?.injuries ?? condition?.injuries.length} grounded gait={gait} attentionYaw={attentionYaw} poseRef={presentationPose} battleAnchors={battleActor} accent={fighterAppearance?.palette.accent ?? card.accent} anatomy={fighterAppearance?.anatomy} cadenceMs={fighterAppearance?.cadenceMs} face={fighterAppearance?.face} familyId={fighterAsset?.manifest.familyId ?? card.id} formId={fighterAsset?.manifest.formId ?? formId} glow={fighterAppearance?.palette.glow ?? card.accent} identityToken={fighterAppearance?.fingerprint} locomotion={locomotion} morphology={fighterAppearance?.morphology} pose={hunting ? "attack" : capabilityPresentation?.actorPose ?? "curious"} primary={fighterAppearance?.palette.primary ?? card.color} secondary={fighterAppearance?.palette.secondary ?? card.color} />
           {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
             <BattleWorldTelemetry fighter={state.battle.player} position={[0, 1.9, 0]} side="player" feedback={feedback} />
           ) : null}
@@ -1498,7 +1509,7 @@ function ActiveCompanion({ cover, asset, appearance, presenceMotion, hunt, battl
       <WildsFieldCompanion key={asset && asset.manifest.ownerReceizId + ":" + asset.id}
           accent={fighterAppearance?.palette.accent ?? card.accent}
           hideLabel={!!combatant} asset={asset} label={asset?.manifest.name ?? card.name}
-          actor={group} condition={condition} motion={expression} travel={locomotion} world={world} state={state}
+          actor={group} condition={condition} character={character} motion={expression} travel={locomotion} world={world} state={state}
           runtime={siteRuntime} terrainY={terrainElevation} uPulse={kaiUPulse} presence={presenceMotion} cover={cover}
           blocked={suspended || !!activeWorkSource || hunting || mode !== "follow" || !!state.battle}/>
     </group>

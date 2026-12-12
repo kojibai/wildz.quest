@@ -2333,8 +2333,10 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       return { ...state, lastEvent: `${previous.manifest.name} needs more levels and bond before evolving.` };
     }
     const evolved = evolvePortableCard({ previous, nextFormId: next.id, evolvedAt: input.evolvedAt, growth: growthForAsset(state, previous) });
+    const revision = currentRevision(evolved);
     return {
       ...state,
+      transformation: { assetId: evolved.id, fromRevision: revision.revision - 1, toRevision: revision.revision, reason: revision.reason.label },
       inventory: admitLocallySealedWildsInventory(state.inventory.map((asset) => asset.id === evolved.id ? evolved : asset)),
       pendingSyncAssetIds: Array.from(new Set([...state.pendingSyncAssetIds, evolved.id])),
       cardXp: state.cardXp + 25,

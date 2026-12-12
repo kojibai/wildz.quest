@@ -57,6 +57,11 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
             <small>Stage {chapter.origin.stage} → {chapter.stage}</small>
             {chapter.rank > 0 && <strong>Ascension {chapter.rank}</strong>}
           </div>}
+          {chapter.memory && chapter.memory.kind !== "evolved" && <div className={styles.line}>
+            <strong>{chapter.memory.label}</strong><small>{chapter.memory.track}</small>
+          </div>}
+          {chapter.memory?.kind === "evolved" && chapter.memory.gained.length > 0 &&
+            <p>Learned {chapter.memory.gained.join(" · ")}</p>}
           {life && <>
             <div className={styles.line}>
               <strong>Vitality · {life.vitality}/{life.maxVitality}</strong>

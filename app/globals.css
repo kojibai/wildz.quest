@@ -12046,23 +12046,50 @@ button.product-purchase-secondary-link {
 .wilds-card-float {
   width: 100%;
   aspect-ratio: 5 / 7;
-  transform: rotateX(var(--tilt-x)) rotateY(var(--tilt-y)) translateZ(42px);
+  transform: rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
   transform-style: preserve-3d;
   animation: wilds-public-float 4.6s ease-in-out infinite;
   transition: transform 120ms ease-out;
 }
 
-.wilds-card-flipper { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform 780ms cubic-bezier(.2,.78,.2,1); }
-.wilds-card-flipper.is-flipped { transform: rotateY(180deg); }
-.wilds-card-face { position: absolute; inset: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; transform-style: preserve-3d; }
+/* The two inks face outward on opposite sides of the same thin edge.
+   Visibility follows perspective continuously through the midpoint. */
+.wilds-card-flipper {
+  position: relative; width: 100%; height: 100%; transform-style: preserve-3d;
+  transform: rotateY(calc(var(--turn-angle, 0deg) + var(--turn-drag, 0deg)));
+  transition: transform 610ms cubic-bezier(.2,.7,.2,1);
+}
+.wilds-card-scene[data-dragging] .wilds-card-flipper { transition: none; }
+.wilds-card-scene:is(:focus-within,:hover,[data-dragging]) .wilds-card-float,
+.wilds-card-float:has(.is-flipped) { animation-play-state: paused; }
+.wilds-card-flipper::before, .wilds-card-flipper::after {
+  content: ""; position:absolute; inset: 5% auto 5% -1px; width: 2px;
+  background: linear-gradient(#a18046,#ffeeb9 24%,#7dc5ba 55%,#fff4cd 85%,#835f39);
+  transform:rotateY(-90deg); pointer-events:none;
+}
+.wilds-card-flipper::after { left:auto; right:-1px; transform: rotateY(90deg); }
+.wilds-card-face { position: absolute; inset: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
 .wilds-card-face > * { width: 100%; height: 100%; }
-.wilds-card-face-front { opacity: 1; transform: translateZ(0.1px); }
-.wilds-card-face-back { opacity: 0; pointer-events: none; transform: rotateY(180deg); }
-.wilds-card-flipper.is-flipped .wilds-card-face-front { opacity: 0; pointer-events: none; }
-.wilds-card-flipper.is-flipped .wilds-card-face-back { opacity: 1; pointer-events: auto; }
+.wilds-card-face-front { transform: translateZ(0.1px); }
+.wilds-card-face-back { pointer-events: none; transform: rotateY(180deg) translateZ(1px); }
+.wilds-card-flipper.is-flipped .wilds-card-face-front { pointer-events: none; }
+.wilds-card-flipper.is-flipped .wilds-card-face-back { pointer-events: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .wilds-card-scene .wilds-card-face-front::after {
+    content:""; position:absolute; inset:0; pointer-events:none; border-radius: 6% / 4.29%;
+    background:radial-gradient(ellipse 70% 56% at var(--shine-x,20%) var(--shine-y,10%),#fffbe730,transparent 68%);
+    opacity:0; transition:opacity .28s ease-out;
+  }
+  .wilds-card-scene:is(:hover,[data-dragging]) .wilds-card-face-front::after { opacity:1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wilds-card-face-back { opacity: 0; }
+  .wilds-card-flipper.is-flipped .wilds-card-face-back { opacity: 1; }
+  .wilds-card-scene .wilds-card-flipper { transition:none; transform:rotateY(var(--turn-angle,0deg)); }
+}
 
 .wilds-card-back { height: 100%; overflow: hidden; color: #eefdff; background: radial-gradient(circle at 20% 6%, rgb(95 236 198 / 20%), transparent 30%), linear-gradient(155deg, #103746, #06151e 55%, #0d2634); border: 8px solid #7de8c8; border-radius: 25px; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 20%), 0 22px 60px rgb(0 0 0 / 38%); }
-.wilds-card-back-scroll { display: grid; height: 100%; gap: 10px; padding: 16px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.wilds-card-back-scroll { display: grid; text-align: left; overflow-wrap: anywhere; height: 100%; gap: 10px; padding: 16px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 
 /* Receiz Wilds shared-world multiplayer */
 .wilds-live-cluster { position: absolute; z-index: 24; top: calc(122px + var(--wildz-stage-safe-top)); right: 12px; display: flex; align-items: center; gap: 7px; }
@@ -12304,16 +12331,16 @@ button.product-purchase-secondary-link {
 .wilds-dna-fingerprint { display: flex; min-width: 0; max-width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 7px; border: 1px solid rgb(131 240 206 / 14%); border-radius: 8px; background: rgb(131 240 206 / 5%); }
 .wilds-dna-fingerprint span { color: #71949f; font-size: 7px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .wilds-dna-fingerprint code { min-width: 0; overflow: hidden; color: #93e8cf; font-size: 6px; letter-spacing: .025em; text-overflow: ellipsis; white-space: nowrap; }
-.wilds-card-back section p, .wilds-card-back dd { color: #b7cdd5; font-size: 9px; line-height: 1.4; overflow-wrap: anywhere; }
+.wilds-card-back section p, .wilds-card-back dd { color: #cde1e7; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .wilds-card-back dl { display: grid; gap: 5px; margin: 5px 0 0; }
 .wilds-card-back dl div { display: grid; grid-template-columns: 74px 1fr; gap: 7px; }
-.wilds-card-back dt { color: #6f929e; font-size: 8px; font-weight: 800; }
+.wilds-card-back dt { color: #97b7c1; font-size: 10px; font-weight: 800; }
 .wilds-card-back dd { margin: 0; overflow-wrap: anywhere; }
 .wilds-dossier-tags, .wilds-dossier-stat-grid, .wilds-card-proof-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .wilds-dossier-tags span, .wilds-dossier-role { padding: 3px 6px; color: #071c26; background: #83f0ce; border-radius: 999px; font-size: 8px; font-weight: 900; }
 .wilds-dossier-stat-grid span { display: grid; min-width: 42px; padding: 5px; text-align: center; background: rgb(255 255 255 / 6%); border-radius: 7px; }
 .wilds-dossier-stat-grid small { color: #7897a2; font-size: 6px; text-transform: uppercase; }
-.wilds-card-proof-dossier summary { cursor: pointer; color: #8ff2d2; font-size: 9px; font-weight: 900; }
+.wilds-card-proof-dossier summary { cursor: pointer; min-height: 44px; padding-block: 12px; color: #8ff2d2; font-size: 12px; font-weight: 900; }
 .wilds-proof-layers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0 5px; }
 .wilds-proof-layers > div { display: grid; min-width: 0; gap: 2px; padding: 7px; border: 1px solid rgb(131 240 206 / 12%); border-radius: 8px; background: rgb(255 255 255 / 3%); }
 .wilds-proof-layers span { color: #71949f; font-size: 6px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
@@ -12324,7 +12351,7 @@ button.product-purchase-secondary-link {
 .wilds-proof-checks { display: grid; gap: 4px; margin: 8px 0; }
 .wilds-proof-checks > div { display: flex; gap: 6px; font-size: 7px; }
 .wilds-proof-checks span { display: grid; }
-.wilds-card-proof-actions button { padding: 5px 7px; color: #eafff8; background: #0a2a35; border: 1px solid rgb(131 240 206 / 24%); border-radius: 7px; font-size: 7px; }
+.wilds-card-proof-actions button { min-height: 44px; padding: 6px 10px; color: #eafff8; background: #0a2a35; border: 1px solid rgb(131 240 206 / 24%); border-radius: 10px; font-size: 11px; }
 .wilds-card-back footer code { max-width: 230px; overflow: hidden; color: #78dcbc; font-size: 6px; text-overflow: ellipsis; }
 .wilds-card-back-qr { display: grid; flex: 0 0 auto; padding: 4px; place-items: center; background: linear-gradient(145deg, #fff, #eaf5f1); border: 1px solid rgb(131 240 206 / 55%); border-radius: 10px; box-shadow: 0 7px 20px rgb(0 0 0 / 32%); }
 .wilds-card-back footer img { border-radius: 5px; }
@@ -14323,7 +14350,7 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 
 .wilds-card-stats {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0,1fr));
   gap: 5px;
   margin: 0;
 }
@@ -14362,7 +14389,9 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   .wilds-collectible-card .wilds-card-abilities > div { padding: 2px 4px; }
   .wilds-collectible-card .wilds-card-abilities :is(strong,b),
   .wilds-collectible-card .wilds-card-stats dd { font-size: clamp(7px, 4cqi, 11px); }
-  .wilds-collectible-card .wilds-card-stats div { padding: 2px 1px; }
+  .wilds-collectible-card .wilds-card-stats { gap: clamp(1px,1cqi,3px); }
+  .wilds-collectible-card .wilds-card-stats dt { font-size: clamp(5px,3.9cqi,7px); }
+  .wilds-collectible-card .wilds-card-stats div { padding: 2px 0; min-width: 0; }
   .wilds-collectible-card .wilds-card-abilities p { font-size: 7px; }
 }
 
@@ -18364,5 +18393,23 @@ body:has(.wilds-stage.is-creation-placement) .wildz-pwa-notice { visibility: hid
     text-align: center;
     letter-spacing: 0;
     font-size: 9px;
+  }
+}
+
+/* A companion's trail marker belongs with navigation, above the play controls. */
+.wilds-stage .wilds-tracked-destination[data-companion-route] {
+  top: calc(164px + var(--wildz-top-hud-inset, 0px));
+  bottom: auto;
+  width: min(266px,calc(100% - 24px));
+  padding: 4px 5px 4px 12px;
+  gap: 5px;
+  background: linear-gradient(140deg,#153c35fa,#081f21fa);
+  border-color: #8ad3b679;
+}
+.wilds-tracked-destination[data-companion-route] > svg { display: none; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .wilds-stage .wilds-tracked-destination[data-companion-route] {
+    top: max(88px, calc(env(safe-area-inset-top) + 68px));
+    width: min(234px,48vw);
   }
 }

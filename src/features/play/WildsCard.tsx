@@ -18,7 +18,7 @@ import { creatureConsciousnessMotion } from "./creature-consciousness";
 import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities } from "./creature-capability-identity";
 import { projectLivingCardStory } from "./living-card-dossier";
 
-export const WildsCard = memo(function WildsCard({ asset, compact = false, condition, speaking = false, interactive = true }: { asset: PortableCardAsset; compact?: boolean; condition?: AdventureCardCondition | null; speaking?: boolean; interactive?: boolean }) {
+export const WildsCard = memo(function WildsCard({ asset, previousPortrait, replay = 0, compact = false, condition, speaking = false, interactive = true }: { asset: PortableCardAsset; previousPortrait?: PortableCardAsset; replay?: number; compact?: boolean; condition?: AdventureCardCondition | null; speaking?: boolean; interactive?: boolean }) {
   const card = useRef<HTMLElement>(null);
   const form = creatureForm(asset.manifest.formId);
   const variant = asset.manifest.variant.traits;
@@ -112,7 +112,13 @@ export const WildsCard = memo(function WildsCard({ asset, compact = false, condi
         <div><strong>{asset.manifest.name}</strong><span>{form.species}</span></div>
         <div>{fusionBorn ? <span aria-label="Hatched from a lineage egg" className="wilds-card-hatched-mark"><i /><i /></span> : null}<b>Lv. {level} · STAGE {form.stage}</b><small>{form.cardNumber}</small></div>
       </header>
-      <div aria-label={`${asset.manifest.name} is alive on the card face${speaking ? " and speaking" : ""}`} className="wilds-card-art heartbound-card-art" dangerouslySetInnerHTML={{ __html: creatureSvg }} />
+      {previousPortrait ? <div className={`wilds-card-art heartbound-card-art ${styles.change}`} aria-label={`${asset.manifest.name} transformed`}>
+        <div className="heartbound-card-art" dangerouslySetInnerHTML={{__html: creatureSvg}} />
+        <div key={replay} className={styles.before} aria-hidden="true"
+          dangerouslySetInnerHTML={{__html: wildsCardArtwork(previousPortrait)}} />
+      </div> : (
+        <div aria-label={`${asset.manifest.name} is alive on the card face${speaking ? " and speaking" : ""}`} className="wilds-card-art heartbound-card-art" dangerouslySetInnerHTML={{ __html: creatureSvg }} />
+      )}
       {death ? <div className="wilds-card-death-mark"><span>Memorial</span><strong>Deceased</strong></div> : null}
       <div className="wilds-card-rarity"><span>{form.rarity}</span><b>{form.foil}</b></div>
       {!compact ? <p className="wilds-card-front-story" title={story.full}>{story.excerpt}</p> : null}

@@ -63,7 +63,7 @@ export function WildsCardPage({ assetId, initialRecord = null }: { assetId: stri
   return (
     <main className="wilds-public-card-page">
       <Link className="wilds-card-home" href="/#play">← Back to Wilds</Link>
-      {asset ? <WildsCardScene asset={asset} origin={origin} qr={qr} /> : <div className="wilds-card-missing"><strong>{loading ? "Resolving verified card…" : "Verified public card unavailable"}</strong><p>{loading ? "Checking its portable proof and public Receiz projection." : "The card may not have been registered from its originating domain yet."}</p></div>}
+      {asset ? <WildsCardScene asset={asset} origin={origin} qr={qr} tapToFlip /> : <div className="wilds-card-missing"><strong>{loading ? "Resolving verified card…" : "Verified public card unavailable"}</strong><p>{loading ? "Checking its portable proof and public Receiz projection." : "The card may not have been registered from its originating domain yet."}</p></div>}
       <section className="wilds-card-dock" aria-label="Card details and transactions">
         <div className="wilds-card-dock-tabs">{(["Overview", "Proof", "Lineage", "Offers"] as const).map((item) => <button aria-pressed={tab === item} key={item} onClick={() => setTab(item)} type="button">{item}</button>)}</div>
         <p>{detail}</p>

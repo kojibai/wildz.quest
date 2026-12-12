@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {Icons} from "@/components/icons";
-import type {HeldConditions} from "./companion-collection";
+import {crewExperiences, type CrewExperience, type HeldConditions} from "./companion-collection";
 import {projectWildsTraversalCapabilities} from "./wilds-traversal-capabilities";
 import {emptyAdventureCondition} from "./adventure/card-condition";
 import {currentCreatureHistoryProjection} from "./living-card-proof";
@@ -20,6 +20,7 @@ export type WildsCrewView = {
   page: number;
   query: string;
   habitat?: string;
+  experience?: CrewExperience;
   filter: WildsCrewFilter;
   sort: WildsCrewSort;
 };
@@ -53,14 +54,15 @@ export function WildsCrewPanel({ owner, viewRef, cards, modes, leaderId, cardCon
       : cardConditions?.[card.id] ?? emptyAdventureCondition(card.id);
     return {id: card.id, capabilities: projectWildsTraversalCapabilities(card,condition).capabilities};
   }, [leaderId, cards, cardConditions]);
+  const [experience, setExperience] = useState<CrewExperience | undefined>(initial?.experience);
   const [region, setRegion] = useState(initial?.habitat ?? "");
   const habitat = entries.habitats.has(region) ? region : "";
-  const matches = useMemo(() => selectWildsCrewCards({entries, query, habitat, filter, sort, modes, accompanyingAssetIds}),
-    [entries, query, habitat, filter, sort, modes, accompanyingAssetIds]);
+  const matches = useMemo(() => selectWildsCrewCards({entries, query, habitat, experience, filter, sort, modes, accompanyingAssetIds}),
+    [entries, query, habitat, experience, filter, sort, modes, accompanyingAssetIds]);
   const browse = pageWildsCrewCards(matches, page);
   useEffect(() => {
-    if (owner && viewRef) viewRef.current = {owner, page: browse.page, query, habitat, filter, sort};
-  }, [owner, viewRef, browse.page, query, habitat, filter, sort]);
+    if (owner && viewRef) viewRef.current = {owner, page: browse.page, query, habitat, experience, filter, sort};
+  }, [owner, viewRef, browse.page, query, habitat, experience, filter, sort]);
   const accompanying = useMemo(() => new Set(accompanyingAssetIds), [accompanyingAssetIds]);
   const goToPage = (next: number) => {
     setPage(next);
@@ -70,6 +72,7 @@ export function WildsCrewPanel({ owner, viewRef, cards, modes, leaderId, cardCon
     setQuery("");
     setFilter("all");
     setRegion("");
+    setExperience(undefined);
     goToPage(0);
     searchRef.current?.focus();
   };
@@ -115,9 +118,9 @@ export function WildsCrewPanel({ owner, viewRef, cards, modes, leaderId, cardCon
       </div>
     </div> : null}
     {cards.length > 1 && <div className={styles.shortcuts} role="group" aria-label="Find companions by experience">
-      {["Care","Family","Lumber","Quarry","Victory","Healed"].map(term =>
-        <button key={term} type="button" aria-pressed={query === term}
-          onClick={() => { setQuery(query === term ? "" : term); goToPage(0); }}>{term}</button>)}
+      {crewExperiences.map(term =>
+        <button key={term} type="button" aria-pressed={experience === term}
+          onClick={() => { setExperience(experience === term ? undefined : term); goToPage(0); }}>{term}</button>)}
     </div>}
     {cards.length === 0 ? <p className="wilds-expedition-empty">Your next companion begins the story. Find a creature to start your crew.</p> : browse.total===0 ? <div className={styles.empty}><Icons.search size={25} aria-hidden="true" /><strong>No creatures found.</strong><p>Try another name or switch back to all creatures.</p><button type="button" onClick={reset}>Show all creatures</button></div> : <div className={`wilds-expedition-list ${styles.grid}`}>
       {browse.cards.map(card => <WildsCrewCreatureControls key={card.id} leader={leader} condition={cardConditions?.[card.id]} card={card} mode={modes[card.id]}

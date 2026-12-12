@@ -1,4 +1,4 @@
-import {companionBond, companionQuery, companionSearch, type HeldConditions} from "./companion-collection";
+import {companionBond, companionQuery, companionSearch, hasCrewExperience, type CrewExperience, type HeldConditions} from "./companion-collection";
 import {creatureForm} from "./creature-catalog";
 import {sortWildzCards} from "./card-sort";
 import type {PortableCardAsset} from "./portable-card";
@@ -18,9 +18,9 @@ export function indexWildsCrewCards(cards:readonly PortableCardAsset[], conditio
     if (habitat) habitats.set(habitat, (habitats.get(habitat) ?? 0) + 1);
   }
   return {
-    cards, habitats,
+    cards, habitats, conditions,
     // Opening or paging an unfiltered collection never normalizes the roster.
-    searchText: companionSearch(cards, conditions)
+    ...companionSearch(cards, conditions)
   };
 }
 
@@ -28,29 +28,29 @@ type CrewSelection = Readonly<{
   entries: ReturnType<typeof indexWildsCrewCards>;
   query: string;
   habitat?: string;
+  experience?: CrewExperience;
   filter: WildsCrewFilter;
   sort: WildsCrewSort;
   modes: Readonly<Record<string, WildsCrewMode>>;
   accompanyingAssetIds: readonly string[];
 }>;
 
-export function selectWildsCrewCards({entries, query, habitat, filter, sort, modes, accompanyingAssetIds}: CrewSelection) {
+export function selectWildsCrewCards({entries, query, habitat, experience, filter, sort, modes, accompanyingAssetIds}: CrewSelection) {
   const tokens = companionQuery(query);
-  if (!habitat && !tokens.length && filter === "all" && sort === "collection") return entries.cards;
+  if (!experience && !habitat && !tokens.length && filter === "all" && sort === "collection") return entries.cards;
 
   const withYou = filter === "with-you" ? new Set(accompanyingAssetIds) : null;
   const cards = entries.cards.filter((card, index) => {
     if (habitat && creatureForm(card.manifest.formId)?.habitat !== habitat) return false;
     if (withYou && !withYou.has(card.id)) return false;
     if (filter === "roaming" && modes[card.id] !== "roam") return false;
-    if (!tokens.length) return true;
-    const text = entries.searchText(index);
-    return tokens.every(token => text.includes(token));
+    if (experience && !hasCrewExperience(card, experience, entries.conditions?.[card.id])) return false;
+    return !tokens.length || entries.matches(index, tokens, entries.searchText(index));
   });
   if (sort === "rarity") return sortWildzCards(cards, sort);
   if (sort === "bond") {
-    const bond = new Map(cards.map(card => [card, companionBond(card)]));
-    cards.sort((a,b) => bond.get(b)! - bond.get(a)!);
+    return cards.map(card => ({card, bond: companionBond(card)}))
+      .sort((a,b) => b.bond - a.bond).map(entry => entry.card);
   }
   else if (sort === "name") cards.sort((a,b) => nameOrder.compare(a.manifest.name,b.manifest.name) || a.id.localeCompare(b.id));
   else if (sort === "newest") cards.sort((a,b) => b.manifest.capturedAt.localeCompare(a.manifest.capturedAt) || a.id.localeCompare(b.id));

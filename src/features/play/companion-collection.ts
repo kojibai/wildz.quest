@@ -31,6 +31,7 @@ export function companionBond(card: PortableCardAsset) {
 }
 
 function searchable(value: string) {
+  if (!/[^ -~]/.test(value)) return value.toLowerCase();
   return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
@@ -38,28 +39,70 @@ export function companionQuery(value: string) {
   return searchable(value).trim().split(/\s+/).filter(Boolean);
 }
 
-// Index display fields lazily for this roster. The last history source and
-// aggregate outcomes are sufficient here. Do not scan events or observer text.
+const workByElement = new Map<string, ReturnType<typeof projectWildsCreatureWorkFamilies>>();
+function workForElement(element: string) {
+  const prior = workByElement.get(element);
+  if (prior) return prior;
+  const families = projectWildsCreatureWorkFamilies(element);
+  workByElement.set(element, families);
+  return families;
+}
+
+export const crewExperiences = ["Care","Family","Lumber","Quarry","Victory","Healed"] as const;
+export type CrewExperience = typeof crewExperiences[number];
+
+// Shortcuts select actual traits and records. A creature called "Victory"
+// should still be searchable by name before it wins a battle.
+export function hasCrewExperience(card: PortableCardAsset, kind: CrewExperience, condition?: AdventureCardCondition) {
+  if (kind === "Care") {
+    const care = companionCare(card, condition);
+    return !!care && care !== "Memorial";
+  }
+  if (kind === "Family") return !!card.manifest.lineage?.parentAssetIds?.length ||
+    (isLivingCardAsset(card) && !!card.manifest.lineage.childAssetIds.length);
+  if (kind === "Lumber" || kind === "Quarry") {
+    const form = creatureForm(card.manifest.formId);
+    return !!form && workForElement(form.element).includes(kind === "Lumber" ? "lumber" : "quarry");
+  }
+  if (!isLivingCardAsset(card)) return false;
+  const projection = currentCreatureHistoryProjection(card);
+  const life = projection.growth.life;
+  return kind === "Victory" ? !!(projection.record?.wins || life?.victories) : !!life?.repairedScars.length;
+}
+
+// Keep names, shared catalog data and per-card experience separate. Opening
+// an unfiltered roster never builds strings. A hit in a title needs no history.
 export function companionSearch(cards: readonly PortableCardAsset[], conditions?: HeldConditions) {
   const byForm = new Map<string, string>();
-  const rows: string[] = [];
-  return (index: number) => {
-    if (rows[index] !== undefined) return rows[index];
+  const titles: string[] = [];
+  const details: string[] = [];
+  // As the first word grows, an earlier miss cannot become a match.
+  // Cache one byte per row only after the first miss. Erasing or replacing
+  // a word invalidates those misses, as does replacing this roster index.
+  let prefix = "";
+  let misses: Uint8Array | undefined;
+  function searchText(index: number) {
+    const m = cards[index]!.manifest;
+    return titles[index] ??= searchable(m.name + " " + m.species + " " + m.rarity + " " + (m.foil ?? ""));
+  }
+  function detail(index: number) {
+    if (details[index] !== undefined) return details[index];
     const card = cards[index]!;
     const m = card.manifest;
-    let formText = byForm.get(m.formId);
-    if (formText === undefined) {
-      const form = creatureForm(m.formId);
-      formText = form ? searchable([form.name, form.species, form.habitat, form.element, form.role,
-        form.cardNumber, ...form.abilities.map(ability => ability.name), ...projectWildsCreatureWorkFamilies(form.element)].join(" ")) : "";
-      byForm.set(m.formId, formText);
-    }
     const living = isLivingCardAsset(card) ? card : null;
     const history = living?.manifest.history;
     const record = history?.projection.record;
     const life = history?.projection.growth.life;
     const care = companionCare(card, conditions?.[card.id]);
-    const words = [m.name, m.species, m.rarity, m.foil, companionTemperament(card),
+    if (!living && m.variant?.generatorVersion === 1) {
+      // Legacy abilities and temperament are usually shared with the catalog,
+      // but retain any carried ability names and recorded lineage.
+      return details[index] = searchable((companionTemperament(card) ?? "") + " " +
+        (m.abilityNames?.join(" ") ?? "") + " " + m.variant.traits.visualFingerprint +
+        (m.lineage?.parentAssetIds?.length ? " family child" : "") +
+        (care === "Memorial" ? " memorial" : care ? " care " + care : ""));
+    }
+    const words = [companionTemperament(card), m.variant?.traits.visualFingerprint,
       m.abilityNames?.join(" "), living?.manifest.birthGenome.behavior.signatureGesture,
       m.lineage?.parentAssetIds?.length ? "family child" : "",
       living?.manifest.lineage.childAssetIds.length ? "family parent" : "",
@@ -67,8 +110,33 @@ export function companionSearch(cards: readonly PortableCardAsset[], conditions?
       record?.rescues ? "rescue" : "", record?.bossVictories ? "boss" : "",
       record?.wins || life?.victories ? "battle victory" : "", record?.losses || life?.losses ? "battle loss" : "",
       life?.repairedScars.length ? "healed" : "", care, care && care !== "Memorial" ? "care" : ""];
-    return rows[index] = formText + " " + searchable(words.join(" "));
-  };
+    return details[index] = searchable(words.join(" "));
+  }
+  function matches(index: number, tokens: readonly string[], title = searchText(index)) {
+    const first = tokens[0] ?? "";
+    if (first !== prefix) {
+      if (!first.startsWith(prefix)) misses?.fill(0);
+      prefix = first;
+    }
+    if (misses?.[index]) return false;
+    for (const token of tokens) {
+      if (title.includes(token)) continue;
+      const id = cards[index]!.manifest.formId;
+      let formText = byForm.get(id);
+      if (formText === undefined) {
+        const form = creatureForm(id);
+        formText = form ? searchable([form.name, form.species, form.habitat, form.element, form.role,
+          form.cardNumber, ...form.abilities.map(ability => ability.name), ...workForElement(form.element)].join(" ")) : "";
+        byForm.set(id, formText);
+      }
+      if (!formText.includes(token) && !detail(index).includes(token)) {
+        if (token === first) (misses ??= new Uint8Array(cards.length))[index] = 1;
+        return false;
+      }
+    }
+    return true;
+  }
+  return {searchText, matches};
 }
 
 export type FamilyLink = Readonly<{relation: "Parent" | "Child" | "Sibling" | "Half sibling"; asset: PortableCardAsset}>;

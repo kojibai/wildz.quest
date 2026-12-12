@@ -33,9 +33,16 @@ export function createWildsWaterSurface(river = false) {
   const wind = { value: new THREE.Vector2() };
   const swimmer = { value: new THREE.Vector4() };
   const activity = { value: new THREE.Vector2() };
+  const recent = { value: new THREE.Vector4(0,0,0,0) };
+  const previous = { value: new THREE.Vector4(0,0,0,0) };
+  const placeRing = (out: THREE.Vector4, ring: WildsEnvironmentResponse["newestRing"], now: number, x: number, z: number) => {
+    const age = (now - ring.atMs) / 1050;
+    if (!now || !ring.impulse || age < 0 || age >= 1) { out.w = 0; return; }
+    out.set(ring.x - x + origin.value.x, ring.z - z + origin.value.y, age, ring.impulse);
+  };
   const swell = { value: river ? .006 : .032 };
   const compile: THREE.Material["onBeforeCompile"] = shader => {
-    Object.assign(shader.uniforms, { wildsOrigin: origin, wildsWaveTime: time, wildsSky: sky, wildsMist: mist, wildsBreeze: wind, wildsSwell: swell, wildsSwimmer: swimmer, wildsActivity: activity });
+    Object.assign(shader.uniforms, { wildsOrigin: origin, wildsWaveTime: time, wildsSky: sky, wildsMist: mist, wildsBreeze: wind, wildsSwell: swell, wildsSwimmer: swimmer, wildsActivity: activity, wildsRecent: recent, wildsPrevious: previous });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
         varying vec2 vWildsWater;
@@ -56,8 +63,21 @@ export function createWildsWaterSurface(river = false) {
         uniform float wildsWaveTime;
         uniform vec3 wildsSky, wildsMist;
         uniform vec2 wildsBreeze, wildsActivity;
-        uniform vec4 wildsSwimmer;
-        float wildsFoam = 0.0;`)
+        uniform vec4 wildsSwimmer, wildsRecent, wildsPrevious;
+        float wildsFoam = 0.0;
+        vec2 wildsContactRing(vec2 local, vec4 eventWave) {
+          vec2 offset = local - eventWave.xy;
+          float r2 = dot(offset, offset);
+          if (r2 > 4.0) return vec2(0.);
+          float r = sqrt(r2 + .0001);
+          float age = eventWave.z;
+          float wave = r - (.12 + age * (1.68 - age * .25));
+          float strength = eventWave.w * (1. - age) * (1. - age);
+          float ridge = 1. - smoothstep(.0, .14 + age * .08, abs(wave));
+          float trough = 1. - smoothstep(.0, .17, abs(wave + .21));
+          wildsFoam += strength * ridge * .19;
+          return strength * (.24 * ridge - .15 * trough) * offset / r;
+        }`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         if (gl_FrontFacing) {
           float t = wildsWaveTime;
@@ -89,6 +109,11 @@ export function createWildsWaterSurface(river = false) {
               slope += weight * (.085 * bow * local / radius + .16 * track * crestV * (across * sign(side) + forward * .41));
               wildsFoam = weight * (.14 * track * max(0., crestV) + .06 * max(0., bow));
             }
+          }
+          if (wildsRecent.w + wildsPrevious.w > .0 && detail > .0) {
+            vec2 local = p * (192.0 / 6.28318530718);
+            if (wildsRecent.w > .0) slope += wildsContactRing(local, wildsRecent) * detail;
+            if (wildsPrevious.w > .0) slope += wildsContactRing(local, wildsPrevious) * detail;
           }
           // A seeded drop expands and fades before its cell resets.
           if (wildsActivity.y > .03 && detail > .0) {
@@ -136,6 +161,10 @@ export function createWildsWaterSurface(river = false) {
       origin.value.set(x % 192, z % 192);
       const wake = !river && player && field ? field.wake : 0;
       activity.value.set(wake, field?.rain ?? 0);
+      if (!river && field && player && field.nowMs) {
+        placeRing(recent.value, field.newestRing, field.nowMs, x, z);
+        placeRing(previous.value, field.olderRing, field.nowMs, x, z);
+      } else recent.value.w = previous.value.w = 0;
       if (wake && player && field) swimmer.value.set(player.x - x + origin.value.x, player.z - z + origin.value.y,
         field.directionX, field.directionZ);
       time.value = seconds % (200 * Math.PI);

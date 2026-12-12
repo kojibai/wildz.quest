@@ -514,6 +514,12 @@ export function PlayCampaign({
   const [atlasBuildPreview, setAtlasBuildPreview] = useState<WildsAtlasBuildPreview | null>(null);
   const atlasBuildCommitting = useRef(false);
   const [state, setState] = useState(() => initialState);
+  // Keep only the most recently displayed source until its ceremony ends.
+  const previousVault = useRef({ ownerReceizId, inventory: state.inventory });
+  useEffect(() => {
+    if (!state.transformation || previousVault.current.ownerReceizId !== ownerReceizId)
+      previousVault.current = { ownerReceizId, inventory: state.inventory };
+  }, [ownerReceizId, state.inventory, state.transformation]);
   const [receivedCrewCustody, setReceivedCrewCustody] = useState<{keyId: string; owner: string; token: WildzCrewCustody} | null>(null);
   const crewCustody = useMemo(() => mergeWildzCrewCustody(ownerReceizId,
     [suppliedCrewCustody, receivedCrewCustody && receivedCrewCustody.keyId === walletReadIdentityKey && receivedCrewCustody.owner === ownerReceizId ? receivedCrewCustody.token : null], state.inventory),
@@ -673,7 +679,7 @@ export function PlayCampaign({
   const explorerStyle = character.gender;
   const { profile: qualityProfile, reportFrameSample, reducedMotion } = useWildsQualityProfile();
   const [mapOpen, setMapOpen] = useState(false);
-  const [trackedDestination, setTrackedDestination] = useState<{ label: string; x: number; z: number; resourceKind?: "hay" } | null>(null);
+  const [trackedDestination, setTrackedDestination] = useState<{ label: string; x: number; z: number; resourceKind?: "hay"; companionSite?: string } | null>(null);
   const [mapVisited, setMapVisited] = useState(false);
   const [roamingDialogOpen, setRoamingDialogOpen] = useState(false);
   const [roamingAuthorizationPending, setRoamingAuthorizationPending] = useState(false);
@@ -810,7 +816,8 @@ export function PlayCampaign({
   const journeyShelters = useMemo(() => journeyStructures.filter(item => item.blueprint === "trail-shelter"), [journeyStructures]);
   const nearestHome = useMemo(() => createNearestWildsHome(journeyShelters), [journeyShelters]);
   const journeyHome = nearestHome(state.player.x, state.player.z);
-  const homeResidents = useMemo(() => journeyHome ? { shelterPosition: journeyHome.position, cards: homeCompanions } : undefined, [journeyHome, homeCompanions]);
+  const homeNearby = !!journeyHome && state.siteSpace.spaceId === "wildz.space.outer.v1"
+    && Math.hypot(state.player.x-journeyHome.position.x, state.player.z-journeyHome.position.z) <= 30;
   const civic = useMemo(() => projectWildsCivicHistory(state.civicEvents), [state.civicEvents]);
 
   const [activeWorldCapability, setActiveWorldCapability] = useState<WildsWorldCapabilityFamily | null>(null);
@@ -1023,8 +1030,12 @@ export function PlayCampaign({
   const raidCard = activeRaid ? activeAsset : null;
   const activeRaidRoles = useMemo(() => raidCard ? projectWildsRaidRoles(raidCard) : null, [raidCard]);
   const missionOpen = worldOverlayState.panelKey === "mission";
-  const homeDay = useMemo(() => missionOpen
-    ? Math.floor(Date.parse(kaiUPulseToISOString(kaiUPulse)) / 86_400_000) : 0, [missionOpen, kaiUPulse]);
+  const homeDay = useMemo(() => missionOpen || homeNearby
+    ? Math.floor(Date.parse(kaiUPulseToISOString(kaiUPulse)) / 86_400_000) : 0, [missionOpen, homeNearby, kaiUPulse]);
+  const homeResidents = useMemo(() => homeNearby && journeyHome ? {
+    shelterPosition: journeyHome.position, cards: homeCompanions, day: homeDay,
+    inventory: state.inventory, conditions: state.adventureConditions
+  } : undefined, [homeNearby, journeyHome, homeCompanions, homeDay, state.inventory, state.adventureConditions]);
   const homeLife = useMemo(() => !missionOpen || !journeyHome ? null : projectWildsHomeLife({
     structures: journeyStructures,
     preferredHomeId: journeyHome.structureId,
@@ -1939,12 +1950,14 @@ export function PlayCampaign({
     witnessedSites.current = { owner: ownerReceizId, keys: state.explorationAtlas.siteKeys };
     if (marketOnly) return;
     if (previous.owner !== ownerReceizId) return;
+    if (previous.keys === state.explorationAtlas.siteKeys) return;
     const known = new Set(previous.keys);
     for (const key of state.explorationAtlas.siteKeys) {
       if (known.has(key)) continue;
       const site = siteRuntime.sites.find(candidate => candidate.key === key);
       if (!site) continue;
       const label = site.family.replaceAll("-", " ");
+      setTrackedDestination(current => current?.companionSite === key ? null : current);
       rememberJourney({ kind: "discovered", subjectId: key, companionId: activeAsset?.id, companionName: activeAsset?.manifest.name, label: `Discovered a ${label}`, position: site.entrance });
       markPlaytest("discovery", "success");
       showWorldFeedback(`${activeAsset ? `${activeAsset.manifest.name} is here with you. ` : ""}${wildsDiscoveryImpression(site)}`);
@@ -4682,6 +4695,7 @@ export function PlayCampaign({
                 enabled: enabled && worldVisible && worldDrawn && worldInteractionEnabled && !sleepingInBed &&
                   exclusiveOwner === "none" && !worldOverlayState.panelKey && !mapOpen,
                 owner: ownerReceizId, firstName, memories: journeyMemories, home: journeyHome?.position,
+                track: trackedDestination ? undefined : setTrackedDestination,
                 capabilities: activeTraversalCapabilities, voiceContext: presentation.voiceContext,
                 volume: fieldVoice && presentation.audioReady && !presentation.audioSettings.muted
                   ? presentation.audioSettings.master * presentation.audioSettings.effects : 0
@@ -5120,7 +5134,7 @@ export function PlayCampaign({
 
             {discoveryActive ? <div className={`wilds-search-reticle ${state.encounter.phase === "idle" ? "" : activeProximity}`} aria-live="polite">{proximityLabel}</div> : null}
 
-            {trackedDestination && exclusiveOwner === "none" ? <div className="wilds-tracked-destination" role="status">
+            {trackedDestination && exclusiveOwner === "none" ? <div className="wilds-tracked-destination" role="status" data-companion-route={trackedDestination.companionSite ? "true" : undefined}>
               <Icons.map size={17} aria-hidden="true" /><span><strong>{trackedDestination.label}</strong><small>{wildsTrailDirection(state.player, trackedDestination)}</small></span>
               {trackedDestination.resourceKind === "hay" && Math.hypot(trackedDestination.x - state.player.x, trackedDestination.z - state.player.z) <= 5.5 ? <button className="wilds-resource-gather" disabled={Boolean(livingWorld.pendingCommand) || aerialMode !== "ground"} onClick={() => gatherNearestStewardResource("gather")} type="button">Gather hay</button> : null}
               <button aria-label="Show tracked destination on map" onClick={openWorldMap} type="button"><Icons.map size={16} /></button>
@@ -5462,16 +5476,20 @@ export function PlayCampaign({
         role={activeRaidRoles?.primary ?? "steward"}
       />
       </WildsVisitedSurface>
-      {exclusiveOwner === "reward" ? <WildsCaptureReward asset={captureRewardAsset} onClose={() => {
+      {exclusiveOwner === "reward" ? <WildsCaptureReward asset={captureRewardAsset}
+        condition={captureRewardAsset ? state.adventureConditions[captureRewardAsset.id] : undefined}
+        onSaveProof={captureRewardAsset ? () => onExportCard(captureRewardAsset, createCurrentPlayerVault) : undefined} onClose={() => {
         releasePlayModalOwner("reward");
         dispatch({ type: "dismiss-reveal" });
       }} onOpenVault={() => {
         releasePlayModalOwner("reward");
         dispatch({ type: "dismiss-reveal" });
+        if (captureRewardAsset) setVaultFocusedAssetId(captureRewardAsset.id);
         window.requestAnimationFrame(() => setRequestedCommand("vault"));
       }} /> : null}
       {exclusiveOwner === "ceremony" ? <>
-        <WildsTransformation state={state} onInput={dispatch} />
+        <WildsTransformation state={state} onInput={dispatch}
+          previousInventory={previousVault.current.ownerReceizId === ownerReceizId ? previousVault.current.inventory : undefined} />
         <WildsChildCeremony state={state} onInput={dispatch} />
       </> : null}
     </section>

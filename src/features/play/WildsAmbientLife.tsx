@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
-import { wildsAmbientResponse, type WildsEnvironmentResponse } from "./wilds-environment-response";
+import { wildsAmbientResponse, wildsSplashResponse, type WildsEnvironmentResponse } from "./wilds-environment-response";
 import type { PlayState } from "./game-state";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
 import {
@@ -88,8 +88,17 @@ function writeAmbientInstances(
     const pathFloorY = (point.floorY ?? rawWorldY - size) + ((next.floorY ?? rawWorldY - size) - (point.floorY ?? rawWorldY - size)) * amount;
     const floorY = wildsSiteRuntimeGroundY(siteRuntime, "wildz.space.outer.v1", worldX, worldZ, entry.life.medium === "aerial" ? rawWorldY : pathFloorY);
     if (entry.life.medium === "aquatic") size = Math.max(0, Math.min(size, (WILDS_WATERLINE_ELEVATION - floorY - .01) / 1.1));
-    const startle = field && field.disturbance > 0
+    const passing = field && field.disturbance > 0
       ? wildsAmbientResponse(field, !flight, worldX - playerX, rawWorldY, worldZ - playerZ) : 0;
+    let startle = passing;
+    let origin;
+    if (!flight && field?.nowMs && field.newestRing.impulse) {
+      const recent = wildsSplashResponse(field, worldX, rawWorldY, worldZ, WILDS_WATERLINE_ELEVATION);
+      const prior = field.olderRing.impulse
+        ? wildsSplashResponse(field, worldX, rawWorldY, worldZ, WILDS_WATERLINE_ELEVATION, field.olderRing) : 0;
+      startle = Math.max(passing, recent, prior);
+      if (startle > passing) origin = recent > prior ? field.newestRing : field.olderRing;
+    }
     // Fish dive within their own water column. Birds climb away. Neither
     // changes the projected path or the underlying position of an encounter.
     const worldY = entry.life.medium === "aerial"
@@ -114,7 +123,7 @@ function writeAmbientInstances(
       changed = true;
     }
     const away = startle * THREE.MathUtils.clamp(
-      directionZ * (worldX - playerX) - directionX * (worldZ - playerZ), -1, 1);
+      directionZ * (worldX - (origin?.x ?? playerX)) - directionX * (worldZ - (origin?.z ?? playerZ)), -1, 1);
     runtime.rotation.set(
       entry.life.medium === "aquatic" ? Math.sin(progress * Math.PI * 2) * .08 + startle * .13 : flight!.pitch - startle * .23,
       Math.atan2(directionX, directionZ) + away * .43,

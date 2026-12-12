@@ -30,3 +30,52 @@ section.chapter p { font-size: 10px; color: #c6ddd9; margin: 0; }
   26% { opacity: .9; }
   to { transform: scale(1.36); opacity: 0; }
 }
+
+.change > div { position: absolute; inset: 0; width: 100%; height: 100%; }
+.change > div > svg { display: block; width: 100%; height: 100%; }
+.before { display: none; pointer-events: none; background: #0d242a; }
+.memory {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 5px 10px;
+  padding: 10px 12px;
+  border: 1px solid #f3dc9440;
+  border-radius: 13px;
+  color: #fff4d6;
+  background: linear-gradient(112deg,#d4b56020,#0c2025);
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.memory[data-kind="rested"] { background: linear-gradient(112deg,#77f7c122,#0c2025); border-color: #80d3b859; }
+.memory span { color: #dbf8fc; }
+.memory small { width: 100%; color: #ffda91; font-size: 11px; }
+ol.history li { font-size: 11px; color: #d8e9e4; overflow-wrap: anywhere; }
+ol.history small { display: block; color: #9ce3ca; font-variant-numeric: tabular-nums; font-size: 11px; }
+ol.history time { color: #a3b8be; font-size: 10px; }
+@media (prefers-reduced-motion: no-preference) {
+  .change .before { display: block; animation: reveal 1.6s ease-in-out both; }
+  .before::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse, #fff3bcdf, var(--card-glow) 42%, transparent 76%);
+    animation: light 1.3s ease-out both;
+  }
+  .surface[data-moment="hurt"]::after {
+    background: radial-gradient(ellipse at 50% 55%, transparent 42%, #ffaf7861 64%, transparent 81%);
+  }
+  .surface[data-moment="rested"]::after { animation-duration: 1.35s; }
+}
+@keyframes reveal {
+  0%, 38% { opacity: 1; }
+  81%, 100% { opacity: 0; visibility: hidden; }
+}
+@keyframes light {
+  0%, 18% { transform: scale(.1); opacity: 0; }
+  65% { transform: scale(1); opacity: .92; }
+  100% { transform: scale(1.75); opacity: .32; }
+}

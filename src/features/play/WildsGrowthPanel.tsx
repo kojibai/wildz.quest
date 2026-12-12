@@ -3,6 +3,8 @@
 import {useState} from "react";
 import {WildsPageJump} from "./WildsPageJump";
 import styles from "./WildsInventory.module.css";
+import {growthMoment} from "./wilds-growth-moment";
+import momentStyles from "./WildsCardMilestones.module.css";
 import {creatureJourney} from "./creature-journey";
 import {creatureForm} from "./creature-catalog";
 import { growthReadiness } from "./growth-engine";
@@ -75,6 +77,7 @@ export function WildsGrowthPanel({
   const readiness = !next && !retired ? growthReadiness(asset, { progress:progress ?? projection.growth, catalystIds }, now) : null;
   const requirements = readiness?.requirements;
   const journey = creatureJourney(asset);
+  const latest = retired ? null : growthMoment(asset);
   const recovering = life && life.vitality < life.maxVitality && !retired;
   return (
     <section className="wilds-growth-panel" aria-label="Living card growth">
@@ -86,6 +89,13 @@ export function WildsGrowthPanel({
       <progress aria-label="Experience toward next level" value={level >= 10 ? 100 : xp} max={100} />
       {journey?.bond ? <p>{journey.bond === 1 ? `A first light appeared on ${name}’s coat after your first milestone together.`
         : `${journey.bond === 63 ? "63+" : journey.bond} shared milestones. The lights on ${name}’s coat grow with your bond.`}</p> : null}
+      {latest && <div key={latest.current.digest} className={momentStyles.memory} role="status" data-kind={latest.kind}>
+        <strong>{latest.label}</strong>
+        {latest.kind === "evolved" ? <span>{latest.current.reason.label}</span>
+          : <span>{latest.track}</span>}
+        {latest.kind === "rested" && latest.repaired > 0 &&
+          <small>{latest.repaired === 1 ? "A new gold thread" : `${latest.repaired} new gold threads`} on {name}’s coat.</small>}
+      </div>}
       {recovering ? <div className="wilds-recovery" aria-live="polite">
         <strong>Vitality · {life.vitality} / {life.maxVitality}</strong>
         <progress aria-label="Vitality" value={life.vitality} max={life.maxVitality} />
@@ -128,9 +138,12 @@ export function WildsGrowthPanel({
           <WildsPageJump label="Growth page" page={page} pages={pages} onPage={setHistoryIndex} />
           <button type="button" disabled={page + 1 >= pages} onClick={() => setHistoryIndex(page + 1)}>Older</button>
         </nav>}
-        {open && <ol>{revisions.slice(Math.max(0,end-perPage),end).reverse().map((entry) => (
-          <li key={entry.digest}><b>#{entry.revision + 1}</b><span>{entry.reason.label}</span><time dateTime={entry.sealedAt}>{new Date(entry.sealedAt).toLocaleDateString()}</time></li>
-        ))}</ol>}
+        {open && <ol className={momentStyles.history}>{revisions.slice(Math.max(0,end-perPage),end).reverse().map(entry => {
+          const memory = growthMoment(asset, entry.revision);
+          return <li key={entry.digest}><b>#{entry.revision + 1}</b><span>{memory?.label ?? entry.reason.label}
+            {memory && <small>{memory.kind === "evolved" ? entry.reason.label : memory.track}</small>}
+          </span><time dateTime={entry.sealedAt}>{new Date(entry.sealedAt).toLocaleDateString()}</time></li>;
+        })}</ol>}
       </details>
       <small className="wilds-growth-proof">Earlier sealed moments stay unchanged · {revision.digest.slice(0, 14)}…</small>
     </section>
