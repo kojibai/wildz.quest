@@ -101,3 +101,20 @@ test("proof replacement can end and restart a trip while an old restore remains 
   assert.equal((await store.read("owner","asset"))?.proofDigest,replacement);
   assert.equal((await store.history("owner","asset")).observations.length,3);
 });
+
+test("crew lookups reuse the live guard and reject replaced tickets, owners and proofs", () => {
+  const scope = {owner: "owner", cards: [card()]};
+  const guard = createWildsCrewExpeditionGuard(() => scope);
+  const ticket = guard.begin("asset")!;
+  assert.equal(guard.cardFor(ticket), scope.cards[0]);
+  scope.cards = [card()];
+  assert.equal(guard.cardFor(ticket), scope.cards[0]);
+  const replacement = guard.begin("asset")!;
+  assert.equal(guard.cardFor(ticket), undefined);
+  assert.equal(guard.cardFor(replacement), scope.cards[0]);
+  scope.owner = "other";
+  assert.equal(guard.cardFor(replacement), undefined);
+  scope.owner = "owner";
+  scope.cards = [card("b".repeat(64))];
+  assert.equal(guard.cardFor(replacement), undefined);
+});

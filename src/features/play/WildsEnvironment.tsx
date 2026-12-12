@@ -1,5 +1,6 @@
 "use client";
 
+import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { projectWildsTreePart } from "./wilds-tree-structure";
 import { wildsTerrainSurfaceTint } from "./wilds-place-presentation";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
@@ -309,8 +310,10 @@ function AuthoredOverlooks({ onSelect, player, terrainElevation }: { onSelect: (
 }
 
 function LivingWorldSites({ player, terrainElevation, world }: { player: PlayState["player"]; terrainElevation: number; world?: WildsWorldProjection | null }) {
+  const query = useMemo(() => indexWildsPoints(Object.values(world?.sites ?? {})
+    .filter(site => site.phase !== "expired"), site => site.position), [world?.sites]);
   if (!world) return null;
-  const sites = Object.values(world.sites).filter((site) => site.phase !== "expired" && Math.hypot(site.position.x - player.x, site.position.z - player.z) <= 30);
+  const sites = query(player, 30).filter((site) => Math.hypot(site.position.x - player.x, site.position.z - player.z) <= 30);
   return <group name="world-living-sites">
     {sites.map((site) => {
       const boss = site.bossId ? world.bosses[site.bossId] : null;

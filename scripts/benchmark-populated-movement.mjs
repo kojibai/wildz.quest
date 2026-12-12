@@ -1,6 +1,6 @@
 /** Run after pnpm test. Synthetic single-thread CPU timings, excluding fixture generation. */
 import assert from "node:assert/strict";
-import { createNearestWildsHome } from "../.test-build/src/features/play/wilds-nearest-visible.js";
+import { createNearestWildsHome, indexNearestWildsVisible, nearestWildsVisible } from "../.test-build/src/features/play/wilds-nearest-visible.js";
 import { indexWildsPoints } from "../.test-build/src/features/play/wilds-ordered-spatial-index.js";
 import { sealCollectedCard } from "../.test-build/src/features/play/portable-card.js";
 import { admitLocallySealedWildsInventory } from "../.test-build/src/features/play/admitted-inventory.js";
@@ -46,7 +46,33 @@ function summary(values) {
   values.sort((a, b) => a - b);
   return {medianMs: values[50], p95Ms: values[95], maxMs: values[100]};
 }
+// Each world layer has its own exact interaction and rendering distance.
+const layers = [0, 1, 2].map(k => locations.filter(item => item.id % 3 === k));
+const reach = [site => 12 + site.id % 20, site => 4 + site.id % 20, 16];
+const draw = [30, 64, 72];
+const tie = [undefined, undefined, (a, b) => String(a.id).localeCompare(String(b.id))];
+const indexes = timed(() => layers.map((items, i) => ({
+  prompt: indexNearestWildsVisible(items, reach[i], tie[i]),
+  render: indexWildsPoints(items, site => site.position)
+})));
+const scans = [], indexed = [];
+for (let i = 0; i < 101; i++) {
+  const point = {x: (i - 50) * 16, z: (i % 7 - 3) * 8};
+  const read = local => layers.map((items, layer) => {
+    const index = indexes.result[layer];
+    const visible = local ? index.render(point, draw[layer]) : items;
+    return {
+      prompt: local ? index.prompt(point) : nearestWildsVisible(items, point, reach[layer], tie[layer]),
+      visible: visible.filter(site => Math.hypot(site.position.x - point.x, site.position.z - point.z) <= draw[layer])
+    };
+  });
+  const full = timed(() => read(false)), local = timed(() => read(true));
+  assert.deepEqual(local.result, full.result);
+  scans.push(full.ms);
+  indexed.push(local.ms);
+}
 console.log(JSON.stringify({
   locations: locations.length, indexBuildMs: prepared.ms, scan: summary(before), local: summary(after),
+  sites: {setupMs: indexes.ms, scan: summary(scans), local: summary(indexed)},
   cards: cards.length, eagerReadinessMs: eager.ms, lazySetupMs: lookup.ms, firstThreeTravelersMs: active.ms
 }, null, 2));

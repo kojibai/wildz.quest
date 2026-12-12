@@ -1,5 +1,6 @@
 "use client";
 
+import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type ComponentProps } from "react";
 import * as THREE from "three";
@@ -42,11 +43,12 @@ export function WildsRegenerativeGroveEnvironment({ livingWorld, player, terrain
   terrainElevation: number;
   siteRuntime?: WildsSiteRuntimeProjection;
 }) {
-  const groves = useMemo(() => Object.values(livingWorld?.groves ?? {})
+  const query = useMemo(() => indexWildsPoints(Object.values(livingWorld?.groves ?? {}), grove => grove.position), [livingWorld?.groves]);
+  const groves = useMemo(() => query({ x: player.x, z: player.z }, 72)
     .map((grove) => ({ grove, distance: Math.hypot(grove.position.x - player.x, grove.position.z - player.z) }))
     .filter(({ distance }) => distance <= 72)
     .sort((left, right) => left.distance - right.distance || left.grove.groveId.localeCompare(right.grove.groveId))
-    .slice(0, 4), [livingWorld?.groves, player.x, player.z]);
+    .slice(0, 4), [query, player.x, player.z]);
   const geometry = useMemo(createGroveGeometry, []);
   const materials = useMemo(createGroveMaterials, []);
 

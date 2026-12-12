@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nearestWildsVisible } from "../src/features/play/wilds-nearest-visible";
+import { indexNearestWildsVisible, nearestWildsVisible } from "../src/features/play/wilds-nearest-visible";
 
 test("nearby selection keeps the original closest candidate and stable equal-distance order", () => {
   const sites = Array.from({ length: 120 }, (_, index) => ({
@@ -36,4 +36,23 @@ test("grove selection retains the id tie-break at equal distance", () => {
     .filter(({ distance }) => distance <= 16)
     .sort((left, right) => left.distance - right.distance || left.candidate.groveId.localeCompare(right.candidate.groveId))[0];
   assert.deepEqual(nearestWildsVisible(groves, player, 16, (left, right) => left.groveId.localeCompare(right.groveId)), expected);
+});
+
+test("indexed prompts preserve exact reach, borders, ties, oversized sites and replacement snapshots", () => {
+  const sites = Array.from({length: 10000}, (_, id) => ({
+    id, position: {x: (id % 100 - 50) * 12, z: (Math.floor(id / 100) - 50) * 12}, radius: id % 25
+  }));
+  sites.push({id: 10000, position: {x: 1250, z: 0}, radius: 750});
+  const radius = (site: typeof sites[number]) => site.radius;
+  const tie = (a: typeof sites[number], b: typeof sites[number]) => b.id - a.id;
+  const select = indexNearestWildsVisible(sites, radius);
+  const grove = indexNearestWildsVisible(sites, 16, tie);
+  for (const x of [-90, -32.001, -32, -6, 0, 6, 31.999, 32, 500, 800, 2000, 2000.1]) {
+    for (const z of [-6, 0, 31.9, 32]) {
+      const point = {x, z};
+      assert.deepEqual(select(point), nearestWildsVisible(sites, point, radius));
+      assert.deepEqual(grove(point), nearestWildsVisible(sites, point, 16, tie));
+    }
+  }
+  assert.equal(indexNearestWildsVisible(sites.slice(0,-1), radius)({x: 800, z: 0}), null);
 });

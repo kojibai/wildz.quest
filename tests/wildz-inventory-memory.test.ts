@@ -90,3 +90,49 @@ test("memory checks freeze all downstream bytes and preserve normal legacy migra
   assert.equal(normalized.inventory[0]!.manifest.schema, "receiz.wilds_living_card_manifest.v2");
   assert.equal(normalized.inventory[0]!.id, legacy.id);
 });
+
+test("large memories match every ordered card before admitting any copy and leave the durable record intact", async () => {
+  const { database } = await fixture();
+  const { sealCollectedCard } = await import("../src/features/play/portable-card");
+  const { isAdmittedWildsCard, admitLocallySealedWildsInventory } = await import("../src/features/play/admitted-inventory");
+  const cards = admitLocallySealedWildsInventory(Array.from({length: 120}, (_, i) => sealCollectedCard({
+    formId: "mintcub-1", ownerReceizId: session.actorId, encounterId: "memory-" + i, capturedAt: session.createdAt!
+  })));
+  await retainWildzInventoryMemory(database, session, cards);
+  const before = database.dump();
+  const reordered = structuredClone(cards).reverse();
+  assert.equal(await restoreWildzInventoryMemory(database, session, reordered), null);
+  assert.ok(reordered.every(card => !isAdmittedWildsCard(card)));
+  const changed = structuredClone(cards);
+  changed[changed.length - 1]!.manifest.name = "changed final card";
+  assert.equal(await restoreWildzInventoryMemory(database, session, changed), null);
+  assert.ok(changed.every(card => !isAdmittedWildsCard(card)));
+  const restored = await restoreWildzInventoryMemory(database, session, structuredClone(cards));
+  assert.ok(restored?.every(card => isAdmittedWildsCard(card) && Object.isFrozen(card.manifest.stats)));
+  assert.deepEqual(restored, cards);
+  assert.deepEqual(database.dump(), before);
+});
+
+test("proof freezing handles hidden descendants without invoking getters or admitting non-plain data", async () => {
+  const { freezeProofData, isDeeplyFrozenPlainProofData } = await import("../src/features/play/immutable-proof-data");
+  const symbol = Symbol("child");
+  const hidden = { nested: {} };
+  const data = Object.defineProperty({[symbol]: {}}, "hidden", {value: hidden});
+  Object.defineProperty(data, "computed", {get() { throw Error("getter executed"); }});
+  freezeProofData(data);
+  assert.ok(Object.isFrozen(hidden.nested) && Object.isFrozen(data[symbol]));
+  assert.equal(isDeeplyFrozenPlainProofData(data), false);
+});
+
+test("an upload copy must still match its actual bytes on every head comparison", async () => {
+  const { database, record } = await fixture();
+  const { readWildzInventoryMemoryHead, matchesWildzInventoryMemoryHead } = await import("../src/features/identity/wildz-inventory-memory");
+  await loadWildzRestoredOwnerState({ database, session });
+  const head = await readWildzInventoryMemoryHead(database, session);
+  assert.ok(head);
+  const copy = structuredClone(record.playState.inventory);
+  assert.equal(await matchesWildzInventoryMemoryHead(head, copy), true);
+  copy[0]!.manifest.name = "different bytes, same claimed proof";
+  assert.equal(await matchesWildzInventoryMemoryHead(head, copy), false);
+  assert.equal(await matchesWildzInventoryMemoryHead(head, record.playState.inventory), true);
+});

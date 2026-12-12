@@ -1,4 +1,6 @@
 import { admitLocallySealedWildsInventory, isAdmittedWildsCard } from "../play/admitted-inventory";
+import { isDeeplyFrozenPlainProofData } from "../play/immutable-proof-data";
+import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import type { PortableCardAsset } from "../play/portable-card";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
 
@@ -43,16 +45,34 @@ function digest(value: string) {
 async function inventoryDigest(inventory: readonly PortableCardAsset[]) {
   // Storage clones retain JSON field order. Reordered or changed bytes simply
   // miss this local memory and return to canonical admission, never gain authority.
-  const roots = await Promise.all(inventory.map(card => {
+  const roots: string[] = [];
+  const batch: Promise<string>[] = [];
+  let started = performance.now();
+  for (const card of inventory) {
     let pending = cardDigests.get(card);
     if (!pending) {
+      // The reader pins the whole snapshot before its first asynchronous hash.
+      // Check those same objects in slices. The ordinary admission path then
+      // recognizes their immutability without another recursive freeze.
+      // The custody reader can also supply a private structured clone of a
+      // verified upload. Hash its actual bytes every time without caching it.
+      const immutable = isDeeplyFrozenPlainProofData(card);
       pending = digest(JSON.stringify(card));
-      cardDigests.set(card, pending);
-      const captured = pending;
-      void pending.catch(() => { if (cardDigests.get(card) === captured) cardDigests.delete(card); });
+      if (immutable) {
+        cardDigests.set(card, pending);
+        const captured = pending;
+        void pending.catch(() => { if (cardDigests.get(card) === captured) cardDigests.delete(card); });
+      }
     }
-    return pending;
-  }));
+    batch.push(pending);
+    if (roots.length + batch.length < inventory.length && performance.now() - started >= 4) {
+      for (const root of await Promise.all(batch)) roots.push(root);
+      batch.length = 0;
+      await yieldWildzForeground();
+      started = performance.now();
+    }
+  }
+  for (const root of await Promise.all(batch)) roots.push(root);
   // Only immutable proof objects carry a cached content hash. A new/reordered
   // array recomputes its small root; movement saves never encode the archive again.
   return digest(JSON.stringify(roots));

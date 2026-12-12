@@ -15,7 +15,8 @@ import { createWildsAmbientBirdGeometry, createWildsAmbientBirdMaterial, writeWi
 import { createWildsAmbientFishGeometry, createWildsAmbientFishMaterial } from './wilds-ambient-fish';
 import { WILDS_WATERLINE_ELEVATION } from './wilds-terrain-rendering';
 
-type AmbientMember = Readonly<{ life: WildsAmbientLifeProjection; member: number }>;
+type AmbientMember = Readonly<{ life: WildsAmbientLifeProjection; member: number; phase: number; frequency: number }>;
+type AmbientView = { frustum: THREE.Frustum; bounds: THREE.Sphere; projection: THREE.Matrix4 };
 type AmbientRuntime = {
   matrix: THREE.Matrix4;
   quaternion: THREE.Quaternion;
@@ -31,7 +32,13 @@ function membersFor(projections: readonly WildsAmbientLifeProjection[], medium: 
   const members: AmbientMember[] = [];
   for (const life of projections) {
     if (life.medium !== medium) continue;
-    for (let member = 0; member < life.members; member += 1) members.push(Object.freeze({ life, member }));
+    for (let member = 0; member < life.members; member += 1) {
+      const rate = medium === "aquatic" ? 2 + life.variant * .25 + member * .08 : 2.6 + life.variant * .2 + member * .035;
+      members.push(Object.freeze({
+        life, member, phase: Math.fround(life.phase * Math.PI * 2 + member * 2.399),
+        frequency: Math.fround(rate * Math.PI * 2)
+      }));
+    }
   }
   return members.length === 0 ? EMPTY_MEMBERS : Object.freeze(members);
 }
@@ -44,9 +51,12 @@ function writeAmbientInstances(
   playerZ: number,
   terrainElevation: number,
   siteRuntime: WildsSiteRuntimeProjection,
-  runtime: AmbientRuntime
+  runtime: AmbientRuntime,
+  view?: AmbientView
 ) {
   if (!mesh) return;
+  const animation = mesh.geometry.getAttribute(members[0]?.life.medium === "aquatic" ? "fishSwim" : "birdFlight");
+  let count = 0, changed = false;
   for (let index = 0; index < members.length; index += 1) {
     const entry = members[index]!;
     const path = entry.life.path;
@@ -76,6 +86,19 @@ function writeAmbientInstances(
       worldY - terrainElevation,
       worldZ - playerZ
     );
+    // Keep paths on the shared clock even offscreen. Allow space for wing
+    // tips, tail motion and the camera moving between frame callbacks.
+    if (view) {
+      view.bounds.center.copy(runtime.position);
+      view.bounds.radius = 1 + size * 3;
+      if (size <= 0 || !view.frustum.intersectsSphere(view.bounds)) continue;
+    }
+    // Packing visible transforms must move the corresponding per-member
+    // animation too. Preserve the existing two draws and shader attributes.
+    if (animation && (animation.getX(count) !== entry.phase || animation.getY(count) !== entry.frequency)) {
+      animation.setXY(count, entry.phase, entry.frequency);
+      changed = true;
+    }
     runtime.rotation.set(
       entry.life.medium === "aquatic" ? Math.sin(progress * Math.PI * 2) * .08 : flight!.pitch,
       Math.atan2(directionX, directionZ),
@@ -84,9 +107,15 @@ function writeAmbientInstances(
     runtime.quaternion.setFromEuler(runtime.rotation);
     runtime.scale.set(size, size, size);
     runtime.matrix.compose(runtime.position, runtime.quaternion, runtime.scale);
-    mesh.setMatrixAt(index, runtime.matrix);
+    mesh.setMatrixAt(count++, runtime.matrix);
   }
-  mesh.instanceMatrix.needsUpdate = true;
+  mesh.count = count;
+  if (changed) animation.needsUpdate = true;
+  if (count) {
+    mesh.instanceMatrix.clearUpdateRanges();
+    mesh.instanceMatrix.addUpdateRange(0, count * 16);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
 }
 
 export function WildsAmbientLife({
@@ -116,22 +145,15 @@ export function WildsAmbientLife({
   const birdGeometry=useMemo(()=>createWildsAmbientBirdGeometry(compactBirds),[compactBirds]);
   const fishMaterial=useMemo(()=>createWildsAmbientFishMaterial(birdTime),[birdTime]);
   const fishGeometry=useMemo(createWildsAmbientFishGeometry,[]);
-  useLayoutEffect(()=>{
-    const swim=new Float32Array(aquatic.length*2);
-    aquatic.forEach(({life,member},index)=>{
-      swim[index*2]=life.phase*Math.PI*2+member*2.399;
-      swim[index*2+1]=(2+life.variant*.25+member*.08)*Math.PI*2;
-    });
-    fishGeometry.setAttribute('fishSwim',new THREE.InstancedBufferAttribute(swim,2));
-  },[aquatic,fishGeometry]);
-  useLayoutEffect(()=>{
-    const flight=new Float32Array(aerial.length*2);
-    aerial.forEach(({life,member},index)=>{
-      flight[index*2]=life.phase*Math.PI*2+member*2.399;
-      flight[index*2+1]=(2.6+life.variant*.2+member*.035)*Math.PI*2;
-    });
-    birdGeometry.setAttribute('birdFlight',new THREE.InstancedBufferAttribute(flight,2));
-  },[aerial,birdGeometry]);
+  const view = useMemo(() => ({
+    frustum: new THREE.Frustum(), bounds: new THREE.Sphere(), projection: new THREE.Matrix4()
+  }), []);
+  useLayoutEffect(() => {
+    fishGeometry.setAttribute("fishSwim", new THREE.InstancedBufferAttribute(new Float32Array(aquatic.length * 2), 2));
+  }, [aquatic.length, fishGeometry]);
+  useLayoutEffect(() => {
+    birdGeometry.setAttribute("birdFlight", new THREE.InstancedBufferAttribute(new Float32Array(aerial.length * 2), 2));
+  }, [aerial.length, birdGeometry]);
   useEffect(()=>()=>birdGeometry.dispose(),[birdGeometry]);
   useEffect(()=>()=>birdMaterial.dispose(),[birdMaterial]);
   useEffect(()=>()=>fishGeometry.dispose(),[fishGeometry]);
@@ -157,13 +179,19 @@ export function WildsAmbientLife({
     aerialMesh.current?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   }, [aquatic.length, aerial.length]);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
+    if (!enabled || (!aquatic.length && !aerial.length)) return;
+    if (camera) {
+      camera.updateMatrixWorld();
+      view.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      view.frustum.setFromProjectionMatrix(view.projection, camera.coordinateSystem);
+    }
     const currentPlayer = playerRef.current;
     const timeSeconds = qualityProfile.reducedMotion ? 0 : clock.elapsedTime;
     birdTime.value=timeSeconds;
     const runtime = runtimeRef.current!;
-    writeAmbientInstances(aquaticMesh.current, aquatic, timeSeconds, currentPlayer.x, currentPlayer.z, terrainElevationRef.current, siteRuntime, runtime);
-    writeAmbientInstances(aerialMesh.current, aerial, timeSeconds, currentPlayer.x, currentPlayer.z, terrainElevationRef.current, siteRuntime, runtime);
+    writeAmbientInstances(aquaticMesh.current, aquatic, timeSeconds, currentPlayer.x, currentPlayer.z, terrainElevationRef.current, siteRuntime, runtime, camera ? view : undefined);
+    writeAmbientInstances(aerialMesh.current, aerial, timeSeconds, currentPlayer.x, currentPlayer.z, terrainElevationRef.current, siteRuntime, runtime, camera ? view : undefined);
   });
 
   if (!enabled) return null;

@@ -1,5 +1,6 @@
 "use client";
 
+import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentProps } from "react";
@@ -19,12 +20,13 @@ export function WildsEcologyEnvironment({ livingWorld, player, terrainElevation,
   worldMode: WildsSettlementWorldMode;
   siteRuntime?: WildsSiteRuntimeProjection;
 }) {
-  const sites = useMemo(() => Object.values(livingWorld?.ecologySites ?? {})
-    .filter((site) => site.phase !== "expired" && site.phase !== "historical")
+  const query = useMemo(() => indexWildsPoints(Object.values(livingWorld?.ecologySites ?? {})
+    .filter((site) => site.phase !== "expired" && site.phase !== "historical"), site => site.position), [livingWorld?.ecologySites]);
+  const sites = useMemo(() => query({ x: player.x, z: player.z }, 64)
     .map((site) => ({ site, distance: Math.hypot(site.position.x - player.x, site.position.z - player.z) }))
     .filter((item) => item.distance <= 64)
     .sort((left, right) => left.distance - right.distance || left.site.id.localeCompare(right.site.id))
-    .slice(0, 2), [livingWorld?.ecologySites, player.x, player.z]);
+    .slice(0, 2), [query, player.x, player.z]);
   const materials = useMemo(() => createMaterials(), []);
   const geometry = useMemo(() => createGeometry(), []);
 

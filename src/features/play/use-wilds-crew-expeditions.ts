@@ -28,11 +28,14 @@ export function createWildsCrewExpeditionGuard(readScope:()=>Scope) {
   const queues=new Map<string,Promise<unknown>>();
   let cachedCards:readonly PortableCardAsset[]|undefined;
   let cardsById=new Map<string,PortableCardAsset>();
+  const lookup=(scope:Scope,assetId:string)=>{
+    if(scope.cards!==cachedCards){cachedCards=scope.cards;cardsById=new Map(scope.cards.map(card=>[card.id,card]));}
+    return cardsById.get(assetId);
+  };
   const context=(assetId:string)=>{
     const scope=readScope();
     if(scope.enabled===false)return null;
-    if(scope.cards!==cachedCards){cachedCards=scope.cards;cardsById=new Map(scope.cards.map(card=>[card.id,card]));}
-    const card=cardsById.get(assetId);
+    const card=lookup(scope,assetId);
     return card&&canOperateWildzCrewCard(card,scope.owner,scope.custody)
       ? {owner:scope.owner,assetId,proofDigest:card.proof.digest,sequence:0}:null;
   };
@@ -42,6 +45,12 @@ export function createWildsCrewExpeditionGuard(readScope:()=>Scope) {
   };
   return {
     context,contextValid,
+    cardFor(ticket:WildsCrewExpeditionTicket){
+      const scope=readScope();
+      if(scope.enabled===false||ticket.owner!==scope.owner||tickets.get(ticket.assetId)!==ticket)return;
+      const card=lookup(scope,ticket.assetId);
+      return card&&card.proof.digest===ticket.proofDigest&&canOperateWildzCrewCard(card,scope.owner,scope.custody)?card:undefined;
+    },
     begin(assetId:string){const ticket=context(assetId);if(!ticket)return null;ticket.sequence=++sequence;tickets.set(assetId,ticket);return ticket;},
     current:(assetId:string)=>tickets.get(assetId)??null,
     invalidate(assetId:string){tickets.delete(assetId);},
@@ -158,7 +167,10 @@ export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;card
     restoredScope.current={owner:current.owner,proofs};setActiveTripRevision(v=>v+1);
     const tickets=current.cards.flatMap(card=>{
       if(before.owner===current.owner&&before.proofs.get(card.id)===card.proof.digest)return [];
-      const ticket=g.begin(card.id);if(!ticket)return [];protect(ticket);return [ticket];
+      const ticket=g.begin(card.id);if(!ticket)return [];
+      // The roster effect already issued one membership revision for this batch.
+      activeTrips.current.set(ticket.assetId,ticket);
+      return [ticket];
     });
     // Restore the roster in bounded batches; stored trips survive active/support selection.
     void (async () => {
@@ -254,7 +266,7 @@ export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;card
               if(row.phase==="blocked"){
                 if(performance.now()<(nextRouteRetry.current.get(assetId)??0))return;
                 nextRouteRetry.current.set(assetId,performance.now()+5000);
-                const card=current.cards.find(card=>card.id===assetId);
+                const card=g.cardFor(ticket);
                 if(!card||!canWildsCrewTravel(readWildsCrewCondition(card,current.state.adventureConditions)))return;
                 protect(ticket);publish(await getStore().retry(change),ticket);return;
               }
@@ -262,7 +274,7 @@ export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;card
               if(pause.since===undefined)pausedSince.current.delete(assetId);else pausedSince.current.set(assetId,pause.since);
               if(entry.paused){
                 if(pause.blocked){
-                  const card=current.cards.find(card=>card.id===assetId);
+                  const card=g.cardFor(ticket);
                   const ready=card&&canWildsCrewTravel(readWildsCrewCondition(card,current.state.adventureConditions));
                   release(ticket);
                   const activity=row.phase==="returning"?"Return":"Exploration";
@@ -288,7 +300,7 @@ export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;card
                 if(row.stopIndex<row.stops.length-1)publish(await getStore().continue(change),ticket);
                 else if(!preparing.current.has(assetId)&&performance.now()>=(nextPreparation.current.get(assetId)??0)){
                   preparing.current.add(assetId);nextPreparation.current.set(assetId,performance.now()+5000);
-                  const start={...entry.position},card=current.cards.find(card=>card.id===assetId);
+                  const start={...entry.position},card=g.cardFor(ticket);
                   const disposition=card&&prepareWildsCrewDisposition(card);
                   if(!disposition){preparing.current.delete(assetId);return;}
                   let seed=disposition.preferenceSeed;for(let i=0;i<row.head.length;i++)seed=Math.imul(seed^row.head.charCodeAt(i),16777619)>>>0;

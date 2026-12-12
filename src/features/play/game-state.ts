@@ -1078,12 +1078,14 @@ function restoreEncounter(value: unknown, occupiedNames: ReadonlySet<string> = n
   } as EncounterState;
 }
 
-export function selectedCard(state: PlayState) {
+type WildsCardSelection = Pick<PlayState, "inventory" | "selectedAssetId" | "selectedCardId">;
+
+export function selectedCard(state: WildsCardSelection) {
   const asset = selectedAsset(state);
   return creatureCards.find((card) => card.id === (asset?.manifest.familyId ?? state.selectedCardId)) ?? creatureCards[0];
 }
 
-export function selectedAsset(state: PlayState) {
+export function selectedAsset(state: WildsCardSelection) {
   return state.inventory.find((asset) => asset.id === state.selectedAssetId) ?? state.inventory.find((asset) => asset.manifest.familyId === state.selectedCardId) ?? state.inventory[0];
 }
 

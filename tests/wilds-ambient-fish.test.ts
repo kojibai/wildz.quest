@@ -116,3 +116,39 @@ test('ambient fish retain two shared instance batches, respect reduced motion, a
   scene.unmount();
   assert.equal(disposals, resources.length);
 });
+
+test("offscreen schools skip draws and keep each returning fish's phase and position", () => {
+  const write = mountFrameComponent('src/features/play/WildsAmbientLife.tsx', ['writeAmbientInstances'], {
+    ...birds, WILDS_WATERLINE_ELEVATION, wildsSiteRuntimeGroundY: () => WILDS_WATERLINE_ELEVATION - 6
+  });
+  const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 2);
+  const animation = new THREE.InstancedBufferAttribute(new Float32Array(4), 2);
+  mesh.geometry.setAttribute("fishSwim", animation);
+  const members = [0, 1].map(i => ({ member: 0, phase: i + 1, frequency: 5 + i,
+    life: { medium: "aquatic", phase: 0, speed: 0, variant: 1, members: 1,
+      path: [{ x: i * 40, y: WILDS_WATERLINE_ELEVATION - 1, z: 0 }] } }));
+  const runtime = {matrix: new THREE.Matrix4(), position: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
+    rotation: new THREE.Euler(), scale: new THREE.Vector3()};
+  const at = (x: number) => write.invoke(mesh, members, 1, 0, 0, 0, {}, runtime, {
+    bounds: new THREE.Sphere(), frustum: {intersectsSphere: (s: THREE.Sphere) => Math.abs(s.center.x - x) < 3}
+  });
+  try {
+    at(40);
+    assert.equal(mesh.count, 1);
+    assert.equal(animation.getX(0), 2);
+    assert.equal(animation.getY(0), 6);
+    mesh.getMatrixAt(0, runtime.matrix);
+    assert.equal(runtime.matrix.elements[12], 40);
+    const version = animation.version;
+    at(40);
+    assert.equal(animation.version, version);
+    at(20);
+    assert.equal(mesh.count, 0);
+    at(0);
+    assert.equal(mesh.count, 1);
+    assert.equal(animation.getX(0), 1);
+    assert.equal(animation.getY(0), 5);
+    mesh.getMatrixAt(0, runtime.matrix);
+    assert.equal(runtime.matrix.elements[12], 0);
+  } finally { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
+});

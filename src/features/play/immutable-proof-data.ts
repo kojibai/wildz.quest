@@ -26,7 +26,10 @@ export function isDeeplyFrozenPlainProofData(value: unknown, seen = new WeakSet<
 export function freezeProofData(value: unknown, seen = new WeakSet<object>()) {
   if (!value || typeof value !== "object" || seen.has(value) || immutablePlainObjects.has(value)) return;
   seen.add(value);
-  for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(value))) {
+  // Avoid materializing a descriptor table and values array at every node.
+  // Include non-enumerable and symbol keys, without evaluating getters.
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
     if ("value" in descriptor) freezeProofData(descriptor.value, seen);
   }
   Object.freeze(value);
