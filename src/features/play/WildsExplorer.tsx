@@ -1,5 +1,7 @@
 "use client";
 
+import { WildsHandLight } from "./WildsTrailFire";
+import type { TrailLight } from "./wilds-trail-light";
 import type { WildsExplorerAppearance } from "./wilds-explorer-appearance";
 import { dress, type Look } from "../wardrobe/styles";
 import type {WildsEquipmentControlState} from './wilds-equipment-controls';
@@ -316,6 +318,7 @@ export function WildsExplorer({
   facingRef,
   eyePoseRef,
   firstPerson = false,
+  handLight,
   heldCreationEquipment,
   aerialPalette = { primary: "#c9fff0", accent: "#f5d46c", glow: "#76f3cf" }
 }: {
@@ -342,6 +345,7 @@ export function WildsExplorer({
   facingRef?: MutableRefObject<number>;
   eyePoseRef?: MutableRefObject<{x:number;y:number;z:number}>;
   firstPerson?: boolean;
+  handLight?: TrailLight["hand"];
   heldCreationEquipment?: WildsHeldCreationEquipment;
   aerialPalette?: Readonly<{ primary: string; accent: string; glow: string }>;
 }) {
@@ -396,6 +400,7 @@ export function WildsExplorer({
   const chestMark = useMemo(() => remote ? null : createWildsExplorerChestMark(torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed, appearance.signatureMark),
     [torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed, appearance.signatureMark, remote]);
   useEffect(() => () => chestMark?.dispose(), [chestMark]);
+  const handLamp=useRef<THREE.Group>(null);
   const handGeometry=useMemo(()=>({
     left:createWildsExplorerHand(anatomy,appearance.skin,-1,remote),
     right:createWildsExplorerHand(anatomy,appearance.skin,1,remote)
@@ -794,6 +799,14 @@ export function WildsExplorer({
         reachTarget(rightAction.target, rightPose.weight, rightShoulder.current, rightElbow.current, !!rightAction.gather);
       }
     }
+    if(handLamp.current && leftShoulder.current && leftElbow.current){
+      const carrying = !sleeping && !aiming && !swimming && !ledgePose && !leftAction && !heldCreationEquipment;
+      handLamp.current.visible = carrying;
+      if(carrying){
+        leftShoulder.current.rotation.set(.31+swing*.075, .06, -.29);
+        leftElbow.current.rotation.x = 1.19;
+      }
+    }
     if(aiming){
       // Bring the real hands into a narrow portrait eye view, without a second rig.
       if(leftShoulder.current)leftShoulder.current.position.x=firstPerson?-.12:-.25;
@@ -907,7 +920,7 @@ export function WildsExplorer({
             </mesh>}
           </>
         ) : null}
-        <Arm equipment={heldCreationEquipment?.hand==='left'?heldCreationEquipment:undefined} equipmentRef={leftEquipment} wrist={leftWrist} fruitRef={leftFruit} fruitGeometry={fruitGeometry} elbow={leftElbow} shoulder={leftShoulder} side={-1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.left} handMaterial={handMaterial} />
+        <Arm lamp={handLight ? <group ref={handLamp}><WildsHandLight kind={handLight}/></group> : null} equipment={heldCreationEquipment?.hand==='left'?heldCreationEquipment:undefined} equipmentRef={leftEquipment} wrist={leftWrist} fruitRef={leftFruit} fruitGeometry={fruitGeometry} elbow={leftElbow} shoulder={leftShoulder} side={-1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.left} handMaterial={handMaterial} />
         <Arm equipment={heldCreationEquipment?.hand==='right'?heldCreationEquipment:undefined} equipmentRef={rightEquipment} wrist={rightWrist} fruitRef={rightFruit} fruitGeometry={fruitGeometry} elbow={rightElbow} shoulder={rightShoulder} side={1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.right} handMaterial={handMaterial} />
       </group>
 
@@ -940,6 +953,7 @@ export function writeExplorerFruitGrip(wrist: THREE.Mesh | null, fruit: THREE.Me
 }
 
 function Arm({
+  lamp,
   equipment,
   equipmentRef,
   wrist,
@@ -953,6 +967,7 @@ function Arm({
   fruitRef,
   fruitGeometry
 }: {
+  lamp?: React.ReactNode;
   equipment?:WildsHeldCreationEquipment;
   equipmentRef: React.RefObject<THREE.Group | null>;
   wrist: React.RefObject<THREE.Mesh | null>;
@@ -976,6 +991,7 @@ function Arm({
             <meshStandardMaterial roughness={.48} />
           </mesh>}
         </mesh>
+        {lamp && <group position={[0,-WILDS_FOREARM_LENGTH,0]}>{lamp}</group>}
         {equipment?<group ref={equipmentRef} position={[0,-WILDS_FOREARM_LENGTH,0]}><WildsHeldCreationEquipmentMesh equipment={equipment}/></group>:null}
       </group>
     </group>

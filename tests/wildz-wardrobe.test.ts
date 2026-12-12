@@ -219,3 +219,144 @@ test("house issuance refuses cross-site, unauthenticated and altered approvals b
   assert.match(denied.headers.get("cache-control")!,/no-store/);
   assert.deepEqual(await denied.json(),{ok:false});
 });
+
+import { describeStyleListing, receivePaidStyles, releasePaidStyles, reviewStyleOrder } from "../src/features/wardrobe/checkout";
+import { localSale } from "./support/wardrobe-checkout";
+
+test("local two-piece checkout funds the difference, recovers a lost payment and finishes interrupted delivery", async () => {
+  const {artifacts,original,purchased,encode}=await fixture();
+  const second=pieces[4]!;
+  const document=await styleDocument(second);
+  const cut=await encode(document,"cut","3");
+  const acceptedCut=await encode(await appendReceizPortableAssetOwnership(document,{
+    ownerReceizId:aliceHandle,priorHeadReference:"cut",sourceArtifactSha256:cut.artifactSha256
+  }),"accepted-cut","6");
+  const house=wardrobeStore(createMemoryWildzContinuityDatabase(),artifacts);
+  const operator="house/"+alice.digest;
+  await house.generate(operator,tailor,first,async()=>original);
+  await house.generate(operator,tailor,second,async()=>cut);
+  const items=await Promise.all([original,cut].map((source,index)=>
+    describeStyleListing(source,tailor,craftsmanship([first,second][index]!).cents,artifacts)));
+  const total=items[0]!.cents+items[1]!.cents;
+  const {order,state,reopen,assertCurrent,merchant,verifyReservation}=localSale(alice,aliceHandle,tailor,items,total-123);
+  assert.throws(()=>reviewStyleOrder(order,bob));
+  assert.throws(()=>reviewStyleOrder({...order,items:[items[0]!,items[0]!]},alice));
+  assert.equal(JSON.stringify(order).includes(original.exactBytesB64u),false);
+  assert.equal((await reopen().funding(order,false)).status,"pending");
+  assert.equal(state.checkouts,0);
+  const card=await reopen().funding(order,true);
+  assert.equal(card.status,"checkout");
+  assert.equal(card.topupUsdCents,"123");
+  assert.equal((await reopen().funding(order,true)).sessionId,card.sessionId);
+  state.cardPaid=true;
+  assert.equal((await reopen().funding(order,false)).status,"pending");
+  state.cardSettled=true;
+  assert.equal((await reopen().funding(order,false)).status,"pending");
+  state.balanceCents+=123;
+  assert.equal((await reopen().funding(order,false)).status,"ready");
+  assert.equal(state.checkouts,1);
+  assert.equal(state.sends,0);
+  assert.equal(state.authorizations,0);
+  state.loseReply=true;
+  assert.equal((await reopen().approve(order)).status,"pending");
+  state.kai=order.quote.expiresAtKai+1;
+  const paid=await reopen().approve(structuredClone(order));
+  assert.equal(paid.status,"committed");
+  assert.ok(paid.receipt?.schema==="wildz.wallet.connect-transfer-receipt.v1");
+  assert.equal(state.authorizations,1);
+  assert.equal(state.sends,1);
+  assert.equal(state.balanceCents,0);
+  assert.equal(state.creditCents,total);
+  await assert.rejects(reopen().funding(order,true),/original payment/);
+  const sale={order,receipt:paid.receipt,seller:tailor,payment:merchant,scope:operator,closet:house,artifacts,assertCurrent,verifyReservation};
+  await assert.rejects(releasePaidStyles(sale),/proceeds/);
+  state.observedBySeller=true;
+  await assert.rejects(releasePaidStyles(sale),/reservation/);
+  state.paid=true;
+  const originals=await releasePaidStyles(sale);
+  const db=createMemoryWildzContinuityDatabase();
+  let interrupted=true,firstClaims=0;
+  const delivery=()=>({order,originals,buyer:aliceHandle,scope,artifacts,closet:wardrobeStore(db,artifacts),
+    assertCurrent,verifyReservation,ownership:{async claimBearerAsset({artifact}:{artifact:ReceizOpenedArtifact["sealedArtifact"]}){
+      const outfit=artifact.artifactSha256===original.artifactSha256;
+      if(outfit) firstClaims++;
+      else if(interrupted) throw Error("offline");
+      const {opened}=await openStyle(outfit?purchased:acceptedCut,artifacts);
+      if(opened.sealedArtifact.kind!=="receiz.native-record-seal") throw Error("Missing seal");
+      return opened.sealedArtifact;
+    }}});
+  await assert.rejects(receivePaidStyles({...delivery(),originals:[original,original]}),/edition/);
+  assert.equal(firstClaims,0);
+  await assert.rejects(receivePaidStyles(delivery()),/offline/);
+  assert.deepEqual((await delivery().closet.loadCloset(scope,aliceHandle)).pieces,[first]);
+  interrupted=false;
+  await receivePaidStyles(delivery());
+  await receivePaidStyles({...delivery(),verifyReservation:async()=>{throw Error("offline");}});
+  assert.equal(firstClaims,1);
+  assert.equal(state.sends,1);
+  await delivery().closet.saveEquipped(scope,aliceHandle,{outfit:first.id,cut:second.id});
+  state.current=false;
+  assert.deepEqual(await delivery().closet.readEquipped(scope,aliceHandle),{outfit:first,cut:second});
+});
+
+test("resale pays the player from balance once and verifies the exact new owner on cold reopen", async () => {
+  const {artifacts,purchased,sold}=await fixture();
+  const seller=wardrobeStore(createMemoryWildzContinuityDatabase(),artifacts);
+  await seller.retain(scope,aliceHandle,purchased);
+  await seller.saveEquipped(scope,aliceHandle,{outfit:first.id});
+  const item=await describeStyleListing(purchased,aliceHandle,655,artifacts);
+  const {order,state,reopen,assertCurrent,merchant,verifyReservation}=localSale(bob,bobHandle,aliceHandle,[item],800);
+  assert.equal((await reopen().funding(order,true)).status,"ready");
+  assert.equal(state.checkouts,0);
+  const [paid,duplicate]=await Promise.all([reopen().approve(order),reopen().approve(order)]);
+  assert.equal(paid.status,"committed");
+  assert.equal(duplicate.status,"committed");
+  assert.equal(state.sends,1);
+  assert.equal(state.creditCents,655);
+  assert.equal(state.balanceCents,145);
+  assert.ok(paid.receipt?.schema==="wildz.wallet.connect-transfer-receipt.v1");
+  state.observedBySeller=state.paid=true;
+  const release={order,receipt:paid.receipt,seller:aliceHandle,payment:merchant,scope,closet:seller,artifacts,assertCurrent,verifyReservation};
+  const originals=await releasePaidStyles(release);
+  const other=bob.identityRef+"/"+bob.digest;
+  const db=createMemoryWildzContinuityDatabase();
+  const closet=wardrobeStore(db,artifacts);
+  const delivery={order,originals,buyer:bobHandle,scope:other,artifacts,closet,assertCurrent,verifyReservation};
+  const claim=(source:typeof sold)=>async()=>{
+    const {opened}=await openStyle(source,artifacts);
+    if(opened.sealedArtifact.kind!=="receiz.native-record-seal") throw Error("Missing seal");
+    return opened.sealedArtifact;
+  };
+  await assert.rejects(receivePaidStyles({...delivery,ownership:{claimBearerAsset:claim(purchased)}}));
+  assert.deepEqual((await closet.loadCloset(other,bobHandle)).pieces,[]);
+  await receivePaidStyles({...delivery,ownership:{claimBearerAsset:claim(sold)}});
+  await closet.saveEquipped(other,bobHandle,{outfit:first.id});
+  assert.deepEqual(await wardrobeStore(db,artifacts).readEquipped(other,bobHandle),{outfit:first});
+  await seller.retain(scope,aliceHandle,sold);
+  await assert.rejects(releasePaidStyles(release),/changed owners/);
+  assert.deepEqual(await seller.readEquipped(scope,aliceHandle),{});
+});
+
+test("the reviewed order, active buyer, current quote and approvals must still match before dispatch", async () => {
+  const {artifacts,original}=await fixture();
+  await assert.rejects(describeStyleListing(original,tailor,1,artifacts));
+  const item=await describeStyleListing(original,tailor,craftsmanship(first).cents,artifacts);
+  const {order,state,reopen}=localSale(alice,aliceHandle,tailor,[item],800);
+  await assert.rejects(reopen().approve({...order,reservationHead:"d".repeat(64)}),/changed/);
+  state.current=false;
+  await assert.rejects(reopen().approve(order),/Buyer changed/);
+  state.current=true;
+  state.reserved=false;
+  await assert.rejects(reopen().funding(order,true),/reservation/);
+  state.reserved=true;
+  state.approved=false;
+  await assert.rejects(reopen().approve(order),/approval/);
+  state.approved=true;
+  state.afterConsent=()=>{state.reserved=false;};
+  assert.equal((await reopen().approve(order)).status,"failed");
+  state.reserved=true;
+  state.kai=order.quote.expiresAtKai;
+  await assert.rejects(reopen().approve(order),/fresh quote/);
+  assert.equal(state.checkouts,0);
+  assert.equal(state.sends,0);
+});

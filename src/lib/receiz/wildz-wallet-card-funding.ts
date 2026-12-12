@@ -74,7 +74,13 @@ export async function prepareWildzWalletCardFunding(input: unknown, context: {
   const session = asRecord(result?.session);
   if (result?.ok !== true || !session || session.sessionId !== request.sessionId || session.referenceId !== request.reference
     || session.currency !== "usd" || session.amountUsdCents !== request.cents) throw Error("Receiz returned a different deposit session.");
-  if (session.isPaid !== true) return { status: session.state === "expired" ? "expired" : session.state === "complete_unpaid" ? "settling" : "open" };
+  if (session.isPaid !== true) {
+    if (session.isPaid === false && result.settlement == null) {
+      if (session.state === "expired") return { status: "expired" };
+      if (session.state === "open") return { status: "open" };
+    }
+    return { status: "settling" };
+  }
   const settlement = asRecord(result?.settlement);
   if (!settlement) return { status: "settling" };
   if (settlement.userId !== context.userId || settlement.amountUsdCents !== request.cents

@@ -1,5 +1,8 @@
 "use client";
 
+import { FlashlightLens } from "./WildsLantern";
+import { WildsBonfire } from "./WildsTrailFire";
+import type { TrailLight } from "./wilds-trail-light";
 import type { Look } from "../wardrobe/styles";
 import { trailCharacter, writeTrailLead } from "./companion-presence";
 import { WildsFieldCompanion, FieldContext, type FieldInput, type FieldExpression } from "./WildsFieldCompanion";
@@ -217,6 +220,7 @@ export function WildsWorldCanvas({
   onSitePortal,
   worldMode,
   kaiMoment,
+  trailLight,
   visualSettings = DEFAULT_WILDS_VISUAL_SETTINGS,
   supportCards = [],
   crewModes,
@@ -294,6 +298,7 @@ export function WildsWorldCanvas({
   onSitePortal: (siteKey: string, direction: "enter" | "exit") => void;
   worldMode: WildsSettlementWorldMode;
   kaiMoment: KaiKlokMoment;
+  trailLight?: TrailLight;
   visualSettings?: Partial<WildsVisualSettings>;
   supportCards?: readonly PortableCardAsset[];
   crewModes?: WildsCrewModes;
@@ -330,7 +335,7 @@ export function WildsWorldCanvas({
   const [startupPrepared, setStartupPrepared] = useState(false);
   const order = useRef(0);
   const expedited = useMemo(createImmediateMovementScene, []);
-  const scene = { order: ++order.current, content: <WildsScene look={look} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
+  const scene = { order: ++order.current, content: <WildsScene look={look} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
   useLayoutEffect(() => {
     if (!presentJoystickMovement || !startupPrepared || suspended) return;
     // The input handler calls this after the gameplay root commits its accepted
@@ -466,6 +471,7 @@ function WildsScene({
   onSitePortal,
   worldMode,
   kaiMoment,
+  trailLight,
   visualSettings,
   supportCards,
   crewModes,
@@ -543,6 +549,7 @@ function WildsScene({
   onSitePortal: (siteKey: string, direction: "enter" | "exit") => void;
   worldMode: WildsSettlementWorldMode;
   kaiMoment: KaiKlokMoment;
+  trailLight?: TrailLight;
   visualSettings: Partial<WildsVisualSettings>;
   supportCards: readonly PortableCardAsset[];
   crewModes?: WildsCrewModes;
@@ -574,6 +581,7 @@ function WildsScene({
   const world = projectWorldProgression(state.worldMastery);
   const kaiExpression = useMemo(() => projectKaiWorldExpression(kaiMoment), [kaiMoment]);
   const celestialKey = useWildsCelestialKey(kaiExpression);
+  const flashlightLens = useRef<THREE.Mesh>(null);
   const normalizedVisualSettings = useMemo(() => normalizeWildsVisualSettings(visualSettings), [visualSettings]);
   const interior = siteSpace.spaceId !== "wildz.space.outer.v1";
   const darkness = projectWildsAuthoredDarkness({
@@ -581,7 +589,11 @@ function WildsScene({
     player: state.player,
     ecologySites: Object.values(livingWorld?.ecologySites ?? {})
   });
-  const nightRig = projectWildsNightRig(kaiExpression, normalizedVisualSettings, {
+  const nightRig = projectWildsNightRig(kaiExpression, {
+    ...normalizedVisualSettings,
+    // A legacy auto-lantern preference cannot grant or equip a flashlight.
+    lanternEnabled: trailLight?.hand === "flashlight"
+  }, {
     authoredDarkness: interior ? 1 : darkness.amount,
     mode: "adventure"
   });
@@ -705,6 +717,7 @@ function WildsScene({
   };
   const hasAdmittedCreations = Boolean(creationSource?.projections.length);
   return (
+    <FlashlightLens.Provider value={flashlightLens}>
     <WildsReadabilityProvider value={readability}>
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
@@ -724,6 +737,8 @@ function WildsScene({
         starCount: wildsStarCountForTier(qualityProfile.tier)
       }} qualityProfile={qualityProfile} siteRuntime={siteRuntime} state={state} /> : null}
       <WorldFrame>
+        {!interior && trailLight?.fire && Math.hypot(trailLight.fire.x-state.player.x,trailLight.fire.z-state.player.z)<36 &&
+          <WildsBonfire fire={trailLight.fire} player={state.player} floor={activeFloorY}/>}
         <WildsGroundContactEffects boot={animatedSteps ? boot : undefined} landing={landingContactRef} presenceMotion={presenceMotion} work={activeWorkSource} player={state.player}
           floorY={activeFloorY} spaceId={siteSpace.spaceId} siteRuntime={siteRuntime} profile={qualityProfile} suspended={suspended} />
         {equipmentControlsRef?<WildsEquipmentEffects controls={equipmentControlsRef} player={state.player} floorY={activeFloorY}/>:null}
@@ -783,7 +798,7 @@ function WildsScene({
             event.stopPropagation();
             if (playerSleeping) onSleepingPlayerTap?.(); else setFirstPerson(true);
           }}>
-          <WildsExplorer onBootPlant={animatedSteps ? plantBoot : undefined} presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
+          <WildsExplorer handLight={trailLight?.hand} onBootPlant={animatedSteps ? plantBoot : undefined} presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
           aerialPalette={{
             primary: activeAppearance?.palette.primary ?? "#c9fff0",
             accent: activeAppearance?.palette.accent ?? "#f5d46c",
@@ -820,6 +835,7 @@ function WildsScene({
       {homeResidentsNearby && homeResidents && <WildsHomeResidents shelterPosition={homeResidents.shelterPosition} runtime={siteRuntime} obstacles={crewObstacles} suspended={suspended || !!state.battle} conditions={state.adventureConditions} cards={homeResidentCards} player={state.player} terrainElevation={activeFloorY} reducedMotion={qualityProfile.reducedMotion} />}
       <Sparkles key={`wilds-world-sparkles-${worldSparkleCount}`} count={worldSparkleCount} scale={[8, 2.4, 8]} size={2.1} speed={qualityProfile.reducedMotion ? 0 : kaiExpression.particleSpeed} color={kaiExpression.accent} />
     </WildsReadabilityProvider>
+    </FlashlightLens.Provider>
   );
 }
 
@@ -1507,7 +1523,7 @@ function ActiveCompanion({ cover, asset, appearance, presenceMotion, hunt, battl
           <torusGeometry args={[.58, .025, 8, 40]} />
           <meshStandardMaterial color={capabilityPresentation.color} emissive={capabilityPresentation.color} emissiveIntensity={.72} transparent opacity={.76} />
         </mesh>
-        {activeCapabilityFamily === "light" ? <pointLight color={capabilityPresentation.color} decay={1.8} distance={6} intensity={1.35} position={[0, .75, 0]} /> : null}
+        {activeCapabilityFamily === "light" && asset && fighterAsset === asset ? <pointLight castShadow={false} color={fighterAppearance?.palette.glow ?? capabilityPresentation.color} decay={1.8} distance={6} intensity={1.35 + 4.2 * readability.darkness} position={[0, .75, 0]} /> : null}
       </> : null}
       <mesh position={[0, .025, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={locomotion !== "swim"}>
         <torusGeometry args={[0.46, 0.035, 8, 36]} />

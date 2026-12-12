@@ -8,7 +8,7 @@ export type WildsVisualSettings = Readonly<{
 }>;
 
 export const DEFAULT_WILDS_VISUAL_SETTINGS: WildsVisualSettings = Object.freeze({
-  lanternEnabled: true,
+  lanternEnabled: false,
   nightVisibility: "balanced"
 });
 

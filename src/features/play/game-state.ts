@@ -1353,7 +1353,7 @@ function advanceLivingMission(state: PlayState, amount: number): PlayState {
     missionProgress: progress,
     completedMissionIds,
     fusionSparks: addWildsTrailResourceUnits(state.fusionSparks, completedCount * WILDS_EXPEDITION_SPARK_REWARD),
-    lastEvent: completedCount > 0 ? `${state.lastEvent} Expedition complete: +${completedCount * WILDS_EXPEDITION_SPARK_REWARD} Fusion Spark${completedCount === 1 ? "" : "s"}.` : state.lastEvent,
+    lastEvent: completedCount > 0 ? `${state.lastEvent} Expedition complete: +${completedCount * WILDS_EXPEDITION_SPARK_REWARD} Fusion Spark${completedCount === 1 ? "" : "s"}.${!state.achievements.includes("first-light") ? " First Light earned! Equip your flashlight in the satchel." : ""}` : state.lastEvent,
     worldMastery: state.worldMastery + completedCount * worldMasteryAward("mission"),
     completed: state.completed || completedCount > 0,
     achievements: completedCount > 0 ? Array.from(new Set([...state.achievements, "first-light"])) : state.achievements

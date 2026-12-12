@@ -56,3 +56,13 @@ test("a hosted deposit URL for a different session cannot be opened or resumed",
   assert.equal(isWildzDepositSession({ ...saved, sessionId: "cs_test_funding_456" }), false);
   assert.equal(isWildzDepositSession({ ...saved, checkoutUrl: checkoutUrl.replace("123","%34%35%36") }), false);
 });
+
+test("a missing or inconsistent deposit status keeps the same deposit pending", async () => {
+  for (const change of [
+    {session: {...session, isPaid: undefined, state: "expired"}},
+    {session: {...session, isPaid: false, state: "expired"}, settlement: {amountUsdCents: cents}},
+    {session: {...session, isPaid: false, state: "unknown"}}
+  ]) {
+    assert.deepEqual(await prepareWildzWalletCardFunding(request, dependencies({ok:true,...change})), {status:"settling"});
+  }
+});

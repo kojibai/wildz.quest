@@ -21,7 +21,7 @@ function deepNight() {
   });
 }
 
-test("night visibility settings fail safely to a readable lantern-equipped default", () => {
+test("night visibility settings preserve valid preferences and default to a stowed light", () => {
   assert.deepEqual(normalizeWildsVisualSettings(null), DEFAULT_WILDS_VISUAL_SETTINGS);
   assert.deepEqual(normalizeWildsVisualSettings({ lanternEnabled: false, nightVisibility: "high" }), {
     lanternEnabled: false,

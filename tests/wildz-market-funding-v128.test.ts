@@ -58,3 +58,16 @@ test('a paid checkout awaiting its settlement stays pending even when another de
  assert.equal(result.status,"pending");
  assert.equal(f.count(),0);
 });
+
+test('uncertain or already paid sessions cannot authorize a replacement checkout', async () => {
+ const f=fixture();
+ const request={action:'check' as const,purchaseId,quote,sessionId:'cs_test_12345678',topupUsdCents:'125'};
+ const session={sessionId:request.sessionId,state:'expired',currency:'usd',amountUsdCents:'125',
+  referenceId:wildzMarketFundingReferenceV128(owner.profileHandle,purchaseId,quote)};
+ const settlement={userId:owner.ownerReceizId,amountUsdCents:'125',amountPhiMicro:'500000'};
+ for(const response of [{session},{session:{...session,isPaid:true},settlement},{session:{...session,isPaid:false},settlement}]){
+  f.session({ok:true,...response});
+  assert.equal((await prepareWildzMarketFundingV128(request,owner,f.deps)).status,'pending');
+ }
+ assert.equal(f.count(),0);
+});

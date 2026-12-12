@@ -36,6 +36,9 @@ export async function prepareWildzMarketFundingV128(request:WildzMarketFundingRe
   if(!object(response)||response.ok!==true||!object(response.session))throw Error('The original card checkout could not be checked.');
   checked=response.session;
   if(checked.sessionId!==request.sessionId||checked.referenceId!==referenceId||checked.currency!=='usd'||checked.amountUsdCents!==request.topupUsdCents)throw Error('The card checkout differs from this saved purchase.');
+  // An ambiguous session cannot release the saved checkout for replacement.
+  if(checked.isPaid!==true && (checked.isPaid!==false || response.settlement!=null))
+   return {status:'pending',message:'Check the original card checkout again while Receiz confirms its status.'};
   if(checked.isPaid===true&&response.settlement==null)return {status:'pending',message:'Receiz is confirming your wallet credit. Resume this same checkout shortly.'};
   if(checked.isPaid===true&&(!object(response.settlement)||response.settlement.userId!==owner.ownerReceizId||response.settlement.amountUsdCents!==request.topupUsdCents||!unsigned(response.settlement.amountPhiMicro)||BigInt(response.settlement.amountPhiMicro)===0n))throw Error('The card checkout settlement belongs to another buyer or amount.');
  }
@@ -45,7 +48,7 @@ export async function prepareWildzMarketFundingV128(request:WildzMarketFundingRe
  if(BigInt(balance)>=BigInt(quote.amountPhiMicro))return {status:'ready',message:'Your wallet covers the exact purchase. Payment and delivery still require their original approvals.'};
  if(request.action==='read')return {status:'pending',message:'Your wallet is short. Open Market and resume this purchase to fund your wallet by card.'};
  if(checked){
-  if(checked.state==='expired')return {status:'expired',message:'This card checkout expired. No purchase payment was sent. Approve again to open a new checkout.'};
+  if(checked.state==='expired' && checked.isPaid===false)return {status:'expired',message:'This card checkout expired. No purchase payment was sent. Approve again to open a new checkout.'};
   if(checked.isPaid===true)return {status:'pending',message:'Your card payment is confirmed. Check this same purchase again while the spendable wallet balance updates.'};
   if(checked.state==='open'&&typeof checked.checkoutUrl==='string')return {status:'checkout',message:'Your wallet is short. Continue the same saved card checkout; funds stay in your wallet until you approve the purchase.',sessionId:request.sessionId,topupUsdCents:request.topupUsdCents,checkoutUrl:validateWildzCardCheckoutUrlV128(checked.checkoutUrl,request.sessionId)};
   return {status:'pending',message:'The original card checkout has not funded your wallet. Check this same session before creating another.'};

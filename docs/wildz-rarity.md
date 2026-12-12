@@ -49,3 +49,9 @@ The same authenticated issuer and design use the same native seal operation. Tha
 ### Remaining sale boundary
 
 Wildz's [market source selection and approval](../src/lib/receiz/wildz-market-source-journal-v128.ts) and [staged transfer verification](../src/features/play/wallet/wilds-wallet-staged-trade-types.ts) currently admit creature bearers or inventory and package sources. A clothing Original cannot pass as either. A wardrobe sale needs supported selection, exclusive reservation, exact seller and buyer approval, verified proceeds, private delivery, accepted ownership and retained buyer custody. An unattended purchase also requires a qualified seller mandate. See the [existing staged Market decision](receiz-decisions/2026-10-10-published-v128-staged-marketplace.md).
+
+### Local wardrobe checkout coverage
+
+The [wardrobe order flow](../src/features/wardrobe/checkout.ts) uses the existing Market quote and funding ports, Connect payment recovery, and verified bearer transfers. The [local scenarios](../tests/wildz-wardrobe.test.ts) exercise a multi-piece primary order, an interrupted claim, and a balance-funded resale. Run `pnpm test` and then `node --test .test-build/tests/wildz-wardrobe.test.js` to repeat the wardrobe cases.
+
+The local peers in [the test fixture](../tests/support/wardrobe-checkout.ts) simulate reservations, approvals, signatures, wallet responses and checkout sessions. The tests also substitute the root verifier and claim replies. They check the SDK-derived ownership chain and exact retained bytes. They cannot establish live issuer uniqueness, two-device agreement, provider settlement or recovery of a claim whose successor never reached the device. Explorer Studio remains preview-only for unowned styles. Keep the fixture out of application code.

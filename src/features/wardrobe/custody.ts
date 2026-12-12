@@ -1,7 +1,7 @@
 import { defaultContinuityDatabase } from "../../lib/receiz/wildz-active-identity";
 import { createReceizClient } from "@receiz/sdk";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
-import { followsStyle, openStyle, type StyleOriginal } from "../../lib/receiz/wildz-wardrobe";
+import { followsStyle, openStyle, openStyleTransfer, type StyleOriginal } from "../../lib/receiz/wildz-wardrobe";
 import type { WildsWalletBearerOpenPort } from "../play/wallet/wilds-wallet-bearer-gift-proof";
 import { categories, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
 
@@ -115,15 +115,35 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
       await retainOpened(scope,handle,source);
     }
   }
-  async function backupOriginal(scope:string, handle:string, id:string) {
+  async function heldStyle(scope:string, handle:string, id:string) {
     const digest = (await database.read<Heads>("meta",closetKey(scope)))?.[id];
     if (!digest) throw Error("Missing piece.");
     const source = await openHead(id,digest);
     const seal = source.opened.sealedArtifact;
     if (source.derived.ownerReceizId !== handle || seal.kind !== "receiz.native-record-seal")
       throw Error("The selected piece changed owners.");
-    return createReceizClient().artifacts.download(seal);
+    return {seal,original:source.original};
   }
-  return {retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
+  async function backupOriginal(scope:string, handle:string, id:string) {
+    const source = await heldStyle(scope,handle,id);
+    return createReceizClient().artifacts.download(source.seal);
+  }
+
+  async function receivedTransfer(scope:string, buyer:string, source:Awaited<ReturnType<typeof openStyle>>) {
+    const id = source.item.id;
+    const digest = (await database.read<Heads>("meta",closetKey(scope)))?.[id];
+    if (!digest) return false;
+    const previous = await openHead(id,digest);
+    // The buyer can buy back a piece that they previously sold.
+    if (followsStyle(previous,source)) return false;
+    await openStyleTransfer(source.original,previous.original,buyer,artifacts);
+    return true;
+  }
+
+  async function retainTransfer(scope:string, buyer:string, previous:StyleOriginal, next:StyleOriginal) {
+    const accepted = await openStyleTransfer(previous,next,buyer,artifacts);
+    return retainOpened(scope,buyer,accepted);
+  }
+  return {heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
 }
 export const {retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);

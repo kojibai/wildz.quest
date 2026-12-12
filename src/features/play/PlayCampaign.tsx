@@ -1,5 +1,7 @@
 "use client";
 
+import {applyCampAction, earnedFlashlight, emptyCamp, findFireSite, trailStatus, type CampAction} from "./wilds-trail-light";
+import {WildsCampControls} from "./WildsCampControls";
 import type { Look } from "../wardrobe/styles";
 import { flushSync } from "react-dom";
 import { wildsFoodConsumptionRoute } from './wilds-native-inventory-display';
@@ -286,7 +288,7 @@ import {
 import { resolveWildsRequiredLandingPosition, wildsConstructionHeadroomIsClear } from "@/features/play/wilds-grounded-movement";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "@/features/play/wilds-player-body";
 import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities } from "@/features/play/creature-capability-identity";
-import { wildsTerrainElevation, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
+import { wildsTerrainElevation, wildsTerrainWaterSurface, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
 import { projectWildsRenderedLivingObstacles, wildsObstacleBlocksVerticalBand, wildsTerrainObstaclesForTile } from "@/features/play/wilds-terrain-obstacles";
 import { wildsBuildSceneryClearedAt } from './wilds-build-scenery';
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "@/features/play/wilds-structure-support";
@@ -2779,6 +2781,38 @@ export function PlayCampaign({
     continuousBuilder.close(); setConstructionFocus(focus);
     dispatchStageOverlay({ type: "panel", key: "construction" });
   };
+  const [camp,setCamp]=useState(emptyCamp);
+  const [campNotice,setCampNotice]=useState("");
+  const earned=useMemo(()=>earnedFlashlight({
+    achievements:state.achievements,completedMissionIds:state.completedMissionIds
+  }),[state.achievements,state.completedMissionIds]);
+  const wet=state.siteSpace.flooded || aquaticPresentation.mode==="swim";
+  const trailConditions={
+    now:kaiMoment.uPulse, earned, wet,
+    position:{...state.player,y:Math.max(state.siteSpace.position.y,aquaticPresentation.terrainElevation)},
+    outdoors:state.siteSpace.spaceId==="wildz.space.outer.v1" && !playerStructureSupport,
+    grounded:aerialMode==="ground" && verticalReadout.layer==="ground",
+    handsFree:!heldCreationEquipment && !state.battle && !["bed","sleep"].includes(state.playerBreaths?.mode??"")
+  };
+  const {fire,hand}=trailStatus(camp,trailConditions);
+  const trailLight=useMemo(()=>({fire,hand}),[fire,hand]);
+  useEffect(()=>{setCamp(emptyCamp);setCampNotice("");},[ownerReceizId,character.digest]);
+  useEffect(()=>{
+    if(wet) setCamp(current=>current.torchUntil?{...current,torchUntil:0}:current);
+  },[wet]);
+  function campAction(action:CampAction){
+    const site=action==="build"?findFireSite(trailConditions.position,
+      cameraRelativeMovement({x:0,z:-1},cameraHeadingRef.current),(x,z)=>{
+        const natural=wildsTerrainElevation(x,z);
+        const y=wildsSiteRuntimeGroundY(siteRuntime,state.siteSpace.spaceId,x,z,natural);
+        const sample=writeWildsSiteRuntimeCamera({floorY:0,ceilingY:Infinity,flooded:false,waterSurfaceY:NaN},
+          siteRuntime,state.siteSpace.spaceId,x,y,z);
+        return wildsTerrainWaterSurface(y) || wildsSiteRuntimeCameraIsFlooded(sample) ? null : y;
+      },playerHeadroomIsClear):undefined;
+    const next=applyCampAction(camp,trailConditions,action,site);
+    setCampNotice(next===camp?"Find a clear patch of level, dry ground and try again.":"");
+    if(next!==camp) setCamp(next);
+  }
   const openWorldCreationPanel = (starterPrompt?: string) => {
     continuousBuilder.close(); burrowBuilder.close(); dispatchStageOverlay({ type: 'dismiss' });
     setShowcasePanelId(null);
@@ -4498,10 +4532,10 @@ export function PlayCampaign({
             onEat={eatFood} />
           <WildsResourceExchange items={resourceExchange.items} cards={resourceExchange.cards} actions={resourceExchange.actions} availability={resourceExchange.availability} checkAvailability={resourceExchange.checkAvailability} />
 
+          <WildsCampControls kit={camp} conditions={trailConditions} act={campAction} notice={campNotice}/>
           <WildzCommandInsight label="Trail preparation" value={`${Math.round(livePlayerEnergy.energy)}% energy`} detail="Use what you gathered now; every action updates the same live explorer state used in the world.">
             <button onClick={() => dispatch({ type: "rest", at: new Date().toISOString() })} type="button">Make camp</button>
             <button onClick={() => dispatch({ type: "train", at: new Date().toISOString() })} type="button">Train leader</button>
-            <button aria-pressed={visualSettings.lanternEnabled} onClick={() => setVisualSettings(current => ({ ...current, lanternEnabled: !current.lanternEnabled }))} type="button">{visualSettings.lanternEnabled ? "Stow lantern" : "Equip lantern"}</button>
             <button onClick={() => dispatch({ type: "mission" })} type="button">How to earn mission progress</button>
           </WildzCommandInsight>
           <div className="wilds-command-content-lead">
@@ -4794,6 +4828,7 @@ export function PlayCampaign({
               siteSpace={state.siteSpace}
               worldMode={settlementWorldMode}
               kaiMoment={kaiMoment}
+              trailLight={trailLight}
               visualSettings={visualSettings}
               supportCards={trailSupportCards}
               vistaHeading={activeVistaId && nearbyOverlook?.id === activeVistaId ? nearbyOverlook.viewHeading : activeVistaId&&nearbyMonument?.id===activeVistaId?nearbyMonument.viewHeading:null}
