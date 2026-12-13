@@ -58,3 +58,9 @@ it("bounded settlement skips protected events without discarding or reordering t
  assert.deepEqual(result.pendingTravelGrowthEvents,[pending,pending,other]);
  assert.equal(result.inventory,state.inventory);
 });
+
+it("does not scan dormant cards when no travel growth is queued", () => {
+  const state = { ...initialPlayState, pendingTravelGrowthEvents: [],
+    get inventory(): PlayState["inventory"] { throw new Error("unexpected inventory read"); } };
+  assert.equal(settleWildsCrewPendingGrowth(state, "owner", new Map(), 1), state);
+});

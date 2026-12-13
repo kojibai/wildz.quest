@@ -42,7 +42,8 @@ export function WildsCrewCreatureControls({ card, mode, leader, condition, accom
         <small>{accompanying ? "With you" : mode === "roam" ? "Roam mode" : "Trail companion"}</small>
         <strong>{name}</strong>
         <span>{species} <b>{rarity}</b></span>
-        {onOpenCard && <span className={styles.progress}>Lv. {progress?.level ?? 1} · Stage {card.manifest.stage}{progress ? ` · Bond ${progress.bond}` : ""}</span>}
+        {onOpenCard && <span className={styles.progress}>Lv. {progress?.level ?? 1} · Stage {card.manifest.stage}{progress ? ` · Bond ${progress.bond}` : ""}
+          {progress?.ascensionRank ? ` · Ascension ${progress.ascensionRank}` : ""}</span>}
       </div>
       {onOpenCard && <button className={styles.cardLink} type="button" aria-label={`Open ${name} in Vault`}
         onClick={() => onOpenCard(card.id)}><Icons.chevronRight size={19} aria-hidden="true" /></button>}

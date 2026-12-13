@@ -120,3 +120,13 @@ test("24,001 companions use bounded controls, exact page jumps and composable ha
   assert.equal(result.total,12001);
   assert.deepEqual(result.cards,[cards[24000]]);
 });
+
+test("party shortcuts preserve roster order, duplicates, search offsets and replacement snapshots", () => {
+  const cards = collection(10_000);
+  const input = {...options(cards), filter:"with-you" as const, accompanyingAssetIds:["crew-9999","crew-101","crew-101","missing"]};
+  assert.deepEqual(selectWildsCrewCards(input), [cards[101], cards[9999]]);
+  assert.deepEqual(selectWildsCrewCards({...input,query:"creature 9999"}), [cards[9999]]);
+  const duplicate = {...cards[0]!,id:cards[101]!.id};
+  assert.deepEqual(selectWildsCrewCards({...input,entries:indexWildsCrewCards([duplicate,...cards])}),[duplicate,cards[101],cards[9999]]);
+  assert.deepEqual(selectWildsCrewCards({...input,entries:indexWildsCrewCards(cards.slice(0,-1))}),[cards[101]]);
+});

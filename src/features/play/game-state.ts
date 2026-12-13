@@ -1,3 +1,4 @@
+import { trailCard } from "./trail-card-index";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "./wilds-player-body";
 import {projectWildsClearanceHistory} from './wilds-building-clearance';
 import {resolveCreationMovement,resolveCreationFlight,creationFloorSupportAt,creationPositionIsClear,prepareCreationNavigation,type CreationNavigation} from './creation/navigation';
@@ -1105,11 +1106,11 @@ export function selectedCard(state: WildsCardSelection) {
 }
 
 export function selectedAsset(state: WildsCardSelection) {
-  return state.inventory.find((asset) => asset.id === state.selectedAssetId) ?? state.inventory.find((asset) => asset.manifest.familyId === state.selectedCardId) ?? state.inventory[0];
+  return trailCard(state.inventory, state.selectedAssetId) ?? state.inventory.find((asset) => asset.manifest.familyId === state.selectedCardId) ?? state.inventory[0];
 }
 
 export function isPlayableAsset(state: Pick<PlayState, "inventory" | "adventureConditions">, assetId: string) {
-  const asset = state.inventory.find((candidate) => candidate.id === assetId);
+  const asset = trailCard(state.inventory, assetId);
   return Boolean(asset && isPlayableCardAsset(asset, state.adventureConditions));
 }
 
@@ -1705,14 +1706,14 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       const message = result.code === "continuity_owner_mismatch"
         ? `${asset.manifest.name}'s roaming mandate belongs to a different Receiz owner and remains inactive.`
         : result.code === "continuity_mandate_missing" || result.code === "continuity_mandate_inactive"
-          ? `${asset.manifest.name} is resting in the Vault. Activate Life while away to let it roam.`
+          ? `${asset.manifest.name} is waiting for you. Activate Life while away to allow solo adventures.`
           : `${asset.manifest.name}'s continuity command was denied. Its proof brain was not changed.`;
       return { ...state, lastEvent: message };
     }
     const verb = input.type === "activate-creature-continuity"
       ? "can now live between visits under your bounded roaming mandate"
       : input.type === "pause-creature-continuity"
-        ? "is resting safely in the Vault; its lived history remains intact"
+        ? "will wait for you between visits"
         : `remembered ${result.appended} real ${result.appended === 1 ? "moment" : "moments"} that settled into its proof brain`;
     return {
       ...state,

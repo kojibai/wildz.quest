@@ -52,6 +52,30 @@ const WANDERERS = [
 const DISCOVERIES = ["singing-moss", "silver-seed", "sunwarm-stone", "mirror-pollen", "starlit-shell"] as const;
 const KEEPSAKES = ["moss-charm", "river-glass", "ember-feather", "moon-acorn", "echo-ribbon"] as const;
 
+/** Private field dialogue. Only use the game's vocabulary, never a stored
+ * summary, another keeper's experience or an uncompleted itinerary. */
+export function recentTrailStory(asset: PortableCardAsset, owner: string) {
+  if (!owner || owner !== asset.manifest.ownerReceizId) return;
+  const events = creatureContinuityProjection(asset)?.events;
+  if (!events) return;
+  for (let i = events.length - 1; i >= Math.max(0, events.length - 8); i--) {
+    const event = events[i]!;
+    if (event.assetId !== asset.id || event.ownerReceizId !== owner) break;
+    const location = LOCATIONS.find(id => id === event.locationId);
+    if (!location) continue;
+    const place = location.replace(/(^|-)([a-z])/g, (_, dash, letter) => (dash ? " " : "") + letter.toUpperCase());
+    const friend = WANDERERS.find(([id]) => id === event.counterpartyId)?.[1];
+    const keepsake = KEEPSAKES.find(id => id === event.keepsakeReceived)?.replaceAll("-", " ");
+    const discovery = DISCOVERIES.find(id => id === event.discoveryId)?.replaceAll("-", " ");
+    const key = "story:" + event.digest;
+    if (friend && event.kind === "meet") return {key, soft: `I met ${friend} at ${place}. I hope we meet again.`, bright: `I met ${friend}! Want to hear about ${place}?`};
+    if (friend && event.kind === "bond") return {key, soft: `${friend} and I had a quiet moment like this at ${place}.`, bright: `I wish ${friend} could join us. You'd like each other.`};
+    if (friend && keepsake && event.kind === "barter-keepsake") return {key, soft: `I think of ${friend} when I see ${keepsake}.`, bright: `I traded with ${friend}! I got ${keepsake}.`};
+    if (discovery && event.kind === "discover") return {key, soft: `I found ${discovery} at ${place}. I wanted you to see it.`, bright: `I found ${discovery}! Want to hear where? ${place}!`};
+    if (keepsake && event.kind === "explore") return {key, soft: `I remember finding ${keepsake} at ${place}.`, bright: `I brought back ${keepsake} from ${place}!`};
+  }
+}
+
 function digest(value: unknown) {
   return sha256PortableBasis(canonicalPortableCardJson(value));
 }

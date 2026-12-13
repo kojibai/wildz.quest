@@ -1,12 +1,35 @@
 import type { TrailCharacter } from "./companion-presence";
+import type { recentTrailStory } from "./creature-continuity";
 import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 import type { WildsEcologyFamilyId, WildsEcologySite } from "./wilds-ecology";
 import type { WildsDiscoverySiteFamily, WildsDiscoverySiteProjection, WildsDiscoveryRouteRequirement } from "./wilds-discovery-sites";
 import type { WildsJourneyMemory } from "./wilds-journey";
 import { projectWildsDiscoveryAccess, projectWildsDiscoveryStory } from "./wilds-discovery-story";
 import { wildsTrailDirection } from "./wilds-journey-discovery";
+import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 
 type Point = Readonly<{x:number;z:number}>;
+
+// Build only when a companion can offer a route. The runtime replaces
+// its site array on changes. Keep only the last exact position in that snapshot.
+export function createFieldTrails(sites: readonly WildsDiscoverySiteProjection[]) {
+  let query: ReturnType<typeof indexWildsPoints<WildsDiscoverySiteProjection>> | undefined;
+  let x = NaN, z = NaN;
+  let close: readonly WildsDiscoverySiteProjection[] = [];
+  return (player: Point) => {
+    if (player.x === x && player.z === z) return close;
+    query ??= indexWildsPoints(sites, site => site.entrance);
+    x = player.x;
+    z = player.z;
+    close = query(player, 32).filter(site => {
+      const dx = site.entrance.x - x, dz = site.entrance.z - z;
+      const squared = dx * dx + dz * dz;
+      // Track stays available as the explorer walks closer to a suggestion.
+      return squared <= 32 * 32;
+    });
+    return close;
+  };
+}
 type Tone = "wonder" | "soft" | "alert" | "joy";
 export type FieldReaction = {
   offerLight?:boolean;
@@ -53,12 +76,13 @@ const revisit = {
 export type FieldObservation = {
   player: Point; firstName: string; seed: number; quiet: boolean;
   companion?: TrailCharacter; tracking?: boolean;
+  story?: ReturnType<typeof recentTrailStory>;
   fatigue: number; injuries: number; stage: number;
   weather: "dry" | "rain" | "storm" | "snow" | "shelter";
   travel: "ground" | "air" | "swim";
   signal?: { key: string; medium: "water" | "air" | "ground"; point: Point };
   nearby: readonly WildsEcologySite[];
-  trails: readonly WildsDiscoverySiteProjection[];
+  trails: readonly WildsDiscoverySiteProjection[] | ReturnType<typeof createFieldTrails>;
   visited: ReadonlySet<string>;
   capabilities: readonly WildsDiscoveryRouteRequirement[];
   shared: readonly WildsJourneyMemory[];
@@ -78,7 +102,8 @@ export function createFieldAttention() {
     spoken: new Map<string,number>(), next: 0, lastName: -Infinity, last: "",
     restX:0, restZ:0, restedAt:0, traveled:false, restingTogether:false, suggestedSite:"",
     previous: null as Pick<FieldObservation,"meetDistance"|"torch"|"companion"|"weather"|"travel"|"injuries"|"stage"|"fatigue"> | null,
-    metAt: -1, greeted: false, lastMemory: "", started: false, lines: 0
+    metAt: -1, greeted: false, lastMemory: "", started: false, lines: 0,
+    lastStory: "", arrived: false
   };
 }
 export type FieldAttention = ReturnType<typeof createFieldAttention>;
@@ -101,6 +126,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     state.restX = o.player.x;
     state.restZ = o.player.z;
     state.traveled = true;
+    if (o.story && o.story.key !== state.lastStory) state.restingTogether = false;
   }
   const before = state.previous;
   const latest = o.shared.at(-1);
@@ -132,10 +158,14 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
       return say("worn",pick("Can I walk close for a bit?","Oof. Let's take the easy trail."),"soft",undefined,true,true);
     if (!friend.healing && was.healing)
       return say("healed",pick("It doesn't hurt to stretch now.","Look! I can bounce again!"),"joy",undefined,true,true);
+    if (friend.rank !== undefined && was.rank !== undefined && friend.rank > was.rank)
+      return say("ascended:"+friend.rank, pick("I feel different inside. Still me, though.", "I can feel it all the way to my toes!"),"wonder",undefined,true,true);
     if (friend.losses > was.losses)
       return say("loss","I got a little scared. I'm glad you stayed.","soft",undefined,true,true);
     if (friend.wins > was.wins && !friend.healing)
       return say("won",friend.wins===1 ? "Our first win! Did you see me?" : pick("We knew when to move that time.","We make a good team!"),"joy",undefined,true,true);
+    if (friend.level !== undefined && was.level !== undefined && friend.level > was.level)
+      return say("level:"+friend.level, pick("That took practice. Did you notice?", "I did it! Let's try something harder."),"joy",undefined,false,true);
   }
   if (state.suggestedSite && o.visited.has(state.suggestedSite)) {
     const found = latest?.kind === "discovered" && latest.subjectId === state.suggestedSite && distance(o.player,latest.position)<10;
@@ -144,9 +174,11 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
       if (line) { state.suggestedSite = ""; return line; }
     } else if (!o.tracking && !fresh) state.suggestedSite = "";
   }
-  if (o.meetDistance!==undefined && o.meetDistance<=5 && (before?.meetDistance??0)>5) {
+  if (o.meetDistance === undefined || o.meetDistance > 8) state.arrived = false;
+  if (o.meetDistance !== undefined && o.meetDistance <= 5 && (before?.meetDistance ?? 0) > 5) state.arrived = true;
+  if (state.arrived && o.meetDistance !== undefined && o.meetDistance <= 5) {
     const hello=say("rendezvous",o.quiet?"There they are. Shall we say hello?":"We caught up! Look who’s here!","joy",undefined,false,true);
-    if(hello) return hello;
+    if(hello) { state.arrived = false; return hello; }
   }
   if (o.signal && distance(o.player,o.signal.point) <= 28) {
     const line = say("signal:"+o.signal.key, friend?.healing && friend.losses ? "Movement. Can we watch from here this time?" : o.signal.medium === "water" ? "Something stirred in the water." :
@@ -164,8 +196,21 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     if (line) return line;
   }
   if (now < state.next || (!fresh && now-state.metAt < 1200)) return null;
+  const story = o.story;
+  const comfortable = !o.injuries && !friend?.tired && !friend?.healing && o.fatigue < 65;
+  function recollect() {
+    if (!story || !comfortable || state.lastStory === story.key) return null;
+    const bright = !o.quiet && (friend?.curious || o.seed % 2 === 1);
+    const line = say(story.key, bright ? story.bright : story.soft, bright ? "wonder" : "soft");
+    if (line) state.lastStory = story.key;
+    return line;
+  }
   if(o.fire && o.travel==="ground" && distance(o.fire,o.player)<4) {
     const familiar=o.packFriend;
+    if (!familiar && o.weather === "dry") {
+      const line = recollect();
+      if (line) return line;
+    }
     const words=friend?.healing || friend?.tired ? "Could we rest here? The warmth helps." :
       o.weather==="snow" ? "Watch the snow disappear over our fire." :
       o.weather==="storm" || o.weather==="rain" ? "Hear that hiss? Rain on the coals." :
@@ -214,7 +259,8 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   }
   if (o.weather !== "dry") {
     const words = {storm:"The wind's picking up. Stay close.",rain:"Listen to the rain. All those tiny taps.",snow:"Snow! Catch one before it melts.",shelter:"Hear the rain on the roof?"};
-    const feeling=o.weather==="storm" && (o.quiet || friend?.healing) ? "That rumble… can I walk on your side?" :
+    const feeling=o.weather==="shelter" && before?.weather==="storm" ? "Hear that? The thunder sounds smaller in here." :
+      o.weather==="storm" && (o.quiet || friend?.healing) ? "That rumble… can I walk on your side?" :
       o.weather==="rain" && friend?.curious ? "The raindrops are racing. See them?" :
       o.weather==="snow" && o.element==="Ember" ? "Stay near me. I can keep us warm." : words[o.weather];
     const line = say(o.weather, feeling, o.weather==="storm"?"alert":"soft");
@@ -222,6 +268,10 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   }
   if (o.travel !== "ground" && before?.travel !== o.travel)
     return say(o.travel,o.travel==="air" ? "We're up! Look how small everything is." : "Into the water! I'll stay beside you.","joy");
+  if (!state.greeted && now - state.metAt < 12000 && !o.tracking && o.travel === "ground") {
+    const storyLine = recollect();
+    if (storyLine) return storyLine;
+  }
   if (o.animal) {
     const words = o.animal.species === "hare" ? pick("Look at those ears. Can the hare hear us?", "A hare! I bet I could hop like that.")
       : o.animal.species === "ground-bird" ? pick("Shh. A little bird. Let's stay still.", "That bird spotted us! Should I say hello?")
@@ -232,7 +282,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   }
   let best: WildsDiscoverySiteProjection | undefined;
   let range = 32;
-  if (!o.tracking) for (const site of o.trails) {
+  if (!o.tracking) for (const site of typeof o.trails === "function" ? o.trails(o.player) : o.trails) {
     const d = distance(o.player,site.entrance);
     if (d < 5 || d >= range || o.visited.has(site.key) || state.spoken.has("trail:"+site.key)) continue;
     if (!projectWildsDiscoveryAccess(site,o.capabilities).ready) continue;
@@ -245,7 +295,9 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     return line;
   }
   if (friend && !state.restingTogether && state.traveled && now-state.restedAt>8500 &&
-      (o.shared.length>0 || friend.bond>=55) && o.travel==="ground" && o.weather==="dry" && !o.tracking) {
+      (o.shared.length>0 || friend.bond>=55 || story) && o.travel==="ground" && o.weather==="dry" && !o.tracking) {
+    const memory = recollect();
+    if (memory) { state.restingTogether = true; return memory; }
     const words = friend.healing ? "It's easier when we stop together." :
       friend.healed ? "I still remember you helping me heal." :
       friend.wins && friend.confidence>.6 ? "Even after a win, I like this part best." :

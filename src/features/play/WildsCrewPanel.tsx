@@ -81,7 +81,7 @@ export function WildsCrewPanel({ owner, viewRef, cards, modes, leaderId, cardCon
       <div className={styles.tools}>
         <div className={styles.search}>
           <Icons.search size={18} aria-hidden="true" />
-          <input ref={searchRef} type="search" aria-label="Search creature crew" placeholder="Name, trait, ability…" value={query}
+          <input ref={searchRef} type="search" aria-label="Search creature crew" placeholder="Name, ability, stage 2…" value={query}
             onChange={event => {setQuery(event.target.value); goToPage(0);}} />
           {query ? <button type="button" aria-label="Clear creature search" onClick={() => {setQuery(""); goToPage(0); searchRef.current?.focus();}}><Icons.close size={16} aria-hidden="true" /></button> : null}
         </div>

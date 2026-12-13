@@ -128,6 +128,7 @@ export function useWildsMultiplayer(input: {
   const [pageVisible, setPageVisible] = useState(() => typeof document === "undefined" || document.visibilityState === "visible");
   const latest = useRef(input);
   const retryAfter = useRef(0);
+  const atlasRetryAfter = useRef(0);
   const admittedHeartbeatCards = useRef(new Set<string>());
   latest.current = input;
 
@@ -279,7 +280,9 @@ export function useWildsMultiplayer(input: {
       const players = expirePresence(previous.players);
       return players.length === previous.players.length ? previous : { ...previous, players };
     });
-    if (!shouldAttemptWildsNetwork()) return;
+    // Keep expiring stale markers locally while the atlas transport is down.
+    // A failed atlas must never suspend the player's heartbeat or other reads.
+    if (!shouldAttemptWildsNetwork() || Date.now() < atlasRetryAfter.current) return;
     const current = latest.current;
     try {
       const params = new URLSearchParams({
@@ -301,7 +304,10 @@ export function useWildsMultiplayer(input: {
             ? previous : { players, clusters };
         });
       });
-    } catch {
+    } catch (cause) {
+      if (!signal.aborted && isOpaqueWildsNetworkFailure(cause)) {
+        atlasRetryAfter.current = Date.now() + WILDS_NETWORK_RETRY_BACKOFF_MS;
+      }
       // Retain the last short-lived atlas projection until the next heartbeat.
       // Server-side TTL enforcement prevents stale players from reappearing.
     }
@@ -312,14 +318,24 @@ export function useWildsMultiplayer(input: {
     const controller = new AbortController();
     const { signal } = controller;
     let timer: number | null = null;
+    let running = false;
     const tickPresence = () => {
-      if (signal.aborted) return;
+      if (signal.aborted || running) return;
+      running = true;
       void refreshGlobalPresence(signal).finally(() => {
+        running = false;
         if (!signal.aborted) timer = window.setTimeout(tickPresence, WILDS_GLOBAL_PRESENCE_REFRESH_MS);
       });
     };
-    tickPresence();
+    const reconnect = () => {
+      atlasRetryAfter.current = 0;
+      if (timer !== null) window.clearTimeout(timer);
+      tickPresence();
+    };
+    window.addEventListener("online", reconnect);
+    reconnect();
     return () => {
+      window.removeEventListener("online", reconnect);
       controller.abort();
       if (timer !== null) window.clearTimeout(timer);
     };

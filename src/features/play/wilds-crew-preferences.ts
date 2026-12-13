@@ -11,11 +11,14 @@ export function sanitizeWildsCrewPreferences(value: unknown, inventory: readonly
   const candidate = value as Partial<WildsCrewPreferences>;
   if (typeof candidate.ownerReceizId !== "string" || !sameWildzPlayerCoordinate(candidate.ownerReceizId, ownerReceizId)
     || !candidate.byAssetId || typeof candidate.byAssetId !== "object" || Array.isArray(candidate.byAssetId)) return undefined;
-  const entries = inventory.filter(asset => canOperateWildzCrewCard(asset, ownerReceizId, custody))
-    .flatMap(asset => {
-      const mode = Object.hasOwn(candidate.byAssetId!, asset.id) ? candidate.byAssetId![asset.id] : undefined;
-      return mode === "follow" || mode === "roam" ? [[asset.id, mode] as const] : [];
-    });
+  const entries: [string, WildsCrewMode][] = [];
+  for (const asset of inventory) {
+    if (!Object.hasOwn(candidate.byAssetId, asset.id)) continue;
+    const mode = candidate.byAssetId[asset.id];
+    if ((mode === "follow" || mode === "roam") && canOperateWildzCrewCard(asset, ownerReceizId, custody)) {
+      entries.push([asset.id, mode]);
+    }
+  }
   return { ownerReceizId, byAssetId: Object.fromEntries(entries) };
 }
 

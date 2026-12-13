@@ -1,0 +1,51 @@
+// Run after pnpm test. Synthetic IDs isolate roster and trail queries.
+// These rows are never admitted, saved or submitted as creature proofs.
+import assert from "node:assert/strict";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+
+const root = resolve(process.argv[2] ?? ".test-build", "src/features/play");
+const load = name => import(pathToFileURL(resolve(root, name + ".js")).href);
+const {initialPlayState, selectedAsset} = await load("game-state");
+const {indexWildsCrewCards, selectWildsCrewCards} = await load("wilds-crew-browser");
+const {settleWildsCrewPendingGrowth} = await load("wilds-crew-passive-settlement");
+const {createFieldTrails, createFieldAttention, noticeField} = await load("wilds-field-reaction");
+
+function measure(label, read, check, runs = 20, repeats = 120) {
+  const samples = [];
+  for (let i = 0; i < runs + 2; i++) {
+    let value;
+    const start = performance.now();
+    for (let j = 0; j < repeats; j++) value = read();
+    const duration = (performance.now() - start) / repeats;
+    check(value);
+    if (i >= 2) samples.push(duration);
+  }
+  console.log(label, samples.sort((a,b) => a - b)[Math.floor(runs / 2)].toFixed(6), "ms");
+}
+
+const roster = n => Array.from({length:n}, (_,i) => ({...initialPlayState.inventory[0], id:"test-"+i}));
+const trips = new Map();
+for (const n of [10000,50000]) {
+  const state = {...initialPlayState,inventory:roster(n),pendingTravelGrowthEvents:[]};
+  measure("empty queue "+n, () => settleWildsCrewPendingGrowth(state,"owner",trips,1),
+    value => assert.equal(value,state));
+}
+
+const inventory = roster(25000);
+const state = {...initialPlayState,inventory,selectedAssetId:inventory.at(-1).id};
+const input = {entries:indexWildsCrewCards(inventory),query:"",filter:"with-you",sort:"collection",modes:{},
+  accompanyingAssetIds:["test-24999","test-13450","test-456"]};
+const checkLeader = card => assert.equal(card, inventory.at(-1));
+measure("fresh array leader including array copy", () => selectedAsset({...state,inventory:inventory.slice()}), checkLeader,12,1);
+measure("repeat leader", () => selectedAsset(state), checkLeader,12,50);
+measure("repeat party", () => selectWildsCrewCards(input).map(card => card.id).join(","),
+  ids => assert.equal(ids,"test-456,test-13450,test-24999"),12,50);
+
+const memory = createFieldAttention();
+const sites = Array.from({length:600},(_,i) => ({key:"test-"+i,entrance:{x:48,z:4}}));
+const view = {seed:404,firstName:"",quiet:false,fatigue:0,injuries:0,stage:1,player:{x:0,z:0},
+  weather:"dry",travel:"ground",nearby:[],trails:createFieldTrails ? createFieldTrails(sites) : sites,
+  visited:new Set(),capabilities:[],shared:[],returning:false};
+let t = 0;
+measure("stationary field observation", () => noticeField(memory,view,t+=300), line => assert.equal(line,null));

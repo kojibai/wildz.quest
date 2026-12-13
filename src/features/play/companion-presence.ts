@@ -4,7 +4,9 @@ import { currentCreatureHistoryProjection } from "./living-card-proof";
 import type { PortableCardAsset } from "./portable-card";
 import type { AdventureCardCondition } from "./adventure/card-condition";
 
-export type TrailCharacter = ReturnType<typeof trailCharacter>;
+export type TrailCharacter = Omit<ReturnType<typeof trailCharacter>, "level" | "rank" | "cadence"> & {
+  level?: number; rank?: number; cadence?: number;
+};
 
 /** Only the currently admitted, carried projection. No revision walk or network. */
 export function trailCharacter(asset: PortableCardAsset, condition: AdventureCardCondition) {
@@ -23,11 +25,25 @@ export function trailCharacter(asset: PortableCardAsset, condition: AdventureCar
   const confidence = Math.min(1, Math.max(0, bond / 100 + .05*Math.min(5,wins)));
   const careful = tired || healing || quiet;
   return {
+    level: history?.level, rank: history?.ascensionRank,
+    cadence: isLivingCardAsset(asset) ? asset.manifest.birthGenome.behavior.idleCadenceMs : undefined,
     temperament, quiet, curious, wins, losses, injuries, healing, tired, bond, confidence,
     healed: history?.scars.length ?? 0,
     side: careful ? -.85 : -1.08,
     lead: careful ? 0 : (curious ? .22 : .06) + confidence*.10
   };
+}
+
+/** A brief look back during an idle breath. No random draws or extra clock. */
+export function trailCheckIn(friend: TrailCharacter, seed: number, elapsed: number, speed: number) {
+  if (speed > .08 || elapsed < 0) return 0;
+  const cadence = Math.min(5000, Math.max(1600, friend.cadence ?? 3200));
+  const interval = cadence * (friend.curious ? 3 : 4) + seed % 1700;
+  const phase = (elapsed + seed % 3901) % interval;
+  const hold = friend.healing || friend.tired ? 2150 : friend.quiet ? 1250 : 1650;
+  if (phase >= hold) return 0;
+  const weight = Math.sin(Math.PI * phase / hold);
+  return weight * weight * (.35 + .35 * friend.confidence);
 }
 
 /** Let a confident companion anticipate sustained travel, not the first

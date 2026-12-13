@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createFieldAttention, explorerFirstName, noticeField, personalAddress, type FieldObservation } from "../src/features/play/wilds-field-reaction";
-import { initialPlayState } from "../src/features/play/game-state";
+import { createFieldAttention, createFieldTrails, explorerFirstName, noticeField, personalAddress, type FieldObservation } from "../src/features/play/wilds-field-reaction";
+import { emptyAdventureCondition } from "../src/features/play/adventure/card-condition";
+import { trailCharacter, trailCheckIn } from "../src/features/play/companion-presence";
+import { companionQuery, companionSearch } from "../src/features/play/companion-collection";
+import { creatureContinuityProjection, recentTrailStory } from "../src/features/play/creature-continuity";
+import { verifyAnyWildsCard } from "../src/features/play/portable-card";
+import { applyWildsInput, initialPlayState } from "../src/features/play/game-state";
 import { projectCreatureBrain } from "../src/features/play/creature-consciousness";
 import { creatureVoiceSignature } from "../src/features/play/creature-voice-signature";
 import type { WildsEcologySite } from "../src/features/play/wilds-ecology";
@@ -144,5 +149,92 @@ test("light offers, a shared camp and the torch respond to the moment and respec
     assert.equal(!!first?.offerLight,key==="offer-light");
     if(key==="campfire") assert.match(first!.text,/Fern/);
     assert.equal(noticeField(state,scene,2000),null);
+  }
+});
+
+test("an offline reunion recalls an actual encounter once and keeps the carried record intact", () => {
+  const state = structuredClone(initialPlayState);
+  const card = state.inventory[0]!;
+  const subject = {assetId:card.id, ownerReceizId:card.manifest.ownerReceizId};
+  const at = (seconds:number) => new Date(Date.parse(card.proof.sealedAt) + seconds * 1000).toISOString();
+  const active = applyWildsInput(state, {type:"activate-creature-continuity", ...subject, at:at(1)});
+  assert.equal(recentTrailStory(card, subject.ownerReceizId), undefined);
+  const settled = applyWildsInput(active, {type:"settle-creature-continuity", ...subject, at:at(122)});
+  const bytes = JSON.stringify(settled.inventory[0]);
+  const reopened: typeof card = JSON.parse(bytes);
+  assert.ok(verifyAnyWildsCard(reopened).ok);
+  const encounter = creatureContinuityProjection(reopened)!.relationships[0]!;
+  assert.equal(recentTrailStory(reopened, "another keeper"), undefined);
+  const story = recentTrailStory(reopened, subject.ownerReceizId)!;
+  assert.ok(story.soft.includes(encounter.name));
+  assert.ok(story.bright.includes(encounter.name));
+  const view = {...observation, story};
+  const memory = createFieldAttention();
+  noticeField(memory, view, 0);
+  assert.equal(noticeField(memory, view, 1500)?.text, story.soft);
+  assert.notEqual(noticeField(memory, {...view,fire:view.player}, 300000)?.key, story.key);
+  const hurt = createFieldAttention();
+  noticeField(hurt, {...view, injuries:1}, 0);
+  assert.equal(noticeField(hurt, {...view, injuries:1}, 1500)?.key, "rest");
+  const search = companionSearch([reopened]);
+  const find = (query:string) => search.matches(0,companionQuery(query));
+  assert.ok(find(encounter.name));
+  const friend = trailCharacter(reopened,emptyAdventureCondition(card.id));
+  for (const [term,n] of [["stage",reopened.manifest.stage],["level",friend.level!],["ascension",friend.rank!]] as const) {
+    find(term);
+    assert.ok(find(term+" "+n+" "+encounter.name));
+    assert.ok(!find(term+" "+(n+1)));
+  }
+  assert.equal(JSON.stringify(reopened),bytes);
+});
+
+test("trail searches wait for an opening, reuse only the exact spot and keep Track available up close", () => {
+  const site = {key:"ruin",family:"ruin",entrance:{x:32,z:0,layer:"ground"},routes:[]} as unknown as WildsDiscoverySiteProjection;
+  const lookup = createFieldTrails([site]);
+  let reads = 0;
+  const view = {...observation,player:{x:1,z:0},trails:(p:FieldObservation["player"])=>{reads++;return lookup(p)}};
+  const memory = createFieldAttention();
+  noticeField(memory, view, 0);
+  noticeField(memory, {...view,tracking:true}, 15000);
+  assert.equal(reads,0);
+  assert.equal(noticeField(memory, view, 16000)?.route?.companionSite, site.key);
+  noticeField(memory,view,17000);
+  assert.equal(reads,1);
+  assert.equal(lookup(view.player),lookup({...view.player}));
+  assert.deepEqual(lookup({x:-.1,z:0}),[]);
+  assert.deepEqual(lookup({x:0,z:0}),[site]);
+  assert.deepEqual(lookup({x:31,z:0}),[site]);
+});
+
+test("idle glances follow the creature's rhythm and growth celebrates only an observed gain", () => {
+  const card = initialPlayState.inventory[0]!;
+  const companion = {...trailCharacter(card,emptyAdventureCondition(card.id)),level:3,rank:1};
+  assert.equal(trailCheckIn(companion,100,700,1),0);
+  const glance = trailCheckIn(companion,100,700,0);
+  assert.ok(glance > 0 && glance <= .7);
+  assert.notEqual(trailCheckIn(companion,2200,700,0),glance);
+  const state = createFieldAttention();
+  noticeField(state, {...observation,companion},0);
+  assert.equal(noticeField(state,{...observation,companion},15000),null);
+  const next = {...companion,level:4};
+  assert.equal(noticeField(state,{...observation,companion:next},20000)?.key,"level:4");
+  assert.equal(noticeField(state,{...observation,companion:next},60000),null);
+  assert.equal(noticeField(state,{...observation,companion:{...next,rank:2}},61000)?.key,"ascended:2");
+});
+
+test("shelter recalls a storm and a meetup delayed by speech still requires a nearby player", () => {
+  const state = createFieldAttention();
+  noticeField(state,{...observation,weather:"storm"},0);
+  assert.match(noticeField(state,{...observation,weather:"shelter"},1600)!.text,/thunder/);
+  for (const stays of [true,false]) {
+    const memory = createFieldAttention();
+    const approach = {...observation,meetDistance:10};
+    noticeField(memory,approach,0);
+    assert.equal(noticeField(memory,{...approach,torch:true},1500)?.key,"torch");
+    const near = {...observation,meetDistance:2};
+    assert.equal(noticeField(memory,near,5000),null);
+    const scene = stays ? near : observation;
+    assert.equal(noticeField(memory,scene,18000)?.key,stays ? "rendezvous" : undefined);
+    assert.equal(noticeField(memory,scene,70000),null);
   }
 });

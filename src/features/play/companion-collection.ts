@@ -36,7 +36,12 @@ function searchable(value: string) {
 }
 
 export function companionQuery(value: string) {
-  return searchable(value).trim().split(/\s+/).filter(Boolean);
+  return searchable(value).trim()
+    .replace(/\b(level|stage|ascension)\s+(\d+)\b/g, "$1=$2")
+    .split(/\s+/).filter(Boolean).map(token => {
+      const term = /^(level|stage|ascension)=(\d+)$/.exec(token);
+      return term ? { field: term[1]!, value: Number(term[2]) } : token;
+    });
 }
 
 const workByElement = new Map<string, ReturnType<typeof projectWildsCreatureWorkFamilies>>();
@@ -102,7 +107,13 @@ export function companionSearch(cards: readonly PortableCardAsset[], conditions?
         (m.lineage?.parentAssetIds?.length ? " family child" : "") +
         (care === "Memorial" ? " memorial" : care ? " care " + care : ""));
     }
+    const progress = history?.projection;
+    const experiences = progress?.continuity;
     const words = [companionTemperament(card), m.variant?.traits.visualFingerprint,
+      progress?.ascensionRank ? "ascended ascension " + progress.ascensionRank : "",
+      experiences?.relationships.map(friend => friend.name).join(" "),
+      experiences?.keepsakes.join(" ").replaceAll("-", " "),
+      experiences?.discoveries.join(" ").replaceAll("-", " "),
       m.abilityNames?.join(" "), living?.manifest.birthGenome.behavior.signatureGesture,
       m.lineage?.parentAssetIds?.length ? "family child" : "",
       living?.manifest.lineage.childAssetIds.length ? "family parent" : "",
@@ -112,14 +123,26 @@ export function companionSearch(cards: readonly PortableCardAsset[], conditions?
       life?.repairedScars.length ? "healed" : "", care, care && care !== "Memorial" ? "care" : ""];
     return details[index] = searchable(words.join(" "));
   }
-  function matches(index: number, tokens: readonly string[], title = searchText(index)) {
-    const first = tokens[0] ?? "";
+  function matches(index: number, tokens: ReturnType<typeof companionQuery>, title?: string) {
+    const first = typeof tokens[0] === "string" ? tokens[0] : "";
     if (first !== prefix) {
       if (!first.startsWith(prefix)) misses?.fill(0);
       prefix = first;
     }
     if (misses?.[index]) return false;
     for (const token of tokens) {
+      if (typeof token !== "string") {
+        const card = cards[index]!;
+        if (token.field === "stage") {
+          if (card.manifest.stage !== token.value) return false;
+        } else {
+          if (!isLivingCardAsset(card)) return false;
+          const progress = currentCreatureHistoryProjection(card);
+          if ((token.field === "level" ? progress.level : progress.ascensionRank) !== token.value) return false;
+        }
+        continue;
+      }
+      title ??= searchText(index);
       if (title.includes(token)) continue;
       const id = cards[index]!.manifest.formId;
       let formText = byForm.get(id);

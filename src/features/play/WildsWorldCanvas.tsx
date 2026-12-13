@@ -1,10 +1,11 @@
 "use client";
 
+import { trailCard } from "./trail-card-index";
 import { FlashlightLens } from "./WildsLantern";
 import { WildsBonfire } from "./WildsTrailFire";
 import type { TrailLight } from "./wilds-trail-light";
 import type { Look } from "../wardrobe/styles";
-import { trailCharacter, writeTrailLead } from "./companion-presence";
+import { trailCharacter, trailCheckIn, writeTrailLead } from "./companion-presence";
 import { WildsFieldCompanion, FieldContext, type FieldInput, type FieldExpression } from "./WildsFieldCompanion";
 import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import {WildsBuildingClearancePiles} from './WildsBuildingClearancePiles';
@@ -619,7 +620,7 @@ function WildsScene({
     .filter((player) => Math.hypot(player.x - state.player.x, player.z - state.player.z) <= 28)
     .slice(0, 12), [remotePlayers, state.player.x, state.player.z]);
   const activeAsset = useMemo(
-    () => state.inventory.find((candidate) => candidate.id === state.selectedAssetId) ?? null,
+    () => trailCard(state.inventory, state.selectedAssetId) ?? null,
     [state.inventory, state.selectedAssetId]
   );
   const partyCanClimb = useMemo(() => Boolean(activeAsset && projectWildsTraversalCapabilities(activeAsset, state.adventureConditions[activeAsset.id] ?? emptyAdventureCondition(activeAsset.id)).capabilities.includes("climb")), [activeAsset, state.adventureConditions]);
@@ -1433,6 +1434,8 @@ function ActiveCompanion({ cover, asset, appearance, presenceMotion, hunt, battl
   }, [asset,condition]);
   const readability = useWildsReadability();
   const character = useMemo(() => asset && condition ? trailCharacter(asset,condition) : undefined,[asset,condition]);
+  const fingerprint = asset?.manifest.variant.traits.visualFingerprint;
+  const gazeSeed = useMemo(() => Number.parseInt(fingerprint?.slice(-6) ?? "", 16) || 0, [fingerprint]);
   const hunting = Boolean(hunt && hunt.hunterAssetId === asset?.id);
   const groundedFollow = !state.battle && !hunting && !activeWorkSource && mode === "follow" && locomotion === "ground";
   const { group, gait } = useCrewFollower({ suspended, world, travelerCanClimb, partyCanClimb, assetId: asset?.id ?? state.selectedAssetId, proofDigest: asset?.proof.digest ?? "", crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, enabled, player: state.player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance?.cadenceMs ?? 3200, seed, offsetX: groundedFollow ? character?.side ?? -1.08 : -1.08, lead: groundedFollow && enabled && readability.motionScale ? character?.lead : 0, offsetZ: .42, workSource: activeWorkSource });
@@ -1476,6 +1479,14 @@ function ActiveCompanion({ cover, asset, appearance, presenceMotion, hunt, battl
         gaze = THREE.MathUtils.lerp(THREE.MathUtils.clamp(ownerYaw,-.85,.85),THREE.MathUtils.clamp(focus,-.85,.85),turn);
       }
       attentionYaw.current = weight * gaze * readability.motionScale;
+    } else if (groundedFollow && enabled && !suspended && character && group.current?.visible &&
+      age >= 1450 && readability.motionScale && now > expression.end + 1200) {
+      const glance = trailCheckIn(character, gazeSeed, now, gait.current.speed);
+      if (glance) {
+        const { position, rotation } = group.current;
+        const toward = wildsPresenceAngle(rotation.y, Math.atan2(-position.x, -position.z));
+        attentionYaw.current = THREE.MathUtils.clamp(toward, -.85, .85) * glance * readability.motionScale;
+      }
     }
     if (activeWorkSource && !hunting) {
       const phase = projectWildsHarvestWorkPhase(activeWorkSource, now);

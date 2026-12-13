@@ -153,10 +153,34 @@ const compatible = RECEIZ_RELEASE_VERSION === TARGET_RELEASE &&
 const present = (name) => Boolean(process.env[name]);
 const strictLive = process.argv.slice(2).includes("--strict-live");
 
+// Report configuration only from the executing process. An empty local shell
+// cannot establish that a deployment is missing credentials. Keep the operator
+// token separate from settings that belong to the application.
+function environmentReport() {
+  const missingEnvironment = [];
+  const absent = [];
+  const invalid = [];
+  for (const [name, validate] of STRICT_ENVIRONMENT_RULES) {
+    const value = process.env[name];
+    if (validate(value)) continue;
+    missingEnvironment.push(name);
+    if (nonEmpty(value)) invalid.push(name);
+    else absent.push(name);
+  }
+  return {
+    scope: "current-process",
+    requiredCount: STRICT_ENVIRONMENT_RULES.length,
+    missingEnvironment,
+    absent,
+    invalid,
+    applicationIssues: missingEnvironment.filter(name => name !== "RECEIZ_ACCESS_TOKEN"),
+    operatorIssues: missingEnvironment.filter(name => name === "RECEIZ_ACCESS_TOKEN")
+  };
+}
+
 if (strictLive) {
-  const missingEnvironment = STRICT_ENVIRONMENT_RULES
-    .filter(([name, validate]) => !validate(process.env[name]))
-    .map(([name]) => name);
+  const environment = environmentReport();
+  const { missingEnvironment } = environment;
   const requiredCapabilities = Object.fromEntries(
     REQUIRED_STRICT_CAPABILITIES.map((name) => [name, "not-checked"])
   );
@@ -220,9 +244,16 @@ if (strictLive) {
     requiredCapabilities,
     liveProbes,
     historicalHttp: { proofQuery: "unavailable-by-default", storePortability: "unavailable-by-default", releasePinning: "unavailable-by-default" },
-    missingEnvironment,
+    ...environment,
     sdkIssueCodes,
     liveProbeIssueCodes
+  }, null, 2));
+  if (!ok) process.exitCode = 1;
+} else if (process.argv.slice(2).includes("--check-environment")) {
+  const environment = environmentReport();
+  const ok = compatible && environment.missingEnvironment.length === 0;
+  console.log(JSON.stringify({
+    mode: "configuration-only", ok, compatible, ...environment, liveVerified: false
   }, null, 2));
   if (!ok) process.exitCode = 1;
 } else {

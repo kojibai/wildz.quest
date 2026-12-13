@@ -93,3 +93,30 @@ test("strict-live doctor rejects a configured but unauthenticated token", () => 
   assert.equal(`${result.stdout}${result.stderr}`.includes(rejected), false);
   assert.equal(`${result.stdout}${result.stderr}`.includes(accepted), false);
 });
+
+test("configuration-only check separates application and operator issues without revealing values or probing", () => {
+  const token = "rejected-release-test-value";
+  const env = strictEnvironment(token,"different-value");
+  const inspect = (values:NodeJS.ProcessEnv) => {
+    const result = spawnSync(process.execPath, ["scripts/receiz-doctor.mjs", "--check-environment"], {
+      cwd:process.cwd(), encoding:"utf8", env:values
+    });
+    for (const secret of [token, env.RECEIZ_CLIENT_SECRET, env.RECEIZ_CONNECT_ACCESS_TOKEN, "too-short"]) {
+      assert.ok(!result.stdout.includes(secret) && !result.stderr.includes(secret));
+    }
+    return {status:result.status, report:JSON.parse(result.stdout)};
+  };
+  const complete = inspect(env);
+  assert.equal(complete.status,0);
+  assert.equal(complete.report.requiredCount,STRICT_ENVIRONMENT.length);
+  assert.equal(complete.report.liveVerified,false);
+  assert.equal(complete.report.scope,"current-process");
+  assert.deepEqual(complete.report.missingEnvironment,[]);
+  const bad = inspect({...env, RECEIZ_ACCESS_TOKEN:"", RECEIZ_OAUTH_STATE_SECRET:"too-short"});
+  assert.equal(bad.status,1);
+  assert.deepEqual(bad.report.absent,["RECEIZ_ACCESS_TOKEN"]);
+  assert.deepEqual(bad.report.invalid,["RECEIZ_OAUTH_STATE_SECRET"]);
+  assert.deepEqual(bad.report.applicationIssues,bad.report.invalid);
+  assert.deepEqual(bad.report.operatorIssues,bad.report.absent);
+  assert.equal(bad.report.liveVerified,false);
+});

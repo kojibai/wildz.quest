@@ -10,7 +10,20 @@ export function isWildsCrewPhysicallyActive(card:PortableCardAsset,owner:string,
 }
 /** Defer checkpoint sealing, preserving the existing queued growth observations in original order. */
 export function settleWildsCrewPendingGrowth(state:PlayState,owner:string,trips:WildsCrewActiveTrips,limit=Infinity,custody?:WildzCrewCustody|null):PlayState {
-  const protectedIds=new Set(state.inventory.filter(card=>isWildsCrewPhysicallyActive(card,owner,trips,custody)).map(card=>card.id));
+  if (!state.pendingTravelGrowthEvents.length || limit <= 0) return state;
+  const protectedIds = new Set<string>();
+  if (trips.size) {
+    const pendingTrips = new Set<string>();
+    for (const event of state.pendingTravelGrowthEvents) {
+      if (trips.has(event.assetId)) pendingTrips.add(event.assetId);
+    }
+    // A trip ID alone is insufficient. Match its exact carried card and custody.
+    if (pendingTrips.size) for (const card of state.inventory) {
+      if (!pendingTrips.has(card.id) || !isWildsCrewPhysicallyActive(card, owner, trips, custody)) continue;
+      protectedIds.add(card.id);
+      if (protectedIds.size === pendingTrips.size) break;
+    }
+  }
   const selected:PlayState["pendingTravelGrowthEvents"]=[],retained:PlayState["pendingTravelGrowthEvents"]=[];
   for(const event of state.pendingTravelGrowthEvents){
     if(!protectedIds.has(event.assetId)&&selected.length<limit)selected.push(event);else retained.push(event);

@@ -228,3 +228,12 @@ test('price refreshes preserve offer projections and suppress duplicate notifica
  assert.equal(service.snapshot().offers?.[0]?.status,'stale');
  unsubscribe();
 });
+
+test("an exact pending offer stops at the first matching owner row and a terminal offer needs no gallery", () => {
+ const message = {kind:"market-offer" as const, offer:offer("indexed-owner-001")};
+ const proposal = notice(message);
+ const tail = { ...card, get assetId():string { throw Error("unrelated gallery read"); } };
+ assert.equal(projectWildzMarketOffers([proposal.conversation], seller.handle, [card, tail])[0]?.status, "pending");
+ const ended = notice({kind:"market-offer-response",offer:message.offer,outcome:"withdrawn"});
+ assert.equal(projectWildzMarketOffers([ended.conversation], seller.handle, [tail])[0]?.status, "withdrawn");
+});

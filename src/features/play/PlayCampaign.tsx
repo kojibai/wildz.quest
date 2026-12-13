@@ -6,7 +6,7 @@ import {sharedCampCounts} from "./wilds-journey";
 import {TrailReserve} from "./TrailRosterControls";
 import {isLivingCardHistoryDescendant} from "./living-card-proof";
 import {justEarnedEvolution} from "./wilds-evolution-odds";
-import {trailCard} from "./trail-roster";
+import { trailCard, trailPartyPositions } from "./trail-card-index";
 import {WildsCampControls} from "./WildsCampControls";
 import type { Look } from "../wardrobe/styles";
 import { flushSync } from "react-dom";
@@ -616,19 +616,38 @@ export function PlayCampaign({
       }
     }, current));
   }, [marketOnly]);
+  // Keep the original inventory order for settlement. The timer only needs
+  // the earliest eligible deadline, so no sorted copy or per-card arrays.
+  const continuitySchedule = useMemo(() => {
+    const entries: { asset: PortableCardAsset; dueAt: number }[] = [];
+    if (!marketOnly) for (const asset of state.inventory) {
+      const dueAt = nextCreatureContinuityDueAt(asset);
+      if (dueAt !== null) entries.push({ asset, dueAt });
+    }
+    return entries;
+  }, [marketOnly, state.inventory]);
   const physicalCrewTrips = useRef<WildsCrewActiveTrips>(new Map());
   const settleLivingCreatures = useCallback(() => setState((current) => {
       const at = new Date().toISOString();
       const hidden = document.visibilityState === "hidden";
       const travelSettled = settleWildsCrewPendingGrowth(current, ownerReceizId, physicalCrewTrips.current, hidden ? Infinity : 1, crewCustody);
-      const passiveCards = travelSettled.inventory.filter(asset => !isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current, crewCustody));
-      // A timer for one due companion must not replay the entire restored crew
-      // on a movement frame. The next inventory commit schedules the next due
-      // companion; hidden-page settlement can still drain the whole collection.
-      const dueCards = hidden ? passiveCards : passiveCards.filter(asset => {
-        const dueAt = nextCreatureContinuityDueAt(asset);
-        return dueAt !== null && dueAt <= Date.parse(at);
-      }).slice(0, 1);
+      const passive = (asset: PortableCardAsset) =>
+        !isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current, crewCustody);
+      // A queued growth append can replace a card between scheduling and
+      // settlement. Only reuse deadlines for the identical inventory.
+      let dueCards: PortableCardAsset[];
+      if (hidden) {
+        dueCards = travelSettled.inventory.filter(passive);
+      } else if (travelSettled.inventory === state.inventory) {
+        const now = Date.parse(at);
+        const first = continuitySchedule.find(({asset, dueAt}) => dueAt <= now && passive(asset));
+        dueCards = first ? [first.asset] : [];
+      } else {
+        dueCards = travelSettled.inventory.filter(asset => {
+          const dueAt = nextCreatureContinuityDueAt(asset);
+          return dueAt !== null && dueAt <= Date.parse(at) && passive(asset);
+        }).slice(0, 1);
+      }
       return dueCards.reduce((next, asset) => applyWildsInput(next, {
         type: "settle-creature-continuity",
         assetId: asset.id,
@@ -640,7 +659,7 @@ export function PlayCampaign({
         ownerReceizId,
         at
       }), travelSettled));
-    }), [ownerReceizId, crewCustody]);
+    }), [ownerReceizId, crewCustody, state.inventory, continuitySchedule]);
   useEffect(() => {
     if (marketOnly) return;
     const settleWhenHidden = () => {
@@ -1978,8 +1997,8 @@ export function PlayCampaign({
   const crewSelection = useMemo(() => [
     state.selectedAssetId, ...state.supportAssetIds.filter((id): id is string => Boolean(id))
   ], [state.selectedAssetId, state.supportAssetIds]);
-  const accompanyingAssetIds = useMemo(() => state.inventory.filter(card => crewSelection.includes(card.id))
-    .slice(0, 3).map(card => card.id), [state.inventory, crewSelection]);
+  const accompanyingAssetIds = useMemo(() => trailPartyPositions(state.inventory, crewSelection)
+    .slice(0, 3).map(index => state.inventory[index]!.id), [state.inventory, crewSelection]);
   const crewControlScope = useRef({ owner: ownerReceizId, inventory: state.inventory, custody: crewCustody });
   crewControlScope.current = { owner: ownerReceizId, inventory: state.inventory, custody: crewCustody };
   const crewExpeditions = useWildsCrewExpeditions({ enabled: !marketOnly, owner: ownerReceizId, state, cards: crewCards, custody: crewCustody,
@@ -1995,16 +2014,12 @@ export function PlayCampaign({
   roamingPresenceReader.current = () => networkEnabled ? buildWildsRoamingPresenceUploads(crewMapSource, card => createWildzVaultCardMembershipProof(currentVaultAdmission, card)) : [];
   const remoteCrewMarkers = useMemo(() => projectWildsRemoteRoamingMarkers(multiplayer.remotePlayers, multiplayer.selfId), [multiplayer.remotePlayers, multiplayer.selfId]);
   physicalCrewTrips.current = crewExpeditions.activeTrips.current;
-  // Trip restoration changes membership in batches. Resolve continuity once per
-  // inventory, then only test cards with a mandate against the live trip set.
-  const continuitySchedule = useMemo(() => marketOnly ? [] : state.inventory.flatMap(asset => {
-    const dueAt = nextCreatureContinuityDueAt(asset);
-    return dueAt === null ? [] : [{ asset, dueAt }];
-  }).sort((a, b) => a.dueAt - b.dueAt), [marketOnly, state.inventory]);
   useEffect(() => {
-    const nextDueAt = continuitySchedule.find(({ asset }) =>
-      !isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current, crewCustody))?.dueAt ?? null;
-    if (nextDueAt === null) return;
+    let nextDueAt = Infinity;
+    for (const {asset, dueAt} of continuitySchedule) {
+      if (dueAt < nextDueAt && !isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current, crewCustody)) nextDueAt = dueAt;
+    }
+    if (!Number.isFinite(nextDueAt)) return;
     const delay = Math.max(0, Math.min(2_147_000_000, nextDueAt - Date.now()));
     const timer = window.setTimeout(settleLivingCreatures, delay);
     return () => window.clearTimeout(timer);
@@ -2765,11 +2780,12 @@ export function PlayCampaign({
   ), [atlasContext, suppliedCreationController, state.siteSpace.spaceId, localCreation.controller]);
   const stewardWorkMeters = useMemo(() => projectWildsWorkCapabilityMeters(activeAsset ?? null, activeCondition), [activeAsset, activeCondition]);
   const continuousBuilder = useWildsContinuousBuilder({ spaceId:state.siteSpace.spaceId, world: livingWorld, owner: ownerReceizId, player: state.player, lots: availableMaterialLots, feedback: showWorldFeedback });
+  const {x: playerX, z: playerZ} = state.player;
   const nearbyFunctionalPieces = useMemo(() => continuousBuilder.localComponents.filter(component =>
     (component.kind === "workshop" || component.kind === "storage")
     && sameWildzPlayerCoordinate(component.ownerReceizId, ownerReceizId)
-    && Math.hypot(component.transform.position.x - state.player.x, component.transform.position.z - state.player.z) <= 6),
-  [continuousBuilder.localComponents, ownerReceizId, state.player.x, state.player.z]);
+    && Math.hypot(component.transform.position.x - playerX, component.transform.position.z - playerZ) <= 6),
+  [continuousBuilder.localComponents, ownerReceizId, playerX, playerZ]);
   const queryStructures = useMemo(() => indexWildsPoints(Object.values(livingWorld.snapshot?.structures ?? {})
     .filter(structure => sameWildzPlayerCoordinate(structure.ownerReceizId, ownerReceizId)), structure => structure.position),
   [livingWorld.snapshot?.structures, ownerReceizId]);

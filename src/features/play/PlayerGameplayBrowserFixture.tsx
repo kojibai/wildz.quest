@@ -144,6 +144,13 @@ export default function PlayerGameplayBrowserFixture() {
     }
     const state = {...base, inventory: [fixture.card,...reserves], discoveredCardIds: [fixture.card,...reserves].map(card=>card.manifest.familyId), selectedAssetId: fixture.card.id, selectedCardId: fixture.card.manifest.familyId,
       adventureConditions: { ...fixture.conditions, ...Object.fromEntries(reserves.map(card=>[card.id,emptyAdventureCondition(card.id)])) }, player, siteSpace: {...base.siteSpace, position: {...player, y}}};
+    if (new URLSearchParams(location.search).has("trailStory")) {
+      const subject = { assetId: fixture.card.id, ownerReceizId: fixture.owner };
+      const at = (seconds: number) => new Date(Date.parse(fixture.card.proof.sealedAt) + seconds * 1000).toISOString();
+      const active = applyWildsInput(state, { type: "activate-creature-continuity", ...subject, at: at(1) });
+      const lived = applyWildsInput(active, { type: "settle-creature-continuity", ...subject, at: at(122) });
+      return applyWildsInput(lived, { type: "pause-creature-continuity", ...subject, at: at(123) });
+    }
     if (fixture.battle) {
       const reserves = ["voltray-1", "ledgerfox-1"].map(formId => sealCollectedCard({
         formId, ownerReceizId: fixture.owner, encounterId: `fixture:battle-reserve:${formId}`, capturedAt: "2026-10-09T00:00:00.000Z"

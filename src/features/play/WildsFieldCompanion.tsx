@@ -20,11 +20,11 @@ import type { WildsPresenceMotion } from "./wilds-presence-motion";
 import type { WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { nearbyWildsEcologySites } from "./wilds-nearby-ecology";
 import { projectWildsDiscoveryHint } from "./wilds-discovery-hint";
-import { indexWildsPoints } from "./wilds-ordered-spatial-index";
+import { recentTrailStory } from "./creature-continuity";
 import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
 import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
-import { createFieldAttention, noticeField, type FieldObservation, type FieldReaction } from "./wilds-field-reaction";
+import { createFieldAttention, createFieldTrails, noticeField, type FieldObservation, type FieldReaction } from "./wilds-field-reaction";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import styles from "./WildsFieldCompanion.module.css";
 
@@ -65,7 +65,9 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     [asset, admitted]);
   const temperament = character?.temperament ?? "";
   const shared = useMemo(() => field?.memories.filter(m => m.companionId === asset?.id) ?? [], [field?.memories,asset?.id]);
-  const trails = useMemo(() => indexWildsPoints(runtime.sites, site => site.entrance),[runtime.sites]);
+  const story = useMemo(() => asset && admitted && field?.owner ? recentTrailStory(asset, field.owner) : undefined,
+    [asset, admitted, field?.owner]);
+  const trails = useMemo(() => createFieldTrails(runtime.sites), [runtime.sites]);
   const known = useMemo(() => new Set(state.explorationAtlas.siteKeys), [state.explorationAtlas.siteKeys]);
   const fallbackWeather = useMemo(createWildsKaiWeatherSample, []);
   const next = useRef(0);
@@ -137,7 +139,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       packFriend:field.packFriend,meetDistance:field.meetDistance,element:creatureForm(asset.manifest.formId)?.element,
       travel, animal, home:field.home, shared, returning:shared.length>0,
       nearby:nearbyWildsEcologySites(world?.ecologySites,player).map(item=>item.site),
-      trails:trails(player,32), visited:known, capabilities:field.capabilities
+      story, trails, visited:known, capabilities:field.capabilities
     },now);
     if (!reaction) return;
     motion.start = now;
@@ -205,7 +207,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
         onPointerDown={event=>event.stopPropagation()}
         onClick={event=>{
           event.stopPropagation();
-          const site = trails(state.player,32).find(item=>item.key===route.companionSite);
+          const site = trails(state.player).find(item=>item.key===route.companionSite);
           if (!site || known.has(site.key) || site.entrance.x!==route.x || site.entrance.z!==route.z ||
               Math.hypot(route.x-state.player.x,route.z-state.player.z)>32 ||
               !projectWildsDiscoveryAccess(site,field.capabilities).ready) return;

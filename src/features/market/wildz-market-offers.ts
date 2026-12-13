@@ -77,8 +77,16 @@ export function projectWildzMarketOffers(conversations:readonly WildsConversatio
  }
  for(const id of conflicts)results.delete(id);
  if(!results.size)return [];
+ // Only pending proposals need a current owner comparison. Keep the first
+ // matching row, as before, and stop as soon as all requested IDs are found.
+ const wanted=new Set<string>();
+ for(const item of results.values())if(item.status==='pending')wanted.add(item.offer.assetId);
  const owners=new Map<string,WildzMarketOwnedCard>();
- for(const card of cards)if(!owners.has(card.assetId))owners.set(card.assetId,card);
+ if(wanted.size)for(const card of cards){
+  if(!wanted.delete(card.assetId))continue;
+  owners.set(card.assetId,card);
+  if(!wanted.size)break;
+ }
  return [...results.values()].map(item=>{
   const card=owners.get(item.offer.assetId);
   // A missing retrieval row cannot establish a transfer or expire a proposal.

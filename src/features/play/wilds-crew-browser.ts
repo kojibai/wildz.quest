@@ -1,3 +1,4 @@
+import { trailPartyPositions } from "./trail-card-index";
 import {companionBond, companionQuery, companionSearch, hasCrewExperience, type CrewExperience, type HeldConditions} from "./companion-collection";
 import {creatureForm} from "./creature-catalog";
 import {sortWildzCards} from "./card-sort";
@@ -39,14 +40,16 @@ export function selectWildsCrewCards({entries, query, habitat, experience, filte
   const tokens = companionQuery(query);
   if (!experience && !habitat && !tokens.length && filter === "all" && sort === "collection") return entries.cards;
 
-  const withYou = filter === "with-you" ? new Set(accompanyingAssetIds) : null;
-  const cards = entries.cards.filter((card, index) => {
+  const matches = (card: PortableCardAsset, index: number) => {
     if (habitat && creatureForm(card.manifest.formId)?.habitat !== habitat) return false;
-    if (withYou && !withYou.has(card.id)) return false;
     if (filter === "roaming" && modes[card.id] !== "roam") return false;
     if (experience && !hasCrewExperience(card, experience, entries.conditions?.[card.id])) return false;
-    return !tokens.length || entries.matches(index, tokens, entries.searchText(index));
-  });
+    return !tokens.length || entries.matches(index, tokens, typeof tokens[0] === "string" ? entries.searchText(index) : undefined);
+  };
+  const cards = filter === "with-you"
+    ? trailPartyPositions(entries.cards, accompanyingAssetIds)
+      .filter(index => matches(entries.cards[index]!, index)).map(index => entries.cards[index]!)
+    : entries.cards.filter(matches);
   if (sort === "rarity") return sortWildzCards(cards, sort);
   if (sort === "bond") {
     return cards.map(card => ({card, bond: companionBond(card)}))
