@@ -1,3 +1,4 @@
+import { rejectedCheckoutOrigin } from "@/lib/receiz/wildz-checkout-dispatch";
 import {readBoundedRequestText} from "@/lib/http/read-bounded-body";
 import {NextRequest,NextResponse} from 'next/server';
 import {receizKaiNow} from '@receiz/sdk';
@@ -21,11 +22,14 @@ export async function POST(request:NextRequest){
   // authority. Restrict it to the two same-origin Market entry surfaces.
   const returnPath=request.headers.get('x-wildz-market-return')==='/market'?'/market':'/';
   const result=await prepareWildzMarketFundingV128(JSON.parse(text) as WildzMarketFundingRequestV128,authority,{
-   origin,returnPath,currentKai:()=>receizKaiNow().pulse,walletSummary:()=>adapter.walletSummary(),checkoutSession:input=>adapter.checkoutSession(input),
+   origin,embedded:request.headers.get("x-wildz-checkout")==="embedded",returnPath,currentKai:()=>receizKaiNow().pulse,walletSummary:()=>adapter.walletSummary(),checkoutSession:input=>adapter.checkoutSession(input),
    checkout:input=>{checkoutDispatched=true;return adapter.checkout(input);}
   });
   return NextResponse.json(result,{headers});
  }catch(cause){
+    if (checkoutDispatched && rejectedCheckoutOrigin(cause)) {
+      return NextResponse.json({ error: "Card checkout is unavailable on this site.", checkoutDispatched: false }, { status: 409, headers });
+    }
   const message=cause instanceof Error?cause.message:'The original card checkout is unavailable.';
   return NextResponse.json({error:message,checkoutDispatched},{status:message.startsWith('receiz_wallet_')?wildsWalletAuthorityStatusFor(message):409,headers});
  }

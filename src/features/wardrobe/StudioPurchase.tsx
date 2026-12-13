@@ -1,4 +1,6 @@
 "use client";
+import type { BankeizCheckout } from "@bankeiz/payments/embedded";
+import { BankeizCardPanel } from "../play/wallet/BankeizCardPanel";
 import {useEffect,useRef,useState} from "react";
 import {defaultContinuityDatabase as db} from "../../lib/receiz/wildz-active-identity";
 import {createWildzMarketFundingBrowserV128} from "../market/wildz-market-funding-browser-v128";
@@ -36,6 +38,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
   onComplete(look?:Look):void;onBusy(value:boolean):void;save?():Promise<void>;onRate?(rate?:string):void;
 }) {
   const [phase,setPhase]=useState<"review"|"pay"|"fund"|"resume">(resuming?"resume":"review");
+  const [panel,setPanel]=useState<BankeizCheckout>();
   const [exact,setExact]=useState<string>();
   const [topup,setTopup]=useState<string>();
   const [note,setNote]=useState("");
@@ -85,7 +88,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       }
       // A freshly staged review already has a wallet read session. The actual
       // transfer always requires its own signed consent and server admission.
-      if(!(phase==="pay" && preview.current?.staged) && !await authorizeWildsWalletReadWithIdentity(keyId))throw Error("Reconnect your wallet to continue.");
+      if(!pending && !await authorizeWildsWalletReadWithIdentity(keyId))throw Error("Reconnect your wallet to continue.");
       current();
       const fresh=!pending;
       let quotedShortfall:string|undefined;
@@ -132,6 +135,9 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         }});
       const submitted=payment.submissionPhase(order.leg);
       const recover=submitted==="submitted"||submitted==="rejected";
+      if(pending && !fresh && (recover || (pending.renewed && !pending.funding && phase==="resume")) &&
+        !await authorizeWildsWalletReadWithIdentity(keyId))throw Error("Reconnect your wallet to continue.");
+      current();
       // A fresh quote already priced the cart and checked the same wallet.
       // A funded quote includes its Connect preview. The server verifies
       // the exact amount and expiry again before locking.
@@ -153,6 +159,12 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         const funding=createWildzMarketFundingBrowserV128({...current(),currentIdentity:current});
         const status=await funding.ensure({purchaseId:order.purchaseId,quote},!fresh && phase==="fund");
         current();
+        if(status.status==="checkout" && status.embedded){
+          setPhase("resume");
+          setNote("Check this order to continue. Your purchase still needs your confirmation.");
+          setPanel(status.embedded);
+          return;
+        }
         if(status.status==="checkout" && status.checkoutUrl){
           setPhase("resume");
           window.location.assign(status.checkoutUrl);
@@ -246,5 +258,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       <button className={css.primary} disabled={busy} onClick={proceed}>
         {busy?"Checking…":phase==="pay"?"Confirm purchase":phase==="fund"?(topup?"Add "+topup+" by card":"Fund by card"):phase==="resume"?"Check order":"Review payment"}
       </button></div>
+    {panel && <BankeizCardPanel checkout={panel} onDismiss={()=>setPanel(undefined)}
+      onCheck={()=>{setPanel(undefined);void proceed();}}/>}
   </footer>;
 }

@@ -34,7 +34,7 @@ class NotDispatched extends Error {}
 async function requestFunding(scope: Scope, input: Record<string, unknown>) {
   const response = await fetch("/api/wilds/wallet/funding", {
     method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-wildz-checkout": "embedded" },
     body: JSON.stringify({ ...input, ownerHandle: scope.ownerHandle })
   });
   const result = await response.json();
@@ -61,7 +61,7 @@ export async function startWalletDeposit(scope: Scope, cents: string, isCurrent:
     }
     const saved = { stage: "checkout", checkout: result.checkout } as const;
     await replaceDeposit(scope, basis.reference, saved);
-    return saved;
+    return { ...saved, embedded: result.embedded };
   } catch (error) {
     if (error instanceof NotDispatched) await replaceDeposit(scope, basis.reference);
     throw error;
@@ -77,6 +77,7 @@ export async function checkWalletDeposit(scope: Scope, saved: Extract<Deposit, {
   if (result.status === "checkout" || !["open", "settling", "expired", "credited"].includes(result.status)) {
     throw Error("Receiz could not confirm the original deposit.");
   }
-  if (result.status === "credited" || result.status === "expired") await replaceDeposit(scope, reference);
+  // Leave recovery intact if the wallet closed or the identity changed mid-read.
+  if (isCurrent() && (result.status === "credited" || result.status === "expired")) await replaceDeposit(scope, reference);
   return result;
 }

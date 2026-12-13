@@ -48,3 +48,22 @@ test('separate tab queues cannot both create checkout from one observed state',a
  assert.equal((await tab().ensure(purchase,true)).status,"checkout");
  assert.equal(dispatchCount,1);
 });
+
+test('only a user action reopens an embedded shortfall, and no secret enters durable purchase state',async()=>{
+ const f=fixture();
+ const sessionId="cs_test_12345678";
+ const embedded={amountUsdCents:"125",sessionId,clientSecret:sessionId+"_secret_test",
+  embedUrl:"https://receiz.com/payments/embed/checkout?client_id=game&parent_origin=https%3A%2F%2Fwildz.quest"};
+ const calls:string[]=[];
+ const open=()=>createWildzMarketFundingPortV128({keyId:'k',ownerHandle:'alice.receiz.id',
+  currentIdentity:()=>({keyId:'k',ownerHandle:'alice.receiz.id'}),store:f.store,authorize:async()=>true,
+  request:async r=>{
+   calls.push(r.action);
+   return {status:"checkout",sessionId,topupUsdCents:"125",message:"fund",embedded};
+  }});
+ assert.deepEqual((await open().ensure(purchase,true)).embedded,embedded);
+ assert.equal(JSON.stringify(f.saved()).includes("secret"),false);
+ assert.equal((await open().ensure(purchase,false)).embedded,undefined);
+ assert.deepEqual((await open().ensure(purchase,true)).embedded,embedded);
+ assert.deepEqual(calls,["create","check","check"]);
+});

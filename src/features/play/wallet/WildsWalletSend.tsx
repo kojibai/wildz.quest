@@ -5,6 +5,7 @@ import type { WildsWalletControllerState } from "./wilds-wallet-controller";
 import { normalizeWildsWalletPublicUsername } from "@/lib/receiz/wilds-wallet-projections";
 import styles from "./WildsWalletSend.module.css";
 import { ArrowUpRight, Check, CircleAlert, LoaderCircle, ScanLine, ShieldCheck } from "lucide-react";
+import { WildsWalletAddFunds } from "./WildsWalletAddFunds";
 import { formatWildsPhiExact, parseWildsPhiInput } from "./wilds-wallet-format";
 import { PhiNetworkAmount } from "./PhiNetworkMark";
 import { WildsWalletQrScanner } from "./WildsWalletQrScanner";
@@ -49,6 +50,8 @@ export function createWildsWalletAuthorizationHoldRuntime(input: Readonly<{
 }
 
 export type WildsWalletSendActions = Readonly<{
+  fundingScope?: { keyId: string; ownerHandle: string };
+  onRefresh?(): void;
   onLookupRecipient(username: string): void;
   onSelectRecipient(username: string): void;
   onSelectReceiveCoordinate?(username: string, locator: string, amountPhiMicro: string | null): void;
@@ -153,6 +156,10 @@ export function WildsWalletSend({ state, ...actions }: { state: WildsWalletContr
       <button className={styles.primary} disabled={!amountMicro || Boolean(amountError)} type="submit">Review payment</button>
       <div className="wilds-wallet-edit-actions"><button onClick={() => actions.onEditTransfer("recipient")} type="button">Edit recipient</button><button onClick={resetTransfer} type="button">Cancel transfer</button></div>
     </form> : null}
+    {transfer.phase === "amount" && actions.fundingScope && amountMicro && availableMicro && BigInt(amountMicro) > BigInt(availableMicro) &&
+      <div><p className={styles.hint}>Short by Φ{formatWildsPhiExact(String(BigInt(amountMicro) - BigInt(availableMicro)))}. Add funds by card, then review your transfer.</p>
+        <WildsWalletAddFunds key={actions.fundingScope.keyId} scope={actions.fundingScope} onRefresh={actions.onRefresh} />
+      </div>}
     {["review", "stage", "authorize", "signing", "authorize-pending"].includes(transfer.phase) ? <div className={styles.review}>
       {recipientBadge}<PhiNetworkAmount className={styles.heroAmount} value={exactAmount} />{details}
       {transfer.preparationError ? <p className={`wilds-wallet-transfer-error ${styles.error}`} role="alert">{transfer.preparationError}</p> : null}

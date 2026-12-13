@@ -31,6 +31,26 @@ function describeTradeAsset(asset: WildsWalletAssetSendAsset) {
     asset.resourceLotIds.length ? `${asset.resourceLotIds.length} resource lot${asset.resourceLotIds.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
 }
 
+function TradeAmounts({ offer, request, offered, requested }: {
+  offer: string; request: string; offered: string | null; requested: string | null;
+}) {
+  return <dl className={styles.amounts}>
+    {([ [offer, offered], [request, requested] ] as const).map(([label, amount]) =>
+      <div key={label}><dt>{label}</dt><dd>{amount === null ? "Check amount" : "Φ" + formatWildsPhiExact(amount)}</dd></div>)}
+  </dl>;
+}
+
+function TradeAssets({ assets, names }: { assets: readonly WildsWalletAssetSendAsset[]; names: ReadonlyMap<string, string> }) {
+  if (!assets.length) return null;
+  return <ul className={styles.package}>{assets.map((asset, index) => {
+    const name = asset.kind === "creature" && names.get(asset.assetId);
+    const ids = asset.kind === "inventory" ? [...asset.foodItemIds, ...asset.materialLotIds, ...asset.resourceLotIds] : [];
+    return <li key={index}><div>{name && <strong>{name}</strong>}{describeTradeAsset(asset)}
+      {ids.length > 0 && <details><summary>View exact units</summary>{ids.map(id => <code key={id}>{id}</code>)}</details>}
+    </div></li>;
+  })}</ul>;
+}
+
 // A server render cannot see a browser-held review. Hydrate the same shell
 // first, then open the saved review exactly once. In-game mounts are already
 // client-side and read it synchronously without an effect or a network call.
@@ -87,13 +107,24 @@ function TradePanel({ publicUsername, cards, nourishment, materialLots, resource
   const editing = !agreement && !review;
   const selections = useMemo(() => !editing ? [] : projectWildsWalletTradeSelections({ cards, nourishment, materialLots, resourceLots, resourceCards }), [editing, cards, nourishment, materialLots, resourceLots, resourceCards]);
   const wishlist = useMemo(() => projectWildsWalletTradeWishlist(selections.filter(item => item.category !== "creatures")), [selections]);
-  const requestNote = createWildsWalletTradeRequestNote(wishlist, requestedAssets, note, requestedCreatureName);
+  const names = useMemo(() => agreement || incomingTrades.length || incomingAgreements.length || inReplyTo
+    ? new Map(cards?.map(card => [card.id, card.manifest.name])) : new Map<string, string>(),
+    [cards, agreement, incomingTrades.length, incomingAgreements.length, inReplyTo]);
+  const requestNote = useMemo(() => createWildsWalletTradeRequestNote(wishlist, requestedAssets, note, requestedCreatureName),
+    [wishlist, requestedAssets, note, requestedCreatureName]);
+  const amount = phi.trim() ? parseWildsPhiInput(phi, { allowZero: true }) : "0";
+  const requested = requestedPhi.trim() ? parseWildsPhiInput(requestedPhi, { allowZero: true }) : "0";
+  const resetComposer = () => {
+    setRecipient(""); setPhi(""); setRequestedPhi(""); setNote(""); setRequestedCreatureName("");
+    setSelected({}); setRequestedAssets({}); setInReplyTo(undefined); setError("");
+  };
   const prepare = () => {
     try {
       if (!publicUsername) throw Error("Sign in with your Receiz ID to propose a trade.");
       if (restored.error) throw Error(restored.error);
-      const amount = phi.trim() ? parseWildsPhiInput(phi, { allowZero: true }) : "0";
-      const requested = requestedPhi.trim() ? parseWildsPhiInput(requestedPhi, { allowZero: true }) : "0";
+      if (inReplyTo && !sameWildzPlayerCoordinate(recipient, inReplyTo.senderHandle)) throw Error("Reply to the original sender or start a new offer.");
+      if (Object.keys(requestedAssets).length !== wishlist.filter(item => requestedAssets[item.id] !== undefined).length)
+        throw Error("The requested items changed. Clear the wishlist and choose again.");
       if (amount === null || requested === null) throw Error("Enter an exact PHI amount with up to six decimal places.");
       // Resolve exact units only when reviewing. Typing a recipient, amount
       // or note never needs to scan the entire collection.
@@ -151,11 +182,26 @@ function TradePanel({ publicUsername, cards, nourishment, materialLots, resource
     {receiveResult ? <p role="status">{receiveResult.message}</p> : null}
     {!agreement && incomingAgreements.length ? <div className={styles.inbox}><h3>Agreements to review</h3>{incomingAgreements.map(item => <article key={item.id}>
       <h4>@{item.senderHandle} · {item.agreement.purpose === "gift" ? "Gift" : "Staged exchange"}</h4>
-      <ul className={styles.package}>{item.agreement.first.draft.offered.assets.map((asset, index) => <li key={index}>{describeTradeAsset(asset)}</li>)}</ul>
+      {[item.agreement.first, item.agreement.second].filter(side => side.draft.offered.assets.length || side.draft.offered.phiMicro !== "0").map(side =>
+        <div key={side.senderHandle}><p>@{side.senderHandle} sends Φ{formatWildsPhiExact(side.draft.offered.phiMicro)}</p>
+          <TradeAssets assets={side.draft.offered.assets} names={names} /></div>)}
       <button disabled={busy || !onApproveTrade} type="button" onClick={() => { setAgreement(item.agreement); setExchange(null); setError(""); }}>{item.agreement.purpose === "gift" ? "Review gift" : "Review final exchange"}</button>
     </article>)}</div> : null}
+    {editing && !inReplyTo && incomingTrades.length ? <div className={styles.inbox}><h3>Trade inbox</h3>{incomingTrades.map(item => <article key={item.id}>
+      <h4>@{item.senderHandle} · {item.message.stage === "counteroffer" ? "Counteroffer" : "Trade offer"}</h4>
+      <TradeAmounts offer="They offer" request="They ask" offered={item.message.draft.offered.phiMicro} requested={item.message.draft.requestedPhiMicro} />
+      <TradeAssets assets={item.message.draft.offered.assets} names={names} />
+      {item.message.draft.requestNote ? <p>{item.message.draft.requestNote}</p> : null}
+      {item.message.stage === "offer" ? <button disabled={busy || savedReview?.status === "pending"} type="button" onClick={() => {
+        try {if (publicUsername) recoveryStore.clear(publicUsername); setReview(null); setSavedReview(null); setResult(null); setError(""); setRecipient(item.senderHandle); setPhi(formatWildsPhiExact(item.message.draft.requestedPhiMicro)); setRequestedPhi(formatWildsPhiExact(item.message.draft.offered.phiMicro)); setNote("Your offered package"); setSelected({}); setRequestedAssets({}); setRequestedCreatureName(""); setInReplyTo({senderHandle: item.senderHandle, draft: item.message.draft});}
+        catch (cause) {setError(cause instanceof Error ? cause.message : "Trade recovery is unavailable.");}
+      }}>Choose what you send</button> : item.message.inReplyTo ? <button disabled={busy || savedReview?.status === "pending"} type="button" onClick={() => {
+        try {setAgreement(createWildsWalletTradeAgreement(item.message.inReplyTo!, {senderHandle: item.senderHandle, draft: item.message.draft})); setExchange(null); setError("");}
+        catch (cause) {setError(cause instanceof Error ? cause.message : "Check the trade agreement.");}
+      }}>Review final trade</button> : null}
+    </article>)}</div> : null}
     {agreement ? <>
-      {(gift ? [agreement.first] : [agreement.first, agreement.second]).map(side => <div key={side.senderHandle}><h3>@{side.senderHandle} sends</h3>{side.draft.offered.phiMicro !== "0" ? <p>{formatWildsPhiExact(side.draft.offered.phiMicro)} Φ</p> : null}<ul className={styles.package}>{side.draft.offered.assets.map((asset, index) => <li key={index}>{describeTradeAsset(asset)}</li>)}</ul></div>)}
+      {(gift ? [agreement.first] : [agreement.first, agreement.second]).map(side => <div key={side.senderHandle}><h3>@{side.senderHandle} sends</h3>{side.draft.offered.phiMicro !== "0" ? <p>{formatWildsPhiExact(side.draft.offered.phiMicro)} Φ</p> : null}<TradeAssets assets={side.draft.offered.assets} names={names} /></div>)}
       <p>{gift ? "Both people approve this exact gift. Once it is delivered, the recipient accepts it below. Nothing is requested in return." : "Both people approve these exact packages. Sends then complete in order. Completed sends remain delivered if a later send needs recovery."}</p>
       {!exchange || exchange.status === "failed" ? <div className={styles.actions}><button disabled={busy} onClick={() => {setAgreement(null); setExchange(null);}} type="button">Back</button><button disabled={busy || !onApproveTrade} onClick={() => {void approve();}} type="button">{busy ? "Preparing approval…" : receivingGift ? "Accept gift" : gift ? "Approve gift" : "Approve exchange"}</button></div> : null}
       {exchange?.status === "awaiting-peer" || exchange?.status === "pending" ? <button disabled={busy || !onRecoverTrade} onClick={() => {void approve(true);}} type="button">{busy ? "Checking…" : gift ? "Check same gift" : "Check same exchange"}</button> : null}
@@ -178,31 +224,28 @@ function TradePanel({ publicUsername, cards, nourishment, materialLots, resource
         catch (cause) {setError(cause instanceof Error ? cause.message : "Check the trade agreement.");}
       }}>Review final trade</button> : null}
       {result?.status === "offered" ? <button type="button" onClick={() => {
-        try {if (publicUsername) recoveryStore.clear(publicUsername); setReview(null); setSavedReview(null); setResult(null); setSelected({}); setRequestedAssets({}); setInReplyTo(undefined);}
+        try {if (publicUsername) recoveryStore.clear(publicUsername); setReview(null); setSavedReview(null); setResult(null); resetComposer();}
         catch (cause) {setError(cause instanceof Error ? cause.message : "Trade recovery is unavailable.");}
       }}>Build another offer</button> : null}
     </> : <>
-      <label><span>Trade with</span><input aria-label="Trade recipient" autoCapitalize="none" autoCorrect="off" placeholder="@username" value={recipient} onChange={event => setRecipient(event.target.value)} /></label>
+      {inReplyTo && <div className={styles.inbox}><article>
+        <h4>Replying to @{inReplyTo.senderHandle}</h4>
+        <TradeAmounts offer="They offer" request="They ask" offered={inReplyTo.draft.offered.phiMicro} requested={inReplyTo.draft.requestedPhiMicro} />
+        <TradeAssets assets={inReplyTo.draft.offered.assets} names={names} />
+        {inReplyTo.draft.requestNote && <p>{inReplyTo.draft.requestNote}</p>}
+        <button type="button" onClick={resetComposer}>Cancel counteroffer</button>
+      </article></div>}
+      <label><span>Trade with</span><input readOnly={Boolean(inReplyTo)} aria-label="Trade recipient" autoCapitalize="none" autoCorrect="off" placeholder="@username" value={recipient} onChange={event => setRecipient(event.target.value)} /></label>
       <div className={styles.columns}><label><span>PHI you offer</span><input aria-label="PHI offered in trade" inputMode="decimal" placeholder="0.00" value={phi} onChange={event => setPhi(event.target.value)} /></label><label><span>PHI you request</span><input aria-label="PHI requested in trade" inputMode="decimal" placeholder="0.00" value={requestedPhi} onChange={event => setRequestedPhi(event.target.value)} /></label></div>
       <WildsWalletTradeAssetSelector mode="offer" choices={selections} selected={selected} onChange={setSelected} />
       <label><span>Creature you request</span><input aria-label="Requested creature name" maxLength={120} placeholder="Enter the creature's name" value={requestedCreatureName} onChange={event => setRequestedCreatureName(event.target.value)} /><small>Your peer selects their exact creature when they respond.</small></label>
       <WildsWalletTradeAssetSelector mode="request" choices={wishlist} selected={requestedAssets} onChange={setRequestedAssets} />
       <label><span>Request note or other items</span><textarea aria-label="Assets requested in trade" maxLength={500} placeholder="Other items, quality or a note for your peer…" value={note} onChange={event => setNote(event.target.value)} /></label>
       {requestNote ? <p className={styles.requestPreview}>{requestNote}<small>{requestNote.length}/500 characters</small></p> : null}
-      <button onClick={prepare} type="button">Review package</button>
+      <TradeAmounts offer="You offer" request="You request" offered={amount} requested={requested} />
+      {requestNote.length > 500 && <p role="alert">Shorten the request by {requestNote.length - 500} characters.</p>}
+      <button className={styles.primary} disabled={busy || requestNote.length > 500} onClick={prepare} type="button">Review package</button>
     </>}
-    {!agreement && incomingTrades.length ? <div><h3>Trade inbox</h3>{incomingTrades.map(item => <article key={item.id}>
-      <h4>@{item.senderHandle} · {item.message.stage === "counteroffer" ? "Counteroffer" : "Trade offer"}</h4>
-      <p>{formatWildsPhiExact(item.message.draft.offered.phiMicro)} Φ · {item.message.draft.offered.assets.length} asset selection{item.message.draft.offered.assets.length === 1 ? "" : "s"}</p>
-      {item.message.draft.requestNote ? <p>{item.message.draft.requestNote}</p> : null}
-      {item.message.stage === "offer" ? <button disabled={busy || savedReview?.status === "pending"} type="button" onClick={() => {
-        try {if (publicUsername) recoveryStore.clear(publicUsername); setReview(null); setSavedReview(null); setResult(null); setRecipient(item.senderHandle); setPhi(formatWildsPhiExact(item.message.draft.requestedPhiMicro)); setRequestedPhi(formatWildsPhiExact(item.message.draft.offered.phiMicro)); setNote("Your offered package"); setSelected({}); setRequestedAssets({}); setRequestedCreatureName(""); setInReplyTo({senderHandle: item.senderHandle, draft: item.message.draft});}
-        catch (cause) {setError(cause instanceof Error ? cause.message : "Trade recovery is unavailable.");}
-      }}>Choose what you send</button> : item.message.inReplyTo ? <button disabled={busy || savedReview?.status === "pending"} type="button" onClick={() => {
-        try {setAgreement(createWildsWalletTradeAgreement(item.message.inReplyTo!, {senderHandle: item.senderHandle, draft: item.message.draft})); setExchange(null); setError("");}
-        catch (cause) {setError(cause instanceof Error ? cause.message : "Check the trade agreement.");}
-      }}>Review final trade</button> : null}
-    </article>)}</div> : null}
     {error ? <p role="alert">{error}</p> : null}
   </section>;
 }

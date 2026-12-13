@@ -1,0 +1,9 @@
+{
+  "name": "@bankeiz/payments",
+  "version": "0.2.0",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./embedded": { "types": "./dist/embedded.d.ts", "import": "./dist/embedded.js" }
+  }
+}

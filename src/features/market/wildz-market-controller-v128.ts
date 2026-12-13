@@ -393,7 +393,7 @@ export function createWildzMarketControllerV128(input:WildzMarketServiceInputV12
      const funding=await input.funding.ensure({purchaseId:id,quote:terms.quote},allowCheckout);current();
      if(funding.status!=='ready'){
       replacePurchase({...checkpoint,message:funding.message,...(funding.status==='review-required'?{reviewRequired:true}:{})});emit(funding.message);
-      return {status:funding.status==='expired'?'pending':funding.status,purchaseId:id,message:funding.message,...(funding.checkoutUrl?{checkoutUrl:funding.checkoutUrl}:{})};
+      return {status:funding.status==='expired'?'pending':funding.status,purchaseId:id,message:funding.message,...(funding.embedded?{embedded:funding.embedded}:{}),...(funding.checkoutUrl?{checkoutUrl:funding.checkoutUrl}:{})};
      }
     }
    }
@@ -542,6 +542,16 @@ export function createWildzMarketControllerV128(input:WildzMarketServiceInputV12
    const agreement=createWildzMarketPurchaseAgreementV128({schema:"wildz.market.purchase-terms.v128",listingId,listingHead:listing.reservation.listingHead,reservationId:listing.reservation.reservationId,reservationHead:listing.reservation.reservationHead,buyerHandle:input.ownerHandle,sellerHandle:listing.sellerHandle,sourceDigest:listing.selection.sourceDigest,asset:listing.selection.asset,quote:actualQuote});
    const checkpoint=replacePurchase({agreement,...(actualQuote.expiresAtKai<=kai()?{reviewRequired:true}:{}),message:"Review this exact USD price and frozen Phi. Payment occurs first; the seller delivers this native source and you explicitly accept it afterward."});rememberNative(actual.snapshot);emit();return view(checkpoint);
   });},
+  async checkFunding(id){
+   return locked(async()=>{
+    const terms=termsFor(createWildsWalletStagedTradePlan(purchase(id).agreement));
+    if(!input.funding || terms.buyerHandle!==input.ownerHandle)throw Error("Reopen the buyer’s account.");
+    const result=await input.funding.ensure({purchaseId:id,quote:terms.quote},false);
+    current();
+    return {status:"pending" as const,purchaseId:id,message:result.status==="ready"
+      ?"Your wallet covers the price. Review and confirm your purchase.":result.message};
+   });
+  },
   approvePurchase:id=>run(id,()=>adapter.approve(purchase(id).agreement)),
   resume:id=>run(id,async()=>{
    const checkpoint=purchase(id),plan=createWildsWalletStagedTradePlan(checkpoint.agreement),leg=plan.legs[0]!;

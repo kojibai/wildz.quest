@@ -118,3 +118,35 @@ test('a $10.95 look uses Reserve, then Settlement, then only the missing card fu
    assert.equal(marketFundingShortfallV128(source,price),BigInt(card));
  }
 });
+
+test('missing Settlement during sync cannot trigger an unnecessary card checkout', async () => {
+ const f=fixture();
+ const partial={...wallet(),wallet:{...wallet().wallet,sync:{projectionComplete:false,lawfulActionProjectionAvailable:false}}};
+ await assert.rejects(prepareWildzMarketFundingV128({action:'create',purchaseId,quote},owner,{...f.deps,walletSummary:async()=>partial}), /updating your available balance/);
+ assert.equal(f.count(),0);
+ const accountOnly={...partial,wallet:{...partial.wallet,creationSigilEntitlementEnabled:false,sync:{source:'account_only',projectionComplete:false,lawfulActionProjectionAvailable:true}}};
+ assert.equal(marketFundingShortfallV128(accountOnly,quote),125n);
+ const sufficient=wallet('500000');
+ assert.equal(marketFundingShortfallV128({...sufficient,wallet:{...sufficient.wallet,sync:partial.wallet.sync}},quote),0n);
+});
+
+test('embedded checkout funds exactly the uncovered amount and checks the same buyer and settlement',async()=>{
+ const f=fixture('100000'), sessionId='cs_test_12345678';
+ const embedded={sessionId,amountUsdCents:'100',clientSecret:sessionId+'_secret_example',
+   embedUrl:'https://receiz.com/payments/embed/checkout?client_id=demo&parent_origin=https%3A%2F%2Fwildz.quest'};
+ const checkout={...embedded,mode:'embedded',currency:'usd',referenceId:wildzMarketFundingReferenceV128(owner.profileHandle,purchaseId,quote)};
+ const deps={...f.deps,embedded:true,checkout:async(body:{amountUsd:string;uiMode:string;embedOrigin?:string})=>{
+   assert.equal(body.amountUsd,'1.00');assert.equal(body.uiMode,'embedded');assert.equal(body.embedOrigin,f.deps.origin);
+   return {ok:true,checkout};
+ }};
+ const start=await prepareWildzMarketFundingV128({action:'create',purchaseId,quote},owner,deps);
+ assert.deepEqual(start.embedded,embedded);
+ const read=()=>prepareWildzMarketFundingV128({action:'check',purchaseId,quote,sessionId,topupUsdCents:'100'},owner,deps);
+ f.session({ok:true,session:{...checkout,isPaid:false,state:'open'}});
+ assert.deepEqual((await read()).embedded,embedded);
+ f.session({ok:true,session:{...checkout,isPaid:true,state:'paid'}});
+ assert.equal((await read()).status,'pending');
+ f.funds('500000');
+ f.session({ok:true,session:{...checkout,isPaid:true,state:'paid'},settlement:{userId:owner.ownerReceizId,amountUsdCents:'100',amountPhiMicro:'400000'}});
+ assert.equal((await read()).status,'ready');
+});

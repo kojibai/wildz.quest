@@ -1,3 +1,4 @@
+import { rejectedCheckoutOrigin } from "@/lib/receiz/wildz-checkout-dispatch";
 import {readBoundedRequestText} from "@/lib/http/read-bounded-body";
 import { NextRequest, NextResponse } from "next/server";
 import { createReceizCommerceAdapter } from "@/lib/receiz/adapter";
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest) {
     const authority = await resolveWildzMarketFundingAuthority(request);
     const adapter = createReceizCommerceAdapter({ accessToken: authority.accessToken });
     const result = await prepareWildzWalletCardFunding(JSON.parse(text), {
-      origin,
+      origin,embedded:request.headers.get("x-wildz-checkout")==="embedded",
       userId: authority.ownerReceizId,
       profileHandle: authority.profileHandle,
       checkout(body) { dispatched = true; return adapter.checkout(body); },
@@ -26,6 +27,9 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json(result, { headers });
   } catch (cause) {
+    if (dispatched && rejectedCheckoutOrigin(cause)) {
+      return NextResponse.json({ error: "Card checkout is unavailable on this site.", dispatched: false }, { status: 409, headers });
+    }
     const error = cause instanceof Error ? cause.message : "Receiz could not check the deposit.";
     const status = error.startsWith("receiz_wallet_") ? wildsWalletAuthorityStatusFor(error) : 409;
     return NextResponse.json({ error, dispatched }, { status, headers });

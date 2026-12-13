@@ -1,11 +1,13 @@
+import { embeddedCheckoutOptions, readBankeizCheckout, type BankeizCheckout } from "@bankeiz/payments/embedded";
 import type { CheckoutRequest } from "@receiz/sdk";
 import { validateWildzCardCheckoutUrlV128 } from "./wildz-card-checkout-url-v128";
 
 export type WildzWalletDeposit = Readonly<{ reference: string; cents: string }>;
-type CheckoutSession = WildzWalletDeposit & Readonly<{ sessionId: string; checkoutUrl: string }>;
+type CheckoutSession = WildzWalletDeposit & Readonly<{ sessionId: string } & ({ mode: "embedded"; checkoutUrl?: never } | { mode?: "hosted"; checkoutUrl: string })>;
 export type WildzWalletFundingResult =
-  | { status: "checkout"; checkout: CheckoutSession }
-  | { status: "open" | "settling" | "expired" }
+  | { status: "checkout"; checkout: CheckoutSession; embedded?: BankeizCheckout }
+  | { status: "open"; embedded?: BankeizCheckout }
+  | { status: "settling" | "expired" }
   | { status: "credited"; amountPhiMicro: string };
 
 export function parseWildzDepositAmount(value: string) {
@@ -28,6 +30,7 @@ export function isWildzDepositSession(value: unknown): value is CheckoutSession 
   if (!isWildzDepositBasis(value)) return false;
   const session = value as Partial<CheckoutSession>;
   if (!sessionIdValid(session.sessionId)) return false;
+  if (session.mode === "embedded") return session.checkoutUrl === undefined;
   try { return validateWildzCardCheckoutUrlV128(session.checkoutUrl, session.sessionId) === session.checkoutUrl; }
   catch { return false; }
 }
@@ -36,6 +39,7 @@ const asRecord = (value: unknown) => value && typeof value === "object" && !Arra
 
 export async function prepareWildzWalletCardFunding(input: unknown, context: {
   origin: string;
+  embedded?: boolean;
   userId: string;
   profileHandle: string;
   checkout(body: CheckoutRequest): Promise<unknown>;
@@ -53,13 +57,18 @@ export async function prepareWildzWalletCardFunding(input: unknown, context: {
       accountFunding: true,
       amountUsd,
       currency: "usd",
-      uiMode: "hosted",
+      ...(context.embedded ? embeddedCheckoutOptions(context.origin) : { uiMode: "hosted" as const }),
       referenceId: request.reference,
       description: "Wildz Wallet deposit",
       successUrl: returnUrl,
       cancelUrl: returnUrl
     }));
     const checkout = asRecord(result?.checkout);
+    if (context.embedded && result?.ok === true && checkout?.mode === "embedded" && checkout.currency === "usd"
+      && checkout.amountUsdCents === request.cents && checkout.referenceId === request.reference && sessionIdValid(checkout.sessionId)) {
+      const saved = { reference: request.reference, cents: request.cents, sessionId: checkout.sessionId, mode: "embedded" as const };
+      return { status: "checkout", checkout: saved, embedded: readBankeizCheckout(checkout, context.origin) };
+    }
     const exact = { reference: request.reference, cents: request.cents, sessionId: checkout?.sessionId, checkoutUrl: checkout?.url };
     if (result?.ok !== true || checkout?.mode !== "hosted" || checkout.currency !== "usd"
       || checkout.amountUsdCents !== request.cents || checkout.referenceId !== request.reference || !isWildzDepositSession(exact)) {
@@ -77,6 +86,8 @@ export async function prepareWildzWalletCardFunding(input: unknown, context: {
   if (session.isPaid !== true) {
     if (session.isPaid === false && result.settlement == null) {
       if (session.state === "expired") return { status: "expired" };
+      if (session.state === "open" && context.embedded && session.mode === "embedded" && session.embedUrl)
+        return { status: "open", embedded: readBankeizCheckout(session, context.origin) };
       if (session.state === "open") return { status: "open" };
     }
     return { status: "settling" };

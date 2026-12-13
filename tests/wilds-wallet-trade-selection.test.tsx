@@ -99,3 +99,15 @@ test("server render leaves browser-held trade recovery to the original device", 
   assert.match(markup, /aria-busy="true"/);
   assert.doesNotMatch(markup, /Build a trade|Review package|Send trade offer/);
 });
+
+test("trade inbox shows both exact amounts and the creature before choosing a counteroffer", () => {
+  const draft = createWildsWalletTradeDraft({attemptId:"wallet:trade:sample", recipient:"bob", selfHandle:"alice",
+    phiMicro:"1234567",requestedPhiMicro:"112345678",requestNote:"Mintcub",
+    selections:[{selection:projectWildsWalletTradeSelections({cards})[0]!,quantity:1}]});
+  const markup = renderToStaticMarkup(<WildsWalletTrade publicUsername="bob" cards={cards}
+    recoveryStore={{load:()=>null,write(){},clear(){}}}
+    incomingTrades={[{id:"one",senderHandle:"alice",message:{kind:"trade-package",stage:"offer",draft}}]} />);
+  for (const text of ["They offer","Φ1.234567","They ask","Φ112.345678","Creature 1","creature:1","Choose what you send"])
+    assert.ok(markup.includes(text), text);
+  assert.ok(markup.indexOf("They ask") < markup.indexOf("Trade recipient"));
+});

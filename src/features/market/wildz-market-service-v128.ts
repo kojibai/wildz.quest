@@ -9,7 +9,7 @@ import type {WildzMarketOffer} from './wildz-market-offers';
 export type WildzMarketPurchasePhaseV128 = "review" | "awaiting-approvals" | "payment-pending" | "paid" | "awaiting-acceptance" | "received" | "completed" | "review-required" | "failed";
 export type WildzMarketResultV128 = Readonly<{
   status: "listed" | "cancelled" | "awaiting-peer" | "awaiting-acceptance" | "review-required" | "pending" | "completed" | "failed" | "checkout";
-  message: string; listingId?: string; purchaseId?: string; assetRecoveryRequired?: true; checkoutUrl?:string;
+  message: string; listingId?: string; purchaseId?: string; assetRecoveryRequired?: true; checkoutUrl?:string; embedded?:import("@bankeiz/payments/embedded").BankeizCheckout;
 }>;
 export type WildzMarketListingViewV128 = Readonly<{
   listingId: string; title: string; kind: WildsWalletAssetSendAsset["kind"]; sellerHandle: string;
@@ -57,6 +57,7 @@ export type WildzMarketServiceV128 = Readonly<{
   makeOffer?(input:Readonly<{assetId:string;priceUsdCents:string;attemptId:string}>):Promise<WildzMarketResultV128>;
   respondToOffer?(offerId:string,outcome:'accepted'|'declined'|'withdrawn'):Promise<WildzMarketResultV128>;
   previewPurchase(listingId: string): Promise<WildzMarketPurchaseReviewV128>;
+  checkFunding?(purchaseId: string): Promise<WildzMarketResultV128>;
   approvePurchase(purchaseId: string): Promise<WildzMarketResultV128>;
   resume(purchaseId: string): Promise<WildzMarketResultV128>;
   accept(purchaseId: string): Promise<WildzMarketResultV128>;

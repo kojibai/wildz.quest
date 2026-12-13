@@ -106,6 +106,31 @@ export function* publicCardPublicationBatches(assets: readonly PortableCardAsset
   }
 }
 
+// Keep at most two requests active. A slow read for an older card should
+// not hold up the rest of the batch. Never run two revisions of one ID together.
+export async function publishVaultBatch(
+  cards: readonly PortableCardAsset[],
+  publish: (asset: PortableCardAsset) => Promise<void>,
+  stopped: () => boolean
+) {
+  const groups = new Map<string, PortableCardAsset[]>();
+  for (const card of cards) {
+    const group = groups.get(card.id);
+    if (group) group.push(card);
+    else groups.set(card.id, [card]);
+  }
+  const jobs = groups.values();
+  const worker = async () => {
+    for (const group of jobs) {
+      for (const card of group) {
+        if (stopped()) return;
+        await publish(card);
+      }
+    }
+  };
+  await Promise.all([worker(), worker()]);
+}
+
 export function usePublicCardPublisher(
   assets: readonly PortableCardAsset[],
   enabled: boolean,
@@ -124,7 +149,7 @@ export function usePublicCardPublisher(
     if (publicationScope.current !== scope) { publicationScope.current = scope; publishedPins.current.clear(); retryAt.current.clear(); }
     let cancelled = false;
     let publishing = false;
-    let controller: AbortController | undefined;
+    const controllers = new Set<AbortController>();
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
     const publish = async () => {
@@ -139,13 +164,13 @@ export function usePublicCardPublisher(
           if (cancelled) return;
           if (++batchIndex % 16 === 0) await yieldToBrowser();
           const waiting = await publicCardPublicationQueueCooperatively(batch, publishedPins.current, { proofObjects });
-          for (const asset of waiting) {
-            if (cancelled) return;
+          await publishVaultBatch(waiting, async asset => {
             const pin = `${asset.id}:${asset.proof.digest}`;
+            if (publishedPins.current.has(pin)) return;
             const due = retryAt.current.get(pin) ?? 0;
-            if (due > Date.now()) { nextRetryAt = Math.min(nextRetryAt, due); continue; }
+            if (due > Date.now()) { nextRetryAt = Math.min(nextRetryAt, due); return; }
             const request = new AbortController();
-            controller = request;
+            controllers.add(request);
             const deadline = setTimeout(() => request.abort(), 30_000);
             try {
               const options = await ownerCardPublicationOptions(asset, profileHandle, custody, proofObjects);
@@ -161,9 +186,9 @@ export function usePublicCardPublisher(
               nextRetryAt = Math.min(nextRetryAt, retry);
             } finally {
               clearTimeout(deadline);
-              controller = undefined;
+              controllers.delete(request);
             }
-          }
+          }, () => cancelled);
         }
         if (!cancelled && Number.isFinite(nextRetryAt)) retryTimer = setTimeout(schedulePublication, Math.max(0, nextRetryAt - Date.now()));
       } finally { publishing = false; }
@@ -180,12 +205,17 @@ export function usePublicCardPublisher(
       retryAt.current.clear();
       schedulePublication();
     };
+    const resume = () => {
+      if (document.visibilityState === "visible" && retryAt.current.size && !publishing) reconnect();
+    };
+    document.addEventListener("visibilitychange", resume);
     window.addEventListener("online", reconnect);
     queueMicrotask(schedulePublication);
     return () => {
+      document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", reconnect);
       cancelled = true;
-      controller?.abort();
+      for (const controller of controllers) controller.abort();
       if (retryTimer) clearTimeout(retryTimer);
     };
   }, [assets, enabled, proofObjects, custody, profileHandle, claimRevision]);

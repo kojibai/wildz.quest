@@ -46,6 +46,9 @@ export const WildsWalletTradeAssetSelector = memo(function WildsWalletTradeAsset
       {categories.map(group => <button aria-pressed={category === group.id} key={group.id} onClick={() => chooseCategory(group.id)} type="button">{group.label} <span>{group.count}</span></button>)}
       <button aria-pressed={selectedOnly} className={styles.selectedFilter} disabled={!chosen.length && !selectedOnly} onClick={() => { setSelectedOnly(current => !current); setPageIndex(0); }} type="button">Selected <span>{chosen.length}</span></button>
     </div>
+    {Object.keys(selected).length > 0 && <button className={styles.clear} type="button" onClick={() => {
+      onChange({}); setSelectedOnly(false); setPageIndex(0);
+    }}>{offered ? "Clear offer assets" : "Clear wishlist"}</button>}
     {chosen.length ? <div className={styles.selectedSummary} aria-label={offered ? "Selected offer assets" : "Selected requested items"}>{chosen.map(item => <button key={item.id} aria-label={`Remove ${item.label} from ${offered ? "offer" : "wishlist"}`} onClick={() => remove(item.id)} type="button"><span>{item.label}</span><b>×{selected[item.id]}</b><span aria-hidden="true">×</span></button>)}</div> : null}
     {pages > 1 && <nav className={styles.choicePages} aria-label={offered ? "Offer pages" : "Wishlist pages"}>
       <button type="button" disabled={!page} onClick={() => setPageIndex(page - 1)}>Back</button>

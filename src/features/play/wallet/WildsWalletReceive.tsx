@@ -13,7 +13,9 @@ async function copyCoordinate(value: string) {
     const field = document.createElement("textarea");
     field.value = value; field.readOnly = true; field.style.cssText = "position:fixed;opacity:0;pointer-events:none";
     document.body.append(field); field.select();
-    const copied = document.execCommand("copy"); field.remove(); return copied;
+    try { return document.execCommand("copy"); }
+    catch { return false; }
+    finally { field.remove(); }
   }
 }
 
@@ -24,7 +26,7 @@ export function WildsWalletReceive({ publicUsername, state, onRequestReceive }: 
 }) {
   const [amount, setAmount] = useState("");
   const [requestedAmount, setRequestedAmount] = useState<string | null>(null);
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qr, setQr] = useState<{ coordinate: string; url: string } | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
   const canReceive = Boolean(publicUsername) && (state.status === "verified" || state.status === "source-verified") && (state.capabilities?.receive === "available" || state.sourceAuthorityVerified);
@@ -33,11 +35,12 @@ export function WildsWalletReceive({ publicUsername, state, onRequestReceive }: 
     try { return encodeWildsWalletReceiveCoordinate(createWildsWalletReceiveCoordinate({ recipientUsername: publicUsername, recipientLocator: state.receiveLocator, amountPhiMicro: requestedAmount })); }
     catch { return null; }
   }, [drafting, publicUsername, requestedAmount, state.receiveLocator]);
+  const qrDataUrl = qr && qr.coordinate === coordinate ? qr.url : null;
   useEffect(() => {
     let current = true;
-    setQrDataUrl(null);
+    setQr(null);
     if (coordinate) void QRCode.toDataURL(coordinate, { errorCorrectionLevel: "M", margin: 2, width: 640, color: { dark: "#071019", light: "#f4fffc" } })
-      .then((value) => { if (current) setQrDataUrl(value); })
+      .then((value) => { if (current) setQr({ coordinate, url: value }); })
       .catch(() => { if (current) setStatus("The coordinate is valid, but its QR image could not be rendered."); });
     return () => { current = false; };
   }, [coordinate]);
@@ -57,7 +60,7 @@ export function WildsWalletReceive({ publicUsername, state, onRequestReceive }: 
     </div> : <div className="wilds-wallet-qr-card">
       <span className="wilds-wallet-qr-frame">{qrDataUrl ? <img alt={`Receive ${requestedAmount ? formatWildsPhiExact(requestedAmount) : "Phi"} as @${publicUsername}`} height={320} src={qrDataUrl} width={320} /> : <i aria-label="Rendering QR code" />}</span>
       <div><b>Scan to send to @{publicUsername}</b>{requestedAmount ? <small>Requested <PhiNetworkAmount value={formatWildsPhiExact(requestedAmount)} /></small> : <small>Sender chooses the amount.</small>}</div>
-      <div className="wilds-wallet-qr-actions"><button onClick={() => { void copyCoordinate(coordinate).then((copied) => setStatus(copied ? "Receiving coordinate copied." : "Copy was blocked by this browser.")); }} type="button">Copy coordinate</button><button onClick={() => { setQrDataUrl(null); setRequestedAmount(null); setAmount(""); setDrafting(true); setStatus(null); }} type="button">Create another</button></div>
+      <div className="wilds-wallet-qr-actions"><button onClick={() => { void copyCoordinate(coordinate).then((copied) => setStatus(copied ? "Receiving coordinate copied." : "Copy was blocked by this browser.")); }} type="button">Copy coordinate</button><button onClick={() => { setQr(null); setRequestedAmount(null); setAmount(""); setDrafting(true); setStatus(null); }} type="button">Create another</button></div>
     </div>}
     {status ? <p aria-live="polite" role="status">{status}</p> : null}
   </section>;

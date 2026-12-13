@@ -1,5 +1,7 @@
 "use client";
 
+import type { BankeizCheckout } from "@bankeiz/payments/embedded";
+import { BankeizCardPanel } from "../play/wallet/BankeizCardPanel";
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import Image from 'next/image';
 import {marketCardView,retainMarketCardView} from '../play/standalone-card-handoff';
@@ -72,6 +74,7 @@ function MarketIdentityControl({username,onImport}:{username:string;onImport(fil
 }
 
 export function WildzMarketSheet({service,connected,initialTab='browse',initialOfferId,initialAssetId,onClose,identityControl}:{service:WildzMarketServiceV128|null;connected:boolean;initialTab?:Tab;initialOfferId?:string;initialAssetId?:string;onClose?:()=>void;identityControl?:{username:string;onImport(file:File):Promise<unknown>}}){
+ const [panel,setPanel]=useState<{service:WildzMarketServiceV128;purchaseId:string;checkout:BankeizCheckout}>();
  const [tab,setTab]=useState<Tab>(initialOfferId?'activity':initialTab);
  const [discovery,setDiscovery]=useState(initialMarketDiscovery);
  const [mobileColumns,setMobileColumns]=useState<1|2>(2);
@@ -190,7 +193,9 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
   void runtime.run(kind==='approvePurchase'?'Approve terms':kind==='accept'?'Accept delivery':'Resume purchase',()=>service[kind](purchaseId)).then(result=>{
    if(live.current.service!==service||!live.current.connected||!mounted.current)return;
    showResult(result);
-   if(result?.status==='checkout'&&result.checkoutUrl){
+   if(result?.status==='checkout'&&result.embedded){
+    setPanel({service,purchaseId,checkout:result.embedded});
+   }else if(result?.status==='checkout'&&result.checkoutUrl){
     try{window.location.assign(validateWildzCardCheckoutUrlV128(result.checkoutUrl));}
     catch{runtime.notice('The hosted card checkout URL could not be opened. Resume this same purchase to check it.',true);}
    }
@@ -218,6 +223,11 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
  const source=carried?.digest===digest?carried:undefined;
  const assetDetail=tab==='browse'?detailed?<WildzMarketListingDetail listing={detailed} card={listedCard} ownerHandle={service?.binding.ownerHandle??''} busy={busy} unavailable={unavailable} onBack={backToListings} onReview={()=>preview(detailed.listingId)} onManage={()=>{setActivityScope('listings');changeTab('activity');}} onChart={scrollToChart}/>:detailedCard?<WildzMarketOwnedDetail card={detailedCard} onReviewOffers={()=>{setActivityScope('offers');changeTab('activity');}} service={service} busy={busy||unavailable} onBack={backToListings} onChart={scrollToChart} onOffer={async request=>{if(!service?.makeOffer)return;const result=await runtime.run('Send offer',()=>service.makeOffer!(request));showResult(result);if(result?.status==='completed'&&live.current.service===service){setActivityScope('offers');changeTab('activity');}return result;}}/>:null:null;
  return <div className={`wildz-market-sheet ${styles.sheet}`} aria-label="Player market" onKeyDown={event=>{if(event.key==='Escape'&&detailReady){event.stopPropagation();backToListings();}}}>
+  {panel && connected && panel.service===service && <BankeizCardPanel checkout={panel.checkout} onDismiss={()=>setPanel(undefined)}
+   onCheck={()=>{
+    setPanel(undefined);
+    if(service?.checkFunding)void runtime.run("Check deposit",()=>service.checkFunding!(panel.purchaseId)).then(showResult);
+   }}/>}
   <div className={styles.marketScroll} ref={scroll} data-market-scroll tabIndex={-1}>
    <div className={styles.backdrop} data-tab={tab} aria-hidden="true"><Image src="/images/market/forest-header.webp" alt="" fill sizes="100vw" priority/></div>
    <div className={styles.content}>

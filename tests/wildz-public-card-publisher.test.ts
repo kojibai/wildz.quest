@@ -157,3 +157,22 @@ test("the latest newborn can publish immediately on cold reopen without skipping
     assert.equal(batches.flat().length,count);
   }
 });
+
+test("one slow QR read leaves a second lane for other IDs and serializes revisions", async () => {
+  const { publishVaultBatch } = await import("../src/features/play/use-public-card-publisher.js");
+  const card = sealCollectedCard({formId:"voltray-1", ownerReceizId:"publisher", encounterId:"lane", capturedAt:"2026-07-17T14:00:00.000Z"});
+  const waiting = ["a","a","b","c"].map(id=>({...card,id}));
+  const seen: string[] = [];
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => {release=resolve;});
+  const done = publishVaultBatch(waiting, async asset => {
+    seen.push(asset.id);
+    if (seen.length === 1) await wait;
+  }, () => false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen, ["a","b","c"]);
+  release();
+  await done;
+  assert.deepEqual(seen, ["a","b","c","a"]);
+  await publishVaultBatch(waiting, async () => assert.fail("published after identity changed"), () => true);
+});

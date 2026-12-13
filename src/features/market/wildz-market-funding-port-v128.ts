@@ -8,6 +8,12 @@ type Purchase=Readonly<{purchaseId:string;quote:WildzMarketConnectQuoteV128}>;
 type Saved=Readonly<{schema:'wildz.market-funding.v128';keyId:string;ownerHandle:string;purchase:Purchase;phase:'creating'|'checkout'|'expired';sessionId?:string;topupUsdCents?:string;checkoutUrl?:string}>;
 export type WildzMarketFundingPortV128=Readonly<{ensure(purchase:Purchase,allowCheckout:boolean):Promise<WildzMarketFundingResultV128>}>;
 export type WildzMarketFundingStoreV128=Readonly<{read(key:string):Promise<unknown>;write(key:string,value:unknown,expected:unknown):Promise<void>;withLock<T>(key:string,action:()=>Promise<T>):Promise<T>}>;
+function checkoutDestination(result:WildzMarketFundingResultV128){
+ if(!result.embedded)return {checkoutUrl:validateWildzCardCheckoutUrlV128(result.checkoutUrl,result.sessionId)};
+ if(result.checkoutUrl!==undefined||result.embedded.sessionId!==result.sessionId||result.embedded.amountUsdCents!==result.topupUsdCents)
+  throw Error('The embedded checkout session changed.');
+ return {};
+}
 export function createWildzMarketFundingPortV128(input:Readonly<{
  keyId:string;ownerHandle:string;currentIdentity():Readonly<{keyId:string;ownerHandle:string}>;
  store:WildzMarketFundingStoreV128;authorize():Promise<boolean>;
@@ -33,7 +39,7 @@ export function createWildzMarketFundingPortV128(input:Readonly<{
     if(result.status==='expired')await input.store.write(key,{...saved,phase:'expired'},saved);current();
     if(result.status==='checkout'){
      if(result.sessionId!==saved.sessionId||result.topupUsdCents!==saved.topupUsdCents)throw Error('The original card checkout session changed.');
-     validateWildzCardCheckoutUrlV128(result.checkoutUrl,result.sessionId);
+     checkoutDestination(result);
      // Incoming peer messages may check existing funding but cannot navigate
      // away from gameplay or create a new card checkout.
      if(!allowCheckout)return {...pending('Your wallet is short. Resume this purchase in Market to continue its saved card checkout.',true),topupUsdCents:result.topupUsdCents};
@@ -56,9 +62,9 @@ export function createWildzMarketFundingPortV128(input:Readonly<{
     return pending(cause instanceof Error?cause.message:'The original card checkout response is uncertain.');
    }
    if(result.status==='checkout'){
-    const url=validateWildzCardCheckoutUrlV128(result.checkoutUrl,result.sessionId);
+    const destination=checkoutDestination(result);
     if(!/^cs_[a-zA-Z0-9_]{8,200}$/.test(result.sessionId??'')||!/^\d{1,8}$/.test(result.topupUsdCents??''))throw Error('The hosted card checkout session is invalid.');
-    await input.store.write(key,{...saved,phase:'checkout',sessionId:result.sessionId,topupUsdCents:result.topupUsdCents,checkoutUrl:url},saved);current();
+    await input.store.write(key,{...saved,phase:'checkout',sessionId:result.sessionId,topupUsdCents:result.topupUsdCents,...destination},saved);current();
    }else if(result.status==='ready'||result.status==='review-required')await input.store.write(key,null,saved);
    current();return result;
   });
