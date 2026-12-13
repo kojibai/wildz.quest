@@ -1,5 +1,7 @@
 "use client";
 
+import { prepareArenaCutaway } from "./wilds-arena-cutaway";
+import { arenaBase, arenaBowl, arenaDeck } from "./wilds-arena-floor";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { projectWildsTreePart } from "./wilds-tree-structure";
 import { createWildsWaterSurface, wildsDeepWaterColors } from "./wilds-water-surface";
@@ -751,6 +753,26 @@ const ArenaOfEchoes = memo(function ArenaOfEchoes({ detail }: { detail: boolean 
   const archCrowns = useRef<THREE.InstancedMesh>(null);
   const archEmblems = useRef<THREE.InstancedMesh>(null);
   const archBanners = useRef<THREE.InstancedMesh>(null);
+  const cutaways = useRef<ReturnType<typeof prepareArenaCutaway>[]>([]);
+  const line = useMemo(() => ({
+    origin: new THREE.Vector3(), eye: new THREE.Vector3(), target: new THREE.Vector3(),
+    lastEye: new THREE.Vector3(NaN, 0, 0), lastTarget: new THREE.Vector3()
+  }), []);
+  useFrame(({camera}) => {
+    if (!spectators.current) return;
+    // All arena batches share an untranslated local frame inside the landmark.
+    const {origin, eye, target, lastEye, lastTarget} = line;
+    spectators.current.getWorldPosition(origin);
+    eye.copy(camera.position).sub(origin);
+    camera.getWorldDirection(target);
+    const horizontal = Math.hypot(target.x, target.z);
+    const reach = horizontal > .001 ? Math.hypot(camera.position.x, camera.position.z) / horizontal : 0;
+    target.multiplyScalar(reach).add(eye);
+    if (eye.equals(lastEye) && target.equals(lastTarget)) return;
+    lastEye.copy(eye);
+    lastTarget.copy(target);
+    for (const update of cutaways.current) update(eye, target);
+  });
   const arenaStoneMaterial = useMemo(() => new THREE.MeshStandardMaterial({
     map: rockTexture,
     color: "#778075",
@@ -763,7 +785,9 @@ const ArenaOfEchoes = memo(function ArenaOfEchoes({ detail }: { detail: boolean 
   const arenaRingsGeometry = useMemo(() => mergeDisposableGeometries([7.5, 8.6, 10.35].map((radius, index) => {
     const geometry = new THREE.TorusGeometry(radius, index === 2 ? .34 : .16, 8, 72);
     geometry.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2));
-    geometry.translate(0, .48 + index * .25, 0);
+    // Recess the decorative bands into their tier so they can't cross legs.
+    geometry.scale(1, .06, 1);
+    geometry.translate(0, index === 0 ? arenaDeck : arenaBase.height, 0);
     const color = new THREE.Color(index === 2 ? "#17312d" : "#bfae67");
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: geometry.attributes.position.count }, () => color.toArray()).flat(), 3));
     return geometry;
@@ -797,8 +821,8 @@ const ArenaOfEchoes = memo(function ArenaOfEchoes({ detail }: { detail: boolean 
       const angle = index * GOLDEN_ANGLE;
       const radius = 1.7 + Math.sqrt((index + .5) / floorStoneCount) * 4.9;
       quaternion.setFromEuler(new THREE.Euler(0, angle + index * .17, 0));
-      scale.set(.38 + index % 3 * .08, .07 + index % 2 * .02, .58 + index % 4 * .08);
-      matrix.compose(new THREE.Vector3(Math.cos(angle) * radius, .55, Math.sin(angle) * radius), quaternion, scale);
+      scale.set(.38 + index % 3 * .08, .016, .58 + index % 4 * .08);
+      matrix.compose(new THREE.Vector3(Math.cos(angle) * radius, arenaDeck, Math.sin(angle) * radius), quaternion, scale);
       floorStones.current?.setMatrixAt(index, matrix);
     }
     floorStones.current && (floorStones.current.instanceMatrix.needsUpdate = true);
@@ -839,10 +863,15 @@ const ArenaOfEchoes = memo(function ArenaOfEchoes({ detail }: { detail: boolean 
     });
     if (archEmblems.current?.instanceColor) archEmblems.current.instanceColor.needsUpdate = true;
     if (archBanners.current?.instanceColor) archBanners.current.instanceColor.needsUpdate = true;
-  }, [detail]);
+    cutaways.current = [];
+    for (const ref of [spectators, archColumns, archCrowns, archEmblems, archBanners]) {
+      if (ref.current) cutaways.current.push(prepareArenaCutaway(ref.current));
+    }
+    line.lastEye.x = NaN;
+  }, [detail, line]);
   return <group name="mortal-arena-world-anchor">
-    <mesh receiveShadow position={[0, .18, 0]} name="arena-foundation"><cylinderGeometry args={[11.25, 11.7, .36, 64]} /><primitive attach="material" object={arenaStoneMaterial} /></mesh>
-    <mesh receiveShadow position={[0, .39, 0]} name="arena-open-bowl"><cylinderGeometry args={[7.65, 8.15, .28, 64]} /><meshStandardMaterial map={rockTexture} color="#81917b" emissive="#1c4930" emissiveIntensity={.06} metalness={.03} roughness={.92} /></mesh>
+    <mesh receiveShadow position={[0, arenaBase.height / 2, 0]} name="arena-foundation"><cylinderGeometry args={[arenaBase.topRadius, arenaBase.bottomRadius, arenaBase.height, 64]} /><primitive attach="material" object={arenaStoneMaterial} /></mesh>
+    <mesh receiveShadow position={[0, arenaBowl.centerY, 0]} name="arena-open-bowl"><cylinderGeometry args={[arenaBowl.topRadius, arenaBowl.bottomRadius, arenaBowl.height, 64]} /><meshStandardMaterial map={rockTexture} color="#81917b" emissive="#1c4930" emissiveIntensity={.06} metalness={.03} roughness={.92} /></mesh>
     <mesh position={[0, .455, 0]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[1.25, 7.1, 64]} /><meshStandardMaterial map={rockTexture} color="#8a9a80" emissive="#205037" emissiveIntensity={.06} roughness={.84} /></mesh>
     <instancedMesh args={[undefined, undefined, detail ? 36 : 20]} ref={floorStones} name="arena-floor-stones">
       <dodecahedronGeometry args={[1, 0]} />
@@ -869,7 +898,7 @@ const ArenaOfEchoes = memo(function ArenaOfEchoes({ detail }: { detail: boolean 
       <meshStandardMaterial color="#ffffff" emissive="#f7c948" emissiveIntensity={.22} side={THREE.DoubleSide} roughness={.72} vertexColors />
     </instancedMesh> : null}
     <instancedMesh args={[undefined, undefined, detail ? 48 : 24]} ref={spectators} name="arena-spectator-silhouettes"><capsuleGeometry args={[1, 2.3, 3, 6]} /><meshStandardMaterial color="#101c1b" emissive="#1e5941" emissiveIntensity={.22} roughness={.92} /></instancedMesh>
-    <mesh position={[0, .62, 0]} rotation={[-Math.PI / 2, 0, 0]} name="arena-canonical-seal"><torusGeometry args={[1.1, .095, 8, 48]} /><meshStandardMaterial color="#fff0a8" emissive="#f7c948" emissiveIntensity={1.8} metalness={.46} roughness={.22} /></mesh>
+    <mesh position={[0, arenaDeck, 0]} scale={[1, 1, .14]} rotation={[-Math.PI / 2, 0, 0]} name="arena-canonical-seal"><torusGeometry args={[1.1, .095, 8, 48]} /><meshStandardMaterial color="#fff0a8" emissive="#f7c948" emissiveIntensity={1.8} metalness={.46} roughness={.22} /></mesh>
   </group>;
 });
 

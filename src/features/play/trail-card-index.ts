@@ -22,8 +22,9 @@ export function trailCard(cards: Cards, id: string) {
   if (cards[0]?.id === id) return cards[0];
   if (cards.length < 128) return cards.find(card => card.id === id);
   const index = positions(cards).get(id);
-  if (index !== undefined && cards[index]?.id === id) return cards[index];
-  if (index !== undefined) offsets.delete(cards);
+  if (index === undefined) return undefined;
+  if (cards[index]?.id === id) return cards[index];
+  offsets.delete(cards);
   return cards.find(card => card.id === id);
 }
 

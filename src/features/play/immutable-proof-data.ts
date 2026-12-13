@@ -3,9 +3,20 @@
 const immutablePlainObjects = new WeakSet<object>();
 
 export function isDeeplyFrozenPlainProofData(value: unknown, seen = new WeakSet<object>()): boolean {
+  return checkPlainData(value, seen, false);
+}
+
+// IndexedDB returns private mutable clones. Pin and check the exact same
+// descriptors in one walk before hashing a card. This grants no admission.
+export function pinPlainProofData(value: unknown): boolean {
+  return checkPlainData(value, new WeakSet<object>(), true);
+}
+
+function checkPlainData(value: unknown, seen: WeakSet<object>, pin: boolean): boolean {
   if (value === null || value === undefined) return true;
   if (typeof value !== "object") return ["string", "number", "boolean"].includes(typeof value);
   if (immutablePlainObjects.has(value)) return true;
+  if (pin) Object.freeze(value);
   if (!Object.isFrozen(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   if (Array.isArray(value) ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) return false;
@@ -14,7 +25,7 @@ export function isDeeplyFrozenPlainProofData(value: unknown, seen = new WeakSet<
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key !== "string") return false;
     const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-    if (!("value" in descriptor) || !isDeeplyFrozenPlainProofData(descriptor.value, seen)) return false;
+    if (!("value" in descriptor) || !checkPlainData(descriptor.value, seen, pin)) return false;
   }
   seen.delete(value);
   immutablePlainObjects.add(value);

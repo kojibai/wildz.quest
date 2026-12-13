@@ -101,3 +101,22 @@ test("short sentences already available share one inference without waiting for 
   assert.equal(nextNeuralPhraseEnd(incomplete,end,true),incomplete.length);
   assert.equal(nextNeuralPhraseEnd("Hello!",0,false),6);
 });
+
+test("overlapping speech reuses only the same utterance and a failed render can be retried",async()=>{
+  const {createVoicePhraseCache}=await import("../src/features/play/creature-voice-playback");
+  const cache=createVoicePhraseCache();
+  const voice=wildzStreamingVoiceProfile("expression:0123456789abcdef");
+  const one=new AbortController(),two=new AbortController();
+  let calls=0;
+  const render=async()=>{calls++;return {samples:new Float32Array(24),sampleRate:24000};};
+  const first=cache("Here!",voice,"gentle",one.signal,render);
+  const repeat=cache("Here!",voice,"gentle",one.signal,render);
+  const other=cache("Here!",voice,"gentle",two.signal,render);
+  one.abort();
+  assert.equal(calls,2);
+  assert.equal(await first,await repeat);
+  assert.notEqual(await first,await other);
+  await assert.rejects(cache("Where?",voice,"gentle",two.signal,async()=>{throw Error("retry");}),/retry/);
+  await cache("Where?",voice,"gentle",two.signal,render);
+  assert.equal(calls,3);
+});

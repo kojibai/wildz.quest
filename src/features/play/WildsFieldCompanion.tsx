@@ -24,11 +24,12 @@ import { recentTrailStory } from "./creature-continuity";
 import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
 import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
-import { createFieldAttention, createFieldTrails, noticeField, type FieldObservation, type FieldReaction } from "./wilds-field-reaction";
+import { type createFieldSession, createFieldAttention, createFieldTrails, noticeField, type FieldObservation, type FieldReaction } from "./wilds-field-reaction";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import styles from "./WildsFieldCompanion.module.css";
 
 export type FieldInput = {
+  session?: ReturnType<typeof createFieldSession>;
   fire?:TrailLight["fire"]; hand?:TrailLight["hand"]; activeLight?:boolean;
   packFriend?:FieldObservation["packFriend"]; meetDistance?:number; illuminate?:()=>void;
   track?: (destination: NonNullable<FieldReaction["route"]>) => void;
@@ -59,7 +60,11 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       travel==="ground" && !blocked && field?.enabled ? field.illuminate : undefined;
   }
   const [line,setLine] = useState<FieldReaction|null>(null);
+  const session = field?.session;
   const memory = useMemo(createFieldAttention, [field?.owner, asset?.id]);
+  useEffect(() => {
+    if (session && asset?.id) return session(asset.id, memory);
+  }, [memory, session, asset?.id]);
   const admitted = !!condition;
   const speaker = useMemo(() => asset && admitted ? wildzStreamingVoiceProfile(creatureVoiceSignature(asset)) : null,
     [asset, admitted]);
@@ -105,7 +110,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     }
     if (!active || !field || !asset || !condition || !speaker || document.hidden) return;
     const now = performance.now();
-    if (now < next.current) return;
+    if (now < next.current && (!line || now < motion.end)) return;
     next.current = now + 300;
     const group = actor.current;
     const close = group?.visible && group.position.lengthSq() < 81;
@@ -118,7 +123,11 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       }
       return;
     }
-    if (!close || now < memory.next - 15000 || creatureVoiceBusy()) return;
+    if (!close || creatureVoiceBusy()) return;
+    if (now < memory.next - 15000) {
+      next.current = memory.next - 15000;
+      return;
+    }
     const player = state.player;
     const {x,z} = player;
     const hint = projectWildsDiscoveryHint(state.encounter);

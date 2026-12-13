@@ -2,28 +2,27 @@
 
 import { useMemo, useState } from "react";
 import type { useWildsWorld } from "./use-wilds-world";
-import { wildsLivingWorldModeLabel } from "./wilds-living-world-status";
+import { closestWorldSite, wildsLivingWorldModeLabel } from "./wilds-living-world-status";
 
 type LivingWorldDetail =
   | { kind: "status" }
   | { kind: "boss"; siteId: string }
   | { kind: "ecology"; siteId: string };
 
-export function WildsLivingWorldHud({ world, player, connected, onEnterRaid }: {
+export function WildsLivingWorldHud({ world, player, connected, presenceUnavailable, onEnterRaid }: {
   world: ReturnType<typeof useWildsWorld>;
   player: { x: number; z: number };
   connected: boolean;
+  presenceUnavailable?: boolean;
   onEnterRaid: (bossId: string) => void;
 }) {
   const [detail, setDetail] = useState<LivingWorldDetail | null>(null);
   const [teamName, setTeamName] = useState("");
-  const nearby = useMemo(() => Object.values(world.snapshot?.sites ?? {})
-    .map((site) => ({ site, distance: Math.hypot(site.position.x - player.x, site.position.z - player.z) }))
-    .sort((left, right) => left.distance - right.distance)[0] ?? null, [player.x, player.z, world.snapshot?.sites]);
-  const nearbyEcology = useMemo(() => Object.values(world.snapshot?.ecologySites ?? {})
-    .filter((site) => site.phase !== "historical" && site.phase !== "expired")
-    .map((site) => ({ site, distance: Math.hypot(site.position.x - player.x, site.position.z - player.z) }))
-    .sort((left, right) => left.distance - right.distance)[0] ?? null, [player.x, player.z, world.snapshot?.ecologySites]);
+  const sites = useMemo(() => Object.values(world.snapshot?.sites ?? {}), [world.snapshot?.sites]);
+  const ecology = useMemo(() => Object.values(world.snapshot?.ecologySites ?? {})
+    .filter(site => site.phase !== "historical" && site.phase !== "expired"), [world.snapshot?.ecologySites]);
+  const nearby = useMemo(() => closestWorldSite(sites, player.x, player.z), [sites, player.x, player.z]);
+  const nearbyEcology = useMemo(() => closestWorldSite(ecology, player.x, player.z), [ecology, player.x, player.z]);
   const selectedSite = detail?.kind === "boss" ? world.snapshot?.sites[detail.siteId] ?? null : null;
   const selectedBoss = selectedSite?.bossId ? world.snapshot?.bosses[selectedSite.bossId] ?? null : null;
   const selectedRaid = selectedBoss ? Object.values(world.snapshot?.raids ?? {}).find((item) => item.bossId === selectedBoss.id && item.phase !== "expired") ?? null : null;
@@ -31,7 +30,10 @@ export function WildsLivingWorldHud({ world, player, connected, onEnterRaid }: {
   const selectedSiteDistance = selectedSite ? Math.hypot(selectedSite.position.x - player.x, selectedSite.position.z - player.z) : 0;
   const selectedEcologyDistance = selectedEcology ? Math.hypot(selectedEcology.position.x - player.x, selectedEcology.position.z - player.z) : 0;
   const closeToBoss = Boolean(selectedSite && selectedSiteDistance <= selectedSite.radius + 8);
-  const modeLabel = wildsLivingWorldModeLabel(world.mode, connected);
+  // Local Kai time continues while offline. It cannot vouch for a failed
+  // shared presence connection.
+  const displayMode = presenceUnavailable && world.mode === "kai_live" ? "reconnecting" : world.mode;
+  const modeLabel = wildsLivingWorldModeLabel(displayMode, connected);
   const worldDetail = connected && world.mode === "receiz_recovery_pending"
     ? "Connected globally · your latest admitted world change is propagating."
     : world.error;
@@ -40,7 +42,7 @@ export function WildsLivingWorldHud({ world, player, connected, onEnterRaid }: {
   const bossHealthPercent = selectedBoss ? Math.max(0, Math.min(100, selectedBoss.health / selectedBoss.maxHealth * 100)) : 0;
 
   return <div className={`wilds-living-world-hud ${nearby || nearbyEcology ? "has-event" : ""}`} aria-label="Living world status">
-    <button aria-label={modeLabel} className={`wilds-live-pill mode-${connected ? "receiz_live" : world.mode}`} onClick={() => setDetail((current) => current?.kind === "status" ? null : { kind: "status" })} title={modeLabel} type="button">
+    <button aria-label={modeLabel} className={`wilds-live-pill mode-${connected ? "receiz_live" : displayMode}`} onClick={() => setDetail((current) => current?.kind === "status" ? null : { kind: "status" })} title={modeLabel} type="button">
       <i aria-hidden="true" /><span>{modeLabel}</span>
     </button>
     {nearby ? <button aria-label={`${nearby.site.name} ${Math.round(nearby.distance)} meters away`} className="wilds-live-pill event" onClick={() => setDetail({ kind: "boss", siteId: nearby.site.id })} type="button">

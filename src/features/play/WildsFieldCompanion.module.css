@@ -81,3 +81,15 @@
 @media (max-width:360px), (max-height:500px) {
   .balloon .track { padding-bottom: 18px; }
 }
+@media (max-height: 345px) and (orientation: landscape) {
+  .balloon {
+    width: clamp(124px, calc(100vw - 224px), 210px);
+    padding: 5px 7px;
+    font-size: 10px;
+    border-radius: 13px;
+  }
+  .balloon strong { font-size: 9px; }
+}
+@media (max-width: 340px) and (orientation: portrait) {
+  .balloon { padding: 5px 8px; font-size: 11px; }
+}

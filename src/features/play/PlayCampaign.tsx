@@ -637,7 +637,11 @@ export function PlayCampaign({
       // settlement. Only reuse deadlines for the identical inventory.
       let dueCards: PortableCardAsset[];
       if (hidden) {
-        dueCards = travelSettled.inventory.filter(passive);
+        // Care can be due before the next outing. Include every active
+        // mandate, even when its roaming deadline is still in the future.
+        dueCards = travelSettled.inventory === state.inventory
+          ? continuitySchedule.filter(({ asset }) => passive(asset)).map(({ asset }) => asset)
+          : travelSettled.inventory.filter(asset => nextCreatureContinuityDueAt(asset) !== null && passive(asset));
       } else if (travelSettled.inventory === state.inventory) {
         const now = Date.parse(at);
         const first = continuitySchedule.find(({asset, dueAt}) => dueAt <= now && passive(asset));
@@ -1035,7 +1039,7 @@ export function PlayCampaign({
   }, [messenger.conversations, ownerReceizId]);
   const captureRewardAssetId = state.encounter.phase === "revealed" ? state.encounter.assetId : null;
   const captureRewardAsset = captureRewardAssetId
-    ? state.inventory.find((candidate) => candidate.id === captureRewardAssetId) ?? null
+    ? trailCard(state.inventory, captureRewardAssetId) ?? null
     : null;
   useEffect(() => {
     if (marketOnly) return;
@@ -4374,7 +4378,7 @@ export function PlayCampaign({
     }
     if (action === "rest") { restAtJourneyHome(); return; }
     if (action === "invite") {
-      const companion = state.inventory.find(asset => asset.id === companionId);
+      const companion = companionId && trailCard(state.inventory, companionId);
       if (!companion || !isPlayableAsset(state, companion.id)) return;
       dispatch({type:"select-asset",assetId:companion.id,kaiUPulse});
       closeJourney(); showWorldFeedback(`${companion.manifest.name} is beside you. Rest together or take a new trail.`); return;
@@ -5037,6 +5041,7 @@ export function PlayCampaign({
               battleModalOwned={exclusiveOwner === "combat" && combatSurface === "pvp"}
               blocked={backgroundHomesBlocked}
               connected={multiplayer.mode === "receiz_live"}
+              presenceUnavailable={multiplayer.mode === "reconnecting"}
               dismissSignal={commandDismissSignal}
               interactionEnabled={worldInteractionEnabled}
               kaiMoment={kaiMoment}
@@ -5375,7 +5380,7 @@ export function PlayCampaign({
       </WildsVisitedSurface>
       {exclusiveOwner === "dream" && dreamTrial ? <WildsDreamWorld
         trial={dreamTrial}
-        companionName={state.inventory.find(asset => asset.id === dreamTrial.assetId)?.manifest.name ?? "Your companion"}
+        companionName={trailCard(state.inventory, dreamTrial.assetId)?.manifest.name ?? "Your companion"}
         resultMessage={state.lastEvent}
         readKaiUPulse={readActionKaiUPulse}
         onComplete={taps => dispatch({type: "dream-trial", trial: dreamTrial, taps})}

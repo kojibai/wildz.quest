@@ -48,3 +48,18 @@ test("held keys follow the current view at the movement-pad cadence and stop on 
   detach();
   assert.equal(frames.size, 0);
 });
+
+test("WASD resumes from the Crew opener while panels and other controls retain keyboard ownership", async () => {
+  const {worldInputForKeyboardEvent} = await import("../src/features/play/world-keyboard-routing");
+  const route = (key:string, opener:boolean, modal:boolean) => worldInputForKeyboardEvent({
+    key, defaultPrevented:false, target:{
+      closest:(selector:string)=>selector.includes("button") || modal ? {} : null,
+      matches:(selector:string)=>opener && selector.includes("wildz-crew-control")
+    } as unknown as EventTarget
+  });
+  assert.deepEqual(route("W",true,false),{type:"move",direction:"north"});
+  assert.equal(route("w",true,true),null);
+  assert.equal(route("w",false,false),null);
+  assert.equal(route("ArrowDown",true,false),null);
+  assert.equal(route("t",true,false),null);
+});

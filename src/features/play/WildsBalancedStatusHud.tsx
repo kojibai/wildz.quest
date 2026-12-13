@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { Icons } from "@/components/icons";
 import type { KaiKlokMoment } from "./kai-klok-moment";
 import type { WildsAudioSettings as WildsAudioSettingsValue } from "./wilds-audio";
@@ -20,6 +20,7 @@ export function WildsBalancedStatusHud({
   battleModalOwned,
   blocked,
   connected,
+  presenceUnavailable,
   dismissSignal,
   interactionEnabled,
   kaiMoment,
@@ -52,6 +53,7 @@ export function WildsBalancedStatusHud({
   battleModalOwned: boolean;
   blocked: boolean;
   connected: boolean;
+  presenceUnavailable?: boolean;
   dismissSignal: number;
   interactionEnabled: boolean;
   kaiMoment: KaiKlokMoment;
@@ -74,9 +76,36 @@ export function WildsBalancedStatusHud({
   world: ReturnType<typeof useWildsWorld>;
 }) {
   const homeInteractionEnabled = interactionEnabled && !blocked;
+  const instruments = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const home = instruments.current;
+    const stage = home?.closest<HTMLElement>(".wilds-stage");
+    const tray = stage?.querySelector<HTMLElement>(".wildz-movement-home .wildz-quick-utilities");
+    if (!home || !stage || !tray || typeof ResizeObserver === "undefined") return;
+
+    // The explicit second grid row stays put when the buttons move. Reading
+    // this slot instead of the moved buttons avoids a left/right feedback loop.
+    const place = () => {
+      const slot = home.getBoundingClientRect();
+      const stack = tray.getBoundingClientRect();
+      const crowded = stack.width > 0 && stack.left < slot.right && stack.right > slot.left
+        && stack.top <= slot.bottom && stack.bottom > slot.top;
+      stage.toggleAttribute("data-utilities-crowded", crowded);
+    };
+    const observer = new ResizeObserver(place);
+    observer.observe(stage);
+    observer.observe(home);
+    observer.observe(tray);
+    tray.addEventListener("animationend", place);
+    return () => {
+      observer.disconnect();
+      tray.removeEventListener("animationend", place);
+      stage.removeAttribute("data-utilities-crowded");
+    };
+  }, []);
   return <>
     <div aria-hidden={blocked} className="wilds-map-status-home" inert={blocked ? true : undefined}>
-      {blocked ? null : <WildsLivingWorldHud connected={connected} onEnterRaid={onEnterRaid} player={player} world={world} />}
+      {blocked ? null : <WildsLivingWorldHud connected={connected} presenceUnavailable={presenceUnavailable} onEnterRaid={onEnterRaid} player={player} world={world} />}
       <WildsMultiplayer
         battleModalOwned={battleModalOwned}
         dismissSignal={dismissSignal}
@@ -88,7 +117,7 @@ export function WildsBalancedStatusHud({
         position={player}
       />
     </div>
-    <div aria-hidden={blocked} className="wilds-left-instrument-home" inert={blocked ? true : undefined}>
+    <div ref={instruments} aria-hidden={blocked} className="wilds-left-instrument-home" inert={blocked ? true : undefined}>
       <>
         <button
           aria-label={`Open living Command Center. Beat step pulse ${kaiMoment.latticeCoordinate}`}

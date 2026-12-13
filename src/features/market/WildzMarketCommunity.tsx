@@ -3,7 +3,7 @@
 import {housePrices,isWildzHouse,marketPriceInput} from './wildz-house-pricing';
 import {sameWildzMarketOfferOwner} from './wildz-market-offers';
 import {WildzCardDetail} from "./WildzCardDetail";
-import {useMemo,useState,type ReactNode} from 'react';
+import {useMemo,useRef,useState,type ReactNode} from 'react';
 import type {PortableCardAsset} from '../play/portable-card';
 import {ArrowLeft,ArrowRight,MessageCircle} from 'lucide-react';
 import type {WildzMarketOwnedCard} from '../../lib/receiz/wildz-market-collection';
@@ -24,19 +24,26 @@ const attempts=new WeakMap<WildzMarketServiceV128,Map<string,OfferRequest>>();
 
 export function WildzMarketOwnedDetail({card,onAsset,service,busy,onBack,onOffer,onChart,onViewOwner,deferCardRead=false,backLabel='Back to listings',front,readCard,onReviewOffers}:{onReviewOffers?():void;card:WildzMarketOwnedCard;onAsset?(asset:PortableCardAsset):void;service:WildzMarketServiceV128|null;busy:boolean;onBack():void;onChart():void;onViewOwner?():void;deferCardRead?:boolean;onOffer(request:OfferRequest):Promise<WildzMarketResultV128|undefined>;backLabel?:string;front?:ReactNode;readCard?(card:WildzMarketOwnedCard,signal?:AbortSignal):Promise<PortableCardAsset>}){
  const [price,setPrice]=useState(''),[version,setVersion]=useState(0);
- const saved=service?.snapshot().pendingOffers?.find(v=>v.assetId===card.assetId);
+ const sending=useRef(false);
+ const snapshot=service?.snapshot();
+ const saved=snapshot?.pendingOffers?.find(v=>v.assetId===card.assetId);
  const held=service?attempts.get(service)?.get(card.assetId)??(saved?{assetId:saved.assetId,priceUsdCents:saved.priceUsdCents,attemptId:saved.offerId}:undefined):undefined;
  const parsed=parseWildzMarketUsdInput(price),cents=parsed&&BigInt(parsed)<=1_000_000_000n?parsed:null;
  const resolved=Boolean(card.ownerHandle),own=resolved&&Boolean(service&&sameWildzPlayerCoordinate(service.binding.ownerHandle,card.ownerHandle));
  const house=service&&isWildzHouse(service.binding.ownerHandle);
  const prices=housePrices(card.value?.displayUsdCents);
- const houseOffer=service?.snapshot().offers?.find(item=>item.status==='pending'&&isWildzHouse(item.offer.buyerHandle)&&sameWildzMarketOfferOwner(card,item.offer));
+ const houseOffer=snapshot?.offers?.find(item=>item.status==='pending'&&isWildzHouse(item.offer.buyerHandle)&&sameWildzMarketOfferOwner(card,item.offer));
  const send=async()=>{
-  if(!service||(!held&&!cents))return;
+  if(busy||sending.current||!service||(!held&&!cents))return;
   const request=held??{assetId:card.assetId,priceUsdCents:cents!,attemptId:`market:offer:${crypto.randomUUID()}`};
   const values=attempts.get(service)??new Map();values.set(card.assetId,request);attempts.set(service,values);setVersion(version+1);
-  const result=await onOffer(request);
-  if(result?.status==='completed'||result?.status==='failed'){values.delete(card.assetId);setVersion(v=>v+1);}
+  sending.current=true;
+  try {
+   const result=await onOffer(request);
+   if((result?.status==='completed'||result?.status==='failed') && values.get(card.assetId)===request){
+    values.delete(card.assetId);setVersion(v=>v+1);
+   }
+  } finally { sending.current=false; }
  };
  return <WildzCardDetail onAsset={onAsset} label="Creature details" kind={"Owned creature · not listed for sale"} title={card.title} share={card}
   navigation={<><button className={styles.backLink} type="button" onClick={onBack}><ArrowLeft size={19}/>{backLabel}</button><CardValue card={card} onChart={onChart} compact/></>}

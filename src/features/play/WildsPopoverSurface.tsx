@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { presentSheetDrag } from "./wilds-sheet-drag";
 import { createPortal } from "react-dom";
 
 export function WildsPopoverSurface({ ariaLabel, children, className = "", header, id, onClose, portalTarget = null }: {
@@ -12,11 +13,10 @@ export function WildsPopoverSurface({ ariaLabel, children, className = "", heade
   onClose: () => void;
   portalTarget?: Element | null;
 }) {
-  const [dragY, setDragY] = useState(0);
   const surfaceRef = useRef<HTMLElement | null>(null);
   const originRef = useRef<HTMLElement | null>(null);
   const closeRef = useRef(onClose);
-  const dragStartRef = useRef<number | null>(null);
+  const dragStartRef = useRef<{ id: number; y: number } | null>(null);
   const dragDistanceRef = useRef(0);
   closeRef.current = onClose;
 
@@ -57,9 +57,10 @@ export function WildsPopoverSurface({ ariaLabel, children, className = "", heade
   const resetDrag = () => {
     dragStartRef.current = null;
     dragDistanceRef.current = 0;
-    setDragY(0);
+    presentSheetDrag(surfaceRef.current, 0);
   };
   const releaseDrag = (target: HTMLButtonElement, pointerId: number) => {
+    if (dragStartRef.current?.id !== pointerId) return;
     const shouldClose = dragDistanceRef.current > 72;
     resetDrag();
     if (target.hasPointerCapture?.(pointerId)) target.releasePointerCapture(pointerId);
@@ -77,28 +78,28 @@ export function WildsPopoverSurface({ ariaLabel, children, className = "", heade
       <section
         aria-label={ariaLabel}
         aria-modal="true"
-        className={`wilds-popover-surface ${className}${dragY > 0 ? " is-dragging" : ""}`.trim()}
+        className={`wilds-popover-surface ${className}`.trim()}
         id={id}
         ref={surfaceRef}
         role="dialog"
-        style={{ "--wilds-sheet-drag": `${dragY}px` } as CSSProperties}
       >
         <div className="wilds-popover-chrome">
           <button
             aria-label={`Drag down to close ${ariaLabel}`}
             className="wilds-command-handle"
-            onLostPointerCapture={resetDrag}
-            onPointerCancel={resetDrag}
+            onLostPointerCapture={event => { if (event.pointerId === dragStartRef.current?.id) resetDrag(); }}
+            onPointerCancel={event => { if (event.pointerId === dragStartRef.current?.id) resetDrag(); }}
             onPointerDown={(event) => {
-              dragStartRef.current = event.clientY;
+              if (dragStartRef.current || event.button !== 0) return;
+              dragStartRef.current = { id: event.pointerId, y: event.clientY };
               dragDistanceRef.current = 0;
               event.currentTarget.setPointerCapture(event.pointerId);
             }}
             onPointerMove={(event) => {
-              if (dragStartRef.current === null) return;
-              const distance = Math.max(0, event.clientY - dragStartRef.current);
+              if (dragStartRef.current?.id !== event.pointerId) return;
+              const distance = Math.max(0, event.clientY - dragStartRef.current.y);
               dragDistanceRef.current = distance;
-              setDragY(distance);
+              presentSheetDrag(surfaceRef.current, distance);
             }}
             onPointerUp={(event) => releaseDrag(event.currentTarget, event.pointerId)}
             type="button"

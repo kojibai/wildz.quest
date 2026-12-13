@@ -24,8 +24,15 @@ export function worldInputForKeyboardEvent(
   event: WorldKeyboardEvent,
   occurredAt: () => string = () => new Date().toISOString()
 ): WildsInput | null {
-  if (event.defaultPrevented || isInteractiveKeyboardTarget(event.target)) return null;
+  if (event.defaultPrevented) return null;
   const key = event.key.toLowerCase();
+  // The Crew sheet restores focus to its opener. Resume walking from that
+  // button without stealing arrows, activation keys or input inside a panel.
+  if (isInteractiveKeyboardTarget(event.target)) {
+    const target = event.target as Element | null;
+    if (!/^[wasd]$/.test(key) || !target?.matches?.("button.wildz-crew-control:enabled")
+      || target.closest("[role='dialog'], [inert]")) return null;
+  }
   return key === "arrowup" || key === "w" ? { type: "move", direction: "north" }
     : key === "arrowdown" || key === "s" ? { type: "move", direction: "south" }
       : key === "arrowleft" || key === "a" ? { type: "move", direction: "west" }

@@ -107,6 +107,25 @@ export function createFieldAttention() {
   };
 }
 export type FieldAttention = ReturnType<typeof createFieldAttention>;
+// Keep only presentation cooldowns between turns at the front of the party.
+// Never replay a stale sighting, injury, route, location or private address.
+export function createFieldSession() {
+  type Recall = Pick<FieldAttention, "spoken" | "next" | "lastName" | "lastStory" | "lines" | "greeted">;
+  const recent = new Map<string, Recall>();
+  return (id: string, memory: FieldAttention) => {
+    const prior = recent.get(id);
+    if (prior) {
+      recent.delete(id);
+      Object.assign(memory, prior);
+    }
+    return () => {
+      const { spoken, next, lastName, lastStory, lines, greeted } = memory;
+      if (recent.size >= 24) recent.delete(recent.keys().next().value!);
+      recent.set(id, { spoken, next, lastName, lastStory, lines, greeted });
+    };
+  };
+}
+
 const distance = (p:Point,q:Point) => Math.hypot(p.x-q.x,p.z-q.z);
 
 // Session-local presentation only. Sample fresh conditions instead of
@@ -239,7 +258,14 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   }
   for (const memory of o.shared) {
     if (distance(o.player,memory.position)>7 || (memory.kind==="camp" && o.fire)) continue;
-    const line = say("place:"+memory.id, pick(revisit[memory.kind][0],revisit[memory.kind][1]),"soft",memory.position,memory.kind==="met");
+    const words = memory.kind === "met" && friend && friend.bond >= 55
+      ? pick("This is where we met. I know your footsteps now.", "Our first hello was here. Look how far we’ve come!")
+      : memory.kind === "home" && o.weather === "shelter"
+        ? pick("Same roof, same little taps. I like being back.", "Our roof sounds like a drum in the rain!")
+        : memory.kind === "discovered" && friend?.curious
+          ? "We found this place together. What did we miss the first time?"
+          : pick(revisit[memory.kind][0],revisit[memory.kind][1]);
+    const line = say("place:"+memory.id, words,"soft",memory.position,memory.kind==="met");
     if (line) return line;
   }
   const homeRange = o.home && distance(o.player,o.home);
@@ -248,7 +274,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
       pick("I'd know our little porch anywhere.","Home! Race you to the door?"),"joy",o.home);
     if (line) return line;
   }
-  if (o.home && distance(o.player,o.home)<6) {
+  if (o.home && homeRange !== undefined && homeRange < 6) {
     const line = say("home","We're home. Let's stay a moment.", "soft", o.home, true);
     if (line) return line;
   }
@@ -264,6 +290,13 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
       o.weather==="rain" && friend?.curious ? "The raindrops are racing. See them?" :
       o.weather==="snow" && o.element==="Ember" ? "Stay near me. I can keep us warm." : words[o.weather];
     const line = say(o.weather, feeling, o.weather==="storm"?"alert":"soft");
+    if (line) return line;
+  }
+  if (o.travel === "ground" && before && before.travel !== "ground" && o.weather === "dry" && comfortable) {
+    const words = before.travel === "swim"
+      ? o.element === "Ember" ? "Whew. Let me dry off beside you." : pick("I can still feel the waves.", "Stand back. I need a good shake!")
+      : pick("I missed the sound of your steps.", "My feet still think we’re flying!");
+    const line = say("land:" + before.travel, words, o.quiet ? "soft" : "joy");
     if (line) return line;
   }
   if (o.travel !== "ground" && before?.travel !== o.travel)
@@ -282,7 +315,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   }
   let best: WildsDiscoverySiteProjection | undefined;
   let range = 32;
-  if (!o.tracking) for (const site of typeof o.trails === "function" ? o.trails(o.player) : o.trails) {
+  if (!o.tracking && comfortable) for (const site of typeof o.trails === "function" ? o.trails(o.player) : o.trails) {
     const d = distance(o.player,site.entrance);
     if (d < 5 || d >= range || o.visited.has(site.key) || state.spoken.has("trail:"+site.key)) continue;
     if (!projectWildsDiscoveryAccess(site,o.capabilities).ready) continue;

@@ -27,6 +27,7 @@ import { createWildsSleepingRigPlacement } from '../src/features/play/wilds-slee
 import * as aerial from '../src/features/play/wilds-aerial-traversal';
 import * as vertical from '../src/features/play/wilds-vertical-traversal';
 import * as ground from '../src/features/play/wilds-grounded-movement';
+import { arenaFloorY } from '../src/features/play/wilds-arena-floor';
 import * as sites from '../src/features/play/wilds-site-runtime';
 import * as weather from '../src/features/play/wilds-kai-wind';
 
@@ -127,7 +128,7 @@ function aerialPlayer() {
     onEnergyChange() {}, onModeChange() {}, onLandingRequired() {}, onVerticalReadoutChange() {}
   };
   const actor = mountFrameComponent('src/features/play/WildsWorldCanvas.tsx', ['AerialPlayerFrame'], {
-    ...aerial, ...vertical, ...ground, ...sites, ...weather, ...exposure, ...body
+    ...aerial, ...vertical, ...ground, ...sites, ...weather, ...exposure, ...body, arenaFloorY
   });
   const group = new THREE.Group();
   const render = () => { const tree = actor.render(props); tree.props.ref.current = group; actor.flushEffects(); };

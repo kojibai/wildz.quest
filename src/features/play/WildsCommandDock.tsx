@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, type ReactNode } from "react";
+import { presentSheetDrag } from "./wilds-sheet-drag";
 import { createPortal } from "react-dom";
 import { Icons } from "@/components/icons";
 import type { WorldOverlayOwner } from "./world-overlay-state";
@@ -61,7 +62,6 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
   onRequestHandled?: () => void;
 }) {
   const brandId = useId();
-  const [dragY, setDragY] = useState(0);
   const toolsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const sheetRef = useRef<HTMLElement | null>(null);
   const originTriggerRef = useRef<HTMLElement | null>(null);
@@ -69,7 +69,7 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
   const toolsGestureRef = useRef<Readonly<{ pointerId: number; x: number; y: number; committed: boolean }> | null>(null);
   const commandGestureRef = useRef<Readonly<{ key: WildsCommandKey; pointerId: number; x: number; y: number; committed: boolean }> | null>(null);
   const suppressToolsClickRef = useRef(false);
-  const dragStartRef = useRef<number | null>(null);
+  const dragStartRef = useRef<{ id: number; y: number } | null>(null);
   const dragDistanceRef = useRef(0);
   const priorDismissSignal = useRef(dismissSignal);
   const priorActiveKey = useRef<WildsCommandKey | null>(panelKey);
@@ -154,16 +154,17 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
     onPanelKeyChange(null);
     dragStartRef.current = null;
     dragDistanceRef.current = 0;
-    setDragY(0);
+    presentSheetDrag(sheetRef.current, 0);
   }, [onPanelKeyChange]);
 
   const resetDrag = () => {
     dragStartRef.current = null;
     dragDistanceRef.current = 0;
-    setDragY(0);
+    presentSheetDrag(sheetRef.current, 0);
   };
 
   const releaseDrag = (target: HTMLButtonElement, pointerId: number) => {
+    if (dragStartRef.current?.id !== pointerId) return;
     const shouldClose = dragDistanceRef.current > 72;
     resetDrag();
     if (target.hasPointerCapture?.(pointerId)) target.releasePointerCapture(pointerId);
@@ -340,28 +341,28 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
           <section
             aria-labelledby={`wilds-command-title-${activeItem.key}`}
             aria-modal="true"
-            className={`wilds-command-sheet wilds-command-sheet-${activeItem.key}${dragY > 0 ? " is-dragging" : ""}`}
+            className={`wilds-command-sheet wilds-command-sheet-${activeItem.key}`}
             id={`wilds-command-sheet-${activeItem.key}`}
             role="dialog"
             ref={sheetRef}
-            style={{ "--wilds-sheet-drag": `${dragY}px` } as CSSProperties}
           >
             <div className="wilds-command-sheet-chrome">
               <button
                 aria-label={`Drag down to close ${activeItem.label}`}
                 className="wilds-command-handle"
-                onLostPointerCapture={resetDrag}
-                onPointerCancel={resetDrag}
+                onLostPointerCapture={event => { if (event.pointerId === dragStartRef.current?.id) resetDrag(); }}
+                onPointerCancel={event => { if (event.pointerId === dragStartRef.current?.id) resetDrag(); }}
                 onPointerDown={(event) => {
-                  dragStartRef.current = event.clientY;
+                  if (dragStartRef.current || event.button !== 0) return;
+                  dragStartRef.current = { id: event.pointerId, y: event.clientY };
                   dragDistanceRef.current = 0;
                   event.currentTarget.setPointerCapture(event.pointerId);
                 }}
                 onPointerMove={(event) => {
-                  if (dragStartRef.current === null) return;
-                  const distance = Math.max(0, event.clientY - dragStartRef.current);
+                  if (dragStartRef.current?.id !== event.pointerId) return;
+                  const distance = Math.max(0, event.clientY - dragStartRef.current.y);
                   dragDistanceRef.current = distance;
-                  setDragY(distance);
+                  presentSheetDrag(sheetRef.current, distance);
                 }}
                 onPointerUp={(event) => releaseDrag(event.currentTarget, event.pointerId)}
                 type="button"

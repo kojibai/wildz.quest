@@ -49,3 +49,15 @@ const view = {seed:404,firstName:"",quiet:false,fatigue:0,injuries:0,stage:1,pla
   visited:new Set(),capabilities:[],shared:[],returning:false};
 let t = 0;
 measure("stationary field observation", () => noticeField(memory,view,t+=300), line => assert.equal(line,null));
+
+// Compare the old full sort to the same first-nearest query with ties.
+const {closestWorldSite} = await load("wilds-living-world-status");
+if (closestWorldSite) {
+  const events = Array.from({length:10000},(_,i) => ({position:{x:(i*37)%809,z:(i*17)%503}}));
+  const previous = () => events.map(site=>({site,distance:Math.hypot(site.position.x-50,site.position.z-150)}))
+    .sort((a,b)=>a.distance-b.distance)[0];
+  const winner=previous();
+  const verify = value => {assert.equal(value.site,winner.site);assert.equal(value.distance,winner.distance);};
+  measure("10k HUD nearest via full sort", previous,verify,12,5);
+  measure("10k HUD nearest via scan", ()=>closestWorldSite(events,50,150),verify,12,5);
+}

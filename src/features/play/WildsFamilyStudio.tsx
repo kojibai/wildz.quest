@@ -5,6 +5,9 @@ import type {FusionInheritance} from "./card-fusion";
 import {fusionPlan, recoveryTime, REST_BEANS, SPARK_BEANS, type FusionReview} from "./fusion-plan";
 import {isPlayableAsset, type PlayState} from "./game-state";
 import {trailCard} from "./trail-roster";
+import {companionQuery, companionSearch} from "./companion-collection";
+import {isLivingCardAsset} from "./living-card-types";
+import {currentCreatureHistoryProjection} from "./living-card-proof";
 import {WildsCreatureThumbnail} from "./WildsCreatureThumbnail";
 import {WildsPageJump} from "./WildsPageJump";
 import styles from "./WildsInventory.module.css";
@@ -15,6 +18,7 @@ type Pair = {parentAId:string; parentBId:string; inheritance:FusionInheritance; 
 export function WildsFamilyStudio({state,first,now,chooseFirst,create}:{
   state:PlayState; first:Card; now:number; chooseFirst:(id:string)=>void; create:(pair:Pair)=>void;
 }) {
+  const [showFirst,setShowFirst]=useState(false);
   const [partner,setPartner]=useState("");
   const [inheritance,setInheritance]=useState<FusionInheritance>("balanced");
   const [confirmed,setConfirmed]=useState("");
@@ -45,16 +49,18 @@ export function WildsFamilyStudio({state,first,now,chooseFirst,create}:{
     </div>
     <div className={styles.pair}>
       {[first,second].map((card,i)=>{
+        const growth=card && isLivingCardAsset(card) ? currentCreatureHistoryProjection(card) : null;
         const rest=card && Date.parse(state.fusionCooldowns[card.id] ?? "");
         return <div key={i}>
           {card ? <WildsCreatureThumbnail asset={card} className={styles.portrait}/> : <b aria-hidden="true">+</b>}
           <strong>{card?.manifest.name ?? "Choose a partner"}</strong>
+          {growth && <small>Lv. {growth.level} · Bond {growth.bond}</small>}
           <small>{card ? rest && rest>now ? "Resting · "+recoveryTime(rest,now) : `Stage ${card.manifest.stage} · ${card.manifest.rarity}` : "Parent B"}</small>
         </div>;
       })}
     </div>
-    <details><summary>Change first parent</summary>
-      <FusionPicker cards={inventory} chosen={first} exclude={second?.id} choose={id=>{if(id)chooseFirst(id);}} first/>
+    <details onToggle={event=>{if(event.currentTarget.open)setShowFirst(true);}}><summary>Change first parent</summary>
+      {showFirst && <FusionPicker cards={inventory} chosen={first} exclude={second?.id} choose={id=>{if(id)chooseFirst(id);}} first/>}
     </details>
     <FusionPicker cards={inventory} chosen={second} exclude={first.id} choose={setPartner}/>
     {issue ? <p role="status">{issue}</p> : plan && second && <>
@@ -68,7 +74,7 @@ export function WildsFamilyStudio({state,first,now,chooseFirst,create}:{
       <p>{inheritance==="balanced" ? "The child takes one family line" : `The child follows ${(inheritance==="parent_a"?first:second).manifest.name}’s family`} and blends both parents’ colors and markings.</p>
       <div className={styles.review}>
         <strong>{reviewing ? "Confirm birth" : "Birth cost"} · {cost}</strong>
-        {plan.spark>0 && <p>{until ? `Spark · ${SPARK_BEANS} beans. ` : ""}Finish your expedition for a free Spark.</p>}
+        {plan.spark>0 && <p>Spark · {SPARK_BEANS} beans. Finish your expedition for a free Spark.</p>}
         {until>0 && <p>Early return · {REST_BEANS} per resting parent. Free in {recoveryTime(until,now)}.</p>}
         <p>Both parents stay with you and rest for 24 hours.</p>
         {plan.missing>0 ? <p role="status">Earn {plan.missing} more beans or complete the free requirements above. <small>Card preview · ${(plan.shortfallCents/100).toFixed(2)} shortfall · Checkout unavailable</small></p> :
@@ -91,17 +97,18 @@ function FusionPicker({cards, exclude, chosen, choose, first=false}: {
 }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
+  const search = useMemo(() => companionSearch(cards), [cards]);
   const candidates = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return cards.filter(({id, manifest}) => id !== exclude && (!needle ||
-      manifest.name.toLowerCase().includes(needle) || manifest.species.toLowerCase().includes(needle)
-      || manifest.variant.traits.visualFingerprint.toLowerCase().includes(needle)));
-  }, [cards, exclude, query]);
+    const tokens = companionQuery(query);
+    if (!tokens.length && !exclude) return cards;
+    return cards.filter((card,i) => card.id !== exclude && (!tokens.length || search.matches(i,tokens)));
+  }, [cards, exclude, query, search]);
   const size = 32, pages = Math.ceil(candidates.length / size), index = Math.max(0, Math.min(page, pages - 1));
   const visible = candidates.slice(index * size, (index+1) * size);
   return <div className={styles.fusionPicker}>
-    <label>{first?"Parent A":"Parent B"}{cards.length > size && <input type="search" value={query} aria-label={first?"Find first parent":"Find a fusion parent"} placeholder="Name, species or fingerprint"
+    <label>{first?"Parent A":"Parent B"}{cards.length > size && <input type="search" value={query} aria-label={first?"Find first parent":"Find a fusion parent"} placeholder="Name, species, level or stage"
       onChange={e => {setQuery(e.target.value); setPage(0); choose("");}} />}</label>
+    {query.trim() && <small role="status">{candidates.length} {candidates.length===1?"match":"matches"}</small>}
     <select aria-label={first?"First fusion parent":"Second fusion parent"} value={chosen?.id ?? ""} onChange={e => choose(e.target.value)}>
       <option value="">{candidates.length ? "Choose a different card…" : "No matches"}</option>
       {(chosen && !visible.includes(chosen) ? [chosen, ...visible] : visible).map(card => <option key={card.id} value={card.id}>

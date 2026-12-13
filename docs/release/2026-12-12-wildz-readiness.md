@@ -1,18 +1,18 @@
 # Wildz official release readiness · December 12, 2026
 
-**Release remains open.** These checks cover local work based on `5a0ddfa3`. The latest observed production deployment still serves that earlier commit. The working tree has no release tag, CI run or deployment. The previous public tag is `v11.0.0`. Do not label the current preview as the next official version.
+**Release remains open.** The first local pass was based on `5a0ddfa3`. The [gameplay follow-up](../performance/2026-12-12-gameplay-pass.md) builds on `e589f173`. No CI result, deployment or public tag has been verified for this follow-up. The previous public tag is `v11.0.0`.
 
 ## Nine goals
 
 | Area | Evidence in this pass | Remaining work |
 | --- | --- | --- |
-| Performance | [Roster, trail, frame and restore measurements](../performance/2026-12-12-trail-attention.md) | Resolve long frames and measure input and speech on real devices. Profile the 2.05 MB reported first-load JS for the game and Market. |
+| Performance | [Earlier measurements](../performance/2026-12-12-trail-attention.md) and [repeat restore and HUD lookup](../performance/2026-12-12-gameplay-pass.md) | Resolve long frames and measure input and speech on real devices. Profile the 2.05 MB reported first-load JS for the game and Market. |
 | Creature intelligence | A follower recalled a real carried encounter, preferred rest while injured and looked back during idle moments. | Test more personalities, long sessions, rapid switching, spoken timing and lip movement. |
-| Progression and families | New level and Ascension reactions and exact Crew filters. Existing growth and family tests ran. | Play through training, healing, breeding, inheritance and evolution on a restored account. Check card, gameplay and export together. |
-| Living world | Verified movement and reactions to animals, shelter and tracked routes. | Resolve camera obstruction near the starting structure. Review cliff descent, water, fire, weather and different lighting on devices. |
-| Large collections | 25,000-row party benchmark, 50,000-row idle queue and 501 sealed cards reopened offline. | Test tens of thousands of distinct, historically deep cards together with saved structures on limited-memory devices. |
+| Progression and families | Checked two parents, a child, training and replay across two offline reopens in the 150-card simulator. | Play through training, healing, breeding, inheritance and evolution on a restored account. Check card, gameplay and export together. |
+| Living world | Verified movement and reactions to animals, shelter and tracked routes. The camera cleared the foreground posts at X 6, Z -8 in the landscape replay. | Review additional angles, cliff descent, water, fire, weather and different lighting on devices. |
+| Large collections | 25,000-row party benchmark, 50,000-row idle queue and 10,001 sealed cards reopened offline in memory. | Test tens of thousands of distinct, historically deep cards together with saved structures on limited-memory devices. |
 | Economy | Pending offers stop at the first matching current row. Read-only OIDC check below. | Qualify two test accounts, deposit and webhook credit, exact approvals, payment, proceeds, delivery, custody and recovery. Wardrobe sales, breeding shortfalls and house buying require their outstanding settlement work. |
-| Cooperative play | Reconnect triggered an immediate Atlas request and the companion retried a nearby meetup greeting. | Test two live accounts, inbox, disconnects, rejoining and shared progress. Verify what Connected indicates with APIs unavailable. |
+| Cooperative play | The local browser reported World reconnecting with remote traffic blocked. Reconnecting uses the heartbeat room snapshot. | Test two live accounts, inbox, disconnects, rejoining and shared progress. |
 | Mobile | Chromium layouts, Crew search, rotation, movement and reload. | Physical iOS Safari and installed PWA, Android, audio unlock, low power, thermal load, touch cancel and safe areas. |
 | Release | Local tests, production build and loopback preview. | Qualify an enrolled test device, run the release check on the final commit, verify the live environment, review visual evidence, complete CI and verify the staged candidate. |
 
@@ -28,7 +28,11 @@ The previous @wildz MCP credential expired on October 11. After replacement, a f
 
 For the local SDK scope check, use the @wildz client ending in `Cz-d` and a separate delegated access token. Select only `openid` and leave refresh disabled for this one check. Selecting either `mcp:device` or `mcp:execute` on the token targets the device endpoint. Leave the client's allowed scopes unchanged. The SDK scope check requires the client ID as audience. Separate operations still require their own permissions. The ordinary MCP bearer path reads `RECEIZ_ACCESS_TOKEN` at startup. The separate device relay refresh path does not establish automatic renewal for that bearer. No change to Vercel's `RECEIZ_CONNECT_ACCESS_TOKEN` follows from the MCP result. Its validity remains unverified.
 
-## Local preview and release process
+## Follow-up on the local production build
+
+The local release check passed with 4,997 tests passing and one skipped offline sealing test. Live API, checkout and webhook checks still require a configured environment. The first follow-up browser run moved from X 6, Z -8 to X 0, Z -16 using W while Crew retained focus. The same run reopened at X -33, Z -55 with API and external traffic blocked. A shorter viewport exposed a separate overlap between actions and map controls. See the gameplay follow-up for the subsequent layout check.
+
+## Earlier local preview and release process
 
 - Used Node 24, pnpm, the project TypeScript checks, Node test suite, ESLint, secret scan, Receiz architecture lock, SDK integration check, conformance, local doctor and `pnpm build`. Build warnings include circular worker chunks and dynamic dependency resolution. ESLint reported six unused directive warnings in temporary compiled test copies. Changed-file lint was clean.
 - Ran `pnpm start -H 127.0.0.1 -p 3217`. The test fixture returned 404 in production. The real root rendered at 390 × 844, 844 × 390, 1280 × 720 and 1440 × 900 with no horizontal overflow. External and API traffic was blocked, service workers disabled. The 125-second run used the directional pad, opened Crew, searched for stage 1, rotated and reloaded at the same coordinates. No uncaught page errors or failed local assets occurred in that run. The W key alone did not show a position change in the resize samples. Verify keyboard focus independently.

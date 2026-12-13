@@ -1585,7 +1585,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   }
 
   if (input.type === "record-steward-work") {
-    const asset = state.inventory.find((candidate) => candidate.id === input.assetId);
+    const asset = trailCard(state.inventory, input.assetId);
     if (!asset || !isPlayableAsset(state, asset.id)) return state;
     const prior = state.adventureConditions[asset.id] ?? emptyAdventureCondition(asset.id);
     const condition = applyWildsCompanionWork(prior);
@@ -1607,7 +1607,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   }
 
   if (input.type === "record-creature-observation") {
-    const asset = state.inventory.find((candidate) => candidate.id === input.turn.assetId);
+    const asset = trailCard(state.inventory, input.turn.assetId);
     if (!asset || !isPlayableAsset(state, asset.id)) return state;
     try {
       const living = isLivingCardAsset(asset)
@@ -1642,7 +1642,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   }
 
   if (input.type === "care-for-creature") {
-    const asset = state.inventory.find((candidate) => candidate.id === input.assetId);
+    const asset = trailCard(state.inventory, input.assetId);
     if (!asset || !isPlayableAsset(state, asset.id)) return state;
     const requiredBeans = input.action === "feed" ? 3 : input.action === "treat" ? 8 : 0;
     if (!isWildsTrailResourceBalance(state.beans)) return { ...state, lastEvent: "Your trail bean balance could not be read. Reload your saved expedition before spending supplies." };
@@ -1675,7 +1675,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   }
 
   if (input.type === "settle-creature-care") {
-    const asset = state.inventory.find((candidate) => candidate.id === input.assetId);
+    const asset = trailCard(state.inventory, input.assetId);
     if (!asset || !isPlayableAsset(state, asset.id)) return state;
     const result = settleCreatureCare({ asset, ownerReceizId: input.ownerReceizId, at: input.at });
     if (!result.ok) return state;
@@ -1693,7 +1693,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   if (input.type === "activate-creature-continuity"
     || input.type === "pause-creature-continuity"
     || input.type === "settle-creature-continuity") {
-    const asset = state.inventory.find((candidate) => candidate.id === input.assetId);
+    const asset = trailCard(state.inventory, input.assetId);
     if (!asset || !isPlayableAsset(state, asset.id)) return state;
     const command = input.type === "activate-creature-continuity"
       ? livingSubjectContinuityV120.activate
@@ -1727,7 +1727,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   }
 
   if (input.type === "use-field-ability") {
-    const asset = state.inventory.find((candidate) => candidate.id === input.assetId);
+    const asset = trailCard(state.inventory, input.assetId);
     if (!asset || !isPlayableAsset(state, asset.id) || !Number.isInteger(input.abilityIndex) || !Number.isFinite(Date.parse(input.usedAt))) return state;
     const form = creatureForm(asset.manifest.formId);
     const ability = form?.abilities[input.abilityIndex];
@@ -1873,7 +1873,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   if (input.type === "assign-support") {
     const current = [...state.supportAssetIds] as [string | null, string | null];
     if (input.assetId !== null) {
-      const asset = state.inventory.find((candidate) => candidate.id === input.assetId);
+      const asset = trailCard(state.inventory, input.assetId);
       const otherSlot = input.slot === 0 ? 1 : 0;
       if (!asset || !isPlayableCardAsset(asset,state.adventureConditions) || asset.id === state.selectedAssetId || current[otherSlot] === asset.id) {
         return { ...state, lastEvent: "That companion cannot occupy this support slot." };
@@ -1927,14 +1927,14 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   if (input.type === "finish-lineage-reveal") return state.lineageReveal ? { ...state, lineageReveal: null } : state;
 
   if (input.type === "record-growth") {
-    const asset = state.inventory.find((candidate) => candidate.id === input.assetId);
+    const asset = trailCard(state.inventory, input.assetId);
     return asset && isPlayableAsset(state, asset.id)
       ? applyRecordedGrowth(state, asset, { ...input.event, kaiUPulse: input.kaiUPulse ?? input.event.kaiUPulse })
       : state;
   }
 
   if (input.type === "ascend-card") {
-    const asset = state.inventory.find((candidate) => candidate.id === input.assetId);
+    const asset = trailCard(state.inventory, input.assetId);
     if (!asset || !isPlayableAsset(state, asset.id) || !isLivingCardAsset(asset) || asset.manifest.stage !== 3) return state;
     const progress = growthForAsset(state, asset);
     const readiness = growthReadiness(asset, { progress, catalystIds: state.ascensionCatalysts }, input.at);
@@ -2066,8 +2066,8 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   }
 
   if (input.type === "fuse-cards") {
-    const parentA = state.inventory.find((asset) => asset.id === input.parentAId);
-    const parentB = state.inventory.find((asset) => asset.id === input.parentBId);
+    const parentA = trailCard(state.inventory, input.parentAId);
+    const parentB = trailCard(state.inventory, input.parentBId);
     if (!parentA || !parentB || !isPlayableAsset(state, parentA.id) || !isPlayableAsset(state, parentB.id)) return state;
     const plan = fusionPlan(state, parentA, parentB, Date.parse(input.fusedAt));
     const review = input.review;
@@ -2168,7 +2168,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const last = battle.transcript.at(-1)?.detail ?? "Battle turn resolved.";
     let resolved: PlayState = { ...state, battle, encounter: { ...state.encounter, phase }, lastEvent: battle.phase === "captured" ? "Capture locked. Sealing the portable card now." : last };
     if (battle.phase === "captured" || battle.phase === "fled" || battle.phase === "defeated") {
-      const combatAsset = state.inventory.find((candidate) => candidate.id === battle.player.id);
+      const combatAsset = trailCard(state.inventory, battle.player.id);
       if (combatAsset) {
         const settledCard = settleWildBattleCard(combatAsset, battle, input.at ?? state.encounter.searchedAt, input.kaiUPulse);
         resolved = {
@@ -2186,7 +2186,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       }
     }
     if (battle.phase === "captured") return resolved;
-    const asset = state.inventory.find((candidate) => candidate.id === battle.player.id);
+    const asset = trailCard(state.inventory, battle.player.id);
     if (!asset) return resolved;
     const wild = state.encounter.formId ? creatureForm(state.encounter.formId) : null;
     const occurredAt = input.at ?? state.encounter.searchedAt;
@@ -2374,7 +2374,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
 
   if (input.type === "mark-synced" || input.type === "mark-listed") {
     if (!Number.isFinite(Date.parse(input.synchronizedAt))) return state;
-    const target = state.inventory.find((asset) => asset.id === input.assetId);
+    const target = trailCard(state.inventory, input.assetId);
     if (!target || !isPlayableAsset(state, target.id) || target.status === "suspended" || target.status === "revoked") return state;
     const nextStatus = input.type === "mark-listed" ? "listed" : "verified";
     return {
@@ -2390,7 +2390,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   }
 
   if (input.type === "evolve") {
-    const previous = state.inventory.find((asset) => asset.id === input.assetId);
+    const previous = trailCard(state.inventory, input.assetId);
     if (!previous || !isPlayableAsset(state, previous.id) || previous.manifest.stage >= 3) return state;
     const next = creatureForm(`${previous.manifest.familyId}-${previous.manifest.stage + 1}`);
     const progress = exactCompanionProgress(state, previous);
@@ -2436,7 +2436,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   }
 
   if (input.type === "select-asset") {
-    const asset = state.inventory.find((candidate) => candidate.id === input.assetId);
+    const asset = trailCard(state.inventory, input.assetId);
     if (!asset || !isPlayableAsset(state, asset.id)) return state;
     return {
       ...state,

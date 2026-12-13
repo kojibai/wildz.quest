@@ -202,7 +202,7 @@ export function useWildsMultiplayer(input: {
       // The global atlas owns passive world discovery. Keep room detail only
       // while its UI is open or an incoming interaction needs attention, so a
       // routine self-heartbeat cannot rerender the game every 2.5 seconds.
-      if (current.surfaceOpen || requiresAttention) {
+      if (latest.current.surfaceOpen || requiresAttention) {
         startTransition(() => {
           setSnapshot((prior) => prior?.revision === result.snapshot.revision ? prior : result.snapshot);
         });
@@ -250,7 +250,7 @@ export function useWildsMultiplayer(input: {
     try {
       const result = await jsonRequest<{ snapshot: WildsMultiplayerSnapshot }>(`/api/wilds/multiplayer/snapshot?room=${encodeURIComponent(roomKey)}`);
       setSnapshot((current) => current?.revision === result.snapshot.revision ? current : result.snapshot);
-      if (mode === "reconnecting") setMode("connecting");
+      setMode(current => current === "reconnecting" ? "connecting" : current);
       setError("");
       retryAfter.current = 0;
     } catch (cause) {
@@ -260,18 +260,19 @@ export function useWildsMultiplayer(input: {
       setMode("reconnecting");
       setError(wildsNetworkFailureMessage(cause, "multiplayer", !offline));
     }
-  }, [guestId, input.enabled, mode, roomKey]);
+  }, [guestId, input.enabled, roomKey]);
 
   useEffect(() => {
     const resume = () => {
       if (!latest.current.enabled || document.visibilityState !== "visible") return;
       retryAfter.current = 0;
+      // The heartbeat already includes the exact room snapshot. Consume it
+      // when the roster is open, without sending a second snapshot request.
       void heartbeat();
-      void refresh();
     };
     window.addEventListener("online", resume);
     return () => window.removeEventListener("online", resume);
-  }, [heartbeat, refresh]);
+  }, [heartbeat]);
 
   const refreshGlobalPresence = useCallback(async (signal: AbortSignal) => {
     if (!latest.current.enabled || document.visibilityState !== "visible" || !guestId) return;

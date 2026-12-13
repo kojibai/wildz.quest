@@ -136,3 +136,24 @@ test("an upload copy must still match its actual bytes on every head comparison"
   assert.equal(await matchesWildzInventoryMemoryHead(head, copy), false);
   assert.equal(await matchesWildzInventoryMemoryHead(head, record.playState.inventory), true);
 });
+
+test("cooperative restore pins all plain descendants and rejects accessors before hashing", async () => {
+  const {database} = await fixture();
+  const {pinPlainProofData} = await import("../src/features/play/immutable-proof-data");
+  const {isAdmittedWildsCard} = await import("../src/features/play/admitted-inventory");
+  const source = await loadWildzRestoredOwnerState({database,session});
+  const cards = structuredClone(source!.playState.inventory);
+  let reads = 0;
+  const name = cards[0]!.manifest.name;
+  Object.defineProperty(cards[0]!.manifest,"name",{enumerable:true,get() { reads++; return name; }});
+  assert.equal(await restoreWildzInventoryMemory(database,session,cards),null);
+  assert.equal(reads,0);
+  assert.equal(isAdmittedWildsCard(cards[0]!),false);
+  const value = {words:[{nested:"still here"}]};
+  assert.equal(pinPlainProofData(value),true);
+  assert.ok(Object.isFrozen(value.words[0]) && Object.isFrozen(value.words) && Object.isFrozen(value));
+  assert.equal(pinPlainProofData(new Map()),false);
+  const cycle: {child?:unknown} = {};
+  cycle.child = cycle;
+  assert.equal(pinPlainProofData(cycle),false);
+});

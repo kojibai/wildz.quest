@@ -1,5 +1,5 @@
 import { admitLocallySealedWildsInventory, isAdmittedWildsCard } from "../play/admitted-inventory";
-import { isDeeplyFrozenPlainProofData } from "../play/immutable-proof-data";
+import { pinPlainProofData, isDeeplyFrozenPlainProofData } from "../play/immutable-proof-data";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import type { PortableCardAsset } from "../play/portable-card";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
@@ -32,17 +32,11 @@ function isKey(value: unknown): value is CryptoKey {
     && algorithm.hash?.name === "SHA-256" && algorithm.length === 256
     && key.usages?.length === 2 && key.usages.includes("sign") && key.usages.includes("verify");
 }
-function freeze(value: unknown, seen = new WeakSet<object>()) {
-  if (!value || typeof value !== "object" || seen.has(value)) return;
-  seen.add(value);
-  for (const child of Object.values(value)) freeze(child, seen);
-  Object.freeze(value);
-}
 function digest(value: string) {
   return crypto.subtle.digest("SHA-256", bytes(value)).then(buffer =>
     Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, "0")).join(""));
 }
-async function inventoryDigest(inventory: readonly PortableCardAsset[]) {
+async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRestore = false) {
   // Storage clones retain JSON field order. Reordered or changed bytes simply
   // miss this local memory and return to canonical admission, never gain authority.
   const roots: string[] = [];
@@ -51,12 +45,11 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[]) {
   for (const card of inventory) {
     let pending = cardDigests.get(card);
     if (!pending) {
-      // The reader pins the whole snapshot before its first asynchronous hash.
-      // Check those same objects in slices. The ordinary admission path then
-      // recognizes their immutability without another recursive freeze.
-      // The custody reader can also supply a private structured clone of a
-      // verified upload. Hash its actual bytes every time without caching it.
-      const immutable = isDeeplyFrozenPlainProofData(card);
+      // A restore owns a fixed sequence of references. Pin each entire
+      // card immediately before reading its bytes, within this batch.
+      // Ordinary comparisons of mutable upload copies must stay uncached.
+      const immutable = pinForRestore ? pinPlainProofData(card) : isDeeplyFrozenPlainProofData(card);
+      if (pinForRestore && !immutable) throw Error("wildz_inventory_memory_not_plain");
       pending = digest(JSON.stringify(card));
       if (immutable) {
         cardDigests.set(card, pending);
@@ -118,9 +111,9 @@ export async function readWildzInventoryMemoryHead(database: WildzContinuityData
   } catch { return null; }
 }
 
-export async function matchesWildzInventoryMemoryHead(memory: Memory, inventory: readonly PortableCardAsset[]) {
+export async function matchesWildzInventoryMemoryHead(memory: Memory, inventory: readonly PortableCardAsset[], pinForRestore = false) {
   if (!authenticatedHeads.has(memory)) return false;
-  return await inventoryDigest(inventory) === memory.digest;
+  return await inventoryDigest(inventory, pinForRestore) === memory.digest;
 }
 
 /** Authenticate the small previously admitted head and match the actual bytes.
@@ -130,10 +123,10 @@ export async function restoreWildzInventoryMemory(database: WildzContinuityDatab
   try {
     const memory = await readWildzInventoryMemoryHead(database, owner);
     if (!memory) return null;
-    // Pin the exact bytes before asynchronous hashing; another turn cannot mutate a verified source.
-    const captured = [...inventory];
-    freeze(captured);
-    if (!await matchesWildzInventoryMemoryHead(memory, captured)) return null;
+    // Snapshot order before yielding. No card is admitted until every frozen
+    // card matches the authenticated head, including the final batch.
+    const captured = Object.freeze([...inventory]);
+    if (!await matchesWildzInventoryMemoryHead(memory, captured, true)) return null;
     // Brand the cards, not the source array: normal legacy migration, causal
     // convergence and discovered-family recovery must still run below.
     admitLocallySealedWildsInventory([...captured]);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createFieldAttention, createFieldTrails, explorerFirstName, noticeField, personalAddress, type FieldObservation } from "../src/features/play/wilds-field-reaction";
+import { createFieldSession, createFieldAttention, createFieldTrails, explorerFirstName, noticeField, personalAddress, type FieldObservation } from "../src/features/play/wilds-field-reaction";
 import { emptyAdventureCondition } from "../src/features/play/adventure/card-condition";
 import { trailCharacter, trailCheckIn } from "../src/features/play/companion-presence";
 import { companionQuery, companionSearch } from "../src/features/play/companion-collection";
@@ -236,5 +236,56 @@ test("shelter recalls a storm and a meetup delayed by speech still requires a ne
     const scene = stays ? near : observation;
     assert.equal(noticeField(memory,scene,18000)?.key,stays ? "rendezvous" : undefined);
     assert.equal(noticeField(memory,scene,70000),null);
+  }
+});
+
+test("a returning leader remembers the story but never reacts to another leader's experiences", () => {
+  const session = createFieldSession();
+  const first = createFieldAttention();
+  const leave = session("fern", first);
+  const view = {...observation, story:{key:"story:first",soft:"Hello!",bright:"Hello there!"}};
+  noticeField(first,view,0);
+  assert.equal(noticeField(first,view,1500)?.key, "story:first");
+  leave();
+  const second = createFieldAttention();
+  const finish = session("mist", second);
+  assert.equal(second.lastStory, "");
+  noticeField(second,{...view,injuries:1},2000);
+  finish();
+  const back = createFieldAttention();
+  session("fern", back);
+  assert.equal(back.previous,null);
+  assert.equal(back.lastStory,"story:first");
+  assert.equal(noticeField(back,view,42000),null);
+  assert.equal(noticeField(back,view,45000),null);
+  const separate = createFieldAttention();
+  createFieldSession()("fern",separate);
+  assert.equal(separate.lastStory, "");
+});
+
+test("a familiar place feels different as bond grows, and a tired companion avoids suggesting a detour", () => {
+  const card = initialPlayState.inventory[0]!;
+  const companion = {...trailCharacter(card,emptyAdventureCondition(card.id)),bond:80};
+  const state = createFieldAttention();
+  const shared = [{id:"hi",kind:"met" as const,label:"Hello",subjectId:"a",timestamp:1,position:{x:1,z:0}}];
+  const view = {...observation,companion,shared,quiet:true};
+  noticeField(state,view,0);
+  assert.match(noticeField(state,view,2000)!.text,/footsteps/);
+  const trail = {key:"ruin",family:"ruin",routes:[],entrance:{x:10,z:0,layer:"ground"}} as unknown as WildsDiscoverySiteProjection;
+  const stop = {...observation,companion:{...companion,tired:true},fatigue:75,trails:[trail]};
+  assert.equal(noticeField(state,stop,50000)?.key,"rest");
+  assert.equal(noticeField(state,stop,90000),null);
+  assert.equal(noticeField(state,{...observation,trails:[trail]},92000)?.key,"care");
+  assert.equal(noticeField(state,{...observation,trails:[trail]},140000)?.key,"trail:ruin");
+});
+
+test("a landing reaction requires observed travel, respects recovery and never repeats on land", () => {
+  for (const travel of ["air","swim"] as const) {
+    const state = createFieldAttention();
+    noticeField(state,{...observation,travel},0);
+    assert.equal(noticeField(state,observation,1600)?.key,"land:"+travel);
+    assert.equal(noticeField(state,observation,80000),null);
+    noticeField(state,{...observation,travel},90000);
+    assert.equal(noticeField(state,{...observation,injuries:1},130000)?.key,"hurt");
   }
 });

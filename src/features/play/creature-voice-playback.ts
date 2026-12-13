@@ -52,17 +52,31 @@ type SpeakingMoment = Readonly<{
 // at most 2.3 MB. No text or audio is persisted or shared across cards.
 export function createVoicePhraseCache() {
   const entries = new Map<string, RenderedVoice>();
+  const pending = new WeakMap<AbortSignal, Map<string, Promise<RenderedVoice>>>();
   return async (phrase: string, voice: ProofVoiceProfile, temperament: string | undefined,
     signal: AbortSignal, render: () => Promise<RenderedVoice>) => {
     const key = JSON.stringify([voice.signature, temperament, phrase]);
     const prior = entries.get(key);
     if (prior) return prior;
-    const output = await render();
-    if (!signal.aborted && output.samples.byteLength <= 384_000) {
-      if (entries.size >= 6) entries.delete(entries.keys().next().value!);
-      entries.set(key, output);
+    // Adjacent phrases can overlap in the two-slot inference queue. Only
+    // share an in-flight render within the same cancellable utterance.
+    const active = pending.get(signal) ?? new Map<string, Promise<RenderedVoice>>();
+    const running = active.get(key);
+    if (running) return running;
+    const work = render();
+    pending.set(signal, active);
+    active.set(key, work);
+    try {
+      const output = await work;
+      if (!signal.aborted && output.samples.byteLength <= 384_000) {
+        if (entries.size >= 6 && !entries.has(key)) entries.delete(entries.keys().next().value!);
+        entries.set(key, output);
+      }
+      return output;
+    } finally {
+      active.delete(key);
+      if (!active.size) pending.delete(signal);
     }
-    return output;
   };
 }
 

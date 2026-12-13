@@ -1,5 +1,6 @@
 "use client";
 
+import { createFieldSession } from "./wilds-field-reaction";
 import { trailCard } from "./trail-card-index";
 import { FlashlightLens } from "./WildsLantern";
 import { WildsBonfire } from "./WildsTrailFire";
@@ -142,6 +143,7 @@ import {
 import type { WildsTerrainObstacle } from "@/features/play/wilds-terrain-obstacles";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS } from "@/features/play/wilds-player-body";
 import { WILDS_TERRAIN_TILE_SIZE, wildsTerrainElevation } from "@/features/play/wilds-terrain-authority";
+import { arenaFloorY } from "./wilds-arena-floor";
 import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites";
 import { wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsMountainCameraPosition, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeEncounter, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
 import { createWildsFlightCameraControlState, writeWildsFlightCameraControlState } from "@/features/play/wilds-flight-camera";
@@ -333,6 +335,7 @@ export function WildsWorldCanvas({
   embodiedAudioSources?: WildsEmbodiedAudioRegistry;
   presentJoystickMovement?: MutableRefObject<(() => void) | null>;
 }) {
+  const session = useMemo(createFieldSession, [field?.owner]);
   const [startupPrepared, setStartupPrepared] = useState(false);
   const order = useRef(0);
   const expedited = useMemo(createImmediateMovementScene, []);
@@ -373,7 +376,7 @@ export function WildsWorldCanvas({
         }}
         shadows={{ type: THREE.PCFShadowMap }}
       >
-        <FieldContext.Provider value={field}>
+        <FieldContext.Provider value={field && { ...field, session }}>
         <WildsEmbodiedAudioContext.Provider value={embodiedAudioSources ?? null}>
         <WildsGraphicsLifecycle />
         {onFrameSample ? <WildsFrameReporter onFrameSample={onFrameSample} /> : null}
@@ -635,7 +638,8 @@ function WildsScene({
   }, [livingWorld, state.playerBedRest, state.playerBreaths?.mode, state.player, siteSpace, swimming]);
   const outdoorSurfaceAt = useCallback((x: number, z: number) => {
     const terrainY = wildsTerrainElevation(x, z);
-    return Math.max(terrainY, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, terrainY));
+    const ground = Math.max(terrainY, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, terrainY));
+    return arenaFloorY(siteSpace.spaceId, x, z, ground);
   }, [siteRuntime, siteSpace.spaceId]);
   const outdoor = siteSpace.spaceId === "wildz.space.outer.v1";
   const outdoorFloorY = useMemo(() => outdoor ? outdoorSurfaceAt(state.player.x, state.player.z) : siteSpace.position.y,
@@ -696,10 +700,9 @@ function WildsScene({
     const naturalGround = siteSpace.spaceId === "wildz.space.outer.v1" && Math.abs(activeFloorY - outdoorFloorY) < .05;
     return projectWildsGroundSleepPose((dx, dz) => {
       if (!naturalGround) return 0;
-      const natural = wildsTerrainElevation(x + dx, z + dz);
-      return wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x + dx, z + dz, natural) - activeFloorY;
+      return outdoorSurfaceAt(x + dx, z + dz) - activeFloorY;
     });
-  }, [activeFloorY, aerialStateRef, explorerIdentityKey, outdoorFloorY, siteRuntime, siteSpace.spaceId, sleepingBed,
+  }, [activeFloorY, aerialStateRef, explorerIdentityKey, outdoorFloorY, outdoorSurfaceAt, siteSpace.spaceId, sleepingBed,
     sleepingCreationBed, sleepingKai, state.player, state.playerBreaths?.mode, swimming]);
   useEffect(() => { setFirstPerson(false); }, [explorerIdentityKey, siteSpace.spaceId, playerSleeping, vistaHeading]);
   const boot = useMemo<WildsPresenceMotion["contact"]>(() => ({
@@ -944,6 +947,7 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
         mergeWildsAerialCollisionSample(collisionSample, creationCollision);
         siteCollision.floorY = creationCollision.floorY;
       }
+      siteCollision.floorY = arenaFloorY(query.spaceId, query.x, query.z, siteCollision.floorY);
       query.lastFootY = footY;
     }
 
@@ -1092,7 +1096,8 @@ function TrainerExplorer({ trainer, localPlayer, onSelect, siteRuntime, siteSpac
     const phase = clock.elapsedTime * (0.18 + trainer.seed % 5 * 0.015) + trainer.seed % 97;
     const worldX = trainer.position[0] + Math.sin(phase) * 0.7;
     const worldZ = trainer.position[2] + Math.cos(phase * 0.83) * 0.7;
-    const mountainElevation = wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, worldX, worldZ, Number.NaN);
+    const mountainElevation = arenaFloorY(siteSpace.spaceId, worldX, worldZ,
+      wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, worldX, worldZ, Number.NaN));
     writeWildsTerrainActorPosition(
       group.current.position,
       worldX,
@@ -1107,7 +1112,8 @@ function TrainerExplorer({ trainer, localPlayer, onSelect, siteRuntime, siteSpac
   }, -.3);
   const rosterName = creatureForm(trainer.rosterFormIds[0])?.name ?? trainer.affinity;
   const distance = Math.hypot(trainer.position[0] - localPlayer.x, trainer.position[2] - localPlayer.z);
-  const initialElevation = wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, trainer.position[0], trainer.position[2], Number.NaN);
+  const initialElevation = arenaFloorY(siteSpace.spaceId, trainer.position[0], trainer.position[2],
+    wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, trainer.position[0], trainer.position[2], Number.NaN));
   return <group
     name={`trainer-${trainer.id}`}
     onClick={(event) => { event.stopPropagation(); onSelect(trainer); }}
@@ -1322,10 +1328,13 @@ function useCrewFollower(input: {
       // collision routes remain in the roaming/work path below. No A* or catch-up
       // substeps run for an ordinary following companion.
       p.x = target.current.x; p.y = target.current.y; p.z = target.current.z;
-      const localY = current.locomotion && current.locomotion !== "ground" ? 0 : p.y - current.terrainElevation;
+      const grounded = !current.locomotion || current.locomotion === "ground";
+      const support = grounded ? arenaFloorY(current.siteSpace.spaceId, p.x, p.z, p.y) : p.y;
+      const localY = grounded ? support - current.terrainElevation : 0;
       group.current.position.x = current.offsetX + initiative.current.x;
       group.current.position.z = current.offsetZ + initiative.current.z;
-      group.current.position.y = follow.initialized
+      // Follow the deck on the first visible frame, including a tier change.
+      group.current.position.y = follow.initialized && support === p.y
         ? THREE.MathUtils.damp(group.current.position.y, localY, 6.5, Math.min(delta, .05)) : localY;
       follow.initialized = true;
       gait.current.speed = current.enabled && now < follow.movingUntil ? follow.speed : 0;
@@ -1395,7 +1404,11 @@ function useCrewFollower(input: {
     localPresentation.current.z = p.z - current.player.z;
     writeWildsCrewFollowPresentation(gait.current, localPresentation.current, distance, delta, regrouped || resetPresentation.current);
     resetPresentation.current = false;
-    group.current.position.set(gait.current.x, gait.current.y, gait.current.z);
+    // Sample the visible step rather than a distant path target. Never write
+    // the landmark's visual offset back to a retained travel position.
+    const foot = arenaFloorY(current.siteSpace.spaceId, current.player.x + gait.current.x,
+      current.player.z + gait.current.z, current.terrainElevation + gait.current.y);
+    group.current.position.set(gait.current.x, foot - current.terrainElevation, gait.current.z);
     const directionBlend = 1 - Math.exp(-10 * Math.min(delta, .1));
     const velocityX = delta > 0 ? dx / delta : 0, velocityZ = delta > 0 ? dz / delta : 0;
     facingMotion.current.x += (velocityX - facingMotion.current.x) * directionBlend;
@@ -1420,7 +1433,7 @@ function ActiveCompanion({ cover, asset, appearance, presenceMotion, hunt, battl
   const combatant = isBattleTelemetryPhase(state.encounter.phase) ? state.battle?.player : undefined;
   const fighterId = combatant?.id;
   const fighterAsset = useMemo(() => fighterId
-    ? inventory.find(candidate => candidate.id === fighterId) ?? asset
+    ? trailCard(inventory, fighterId) ?? asset
     : asset, [inventory, fighterId, asset]);
   const fighterAppearance = useMemo(() => fighterAsset && fighterAsset !== asset
     ? projectCardKaiAppearance(fighterAsset) : appearance, [fighterAsset, asset, appearance]);
@@ -1652,7 +1665,7 @@ function IndependentCrewActor({card,runtime,player,terrainElevation,spaceId}:{ca
     }
     gait.current.distance+=distance;gait.current.speed=speed;
     prior.current.x=p.x;prior.current.z=p.z;
-    actor.position.set(p.x-player.x,p.y-terrainElevation,p.z-player.z);
+    actor.position.set(p.x-player.x,arenaFloorY(spaceId,p.x,p.z,p.y)-terrainElevation,p.z-player.z);
   },-.5);
   return <group name={`independent-crew-${card.id}`} ref={group} scale={.62}>
     <WildsCreatureActor grounded gait={gait} locomotion="ground" accent={appearance.palette.accent} anatomy={appearance.anatomy} cadenceMs={appearance.cadenceMs} face={appearance.face} familyId={card.manifest.familyId} formId={card.manifest.formId} glow={appearance.palette.glow} identityToken={appearance.fingerprint} morphology={appearance.morphology} pose="curious" primary={appearance.palette.primary} secondary={appearance.palette.secondary}/>
@@ -1737,7 +1750,8 @@ function RemoteExplorer({
 }) {
   const group = useRef<THREE.Group>(null);
   const actorPosition = useMemo(() => {
-    const actorElevation = wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, player.x, player.z, Number.NaN);
+    const actorElevation = arenaFloorY(siteSpace.spaceId, player.x, player.z,
+      wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, player.x, player.z, Number.NaN));
     return projectWildsTerrainActorPosition(
       { x: player.x, z: player.z },
       { x: localPlayer.x, z: localPlayer.z },
@@ -2230,7 +2244,8 @@ function EncounterSequence({ battleActor, feedback, state, terrainElevation, sit
     placement.z
   ) : null;
   const encounterWorldY = placement?.layer === "ground"
-    ? wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, placement.x, placement.z, placement.worldY)
+    ? arenaFloorY(siteSpace.spaceId, placement.x, placement.z,
+      wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, placement.x, placement.z, placement.worldY))
     : placement?.worldY;
   const position: [number, number, number] = placement
     ? [placement.x - state.player.x, encounterWorldY! - terrainElevation, placement.z - state.player.z]
