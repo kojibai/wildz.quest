@@ -11,7 +11,7 @@ const MESSAGE = "44444444-4444-4444-8444-444444444444";
 const TRANSFER = "55555555-5555-4555-8555-555555555555";
 const SECRET = "connect-runtime-synthetic-fixture-secret-32-bytes";
 
-async function fixture(options: { studio?: true; wrongKey?: boolean; recipient?: string; amountPhiMicro?: string; amountUsdCents?: string } = {}) {
+async function fixture(options: { studio?: true; reviewWallet?: {balancePhiMicro:string; balanceUsd:string}; executionRate?: string; wrongKey?: boolean; recipient?: string; amountPhiMicro?: string; amountUsdCents?: string } = {}) {
   const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "fixture", username: "alice", displayName: "Fixture" }, passphrase: "fixture-only" });
   const artifact = serializeReceizIdentityArtifact(keyFile);
   const authority = { accessToken: "fixture-read", ownerReceizId: OWNER, actorId: "alice", profileHandle: "alice.receiz.id" };
@@ -46,7 +46,7 @@ async function fixture(options: { studio?: true; wrongKey?: boolean; recipient?:
       assert.equal(new Headers(init?.headers).get("cookie"), "receiz_session=fixture-upstream-cookie");
       return Response.json({ ok: true, conversation: { id: CONVERSATION }, messages: [...committed.values()], hasMore: endlessPages, nextCursor: endlessPages?new Date(Date.now()-(++pageIndex)*86_400_000).toISOString():null });
     }
-    if (path === "/api/connect/wallet/me" && options.studio) return Response.json({ok:true,wallet:{userId:OWNER,balancePhiMicro:"1356090",balanceUsd:"109.50",quote:{usdPerPhiMicrocents:"8071057834"}}});
+    if (path === "/api/connect/wallet/me" && options.studio) return Response.json({ok:true,wallet:{userId:OWNER,balancePhiMicro:"1356090",balanceUsd:"109.50",...options.reviewWallet,quote:{usdPerPhiMicrocents:"8071057834"}}});
     if (path === "/api/connect/wallet/me") return Response.json({ ok: true, wallet: { userId: OWNER, balancePhiMicro: "9007199254740993000000", balanceUsd:"90071992547409930000.00", quote: { usdPerPhiMicrocents: "1000000000000" } } });
     if (path === "/api/sdk/v1/identity/proof-authority/exchange") {
       const challenge = body.challenge;
@@ -68,7 +68,7 @@ async function fixture(options: { studio?: true; wrongKey?: boolean; recipient?:
         const amountPhiMicro = BigInt(body.amountPhi.replace(".", "")).toString();
         const walletTransfer = { kind: "chat_transfer", transferId: TRANSFER, senderUserId: OWNER, recipientUserId: PEER, amountPhiMicro, note: body.note };
         committed.set(body.clientNonce, { id: MESSAGE, conversationId: CONVERSATION, senderUserId: OWNER, walletTransfer, sealedOriginal: { primitive: "receiz.chat.message.original.v1", version: 1, messageId: MESSAGE, conversationId: CONVERSATION, senderUserId: OWNER, walletTransfer: { ...walletTransfer, transferId: null }, receiptDigest: "b".repeat(64), payloadDigest: "c".repeat(64), originDigest: "d".repeat(64) } });
-        const values = { ...walletTransfer, transferId: null, amountUsdCents: options.amountUsdCents ?? amountPhiMicro, usdPerPhiMicrocents: options.studio ? "8071057834" : options.amountUsdCents === "0" ? "100000000" : "1000000000000" };
+        const values = { ...walletTransfer, transferId: null, amountUsdCents: options.amountUsdCents ?? amountPhiMicro, usdPerPhiMicrocents: options.executionRate ?? (options.studio ? "8071057834" : options.amountUsdCents === "0" ? "100000000" : "1000000000000") };
         const receipt = { digest: "b".repeat(64), payloadDigest: "c".repeat(64), originDigest: "d".repeat(64) };
         originals.set(body.clientNonce, { ok: true, found: true,
           transfer: { id: TRANSFER, messageId: MESSAGE, conversationId: CONVERSATION, senderUserId: OWNER, recipientUserId: PEER, clientNonce: body.clientNonce, amountPhiMicro, amountUsdCents: values.amountUsdCents, usdPerPhiMicrocents: values.usdPerPhiMicrocents },
@@ -276,6 +276,49 @@ test("a five-piece $10.95 Studio transfer recovers at its original Φ0.135609 af
     assert.deepEqual(f.calls.slice(start).map(call=>[call.method,call.path]),[["GET","/api/connect/transfers"]]);
     assert.equal(f.debitCount(),1);
   }finally{
+    for(const [key,value] of Object.entries(prior)) if(value===undefined)delete process.env[key];else process.env[key]=value;
+  }
+});
+
+test("Studio recovers the exact Φ0.159455 approved at $12.95 when Connect records $12.97", async () => {
+  const prior = { RECEIZ_CLIENT_ID:process.env.RECEIZ_CLIENT_ID, RECEIZ_OAUTH_STATE_SECRET:process.env.RECEIZ_OAUTH_STATE_SECRET };
+  try {
+    process.env.RECEIZ_CLIENT_ID=WILDZ_RECEIZ_APPLICATION_ID;
+    process.env.RECEIZ_OAUTH_STATE_SECRET=SECRET;
+    const {assertStudioTransfer,readStudioSettlement}=await import(modulePath);
+    const f=await fixture({studio:true,recipient:"wildz",amountPhiMicro:"159455",amountUsdCents:"1297",
+      reviewWallet:{balancePhiMicro:"1594550",balanceUsd:"129.50"},executionRate:"8135055241"});
+    const staged=await f.create().preview(f.authority,{...f.command,recipientUsername:"wildz"});
+    const terms={ownerReceizId:OWNER,keyId:f.session.keyId,profileHandle:f.session.profileHandle,
+      operationNonce:f.command.operationNonce,amountPhiMicro:"159455",cents:1295};
+    const attempt=assertStudioTransfer(staged.attempt,terms);
+    assert.throws(()=>assertStudioTransfer(staged.attempt,{...terms,cents:1297}));
+    f.loseReply();
+    await f.create().execute(f.authority,{attempt:staged.attempt,consent:await f.consent(staged.attempt)});
+    f.hideChat();
+    f.setKai(staged.expiresAtKai+1000);
+    const start=f.calls.length;
+    const rail=f.createAdapter("fixture-read");
+    const expected={transferId:TRANSFER,receiptDigest:"b".repeat(64),amountPhiMicro:"159455"};
+    assert.deepEqual(await readStudioSettlement(rail,attempt),expected);
+    assert.deepEqual(f.calls.slice(start).map(call=>[call.method,call.path]),[["GET","/api/connect/transfers"]]);
+    const {source,transfer}=f.originals.get(attempt.clientNonce);
+    const {message}=source;
+    const amounts=[transfer,source.transfer.metadata,message.wallet_transfer,message.sealed_original.walletTransfer];
+    // Even a consistent set of copies must reconcile with the actual execution rate.
+    for(const row of amounts)row.amountUsdCents="1295";
+    source.transfer.amount_usd_cents="1295";
+    await assert.rejects(readStudioSettlement(rail,attempt),/studio_settlement_amount_changed/);
+    // An execution below the reviewed display price is also a valid exact Phi transfer.
+    for(const row of amounts){row.amountUsdCents="1293";row.usdPerPhiMicrocents="8108883409";}
+    source.transfer.amount_usd_cents="1293";
+    source.transfer.usd_per_phi_microcents="8108883409";
+    assert.deepEqual(await readStudioSettlement(rail,attempt),expected);
+    for(const row of amounts)row.amountPhiMicro="159454";
+    source.transfer.amount_phi_micro="159454";
+    await assert.rejects(readStudioSettlement(rail,attempt),/studio_payment_not_found/);
+    assert.equal(f.debitCount(),1);
+  } finally {
     for(const [key,value] of Object.entries(prior)) if(value===undefined)delete process.env[key];else process.env[key]=value;
   }
 });

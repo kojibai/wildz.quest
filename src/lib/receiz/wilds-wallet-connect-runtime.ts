@@ -2,7 +2,7 @@ import "server-only";
 import { assertWildsSourceBearerAuthorityV128 } from "./wilds-source-bearer-authority-v128";
 import {marketConnectRate,marketPhiMicroForCents} from "./wildz-market-quote-v128";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
-import { RECEIZ_SDK_VERSION, createReceizProofAuthorityChallenge, readReceizIdentityArtifact, receizKaiNow, receizOidcScopesForRails, type ReceizProofAuthorityChallengeV123 } from "@receiz/sdk";
+import { RECEIZ_SDK_VERSION, createReceizProofAuthorityChallenge, quoteReceizDisplayUsdV122, readReceizIdentityArtifact, receizKaiNow, receizOidcScopesForRails, type ReceizProofAuthorityChallengeV123 } from "@receiz/sdk";
 import type { ReceizCommerceAdapter } from "./adapter";
 import type { WildsWalletReadAuthority } from "./wilds-wallet-route-authority";
 import type { WildsWalletTransferRouteRuntime } from "./wilds-wallet-route-handlers";
@@ -80,7 +80,9 @@ export async function readStudioSettlement(rail:Pick<Rail,"connectTransferByClie
     throw Error("studio_transfer_unrecorded");
   if(!matchesOriginal(response,attempt))throw Error("studio_payment_not_found");
   const transfer=record(response.transfer),receipt=record(record(record(response.source).message).receiz_receipt);
-  if(!attempt.studioRate || marketPhiMicroForCents(String(transfer.amountUsdCents),attempt.studioRate)!==attempt.amountPhiMicro)
+  // assertStudioTransfer binds the catalog cents to the exact Φ approved at review.
+  // Connect records the USD equivalent of that Φ at the transfer's own rate.
+  if(!attempt.studioRate || quoteReceizDisplayUsdV122(attempt.amountPhiMicro,String(transfer.usdPerPhiMicrocents))!==transfer.amountUsdCents)
     throw Error("studio_settlement_amount_changed");
   return {transferId:String(transfer.id),receiptDigest:String(receipt.digest),amountPhiMicro:attempt.amountPhiMicro};
 }
