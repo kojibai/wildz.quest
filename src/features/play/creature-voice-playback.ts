@@ -44,7 +44,6 @@ type SpeakingMoment = Readonly<{
   performance?: ReturnType<typeof creatureVoiceExpression>;
   quickVoice?: boolean;
   fieldContext?: AudioContext;
-  onFieldAudio?: (remainingMs: number) => void;
   onMouth?: (value: number) => void;
   phrases?: ReturnType<typeof createVoicePhraseCache>;
 }>;
@@ -354,13 +353,22 @@ export function creatureVoiceBusy() { return activeStreamCancel !== null; }
 export function speakFieldLine(
   assetId: string, profile: ProofVoiceProfile, text: string,
   moment: Omit<SpeakingMoment, "quickVoice"> & { fieldContext: AudioContext },
-  signal: AbortSignal, expiresAt: number
+  signal: AbortSignal, caption: { end: number }
 ) {
-  const canSpeak = () => !signal.aborted && !document.hidden && performance.now() < expiresAt &&
+  const readingEnd = caption.end;
+  const canSpeak = () => !signal.aborted && !document.hidden && performance.now() < caption.end &&
     moment.fieldContext.state === "running" && !creatureVoiceBusy();
   const start = () => {
     if (!canSpeak() || !localNeuralVoiceReady()) return;
-    const stream = beginCreatureVoiceStream(assetId, profile, moment, signal);
+    // A short caption can expire during first inference even with a cached
+    // model. Bound startup, then follow the actual stream through its last buffer.
+    caption.end = Math.max(readingEnd, performance.now() + 8000);
+    const stream = beginCreatureVoiceStream(assetId, profile, moment, signal, undefined, () => {
+      caption.end = performance.now() + 15000;
+    });
+    void stream.completed.then(played => {
+      if (!signal.aborted) caption.end = Math.max(readingEnd, performance.now() + (played ? 350 : 0));
+    });
     stream.pushText(text);
     stream.finish();
   };
@@ -522,7 +530,6 @@ export function beginCreatureVoiceStream(
         maybeFinish();
       };
       source.start(startAt);
-      speakingMoment.onFieldAudio?.((nextStartAt - graph.context.currentTime) * 1000);
       if (!started) {
         started = true;
         onStarted?.();

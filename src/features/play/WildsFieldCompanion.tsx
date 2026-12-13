@@ -135,12 +135,11 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
         speakFieldLine(asset.id, speaker, line.text, {
           uPulse, birthMomentMs: Date.parse(asset.manifest.capturedAt), fieldContext: context, temperament,
           onMouth: amount => { motion.mouth = Math.min(1, amount / Math.max(.15, volume)); },
-          onFieldAudio: remaining => { motion.end = Math.max(motion.end, performance.now() + remaining + 350); },
           performance: {
             register: soft ? -28 : excited ? 54 : 12, rate: (soft ? .95 : excited ? 1.05 : 1) - .0007 * condition.fatigue,
             emphasis: excited ? .04 : .018, presence: volume * (soft ? .86 : 1), air: soft ? -.55 : .45
           }
-        }, controller.signal, motion.end);
+        }, controller.signal, motion);
       }
       return;
     }

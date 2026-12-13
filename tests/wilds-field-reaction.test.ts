@@ -20,10 +20,13 @@ const observation: FieldObservation = {
 };
 
 test("an empty scan still allows the held leader to speak after cold reopen and on an explored trail", () => {
-  const card = initialPlayState.inventory[0]!;
-  const player = { ...initialPlayState.player, x: 5321, z: -33558 };
+  // Run the legacy fixture through the real v1 -> living card admission once.
+  const established = restorePlayState(serializePlayState(initialPlayState));
+  const card = established.inventory[0]!;
+  assert.equal(creatureVoiceSignature(card),creatureVoiceSignature(initialPlayState.inventory[0]!));
+  const player = { ...established.player, x: 5321, z: -33558 };
   const encounter = encounterFromSearch({kind:"empty"},player,card.manifest.capturedAt,card.manifest.ownerReceizId);
-  const saved = serializePlayState({...initialPlayState,player,encounter,selectedAssetId:card.id});
+  const saved = serializePlayState({...established,player,encounter,selectedAssetId:card.id});
   const reopened = restorePlayState(saved);
   assert.equal(reopened.encounter.phase, "searching");
   assert.ok(isDiscoveryPhase(reopened.encounter.phase));
