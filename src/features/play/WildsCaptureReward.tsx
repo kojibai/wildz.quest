@@ -13,6 +13,25 @@ import type { AdventureCardCondition } from "./adventure/card-condition";
 import { WildsCardScene } from "./WildsCardScene";
 import styles from "./WildsCaptureReward.module.css";
 
+// Fire from the four edges of the 5:7 card, including the narrow gaps on phones.
+// The geometry is shared across captures. Only the reward mount starts the burst.
+const captureBurst = (
+  <div className={styles.burst} aria-hidden="true">
+    {Array.from({length: 32}, (_, i) => {
+      const side = i % 4;
+      const along = (Math.floor(i / 4) + .25 + (i * 7 % 11) / 20) / 8 - .5;
+      const x = side === 0 ? -.5 : side === 2 ? .5 : along;
+      const y = side === 1 ? -.5 : side === 3 ? .5 : along;
+      return <i key={i} style={{
+        left: (50 + x * 100) + "%", top: (50 + y * 100) + "%",
+        "--heading": Math.round(Math.atan2(y * 1.4, x) * 180 / Math.PI) + "deg",
+        "--travel": (10 + i * 7 % 17) + "cqi",
+        animationDelay: (75 + i * 47 % 155) + "ms"
+      } as CSSProperties}/>;
+    })}
+  </div>
+);
+
 type Props = {
   asset: PortableCardAsset | null;
   condition?: AdventureCardCondition;
@@ -45,7 +64,7 @@ function Capture({ asset, condition, onClose, onOpenVault, onSaveProof }: Props 
     if (back) setBack(false);
     // Restart the entry lighting only. Keep the mounted card and its back intact.
     for (const layer of stage.current?.children ?? []) {
-      for (const animation of layer.getAnimations?.() ?? []) {
+      for (const animation of layer.getAnimations?.({subtree: layer.classList.contains(styles.burst)}) ?? []) {
         animation.currentTime = 0;
         animation.play();
       }
@@ -98,6 +117,7 @@ function Capture({ asset, condition, onClose, onOpenVault, onSaveProof }: Props 
             <div className={styles.inner}/>
             {Array.from({length:18},(_,i)=><i key={i} style={{"--n":i} as CSSProperties}/>)}
           </div>
+          {captureBurst}
           <div className={styles.presentation}>
             <WildsCardScene asset={asset} condition={condition} origin={origin} qr="" deferBack tapToFlip
               flipped={back} onFlippedChange={flip} onSaveProof={onSaveProof ? save : undefined}/>

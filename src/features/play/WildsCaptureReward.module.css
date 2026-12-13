@@ -70,12 +70,13 @@
 }
 .halo i:nth-child(3n) { width: 15px; transform: rotate(calc(var(--n) * 137.5deg)) translateX(35cqi); }
 .halo i:nth-child(3n+1) { width: 6px; background: var(--aura); transform: rotate(calc(var(--n) * 137.5deg)) translateX(48cqi); }
-.presentation {
-  position: relative;
+.presentation, .burst {
   width: min(94cqw,67cqh,400px);
   aspect-ratio: 5/7;
   container-type: inline-size;
 }
+.presentation { position: relative; }
+.burst { display: none; }
 .presentation :global(.wilds-card-scene) { width: 100%; min-height: 0; height: 100%; cursor: grab; }
 .presentation :global(.wilds-card-scene):active { cursor: grabbing; }
 .presentation :global(.wilds-card-float) { height: 100%; }
@@ -175,6 +176,52 @@
 .dialog[data-inspect=true] .halo { width: min(140cqw,780px); }
 .dialog[data-inspect=true] :global(.wilds-card-back-scroll) { overscroll-behavior: auto; }
 @media (prefers-reduced-motion: no-preference) {
+  .burst {
+    display: block;
+    position: absolute;
+    pointer-events: none;
+    /* Keep sparks inside the stage, clear of the name and action rows. */
+    clip-path: inset(calc(50% - 50cqh) calc(50% - 50cqw - 10px));
+  }
+  .burst::before, .burst::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 11% / 8%;
+  }
+  .burst::before {
+    inset: 4%;
+    background: #4aff97;
+    box-shadow: 0 0 6cqi 4cqi #5cffa8, 0 0 19cqi 8cqi #02ed8099;
+    animation: ignite 780ms ease-out both;
+  }
+  .burst::after {
+    border: 2px solid #b5ffd6;
+    box-shadow: 0 0 3cqi #34ff94, inset 0 0 3cqi #34ff94;
+    animation: ripple 620ms ease-out 65ms both;
+  }
+  .burst i {
+    position: absolute;
+    color: #7affb7;
+    width: clamp(4px,1.7cqi,8px);
+    aspect-ratio: 1;
+    background: currentColor;
+    border-radius: 50%;
+    box-shadow: 0 0 2cqi #16ff81;
+    animation: scatter 760ms cubic-bezier(.14,.66,.26,1) both;
+  }
+  .burst i:nth-child(3n) {
+    width: clamp(10px,4.8cqi,20px);
+    color: #edffb4;
+    clip-path: polygon(50% 0,61% 38%,100% 50%,61% 62%,50% 100%,39% 62%,0 50%,39% 38%);
+  }
+  .burst i:nth-child(3n+1) {
+    width: 13cqi;
+    height: 1cqi;
+    background: linear-gradient(90deg,transparent,#22f88f 65%,#dcffda);
+    box-shadow: none;
+    clip-path: polygon(0 50%,95% 0,100% 50%,95% 100%);
+  }
   .presentation { animation: deal 880ms cubic-bezier(.18,.7,.26,1) both; }
   .presentation::after {
     content: "";
@@ -187,6 +234,22 @@
   }
   .halo { animation: bloom 1.1s ease-out both; }
   .halo i { animation: glimmer 3s ease-in-out calc(-.32s * var(--n)) infinite alternate; }
+}
+@keyframes ignite {
+  from { opacity: 0; transform: scale(.62); }
+  24% { opacity: .95; transform: scale(1.025); }
+  to { opacity: 0; transform: scale(1); }
+}
+@keyframes ripple {
+  from { opacity: 0; transform: scale(.76); }
+  25% { opacity: .9; }
+  to { opacity: 0; transform: scale(1.34); }
+}
+@keyframes scatter {
+  from { opacity: 0; transform: translate(-50%,-50%) rotate(var(--heading)) translateX(-14cqi) scale(.4); }
+  18%, 42% { opacity: 1; }
+  22% { transform: translate(-50%,-50%) rotate(var(--heading)) translateX(calc(var(--travel) * .48)) scale(1); }
+  to { opacity: 0; transform: translate(-50%,-50%) rotate(var(--heading)) translateX(var(--travel)) scale(.18); }
 }
 @media (prefers-reduced-motion: reduce) {
   .replay { display: none !important; }
