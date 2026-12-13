@@ -5,8 +5,8 @@ import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
-import { prepareLocalNeuralVoice } from "./local-neural-voice";
-import { speakFieldLine, creatureVoiceBusy, createVoicePhraseCache } from "./creature-voice-playback";
+import { createFieldVoiceLookup } from "./field-voice-cache";
+import { prepareFieldOpening, speakFieldLine, creatureVoiceBusy, createVoicePhraseCache } from "./creature-voice-playback";
 import { creatureVoiceSignature } from "./creature-voice-signature";
 import { useWildsReadability } from "./WildsReadabilityContext";
 import { creatureForm } from "./creature-catalog";
@@ -90,9 +90,13 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     asset && speaker && state.siteSpace.spaceId === "wildz.space.outer.v1" &&
     isDiscoveryPhase(state.encounter.phase));
   const volume = field?.volume ?? 0;
+  const nextPreview = useRef(0);
+  const opening = useMemo(createFieldVoiceLookup, [memory, temperament, field?.firstName]);
+  useEffect(()=>()=>opening.clear(),[opening,volume]);
 
   useEffect(() => {
     const clear = () => {
+      opening.clear();
       voice.current?.abort();
       motion.mouth = motion.end = 0;
       motion.target = undefined;
@@ -103,11 +107,12 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     document.addEventListener("visibilitychange",hide);
     return () => {
       document.removeEventListener("visibilitychange",hide);
+      opening.clear();
       voice.current?.abort();
       motion.mouth = motion.end = 0;
       motion.target = undefined;
     };
-  }, [active,motion]);
+  }, [active,motion,opening]);
   useEffect(() => { voice.current?.abort(); }, [volume]);
   useFrame(({scene},delta) => {
     const settle=active && closeFire && travel==="ground" ? 1 : 0;
@@ -123,6 +128,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     const close = group?.visible && group.position.lengthSq() < 81;
     if (line) {
       if (!close || (line.offerLight && !offerLight) || (line.key==="campfire" && !closeFire) || now >= motion.end || motion.end <= 0) {
+        opening.clear();
         voice.current?.abort();
         voice.current = null;
         motion.end = motion.mouth = 0;
@@ -143,19 +149,15 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
             register: soft ? -28 : excited ? 54 : 12, rate: (soft ? .95 : excited ? 1.05 : 1) - .0007 * condition.fatigue,
             emphasis: excited ? .04 : .018, presence: volume * (soft ? .86 : 1), air: soft ? -.55 : .45
           }
-        }, controller.signal, motion);
+        }, controller.signal, motion, opening);
       }
       return;
     }
-    if (!close || creatureVoiceBusy()) return;
+    if (!close || creatureVoiceBusy()) { opening.clear(); return; }
     if (now < memory.next - 15000) {
       next.current = memory.next - 15000;
       return;
     }
-    // Overlap worker initialization with the first encounter observation.
-    // Only an audible, present leader with an unlocked context can warm it.
-    if (!memory.greeted && now >= memory.next && volume > 0 && field.voiceContext() &&
-        (!memory.started || now - memory.metAt < 1200)) prepareLocalNeuralVoice();
     const player = state.player;
     const {x,z} = player;
     const hint = projectWildsDiscoveryHint(state.encounter);
@@ -167,7 +169,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     const roof = weather.precipitation > .22 && cover &&
       writeWildsWeatherExposure({rain:0,wind:1,sheltered:false},weather,{x,y:terrainY,z},
         queryWildsObstacles(cover,{minX:x-1,maxX:x+1,minZ:z-1,maxZ:z+1})).sheltered;
-    const reaction = noticeField(memory,{
+    const observation: FieldObservation = {
       player, firstName:field.firstName, seed:speaker.seed, quiet:character?.quiet ?? false, companion:character, tracking:!field.track,
       fatigue:condition.fatigue, injuries:character?.injuries ?? condition.injuries.length, stage:asset.manifest.stage,
       weather: roof ? "shelter" : weather.storm ? "storm" : weather.precipitation < .22 ? "dry" : weather.snow ? "snow" : "rain",
@@ -177,8 +179,21 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       travel, animal, home:field.home, shared, returning:shared.length>0,
       nearby:nearbyWildsEcologySites(world?.ecologySites,player).map(item=>item.site),
       story, trails, visited:known, capabilities:field.capabilities
-    },now);
-    if (!reaction) return;
+    };
+    const reaction = noticeField(memory,observation,now);
+    if (!reaction) {
+      // Look ahead during the normal pause, at most once a second until a
+      // candidate exists. Never advance the actual observation or cooldown.
+      const eligible = Math.max(memory.next,memory.metAt+1200);
+      if (now < eligible && eligible-now <= 8000 && now >= nextPreview.current &&
+          !opening.primed() && volume > 0 && field.voiceContext()?.state === "running") {
+        nextPreview.current = now + 1000;
+        const preview = noticeField({...memory,spoken:new Map(memory.spoken)},observation,eligible);
+        if (preview) prepareFieldOpening(opening,asset.id,speaker,temperament,preview.text,phrases,
+          () => field.voiceContext()?.state === "running");
+      }
+      return;
+    }
     voice.current = null;
     motion.start = now;
     motion.end = now + Math.max(3500, 1500 + reaction.text.length * 67);

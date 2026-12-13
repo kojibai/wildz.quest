@@ -9,10 +9,12 @@ import {
 import {
   localNeuralVoiceReady,
   localNeuralVoiceBackend,
+  neuralRenderTimeoutMs,
   momentCadence,
   prepareLocalNeuralVoice,
   renderLocalNeuralVoice, type RenderedVoice
 } from "./local-neural-voice";
+import { createFieldVoiceLookup, type FieldVoiceAudio } from "./field-voice-cache";
 
 let sharedAudioContext: AudioContext | null = null;
 let activeStreamCancel: (() => void) | null = null;
@@ -44,6 +46,7 @@ type SpeakingMoment = Readonly<{
   performance?: ReturnType<typeof creatureVoiceExpression>;
   quickVoice?: boolean;
   fieldContext?: AudioContext;
+  fieldAudio?: FieldVoiceAudio;
   onMouth?: (value: number) => void;
   phrases?: ReturnType<typeof createVoicePhraseCache>;
 }>;
@@ -348,22 +351,59 @@ export async function unlockCreatureVoice() {
 
 export function creatureVoiceBusy() { return activeStreamCancel !== null; }
 
+// Start one opening phrase on the acoustic worker. No audio graph, playback,
+// caption or chat reservation is created until the live observation speaks.
+export function prepareFieldOpening(
+  lookup: ReturnType<typeof createFieldVoiceLookup>, assetId: string, profile: ProofVoiceProfile,
+  temperament: string, text: string, phrases: ReturnType<typeof createVoicePhraseCache>,
+  audible: () => boolean
+) {
+  const end = nextNeuralPhraseEnd(text, 0, true);
+  const phrase = text.slice(0,end).trim();
+  if (!phrase) return;
+  lookup.prime(assetId,profile,temperament,text,signal => {
+    const allowed = () => !signal.aborted && !document.hidden && !creatureVoiceBusy() && audible();
+    if (!allowed()) return;
+    const render = () => {
+      if (!allowed()) return;
+      void phrases(phrase,profile,temperament,signal,
+        () => renderLocalNeuralVoice(phrase,profile,signal,temperament)).catch(()=>undefined);
+    };
+    if (localNeuralVoiceReady()) render();
+    else if (prepareLocalNeuralVoice()) {
+      window.addEventListener("wildz-local-neural-voice-ready",render,{once:true,signal});
+    }
+  }, end === text.length);
+}
+
 // A walk-up line is already visible. Let the local worker catch up only while
 // that line is current, without reserving the speaker ahead of a conversation.
 export function speakFieldLine(
   assetId: string, profile: ProofVoiceProfile, text: string,
-  moment: Omit<SpeakingMoment, "quickVoice"> & { fieldContext: AudioContext },
-  signal: AbortSignal, caption: { end: number }
+  moment: Omit<SpeakingMoment, "quickVoice" | "fieldAudio"> & { fieldContext: AudioContext },
+  signal: AbortSignal, caption: { end: number }, lookup = createFieldVoiceLookup()
 ) {
   const readingEnd = caption.end;
-  const canSpeak = () => !signal.aborted && !document.hidden && performance.now() < caption.end &&
-    moment.fieldContext.state === "running" && !creatureVoiceBusy();
-  const start = () => {
-    if (!canSpeak() || !localNeuralVoiceReady()) return;
+  const current = () => !signal.aborted && !document.hidden && performance.now() < caption.end && !creatureVoiceBusy();
+  // A PWA can be visible while iOS is still restoring its audio session.
+  // Only the game's gesture handler may resume it. Keep this line eligible.
+  const whenRunning = (run: () => void) => {
+    if (!current()) return;
+    const context = moment.fieldContext;
+    if (context.state === "running") return run();
+    const restored = () => {
+      if (context.state !== "running") return;
+      context.removeEventListener("statechange", restored);
+      if (current()) run();
+    };
+    context.addEventListener("statechange", restored, {signal});
+  };
+  const start = (fieldAudio?: SpeakingMoment["fieldAudio"]) => {
+    if (!fieldAudio?.cached && !localNeuralVoiceReady()) return;
     // A short caption can expire during first inference even with a cached
     // model. Bound startup, then follow the actual stream through its last buffer.
-    caption.end = Math.max(readingEnd, performance.now() + 8000);
-    const stream = beginCreatureVoiceStream(assetId, profile, moment, signal, undefined, () => {
+    caption.end = Math.max(readingEnd, performance.now() + neuralRenderTimeoutMs);
+    const stream = beginCreatureVoiceStream(assetId, profile, {...moment, fieldAudio}, signal, undefined, () => {
       caption.end = performance.now() + 15000;
     });
     void stream.completed.then(played => {
@@ -372,12 +412,31 @@ export function speakFieldLine(
     stream.pushText(text);
     stream.finish();
   };
-  const task = window.setTimeout(() => {
-    if (!canSpeak()) return;
-    if (localNeuralVoiceReady()) return start();
-    window.addEventListener("wildz-local-neural-voice-ready", start, { once: true, signal });
-    prepareLocalNeuralVoice();
-  }, 0);
+  const task = window.setTimeout(() => whenRunning(async () => {
+    // Only complete, fixed utterances can bypass the worker. Never mix
+    // a cached fragment into a different reply or hold the field caption.
+    const fieldAudio: FieldVoiceAudio | undefined = await lookup.take(assetId, profile, moment.temperament,
+      text, nextNeuralPhraseEnd(text, 0, true) === text.length);
+    const pending = fieldAudio?.inference;
+    if (!current()) { pending?.abort(); return; }
+    if (pending) signal.addEventListener("abort", () => pending.abort(), {once:true});
+    const play = () => whenRunning(() => start(fieldAudio));
+    if (fieldAudio?.cached || localNeuralVoiceReady()) return play();
+    // A cached model still has to initialize on cold launch. Allow a short
+    // grace period only while preparing, without taking the chat speaker.
+    if (!prepareLocalNeuralVoice()) return;
+    caption.end = Math.max(readingEnd, performance.now() + 8000);
+    const unavailable = () => {
+      window.removeEventListener("wildz-local-neural-voice-ready", ready);
+      caption.end = readingEnd;
+    };
+    const ready = () => {
+      window.removeEventListener("wildz-local-neural-voice-unavailable", unavailable);
+      play();
+    };
+    window.addEventListener("wildz-local-neural-voice-ready", ready, { once: true, signal });
+    window.addEventListener("wildz-local-neural-voice-unavailable", unavailable, { once: true, signal });
+  }), 0);
   signal.addEventListener("abort", () => window.clearTimeout(task), { once: true });
 }
 
@@ -399,7 +458,7 @@ export function beginCreatureVoiceStream(
   onEnded?: () => void,
   onStarted?: () => void
 ): CreatureVoiceStream {
-  const inference = new AbortController();
+  const inference = speakingMoment.fieldAudio?.inference ?? new AbortController();
   const delivery = speakingMoment.performance;
   const turnCadence = momentCadence(neural, speakingMoment.uPulse);
   let context: AudioContext | null = null;
@@ -601,7 +660,8 @@ export function beginCreatureVoiceStream(
     }
   };
 
-  const neuralAvailable = () => !speakingMoment.quickVoice && localNeuralVoiceReady();
+  const replay = speakingMoment.fieldAudio;
+  const neuralAvailable = () => !speakingMoment.quickVoice && (!!replay?.cached || localNeuralVoiceReady());
   let useLocalNeural = neuralAvailable();
   let neuralTextCursor = 0;
   let neuralChain = Promise.resolve();
@@ -614,7 +674,8 @@ export function beginCreatureVoiceStream(
     pendingDecodes++;
     inFlight++;
     const render = () => renderLocalNeuralVoice(phrase, neural, inference.signal, speakingMoment.temperament);
-    const audio = (speakingMoment.phrases
+    const fixed = replay?.text === phrase ? replay : undefined;
+    const audio = fixed?.cached ? Promise.resolve(fixed.cached) : (speakingMoment.phrases
       ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, inference.signal, render)
       : render()).catch(() => null);
     neuralChain = neuralChain.then(async () => {
@@ -632,6 +693,7 @@ export function beginCreatureVoiceStream(
         channel.set(raw);
         conditionNeuralVoice(channel, rendered.sampleRate, neural, speakingMoment);
         scheduleBuffer(buffer, phrase, graph, "receiz-proof-neural-offline");
+        if (fixed?.cache && !fixed.cached && !signal.aborted) void fixed.cache.save(rendered);
       } catch {
         if (settled || signal.aborted || speakingMoment.fieldContext) return;
         // The proof instrument is an always-local acoustic floor. This affects
@@ -661,7 +723,7 @@ export function beginCreatureVoiceStream(
   cancelCreatureVoice();
   activeStreamCancel = abort;
   signal.addEventListener("abort", abort, { once: true });
-  if (!speakingMoment.quickVoice) prepareLocalNeuralVoice();
+  if (!speakingMoment.quickVoice && !replay?.cached) prepareLocalNeuralVoice();
 
   return {
     pushText(delta) {

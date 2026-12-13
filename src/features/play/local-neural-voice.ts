@@ -15,6 +15,7 @@ let preparing = false;
 let ready = false;
 let backend: "webgpu" | "wasm" = "wasm";
 let requestId = 0;
+export const neuralRenderTimeoutMs = 15_000;
 const pending = new Map<number, {
   resolve: (voice: RenderedVoice) => void;
   reject: () => void;
@@ -43,6 +44,7 @@ function ensureWorker() {
     if (event.data.type === "unavailable") {
       ready = false;
       preparing = false;
+      window.dispatchEvent(new Event("wildz-local-neural-voice-unavailable"));
       return;
     }
     if (!("id" in event.data)) return;
@@ -71,6 +73,7 @@ function ensureWorker() {
     pending.clear();
     worker?.terminate();
     worker = null;
+    window.dispatchEvent(new Event("wildz-local-neural-voice-unavailable"));
   });
   return worker;
 }
@@ -78,9 +81,11 @@ function ensureWorker() {
 /** Starts only the isolated acoustic worker; it never blocks proof, UI, or play. */
 export function prepareLocalNeuralVoice() {
   const localWorker = ensureWorker();
-  if (!localWorker || ready || preparing) return;
+  if (!localWorker) return false;
+  if (ready || preparing) return true;
   preparing = true;
   localWorker.postMessage({ type: "prepare" });
+  return true;
 }
 
 export function localNeuralVoiceReady() {
@@ -130,7 +135,7 @@ export function renderLocalNeuralVoice(
       pending.delete(id);
       interrupt();
       reject(new Error("wildz_local_neural_voice_timeout"));
-    }, 15_000);
+    }, neuralRenderTimeoutMs);
     pending.set(id, { resolve, reject: () => reject(new Error("wildz_local_neural_voice_failed")), timeout, cleanup:()=>signal?.removeEventListener("abort",cancel) });
     signal?.addEventListener("abort",cancel,{once:true});
     localWorker.postMessage({

@@ -351,3 +351,46 @@ test("cold game, card, sound and neural assets stream before offline writes fini
     assert.deepEqual(await (await worker.dispatchFetch(request)).response?.bytes(),new Uint8Array([1,2]),path);
   }
 });
+
+test("PWA voice installation and live speech share a pinned download and release the original stream",async()=>{
+  const url = "https://wildz.quest/models/onnx-community/Kokoro-82M-v1.0-ONNX/onnx/model_quantized.onnx";
+  let begin!:()=>void, headers!:()=>void, close!:()=>void;
+  const started = new Promise<void>(resolve=>{begin=resolve;});
+  const ready = new Promise<void>(resolve=>{headers=resolve;});
+  const worker = createWorkerHarness({fetch:async req=>{
+    if(req.url!==url)return new Response("asset");
+    begin();
+    await ready;
+    return new Response(new ReadableStream<Uint8Array>({start(controller){
+      controller.enqueue(new Uint8Array([1]));
+      close=()=>controller.close();
+    }}));
+  }});
+  const install = worker.dispatchMessage({type:"WILDZ_PREPARE_LOCAL_VOICE"});
+  await started;
+  const live=worker.dispatchFetch(new Request(url),{waitForBackground:false});
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  headers();
+  const immediate=await Promise.race([live,new Promise<null>(resolve=>setTimeout(()=>resolve(null),250))]);
+  close();
+  await install;
+  assert.ok(immediate);
+  assert.deepEqual(await immediate.response?.bytes(),new Uint8Array([1]));
+  assert.deepEqual(await (await worker.dispatchFetch(new Request(url))).response?.bytes(),new Uint8Array([1]));
+  assert.equal(worker.fetchCalls.filter(req=>req.url===url).length,1);
+});
+
+test("failed acoustic downloads are retryable and partial responses never become installed models",async()=>{
+  const url="https://wildz.quest/models/onnx-community/Kokoro-82M-v1.0-ONNX/config.json";
+  let attempts=0;
+  const worker=createWorkerHarness({fetch:async req=>{
+    if(req.headers?.has("range"))return new Response("slice",{status:206});
+    if(++attempts===1)return new Response("offline",{status:503});
+    return new Response("full");
+  }});
+  assert.equal((await worker.dispatchFetch(new Request(url))).response?.status,503);
+  assert.equal((await worker.dispatchFetch(new Request(url,{headers:{Range:"bytes=0-4"}}))).response?.status,206);
+  assert.equal(await (await worker.dispatchFetch(new Request(url))).response?.text(),"full");
+  assert.equal(await (await worker.dispatchFetch(new Request(url))).response?.text(),"full");
+  assert.equal(attempts,2);
+});

@@ -294,10 +294,47 @@ async function audioCacheFirst(request, event) {
   }
 }
 
+// The PWA installer and acoustic worker often ask for the same pinned
+// asset during launch. Share only public full-file GETs. The installer
+// follows the write through completion, while the player streams immediately.
+const voiceDownloads = new Map();
+
+function voiceDownload(cache, url, event) {
+  let task = voiceDownloads.get(url);
+  if (!task) {
+    const request = new Request(url, { credentials: "omit", cache: event ? "default" : "reload" });
+    const response = fetch(request);
+    const saved = response.then(asset => {
+      if (!isBaseCacheable(asset) || asset.status !== 200) throw new Error("wildz_local_voice_payload_unavailable");
+      // Only tee when there is already a playback consumer. An unused clone
+      // could retain the entire 88 MiB acoustic graph on mobile.
+      task.writing = true;
+      return cache.put(request, task.claimed ? asset.clone() : asset);
+    }).finally(() => voiceDownloads.delete(url));
+    task = { response, saved, claimed:false, writing:false };
+    voiceDownloads.set(url, task);
+  }
+  if (!event) return task.saved;
+  event.waitUntil(task.saved.catch(() => undefined));
+  if (!task.claimed && !task.writing) {
+    task.claimed = true;
+    return task.response;
+  }
+  // An earlier request is already consuming this stream. Reopen its complete
+  // stored copy, with a fresh public GET if the write failed or was evicted.
+  return task.saved.then(() => cache.match(url)).catch(() => null)
+    .then(cached => cached ?? fetch(new Request(url, { credentials: "omit" })));
+}
+
 async function localVoiceCacheFirst(request, event) {
+  const url = new URL(request.url);
+  if (request.headers?.has("range")) return fetch(request);
   const cache = await caches.open(LOCAL_VOICE_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;
+  if (LOCAL_VOICE_URLS.includes(url.pathname) && !url.search) {
+    return voiceDownload(cache, request.url, event);
+  }
   const response = await fetch(request);
   if (isBaseCacheable(response)) saveInBackground(event, cache, request, response);
   return response;
@@ -312,9 +349,7 @@ async function populateLocalVoicePayload() {
       credentials: "omit"
     });
     if (await cache.match(request)) continue;
-    const response = await fetch(request);
-    if (!isBaseCacheable(response)) throw new Error("wildz_local_voice_payload_unavailable");
-    await cache.put(request, response);
+    await voiceDownload(cache, request.url);
   }
   await cache.put(LOCAL_VOICE_READY_URL, new Response("ready", {
     headers: { "content-type": "text/plain", "cache-control": "no-store" }
