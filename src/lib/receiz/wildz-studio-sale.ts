@@ -1,4 +1,4 @@
-import { receizBase64UrlDecode, sha256ReceizBytes, serializeReceizPortableAssetDocument, transportReceizSealedArtifactV124, type ReceizClient } from "@receiz/sdk";
+import { ReceizHttpError, receizBase64UrlDecode, sha256ReceizBytes, serializeReceizPortableAssetDocument, transportReceizSealedArtifactV124, type ReceizClient } from "@receiz/sdk";
 import type {Piece} from "../../features/wardrobe/styles";
 import {admitWildsWalletBearerOriginal,verifyWildsBearerContinuity} from "../../features/play/wallet/wilds-wallet-bearer-gift-proof";
 import {styleDocument,type StudioSettlement} from "./wildz-wardrobe";
@@ -80,9 +80,10 @@ export function streamStudioOutfit(transferId:string,items:readonly Piece[],issu
         result='"originals":'+JSON.stringify(originals)+'}';
       } catch(error) {
         const timeout=error instanceof Error && error.message==="delivery_timeout";
+        const interrupted=timeout || (error instanceof ReceizHttpError && error.status>=500 && error.descriptor.retryable);
         const code=error instanceof Error && /^artifact_[a-z_]+$/.test(error.message)?error.message:"original_invalid";
         console.warn("Studio delivery incomplete",timeout?"delivery_timeout":code);
-        result=JSON.stringify({originals:[],error:timeout?
+        result=JSON.stringify({originals:[],code:interrupted?"STUDIO_DELIVERY_INTERRUPTED":undefined,error:timeout?
           "Payment verified. Delivery timed out. Resume this order without paying again.":
           "Payment verified. A piece could not be verified. Resume this order without paying again."}).slice(1);
       } finally {

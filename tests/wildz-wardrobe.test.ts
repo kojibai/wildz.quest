@@ -464,7 +464,8 @@ test("Studio uses the real SDK buyer seal and its credential-free issuance verif
   await assert.rejects(deliver,/complete ownership continuity/);
 });
 
-test('a five-piece random look reviews one wallet snapshot, confirms once, and recovers interrupted delivery',async()=>{
+for(const mode of ["reopen","automatic"])test('a five-piece random look reviews one wallet snapshot, confirms once, and recovers interrupted delivery · '+mode,async()=>{
+  const {studioRequest}=await import('../src/features/wardrobe/studio-request');
   const {mountFrameComponent}=await import('./support/frame-component-harness');
   const {primaryDesigns,studioOrder}=await import('../src/features/wardrobe/primary');
   const {deriveWildzMarketConnectQuoteV128}=await import('../src/lib/receiz/wildz-market-quote-v128');
@@ -501,14 +502,28 @@ test('a five-piece random look reviews one wallet snapshot, confirms once, and r
       },
       observePhi:async()=>{observations++;return payment;}
     }),
-    studioRequest:async(_owner:string,_key:string,_cart:unknown,action:string)=>{
+    studioRequest:async(...[_owner,_key,_cart,action,extra,options]:Parameters<typeof studioRequest>)=>{
       if(action==='quote'){quotes++;return {quote,staged,topupUsdCents:marketFundingShortfallV128(wallet,quote).toString()};}
       if(action==='lock'){locks++;return {locked:true};}
       assert.equal(action,'deliver');
-      if(!deliveries++)throw Error('Interrupted delivery');
       const paid={state:'committed',recipient:tailor,buyer:aliceHandle,totalCents:cents,purchaseId:order.purchaseId,
         transferId:'55555555-5555-4555-8555-555555555555',receiptDigest:'f'.repeat(64),amountPhiMicro:quote.amountPhiMicro} as const;
-      return {originals:await Promise.all(order.items.map(async item=>encode(await styleDocument(item,paid),item.id)))};
+      const complete=async()=>({originals:await Promise.all(order.items.map(async item=>encode(await styleDocument(item,paid),item.id)))});
+      if(mode==="reopen"){
+        if(!deliveries++)throw Error('Interrupted delivery');
+        return complete();
+      }
+      return studioRequest(_owner,_key,_cart,action,extra,{...options,fetcher:async(_url,init)=>{
+        const body=JSON.parse(String(init?.body));
+        assert.equal(body.action,"deliver");
+        assert.equal(body.attempt,staged.attempt);
+        assert.deepEqual(body.quote,quote);
+        const headers={"x-wildz-studio-transfer":paid.transferId};
+        if(!deliveries++)return new Response('{"originals":[',{headers});
+        assert.ok(await readStudioOrder());
+        assert.equal(verifications,0);
+        return Response.json(await complete(),{headers});
+      }});
     },retainPurchase:closet.retainPurchase,saveEquipped:closet.saveEquipped
   });
   let ui=mount();
@@ -522,18 +537,30 @@ test('a five-piece random look reviews one wallet snapshot, confirms once, and r
   assert.equal(review.button.children,'Confirm purchase',review.note);
   assert.equal(sends,0);
   await Promise.all([review.button.onClick(),review.button.onClick()]);
-  assert.equal(render().note,'Interrupted delivery');
-  assert.ok(await readStudioOrder());
-  ui.unmount();ui=mount();
-  const resume=render(true);
-  assert.equal(resume.button.children,'Check order');
-  await resume.button.onClick();
+  if(mode==="reopen"){
+    assert.equal(render().note,'Interrupted delivery');
+    assert.ok(await readStudioOrder());
+    ui.unmount();ui=mount();
+    const resume=render(true);
+    assert.equal(resume.button.children,'Check order');
+    await resume.button.onClick();
+  }
   assert.equal(done,true,render().note);
-  assert.deepEqual([quotes,locks,sends,observations,deliveries],[1,1,1,1,2]);
+  assert.deepEqual([quotes,locks,sends,observations,deliveries],[1,1,1,mode==="reopen"?1:0,2]);
   assert.equal(verifications,5);
   assert.deepEqual(selectedIds(await wardrobeStore(db,counted).readEquipped(scope,aliceHandle)),selection);
   assert.equal(verifications,10);
   assert.ok(!await readStudioOrder());
+  const reopened=wardrobeStore(db,artifacts);
+  const orders=await reopened.readStylePurchases(alice.identityRef,aliceHandle);
+  assert.equal(orders.length,1);
+  assert.equal(orders[0].purchaseId,order.purchaseId);
+  assert.equal(orders[0].totalCents,cents);
+  assert.equal(orders[0].amountPhiMicro,quote.amountPhiMicro);
+  assert.equal(orders[0].issuedPulse,11);
+  assert.deepEqual(orders[0].pieces.map(piece=>piece.id),order.editions);
+  assert.deepEqual(await reopened.readStylePurchases(alice.identityRef,bobHandle),[]);
+  assert.deepEqual(await reopened.readStylePurchases(bob.identityRef,aliceHandle),[]);
   ui.unmount();
 });
 
@@ -663,6 +690,26 @@ test("Studio reuses authenticated sessions and renews only explicit pre-action c
   await assert.rejects(request("deliver"),/Wrong owner/);
   assert.equal(renewals,2);
   assert.equal(bodies.length,8);
+});
+
+test("automatic recovery stops at a changed order, a conflicting transfer, or two retries and never retries other actions",async()=>{
+  const {studioRequest}=await import("../src/features/wardrobe/studio-request");
+  const cart={character:alice,ids:[first.id],photo:false,cents:399};
+  let calls=0,checks=0;
+  const options={resumeDelivery:async()=>{checks++;return true;},fetcher:async()=>{calls++;return new Response(null,{status:503});}};
+  for(const action of ["lock","release","quote","portrait"] as const)
+    await assert.rejects(studioRequest(aliceHandle,alice.identityRef,cart,action,{},options));
+  const deliver=(overrides:NonNullable<Parameters<typeof studioRequest>[5]>)=>
+    studioRequest(aliceHandle,alice.identityRef,cart,"deliver",{attempt:"original"},{...options,...overrides});
+  await assert.rejects(deliver({fetcher:async()=>Response.json({error:"Wrong owner"},{status:409})}),/Wrong owner/);
+  assert.deepEqual([calls,checks],[4,0]);
+  await assert.rejects(deliver({resumeDelivery:async()=>false}),/interrupted/);
+  assert.equal(calls,5);
+  await assert.rejects(deliver({}),/interrupted/);
+  assert.deepEqual([calls,checks],[8,2]);
+  let n=0;
+  await assert.rejects(deliver({fetcher:async()=>new Response(n++?"{}":"{",{headers:{"x-wildz-studio-transfer":String(n)}})}),/transfer changed/);
+  assert.equal(n,2);
 });
 
 test("a stalled Studio response returns to the same order without replaying the request",async t=>{

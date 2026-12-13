@@ -60,6 +60,34 @@ test("payment projection stays a projection even when the status says committed"
   assert.doesNotMatch(JSON.stringify(result.fields), /receipt|proof|verified/i);
 });
 
+test("Studio receipts appear once with the order price, exact payment and searchable piece details without the public ledger",async()=>{
+  const purchase={purchaseId:"market:purchase:"+"a".repeat(64),receiptDigest:"e".repeat(64),transferId:"55555555-5555-4555-8555-555555555555",
+    state:"committed" as const,buyer:"alice.receiz.id",recipient:"wildz.receiz.id" as const,totalCents:1295,amountPhiMicro:"159455",issuedPulse:11,
+    pieces:["Amethyst","Fern locks","Frost silver","Mint leaf","Deep fjord"].map((name,i)=>({name,id:String(i).repeat(64),category:"outfit" as const}))};
+  const state=createWildsWalletControllerState("explorer");
+  const props={state,purchases:[purchase]};
+  for(const preview of [true,false]){
+    const html=renderToStaticMarkup(createElement(WildsWalletLedger,{...props,preview}));
+    assert.equal((html.match(/Studio purchase/g)??[]).length,1);
+    assert.match(html,/0\.159455/);
+    assert.ok(html.includes("$12.95") && html.includes("Frost silver"));
+    assert.doesNotMatch(html,/alice.receiz.id/);
+  }
+  assert.equal(ledgerEvidence({purchase}).fields["Piece 5"],"Deep fjord · #44444444");
+  assert.ok(matchesLedgerDigest({purchase},"eeeeeeee"));
+  const {mountPanelComponent,panelElements}=await import("./support/panel-component-harness");
+  const view=mountPanelComponent(WildsWalletLedger);
+  const render=()=>panelElements(view.render(props));
+  const purchases=render().find(el=>el.key==="purchases")!;
+  (purchases.props.onClick as ()=>void)();
+  const search=render().find(el=>el.props.type==="search")!;
+  for(const term of ["fern locks","missing","eeeeeeee","12.95",purchase.transferId]){
+    (search.props.onChange as (e:{target:{value:string}})=>void)({target:{value:term}});
+    assert.equal(render().filter(el=>el.props.entry).length,term==="missing"?0:1);
+  }
+  view.unmount();
+});
+
 test("ten thousand held activities stay paged with three matching preview rows and lazy evidence", () => {
   const state = createWildsWalletControllerState("explorer");
   const actionHistory = Array.from({length:10_000},(_,i)=>({

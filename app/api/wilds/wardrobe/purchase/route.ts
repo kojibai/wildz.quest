@@ -1,5 +1,5 @@
 import {NextRequest,NextResponse} from "next/server";
-import {receizKaiNow} from "@receiz/sdk";
+import {ReceizHttpError,receizKaiNow} from "@receiz/sdk";
 import {readBoundedRequestText} from "@/lib/http/read-bounded-body";
 import {createReceizCommerceAdapter} from "@/lib/receiz/adapter";
 import {canonicalWildzAppOrigin} from "@/lib/receiz/wildz-auth-url";
@@ -120,6 +120,8 @@ export async function POST(request: NextRequest) {
     try {
       paid=await readStudioSettlement(reader,bound);
     } catch(error) {
+      if(error instanceof ReceizHttpError && error.status>=500 && error.descriptor.retryable)
+        return json({error:"The transfer lookup was interrupted. Keep this order."},503);
       if(!(error instanceof Error) || error.message!=="studio_transfer_unrecorded")throw error;
       message="No transfer recorded yet. Check this order again to refresh your wallet review.";
       // Keep the reservation intact. A late commit and an explicit reapproval

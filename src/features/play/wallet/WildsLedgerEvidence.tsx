@@ -12,8 +12,11 @@ import type { WalletLedgerEntryProjection } from "@/lib/receiz/wilds-wallet-proj
 import type { ExchangeCard } from "../WildsResourceExchange";
 import { WildsPageJump } from "../WildsPageJump";
 import styles from "./WildsLedger.module.css";
+import type { StylePurchase } from "../../wardrobe/custody";
+import { formatWildsPhiExact, formatWildsUsdCents } from "./wilds-wallet-format";
 
 export type LedgerSource =
+  | { purchase: StylePurchase }
   | { card: PortableCardAsset } | { award: WildsStewardPhiAwardV1 } | { material: WildsMaterialLotV1 }
   | { resource: WildsResourceLotV1 } | { food: WildsFoodItem } | { transfer: WalletLedgerEntryProjection }
   | { activity: WildsActivityEntry } | { pack: ExchangeCard };
@@ -24,6 +27,15 @@ type Evidence = { heading:string; fields:Fields; check?:()=>boolean; note?:strin
 // Only display public coordinates and digests supplied by the corresponding
 // projection. Never serialize a whole artifact, claim, observer turn or signer.
 export function ledgerEvidence(source: LedgerSource): Evidence {
+  if ("purchase" in source) {
+    const order=source.purchase;
+    return {heading:"Style Studio receipt",fields:{
+      "Paid to":"@wildz","Wallet payment":"Φ"+formatWildsPhiExact(order.amountPhiMicro),
+      "Order price":formatWildsUsdCents(String(order.totalCents)),
+      ...Object.fromEntries(order.pieces.map((item,index)=>["Piece "+(index+1),item.name+" · #"+item.id.slice(0,8).toUpperCase()])),
+      "Issue pulse":order.issuedPulse,"Order ID":order.purchaseId,"Transfer ID":order.transferId,"Receipt digest":order.receiptDigest
+    },note:"From your verified Studio originals. The wallet’s dollar equivalent can change with the Φ rate."};
+  }
   if ("card" in source) {
     const {card} = source;
     const living = isLivingCardAsset(card) ? card.manifest : undefined;
@@ -88,6 +100,7 @@ export function ledgerEvidence(source: LedgerSource): Evidence {
 // A digest lookup reads the indexed record heads. Event payloads stay closed.
 export function matchesLedgerDigest(source: LedgerSource, hex: string) {
   const hit = (digest?: string) => digest?.includes(hex) === true;
+  if ("purchase" in source) return hit(source.purchase.receiptDigest) || source.purchase.pieces.some(item=>hit(item.id));
   if ("card" in source) {
     const card = source.card;
     if (hit(card.proof.digest)) return true;

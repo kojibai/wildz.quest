@@ -76,7 +76,8 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         current();onComplete();
       };
       current();
-      const request=(action:Parameters<typeof studioRequest>[3],extra?:object)=>studioRequest(owner,keyId,cart,action,extra,{
+      const request=(action:Parameters<typeof studioRequest>[3],extra?:object,resumeDelivery?:()=>Promise<boolean>)=>studioRequest(owner,keyId,cart,action,extra,{
+        resumeDelivery,
         checkCurrent:current,onPaid:()=>{
           setPaid(true);setStep("Delivering…");setNote("Payment verified · Adding your pieces to Owned…");
         },onRefresh:()=>{setStep("Connecting…");setNote("Refreshing your wallet session…");}
@@ -251,7 +252,14 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       current();
       setStep("Confirming…");
       setNote("Matching the original transfer to @wildz in your ledger…");
-      const delivery=await request("deliver",{quote,attempt:receipt.attempt});
+      const delivery=await request("deliver",{quote,attempt:receipt.attempt},async()=>{
+        const saved=await readStudioOrder(scope);
+        current();
+        if(saved?.purchaseId!==order.purchaseId ||
+           (saved.deliveryAttempt??saved.staged?.attempt)!==receipt.attempt)return false;
+        setStep("Resuming…");setNote("Finishing your saved order. No new payment will be sent.");
+        return true;
+      });
       current();
       if(delivery.review){
         if(paid)throw Error("Finish the original delivery. No additional payment is needed.");

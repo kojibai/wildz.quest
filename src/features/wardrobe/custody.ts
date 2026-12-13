@@ -1,15 +1,20 @@
 import { defaultContinuityDatabase } from "../../lib/receiz/wildz-active-identity";
 import { createReceizClient } from "@receiz/sdk";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
-import { followsStyle, openStyle, openStyleTransfer, type StyleOriginal } from "../../lib/receiz/wildz-wardrobe";
+import { followsStyle, openStyle, openStyleTransfer, type StyleOriginal, type StudioSettlement } from "../../lib/receiz/wildz-wardrobe";
 import type { WildsWalletBearerOpenPort } from "../play/wallet/wilds-wallet-bearer-gift-proof";
 import { categories, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
 
-const closetKey = (scope:string) => "wildz:styles:heads:" + scope.slice(0,scope.lastIndexOf("/"));
+const headsKey = (keyId:string) => "wildz:styles:heads:" + keyId;
+const closetKey = (scope:string) => headsKey(scope.slice(0,scope.lastIndexOf("/")));
 const draftKey = (scope:string) => "wildz:styles:draft:" + scope;
 const pendingKey = (scope:string) => "wildz:styles:issue:" + scope;
 const sourceKey = (digest:string) => "wildz:styles:original:" + digest;
 type Heads = Record<string,string>;
+export type StylePurchase = StudioSettlement & {
+  issuedPulse:number|null;
+  pieces:Pick<Piece,"id"|"name"|"category">[];
+};
 
 // Only locators and appearance preferences are mutable. Each retained original
 // remains byte-exact. Every reopen independently verifies the selected sources.
@@ -19,6 +24,30 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     if (source.original.artifactSha256 !== sha || source.item.id !== id)
       throw Error("Invalid wardrobe original.");
     return source;
+  }
+
+  // Rebuild receipts from the same held originals used by Owned. A five-piece
+  // order carries one settlement five times. Never sum those copies.
+  async function readStylePurchases(keyId:string,handle:string,signal?:AbortSignal) {
+    const heads=Object.entries(await database.read<Heads>("meta",headsKey(keyId))??{});
+    const orders=new Map<string,StylePurchase>();
+    for(let i=0;i<heads.length&&!signal?.aborted;i+=4){
+      const sources=await Promise.allSettled(heads.slice(i,i+4).map(([id,sha])=>openHead(id,sha)));
+      for(const result of sources){
+        if(result.status!=="fulfilled")continue;
+        const {item,purchase,acceptedKai,derived}=result.value;
+        if(!purchase || purchase.buyer!==handle)continue;
+        const order:StylePurchase=orders.get(purchase.transferId)??{...purchase,issuedPulse:null,pieces:[]};
+        if(order.purchaseId!==purchase.purchaseId || order.receiptDigest!==purchase.receiptDigest ||
+           order.amountPhiMicro!==purchase.amountPhiMicro || order.totalCents!==purchase.totalCents)continue;
+        // A later ownership append has its own timestamp, not the issue time.
+        if(!derived.appendCount && Number.isSafeInteger(Number(acceptedKai)*1_000_000))
+          order.issuedPulse=Math.max(order.issuedPulse??0,Number(acceptedKai));
+        order.pieces.push({id:item.id,name:item.name,category:item.category});
+        orders.set(purchase.transferId,order);
+      }
+    }
+    return Array.from(orders.values());
   }
 
   async function retain(scope:string, handle:string, original:StyleOriginal) {
@@ -185,6 +214,6 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const accepted = await openStyleTransfer(previous,next,buyer,artifacts);
     return retainOpened(scope,buyer,accepted);
   }
-  return {retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
+  return {readStylePurchases,retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
 }
-export const {retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);
+export const {readStylePurchases,retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);

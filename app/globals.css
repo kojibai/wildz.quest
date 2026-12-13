@@ -18300,6 +18300,12 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
 .wilds-wallet-terminal .wilds-wallet-terminal-content { scrollbar-gutter: auto; }
 .wilds-wallet-terminal .wilds-wallet-ledger-filters button { grid-template-columns: 1fr; justify-items: center; gap: 4px; }
 .wilds-wallet-terminal .wilds-wallet-ledger-filters button b { justify-self: center; }
+.wilds-wallet-terminal .wilds-wallet-ledger-filters button:first-child {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
 @media (max-width: 360px) {
   .wilds-wallet-terminal .wilds-wallet-navigation button span { font-size: 9px; }
   .wilds-wallet-terminal :is(.wilds-wallet-asset-filters,.wilds-wallet-ledger-filters) button { padding: 8px; }
