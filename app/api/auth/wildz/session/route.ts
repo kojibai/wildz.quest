@@ -89,7 +89,10 @@ export async function GET(request: NextRequest) {
     });
   } catch {
     return NextResponse.json({ status: "unknown" }, {
-      headers: { "cache-control": "no-store" }
+      headers: {
+        "cache-control": "no-store",
+        ...(!proofSessionSealingConfigured() ? { "x-wildz-session-sealing": "unavailable" } : {})
+      }
     });
   }
 }

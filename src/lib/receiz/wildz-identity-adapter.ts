@@ -298,9 +298,9 @@ export async function connectWildzProofSession(
       vaultKeyId: session.keyId
     });
   }
-  if (session.localAuthority !== "verified") {
-    return wildzRemoteSessionBridge.current();
-  }
+  // No signing work can establish a distribution cookie while the server
+  // cannot seal one. The normal reconnect probe will observe recovery.
+  if (session.localAuthority !== "verified" || current.status === "unavailable") return current;
   // This challenge belongs only to the distribution session. An unavailable
   // transport needs no local key read, decryption, or embedded archive parse.
   const challengeResponse = await fetch("/api/auth/wildz/challenge", {

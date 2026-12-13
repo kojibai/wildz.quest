@@ -2,6 +2,19 @@ export class WildsMessageZeroWriteError extends Error {
   readonly writesOnFailure = 0;
 }
 
+// Scope this to one messenger and actor. The next poll must always be able
+// to see new messages, even after a failed request or an empty response.
+export function createWildsInboxReader<T>(read: (query: string) => Promise<T>) {
+  const pending = new Map<string, Promise<T>>();
+  return (query: string) => {
+    const current = pending.get(query);
+    if (current) return current;
+    const operation = read(query).finally(() => pending.delete(query));
+    pending.set(query, operation);
+    return operation;
+  };
+}
+
 export function wildsMessageRequestFailure(value: unknown): Error {
   const result = value && typeof value === "object" ? value as { error?: unknown; writesOnFailure?: unknown } : null;
   const code = typeof result?.error === "string" ? result.error : "wilds_message_request_failed";

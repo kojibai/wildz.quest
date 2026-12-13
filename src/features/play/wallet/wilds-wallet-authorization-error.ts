@@ -7,15 +7,21 @@ export function walletAuthorizationFailureCode(value: unknown): string {
     ? code : "AUTHORIZATION_UNAVAILABLE";
 }
 
+export function walletConfigurationMissing(code: string | undefined) {
+  return code === "receiz_wallet_application_required" || code === "receiz_wallet_state_secret_required";
+}
+
 export class WildsWalletAuthorizationError extends Error {
   constructor(readonly code: string) {
-    const reason = code === "IDENTITY_NOT_BOUND"
-      ? "Receiz has not connected this seal to its remote account."
-      : code === "APPLICATION_NOT_AUTHORIZED" || code === "SCOPE_NOT_GRANTED"
-        ? "Receiz has not enabled this wallet connection for Wildz."
-        : code === "CHALLENGE_EXPIRED" || code === "CHALLENGE_REPLAYED"
-          ? "The wallet connection challenge expired. Please retry."
-          : "Receiz could not complete the wallet connection.";
+    const reason = walletConfigurationMissing(code)
+      ? "Wallet access is unavailable because this server is missing its Receiz configuration."
+      : code === "IDENTITY_NOT_BOUND"
+        ? "Receiz has not connected this seal to its remote account."
+        : code === "APPLICATION_NOT_AUTHORIZED" || code === "SCOPE_NOT_GRANTED"
+          ? "Receiz has not enabled this wallet connection for Wildz."
+          : code === "CHALLENGE_EXPIRED" || code === "CHALLENGE_REPLAYED"
+            ? "The wallet connection challenge expired. Please retry."
+            : "Receiz could not complete the wallet connection.";
     super(`${reason} No transfer was submitted. Reference: ${code}.`);
     this.name = "WildsWalletAuthorizationError";
   }

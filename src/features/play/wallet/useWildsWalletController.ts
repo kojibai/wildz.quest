@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { gateWildsWalletClientCapabilities, hydrateWildsWalletControllerState, renewWildsWalletControllerState, type WildsWalletControllerState, type WildsWalletPage, type WildsWalletReadResponse } from "./wilds-wallet-controller";
 import { createWildsWalletControllerDriver, type WildsWalletControllerDriver, wildsWalletSharedSessionCache } from "./wilds-wallet-controller-driver";
 
-import { WildsWalletAuthorizationError } from "./wilds-wallet-authorization-error";
+import { walletConfigurationMissing, WildsWalletAuthorizationError } from "./wilds-wallet-authorization-error";
 import { wildzGameplayBackground } from "@/lib/performance/wildz-gameplay-background";
 import { createWildsWalletSendReadiness } from "./wilds-wallet-send-readiness";
 
@@ -77,39 +77,44 @@ export function useWildsWalletController(
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [driver]);
+  const renewReadAuthority = useCallback(() => {
+    if (readAuthorityPromiseRef.current) return readAuthorityPromiseRef.current;
+    if (!options.readAuthorization) return Promise.resolve(false);
+    readAuthorityErrorRef.current = null;
+    const operation = options.readAuthorization.authorize().catch((cause: unknown) => {
+      // A late rejection from another identity must not affect this one's retries.
+      if (readAuthorityPromiseRef.current === operation) {
+        readAuthorityErrorRef.current = cause instanceof WildsWalletAuthorizationError ? cause : null;
+      }
+      return false;
+    });
+    readAuthorityPromiseRef.current = operation;
+    void operation.finally(() => { if (readAuthorityPromiseRef.current === operation) readAuthorityPromiseRef.current = null; });
+    return operation;
+  }, [options.readAuthorization]);
   const secureTransferAuthority = useCallback(async () => {
     const current = driver.state;
     if (options.readAuthorization) {
-      if (!readAuthorityPromiseRef.current) {
-        readAuthorityErrorRef.current = null;
-        const operation = options.readAuthorization.authorize().catch((cause: unknown) => {
-          readAuthorityErrorRef.current = cause instanceof WildsWalletAuthorizationError ? cause : null;
-          return false;
-        });
-        readAuthorityPromiseRef.current = operation;
-        void operation.finally(() => { if (readAuthorityPromiseRef.current === operation) readAuthorityPromiseRef.current = null; });
-      }
-      if (!await readAuthorityPromiseRef.current) throw readAuthorityErrorRef.current ?? new Error("Wallet connection could not be renewed. Your funds and assets have not moved. Please retry.");
+      if (!await renewReadAuthority()) throw readAuthorityErrorRef.current ?? new Error("Wallet connection could not be renewed. Your funds and assets have not moved. Please retry.");
     }
     if (driver.state.identityKey !== current.identityKey || driver.state.authorityGeneration !== current.authorityGeneration) {
       throw new Error("The active account changed. Reopen Send for the current account.");
     }
-  }, [driver, options.readAuthorization]);
+  }, [driver, options.readAuthorization, renewReadAuthority]);
   const refreshWithIdentityAuthority = useCallback(async (refreshOptions: Readonly<{ replace?: boolean }> = {}) => {
     const expected = { identityKey: driver.state.identityKey, authorityGeneration: driver.state.authorityGeneration };
     await driver.refresh(refreshOptions);
     if (driver.state.identityKey !== expected.identityKey || driver.state.authorityGeneration !== expected.authorityGeneration) return;
-    if (!wildsWalletStatusNeedsIdentityReadAuthority(driver.state.status, driver.state.transportAuthorityRequired) || !options.readAuthorization) return;
-    if (!readAuthorityPromiseRef.current) {
-      readAuthorityErrorRef.current = null;
-      const operation = options.readAuthorization.authorize().catch((cause: unknown) => {
-        readAuthorityErrorRef.current = cause instanceof WildsWalletAuthorizationError ? cause : null;
-        return false;
-      });
-      readAuthorityPromiseRef.current = operation;
-      void operation.finally(() => { if (readAuthorityPromiseRef.current === operation) readAuthorityPromiseRef.current = null; });
+    if (!wildsWalletStatusNeedsIdentityReadAuthority(driver.state.status, driver.state.transportAuthorityRequired)) {
+      const previous = readAuthorityErrorRef.current;
+      if (driver.state.status === "verified" && driver.state.balanceBasis === "current" && previous) {
+        readAuthorityErrorRef.current = null;
+        setOperationError(message => message === previous.message ? null : message);
+      }
+      return;
     }
-    const authorized = await readAuthorityPromiseRef.current;
+    if (!options.readAuthorization) return;
+    const authorized = await renewReadAuthority();
     if (driver.state.identityKey !== expected.identityKey || driver.state.authorityGeneration !== expected.authorityGeneration) return;
     if (authorized) {
       setOperationError(null);
@@ -117,7 +122,7 @@ export function useWildsWalletController(
     } else {
       setOperationError(readAuthorityErrorRef.current?.message ?? "Wallet connection could not be renewed. Please retry.");
     }
-  }, [driver, options.readAuthorization]);
+  }, [driver, options.readAuthorization, renewReadAuthority]);
   const admitSourceThenRefresh = useCallback(async (refreshOptions: Readonly<{ replace?: boolean }> = {}) => {
     const expected = { identityKey: driver.state.identityKey, authorityGeneration: driver.state.authorityGeneration };
     const authorization = options.readAuthorization;
@@ -179,7 +184,9 @@ export function useWildsWalletController(
     const retry = async () => {
       if (disposed) return;
       await wildzGameplayBackground.run(async () => {
-        if (disposed) return;
+        // A timer cannot repair missing deployment settings. Explicit actions,
+        // account changes and reconnects can still retry immediately.
+        if (disposed || readAuthorityPromiseRef.current || walletConfigurationMissing(readAuthorityErrorRef.current?.code)) return;
         if (document.visibilityState === "visible" && navigator.onLine !== false
           && driver.state.status !== "verified" && driver.state.requestId === null) {
           await admitSourceThenRefresh();

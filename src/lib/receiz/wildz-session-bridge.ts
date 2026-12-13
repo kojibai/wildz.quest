@@ -203,6 +203,7 @@ export function createWildzRemoteSessionBridge(options: {
     async current() {
       try {
         const response = await fetcher("/api/auth/wildz/session", { cache: "no-store", credentials: "same-origin" });
+        if (response.headers.get("x-wildz-session-sealing") === "unavailable") return disconnected("unavailable");
         return response.ok ? remoteSession(await response.json()) : disconnected("unavailable");
       } catch {
         return disconnected("offline");

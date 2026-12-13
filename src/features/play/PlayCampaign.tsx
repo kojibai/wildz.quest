@@ -734,7 +734,7 @@ export function PlayCampaign({
   const walletObservationPort = useMemo(() => walletReadIdentityKey ? createWildzWalletObservationPort(walletObservationDatabase,
     {keyId: walletReadIdentityKey, actorId: walletIdentityKey, walletObservationEpoch}) : undefined, [walletReadIdentityKey, walletIdentityKey, walletObservationEpoch]);
   const walletController = useWildsWalletController(walletIdentityKey, walletAuthorityGeneration, {
-    backgroundReady: worldVisible,
+    backgroundReady: worldVisible && !marketOnly,
     sourceKey: walletReadIdentityKey ?? undefined,
     incarnation: walletObservationEpoch, observation: admittedWalletPresentation?.observation, observationPort: walletObservationPort,
     authorization: walletTransferAuthorization,
@@ -961,12 +961,18 @@ export function PlayCampaign({
     ?? "Explorer";
   const walletTradeOwnerHandle = walletPublicUsername ? `${walletPublicUsername.replace(/\.receiz\.id$/, "").toLowerCase()}.receiz.id` : null;
   const standaloneMessengerHandle = walletReadIdentityKey ? walletTradeOwnerHandle : null;
+  const livePeers = useMemo(() => multiplayer.remotePlayers
+    .filter((entry) => !entry.practice)
+    .map((entry) => ({ id: entry.playerId, handle: entry.handle })), [multiplayer.remotePlayers]);
   const messenger = useWildsMessenger({
-    guestId: multiplayer.guestId,
+    // A local handle can reopen saved history. Only the matched session can
+    // read that Market inbox. Never substitute the practice player's identity.
+    guestId: marketOnly ? "" : multiplayer.guestId,
+    inboxEnabled: !marketOnly || Boolean(marketMessengerPrincipal),
     authorizeWalletRead: walletReadAuthorization?.authorize,
     selfId: marketOnly ? marketMessengerPrincipal ?? standaloneMessengerHandle ?? "" : multiplayer.selfId,
     selfHandle: marketOnly ? standaloneMessengerHandle ?? "Explorer" : messengerSelfHandle,
-    livePeers: multiplayer.remotePlayers.filter((entry) => !entry.practice).map((entry) => ({ id: entry.playerId, handle: entry.handle }))
+    livePeers
   });
   const walletTradeInbox = useMemo(() => walletPublicUsername
     ? projectWildsWalletTradeInbox(messenger.conversations, walletPublicUsername) : [], [messenger.conversations, walletPublicUsername]);

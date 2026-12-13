@@ -25,7 +25,7 @@ import type {
 } from "@/lib/receiz/wilds-card-transfer";
 import { resourceOfferMessage } from './wilds-resource-messaging';
 import { formatWildsPhiExact } from "./wallet/wilds-wallet-format";
-import { assertWildsPrivateMessagePublished, retryWildsWalletMessageAfterAuthorityRefusal, wildsMessageRequestFailure } from "./wilds-messenger-delivery";
+import { assertWildsPrivateMessagePublished, createWildsInboxReader, retryWildsWalletMessageAfterAuthorityRefusal, wildsMessageRequestFailure } from "./wilds-messenger-delivery";
 import { validateWildsWalletTradeMessage, wildsWalletTradeMessageId, type WildsWalletTradeMessage } from "./wallet/wilds-wallet-trade-messaging";
 import { admitWildsWalletStagedTradeMessage, wildsWalletStagedTradeMessageId } from "./wallet/wilds-wallet-staged-trade-messaging";
 import type { WildsWalletStagedTradeMessage } from "./wallet/wilds-wallet-staged-trade-types";
@@ -99,6 +99,7 @@ export function useWildsMessenger(input: {
   selfId: string;
   selfHandle: string;
   authorizeWalletRead?: () => Promise<boolean>;
+  inboxEnabled?: boolean;
   livePeers: readonly WildsMessengerParticipant[];
 }) {
   const [messageAlert, setMessageAlert] = useState<{ peer: WildsMessengerParticipant; body: string } | null>(null);
@@ -119,6 +120,8 @@ export function useWildsMessenger(input: {
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
   const hydratedActorRef = useRef("");
+  const [cacheActor, setCacheActor] = useState("");
+  const inboxEnabled = Boolean(input.selfId) && input.inboxEnabled !== false;
   const conversationsRef = useRef<WildsConversation[]>([]);
   const roomsRef = useRef<WildsGroupRoom[]>([]);
   const sendingClientIdsRef = useRef(new Set<string>());
@@ -127,13 +130,13 @@ export function useWildsMessenger(input: {
 
   useEffect(() => {
     const admitted=conversations.filter(thread=>thread.participants.some(participant=>participant.id===input.selfId));
-    conversationsRef.current=admitted;
+    conversationsRef.current = admitted.length === conversations.length ? conversations : admitted;
     for(const listener of conversationListenersRef.current)listener(admitted);
   }, [conversations,input.selfId]);
   useEffect(() => { roomsRef.current = rooms; }, [rooms]);
 
   useEffect(() => {
-    if (!input.selfId || hydratedActorRef.current === input.selfId) return;
+    if (hydratedActorRef.current === input.selfId) return;
     hydratedActorRef.current = input.selfId;
     inboxReadyRef.current = false;
     notifiedIdsRef.current.clear();
@@ -141,6 +144,7 @@ export function useWildsMessenger(input: {
     setMessageAlert(null);
     const cache = readCache(input.selfId);
     conversationsRef.current=cache.conversations.filter(thread=>thread.participants.some(participant=>participant.id===input.selfId));
+    setCacheActor(input.selfId);
     setPeers(cache.peers);
     setConversations(cache.conversations);
     setRooms(cache.rooms);
@@ -151,17 +155,19 @@ export function useWildsMessenger(input: {
   allPeersRef.current = allPeers;
 
   useEffect(() => {
-    writeCache(input.selfId, allPeers, conversations, rooms);
-  }, [allPeers, conversations, input.selfId, rooms]);
+    // Do not write the previous render's state over a newly opened archive.
+    if (cacheActor === input.selfId) writeCache(input.selfId, allPeers, conversations, rooms);
+  }, [allPeers, cacheActor, conversations, input.selfId, rooms]);
 
   const refreshRooms = useCallback(async (roomIds?: readonly string[]) => {
-    if (!input.selfId || document.visibilityState === "hidden") return;
+    if (!inboxEnabled || document.visibilityState === "hidden" || navigator.onLine === false) return;
     const inviteIds = conversationsRef.current.flatMap((conversation) => conversation.messages.flatMap((message) => message.context?.kind === "group-invite" ? [message.context.roomId] : []));
     const ids = [...new Set([...(roomIds ?? roomsRef.current.map((room) => room.id)), ...inviteIds])].slice(0, 40);
     if (!ids.length) return;
     try {
       const params = new URLSearchParams({ guestId: input.guestId, ids: ids.join(",") });
       const result = await messengerRequest<{ rooms: WildsGroupRoom[] }>(`/api/wilds/messages/rooms?${params.toString()}`, { cache: "no-store" });
+      if (hydratedActorRef.current !== input.selfId) return;
       setRooms((current) => {
         const byId = new Map(current.map((room) => [room.id, room]));
         for (const room of result.rooms) {
@@ -177,7 +183,7 @@ export function useWildsMessenger(input: {
         return next ? mergeWildsGroupRooms(current, next) : current;
       });
     } catch { /* cached rooms remain available */ }
-  }, [input.guestId, input.selfId]);
+  }, [inboxEnabled, input.guestId, input.selfId]);
 
   const rememberPeer = useCallback((peer: WildsMessengerParticipant) => {
     setPeers((current) => current.some((item) => item.id === peer.id && item.handle === peer.handle)
@@ -185,11 +191,12 @@ export function useWildsMessenger(input: {
   }, []);
 
   const refreshThread = useCallback(async (peer: WildsMessengerParticipant, quiet = false) => {
-    if (!input.selfId) return null;
+    if (!inboxEnabled) return null;
     if (!quiet) setSyncing(true);
     try {
       const params = new URLSearchParams({ guestId: input.guestId, peerId: peer.id, peerHandle: peer.handle });
       const result = await messengerRequest<{ conversation: WildsConversation }>(`/api/wilds/messages/thread?${params.toString()}`, { cache: "no-store" });
+      if (hydratedActorRef.current !== input.selfId) return null;
       setConversations((current) => admitConversationState(current, result.conversation));
       setPending((current) => current.filter((item) => !result.conversation.messages.some((message) => message.clientMessageId === item.message.clientMessageId)));
       setError("");
@@ -200,48 +207,63 @@ export function useWildsMessenger(input: {
     } finally {
       if (!quiet) setSyncing(false);
     }
-  }, [input.guestId, input.selfId]);
+  }, [inboxEnabled, input.guestId, input.selfId]);
+
+  const readInbox = useMemo(() => createWildsInboxReader(async (query) => {
+    const result = await messengerRequest<{ summaries: WildsConversationSummary[]; conversations: WildsConversation[] }>(
+      query ? `/api/wilds/messages/inbox?${query}` : "/api/wilds/messages/inbox", { cache: "no-store" });
+    if (hydratedActorRef.current !== input.selfId) return;
+    // Another tab can change the cookie during a poll. Never mix its threads
+    // into this actor's notifications, trade history or local archive.
+    if (result.conversations.some(thread => !thread.participants.some(peer => peer.id === input.selfId))) return;
+    for (const summary of result.summaries) rememberPeer(summary.peer);
+    const known = new Set(conversationsRef.current.flatMap((thread) => thread.messages.map((message) => message.id)));
+    const incoming = result.conversations.flatMap((thread) => thread.messages.filter((message) =>
+      message.recipientId === input.selfId && !message.deletedAt && !known.has(message.id)
+      && !notifiedIdsRef.current.has(message.id)
+      && Date.parse(message.createdAt) > Date.parse(thread.readThrough[input.selfId] ?? "1970-01-01")));
+    for (const message of incoming) notifiedIdsRef.current.add(message.id);
+    if (inboxReadyRef.current && incoming.length) {
+      const latest = incoming.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).at(-1)!;
+      setMessageAlert({ peer: { id: latest.senderId, handle: latest.senderHandle }, body: latest.body });
+    }
+    inboxReadyRef.current = true;
+    const previous = conversationsRef.current;
+    const next = mergeWildsConversationHistory(previous, result.conversations);
+    conversationsRef.current = next;
+    setConversations(current => {
+      // React can batch a send/thread admission before this update commits.
+      // Merge into that actual state, not the ref snapshot at request return.
+      const admitted = current === previous ? next : mergeWildsConversationHistory(current, result.conversations);
+      const unchanged = admitted.length === current.length && admitted.every((thread, index) =>
+        thread === current[index] || (thread.id === current[index]?.id && JSON.stringify(thread) === JSON.stringify(current[index])));
+      return unchanged ? current : admitted;
+    });
+    void refreshRooms();
+    setError("");
+    return next;
+  }), [input.selfId, refreshRooms, rememberPeer]);
 
   const refreshInbox = useCallback(async (quiet = false) => {
     if (!input.selfId || document.visibilityState === "hidden") return;
+    if (input.inboxEnabled === false || navigator.onLine === false) return;
     if (!quiet) setSyncing(true);
     try {
-      const encodedPeers = allPeersRef.current.map((peer) => encodeURIComponent(JSON.stringify(peer))).join("|");
-      const params = new URLSearchParams({ guestId: input.guestId, peers: encodedPeers });
-      const result = await messengerRequest<{ summaries: WildsConversationSummary[]; conversations: WildsConversation[] }>(`/api/wilds/messages/inbox?${params.toString()}`, { cache: "no-store" });
-      if (hydratedActorRef.current !== input.selfId) return;
-      for (const summary of result.summaries) rememberPeer(summary.peer);
-      const known = new Set(conversationsRef.current.flatMap((thread) => thread.messages.map((message) => message.id)));
-      const incoming = result.conversations.flatMap((thread) => thread.messages.filter((message) =>
-        message.recipientId === input.selfId && !message.deletedAt && !known.has(message.id)
-        && !notifiedIdsRef.current.has(message.id)
-        && Date.parse(message.createdAt) > Date.parse(thread.readThrough[input.selfId] ?? "1970-01-01")));
-      for (const message of incoming) notifiedIdsRef.current.add(message.id);
-      if (inboxReadyRef.current && incoming.length) {
-        const latest = incoming.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).at(-1)!;
-        setMessageAlert({ peer: { id: latest.senderId, handle: latest.senderHandle }, body: latest.body });
-      }
-      inboxReadyRef.current = true;
-      const next=mergeWildsConversationHistory(conversationsRef.current,result.conversations);
-      conversationsRef.current=next;
-      setConversations(current=>{
-        // React can batch a send/thread admission before this update commits.
-        // Merge into that actual state, not the ref snapshot at request return.
-        const admitted=mergeWildsConversationHistory(current,result.conversations);
-        return admitted.length===current.length&&admitted.every((thread,index)=>thread.id===current[index]?.id&&JSON.stringify(thread)===JSON.stringify(current[index]))?current:admitted;
-      });
-      void refreshRooms();
-      setError("");
-      return next;
+      const params = new URLSearchParams();
+      if (input.guestId) params.set("guestId", input.guestId);
+      // The inbox route accepts at most 80 explicit peers.
+      const peers = allPeersRef.current.slice(0, 80);
+      if (peers.length) params.set("peers", peers.map((peer) => encodeURIComponent(JSON.stringify(peer))).join("|"));
+      return await readInbox(params.toString());
     } catch (cause) {
       if (!quiet) setError(cause instanceof Error ? cause.message : "Inbox could not sync");
     } finally {
       if (!quiet) setSyncing(false);
     }
-  }, [input.guestId, input.selfId, refreshRooms, rememberPeer]);
+  }, [input.selfId, input.inboxEnabled, input.guestId, readInbox]);
 
   useEffect(() => {
-    if (!input.selfId) return;
+    if (!inboxEnabled || cacheActor !== input.selfId) return;
     let stopped = false;
     let timer: number | null = null;
     let running = false;
@@ -265,7 +287,7 @@ export function useWildsMessenger(input: {
       window.removeEventListener("online", wake);
       navigator.serviceWorker?.removeEventListener("message", push);
     };
-  }, [input.selfId, open, refreshInbox]);
+  }, [cacheActor, inboxEnabled, input.selfId, open, refreshInbox]);
 
   useEffect(() => {
     if (!messageAlert) return;
@@ -287,7 +309,7 @@ export function useWildsMessenger(input: {
     setNotificationError("");
     const supported = supportsMessagePush();
     setNotificationSupport(supported);
-    if (!input.selfId || input.selfId.startsWith("guest:") || !supported) return;
+    if (!inboxEnabled || input.selfId.startsWith("guest:") || !supported) return;
     let cancelled = false;
     void readMessagePushConfig().then(async (config) => {
       if (cancelled) return;
@@ -299,7 +321,7 @@ export function useWildsMessenger(input: {
       if (!cancelled) setNotificationError(cause instanceof Error ? cause.message : "Message notifications are temporarily unavailable.");
     });
     return () => { cancelled = true; };
-  }, [input.selfId]);
+  }, [inboxEnabled, input.selfId]);
 
   const conversation = selectedPeer
     ? conversations.find((item) => item.id === wildsConversationId(input.selfId, selectedPeer.id)) ?? null
@@ -318,11 +340,8 @@ export function useWildsMessenger(input: {
     setMessageAlert(null);
     setOpen(true);
     if (peer) selectConversation(peer);
-    else {
-      void refreshInbox();
-      void refreshRooms();
-    }
-  }, [refreshInbox, refreshRooms, selectConversation]);
+    else void refreshInbox();
+  }, [refreshInbox, selectConversation]);
 
   useEffect(() => {
     const handleOpen = (data: { type?: string; recipientId?: string; peer?: WildsMessengerParticipant }) => {

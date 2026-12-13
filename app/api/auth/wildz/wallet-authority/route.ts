@@ -1,4 +1,4 @@
-import { walletAuthorizationFailureCode } from "@/features/play/wallet/wilds-wallet-authorization-error";
+import { walletAuthorizationFailureCode, walletConfigurationMissing } from "@/features/play/wallet/wilds-wallet-authorization-error";
 import { NextRequest, NextResponse } from "next/server";
 import { validateReceizProofAuthorityV123, sha256ReceizBytes } from "@receiz/sdk";
 import { createReceizCommerceAdapter, receizCommerceAdapter } from "@/lib/receiz/adapter";
@@ -27,6 +27,14 @@ function registeredApplicationId() {
   const id = process.env.RECEIZ_CLIENT_ID?.trim();
   if (!id) throw new Error("receiz_wallet_application_required");
   return id;
+}
+
+function walletStateSecret() {
+  try {
+    return receizOAuthSecret();
+  } catch {
+    throw new Error("receiz_wallet_state_secret_required");
+  }
 }
 
 function authorityPurpose(request: NextRequest) {
@@ -61,7 +69,7 @@ function failure(cause: unknown) {
   const code = walletAuthorizationFailureCode({ error: receizHttpFailureCode(cause)
     ?? (cause instanceof Error ? cause.message : "receiz_wallet_identity_authority_failed") });
   console.warn("wildz_wallet_authority_rejected", { code });
-  const status = /required/.test(code) ? 401 : /binding|profile|token/.test(code) ? 403 : 400;
+  const status = walletConfigurationMissing(code) ? 503 : /required/.test(code) ? 401 : /binding|profile|token/.test(code) ? 403 : 400;
   return NextResponse.json({ error: code }, { status, headers: { "cache-control": "no-store" } });
 }
 
@@ -72,7 +80,7 @@ export async function GET(request: NextRequest) {
       purpose: authorityPurpose(request),
       session: edgeIdentity(request),
       artifactDigest: request.nextUrl.searchParams.get("artifactDigest") ?? ""
-    }, receizOAuthSecret());
+    }, walletStateSecret());
     const response = NextResponse.json(issued.challenge, { headers: { "cache-control": "no-store" } });
     response.cookies.set(ticketCookie(request), issued.ticket, cookieOptions());
     return response;
@@ -91,7 +99,7 @@ export async function POST(request: NextRequest) {
       purpose: authorityPurpose(request),
       body: await request.json()
     }, {
-      secret: receizOAuthSecret(),
+      secret: walletStateSecret(),
       applicationId: registeredApplicationId(),
       exchange: (input) => receizCommerceAdapter.exchangeProofAuthorityV123(input),
       validate: validateReceizProofAuthorityV123,

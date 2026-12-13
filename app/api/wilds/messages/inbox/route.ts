@@ -21,14 +21,22 @@ function parsePeers(value: string | null) {
 export async function GET(request: NextRequest) {
   try {
     const actor = await resolveWildsMultiplayerActor(request, request.nextUrl.searchParams.get("guestId"));
-    const peers = [...parsePeers(request.nextUrl.searchParams.get("peers")), ...await messagePushPeers(actor.playerId).catch(() => [])];
-    const [published, explicit] = await Promise.all([
+    const peers = parsePeers(request.nextUrl.searchParams.get("peers"));
+    const seen = new Set([actor.playerId]);
+    const hydratePeers = (entries: typeof peers) => Promise.all(entries.flatMap((peer) => {
+      if (seen.has(peer.id)) return [];
+      seen.add(peer.id);
+      return [hydrateWildsConversation(request, actor, peer)];
+    }));
+    // A push directory lookup need not delay known threads or private trades.
+    const [published, explicit, pushed] = await Promise.all([
       hydrateWildsMessengerInbox(actor),
-      Promise.all(peers.map((peer) => hydrateWildsConversation(request, actor, peer))),
+      hydratePeers(peers),
+      messagePushPeers(actor.playerId).catch(() => []).then(hydratePeers),
       hydrateWildzPrivateTrades(request).catch(() => undefined),
     ]);
     const current = getWildsConversationsForActor(actor.playerId);
-    const byId = new Map([...published, ...explicit, ...current].map((conversation) => [conversation.id, conversation]));
+    const byId = new Map([...published, ...explicit, ...pushed, ...current].map((conversation) => [conversation.id, conversation]));
     const summaries = [...byId.values()]
       .filter((conversation) => conversation.messages.length > 0)
       .map((conversation) => wildsConversationSummary(conversation, actor.playerId))
@@ -36,6 +44,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: true, summaries, conversations: [...byId.values()] }, { headers: { "cache-control": "private, no-store" } });
   } catch (cause) {
     const error = cause instanceof Error ? cause.message : "wilds_message_inbox_failed";
-    return NextResponse.json({ ok: false, error }, { status: 503, headers: { "cache-control": "private, no-store" } });
+    const status = error === "wilds_guest_identity_required" ? 401 : 503;
+    return NextResponse.json({ ok: false, error }, { status, headers: { "cache-control": "private, no-store" } });
   }
 }
