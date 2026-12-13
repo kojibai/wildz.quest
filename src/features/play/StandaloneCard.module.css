@@ -54,3 +54,15 @@
  .identity p {font-size:11px}
  .stage {width:100%;gap:10px;padding-top:0}
 }
+
+/* A Market proof column can be narrow even on a wide display. */
+.proof .controls > :is(button,label) {flex:1 0 auto;white-space:nowrap;min-width:max-content}
+.proof .controls svg {flex:none}
+.proof>div {container-type:inline-size}
+@container (max-width:360px) {
+ .proof .controls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .proof .controls button:first-child {grid-column:1/-1}
+}
+@container (max-width:212px) {
+ .proof .controls {grid-template-columns:minmax(0,1fr)}
+}

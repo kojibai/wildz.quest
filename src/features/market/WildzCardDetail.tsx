@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useMemo, useCallback, type ReactNode, type Ref } from "react";
+import { useContext, useRef, useState, useMemo, useCallback, type ReactNode, type Ref } from "react";
 import type { PortableCardAsset } from "../play/portable-card";
 import { currentCreatureHistoryProjection } from "../play/living-card-proof";
 import { isLivingCardAsset } from "../play/living-card-types";
 import Link from "next/link";
 import { parseWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
+import { MarketAssetContext } from "./market-asset-context";
+import { StandaloneCardProof } from "../play/StandaloneCardProof";
+import layout from "../play/StandaloneCard.module.css";
 import styles from "./WildzMarketSheet.module.css";
 
 /** The same full card, title and reading order in the gallery, listing and public link.
@@ -33,6 +36,37 @@ export function WildzCardDetail({ label, navigation, media, kind, title, heading
   const candidate = share?.asset ?? read;
   const complete = asset ?? (candidate && candidate.id === share?.assetId && candidate.proof.digest === share.proofDigest ? candidate : null);
   const handle = share && parseWildzPlayerCoordinate(share.ownerHandle || share.artworkOwnerHandle || "")?.actorId;
+  const market = useContext(MarketAssetContext);
+  const trading = useRef<HTMLElement>(null);
+  const href = share ? `${handle ? `/u/${handle}` : ""}/cards/${encodeURIComponent(share.assetId)}` : "";
+  if (market && market.assetId === share?.assetId) {
+    const card = complete?.proof.digest === market.digest ? complete : undefined;
+    const manifest = card?.manifest;
+    return <section className={styles.marketAsset} aria-label={label}>
+      <div className={styles.detailNav}>{navigation}</div>
+      <header className={styles.assetTitle}>
+        <div className={layout.identity}>
+          {manifest&&<div><span data-rarity={manifest.rarity}>{manifest.rarity}</span>{manifest.cardNumber}</div>}
+          <h2 tabIndex={heading ? -1 : undefined} ref={heading}>{manifest?.name ?? title}</h2>
+          <p>{manifest ? <>{manifest.species} · Stage {manifest.stage} · {manifest.foil}</> : kind}</p>
+        </div>
+        {card ? market.standalone(card,href) : <Link className={styles.cardRoute} href={href}>Open standalone card ↗</Link>}
+      </header>
+      <div className={styles.showcase}>
+        <div className={layout.stage}>{typeof media === "function" ? media(receive) : media}</div>
+        {market.chart(card)}
+      </div>
+      <div className={styles.assetPanels}>
+        <section className={styles.tradePanel} ref={trading} tabIndex={-1} aria-label="Market availability">
+          <h3>{kind}</h3>
+          {children}
+        </section>
+        {card && <CardReading key={card.proof.digest} asset={card} proof={<StandaloneCardProof asset={card}/>}
+          onTrade={()=>{trading.current?.scrollIntoView({block:"nearest"});trading.current?.focus({preventScroll:true});}}/>}
+      </div>
+      {market.history}
+    </section>;
+  }
   return <section className={styles.detail} aria-label={label}>
     <div className={styles.detailNav}>{navigation}</div>
     {showcase && complete ? <>
@@ -48,13 +82,13 @@ export function WildzCardDetail({ label, navigation, media, kind, title, heading
         {complete && <CardReading key={complete.id} asset={complete} />}
         {!share && children}
         {share && <Link prefetch={false} className={styles.cardRoute}
-          href={`${handle ? `/u/${handle}` : ""}/cards/${encodeURIComponent(share.assetId)}`}>Open standalone card ↗</Link>}
+          href={href}>Open standalone card ↗</Link>}
       </div>
     </div>}
   </section>;
 }
 
-function CardReading({asset,proof,onMarket}: {asset: PortableCardAsset;proof?:ReactNode;onMarket?(event:{preventDefault():void}):void}) {
+function CardReading({asset,proof,onMarket,onTrade}: {onTrade?():void;asset: PortableCardAsset;proof?:ReactNode;onMarket?(event:{preventDefault():void}):void}) {
   const [tab, setTab] = useState<"Overview" | "Proof" | "Lineage" | "Offers">("Overview");
   const growth = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset) : null;
   const detail = useMemo(() => {
@@ -70,7 +104,8 @@ function CardReading({asset,proof,onMarket}: {asset: PortableCardAsset;proof?:Re
             <button aria-pressed={tab === item} key={item} onClick={() => setTab(item)} type="button">{item}</button>)}</div>
           {tab==="Proof"&&proof ? proof : <>
           <p>{detail}</p>
-          {tab==="Offers"&&proof&&<Link prefetch={true} onNavigate={onMarket} href={`/market?card=${encodeURIComponent(asset.id)}`}>View in Market →</Link>}
+          {tab==="Offers"&&onTrade&&<button type="button" onClick={onTrade}>View market availability ↑</button>}
+          {tab==="Offers"&&proof&&!onTrade&&<Link prefetch={true} onNavigate={onMarket} href={`/market?card=${encodeURIComponent(asset.id)}`}>View in Market →</Link>}
           {tab==="Lineage"&&proof&&<dl className={styles.detailFacts}>
             <div><dt>Root card</dt><dd>{asset.manifest.lineage.rootAssetId}</dd></div>
             <div><dt>Captured</dt><dd>{asset.manifest.capturedAt}</dd></div>

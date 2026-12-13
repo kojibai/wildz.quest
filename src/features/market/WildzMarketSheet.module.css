@@ -407,17 +407,17 @@
 .showcase .valueDetails {margin-top:0;}
 .showcase .valueDetails>summary {font-size:13px;min-height:46px;}
 .showcase .valueDetails pre {white-space:pre-wrap;word-break:break-all;}
-.standalone .reading {padding:clamp(14px,2.5vw,26px);background:#0e1b17;border:1px solid var(--market-line);border-radius:22px;margin-top:24px;font-size:14px;}
-.standalone .reading :global(.wilds-card-dock-tabs) {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;border-bottom:1px solid var(--market-line);padding-bottom:12px;overflow:visible;}
-.standalone .reading :global(.wilds-card-dock-tabs) button {padding:0;background:transparent;color:#a0b8aa;border:1px solid transparent;}
-.standalone .reading :global(.wilds-card-dock-tabs) button[aria-pressed=true] {background:#233e2c;color:#d4fb9e;border-color:#3a5942;}
-.standalone .reading :global(.wilds-card-dock-tabs) button:hover:not(:disabled):not([aria-pressed=true]) {background:#1c3025;}
-.standalone .reading :global(.wilds-card-dock-tabs) button[aria-pressed=true]:hover:not(:disabled) {background:#233e2c;}
-.standalone .detailFacts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px;border:none;}
-.standalone .detailFacts>div {border:0;min-width:0;display:grid;align-content:start;gap:7px;padding:12px;border-radius:12px;background:#14261f;}
-.standalone .detailFacts dd {text-align:left;font-size:14px;}
-.standalone .detailFacts dd:last-child {font-variant-numeric:tabular-nums;}
-.standalone .reading .detailFacts:has(>div:nth-child(5)) dd {font-size:20px;font-weight:650;}
+:is(.standalone,.marketAsset) .reading {padding:clamp(14px,2.5vw,26px);background:#0e1b17;border:1px solid var(--market-line);border-radius:22px;margin-top:24px;font-size:14px;}
+:is(.standalone,.marketAsset) .reading :global(.wilds-card-dock-tabs) {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;border-bottom:1px solid var(--market-line);padding-bottom:12px;overflow:visible;}
+:is(.standalone,.marketAsset) .reading :global(.wilds-card-dock-tabs) button {padding:0;background:transparent;color:#a0b8aa;border:1px solid transparent;}
+:is(.standalone,.marketAsset) .reading :global(.wilds-card-dock-tabs) button[aria-pressed=true] {background:#233e2c;color:#d4fb9e;border-color:#3a5942;}
+:is(.standalone,.marketAsset) .reading :global(.wilds-card-dock-tabs) button:hover:not(:disabled):not([aria-pressed=true]) {background:#1c3025;}
+:is(.standalone,.marketAsset) .reading :global(.wilds-card-dock-tabs) button[aria-pressed=true]:hover:not(:disabled) {background:#233e2c;}
+:is(.standalone,.marketAsset) .detailFacts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px;border:none;}
+:is(.standalone,.marketAsset) .detailFacts>div {border:0;min-width:0;display:grid;align-content:start;gap:7px;padding:12px;border-radius:12px;background:#14261f;}
+:is(.standalone,.marketAsset) .detailFacts dd {text-align:left;font-size:14px;}
+:is(.standalone,.marketAsset) .detailFacts dd:last-child {font-variant-numeric:tabular-nums;}
+:is(.standalone,.marketAsset) .reading .detailFacts:has(>div:nth-child(5)) dd {font-size:20px;font-weight:650;}
 @media(max-width:740px){
  .standalone .detailNav {padding:8px 0;gap:6px;}
  .standalone .cardRoute {padding:8px 10px;font-size:12px;gap:3px;}
@@ -429,14 +429,63 @@
  .pricePill>span:first-child {font-size:9px;letter-spacing:.08em;}
  .pricePill .movement {font-size:11px;}
  .standalone .cardPreview[data-full] {width:min(100%,max(265px,36dvh),345px);}
- .standalone .reading {margin-top:16px;}
- .standalone .reading :global(.wilds-card-dock-tabs) {gap:1px;}
- .standalone .reading :global(.wilds-card-dock-tabs) button {font-size:clamp(11px,3vw,13px);}
- .standalone .detailFacts {grid-template-columns:repeat(2,minmax(0,1fr));}
- .standalone .detailFacts:has(>div:nth-child(5)) {grid-template-columns:repeat(3,minmax(0,1fr));}
+ :is(.standalone,.marketAsset) .reading {margin-top:16px;}
+ :is(.standalone,.marketAsset) .reading :global(.wilds-card-dock-tabs) {gap:1px;}
+ :is(.standalone,.marketAsset) .reading :global(.wilds-card-dock-tabs) button {font-size:clamp(11px,3vw,13px);}
+ :is(.standalone,.marketAsset) .detailFacts {grid-template-columns:repeat(2,minmax(0,1fr));}
+ :is(.standalone,.marketAsset) .detailFacts:has(>div:nth-child(5)) {grid-template-columns:repeat(3,minmax(0,1fr));}
  .showcase .cursorLine {grid-template-columns:minmax(0,1fr);}
  .showcase .cursorLine strong {grid-column:1/-1;grid-row:3;text-align:left;}
  .showcase .valuePanel {padding-top:10px;border-radius:18px;}
  .showcase .instrument {margin-top:10px;}
  .showcase .metrics dd {font-size:13px;}
+}
+
+
+/* The card, chart and trading controls share the same width on both routes. */
+.routePreview {position:fixed;inset:0;z-index:2147483646;}
+.marketAsset {position:relative;max-width:1080px;margin:0 auto;padding:0 0 18px;--market-line:#2a433a;}
+.content:has(.marketAsset) {max-width:1152px;}
+.marketScroll:has(.marketAsset) .backdrop {height:270px;mask-image:linear-gradient(#0009,transparent 98%);}
+.marketAsset .detailNav {margin:12px 0 0;padding:0 0 14px;border-bottom:1px solid #b7e0b62e;}
+.marketAsset .backLink {display:inline-flex;align-items:center;text-decoration:none;}
+.assetTitle {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:22px 0 18px;}
+.assetTitle h2 {font-size:clamp(28px,4.5vw,46px);line-height:1.05;letter-spacing:-.045em;margin:8px 0 5px;overflow-wrap:anywhere;}
+.assetTitle .cardRoute {flex:none;gap:7px;padding:0 16px;border:1px solid #587452;border-radius:25px;color:#d9f5bb;background:#192f23;font-size:13px;font-weight:600;}
+.assetTitle .cardRoute:hover {background:#28462e;}
+.marketAsset .insights {display:block;margin:0;}
+.marketAsset .liveValue {margin:12px 0 0;font-size:clamp(20px,6cqi,30px);}
+.marketAsset .valueSubline {font-size:11px;margin:6px 0 0;}
+.marketAsset .ask {margin:6px 0;}
+.assetPanels {display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:20px clamp(22px,4vw,54px);align-items:start;margin:24px 0;}
+.marketAsset .assetPanels .reading {margin:0;min-width:0;}
+.tradePanel,.marketAsset .history {min-width:0;background:linear-gradient(145deg,#11231d,#0d1815);border:1px solid var(--market-line);border-radius:22px;padding:clamp(16px,2.4vw,24px);}
+.tradePanel>h3 {margin:0 0 8px;color:#bee895;font:650 11px/1.5 system-ui;letter-spacing:.09em;text-transform:uppercase;}
+.tradePanel .seller {margin:0;color:#c1d1c7;}
+.tradePanel .seller a {font-weight:600;}
+.tradePanel .purchaseDock {border-top:1px solid var(--market-line);margin-top:16px;padding-top:16px;}
+.tradePanel .purchaseDock h3 {font-size:20px;margin:0;letter-spacing:-.025em;}
+.tradePanel .provenance:last-child {border:none;padding-bottom:0;}
+.tradePanel>.purchaseDock+.detailFacts {margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr));}
+.tradePanel>.detailFacts dd {overflow-wrap:anywhere;}
+.tradePanel {container-type:inline-size;}
+@container (max-width:375px) {
+ .tradePanel>.purchaseDock+.detailFacts {grid-template-columns:minmax(0,1fr);gap:0;border-radius:12px;overflow:hidden;}
+ .tradePanel>.detailFacts>div {display:flex;align-items:center;justify-content:space-between;border-radius:0;padding:9px 12px;}
+ .tradePanel>.detailFacts>div+div {border-top:1px solid var(--market-line);}
+ .tradePanel>.detailFacts dd {text-align:right;}
+}
+.marketAsset .history .sectionHeading {margin-top:0;}
+.marketAsset .reading .detailFacts dd {overflow-wrap:anywhere;}
+.marketAsset :is(a,.tradePanel):focus-visible {outline:2px solid var(--market-accent);outline-offset:3px;}
+@media(max-width:740px){
+ .content:has(.marketAsset) {padding:10px 14px 16px;}
+ .marketAsset .detailNav {margin:4px 0 0;padding-bottom:8px;}
+ .assetTitle {padding:14px 0 8px;gap:6px;}
+ .assetTitle .cardRoute {font-size:11px;padding:0 10px;gap:4px;}
+ .assetTitle>div>div {flex-wrap:wrap;gap:5px;font-size:10px;}
+ .assetTitle p {font-size:12px;}
+ .marketAsset .cardPreview[data-full] {width:min(100%,max(250px,36dvh),345px);}
+ .assetPanels {grid-template-columns:minmax(0,1fr);gap:16px;margin:16px 0;}
+ .tradePanel,.marketAsset .history {border-radius:18px;}
 }

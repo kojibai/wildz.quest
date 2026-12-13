@@ -49,3 +49,21 @@ test("house suggestions round to cents, preserve the resale basis and never auth
   assert.equal(marketPriceInput("110090"),"1100.90");
   for(const invalid of [null,"","0","-20","4.5","1000000001"])assert.equal(housePrices(invalid),null);
 });
+
+test("first paint includes the same verified chart with no proof replay payload",async()=>{
+  const {cardPricePreview}=await import("../src/lib/receiz/wildz-card-price-preview");
+  const card=marketFixtureCards[1]!;
+  const at="15620793067140";
+  const preview=await cardPricePreview(card,at);
+  const full=await calculateWildzMarketLocalValueV129(card,{valuationKaiUPulse:at});
+  assert.ok(preview.status==="ready"&&full.status==="ready");
+  assert.equal(preview.value.proofDigest,card.proof.digest);
+  assert.equal(preview.value.projectionDigest,full.value.projectionDigest);
+  assert.deepEqual(preview.value.samples,full.value.samples);
+  assert.equal(preview.value.detailsDeferred,true);
+  assert.equal(preview.value.replay,undefined);
+  assert.equal(preview.value.calculation.length,0);
+  const edited=structuredClone(card);
+  edited.manifest.name="Changed";
+  assert.equal((await cardPricePreview(edited,at)).status,"unavailable");
+});

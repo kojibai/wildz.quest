@@ -4,7 +4,7 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import Image from 'next/image';
 import {marketCardView,retainMarketCardView} from '../play/standalone-card-handoff';
 import {wildzMarketValueBadge} from './wildz-market-value';
-import type {ChartMovement} from './WildzValueChart';
+import {MarketAssetScope} from './MarketAssetScope';
 import {MarketCardArrival} from './MarketCardArrival';
 import {HouseResalePrice} from './HouseResalePrice';
 import {isWildzHouse} from './wildz-house-pricing';
@@ -20,7 +20,7 @@ import {validateWildzCardCheckoutUrlV128} from '../../lib/receiz/wildz-card-chec
 import styles from './WildzMarketSheet.module.css';
 import {MarketArtwork,WildzMarketDiscovery,WildzMarketListingDetail} from './WildzMarketDiscovery';
 import {WildzMarketOwnedDetail,WildzMarketOffers} from './WildzMarketCommunity';
-import {WildzMarketAssetInsights,WildzMarketTradeHistory} from './WildzMarketInsights';
+import {WildzMarketTradeHistory} from './WildzMarketInsights';
 import {initialMarketDiscovery} from './wildz-market-discovery';
 import {wildzMarketCardKey,wildzMarketPreparedCardView} from './wildz-market-card-preparation';
 import type {WildzMarketOwnedCard} from '../../lib/receiz/wildz-market-collection';
@@ -127,8 +127,6 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
  const arrival=useMemo(()=>marketCardView(initialAssetId),[initialAssetId]);
  useEffect(()=>arrival?retainMarketCardView(arrival):undefined,[arrival]);
  const carried=linkedId===arrival?.asset.id?arrival:undefined;
- const [linkedMovement,setLinkedMovement]=useState<ChartMovement>();
- const linkedPeriod=linkedMovement?.period==="Recent"?arrival?.movement:linkedMovement??arrival?.movement;
  const detailed=linkedId ? active.find(item=>item.asset.kind==='creature' && item.asset.assetId===linkedId)
   : detail?.service===service?snapshot.listings.find(item=>item.listingId===detail.listingId):undefined;
  const history=snapshot.history??[],transfers=snapshot.transfers??[];
@@ -136,12 +134,11 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
   if(carried&&card.assetId===carried.asset.id&&card.proofDigest===carried.digest){
    const estimate=carried.estimate?.status==='ready'?carried.estimate.value:null;
    const value=card.value??(estimate?wildzMarketValueBadge(estimate):undefined);
-   return {...card,asset:card.asset??carried.asset,value:value&&linkedPeriod?{...value,changeBps:linkedPeriod.bps}:value};
+   return {...card,asset:card.asset??carried.asset,value};
   }
   const prepared=warmup?.preparer.peek([card]).get(wildzMarketCardKey(card));return prepared?wildzMarketPreparedCardView(prepared,card):card;};
  const detailedCard=completeDetailCard(linkedId && !detailed ? snapshot.collection?.find(card=>card.assetId===linkedId)
   : detail?.service===service?snapshot.collection?.find(card=>card.assetId===detail.assetId):undefined);
- const [openedAsset,setOpenedAsset]=useState<WildzMarketOwnedCard["asset"]>();
  const listedCard=detailed?.asset.kind==='creature'?completeDetailCard(snapshot.collection?.find(card=>detailed.asset.kind==='creature'&&card.assetId===detailed.asset.assetId&&card.ownerHandle===detailed.sellerHandle)):undefined;
  const arrivalCard=(!detailed&&!detailedCard)?carried?.asset:undefined;
  const detailReady=Boolean(detailed||detailedCard||arrivalCard);
@@ -214,6 +211,11 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
   });
  };
 
+ const selectedCard=listedCard??detailedCard;
+ const assetId=tab==='browse'?(detailed?.asset.kind==='creature'?detailed.asset.assetId:detailedCard?.assetId):undefined;
+ const digest=selectedCard?.proofDigest??'';
+ const source=carried?.digest===digest?carried:undefined;
+ const assetDetail=tab==='browse'?detailed?<WildzMarketListingDetail listing={detailed} card={listedCard} ownerHandle={service?.binding.ownerHandle??''} busy={busy} unavailable={unavailable} onBack={backToListings} onReview={()=>preview(detailed.listingId)} onManage={()=>{setActivityScope('listings');changeTab('activity');}} onChart={scrollToChart}/>:detailedCard?<WildzMarketOwnedDetail card={detailedCard} onReviewOffers={()=>{setActivityScope('offers');changeTab('activity');}} service={service} busy={busy||unavailable} onBack={backToListings} onChart={scrollToChart} onOffer={async request=>{if(!service?.makeOffer)return;const result=await runtime.run('Send offer',()=>service.makeOffer!(request));showResult(result);if(result?.status==='completed'&&live.current.service===service){setActivityScope('offers');changeTab('activity');}return result;}}/>:null:null;
  return <div className={`wildz-market-sheet ${styles.sheet}`} aria-label="Player market" onKeyDown={event=>{if(event.key==='Escape'&&detailReady){event.stopPropagation();backToListings();}}}>
   <div className={styles.marketScroll} ref={scroll} data-market-scroll tabIndex={-1}>
    <div className={styles.backdrop} data-tab={tab} aria-hidden="true"><Image src="/images/market/forest-header.webp" alt="" fill sizes="100vw" priority/></div>
@@ -223,7 +225,11 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
     {tab!=='browse'&&identityControl?<MarketIdentityControl {...identityControl}/>:null}
     {unavailable?<p className={styles.status} role="status">Connect your Receiz ID to browse and trade.</p>:null}
     {!unavailable&&(ui.message||snapshot.status==='unavailable'&&snapshot.message)?<p className={styles.status} role="status" data-error={ui.error||undefined}>{ui.message||snapshot.message}</p>:null}
-    {tab==='browse'?detailed?<WildzMarketListingDetail onAsset={setOpenedAsset} listing={detailed} card={listedCard} ownerHandle={service?.binding.ownerHandle??''} busy={busy} unavailable={unavailable} onBack={backToListings} onReview={()=>preview(detailed.listingId)} onManage={()=>{setActivityScope('listings');changeTab('activity');}} onChart={scrollToChart}/>:detailedCard?<WildzMarketOwnedDetail onAsset={setOpenedAsset} card={detailedCard} onReviewOffers={()=>{setActivityScope('offers');changeTab('activity');}} service={service} busy={busy||unavailable} onBack={backToListings} onChart={scrollToChart} onOffer={async request=>{if(!service?.makeOffer)return;const result=await runtime.run('Send offer',()=>service.makeOffer!(request));showResult(result);if(result?.status==='completed'&&live.current.service===service){setActivityScope('offers');changeTab('activity');}return result;}}/>:null:null}
+    {assetId ? <MarketAssetScope key={assetId+digest} assetId={assetId} proofDigest={digest} service={service}
+      sales={history} transfers={transfers} ask={detailed?.priceUsdCents}
+      initialValue={source?.estimate} initialMovement={source?.movement} qr={source?.qr}>
+      {assetDetail}
+    </MarketAssetScope> : assetDetail}
     {arrivalCard&&<MarketCardArrival asset={arrivalCard} initialMovement={carried?.movement} estimate={carried?.estimate} qr={carried?.qr} status={snapshot.status} onBack={backToListings}/>}
     {linkedId && !detailReady && snapshot.status==="ready" &&
       <p role="status" className={styles.status}>This card isn’t in the current Market results. <button type="button" onClick={backToListings}>Browse all</button></p>}
@@ -233,8 +239,6 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
      {snapshot.collectionMessage?<p className={styles.note} role="status">{snapshot.collectionMessage}</p>:null}
      {held?<button type="button" className={styles.activityLink} onClick={()=>changeTab('sell')}>Check pending listing · {held.title}</button>:null}
     </div>}
-  {tab==='browse'&&detailedCard?<WildzMarketAssetInsights key={detailedCard.assetId} initialValue={carried?.digest===detailedCard.proofDigest?carried?.estimate:undefined} initialPeriod={carried?.movement?.period} onMovement={carried?setLinkedMovement:undefined} asset={detailedCard.asset??openedAsset} assetId={detailedCard.assetId} proofDigest={detailedCard.proofDigest} service={service} sales={history} transfers={transfers}/>:null}
-  {tab==='browse'&&detailed?.asset.kind==='creature'?<WildzMarketAssetInsights key={detailed.asset.assetId} initialValue={carried?.digest===listedCard?.proofDigest?carried?.estimate:undefined} initialPeriod={carried?.movement?.period} onMovement={carried?setLinkedMovement:undefined} assetId={detailed.asset.assetId} asset={listedCard?.asset??openedAsset} ask={detailed.priceUsdCents} proofDigest={listedCard?.proofDigest??''} service={service} sales={history} transfers={transfers}/>:null}
   {tab==='sell'?<section aria-label="Sell an asset" className={styles.stack}>
    <div className={styles.sectionHeading}><h3>Choose what to list</h3><span>From your wallet</span></div>
    {snapshot.sellables.length||held?<div className={styles.sellLayout}><div className={styles.sellForm}>

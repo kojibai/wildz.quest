@@ -1,5 +1,5 @@
 import { verifyAnyWildsCard, type PortableCardAsset } from "../../features/play/portable-card";
-import { parsePublicWildsCardRecord, type PublicWildsCardRecord } from "../../features/play/public-card-registry";
+import { parsePublicWildsCardRecord, type PublicWildsCardRecord } from "../../features/play/public-card-record";
 import { WILDZ_PRODUCT } from "../wildz/product";
 import { restoreWildzPublicState } from "./wildz-public-state";
 import { parseWildzPlayerCoordinate } from "./wildz-player-coordinate";

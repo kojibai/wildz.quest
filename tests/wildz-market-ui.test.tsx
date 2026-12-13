@@ -196,6 +196,11 @@ test('a shared card opens its live listing or exact unlisted detail without star
    assert.ok(html.includes(listed?'aria-label="Listing details"':'aria-label="Creature details"'));
    assert.ok(html.includes('/u/seller/cards/'+encodeURIComponent(held.id)));
    assert.ok(html.includes('aria-label="Card details and transactions"'));
+   assert.equal(html.match(/aria-label="Live proof value"/g)?.length,1);
+   assert.equal(html.match(/aria-label="Ownership and trade history"/g)?.length,1);
+   assert.ok(html.indexOf('aria-label="Live proof value"')<html.indexOf('aria-label="Market availability"'));
+   assert.ok(html.includes('Open standalone card'));
+   assert.ok(html.includes(held.manifest.cardNumber));
    assert.equal(f.calls(),0);
  }
 });

@@ -15,7 +15,7 @@ import type {PortableCardAsset} from '../play/portable-card';
 import {millisecondsUntilNextKaiPulse} from '../play/kai-klok-moment';
 import {MarketAmount} from './WildzMarketAmount';
 import {formatWildsPhiExact,formatWildsUsdCents} from '../play/wallet/wilds-wallet-format';
-import {marketHandle} from './WildzMarketDiscovery';
+import {marketHandle} from './market-handle';
 import styles from './WildzMarketSheet.module.css';
 
 export function WildzMarketTradeHistory({sales,transfers,assetId}:{sales:readonly WildzMarketSale[];transfers:readonly WildzMarketTransfer[];assetId?:string}){
@@ -34,11 +34,11 @@ export function WildzMarketTradeHistory({sales,transfers,assetId}:{sales:readonl
  </section>;
 }
 
-export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,sales,transfers,initialValue,readDetails,active=true,showcase,hideTrades,initialPeriod,onMovement}:{initialPeriod?:string;onMovement?(movement:ChartMovement):void;hideTrades?:boolean;showcase?:{identity:ReactNode;media:ReactNode};ask?:string;asset?:PortableCardAsset;assetId:string;proofDigest:string;service:Pick<WildzMarketServiceV128,'readValue'>|null;sales:readonly WildzMarketSale[];transfers:readonly WildzMarketTransfer[];initialValue?:WildzMarketValueRead;readDetails?():Promise<WildzMarketValueRead>;active?:boolean}){
+export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,sales,transfers,initialValue,readDetails,active=true,showcase,hideTrades,initialPeriod,onMovement,onValue,initialUnit}:{initialUnit?:"usd"|"phi";onValue?(read:WildzMarketValueRead):void;initialPeriod?:string;onMovement?(movement:ChartMovement):void;hideTrades?:boolean;showcase?:{identity:ReactNode;media:ReactNode};ask?:string;asset?:PortableCardAsset;assetId:string;proofDigest:string;service:Pick<WildzMarketServiceV128,'readValue'>|null;sales:readonly WildzMarketSale[];transfers:readonly WildzMarketTransfer[];initialValue?:WildzMarketValueRead;readDetails?():Promise<WildzMarketValueRead>;active?:boolean}){
  const [movement,setMovement]=useState<ChartMovement>();
  useEffect(()=>{if(showcase&&movement)onMovement?.(movement);},[movement,onMovement,showcase]);
  const [calculationOpen,setCalculationOpen]=useState(false);
- const [read,setRead]=useState<{assetId:string;service:Pick<WildzMarketServiceV128,'readValue'>;result:WildzMarketValueRead}|null>(null),[unit,setUnit]=useState<'phi'|'usd'>('usd');
+ const [read,setRead]=useState<{assetId:string;service:Pick<WildzMarketServiceV128,'readValue'>;result:WildzMarketValueRead}|null>(null),[unit,setUnit]=useState<'phi'|'usd'>(initialUnit??'usd');
  const needDetails=calculationOpen&&!!readDetails;
  const headline=useRef<HTMLElement>(null);
  const valuePanel=useRef<HTMLElement>(null);
@@ -85,6 +85,7 @@ export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,
  },[assetId,proofDigest,service,active,needDetails,readDetails,initialValue]);
  const result=read?.assetId===assetId&&read.service===service?read.result:initialValue??null;
  const value=result?.status==='ready'&&result.value.assetId===assetId&&result.value.proofDigest===proofDigest?result.value:null;
+ useEffect(()=>{if(value&&result)onValue?.(result);},[value,result,onValue]);
  const displayUnit=unit==='usd'&&value?.displayUsdCents===null?'phi':unit;
  const held=asset?.id===assetId&&asset.proof.digest===proofDigest?asset:undefined;
  const label=(phi:string,usd:string|null)=>displayUnit==='phi'?<MarketAmount amount={phi} unit="phi"/>:usd===null?'—':<MarketAmount amount={usd} unit="usd"/>;
@@ -118,7 +119,7 @@ export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,
     setCalculationOpen(event.currentTarget.open);
    }}>
     <summary>How this value is calculated<ChevronDown size={17}/></summary>
-    {calculationOpen&&(value?<ValueDetails value={value} namePercent={namePercent} asset={held}/>:<p>The calculation will appear with the verified value.</p>)}
+    {calculationOpen&&(value&&!value.detailsDeferred?<ValueDetails value={value} namePercent={namePercent} asset={held}/>:<p>The calculation will appear with the verified value.</p>)}
    </details>
   </section>{!showcase&&!hideTrades&&<WildzMarketTradeHistory assetId={assetId} sales={sales} transfers={transfers}/>}
  </div>;

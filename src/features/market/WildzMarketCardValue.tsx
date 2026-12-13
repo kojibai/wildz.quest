@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { MarketAssetContext } from "./market-asset-context";
+import { useContext, useCallback, useEffect, useRef } from "react";
 import { ValueMovement } from "./ValueMovement";
 import type { WildzMarketOwnedCard } from "../../lib/receiz/wildz-market-collection";
 import { MarketAmount } from "./WildzMarketAmount";
@@ -25,10 +26,14 @@ export function CardValue({ card, onChart, onVisible, compact = false, href, per
     observer.observe(badge.current);
     return () => observer.disconnect();
   }, [card.assetId, card.proofDigest, onVisible]);
-  const bps = card.value?.changeBps;
+  const scope = useContext(MarketAssetContext);
+  const live = compact && scope?.assetId === card.assetId && scope.digest === card.proofDigest ? scope : null;
+  const value = live?.badge ?? card.value;
+  const bps = live?.movement ? live.movement.bps : value?.changeBps;
+  const phi = live?.movement?.unit === "phi" || value?.displayUsdCents === null;
   const content = <>{!compact ? <span>Proof value</span> : null}<div>
-    <span className={styles.amountSlot}>{card.value ? <MarketAmount badge amount={card.value.displayUsdCents ?? card.value.proofValuePhiMicro} unit={card.value.displayUsdCents === null ? "phi" : "usd"}/> : <strong>{card.valueUnavailable ? "Value unavailable" : "—"}</strong>}</span>
-    {card.value && <ValueMovement bps={bps} period={period??"Recent chart window"}/>}
+    <span className={styles.amountSlot}>{value ? <MarketAmount badge amount={phi ? value.proofValuePhiMicro : value.displayUsdCents!} unit={phi ? "phi" : "usd"}/> : <strong>{card.valueUnavailable ? "Value unavailable" : "—"}</strong>}</span>
+    {value && <ValueMovement bps={bps} period={live?.movement?.period??period??"Recent chart window"}/>}
   </div></>;
   const props = { ref: setBadge, className: styles.tileValue, "data-market-value-asset": card.assetId, title: card.valueUnavailable };
   return href

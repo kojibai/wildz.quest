@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Check, Copy, Download, FileCheck2, ShieldCheck, TriangleAlert } from "lucide-react";
 import { WILDZ_PRODUCT } from "@/lib/wildz/product";
-import { downloadBlob, portableCreatureFilename } from "./card-export";
+import { downloadBlob, portableCreatureFilename } from "./card-download";
 import { projectLivingCardDossier } from "./living-card-dossier";
 import { isLivingCardAsset } from "./living-card-types";
 import type { PortableCardAsset } from "./portable-card";

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createPublicWildsCardRecord, parsePublicCardParam, type PublicWildsCardRecord } from "@/features/play/public-card-registry";
+import { createPublicWildsCardRecord, parsePublicCardParam, type PublicWildsCardRecord } from "@/features/play/public-card-record";
 import { verifyAnyWildsCard, type PortableCardAsset } from "@/features/play/portable-card";
 import { createReceizCommerceAdapter } from "./adapter";
 import { resolveSdkPublicWildzCard, resolveSdkPublicWildzCardRecord, resolveSdkPublicWildzCardArtwork } from "./wildz-market-public-card";
@@ -24,11 +24,26 @@ export async function resolvePublicWildsCardRecord(
 ): Promise<PublicWildsCardRecord | null> {
   const { assetId } = parsePublicCardParam(rawAssetId);
   const adapter = createReceizCommerceAdapter();
-  const exact = await resolveSdkPublicWildzCardRecord(assetId,{adapter,requestOrigin,profileHandle});
+  // The exact-record reader and legacy recovery can visit the same URL.
+  // Reuse successful transport reads for this request only. A failed read
+  // can still retry and the two readers retain their own admission rules.
+  const reads = new Map<string,ReturnType<typeof adapter.readAppStateByUrl>>();
+  const transport = {
+    resolvePublicStore: adapter.resolvePublicStore.bind(adapter),
+    readAppStateByUrl(url:string) {
+      const existing = reads.get(url);
+      if (existing) return existing;
+      const read = adapter.readAppStateByUrl(url);
+      reads.set(url,read);
+      void read.catch(()=>reads.delete(url));
+      return read;
+    }
+  };
+  const exact = await resolveSdkPublicWildzCardRecord(assetId,{adapter:transport,requestOrigin,profileHandle});
   if (exact) return exact;
   if (profileHandle) return null;
   const repository = createReceizWildzPublicRepository({ adapter });
-  let asset: PortableCardAsset | null = await resolveSdkPublicWildzCard(assetId, { adapter, requestOrigin, profileHandle });
+  let asset: PortableCardAsset | null = await resolveSdkPublicWildzCard(assetId, { adapter:transport, requestOrigin, profileHandle });
   let registeredAt = new Date().toISOString();
   if (asset) return createPublicWildsCardRecord(asset, requestOrigin, registeredAt);
   let repositoryFailure: unknown = null;

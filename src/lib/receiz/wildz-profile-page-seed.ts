@@ -2,7 +2,8 @@ import type { PublicWildzProfileRecord } from "./wildz-profile-record";
 import type { WildzProfilePageSeed } from "../../features/profile/profile-page-seed";
 import type { PublicWildzCard } from "../../features/profile/public-profile";
 import { verifyAnyWildsCard, type PortableCardAsset } from "../../features/play/portable-card";
-import { calculateWildzMarketLocalValueV129, calculateWildzMarketLocalSummaryV129 } from "../../features/market/wildz-market-value-local-v129";
+import {cardPricePreview} from "./wildz-card-price-preview";
+import { calculateWildzMarketLocalSummaryV129 } from "../../features/market/wildz-market-value-local-v129";
 import { profileVaultCardImageUrl } from "../../features/profile/profile-vault-card";
 import { receizKaiNow } from "@receiz/sdk";
 import { publicWildzProfileCards } from "./wildz-profile-record";
@@ -32,11 +33,7 @@ export async function prepareWildzProfilePageSeed(record: PublicWildzProfileReco
     // that read when an older profile references another proof, without using
     // the different revision for values, custody or the carried Vault packet.
     if (!asset) return { id: card.id, asset: null, artwork };
-    const value = await calculateWildzMarketLocalValueV129(asset, { valuationKaiUPulse: at });
-    if (value.status === "ready") {
-      const { localModel: _model, sdkProjection: _sdk, replay: _replay, ...display } = value.value;
-      return { id: card.id, asset, value: { status: "ready" as const, value: { ...display, calculation: [], detailsDeferred: true } }, artwork };
-    }
+    const value = await cardPricePreview(asset,at);
     return { id: card.id, asset, value, artwork };
   }));
   const rows = prepared.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);

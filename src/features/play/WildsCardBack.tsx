@@ -3,7 +3,7 @@
 import Image from "next/image.js";
 import Link from "next/link.js";
 import React, { useMemo, useState } from "react";
-import { downloadPortableCard, portableCardPngBlob, readPortableCardFromPng, type PortableCardPngProof } from "./card-export";
+import type { PortableCardPngProof } from "./card-export";
 import { compactProofFingerprint, projectLivingCardDossier } from "./living-card-dossier";
 import { cardDeathRecord } from "./card-death-record";
 import type { AdventureCardCondition } from "./adventure/card-condition";
@@ -189,10 +189,11 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
                 setCopyStatus("Copy was blocked. Use Download canonical proof instead.");
               }
             }} type="button">Copy canonical proof</button>
-            <button onClick={() => { void (onSaveProof ? onSaveProof() : downloadPortableCard(asset)).catch(error => setCopyStatus(error instanceof Error ? error.message : "Could not save the verified proof.")); }} type="button">Download canonical proof</button>
+            <button onClick={() => { void (onSaveProof ? onSaveProof() : import("./card-export").then(({downloadPortableCard})=>downloadPortableCard(asset))).catch(error => setCopyStatus(error instanceof Error ? error.message : "Could not save the verified proof.")); }} type="button">Download canonical proof</button>
             <button disabled={generatingPngProof} onClick={async () => {
               setGeneratingPngProof(true);
               try {
+                const {portableCardPngBlob,readPortableCardFromPng}=await import("./card-export");
                 const blob = await portableCardPngBlob(asset);
                 setPngProof(readPortableCardFromPng(new Uint8Array(await blob.arrayBuffer())));
                 setCopyStatus("Exact PNG proof metadata generated from the rendered pixels.");

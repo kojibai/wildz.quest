@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useLinkStatus } from "next/link";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { MarketCardArrival } from "../market/MarketCardArrival";
 import Image from "next/image";
@@ -9,8 +11,8 @@ import { ArrowUpRight, Copy, QrCode, Share2, X } from "lucide-react";
 import { canonicalPublicProofJson } from "./living-card-dossier";
 import { downloadCardJson, StandaloneCardProof } from "./StandaloneCardProof";
 import layout from "./StandaloneCard.module.css";
-import { Suspense, use, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { carryCardToMarket, type MarketView } from "./standalone-card-handoff";
+import { createContext, useContext, Suspense, use, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { recallStandaloneWildzCard, carryCardToMarket, marketCardView, retainMarketCardView, type MarketView } from "./standalone-card-handoff";
 import type { WildzMarketValueRead } from "../market/wildz-market-value";
 import { WildzMarketAssetInsights } from "../market/WildzMarketInsights";
 import { createCardValueReader } from "../market/verified-card-value-reader";
@@ -19,7 +21,14 @@ import styles from "../market/WildzMarketSheet.module.css";
 import { WILDZ_PRODUCT } from "@/lib/wildz/product";
 import type { PortableCardAsset } from "./portable-card";
 import { WildsCardScene } from "./WildsCardScene";
-import { parsePublicWildsCardRecord, type PublicWildsCardRecord } from "./public-card-record";
+import type { PublicWildsCardRecord } from "./public-card-record";
+
+type PricePreview = Promise<WildzMarketValueRead|null>;
+const PriceContext = createContext<PricePreview|null>(null);
+
+export function StandaloneValueSeed({preview,children}:{preview:PricePreview;children:ReactNode}) {
+  return <PriceContext.Provider value={preview}>{children}</PriceContext.Provider>;
+}
 
 type PublicRead = PublicWildsCardRecord | null | Promise<PublicWildsCardRecord | null>;
 type CardRequest = {assetId: string; profileHandle?: string; initialRecord?: PublicRead};
@@ -29,6 +38,10 @@ export function WildsCardPage(request: CardRequest) {
 }
 
 function CardSource({assetId, profileHandle, initialRecord = null}: CardRequest) {
+  // The Market passes only a verified public view. Still check local custody
+  // independently, and never infer Vault access from the navigation itself.
+  const [arrival] = useState(() => marketCardView(assetId));
+  useEffect(() => arrival ? retainMarketCardView(arrival) : undefined, [arrival]);
   const [held, setHeld] = useState<PortableCardAsset | null>(null);
   const [fallback, setFallback] = useState<PublicWildsCardRecord | null | undefined>();
   useEffect(() => {
@@ -37,7 +50,7 @@ function CardSource({assetId, profileHandle, initialRecord = null}: CardRequest)
       try {
         // A verified card already held by this browser is stronger and fresher
         // truth than an eventually consistent public projection.
-        const localAsset = await import("@/lib/receiz/wildz-local-card-resolver")
+        const localAsset = recallStandaloneWildzCard(assetId) ?? await import("../../lib/receiz/wildz-local-card-resolver-browser")
           .then(({resolveLocalWildzCard}) => resolveLocalWildzCard(assetId)).catch(() => null);
         if (controller.signal.aborted) return;
         if (localAsset) {
@@ -46,24 +59,29 @@ function CardSource({assetId, profileHandle, initialRecord = null}: CardRequest)
         }
         const serverAsset = await initialRecord;
         if (serverAsset) return;
+        if (arrival) return;
         if (controller.signal.aborted) return;
         const response = await fetch(`/api/cards/${encodeURIComponent(assetId)}` +
           (profileHandle ? `?profile=${encodeURIComponent(profileHandle)}` : ""),
           { signal: controller.signal, cache: "no-store", credentials: "omit" });
         const result = response.ok ? await response.json() : null;
         if (controller.signal.aborted) return;
-        const record = result?.ok === true ? parsePublicWildsCardRecord(result.record) : null;
+        if (result?.ok !== true) { setFallback(null); return; }
+        const {parsePublicWildsCardRecord} = await import("../../lib/receiz/wildz-local-card-resolver-browser");
+        if (controller.signal.aborted) return;
+        const record = parsePublicWildsCardRecord(result.record);
         setFallback(record?.assetId === assetId ? record : null);
       } catch {
         if (!controller.signal.aborted) setFallback(null);
       }
     })();
     return () => controller.abort();
-  }, [assetId, initialRecord, profileHandle]);
+  }, [assetId, initialRecord, profileHandle, arrival]);
 
   // Only the public view suspends. Its request can supply a matching QR
   // later, without replacing or delaying a held card.
-  if (held) return <CardView assetId={assetId} asset={held} publication={initialRecord} held/>;
+  if (held || arrival) return <CardView assetId={assetId} asset={held ?? arrival?.asset} publication={initialRecord}
+    held={!!held} initial={held && held.proof.digest !== arrival?.digest ? undefined : arrival}/>;
   return <Suspense fallback={<CardView assetId={assetId} loading/>}>
     <PublishedView assetId={assetId} publication={fallback === undefined ? initialRecord : fallback} pending={fallback === undefined}/>
   </Suspense>;
@@ -75,7 +93,8 @@ function PublishedView({assetId, publication, pending}: {assetId: string; public
   return <CardView assetId={assetId} asset={asset} publication={initialRecord} loading={!asset && pending}/>;
 }
 
-function CardView({assetId, asset, held, publication = null, loading}: {
+function CardView({assetId, asset, held, publication = null, loading, initial}: {
+  initial?: MarketView;
   assetId: string; asset?: PortableCardAsset | null; held?: boolean; publication?: PublicRead; loading?: boolean;
 }) {
   const [published, setPublished] = useState<PublicWildsCardRecord | null>(null);
@@ -93,10 +112,10 @@ function CardView({assetId, asset, held, publication = null, loading}: {
       .then(data=>{if(active)setCode({url,data});},()=>undefined);
     return () => { active = false; };
   }, [url]);
-  const qr=code?.url===url?code.data:"";
-  const estimate=useRef<WildzMarketValueRead | undefined>(undefined);
+  const qr=code?.url===url?code.data:initial?.qr??"";
+  const estimate=useRef<WildzMarketValueRead | undefined>(initial?.estimate);
   const router=useRouter();
-  const movement=useRef<MarketView["movement"]>(undefined);
+  const movement=useRef<MarketView["movement"]>(initial?.movement);
   const [arrival,setArrival]=useState<MarketView>();
   const [openingMarket,startMarket]=useTransition();
   const marketUrl=`/market?card=${encodeURIComponent(assetId)}`;
@@ -132,7 +151,7 @@ function CardView({assetId, asset, held, publication = null, loading}: {
       {asset ? <WildzCardDetail asset={asset} label="Creature details" navigation={navigation}
         kind={asset.manifest.rarity} title={asset.manifest.name}
         proof={<StandaloneCardProof asset={asset}/>} onMarket={enterMarket}
-        showcase={media=><StandaloneInsights key={`chart:${asset.proof.digest}`} asset={asset} media={media} estimate={estimate} movement={movement}/>}
+        showcase={media=><StandaloneInsights key={`chart:${asset.proof.digest}`} asset={asset} media={media} held={held} initial={initial} estimate={estimate} movement={movement}/>}
         media={<div className={layout.stage}>
           <div className={styles.cardPreview} data-full>
             <WildsCardScene asset={asset} origin={WILDZ_PRODUCT.origin} qr={qr} tapToFlip interactive
@@ -181,13 +200,54 @@ function ShareCard({url,qr,name}:{url:string;qr:string;name:string}){
   </>;
 }
 
-function StandaloneInsights({asset,media,estimate,movement}: {movement:React.RefObject<MarketView["movement"]>;asset: PortableCardAsset;media:ReactNode;estimate:React.RefObject<WildzMarketValueRead|undefined>}) {
-  const [reader] = useState(()=>createCardValueReader(asset,result=>{estimate.current=result;}));
+type InsightProps = {initial?:MarketView;movement:React.RefObject<MarketView["movement"]>;asset: PortableCardAsset;media:ReactNode;estimate:React.RefObject<WildzMarketValueRead|undefined>;held?:boolean};
+
+function StandaloneInsights(props:InsightProps) {
+  const seed=useContext(PriceContext);
+  // Never suspend a held card or an in-tab handoff on a public price.
+  if(!seed||props.held||props.initial)return <CardInsights {...props}/>;
+  return <Suspense fallback={<CardInsights {...props} waiting/>}>
+    <PublishedInsights {...props} seed={seed}/>
+  </Suspense>;
+}
+
+function PublishedInsights({seed,...props}:InsightProps & {seed:PricePreview}) {
+  const read=use(seed);
+  const preview=read?.status==="ready"&&read.value.assetId===props.asset.id&&read.value.proofDigest===props.asset.proof.digest?read:undefined;
+  return <CardInsights {...props} preview={preview}/>;
+}
+
+function CardInsights({asset,media,estimate,movement,initial,preview,waiting}:InsightProps & {preview?:WildzMarketValueRead;waiting?:boolean}) {
+  const first=initial?.estimate??preview;
+  const [reader] = useState(()=>createCardValueReader(asset,result=>{estimate.current=result;},first));
+  useEffect(()=>{estimate.current=first;},[estimate,first]);
   useEffect(() => () => reader.release?.(), [reader]);
-  return <WildzMarketAssetInsights asset={asset} assetId={asset.id} proofDigest={asset.proof.digest} service={reader} onMovement={next=>{movement.current=next;}} sales={[]} transfers={[]}
+  return <WildzMarketAssetInsights asset={asset} assetId={asset.id} proofDigest={asset.proof.digest} service={reader} active={!waiting} readDetails={reader.readDetails}
+    initialValue={first} initialPeriod={initial?.movement?.period} initialUnit={initial?.movement?.unit}
+    onMovement={next=>{movement.current=next;}} sales={[]} transfers={[]}
     showcase={{media,identity:<div className={layout.identity}>
       <div><span data-rarity={asset.manifest.rarity}>{asset.manifest.rarity}</span>{asset.manifest.cardNumber}</div>
       <h1>{asset.manifest.name}</h1>
       <p>{asset.manifest.species} · Stage {asset.manifest.stage} · {asset.manifest.foil}</p>
     </div>}}/>;
+}
+
+// Keep normal Link semantics for new tabs, modified clicks and browser history.
+// While Next switches routes, show the same interactive card above the Market.
+export function StandaloneLink({asset,href,estimate,movement,qr}:{asset:PortableCardAsset;href:string;
+  estimate?:MarketView["estimate"];movement?:MarketView["movement"];qr?:string}) {
+  const [view,setView]=useState<MarketView>();
+  return <Link className={styles.cardRoute} href={href} prefetch={true}
+    onNavigate={()=>setView(carryCardToMarket(asset,estimate,qr,movement))}>
+    Open standalone card <ArrowUpRight size={16}/>
+    {view&&<OpeningStandalone view={view}/>}
+  </Link>;
+}
+
+function OpeningStandalone({view}:{view:MarketView}) {
+  const {pending}=useLinkStatus();
+  if(!pending)return null;
+  return createPortal(<div className={styles.routePreview} onClick={event=>event.stopPropagation()}>
+    <CardView assetId={view.asset.id} asset={view.asset} initial={view}/>
+  </div>,document.body);
 }

@@ -1,8 +1,9 @@
 import { cache } from "react";
 import { publicPageMetadata } from "@/lib/wildz/search-metadata";
 import type { Metadata } from "next";
-import { WildsCardPage } from "@/features/play/WildsCardPage";
-import { parsePublicCardParam } from "@/features/play/public-card-registry";
+import { cardPricePreview } from "@/lib/receiz/wildz-card-price-preview";
+import { StandaloneValueSeed, WildsCardPage } from "@/features/play/WildsCardPage";
+import { parsePublicCardParam } from "@/features/play/public-card-record";
 import { resolvePublicWildsCardRecord } from "@/lib/receiz/wildz-public-card-resolver";
 import { WILDZ_PRODUCT } from "@/lib/wildz/product";
 
@@ -32,5 +33,8 @@ export default async function StandaloneWildzCardPage({ params }: { params: Prom
   const { assetId } = await params;
   const parsed = parsePublicCardParam(assetId);
   const initialRecord = publicCard(parsed.assetId);
-  return <WildsCardPage assetId={parsed.assetId} initialRecord={initialRecord} />;
+  const preview = initialRecord.then(source => source ? cardPricePreview(source.asset) : null).catch(() => null);
+  return <StandaloneValueSeed preview={preview}>
+    <WildsCardPage assetId={parsed.assetId} initialRecord={initialRecord} />
+  </StandaloneValueSeed>;
 }

@@ -1,3 +1,5 @@
+import {downloadBlob, portableCreatureFilename} from "./card-download";
+export {downloadBlob, portableCreatureFilename} from "./card-download";
 import {renderWildsCardSvg} from "./card-svg";
 import {standaloneCardUrl} from "./card-url";
 export {renderWildsCardSvg} from "./card-svg";
@@ -450,25 +452,6 @@ export function verifyPortableVaultPng(source: Uint8Array): {
   }
 }
 
-export function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  // Safari may preview a blob instead of honoring download. Keep that fallback
-  // out of the running game, including when an async save lost user activation.
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.style.display = "none";
-  document.body.appendChild(link);
-  try { link.click(); }
-  finally {
-    link.remove();
-    // Safari can consume the download URL after the click task has returned.
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  }
-}
-
 /** Opens the platform save/share sheet when file sharing is available (notably
  * iPhone/iPad), with the classic download rail as the desktop fallback. */
 export async function saveBlobToDevice(blob: Blob, filename: string) {
@@ -490,16 +473,6 @@ export async function saveBlobToDevice(blob: Blob, filename: string) {
   }
   downloadBlob(blob, filename);
   return "download" as const;
-}
-
-export function portableCreatureFilename(name: string) {
-  const normalized = name.normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 120);
-  if (!normalized) throw new Error("wilds_card_name_invalid");
-  return normalized;
 }
 
 export type WildzDownloadedProofObjectVerifier = (

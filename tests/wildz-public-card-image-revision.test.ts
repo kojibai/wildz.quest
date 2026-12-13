@@ -141,3 +141,23 @@ test('scoped artwork recovery rejects a canonical card with a bad proof or the w
  record={...canonical,assetId:'wilds:'+'0'.repeat(24)};
  assert.equal((await GET(new NextRequest(url),{params})).status,404);
 });
+
+test('legacy card recovery reuses exact URL reads only within the request',async context=>{
+ const asset=initialPlayState.inventory[0]!;
+ const canonical='https://wildz.quest/cards/'+encodeURIComponent(asset.id);
+ let reads=0;
+ context.mock.method(globalThis,'fetch',async(url:RequestInfo|URL)=>{
+  const parsed=new URL(String(url));
+  const sourceUrl=parsed.searchParams.get('url');
+  if(sourceUrl===canonical){
+   reads++;
+   return Response.json({ok:true,record:{sourceUrl,data:{schema:'receiz.wilds_public_card.v1',assetId:asset.id,asset}}});
+  }
+  return Response.json({ok:true,record:null});
+ });
+ for(let i=1;i<=2;i++){
+  const result=await resolvePublicWildsCardRecord(asset.id,'https://wildz.quest');
+  assert.equal(result?.asset.proof.digest,asset.proof.digest);
+  assert.equal(reads,i);
+ }
+});

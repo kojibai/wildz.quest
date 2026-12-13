@@ -38,6 +38,7 @@ for (const file of files(root)) {
   const patched = original
     .replaceAll('import "server-only";', "")
     .replaceAll("import 'server-only';", "")
+    .replaceAll('"next/navigation"', '"next/navigation.js"')
     .replaceAll('"next/server"', '"next/server.js"')
     .replaceAll("'next/server'", "'next/server.js'")
     .replaceAll('"next/cache"', '"next/cache.js"')

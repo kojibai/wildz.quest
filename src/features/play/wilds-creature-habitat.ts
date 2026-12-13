@@ -43,3 +43,28 @@ export function selectWildsHabitatForm(surface: WildsTerrainSurface, seed: numbe
   if (!form) throw new Error("wilds_habitat_form_partition_empty");
   return form;
 }
+
+// Shared by encounter placement and the card odds guide without loading the world.
+export type HotspotCover = "grass" | "flowers" | "tree" | "rock" | "cave" | "water" | "ruin" | "energy";
+
+export function coverForHabitat(habitat: string, familyIndex: number): HotspotCover {
+  const value = habitat.toLowerCase();
+  if (/water|tide|reef|river|marsh|lagoon|lake|rain/.test(value)) return "water";
+  if (/cave|den|hollow|burrow|tunnel|underground/.test(value)) return "cave";
+  if (/ruin|temple|archive|vault|station|market/.test(value)) return "ruin";
+  if (/spark|storm|energy|ember|frost|crystal|solar/.test(value)) return "energy";
+  if (/rock|ridge|mountain|cliff|canyon/.test(value)) return "rock";
+  if (/forest|grove|wood|canopy|jungle/.test(value)) return "tree";
+  if (/flower|meadow|garden|bloom/.test(value)) return "flowers";
+  return (["grass", "flowers", "tree", "rock"] as const)[familyIndex % 4]!;
+}
+
+export function isWater(surface: WildsTerrainSurface) {
+  return surface === "shallow-water" || surface === "deep-water";
+}
+
+export function projectedCover(habitatCover: HotspotCover, surface: WildsTerrainSurface): HotspotCover {
+  if (isWater(surface)) return "water";
+  if (habitatCover !== "water") return habitatCover;
+  return surface === "rock" ? "rock" : surface === "grass" ? "flowers" : "grass";
+}

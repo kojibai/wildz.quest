@@ -1,4 +1,5 @@
-import { selectWildsHabitatForm } from "./wilds-creature-habitat";
+export { coverForHabitat, projectedCover, type HotspotCover } from "./wilds-creature-habitat";
+import { coverForHabitat, projectedCover, isWater, selectWildsHabitatForm, type HotspotCover } from "./wilds-creature-habitat";
 import {
   projectWildsLayeredEncounter,
   wildsEncounterIsInteractable,
@@ -15,8 +16,6 @@ const CANDIDATE_GRID_SIZE = 6;
 const CANDIDATES_PER_REGION = CANDIDATE_GRID_SIZE * CANDIDATE_GRID_SIZE;
 const MAX_REGION_CACHE_SIZE = 128;
 const HOTSPOT_HIT_RADIUS = 1.15;
-
-export type HotspotCover = "grass" | "flowers" | "tree" | "rock" | "cave" | "water" | "ruin" | "energy";
 
 export type HiddenHotspot = WildsLayeredEncounterProjection & {
   placement: WildsLayeredEncounterProjection;
@@ -48,18 +47,6 @@ function seededUnit(x: number, z: number, salt: number) {
   return (value >>> 0) / 0x1_0000_0000;
 }
 
-export function coverForHabitat(habitat: string, familyIndex: number): HotspotCover {
-  const value = habitat.toLowerCase();
-  if (/water|tide|reef|river|marsh|lagoon|lake|rain/.test(value)) return "water";
-  if (/cave|den|hollow|burrow|tunnel|underground/.test(value)) return "cave";
-  if (/ruin|temple|archive|vault|station|market/.test(value)) return "ruin";
-  if (/spark|storm|energy|ember|frost|crystal|solar/.test(value)) return "energy";
-  if (/rock|ridge|mountain|cliff|canyon/.test(value)) return "rock";
-  if (/forest|grove|wood|canopy|jungle/.test(value)) return "tree";
-  if (/flower|meadow|garden|bloom/.test(value)) return "flowers";
-  return (["grass", "flowers", "tree", "rock"] as const)[familyIndex % 4]!;
-}
-
 function distance(left: { x: number; z: number }, right: { x: number; z: number }) {
   return Math.hypot(left.x - right.x, left.z - right.z);
 }
@@ -75,16 +62,6 @@ type HotspotCandidate = Readonly<{
 const regionCache = new Map<string, readonly HiddenHotspot[]>();
 let regionsBuilt = 0;
 let terrainSamples = 0;
-
-function isWater(surface: WildsTerrainSurface) {
-  return surface === "shallow-water" || surface === "deep-water";
-}
-
-export function projectedCover(habitatCover: HotspotCover, surface: WildsTerrainSurface): HotspotCover {
-  if (isWater(surface)) return "water";
-  if (habitatCover !== "water") return habitatCover;
-  return surface === "rock" ? "rock" : surface === "grass" ? "flowers" : "grass";
-}
 
 function candidatePriority(candidate: HotspotCandidate) {
   if (isWater(candidate.surface) && candidate.shoreReachable) return 0;

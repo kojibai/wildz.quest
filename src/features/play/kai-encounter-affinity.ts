@@ -1,8 +1,8 @@
 import { wildsTiers, wildsOdds, rarityTicket, tierAt } from "./wilds-rarity";
 import { creatureForms, type CreatureForm, type CreatureRarity } from "./creature-catalog";
-import { coverForHabitat, projectedCover, type HiddenHotspot, type HotspotCover } from "./hidden-hotspots";
+import type { HiddenHotspot } from "./hidden-hotspots";
 import type { KaiKlokMoment } from "./kai-klok-moment";
-import { isWildsAquaticForm } from "./wilds-creature-habitat";
+import { coverForHabitat, projectedCover, type HotspotCover, isWildsAquaticForm } from "./wilds-creature-habitat";
 
 function hashUnit(value: string) {
   let hash = 2_166_136_261;

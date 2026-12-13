@@ -5,7 +5,7 @@ import {ArrowDownToLine,ChevronDown} from "lucide-react";
 import type {PortableCardAsset} from "../play/portable-card";
 import {KAI_PULSE_DURATION_MS,kaiUPulseToISOString,kaiUPulseFromISOString} from "../play/kai-klok-moment";
 import {formatWildsPhiExact,formatWildsUsdCents} from "../play/wallet/wilds-wallet-format";
-import {createWildzMarketTimeline} from "./wildz-market-value-local-v129";
+import type {createWildzMarketTimeline} from "./wildz-market-value-local-v129";
 import {wildzMarketValueChange,wildzMarketValueGeometry,type WildzMarketValuePoint,type WildzMarketValueProjection} from "./wildz-market-value";
 import {ValueMovement} from "./ValueMovement";
 import {MarketAmount} from "./WildzMarketAmount";
@@ -22,27 +22,44 @@ function kai(u:number){
  return "☤KAI "+s.slice(0,-6)+"."+s.slice(-6);
 }
 
-export type ChartMovement = {period:string; bps:string|null};
+type Series = {timeline:Timeline;range:Range;points:WildzMarketValuePoint[]};
+// Reuse only the precise samples already on screen during a same-tab handoff.
+// Neither a different read nor a different card object can inherit them.
+const displayed = new WeakMap<WildzMarketValueProjection,{asset:PortableCardAsset;series:Series}>();
+
+export type ChartMovement = {period:string; bps:string|null; unit?:"usd"|"phi"};
 export function WildzValueChart({asset,value,unit,onMovement,initialPeriod}:{initialPeriod?:string;onMovement?:(movement:ChartMovement)=>void;asset?:PortableCardAsset;value:WildzMarketValueProjection;unit:"phi"|"usd"}){
  const [range,setRange]=useState<Range>(()=>initialPeriod&&Object.hasOwn(windows,initialPeriod)?initialPeriod as Range:"All"),[open,setOpen]=useState(false);
- const [history,setHistory]=useState<{asset:PortableCardAsset;timeline?:Timeline;rate?:string}>();
- const [series,setSeries]=useState<{timeline:Timeline;range:Range;points:WildzMarketValuePoint[]}>();
+ const [handoff]=useState(()=>{
+  const prior=initialPeriod&&asset?displayed.get(value):undefined;
+  return prior&&prior.asset===asset&&prior.series.range===range?prior.series:undefined;
+ });
+ const [history,setHistory]=useState<{asset:PortableCardAsset;timeline?:Timeline;rate?:string}|undefined>(
+  ()=>handoff&&asset?{asset,timeline:handoff.timeline,rate:value.pinnedRate}:undefined);
+ const [series,setSeries]=useState<Series|undefined>(handoff);
  const [cursor,setCursor]=useState<number|null>(null);
  const frame=useRef(0),ratio=useRef(0);
  const chartId=useId().replace(/:/g,"");
  const now=Number(value.valuationKaiUPulse);
  const timeline=history?.asset===asset&&history?.rate===value.pinnedRate?history?.timeline:undefined;
  useEffect(()=>{
-  if(!asset||value.valueSource!=="local-card-model")return;
+  if(!asset||timeline||value.valueSource!=="local-card-model")return;
   const controller=new AbortController();
-  void createWildzMarketTimeline(asset,controller.signal,value.pinnedRate).then(timeline=>{
+  void import("../../lib/receiz/wildz-local-card-resolver-browser")
+    .then(({createWildzMarketTimeline})=>createWildzMarketTimeline(asset,controller.signal,value.pinnedRate))
+    .then(timeline=>{
    if(!controller.signal.aborted)setHistory({asset,timeline,rate:value.pinnedRate});
   },()=>{if(!controller.signal.aborted)setHistory({asset,rate:value.pinnedRate});});
   return ()=>controller.abort();
- },[asset,value.pinnedRate,value.valueSource]);
+ },[asset,value.pinnedRate,value.valueSource,timeline]);
  const start=timeline?Math.min(now,Math.max(timeline.origin,now-Math.round(windows[range]*1e9/KAI_PULSE_DURATION_MS))):now;
  useEffect(()=>{
-  if(!timeline||now<timeline.origin)return;
+  if(!timeline||now<timeline.origin||!asset)return;
+  const prior=displayed.get(value);
+  if(prior?.asset===asset&&prior.series.timeline===timeline&&prior.series.range===range){
+   setSeries(prior.series);
+   return;
+  }
   let cancelled=false;
   async function sample(model:Timeline){
    // Anchor to a pulse grid. As the window moves, only its new edges need
@@ -64,11 +81,15 @@ export function WildzValueChart({asset,value,unit,onMovement,initialPeriod}:{ini
      await new Promise<void>(resolve=>setTimeout(resolve,0));deadline=performance.now()+4;
     }
    }
-   if(!cancelled)setSeries({timeline:model,range,points});
+   if(!cancelled&&asset){
+    const completed={timeline:model,range,points};
+    displayed.set(value,{asset,series:completed});
+    setSeries(completed);
+   }
   }
   void sample(timeline).catch(()=>{if(!cancelled)setSeries(undefined);});
   return ()=>{cancelled=true;};
- },[timeline,start,now,range,value]);
+ },[timeline,start,now,range,value,asset]);
  useEffect(()=>()=>{if(frame.current)cancelAnimationFrame(frame.current);},[]);
  const full=series&&series.timeline===timeline&&series.range===range?series:undefined;
  const points=useMemo(()=>{
@@ -82,7 +103,7 @@ export function WildzValueChart({asset,value,unit,onMovement,initialPeriod}:{ini
  const geometry=useMemo(()=>wildzMarketValueGeometry(points,unit),[points,unit]);
  const change=useMemo(()=>wildzMarketValueChange(points,unit),[points,unit]);
  const period=full?(range==="All"?"Since capture":range):"Recent";
- useEffect(()=>{onMovement?.({period,bps:change});},[onMovement,period,change]);
+ useEffect(()=>{onMovement?.({period,bps:change,unit});},[onMovement,period,change,unit]);
  const first=geometry.points[0]?.point,last=geometry.points.at(-1)?.point;
  if(!first||!last)return <p className={styles.note}>Chart data unavailable.</p>;
  const left=Number(first.kaiUPulse),right=Number(last.kaiUPulse),span=right-left;

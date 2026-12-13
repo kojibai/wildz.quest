@@ -5,11 +5,11 @@ import Link from "next/link";
 import { WILDZ_PRODUCT } from "../../lib/wildz/product";
 import { WildsCardScene } from "../play/WildsCardScene";
 import type { PortableCardAsset } from "../play/portable-card";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { createCardValueReader } from "./verified-card-value-reader";
 import type { ChartMovement } from "./WildzValueChart";
 import { CardValue } from "./WildzMarketCardValue";
-import { WildzMarketAssetInsights } from "./WildzMarketInsights";
+import { MarketAssetScope } from "./MarketAssetScope";
 import { wildzMarketValueBadge, type WildzMarketValueRead } from "./wildz-market-value";
 import { WildzCardDetail } from "./WildzCardDetail";
 import styles from "./WildzMarketSheet.module.css";
@@ -22,28 +22,24 @@ export function MarketCardArrival({asset,qr="",status,onBack,estimate,initialMov
 }) {
   const back=<><ArrowLeft size={19}/>Back to listings</>;
   const chart=useRef<HTMLDivElement>(null);
-  const [live,setLive]=useState<WildzMarketValueRead>();
-  const reader=useMemo(()=>createCardValueReader(asset,setLive,estimate),[asset,estimate]);
+  const reader=useMemo(()=>createCardValueReader(asset,()=>{},estimate),[asset,estimate]);
   useEffect(()=>()=>reader.release(),[reader]);
-  const [current,setCurrent]=useState<ChartMovement>();
-  const movement=current?.period==="Recent"&&initialMovement?initialMovement:current??initialMovement;
-  const read=live??estimate;
+  const read=estimate;
   const value=read?.status==="ready"&&read.value.assetId===asset.id&&read.value.proofDigest===asset.proof.digest
     ?wildzMarketValueBadge(read.value):undefined;
-  return <><WildzCardDetail label="Creature details" asset={asset} kind={asset.manifest.rarity} title={asset.manifest.name}
+  return <div ref={chart}><MarketAssetScope assetId={asset.id} proofDigest={asset.proof.digest} initialValue={estimate}
+    initialMovement={initialMovement} service={reader} readDetails={reader.readDetails} qr={qr} sales={[]} transfers={[]} hideTrades>
+    <WildzCardDetail label="Creature details" asset={asset} kind={asset.manifest.rarity} title={asset.manifest.name}
+    share={{assetId:asset.id,ownerHandle:"",proofDigest:asset.proof.digest}}
     navigation={<>{onBack?<button type="button" className={styles.backLink} onClick={onBack}>{back}</button>
       :<Link className={styles.backLink} prefetch={false} href="/market">{back}</Link>}
-      {value&&<CardValue compact period={movement?.period} card={{assetId:asset.id,title:asset.manifest.name,proofDigest:asset.proof.digest,value:movement?{...value,changeBps:movement.bps}:value}}
-        onChart={()=>{chart.current?.scrollIntoView({block:"start"});chart.current?.focus({preventScroll:true});}}/>}
+      <CardValue compact card={{assetId:asset.id,title:asset.manifest.name,proofDigest:asset.proof.digest,value}}
+        onChart={()=>{const panel=chart.current?.querySelector<HTMLElement>('[aria-label="Live proof value"]');panel?.scrollIntoView({block:"start"});panel?.focus({preventScroll:true});}}/>
     </>}
     media={<div className={styles.cardPreview} data-full>
       <WildsCardScene asset={asset} origin={WILDZ_PRODUCT.origin} qr={qr} tapToFlip interactive deferBack/>
     </div>}>
     <p className={styles.seller} role="status">{status==="ready"?"This card isn’t in the current Market results.":status==="unavailable"?"Listing availability could not refresh.":"Checking current listings…"}</p>
   </WildzCardDetail>
-    <div ref={chart} tabIndex={-1}>
-      <WildzMarketAssetInsights asset={asset} assetId={asset.id} proofDigest={asset.proof.digest}
-        initialValue={estimate} initialPeriod={initialMovement?.period} onMovement={setCurrent} service={reader} sales={[]} transfers={[]} hideTrades/>
-    </div>
-  </>;
+  </MarketAssetScope></div>;
 }
