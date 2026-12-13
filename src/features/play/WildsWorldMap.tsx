@@ -1,11 +1,11 @@
 "use client";
 
 import { projectWildsCustomBuildingMap } from "./wilds-custom-building-map";
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { GripHorizontal } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Icons } from "@/components/icons";
-import { regionForPosition, type WildsPresence } from "./multiplayer-core";
+import { WILDS_REGION_SIZE, regionForPosition, type WildsPresence } from "./multiplayer-core";
 import type { WildsLiveAtlasPresence } from "./use-wilds-multiplayer";
 import { landmarkApproachPoint, WILDS_FLAGSHIP_LANDMARKS, type WildsLandmarkId } from "./wilds-landmarks";
 import {
@@ -18,6 +18,9 @@ import {
 import { wildsExplorationContainsWorld, type WildsExplorationAtlas } from "./wilds-exploration-atlas";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
 import { WildsMapSharing } from "./WildsMapSharing";
+import { atlasElevationProfile } from "./wilds-atlas-profile";
+import type { atlasScaleBar } from "./wilds-atlas-camera";
+import { sampleWildsTerrain } from "./wilds-terrain-authority";
 import { WildsAtlasCanvas, atlasTerrainHeight } from "./WildsAtlasCanvas";
 import type { WildsAtlasBuilder } from "./WildsAtlasBuilder";
 import type { CreationPhysicalSnapshot } from "./creation/physical-store";
@@ -43,6 +46,28 @@ const zoomLevels: readonly WildsAtlasZoom[] = ["world", "region", "landmark"];
 type AtlasPosition = { x: number; z: number };
 type AtlasDestination = AtlasPosition & { label: string };
 type AtlasSelection = { label: string; position: AtlasPosition; landmark?: WildsAtlasLandmark };
+
+function AtlasProfile({ atlas, from, to }: { atlas: WildsExplorationAtlas; from: AtlasPosition; to: AtlasPosition }) {
+  const { x, z } = from;
+  const profile = useMemo(() => atlasElevationProfile(atlas, { x, z }, to), [atlas, x, z, to]);
+  if (!profile) return null;
+  if (!profile.runs.length) return <p>Explore this stretch to reveal its elevation.</p>;
+  const { low, high, runs, complete } = profile;
+  return <figure className="wilds-atlas-profile">
+    <figcaption>Direct line <span>{complete ? "Elevation" : "Gaps unexplored"}</span></figcaption>
+    <svg viewBox="0 0 280 64" preserveAspectRatio="none" role="img" aria-label={`Charted terrain from ${low.toFixed(1)} to ${high.toFixed(1)} meters`}>
+      {runs.map(run => {
+        const points = run.map(({ offset, elevation }) =>
+          `${(offset * 280).toFixed(1)},${(32 - (elevation - (low + high) / 2) * 54 / Math.max(2, high - low)).toFixed(1)}`);
+        return <g key={run[0]!.offset}>
+          <polygon fill="#79e3b926" points={`${run[0]!.offset * 280},64 ${points.join(" ")} ${run[run.length - 1]!.offset * 280},64`} />
+          <polyline fill="none" stroke="#93ecc8" strokeWidth="2" points={points.join(" ")} />
+        </g>;
+      })}
+    </svg>
+    <div><span>You</span><span>{low.toFixed(1)} – {high.toFixed(1)} m</span><span>Pin</span></div>
+  </figure>;
+}
 
 function WildsWorldMapView({
   open,
@@ -101,6 +126,8 @@ function WildsWorldMapView({
   onClose: () => void;
   onRift: (destination: { x: number; z: number }) => void | Promise<void>;
 }) {
+  const { x: playerX, z: playerZ } = currentPosition;
+  const locationName = useMemo(() => describeWildsPoint({ x: playerX, z: playerZ }), [playerX, playerZ]);
   const ownCrewMarkers = useWildsCrewMap(crewMapSource, open);
   const remoteCrewMarkers = useMemo(() => projectWildsRemoteRoamingMarkers(remotePlayers, "self"), [remotePlayers]);
   const crewMarkers = [...ownCrewMarkers, ...remoteCrewMarkers];
@@ -122,6 +149,15 @@ function WildsWorldMapView({
   const [fitRequest, setFitRequest] = useState(0);
   const [atlasReady, setAtlasReady] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const northNeedle = useRef<HTMLSpanElement>(null);
+  const scaleBar = useRef<HTMLSpanElement>(null);
+  const updateInstruments = useCallback((north: number, scale: ReturnType<typeof atlasScaleBar>) => {
+    if (northNeedle.current) northNeedle.current.style.transform = `rotate(${north.toFixed(3)}rad)`;
+    const bar = scaleBar.current;
+    if (!bar || !scale) return;
+    if (bar.textContent !== scale.label) bar.textContent = scale.label;
+    bar.style.setProperty("--scale-width", `${scale.pixels.toFixed(1)}px`);
+  }, []);
   const inspectorRef = useRef<HTMLElement>(null);
   const buildBoxOffset = useRef({ x: 0, y: 0 });
   const buildBoxDrag = useRef<{ pointer: number; x: number; y: number; minX: number; maxX: number; minY: number; maxY: number } | null>(null);
@@ -170,8 +206,10 @@ function WildsWorldMapView({
   const customComponents = livingWorld?.constructionComponents;
   const customCreations = livingWorld?.creations;
   const customBuildings = useMemo(() => customProjects && customComponents ? projectWildsCustomBuildingMap({ constructionProjects: customProjects, constructionComponents: customComponents, creations: customCreations }) : [], [customProjects, customComponents, customCreations]);
+  // Only the region changes static terrain. Exact movement still updates presence and the player beacon.
+  const region = regionForPosition(zoom === "world" ? currentPosition : detailCenter ?? currentPosition);
   const staticProjection = useMemo(() => projectWildsAtlas({
-    center: zoom === "world" ? currentPosition : detailCenter ?? currentPosition,
+    center: { x: region.x * WILDS_REGION_SIZE, z: region.z * WILDS_REGION_SIZE },
     atlasOrigin: atlasOrigin.current,
     zoom,
     missionProgress,
@@ -190,7 +228,7 @@ function WildsWorldMapView({
     customBuildings,
     constructionSites: Object.values(livingWorld?.constructionSites ?? {}),
     structures: Object.values(livingWorld?.structures ?? {})
-  }), [customBuildings, bossKnowledge, currentPosition, detailCenter, discoveredLandmarkIds, ecologyKnowledge, explorationAtlas, livingWorld?.bosses, livingWorld?.constructionSites, livingWorld?.ecologySites, livingWorld?.sites, livingWorld?.structures, missionProgress, trainers, viewerOwnerId, worldMastery, zoom]);
+  }), [customBuildings, bossKnowledge, region.x, region.z, discoveredLandmarkIds, ecologyKnowledge, explorationAtlas, livingWorld?.bosses, livingWorld?.constructionSites, livingWorld?.ecologySites, livingWorld?.sites, livingWorld?.structures, missionProgress, trainers, viewerOwnerId, worldMastery, zoom]);
   const cities = useMemo(() => Object.values(livingWorld?.cities ?? {})
     .filter(city => wildsExplorationContainsWorld(explorationAtlas, city.anchor.position) || (viewerOwnerId && (
       city.founderId === viewerOwnerId || sameWildzPlayerCoordinate(city.founderId, viewerOwnerId)
@@ -321,7 +359,9 @@ function WildsWorldMapView({
       focusDistrict(position);
     }
   });
-  const destination = selection && (selection.landmark ? landmarkApproachPoint(selection.landmark) : selection.position);
+  const destination = useMemo(() => selection && (selection.landmark ? landmarkApproachPoint(selection.landmark) : selection.position), [selection]);
+  const ground = useMemo(() => destination && wildsExplorationContainsWorld(explorationAtlas, destination)
+    ? sampleWildsTerrain(destination.x, destination.z) : null, [destination, explorationAtlas]);
   const isTracked = Boolean(destination && trackedDestination?.x === destination.x && trackedDestination.z === destination.z);
   const confirmRift = async () => {
     if (!open || !destination || riftInFlight.current) return;
@@ -359,8 +399,9 @@ function WildsWorldMapView({
       <header className="wilds-world-map-header">
         <div>
           <span className="eyebrow">Living world atlas</span>
-          <h2 id="wilds-world-map-title" ref={headingRef} tabIndex={-1}>The Wildz are bigger than the horizon</h2>
+          <h2 id="wilds-world-map-title" ref={headingRef} tabIndex={-1}>{locationName}</h2>
         </div>
+        <span ref={scaleBar} className="wilds-atlas-scale" title="Distance at map center" />
         <button aria-label="Close world map" className="wilds-world-map-close" disabled={riftBusy} onClick={onClose} type="button">
           <Icons.close aria-hidden="true" size={20} />
         </button>
@@ -386,6 +427,7 @@ function WildsWorldMapView({
             detailRecenter={Boolean(builder?.active && builder.position) || civicMode === "found" || civicMode === "city"}
             recenterRequest={recenterRequest}
             northRequest={northRequest}
+            onInstruments={updateInstruments}
             fitRequest={fitRequest}
             reducedMotion={reducedMotion}
             onReady={() => setAtlasReady(true)}
@@ -423,7 +465,7 @@ function WildsWorldMapView({
             {openBuilder ? <button type="button" aria-pressed={builder?.active} disabled={riftBusy} onClick={openBuilder}>Build mode</button> : null}
           </div>
           <div aria-label="Atlas navigation" className="wilds-atlas-navigation" role="group">
-            <button aria-label="Orient map north up" title="North up" onClick={() => setNorthRequest(value => value + 1)} type="button">↑ N</button>
+            <button aria-label="Orient map north up" title="North up" onClick={() => setNorthRequest(value => value + 1)} type="button"><span aria-hidden="true" className="wilds-atlas-needle" ref={northNeedle} />N</button>
             <button
               aria-label="Center map on your current location"
               onClick={() => { setDetailCenter(null); focusPosition(currentPosition); }}
@@ -450,7 +492,7 @@ function WildsWorldMapView({
             }} />
           </div>
           </div>
-          {trackedDestination ? <div className="wilds-atlas-destination"><Icons.map size={16} aria-hidden="true" /><button className="wilds-atlas-destination-focus" type="button" aria-label="Center map on tracked destination" onClick={() => { setDetailCenter(trackedDestination); focusPosition(trackedDestination); }}><strong>{trackedDestination.label}</strong><small>X {Math.round(trackedDestination.x)} · Z {Math.round(trackedDestination.z)}</small></button><button type="button" aria-label="Clear tracked destination" onClick={onClearDestination}><Icons.close size={16} /></button></div> : null}
+          {trackedDestination ? <div className="wilds-atlas-destination"><Icons.map size={16} aria-hidden="true" /><button className="wilds-atlas-destination-focus" type="button" aria-label="Center map on tracked destination" onClick={() => { setDetailCenter(trackedDestination); focusPosition(trackedDestination); }}><strong>{trackedDestination.label}</strong><small>{wildsTrailDirection(currentPosition, trackedDestination)} · X {Math.round(trackedDestination.x)} · Z {Math.round(trackedDestination.z)}</small></button><button type="button" aria-label="Clear tracked destination" onClick={onClearDestination}><Icons.close size={16} /></button></div> : null}
           <div className="wilds-atlas-current" aria-label={`Current position X ${Math.round(currentPosition.x)}, Z ${Math.round(currentPosition.z)}`}>
             <Icons.home aria-hidden="true" size={15} />
             <span>You · X {Math.round(currentPosition.x)} · Z {Math.round(currentPosition.z)}</span>
@@ -520,6 +562,12 @@ function WildsWorldMapView({
                   <h3 tabIndex={-1}>{selection.label}</h3>
                   <p>{selection.landmark?.subtitle}</p>
                   <p className="wilds-atlas-inspector-coordinates">X {Math.round(selection.position.x)} · Z {Math.round(selection.position.z)} · {wildsTrailDirection(currentPosition, destination)}</p>
+                  {ground ? <dl className="wilds-atlas-ground" aria-label="Destination terrain">
+                    <div><dt>Surface</dt><dd>{ground.surface.replace("-", " ")}</dd></div>
+                    <div><dt>Elevation</dt><dd>{ground.elevation.toFixed(1)} m</dd></div>
+                    <div><dt>Incline</dt><dd>{Math.round(Math.atan(ground.slope) * 180 / Math.PI)}°</dd></div>
+                  </dl> : null}
+                  <AtlasProfile atlas={explorationAtlas} from={currentPosition} to={destination} />
                   {selection.landmark ? <p>{selection.landmark.discovered ? "Discovered" : "Charted · visit to discover"}{selection.landmark.cardRequired ? " · Companion card required to enter" : ""}</p> : null}
                   {selection.landmark?.access.requirements.length ? <div className="wilds-atlas-entry"><h4>Entrance requirements</h4><ul>{selection.landmark.access.requirements.map(rule => <li key={rule.kind}>{rule.label}</li>)}</ul></div> : null}
                   {selection.landmark?.kind === "settlement" ? <WildsAtlasSettlement civic={civic} onFocus={focusDistrict} /> : null}

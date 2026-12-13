@@ -134,7 +134,7 @@ export function WildzValueChart({asset,value,unit,onMovement,initialPeriod}:{ini
   setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  return <div className={styles.instrument}>
-  {timeline&&<nav className={styles.range} aria-label="Chart range">{(Object.keys(windows) as Range[]).map(key=>
+  {timeline&&<nav className={styles.range} aria-label="Chart range" data-wildz-lens="range">{(Object.keys(windows) as Range[]).map(key=>
    <button type="button" key={key} aria-pressed={key===range} onClick={()=>{reset();setRange(key);}}>{key}</button>)}</nav>}
   <div className={styles.cursorLine} data-active={cursor!==null}><span>{cursor===null?period:"Selected"} · {time(Number(selected.kaiUPulse))} UTC</span>
    <strong style={{color:trend}}>{cursor===null?<ValueMovement bps={change} period={period}/>:<MarketAmount amount={active} unit={unit}/>}</strong>

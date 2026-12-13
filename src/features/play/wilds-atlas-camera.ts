@@ -208,3 +208,14 @@ export function wildsAtlasCameraFar(input: {
 export function wildsAtlasTwistDelta(previous: number, next: number) {
   return Math.atan2(Math.sin(next - previous), Math.cos(next - previous));
 }
+
+/** Horizontal ground scale at the camera target, in CSS pixels, independent of DPR. */
+export function atlasScaleBar(distance: number, verticalFov: number, height: number, regionUnit: number) {
+  const metersPerPixel = 2 * distance * Math.tan(verticalFov * Math.PI / 360)
+    * WILDS_REGION_SIZE / (height * regionUnit);
+  if (!(metersPerPixel > 0 && Number.isFinite(metersPerPixel))) return null;
+  const limit = metersPerPixel * 72;
+  const step = 10 ** Math.floor(Math.log10(limit));
+  const meters = step * (limit >= 5 * step ? 5 : limit >= 2 * step ? 2 : 1);
+  return { pixels: meters / metersPerPixel, label: meters >= 1000 ? `${meters / 1000} km` : `${Number(meters.toPrecision(2))} m` };
+}

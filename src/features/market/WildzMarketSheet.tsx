@@ -299,6 +299,6 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
    {snapshot.message&&!unavailable?<details className={styles.marketStatus}><summary>Market status</summary><p>{snapshot.message}</p></details>:null}
    </div>
   </div>
-  <nav className={styles.tabs} aria-label="Market views">{(['browse','sell','activity'] as const).map(item=><button type="button" key={item} aria-current={tab===item?'page':undefined} onClick={()=>changeTab(item)}>{item==='browse'?<Compass/>:item==='sell'?<Tag/>:<Clock3/>}<span>{item==='browse'?'Explore':item==='sell'?'Sell':'Activity'}</span>{item==='activity'&&attention?<span className={styles.attention}>{attention}</span>:null}</button>)}</nav>
+  <nav className={styles.tabs} aria-label="Market views" data-wildz-lens="market">{(['browse','sell','activity'] as const).map(item=><button type="button" key={item} aria-current={tab===item?'page':undefined} onClick={()=>changeTab(item)}>{item==='browse'?<Compass/>:item==='sell'?<Tag/>:<Clock3/>}<span>{item==='browse'?'Explore':item==='sell'?'Sell':'Activity'}</span>{item==='activity'&&attention?<span className={styles.attention}>{attention}</span>:null}</button>)}</nav>
  </div>;
 }

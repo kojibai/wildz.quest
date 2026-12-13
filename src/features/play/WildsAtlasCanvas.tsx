@@ -10,7 +10,8 @@ import { WILDS_REGION_SIZE } from "./multiplayer-core";
 import type { WildsCrewMapMarker } from "./wilds-crew-map";
 import { wildsAtlasMapBounds, type WildsAtlasProjection } from "./wilds-world-atlas";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
-import { sampleWildsTerrain, type WildsTerrainSurface } from "./wilds-terrain-authority";
+import { shadeAtlasRelief } from "./wilds-atlas-relief";
+import { sampleWildsTerrain, wildsTerrainElevation, type WildsTerrainSurface } from "./wilds-terrain-authority";
 import { WILDS_MAJOR_ROUTES, WILDS_NAMED_REGIONS } from "./wilds-world-geography";
 import {
   atlasLocalCoordinate,
@@ -22,11 +23,13 @@ import {
   wildsAtlasProjectedSpan,
   type WildsAtlasRenderTile
 } from "./wilds-atlas-render-tiles";
-import { atlasCameraFrame, atlasCameraOpeningFrame, atlasCameraOpeningLimits, preserveWildsAtlasCameraLimits, rebaseWildsAtlasCameraPose, resolveWildsAtlasCameraPose, translateWildsAtlasCamera, wildsAtlasCameraFar, wildsAtlasRotateSpeed, wildsAtlasTwistDelta } from "./wilds-atlas-camera";
+import { atlasScaleBar, atlasCameraFrame, atlasCameraOpeningFrame, atlasCameraOpeningLimits, preserveWildsAtlasCameraLimits, rebaseWildsAtlasCameraPose, resolveWildsAtlasCameraPose, translateWildsAtlasCamera, wildsAtlasCameraFar, wildsAtlasRotateSpeed, wildsAtlasTwistDelta } from "./wilds-atlas-camera";
 import { useCreationRenderMaterials, WildsCreationDraftMesh, WildsCreationRenderPages } from "./creation/WildsCreationPreview";
 import type { CreationPoint } from "./creation/types";
 import type { WildsAtlasBuildPreview } from "./WildsAtlasBuilder";
 import { selectWildsAtlasBuildingMeshes, type WildsAtlasBuildingMesh, type WildsAtlasBuildingSource } from "./wilds-atlas-building-meshes";
+
+type AtlasInstruments = (north: number, scale: ReturnType<typeof atlasScaleBar>) => void;
 
 const PHI = (1 + Math.sqrt(5)) / 2;
 const GOLDEN_ANGLE = Math.PI * 2 / (PHI * PHI);
@@ -42,7 +45,7 @@ function atlasTerrainHeightScale(regionUnit: number) {
 }
 
 export function atlasTerrainHeight(worldX: number, worldZ: number, regionUnit: number) {
-  return sampleWildsTerrain(worldX, worldZ).elevation * atlasTerrainHeightScale(regionUnit);
+  return wildsTerrainElevation(worldX, worldZ) * atlasTerrainHeightScale(regionUnit);
 }
 
 const SURFACE_COLORS: Record<WildsTerrainSurface, string> = {
@@ -66,6 +69,7 @@ export function WildsAtlasCanvas({
   recenterPosition,
   detailRecenter = false,
   northRequest,
+  onInstruments,
   fitRequest,
   reducedMotion,
   active = true,
@@ -87,6 +91,7 @@ export function WildsAtlasCanvas({
   recenterPosition?: { x: number; z: number };
   detailRecenter?: boolean;
   northRequest: number;
+  onInstruments?: AtlasInstruments;
   fitRequest: number;
   reducedMotion: boolean;
   active?: boolean;
@@ -191,6 +196,7 @@ export function WildsAtlasCanvas({
           recenterPosition={recenterPosition}
           recenterRequest={recenterRequest}
           northRequest={northRequest}
+          onInstruments={onInstruments}
           regionUnit={projection.regionUnit}
           onRenderCenterRegionChange={setRenderCenterRegion}
         />
@@ -320,6 +326,7 @@ function AtlasCameraRig({
   recenterRequest,
   recenterPosition,
   northRequest,
+  onInstruments,
   regionUnit,
   onRenderCenterRegionChange
 }: {
@@ -331,6 +338,7 @@ function AtlasCameraRig({
   recenterRequest: number;
   recenterPosition?: { x: number; z: number };
   northRequest: number;
+  onInstruments?: AtlasInstruments;
   regionUnit: number;
   onRenderCenterRegionChange: (center: { x: number; z: number }) => void;
 }) {
@@ -340,6 +348,18 @@ function AtlasCameraRig({
   const lastNorthRequest = useRef(northRequest);
   const lastFitRequest = useRef<number | null>(null);
   const { camera, invalidate, size, gl } = useThree();
+  useLayoutEffect(() => {
+    const orbit = controls.current;
+    if (!orbit || !onInstruments || !(camera instanceof THREE.PerspectiveCamera)) return;
+    const update = () => {
+      const azimuth = orbit.getAzimuthalAngle();
+      const north = Math.atan2(Math.sin(azimuth), Math.cos(azimuth) * Math.cos(orbit.getPolarAngle()));
+      onInstruments(north, atlasScaleBar(camera.position.distanceTo(orbit.target), camera.getEffectiveFOV(), size.height, regionUnit));
+    };
+    update();
+    orbit.addEventListener("change", update);
+    return () => orbit.removeEventListener("change", update);
+  }, [camera, onInstruments, regionUnit, size.height]);
   // Native map gestures: drag to pan, pinch to zoom, twist to turn. OrbitControls'
   // DOLLY_ROTATE rotates from the fingers' midpoint, not their angle.
   useEffect(() => {
@@ -601,6 +621,12 @@ function AtlasTerrainTile({
   const geometry = useMemo(() => {
     const positions: number[] = [];
     const colors: number[] = [];
+    const samples: number[] = [];
+    const lowland = new THREE.Color("#457754");
+    const highland = new THREE.Color("#9caa68");
+    const scree = new THREE.Color("#b3ad94");
+    const color = new THREE.Color();
+    const biome = new THREE.Color();
     const indices: number[] = [];
     const addVertex = (regionX: number, regionZ: number, biomeRegionX: number, biomeRegionZ: number) => {
       const worldX = regionX * WILDS_REGION_SIZE;
@@ -610,12 +636,15 @@ function AtlasTerrainTile({
       const node = nodesByRegion.get(`${biomeRegionX}:${biomeRegionZ}`);
       const terrain = sampleWildsTerrain(worldX, worldZ);
       const height = terrain.elevation * atlasTerrainHeightScale(projection.regionUnit);
-      const surfaceColor = new THREE.Color(SURFACE_COLORS[terrain.surface]);
-      const biomeColor = new THREE.Color(node?.biome.ground.base ?? SURFACE_COLORS[terrain.surface]);
-      const color = terrain.surface === "deep-water" || terrain.surface === "shallow-water"
-        ? surfaceColor
-        : biomeColor.lerp(surfaceColor, .72);
-      color.offsetHSL(0, .025, Math.max(-.05, Math.min(.1, height * .035)));
+      const { elevation, normal, slope, surface } = terrain;
+      // Sun from the northwest. Use the continuous terrain normals at tile edges.
+      const sun = normal.y * .58 - normal.x * .66 - normal.z * .47;
+      color.copy(lowland).lerp(highland, THREE.MathUtils.smoothstep(elevation, 1, 11))
+        .lerp(biome.set(node?.biome.ground.base ?? SURFACE_COLORS.grass), .16)
+        .lerp(scree, Math.max(THREE.MathUtils.smoothstep(slope, .24, .68), THREE.MathUtils.smoothstep(elevation, 10, 17)))
+        .multiplyScalar(.48 + Math.max(0, sun) * .98);
+      samples.push(worldX - tile.minRegionX * WILDS_REGION_SIZE, worldZ - tile.minRegionZ * WILDS_REGION_SIZE,
+        elevation, surface === "rock" ? 1 : 0);
       positions.push(x, height, z);
       colors.push(color.r, color.g, color.b);
       return true;
@@ -654,12 +683,12 @@ function AtlasTerrainTile({
     next.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     next.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     next.setIndex(indices);
-    next.computeVertexNormals();
+    next.setAttribute("atlasSample", new THREE.Float32BufferAttribute(samples, 4));
     return next;
   }, [nodesByRegion, projection.regionUnit, tile]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return <mesh position={[(tile.minRegionX - projection.centerRegion.x) * projection.regionUnit, 0, (tile.minRegionZ - projection.centerRegion.z) * projection.regionUnit]} geometry={geometry} name="continuous-world-surface" onClick={handleClick} receiveShadow>
-    <meshStandardMaterial emissive="#09261e" emissiveIntensity={0.08} metalness={0.01} roughness={0.94} vertexColors />
+    <meshBasicMaterial vertexColors toneMapped={false} onBeforeCompile={shadeAtlasRelief} />
   </mesh>;
 }
 
@@ -726,10 +755,10 @@ function AtlasTerrainDetails({ projection, qualityProfile, localDetail, placingB
     if (visible.length <= maximumNodes) return visible;
     return Array.from({ length: maximumNodes }, (_, index) => visible[Math.floor(index * visible.length / maximumNodes)]!);
   }, [localDetail, perNode, projection.gridCenterRegion, projection.nodes]);
-  const samples = useMemo(() => sampledNodes.flatMap((node, nodeIndex) => Array.from({ length: perNode }, (_, index) => {
+  const samples = useMemo(() => sampledNodes.flatMap((node) => Array.from({ length: perNode }, (_, index) => {
     const seed = Math.sin((node.regionX * 97.1 + node.regionZ * 131.7 + index * 41.3)) * 43758.5453;
     const unit = seed - Math.floor(seed);
-    const angle = (nodeIndex * perNode + index) * GOLDEN_ANGLE + unit * .34;
+    const angle = index * GOLDEN_ANGLE + unit * Math.PI * 2;
     const radius = (.18 + Math.sqrt((index + .5) / perNode) * .3) * projection.regionUnit;
     const worldCenterX = (node.regionX + .5) * WILDS_REGION_SIZE;
     const worldCenterZ = (node.regionZ + .5) * WILDS_REGION_SIZE;
@@ -743,24 +772,30 @@ function AtlasTerrainDetails({ projection, qualityProfile, localDetail, placingB
       x,
       z,
       height: terrain.elevation * atlasTerrainHeightScale(projection.regionUnit),
-      scale: (.095 + ((unit * 5.17) % 1) * .085) * visualScale,
+      scale: (.041 + ((unit * 5.17) % 1) * .036) * visualScale,
+      tint: unit,
       rock: terrain.surface === "rock",
-      visible: terrain.surface !== "deep-water" && terrain.surface !== "shallow-water"
+      visible: terrain.surface !== "trail" && terrain.surface !== "deep-water" && terrain.surface !== "shallow-water"
     };
   })), [perNode, projection.centerRegion.x, projection.centerRegion.z, projection.regionUnit, sampledNodes]);
   useLayoutEffect(() => {
     const matrix = new THREE.Matrix4();
     const quaternion = new THREE.Quaternion();
+    const canopy = new THREE.Color();
+    const sunlight = new THREE.Color("#80a354");
     samples.forEach((sample, index) => {
+      canopy.set("#295e47").lerp(sunlight, sample.tint * sample.tint);
+      crowns.current?.setColorAt(index, canopy);
+      understory.current?.setColorAt(index, canopy.multiplyScalar(.72));
       // World-scale canopy silhouettes would hide the draft at placement zoom.
       const treeScale = sample.visible && !sample.rock ? Math.min(sample.scale, placingBuild ? .042 : Infinity) : 0;
       const rockScale = sample.visible && sample.rock ? sample.scale * 1.8 : 0;
       quaternion.setFromEuler(new THREE.Euler(0, index * GOLDEN_ANGLE, 0));
       matrix.compose(new THREE.Vector3(sample.x, sample.height + treeScale * 1.34, sample.z), quaternion, new THREE.Vector3(treeScale * .42, treeScale * 2.7, treeScale * .42));
       trunks.current?.setMatrixAt(index, matrix);
-      matrix.compose(new THREE.Vector3(sample.x, sample.height + treeScale * 3.05, sample.z), quaternion, new THREE.Vector3(treeScale * 2.35, treeScale * 2.05, treeScale * 2.15));
+      matrix.compose(new THREE.Vector3(sample.x, sample.height + treeScale * 3.05, sample.z), quaternion, new THREE.Vector3(treeScale * 1.75, treeScale * 2.6, treeScale * 1.65));
       crowns.current?.setMatrixAt(index, matrix);
-      matrix.compose(new THREE.Vector3(sample.x + treeScale * .42, sample.height + treeScale * 2.62, sample.z - treeScale * .18), quaternion, new THREE.Vector3(treeScale * 1.5, treeScale * 1.34, treeScale * 1.42));
+      matrix.compose(new THREE.Vector3(sample.x + treeScale * .42, sample.height + treeScale * 1.99, sample.z - treeScale * .18), quaternion, new THREE.Vector3(treeScale * 2.15, treeScale * 1.65, treeScale * 2.02));
       understory.current?.setMatrixAt(index, matrix);
       quaternion.setFromEuler(new THREE.Euler((index % 3 - 1) * .13, index * GOLDEN_ANGLE, .08));
       matrix.compose(new THREE.Vector3(sample.x, sample.height + rockScale * .35, sample.z), quaternion, new THREE.Vector3(rockScale * 1.34, rockScale * .72, rockScale));
@@ -775,8 +810,8 @@ function AtlasTerrainDetails({ projection, qualityProfile, localDetail, placingB
   if (samples.length === 0) return null;
   return <group name="atlas-instanced-terrain-detail">
     <instancedMesh args={[undefined, undefined, samples.length]} ref={trunks}><cylinderGeometry args={[1, 1.34, 1, 7]} /><meshStandardMaterial color="#493527" roughness={1} /></instancedMesh>
-    <instancedMesh args={[undefined, undefined, samples.length]} ref={crowns}><icosahedronGeometry args={[.88, 1]} /><meshStandardMaterial color="#326f43" emissive="#173d25" emissiveIntensity={.28} roughness={.9} /></instancedMesh>
-    <instancedMesh args={[undefined, undefined, samples.length]} ref={understory}><dodecahedronGeometry args={[.86, 0]} /><meshStandardMaterial color="#4c8250" emissive="#1a4027" emissiveIntensity={.2} roughness={.92} /></instancedMesh>
+    <instancedMesh args={[undefined, undefined, samples.length]} ref={crowns}><icosahedronGeometry args={[.88, 1]} /><meshStandardMaterial flatShading roughness={.9} /></instancedMesh>
+    <instancedMesh args={[undefined, undefined, samples.length]} ref={understory}><dodecahedronGeometry args={[.86, 0]} /><meshStandardMaterial flatShading roughness={.92} /></instancedMesh>
     <instancedMesh args={[undefined, undefined, samples.length]} ref={rocks}><dodecahedronGeometry args={[1, 1]} /><meshStandardMaterial color="#657169" roughness={.99} /></instancedMesh>
   </group>;
 }
@@ -791,10 +826,10 @@ function MapRoutes({ projection, compact = false }: { projection: WildsAtlasProj
     })
     ))
   )).slice(0, ATLAS_MAX_ROUTE_SEGMENTS), [compact, projection.centerRegion.x, projection.centerRegion.z, projection.nodes, projection.territory, projection.regionUnit]);
-  return <group name="atlas-routes">{routes.map((route, index) => <group key={index}>
-    {compact ? null : <mesh><tubeGeometry args={[route, 32, index ? .052 : .072, 7, false]} /><meshStandardMaterial color="#263a31" roughness={.98} /></mesh>}
-    <mesh><tubeGeometry args={[route, 32, compact ? .012 : index ? .026 : .036, 7, false]} /><meshStandardMaterial color={index ? "#a3c7b3" : "#e8d69a"} emissive={index ? "#285e51" : "#695f39"} emissiveIntensity={0.2} roughness={0.78} /></mesh>
-  </group>)}</group>;
+  return <group name="atlas-routes">{routes.map((route, index) => <mesh key={index} renderOrder={1}>
+    <tubeGeometry args={[route, 32, compact ? .009 : .018, 6, false]} />
+    <meshBasicMaterial color="#ffe1a1" toneMapped={false} depthWrite={false} depthTest={false} transparent opacity={.9} />
+  </mesh>)}</group>;
 }
 
 function DropPin({ position, projection, compact, onDropBuild }: {
