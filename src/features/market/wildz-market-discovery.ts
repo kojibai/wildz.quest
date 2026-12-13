@@ -40,18 +40,46 @@ export function compareWildzMarketRarity(first:CreatureRarity|null,second:Creatu
  return sort==='rarity-high'?-comparison:comparison;
 }
 
+/** Index the current display snapshot once. Preserve first matching seller
+ * order even when an asset has claims from more than one owner. */
+export function indexWildzListingCards(collection:readonly WildzMarketOwnedCard[]){
+ const byId=new Map<string,WildzMarketOwnedCard[]>();
+ for(const card of collection){
+  const group=byId.get(card.assetId);
+  if(group)group.push(card);else byId.set(card.assetId,[card]);
+ }
+ return (listing:WildzMarketListingViewV128)=>listing.asset.kind==='creature'
+  ?byId.get(listing.asset.assetId)?.find(card=>sameWildzPlayerCoordinate(card.ownerHandle,listing.sellerHandle))
+  :undefined;
+}
+
 /** Display selection only. Availability and every transaction remain service-owned. */
-export function discoverWildzMarketListings(listings:readonly WildzMarketListingViewV128[],selection:WildzMarketDiscovery,collection:readonly WildzMarketOwnedCard[]=[],resolveRarity=wildzMarketCardRarity):readonly WildzMarketListingViewV128[]{
+export function discoverWildzMarketListings(listings:readonly WildzMarketListingViewV128[],selection:WildzMarketDiscovery,collection:readonly WildzMarketOwnedCard[]=[],resolveRarity=wildzMarketCardRarity,lookup?:ReturnType<typeof indexWildzListingCards>):readonly WildzMarketListingViewV128[]{
  const words=searchable(selection.query.trim()).split(/\s+/).filter(Boolean);
  const maximum=selection.maxPriceUsdCents&&/^[0-9]+$/.test(selection.maxPriceUsdCents)?BigInt(selection.maxPriceUsdCents):null;
  const selectedRarity=selection.rarity??'all',rarities=new Map<WildzMarketListingViewV128,CreatureRarity|null>();
+ const sortByRarity=selection.sort==='rarity-high'||selection.sort==='rarity-low';
+ const needsRarity=sortByRarity||selectedRarity!=='all'||words.length>0;
+ const prices=new Map<WildzMarketListingViewV128,bigint>();
  const matches=listings.filter(listing=>{
   if(listing.status!=='active')return false;
   if(selection.category==='creatures'&&listing.kind!=='creature'||selection.category==='resources'&&listing.kind==='creature')return false;
   if(selection.availableOnly&&!listing.canBuy)return false;
-  if(maximum!==null&&BigInt(listing.priceUsdCents)>maximum)return false;
-  const rarity=listing.asset.kind==='creature'?resolveRarity(collection.find(card=>listing.asset.kind==='creature'&&card.assetId===listing.asset.assetId&&sameWildzPlayerCoordinate(card.ownerHandle,listing.sellerHandle))):null;rarities.set(listing,rarity);
+  const sortByPrice=selection.sort==='price-high'||selection.sort==='price-low';
+  if(maximum!==null||sortByPrice){
+   const price=BigInt(listing.priceUsdCents);
+   if(maximum!==null&&price>maximum)return false;
+   if(sortByPrice)prices.set(listing,price);
+  }
+  if(!needsRarity)return true;
+  let rarity:CreatureRarity|null=null;
+  if(listing.asset.kind==='creature'){
+   lookup??=indexWildzListingCards(collection);
+   rarity=resolveRarity(lookup(listing));
+  }
   if(selectedRarity!=='all'&&rarity!==selectedRarity)return false;
+  if(sortByRarity)rarities.set(listing,rarity);
+  if(!words.length)return true;
   const haystack=searchable(`${listing.title} ${listing.sellerHandle} ${listing.kind==='creature'?'creature':'resources package'} ${rarity??''}`);
   return words.every(word=>haystack.includes(word));
  });
@@ -60,7 +88,7 @@ export function discoverWildzMarketListings(listings:readonly WildzMarketListing
   if(selection.sort==='rarity-high'||selection.sort==='rarity-low')return compareWildzMarketRarity(rarities.get(a)??null,rarities.get(b)??null,selection.sort)
    ||a.title.localeCompare(b.title)||a.listingId.localeCompare(b.listingId);
   if(selection.sort==='name')return a.title.localeCompare(b.title);
-  const first=BigInt(a.priceUsdCents),second=BigInt(b.priceUsdCents);
+  const first=prices.get(a)!,second=prices.get(b)!;
   const comparison=first<second?-1:first>second?1:0;
   return selection.sort==='price-high'?-comparison:comparison;
  });
@@ -68,13 +96,18 @@ export function discoverWildzMarketListings(listings:readonly WildzMarketListing
 
 export function discoverWildzOwnedCards(cards:readonly WildzMarketOwnedCard[],listings:readonly WildzMarketListingViewV128[],selection:WildzMarketDiscovery,resolveRarity=wildzMarketCardRarity){
  if(selection.category==='resources'||selection.availableOnly||selection.maxPriceUsdCents)return [];
- const listed=new Set(listings.filter(l=>l.status==='active'||l.status==='reserved').flatMap(l=>l.asset.kind==='creature'?[l.asset.assetId]:[]));
+ const listed=new Set<string>();
+ for(const l of listings)if((l.status==='active'||l.status==='reserved')&&l.asset.kind==='creature')listed.add(l.asset.assetId);
  const words=searchable(selection.query.trim()).split(/\s+/).filter(Boolean);
  const selectedRarity=selection.rarity??'all';
  const result=cards.filter(card=>{
   if(listed.has(card.assetId))return false;
+  if(selectedRarity==='all'&&!words.length)return true;
   const rarity=resolveRarity(card);
-  return (selectedRarity==='all'||rarity===selectedRarity)&&words.every(word=>searchable(`${card.title} ${card.ownerHandle} creature ${rarity??''}`).includes(word));
+  if(selectedRarity!=='all'&&rarity!==selectedRarity)return false;
+  if(!words.length)return true;
+  const haystack=searchable(`${card.title} ${card.ownerHandle} creature ${rarity??''}`);
+  return words.every(word=>haystack.includes(word));
  });
  if(selection.sort==='rarity-high'||selection.sort==='rarity-low'){
   const sort=selection.sort;

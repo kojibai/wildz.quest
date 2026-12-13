@@ -3,7 +3,7 @@ import type {WildzMarketSourceSnapshotV128} from '../../lib/receiz/wildz-market-
 import type {WildzMarketOwnedCard,WildzMarketTransfer} from '../../lib/receiz/wildz-market-collection';
 import {createWildzMarketPublicReadSourceV128} from '../../lib/receiz/wildz-market-public-read-v128';
 import {createWildzMarketPublicationSdkV128,readWildzMarketPublicationsV128,projectWildzMarketPublicationsV128} from '../../lib/receiz/wildz-market-publication-v128';
-import {readWildzMarketCollection} from './wildz-market-community-service';
+import {browseWildzMarketCollection} from './wildz-market-community-service';
 import {createWildzMarketValueBrowserPortV129} from './wildz-market-value-browser-v129';
 import {readWildzMarketCard} from './wildz-market-card-preparation';
 import {wildzMarketValueBadge,type WildzMarketValuePort} from './wildz-market-value';
@@ -36,7 +36,7 @@ export function createWildzMarketPublicBrowseService(input:Readonly<{
     const results=await Promise.allSettled([
      input.readNative?.()??createWildzMarketPublicReadSourceV128().load(),
      input.readAdvertisements?.()??readWildzMarketPublicationsV128(createWildzMarketPublicationSdkV128()).then(projectWildzMarketPublicationsV128),
-     input.readCollection?.()??readWildzMarketCollection()
+     input.readCollection?.()??browseWildzMarketCollection()
     ]);
     const native=results[0].status==='fulfilled'?results[0].value:null;
     const ads=results[1].status==='fulfilled'?results[1].value:null;

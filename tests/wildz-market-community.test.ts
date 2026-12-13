@@ -237,3 +237,20 @@ test("an exact pending offer stops at the first matching owner row and a termina
  const ended = notice({kind:"market-offer-response",offer:message.offer,outcome:"withdrawn"});
  assert.equal(projectWildzMarketOffers([ended.conversation], seller.handle, [tail])[0]?.status, "withdrawn");
 });
+
+test('overlapping public gallery reads share one request, transaction reads and retries stay fresh',async()=>{
+ const {browseWildzMarketCollection,readWildzMarketCollection}=await import('../src/features/market/wildz-market-community-service');
+ let count=0;
+ const fetcher=async()=>{
+  const sequence=++count;
+  if(sequence===3)throw Error('offline');
+  return Response.json({ok:true,cards:[{assetId:String(sequence)}]});
+ };
+ const a=browseWildzMarketCollection(fetcher),b=browseWildzMarketCollection(fetcher);
+ assert.equal(a,b);
+ const fresh=readWildzMarketCollection(fetcher);
+ assert.equal((await fresh).cards[0]?.assetId,'2');
+ assert.equal((await a).cards[0]?.assetId,'1');
+ await assert.rejects(browseWildzMarketCollection(fetcher),/offline/);
+ assert.equal((await browseWildzMarketCollection(fetcher)).cards[0]?.assetId,'4');
+});

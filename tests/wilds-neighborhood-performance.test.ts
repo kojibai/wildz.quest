@@ -69,3 +69,17 @@ test("construction admission never reuses an index for mutable imported coordina
   component.transform.position.z = 0;
   assert.ok(nearbyWildsConstruction(components, { x: 0, z: 0 }, 32).includes(components.a!));
 });
+
+test("interleaved actors reuse cell candidates within one snapshot and evict older windows", () => {
+  const windows = Array.from({length: 5}, (_, i) => ({minX:i*32, maxX:i*32+1, minZ:-1, maxZ:1}));
+  const query = createWildsOrderedSpatialIndex(windows, item=>item);
+  const a = query(windows[0]!);
+  for(const window of windows.slice(1,4)) assert.deepEqual(query(window),[window]);
+  assert.equal(query({...windows[0]!,maxX:31}),a);
+  assert.deepEqual(query(windows[4]!),[windows[4]]);
+  assert.notEqual(query(windows[0]!),a);
+  assert.deepEqual(query(windows[0]!),a);
+  assert.equal(query({...windows[0]!,maxX:Infinity}),windows);
+  assert.equal(query({...windows[0]!,maxZ:-2}),windows);
+  assert.deepEqual(createWildsOrderedSpatialIndex(windows.slice(1), item=>item)(windows[0]!),[]);
+});

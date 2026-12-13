@@ -205,6 +205,12 @@ async function refreshShellDocument(cache, cacheKey, request) {
   await cache.put(cacheKey, response);
 }
 
+// Give the browser the original stream as soon as headers arrive. Cache
+// persistence may finish later or fail (for example on a full device).
+function saveInBackground(event, cache, key, response) {
+  event.waitUntil(cache.put(key, response.clone()).catch(() => undefined));
+}
+
 async function shellCacheFirst(request, url, event) {
   const cache = await caches.open(SHELL_CACHE);
   const cacheKey = url.pathname === "/" || url.pathname.startsWith("/_next/static/") ? url.pathname : request;
@@ -218,7 +224,7 @@ async function shellCacheFirst(request, url, event) {
     }
     try {
       const response = await fetch(request);
-      if (isCacheableDocument(response)) await cache.put(cacheKey, response.clone());
+      if (isCacheableDocument(response)) saveInBackground(event, cache, cacheKey, response);
       return response;
     } catch {
       return await cache.match(cacheKey) || await offlineResponse();
@@ -226,14 +232,9 @@ async function shellCacheFirst(request, url, event) {
   }
   if (cached) return cached;
 
-  try {
-    const response = await fetch(request);
-    if (isBaseCacheable(response)) await cache.put(cacheKey, response.clone());
-    return response;
-  } catch (error) {
-    if (request.mode === "navigate") return await offlineResponse();
-    throw error;
-  }
+  const response = await fetch(request);
+  if (isBaseCacheable(response)) saveInBackground(event, cache, cacheKey, response);
+  return response;
 }
 
 async function publicDocumentNetworkFirst(request, event) {
@@ -242,29 +243,29 @@ async function publicDocumentNetworkFirst(request, event) {
     const response = await fetch(request);
     // Pass the current document straight to the browser. Cache.put consumes the
     // whole body; offline persistence must not hold its first visible frame.
-    if (isCacheableDocument(response)) event.waitUntil(cache.put(request, response.clone()).catch(() => undefined));
+    if (isCacheableDocument(response)) saveInBackground(event, cache, request, response);
     return response;
   } catch {
     return await cache.match(request) || await offlineResponse();
   }
 }
 
-async function publicCardNetworkFirst(request) {
+async function publicCardNetworkFirst(request, event) {
   const cache = await caches.open(PUBLIC_CACHE);
   try {
     const response = await fetch(request);
-    if (isCacheableCard(response)) await cache.put(request, response.clone());
+    if (isCacheableCard(response)) saveInBackground(event, cache, request, response);
     return response;
   } catch {
     return await cache.match(request) || Response.error();
   }
 }
 
-async function publicProfileNetworkFirst(request) {
+async function publicProfileNetworkFirst(request, event) {
   const cache = await caches.open(PUBLIC_CACHE);
   try {
     const response = await fetch(request);
-    if (isCacheablePublicProfile(response)) await cache.put(request, response.clone());
+    if (isCacheablePublicProfile(response)) saveInBackground(event, cache, request, response);
     return response;
   } catch {
     return await cache.match(request) || Response.error();
@@ -280,25 +281,25 @@ async function networkOnly(request) {
   }
 }
 
-async function audioCacheFirst(request) {
+async function audioCacheFirst(request, event) {
   const cache = await caches.open(AUDIO_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;
   try {
     const response = await fetch(request);
-    if (isBaseCacheable(response)) await cache.put(request, response.clone());
+    if (isBaseCacheable(response)) saveInBackground(event, cache, request, response);
     return response;
   } catch {
     return Response.error();
   }
 }
 
-async function localVoiceCacheFirst(request) {
+async function localVoiceCacheFirst(request, event) {
   const cache = await caches.open(LOCAL_VOICE_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;
   const response = await fetch(request);
-  if (isBaseCacheable(response)) await cache.put(request, response.clone());
+  if (isBaseCacheable(response)) saveInBackground(event, cache, request, response);
   return response;
 }
 
@@ -460,16 +461,16 @@ self.addEventListener("fetch", (event) => {
       event.respondWith(publicDocumentNetworkFirst(request, event));
       return;
     case "public-profile-get":
-      event.respondWith(publicProfileNetworkFirst(request));
+      event.respondWith(publicProfileNetworkFirst(request, event));
       return;
     case "card-get":
-      event.respondWith(publicCardNetworkFirst(request));
+      event.respondWith(publicCardNetworkFirst(request, event));
       return;
     case "audio":
-      event.respondWith(audioCacheFirst(request));
+      event.respondWith(audioCacheFirst(request, event));
       return;
     case "local-voice":
-      event.respondWith(localVoiceCacheFirst(request));
+      event.respondWith(localVoiceCacheFirst(request, event));
       return;
     default:
       event.respondWith(networkOnly(request));

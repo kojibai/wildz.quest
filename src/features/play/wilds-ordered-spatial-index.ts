@@ -1,14 +1,23 @@
 type Bounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 const CELL = 32;
 
+function validCell(value: number) {
+  return Number.isSafeInteger(Math.floor(value / CELL));
+}
+
+function indexable(b: Bounds) {
+  return b.minX <= b.maxX && b.minZ <= b.maxZ &&
+    b.maxX - b.minX <= CELL * 16 && b.maxZ - b.minZ <= CELL * 16 &&
+    validCell(b.minX) && validCell(b.maxX) && validCell(b.minZ) && validCell(b.maxZ);
+}
+
 /** Broad phase only: preserves source order and duplicates for exact narrow-phase checks. */
 export function createWildsOrderedSpatialIndex<T>(values: readonly T[], bounds: (value: T) => Bounds) {
   const cells = new Map<string, number[]>();
   const fallback: number[] = [];
   values.forEach((value, index) => {
     const b = bounds(value);
-    if (!Object.values(b).every(value => Number.isFinite(value) && Number.isSafeInteger(Math.floor(value / CELL))) || b.maxX < b.minX || b.maxZ < b.minZ
-      || (b.maxX - b.minX) / CELL > 16 || (b.maxZ - b.minZ) / CELL > 16) {
+    if (!indexable(b)) {
       fallback.push(index);
       return;
     }
@@ -20,17 +29,20 @@ export function createWildsOrderedSpatialIndex<T>(values: readonly T[], bounds: 
       }
     }
   });
-  // Candidates depend on the covered cells, not the precise query coordinates.
-  // Walking usually stays in the same cells for many frames. Keep only that
-  // last result so narrow-phase collision still runs at the current position.
-  let previous: { minX: number; maxX: number; minZ: number; maxZ: number; values: readonly T[] } | undefined;
+  // Alternate between player, companion and camera cells without rebuilding
+  // candidate sets. Only this immutable snapshot owns the four recent windows.
+  // All precise collision checks still run at the current world position.
+  const recent: (Bounds & { values: readonly T[] })[] = [];
+  let slot = 0;
   return (b: Bounds): readonly T[] => {
-    if (!Object.values(b).every(value => Number.isFinite(value) && Number.isSafeInteger(Math.floor(value / CELL))) || b.maxX < b.minX || b.maxZ < b.minZ
-      || (b.maxX - b.minX) / CELL > 16 || (b.maxZ - b.minZ) / CELL > 16) return values;
+    if (!indexable(b)) return values;
     const minX = Math.floor(b.minX / CELL), maxX = Math.floor(b.maxX / CELL);
     const minZ = Math.floor(b.minZ / CELL), maxZ = Math.floor(b.maxZ / CELL);
-    if (previous && previous.minX === minX && previous.maxX === maxX
-      && previous.minZ === minZ && previous.maxZ === maxZ) return previous.values;
+    for (let i = 0; i < recent.length; i++) {
+      const entry = recent[i]!;
+      if (entry.minX === minX && entry.maxX === maxX &&
+          entry.minZ === minZ && entry.maxZ === maxZ) return entry.values;
+    }
     const indices = new Set(fallback);
     for (let x = minX; x <= maxX; x++) {
       for (let z = minZ; z <= maxZ; z++) {
@@ -38,7 +50,8 @@ export function createWildsOrderedSpatialIndex<T>(values: readonly T[], bounds: 
       }
     }
     const nearby = [...indices].sort((a, b) => a - b).map(index => values[index]!);
-    previous = { minX, maxX, minZ, maxZ, values: nearby };
+    recent[slot] = { minX, maxX, minZ, maxZ, values: nearby };
+    slot = (slot + 1) % 4;
     return nearby;
   };
 }

@@ -93,3 +93,14 @@ test('rarity selection keeps listing exclusion and existing owned-only constrain
  assert.deepEqual(discoverWildzOwnedCards([unlisted],[],select({rarity:'rare',maxPriceUsdCents:'1000'})),[]);
  assert.deepEqual(discoverWildzOwnedCards([unlisted],[],select({rarity:'rare',category:'resources'})),[]);
 });
+
+test('featured prices skip metadata and rarity lookup preserves first matching owner and exact cents',()=>{
+ const rare=owned('aerobeak-1','Sky'),another={...rare,ownerHandle:'other.receiz.id'};
+ const sale=listing('a','Sky',rare,{sellerHandle:'@Seller',priceUsdCents:'9007199254740993'});
+ const low=listing('b','Food',undefined,{priceUsdCents:'9007199254740992'});
+ const rows=[another,rare,{...rare,asset:undefined}];
+ assert.deepEqual(discoverWildzMarketListings([sale,low],select({sort:'price-low'}),rows,()=>assert.fail('unneeded metadata')),[low,sale]);
+ assert.deepEqual(discoverWildzMarketListings([sale],select({query:'rare'}),rows),[sale]);
+ assert.deepEqual(discoverWildzMarketListings([sale],select({query:'rare'}),[another]),[]);
+ assert.deepEqual(discoverWildzOwnedCards([rare],[],select(),()=>assert.fail('unneeded metadata')),[rare]);
+});

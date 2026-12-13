@@ -5,7 +5,8 @@ import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
-import { speakFieldLine, creatureVoiceBusy } from "./creature-voice-playback";
+import { prepareLocalNeuralVoice } from "./local-neural-voice";
+import { speakFieldLine, creatureVoiceBusy, createVoicePhraseCache } from "./creature-voice-playback";
 import { creatureVoiceSignature } from "./creature-voice-signature";
 import { useWildsReadability } from "./WildsReadabilityContext";
 import { creatureForm } from "./creature-catalog";
@@ -71,6 +72,9 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
   const admitted = !!condition;
   const speaker = useMemo(() => asset && admitted ? wildzStreamingVoiceProfile(creatureVoiceSignature(asset)) : null,
     [asset, admitted]);
+  // Scope the same bounded raw phrase reuse as chat to this active leader.
+  // Changing the leader, owner or private form of address drops it.
+  const phrases = useMemo(createVoicePhraseCache, [memory, field?.firstName]);
   const temperament = character?.temperament ?? "";
   const shared = useMemo(() => field?.memories.filter(m => m.companionId === asset?.id) ?? [], [field?.memories,asset?.id]);
   const story = useMemo(() => asset && admitted && field?.owner ? recentTrailStory(asset, field.owner) : undefined,
@@ -133,7 +137,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
         const soft = line.tone === "soft";
         const excited = line.tone === "joy" || line.tone === "alert";
         speakFieldLine(asset.id, speaker, line.text, {
-          uPulse, birthMomentMs: Date.parse(asset.manifest.capturedAt), fieldContext: context, temperament,
+          uPulse, birthMomentMs: Date.parse(asset.manifest.capturedAt), fieldContext: context, temperament, phrases,
           onMouth: amount => { motion.mouth = Math.min(1, amount / Math.max(.15, volume)); },
           performance: {
             register: soft ? -28 : excited ? 54 : 12, rate: (soft ? .95 : excited ? 1.05 : 1) - .0007 * condition.fatigue,
@@ -148,6 +152,10 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       next.current = memory.next - 15000;
       return;
     }
+    // Overlap worker initialization with the first encounter observation.
+    // Only an audible, present leader with an unlocked context can warm it.
+    if (!memory.greeted && now >= memory.next && volume > 0 && field.voiceContext() &&
+        (!memory.started || now - memory.metAt < 1200)) prepareLocalNeuralVoice();
     const player = state.player;
     const {x,z} = player;
     const hint = projectWildsDiscoveryHint(state.encounter);

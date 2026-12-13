@@ -1,23 +1,34 @@
 import type {WildzMarketServiceV128,WildzMarketSnapshotV128} from './wildz-market-service-v128';
 import {createWildzMarketCardPreparer} from './wildz-market-card-preparation';
-import {discoverWildzOwnedCards,initialMarketDiscovery} from './wildz-market-discovery';
-import {sameWildzPlayerCoordinate} from '../../lib/receiz/wildz-player-coordinate';
+import {indexWildzListingCards} from './wildz-market-discovery';
 import {wildzMarketGalleryRows} from './wildz-market-gallery-layout';
 
 export const WILDZ_MARKET_PAGE_SIZE=6;
 const sessions=new WeakMap<WildzMarketServiceV128,ReturnType<typeof createWildzMarketWarmup>>();
 
 function browseCards(snapshot:WildzMarketSnapshotV128,from=0,to=3){
- const collection=snapshot.collection??[],byId=new Map(collection.map(card=>[card.assetId,card]));
- const active=snapshot.listings.filter(listing=>listing.status==='active');
- const listed=active.flatMap(listing=>{
-  if(listing.asset.kind!=='creature')return [];
-  const card=byId.get(listing.asset.assetId);return card&&sameWildzPlayerCoordinate(card.ownerHandle,listing.sellerHandle)?[card]:[];
- });
- const resources=active.filter(listing=>listing.kind!=='creature').map(()=>null);
- const unlisted=discoverWildzOwnedCards(collection,snapshot.listings,initialMarketDiscovery);
- const seen=new Set<string>();
+ const collection=snapshot.collection??[];
  const columns=typeof window==='undefined'||window.matchMedia('(max-width:759px)').matches?2:3;
+ // Bound each group independently. A full-width resource can wait behind a
+ // half row until the first unlisted creature completes the pair.
+ const limit=to*columns,listed=[],resources=[],unlisted=[];
+ const excluded=new Set<string>(),seen=new Set<string>();
+ let lookup:ReturnType<typeof indexWildzListingCards>|undefined;
+ for(const listing of snapshot.listings){
+  if(listing.status!=='active'&&listing.status!=='reserved')continue;
+  if(listing.asset.kind==='creature'){
+   excluded.add(listing.asset.assetId);
+   if(listing.status!=='active')continue;
+   lookup??=indexWildzListingCards(collection);
+   const card=lookup(listing);
+   if(card)listed.push(card);
+   if(listed.length===limit)break;
+  }else if(listing.status==='active'&&resources.length<limit)resources.push(null);
+ }
+ if(listed.length<limit)for(const card of collection){
+  if(!excluded.has(card.assetId))unlisted.push(card);
+  if(unlisted.length+listed.length===limit)break;
+ }
  return wildzMarketGalleryRows([...listed,...resources,...unlisted],columns,card=>columns===2&&card===null).slice(from,to).flat().flatMap(card=>{if(!card||seen.has(card.assetId))return [];seen.add(card.assetId);return [card];});
 }
 

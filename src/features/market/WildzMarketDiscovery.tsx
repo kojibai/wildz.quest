@@ -7,20 +7,20 @@ import {WildzMarketGalleryPage} from './WildzMarketGalleryPage';
 import {wildzMarketGalleryRows} from './wildz-market-gallery-layout';
 import {WILDZ_MARKET_PAGE_SIZE} from './wildz-market-warmup';
 import {WildzMarketCardPreview} from './WildzMarketCardPreview';
-import {memo,useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {memo,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import type {PortableCardAsset} from '../play/portable-card';
 import {ArrowLeft,ArrowRight,ChevronRight,GalleryVertical,Grid2X2,Package,Search,SlidersHorizontal,X} from 'lucide-react';
 import {CardValue} from './WildzMarketCardValue';
 export {CardValue} from './WildzMarketCardValue';
 import type {WildzMarketListingViewV128} from './wildz-market-service-v128';
-import {discoverWildzMarketListings,type WildzMarketDiscovery as Discovery,type WildzMarketSort} from './wildz-market-discovery';
+import {discoverWildzMarketListings,indexWildzListingCards,type WildzMarketDiscovery as Discovery,type WildzMarketSort} from './wildz-market-discovery';
 import {parseWildzMarketUsdInput} from './wildz-market-presentation';
 import {WildzPrice} from './WildzPrice';
 import {formatWildsUsdCents} from '../play/wallet/wilds-wallet-format';
 import styles from './WildzMarketSheet.module.css';
 import type {WildzMarketOwnedCard} from '../../lib/receiz/wildz-market-collection';
 import {discoverWildzOwnedCards,wildzMarketRarityOptions,wildzMarketCardRarity,compareWildzMarketRarity} from './wildz-market-discovery';
-import {sameWildzPlayerCoordinate} from '../../lib/receiz/wildz-player-coordinate';
+
 import {createWildzMarketCardPreparer,wildzMarketCardImageUrl,wildzMarketCardKey} from './wildz-market-card-preparation';
 import {createWildzMarketRarityIndex} from './wildz-market-rarity-index';
 
@@ -55,13 +55,22 @@ const OwnedCardTile=memo(function OwnedCardTile({card,onView,openOnTap=false,nea
  return <article className={styles.featuredListing}><CardValue card={card} onChart={()=>onView?.(card.assetId,true)}/><div className={`${styles.listingMedia} ${styles.completeCardMedia}`}><WildzMarketCardPreview key={wildzMarketCardKey(card)} card={card} onUnavailable={()=>setUnavailable(true)} openOnTap={openOnTap} nearby={nearby} readCard={readCard} onOpen={()=>onView?.(card.assetId)} front={<MarketCardArtwork card={card} onUnavailable={()=>setUnavailable(true)}/>}/></div><div className={styles.listingInfo}><div><h3>{card.title}</h3><p>{card.ownerHandle?marketHandle(card.ownerHandle):'Owner claim unresolved'}</p></div><span className={styles.badge}>Not listed</span></div><button type="button" className={styles.primary} onClick={()=>onView?.(card.assetId)} aria-label={`View creature · ${card.title}`}>View creature<ChevronRight size={20}/></button></article>;
 });
 
+const mobileQuery='(max-width:759px)';
+function subscribeMobile(change:()=>void){
+ const media=window.matchMedia(mobileQuery);
+ media.addEventListener('change',change);
+ return ()=>media.removeEventListener('change',change);
+}
+const mobileSnapshot=()=>window.matchMedia(mobileQuery).matches;
+const desktopSnapshot=()=>false;
+
 export function WildzMarketDiscovery({listings,collection=[],selection,onChange:changeSelection,onView,onViewCard,onReadValue,loading,onRefresh,refreshing,refreshDisabled=false,mobileColumns:controlledColumns,onMobileColumnsChange,active=true,cardPreparer}:{
  listings:readonly WildzMarketListingViewV128[];selection:Discovery;onChange(next:Discovery):void;onView(listingId:string,chart?:boolean):void;loading:boolean;onRefresh():void;refreshing:boolean;refreshDisabled?:boolean;
  active?:boolean;cardPreparer?:ReturnType<typeof createWildzMarketCardPreparer>;mobileColumns?:1|2;onMobileColumnsChange?(columns:1|2):void;onReadValue?(assetId:string):void|Promise<unknown>;collection?:readonly WildzMarketOwnedCard[];onViewCard?(assetId:string,chart?:boolean):void;
 }){
- const [localColumns,setLocalColumns]=useState<1|2>(2),[mobile,setMobile]=useState(false);
+ const [localColumns,setLocalColumns]=useState<1|2>(2);
  const mobileColumns=controlledColumns??localColumns,setMobileColumns=onMobileColumnsChange??setLocalColumns;
- useEffect(()=>{const query=window.matchMedia('(max-width:759px)'),update=()=>setMobile(query.matches);update();query.addEventListener('change',update);return()=>query.removeEventListener('change',update);},[]);
+ const mobile=useSyncExternalStore(subscribeMobile,mobileSnapshot,desktopSnapshot);
  const compact=mobile&&mobileColumns===2;
  const discoveryRoot=useRef<HTMLElement>(null);
  const [preparationRevision,setPreparationRevision]=useState(0);
@@ -77,21 +86,24 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  const initialMetadata=useMemo(()=>rarityIndex.snapshot(latestCollection.current),[collectionIdentity,rarityIndex]);
  const [indexedMetadata,setIndexedMetadata]=useState(()=>({identity:collectionIdentity,revision:preparationRevision,snapshot:initialMetadata}));
  const rarityMetadata=indexedMetadata.identity===collectionIdentity&&indexedMetadata.revision===preparationRevision?indexedMetadata.snapshot:initialMetadata;
- const resolveRarity=(card:WildzMarketOwnedCard|undefined)=>card?(rarityMetadata.rarities.has(wildzMarketCardKey(card))?rarityMetadata.rarities.get(wildzMarketCardKey(card))??null:wildzMarketCardRarity(card)):null;
  // Unknown legacy revisions must be scanned before a rarity filter, search or
  // ordering can claim a complete result. Artwork never determines admission.
  const indexing=!rarityMetadata.complete&&Boolean(selection.rarity&&selection.rarity!=='all'||selection.sort==='rarity-high'||selection.sort==='rarity-low'||selection.query.trim());
- const results=discoverWildzMarketListings(listings,selection,collection,resolveRarity);
+ const listingCard=useMemo(()=>indexWildzListingCards(collection),[collection]);
  const priceError=Boolean(priceText.trim()&&!parseWildzMarketUsdInput(priceText));
  const filtered=Boolean(selection.query||selection.category!=='all'||selection.maxPriceUsdCents||selection.availableOnly||selection.rarity&&selection.rarity!=='all');
- const listingCard=(listing:WildzMarketListingViewV128)=>collection.find(card=>listing.asset.kind==='creature'&&card.assetId===listing.asset.assetId&&sameWildzPlayerCoordinate(card.ownerHandle,listing.sellerHandle));
- const admittedResults=results.filter(listing=>listing.kind!=='creature'||Boolean(listingCard(listing)));
- const creatures=admittedResults.filter(item=>item.kind==='creature'),resources=admittedResults.filter(item=>item.kind!=='creature');
- // Preserve the selected ordering when the player sorts rather than featuring creatures.
- const ordered=selection.sort==='featured'?[...creatures,...resources]:admittedResults;
- const unlisted=discoverWildzOwnedCards(collection,listings,selection,resolveRarity);
- const entries:{listing?:WildzMarketListingViewV128;card?:WildzMarketOwnedCard}[]=[...ordered.map(listing=>({listing,card:listingCard(listing)})),...unlisted.map(card=>({card}))];
- if(selection.sort==='rarity-high'||selection.sort==='rarity-low')entries.sort((a,b)=>compareWildzMarketRarity(resolveRarity(a.card),resolveRarity(b.card),selection.sort as 'rarity-high'|'rarity-low')||(a.card?.title??a.listing!.title).localeCompare(b.card?.title??b.listing!.title));
+ const entries=useMemo(()=>{
+  const resolveRarity=(card:WildzMarketOwnedCard|undefined)=>card?(rarityMetadata.rarities.has(wildzMarketCardKey(card))?rarityMetadata.rarities.get(wildzMarketCardKey(card))??null:wildzMarketCardRarity(card)):null;
+  const results=discoverWildzMarketListings(listings,selection,collection,resolveRarity,listingCard);
+  const admittedResults=results.filter(listing=>listing.kind!=='creature'||Boolean(listingCard(listing)));
+  const creatures=admittedResults.filter(item=>item.kind==='creature'),resources=admittedResults.filter(item=>item.kind!=='creature');
+  // Preserve the selected ordering when the player sorts rather than featuring creatures.
+  const ordered=selection.sort==='featured'?[...creatures,...resources]:admittedResults;
+  const unlisted=discoverWildzOwnedCards(collection,listings,selection,resolveRarity);
+  const entries:{listing?:WildzMarketListingViewV128;card?:WildzMarketOwnedCard}[]=[...ordered.map(listing=>({listing,card:listingCard(listing)})),...unlisted.map(card=>({card}))];
+  if(selection.sort==='rarity-high'||selection.sort==='rarity-low')entries.sort((a,b)=>compareWildzMarketRarity(resolveRarity(a.card),resolveRarity(b.card),selection.sort as 'rarity-high'|'rarity-low')||(a.card?.title??a.listing!.title).localeCompare(b.card?.title??b.listing!.title));
+  return entries;
+ },[collection,listingCard,listings,rarityMetadata,selection]);
  const preparer=useMemo(()=>cardPreparer??createWildzMarketCardPreparer({readValue:onReadValue}),[cardPreparer,onReadValue]);
  useEffect(()=>preparer.retainGallery(latestCollection.current),[collectionIdentity,preparer]);
  const readPreview=useCallback((card:WildzMarketOwnedCard,signal?:AbortSignal)=>preparer.read(latestCollection.current.find(current=>wildzMarketCardKey(current)===wildzMarketCardKey(card))??card,signal),[preparer]);
@@ -101,8 +113,16 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  // eslint-disable-next-line react-hooks/exhaustive-deps
  const attempted=useMemo(()=>new Set<string>(),[preparer]);
  const columns=mobile?mobileColumns:3;
- const rows=indexing?[]:wildzMarketGalleryRows(entries.filter(entry=>!entry.card||!attempted.has(wildzMarketCardKey(entry.card))),columns,entry=>mobile&&mobileColumns===2&&Boolean(entry.listing&&!entry.card));
- const browseIdentity=`${columns}:`+rows.flat().map(entry=>`${entry.listing?.listingId??''}:${entry.card?wildzMarketCardKey(entry.card):''}`).join('|');
+ // Failed rows change only on a completed batch or refresh. Keep the
+ // layout stable across individual image decodes and observer callbacks.
+ const failedCount=attempted.size;
+ const {rows,pageEntries,browseIdentity}=useMemo(()=>{
+  const rows=indexing?[]:wildzMarketGalleryRows(entries.filter(entry=>!entry.card||!attempted.has(wildzMarketCardKey(entry.card))),columns,entry=>mobile&&mobileColumns===2&&Boolean(entry.listing&&!entry.card));
+  const pageEntries=rows.flat();
+  const browseIdentity=`${columns}:`+pageEntries.map(entry=>`${entry.listing?.listingId??''}:${entry.card?wildzMarketCardKey(entry.card):''}`).join('|');
+  return {rows,pageEntries,browseIdentity};
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[entries,indexing,attempted,failedCount,columns,mobile,mobileColumns,preparationRevision]);
  const [approaching,setApproaching]=useState(()=>({identity:browseIdentity,pages:new Set([0,1,2]),mounted:new Set([0])}));
  const onApproach=useCallback((index:number,near:boolean)=>setApproaching(previous=>{
   if(previous.identity!==browseIdentity&&!near)return previous;
@@ -126,7 +146,6 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  // viewport. Full proof objects stay bounded; small fronts persist separately.
  const middle=nearbyPages[Math.floor(nearbyPages.length/2)]??0;
  const preparedPages=new Set(nearbyPages.sort((a,b)=>Number(mountedPages.has(b))-Number(mountedPages.has(a))||Math.abs(a-middle)-Math.abs(b-middle)).slice(0,6));
- const pageEntries=rows.flat();
  const pageCards=rows.flatMap((row,index)=>preparedPages.has(index)?row.flatMap(entry=>entry.card?[entry.card]:[]):[]);
  // Only exact card identity changes restart preparation. Value reads update the
  // collection while this effect is pending; those updates must remain visible.
@@ -161,9 +180,16 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  const readyCard=(card:WildzMarketOwnedCard|undefined)=>card?galleryCards.get(wildzMarketCardKey(card))?.card:undefined;
  // Finish compact fronts for the whole catalogue in the background. A fast
  // jump must not be restricted to twelve rows, nor evict earlier painted art.
- const aheadFrom=Math.max(0,...mountedPages)+1;
- const aheadCards=[...rows.slice(aheadFrom),...rows.slice(0,aheadFrom)].flat().flatMap(entry=>entry.card?[entry.card]:[]);
- const aheadIdentity=`${preparationRevision}:${aheadCards.map(wildzMarketCardKey).join('|')}`,latestAheadCards=useRef(aheadCards);latestAheadCards.current=aheadCards;
+ const aheadFrom=Math.min(rows.length,Math.max(0,...mountedPages)+1);
+ const aheadCards=useMemo(()=>{
+  const cards:WildzMarketOwnedCard[]=[];
+  for(let i=0;i<rows.length;i++){
+   for(const entry of rows[(i+aheadFrom)%rows.length]!)if(entry.card)cards.push(entry.card);
+  }
+  return cards;
+ },[rows,aheadFrom]);
+ const aheadIdentity=useMemo(()=>`${preparationRevision}:${aheadCards.map(wildzMarketCardKey).join('|')}`,[preparationRevision,aheadCards]);
+ const latestAheadCards=useRef(aheadCards);latestAheadCards.current=aheadCards;
  useEffect(()=>{
   if(!active||indexing||!latestAheadCards.current.length)return;
   const controller=new AbortController(),cached=preparer.peekGallery(latestAheadCards.current),pending=latestAheadCards.current.filter(card=>!cached.has(wildzMarketCardKey(card))&&!attempted.has(wildzMarketCardKey(card)));
@@ -198,7 +224,7 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  const estimateRow=(row:typeof rows[number])=>rowSizes.identity===browseIdentity?(row.every(entry=>!entry.card)?rowSizes.resource||113:rowSizes.card||450):(row.every(entry=>!entry.card)?113:450);
  // Catalogue membership comes from the current public proof/owner snapshot,
  // never from network timing, decoded-page size or a local value calculation.
- const total=ordered.length+unlisted.length;
+ const total=entries.length;
  const tiles=new Map(pageEntries.map((entry,index)=>{
   const card=readyCard(entry.card);
   if(entry.listing){const listing=entry.listing;if(listing.kind==='creature'&&!card)return [entry,null] as const;return [entry,(nearby:boolean)=><ListingCard readCard={readPreview} nearby={nearby} key={`${listing.listingId}:${card?wildzMarketCardKey(card):'resource'}`} listing={listing} card={card} priority={index===0} featured={listing.kind==='creature'} openOnTap={compact} onView={onView}/>] as const;}

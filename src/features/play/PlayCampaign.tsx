@@ -1612,7 +1612,7 @@ export function PlayCampaign({
       return {keyId, ownerHandle};
     };
     return createLazyWildzMarketServiceV128({binding: {keyId, ownerHandle}, currentBinding: currentIdentity, open: async () => {
-      const [{createWildzMarketServiceV128}, {openWildzMarketSourceBrowserV128}, {createWildzMarketPublicReadSourceV128}, {openWildzMarketPublicationBrowserV128,selectWildzMarketAdvertisementV128}, {createWildzMarketFundingBrowserV128}, {withWildzMarketCommunity,readWildzMarketCollection}, {readWildzMarketCard}, {createWildzMarketValueBrowserPortV129}] = await Promise.all([
+      const [{createWildzMarketServiceV128}, {openWildzMarketSourceBrowserV128}, {createWildzMarketPublicReadSourceV128}, {openWildzMarketPublicationBrowserV128,selectWildzMarketAdvertisementV128}, {createWildzMarketFundingBrowserV128}, {withWildzMarketCommunity,readWildzMarketCollection,browseWildzMarketCollection}, {readWildzMarketCard}, {createWildzMarketValueBrowserPortV129}] = await Promise.all([
         import("../market/wildz-market-service-v128"), import("../../lib/receiz/wildz-market-source-browser-v128"), import("../../lib/receiz/wildz-market-public-read-v128"), import("../../lib/receiz/wildz-market-publication-browser-v128"), import("../market/wildz-market-funding-browser-v128"), import("../market/wildz-market-community-service"), import("../market/wildz-market-card-preparation"), import("../market/wildz-market-value-browser-v129")
       ]);
       currentIdentity();
@@ -1631,7 +1631,7 @@ export function PlayCampaign({
         staged: {assetPort: walletAssetPort, readConversations: readTradeConversations, publish: sendStagedTrade,
           sendWalletAsset: async () => ({status: "failed", message: "Review the exact native asset in Market."}), ensureReady: ensureWalletTradeReady, observeSubmission: markWalletObservationPending}
       });
-      const community:WildzMarketServiceV128=withWildzMarketCommunity(base,{currentIdentity,readCollection:()=>readWildzMarketCollection(),readOwnCards:()=>{currentIdentity();return walletSourceLive.current.state.inventory;},readConversations:readTradeConversations,subscribeConversations:subscribeTradeConversations,publish:sendMarketOffer,
+      const community:WildzMarketServiceV128=withWildzMarketCommunity(base,{currentIdentity,readCollection:paint=>paint?browseWildzMarketCollection():readWildzMarketCollection(),readOwnCards:()=>{currentIdentity();return walletSourceLive.current.state.inventory;},readConversations:readTradeConversations,subscribeConversations:subscribeTradeConversations,publish:sendMarketOffer,
         value:createWildzMarketValueBrowserPortV129({current:()=>{currentIdentity();},
           card:async assetId=>{
             const selected=community.snapshot().collection?.find(card=>card.assetId===assetId);

@@ -316,3 +316,38 @@ test("an unavailable lazy source chunk prevents installing an incomplete offline
   await assert.rejects(worker.dispatchExtendable("install"), /wildz_shell_asset_unavailable/);
   assert.equal(await worker.readCached(SHELL_CACHE, "/"), undefined);
 });
+
+test("cold game, card, sound and neural assets stream before offline writes finish and reopen offline", async () => {
+  for (const [path, type] of [
+    ["/", "text/html"],
+    ["/_next/static/chunks/game.js", "application/javascript"],
+    ["/audio/wildz/step.mp3", "audio/mpeg"],
+    ["/models/onnx-community/Kokoro-82M-v1.0-ONNX/onnx/model_quantized.onnx", "application/octet-stream"],
+    ["/api/cards/wilds%3A123", "application/json"],
+    ["/api/profiles/fern", "application/json"]
+  ] as const) {
+    let finish!: () => void;
+    const stream = new ReadableStream<Uint8Array>({start(controller) {
+      controller.enqueue(new Uint8Array([1]));
+      finish = () => { controller.enqueue(new Uint8Array([2])); controller.close(); };
+    }});
+    let offline = false;
+    const worker = createWorkerHarness({fetch: async () => {
+      if (offline) throw Error("offline");
+      return new Response(stream, {headers: {
+        "content-type":type, "cache-control":"public", "x-wildz-public-projection":"sanitized"
+      }});
+    }});
+    const request = path === "/" ? {method:"GET",mode:"navigate",url:"https://wildz.quest/"} :
+      new Request("https://wildz.quest"+path,{credentials:"omit"});
+    const pending = worker.dispatchFetch(request,{waitForBackground:false});
+    const immediate = await Promise.race([pending,new Promise<null>(resolve => setTimeout(()=>resolve(null),250))]);
+    finish();
+    await (await pending).background;
+    assert.ok(immediate, path);
+    assert.equal(immediate.waitCount,1,path);
+    assert.deepEqual(await immediate.response?.bytes(),new Uint8Array([1,2]),path);
+    offline = true;
+    assert.deepEqual(await (await worker.dispatchFetch(request)).response?.bytes(),new Uint8Array([1,2]),path);
+  }
+});

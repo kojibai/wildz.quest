@@ -13,7 +13,7 @@ class InvalidOffer extends Error {}
 
 export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Readonly<{
  currentIdentity():WildzMarketServiceV128['binding'];
- readCollection():Promise<Readonly<{cards:readonly WildzMarketOwnedCard[];transfers:readonly WildzMarketTransfer[]}>>;
+ readCollection(paint:boolean):Promise<Readonly<{cards:readonly WildzMarketOwnedCard[];transfers:readonly WildzMarketTransfer[]}>>;
  readOwnCards?():readonly PortableCardAsset[];
  readConversations():Promise<readonly WildsConversation[]>;
  subscribeConversations?(listener:(conversations:readonly WildsConversation[])=>void):()=>void;
@@ -43,7 +43,7 @@ export function withWildzMarketCommunity(base:WildzMarketServiceV128,input:Reado
  };
  const emit=()=>{current();const next=project();for(const listener of listeners)listener(next);return next;};
  const refreshCommunity=async(paint=false)=>{
-  const collection=input.readCollection().then(value=>{
+  const collection=input.readCollection(paint).then(value=>{
    current();
    const prior=new Map(cards.map(card=>[`${card.assetId}:${card.proofDigest}:${card.ownerHandle}`,card.value]));
    const held=new Map((input.readOwnCards?.()??[]).map(asset=>[`${asset.id}:${asset.proof.digest}`,asset]));
@@ -183,4 +183,15 @@ export async function readWildzMarketCollection(fetcher:typeof fetch=fetch):Prom
  if(!response.ok||value?.ok!==true||!Array.isArray(value.cards))throw Error('The owned creature collection is unavailable.');
  // Display transport only. Every offer refreshes, every sale re-admits source custody.
  return {cards:value.cards,transfers:Array.isArray(value.transfers)?value.transfers:[]};
+}
+
+// Only concurrent public gallery reads share transport. Offers and responses
+// always issue their own fresh read, even during a background gallery warmup.
+const browsing=new WeakMap<typeof fetch,ReturnType<typeof readWildzMarketCollection>>();
+export function browseWildzMarketCollection(fetcher:typeof fetch=fetch){
+ const pending=browsing.get(fetcher);
+ if(pending)return pending;
+ const work=readWildzMarketCollection(fetcher).finally(()=>browsing.delete(fetcher));
+ browsing.set(fetcher,work);
+ return work;
 }

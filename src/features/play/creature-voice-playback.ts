@@ -48,7 +48,7 @@ type SpeakingMoment = Readonly<{
   phrases?: ReturnType<typeof createVoicePhraseCache>;
 }>;
 
-// Only the open conversation owns unconditioned audio. Six short phrases,
+// Only the active leader or open chat owns unconditioned audio. Six short phrases,
 // at most 2.3 MB. No text or audio is persisted or shared across cards.
 export function createVoicePhraseCache() {
   const entries = new Map<string, RenderedVoice>();

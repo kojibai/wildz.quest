@@ -21,8 +21,8 @@ test('a decoded card front stays painted outside the observer window for an imme
  const saved=new Map(['IntersectionObserver','ResizeObserver'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
  let notify:(near:boolean)=>void=()=>{};
  Object.defineProperty(globalThis,'IntersectionObserver',{configurable:true,value:class {
-  constructor(callback:(entries:{isIntersecting:boolean}[])=>void){notify=near=>callback([{isIntersecting:near}]);}
-  observe(){}disconnect(){}
+  constructor(private callback:(entries:{target:unknown;isIntersecting:boolean}[])=>void){}
+  observe(target:unknown){notify=near=>this.callback([{target,isIntersecting:near}]);}unobserve(){}disconnect(){}
  }});
  Object.defineProperty(globalThis,'ResizeObserver',{configurable:true,value:class {observe(){}disconnect(){}}});
  context.after(()=>{for(const [key,descriptor] of saved){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}});
@@ -53,9 +53,10 @@ test('the two-column feed reserves every row immediately and keeps resources out
 test('a ready next row renders before a slower later row finishes',async context=>{
  const saved=new Map(['window','IntersectionObserver','ResizeObserver'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
  Object.defineProperty(globalThis,'window',{configurable:true,value:{location:{href:'http://127.0.0.1:3100/test-fixtures/market'},matchMedia:()=>({matches:true,addEventListener(){},removeEventListener(){}})}});
+ const observers=new Set<object>();
  Object.defineProperty(globalThis,'IntersectionObserver',{configurable:true,value:class {
-  constructor(private callback:(entries:{isIntersecting:boolean}[])=>void,private options:{rootMargin?:string}={}){}
-  observe(target:{props?:Record<string,unknown>}){const index=target.props?.['data-gallery-page'];if(typeof index==='number')this.callback([{isIntersecting:index<(this.options.rootMargin==='650px 0px'?4:8)}]);}disconnect(){}
+  constructor(private callback:(entries:{target:unknown;isIntersecting:boolean}[])=>void,private options:{rootMargin?:string}={}){if(options.rootMargin==='650px 0px'||options.rootMargin==='2200px 0px')observers.add(this);}
+  observe(target:{props?:Record<string,unknown>}){const index=target.props?.['data-gallery-page'];if(typeof index==='number')this.callback([{target,isIntersecting:index<(this.options.rootMargin==='650px 0px'?4:8)}]);}unobserve(){}disconnect(){}
  }});
  Object.defineProperty(globalThis,'ResizeObserver',{configurable:true,value:class {observe(){}disconnect(){}}});
  context.after(()=>{for(const [key,descriptor] of saved){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}});
@@ -66,6 +67,7 @@ test('a ready next row renders before a slower later row finishes',async context
  const root={clientHeight:844,getBoundingClientRect:()=>({height:844,top:0,bottom:844})};
  const view=await mountMutableReact(<WildzMarketDiscovery cardPreparer={preparer} collection={rows} listings={[]} selection={initialMarketDiscovery} onChange={noOp} onView={noOp} loading={false} onRefresh={noOp} refreshing={false}/>,{publicInstance:node=>node.type==='div'||node.type==='section'?{props:node.props,closest:()=>root,getBoundingClientRect:()=>({height:450,top:0,bottom:450})}:null});context.after(()=>view.unmount());
  for(let frame=0;frame<16;frame++)await view.flush();
+ assert.equal(observers.size,2,'all fifteen rows share the same two distance observers');
  const next=view.nodes().find(node=>node.props?.['data-gallery-page']===3);
  assert.ok(next);assert.equal(next.props?.['data-rendered'],true);
  const images=(node:typeof next):number=>(node.type==='img'?1:0)+node.children.reduce((sum,child)=>sum+images(child),0);
@@ -120,8 +122,8 @@ test('scrolling back uses retained fronts without rereading evicted complete pro
  const watches:{target:{props?:Record<string,unknown>};margin:string;notify(near:boolean):void}[]=[];
  Object.defineProperty(globalThis,'window',{configurable:true,value:{location:{href:'http://127.0.0.1:3100/test-fixtures/market'},matchMedia:()=>({matches:true,addEventListener(){},removeEventListener(){}})}});
  Object.defineProperty(globalThis,'IntersectionObserver',{configurable:true,value:class {
-  constructor(private callback:(entries:{isIntersecting:boolean}[])=>void,private options:{rootMargin?:string}={}){}
-  observe(target:{props?:Record<string,unknown>}){watches.push({target,margin:this.options.rootMargin??'',notify:near=>this.callback([{isIntersecting:near}])});}disconnect(){}
+  constructor(private callback:(entries:{target:unknown;isIntersecting:boolean}[])=>void,private options:{rootMargin?:string}={}){}
+  observe(target:{props?:Record<string,unknown>}){watches.push({target,margin:this.options.rootMargin??'',notify:near=>this.callback([{target,isIntersecting:near}])});}unobserve(){}disconnect(){}
  }});
  Object.defineProperty(globalThis,'ResizeObserver',{configurable:true,value:class {observe(){}disconnect(){}}});
  context.after(()=>{for(const [key,descriptor] of saved){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}});

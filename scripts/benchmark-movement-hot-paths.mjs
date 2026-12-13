@@ -26,5 +26,9 @@ const options = { obstacles: [], capabilities: ['swim', 'climb'] };
 console.log(JSON.stringify({
   scenario: 'Moving inside a spatial cell; ordinary walking without contacts. Fifteen warmed batches, 2000 calls each.',
   spatialQueryMs: medianPerCall(i => query({ minX: 1 + i % 100 * .1, maxX: 1.76 + i % 100 * .1, minZ: 2, maxZ: 2.76 })),
+  alternatingNeighborhoodMs: medianPerCall(i => {
+    const x = 16 + (i % 4) * 32;
+    return query({ minX: x - 18, maxX: x + 18, minZ: 13, maxZ: 23 });
+  }),
   groundMovementMs: medianPerCall(i => resolveWildsGroundMovement({ x: i % 100 * .1, z: 2 }, { x: i % 100 * .1 + .04, z: 2 }, options))
 }, null, 2));
