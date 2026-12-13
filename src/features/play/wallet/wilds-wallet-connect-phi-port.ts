@@ -83,7 +83,7 @@ export function createWildsWalletConnectPhiPort(input: {
   ensureReady?(): Promise<boolean | void>;
   /** Optional stricter application preflight after exact consent and before
    * the durable submitted checkpoint. It cannot alter this saved leg. */
-  beforeSubmit?(leg: WildsWalletConnectPhiLeg): Promise<void>;
+  beforeSubmit?(leg: WildsWalletConnectPhiLeg, receipt: WildsWalletConnectPhiReceipt): Promise<void>;
   authorization?: Readonly<{ authorize(value: Readonly<{ attempt: string; recipientUsername: string; amountPhiMicro: string; rail: "settlement" }>): Promise<Readonly<{ artifact: unknown; challenge: unknown }>> }>;
   fetcher?(path: string, init: Readonly<{ method: "GET" | "POST"; body?: string }>): Promise<ResponsePort>;
 }) {
@@ -178,7 +178,7 @@ export function createWildsWalletConnectPhiPort(input: {
           const authorization = input.authorization ?? { authorize: (review: { attempt: string; recipientUsername: string; amountPhiMicro: string; rail: "settlement" }) => authorizeWildsWalletTransferWithIdentity(input.keyId, review) };
           const consent = await authorization.authorize({ attempt: entry.attempt, recipientUsername: normalizeWildsWalletPublicUsername(leg.recipientHandle), amountPhiMicro: leg.amountPhiMicro, rail: "settlement" });
           assertBinding();
-          await input.beforeSubmit?.(leg); assertBinding();
+          await input.beforeSubmit?.(leg, locator(entry)); assertBinding();
           entry = { ...entry, phase: "submitted" };
           record = { ...record, entries: record.entries.map(item => item.leg.attemptId === leg.attemptId ? entry! : item) }; save(record);
           submitted = locator(entry);

@@ -1,5 +1,7 @@
 "use client";
 
+import { WildzPrice } from "../market/WildzPrice";
+
 import type { PublicWildzCard } from "@/features/profile/public-profile";
 import { useRef, useState } from "react";
 
@@ -70,7 +72,7 @@ export function WildzVaultSheet({ cards, title = "Public Vault", onAddVault, onC
     {cards.length ? <div className="wildz-vault-grid">{cards.map((card) => <article key={card.id}>
       <i aria-hidden="true">✦</i><strong>{card.name}</strong><small>{card.status ?? "verified"}</small>
       <code>{card.proofDigest.slice(0, 18)}…</code>
-      {card.listedPriceCents ? <b>${(card.listedPriceCents / 100).toFixed(2)}</b> : null}
+      {card.listedPriceCents ? <b><WildzPrice cents={card.listedPriceCents}/></b> : null}
     </article>)}</div> : <p className="wildz-sheet-empty">No companions are public yet.</p>}
   </div>;
 }

@@ -35,3 +35,13 @@ test("large USD prices use BigInt arithmetic and exact official display validati
   assert.equal(quote.amountPhiMicro, "90071992547409910000");
   assert.equal(quote.usdPerPhiMicrocents, "100000000");
 });
+
+test("Phi price labels preserve exact wallet amounts and USD conversion down to a single micro-Phi", async () => {
+  const {marketPhiMicroForCents}=await import(modulePath);
+  const {formatWildsPhiMoney}=await import("../src/features/play/wallet/wilds-wallet-format");
+  assert.equal(formatWildsPhiMoney(marketPhiMicroForCents("1095","250000000")),"Φ4.38");
+  assert.equal(formatWildsPhiMoney("1"),"Φ0.000001");
+  assert.equal(formatWildsPhiMoney("12500000"),"Φ12.50");
+  assert.equal(formatWildsPhiMoney("9007199254740993"),"Φ9,007,199,254.740993");
+  assert.throws(()=>marketPhiMicroForCents("1095","0"));
+});

@@ -187,6 +187,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const [marketService, setMarketService] = useState<WildzMarketServiceV128 | null>(null);
   const marketServiceRef=useRef(marketService);marketServiceRef.current=marketService;
   const [pendingMarketEntry,setPendingMarketEntry]=useState(false);
+  const [studioReturn,setStudioReturn]=useState("");
   const [marketCardReturn, setMarketCardReturn] = useState(false);
   const continuityRef = useRef<WildzContinuitySnapshot | null>(null);
   const [publicMarketService] = useState(() => standaloneMarket ? createWildzMarketPublicBrowseService() : null);
@@ -327,10 +328,23 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       if (!active || !preference || !Object.keys(preference).length) return;
       const {readEquipped} = await import("../wardrobe/custody");
       const look = await readEquipped(wardrobeScope, wardrobeOwner);
-      if (active) setWorn(previous => previous?.scope === wardrobeScope ? previous : {scope: wardrobeScope, look});
+      if (active) setWorn(previous => previous?.scope === wardrobeScope ? {scope:wardrobeScope,look:{...look,...previous.look}} : {scope: wardrobeScope, look});
     }).catch(() => { /* Never clear a held look on a read failure. */ });
     return () => { active = false; };
   }, [wardrobeScope, wardrobeOwner]);
+  useEffect(()=>{
+    if(!wardrobeScope || !identity?.keyId || !campaignCharacter || !worldPainted)return;
+    let active=true;
+    const keyId=identity.keyId;
+    void defaultContinuityDatabase.read("meta","wildz:studio:portrait:"+wardrobeScope).then(async saved=>{
+      if(!saved||!active)return;
+      const {reopenPortrait}=await import("../wardrobe/PhotoFace");
+      const portrait=await reopenPortrait(saved,wardrobeOwner,keyId,campaignCharacter);
+      if(active && portrait)setWorn(previous=>previous?.scope===wardrobeScope && "portrait" in previous.look ? previous :
+        {scope:wardrobeScope,look:{...(previous?.scope===wardrobeScope ? previous.look : {}),portrait}});
+    }).catch(()=>{ /* Keep the explorer playable while a membership check is unavailable. */ });
+    return ()=>{active=false;};
+  },[wardrobeScope,identity?.keyId,wardrobeOwner,campaignCharacter,worldPainted]);
   const ownerDisplayName=savedProfileName && savedProfileName.keyId === identity?.keyId
     ? savedProfileName.name
     : identity?.displayName;
@@ -790,12 +804,25 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       || !sameWildzPlayerCoordinate(marketService.binding.ownerHandle, ownerUsername)) return;
     const url = new URL(window.location.href);
     if (!/^market:purchase:[a-f0-9]{64}$/.test(url.searchParams.get('marketPurchase') ?? '')) return;
-    setMarketCardReturn(true);
-    openShellOverlay({kind:'market'});
+    const purchaseId=url.searchParams.get('marketPurchase');
+    let active=true;
+    const resume = async () => {
+      const pending=await defaultContinuityDatabase.read<{purchaseId:string}>("meta","wildz:studio:order:"+wardrobeScope);
+      if(!active)return;
+      if(pending?.purchaseId===purchaseId) {
+        setStudioReturn(wardrobeScope);
+        openShellOverlay({kind:"profile",username:"@"+ownerUsername});
+      } else {
+        setMarketCardReturn(true);
+        openShellOverlay({kind:'market'});
+      }
     url.searchParams.delete('marketPurchase');
     url.searchParams.delete('cardCheckout');
     window.history.replaceState(window.history.state,'',`${url.pathname}${url.search}${url.hash}`);
-  }, [identity, ownerUsername, worldPainted, proofSessionConnected, marketService, openShellOverlay]);
+    };
+    void resume().catch(()=>undefined);
+    return ()=>{active=false;};
+  }, [identity, ownerUsername, worldPainted, proofSessionConnected, marketService, openShellOverlay,wardrobeScope]);
 
   useEffect(() => {
     let active = true;
@@ -1545,6 +1572,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             studio={viewingOwnProfile && identity && campaignCharacter ? {
               character: campaignCharacter, identityKey: ownerUsername, keyId: identity.keyId,
               ownerHandle: wardrobeOwner,
+              returning: studioReturn===wardrobeScope ? ()=>setStudioReturn("") : undefined,
               scope: wardrobeScope, equipped, onEquip: look => setWorn({scope: wardrobeScope, look})
             } : undefined}
             editable={viewingOwnProfile}

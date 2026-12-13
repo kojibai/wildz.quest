@@ -1,6 +1,8 @@
 import type { WildsPresenceMotion } from "./wilds-presence-motion";
 import { createWildsKaiWeatherSample } from "./wilds-kai-wind";
 
+const emptyPassage = () => ({id:"",x:0,y:0,z:0,score:0,power:0,effort:0,seen:-Infinity});
+
 const emptyRing = () => ({ x: 0, z: 0, atMs: -Infinity, impulse: 0 });
 
 /** Transient render inputs. The scene has one weather sample and one local
@@ -8,6 +10,7 @@ const emptyRing = () => ({ x: 0, z: 0, atMs: -Infinity, impulse: 0 });
 export function createWildsEnvironmentResponse() {
   return {
     weather: createWildsKaiWeatherSample(),
+    passages:[emptyPassage(),emptyPassage(),emptyPassage()], frameMs:0,
     contactSequence: -1, contactAt: -Infinity, nowMs: 0,
     newestRing: emptyRing(), olderRing: emptyRing(),
     rain: 0, actorY: 0, disturbance: 0, swimming: false,
@@ -80,4 +83,48 @@ export function wildsSplashResponse(field: WildsEnvironmentResponse, x: number, 
   if (arrival <= 0) return 0;
   const weight = Math.min(1, arrival / .12, (1.05 - age) / .52);
   return weight * weight * (3 - 2 * weight) * ring.impulse * (1 - distanceSquared / 12.25);
+}
+
+/** Three nearby moving bodies feed the meadow and low-flying birds. Hold
+ * the last footprint in world coordinates briefly as the plants spring up.
+ * The scene consumes the completed frame so draw order never picks a winner. */
+export function settleWildsPassages(field:WildsEnvironmentResponse, now:number, enabled:boolean) {
+  const delta=now-field.frameMs;
+  field.frameMs=now;
+  for (const p of field.passages) {
+    if (!enabled || delta>300 || delta<0 || now-p.seen>550) {
+      p.id=""; p.power=p.score=p.effort=0;
+      continue;
+    }
+    const target=now-p.seen<=delta ? p.effort : 0;
+    p.power+=(target-p.power)*(1-Math.exp(-delta*(target > p.power ? .022 : .008)));
+    if (!target) p.score*=.75;
+  }
+}
+
+export function recordWildsPassage(field:WildsEnvironmentResponse,id:string,
+  point:{x:number;y:number;z:number},viewer:{x:number;z:number},effort:number) {
+  if (!(effort>.04)) return;
+  const distance=(point.x-viewer.x)**2+(point.z-viewer.z)**2;
+  if (!(distance<144) || !Number.isFinite(point.y)) return;
+  const score=effort/(4+distance);
+  let slot=field.passages[0]!;
+  for (const candidate of field.passages) {
+    if (candidate.id===id) { slot=candidate; break; }
+    if (candidate.score<slot.score) slot=candidate;
+  }
+  if (slot.id!==id) {
+    if (slot.score>score || (slot.score===score && slot.id<id)) return;
+    slot.id=id;
+    slot.power=0;
+  } else if ((slot.x-point.x)**2+(slot.z-point.z)**2>4) slot.power=0;
+  slot.seen=field.frameMs;
+  slot.x=point.x; slot.y=point.y; slot.z=point.z;
+  slot.effort=effort; slot.score=score;
+}
+
+export function wildsPassingBirdResponse(p:WildsEnvironmentResponse["passages"][number],x:number,y:number,z:number) {
+  if (p.power<.01 || y<p.y || y-p.y>3.4) return 0;
+  const proximity=1-((x-p.x)**2+(y-p.y-.7)**2+(z-p.z)**2)/8;
+  return proximity>0 ? .6*p.power*proximity*proximity : 0;
 }

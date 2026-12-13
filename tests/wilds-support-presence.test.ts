@@ -1,3 +1,4 @@
+import { createWildsEnvironmentResponse, recordWildsPassage } from "../src/features/play/wilds-environment-response";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Group } from "three";
@@ -69,11 +70,13 @@ test("mounted support follows the same body without reaction during pause, reduc
   const actor = new Group();
   actor.position.set(local.x,local.y,local.z);
   const weather = {...createWildsKaiWeatherSample(),precipitation:1};
+  const field=createWildsEnvironmentResponse();
+  field.weather=weather;
   let motionScale=1, dispatched=false;
   const mounted = mountFrameComponent("src/features/play/WildsWorldCanvas.tsx",["SupportCompanion"],{
     createSupportPresence,writeSupportPresence,trailCharacter,readWildsCrewCondition,canWildsCrewTravel,
     projectCardKaiAppearance:()=>({palette:{}}), projectWildsTraversalCapabilities:()=>({capabilities:[]}),
-    useWildsReadability:()=>({motionScale}), performance:{now:()=>1600}, wildsFieldForScene:()=>({weather}),
+    useWildsReadability:()=>({motionScale}), performance:{now:()=>1600}, wildsFieldForScene:()=>field, recordWildsPassage,
     useCrewFollower:()=>({group:{current:actor},gait:{current:{speed:1}}}),WildsCreatureActor:"actor"
   });
   const props={card,player,terrainElevation:0,siteSpace:{spaceId},presence,mode:"follow",index:0,
@@ -85,6 +88,7 @@ test("mounted support follows the same body without reaction during pause, reduc
   };
   const off=[false,false];
   assert.deepEqual(frame(),[true,true]);
+  assert.equal(field.passages[0]!.id,card.id);
   assert.deepEqual(frame({suspended:true}),off);
   assert.deepEqual(frame({presence:undefined}),off);
   assert.deepEqual(frame({mode:"roam"}),off);

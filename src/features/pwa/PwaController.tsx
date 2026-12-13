@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  WILDZ_BEFORE_UPDATE_RELOAD,
   WILDZ_CARE_NOTIFICATIONS_READY,
   WILDZ_ENABLE_CARE_NOTIFICATIONS,
   WILDZ_APPLY_UPDATE_MESSAGE,
@@ -182,7 +183,11 @@ export function PwaController() {
     }
     setWaiting(null);
     setUpdateStatus("applied");
-    window.requestAnimationFrame(() => {recordWildzBrowserLifecycle({event:"requested-reload",reason:"apply-update"});window.location.reload();});
+    window.requestAnimationFrame(() => {
+      window.dispatchEvent(new Event(WILDZ_BEFORE_UPDATE_RELOAD));
+      recordWildzBrowserLifecycle({event:"requested-reload",reason:"apply-update"});
+      window.location.reload();
+    });
   };
 
   const applying = updateStatus === "applying";

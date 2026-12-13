@@ -226,7 +226,7 @@ function CardInsights({asset,media,estimate,movement,initial,preview,waiting}:In
     initialValue={first} initialPeriod={initial?.movement?.period} initialUnit={initial?.movement?.unit}
     onMovement={next=>{movement.current=next;}} sales={[]} transfers={[]}
     showcase={{media,identity:<div className={layout.identity}>
-      <div><span data-rarity={asset.manifest.rarity}>{asset.manifest.rarity}</span>{asset.manifest.cardNumber}</div>
+      <div><span data-rarity={asset.manifest.rarity}>{asset.manifest.rarity}</span>{asset.manifest.cardNumber} · 1/1</div>
       <h1>{asset.manifest.name}</h1>
       <p>{asset.manifest.species} · Stage {asset.manifest.stage} · {asset.manifest.foil}</p>
     </div>}}/>;

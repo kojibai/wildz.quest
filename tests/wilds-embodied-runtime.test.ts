@@ -55,3 +55,18 @@ test('airflow reuses one looping voice, shares the four-voice cap, fades on land
  assert.equal(e.metrics().stops,5);assert.equal(runtime.setEmbodiedAirflow(wind),false);
  await runtime.destroy();assert.equal(e.metrics().stops,5);
 });
+
+test("a blocked automatic resume cannot consume the next gesture, and a running context stays put",async()=>{
+ let state="suspended",calls=0,resolve!:()=>void;
+ const context={get state(){return state;},async resume(){if(++calls===1)await new Promise<void>(done=>resolve=done);else state="running";},async close(){}};
+ const runtime=createWildsAudioRuntime(()=>context as unknown as import("../src/features/play/wilds-audio").WildsAudioContextLike);
+ const blocked=runtime.unlock();
+ assert.equal(runtime.isRunning(),false);
+ await runtime.unlock();
+ assert.equal(runtime.isRunning(),true);
+ resolve();await blocked;await runtime.unlock();
+ assert.equal(calls,2);
+ state="interrupted";assert.equal(runtime.isRunning(),false);
+ await runtime.unlock();assert.equal(calls,3);
+ await runtime.destroy();assert.equal(runtime.isRunning(),false);
+});

@@ -13,6 +13,7 @@ import {canonicalPortableCardJson} from '../play/portable-card';
 import {ArrowLeft,ArrowRight,Clock3,Compass,Leaf,Package,Tag,UserRound,ScanLine} from 'lucide-react';
 import type {WildzMarketPurchasePhaseV128,WildzMarketPurchaseReviewV128,WildzMarketResultV128,WildzMarketServiceV128,WildzMarketSnapshotV128} from './wildz-market-service-v128';
 import {createWildzMarketUiActionRuntime,parseWildzMarketUsdInput,readWildzMarketListingUiAttempt,retainWildzMarketListingUiAttempt,releaseWildzMarketListingUiAttempt,type WildzMarketUiActionState,type WildzMarketListingUiAttempt} from './wildz-market-presentation';
+import {WildzPrice} from './WildzPrice';
 import {formatWildsPhiExact,formatWildsUsdCents} from '../play/wallet/wilds-wallet-format';
 import {getWildzMarketWarmup} from './wildz-market-warmup';
 import {shouldRefreshWildzMarket} from './market-refresh-policy';
@@ -43,9 +44,9 @@ function PurchaseCard({purchase,ownerHandle,disabled,onApprove,onResume,onAccept
    const step=purchase.phase==='completed'?3:['received','awaiting-acceptance','paid'].includes(purchase.phase)?2:purchase.phase==='payment-pending'?1:0;
    return <li key={label} data-complete={index<step||undefined} aria-current={index===step?'step':undefined}><span>{index+1}</span>{label}</li>;
   })}</ol>
-  <dl className={styles.terms}><div><dt>Buyer</dt><dd>{handle(purchase.buyerHandle)}</dd></div><div><dt>Seller</dt><dd>{handle(purchase.sellerHandle)}</dd></div><div><dt>Listing price</dt><dd>{formatWildsUsdCents(purchase.priceUsdCents)}</dd></div><div><dt>Exact payment</dt><dd>{formatWildsPhiExact(purchase.amountPhiMicro)} Phi</dd></div></dl>
+  <dl className={styles.terms}><div><dt>Buyer</dt><dd>{handle(purchase.buyerHandle)}</dd></div><div><dt>Seller</dt><dd>{handle(purchase.sellerHandle)}</dd></div><div><dt>Exact payment</dt><dd aria-label={formatWildsPhiExact(purchase.amountPhiMicro)+" Phi · "+formatWildsUsdCents(purchase.priceUsdCents)}><WildzPrice cents={purchase.priceUsdCents} exact={purchase.amountPhiMicro}/></dd></div></dl>
   {purchase.phase==='review'||purchase.phase==='awaiting-approvals'?<p className={styles.note}>Both players approve these exact terms. Payment and delivery complete in separate steps.</p>:null}
-  {buyer && purchase.phase==='review' && <p className={styles.note}>Pay {formatWildsPhiExact(purchase.amountPhiMicro)} Phi from Wallet. If you need to add funds, review the quote again before paying.</p>}
+  {buyer && purchase.phase==='review' && <p className={styles.note}>Pay from Wallet. If you need to add funds, review the quote again before paying.</p>}
   {buyer && purchase.phase==='payment-pending' && <p className={styles.note}>Check the original payment before starting another purchase.</p>}
   {buyer && purchase.phase==='paid' && <p className={styles.note}>Payment confirmed. Your purchase is waiting for delivery.</p>}
   {purchase.message?<p className={styles.note}>{purchase.message}</p>:null}
@@ -265,7 +266,7 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
     <p className={styles.note}>One price for the full selection. You approve the buyer and exact payment before selling.</p>
     {held?<p className={styles.note}>The listing response is pending. Check this same listing to continue.</p>:null}
     <button type="button" className={styles.primary} disabled={unavailable||busy||!held&&(!cents||!selected||Boolean(selected.disabledReason))} onClick={list}>{busy&&ui.busy!=='Read market'?'Checking…':held?'Check listing':`List${cents?` for ${formatWildsUsdCents(cents)}`:' asset'}`}</button>
-   </div><aside className={styles.sellPreview} aria-label="Listing preview"><MarketArtwork kind={held?.request.asset.kind??selected?.kind??'package'} large/><div><small>Listing preview · collection artwork</small><h3>{held?.title??selected?.title??(choice?'Choose a valid quantity':'No matching assets')}</h3><p>{handle(service?.binding.ownerHandle??'')}</p><strong>{held?formatWildsUsdCents(held.request.priceUsdCents):cents?formatWildsUsdCents(cents):'Set your price'}</strong></div></aside></div>:<div className={styles.empty}><Package size={32}/><h3>Ready for your next listing</h3><p>Available creatures and resource packages appear here after your wallet is ready.</p></div>}
+   </div><aside className={styles.sellPreview} aria-label="Listing preview"><MarketArtwork kind={held?.request.asset.kind??selected?.kind??'package'} large/><div><small>Listing preview · collection artwork</small><h3>{held?.title??selected?.title??(choice?'Choose a valid quantity':'No matching assets')}</h3><p>{handle(service?.binding.ownerHandle??'')}</p><strong>{held||cents?<WildzPrice cents={held?.request.priceUsdCents??cents!}/>:'Set your price'}</strong></div></aside></div>:<div className={styles.empty}><Package size={32}/><h3>Ready for your next listing</h3><p>Available creatures and resource packages appear here after your wallet is ready.</p></div>}
   </section>:null}
   {tab==='activity'?<section aria-label="Market activity" className={styles.stack}>
    <nav className={styles.activityFilters} aria-label="Activity filters">{(['all','purchases','sales','listings','offers','history'] as const).map(scope=><button type="button" key={scope} aria-pressed={activityScope===scope} onClick={()=>setActivityScope(scope)}>{scope==='all'?'All activity':scope==='purchases'?'Purchases':scope==='sales'?'Sales':scope==='offers'?'Offers':scope==='history'?'History':'Listings'}</button>)}</nav>
@@ -276,7 +277,7 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
    <div className={styles.sectionHeading}><h3>Your listings</h3><span>{own.length} listing{own.length===1?'':'s'}</span></div>
    {own.length?own.map(item=><article className={styles.ownListing} key={item.listingId}>
     <span className={styles.icon} aria-hidden="true"><AssetIcon kind={item.kind}/></span>
-    <div className={styles.ownListingDetails}><strong>{item.title}</strong><small>{item.status==='reserved'?'Reserved for a buyer':item.status==='cancelled'?'Purchase closed · withdrawal pending':item.canActivate?'Published · purchase connection pending':'Active listing'} · {formatWildsUsdCents(item.priceUsdCents)}</small></div>
+    <div className={styles.ownListingDetails}><strong>{item.title}</strong><small>{item.status==='reserved'?'Reserved for a buyer':item.status==='cancelled'?'Purchase closed · withdrawal pending':item.canActivate?'Published · purchase connection pending':'Active listing'} · <WildzPrice cents={item.priceUsdCents}/></small></div>
     <div className={styles.ownListingActions} role="group" aria-label={`Listing actions · ${item.title}`}>
      {item.canActivate&&service?.activateListing?<button type="button" disabled={unavailable||busy} onClick={()=>{if(service?.activateListing)void runtime.run('Enable purchases',()=>service.activateListing!(item.listingId)).then(showResult);}}>Enable purchases</button>:null}
      {item.canCancel?<button type="button" disabled={unavailable||busy} onClick={()=>{if(service)void runtime.run('Cancel listing',()=>service.cancel(item.listingId)).then(showResult);}}>Cancel listing</button>:<span className={styles.badge}>Reserved</span>}

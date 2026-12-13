@@ -1,0 +1,91 @@
+import {NextRequest,NextResponse} from "next/server";
+import {receizKaiNow} from "@receiz/sdk";
+import {readBoundedRequestText} from "@/lib/http/read-bounded-body";
+import {createReceizCommerceAdapter} from "@/lib/receiz/adapter";
+import {canonicalWildzAppOrigin} from "@/lib/receiz/wildz-auth-url";
+import {resolveWildsWalletReadAuthority} from "@/lib/receiz/wilds-wallet-route-authority";
+import {readWildzProofSessionCookie} from "@/lib/receiz/wildz-proof-session";
+import {readWildzReceizChatSession} from "@/lib/receiz/wildz-receiz-chat-session";
+import {createWildzReceizBearerClient} from "@/lib/receiz/wildz-receiz-bearer-session";
+import {deriveWildzMarketConnectQuoteV128} from "@/lib/receiz/wildz-market-quote-v128";
+import {assertStudioTransfer,readStudioSettlement,createWildsWalletConnectTransferRuntime} from "@/lib/receiz/wilds-wallet-connect-runtime";
+import {issuePurchasedDesign,holdStudioEditions} from "@/lib/receiz/wildz-studio-sale";
+import {pushRedis} from "@/lib/receiz/wilds-message-push";
+import {primaryDesigns,studioOrder} from "@/features/wardrobe/primary";
+import {tailor} from "@/features/wardrobe/styles";
+
+export const runtime="nodejs";
+export const maxDuration=120;
+const json=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"cache-control":"private, no-store"}});
+
+export async function POST(request: NextRequest) {
+  let message="Reconnect your Wildz wallet to continue.";
+  try {
+    if(request.headers.get("origin")!==canonicalWildzAppOrigin(request.nextUrl.origin) ||
+    request.headers.get("content-type")?.split(";")[0]!=="application/json") return json({error:"Invalid request."},403);
+    const {action,cart,quote,attempt,owner,keyId,noWriteWitness}=JSON.parse(await readBoundedRequestText(request,24576));
+    const proof=readWildzProofSessionCookie(request);
+    if (proof.keyId!==keyId || proof.profileHandle!==owner || proof.authority!=="identity-key") return json({error:message},403);
+    const authority=await resolveWildsWalletReadAuthority(request);
+    const session=readWildzReceizChatSession(request,{...authority,keyId});
+    if(authority.profileHandle!==owner) return json({error:message},403);
+    message="Reopen the Studio to review this explorer’s selection.";
+    const terms=primaryDesigns(cart,keyId,owner);
+    const createAdapter=(accessToken:string)=>createReceizCommerceAdapter({accessToken});
+    if(action==="portrait" || (cart.photo && action!=="deliver" && action!=="release")) {
+      message="Reconnect Receiz to check your Premium membership.";
+      const response=await fetch(session.origin+"/api/session",{headers:{cookie:"receiz_session="+session.cookie},
+        redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8000)});
+      const member=response.ok && (await response.json()).session;
+      if(!member || member.uid!==session.userId || response.headers.get("x-receiz-actor-user")!==session.userId) throw Error("session");
+      const plan=member.entitlementPlan??member.plan;
+      if(!["premium","business","enterprise","pro","free"].includes(plan)) throw Error("session");
+      if(action==="portrait"){
+        const view=await createAdapter(authority.accessToken).worldProfile(authority.actorId).catch(()=>null);
+        const picture=view?.ok && view.world?.username===authority.actorId ? view.world.profileAvatarUrl : null;
+        return json({premium:plan!=="free",picture:typeof picture==="string" && /^https:\/\//.test(picture)?picture:null});
+      }
+      if(plan!=="free")return json({error:"Photo Face is included with Premium. Reopen Photo Face to apply it for free."},409);
+    }
+    if(action==="quote"){
+      message="Couldn’t check the selected editions. Try again before paying.";
+      const [wallet,held]=await Promise.all([createAdapter(authority.accessToken).walletSummary(),
+        pushRedis(["MGET",...terms.editions.map(id=>"wildz:{studio}:edition:"+id)])]);
+      if(!Array.isArray(held)||held.length!==terms.editions.length||held.some(Boolean))throw Error("edition_locked");
+      return json({quote:deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:session.userId,ownerHandle:owner,
+        priceUsdCents:String(terms.total),currentKai:receizKaiNow().pulse})});
+    }
+    if (!["lock","deliver","release"].includes(action) || typeof attempt!=="string")return json({error:"Unknown purchase."},400);
+    message="Payment could not be verified. Check this same order before trying again.";
+    const order=studioOrder(cart,keyId,owner,quote);
+    const now=receizKaiNow().pulse;
+    if(action==="lock" && (now<quote.issuedAtKai || now>=quote.expiresAtKai)) throw Error("expired");
+    const bound=assertStudioTransfer(attempt,{ownerReceizId:session.userId,keyId,profileHandle:owner,
+      amountPhiMicro:order.leg.amountPhiMicro,operationNonce:order.operationNonce,cents:terms.total,
+      currentKai:action==="lock"?now:undefined});
+    const hold=(phase:"lock"|"check"|"release")=>holdStudioEditions(pushRedis,order.editions,order.purchaseId,attempt,phase);
+    if(action==="lock"){ await hold("lock"); return json({locked:true}); }
+
+
+    const command={attempt,senderHandle:owner,recipientHandle:tailor,amountPhiMicro:quote.amountPhiMicro,operationNonce:order.operationNonce};
+    if(action==="release"){
+      await hold("check");
+      const rail=createWildsWalletConnectTransferRuntime({session,createAdapter});
+      const rejected=await rail.noWrite?.(authority,{...command,noWriteWitness}) as {status:string;terminal:boolean};
+      if(rejected?.status!=="zero-write"||!rejected.terminal)throw Error("pending");
+      await hold("release");
+      return json({released:true});
+    }
+    const paid=await readStudioSettlement(createAdapter(authority.accessToken),bound);
+    const settlement={state:"committed",buyer:owner,recipient:tailor,purchaseId:order.purchaseId,
+      totalCents:terms.total,...paid} as const;
+    message="Payment verified. Reopen this order to finish delivery without paying again.";
+    const buyer=createWildzReceizBearerClient(session);
+    if(cart.photo)return json({pass:await issuePurchasedDesign(null,keyId,settlement,buyer)});
+    const originals=await Promise.all(order.items.map(piece=>issuePurchasedDesign(piece,keyId,settlement,buyer)));
+    return json({originals});
+  } catch(error) {
+    return json({error:error instanceof Error && error.message==="edition_locked"?
+      "An edition is already reserved. Resume the original order.":message},409);
+  }
+}

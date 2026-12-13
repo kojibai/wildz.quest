@@ -3,34 +3,51 @@ import { createReceizClient, transportReceizSealedArtifactV124, appendReceizPort
   type ReceizPortableSealedArtifactV124 } from "@receiz/sdk";
 import { canonicalPortableCardJson } from "../../features/play/portable-card";
 import { WILDS_WALLET_BEARER_MAX_ORIGINAL_BYTES, openWildsWalletBearerOriginal, type WildsWalletBearerOpenPort } from "../../features/play/wallet/wilds-wallet-bearer-gift-proof";
-import { piece, tailor, type Piece } from "../../features/wardrobe/styles";
+import { craftsmanship, piece, tailor, type Piece } from "../../features/wardrobe/styles";
 import { prepareWildsPortableDocumentV128 } from "./wilds-portable-document-v128";
 
 export type StyleOriginal = ReceizPortableSealedArtifactV124;
 const canonical = canonicalPortableCardJson;
 const mimeType = "application/vnd.wildz.style.v1+json";
 
-export async function styleDocument(item: Piece) {
+export type StudioSettlement = {
+  state:"committed"; recipient:typeof tailor; buyer:string; purchaseId:string; transferId:string;
+  receiptDigest:string; amountPhiMicro:string; totalCents:number;
+};
+export function studioSettlement(value:unknown,buyer:string) {
+  const s=value as StudioSettlement;
+  if (!s || s.state!=="committed" || s.buyer!==buyer || buyer===tailor || s.recipient!==tailor ||
+      !/^market:purchase:[a-f0-9]{64}$/.test(s.purchaseId) || !/^[a-f0-9]{64}$/.test(s.receiptDigest) ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(s.transferId) ||
+      !/^[1-9][0-9]{0,29}$/.test(s.amountPhiMicro) || !Number.isSafeInteger(s.totalCents) || s.totalCents<1 ||
+      Object.keys(s).sort().join(",")!=="amountPhiMicro,buyer,purchaseId,receiptDigest,recipient,state,totalCents,transferId")
+    throw Error("Incomplete Studio settlement.");
+  return s;
+}
+
+export async function styleDocument(item: Piece, purchase?:StudioSettlement) {
   const design = piece(item.origin, item.category, item.pattern);
   if (canonical(design) !== canonical(item)) throw Error("Invalid style.");
-  const bytes = new TextEncoder().encode(canonical({schema:"wildz.style.v1", design}));
+  if(purchase && studioSettlement(purchase,purchase.buyer).totalCents<craftsmanship(item).cents)throw Error("Wrong edition price.");
+  const bytes = new TextEncoder().encode(canonical({schema:purchase?"wildz.style.v2":"wildz.style.v1", design}));
   return prepareWildsPortableDocumentV128({assetType:"proof_object",payload:{bytes,mimeType},
-    ownership:{ownerReceizId:tailor,custody:"bearer",proofRef:"genesis"},
-    provenance:{root:"wildz:style:"+item.id,appends:[]},settlement:{state:"none"}});
+    ownership:{ownerReceizId:purchase?.buyer??tailor,custody:"bearer",proofRef:"genesis"},
+    provenance:{root:"wildz:style:"+item.id,appends:[]},settlement:purchase??{state:"none"}});
 }
 
 // Inspect the SDK-verified carried bytes, never a listing or an equipment preference.
 export async function openStyle(original: unknown, artifacts?: WildsWalletBearerOpenPort) {
   const source = await openWildsWalletBearerOriginal(original, artifacts);
   const {document, derived} = source;
-  if (derived.genesisOwnerReceizId !== tailor || document.payload.mimeType !== mimeType ||
+  if (document.payload.mimeType !== mimeType ||
       document.assetType !== "proof_object") throw Error("Unknown style issuer.");
   const {design} = JSON.parse(new TextDecoder("utf8",{fatal:true}).decode(receizBase64UrlDecode(document.payload.bytesBase64Url)));
   const item = piece(design.origin,design.category,design.pattern);
-  const expected = await styleDocument(item);
+  const purchase=derived.genesisOwnerReceizId===tailor ? undefined : studioSettlement(document.settlement,derived.genesisOwnerReceizId);
+  const expected = await styleDocument(item,purchase);
   if (document.provenance.root !== expected.provenance.root || canonical(document.payload) !== canonical(expected.payload)
     || canonical(document.settlement) !== canonical(expected.settlement)) throw Error("Style details changed.");
-  return {...source, item};
+  return {...source, item,purchase};
 }
 
 export async function openStyleTransfer(previous: StyleOriginal, next: StyleOriginal, recipient: string, artifacts?: WildsWalletBearerOpenPort) {

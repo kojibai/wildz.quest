@@ -32,7 +32,7 @@ export async function describeStyleListing(original:StyleOriginal, seller:string
   const source = await openStyle(original, artifacts);
   if (source.derived.ownerReceizId !== seller || !Number.isSafeInteger(cents) || cents < 1 || cents > 1_000_000_000)
     throw Error("The seller or listing price changed.");
-  if (!source.derived.appendCount && (seller !== tailor || cents !== craftsmanship(source.item).cents))
+  if (!source.purchase && !source.derived.appendCount && (seller !== tailor || cents !== craftsmanship(source.item).cents))
     throw Error("The original edition must use the house price.");
   return {code:designCode(source.item), sourceSha:source.original.artifactSha256, cents};
 }
@@ -111,14 +111,14 @@ export function styleCheckout(input:{
       input.assertCurrent();
       return input.payment.currentBinding?.() ?? input.payment;
     },
-    beforeSubmit:async payment=>{
+    beforeSubmit:async (payment,receipt)=>{
       input.assertCurrent();
       const state=await input.funding.ensure({purchaseId:order.purchaseId,quote:order.quote},false);
       input.assertCurrent();
       if(state.status!=="ready") throw Error(state.message);
       // As in the Market controller, the reservation must already be locked
       // against release before Connect can submit the signed debit.
-      await input.payment.beforeSubmit?.(payment);
+      await input.payment.beforeSubmit?.(payment,receipt);
       await check(order,"payment-pending");
     }
   });

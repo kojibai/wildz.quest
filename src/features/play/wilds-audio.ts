@@ -115,6 +115,7 @@ type WildsAudioFetchResponse = {
 };
 
 export type WildsAudioContextLike = {
+  readonly state?: string;
   currentTime: number;
   destination: unknown;
   resume(): Promise<void>;
@@ -509,13 +510,14 @@ export function createWildsAudioRuntime(
   return {
     prepare,
     isPrepared: () => context !== null,
+    isRunning: () => unlocked && !destroyed && !!context && (!context.state || context.state === "running"),
     // Reuse the gesture-unlocked stage. A caption never constructs or resumes audio.
     voiceContext: () => unlocked && !destroyed && !settings.muted ? context : null,
     async unlock() {
       prepare();
       if (!context) return;
-      await context.resume();
-      unlocked = !destroyed;
+      if (context.state !== "running") await context.resume();
+      unlocked = !destroyed && (!context.state || context.state === "running");
     },
     setSettings(next: WildsAudioSettings) {
       settings = normalizeWildsAudioSettings(next);

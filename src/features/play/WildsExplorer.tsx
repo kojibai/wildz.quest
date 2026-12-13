@@ -18,7 +18,7 @@ import { createWildsFaceMaterial } from "./wilds-face-geometry";
 import { projectWildsBlinkProfile, sampleWildsBlink } from "./wilds-face-motion";
 import { useWildsCharacterTexture } from "./wilds-character-material";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
-import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from "./wilds-explorer-gait";
 import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot, writeWildsRollingFoot, writeWildsStopPose, wildsPlantedLegTilt, wildsSlopingAnkleDrop } from "./wilds-explorer-footing";
@@ -378,8 +378,21 @@ export function WildsExplorer({
   const skinTexture=useWildsNaturalTexture("skin"),hairTexture=useWildsCharacterTexture("fur");
   const hair = useMemo(() => projectWildsExplorerHair(anatomy.fingerprint, appearance.hair, appearance.hairProfile, proofRender?.character.digest),
     [anatomy.fingerprint, appearance.hair, appearance.hairProfile, proofRender?.character.digest]);
-  const faceGeometry=useMemo(()=>createWildsExplorerFace(anatomy,appearance.skin,hair.color,remote),[anatomy,appearance.skin,hair.color,remote]);
-  const faceSurface=useMemo(()=>createWildsFaceMaterial(skinTexture, .64, remote ? 0 : .0025),[skinTexture,remote]);
+  const photo=remote ? undefined : look?.portrait;
+  const [loaded,setLoaded]=useState<{src:string; texture:THREE.Texture}>();
+  useEffect(()=>{
+    if(!photo?.startsWith("data:image/jpeg;base64,"))return;
+    let active=true;
+    const texture=new THREE.TextureLoader().load(photo,map=>{
+      map.colorSpace=THREE.SRGBColorSpace;
+      if(active)setLoaded({src:photo,texture:map});
+    });
+    return ()=>{active=false;texture.dispose();};
+  },[photo]);
+  const portrait=photo && photo===loaded?.src ? loaded.texture : undefined;
+  const fitted=!!portrait;
+  const faceGeometry=useMemo(()=>createWildsExplorerFace(anatomy,appearance.skin,hair.color,remote,fitted),[anatomy,appearance.skin,hair.color,remote,fitted]);
+  const faceSurface=useMemo(()=>createWildsFaceMaterial(skinTexture, .64, remote ? 0 : .0025,portrait),[skinTexture,remote,portrait]);
   const blinkProfile=useMemo(()=>projectWildsBlinkProfile(anatomy.fingerprint,anatomy.detail.blinkMs),[anatomy]);
   const outfitWidth = appearance.outfitProfile === "canopy-guard" ? 1.08 : appearance.outfitProfile === "rift-scout" ? .92 : 1;
   const torsoWidth = outfitWidth * (renderStyle === "female" ? .86 : 1);

@@ -14,7 +14,7 @@ export function createWildzMarketFundingPortV128(input:Readonly<{
  request(value:WildzMarketFundingRequestV128):Promise<WildzMarketFundingResultV128>;
 }>):WildzMarketFundingPortV128{
  const current=()=>{const identity=input.currentIdentity();if(identity.keyId!==input.keyId||identity.ownerHandle!==input.ownerHandle)throw Error('The checkout identity changed. Reopen Market.');};
- const pending=(message:string):WildzMarketFundingResultV128=>({status:'pending',message});
+ const pending=(message:string,needsFunding=false):WildzMarketFundingResultV128=>({status:'pending',message,...(needsFunding?{needsFunding}: {})});
  return {ensure:async(purchase,allowCheckout)=>{
   current();const quote=admitWildzMarketConnectQuoteV128(purchase.quote);if(quote.ownerHandle!==input.ownerHandle||!/^market:purchase:[a-f0-9]{64}$/.test(purchase.purchaseId))throw Error('The exact buyer purchase is required.');
   const key=JSON.stringify(['wildz.market-funding.v128',input.ownerHandle,input.keyId,purchase.purchaseId]);
@@ -36,13 +36,13 @@ export function createWildzMarketFundingPortV128(input:Readonly<{
      validateWildzCardCheckoutUrlV128(result.checkoutUrl,result.sessionId);
      // Incoming peer messages may check existing funding but cannot navigate
      // away from gameplay or create a new card checkout.
-     if(!allowCheckout)return pending('Your wallet is short. Resume this purchase in Market to continue its saved card checkout.');
+     if(!allowCheckout)return {...pending('Your wallet is short. Resume this purchase in Market to continue its saved card checkout.',true),topupUsdCents:result.topupUsdCents};
     }
     return result;
    }
    if(!allowCheckout){
     const result=await input.request({...base,action:'read'});current();
-    return result.status==='checkout'?pending('Resume this purchase in Market to review card funding.'):result;
+    return result.status==='checkout'?pending('Resume this purchase in Market to review card funding.',true):result;
    }
    const previous=saved;
    saved={schema:'wildz.market-funding.v128',keyId:input.keyId,ownerHandle:input.ownerHandle,purchase:structuredClone(purchase),phase:'creating'};

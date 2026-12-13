@@ -50,12 +50,15 @@ export function wildsWildAnimalById(animalId: unknown): WildsWildAnimal | null {
   return m ? wildsWildAnimalsForTile(Number(m[1]), Number(m[2])).find(a => a.animalId === animalId) ?? null : null;
 }
 type Habitat = Readonly<{ radius: number; elevations: Float64Array }>;
-const HABITATS = new Map<string, Habitat>();
+// Repeated frames usually see the same anchor. Compare its exact inputs
+// rather than formatting three coordinates into a new string each draw.
+const HABITATS = new Map<string, {x:number;y:number;z:number;species:WildsAnimalSpecies;habitat:Habitat}>();
 const GRID = 9;
 export const WILDS_MAX_ANIMAL_HABITAT_RADIUS = .9;
 function animalHabitat(animal: WildsWildAnimal): Habitat {
-  const key = `${animal.animalId}|${animal.anchor.x}|${animal.anchor.y}|${animal.anchor.z}`;
-  const cached = HABITATS.get(key); if (cached) return cached;
+  const {x,y,z}=animal.anchor;
+  const cached=HABITATS.get(animal.animalId);
+  if (cached && cached.x===x && cached.y===y && cached.z===z && cached.species===animal.species) return cached.habitat;
   let habitat: Habitat = { radius: 0, elevations: new Float64Array(GRID * GRID).fill(animal.anchor.y) };
   const padding = animal.species === 'meadow-goat' ? .55 : .3;
   // Verify a whole local habitat, not just a loop's perimeter. Every generated
@@ -77,7 +80,7 @@ function animalHabitat(animal: WildsWildAnimal): Habitat {
     }
     if (!blocked) { habitat = { radius, elevations }; break; }
   }
-  HABITATS.set(key, habitat);
+  HABITATS.set(animal.animalId,{x,y,z,species:animal.species,habitat});
   while (HABITATS.size > 256) HABITATS.delete(HABITATS.keys().next().value!);
   return habitat;
 }

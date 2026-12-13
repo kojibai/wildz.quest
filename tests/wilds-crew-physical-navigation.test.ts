@@ -163,3 +163,26 @@ test("ordinary formation defers unused collision bins but the first segment stil
   clear(from,to,"walk",out);
   assert.equal(out.allowed,true);
 });
+
+test("live followers sweep thin walls, walk around trunks, and leave space for animals",async()=>{
+  const {createCreatureTraffic}=await import("../src/features/play/wilds-creature-traffic");
+  const {buildWildsObstacleIndex}=await import("../src/features/play/wilds-terrain-obstacles");
+  const space="wildz.space.outer.v1";
+  const traffic=createCreatureTraffic();
+  const cover=buildWildsObstacleIndex([wall]);
+  for(let i=0;i<60;i++){
+    const b=traffic.move("crew",to,.28,.8,i*30,runtime,space,cover,from)!;
+    assert.ok(b.x<.52 || b.x>1.08 || Math.abs(b.z)>1.28);
+  }
+  const trunk=buildWildsObstacleIndex([{...wall,kind:"tree",shape:{kind:"cylinder",radius:.18,height:2},position:{...from,x:.8}}]);
+  let b=traffic.move("pack",to,.23,.8,2000,runtime,space,trunk,from)!;
+  for(let i=1;i<65;i++){
+    b=traffic.move("pack",to,.23,.8,2000+i*25,runtime,space,trunk,from)!;
+    assert.ok(Math.hypot(b.x-.8,b.z)>.41);
+  }
+  assert.equal(b.x,to.x);
+  const other=traffic.animal({animalId:"hare",species:"hare"},to,1,3610,runtime,space,trunk)!;
+  assert.ok(Math.hypot(b.x-other.x,b.z-other.z)>.53);
+  const free=traffic.move("different-space",to,.23,.8,3612,runtime,"cave",trunk,from)!;
+  assert.equal(free.x,to.x);
+});

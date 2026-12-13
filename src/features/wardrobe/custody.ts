@@ -30,7 +30,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const key = closetKey(scope);
     const before = (await database.read<Heads>("meta",key))?.[id];
     const previous = before && await openHead(id,before);
-    if ((!source.derived.appendCount && handle !== tailor) || (source.derived.ownerReceizId !== handle && (!previous || previous.derived.ownerReceizId !== handle))
+    if ((!source.derived.appendCount && handle !== tailor && source.purchase?.buyer!==handle) || (source.derived.ownerReceizId !== handle && (!previous || previous.derived.ownerReceizId !== handle))
       || (previous && !followsStyle(previous,source))) throw Error("This original cannot replace the current wardrobe piece.");
     await database.transaction(["meta"],"readwrite",async tx => {
       const heads = await tx.get<Heads>("meta",key) ?? {};
@@ -43,6 +43,34 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
       await tx.put("meta",heads,key);
     });
     return source.item;
+  }
+
+  // A confirmed multi-piece order is either fully held locally or retried as
+  // the same payment. Do not expose a partial cart to the next startup.
+  async function retainPurchase(scope:string,owner:string,originals:StyleOriginal[],order:{purchaseId:string;total:number;editions:string[];leg:{amountPhiMicro:string}}) {
+    if(!Array.isArray(originals)||!originals.length||originals.length!==order.editions.length)throw Error("Incomplete Studio delivery.");
+    const opened=await Promise.all(originals.map(original=>openStyle(original,artifacts)));
+    const first=opened[0].purchase;
+    for (const [i,source] of opened.entries()){
+      if (source.item.id!==order.editions[i] || source.derived.ownerReceizId!==owner || source.derived.appendCount!==0 ||
+          source.purchase?.purchaseId!==order.purchaseId || source.purchase.totalCents!==order.total || source.purchase.amountPhiMicro!==order.leg.amountPhiMicro ||
+          source.purchase.receiptDigest!==first?.receiptDigest || source.purchase.transferId!==first.transferId)
+        throw Error("The delivered piece does not match your order.");
+    }
+    const key=closetKey(scope);
+    await database.transaction(["meta"],"readwrite",async tx=>{
+      const heads=await tx.get<Heads>("meta",key)??{};
+      for (const {original,item} of opened){
+        const sha=original.artifactSha256;
+        if(heads[item.id] && heads[item.id]!==sha)throw Error("This piece already has another owner record.");
+        await tx.put("meta",original,sourceKey(sha));
+        heads[item.id]=sha;
+      }
+      await tx.put("meta",heads,key);
+      const pending="wildz:studio:order:"+scope;
+      if((await tx.get<{purchaseId:string}>("meta",pending))?.purchaseId===order.purchaseId)
+        await tx.delete("meta",pending);
+    });
   }
 
   async function readPieces(heads:Heads,handle:string,ids:string[]) {
@@ -144,6 +172,6 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const accepted = await openStyleTransfer(previous,next,buyer,artifacts);
     return retainOpened(scope,buyer,accepted);
   }
-  return {heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
+  return {retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
 }
-export const {retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);
+export const {retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);

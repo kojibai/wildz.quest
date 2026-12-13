@@ -90,7 +90,7 @@ export const WildsCard = memo(function WildsCard({ asset, previousPortrait, repl
   const reactive = interactive && form.foil !== "standard";
   return (
     <article
-      aria-label={`${asset.manifest.name}, Level ${level}, Stage ${form.stage}, ${form.rarity} Wilds card`}
+      aria-label={`${asset.manifest.name}, Level ${level}, Stage ${form.stage}, ${form.rarity} Wilds card, one of one`}
       className={`wilds-collectible-card foil-${form.foil} ${styles.surface}${compact ? " compact" : ""}${death ? " is-dead" : ""}`}
       data-finish={stock.key}
       data-holo={stock.holographic}
@@ -119,7 +119,7 @@ export const WildsCard = memo(function WildsCard({ asset, previousPortrait, repl
       <div className="wilds-card-foil" ref={sheen} aria-hidden="true" dangerouslySetInnerHTML={{ __html: foil }} />
       <header>
         <div><strong>{asset.manifest.name}</strong><span>{form.species}</span></div>
-        <div>{fusionBorn ? <span aria-label="Hatched from a lineage egg" className="wilds-card-hatched-mark"><i /><i /></span> : null}<b>Lv. {level} · STAGE {form.stage}</b><small>{form.cardNumber}</small></div>
+        <div>{fusionBorn ? <span aria-label="Hatched from a lineage egg" className="wilds-card-hatched-mark"><i /><i /></span> : null}<b>Lv. {level} · STAGE {form.stage}</b><small>{form.cardNumber} <em className={styles.edition} title="In the whole universe, there’s only one me!" aria-label="One of one">1/1</em></small></div>
       </header>
       {previousPortrait ? <div className={`wilds-card-art heartbound-card-art ${styles.change}`} aria-label={`${asset.manifest.name} transformed`}>
         <div className="heartbound-card-art" dangerouslySetInnerHTML={{__html: creatureSvg}} />

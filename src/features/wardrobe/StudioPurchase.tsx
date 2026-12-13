@@ -1,0 +1,161 @@
+"use client";
+import {useEffect,useRef,useState} from "react";
+import {defaultContinuityDatabase as db} from "../../lib/receiz/wildz-active-identity";
+import {createWildzMarketFundingBrowserV128} from "../market/wildz-market-funding-browser-v128";
+import {createWildsWalletConnectPhiPort} from "../play/wallet/wilds-wallet-connect-phi-port";
+import {authorizeWildsWalletReadWithIdentity} from "../play/wallet/wilds-wallet-read-authorization";
+import {openPhotoPass} from "./photo-pass";
+import {studioOrder, primaryDesigns, type StudioCart} from "./primary";
+import type {WildzMarketConnectQuoteV128} from "../../lib/receiz/wildz-market-quote-v128";
+import {retainPurchase,saveEquipped} from "./custody";
+import {WildzPrice} from "../market/WildzPrice";
+import {formatWildsUsdCents} from "../play/wallet/wilds-wallet-format";
+import {type Look,type Selection} from "./styles";
+import css from "./studio.module.css";
+
+type Pending = {purchaseId:string;cart:StudioCart; selection:Selection; quote:WildzMarketConnectQuoteV128};
+const pendingKey=(scope:string)=>"wildz:studio:order:"+scope;
+export const readStudioOrder=(scope:string)=>db.read<Pending>("meta",pendingKey(scope));
+const passKey=(keyId:string)=>"wildz:studio:photo:"+keyId;
+export async function readPhotoPass(keyId:string,owner:string){
+  const held=await db.read("meta",passKey(keyId));
+  return held ? !!await openPhotoPass(held,keyId,owner) : false;
+}
+export async function studioRequest(owner:string,keyId:string,cart:StudioCart,action:string,extra:object={}) {
+  const response=await fetch("/api/wilds/wardrobe/purchase",{method:"POST",credentials:"same-origin",redirect:"error",
+    headers:{"content-type":"application/json"},cache:"no-store",body:JSON.stringify({owner,keyId,cart,action,...extra})});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||"Check the original order again.");
+  return data;
+}
+
+export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBusy,busy,save,onRate}:{
+  cart:StudioCart;scope:string;keyId:string;owner:string;selection:Selection;busy:boolean;
+  onComplete(look?:Look):void;onBusy(value:boolean):void;save?():Promise<void>;onRate?(rate?:string):void;
+}) {
+  const [phase,setPhase]=useState<"review"|"pay"|"fund"|"resume">("review");
+  const [exact,setExact]=useState<string>();
+  const [topup,setTopup]=useState<string>();
+  const [note,setNote]=useState("");
+  const preview=useRef<Pending|null>(null);
+  const live=useRef(true), running=useRef(false);
+  const reference=primaryDesigns(cart,keyId,owner).reference;
+  useEffect(()=>{ live.current=true; return ()=>{live.current=false;}; },[]);
+  async function proceed() {
+    if(busy||running.current)return;
+    running.current=true;
+    onBusy(true);
+    setNote("");
+    const current=()=>{
+      if(!live.current)throw Error("Reopen the original explorer’s Studio.");
+      return {keyId,ownerHandle:owner};
+    };
+    try {
+      if(!await authorizeWildsWalletReadWithIdentity(keyId))throw Error("Reconnect your wallet to continue.");
+      current();
+      const request=(action:string,extra?:object)=>studioRequest(owner,keyId,cart,action,extra);
+      const savedOrder=await readStudioOrder(scope);
+      if(savedOrder && preview.current && savedOrder.purchaseId!==preview.current.purchaseId)
+        throw Error("Another window changed this order. Reopen the Studio to review it.");
+      let pending=savedOrder??preview.current;
+      if(pending && primaryDesigns(pending.cart,keyId,owner).reference!==reference)
+        throw Error("Resume the previous order before starting a new one.");
+      const fresh=!pending;
+      if(!pending) {
+        const {quote}=await request("quote");
+        current();
+        pending={cart,selection,quote,purchaseId:studioOrder(cart,keyId,owner,quote).purchaseId};
+        preview.current=pending;
+      }
+      const {quote}=pending;
+      const order=studioOrder(cart,keyId,owner,quote);
+      setExact(quote.amountPhiMicro);onRate?.(quote.usdPerPhiMicrocents);
+      if(order.purchaseId!==pending.purchaseId)throw Error("Reopen the original review.");
+      // Browsing a quote never reserves a piece or blocks editing a different look.
+      // Persist before leaving for card funding or authorizing an actual transfer.
+      if(!fresh && !savedOrder && (phase==="pay"||phase==="fund")){
+        await db.transaction(["meta"],"readwrite",async tx=>{
+          if(await tx.get("meta",pendingKey(scope)))throw Error("Reopen the existing review.");
+          await tx.put("meta",pending,pendingKey(scope));
+        });
+      }
+      const clear=()=>db.transaction(["meta"],"readwrite",async tx=>{
+        const saved=await tx.get<Pending>("meta",pendingKey(scope));
+        if(saved && studioOrder(saved.cart,keyId,owner,saved.quote).purchaseId===order.purchaseId)
+          await tx.delete("meta",pendingKey(scope));
+      });
+      const payment=createWildsWalletConnectPhiPort({...current(),currentBinding:current,
+        beforeSubmit:async(_,receipt)=>{
+          current();
+          if((await request("lock",{attempt:receipt.attempt,quote})).locked!==true)throw Error("Review your payment again.");
+        }});
+      const submitted=payment.submissionPhase(order.leg);
+      const recover=submitted==="submitted"||submitted==="rejected";
+      if(!recover) {
+        const funding=createWildzMarketFundingBrowserV128({...current(),currentIdentity:current});
+        const status=await funding.ensure({purchaseId:order.purchaseId,quote},!fresh && phase==="fund");
+        current();
+        if(status.status==="checkout" && status.checkoutUrl){
+          setPhase("resume");
+          window.location.assign(status.checkoutUrl);
+          return;
+        }
+        if(status.status==="review-required"||status.status==="expired"){
+          await clear(); preview.current=null; setExact(undefined); onRate?.(); setPhase("review"); setNote(status.message);return;
+        }
+        if(status.status!=="ready"){
+          const short=status.status==="pending" && status.needsFunding===true;
+          setTopup(short && status.topupUsdCents ? formatWildsUsdCents(status.topupUsdCents) : undefined);
+          setPhase(short?"fund":"resume");
+          setNote(short?"Card funding adds to your wallet. Confirm the purchase after you return.":status.message);
+          return;
+        }
+        if(phase!=="pay" || fresh){
+          setPhase("pay");
+          setNote("Pay @wildz from your wallet. The original will be issued to you.");
+          return;
+        }
+      }
+      current();
+      setPhase("resume");
+      const result=recover ? await payment.observePhi(order.leg) : await payment.sendPhi(order.leg);
+      const receipt=result.receipt;
+      if(receipt?.schema==="wildz.wallet.connect-zero-write-receipt.v1" && result.status==="failed"){
+        if((await request("release",{quote,attempt:receipt.attempt,noWriteWitness:receipt.noWriteWitness})).released===true){
+          await clear(); preview.current=null; setExact(undefined); onRate?.(); setPhase("review"); setNote("No payment was made. Review the current balance.");return;
+        }
+      }
+      if((result.status!=="committed" && result.status!=="pending") || receipt?.schema!=="wildz.wallet.connect-transfer-receipt.v1")
+        throw Error(result.message||"Check this payment again.");
+      current();
+      setNote("Checking your payment and preparing your originals…");
+      const delivery=await request("deliver",{quote,attempt:receipt.attempt});
+      if(cart.photo){
+        const pass=await openPhotoPass(delivery.pass,keyId,owner,order.purchaseId);
+        await db.transaction(["meta"],"readwrite",async tx=>{
+          await tx.put("meta",pass,passKey(keyId));
+          if((await tx.get<Pending>("meta",pendingKey(scope)))?.purchaseId===order.purchaseId)
+            await tx.delete("meta",pendingKey(scope));
+        });
+        current();onComplete();return;
+      }
+      await retainPurchase(scope,owner,delivery.originals,order);
+      current();
+      const equipped=await saveEquipped(scope,owner,pending.selection);
+      current();onComplete(equipped);
+    } catch(error){
+      if(live.current)setNote(error instanceof Error?error.message:"Reopen your order to continue.");
+    } finally {
+      running.current=false;
+      onBusy(false);
+    }
+  }
+  return <footer>
+    <p role="status">{note || (cart.photo?"Permanent upgrade · Change photos anytime":"Made on purchase · New pieces go to Owned")}</p>
+    <div><span><small>{cart.photo?"Photo Face":cart.ids.length+" new"}</small><strong><WildzPrice cents={cart.cents} exact={exact}/></strong></span>
+      {save && phase==="review" && <button disabled={busy} onClick={save}>Save look</button>}
+      <button className={css.primary} disabled={busy} onClick={proceed}>
+        {busy?"Checking…":phase==="pay"?"Confirm purchase":phase==="fund"?(topup?"Add "+topup+" by card":"Fund by card"):phase==="resume"?"Check order":cart.photo?"Buy upgrade":"Buy look"}
+      </button></div>
+  </footer>;
+}

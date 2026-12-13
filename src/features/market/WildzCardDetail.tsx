@@ -46,7 +46,7 @@ export function WildzCardDetail({ label, navigation, media, kind, title, heading
       <div className={styles.detailNav}>{navigation}</div>
       <header className={styles.assetTitle}>
         <div className={layout.identity}>
-          {manifest&&<div><span data-rarity={manifest.rarity}>{manifest.rarity}</span>{manifest.cardNumber}</div>}
+          {manifest&&<div><span data-rarity={manifest.rarity}>{manifest.rarity}</span>{manifest.cardNumber} · 1/1</div>}
           <h2 tabIndex={heading ? -1 : undefined} ref={heading}>{manifest?.name ?? title}</h2>
           <p>{manifest ? <>{manifest.species} · Stage {manifest.stage} · {manifest.foil}</> : kind}</p>
         </div>

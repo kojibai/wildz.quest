@@ -20,6 +20,8 @@ import {
 import type { WildsAudioScene } from "@/features/play/wilds-audio-scene";
 import { createWildsEmbodiedAudioPlanner, WILDS_EMBODIED_AUDIO_ASSETS, type WildsEmbodiedSnapshot, type WildsEmbodiedSound } from "./wilds-embodied-audio";
 import { wildzGameplayBackground } from "../../lib/performance/wildz-gameplay-background";
+import { WILDZ_BEFORE_UPDATE_RELOAD } from "../pwa/pwa-events";
+import { consumeUpdateAudio, rememberUpdateAudio } from "./wilds-update-audio";
 import { scheduleAfterPaint } from "./schedule-after-paint";
 
 function restoreAudioSettings(initial?: unknown) {
@@ -68,7 +70,7 @@ export function useWildsPresentation({
   const [audioReady, setAudioReady] = useState(false);
   const [visualEvents, setVisualEvents] = useState<WildsVisualEvent[]>([]);
   const runtimeRef = useRef<ReturnType<typeof createWildsAudioRuntime> | null>(null);
-  const unlockInFlight = useRef<Promise<void> | null>(null);
+  const resumeAfterUpdate = useRef<boolean | null>(null);
   const audioReadyRef = useRef(false);
   const audioInputScope = useRef({ gameplayVisible, prepareAudio });
   audioInputScope.current = { gameplayVisible, prepareAudio };
@@ -89,7 +91,11 @@ export function useWildsPresentation({
     setAudioReady(false);
     const runtime = createWildsAudioRuntime(browserAudioContext);
     runtimeRef.current = runtime;
+    resumeAfterUpdate.current ??= consumeUpdateAudio();
+    const remember = () => rememberUpdateAudio(audioReadyRef.current && !audioSettingsRef.current.muted);
+    window.addEventListener(WILDZ_BEFORE_UPDATE_RELOAD, remember);
     return () => {
+      window.removeEventListener(WILDZ_BEFORE_UPDATE_RELOAD, remember);
       if (runtimeRef.current === runtime) runtimeRef.current = null;
       void runtime.destroy();
     };
@@ -97,17 +103,14 @@ export function useWildsPresentation({
 
   const unlockAudio = useCallback(() => {
     const runtime = runtimeRef.current;
-    if (!runtime || unlockInFlight.current) return;
-    const unlocking = runtime.unlock().then(() => {
-      if (runtimeRef.current !== runtime) return;
-      runtime.setSettings(audioSettingsRef.current);
-      runtime.startAmbience();
-      const wasReady = audioReadyRef.current;
+    if (!runtime || audioSettingsRef.current.muted || (audioReadyRef.current && runtime.isRunning())) return;
+    // Autoplay may leave resume() pending indefinitely. Every later real
+    // gesture can retry on this same context. Only the first success starts it.
+    void runtime.unlock().then(() => {
+      if (runtimeRef.current !== runtime || !runtime.isRunning() || audioReadyRef.current) return;
+      resumeAfterUpdate.current = false;
       audioReadyRef.current = true;
       setAudioReady(true);
-      // iOS can suspend Web Audio while a PWA is backgrounded. A later trusted
-      // gesture must resume the existing context, without reloading startup cues.
-      if (wasReady) return;
       const cues = [
         "receiz-kai-turah-signature",
         "ui-confirm",
@@ -122,16 +125,22 @@ export function useWildsPresentation({
           await wildzGameplayBackground.run(() => runtime.preload([cue])).catch(() => undefined);
         }
       })();
-    }).catch(() => {
-      if (runtimeRef.current === runtime) setAudioReady(false);
-    }).finally(() => {
-      if (unlockInFlight.current === unlocking) unlockInFlight.current = null;
-    });
-    unlockInFlight.current = unlocking;
+    }).catch(() => { /* An interrupted context can retry on the next gesture. */ });
   }, []);
 
   useEffect(() => {
-    if (!enabled || audioSettings.muted) return;
+    if (!enabled) return;
+    if (audioSettings.muted) { resumeAfterUpdate.current = false; return; }
+    const resumeVisible = () => {
+      if (document.hidden || !gameplayVisible) return;
+      if (audioReadyRef.current || (resumeAfterUpdate.current && prepareAudio)) {
+        resumeAfterUpdate.current = false;
+        unlockAudio();
+      }
+    };
+    const cancelResume = resumeAfterUpdate.current && prepareAudio ? scheduleAfterPaint(resumeVisible) : undefined;
+    window.addEventListener("pageshow", resumeVisible);
+    document.addEventListener("visibilitychange", resumeVisible);
     let cancelled = false;
     let cancelPreparation: (() => void) | undefined;
     const stagePointers = new Set<number>();
@@ -190,6 +199,9 @@ export function useWildsPresentation({
     document.addEventListener("visibilitychange", resetPointers);
     return () => {
       cancelled = true;
+      cancelResume?.();
+      window.removeEventListener("pageshow", resumeVisible);
+      document.removeEventListener("visibilitychange", resumeVisible);
       cancelPreparation?.();
       window.removeEventListener("pointerdown", notePointer, true);
       window.removeEventListener("pointerup", releasePointer, true);
@@ -235,9 +247,6 @@ export function useWildsPresentation({
     const start = () => {
       pause();
       if (document.hidden || !active) return;
-      // Safari can interrupt an existing context while switching apps. Resume
-      // in the background; playable world input never awaits audio.
-      void runtime.unlock().catch(() => undefined);
       void loadSamples();
       timer = setInterval(() => {
         const snapshot = embodiedSnapshotRef.current?.();
@@ -293,9 +302,11 @@ export function useWildsPresentation({
 
   const setAudioSettings = useCallback((next: WildsAudioSettings) => {
     const normalized = normalizeWildsAudioSettings(next);
+    const unmuting = audioSettingsRef.current.muted && !normalized.muted;
     audioSettingsRef.current = normalized;
     setAudioSettingsState(normalized);
-  }, []);
+    if (unmuting) unlockAudio();
+  }, [unlockAudio]);
 
   const playCue = useCallback((cue: WildsAudioCue) => {
     runtimeRef.current?.play(cue);

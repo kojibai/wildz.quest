@@ -104,6 +104,7 @@ export function StandaloneCardProof({asset}:{asset:PortableCardAsset}) {
       </Fold>
       <Fold title="Discovery &amp; generation math"><DiscoveryMath asset={asset}/></Fold>
       <Fold title="Rarity &amp; lineage">
+        <p>1/1 · This creature is one of a kind. The odds show how rare its tier is.</p>
         <p>{cardOrigin(asset)} · {asset.manifest.rarity} · {oddsLabel(asset.manifest.rarity)} at the current eligible wild rate. Unavailable habitat tiers revert to Trail. These are current odds, not a record of an individual draw.</p>
         <ProofFields value={{ticketsPerDraw:rarityScale,ticketsByTier:wildsOdds,foil:asset.manifest.foil,lineage:asset.manifest.lineage}}/>
       </Fold>

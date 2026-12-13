@@ -118,3 +118,27 @@ export function drawWildsFauna(species: WildsAnimalSpecies, gait: number, moving
     body((life?.tail??0)*.12,.25,-.265,.058,.06,.057,'#d9ccaf');
   }
 }
+
+/** Column-major YXZ rotation with local scale, written straight into the
+ * instanced attribute. Torso and limbs reuse the animal's heading. */
+export function writeWildsPartMatrix(
+  out: Float32Array, index: number, x: number, y: number, z: number,
+  sx: number, sy: number, sz: number, tilt: number, roll: number, sinYaw: number, cosYaw: number
+) {
+  const i=index*16;
+  const ct=tilt ? Math.cos(tilt) : 1, st=tilt ? Math.sin(tilt) : 0;
+  const cr=roll ? Math.cos(roll) : 1, sr=roll ? Math.sin(roll) : 0;
+  out[i]=(cosYaw*cr+sinYaw*st*sr)*sx;
+  out[i+1]=ct*sr*sx;
+  out[i+2]=(cosYaw*st*sr-sinYaw*cr)*sx;
+  out[i+3]=0;
+  out[i+4]=(sinYaw*st*cr-cosYaw*sr)*sy;
+  out[i+5]=ct*cr*sy;
+  out[i+6]=(sinYaw*sr+cosYaw*st*cr)*sy;
+  out[i+7]=0;
+  out[i+8]=sinYaw*ct*sz;
+  out[i+9]=-st*sz;
+  out[i+10]=cosYaw*ct*sz;
+  out[i+11]=0;
+  out[i+12]=x; out[i+13]=y; out[i+14]=z; out[i+15]=1;
+}

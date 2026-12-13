@@ -30,11 +30,21 @@ An edition ID derives from the original explorer’s creation digest, category a
 | 951–990 | Mythic | 6× |
 | 991–1,000 | Eternal | 12× |
 
-Base preview prices are $0.99 for dye, $1.49 for trim, $1.99 for boots, $2.49 for haircuts and $3.99 for outfits. Each piece rounds to cents, with half cents rounded up. Verified owned pieces and original options are free to equip. Grades affect appearance only.
+Base prices are $0.99 for dye, $1.49 for trim, $1.99 for boots, $2.49 for haircuts and $3.99 for outfits. Each piece rounds to cents, with half cents rounded up. Verified owned pieces and original options are free to equip. Grades affect appearance only.
 
-A saved preview stores choices on the device. It grants no ownership and reserves no stock. The wardrobe reads held originals through the existing Receiz bearer opener. A local design ID cannot enforce global one-of-one issuance. Primary sales and resale remain disabled pending support for wardrobe items in the Market contract and verified @wildz supply.
+A saved preview stores choices on the device. It grants no ownership and reserves no stock. The wardrobe reads held originals through the existing Receiz bearer opener. A local design ID cannot enforce global one-of-one issuance. Studio sells new pieces directly to the explorer. Existing pieces retain their original ownership history.
 
-## Creating a house edition on demand
+## Buying a look
+
+Wildz displays a local estimate in Φ and a smaller USD price. The buyer approves the exact Connect amount for the selected new pieces. Hosted checkout funds the buyer’s wallet in dollars, with any excess over the shortfall remaining in the wallet. Returning from checkout never approves the purchase.
+
+The [Studio route](../app/api/wilds/wardrobe/purchase/route.ts) rebuilds the selection from the buyer’s character. It uses the existing Redis service to serialize competing submissions for the same edition before payment. A lock conveys no ownership. The server checks the original sender-side Connect transfer to @wildz before requesting any seals. The authenticated buyer’s Receiz session issues each design directly into that buyer’s custody. No house inventory or house session participates. A retry uses the same order, transfer and per-piece native idempotency keys. The browser reopens all returned originals before storing the full set in one local transaction. The selected look reopens offline from those same bytes.
+
+Photo Face is a separate $4.99 permanent upgrade for an identity, included while eligible for Premium. Only the local device stores the fitted image. The purchase contains no photo.
+
+## Legacy house editions
+
+The optional operator tools below are separate from Studio purchases.
 
 The house starts with no stock. Anyone can select a preview in **Profile → Style explorer → For you** and expand **Design code**. The recipe contains the origin digest, category and pattern. It can be shared without sharing an original.
 
@@ -46,12 +56,12 @@ The house starts with no stock. Anyone can select a preview in **Profile → Sty
 
 The same authenticated issuer and design use the same native seal operation. That property covers issuance retries. It does not prove an edition remains unsold. A house Original is separate from proceeds. The primary seller in the preview is @wildz. No funds are routed by generation.
 
-### Remaining sale boundary
+### Remaining resale boundary
 
-Wildz's [market source selection and approval](../src/lib/receiz/wildz-market-source-journal-v128.ts) and [staged transfer verification](../src/features/play/wallet/wilds-wallet-staged-trade-types.ts) currently admit creature bearers or inventory and package sources. A clothing Original cannot pass as either. A wardrobe sale needs supported selection, exclusive reservation, exact seller and buyer approval, verified proceeds, private delivery, accepted ownership and retained buyer custody. An unattended purchase also requires a qualified seller mandate. See the [existing staged Market decision](receiz-decisions/2026-10-10-published-v128-staged-marketplace.md).
+Wildz's [market source selection and approval](../src/lib/receiz/wildz-market-source-journal-v128.ts) and [staged transfer verification](../src/features/play/wallet/wilds-wallet-staged-trade-types.ts) currently admit creature bearers or inventory and package sources. A clothing Original cannot pass as either. A wardrobe resale needs supported selection, exclusive reservation, exact seller and buyer approval, verified proceeds, private delivery, accepted ownership and retained buyer custody. An unattended purchase also requires a qualified seller mandate. See the [existing staged Market decision](receiz-decisions/2026-10-10-published-v128-staged-marketplace.md).
 
 ### Local wardrobe checkout coverage
 
 The [wardrobe order flow](../src/features/wardrobe/checkout.ts) uses the existing Market quote and funding ports, Connect payment recovery, and verified bearer transfers. The [local scenarios](../tests/wildz-wardrobe.test.ts) exercise a multi-piece primary order, an interrupted claim, and a balance-funded resale. Run `pnpm test` and then `node --test .test-build/tests/wildz-wardrobe.test.js` to repeat the wardrobe cases.
 
-The local peers in [the test fixture](../tests/support/wardrobe-checkout.ts) simulate reservations, approvals, signatures, wallet responses and checkout sessions. The tests also substitute the root verifier and claim replies. They check the SDK-derived ownership chain and exact retained bytes. They cannot establish live issuer uniqueness, two-device agreement, provider settlement or recovery of a claim whose successor never reached the device. Explorer Studio remains preview-only for unowned styles. Keep the fixture out of application code.
+The local peers in [the test fixture](../tests/support/wardrobe-checkout.ts) simulate reservations, approvals, signatures, wallet responses and checkout sessions. The tests also substitute the root verifier and claim replies. They check the SDK-derived ownership chain and exact retained bytes. They cannot establish live issuer uniqueness, two-device agreement, provider settlement or recovery of a claim whose successor never reached the device. A direct Studio order still needs live qualification with an authorized buyer and payment environment. Keep the fixture out of application code.

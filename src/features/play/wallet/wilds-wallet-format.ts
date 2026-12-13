@@ -31,3 +31,9 @@ export function formatWildsUsdCents(cents: string) {
   const fraction = padded.slice(-2);
   return `$${(whole || "0").replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction}`;
 }
+
+// Keep the smallest spendable unit visible. Two decimals are a minimum, never a rounding rule.
+export function formatWildsPhiMoney(microPhi: string) {
+  const [whole, fraction = ""] = formatWildsPhiExact(microPhi).split(".");
+  return "Φ" + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + fraction.padEnd(2, "0");
+}

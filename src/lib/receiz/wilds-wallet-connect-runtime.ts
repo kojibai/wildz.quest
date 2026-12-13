@@ -1,4 +1,5 @@
 import "server-only";
+import {marketConnectRate,marketPhiMicroForCents} from "./wildz-market-quote-v128";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { RECEIZ_SDK_VERSION, createReceizProofAuthorityChallenge, readReceizIdentityArtifact, receizKaiNow, receizOidcScopesForRails, type ReceizProofAuthorityChallengeV123 } from "@receiz/sdk";
 import type { ReceizCommerceAdapter } from "./adapter";
@@ -14,7 +15,7 @@ const PURPOSE = "wildz.wallet.connect-attempt.v1";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HASH = /^[a-f0-9]{64}$/;
 const MICRO = /^[1-9][0-9]{0,29}$/;
-type Attempt = Readonly<{ schema: "wildz.wallet.connect-attempt.v1"; applicationId: string; ownerReceizId: string; actorId: string; profileHandle: string; keyId: string; recipientUsername: string; recipientUserId: string; conversationId: string; amountPhiMicro: string; quotedUsdCents: string; clientNonce: string; operationNonce: string; note: string; issuedAtKai: number; reviewExpiresAtKai: number }>;
+type Attempt = Readonly<{ schema: "wildz.wallet.connect-attempt.v1"; applicationId: string; ownerReceizId: string; actorId: string; profileHandle: string; keyId: string; recipientUsername: string; recipientUserId: string; conversationId: string; amountPhiMicro: string; quotedUsdCents: string; studioRate?: string; clientNonce: string; operationNonce: string; note: string; issuedAtKai: number; reviewExpiresAtKai: number }>;
 function record(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
 function key(secret: string) { return createHash("sha256").update(PURPOSE).update("\0").update(secret).digest(); }
 function seal(attempt: unknown, secret: string, version = "v3") {
@@ -40,6 +41,61 @@ function open(value: string, secret: string): Attempt {
     return Object.freeze(item);
   } catch { throw new Error("wilds_wallet_transfer_attempt_invalid"); }
 }
+const matchesOriginal = (value: unknown, attempt: Attempt) => {
+  const response = record(value), transfer = record(response.transfer), source = record(response.source);
+  const row = record(source.transfer), message = record(source.message), original = record(message.sealed_original), receipt = record(message.receiz_receipt);
+  if (response.ok !== true || response.found !== true
+    || typeof transfer.id !== "string" || !UUID.test(transfer.id) || typeof transfer.messageId !== "string" || !UUID.test(transfer.messageId)
+    || transfer.clientNonce !== attempt.clientNonce || transfer.conversationId !== attempt.conversationId
+    || transfer.senderUserId !== attempt.ownerReceizId || transfer.recipientUserId !== attempt.recipientUserId || transfer.amountPhiMicro !== attempt.amountPhiMicro
+    || typeof transfer.amountUsdCents !== "string" || !/^(0|[1-9][0-9]{0,29})$/.test(transfer.amountUsdCents)
+    || typeof transfer.usdPerPhiMicrocents !== "string" || !MICRO.test(transfer.usdPerPhiMicrocents)
+    || row.id !== transfer.id || row.message_id !== transfer.messageId || row.client_nonce !== attempt.clientNonce
+    || row.conversation_id !== attempt.conversationId || row.sender_user_id !== attempt.ownerReceizId || row.recipient_user_id !== attempt.recipientUserId
+    || message.id !== transfer.messageId || message.conversation_id !== attempt.conversationId || message.sender_user_id !== attempt.ownerReceizId
+    || original.version !== 1 || original.primitive !== "receiz.chat.message.original.v1" || original.messageId !== transfer.messageId
+    || original.conversationId !== attempt.conversationId || original.senderUserId !== attempt.ownerReceizId
+    || typeof message.body !== "string" || original.body !== message.body) return false;
+  for (const [field, carried] of [["digest", "receiptDigest"], ["payloadDigest", "payloadDigest"], ["originDigest", "originDigest"]]) {
+    if (typeof receipt[field] !== "string" || !HASH.test(receipt[field]) || original[carried] !== receipt[field]) return false;
+  }
+  const carried = [record(row.metadata), record(message.wallet_transfer), record(original.walletTransfer)];
+  for (const payload of carried) {
+    if (payload.kind !== "chat_transfer" || payload.senderUserId !== attempt.ownerReceizId || payload.recipientUserId !== attempt.recipientUserId || payload.note !== attempt.note) return false;
+    for (const [field, column] of [["amountPhiMicro", "amount_phi_micro"], ["amountUsdCents", "amount_usd_cents"], ["usdPerPhiMicrocents", "usd_per_phi_microcents"]]) {
+      if (row[column] !== transfer[field] || payload[field] !== transfer[field]) return false;
+    }
+    if (payload.noteVisibility !== record(row.metadata).noteVisibility) return false;
+  }
+  return true;
+};
+
+/** Only the original sender-side Connect record can trigger issuance. */
+export async function readStudioSettlement(rail:Pick<Rail,"connectTransferByClientNonce">,attempt:Attempt) {
+  const response=record(await rail.connectTransferByClientNonce(attempt.clientNonce));
+  if(!matchesOriginal(response,attempt))throw Error("studio_payment_not_found");
+  const transfer=record(response.transfer),receipt=record(record(record(response.source).message).receiz_receipt);
+  if(!attempt.studioRate || marketPhiMicroForCents(String(transfer.amountUsdCents),attempt.studioRate)!==attempt.amountPhiMicro)
+    throw Error("studio_settlement_amount_changed");
+  return {transferId:String(transfer.id),receiptDigest:String(receipt.digest),amountPhiMicro:attempt.amountPhiMicro};
+}
+
+/** Authenticate the existing encrypted Connect attempt before reserving an
+ * on-demand edition. This only binds terms. Observe the real transfer separately. */
+export function assertStudioTransfer(value:string, expected:{
+  ownerReceizId:string; profileHandle:string; keyId:string; amountPhiMicro:string;
+  operationNonce:string; cents:number; currentKai?:number;
+}) {
+  const attempt=open(value,receizOAuthSecret());
+  if (attempt.applicationId!==process.env.RECEIZ_CLIENT_ID?.trim() || attempt.ownerReceizId!==expected.ownerReceizId ||
+      attempt.keyId!==expected.keyId || attempt.profileHandle!==expected.profileHandle || attempt.recipientUsername!=="wildz" ||
+      attempt.operationNonce!==expected.operationNonce || attempt.amountPhiMicro!==expected.amountPhiMicro ||
+      !attempt.studioRate || marketPhiMicroForCents(String(expected.cents),attempt.studioRate)!==expected.amountPhiMicro ||
+      (expected.currentKai!==undefined && (expected.currentKai<attempt.issuedAtKai || expected.currentKai>=attempt.reviewExpiresAtKai)))
+    throw Error("studio_payment_changed");
+  return attempt;
+}
+
 function phiAmount(micro: string) { const amount = BigInt(micro); return `${amount / 1_000_000n}.${(amount % 1_000_000n).toString().padStart(6, "0")}`; }
 
 /** Compose the released connected-wallet transaction, preserving its actual wallet and chat sources. */
@@ -91,34 +147,6 @@ export function createWildsWalletConnectTransferRuntime(input: { session: WildzR
       && original.version === 1 && original.primitive === "receiz.chat.message.original.v1" && original.messageId === message.id && original.conversationId === attempt.conversationId && original.senderUserId === attempt.ownerReceizId
       && originalTransfer.kind === "chat_transfer" && originalTransfer.senderUserId === attempt.ownerReceizId && originalTransfer.recipientUserId === attempt.recipientUserId && originalTransfer.amountPhiMicro === attempt.amountPhiMicro && originalTransfer.note === attempt.note
       && typeof original.receiptDigest === "string" && HASH.test(original.receiptDigest) && typeof original.payloadDigest === "string" && HASH.test(original.payloadDigest) && typeof original.originDigest === "string" && HASH.test(original.originDigest);
-  };
-  const matchesOriginal = (value: unknown, attempt: Attempt) => {
-    const response = record(value), transfer = record(response.transfer), source = record(response.source);
-    const row = record(source.transfer), message = record(source.message), original = record(message.sealed_original), receipt = record(message.receiz_receipt);
-    if (response.ok !== true || response.found !== true
-      || typeof transfer.id !== "string" || !UUID.test(transfer.id) || typeof transfer.messageId !== "string" || !UUID.test(transfer.messageId)
-      || transfer.clientNonce !== attempt.clientNonce || transfer.conversationId !== attempt.conversationId
-      || transfer.senderUserId !== attempt.ownerReceizId || transfer.recipientUserId !== attempt.recipientUserId || transfer.amountPhiMicro !== attempt.amountPhiMicro
-      || typeof transfer.amountUsdCents !== "string" || !/^(0|[1-9][0-9]{0,29})$/.test(transfer.amountUsdCents)
-      || typeof transfer.usdPerPhiMicrocents !== "string" || !MICRO.test(transfer.usdPerPhiMicrocents)
-      || row.id !== transfer.id || row.message_id !== transfer.messageId || row.client_nonce !== attempt.clientNonce
-      || row.conversation_id !== attempt.conversationId || row.sender_user_id !== attempt.ownerReceizId || row.recipient_user_id !== attempt.recipientUserId
-      || message.id !== transfer.messageId || message.conversation_id !== attempt.conversationId || message.sender_user_id !== attempt.ownerReceizId
-      || original.version !== 1 || original.primitive !== "receiz.chat.message.original.v1" || original.messageId !== transfer.messageId
-      || original.conversationId !== attempt.conversationId || original.senderUserId !== attempt.ownerReceizId
-      || typeof message.body !== "string" || original.body !== message.body) return false;
-    for (const [field, carried] of [["digest", "receiptDigest"], ["payloadDigest", "payloadDigest"], ["originDigest", "originDigest"]]) {
-      if (typeof receipt[field] !== "string" || !HASH.test(receipt[field]) || original[carried] !== receipt[field]) return false;
-    }
-    const carried = [record(row.metadata), record(message.wallet_transfer), record(original.walletTransfer)];
-    for (const payload of carried) {
-      if (payload.kind !== "chat_transfer" || payload.senderUserId !== attempt.ownerReceizId || payload.recipientUserId !== attempt.recipientUserId || payload.note !== attempt.note) return false;
-      for (const [field, column] of [["amountPhiMicro", "amount_phi_micro"], ["amountUsdCents", "amount_usd_cents"], ["usdPerPhiMicrocents", "usd_per_phi_microcents"]]) {
-        if (row[column] !== transfer[field] || payload[field] !== transfer[field]) return false;
-      }
-      if (payload.noteVisibility !== record(row.metadata).noteVisibility) return false;
-    }
-    return true;
   };
   // Recover the sender's retained coordinate directly, as Bankeiz does. Chat
   // discovery can be unavailable or paginated after the wallet has committed.
@@ -175,7 +203,11 @@ export function createWildsWalletConnectTransferRuntime(input: { session: WildzR
       if (BigInt(wallet.balancePhiMicro) < BigInt(command.amountPhiMicro)) throw new Error("wilds_wallet_transfer_insufficient_value");
       const digest = createHmac("sha256", key(secret)).update(JSON.stringify([authority.ownerReceizId, session.keyId, recipient.conversationId, recipient.recipientUserId, command.amountPhiMicro, command.operationNonce])).digest("hex");
       const now = currentKai();
-      const attempt: Attempt = { schema: PURPOSE, applicationId, ownerReceizId: authority.ownerReceizId, actorId: authority.actorId, profileHandle: authority.profileHandle, keyId: session.keyId, recipientUsername: username, ...recipient, amountPhiMicro: command.amountPhiMicro, quotedUsdCents: ((BigInt(command.amountPhiMicro) * BigInt(quote.usdPerPhiMicrocents) + 500_000_000_000n) / 1_000_000_000_000n).toString(), clientNonce: `wildz-wallet-connect:${digest}`, operationNonce: command.operationNonce, note: `Wildz payment reference ${digest}`, issuedAtKai: now, reviewExpiresAtKai: now + 120 };
+      // Bind the Connect execution rate from this same authenticated wallet read.
+      // The general wallet display quote and its existing approval remain intact.
+      const studioRate = username==="wildz" && typeof wallet.balanceUsd==="string"
+        ? marketConnectRate(wallet).rate.toString() : undefined;
+      const attempt: Attempt = { schema: PURPOSE, studioRate, applicationId, ownerReceizId: authority.ownerReceizId, actorId: authority.actorId, profileHandle: authority.profileHandle, keyId: session.keyId, recipientUsername: username, ...recipient, amountPhiMicro: command.amountPhiMicro, quotedUsdCents: ((BigInt(command.amountPhiMicro) * BigInt(quote.usdPerPhiMicrocents) + 500_000_000_000n) / 1_000_000_000_000n).toString(), clientNonce: `wildz-wallet-connect:${digest}`, operationNonce: command.operationNonce, note: `Wildz payment reference ${digest}`, issuedAtKai: now, reviewExpiresAtKai: now + 120 };
       return { status: "staged", rail: "settlement", amountPhiMicro: attempt.amountPhiMicro, quotedUsdCents: attempt.quotedUsdCents, attempt: seal(attempt, secret), expiresAtKai: attempt.reviewExpiresAtKai };
     },
     async consentChallenge(authority, input) {

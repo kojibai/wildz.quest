@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatWildsUsdCents } from "../play/wallet/wilds-wallet-format";
+import { WildzPrice } from "./WildzPrice";
 import type { WildzMarketServiceV128 } from "./wildz-market-service-v128";
 import { housePrices, marketPriceInput } from "./wildz-house-pricing";
 import { watchValuePulses } from "./visible-value-pulses";
@@ -31,6 +31,6 @@ export function HouseResalePrice({assetId,proofDigest,service,disabled,onSelect}
     return ()=>{closed=true;stop();};
   },[assetId,proofDigest,service]);
   return price?<button className={styles.activityLink} type="button" disabled={disabled} onClick={()=>onSelect(marketPriceInput(price))}>
-    Use current estimate · 100% <strong>{formatWildsUsdCents(price)}</strong>
+    Use current estimate · 100% <strong><WildzPrice cents={price}/></strong>
   </button>:null;
 }

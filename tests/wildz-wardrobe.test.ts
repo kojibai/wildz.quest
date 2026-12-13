@@ -360,3 +360,48 @@ test("the reviewed order, active buyer, current quote and approvals must still m
   assert.equal(state.checkouts,0);
   assert.equal(state.sends,0);
 });
+
+test("made-to-order styles seal directly to the buyer and reopen from exact offline originals",async()=>{
+  const {issuePurchasedDesign}=await import("../src/lib/receiz/wildz-studio-sale");
+  const {studioOrder}=await import("../src/features/wardrobe/primary");
+  const {artifacts,encode}=await fixture();
+  const ids=Object.values(selectedIds(randomLook(pieces,{},()=>0)));
+  const cart={character:alice,ids,cents:3385,photo:false};
+  const quote={schema:"wildz.market.connect-quote.v128" as const,amountPhiMicro:"3385",usdPerPhiMicrocents:"1000000000000",
+    ownerHandle:aliceHandle,priceUsdCents:"3385",issuedAtKai:100,expiresAtKai:220,basisDigest:"b".repeat(64)};
+  const order=studioOrder(cart,alice.identityRef,aliceHandle,quote);
+  assert.equal(order.leg.recipientHandle,tailor);
+  assert.throws(()=>studioOrder({...cart,cents:1},alice.identityRef,aliceHandle,quote));
+  assert.throws(()=>studioOrder(cart,bob.identityRef,aliceHandle,quote));
+  assert.throws(()=>studioOrder(cart,alice.identityRef,bobHandle,quote));
+  const settlement={state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:3385,purchaseId:order.purchaseId,
+    transferId:"55555555-5555-4555-8555-555555555555",receiptDigest:"f".repeat(64),amountPhiMicro:"3385"} as const;
+  const originals=[];
+  for(const piece of order.items){
+    const doc=await styleDocument(piece,settlement);
+    const expected=await encode(doc,piece.id);
+    const buyer:Parameters<typeof issuePurchasedDesign>[3]={artifacts,assets:{async createProofObject(input,options){
+      assert.equal(doc.ownership.ownerReceizId,aliceHandle);
+      assert.deepEqual(input.payload.bytes,serializeReceizPortableAssetDocument(doc));
+      assert.equal(options.idempotencyKey,"wildz:studio:1:"+piece.id);
+      const {sealedArtifact}=await artifacts.verifyAndOpen(new File(["sealed:"+piece.id+":11"],expected.filename));
+      if(sealedArtifact.kind!=="receiz.native-record-seal")throw Error();
+      return sealedArtifact;
+    }}};
+    const result=await issuePurchasedDesign(piece,alice.identityRef,settlement,buyer);
+    const source=await openStyle(result,artifacts);
+    assert.equal(source.derived.genesisOwnerReceizId,aliceHandle);
+    assert.equal(source.derived.appendCount,0);
+    originals.push(result);
+  }
+  const db=createMemoryWildzContinuityDatabase(),closet=wardrobeStore(db,artifacts);
+  await assert.rejects(closet.retainPurchase(scope,aliceHandle,originals.slice(1),order));
+  await assert.rejects(closet.retainPurchase(scope,bobHandle,originals,order));
+  await assert.rejects(closet.retainPurchase(scope,aliceHandle,originals,{...order,purchaseId:"wrong"}));
+  assert.equal((await closet.loadCloset(scope,aliceHandle)).pieces.length,0);
+  await closet.retainPurchase(scope,aliceHandle,originals,order);
+  await closet.retainPurchase(scope,aliceHandle,originals,order);
+  await closet.saveEquipped(scope,aliceHandle,selectedIds(randomLook(pieces,{},()=>0)));
+  assert.deepEqual(Object.values(selectedIds(await wardrobeStore(db,artifacts).readEquipped(scope,aliceHandle))),ids);
+  assert.equal(db.dump().meta.filter(([key])=>String(key).includes("styles:original:")).length,5);
+});

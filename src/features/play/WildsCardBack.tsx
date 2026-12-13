@@ -56,6 +56,7 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
           <p>{dossier.story}</p>
         </section>
 
+        <p className={styles.editionNote}><em className={styles.edition}>1/1</em> <strong>In the whole universe, there’s only one me!</strong></p>
         <WildsRarityGuide />
         {death ? <section className="wilds-card-back-death" aria-label="Permanent death record">
           <span>Permanent life event</span>

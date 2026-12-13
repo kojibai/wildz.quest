@@ -85,7 +85,7 @@ test('a prepared card consumes its decoded exact artwork eagerly with an actor p
 
 test('buyer and named seller approval display the exact USD and Phi terms',()=>{
  const f=fixture({purchases:[purchase()]}),html=renderToStaticMarkup(<WildzMarketSheet service={f.service} connected initialTab="activity"/>);
- assert.match(html,/\$12\.34/);assert.match(html,/1\.234567 Phi/);assert.match(html,/@buyer/);assert.match(html,/@seller/);assert.match(html,/>Approve purchase<\/button>/);assert.doesNotMatch(html,/>Accept delivery<\/button>/);
+ assert.match(html,/\$12\.34/);assert.match(html,/1\.234567 Phi/);assert.match(html,/>Φ1\.234567<\/span><small[^>]*>\$12\.34<\/small>/);assert.match(html,/@buyer/);assert.match(html,/@seller/);assert.match(html,/>Approve purchase<\/button>/);assert.doesNotMatch(html,/>Accept delivery<\/button>/);
  const s=fixture({purchases:[purchase()]},seller),sale=renderToStaticMarkup(<WildzMarketSheet service={s.service} connected initialTab="activity"/>);
  assert.match(sale,/Approve sale to @buyer/);assert.match(sale,/1\.234567 Phi/);assert.equal(f.calls()+s.calls(),0);
 });
@@ -211,7 +211,7 @@ test('card prices keep every digit and cent even beyond safe integer precision',
   const html=renderToStaticMarkup(<MarketAmount amount={amount} unit="usd"/>);
   assert.equal(html.replace(/<[^>]*>/g,''),expected);
  }
- assert.equal(renderToStaticMarkup(<MarketAmount amount="123456789012345678901" unit="phi"/>).replace(/<[^>]*>/g,''),'123456789012345.678901 Φ');
+ assert.equal(renderToStaticMarkup(<MarketAmount amount="123456789012345678901" unit="phi"/>).replace(/<[^>]*>/g,''),'Φ123,456,789,012,345.678901');
 });
 
 test("a QR arrival renders its verified card before Market can read, without inventing an owner or sale",async context=>{

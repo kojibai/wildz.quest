@@ -13,6 +13,7 @@ import {ValueMovement} from './ValueMovement';
 import {WildzValueChart,type ChartMovement} from './WildzValueChart';
 import type {PortableCardAsset} from '../play/portable-card';
 import {millisecondsUntilNextKaiPulse} from '../play/kai-klok-moment';
+import {WildzPrice} from './WildzPrice';
 import {MarketAmount} from './WildzMarketAmount';
 import {formatWildsPhiExact,formatWildsUsdCents} from '../play/wallet/wilds-wallet-format';
 import {marketHandle} from './market-handle';
@@ -38,7 +39,7 @@ export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,
  const [movement,setMovement]=useState<ChartMovement>();
  useEffect(()=>{if(showcase&&movement)onMovement?.(movement);},[movement,onMovement,showcase]);
  const [calculationOpen,setCalculationOpen]=useState(false);
- const [read,setRead]=useState<{assetId:string;service:Pick<WildzMarketServiceV128,'readValue'>;result:WildzMarketValueRead}|null>(null),[unit,setUnit]=useState<'phi'|'usd'>(initialUnit??'usd');
+ const [read,setRead]=useState<{assetId:string;service:Pick<WildzMarketServiceV128,'readValue'>;result:WildzMarketValueRead}|null>(null),[unit,setUnit]=useState<'phi'|'usd'>(initialUnit??'phi');
  const needDetails=calculationOpen&&!!readDetails;
  const headline=useRef<HTMLElement>(null);
  const valuePanel=useRef<HTMLElement>(null);
@@ -112,7 +113,7 @@ export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,
   <section ref={valuePanel} className={styles.valuePanel} aria-label="Live proof value" tabIndex={-1}><div className={styles.valueHeading}><span><i/>{showcase?'Value history':'Live proof value'}</span><nav aria-label="Value currency"><button type="button" aria-pressed={displayUnit==='usd'} disabled={!value||value.displayUsdCents===null} onClick={()=>setUnit('usd')}>USD</button><button type="button" aria-pressed={displayUnit==='phi'} onClick={()=>setUnit('phi')}>Φ</button></nav></div>
    {!showcase&&<strong className={styles.liveValue}>{price}</strong>}<p className={styles.valueEquivalent}>{value?(displayUnit==='usd'?<MarketAmount amount={value.proofValuePhiMicro} unit="phi"/>:value.displayUsdCents===null?'USD basis unavailable':<MarketAmount amount={value.displayUsdCents} unit="usd"/>):null}</p>
    {modifiers?<p className={styles.modifiers}><span>{modifiers.rarity} ×{(Number(modifiers.rarityMultiplierBps)/10000).toLocaleString('en-US')}</span>{namePercent>0&&<span>Original name +{namePercent}%</span>}{bonus>0n&&<span>Progression bonus +{growthPercentLabel(bonus)}</span>}</p>:null}
-   {ask&&<p className={styles.ask}>Seller asks <MarketAmount unit="usd" amount={ask}/></p>}
+   {ask&&<p className={styles.ask}>Seller asks <WildzPrice cents={ask}/></p>}
    {(!showcase||!value)&&<p className={styles.valueSubline}>{value?formatWildzMarketKai(value.valuationKaiUPulse):result?.status==='unavailable'?result.message:service?.readValue?'Checking proof value…':'No verified valuation is available for this card yet.'}</p>}
    {value?<WildzValueChart key={proofDigest} asset={held} value={value} unit={displayUnit} initialPeriod={initialPeriod} onMovement={showcase?setMovement:onMovement}/>:null}
    <details className={styles.valueDetails} onToggle={event=>{

@@ -79,3 +79,21 @@ ol.history time { color: #a3b8be; font-size: 10px; }
   65% { transform: scale(1); opacity: .92; }
   100% { transform: scale(1.75); opacity: .32; }
 }
+
+.edition {
+  display:inline-block;
+  vertical-align:middle;
+  margin-inline-start:.55em;
+  border:1px solid #e6d3a480;
+  border-radius:.36em;
+  padding:.13em .42em;
+  background:#171b1e9e;
+  color:#ffe6ae;
+  font:800 .95em/1.08 system-ui,sans-serif;
+  letter-spacing:.055em;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.editionNote {display:flex;align-items:center;gap:9px;margin:0;color:#c6d7d4;font:500 11px/1.48 system-ui,sans-serif}
+.editionNote .edition {margin:0;flex:none}
+.editionNote strong {display:block;text-wrap:balance;color:#ffe6ae;font-size:12px}

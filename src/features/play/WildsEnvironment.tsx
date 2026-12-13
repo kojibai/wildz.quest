@@ -654,7 +654,7 @@ function EcologyInstances({
   const instanceAnchor = useMemo(() => ({ x: anchorX, z: anchorZ }), [anchorX, anchorZ]);
   // Trunk and crown batches share one physical ground sample per tree. This
   // also keeps their work animation rooted on the same construction grade.
-  const foliageBreeze = useWildsFoliageBreeze(player, readability.motionScale === 0, kaiUPulse, anchorX, anchorZ);
+  const foliageBreeze = useWildsFoliageBreeze(player, readability.motionScale === 0, kaiUPulse, anchorX, anchorZ, siteSpaceId === "wildz.space.outer.v1");
   const meadowGround = useMemo(() => flowers.map(({ x, z }) => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
     wildsTerrainRelativeElevation(x, z, instanceAnchor, { anchorElevation: 0 }))), [flowers, siteRuntime, siteSpaceId, instanceAnchor]);
   const treeGround = useMemo(() => trees.map(({ x, z }) => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
@@ -691,10 +691,10 @@ function EcologyInstances({
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, flowers.length]} ref={flowerMesh}>
         <octahedronGeometry args={[1, 0]} />
-        <meshStandardMaterial onBeforeCompile={foliageBreeze.canopy} color="#ffd66f" emissive="#ff8da6" emissiveIntensity={0.12} roughness={0.7} />
+        <meshStandardMaterial onBeforeCompile={foliageBreeze.flower} customProgramCacheKey={() => "wilds-flower"} color="#ffd66f" emissive="#ff8da6" emissiveIntensity={0.12} roughness={0.7} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, flowers.length]} ref={grassMesh} geometry={organic.grass}>
-        <meshStandardMaterial onBeforeCompile={foliageBreeze.grass} side={THREE.DoubleSide} color={palette?.highlight ?? "#5da857"} roughness={.96} />
+        <meshStandardMaterial onBeforeCompile={foliageBreeze.grass} customProgramCacheKey={() => "wilds-grass"} side={THREE.DoubleSide} color={palette?.highlight ?? "#5da857"} roughness={.96} />
       </instancedMesh>
     </group>
   );

@@ -62,7 +62,7 @@ export function craftsmanship(item:Piece) {
   const detail = {cut:"sheen",dye:"highlights",trim:"insignia",boots:"leather",outfit:"weave"}[item.category];
   return {...grade, score, perk:grade.finish+" "+detail, cents:Math.round(prices[item.category]*grade.multiplier)};
 }
-export type Look = Partial<Record<Category, Piece>>;
+export type Look = Partial<Record<Category, Piece>> & { portrait?: string };
 export const lookKey = (scope:string) => "wildz:styles:look:" + scope;
 export type Selection = Partial<Record<Category, string>>;
 

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import sharp from 'sharp';
+import {emptyAdventureCondition} from '../src/features/play/adventure/card-condition';
+import {projectCreatureCapabilityIdentity,projectCreatureRuntimeCapabilities} from '../src/features/play/creature-capability-identity';
 import {marketFixtureCards} from '../src/features/market/market-fixture-cards';
 import {canonicalPortableCardJson,verifyAnyWildsCard} from '../src/features/play/portable-card';
 import {currentLivingGenome} from '../src/features/play/living-card-proof';
@@ -15,7 +17,11 @@ test('portraits stay deterministic and leave the complete genome/proof history b
   assert.equal(art,wildsCardArtwork(JSON.parse(before)));assert.equal(canonicalPortableCardJson(asset),before);assert.equal(verifyAnyWildsCard(asset).ok,true);
   assert.ok(art.includes(genome.identityAnchor));assert.match(art,/data-art-edition="wildz.collectible-portrait.v1"/);assert.match(art,/<radialGradient/);
   const habitat=projectWildsCardArtHabitat(asset,genome);assert.equal(habitat.source,'sealed-discovery-location');assert.equal(habitat.x,'identity' in asset.manifest.variant.traits?asset.manifest.variant.traits.identity.discovery.location.x:null);
-  assert.ok(renderWildsCardSvg(asset).includes(renderWildsCollectibleArt(asset,{width:640,height:405})));seen.add(art);
+  const exported=renderWildsCardSvg(asset);
+  assert.match(exported,/data-edition="1\/1"/);
+  const runtime=projectCreatureRuntimeCapabilities(projectCreatureCapabilityIdentity(asset),emptyAdventureCondition(asset.id));
+  for(const ability of runtime.abilities)assert.ok(exported.includes('font-weight="900">'+ability.currentPower+'</text>'));
+  assert.ok(exported.includes(renderWildsCollectibleArt(asset,{width:640,height:405})));seen.add(art);
  }assert.equal(seen.size,marketFixtureCards.length);
 });
 

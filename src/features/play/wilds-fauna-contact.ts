@@ -1,7 +1,7 @@
 import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 import type { WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 
-const BODY = {
+export const WILDS_FAUNA_BODY = {
   "meadow-goat": { radius: .29, height: 1.14, halfLength: .28 },
   "ground-bird": { radius: .19, height: .56, halfLength: .11 },
   hare: { radius: .18, height: .43, halfLength: .12 }
@@ -16,7 +16,7 @@ export function appendWildsFaunaBody(
   cos: number,
   size: number
 ) {
-  const body = BODY[animal.species];
+  const body = WILDS_FAUNA_BODY[animal.species];
   const radius = body.radius * size;
   const height = body.height * size;
   const halfLength = body.halfLength * size;

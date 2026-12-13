@@ -72,7 +72,7 @@ export function deriveHeartboundIdentity(proofDigest: string, family: Heartbound
     hip: scale(value[16]!, 0.8, 1.24),
     limb: scale(value[19]!, 0.76, 1.3),
     paw: scale(value[20]!, 0.82, 1.22),
-    centerOfGravity: scale(value[21]!, -0.12, 0.12),
+    centerOfGravity: scale(value[21]!, -0.12, 0.12) || 0, // JSON carries negative zero as zero.
     signature: ""
   };
   body.signature = structuralSignature("body", { ...body, signature: undefined, token: seed.slice(19, 31) });

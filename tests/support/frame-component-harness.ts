@@ -27,6 +27,10 @@ export function mountFrameComponent(path: string, names: string[], environment: 
   const testModule = { exports: {} as unknown as (...args: any[]) => any };
   runInNewContext(code, {
     THREE, module: testModule, exports: testModule.exports,
+    useState(initial: unknown) {
+      const slot = slots[cursor++] ??= { value: typeof initial === 'function' ? initial() : initial };
+      return [slot.value, (next: unknown) => { slot.value = typeof next === 'function' ? next(slot.value) : next; }];
+    },
     useRef(value: unknown) { return (slots[cursor++] ??= { value: { current: value } }).value; },
     useMemo(callback: () => unknown, deps: unknown[]) {
       const index = cursor++;

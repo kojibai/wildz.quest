@@ -1,3 +1,4 @@
+import * as company from '../src/features/play/wilds-fauna-company';
 import { createWildsResidentSelector } from '../src/features/play/wilds-resident-livestock';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -107,7 +108,7 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   const visitor = {...p,y:p.y+10};
   presence.recordWildsPresenceContact(senses.contact,visitor,field.spaceId,100,'rock',false,false,false);
   const mounted=mountFrameComponent('src/features/play/WildsNourishmentEnvironment.tsx',['WildsNourishmentEnvironment'],{
-    ...presence,appendWildsFaunaBody,EMPTY_FAUNA_BODIES:[],...animalEcology,...faunaMotion,...faunaModel,...visuals,...picking,...materials,...interaction,...kai,...resourcePlacements,...terrainObstacles,...terrain,...runtime,
+    ...company,...presence,appendWildsFaunaBody,EMPTY_FAUNA_BODIES:[],...animalEcology,...faunaMotion,...faunaModel,...visuals,...picking,...materials,...interaction,...kai,...resourcePlacements,...terrainObstacles,...terrain,...runtime,
     createWildsResidentSelector,useContext:()=>audio,WildsEmbodiedAudioContext:{},performance:{now:()=>100},
     createWildsNourishmentTexture:()=>new THREE.Texture(),CAPACITY:1536,SHAPES:shapes,ANIMAL_SHAPES:shapes.slice(0,3),
     DETAIL:{medium:{plants:32,animals:10,livestock:4,segments:10,rings:6}},
@@ -151,7 +152,7 @@ test('the mounted farm greets only a visible arrival, settles, and welcomes a re
   const origin={x:motion.offset.x+Math.sin(motion.heading)*1.5,y:0,z:motion.offset.z+Math.cos(motion.heading)*1.5};
   let now=0, observed=NaN;
   const mounted=mountFrameComponent('src/features/play/WildsNourishmentEnvironment.tsx',['WildsNourishmentEnvironment'],{
-    ...presence,...faunaMotion,...visuals,...picking,...materials,...interaction,appendWildsFaunaBody,
+    ...company,...presence,...faunaMotion,...visuals,...picking,...materials,...interaction,appendWildsFaunaBody,
     createWildsResidentSelector,EMPTY_FAUNA_BODIES:[],useContext:()=>null,WildsEmbodiedAudioContext:{},
     createWildsKaiRuntimeClock:()=>({read:()=>0}),performance:{now:()=>now},
     drawWildsFauna:(_species:string,_gait:number,_moving:boolean,_grazing:boolean,_draw:unknown,pose:faunaMotion.WildsFaunaLifePose)=>{observed=pose.headPitch;},
@@ -176,5 +177,48 @@ test('the mounted farm greets only a visible arrival, settles, and welcomes a re
   assert.equal(sample(6500,origin,true),motion.pose.headPitch);
   assert.equal(sample(6900,origin,true),motion.pose.headPitch);
   assert.equal(senses.attention.animalId,'','a farm visit does not announce a wild find');
+  mounted.unmount();
+});
+
+test('mounted wildlife answers another species without an explorer cue or a second motion projection',async()=>{
+  const {createWildsEnvironmentResponse,recordWildsPassage,settleWildsPassages}=await import('../src/features/play/wilds-environment-response');
+  const field=createWildsEnvironmentResponse(), scene=new THREE.Scene();
+  const shapes=['body','limb','tip','apple','leaf'];
+  const animals=[{animalId:'one',species:'meadow-goat',status:'wild',position:{x:0,y:0,z:0}},
+    {animalId:'two',species:'hare',status:'wild',position:{x:0,y:0,z:3}}];
+  const observed:number[]=[];
+  let now=0,calls=0;
+  const motion=faunaMotion.projectWildsFaunaMotion('one','meadow-goat',0,.35);
+  const pose=Object.freeze({...motion.pose,locomotion:.35,forage:1});
+  const mounted=mountFrameComponent('src/features/play/WildsNourishmentEnvironment.tsx',['WildsNourishmentEnvironment'],{
+    ...company,...presence,...faunaMotion,...visuals,...picking,...materials,...interaction,appendWildsFaunaBody,
+    createWildsResidentSelector,EMPTY_FAUNA_BODIES:[],useContext:()=>null,WildsEmbodiedAudioContext:{},
+    createWildsKaiRuntimeClock:()=>({read:()=>0}),performance:{now:()=>now},
+    projectWildsWildAnimalPosition:(a:typeof animals[number])=>{
+      calls++; return {...motion,pose,position:a.position,heading:a.animalId==='one'?0:Math.PI,moving:true};
+    },
+    recordWildsPassage,wildsFieldForScene:()=>field,
+    drawWildsFauna:(_species:string,_gait:number,_moving:boolean,_grazing:boolean,_draw:unknown,p:faunaMotion.WildsFaunaLifePose)=>observed.push(p.forage),
+    createWildsNourishmentTexture:()=>new THREE.Texture(),CAPACITY:1536,SHAPES:shapes,ANIMAL_SHAPES:shapes.slice(0,3),
+    DETAIL:{medium:{plants:32,animals:10,livestock:4,segments:10,rings:6}},
+    batches:()=>Object.fromEntries(shapes.map(s=>[s,{mesh:null,count:0,picks:[],tones:[],colorsChanged:false}]))
+  });
+  const senses=presence.createWildsPresenceMotion();
+  const props={animals,origin:{x:8,y:0,z:0},presenceMotion:senses,kaiUPulse:0};
+  mounted.render(props);mounted.flushEffects();
+  const sample=(t:number)=>{
+    now=t;calls=0;observed.length=0;
+    settleWildsPassages(field,t,true);
+    mounted.frame({scene});
+    assert.equal(calls,2);
+  };
+  sample(0);sample(240);
+  assert.ok(observed[0]!<1 && observed[1]===1);
+  assert.ok(field.passages[0]!.power>0);
+  sample(480);sample(720);
+  assert.ok(observed[1]!<1);
+  assert.equal(senses.attention.animalId,"");
+  mounted.render({...props,reducedMotion:true});mounted.flushEffects();sample(800);
+  assert.deepEqual(observed,[1,1]);
   mounted.unmount();
 });

@@ -80,6 +80,22 @@ export function prepareWildsSiteRuntime(physical: WildsDiscoveryPhysicalNeighbor
   indexes.set(runtime, buildIndex(physical)); cache.set(physical, runtime); runtimeBuilds += 1; return runtime;
 }
 function indexFor(runtime: WildsSiteRuntimeProjection) { const index = indexes.get(runtime); if (!index) throw new Error("wilds_site_runtime_not_prepared"); return index; }
+/** Reuse the admitted spatial index when a moving actor enters a new neighborhood. */
+export function nearbyWildsSiteSolids(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number, range: number) {
+  const index = indexFor(runtime).solids.get(spaceId);
+  const result = new Set<WildsDiscoveryPhysicalNeighborhood["solids"][number]>();
+  if (index) for (let i = Math.floor((x-range)/CELL); i <= Math.floor((x+range)/CELL); i++) {
+    const column = index.get(i);
+    if (!column) continue;
+    for (let j = Math.floor((z-range)/CELL); j <= Math.floor((z+range)/CELL); j++) {
+      for (const solid of column.get(j) ?? EMPTY) {
+        if (solid.kind !== "mountain-envelope" && Math.abs(solid.center.x-x) <= range+solid.halfExtents.x
+          && Math.abs(solid.center.z-z) <= range+solid.halfExtents.z) result.add(solid);
+      }
+    }
+  }
+  return [...result];
+}
 function surfaceAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number) {
   let support: WildsSiteSurface | undefined;
   let nearest: WildsSiteSurface | undefined, distance = Number.POSITIVE_INFINITY;

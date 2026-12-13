@@ -1,4 +1,6 @@
 import QRCode from "qrcode";
+import { emptyAdventureCondition } from "./adventure/card-condition";
+import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities } from "./creature-capability-identity";
 import {creatureForm} from "./creature-catalog";
 import {cardOrigin, oddsLabel} from "./wilds-rarity";
 import {cardStock,wildsCardFoil} from "./wilds-card-foil";
@@ -84,12 +86,14 @@ export function renderWildsCardSvg(asset: PortableCardAsset, options: { origin?:
     statRow("SPEED", stats.speed, 378, palette.accent),
     statRow("BOND", progress?.bond ?? stats.bond, 504, palette.primary)
   ].join("");
-  const abilityOne = form.abilities[0];
-  const abilityTwo = form.abilities[1];
+  // Export only the carried progression. Temporary session fatigue stays in gameplay.
+  const [abilityOne, abilityTwo] = projectCreatureRuntimeCapabilities(
+    projectCreatureCapabilityIdentity(asset), emptyAdventureCondition(asset.id)
+  ).abilities;
   const story = projectLivingCardStory(asset).excerpt;
   const cardPath = standaloneCardUrl(asset.id, options.origin ?? WILDZ_PRODUCT.origin);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="750" height="1050" viewBox="0 0 750 1050" role="img" aria-labelledby="title description">
-  <title id="title">${xml(asset.manifest.name)} Wilds card</title><desc id="description">Level ${level}, Stage ${asset.manifest.stage} ${xml(asset.manifest.rarity)} portable Receiz card. ${xml(story)}</desc>
+  <title id="title">${xml(asset.manifest.name)} Wilds card</title><desc id="description">Level ${level}, Stage ${asset.manifest.stage} ${xml(asset.manifest.rarity)} portable Receiz card. One of one. ${xml(story)}</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${stock.paper}"/><stop offset=".55" stop-color="#06131b"/><stop offset="1" stop-color="${stock.paper}"/></linearGradient>
     <linearGradient id="alloy" x1="0" y1="0" x2=".9" y2="1">
@@ -106,7 +110,11 @@ export function renderWildsCardSvg(asset: PortableCardAsset, options: { origin?:
   <text x="58" y="103" fill="url(#silk)" font-family="system-ui,sans-serif" font-size="${Math.max(20,Math.min(54,Math.floor(540/(Math.max(1,asset.manifest.name.length)*.6))))}" font-weight="900">${xml(asset.manifest.name)}</text>
   <text x="692" y="75" text-anchor="end" fill="#ffe7a8" font-family="system-ui,sans-serif" font-size="18" font-weight="800">STAGE ${asset.manifest.stage}</text>
   <text x="692" y="102" text-anchor="end" fill="#ffe7a8" font-family="system-ui,sans-serif" font-size="18" font-weight="800">LV. ${level}</text>
-  <text x="692" y="124" text-anchor="end" fill="#b9d1da" font-family="system-ui,sans-serif" font-size="14" font-weight="700">${xml(asset.manifest.cardNumber)}</text>
+  <g aria-label="One of one" data-edition="1/1">
+    <rect x="642" y="110" width="50" height="20" rx="6" fill="#171b1e" stroke="#e6d3a4" stroke-opacity=".72"/>
+    <text x="667" y="125" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" font-weight="800" letter-spacing="1" fill="#ffe6ae">1/1</text>
+  </g>
+  <text x="633" y="124" text-anchor="end" fill="#b9d1da" font-family="system-ui,sans-serif" font-size="14" font-weight="700">${xml(asset.manifest.cardNumber)}</text>
   <g clip-path="url(#art)"><g transform="translate(55 164)">${heartboundArt}</g></g>
   <rect x="55" y="164" width="640" height="405" rx="35" fill="none" stroke="url(#alloy)" stroke-width="5"/>
   <path d="M49 236V188Q49 158 82 158H130 M620 158H668Q701 158 701 188V236 M49 497V544Q49 575 82 575H130 M620 575H668Q701 575 701 544V497" fill="none" stroke="#fff0bd" stroke-width="2"/>
@@ -118,8 +126,8 @@ export function renderWildsCardSvg(asset: PortableCardAsset, options: { origin?:
   <g transform="translate(65 630)">${statRows}</g>
   <g data-card-lower="saved-story-split" transform="translate(65 727)">
     <g data-card-powers="left-half" data-column-width="300">
-      <g><rect width="300" height="88" rx="22" fill="#0a202b" stroke="${xml(palette.primary)}" stroke-opacity=".52"/><text x="18" y="28" fill="#fff" font-family="system-ui,sans-serif" font-size="18" font-weight="850">${xml(abilityOne.name)}</text><text x="280" y="28" text-anchor="end" fill="${xml(palette.accent)}" font-family="system-ui,sans-serif" font-size="18" font-weight="900">${abilityOne.power}</text><text x="18" y="53" fill="#a9c2cb" font-family="system-ui,sans-serif" font-size="12">${svgTextTspans(abilityOne.text, { x: 18, lineHeight: 16, maxChars: 38, maxLines: 2 })}</text></g>
-      <g transform="translate(0 102)"><rect width="300" height="88" rx="22" fill="#0a202b" stroke="${xml(palette.accent)}" stroke-opacity=".52"/><text x="18" y="28" fill="#fff" font-family="system-ui,sans-serif" font-size="18" font-weight="850">${xml(abilityTwo.name)}</text><text x="280" y="28" text-anchor="end" fill="${xml(palette.primary)}" font-family="system-ui,sans-serif" font-size="18" font-weight="900">${abilityTwo.power}</text><text x="18" y="53" fill="#a9c2cb" font-family="system-ui,sans-serif" font-size="12">${svgTextTspans(abilityTwo.text, { x: 18, lineHeight: 16, maxChars: 38, maxLines: 2 })}</text></g>
+      <g><rect width="300" height="88" rx="22" fill="#0a202b" stroke="${xml(palette.primary)}" stroke-opacity=".52"/><text x="18" y="28" fill="#fff" font-family="system-ui,sans-serif" font-size="18" font-weight="850">${xml(abilityOne.descriptor.name)}</text><text x="280" y="28" text-anchor="end" fill="${xml(palette.accent)}" font-family="system-ui,sans-serif" font-size="18" font-weight="900">${abilityOne.currentPower}</text><text x="18" y="53" fill="#a9c2cb" font-family="system-ui,sans-serif" font-size="12">${svgTextTspans(abilityOne.descriptor.action, { x: 18, lineHeight: 16, maxChars: 38, maxLines: 2 })}</text></g>
+      <g transform="translate(0 102)"><rect width="300" height="88" rx="22" fill="#0a202b" stroke="${xml(palette.accent)}" stroke-opacity=".52"/><text x="18" y="28" fill="#fff" font-family="system-ui,sans-serif" font-size="18" font-weight="850">${xml(abilityTwo.descriptor.name)}</text><text x="280" y="28" text-anchor="end" fill="${xml(palette.primary)}" font-family="system-ui,sans-serif" font-size="18" font-weight="900">${abilityTwo.currentPower}</text><text x="18" y="53" fill="#a9c2cb" font-family="system-ui,sans-serif" font-size="12">${svgTextTspans(abilityTwo.descriptor.action, { x: 18, lineHeight: 16, maxChars: 38, maxLines: 2 })}</text></g>
     </g>
     <g data-card-story="right-half" data-column-width="300" transform="translate(320 0)"><rect width="300" height="190" rx="22" fill="#0a202b" stroke="${xml(palette.accent)}" stroke-opacity=".52"/><circle cx="266" cy="28" r="16" fill="${xml(palette.primary)}" opacity=".16"/><path d="M256 28h20M266 18v20" stroke="${xml(palette.accent)}" stroke-width="2" stroke-linecap="round" opacity=".72"/><text x="20" y="31" fill="${xml(palette.accent)}" font-family="system-ui,sans-serif" font-size="13" font-weight="900" letter-spacing="1.6">LIVING STORY</text><text x="20" y="60" fill="#c7dbe2" font-family="system-ui,sans-serif" font-size="13">${svgTextTspans(story, { x: 20, lineHeight: 19, maxChars: 34, maxLines: 6 })}</text></g>
   </g>

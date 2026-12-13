@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
-import { wildsAmbientResponse, wildsSplashResponse, type WildsEnvironmentResponse } from "./wilds-environment-response";
+import { wildsPassingBirdResponse, wildsAmbientResponse, wildsSplashResponse, type WildsEnvironmentResponse } from "./wilds-environment-response";
 import type { PlayState } from "./game-state";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
 import {
@@ -92,6 +92,12 @@ function writeAmbientInstances(
       ? wildsAmbientResponse(field, !flight, worldX - playerX, rawWorldY, worldZ - playerZ) : 0;
     let startle = passing;
     let origin;
+    if (flight && field) {
+      for (const passage of field.passages) {
+        const lift = wildsPassingBirdResponse(passage, worldX, rawWorldY, worldZ);
+        if (lift > startle) { startle=lift; origin=passage; }
+      }
+    }
     if (!flight && field?.nowMs && field.newestRing.impulse) {
       const recent = wildsSplashResponse(field, worldX, rawWorldY, worldZ, WILDS_WATERLINE_ELEVATION);
       const prior = field.olderRing.impulse

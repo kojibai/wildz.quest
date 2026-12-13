@@ -5,6 +5,17 @@ import { wildsSiteRuntimeGroundY, writeWildsSiteRuntimeMovement, type WildsSiteR
 import type { WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 import type { WildsCrewSegmentSampler } from "./wilds-crew-navigation";
 
+// Swept expanded box test; conservative capsule bounds cannot miss a thin wall.
+export function sweptBodyBox(radius: number, sx: number, sz: number, tx: number, tz: number, x: number, z: number, hx: number, hz: number) {
+    const dx = tx - sx, dz = tz - sz;
+    let low = 0, high = 1;
+    if (Math.abs(dx) < 1e-12) { if (Math.abs(sx - x) > hx + radius) return false; }
+    else { const a = (x - hx - radius - sx) / dx, b = (x + hx + radius - sx) / dx; low = Math.max(low, Math.min(a, b)); high = Math.min(high, Math.max(a, b)); }
+    if (Math.abs(dz) < 1e-12) { if (Math.abs(sz - z) > hz + radius) return false; }
+    else { const a = (z - hz - radius - sz) / dz, b = (z + hz + radius - sz) / dz; low = Math.max(low, Math.min(a, b)); high = Math.min(high, Math.max(a, b)); }
+    return low <= high;
+  }
+
 /** Formation followers share the player's admitted path. Prepare their
  * separate collision bins only if a real segment (e.g. relocation) needs
  * them. Each replacement sampler owns a fresh physical snapshot. */
@@ -70,16 +81,6 @@ export function createWildsCrewPhysicalSampler(input: {
     }
   }
   const site = { x: 0, z: 0, floorY: 0, ceilingY: Infinity, surfaceId: null as string | null, flooded: false, blocked: false, blockedByClimb: false };
-  // Swept expanded box test; conservative capsule bounds cannot miss a thin wall.
-  function box(sx: number, sz: number, tx: number, tz: number, x: number, z: number, hx: number, hz: number) {
-    const dx = tx - sx, dz = tz - sz;
-    let low = 0, high = 1;
-    if (Math.abs(dx) < 1e-12) { if (Math.abs(sx - x) > hx + radius) return false; }
-    else { const a = (x - hx - radius - sx) / dx, b = (x + hx + radius - sx) / dx; low = Math.max(low, Math.min(a, b)); high = Math.min(high, Math.max(a, b)); }
-    if (Math.abs(dz) < 1e-12) { if (Math.abs(sz - z) > hz + radius) return false; }
-    else { const a = (z - hz - radius - sz) / dz, b = (z + hz + radius - sz) / dz; low = Math.max(low, Math.min(a, b)); high = Math.min(high, Math.max(a, b)); }
-    return low <= high;
-  }
   return (from, to, mode, out) => {
     out.allowed = false; out.y = NaN;
     const distance = Math.hypot(to.x - from.x, to.z - from.z);
@@ -104,7 +105,7 @@ export function createWildsCrewPhysicalSampler(input: {
       if (bucket) for (const block of bucket) {
         if (block.hi <= bottom + .02 || block.lo >= top) continue;
         if (!block.cylinder) {
-          if (box(x, z, tx, tz, block.x, block.z, block.hx, block.hz)) return;
+          if (sweptBodyBox(radius, x, z, tx, tz, block.x, block.z, block.hx, block.hz)) return;
         } else {
           const dx = tx - x, dz = tz - z, denominator = dx * dx + dz * dz;
           const t = denominator ? Math.max(0, Math.min(1, ((block.x - x) * dx + (block.z - z) * dz) / denominator)) : 0;

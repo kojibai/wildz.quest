@@ -181,8 +181,12 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ studio, profi
     }
   };
 
+  const returning=studio?.returning;
   const [styling, setStyling] = useState(false);
-  useEffect(() => { if (!active) setStyling(false); }, [active]);
+  useEffect(() => {
+    if (!active) setStyling(false);
+    else if (returning && editable) { setStyling(true); returning(); }
+  }, [active,returning,editable]);
   return <div className="wildz-profile-sheet" hidden={!active} aria-hidden={!active ? true : undefined} inert={!active ? true : undefined}>
     <header className="wildz-profile-head"><div className="wildz-profile-avatar">{draftAvatar ? <Image alt="" height={58} src={draftAvatar} unoptimized priority width={58} /> : profile.displayName.slice(0, 2).toUpperCase()}</div><div>
       <span>Explorer profile</span><h2>{profile.displayName}</h2><p className="wildz-profile-handle">{profile.username}{editable ? <span className="wildz-profile-sync" data-state={publishing ? "syncing" : publicationStatus} role="status" aria-live="polite" aria-label={publicationMessage} title={publicationMessage}>
@@ -192,7 +196,7 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ studio, profi
 
     {editable && studio && <>
       <button className="wildz-studio-trigger" type="button" aria-haspopup="dialog" onClick={() => setStyling(true)}><Shirt size={18}/> Style explorer</button>
-      {active && styling && <Studio key={studio.scope} {...studio} onClose={() => setStyling(false)} />}
+      {active && styling && <Studio key={studio.scope} {...studio} avatar={profile.avatarImageUrl} onClose={() => setStyling(false)} />}
     </>}
     {body ? <WildsBodyReadout body={body} /> : null}
     {editable && publicationDetailsOpen && publicationStatus !== "published" ? <section className="wildz-profile-publication" aria-label="Profile publication">
