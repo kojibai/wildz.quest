@@ -711,7 +711,10 @@ export function beginCreatureVoiceStream(
 
   const queueAvailableNeuralPhrases = (final: boolean) => {
     while (!settled && !signal.aborted && inFlight < 2) {
-      const end = nextNeuralPhraseEnd(accumulatedText, neuralTextCursor, final);
+      // A verified pack can contain a complete line with several clauses.
+      // Consume it once, without asking the worker to generate its fragments.
+      const end = replay?.cached && replay.text === accumulatedText
+        ? accumulatedText.length : nextNeuralPhraseEnd(accumulatedText, neuralTextCursor, final);
       if (end <= neuralTextCursor) break;
       const phrase = accumulatedText.slice(neuralTextCursor, end).trim();
       neuralTextCursor = end;

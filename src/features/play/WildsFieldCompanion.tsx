@@ -122,7 +122,11 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     }
     if (!active || !field || !asset || !condition || !speaker || document.hidden) return;
     const now = performance.now();
-    if (now < next.current && (!line || now < motion.end)) return;
+    // A tap can unlock audio between observations. Start the visible line
+    // on that frame without increasing the frequency of scene decisions.
+    if (now < next.current && (!line || now < motion.end)) {
+      if (!line || voice.current || volume <= 0 || !field.voiceContext()) return;
+    }
     next.current = now + 300;
     const group = actor.current;
     const close = group?.visible && group.position.lengthSq() < 81;

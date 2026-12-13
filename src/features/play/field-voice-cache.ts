@@ -1,21 +1,8 @@
 import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import type { RenderedVoice } from "./local-neural-voice";
-
-// Only public, fixed dialogue from this list may leave the open session.
-// Never cache interpolated names, chat, route suggestions or memories.
-export const fieldLines = {
-  light: ["It’s dark. Want a little light?", "I can light the way. Shall I?"],
-  join: ["I'll stay close. Shall we explore?", "I'm ready! You pick the trail."],
-  return: ["I'm glad you're back.", "There you are! I missed you."],
-  stride: ["Listen. Our steps are in time.", "I know your pace by heart now."],
-  curious: ["We've come a long way. What's around the next bend?", "Can I take the lead for a little bit?"],
-  rest: ["I'm a little sore. Can we rest?", "My legs feel heavy. Let's take a breath."],
-  signal: ["Movement. Can we watch from here this time?", "Something stirred in the water.",
-    "Look up. I caught a little movement!", "Shh. Something's moving over there."],
-  weather: ["The wind's picking up. Stay close.", "Listen to the rain. All those tiny taps.",
-    "Snow! Catch one before it melts.", "Hear the rain on the roof?"],
-  travel: ["We're up! Look how small everything is.", "Into the water! I'll stay beside you."]
-} as const;
+import { fieldLines } from "./field-voice-lines";
+import { packedFieldAudio } from "./field-voice-pack";
+export { fieldLines } from "./field-voice-lines";
 
 const fixed = new Set<string>(Object.values(fieldLines).flat());
 const store = "wildz-field-audio-v1";
@@ -97,8 +84,12 @@ export type FieldVoiceAudio = {
 
 export function createFieldVoiceLookup() {
   function lookup(assetId:string, profile:Profile, temperament:string|undefined, text:string, complete:boolean) {
+    if (!fixed.has(text)) return;
     const cache = complete ? fieldVoiceCache(assetId,profile,temperament,text) : undefined;
-    return cache?.read().then(cached=>({text,cache,cached}));
+    return Promise.resolve(cache?.read()).then(async prior=>{
+      const cached = prior ?? await packedFieldAudio(profile,temperament,text);
+      return {text,cache,cached};
+    });
   }
   let pending: {
     assetId:string; signature:string; temperament?:string; text:string;

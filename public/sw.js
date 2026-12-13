@@ -11,6 +11,32 @@ const AUDIO_CACHE = "wildz-audio-dcf17ad4caf7";
 const LOCAL_VOICE_CACHE = "wildz-local-proof-voice-kokoro82m-q8-v1";
 const LOCAL_VOICE_READY_URL = "/__wildz/local-proof-voice-ready";
 let localVoicePreparationPromise = null;
+const FIELD_VOICE_URLS = [
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/038605d0ea92d5da3434.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/086f079df5aeb8ba51b3.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/6a5000241d867d73e61d.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/9a2288ebded1151ba2cc.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/688c1ed6cf33fadc032b.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/45ef200353e635429cce.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/4cb10c6cb4270e0884c3.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/b6887d7ac1a4c4c23259.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/d9821b4d69b085c84881.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/d25735fe9a5b1ee3274a.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/05258fbe4e2339d5e045.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/ee731d5832c732a77f1e.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/743f7054574e2c564c10.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/ba9f8610d0b7c2c7f50e.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/970ae97f8368bfa7f5f0.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/541bced652138ebc6548.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/ec2fafbe895307c396a2.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/3b3d5f253b02a062e0ca.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/8162afad04764269a1c9.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/5c5649981fdb3c609379.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/fdc69364eb6d080deed1.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/4c5a8ab1f7eda7d75bef.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/62a7de02b98c0386bfbb.bin",
+  "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/9fb753930777eebc1bc9.bin"
+];
 const LOCAL_VOICE_URLS = [
   "/models/onnx-community/Kokoro-82M-v1.0-ONNX/config.json",
   "/models/onnx-community/Kokoro-82M-v1.0-ONNX/tokenizer.json",
@@ -332,7 +358,7 @@ async function localVoiceCacheFirst(request, event) {
   const cache = await caches.open(LOCAL_VOICE_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;
-  if (LOCAL_VOICE_URLS.includes(url.pathname) && !url.search) {
+  if ((LOCAL_VOICE_URLS.includes(url.pathname) || FIELD_VOICE_URLS.includes(url.pathname)) && !url.search) {
     return voiceDownload(cache, request.url, event);
   }
   const response = await fetch(request);
@@ -340,10 +366,9 @@ async function localVoiceCacheFirst(request, event) {
   return response;
 }
 
-async function populateLocalVoicePayload() {
+async function cacheVoiceFiles(paths) {
   const cache = await caches.open(LOCAL_VOICE_CACHE);
-  if (await cache.match(LOCAL_VOICE_READY_URL)) return;
-  for (const pathname of LOCAL_VOICE_URLS) {
+  for (const pathname of paths) {
     const request = new Request(`${self.location.origin}${pathname}`, {
       cache: "reload",
       credentials: "omit"
@@ -351,6 +376,12 @@ async function populateLocalVoicePayload() {
     if (await cache.match(request)) continue;
     await voiceDownload(cache, request.url);
   }
+}
+
+async function populateLocalVoicePayload() {
+  const cache = await caches.open(LOCAL_VOICE_CACHE);
+  if (await cache.match(LOCAL_VOICE_READY_URL)) return;
+  await cacheVoiceFiles(LOCAL_VOICE_URLS);
   await cache.put(LOCAL_VOICE_READY_URL, new Response("ready", {
     headers: { "content-type": "text/plain", "cache-control": "no-store" }
   }));
@@ -408,6 +439,11 @@ self.addEventListener("message", (event) => {
   }
   if (event.data?.type === WILDZ_PREPARE_LOCAL_VOICE_MESSAGE) {
     event.waitUntil(prepareLocalVoicePayload());
+  }
+  if (event.data?.type === "WILDZ_PREPARE_FIELD_VOICE" || event.data?.type === WILDZ_PREPARE_LOCAL_VOICE_MESSAGE) {
+    // Existing installations can already have the large model's ready marker.
+    // These smaller files have independent, content-addressed cache entries.
+    event.waitUntil(cacheVoiceFiles(FIELD_VOICE_URLS).catch(() => undefined));
   }
 });
 

@@ -123,6 +123,12 @@ export function PwaController() {
           // participates in capture, identity, movement, or response timing.
           voiceWorker.postMessage({ type: WILDZ_PREPARE_LOCAL_VOICE_MESSAGE });
           void navigator.storage?.persist?.().catch(() => false);
+        } else {
+          // First install has no controller yet. Warm the small public line
+          // packs after activation, outside the shell and gameplay paths.
+          void navigator.serviceWorker.ready.then(({active}) => {
+            if (!cancelled) active?.postMessage({type:"WILDZ_PREPARE_FIELD_VOICE"});
+          }).catch(() => undefined);
         }
       }).catch(() => {
         // Wildz remains browser-usable when installability is unavailable.
