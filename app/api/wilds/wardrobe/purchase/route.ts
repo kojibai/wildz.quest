@@ -11,7 +11,7 @@ import {marketFundingShortfallV128,walletFundingAllocation} from "@/lib/receiz/w
 import {deriveWildzMarketConnectQuoteV128} from "@/lib/receiz/wildz-market-quote-v128";
 import {exactStagedProjection} from "@/lib/receiz/wilds-wallet-route-handlers";
 import {assertStudioTransfer,readStudioSettlement,renewStudioReview,createWildsWalletConnectTransferRuntime} from "@/lib/receiz/wilds-wallet-connect-runtime";
-import {issuePurchasedBeans,issuePurchasedDesign,holdStudioEditions} from "@/lib/receiz/wildz-studio-sale";
+import {issuePurchasedBeans,issuePurchasedDesign,holdStudioEditions,streamStudioOutfit} from "@/lib/receiz/wildz-studio-sale";
 import {pushRedis} from "@/lib/receiz/wilds-message-push";
 import {primaryDesigns,studioDigest,studioOrder} from "@/features/wardrobe/primary";
 import {tailor} from "@/features/wardrobe/styles";
@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
   try {
     if(request.headers.get("origin")!==canonicalWildzAppOrigin(request.nextUrl.origin) ||
     request.headers.get("content-type")?.split(";")[0]!=="application/json") return json({error:"Invalid request."},403);
-    const {action,cart,quote,attempt,owner,keyId,noWriteWitness}=JSON.parse(await readBoundedRequestText(request,24576));
+    const {action,cart,quote,attempt,owner,keyId,noWriteWitness,artifactDigest}=JSON.parse(await readBoundedRequestText(request,24576));
     let authority;
     try {
       const proof=readWildzProofSessionCookie(request);
@@ -82,7 +82,11 @@ export async function POST(request: NextRequest) {
       }));
       assertStudioTransfer(staged.attempt,{ownerReceizId:session.userId,keyId,profileHandle:owner,
         amountPhiMicro:order.leg.amountPhiMicro,operationNonce:order.operationNonce,cents:terms.total,currentKai:receizKaiNow().pulse});
-      return json({quote,topupUsdCents,staged,allocation});
+      // Reuse this admitted session for the unsigned challenge only.
+      // Consent is still signed on device after the buyer approves.
+      const challenge=typeof artifactDigest==="string" && /^[a-f0-9]{64}$/.test(artifactDigest)
+        ? await rail.consentChallenge?.(authority,{attempt:staged.attempt,artifactDigest}) : undefined;
+      return json({quote,topupUsdCents,staged,allocation,prepared:challenge?{artifactDigest,attempt:staged.attempt,challenge}:undefined});
     }
     if (!["lock","deliver","release"].includes(action) || typeof attempt!=="string")return json({error:"Unknown purchase."},400);
     message=action==="lock" ? "The wallet review changed. Review this look again before paying." :
@@ -133,8 +137,7 @@ export async function POST(request: NextRequest) {
     const buyer=createWildzReceizBearerClient(session);
     if(cart.beans)return json({beans:await issuePurchasedBeans(cart,keyId,quote,settlement,buyer)});
     if(cart.photo)return json({pass:await issuePurchasedDesign(null,keyId,settlement,buyer)});
-    const originals=await Promise.all(order.items.map(piece=>issuePurchasedDesign(piece,keyId,settlement,buyer)));
-    return json({originals});
+    return streamStudioOutfit(paid.transferId,order.items,piece=>issuePurchasedDesign(piece,keyId,settlement,buyer));
   } catch(error) {
     return json({error:error instanceof Error && error.message==="edition_locked"?
       "An edition is already reserved. Resume the original order.":message},409);

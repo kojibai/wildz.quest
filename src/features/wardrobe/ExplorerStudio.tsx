@@ -265,7 +265,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       const file = event.target.files?.[0]; event.target.value = "";
       if (file) void restore(file);
     }}/>
-    {!house && !photo && review && total>0 && ownerHandle!==tailor ? <StudioPurchase resuming={resuming}
+    {!house && !photo && review && total>0 && ownerHandle!==tailor ? <StudioPurchase key={JSON.stringify([scope,ownerHandle,selectedIds(look)])} prepareOnOpen resuming={resuming}
       onRate={setReviewRate} cart={{character,ids:items.map(item=>item.id),photo:false,cents:total}} owner={ownerHandle}
       scope={scope} keyId={props.keyId} selection={selectedIds(look)} busy={busy} onBusy={setBusy}
       onComplete={saved=>{if(saved){onEquip({...saved,portrait:props.equipped?.portrait});onClose();}}} save={reviewOrSave}/>

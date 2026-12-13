@@ -11,7 +11,7 @@ const MESSAGE = "44444444-4444-4444-8444-444444444444";
 const TRANSFER = "55555555-5555-4555-8555-555555555555";
 const SECRET = "connect-runtime-synthetic-fixture-secret-32-bytes";
 
-async function fixture(options: { wrongKey?: boolean; recipient?: string; amountPhiMicro?: string; amountUsdCents?: string } = {}) {
+async function fixture(options: { studio?: true; wrongKey?: boolean; recipient?: string; amountPhiMicro?: string; amountUsdCents?: string } = {}) {
   const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "fixture", username: "alice", displayName: "Fixture" }, passphrase: "fixture-only" });
   const artifact = serializeReceizIdentityArtifact(keyFile);
   const authority = { accessToken: "fixture-read", ownerReceizId: OWNER, actorId: "alice", profileHandle: "alice.receiz.id" };
@@ -46,6 +46,7 @@ async function fixture(options: { wrongKey?: boolean; recipient?: string; amount
       assert.equal(new Headers(init?.headers).get("cookie"), "receiz_session=fixture-upstream-cookie");
       return Response.json({ ok: true, conversation: { id: CONVERSATION }, messages: [...committed.values()], hasMore: endlessPages, nextCursor: endlessPages?new Date(Date.now()-(++pageIndex)*86_400_000).toISOString():null });
     }
+    if (path === "/api/connect/wallet/me" && options.studio) return Response.json({ok:true,wallet:{userId:OWNER,balancePhiMicro:"1356090",balanceUsd:"109.50",quote:{usdPerPhiMicrocents:"8071057834"}}});
     if (path === "/api/connect/wallet/me") return Response.json({ ok: true, wallet: { userId: OWNER, balancePhiMicro: "9007199254740993000000", balanceUsd:"90071992547409930000.00", quote: { usdPerPhiMicrocents: "1000000000000" } } });
     if (path === "/api/sdk/v1/identity/proof-authority/exchange") {
       const challenge = body.challenge;
@@ -67,7 +68,7 @@ async function fixture(options: { wrongKey?: boolean; recipient?: string; amount
         const amountPhiMicro = BigInt(body.amountPhi.replace(".", "")).toString();
         const walletTransfer = { kind: "chat_transfer", transferId: TRANSFER, senderUserId: OWNER, recipientUserId: PEER, amountPhiMicro, note: body.note };
         committed.set(body.clientNonce, { id: MESSAGE, conversationId: CONVERSATION, senderUserId: OWNER, walletTransfer, sealedOriginal: { primitive: "receiz.chat.message.original.v1", version: 1, messageId: MESSAGE, conversationId: CONVERSATION, senderUserId: OWNER, walletTransfer: { ...walletTransfer, transferId: null }, receiptDigest: "b".repeat(64), payloadDigest: "c".repeat(64), originDigest: "d".repeat(64) } });
-        const values = { ...walletTransfer, transferId: null, amountUsdCents: options.amountUsdCents ?? amountPhiMicro, usdPerPhiMicrocents: options.amountUsdCents === "0" ? "100000000" : "1000000000000" };
+        const values = { ...walletTransfer, transferId: null, amountUsdCents: options.amountUsdCents ?? amountPhiMicro, usdPerPhiMicrocents: options.studio ? "8071057834" : options.amountUsdCents === "0" ? "100000000" : "1000000000000" };
         const receipt = { digest: "b".repeat(64), payloadDigest: "c".repeat(64), originDigest: "d".repeat(64) };
         originals.set(body.clientNonce, { ok: true, found: true,
           transfer: { id: TRANSFER, messageId: MESSAGE, conversationId: CONVERSATION, senderUserId: OWNER, recipientUserId: PEER, clientNonce: body.clientNonce, amountPhiMicro, amountUsdCents: values.amountUsdCents, usdPerPhiMicrocents: values.usdPerPhiMicrocents },
@@ -86,7 +87,7 @@ async function fixture(options: { wrongKey?: boolean; recipient?: string; amount
     return { client, walletSummary: () => client.connect.wallet(), connectTransfer: (body: any, idempotencyKey?: string) => client.connect.transfer(body, { idempotencyKey }), connectTransferByClientNonce: (nonce: string) => client.request(`/api/connect/transfers?clientNonce=${encodeURIComponent(nonce)}`, { method: "GET" }), exchangeProofAuthorityV123: (body: any) => client.identity.exchangeProofAuthority(body) };
   };
   const connectRuntimeModule = await import(modulePath);
-  const create = (admittedSession: unknown = session) => connectRuntimeModule.createWildsWalletConnectTransferRuntime({ session: admittedSession, createAdapter, fetchImpl, secret: SECRET, applicationId: WILDZ_RECEIZ_APPLICATION_ID, currentKai: () => now });
+  const create = (admittedSession: unknown = session) => connectRuntimeModule.createWildsWalletConnectTransferRuntime({ session: admittedSession, studioCheckout:options.studio, createAdapter, fetchImpl, secret: SECRET, applicationId: WILDZ_RECEIZ_APPLICATION_ID, currentKai: () => now });
   const consent = async (attempt: string, scopes = receizOidcScopesForRails("wallet")) => {
     // Use the SDK's exact artifact digest, never the fixture's display account.
     const { sha256ReceizBytes } = await import("@receiz/sdk");
@@ -253,6 +254,30 @@ test("a known rejection witness never overrides an actual later canonical commit
 test("truncated canonical history remains unknown and cannot qualify rejected-payment closure",async()=>{
  const f=await fixture(),staged=await f.create().preview(f.authority,f.command);f.insufficient();const rejected=await f.create().execute(f.authority,{attempt:staged.attempt,consent:await f.consent(staged.attempt)});f.setKai(staged.expiresAtKai);f.endlessPages();
  await assert.rejects(f.create().noWrite(f.authority,{attempt:staged.attempt,senderHandle:"alice.receiz.id",recipientHandle:"bob.receiz.id",amountPhiMicro:f.command.amountPhiMicro,operationNonce:f.command.operationNonce,noWriteWitness:rejected.noWriteWitness}),/receipt_unavailable/);assert.equal(f.debitCount(),0);
+});
+
+test("a five-piece $10.95 Studio transfer recovers at its original Φ0.135609 after the review expired",async()=>{
+  const prior={RECEIZ_CLIENT_ID:process.env.RECEIZ_CLIENT_ID,RECEIZ_OAUTH_STATE_SECRET:process.env.RECEIZ_OAUTH_STATE_SECRET};
+  try{
+    process.env.RECEIZ_CLIENT_ID=WILDZ_RECEIZ_APPLICATION_ID;
+    process.env.RECEIZ_OAUTH_STATE_SECRET=SECRET;
+    const {assertStudioTransfer,readStudioSettlement}=await import(modulePath);
+    const f=await fixture({studio:true,recipient:"wildz",amountPhiMicro:"135609",amountUsdCents:"1095"});
+    const staged=await f.create().preview(f.authority,{...f.command,recipientUsername:"wildz"});
+    f.loseReply();
+    await f.create().execute(f.authority,{attempt:staged.attempt,consent:await f.consent(staged.attempt)});
+    f.hideChat();
+    f.setKai(staged.expiresAtKai+1000);
+    const attempt=assertStudioTransfer(staged.attempt,{ownerReceizId:OWNER,keyId:f.session.keyId,
+      profileHandle:f.session.profileHandle,operationNonce:f.command.operationNonce,amountPhiMicro:"135609",cents:1095});
+    const start=f.calls.length;
+    const result=await readStudioSettlement(f.createAdapter("fixture-read"),attempt);
+    assert.deepEqual(result,{transferId:TRANSFER,receiptDigest:"b".repeat(64),amountPhiMicro:"135609"});
+    assert.deepEqual(f.calls.slice(start).map(call=>[call.method,call.path]),[["GET","/api/connect/transfers"]]);
+    assert.equal(f.debitCount(),1);
+  }finally{
+    for(const [key,value] of Object.entries(prior)) if(value===undefined)delete process.env[key];else process.env[key]=value;
+  }
 });
 
 test("Studio recovers only the buyer’s exact settled Connect payment to @wildz after a lost reply", async () => {

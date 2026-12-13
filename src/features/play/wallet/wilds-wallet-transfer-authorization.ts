@@ -3,6 +3,7 @@
 import {
   createReceizProofAuthorityChallenge,
   canonicalizeReceizV122,
+  receizKaiNow,
   proofAuthorityChallengeBasisV123,
   receizBase64UrlEncode,
   receizOidcScopesForRails,
@@ -54,10 +55,13 @@ const DEFAULT_DEPENDENCIES: TransferAuthorizationDependencies = {
   }
 };
 
+export type PreparedWalletChallenge = Readonly<{attempt:string;artifactDigest:string;challenge:{unsigned?:{expiresAtKai?:number}}}>;
+
 export async function authorizeWildsWalletTransferWithIdentity(
   keyId: string,
   input: TransferAuthorizationInput,
-  dependencies: TransferAuthorizationDependencies = DEFAULT_DEPENDENCIES
+  dependencies: TransferAuthorizationDependencies = DEFAULT_DEPENDENCIES,
+  prepared?:PreparedWalletChallenge
 ) {
   if (!keyId || !input.attempt || !input.recipientUsername || !/^[1-9][0-9]*$/.test(input.amountPhiMicro)
     || (input.rail !== "settlement" && input.rail !== "reserve")) {
@@ -67,7 +71,9 @@ export async function authorizeWildsWalletTransferWithIdentity(
   if (identity.keyId !== keyId) throw new Error("wilds_wallet_transfer_authorization_identity_mismatch");
   if (input.attempt.startsWith("v3.")) {
     if (input.rail !== "settlement" || !dependencies.requestChallenge) throw new Error("wilds_wallet_transfer_consent_binding_invalid");
-    const value = await dependencies.requestChallenge(input.attempt, identity.artifactDigest) as { applicationId?: unknown; scopes?: unknown; unsigned?: Parameters<typeof proofAuthorityChallengeBasisV123>[0]["challenge"] } | null;
+    const reuse=prepared?.attempt===input.attempt && prepared.artifactDigest===identity.artifactDigest &&
+      (prepared.challenge?.unsigned?.expiresAtKai??0)>receizKaiNow().pulse+1;
+    const value = (reuse ? prepared.challenge : await dependencies.requestChallenge(input.attempt, identity.artifactDigest)) as { applicationId?: unknown; scopes?: unknown; unsigned?: Parameters<typeof proofAuthorityChallengeBasisV123>[0]["challenge"] } | null;
     const expectedScopes = receizOidcScopesForRails("wallet").sort();
     const exactFields = (record: unknown, fields: string[]) => !!record && typeof record === "object" && !Array.isArray(record)
       && Object.keys(record).length === fields.length && fields.every(field => Object.hasOwn(record, field));

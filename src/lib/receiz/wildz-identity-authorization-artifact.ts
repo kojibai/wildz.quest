@@ -7,7 +7,7 @@ import {
 } from "@receiz/sdk";
 
 type AuthorizationArtifact = Readonly<{ artifact: string; artifactDigest: string }>;
-let cached: Readonly<{ basis: string; operation: Promise<AuthorizationArtifact> }> | null = null;
+let cached: Readonly<{ basis: string; keyId:string; operation: Promise<AuthorizationArtifact> }> | null = null;
 
 /** SDK v128 requires a keyfile envelope even when only verifying public signatures. */
 export function createWildzIdentityAuthorizationArtifact(keyFile: ReceizKeyFile): Promise<AuthorizationArtifact> {
@@ -63,7 +63,14 @@ export function createWildzIdentityAuthorizationArtifact(keyFile: ReceizKeyFile)
     const artifact = serializeReceizIdentityArtifact({ ...publicIdentity, crypto, portableState: null, attestation: null });
     return Object.freeze({ artifact, artifactDigest: await sha256ReceizBytes(new TextEncoder().encode(artifact)) });
   })();
-  cached = { basis, operation };
+  cached = { basis, keyId:keyFile.keyId, operation };
   void operation.catch(() => { if (cached?.operation === operation) cached = null; });
   return operation;
+}
+
+// Only the digest of the existing transport. Never load a signer for a preview.
+export async function heldWildzAuthorizationDigest(keyId:string) {
+  const held=cached;
+  if(!held || held.keyId!==keyId)return;
+  return held.operation.then(value=>value.artifactDigest,()=>undefined);
 }

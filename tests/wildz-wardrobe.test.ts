@@ -676,3 +676,74 @@ test("a stalled Studio response returns to the same order without replaying the 
   assert.deepEqual(deadlines,[12000,30000]);
   assert.equal(calls,2);
 });
+
+test("Studio reports settlement before the slowest piece, keeps cart order and rejects a partial or non-JSON delivery",async()=>{
+  const {studioRequest}=await import("../src/features/wardrobe/studio-request");
+  const {streamStudioOutfit}=await import("../src/lib/receiz/wildz-studio-sale");
+  const items=reviewPrimary(alice,Object.values(selectedIds(randomLook(pieces,{},()=>.4))),new Set()).items;
+  const cart={character:alice,ids:items.map(item=>item.id),photo:false,cents:priceLook(Object.fromEntries(items.map(i=>[i.category,i])),[]).total};
+  const id="55555555-5555-4555-8555-555555555555";
+  let release!:()=>void,started=0;
+  const hold=new Promise<void>(resolve=>{release=resolve;});
+  const reported:string[]=[];
+  const deliver=(response:Response)=>studioRequest(aliceHandle,alice.identityRef,cart,"deliver",{attempt:"original"},{
+    fetcher:async()=>response,onPaid:transfer=>reported.push(transfer)
+  });
+  const pending=deliver(streamStudioOutfit(id,items,async item=>{
+    started++;if(item===items[0])await hold;return item.id;
+  }));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(started,5);
+  assert.deepEqual(reported,[id]);
+  release();
+  assert.deepEqual((await pending).originals,cart.ids);
+  await assert.rejects(deliver(streamStudioOutfit(id,items,async item=>{
+    if(item===items[3])throw Error("failed seal");return item.id;
+  })),/Payment verified/);
+  await assert.rejects(deliver(new Response("Gateway timeout",{status:504})),/same order/);
+  assert.deepEqual(reported,[id,id]);
+});
+
+for(const journal of ["lost","unreadable"])test(`a paid Studio order with a ${journal} send journal recovers by its exact attempt without another payment`,async()=>{
+  const {mountFrameComponent}=await import("./support/frame-component-harness");
+  const {primaryDesigns,studioOrder}=await import("../src/features/wardrobe/primary");
+  const {deriveWildzMarketConnectQuoteV128}=await import("../src/lib/receiz/wildz-market-quote-v128");
+  const {studioRequest}=await import("../src/features/wardrobe/studio-request");
+  const {streamStudioOutfit}=await import("../src/lib/receiz/wildz-studio-sale");
+  const {artifacts,encode}=await fixture();
+  const db=createMemoryWildzContinuityDatabase(),closet=wardrobeStore(db,artifacts);
+  const selection=selectedIds(randomLook(pieces,{},()=>.4));
+  const ids=Object.values(selection),cents=reviewPrimary(alice,ids,new Set()).total;
+  const cart={character:alice,ids,photo:false,cents};
+  const wallet={ok:true,wallet:{userId:"alice",balancePhiMicro:"100000",balanceUsd:"1000.00",quote:{usdPerPhiMicrocents:"1000000000000"}}};
+  const quote=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:"alice",ownerHandle:aliceHandle,priceUsdCents:String(cents),currentKai:1});
+  const order=studioOrder(cart,alice.identityRef,aliceHandle,quote);
+  const staged={attempt:"v3.exact.saved.attempt"};
+  const pendingKey=()=>"wildz:studio:order:"+scope;
+  const readStudioOrder=()=>db.read("meta",pendingKey());
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",{cart,selection,quote,staged,purchaseId:order.purchaseId},pendingKey()));
+  const paid={state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:cents,purchaseId:order.purchaseId,
+    transferId:"55555555-5555-4555-8555-555555555555",receiptDigest:"f".repeat(64),amountPhiMicro:quote.amountPhiMicro} as const;
+  const actions:string[]=[];
+  let done=false;
+  const ui=mountFrameComponent("src/features/wardrobe/StudioPurchase.tsx",["StudioPurchase"],{
+    Error,db,pendingKey,readStudioOrder,primaryDesigns,studioOrder,css:{},WildzPrice:"price",
+    createWildsWalletConnectPhiPort:()=>({submissionPhase:()=>{if(journal==="unreadable")throw SyntaxError("Invalid JSON");return "none";},sendPhi:()=>{actions.push("send");throw Error("unexpected payment");}}),
+    studioRequest:(...[owner,key,cart,action,extra,options]:Parameters<typeof studioRequest>)=>studioRequest(owner,key,cart,action,extra,{
+      ...options,fetcher:async(_url,init)=>{
+        const body=JSON.parse(String(init?.body));actions.push(body.action);
+        assert.equal(body.attempt,staged.attempt);
+        return streamStudioOutfit(paid.transferId,order.items,async item=>encode(await styleDocument(item,paid),item.id));
+      }
+    }),
+    retainPurchase:closet.retainPurchase
+  });
+  const render=()=>ui.render({cart,owner:aliceHandle,scope,keyId:alice.identityRef,selection,busy:false,onBusy(){},onComplete(){done=true;},resuming:true,prepareOnOpen:true});
+  render();ui.flushEffects();
+  for(let i=0;i<100&&!done;i++)await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal(done,true,render().props.children[0].props.children);
+  assert.deepEqual(actions,["deliver"]);
+  assert.ok(!await readStudioOrder());
+  assert.deepEqual(selectedIds(await wardrobeStore(db,artifacts).readEquipped(scope,aliceHandle)),selection);
+  ui.unmount();
+});

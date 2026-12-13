@@ -39,3 +39,21 @@ test("v3 Send rejects substituted amount, rail, artifact and scope challenge bef
   await assert.rejects(authorizeWildsWalletTransferWithIdentity(f.keyFile.keyId, { ...f.input, rail: "reserve" }, f.dependencies));
   assert.equal(f.signatures(), 0);
 });
+
+test("Studio uses one fresh unsigned challenge only for the reviewed attempt and identity",async()=>{
+  const f=await fixture();
+  const challenge=await f.dependencies.requestChallenge();
+  const prepared={attempt:f.input.attempt,artifactDigest:f.identity.artifactDigest,challenge};
+  let reads=0;
+  const dependencies={...f.dependencies,requestChallenge:async()=>{reads++;return challenge;}};
+  const sign=(review:typeof prepared)=>authorizeWildsWalletTransferWithIdentity(f.keyFile.keyId,f.input,dependencies,review);
+  assert.equal(f.signatures(),0);
+  const approved=await sign(prepared);
+  assert.equal(approved.challenge.nonce,f.unsigned.nonce);
+  assert.equal(reads,0);
+  for(const stale of [{...prepared,attempt:"v3.other"},{...prepared,artifactDigest:"f".repeat(64)},
+    {...prepared,challenge:{...challenge,unsigned:{...challenge.unsigned,expiresAtKai:0}}}])await sign(stale);
+  assert.equal(reads,3);
+  await assert.rejects(sign({...prepared,challenge:{...challenge,scopes:[]}}));
+  assert.equal(f.signatures(),4);
+});

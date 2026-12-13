@@ -56,3 +56,33 @@ export async function issuePurchasedBeans(cart:StudioCart,keyId:string,quote:Par
   if(delivery.transfer!==settlement.transferId)throw Error("Wrong Trail Bean payment.");
   return original;
 }
+
+// Call only after opening the authenticated sender original. Flush the payment
+// result before sealing. Keep the JSON envelope readable by installed PWAs.
+export function streamStudioOutfit(transferId:string,items:readonly Piece[],issue:(piece:Piece)=>Promise<unknown>) {
+  const encoder=new TextEncoder();
+  const parts=items.map(async item=>{
+    try {return JSON.stringify(await issue(item));}
+    catch {return null;}
+  });
+  let index=0;
+  const body=new ReadableStream<Uint8Array>({
+    start(controller){controller.enqueue(encoder.encode('{"originals":['));},
+    async pull(controller){
+      const part=await parts[index];
+      if(!part){
+        // Never publish a partial cart as a complete delivery.
+        controller.enqueue(encoder.encode('],"error":"Payment verified. Finish delivery from this order without paying again."}'));
+        controller.close();
+        return;
+      }
+      controller.enqueue(encoder.encode((index?",":"")+part));
+      if(++index===parts.length){
+        controller.enqueue(encoder.encode("]}"));
+        controller.close();
+      }
+    }
+  });
+  return new Response(body,{headers:{"content-type":"application/json","cache-control":"private, no-store, no-transform",
+    "x-wildz-studio-transfer":transferId,"x-accel-buffering":"no"}});
+}
