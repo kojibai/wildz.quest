@@ -405,3 +405,58 @@ test("made-to-order styles seal directly to the buyer and reopen from exact offl
   assert.deepEqual(Object.values(selectedIds(await wardrobeStore(db,artifacts).readEquipped(scope,aliceHandle))),ids);
   assert.equal(db.dump().meta.filter(([key])=>String(key).includes("styles:original:")).length,5);
 });
+
+test("Studio uses the real SDK buyer seal and its credential-free issuance verification on retry",async()=>{
+  const {createWildzReceizBearerClient}=await import("../src/lib/receiz/wildz-receiz-bearer-session");
+  const {issuePurchasedDesign}=await import("../src/lib/receiz/wildz-studio-sale");
+  const {artifacts,encode}=await fixture();
+  const sale={state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:craftsmanship(first).cents,
+    purchaseId:"market:purchase:"+"d".repeat(64),transferId:"55555555-5555-4555-8555-555555555555",
+    receiptDigest:"b".repeat(64),amountPhiMicro:"10000"} as const;
+  const document=await styleDocument(first,sale);
+  const original=await encode(document,first.id);
+  const bytes=new TextEncoder().encode("sealed:"+first.id+":11");
+  const calls:string[]=[], keys=new Set<string>();
+  const session={schema:"wildz.receiz.chat-session.v1",origin:"https://receiz.example",userId:"11111111-1111-4111-8111-111111111111",
+    keyId:alice.identityRef,profileHandle:aliceHandle,cookie:"buyer-fixture",issuedAt:Date.now()} as const;
+  let deny=true;
+  const sdk=createWildzReceizBearerClient(session,async(url,init)=>{
+    const path=new URL(String(url)).pathname;
+    calls.push(path);
+    const headers=new Headers(init?.headers);
+    assert.equal(init?.redirect,"error");
+    assert.equal(init?.cache,"no-store");
+    assert.equal(headers.has("authorization"),false);
+    const file=(init?.body as FormData).get("file") as File;
+    const body=new Uint8Array(await file.arrayBuffer());
+    if(path==="/api/document-verify"){
+      assert.deepEqual(body,bytes);
+      assert.equal(headers.has("cookie"),false);
+      if(deny)return Response.json({ok:false},{status:422});
+      return Response.json({ok:true,kind:"bundle",integrity:{ok:true,errors:[]},errors:[],warnings:[],bundle:{
+        signatureV4:{version:1},nativeRecordSeal:{schema:"receiz.native_record_seal.v1",ownerReceizId:aliceHandle,
+          recordId:"record:test",payload:{filename:"wildz-"+first.id+".receizbundle",mimeType:"application/vnd.receiz.portable-asset.v1+json",sha256:original.payloadSha256}},
+        receizClaimId:"claim:test",verifyPath:"/v/test",artifactSha256Basis:original.payloadSha256}});
+    }
+    assert.equal(path,"/api/sdk/v1/assets/seal");
+    assert.equal(headers.get("cookie"),"receiz_session=buyer-fixture");
+    keys.add(headers.get("x-idempotency-key")!);
+    assert.deepEqual(body,serializeReceizPortableAssetDocument(document));
+    return new Response(bytes,{headers:{"content-type":"application/vnd.receiz.bundle+json",
+      "content-disposition":'attachment; filename="actual.receizbundle"',"x-receiz-continuity":"native-record-seal",
+      "x-receiz-owner":aliceHandle,"x-receiz-record-id":"record:test","x-receiz-claim-id":"claim:test",
+      "x-receiz-verify-path":"/v/test","x-receiz-signature-version":"4"}});
+  });
+  const deliver=()=>issuePurchasedDesign(first,alice.identityRef,sale,{assets:sdk.assets,artifacts});
+  await assert.rejects(deliver);
+  assert.deepEqual(calls,["/api/sdk/v1/assets/seal","/api/document-verify"]);
+  deny=false;
+  const held=await deliver();
+  assert.equal(held.artifactSha256,original.artifactSha256);
+  assert.deepEqual([...keys],["wildz:studio:1:"+first.id]);
+  assert.equal((await openStyle(held,artifacts)).derived.genesisOwnerReceizId,aliceHandle);
+  const form=new FormData();form.set("file","bad");
+  await assert.rejects(sdk.request("/api/document-verify",{method:"POST",body:form}));
+  await assert.rejects(sdk.request("/api/document-verify?extra=1",{method:"POST",body:form}));
+  assert.equal(calls.length,4);
+});

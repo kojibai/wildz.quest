@@ -12,6 +12,7 @@ export async function issuePurchasedDesign(item:Piece|null,keyId:string,settleme
   const seal=await buyer.assets.createProofObject({assetType:"proof_object",
     payload:{bytes,mimeType:"application/vnd.receiz.portable-asset.v1+json"}},
     {idempotencyKey:"wildz:studio:1:"+id,filename:"wildz-"+id+".receizbundle"});
+  if(seal.continuity.ownerReceizId!==settlement.buyer)throw Error("Wrong Studio owner.");
   const original=await transportReceizSealedArtifactV124(seal);
   if(!item)return openPhotoPass(original,keyId,settlement.buyer,settlement.purchaseId);
   const source=await openStyle(original,buyer.artifacts);
