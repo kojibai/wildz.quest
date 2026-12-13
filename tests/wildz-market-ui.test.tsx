@@ -262,3 +262,13 @@ test("a QR arrival renders its verified card before Market can read, without inv
  carryCardToMarket(modified,estimate);
  assert.equal(marketCardView(held.id),undefined);
 });
+
+test('a cold Market popover paints navigation and dismiss controls before a listing read resolves',()=>{
+ const f=fixture({status:'loading',listings:[],sellables:[]});
+ const html=renderToStaticMarkup(<WildzMarketSheet service={f.service} connected onClose={()=>{}}/>);
+ assert.match(html,/Back to world/);
+ assert.match(html,/Loading Market/);
+ assert.match(html,/data-wildz-lens="market"/);
+ assert.doesNotMatch(html,/Your next discovery starts here/);
+ assert.equal(f.calls(),0);
+});

@@ -1,19 +1,47 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {revealPreparedWildzMarket} from '../src/features/market/wildz-market-entry';
-import type {WildzMarketServiceV128} from '../src/features/market/wildz-market-service-v128';
+import {runInNewContext} from 'node:vm';
+import ts from 'typescript';
 
-const service=(key:string)=>({binding:{keyId:key,ownerHandle:'keeper.receiz.id'}} as WildzMarketServiceV128);
-test('Market first paint waits for its decoded first screen and rewarms a replaced same-owner service',async()=>{
- const first=service('first'),next=service('next');let current=first,finish!:()=>void,revealed=0;
- const prepared:WildzMarketServiceV128[]=[];
- const opening=revealPreparedWildzMarket({service:first,current:()=>current,isCurrent:()=>true,ready:async candidate=>{prepared.push(candidate);if(candidate===first)await new Promise<void>(resolve=>{finish=resolve;});},reveal:()=>{revealed++;assert.equal(prepared.at(-1),current);}});
- assert.equal(revealed,0);current=next;finish();assert.equal(await opening,true);assert.deepEqual(prepared,[first,next]);assert.equal(revealed,1);
+// Exercise the actual shell handlers without starting a game, network, or wallet.
+function mountShellHandlers() {
+  const file = readFileSync('src/features/shell/WildzApp.tsx','utf8');
+  const start = file.indexOf('const openShellOverlay =');
+  const end = file.indexOf('  useEffect(',file.indexOf('const closeShellOverlay =',start));
+  assert.ok(start >= 0 && end > start);
+  const code = ts.transpileModule(file.slice(start,end), {
+    compilerOptions:{target:ts.ScriptTarget.ES2022}
+  }).outputText;
+  const changes:unknown[] = [];
+  const origin = {current:null};
+  const handlers = runInNewContext(code + '\n({openShellOverlay,closeShellOverlay})',{
+    useCallback:(callback:unknown)=>callback, emitWildsPlaytestEvent:()=>{},
+    shellOverlayOriginRef:origin, ownerUsername:'keeper', standaloneMarket:false,
+    router:{push:()=>assert.fail('The in-game Market must not navigate')},
+    setOverlay:(next:unknown)=>changes.push(next)
+  });
+  return {...handlers,changes,origin};
+}
+
+test('Open Market replaces Vault in the same tap without waiting for a service, listing read or image decode',()=>{
+  const shell = mountShellHandlers();
+  const button = {};
+  const market = {kind:'market'};
+  shell.openShellOverlay(market,button);
+  assert.deepEqual(shell.changes,[market]);
+  assert.equal(shell.origin.current,button);
+  shell.closeShellOverlay();
+  assert.deepEqual(shell.changes,[market,null]);
 });
-test('Escape, another surface or identity activation discards a delayed Market opening',async()=>{
- for(const reason of ['Escape','Build','Vault','identity']){
-  const first=service(reason);let active=true,finish!:()=>void,revealed=0;
-  const opening=revealPreparedWildzMarket({service:first,current:()=>first,isCurrent:()=>active,ready:()=>new Promise<void>(resolve=>{finish=resolve;}),reveal:()=>{revealed++;}});
-  active=false;finish();assert.equal(await opening,false);assert.equal(revealed,0);
- }
+
+test('a closed Market cannot reopen over another surface on a later turn',async()=>{
+  const shell = mountShellHandlers();
+  const market = {kind:'market',offerId:'offer-1'};
+  const vault = {kind:'vault'};
+  shell.openShellOverlay(market,{});
+  shell.closeShellOverlay();
+  shell.openShellOverlay(vault,{});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(shell.changes,[market,null,vault]);
 });

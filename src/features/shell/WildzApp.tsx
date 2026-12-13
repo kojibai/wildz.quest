@@ -23,8 +23,6 @@ import { emitWildsPlaytestEvent } from "@/features/play/wilds-playtest-events";
 import { WildzMarketSheet } from "@/features/market/WildzMarketSheet";
 import type { WildzMarketServiceV128 } from "@/features/market/wildz-market-service-v128";
 import {createWildzMarketPublicBrowseService} from "@/features/market/wildz-market-public-browse";
-import {getWildzMarketWarmup} from "@/features/market/wildz-market-warmup";
-import {revealPreparedWildzMarket} from "@/features/market/wildz-market-entry";
 import { PlayCampaign } from "@/features/play/PlayCampaign";
 import { generateIdentityBoundWildzCharacter, type WildzCharacterGenesis } from "@/features/identity/wildz-genesis";
 import { applyWildsInput, createOwnerBoundInitialPlayState, initialPlayState, type PlayState } from "@/features/play/game-state";
@@ -179,14 +177,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const shellOverlayOriginRef = useRef<HTMLElement | null>(null);
   const shellFocusFrameRef = useRef<number | null>(null);
   const priorShellOverlayOpenRef = useRef(Boolean(initialOverlay));
-  const marketEntryGeneration = useRef(0);
-  useEffect(()=>()=>{marketEntryGeneration.current++;},[]);
   const [identityActivationRevision, setIdentityActivationRevision] = useState(0);
   const [paintedWorldKey, setPaintedWorldKey] = useState<string | null>(null);
   const [continuity, setContinuity] = useState<WildzContinuitySnapshot | null>(null);
   const [marketService, setMarketService] = useState<WildzMarketServiceV128 | null>(null);
-  const marketServiceRef=useRef(marketService);marketServiceRef.current=marketService;
-  const [pendingMarketEntry,setPendingMarketEntry]=useState(false);
   const [studioReturn,setStudioReturn]=useState("");
   const [beanReturn,setBeanReturn]=useState("");
   const [marketCardReturn, setMarketCardReturn] = useState(false);
@@ -446,34 +440,18 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const profilePublicationKey = profilePublicationRequest?.key ?? "";
   const profilePublicationRequestRef = useRef<typeof profilePublicationRequest>(null);
   profilePublicationRequestRef.current = profilePublicationRequest;
-  const shellOverlayOwner = overlay?.kind === "profile" ? "profile" : overlay?.kind === "market" || pendingMarketEntry ? "market" : "none";
+  const shellOverlayOwner = overlay?.kind === "profile" ? "profile" : overlay?.kind === "market" ? "market" : "none";
 
   const openShellOverlay = useCallback((next: Exclude<WildzOverlay, null>, fallbackOrigin?: HTMLElement | null) => {
-    const entry=++marketEntryGeneration.current;
-    setPendingMarketEntry(next.kind==='market'&&!standaloneMarket&&Boolean(marketService));
     if (next.kind === "profile" || next.kind === "market") emitWildsPlaytestEvent(next.kind, "start");
     shellOverlayOriginRef.current = fallbackOrigin
       ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     if (next.kind === 'profile' && next.mode !== 'public' && next.username.toLowerCase() === `@${ownerUsername}`.toLowerCase()) setRetainedOwnerProfile(true);
-    if(next.kind==='market'&&marketService&&!standaloneMarket){
-      const owner=continuityRef.current?.session;
-      const cancel=(event:KeyboardEvent)=>{if(event.key==='Escape'){marketEntryGeneration.current++;setPendingMarketEntry(false);}};
-      window.addEventListener('keydown',cancel);
-      // The game starts this same small preparation after its first draw.
-      // Reveal the overlay atomically; its first render can consume the decoded
-      // first page instead of painting an empty gallery and filling it later.
-      const isCurrent=()=>{
-        const current=continuityRef.current?.session;
-        return entry===marketEntryGeneration.current&&current?.keyId===owner?.keyId&&current?.actorId===owner?.actorId;
-      };
-      void revealPreparedWildzMarket({service:marketService,current:()=>marketServiceRef.current,isCurrent,
-        ready:service=>getWildzMarketWarmup(service).ready(),reveal:()=>setOverlay(next)
-      }).finally(()=>{window.removeEventListener('keydown',cancel);if(entry===marketEntryGeneration.current)setPendingMarketEntry(false);});
-    }else setOverlay(next);
-  }, [ownerUsername,marketService,standaloneMarket]);
+    // Open in the tap handler. The mounted sheet reads its current snapshot
+    // and shares the world's background warmup, even on a cold or offline open.
+    setOverlay(next);
+  }, [ownerUsername]);
   const closeShellOverlay = useCallback(() => {
-    marketEntryGeneration.current++;
-    setPendingMarketEntry(false);
     if (standaloneMarket) router.push('/');
     else setOverlay(null);
   }, [standaloneMarket,router]);
@@ -569,7 +547,6 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     setCharacter(snapshot.character);
     if (!isCurrentWildzGameplaySource(previous, snapshot)) {
       if (previous) wildzPlayerStateSerializer.close();
-      marketEntryGeneration.current++;setPendingMarketEntry(false);
       playerStateMutationRef.current = 0;
       playerStateSubmittedMutationRef.current = 0;
       playerStateSyncQueuedRef.current = null;
