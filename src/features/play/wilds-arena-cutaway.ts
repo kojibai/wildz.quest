@@ -21,11 +21,13 @@ export function prepareArenaCutaway(mesh: InstancedMesh) {
       exit: { center, halfExtents: half.addScalar(.46) } };
   });
   mesh.computeBoundingSphere();
-  return (camera: Vector3, target: Vector3) => {
+  return (camera: Vector3, target: Vector3, companion?: Vector3) => {
     let changed = false;
     for (let i = 0; i < entries.length; i++) {
       const item = entries[i]!;
-      const occluded = wildsConstructionOccludesCamera(item.hidden ? item.exit : item.entry, camera, target);
+      const box = item.hidden ? item.exit : item.entry;
+      const occluded = wildsConstructionOccludesCamera(box, camera, target) ||
+        (!!companion && wildsConstructionOccludesCamera(box, camera, companion));
       if (item.hidden === occluded) continue;
       item.hidden = occluded;
       mesh.setMatrixAt(i, occluded ? hidden : item.matrix);

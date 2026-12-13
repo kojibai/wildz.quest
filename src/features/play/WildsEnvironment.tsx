@@ -26,7 +26,7 @@ import { WILDS_FLAGSHIP_LANDMARKS, projectVisibleLandmarkEntrances, type WildsLa
 import type { WildsWorldProjection } from "@/features/play/wilds-world-state";
 import { WildsSettlementEnvironment, type WildsSettlementWorldMode } from "@/features/play/WildsSettlementEnvironment";
 import { WAYFINDER_HOLLOW } from "@/features/play/wilds-settlements";
-import { useWildsReadability } from "@/features/play/WildsReadabilityContext";
+import { useWildsReadability, useWildsCompanionAnchor } from "@/features/play/WildsReadabilityContext";
 import { projectWildsEcologyInstance } from "@/features/play/wilds-ecology-placement";
 import { buildWildsTerrainRibbonProjection, buildWildsTerrainWaterProjection, gradeWildsTerrainWaterProjection, wildsTerrainRelativeElevation } from "@/features/play/wilds-terrain-rendering";
 import { wildsConstructionTerrainPadsInBounds, type WildsConstructionTerrainPad } from './wilds-construction-terrain';
@@ -753,10 +753,12 @@ const ArenaOfEchoes = memo(function ArenaOfEchoes({ detail }: { detail: boolean 
   const archCrowns = useRef<THREE.InstancedMesh>(null);
   const archEmblems = useRef<THREE.InstancedMesh>(null);
   const archBanners = useRef<THREE.InstancedMesh>(null);
+  const companion = useWildsCompanionAnchor();
   const cutaways = useRef<ReturnType<typeof prepareArenaCutaway>[]>([]);
   const line = useMemo(() => ({
     origin: new THREE.Vector3(), eye: new THREE.Vector3(), target: new THREE.Vector3(),
-    lastEye: new THREE.Vector3(NaN, 0, 0), lastTarget: new THREE.Vector3()
+    lastEye: new THREE.Vector3(NaN, 0, 0), lastTarget: new THREE.Vector3(),
+    friend: new THREE.Vector3(), lastFriend: new THREE.Vector3(), hadFriend: false
   }), []);
   useFrame(({camera}) => {
     if (!spectators.current) return;
@@ -768,10 +770,19 @@ const ArenaOfEchoes = memo(function ArenaOfEchoes({ detail }: { detail: boolean 
     const horizontal = Math.hypot(target.x, target.z);
     const reach = horizontal > .001 ? Math.hypot(camera.position.x, camera.position.z) / horizontal : 0;
     target.multiplyScalar(reach).add(eye);
-    if (eye.equals(lastEye) && target.equals(lastTarget)) return;
+    const actor = companion?.current;
+    const visible = !!actor?.visible && actor.position.lengthSq() < 81;
+    if (visible) {
+      actor.getWorldPosition(line.friend).sub(origin);
+      line.friend.y += .42;
+    }
+    if (eye.equals(lastEye) && target.equals(lastTarget) && visible === line.hadFriend &&
+        (!visible || line.friend.equals(line.lastFriend))) return;
     lastEye.copy(eye);
     lastTarget.copy(target);
-    for (const update of cutaways.current) update(eye, target);
+    line.hadFriend = visible;
+    if (visible) line.lastFriend.copy(line.friend);
+    for (const update of cutaways.current) update(eye, target, visible ? line.friend : undefined);
   });
   const arenaStoneMaterial = useMemo(() => new THREE.MeshStandardMaterial({
     map: rockTexture,

@@ -110,7 +110,7 @@ import {
 import { projectCardKaiAppearance } from "@/features/play/card-kai-appearance";
 import type { WildsTrainerProjection } from "@/features/play/wilds-saga-trainers";
 import type { WildzCharacterGenesis } from "@/features/identity/wildz-genesis";
-import { WildsReadabilityProvider, useWildsReadability } from "@/features/play/WildsReadabilityContext";
+import { WildsReadabilityProvider, useWildsReadability, useWildsCompanionAnchor } from "@/features/play/WildsReadabilityContext";
 import {
   projectWildsAuthoredDarkness,
   projectWildsReadabilityProfile
@@ -1455,6 +1455,13 @@ function ActiveCompanion({ cover, asset, appearance, presenceMotion, hunt, battl
   const hunting = Boolean(hunt && hunt.hunterAssetId === asset?.id);
   const groundedFollow = !state.battle && !hunting && !activeWorkSource && mode === "follow" && locomotion === "ground";
   const { group, gait } = useCrewFollower({ suspended, world, travelerCanClimb, partyCanClimb, assetId: asset?.id ?? state.selectedAssetId, proofDigest: asset?.proof.digest ?? "", crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, enabled, player: state.player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance?.cadenceMs ?? 3200, seed, offsetX: groundedFollow ? character?.side ?? -1.08 : -1.08, lead: groundedFollow && enabled && readability.motionScale ? character?.lead : 0, offsetZ: .42, workSource: activeWorkSource });
+  const anchor = useWildsCompanionAnchor();
+  useLayoutEffect(() => {
+    if (!anchor) return;
+    const actor = group.current;
+    anchor.current = actor;
+    return () => { if (anchor.current === actor) anchor.current = null; };
+  }, [anchor, group]);
   const workPose = useRef<WildsCreaturePose>("curious");
   const presentationPose = state.battle ? battleActor.pose : activeWorkSource || hunting ? workPose : undefined;
   const huntMotion = useRef<THREE.Group>(null);

@@ -114,9 +114,12 @@ export function wildsFaunaSeesActor(animal: Point, heading: number, actor: Point
 export type WildsFaunaAttentionPose = { -readonly [Key in keyof WildsFaunaLifePose]: WildsFaunaLifePose[Key] };
 
 export function writeWildsFaunaAttention(pose: WildsFaunaAttentionPose, contact: Point, animal: Point,
-  heading: number, ageMs: number, remainingMs: number, reducedMotion: boolean) {
+  heading: number, ageMs: number, remainingMs: number, reducedMotion: boolean, quietMs = 0) {
   const approach = Math.max(0, Math.min(1, ageMs / 120, remainingMs / 420));
-  const strength = approach * approach * (3 - 2 * approach);
+  // A still, crouched visitor gradually becomes less interesting. A fresh
+  // sound or a change of posture breaks the calm without changing the route.
+  const calm = Math.max(0, Math.min(1, (quietMs - 550) / 950));
+  const strength = approach * approach * (3 - 2 * approach) * (1 - .76 * calm * calm * (3 - 2 * calm));
   const yaw = wildsPresenceAngle(heading, Math.atan2(contact.x - animal.x, contact.z - animal.z));
   const bodyYaw = reducedMotion ? 0 : Math.max(-.62, Math.min(.62, yaw)) * strength
     * Math.max(0, Math.min(1, (ageMs - 80) / 280)) * (1 - pose.locomotion);
@@ -126,4 +129,30 @@ export function writeWildsFaunaAttention(pose: WildsFaunaAttentionPose, contact:
   pose.chew *= 1 - strength;
   pose.ear += (reducedMotion ? .18 : .24 + Math.sin(ageMs * .037) * .09) * strength;
   return bodyYaw;
+}
+
+export type WildsResidentVisit = { startedAt: number; seenAt: number; x: number; z: number };
+
+/** One greeting per approach. A goat lifts its ears and nods, a bird
+ * cocks its head twice. Keep the last actual sight line while fading. */
+export function writeWildsResidentGreeting(
+  pose: WildsFaunaAttentionPose, visit: WildsResidentVisit, animal: Point, heading: number,
+  species: WildsAnimalSpecies, now: number, crouched: boolean
+) {
+  const elapsed = now - visit.startedAt;
+  const duration = 1750 + 400 * pose.variant;
+  const phase = elapsed / duration;
+  const weight = Math.max(0, Math.min(1, elapsed / 300, (duration - elapsed) / 610, (1000 - (now - visit.seenAt)) / 330));
+  if (!weight) return;
+  const interest = weight * weight * (3 - 2 * weight) * (1 - .5 * pose.locomotion);
+  const toward = wildsPresenceAngle(heading, Math.atan2(visit.x - animal.x, visit.z - animal.z));
+  const bird = species === "ground-bird";
+  const nod = Math.sin(phase * Math.PI * (bird ? 4 : 2));
+  pose.headYaw += interest * (Math.max(-.9, Math.min(.9, toward)) - pose.headYaw + (bird ? nod * .16 : 0));
+  pose.headPitch += interest * ((crouched ? -.055 : -.19) - nod * (bird ? .065 : .13));
+  pose.forage *= 1 - interest;
+  pose.chew *= 1 - interest;
+  pose.ear += interest * .23;
+  pose.tail += interest * Math.sin(phase * Math.PI * 6) * .11;
+  if (crouched) pose.blink = Math.max(pose.blink, interest * Math.max(0, 1 - Math.abs(phase - .48) * 10));
 }

@@ -48,3 +48,23 @@ test("arena keeps its batches, clears only foreground instances and restores exa
   mesh.geometry.dispose();
   (mesh.material as MeshBasicMaterial).dispose();
 });
+
+test("an off-centre companion clears a separate sight line and releases it when moving away", () => {
+  const mesh = new InstancedMesh(new BoxGeometry(.32,2,.32),new MeshBasicMaterial(),3);
+  for (const [i,x] of [0,-1,1].entries()) mesh.setMatrixAt(i,new Matrix4().makeTranslation(x,1,2.5));
+  const update = prepareArenaCutaway(mesh);
+  const camera = new Vector3(0,1.5,5), explorer = new Vector3(0,1,0), companion = new Vector3(-2,.5,0);
+  const drawn = () => [0,16,32].map(offset => mesh.instanceMatrix.array[offset] !== 0);
+  update(camera,explorer,companion);
+  assert.deepEqual(drawn(),[false,false,true]);
+  const version = mesh.instanceMatrix.version;
+  update(camera,explorer,companion);
+  assert.equal(mesh.instanceMatrix.version,version);
+  update(camera,explorer,companion.set(2,.5,0));
+  assert.deepEqual(drawn(),[false,true,false]);
+  update(camera,explorer);
+  assert.deepEqual(drawn(),[false,true,true]);
+  mesh.dispose();
+  mesh.geometry.dispose();
+  (mesh.material as MeshBasicMaterial).dispose();
+});

@@ -77,3 +77,24 @@ test('depleted trees leave fallen fruit on the ground, and gathered fruit disapp
   assert.ok(fruit[0]!.position.y - plant.position.y <= .1);
   assert.equal(projectWildsFruitAttachments(plant, placement, 0).length, 0);
 });
+
+test('a retained plant location still observes picking reach, tree harvest and pulse rewind', () => {
+  const place = visuals.createWildsNourishmentPlantPlacement();
+  const plant = wildsNourishmentPlantsForTile(3, 3).find(p => p.kind === 'fruit-tree')!;
+  const obstacle = wildsTerrainObstaclesForTile(3, 3).find(o => o.id === plant.terrainTreeId)!;
+  const source = projectWildsResourceSourceForObstacle(obstacle);
+  const projected = { ...plant, valid: true, cropDay: 0, harvested: 0, remaining: plant.capacity, head: 'crop:0', nextRegrowthKaiUPulse: 1, distance: 5, canGather: false };
+  const initial = place(projected,0,undefined);
+  const next = {...projected,distance:1,canGather:true};
+  const close = place(next,0,undefined);
+  assert.equal(close.plant,next);
+  assert.equal(close.tree,initial.tree);
+  const depleted = place(next,1_000_000,{[source.sourceId]:{...initialWildsHarvestedSourceState(source),
+    harvestedCapacity:source.capacity,lastHarvestKaiPulse:'1000000'}});
+  assert.notEqual(depleted.tree,initial.tree);
+  assert.deepEqual(place(projected,0,undefined),initial);
+  const moved = {...projected,position:{...plant.position}};
+  const before = place(moved,0,undefined).groundY;
+  moved.position.y++;
+  assert.equal(place(moved,0,undefined).groundY,before+1);
+});

@@ -18,12 +18,30 @@ export type WildsNourishmentPlantRenderRow = Readonly<{
 
 export function createWildsNourishmentPlantPlacement() {
   const project = createWildsResourcePlacementProjector();
+  type Location = {
+    kind: WildsNourishmentPlant['kind']; treeId: WildsNourishmentPlant['terrainTreeId'];
+    groundY: number; obstacle: ReturnType<typeof wildsTerrainObstaclesForTile>[number] | undefined;
+  };
+  let runtime: WildsSiteRuntimeProjection | undefined;
+  let locations = new WeakMap<WildsNourishmentPlant['position'], Location>();
   return (plant: WildsNourishmentPlantRenderRow['plant'], kai: number, harvested: WildsWorldProjection['harvestedSources'] | undefined, site?: WildsSiteRuntimeProjection) => {
     const p = plant.position;
-    const groundY = site ? wildsSiteRuntimeGroundY(site, 'wildz.space.outer.v1', p.x, p.z, p.y) : p.y;
-    const obstacle = plant.kind === 'fruit-tree'
-      ? wildsTerrainObstaclesForTile(Math.floor(p.x / WILDS_TERRAIN_TILE_SIZE), Math.floor(p.z / WILDS_TERRAIN_TILE_SIZE)).find(item => item.id === plant.terrainTreeId)
-      : undefined;
+    // The generated position survives movement while distance, reach and crop
+    // heads change. Only reuse geometry within the same physical projection.
+    if (runtime !== site) {
+      runtime = site;
+      locations = new WeakMap();
+    }
+    let location = locations.get(p);
+    if (!location || location.kind !== plant.kind || location.treeId !== plant.terrainTreeId) {
+      const groundY = site ? wildsSiteRuntimeGroundY(site, 'wildz.space.outer.v1', p.x, p.z, p.y) : p.y;
+      const obstacle = plant.kind === 'fruit-tree'
+        ? wildsTerrainObstaclesForTile(Math.floor(p.x / WILDS_TERRAIN_TILE_SIZE), Math.floor(p.z / WILDS_TERRAIN_TILE_SIZE)).find(item => item.id === plant.terrainTreeId)
+        : undefined;
+      location = {kind: plant.kind, treeId: plant.terrainTreeId, groundY, obstacle};
+      if (Object.isFrozen(p)) locations.set(p, location);
+    }
+    const {groundY, obstacle} = location;
     return { plant, groundY, tree: obstacle ? project([obstacle], harvested, kai, null).trees[0] : undefined, trunkRadius: obstacle?.radius ?? 0 };
   };
 }

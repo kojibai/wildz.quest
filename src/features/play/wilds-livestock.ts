@@ -6,7 +6,7 @@ import { validateAdventureCondition, type AdventureCardCondition } from './adven
 import { verifyWildsStewardTool } from './wilds-steward-construction';
 import { projectWildsConstructionProgress, verifyWildsConstructionComponent, verifyWildsMaterialContribution, verifyWildsWorkContribution } from './wilds-construction-component';
 import type { WildsWorldProjection } from './wilds-world-state';
-import { wildsWildAnimalById, wildsWildAnimalsForTile, projectWildsWildAnimalPosition, createWildsAnimalFoodReceipt, WILDS_MAX_ANIMAL_HABITAT_RADIUS } from './wilds-animal-ecology';
+import { type WildsWildAnimal, wildsWildAnimalById, wildsWildAnimalsForTile, projectWildsWildAnimalPosition, createWildsAnimalFoodReceipt, WILDS_MAX_ANIMAL_HABITAT_RADIUS } from './wilds-animal-ecology';
 import { WILDS_TERRAIN_TILE_SIZE } from './wilds-terrain-authority';
 import { resolveWorldCreationLivestockShelter, type WildsCreationShelterWorld } from './creation/world-source';
 import { validConstructionId } from './wilds-construction-project';
@@ -144,7 +144,35 @@ export function createWildsLivestockShelterSelector() {
     });
   };
 }
-export function projectWildsWildAnimals(input: { player: { x: number; z: number; y?: number }; radius: number; kaiUPulse: number; sourceStates?: WildsAnimalSources; spaceId?: string }) {
+type AnimalView = { player: { x: number; z: number; y?: number }; radius: number; kaiUPulse: number; sourceStates?: WildsAnimalSources; spaceId?: string };
+
+export function projectWildsWildAnimals(input: AnimalView) {
+  return animalsInRange(input, projectWildsWildAnimalPosition);
+}
+
+/** While the explorer moves between display pulses, the route sample is
+ * identical. Only cache that sample for the exact generated animal. Recheck
+ * distance, elevation and current source state on every read. */
+export function createWildsAnimalView() {
+  let pulse = -1;
+  let poses = new WeakMap<WildsWildAnimal, ReturnType<typeof projectWildsWildAnimalPosition>>();
+  const poseAt: typeof projectWildsWildAnimalPosition = (animal, kai) => {
+    const cached = poses.get(animal);
+    if (cached) return cached;
+    const motion = projectWildsWildAnimalPosition(animal, kai);
+    poses.set(animal, motion);
+    return motion;
+  };
+  return (input: AnimalView) => {
+    if (pulse !== input.kaiUPulse) {
+      pulse = input.kaiUPulse;
+      poses = new WeakMap();
+    }
+    return animalsInRange(input, poseAt);
+  };
+}
+
+function animalsInRange(input: AnimalView, readMotion: typeof projectWildsWildAnimalPosition) {
   if (![input.player.x, input.player.z, input.radius].every(Number.isFinite) || input.radius < 0 || !validKai(input.kaiUPulse)
     || (input.spaceId && input.spaceId !== 'wildz.space.outer.v1')) return [];
   const radius = Math.min(96, input.radius), result = [];
@@ -158,7 +186,7 @@ export function projectWildsWildAnimals(input: { player: { x: number; z: number;
     for (let x = minX; x <= maxX; x++)
       for (const animal of wildsWildAnimalsForTile(x, z)) {
         if (Math.hypot(playerX - animal.anchor.x, playerZ - animal.anchor.z) > anchorReach) continue;
-        const motion = projectWildsWildAnimalPosition(animal, input.kaiUPulse), source = input.sourceStates?.[animal.animalId];
+        const motion = readMotion(animal, input.kaiUPulse), source = input.sourceStates?.[animal.animalId];
         const distance = Math.hypot(playerX - motion.position.x, playerZ - motion.position.z);
         if (distance > radius) continue;
         const vertical = input.player.y === undefined || Math.abs(input.player.y - motion.position.y) <= 1.8;
