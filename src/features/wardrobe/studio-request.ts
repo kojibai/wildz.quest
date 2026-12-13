@@ -12,7 +12,7 @@ export async function studioRequest(owner:string,keyId:string,cart:StudioCart,ac
     const body=JSON.stringify({...payload,artifactDigest});
     options.checkCurrent?.();
     const signal=AbortSignal.timeout(action==="deliver"?30_000:12_000);
-    let paid=false;
+    let awaitingOriginals=false;
     try {
       const response=await (options.fetcher??fetch)("/api/wilds/wardrobe/purchase",{
         method:"POST",credentials:"same-origin",redirect:"error",headers:{"content-type":"application/json"},
@@ -21,7 +21,7 @@ export async function studioRequest(owner:string,keyId:string,cart:StudioCart,ac
       const transferId=response.headers.get("x-wildz-studio-transfer");
       if(action==="deliver" && response.ok && transferId){
         options.checkCurrent?.();
-        paid=true;
+        awaitingOriginals=true;
         options.onPaid?.(transferId);
       }
       const data=await response.json().catch(()=>{
@@ -29,10 +29,11 @@ export async function studioRequest(owner:string,keyId:string,cart:StudioCart,ac
         throw Error(action==="deliver" ? "The delivery response was interrupted. Check this same order without paying again." :
           action==="quote" ? "Wallet review was interrupted. No payment was sent." : "The Studio response was interrupted. Try again.");
       });
+      awaitingOriginals=false;
       if(response.ok && data?.error)throw Error(data.error);
       return {response,data};
     } catch(error) {
-      if(paid)throw Error("Payment verified. Finish delivery from this order without paying again.");
+      if(awaitingOriginals)throw Error("Payment verified. Finish delivery from this order without paying again.");
       if(!signal.aborted)throw error;
       throw Error(action==="quote"?"Wallet review timed out. No payment was sent. Try Review payment again.":
         action==="portrait"?"Premium check timed out. Try again.":

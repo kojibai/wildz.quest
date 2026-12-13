@@ -41,6 +41,12 @@ export async function openWildsWalletBearerOriginal(value: unknown, artifacts: W
   const document = await parseReceizPortableAssetDocument(valueDocument);
   const canonicalBytes = serializeReceizPortableAssetDocument(document);
   if (canonicalBytes.length !== opened.verifiedPayload.bytes.length || canonicalBytes.some((byte, index) => byte !== opened.verifiedPayload.bytes[index])) fail("Original portable payload is not canonical");
+  return { original, opened, document, ...await verifyWildsBearerContinuity(document, sealed) };
+}
+
+// Both SDK issuance and offline opening supply a verified native seal. The
+// caller must bind the exact canonical document bytes to its payload hash.
+export async function verifyWildsBearerContinuity(document: ReceizPortableAssetDocument, sealed: ReceizOpenedArtifact["sealedArtifact"]) {
   const derived = await deriveReceizPortableOwnershipContinuity(document);
   const native = sealed.verification.bundle.nativeRecordSeal;
   const signed = record(native) ? native.ownershipContinuity : undefined;
@@ -54,7 +60,7 @@ export async function openWildsWalletBearerOriginal(value: unknown, artifacts: W
     || carried.headReference !== signed.headReference) throw Error("The exact native bearer Original lacks signed complete ownership continuity.");
   const kai = sealed.verification.bundle.kaiPulseEternal;
   if (typeof kai !== "string" || !/^(?:0|[1-9][0-9]*)$/.test(kai)) throw Error("The exact native bearer Original lacks witnessed Kai.");
-  return { original, opened, document, derived, headReference: signed.headReference, acceptedKai: kai };
+  return { derived, headReference: signed.headReference, acceptedKai: kai };
 }
 
 export async function openWildsWalletNativeOriginal(value: unknown, artifacts: WildsWalletBearerOpenPort = pinnedArtifacts()) {

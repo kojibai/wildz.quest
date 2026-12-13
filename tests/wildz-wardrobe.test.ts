@@ -416,10 +416,11 @@ test("Studio uses the real SDK buyer seal and its credential-free issuance verif
   const document=await styleDocument(first,sale);
   const original=await encode(document,first.id);
   const bytes=new TextEncoder().encode("sealed:"+first.id+":11");
+  const evidence=(await artifacts.verifyAndOpen(new File([bytes],original.filename))).verification;
   const calls:string[]=[], keys=new Set<string>();
   const session={schema:"wildz.receiz.chat-session.v1",origin:"https://receiz.example",userId:"11111111-1111-4111-8111-111111111111",
     keyId:alice.identityRef,profileHandle:aliceHandle,cookie:"buyer-fixture",issuedAt:Date.now()} as const;
-  let deny=true;
+  let deny=true, omitHistory=false;
   const sdk=createWildzReceizBearerClient(session,async(url,init)=>{
     const path=new URL(String(url)).pathname;
     calls.push(path);
@@ -433,10 +434,10 @@ test("Studio uses the real SDK buyer seal and its credential-free issuance verif
       assert.deepEqual(body,bytes);
       assert.equal(headers.has("cookie"),false);
       if(deny)return Response.json({ok:false},{status:422});
-      return Response.json({ok:true,kind:"bundle",integrity:{ok:true,errors:[]},errors:[],warnings:[],bundle:{
-        signatureV4:{version:1},nativeRecordSeal:{schema:"receiz.native_record_seal.v1",ownerReceizId:aliceHandle,
+      return Response.json({...evidence,assetContinuity:omitHistory?undefined:evidence.assetContinuity,bundle:{...evidence.bundle,
+        signatureV4:{version:1},nativeRecordSeal:{...evidence.bundle?.nativeRecordSeal as object,schema:"receiz.native_record_seal.v1",ownerReceizId:aliceHandle,
           recordId:"record:test",payload:{filename:"wildz-"+first.id+".receizbundle",mimeType:"application/vnd.receiz.portable-asset.v1+json",sha256:original.payloadSha256}},
-        receizClaimId:"claim:test",verifyPath:"/v/test",artifactSha256Basis:original.payloadSha256}});
+        receizClaimId:first.id,verifyPath:"/v/test",artifactSha256Basis:original.payloadSha256}});
     }
     assert.equal(path,"/api/sdk/v1/assets/seal");
     assert.equal(headers.get("cookie"),"receiz_session=buyer-fixture");
@@ -444,10 +445,10 @@ test("Studio uses the real SDK buyer seal and its credential-free issuance verif
     assert.deepEqual(body,serializeReceizPortableAssetDocument(document));
     return new Response(bytes,{headers:{"content-type":"application/vnd.receiz.bundle+json",
       "content-disposition":'attachment; filename="actual.receizbundle"',"x-receiz-continuity":"native-record-seal",
-      "x-receiz-owner":aliceHandle,"x-receiz-record-id":"record:test","x-receiz-claim-id":"claim:test",
+      "x-receiz-owner":aliceHandle,"x-receiz-record-id":"record:test","x-receiz-claim-id":first.id,
       "x-receiz-verify-path":"/v/test","x-receiz-signature-version":"4"}});
   });
-  const deliver=()=>issuePurchasedDesign(first,alice.identityRef,sale,{assets:sdk.assets,artifacts});
+  const deliver=()=>issuePurchasedDesign(first,alice.identityRef,sale,{assets:sdk.assets,artifacts:{async verifyAndOpen(){throw Error("Duplicate server open");}}});
   await assert.rejects(deliver);
   assert.deepEqual(calls,["/api/sdk/v1/assets/seal","/api/document-verify"]);
   deny=false;
@@ -459,6 +460,8 @@ test("Studio uses the real SDK buyer seal and its credential-free issuance verif
   await assert.rejects(sdk.request("/api/document-verify",{method:"POST",body:form}));
   await assert.rejects(sdk.request("/api/document-verify?extra=1",{method:"POST",body:form}));
   assert.equal(calls.length,4);
+  omitHistory=true;
+  await assert.rejects(deliver,/complete ownership continuity/);
 });
 
 test('a five-piece random look reviews one wallet snapshot, confirms once, and recovers interrupted delivery',async()=>{
