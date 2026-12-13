@@ -188,6 +188,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const marketServiceRef=useRef(marketService);marketServiceRef.current=marketService;
   const [pendingMarketEntry,setPendingMarketEntry]=useState(false);
   const [studioReturn,setStudioReturn]=useState("");
+  const [beanReturn,setBeanReturn]=useState("");
   const [marketCardReturn, setMarketCardReturn] = useState(false);
   const continuityRef = useRef<WildzContinuitySnapshot | null>(null);
   const [publicMarketService] = useState(() => standaloneMarket ? createWildzMarketPublicBrowseService() : null);
@@ -807,9 +808,12 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     const purchaseId=url.searchParams.get('marketPurchase');
     let active=true;
     const resume = async () => {
-      const pending=await defaultContinuityDatabase.read<{purchaseId:string}>("meta","wildz:studio:order:"+wardrobeScope);
+      const [pending,beans]=await Promise.all([wardrobeScope,wardrobeScope+"/beans"].map(scope=>
+        defaultContinuityDatabase.read<{purchaseId:string}>("meta","wildz:studio:order:"+scope)));
       if(!active)return;
-      if(pending?.purchaseId===purchaseId) {
+      if(beans?.purchaseId===purchaseId) {
+        setBeanReturn(wardrobeScope);
+      } else if(pending?.purchaseId===purchaseId) {
         setStudioReturn(wardrobeScope);
         openShellOverlay({kind:"profile",username:"@"+ownerUsername});
       } else {
@@ -1355,7 +1359,8 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             || previousCardPins.some((pin, index) => pin !== nextCardPins[index]);
         })();
     const worldTruthChanged = current.playState?.ownedWorldAdditions !== playState.ownedWorldAdditions;
-    const identityTruthChanged = cardTruthChanged || worldTruthChanged;
+    const beansChanged=current.playState?.beanPurchases!==playState.beanPurchases;
+    const identityTruthChanged = cardTruthChanged || worldTruthChanged || beansChanged;
     const snapshot = { ...current, playState, playerContinuity, crewCustody: current.playState?.inventory === playState.inventory ? current.crewCustody : pruneWildzCrewCustody(current.crewCustody, current.session.actorId, playState.inventory) };
     const pendingSave = {
       snapshot,
@@ -1387,6 +1392,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       exportedAt: new Date().toISOString()
     });
     queueGlobalPlayerStateSync(snapshot);
+    if(beansChanged)return Promise.all([captureCheckpoint,playStateSaveSchedulerRef.current?.flush()]).then(()=>undefined);
     return captureCheckpoint;
   }, [queueGlobalPlayerStateSync, runtimeCheckpointStore]);
 
@@ -1479,6 +1485,8 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           campaignName="Wildz"
           creationLibrary={creationAccountLibrary}
           character={campaignCharacter} look={equipped}
+          returningBeans={!!wardrobeScope && beanReturn===wardrobeScope}
+          onCloseBeans={()=>setBeanReturn("")}
           enabled={!standaloneMarket}
           marketOnly={standaloneMarket}
           marketMessengerPrincipal={marketMessengerPrincipal?.keyId===identity.keyId&&marketMessengerPrincipal.actorId===identity.actorId?marketMessengerPrincipal.principal:undefined}

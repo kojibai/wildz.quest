@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type {WildsExplorerAnatomy} from "./wilds-explorer-anatomy";
 import { wildsExplorerWaist } from "./wilds-explorer-trousers";
-import { WildsFaceGeometryBuilder, addWildsFaceEye, radialPatch } from "./wilds-face-geometry";
+import { WildsFaceGeometryBuilder, addWildsFaceEye } from "./wilds-face-geometry";
 
 /** Shared by the face, fitted features and scalp, in unscaled skull coordinates. */
 export function wildsExplorerSkullWidth(anatomy: WildsExplorerAnatomy, y: number) {
@@ -19,17 +19,72 @@ export function wildsExplorerFaceFrontDepth(anatomy: WildsExplorerAnatomy, x: nu
   return -Math.sqrt(Math.max(0, .225 ** 2 - skullX ** 2 - skullY ** 2)) * detail.depth - cheek * .009 - chin * detail.chin;
 }
 
+// Each row runs from the centre line to the cheek. More samples sit at the
+// turn under the tip, where the alar rim folds into the nostril and septum.
+// Values are fractions of this explorer's projection, in skull coordinates.
+const noseSections = [
+  // height, centre, inner, nostril, wing, crease, cheek
+  [ .077, -.12, -.12, -.12, -.12, -.12, -.12],
+  [ .051,  .10,  .08,  .04,  .01, -.03, -.12],
+  [ .026,  .24,  .20,  .12,  .05, -.01, -.12],
+  [ .001,  .45,  .37,  .22,  .10,  .02, -.12],
+  [-.019,  .71,  .61,  .40,  .22,  .07, -.12],
+  [-.033,  .91,  .85,  .62,  .43,  .22, -.12],
+  [-.043,  .94,  .89,  .69,  .58,  .32, -.12],
+  [-.051,  .79,  .73,  .57,  .54,  .29, -.12],
+  [-.058,  .59,  .42,  .22,  .41,  .19, -.12],
+  [-.066,  .31,  .24,  .19,  .18,  .05, -.12],
+  [-.082, -.12, -.12, -.12, -.12, -.12, -.12]
+] as const;
+const noseOffsets = [0,.23,.50,.79,1.04,1.59] as const;
+
+export function createWildsExplorerNose(anatomy:WildsExplorerAnatomy, remote=false) {
+  const positions:number[]=[], indices:number[]=[], uv:number[]=[];
+  const {noseWidth,noseLength,detail}=anatomy;
+  const lengthScale=.86 + .14*noseLength/.0475;
+  const columns=remote ? 9 : 11;
+  const half=(columns-1)/2;
+  for(let row=0;row<noseSections.length;row++){
+    if(remote && (row===1 || row===5)) continue;
+    const section=noseSections[row]!;
+    const start=positions.length/3;
+    for(let i=-half;i<=half;i++){
+      const col=Math.abs(i)+(remote && Math.abs(i)===4 ? 1 : 0);
+      const offset=noseOffsets[col]!;
+      const bridge=1-THREE.MathUtils.smoothstep(row,2,6);
+      const x=Math.sign(i)*offset*noseWidth*(1+bridge*(detail.noseBridge-1));
+      // Lift the wings above the central columella. Keep a continuous
+      // skin rim beneath each inset so the opening reads from below.
+      const wing=THREE.MathUtils.smoothstep(offset,0,1);
+      const base=THREE.MathUtils.smoothstep(row,5,8);
+      const y=section[0]*lengthScale + wing*base*.009;
+      const tip=1-THREE.MathUtils.smoothstep(offset,.15,.9);
+      const amount=section[col+1]!*(1+tip*(1-bridge)*(detail.noseTip-1));
+      const z=wildsExplorerFaceFrontDepth(anatomy,x,y)-amount*noseLength;
+      positions.push(x,y,z);
+      uv.push(col,row);
+      if(start && i>-half){
+        const d=start+i+half, a=d-columns-1;
+        // Mirrored diagonals keep light and silhouette symmetric.
+        if(i<=0) indices.push(a,a+1,d,a,d,d-1);
+        else indices.push(a,a+1,d-1,a+1,d,d-1);
+      }
+    }
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 /** Face, eyes, lips, brows and ears share one vertex-colored mesh and one material. */
 export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string,hair:string,remote=false) {
   const builder = new WildsFaceGeometryBuilder();
   const add = builder.add.bind(builder);
   const detail = anatomy.detail;
   const skinTint = new THREE.Color(skin), warmTint = new THREE.Color("#a86959");
-  const noseRelief = (x: number, y: number) => {
-    const bridge = Math.exp(-((x / (anatomy.noseWidth * detail.noseBridge * .58)) ** 2) - (((y - .006) / .053) ** 2));
-    const tip = Math.exp(-((x / (anatomy.noseWidth * .83)) ** 2) - (((y + .037) / .027) ** 2));
-    return anatomy.noseLength * (bridge * .47 + tip * detail.noseTip * .72);
-  };
   const head=new THREE.SphereGeometry(.225,remote?16:24,remote?12:20),positions=head.getAttribute("position");
   for(let i=0;i<positions.count;i++){
     const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);
@@ -48,13 +103,15 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
     return skinTint.clone().lerp(warmTint,cheeks*.22).multiplyScalar(1 - jawShade - .24*socket - .14*chinFold
       + Math.sin(x*75+y*59)*detail.skinVariation);
   });
-  const nose = radialPatch([0, .26, .47, .68, .84, 1], remote ? 10 : 15, (radius, angle) => {
-    const x = Math.cos(angle) * anatomy.noseWidth * 1.75 * radius;
-    const y = -.011 + Math.sin(angle) * .09 * radius;
-    const blend = 1 - THREE.MathUtils.smoothstep(radius, .65, 1);
-    return [x, y, wildsExplorerFaceFrontDepth(anatomy, x, y) - noseRelief(x, y) * blend + .005 * (1 - blend)];
-  }, -1);
-  add(nose, (_x, y) => skinTint.clone().lerp(warmTint, .17 * Math.exp(-(((y + .037) / .03) ** 2))));
+  const nose=createWildsExplorerNose(anatomy,remote);
+  const section=nose.getAttribute("uv");
+  add(nose,(_x,_y,_z,i)=>{
+    const row=section.getY(i), col=section.getX(i);
+    const aperture=row===8 && col===2;
+    const shade=aperture ? .14 : row===8 && (col===1 || col===3) ? .63
+      : row===9 && col<4 ? .79 : col===4 && row>=5 && row<=8 ? .86 : 1;
+    return skinTint.clone().lerp(warmTint,row>=5 && row<=8 && col<4 ? .115 : 0).multiplyScalar(shade);
+  });
   const lip=new THREE.Color(skin).lerp(new THREE.Color("#9f4e4a"),.44).getStyle();
   for(const side of [-1,1]) {
     const eyeY = .018 + side * detail.asymmetry;
@@ -72,10 +129,6 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
       points.setY(i, center.y+(points.getY(i)-center.y)*taper);
     }
     add(eyebrow,hair);
-    const nostrilX = side * anatomy.noseWidth * .57;
-    const nostrilY = -.05;
-    const nostrilZ = wildsExplorerFaceFrontDepth(anatomy, nostrilX, nostrilY) - noseRelief(nostrilX, nostrilY);
-    add(new THREE.SphereGeometry(.006,6,4), skinTint.clone().multiplyScalar(.29).getStyle(), [nostrilX, nostrilY, nostrilZ], [1, .42, .35]);
   }
   const lipPoint = (x: number, y: number, relief: number) => new THREE.Vector3(x, y, wildsExplorerFaceFrontDepth(anatomy, x, y) - relief);
   const w = anatomy.mouthWidth;

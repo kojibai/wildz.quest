@@ -1,5 +1,6 @@
 "use client";
 
+import { useWildsPageTurn } from "./use-wilds-page-turn";
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, MapPin, Sparkles } from "lucide-react";
 import type { WildsJourneyMemory } from "./wilds-journey";
@@ -21,6 +22,7 @@ export function WildsPersonalStory({ playerName, saga, memories, activities, loc
   const pageCount = Math.max(1, Math.ceil(trail.length / 6));
   const page = Math.min(requestedPage, pageCount - 1);
   const name = playerName.trim() || "Explorer";
+  const pageTurn = useWildsPageTurn(page, pageCount, setRequestedPage);
   return <section className="wilds-personal-story" aria-label="Your story through time">
     <div className="wilds-personal-story-now"><span><Sparkles size={12} aria-hidden="true" />Your story, right now</span><b>{saga.act.ark}</b></div>
     <h3>{name}’s living trail</h3>
@@ -32,7 +34,7 @@ export function WildsPersonalStory({ playerName, saga, memories, activities, loc
     <p className="wilds-personal-story-moment"><strong>Now, {saga.chapter.title} is unfolding.</strong> {saga.act.directive}</p>
     {trail.length ? <div className="wilds-personal-story-trail">
       <h4>Where you’ve been · {trail.length} remembered moments</h4>
-      <ol className="wilds-saga-timeline">{trail.slice(page * 6, page * 6 + 6).map(memory => <li key={memory.id}>
+      <ol className="wilds-saga-timeline" {...pageTurn}>{trail.slice(page * 6, page * 6 + 6).map(memory => <li key={memory.id}>
         <span className="wilds-saga-timeline-marker" aria-hidden="true"><MapPin size={11} /></span>
         <div><strong>{memory.label}</strong><p>{memory.companionName ? `With ${memory.companionName} · ` : ""}X {Math.round(memory.position.x)} · Z {Math.round(memory.position.z)}</p><span className="wilds-story-ledger-time">{ledgerKaiTime({ occurredAt: new Date(memory.timestamp).toJSON() ?? "" }).timing}</span></div>
       </li>)}</ol>

@@ -34,3 +34,25 @@ test("sleep uses the visible body support on a slope and a raised mattress", () 
     assert.ok(sameWildsSleepSupport(pose, { ...pose }));
   }
 });
+
+test("sleep at the 5320, -33557 summit stays supported from the corners and center at rest", async () => {
+  const { admitWildsDiscoveryPhysicalNeighborhood } = await import("../src/features/play/wilds-discovery-sites");
+  const { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } = await import("../src/features/play/wilds-site-runtime");
+  const { wildsSummitRestCenter } = await import("../src/features/play/wilds-sleep-contact");
+  const physical = admitWildsDiscoveryPhysicalNeighborhood(41,-263);
+  const runtime = prepareWildsSiteRuntime(physical);
+  const height = (x:number,z:number) => wildsSiteRuntimeGroundY(runtime,"wildz.space.outer.v1",x,z,-10);
+  for (const [x,z] of [[5320,-33557],[5320.921,-33556.7],[5319.5695,-33558.3]] as const) {
+    const y = height(x,z);
+    const center = wildsSummitRestCenter(physical.climbingLandmarks,x,y,z);
+    assert.ok(center);
+    const ground = (dx:number,dz:number) => height(x+dx,z+dz)-y;
+    const pose = projectWildsGroundSleepPose(ground,center);
+    assert.ok(Math.abs(pose.pitch-Math.PI/2)<.13);
+    for (let i=0;i<=16;i++) for (const side of [-.2,0,.2]) {
+      const dx = pose.position[0]+side, dz = pose.position[2]-1.45*i/16;
+      const offset = pose.surfaceY!+(dz-pose.position[2])*pose.slopeZ!-ground(dx,dz);
+      assert.ok(offset >= -.006 && offset < .14, String(offset));
+    }
+  }
+});

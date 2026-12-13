@@ -74,7 +74,7 @@ import type {
 import { friendlyWildzRestoreError } from "@/features/identity/wildz-restore";
 
 export function WildsInventory({
-  initialBreeding = false,
+  initialBreeding = false, buyBeans,
   state,
   ownerReceizId, firstName, crewCustody, admittedProofObjects,
   kaiMoment,
@@ -93,7 +93,7 @@ export function WildsInventory({
   onRestoreArtifact,
   readCrewHistory
 }: {
-  initialBreeding?: boolean;
+  initialBreeding?: boolean; buyBeans?:(quantity:number)=>void;
   readCrewHistory?: WildsCrewTravelHistory;
   state: PlayState;
   ownerReceizId: string;
@@ -546,7 +546,7 @@ export function WildsInventory({
         {importMessage ? <p className="wilds-import-message" role="status">{importMessage}</p> : null}
         {vaultMessage ? <p className="wilds-import-message" role="status">{vaultMessage}</p> : null}
       </header>
-      {fusionOpen && selected && <WildsFamilyStudio state={state} first={selected} chooseFirst={inspectHeldCard}
+      {fusionOpen && selected && <WildsFamilyStudio owner={ownerReceizId} custody={crewCustody} buyBeans={buyBeans} state={state} first={selected} chooseFirst={inspectHeldCard}
         now={Date.parse(kaiUPulseToISOString(kaiMoment.uPulse))}
         create={pair=>onInput({ type: "fuse-cards", ...pair, fusedAt:kaiUPulseToISOString(kaiMoment.uPulse) })}/>}
       <div className="wilds-inventory-toolbar">
@@ -637,6 +637,7 @@ export function WildsInventory({
                 {cardSaveState === "success" ? <Icons.check aria-hidden="true" size={17} /> : <Icons.seal aria-hidden="true" size={17} />}
                 <span>{selectedRetired ? "Memorial card cannot be saved" : cardSave.button}</span>
               </button>
+              <button className="button button-primary" disabled={selectedRetired || state.selectedAssetId === selected.id} onClick={() => onInput({ type: "select-asset", assetId: selected.id })} type="button">{selectedRetired ? "Retired · cannot enter game" : state.selectedAssetId === selected.id ? "Active deck leader" : "Set as active deck leader"}</button>
               {downloadMessage ? <p aria-live="polite">{downloadMessage}</p> : null}
               <Link className={styles.openCard} prefetch={false} href={liveShare?.path ?? `${profile ? "/u/" + profile.actorId : ""}/cards/${encodeURIComponent(selected.id)}`} onClick={() => { rememberStandaloneWildzCard(selected); }}>Open standalone card page</Link>
             </div>
@@ -671,7 +672,6 @@ export function WildsInventory({
             />
             <CreatureContinuityPanel asset={selected} beans={state.beans} disabled={selectedRetired} onInput={onInput} readCrewHistory={readCrewHistory} />
             <div className="wilds-inventory-actions">
-              <button className="button button-primary" disabled={selectedRetired || state.selectedAssetId === selected.id} onClick={() => onInput({ type: "select-asset", assetId: selected.id })} type="button">{selectedRetired ? "Retired · cannot enter game" : state.selectedAssetId === selected.id ? "Active deck leader" : "Set as active deck leader"}</button>
               <div className="wilds-card-send-control">
                 <label>
                   <span>Send card</span>

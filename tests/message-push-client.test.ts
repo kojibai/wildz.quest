@@ -49,3 +49,21 @@ test("configuration without a public key cannot enable push", async (context) =>
   context.mock.method(globalThis, "fetch", async () => Response.json({ configured: true, publicKey: null }));
   assert.deepEqual(await readMessagePushConfig(), { configured: false, publicKey: null });
 });
+
+test("cold reopen and updated workers reuse granted permission and the existing subscription", async context => {
+  const events: string[] = [];
+  const restore = browser(events);
+  context.mock.method(globalThis, "fetch", async () => { events.push("bind"); return Response.json({ ok: true }); });
+  try {
+    const config = { configured: true, publicKey: "AQID" };
+    Object.defineProperty(Notification, "permission", { value: "granted", configurable: true });
+    const { pushManager } = await navigator.serviceWorker.ready;
+    context.mock.method(pushManager, "getSubscription", async () => ({ toJSON: () => ({ endpoint: "https://web.push.apple.com/held" }) }));
+    await registerMessagePush(false, config);
+    await registerMessagePush(true, config);
+    assert.deepEqual(events, ["bind", "bind"]);
+    Object.defineProperty(Notification, "permission", { value: "denied" });
+    await assert.rejects(registerMessagePush(true, config), /device settings/);
+    assert.deepEqual(events, ["bind", "bind"]);
+  } finally { restore(); }
+});

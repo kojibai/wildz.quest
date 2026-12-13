@@ -21,7 +21,7 @@ import { writeWildsFirstPersonLook, WILDS_EYE_MIN_POLAR, WILDS_EYE_MAX_POLAR, wi
 import {WildsEquipmentEffects} from './WildsEquipmentEffects';
 import { advanceWildsPresenceStride, recordWildsPresenceContact, wildsPresenceAngle, type WildsPresenceMotion } from "./wilds-presence-motion";
 import { WildsGroundContactEffects } from "./WildsGroundContactEffects";
-import { projectWildsGroundSleepPose } from "./wilds-sleep-contact";
+import { projectWildsGroundSleepPose, wildsSummitRestCenter } from "./wilds-sleep-contact";
 import { createWildsLandingContact, recordWildsLandingContact, wildsQuarryContactPulse, type WildsLandingContact } from "./wilds-contact-motion";
 import type {WildsEquipmentControlState} from './wilds-equipment-controls';
 import {writeWildsEquipmentCameraOffset} from './wilds-equipment-camera';
@@ -699,7 +699,7 @@ function WildsScene({
   const eyePoseRef = useRef<WildsPlayerEyePose>({x:0,y:eyeHeight,z:0});
   const landingContactRef = useMemo(() => ({ current: createWildsLandingContact(siteSpace.spaceId) }), [siteSpace.spaceId]);
   const playerSleeping = wildsPlayerTapDestination(state.playerBreaths?.mode) === "dream";
-  const sleepingKai = Math.max(kaiMoment.uPulse, state.playerBreaths?.lastKaiUPulse ?? 0);
+  const sleepingKai = sleepingCreationBed ? Math.max(kaiMoment.uPulse, state.playerBreaths?.lastKaiUPulse ?? 0) : 0;
   const sleepPose = useMemo(() => {
     if (sleepingBed) return projectWildsBedSleepPose(sleepingBed, state.player, activeFloorY);
     if (sleepingCreationBed) return projectCreationBedSleepPose(sleepingCreationBed, state.player, activeFloorY, explorerIdentityKey || "", sleepingKai) ?? undefined;
@@ -709,8 +709,8 @@ function WildsScene({
     return projectWildsGroundSleepPose((dx, dz) => {
       if (!naturalGround) return 0;
       return outdoorSurfaceAt(x + dx, z + dz) - activeFloorY;
-    });
-  }, [activeFloorY, aerialStateRef, explorerIdentityKey, outdoorFloorY, outdoorSurfaceAt, siteSpace.spaceId, sleepingBed,
+    }, naturalGround ? wildsSummitRestCenter(siteRuntime.physical.climbingLandmarks, x, activeFloorY, z) : undefined);
+  }, [activeFloorY, aerialStateRef, explorerIdentityKey, outdoorFloorY, outdoorSurfaceAt, siteRuntime, siteSpace.spaceId, sleepingBed,
     sleepingCreationBed, sleepingKai, state.player, state.playerBreaths?.mode, swimming]);
   useEffect(() => { setFirstPerson(false); }, [explorerIdentityKey, siteSpace.spaceId, playerSleeping, vistaHeading]);
   const boot = useMemo<WildsPresenceMotion["contact"]>(() => ({
@@ -733,7 +733,7 @@ function WildsScene({
     <WildsReadabilityProvider value={readability}>
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
-      {!interior && <WildsCelestialSky expression={kaiExpression} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
+      {!interior && <WildsCelestialSky expression={kaiExpression} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
       <WildsAtmosphere celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
       {!interior && <WildsKaiAtmosphereGeometry expression={kaiExpression} qualityProfile={qualityProfile} />}
       <CameraRig equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />

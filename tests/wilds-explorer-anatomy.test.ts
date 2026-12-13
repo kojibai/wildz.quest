@@ -288,3 +288,23 @@ test('a local face fit changes skull geometry and keeps animated features and bo
   assert.deepEqual(Object.keys(before.attributes),Object.keys(after.attributes));
   before.dispose();after.dispose();
 });
+
+test("near and distant explorer noses have symmetric wings and recessed nostrils", async () => {
+  const {createWildsExplorerNose} = await import("../src/features/play/wilds-explorer-face");
+  const anatomy = projectWildsExplorerAnatomy("nose-check");
+  for (const remote of [true,false]) {
+    const geometry = createWildsExplorerNose(anatomy, remote);
+    const points = geometry.getAttribute("position");
+    const size = remote ? 9 : 11;
+    assert.equal(points.count,size*size);
+    for (let r=0;r<size;r++) for (let c=0;c<size/2;c++) {
+      const a=r*size+c,b=r*size+size-1-c;
+      assert.equal(points.getX(a)+points.getX(b),0);
+      assert.equal(points.getY(a),points.getY(b));
+      assert.equal(points.getZ(a),points.getZ(b));
+    }
+    const inset = (size-3)*size+Math.floor(size/2)+2;
+    assert.ok(points.getZ(inset)>points.getZ(inset-1) && points.getZ(inset)>points.getZ(inset+1));
+    geometry.dispose();
+  }
+});

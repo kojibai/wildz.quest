@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {deriveWildzMarketConnectQuoteV128} from '../src/lib/receiz/wildz-market-quote-v128';
-import {prepareWildzMarketFundingV128,wildzMarketFundingReferenceV128,validateWildzCardCheckoutUrlV128} from '../src/lib/receiz/wildz-market-funding-v128';
+import {marketFundingShortfallV128,prepareWildzMarketFundingV128,wildzMarketFundingReferenceV128,validateWildzCardCheckoutUrlV128} from '../src/lib/receiz/wildz-market-funding-v128';
 
 const owner={ownerReceizId:'buyer-uuid',profileHandle:'alice.receiz.id'};
 const wallet=(balance='0')=>({ok:true,wallet:{userId:owner.ownerReceizId,balancePhiMicro:balance,balanceUsd:(Number(balance)/400000).toFixed(2),quote:{usdPerPhiMicrocents:'250000000'}}});
@@ -70,4 +70,37 @@ test('uncertain or already paid sessions cannot authorize a replacement checkout
   assert.equal((await prepareWildzMarketFundingV128(request,owner,f.deps)).status,'pending');
  }
  assert.equal(f.count(),0);
+});
+
+test('Studio funding needs exactly $20.93 for a five-piece look quoted at 0.198524 Phi', async () => {
+ const snapshot=wallet();
+ snapshot.wallet.quote.usdPerPhiMicrocents='10542810000';
+ const price=deriveWildzMarketConnectQuoteV128(snapshot,{ownerUserId:owner.ownerReceizId,ownerHandle:owner.profileHandle,priceUsdCents:'2093',currentKai:100});
+ assert.equal(price.amountPhiMicro,'198524');
+ assert.equal(marketFundingShortfallV128(snapshot,price),2093n);
+ const f=fixture();
+ f.deps.walletSummary=async()=>snapshot;
+ f.deps.checkout=async input=>{
+   assert.equal(input.amountUsd,'20.93');
+   return {ok:true,checkout:{mode:'hosted',sessionId:'cs_test_12345678',url:'https://checkout.stripe.com/c/pay/cs_test_12345678',amountUsdCents:'2093',currency:'usd',referenceId:input.referenceId}};
+ };
+ const result=await prepareWildzMarketFundingV128({action:'create',purchaseId,quote:price},owner,f.deps);
+ assert.equal(result.topupUsdCents,'2093');
+});
+
+test('the quoted card amount is the smallest deposit that funds the missing micro-Phi',()=>{
+ for (const rate of [10542810000n,250000001n,10999999999n]) {
+  for (const balance of ['0','1','125','54321','198523','198524']) {
+   const snapshot=wallet();
+   snapshot.wallet.quote.usdPerPhiMicrocents=String(rate);
+   const price=deriveWildzMarketConnectQuoteV128(snapshot,{ownerUserId:owner.ownerReceizId,ownerHandle:owner.profileHandle,priceUsdCents:'2093',currentKai:100});
+   snapshot.wallet.balancePhiMicro=balance;
+   const needed=BigInt(price.amountPhiMicro)-BigInt(balance);
+   const credit=(cents:bigint)=>(cents*1_000_000_000_000n+rate/2n)/rate;
+   const topup=marketFundingShortfallV128(snapshot,price);
+   assert.ok(credit(topup)>=needed);
+   if(needed<=0n)assert.equal(topup,0n);
+   else assert.ok(topup===50n||credit(topup-1n)<needed);
+  }
+ }
 });

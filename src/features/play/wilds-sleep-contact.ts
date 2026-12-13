@@ -1,27 +1,62 @@
 import { Matrix4, Vector3, type Group, type Mesh } from "three";
+import type { WildsClimbingLandmark } from "./wilds-climbing-landmarks";
 import type { WildsBedSleepPose } from "./wilds-construction-function";
 
 const BODY_LENGTH = 1.45;
 
 export function sameWildsSleepSupport(prior: WildsBedSleepPose | undefined, next: WildsBedSleepPose) {
   return prior === next || Boolean(prior && prior.heading === next.heading && prior.pitch === next.pitch
-    && prior.surfaceY === next.surfaceY && prior.slopeX === next.slopeX
+    && prior.surfaceY === next.surfaceY && prior.slopeX === next.slopeX && prior.slopeZ === next.slopeZ
     && prior.position[0] === next.position[0] && prior.position[1] === next.position[1] && prior.position[2] === next.position[2]);
 }
 
-/** Orient the rig along the same resolved ground that supports the resting player. */
-export function projectWildsGroundSleepPose(groundAt: (x: number, z: number) => number): WildsBedSleepPose {
-  const start = .62, end = start - BODY_LENGTH;
-  const toe = groundAt(start, 0);
-  const head = groundAt(end, 0);
-  const slope = (toe - head) / BODY_LENGTH;
-  return {
-    position: [start, toe, 0],
-    surfaceY: toe,
-    slopeX: slope,
-    heading: -Math.PI / 2,
-    pitch: Math.PI / 2 + Math.atan2(toe - head, BODY_LENGTH)
+/** A summit has one pitched standing cell on the approach side. Use
+ * its long axis for rest, even when the player stopped on a corner. */
+export function wildsSummitRestCenter(sites: readonly WildsClimbingLandmark[] | undefined, x: number, y: number, z: number) {
+  for (const {ridge, heading} of sites ?? []) {
+    const {center, halfExtents, columns, rows} = ridge;
+    if (Math.abs(y - center.y - halfExtents.y) > .21 ||
+        Math.abs(x - center.x) > halfExtents.x || Math.abs(z - center.z) > halfExtents.z) continue;
+    const peak = ridge.nodes.reduce((a,b) => a.topY > b.topY ? a : b);
+    const dx = halfExtents.x / (columns - 1), dz = halfExtents.z / (rows - 1);
+    const cx = peak.x + Math.sign(heading) * dx - x, cz = peak.z + Math.sign(heading) * dz - z;
+    if (Math.abs(cx) <= dx + .1 && Math.abs(cz) <= dz + .1) return {x:cx,z:cz,alongZ:dz>dx};
+  }
+}
+
+/** Fit shoulders as well as both ends. A drop beyond the lip is never
+ * a support plane. Only search other orientations on uneven ground. */
+export function projectWildsGroundSleepPose(groundAt: (x: number, z: number) => number,
+  summit?: ReturnType<typeof wildsSummitRestCenter>): WildsBedSleepPose {
+  let best: WildsBedSleepPose | undefined, score = Infinity;
+  const fit = (cx:number, cz:number, ux:number, uz:number) => {
+    const x = cx + ux * BODY_LENGTH / 2, z = cz + uz * BODY_LENGTH / 2;
+    const sample = (t:number, side:number) => groundAt(x - t * ux - side * uz, z - t * uz + side * ux);
+    const toe = sample(0,0), head = sample(BODY_LENGTH,0);
+    const slope = Math.max(-.32, Math.min(.32, (toe - head) / BODY_LENGTH));
+    let high = -Infinity, low = Infinity;
+    for (const t of [0,.38,.75,1.12,BODY_LENGTH]) for (const side of [-.21,0,.21]) {
+      const height = sample(t,side) + slope * t;
+      high = Math.max(high,height);
+      low = Math.min(low,height);
+    }
+    // Prefer a continuous patch at the standing height. Never lower the
+    // explorer into the rock when both ends hang over opposite drops.
+    high = Math.max(high, (x * ux + z * uz) * slope);
+    const cost = high - low + Math.abs(slope) * .1 + Math.hypot(cx,cz) * .03;
+    if (cost >= score) return;
+    score = cost;
+    best = { position:[x,high,z], surfaceY:high, slopeX:slope*ux, slopeZ:slope*uz,
+      heading:Math.atan2(-ux,-uz), pitch:Math.PI / 2 + Math.atan(slope) };
   };
+  if (summit) fit(summit.x,summit.z,summit.alongZ ? 0 : 1,summit.alongZ ? 1 : 0);
+  if (!best || score > .18) fit(.62 - BODY_LENGTH / 2,0,1,0);
+  if (score > .18) {
+    for (const [ux,uz] of [[0,1],[Math.SQRT1_2,Math.SQRT1_2],[Math.SQRT1_2,-Math.SQRT1_2],[1,0]] as const) {
+      for (const shift of [0,.36,-.36,.68,-.68]) fit(shift*ux,shift*uz,ux,uz);
+    }
+  }
+  return best!;
 }
 
 /** Run once for a changed pose. Support uses the visible rig's actual vertices
@@ -30,7 +65,7 @@ export function createWildsSleepingRigPlacement() {
   const inverse = new Matrix4(), transform = new Matrix4(), vertex = new Vector3();
   return (root: Group, pose: WildsBedSleepPose) => {
     const surfaceY = pose.surfaceY ?? pose.position[1];
-    const slope = pose.slopeX ?? 0;
+    const slope = pose.slopeX ?? 0, slopeZ = pose.slopeZ ?? 0;
     root.updateWorldMatrix(true, true);
     if (root.parent) inverse.copy(root.parent.matrixWorld).invert();
     else inverse.identity();
@@ -43,7 +78,7 @@ export function createWildsSleepingRigPlacement() {
       transform.multiplyMatrices(inverse, mesh.matrixWorld);
       for (let index = 0; index < positions.count; index++) {
         vertex.fromBufferAttribute(positions, index).applyMatrix4(transform);
-        lowest = Math.min(lowest, vertex.y - (surfaceY + (vertex.x - pose.position[0]) * slope));
+        lowest = Math.min(lowest, vertex.y - (surfaceY + (vertex.x - pose.position[0]) * slope + (vertex.z - pose.position[2]) * slopeZ));
       }
     });
     return Number.isFinite(lowest) ? root.position.y - lowest + .002 : surfaceY;

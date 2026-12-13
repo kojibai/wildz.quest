@@ -2,7 +2,8 @@ import { serializeReceizPortableAssetDocument, transportReceizSealedArtifactV124
 import type {Piece} from "../../features/wardrobe/styles";
 import {openStyle,styleDocument,type StudioSettlement} from "./wildz-wardrobe";
 import {openPhotoPass,photoPassDocument} from "../../features/wardrobe/photo-pass";
-import {studioDigest} from "../../features/wardrobe/primary";
+import {beanDocument, openBeanDelivery} from "../../features/wardrobe/trail-bean-order";
+import {studioDigest, studioOrder, type StudioCart} from "../../features/wardrobe/primary";
 
 export async function issuePurchasedDesign(item:Piece|null,keyId:string,settlement:StudioSettlement,
   buyer:{assets:Pick<ReceizClient["assets"],"createProofObject">; artifacts:Pick<ReceizClient["artifacts"],"verifyAndOpen">}) {
@@ -39,4 +40,19 @@ export async function holdStudioEditions(redis:(command:(string|number)[])=>Prom
     end
     return 1`,keys.length,...keys,studioDigest([purchaseId,attempt]),action]);
   if(result!==1)throw Error("edition_locked");
+}
+
+export async function issuePurchasedBeans(cart:StudioCart,keyId:string,quote:Parameters<typeof studioOrder>[3],
+  settlement:StudioSettlement,buyer:Parameters<typeof issuePurchasedDesign>[3]) {
+  if (!cart.beans) throw Error("Missing Trail Bean lot.");
+  const order=studioOrder(cart,keyId,settlement.buyer,quote);
+  const id=order.editions[0];
+  const bytes=serializeReceizPortableAssetDocument(await beanDocument(order,cart.beans.quantity,settlement));
+  const seal=await buyer.assets.createProofObject({assetType:"proof_object",
+    payload:{bytes,mimeType:"application/vnd.receiz.portable-asset.v1+json"}},
+    {idempotencyKey:"wildz:beans:1:"+id,filename:"wildz-beans-"+id+".receizbundle"});
+  const original=await transportReceizSealedArtifactV124(seal);
+  const delivery=await openBeanDelivery(original,cart,keyId,settlement.buyer,quote,buyer.artifacts);
+  if(delivery.transfer!==settlement.transferId)throw Error("Wrong Trail Bean payment.");
+  return original;
 }

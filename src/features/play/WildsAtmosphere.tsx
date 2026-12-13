@@ -110,7 +110,6 @@ export function WildsAtmosphere({
         position={[3 - celestialKey.position[0] * .38, 4, 6 - celestialKey.position[2] * .38]} />
       <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
       <SunShafts color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />
-      <CanopyShadows />
       <PollenDrift count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />
       {hot ? <FoliageSurge /> : null}
     </group>
@@ -157,28 +156,6 @@ function SunShafts({ strength, color }: { strength: number; color: string }) {
         opacity={strength} side={THREE.DoubleSide} forceSinglePass transparent vertexColors />
     </mesh>
   );
-}
-
-function CanopyShadows() {
-  const mesh = useRef<THREE.InstancedMesh>(null);
-  useLayoutEffect(() => {
-    const matrix = new THREE.Matrix4();
-    const rotation = new THREE.Quaternion();
-    const position = new THREE.Vector3();
-    const scale = new THREE.Vector3();
-    const euler = new THREE.Euler();
-    ([[-3.1, -1.8, 1.5], [2.4, -2.7, 1.15], [3.4, 2.2, 1.75], [-2.2, 3.1, 1.22]] as const)
-      .forEach(([x, z, radius], index) => {
-        rotation.setFromEuler(euler.set(-Math.PI / 2, 0, index * .6));
-        matrix.compose(position.set(x, .006, z), rotation, scale.set(radius, radius * .62, 1));
-        mesh.current?.setMatrixAt(index, matrix);
-      });
-    if (mesh.current) mesh.current.instanceMatrix.needsUpdate = true;
-  }, []);
-  return <instancedMesh args={[undefined, undefined, 4]} name="canopy-shadows" ref={mesh}>
-    <circleGeometry args={[1, 10]} />
-    <meshBasicMaterial color="#174a32" depthWrite={false} opacity={.09} transparent />
-  </instancedMesh>;
 }
 
 function PollenDrift({ count, weather, speed, tint }: { count: number; weather: string; speed: number; tint: string }) {

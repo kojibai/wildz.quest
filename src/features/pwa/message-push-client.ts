@@ -20,7 +20,7 @@ export async function registerMessagePush(requestPermission = false, readyConfig
   if (requestPermission && (!readyConfig?.configured || !readyConfig.publicKey)) {
     throw new Error("Message notifications are temporarily unavailable. You can still read new messages in Wildz.");
   }
-  const permission = requestPermission ? await Notification.requestPermission() : Notification.permission;
+  const permission = requestPermission && Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
   if (permission !== "granted") throw new Error(permission === "denied" ? "Notifications are blocked. Allow them in your device settings." : "Notifications were not enabled.");
   const config = readyConfig ?? await readMessagePushConfig();
   if (!config.configured || !config.publicKey) throw new Error("Message notifications are temporarily unavailable. You can still read new messages in Wildz.");

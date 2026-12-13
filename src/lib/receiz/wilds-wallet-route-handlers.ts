@@ -296,7 +296,7 @@ function exactTransferProjection(value: unknown): WildsWalletPhiTransferProjecti
   throw new Error("wilds_wallet_transfer_projection_invalid");
 }
 
-function exactStagedProjection(value: unknown): WildsWalletStagedTransferProjection {
+export function exactStagedProjection(value: unknown): WildsWalletStagedTransferProjection {
   const item = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
   const keys = item ? Object.keys(item).sort() : [];
   if (!item || keys.join("\0") !== ["amountPhiMicro", "attempt", "expiresAtKai", "quotedUsdCents", "rail", "status"].sort().join("\0")

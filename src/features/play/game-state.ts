@@ -166,7 +166,7 @@ export type WildsInput = (
   | { type: "settle-creature-care"; assetId: string; ownerReceizId: string; at: string }
   | { type: "import-card"; asset: PortableCardAsset }
   | { type: "transfer-card-out"; assetId: string }
-  | { type: "fuse-cards"; parentAId: string; parentBId: string; inheritance: FusionInheritance; fusedAt: string; review?: FusionReview }
+  | { type: "fuse-cards"; parentAId: string; parentBId: string; inheritance: FusionInheritance; fusedAt: string; review?: FusionReview; ownerReceizId?: string; crewCustody?: import("../../lib/receiz/wildz-artifact-codec").WildzCrewCustody | null }
   | { type: "evolve"; assetId: string; evolvedAt: string }
   | { type: "record-growth"; assetId: string; event: GrowthEvent }
   | { type: "settle-pending-travel-growth"; limit?: number }
@@ -248,6 +248,8 @@ export type PlayState = {
   actionHistory: WildsActivityEntry[];
   activeAction: GameAction;
   beans: number;
+  /** Applied Connect transfer IDs point to the exact retained Trail Bean originals. */
+  beanPurchases?: Readonly<Record<string,string>>;
   cardXp: number;
   challenge: number;
   combo: number;
@@ -859,6 +861,7 @@ function restorePlayStateSource(
     return withWorldProgress({
       ...fallback,
       ...saved,
+      ...(foreignExplorer && saved.beanPurchases ? {beanPurchases: undefined} : {}),
       beans: foreignExplorer ? fallback.beans : restoreWildsTrailResourceBalance(saved.beans, fallback.beans),
       fusionSparks: foreignExplorer ? fallback.fusionSparks : restoreWildsTrailResourceBalance(saved.fusionSparks, fallback.fusionSparks),
       playerNourishment: restoredNourishment,
@@ -2083,7 +2086,13 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const kai = input.kaiUPulse === undefined
       ? deriveKaiKlokMoment({ occurredAt: input.fusedAt, authority: "local" })
       : deriveKaiKlokMomentFromUPulse({ uPulse: input.kaiUPulse, authority: "local" });
+    const heldOwner = state.playerNourishment?.ownerReceizId;
+    if (input.ownerReceizId && heldOwner && !sameOwnedWorldActor(heldOwner, input.ownerReceizId)) {
+      return { ...state, lastEvent: "Your explorer changed. Review the parents again." };
+    }
     const transactionInput = {
+      ownerReceizId: input.ownerReceizId ?? heldOwner,
+      crewCustody: input.crewCustody,
       parentA,
       parentB,
       inheritance: input.inheritance,
@@ -2094,6 +2103,9 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       recovery: spend && (plan.a || plan.b) ? {} : state.fusionCooldowns
     };
     const eligibility = lineageEligibility(transactionInput);
+    if (eligibility.reasons.includes("same_owner_required")) {
+      return { ...state, lastEvent: "Both parents need to be in your care. No Beans or Sparks were spent." };
+    }
     if (!eligibility.ok) return { ...state, lastEvent: eligibility.availableAt ? `A parent is resting until ${eligibility.availableAt}.` : "Earn a Fusion Spark and choose two eligible parents." };
     let transaction;
     try {

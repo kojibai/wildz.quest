@@ -83,6 +83,7 @@ export function createWildsWalletConnectPhiPort(input: {
   ensureReady?(): Promise<boolean | void>;
   /** Optional stricter application preflight after exact consent and before
    * the durable submitted checkpoint. It cannot alter this saved leg. */
+  studioReview?: { attemptId: string; staged: unknown };
   beforeSubmit?(leg: WildsWalletConnectPhiLeg, receipt: WildsWalletConnectPhiReceipt): Promise<void>;
   authorization?: Readonly<{ authorize(value: Readonly<{ attempt: string; recipientUsername: string; amountPhiMicro: string; rail: "settlement" }>): Promise<Readonly<{ artifact: unknown; challenge: unknown }>> }>;
   fetcher?(path: string, init: Readonly<{ method: "GET" | "POST"; body?: string }>): Promise<ResponsePort>;
@@ -169,9 +170,14 @@ export function createWildsWalletConnectPhiPort(input: {
           assertBinding();
           if (!entry) {
             record=await makeRoom(record);
-            const response = await request("/api/wilds/wallet/transfer/preview", { method: "POST", body: JSON.stringify({ recipientUsername: normalizeWildsWalletPublicUsername(leg.recipientHandle), amountPhiMicro: leg.amountPhiMicro, rail: "settlement", operationNonce: operationNonce(leg) }) });
-            const staged = await response.json(); assertBinding();
-            if (!response.ok || !object(staged) || staged.status !== "staged" || staged.rail !== "settlement" || staged.amountPhiMicro !== leg.amountPhiMicro || !attemptText(staged.attempt) || !Number.isSafeInteger(staged.expiresAtKai)) throw Error("The exact payment review could not be prepared. Nothing was sent.");
+            // Studio already has a server-bound preview. The encrypted attempt
+            // still needs buyer consent and exact server-side reservation.
+            const review = input.studioReview;
+            if (review && (!input.beforeSubmit || leg.recipientHandle !== "wildz.receiz.id" || review.attemptId !== leg.attemptId))
+              throw Error("Reopen the matching Studio review.");
+            const response = review ? null : await request("/api/wilds/wallet/transfer/preview", { method: "POST", body: JSON.stringify({ recipientUsername: normalizeWildsWalletPublicUsername(leg.recipientHandle), amountPhiMicro: leg.amountPhiMicro, rail: "settlement", operationNonce: operationNonce(leg) }) });
+            const staged = response ? await response.json() : review?.staged; assertBinding();
+            if (response?.ok === false || !object(staged) || staged.status !== "staged" || staged.rail !== "settlement" || staged.amountPhiMicro !== leg.amountPhiMicro || !attemptText(staged.attempt) || !Number.isSafeInteger(staged.expiresAtKai)) throw Error("The exact payment review could not be prepared. Nothing was sent.");
             entry = Object.freeze({ leg, attempt: staged.attempt, phase: "prepared" });
             record = { ...record, entries: [...record.entries, entry] }; save(record);
           }

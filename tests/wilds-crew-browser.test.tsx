@@ -130,3 +130,36 @@ test("party shortcuts preserve roster order, duplicates, search offsets and repl
   assert.deepEqual(selectWildsCrewCards({...input,entries:indexWildsCrewCards([duplicate,...cards])}),[duplicate,cards[101],cards[9999]]);
   assert.deepEqual(selectWildsCrewCards({...input,entries:indexWildsCrewCards(cards.slice(0,-1))}),[cards[101]]);
 });
+
+test("Roam mode pages turn like the Vault without selecting a creature or stealing the filter pan", () => {
+  const cards = collection(26);
+  const crew = mountPanelComponent(WildsCrewPanel);
+  const props = {cards, modes: Object.fromEntries(cards.map(c=>[c.id,"roam" as const])), accompanyingAssetIds:[], onModeChange() {}};
+  const render = () => panelElements(crew.render(props));
+  const roam = render().find(e=>e.props.children==="Roam mode");
+  (roam!.props.onClick as () => void)();
+  const first = () => render().find(e=>e.type===WildsCrewCreatureControls)?.props.card;
+  const swipe = (dx:number, dy:number, cancel=false) => {
+    const elements = render();
+    assert.equal(elements.find(e=>e.props["aria-label"]==="Find companions by experience")?.props.onPointerDownCapture,undefined);
+    const list = elements.find(e=>e.props.onPointerDownCapture)!;
+    const event = {pointerId:4,button:0,isPrimary:true,target:{closest:()=>null},currentTarget:{closest:()=>null},clientX:170,clientY:100};
+    (list.props.onPointerDownCapture as (e:object)=>void)(event);
+    if (cancel) (list.props.onPointerCancelCapture as ()=>void)();
+    (list.props.onPointerUpCapture as (e:object)=>void)({...event,clientX:170+dx,clientY:100+dy});
+    let suppressed=false;
+    (list.props.onClickCapture as (e:object)=>void)({detail:1,preventDefault(){suppressed=true;},stopPropagation(){}});
+    return suppressed;
+  };
+  assert.equal(swipe(-110,5),true);
+  assert.equal(first(),cards[12]);
+  assert.equal(swipe(5,100),false);
+  assert.equal(swipe(-100,1,true),false);
+  assert.equal(first(),cards[12]);
+  swipe(-110,0);
+  swipe(-110,0);
+  assert.equal(first(),cards[24]);
+  swipe(110,0);
+  assert.equal(first(),cards[12]);
+  crew.unmount();
+});

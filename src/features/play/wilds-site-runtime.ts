@@ -123,6 +123,11 @@ function isBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: numb
       const outsideX = Math.abs(dx) > h.x + .000001, outsideZ = Math.abs(dz) > h.z + .000001;
       const onTop = Math.abs(sy - c.y - h.y) <= .00001 && Math.abs(px) <= h.x + .000001 && Math.abs(pz) <= h.z + .000001;
       if (onTop && (outsideX || outsideZ) && y < sy) continue;
+      // A row of adjacent stair blocks shares one wall. After stepping
+      // down next to it, allow motion parallel to that face across seams.
+      const alongRidge = solid.id.startsWith("wildz.climbing-landmark.v1:") && (sx !== x || sz !== z);
+      if (alongRidge && ((outsideX && dx === px && Math.abs(pz) <= h.z) ||
+        (outsideZ && dz === pz && (Math.abs(px) <= h.x || solid.id.includes(":rock:return-"))))) continue;
       if (Math.abs(px) <= h.x + radius && Math.abs(pz) <= h.z + radius &&
         ((outsideX && Math.abs(px) > h.x && px * (x - sx) > 0) ||
          (outsideZ && Math.abs(pz) > h.z && pz * (z - sz) > 0))) continue;
@@ -290,59 +295,71 @@ function floorAndCeiling(output: { floorY: number; ceilingY: number; flooded: bo
   }
   return surface;
 }
-function mountainObstruction(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number, canClimb: boolean) {
-  if (canClimb) return 0;
+function mountainObstruction(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number) {
   const top = mountainCircleValue(runtime, spaceId, x, z, radius, "topY");
   const rise = mountainCircleValue(runtime, spaceId, x, z, radius, "rise");
   return Number.isFinite(top) && rise > 2.2 ? Math.max(0, top - y) : 0;
-}
-function movementBlocked(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number, canClimb: boolean, sourceObstruction: number, airborneWorldY?: number, mountainReferenceY = y, descending = false, sx = x, sz = z) {
-  if (isBlocked(runtime, spaceId, x, y, z, radius, sx, mountainReferenceY, sz)) return true;
-  if (Number.isFinite(airborneWorldY)) {
-    const top = mountainCircleValue(runtime, spaceId, x, z, radius, "topY");
-    return Number.isFinite(top) && top + .35 > airborneWorldY!;
-  }
-  // Compare both ends of a slope from the same standing height. Comparing the
-  // destination to its seabed can turn a downhill step into an uphill obstacle.
-  const obstruction = mountainObstruction(runtime, spaceId, x, mountainReferenceY, z, radius, canClimb);
-  // A capsule still overlaps the uphill side of a ridge for several short
-  // steps after its feet have started descending. That retained overlap is not
-  // a new climb obstruction: let the lower destination floor carry the player
-  // off the ridge, while a rising destination remains climb-gated.
-  return obstruction > .05 && !descending && obstruction >= sourceObstruction - .000001;
 }
 export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, runtime: WildsSiteRuntimeProjection, spaceId: string, sx: number, sy: number, sz: number, tx: number, tz: number, radius: number, fallback = sy, canClimb = false, airborneWorldY?: number, groundBodyHeight?: number) {
   movementWrites += 1; output.blockedByClimb = false;
   const interior = spaceId !== OUTER;
   const airborne = Number.isFinite(airborneWorldY);
   const targetY = airborne ? airborneWorldY! : interior ? sy : fallback;
-  const sourceObstruction = mountainObstruction(runtime, spaceId, sx, sy, sz, radius, canClimb);
-  const targetClimbObstruction = airborne ? 0 : mountainObstruction(runtime, spaceId, tx, sy, tz, radius, canClimb);
-  const sourceGroundY = wildsSiteRuntimeGroundY(runtime, spaceId, sx, sz, sy);
-  const targetGroundY = wildsSiteRuntimeGroundY(runtime, spaceId, tx, tz, wildsTerrainElevation(tx, tz));
-  const descending = !airborne && targetGroundY < sourceGroundY - .03;
+  // Only query a slope once per candidate. A blocked diagonal and each
+  // possible slide have different floors, even within one triangle.
+  let sourceObstruction: number | undefined, sourceGroundY: number | undefined;
+  let blockedByClimb = false;
   const blockedAt = (x: number, z: number, surface: WildsSiteSurface | undefined, footY: number) => {
     const crossing = crossingFloorAt(runtime, spaceId, x, z);
-    // A diagonal slide beside a cliff has its own ground height. The rejected
-    // target may be on top of the wall, above the actual collision band.
     const collisionY = airborne ? targetY : crossing?.center.y ?? footY;
-    return (interior && !surface) || (!airborne && crossing !== undefined && crossing.center.y > sy + .54)
-      || movementBlocked(runtime, spaceId, x, collisionY, z, radius, canClimb, sourceObstruction, airborneWorldY, sy, descending, sx, sz)
-      || (groundBodyHeight !== undefined && !airborne && !wildsSiteHeadroomIsClear(runtime, spaceId, x, crossing?.center.y ?? surface?.center.y ?? footY, z, groundBodyHeight, radius));
+    if ((interior && !surface) || (!airborne && crossing !== undefined && crossing.center.y > sy + .54)
+      || isBlocked(runtime, spaceId, x, collisionY, z, radius, sx, sy, sz)) return true;
+    if (airborne) {
+      const top = mountainCircleValue(runtime, spaceId, x, z, radius, "topY");
+      return Number.isFinite(top) && top + .35 > airborneWorldY!;
+    }
+    if (!canClimb) {
+      const obstruction = mountainObstruction(runtime, spaceId, x, sy, z, radius);
+      if (obstruction > .05) {
+        sourceGroundY ??= wildsSiteRuntimeGroundY(runtime, spaceId, sx, sz, sy);
+        // Shoulders may overlap a higher face while the feet follow a
+        // contour. Keep other mountains and stationary clearance tests strict.
+        const floor = wildsSiteRuntimeGroundY(runtime, spaceId, x, z, wildsTerrainElevation(x, z));
+        const rise = floor - sourceGroundY;
+        const ridge = rise <= .54 && Math.abs(sy - sourceGroundY) < .08 &&
+          (crossing?.siteKey.startsWith("wildz.climbing-landmark.v1:") ||
+           at(indexFor(runtime).mountains, spaceId, sx, sz).some(field =>
+             field.id.endsWith(":spine") && Math.abs(sx - field.center.x) <= field.halfExtents.x + radius
+             && Math.abs(sz - field.center.z) <= field.halfExtents.z + radius));
+        // A shallow dip has higher rock on BOTH sides of the step. A
+        // continuous uphill slope still needs a climbing companion.
+        const contour = ridge && (rise <= .000001 || wildsSiteRuntimeGroundY(runtime, spaceId,
+          sx + (sx - x), sz + (sz - z), -Infinity) > sourceGroundY + .02);
+        if (rise >= -.03 && !contour) {
+          sourceObstruction ??= mountainObstruction(runtime, spaceId, sx, sy, sz, radius);
+          if (obstruction >= sourceObstruction - .000001) {
+            if (x === tx && z === tz) blockedByClimb = true;
+            return true;
+          }
+        }
+      }
+    }
+    return groundBodyHeight !== undefined && !wildsSiteHeadroomIsClear(runtime, spaceId, x, crossing?.center.y ?? surface?.center.y ?? footY, z, groundBodyHeight, radius);
   };
+  const groundAt = (x: number, z: number) => airborne || interior ? targetY :
+    wildsSiteRuntimeGroundY(runtime, spaceId, x, z, groundBodyHeight === undefined ? sy : wildsTerrainElevation(x, z));
   let x = tx, z = tz, surface = surfaceAt(runtime, spaceId, x, targetY, z);
   const blocked = blockedAt(x, z, surface, targetY);
   if (blocked) {
     const xSurface = surfaceAt(runtime, spaceId, tx, targetY, sz);
-    const slideFloor = (x: number, z: number) => groundBodyHeight === undefined || interior ? sy : wildsTerrainElevation(x, z);
-    if (tx !== sx && tz !== sz && !blockedAt(tx, sz, xSurface, slideFloor(tx, sz))) { z = sz; surface = xSurface; }
+    if (tx !== sx && tz !== sz && !blockedAt(tx, sz, xSurface, groundAt(tx, sz))) { z = sz; surface = xSurface; }
     else {
       const zSurface = surfaceAt(runtime, spaceId, sx, targetY, tz);
-      if (tx !== sx && tz !== sz && !blockedAt(sx, tz, zSurface, slideFloor(sx, tz))) { x = sx; surface = zSurface; }
+      if (tx !== sx && tz !== sz && !blockedAt(sx, tz, zSurface, groundAt(sx, tz))) { x = sx; surface = zSurface; }
       else { x = sx; z = sz; surface = surfaceAt(runtime, spaceId, x, sy, z); }
     }
   }
-  output.x = q(x); output.z = q(z); output.blocked = blocked && x === sx && z === sz; output.blockedByClimb = output.blocked && targetClimbObstruction > .05;
+  output.x = q(x); output.z = q(z); output.blocked = blocked && x === sx && z === sz; output.blockedByClimb = output.blocked && blockedByClimb;
   // Air height is a collision query, never the persistent ground/frame origin.
   // Without an authored surface, keep the caller's terrain floor underneath flight.
   const floorFallback = !interior && !airborne

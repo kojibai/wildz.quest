@@ -1,5 +1,6 @@
 "use client";
 
+import { useWildsPageTurn } from "./use-wilds-page-turn";
 import { useMemo, useState } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, List, Search } from "lucide-react";
 import { ledgerKaiTime, type WildsActivityEntry } from "./wallet/wilds-activity-history";
@@ -22,6 +23,7 @@ export function WildsStoryLedger({ entries, onOpenLedger }: { entries: readonly 
       && (!search || `${entry.title} ${entry.detail} ${entry.id}`.toLocaleLowerCase().includes(search)));
   }, [ordered, query, authority]);
   const page = pageWildsStoryLedger(matching, requestedPage);
+  const pageTurn = useWildsPageTurn(page.page, page.pageCount, setRequestedPage);
   return <section className="wilds-story-ledger" aria-label="Gameplay story ledger">
     <header><span><List size={17} aria-hidden="true" /><h4>Gameplay ledger</h4></span><b>{entries.length} records</b></header>
     <p>Your recorded actions, what they changed, and their original Kai time. Local records describe your device’s activity; world records describe shared events. Source details show the recorded authority and world-law evidence.</p>
@@ -33,7 +35,7 @@ export function WildsStoryLedger({ entries, onOpenLedger }: { entries: readonly 
         </select>
       </div>
       <p className="wilds-story-ledger-range" role="status">{page.total ? `Showing ${page.start}–${page.end} of ${page.total} · newest first` : "No records match this search."}</p>
-      <ol className="wilds-story-ledger-list">{page.entries.map(entry => {
+      <ol className="wilds-story-ledger-list" {...pageTurn}>{page.entries.map(entry => {
         const timing = ledgerKaiTime({ uPulse: entry.uPulse });
         const decision = entry.constitution;
         const evidence = recordedStrings(decision?.evidence);

@@ -151,3 +151,14 @@
   .grid .tick {width:11px;right:2px}
   .grid .sample {width:26px}
 }
+
+.studio.beanShop[open] {
+  display:block;width:min(92vw,420px);height:auto;overflow:auto;
+  max-height:calc(100dvh - var(--wildz-top-hud-inset, 16px) - env(safe-area-inset-bottom, 0px) - 30px);
+  padding:0;border-radius:22px;
+}
+.beanShop > section {padding:8px 20px;color:var(--muted);line-height:1.5}
+.beanShop > section p:first-child {color:var(--mint)}
+.beanShop > header button {font-size:22px}
+.beanShop > footer > div {flex-wrap:wrap}
+.beanShop > footer button {flex:1;min-width:140px}

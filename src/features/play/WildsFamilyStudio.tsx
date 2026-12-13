@@ -1,6 +1,8 @@
 "use client";
 
 import {useMemo, useState} from "react";
+import {canParentInWildzCrew} from "./living-lineage";
+import type {WildzCrewCustody} from "../../lib/receiz/wildz-artifact-codec";
 import type {FusionInheritance} from "./card-fusion";
 import {fusionPlan, recoveryTime, REST_BEANS, SPARK_BEANS, type FusionReview} from "./fusion-plan";
 import {isPlayableAsset, type PlayState} from "./game-state";
@@ -15,7 +17,10 @@ import styles from "./WildsInventory.module.css";
 type Card = PlayState["inventory"][number];
 type Pair = {parentAId:string; parentBId:string; inheritance:FusionInheritance; review:FusionReview};
 
-export function WildsFamilyStudio({state,first,now,chooseFirst,create}:{
+export function WildsFamilyStudio({state,first,now,chooseFirst,create,buyBeans,owner,custody}:{
+  owner:string;
+  custody?:WildzCrewCustody|null;
+  buyBeans?:(quantity:number)=>void;
   state:PlayState; first:Card; now:number; chooseFirst:(id:string)=>void; create:(pair:Pair)=>void;
 }) {
   const [showFirst,setShowFirst]=useState(false);
@@ -31,9 +36,10 @@ export function WildsFamilyStudio({state,first,now,chooseFirst,create}:{
   const plan=second && fusionPlan(state,first,second,now);
   const issue=!playable ? "Choose two active creatures with vitality. Retired cards stay in your family tree."
     : !second ? "Choose a second parent. Any two species can pair."
-    : first.manifest.ownerReceizId!==second.manifest.ownerReceizId ? "These cards carry different original owners. Choose two with the same recorded owner."
+    : !canParentInWildzCrew(first,owner,custody) ? `Choose a first parent in your care. This Vault can’t verify custody of ${first.manifest.name}.`
+    : !canParentInWildzCrew(second,owner,custody) ? `Choose a partner in your care. This Vault can’t verify custody of ${second.manifest.name}.`
     : !plan?.valid ? "Check your Trail Bean and Spark balances." : "";
-  const key=JSON.stringify([plan?.review,inheritance,state.beans,state.fusionSparks]);
+  const key=JSON.stringify([owner,plan?.review,inheritance,state.beans,state.fusionSparks]);
   const reviewing=confirmed===key;
   const last=state.actionHistory?.at(-1);
   const remaining=100-state.missionProgress;
@@ -45,7 +51,7 @@ export function WildsFamilyStudio({state,first,now,chooseFirst,create}:{
     <div className={styles.progress}>
       <strong>Next free Spark</strong><span>{state.missionProgress} / 100</span>
       <progress max={100} value={state.missionProgress} aria-label="Expedition progress toward a free Spark"/>
-      <p>{remaining} points left. Capture +5 · Battle win +3 · Level up +2</p>
+      <p>{remaining} {remaining===1?"point":"points"} left. Capture +5 · Battle win +3 · Level up +2</p>
     </div>
     <div className={styles.pair}>
       {[first,second].map((card,i)=>{
@@ -74,10 +80,15 @@ export function WildsFamilyStudio({state,first,now,chooseFirst,create}:{
       <p>{inheritance==="balanced" ? "The child takes one family line" : `The child follows ${(inheritance==="parent_a"?first:second).manifest.name}’s family`} and blends both parents’ colors and markings.</p>
       <div className={styles.review}>
         <strong>{reviewing ? "Confirm birth" : "Birth cost"} · {cost}</strong>
-        {plan.spark>0 && <p>Spark · {SPARK_BEANS} beans. Finish your expedition for a free Spark.</p>}
+        {plan.spark>0 && <p>1 Spark costs {SPARK_BEANS} Trail Beans. Finish your expedition for a free Spark.</p>}
         {until>0 && <p>Early return · {REST_BEANS} per resting parent. Free in {recoveryTime(until,now)}.</p>}
         <p>Both parents stay with you and rest for 24 hours.</p>
-        {plan.missing>0 ? <p role="status">Earn {plan.missing} more beans or complete the free requirements above. <small>Card preview · ${(plan.shortfallCents/100).toFixed(2)} shortfall · Checkout unavailable</small></p> :
+        {plan.missing>0 ? <>
+          <p role="status">Earn {plan.missing} more Trail Beans or complete the free requirements above.</p>
+          {buyBeans ? <button type="button" className="button button-primary" onClick={()=>buyBeans(plan.missing)}>
+            Get {plan.missing} Trail Bean{plan.missing===1?"":"s"} · ${(plan.shortfallCents/100).toFixed(2)}
+          </button> : <small>Connect your wallet to buy the missing Beans.</small>}
+        </> :
           reviewing && <p>After this birth · {Math.max(0,state.fusionSparks-1)} Sparks · {state.beans-plan.beans} Trail Beans</p>}
       </div>
       {!plan.missing && <button className="button button-primary" type="button" onClick={()=>{
@@ -85,7 +96,7 @@ export function WildsFamilyStudio({state,first,now,chooseFirst,create}:{
         setAttempt(last?.id??"");
         setConfirmed("");
         create({parentAId:first.id,parentBId:second.id,inheritance,review:plan.review});
-      }}>{reviewing ? "Confirm · "+cost : "Review birth"}</button>}
+      }}>{reviewing ? "Confirm birth · "+cost : plan.spark ? "Review birth · Use "+cost : "Review birth"}</button>}
       {reviewing && <button type="button" className="button button-outline" onClick={()=>setConfirmed("")}>Edit pair</button>}
       {attempt!==null && last?.title==="fuse cards" && last.id!==attempt && <p role="status">{last.detail}</p>}
     </>}

@@ -400,7 +400,10 @@ describe("Receiz Wilds rendering contract", () => {
 
     assert.match(atmosphere, /function SunShafts/);
     assert.match(atmosphere, /function PollenDrift/);
-    assert.match(atmosphere, /function CanopyShadows/);
+    assert.doesNotMatch(atmosphere, /canopy-shadows|circleGeometry/);
+    assert.match(atmosphere, /<directionalLight\s+castShadow/);
+    const trees = await readFile("src/features/play/WildsEnvironment.tsx", "utf8");
+    assert.match(trees, /castShadow.*name="ecology-trunk"/);
     assert.match(atmosphere, /foliage-surge/);
     assert.match(world, /<WildsAtmosphere/);
   });

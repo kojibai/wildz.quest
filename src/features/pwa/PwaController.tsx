@@ -65,6 +65,7 @@ export function PwaController() {
     window.addEventListener("beforeinstallprompt", captureInstallPrompt);
     const enableCareNotifications = () => {
       if (!("Notification" in window) || Notification.permission === "denied") return;
+      if (Notification.permission === "granted") { window.dispatchEvent(new Event(WILDZ_CARE_NOTIFICATIONS_READY)); return; }
       void Notification.requestPermission().then((permission) => {
         if (permission === "granted") window.dispatchEvent(new Event(WILDZ_CARE_NOTIFICATIONS_READY));
       });

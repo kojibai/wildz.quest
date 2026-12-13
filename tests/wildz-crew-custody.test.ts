@@ -297,3 +297,72 @@ test("native crew recovery rejects unsigned memory, another held key, edited adm
  assert.equal(await readWildzNativeBearerCrewCustody(database,sha,{keyId:"held-key",actorId:"keeper.receiz.id"}),null);
  assert.equal(await readWildzNativeBearerCrewCustody(database,sha,{keyId:"held-key",actorId:"another.receiz.id"}),null);
 });
+
+test("a received parent and a home parent can breed for 60 Beans after offline custody reopen", async () => {
+  const { applyWildsInput, createOwnerBoundInitialPlayState } = await import("../src/features/play/game-state");
+  const { fusionPlan } = await import("../src/features/play/fusion-plan");
+  const { verifyLivingCard } = await import("../src/features/play/living-card-proof");
+  const { WildsFamilyStudio } = await import("../src/features/play/WildsFamilyStudio");
+  const { mountPanelComponent, panelElements } = await import("./support/panel-component-harness");
+  const f = fixture(), db = createMemoryWildzContinuityDatabase(), keeper = { keyId: "keeper-key", actorId: "keeper" };
+  const token = readWildzArtifactCrewCustody(await f.codec.inspect({ bytes: sourceBytes, mimeType: "application/json" }));
+  const at = "2026-07-16T13:00:00.000Z";
+  const base = createOwnerBoundInitialPlayState("keeper","2026-07-15T11:00:00.000Z");
+  const inventory = await prepareWildsIncomingInventory([card,base.inventory[0]!]);
+  await retainWildzInventoryMemory(db,keeper,inventory);
+  await retainWildzCrewCustodyMemory(db,keeper,token,inventory);
+  const cold = await restoreWildzInventoryMemory(db,keeper,structuredClone(inventory));
+  assert.ok(cold);
+  const custody = await restoreWildzCrewCustodyMemory(db,keeper,cold);
+  assert.ok(custody);
+  const state = {...base, inventory:cold, beans:446, fusionSparks:0, missionProgress:99};
+  const first = cold.find(c=>c.id===card.id)!, partner = cold.find(c=>c.id!==card.id)!;
+  const { review } = fusionPlan(state,first,partner,Date.parse(at));
+  const action = { type:"fuse-cards" as const, fusedAt:at, inheritance:"balanced" as const, review,
+    parentAId:first.id, parentBId:partner.id, ownerReceizId:"keeper" };
+  for (const rejected of [action, {...action,crewCustody:{owner:"keeper"}}, {...action,ownerReceizId:"other",crewCustody:custody}]) {
+    const denied = applyWildsInput(state,rejected);
+    assert.equal(denied.beans,446);
+    assert.equal(denied.inventory,cold);
+  }
+  const ui = mountPanelComponent(WildsFamilyStudio);
+  let calls=0;
+  const render = () => panelElements(ui.render({state,first,now:Date.parse(at),owner:"keeper",custody,
+    chooseFirst(){},create(pair){calls++;assert.deepEqual(pair,{parentAId:first.id,parentBId:partner.id,inheritance:"balanced",review});}}));
+  const picker = render().find(e=>e.props.choose && !e.props.first)!;
+  (picker.props.choose as (id:string)=>void)(partner.id);
+  const reviewButton = render().find(e=>e.type==="button" && String(e.props.children).includes("Review birth"))!;
+  assert.match(String(reviewButton.props.children), /60 Trail Beans/);
+  (reviewButton.props.onClick as ()=>void)();
+  assert.equal(calls,0);
+  const confirm = render().find(e=>e.type==="button" && String(e.props.children).includes("Confirm birth"))!;
+  (confirm.props.onClick as ()=>void)();
+  assert.equal(calls,1);
+  ui.unmount();
+  const next = applyWildsInput(state,{...action,crewCustody:custody});
+  assert.equal(next.inventory.length,3,next.lastEvent);
+  assert.equal(next.beans,386);
+  assert.equal(next.fusionSparks,0);
+  assert.equal(next.missionProgress,99);
+  const child = next.inventory.find(c=>c.id===next.lineageReveal?.childId)!;
+  assert.equal(child.manifest.ownerReceizId,"keeper");
+  const parent = next.inventory.find(c=>c.id===first.id)!;
+  assert.equal(parent.manifest.ownerReceizId,"original");
+  assert.equal(canOperateWildzCrewCard(parent,"keeper",custody),true);
+  const { isLivingCardAsset } = await import("../src/features/play/living-card-types");
+  for (const c of next.inventory) {
+    assert.ok(isLivingCardAsset(c));
+    assert.equal(verifyLivingCard(c).ok,true);
+  }
+  const replay = applyWildsInput(next,{...action,crewCustody:custody});
+  assert.equal(replay.beans,386);
+  assert.equal(replay.inventory,next.inventory);
+  await retainWildzInventoryMemory(db,keeper,next.inventory);
+  await retainWildzCrewCustodyMemory(db,keeper,custody,next.inventory);
+  const reopened = await restoreWildzInventoryMemory(db,keeper,structuredClone(next.inventory));
+  assert.ok(reopened);
+  const restored = await restoreWildzCrewCustodyMemory(db,keeper,reopened);
+  assert.equal(canOperateWildzCrewCard(reopened.find(c=>c.id===first.id)!,"keeper",restored),true);
+  assert.deepEqual(reopened.map(c=>c.proof.digest),next.inventory.map(c=>c.proof.digest));
+  assert.equal(f.opens(),1);
+});

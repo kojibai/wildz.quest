@@ -28,10 +28,12 @@ function admitRequest(value:WildzMarketFundingRequestV128){
 export function marketFundingShortfallV128(wallet:unknown,quote:WildzMarketConnectQuoteV128){
  const balance=(wallet as {wallet:{balancePhiMicro:string}}).wallet.balancePhiMicro;
  if(BigInt(balance)>=BigInt(quote.amountPhiMicro))return 0n;
- // Round the missing native value up to USD cents, respecting the provider's
- // 50-cent minimum. Excess funding remains in the buyer's wallet.
+ // Invert Receiz phiMicroFromUsdCents exactly. A deposit of c cents
+ // credits floor((c * 10^12 + rate/2) / rate) micro-Phi. Rounding a
+ // previously rounded quote up again can add an unnecessary cent.
  const missing=BigInt(quote.amountPhiMicro)-BigInt(balance);
- const cents=(missing*BigInt(quote.usdPerPhiMicrocents)+999_999_999_999n)/1_000_000_000_000n;
+ const rate=BigInt(quote.usdPerPhiMicrocents);
+ const cents=(missing*rate-rate/2n+999_999_999_999n)/1_000_000_000_000n;
  const topup=cents<50n?50n:cents;
  if(topup>10_000_000n)throw Error('The missing funds exceed the card checkout maximum of $100,000. Fund your wallet before approving this purchase.');
  return topup;

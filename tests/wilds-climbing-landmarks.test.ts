@@ -181,3 +181,22 @@ test('a climbing lead can walk from the overlook to the peak and back above buri
     }
   }
 });
+
+test("a walker can leave narrow ridge seams after reopening without a climbing companion", () => {
+  for (const [rx,rz,x,z,dx,dz] of [
+    [40,-247,5194.97,-31514.85,1,0],
+    [40,-247,5184.97,-31508.6,0,1],
+    [41,-263,5303.75,-33560.5,0,-1],
+    [41,-263,5303.75,-33446.5,0,-1],
+  ] as const) {
+    const siteRuntime = prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(rx,rz));
+    const y = wildsSiteRuntimeGroundY(siteRuntime,OUTER,x,z,wildsTerrainElevation(x,z));
+    const held = {...initialPlayState.siteSpace,position:{x,y,z}};
+    const siteSpace = normalizeWildsSiteSpaceState(JSON.parse(JSON.stringify(held)), held.position);
+    const result = applyWildsInput({...initialPlayState,player:{x,z},siteSpace}, {
+      type:"move-vector", x:dx, z:dz, crouched:false, mode:"walk", siteRuntime
+    });
+    assert.ok(Math.abs(result.player.x - x - dx * worldBounds.analogStep)<1e-6, String(x));
+    assert.ok(Math.abs(result.player.z - z - dz * worldBounds.analogStep)<1e-6, String(z));
+  }
+});

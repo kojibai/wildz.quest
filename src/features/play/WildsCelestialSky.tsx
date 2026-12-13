@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import type { useWildsCelestialKey } from "./WildsAtmosphere";
-import { foliageWindForScene } from "./use-wilds-foliage-breeze";
+import { CLOUD_FRAGMENT, CLOUD_VERTEX, createWildsCloudNoise } from "./wilds-cloud-bank";
+import { foliageWindForScene, wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { KaiWorldExpression } from "./kai-moment-expression";
@@ -81,15 +82,23 @@ export function WildsCelestialSky({
   expression,
   celestialKey,
   qualityProfile,
-  submerged
+  player, floorY, submerged
 }: {
   expression: KaiWorldExpression;
   celestialKey: ReturnType<typeof useWildsCelestialKey>;
   qualityProfile: WildsQualityProfile;
+  player: { x: number; z: number };
+  floorY: number;
   submerged?: RefObject<boolean>;
 }) {
   const sky = useRef<THREE.Group>(null);
   const drift = useMemo(() => new THREE.Vector2(), []);
+  const noise = useMemo(createWildsCloudNoise, []);
+  useEffect(() => () => noise.dispose(), [noise]);
+  const cloudWind = useMemo(() => new THREE.Vector2(), []);
+  const origin = useMemo(() => new THREE.Vector3(), []);
+  const rain = useMemo(() => ({ value: 0 }), []);
+  const steps = useMemo(() => ({ CLOUD_STEPS: qualityProfile.tier === "low" ? 7 : qualityProfile.tier === "medium" ? 11 : 16 }), [qualityProfile.tier]);
   const mist = useMemo(() => new THREE.Color(), []);
   useFrame(({ scene, camera }, delta) => {
     if (!sky.current) return;
@@ -97,6 +106,14 @@ export function WildsCelestialSky({
     if (!sky.current.visible) return;
     sky.current.position.copy(camera.position);
     if (scene.fog) mist.copy(scene.fog.color); else mist.set(expression.sky.horizon);
+    origin.set(player.x, floorY, player.z);
+    const weather = wildsFieldForScene(scene)?.weather;
+    rain.value = weather?.precipitation ?? 0;
+    if (weather && !qualityProfile.reducedMotion) {
+      const dt = Math.min(delta, .05) * .21;
+      cloudWind.x += weather.windX * dt;
+      cloudWind.y += weather.windZ * dt;
+    }
     const breeze = foliageWindForScene(scene);
     if (breeze && !qualityProfile.reducedMotion) drift.addScaledVector(breeze, Math.min(.05, delta) * 2.5);
   });
@@ -113,6 +130,9 @@ export function WildsCelestialSky({
     uLight: { value: celestialKey.direction },
     uGlow: { value: celestialKey.glow }
   }), [celestialKey, drift, mist, expression]);
+  const cloudUniforms = useMemo(() => ({
+    ...skyUniforms, uNoise: { value: noise }, uWind: { value: cloudWind }, uOrigin: { value: origin }, uRain: rain
+  }), [skyUniforms, noise, cloudWind, origin, rain]);
   useEffect(() => () => starGeometry.dispose(), [starGeometry]);
   useEffect(() => () => constellationGeometry.dispose(), [constellationGeometry]);
 
@@ -129,6 +149,11 @@ export function WildsCelestialSky({
           uniforms={skyUniforms}
           vertexShader={SKY_VERTEX_SHADER}
         />
+      </mesh>
+      <mesh name="mountain-cloud-banks" renderOrder={-898} frustumCulled={false} raycast={() => null}>
+        <sphereGeometry args={[1, 16, 8]} />
+        <shaderMaterial transparent depthWrite={false} side={THREE.BackSide}
+          defines={steps} uniforms={cloudUniforms} vertexShader={CLOUD_VERTEX} fragmentShader={CLOUD_FRAGMENT} />
       </mesh>
       <points geometry={starGeometry} renderOrder={-900} rotation={[0, celestialRotation, 0]}>
         <pointsMaterial

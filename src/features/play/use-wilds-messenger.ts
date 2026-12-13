@@ -105,7 +105,10 @@ export function useWildsMessenger(input: {
   const [messageAlert, setMessageAlert] = useState<{ peer: WildsMessengerParticipant; body: string } | null>(null);
   const [notificationSupport, setNotificationSupport] = useState(false);
   const [pushConfig, setPushConfig] = useState<MessagePushConfig | null>(null);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const [pushOwner, setPushOwner] = useState<string | null>(null);
+  const pushBinding = useRef({ pending: false, registered: false });
+  const [checkingPush, setCheckingPush] = useState(false);
+  const [pushPermission, setPushPermission] = useState<NotificationPermission>("default");
   const [notificationError, setNotificationError] = useState("");
   const [enablingNotifications, setEnablingNotifications] = useState(false);
   const inboxReadyRef = useRef(false);
@@ -295,32 +298,96 @@ export function useWildsMessenger(input: {
     return () => window.clearTimeout(timer);
   }, [messageAlert]);
 
+  const notificationsEnabled = inboxEnabled && pushOwner === input.selfId;
   const enableNotifications = useCallback(async () => {
+    const binding = pushBinding.current;
+    if (binding.pending || checkingPush || enablingNotifications || !inboxEnabled) return;
+    binding.pending = true;
     setEnablingNotifications(true);
     setNotificationError("");
-    try { await registerMessagePush(true, pushConfig ?? undefined); setNotificationsEnabled(true); }
-    catch (cause) { setNotificationError(cause instanceof Error ? cause.message : "Could not enable notifications."); }
-    finally { setEnablingNotifications(false); }
-  }, [pushConfig]);
+    try {
+      await registerMessagePush(true, pushConfig ?? undefined);
+      if (binding === pushBinding.current) {
+        binding.registered = true;
+        setPushOwner(input.selfId);
+      }
+    } catch (cause) {
+      if (binding === pushBinding.current) setNotificationError(cause instanceof Error ? cause.message : "Could not enable notifications.");
+    } finally {
+      binding.pending = false;
+      if (binding === pushBinding.current) {
+        if (supportsMessagePush()) setPushPermission(Notification.permission);
+        setEnablingNotifications(false);
+      }
+    }
+  }, [pushConfig, checkingPush, enablingNotifications, inboxEnabled, input.selfId]);
 
   useEffect(() => {
-    setNotificationsEnabled(false);
+    const binding = { pending: false, registered: false };
+    pushBinding.current = binding;
+    setCheckingPush(false);
+    setEnablingNotifications(false);
+    setPushOwner(null);
     setPushConfig(null);
     setNotificationError("");
     const supported = supportsMessagePush();
     setNotificationSupport(supported);
     if (!inboxEnabled || input.selfId.startsWith("guest:") || !supported) return;
     let cancelled = false;
-    void readMessagePushConfig().then(async (config) => {
-      if (cancelled) return;
-      setPushConfig(config);
-      if (!config.configured || Notification.permission !== "granted") return;
-      await registerMessagePush(false, config);
-      if (!cancelled) setNotificationsEnabled(true);
-    }).catch((cause) => {
-      if (!cancelled) setNotificationError(cause instanceof Error ? cause.message : "Message notifications are temporarily unavailable.");
-    });
-    return () => { cancelled = true; };
+    let permission: NotificationPermission | undefined;
+    // A worker replacement can happen without a reload. Rebind the same
+    // browser subscription, silently, even when the inbox is closed.
+    const restore = async (force = false) => {
+      if (cancelled || binding.pending) return;
+      const current = Notification.permission;
+      if (!force && (current === "granted" ? binding.registered : !binding.registered && permission === current)) return;
+      permission = current;
+      setPushPermission(current);
+      if (current !== "granted") {
+        binding.registered = false;
+        setPushOwner(null);
+      }
+      binding.pending = true;
+      setCheckingPush(true);
+      try {
+        const config = await readMessagePushConfig();
+        if (cancelled) return;
+        setPushConfig(config);
+        setNotificationError("");
+        if (!config.configured || Notification.permission !== "granted") {
+          binding.registered = false;
+          setPushOwner(null);
+          return;
+        }
+        await registerMessagePush(false, config);
+        if (!cancelled) {
+          binding.registered = true;
+          setPushOwner(input.selfId);
+        }
+      } catch (cause) {
+        permission = undefined;
+        binding.registered = false;
+        if (!cancelled) {
+          setPushOwner(null);
+          setNotificationError(cause instanceof Error ? cause.message : "Message notifications are temporarily unavailable.");
+        }
+      } finally {
+        binding.pending = false;
+        if (!cancelled) setCheckingPush(false);
+      }
+    };
+    const wake = () => { if (!document.hidden) void restore(); };
+    const replaced = () => { void restore(true); };
+    void restore();
+    window.addEventListener("online", wake);
+    navigator.serviceWorker.addEventListener("controllerchange", replaced);
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("online", wake);
+      navigator.serviceWorker.removeEventListener("controllerchange", replaced);
+      document.removeEventListener("visibilitychange", wake);
+    };
   }, [inboxEnabled, input.selfId]);
 
   const conversation = selectedPeer
@@ -624,8 +691,9 @@ export function useWildsMessenger(input: {
     messageAlert,
     dismissMessageAlert: () => setMessageAlert(null),
     notificationSupport,
+    pushPermission,
     notificationsAvailable: pushConfig?.configured === true,
-    checkingNotifications: notificationSupport && !input.selfId.startsWith("guest:") && !pushConfig && !notificationError,
+    checkingNotifications: notificationSupport && !input.selfId.startsWith("guest:") && (checkingPush || (!pushConfig && !notificationError)),
     notificationsEnabled,
     notificationError,
     enablingNotifications,

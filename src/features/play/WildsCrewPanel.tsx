@@ -1,4 +1,5 @@
 "use client";
+import { useWildsPageTurn } from "./use-wilds-page-turn";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {Icons} from "@/components/icons";
 import {crewExperiences, type CrewExperience, type HeldConditions} from "./companion-collection";
@@ -55,6 +56,15 @@ export function WildsCrewPanel({ owner, viewRef, cards, modes, leaderId, cardCon
     return {id: card.id, capabilities: projectWildsTraversalCapabilities(card,condition).capabilities};
   }, [leaderId, cards, cardConditions]);
   const [experience, setExperience] = useState<CrewExperience | undefined>(initial?.experience);
+  useEffect(() => {
+    if (!experience) return;
+    const selected = panel.current?.querySelector<HTMLElement>(`.${styles.shortcuts} button[aria-pressed="true"]`);
+    const strip = selected?.parentElement;
+    if (!selected || !strip || strip.scrollWidth <= strip.clientWidth) return;
+    const button = selected.getBoundingClientRect(), bounds = strip.getBoundingClientRect();
+    if (button.right > bounds.right) strip.scrollLeft += button.right - bounds.right + 2;
+    else if (button.left < bounds.left) strip.scrollLeft -= bounds.left - button.left + 2;
+  }, [experience]);
   const [region, setRegion] = useState(initial?.habitat ?? "");
   const habitat = entries.habitats.has(region) ? region : "";
   const matches = useMemo(() => selectWildsCrewCards({entries, query, habitat, experience, filter, sort, modes, accompanyingAssetIds}),
@@ -68,6 +78,7 @@ export function WildsCrewPanel({ owner, viewRef, cards, modes, leaderId, cardCon
     setPage(next);
     panel.current?.closest(".wilds-command-sheet-content")?.scrollTo(0, 0);
   };
+  const pageTurn = useWildsPageTurn(browse.page, browse.pageCount, goToPage);
   const reset = () => {
     setQuery("");
     setFilter("all");
@@ -122,7 +133,7 @@ export function WildsCrewPanel({ owner, viewRef, cards, modes, leaderId, cardCon
         <button key={term} type="button" aria-pressed={experience === term}
           onClick={() => { setExperience(experience === term ? undefined : term); goToPage(0); }}>{term}</button>)}
     </div>}
-    {cards.length === 0 ? <p className="wilds-expedition-empty">Your next companion begins the story. Find a creature to start your crew.</p> : browse.total===0 ? <div className={styles.empty}><Icons.search size={25} aria-hidden="true" /><strong>No creatures found.</strong><p>Try another name or switch back to all creatures.</p><button type="button" onClick={reset}>Show all creatures</button></div> : <div className={`wilds-expedition-list ${styles.grid}`}>
+    {cards.length === 0 ? <p className="wilds-expedition-empty">Your next companion begins the story. Find a creature to start your crew.</p> : browse.total===0 ? <div className={styles.empty}><Icons.search size={25} aria-hidden="true" /><strong>No creatures found.</strong><p>Try another name or switch back to all creatures.</p><button type="button" onClick={reset}>Show all creatures</button></div> : <div className={`wilds-expedition-list ${styles.grid}`} {...pageTurn}>
       {browse.cards.map(card => <WildsCrewCreatureControls key={card.id} leader={leader} condition={cardConditions?.[card.id]} card={card} mode={modes[card.id]}
         accompanying={accompanying.has(card.id)} report={reports[card.id]}
         onOpenCard={onOpenCard} onModeChange={onModeChange} readHistory={readHistory} />)}

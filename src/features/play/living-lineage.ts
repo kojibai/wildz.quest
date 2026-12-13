@@ -1,3 +1,4 @@
+import { canOperateWildzCrewCard, type WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
 import { creatureForm } from "./creature-catalog";
 import { applyGrowthEvent, growthReferences } from "./growth-engine";
 import { deriveFusionGenome, validateGenome } from "./heartbound-genome";
@@ -12,6 +13,8 @@ import { isWildsTrailResourceBalance } from "./wilds-trail-resources";
 const RECOVERY_MS = 24 * 60 * 60 * 1000;
 
 export type LivingLineageInput = {
+  ownerReceizId?: string;
+  crewCustody?: WildzCrewCustody | null;
   parentA: PortableCardAsset;
   parentB: PortableCardAsset;
   inheritance: FusionInheritance;
@@ -22,11 +25,19 @@ export type LivingLineageInput = {
   recovery: Record<string, string>;
 };
 
+/** A parent's birth owner stays sealed. A received parent needs the same
+ * source admission as Crew, including after it gains a parenthood revision. */
+export function canParentInWildzCrew(card: PortableCardAsset, owner: string, custody?: WildzCrewCustody | null) {
+  return Boolean(owner) && (card.manifest.ownerReceizId === owner || canOperateWildzCrewCard(card, owner, custody));
+}
+
 export function lineageEligibility(input: LivingLineageInput) {
   const reasons: string[] = [];
   if (!verifyAnyWildsCard(input.parentA).ok || !verifyAnyWildsCard(input.parentB).ok) reasons.push("parent_proof_invalid");
   if (input.parentA.id === input.parentB.id) reasons.push("distinct_parents_required");
-  if (input.parentA.manifest.ownerReceizId !== input.parentB.manifest.ownerReceizId) reasons.push("same_owner_required");
+  const owner = input.ownerReceizId ?? input.parentA.manifest.ownerReceizId;
+  if (!canParentInWildzCrew(input.parentA, owner, input.crewCustody)
+      || !canParentInWildzCrew(input.parentB, owner, input.crewCustody)) reasons.push("same_owner_required");
   if (!Number.isFinite(Date.parse(input.createdAt)) || !input.kaiPulse.trim()) reasons.push("lineage_time_invalid");
   if (!input.sparkId.trim() || !isWildsTrailResourceBalance(input.fusionSparks) || input.fusionSparks < 1) reasons.push("fusion_spark_required");
   const at = Date.parse(input.createdAt);
@@ -35,7 +46,7 @@ export function lineageEligibility(input: LivingLineageInput) {
     .map(Date.parse)
     .filter((value) => Number.isFinite(value) && value > at);
   if (active.length) reasons.push("parent_recovery_active");
-  return { ok: reasons.length === 0, reasons, availableAt: active.length ? new Date(Math.max(...active)).toISOString() : null };
+  return { ok: reasons.length === 0, owner, reasons, availableAt: active.length ? new Date(Math.max(...active)).toISOString() : null };
 }
 
 function livingParent(asset: PortableCardAsset, at: string) {
@@ -101,13 +112,13 @@ export function createLivingChildTransaction(input: LivingLineageInput) {
     form: baseForm,
     discoveredAt: input.createdAt,
     location: { x: 0, z: 0 },
-    ownerScope: parentA.manifest.ownerReceizId,
+    ownerScope: eligibility.owner,
     moment: deriveKaiKlokMoment({ occurredAt: input.createdAt, authority: "world" })
   }, new Set([parentA.manifest.name.toLowerCase(), parentB.manifest.name.toLowerCase()]));
   const legacyChild = sealDiscoveredCard({
     identity: childIdentity,
     formId: baseForm.id,
-    ownerReceizId: parentA.manifest.ownerReceizId,
+    ownerReceizId: eligibility.owner,
     capturedAt: input.createdAt,
     battleTranscriptDigest: sha256PortableBasis(canonicalPortableCardJson(eventBasis.parentDigests)),
     lineage: { parentAssetIds }

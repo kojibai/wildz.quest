@@ -18012,11 +18012,13 @@ html, body, body * {
 .wilds-message-alert button:first-child { flex: 1; text-align: left; }
 .wilds-message-alert span { display: grid; gap: 4px; min-width: 0; }
 .wilds-message-alert small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #b2d2ce; }
-.wilds-messenger-header { position: relative; }
+/* The blurred header owns the popover's stacking context. Keep it above positioned rows. */
+.wilds-messenger-header { position: relative; z-index: 2; }
+.wilds-messenger-thread, .wilds-messenger-inbox { isolation: isolate; }
 .wilds-messenger-header-status { display: flex; align-self: center; align-items: center; gap: 6px; }
 .wilds-messenger-notification-toggle { display: grid; width: 32px; height: 32px; padding: 0; place-items: center; color: var(--messenger-muted); border: 1px solid var(--messenger-line); background: rgba(255, 255, 255, .025); border-radius: 11px; }
 .wilds-messenger-notification-toggle.is-enabled { color: #8be9cb; border-color: rgba(139, 233, 203, .4); }
-.wilds-messenger-header > .wilds-message-notification-settings { position: absolute; z-index: 5; top: calc(100% + 8px); right: max(12px, env(safe-area-inset-right)); display: grid; width: min(300px, calc(100vw - 24px)); gap: 10px; padding: 14px; color: var(--messenger-ink); border: 1px solid var(--messenger-line); background: #071b24; border-radius: 15px; box-shadow: 0 12px 36px #0008; }
+.wilds-messenger-header > .wilds-message-notification-settings { position: absolute; z-index: 5; top: calc(100% + 8px); right: max(12px, env(safe-area-inset-right)); display: grid; width: min(300px, calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)))); max-height: calc(100dvh - 100% - 56px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; gap: 10px; padding: 14px; color: var(--messenger-ink); border: 1px solid var(--messenger-line); background: #071b24; border-radius: 15px; box-shadow: 0 12px 36px #0008; }
 .wilds-message-notification-settings p { margin: 0; color: var(--messenger-muted); font-size: 12px; line-height: 1.5; }
 .wilds-message-notification-settings button { min-height: 36px; padding: 8px 10px; color: #071b24; font-size: 12px; background: #9df4d8; border: 0; border-radius: 10px; }
 .wilds-message-notification-settings button.wilds-message-notification-done { color: var(--messenger-muted); border: 1px solid var(--messenger-line); background: transparent; }

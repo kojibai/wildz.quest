@@ -110,3 +110,24 @@ test("bounded archive checks advance past uncertain originals without evicting t
  assert.equal((await createWildsWalletConnectPhiPort(input).sendPhi(leg)).status,"failed");assert.equal(retained.size,0);assert.equal((await createWildsWalletConnectPhiPort(input).sendPhi(leg)).status,"pending");assert.equal(retained.size,1);assert.equal(f.executes(),1);
  assert.deepEqual((f.saved() as any).entries.slice(0,3),entries.slice(0,3),"uncertain original bytes remain active");
 });
+
+test("a Studio order carries its authenticated preview through reservation and retry without re-quoting", async () => {
+  const f = fixture();
+  const outfit = { ...leg, recipientHandle: "wildz.receiz.id", amountPhiMicro: "129571" };
+  const staged = { status: "staged", rail: "settlement", amountPhiMicro: outfit.amountPhiMicro, attempt, expiresAtKai: 120 };
+  const studioReview = { attemptId: outfit.attemptId, staged };
+  let locks = 0;
+  const port = createWildsWalletConnectPhiPort({ ...f.input, studioReview, beforeSubmit: async (_, receipt) => {
+    assert.equal(receipt.attempt, attempt);
+    if (!locks++) throw Error("Cannot reserve");
+  }});
+  assert.equal((await port.sendPhi(outfit)).status, "failed");
+  assert.equal(port.submissionPhase(outfit), "prepared");
+  assert.equal(f.executes(), 0);
+  await port.sendPhi(outfit);
+  assert.equal(f.executes(), 1);
+  await port.sendPhi(outfit);
+  assert.equal(f.executes(), 1);
+  assert.equal(f.calls.filter(c => c.path.endsWith("/preview")).length,0);
+  assert.equal(f.authorizations(),2);
+});

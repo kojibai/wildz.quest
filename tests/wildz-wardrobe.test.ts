@@ -479,17 +479,25 @@ test('a five-piece random look reviews one wallet snapshot, confirms once, and r
   const readStudioOrder=()=>db.read("meta",pendingKey());
   let sends=0,quotes=0,locks=0,observations=0,deliveries=0,done=false;
   const payment={receipt:{schema:'wildz.wallet.connect-transfer-receipt.v1',attempt:'attempt'},status:'committed'};
+  const staged={status:"staged",rail:"settlement",attempt:payment.receipt.attempt,amountPhiMicro:quote.amountPhiMicro,expiresAtKai:121};
   const mount=()=>mountFrameComponent('src/features/wardrobe/StudioPurchase.tsx',['StudioPurchase'],{
     Error,db,pendingKey,readStudioOrder,primaryDesigns,studioOrder,css:{},WildzPrice:'price',
     authorizeWildsWalletReadWithIdentity:async()=>true,
     createWildzMarketFundingBrowserV128:()=>{throw Error('unnecessary second pricing pass');},
-    createWildsWalletConnectPhiPort:({beforeSubmit}:{beforeSubmit:(leg:unknown,receipt:unknown)=>Promise<void>})=>({
+    createWildsWalletConnectPhiPort:({beforeSubmit,studioReview}:{studioReview?:{attemptId:string;staged:unknown};beforeSubmit:(leg:unknown,receipt:unknown)=>Promise<void>})=>({
       submissionPhase:()=>sends?'submitted':'none',
-      sendPhi:async(leg:unknown)=>{assert.deepEqual(leg,order.leg);await beforeSubmit(leg,payment.receipt);sends++;return payment;},
+      sendPhi:async(leg:unknown)=>{
+        assert.deepEqual(leg,order.leg);
+        assert.equal(studioReview?.attemptId,order.leg.attemptId);
+        assert.deepEqual(studioReview?.staged,staged);
+        await beforeSubmit(leg,payment.receipt);
+        sends++;
+        return payment;
+      },
       observePhi:async()=>{observations++;return payment;}
     }),
     studioRequest:async(_owner:string,_key:string,_cart:unknown,action:string)=>{
-      if(action==='quote'){quotes++;return {quote,topupUsdCents:marketFundingShortfallV128(wallet,quote).toString()};}
+      if(action==='quote'){quotes++;return {quote,staged,topupUsdCents:marketFundingShortfallV128(wallet,quote).toString()};}
       if(action==='lock'){locks++;return {locked:true};}
       assert.equal(action,'deliver');
       if(!deliveries++)throw Error('Interrupted delivery');
@@ -520,4 +528,38 @@ test('a five-piece random look reviews one wallet snapshot, confirms once, and r
   assert.deepEqual(selectedIds(await wardrobeStore(db,artifacts).readEquipped(scope,aliceHandle)),selection);
   assert.ok(!await readStudioOrder());
   ui.unmount();
+});
+
+test("Trail Bean checkout binds one exact lot, survives cold restore and cannot credit a transfer twice", async()=>{
+  const {encode,artifacts}=await fixture();
+  const {studioOrder,primaryDesigns}=await import('../src/features/wardrobe/primary');
+  const {beanDocument,openBeanDelivery}=await import('../src/features/wardrobe/trail-bean-order');
+  const {createOwnerBoundInitialPlayState,serializePlayState,restorePlayState}=await import('../src/features/play/game-state');
+  const {deriveWildzMarketConnectQuoteV128}=await import('../src/lib/receiz/wildz-market-quote-v128');
+  const cart={character:alice,ids:[],photo:false,cents:17,beans:{quantity:17,lot:"d".repeat(32)}};
+  const wallet={ok:true,wallet:{userId:"alice",balancePhiMicro:"0",balanceUsd:"0.00",quote:{usdPerPhiMicrocents:"10000000000"}}};
+  const quote=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:"alice",ownerHandle:aliceHandle,priceUsdCents:"17",currentKai:1});
+  const order=studioOrder(cart,alice.identityRef,aliceHandle,quote);
+  assert.equal(order.leg.recipientHandle,tailor);
+  for(const changed of [{photo:true},{ids:["bad"]},{cents:16},{beans:{...cart.beans,quantity:18}},
+    {beans:{...cart.beans,lot:"wrong"}},{beans:{...cart.beans,quantity:121},cents:121}]){
+    assert.throws(()=>primaryDesigns({...cart,...changed},alice.identityRef,aliceHandle));
+  }
+  const paid={state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:17,purchaseId:order.purchaseId,
+    transferId:"55555555-5555-4555-8555-555555555555",receiptDigest:"f".repeat(64),amountPhiMicro:quote.amountPhiMicro} as const;
+  const raw=await encode(await beanDocument(order,17,paid),"bean-lot");
+  const open=()=>openBeanDelivery(raw,cart,alice.identityRef,aliceHandle,quote,artifacts);
+  const delivered=await open();
+  const state=createOwnerBoundInitialPlayState(aliceHandle);
+  const next=delivered.credit(state);
+  assert.equal(next.beans,state.beans+17);
+  assert.equal(next.fusionSparks,state.fusionSparks);
+  assert.equal(next.inventory,state.inventory);
+  assert.equal(next.beanPurchases?.[paid.transferId],raw.artifactSha256);
+  assert.throws(()=>delivered.credit(createOwnerBoundInitialPlayState(bobHandle)));
+  const restored=restorePlayState(serializePlayState(next),aliceHandle);
+  assert.equal((await open()).credit(restored),restored);
+  await assert.rejects(openBeanDelivery(raw,{...cart,beans:{quantity:17,lot:"e".repeat(32)}},alice.identityRef,aliceHandle,quote,artifacts));
+  await assert.rejects(openBeanDelivery({...raw,artifactSha256:"0".repeat(64)},cart,alice.identityRef,aliceHandle,quote,artifacts));
+  await assert.rejects(beanDocument(order,17,{...paid,totalCents:1}));
 });

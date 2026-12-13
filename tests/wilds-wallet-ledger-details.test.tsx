@@ -74,3 +74,21 @@ test("ten thousand held activities stay paged with three matching preview rows a
   assert.ok(ledger.indexOf("Work 9999") < ledger.indexOf("Work 9998"));
   assert.doesNotMatch(ledger,/Work 9979|Copy details|Activity details/);
 });
+
+test("wallet ledger swipes turn one page in either direction without expanding a transaction", async () => {
+  const {mountPanelComponent,panelElements} = await import("./support/panel-component-harness");
+  const ledger = mountPanelComponent(WildsWalletLedger);
+  const state = createWildsWalletControllerState("explorer");
+  const actionHistory = Array.from({length:42},(_,i)=>({
+    id:String(i),kind:"activity" as const,title:"Work "+i,detail:"Gathered",authority:"local" as const,uPulse:i
+  }));
+  const render = () => panelElements(ledger.render({state,actionHistory}));
+  for (const [dx,page] of [[-100,1],[100,0]]) {
+    const list = render().find(e=>e.props.role==="list")!;
+    const event = {pointerId:4,button:0,isPrimary:true,target:{closest:()=>null},currentTarget:{closest:()=>null},clientX:140,clientY:80};
+    (list.props.onPointerDownCapture as (e:object)=>void)(event);
+    (list.props.onPointerUpCapture as (e:object)=>void)({...event,clientX:140+dx});
+    assert.equal(render().find(e=>e.props.label==="Activity page")?.props.page,page);
+  }
+  ledger.unmount();
+});

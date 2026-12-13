@@ -188,6 +188,10 @@
   .identity .portrait { width: 68px; height: 68px; }
   .filters button, .region { font-size: 11px; }
 }
+/* Override the sheet's vertical-only button rule on the whole filter strip. */
+.panel .shortcuts, .panel .shortcuts > button {
+  touch-action: pan-x pan-y;
+}
 .shortcuts {
   display: flex;
   min-width: 0;
@@ -195,7 +199,6 @@
   padding: 2px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  touch-action: pan-x pan-y;
   scrollbar-width: thin;
 }
 .shortcuts button {

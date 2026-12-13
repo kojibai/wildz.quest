@@ -39,3 +39,17 @@ test("each Kai Ark/day phase has a stable authored constellation", () => {
   });
   assert.equal(new Set(signatures).size, phases.length);
 });
+
+test("cloud noise is deterministic and the next altitude slice joins across tile boundaries", async () => {
+  const { createWildsCloudNoise } = await import("../src/features/play/wilds-cloud-bank");
+  const a = createWildsCloudNoise(), b = createWildsCloudNoise();
+  try {
+    const {data,width,height} = a.image;
+    assert.deepEqual(data,b.image.data);
+    assert.ok(data);
+    assert.equal(data.byteLength,32768);
+    for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
+      assert.equal(data[2*(x+width*y)+1], data[2*((x+37)%width+width*((y+17)%height))]);
+    }
+  } finally { a.dispose(); b.dispose(); }
+});

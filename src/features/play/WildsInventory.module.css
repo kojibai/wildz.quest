@@ -188,8 +188,8 @@
 .nest header span,.progress span,.review strong {color:#ffe4a1;font-weight:700;}
 .nest progress {width:100%;height:8px;accent-color:#85e1bc;}
 .nest p {margin:0;color:#bcdbd2;font-size:13px;}
-.nest label,.nest .fusionPicker {display:grid;gap:6px;min-width:0;font-weight:650;}
-.nest select,.nest input {display:block;width:100%;min-width:0;min-height:44px;font-size:16px;color:#ebfffa;padding:8px;border:1px solid #acdace42;background:#081917;border-radius:12px;}
+.nest > label,.fusionPicker > label,.nest .fusionPicker {display:grid;gap:6px;min-width:0;font-weight:650;}
+.nest select,.fusionPicker input[type=search] {display:block;width:100%;min-width:0;min-height:44px;font-size:16px;color:#ebfffa;padding:8px;border:1px solid #acdace42;background:#081917;border-radius:12px;}
 .nest summary {padding:12px 0;cursor:pointer;color:#a3e6cf;min-height:44px;}
 .nest button {min-height:46px;white-space:normal;}
 .pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}

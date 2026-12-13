@@ -106,6 +106,9 @@ test("a prepared card Save invokes the platform handoff in the tap task without 
       assert.ok(button, `missing ${label}`);
       return (button.props.onClick as () => unknown)();
     };
+    const saveIndex = elements.findIndex(element => element.props["aria-label"] === "Save verified card");
+    const nextButton = elements.slice(saveIndex + 1).find(element => element.type === "button");
+    assert.match(String(nextButton?.props.children), /^(Set as active deck leader|Active deck leader)$/);
     click("Save verified vault");
     click("Save verified card");
     assert.equal(f.count.cardSave,1,"the prepared Save must reach its platform adapter before another frame or promise turn");

@@ -1,5 +1,6 @@
 "use client";
 
+import { useWildsPageTurn } from "../use-wilds-page-turn";
 import React, { useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { kaiUPulseFromISOString } from "../kai-klok-moment";
@@ -100,6 +101,7 @@ export function WildsWalletLedger({ actionHistory = emptyRows, livingOperations 
       (hex && matchesLedgerDigest(row.source,hex)))), [entries,filter,term,hex]);
   const pages = Math.ceil(filtered.length/pageSize);
   const page = Math.max(0, Math.min(index, pages-1));
+  const pageTurn = useWildsPageTurn(page, preview ? 0 : pages, setIndex);
   const shownLocal = filtered.slice(page*pageSize,(page+1)*pageSize);
   const resourceCount = useMemo(() => preview ? 0 : countWildsWalletResourceInventory({ nourishment, resourceLots, resourceCards }), [preview, nourishment, resourceLots, resourceCards]);
   const counts = { all: entries.length, value: remoteEntries.length + stewardPhiAwards.length, creatures: cards.length, materials: materialLots.length, resources: resourceCount, activity: actionHistory.length };
@@ -115,7 +117,7 @@ export function WildsWalletLedger({ actionHistory = emptyRows, livingOperations 
       <WildsPageJump label="Activity page" page={page} pages={pages} onPage={setIndex}/>
       <button type="button" disabled={page+1===pages} onClick={()=>setIndex(page+1)}>Older</button>
     </nav>}
-    <div className={styles.list} role="list">{shownLocal.map(entry => <LedgerRow key={entry.kind+":"+entry.id} entry={entry} preview={preview}/>)}
+    <div className={styles.list} role="list" {...pageTurn}>{shownLocal.map(entry => <LedgerRow key={entry.kind+":"+entry.id} entry={entry} preview={preview}/>)}
     {!shownLocal.length ? <p className="wilds-wallet-empty-ledger">{term ? "No matches. Try another name or clear the search." : "No entries here yet."}</p> : null}</div>
   </section>;
 }

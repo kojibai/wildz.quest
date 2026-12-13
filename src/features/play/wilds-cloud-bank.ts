@@ -1,0 +1,93 @@
+import * as THREE from "three";
+
+// Adjacent slices share a shifted copy of the same lattice. One bilinear
+// fetch plus a blend gives a continuous 3D field, including across tile edges.
+export function createWildsCloudNoise() {
+  const size = 128;
+  const data = new Uint8Array(size * size * 2);
+  let seed = 0x638ce57d;
+  for (let i = 0; i < data.length; i += 2) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    data[i] = seed >>> 24;
+  }
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    data[(x + y * size) * 2 + 1] = data[((x + 37) % size + (y + 17) % size * size) * 2]!;
+  }
+  const noise = new THREE.DataTexture(data, size, size, THREE.RGFormat);
+  noise.wrapS = noise.wrapT = THREE.RepeatWrapping;
+  noise.minFilter = noise.magFilter = THREE.LinearFilter;
+  noise.needsUpdate = true;
+  return noise;
+}
+
+export const CLOUD_VERTEX = `
+varying vec3 vRay;
+void main() {
+  vRay = position;
+  vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.);
+  gl_Position = clip.xyww;
+}`;
+
+export const CLOUD_FRAGMENT = `
+varying vec3 vRay;
+uniform mat4 projectionMatrix;
+uniform sampler2D uNoise;
+uniform vec3 uOrigin, uLight, uGlow, uMist, uZenith;
+uniform float uNight, uRain;
+uniform vec2 uWind;
+
+float field(vec3 p) {
+  vec3 cell = floor(p), f = fract(p);
+  f = f * f * (3. - 2. * f);
+  vec2 uv = cell.xz + cell.y * vec2(37., 17.) + f.xz;
+  vec2 pair = texture2D(uNoise, (uv + .5) / 128.).rg;
+  return mix(pair.x, pair.y, f.y);
+}
+// Broad humid regions set the footprint. Smaller rising lobes shear in
+// the wind. Cool wet air lowers the bases and thickens the shaded core.
+float cloud(vec3 p) {
+  float h = (p.y - 11. + 3. * uRain) / 14.;
+  vec3 q = vec3(p.x * .066, h * 1.65, p.z * .066);
+  q.xz -= uWind * .066;
+  float mass = field(q) * .54 + field(q * 2.19 + vec3(9., 1., 4.)) * .26;
+  q.xz -= uWind * .009;
+  mass += field(q * 4.8) * .13 + field(q * 10.1) * .07;
+  return mass - .46 + uRain * .095 - .43 * pow(abs(h - .41) * 2., 2.);
+}
+void main() {
+  vec3 ray = normalize(vRay);
+  vec3 eye = uOrigin + cameraPosition;
+  float slope = abs(ray.y) < .0001 ? .0001 : ray.y;
+  vec2 limits = (vec2(8., 26.) - eye.y) / slope;
+  float start = max(2., min(limits.x, limits.y));
+  float end = min(51., max(limits.x, limits.y));
+  if (end <= start) discard;
+  float stepSize = (end - start) / float(CLOUD_STEPS);
+  float towardSun = pow(max(0., dot(ray, uLight)), 6.);
+  vec3 shade = mix(uZenith, uMist, .52) * (.67 - .24 * uRain);
+  vec3 lit = mix(uMist, vec3(1.), .5 * (1. - uNight)) + uGlow * (.64 + towardSun * .68);
+  vec4 sum = vec4(0.);
+  float first = end;
+  for (int i=0; i<CLOUD_STEPS; ++i) {
+    float t = start + (float(i) + .5) * stepSize;
+    vec3 p = eye + t * ray;
+    float density = cloud(p);
+    if (density <= .0) continue;
+    float extinction = density * smoothstep(2., 9., t) * (1. - smoothstep(34., 51., t));
+    float a = (1. - exp(-extinction * stepSize * 1.34)) * (1. - sum.a);
+    if (a > .025) first = min(first, t);
+    float rim = clamp(.46 + 2.7 * (density - cloud(p + uLight * 2.3)) + (p.y - 17.) * .046, 0., 1.);
+    vec3 color = mix(shade, lit, rim) + uGlow * towardSun * (1. - smoothstep(.0,.12,density)) * .46;
+    sum += vec4(mix(color, uMist, smoothstep(20., 55., t) * .63), 1.) * a;
+    if (sum.a > .975) break;
+  }
+  if (sum.a < .004) discard;
+  // Keep nearer peaks, foliage and the explorer in front of the bank.
+  vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * (ray * first), 1.);
+  gl_FragDepth = .5 * clip.z / clip.w + .5;
+  gl_FragColor = vec4(sum.rgb / sum.a, sum.a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;

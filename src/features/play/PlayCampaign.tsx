@@ -74,6 +74,7 @@ import type { WildsWalletAssetSendRequest, WildsWalletAssetSendSelection } from 
 import { reconcileWildsNourishmentCustody, recoverWildsUnpackedPackageFood, creditWildsImportedPackageFood } from './wilds-nourishment';
 import {recoverWildsWalletSourceFoodV128,selectWildsWalletSourceLotsV128} from './wallet/wilds-wallet-resource-use-projection-v128';
 import { hasRecoverableWildsNativeFood, recoverWildsNativeFoodFuel } from './wilds-food-fuel-recovery';
+const TrailBeanCheckout=dynamic(()=>import("../wardrobe/TrailBeanCheckout"),{ssr:false});
 const WildsResourceExchange=dynamic(()=>import('./WildsResourceExchange').then(module=>module.WildsResourceExchange),{ssr:false});
 const creationPanel=createPrewarmedPanel(()=>import("./creation/CreationSession").then(module=>module.default));
 const WildsAtlasBuilderPanel = dynamic(() => import("./WildsAtlasBuilder").then(module => module.WildsAtlasBuilderPanel), {
@@ -403,7 +404,7 @@ export function PlayCampaign({
   creationController: suppliedCreationController,
   creationLibrary,
   enabled,
-  marketOnly = false,
+  marketOnly = false, returningBeans, onCloseBeans,
   marketMessengerPrincipal,
   interactionEnabled = true,
   networkEnabled,
@@ -444,7 +445,7 @@ export function PlayCampaign({
   creationController?:CreationController;
   creationLibrary?:CreationObjectLibraryInput;
   enabled: boolean;
-  marketOnly?: boolean;
+  marketOnly?: boolean; returningBeans?:boolean; onCloseBeans?():void;
   marketMessengerPrincipal?: string;
   interactionEnabled?: boolean;
   networkEnabled: boolean;
@@ -829,6 +830,7 @@ export function PlayCampaign({
   const [requestedCommand, setRequestedCommand] = useState<WildsCommandKey | null>(null);
   useEffect(() => { if (requestedCommand) markPlaytest("panel", "success"); }, [requestedCommand, markPlaytest]);
   const [crewCard, setCrewCard] = useState<{owner:string; id:string} | null>(null);
+  const [beanCount,setBeanCount]=useState<number>();
   const [openBreeding,setOpenBreeding] = useState(false);
   const [requestedVaultAssetId, setVaultFocusedAssetId] = useState<string | null>(null);
   const vaultFocusedAssetId = crewCard?.owner === ownerReceizId ? crewCard.id : requestedVaultAssetId;
@@ -985,6 +987,8 @@ export function PlayCampaign({
     ?? multiplayer.selfId.replace(/^guest:/, "Explorer ").slice(0, 80)
     ?? "Explorer";
   const walletTradeOwnerHandle = walletPublicUsername ? `${walletPublicUsername.replace(/\.receiz\.id$/, "").toLowerCase()}.receiz.id` : null;
+  const beanOwner=walletReadIdentityKey && character.identityRef===walletReadIdentityKey && walletTradeOwnerHandle &&
+    walletTradeOwnerHandle!=="wildz.receiz.id" && sameWildzPlayerCoordinate(walletTradeOwnerHandle,ownerReceizId) ? walletTradeOwnerHandle : null;
   const standaloneMessengerHandle = walletReadIdentityKey ? walletTradeOwnerHandle : null;
   const livePeers = useMemo(() => multiplayer.remotePlayers
     .filter((entry) => !entry.practice)
@@ -2576,7 +2580,7 @@ export function PlayCampaign({
     const previous = scheduledSourceStateRef.current;
     scheduledSourceStateRef.current = state;
     const sourceTruthChanged = previous.inventory !== state.inventory
-      || previous.ownedWorldAdditions !== state.ownedWorldAdditions;
+      || previous.ownedWorldAdditions !== state.ownedWorldAdditions || previous.beanPurchases !== state.beanPurchases;
     playStatePublisherRef.current?.schedule({ state, continuity, onChange: onPlayStateChangeRef.current }, sourceTruthChanged);
   }, [
     cardOrder,
@@ -3301,7 +3305,12 @@ export function PlayCampaign({
       const actionUPulse=readActionKaiUPulse();
       if(current.playerBreaths?.clockRooted&&actionUPulse<current.playerBreaths.lastKaiUPulse)return current;
       const rootedInput=rootWildsInputInKai({...input,energyActivity},actionUPulse);
-      let next = applyWildsInput(current, rootedInput);
+      // Use the current admitted sources only at execution. Never persist
+      // the in-memory custody token on an input, a parent or its child.
+      const liveCrew = crewControlScope.current;
+      let next = applyWildsInput(current, rootedInput.type === "fuse-cards"
+        ? { ...rootedInput, ownerReceizId: liveCrew.owner, crewCustody: liveCrew.custody }
+        : rootedInput);
       resourceGameplayCapture.captureInput(current,next,rootedInput);
       if(input.type==='wake'&&current.playerBreaths?.mode==='bed'){
         const bed=selectCreationBedAtPlayer(creationController.snapshot,current.player,current.siteSpace,ownerReceizId,actionUPulse);
@@ -4761,6 +4770,7 @@ export function PlayCampaign({
           </div>
           <WildsInventory
             initialBreeding={openBreeding}
+            buyBeans={beanOwner ? setBeanCount : undefined}
             admittedProofObjects={admittedProofObjects}
             crewCustody={crewCustody}
             firstName={firstName}
@@ -5639,6 +5649,18 @@ export function PlayCampaign({
         if (captureRewardAsset) setVaultFocusedAssetId(captureRewardAsset.id);
         window.requestAnimationFrame(() => setRequestedCommand("vault"));
       }} /> : null}
+      {beanOwner && walletReadIdentityKey && (returningBeans || beanCount!==undefined) &&
+        <TrailBeanCheckout key={walletReadIdentityKey} quantity={beanCount??0} character={character} owner={beanOwner}
+          keyId={walletReadIdentityKey} close={()=>{
+            setBeanCount(undefined);
+            if(returningBeans){onCloseBeans?.();setOpenBreeding(true);dispatchStageOverlay({type:"panel",key:"vault"});}
+          }}
+          credit={async update=>{
+            if(walletTradeIdentityRef.current.keyId!==walletReadIdentityKey || walletTradeIdentityRef.current.ownerHandle!==beanOwner)
+              throw Error("Return to the original explorer.");
+            flushSync(()=>setState(update));
+            await playStatePublisherRef.current?.flush();
+          }}/>}
       {exclusiveOwner === "ceremony" ? <>
         <WildsTransformation state={state} onInput={dispatch}
           previousInventory={previousVault.current.ownerReceizId === ownerReceizId ? previousVault.current.inventory : undefined} />
