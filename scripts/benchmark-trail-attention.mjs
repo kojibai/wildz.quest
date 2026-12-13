@@ -61,3 +61,35 @@ if (closestWorldSite) {
   measure("10k HUD nearest via full sort", previous,verify,12,5);
   measure("10k HUD nearest via scan", ()=>closestWorldSite(events,50,150),verify,12,5);
 }
+
+// Time the same walking route against a retained snapshot. Include the first
+// index build and boundary crossings in each traversal. No renderer or I/O.
+const {createClosestWorldSite} = await load("wilds-living-world-status");
+const {wildsEcologyView} = await load("wilds-nearby-ecology");
+const {projectWildsAuthoredDarkness} = await load("wilds-night-readability");
+const markers = Array.from({length:10000},(_,i) => ({
+  id:"world-"+i, position:{x:(i*37)%2003-1000,z:(i*17)%2039-1000}, radius:12,
+  phase:i%3===0?"historical":"active", familyId:i%11===0?"stormfront":"echo-ruin"
+}));
+const route = Array.from({length:200},(_,i)=>({x:i*.48,z:i*.11}));
+const encounter = {phase:"idle"};
+function traverse(indexed) {
+  const times = [];
+  const results = [];
+  for (let pass=0;pass<6;pass++) {
+    const snapshot = Object.fromEntries(markers.map(m=>[m.id,m]));
+    const start = performance.now();
+    const active = indexed ? wildsEcologyView(snapshot).active : Object.values(snapshot).filter(s=>s.phase!=="historical");
+    const nearest = indexed ? createClosestWorldSite(active) : (x,z)=>closestWorldSite(active,x,z);
+    for (const player of route) {
+      const target = nearest(player.x,player.z);
+      const ecologySites = indexed ? wildsEcologyView(snapshot).stormCandidates(player) : Object.values(snapshot);
+      const darkness = projectWildsAuthoredDarkness({player, encounter, ecologySites});
+      if (!pass) results.push([target.site.id,target.distance,darkness.amount]);
+    }
+    if (pass) times.push((performance.now()-start)/route.length);
+  }
+  console.log("10k ecology walk, HUD + lighting",indexed?"indexed":"full scan",times.sort((a,b)=>a-b)[2].toFixed(4),"ms/step");
+  return results;
+}
+assert.deepEqual(traverse(true),traverse(false));

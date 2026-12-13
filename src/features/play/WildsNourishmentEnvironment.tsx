@@ -20,7 +20,7 @@ import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from './wild
 import type { WildsQualityTier } from './wilds-quality-profile';
 import type { WildsWorldProjection } from './wilds-world-state';
 import type { WildsNourishmentPlantProjection, WildsWildAnimalProjection, WildsOwnedLivestockProjection } from './WildsNourishmentPanel';
-import { wildsFaunaHearsContact, wildsFaunaSeesActor, wildsFaunaSeesExplorer, writeWildsFaunaAttention, type WildsFaunaAttentionPose, type WildsPresenceMotion } from './wilds-presence-motion';
+import { noticeWildsAnimal, wildsFaunaHearsContact, wildsFaunaSeesActor, wildsFaunaSeesExplorer, writeWildsFaunaAttention, type WildsFaunaAttentionPose, type WildsPresenceMotion } from './wilds-presence-motion';
 import { createFaunaExposure, writeFaunaWeather } from './wilds-fauna-weather';
 import { wildsFieldForScene } from './use-wilds-foliage-breeze';
 import type { WildsKaiWeatherSample } from './wilds-kai-wind';
@@ -298,10 +298,11 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
           neighbour.x = motion.position.x; neighbour.y = motion.position.y; neighbour.z = motion.position.z;
           neighbour.atMs = now;
         }
-        const attention = presence.attention;
-        attention.x = motion.position.x; attention.y = motion.position.y; attention.z = motion.position.z;
-        attention.species = animal.species;
-        attention.atMs = now; attention.spaceId = spaceId;
+        noticeWildsAnimal(presence.attention, animal.animalId, animal.species, motion.position, current.origin, spaceId, now);
+      } else if (presence && presence.attention.animalId === animal.animalId && now - presence.attention.atMs < 1450) {
+        // Track the same moving resident without claiming a fresh encounter.
+        const focus = presence.attention;
+        focus.x = motion.position.x; focus.y = motion.position.y; focus.z = motion.position.z;
       }
       let pose = motion.pose;
       let heading = motion.heading;
@@ -395,6 +396,11 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     for (const id of listening.current.keys()) if (!outer || props.suspended || !animalPicks.current.has(id)) listening.current.delete(id);
     for (const id of exposureById.current.keys()) if (!outer || props.suspended || !animalPicks.current.has(id)) exposureById.current.delete(id);
     if (!outer || props.suspended || !animalPicks.current.has(witness.current.id)) witness.current.atMs = -Infinity;
+    const focus = props.presenceMotion?.attention;
+    if (focus && (!outer || props.suspended || !animalPicks.current.has(focus.animalId))) {
+      focus.atMs = focus.startedAt = -Infinity;
+      focus.animalId = "";
+    }
     renderedAnimals.current=visibleAnimals;
     const presentationChanged=renderedHunt.current!==props.hunt||renderedSelection.current!==props.selectedAnimalId;
     renderedHunt.current=props.hunt;renderedSelection.current=props.selectedAnimalId;

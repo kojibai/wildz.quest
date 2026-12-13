@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import type { useWildsWorld } from "./use-wilds-world";
-import { closestWorldSite, wildsLivingWorldModeLabel } from "./wilds-living-world-status";
+import { wildsEcologyView } from "./wilds-nearby-ecology";
+import { createClosestWorldSite, wildsLivingWorldModeLabel } from "./wilds-living-world-status";
 
 type LivingWorldDetail =
   | { kind: "status" }
@@ -18,11 +19,11 @@ export function WildsLivingWorldHud({ world, player, connected, presenceUnavaila
 }) {
   const [detail, setDetail] = useState<LivingWorldDetail | null>(null);
   const [teamName, setTeamName] = useState("");
-  const sites = useMemo(() => Object.values(world.snapshot?.sites ?? {}), [world.snapshot?.sites]);
-  const ecology = useMemo(() => Object.values(world.snapshot?.ecologySites ?? {})
-    .filter(site => site.phase !== "historical" && site.phase !== "expired"), [world.snapshot?.ecologySites]);
-  const nearby = useMemo(() => closestWorldSite(sites, player.x, player.z), [sites, player.x, player.z]);
-  const nearbyEcology = useMemo(() => closestWorldSite(ecology, player.x, player.z), [ecology, player.x, player.z]);
+  const closestBoss = useMemo(() => createClosestWorldSite(Object.values(world.snapshot?.sites ?? {})), [world.snapshot?.sites]);
+  const closestEcology = useMemo(() => createClosestWorldSite(wildsEcologyView(world.snapshot?.ecologySites)?.active ?? []),
+    [world.snapshot?.ecologySites]);
+  const nearby = useMemo(() => closestBoss(player.x, player.z), [closestBoss, player.x, player.z]);
+  const nearbyEcology = useMemo(() => closestEcology(player.x, player.z), [closestEcology, player.x, player.z]);
   const selectedSite = detail?.kind === "boss" ? world.snapshot?.sites[detail.siteId] ?? null : null;
   const selectedBoss = selectedSite?.bossId ? world.snapshot?.bosses[selectedSite.bossId] ?? null : null;
   const selectedRaid = selectedBoss ? Object.values(world.snapshot?.raids ?? {}).find((item) => item.bossId === selectedBoss.id && item.phase !== "expired") ?? null : null;

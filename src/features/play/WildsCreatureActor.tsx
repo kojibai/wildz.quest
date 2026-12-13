@@ -314,6 +314,8 @@ export function WildsCreatureActor({
     const resting = expression && motionMode === "ground" && !strike && (framePose === "idle" || framePose === "curious")
       ? (1 - movingWeight) * motion : 0;
     const warmth=resting*(fieldExpression?.settle??0);
+    const weather = motion && framePose === "curious" && !strike && motionMode === "ground" ? fieldExpression?.weather : undefined;
+    if (weather) faceSurface.blink.value = Math.max(faceSurface.blink.value, weather.squint);
     const gesture = framePose === "curious" ? expression?.greeting : expression?.gesture;
     const peak = resting ? Math.max(0, (inhale - .82) / .18) : 0;
     const accentMotion = speaking
@@ -353,6 +355,7 @@ export function WildsCreatureActor({
       bodyMotion.current.rotation.y = wave * 1.8 + paddle * (hasTail ? .24 : .07);
       bodyMotion.current.rotation.z = identity.asymmetry * .08 - stepSide * .067 + resting * inhale * (expression?.sway ?? 0);
       bodyMotion.current.scale.set(1 + trim * .025, 1 - trim * .12, 1 + trim * .14);
+      if (weather) bodyMotion.current.rotation.z += weather.lean - weather.shake * .35;
       if (strike) {
         bodyMotion.current.position.y -= strike.tuck * .13 * motion;
         bodyMotion.current.rotation.z += strike.bank * motion;
@@ -366,6 +369,11 @@ export function WildsCreatureActor({
       const attention = Math.max(-.85, Math.min(.85, attentionYaw?.current ?? 0));
       head.current.rotation.y = attention || (framePose === "curious" ? Math.sin(time * 1.4) * 0.18 * motion : 0);
       head.current.rotation.z = resting * (expression?.tilt ?? 0) + emphasis * (speaking?.tone === "wonder" ? .16 : .045);
+      if (weather) {
+        head.current.rotation.x += weather.pitch;
+        head.current.rotation.y += weather.shake;
+        head.current.rotation.z -= weather.lean * .6;
+      }
       if (speaking) head.current.rotation.x += emphasis * (speaking.tone === "alert" ? -.15 : .08) + faceSurface.speech.value * .04;
       if (injuryCount && framePose === "curious") {
         head.current.rotation.x += Math.min(.13,injuryCount*.04) + .025*support;

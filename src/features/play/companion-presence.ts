@@ -53,3 +53,21 @@ export function writeTrailLead(out: {x:number;z:number}, dx:number, dz:number, d
   out.x += (dx*strength-out.x)*.22;
   out.z += (dz*strength-out.z)*.22;
 }
+
+
+/** A sighting gets one look, then a glance toward the explorer. Repeated
+ * footfalls keep the subject current without restarting the performance. */
+export function trailWildlifeGaze(
+  friend: Pick<TrailCharacter, "curious" | "quiet" | "healing" | "tired" | "confidence"> | undefined,
+  elapsed: number, age: number, animalYaw: number, ownerYaw: number
+) {
+  const careful = friend?.quiet || friend?.healing || friend?.tired;
+  const hold = careful ? 510 : friend?.curious ? 960 : 740;
+  if (age < 0 || age >= 1450 || elapsed < 0 || elapsed >= hold + 720) return 0;
+  const weight = Math.min(1, elapsed / 175, (1450 - age) / 360, (hold + 720 - elapsed) / 330);
+  const turn = Math.max(0, Math.min(1, (elapsed - hold) / 350));
+  const trust = (careful ? .58 : .34) + .33 * (friend?.confidence ?? 0);
+  const look = Math.max(-.85, Math.min(.85, animalYaw));
+  const check = Math.max(-.85, Math.min(.85, ownerYaw)) * trust;
+  return weight * (look + (check - look) * turn * turn * (3 - 2 * turn));
+}

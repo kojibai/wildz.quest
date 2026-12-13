@@ -1,7 +1,7 @@
 import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 import type { WildsKaiWeatherSample } from "./wilds-kai-wind";
 import type { WildsFaunaAttentionPose } from "./wilds-presence-motion";
-import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
+import { queryWildsObstacles, type WildsObstacleIndex, type WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
 
 type Point = { x:number; y:number; z:number };
@@ -9,7 +9,8 @@ type Point = { x:number; y:number; z:number };
 export function createFaunaExposure() {
   return {
     point: {x:0,y:0,z:0}, cover: undefined as WildsObstacleIndex | undefined,
-    next: -Infinity, last: -Infinity, shedAt: -Infinity, load: 0,
+    solids: [] as readonly WildsTerrainObstacle[], anchorX: NaN, anchorZ: NaN,
+    wet: 0, next: -Infinity, last: -Infinity, shedAt: -Infinity, load: 0,
     exposure: { rain:0, wind:1, sheltered:false }
   };
 }
@@ -19,29 +20,52 @@ export function createFaunaExposure() {
  * visual exposure of a visible resident. The admitted route, food, animal
  * position and contact volume never depend on the frame clock.
  */
-export function writeFaunaWeather(
-  state: ReturnType<typeof createFaunaExposure>, pose: WildsFaunaAttentionPose, species: WildsAnimalSpecies,
-  heading: number, point: Point, groundY: number, weather: WildsKaiWeatherSample,
-  cover: WildsObstacleIndex | undefined, now: number, attentive: boolean
+function sampleExposure(
+  state: ReturnType<typeof createFaunaExposure>, point: Point, groundY: number,
+  weather: WildsKaiWeatherSample, cover: WildsObstacleIndex | undefined, now: number, variant: number
 ) {
   const gap = now - state.last;
   const exposure = state.exposure;
-  if (state.next <= now || state.cover !== cover || Math.abs(state.point.y - groundY) > .45) {
-    const previouslyWet = state.load > .28 && !exposure.sheltered;
+  const relevant = weather.precipitation > .04 || weather.windSpeed > 2.4;
+  if (state.next <= now || state.cover !== cover || Math.abs(state.point.y - groundY) > .45 ||
+      Math.abs(point.x - state.point.x) > .6 || Math.abs(point.z - state.point.z) > .6) {
+    const previouslyWet = state.wet > .28 && !exposure.sheltered;
     state.point.x = point.x; state.point.y = groundY; state.point.z = point.z;
-    state.next = now + 225 + 160 * pose.variant;
-    state.cover = cover;
-    const solids = cover && (weather.precipitation > .04 || weather.windSpeed > 2.4)
-      ? queryWildsObstacles(cover, {minX:point.x-6,maxX:point.x+6,minZ:point.z-6,maxZ:point.z+6})
-      : [];
-    writeWildsWeatherExposure(exposure, weather, state.point, solids);
+    state.next = now + 225 + 160 * variant;
+    // The wind shadow reaches 6 m. Keep another 2 m around that query so
+    // taking a step doesn't allocate, sort and discard the same solids.
+    if (cover !== state.cover) {
+      state.cover = cover;
+      state.solids = [];
+      state.anchorX = NaN;
+    }
+    if (cover && relevant && !(Math.abs(point.x - state.anchorX) <= 2 && Math.abs(point.z - state.anchorZ) <= 2)) {
+      state.anchorX = point.x; state.anchorZ = point.z;
+      state.solids = queryWildsObstacles(cover, {minX:point.x-8,maxX:point.x+8,minZ:point.z-8,maxZ:point.z+8});
+    }
+    writeWildsWeatherExposure(exposure, weather, state.point, state.solids);
     if (previouslyWet && exposure.sheltered && gap < 200) state.shedAt = now;
   }
   state.last = now;
   const rain = exposure.sheltered ? 0 : weather.precipitation;
   const gust = Math.min(1, Math.max(0, weather.windSpeed * exposure.wind - 2.4) * .15);
   const load = Math.min(1, rain * (weather.snow ? .75 : .93) + gust * .48);
-  state.load = gap > 500 ? load : state.load + (load - state.load) * (1 - Math.exp(-gap * .004));
+  const mix = gap > 500 ? 1 : 1 - Math.exp(-gap * .004);
+  state.load += (load - state.load) * mix;
+  state.wet += (rain - state.wet) * mix;
+}
+
+function shedWater(start: number, now: number) {
+  const progress = (now - start) / 675;
+  return progress >= 0 && progress < 1 ? Math.sin(progress * Math.PI) * Math.sin(progress * Math.PI * 7) : 0;
+}
+
+export function writeFaunaWeather(
+  state: ReturnType<typeof createFaunaExposure>, pose: WildsFaunaAttentionPose, species: WildsAnimalSpecies,
+  heading: number, point: Point, groundY: number, weather: WildsKaiWeatherSample,
+  cover: WildsObstacleIndex | undefined, now: number, attentive: boolean
+) {
+  sampleExposure(state, point, groundY, weather, cover, now, pose.variant);
   const strength = state.load * (attentive ? .22 : 1);
   const cross = (weather.windX * Math.cos(heading) - weather.windZ * Math.sin(heading)) / Math.max(1, weather.windSpeed);
   // Hares flatten their ears, birds tuck their beak and goats dip their
@@ -51,11 +75,34 @@ export function writeFaunaWeather(
   pose.ear -= strength * (species === "hare" ? .43 : .17);
   pose.tail *= 1 - .55 * strength;
   pose.blink = Math.max(pose.blink, strength * .38);
-  const progress = (now - state.shedAt) / 675;
-  if (!attentive && progress >= 0 && progress < 1) {
-    const shake = Math.sin(progress * Math.PI) * Math.sin(progress * Math.PI * 7);
+  if (!attentive) {
+    const shake = shedWater(state.shedAt, now);
     pose.headYaw += .26 * shake;
     pose.ear += .19 * shake;
     pose.tail += .08 * shake;
   }
+}
+
+export type TrailWeatherPose = { pitch: number; lean: number; shake: number; squint: number };
+
+export function createTrailWeather() {
+  return { exposure: createFaunaExposure(), pitch: 0, lean: 0, shake: 0, squint: 0 };
+}
+
+/** Only the visible leader samples its own footing. A roof can cover the
+ * explorer before the companion reaches it. Speech and sightings take priority. */
+export function writeTrailWeather(
+  pose: ReturnType<typeof createTrailWeather>, point: Point, heading: number,
+  weather: WildsKaiWeatherSample, cover: WildsObstacleIndex | undefined, now: number,
+  curious: boolean, careful: boolean, attentive: boolean
+) {
+  const state = pose.exposure;
+  sampleExposure(state, point, point.y, weather, cover, now, 0);
+  const strength = state.load * (attentive ? .22 : 1);
+  const cross = (weather.windX * Math.cos(heading) - weather.windZ * Math.sin(heading)) / Math.max(1, weather.windSpeed);
+  const catchSnow = curious && !careful && weather.precipitation > .04 && weather.snow && !weather.storm && !state.exposure.sheltered;
+  pose.pitch = strength * (catchSnow ? -.16 : careful ? .19 : .12);
+  pose.lean = strength * cross * state.exposure.wind * .09;
+  pose.shake = attentive ? 0 : shedWater(state.shedAt, now) * (careful ? .085 : .17);
+  pose.squint = strength * (catchSnow ? .1 : .32);
 }

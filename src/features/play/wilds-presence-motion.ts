@@ -19,13 +19,37 @@ export function createWildsPresenceMotion() {
     crouched: false,
     slide: 0,
     contact: { x: 0, y: 0, z: 0, atMs: -Infinity, sequence: 0, spaceId: "", reach: 0, surface: "grass", landing: false } as Contact,
-    attention: { species: undefined as WildsAnimalSpecies | undefined, x: 0, y: 0, z: 0, atMs: -Infinity, spaceId: "" },
+    attention: { animalId: "", startedAt: -Infinity, species: undefined as WildsAnimalSpecies | undefined, x: 0, y: 0, z: 0, atMs: -Infinity, spaceId: "" },
     companion: { x: 0, y: 0, z: 0, atMs: -Infinity, spaceId: "" },
     faunaBodies: [] as readonly WildsTerrainObstacle[],
     step: { x: NaN, z: NaN, spaceId: "", distance: 0 }
   };
 }
 export type WildsPresenceMotion = ReturnType<typeof createWildsPresenceMotion>;
+
+/** Keep one sight line across repeated contacts. When a footfall alerts a
+ * group, prefer the nearest animal, independent of resident draw order. */
+export function noticeWildsAnimal(
+  sight: WildsPresenceMotion["attention"], animalId: string, species: WildsAnimalSpecies,
+  point: Point, origin: Point, spaceId: string, now: number
+) {
+  const age = now - sight.atMs;
+  const current = sight.spaceId === spaceId && age >= 0 && age < 1450;
+  if (current && sight.animalId !== animalId) {
+    // Finish a glance before switching subjects. Only compare simultaneous
+    // candidates when acquiring a new subject, never mid-glance.
+    if (now !== sight.startedAt) return;
+    const distance = (point.x - origin.x) ** 2 + (point.z - origin.z) ** 2;
+    const prior = (sight.x - origin.x) ** 2 + (sight.z - origin.z) ** 2;
+    if (distance > prior || (distance === prior && animalId > sight.animalId)) return;
+  }
+  if (!current || sight.animalId !== animalId) sight.startedAt = now;
+  sight.animalId = animalId;
+  sight.x = point.x; sight.y = point.y; sight.z = point.z;
+  sight.species = species;
+  sight.atMs = now;
+  sight.spaceId = spaceId;
+}
 
 export function advanceWildsPresenceStride(step: WildsPresenceMotion["step"], position: Point, spaceId: string, grounded: boolean, crouched: boolean, running: boolean) {
   const moved = Math.hypot(position.x - step.x, position.z - step.z);

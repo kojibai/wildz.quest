@@ -6,7 +6,10 @@ import { FlashlightLens } from "./WildsLantern";
 import { WildsBonfire } from "./WildsTrailFire";
 import type { TrailLight } from "./wilds-trail-light";
 import type { Look } from "../wardrobe/styles";
-import { trailCharacter, trailCheckIn, writeTrailLead } from "./companion-presence";
+import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
+import { createTrailWeather, writeTrailWeather } from "./wilds-fauna-weather";
+import { wildsEcologyView } from "./wilds-nearby-ecology";
+import { trailCharacter, trailCheckIn, trailWildlifeGaze, writeTrailLead } from "./companion-presence";
 import { WildsFieldCompanion, FieldContext, type FieldInput, type FieldExpression } from "./WildsFieldCompanion";
 import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import {WildsBuildingClearancePiles} from './WildsBuildingClearancePiles';
@@ -591,7 +594,7 @@ function WildsScene({
   const darkness = projectWildsAuthoredDarkness({
     encounter: state.encounter,
     player: state.player,
-    ecologySites: Object.values(livingWorld?.ecologySites ?? {})
+    ecologySites: wildsEcologyView(livingWorld?.ecologySites)?.stormCandidates(state.player) ?? []
   });
   const nightRig = projectWildsNightRig(kaiExpression, {
     ...normalizedVisualSettings,
@@ -1458,7 +1461,8 @@ function ActiveCompanion({ cover, asset, appearance, presenceMotion, hunt, battl
   const huntFrame = useMemo(createWildsHuntAnimationFrame, []);
   const attentionYaw = useRef(0);
   const expression = useRef<FieldExpression>({start:0,end:0,mouth:0}).current;
-  useFrame(() => {
+  const trailWeather = useMemo(createTrailWeather, [asset?.id, asset?.manifest.ownerReceizId, siteSpace.spaceId, groundedFollow, suspended, readability.motionScale]);
+  useFrame(({ scene }) => {
     if (!huntMotion.current) return;
     const companion = presenceMotion?.companion;
     const now = performance.now();
@@ -1471,12 +1475,8 @@ function ActiveCompanion({ cover, asset, appearance, presenceMotion, hunt, battl
     }
     workPose.current = hunting ? "attack" : capabilityPresentation?.actorPose ?? "curious";
     const attention = presenceMotion?.attention;
-    const age = attention ? now - attention.atMs : Infinity;
-    attentionYaw.current = !suspended && !state.battle && !activeWorkSource && !hunting && attention
-      && group.current && attention.spaceId === siteSpace.spaceId && age < 1_450
-      ? Math.max(0, Math.min(1, age / 100, (1_450 - age) / 360)) * wildsPresenceAngle(group.current.rotation.y,
-        Math.atan2(attention.x - state.player.x - group.current.position.x, attention.z - state.player.z - group.current.position.z))
-      : 0;
+    const age = attention?.spaceId === siteSpace.spaceId ? now - attention.atMs : Infinity;
+    attentionYaw.current = 0;
     if (now < expression.end && !suspended && !state.battle && !activeWorkSource && !hunting && group.current) {
       const weight = Math.min(1, (now-expression.start)/260, (expression.end-now)/460);
       // Follow the explorer as they move. Glance back after pointing out
@@ -1492,13 +1492,32 @@ function ActiveCompanion({ cover, asset, appearance, presenceMotion, hunt, battl
         gaze = THREE.MathUtils.lerp(THREE.MathUtils.clamp(ownerYaw,-.85,.85),THREE.MathUtils.clamp(focus,-.85,.85),turn);
       }
       attentionYaw.current = weight * gaze * readability.motionScale;
+    } else if (!suspended && !state.battle && !activeWorkSource && !hunting && group.current?.visible &&
+      readability.motionScale && attention && age < 1450 && now - attention.startedAt < 1680 &&
+      (attention.x - state.player.x) ** 2 + (attention.z - state.player.z) ** 2 <= 64) {
+      const { position, rotation } = group.current;
+      attentionYaw.current = trailWildlifeGaze(character, now - attention.startedAt, age,
+        wildsPresenceAngle(rotation.y, Math.atan2(attention.x - state.player.x - position.x, attention.z - state.player.z - position.z)),
+        wildsPresenceAngle(rotation.y, Math.atan2(-position.x, -position.z)));
     } else if (groundedFollow && enabled && !suspended && character && group.current?.visible &&
-      age >= 1450 && readability.motionScale && now > expression.end + 1200) {
+      readability.motionScale && now > expression.end + 1200) {
       const glance = trailCheckIn(character, gazeSeed, now, gait.current.speed);
       if (glance) {
         const { position, rotation } = group.current;
         const toward = wildsPresenceAngle(rotation.y, Math.atan2(-position.x, -position.z));
         attentionYaw.current = THREE.MathUtils.clamp(toward, -.85, .85) * glance * readability.motionScale;
+      }
+    }
+    expression.weather = undefined;
+    if (groundedFollow && enabled && !suspended && readability.motionScale && character && companion &&
+        group.current?.visible && siteSpace.spaceId === "wildz.space.outer.v1") {
+      const weather = wildsFieldForScene(scene)?.weather;
+      if (weather && (weather.precipitation > .04 || weather.windSpeed > 2.4 ||
+          trailWeather.exposure.load > .001 || now - trailWeather.exposure.shedAt < 675)) {
+        writeTrailWeather(trailWeather, companion, group.current.rotation.y, weather, cover, now,
+          character.curious, character.quiet || character.tired || character.healing,
+          now < expression.end || !!attentionYaw.current);
+        expression.weather = trailWeather;
       }
     }
     if (activeWorkSource && !hunting) {

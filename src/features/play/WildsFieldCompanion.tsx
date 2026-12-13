@@ -10,6 +10,7 @@ import { creatureVoiceSignature } from "./creature-voice-signature";
 import { useWildsReadability } from "./WildsReadabilityContext";
 import { creatureForm } from "./creature-catalog";
 import type { TrailLight } from "./wilds-trail-light";
+import type { TrailWeatherPose } from "./wilds-fauna-weather";
 import type { TrailCharacter } from "./companion-presence";
 import { projectWildsDiscoveryAccess } from "./wilds-discovery-story";
 import type { PlayState } from "./game-state";
@@ -38,6 +39,7 @@ export type FieldInput = {
 };
 export const FieldContext = createContext<FieldInput | undefined>(undefined);
 export type FieldExpression = {
+  weather?: TrailWeatherPose;
   settle?:number; mouth: number; start: number; end: number; tone?: FieldReaction["tone"]; target?: FieldReaction["target"];
 };
 
