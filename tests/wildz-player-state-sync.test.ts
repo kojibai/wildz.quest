@@ -339,3 +339,90 @@ test("an imported malformed activity is filtered before remote history enters ru
   const merged = mergeWildsRemotePlayerPlayState({ local, restored, actorId: "converging" });
   assert.deepEqual(merged.actionHistory, [{ ...good, constitution: undefined }]);
 });
+
+test("oversized saves publish bounded SDK feeds, reject missing parts and restore the exact full vault", async t => {
+  const { playerStateUpload } = await import("../src/lib/performance/wildz-player-state-transport");
+  const { randomBytes } = await import("node:crypto");
+  const secret = "test-only disposable large player state context";
+  const origin = "https://wildz.quest";
+  const baseUrl = "https://registry.example";
+  for (const [name, value] of Object.entries({ RECEIZ_OAUTH_STATE_SECRET: secret, RECEIZ_BASE_URL: baseUrl })) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
+  }
+  const identity = await createReceizIdIdentity({ username: "wildz", displayName: "Wildz test", deviceName: "Test" });
+  const session = createWildzReceizIdProofSession({ keyId: identity.keyFile.keyId, username: "wildz", displayName: null }, secret);
+  const records = new Map<string, unknown>();
+  const sizes: number[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    if (req.url.startsWith(baseUrl + "/api/public-proof/by-url?")) {
+      return Response.json({ ok: true, record: records.get(new URL(req.url).searchParams.get("url")!) ?? null });
+    }
+    assert.equal(req.url, baseUrl + "/api/public-proof/registry/feed");
+    const json = await req.text();
+    sizes.push(Buffer.byteLength(json));
+    assert.doesNotMatch(json, /private-media|actionHistory/);
+    const signed = JSON.parse(json) as ReceizPublicStoreSignedPublish;
+    const proof = signed.identityProof;
+    assert.ok(await createReceizClient().identity.verifyLoginProof({
+      keyFile: identity.keyFile, challengeB64Url: proof.challengeB64Url, signatureB64Url: proof.signatureB64Url
+    }));
+    const record = signed.feed.records[0];
+    records.set(record.sourceUrl, record);
+    return Response.json({ ok: true });
+  });
+  const post = async (data: object) => {
+    const upload = await playerStateUpload(JSON.stringify(data));
+    assert.ok(new Blob([upload.body]).size < 4_500_000);
+    return postPlayerState(new NextRequest(origin + "/api/wilds/player-state", { method: "POST", headers: {
+      cookie: `${WILDZ_PROOF_SESSION_COOKIE}=${packWildzProofSession(session, secret)}`,
+      "content-type": upload.contentType, "x-wildz-player-state-proof": "1", "x-wildz-player-state-response": "receipt"
+    }, body: upload.body }));
+  };
+  const seed = vault("wildz", "2026-08-26T02:00:00.000Z", { beans: 9, achievements: ["private-discovery"] });
+  const player = createWildsPlayerVault({ playerId: seed.playerId, exportedAt: seed.exportedAt, playState: seed.playState,
+    character: seed.character, settings: seed.settings, personalEvents: seed.personalEvents, canonicalCursor: seed.canonicalCursor,
+    receipts: [{ eventId: "media:large", digest: "sha256:" + "a".repeat(64), ownershipClaim: {
+      media: "private-media".repeat(365_000), bytes: randomBytes(640_000).toString("base64url")
+    } }] });
+  assert.ok(JSON.stringify(player).length > 4_500_000);
+  const prepared = await post({ player });
+  assert.equal(prepared.status, 202);
+  const { publication, parts } = await prepared.json() as { publication: WildzPlayerStatePublication; parts: WildzPlayerStatePublication[] };
+  assert.ok(parts.length >= 2);
+  const sign = async (p: WildzPlayerStatePublication) => ({
+    signedPublication: await signWildzPlayerStatePublication(p, "wildz", origin, identity.keyFile), part: p.part
+  });
+  const head = await sign(publication);
+  assert.equal((await post(head)).status, 503);
+  assert.equal(records.size, 0);
+  for (const part of parts) {
+    const body = await sign(part);
+    assert.equal((await post({ ...body, part: "0".repeat(64) })).status, 400);
+    const ack = await post(body);
+    assert.deepEqual(await ack.json(), { ok: true, part: part.part });
+  }
+  const committed = await post(head);
+  assert.equal(committed.status, 200);
+  assert.equal((await committed.json()).receipt.sourceDigest, player.payloadDigest);
+  assert.ok(sizes.every(size => size < 2 * 1024 * 1024));
+  const restore = () => loadWildzPlayerState(new NextRequest(publication.sourceUrl), {
+    playerId: session.profileHandle, handle: session.profileHandle, receizActorId: session.actorId, practice: false
+  });
+  assert.deepEqual((await restore())?.player, JSON.parse(JSON.stringify(player)));
+  records.set(parts[0].sourceUrl, records.get(parts[1].sourceUrl));
+  await assert.rejects(restore, /part_invalid/);
+  assert.ok(findWildzPlayerStateRecord({ ...convergeWildzPlayerState({ actorId: "wildz", incoming: player, current: null, now: player.exportedAt }) }));
+});
+
+test("damaged or oversized compressed uploads never reach publication", async () => {
+  const { gzipSync } = await import("node:zlib");
+  for (const [body, status] of [[new Uint8Array([1, 2]), 400], [gzipSync("x".repeat(8 * 1024 * 1024 + 1)), 413]] as const) {
+    const response = await postPlayerState(new NextRequest("https://wildz.quest/api/wilds/player-state", {
+      method: "POST", headers: { "content-type": "application/gzip" }, body: new Blob([new Uint8Array(body)])
+    }));
+    assert.equal(response.status, status);
+  }
+});

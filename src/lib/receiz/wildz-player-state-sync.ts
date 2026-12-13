@@ -1,4 +1,5 @@
 import { hasLaterWildsPlayerLedger } from "@/features/play/wilds-play-state-source";
+import { PLAYER_STATE_MAX_BYTES, PLAYER_STATE_PART_CHARS, preparePlayerStateParts, readPlayerStateParts } from "./wildz-player-state-parts";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { NextRequest } from "next/server";
 import type { JsonObject } from "@receiz/sdk";
@@ -70,9 +71,10 @@ type SealedPlayerStateDraft = {
   keyId: string;
   parent: { revision: number; sourceDigest: string } | null;
   compressed: string;
+  parts?: string[];
 };
 
-function openPlayerStateEnvelope(value: unknown, playerId: string) {
+async function openPlayerStateEnvelope(value: unknown, playerId: string, sourceUrl: string, adapter: ReturnType<typeof createReceizCommerceAdapter>) {
   const opened = openWildsRoamingTransport<unknown>(value, playerStateTransportPurpose(playerId));
   const entry = record(opened);
   if (entry?.schema !== "wildz.player-state-draft.v1") return { state: opened, draft: null };
@@ -80,21 +82,22 @@ function openPlayerStateEnvelope(value: unknown, playerId: string) {
   if (typeof draft.compressed !== "string" || typeof draft.keyId !== "string") throw new Error("wildz_player_state_source_invalid");
   // The signed SDK challenge repeats the feed. Compact the portable Vault
   // before encryption to preserve headroom under the registry's body limit.
-  const state: unknown = JSON.parse(gunzipSync(Buffer.from(draft.compressed, "base64url"), {
-    maxOutputLength: 8 * 1024 * 1024
+  const rest = draft.parts ? await readPlayerStateParts(adapter, sourceUrl, playerId, draft.parts) : "";
+  const state: unknown = JSON.parse(gunzipSync(Buffer.from(draft.compressed + rest, "base64url"), {
+    maxOutputLength: PLAYER_STATE_MAX_BYTES
   }).toString("utf8"));
   return { state, draft };
 }
 
-function readPlayerStateTransport(value: unknown, playerId: string, depth = 0): {
+async function readPlayerStateTransport(value: unknown, playerId: string, sourceUrl: string, adapter: ReturnType<typeof createReceizCommerceAdapter>, depth = 0): Promise<{
   head: WildzPlayerStateRecord;
   sealed: boolean;
-} | null {
+} | null> {
   const candidate = record(value);
   if (!candidate || depth > 8) return null;
   const sealed = candidate.schema === "wildz.roaming-transport.v1";
   if (sealed || candidate.schema === WILDZ_PLAYER_STATE_SCHEMA) {
-    const contents = sealed ? openPlayerStateEnvelope(candidate, playerId).state : candidate;
+    const contents = sealed ? (await openPlayerStateEnvelope(candidate, playerId, sourceUrl, adapter)).state : candidate;
     const head = findWildzPlayerStateRecord(contents);
     if (!head || !sameWildzPlayerCoordinate(playerId, head.playerId)) {
       throw new Error("wildz_player_state_source_invalid");
@@ -102,7 +105,7 @@ function readPlayerStateTransport(value: unknown, playerId: string, depth = 0): 
     return { head, sealed };
   }
   for (const key of ["data", "record", "state", "appState", "result", "storeStateRecord"]) {
-    const found = readPlayerStateTransport(candidate[key], playerId, depth + 1);
+    const found = await readPlayerStateTransport(candidate[key], playerId, sourceUrl, adapter, depth + 1);
     if (found) return found;
   }
   return null;
@@ -114,17 +117,23 @@ export async function prepareSignedWildzPlayerState(request: NextRequest, signer
   adapter = createReceizCommerceAdapter()
 ) {
   const sourceUrl = wildzPlayerStateSourceUrl(request, signer.playerId);
-  const delivery = readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), signer.playerId);
+  const delivery = await readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), signer.playerId, sourceUrl, adapter);
   const current = delivery?.head ?? null;
   const next = convergeWildzPlayerState({ actorId: signer.playerId, current, incoming, now: new Date().toISOString() });
   if (next === current && delivery?.sealed) return { record: current };
+  const serialized = JSON.stringify(next);
+  if (Buffer.byteLength(serialized) > PLAYER_STATE_MAX_BYTES) throw Error("wildz_player_state_too_large");
+  const compressed = gzipSync(serialized).toString("base64url");
+  const parts = await preparePlayerStateParts(compressed, sourceUrl, signer.playerId);
   const draft: SealedPlayerStateDraft = {
     schema: "wildz.player-state-draft.v1",
     keyId: signer.keyId,
     parent: current ? { revision: current.revision, sourceDigest: current.sourceDigest } : null,
-    compressed: gzipSync(JSON.stringify(next)).toString("base64url")
+    compressed: compressed.slice(0, PLAYER_STATE_PART_CHARS),
+    ...(parts.length ? { parts: parts.map(part => part.part!) } : {})
   };
   return {
+    parts,
     publication: {
       sourceUrl,
       merchantReceizId: signer.playerId,
@@ -138,12 +147,12 @@ export async function commitSignedWildzPlayerState(request: NextRequest, signer:
 ) {
   const sourceUrl = wildzPlayerStateSourceUrl(request, signer.playerId);
   const signed = parseSignedWildzPlayerStatePublication(value, sourceUrl, signer.playerId, signer.keyId);
-  const { state, draft } = openPlayerStateEnvelope(signed.storeStateRecord, signer.playerId);
+  const { state, draft } = await openPlayerStateEnvelope(signed.storeStateRecord, signer.playerId, sourceUrl, adapter);
   const next = findWildzPlayerStateRecord(state);
   if (!draft || draft.keyId !== signer.keyId || !next || !sameWildzPlayerCoordinate(signer.playerId, next.playerId)) {
     throw new Error("wildz_player_state_publication_invalid");
   }
-  const current = readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), signer.playerId);
+  const current = await readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), signer.playerId, sourceUrl, adapter);
   if (current?.sealed && current.head.sourceDigest === next.sourceDigest && current.head.revision === next.revision) return current.head;
   if ((draft.parent?.sourceDigest ?? null) !== (current?.head.sourceDigest ?? null)
     || (draft.parent?.revision ?? 0) !== (current?.head.revision ?? 0)) {
@@ -155,7 +164,7 @@ export async function commitSignedWildzPlayerState(request: NextRequest, signer:
     idempotencyKey: `wildz:player-state:signed:${signer.playerId}:${next.sourceDigest}`
   });
   if (!result?.ok) throw new Error("wildz_player_state_sync_pending");
-  const admitted = readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), signer.playerId);
+  const admitted = await readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), signer.playerId, sourceUrl, adapter);
   if (!admitted?.sealed || admitted.head.sourceDigest !== next.sourceDigest || admitted.head.revision !== next.revision) {
     throw new Error("wildz_player_state_sync_unconfirmed");
   }
@@ -244,8 +253,8 @@ export async function loadWildzPlayerState(request: NextRequest, actor: WildsMul
   adapter = createReceizCommerceAdapter(actor.accessToken ? { accessToken: actor.accessToken } : undefined)
 ) {
   if (actor.practice) throw new Error("wildz_player_state_identity_required");
-  const delivery = await adapter.readAppStateByUrl(wildzPlayerStateSourceUrl(request, actor.playerId));
-  return readPlayerStateTransport(delivery, actor.playerId)?.head ?? null;
+  const sourceUrl = wildzPlayerStateSourceUrl(request, actor.playerId);
+  return (await readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), actor.playerId, sourceUrl, adapter))?.head ?? null;
 }
 
 export async function publishWildzPlayerState(
@@ -256,7 +265,7 @@ export async function publishWildzPlayerState(
 ) {
   if (actor.practice) throw new Error("wildz_player_state_identity_required");
   const sourceUrl = wildzPlayerStateSourceUrl(request, actor.playerId);
-  const delivery = readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), actor.playerId);
+  const delivery = await readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), actor.playerId, sourceUrl, adapter);
   const current = delivery?.head ?? null;
   const next = convergeWildzPlayerState({ actorId: actor.playerId, current, incoming, now: new Date().toISOString() });
   if (next === current && delivery?.sealed) return current;
@@ -280,7 +289,7 @@ export async function publishWildzPlayerState(
     record: {}
   }, { idempotencyKey: `wildz:player-state:sealed:${actor.playerId}:${next.sourceDigest}` });
   if (!result?.ok) throw new Error("wildz_player_state_sync_pending");
-  const admitted = readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), actor.playerId);
+  const admitted = await readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), actor.playerId, sourceUrl, adapter);
   if (!admitted?.sealed || admitted.head.sourceDigest !== next.sourceDigest) {
     throw new Error("wildz_player_state_sync_unconfirmed");
   }

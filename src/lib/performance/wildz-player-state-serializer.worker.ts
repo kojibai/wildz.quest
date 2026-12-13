@@ -12,7 +12,7 @@ workerScope.addEventListener("message", async (event: MessageEvent<WildzPlayerPr
     if ("publication" in message) {
       const { signWildzPlayerStatePublication } = await import("../receiz/wildz-player-state-signing");
       const signed = await signWildzPlayerStatePublication(message.publication, message.actorId, message.origin, message.keyFile);
-      workerScope.postMessage({ id: message.id, ok: true, body: JSON.stringify({ signedPublication: signed }) });
+      workerScope.postMessage({ id: message.id, ok: true, body: JSON.stringify({ signedPublication: signed, part: message.publication.part }) });
     } else workerScope.postMessage({ id: message.id, ok: true, body: encode(message) });
   } catch (cause) {
     workerScope.postMessage({

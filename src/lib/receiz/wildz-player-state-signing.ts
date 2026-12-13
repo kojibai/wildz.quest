@@ -7,6 +7,7 @@ export type WildzPlayerStatePublication = {
   sourceUrl: string;
   merchantReceizId: string;
   envelope: JsonObject;
+  part?: string;
 };
 
 function publicationInput(publication: WildzPlayerStatePublication) {
@@ -33,8 +34,10 @@ export async function signWildzPlayerStatePublication(
   keyFile: ReceizKeyFile
 ) {
   const owner = parseWildzPlayerCoordinate(actorId);
+  const part = publication.part;
+  if (part !== undefined && (typeof part !== "string" || !/^[a-f0-9]{64}$/.test(part))) throw Error("wildz_player_state_part_invalid");
   if (!owner || publication.merchantReceizId !== owner.profileHandle
-    || publication.sourceUrl !== new URL(`/api/wilds/player-state/source/${owner.profileHandle}`, origin).toString()
+    || publication.sourceUrl !== new URL(`/api/wilds/player-state/source/${owner.profileHandle}${part ? "/parts/" + part : ""}`, origin).toString()
     || publication.envelope?.schema !== "wildz.roaming-transport.v1") {
     throw new Error("wildz_player_state_publication_invalid");
   }

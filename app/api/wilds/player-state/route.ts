@@ -1,11 +1,33 @@
+import { gunzipSync } from "node:zlib";
+import { createReceizCommerceAdapter } from "@/lib/receiz/adapter";
+import { PLAYER_STATE_MAX_BYTES, publishPlayerStatePart } from "@/lib/receiz/wildz-player-state-parts";
 import { NextRequest, NextResponse } from "next/server";
 import type { WildsPlayerVaultPayload } from "@/features/play/wilds-player-vault";
 import { resolveWildsMultiplayerActor } from "@/lib/receiz/wilds-multiplayer-server";
-import { commitSignedWildzPlayerState, loadWildzPlayerState, prepareSignedWildzPlayerState, publishWildzPlayerState } from "@/lib/receiz/wildz-player-state-sync";
+import { commitSignedWildzPlayerState, wildzPlayerStateSourceUrl, loadWildzPlayerState, prepareSignedWildzPlayerState, publishWildzPlayerState } from "@/lib/receiz/wildz-player-state-sync";
 import { readWildzProofSessionCookie } from "@/lib/receiz/wildz-proof-session";
 import { projectWildzPlayerStateResponse } from "@/lib/performance/wildz-player-state-transport";
 
 export const dynamic = "force-dynamic";
+
+function stateResponse(data: unknown, init: ResponseInit) {
+  const json = JSON.stringify(data);
+  const headers = new Headers(init.headers);
+  headers.set("content-type", "application/json");
+  return new NextResponse(json.length < 1024 * 1024 ? json : new Blob([json]).stream(), { ...init, headers });
+}
+
+async function readUpload(request: NextRequest) {
+  if (request.headers.get("content-type") !== "application/gzip") return request.json();
+  try {
+    const bytes = gunzipSync(await request.arrayBuffer(), { maxOutputLength: PLAYER_STATE_MAX_BYTES });
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ERR_BUFFER_TOO_LARGE")
+      throw Error("wildz_player_state_too_large");
+    throw Error("wildz_player_state_upload_invalid");
+  }
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -15,7 +37,7 @@ export async function GET(request: NextRequest) {
     const headers = { "cache-control": "private, no-store", ...(response.etag ? { etag: response.etag } : {}) };
     return response.status === 304
       ? new NextResponse(null, { status: 304, headers })
-      : NextResponse.json(response.body, { headers });
+      : stateResponse(response.body, { headers });
   } catch (cause) {
     const error = cause instanceof Error ? cause.message : "wildz_player_state_unavailable";
     return NextResponse.json({ ok: false, error }, {
@@ -26,7 +48,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json() as { player?: WildsPlayerVaultPayload; signedPublication?: unknown };
+    const body = await readUpload(request) as { part?: string; player?: WildsPlayerVaultPayload; signedPublication?: unknown };
     const wantsProof = request.headers.get("x-wildz-player-state-proof") === "1";
     let record;
     if (wantsProof || body.signedPublication !== undefined) {
@@ -36,11 +58,17 @@ export async function POST(request: NextRequest) {
       if (identity?.authority !== "identity-key") throw new Error("wildz_player_state_identity_required");
       const signer = { playerId: identity.profileHandle, keyId: identity.keyId };
       if (body.signedPublication !== undefined) {
+        if (body.part !== undefined) {
+          if (typeof body.part !== "string") throw Error("wildz_player_state_part_invalid");
+          await publishPlayerStatePart(createReceizCommerceAdapter(), wildzPlayerStateSourceUrl(request, signer.playerId),
+            signer.playerId, signer.keyId, body.part, body.signedPublication);
+          return NextResponse.json({ ok: true, part: body.part }, { headers: { "cache-control": "private, no-store" } });
+        }
         record = await commitSignedWildzPlayerState(request, signer, body.signedPublication);
       } else {
         if (!body.player) throw new Error("wildz_player_state_source_required");
         const prepared = await prepareSignedWildzPlayerState(request, signer, body.player);
-        if (prepared.publication) return NextResponse.json({ publication: prepared.publication }, {
+        if (prepared.publication) return stateResponse({ publication: prepared.publication, parts: prepared.parts }, {
           status: 202, headers: { "cache-control": "private, no-store" }
         });
         record = prepared.record;
@@ -56,11 +84,11 @@ export async function POST(request: NextRequest) {
       receiptOnly: responseMode === "receipt",
       incomingDigest: body.player?.payloadDigest
     });
-    return NextResponse.json(response.body, { headers: { "cache-control": "private, no-store",
+    return stateResponse(response.body, { headers: { "cache-control": "private, no-store",
       vary: "x-wildz-player-state-response", ...(response.etag ? { etag: response.etag } : {}) } });
   } catch (cause) {
     const error = cause instanceof Error ? cause.message : "wildz_player_state_sync_pending";
-    const status = error.includes("identity_required") ? 401 : error === "wildz_player_state_source_conflict" ? 409
+    const status = error === "wildz_player_state_too_large" ? 413 : error.includes("identity_required") ? 401 : error === "wildz_player_state_source_conflict" ? 409
       : error.includes("invalid") || error.includes("required") ? 400 : 503;
     return NextResponse.json({ ok: false, error }, { status });
   }

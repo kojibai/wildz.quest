@@ -17,3 +17,16 @@ export function projectWildzPlayerStateResponse(record: WildzPlayerStateRecord |
   }
   return { status: 200, etag, body: { ok: true, record } };
 }
+
+// This is a transport encoding of the complete worker output. The SDK sees
+// the same JSON and signs the same feed, regardless of the upload encoding.
+export async function playerStateUpload(payload: string) {
+  if (payload.length < 256 * 1024) return { body: payload, contentType: "application/json" };
+  const blob = new Blob([payload]);
+  if (typeof CompressionStream !== "undefined") {
+    const stream = blob.stream().pipeThrough(new CompressionStream("gzip"));
+    return { body: await new Response(stream).blob(), contentType: "application/gzip" };
+  }
+  const { gzipSync } = await import("fflate");
+  return { body: new Blob([gzipSync(new Uint8Array(await blob.arrayBuffer())).slice()]), contentType: "application/gzip" };
+}
