@@ -117,7 +117,7 @@ function mixColor(a: string, b: string, seed: string) {
   return `color-mix(in oklch, ${a} ${45 + Math.round(unit(seed, 4) * 10)}%, ${b})`;
 }
 
-export function deriveFusionGenome(input: { parentA: LivingCardGenome; parentB: LivingCardGenome; emphasis: "balanced" | "parent_a" | "parent_b"; kaiPulse: string; mutationNonce: string; birthProfile?: KaiCreatureBirthProfile }) {
+export function deriveFusionGenome(input: { parentA: LivingCardGenome; parentB: LivingCardGenome; emphasis: "balanced" | "parent_a" | "parent_b"; kaiPulse: string; mutationNonce: string; childVariant: CardVariantTraitsV3; birthProfile?: KaiCreatureBirthProfile }) {
   if (!validateGenome(input.parentA).ok || !validateGenome(input.parentB).ok) throw new Error("wilds_fusion_genome_invalid");
   const seed = sha256PortableBasis(canonicalPortableCardJson({ a: genomeDigest(input.parentA), b: genomeDigest(input.parentB), emphasis: input.emphasis, kaiPulse: input.kaiPulse, mutationNonce: input.mutationNonce }));
   const identityAnchor = sha256PortableBasis(`${seed}:child-face`).slice(7, 31);
@@ -166,6 +166,8 @@ export function deriveFusionGenome(input: { parentA: LivingCardGenome; parentB: 
   const child: LivingCardGenome = {
     ...input.parentA,
     generatorVersion: 3,
+    // Inherit the parents’ anatomy, never their encounter or Kai birth identity.
+    variant: input.childVariant,
     identity: bornIdentity,
     identityAnchor,
     skeleton: input.birthProfile ? {

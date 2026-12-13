@@ -14,7 +14,7 @@ export type CreationBlocker = Readonly<{code:string;nodeId:string|null;message:s
 export type CreationResourceQuote=Readonly<{definitionDigest:string;requiredResources:CreationResourceBudget;requiredWork:number}>;
 export type CreationDraftGeometry = Readonly<Pick<CreationPlan, 'pose' | 'chunks'>>;
 export type CreationCompileResult = {status:'ready';plan:CreationPlan}|{status:'blocked';blockers:readonly CreationBlocker[];quote?:CreationResourceQuote;draftGeometry?:CreationDraftGeometry};
-export function compileCreation(input:CreationDefinition, context:CreationCompileContext, options?:{includeDraftGeometry:boolean}):CreationCompileResult {
+export function compileCreation(input:CreationDefinition, context:CreationCompileContext, options?:{includeDraftGeometry?:boolean;bindAutomaticBudget?:boolean}):CreationCompileResult {
  const blockers:CreationBlocker[]=[];
  const block=(code:string,message:string,nodeId:string|null=null)=>blockers.push({code,message,nodeId});
  try {
@@ -36,7 +36,12 @@ export function compileCreation(input:CreationDefinition, context:CreationCompil
   for(const [regionKey,nodes] of groups){
    let page=0,pageNodes:string[]=[],solids:CreationSolid[]=[],walkable:CreationSurface[]=[],interiors:CreationBounds[]=[],connections:CreationConnection[]=[],positions:number[]=[],normals:number[]=[],materials:{start:number;count:number;material:string}[]=[];
    const flush=()=>{if(!pageNodes.length)return;const [x,z]=regionKey.split(':').map(Number),bounds={min:{x:Infinity,y:Infinity,z:Infinity},max:{x:-Infinity,y:-Infinity,z:-Infinity}};
-    for(let i=0;i<positions.length;i+=3)for(const [axis,offset] of [['x',0],['y',1],['z',2]] as const){bounds.min[axis]=Math.min(bounds.min[axis],positions[i+offset]);bounds.max[axis]=Math.max(bounds.max[axis],positions[i+offset]);}
+    for(let i=0;i<positions.length;i+=3){
+     const x=positions[i],y=positions[i+1],z=positions[i+2];
+     bounds.min.x=Math.min(bounds.min.x,x);bounds.max.x=Math.max(bounds.max.x,x);
+     bounds.min.y=Math.min(bounds.min.y,y);bounds.max.y=Math.max(bounds.max.y,y);
+     bounds.min.z=Math.min(bounds.min.z,z);bounds.max.z=Math.max(bounds.max.z,z);
+    }
     try {
      // A render page must also fit the physical discovery index before it can be quoted as ready.
      creationRegionIds(bounds);
@@ -69,7 +74,10 @@ export function compileCreation(input:CreationDefinition, context:CreationCompil
   const workByNode=nodeWork.sort((a,b)=>a.nodeId.localeCompare(b.nodeId)).map(({nodeId,techniques,work})=>({nodeId,techniques,work}));
   if(blockers.length)return {status:'blocked',blockers,quote:{definitionDigest:definition.digest,requiredResources:costs,requiredWork},
    ...(options?.includeDraftGeometry?{draftGeometry:{pose:context.pose,chunks}}:{})};
-  const basis={...(context.evolution?{evolution:{instanceId:context.evolution.instanceId,head:context.evolution.head,definitionDigest:previous!.digest}}:{}),schema:'wildz.creation-plan.v1'  as const,definitionDigest:definition.digest,contextDigest:constructionProofDigest(context),sourceHead:context.sourceHead,worldId:context.worldId,spaceId:context.spaceId,pose:context.pose,requiredResources:costs,requiredWork,nodeWork:workByNode,requiredTechniques:[...techniques].sort(),stages};
+  // The ceiling, placement, all dependencies and resource constraints passed.
+  // Only the budget in the final context changes. Bind it before hashing once.
+  const exactContext=options?.bindAutomaticBudget?{...context,budget:costs}:context;
+  const basis={...(context.evolution?{evolution:{instanceId:context.evolution.instanceId,head:context.evolution.head,definitionDigest:previous!.digest}}:{}),schema:'wildz.creation-plan.v1'  as const,definitionDigest:definition.digest,contextDigest:constructionProofDigest(exactContext),sourceHead:context.sourceHead,worldId:context.worldId,spaceId:context.spaceId,pose:context.pose,requiredResources:costs,requiredWork,nodeWork:workByNode,requiredTechniques:[...techniques].sort(),stages};
   return {status:'ready',plan:{...basis,chunks,digest:constructionProofDigest({...basis,chunks:chunks.map(c=>({id:c.id,bounds:c.bounds,nodeIds:c.nodeIds,solids:c.solids,walkable:c.walkable,interiors:c.interiors,connections:c.connections,positions:Array.from(c.positions),normals:Array.from(c.normals),materials:c.materials,region:c.region}))})}};
  }catch(error){return {status:'blocked',blockers:[{code:'invalid',nodeId:null,message:error instanceof Error?error.message:'Invalid creation'}]};}
 }

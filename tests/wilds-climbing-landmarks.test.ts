@@ -1,6 +1,7 @@
+import { sealCollectedCard } from '../src/features/play/portable-card';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyWildsInput, initialPlayState, type PlayState } from '../src/features/play/game-state';
+import { applyWildsInput, initialPlayState, worldBounds, type PlayState } from '../src/features/play/game-state';
 import { admitWildsDiscoveryPhysicalNeighborhood, admitWildsOriginalDiscoveryPhysicalNeighborhood, normalizeWildsSiteSpaceState } from '../src/features/play/wilds-discovery-sites';
 import { findWildsJumpLedge, wildsLedgeLanding } from '../src/features/play/wilds-ledge-traversal';
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeMovement } from '../src/features/play/wilds-site-runtime';
@@ -92,4 +93,91 @@ test('coastal summit at 5193, -31508 permits short outward steps, jumps and desc
     state = next;
   }
   assert.equal(visited.size, 6, 'summit, three lower tiers, vault and foot');
+});
+
+test('region-specific mountain spines join both routes without covering the playable shelves', async () => {
+  const {createWildsWaterfallCrossingGeometry}=await import('../src/features/play/wilds-waterfall-crossing-geometry');
+  const {wildsMountainFieldValue}=await import('../src/features/play/wilds-discovery-sites');
+  const silhouettes=new Set<string>(), visited=new Set<string>();
+  let highPeaks=0;
+  for(const [rx,rz] of [[40,-247],[3,2],[5,2],[43,-262],[4,4],[6,3]] as const){
+    const physical=admitWildsDiscoveryPhysicalNeighborhood(rx,rz);
+    const runtime=prepareWildsSiteRuntime(physical);
+    for(const site of physical.climbingLandmarks??[]){
+      if(visited.has(site.id)) continue;
+      visited.add(site.id);
+      const {ridge,origin,solids,ledges,kind}=site;
+      const skyline=ridge.nodes.map(n=>Math.round((n.topY-origin.y)*20)).join(',');
+      assert.ok(!silhouettes.has(skyline),site.id);
+      silhouettes.add(skyline);
+      for(const shelf of site.surfaces){
+        for (const x of [-1,0,1]) for(const z of [-1,0,1]){
+          const y=wildsMountainFieldValue(ridge,shelf.center.x+x*shelf.halfExtents.x,shelf.center.z+z*shelf.halfExtents.z,'topY');
+          assert.ok(!Number.isFinite(y)||y<shelf.center.y, shelf.id);
+        }
+      }
+      const peak=ridge.nodes.reduce((max,n)=>n.topY>max.topY?n:max);
+      assert.ok(peak.topY>site.overlook.y,site.id);
+      assert.equal(wildsSiteRuntimeGroundY(runtime,OUTER,peak.x,peak.z,-99),peak.topY);
+      if (peak.topY - origin.y > 24) highPeaks++;
+      // Walk the actual collision surface above the original last ledge with
+      // a climbing companion. Each step must arrive without sliding sideways.
+      const start=site.overlook;
+      const steps=Math.ceil(Math.hypot(peak.x-start.x,peak.z-start.z)/.15);
+      let foot=start;
+      for(let j=1;j<=steps;j++){
+        const x=start.x+(peak.x-start.x)*j/steps, z=start.z+(peak.z-start.z)*j/steps;
+        const y=wildsSiteRuntimeGroundY(runtime,OUTER,x,z,wildsTerrainElevation(x,z));
+        const move=writeWildsSiteRuntimeMovement({x,z,floorY:y,ceilingY:Infinity,surfaceId:null,
+          flooded:false,blocked:false,blockedByClimb:false},runtime,OUTER,foot.x,foot.y,foot.z,x,z,.35,y,true,undefined,1.5);
+        assert.ok(!move.blocked && Math.hypot(move.x-x,move.z-z)<.00001,site.id);
+        foot={x:move.x,y:move.floorY,z:move.z};
+      }
+      assert.ok(Math.abs(foot.y-peak.topY)<.00001,site.id);
+      const held={...initialPlayState.siteSpace,position:{x:peak.x,y:peak.topY,z:peak.z},surfaceId:ridge.id};
+      assert.deepEqual(normalizeWildsSiteSpaceState(JSON.parse(JSON.stringify(held)),held.position).position,held.position);
+      const geometry=createWildsWaterfallCrossingGeometry(solids,ledges,origin,kind,ridge);
+      const positions=geometry.getAttribute('position');
+      for(let i=0;i<(ridge.rows-1)*(ridge.columns-1)*6;i+=3){
+        const mean=(k:number)=>(positions.getComponent(i,k)+positions.getComponent(i+1,k)+positions.getComponent(i+2,k))/3;
+        const height=wildsMountainFieldValue(ridge,origin.x+mean(0),origin.z+mean(2),'topY');
+        assert.ok(Math.abs(height-origin.y-mean(1))<.00002,site.id);
+      }
+      assert.ok(positions.count/3<solids.length*72+ledges.length*14);
+      geometry.dispose();
+    }
+  }
+  assert.ok(silhouettes.size>=25);
+  assert.ok(highPeaks>=3,'open regions have climbable peaks over 24 metres tall');
+});
+
+test('a climbing lead can walk from the overlook to the peak and back above buried obstacles', () => {
+  const climber = sealCollectedCard({
+    formId: 'coralbeak-1', ownerReceizId: 'keeper', encounterId: 'climber', capturedAt: '2026-10-07T12:00:00.000Z'
+  });
+  for (const [x, z] of [[6,3], [6,4], [2,5], [40,-247], [5,1], [5,9], [15,3], [8,3], [2,4], [15,15]] as const) {
+    const physical = admitWildsDiscoveryPhysicalNeighborhood(x, z);
+    const site = physical.climbingLandmarks?.find(l => l.id.endsWith(':' + x + ':' + z));
+    assert.ok(site);
+    const peak = site.ridge.nodes.reduce((a,b) => a.topY > b.topY ? a : b);
+    const siteRuntime = prepareWildsSiteRuntime(physical);
+    const start = site.overlook;
+    let state: PlayState = {
+      ...initialPlayState, inventory: [climber], selectedAssetId: climber.id, selectedCardId: climber.manifest.familyId,
+      player: {x: start.x, z: start.z}, siteSpace: {...initialPlayState.siteSpace, position: start}
+    };
+    for (const target of [{x: peak.x, y: peak.topY, z: peak.z}, start]) {
+      for (let i = 0; i < 120; i++) {
+        const dx = target.x - state.player.x, dz = target.z - state.player.z;
+        const distance = Math.hypot(dx, dz);
+        if (distance < .035) break;
+        const scale = Math.max(worldBounds.analogStep, distance);
+        state = applyWildsInput(state, {
+          type: 'move-vector', x: dx / scale, z: dz / scale, crouched: false, mode: 'walk', siteRuntime
+        });
+      }
+      assert.ok(Math.hypot(state.player.x - target.x, state.player.z - target.z) < .035, site.id);
+      assert.ok(Math.abs(state.siteSpace.position.y - target.y) < .2, site.id);
+    }
+  }
 });

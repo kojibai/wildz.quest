@@ -63,6 +63,7 @@ function buildIndex(physical: WildsDiscoveryPhysicalNeighborhood): RuntimeIndex 
   const discoveries = new Map<number, Map<number, readonly WildsDiscoverySiteProjection[]>>();
   const interiorSites = new Map<string, WildsDiscoverySiteProjection>();
   physical.surfaces.forEach((v) => add(surfaces, v)); physical.solids.forEach((v) => add(solids, v)); physical.ceilings.forEach((v) => add(ceilings, v, WILDS_PLAYER_BODY_RADIUS)); physical.encounterVolumes.forEach((v) => add(encounters, v)); physical.waterVolumes.forEach((v) => add(waters, v)); physical.mountainFields.forEach((v) => add(mountains, v));
+  physical.climbingLandmarks?.forEach(landmark => add(mountains, landmark.ridge));
   physical.sites.forEach((site) => {
     const minX = Math.floor((site.entrance.x - 14) / CELL), maxX = Math.floor((site.entrance.x + 14) / CELL);
     const minZ = Math.floor((site.entrance.z - 14) / CELL), maxZ = Math.floor((site.entrance.z + 14) / CELL);
@@ -146,6 +147,9 @@ function mountainFieldAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x
     const top = wildsMountainFieldValue(field, x, z, "topY");
     if (Number.isFinite(top) && top > highest) { selected = field; highest = top; }
   }
+  // A ridge is rock over the original ground. Its buried skirt must not
+  // replace a higher trail, rock approach or water bank.
+  if (selected?.id.endsWith(":spine") && highest < wildsTerrainElevation(x, z)) return undefined;
   return selected;
 }
 function crossingFloorAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number) {
@@ -492,7 +496,7 @@ function crossingCameraSolidHit(ax: number, ay: number, az: number, dx: number, 
  * allocations, terrain generation or new collision index on camera frames. */
 export function writeWildsMountainCameraPosition(output: { x: number; y: number; z: number }, runtime: WildsSiteRuntimeProjection,
   spaceId: string, origin: Point3, target: Point3) {
-  if(spaceId!==OUTER||runtime.physical.mountainFields.length===0)return output;
+  if(spaceId!==OUTER)return output;
   const fields = indexFor(runtime);
   const index=fields.mountains.get(spaceId);
   const solids=fields.solids.get(spaceId);
@@ -509,7 +513,7 @@ export function writeWildsMountainCameraPosition(output: { x: number; y: number;
   if((maxX-minX+1)*(maxZ-minZ+1)>64)hit=0;
   else query: for(let cellX=minX;cellX<=maxX;cellX++)for(let cellZ=minZ;cellZ<=maxZ;cellZ++) {
     for (const solid of solids?.get(cellX)?.get(cellZ) ?? EMPTY) {
-      if (solid.id.includes(':crossing:')) hit = crossingCameraSolidHit(ax, ay, az, dx, dy, dz, solid, hit);
+      if (solid.id.includes(':crossing:') || solid.id.startsWith('wildz.climbing-landmark.v1:')) hit = crossingCameraSolidHit(ax, ay, az, dx, dy, dz, solid, hit);
     }
     for(const field of index.get(cellX)?.get(cellZ)??EMPTY) {
       if(++candidates>4096){hit=0;break query;}

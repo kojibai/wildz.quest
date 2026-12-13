@@ -9,7 +9,7 @@ export type WildzMarketValueProjection=Readonly<{
   * It does not claim SDK native artifact admission or spendable Settlement. */
  valueSource?:'local-card-model';
  pinnedRate?:string;
- modifiers?:Readonly<{rarity:string;rarityMultiplierBps:string;growthMultiplierUnits:string;nameMultiplierBps?:string}>;
+ modifiers?:Readonly<{rarity:string;rarityMultiplierBps:string;growthMultiplierUnits:string;wins?:string;nameMultiplierBps?:string}>;
  localModel?:Readonly<{
   source:Readonly<{originKind:'sealed-discovery-upulse'|'sealed-birth-timestamp-projection';originReference:string;cardSealKind:string;cardProofDigest:string;originKaiUPulse:string;originKaiPulse:string}>;
   metadata:SigilMetadataLite;unsigned:UnsignedSeal;appliedDefaults:readonly ValuationLegacyDefault[];

@@ -35,10 +35,10 @@ export async function calculateWildzMarketLocalCardV129(card:PortableCardAsset,e
  if(!svg){svg=renderWildsCardSvg(card);artwork.set(key,svg);while(artwork.size>8)artwork.delete(artwork.keys().next().value!);}
  return {...await readVerifiedValue(card,evaluation),artworkSvg:svg,artworkAssetId:card.id,artworkProofDigest:card.proof.digest};
 }
-const LOCAL_MODEL_ALGORITHM='wildz.local-card-value.sdk129-rarity.v3';
+const LOCAL_MODEL_ALGORITHM='wildz.local-card-value.sdk129-rarity.v4';
 // This is a Wildz display policy over verified game-card fields. It is not
 // part of the Receiz Sigil policy and never changes its numerical inputs.
-const RARITY_POLICY=Object.freeze({schema:'wildz.local-card-rarity-policy.v3',version:'3',baseDivisor:'1000',
+const RARITY_POLICY=Object.freeze({schema:'wildz.local-card-rarity-policy.v4',version:'4',baseDivisor:'1000',
  algorithm:LOCAL_MODEL_ALGORITHM,authority:'wildz-display-model-only',sourceReference:'manifest.rarity',
  multipliersBps:Object.freeze({trail:'10000',uncommon:'70700',rare:'316200',mythic:'3162300',eternal:'10000000'}),
  growthBps:growthValuePolicy,namePolicy,
@@ -51,15 +51,16 @@ function cardAdjustment(card:PortableCardAsset,nameMultiplierBps:string){
  const progress=isLivingCardAsset(card)?currentCreatureHistoryProjection(card):null;
  const birthStage=isLivingCardAsset(card)?card.manifest.revisions[0]!.stage:card.manifest.stage;
  const level=progress?.level??1,stage=progress?.stage??birthStage,ascensionRank=progress?.ascensionRank??0;
- return milestoneAdjustment(card.manifest.rarity,birthStage,level,stage,ascensionRank,nameMultiplierBps);
+ return milestoneAdjustment(card.manifest.rarity,birthStage,level,stage,ascensionRank,progress?.record.wins??0,nameMultiplierBps);
 }
-function milestoneAdjustment(rarity:PortableCardAsset['manifest']['rarity'],birthStage:number,level:number,stage:number,ascensionRank:number,nameMultiplierBps:string){
+function milestoneAdjustment(rarity:PortableCardAsset['manifest']['rarity'],birthStage:number,level:number,stage:number,ascensionRank:number,wins:number,nameMultiplierBps:string){
+ if(!Number.isSafeInteger(wins)||wins<0)throw Error("LOCAL_VALUE_WINS_INVALID");
  const evolvedStages=Math.max(0,stage-birthStage);
  const rates=RARITY_POLICY.growthBps;
  const ascensionUnits=ascensionValueUnits(ascensionRank);
  const growthMultiplierUnits=String((10000n+BigInt(level-1)*BigInt(rates.levelAboveOne)
-  +BigInt(evolvedStages)*BigInt(rates.evolvedStage))*unitsPerBps+ascensionUnits);
- const growth={level:String(level),birthStage:String(birthStage),stage:String(stage),evolvedStages:String(evolvedStages),
+  +BigInt(evolvedStages)*BigInt(rates.evolvedStage)+BigInt(wins)*BigInt(rates.victory))*unitsPerBps+ascensionUnits);
+ const growth={wins:String(wins),level:String(level),birthStage:String(birthStage),stage:String(stage),evolvedStages:String(evolvedStages),
   ascensionRank:String(ascensionRank),ascensionUnits:String(ascensionUnits)};
  const rarityMultiplierBps=RARITY_POLICY.multipliersBps[rarity];
  const factor=BigInt(rarityMultiplierBps)*BigInt(growthMultiplierUnits)*BigInt(nameMultiplierBps);
@@ -82,7 +83,10 @@ function coordinate(value:unknown):bigint {
 function verifiedSourceInput(card:PortableCardAsset){
  const manifest=card.manifest;
  const living=manifest.schema==='receiz.wilds_living_card_manifest.v2';
- const variant=living?manifest.birthGenome.variant:manifest.variant.traits;
+ // Older children inherited a parent’s variant inside the genome. Their
+ // own sealed discovery is still carried by the child manifest.
+ const fromGenome=living && !(manifest.birth.kind==='fusion' && manifest.variant.generatorVersion===3);
+ const variant=fromGenome?manifest.birthGenome.variant:manifest.variant.traits;
  const discovery=(variant as {identity?:{discovery?:{kaiPulse?:unknown}}}).identity?.discovery;
  // V3 discovery.kaiPulse was authored from moment.uPulse despite its legacy
  // field name. Never pass this micro-pulse integer into the whole-pulse law.
@@ -96,7 +100,7 @@ function verifiedSourceInput(card:PortableCardAsset){
  // Do not translate catalog rarity, creature size, wins or status into craft
  // quality, creator reputation, edition size, holders, transfers or cashflows.
  const source={originKind:exact?'sealed-discovery-upulse' as const:'sealed-birth-timestamp-projection' as const,
-  originReference:exact?(living?'manifest.birthGenome.variant.identity.discovery.kaiPulse':'manifest.variant.traits.identity.discovery.kaiPulse')
+  originReference:exact?(fromGenome?'manifest.birthGenome.variant.identity.discovery.kaiPulse':'manifest.variant.traits.identity.discovery.kaiPulse')
    :living?'manifest.birth.bornAt':'manifest.capturedAt',
   cardSealKind:card.proof.kind,cardProofDigest:card.proof.digest,originKaiUPulse,originKaiPulse};
  if(!Object.hasOwn(RARITY_POLICY.multipliersBps,manifest.rarity))throw Error('LOCAL_VALUE_RARITY_INVALID');
@@ -188,10 +192,10 @@ async function readVerifiedValue(card:PortableCardAsset,evaluation:WildzMarketLo
     operands:{rarity,sourceReference:'manifest.rarity',basisPointDenominator:'10000'},result:rarityMultiplierBps,unit:'basis points',
     sourceReferences:[source.cardProofDigest,'manifest.rarity',modelPolicyChecksum]},
    {id:'growthMultiplierUnits',label:'Earned growth multiplier',
-    formula:'(10000 + (level - 1) * levelAboveOne + evolvedStages * evolvedStage) * unitsPerBps + ascensionUnits',
+    formula:'(10000 + (level - 1) * levelAboveOne + evolvedStages * evolvedStage + wins * victory) * unitsPerBps + ascensionUnits',
     operands:{...growth,...RARITY_POLICY.growthBps},result:growthMultiplierUnits,unit:'millionths of a basis point',
     sourceReferences:[source.cardProofDigest,modelPolicyChecksum,...(isLivingCardAsset(card)
-     ?['manifest.revisions[0].stage','currentCreatureHistoryProjection']:['manifest.stage'])]},
+     ?['manifest.revisions[0].stage','currentCreatureHistoryProjection','currentCreatureHistoryProjection.record.wins']:['manifest.stage'])]},
    {id:'nameMultiplierBps',label:'Original name multiplier',formula:'10000 + lengthBps + spellingBps',
     operands:{original:nameBonus.original,lengthBps:nameBonus.lengthBps,spellingBps:nameBonus.spellingBps},
     result:nameBonus.nameMultiplierBps,unit:'basis points',
@@ -224,7 +228,7 @@ async function readVerifiedValue(card:PortableCardAsset,evaluation:WildzMarketLo
   const projectionDigest=await digestReceizCanonicalV122(publicReplay);
   const value:WildzMarketValueProjection={assetId:card.id,proofDigest:card.proof.digest,historyHead:null,
    algorithm:SIGIL_VALUATION_ALGORITHM,policyChecksum:SIGIL_VALUATION_POLICY_CHECKSUM,projectionDigest,
-   valueSource:'local-card-model',modifiers:{rarity,rarityMultiplierBps,growthMultiplierUnits,nameMultiplierBps:nameBonus.nameMultiplierBps},...(rateProjection?{}:{pinnedRate:rate}),localModel,originKaiUPulse:source.originKaiUPulse,originKaiPulse:source.originKaiPulse,
+   valueSource:'local-card-model',modifiers:{rarity,rarityMultiplierBps,growthMultiplierUnits,wins:growth.wins,nameMultiplierBps:nameBonus.nameMultiplierBps},...(rateProjection?{}:{pinnedRate:rate}),localModel,originKaiUPulse:source.originKaiUPulse,originKaiPulse:source.originKaiPulse,
    valuationKaiUPulse:evaluation.valuationKaiUPulse,proofValuePhiMicro,marketReferenceValuePhiMicro:null,
    displayUsdCents,priceBasisDigest,sampleKind:'recomputed-model-samples',samples,calculation,
    replay:{filename:`wildz-local-value-${card.id.replace(/^wilds:/,'')}-v129.json`,json:canonicalizeReceizV122({...publicReplay,projectionDigest})}};
@@ -245,16 +249,16 @@ export async function createWildzMarketTimeline(card:PortableCardAsset,signal:Ab
  const origin=Math.max(Number(source.originKaiUPulse),kaiUPulseFromISOString(card.manifest.capturedAt));
  const living=isLivingCardAsset(card)?card.manifest:null;
  const birth=living?.revisions[0],birthStage=birth?.stage??card.manifest.stage;
- const milestones:{at:number;level:number;stage:number;rank:number;formId:string;adjust:(amount:string)=>string}[]=[];
- function add(at:number,formId:string,level:number,stage:number,rank:number){
+ const milestones:{at:number;level:number;stage:number;rank:number;wins:number;formId:string;adjust:(amount:string)=>string}[]=[];
+ function add(at:number,formId:string,level:number,stage:number,rank:number,wins:number){
   const last=milestones.at(-1);
-  if(last&&last.level===level&&last.stage===stage&&last.rank===rank&&last.formId===formId)return;
+  if(last&&last.level===level&&last.stage===stage&&last.rank===rank&&last.wins===wins&&last.formId===formId)return;
   const rarity=formId===card.manifest.formId?card.manifest.rarity:creatureForm(formId)?.rarity;
   if(!rarity)throw Error('LOCAL_VALUE_RARITY_INVALID');
-  const {adjust}=milestoneAdjustment(rarity,birthStage,level,stage,rank,nameBonus.nameMultiplierBps);
-  milestones.push({at:Math.max(at,last?.at??origin),level,stage,rank,formId,adjust});
+  const {adjust}=milestoneAdjustment(rarity,birthStage,level,stage,rank,wins,nameBonus.nameMultiplierBps);
+  milestones.push({at:Math.max(at,last?.at??origin),level,stage,rank,wins,formId,adjust});
  }
- add(origin,birth?.formId??card.manifest.formId,1,birthStage,0);
+ add(origin,birth?.formId??card.manifest.formId,1,birthStage,0,0);
  let prior:CreatureHistoryProjection|null=null,deadline=performance.now()+5;
  for(const event of living?.history?.events??[]){
   signal.throwIfAborted();
@@ -262,10 +266,10 @@ export async function createWildzMarketTimeline(card:PortableCardAsset,signal:Ab
    await new Promise<void>(resolve=>setTimeout(resolve,0));deadline=performance.now()+5;
   }
   prior=applyEffects(prior,event.effects);
-  add(event.kai.uPulse,prior.formId,prior.level,prior.stage,prior.ascensionRank);
+  add(event.kai.uPulse,prior.formId,prior.level,prior.stage,prior.ascensionRank,prior.record.wins);
  }
  if(living&&!prior){
-  for(const rev of living.revisions)add(kaiUPulseFromISOString(rev.sealedAt),rev.formId,1,rev.stage,rev.ascensionRank);
+  for(const rev of living.revisions)add(kaiUPulseFromISOString(rev.sealedAt),rev.formId,1,rev.stage,rev.ascensionRank,rev.growth.life?.victories??0);
  }
  const cache=new Map<number,WildzMarketValuePoint>();
  function milestoneIndex(uPulse:number){
@@ -285,6 +289,6 @@ export async function createWildzMarketTimeline(card:PortableCardAsset,signal:Ab
   cache.set(uPulse,point);
   return point;
  }
- const rows=milestones.map(({at,stage,level,rank})=>({at,stage,level,rank}));
+ const rows=milestones.map(({at,stage,level,rank,wins})=>({at,stage,level,rank,wins}));
  return {origin,at,milestones:rows,growthAt:(uPulse:number)=>rows[milestoneIndex(uPulse)]!};
 }

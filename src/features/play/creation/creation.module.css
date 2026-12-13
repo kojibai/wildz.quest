@@ -247,3 +247,41 @@
 @media (prefers-reduced-motion: reduce) {
   .panel * { scroll-behavior: auto; }
 }
+
+.panel .planOpen,.panel .planBack,.panel .planPreview,.planGrid > button {
+  display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:650;
+}
+.panel .planOpen { color:#ffdf94;padding:0 8px; }
+.planEditor { display:flex;flex-direction:column;min-height:0;padding:0 12px 12px; }
+.planScroll { min-height:0; overflow:auto;overscroll-behavior:contain;scrollbar-width:thin; }
+.panel .planBack { color:#cde3c4;padding:0 4px; }
+.elevation {padding:10px 12px;border:1px solid #86bcad42;border-radius:13px;
+  background:linear-gradient(#85c3bd12 1px,transparent 1px),linear-gradient(90deg,#85c3bd12 1px,transparent 1px),#0b2625;background-size:14px 14px;}
+.elevation div {display:flex;gap:6px;justify-content:space-between;flex-wrap:wrap;font-size:11px;color:#ffdf94}
+.elevation strong {color:#e3f8ed}
+.elevation svg {display:block;width:100%;height:clamp(54px,10svh,86px)}
+.elevation small {display:block;font-size:11px}
+.planGrid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px;}
+.planStep,.panel .planGrid > button {background:#d0e9c808;border:1px solid #acd5ac30;border-radius:12px;}
+.planStep {display:grid;grid-template-columns:auto 1fr auto;align-items:center;text-align:center;}
+.planStep span {font-size:10px;color:#bcd4c8;line-height:1.2}
+.planStep strong {display:block;font-size:14px;color:#fff6dd;margin-top:2px}
+.panel .planStep button {min-width:36px;color:#ceeba4;padding:0;}
+.panel .planGrid > button[aria-pressed=true] {background:#acd5ac22;border-color:#cce4a893;color:#def6b2}
+.panel .planPreview {margin-top:9px;background:linear-gradient(140deg,#f0e1a0,#a4d494);color:#153421;font-size:14px;flex-shrink:0;}
+@media(max-height:610px),(max-width:359px){
+ .panel {bottom:max(8px,env(safe-area-inset-bottom));max-height:calc(100dvh - 20px - var(--wildz-top-hud-inset,env(safe-area-inset-top)) - env(safe-area-inset-bottom));}
+ .body {overflow-y:auto;overscroll-behavior:contain;}
+ .body > .response,.body > .composerArea {flex-shrink:0;}
+ .body > .response {max-height:36dvh;}
+ .panel .composer textarea {min-height:72px;}
+ .panel .planOpen {padding:0 3px;}
+ .panel .planStep button {min-width:32px;}
+ .panel .dragHandle {gap:4px;}
+}
+@media(max-height:440px) and (min-width:540px){
+ .panel:has(.planEditor) {width:min(590px,calc(100% - 36px));}
+ .planScroll {display:grid;grid-template-columns:2fr 3fr;gap:0 10px;align-items:start;}
+ .planBack,.elevation {grid-column:1;}
+ .planGrid {grid-column:2;grid-row:1/3;}
+}

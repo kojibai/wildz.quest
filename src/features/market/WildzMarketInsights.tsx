@@ -112,7 +112,7 @@ export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,
 
   <section ref={valuePanel} className={styles.valuePanel} aria-label="Live proof value" tabIndex={-1}><div className={styles.valueHeading}><span><i/>{showcase?'Value history':'Live proof value'}</span><nav aria-label="Value currency"><button type="button" aria-pressed={displayUnit==='usd'} disabled={!value||value.displayUsdCents===null} onClick={()=>setUnit('usd')}>USD</button><button type="button" aria-pressed={displayUnit==='phi'} onClick={()=>setUnit('phi')}>Φ</button></nav></div>
    {!showcase&&<strong className={styles.liveValue}>{price}</strong>}<p className={styles.valueEquivalent}>{value?(displayUnit==='usd'?<MarketAmount amount={value.proofValuePhiMicro} unit="phi"/>:value.displayUsdCents===null?'USD basis unavailable':<MarketAmount amount={value.displayUsdCents} unit="usd"/>):null}</p>
-   {modifiers?<p className={styles.modifiers}><span>{modifiers.rarity} ×{(Number(modifiers.rarityMultiplierBps)/10000).toLocaleString('en-US')}</span>{namePercent>0&&<span>Original name +{namePercent}%</span>}{bonus>0n&&<span>Progression bonus +{growthPercentLabel(bonus)}</span>}</p>:null}
+   {modifiers?<p className={styles.modifiers}><span>{modifiers.rarity} ×{(Number(modifiers.rarityMultiplierBps)/10000).toLocaleString('en-US')}</span>{namePercent>0&&<span>Original name +{namePercent}%</span>}{bonus>0n&&<span>Progression +{growthPercentLabel(bonus)}{modifiers.wins && modifiers.wins!=="0" && <> · includes {modifiers.wins} {modifiers.wins==="1"?"win":"wins"}</>}</span>}</p>:null}
    {ask&&<p className={styles.ask}>Seller asks <WildzPrice cents={ask}/></p>}
    {(!showcase||!value)&&<p className={styles.valueSubline}>{value?formatWildzMarketKai(value.valuationKaiUPulse):result?.status==='unavailable'?result.message:service?.readValue?'Checking proof value…':'No verified valuation is available for this card yet.'}</p>}
    {value?<WildzValueChart key={proofDigest} asset={held} value={value} unit={displayUnit} initialPeriod={initialPeriod} onMovement={showcase?setMovement:onMovement}/>:null}
@@ -150,7 +150,7 @@ function ValueDetails({value,namePercent,asset}:{value:WildzMarketValueProjectio
    <ProofFold title="Rates, bonuses &amp; time">
     <p>Rarity and name use 10,000 basis points per 1×. Growth uses millionths of a basis point. The final divisor includes these scales and the 1,000× base reduction. Adding half the divisor before taking the integer part rounds ties up.</p>
     <p>Three, four and five letters add 100%, 50% and 25% respectively. Simple spelling adds 10% for one or two recognized vowel groups, or 5% for three. Both bonuses add together once. Nicknames have no effect.</p>
-    <p>Each level above 1 adds 5%, each evolved stage adds 25% and the first ten Ascensions add 10% each. Later ranks add smaller bonuses along the golden ratio curve.</p>
+    <p>Every recorded victory adds 10% of base, even after ten wins. Each level above 1 adds 5%, each evolved stage adds 25% and the first ten Ascensions add 10% each. Later ranks add smaller bonuses along the golden ratio curve.</p>
     <p>The lifetime chart replays growth and rarity at each moment. The recent replay uses current milestones and a single display rate across its samples. Movement compares the difference between the endpoints to the starting value before rounding to cents.</p>
    </ProofFold>
   </>}

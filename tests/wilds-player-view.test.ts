@@ -41,3 +41,62 @@ test("first person preserves the viewed direction and zoom-out restores the orbi
   assert.ok(Math.abs(Math.hypot(position.x, position.y - target.y, position.z) - radius) < 1e-8);
   assert.ok(Math.abs(position.z / radius - priorDirection[2]) < 1e-8);
 });
+
+test('tapping from either side enters the same rendered gaze without turning the body',async()=>{
+  const {writeWildsFirstPersonLook}=await import('../src/features/play/wilds-player-view');
+  const eye={x:3,y:1.4,z:-2,bodyYaw:1.4,gazeYaw:1.48,gazePitch:-.14};
+  for(const angle of [1.4,1.4+Math.PI,-.42]){
+    const position={x:eye.x,y:eye.y,z:eye.z},target={x:Math.sin(angle),y:0,z:Math.cos(angle)};
+    writeWildsFirstPersonLook(position,target,eye,true);
+    assert.ok(Math.abs(Math.atan2(position.x-target.x,position.z-target.z)-eye.gazeYaw)<1e-9);
+    assert.ok(Math.abs((target.y-position.y)/WILDS_FIRST_PERSON_DISTANCE-Math.sin(eye.gazePitch))<1e-9);
+    assert.equal(eye.bodyYaw,1.4);
+    assert.equal(wildsFirstPersonZoomedOut(position,target),false);
+  }
+});
+
+test('first person limits neck and pitch in both directions across north without changing eye position',async()=>{
+  const {writeWildsFirstPersonLook,wildsNeckOffset,WILDS_NECK_YAW}=await import('../src/features/play/wilds-player-view');
+  assert.ok(Math.abs(wildsNeckOffset(-Math.PI+.05,Math.PI-.05)-.1)<1e-9);
+  for(const sign of [-1,1]){
+    const eye={x:0,y:0,z:0,bodyYaw:0,viewYaw:0,viewPitch:0,fixedBody:true},position={x:0,y:0,z:0},target={x:-sign*.01,y:sign,z:.01};
+    writeWildsFirstPersonLook(position,target,eye);
+    assert.equal(eye.viewYaw,sign*WILDS_NECK_YAW);
+    assert.ok(Math.abs(eye.viewPitch*180/Math.PI-(sign===1?55:-70))<1e-9);
+    assert.deepEqual(position,{x:0,y:0,z:0});
+    assert.equal(wildsFirstPersonZoomedOut(position,target),false);
+  }
+});
+
+test('a glance moves the head only, then the body follows continuous swipes through a full turn in either direction',async()=>{
+  const {writeWildsFirstPersonLook,wildsFirstPersonBodyYaw,wildsNeckOffset}=await import('../src/features/play/wilds-player-view');
+  for(const direction of [-1,1]){
+    const eye={x:0,y:0,z:0,bodyYaw:0,viewYaw:0};
+    for(let degrees=0;degrees<=720;degrees+=5){
+      const requested=direction*degrees*Math.PI/180;
+      const target={x:-Math.sin(requested)*WILDS_FIRST_PERSON_DISTANCE,y:0,z:-Math.cos(requested)*WILDS_FIRST_PERSON_DISTANCE};
+      writeWildsFirstPersonLook(eye,target,eye);
+      assert.ok(Math.abs(Math.sin(eye.viewYaw)-Math.sin(requested))<1e-9);
+      assert.ok(Math.abs(Math.cos(eye.viewYaw)-Math.cos(requested))<1e-9);
+      eye.bodyYaw=wildsFirstPersonBodyYaw(eye.bodyYaw,eye.viewYaw);
+      if(degrees<55)assert.equal(eye.bodyYaw,0);
+      assert.ok(Math.abs(wildsNeckOffset(eye.viewYaw,eye.bodyYaw))<=55*Math.PI/180+1e-9);
+    }
+    assert.ok(direction*eye.bodyYaw>Math.PI*3.5);
+  }
+});
+
+test('in-place turns plant between steps and finish without requiring more input',async()=>{
+  const {advanceWildsTurnStep}=await import('../src/features/play/wilds-player-view');
+  for(const sign of [1,-1]){
+    const step={phase:1,turn:0,lead:0};
+    assert.equal(advanceWildsTurnStep(step,0,.016),0);
+    assert.equal(advanceWildsTurnStep(step,.01*sign,.016),0);
+    for(let i=1;i<=8;i++){
+      const lift=advanceWildsTurnStep(step,i===1?.24*sign:0,.035);
+      assert.ok(Math.abs(lift-sign*[0,.5,1,.5,0,-.5,-1,-.5,0][i]!)<1e-8);
+    }
+    assert.equal(advanceWildsTurnStep(step,0,.016),0);
+    assert.ok(advanceWildsTurnStep(step,-sign*.1,.016)*sign<0);
+  }
+});

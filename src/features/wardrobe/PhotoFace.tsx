@@ -1,5 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
+import {isFaceFit,type FaceFit} from "./face-fit";
+import {fitPortrait} from "./fit-portrait";
 import {WildzPrice} from "../market/WildzPrice";
 import {ArrowLeft} from "lucide-react";
 import type {StudioProps} from "./ExplorerStudio";
@@ -16,24 +18,26 @@ async function membership(cart:StudioCart,owner:string,keyId:string):Promise<Mem
   return studioRequest(owner,keyId,cart,"portrait");
 }
 export async function reopenPortrait(image:unknown,owner:string,keyId:string,character:StudioProps["character"]){
-  if(typeof image!=="string"||!image.startsWith("data:image/jpeg;base64,")||image.length>220000)return;
-  if(await readPhotoPass(keyId,owner))return image;
-  const member=await membership({character,ids:[],photo:true,cents:PHOTO_FACE_CENTS},owner,keyId);
-  return member.premium ? image : undefined;
+  const legacy=typeof image==="string" && image.startsWith("data:image/jpeg;base64,") && image.length<=220000;
+  if(!legacy && !isFaceFit(image))return;
+  if(!await readPhotoPass(keyId,owner)){
+    const member=await membership({character,ids:[],photo:true,cents:PHOTO_FACE_CENTS},owner,keyId);
+    if(!member.premium)return;
+  }
+  if(isFaceFit(image))return image;
+  if(legacy)return (await fitPortrait(image))??undefined;
 }
 
-type FaceDetector = new(options:object)=>{detect(image:HTMLImageElement):Promise<{boundingBox:DOMRect}[]>};
-export function PhotoFace({avatar,character,keyId,ownerHandle,scope,busy,onBusy,onPreview,onApply,back,equipped}:StudioProps & {
-  busy:boolean;onBusy(value:boolean):void;onPreview(value?:string):void;onApply(value?:string):void;back():void;
+export function PhotoFace({avatar,character,keyId,ownerHandle,scope,busy,onBusy,onPreview,onApply,back,equipped,resuming}:StudioProps & {
+  resuming?:boolean;busy:boolean;onBusy(value:boolean):void;onPreview(value?:FaceFit):void;onApply(value?:FaceFit):void;back():void;
 }) {
   const cart:StudioCart={character,ids:[],photo:true,cents:PHOTO_FACE_CENTS};
   const [member,setMember]=useState<Member>();
   const [owned,setOwned]=useState<boolean>();
   const [notice,setNotice]=useState("");
   const [src,setSrc]=useState(avatar??"");
-  const [image,setImage]=useState<HTMLImageElement>();
-  const [crop,setCrop]=useState({x:.5,y:.48,size:.76});
-  const [fitted,setFitted]=useState<string>();
+  const [fitted,setFitted]=useState<FaceFit>();
+  const [fitStatus,setFitStatus]=useState("");
   const [retry,setRetry]=useState(0);
   useEffect(()=>{
     let active=true;
@@ -43,39 +47,21 @@ export function PhotoFace({avatar,character,keyId,ownerHandle,scope,busy,onBusy,
     return ()=>{active=false;};
   },[ownerHandle,keyId,character,retry]);
   useEffect(()=>{
-    setImage(undefined);setFitted(undefined);onPreview(undefined);
+    setFitted(undefined);
+    onPreview(undefined);
     if(!src)return;
-    let active=true;
-    const photo=new Image();
-    photo.crossOrigin="anonymous"; photo.referrerPolicy="no-referrer";
-    photo.src=src;
-    void photo.decode().then(async()=>{
-      if(!active)return;
-      const Detector=(window as typeof window & {FaceDetector?:FaceDetector}).FaceDetector;
-      const boxes=Detector ? await new Detector({maxDetectedFaces:2}).detect(photo).catch(()=>undefined) : undefined;
-      if(!active)return;
-      if(boxes && boxes.length!==1){setNotice("Choose a picture with one face looking forward.");return;}
-      const box=boxes?.[0]?.boundingBox;
-      setCrop(box?{x:(box.x+box.width/2)/photo.width,y:(box.y+box.height/2)/photo.height,
-        size:Math.min(1,box.height*1.12/Math.min(photo.width,photo.height))}:{x:.5,y:.48,size:.76});
-      setImage(photo);
-    }).catch(()=>{if(active)setNotice("Couldn’t open that photo. Try uploading it in Profile.");});
-    return ()=>{active=false;};
-  },[src,onPreview]);
-  useEffect(()=>{
-    if(!image)return;
-    const timer=setTimeout(()=>{
-      const canvas=document.createElement("canvas");canvas.width=canvas.height=320;
-      const ctx=canvas.getContext("2d"); if(!ctx)return;
-      const size=Math.min(image.width,image.height)*crop.size;
-      ctx.drawImage(image,Math.max(0,Math.min(image.width-size,image.width*crop.x-size/2)),
-        Math.max(0,Math.min(image.height-size,image.height*crop.y-size/2)),size,size,0,0,320,320);
-      const result=canvas.toDataURL("image/jpeg",.88);
-      setFitted(result);onPreview(result);
-    },70);
-    return ()=>clearTimeout(timer);
-  },[image,crop,onPreview]);
-  async function apply(value?:string){
+    const controller=new AbortController();
+    setFitStatus("Fitting your 3D features on this device…");
+    void fitPortrait(src,controller.signal).then(fit=>{
+      if(controller.signal.aborted)return;
+      if(!fit){setFitStatus("Choose a clear photo with one face looking forward.");return;}
+      setFitted(fit);
+      onPreview(fit);
+      setFitStatus("Face fitted. Rotate your explorer to see the profile.");
+    }).catch(()=>{if(!controller.signal.aborted)setFitStatus("Couldn’t fit this photo. Try again or choose another portrait.");});
+    return ()=>controller.abort();
+  },[src,onPreview,retry]);
+  async function apply(value?:FaceFit){
     onBusy(true);
     try{
       await db.transaction(["meta"],"readwrite",tx=>value?tx.put("meta",value,portraitKey(scope)):tx.delete("meta",portraitKey(scope)));
@@ -86,20 +72,19 @@ export function PhotoFace({avatar,character,keyId,ownerHandle,scope,busy,onBusy,
   return <><div className={css.house}>
     <button className={css.back} disabled={busy} onClick={back}><ArrowLeft size={18}/> Back to studio</button>
     <strong>{owned?"Owned":member?.premium?"Included with Receiz Premium":<><WildzPrice cents={PHOTO_FACE_CENTS}/> once · Free with Receiz Premium</>}</strong>
-    <small>Use your own front-facing portrait. The fit stays on this device. Change photos anytime.</small>
+    <small>Choose a front-facing photo. Your 3D face is shaped on this device. You can change it anytime.</small>
     <div className={css.photos}>
-      <button disabled={busy||!avatar} aria-pressed={src===avatar} onClick={()=>setSrc(avatar!)}>Wildz</button>
-      <button disabled={busy||!member?.picture} aria-pressed={src===member?.picture} onClick={()=>setSrc(member!.picture!)}>Receiz</button>
+      <button disabled={busy||!avatar||src===avatar} aria-pressed={src===avatar} onClick={()=>{setFitted(undefined);setSrc(avatar!);}}>Wildz</button>
+      <button disabled={busy||!member?.picture||src===member.picture} aria-pressed={src===member?.picture} onClick={()=>{setFitted(undefined);setSrc(member!.picture!);}}>Receiz</button>
     </div>
     {!src && <p>Choose a Receiz photo or add a picture in Edit profile.</p>}
-    {image && (["size","x","y"] as const).map(k=><label key={k}>{k==="size"?"Fit":k==="x"?"Horizontal":"Vertical"}
-      <input type="range" disabled={busy} min={k==="size"?.24:0} max={1} step={.01} value={crop[k]}
-        onChange={e=>setCrop({...crop,[k]:Number(e.currentTarget.value)})}/></label>)}
+    {src && <p role="status">{fitStatus}</p>}
+    {src && !fitted && fitStatus.includes("Couldn’t") && <button disabled={busy} onClick={()=>setRetry(retry+1)}>Retry face fit</button>}
     {notice&&<p role="status">{notice}</p>}
     {equipped?.portrait&&<button disabled={busy} onClick={()=>apply()}>Restore original face</button>}
   </div>
   {owned||member?.premium ? <footer><div><button className={css.primary} disabled={busy||!fitted} onClick={()=>apply(fitted)}>Wear this face</button></div></footer>
-    : owned===false && member && fitted ? <StudioPurchase cart={cart} selection={{}} owner={ownerHandle} scope={scope} keyId={keyId} busy={busy} onBusy={onBusy}
+    : owned===false && member && (fitted || resuming) ? <StudioPurchase resuming={resuming} cart={cart} selection={{}} owner={ownerHandle} scope={scope} keyId={keyId} busy={busy} onBusy={onBusy}
       onComplete={()=>{setOwned(true);setNotice("Photo Face is yours. Apply your fit below.");}}/>
     : <footer><div><button className={css.primary} disabled={busy||!!member&&owned!==undefined||!notice} onClick={()=>{setNotice("");setRetry(retry+1);}}>{member&&owned!==undefined?"Choose a photo":notice?"Retry":"Checking Premium…"}</button></div></footer>}
   </>;

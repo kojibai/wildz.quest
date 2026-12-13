@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
 import * as jsxRuntime from 'react/jsx-runtime';
+import * as floorPlan from '../src/features/play/creation/floor-plan';
 import { createFarmLayoutDefinition, defaultFarmLayoutOptions } from '../src/features/play/creation/farm-layout';
 import { creationShelterStarterPrompt } from '../src/features/play/creation/starter-prompt';
 import { projectCreationWorkers } from '../src/features/play/creation/capabilities';
@@ -31,6 +32,7 @@ test('choosing a new farm replaces a distant restored placement with the latest 
       useCallback: (fn: unknown) => fn, useRef: (value: unknown) => ({ current: value }), useEffect() {}, useLayoutEffect() {}, useSyncExternalStore: () => true };
     if (name === 'react-dom') return { createPortal: (children: unknown) => children };
     if (name === './equipment-presets') return {};
+    if (name === './floor-plan') return floorPlan;
     if (name === './farm-layout') return { createFarmLayoutDefinition };
     if (name === './starter-prompt') return { creationShelterStarterPrompt };
     if (name === './capabilities') return { projectCreationWorkers };

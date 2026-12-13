@@ -2,7 +2,7 @@
 // Wider bands pay smaller increments, so total credit grows logarithmically.
 // Six decimal places per basis point keep every admitted rank distinct.
 export const growthValuePolicy = Object.freeze({
-  levelAboveOne: "500", evolvedStage: "2500", ascension: "1000", fullRanks: "10",
+  levelAboveOne: "500", victory: "1000", evolvedStage: "2500", ascension: "1000", fullRanks: "10",
   phi: "1618033988750", phiScale: "1000000000000", unitsPerBps: "1000000",
   rule: "Start power = phiScale. Through floor(fullRanks * power / phiScale), each rank adds floor(ascension * unitsPerBps * phiScale / power) units. Advance power = floor(power * phi / phiScale) and repeat."
 });

@@ -47,7 +47,7 @@ test('SDK local card calculation preserves exact discovery uPulse and determinis
  assert.equal(value.samples.length,32);assert.equal(value.samples.at(-1)!.kaiUPulse,evaluation.valuationKaiUPulse);
  assert.ok(value.replay);const replay=JSON.parse(value.replay.json);
  assert.equal(replay.schema,'wildz.local-card-value-replay.v129');assert.equal(replay.writesPerformed,0);
- assert.equal(replay.modelAlgorithm,'wildz.local-card-value.sdk129-rarity.v3');
+ assert.equal(replay.modelAlgorithm,'wildz.local-card-value.sdk129-rarity.v4');
  assert.equal(replay.sdkProofValuePhiMicro,'23964596');
  assert.equal(replay.rarityAdjustment.rarity,'trail');
  assert.equal(replay.rarityAdjustment.rarityMultiplierBps,'10000');
@@ -99,8 +99,8 @@ test('sealed rarity monotonically boosts the Wildz value and every SDK-based rep
   assert.equal(replay.rarityAdjustment.rarity,expected.rarity);
   assert.equal(replay.rarityAdjustment.nameBonus.nameMultiplierBps,expected.nameBps);
   assert.equal(replay.rarityAdjustment.rarityMultiplierBps,expected.bps);
-  assert.equal(replay.modelPolicy.schema,'wildz.local-card-rarity-policy.v3');
-  assert.equal(replay.modelPolicy.version,'3');
+  assert.equal(replay.modelPolicy.schema,'wildz.local-card-rarity-policy.v4');
+  assert.equal(replay.modelPolicy.version,'4');
   assert.equal(replay.modelPolicy.authority,'wildz-display-model-only');
   assert.equal(replay.modelPolicy.baseDivisor,'1000');
   assert.deepEqual(replay.modelPolicy.multipliersBps,{trail:'10000',uncommon:'70700',rare:'316200',mythic:'3162300',eternal:'10000000'});
@@ -225,4 +225,28 @@ test('the capture timeline reads exact intermediate moments offline without chan
  const altered=structuredClone(card);altered.manifest.rarity='eternal';
  await assert.rejects(localCard.createWildzMarketTimeline(altered,signal),/SEAL_INVALID/);
  assert.equal(JSON.stringify(card),before);
+});
+
+test('a recorded victory adds 10% once at its exact moment, survives rest and never changes the SDK base',async()=>{
+ const {startWildBattle}=await import('../src/features/play/battle-engine');
+ const {settleWildBattleCard,healWildBattleCard}=await import('../src/features/play/wild-battle-life');
+ const {kaiUPulseFromISOString}=await import('../src/features/play/kai-klok-moment');
+ const battle=startWildBattle({encounterSeed:'value-victory',player:{assetId:card.id,name:card.manifest.name,...card.manifest.stats,health:100,currentHealth:50},
+  wild:{formId:'voltray-1',name:'Wild',health:100,power:10,guard:10,speed:10}});
+ const victory={...battle,phase:'captured' as const};
+ const time='2026-08-24T01:00:00.000Z',won=settleWildBattleCard(card,victory,time);
+ const repeated=settleWildBattleCard(won,victory,time);
+ const healed=healWildBattleCard(repeated,50,'2026-08-24T01:05:00.000Z');
+ const read=await calculate(healed,evaluation);
+ assert.ok(read.status==='ready');
+ const replay=JSON.parse(read.value.replay!.json);
+ assert.equal(replay.rarityAdjustment.growth.wins,'1');
+ assert.equal(replay.rarityAdjustment.growthMultiplierUnits,'11000000000');
+ assert.equal(replay.sdkProofValuePhiMicro,'23964596');
+ assert.equal(summarize(healed,evaluation)?.proofValuePhiMicro,read.value.proofValuePhiMicro);
+ const timeline=await localCard.createWildzMarketTimeline(healed,new AbortController().signal,evaluation.usdPerPhiMicrocents);
+ const moment=kaiUPulseFromISOString(time);
+ assert.equal(timeline.growthAt(moment-1).wins,0);
+ assert.equal(timeline.growthAt(moment).wins,1);
+ assert.equal(timeline.at(Number(evaluation.valuationKaiUPulse)).phiMicro,read.value.proofValuePhiMicro);
 });

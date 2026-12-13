@@ -7,12 +7,15 @@ import { oddsLabel, wildsOdds, wildsTiers } from "./wilds-rarity";
 import styles from "./WildsInventory.module.css";
 
 const covers:HotspotCover[] = ["grass","flowers","tree","rock","cave","water","energy"];
-export function WildsRarityGuide() {
+export function WildsRarityGuide({name, gesture}: {name?: string; gesture?: string}) {
   const [area,setArea] = useState("");
   const [layer,cover] = area.split("/");
   const odds = cover ? encounterOdds({cover:cover as HotspotCover,layer:layer === "air" ? "air" : "ground"}) : wildsOdds;
   return <details className={styles.rarityGuide}>
     <summary>Find &amp; evolution odds</summary>
+    <p className={styles.identity}><strong>One of one, from Trail to Eternal</strong>
+      {name ? <>You might meet another {name}. You’ll never meet another me. My Kai Pulse came just once. It helped shape my genome, from my markings to my {gesture || "little quirks"}.</>
+        : <>Every creature is 1/1. The Kai Pulse that shaped its genome comes just once. Even creatures with the same name have a mix of traits all their own.</>}</p>
     <select aria-label="View odds by habitat" value={area} onChange={e=>setArea(e.target.value)}>
       <option value="">All tiers · base odds</option>
       {["ground","air"].map(place=><optgroup key={place} label={place==="air" ? "Sky" : "Land & water"}>
@@ -23,9 +26,8 @@ export function WildsRarityGuide() {
     <dl>{wildsTiers.map(tier=><div key={tier}><dt>{tier}</dt>
       <dd>{!odds[tier] ? "Unavailable" : tier==="trail" ? (odds[tier]/10000).toFixed(4)+"%" : oddsLabel(tier)}</dd>
     </div>)}</dl>
-    <p>1/1 means one of a kind. Even two Trail creatures have their own stories. These odds show how often you can find each tier.</p>
-    <p>Each new wild site gives one tier draw per explorer. Returning or changing the time won’t reroll it. Unavailable tiers go to Trail. The odds cover all finishes within a tier.</p>
-    <p>After level and bond requirements are met, each new growth milestone gives one chance at the next form’s base tier odds. A successful unlock stays ready.</p>
-    <p>These are current chances, not historical counts or guarantees. Earlier cards keep their original rarity.</p>
+    <p><strong>Out in the wild</strong>These odds tell you how often you’ll meet a creature of each tier. Each new spot gives you one roll. Visiting again or changing the clock keeps the same result.</p>
+    <p><strong>Growing together</strong>Reach the level and bond your creature needs. Each new growth milestone gives you a shot at evolution using the next form’s base odds. Once unlocked, it stays ready.</p>
+    <p>All finishes count toward their tier. If a tier can’t appear here, its share goes to Trail. Earlier cards keep their original rarity.</p>
   </details>;
 }

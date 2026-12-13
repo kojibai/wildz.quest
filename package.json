@@ -57,6 +57,7 @@
   },
   "dependencies": {
     "@huggingface/transformers": "3.8.1",
+    "@mediapipe/tasks-vision": "0.10.17",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@receiz/sdk": "129.5.0",

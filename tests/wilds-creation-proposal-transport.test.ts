@@ -119,3 +119,44 @@ test('oversized account evidence retains all ten mansion rooms and exact materia
  assert.ok(compiled.plan.requiredResources.timber>12);assert.ok(compiled.plan.requiredWork>0);
  assert.equal(compileCreation(result.proposal.definition,{...input.context,budget:{timber:12}}).status,'blocked');
 });
+
+test('guided floor plans preview every room locally, including stairs, furnishings and a large site',async()=>{
+ const {floorPlanPrompt,starterPlan,roomRows}=await import('../src/features/play/creation/floor-plan');
+ const {creationPreviewPages}=await import('../src/features/play/creation/preview');
+ const {createCreationRenderGeometry,creationRenderUploadBytes}=await import('../src/features/play/creation/render-geometry');
+ const {verifyCreationPlan}=await import('../src/features/play/creation/compiler');
+ for(const [rooms,floors] of [[1,1],[4,2],[10,3],[24,4]]){
+  const plan={...starterPlan,rooms,floors,garden:true,storage:true};
+  const context=creationContextFixture({techniques:['assembly','cultivation','masonry'],pose:{position:{x:5193,y:0,z:-31508},yaw:.32}});
+  const input={...request(),message:floorPlanPrompt(plan),context};
+  const evidence=selectCreationProposalEvidence(input,{cards:[card],cardAdmissions:{},lots:[]});
+  assert.equal(evidence.localOnly,true);
+  assert.equal(evidence.cards.length,0);
+  let requests=0;
+  const result=await runCreationProposal(input,evidence,new AbortController().signal,async()=>{requests++;throw Error('offline');});
+  assert.equal(requests,0);
+  assert.ok(result.status==='proposed' && 'definition' in result.proposal);
+  const {definition}=result.proposal;
+  const homes=definition.nodes.filter(n=>n.shape.kind==='shell');
+  assert.equal(homes.length,rooms);
+  assert.deepEqual(roomRows(plan),Array.from({length:floors},(_,level)=>homes.filter(n=>n.pose.position.y===3.2*level).length));
+  assert.equal(definition.nodes.find(n=>n.id==='storage')?.shape.width,1.2);
+  assert.equal(definition.nodes.find(n=>n.id==='garden')?.shape.width,2);
+  assert.equal(definition.nodes.filter(n=>n.id.startsWith('stair-')).length,(floors-1)*16);
+  const compiled=compileCreation(definition,context,{bindAutomaticBudget:true});
+  assert.ok(compiled.status==='ready');
+  const pages=creationPreviewPages(compiled.plan.chunks);
+  assert.equal(pages.length,compiled.plan.chunks.length);
+  for(const chunk of pages){
+   const geometry=createCreationRenderGeometry(chunk);
+   const finish=geometry.getAttribute('finish');
+   assert.equal(finish.count,chunk.positions.length/3);
+   const bytes=Object.values(geometry.attributes).reduce((n,a)=>n+a.array.byteLength,0);
+   assert.equal(bytes+2*finish.count,creationRenderUploadBytes(chunk));
+   const uv=geometry.getAttribute('uv');
+   for(let i=0;i<uv.count;i++)assert.ok(Number.isFinite(uv.getX(i))&&Number.isFinite(uv.getY(i)));
+   geometry.dispose();
+  }
+  assert.ok(verifyCreationPlan(compiled.plan));
+ }
+});

@@ -8,7 +8,9 @@ import type {CreationObjectLibraryInput} from './library-session';
 import type {CreationDefinition} from './types';
 import type {CreationInstance} from './instance';
 import { usePanelPosition } from './use-panel-position';
-import { GripHorizontal } from 'lucide-react';
+import { FloorPlanEditor } from './FloorPlanEditor';
+import { starterPlan, isFloorPlanPrompt } from './floor-plan';
+import { PanelsTopLeft, GripHorizontal } from 'lucide-react';
 import { WildsCreatureThumbnail } from '../WildsCreatureThumbnail';
 import { Box, Check, Hammer, Minus, Mountain, Move, RotateCw, Send, Sparkles, Tractor, Trees, Users, Wheat, X } from 'lucide-react';
 import type { CreationConversationState, CreationConversationEvent } from './conversation';
@@ -17,13 +19,16 @@ import type { PortableCardAsset } from '../portable-card';
 import {CREATION_GEAR_PRESETS,type CreationGearPreset} from './equipment-presets';
 import { isCreationPlacementCollision } from './placement-message';
 export type CreationPanelObject=Readonly<{definition:CreationDefinition;instance:CreationInstance}>;
-export type CreationPanelProps={onCreateGear?:(kind:CreationGearPreset)=>void;onGatherHay?:()=>void;onCreateFarm?:(options:FarmLayoutOptions)=>void;onSaveObject?:(instanceId:string)=>Promise<void>;objectLibrary?:CreationObjectLibraryInput;objects?:readonly CreationPanelObject[];state:CreationConversationState;workers:readonly CreationWorker[];cards:readonly PortableCardAsset[];materialCounts:Record<string,number>;onChange:(e:CreationConversationEvent)=>void;onAsk:()=>void;onBuild:()=>void;onClose:()=>void;onManualBuild:()=>void;canBuild:boolean;classes?:Record<string,string>};
+export type CreationPanelProps={onCreateGear?:(kind:CreationGearPreset)=>void;onGatherHay?:()=>void;onCreateFarm?:(options:FarmLayoutOptions)=>void;onSaveObject?:(instanceId:string)=>Promise<void>;objectLibrary?:CreationObjectLibraryInput;objects?:readonly CreationPanelObject[];state:CreationConversationState;workers:readonly CreationWorker[];cards:readonly PortableCardAsset[];materialCounts:Record<string,number>;onChange:(e:CreationConversationEvent)=>void;onAsk:(plan?:string)=>void;onBuild:()=>void;onClose:()=>void;onManualBuild:()=>void;canBuild:boolean;classes?:Record<string,string>};
 export function CreationBudgetInput({kind,amount,owned,disabled,onChange}:{kind:string;amount:number;owned:number;disabled:boolean;onChange:(amount:number)=>void}){
  const [editing,setEditing]=useState<string|null>(null);
  return <input aria-label={`${kind} resource budget`} disabled={disabled} type="text" inputMode="numeric" value={editing??String(amount)} onFocus={()=>setEditing(String(amount))} onBlur={()=>setEditing(null)} onChange={event=>{const next=editCreationBudget(event.target.value,owned);if(!next)return;setEditing(next.text);onChange(next.amount);}}/>;
 }
 export function WildsCreationPanel({onCreateGear,onGatherHay,onCreateFarm,onSaveObject,objectLibrary,objects=[],state,workers,cards,materialCounts,onChange,onAsk,onBuild,onClose,onManualBuild,canBuild,classes={}}:CreationPanelProps){
  const panelPosition=usePanelPosition();
+ const [editingPlan,setEditingPlan]=useState(false);
+ const [layout,setLayout]=useState(starterPlan);
+ const canPlan=!state.instance && (!state.definition || isFloorPlanPrompt(state.history.at(-2)?.text??''));
  const [creaturesOpen,setCreaturesOpen]=useState(false);
  const [objectsOpen,setObjectsOpen]=useState(false);
  const [savingObject,setSavingObject]=useState<string|null>(null);
@@ -39,7 +44,9 @@ export function WildsCreationPanel({onCreateGear,onGatherHay,onCreateFarm,onSave
   return <><button className={c('minimized')} data-placed={placed?true:undefined} onClick={()=>onChange({type:'minimize'})} aria-label="Expand creation conversation" title={placed||'Open creation conversation'}>{placed?<Check size={20} aria-hidden="true"/>:<Sparkles size={18} aria-hidden="true"/>}</button>{placed&&<span className={c('placementAnnouncement')} role="status">{placed}</span>}</>;
  }
  return <section ref={panelPosition.ref} style={panelPosition.style} className={c('panel')} aria-label="Create with creatures" onKeyDown={event=>event.stopPropagation()}>
-  <header className={c('header')}><button className={c('dragHandle')} type="button" aria-label="Move creation panel" title="Drag to move. Arrow keys move the panel; Home resets it." {...panelPosition.handle}><GripHorizontal size={16}/><Sparkles size={17}/><strong>Create</strong></button><div><button type="button" aria-label="Minimize creation conversation" onClick={()=>onChange({type:'minimize'})}><Minus size={17}/></button><button type="button" aria-label="Close creation conversation" onClick={onClose}><X size={18}/></button></div></header>
+  <header className={c('header')}><button className={c('dragHandle')} type="button" aria-label="Move creation panel" title="Drag to move. Arrow keys move the panel; Home resets it." {...panelPosition.handle}><GripHorizontal size={16}/><Sparkles size={17}/><strong>Create</strong></button>{canPlan && !editingPlan && <button type="button" className={c('planOpen')} disabled={busy} aria-label="Design floor plan" onClick={()=>setEditingPlan(true)}><PanelsTopLeft size={16}/> Plan</button>}<div><button type="button" aria-label="Minimize creation conversation" onClick={()=>onChange({type:'minimize'})}><Minus size={17}/></button><button type="button" aria-label="Close creation conversation" onClick={onClose}><X size={18}/></button></div></header>
+  {editingPlan && canPlan ? <FloorPlanEditor plan={layout} update={setLayout} back={()=>setEditingPlan(false)}
+    ready={!busy&&!!state.workerIds.length} preview={message=>{setEditingPlan(false);onAsk(message);}}/> :
   <div className={c('body')}>
    {!state.history.length?<div className={c('welcome')}><p>What would you like to build?</p><small>Describe a design or start placing pieces yourself.</small><button className={c('manualEntry')} type="button" onClick={onManualBuild}><Hammer size={15} aria-hidden="true" /> Build with pieces</button></div>:null}
    <div className={c('menus')} data-has-farm={onCreateFarm ? 'true' : undefined}>
@@ -63,6 +70,6 @@ export function WildsCreationPanel({onCreateGear,onGatherHay,onCreateFarm,onSave
    </div>:null}
    <div className={c('composerArea')}><form className={c('composer')} onSubmit={event=>{event.preventDefault();onAsk();}}><textarea aria-label="Creation prompt" placeholder={state.definition?'Tell your creatures what to change…':'Tell your creatures what to build…'} maxLength={4000} rows={3} disabled={busy} value={state.draft} onChange={event=>onChange({type:'draft',text:event.target.value})}/><button type="submit" disabled={busy||!state.draft.trim()||!state.workerIds.length} aria-label="Send creation prompt"><Send size={17}/></button></form></div>
    {state.status==='preview'?<div className={c('previewActions')}><div><small>Preview · {Object.entries(state.plan?.requiredResources||{}).map(([kind,n])=>`${n} ${kind}`).join(' · ')}</small><button type="button" aria-label="Position creation in world" title="Position in world" onClick={()=>onChange({type:'minimize'})}><Move size={17} aria-hidden="true"/></button><button type="button" aria-label="Rotate creation" onClick={()=>onChange({type:'placement',pose:{...state.placement,yaw:state.placement.yaw+Math.PI/2}})}><RotateCw size={17}/></button></div><button type="button" disabled={!canBuild} onClick={onBuild}>{state.targetDefinition&&state.definition?.digest!==state.targetDefinition.digest?'Build this section':'Build here'}</button>{!canBuild?<small>Live construction is awaiting authenticated world admission.</small>:null}</div>:null}
-  </div>
+  </div>}
  </section>;
 }

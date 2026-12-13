@@ -1,6 +1,6 @@
 .bounds {
   position: absolute;
-  inset: max(.7rem, env(safe-area-inset-top)) max(.7rem, env(safe-area-inset-right))
+  inset: max(.7rem, var(--wildz-top-hud-inset,env(safe-area-inset-top))) max(.7rem, env(safe-area-inset-right))
     max(.7rem, env(safe-area-inset-bottom)) max(.7rem, env(safe-area-inset-left));
   z-index: calc(var(--wildz-layer-expanded-controls, 54) + 2);
   pointer-events: none;

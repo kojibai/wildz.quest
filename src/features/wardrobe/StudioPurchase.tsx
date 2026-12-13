@@ -29,11 +29,11 @@ export async function studioRequest(owner:string,keyId:string,cart:StudioCart,ac
   return data;
 }
 
-export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBusy,busy,save,onRate}:{
-  cart:StudioCart;scope:string;keyId:string;owner:string;selection:Selection;busy:boolean;
+export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBusy,busy,save,onRate,resuming}:{
+  resuming?:boolean;cart:StudioCart;scope:string;keyId:string;owner:string;selection:Selection;busy:boolean;
   onComplete(look?:Look):void;onBusy(value:boolean):void;save?():Promise<void>;onRate?(rate?:string):void;
 }) {
-  const [phase,setPhase]=useState<"review"|"pay"|"fund"|"resume">("review");
+  const [phase,setPhase]=useState<"review"|"pay"|"fund"|"resume">(resuming?"resume":"review");
   const [exact,setExact]=useState<string>();
   const [topup,setTopup]=useState<string>();
   const [note,setNote]=useState("");
@@ -45,7 +45,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
     if(busy||running.current)return;
     running.current=true;
     onBusy(true);
-    setNote("");
+    setNote(phase==="pay"?"Confirming the payment to @wildz…":phase==="resume"?"Checking your saved order…":"Checking your wallet and the selected pieces…");
     const current=()=>{
       if(!live.current)throw Error("Reopen the original explorer’s Studio.");
       return {keyId,ownerHandle:owner};
@@ -61,8 +61,10 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       if(pending && primaryDesigns(pending.cart,keyId,owner).reference!==reference)
         throw Error("Resume the previous order before starting a new one.");
       const fresh=!pending;
+      let quotedShortfall:string|undefined;
       if(!pending) {
-        const {quote}=await request("quote");
+        const {quote,topupUsdCents}=await request("quote");
+        quotedShortfall=topupUsdCents;
         current();
         pending={cart,selection,quote,purchaseId:studioOrder(cart,keyId,owner,quote).purchaseId};
         preview.current=pending;
@@ -91,7 +93,21 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         }});
       const submitted=payment.submissionPhase(order.leg);
       const recover=submitted==="submitted"||submitted==="rejected";
-      if(!recover) {
+      // A fresh quote already priced the cart and checked the same wallet.
+      // Connect previews the actual spendable balance again before consent,
+      // and the server verifies the exact amount and expiry before locking.
+      if(!recover && fresh && quotedShortfall!==undefined){
+        if(quotedShortfall==="0"){
+          setPhase("pay");
+          setNote("Confirm one payment to @wildz for "+(cart.photo?"Photo Face.":cart.ids.length===1?"this piece.":"all "+cart.ids.length+" pieces."));
+        }else{
+          setTopup(formatWildsUsdCents(quotedShortfall));
+          setPhase("fund");
+          setNote("Add the shortfall by card. Confirm the purchase after you return.");
+        }
+        return;
+      }
+      if(!recover && !(phase==="pay" && !fresh && !savedOrder)) {
         const funding=createWildzMarketFundingBrowserV128({...current(),currentIdentity:current});
         const status=await funding.ensure({purchaseId:order.purchaseId,quote},!fresh && phase==="fund");
         current();
@@ -101,7 +117,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
           return;
         }
         if(status.status==="review-required"||status.status==="expired"){
-          await clear(); preview.current=null; setExact(undefined); onRate?.(); setPhase("review"); setNote(status.message);return;
+          await clear(); preview.current=null; setExact(undefined); onRate?.(); setPhase("review"); setNote(status.message+" Your selection is saved here. No payment was sent to @wildz.");return;
         }
         if(status.status!=="ready"){
           const short=status.status==="pending" && status.needsFunding===true;
@@ -144,18 +160,18 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       const equipped=await saveEquipped(scope,owner,pending.selection);
       current();onComplete(equipped);
     } catch(error){
-      if(live.current)setNote(error instanceof Error?error.message:"Reopen your order to continue.");
+      if(live.current)setNote(error instanceof Error && error.message ? error.message:"Reopen your order to continue.");
     } finally {
       running.current=false;
       onBusy(false);
     }
   }
   return <footer>
-    <p role="status">{note || (cart.photo?"Permanent upgrade · Change photos anytime":"Made on purchase · New pieces go to Owned")}</p>
+    <p role="status">{note || (phase==="resume"?"Resume the saved order. Checking it won’t send another payment.":cart.photo?"Permanent upgrade · Change photos anytime":"Made on purchase · New pieces go to Owned")}</p>
     <div><span><small>{cart.photo?"Photo Face":cart.ids.length+" new"}</small><strong><WildzPrice cents={cart.cents} exact={exact}/></strong></span>
       {save && phase==="review" && <button disabled={busy} onClick={save}>Save look</button>}
       <button className={css.primary} disabled={busy} onClick={proceed}>
-        {busy?"Checking…":phase==="pay"?"Confirm purchase":phase==="fund"?(topup?"Add "+topup+" by card":"Fund by card"):phase==="resume"?"Check order":cart.photo?"Buy upgrade":"Buy look"}
+        {busy?"Checking…":phase==="pay"?"Confirm purchase":phase==="fund"?(topup?"Add "+topup+" by card":"Fund by card"):phase==="resume"?"Check order":"Review payment"}
       </button></div>
   </footer>;
 }

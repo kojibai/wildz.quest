@@ -1,5 +1,5 @@
 .backdrop:global(.wilds-capture-backdrop) {
-  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+  padding: max(8px, var(--wildz-top-hud-inset,env(safe-area-inset-top))) max(8px, env(safe-area-inset-right))
            max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   background: radial-gradient(ellipse at center, #0c282bdd, #01090eed 80%);
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);

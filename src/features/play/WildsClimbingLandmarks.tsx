@@ -13,7 +13,7 @@ function Formation({ landmark, player, elevation, texture }: {
   landmark: WildsClimbingLandmark; player: Horizontal; elevation: number; texture: Texture;
 }) {
   const { origin } = landmark;
-  const geometry = useMemo(() => createWildsWaterfallCrossingGeometry(landmark.solids, landmark.ledges, origin, landmark.kind), [landmark, origin]);
+  const geometry = useMemo(() => createWildsWaterfallCrossingGeometry(landmark.solids, landmark.ledges, origin, landmark.kind, landmark.ridge), [landmark, origin]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return <mesh name={landmark.id} receiveShadow geometry={geometry}
     position={[origin.x - player.x, origin.y - elevation, origin.z - player.z]}>

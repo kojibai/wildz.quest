@@ -2,13 +2,13 @@ import {sha256PortableBasis} from "./portable-card";
 import {parseWildzPlayerCoordinate} from "../../lib/receiz/wildz-player-coordinate";
 
 /** Cosmetic anatomy derives from a stable identity, never position, frame time or randomness. */
-export function projectWildsExplorerAnatomy(identity:string) {
+export function projectWildsExplorerAnatomy(identity:string,fit?:import("../wardrobe/face-fit").FaceFit) {
   const key=parseWildzPlayerCoordinate(identity)?.actorId??identity;
   const digest=sha256PortableBasis(`wildz.explorer.anatomy.v1:${key}`).slice(7);
   const detailDigest=sha256PortableBasis(`wildz.explorer.face-detail.v1:${key}`).slice(7);
   const unit=(offset:number)=>Number.parseInt(digest.slice(offset,offset+4),16)/65535;
   const detailUnit=(offset:number)=>Number.parseInt(detailDigest.slice(offset,offset+4),16)/65535;
-  return Object.freeze({
+  const original=Object.freeze({
     version:"wildz.explorer.anatomy.v1" as const,fingerprint:digest,
     jaw:.76+unit(0)*.22,cheek:.91+unit(4)*.15,faceHeight:.96+unit(8)*.08,
     eyeSpacing:.071+unit(12)*.019,eyeSize:.027+unit(16)*.009,browTilt:(unit(20)-.5)*.24,
@@ -28,5 +28,10 @@ export function projectWildsExplorerAnatomy(identity:string) {
       blinkMs:2800+detailUnit(56)*3000,skinVariation:.035+detailUnit(60)*.025
     })
   });
+  if (!fit) return original;
+  const {jaw,cheek,faceHeight,eyeSpacing,eyeSize,browTilt,noseWidth,noseLength,mouthWidth,lipFullness,
+    temple,chin,eyeHeight,eyeTilt}=fit;
+  return Object.freeze({...original,jaw,cheek,faceHeight,eyeSpacing,eyeSize,browTilt,noseWidth,noseLength,mouthWidth,lipFullness,
+    detail:Object.freeze({...original.detail,temple,chin,eyeHeight,eyeTilt})});
 }
 export type WildsExplorerAnatomy=ReturnType<typeof projectWildsExplorerAnatomy>;

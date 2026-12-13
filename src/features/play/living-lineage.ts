@@ -118,6 +118,7 @@ export function createLivingChildTransaction(input: LivingLineageInput) {
     parentB: parentGenomeB,
     emphasis: input.inheritance,
     kaiPulse: legacyChild.manifest.variant.kaiPulse,
+    childVariant: legacyChild.manifest.variant.traits,
     mutationNonce: eventId
   });
   if (!validateGenome(genome).ok) throw new Error("wilds_lineage_child_genome_invalid");

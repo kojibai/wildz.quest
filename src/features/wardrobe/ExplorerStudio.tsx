@@ -33,6 +33,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   const [photo,setPhoto]=useState(false);
   const [portrait,setPortrait]=useState(props.equipped?.portrait);
   const [reviewRate,setReviewRate]=useState<string>();
+  const [resuming,setResuming]=useState(false);
   const [review, setReview] = useState(false);
   const [closet, setCloset] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,6 +71,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       setOriginal(equipped);
       if (!changed.current) {
         setLook(equipped);
+        setResuming(!!order);
         if (order?.cart.photo) setPhoto(true);
         else if (order) {
           setLook(resolveLook(order.selection,[...pieces,...catalog]));
@@ -192,7 +194,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       </div>}
     </section>
     <div className={house || photo ? css.houseWrap : css.rack}>
-      {photo ? <PhotoFace {...props} busy={busy} onBusy={setBusy} back={back} onPreview={setPortrait}
+      {photo ? <PhotoFace {...props} resuming={resuming} busy={busy} onBusy={setBusy} back={back} onPreview={setPortrait}
         onApply={next=>{onEquip({...original,portrait:next}); onClose();}}/> : house ? <HousePanel item={house} busy={busy} notice={notice} pending={!!pending} issued={issued.has(house.id)}
         onBack={back} onPreview={setHouse} onIssue={()=>void issue()}/> : review ? <>
         <button disabled={busy} className={css.back} onClick={() => setReview(false)}><ArrowLeft size={18}/> Keep styling</button>
@@ -263,7 +265,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       const file = event.target.files?.[0]; event.target.value = "";
       if (file) void restore(file);
     }}/>
-    {!house && !photo && review && total>0 && ownerHandle!==tailor ? <StudioPurchase
+    {!house && !photo && review && total>0 && ownerHandle!==tailor ? <StudioPurchase resuming={resuming}
       onRate={setReviewRate} cart={{character,ids:items.map(item=>item.id),photo:false,cents:total}} owner={ownerHandle}
       scope={scope} keyId={props.keyId} selection={selectedIds(look)} busy={busy} onBusy={setBusy}
       onComplete={saved=>{if(saved){onEquip({...saved,portrait:props.equipped?.portrait});onClose();}}} save={reviewOrSave}/>

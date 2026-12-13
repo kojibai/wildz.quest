@@ -2,7 +2,7 @@ import { inheritedCreatureColor } from "./wilds-inherited-color";
 import { creatureForm } from "./creature-catalog";
 import type { CardVariantTraits } from "./card-variant";
 import { deriveKaiCreatureBirth, type KaiCreatureBirthProfile } from "./kai-creature-birth";
-import { deriveKaiKlokMoment } from "./kai-klok-moment";
+import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse, type KaiKlokMoment } from "./kai-klok-moment";
 import { projectCardCreatureVisualIdentity, type CreatureVisualIdentity, type CreatureVisualAppendages, type CreatureVisualFace } from "./creature-visual-identity";
 import type { PortableCardAsset } from "./portable-card";
 import type { LivingCreatureIdentityV3 } from "./living-taxonomy";
@@ -24,6 +24,7 @@ export type CardKaiAppearance = {
   face: CreatureVisualFace;
   fingerprint: string;
   discoveryIdentity?: LivingCreatureIdentityV3;
+  discoveryMoment?: KaiKlokMoment;
 };
 
 const MODERN_HSL = /^hsl\(\s*(-?\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%\s*\)$/i;
@@ -51,7 +52,10 @@ export function projectCardKaiAppearance(asset: PortableCardAsset): CardKaiAppea
 
   if (variant.generatorVersion === 3) {
     const identity = variant.traits.identity;
-    const moment = deriveKaiKlokMoment({ occurredAt: identity.discoveredAt, authority: "world" });
+    const time = identity.discovery.kaiPulse;
+    const moment = Number.isSafeInteger(time) && time >= 0
+      ? deriveKaiKlokMomentFromUPulse({ uPulse: time, authority: "world" })
+      : deriveKaiKlokMoment({ occurredAt: identity.discoveredAt, authority: "world" });
     const recovered = deriveKaiCreatureBirth({ form, moment, seed: variant.seed });
     return {
       source: "sealed",
@@ -63,6 +67,7 @@ export function projectCardKaiAppearance(asset: PortableCardAsset): CardKaiAppea
       cadenceMs: visual.cadenceMs,
       face: visual.face,
       fingerprint: visual.fingerprint,
+      discoveryMoment: moment,
       discoveryIdentity: identity
     };
   }

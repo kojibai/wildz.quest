@@ -72,7 +72,7 @@
 .lines strong {margin-left:auto;color:var(--gold)}
 .lines p {margin-top:14px}
 @media(max-width:780px),(max-height:560px){
-  .studio {width:100vw;height:100dvh;border:none;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  .studio {width:100vw;height:100dvh;border:none;border-radius:0;padding:var(--wildz-top-hud-inset,env(safe-area-inset-top)) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
   .studio > header {padding:8px 14px}
   .rack {padding:9px 12px 0;gap:6px}
   .grid button {min-height:61px;font-size:12px;padding:5px 7px}

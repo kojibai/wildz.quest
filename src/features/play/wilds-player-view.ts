@@ -1,6 +1,10 @@
 export const WILDS_FIRST_PERSON_DISTANCE = .045;
 export const WILDS_FIRST_PERSON_ZOOM_EXIT = .0455;
-export type WildsPlayerEyePose = { x: number; y: number; z: number };
+export type WildsPlayerEyePose = {
+  x:number; y:number; z:number;
+  bodyYaw?:number; gazeYaw?:number; gazePitch?:number;
+  viewYaw?:number; viewPitch?:number; fixedBody?:boolean;
+};
 type Point = WildsPlayerEyePose;
 
 /** Keep the camera at the rendered binocular midpoint while retaining free look. */
@@ -40,4 +44,59 @@ export function prioritizeWildsLocalPlayerHit<T extends {object: HitObject}>(hit
   });
   if (local <= 0 || !hits.slice(0, local).every(hit => hit.object.name === "resource-tap-proxy")) return hits;
   return [hits[local], ...hits.slice(0, local), ...hits.slice(local + 1)];
+}
+
+// OrbitControls measures the angle from the target back to the eye. The
+// explorer faces local -Z, so this azimuth equals the rendered torso yaw.
+export const WILDS_NECK_YAW = 80 * Math.PI / 180;
+export const WILDS_EYE_MIN_POLAR = (90 - 70) * Math.PI / 180;
+export const WILDS_EYE_MAX_POLAR = (90 + 55) * Math.PI / 180;
+
+export function wildsNeckOffset(yaw:number,body:number){
+  return Math.max(-WILDS_NECK_YAW,Math.min(WILDS_NECK_YAW,wildsNeckDelta(yaw-body)));
+}
+
+// The view tracks the finger directly. The body takes only the excess yaw,
+// retaining a relaxed over-shoulder glance when the swipe ends.
+const shoulderTurn=55*Math.PI/180;
+export function wildsFirstPersonBodyYaw(body:number,view:number){
+  const delta=wildsNeckDelta(view-body);
+  return Math.abs(delta)<=shoulderTurn+1e-9 ? body : body+delta-Math.sign(delta)*shoulderTurn;
+}
+
+function wildsNeckDelta(angle:number){
+  if (Math.abs(angle)<=Math.PI) return angle;
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+// A signed lift drives the leading foot first, then the trailing foot. This
+// only poses the legs. Neither the camera nor the player waits for a step.
+export function advanceWildsTurnStep(step:{phase:number; turn:number; lead:number}, deltaYaw:number, dt:number){
+  if (step.phase>.75) step.turn+=deltaYaw;
+  if(step.phase>=1){
+    if(Math.abs(step.turn)<.06)return 0;
+    step.lead=Math.sign(step.turn);
+    step.phase=0;
+    step.turn=0;
+  }
+  step.phase=Math.min(1,step.phase+dt/.28);
+  if(step.phase===1) return 0;
+  const swing=Math.sin(step.phase*2*Math.PI);
+  return step.lead*swing*Math.abs(swing);
+}
+
+/** Called on entry and on control changes. The old orbit never chooses the
+ * initial sightline, and only a fixed stance limits horizontal look. */
+export function writeWildsFirstPersonLook(position:Point,target:Point,eye:WildsPlayerEyePose,enter=false){
+  const body=eye.bodyYaw??0;
+  const dx=position.x-target.x,dz=position.z-target.z;
+  const yaw=enter?eye.gazeYaw??body:Math.atan2(dx,dz);
+  const pitch=enter?eye.gazePitch??0:Math.atan2(target.y-position.y,Math.hypot(dx,dz));
+  eye.viewYaw=eye.fixedBody?body+wildsNeckOffset(yaw,body):yaw;
+  eye.viewPitch=Math.max(WILDS_EYE_MIN_POLAR-Math.PI/2,Math.min(WILDS_EYE_MAX_POLAR-Math.PI/2,pitch));
+  if(!enter && Math.abs(pitch-eye.viewPitch)<1e-9 && Math.abs(yaw-eye.viewYaw)<1e-9)return;
+  const horizontal=WILDS_FIRST_PERSON_DISTANCE*Math.cos(eye.viewPitch);
+  target.x=position.x-horizontal*Math.sin(eye.viewYaw);
+  target.y=position.y+WILDS_FIRST_PERSON_DISTANCE*Math.sin(eye.viewPitch);
+  target.z=position.z-horizontal*Math.cos(eye.viewYaw);
 }

@@ -158,6 +158,8 @@
 .rarityGuide dt {text-transform:capitalize}
 .rarityGuide dd {margin:0;font-weight:800;font-variant-numeric:tabular-nums;color:#fff3c8}
 .rarityGuide p {line-height:1.45;margin:10px 0}
+.rarityGuide p strong {display:block;color:#f2f9ed;margin-bottom:3px;overflow-wrap:anywhere}
+.rarityGuide .identity strong {color:#baf5bf;font-size:1.14em}
 
 .openCard {
   display: flex;

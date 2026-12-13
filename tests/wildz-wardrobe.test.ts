@@ -460,3 +460,64 @@ test("Studio uses the real SDK buyer seal and its credential-free issuance verif
   await assert.rejects(sdk.request("/api/document-verify?extra=1",{method:"POST",body:form}));
   assert.equal(calls.length,4);
 });
+
+test('a five-piece random look reviews one wallet snapshot, confirms once, and recovers interrupted delivery',async()=>{
+  const {mountFrameComponent}=await import('./support/frame-component-harness');
+  const {primaryDesigns,studioOrder}=await import('../src/features/wardrobe/primary');
+  const {deriveWildzMarketConnectQuoteV128}=await import('../src/lib/receiz/wildz-market-quote-v128');
+  const {marketFundingShortfallV128}=await import('../src/lib/receiz/wildz-market-funding-v128');
+  const {artifacts,encode}=await fixture();
+  const db=createMemoryWildzContinuityDatabase(),closet=wardrobeStore(db,artifacts);
+  const selection=selectedIds(randomLook(pieces,{},()=>.4));
+  const ids=Object.values(selection),cents=reviewPrimary(alice,ids,new Set()).total;
+  assert.equal(ids.length,5);
+  const cart={character:alice,ids,photo:false,cents};
+  const wallet={ok:true,wallet:{userId:"alice",balancePhiMicro:"100000",balanceUsd:"1000.00",quote:{usdPerPhiMicrocents:"1000000000000"}}};
+  const quote=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:"alice",ownerHandle:aliceHandle,priceUsdCents:String(cents),currentKai:1});
+  const order=studioOrder(cart,alice.identityRef,aliceHandle,quote);
+  const pendingKey=()=>'wildz:studio:order:'+scope;
+  const readStudioOrder=()=>db.read("meta",pendingKey());
+  let sends=0,quotes=0,locks=0,observations=0,deliveries=0,done=false;
+  const payment={receipt:{schema:'wildz.wallet.connect-transfer-receipt.v1',attempt:'attempt'},status:'committed'};
+  const mount=()=>mountFrameComponent('src/features/wardrobe/StudioPurchase.tsx',['StudioPurchase'],{
+    Error,db,pendingKey,readStudioOrder,primaryDesigns,studioOrder,css:{},WildzPrice:'price',
+    authorizeWildsWalletReadWithIdentity:async()=>true,
+    createWildzMarketFundingBrowserV128:()=>{throw Error('unnecessary second pricing pass');},
+    createWildsWalletConnectPhiPort:({beforeSubmit}:{beforeSubmit:(leg:unknown,receipt:unknown)=>Promise<void>})=>({
+      submissionPhase:()=>sends?'submitted':'none',
+      sendPhi:async(leg:unknown)=>{assert.deepEqual(leg,order.leg);await beforeSubmit(leg,payment.receipt);sends++;return payment;},
+      observePhi:async()=>{observations++;return payment;}
+    }),
+    studioRequest:async(_owner:string,_key:string,_cart:unknown,action:string)=>{
+      if(action==='quote'){quotes++;return {quote,topupUsdCents:marketFundingShortfallV128(wallet,quote).toString()};}
+      if(action==='lock'){locks++;return {locked:true};}
+      assert.equal(action,'deliver');
+      if(!deliveries++)throw Error('Interrupted delivery');
+      const paid={state:'committed',recipient:tailor,buyer:aliceHandle,totalCents:cents,purchaseId:order.purchaseId,
+        transferId:'55555555-5555-4555-8555-555555555555',receiptDigest:'f'.repeat(64),amountPhiMicro:quote.amountPhiMicro} as const;
+      return {originals:await Promise.all(order.items.map(async item=>encode(await styleDocument(item,paid),item.id)))};
+    },retainPurchase:closet.retainPurchase,saveEquipped:closet.saveEquipped
+  });
+  let ui=mount();
+  const render=(resuming=false)=>{
+    const tree=ui.render({cart,owner:aliceHandle,scope,keyId:alice.identityRef,selection,busy:false,onBusy(){},onComplete(){done=true;},resuming});
+    ui.flushEffects();
+    return {button:tree.props.children[1].props.children.at(-1).props,note:tree.props.children[0].props.children};
+  };
+  await render().button.onClick();
+  const review=render();
+  assert.equal(review.button.children,'Confirm purchase',review.note);
+  assert.equal(sends,0);
+  await Promise.all([review.button.onClick(),review.button.onClick()]);
+  assert.equal(render().note,'Interrupted delivery');
+  assert.ok(await readStudioOrder());
+  ui.unmount();ui=mount();
+  const resume=render(true);
+  assert.equal(resume.button.children,'Check order');
+  await resume.button.onClick();
+  assert.equal(done,true,render().note);
+  assert.deepEqual([quotes,locks,sends,observations,deliveries],[1,1,1,1,2]);
+  assert.deepEqual(selectedIds(await wardrobeStore(db,artifacts).readEquipped(scope,aliceHandle)),selection);
+  assert.ok(!await readStudioOrder());
+  ui.unmount();
+});

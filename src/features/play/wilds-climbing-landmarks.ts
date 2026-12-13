@@ -2,6 +2,7 @@ import type { WildsDiscoveryPhysicalNeighborhood, WildsDiscoverySiteProjection, 
 import { distanceToWildsMajorRoute, sampleWildsTerrain, wildsTerrainElevation, WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from './wilds-terrain-authority';
 import { WILDS_FLAGSHIP_LANDMARKS } from './wilds-landmarks';
 import { WILDS_AUTHORED_OVERLOOKS } from './wilds-world-geography';
+import { climbingRidge } from './wilds-climbing-ridge';
 import type { WildsClimbLedge } from './wilds-ledge-traversal';
 
 const OUTER = 'wildz.space.outer.v1';
@@ -15,6 +16,7 @@ export type WildsClimbingLandmark = Readonly<{
   id: string;
   kind: WildsClimbingLandmarkKind;
   origin: Point;
+  ridge: ReturnType<typeof climbingRidge>;
   heading: number;
   approach: Point;
   overlook: Point;
@@ -125,7 +127,21 @@ function buildLandmark(regionX: number, regionZ: number, regionSize: number, sit
     }
     slab('return-foot', 4.05, 5.65, -3.25, 0, returnFloor);
     slab('return-summit', last.offset + last.width, 4.05, inward - 1.15, inward, arrival);
+    // Expand away from the exposed drop only where there is room. A nearby
+    // authored path must never move a grip or acquire a new obstacle.
+    const skirt = [16, 12, 9, 6, 3].find(extra => {
+      const rear = end + dir * extra;
+      const flank = z + dir * (7.03 + extra * .62), edge = z - dir * (1.25 + extra * .58);
+      const area = {minX:Math.min(bounds.minX,rear), maxX:Math.max(bounds.maxX,rear),
+        minZ:Math.min(bounds.minZ,flank,edge), maxZ:Math.max(bounds.maxZ,flank,edge)};
+      if (area.minX < regionX * regionSize + 2 || area.maxX > (regionX + 1) * regionSize - 2) return false;
+      return !sites.some(site => inside(area,site.entrance.x,site.entrance.z,site.mountain ? 16 : 12)
+        || site.routes.some(route=>route.safe && route.points.some(p=>inside(area,p.x,p.z,4))))
+        && !WILDS_FLAGSHIP_LANDMARKS.some(l=>inside(area,l.position.x,l.position.z,15))
+        && !WILDS_AUTHORED_OVERLOOKS.some(l=>inside(area,l.position.x,l.position.z,10));
+    }) ?? 0;
     return Object.freeze({ id, kind, origin: at(0, floor, 0), heading,
+      ridge: climbingRidge(id, x, z, dir, inward, arrival, foundation, surfaces, skirt),
       approach: at(0, floor, -.5), overlook: at(last.offset, arrival, inward - .65),
       surfaces: Object.freeze(surfaces), solids: Object.freeze(solids), ledges: Object.freeze(ledges),
       scenery: Object.freeze({ center: point((bounds.minX + bounds.maxX) / 2, floor, (bounds.minZ + bounds.maxZ) / 2),

@@ -257,3 +257,34 @@ test("the crown is rounded and the upper shirt turns smoothly into the collar", 
   }
   shirt.dispose();
 });
+
+test('a local face fit changes skull geometry and keeps animated features and body proportions', async()=>{
+  const {measureFace,isFaceFit}=await import('../src/features/wardrobe/face-fit');
+  const points=Array.from({length:478},()=>({x:.5,y:.5,z:0}));
+  for(const [a,b,span] of [[234,454,.6],[172,397,.48],[127,356,.56],[98,327,.14],[61,291,.22],[33,263,.39],[133,362,.15]] as const){
+    points[a]!.x-=span/2;points[b]!.x+=span/2;
+  }
+  points[10]!.y=.1;points[152]!.y=.9;points[2]!.y=.6;points[168]!.y=.41;
+  const fit=measureFace(points,1,'#927154');
+  assert.ok(fit && isFaceFit(structuredClone(fit)));
+  const {mountFrameComponent}=await import('./support/frame-component-harness');
+  const reopen=mountFrameComponent('src/features/wardrobe/PhotoFace.tsx',['reopenPortrait'],{
+    isFaceFit,readPhotoPass:async()=>true,
+    fitPortrait:()=>assert.fail("saved proportions need no portrait or model"),
+    membership:()=>assert.fail("a held permanent upgrade opens offline")
+  });
+  assert.deepEqual(await reopen.invoke(JSON.parse(JSON.stringify(fit)),"owner","key",{}),fit);
+  assert.equal(await reopen.invoke({...fit,jaw:Infinity},"owner","key",{}),undefined);
+  assert.equal(isFaceFit({...fit,jaw:Infinity}),false);
+  assert.equal(measureFace([],1,'#927154'),null);
+  const original=projectWildsExplorerAnatomy('fit');
+  const shaped=projectWildsExplorerAnatomy('fit',fit);
+  assert.equal(shaped.height,original.height);
+  assert.equal(shaped.fingerprint,original.fingerprint);
+  assert.equal(shaped.shoulders,original.shoulders);
+  const before=createWildsExplorerFace(original,fit.skin,'#231515'),after=createWildsExplorerFace(shaped,fit.skin,'#231515');
+  assert.equal(before.getAttribute('position').count,after.getAttribute('position').count);
+  assert.notDeepEqual(before.getAttribute('position').array,after.getAttribute('position').array);
+  assert.deepEqual(Object.keys(before.attributes),Object.keys(after.attributes));
+  before.dispose();after.dispose();
+});

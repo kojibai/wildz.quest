@@ -1,4 +1,4 @@
-.backdrop { position: fixed; inset: 0; z-index: 160; display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); background: rgb(3 9 17 / 78%); }
+.backdrop { position: fixed; inset: 0; z-index: 160; display: grid; place-items: center; padding: max(16px, var(--wildz-top-hud-inset,env(safe-area-inset-top))) 16px max(16px, env(safe-area-inset-bottom)); background: rgb(3 9 17 / 78%); }
 .dialog { width: min(100%, 620px); max-height: 90dvh; overflow: auto; padding: 24px; border: 1px solid #638998; border-radius: 20px; color: #f1f7f4; background: linear-gradient(145deg, #142a31, #0c141f); box-shadow: 0 20px 80px #0009; font: 15px/1.5 system-ui, sans-serif; }
 .header span, .fighter > span { color: #abcfce; font-size: 11px; font-weight: 700; letter-spacing: .12em; }
 .header h2 { margin: 4px 0 20px; font-size: 25px; }

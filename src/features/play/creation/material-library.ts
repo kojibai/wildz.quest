@@ -1,3 +1,4 @@
+import { applyCreationFinish, creationTile } from './surface-finish';
 import { DataTexture, MeshStandardMaterial, TextureLoader, RepeatWrapping, SRGBColorSpace, NoColorSpace, RGBAFormat, UnsignedByteType, LinearMipmapLinearFilter, type Texture } from 'three';
 type Surface='timber'|'stone'|'hay';
 type Options={resolution:256|512;anisotropy:number;load?:(url:string)=>Promise<Texture>};
@@ -27,7 +28,7 @@ export function createCreationMaterialLibrary(options:Options){
   const loader=options.load || ((url:string)=>new Promise<Texture>((resolve,reject)=>new TextureLoader().load(url,resolve,undefined,reject)));
   const configure=(t:Texture,albedo:boolean)=>{
     t.colorSpace=albedo?SRGBColorSpace:NoColorSpace;t.wrapS=t.wrapT=RepeatWrapping;
-    t.repeat.set(1/1.8,1/1.8);t.anisotropy=Math.max(1,Math.min(4,options.anisotropy));
+    t.repeat.set(1/creationTile,1/creationTile);t.anisotropy=Math.max(1,Math.min(4,options.anisotropy));
     t.minFilter=LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;
   };
   const material=(id:string)=>{
@@ -44,6 +45,7 @@ export function createCreationMaterialLibrary(options:Options){
         m.roughnessMap = neutralMaps[1];
         m.normalScale.set(.55, .55);
       }
+      applyCreationFinish(m,surface);
       m.name='creation:'+surface;materials.set(surface,m);
     }
     return m;

@@ -17,7 +17,7 @@ import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import {WildsBuildingClearancePiles} from './WildsBuildingClearancePiles';
 import type {WildsClearancePile} from './wilds-building-clearance';
 import { projectWildsExplorerAnatomy } from "./wilds-explorer-anatomy";
-import { wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, WILDS_FIRST_PERSON_DISTANCE, type WildsPlayerEyePose } from "./wilds-player-view";
+import { writeWildsFirstPersonLook, WILDS_EYE_MIN_POLAR, WILDS_EYE_MAX_POLAR, wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, WILDS_FIRST_PERSON_DISTANCE, type WildsPlayerEyePose } from "./wilds-player-view";
 import {WildsEquipmentEffects} from './WildsEquipmentEffects';
 import { advanceWildsPresenceStride, recordWildsPresenceContact, wildsPresenceAngle, type WildsPresenceMotion } from "./wilds-presence-motion";
 import { WildsGroundContactEffects } from "./WildsGroundContactEffects";
@@ -1906,10 +1906,13 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
     setPlayerViewFov(firstPerson);
     firstPersonActive.current = firstPerson;
     orbit.minDistance = firstPerson ? WILDS_FIRST_PERSON_DISTANCE : .45;
-    orbit.minPolarAngle = firstPerson ? .08 : .38;
-    orbit.maxPolarAngle = firstPerson ? Math.PI - .08 : Math.PI / 2.15;
+    orbit.minPolarAngle = firstPerson ? WILDS_EYE_MIN_POLAR : .38;
+    orbit.maxPolarAngle = firstPerson ? WILDS_EYE_MAX_POLAR : Math.PI / 2.15;
     writeWildsPlayerViewPose(desiredCamera.position, orbit.target, (firstPerson ? eyeHeight : .9) + verticalTraversalRef.current.offset, firstPerson ? WILDS_FIRST_PERSON_DISTANCE : thirdPersonDistance.current);
-    if (firstPerson) writeWildsEmbodiedEyeAnchor(desiredCamera.position,orbit.target,eyePoseRef.current,verticalTraversalRef.current.offset);
+    if (firstPerson) {
+      writeWildsEmbodiedEyeAnchor(desiredCamera.position,orbit.target,eyePoseRef.current,verticalTraversalRef.current.offset);
+      writeWildsFirstPersonLook(desiredCamera.position,orbit.target,eyePoseRef.current,true);
+    }
     else {const x=orbit.target.x,z=orbit.target.z;orbit.target.x=0;orbit.target.z=0;desiredCamera.position.x-=x;desiredCamera.position.z-=z;}
     orbit.update();
     switchingView.current = false;
@@ -1968,9 +1971,9 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
       orbit.dampingFactor = controlState.dampingFactor;
       orbit.maxDistance = siteSpace.spaceId === "wildz.space.outer.v1" ? controlState.maxDistance : 4;
       orbit.minDistance = firstPersonActive.current ? WILDS_FIRST_PERSON_DISTANCE : siteSpace.spaceId === "wildz.space.outer.v1" && verticalTraversalRef.current.layer === "air" ? controlState.minDistance : .45;
-      orbit.minPolarAngle = firstPersonActive.current ? .08 : controlState.minPolarAngle;
+      orbit.minPolarAngle = firstPersonActive.current ? WILDS_EYE_MIN_POLAR : controlState.minPolarAngle;
       const aiming=Boolean(equipmentControlsRef?.current.aiming||equipmentControlsRef?.current.drawingAt!==null&&equipmentControlsRef?.current.drawingAt!==undefined);
-      orbit.maxPolarAngle = firstPersonActive.current||aiming ? Math.PI - .08 : controlState.maxPolarAngle;
+      orbit.maxPolarAngle = firstPersonActive.current ? WILDS_EYE_MAX_POLAR : aiming ? Math.PI - .08 : controlState.maxPolarAngle;
       if(aiming&&!aimActive.current&&!firstPersonActive.current)desiredCamera.position.y=orbit.target.y+.25;
       aimActive.current=aiming;
       orbit.rotateSpeed = controlState.rotateSpeed;
@@ -2041,6 +2044,8 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
       onExitFirstPerson();
     }
     if (orbit) {
+      if(firstPersonActive.current && vistaHeading===null)
+        writeWildsFirstPersonLook(desiredCamera.position,orbit.target,eyePoseRef.current);
       camera.position.copy(desiredCamera.position);
       const aiming=Boolean(equipmentControlsRef?.current.aiming||equipmentControlsRef?.current.drawingAt!==null&&equipmentControlsRef?.current.drawingAt!==undefined);
       writeWildsEquipmentCameraOffset(camera.position,orbit.target,cameraLookTarget,aiming,firstPersonActive.current);

@@ -166,7 +166,7 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
 }
 
 /** Same program for every face; each actor updates only its blink uniform. */
-export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, surfaceRelief = 0, portrait?: THREE.Texture) {
+export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, surfaceRelief = 0) {
   const blink = { value: 0 };
   const speech = { value: 0 };
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness,
@@ -215,17 +215,7 @@ export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, sur
         float edge = 1. - clamp(dot(viewRay, normal), 0., 1.);
         outgoingLight += vFaceOcular * vec3(.68, .82, 1.) * upper * (.034 + .16 * edge * edge);
         #include <opaque_fragment>`);
-    if (portrait) {
-      shader.uniforms.wildsPortrait={value:portrait};
-      shader.vertexShader="varying vec3 vSkull;\n"+shader.vertexShader.replace("#include <begin_vertex>",
-        "#include <begin_vertex>\nvSkull = position;");
-      shader.fragmentShader="varying vec3 vSkull; uniform sampler2D wildsPortrait;\n"+shader.fragmentShader
-        .replace("#include <color_fragment>", `#include <color_fragment>
-          vec2 face = vec2(-vSkull.x, vSkull.y + .026) / vec2(.39, .418);
-          float fit = (1. - smoothstep(.355, .495, length(face * vec2(1.12,1.)))) * smoothstep(.065,.155,-vSkull.z);
-          diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(wildsPortrait, face+.5).rgb,fit);`);
-    }
   };
-  material.customProgramCacheKey = () => portrait ? "wildz.face-portrait.v1" : "wildz.face-lids.v4";
+  material.customProgramCacheKey = () => "wildz.face-lids.v4";
   return { material, blink, speech };
 }

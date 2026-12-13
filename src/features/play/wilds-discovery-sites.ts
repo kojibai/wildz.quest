@@ -1,5 +1,5 @@
 import { wildsCaveExteriorSolids } from "./wilds-cave-exterior";
-import { sampleWildsTerrain } from "./wilds-terrain-authority";
+import { sampleWildsTerrain, wildsTerrainElevation } from "./wilds-terrain-authority";
 import type { WildsTraversalCapability } from "./wilds-traversal-capabilities";
 import type { WildsClimbLedge } from './wilds-ledge-traversal';
 import { isWildsWaterfallCrossing, projectWildsWaterfallCrossing } from './wilds-waterfall-crossing';
@@ -1002,6 +1002,13 @@ export function normalizeWildsSiteSpaceState(value: unknown, legacyPosition: Poi
       const top = wildsMountainFieldValue(field, restoredX, restoredZ, "topY");
       if (Number.isFinite(top) && top > selectedTop) {
         selected = field;
+        selectedTop = top;
+      }
+    }
+    for (const {ridge} of physical.climbingLandmarks ?? []) {
+      const top = wildsMountainFieldValue(ridge, restoredX, restoredZ, "topY");
+      if (Number.isFinite(top) && top > selectedTop && top >= wildsTerrainElevation(restoredX, restoredZ)) {
+        selected = ridge;
         selectedTop = top;
       }
     }

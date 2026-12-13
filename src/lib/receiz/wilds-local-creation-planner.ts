@@ -149,6 +149,9 @@ function buildingCounts(text: string) {
   return { rooms, floors };
 }
 
+// Explicit room dimensions must not also resize the chest or garden.
+const furnishingText = (text: string) => text.replace(/each room is [\d.]+ m wide, [\d.]+ m deep and [\d.]+ m tall\./, '');
+
 /** Open galleries and external switchback stairs leave each shell's single
  * doorway accessible without inventing an unregistered multi-door shape. */
 function buildingNodes(request: CreationPlannerRequest, text: string, counts: { rooms: number; floors: number }): CreationNode[] {
@@ -186,9 +189,9 @@ function buildingNodes(request: CreationPlannerRequest, text: string, counts: { 
     }
   }
   nodes.push(...bedNodes(request, text, floorRooms[0][0]));
-  if (nouns.garden.test(text)) nodes.push(...gardenNodes(request, text, width / 2 + 1.8));
+  if (nouns.garden.test(text)) nodes.push(...gardenNodes(request, furnishingText(text), width / 2 + 1.8));
   if (nouns.storage.test(text)) {
-    const room = floorRooms[0][0], storage = furnitureNodes('storage', request, text);
+    const room = floorRooms[0][0], storage = furnitureNodes('storage', request, furnishingText(text));
     nodes.push(...storage.map(n => n.id === 'storage' ? { ...n, parentId: room.id, supports: [room.id], pose: { ...n.pose, position: { x: shape.width / 2 - .8, y: thickness, z: shape.depth / 2 - .65 } } } : n));
   }
   if (nodes.length > 128) unsupported('This room and floor layout exceeds 128 connected parts. Reduce the counts or floor height, or provide a smaller explicit graph.');
@@ -220,9 +223,9 @@ function composition(intent: Intent, request: CreationPlannerRequest, text: stri
     if (counts.rooms > 1 || counts.floors > 1) return buildingNodes(request, text, counts);
     const material = materialFor(text, 'home', request), shape = withDimensions({ kind: 'shell', width: 3.4, height: 2.6, depth: 4.2, thickness: .1, doorway: { width: 1.1, height: 2.05 } }, dimensions(text));
     const room = node('room', shape, material, undefined, null, [], 'habitat'), nodes = [room, ...bedNodes(request, text, room)];
-    if (nouns.garden.test(text)) nodes.push(...gardenNodes(request, text, shape.width / 2 + 1.8));
+    if (nouns.garden.test(text)) nodes.push(...gardenNodes(request, furnishingText(text), shape.width / 2 + 1.8));
     if (nouns.storage.test(text)) {
-      const storage = furnitureNodes('storage', request, text);
+      const storage = furnitureNodes('storage', request, furnishingText(text));
       nodes.push(...storage.map(n => n.id === 'storage' ? { ...n, parentId: room.id, supports: [room.id], pose: { ...n.pose, position: { x: shape.width / 2 - .8, y: shape.thickness || .1, z: shape.depth / 2 - .65 } } } : n));
     }
     return nodes;

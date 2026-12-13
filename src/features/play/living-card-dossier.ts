@@ -31,6 +31,7 @@ export type LivingCardDossier = {
     bonding: string[];
     cautions: string[];
     quirks: string[];
+    gesture: string;
     communication: string;
     careCues: string[];
   };
@@ -107,16 +108,15 @@ function birthStoryFor(asset: PortableCardAsset, temperament: string, gesture: s
   const signal = title(gesture).toLowerCase();
   const presence = title(posture).toLowerCase();
   if (isLivingCardAsset(asset) && asset.manifest.birth.kind === "fusion") {
-    const parents = asset.manifest.lineage.parentAssetIds ?? [];
     return {
       excerpt: `${asset.manifest.name} carries two living lineages into the ${habitat}. Its ${nature} heart, ${presence} presence, and ${signal} make every bond a story only this companion can tell.`,
-      full: `${asset.manifest.name} was born where two living lineages met beneath the ${habitat} Kai Pulse. Traits from both parents—${parents.join(" and ")}—became a new independent companion with a ${nature} heart. Watch for the ${title(gesture)}: it is how this one-of-one character chooses to say, “I am here with you.”`
+      full: `${asset.manifest.name} carries traits from both parents and a ${nature} spark all its own. Watch for that little ${signal}. It’s how ${asset.manifest.name} says, “I’m here with you.”`
     };
   }
   const moment = new Date(asset.manifest.capturedAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
   return {
     excerpt: `${asset.manifest.name} is a ${nature} spirit of the ${habitat}. With a ${presence} presence and a signature ${signal}, it turns trust into a living story no other companion could carry.`,
-    full: `${asset.manifest.name} first answered your signal in the ${habitat} on ${moment}. Its ${nature} nature comes through in every ${signal}, and each earned battle, journey, and bond moment now extends the same living history instead of replacing the companion you met.`
+    full: `${asset.manifest.name} first answered your signal in the ${habitat} on ${moment}. Watch for that ${signal} when you’re together. It’s a glimpse of the ${nature} spirit you met that day.`
   };
 }
 
@@ -211,7 +211,7 @@ export function projectLivingCardDossier(asset: PortableCardAsset, origin: strin
   const presentation = genome.presentation;
   const appearance = projectCardKaiAppearance(asset);
   const birthProfile = appearance.profile;
-  const birthMoment = deriveKaiKlokMoment({ occurredAt: asset.manifest.capturedAt, authority: "local" });
+  const birthMoment = appearance.discoveryMoment ?? deriveKaiKlokMoment({ occurredAt: asset.manifest.capturedAt, authority: "local" });
   const birthExpression = deriveKaiMomentExpression(birthMoment);
   const arkMeaning = birthExpression.ark.meaning.replace(/^The [^.]+? Ark /, "This phase ");
   const momentGeometry = [birthExpression.day, birthExpression.week, birthExpression.month, birthExpression.ark]
@@ -257,6 +257,7 @@ export function projectLivingCardDossier(asset: PortableCardAsset, origin: strin
       habitat: `${form.habitat} · ${title(genome.anatomy.aura)} affinity`,
       bonding: [`Responds warmly to ${title(gesture).toLowerCase()} moments.`, "Builds trust through active travel, fair battles, and consistent care."],
       cautions: [identity.behavior.gaze === "shy" ? "Needs a calm approach after difficult encounters." : "Dislikes being rushed through a new habitat.", `Its ${title(identity.family.locomotion).toLowerCase()} body needs recovery after intense movement.`],
+      gesture: title(gesture).toLowerCase(),
       quirks: [`Celebrates with a ${title(identity.behavior.celebration).toLowerCase()}.`, `Blink rhythm: ${identity.behavior.blinkMs.toLocaleString()} ms.`],
       communication: `${title(identity.behavior.gaze)} eye contact followed by a ${title(gesture).toLowerCase()}.`,
       careCues: ["A brighter aura means the companion feels secure.", "A guarded posture means it needs rest or a lower-pressure bond activity."]

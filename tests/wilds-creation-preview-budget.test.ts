@@ -77,3 +77,14 @@ test('inventory or selection change during final allocated compile discards its 
  const preview=await compileCreationPreview({definition,context,owned:context.budget,mode:'automatic',current:()=>current,compile:async(d,c)=>{if(++calls===2)current=false;return compileCreation(d,c);}});
  assert.equal(calls,2);assert.equal(preview,null);
 });
+
+test('the prompt worker binds automatic costs in a single pass without altering the original plan',async()=>{
+ for(const mode of ['automatic','manual'] as const)for(const timber of [1,10000]){
+  let calls=0;
+  const preview=await compileCreationPreview({definition,context,owned:{timber},mode,current:()=>true,
+   bindAutomaticBudget:true,compile:async(d,c,options)=>{calls++;return compileCreation(d,c,options);}});
+  assert.equal(calls,1);
+  assert.ok(preview);
+  assert.deepEqual(preview.result,compileCreation(definition,{...context,budget:preview.budget}));
+ }
+});

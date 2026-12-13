@@ -20,7 +20,7 @@ export function wildsExplorerFaceFrontDepth(anatomy: WildsExplorerAnatomy, x: nu
 }
 
 /** Face, eyes, lips, brows and ears share one vertex-colored mesh and one material. */
-export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string,hair:string,remote=false,portrait=false) {
+export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string,hair:string,remote=false) {
   const builder = new WildsFaceGeometryBuilder();
   const add = builder.add.bind(builder);
   const detail = anatomy.detail;
@@ -59,7 +59,6 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
   for(const side of [-1,1]) {
     const eyeY = .018 + side * detail.asymmetry;
     add(new THREE.SphereGeometry(anatomy.earSize,8,6),(x,y,z)=>skinTint.clone().lerp(warmTint,z<.01&&Math.abs(y+.02)<.027?.23:0),[side*.217,-.02,.01],[.7,1.35,.65+detail.earAngle]);
-    if (portrait) continue;
     const surface = (x: number, y: number) => wildsExplorerFaceFrontDepth(anatomy, x, y);
     addWildsFaceEye(builder, {center:[side*anatomy.eyeSpacing,eyeY,0],width:anatomy.eyeSize,height:anatomy.eyeSize*detail.eyeHeight*.86,depth:-.0048,tilt:side*detail.eyeTilt,skin,iris:anatomy.iris,seed:detail.irisSeed+side*.07,segments:remote?12:16,lidFold:remote?undefined:detail.lidFold,surface});
     const browPoint = (x: number, y: number) => new THREE.Vector3(side * x, y, surface(side * x, y) - .002);
@@ -78,7 +77,6 @@ export function createWildsExplorerFace(anatomy:WildsExplorerAnatomy,skin:string
     const nostrilZ = wildsExplorerFaceFrontDepth(anatomy, nostrilX, nostrilY) - noseRelief(nostrilX, nostrilY);
     add(new THREE.SphereGeometry(.006,6,4), skinTint.clone().multiplyScalar(.29).getStyle(), [nostrilX, nostrilY, nostrilZ], [1, .42, .35]);
   }
-  if (portrait) return builder.finish();
   const lipPoint = (x: number, y: number, relief: number) => new THREE.Vector3(x, y, wildsExplorerFaceFrontDepth(anatomy, x, y) - relief);
   const w = anatomy.mouthWidth;
   const upperLip = new THREE.CatmullRomCurve3([

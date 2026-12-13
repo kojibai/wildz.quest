@@ -117,3 +117,25 @@ test("the original seven-letter discovery stays valid even when its seed now all
   held.identityDigest = "sha256:1f1f539bcf119408484d4eeeef78d30539747374ca423932d3a0ca32cb55108a";
   assert.deepEqual(validateLivingCreatureIdentity(JSON.parse(JSON.stringify(held))).errors, []);
 });
+
+test("simultaneous discoveries have separate genomes before any gameplay or history", async () => {
+  const { sealDiscoveredCard } = await import("../src/features/play/portable-card");
+  const { deriveBirthGenome } = await import("../src/features/play/heartbound-genome");
+  const shared = basis(0, creatureForms.findIndex(form => form.id === "mintcub-1"));
+  function born(encounterId: string, ownerScope: string) {
+    const identity = discoverLivingCreature({ ...shared, encounterId, ownerScope });
+    const card = sealDiscoveredCard({ identity, ownerReceizId: ownerScope, formId: shared.form.id, capturedAt: shared.discoveredAt });
+    const genome = deriveBirthGenome({ formId: shared.form.id, proofDigest: card.proof.digest, variant: card.manifest.variant.traits });
+    assert.equal(identity.discovery.kaiPulse, shared.moment.uPulse);
+    assert.equal(identity.discovery.geometry, shared.moment.gate);
+    assert.deepEqual((genome.variant as {identity?: unknown}).identity, identity);
+    return genome;
+  }
+  const first = born("same-site", "explorer-a");
+  assert.deepEqual(first, born("same-site", "explorer-a"));
+  for (const other of [born("same-site", "explorer-b"), born("other-site", "explorer-a")]) {
+    assert.notDeepEqual(first, other);
+    assert.notEqual(first.identityAnchor, other.identityAnchor);
+    assert.notDeepEqual(first.palette, other.palette);
+  }
+});

@@ -62,7 +62,7 @@ export function craftsmanship(item:Piece) {
   const detail = {cut:"sheen",dye:"highlights",trim:"insignia",boots:"leather",outfit:"weave"}[item.category];
   return {...grade, score, perk:grade.finish+" "+detail, cents:Math.round(prices[item.category]*grade.multiplier)};
 }
-export type Look = Partial<Record<Category, Piece>> & { portrait?: string };
+export type Look = Partial<Record<Category, Piece>> & { portrait?: import("./face-fit").FaceFit };
 export const lookKey = (scope:string) => "wildz:styles:look:" + scope;
 export type Selection = Partial<Record<Category, string>>;
 
@@ -121,13 +121,14 @@ export function priceLook(look: Look, owned: readonly Piece[]) {
 }
 
 export function dress(base: WildsExplorerAppearance, look?: Look): WildsExplorerAppearance {
-  if (!look || !categories.some(slot=>look[slot])) return base;
+  if (!look || (!look.portrait && !categories.some(slot=>look[slot]))) return base;
   const {cut, dye, outfit, trim, boots} = look;
   const grade = (item?:Piece) => item ? craftsmanship(item).rank : 0;
   const hairRank = Math.max(grade(cut), grade(dye));
   const outfitRank = grade(outfit);
   return {
     ...base,
+    ...(look.portrait && {skin:look.portrait.skin}),
     hairRank, outfitRank, bootRank:grade(boots), trimRank:grade(trim),
     ...(cut && {hairProfile: cut.profile!, cutSeed: cut.id}),
     ...(dye && {hair: dye.color}),

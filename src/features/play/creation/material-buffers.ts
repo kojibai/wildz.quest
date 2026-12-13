@@ -21,9 +21,10 @@ export function mergeCreationMaterialBuffers(positions: readonly number[], norma
         const start = offset / 3;
         for (const g of list) {
             const from = g.start * 3, to = (g.start + g.count) * 3;
-            nextPositions.set(positions.slice(from, to), offset);
-            nextNormals.set(normals.slice(from, to), offset);
-            offset += g.count * 3;
+            for (let i = from; i < to; i++, offset++) {
+                nextPositions[offset] = positions[i];
+                nextNormals[offset] = normals[i];
+            }
         }
         materials.push({ material, start, count: offset / 3 - start });
     }

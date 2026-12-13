@@ -14,7 +14,8 @@ export function prepareAffordableCreation(input:CreationDefinition,context:Creat
   const target=parseCreationDefinition(input),previous=context.evolution?parseCreationDefinition(context.evolution.definition):null;
   context=groundCreationCompileContext(target,context);
   if(previous&&!creationContainsParts(target,previous))return reject('The saved design no longer contains every built part unchanged. Prepare your changes through the normal construction flow.');
-  const full=compileCreation(target,context),targetQuote=full.status==='ready'?{definitionDigest:target.digest,requiredResources:full.plan.requiredResources,requiredWork:full.plan.requiredWork}:full.quote||null;
+  const options={bindAutomaticBudget:mode==='automatic'};
+  const full=compileCreation(target,context,options),targetQuote=full.status==='ready'?{definitionDigest:target.digest,requiredResources:full.plan.requiredResources,requiredWork:full.plan.requiredWork}:full.quote||null;
   if(full.status==='ready')return ready(target,full.plan);
   const byId=new Map(target.nodes.map(node=>[node.id,node])),indices=new Map(target.nodes.map((node,i)=>[node.id,i])),selected=new Set(previous?.nodes.map(node=>node.id)||[]);
   const stairFlights = new Map<number, string[]>();
@@ -55,7 +56,7 @@ export function prepareAffordableCreation(input:CreationDefinition,context:Creat
    if (rejected.has(key)) return;
    const {digest,...basis}=target;void digest;
    const candidate=createCreationDefinition({...basis,nodes:parts});
-   const compiled=compileCreation(candidate,context);
+   const compiled=compileCreation(candidate,context,options);
    if(compiled.status==='ready'){selected.clear();ids.forEach(id=>selected.add(id));chosen=compiled.plan;definition=candidate;rejected.clear();}
    else {
     rejected.add(key);
@@ -70,8 +71,7 @@ export function prepareAffordableCreation(input:CreationDefinition,context:Creat
   return ready(definition,chosen);
   function ready(definition:CreationDefinition,plan:CreationPlan):CreationPhaseResult {
    const budget=mode==='automatic'?plan.requiredResources:context.budget;
-   const exact=mode==='automatic'?compileCreation(definition,{...context,budget}):{status:'ready' as const,plan};
-   return exact.status==='ready'?{status:'ready',definition,plan:exact.plan,budget,targetQuote}:{status:'blocked',blockers:exact.blockers};
+   return {status:'ready',definition,plan,budget,targetQuote};
   }
  }catch(error){return reject(error instanceof Error?error.message:'This section could not be prepared. The full design stays saved.');}
 }

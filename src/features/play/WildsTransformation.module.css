@@ -1,7 +1,7 @@
 .backdrop:global(.wilds-ceremony-backdrop) {
   box-sizing: border-box;
   align-items: safe center;
-  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  padding: max(8px, var(--wildz-top-hud-inset,env(safe-area-inset-top))) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   overflow: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;

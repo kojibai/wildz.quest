@@ -57,7 +57,7 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
         </section>
 
         <p className={styles.editionNote}><em className={styles.edition}>1/1</em> <strong>In the whole universe, there’s only one me!</strong></p>
-        <WildsRarityGuide />
+        <WildsRarityGuide name={asset.manifest.name} gesture={dossier.personality.gesture} />
         {death ? <section className="wilds-card-back-death" aria-label="Permanent death record">
           <span>Permanent life event</span>
           <h2>Death recorded</h2>
@@ -161,6 +161,12 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
           <dl>
             <div><dt>Root</dt><dd>{dossier.lineage.root}</dd></div>
             <div><dt>Parents</dt><dd>{dossier.lineage.parents.length ? dossier.lineage.parents.join(" + ") : "Original sealed companion"}</dd></div>
+            {dossier.lineage.parents.length === 2 && ([
+              ["parent_a", "First parent"], ["parent_b", "Second parent"], ["blended", "Both parents"]
+            ] as const).map(([source, relation]) => {
+              const traits = Object.keys(dossier.dna.provenance).filter(key => dossier.dna.provenance[key] === source);
+              return traits.length ? <div key={source}><dt>{relation}</dt><dd>{traits.join(" · ")}</dd></div> : null;
+            })}
             <div><dt>Children</dt><dd>{dossier.lineage.children.length ? dossier.lineage.children.join(" · ") : "No recorded descendants yet"}</dd></div>
           </dl>
         </section>
@@ -172,6 +178,16 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
             <div><span>Groth16 carrier</span><strong>{dossier.proofLayers.carrier.suite}</strong><small>{dossier.proofLayers.carrier.state}</small></div>
           </div>
           <p className="wilds-proof-layer-note">Exact Groth16 proof data belongs to the SDK-sealed outer Receiz Proof Object and is shown by its Receiz verifier. It is not copied into this immutable card seal.</p>
+          {asset.manifest.variant.generatorVersion === 3 && <dl>
+            <div><dt>Kai micro-pulse</dt><dd>{asset.manifest.variant.traits.identity.discovery.kaiPulse}</dd></div>
+            <div><dt>Birth gate</dt><dd>{asset.manifest.variant.traits.identity.discovery.geometry}</dd></div>
+            <div><dt>Encounter</dt><dd>{asset.manifest.variant.traits.identity.encounterId}</dd></div>
+          </dl>}
+          {"revisions" in asset.manifest && asset.manifest.revisions[0] && <dl>
+            <div><dt>Birth name</dt><dd>{asset.manifest.revisions[0].title}</dd></div>
+            <div><dt>Birth genome</dt><dd><code>{asset.manifest.revisions[0].genomeDigest}</code></dd></div>
+            <div><dt>Current genome</dt><dd><code>{dossier.dna.genomeDigest}</code></dd></div>
+          </dl>}
           <div className="wilds-proof-checks">{dossier.verification.checks.map((check) => <div key={check.label} data-status={check.status}><b>{check.status === "pass" ? "✓" : "!"}</b><span><strong>{check.label}</strong><small>{check.detail}</small></span></div>)}</div>
           <dl>
             <div><dt>Verification route</dt><dd>{dossier.verification.route}</dd></div>

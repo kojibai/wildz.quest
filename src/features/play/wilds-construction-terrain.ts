@@ -198,6 +198,19 @@ export function composeWildsConstructionTerrain(physical: WildsDiscoveryPhysical
     (physical.regionX + 2) * WILDS_DISCOVERY_SITE_REGION_SIZE, (physical.regionZ + 2) * WILDS_DISCOVERY_SITE_REGION_SIZE);
   if (!local.length) return physical;
   const grading = local.filter(pad => !pad.historicalScenery || pad.retainedLaydown);
+  // Keep the original ridge grid and its grip clearances. A held build can
+  // cut into the skirt, but it must never push rock up through a landing.
+  const climbingLandmarks = physical.climbingLandmarks?.map(landmark => {
+    const {ridge} = landmark;
+    const relevant = wildsConstructionTerrainPadsInBounds(grading, ridge.center.x - ridge.halfExtents.x,
+      ridge.center.z - ridge.halfExtents.z, ridge.center.x + ridge.halfExtents.x, ridge.center.z + ridge.halfExtents.z);
+    if (!relevant.length) return landmark;
+    const nodes = ridge.nodes.map(node => {
+      const topY = Math.min(node.topY, sampleWildsBuildGrading(relevant, node.x, node.z, node.topY));
+      return topY === node.topY ? node : {...node, topY, baseY: Math.min(node.baseY, topY)};
+    });
+    return {...landmark, ridge: {...ridge, nodes}};
+  });
   const mountainFields = physical.mountainFields.map(field => {
     const relevant = wildsConstructionTerrainPadsInBounds(grading, field.center.x - field.halfExtents.x, field.center.z - field.halfExtents.z,
       field.center.x + field.halfExtents.x, field.center.z + field.halfExtents.z);
@@ -251,7 +264,7 @@ export function composeWildsConstructionTerrain(physical: WildsDiscoveryPhysical
   const constructionClearance=projectWildsBuildSceneryFootprints(local.filter(pad=>pad.clearsScenery));
   const sceneryClearance=physical.sceneryClearance?.length ? Object.freeze([...physical.sceneryClearance,...constructionClearance]) : constructionClearance;
   const solids=physical.solids.filter(solid=>!solid.id.startsWith('waterfall-chute:')||!wildsBuildSceneryClearedAt(constructionClearance,solid.center.x,solid.center.z,Math.hypot(solid.halfExtents.x,solid.halfExtents.z)));
-  return { ...physical, mountainFields,solids, sceneryClearance, surfaces: [...physical.surfaces, ...grading.map(pad => ({
+  return { ...physical, climbingLandmarks, mountainFields,solids, sceneryClearance, surfaces: [...physical.surfaces, ...grading.map(pad => ({
     id: `construction-terrain:${pad.id}`, siteKey: `construction-terrain:${pad.id}`, spaceId: 'wildz.space.outer.v1',
     kind: 'terrain-overlay' as const, center: pad.center, halfExtents: { ...pad.halfExtents, y: 0 }, yaw: pad.yaw, flooded: false
   }))] };

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { WildsDiscoveryPhysicalNeighborhood } from './wilds-discovery-sites';
+import { rockSeed, rockSample } from './wilds-climbing-ridge';
+import type { WildsMountainField, WildsDiscoveryPhysicalNeighborhood } from './wilds-discovery-sites';
 import type { WildsClimbLedge } from './wilds-ledge-traversal';
 import type { WildsClimbingLandmarkKind } from './wilds-climbing-landmarks';
 import { applyWildsRockUV } from './wilds-rock-material';
@@ -17,7 +18,7 @@ const PALETTES = {
 
 /** Vertex-colored limestone follows the exact top planes and lips. The seams
  * and moss ride in the same batch as the rock, with no asset load or frame work. */
-export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], ledges: readonly WildsClimbLedge[], origin: Point, style: WildsClimbingLandmarkKind | 'waterfall' = 'waterfall') {
+export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], ledges: readonly WildsClimbLedge[], origin: Point, style: WildsClimbingLandmarkKind | 'waterfall' = 'waterfall', ridge?: WildsMountainField) {
   const vertices: number[] = [], colors: number[] = [];
   const [stoneColor, darkColor, mossColor, chalkColor] = PALETTES[style];
   const limestone = new THREE.Color(stoneColor), dark = new THREE.Color(darkColor);
@@ -28,29 +29,97 @@ export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], led
   };
   const face = (a: Point, b: Point, c: Point, color: THREE.Color) => { vertex(a,color); vertex(b,color); vertex(c,color); };
 
-  for (const [seed, rock] of rocks.entries()) {
+  const site = rockSeed(rocks[0]?.siteKey ?? style);
+  const tint = new THREE.Color().setHSL(.055 + rockSample(site,1) * .095, .09 + rockSample(site,2) * .19, .34);
+  limestone.lerp(tint, .12 + .46 * rockSample(site,3));
+  const exposure = .86 + .36 * rockSample(site,4);
+  limestone.multiplyScalar(exposure);
+  const growth = .12 + .46 * rockSample(site,5);
+  const scratch = new THREE.Color();
+
+  if (ridge) {
+    // Identical diagonal to wildsMountainFieldValue. No independent render noise.
+    const {nodes, columns, rows} = ridge;
+    const skin = nodes.map(n => ({x:n.x, y:n.topY, z:n.z}));
+    const stratum = .8 + rockSample(site,6) * 1.1;
+    const shade = skin.map((p,i) => {
+      const h = p.y - origin.y;
+      const layer = Math.sin(stratum*h + .7*(p.x-origin.x) + .39*(p.z-origin.z));
+      const grain = rockSample(site,i+17);
+      const left = skin[i%columns ? i-1 : i]!, right = skin[i%columns === columns-1 ? i : i+1]!;
+      const near = skin[i<columns ? i : i-columns]!, far = skin[i+columns<skin.length ? i+columns : i]!;
+      const slope = Math.hypot((right.y-left.y)/(right.x-left.x), (far.y-near.y)/(far.z-near.z));
+      const rock = dark.clone().lerp(limestone,.52 + .19 * layer + .27 * grain);
+      const mossCover = Math.max(0,1-slope) * Math.max(0,1-Math.abs(h-3)/7);
+      const frost = THREE.MathUtils.smoothstep(h+layer+grain*2, 15, 27) / (1+slope*.37);
+      return rock.lerp(moss, mossCover * (.35 + growth)).lerp(chalk, frost);
+    });
+    for (let j = 0; j < rows - 1; j++) for (let i = 0; i < columns - 1; i++) {
+      const a = j * columns + i, b = a + columns;
+      for (const k of [a,b,a+1,a+1,b,b+1]) vertex(skin[k]!,shade[k]!);
+    }
+    // All borders taper into the buried foundation.
+  }
+
+  let lastStep: Rock | undefined;
+  if (ridge) for (let i=rocks.length-1; i>=0; i--) {
+    if (/:return-\d+$/.test(rocks[i]!.id)) { lastStep = rocks[i]; break; }
+  }
+  for (const rock of rocks) {
+    const seed = rockSeed(rock.id);
     const { center, halfExtents: half } = rock;
     const wet = rock.id.includes(':wet-');
+    const path = !!ridge && /:return-\d+$/.test(rock.id);
+    const topY = center.y + half.y;
+    const cap = limestone.clone().lerp(moss, wet ? .15 : growth * (.6 + .4 * rockSample(seed,0)));
+    if (path) {
+      // Continuous rock on the outer flank. Omit the old stack of hidden
+      // pillar faces. The inner flank is backed by the adjoining ridge.
+      const sign = Math.sign(center.z - origin.z);
+      const left = center.x - sign*half.x, right = center.x + sign*half.x;
+      const outer = center.z + sign*half.z, inner = center.z - sign*half.z;
+      const a = {x:left,y:topY,z:outer}, b = {x:right,y:topY,z:outer};
+      const c = {...a,z:inner}, d = {...b,z:inner};
+      face(a,b,c,cap); face(b,d,c,cap);
+      const lip = topY - Math.min(.46,2*half.y);
+      face(c,{...c,y:lip},a,limestone); face(a,{...c,y:lip},{...a,y:lip},limestone);
+      // Key the fracture to the shared edge so adjacent ledges join.
+      const edge = (p:Point) => {
+        const lane = Math.round((p.x - origin.x)*1000);
+        return {x:p.x, y:center.y - half.y + (p.y - center.y + half.y) * (.32 + .3 * rockSample(site,lane)),
+          z:p.z - sign * rockSample(site,lane+1)*.16};
+      };
+      const e = edge(a), f = edge(b);
+      face(a,e,b,limestone); face(b,e,f,scratch.copy(limestone).multiplyScalar(.86));
+      const g = {...a,y:center.y-half.y}, h = {...b,y:g.y};
+      face(e,g,f,scratch.copy(dark).lerp(limestone,.42)); face(f,g,h,scratch.multiplyScalar(.87));
+      face(c,d,{...c,y:g.y},dark); face(d,{...d,y:g.y},{...c,y:g.y},dark);
+      if (rock === lastStep) {
+        face(b,h,d,limestone); face(d,h,{...d,y:g.y},dark);
+      }
+      continue;
+    }
     const rings = layers.map((layer, level) => outline.map(([x, z], point) => {
-      const split = level === layers.length - 1 ? 1 : style === 'ruin'
-        ? .965 + Math.sin(seed * 2.17 + point * .92 + level * 2) * .025
-        : .9 + Math.sin(seed * 2.17 + point * .92 + level * 2) * .09;
-      const band = level === 0 || layer === 1 ? 0 : Math.sin(seed + point * 1.2) * .04;
-      return { x: center.x + x * half.x * split, y: center.y + half.y * (2 * layer - 1) + band, z: center.z + z * half.z * split };
+      const lane = level*32 + point*3;
+      const erosion = (style === 'ruin' ? .11 : ridge ? .31 : .14) * rockSample(seed,lane);
+      const chip = layer === 1 ? 0 : erosion;
+      const band = level === 0 || layer === 1 ? 0 : (rockSample(seed,lane+1)-.5)*Math.min(.48,half.y*.14);
+      return { x:center.x+x*(half.x-chip*Math.min(1,half.x)), y:center.y+half.y*(2*layer-1)+band,
+        z:center.z+z*(half.z-chip*Math.min(1,half.z)) };
     }));
     for (let row = 1; row < rings.length; row++) for (let side = 0; side < outline.length; side++) {
       const next = (side + 1) % outline.length;
       const a = rings[row - 1]![side]!, b = rings[row - 1]![next]!, c = rings[row]![side]!, d = rings[row]![next]!;
-      const plate = .19 + row * .13 + Math.sin(seed * 3 + row * 4 + side * 1.4) * .105;
-      const color = dark.clone().lerp(limestone, plate).multiplyScalar(wet ? .77 : 1);
-      face(a,c,b,color); face(b,c,d,color.clone().multiplyScalar(1.06));
+      const plate = .14 + row*.14 + rockSample(seed,170+row*8+side)*.25;
+      const color = scratch.copy(dark).lerp(limestone,plate).multiplyScalar(wet ? .77 : 1);
+      face(a,c,b,color); face(b,c,d,color.multiplyScalar(1.06));
     }
-    const crown = { x: center.x, y: center.y + half.y, z: center.z };
+    const crown = { x: center.x, y: topY, z: center.z };
     const top = rings.at(-1)!;
     for (let side = 0; side < outline.length; side++) {
-      const f = .19 + .24 * (.5 + .5 * Math.sin(seed * 1.7 + side * 2.1));
-      const color = limestone.clone().lerp(moss, wet ? .15 : f);
-      face(top[(side + 1) % top.length]!, top[side]!, crown, color);
+      vertex(top[(side + 1) % top.length]!,limestone);
+      vertex(top[side]!,limestone);
+      vertex(crown,cap);
     }
   }
 
@@ -59,10 +128,11 @@ export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], led
   for (const ledge of ledges) {
     const normalX = Math.sin(ledge.heading), normalZ = Math.cos(ledge.heading);
     const tangentX = Math.cos(ledge.heading), tangentZ = -Math.sin(ledge.heading);
+    const seed = rockSeed(ledge.id);
     const count = ledge.vault ? 3 : 7;
     for (let i = 0; i < count; i++) {
-      const center = (i / (count - 1) * 2 - 1) * ledge.halfWidth * .79;
-      const width = .09 + .08 * Math.pow(Math.sin(i * 8.9), 2);
+      const center = ((i + .42 * (rockSample(seed,i)-.5)) / (count - 1) * 2 - 1) * ledge.halfWidth * .79;
+      const width = .09 + .08 * rockSample(seed,i+10);
       const at = (along: number, y: number) => ({ x: ledge.x + tangentX * along + normalX * .009,
         y: ledge.y + y, z: ledge.z + tangentZ * along + normalZ * .009 });
       face(at(center - width,-.02),at(center + width,-.026),at(center + width * .58,-.093),chalk);

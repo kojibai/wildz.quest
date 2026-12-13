@@ -565,10 +565,16 @@ export function resolveWildsGroundMovement(
   }, 0) : null;
   const collisionSupport = targetSupport ?? leadingSupport;
   const obstacles = airborneClearance === null
-    ? allObstacles.filter(obstacle => !obstacle.id.startsWith("wildz.component:") || (
-      wildsObstacleVerticalBounds(obstacle).maximum > (collisionSupport?.deckY ?? footY) + .001
-      && wildsObstacleBlocksVerticalBand(obstacle, collisionSupport?.deckY ?? footY, options.groundBodyHeight)
-    ))
+    ? allObstacles.filter(obstacle => {
+      // Only a natural obstacle buried below both ends of the step can be
+      // ignored. Rocks and trees that reach the path still block and slide.
+      if (options.groundElevationAt && standingOnTerrain && (obstacle.kind === "tree" || obstacle.kind === "rock")
+        && Math.min(footY, targetTerrain.elevation) > wildsObstacleVerticalBounds(obstacle).maximum + .001) return false;
+      return !obstacle.id.startsWith("wildz.component:") || (
+        wildsObstacleVerticalBounds(obstacle).maximum > (collisionSupport?.deckY ?? footY) + .001
+        && wildsObstacleBlocksVerticalBand(obstacle, collisionSupport?.deckY ?? footY, options.groundBodyHeight)
+      );
+    })
     : allObstacles.filter((obstacle) => wildsObstacleBlocksVerticalBand(
       obstacle,
       startTerrain.elevation + airborneClearance

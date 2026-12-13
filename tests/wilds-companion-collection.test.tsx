@@ -19,6 +19,9 @@ test("family navigation follows recorded parents and children after a cold reope
   const transaction = createLivingChildTransaction({parentA:seed("first"), parentB:seed("second"), inheritance:"balanced",
     sparkId:"spark:family", kaiPulse:"100", createdAt:"2026-10-08T12:00:00.000Z", fusionSparks:1, recovery:{}});
   const {child,parentA,parentB} = JSON.parse(JSON.stringify(transaction)) as typeof transaction;
+  assert.deepEqual(child.manifest.birthGenome.variant, child.manifest.variant.traits);
+  assert.notDeepEqual(child.manifest.birthGenome.variant, parentA.manifest.birthGenome.variant);
+  assert.notDeepEqual(child.manifest.birthGenome.variant, parentB.manifest.birthGenome.variant);
   const cards=[child,parentA,parentB,seed("other")];
   const snapshot=JSON.stringify(cards);
   assert.ok(cards.every(card=>verifyAnyWildsCard(card).ok));

@@ -1,3 +1,4 @@
+import { isFloorPlanPrompt } from './floor-plan';
 import { compactCreationPlannerRequest, CreationPlannerBlockedError, planCreation, type CreationPlannerRequest, type CreationPlannerResult } from './planner';
 import { LocalCreationPlannerError, proposeLocalCreation } from '../../../lib/receiz/wilds-local-creation-planner';
 import type { PortableCardAsset } from '../portable-card';
@@ -11,6 +12,9 @@ export type CreationProposalEvidence={cards:readonly PortableCardAsset[];cardAdm
  * full admission map on the rendering thread. These are proposal hints, never
  * material selection or a build receipt; the endpoint still verifies evidence. */
 export function selectCreationProposalEvidence(request:CreationPlannerRequest,input:CreationProposalEvidence):CreationProposalEvidence {
+ // A guided plan uses the same local grammar and ordinary world admission.
+ // No need to scan or clone the player's cards and lots just to draw it.
+ if(!request.selected && isFloorPlanPrompt(request.message))return {localOnly:true,cards:[],lots:[],cardAdmissions:{}};
  const ids=new Set(request.workers.map(worker=>worker.assetId));
  const cards=input.cards.filter(card=>ids.has(card.id));
  const cardAdmissions:Record<string,unknown>={};

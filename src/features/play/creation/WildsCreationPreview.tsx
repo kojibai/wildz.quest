@@ -2,7 +2,7 @@
 import { memo, useEffect, useMemo } from 'react';
 import type { CreationDefinition, CreationPoint, CreationPose } from './types';
 import type { CreationChunk, CreationDraftGeometry } from './compiler';
-import { creationPreviewTransform, type CreationPreview } from './preview';
+import { creationPreviewPages, creationPreviewTransform, type CreationPreview } from './preview';
 import { createCreationRenderGeometry } from './render-geometry';
 import { createCreationMaterialLibrary } from './material-library';
 import { creationKitFit, type CreationKitFit } from './creation-kit';
@@ -41,7 +41,7 @@ const PreviewPage = memo(function PreviewPage({chunk,library,fit}:{chunk:Creatio
 export function WildsCreationDraftMesh({geometry,pose,viewer,definition}:{geometry:CreationDraftGeometry;pose:CreationPose;viewer?:CreationPoint;definition?:CreationDefinition}) {
  const library=useCreationRenderMaterials();
  // Ghosts have no collision/use authority. Large world residency is qualified separately.
- const pages=useMemo(()=>{let vertices=0;return geometry.chunks.filter(chunk=>{vertices+=chunk.positions.length/3;return vertices<=48000;}).slice(0,2).map(chunk=>({chunk,fit:creationKitFit(definition,chunk)}));},[geometry,definition]);
+ const pages=useMemo(()=>creationPreviewPages(geometry.chunks).map(chunk=>({chunk,fit:creationKitFit(definition,chunk)})),[geometry,definition]);
  const transform=creationPreviewTransform({plan:geometry,pose},viewer);
  return <group position={transform.position} rotation={[0,transform.yaw,0]} name="creation-nonphysical-preview">{pages.map(({chunk,fit})=><PreviewPage key={chunk.id} chunk={chunk} library={library} fit={fit}/>)}</group>;
 }

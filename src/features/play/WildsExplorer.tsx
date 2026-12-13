@@ -1,5 +1,6 @@
 "use client";
 
+import { advanceWildsTurnStep, wildsFirstPersonBodyYaw, wildsNeckOffset, type WildsPlayerEyePose } from "./wilds-player-view";
 import { WildsHandLight } from "./WildsTrailFire";
 import type { TrailLight } from "./wilds-trail-light";
 import type { WildsExplorerAppearance } from "./wilds-explorer-appearance";
@@ -18,7 +19,7 @@ import { createWildsFaceMaterial } from "./wilds-face-geometry";
 import { projectWildsBlinkProfile, sampleWildsBlink } from "./wilds-face-motion";
 import { useWildsCharacterTexture } from "./wilds-character-material";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from "./wilds-explorer-gait";
 import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot, writeWildsRollingFoot, writeWildsStopPose, wildsPlantedLegTilt, wildsSlopingAnkleDrop } from "./wilds-explorer-footing";
@@ -343,7 +344,7 @@ export function WildsExplorer({
   handActionsRef?: MutableRefObject<WildsHandActionState>;
   equipmentControlsRef?:MutableRefObject<WildsEquipmentControlState>;
   facingRef?: MutableRefObject<number>;
-  eyePoseRef?: MutableRefObject<{x:number;y:number;z:number}>;
+  eyePoseRef?: MutableRefObject<WildsPlayerEyePose>;
   firstPerson?: boolean;
   handLight?: TrailLight["hand"];
   heldCreationEquipment?: WildsHeldCreationEquipment;
@@ -373,26 +374,14 @@ export function WildsExplorer({
     signatureSeed: 0.5
   };
   const appearance = look ? dress(baseAppearance, look) : baseAppearance;
-  const anatomy=useMemo(()=>projectWildsExplorerAnatomy(identityKey??character?.identityRef??`wildz:explorer:${style}`),[identityKey,character?.identityRef,style]);
+  const fit=remote ? undefined : look?.portrait;
+  const anatomy=useMemo(()=>projectWildsExplorerAnatomy(identityKey??character?.identityRef??`wildz:explorer:${style}`,fit),[identityKey,character?.identityRef,style,fit]);
   const clothTexture=useWildsCharacterTexture("cloth");
   const skinTexture=useWildsNaturalTexture("skin"),hairTexture=useWildsCharacterTexture("fur");
   const hair = useMemo(() => projectWildsExplorerHair(anatomy.fingerprint, appearance.hair, appearance.hairProfile, proofRender?.character.digest),
     [anatomy.fingerprint, appearance.hair, appearance.hairProfile, proofRender?.character.digest]);
-  const photo=remote ? undefined : look?.portrait;
-  const [loaded,setLoaded]=useState<{src:string; texture:THREE.Texture}>();
-  useEffect(()=>{
-    if(!photo?.startsWith("data:image/jpeg;base64,"))return;
-    let active=true;
-    const texture=new THREE.TextureLoader().load(photo,map=>{
-      map.colorSpace=THREE.SRGBColorSpace;
-      if(active)setLoaded({src:photo,texture:map});
-    });
-    return ()=>{active=false;texture.dispose();};
-  },[photo]);
-  const portrait=photo && photo===loaded?.src ? loaded.texture : undefined;
-  const fitted=!!portrait;
-  const faceGeometry=useMemo(()=>createWildsExplorerFace(anatomy,appearance.skin,hair.color,remote,fitted),[anatomy,appearance.skin,hair.color,remote,fitted]);
-  const faceSurface=useMemo(()=>createWildsFaceMaterial(skinTexture, .64, remote ? 0 : .0025,portrait),[skinTexture,remote,portrait]);
+  const faceGeometry=useMemo(()=>createWildsExplorerFace(anatomy,appearance.skin,hair.color,remote),[anatomy,appearance.skin,hair.color,remote]);
+  const faceSurface=useMemo(()=>createWildsFaceMaterial(skinTexture, .64, remote ? 0 : .0025),[skinTexture,remote]);
   const blinkProfile=useMemo(()=>projectWildsBlinkProfile(anatomy.fingerprint,anatomy.detail.blinkMs),[anatomy]);
   const outfitWidth = appearance.outfitProfile === "canopy-guard" ? 1.08 : appearance.outfitProfile === "rift-scout" ? .92 : 1;
   const torsoWidth = outfitWidth * (renderStyle === "female" ? .86 : 1);
@@ -466,6 +455,7 @@ export function WildsExplorer({
   const footing = useRef({ sample: groundSurfaceAt, x: NaN, z: NaN, heading: NaN, floor: NaN, slope: 0, left: 0, right: 0 });
   const stopPose = useRef({ active: false, elapsed: 0, lead: 0, impulse: 0, stagger: 0, lift: 0, sink: 0 });
   const footPose = useRef({ grade: NaN, leftDrop: NaN, rightDrop: NaN, reach: NaN, sway: NaN, running: false });
+  const turnStep = useRef({phase:1, turn:0, lead:0});
   const facing = useRef(0);
   const eyePoint = useMemo(() => new THREE.Vector3(), []);
   const headAnchor = useMemo(() => new THREE.Vector3(), []);
@@ -479,7 +469,10 @@ export function WildsExplorer({
     const distance = Math.hypot(dx, dz);
     if (distance > 0.001) {
       const now = performance.now();
-      const heading = Math.atan2(-dx, -dz);
+      // Strafe and backpedal relative to the gaze. Feeding a sideways step
+      // back into camera yaw would spin the explorer on every movement tick.
+      const heading = firstPerson && !remote && eyePoseRef?.current.viewYaw!==undefined
+        ? eyePoseRef.current.viewYaw : Math.atan2(-dx, -dz);
       if (remote) {
         movingUntil.current = now + 280;
       } else if (distance <= 2.2 && now - groundGait.at <= 100) {
@@ -494,7 +487,7 @@ export function WildsExplorer({
       if (facingRef) facingRef.current = facing.current;
     }
     previousPosition.current = worldPosition;
-  }, [worldPosition, facingRef, groundGait, remote, running]);
+  }, [worldPosition, facingRef, groundGait, remote, running,firstPerson,eyePoseRef]);
 
   useFrame(({ scene }, delta) => {
     if (!root.current) return;
@@ -592,6 +585,25 @@ export function WildsExplorer({
       ? THREE.MathUtils.damp(root.current.rotation.x, bodyPitch, 7, delta)
       : THREE.MathUtils.lerp(bodyPitch, swim.pitch, wet);
     const turnBlend = remote ? .11 : wet && motion ? 1 - Math.exp(-12 * dt) : 1;
+    let pivot = 0;
+    if (eyePoseRef) {
+      const eye=eyePoseRef.current;
+      eye.fixedBody=Boolean(ledge || gather || sleeping);
+      if (firstPerson && !eye.fixedBody && !aiming && eye.viewYaw!==undefined) {
+        const previousYaw = facing.current;
+        facing.current=wildsFirstPersonBodyYaw(previousYaw,eye.viewYaw);
+        if(facingRef)facingRef.current=facing.current;
+        if (grounded && !moving && !slide && !wet && motion) {
+          pivot = advanceWildsTurnStep(turnStep.current, facing.current - previousYaw, dt) * motion * (1 - stance * .55);
+        } else {
+          turnStep.current.phase = 1;
+          turnStep.current.turn = 0;
+        }
+      } else if (turnStep.current.phase !== 1 || turnStep.current.turn) {
+        turnStep.current.phase = 1;
+        turnStep.current.turn = 0;
+      }
+    }
     const contactHeading = ledge?.heading ?? gather?.heading;
     if (contactHeading !== undefined) {
       facing.current = contactHeading;
@@ -744,6 +756,13 @@ export function WildsExplorer({
         rightKnee.current.rotation.x = THREE.MathUtils.lerp(rightHip, swim.right.hip, wet);
         leftShin.current.rotation.x = THREE.MathUtils.lerp(kneeTuck - wildsWalkingFootLift(swingPhase, -1, .91), swim.left.knee, wet);
         rightShin.current.rotation.x = THREE.MathUtils.lerp(kneeTuck - wildsWalkingFootLift(swingPhase, 1, .91), swim.right.knee, wet);
+        if (pivot) {
+          // Flex one leg at a time and keep the sole level. No root or eye bob.
+          const lift = Math.abs(pivot);
+          (pivot > 0 ? leftKnee : rightKnee).current!.rotation.x += .33 * lift;
+          (pivot > 0 ? leftShin : rightShin).current!.rotation.x -= .62 * lift;
+          (pivot > 0 ? leftBoot : rightBoot).current!.rotation.x += .29 * lift;
+        }
       }
     }
     if (scubaKit.current) scubaKit.current.visible = swimming;
@@ -868,6 +887,16 @@ export function WildsExplorer({
       head.current.rotation.z = spine.current.rotation.z * .3;
       head.current.rotation.y = ledgePose ? 0 : sleeping ? .12 : (Math.sin(personalTime * .72) * (moving ? .035 : .09) + (grounded && !firstPerson && !aiming ? load.turn * 1.09 : 0)) * motion;
       if (eyePoseRef) {
+        const eye=eyePoseRef.current;
+        eye.bodyYaw=root.current.rotation.y;
+        if(firstPerson && eye.viewYaw!==undefined){
+          head.current.rotation.y=wildsNeckOffset(eye.viewYaw,eye.bodyYaw);
+          head.current.rotation.x=(eye.viewPitch??0)-root.current.rotation.x;
+        } else {
+          eyePoint.set(0,0,-1).applyQuaternion(head.current.quaternion).applyQuaternion(root.current.quaternion);
+          eye.gazeYaw=Math.atan2(-eyePoint.x,-eyePoint.z);
+          eye.gazePitch=Math.asin(THREE.MathUtils.clamp(eyePoint.y,-1,1));
+        }
         eyePoint.set(0, .018, -.205).multiplyScalar(.85).applyEuler(head.current.rotation).add(head.current.position)
           .multiplyScalar(root.current.scale.x).applyEuler(root.current.rotation).add(root.current.position);
         eyePoseRef.current.x = eyePoint.x; eyePoseRef.current.y = eyePoint.y; eyePoseRef.current.z = eyePoint.z;

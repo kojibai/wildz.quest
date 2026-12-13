@@ -2,6 +2,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { createFarmLayoutDefinition, type FarmLayoutOptions } from './farm-layout';
+import { isFloorPlanPrompt } from './floor-plan';
 import { creationShelterStarterPrompt } from './starter-prompt';
 import { CreationPlacementControls } from './CreationPlacementControls';
 import type { PortableCardAsset } from '../portable-card';
@@ -31,7 +32,9 @@ function CreationSession(input:CreationSessionProps & { readWorldDraft?: Creatio
  const [gathering,setGathering]=useState(false);
  const workers=useMemo(()=>projectCreationWorkers(input.cards,input.conditions),[input.cards,input.conditions]);
  const proposalClient=useRef<ReturnType<typeof createCreationProposalClient>|null>(null);
- const planner=useMemo<CreationPlannerPort>(()=>input.planner||{propose(request,signal){const client=proposalClient.current||(proposalClient.current=createCreationProposalClient());return client.propose(request,{cards:input.cards,cardAdmissions:input.cardAdmissions,lots:input.lots,allowLocalOnUnavailable:true},signal);}},[input.planner,input.cards,input.cardAdmissions,input.lots]);
+ const planner=useMemo<CreationPlannerPort>(()=>({propose(request,signal){
+  if(input.planner && !isFloorPlanPrompt(request.message))return input.planner.propose(request,signal);
+  const client=proposalClient.current||(proposalClient.current=createCreationProposalClient());return client.propose(request,{cards:input.cards,cardAdmissions:input.cardAdmissions,lots:input.lots,allowLocalOnUnavailable:true},signal);}}),[input.planner,input.cards,input.cardAdmissions,input.lots]);
  useEffect(()=>()=>{proposalClient.current?.close();proposalClient.current=null;},[]);
  const library=input.objectLibrary;
  const readWorldDraft = input.readWorldDraft;
@@ -58,7 +61,7 @@ function CreationSession(input:CreationSessionProps & { readWorldDraft?: Creatio
   ref.current=position=>place({type:'placement',pose:{position,yaw}});
   return ()=>{ref.current=null;};
  },[input.placementRef,place,yaw,placementActive,saving]);
- const counts=useMemo(()=>input.lots.reduce<Record<string,number>>((counts,lot)=>({...counts,[lot.kind]:(counts[lot.kind]||0)+lot.quantity}),{hay:0,timber:0,stone:0}),[input.lots]);
+ const counts=useMemo(()=>input.lots.reduce<Record<string,number>>((counts,lot)=>{counts[lot.kind]=(counts[lot.kind]||0)+lot.quantity;return counts;},{hay:0,timber:0,stone:0}),[input.lots]);
  const prepareFarm=(options:FarmLayoutOptions)=>{
   try {
    const definition=createFarmLayoutDefinition({creatorId:input.ownerId,seed:`farm:${crypto.randomUUID()}`,options});
@@ -84,7 +87,7 @@ function CreationSession(input:CreationSessionProps & { readWorldDraft?: Creatio
   input.onBuildStart?.();
   void conversation.build();
  };
- return mounted?createPortal(<><WildsCreationPanel onCreateGear={prepareGear} onGatherHay={input.onGatherHay?()=>{setGathering(true);input.onGatherHay?.();}:undefined} onCreateFarm={prepareFarm} onSaveObject={input.onSaveObject} objectLibrary={input.objectLibrary} objects={input.objects} state={conversation.state} workers={workers} cards={input.cards} materialCounts={counts} onChange={event=>{if(event.type==='minimize')setGathering(false);change(event);}} onAsk={()=>void conversation.ask()} onBuild={buildNow} onClose={()=>{change({type:'close'});input.onClose();}} onManualBuild={input.onManualBuild} canBuild={conversation.canBuild} classes={input.classes||styles}/>{placementActive?<CreationPlacementControls pose={conversation.state.placement} headingRef={input.headingRef||defaultHeading} onMovementInput={input.onMovementInput} onPlace={buildNow} onMove={(pose,continuous)=>change({type:'placement',pose,continuous})} canBuild={conversation.canBuild} status={placementStatus} reason={conversation.state.reason}/>:null}</>,document.body):null;
+ return mounted?createPortal(<><WildsCreationPanel onCreateGear={prepareGear} onGatherHay={input.onGatherHay?()=>{setGathering(true);input.onGatherHay?.();}:undefined} onCreateFarm={prepareFarm} onSaveObject={input.onSaveObject} objectLibrary={input.objectLibrary} objects={input.objects} state={conversation.state} workers={workers} cards={input.cards} materialCounts={counts} onChange={event=>{if(event.type==='minimize')setGathering(false);change(event);}} onAsk={message=>void conversation.ask(message)} onBuild={buildNow} onClose={()=>{change({type:'close'});input.onClose();}} onManualBuild={input.onManualBuild} canBuild={conversation.canBuild} classes={input.classes||styles}/>{placementActive?<CreationPlacementControls pose={conversation.state.placement} headingRef={input.headingRef||defaultHeading} onMovementInput={input.onMovementInput} onPlace={buildNow} onMove={(pose,continuous)=>change({type:'placement',pose,continuous})} canBuild={conversation.canBuild} status={placementStatus} reason={conversation.state.reason}/>:null}</>,document.body):null;
 }
 
 export default memo(CreationSession);

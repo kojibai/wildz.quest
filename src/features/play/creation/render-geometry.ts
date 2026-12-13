@@ -1,3 +1,4 @@
+import { creationSurfaceAttributes } from './surface-finish';
 import { BufferAttribute, BufferGeometry } from 'three';
 import type { CreationChunk } from './compiler';
 /** Metre-scaled tangent mapping, derived from admitted buffers without changing their proof. */
@@ -26,8 +27,11 @@ export function creationRenderUploadBytes(chunk: Pick<CreationChunk,'positions'|
 export function createCreationRenderGeometry(chunk: Pick<CreationChunk,'positions'|'normals'|'materials'>): BufferGeometry {
   const geometry=new BufferGeometry();
   geometry.setAttribute('position',new BufferAttribute(chunk.positions,3));
+  const uv=creationMetricUVs(chunk.positions,chunk.normals);
+  const {packed,finish}=creationSurfaceAttributes(chunk,uv);
   geometry.setAttribute('normal',new BufferAttribute(chunk.normals,3));
-  geometry.setAttribute('uv',new BufferAttribute(creationMetricUVs(chunk.positions,chunk.normals),2));
+  geometry.setAttribute('finish',new BufferAttribute(finish,4,true));
+  geometry.setAttribute('uv',packed);
   chunk.materials.forEach((m,i)=>geometry.addGroup(m.start,m.count,i));
   geometry.computeBoundingSphere();
   return geometry;

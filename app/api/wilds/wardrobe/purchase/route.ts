@@ -7,6 +7,7 @@ import {resolveWildsWalletReadAuthority} from "@/lib/receiz/wilds-wallet-route-a
 import {readWildzProofSessionCookie} from "@/lib/receiz/wildz-proof-session";
 import {readWildzReceizChatSession} from "@/lib/receiz/wildz-receiz-chat-session";
 import {createWildzReceizBearerClient} from "@/lib/receiz/wildz-receiz-bearer-session";
+import {marketFundingShortfallV128} from "@/lib/receiz/wildz-market-funding-v128";
 import {deriveWildzMarketConnectQuoteV128} from "@/lib/receiz/wildz-market-quote-v128";
 import {assertStudioTransfer,readStudioSettlement,createWildsWalletConnectTransferRuntime} from "@/lib/receiz/wilds-wallet-connect-runtime";
 import {issuePurchasedDesign,holdStudioEditions} from "@/lib/receiz/wildz-studio-sale";
@@ -52,8 +53,9 @@ export async function POST(request: NextRequest) {
       const [wallet,held]=await Promise.all([createAdapter(authority.accessToken).walletSummary(),
         pushRedis(["MGET",...terms.editions.map(id=>"wildz:{studio}:edition:"+id)])]);
       if(!Array.isArray(held)||held.length!==terms.editions.length||held.some(Boolean))throw Error("edition_locked");
-      return json({quote:deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:session.userId,ownerHandle:owner,
-        priceUsdCents:String(terms.total),currentKai:receizKaiNow().pulse})});
+      const quote=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:session.userId,ownerHandle:owner,
+        priceUsdCents:String(terms.total),currentKai:receizKaiNow().pulse});
+      return json({quote,topupUsdCents:marketFundingShortfallV128(wallet,quote).toString()});
     }
     if (!["lock","deliver","release"].includes(action) || typeof attempt!=="string")return json({error:"Unknown purchase."},400);
     message="Payment could not be verified. Check this same order before trying again.";

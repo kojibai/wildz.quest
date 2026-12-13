@@ -1,6 +1,7 @@
 .sheet.sheet {
  --market-bg:#080f0d;--market-surface:#101b16;--market-line:#294235;--market-text:#f2f6ef;--market-muted:#9eafa5;--market-accent:#c8f17a;--market-price:#f0dc85;
- position:relative;display:flex;flex-direction:column;isolation:isolate;gap:0;padding:0;width:100%;height:100%;max-height:none;min-width:0;overflow:hidden;box-sizing:border-box;
+ position:relative;display:flex;flex-direction:column;isolation:isolate;gap:0;width:100%;height:100%;max-height:none;min-width:0;overflow:hidden;box-sizing:border-box;
+ padding:var(--wildz-top-hud-inset,env(safe-area-inset-top)) env(safe-area-inset-right) 0 env(safe-area-inset-left);
  color:var(--market-text);background:var(--market-bg);font-family:Inter,"SF Pro Display",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overscroll-behavior:contain;touch-action:pan-y;
 }
 .sheet * {box-sizing:border-box;}
@@ -298,7 +299,7 @@
 .sheet.standalone {
   height: 100dvh;
   overflow-y: auto;
-  padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  padding: var(--wildz-top-hud-inset,env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   background: radial-gradient(ellipse at 32% 18%, #153327, var(--market-bg) 72%);
 }
 .cardContent {width:min(100%,984px); margin:0 auto; min-width:0;}

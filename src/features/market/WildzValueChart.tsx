@@ -139,7 +139,7 @@ export function WildzValueChart({asset,value,unit,onMovement,initialPeriod}:{ini
   <div className={styles.cursorLine} data-active={cursor!==null}><span>{cursor===null?period:"Selected"} · {time(Number(selected.kaiUPulse))} UTC</span>
    <strong style={{color:trend}}>{cursor===null?<ValueMovement bps={change} period={period}/>:<MarketAmount amount={active} unit={unit}/>}</strong>
    <small>{kai(Number(selected.kaiUPulse))}</small>
-   {milestone&&<small>Level {milestone.level} · Stage {milestone.stage} · Ascension {milestone.rank}</small>}
+   {milestone&&<small>Level {milestone.level} · Stage {milestone.stage} · Ascension {milestone.rank} · {milestone.wins} {milestone.wins===1?"win":"wins"}</small>}
   </div>
   <svg className={styles.plot} viewBox="0 0 500 180" preserveAspectRatio="none" tabIndex={0} role="slider"
    aria-label="Recomputed proof value by Kai moment" aria-valuemin={left} aria-valuemax={right} aria-valuenow={Number(selected.kaiUPulse)}
