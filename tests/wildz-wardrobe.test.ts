@@ -552,6 +552,10 @@ for(const mode of ["reopen","automatic"])test('a five-piece random look reviews 
   assert.equal(verifications,10);
   assert.ok(!await readStudioOrder());
   const reopened=wardrobeStore(db,artifacts);
+  const opening=await reopened.readOpeningStyles(scope,aliceHandle);
+  assert.deepEqual(selectedIds(opening),selection);
+  assert.deepEqual(await reopened.readOpeningStyles(scope,bobHandle),{});
+  assert.deepEqual(await reopened.readOpeningStyles(alice.identityRef+"/other",aliceHandle),{});
   const orders=await reopened.readStylePurchases(alice.identityRef,aliceHandle);
   assert.equal(orders.length,1);
   assert.equal(orders[0].purchaseId,order.purchaseId);

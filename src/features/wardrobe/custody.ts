@@ -4,6 +4,8 @@ import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db
 import { followsStyle, openStyle, openStyleTransfer, type StyleOriginal, type StudioSettlement } from "../../lib/receiz/wildz-wardrobe";
 import type { WildsWalletBearerOpenPort } from "../play/wallet/wilds-wallet-bearer-gift-proof";
 import { categories, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
+import { isFaceFit } from "./face-fit";
+import { openPhotoPass } from "./photo-pass";
 
 const headsKey = (keyId:string) => "wildz:styles:heads:" + keyId;
 const closetKey = (scope:string) => headsKey(scope.slice(0,scope.lastIndexOf("/")));
@@ -126,7 +128,26 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const selection = await database.read<Selection>("meta",lookKey(scope));
     if (!selection) return {};
     const heads = await database.read<Heads>("meta",closetKey(scope)) ?? {};
-    return resolveLook(selection, await readPieces(heads,handle,categories.flatMap(slot => selection[slot] ?? [])));
+    // Only the selected slots (at most five) participate in first paint.
+    const pieces=await Promise.all(categories.map(async slot=>{
+      const id=selection[slot];
+      return id ? readPieces(heads,handle,[id]) : [];
+    }));
+    return resolveLook(selection,pieces.flat());
+  }
+
+  async function readOpeningStyles(scope:string,handle:string) {
+    const keyId=scope.slice(0,scope.lastIndexOf("/"));
+    const localPortrait=async()=>{
+      const fit=await database.read("meta","wildz:studio:portrait:"+scope);
+      if(!isFaceFit(fit))return;
+      const pass=await database.read("meta","wildz:studio:photo:"+keyId);
+      if(pass && await openPhotoPass(pass,keyId,handle))return fit;
+    };
+    const [look,portrait]=await Promise.all([
+      readEquipped(scope,handle),localPortrait().catch(()=>undefined)
+    ]);
+    return portrait?{...look,portrait}:look;
   }
 
   async function loadCloset(scope:string,handle:string) {
@@ -214,6 +235,6 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const accepted = await openStyleTransfer(previous,next,buyer,artifacts);
     return retainOpened(scope,buyer,accepted);
   }
-  return {readStylePurchases,retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
+  return {readOpeningStyles,readStylePurchases,retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
 }
-export const {readStylePurchases,retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);
+export const {readOpeningStyles,readStylePurchases,retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);

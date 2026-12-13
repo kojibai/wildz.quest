@@ -972,7 +972,7 @@ export function WildsExplorer({
         </mesh>
         <ExplorerHair anatomy={anatomy} {...hair} rank={appearance.hairRank} seed={appearance.cutSeed ?? hair.seed} texture={hairTexture} />
       </group>
-      {sleeping && !remote ? <Html center position={[.09, 1.66, -.36]} style={{ pointerEvents: "none" }}>
+      {sleeping && !remote ? <Html center position={[.09, 1.66, -.36]} zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
         <span aria-hidden="true" className="wilds-sleep-cue" data-still={readability.motionScale === 0}><i>z</i><i>z</i></span>
       </Html> : null}
       {!remote ? <ExplorerScubaKit accent={appearance.outfitPrimary} kitRef={scubaKit} /> : null}

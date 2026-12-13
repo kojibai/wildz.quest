@@ -4,6 +4,18 @@ import { test } from "node:test";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
+test("cold launch restores the local look alongside the checkpoint before showing the explorer",()=>{
+  const shell=read("src/features/shell/WildzApp.tsx");
+  const boot=shell.slice(shell.indexOf("const snapshot = await bootstrapWildzContinuity"),shell.indexOf("const completeGenesis"));
+  assert.match(boot,/const openingLook = [\s\S]*readOpeningLook\(snapshot\)[\s\S]*await runtimeCheckpointStore\.read[\s\S]*await openingLook[\s\S]*if \(!active\) return;[\s\S]*setWorn\(initialLook\)[\s\S]*acceptSnapshot\(snapshot\)/);
+  assert.match(shell,/character=\{campaignCharacter\} look=\{equipped\}/);
+});
+
+test("sleeping explorer cue stays in the world label layer under open panels",()=>{
+  const explorer=read("src/features/play/WildsExplorer.tsx");
+  assert.match(explorer,/sleeping && !remote \? <Html [^>]*zIndexRange=\{\[10, 0\]\}[^>]*pointerEvents: "none"[^>]*>\s*<span [^>]*wilds-sleep-cue/);
+});
+
 test("root page renders one persistent Wildz app", () => {
   const source = read("app/page.tsx");
   assert.match(source, /<WildzApp/);

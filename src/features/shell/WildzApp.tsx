@@ -1,6 +1,7 @@
 "use client";
 
-import { lookKey, type Look } from "../wardrobe/styles";
+import type { Look } from "../wardrobe/styles";
+import { readOpeningStyles } from "../wardrobe/custody";
 
 import { recordWildzUploadOwnershipClaims, retainVerifiedWildzUploadOwnershipClaims, verifyWildzPublishedOwnershipClaims } from "../../lib/receiz/wildz-upload-ownership";
 import { readWildzOwnerPublishedOwnershipClaims } from "../../lib/receiz/wildz-published-ownership";
@@ -168,6 +169,15 @@ function clearWildzAuthQuery() {
   window.history.replaceState(window.history.state, "", next);
 }
 
+async function readOpeningLook(snapshot: WildzContinuitySnapshot) {
+  const character=projectWildzContinuityExplorer(snapshot)?.character;
+  if(!character)return null;
+  const {keyId,username,actorId}=snapshot.session;
+  const scope=keyId+"/"+character.digest;
+  const handle=(username??actorId).replace(/\.receiz\.id$/,"")+".receiz.id";
+  return {scope,look:await readOpeningStyles(scope,handle)};
+}
+
 export function WildzApp({ initialOverlay = null, marketPresentation = "popover", initialMarketAssetId }: { initialMarketAssetId?: string; initialOverlay?: WildzOverlay; marketPresentation?: "popover" | "page" }) {
   const router = useRouter();
   const standaloneMarket = marketPresentation === "page";
@@ -316,19 +326,18 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const [worn, setWorn] = useState<{scope: string; look: Look} | null>(null);
   const wardrobeScope = identity && campaignCharacter ? identity.keyId + "/" + campaignCharacter.digest : "";
   const equipped = wardrobeScope && worn?.scope === wardrobeScope && Object.keys(worn.look).length ? worn.look : undefined;
+  const hasLocalLook = worn?.scope===wardrobeScope;
+  const hasPortrait = hasLocalLook && "portrait" in worn.look;
   useEffect(() => {
-    if (!wardrobeScope) return;
+    if (!wardrobeScope || hasLocalLook || standaloneMarket) return;
     let active = true;
-    void defaultContinuityDatabase.read("meta",lookKey(wardrobeScope)).then(async preference => {
-      if (!active || !preference || !Object.keys(preference).length) return;
-      const {readEquipped} = await import("../wardrobe/custody");
-      const look = await readEquipped(wardrobeScope, wardrobeOwner);
+    void readOpeningStyles(wardrobeScope, wardrobeOwner).then(look => {
       if (active) setWorn(previous => previous?.scope === wardrobeScope ? {scope:wardrobeScope,look:{...look,...previous.look}} : {scope: wardrobeScope, look});
     }).catch(() => { /* Never clear a held look on a read failure. */ });
     return () => { active = false; };
-  }, [wardrobeScope, wardrobeOwner]);
+  }, [wardrobeScope, wardrobeOwner, hasLocalLook, standaloneMarket]);
   useEffect(()=>{
-    if(!wardrobeScope || !identity?.keyId || !campaignCharacter || !worldPainted)return;
+    if(!wardrobeScope || !identity?.keyId || !campaignCharacter || !worldPainted || hasPortrait || standaloneMarket)return;
     let active=true;
     const keyId=identity.keyId;
     void defaultContinuityDatabase.read("meta","wildz:studio:portrait:"+wardrobeScope).then(async saved=>{
@@ -339,7 +348,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         {scope:wardrobeScope,look:{...(previous?.scope===wardrobeScope ? previous.look : {}),portrait}});
     }).catch(()=>{ /* Keep the explorer playable while a membership check is unavailable. */ });
     return ()=>{active=false;};
-  },[wardrobeScope,identity?.keyId,wardrobeOwner,campaignCharacter,worldPainted]);
+  },[wardrobeScope,identity?.keyId,wardrobeOwner,campaignCharacter,worldPainted,hasPortrait,standaloneMarket]);
   const ownerDisplayName=savedProfileName && savedProfileName.keyId === identity?.keyId
     ? savedProfileName.name
     : identity?.displayName;
@@ -823,6 +832,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             crewCustody: resumed.restore.crewCustody,
             restoreEpoch: resumed.restore.restoreEpoch
           };
+          const restoredLook=standaloneMarket?null:await readOpeningLook(next).catch(()=>null);
+          if(!active)return;
+          if(restoredLook)setWorn(restoredLook);
           resetCheckpointAfterRestore(next);
           acceptSnapshot(next);
           setOpeningStage(4);
@@ -847,6 +859,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       });
       if (!active) return;
       const durableOwner = snapshot.playState !== null;
+      // Verify only locally held styles alongside the position read. Publish
+      // both together so the first explorer render has the saved appearance.
+      const openingLook = standaloneMarket ? null : readOpeningLook(snapshot).catch(()=>null);
       const checkpointBaseline = snapshot.playState ?? createOwnerBoundInitialPlayState(
         snapshot.session.actorId,
         snapshot.session.createdAt
@@ -857,7 +872,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         actorId: snapshot.session.actorId,
         playState: checkpointBaseline
       });
+      const initialLook = await openingLook;
       if (!active) return;
+      if(initialLook)setWorn(initialLook);
       acceptSnapshot(snapshot);
       setOpeningStage(4);
       if (durableOwner) void runtimeCheckpointStore.retainDurableAtlas({ keyId: snapshot.session.keyId, actorId: snapshot.session.actorId,
@@ -882,7 +899,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       if (active) setIdentityError(cause instanceof Error ? cause.message : "Unable to prepare your Receiz ID.");
     });
     return () => { active = false; };
-  }, [acceptSnapshot, resetCheckpointAfterRestore, runtimeCheckpointStore]);
+  }, [acceptSnapshot, resetCheckpointAfterRestore, runtimeCheckpointStore, standaloneMarket]);
 
   const completeGenesis = useCallback(async (next: WildzCharacterGenesis) => {
     const current = continuityRef.current;
