@@ -161,3 +161,40 @@ test('legacy card recovery reuses exact URL reads only within the request',async
   assert.equal(reads,i);
  }
 });
+
+test('an anonymous legacy QR follows the Market to a matching signed gallery card without promoting ownership', async context => {
+ const asset = initialPlayState.inventory[0]!;
+ const scoped = createPublicWildsCardRecord(asset, 'https://wildz.quest', '2026-10-12T12:00:00.000Z');
+ scoped.sourceUrl = 'https://wildz.quest/u/qr_keeper/cards/' + encodeURIComponent(asset.id);
+ const profile = createPublicWildzProfileRecord({username:'@qr_keeper', vault:[{
+  id:asset.id, name:asset.manifest.name, proofDigest:asset.proof.digest, visibility:'public'
+ }]}, 'https://wildz.quest/u/qr_keeper');
+ let scopedReads = 0, available = true;
+ context.mock.method(globalThis, 'fetch', async (input:RequestInfo|URL, init?:RequestInit) => {
+  assert.equal(init?.method ?? 'GET', 'GET');
+  const url = new URL(String(input));
+  if (url.pathname.endsWith('/wildz.market-collection.v1')) return Response.json({ok:true,records:[{
+   externalCreatorId:'qr_keeper.receiz.id', sourceUrl:'https://wildz.quest/receiz/market-collection/qr_keeper',
+   appNamespace:'wildz.market-collection.v1',appProjectionState:'published',data:{storeStateRecord:profile}
+  }]});
+  if (url.pathname.includes('/namespace/')) return Response.json({ok:true,records:[]});
+  if (url.searchParams.get('url') === scoped.sourceUrl) {
+   scopedReads++;
+   return Response.json({ok:true,record:available ? scoped : null});
+  }
+  return Response.json({ok:true,record:null});
+ });
+ const resolve = (owner?:string) => resolvePublicWildsCardRecord(asset.id,'https://wildz.quest',owner);
+ assert.equal((await resolve())?.sourceUrl, scoped.sourceUrl);
+ assert.equal(scopedReads,1);
+ assert.equal(await resolve('different_user'),null);
+ available = false;
+ assert.equal(await resolve(),null,'a digest alone cannot recreate a card');
+ profile.vaultCards = [asset];
+ assert.deepEqual((await resolve())?.asset,asset,'a complete signed gallery works with the individual URL down');
+ assert.equal(scopedReads,2);
+ profile.vaultCards = undefined;
+ profile.profile.vault[0]!.proofDigest = 'sha256:'+'a'.repeat(64);
+ available = true;
+ assert.equal(await resolve(),null,'never show a different revision as the Market card');
+});

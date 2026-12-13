@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { creatureForm } from "./creature-catalog";
 import { threeCreatureColor, type CardKaiAppearance } from "./card-kai-appearance";
 import { useWildsReadability } from "./WildsReadabilityContext";
-import { createWildsCreatureBody } from "./wilds-creature-coat";
+import { createPortraitArm, createPortraitTail, createWildsCreatureBody } from "./wilds-creature-coat";
 import { createWildsCreatureFace, fallbackWildsCreatureFace } from "./wilds-creature-face";
 import { createWildsFaceMaterial } from "./wilds-face-geometry";
 import { projectWildsBlinkProfile, sampleWildsBlink } from "./wilds-face-motion";
@@ -90,10 +90,39 @@ export function projectActorGripRenderPlan(anatomy?: CardKaiAppearance["anatomy"
     : { kind: "none", padCount: 0 };
 }
 
+/** The portrait determines the visible silhouette. Keep the original skeleton
+ * available to the locomotion and traversal code, including underwater. */
+export function projectActorBodyPlan(anatomy?: CardKaiAppearance["anatomy"], fallback: CardKaiAppearance["anatomy"]["body"] = "round") {
+  const inherited = anatomy?.body ?? fallback;
+  const expression = anatomy?.expression;
+  const standing = expression?.hybrid ? expression.portraitBody : undefined;
+  const body = standing ? "round" : inherited;
+  const gait = anatomy?.locomotion ?? (body === "serpentine" ? "serpentine" : body === "winged" ? "flying" : "quadruped");
+  return {body, standing, footRows: companionFootRows(standing ? "biped" : gait)};
+}
+
 function identityNumber(value: string, salt: number) {
   let hash = 2166136261 ^ salt;
   for (let index = 0; index < value.length; index += 1) hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
   return (hash >>> 0) / 0xffffffff;
+}
+
+let portraitPaw: THREE.BufferGeometry | undefined;
+function portraitPawGeometry() {
+  if (portraitPaw) return portraitPaw;
+  const paw = new THREE.SphereGeometry(1, 14, 12);
+  const p = paw.getAttribute("position");
+  const colors = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const toes = Math.max(z, 0) ** 3 * Math.cos(x * 10);
+    p.setXYZ(i, .10 * x, Math.max(-.17, .167 * y - .036), z * .115 + .01 * toes);
+    colors.fill(.92 + toes * .08, i * 3, i * 3 + 3);
+  }
+  paw.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  paw.computeVertexNormals();
+  portraitPaw = paw;
+  return paw;
 }
 
 const wingGeometries = new Map<ActorWingRenderPlan["kind"], THREE.BufferGeometry>();
@@ -202,8 +231,8 @@ export function WildsCreatureActor({
   const wings = useRef<THREE.Group>(null);
   const aura = useRef<THREE.Group>(null);
   const form = creatureForm(formId) ?? creatureForm(`${familyId}-1`);
-  const body = anatomy?.body ?? form?.anatomy.body ?? "round";
-  const footRows = companionFootRows(anatomy?.locomotion ?? (body === "serpentine" ? "serpentine" : body === "winged" ? "flying" : "quadruped"));
+  const {body, standing, footRows} = projectActorBodyPlan(anatomy, form?.anatomy.body);
+  const upright = !!standing;
   const legged = footRows.length > 0;
   const detail = anatomy?.detail ?? form?.anatomy.detail ?? "ears";
   const expression = anatomy?.expression;
@@ -243,8 +272,9 @@ export function WildsCreatureActor({
       eyeSpacing: traits.geometry.eyeSpacing, eyeHeight: traits.geometry.eyeHeight, eyeTilt: portrait?.eyeTilt ?? traits.geometry.eyeTilt,
       pupil: portrait?.pupil ?? traits.geometry.pupil, brow: traits.geometry.brow, highlight: portrait?.highlight ?? traits.geometry.highlight, signature: traits.geometry.signature },
     irisScale: portrait?.irisScale, blush: portrait?.blush, catchlights: portrait?.catchlights,
-    eye: traits.eye, mouth: traits.mouth, blinkMs: traits.blinkMs
-  }), [portrait?.irisScale, portrait?.pupil, portrait?.eyeSize, portrait?.eyeTilt, portrait?.highlight, portrait?.blush, portrait?.catchlights, traits.geometry.head, traits.geometry.cheek, traits.geometry.forehead, traits.geometry.jaw,
+    eye: upright && portrait?.pupil === "round" ? "round" as const : traits.eye,
+    hybrid: upright, portraitSmile: upright && portrait?.mouth === "smile", mouth: traits.mouth, blinkMs: traits.blinkMs
+  }), [upright, portrait?.mouth, portrait?.irisScale, portrait?.pupil, portrait?.eyeSize, portrait?.eyeTilt, portrait?.highlight, portrait?.blush, portrait?.catchlights, traits.geometry.head, traits.geometry.cheek, traits.geometry.forehead, traits.geometry.jaw,
     traits.geometry.muzzle, traits.geometry.eyeSize, traits.geometry.eyeSpacing, traits.geometry.eyeHeight,
     traits.geometry.eyeTilt, traits.geometry.pupil, traits.geometry.brow, traits.geometry.highlight, traits.geometry.signature,
     traits.eye, traits.mouth, traits.blinkMs]);
@@ -256,9 +286,15 @@ export function WildsCreatureActor({
     paw: paw!, chest: !!chest, limb: !!limb, tail: !!tailMark, eye: !!eye, cheek: !!cheek, forehead: !!forehead
   } : undefined, [placement, motif, inkDensity, inkTopology, pattern, topology, density, asymmetry, build, shoulder, hip, paw, chest, limb, tailMark, eye, cheek, forehead]);
   const bodyGeometry = useMemo(() => createWildsCreatureBody(body, markings, threeCreatureColor(primary),
-    threeCreatureColor(secondary), threeCreatureColor(accent), anatomy?.surface), [body, markings, primary, secondary, accent, anatomy?.surface]);
+    threeCreatureColor(secondary), threeCreatureColor(accent), anatomy?.surface, upright), [body, markings, primary, secondary, accent, anatomy?.surface, upright]);
+  const armGeometry = useMemo(() => upright ? createPortraitArm(threeCreatureColor(primary), threeCreatureColor(secondary),
+    limb ? threeCreatureColor(glow) : undefined) : null, [upright, primary, secondary, limb, glow]);
+  const tailGeometry = useMemo(() => hasTail && upright ? createPortraitTail(threeCreatureColor(secondary),
+    threeCreatureColor(accent), tailMark ? threeCreatureColor(glow) : undefined) : null, [hasTail, upright, secondary, accent, tailMark, glow]);
+  useEffect(() => () => armGeometry?.dispose(), [armGeometry]);
+  useEffect(() => () => tailGeometry?.dispose(), [tailGeometry]);
   useEffect(() => () => bodyGeometry.dispose(), [bodyGeometry]);
-  const pawWidth = (1 + ((markings?.paw ?? 1) - 1) * .6) * (expression?.paw ?? 1);
+  const pawWidth = (upright ? 1.32 : 1) * (1 + ((markings?.paw ?? 1) - 1) * .6) * (expression?.paw ?? 1);
   const faceGeometry = useMemo(() => createWildsCreatureFace(faceTraits, threeCreatureColor(primary), threeCreatureColor(accent), threeCreatureColor(iris), identityToken ?? formId, markings, anatomy?.surface), [anatomy?.surface, faceTraits, primary, accent, iris, identityToken, formId, markings]);
   const strikeZ = useMemo(() => {
     if (!battleAnchors) return 0;
@@ -280,6 +316,8 @@ export function WildsCreatureActor({
   const fins = useRef<THREE.Group>(null);
   const tail = useRef<THREE.Mesh>(null);
   const ear = useRef<THREE.Mesh>(null);
+  const headY = upright ? .47 + (standing.headToBody - 1) * .09 : .31;
+  const headZ = upright ? .205 : .30;
   const footStep = useRef({ z: 0, lift: 0 });
   useFrame((_, delta) => {
     if (!root.current) return;
@@ -384,8 +422,8 @@ export function WildsCreatureActor({
         if (!attention) head.current.rotation.y += resting * (expression.gaze + inhale * expression.scan);
         if (framePose === "brace") head.current.rotation.x += expression.brace * motion;
       }
-      head.current.position.y = 0.31 + (expression?.neck ?? 0) + breath - support * .015 - .10 * trim;
-      head.current.position.z = .3 + .11 * trim;
+      head.current.position.y = headY + (expression?.neck ?? 0) + breath - support * .015 - .10 * trim;
+      head.current.position.z = headZ + .11 * trim;
     }
     if (limbs.current) {
       limbs.current.rotation.x = strike ? -.55 * strike.tuck * motion : grounded && motionMode === "ground" ? 0 : frame.limbPitch;
@@ -406,10 +444,10 @@ export function WildsCreatureActor({
       fin.rotation.set(trim * .37 + paddle * side * .43, trim * side * -.32, side * (-.85 - trim * .39) + paddle * .28);
     }
     if (tail.current) {
-      tail.current.position.z = -.36 - trim * .34;
+      tail.current.position.z = (upright ? -.21 : -.33) - trim * .13;
       // Counterbalance the hips with a slight phase lag on each step.
       const balance = groundedGait ? Math.sin(stepPhase - .55) * groundedGait : 0;
-      tail.current.rotation.set(.15 - trim * .38 + breath * 1.4, paddle * -.68 - balance * .28, -.68 + trim * .44 + balance * .12 + (gesture === "tail-heart" ? accentMotion * .72 : 0));
+      tail.current.rotation.set(.15 - trim * .38 + breath * 1.4, paddle * -.68 - balance * .28, (upright ? 0 : -.68) + trim * .44 + balance * .12 + (gesture === "tail-heart" ? accentMotion * .72 : 0));
     }
     if (wings.current) {
       const lift = motionMode === "air" && wingPlan.kind === "glide-membrane"
@@ -439,6 +477,10 @@ export function WildsCreatureActor({
       : body === "armored"
         ? [identity.width * 1.08, identity.height * 0.9, 1]
         : [identity.width, identity.height, 0.94];
+  if (standing) {
+    bodyScale[0] *= .83 + (standing.torso - 1) * .12;
+    bodyScale[2] *= .94;
+  }
   bodyScale[2] *= expression?.trunk ?? 1;
   const bodyColorFloor = pose === "capture" ? 0.2 : 0.11;
   const readableBodyColorFloor = Math.max(bodyColorFloor, readability.actorEmissive);
@@ -455,6 +497,20 @@ export function WildsCreatureActor({
           <primitive object={bodyGeometry} attach="geometry" />
           <meshStandardMaterial vertexColors map={skinTexture} bumpMap={detailedTexture} bumpScale={skinRelief} emissive={renderedPrimary} emissiveIntensity={readableBodyColorFloor} roughness={skinRoughness} />
         </mesh>
+        {armGeometry && [-1, 1].map(side => (
+          <mesh key={side} name="portrait-forepaw" castShadow geometry={armGeometry}
+            position={[side * bodyScale[0] * .36, .13, .13]} rotation={[-.18, 0, side * (standing?.posture === "cuddly" ? .42 : .23)]}
+            scale={[1, .8 + (standing?.limb ?? 1) * .2, 1]}>
+            <meshStandardMaterial vertexColors map={skinTexture} roughness={skinRoughness} />
+          </mesh>
+        ))}
+        {hasTail && <mesh name="balance-tail" ref={tail} scale={[1, expression?.tail ?? 1, 1]} castShadow
+          position={upright ? [.16, -.04, -.21] : [.22, .03, -.33]}>
+          {tailGeometry ? <primitive object={tailGeometry} attach="geometry"/> : <capsuleGeometry args={[.06, .42, 5, 8]}/>}
+          <meshStandardMaterial map={skinTexture} vertexColors={!!tailGeometry} color={tailGeometry ? "#ffffff" : tailMark || placement?.includes("tail") ? renderedAccent : renderedSecondary} roughness={.72}/>
+        </mesh>}
+        {hasFins ? <group ref={fins}>{[-1, 1].map((side) => <mesh castShadow key={`fin-${side}`} name="fin" position={[side * bodyScale[0] * .34, .04, -.12]} rotation={[0, 0, side * -0.85]} scale={[0.22, 0.42, 0.12]}><sphereGeometry args={[.31, 10, 8]} /><meshStandardMaterial map={skinTexture} color={renderedSecondary} roughness={0.48} /></mesh>)}</group> : null}
+        {hasShell ? <mesh castShadow position={[0, .07, -.4 * bodyScale[2] + .03]} scale={[1.05, 0.82, 0.36]}><sphereGeometry args={[0.28, 12, 9]} /><meshStandardMaterial map={skinTexture} color={renderedSecondary} roughness={0.8} /></mesh> : null}
         {body === "armored" ? [-0.22, 0, 0.22].map((x) => <mesh castShadow key={x} position={[x, 0.31, -0.06]} rotation={[0, 0, x * 0.6]}><coneGeometry args={[0.075, 0.28, 5]} /><meshStandardMaterial color={renderedAccent} roughness={0.46} /></mesh>) : null}
         {body === "serpentine" ? [0, 1, 2].map((index) => <mesh castShadow key={index} position={[0.12 + index * 0.15, -0.12 - index * 0.055, -0.3 - index * 0.18]} rotation={[0.5, 0, -0.5]} scale={1 - index * 0.14}><sphereGeometry args={[0.2, 12, 9]} /><meshStandardMaterial map={skinTexture} color={renderedPrimary} roughness={0.62} /></mesh>) : null}
       </group>
@@ -468,20 +524,20 @@ export function WildsCreatureActor({
         ))}</group> : null}
         {legged ? [-1, 1].flatMap((side) => footRows.map((front) => (
           <mesh castShadow key={`${side}:${front}`} userData={{ walkFoot: true, side, front }} scale={[pawWidth, identity.height, pawWidth]}
-            position={[side * .26, -.3 * identity.height, front * .2]} rotation={[front * .14, 0, side * -.08]}>
-            <primitive object={creaturePawGeometry()} attach="geometry" />
-            <meshStandardMaterial vertexColors map={skinTexture} color={markings?.limb || placement?.includes("paws") ? renderedSecondary : renderedPrimary} roughness={skinRoughness} />
+            position={[side * (upright ? .218 : .26), -.3 * identity.height, front * .2]} rotation={[front * .14, 0, side * -.08]}>
+            <primitive object={upright ? portraitPawGeometry() : creaturePawGeometry()} attach="geometry" />
+            <meshStandardMaterial vertexColors map={skinTexture} color={!upright && (markings?.limb || placement?.includes("paws")) ? renderedSecondary : renderedPrimary} roughness={skinRoughness} />
           </mesh>
         ))) : null}
         {gripPlan.padCount ? [-1, 1].flatMap((side) => [-1, 1].map((front) => <mesh castShadow key={`grip:${side}:${front}`} userData={{walkFoot:true,side,front,pad:true}} name="functional-grip-pad" position={[side * 0.27, -0.43 * identity.height, front * 0.2]} scale={[0.09, 0.035, 0.11]}><sphereGeometry args={[1, 10, 7]} /><meshStandardMaterial color={renderedAccent} roughness={0.82} /></mesh>)) : null}
       </group>
 
-      <group name="wilds-creature-face" position={[0, 0.31, 0.3]} ref={head} scale={identity.head * (expression?.headRatio ?? 1)}>
+      <group name="wilds-creature-face" position={[0, headY, headZ]} ref={head} scale={identity.head * (expression?.headRatio ?? 1) * (upright ? 1.41 : 1)}>
         {battleAnchors ? <group ref={battleAnchors.strike} position={[0, -.055, strikeZ]} /> : null}
         <mesh castShadow ref={faceMesh} geometry={faceGeometry} name="genome-bound-face">
           <primitive object={faceSurface.material} attach="material" emissive={renderedPrimary} emissiveIntensity={0.07 + readability.actorEmissive * 0.45} />
         </mesh>
-        <CreatureIdentityDetail ear={ear} expression={expression} texture={skinTexture} accent={renderedAccent} glow={renderedGlow} hasCrest={hasCrest} hasEars={hasEars} hasFins={hasFins} hasFrills={hasFrills} hasHorns={hasHorns} hasShell={hasShell} hasTail={hasTail} hasVoltrayCrown={hasVoltrayCrown} secondary={renderedSecondary} tailColor={markings?.tail || placement?.includes("tail") ? renderedAccent : renderedSecondary} fins={fins} tail={tail} />
+        <CreatureIdentityDetail ear={ear} expression={expression} texture={skinTexture} accent={renderedAccent} glow={renderedGlow} hasCrest={hasCrest} hasEars={hasEars} hasFrills={hasFrills} hasHorns={hasHorns} hasVoltrayCrown={hasVoltrayCrown} secondary={renderedSecondary} />
       </group>
 
       <group name={`wilds-creature-aura-${auraKind}`} ref={aura} position={[0, -0.35, 0]}>
@@ -492,15 +548,12 @@ export function WildsCreatureActor({
   );
 }
 
-function CreatureIdentityDetail({ ear, expression, texture, accent, glow, hasCrest, hasEars, hasFins, hasFrills, hasHorns, hasShell, hasTail, hasVoltrayCrown, secondary, tailColor, fins, tail }: { ear: React.RefObject<THREE.Mesh | null>; expression: CardKaiAppearance["anatomy"]["expression"]; texture: THREE.Texture; accent: string; glow: string; hasCrest: boolean; hasEars: boolean; hasFins: boolean; hasFrills: boolean; hasHorns: boolean; hasShell: boolean; hasTail: boolean; hasVoltrayCrown: boolean; secondary: string; tailColor: string; fins: React.RefObject<THREE.Group | null>; tail: React.RefObject<THREE.Mesh | null> }) {
+function CreatureIdentityDetail({ ear, expression, texture, accent, glow, hasCrest, hasEars, hasFrills, hasHorns, hasVoltrayCrown, secondary }: { ear: React.RefObject<THREE.Mesh | null>; expression: CardKaiAppearance["anatomy"]["expression"]; texture: THREE.Texture; accent: string; glow: string; hasCrest: boolean; hasEars: boolean; hasFrills: boolean; hasHorns: boolean; hasVoltrayCrown: boolean; secondary: string}) {
   return <>
     {hasEars ? [-1, 1].map((side) => <mesh castShadow key={`ear-${side}`} ref={side === 1 ? ear : undefined} position={[side * 0.22, 0.27, -0.03]} rotation={[0, 0, side * -0.36]} scale={[0.7, 1.1 * (expression?.ears ?? 1), 0.5]}><coneGeometry args={[0.12, 0.34, 5]} /><meshStandardMaterial map={texture} color={secondary} roughness={0.66} /></mesh>) : null}
-    {hasTail ? <mesh ref={tail} scale={[1, expression?.tail ?? 1, 1]} castShadow position={[0.34, -0.22, -0.36]} rotation={[0.15, 0, -0.68]}><capsuleGeometry args={[0.06, 0.42, 5, 8]} /><meshStandardMaterial map={texture} color={tailColor} roughness={0.72} /></mesh> : null}
     {hasHorns ? [-1, 1].map((side) => <mesh castShadow key={`horn-${side}`} scale={[1, expression?.horns ?? 1, 1]} position={[side * 0.2, 0.25, 0]} rotation={[0.2, 0, side * -0.22]}><coneGeometry args={[0.055, 0.26, 7]} /><meshStandardMaterial color={glow} roughness={0.44} /></mesh>) : null}
-    {hasFins ? <group ref={fins}>{[-1, 1].map((side) => <mesh castShadow key={`fin-${side}`} name="fin" position={[side * 0.34, -0.04, -0.18]} rotation={[0, 0, side * -0.85]} scale={[0.22, 0.42, 0.12]}><coneGeometry args={[0.22, 1, 3]} /><meshStandardMaterial map={texture} color={secondary} roughness={0.48} /></mesh>)}</group> : null}
     {hasFrills ? <mesh name="frill" position={[0, 0.33, -0.05]} rotation={[0, Math.PI / 4, 0]} scale={[0.22, 0.22, 0.12]}><octahedronGeometry args={[1, 0]} /><meshStandardMaterial color={accent} roughness={0.42} /></mesh> : null}
     {hasVoltrayCrown ? <mesh name="voltray-crown" position={[0, 0.38, -0.08]} rotation={[0, Math.PI / 4, 0]} scale={[0.1, 0.18, 0.1]}><octahedronGeometry args={[1, 0]} /><meshStandardMaterial color={glow} emissive={glow} emissiveIntensity={0.18} /></mesh> : null}
     {hasCrest ? <mesh scale={[1, expression?.crest ?? 1, 1]} position={[0, 0.3, -0.03]}><octahedronGeometry args={[0.14, 0]} /><meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.12} /></mesh> : null}
-    {hasShell ? <mesh castShadow position={[0, -0.13, -0.32]} scale={[1.05, 0.82, 0.36]}><sphereGeometry args={[0.28, 12, 9]} /><meshStandardMaterial map={texture} color={secondary} roughness={0.8} /></mesh> : null}
   </>;
 }

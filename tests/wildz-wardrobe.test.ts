@@ -563,3 +563,67 @@ test("Trail Bean checkout binds one exact lot, survives cold restore and cannot 
   await assert.rejects(openBeanDelivery({...raw,artifactSha256:"0".repeat(64)},cart,alice.identityRef,aliceHandle,quote,artifacts));
   await assert.rejects(beanDocument(order,17,{...paid,totalCents:1}));
 });
+
+test('Check order reopens a blocked five-piece purchase without sending until a fresh confirmation',async()=>{
+  const {mountFrameComponent}=await import('./support/frame-component-harness');
+  const {primaryDesigns,studioOrder}=await import('../src/features/wardrobe/primary');
+  const {createWildsWalletConnectPhiPort:port}=await import('../src/features/play/wallet/wilds-wallet-connect-phi-port');
+  const {deriveWildzMarketConnectQuoteV128}=await import('../src/lib/receiz/wildz-market-quote-v128');
+  const {artifacts,encode}=await fixture();
+  const db=createMemoryWildzContinuityDatabase(),closet=wardrobeStore(db,artifacts);
+  const selection=selectedIds(randomLook(pieces,{},()=>.4)),ids=Object.values(selection);
+  const cents=reviewPrimary(alice,ids,new Set()).total;
+  const cart={character:alice,ids,photo:false,cents},keyId=alice.identityRef;
+  const review=(pulse:number)=>{
+    const wallet={ok:true,wallet:{userId:"alice",balancePhiMicro:String(100000+pulse),balanceUsd:"1000.00",quote:{usdPerPhiMicrocents:"1000000000000"}}};
+    const quote=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:'alice',ownerHandle:aliceHandle,priceUsdCents:String(cents),currentKai:pulse});
+    return {quote,staged:{status:'staged',rail:'settlement',attempt:'v3.attempt-'+pulse,amountPhiMicro:quote.amountPhiMicro,expiresAtKai:pulse+120},topupUsdCents:'0'};
+  };
+  const initial=review(1),old=studioOrder(cart,keyId,aliceHandle,initial.quote);
+  const pendingKey=()=>'wildz:studio:order:'+scope,readStudioOrder=()=>db.read("meta",pendingKey());
+  await db.transaction(['meta'],'readwrite',tx=>tx.put('meta',{cart,selection,...initial,purchaseId:old.purchaseId},pendingKey()));
+  let saved:unknown={schema:'wildz.wallet.connect-phi-recovery.v1',ownerHandle:aliceHandle,keyId,
+    entries:[{phase:'submitted',leg:old.leg,attempt:initial.staged.attempt}]};
+  let sends=0,locks=0,reads=0,consents=0,done=false;
+  const mount=()=>mountFrameComponent('src/features/wardrobe/StudioPurchase.tsx',['StudioPurchase'],{
+    Error,db,pendingKey,readStudioOrder,primaryDesigns,studioOrder,css:{},WildzPrice:'price',
+    authorizeWildsWalletReadWithIdentity:async()=>true,
+    createWildsWalletConnectPhiPort:(input:Parameters<typeof port>[0])=>port({...input,
+      store:{load:()=>saved,write:(_,record)=>{saved=record;},withLock:(_,work)=>work()},
+      authorization:{authorize:async()=>{consents++;return {artifact:'synthetic',challenge:{}};}},
+      fetcher:async path=>{
+        assert.equal(path,'/api/wilds/wallet/transfer/execute');
+        sends++;return Response.json({status:'unknown'},{status:202});
+      }}),
+    studioRequest:async(_owner:string,_key:string,_cart:unknown,action:string,body:{quote:typeof initial.quote})=>{
+      if(action==='lock'){locks++;return {locked:true};}
+      assert.equal(action,'deliver');
+      if(!sends)return {review:review(201+100*reads++)};
+      const order=studioOrder(cart,keyId,aliceHandle,body.quote);
+      const paid={state:'committed',recipient:tailor,buyer:aliceHandle,totalCents:cents,purchaseId:order.purchaseId,
+        transferId:'55555555-5555-4555-8555-555555555555',receiptDigest:'f'.repeat(64),amountPhiMicro:order.leg.amountPhiMicro} as const;
+      return {originals:await Promise.all(order.items.map(async item=>encode(await styleDocument(item,paid),item.id)))};
+    },retainPurchase:closet.retainPurchase,saveEquipped:closet.saveEquipped
+  });
+  let ui=mount();
+  const render=()=>{
+    const tree=ui.render({cart,owner:aliceHandle,scope,keyId,selection,busy:false,onBusy(){},onComplete(){done=true;},resuming:true});
+    ui.flushEffects();
+    return {button:tree.props.children[1].props.children.at(-1).props,note:tree.props.children[0].props.children};
+  };
+  for(let i=0;i<2;i++){
+    if(i){ui.unmount();ui=mount();}
+    const check=render();
+    assert.equal(check.button.children,'Check order');
+    await check.button.onClick();
+    assert.equal(render().button.children,'Confirm purchase',render().note);
+    assert.deepEqual([locks,sends,consents],[0,0,0]);
+  }
+  const confirm=render().button;
+  await Promise.all([confirm.onClick(),confirm.onClick()]);
+  assert.equal(done,true,render().note);
+  assert.deepEqual([locks,sends,consents],[1,1,1]);
+  assert.deepEqual(selectedIds(await closet.readEquipped(scope,aliceHandle)),selection);
+  assert.ok(!await readStudioOrder());
+  ui.unmount();
+});

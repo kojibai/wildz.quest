@@ -95,6 +95,17 @@ export async function ownerCardPublicationOptions(
   };
 }
 
+/** Captures and fusion children append to inventory. Read the newest first
+ * even on cold reopen, without sorting or copying the whole collection. */
+export function* publicCardPublicationBatches(assets: readonly PortableCardAsset[]) {
+  const newest = assets.at(-1);
+  if (!newest) return;
+  yield [newest];
+  for (let end = assets.length - 1; end > 0; end -= 32) {
+    yield assets.slice(Math.max(0, end - 32), end);
+  }
+}
+
 export function usePublicCardPublisher(
   assets: readonly PortableCardAsset[],
   enabled: boolean,
@@ -123,10 +134,11 @@ export function usePublicCardPublisher(
         // Start the first reads without waiting for a full Vault scan. A bad
         // claim or a stalled card must not strand the remainder of the queue.
         let nextRetryAt = Infinity;
-        for (let start = 0; start < assets.length && !cancelled; start += 32) {
-          if (start && start % 512 === 0) await yieldToBrowser();
-          const waiting = await publicCardPublicationQueueCooperatively(
-            assets.slice(start, start + 32), publishedPins.current, { proofObjects });
+        let batchIndex = 0;
+        for (const batch of publicCardPublicationBatches(assets)) {
+          if (cancelled) return;
+          if (++batchIndex % 16 === 0) await yieldToBrowser();
+          const waiting = await publicCardPublicationQueueCooperatively(batch, publishedPins.current, { proofObjects });
           for (const asset of waiting) {
             if (cancelled) return;
             const pin = `${asset.id}:${asset.proof.digest}`;

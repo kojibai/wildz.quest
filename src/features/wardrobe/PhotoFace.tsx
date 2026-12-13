@@ -71,7 +71,7 @@ export function PhotoFace({avatar,character,keyId,ownerHandle,scope,busy,onBusy,
   }
   return <><div className={css.house}>
     <button className={css.back} disabled={busy} onClick={back}><ArrowLeft size={18}/> Back to studio</button>
-    <strong>{owned?"Owned":member?.premium?"Included with Receiz Premium":<><WildzPrice cents={PHOTO_FACE_CENTS}/> once · Free with Receiz Premium</>}</strong>
+    <strong>{owned?"Owned":member?.premium?"Included with Receiz Premium":<><WildzPrice phiFirst cents={PHOTO_FACE_CENTS}/> once · Free with Receiz Premium</>}</strong>
     <small>Choose a front-facing photo. Your 3D face is shaped on this device. You can change it anytime.</small>
     <div className={css.photos}>
       <button disabled={busy||!avatar||src===avatar} aria-pressed={src===avatar} onClick={()=>{setFitted(undefined);setSrc(avatar!);}}>Wildz</button>

@@ -216,6 +216,11 @@ export function createWildsWalletConnectPhiPort(input: {
         if (entry) { if (!equal(entry.leg, leg)) throw Error("This saved payment attempt has different terms.");if(entry.phase==="rejected")return observeRejected(leg,entry.noWriteReceipt!); receipt = locator(entry); }
         else if(archive){const retained=await archive.read(archiveBinding,leg);assertBinding();if(retained)receipt=locator(retained);}
       }
+      // A submitted Studio locator goes straight to authenticated delivery.
+      // It remains pending until the original is verified by the sender lookup.
+      if (receipt && input.studioReview?.attemptId === leg.attemptId && leg.senderHandle === input.ownerHandle &&
+          leg.recipientHandle === "wildz.receiz.id" && object(input.studioReview.staged) &&
+          input.studioReview.staged.attempt === receipt.attempt) return { status:"pending", receipt };
       return receipt ? observe(leg, receipt) : { status: "none" };
     },
     async verifyPhiReceipt(value: WildsWalletConnectPhiLeg, outcome: Readonly<{ status: string; receipt?: unknown }>): Promise<void> {

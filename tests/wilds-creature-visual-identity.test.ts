@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { projectCardCreatureVisualIdentity } from "../src/features/play/creature-visual-identity.js";
 import { sealCollectedCard } from "../src/features/play/portable-card.js";
-import { projectActorWingRenderPlan } from "../src/features/play/WildsCreatureActor.js";
+import {createLivingChildTransaction} from "../src/features/play/living-lineage";
+import { projectActorBodyPlan, projectActorWingRenderPlan } from "../src/features/play/WildsCreatureActor.js";
 import { projectCardKaiAppearance, threeCreatureColor } from "../src/features/play/card-kai-appearance.js";
 import { deriveBirthGenome } from "../src/features/play/heartbound-genome.js";
 import { createWildsCreatureFace } from "../src/features/play/wilds-creature-face.js";
@@ -10,7 +11,7 @@ import { applyWildsInput, initialPlayState } from "../src/features/play/game-sta
 import { currentLivingGenome } from "../src/features/play/living-card-proof";
 import { isLivingCardAsset } from "../src/features/play/living-card-types";
 import { renderWildsCollectibleArt } from "../src/features/play/wilds-collectible-art";
-import { createWildsCreatureBody } from "../src/features/play/wilds-creature-coat";
+import { createPortraitArm, createPortraitTail, createWildsCreatureBody } from "../src/features/play/wilds-creature-coat";
 
 const pseudoWingCard = sealCollectedCard({
   formId: "titanseal-1",
@@ -147,4 +148,31 @@ test("discovery pigment changes the coat without adding geometry or changing its
     rear.dispose();
     front.dispose();
   }
+});
+
+test("a standing Umberglide hybrid keeps its portrait paws and bib without changing the inherited skeleton", () => {
+  const parent = (n:number) => sealCollectedCard({formId:"umberglide-1",ownerReceizId:"keeper",encounterId:"shell-"+n,capturedAt:"2026-07-13T15:00:00.000Z"});
+  const {child} = createLivingChildTransaction({parentA:parent(1),parentB:parent(2),inheritance:"parent_a",
+    createdAt:"2026-07-13T17:00:00.000Z",kaiPulse:"12345",fusionSparks:1,sparkId:"spark",recovery:{}});
+  const before = JSON.stringify(child);
+  for (const card of [child, JSON.parse(before)]) {
+    const {anatomy} = projectCardKaiAppearance(card);
+    const plan = projectActorBodyPlan(anatomy);
+    assert.equal(anatomy.locomotion, "serpentine");
+    assert.equal(anatomy.body, "serpentine");
+    assert.equal(plan.body,"round");
+    assert.equal(plan.standing?.build, "plush");
+    assert.deepEqual(plan.footRows,[1]);
+    assert.match(renderWildsCollectibleArt(card,{width:640,height:405}), /data-portrait-build="plush"/);
+    const torso = createWildsCreatureBody(plan.body,anatomy.coat,"#209754","#3752a8","#534ed3","shell",!!plan.standing);
+    assert.ok(Array.from(torso.getAttribute("color").array).some(c=>c>.8));
+    for(const mesh of [torso,createPortraitArm("#209754","#3752a8","#ee86aa"),createPortraitTail("#209754","#3752a8","#ee86aa")]) {
+      for(const attr of ["position","normal","color"])assert.ok(Array.from(mesh.getAttribute(attr).array).every(Number.isFinite));
+      mesh.dispose();
+    }
+    assert.equal(JSON.stringify(card),before);
+  }
+  const original = projectActorBodyPlan(projectCardKaiAppearance(parent(1)).anatomy);
+  assert.equal(original.body,"serpentine");
+  assert.deepEqual(original.footRows,[]);
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {deriveWildzMarketConnectQuoteV128} from '../src/lib/receiz/wildz-market-quote-v128';
-import {marketFundingShortfallV128,prepareWildzMarketFundingV128,wildzMarketFundingReferenceV128,validateWildzCardCheckoutUrlV128} from '../src/lib/receiz/wildz-market-funding-v128';
+import {walletFundingAllocation,marketFundingShortfallV128,prepareWildzMarketFundingV128,wildzMarketFundingReferenceV128,validateWildzCardCheckoutUrlV128} from '../src/lib/receiz/wildz-market-funding-v128';
 
 const owner={ownerReceizId:'buyer-uuid',profileHandle:'alice.receiz.id'};
 const wallet=(balance='0')=>({ok:true,wallet:{userId:owner.ownerReceizId,balancePhiMicro:balance,balanceUsd:(Number(balance)/400000).toFixed(2),quote:{usdPerPhiMicrocents:'250000000'}}});
@@ -102,5 +102,19 @@ test('the quoted card amount is the smallest deposit that funds the missing micr
    if(needed<=0n)assert.equal(topup,0n);
    else assert.ok(topup===50n||credit(topup-1n)<needed);
   }
+ }
+});
+
+test('a $10.95 look uses Reserve, then Settlement, then only the missing card funds',()=>{
+ for(const [reserve,settlement,first,second,missing,card] of [
+   [1200,800,1095,0,0,0], [350,745,350,745,0,0], [0,1100,0,1095,0,0],
+   [350,600,350,600,145,145], [100,975,100,975,20,50], [0,0,0,0,1095,1095]
+ ]){
+   const snapshot=wallet(String((reserve+settlement)*4000));
+   const source={...snapshot,wallet:{...snapshot.wallet,valueStates:{
+     settledBalanceUsdCents:String(reserve),ecosystemBalanceUsdCents:String(settlement)}}};
+   const price=deriveWildzMarketConnectQuoteV128(source,{ownerUserId:owner.ownerReceizId,ownerHandle:owner.profileHandle,priceUsdCents:'1095',currentKai:100});
+   assert.deepEqual(walletFundingAllocation(source,price),{reserve:String(first),settlement:String(second),shortfall:String(missing)});
+   assert.equal(marketFundingShortfallV128(source,price),BigInt(card));
  }
 });

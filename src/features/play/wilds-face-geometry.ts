@@ -78,7 +78,7 @@ export function radialPatch(radii: readonly number[], segments: number, point: (
 
 export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
   center: Point; width: number; height: number; depth: number; tilt: number;
-  skin: string; iris: string; seed: number; segments: number;
+  skin: string; iris: string; upperIris?: string; seed: number; segments: number;
   irisScale?: number; catchlights?: number; pupil?: HeartboundPupilShape; highlight?: HeartboundHighlightShape; lidFold?: number;
   /** Depth of the authored face at this point, in either face direction. */
   surface?: (x: number, y: number) => number;
@@ -104,12 +104,13 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
   const irisRadius = scale ? w * scale : Math.min(w * .48, h * .92);
   const irisHeight = scale ? h * scale : irisRadius;
   const irisTint = new THREE.Color(iris);
-  const rings = [0, .38, .45, .7, .9, 1];
+  const top = options.upperIris ? new THREE.Color(options.upperIris) : undefined;
+  const rings = top ? [0, .51, .58, .7, .9, 1] : [0, .38, .45, .7, .9, 1];
   const irisGeometry = radialPatch(rings, segments, (r, angle) => {
     const pupilShape = options.pupil;
     const shaped = pupilShape === "star" ? 1 + Math.cos(angle * 5) * .2 : pupilShape === "crescent" ? 1 + Math.cos(angle) * .28 : 1;
-    const shape = r <= .45 ? shaped : 1;
-    const sx = pupilShape === "slit" && r <= .45 ? .3 : pupilShape === "oval" && r <= .45 ? .7 : 1;
+    const shape = r <= rings[2]! ? shaped : 1;
+    const sx = pupilShape === "slit" && r <= rings[2]! ? .3 : pupilShape === "oval" && r <= rings[2]! ? .7 : 1;
     const x = Math.cos(angle) * irisRadius * r * shape * sx, y = Math.sin(angle) * irisHeight * r * shape;
     return toWorld(x, y, surface ? forward * .0045 + depth * (1 - (x/w)**2 - (y/h)**2) : depth + depth * .05 * (1 - r * r));
   }, depth);
@@ -118,6 +119,11 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
     // The pupil boundary follows the shaped ring even at a star's tips.
     const radius = scale ? rings[Math.floor(vertex / (segments + 1))]!
       : Math.hypot(x - cx, y - cy - (x - cx) * tilt) / irisRadius;
+    if (top) {
+      if (radius < .55) return pupil;
+      const upper = THREE.MathUtils.smoothstep((y - cy) / h, -.32, .36);
+      return irisTint.clone().lerp(top, upper).multiplyScalar(radius > .94 ? .2 : 1.13);
+    }
     if (radius < .42) return pupil;
     if (radius > .94) return irisTint.clone().multiplyScalar(.38);
     const angle = Math.atan2(y - cy, x - cx);
@@ -132,6 +138,7 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
   }, depth);
   builder.add(lid, (x, y) => {
     const r = Math.hypot((x - cx) / w, (y - cy - (x - cx) * tilt) / h);
+    if (top && r < 1.1) return pupil;
     return skinTint.clone().lerp(rimTint, Math.max(0, 1 - (r - 1) / .17) * .45);
   }, undefined, undefined, (x, y, z) => {
     const r = Math.hypot((x - cx) / w, (y - cy - (x - cx) * tilt) / h);

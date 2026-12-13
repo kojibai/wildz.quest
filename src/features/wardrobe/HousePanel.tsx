@@ -23,7 +23,7 @@ export function HousePanel({item, pending, issued, busy, notice, onBack, onPrevi
     <div className={css.swatch} style={{borderColor:item.color}}>
       <strong>{item.name} · {labels[item.category]}</strong>
       <span style={{color:grade.tone}}>{grade.name} {grade.score} · {grade.perk}</span>
-      <small><WildzPrice cents={grade.cents}/></small>
+      <small><WildzPrice phiFirst cents={grade.cents}/></small>
     </div>
     <p>Seal this edition for @wildz and keep the original on this device. No listing, payment or transfer.</p>
     {pending ? <p>Previous request unfinished. Retry this exact design to recover its original.</p> : <>

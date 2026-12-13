@@ -7,13 +7,13 @@ import {resolveWildsWalletReadAuthority} from "@/lib/receiz/wilds-wallet-route-a
 import {readWildzProofSessionCookie} from "@/lib/receiz/wildz-proof-session";
 import {readWildzReceizChatSession} from "@/lib/receiz/wildz-receiz-chat-session";
 import {createWildzReceizBearerClient} from "@/lib/receiz/wildz-receiz-bearer-session";
-import {marketFundingShortfallV128} from "@/lib/receiz/wildz-market-funding-v128";
+import {marketFundingShortfallV128,walletFundingAllocation} from "@/lib/receiz/wildz-market-funding-v128";
 import {deriveWildzMarketConnectQuoteV128} from "@/lib/receiz/wildz-market-quote-v128";
 import {exactStagedProjection} from "@/lib/receiz/wilds-wallet-route-handlers";
-import {assertStudioTransfer,readStudioSettlement,createWildsWalletConnectTransferRuntime} from "@/lib/receiz/wilds-wallet-connect-runtime";
+import {assertStudioTransfer,readStudioSettlement,renewStudioReview,createWildsWalletConnectTransferRuntime} from "@/lib/receiz/wilds-wallet-connect-runtime";
 import {issuePurchasedBeans,issuePurchasedDesign,holdStudioEditions} from "@/lib/receiz/wildz-studio-sale";
 import {pushRedis} from "@/lib/receiz/wilds-message-push";
-import {primaryDesigns,studioOrder} from "@/features/wardrobe/primary";
+import {primaryDesigns,studioDigest,studioOrder} from "@/features/wardrobe/primary";
 import {tailor} from "@/features/wardrobe/styles";
 
 export const runtime="nodejs";
@@ -57,13 +57,14 @@ export async function POST(request: NextRequest) {
       const quote=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:session.userId,ownerHandle:owner,
         priceUsdCents:String(terms.total),currentKai:receizKaiNow().pulse});
       const topupUsdCents=marketFundingShortfallV128(wallet,quote).toString();
-      if(topupUsdCents!=="0")return json({quote,topupUsdCents});
+      const allocation=walletFundingAllocation(wallet,quote);
+      if(topupUsdCents!=="0")return json({quote,topupUsdCents,allocation});
       // The authenticated balance can move between review and consent. Bind
       // both the displayed order and its Connect preview to this one read.
       // No reservation or transfer happens while the buyer reviews the look.
       message="Couldn’t prepare this wallet review. No payment was sent.";
       const order=studioOrder(cart,keyId,owner,quote);
-      const rail=createWildsWalletConnectTransferRuntime({session,createAdapter:token=>({
+      const rail=createWildsWalletConnectTransferRuntime({session,studioCheckout:true,createAdapter:token=>({
         ...createAdapter(token), walletSummary:async()=>wallet
       })});
       const staged=exactStagedProjection(await rail.preview(authority,{
@@ -72,21 +73,21 @@ export async function POST(request: NextRequest) {
       }));
       assertStudioTransfer(staged.attempt,{ownerReceizId:session.userId,keyId,profileHandle:owner,
         amountPhiMicro:order.leg.amountPhiMicro,operationNonce:order.operationNonce,cents:terms.total,currentKai:receizKaiNow().pulse});
-      return json({quote,topupUsdCents,staged});
+      return json({quote,topupUsdCents,staged,allocation});
     }
     if (!["lock","deliver","release"].includes(action) || typeof attempt!=="string")return json({error:"Unknown purchase."},400);
     message=action==="lock" ? "The wallet review changed. Review this look again before paying." :
-      "Waiting for the original wallet transfer. Check this order again without paying twice.";
+      "Couldn’t verify the saved wallet review. Reopen it with the original buyer account.";
     const order=studioOrder(cart,keyId,owner,quote);
     const now=receizKaiNow().pulse;
     if(action==="lock" && (now<quote.issuedAtKai || now>=quote.expiresAtKai)) throw Error("expired");
     const bound=assertStudioTransfer(attempt,{ownerReceizId:session.userId,keyId,profileHandle:owner,
       amountPhiMicro:order.leg.amountPhiMicro,operationNonce:order.operationNonce,cents:terms.total,
       currentKai:action==="lock"?now:undefined});
-    const hold=(phase:"lock"|"check"|"release")=>holdStudioEditions(pushRedis,order.editions,order.purchaseId,attempt,phase);
+    const hold=(phase:"lock"|"check"|"release")=>holdStudioEditions(pushRedis,order.editions,order.purchaseId,attempt,phase,bound.studioHold);
     if(action==="lock"){
       message="Couldn’t reserve the selected pieces. Check this order to retry the reservation.";
-      await hold("lock");
+      await hold(bound.studioHold?"check":"lock");
       return json({locked:true});
     }
 
@@ -100,7 +101,23 @@ export async function POST(request: NextRequest) {
       await hold("release");
       return json({released:true});
     }
-    const paid=await readStudioSettlement(createAdapter(authority.accessToken),bound);
+    const reader=createAdapter(authority.accessToken);
+    message="Receiz couldn’t verify this transfer. Check this order again. No new payment will be sent.";
+    let paid;
+    try {
+      paid=await readStudioSettlement(reader,bound);
+    } catch(error) {
+      if(!(error instanceof Error) || error.message!=="studio_transfer_unrecorded")throw error;
+      message="No transfer recorded yet. Check this order again to refresh your wallet review.";
+      // Keep the reservation intact. A late commit and an explicit reapproval
+      // can only reach the same unique Connect clientNonce.
+      const [wallet]=await Promise.all([reader.walletSummary(),hold("check")]);
+      const next=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:session.userId,ownerHandle:owner,
+        priceUsdCents:String(terms.total),currentKai:receizKaiNow().pulse});
+      const replacement=studioOrder(cart,keyId,owner,next);
+      const staged=exactStagedProjection(renewStudioReview(bound,studioDigest([order.purchaseId,attempt]),replacement.operationNonce,next));
+      return json({review:{quote:next,staged,topupUsdCents:marketFundingShortfallV128(wallet,next).toString()}});
+    }
     const settlement={state:"committed",buyer:owner,recipient:tailor,purchaseId:order.purchaseId,
       totalCents:terms.total,...paid} as const;
     message="Payment verified. Reopen this order to finish delivery without paying again.";

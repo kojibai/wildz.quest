@@ -203,7 +203,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
             const item = look[key], Symbol = icons[key];
             if (original[key]?.id === item?.id) return null;
             return <div key={key}><Symbol size={21} color={item?.color}/><div>{item?.name ?? "Original"}<small>{labels[key]} {item && " · " + craftsmanship(item).name+" "+craftsmanship(item).score+" · "+edition(item)}</small></div>
-              <strong>{item && items.includes(item) ? <WildzPrice cents={craftsmanship(item).cents} rate={reviewRate}/> : "Free"}</strong></div>;
+              <strong>{item && items.includes(item) ? <WildzPrice phiFirst cents={craftsmanship(item).cents} rate={reviewRate}/> : "Free"}</strong></div>;
           })}
         </div>
       </> : <>
@@ -233,7 +233,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
             <span className={css.sample}><Icon size={24}/></span>
             <span>{item?.name ?? "Original"}
               {finish && <small style={{color:finish.tone}}>{finish.name} · {finish.score}</small>}
-              <small>{finish && !closet ? <WildzPrice cents={finish.cents}/> : item ? edition(item) : "Free"}</small>
+              <small>{finish && !closet ? <WildzPrice phiFirst cents={finish.cents}/> : item ? edition(item) : "Free"}</small>
             </span>
             {item?.id === selected?.id && <Check className={css.tick} size={15}/>}
           </button>;})}
@@ -272,7 +272,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       : !house && !photo && <footer>
       {notice && <p role="status">{notice}</p>}
       {review && ownerHandle===tailor && <p role="status">Create editions from the house panel.</p>}
-      <div><span aria-live="polite"><small>{items.length ? items.length+" new" : "Total"}</small><strong><WildzPrice cents={total}/></strong></span>
+      <div><span aria-live="polite"><small>{items.length ? items.length+" new" : "Total"}</small><strong><WildzPrice phiFirst cents={total}/></strong></span>
       <button className={css.primary} disabled={!ready || !dirty || busy || reserved} onClick={() => total ? void reviewOrSave() : void apply()}>
         {busy ? "Working…" : review ? "Save look" : total ? "Review look" : dirty ? "Wear look" : "Current look"}{!review && <ChevronRight size={18}/>}
       </button></div>

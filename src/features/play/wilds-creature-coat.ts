@@ -39,12 +39,13 @@ export function discoveryPigment(coat?: Pick<CreatureCoat, "discovery" | "asymme
 
 type Torso = Mark & Pick<CreatureCoat, "discovery" | "build" | "shoulder" | "hip" | "chest" | "tail">;
 export function createWildsCreatureBody(body: CreatureVisualIdentity["anatomy"]["body"], coat: Torso | undefined,
-  primary: string, secondary: string, accent: string, surface?: string) {
+  primary: string, secondary: string, accent: string, surface?: string, standing = false) {
   const geometry = body === "armored" ? new THREE.DodecahedronGeometry(.4, 1)
     : body === "serpentine" ? new THREE.CapsuleGeometry(.25, .62, 7, 12)
     : new THREE.SphereGeometry(.4, 22, 16);
   const p = geometry.getAttribute("position");
   const down = new THREE.Color("#ffe4bd").lerp(new THREE.Color(secondary), .12);
+  if (standing) down.set("#ffefbf").multiplyScalar(1.48);
   const soft = surface === "fur" || surface === "feather";
   const colors = new Float32Array(p.count * 3);
   const base = new THREE.Color(primary), belly = new THREE.Color(secondary), pigment = new THREE.Color(accent);
@@ -63,9 +64,9 @@ export function createWildsCreatureBody(body: CreatureVisualIdentity["anatomy"][
     color.copy(base).lerp(belly, .36 * underside);
     // Carry the portrait's light bib into the existing vertex colors. Keep
     // the inherited markings above the down and the leg anchors unchanged.
-    if (soft) {
+    if (soft || standing) {
       const bibWidth = 1 - THREE.MathUtils.smoothstep(Math.abs(x) + .28 * Math.abs(y + .15), .32, .67);
-      color.lerp(down, .87 * bibWidth * THREE.MathUtils.smoothstep(z, .36, .83));
+      color.lerp(down, (standing ? .99 : .87) * bibWidth * THREE.MathUtils.smoothstep(z, .36, .83));
     }
     if (coat && motif) {
       const width = THREE.MathUtils.lerp((coat.hip - 1) * .32, (coat.shoulder - 1) * .36 + breadth, chest);
@@ -82,5 +83,52 @@ export function createWildsCreatureBody(body: CreatureVisualIdentity["anatomy"][
   }
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   if (coat) geometry.computeVertexNormals();
+  return geometry;
+}
+
+// The two forepaws share one mesh. Pigment and cuff rings are baked into the
+// vertices so stepping, breathing and turning need no extra material passes.
+export function createPortraitArm(primary: string, secondary: string, stripe?: string) {
+  const geometry = new THREE.SphereGeometry(1, 12, 16);
+  const p = geometry.getAttribute("position"), colors = new Float32Array(p.count * 3);
+  const base = new THREE.Color(primary), cuff = new THREE.Color(secondary);
+  const band = stripe && new THREE.Color(stripe);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const wrist = 1 - .16 * Math.exp(-((y + .39) ** 2) / .04);
+    p.setXYZ(i, .106 * x * wrist, y * .2 - .104, .105 * z * wrist + .065 * (1 - y));
+    const ink = band && Math.abs(y) < .05 ? band : y < -.25 ? cuff : base;
+    ink.toArray(colors, i * 3);
+  }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+export function createPortraitTail(secondary: string, accent: string, stripe?: string) {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0,0,0), new THREE.Vector3(.18,.06,-.18),
+    new THREE.Vector3(.44,.09,-.25), new THREE.Vector3(.54,-.035,-.24),
+    new THREE.Vector3(.42,-.18,-.19)
+  ]);
+  const geometry = new THREE.TubeGeometry(curve, 20, .095, 9, false);
+  const p = geometry.getAttribute("position"), colors = new Float32Array(p.count * 3);
+  const base = new THREE.Color(secondary), edge = new THREE.Color(accent);
+  const band = stripe && new THREE.Color(stripe), center = new THREE.Vector3();
+  for (let ring = 0; ring <= 20; ring++) {
+    const t = ring / 20;
+    curve.getPointAt(t, center);
+    const radius = 1 - THREE.MathUtils.smoothstep(t, .66, 1);
+    const ink = band && (ring === 8 || ring === 11) ? band : base.clone().lerp(edge, t * t);
+    for (let i = ring * 10; i < (ring + 1) * 10; i++) {
+      p.setXYZ(i, center.x + radius * (p.getX(i) - center.x), center.y + radius * (p.getY(i) - center.y),
+        center.z + radius * (p.getZ(i) - center.z));
+      ink.toArray(colors, i * 3);
+    }
+  }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
   return geometry;
 }

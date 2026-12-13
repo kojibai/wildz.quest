@@ -44,7 +44,7 @@ function PurchaseCard({purchase,ownerHandle,disabled,onApprove,onResume,onAccept
    const step=purchase.phase==='completed'?3:['received','awaiting-acceptance','paid'].includes(purchase.phase)?2:purchase.phase==='payment-pending'?1:0;
    return <li key={label} data-complete={index<step||undefined} aria-current={index===step?'step':undefined}><span>{index+1}</span>{label}</li>;
   })}</ol>
-  <dl className={styles.terms}><div><dt>Buyer</dt><dd>{handle(purchase.buyerHandle)}</dd></div><div><dt>Seller</dt><dd>{handle(purchase.sellerHandle)}</dd></div><div><dt>Exact payment</dt><dd aria-label={formatWildsPhiExact(purchase.amountPhiMicro)+" Phi · "+formatWildsUsdCents(purchase.priceUsdCents)}><WildzPrice cents={purchase.priceUsdCents} exact={purchase.amountPhiMicro}/></dd></div></dl>
+  <dl className={styles.terms}><div><dt>Buyer</dt><dd>{handle(purchase.buyerHandle)}</dd></div><div><dt>Seller</dt><dd>{handle(purchase.sellerHandle)}</dd></div><div><dt>Exact payment</dt><dd aria-label={formatWildsPhiExact(purchase.amountPhiMicro)+" Phi · "+formatWildsUsdCents(purchase.priceUsdCents)}><WildzPrice phiFirst cents={purchase.priceUsdCents} exact={purchase.amountPhiMicro}/></dd></div></dl>
   {purchase.phase==='review'||purchase.phase==='awaiting-approvals'?<p className={styles.note}>Both players approve these exact terms. Payment and delivery complete in separate steps.</p>:null}
   {buyer && purchase.phase==='review' && <p className={styles.note}>Pay from Wallet. If you need to add funds, review the quote again before paying.</p>}
   {buyer && purchase.phase==='payment-pending' && <p className={styles.note}>Check the original payment before starting another purchase.</p>}

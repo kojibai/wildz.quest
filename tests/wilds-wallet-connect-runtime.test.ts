@@ -11,7 +11,7 @@ const MESSAGE = "44444444-4444-4444-8444-444444444444";
 const TRANSFER = "55555555-5555-4555-8555-555555555555";
 const SECRET = "connect-runtime-synthetic-fixture-secret-32-bytes";
 
-async function fixture(options: { recipient?: string; amountPhiMicro?: string; amountUsdCents?: string } = {}) {
+async function fixture(options: { wrongKey?: boolean; recipient?: string; amountPhiMicro?: string; amountUsdCents?: string } = {}) {
   const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "fixture", username: "alice", displayName: "Fixture" }, passphrase: "fixture-only" });
   const artifact = serializeReceizIdentityArtifact(keyFile);
   const authority = { accessToken: "fixture-read", ownerReceizId: OWNER, actorId: "alice", profileHandle: "alice.receiz.id" };
@@ -23,8 +23,18 @@ async function fixture(options: { recipient?: string; amountPhiMicro?: string; a
   const calls: { path: string; body: any; method: string }[] = [];
   const committed = new Map<string, any>();
   const originals = new Map<string, any>();
+  const scope = receizOidcScopesForRails("wallet").join(" ");
+  const claims = { token_use:"access", client_id:WILDZ_RECEIZ_APPLICATION_ID, sub:OWNER, scope,
+    actor_type:"proof_authority_v123", actor_label:options.wrongKey ? "a".repeat(64) : keyFile.keyId };
+  const writerToken = "fixture."+Buffer.from(JSON.stringify(claims)).toString("base64url")+".signature";
   const fetchImpl: typeof fetch = async (url, init) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/oidc/introspect") {
+      const form = new URLSearchParams(String(init?.body));
+      assert.equal(form.get("token"), writerToken);
+      assert.equal(form.get("client_id"), WILDZ_RECEIZ_APPLICATION_ID);
+      return Response.json({active:true, token_type:"access_token", client_id:WILDZ_RECEIZ_APPLICATION_ID, sub:OWNER, scope});
+    }
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ path, body, method: init?.method ?? "GET" });
     if (path === "/api/chat/conversations") {
@@ -40,7 +50,7 @@ async function fixture(options: { recipient?: string; amountPhiMicro?: string; a
     if (path === "/api/sdk/v1/identity/proof-authority/exchange") {
       const challenge = body.challenge;
       const basis = { schema: "receiz.identity.proof-authority.v123", applicationId: WILDZ_RECEIZ_APPLICATION_ID, keyId: keyFile.keyId, artifactDigest: body.artifact.digest, grantedScopes: [...body.scopes].sort(), issuedAtKai: challenge.issuedAtKai, expiresAtKai: challenge.expiresAtKai, nonce: challenge.nonce, revocationHead: "a".repeat(64), tokenType: "Bearer", expiresIn: 300, refreshable: false, authority: { grantIsIdentityAuthority: false, strongerTruth: "receiz-identity-artifact" } };
-      return Response.json({ ...basis, authorityDigest: await digestReceizCanonicalV122(basis), accessToken: "fixture-write" });
+      return Response.json({ ...basis, authorityDigest: await digestReceizCanonicalV122(basis), accessToken: writerToken });
     }
     if (path === "/api/connect/transfers") {
       if ((init?.method ?? "GET") === "GET") {
@@ -50,7 +60,7 @@ async function fixture(options: { recipient?: string; amountPhiMicro?: string; a
         return Response.json(originals.get(nonce) ?? { ok: true, found: false });
       }
       if(insufficient)return Response.json({ok:false,error:"wallet_insufficient_funds"},{status:409});
-      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer fixture-write");
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer "+writerToken);
       const previous = committed.get(body.clientNonce);
       if (!previous) {
         debitCount += 1;
@@ -73,7 +83,7 @@ async function fixture(options: { recipient?: string; amountPhiMicro?: string; a
   const clientFor = (accessToken: string) => createReceizClient({ baseUrl: session.origin, accessToken, fetchImpl });
   const createAdapter = (accessToken: string) => {
     const client = clientFor(accessToken);
-    return { client, walletSummary: () => client.connect.wallet(), connectTransfer: (body: any, idempotencyKey?: string) => client.connect.transfer(body, { idempotencyKey }), connectTransferByClientNonce: (nonce: string) => client.request(`/api/connect/transfers?clientNonce=${encodeURIComponent(nonce)}`, { method: "GET" }), exchangeProofAuthorityV123: (body: any) => client.identity.exchangeProofAuthority(body), introspectAccessToken: async () => ({ active: true, sub: OWNER, scope: "receiz:wallet.read receiz:wallet.transfer", actor_label: keyFile.keyId }) };
+    return { client, walletSummary: () => client.connect.wallet(), connectTransfer: (body: any, idempotencyKey?: string) => client.connect.transfer(body, { idempotencyKey }), connectTransferByClientNonce: (nonce: string) => client.request(`/api/connect/transfers?clientNonce=${encodeURIComponent(nonce)}`, { method: "GET" }), exchangeProofAuthorityV123: (body: any) => client.identity.exchangeProofAuthority(body) };
   };
   const connectRuntimeModule = await import(modulePath);
   const create = (admittedSession: unknown = session) => connectRuntimeModule.createWildsWalletConnectTransferRuntime({ session: admittedSession, createAdapter, fetchImpl, secret: SECRET, applicationId: WILDZ_RECEIZ_APPLICATION_ID, currentKai: () => now });
@@ -273,6 +283,50 @@ test("Studio recovers only the buyer’s exact settled Connect payment to @wildz
     const other=await peer.create().preview(peer.authority,peer.command);
     assert.throws(()=>assertStudioTransfer(other.attempt,{...terms,keyId:peer.session.keyId}));
   } finally {
+    for(const [key,value] of Object.entries(prior)) if(value===undefined)delete process.env[key];else process.env[key]=value;
+  }
+});
+
+test("a wallet transfer cannot use an active grant bound to a different identity key",async()=>{
+  const f=await fixture({wrongKey:true});
+  const staged=await f.create().preview(f.authority,f.command);
+  await assert.rejects(f.create().execute(f.authority,{attempt:staged.attempt,consent:await f.consent(staged.attempt)}),/source grant/);
+  assert.equal(f.calls.some(call=>call.path==="/api/connect/transfers"),false);
+});
+
+test("Studio can review a previously blocked order, without replacing the sender nonce or issuing a second debit",async()=>{
+  const prior={RECEIZ_CLIENT_ID:process.env.RECEIZ_CLIENT_ID,RECEIZ_OAUTH_STATE_SECRET:process.env.RECEIZ_OAUTH_STATE_SECRET};
+  try {
+    process.env.RECEIZ_CLIENT_ID=WILDZ_RECEIZ_APPLICATION_ID;
+    process.env.RECEIZ_OAUTH_STATE_SECRET=SECRET;
+    const {assertStudioTransfer,readStudioSettlement,renewStudioReview}=await import(modulePath);
+    const f=await fixture({recipient:"wildz",amountPhiMicro:"1095"});
+    const original=await f.create().preview(f.authority,{...f.command,recipientUsername:"wildz"});
+    const terms={ownerReceizId:OWNER,keyId:f.session.keyId,profileHandle:f.session.profileHandle,
+      amountPhiMicro:"1095",operationNonce:f.command.operationNonce,cents:1095};
+    const attempt=assertStudioTransfer(original.attempt,terms);
+    f.setKai(original.expiresAtKai);
+    const rail=f.createAdapter("fixture-read");
+    await assert.rejects(readStudioSettlement(rail,attempt),/studio_transfer_unrecorded/);
+    for(const result of [{ok:false,found:false},{ok:true,found:false,submission:{}},{ok:true,found:true}]){
+      await assert.rejects(readStudioSettlement({connectTransferByClientNonce:async()=>result},attempt),/studio_payment_not_found/);
+    }
+    const next={issuedAtKai:original.expiresAtKai,expiresAtKai:original.expiresAtKai+120,
+      amountPhiMicro:"1095",priceUsdCents:"1095",usdPerPhiMicrocents:"1000000000000"};
+    const hold="f".repeat(64),operationNonce="b".repeat(64);
+    const renewed=renewStudioReview(attempt,hold,operationNonce,next);
+    const refreshed=assertStudioTransfer(renewed.attempt,{...terms,operationNonce,currentKai:next.issuedAtKai});
+    assert.equal(refreshed.clientNonce,attempt.clientNonce);
+    assert.equal(refreshed.studioHold,hold);
+    assert.equal(f.debitCount(),0);
+    assert.throws(()=>renewStudioReview(attempt,hold,operationNonce,{...next,priceUsdCents:"1"}));
+    await assert.rejects(f.create().execute(f.authority,{attempt:renewed.attempt,consent:await f.consent(original.attempt)}));
+    assert.equal(f.debitCount(),0);
+    f.hideChat();
+    for(let i=0;i<2;i++)await f.create().execute(f.authority,{attempt:renewed.attempt,consent:await f.consent(renewed.attempt)});
+    assert.equal(f.debitCount(),1);
+    assert.deepEqual(await readStudioSettlement(rail,refreshed),await readStudioSettlement(rail,attempt));
+  }finally{
     for(const [key,value] of Object.entries(prior)) if(value===undefined)delete process.env[key];else process.env[key]=value;
   }
 });

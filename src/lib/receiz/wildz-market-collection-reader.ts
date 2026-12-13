@@ -1,0 +1,31 @@
+import {verifiedWildzProfileOwnershipRecords} from './wildz-published-ownership-record';
+import type {ReceizClient} from '@receiz/sdk';
+import {WILDZ_MARKET_COLLECTION_NAMESPACE,projectWildzMarketCollection,wildzMarketClaimProfileHandles,wildzMarketCollectionUrl} from './wildz-market-collection';
+import {WILDZ_OWNERSHIP_SYNC_NAMESPACE, ownershipSyncProjection} from './wildz-ownership-reconcile';
+import {parsePublicWildzProfileRecord} from './wildz-profile-record';
+import {canonicalWildzProfilePath} from '../../features/profile/public-profile';
+import {WILDZ_PRODUCT} from '../wildz/product';
+
+
+/** Shared anonymous Market projection. A single-card read only follows legacy
+ * profile links for the requested ID. No collection row authorizes custody. */
+export async function readWildzMarketCollection(sdk: Pick<ReceizClient, "appState">, assetId?: string) {
+  const [directory,ownership]=await Promise.all([sdk.appState.byNamespace(WILDZ_MARKET_COLLECTION_NAMESPACE),sdk.appState.byNamespace(WILDZ_OWNERSHIP_SYNC_NAMESPACE)]);
+  if(!directory.ok||!ownership.ok||directory.records.length>5000||ownership.records.length>100000)throw Error('wildz_market_collection_read_failed');
+  const profiles=directory.records.flatMap(row=>{
+   const record=parsePublicWildzProfileRecord(row);
+   return record&&row.sourceUrl===wildzMarketCollectionUrl(record.handle)&&row.externalCreatorId===record.handle.replace(/^@/,'')+'.receiz.id'?[record]:[];
+  });
+  // Existing claims provide discoverable owner handles while older profiles
+  // have not yet published their new directory entry. Re-read their current gallery.
+  const missing=wildzMarketClaimProfileHandles(assetId ? ownership.records.filter(row => ownershipSyncProjection(row)?.assetId === assetId) : ownership.records).filter(handle=>!profiles.some(profile=>profile.handle===`@${handle.replace(/\.receiz\.id$/,'')}`));
+  for(let offset=0;offset<Math.min(missing.length,1000);offset+=8){
+   const rows=await Promise.allSettled(missing.slice(offset,offset+8).map(handle=>sdk.appState.byUrl(`${WILDZ_PRODUCT.origin}${canonicalWildzProfilePath(handle.replace(/\.receiz\.id$/,''))}`)));
+   for(const row of rows)if(row.status==='fulfilled'){const profile=parsePublicWildzProfileRecord(row.value);if(profile)profiles.push(profile);}
+  }
+  const publishedClaims=profiles.flatMap(profile=>[...(profile.ownershipClaims??[]),...(profile.ownershipHistory??[])]);
+  if(publishedClaims.length>100000)throw Error('wildz_market_collection_read_failed');
+  const ownershipRecords=[...ownership.records,...await verifiedWildzProfileOwnershipRecords(profiles)];
+  const cards=projectWildzMarketCollection(profiles,ownershipRecords);
+  return {cards, ownershipRecords, profiles};
+}

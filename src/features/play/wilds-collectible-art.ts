@@ -1,5 +1,5 @@
 import {creatureJourney} from "./creature-journey";
-import { projectCreatureExpression, type CreatureExpression } from "./wilds-creature-expression";
+import { projectCreatureExpression, standingPortraitBody, type CreatureExpression } from "./wilds-creature-expression";
 import { discoveryMark, portraitTraits } from "./wilds-portrait-traits";
 import { wildsFaceUnit as unit } from "./wilds-face-motion";
 import { inheritedCreatureColor } from "./wilds-inherited-color";
@@ -93,7 +93,7 @@ function scenery(habitat:ReturnType<typeof projectWildsCardArtHabitat>,genome:Li
 // Heartbound. Only replace the illustrated contours inside the standing pose.
 function standingPortrait(body:string, genome:LivingCardGenome, id:string, traits:CreatureExpression) {
  const p=genome.presentation;
- if(!p || p.body.build==='floating' || p.body.build==='serpentine') return body;
+ if(!p || !standingPortraitBody(genome)) return body;
  const fur=genome.surface.kind==='fur', bird=p.archetype==='bird';
  const plush=p.body.build==='plush', broad=p.body.build==='guardian';
  const frame=genome.identity!.body;

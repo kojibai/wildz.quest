@@ -48,13 +48,29 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
       const site = forehead ? blaze : cheeks ? cheek : eyes ? socket : 0;
       if (site > 0) color.lerp(marking, site * ink(x/.26, y/.23));
     }
-    if (face.blush) color.lerp(blush, cheek * face.blush * .55);
+    if (face.blush) color.lerp(blush, cheek * face.blush * (face.hybrid ? 1.15 : .55));
+    if (face.hybrid && coat.forehead && coat.topology === "mask" && z > 0) {
+      const arch = Math.abs(y - .151 - .036 * (x / .145) ** 2);
+      color.lerp(marking, .96 * (1 - THREE.MathUtils.smoothstep(arch, .012, .048))
+        * (1 - THREE.MathUtils.smoothstep(Math.abs(x), .10, .16)));
+    }
     return color.lerp(marking, mask * (.16 + .59 * motif(x/.26, y/.23)))
       .multiplyScalar(1 - socket * .22 - .19 * THREE.MathUtils.smoothstep(-y, .06, .21));
   });
-  // Keep each complete socket inside the actual triangle silhouette. A proportional fit
-  // retains trait differences and also bounds malformed legacy eye-height values.
-  const eyeWidth=(face.irisScale ? .071 : .06)*f.eyeSize,eyeHeight=eyeWidth*(face.eye==="almond"?.59:face.eye==="crescent"?.5:.78)*THREE.MathUtils.clamp(Number.isFinite(f.eyeHeight)?f.eyeHeight:1,.7,1.2);
+  if (face.hybrid && coat?.forehead && coat.topology === "mask") {
+    // Fit the crescent to the actual skull and merge it with the face batch.
+    for (const [y, width, shade] of [[.153, .108, accent], [.18, .052, iris]] as const) {
+      const curve = new THREE.CatmullRomCurve3(Array.from({length: 13}, (_, i) => {
+        const t = i / 6 - 1, x = width * t, v = y + .016 * t * t;
+        return new THREE.Vector3(x, v, surface(x, v) + .003);
+      }));
+      if (curve.points.every(point => Number.isFinite(point.z))) {
+        add(new THREE.TubeGeometry(curve, 12, .009, 5, false), shade, undefined, undefined, undefined, false, true);
+      }
+    }
+  }
+  // Bound each socket by the actual skull, including malformed legacy heights.
+  const eyeWidth=(face.irisScale ? .071 : .06)*f.eyeSize,eyeHeight=eyeWidth*(face.hybrid && face.eye==="round" ? .99 : face.eye==="almond"?.59:face.eye==="crescent"?.5:.78)*THREE.MathUtils.clamp(Number.isFinite(f.eyeHeight)?f.eyeHeight:1,.7,1.2);
   for(const side of [-1,1]) {
     const y=.045+(side*(seed-.5)*.009),tilt=side*f.eyeTilt*Math.PI/180;
     let fit=1;
@@ -69,7 +85,7 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
       fit*=.94;
     }
     const x=side*.125*f.eyeSpacing*fit,w=eyeWidth*fit,h=eyeHeight*fit;
-    addWildsFaceEye(builder,{center:[x,y,0],width:w,height:h,depth:.009,tilt,skin:primary,iris,seed:seed+side*.11,segments:16,irisScale:face.irisScale,catchlights:face.catchlights,pupil:f.pupil,highlight:f.highlight,surface});
+    addWildsFaceEye(builder,{center:[x,y,0],width:w,height:h,depth:.009,tilt,skin:primary,iris,upperIris:face.hybrid ? accent : undefined,seed:seed+side*.11,segments:face.hybrid ? 24 : 16,irisScale:face.irisScale,catchlights:face.catchlights,pupil:f.pupil,highlight:f.highlight,surface});
     const browY=y+h*1.5,browTilt=f.brow==="heroic"?-.013:f.brow==="curious"?.016:f.brow==="mischievous"?side*.013:0;
     const brow=new THREE.CatmullRomCurve3([[-w*.8,-browTilt],[0,.012],[w*.8,browTilt]].map(([dx,dy])=>new THREE.Vector3(x+dx,browY+dy,surface(x+dx,browY+dy)+.002)));
     add(new THREE.TubeGeometry(brow,5,.004,3,false),tint.clone().multiplyScalar(.58).getStyle());
@@ -81,25 +97,29 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
     const beakSurface=createWildsFaceSurface(beak);
     mouthSurface=(x,y)=>Math.max(surface(x,y),beakSurface(x,y)||-Infinity);
   } else {
-    add(new THREE.SphereGeometry(1,8,6),(x,y)=>tint.clone().multiplyScalar(.3+Math.max(0,y+.055)*2),[0,-.055,surface(0,-.055)+.008],[.035*f.muzzle,.027,.025]);
+    add(new THREE.SphereGeometry(1,8,6),(x,y)=>(face.hybrid ? marking : tint).clone().multiplyScalar((face.hybrid ? .84 : .3)+Math.max(0,y+.055)*2),[0,-.055,surface(0,-.055)+.008],[.035*f.muzzle,.027,.025]);
   }
-  const beaked=face.mouth==="beak",smiling=face.mouth==="smile";
+  const beaked=face.mouth==="beak",smiling=face.portraitSmile || face.mouth==="smile";
   const mouthWidth=(beaked?.047:face.mouth==="muzzle"?.078:.066)*f.muzzle;
-  const mouthY=beaked?-.055:-.121, mouthHeight=beaked?.015:.024;
+  const mouthY=beaked?-.055:-.121, mouthHeight=beaked?.015:face.portraitSmile?.014:.024;
   // A dark opening with a skin lip that intersects the skull around its entire root.
   // The beak split follows the existing cone's front envelope instead of the cheek.
+  const smileAt = (x: number) => {
+    const t = Math.abs(x / mouthWidth);
+    return mouthY + (face.portraitSmile ? .06 * (t - .48) ** 2 : smiling ? .021 * t * t : 0);
+  };
   const mouth=radialPatch([0,.55,.78,1,1.18],32,(r,angle)=>{
-    const x=Math.cos(angle)*mouthWidth*r,y=mouthY+Math.sin(angle)*mouthHeight*r+(smiling?.021*(x/mouthWidth)**2:0);
+    const x=Math.cos(angle)*mouthWidth*r,y=smileAt(x)+Math.sin(angle)*mouthHeight*r;
     return [x,y,mouthSurface(x,y)+(r<=.78?(beaked?.01:.006):r<=1?.008:-.003)];
   });
   const mouthTint=new THREE.Color(Math.max(tint.r,tint.g,tint.b)<.15?"#955d73":"#24131d");
-  const lipTint=tint.clone().lerp(new THREE.Color("#b38e99"), Math.max(tint.r,tint.g,tint.b)<.15?.6:.24);
+  const lipTint=face.portraitSmile ? new THREE.Color("#fff4c9") : tint.clone().lerp(new THREE.Color("#b38e99"), Math.max(tint.r,tint.g,tint.b)<.15?.6:.24);
   add(mouth,(x,y)=>{
-    const centerY=mouthY+(smiling?.021*(x/mouthWidth)**2:0);
+    const centerY=smileAt(x);
     const r=Math.hypot(x/mouthWidth,(y-centerY)/mouthHeight);
-    return r<.65?mouthTint:lipTint;
+    return face.portraitSmile ? (r < .45 ? mouthTint : lipTint) : r < .65 ? mouthTint : lipTint;
   },undefined,undefined,undefined,false,true,(x,y)=>{
-    const center = mouthY + (smiling ? .021*(x/mouthWidth)**2 : 0);
+    const center = smileAt(x);
     return (y-center)*(beaked ? 1.12 : 1.38) - .008;
   });
   if(face.mouth==="fang") for(const side of [-1,1]) {

@@ -26,7 +26,7 @@ export async function issuePurchasedDesign(item:Piece|null,keyId:string,settleme
 // Serialize competing payment attempts, never payment evidence or custody. Every
 // fulfillment still reopens the authenticated attempt and checks native settlement.
 export async function holdStudioEditions(redis:(command:(string|number)[])=>Promise<unknown>,
-  editions:string[],purchaseId:string,attempt:string,action:"lock"|"check"|"release") {
+  editions:string[],purchaseId:string,attempt:string,action:"lock"|"check"|"release", originalHold?:string) {
   const keys=editions.map(id=>"wildz:{studio}:edition:"+id);
   const result=await redis(["EVAL",`
     for i,k in ipairs(KEYS) do
@@ -38,7 +38,7 @@ export async function holdStudioEditions(redis:(command:(string|number)[])=>Prom
       if ARGV[2]=='lock' then redis.call('SET',k,ARGV[1]) end
       if ARGV[2]=='release' then redis.call('DEL',k) end
     end
-    return 1`,keys.length,...keys,studioDigest([purchaseId,attempt]),action]);
+    return 1`,keys.length,...keys,originalHold??studioDigest([purchaseId,attempt]),action]);
   if(result!==1)throw Error("edition_locked");
 }
 

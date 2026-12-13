@@ -1,4 +1,5 @@
 import "server-only";
+import { assertWildsSourceBearerAuthorityV128 } from "./wilds-source-bearer-authority-v128";
 import {marketConnectRate,marketPhiMicroForCents} from "./wildz-market-quote-v128";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { RECEIZ_SDK_VERSION, createReceizProofAuthorityChallenge, readReceizIdentityArtifact, receizKaiNow, receizOidcScopesForRails, type ReceizProofAuthorityChallengeV123 } from "@receiz/sdk";
@@ -10,12 +11,12 @@ import { wildsWalletTransferConsentStatementDigest } from "./wilds-wallet-transf
 import { createWildzReceizChatClient, type WildzReceizChatSession } from "./wildz-receiz-chat-session";
 import { receizOAuthSecret } from "./oauth-state";
 
-type Rail = Pick<ReceizCommerceAdapter, "walletSummary" | "connectTransfer" | "connectTransferByClientNonce" | "exchangeProofAuthorityV123" | "introspectAccessToken">;
+type Rail = Pick<ReceizCommerceAdapter, "walletSummary" | "connectTransfer" | "connectTransferByClientNonce" | "exchangeProofAuthorityV123">;
 const PURPOSE = "wildz.wallet.connect-attempt.v1";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HASH = /^[a-f0-9]{64}$/;
 const MICRO = /^[1-9][0-9]{0,29}$/;
-type Attempt = Readonly<{ schema: "wildz.wallet.connect-attempt.v1"; applicationId: string; ownerReceizId: string; actorId: string; profileHandle: string; keyId: string; recipientUsername: string; recipientUserId: string; conversationId: string; amountPhiMicro: string; quotedUsdCents: string; studioRate?: string; clientNonce: string; operationNonce: string; note: string; issuedAtKai: number; reviewExpiresAtKai: number }>;
+type Attempt = Readonly<{ schema: "wildz.wallet.connect-attempt.v1"; applicationId: string; ownerReceizId: string; actorId: string; profileHandle: string; keyId: string; recipientUsername: string; recipientUserId: string; conversationId: string; amountPhiMicro: string; quotedUsdCents: string; studioRate?: string; studioCheckout?: true; studioHold?: string; clientNonce: string; operationNonce: string; note: string; issuedAtKai: number; reviewExpiresAtKai: number }>;
 function record(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
 function key(secret: string) { return createHash("sha256").update(PURPOSE).update("\0").update(secret).digest(); }
 function seal(attempt: unknown, secret: string, version = "v3") {
@@ -73,6 +74,10 @@ const matchesOriginal = (value: unknown, attempt: Attempt) => {
 /** Only the original sender-side Connect record can trigger issuance. */
 export async function readStudioSettlement(rail:Pick<Rail,"connectTransferByClientNonce">,attempt:Attempt) {
   const response=record(await rail.connectTransferByClientNonce(attempt.clientNonce));
+  // Only an explicit empty sender lookup permits reviewing the SAME nonce.
+  // Unavailable reads and mismatched originals never unlock another payment.
+  if(response.ok===true && response.found===false && Object.keys(response).length===2)
+    throw Error("studio_transfer_unrecorded");
   if(!matchesOriginal(response,attempt))throw Error("studio_payment_not_found");
   const transfer=record(response.transfer),receipt=record(record(record(response.source).message).receiz_receipt);
   if(!attempt.studioRate || marketPhiMicroForCents(String(transfer.amountUsdCents),attempt.studioRate)!==attempt.amountPhiMicro)
@@ -96,10 +101,25 @@ export function assertStudioTransfer(value:string, expected:{
   return attempt;
 }
 
+/** Refresh only the quote and approval window. Keep the original Connect
+ * nonce, parties, conversation, note and edition lock across rate changes. */
+export function renewStudioReview(original: Attempt, hold: string, operationNonce: string,
+  quote: {issuedAtKai:number;expiresAtKai:number;amountPhiMicro:string;usdPerPhiMicrocents:string;priceUsdCents:string}) {
+  if(!original.studioRate || original.recipientUsername!=="wildz" || !HASH.test(hold) ||
+    marketPhiMicroForCents(quote.priceUsdCents,original.studioRate)!==original.amountPhiMicro ||
+    marketPhiMicroForCents(quote.priceUsdCents,quote.usdPerPhiMicrocents)!==quote.amountPhiMicro ||
+    original.operationNonce===operationNonce) throw Error("studio_payment_changed");
+  const renewed:Attempt={...original,studioCheckout:true,studioHold:original.studioHold??hold,operationNonce,
+    issuedAtKai:quote.issuedAtKai,reviewExpiresAtKai:quote.expiresAtKai,studioRate:quote.usdPerPhiMicrocents,
+    quotedUsdCents:quote.priceUsdCents,amountPhiMicro:quote.amountPhiMicro};
+  return {status:"staged",rail:"settlement",amountPhiMicro:renewed.amountPhiMicro,quotedUsdCents:renewed.quotedUsdCents,
+    attempt:seal(renewed,receizOAuthSecret()),expiresAtKai:renewed.reviewExpiresAtKai};
+}
+
 function phiAmount(micro: string) { const amount = BigInt(micro); return `${amount / 1_000_000n}.${(amount % 1_000_000n).toString().padStart(6, "0")}`; }
 
 /** Compose the released connected-wallet transaction, preserving its actual wallet and chat sources. */
-export function createWildsWalletConnectTransferRuntime(input: { session: WildzReceizChatSession | null; createAdapter(accessToken: string): Rail; fetchImpl?: typeof fetch; secret?: string; applicationId?: string; currentKai?: () => number }): WildsWalletTransferRouteRuntime {
+export function createWildsWalletConnectTransferRuntime(input: { session: WildzReceizChatSession | null; studioCheckout?: true; createAdapter(accessToken: string): Rail; fetchImpl?: typeof fetch; secret?: string; applicationId?: string; currentKai?: () => number }): WildsWalletTransferRouteRuntime {
   const secret = input.secret ?? receizOAuthSecret(); const currentKai = input.currentKai ?? (() => receizKaiNow().pulse);
   const applicationId = input.applicationId ?? process.env.RECEIZ_CLIENT_ID?.trim() ?? "";
   const sessionFor = (authority: WildsWalletReadAuthority) => {
@@ -207,7 +227,7 @@ export function createWildsWalletConnectTransferRuntime(input: { session: WildzR
       // The general wallet display quote and its existing approval remain intact.
       const studioRate = username==="wildz" && typeof wallet.balanceUsd==="string"
         ? marketConnectRate(wallet).rate.toString() : undefined;
-      const attempt: Attempt = { schema: PURPOSE, studioRate, applicationId, ownerReceizId: authority.ownerReceizId, actorId: authority.actorId, profileHandle: authority.profileHandle, keyId: session.keyId, recipientUsername: username, ...recipient, amountPhiMicro: command.amountPhiMicro, quotedUsdCents: ((BigInt(command.amountPhiMicro) * BigInt(quote.usdPerPhiMicrocents) + 500_000_000_000n) / 1_000_000_000_000n).toString(), clientNonce: `wildz-wallet-connect:${digest}`, operationNonce: command.operationNonce, note: `Wildz payment reference ${digest}`, issuedAtKai: now, reviewExpiresAtKai: now + 120 };
+      const attempt: Attempt = { schema: PURPOSE, studioRate, studioCheckout: username==="wildz" ? input.studioCheckout : undefined, applicationId, ownerReceizId: authority.ownerReceizId, actorId: authority.actorId, profileHandle: authority.profileHandle, keyId: session.keyId, recipientUsername: username, ...recipient, amountPhiMicro: command.amountPhiMicro, quotedUsdCents: ((BigInt(command.amountPhiMicro) * BigInt(quote.usdPerPhiMicrocents) + 500_000_000_000n) / 1_000_000_000_000n).toString(), clientNonce: `wildz-wallet-connect:${digest}`, operationNonce: command.operationNonce, note: `Wildz payment reference ${digest}`, issuedAtKai: now, reviewExpiresAtKai: now + 120 };
       return { status: "staged", rail: "settlement", amountPhiMicro: attempt.amountPhiMicro, quotedUsdCents: attempt.quotedUsdCents, attempt: seal(attempt, secret), expiresAtKai: attempt.reviewExpiresAtKai };
     },
     async consentChallenge(authority, input) {
@@ -226,9 +246,14 @@ export function createWildsWalletConnectTransferRuntime(input: { session: WildzR
       const identity = await readReceizIdentityArtifact(consent.artifact);
       if (identity.crypto.privateKeyPkcs8B64u) throw new Error("wilds_wallet_transfer_consent_binding_invalid");
       const granted = await input.createAdapter(authority.accessToken).exchangeProofAuthorityV123({ artifact: consent.artifact, challenge: consent.challenge, applicationId: attempt.applicationId, scopes: receizOidcScopesForRails("wallet") });
-      const writer = input.createAdapter(granted.accessToken); const introspection = record(await writer.introspectAccessToken());
-      const scopes = typeof introspection.scope === "string" ? introspection.scope.split(/\s+/) : [];
-      if (granted.keyId !== session.keyId || introspection.active !== true || introspection.sub !== authority.ownerReceizId || introspection.actor_label !== session.keyId || !scopes.includes("receiz:wallet.transfer")) throw new Error("wilds_wallet_transfer_consent_binding_invalid");
+      if (granted.keyId !== session.keyId) throw new Error("wilds_wallet_transfer_consent_binding_invalid");
+      // Introspection verifies this token, but only the token carries its actor key.
+      await assertWildsSourceBearerAuthorityV128({
+        bearer: granted.accessToken, applicationId: attempt.applicationId, baseUrl: session.origin,
+        ownerReceizId: authority.ownerReceizId, keyId: session.keyId,
+        requiredScopes: ["receiz:wallet.transfer"], fetcher: input.fetchImpl
+      });
+      const writer = input.createAdapter(granted.accessToken);
       if(currentKai()>=attempt.reviewExpiresAtKai)throw Error("wilds_wallet_transfer_review_expired");
       try {
         await writer.connectTransfer({ conversationId: attempt.conversationId, recipientUserId: attempt.recipientUserId, unit: "phi", amountPhi: phiAmount(attempt.amountPhiMicro), note: attempt.note, clientNonce: attempt.clientNonce }, attempt.clientNonce);
@@ -238,6 +263,9 @@ export function createWildsWalletConnectTransferRuntime(input: { session: WildzR
         const payload = record(record(error).payload);
         if (record(error).status===409&&payload.error === "wallet_insufficient_funds") return { status: "zero-write", rail: "settlement", code: "INSUFFICIENT_VALUE",noWriteWitness:seal(noWriteBasis(attempt,request.attempt),secret,"nw1") };
       }
+      // Studio immediately opens the sender original for delivery. Leave
+      // this checkpoint pending rather than doing the same read twice.
+      if (attempt.studioCheckout) return projection("unknown",attempt);
       try { return projection(await observeSender(authority, attempt) ? "committed" : "unknown", attempt); }
       catch { return projection("unknown", attempt); }
     },

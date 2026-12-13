@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { sealCollectedCard } from "../src/features/play/portable-card.js";
 import * as vaultAdmission from "../src/lib/receiz/wildz-vault-card-admission.js";
 import {
+  publicCardPublicationBatches,
   publicCardPublicationCandidates,
   publicCardPublicationQueue,
   publicCardPublicationQueueCooperatively
@@ -144,4 +145,15 @@ test("already published revisions are skipped before verification on gameplay up
   const queue=await publicCardPublicationQueueCooperatively([asset],new Set([`${asset.id}:${asset.proof.digest}`]),{verifyCard:()=>{verifications++;return true;}});
   assert.equal(queue.length,0);
   assert.equal(verifications,0);
+});
+
+test("the latest newborn can publish immediately on cold reopen without skipping older cards", () => {
+  const card = sealCollectedCard({formId:"voltray-1", ownerReceizId:"publisher", encounterId:"newest", capturedAt:"2026-07-17T14:00:00.000Z"});
+  for (const count of [0,1,32,33,65,85,1000]) {
+    const inventory = Array.from({length:count}, (_, i) => ({...card,id:String(i)}));
+    const batches = [...publicCardPublicationBatches(inventory)];
+    assert.deepEqual(batches[0], count ? [inventory.at(-1)] : undefined);
+    assert.deepEqual(new Set(batches.flat()), new Set(inventory));
+    assert.equal(batches.flat().length,count);
+  }
 });

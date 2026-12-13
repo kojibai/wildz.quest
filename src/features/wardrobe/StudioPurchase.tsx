@@ -14,7 +14,7 @@ import {formatWildsUsdCents} from "../play/wallet/wilds-wallet-format";
 import {type Look,type Selection} from "./styles";
 import css from "./studio.module.css";
 
-type Pending = {staged?:unknown;purchaseId:string;cart:StudioCart; selection:Selection; quote:WildzMarketConnectQuoteV128};
+type Pending = {renewed?:boolean; funding?:boolean; staged?:{attempt:string};purchaseId:string;cart:StudioCart; selection:Selection; quote:WildzMarketConnectQuoteV128};
 const pendingKey=(scope:string)=>"wildz:studio:order:"+scope;
 export const readStudioOrder=(scope:string)=>db.read<Pending>("meta",pendingKey(scope));
 const passKey=(keyId:string)=>"wildz:studio:photo:"+keyId;
@@ -83,12 +83,16 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         const held=await db.read("meta","wildz:beans:original:"+pending.purchaseId);
         if(held)return await finishBeans(held,pending);
       }
-      if(!await authorizeWildsWalletReadWithIdentity(keyId))throw Error("Reconnect your wallet to continue.");
+      // A freshly staged review already has a wallet read session. The actual
+      // transfer always requires its own signed consent and server admission.
+      if(!(phase==="pay" && preview.current?.staged) && !await authorizeWildsWalletReadWithIdentity(keyId))throw Error("Reconnect your wallet to continue.");
       current();
       const fresh=!pending;
       let quotedShortfall:string|undefined;
+      let split: {reserve:string;settlement:string}|undefined;
       if(!pending) {
-        const {quote,topupUsdCents,staged}=await request("quote");
+        const {quote,topupUsdCents,staged,allocation}=await request("quote");
+        split=allocation;
         quotedShortfall=topupUsdCents;
         current();
         pending={cart,selection,quote,staged,purchaseId:studioOrder(cart,keyId,owner,quote).purchaseId};
@@ -111,6 +115,15 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         if(saved && studioOrder(saved.cart,keyId,owner,saved.quote).purchaseId===order.purchaseId)
           await tx.delete("meta",pendingKey(scope));
       });
+      async function replaceReview(next:Pending){
+        await db.transaction(["meta"],"readwrite",async tx=>{
+          const saved=await tx.get<Pending>("meta",pendingKey(scope));
+          if(saved?.purchaseId!==order.purchaseId)throw Error("Another window updated this order. Reopen the Studio.");
+          await tx.put("meta",next,pendingKey(scope));
+        });
+        current();
+        preview.current=next;
+      }
       const payment=createWildsWalletConnectPhiPort({...current(),currentBinding:current,
         studioReview:pending.staged ? {attemptId:order.leg.attemptId,staged:pending.staged} : undefined,
         beforeSubmit:async(_,receipt)=>{
@@ -125,15 +138,18 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       if(!recover && fresh && quotedShortfall!==undefined){
         if(quotedShortfall==="0"){
           setPhase("pay");
-          setNote("Confirm one payment to @wildz for "+(cart.beans?cart.beans.quantity+" Trail Beans.":cart.photo?"Photo Face.":cart.ids.length===1?"this piece.":"all "+cart.ids.length+" pieces."));
+          const parts=split && [split.reserve!=="0" && formatWildsUsdCents(split.reserve)+" Reserve",
+            split.settlement!=="0" && formatWildsUsdCents(split.settlement)+" Settlement"].filter(Boolean).join(" + ");
+          setNote(parts ? parts+" → @wildz" : "Confirm one payment to @wildz for "+(cart.beans?cart.beans.quantity+" Trail Beans.":cart.photo?"Photo Face.":cart.ids.length===1?"this piece.":"all "+cart.ids.length+" pieces."));
         }else{
           setTopup(formatWildsUsdCents(quotedShortfall));
           setPhase("fund");
-          setNote(cart.cents<50 && quotedShortfall==="50"?"Card funding starts at $0.50. The rest stays in your wallet. Confirm after you return.":"Add the shortfall by card. Confirm the purchase after you return.");
+          setNote(quotedShortfall==="50"?"Card funding starts at $0.50. The rest stays in your wallet. Confirm after you return.":"Add the shortfall by card. Confirm the purchase after you return.");
         }
         return;
       }
-      if(!recover && !(phase==="pay" && !fresh && !savedOrder)) {
+      const checkingRenewal=pending.renewed && !pending.funding && phase==="resume";
+      if(!recover && !checkingRenewal && !(phase==="pay" && pending.staged)) {
         const funding=createWildzMarketFundingBrowserV128({...current(),currentIdentity:current});
         const status=await funding.ensure({purchaseId:order.purchaseId,quote},!fresh && phase==="fund");
         current();
@@ -143,6 +159,11 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
           return;
         }
         if(status.status==="review-required"||status.status==="expired"){
+          if(pending.renewed){
+            const refreshed={...pending,funding:false};
+            await replaceReview(refreshed);
+            setPhase("resume");setNote(status.message+" Check this order for an updated review.");return;
+          }
           await clear(); preview.current=null; setExact(undefined); onRate?.(); setPhase("review"); setNote(status.message+" Your selection is saved here. No payment was sent to @wildz.");return;
         }
         if(status.status!=="ready"){
@@ -160,7 +181,11 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       }
       current();
       setPhase("resume");
-      const result=recover ? await payment.observePhi(order.leg) : await payment.sendPhi(order.leg);
+      // Delivery reads the original sender record by nonce. Don't scan chat
+      // history for a second opinion on the same Studio payment.
+      const result=checkingRenewal && !recover && pending.staged
+        ? {status:"pending" as const,receipt:{schema:"wildz.wallet.connect-transfer-receipt.v1" as const,attempt:pending.staged.attempt,leg:order.leg}}
+        : recover ? await payment.observePhi(order.leg) : await payment.sendPhi(order.leg);
       const receipt=result.receipt;
       if(!recover && result.status==="failed" && !receipt && payment.submissionPhase(order.leg)==="prepared"){
         // The Connect port has not crossed its durable submitted checkpoint.
@@ -178,6 +203,21 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       current();
       setNote("Checking your payment and preparing your originals…");
       const delivery=await request("deliver",{quote,attempt:receipt.attempt});
+      current();
+      if(delivery.review){
+        const {quote,staged,topupUsdCents}=delivery.review;
+        const refreshed=studioOrder(cart,keyId,owner,quote);
+        if(!staged?.attempt || staged.amountPhiMicro!==quote.amountPhiMicro || refreshed.purchaseId===order.purchaseId)
+          throw Error("Check the original payment again.");
+        const funding=topupUsdCents!=="0";
+        await replaceReview({...pending,quote,staged,renewed:true,funding,purchaseId:refreshed.purchaseId});
+        setExact(quote.amountPhiMicro);onRate?.(quote.usdPerPhiMicrocents);
+        setTopup(funding?formatWildsUsdCents(topupUsdCents):undefined);
+        setPhase(funding?"fund":"pay");
+        setNote(funding?"No transfer recorded. Add the shortfall by card, then confirm your order.":
+          "No transfer recorded. Confirm the updated amount to pay @wildz using the same payment reference.");
+        return;
+      }
       if(cart.beans)return await finishBeans(delivery.beans,pending);
       if(cart.photo){
         const pass=await openPhotoPass(delivery.pass,keyId,owner,order.purchaseId);
@@ -201,7 +241,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
   }
   return <footer>
     <p role="status">{note || (phase==="resume"?"Resume the saved order. Checking it won’t send another payment.":cart.beans?"One-time purchase · $0.01 per Bean":cart.photo?"Permanent upgrade · Change photos anytime":"Made on purchase · New pieces go to Owned")}</p>
-    <div><span><small>{cart.beans?"Trail Beans":cart.photo?"Photo Face":cart.ids.length+" new"}</small><strong><WildzPrice cents={cart.cents} exact={exact}/></strong></span>
+    <div><span><small>{cart.beans?"Trail Beans":cart.photo?"Photo Face":cart.ids.length+" new"}</small><strong><WildzPrice phiFirst cents={cart.cents} exact={exact}/></strong></span>
       {save && phase==="review" && <button disabled={busy} onClick={save}>Save look</button>}
       <button className={css.primary} disabled={busy} onClick={proceed}>
         {busy?"Checking…":phase==="pay"?"Confirm purchase":phase==="fund"?(topup?"Add "+topup+" by card":"Fund by card"):phase==="resume"?"Check order":"Review payment"}

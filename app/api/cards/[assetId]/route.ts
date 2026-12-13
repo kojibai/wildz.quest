@@ -119,7 +119,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ass
     }
     const record = await resolvePublicWildsCardRecord(assetId, requestOrigin(request), request.nextUrl.searchParams.get("profile") ?? undefined);
     if (!record) {
-      return NextResponse.json({ ok: false, error: "wildz_public_card_not_found" }, { status: 404 });
+      return NextResponse.json({ ok: false, error: "wildz_public_card_not_found" }, { status: 404, headers: { "cache-control": "no-store" } });
     }
     if (expectedDigest !== null && record.asset.proof.digest !== expectedDigest) {
       return NextResponse.json({ ok: false, error: "wildz_public_card_revision_changed" }, { status: 409, headers: { "cache-control": "no-store" } });

@@ -39,7 +39,7 @@ export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,
  const [movement,setMovement]=useState<ChartMovement>();
  useEffect(()=>{if(showcase&&movement)onMovement?.(movement);},[movement,onMovement,showcase]);
  const [calculationOpen,setCalculationOpen]=useState(false);
- const [read,setRead]=useState<{assetId:string;service:Pick<WildzMarketServiceV128,'readValue'>;result:WildzMarketValueRead}|null>(null),[unit,setUnit]=useState<'phi'|'usd'>(initialUnit??'phi');
+ const [read,setRead]=useState<{assetId:string;service:Pick<WildzMarketServiceV128,'readValue'>;result:WildzMarketValueRead}|null>(null),[unit,setUnit]=useState<'phi'|'usd'>(initialUnit??'usd');
  const needDetails=calculationOpen&&!!readDetails;
  const headline=useRef<HTMLElement>(null);
  const valuePanel=useRef<HTMLElement>(null);

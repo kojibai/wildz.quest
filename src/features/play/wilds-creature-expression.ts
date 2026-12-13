@@ -44,6 +44,8 @@ export function projectCreatureExpression(genome: LivingCardGenome) {
   return {
     iris: discovery?.palette.eye.css,
     portraitFace: genome.presentation?.face,
+    portraitBody: standingPortraitBody(genome),
+    hybrid: genome.presentation?.template === "compatible-hybrid",
     paw: genome.presentation?.body.paw ?? 1,
     headRatio: 1 + ((genome.presentation?.body.headToBody ?? 1) - 1) * .28,
     markings: discovery?.markings,
@@ -73,3 +75,10 @@ export function projectCreatureExpression(genome: LivingCardGenome) {
 }
 
 export type CreatureExpression = NonNullable<ReturnType<typeof projectCreatureExpression>>;
+
+// A hybrid can inherit a serpentine skeleton and a standing presentation.
+// The latter supplies the visible limbs, never movement or capabilities.
+export function standingPortraitBody(genome: LivingCardGenome) {
+  const body = genome.presentation?.body;
+  return body && body.build !== "floating" && body.build !== "serpentine" ? body : undefined;
+}

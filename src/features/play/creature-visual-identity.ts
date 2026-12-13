@@ -17,6 +17,8 @@ export type CreatureVisualFace = Readonly<{
   eye: LivingCardGenome["face"]["eye"];
   mouth: LivingCardGenome["face"]["mouth"];
   blinkMs: number;
+  portraitSmile?: boolean;
+  hybrid?: boolean;
   irisScale?: number;
   blush?: number;
   catchlights?: number;

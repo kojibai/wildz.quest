@@ -1,5 +1,5 @@
 import {canonicalPortableCardJson,sha256PortableBasis} from '../../features/play/portable-card';
-import {admitWildzMarketConnectQuoteV128,deriveWildzMarketConnectQuoteV128,sameWildzMarketConnectQuoteV128,type WildzMarketConnectQuoteV128} from './wildz-market-quote-v128';
+import {admitWildzMarketConnectQuoteV128,marketConnectRate,deriveWildzMarketConnectQuoteV128,sameWildzMarketConnectQuoteV128,type WildzMarketConnectQuoteV128} from './wildz-market-quote-v128';
 import {validateWildzCardCheckoutUrlV128} from './wildz-card-checkout-url-v128';
 export {validateWildzCardCheckoutUrlV128} from './wildz-card-checkout-url-v128';
 
@@ -24,8 +24,28 @@ function admitRequest(value:WildzMarketFundingRequestV128){
  return admitWildzMarketConnectQuoteV128(value.quote);
 }
 
+/** Connect debits one combined wallet (settled_first_then_phi). Bankeiz
+ * calls the settled portion Reserve and the ecosystem portion Settlement.
+ * These are components of balanceUsd, never additional balances. */
+export function walletFundingAllocation(response:unknown,quote:WildzMarketConnectQuoteV128){
+ if(!object(response)||!object(response.wallet)||!object(response.wallet.valueStates))return;
+ const wallet=response.wallet,states=response.wallet.valueStates;
+ if(!unsigned(states.settledBalanceUsdCents)||!unsigned(states.ecosystemBalanceUsdCents))return;
+ const {balanceUsdCents:total}=marketConnectRate(wallet);
+ const reserve=BigInt(states.settledBalanceUsdCents),settlement=BigInt(states.ecosystemBalanceUsdCents);
+ if(settlement!==(total>reserve?total-reserve:0n))return;
+ const price=BigInt(quote.priceUsdCents),covered=price<total?price:total;
+ const first=reserve<covered?reserve:covered;
+ return {reserve:String(first),settlement:String(covered-first),shortfall:String(price-covered)};
+}
+
 /** Use the same authenticated wallet snapshot that produced the admitted quote. */
 export function marketFundingShortfallV128(wallet:unknown,quote:WildzMarketConnectQuoteV128){
+ const allocation=walletFundingAllocation(wallet,quote);
+ if(allocation){
+  const missing=BigInt(allocation.shortfall);
+  return cardFundingCents(missing);
+ }
  const balance=(wallet as {wallet:{balancePhiMicro:string}}).wallet.balancePhiMicro;
  if(BigInt(balance)>=BigInt(quote.amountPhiMicro))return 0n;
  // Invert Receiz phiMicroFromUsdCents exactly. A deposit of c cents
@@ -34,6 +54,10 @@ export function marketFundingShortfallV128(wallet:unknown,quote:WildzMarketConne
  const missing=BigInt(quote.amountPhiMicro)-BigInt(balance);
  const rate=BigInt(quote.usdPerPhiMicrocents);
  const cents=(missing*rate-rate/2n+999_999_999_999n)/1_000_000_000_000n;
+ return cardFundingCents(cents);
+}
+function cardFundingCents(cents:bigint){
+ if(cents===0n)return 0n;
  const topup=cents<50n?50n:cents;
  if(topup>10_000_000n)throw Error('The missing funds exceed the card checkout maximum of $100,000. Fund your wallet before approving this purchase.');
  return topup;
