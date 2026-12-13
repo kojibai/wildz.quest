@@ -44,6 +44,7 @@ type SpeakingMoment = Readonly<{
   performance?: ReturnType<typeof creatureVoiceExpression>;
   quickVoice?: boolean;
   fieldContext?: AudioContext;
+  onFieldAudio?: (remainingMs: number) => void;
   onMouth?: (value: number) => void;
   phrases?: ReturnType<typeof createVoicePhraseCache>;
 }>;
@@ -348,6 +349,30 @@ export async function unlockCreatureVoice() {
 
 export function creatureVoiceBusy() { return activeStreamCancel !== null; }
 
+// A walk-up line is already visible. Let the local worker catch up only while
+// that line is current, without reserving the speaker ahead of a conversation.
+export function speakFieldLine(
+  assetId: string, profile: ProofVoiceProfile, text: string,
+  moment: Omit<SpeakingMoment, "quickVoice"> & { fieldContext: AudioContext },
+  signal: AbortSignal, expiresAt: number
+) {
+  const canSpeak = () => !signal.aborted && !document.hidden && performance.now() < expiresAt &&
+    moment.fieldContext.state === "running" && !creatureVoiceBusy();
+  const start = () => {
+    if (!canSpeak() || !localNeuralVoiceReady()) return;
+    const stream = beginCreatureVoiceStream(assetId, profile, moment, signal);
+    stream.pushText(text);
+    stream.finish();
+  };
+  const task = window.setTimeout(() => {
+    if (!canSpeak()) return;
+    if (localNeuralVoiceReady()) return start();
+    window.addEventListener("wildz-local-neural-voice-ready", start, { once: true, signal });
+    prepareLocalNeuralVoice();
+  }, 0);
+  signal.addEventListener("abort", () => window.clearTimeout(task), { once: true });
+}
+
 export function cancelCreatureVoice() {
   activeStreamCancel?.();
   activeStreamCancel = null;
@@ -497,6 +522,7 @@ export function beginCreatureVoiceStream(
         maybeFinish();
       };
       source.start(startAt);
+      speakingMoment.onFieldAudio?.((nextStartAt - graph.context.currentTime) * 1000);
       if (!started) {
         started = true;
         onStarted?.();
@@ -600,7 +626,7 @@ export function beginCreatureVoiceStream(
         conditionNeuralVoice(channel, rendered.sampleRate, neural, speakingMoment);
         scheduleBuffer(buffer, phrase, graph, "receiz-proof-neural-offline");
       } catch {
-        if(settled||signal.aborted)return;
+        if (settled || signal.aborted || speakingMoment.fieldContext) return;
         // The proof instrument is an always-local acoustic floor. This affects
         // neither authored text nor memory and is never surfaced as a failure.
         const buffer = synthesizeProofVoice(graph.context, phrase, neural, speakingMoment, performanceEnrichment);
@@ -647,7 +673,7 @@ export function beginCreatureVoiceStream(
       finishing = true;
       useLocalNeural ||= neuralAvailable();
       if (useLocalNeural) queueAvailableNeuralPhrases(true);
-      else {
+      else if (!speakingMoment.fieldContext) {
         // The compact proof instrument starts without waiting for installation;
         // neural readiness is never placed in the response or memory hot path.
         void queueLocalProofVoice().catch(() => settle(false));

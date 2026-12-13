@@ -234,6 +234,7 @@ import {
 import { creatureCareNotificationSchedule, WILDZ_CARE_PERIODIC_TAG } from "@/features/pwa/creature-care-schedule";
 import { WILDZ_CARE_NOTIFICATIONS_READY, WILDZ_CARE_SCHEDULE_MESSAGE } from "@/features/pwa/pwa-events";
 import { explorerFirstName } from "./wilds-field-reaction";
+import { isDiscoveryPhase } from "./encounter-state";
 import { WildsWorldCanvas } from "@/features/play/WildsWorldCanvas";
 import { createWildsDreamTrial, type WildsDreamTrial } from "./wilds-dream-trial";
 import { useWildsWalletStagedTrade } from "./wallet/useWildsWalletStagedTrade";
@@ -4145,7 +4146,7 @@ export function PlayCampaign({
     setMapVisited(true);
     setMapOpen(true);
   };
-  const discoveryActive = state.encounter.phase === "idle" || state.encounter.phase === "searching" || state.encounter.phase === "hint";
+  const discoveryActive = isDiscoveryPhase(state.encounter.phase);
   const activeProximity = state.encounter.phase === "idle" ? "cold" : state.encounter.proximity ?? "cold";
   const proximityLabel = state.encounter.phase === "idle"
     ? "Tap terrain to scan"

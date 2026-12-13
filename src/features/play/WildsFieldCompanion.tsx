@@ -5,7 +5,7 @@ import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
-import { beginCreatureVoiceStream, creatureVoiceBusy } from "./creature-voice-playback";
+import { speakFieldLine, creatureVoiceBusy } from "./creature-voice-playback";
 import { creatureVoiceSignature } from "./creature-voice-signature";
 import { useWildsReadability } from "./WildsReadabilityContext";
 import { creatureForm } from "./creature-catalog";
@@ -20,6 +20,7 @@ import type { WildsWorldProjection } from "./wilds-world-state";
 import type { WildsPresenceMotion } from "./wilds-presence-motion";
 import type { WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { nearbyWildsEcologySites } from "./wilds-nearby-ecology";
+import { isDiscoveryPhase } from "./encounter-state";
 import { projectWildsDiscoveryHint } from "./wilds-discovery-hint";
 import { recentTrailStory } from "./creature-continuity";
 import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
@@ -83,7 +84,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
   const vector = useMemo(() => new THREE.Vector3(), []);
   const active = !!(field?.enabled && !blocked && condition && !condition.retiredAt && condition.life !== "dead" &&
     asset && speaker && state.siteSpace.spaceId === "wildz.space.outer.v1" &&
-    (state.encounter.phase === "idle" || state.encounter.phase === "hint"));
+    isDiscoveryPhase(state.encounter.phase));
   const volume = field?.volume ?? 0;
 
   useEffect(() => {
@@ -119,9 +120,27 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     if (line) {
       if (!close || (line.offerLight && !offerLight) || (line.key==="campfire" && !closeFire) || now >= motion.end || motion.end <= 0) {
         voice.current?.abort();
+        voice.current = null;
         motion.end = motion.mouth = 0;
         motion.target = undefined;
         setLine(null);
+      } else if (!voice.current && volume > 0) {
+        // Sound can unlock after the greeting appeared on a cold PWA open.
+        const context = field.voiceContext();
+        if (!context) return;
+        const controller = new AbortController();
+        voice.current = controller;
+        const soft = line.tone === "soft";
+        const excited = line.tone === "joy" || line.tone === "alert";
+        speakFieldLine(asset.id, speaker, line.text, {
+          uPulse, birthMomentMs: Date.parse(asset.manifest.capturedAt), fieldContext: context, temperament,
+          onMouth: amount => { motion.mouth = Math.min(1, amount / Math.max(.15, volume)); },
+          onFieldAudio: remaining => { motion.end = Math.max(motion.end, performance.now() + remaining + 350); },
+          performance: {
+            register: soft ? -28 : excited ? 54 : 12, rate: (soft ? .95 : excited ? 1.05 : 1) - .0007 * condition.fatigue,
+            emphasis: excited ? .04 : .018, presence: volume * (soft ? .86 : 1), air: soft ? -.55 : .45
+          }
+        }, controller.signal, motion.end);
       }
       return;
     }
@@ -153,33 +172,14 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       story, trails, visited:known, capabilities:field.capabilities
     },now);
     if (!reaction) return;
+    voice.current = null;
     motion.start = now;
     motion.end = now + Math.max(3500, 1500 + reaction.text.length * 67);
     motion.tone = reaction.tone;
     motion.target = reaction.target;
     setLine(reaction);
-    const context = volume > 0 && field.voiceContext();
-    if (!context) return;
-    const controller = new AbortController();
-    voice.current = controller;
-    const soft = reaction.tone === "soft";
-    const excited = reaction.tone === "joy" || reaction.tone === "alert";
-    // Schedule synthesis after this frame. Never wait for a model, permission
-    // prompt, service or response, and never interrupt a deliberate dialogue.
-    const start = window.setTimeout(() => {
-      if (controller.signal.aborted || context.state !== "running" || document.hidden || creatureVoiceBusy()) return;
-      const stream = beginCreatureVoiceStream(asset.id, speaker, {
-        uPulse, birthMomentMs:Date.parse(asset.manifest.capturedAt), quickVoice:true,
-        fieldContext:context, temperament, onMouth: amount => { motion.mouth = Math.min(1,amount / Math.max(.15,volume)); },
-        performance: {
-          register:soft ? -28 : excited ? 54 : 12, rate:(soft ? .95 : excited ? 1.05 : 1) - .0007*condition.fatigue,
-          emphasis:excited ? .04 : .018, presence:volume*(soft ? .86 : 1), air:soft ? -.55 : .45
-        }
-      },controller.signal);
-      stream.pushText(reaction.text);
-      stream.finish();
-    }, 0);
-    controller.signal.addEventListener("abort",()=>window.clearTimeout(start),{once:true});
+    // The next frame can pick up a freshly unlocked game context.
+    next.current = now;
   });
 
   if (hideLabel) return null;

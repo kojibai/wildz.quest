@@ -31,6 +31,11 @@ export type EncounterState = IdleEncounterState | ActiveEncounterState;
 
 export const idleEncounterState: IdleEncounterState = { phase: "idle" };
 
+// Empty scans persist as "searching" across saves. The player is still exploring.
+export function isDiscoveryPhase(phase: EncounterPhase) {
+  return phase === "idle" || phase === "searching" || phase === "hint";
+}
+
 export function encounterFromSearch(
   result: HotspotSearchResult,
   searchPoint: { x: number; z: number; surfaceWorldY?: number },

@@ -6,7 +6,9 @@ import { trailCharacter, trailCheckIn } from "../src/features/play/companion-pre
 import { companionQuery, companionSearch } from "../src/features/play/companion-collection";
 import { creatureContinuityProjection, recentTrailStory } from "../src/features/play/creature-continuity";
 import { verifyAnyWildsCard } from "../src/features/play/portable-card";
-import { applyWildsInput, initialPlayState } from "../src/features/play/game-state";
+import { applyWildsInput, initialPlayState, restorePlayState, serializePlayState } from "../src/features/play/game-state";
+import { encounterFromSearch, isDiscoveryPhase } from "../src/features/play/encounter-state";
+import { readWildsCrewCondition } from "../src/features/play/wilds-crew-policy";
 import { projectCreatureBrain } from "../src/features/play/creature-consciousness";
 import { creatureVoiceSignature } from "../src/features/play/creature-voice-signature";
 import type { WildsEcologySite } from "../src/features/play/wilds-ecology";
@@ -16,6 +18,33 @@ const observation: FieldObservation = {
   seed:404, firstName:"Ari", quiet:false, fatigue:0, injuries:0, stage:1, player:{x:0,z:0},
   weather:"dry", travel:"ground", nearby:[], trails:[], visited:new Set(), capabilities:[], shared:[], returning:false
 };
+
+test("an empty scan still allows the held leader to speak after cold reopen and on an explored trail", () => {
+  const card = initialPlayState.inventory[0]!;
+  const player = { ...initialPlayState.player, x: 5321, z: -33558 };
+  const encounter = encounterFromSearch({kind:"empty"},player,card.manifest.capturedAt,card.manifest.ownerReceizId);
+  const saved = serializePlayState({...initialPlayState,player,encounter,selectedAssetId:card.id});
+  const reopened = restorePlayState(saved);
+  assert.equal(reopened.encounter.phase, "searching");
+  assert.ok(isDiscoveryPhase(reopened.encounter.phase));
+  for (const phase of ["idle","hint"] as const) assert.ok(isDiscoveryPhase(phase));
+  for (const phase of ["battle_intro","player_turn","capture_ready","capsule","sealed","revealed"] as const)
+    assert.equal(isDiscoveryPhase(phase),false);
+  const leader = reopened.inventory.find(asset => asset.id === reopened.selectedAssetId)!;
+  assert.equal(leader.proof.digest,card.proof.digest);
+  const condition = readWildsCrewCondition(leader,reopened.adventureConditions)!;
+  const view = {...observation,companion:trailCharacter(leader,condition),player:reopened.player,returning:true};
+  const memory = createFieldAttention();
+  assert.equal(noticeField(memory,view,0),null);
+  assert.equal(noticeField(memory,view,1500)?.key,"return");
+  assert.equal(noticeField(memory,view,55000),null);
+  const walk = {...view, player:{...view.player,x:view.player.x+102}};
+  assert.equal(noticeField(memory,walk,57000)?.key,"stride");
+  assert.equal(noticeField(memory,{...walk,player:view.player},110000),null);
+  assert.equal(noticeField(memory,view,380000),null);
+  assert.equal(noticeField(memory,view,382000)?.key,"return");
+  assert.equal(leader.proof.digest,card.proof.digest);
+});
 
 test("voice identity and first name are independent across a cold reopen", () => {
   const card=initialPlayState.inventory[0]!;

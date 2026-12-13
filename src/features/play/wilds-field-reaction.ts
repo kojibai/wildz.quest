@@ -101,6 +101,7 @@ export function createFieldAttention() {
   return {
     spoken: new Map<string,number>(), next: 0, lastName: -Infinity, last: "",
     restX:0, restZ:0, restedAt:0, traveled:false, restingTogether:false, suggestedSite:"",
+    lastObserved: -1, trailX: 0, trailZ: 0,
     previous: null as Pick<FieldObservation,"meetDistance"|"torch"|"companion"|"weather"|"travel"|"injuries"|"stage"|"fatigue"> | null,
     metAt: -1, greeted: false, lastMemory: "", started: false, lines: 0,
     lastStory: "", arrived: false
@@ -131,12 +132,19 @@ const distance = (p:Point,q:Point) => Math.hypot(p.x-q.x,p.z-q.z);
 // Session-local presentation only. Sample fresh conditions instead of
 // queuing lines about a scene the explorer may already have left.
 export function noticeField(state: FieldAttention, o: FieldObservation, now: number): FieldReaction | null {
+  // A resumed PWA may still own the same mounted actor. After a long absence
+  // reobserve the scene, retaining the leader's actual speech history.
+  if (state.lastObserved >= 0 && now - state.lastObserved >= 240000) {
+    state.started = state.greeted = state.traveled = state.arrived = false;
+    state.previous = null;
+  }
+  state.lastObserved = now;
   if (!state.started) {
     state.started = true;
     state.metAt = now;
     state.restedAt = now;
-    state.restX = o.player.x;
-    state.restZ = o.player.z;
+    state.trailX = state.restX = o.player.x;
+    state.trailZ = state.restZ = o.player.z;
     state.lastMemory = o.shared.at(-1)?.id ?? "";
   }
   // A quiet shared stop is earned by travelling, never by leaving a tab open.
@@ -159,6 +167,8 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     const text = named ? words.replace(/([.!?])$/, (end) => ", " + o.firstName + end) : words;
     if (named) state.lastName = now;
     state.last = words;
+    state.trailX = o.player.x;
+    state.trailZ = o.player.z;
     if (!state.spoken.has(key) && state.spoken.size >= 64) state.spoken.delete(state.spoken.keys().next().value!);
     state.spoken.set(key, now);
     state.next = now + 25500 + o.seed % 9000 + (o.quiet ? 9000 : 0);
@@ -340,8 +350,16 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     return line;
   }
   if (!state.greeted && now - state.metAt < 12000) {
-    if (o.returning) return say("return",pick("I'm glad you're back.","There you are! I missed you."),"soft",undefined,true);
+    if (o.returning || state.lines) return say("return",pick("I'm glad you're back.","There you are! I missed you."),"soft",undefined,true);
     return say("join",pick("I'll stay close. Shall we explore?","I'm ready! You pick the trail."),"joy",undefined,true);
+  }
+  // On explored trails there may be no new sites to suggest. React to real
+  // progress, never a timer alone, and let specific observations win first.
+  if (friend && comfortable && o.travel === "ground" &&
+      Math.hypot(o.player.x - state.trailX, o.player.z - state.trailZ) >= 100) {
+    return say("stride", friend.curious
+      ? pick("We've come a long way. What's around the next bend?", "Can I take the lead for a little bit?")
+      : pick("Listen. Our steps are in time.", "I know your pace by heart now."), "soft", undefined, true);
   }
   return null;
 }
