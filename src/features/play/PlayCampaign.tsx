@@ -94,7 +94,8 @@ import { projectWildsEarnedPhi } from "./wilds-earned-phi";
 import { useWildsJourney } from "./useWildsJourney";
 import { useWildsPlaytest } from "./useWildsPlaytest";
 import { WildsHomeLife } from "./WildsHomeLife";
-import { projectWildsHomeLife, type WildsHomeAction } from "./wilds-home-life";
+import { createWildsHomeRotation } from "./wilds-home-rotation";
+import { wildsHomeSite, wildsHomePlan, type WildsHomeAction } from "./wilds-home-life";
 import { WildsDiscoveryStory } from "./WildsDiscoveryStory";
 import { projectWildsCompanionChapter } from "./wilds-companion-chapter";
 import { WildsCompanionChapter } from "./WildsCompanionChapter";
@@ -849,6 +850,7 @@ export function PlayCampaign({
     return { activeCard: selectedCard(selection), activeAsset: selectedAsset(selection) };
   }, [inventory, selectedAssetId, selectedCardId]);
   const homeCompanions = useMemo(() => playableInventory({inventory:state.inventory,adventureConditions:state.adventureConditions}), [state.inventory, state.adventureConditions]);
+  const homeRotation = useMemo(() => createWildsHomeRotation(homeCompanions), [homeCompanions]);
   const crewCards = useMemo(() => homeCompanions.filter(card => canOperateWildzCrewCard(card, ownerReceizId, crewCustody)), [homeCompanions, ownerReceizId, crewCustody]);
   const journeyStructures = useMemo(() => Object.values(state.ownedWorldAdditions.structures).filter(item => sameWildzPlayerCoordinate(item.ownerReceizId, ownerReceizId)), [state.ownedWorldAdditions.structures, ownerReceizId]);
   const journeyShelters = useMemo(() => journeyStructures.filter(item => item.blueprint === "trail-shelter"), [journeyStructures]);
@@ -1092,16 +1094,16 @@ export function PlayCampaign({
   const homeDay = useMemo(() => missionOpen || homeNearby
     ? Math.floor(Date.parse(kaiUPulseToISOString(kaiUPulse)) / 86_400_000) : 0, [missionOpen, homeNearby, kaiUPulse]);
   const homeResidents = useMemo(() => homeNearby && journeyHome ? {
-    shelterPosition: journeyHome.position, cards: homeCompanions, day: homeDay,
+    shelterPosition: journeyHome.position, rotation: homeRotation, day: homeDay,
     inventory: state.inventory, conditions: state.adventureConditions
-  } : undefined, [homeNearby, journeyHome, homeCompanions, homeDay, state.inventory, state.adventureConditions]);
-  const homeLife = useMemo(() => !missionOpen || !journeyHome ? null : projectWildsHomeLife({
-    structures: journeyStructures,
-    preferredHomeId: journeyHome.structureId,
-    companions: homeCompanions.map(asset => ({ id: asset.id, name: asset.manifest.name, card: asset })),
-    activeCompanionId: activeAsset?.id,
-    now: homeDay * 86_400_000
-  }), [missionOpen, journeyStructures, journeyHome, homeCompanions, activeAsset?.id, homeDay]);
+  } : undefined, [homeNearby, journeyHome, homeRotation, homeDay, state.inventory, state.adventureConditions]);
+  const homeSite = useMemo(() => missionOpen && journeyHome
+    ? wildsHomeSite(journeyHome, journeyStructures) : null, [missionOpen, journeyHome, journeyStructures]);
+  const homeLife = useMemo(() => {
+    if (!homeSite) return null;
+    const asset = homeRotation.companion(homeDay, activeAsset?.id);
+    return wildsHomePlan(homeSite, homeDay, asset && { id: asset.id, name: asset.manifest.name, card: asset }, activeAsset?.id);
+  }, [homeSite, homeRotation, activeAsset?.id, homeDay]);
   const unfinishedJourneyShelter = useMemo(() => !missionOpen ? undefined :
     Object.values(state.ownedWorldAdditions.constructionSites).find(site =>
       site.blueprint === "trail-shelter" && site.stage !== "complete"

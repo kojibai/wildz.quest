@@ -1,3 +1,6 @@
+import { wildsFaunaSeesActor, wildsPresenceAngle, type WildsPresenceMotion } from "./wilds-presence-motion";
+import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
+import { createWildsHomeRotation } from "./wilds-home-rotation";
 import type { WildsCrewSegmentSampler, WildsCrewNavigationPoint } from "./wilds-crew-navigation";
 
 export function projectWildsHomeResidents<T extends { id: string }>(input: {
@@ -12,12 +15,8 @@ export function projectWildsHomeResidents<T extends { id: string }>(input: {
   const distance = Math.hypot(input.player.x-input.shelterPosition.x,input.player.z-input.shelterPosition.z);
   if (input.spaceId !== "wildz.space.outer.v1" || !Number.isFinite(distance) || distance > 30) return [];
   const owned = new Set(input.ownedIds);
-  const excluded = new Set(input.excludedIds);
-  const eligible = [...new Map(input.candidates.filter(card => owned.has(card.id) && !excluded.has(card.id)).map(card => [card.id,card])).values()]
-    .sort((a,b) => a.id.localeCompare(b.id));
-  if (!eligible.length) return [];
-  const start = Math.max(0, Math.trunc(input.day ?? 0)) % eligible.length;
-  return eligible.length === 1 ? eligible : [eligible[start]!, eligible[(start+1)%eligible.length]!];
+  return createWildsHomeRotation(input.candidates.filter(card => owned.has(card.id)))
+    .guests(input.day ?? 0, input.excludedIds);
 }
 
 type Plan = Readonly<{ start: WildsCrewNavigationPoint; end: WildsCrewNavigationPoint; length: number }>;
@@ -49,7 +48,8 @@ export function homeResidentLane(home: {x:number; z:number}, index:number, sampl
 }
 
 export function createHomeRoutine() {
-  return { phase:0, speed:0, yaw:0, nearby:false, greeting:0, distance:0, looking:false, resting:false };
+  return { phase:0, speed:0, yaw:0, nearby:false, greeting:0, distance:0, looking:false, resting:false,
+    head:{current:0}, nextSight:0, seesVisitor:false };
 }
 
 /** Local choreography, never a travel command. The second animal answers
@@ -86,4 +86,68 @@ export function advanceHomeRoutine(r:ReturnType<typeof createHomeRoutine>, lane:
     : near ? Math.atan2(player.x-x,player.z-z)
     : (slot===0 ? 1 : -1)*(social ? 1.48 : .52);
   r.yaw += Math.atan2(Math.sin(yaw-r.yaw),Math.cos(yaw-r.yaw)) * (still ? 1 : 1-Math.exp(-dt*7));
+}
+
+const residentPoint = () => ({ x: 0, y: 0, z: 0, atMs: -Infinity });
+
+/** Local to this shelter and cast. Nothing here survives departure or moves a body. */
+export function createHomeVisit() {
+  return {
+    residents: [residentPoint(), residentPoint()],
+    visitor: undefined as WildsPresenceMotion["companion"] | undefined,
+    greeting: { ...residentPoint(), slot: -1, startedAt: -Infinity, spaceId: "wildz.space.outer.v1" }
+  };
+}
+export type HomeVisit = ReturnType<typeof createHomeVisit>;
+
+export function lookAtHomeCompany(visit: HomeVisit, slot: number, lane: Plan, routine: ReturnType<typeof createHomeRoutine>,
+  now: number, dt: number, quiet: boolean, still: boolean, cover?: WildsObstacleIndex) {
+  const { visitor, residents, greeting } = visit;
+  const { start, end } = lane;
+  const here = residents[slot]!;
+  here.x = start.x + (end.x-start.x)*routine.phase;
+  here.y = start.y + (end.y-start.y)*routine.phase;
+  here.z = start.z + (end.z-start.z)*routine.phase;
+  here.atMs = now;
+  const neighbor = residents[1-slot]!;
+  let target: WildsCrewNavigationPoint | undefined;
+  if (!still && routine.looking) {
+    if (!routine.nearby && now-neighbor.atMs < 200) target = neighbor;
+    // Greet the explorer first, then notice a following creature. One
+    // resident holds its attention through the glance back to the owner.
+    const elapsed = 4.5 - routine.greeting;
+    if (routine.nearby && visitor && visitor.spaceId === greeting.spaceId && now >= visitor.atMs &&
+        now-visitor.atMs < 200 && elapsed >= (quiet ? .8 : .35) && elapsed < (quiet ? 2 : 2.45)) {
+      if (now >= routine.nextSight) {
+        routine.nextSight = now + 175;
+        routine.seesVisitor = wildsFaunaSeesActor(here, routine.yaw, visitor, .48, 6, cover);
+      }
+      if (routine.seesVisitor) {
+        target = visitor;
+        if (now-greeting.atMs >= 1450) {
+          greeting.startedAt = now;
+          greeting.slot = slot;
+        }
+        if (greeting.slot === slot) {
+          greeting.x = here.x; greeting.y = here.y; greeting.z = here.z;
+          greeting.atMs = now;
+        }
+      }
+    }
+  }
+  if (!target && !routine.head.current) return;
+  const yaw = target ? wildsPresenceAngle(routine.yaw, Math.atan2(target.x-here.x, target.z-here.z)) : 0;
+  const blend = 1 - Math.exp(-Math.min(.08, dt) * (quiet ? 5 : 9));
+  routine.head.current = still ? 0 : routine.head.current + (Math.max(-.8, Math.min(.8, yaw))-routine.head.current)*blend;
+  if (Math.abs(routine.head.current) < .001) routine.head.current = 0;
+}
+
+/** Keep an ongoing wildlife glance ahead of a new porch greeting. */
+export function companionSight(wildlife: WildsPresenceMotion["attention"] | undefined,
+  visit: HomeVisit | undefined, player: {x:number;z:number}, space: string, now: number) {
+  if (wildlife && wildlife.spaceId === space && now-wildlife.atMs < 1450 && now-wildlife.startedAt < 1680 &&
+      (wildlife.x-player.x)**2 + (wildlife.z-player.z)**2 <= 64) return wildlife;
+  const greeting = visit?.greeting;
+  if (greeting && greeting.spaceId === space && now-greeting.atMs < 200 && now-greeting.startedAt < 1680 &&
+      (greeting.x-player.x)**2 + (greeting.z-player.z)**2 <= 64) return greeting;
 }

@@ -10,15 +10,18 @@ import { useWildsEmbodiedSource } from "./WildsEmbodiedAudioContext";
 import { createWildsCrewPhysicalSampler, canWildsCrewTravel } from "./wilds-crew-physical-navigation";
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { wildsTerrainElevation } from "./wilds-terrain-authority";
-import type { WildsTerrainObstacle } from "./wilds-terrain-obstacles";
+import type { WildsObstacleIndex, WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 import { readWildsCrewCondition } from "./wilds-crew-policy";
 import { companionTemperament } from "./companion-collection";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
-import { homeResidentLane, advanceHomeRoutine, createHomeRoutine } from "./wilds-home-residents";
+import type { createWildsHomeRotation } from "./wilds-home-rotation";
+import { homeResidentLane, advanceHomeRoutine, createHomeRoutine, lookAtHomeCompany, type HomeVisit } from "./wilds-home-residents";
 
 type Site = { shelterPosition: {x:number;z:number}; cards: readonly PortableCardAsset[]; conditions:PlayState["adventureConditions"] };
-export type WildsHomeResidentsInput = Readonly<Site & {day:number; inventory:PlayState["inventory"]}>;
-type Scene = {player:{x:number;z:number}; terrainElevation:number; reducedMotion:boolean; suspended:boolean};
+export type WildsHomeResidentsInput = Readonly<Omit<Site, "cards"> & {
+  day:number; inventory:PlayState["inventory"]; rotation:ReturnType<typeof createWildsHomeRotation<PortableCardAsset>>;
+}>;
+type Scene = {visit:HomeVisit; cover?:WildsObstacleIndex; player:{x:number;z:number}; terrainElevation:number; reducedMotion:boolean; suspended:boolean};
 const spaceId = "wildz.space.outer.v1";
 
 export function WildsHomeResidents({cards,shelterPosition,conditions,runtime,obstacles,...scene}: Site & Scene & {
@@ -29,16 +32,16 @@ export function WildsHomeResidents({cards,shelterPosition,conditions,runtime,obs
     if (!cards.length) return [];
     const sample = createWildsCrewPhysicalSampler({runtime,spaceId,obstacles,originX:x,originZ:z});
     const floor = (ax:number,az:number) => wildsSiteRuntimeGroundY(runtime,spaceId,ax,az,wildsTerrainElevation(ax,az));
-    return [0,1].map(slot=>homeResidentLane({x,z},slot,sample,floor));
+    return Array.from({length:cards.length},(_,slot)=>homeResidentLane({x,z},slot,sample,floor));
   }, [cards.length,x,z,runtime,obstacles]);
   return <group name="shelter-owned-companions">{cards.map((card,index) => {
     const lane = lanes[index];
-    return lane && <Resident key={card.id} card={card} index={index} lane={lane}
+    return lane && <Resident key={`${x}:${z}:${index}:${card.id}`} card={card} index={index} lane={lane}
       paired={cards.length===2 && !!lanes[1-index]} conditions={conditions} {...scene}/>;
   })}</group>;
 }
 
-function Resident({card,index,lane,conditions,player,terrainElevation,reducedMotion,suspended,paired}:Scene & {
+function Resident({visit,cover,card,index,lane,conditions,player,terrainElevation,reducedMotion,suspended,paired}:Scene & {
   card:PortableCardAsset; index:number; lane: NonNullable<ReturnType<typeof homeResidentLane>>; paired:boolean;
   conditions:PlayState["adventureConditions"]
 }) {
@@ -47,7 +50,7 @@ function Resident({card,index,lane,conditions,player,terrainElevation,reducedMot
   const condition = useMemo(()=>readWildsCrewCondition(card,conditions),[card,conditions]);
   const recovering = useMemo(()=>!condition || !canWildsCrewTravel(condition) || condition.injuries.length>0 || condition.fatigue>=60,[condition]);
   const root = useRef<Group>(null);
-  const routine = useRef(createHomeRoutine());
+  const routine = useMemo(() => ({current:createHomeRoutine()}), []);
   const pose = useRef<WildsCreaturePose>("idle");
   const {start,end} = lane;
   useWildsEmbodiedSource(`resident:${card.id}`,()=>({
@@ -60,14 +63,15 @@ function Resident({card,index,lane,conditions,player,terrainElevation,reducedMot
     const r = routine.current;
     const wet = (wildsFieldForScene(scene)?.weather.precipitation ?? 0) > .22;
     advanceHomeRoutine(r,lane,player,index,clock.elapsedTime,dt,quiet,recovering,wet,reducedMotion,paired);
-    root.current.position.set(start.x+(end.x-start.x)*r.phase-player.x,
-      start.y+(end.y-start.y)*r.phase-terrainElevation,start.z+(end.z-start.z)*r.phase-player.z);
+    lookAtHomeCompany(visit,index,lane,r,performance.now(),dt,quiet || recovering,reducedMotion,cover);
+    const here = visit.residents[index]!;
+    root.current.position.set(here.x-player.x, here.y-terrainElevation, here.z-player.z);
     root.current.rotation.y = r.yaw;
     pose.current = r.looking ? "curious" : r.resting ? "coil" : "idle";
   },-.4);
   if (!condition) return null;
   return <group ref={root} name={`home-resident-${index+1}`} scale={index===0 ? .62 : .68}>
-    <WildsCreatureActor grounded gait={routine} poseRef={pose} injuryCount={condition.injuries.length}
+    <WildsCreatureActor grounded gait={routine} attentionYaw={routine.current.head} poseRef={pose} injuryCount={condition.injuries.length}
       accent={appearance.palette.accent} anatomy={appearance.anatomy} cadenceMs={appearance.cadenceMs}
       face={appearance.face} familyId={card.manifest.familyId} formId={card.manifest.formId}
       glow={appearance.palette.glow} identityToken={appearance.fingerprint} morphology={appearance.morphology}
