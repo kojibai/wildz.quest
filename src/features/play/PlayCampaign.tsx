@@ -1621,7 +1621,9 @@ export function PlayCampaign({
     return () => { marketActiveRef.current = false; unsubscribe(); onMarketServiceChange?.(null); };
   }, [lazyMarket, onMarketServiceChange]);
   useEffect(() => {
-    if (!lazyMarket || !worldVisible) return;
+    // The standalone sheet already reads the current listing. Only prewarm
+    // gallery rows while playing in the world.
+    if (marketOnly || !lazyMarket || !worldVisible) return;
     let cancelled = false;
     const warm = () => {
       if (cancelled || document.visibilityState !== 'visible') return;
@@ -1635,7 +1637,7 @@ export function PlayCampaign({
     }
     const timer = setTimeout(warm, 1000);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [lazyMarket, worldVisible]);
+  }, [lazyMarket, worldVisible, marketOnly]);
   const cardListAttemptsRef = useRef(new Map<string, string>());
   const listMarketCreature = useCallback(async (card: PortableCardAsset, priceCents: number) => {
     if (!lazyMarket || !Number.isSafeInteger(priceCents) || priceCents < 1) throw Error("Unlock your Explorer and enter an exact USD price.");

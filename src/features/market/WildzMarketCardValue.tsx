@@ -7,8 +7,9 @@ import { MarketAmount } from "./WildzMarketAmount";
 
 import styles from "./WildzMarketSheet.module.css";
 
-export function CardValue({ card, onChart, onVisible, compact = false, href }: {
-  card: WildzMarketOwnedCard;
+export function CardValue({ card, onChart, onVisible, compact = false, href, period }: {
+  period?: string;
+  card: WildzMarketOwnedCard | Pick<WildzMarketOwnedCard,"assetId"|"title"|"proofDigest"|"value"|"valueUnavailable">;
   onChart?(): void;
   onVisible?(assetId: string): void;
   compact?: boolean;
@@ -27,7 +28,7 @@ export function CardValue({ card, onChart, onVisible, compact = false, href }: {
   const bps = card.value?.changeBps;
   const content = <>{!compact ? <span>Proof value</span> : null}<div>
     <span className={styles.amountSlot}>{card.value ? <MarketAmount badge amount={card.value.displayUsdCents ?? card.value.proofValuePhiMicro} unit={card.value.displayUsdCents === null ? "phi" : "usd"}/> : <strong>{card.valueUnavailable ? "Value unavailable" : "—"}</strong>}</span>
-    {card.value && <ValueMovement bps={bps} period="Recent chart window"/>}
+    {card.value && <ValueMovement bps={bps} period={period??"Recent chart window"}/>}
   </div></>;
   const props = { ref: setBadge, className: styles.tileValue, "data-market-value-asset": card.assetId, title: card.valueUnavailable };
   return href

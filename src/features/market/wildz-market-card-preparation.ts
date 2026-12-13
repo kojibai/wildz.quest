@@ -2,6 +2,7 @@ import type {WildzMarketOwnedCard} from '../../lib/receiz/wildz-market-collectio
 import {parseWildzPlayerCoordinate} from '../../lib/receiz/wildz-player-coordinate';
 import {parsePublicWildsCardRecord} from '../play/public-card-record';
 import {verifyAnyWildsCard,type PortableCardAsset} from '../play/portable-card';
+import {marketCardView} from '../play/standalone-card-handoff';
 import {renderWildsCardSvg} from '../play/card-svg';
 import {createWildzMarketGalleryImage} from './wildz-market-gallery-image';
 
@@ -66,6 +67,8 @@ export function readWildzMarketCard(card:WildzMarketOwnedCard,signal?:AbortSigna
    if(card.asset.id!==card.assetId||card.asset.proof.digest!==card.proofDigest||!verifyAnyWildsCard(card.asset).ok)throw Error('This exact card revision could not be verified.');
    return card.asset;
   }
+  const carried=marketCardView(card.assetId);
+  if(carried?.digest===card.proofDigest&&verifyAnyWildsCard(carried.asset).ok)return carried.asset;
   const owner=parseWildzPlayerCoordinate(card.ownerHandle || card.artworkOwnerHandle || "");
   if(!owner)throw Error('The card owner could not be resolved.');
   const path=`/api/cards/${encodeURIComponent(card.assetId)}`;

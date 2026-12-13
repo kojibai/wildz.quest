@@ -1,15 +1,19 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { MarketCardArrival } from "../market/MarketCardArrival";
 import Image from "next/image";
 import QRCode from "qrcode";
 import { ArrowUpRight, Copy, QrCode, Share2, X } from "lucide-react";
 import { canonicalPublicProofJson } from "./living-card-dossier";
 import { downloadCardJson, StandaloneCardProof } from "./StandaloneCardProof";
 import layout from "./StandaloneCard.module.css";
-import { Suspense, use, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, use, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { carryCardToMarket, type MarketView } from "./standalone-card-handoff";
+import type { WildzMarketValueRead } from "../market/wildz-market-value";
 import { WildzMarketAssetInsights } from "../market/WildzMarketInsights";
-import { createWildzMarketValueBrowserPortV129 } from "../market/wildz-market-value-browser-v129";
+import { createCardValueReader } from "../market/verified-card-value-reader";
 import { WildzCardDetail } from "../market/WildzCardDetail";
 import styles from "../market/WildzMarketSheet.module.css";
 import { WILDZ_PRODUCT } from "@/lib/wildz/product";
@@ -90,21 +94,45 @@ function CardView({assetId, asset, held, publication = null, loading}: {
     return () => { active = false; };
   }, [url]);
   const qr=code?.url===url?code.data:"";
+  const estimate=useRef<WildzMarketValueRead | undefined>(undefined);
+  const router=useRouter();
+  const movement=useRef<MarketView["movement"]>(undefined);
+  const [arrival,setArrival]=useState<MarketView>();
+  const [openingMarket,startMarket]=useTransition();
+  const marketUrl=`/market?card=${encodeURIComponent(assetId)}`;
+  const enterMarket=(event:{preventDefault():void})=>{
+    if(!asset)return;
+    setArrival(carryCardToMarket(asset,estimate.current,qr,movement.current));
+    event.preventDefault();
+    startMarket(()=>router.push(marketUrl));
+  };
+  if(openingMarket&&asset)return <main className={styles.sheet} style={{height:"100dvh"}} aria-label="Player market">
+    <div className={styles.marketScroll}>
+      <div className={styles.backdrop} data-tab="browse" aria-hidden="true"><Image src="/images/market/forest-header.webp" alt="" fill sizes="100vw"/></div>
+      <div className={styles.content}>
+        <header className={styles.header}>
+          <Link href="/#play" className={styles.backLink} prefetch={false}>Back to world</Link>
+          <div className={styles.brand}><Image src="/brand/wildz-wordmark.svg" alt="Wildz" width={320} height={64} style={{height:"auto"}}/><span>/</span><span>Market</span></div>
+        </header>
+        <MarketCardArrival asset={asset} estimate={arrival?.estimate} initialMovement={arrival?.movement} qr={qr}/>
+      </div>
+    </div>
+  </main>;
   const navigation = <>
     <Link className="wilds-card-home" href="/#play">
       <Image src="/brand/wildz-wordmark.svg" width={115} height={23} alt="Back to Wildz" unoptimized/>
     </Link>
     <div className={layout.actions}>
       {url&&<ShareCard key={url} url={url} qr={qr} name={asset!.manifest.name}/>}
-      <Link className={styles.cardRoute} href={`/market?card=${encodeURIComponent(assetId)}`} prefetch={false}>Open in Market <ArrowUpRight size={16}/></Link>
+      <Link className={styles.cardRoute} href={marketUrl} prefetch={true} onNavigate={enterMarket}>Open in Market <ArrowUpRight size={16}/></Link>
     </div>
   </>;
   return <main className={`${styles.sheet} ${styles.standalone}`}>
     <div className={styles.cardContent}>
       {asset ? <WildzCardDetail asset={asset} label="Creature details" navigation={navigation}
         kind={asset.manifest.rarity} title={asset.manifest.name}
-        proof={<StandaloneCardProof asset={asset}/>}
-        showcase={media=><StandaloneInsights key={`chart:${asset.proof.digest}`} asset={asset} media={media}/>}
+        proof={<StandaloneCardProof asset={asset}/>} onMarket={enterMarket}
+        showcase={media=><StandaloneInsights key={`chart:${asset.proof.digest}`} asset={asset} media={media} estimate={estimate} movement={movement}/>}
         media={<div className={layout.stage}>
           <div className={styles.cardPreview} data-full>
             <WildsCardScene asset={asset} origin={WILDZ_PRODUCT.origin} qr={qr} tapToFlip interactive
@@ -153,13 +181,10 @@ function ShareCard({url,qr,name}:{url:string;qr:string;name:string}){
   </>;
 }
 
-function StandaloneInsights({asset,media}: {asset: PortableCardAsset;media:ReactNode}) {
-  const [reader] = useState(() => {
-    const local = createWildzMarketValueBrowserPortV129({card:id=>id===asset.id?asset:null, artwork:false});
-    return {readValue:local.read, release:local.release};
-  });
+function StandaloneInsights({asset,media,estimate,movement}: {movement:React.RefObject<MarketView["movement"]>;asset: PortableCardAsset;media:ReactNode;estimate:React.RefObject<WildzMarketValueRead|undefined>}) {
+  const [reader] = useState(()=>createCardValueReader(asset,result=>{estimate.current=result;}));
   useEffect(() => () => reader.release?.(), [reader]);
-  return <WildzMarketAssetInsights asset={asset} assetId={asset.id} proofDigest={asset.proof.digest} service={reader} sales={[]} transfers={[]}
+  return <WildzMarketAssetInsights asset={asset} assetId={asset.id} proofDigest={asset.proof.digest} service={reader} onMovement={next=>{movement.current=next;}} sales={[]} transfers={[]}
     showcase={{media,identity:<div className={layout.identity}>
       <div><span data-rarity={asset.manifest.rarity}>{asset.manifest.rarity}</span>{asset.manifest.cardNumber}</div>
       <h1>{asset.manifest.name}</h1>

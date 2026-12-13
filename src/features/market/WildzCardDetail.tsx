@@ -10,7 +10,8 @@ import styles from "./WildzMarketSheet.module.css";
 
 /** The same full card, title and reading order in the gallery, listing and public link.
  * Only Market supplies a live offer or a purchase review. */
-export function WildzCardDetail({ label, navigation, media, kind, title, heading, children, share, asset, onAsset, showcase, proof }: {
+export function WildzCardDetail({ label, navigation, media, kind, title, heading, children, share, asset, onAsset, showcase, proof, onMarket }: {
+  onMarket?(event:{preventDefault():void}): void;
   showcase?(media: ReactNode): ReactNode;
   proof?: ReactNode;
   label: string;
@@ -36,7 +37,7 @@ export function WildzCardDetail({ label, navigation, media, kind, title, heading
     <div className={styles.detailNav}>{navigation}</div>
     {showcase && complete ? <>
       {showcase(typeof media === "function" ? media(receive) : media)}
-      <CardReading key={complete.proof.digest} asset={complete} proof={proof}/>
+      <CardReading key={complete.proof.digest} asset={complete} proof={proof} onMarket={onMarket}/>
       {children}
     </> : <div className={styles.detailLayout}>
       <div className={styles.detailMedia}>{typeof media === "function" ? media(receive) : media}</div>
@@ -53,7 +54,7 @@ export function WildzCardDetail({ label, navigation, media, kind, title, heading
   </section>;
 }
 
-function CardReading({asset,proof}: {asset: PortableCardAsset;proof?:ReactNode}) {
+function CardReading({asset,proof,onMarket}: {asset: PortableCardAsset;proof?:ReactNode;onMarket?(event:{preventDefault():void}):void}) {
   const [tab, setTab] = useState<"Overview" | "Proof" | "Lineage" | "Offers">("Overview");
   const growth = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset) : null;
   const detail = useMemo(() => {
@@ -69,7 +70,7 @@ function CardReading({asset,proof}: {asset: PortableCardAsset;proof?:ReactNode})
             <button aria-pressed={tab === item} key={item} onClick={() => setTab(item)} type="button">{item}</button>)}</div>
           {tab==="Proof"&&proof ? proof : <>
           <p>{detail}</p>
-          {tab==="Offers"&&proof&&<Link href={`/market?card=${encodeURIComponent(asset.id)}`}>View in Market →</Link>}
+          {tab==="Offers"&&proof&&<Link prefetch={true} onNavigate={onMarket} href={`/market?card=${encodeURIComponent(asset.id)}`}>View in Market →</Link>}
           {tab==="Lineage"&&proof&&<dl className={styles.detailFacts}>
             <div><dt>Root card</dt><dd>{asset.manifest.lineage.rootAssetId}</dd></div>
             <div><dt>Captured</dt><dd>{asset.manifest.capturedAt}</dd></div>

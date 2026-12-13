@@ -208,3 +208,52 @@ test('card prices keep every digit and cent even beyond safe integer precision',
  }
  assert.equal(renderToStaticMarkup(<MarketAmount amount="123456789012345678901" unit="phi"/>).replace(/<[^>]*>/g,''),'123456789012345.678901 Φ');
 });
+
+test("a QR arrival renders its verified card before Market can read, without inventing an owner or sale",async context=>{
+ const {carryCardToMarket,marketCardView,releaseMarketCardView,retainMarketCardView}=await import("../src/features/play/standalone-card-handoff");
+ const {readWildzMarketCard}=await import("../src/features/market/wildz-market-card-preparation");
+ const {calculateWildzMarketLocalValueV129}=await import("../src/features/market/wildz-market-value-local-v129");
+ const previous=Object.getOwnPropertyDescriptor(globalThis,"window");
+ Object.defineProperty(globalThis,"window",{configurable:true,value:{location:{href:"https://wildz.quest/market"}}});
+ const held=initialPlayState.inventory[0]!;
+ context.after(()=>{
+  const arrival=marketCardView(held.id);
+  if(arrival)releaseMarketCardView(arrival);
+  if(previous)Object.defineProperty(globalThis,"window",previous);else Reflect.deleteProperty(globalThis,"window");
+ });
+ const estimate=await calculateWildzMarketLocalValueV129(held,{valuationKaiUPulse:"15620793067140"});
+ assert.equal(estimate.status,"ready");
+ carryCardToMarket(held,estimate);
+ const carried=marketCardView(held.id);
+ assert.ok(carried);
+ assert.equal(carried.asset,held);
+ assert.equal(carried.estimate,estimate);
+ assert.equal(marketCardView("wilds:unrelated"),undefined);
+ const f=fixture({status:"loading",collection:[],listings:[]});
+ const html=renderToStaticMarkup(<WildzMarketSheet service={f.service} connected initialAssetId={held.id}/>);
+ assert.match(html,/wilds-card-scene/);
+ assert.ok(html.includes(held.manifest.name));
+ assert.match(html,/Checking current listings/);
+ assert.ok(html.includes(`data-market-value-asset="${held.id}"`));
+ assert.match(html,/data-direction=/);
+ assert.match(html,/Live proof value/);
+ assert.doesNotMatch(html,/Review purchase|Make offer|Find your legend|Owned by/);
+ assert.equal(f.calls(),0);
+ const row={assetId:held.id,title:held.manifest.name,proofDigest:held.proof.digest,ownerHandle:seller,claimKaiUPulse:null,claimHead:null};
+ assert.equal(await readWildzMarketCard(row),held);
+ const live=fixture({collection:[row],listings:[]});
+ const arrived=renderToStaticMarkup(<WildzMarketSheet service={live.service} connected initialAssetId={held.id}/>);
+ assert.match(arrived,/wilds-card-scene/);
+ assert.match(arrived,/Owned by/);
+ assert.doesNotMatch(arrived,/Checking current listings/);
+ assert.equal(live.calls(),0);
+ releaseMarketCardView(carried);
+ assert.equal(marketCardView(held.id),undefined);
+ const release=retainMarketCardView(carried);
+ assert.equal(marketCardView(held.id),carried);
+ release();
+ const modified=structuredClone(held);
+ modified.manifest.name="Tampered";
+ carryCardToMarket(modified,estimate);
+ assert.equal(marketCardView(held.id),undefined);
+});

@@ -23,8 +23,8 @@ function kai(u:number){
 }
 
 export type ChartMovement = {period:string; bps:string|null};
-export function WildzValueChart({asset,value,unit,onMovement}:{onMovement?:(movement:ChartMovement)=>void;asset?:PortableCardAsset;value:WildzMarketValueProjection;unit:"phi"|"usd"}){
- const [range,setRange]=useState<Range>("All"),[open,setOpen]=useState(false);
+export function WildzValueChart({asset,value,unit,onMovement,initialPeriod}:{initialPeriod?:string;onMovement?:(movement:ChartMovement)=>void;asset?:PortableCardAsset;value:WildzMarketValueProjection;unit:"phi"|"usd"}){
+ const [range,setRange]=useState<Range>(()=>initialPeriod&&Object.hasOwn(windows,initialPeriod)?initialPeriod as Range:"All"),[open,setOpen]=useState(false);
  const [history,setHistory]=useState<{asset:PortableCardAsset;timeline?:Timeline;rate?:string}>();
  const [series,setSeries]=useState<{timeline:Timeline;range:Range;points:WildzMarketValuePoint[]}>();
  const [cursor,setCursor]=useState<number|null>(null);

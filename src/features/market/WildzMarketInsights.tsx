@@ -34,8 +34,9 @@ export function WildzMarketTradeHistory({sales,transfers,assetId}:{sales:readonl
  </section>;
 }
 
-export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,sales,transfers,initialValue,readDetails,active=true,showcase}:{showcase?:{identity:ReactNode;media:ReactNode};ask?:string;asset?:PortableCardAsset;assetId:string;proofDigest:string;service:Pick<WildzMarketServiceV128,'readValue'>|null;sales:readonly WildzMarketSale[];transfers:readonly WildzMarketTransfer[];initialValue?:WildzMarketValueRead;readDetails?():Promise<WildzMarketValueRead>;active?:boolean}){
+export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,sales,transfers,initialValue,readDetails,active=true,showcase,hideTrades,initialPeriod,onMovement}:{initialPeriod?:string;onMovement?(movement:ChartMovement):void;hideTrades?:boolean;showcase?:{identity:ReactNode;media:ReactNode};ask?:string;asset?:PortableCardAsset;assetId:string;proofDigest:string;service:Pick<WildzMarketServiceV128,'readValue'>|null;sales:readonly WildzMarketSale[];transfers:readonly WildzMarketTransfer[];initialValue?:WildzMarketValueRead;readDetails?():Promise<WildzMarketValueRead>;active?:boolean}){
  const [movement,setMovement]=useState<ChartMovement>();
+ useEffect(()=>{if(showcase&&movement)onMovement?.(movement);},[movement,onMovement,showcase]);
  const [calculationOpen,setCalculationOpen]=useState(false);
  const [read,setRead]=useState<{assetId:string;service:Pick<WildzMarketServiceV128,'readValue'>;result:WildzMarketValueRead}|null>(null),[unit,setUnit]=useState<'phi'|'usd'>('usd');
  const needDetails=calculationOpen&&!!readDetails;
@@ -74,6 +75,10 @@ export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,
   });
   if(headline.current)observer.observe(headline.current);
   if(valuePanel.current)observer.observe(valuePanel.current);
+  // The Market detail price is above the fold even when its chart is below it.
+  // Share this pulse observer instead of scheduling a second valuation.
+  const badge=valuePanel.current?.closest?.('[data-market-scroll], [aria-label="Player market"]')?.querySelector(`.${styles.detailNav} [data-market-value-asset]`);
+  if(badge?.getAttribute('data-market-value-asset')===assetId)observer.observe(badge);
   schedule();
   document.addEventListener('visibilitychange',schedule);
   return()=>{current=false;observer.disconnect();clearTimeout(timer);document.removeEventListener('visibilitychange',schedule);};
@@ -108,14 +113,14 @@ export function WildzMarketAssetInsights({asset,ask,assetId,proofDigest,service,
    {modifiers?<p className={styles.modifiers}><span>{modifiers.rarity} ×{(Number(modifiers.rarityMultiplierBps)/10000).toLocaleString('en-US')}</span>{namePercent>0&&<span>Original name +{namePercent}%</span>}{bonus>0n&&<span>Progression bonus +{growthPercentLabel(bonus)}</span>}</p>:null}
    {ask&&<p className={styles.ask}>Seller asks <MarketAmount unit="usd" amount={ask}/></p>}
    {(!showcase||!value)&&<p className={styles.valueSubline}>{value?formatWildzMarketKai(value.valuationKaiUPulse):result?.status==='unavailable'?result.message:service?.readValue?'Checking proof value…':'No verified valuation is available for this card yet.'}</p>}
-   {value?<WildzValueChart key={proofDigest} asset={held} value={value} unit={displayUnit} onMovement={showcase?setMovement:undefined}/>:null}
+   {value?<WildzValueChart key={proofDigest} asset={held} value={value} unit={displayUnit} initialPeriod={initialPeriod} onMovement={showcase?setMovement:onMovement}/>:null}
    <details className={styles.valueDetails} onToggle={event=>{
     setCalculationOpen(event.currentTarget.open);
    }}>
     <summary>How this value is calculated<ChevronDown size={17}/></summary>
     {calculationOpen&&(value?<ValueDetails value={value} namePercent={namePercent} asset={held}/>:<p>The calculation will appear with the verified value.</p>)}
    </details>
-  </section>{!showcase&&<WildzMarketTradeHistory assetId={assetId} sales={sales} transfers={transfers}/>}
+  </section>{!showcase&&!hideTrades&&<WildzMarketTradeHistory assetId={assetId} sales={sales} transfers={transfers}/>}
  </div>;
 }
 
