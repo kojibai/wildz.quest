@@ -92,14 +92,25 @@ export async function prepareWildzMarketFundingV128(request:WildzMarketFundingRe
    return {status:'pending',message:'Check the original card checkout again while Receiz confirms its status.'};
   if(checked.isPaid===true&&response.settlement==null)return {status:'pending',message:'Receiz is confirming your wallet credit. Resume this same checkout shortly.'};
   if(checked.isPaid===true&&(!object(response.settlement)||response.settlement.userId!==owner.ownerReceizId||response.settlement.amountUsdCents!==request.topupUsdCents||!unsigned(response.settlement.amountPhiMicro)||BigInt(response.settlement.amountPhiMicro)===0n))throw Error('The card checkout settlement belongs to another buyer or amount.');
+  if(checked.state==='expired' && checked.isPaid===false)return {status:'expired',message:'This card checkout expired. No purchase payment was sent. Approve again to open a new checkout.'};
+  if(checked.isPaid===false && checked.state!=='open')
+   return {status:'pending',message:'Receiz is checking the original deposit. Check this order again before paying.'};
  }
- const wallet=await deps.walletSummary(),actual=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:owner.ownerReceizId,ownerHandle:owner.profileHandle,priceUsdCents:quote.priceUsdCents,currentKai:deps.currentKai()});
- if(quote.expiresAtKai<=deps.currentKai()||!sameWildzMarketConnectQuoteV128(quote,actual))return {status:'review-required',message:checked?.isPaid===true?'Your card funded your wallet. Review the current price and Phi amount before approving this purchase.':'Review the current price and Phi amount before opening card checkout.'};
- const topup=marketFundingShortfallV128(wallet,quote);
+ const wallet=await deps.walletSummary(),now=deps.currentKai();
+ const actual=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:owner.ownerReceizId,ownerHandle:owner.profileHandle,priceUsdCents:quote.priceUsdCents,currentKai:now});
+ const stale=quote.expiresAtKai<=now||!sameWildzMarketConnectQuoteV128(quote,actual);
+ // A wallet deposit can outlive the purchase quote. Keep the original
+ // session while it is needed, but never approve a debit on a stale quote.
+ const open=checked?.isPaid===false;
+ const review={status:'review-required' as const,message:checked?.isPaid===true?'Your card funded your wallet. Review the current price and Phi amount before approving this purchase.':'Review the current price and Phi amount before opening card checkout.'};
+ if(stale && !open)return review;
+ const topup=marketFundingShortfallV128(wallet,actual);
+ if(stale && !topup)return review;
+ if(open && topup && topup.toString()!==request.topupUsdCents)
+  return {status:'pending',message:'Your balance changed. The open card checkout no longer matches the shortfall. Check again after it expires or your wallet updates.'};
  if(!topup)return {status:'ready',message:'Your wallet covers the exact purchase. Payment and delivery still require their original approvals.'};
  if(request.action==='read')return {status:'pending',needsFunding:true,topupUsdCents:topup.toString(),message:'Your wallet is short. Open Market and resume this purchase to fund your wallet by card.'};
  if(checked){
-  if(checked.state==='expired' && checked.isPaid===false)return {status:'expired',message:'This card checkout expired. No purchase payment was sent. Approve again to open a new checkout.'};
   if(checked.isPaid===true)return {status:'pending',message:'Your card payment is confirmed. Check this same purchase again while the spendable wallet balance updates.'};
   if(checked.state==='open' && checked.mode==='embedded' && deps.embedded && checked.embedUrl)
    return {status:'checkout',message:'Continue the original wallet deposit.',sessionId:request.sessionId,topupUsdCents:request.topupUsdCents,embedded:readBankeizCheckout(checked,deps.origin)};

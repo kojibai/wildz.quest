@@ -127,10 +127,19 @@ export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,deco
  const retained=(key:string)=>pinned.has(key)||nearby.has(key);
  const preparedCache=taskCache<PreparedWildzMarketCard>(retained);
  const completed=new Map<string,PreparedWildzMarketCard>();
+ // Share a compact tile only for the very same live record and decoded
+ // front. A new price, owner snapshot or replaced front invalidates it.
+ const views=new WeakMap<WildzMarketOwnedCard,{front:PreparedWildzMarketGalleryCard;view:PreparedWildzMarketGalleryCard}>();
  const gallery=new Map<string,PreparedWildzMarketGalleryCard>();let galleryKeys:Set<string>|null=null;
  const api={retainGallery(cards:readonly WildzMarketOwnedCard[]){galleryKeys=new Set(cards.map(wildzMarketCardKey));for(const key of gallery.keys())if(!galleryKeys.has(key))gallery.delete(key);},peekGallery(cards:readonly WildzMarketOwnedCard[]){
   return new Map(cards.flatMap(current=>{const key=wildzMarketCardKey(current),held=gallery.get(key);if(!held)return [];
-   const card={...held.card,...withoutAsset(current)};objectArtwork.set(card,{digest:card.proofDigest,url:held.imageUrl});return [[key,{...held,card}] as const];
+   const cached=views.get(current);
+   if(cached?.front===held)return [[key,cached.view] as const];
+   const card={...held.card,...withoutAsset(current)};
+   objectArtwork.set(card,{digest:card.proofDigest,url:held.imageUrl});
+   const view={...held,card};
+   views.set(current,{front:held,view});
+   return [[key,view] as const];
   }));
  },async read(card:WildzMarketOwnedCard,signal?:AbortSignal){assertActive(signal);return completed.get(wildzMarketCardKey(card))?.card.asset??await readCard(card,signal);},pin(cards:readonly WildzMarketOwnedCard[]){pinned.clear();cards.slice(0,6).forEach(card=>pinned.add(wildzMarketCardKey(card)));},protect(cards:readonly WildzMarketOwnedCard[]){nearby.clear();cards.slice(0,36).forEach(card=>nearby.add(wildzMarketCardKey(card)));},peek(cards:readonly WildzMarketOwnedCard[]){
   return new Map(cards.flatMap(card=>{const key=wildzMarketCardKey(card),ready=completed.get(key);return ready?[[key,ready] as const]:[];}));

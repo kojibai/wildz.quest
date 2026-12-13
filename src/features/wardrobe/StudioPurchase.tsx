@@ -10,7 +10,8 @@ import {openBeanDelivery} from "./trail-bean-order";
 import {openPhotoPass} from "./photo-pass";
 import {studioOrder, primaryDesigns, type StudioCart} from "./primary";
 import type {WildzMarketConnectQuoteV128} from "../../lib/receiz/wildz-market-quote-v128";
-import {retainPurchase,saveEquipped} from "./custody";
+import {studioRequest} from "./studio-request";
+import {retainPurchase} from "./custody";
 import {WildzPrice} from "../market/WildzPrice";
 import {formatWildsUsdCents} from "../play/wallet/wilds-wallet-format";
 import {type Look,type Selection} from "./styles";
@@ -24,14 +25,6 @@ export async function readPhotoPass(keyId:string,owner:string){
   const held=await db.read("meta",passKey(keyId));
   return held ? !!await openPhotoPass(held,keyId,owner) : false;
 }
-export async function studioRequest(owner:string,keyId:string,cart:StudioCart,action:string,extra:object={}) {
-  const response=await fetch("/api/wilds/wardrobe/purchase",{method:"POST",credentials:"same-origin",redirect:"error",
-    headers:{"content-type":"application/json"},cache:"no-store",body:JSON.stringify({owner,keyId,cart,action,...extra})});
-  const data=await response.json();
-  if(!response.ok)throw Error(data.error||"Check the original order again.");
-  return data;
-}
-
 export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBusy,busy,save,onRate,resuming,onBeans}:{
   onBeans?(credit:Awaited<ReturnType<typeof openBeanDelivery>>):Promise<void>;
   resuming?:boolean;cart:StudioCart;scope:string;keyId:string;owner:string;selection:Selection;busy:boolean;
@@ -41,6 +34,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
   const [panel,setPanel]=useState<BankeizCheckout>();
   const [exact,setExact]=useState<string>();
   const [topup,setTopup]=useState<string>();
+  const [step,setStep]=useState("");
   const [note,setNote]=useState("");
   const preview=useRef<Pending|null>(null);
   const live=useRef(true), running=useRef(false);
@@ -50,7 +44,8 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
     if(busy||running.current)return;
     running.current=true;
     onBusy(true);
-    setNote(phase==="pay"?"Confirming the payment to @wildz…":phase==="resume"?"Checking your saved order…":"Checking your wallet and the selected pieces…");
+    setStep(phase==="pay"?"Authorizing…":phase==="resume"?"Finding order…":phase==="fund"?"Opening card…":"Reviewing…");
+    setNote(phase==="fund"?"Preparing card checkout…":phase==="pay"?"Confirming the payment to @wildz…":phase==="resume"?"Checking your saved order…":"Checking your wallet and the selected pieces…");
     const current=()=>{
       if(!live.current)throw Error("Reopen the original explorer’s Studio.");
       return {keyId,ownerHandle:owner};
@@ -74,7 +69,9 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         current();onComplete();
       };
       current();
-      const request=(action:string,extra?:object)=>studioRequest(owner,keyId,cart,action,extra);
+      const request=(action:Parameters<typeof studioRequest>[3],extra?:object)=>studioRequest(owner,keyId,cart,action,extra,{
+        checkCurrent:current,onRefresh:()=>{setStep("Connecting…");setNote("Refreshing your wallet session…");}
+      });
       const savedOrder=await readStudioOrder(scope);
       if(savedOrder && preview.current && savedOrder.purchaseId!==preview.current.purchaseId)
         throw Error("Another window changed this order. Reopen the Studio to review it.");
@@ -86,9 +83,6 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         const held=await db.read("meta","wildz:beans:original:"+pending.purchaseId);
         if(held)return await finishBeans(held,pending);
       }
-      // A freshly staged review already has a wallet read session. The actual
-      // transfer always requires its own signed consent and server admission.
-      if(!pending && !await authorizeWildsWalletReadWithIdentity(keyId))throw Error("Reconnect your wallet to continue.");
       current();
       const fresh=!pending;
       let quotedShortfall:string|undefined;
@@ -131,11 +125,15 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         studioReview:pending.staged ? {attemptId:order.leg.attemptId,staged:pending.staged} : undefined,
         beforeSubmit:async(_,receipt)=>{
           current();
+          setStep("Reserving…");
           if((await request("lock",{attempt:receipt.attempt,quote})).locked!==true)throw Error("Review your payment again.");
+          current();setStep("Paying…");setNote("Sending the approved payment to @wildz…");
         }});
       const submitted=payment.submissionPhase(order.leg);
       const recover=submitted==="submitted"||submitted==="rejected";
-      if(pending && !fresh && (recover || (pending.renewed && !pending.funding && phase==="resume")) &&
+      // Rejections and legacy unstaged payments use the separate wallet observer.
+      // Staged Studio orders go directly to the authenticated delivery route.
+      if(!fresh && (submitted==="rejected" || (recover && !pending.staged)) &&
         !await authorizeWildsWalletReadWithIdentity(keyId))throw Error("Reconnect your wallet to continue.");
       current();
       // A fresh quote already priced the cart and checked the same wallet.
@@ -213,7 +211,8 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       if((result.status!=="committed" && result.status!=="pending") || receipt?.schema!=="wildz.wallet.connect-transfer-receipt.v1")
         throw Error(result.message||"Check this payment again.");
       current();
-      setNote("Checking your payment and preparing your originals…");
+      setStep("Confirming…");
+      setNote("Verifying the original transfer and preparing your order…");
       const delivery=await request("deliver",{quote,attempt:receipt.attempt});
       current();
       if(delivery.review){
@@ -230,6 +229,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
           "No transfer recorded. Confirm the updated amount to pay @wildz using the same payment reference.");
         return;
       }
+      setStep("Saving…");setNote("Verifying your originals on this device…");
       if(cart.beans)return await finishBeans(delivery.beans,pending);
       if(cart.photo){
         const pass=await openPhotoPass(delivery.pass,keyId,owner,order.purchaseId);
@@ -240,13 +240,12 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         });
         current();onComplete();return;
       }
-      await retainPurchase(scope,owner,delivery.originals,order);
-      current();
-      const equipped=await saveEquipped(scope,owner,pending.selection);
+      const equipped=await retainPurchase(scope,owner,delivery.originals,order,{selection:pending.selection,checkCurrent:current});
       current();onComplete(equipped);
     } catch(error){
       if(live.current)setNote(error instanceof Error && error.message ? error.message:"Reopen your order to continue.");
     } finally {
+      if(live.current)setStep("");
       running.current=false;
       onBusy(false);
     }
@@ -256,7 +255,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
     <div><span><small>{cart.beans?"Trail Beans":cart.photo?"Photo Face":cart.ids.length+" new"}</small><strong><WildzPrice phiFirst cents={cart.cents} exact={exact}/></strong></span>
       {save && phase==="review" && <button disabled={busy} onClick={save}>Save look</button>}
       <button className={css.primary} disabled={busy} onClick={proceed}>
-        {busy?"Checking…":phase==="pay"?"Confirm purchase":phase==="fund"?(topup?"Add "+topup+" by card":"Fund by card"):phase==="resume"?"Check order":"Review payment"}
+        {busy?(step||"Saving…"):phase==="pay"?"Confirm purchase":phase==="fund"?(topup?"Add "+topup+" by card":"Fund by card"):phase==="resume"?"Check order":"Review payment"}
       </button></div>
     {panel && <BankeizCardPanel checkout={panel} onDismiss={()=>setPanel(undefined)}
       onCheck={()=>{setPanel(undefined);void proceed();}}/>}

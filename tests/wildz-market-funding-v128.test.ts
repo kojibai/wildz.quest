@@ -150,3 +150,27 @@ test('embedded checkout funds exactly the uncovered amount and checks the same b
  f.session({ok:true,session:{...checkout,isPaid:true,state:'paid'},settlement:{userId:owner.ownerReceizId,amountUsdCents:'100',amountPhiMicro:'400000'}});
  assert.equal((await read()).status,'ready');
 });
+
+test('an expired purchase quote cannot replace an open deposit or approve a stale debit',async()=>{
+ const f=fixture();
+ const request={action:'check' as const,purchaseId,quote,sessionId:'cs_test_12345678',topupUsdCents:'125'};
+ const session={sessionId:request.sessionId,isPaid:false,state:'open',currency:'usd',amountUsdCents:'125',
+  referenceId:wildzMarketFundingReferenceV128(owner.profileHandle,purchaseId,quote),checkoutUrl:'https://checkout.stripe.com/c/pay/cs_test_12345678'};
+ f.deps.currentKai=()=>quote.expiresAtKai;
+ const check=()=>prepareWildzMarketFundingV128(request,owner,f.deps);
+ f.session({ok:true,session});
+ const original=await check();
+ assert.equal(original.status,'checkout');
+ assert.equal(original.sessionId,session.sessionId);
+ f.funds('100000');
+ assert.equal((await check()).status,'pending');
+ f.funds('500000');
+ f.session({ok:true,session:{...session,state:'processing'}});
+ assert.equal((await check()).status,'pending');
+ f.session({ok:true,session:{...session,state:'paid',isPaid:true},settlement:{userId:owner.ownerReceizId,amountUsdCents:'125',amountPhiMicro:'500000'}});
+ assert.equal((await check()).status,'review-required');
+ f.session({ok:true,session:{...session,state:'expired'}});
+ f.deps.walletSummary=async()=>{throw Error('unnecessary wallet read');};
+ assert.equal((await check()).status,'expired');
+ assert.equal(f.count(),0);
+});

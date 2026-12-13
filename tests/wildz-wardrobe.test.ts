@@ -467,7 +467,9 @@ test('a five-piece random look reviews one wallet snapshot, confirms once, and r
   const {deriveWildzMarketConnectQuoteV128}=await import('../src/lib/receiz/wildz-market-quote-v128');
   const {marketFundingShortfallV128}=await import('../src/lib/receiz/wildz-market-funding-v128');
   const {artifacts,encode}=await fixture();
-  const db=createMemoryWildzContinuityDatabase(),closet=wardrobeStore(db,artifacts);
+  let verifications=0;
+  const counted:WildsWalletBearerOpenPort={verifyAndOpen(...args){verifications++;return artifacts.verifyAndOpen(...args);}};
+  const db=createMemoryWildzContinuityDatabase(),closet=wardrobeStore(db,counted);
   const selection=selectedIds(randomLook(pieces,{},()=>.4));
   const ids=Object.values(selection),cents=reviewPrimary(alice,ids,new Set()).total;
   assert.equal(ids.length,5);
@@ -482,7 +484,7 @@ test('a five-piece random look reviews one wallet snapshot, confirms once, and r
   const staged={status:"staged",rail:"settlement",attempt:payment.receipt.attempt,amountPhiMicro:quote.amountPhiMicro,expiresAtKai:121};
   const mount=()=>mountFrameComponent('src/features/wardrobe/StudioPurchase.tsx',['StudioPurchase'],{
     Error,db,pendingKey,readStudioOrder,primaryDesigns,studioOrder,css:{},WildzPrice:'price',
-    authorizeWildsWalletReadWithIdentity:async()=>true,
+    authorizeWildsWalletReadWithIdentity:async()=>{throw Error("unexpected duplicate wallet authorization");},
     createWildzMarketFundingBrowserV128:()=>{throw Error('unnecessary second pricing pass');},
     createWildsWalletConnectPhiPort:({beforeSubmit,studioReview}:{studioReview?:{attemptId:string;staged:unknown};beforeSubmit:(leg:unknown,receipt:unknown)=>Promise<void>})=>({
       submissionPhase:()=>sends?'submitted':'none',
@@ -525,7 +527,9 @@ test('a five-piece random look reviews one wallet snapshot, confirms once, and r
   await resume.button.onClick();
   assert.equal(done,true,render().note);
   assert.deepEqual([quotes,locks,sends,observations,deliveries],[1,1,1,1,2]);
-  assert.deepEqual(selectedIds(await wardrobeStore(db,artifacts).readEquipped(scope,aliceHandle)),selection);
+  assert.equal(verifications,5);
+  assert.deepEqual(selectedIds(await wardrobeStore(db,counted).readEquipped(scope,aliceHandle)),selection);
+  assert.equal(verifications,10);
   assert.ok(!await readStudioOrder());
   ui.unmount();
 });
@@ -626,4 +630,49 @@ test('Check order reopens a blocked five-piece purchase without sending until a 
   assert.deepEqual(selectedIds(await closet.readEquipped(scope,aliceHandle)),selection);
   assert.ok(!await readStudioOrder());
   ui.unmount();
+});
+
+test("Studio reuses authenticated sessions and renews only explicit pre-action challenges once",async()=>{
+  const {studioRequest}=await import("../src/features/wardrobe/studio-request");
+  const cart={character:alice,ids:[first.id],photo:false,cents:399};
+  const challenge=()=>Response.json({code:"STUDIO_WALLET_SESSION_REQUIRED",error:"Reconnect"},{status:401});
+  let renewals=0;
+  const bodies:string[]=[];
+  const replies=[Response.json({quote:1}),challenge(),Response.json({originals:[]}),challenge(),challenge(),
+    challenge(),challenge(),Response.json({error:"Wrong owner"},{status:403})];
+  const options={
+    authorize:async(key:string)=>{assert.equal(key,alice.identityRef);renewals++;return true;},
+    fetcher:async(_input:RequestInfo|URL,init?:RequestInit)=>{
+      assert.ok(init?.signal);
+      bodies.push(String(init.body));
+      return replies.shift()!;
+    }
+  };
+  const request=(action:"quote"|"deliver"|"lock"|"release")=>
+    studioRequest(aliceHandle,alice.identityRef,cart,action,{attempt:"original"},options);
+  assert.deepEqual(await request("quote"),{quote:1});
+  assert.equal(renewals,0);
+  await request("deliver");
+  assert.equal(renewals,1);
+  assert.equal(bodies[1],bodies[2]);
+  await assert.rejects(request("quote"),/Reconnect/);
+  for(const action of ["lock","release"] as const)await assert.rejects(request(action),/Reconnect/);
+  await assert.rejects(request("deliver"),/Wrong owner/);
+  assert.equal(renewals,2);
+  assert.equal(bodies.length,8);
+});
+
+test("a stalled Studio response returns to the same order without replaying the request",async t=>{
+  const {studioRequest}=await import("../src/features/wardrobe/studio-request");
+  const cart={character:alice,ids:[first.id],photo:false,cents:399};
+  const deadlines:number[]=[];
+  t.mock.method(AbortSignal,"timeout",(ms:number)=>{deadlines.push(ms);return AbortSignal.abort();});
+  let calls=0;
+  const fetcher=async(_input:RequestInfo|URL,init?:RequestInit)=>{
+    calls++;init?.signal?.throwIfAborted();throw Error("Expected request deadline");
+  };
+  await assert.rejects(studioRequest(aliceHandle,alice.identityRef,cart,"quote",{},{fetcher}),/No payment was sent/);
+  await assert.rejects(studioRequest(aliceHandle,alice.identityRef,cart,"deliver",{attempt:"original"},{fetcher}),/Check order/);
+  assert.deepEqual(deadlines,[12000,30000]);
+  assert.equal(calls,2);
 });

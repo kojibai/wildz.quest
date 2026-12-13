@@ -3,7 +3,7 @@ import {receizKaiNow} from "@receiz/sdk";
 import {readBoundedRequestText} from "@/lib/http/read-bounded-body";
 import {createReceizCommerceAdapter} from "@/lib/receiz/adapter";
 import {canonicalWildzAppOrigin} from "@/lib/receiz/wildz-auth-url";
-import {resolveWildsWalletReadAuthority} from "@/lib/receiz/wilds-wallet-route-authority";
+import {resolveWildsWalletReadAuthority,wildsWalletAuthorityStatusFor} from "@/lib/receiz/wilds-wallet-route-authority";
 import {readWildzProofSessionCookie} from "@/lib/receiz/wildz-proof-session";
 import {readWildzReceizChatSession} from "@/lib/receiz/wildz-receiz-chat-session";
 import {createWildzReceizBearerClient} from "@/lib/receiz/wildz-receiz-bearer-session";
@@ -26,9 +26,18 @@ export async function POST(request: NextRequest) {
     if(request.headers.get("origin")!==canonicalWildzAppOrigin(request.nextUrl.origin) ||
     request.headers.get("content-type")?.split(";")[0]!=="application/json") return json({error:"Invalid request."},403);
     const {action,cart,quote,attempt,owner,keyId,noWriteWitness}=JSON.parse(await readBoundedRequestText(request,24576));
-    const proof=readWildzProofSessionCookie(request);
-    if (proof.keyId!==keyId || proof.profileHandle!==owner || proof.authority!=="identity-key") return json({error:message},403);
-    const authority=await resolveWildsWalletReadAuthority(request);
+    let authority;
+    try {
+      const proof=readWildzProofSessionCookie(request);
+      if (proof.keyId!==keyId || proof.profileHandle!==owner || proof.authority!=="identity-key") return json({error:message},403);
+      authority=await resolveWildsWalletReadAuthority(request);
+    } catch(error) {
+      // Only this pre-action rejection permits a wallet session refresh.
+      const code=error instanceof Error ? error.message : "";
+      if(wildsWalletAuthorityStatusFor(code)===401 || code==="wildz_proof_session_required" || code==="wildz_proof_session_invalid")
+        return json({error:message,code:"STUDIO_WALLET_SESSION_REQUIRED"},401);
+      throw error;
+    }
     const session=readWildzReceizChatSession(request,{...authority,keyId});
     if(authority.profileHandle!==owner) return json({error:message},403);
     message="Reopen the Studio to review this explorer’s selection.";

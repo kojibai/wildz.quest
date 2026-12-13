@@ -94,6 +94,20 @@ test("ground taps and rotation stay in preview until the player confirms one exa
   assert.equal(Object.keys(service.snapshot().constructionComponents).length, 1);
   const reopened = new WildsWorldService({ checkpoint: structuredClone(checkpointWildsWorld(service.snapshot())) }).snapshot();
   assert.equal(reopened.constructionComponents[placed.selected!.componentId].head, placed.selected!.head);
+  const before = service.snapshot().revision;
+  placed.repeatPiece();
+  const repeat = render();
+  assert.equal(repeat.selected, null);
+  assert.equal(repeat.hasPlacementPoint, false);
+  assert.equal(repeat.kind, placed.selected!.kind);
+  assert.equal(repeat.rotation, 1);
+  assert.equal(repeat.height, placed.selected!.evidence.heightStep);
+  repeat.point({x:request.pointer.x + 4, z:request.pointer.z, surfaceWorldY:request.pointer.y});
+  const next = render();
+  assert.equal(next.preview?.transform.rotationQuarterTurns, 1);
+  assert.notEqual(next.preview?.placementId, placed.selected!.placement.placementId);
+  assert.equal(service.snapshot().revision, before);
+  assert.equal(Object.keys(service.snapshot().constructionComponents).length, 1);
   panel.unmount();
 });
 test("completed construction projects matching physical solids and walkable support", () => {

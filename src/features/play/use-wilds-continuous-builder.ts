@@ -143,6 +143,16 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
       if (lock.current || inspecting || adjusting) return;
       setPointer(next); setSelectedId(null); setError(null);
     },
+    repeatPiece: () => {
+      if (!selected || selected.ownerReceizId !== owner || adjusting || lock.current) return;
+      // Copy only placement preferences. The next tap gets a new preview,
+      // project resolution and material requirements through the normal path.
+      setKind(selected.kind);
+      setRotation(selected.transform.rotationQuarterTurns);
+      setHeight(selected.evidence.heightStep);
+      setSelectedId(null); setInspecting(false); setPointer(null); setError(null);
+      feedback("Tap a new spot to preview another " + wildsConstructionLabel(selected.kind).toLowerCase() + ".");
+    },
     beginAdjustment: () => {
       if (!selected || selected.ownerReceizId !== owner || lock.current) return;
       setInspecting(true); setAdjustmentHead(selected.head); setKind(selected.kind); setRotation(selected.transform.rotationQuarterTurns);

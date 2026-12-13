@@ -2,7 +2,7 @@
 
 import type { BankeizCheckout } from "@bankeiz/payments/embedded";
 import { BankeizCardPanel } from "../play/wallet/BankeizCardPanel";
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {memo,useCallback,useDeferredValue,useEffect,useMemo,useRef,useState} from 'react';
 import Image from 'next/image';
 import {marketCardView,retainMarketCardView} from '../play/standalone-card-handoff';
 import {wildzMarketValueBadge} from './wildz-market-value';
@@ -29,6 +29,7 @@ import {wildzMarketCardKey,wildzMarketPreparedCardView} from './wildz-market-car
 import type {WildzMarketOwnedCard} from '../../lib/receiz/wildz-market-collection';
 
 type Tab='browse'|'sell'|'activity';
+const MarketGallery=memo(WildzMarketDiscovery);
 const empty:WildzMarketSnapshotV128={status:'unavailable',message:'Connect your Receiz ID to browse and trade.',listings:[],purchases:[],sellables:[]};
 const phaseLabels:Record<WildzMarketPurchasePhaseV128,string>={
  review:'Review purchase','awaiting-approvals':'Awaiting approval','payment-pending':'Checking payment',
@@ -146,7 +147,10 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
  const listedCard=detailed?.asset.kind==='creature'?completeDetailCard(snapshot.collection?.find(card=>detailed.asset.kind==='creature'&&card.assetId===detailed.asset.assetId&&card.ownerHandle===detailed.sellerHandle)):undefined;
  const arrivalCard=(!detailed&&!detailedCard)?carried?.asset:undefined;
  const detailReady=Boolean(detailed||detailedCard||arrivalCard);
- const visiblePurchases=purchases.filter(item=>activityScope==='all'||activityScope==='purchases'&&item.buyerHandle===service?.binding.ownerHandle||activityScope==='sales'&&item.sellerHandle===service?.binding.ownerHandle);
+ // Tab visibility and the selected button change together. Only gallery
+ // observers and speculative reads may catch up after that paint.
+ const galleryActive=useDeferredValue(tab==='browse'&&!detailReady);
+ const visiblePurchases=tab!=='activity'?[]:purchases.filter(item=>activityScope==='all'||activityScope==='purchases'&&item.buyerHandle===service?.binding.ownerHandle||activityScope==='sales'&&item.sellerHandle===service?.binding.ownerHandle);
  const readVisibleValue=useCallback((assetId:string)=>service?.readValue?.(assetId),[service]);
  const changeTab=(next:Tab)=>{setDismissedCard(initialAssetId);setTab(next);setDetail(null);scroll.current?.scrollTo({top:0});};
  useEffect(()=>{
@@ -159,10 +163,10 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
   const node=Array.from(scroll.current?.querySelectorAll<HTMLElement>('[data-market-offer-id]')??[]).find(node=>node.dataset.marketOfferId===initialOfferId);
   node?.scrollIntoView({block:'center'});node?.focus({preventScroll:true});
  },[initialOfferId,focusedOfferVisible,tab,activityScope]);
- const openDetail=(listingId:string,focusChart=false)=>{if(service){setDismissedCard(initialAssetId);exploreScroll.current=scroll.current?.scrollTop??0;setDetail({service,listingId,focusChart});scroll.current?.scrollTo({top:0});}};
+ const openDetail=useCallback((listingId:string,focusChart=false)=>{if(service){setDismissedCard(initialAssetId);exploreScroll.current=scroll.current?.scrollTop??0;setDetail({service,listingId,focusChart});scroll.current?.scrollTo({top:0});}},[service,initialAssetId]);
 
  const backToListings=()=>{setDismissedCard(initialAssetId);setDetail(null);window.requestAnimationFrame(()=>scroll.current?.scrollTo({top:exploreScroll.current}));};
- const openCardDetail=(assetId:string,focusChart=false)=>{if(service){setDismissedCard(initialAssetId);exploreScroll.current=scroll.current?.scrollTop??0;setDetail({service,assetId,focusChart});scroll.current?.scrollTo({top:0});}};
+ const openCardDetail=useCallback((assetId:string,focusChart=false)=>{if(service){setDismissedCard(initialAssetId);exploreScroll.current=scroll.current?.scrollTop??0;setDetail({service,assetId,focusChart});scroll.current?.scrollTo({top:0});}},[service,initialAssetId]);
  const scrollToChart=()=>{const panel=scroll.current?.querySelector<HTMLElement>('[aria-label="Live proof value"]');if(panel){panel.focus({preventScroll:true});panel.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}};
  useEffect(()=>{
   if(!detail?.focusChart||!detailReady)return;
@@ -183,7 +187,7 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
  },[service,connected,runtime,warmup,arrival]);
 
  const showResult=(result:WildzMarketResultV128|undefined)=>{if(result)runtime.notice(result.message,result.status==='failed');};
- const refresh=()=>{if(service)void runtime.run('Read market',()=>service.read()).then(next=>{if(next&&live.current.service===service){warmup?.update();setView({service,snapshot:next});}});};
+ const refresh=useCallback(()=>{if(service)void runtime.run('Read market',()=>service.read()).then(next=>{if(next&&live.current.service===service){warmup?.update();setView({service,snapshot:next});}});},[service,runtime,warmup]);
  const preview=(listingId:string)=>{
   if(!service)return;
   void runtime.run('Review purchase',()=>service.previewPurchase(listingId)).then(next=>{if(next&&live.current.service===service){setReview({service,purchaseId:next.purchaseId});setView({service,snapshot:service.snapshot()});setDetail(null);setActivityScope('purchases');setTab('activity');scroll.current?.scrollTo({top:0});}});
@@ -245,7 +249,7 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
     {linkedId && !detailReady && snapshot.status==="ready" &&
       <p role="status" className={styles.status}>This card isn’t in the current Market results. <button type="button" onClick={backToListings}>Browse all</button></p>}
     {!carried&&<div hidden={tab!=='browse'||detailReady}>
-     <WildzMarketDiscovery active={tab==='browse'&&!detailReady} cardPreparer={warmup?.preparer} mobileColumns={mobileColumns} onMobileColumnsChange={setMobileColumns} listings={active} collection={snapshot.collection} onReadValue={readVisibleValue} onViewCard={openCardDetail} selection={discovery} onChange={setDiscovery} onView={openDetail} loading={snapshot.status==='loading'||ui.busy==='Read market'} onRefresh={refresh} refreshing={busy} refreshDisabled={unavailable}/>
+     <MarketGallery active={galleryActive} cardPreparer={warmup?.preparer} mobileColumns={mobileColumns} onMobileColumnsChange={setMobileColumns} listings={active} collection={snapshot.collection} onReadValue={readVisibleValue} onViewCard={openCardDetail} selection={discovery} onChange={setDiscovery} onView={openDetail} loading={snapshot.status==='loading'||ui.busy==='Read market'} onRefresh={refresh} refreshing={busy} refreshDisabled={unavailable}/>
      {attention?<button type="button" className={styles.activityLink} onClick={()=>{setActivityScope('all');changeTab('activity');}}>{attention} trade{attention===1?'':'s'} to review or resume<ArrowRight size={18}/></button>:null}
      {snapshot.collectionMessage?<p className={styles.note} role="status">{snapshot.collectionMessage}</p>:null}
      {held?<button type="button" className={styles.activityLink} onClick={()=>changeTab('sell')}>Check pending listing · {held.title}</button>:null}

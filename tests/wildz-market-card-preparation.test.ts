@@ -18,6 +18,9 @@ test('small gallery fronts survive complete-object eviction and retire obsolete 
  await preparer.prepare(rows);assert.equal(preparer.peek(rows).size,48);
  const fronts=gallery.peekGallery(rows);
  assert.equal(fronts?.size,80);
+ assert.equal(gallery.peekGallery([rows[0]!]).values().next().value,fronts.values().next().value);
+ const revised={...rows[0]!,title:"Updated"};
+ assert.equal(gallery.peekGallery([revised]).values().next().value?.card.title,revised.title);
  assert.ok([...fronts!.values()].every(front=>front.card.asset===undefined));
  assert.ok(wildzMarketCardImageUrl(fronts!.values().next().value!.card).startsWith('data:image/'));
  const transferred={...rows[0]!,ownerHandle:'new_front_owner.receiz.id'};

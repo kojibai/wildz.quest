@@ -7,7 +7,7 @@ import {WildzMarketGalleryPage} from './WildzMarketGalleryPage';
 import {wildzMarketGalleryRows} from './wildz-market-gallery-layout';
 import {WILDZ_MARKET_PAGE_SIZE} from './wildz-market-warmup';
 import {WildzMarketCardPreview} from './WildzMarketCardPreview';
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {memo,useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import type {PortableCardAsset} from '../play/portable-card';
 import {ArrowLeft,ArrowRight,ChevronRight,GalleryVertical,Grid2X2,Package,Search,SlidersHorizontal,X} from 'lucide-react';
 import {CardValue} from './WildzMarketCardValue';
@@ -39,21 +39,21 @@ export function MarketCardArtwork({card,priority=false,onUnavailable}:{card:Wild
  return <Image unoptimized loading="eager" src={wildzMarketCardImageUrl(card)} alt={`${card.title} · complete creature card`} width={750} height={1050} sizes="(min-width: 760px) 360px, 100vw" priority={priority} className={styles.cardArtwork} onError={()=>{setFailed(true);onUnavailable?.();}}/>;
 }
 
-function ListingCard({listing,featured,card,priority,onView,openOnTap=false,nearby=true,readCard}:{listing:WildzMarketListingViewV128;featured:boolean;card?:WildzMarketOwnedCard;priority:boolean;onView(chart?:boolean):void;openOnTap?:boolean;nearby?:boolean;readCard?(card:WildzMarketOwnedCard,signal?:AbortSignal):Promise<PortableCardAsset>}){
+const ListingCard=memo(function ListingCard({listing,featured,card,priority,onView,openOnTap=false,nearby=true,readCard}:{listing:WildzMarketListingViewV128;featured:boolean;card?:WildzMarketOwnedCard;priority:boolean;onView(listingId:string,chart?:boolean):void;openOnTap?:boolean;nearby?:boolean;readCard?(card:WildzMarketOwnedCard,signal?:AbortSignal):Promise<PortableCardAsset>}){
  const [unavailable,setUnavailable]=useState(false);
  if(unavailable||listing.kind==='creature'&&!card)return null;
  return <article className={featured?styles.featuredListing:styles.resourceListing} data-listing-id={listing.listingId}>
-  {card?<CardValue card={card} onChart={()=>onView(true)}/>:null}
-  <div className={`${styles.listingMedia}${card?` ${styles.completeCardMedia}`:''}`}>{card?<WildzMarketCardPreview key={wildzMarketCardKey(card)} card={card} onUnavailable={()=>setUnavailable(true)} openOnTap={openOnTap} nearby={nearby} readCard={readCard} onOpen={()=>onView()} front={<MarketCardArtwork card={card} priority={priority} onUnavailable={()=>setUnavailable(true)}/>}/>:<MarketArtwork kind={listing.kind} large={featured} priority={priority}/>}</div>
+  {card?<CardValue card={card} onChart={()=>onView(listing.listingId,true)}/>:null}
+  <div className={`${styles.listingMedia}${card?` ${styles.completeCardMedia}`:''}`}>{card?<WildzMarketCardPreview key={wildzMarketCardKey(card)} card={card} onUnavailable={()=>setUnavailable(true)} openOnTap={openOnTap} nearby={nearby} readCard={readCard} onOpen={()=>onView(listing.listingId)} front={<MarketCardArtwork card={card} priority={priority} onUnavailable={()=>setUnavailable(true)}/>}/>:<MarketArtwork kind={listing.kind} large={featured} priority={priority}/>}</div>
   <div className={styles.listingInfo}><div><h3>{listing.title}</h3><p>{marketHandle(listing.sellerHandle)}</p></div><strong><WildzPrice cents={listing.priceUsdCents}/></strong></div>
-  <button type="button" className={featured?styles.primary:styles.rowAction} aria-label={`View listing · ${listing.title}`} onClick={()=>onView()}>{featured?<><span>View listing</span><ChevronRight size={20}/></>:<ChevronRight size={22}/>}</button>
+  <button type="button" className={featured?styles.primary:styles.rowAction} aria-label={`View listing · ${listing.title}`} onClick={()=>onView(listing.listingId)}>{featured?<><span>View listing</span><ChevronRight size={20}/></>:<ChevronRight size={22}/>}</button>
  </article>;
-}
+});
 
-function OwnedCardTile({card,onView,openOnTap=false,nearby=true,readCard}:{card:WildzMarketOwnedCard;onView?(assetId:string,chart?:boolean):void;openOnTap?:boolean;nearby?:boolean;readCard?(card:WildzMarketOwnedCard,signal?:AbortSignal):Promise<PortableCardAsset>}){
+const OwnedCardTile=memo(function OwnedCardTile({card,onView,openOnTap=false,nearby=true,readCard}:{card:WildzMarketOwnedCard;onView?(assetId:string,chart?:boolean):void;openOnTap?:boolean;nearby?:boolean;readCard?(card:WildzMarketOwnedCard,signal?:AbortSignal):Promise<PortableCardAsset>}){
  const [unavailable,setUnavailable]=useState(false);if(unavailable)return null;
  return <article className={styles.featuredListing}><CardValue card={card} onChart={()=>onView?.(card.assetId,true)}/><div className={`${styles.listingMedia} ${styles.completeCardMedia}`}><WildzMarketCardPreview key={wildzMarketCardKey(card)} card={card} onUnavailable={()=>setUnavailable(true)} openOnTap={openOnTap} nearby={nearby} readCard={readCard} onOpen={()=>onView?.(card.assetId)} front={<MarketCardArtwork card={card} onUnavailable={()=>setUnavailable(true)}/>}/></div><div className={styles.listingInfo}><div><h3>{card.title}</h3><p>{card.ownerHandle?marketHandle(card.ownerHandle):'Owner claim unresolved'}</p></div><span className={styles.badge}>Not listed</span></div><button type="button" className={styles.primary} onClick={()=>onView?.(card.assetId)} aria-label={`View creature · ${card.title}`}>View creature<ChevronRight size={20}/></button></article>;
-}
+});
 
 export function WildzMarketDiscovery({listings,collection=[],selection,onChange:changeSelection,onView,onViewCard,onReadValue,loading,onRefresh,refreshing,refreshDisabled=false,mobileColumns:controlledColumns,onMobileColumnsChange,active=true,cardPreparer}:{
  listings:readonly WildzMarketListingViewV128[];selection:Discovery;onChange(next:Discovery):void;onView(listingId:string,chart?:boolean):void;loading:boolean;onRefresh():void;refreshing:boolean;refreshDisabled?:boolean;
@@ -68,7 +68,7 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  const onChange=(next:Discovery)=>changeSelection(next);
  const [filtersOpen,setFiltersOpen]=useState(false),[priceText,setPriceText]=useState(()=>selection.maxPriceUsdCents?formatWildsUsdCents(selection.maxPriceUsdCents).replace(/[$,]/g,''):'');
  const latestCollection=useRef(collection);latestCollection.current=collection;
- const collectionIdentity=collection.map(wildzMarketCardKey).join('|');
+ const collectionIdentity=useMemo(()=>collection.map(wildzMarketCardKey).join('|'),[collection]);
  // An explicit refresh retries failed reads; ordinary live value updates keep
  // the same exact-revision index and must not restart catalogue work.
  // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -106,6 +106,7 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  const [approaching,setApproaching]=useState(()=>({identity:browseIdentity,pages:new Set([0,1,2]),mounted:new Set([0])}));
  const onApproach=useCallback((index:number,near:boolean)=>setApproaching(previous=>{
   if(previous.identity!==browseIdentity&&!near)return previous;
+  if(previous.identity===browseIdentity&&previous.pages.has(index)===near)return previous;
   const pages=new Set(previous.identity===browseIdentity?previous.pages:[0,1,2]);
   if(pages.has(index)===near)return previous.identity===browseIdentity?previous:{identity:browseIdentity,pages,mounted:new Set([0])};
   if(near)pages.add(index);else pages.delete(index);
@@ -113,6 +114,7 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  }),[browseIdentity]);
  const onNear=useCallback((index:number,near:boolean)=>setApproaching(previous=>{
   if(previous.identity!==browseIdentity&&!near)return previous;
+  if(previous.identity===browseIdentity&&previous.mounted.has(index)===near)return previous;
   const mounted=new Set(previous.identity===browseIdentity?previous.mounted:[0]);
   if(mounted.has(index)===near)return previous;
   if(near)mounted.add(index);else mounted.delete(index);
@@ -199,7 +201,7 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  const total=ordered.length+unlisted.length;
  const tiles=new Map(pageEntries.map((entry,index)=>{
   const card=readyCard(entry.card);
-  if(entry.listing){const listing=entry.listing;if(listing.kind==='creature'&&!card)return [entry,null] as const;return [entry,(nearby:boolean)=><ListingCard readCard={readPreview} nearby={nearby} key={`${listing.listingId}:${card?wildzMarketCardKey(card):'resource'}`} listing={listing} card={card} priority={index===0} featured={listing.kind==='creature'} openOnTap={compact} onView={chart=>onView(listing.listingId,chart)}/>] as const;}
+  if(entry.listing){const listing=entry.listing;if(listing.kind==='creature'&&!card)return [entry,null] as const;return [entry,(nearby:boolean)=><ListingCard readCard={readPreview} nearby={nearby} key={`${listing.listingId}:${card?wildzMarketCardKey(card):'resource'}`} listing={listing} card={card} priority={index===0} featured={listing.kind==='creature'} openOnTap={compact} onView={onView}/>] as const;}
   return [entry,card?(nearby:boolean)=><OwnedCardTile readCard={readPreview} nearby={nearby} key={wildzMarketCardKey(card)} card={card} openOnTap={compact} onView={onViewCard}/>:null] as const;
  }));
  return <section ref={discoveryRoot} aria-label="Market listings" className={styles.discovery}>

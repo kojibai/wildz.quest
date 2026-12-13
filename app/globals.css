@@ -18023,9 +18023,14 @@ html, body, body * {
 .wilds-message-notification-settings button { min-height: 36px; padding: 8px 10px; color: #071b24; font-size: 12px; background: #9df4d8; border: 0; border-radius: 10px; }
 .wilds-message-notification-settings button.wilds-message-notification-done { color: var(--messenger-muted); border: 1px solid var(--messenger-line); background: transparent; }
 
-/* Prompt placement clears the HUD; the creation session owns its icon and pad. */
-.wilds-stage.is-creation-placement > :not(.wilds-canvas-wrap) { visibility: hidden; pointer-events: none; }
-body:has(.wilds-stage.is-creation-placement) .wildz-pwa-notice { visibility: hidden; pointer-events: none; }
+/* Minimized Build keeps the canvas, restore icon and any live placement
+   controls. Gathering uses the regular HUD, even with the prompt folded. */
+body:has(> [data-clear-build-hud]) .wilds-stage > :not(.wilds-canvas-wrap),
+.wilds-stage:has(> .wilds-builder-restore) > :not(.wilds-canvas-wrap, .wilds-builder-restore),
+body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz-pwa-notice {
+  visibility: hidden;
+  pointer-events: none;
+}
 
 .wildz-construction-home.wildz-quick-utilities { left:auto;inset-inline-start:auto;right:max(var(--wildz-bottom-home-gap,14px),env(safe-area-inset-right));bottom:calc(max(var(--wildz-bottom-home-gap,14px),env(safe-area-inset-bottom)) + clamp(72px,22vw,94px) + 8px);width:clamp(72px,22vw,94px);grid-template-columns:minmax(0,1fr);transform-origin:bottom right; }
 @media(max-height:560px) and (orientation:landscape){.wildz-construction-home.wildz-quick-utilities{bottom:calc(max(var(--wildz-bottom-home-gap,14px),env(safe-area-inset-bottom)) + 78px + 8px);width:78px;}}
@@ -18346,8 +18351,8 @@ body:has(.wilds-stage.is-creation-placement) .wildz-pwa-notice { visibility: hid
   }
   nav[data-wildz-lens] > button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
   @media (prefers-reduced-motion: no-preference) {
-    nav[data-wildz-lens]::before { transition: transform 240ms cubic-bezier(.2,.85,.24,1), scale 140ms ease-out; }
-    nav[data-wildz-lens]:has(> button:enabled:active)::before { scale: .96; }
+    nav[data-wildz-lens]:not([data-wildz-lens="market"])::before { transition: transform 240ms cubic-bezier(.2,.85,.24,1), scale 140ms ease-out; }
+    nav[data-wildz-lens]:not([data-wildz-lens="market"]):has(> button:enabled:active)::before { scale: .96; }
   }
   @media (prefers-reduced-transparency: reduce) {
     nav[data-wildz-lens]::before { background: #23392f; box-shadow: none; }

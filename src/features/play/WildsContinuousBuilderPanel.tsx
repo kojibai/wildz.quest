@@ -63,7 +63,10 @@ export function WildsContinuousBuilderPanel({ builder, materials, onOpenCatalogu
       </div>
     </section> : builder.selected && builder.progress ? <section className="wilds-builder-inspector" aria-label="Selected piece progress">
       <p className="wilds-builder-gesture-help"><Lock size={14} aria-hidden="true" /> Locked in place</p>
-      <button type="button" disabled={Boolean(builder.busy)} onClick={builder.beginAdjustment}><Unlock size={18} aria-hidden="true" /> Unlock to adjust</button>
+      <div className="wilds-builder-actions">
+        <button type="button" disabled={Boolean(builder.busy)} onClick={builder.beginAdjustment}><Unlock size={18} aria-hidden="true" /> Unlock to adjust</button>
+        <button type="button" disabled={Boolean(builder.busy)} onClick={builder.repeatPiece}>Build another</button>
+      </div>
       {builder.maintain && builder.progress.stage !== "planned" && <section aria-label="Weather condition">
         <p>Condition · {builder.condition ? `${builder.condition.integrity}%` : "Not yet inspected"}</p>
         <p>Storms wear exposed pieces. A finished roof protects what is below; stone-rich construction resists wear. Below 50%, repair beds and workshops before use.</p>

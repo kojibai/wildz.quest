@@ -47,7 +47,8 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
 
   // A confirmed multi-piece order is either fully held locally or retried as
   // the same payment. Do not expose a partial cart to the next startup.
-  async function retainPurchase(scope:string,owner:string,originals:StyleOriginal[],order:{purchaseId:string;total:number;editions:string[];leg:{amountPhiMicro:string}}) {
+  async function retainPurchase(scope:string,owner:string,originals:StyleOriginal[],order:{purchaseId:string;total:number;editions:string[];leg:{amountPhiMicro:string}},
+    equip?:{selection:Selection;checkCurrent():void}) {
     if(!Array.isArray(originals)||!originals.length||originals.length!==order.editions.length)throw Error("Incomplete Studio delivery.");
     const opened=await Promise.all(originals.map(original=>openStyle(original,artifacts)));
     const first=opened[0].purchase;
@@ -71,14 +72,22 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
       if((await tx.get<{purchaseId:string}>("meta",pending))?.purchaseId===order.purchaseId)
         await tx.delete("meta",pending);
     });
+    if(equip){
+      equip.checkCurrent();
+      // Only this delivery can reuse its verified sources. A changed head
+      // or an existing piece still goes through the normal source reader.
+      return equipLook(scope,owner,equip.selection,new Map(opened.map(source=>[source.item.id,source])));
+    }
   }
 
-  async function readPieces(heads:Heads,handle:string,ids:string[]) {
+  type Delivery = ReadonlyMap<string,Awaited<ReturnType<typeof openStyle>>>;
+  async function readPieces(heads:Heads,handle:string,ids:string[],delivery?:Delivery) {
     const pieces: Piece[] = [];
     for (const id of ids) {
       const digest = heads[id];
       if (!digest) continue;
-      const source = await openHead(id,digest);
+      const verified = delivery?.get(id);
+      const source = verified?.original.artifactSha256===digest ? verified : await openHead(id,digest);
       if (source.derived.ownerReceizId === handle) pieces.push(source.item);
     }
     return pieces;
@@ -100,9 +109,13 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
   }
 
   async function saveEquipped(scope:string,handle:string,selection:Selection) {
+    return equipLook(scope,handle,selection);
+  }
+
+  async function equipLook(scope:string,handle:string,selection:Selection,delivery?:Delivery) {
     const key = closetKey(scope);
     const heads = await database.read<Heads>("meta",key) ?? {};
-    const pieces = await readPieces(heads,handle,Object.values(selection));
+    const pieces = await readPieces(heads,handle,Object.values(selection),delivery);
     const look = resolveLook(selection,pieces);
     if (Object.keys(look).length !== Object.keys(selection).length) throw Error("Missing wardrobe originals.");
     await database.transaction(["meta"],"readwrite",async tx => {

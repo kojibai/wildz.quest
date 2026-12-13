@@ -49,18 +49,23 @@ float field(vec3 p) {
 // the wind. Cool wet air lowers the bases and thickens the shaded core.
 float cloud(vec3 p) {
   float h = (p.y - 11. + 3. * uRain) / 14.;
+  float altitude = (h - .41) * 2.;
+  float cutoff = .46 - uRain * .095 + .43 * altitude * altitude;
   vec3 q = vec3(p.x * .066, h * 1.65, p.z * .066);
   q.xz -= uWind * .066;
   float mass = field(q) * .54 + field(q * 2.19 + vec3(9., 1., 4.)) * .26;
+  // Fine noise contributes at most .20. Skip both taps in clear air.
+  if (mass + .20 <= cutoff) return 0.;
   q.xz -= uWind * .009;
   mass += field(q * 4.8) * .13 + field(q * 10.1) * .07;
-  return mass - .46 + uRain * .095 - .43 * pow(abs(h - .41) * 2., 2.);
+  // Fade at the rain-dependent base instead of slicing the bank flat.
+  return max(0., mass - cutoff) * smoothstep(0., .10, h);
 }
 void main() {
   vec3 ray = normalize(vRay);
   vec3 eye = uOrigin + cameraPosition;
-  float slope = abs(ray.y) < .0001 ? .0001 : ray.y;
-  vec2 limits = (vec2(8., 26.) - eye.y) / slope;
+  float slope = ray.y < 0. ? min(ray.y, -.0001) : max(ray.y, .0001);
+  vec2 limits = (vec2(11. - 3. * uRain, 26.) - eye.y) / slope;
   float start = max(2., min(limits.x, limits.y));
   float end = min(51., max(limits.x, limits.y));
   if (end <= start) discard;
@@ -78,6 +83,7 @@ void main() {
     float extinction = density * smoothstep(2., 9., t) * (1. - smoothstep(34., 51., t));
     float a = (1. - exp(-extinction * stepSize * 1.34)) * (1. - sum.a);
     if (a > .025) first = min(first, t);
+    if (a <= .0) continue;
     float rim = clamp(.46 + 2.7 * (density - cloud(p + uLight * 2.3)) + (p.y - 17.) * .046, 0., 1.);
     vec3 color = mix(shade, lit, rim) + uGlow * towardSun * (1. - smoothstep(.0,.12,density)) * .46;
     sum += vec4(mix(color, uMist, smoothstep(20., 55., t) * .63), 1.) * a;

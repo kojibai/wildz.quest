@@ -113,3 +113,26 @@ test("direct YXZ transforms match the original matrix for animated parts without
   }
   assert.ok(buffer.slice(0,16).every(v=>v===43) && buffer.slice(32).every(v=>v===43));
 });
+
+test("an obscured neighbour cannot block a visible greeting, and the last pair yields a turn",()=>{
+  const group=createFaunaCompany();
+  const post=buildWildsObstacleIndex([{id:"post",kind:"structure",material:"solid",position:{x:0,y:.8,z:1.5},
+    radius:.25,visualScale:1,shape:{kind:"box",halfX:.2,halfY:.8,halfZ:.2}}]);
+  function draw(now:number,hidden:boolean){
+    beginFaunaCompany(group,now,true);
+    noteFaunaMember(group,"a","meadow-goat",first,0,0,false);
+    noteFaunaMember(group,"b","hare",{x:0,y:0,z:2},Math.PI,.5,false);
+    // C is side-on to A. It can answer but will not initiate.
+    noteFaunaMember(group,"c","hare",{x:2,y:0,z:1},Math.PI-.3,.5,false);
+    finishFaunaCompany(group,now,hidden?post:undefined);
+  }
+  draw(0,true);
+  assert.equal(group.second?.id,"c");
+  // A pause forgets the previous pair. After resuming the closest can answer.
+  draw(1000,false);
+  assert.equal(group.first?.id,"b");
+  assert.equal(group.second?.id,"a");
+  for(let t=1250;t<=5500;t+=250)draw(t,false);
+  assert.equal(group.first?.id,"a");
+  assert.equal(group.second?.id,"c");
+});

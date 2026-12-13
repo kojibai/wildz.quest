@@ -5,16 +5,15 @@ import {fitPortrait} from "./fit-portrait";
 import {WildzPrice} from "../market/WildzPrice";
 import {ArrowLeft} from "lucide-react";
 import type {StudioProps} from "./ExplorerStudio";
-import {StudioPurchase,readPhotoPass,studioRequest} from "./StudioPurchase";
+import {StudioPurchase,readPhotoPass} from "./StudioPurchase";
 import {PHOTO_FACE_CENTS,type StudioCart} from "./primary";
 import {defaultContinuityDatabase as db} from "../../lib/receiz/wildz-active-identity";
-import {authorizeWildsWalletReadWithIdentity} from "../play/wallet/wilds-wallet-read-authorization";
+import {studioRequest} from "./studio-request";
 import css from "./studio.module.css";
 
 export const portraitKey=(scope:string)=>"wildz:studio:portrait:"+scope;
 type Member={premium:boolean;picture?:string};
 async function membership(cart:StudioCart,owner:string,keyId:string):Promise<Member>{
-  if(!await authorizeWildsWalletReadWithIdentity(keyId))throw Error("Reconnect your wallet to check Premium.");
   return studioRequest(owner,keyId,cart,"portrait");
 }
 export async function reopenPortrait(image:unknown,owner:string,keyId:string,character:StudioProps["character"]){

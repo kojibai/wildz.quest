@@ -12,6 +12,7 @@ export function createFaunaCompany() {
   return {
     members: [] as Member[], count:0, cursor:0, next:0, last:-Infinity,
     first: undefined as Member | undefined, second: undefined as Member | undefined,
+    lastInitiator:"", lastResponder:"",
     started:-Infinity, delay:0, cover:undefined as WildsObstacleIndex | undefined,
     pose: undefined as WildsFaunaAttentionPose | undefined
   };
@@ -24,6 +25,7 @@ export function beginFaunaCompany(group:Company, now:number, enabled:boolean) {
     group.first=group.second=undefined;
     group.next=now; group.started=-Infinity;
     group.cover=undefined;
+    group.lastInitiator=group.lastResponder="";
   }
   group.last=now;
 }
@@ -64,16 +66,32 @@ export function finishFaunaCompany(group:Company,now:number,cover?:WildsObstacle
   group.next=now+240;
   const observer=group.members[group.cursor++ % group.count]!;
   if (observer.busy) return;
-  let nearest:Member|undefined, best=5*5;
+  // Give a different neighbour a turn when the last pair can see each
+  // other again. Keep one fallback so a wall cannot monopolize attention.
+  let nearest:Member|undefined, alternate:Member|undefined;
+  let best=Infinity, secondBest=Infinity;
   for (let i=0;i<group.count;i++) {
     const other=group.members[i]!;
     if (other.busy || other.id===observer.id || Math.abs(other.y-observer.y)>.75) continue;
     const d=(observer.x-other.x)**2+(observer.z-other.z)**2;
-    if (d<.16 || d>best || (d===best && nearest && other.id>=nearest.id) || !faces(other,observer)) continue;
+    if (d<.16 || d>25 || !faces(other,observer)) continue;
     if (!faces(observer,other,.34)) continue;
-    nearest=other; best=d;
+    const repeat=(observer.id===group.lastInitiator && other.id===group.lastResponder) ||
+      (observer.id===group.lastResponder && other.id===group.lastInitiator);
+    const score=d+(repeat ? 25 : 0);
+    if (score<best || (score===best && nearest && other.id<nearest.id)) {
+      alternate=nearest; secondBest=best;
+      nearest=other; best=score;
+    } else if (score<secondBest || (score===secondBest && alternate && other.id<alternate.id)) {
+      alternate=other; secondBest=score;
+    }
   }
-  if (!nearest || !wildsFaunaSeesActor(observer,observer.heading,nearest,.55,5,cover)) return;
+  if (!nearest) return;
+  if (!wildsFaunaSeesActor(observer,observer.heading,nearest,.55,5,cover)) {
+    if (!alternate || !wildsFaunaSeesActor(observer,observer.heading,alternate,.55,5,cover)) return;
+    nearest=alternate;
+  }
+  group.lastInitiator=observer.id; group.lastResponder=nearest.id;
   group.first=observer; group.second=nearest;
   group.started=now; group.delay=360+nearest.variant*290; group.cover=cover;
 }
