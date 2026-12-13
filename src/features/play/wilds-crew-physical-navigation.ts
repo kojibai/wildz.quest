@@ -5,6 +5,17 @@ import { wildsSiteRuntimeGroundY, writeWildsSiteRuntimeMovement, type WildsSiteR
 import type { WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 import type { WildsCrewSegmentSampler } from "./wilds-crew-navigation";
 
+/** Formation followers share the player's admitted path. Prepare their
+ * separate collision bins only if a real segment (e.g. relocation) needs
+ * them. Each replacement sampler owns a fresh physical snapshot. */
+export function deferredCrewSampler(prepare: () => WildsCrewSegmentSampler): WildsCrewSegmentSampler {
+  let sample: WildsCrewSegmentSampler | undefined;
+  return (from, to, mode, out) => {
+    sample ??= prepare();
+    sample(from, to, mode, out);
+  };
+}
+
 /** Conservative walk-only adapter. Shapes are canonical projections supplied by the
  * scene, never visual meshes. By default this refuses water; accompanying Follow may
  * explicitly share shallow-water wading. It still refuses deep water, steep drops and stairs

@@ -1,13 +1,14 @@
 "use client";
 
 import { createFieldSession } from "./wilds-field-reaction";
-import { trailCard } from "./trail-card-index";
+import { trailCard, trailTravelCard } from "./trail-card-index";
 import { FlashlightLens } from "./WildsLantern";
 import { WildsBonfire } from "./WildsTrailFire";
 import type { TrailLight } from "./wilds-trail-light";
 import type { Look } from "../wardrobe/styles";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
-import { createTrailWeather, writeTrailWeather } from "./wilds-fauna-weather";
+import { createSupportPresence, writeSupportPresence } from "./wilds-support-presence";
+import { createTrailWeather, trailWeatherAt } from "./wilds-fauna-weather";
 import { wildsEcologyView } from "./wilds-nearby-ecology";
 import { trailCharacter, trailCheckIn, trailWildlifeGaze, writeTrailLead } from "./companion-presence";
 import { WildsFieldCompanion, FieldContext, type FieldInput, type FieldExpression } from "./WildsFieldCompanion";
@@ -158,7 +159,7 @@ import { projectWildsCapabilityPresentation } from "@/features/play/wilds-capabi
 import { projectWildsDiscoveryHint } from "@/features/play/wilds-discovery-hint";
 import { creatureContinuityProjection } from "@/features/play/creature-continuity";
 import { createWildsTravelReadiness, readWildsCrewCondition } from "./wilds-crew-policy";
-import { canWildsCrewTravel, createWildsCrewPhysicalSampler } from "./wilds-crew-physical-navigation";
+import { canWildsCrewTravel, createWildsCrewPhysicalSampler, deferredCrewSampler } from "./wilds-crew-physical-navigation";
 import { createWildsCrewPathStepState, planWildsCrewPathNearTarget, wildsCrewRouteNeedsReplan, writeWildsCrewAlongsideTarget, writeWildsCrewTransportPosition, writeWildsCrewFollowingStep, type WildsCrewNavigationPoint, type WildsCrewNavigationAuthority } from "./wilds-crew-navigation";
 import { buildWildsObstacleIndex, WILDS_RENDERED_PHYSICAL_OBSTACLES } from "./wilds-terrain-obstacles";
 import { filterWildsBuildScenery } from './wilds-build-scenery';
@@ -231,7 +232,7 @@ export function WildsWorldCanvas({
   supportCards = [],
   crewModes,
   crewTravelRuntime,
-  crewTravelMembershipRevision = 0,
+  crewTravelMembershipRevision,
   trainers = [],
   aerialCapabilities,
   aerialStateRef,
@@ -483,7 +484,7 @@ function WildsScene({
   supportCards,
   crewModes,
   crewTravelRuntime,
-  crewTravelMembershipRevision = 0,
+  crewTravelMembershipRevision,
   trainers,
   onSelectTrainer,
   onSelectOverlook,
@@ -833,9 +834,11 @@ function WildsScene({
       </AerialPlayerFrame>
       {crewTravelRuntime?.current.get(state.selectedAssetId)?.spaceId === siteSpace.spaceId && (<ActiveCompanion homeVisit={homeVisit} cover={wildlifeCover} asset={activeAsset ?? undefined} appearance={activeAppearance} presenceMotion={presenceMotion} battleActor={playerBattleActor} feedback={battleMotion?.feedback} hunt={nourishment?.hunt} suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} key={`${state.selectedAssetId}:${siteSpace.spaceId}`} kaiUPulse={kaiMoment.uPulse} locomotion="ground" activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} crewModes={crewModes} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} state={state} terrainElevation={activeFloorY} />)}
       <group name="grounded-support-companions" visible={!swimming}>
-        <SupportCompanions suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} kaiUPulse={kaiMoment.uPulse} cards={supportCards} conditions={state.adventureConditions} crewModes={crewModes} obstacles={crewObstacles} player={state.player} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />
+        <SupportCompanions presence={swimming || state.battle ? undefined : presenceMotion} cover={wildlifeCover} suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} kaiUPulse={kaiMoment.uPulse} cards={supportCards} conditions={state.adventureConditions} crewModes={crewModes} obstacles={crewObstacles} player={state.player} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />
       </group>
-      {crewTravelRuntime && <IndependentCrewTravel suspended={suspended} world={livingWorld} runtime={crewTravelRuntime} state={state} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} qualityProfile={qualityProfile} />}
+      {/* Only membership-aware runtimes guarantee a render on first dispatch.
+          Plain refs retain polling so an in-place dispatch is never missed. */}
+      {crewTravelRuntime && (crewTravelMembershipRevision === undefined || crewTravelRuntime.current.size > 0) && <IndependentCrewTravel suspended={suspended} world={livingWorld} runtime={crewTravelRuntime} state={state} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} qualityProfile={qualityProfile} />}
       <WildsBattleMotion battle={state.battle} control={battleMotion} player={playerBattleActor}
         playerFormId={playerBattleForm}
         wild={wildBattleActor} wildFormId={state.encounter.phase === "idle" ? undefined : state.encounter.formId}
@@ -1193,7 +1196,11 @@ function useCrewFollower(input: {
   const originX = Math.floor(navigationOrigin.x / 16) * 16, originZ = Math.floor(navigationOrigin.z / 16) * 16;
   const allowAccompaniedWading = input.mode === "follow" && !input.workSource && !retainedTravel;
   const canClimb = input.workSource ? input.travelerCanClimb === true : allowAccompaniedWading && input.partyCanClimb === true;
-  const sampleSegment = useMemo(() => createWildsCrewPhysicalSampler({ canClimb, runtime: input.siteRuntime, spaceId: input.siteSpace.spaceId, obstacles: input.obstacles, originX, originZ, allowAccompaniedWading }), [input.siteRuntime, input.siteSpace.spaceId, input.obstacles, originX, originZ, allowAccompaniedWading, canClimb]);
+  const sampleSegment = useMemo(() => {
+    const prepare = () => createWildsCrewPhysicalSampler({ canClimb, runtime: input.siteRuntime,
+      spaceId: input.siteSpace.spaceId, obstacles: input.obstacles, originX, originZ, allowAccompaniedWading });
+    return allowAccompaniedWading ? deferredCrewSampler(prepare) : prepare();
+  }, [input.siteRuntime, input.siteSpace.spaceId, input.obstacles, originX, originZ, allowAccompaniedWading, canClimb]);
   const authority = useMemo<WildsCrewNavigationAuthority>(() => ({ mode: "walk", permittedModes: ["walk"], sampleSegment }), [sampleSegment]);
   const frameInput = useMemo(() => ({ ...authority, speed: 5.5, deltaSeconds: 0, accompanyingSpeedLimit: 72 }), [authority]);
   const latestAuthority = useRef(authority);
@@ -1519,14 +1526,9 @@ function ActiveCompanion({ homeVisit, cover, asset, appearance, presenceMotion, 
     expression.weather = undefined;
     if (groundedFollow && enabled && !suspended && readability.motionScale && character && companion &&
         group.current?.visible && siteSpace.spaceId === "wildz.space.outer.v1") {
-      const weather = wildsFieldForScene(scene)?.weather;
-      if (weather && (weather.precipitation > .04 || weather.windSpeed > 2.4 ||
-          trailWeather.exposure.load > .001 || now - trailWeather.exposure.shedAt < 675)) {
-        writeTrailWeather(trailWeather, companion, group.current.rotation.y, weather, cover, now,
-          character.curious, character.quiet || character.tired || character.healing,
-          now < expression.end || !!attentionYaw.current);
-        expression.weather = trailWeather;
-      }
+      expression.weather = trailWeatherAt(trailWeather, companion, group.current.rotation.y,
+        wildsFieldForScene(scene)?.weather, cover, now, character.curious, character.quiet || character.tired || character.healing,
+        now < expression.end || !!attentionYaw.current);
     }
     if (activeWorkSource && !hunting) {
       const phase = projectWildsHarvestWorkPhase(activeWorkSource, now);
@@ -1590,12 +1592,14 @@ function ActiveCompanion({ homeVisit, cover, asset, appearance, presenceMotion, 
   );
 }
 
-function SupportCompanions({ suspended = false, world, partyCanClimb, crewTravelRuntime, crewRelocationKey, kaiUPulse, cards, conditions, crewModes, obstacles, player, siteRuntime, siteSpace, terrainElevation }: { suspended?: boolean; world?: WildsWorldProjection | null; partyCanClimb?: boolean; crewTravelRuntime?: MutableRefObject<WildsCrewTravelRuntime>; crewRelocationKey?: string | number; kaiUPulse: number; cards: readonly PortableCardAsset[]; conditions: PlayState["adventureConditions"]; crewModes?: WildsCrewModes; obstacles: readonly WildsTerrainObstacle[]; player: PlayState["player"]; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; terrainElevation: number }) {
+type SupportField = { presence?: WildsPresenceMotion; cover?: WildsObstacleIndex };
+
+function SupportCompanions({ presence, cover, suspended = false, world, partyCanClimb, crewTravelRuntime, crewRelocationKey, kaiUPulse, cards, conditions, crewModes, obstacles, player, siteRuntime, siteSpace, terrainElevation }: SupportField & { suspended?: boolean; world?: WildsWorldProjection | null; partyCanClimb?: boolean; crewTravelRuntime?: MutableRefObject<WildsCrewTravelRuntime>; crewRelocationKey?: string | number; kaiUPulse: number; cards: readonly PortableCardAsset[]; conditions: PlayState["adventureConditions"]; crewModes?: WildsCrewModes; obstacles: readonly WildsTerrainObstacle[]; player: PlayState["player"]; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; terrainElevation: number }) {
   return <group name="trail-pack-support-companions">
-    {cards.slice(0, 2).map((card, index) => (!crewTravelRuntime?.current.has(card.id) || crewTravelRuntime.current.get(card.id)?.spaceId === siteSpace.spaceId) ? <SupportCompanion suspended={suspended} world={world} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={crewRelocationKey} kaiUPulse={kaiUPulse} key={`${card.id}:${siteSpace.spaceId}`} card={card} condition={conditions[card.id]} index={index} mode={crewModes?.[card.id] ?? "follow"} obstacles={obstacles} player={player} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={terrainElevation} /> : null)}
+    {cards.slice(0, 2).map((card, index) => (!crewTravelRuntime?.current.has(card.id) || crewTravelRuntime.current.get(card.id)?.spaceId === siteSpace.spaceId) ? <SupportCompanion presence={presence} cover={cover} suspended={suspended} world={world} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={crewRelocationKey} kaiUPulse={kaiUPulse} key={`${card.id}:${siteSpace.spaceId}`} card={card} condition={conditions[card.id]} index={index} mode={crewModes?.[card.id] ?? "follow"} obstacles={obstacles} player={player} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={terrainElevation} /> : null)}
   </group>;
 }
-function SupportCompanion({ suspended = false, world, partyCanClimb, crewTravelRuntime, crewRelocationKey, kaiUPulse, card, condition, index, mode, obstacles, player, siteRuntime, siteSpace, terrainElevation }: { suspended?: boolean; world?: WildsWorldProjection | null; partyCanClimb?: boolean; crewTravelRuntime?: MutableRefObject<WildsCrewTravelRuntime>; crewRelocationKey?: string | number; kaiUPulse: number; card: PortableCardAsset; condition: PlayState["adventureConditions"][string] | undefined; index: number; mode: "follow" | "roam"; obstacles: readonly WildsTerrainObstacle[]; player: PlayState["player"]; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; terrainElevation: number }) {
+function SupportCompanion({ presence, cover, suspended = false, world, partyCanClimb, crewTravelRuntime, crewRelocationKey, kaiUPulse, card, condition, index, mode, obstacles, player, siteRuntime, siteSpace, terrainElevation }: SupportField & { suspended?: boolean; world?: WildsWorldProjection | null; partyCanClimb?: boolean; crewTravelRuntime?: MutableRefObject<WildsCrewTravelRuntime>; crewRelocationKey?: string | number; kaiUPulse: number; card: PortableCardAsset; condition: PlayState["adventureConditions"][string] | undefined; index: number; mode: "follow" | "roam"; obstacles: readonly WildsTerrainObstacle[]; player: PlayState["player"]; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; terrainElevation: number }) {
   const appearance = useMemo(() => projectCardKaiAppearance(card), [card]);
   const seed = useMemo(() => Number.parseInt(card.proof.digest.slice(-6), 16) || 0, [card.proof.digest]);
   const currentCondition = useMemo(() => {
@@ -1606,8 +1610,23 @@ function SupportCompanion({ suspended = false, world, partyCanClimb, crewTravelR
     try { return Boolean(currentCondition && projectWildsTraversalCapabilities(card, currentCondition).capabilities.includes("climb")); } catch { return false; }
   }, [card, currentCondition]);
   const { group, gait } = useCrewFollower({ suspended, world, travelerCanClimb, partyCanClimb, assetId: card.id, proofDigest: card.proof.digest, crewTravelRuntime, crewRelocationKey, kaiUPulse, enabled, player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance.cadenceMs, seed, offsetX: index === 0 ? 1.05 : 1.62, offsetZ: index === 0 ? .72 : 1.34 });
+  const character = useMemo(() => currentCondition ? trailCharacter(card,currentCondition) : undefined, [card,currentCondition]);
+  const { motionScale } = useWildsReadability();
+  const responsive = !!presence && !suspended && enabled && !!motionScale && mode === "follow" &&
+    siteSpace.spaceId === "wildz.space.outer.v1";
+  const response = useMemo(createSupportPresence, [card.id, card.manifest.ownerReceizId, responsive, index]);
+  useFrame(({scene}) => {
+    const actor = group.current;
+    if (!responsive || !character || !presence || !actor?.visible || crewTravelRuntime?.current.has(card.id)) {
+      response.head.current = 0;
+      response.expression.weather = undefined;
+      return;
+    }
+    writeSupportPresence(response, character, seed, index, actor.position, actor.rotation.y, gait.current.speed,
+      player, terrainElevation, presence.attention, wildsFieldForScene(scene)?.weather, cover, performance.now());
+  }, -.2);
   return <group ref={group} name={`trail-support-${index + 1}`} scale={index === 0 ? .62 : .54}>
-    <WildsCreatureActor grounded gait={gait} locomotion="ground" accent={appearance.palette.accent} anatomy={appearance.anatomy} cadenceMs={appearance.cadenceMs} face={appearance.face} familyId={card.manifest.familyId} formId={card.manifest.formId} glow={appearance.palette.glow} identityToken={appearance.fingerprint} morphology={appearance.morphology} pose={index === 0 ? "curious" : "idle"} primary={appearance.palette.primary} secondary={appearance.palette.secondary} />
+    <WildsCreatureActor grounded gait={gait} attentionYaw={response.head} fieldExpression={response.expression} locomotion="ground" accent={appearance.palette.accent} anatomy={appearance.anatomy} cadenceMs={appearance.cadenceMs} face={appearance.face} familyId={card.manifest.familyId} formId={card.manifest.formId} glow={appearance.palette.glow} identityToken={appearance.fingerprint} morphology={appearance.morphology} pose={index === 0 ? "curious" : "idle"} primary={appearance.palette.primary} secondary={appearance.palette.secondary} />
     <mesh position={[0, .025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
       <torusGeometry args={[.4, .025, 8, 28]} />
       <meshStandardMaterial color="#dffcf0" emissive="#58c99d" emissiveIntensity={.36} transparent opacity={.72} />
@@ -1621,55 +1640,59 @@ function IndependentCrewTravel({ suspended = false, world, runtime, state, obsta
   runtime: MutableRefObject<WildsCrewTravelRuntime>; state: PlayState; obstacles: readonly WildsTerrainObstacle[];
   siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; terrainElevation: number; qualityProfile: WildsQualityProfile;
 }) {
-  const cards = useMemo(() => new Map(state.inventory.map(card => [card.id, card])), [state.inventory]);
   const readiness = useMemo(() => createWildsTravelReadiness(state.adventureConditions), [state.adventureConditions]);
   const travelAuthority = useMemo(() => createWildsCrewTravelAuthority({runtime:siteRuntime,spaceId:siteSpace.spaceId,obstacles,world}), [siteRuntime,siteSpace.spaceId,obstacles,world]);
-  const latest = useRef({ suspended, state, cards, readiness, travelAuthority, spaceId:siteSpace.spaceId, terrainElevation, qualityProfile });
-  latest.current = { suspended, state, cards, readiness, travelAuthority, spaceId:siteSpace.spaceId, terrainElevation, qualityProfile };
-  const candidates = useRef(new Map<string, PortableCardAsset>());
+  const latest = useRef({ suspended, state, readiness, travelAuthority, spaceId:siteSpace.spaceId, terrainElevation, qualityProfile });
+  latest.current = { suspended, state, readiness, travelAuthority, spaceId:siteSpace.spaceId, terrainElevation, qualityProfile };
   const [visibleIds, setVisibleIds] = useState<readonly string[]>([]);
   useEffect(() => {
-    const visibleCandidates=candidates.current;
+    const candidates = new Set<string>();
     const scheduler = createWildsCrewPhysicalScheduler({runtime:()=>runtime.current,admit:(assetId,entry)=>{
-      const current=latest.current, card=current.cards.get(assetId);
-      if(!card||card.proof.digest!==entry.proofDigest){candidates.current.delete(assetId);return null;}
+      const current=latest.current, card=trailTravelCard(current.state.inventory,assetId);
+      if(!card||card.proof.digest!==entry.proofDigest){candidates.delete(assetId);return null;}
       const party=assetId===current.state.selectedAssetId||current.state.supportAssetIds.includes(assetId);
-      if(wildsCrewUsesFrameWriter(party,current.suspended)){candidates.current.delete(assetId);return "party";}
-      if(entry.spaceId!==current.spaceId||!entry.position){candidates.current.delete(assetId);return null;}
+      if(wildsCrewUsesFrameWriter(party,current.suspended)){candidates.delete(assetId);return "party";}
+      if(entry.spaceId!==current.spaceId||!entry.position){candidates.delete(assetId);return null;}
       if(party){
-        candidates.current.delete(assetId);
+        candidates.delete(assetId);
         const readiness=current.readiness(card);
         return readiness?.ready?current.travelAuthority(entry.position,readiness.canClimb):null;
       }
-      if(!candidates.current.has(assetId)&&candidates.current.size>=12){
+      if(!candidates.has(assetId)&&candidates.size>=12){
         let farthestId:string|null=null,farthest=-1;
-        for(const id of candidates.current.keys()){
+        for(const id of candidates){
           const point=runtime.current.get(id)?.position;
           const distance=point?Math.hypot(point.x-current.state.player.x,point.z-current.state.player.z):Infinity;
           if(distance>farthest){farthest=distance;farthestId=id;}
         }
-        if(farthestId&&Math.hypot(entry.position.x-current.state.player.x,entry.position.z-current.state.player.z)<farthest)candidates.current.delete(farthestId);
+        if(farthestId&&Math.hypot(entry.position.x-current.state.player.x,entry.position.z-current.state.player.z)<farthest)candidates.delete(farthestId);
       }
-      if(candidates.current.has(assetId)||candidates.current.size<12)candidates.current.set(assetId,card);
+      if(candidates.size<12)candidates.add(assetId);
       const readiness=current.readiness(card);
       return readiness?.ready?current.travelAuthority(entry.position,readiness.canClimb):null;
     }});
     const timer=window.setInterval(()=>scheduler.tick(),WILDS_CREW_PHYSICAL_TICK_MS);
     const visibilityTimer=window.setInterval(()=>{
       const current=latest.current;
-      const selected=[...candidates.current.keys()].filter(id=>{
-        const entry=runtime.current.get(id),card=current.cards.get(id);
-        return entry?.position&&card?.proof.digest===entry.proofDigest&&entry.spaceId===current.spaceId&&id!==current.state.selectedAssetId&&!current.state.supportAssetIds.includes(id);
-      }).sort((a,b)=>{
-        const pa=runtime.current.get(a)!.position!,pb=runtime.current.get(b)!.position!;
-        return Math.hypot(pa.x-current.state.player.x,pa.z-current.state.player.z)-Math.hypot(pb.x-current.state.player.x,pb.z-current.state.player.z)||a.localeCompare(b);
-      }).slice(0,current.qualityProfile.tier==="low"?2:current.qualityProfile.tier==="medium"?3:4);
+      const nearby: {id:string; distance:number}[] = [];
+      for (const id of candidates) {
+        const entry = runtime.current.get(id);
+        if (!entry) { candidates.delete(id); continue; }
+        if (!entry.position || entry.spaceId !== current.spaceId || id === current.state.selectedAssetId ||
+            current.state.supportAssetIds.includes(id)) continue;
+        if (trailTravelCard(current.state.inventory,id)?.proof.digest !== entry.proofDigest) continue;
+        nearby.push({id,distance:Math.hypot(entry.position.x-current.state.player.x,entry.position.z-current.state.player.z)});
+      }
+      const limit = current.qualityProfile.tier === "low" ? 2 : current.qualityProfile.tier === "medium" ? 3 : 4;
+      nearby.sort((a,b) => a.distance - b.distance || a.id.localeCompare(b.id));
+      if (nearby.length > limit) nearby.length = limit;
+      const selected = nearby.map(row => row.id);
       setVisibleIds(previous=>previous.length===selected.length&&previous.every((id,i)=>id===selected[i])?previous:selected);
     },500);
-    return()=>{window.clearInterval(timer);window.clearInterval(visibilityTimer);scheduler.clear();visibleCandidates.clear();};
+    return()=>{window.clearInterval(timer);window.clearInterval(visibilityTimer);scheduler.clear();candidates.clear();};
   },[runtime]);
   return <WorldFrame><group name="independent-creature-travel">{visibleIds.map(id=>{
-    const card=cards.get(id);
+    const card=trailTravelCard(state.inventory,id);
     return card&&id!==state.selectedAssetId&&!state.supportAssetIds.includes(id)?<IndependentCrewActor key={id} card={card} runtime={runtime} player={state.player} terrainElevation={terrainElevation} spaceId={siteSpace.spaceId}/>:null;
   })}</group></WorldFrame>;
 }

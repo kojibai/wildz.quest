@@ -144,3 +144,22 @@ test("only accompanied Follow may wade canonical shallow water; deep water still
  accompanying(deep,deep,"walk",out);assert.equal(out.allowed,false);
  ordinary(deep,deep,"walk",out);assert.equal(out.allowed,false);
 });
+
+test("ordinary formation defers unused collision bins but the first segment still checks the current wall",async()=>{
+  const {deferredCrewSampler}=await import("../src/features/play/wilds-crew-physical-navigation");
+  let builds=0;
+  const sample=(obstacles:readonly WildsTerrainObstacle[])=>deferredCrewSampler(()=>{
+    builds++;
+    return createWildsCrewPhysicalSampler({runtime,spaceId:"wildz.space.outer.v1",obstacles,originX:0,originZ:0,allowAccompaniedWading:true});
+  });
+  const clear=sample([]),blocked=sample([wall]),out=output();
+  assert.equal(builds,0);
+  clear(from,to,"walk",out);
+  assert.equal(out.allowed,true);
+  assert.equal(builds,1);
+  for(let i=0;i<60;i++) blocked(from,to,"walk",out);
+  assert.equal(builds,2);
+  assert.equal(out.allowed,false);
+  clear(from,to,"walk",out);
+  assert.equal(out.allowed,true);
+});

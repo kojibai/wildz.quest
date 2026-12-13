@@ -15,3 +15,24 @@ test("50,000 display rows support exact, favorite and reserve selection without 
   assert.deepEqual(search("","Favorites",stars,last.id),[]);
   assert.equal(trailCard(cards.slice(0,-1),last.id),undefined);
 });
+
+test("travel retains last-row semantics and shares the selection index only for this exact collection",async()=>{
+  const {trailTravelCard,trailPartyPositions} = await import("../src/features/play/trail-card-index");
+  const template=initialPlayState.inventory[0]!;
+  for(const size of [1,125,126,20000]){
+    let reads=0;
+    const cards=Array.from({length:size},(_,i)=>({...template,get id(){reads++;return String(i)}}));
+    const last={...template,id:"0"};
+    cards.push(last);
+    assert.equal(trailCard(cards,"0"),cards[0]);
+    assert.equal(trailCard(cards,String(size-1)),cards[size-1]);
+    reads=0;
+    assert.equal(trailTravelCard(cards,"0"),last);
+    assert.equal(trailTravelCard(cards,"missing"),undefined);
+    if (cards.length>=128) assert.ok(reads<=1);
+    assert.deepEqual(trailPartyPositions(cards,["0"]),[0,size]);
+    const restored=cards.slice(0,-1);
+    assert.equal(trailTravelCard(restored,"0"),cards[0]);
+    assert.equal(trailTravelCard(restored.slice(1),"0"),undefined);
+  }
+});

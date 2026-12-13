@@ -314,7 +314,7 @@ export function WildsCreatureActor({
     const resting = expression && motionMode === "ground" && !strike && (framePose === "idle" || framePose === "curious")
       ? (1 - movingWeight) * motion : 0;
     const warmth=resting*(fieldExpression?.settle??0);
-    const weather = motion && framePose === "curious" && !strike && motionMode === "ground" ? fieldExpression?.weather : undefined;
+    const weather = motion && (framePose === "curious" || framePose === "idle") && !strike && motionMode === "ground" ? fieldExpression?.weather : undefined;
     if (weather) faceSurface.blink.value = Math.max(faceSurface.blink.value, weather.squint);
     const gesture = framePose === "curious" ? expression?.greeting : expression?.gesture;
     const peak = resting ? Math.max(0, (inhale - .82) / .18) : 0;

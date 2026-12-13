@@ -89,15 +89,15 @@ export function createTrailWeather() {
   return { exposure: createFaunaExposure(), pitch: 0, lean: 0, shake: 0, squint: 0 };
 }
 
-/** Only the visible leader samples its own footing. A roof can cover the
+/** Each visible companion samples its own footing. A roof can cover the
  * explorer before the companion reaches it. Speech and sightings take priority. */
 export function writeTrailWeather(
   pose: ReturnType<typeof createTrailWeather>, point: Point, heading: number,
   weather: WildsKaiWeatherSample, cover: WildsObstacleIndex | undefined, now: number,
-  curious: boolean, careful: boolean, attentive: boolean
+  curious: boolean, careful: boolean, attentive: boolean, variant = 0
 ) {
   const state = pose.exposure;
-  sampleExposure(state, point, point.y, weather, cover, now, 0);
+  sampleExposure(state, point, point.y, weather, cover, now, variant);
   const strength = state.load * (attentive ? .22 : 1);
   const cross = (weather.windX * Math.cos(heading) - weather.windZ * Math.sin(heading)) / Math.max(1, weather.windSpeed);
   const catchSnow = curious && !careful && weather.precipitation > .04 && weather.snow && !weather.storm && !state.exposure.sheltered;
@@ -105,4 +105,17 @@ export function writeTrailWeather(
   pose.lean = strength * cross * state.exposure.wind * .09;
   pose.shake = attentive ? 0 : shedWater(state.shedAt, now) * (careful ? .085 : .17);
   pose.squint = strength * (catchSnow ? .1 : .32);
+}
+
+/** Skip cover queries on calm days. Keep the trailing motion when the
+ * weather clears or a wet creature reaches cover. */
+export function trailWeatherAt(
+  pose: ReturnType<typeof createTrailWeather>, point: Point, heading: number,
+  weather: WildsKaiWeatherSample | undefined, cover: WildsObstacleIndex | undefined, now: number,
+  curious: boolean, careful: boolean, attentive: boolean, variant = 0
+) {
+  if (!weather || (weather.precipitation <= .04 && weather.windSpeed <= 2.4 &&
+      pose.exposure.load <= .001 && now - pose.exposure.shedAt >= 675)) return undefined;
+  writeTrailWeather(pose, point, heading, weather, cover, now, curious, careful, attentive, variant);
+  return pose;
 }
