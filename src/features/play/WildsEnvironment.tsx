@@ -10,6 +10,7 @@ import { createWildsTerrainPatchStream } from "./wilds-terrain-stream";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
 import { createWildsGrassGeometry } from "./wilds-botanical-geometry";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
+import { kaiCanopyDay, canopySeason } from "./wilds-kai-season";
 import { foliageWindForScene, useWildsFoliageBreeze, wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
 import { useWildsRockTexture } from "./wilds-rock-material";
@@ -655,7 +656,23 @@ function EcologyInstances({
   const instanceAnchor = useMemo(() => ({ x: anchorX, z: anchorZ }), [anchorX, anchorZ]);
   // Trunk and crown batches share one physical ground sample per tree. This
   // also keeps their work animation rooted on the same construction grade.
-  const foliageBreeze = useWildsFoliageBreeze(player, readability.motionScale === 0, kaiUPulse, anchorX, anchorZ, siteSpaceId === "wildz.space.outer.v1");
+  const foliageBreeze = useWildsFoliageBreeze(player, readability.motionScale === 0, kaiUPulse, anchorX, anchorZ, siteSpaceId === "wildz.space.outer.v1", terrainElevation);
+  const day = kaiCanopyDay(kaiUPulse);
+  const leaves = useMemo(() => {
+    const {season,progress} = canopySeason(day);
+    // Blend at the day boundary without refreshing terrain or instance buffers.
+    const spring = new THREE.Color("#a6dd68"), summer = new THREE.Color("#2b9850");
+    const amber = new THREE.Color("#da8036"), frost = new THREE.Color("#b6d4d2");
+    const tint = season==="spring" ? frost.lerp(spring,progress) :
+      season==="summer" ? spring.lerp(summer,progress) :
+      season==="autumn" ? summer.lerp(amber,progress) : amber.lerp(frost,progress);
+    return {
+      deep:new THREE.Color(palette?.deep ?? "#246b46").lerp(tint,.17),
+      mid:new THREE.Color(palette?.mid ?? "#3d9250").lerp(tint,.34),
+      crown:new THREE.Color(palette?.highlight ?? "#4f9f58").lerp(tint,.54),
+      grass:new THREE.Color(palette?.highlight ?? "#5da857").lerp(tint,.25)
+    };
+  }, [day,palette?.deep,palette?.mid,palette?.highlight]);
   const meadowGround = useMemo(() => flowers.map(({ x, z }) => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
     wildsTerrainRelativeElevation(x, z, instanceAnchor, { anchorElevation: 0 }))), [flowers, siteRuntime, siteSpaceId, instanceAnchor]);
   const treeGround = useMemo(() => trees.map(({ x, z }) => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
@@ -676,16 +693,16 @@ function EcologyInstances({
         <meshStandardMaterial vertexColors map={barkTexture} color="#806449" roughness={0.94} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, trees.length]} geometry={organic.lower} name="ecology-lower" ref={lowerCrowns}>
-        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={palette?.deep ?? "#246b46"} emissive="#123c27" emissiveIntensity={.05 + readability.darkness * .15} roughness={0.82} />
+        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={leaves.deep} emissive="#123c27" emissiveIntensity={.05 + readability.darkness * .15} roughness={0.82} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, trees.length]} geometry={organic.upper} name="ecology-upper" ref={upperCrowns}>
-        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={palette?.mid ?? "#3d9250"} emissive="#174c2d" emissiveIntensity={.05 + readability.darkness * .16} roughness={0.78} />
+        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={leaves.mid} emissive="#174c2d" emissiveIntensity={.05 + readability.darkness * .16} roughness={0.78} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, trees.length]} geometry={organic.crown} name="ecology-crown" ref={middleCrowns}>
-        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={palette?.highlight ?? "#4f9f58"} emissive="#1b512d" emissiveIntensity={.04 + readability.darkness * .14} roughness={.8} />
+        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={leaves.crown} emissive="#1b512d" emissiveIntensity={.04 + readability.darkness * .14} roughness={.8} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, bushes.length]} geometry={organic.shrub} name="ecology-shrub" ref={shrubMesh}>
-        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={palette?.highlight ?? "#3b8d49"} emissive="#174329" emissiveIntensity={.04 + readability.darkness * .12} roughness={0.88} />
+        <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={leaves.crown} emissive="#174329" emissiveIntensity={.04 + readability.darkness * .12} roughness={0.88} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, rocks.length]} receiveShadow geometry={organic.stone} name="ecology-stone" ref={rockMesh}>
         <meshStandardMaterial vertexColors map={rockTexture} color="#92988b" roughness={0.98} />
@@ -695,7 +712,7 @@ function EcologyInstances({
         <meshStandardMaterial onBeforeCompile={foliageBreeze.flower} customProgramCacheKey={() => "wilds-flower"} color="#ffd66f" emissive="#ff8da6" emissiveIntensity={0.12} roughness={0.7} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, flowers.length]} ref={grassMesh} geometry={organic.grass}>
-        <meshStandardMaterial onBeforeCompile={foliageBreeze.grass} customProgramCacheKey={() => "wilds-grass"} side={THREE.DoubleSide} color={palette?.highlight ?? "#5da857"} roughness={.96} />
+        <meshStandardMaterial onBeforeCompile={foliageBreeze.grass} customProgramCacheKey={() => "wilds-grass"} side={THREE.DoubleSide} color={leaves.grass} roughness={.96} />
       </instancedMesh>
     </group>
   );

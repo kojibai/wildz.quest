@@ -739,7 +739,7 @@ function WildsScene({
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
       {!interior && <WildsCelestialSky expression={kaiExpression} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
-      <WildsAtmosphere celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
+      <WildsAtmosphere submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
       {!interior && <WildsKaiAtmosphereGeometry expression={kaiExpression} qualityProfile={qualityProfile} />}
       <CameraRig equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
       <WildsUnderwaterAtmosphere vertical={verticalTraversalRef} flow={flow} surfaceY={aquaticPresentation.waterSurfaceY}

@@ -1,5 +1,6 @@
 import type { DiveSample } from "./wilds-dive";
-import type { TrailCharacter } from "./companion-presence";
+import type { trailCalendar } from "./wilds-kai-season";
+import type { trailInterests, TrailCharacter } from "./companion-presence";
 import type { recentTrailStory } from "./creature-continuity";
 import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 import type { WildsEcologyFamilyId, WildsEcologySite } from "./wilds-ecology";
@@ -90,7 +91,12 @@ export type FieldObservation = {
   capabilities: readonly WildsDiscoveryRouteRequirement[];
   shared: readonly WildsJourneyMemory[];
   home?: Point;
-  animal?: Point & {species?: WildsAnimalSpecies};
+  animal?: Point & {id?: string; species?: WildsAnimalSpecies};
+  calendar?: ReturnType<typeof trailCalendar>;
+  interests?: ReturnType<typeof trailInterests>;
+  exposure?: number;
+  freezing?: boolean;
+  thermal?: "frost" | "heat";
   returning: boolean;
   fire?:Point;
   torch?:boolean;
@@ -107,6 +113,7 @@ export function createFieldAttention() {
     lastObserved: -1, trailX: 0, trailZ: 0,
     previous: null as Pick<FieldObservation,"meetDistance"|"torch"|"companion"|"weather"|"travel"|"injuries"|"stage"|"fatigue"> | null,
     metAt: -1, greeted: false, lastMemory: "", started: false, lines: 0,
+    sighting: null as (Point & {id:string; away:boolean}) | null,
     lastStory: "", arrived: false
   };
 }
@@ -139,9 +146,12 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   // reobserve the scene, retaining the leader's actual speech history.
   if (state.lastObserved >= 0 && now - state.lastObserved >= 240000) {
     state.started = state.greeted = state.traveled = state.arrived = false;
-    state.previous = null;
+    state.previous = state.sighting = null;
   }
   state.lastObserved = now;
+  // Replace rather than mutate. A voice preview shares nested values.
+  if (state.sighting && !state.sighting.away && distance(state.sighting,o.player) > 14)
+    state.sighting = {...state.sighting,away:true};
   if (!state.started) {
     state.started = true;
     state.metAt = now;
@@ -280,7 +290,17 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     const words = ecology[site.familyId];
     const after = site.phase === "aftermath";
     const danger = !after && (site.familyId==="stormfront" || site.familyId==="settlement-distress" || site.familyId==="unstable-portal");
-    const line = say(site.id+(after ? ":after" : ":near"), after ? words[2] : pick(words[0],words[1]),
+    let detail = after ? words[2] : pick(words[0],words[1]);
+    if (!after && o.calendar && friend && site.familyId === "creature-migration") {
+      const little = o.interests?.wildlife ? "Watch the little ones with me." :
+        friend.curious && comfortable ? "How do they keep up?" : "Let's give them room.";
+      const together = (o.exposure ?? 0) >= .4;
+      detail = together ? `They're huddling around the little ones. ${o.quiet || !comfortable ? "Can we stay close too?" : "See how close they walk?"}` :
+        `The little ones walk between the grown-ups. ${little}`;
+    } else if (!after && o.calendar && friend && site.familyId === "resource-bloom" && (o.exposure ?? 0) >= .4) {
+      detail = friend.curious ? "See those flowers folding in? Let's watch them." : "The blooms are tucking in. Can we stop here?";
+    }
+    const line = say(site.id+(after ? ":after" : ":near"), detail,
       danger ? "alert" : after ? "soft" : "wonder", site.position, false, danger || after);
     if (line) return line;
   }
@@ -300,7 +320,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
       if (line) return line;
     }
     const words=friend?.healing || friend?.tired ? "Could we rest here? The warmth helps." :
-      o.weather==="snow" ? "Watch the snow disappear over our fire." :
+      o.freezing || o.weather==="snow" ? "Watch the snow disappear over our fire." :
       o.weather==="storm" || o.weather==="rain" ? "Hear that hiss? Rain on the coals." :
       familiar && familiar.count>1 ? pick("I saved a warm spot for "+familiar.name+".",familiar.name+" and I know this little ritual.") :
       familiar ? "Come sit by me, "+familiar.name+"!" :
@@ -325,10 +345,11 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     const {id,first,rested} = o.summit;
     const note = o.shared.find(m => m.subjectId === id && m.kind === (rested ? "summit-rest" : "summit"));
     if (note) {
-      const words = rested ? pick("You fell asleep up here. I stayed close.", "Remember your nap on top of the world?") :
+      const words = o.weather === "storm" ? (o.freezing ? "The snow's blowing across the peak. Let's get below it." : "That wind's fierce up here. Let's find cover.") :
+        rested ? pick("You fell asleep up here. I stayed close.", "Remember your nap on top of the world?") :
         first ? pick("We made it! Can we stay up here a little?", "All that sky, just for us!") :
         pick("I remember this peak. Come sit with me?", "Our mountain! I missed this view.");
-      const line = say("place:"+note.id,words,first && !rested ? "joy" : "soft",undefined,true);
+      const line = say("place:"+note.id,words,o.weather === "storm" ? "alert" : first && !rested ? "joy" : "soft",undefined,true);
       if (line) return line;
     }
   }
@@ -354,6 +375,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     if (distance(o.player,memory.position)>7 || (memory.kind==="camp" && o.fire)) continue;
     const words = memory.kind === "met" && friend && friend.bond >= 55
       ? pick("This is where we met. I know your footsteps now.", "Our first hello was here. Look how far we’ve come!")
+      : memory.kind === "home" && o.weather === "shelter" && o.freezing ? "I know this roof. We can watch the snow from here."
       : memory.kind === "home" && o.weather === "shelter"
         ? pick("Same roof, same little taps. I like being back.", "Our roof sounds like a drum in the rain!")
         : memory.kind === "discovered" && friend?.curious
@@ -377,9 +399,24 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
       before.weather === "snow" ? "The last flake! Did you catch it?" : "The rain stopped. I miss the little taps.", "soft");
     if (line) return line;
   }
+  if (o.thermal && o.calendar && friend && o.travel === "ground" && !o.fire && !o.tracking) {
+    const cold = o.thermal === "frost";
+    const sensation = cold ? "That " + o.calendar.monthName + " air bites a little." : "I can feel the heat coming up from the trail.";
+    const preference = cold ? o.element === "Ember" ? "Come share my warmth." :
+      o.quiet || friend.tired ? "Stay close?" : "Let's keep moving." :
+      friend.curious ? "Can we find some shade?" : "A shady spot sounds good.";
+    const line = say(o.thermal, sensation + " " + preference, "soft");
+    if (line) return line;
+  }
   if (o.weather !== "dry") {
     const words = {storm:"The wind's picking up. Stay close.",rain:"Listen to the rain. All those tiny taps.",snow:"Snow! Catch one before it melts.",shelter:"Hear the rain on the roof?"};
-    const feeling=o.weather==="shelter" && before?.weather==="storm" ? "Hear that? The thunder sounds smaller in here." :
+    const month = o.calendar?.monthName;
+    const feeling=o.weather==="shelter" && o.freezing ? "The flakes can't reach us under here." :
+      o.weather==="storm" && o.freezing ? "Snow in the wind! Stay close to me." :
+      o.weather==="snow" && month && o.interests?.snow ? `Look! ${month} snow. Can we catch a flake together?` :
+      o.weather==="snow" && month && o.element!=="Ember" && friend?.curious ?
+        `Snow in ${month}! ${o.interests?.gesture === "ear-flick" ? "I want to catch one on my ear." : "Can we catch one?"}` :
+      o.weather==="shelter" && before?.weather==="storm" ? "Hear that? The thunder sounds smaller in here." :
       o.weather==="storm" && (o.quiet || friend?.healing) ? "That rumble… can I walk on your side?" :
       o.weather==="rain" && friend?.curious ? "The raindrops are racing. See them?" :
       o.weather==="snow" && o.element==="Ember" ? "Stay near me. I can keep us warm." : words[o.weather];
@@ -400,11 +437,15 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     if (storyLine) return storyLine;
   }
   if (o.animal) {
-    const words = o.animal.species === "hare" ? pick("Look at those ears. Can the hare hear us?", "A hare! I bet I could hop like that.")
+    const again = state.sighting?.away && state.sighting.id === o.animal.id;
+    const animal = o.animal.species === "ground-bird" ? "bird" : o.animal.species === "meadow-goat" ? "goat" : o.animal.species;
+    const words = again && animal ? "It's that same " + animal + "! " + (o.quiet ? "Let's watch from here." : "Think it knows us too?") :
+      o.animal.species === "hare" ? pick("Look at those ears. Can the hare hear us?", "A hare! I bet I could hop like that.")
       : o.animal.species === "ground-bird" ? pick("Shh. A little bird. Let's stay still.", "That bird spotted us! Should I say hello?")
       : o.animal.species === "meadow-goat" ? pick("A meadow goat. Let's give it room.", "Oh! A goat. Do you think it likes me?")
       : "Easy now. Let's watch without scaring them.";
-    const line = say("wildlife",words, "soft", o.animal);
+    const line = say(again ? "wildlife:return" : "wildlife",words, "soft", o.animal);
+    if (line && o.animal.id) state.sighting = {id:o.animal.id,x:o.animal.x,z:o.animal.z,away:false};
     if (line) return line;
   }
   const suggestion = suggestTrail();
@@ -429,9 +470,13 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   // progress, never a timer alone, and let specific observations win first.
   if (friend && comfortable && o.travel === "ground" &&
       Math.hypot(o.player.x - state.trailX, o.player.z - state.trailZ) >= 100) {
-    return say("stride", friend.curious
+    const interest = o.interests;
+    const invitation = interest && (friend.curious && interest.peaks >= 2 ? "Another peak together? I like seeing the trail from above." :
+      interest.camps >= 2 && o.quiet ? "Can we pick a new camp together? I'll stay close." :
+      interest.discoveries >= 2 ? "We've found so much together. Which way haven't we tried?" : undefined);
+    return say("stride", invitation ?? (friend.curious
       ? pick("We've come a long way. What's around the next bend?", "Can I take the lead for a little bit?")
-      : pick("Listen. Our steps are in time.", "I know your pace by heart now."), "soft", undefined, true);
+      : pick("Listen. Our steps are in time.", "I know your pace by heart now.")), "soft", undefined, true);
   }
   return null;
 }

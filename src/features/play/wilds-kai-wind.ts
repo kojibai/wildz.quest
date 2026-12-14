@@ -1,3 +1,4 @@
+import { wildsSeasonHeat } from "./wilds-kai-season";
 import { KAI_DAYS_PER_YEAR, KAI_N_DAY_MICRO } from "./kai-klok-moment";
 import type { WildsWeather } from "./wilds-biome";
 
@@ -45,12 +46,14 @@ export function createWildsKaiWeatherSample(): WildsKaiWeatherSample {
 
 /** A continuous weather field keyed to absolute Kai and world coordinates.
  * Units: wind metres/second; precipitation, temperature and flight load 0..1. */
-export function writeWildsKaiWeather(target: WildsKaiWeatherSample, uPulse: number, x: number, z: number) {
+export function writeWildsKaiWeather(target: WildsKaiWeatherSample, uPulse: number, x: number, z: number, elevation = 0) {
   const climate = wildsKaiWindClimate(uPulse, "clear");
   const pulse = uPulse / 1_000_000, day = uPulse / DAY;
   const place = x * .011 + z * .017;
   target.precipitation = Math.min(1, Math.max(0, field(pulse / 61 + x * .003 + z * .005, 659) - .1) * 1.4);
-  target.temperature = .5 + .3 * Math.sin(day / KAI_DAYS_PER_YEAR * Math.PI * 2) + .08 * Math.sin(day * Math.PI * 2);
+  // Same lapse as the regional projection, with 48 world metres of relief.
+  const altitude = Math.min(1, Math.max(0, elevation / 48));
+  target.temperature = Math.max(0, wildsSeasonHeat(day) - .42*altitude + .08*Math.sin(day*Math.PI*2));
   const gust = field(pulse / 1.37 + place, 71) * .24;
   const strength = climate * (1 + target.precipitation * .6) * 240;
   target.windX = (field(pulse / 13.7 + place, 193) * .72 + gust) * strength;
@@ -70,4 +73,24 @@ export function applyWildsFlightWind<T extends { x: number; z: number }>(intende
   intended.x = player.x + (intended.x - player.x) * drag + weather.windX * distance * .028;
   intended.z = player.z + (intended.z - player.z) * drag + weather.windZ * distance * .028;
   return intended;
+}
+
+/** Same continuous exposure for the herd, flowers and their observer. */
+export function wildsEcologyLoad(weather: WildsKaiWeatherSample) {
+  return Math.min(1, weather.precipitation + Math.max(0, .36 - weather.temperature));
+}
+
+const conditions = ["dry", "frost", "heat", "rain", "snow", "storm", "snowstorm", "shelter", "underwater"] as const;
+export type TrailConditions = typeof conditions[number];
+export type TrailSensor = { current: null | ((assetId: string, owner: string) => TrailConditions | undefined) };
+export function isTrailCondition(value: unknown): value is TrailConditions {
+  return conditions.some(condition => value === condition);
+}
+
+export function trailConditions(weather: WildsKaiWeatherSample, sheltered: boolean): Exclude<TrailConditions, "underwater"> {
+  if (sheltered) return "shelter";
+  if (weather.snow) return weather.storm ? "snowstorm" : "snow";
+  if (weather.storm) return "storm";
+  if (weather.precipitation >= .22) return "rain";
+  return weather.temperature < .3 ? "frost" : weather.temperature > .78 ? "heat" : "dry";
 }

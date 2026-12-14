@@ -1,8 +1,8 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Html } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import { localNeuralVoiceStarted, renderLocalNeuralVoice } from "./local-neural-voice";
@@ -13,7 +13,8 @@ import { useWildsReadability } from "./WildsReadabilityContext";
 import { creatureForm } from "./creature-catalog";
 import type { TrailLight } from "./wilds-trail-light";
 import type { TrailWeatherPose } from "./wilds-fauna-weather";
-import type { TrailCharacter } from "./companion-presence";
+import { kaiCanopyDay, trailCalendar } from "./wilds-kai-season";
+import { trailInterests, type TrailCharacter } from "./companion-presence";
 import { projectWildsDiscoveryAccess } from "./wilds-discovery-story";
 import type { PlayState } from "./game-state";
 import type { PortableCardAsset } from "./portable-card";
@@ -28,7 +29,7 @@ import { nearbyWildsEcologySites } from "./wilds-nearby-ecology";
 import { isDiscoveryPhase } from "./encounter-state";
 import { projectWildsDiscoveryHint } from "./wilds-discovery-hint";
 import { recentTrailStory } from "./creature-continuity";
-import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
+import { createWildsKaiWeatherSample, trailConditions, type TrailSensor, wildsEcologyLoad, writeWildsKaiWeather } from "./wilds-kai-wind";
 import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
 import { type createFieldSession, createFieldAttention, createFieldTrails, noticeField, type FieldObservation, type FieldReaction } from "./wilds-field-reaction";
@@ -36,6 +37,8 @@ import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import styles from "./WildsFieldCompanion.module.css";
 
 export type FieldInput = {
+  sensor?: TrailSensor;
+  phrases?: ReturnType<typeof createVoicePhraseCache>;
   session?: ReturnType<typeof createFieldSession>;
   dive?: DiveSample;
   talking?:boolean;
@@ -88,14 +91,44 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     [asset, admitted]);
   // Scope the same bounded raw phrase reuse as chat to this active leader.
   // Changing the leader, owner or private form of address drops it.
-  const phrases = useMemo(createVoicePhraseCache, [memory, field?.firstName]);
+  const localPhrases = useMemo(createVoicePhraseCache, [memory, field?.firstName, field?.phrases]);
+  const phrases = field?.phrases ?? localPhrases;
   const temperament = character?.temperament ?? "";
   const shared = useMemo(() => field?.memories.filter(m => m.companionId === asset?.id) ?? [], [field?.memories,asset?.id]);
+  const interests = useMemo(() => asset && admitted && field?.owner ? trailInterests(asset,field.owner,shared) : undefined,
+    [asset, admitted, field?.owner, shared]);
+  const day = kaiCanopyDay(uPulse);
+  const calendar = useMemo(() => trailCalendar(day), [day]);
   const story = useMemo(() => asset && admitted && field?.owner ? recentTrailStory(asset, field.owner) : undefined,
     [asset, admitted, field?.owner]);
   const trails = useMemo(() => createFieldTrails(runtime.sites), [runtime.sites]);
   const known = useMemo(() => new Set(state.explorationAtlas.siteKeys), [state.explorationAtlas.siteKeys]);
   const fallbackWeather = useMemo(createWildsKaiWeatherSample, []);
+  const scene = useThree(store => store.scene);
+  const sense = useMemo(() => (onSubmit = false) => {
+    const { x, z } = state.player;
+    // Opening Talk can pause the canvas. Sample the actual submit pulse in
+    // that case, leaving the rendered sample and animation clock untouched.
+    const sample = wildsFieldForScene(scene);
+    const weather = !sample || (onSubmit && sample.visualPulse < uPulse) ? fallbackWeather : sample.weather;
+    if (weather === fallbackWeather) writeWildsKaiWeather(weather,uPulse,x,z,terrainY);
+    const roof = travel === "ground" && (weather.snow || weather.precipitation > .22) && cover &&
+      writeWildsWeatherExposure({rain:0,wind:1,sheltered:false},weather,{x,y:terrainY,z},
+        queryWildsObstacles(cover,{minX:x-1,maxX:x+1,minZ:z-1,maxZ:z+1})).sheltered;
+    return { weather, conditions: trailConditions(weather, !!roof) };
+  }, [scene, state.player, fallbackWeather, uPulse, terrainY, cover, travel]);
+  // Talk may open before the first caption. Sample on submit, with no
+  // subscription to frame changes and no cached weather after a leader swap.
+  const sensor = field?.sensor;
+  const owner = field?.owner;
+  const outside = state.siteSpace.spaceId === "wildz.space.outer.v1";
+  useLayoutEffect(() => {
+    if (!sensor || !asset || !owner || !outside || !admitted) return;
+    const read: NonNullable<TrailSensor["current"]> = (id, explorer) =>
+      id !== asset.id || explorer !== owner ? undefined : travel === "swim" ? "underwater" : sense(true).conditions;
+    sensor.current = read;
+    return () => { if (sensor.current === read) sensor.current = null; };
+  }, [sensor, asset, owner, outside, admitted, travel, sense]);
   const visit = useMemo(createFieldVisit, [memory]);
   const next = useRef(0);
   const lineTravel = useRef(travel);
@@ -147,7 +180,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     window.addEventListener("wildz-creature-mouth",animate);
     return ()=>{window.removeEventListener("wildz-creature-mouth",animate);motion.mouth=motion.end=0;};
   },[field?.talking,asset?.id,motion]);
-  useFrame(({scene},delta) => {
+  useFrame((_,delta) => {
     const settle=active && closeFire && travel==="ground" ? 1 : 0;
     if(settle || motion.settle) {
       motion.settle=THREE.MathUtils.damp(motion.settle??0,settle,settle?1.8:6,Math.min(delta,.1));
@@ -211,17 +244,16 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     const {x,z} = player;
     const hint = projectWildsDiscoveryHint(state.encounter);
     const attention = presence?.attention;
-    const animal = attention && attention.spaceId === state.siteSpace.spaceId && now-attention.atMs < 1100
-      && Math.hypot(x-attention.x,z-attention.z) <= 8 ? {x:attention.x,z:attention.z,species:attention.species} : undefined;
-    const weather = wildsFieldForScene(scene)?.weather ?? fallbackWeather;
-    if (weather === fallbackWeather) writeWildsKaiWeather(weather,uPulse,x,z);
-    const roof = travel === "ground" && weather.precipitation > .22 && cover &&
-      writeWildsWeatherExposure({rain:0,wind:1,sheltered:false},weather,{x,y:terrainY,z},
-        queryWildsObstacles(cover,{minX:x-1,maxX:x+1,minZ:z-1,maxZ:z+1})).sheltered;
+    const animal = travel === "ground" && attention?.animalId && attention.spaceId === state.siteSpace.spaceId
+      && now >= attention.atMs && now-attention.atMs < 1100 && Math.abs(terrainY-attention.y) < 3
+      && Math.hypot(x-attention.x,z-attention.z) <= 8 ? {id:attention.animalId,x:attention.x,z:attention.z,species:attention.species} : undefined;
+    const { weather, conditions } = sense();
     const observation: FieldObservation = {
+      interests, calendar, exposure:wildsEcologyLoad(weather), freezing:weather.snow,
       player, firstName:field.firstName, seed:speaker.seed, quiet:character?.quiet ?? false, companion:character, tracking:!field.track,
       fatigue:condition.fatigue, injuries:character?.injuries ?? condition.injuries.length, stage:asset.manifest.stage,
-      weather: roof ? "shelter" : weather.storm ? "storm" : weather.precipitation < .22 ? "dry" : weather.snow ? "snow" : "rain",
+      thermal: conditions === "frost" || conditions === "heat" ? conditions : undefined,
+      weather: conditions === "snowstorm" ? "storm" : conditions === "frost" || conditions === "heat" ? "dry" : conditions,
       signal:hint ? {key:hint.medium,medium:hint.medium,point:hint.point} : undefined,
       fire:closeFire,torch:field.hand==="torch",canIlluminate:!!offerLight,
       packFriend:field.packFriend,meetDistance:field.meetDistance,element:creatureForm(asset.manifest.formId)?.element,
@@ -247,7 +279,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
         const preview = noticeField({...memory,spoken:new Map(memory.spoken)},observation,eligible);
         if (!preview || (!unlocked && !opening.addressedBase(preview.text))) return;
         prepareFieldOpening(opening,asset.id,speaker,temperament,preview.text,phrases,
-          () => field.voiceContext()?.state === "running");
+          () => field.voiceContext()?.state === "running", eligible - now);
       }
       return;
     }

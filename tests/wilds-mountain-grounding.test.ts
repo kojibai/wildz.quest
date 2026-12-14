@@ -1,3 +1,4 @@
+import * as faunaWeather from '../src/features/play/wilds-fauna-weather';
 import * as company from '../src/features/play/wilds-fauna-company';
 import { createWildsResidentSelector } from '../src/features/play/wilds-resident-livestock';
 import assert from 'node:assert/strict';
@@ -152,7 +153,7 @@ test('the mounted farm greets only a visible arrival, settles, and welcomes a re
   const origin={x:motion.offset.x+Math.sin(motion.heading)*1.5,y:0,z:motion.offset.z+Math.cos(motion.heading)*1.5};
   let now=0, observed=NaN;
   const mounted=mountFrameComponent('src/features/play/WildsNourishmentEnvironment.tsx',['WildsNourishmentEnvironment'],{
-    ...company,...presence,...faunaMotion,...visuals,...picking,...materials,...interaction,appendWildsFaunaBody,
+    ...company,...presence,...faunaWeather,...faunaMotion,...visuals,...picking,...materials,...interaction,appendWildsFaunaBody,
     createWildsResidentSelector,EMPTY_FAUNA_BODIES:[],useContext:()=>null,WildsEmbodiedAudioContext:{},
     createWildsKaiRuntimeClock:()=>({read:()=>0}),performance:{now:()=>now},
     drawWildsFauna:(_species:string,_gait:number,_moving:boolean,_grazing:boolean,_draw:unknown,pose:faunaMotion.WildsFaunaLifePose)=>{observed=pose.headPitch;},
@@ -191,7 +192,7 @@ test('mounted wildlife answers another species without an explorer cue or a seco
   const motion=faunaMotion.projectWildsFaunaMotion('one','meadow-goat',0,.35);
   const pose=Object.freeze({...motion.pose,locomotion:.35,forage:1});
   const mounted=mountFrameComponent('src/features/play/WildsNourishmentEnvironment.tsx',['WildsNourishmentEnvironment'],{
-    ...company,...presence,...faunaMotion,...visuals,...picking,...materials,...interaction,appendWildsFaunaBody,
+    ...company,...presence,...faunaWeather,...faunaMotion,...visuals,...picking,...materials,...interaction,appendWildsFaunaBody,
     createWildsResidentSelector,EMPTY_FAUNA_BODIES:[],useContext:()=>null,WildsEmbodiedAudioContext:{},
     createWildsKaiRuntimeClock:()=>({read:()=>0}),performance:{now:()=>now},
     projectWildsWildAnimalPosition:(a:typeof animals[number])=>{

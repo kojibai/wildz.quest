@@ -157,6 +157,33 @@ test("walking speech waits off the game loop for local neural audio and never fa
       sources.at(-1)!.onended!();
       await tick();
     }
+    {
+      const lookup = createFieldVoiceLookup(), phrases = createVoicePhraseCache();
+      const text = "Look up there! The little ones are trying to catch snowflakes on their noses.";
+      const count: number = requests.length, prior: number = sources.length;
+      prepareFieldOpening(lookup,"held-leader",profile,"gentle",text,phrases,()=>true,8000);
+      await tick();
+      assert.equal(requests[count]?.text,"Look up there!");
+      const finish = (index:number) => worker.reply({type:"rendered",id:requests[index]!.id,
+        sampleRate:24000,samples:new Float32Array(24000).fill(.2).buffer});
+      finish(count);
+      await tick();
+      assert.equal(requests[count+1]?.text,text.slice(15));
+      assert.equal(sources.length,prior);
+      speakFieldLine("held-leader",profile,text,{
+        uPulse:123,birthMomentMs:1,fieldContext:context as unknown as AudioContext,
+        onMouth:()=>{},temperament:"gentle",phrases
+      },new AbortController().signal,{end:performance.now()+4000},lookup);
+      await tick();
+      finish(count+1);
+      await tick();
+      sources[prior]!.onended!();
+      await tick();
+      sources[prior+1]!.onended!();
+      await tick();
+      assert.equal(requests.length,count+2);
+      assert.equal(creatureVoiceBusy(),false);
+    }
     // The grace applies only to an active exact match. Cancelling before
     // a late result returns must leave the audio graph and speaker free.
     {

@@ -1,6 +1,7 @@
 import { companionTemperament } from "./companion-collection";
 import { isLivingCardAsset } from "./living-card-types";
-import { currentCreatureHistoryProjection } from "./living-card-proof";
+import type { WildsJourneyMemory } from "./wilds-journey";
+import { currentLivingGenome, currentCreatureHistoryProjection } from "./living-card-proof";
 import type { PortableCardAsset } from "./portable-card";
 import type { AdventureCardCondition } from "./adventure/card-condition";
 
@@ -70,4 +71,27 @@ export function trailWildlifeGaze(
   const look = Math.max(-.85, Math.min(.85, animalYaw));
   const check = Math.max(-.85, Math.min(.85, ownerYaw)) * trust;
   return weight * (look + (check - look) * turn * turn * (3 - 2 * turn));
+}
+
+// Derive interests from the active leader only. Keep no conversation strings
+// in the field, and never convert a question into a sighting or lived event.
+export function trailInterests(asset: PortableCardAsset, owner: string, shared: readonly WildsJourneyMemory[]) {
+  const places = { summit: new Set<string>(), camp: new Set<string>(), discovered: new Set<string>() };
+  for (const note of owner === asset.manifest.ownerReceizId ? shared : []) {
+    if (note.companionId !== asset.id) continue;
+    if (note.kind === "summit" || note.kind === "camp" || note.kind === "discovered")
+      places[note.kind].add(note.subjectId);
+  }
+  const living = isLivingCardAsset(asset) ? asset : undefined;
+  const turns = living && owner === asset.manifest.ownerReceizId ? currentCreatureHistoryProjection(living).observerMemory?.turns : undefined;
+  let snow = false, wildlife = false;
+  for (const turn of turns?.slice(-16) ?? []) {
+    if (turn.ownerActorId !== owner) continue;
+    snow ||= /\b(?:snow|snowing|snowflakes?|flakes?)\b/i.test(turn.userText);
+    wildlife ||= /\b(?:herd|wildlife|animals?|hares?|goats?|birds?|huddling)\b/i.test(turn.userText);
+  }
+  return {
+    gesture: living ? currentLivingGenome(living).behavior.signatureGesture : "",
+    snow, wildlife, peaks: places.summit.size, camps: places.camp.size, discoveries: places.discovered.size
+  };
 }

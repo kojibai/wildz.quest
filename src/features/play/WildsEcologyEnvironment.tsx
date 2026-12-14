@@ -3,10 +3,12 @@
 import { encounterBearing } from "./wilds-landmark-detail";
 import { nearbyWildsEcologySites } from "./wilds-nearby-ecology";
 import { projectEnvironmentalAftermath } from "./wilds-narrative-memory";
-import { foliageWindForScene } from "./use-wilds-foliage-breeze";
+import { migrationGeometry } from "./wilds-migration";
+import { foliageWindForScene, wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentProps } from "react";
+import { wildsEcologyLoad } from "./wilds-kai-wind";
 import * as THREE from "three";
 import { WILDS_ECOLOGY_FAMILIES, type WildsEcologyFamilyId } from "./wilds-ecology";
 import type { WildsSettlementWorldMode } from "./WildsSettlementEnvironment";
@@ -107,7 +109,7 @@ function EcologyManifestation({ geometry, materials, relative, site, worldMode, 
     {site.phase === "aftermath" ? (
       <EcologyAftermath site={site} geometry={geometry} materials={materials} groundAt={groundAt} />
     ) : <>
-      <FamilyKit familyId={site.familyId} geometry={geometry} materials={materials} groundAt={groundAt} />
+      <FamilyKit bearing={bearing} familyId={site.familyId} geometry={geometry} materials={materials} groundAt={groundAt} />
       <SignalInstances geometry={geometry} materials={materials} site={site} groundAt={groundAt} />
     </>}
     <Html center distanceFactor={11} occlude={false} position={[0, 3.55, 0]} zIndexRange={[8, 1]}>
@@ -116,14 +118,14 @@ function EcologyManifestation({ geometry, materials, relative, site, worldMode, 
   </group>;
 }
 
-function FamilyKit({ familyId, geometry, materials, groundAt }: { familyId: WildsEcologyFamilyId; geometry: Geometry; materials: Materials; groundAt?: (x:number,z:number)=>number }) {
+function FamilyKit({ bearing, familyId, geometry, materials, groundAt }: { bearing:number; familyId: WildsEcologyFamilyId; geometry: Geometry; materials: Materials; groundAt?: (x:number,z:number)=>number }) {
   if (!WILDS_ECOLOGY_FAMILIES.includes(familyId)) return null;
   switch (familyId) {
     case "wandering-market": return <MarketKit geometry={geometry} materials={materials} />;
     case "echo-ruin": return <RuinKit geometry={geometry} materials={materials} />;
     case "unstable-portal": return <PortalKit geometry={geometry} materials={materials} />;
     case "convergence-festival": return <FestivalKit geometry={geometry} materials={materials} />;
-    case "creature-migration": return <MigrationKit geometry={geometry} materials={materials} groundAt={groundAt} />;
+    case "creature-migration": return <MigrationKit bearing={bearing} groundAt={groundAt} />;
     case "resource-bloom": return <BloomKit geometry={geometry} materials={materials} groundAt={groundAt} />;
     case "stormfront": return <StormKit geometry={geometry} materials={materials} />;
     case "settlement-distress": return <DistressKit geometry={geometry} materials={materials} />;
@@ -171,8 +173,13 @@ function FestivalKit({ geometry, materials }: { geometry: Geometry; materials: M
   </group>;
 }
 
-function MigrationKit({ geometry, materials, groundAt }: { geometry: Geometry; materials: Materials; groundAt?: (x:number,z:number)=>number }) {
-  return <group name="creature-migration"><MovingInstances count={9} geometry={geometry.creature} material={materials.teal} groundAt={groundAt} /></group>;
+function MigrationKit({ bearing, groundAt }: { bearing:number; groundAt?: (x:number,z:number)=>number }) {
+  const geometry = useMemo(migrationGeometry, []);
+  const material = useMemo(() => new THREE.MeshStandardMaterial({vertexColors:true,roughness:.76}), []);
+  useEffect(() => () => { geometry.dispose(); material.dispose(); },[geometry,material]);
+  return <group name="creature-migration" position-y={-.34}>
+    <MovingInstances count={9} geometry={geometry} material={material} groundAt={groundAt} phase={bearing} />
+  </group>;
 }
 
 function BloomKit({ geometry, materials, groundAt }: { geometry: Geometry; materials: Materials; groundAt?: (x:number,z:number)=>number }) {
@@ -233,16 +240,25 @@ function SignalInstances({ geometry, materials, site, groundAt }: {
   return <instancedMesh args={[geometry.shard, materials.prism, 6]} ref={mesh} />;
 }
 
-function MovingInstances({ count, geometry, material, vertical = false, groundAt }: { count: number; geometry: THREE.BufferGeometry; material: THREE.Material; vertical?: boolean; groundAt?: (x:number,z:number)=>number }) {
+function MovingInstances({ count, geometry, material, vertical = false, groundAt, phase = 0 }: { phase?:number; count: number; geometry: THREE.BufferGeometry; material: THREE.Material; vertical?: boolean; groundAt?: (x:number,z:number)=>number }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const {motionScale} = useWildsReadability();
   const runtime = useRef<WildsMovingInstancesRuntime | null>(null);
   if (!runtime.current) runtime.current = createWildsMovingInstancesRuntime();
-  useLayoutEffect(() => {
-    if (!motionScale) writeWildsMovingInstances(runtime.current!, mesh.current, count, 0, vertical, groundAt);
-  },[motionScale,count,vertical,groundAt]);
-  useFrame(({ clock }) => {
-    if (motionScale) writeWildsMovingInstances(runtime.current!, mesh.current, count, clock.elapsedTime, vertical, groundAt);
+  const staticLoad = useRef(-1);
+  useLayoutEffect(() => { staticLoad.current = -1; }, [motionScale,count,vertical,groundAt,phase]);
+  useFrame(({ scene, clock }) => {
+    const field = wildsFieldForScene(scene);
+    const weather = field?.weather;
+    const time = field?.visualSeconds ?? clock.elapsedTime;
+    const load = weather ? wildsEcologyLoad(weather) : 0;
+    if (!motionScale) {
+      // Reflect weather changes in a still pose without walking or bobbing.
+      const pose = load >= .4 ? 1 : 0;
+      if (staticLoad.current === pose) return;
+      staticLoad.current = pose;
+      writeWildsMovingInstances(runtime.current!, mesh.current, count, 0, vertical, groundAt, pose, phase);
+    } else writeWildsMovingInstances(runtime.current!, mesh.current, count, time, vertical, groundAt, load, phase);
   });
   return <instancedMesh args={[geometry, material, count]} ref={mesh} />;
 }

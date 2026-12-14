@@ -1,8 +1,12 @@
+import type { TrailConditions } from "./wilds-kai-wind";
+import { kaiCanopyDay, trailCalendar } from "./wilds-kai-season";
 import type { CreatureBrainProjection } from "./creature-consciousness";
 
 // These are ways to express the current moment. No gesture, promise, or
 // imagined scene here is an event, an award, or an instruction to the world.
-export function creatureConversationChoices(brain: CreatureBrainProjection, message: string): readonly string[] {
+export type TrailConversation = { fieldLine?: string; conditions?: TrailConditions };
+
+export function creatureConversationChoices(brain: CreatureBrainProjection, message: string, pulse = 0, scene?: TrailConversation): readonly string[] {
   const { expression, neuralInterface } = brain.performance;
   const { condition, stats } = brain.embodiment;
   if (condition.life === "dead") return [];
@@ -49,7 +53,14 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
     : /tide|shore|water|lake|river/i.test(home) ? "the little sounds between waves"
     : /spark|storm/i.test(home) ? "the prickle in the air just before a storm"
     : ["the softest sound underfoot", "the spot where the wind changes", "the last warm patch of sunlight"][neuralInterface.seed % 3]!;
-  const together = shy ? "Could I stay close until I know the sounds here?"
+  const cue = scene?.fieldLine;
+  const conditions = scene?.conditions;
+  const difficult = conditions === "storm" || conditions === "snowstorm";
+  const together = difficult ? "Can we find cover together?" :
+    conditions === "heat" ? "Let's take the shady way." :
+    conditions === "underwater" ? "Shall we drift together?" :
+    conditions === "frost" ? "Can we walk close for warmth?" :
+    shy ? "Could I stay close until I know the sounds here?"
     : lively ? "Race you to the next bend?" : "Shall we listen for a moment?";
   const pause = sore ? "I'm still sore. A short rest beside you would help." : "I'm sleepy. Can we curl up somewhere quiet?";
   if (no) return [shy ? "That's okay. I'll give you a little room." : "Okay. I'll follow your lead.", "Another time, then. I'll be quiet."];
@@ -63,9 +74,52 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
   if (/\b(?:i meant|that's wrong|you misunderstood|no,|not what i meant)\b/.test(words)) {
     return ["I got the wrong end of that. Which part did I miss?", "Let me listen again. What should I have heard?"];
   }
+  // Only classify the transient caption. It cannot supply facts to the card,
+  // change the calendar or inject new text into an offline reply.
+  const follow = why || /\b(?:why|how come|what about|are they|what are they)\b/.test(words);
+  if (cue && follow && /huddling|little ones walk/i.test(cue) && (why || /\b(?:they|them|huddling|herd|little ones)\b/.test(words))) {
+    const shield = /huddling/i.test(cue);
+    const reason = shield ? "The little ones get less wind in the middle." : "The littlest ones can follow a grown-up and still have one behind them.";
+    const feeling = tired || shy ? "Can I walk on your sheltered side?" : close ? "I'd make room for you there too." : "Watch how fast the little ones step!";
+    return [reason + " " + feeling, "I'd pick the middle too. Short steps are easier when someone keeps pace with you."];
+  }
+  if (cue && why && /bubbles|current/i.test(cue))
+    return [tired ? "I'd rather drift than fight the current. Can we float together?" : "Bubbles rise, but the current carries them sideways. Try following just one."];
+  if (cue && why && /hare|bird|goat/i.test(cue))
+    return [shy ? "I'd want a little space too. Let's see what happens if we stay still." : "I want to see what it does when we're quiet. Can you hold still longer than me?"];
+  const calendarQuestion = /\b(?:what|which) (?:kai )?(?:season|month)\b/.test(words);
+  const asksWeather = /\b(?:snow(?:ing|flakes?|y)?|rain(?:ing|y)?|weather|storm(?:y)?|flakes?|cold|freezing|warm|hot|heat|windy)\b/.test(words) ||
+    (why && cue && /snow|flake|rain|thunder|storm/i.test(cue));
+  if ((calendarQuestion || (conditions && asksWeather)) && !/\b(?:remember|yesterday|tomorrow|last time|will it|did it)\b/.test(words)) {
+    const {monthName, season} = trailCalendar(kaiCanopyDay(pulse));
+    const date = "It's " + monthName + ", " + season + " in the Wildz.";
+    if (calendarQuestion || !conditions) {
+      const preference = tired ? pause : difficult || conditions === "underwater" || conditions === "frost" || conditions === "heat" ? together :
+        conditions === "snow" ? (lively ? "Can we catch a flake?" : "I like how quiet the snow feels.") :
+        conditions === "rain" ? "Listen to the drops with me." :
+        conditions === "shelter" ? "Can we stay under cover a little longer?" :
+        "What's your favorite part of " + season + "?";
+      return [date + " " + preference, monthName + " is part of " + season + ". " + touch];
+    }
+    const snow = conditions === "snow" || conditions === "snowstorm";
+    const feel = tired ? pause : shy ? "Can we listen from here?" : close ? "I like sharing this bit with you." : "What do you notice first?";
+    const air = conditions === "underwater" ? "Down here I can feel the water around me. I can't tell what's falling above." :
+      conditions === "shelter" ? "We're under cover. The weather can't quite reach us here." :
+      conditions === "frost" ? "It's cold here, but I don't see snow falling." :
+      conditions === "heat" ? "No snow here. I can feel the heat." :
+      conditions === "snowstorm" ? "The wind is whipping the snow around." :
+      snow ? (follow ? "It's cold enough here for flakes instead of drops." : "It's snowing! Look how the flakes turn as they fall.") :
+      conditions === "rain" || conditions === "storm" ? (conditions === "storm" ? "It's stormy here." : "I can feel rain here.") :
+      "I can't feel any rain or snow here right now.";
+    const invited = /catch (?:a flake|one)/i.test(cue ?? "") || /catch (?:a flake|one)/i.test(last?.creatureText ?? "");
+    const response = difficult ? (shy || tired ? "Stay close to me." : "Can we get under cover?") :
+      snow && lively && !tired && !invited ? "Can we catch one?" : feel;
+    return [air + " " + response,
+      date + " " + air];
+  }
   if (yes && last) {
     if (/beside you|sit|quiet|curl up|breath/i.test(last.creatureText)) return ["Right here. I'll settle in beside you and breathe slowly.", "Let's stay like this a little longer."];
-    if (/race|next bend/i.test(last.creatureText)) return [tired ? pause : "Ready? You pick the finish. I'll try to give you a head start!", "You go first. I like a chase!"];
+    if (/race|next bend/i.test(last.creatureText)) return [tired ? pause : difficult ? together : "Ready? You pick the finish. I'll try to give you a head start!", "You go first. I like a chase!"];
     if (/listen|sounds/i.test(last.creatureText)) return [`Shh. Let's see who can pick out ${detail} first.`, "Close your eyes a moment. What do you hear?"];
     return ["Which bit should we try first?", `Then I'll start with ${signal}. Your turn.`];
   }
@@ -83,10 +137,17 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
       pact ? `You give me ${beat}. I answer with ${signal}.` : invite, familiar ? "I like the way you make space for me beside you." : `May I answer with ${signal}?`];
   }
   if (/\b(?:explore|race|chase|play|adventure|go next|do next)\b/.test(words)) {
+    if (difficult || conditions === "heat" || conditions === "underwater") return [tired ? pause : together, together + " " + touch];
     return [tired ? pause : `${together} I want to find ${detail}.`,
       tired ? "One quiet stop first. Then we can pick a trail." : `I'd start near ${home}. Can you guess what I'd listen for?`, invite];
   }
   if (/\b(?:how are you|how do you feel|are you okay|are you hurt|your health)\b/.test(words)) {
+    if (!tired && conditions && conditions !== "dry") {
+      const sense = {frost:"A little cold.",heat:"A bit too warm.",snow:"I can feel the flakes landing.",
+        snowstorm:"It's hard to see through all that snow.",rain:"I can feel the drops.",storm:"That wind makes me uneasy.",
+        shelter:"It's quieter under cover.",underwater:"I can feel the water all around me."};
+      return [sense[conditions] + " " + (difficult || conditions === "underwater" || conditions === "heat" || conditions === "frost" ? together : touch)];
+    }
     return [tired ? pause : `${lively ? "Full of bounce!" : shy ? "A little watchful." : "Steady."} ${touch}`,
       tired ? "Can we slow down? I could use your company while I rest." : `${close ? "I feel safe enough to get curious." : "I'm getting used to your rhythm."} ${together}`];
   }

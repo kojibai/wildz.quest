@@ -9,7 +9,7 @@ const emptyRing = () => ({ x: 0, z: 0, atMs: -Infinity, impulse: 0 });
  * explorer, regardless of how many other players or animals are in view. */
 export function createWildsEnvironmentResponse() {
   return {
-    weather: createWildsKaiWeatherSample(),
+    weather: createWildsKaiWeatherSample(), visualPulse: 0, visualSeconds: 0,
     passages:[emptyPassage(),emptyPassage(),emptyPassage()], frameMs:0,
     contactSequence: -1, contactAt: -Infinity, nowMs: 0,
     newestRing: emptyRing(), olderRing: emptyRing(),

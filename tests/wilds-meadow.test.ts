@@ -81,6 +81,15 @@ test("mounted grass and flower shaders share tile-relative contacts, keep roots 
   const scene=new THREE.Scene();
   const breeze=mounted.invoke({x:0,z:0},false,1000,48,-24,true);
   mounted.flushEffects();mounted.frame({scene,clock:{elapsedTime:0}});
+  // Display snapshots arrive a Kai pulse apart. A herd cannot stop at 1s
+  // then jump the remaining four seconds at the next snapshot.
+  const initial = breeze.field.visualSeconds;
+  now += 3900;
+  mounted.frame({scene,clock:{elapsedTime:3.9}});
+  assert.ok(Math.abs(breeze.field.visualSeconds - initial - 3.9)<.00001);
+  now += 5100;
+  mounted.frame({scene,clock:{elapsedTime:9}});
+  assert.ok(Math.abs(breeze.field.visualSeconds - initial - KAI_PULSE_DURATION_MS/1000)<.00001);
   const shader=()=>({uniforms:{} as Record<string,{value:THREE.Vector4[]}>,vertexShader:THREE.ShaderLib.standard.vertexShader});
   const grass=shader(),flower=shader(),tree=shader();
   breeze.grass(grass);breeze.flower(flower);breeze.canopy(tree);

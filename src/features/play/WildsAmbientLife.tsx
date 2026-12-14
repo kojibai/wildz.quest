@@ -60,6 +60,8 @@ function writeAmbientInstances(
   if (!mesh) return;
   const animation = mesh.geometry.getAttribute(members[0]?.life.medium === "aquatic" ? "fishSwim" : "birdFlight");
   const field = runtime.field;
+  const shower = field?.weather.precipitation ?? 0;
+  const heat = Math.max(0, (field?.weather.temperature ?? .5) - .68);
   let count = 0, changed = false;
   for (let index = 0; index < members.length; index += 1) {
     const entry = members[index]!;
@@ -71,7 +73,7 @@ function writeAmbientInstances(
     const amount = scaled - Math.floor(scaled);
     const point = path[pointIndex]!;
     const next = path[nextIndex]!;
-    const separation = (entry.member - (entry.life.members - 1) / 2) * .13;
+    const separation = (entry.member - (entry.life.members - 1) / 2) * .13 * (1 - shower * .18);
     const flight=entry.life.medium==='aerial'?writeWildsAmbientBirdPath(runtime.flight,path,progress):null;
     const directionX = flight?.directionX ?? next.x - point.x;
     const directionZ = flight?.directionZ ?? next.z - point.z;
@@ -109,7 +111,7 @@ function writeAmbientInstances(
     // changes the projected path or the underlying position of an encounter.
     const worldY = entry.life.medium === "aerial"
       ? Math.max(rawWorldY, floorY + .65, WILDS_WATERLINE_ELEVATION + .65) + startle * 1.35
-      : THREE.MathUtils.clamp(rawWorldY - .42 * startle, floorY + size * .55 + .005, WILDS_WATERLINE_ELEVATION - size * .55 - .005);
+      : THREE.MathUtils.clamp(rawWorldY - .42 * startle - .22 * shower - .7 * heat, floorY + size * .55 + .005, WILDS_WATERLINE_ELEVATION - size * .55 - .005);
     runtime.position.set(
       worldX - playerX,
       worldY - terrainElevation,
@@ -218,10 +220,12 @@ export function WildsAmbientLife({
       view.frustum.setFromProjectionMatrix(view.projection, camera.coordinateSystem);
     }
     const currentPlayer = playerRef.current;
-    const timeSeconds = qualityProfile.reducedMotion ? 0 : clock.elapsedTime;
-    birdTime.value=timeSeconds;
     const runtime = runtimeRef.current!;
     runtime.field = scene && !qualityProfile.reducedMotion ? wildsFieldForScene(scene) : undefined;
+    // Absolute path time keeps each group in place across a quick reopen.
+    // Keep the fine wing animation in small, GPU-friendly local seconds.
+    birdTime.value = qualityProfile.reducedMotion ? 0 : clock.elapsedTime;
+    const timeSeconds = runtime.field?.visualSeconds ?? birdTime.value;
     writeAmbientInstances(aquaticMesh.current, aquatic, timeSeconds, currentPlayer.x, currentPlayer.z, terrainElevationRef.current, siteRuntime, runtime, camera ? view : undefined);
     writeAmbientInstances(aerialMesh.current, aerial, timeSeconds, currentPlayer.x, currentPlayer.z, terrainElevationRef.current, siteRuntime, runtime, camera ? view : undefined);
   });

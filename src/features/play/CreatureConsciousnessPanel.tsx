@@ -1,6 +1,8 @@
 "use client";
 
 import { WildsTrailTalk } from "./WildsTrailTalk";
+import type { TrailSensor } from "./wilds-kai-wind";
+import type { TrailConversation } from "./creature-conversation";
 import { personalAddress } from "./wilds-field-reaction";
 
 import {creatureVoiceExpression} from "./creature-voice-expression";
@@ -105,7 +107,8 @@ export function CreatureConsciousnessPanel({
   cardAdmission?: WildzVaultCardMembershipProof | null;
   disabled?: boolean;
   onObserved: (turn: CreatureObserverMemoryTurn) => void;
-  field?: {volume:number; quote?:string; close:()=>void};
+  field?: {sensor?:TrailSensor; volume:number; quote?:string; close:()=>void;
+    phrases:ReturnType<typeof createVoicePhraseCache>; voiceContext:()=>AudioContext|null};
   onSpeakingChange?: (speaking: boolean) => void;
 }) {
   const [journalRecollection, setJournalRecollection] = useState<string | null>(null);
@@ -179,8 +182,8 @@ export function CreatureConsciousnessPanel({
     if (voiceEnabled && !quickVoice && !disabled) prepareLocalNeuralVoice();
   };
 
-  const completeFromLocalProofTwin = async (message: string, run: number, voiceStream: ReturnType<typeof beginCreatureVoiceStream> | null) => {
-    const reply = proofGroundedCreatureReply(brain, message, kaiMoment.uPulse);
+  const completeFromLocalProofTwin = async (message: string, run: number, scene: TrailConversation, voiceStream: ReturnType<typeof beginCreatureVoiceStream> | null) => {
+    const reply = proofGroundedCreatureReply(brain, message, kaiMoment.uPulse, scene);
     if (!mounted.current || run !== voiceRun.current) return;
     voiceStream?.pushText(reply);
     const latestProofTime = Math.max(Date.parse(asset.proof.sealedAt), Date.parse(asset.manifest.capturedAt));
@@ -205,7 +208,8 @@ export function CreatureConsciousnessPanel({
     const normalized = message.replace(/\s+/g, " ").trim();
     if (!normalized || loading || disabled) return;
     setJournalRecollection(recallWildsJourney(journeyMemories, asset.id, normalized, playerPosition));
-    if (voiceEnabled) void unlockCreatureVoice().catch(() => false);
+    const fieldContext = voiceEnabled ? field?.voiceContext() ?? undefined : undefined;
+    if (voiceEnabled && !fieldContext) void unlockCreatureVoice().catch(() => false);
     setLoading(true);
     setError("");
     setStreamingExchange({ user: normalized, reply: "" });
@@ -222,7 +226,8 @@ export function CreatureConsciousnessPanel({
           birthMomentMs: Date.parse(asset.manifest.capturedAt),
           quickVoice,
           neuralOnly: Boolean(field),
-          phrases: quickVoice ? undefined : phrases.current ??= createVoicePhraseCache(),
+          fieldContext,
+          phrases: quickVoice ? undefined : field?.phrases ?? (phrases.current ??= createVoicePhraseCache()),
           performance: delivery,
           temperament: brain.memory.innateSelf.temperament
         }, controller.signal, () => {
@@ -246,10 +251,14 @@ export function CreatureConsciousnessPanel({
         return;
       }
     }
+    const scene = {
+      ...(field?.quote && !answered ? {fieldLine:field.quote} : {}),
+      conditions:field?.sensor?.current?.(asset.id, ownerReceizId)
+    };
     let committed = false;
     try {
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
-        await completeFromLocalProofTwin(normalized, run, voiceStream);
+        await completeFromLocalProofTwin(normalized, run, scene, voiceStream);
         return;
       }
       observerRequest.current?.abort();
@@ -264,7 +273,7 @@ export function CreatureConsciousnessPanel({
           card: asset,
           ...(cardAdmission ? { cardAdmission } : {}),
           message: normalized,
-          ...(field?.quote && !answered ? {fieldLine:field.quote} : {}),
+          ...scene,
           clientUserMessageId: clientMessageId(),
           kai: {
             uPulse: kaiMoment.uPulse,
@@ -331,7 +340,7 @@ export function CreatureConsciousnessPanel({
         || cause instanceof TypeError;
       if (proofTwinCanRecover && mounted.current && run === voiceRun.current) {
         try {
-          await completeFromLocalProofTwin(normalized, run, voiceStream);
+          await completeFromLocalProofTwin(normalized, run, scene, voiceStream);
         } catch {
           voiceStream?.abort();
           finishSpeaking();

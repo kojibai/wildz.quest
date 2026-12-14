@@ -65,6 +65,13 @@ function geometryFor(positions: Float32Array) {
   return geometry;
 }
 
+function softenStars(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]) {
+  shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+    vec2 point = gl_PointCoord * 2. - 1.;
+    diffuseColor.a *= 1. - smoothstep(.15, 1., dot(point, point));
+    #include <opaque_fragment>`);
+}
+
 function starGeometryFor(positions: Float32Array, brightness: Float32Array) {
   const geometry = geometryFor(positions);
   const colors = new Float32Array(brightness.length * 3);
@@ -97,7 +104,7 @@ export function WildsCelestialSky({
   useEffect(() => () => noise.dispose(), [noise]);
   const cloudWind = useMemo(() => new THREE.Vector2(), []);
   const origin = useMemo(() => new THREE.Vector3(), []);
-  const rain = useMemo(() => ({ value: 0 }), []);
+  const clouds = useRef<THREE.ShaderMaterial>(null);
   const steps = useMemo(() => ({ CLOUD_STEPS: qualityProfile.tier === "low" ? 7 : qualityProfile.tier === "medium" ? 11 : 16 }), [qualityProfile.tier]);
   const mist = useMemo(() => new THREE.Color(), []);
   useFrame(({ scene, camera }, delta) => {
@@ -108,7 +115,7 @@ export function WildsCelestialSky({
     if (scene.fog) mist.copy(scene.fog.color); else mist.set(expression.sky.horizon);
     origin.set(player.x, floorY, player.z);
     const weather = wildsFieldForScene(scene)?.weather;
-    rain.value = weather?.precipitation ?? 0;
+    if (clouds.current) clouds.current.uniforms.uRain!.value = weather?.precipitation ?? 0;
     if (weather && !qualityProfile.reducedMotion) {
       const dt = Math.min(delta, .05) * .21;
       cloudWind.x += weather.windX * dt;
@@ -131,8 +138,8 @@ export function WildsCelestialSky({
     uGlow: { value: celestialKey.glow }
   }), [celestialKey, drift, mist, expression]);
   const cloudUniforms = useMemo(() => ({
-    ...skyUniforms, uNoise: { value: noise }, uWind: { value: cloudWind }, uOrigin: { value: origin }, uRain: rain
-  }), [skyUniforms, noise, cloudWind, origin, rain]);
+    ...skyUniforms, uNoise: { value: noise }, uWind: { value: cloudWind }, uOrigin: { value: origin }, uRain: {value:0}
+  }), [skyUniforms, noise, cloudWind, origin]);
   useEffect(() => () => starGeometry.dispose(), [starGeometry]);
   useEffect(() => () => constellationGeometry.dispose(), [constellationGeometry]);
 
@@ -152,11 +159,12 @@ export function WildsCelestialSky({
       </mesh>
       <mesh name="mountain-cloud-banks" renderOrder={-898} frustumCulled={false} raycast={() => null}>
         <sphereGeometry args={[1, 16, 8]} />
-        <shaderMaterial transparent depthWrite={false} side={THREE.BackSide}
+        <shaderMaterial ref={clouds} transparent depthWrite={false} side={THREE.BackSide}
           defines={steps} uniforms={cloudUniforms} vertexShader={CLOUD_VERTEX} fragmentShader={CLOUD_FRAGMENT} />
       </mesh>
       <points geometry={starGeometry} renderOrder={-900} rotation={[0, celestialRotation, 0]}>
         <pointsMaterial
+          onBeforeCompile={softenStars}
           depthWrite={false}
           fog={false}
           opacity={expression.night.starOpacity}

@@ -60,6 +60,7 @@ export function WildsTrailTalk({asset, draft, edit, send, close, voice, toggleVo
     if (mic.current) { mic.current.stop(); return; }
     if (!recognize || busy) return;
     interrupt();
+    prepare();
     setHint("");
     setPreview("");
     setListening(true);

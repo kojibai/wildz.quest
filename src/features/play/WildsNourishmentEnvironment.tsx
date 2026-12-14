@@ -21,7 +21,7 @@ import type { WildsQualityTier } from './wilds-quality-profile';
 import type { WildsWorldProjection } from './wilds-world-state';
 import type { WildsNourishmentPlantProjection, WildsWildAnimalProjection, WildsOwnedLivestockProjection } from './WildsNourishmentPanel';
 import { writeWildsResidentGreeting, type WildsResidentVisit, noticeWildsAnimal, wildsFaunaHearsContact, wildsFaunaSeesActor, wildsFaunaSeesExplorer, writeWildsFaunaAttention, type WildsFaunaAttentionPose, type WildsPresenceMotion } from './wilds-presence-motion';
-import { createFaunaExposure, writeFaunaWeather } from './wilds-fauna-weather';
+import { createFaunaExposure, weatherAffectsFauna, writeFaunaWeather } from './wilds-fauna-weather';
 import { wildsFieldForScene } from './use-wilds-foliage-breeze';
 import { recordWildsPassage, type WildsEnvironmentResponse } from './wilds-environment-response';
 import { createFaunaCompany, beginFaunaCompany, noteFaunaMember, finishFaunaCompany, faunaCompanyPose } from './wilds-fauna-company';
@@ -235,6 +235,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     let bodies: WildsTerrainObstacle[] | undefined;
     const now = time.current.lastDraw;
     const responsive = outer && !current.suspended && !current.reducedMotion;
+    const exposed = responsive && weather && weatherAffectsFauna(weather);
     beginFaunaCompany(company,now,responsive);
     const heardNewContact = contact && contact.atMs > observedContact.current;
     if (heardNewContact) observedContact.current = contact.atMs;
@@ -274,7 +275,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       if (responsive && !effect) pose=faunaCompanyPose(company,animal.animalId,pose,now);
       if (weather && responsive && !effect) {
         let exposure = exposureById.current.get(animal.animalId);
-        if (exposure || weather.precipitation > .04 || weather.windSpeed > 2.4) {
+        if (exposure || exposed) {
           if (!exposure) {
             exposure = createFaunaExposure();
             exposureById.current.set(animal.animalId,exposure);
@@ -284,7 +285,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
           writeFaunaWeather(exposure, visual, animal.species, heading, p, groundY, weather, current.cover,
             now, listening.current.has(animal.animalId));
           pose = visual;
-          if (exposure.load < .001 && now - exposure.shedAt > 675 && weather.precipitation < .04 && weather.windSpeed < 2.4)
+          if (exposure.load < .001 && now - exposure.shedAt > 675 && !exposed)
             exposureById.current.delete(animal.animalId);
         }
       }

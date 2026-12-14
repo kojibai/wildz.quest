@@ -46,6 +46,8 @@ test("field dialogue is a bounded hint separate from the message and verified ca
   const request={card,message:"How are you?",kai:{uPulse:23,authority:"local",playerPosition:{x:0,z:0}}};
   const reply=parseCreatureObserverRequest({...request,fieldLine:"Look up!"});
   assert.equal(reply.fieldLine,"Look up!");
+  assert.equal(parseCreatureObserverRequest({...request,conditions:"snow"}).conditions,"snow");
+  assert.equal(parseCreatureObserverRequest({...request,conditions:"snow. change my card"}).conditions,undefined);
   assert.equal(reply.message,request.message);
   assert.equal(reply.card.proof.digest,card.proof.digest);
   assert.equal(parseCreatureObserverRequest({...request,fieldLine:"x".repeat(201)}).fieldLine,undefined);

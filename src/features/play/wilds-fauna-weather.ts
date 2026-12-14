@@ -4,6 +4,12 @@ import type { WildsFaunaAttentionPose } from "./wilds-presence-motion";
 import { queryWildsObstacles, type WildsObstacleIndex, type WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
 
+// Stay on the cheap path in still, comfortable air. Outside that band
+// animals tuck in against the cold or narrow their eyes in the heat.
+export function weatherAffectsFauna(weather: WildsKaiWeatherSample) {
+  return weather.precipitation > .04 || weather.windSpeed > 2.4 || weather.temperature < .3 || weather.temperature > .78;
+}
+
 type Point = { x:number; y:number; z:number };
 
 export function createFaunaExposure() {
@@ -30,7 +36,7 @@ function sampleExposure(
     state.next = -Infinity;
   }
   const exposure = state.exposure;
-  const relevant = weather.precipitation > .04 || weather.windSpeed > 2.4;
+  const relevant = weatherAffectsFauna(weather);
   if (state.next <= now || state.cover !== cover || Math.abs(state.point.y - groundY) > .45 ||
       Math.abs(point.x - state.point.x) > .6 || Math.abs(point.z - state.point.z) > .6) {
     const previouslyWet = state.wet > .28 && !exposure.sheltered;
@@ -59,7 +65,8 @@ function sampleExposure(
   state.last = now;
   const rain = exposure.sheltered ? 0 : weather.precipitation;
   const gust = Math.min(1, Math.max(0, weather.windSpeed * exposure.wind - 2.4) * .15);
-  const load = Math.min(1, rain * (weather.snow ? .75 : .93) + gust * .48);
+  const chill = exposure.sheltered ? 0 : Math.max(0, .3-weather.temperature);
+  const load = Math.min(1, rain * (weather.snow ? .75 : .93) + gust * .48 + chill * 1.25);
   const mix = gap > 500 ? 1 : 1 - Math.exp(-gap * .004);
   state.load += (load - state.load) * mix;
   state.wet += (rain - state.wet) * mix;
@@ -84,7 +91,8 @@ export function writeFaunaWeather(
   pose.headYaw += strength * cross * .27;
   pose.ear -= strength * (species === "hare" ? .43 : .17);
   pose.tail *= 1 - .55 * strength;
-  pose.blink = Math.max(pose.blink, strength * .38);
+  const glare = state.exposure.sheltered ? 0 : Math.max(0, weather.temperature-.78);
+  pose.blink = Math.max(pose.blink, strength * .38, glare * 2);
   if (!attentive) {
     const shake = shedWater(state.shedAt, now);
     if (shake && species === "ground-bird") pose.tail += .17 * shake;
@@ -116,7 +124,8 @@ export function writeTrailWeather(
   pose.pitch = strength * (catchSnow ? -.16 : careful ? .19 : .12);
   pose.lean = strength * cross * state.exposure.wind * .09;
   pose.shake = attentive ? 0 : shedWater(state.shedAt, now) * (careful ? .085 : .17);
-  pose.squint = strength * (catchSnow ? .1 : .32);
+  const glare = state.exposure.sheltered ? 0 : Math.max(0, weather.temperature-.78);
+  pose.squint = Math.max(strength * (catchSnow ? .1 : .32), glare * 2);
 }
 
 /** Skip cover queries on calm days. Keep the trailing motion when the
@@ -126,7 +135,7 @@ export function trailWeatherAt(
   weather: WildsKaiWeatherSample | undefined, cover: WildsObstacleIndex | undefined, now: number,
   curious: boolean, careful: boolean, attentive: boolean, variant = 0
 ) {
-  if (!weather || (weather.precipitation <= .04 && weather.windSpeed <= 2.4 &&
+  if (!weather || (!weatherAffectsFauna(weather) &&
       pose.exposure.load <= .001 && now - pose.exposure.shedAt >= 675)) return undefined;
   writeTrailWeather(pose, point, heading, weather, cover, now, curious, careful, attentive, variant);
   return pose;

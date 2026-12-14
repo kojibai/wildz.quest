@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { foliageWindForScene, wildsFieldForScene } from './use-wilds-foliage-breeze';
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { canopySeason, kaiCanopyDay, seasonalPollination } from "./wilds-kai-season";
+import { createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
 import type { PlayState } from "@/features/play/game-state";
 import { projectWildsBiome } from "@/features/play/wilds-biome";
 import type { WildsQualityProfile } from "@/features/play/wilds-quality-profile";
@@ -56,6 +58,7 @@ export function WildsAtmosphere({
   qualityProfile,
   expression,
   nightRig,
+  submerged,
   interior = false
 }: {
   celestialKey: ReturnType<typeof useWildsCelestialKey>;
@@ -65,6 +68,7 @@ export function WildsAtmosphere({
   qualityProfile: WildsQualityProfile;
   expression: KaiWorldExpression;
   nightRig: WildsNightRig;
+  submerged?: React.RefObject<boolean>;
   interior?: boolean;
 }) {
   const readability = useWildsReadability();
@@ -110,7 +114,7 @@ export function WildsAtmosphere({
         position={[3 - celestialKey.position[0] * .38, 4, 6 - celestialKey.position[2] * .38]} />
       <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
       <SunShafts color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />
-      <PollenDrift count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />
+      <PollenDrift submerged={submerged} count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />
       {hot ? <FoliageSurge /> : null}
     </group>
   );
@@ -158,25 +162,14 @@ function SunShafts({ strength, color }: { strength: number; color: string }) {
   );
 }
 
-function PollenDrift({ count, weather, speed, tint }: { count: number; weather: string; speed: number; tint: string }) {
+function PollenDrift({ count, weather, speed, tint, submerged }: { submerged?: React.RefObject<boolean>; count: number; weather: string; speed: number; tint: string }) {
   const readability = useWildsReadability();
-  const drift = useMemo(() => {
-    const air = { value: new THREE.Vector3() };
-    const compile: THREE.Material["onBeforeCompile"] = shader => {
-      shader.uniforms.uPollenAir = air;
-      shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
-        uniform vec3 uPollenAir;`).replace("#include <project_vertex>", THREE.ShaderChunk.project_vertex.replace(
-        "mvPosition = modelViewMatrix * mvPosition;", `
-        #ifdef USE_INSTANCING
-          float seed = instanceMatrix[3].z + instanceMatrix[3].y * 3.5;
-          float wave = sin(seed + uPollenAir.z * (.7 + .03 * seed));
-          mvPosition.xz += uPollenAir.xy * (1.0 + .46 * wave);
-          mvPosition.y += .15 * (wave - sin(seed));
-        #endif
-        mvPosition = modelViewMatrix * mvPosition;`));
-    };
-    return { air, compile };
-  }, []);
+  const uniforms = useMemo(() => createDriftUniforms("#ffffff"), []);
+  const material = useRef<THREE.ShaderMaterial>(null);
+  const pollen = useRef({day:-1, intensity:1});
+  useLayoutEffect(() => {
+    uniforms.tint.value.set(weather === "sun-shower" ? "#d8fbff" : tint);
+  }, [uniforms,tint,weather]);
   const mesh = useRef<THREE.InstancedMesh>(null);
   const motes = useMemo(() => Array.from({ length: count }, (_, index) => ({
     x: Math.sin(index * 91.7) * 5.6,
@@ -186,28 +179,35 @@ function PollenDrift({ count, weather, speed, tint }: { count: number; weather: 
   })), [count]);
   useLayoutEffect(() => {
     const matrix = new THREE.Matrix4();
-    const quaternion = new THREE.Quaternion();
-    const scale = new THREE.Vector3();
-    motes.forEach((mote, index) => {
-      scale.setScalar(mote.scale);
-      quaternion.setFromEuler(new THREE.Euler(index * 0.17, index * 0.31, index * 0.11));
-      matrix.compose(new THREE.Vector3(mote.x, mote.y, mote.z), quaternion, scale);
-      mesh.current?.setMatrixAt(index, matrix);
+    motes.forEach(({x,y,z,scale}, index) => {
+      mesh.current?.setMatrixAt(index, matrix.makeScale(scale,scale,scale).setPosition(x,y,z));
     });
     if (mesh.current) mesh.current.instanceMatrix.needsUpdate = true;
   }, [motes]);
   useFrame(({ scene }, delta) => {
+    if (mesh.current) mesh.current.visible = !submerged?.current;
+    if (submerged?.current || !material.current) return;
+    // R3F copies each uniform wrapper when mounting a ShaderMaterial.
+    // Always write animated scalars to the actual material.
+    const drift = material.current.uniforms as ReturnType<typeof createDriftUniforms>;
     const air = drift.air.value;
+    const field = wildsFieldForScene(scene);
+    const snow = field?.weather.snow ? field.weather.precipitation : 0;
+    const day = kaiCanopyDay(field?.visualPulse ?? 0);
+    if (day !== pollen.current.day) {
+      pollen.current.day = day;
+      pollen.current.intensity = seasonalPollination[canopySeason(day).season];
+    }
+    const rain = !snow && field && field.weather.precipitation >= .22 ? field.weather.precipitation : 0;
+    drift.snowfall.value = snow;
+    drift.rainfall.value = rain;
+    drift.opacity.value = snow ? .66 + .32 * snow : rain ? .36 + .45 * rain : .68 * pollen.current.intensity;
     if (!readability.motionScale) {
       air.set(0, 0, 0);
-      if (mesh.current && !Array.isArray(mesh.current.material)) mesh.current.material.opacity = .72;
       return;
     }
     const wind = foliageWindForScene(scene);
-    const field = wildsFieldForScene(scene);
-    if (mesh.current && !Array.isArray(mesh.current.material)) {
-      mesh.current.material.opacity = .72 * (1 - .83 * (field?.rain ?? 0));
-    }
+    drift.seconds.value += Math.min(.05,delta);
     air.z += Math.min(.05, delta) * (weather === "pollen-drift" ? 3.5 : 2.4) * speed;
     const lift = 30 + 26 * Math.sin(air.z * .55);
     air.x = (wind?.x ?? 0) * lift;
@@ -216,8 +216,9 @@ function PollenDrift({ count, weather, speed, tint }: { count: number; weather: 
   return (
     <group name="pollen-drift">
       <instancedMesh args={[undefined, undefined, motes.length]} frustumCulled={false} ref={mesh}>
-        <octahedronGeometry args={[1, 0]} />
-        <meshBasicMaterial onBeforeCompile={drift.compile} color={weather === "sun-shower" ? "#d8fbff" : tint} depthWrite={false} transparent opacity={0.72} />
+        <planeGeometry args={[2, 2]} />
+        <shaderMaterial ref={material} vertexShader={driftVertex} fragmentShader={driftFragment} uniforms={uniforms}
+          depthWrite={false} transparent />
       </instancedMesh>
     </group>
   );

@@ -349,18 +349,26 @@ export function creatureVoiceBusy() { return activeStreamCancel !== null; }
 export function prepareFieldOpening(
   lookup: ReturnType<typeof createFieldVoiceLookup>, assetId: string, profile: ProofVoiceProfile,
   temperament: string, text: string, phrases: ReturnType<typeof createVoicePhraseCache>,
-  audible: () => boolean
+  audible: () => boolean, leadMs = 0
 ) {
   const end = nextNeuralPhraseEnd(text, 0, true);
   const phrase = text.slice(0,end).trim();
   if (!phrase) return;
+  const started = performance.now();
   lookup.prime(assetId,profile,temperament,text,signal => {
     const allowed = () => !signal.aborted && !document.hidden && !creatureVoiceBusy() && audible();
     if (!allowed()) return;
     const render = () => {
       if (!allowed()) return;
-      void phrases(phrase,profile,temperament,signal,
-        () => renderLocalNeuralVoice(phrase,profile,signal,temperament)).catch(()=>undefined);
+      const prepare = (words:string) => phrases(words,profile,temperament,signal,
+        () => renderLocalNeuralVoice(words,profile,signal,temperament));
+      void prepare(phrase).then(() => {
+        // A real opening owns the same signal and two-slot queue. Only use
+        // spare preview time for one continuation, never a second worker.
+        if (end >= text.length || performance.now()-started + 1500 > leadMs || !allowed()) return;
+        const next = text.slice(end,nextNeuralPhraseEnd(text,end,true)).trim();
+        if (next) return prepare(next);
+      }).catch(()=>undefined);
     };
     if (localNeuralVoiceReady()) render();
     else if (prepareLocalNeuralVoice()) {

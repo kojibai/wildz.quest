@@ -1,5 +1,5 @@
 import type { KaiKlokMoment } from "./kai-klok-moment";
-import { projectWildsKaiSeason, type WildsSeason } from "./wilds-kai-season";
+import { projectWildsKaiSeason, seasonalPollination, seasonHeat, type WildsSeason } from "./wilds-kai-season";
 
 export const WILDS_WEATHER_BUCKET_UPULSES = 484_000_000 as const;
 
@@ -95,9 +95,8 @@ export function projectWildsRegionalWeather(input: WeatherInput): WildsRegionalW
     seasonProjection.season
   ].join(":");
 
-  const seasonHeat = { spring: 0.56, summer: 0.77, autumn: 0.48, winter: 0.24 }[seasonProjection.season];
   const biomeHeat = { grove: 0, meadow: 0.04, forest: -0.04, coast: 0.06, wetland: -0.02, mountain: -0.12, stone: 0.08 }[input.biome];
-  const temperature = rounded(clamp(seasonHeat + biomeHeat - input.elevation * 0.42 + (unit(seed, 11) - 0.5) * 0.12));
+  const temperature = rounded(clamp(seasonHeat[seasonProjection.season] + biomeHeat - input.elevation * 0.42 + (unit(seed, 11) - 0.5) * 0.12));
   const temperatureBand = bandFor(temperature);
 
   const moisture = clamp(input.waterProximity * 0.58
@@ -138,9 +137,8 @@ export function projectWildsRegionalWeather(input: WeatherInput): WildsRegionalW
   });
   const visibility = rounded(clamp(1 - precipitation.intensity * (precipitation.kind === "mist" ? 0.62 : 0.4) - windStrength * 0.08));
   const soilMoistureDelta = rounded(clamp(precipitation.intensity * 0.68 + moisture * 0.12 - temperature * 0.18, -1, 1));
-  const seasonalPollination = { spring: 1.34, summer: 1.08, autumn: 0.72, winter: 0.28 }[seasonProjection.season];
   const pollinationMultiplier = rounded(clamp(
-    seasonalPollination * ({ grove: 1.18, meadow: 1.24, forest: 0.92, coast: 0.72, wetland: 0.88, mountain: 0.42, stone: 0.3 }[input.biome])
+    seasonalPollination[seasonProjection.season] * ({ grove: 1.18, meadow: 1.24, forest: 0.92, coast: 0.72, wetland: 0.88, mountain: 0.42, stone: 0.3 }[input.biome])
       * (precipitation.kind === "snow" ? 0.3 : precipitation.kind === "rain" ? 0.78 : 1),
     0,
     2

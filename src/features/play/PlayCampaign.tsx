@@ -236,6 +236,8 @@ import {
 import { creatureCareNotificationSchedule, WILDZ_CARE_PERIODIC_TAG } from "@/features/pwa/creature-care-schedule";
 import { WILDZ_CARE_NOTIFICATIONS_READY, WILDZ_CARE_SCHEDULE_MESSAGE } from "@/features/pwa/pwa-events";
 import { prepareLocalNeuralVoice } from "./local-neural-voice";
+import { createVoicePhraseCache } from "./creature-voice-playback";
+import type { TrailSensor } from "./wilds-kai-wind";
 import { explorerFirstName } from "./wilds-field-reaction";
 import { isDiscoveryPhase } from "./encounter-state";
 import { WildsWorldCanvas } from "@/features/play/WildsWorldCanvas";
@@ -1061,6 +1063,7 @@ export function PlayCampaign({
     wild: isWildBattleModalOwner(state.encounter.phase, Boolean(state.battle)),
     pvp: Boolean(multiplayer.activeBattle)
   });
+  const trailSensor = useRef<TrailSensor["current"]>(null);
   const fieldCaption = useRef<{owner:string;assetId:string;text:string;until:number}|null>(null);
   const [talk,setTalk] = useState<{owner:string;assetId:string;quote?:string}|null>(null);
   const conversation = talk && enabled && talk.owner===ownerReceizId && activeAsset?.id===talk.assetId ? talk : null;
@@ -3302,6 +3305,10 @@ export function PlayCampaign({
     exclusiveOwner === "none" && !worldOverlayState.panelKey && !mapOpen;
   const fieldVolume = fieldVoice && !presentation.audioSettings.muted
     ? presentation.audioSettings.master * presentation.audioSettings.effects : 0;
+  // Keep dry audio across a HUD conversation, including a close and reopen.
+  // Nothing crosses an account, leader, private name, or mute transition.
+  const audibleOnTrail = fieldVolume > 0;
+  const trailSpeech = useMemo(createVoicePhraseCache, [ownerReceizId, activeAsset?.id, firstName, audibleOnTrail]);
   const warmGreeting = !!firstName && !!activeAsset && !!activeCondition &&
     !activeCondition.retiredAt && activeCondition.life !== "dead" && !marketOnly &&
     (worldVisible || !worldDrawn) && discoveryActive && state.siteSpace.spaceId === "wildz.space.outer.v1" &&
@@ -4874,7 +4881,8 @@ export function PlayCampaign({
             <WildsWorldCanvas
               field={{
                 enabled: fieldAvailable && worldVisible && worldDrawn,
-                talking: modalOwner==="talk",
+                sensor: trailSensor, talking: modalOwner==="talk",
+                phrases: trailSpeech,
                 onCaption:(assetId,text,until)=>{fieldCaption.current={owner:ownerReceizId,assetId,text,until};},
                 feet: verticalTraversalRef, remember: journeyReady ? rememberJourney : undefined,
                 owner: ownerReceizId, firstName, memories: journeyMemories, home: journeyHome?.position,
@@ -5361,7 +5369,8 @@ export function PlayCampaign({
       {modalOwner==="talk" && conversation && activeAsset && <CreatureConsciousnessPanel
         key={JSON.stringify([ownerReceizId,activeAsset.id])} asset={activeAsset} ownerReceizId={ownerReceizId}
         firstName={firstName} kaiMoment={kaiMoment} playerPosition={state.player} journeyMemories={journeyMemories}
-        cardAdmission={cardAdmission} field={{volume:fieldVolume,quote:conversation.quote,close:()=>setTalk(null)}}
+        cardAdmission={cardAdmission} field={{sensor:trailSensor,volume:fieldVolume,quote:conversation.quote,close:()=>setTalk(null),
+          phrases:trailSpeech, voiceContext:presentation.voiceContext}}
         onObserved={turn=>{fieldCaption.current=null;dispatch({type:"record-creature-observation",turn});}} />}
       {mapVisited ? <WildsWorldMap
         viewerOwnerId={ownerReceizId}

@@ -1,4 +1,6 @@
-import { creatureConversationChoices } from "./creature-conversation";
+import { isTrailCondition, type TrailConditions } from "./wilds-kai-wind";
+import { projectWildsKaiSeason } from "./wilds-kai-season";
+import { creatureConversationChoices, type TrailConversation } from "./creature-conversation";
 import { creatureForm } from "./creature-catalog";
 import {
   createCreatureObserverMemoryTurn,
@@ -148,6 +150,7 @@ export type CreatureObserverRequest = Readonly<{
   card: PortableCardAsset;
   cardAdmission?: unknown;
   fieldLine?: string;
+  conditions?: TrailConditions;
   message: string;
   clientUserMessageId?: string;
   kai: Readonly<{
@@ -360,6 +363,7 @@ export function parseCreatureObserverRequest(value: unknown): CreatureObserverRe
   }
   return {
     card: record.card as PortableCardAsset,
+    ...(isTrailCondition(record.conditions) ? {conditions:record.conditions} : {}),
     ...(typeof record.fieldLine === "string" && record.fieldLine.length <= 200 ? {fieldLine:compactText(record.fieldLine,200)} : {}),
     ...(record.cardAdmission !== undefined ? { cardAdmission: record.cardAdmission } : {}),
     message,
@@ -391,6 +395,7 @@ export function creatureObserverMomentContext(input: CreatureObserverRequest["ka
       weekName: moment.weekName,
       month: moment.month,
       monthName: moment.monthName,
+      season: projectWildsKaiSeason(moment).season,
       year: moment.year,
       ark: moment.ark,
       gate: moment.gate,
@@ -639,6 +644,7 @@ export async function composeCreatureIntelligenceReply(input: Readonly<{
   brain: CreatureBrainProjection;
   message: string;
   speakingUPulse?: number;
+  scene?: TrailConversation;
   generate: (request: Readonly<{
     attempt: number;
     rejected: readonly Exclude<CreatureReplyAdmission, { ok: true }>["reason"][];
@@ -658,7 +664,7 @@ export async function composeCreatureIntelligenceReply(input: Readonly<{
     if (admission.ok) return { reply: admission.reply, source: "receiz-intelligence", attempt, rejected };
     rejected.push(admission.reason);
   }
-  const fallback = proofGroundedCreatureReply(input.brain, input.message, input.speakingUPulse ?? 0);
+  const fallback = proofGroundedCreatureReply(input.brain, input.message, input.speakingUPulse ?? 0, input.scene);
   const fallbackAdmission = admitCreatureIntelligenceReply({
     brain: input.brain,
     message: input.message,
@@ -698,7 +704,7 @@ function feltStrength(health: number, maximum: number) {
  * changes canonical state. Remote intelligence may enrich this projection but
  * is not required to form a bounded, autobiographical answer.
  */
-function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message: string, speakingUPulse = 0) {
+function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message: string) {
   const question = message.toLowerCase();
   const home = brain.memory.capture.habitat.split(" · ")[0]!;
   const continuity = brain.memory.continuity;
@@ -710,7 +716,16 @@ function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message:
   if (/capture|caught|found me|first met|born|begin|origin|awak/.test(question)) {
     return `I was already myself before we met. When I think about my beginnings, I think of ${home}. What did you notice about me first?`;
   }
+  const relation = continuity?.relationships.find(other => other.name && question.includes(other.name.toLowerCase()));
+  if (relation && /\b(?:know|remember|meet|friend|friends|met|feel|who)\b/.test(question))
+    return "I know " + relation.name + ". Our bond feels " + feltBond(relation.affinity) + ". What did you notice about us?";
   if (/remember|happen|awak|away|journey|did you/.test(question)) {
+    const topics = creatureReplyTokens(question).filter(token => !["remember","happen","journey"].includes(token));
+    const relevant = topics.length ? continuity?.livedEvents.slice().reverse().find(event => {
+      const tokens = creatureReplyTokens(event.summary);
+      return topics.some(token => tokens.includes(token));
+    }) : undefined;
+    if (relevant) return livedWords(relevant.summary) + " What stood out to you?";
     if (latestLife) return `I remember it clearly: ${livedWords(latestLife.summary)} It still stays with me whenever I grow quiet.`;
     if (latestConversation) return `I remember our last talk. You said “${compactText(latestConversation.userText, 160)}” and I have been turning it over in my thoughts.`;
     return `There's the beginning of us. My first home is ${home}, but I'm still learning what makes you happy. What should I listen for?`;
@@ -736,21 +751,24 @@ function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message:
     return `I want to ${brain.personality.motivations[0]?.replace(/\.$/, "").toLowerCase() ?? "explore carefully"}. With ${pace} and a heart that feels ${feltBond(brain.embodiment.bond)}, ${brain.personality.habitat} calls to me—but that is a hope, not a memory yet.`;
   }
   if (/\b(?:who|name|what are you|yourself)\b/.test(question)) return `I am a ${brain.identity.species} of the ${brain.identity.familyId.replaceAll("-", " ")} lineage—${brain.personality.traits.slice(0, 3).join(", ").toLowerCase()} by nature, and still becoming more myself with every day we share.`;
-  const reflections = [
-    `I hear you, and I am here with you. I am ${brain.memory.innateSelf.temperament.toLowerCase()}, shaped by ${brain.memory.innateSelf.habitat}, feeling our bond as ${feltBond(brain.embodiment.bond)}. What you said will stay with me as part of this moment.`,
-    `I am listening closely. My ${brain.personality.traits[0]?.toLowerCase() ?? "curious"} nature makes me turn your words over carefully, while our bond feels ${feltBond(brain.embodiment.bond)}. Tell me more about what this moment means to you.`,
-    `Your words reached me. I still carry the instincts of ${brain.memory.innateSelf.habitat}, but with you I can answer from a bond that feels ${feltBond(brain.embodiment.bond)}. I will remember what we truly share, without pretending more happened than it did.`
-  ];
-  const choice = Number.parseInt(sha256PortableBasis(`${brain.contextDigest}:${message}:${Math.trunc(speakingUPulse)}`).slice(7, 15), 16) % reflections.length;
-  return reflections[choice]!;
+  const {expression} = brain.performance;
+  const need = brain.embodiment.condition;
+  const response = need.injuryCount || need.fatigue >= 40 ? "Can we slow down while we talk?" :
+    /shy|quiet|cautious/i.test(expression.temperament) ? "Let me stay beside you while I listen." :
+    "You've got my attention.";
+  // Keep the question open when the local brain cannot resolve its subject.
+  const detail = brain.personality.motivations[0]?.replace(/\.$/, "").toLowerCase();
+  if (question.endsWith("?")) return response + " Do you mean here with you, or back in " + home + "?";
+  return response + (detail ? " It makes me want to " + detail + ". What about you?" :
+    " What would that be like for a " + brain.identity.species + " like me?");
 }
 
-export function proofGroundedCreatureReply(brain: CreatureBrainProjection, message: string, speakingUPulse = 0) {
-  for (const proposal of creatureConversationChoices(brain, message)) {
+export function proofGroundedCreatureReply(brain: CreatureBrainProjection, message: string, speakingUPulse = 0, scene?: TrailConversation) {
+  for (const proposal of creatureConversationChoices(brain, message, speakingUPulse, scene)) {
     const admitted = admitCreatureIntelligenceReply({brain, message, proposal});
     if (admitted.ok) return admitted.reply;
   }
-  return normalizeCreatureSpokenPerspective(proofGroundedCreatureReplyText(brain, message, speakingUPulse), brain.identity.name);
+  return normalizeCreatureSpokenPerspective(proofGroundedCreatureReplyText(brain, message), brain.identity.name);
 }
 
 export function createObservedCreatureTurn(input: Readonly<{

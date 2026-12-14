@@ -13,8 +13,8 @@ export function foliageWindForScene(scene: THREE.Scene) { return winds.get(scene
 export function wildsFieldForScene(scene: THREE.Scene) { return winds.get(scene)?.field; }
 
 /** Presentation only. Kai selects the field; elapsed time only bridges snapshots.
- * A stale Kai source stops extrapolating after one second. No new clock or fetch. */
-export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedMotion: boolean, kaiUPulse: number, anchorX: number, anchorZ: number, outer = true) {
+ * Stop extrapolating after one display pulse. No new clock or fetch. */
+export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedMotion: boolean, kaiUPulse: number, anchorX: number, anchorZ: number, outer = true, elevation = 0) {
   const breeze = useMemo(() => {
     const wind = { value: new THREE.Vector2() };
     const field = createWildsEnvironmentResponse();
@@ -73,9 +73,11 @@ export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedM
       const p=breeze.field.passages[i]!;
       breeze.traces.value[i]!.set(p.x-anchorX,p.y+.13,p.z-anchorZ,p.power);
     }
-    const elapsed = Math.min(1_000, Math.max(0, now - breeze.anchor.elapsed));
+    const elapsed = Math.min(KAI_PULSE_DURATION_MS, Math.max(0, now - breeze.anchor.elapsed));
     const visualPulse = breeze.anchor.pulse + Math.floor(elapsed / KAI_PULSE_DURATION_MS * 1_000_000);
-    writeWildsKaiWeather(breeze.vector, visualPulse, player.x, player.z);
+    breeze.field.visualPulse = visualPulse;
+    breeze.field.visualSeconds = visualPulse * (KAI_PULSE_DURATION_MS / 1e9);
+    writeWildsKaiWeather(breeze.vector, visualPulse, player.x, player.z, elevation);
     // Keep the world facts available for captions even when visual motion is disabled.
     if (reducedMotion) { breeze.field.rain = 0; breeze.wind.value.set(0, 0); return; }
     breeze.field.rain = breeze.vector.precipitation * THREE.MathUtils.smoothstep(breeze.vector.temperature, .30, .34);
