@@ -7,7 +7,8 @@ import { wildsTerrainElevation } from "./wilds-terrain-authority";
 import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 
 type Point = { x: number; y: number; z: number };
-type Body = Point & { radius: number; height: number; at: number; side: number; turned: boolean; restingBy?: Point };
+type Walk = { x:number; z:number; movingUntil:number; passing:boolean };
+type Body = Point & { radius: number; height: number; at: number; side: number; turned: boolean; restingBy?: Point; walk?: Walk };
 const outer = "wildz.space.outer.v1";
 const directions = [1, .707, 0, -.707, -1, -.707, 0, .707];
 const turns = [Math.PI/6, Math.PI/3, Math.PI/2, Math.PI*.61].map(a => [Math.cos(a),Math.sin(a)] as const);
@@ -27,8 +28,8 @@ export function createCreatureTraffic() {
     walls: ReturnType<typeof nearbyWildsSiteSolids>; terrain: ReturnType<typeof queryWildsObstacles>;
   }>();
   let space = "", pruneAt = 0;
-  function move(id:string, goal:Point, radius:number, height:number, now:number, runtime:WildsSiteRuntimeProjection,
-    spaceId:string, cover?:WildsObstacleIndex, leader?:Point) {
+  function move(id:string, goal:Readonly<Point>, radius:number, height:number, now:number, runtime:WildsSiteRuntimeProjection,
+    spaceId:string, cover?:WildsObstacleIndex, leader?:Readonly<Point>) {
     if (spaceId !== space) { space = spaceId; bodies.clear(); }
     if (now >= pruneAt) {
       for (const [key, other] of bodies) if (now-other.at > 500) bodies.delete(key);
@@ -78,6 +79,86 @@ export function createCreatureTraffic() {
       b.x=tx; b.y=ty; b.z=tz;
       return true;
     }
+    function passObstacle(leader:Readonly<Point>, walk:Walk, ux:number, uz:number, travel:number) {
+      // Look a few steps ahead, then skirt the obstruction on the
+      // outside of the explorer. The chosen step still sweeps the whole
+      // body, including other companions. Never steer the player.
+      const gx=goal.x, gz=goal.z;
+      const ahead=2.15+radius;
+      const trail=walk.passing ? Math.max(0,(gx-x)*ux+(gz-z)*uz) : 0;
+      const blocked=!clear(gx-ux*trail,gz-uz*trail,gx+ux*ahead,gz+uz*ahead,goal.y);
+      if (!blocked && !walk.passing) return false;
+      const nx=-uz, nz=ux;
+      const shoulder=(gx-leader.x)*nx+(gz-leader.z)*nz;
+      const direction=shoulder < 0 ? -1 : 1;
+      let offset=0;
+      if (blocked) {
+        for (let i=1;i<=5;i++) {
+          const shift=i*.36*direction;
+          const ax=gx+nx*shift, az=gz+nz*shift;
+          if (clear(ax-ux*trail,az-uz*trail,ax+ux*ahead,az+uz*ahead,goal.y)) {
+            offset=shift;
+            break;
+          }
+        }
+      }
+      // A long facade can occupy every outside lane. Ease behind
+      // the explorer instead of repeatedly turning into the wall.
+      const tuck=blocked && !offset;
+      if (tuck) offset=-shoulder;
+      const side=(x-gx)*nx+(z-gz)*nz;
+      const behind=(leader.x-x)*ux+(leader.z-z)*uz;
+      const separation=radius+WILDS_PLAYER_BODY_RADIUS+.14;
+      // Return more gradually than we move aside. Ease out the last
+      // shoulder-width instead of snapping back on the first clear step.
+      const limit=blocked ? travel*(tuck && behind<separation ? .16 : .9)
+        : Math.min(travel*.46, Math.abs(side)*.35+.004);
+      let shift=side+Math.max(-limit,Math.min(limit,offset-side));
+      if (tuck && behind<separation) {
+        // Keep the body outside the explorer's radius as it falls in.
+        const lag=Math.max(0,behind-travel*.3);
+        const room=Math.sqrt(Math.max(0,separation*separation-lag*lag));
+        if (Math.abs(shoulder+shift)<room) shift=direction*room-shoulder;
+      }
+      const advance=tuck ? Math.max(travel*.3,behind-separation) : (gx-x)*ux+(gz-z)*uz;
+      const forward=Math.min(advance,travel*1.16);
+      const lateral=shift-side;
+      if (Math.abs(lateral)>travel) return false;
+      const tx=x+nx*lateral, tz=z+nz*lateral;
+      if (advance>0 && (step(tx+ux*forward,tz+uz*forward) ||
+        (offset!==0 && step(tx+ux*forward*.3,tz+uz*forward*.3)))) {
+        walk.passing=Math.abs(shift)>.001 || forward<advance;
+        b.turned=false;
+        return true;
+      }
+      return false;
+    }
+    // Player positions arrive in steps. Only steer on a changed step,
+    // retaining the clear shoulder between packets instead of springing
+    // back to the obstructed formation target on the next render frame.
+    let walking = false, travel = 0;
+    if (leader) {
+      const walk = b.walk ??= { x:leader.x, z:leader.z, movingUntil:0, passing:false };
+      const mx=leader.x-walk.x, mz=leader.z-walk.z;
+      walk.x=leader.x; walk.z=leader.z;
+      if (mx || mz) {
+        b.restingBy=undefined;
+        travel=Math.hypot(mx,mz);
+        if (travel>.0001 && travel<1) {
+          walk.movingUntil=now+150;
+          if (passObstacle(leader,walk,mx/travel,mz/travel,travel)) return b;
+        }
+        walk.passing=false;
+      } else if (walk.passing && clear(x,z,x,z,y,true)) {
+        // Stopping mid-turn is not a recall. A safe nearby resting spot
+        // remains valid until the next step, even if the old slot is clear.
+        const gap2=(leader.x-x)**2+(leader.z-z)**2;
+        if (now<walk.movingUntil || (gap2<6.25 && gap2>(radius+WILDS_PLAYER_BODY_RADIUS)**2
+          && Math.abs(leader.y-y)<.55 && wildsSiteRuntimeGroundY(runtime,space,x,z,y)===y)) return b;
+      }
+      walking = now < walk.movingUntil;
+      if (!walking) walk.passing=false;
+    }
     // A companion that chose a different clear spot needn't spring back
     // when a passing animal leaves. Keep it until the explorer moves.
     if (b.restingBy) {
@@ -87,17 +168,18 @@ export function createCreatureTraffic() {
       b.restingBy=undefined;
     }
     const dx=goal.x-x,dz=goal.z-z,d2=dx*dx+dz*dz;
-    const reach = fresh ? 3 : leader ? Math.min(3, Math.max(.45,dt*18)) : dt*2.4;
+    const reach = fresh ? 3 : leader ? Math.min(3, Math.max(.45,dt*18,walking && travel<1 ? travel+.08 : 0)) : dt*2.4;
     if (d2<=reach*reach && clear(x,z,goal.x,goal.z,goal.y)) {
       b.x=goal.x; b.y=goal.y; b.z=goal.z; b.turned=false;
       return b;
     }
     // If the shoulder is occupied, settle beside the explorer instead of
     // alternating between the blocked goal and the explorer every frame.
-    if (leader && !clear(goal.x,goal.z,goal.x,goal.z,goal.y,true)) {
+    const occupied = leader && !clear(goal.x,goal.z,goal.x,goal.z,goal.y,true);
+    if (leader && occupied) {
       const gap=Math.hypot(x-leader.x,z-leader.z);
       const separation=radius+WILDS_PLAYER_BODY_RADIUS+.06;
-      if (!fresh && gap>=separation && gap<1.65 && clear(x,z,x,z,y,true)) {
+      if (!walking && !fresh && gap>=separation && gap<1.65 && clear(x,z,x,z,y,true)) {
         b.restingBy={...leader};
         return b;
       }
@@ -123,11 +205,11 @@ export function createCreatureTraffic() {
     }
     if (!d2 || !dt && !fresh) return b;
     const distance=Math.sqrt(d2);
-    const stride=Math.min(distance,leader ? Math.max(.06,dt*10) : dt*1.8);
+    const stride=Math.min(distance,leader ? Math.max(.06,dt*(walking ? 15 : 10)) : dt*1.8);
     let vx=dx/distance*stride,vz=dz/distance*stride;
     if (step(x+vx,z+vz)) return b;
     // Tuck in behind the player when the preferred shoulder is inside a wall.
-    if (leader && !clear(goal.x,goal.z,goal.x,goal.z,goal.y,true)) {
+    if (leader && occupied) {
       const gap=Math.hypot(leader.x-x,leader.z-z);
       if (gap<.76) return b;
       vx=(leader.x-x)/gap*stride; vz=(leader.z-z)/gap*stride;

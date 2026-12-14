@@ -19,6 +19,15 @@ export function writeWildsCrewFollowPresentation(state: WildsCrewFollowPresentat
   state.distance += (state.travelled - state.distance) * blend;
   state.speed = (state.distance - previousDistance) / dt;
 }
+/** Smooth the displayed shoulder separately from the swept body. Keep the
+ * offset inside half a passing lane, even on a sudden change of direction. */
+export function writeWildsShoulderPresentation(state: WildsCrewFollowPresentation, local: { x: number; y: number; z: number },
+  moved: number, delta: number, reset: boolean, planted: boolean) {
+  writeWildsCrewFollowPresentation(state, local, moved, delta, reset);
+  state.x = Math.max(local.x - .18, Math.min(local.x + .18, state.x));
+  state.z = Math.max(local.z - .18, Math.min(local.z + .18, state.z));
+  if (planted || Math.abs(state.y - local.y) > .09) state.y = local.y;
+}
 export function writeWildsCrewFollowSpeed(state: WildsCrewFollowMotion, player: { x: number; z: number }, nowSeconds: number, gap: number): number {
   const distance = Math.hypot(player.x - state.x, player.z - state.z);
   if (distance > .000001) {

@@ -38,7 +38,7 @@ import { WildsFirstDrawPreparation } from "./WildsFirstDrawPreparation";
 import { WildsShaderPrewarm } from "./WildsShaderPrewarm";
 import { projectWildsTraversalCapabilities } from "./wilds-traversal-capabilities";
 import { emptyAdventureCondition } from "./adventure/card-condition";
-import { writeWildsCrewFollowSpeed, writeWildsCrewFollowRegroup, writeWildsCrewFollowPresentation, writeWildsCrewWorkDeparture } from "./wilds-crew-follow-motion";
+import { writeWildsCrewFollowSpeed, writeWildsCrewFollowRegroup, writeWildsCrewFollowPresentation, writeWildsShoulderPresentation, writeWildsCrewWorkDeparture } from "./wilds-crew-follow-motion";
 import { createWildsCrewTravelAuthority } from "./wilds-crew-travel-authority";
 import { createWildsCrewPhysicalScheduler, writeWildsCrewVisualPosition, WILDS_CREW_PHYSICAL_TICK_MS } from "./wilds-crew-physical-scheduler";
 import { wildsCrewUsesFrameWriter, writeWildsCrewRetainedTravelPosition, wildsCrewResidentExcludedIds, type WildsCrewTravelRuntime } from "./wilds-crew-travel-runtime";
@@ -1226,7 +1226,7 @@ function useCrewFollower(input: {
   const pause = useMemo(createTrailPause,[input.assetId,input.siteSpace.spaceId,input.crewRelocationKey]);
   const initiative = useRef({x:0,z:0});
   const alongside = useRef({ playerX: input.player.x, playerZ: input.player.z,
-    changedAt: performance.now(), movingUntil: 0, speed: 0, initialized: false });
+    movingUntil: 0, yaw: 0, initialized: false });
   const heading = useRef({ playerX: input.player.x, playerZ: input.player.z, heading: 0, desiredHeading: 0 });
   const fallbackTarget = useRef<{ requestedX: number; requestedZ: number; target: Readonly<WildsCrewNavigationPoint> } | null>(null);
   const relocatedKey = useRef(input.crewRelocationKey);
@@ -1376,9 +1376,7 @@ function useCrewFollower(input: {
       const dx = current.player.x - follow.playerX, dz = current.player.z - follow.playerZ;
       const distance = Math.hypot(dx, dz);
       if (distance > .000001) {
-        follow.speed = distance < 20 ? distance / Math.max(.015, (now - follow.changedAt) / 1000) : 0;
         follow.movingUntil = now + 180;
-        follow.changedAt = now;
         follow.playerX = current.player.x; follow.playerZ = current.player.z;
       }
       // Keep exact formation in open space. Sweep the offset body independently
@@ -1401,21 +1399,26 @@ function useCrewFollower(input: {
       p.x=point.x; p.y=point.y; p.z=point.z;
       const steering = p.x!==target.current.x || p.z!==target.current.z;
       const moved=follow.initialized ? Math.hypot(p.x-oldX,p.z-oldZ) : 0;
-      if ((steering || independent) && moved>.0001) {
-        const yaw=Math.atan2(p.x-oldX,p.z-oldZ)-group.current.rotation.y;
-        group.current.rotation.y+=Math.atan2(Math.sin(yaw),Math.cos(yaw))*(1-Math.exp(-12*Math.min(delta,.1)));
-      } else if (!steering && !independent && distance>.000001 && distance<20) group.current.rotation.y=Math.atan2(dx,dz);
+      if (!follow.initialized) follow.yaw = group.current.rotation.y;
+      else if ((steering || independent) && moved>.0001) follow.yaw = Math.atan2(p.x-oldX,p.z-oldZ);
+      else if (!steering && !independent && distance>.000001 && distance<20) follow.yaw = Math.atan2(dx,dz);
+      // Keep turning between input packets. Rejoining the shoulder must
+      // not snap the model from its detour heading to the player's yaw.
+      const turn = follow.yaw-group.current.rotation.y;
+      group.current.rotation.y += Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-18*Math.min(delta,.05)));
       const support = grounded ? arenaFloorY(current.siteSpace.spaceId, p.x, p.z, p.y) : p.y;
       const localY = grounded ? support - current.terrainElevation : 0;
-      group.current.position.x = p.x - current.player.x;
-      group.current.position.z = p.z - current.player.z;
-      // This is the admitted support under the paws. Smoothing a relative
-      // height would bounce a stationary creature with the explorer's steps.
-      group.current.position.y = localY;
+      // Filter the shoulder correction and cumulative stride, never the
+      // explorer's displacement. A clear run keeps its exact local offset.
+      const local = localPresentation.current;
+      local.x = p.x - current.player.x;
+      local.y = localY;
+      local.z = p.z - current.player.z;
+      const place = !follow.initialized || distance >= 3 || moved >= 3 || !current.enabled;
+      const planted = !grounded || !!targetFloor.current.perch || now >= follow.movingUntil;
+      writeWildsShoulderPresentation(gait.current, local, moved, delta, place, planted);
+      group.current.position.set(gait.current.x, gait.current.y, gait.current.z);
       follow.initialized = true;
-      gait.current.speed = current.enabled ? steering || independent ? Math.min(10,moved/Math.max(.015,delta))
-        : now < follow.movingUntil ? follow.speed : 0 : 0;
-      gait.current.distance += gait.current.speed * Math.max(0, Math.min(delta, .05));
       resetPresentation.current = true;
       return;
     }

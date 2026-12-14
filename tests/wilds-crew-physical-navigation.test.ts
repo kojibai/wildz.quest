@@ -243,3 +243,98 @@ test("an occupied shoulder leaves a follower resting clear of both bodies until 
   }
   assert.equal(gap,0);
 });
+
+test("a walking or running explorer keeps the same path as a companion rounds a trunk or tucks behind a wall",async()=>{
+  const {createCreatureTraffic}=await import("../src/features/play/wilds-creature-traffic");
+  const {buildWildsObstacleIndex}=await import("../src/features/play/wilds-terrain-obstacles");
+  const space="wildz.space.outer.v1", radius=.58*.82;
+  const ground=(x:number,z:number)=>Object.freeze({x,z,y:wildsTerrainElevation(x,z)});
+  const { writeWildsShoulderPresentation } = await import("../src/features/play/wilds-crew-follow-motion");
+  for(const stride of [.16,.42,.525]) for(const direction of [-1,1]) for(const side of [-1,1]) {
+    for(const kind of ["tree","rock","wall"] as const) {
+      const wide = kind === "wall";
+      const pose = {x:0,y:0,z:0,distance:0,travelled:0,speed:0};
+      const traffic=createCreatureTraffic();
+      const obstacle:WildsTerrainObstacle=wide
+        ? {...wall,position:ground(side*2.8,0),radius:3,shape:{kind:"box",halfX:2.1,halfZ:1,halfY:2}}
+        : {...wall, kind, position:ground(side*1.09,0), radius:kind==="tree"?.4:.58,
+          shape:{kind:"cylinder",radius:kind==="tree"?.4:.58,height:kind==="tree"?3:.8}};
+      const cover=buildWildsObstacleIndex([obstacle]);
+      let last:typeof from|undefined;
+      let deflected=false;
+      for(let tick=0;tick*stride<=19;tick++) {
+        const z=direction*(-8+tick*stride);
+        const leader=ground(0,z), goal=ground(side*1.08,z+.42);
+        // Three frames per 45ms input. Neither a repeated sample nor a
+        // blocked shoulder may restart a step in the opposite direction.
+        for(let frame=0;frame<3;frame++){
+          const p=traffic.move("friend",goal,radius,1.62*.82,tick*45+frame*15,runtime,space,cover,leader);
+          assert.ok(p);
+          assert.ok(Math.hypot(p.x,p.z-z)>.38+radius);
+          const moved = last ? Math.hypot(p.x-last.x,p.z-last.z) : 0;
+          writeWildsShoulderPresentation(pose,{x:p.x,y:p.y-leader.y,z:p.z-z},moved,.015,!last,false);
+          for(const [px,pz] of [[p.x,p.z],[pose.x,z+pose.z]]){
+            if(wide) assert.ok(Math.abs(pz)>1+radius || side*px<.7-radius);
+            else assert.ok(Math.hypot(px-obstacle.position.x,pz)>obstacle.radius+radius);
+          }
+          if(tick>1) assert.ok(pose.speed>0, "the gait continues between input steps");
+          if(last) {
+            const progress=direction*(p.z-last.z);
+            assert.ok(frame ? progress>=-1e-7 : progress>0,JSON.stringify({stride,direction,side,wide,tick,frame,last,p}));
+            assert.ok(Math.hypot(p.x-last.x,p.z-last.z)<stride*1.55);
+          }
+          if(Math.abs(p.x-goal.x)>.45) deflected=true;
+          last={x:p.x,y:p.y,z:p.z};
+        }
+      }
+      assert.ok(deflected);
+      assert.ok(Math.abs(last!.x-side*1.08)<.01);
+    }
+  }
+});
+
+test("clear ground keeps the original shoulder offset on every render frame, including runs and turns", async () => {
+  const { createCreatureTraffic } = await import("../src/features/play/wilds-creature-traffic");
+  const traffic = createCreatureTraffic();
+  const ground = (x: number, z: number) => Object.freeze({ x, z, y: wildsTerrainElevation(x,z) });
+  let x = 6176, z = -34860;
+  for (let i = 0; i < 200; i++) {
+    const angle = Math.floor(i/8)*Math.PI/2;
+    x += Math.cos(angle)*.525;
+    z += Math.sin(angle)*.525;
+    const leader = ground(x,z), goal = ground(x-1.08,z+.42);
+    for (const offset of [0, 15, 30]) {
+      const p = traffic.move("friend",goal,.58*.82,1.62*.82,45*i+offset,runtime,"wildz.space.outer.v1",undefined,leader);
+      assert.ok(p);
+      assert.equal(p.x,goal.x);
+      assert.equal(p.z,goal.z);
+      assert.equal(p.y,goal.y);
+    }
+  }
+});
+
+test("stopping mid-detour leaves room to rest, then the companion rejoins over several steps", async () => {
+  const {createCreatureTraffic} = await import("../src/features/play/wilds-creature-traffic");
+  const {buildWildsObstacleIndex} = await import("../src/features/play/wilds-terrain-obstacles");
+  const traffic = createCreatureTraffic(), space = "wildz.space.outer.v1";
+  const ground = (x:number,z:number) => Object.freeze({x,z,y:wildsTerrainElevation(x,z)});
+  const cover = buildWildsObstacleIndex([{...wall,kind:"tree",radius:.45,position:ground(-1.08,0),
+    shape:{kind:"cylinder",height:3,radius:.45}}]);
+  let now = 0;
+  const step = (z:number) => {
+    const p = traffic.move("friend",ground(-1.08,z+.42),.58*.82,1.62*.82,now+=45,runtime,space,cover,ground(0,z));
+    assert.ok(p);
+    return {x:p.x,y:p.y,z:p.z};
+  };
+  for(let i=-16;i<2;i++) step(i*.42);
+  const beside = step(.84);
+  assert.ok(beside.x < -1.6);
+  for(let i=0;i<90;i++) assert.deepEqual(step(.84),beside);
+  let previous = beside;
+  for(let i=3;i<19;i++) {
+    const p = step(i*.42);
+    assert.ok(p.x >= previous.x-1e-6 && p.x-previous.x < .20);
+    previous = p;
+  }
+  assert.ok(Math.abs(previous.x+1.08)<.01);
+});
