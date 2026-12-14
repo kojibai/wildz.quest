@@ -3,6 +3,37 @@ import { test } from 'node:test';
 import { createWildsExplorerFin } from '../src/features/play/wilds-explorer-fin';
 import { createWildsExplorerSwimPose, writeWildsExplorerSwimPose } from '../src/features/play/wilds-explorer-swim-pose';
 
+test('flutter never banks a hovering, cruising, ascending or diving explorer', () => {
+  for (const fps of [30, 60, 120]) {
+    const pose = createWildsExplorerSwimPose();
+    for (const [step, rise] of [[0, 0], [.2, 0], [.2, 1], [.2, -1]] as const) {
+      let minFlex = 0, maxFlex = 0;
+      for (let i = 0; i < 2 * fps; i++) {
+        writeWildsExplorerSwimPose(pose, -5 + rise * i / fps, step, 10, 0, 1, 1 / fps);
+        assert.equal(Math.abs(pose.bank), 0);
+        assert.equal(pose.left.flex, -pose.right.flex);
+        minFlex = Math.min(minFlex, pose.left.flex);
+        maxFlex = Math.max(maxFlex, pose.left.flex);
+      }
+      assert.ok(minFlex < -.1 && maxFlex > .1);
+    }
+  }
+});
+
+test('swim lean follows only the turn and releases while fins keep moving', () => {
+  const pose = createWildsExplorerSwimPose();
+  const steer = (turn: number, motion = 1) => {
+    writeWildsExplorerSwimPose(pose, -3, .2, 10, turn, motion, 1 / 60);
+    return pose.bank;
+  };
+  const left = steer(.1);
+  assert.ok(left < 0);
+  assert.equal(steer(-.1), -left);
+  assert.equal(Math.abs(steer(0)), 0);
+  assert.ok(pose.left.flex !== 0);
+  assert.equal(Math.abs(steer(.1, 0)), 0);
+});
+
 test('accepted swim travel drives staggered ankle kicks and builds smoothly from a hover', () => {
   const pose = createWildsExplorerSwimPose();
   for (let i = 0; i < 60; i++) writeWildsExplorerSwimPose(pose, -3, 0, Infinity, 0, 1, 1 / 60);

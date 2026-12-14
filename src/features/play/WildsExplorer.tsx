@@ -614,7 +614,6 @@ export function WildsExplorer({
     root.current.position.z = sleepPose?.position[2] ?? 0;
     root.current.position.y = sleepPose ? sleepContact.current?.height ?? sleepPose.position[1] : ledge ? 0 : load.bounce * (running ? .031 : .016) * (firstPerson ? .4 : 1) - (firstPerson ? 0 : compression * .044);
     if (wet) {
-      root.current.rotateY(swim.bank * wet);
       swimPivot.set(0, .72, 0).applyEuler(root.current.rotation).multiplyScalar(root.current.scale.x * wet);
       root.current.position.sub(swimPivot);
       root.current.position.y += (.52 + swim.lift) * root.current.scale.x * wet;
@@ -630,7 +629,8 @@ export function WildsExplorer({
       hips.current.position.y = ledgePose?.hipY ?? (0.72 + footPlant * 0.012 - stop.sink - (firstPerson ? 0 : .021 * legTravel * legTravel + .035 * Math.abs(incline)) - compression * .022 - stance * .32 - lowerForFruit * .21 - slide * .36);
     }
     if (spine.current) {
-      spine.current.rotation.y = grounded ? -load.armSwing * .20 * armFreedom - load.turn * .39 : 0;
+      // Banking the pitched root feeds roll back into the next frame's steering yaw.
+      spine.current.rotation.y = grounded ? -load.armSwing * .20 * armFreedom - load.turn * .39 : swim.bank * wet;
       spine.current.position.x = ledgePose ? 0 : counter * .020;
       spine.current.position.y = ledgePose?.spineY ?? (.92 - stop.sink * .86 - stance * (WILDS_CROUCH_EYE_DROP / root.current.scale.x - .033) - lowerForFruit * .33 - slide * .36);
       spine.current.position.z = ledgePose?.spineZ ?? 0;

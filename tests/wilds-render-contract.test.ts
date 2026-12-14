@@ -130,6 +130,8 @@ describe("Receiz Wilds rendering contract", () => {
     assert.match(explorer, /const grounded = !sleeping && !jumping && !swimming && aerialMode === "ground"/);
     assert.match(explorer, /const stride = grounded && moving/);
     assert.match(explorer, /writeWildsExplorerSwimPose/);
+    assert.doesNotMatch(explorer, /root\.current\.rotateY\(swim\.bank/);
+    assert.match(explorer, /spine\.current\.rotation\.y = .*swim\.bank \* wet/);
     assert.match(explorer, /leftBoot\.current\.matrixWorld/);
     assert.match(explorer, /rightBoot\.current\.matrixWorld/);
     assert.match(creature, /WildsCreatureLocomotion = "ground" \| "swim" \| "air"/);
