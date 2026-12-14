@@ -35,6 +35,19 @@ export function mindScheduler(post:(message:MindRequest)=>void) {
   };
 }
 
+// The pinned 1.2B WebGPU engine alone lists ~1 GB of VRAM. Storage quota
+// and shader support say nothing about room for that alongside WebGL + ONNX.
+// Keep the existing proof Twin and voice path on memory-constrained devices.
+export function canWarmWorldModel(device: {userAgent?:string; maxTouchPoints?:number; deviceMemory?:number}) {
+  const ua=device.userAgent ?? "";
+  const appleTouch=/iPhone|iPod|iPad/i.test(ua) || (/Macintosh|Mac OS X/i.test(ua) && (device.maxTouchPoints ?? 0)>1);
+  if (appleTouch) return false;
+  if (device.deviceMemory !== undefined) return device.deviceMemory>=8;
+  return !/Android|Mobile/i.test(ua) && (device.maxTouchPoints ?? 0)<2;
+}
+
+let consumers=0;
+let releaseMind: (()=>void)|undefined;
 let worker: Worker | undefined;
 let prepared: ReturnType<typeof mindScheduler> | undefined;
 let retryAfter = 0;
@@ -47,23 +60,25 @@ async function startMind() {
   preparing = true;
   try {
     const device = navigator as Navigator & {gpu?:{requestAdapter:()=>Promise<{features:Set<string>} | null>};deviceMemory?:number};
-    if (!device.gpu || (device.deviceMemory && device.deviceMemory < 4)) return;
+    if (!canWarmWorldModel(device) || !device.gpu) return;
     const adapter = await device.gpu.requestAdapter();
-    if (!adapter?.features.has("shader-f16") || document.hidden) return;
+    if (!consumers || !adapter?.features.has("shader-f16") || document.hidden) return;
     const active = new Worker(new URL("./creature-local-mind.worker.ts",import.meta.url),{type:"module",name:"wildz-companion"});
     worker = active;
-    const stop = ()=>{
+    const stop = (failed=true)=>{
       if (worker !== active) return;
       clearTimeout(timer);
       prepared?.cancel();
       prepared = undefined;
       worker = undefined;
       active.terminate();
-      retryAfter = Date.now()+60000;
+      releaseMind = undefined;
+      if (failed) retryAfter = Date.now()+60000;
     };
     let timer = window.setTimeout(stop,120000);
-    active.onerror = stop;
-    active.onmessageerror = stop;
+    releaseMind = ()=>stop(false);
+    active.onerror = ()=>stop();
+    active.onmessageerror = ()=>stop();
     active.onmessage = ({data}:MessageEvent<MindResponse>)=>{
       if (worker !== active) return;
       if ("id" in data) { prepared?.receive(data.id,data.decision); return; }
@@ -79,21 +94,37 @@ async function startMind() {
 // Never on first paint. WebLLM can reopen verified IndexedDB shards offline.
 // Connections with data restrictions may read the cache but never fetch weights.
 export function warmCompanionMind() {
-  if (typeof window === "undefined" || !("gpu" in navigator) || worker) return;
-  let idle: number | undefined;
-  const schedule = ()=>{
-    if (document.hidden || worker) return;
-    if (window.requestIdleCallback) idle = window.requestIdleCallback(()=>void startMind());
-    else void startMind();
+  if (typeof window === "undefined" || !canWarmWorldModel(navigator) || !("gpu" in navigator)) return;
+  consumers++;
+  let idle:number|undefined, delay:number|undefined;
+  const cancel=()=>{
+    window.clearTimeout(delay);
+    if (idle!==undefined) window.cancelIdleCallback(idle);
+    idle=undefined;
   };
-  const delay = window.setTimeout(schedule,2500);
+  const suspend=()=>{ cancel(); releaseMind?.(); };
+  const schedule=()=>{
+    cancel();
+    if (document.hidden) { suspend(); return; }
+    if (worker || preparing) return;
+    delay=window.setTimeout(()=>{
+      if (document.hidden || worker || preparing) return;
+      if (window.requestIdleCallback) idle=window.requestIdleCallback(()=>void startMind());
+      else void startMind();
+    },2500);
+  };
+  schedule();
   document.addEventListener("visibilitychange",schedule);
+  window.addEventListener("pagehide",suspend);
+  window.addEventListener("pageshow",schedule);
   window.addEventListener("online",schedule);
   return ()=>{
-    window.clearTimeout(delay);
-    if (idle !== undefined) window.cancelIdleCallback(idle);
+    cancel();
     document.removeEventListener("visibilitychange",schedule);
+    window.removeEventListener("pagehide",suspend);
+    window.removeEventListener("pageshow",schedule);
     window.removeEventListener("online",schedule);
+    if (!--consumers) releaseMind?.();
   };
 }
 

@@ -5,7 +5,7 @@ import { foliageWindForScene, wildsFieldForScene } from './use-wilds-foliage-bre
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { canopySeason, kaiCanopyDay, seasonalPollination } from "./wilds-kai-season";
-import { createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
+import { showAmbientMotes, createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
 import type { PlayState } from "@/features/play/game-state";
 import { projectWildsBiome } from "@/features/play/wilds-biome";
 import type { WildsQualityProfile } from "@/features/play/wilds-quality-profile";
@@ -185,14 +185,16 @@ function PollenDrift({ count, weather, speed, tint, submerged }: { submerged?: R
     if (mesh.current) mesh.current.instanceMatrix.needsUpdate = true;
   }, [motes]);
   useFrame(({ scene }, delta) => {
-    if (mesh.current) mesh.current.visible = !submerged?.current;
-    if (submerged?.current || !material.current) return;
+    const field = wildsFieldForScene(scene);
+    const visible = !submerged?.current && !!field && (field.weather.snow ||
+      field.weather.precipitation >= .22 || showAmbientMotes(field.weather));
+    if (mesh.current) mesh.current.visible = visible;
+    if (!visible || !material.current) return;
     // R3F copies each uniform wrapper when mounting a ShaderMaterial.
     // Always write animated scalars to the actual material.
     const drift = material.current.uniforms as ReturnType<typeof createDriftUniforms>;
     const air = drift.air.value;
-    const field = wildsFieldForScene(scene);
-    const snow = field?.weather.snow ? field.weather.precipitation : 0;
+    const snow = field.weather.snow ? field.weather.precipitation : 0;
     const day = kaiCanopyDay(field?.visualPulse ?? 0);
     if (day !== pollen.current.day) {
       pollen.current.day = day;

@@ -1,4 +1,11 @@
 import * as THREE from "three";
+import type { WildsKaiWeatherSample } from "./wilds-kai-wind";
+
+// The sky accents and the weather share one air column. In freezing air
+// keep the accent sprites out even between individual snow showers.
+export function showAmbientMotes(weather?:WildsKaiWeatherSample) {
+  return !!weather && !weather.snow && weather.temperature>=.3 && weather.precipitation<.22;
+}
 
 // A single camera-facing batch for drifting motes and falling ice. Fold the
 // crystal into one 60° sector. Subpixel branches fade to a soft point.
@@ -71,6 +78,8 @@ void main() {
     color = mix(vec3(.67,.87,1.),vec3(1.),.54+.46*variant);
   }
   if (rainfall > 0.) color = vec3(.55,.78,.96);
+  // Never expose the corners of the billboard, even on subpixel ice.
+  alpha *= 1. - smoothstep(.92, 1., r);
   gl_FragColor = vec4(color, alpha * opacity * fade);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

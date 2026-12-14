@@ -20,7 +20,7 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 };
 
-type UpdateStatus = "idle" | "applying" | "applied" | "refreshing";
+type UpdateStatus = "idle" | "applying" | "applied";
 
 export function PwaController() {
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
@@ -186,10 +186,12 @@ export function PwaController() {
       });
       setUpdateStatus("applied");
     } catch {
-      setUpdateStatus("refreshing");
-      // Keep the coherent saved shell available while the browser finishes
-      // any activation that advanced during the tap and checks the next update.
+      // A failed activation must leave the current game running.
+      applyingUpdateRef.current = false;
+      setUpdateStatus("idle");
+      setWaiting(registrationRef.current?.waiting ?? null);
       void registrationRef.current?.update().catch(() => undefined);
+      return;
     }
     setWaiting(null);
     window.requestAnimationFrame(() => {
@@ -204,8 +206,7 @@ export function PwaController() {
   if (online && !installPrompt && !showUpdate) return null;
 
   const Icon = updateStatus === "applied" ? Check : busy ? LoaderCircle : ArrowDownToLine;
-  const label = updateStatus === "applied" ? "Update applied" : updateStatus === "refreshing"
-    ? "Refreshing…" : busy ? "Applying…" : "Apply update";
+  const label = updateStatus === "applied" ? "Update applied" : busy ? "Applying…" : "Apply update";
 
   return (
     <div className="wildz-pwa-notice" aria-live="polite">

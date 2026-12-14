@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { showAmbientMotes } from "./wilds-snow";
+import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { kaiTransition, type KaiTransitionKind, type KaiWorldExpression } from "./kai-moment-expression";
@@ -37,8 +39,9 @@ export function WildsKaiAtmosphereGeometry({ expression, qualityProfile }: { exp
     priorKey.current = next;
     if (kind && !qualityProfile.reducedMotion) transition.current = { kind, startedAt: performance.now() };
   }, [arkKey, beatKey, dayKey, qualityProfile.reducedMotion]);
-  useFrame((_, delta) => {
+  useFrame(({scene}, delta) => {
     if (!group.current) return;
+    if (points.current) points.current.visible = showAmbientMotes(wildsFieldForScene(scene)?.weather);
     if (!qualityProfile.reducedMotion) group.current.rotation.y += delta * expression.particles.speed * 0.025;
     const active = transition.current;
     const progress = active ? Math.min(1, (performance.now() - active.startedAt) / (active.kind === "ark" ? 1_100 : 480)) : 1;
