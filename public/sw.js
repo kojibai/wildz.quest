@@ -63,6 +63,9 @@ const SHELL_URLS = [
   "/icons/icon-512.png"
 ];
 const PUBLIC_DOCUMENT = /^\/(?:cards\/[^/]+|u\/[^/]+)\/?$/;
+// Bare public handles share the document policy with /u/ links. Keep
+// application routes and authenticated or non-navigation requests out.
+const PROFILE_PATH = /^\/(?!(?:about|api|c|cards|claim|guide|laws|market|offline|qa-entry|test-fixtures|u|wallet)\/?$)[a-z0-9][a-z0-9._-]{0,63}\/?$/;
 const CARD_GET = /^\/api\/cards\/[^/]+(?:\/image)?\/?$/;
 const PUBLIC_PROFILE_GET = /^\/api\/profiles\/[^/]+\/?$/;
 const NETWORK_ONLY_PREFIXES = [
@@ -109,7 +112,8 @@ function classifyWildzRequest(request, url = new URL(request.url)) {
   }
   if (isWildzAudio(url.pathname)) return "audio";
   if (isLocalVoiceAsset(url.pathname)) return "local-voice";
-  if (request.mode === "navigate" && PUBLIC_DOCUMENT.test(url.pathname)) return "public-document";
+  if (request.mode === "navigate" && (PUBLIC_DOCUMENT.test(url.pathname)
+    || (!url.search && PROFILE_PATH.test(url.pathname)))) return "public-document";
   if (request.credentials === "omit" && PUBLIC_PROFILE_GET.test(url.pathname)) return "public-profile-get";
   if (CARD_GET.test(url.pathname)) return "card-get";
   if (NETWORK_ONLY_PREFIXES.some((prefix) => matchesPrefix(url.pathname, prefix))) return "network-only";

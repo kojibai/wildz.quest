@@ -8,10 +8,32 @@ import { mountMutableReact } from "./helpers/react-mutation-renderer";
 import { prepareWildzProfilePageSeed } from "../src/lib/receiz/wildz-profile-page-seed";
 import { createPublicWildzProfileRecord } from "../src/lib/receiz/wildz-profile-record";
 import { WildzPublicProfilePage } from "../src/features/profile/WildzPublicProfilePage";
+import { profileExplorerForDisplay } from "../src/features/profile/profile-page-seed";
+import { createOwnerPublicWildzProfile } from "../src/features/profile/public-profile";
+import { generateIdentityBoundWildzCharacter } from "../src/features/identity/wildz-genesis";
+import { piece } from "../src/features/wardrobe/styles";
 import { gunzipSync } from "node:zlib";
 
 const asset = sealCollectedCard({ capturedAt: "2026-08-11T12:00:00.000Z", encounterId: "profile-values", formId: "mintcub-1", ownerReceizId: "receiz:profile-owner" });
 const card = { id: asset.id, name: asset.manifest.name, proofDigest: asset.proof.digest, visibility: "public" as const };
+
+test("signed-out public profile shows the actual explorer above reputation even before wardrobe publication", () => {
+  const explorer = generateIdentityBoundWildzCharacter({ keyId:"public-model", createdAt:"2026-08-10T19:00:00.000Z" });
+  const source = { username:"fern", explorer, assets:[] };
+  const profile = createOwnerPublicWildzProfile(source);
+  const seed = { profile, cards:[], values:{}, artwork:{} };
+  const html = renderToStaticMarkup(<WildzPublicProfilePage username="@fern" initialSeed={seed} />);
+  assert.match(html, /class="wildz-profile-explorer" data-side="right"/);
+  assert.ok(html.indexOf("wildz-profile-explorer") < html.indexOf("wildz-profile-stats"));
+  const look = { outfit:piece(explorer.digest, "outfit", 2) };
+  const dressed = createOwnerPublicWildzProfile({ ...source, look });
+  assert.deepEqual(profileExplorerForDisplay(profile, dressed)?.look, look);
+  assert.equal(profile.explorer?.look, undefined);
+  const reset = createOwnerPublicWildzProfile({ ...source, look:{} });
+  assert.deepEqual(profileExplorerForDisplay(reset, dressed)?.look, {});
+  assert.equal(profileExplorerForDisplay(profile, { ...dressed, username:"@other" })?.look, undefined);
+  assert.equal(profileExplorerForDisplay(profile, { ...dressed, explorer:{...dressed.explorer!, digest:"other"} })?.look, undefined);
+});
 
 test("offscreen card recovery cannot hold the first settled profile document", async () => {
   const assets = Array.from({ length: 6 }, (_, index) => sealCollectedCard({ capturedAt: "2026-08-11T12:00:00.000Z", encounterId: `first-row-${index}`, formId: "mintcub-1", ownerReceizId: "first_row" }));

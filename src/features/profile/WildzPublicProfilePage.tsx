@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { canonicalPortableCardJson } from "../play/portable-card";
 import type { PublicWildzProfile } from "./public-profile";
 import { fetchPublicWildzProfile } from "./public-profile-reader";
-import { retainWildzProfilePage, retainedWildzProfilePage, type WildzProfilePageSeed } from "./profile-page-seed";
+import { profileExplorerForDisplay, retainWildzProfilePage, retainedWildzProfilePage, type WildzProfilePageSeed } from "./profile-page-seed";
 import { WildzProfileSheet } from "./WildzProfileSheet";
 import { openHeldProfileExplorer } from "./held-profile-explorer";
 
@@ -35,7 +35,11 @@ export function WildzPublicProfilePage({ username, initialSeed = null }: { usern
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
     const carried = initialSeed?.profile.username === username ? initialSeed : retainedWildzProfilePage(username);
-    if (carried) { retainWildzProfilePage(carried); setProfile(carried.profile); }
+    if (carried) {
+      const explorer = profileExplorerForDisplay(carried.profile, retainedWildzProfilePage(username)?.profile);
+      retainWildzProfilePage(carried);
+      setProfile({ ...carried.profile, explorer });
+    }
     else { setProfile(null); setStatus("Loading explorer…"); }
     const isVisible = () => document.visibilityState !== "hidden";
     const refresh = async () => {
@@ -49,7 +53,10 @@ export function WildzPublicProfilePage({ username, initialSeed = null }: { usern
         if (!active) return;
         if (value) {
           retainWildzProfilePage({ profile: value, cards: carried?.cards ?? [], values: carried?.values ?? {}, summaries: carried?.summaries, artwork: carried?.artwork ?? {}, ...(carried?.vaultPacket ? { vaultPacket: carried.vaultPacket } : {}) });
-          setProfile(previous => canonicalPortableCardJson(previous) === canonicalPortableCardJson(value) ? previous : value);
+          setProfile(previous => {
+            const next = { ...value, explorer: profileExplorerForDisplay(value, previous ?? undefined) };
+            return canonicalPortableCardJson(previous) === canonicalPortableCardJson(next) ? previous : next;
+          });
         }
         setStatus(value ? "" : "This profile is not live yet. Its owner can open Profile in Wildz to publish it.");
       } catch {
@@ -61,7 +68,7 @@ export function WildzPublicProfilePage({ username, initialSeed = null }: { usern
       }
     };
     const wake = () => { void refresh(); };
-    if (initialSeed?.profile.username === username) timer = setTimeout(refresh, 5_000);
+    if (initialSeed?.profile.username === username && initialSeed.profile.explorer?.look) timer = setTimeout(refresh, 5_000);
     else void refresh();
     window.addEventListener("focus", wake);
     window.addEventListener("online", wake);

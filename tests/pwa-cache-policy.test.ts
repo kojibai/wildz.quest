@@ -34,6 +34,25 @@ test("visited public documents are network-first and available by exact URL offl
   assert.equal(await (await worker.readCached(PUBLIC_CACHE, profile))?.text(), "alice public profile");
 });
 
+test("short profile links reopen offline without caching reserved app routes", async () => {
+  let online = true;
+  const worker = createWorkerHarness({
+    release: RELEASE,
+    fetch: async () => {
+      if (!online) throw Error("offline");
+      return new Response("Public explorer", { headers: { "content-type": "text/html" } });
+    }
+  });
+  for (const path of ["/market", "/wallet", "/claim", "/api", "/guide", "/fern?private=1"]) {
+    await worker.dispatchFetch(request(path));
+    assert.equal(await worker.readCached(PUBLIC_CACHE, request(path)), undefined);
+  }
+  const short = request("/fern");
+  await worker.dispatchFetch(short);
+  online = false;
+  assert.equal(await (await worker.dispatchFetch(short)).response?.text(), "Public explorer");
+});
+
 test("sanitized public profile JSON is cached only for its exact anonymous URL", async () => {
   let online = true;
   const worker = createWorkerHarness({

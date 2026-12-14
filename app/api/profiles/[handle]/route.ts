@@ -17,7 +17,7 @@ import { parseSignedWildzProfilePublication } from "@/lib/receiz/wildz-profile-p
 import {parseSignedWildzMarketCollection} from '@/lib/receiz/wildz-market-collection';
 import { resolveSdkPublicWildzCard } from "@/lib/receiz/wildz-market-public-card";
 import { WILDZ_PRODUCT } from "@/lib/wildz/product";
-import { canonicalWildzProfilePath } from "@/features/profile/public-profile";
+import { canonicalWildzProfilePath, publicWildzProfilePath } from "@/features/profile/public-profile";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -133,7 +133,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ha
       collectionPublished=result.ok===true&&!!result.appendAnchorId&&result.knownHead?.appendAnchorId===result.appendAnchorId;
     }catch{/* Profile is published; the independent collection directory can retry. */}
     revalidateTag(`wildz-profile-page:${requestedHandle}`);
-    revalidatePath(canonicalWildzProfilePath(requestedHandle));
+    for (const path of new Set([canonicalWildzProfilePath(requestedHandle), publicWildzProfilePath(requestedHandle)])) {
+      revalidatePath(path);
+    }
     return json({ ok: true, published: true, profile, ...(collection?{collectionPublished}:{}) }, 201);
   } catch (cause) {
     return profileError(cause);

@@ -1,4 +1,4 @@
-import { canonicalWildzProfilePath } from "./public-profile";
+import { publicWildzProfilePath } from "./public-profile";
 
 export type WildzSharePort = {
   share?: (data: { title?: string; text?: string; url?: string }) => Promise<void>;
@@ -13,7 +13,7 @@ export type WildzShareResult =
   | { status: "unavailable"; message: "Profile link is unavailable on this device." };
 
 export function canonicalWildzProfileUrl(username: string, origin: string) {
-  return new URL(canonicalWildzProfilePath(username), origin).toString();
+  return new URL(publicWildzProfilePath(username), origin).toString();
 }
 
 export async function copyWildzProfileLink(input: {

@@ -15,6 +15,16 @@ export type WildzProfilePageSeed = Readonly<{
 }>;
 
 const profiles = new Map<string, WildzProfilePageSeed>();
+
+// Display only. A legacy response omits the wardrobe, whereas a deliberate
+// reset carries an empty look. Keep the signed profile and its Vault intact.
+export function profileExplorerForDisplay(profile: PublicWildzProfile, previous?: PublicWildzProfile) {
+  const explorer = profile.explorer;
+  if (!explorer || explorer.look || previous?.username !== profile.username
+    || previous.explorer?.digest !== explorer.digest || !previous.explorer.look) return explorer;
+  return { ...explorer, look: previous.explorer.look };
+}
+
 export function retainWildzProfilePage(seed: WildzProfilePageSeed) {
   profiles.delete(seed.profile.username);
   profiles.set(seed.profile.username, seed);

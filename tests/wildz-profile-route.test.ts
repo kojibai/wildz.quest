@@ -8,7 +8,7 @@ test("public profile responses cannot retain the previous Vault revision in shar
   assert.doesNotMatch(route, /max-age|stale-while-revalidate/);
 });
 
-test("canonical shareable player route opens the profile and the legacy path redirects", () => {
+test("both the short profile link and the existing Receiz path open the same player document directly", () => {
   const canonical = readFileSync("app/u/[handle]/page.tsx", "utf8");
   const alias = readFileSync("app/[username]/page.tsx", "utf8");
   assert.match(canonical, /<WildzPublicProfilePage/);
@@ -16,10 +16,12 @@ test("canonical shareable player route opens the profile and the legacy path red
   const page = readFileSync("src/features/profile/WildzPublicProfilePage.tsx", "utf8");
   assert.match(page, /fetchPublicWildzProfile\(username(?:,|\))/);
   assert.doesNotMatch(page, /PlayCampaign|WildzApp|canvas/);
-  assert.match(canonical, /canonicalWildzProfilePath\(username\)/);
+  assert.match(canonical, /publicWildzProfilePath\(username\)/);
   assert.doesNotMatch(canonical, /marketplace|PublicStorefront/);
   assert.doesNotMatch(canonical, /encodeURIComponent\(username\)/);
-  assert.match(alias, /permanentRedirect\(canonicalWildzProfilePath/);
+  assert.match(alias, /from "\.\.\/u\/\[handle\]\/page"/);
+  assert.match(alias, /WildzPlayerPage\(profileParams\(props\)\)/);
+  assert.doesNotMatch(alias, /permanentRedirect\(|redirect\(/);
 });
 
 test("shared profiles recover and publish through Receiz instead of a local placeholder", () => {

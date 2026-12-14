@@ -98,8 +98,20 @@ export function canonicalWildzHandle(value: string) {
   return `@${handle}`;
 }
 
+// Stable Receiz publication coordinate, also supported for existing links.
 export function canonicalWildzProfilePath(value: string) {
   return `/u/${encodeURIComponent(canonicalWildzHandle(value).slice(1))}`;
+}
+
+const reservedPaths = new Set([
+  "about", "api", "c", "cards", "claim", "guide", "laws", "market", "offline", "qa-entry",
+  "test-fixtures", "u", "wallet", "robots.txt", "sitemap.xml", "image-sitemap.xml", "manifest.webmanifest",
+  "sw.js", "snarkjs.min.js", "snarkjs.license.txt", "wilds-forest-floor.webp", "favicon.ico"
+]);
+
+export function publicWildzProfilePath(value: string) {
+  const handle = canonicalWildzHandle(value).slice(1);
+  return reservedPaths.has(handle) ? canonicalWildzProfilePath(handle) : `/${handle}`;
 }
 
 export function sanitizePublicWildzProfile(input: Record<string, unknown>): PublicWildzProfile {
