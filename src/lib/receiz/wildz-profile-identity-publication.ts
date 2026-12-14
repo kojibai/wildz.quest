@@ -1,3 +1,4 @@
+import { wildzJsonUploadBody } from "../performance/wildz-json-upload";
 import {verifyWildzPublishedOwnershipClaims} from "./wildz-upload-ownership";
 import { readWildzOwnerPublishedOwnershipClaims, admitWildzOwnerPublishedOwnershipClaims } from "./wildz-published-ownership";
 import type { WildzCrewCustody } from "./wildz-artifact-codec";
@@ -41,7 +42,7 @@ export async function publishWildzProfileWithIdentityProof(profile: PublicWildzP
   options.signal?.throwIfAborted();
   const response = await (options.fetcher ?? globalThis.fetch)(`/api/profiles/${encodeURIComponent(owner.actorId)}`, {
     method: "POST", credentials: "same-origin", signal: options.signal,
-    headers: { "content-type": "application/json" }, body: prepared.body
+    headers: { "content-type": "application/json" }, body: wildzJsonUploadBody(prepared.body)
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.ok !== true || canonicalPortableCardJson(result.profile) !== canonicalPortableCardJson(prepared.profile)) {

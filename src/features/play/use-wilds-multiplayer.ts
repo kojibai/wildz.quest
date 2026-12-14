@@ -1,4 +1,5 @@
 "use client";
+import { wildzJsonUploadBody } from "../../lib/performance/wildz-json-upload";
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 
 import type { WildsRoamingPresenceUpload } from "./wilds-roaming-presence";
@@ -71,8 +72,17 @@ async function jsonRequest<T>(url: string, init?: RequestInit) {
     throw new TypeError(wildsNetworkFailureMessage(cause, "multiplayer"));
   }
   const result = await response.json().catch(() => null) as (T & { error?: string }) | null;
-  if (!response.ok || !result) throw new Error(result?.error ?? "wilds_multiplayer_request_failed");
+  if (!response.ok || !result) {
+    const failure = new Error(result?.error ?? "wilds_multiplayer_request_failed");
+    throw Object.assign(failure, { status: response.status });
+  }
   return result;
+}
+
+export function shouldBackOffWildsHeartbeat(cause: unknown) {
+  if (!(cause instanceof Error) || !("status" in cause)) return false;
+  const status = cause.status;
+  return status === 413 || status === 429 || (typeof status === "number" && status >= 500);
 }
 
 export type WildsMultiplayerController = ReturnType<typeof useWildsMultiplayer>;
@@ -128,6 +138,7 @@ export function useWildsMultiplayer(input: {
   const [pageVisible, setPageVisible] = useState(() => typeof document === "undefined" || document.visibilityState === "visible");
   const latest = useRef(input);
   const retryAfter = useRef(0);
+  const heartbeatRetryAfter = useRef(0);
   const atlasRetryAfter = useRef(0);
   const admittedHeartbeatCards = useRef(new Set<string>());
   latest.current = input;
@@ -154,7 +165,7 @@ export function useWildsMultiplayer(input: {
       setError(WILDS_MULTIPLAYER_OFFLINE_MESSAGE);
       return;
     }
-    if (Date.now() < retryAfter.current) return;
+    if (Date.now() < Math.max(retryAfter.current, heartbeatRetryAfter.current)) return;
     const roamingCreatures = current.readRoamingCreatures?.() ?? [];
     const admissionPin = `${guestId}:${activeCard.id}:${activeCard.proof.digest}:${roamingCreatures.map(item => `${item.card.id}:${item.card.proof.digest}`).join(",")}`;
     try {
@@ -165,7 +176,7 @@ export function useWildsMultiplayer(input: {
       }>("/api/wilds/multiplayer/session", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(buildWildsMultiplayerHeartbeatBody({
+        body: wildzJsonUploadBody(JSON.stringify(buildWildsMultiplayerHeartbeatBody({
           roomKey,
           guestId,
           style: current.style,
@@ -175,7 +186,7 @@ export function useWildsMultiplayer(input: {
           card: activeCard,
           cardAdmission: current.cardAdmission,
           roamingCreatures
-        }, cardAlreadyAdmitted))
+        }, cardAlreadyAdmitted)))
       });
       const compactHeartbeat = admittedHeartbeatCards.current.has(admissionPin);
       let result: Awaited<ReturnType<typeof sendHeartbeat>>;
@@ -211,9 +222,13 @@ export function useWildsMultiplayer(input: {
       // controls durability; it does not decide whether other players see it.
       setMode("receiz_live");
       setError("");
+      heartbeatRetryAfter.current = 0;
       retryAfter.current = 0;
     } catch (cause) {
       if (cause instanceof Error && cause.message === "wilds_multiplayer_card_required") admittedHeartbeatCards.current.delete(admissionPin);
+      // A room boundary restarts the heartbeat. Do not rebuild a full, rejected
+      // admission on every crossing, or suspend the atlas and room reads.
+      if (shouldBackOffWildsHeartbeat(cause)) heartbeatRetryAfter.current = Date.now() + WILDS_NETWORK_RETRY_BACKOFF_MS;
       const opaqueFailure = isOpaqueWildsNetworkFailure(cause);
       if (opaqueFailure) retryAfter.current = Date.now() + WILDS_NETWORK_RETRY_BACKOFF_MS;
       const offline = !shouldAttemptWildsNetwork() || opaqueFailure;
@@ -265,6 +280,7 @@ export function useWildsMultiplayer(input: {
   useEffect(() => {
     const resume = () => {
       if (!latest.current.enabled || document.visibilityState !== "visible") return;
+      heartbeatRetryAfter.current = 0;
       retryAfter.current = 0;
       // The heartbeat already includes the exact room snapshot. Consume it
       // when the roster is open, without sending a second snapshot request.
@@ -389,11 +405,13 @@ export function useWildsMultiplayer(input: {
     .filter((player) => player.playerId !== selfId && player.status !== "private")
   }, [globalPlayers, input.surfaceOpen, selfId, snapshot?.players]);
   const remotePlayers=useMemo(()=>{
-    if(visiblePeers.length<2) return visiblePeers;
+    // The open roster needs distance order. Movement uses local point queries
+    // so the map, messenger and minimap can retain the last atlas snapshot.
+    if(!input.surfaceOpen || visiblePeers.length<2) return visiblePeers;
     const squared=(p:WildsPresence)=>(p.x-input.position.x)**2+(p.z-input.position.z)**2;
     return [...visiblePeers].sort((a,b)=>squared(a)-squared(b));
-  },[visiblePeers,input.position.x,input.position.z]);
-  const selectedPlayer = remotePlayers.find((player) => player.playerId === selectedPlayerId) ?? null;
+  },[visiblePeers,input.surfaceOpen,input.position.x,input.position.z]);
+  const selectedPlayer = selectedPlayerId ? remotePlayers.find((player) => player.playerId === selectedPlayerId) ?? null : null;
   const selectPlayer = useCallback((player: WildsPresence | null) => setSelectedPlayerId(player?.playerId ?? null), []);
   const activeBattle = snapshot?.battles.find((battle) => battle.phase === "active" && Boolean(battle.players[selfId]))
     ?? snapshot?.battles.find((battle) => battle.phase === "settled" && Boolean(battle.players[selfId]) && !dismissedBattleIds.has(battle.id))

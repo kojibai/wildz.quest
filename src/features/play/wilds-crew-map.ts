@@ -1,3 +1,4 @@
+import { trailPartyPositions } from "./trail-card-index";
 import { canOperateWildzCrewCard, type WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import type { PortableCardAsset } from "./portable-card";
@@ -36,7 +37,13 @@ export function projectWildsCrewPositions<T>(source: WildsCrewMapSource | undefi
   if (!source?.owner || !source.expeditions.size || limit <= 0) return [];
   const markers: T[] = [];
   const seen = new Set<string>();
-  for (const card of source.cards) {
+  // Sparse expeditions reuse the inventory index. Still resolve every
+  // live row and proof below, including a changed row on a retained map.
+  const { cards, expeditions } = source;
+  const slots = cards.length >= 128 && expeditions.size * 4 < cards.length
+    ? trailPartyPositions(cards, [...expeditions.keys()]) : undefined;
+  for (let i = 0; i < (slots?.length ?? cards.length); i++) {
+    const card = cards[slots ? slots[i]! : i]!;
     const row = source.expeditions.get(card.id);
     if (!row || row.phase === "completed") continue;
     if (seen.has(card.id) || !canOperateWildzCrewCard(card, source.owner, source.custody)) continue;

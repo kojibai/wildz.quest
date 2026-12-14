@@ -873,6 +873,23 @@ describe("Receiz Wilds game state", () => {
     assert.equal(replay, settled);
   });
 
+  it("a long uninterrupted trip retains every pending milestone through offline reopen", () => {
+    const ready = activeTravelState();
+    const crossed = applyWildsInput(ready, { type: "move", direction: "east" });
+    const pending = crossed.pendingTravelGrowthEvents[0]!;
+    const prefix = Array.from({ length: 256 }, (_, i) => ({
+      ...pending, event: { ...pending.event, eventId: `active_travel:${pending.assetId}:${i}:99` }
+    }));
+    const moved = applyWildsInput({ ...ready, pendingTravelGrowthEvents: prefix }, { type: "move", direction: "east" });
+    assert.equal(moved.inventory, ready.inventory);
+    const reopened = restorePlayState(serializePlayState(moved), "travel.player");
+    const expected = [...prefix, pending].map(item => item.event.eventId);
+    assert.deepEqual(reopened.pendingTravelGrowthEvents.map(item => item.event.eventId), expected);
+    const settled = applyWildsInput(reopened, { type: "settle-pending-travel-growth", limit: 1 });
+    assert.deepEqual(settled.pendingTravelGrowthEvents.map(item => item.event.eventId), expected.slice(1));
+    assert.equal(exactCompanionProgress(settled, settled.inventory[0]!).xp, 1);
+  });
+
   it("bounded travel settlement preserves queued work for later frames", () => {
     const crossed = applyWildsInput(activeTravelState(), { type: "move", direction: "east" });
     const pending = crossed.pendingTravelGrowthEvents[0]!;

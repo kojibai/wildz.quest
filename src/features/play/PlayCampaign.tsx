@@ -25,7 +25,7 @@ import { prepareWildsRoamingOwnerFile } from "../../lib/receiz/wilds-roaming-sou
 import { createKaiTemporalRoot } from "./kai-temporal-root";
 
 import { canOperateWildzCrewCard, mergeWildzCrewCustody, type WildzCrewCustody } from "../../lib/receiz/wildz-artifact-codec";
-import { isWildsCrewPhysicallyActive, settleWildsCrewPendingGrowth, type WildsCrewActiveTrips } from "./wilds-crew-passive-settlement";
+import { isWildsCrewPhysicallyActive, settleWildsCrewCheckpointSlice, type WildsCrewActiveTrips } from "./wilds-crew-passive-settlement";
 import { nextWildsPartyTravelRevision } from "./wilds-party-transport";
 import { composeWildsInteriorConstruction } from "./wilds-construction-physics";
 import { createWildsWorldGeometrySelector } from "./wilds-world-geometry-selector";
@@ -644,7 +644,7 @@ export function PlayCampaign({
   const settleLivingCreatures = useCallback(() => setState((current) => {
       const at = new Date().toISOString();
       const hidden = document.visibilityState === "hidden";
-      const travelSettled = settleWildsCrewPendingGrowth(current, ownerReceizId, physicalCrewTrips.current, hidden ? Infinity : 1, crewCustody);
+      const travelSettled = settleWildsCrewCheckpointSlice(current, ownerReceizId, physicalCrewTrips.current, hidden ? Infinity : 1, crewCustody);
       const passive = (asset: PortableCardAsset) =>
         !isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current, crewCustody);
       // A queued growth append can replace a card between scheduling and
@@ -2067,11 +2067,21 @@ export function PlayCampaign({
     return () => window.clearTimeout(timer);
   }, [continuitySchedule, settleLivingCreatures, ownerReceizId, crewCustody, crewExpeditions.activeTripRevision]);
   useEffect(() => {
-    if (marketOnly) return;
-    if (shellOverlayOwner === "none" || !state.pendingTravelGrowthEvents.length) return;
+    if (marketOnly || !state.pendingTravelGrowthEvents.length) return;
+    if (document.hidden) {
+      // Hidden WebKit can suspend animation frames. A successful batch changes
+      // the queue and schedules the next one. A protected trip stops here.
+      const timer = window.setTimeout(() => {
+        if (document.hidden) setState(current => document.hidden
+          ? settleWildsCrewCheckpointSlice(current, ownerReceizId, physicalCrewTrips.current, Infinity, crewCustody)
+          : current);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    if (shellOverlayOwner === "none") return;
     let cancelled = false;
     void wildzGameplayBackground.run(() => {
-      if (!cancelled) setState((current) => settleWildsCrewPendingGrowth(current, ownerReceizId, physicalCrewTrips.current, 1, crewCustody));
+      if (!cancelled) setState((current) => settleWildsCrewCheckpointSlice(current, ownerReceizId, physicalCrewTrips.current, 1, crewCustody));
     });
     return () => { cancelled = true; };
   }, [marketOnly, shellOverlayOwner, state.pendingTravelGrowthEvents, ownerReceizId, crewCustody, crewExpeditions.activeTripRevision]);

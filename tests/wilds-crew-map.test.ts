@@ -72,3 +72,18 @@ test("presence stops at its limit with the exact admitted cards, while the map s
     assert.equal(upload.card.id,markers[i]!.assetId);
   });
 });
+
+test("sparse roaming reuses inventory offsets, in vault order, with fresh proof checks", () => {
+  const input = source(10000);
+  input.expeditions = new Map(["card-9999","card-500"].map(id => [id, input.expeditions.get(id)!]));
+  let reads = 0;
+  input.cards = new Proxy(input.cards, { get(target, key, receiver) {
+    if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+    return Reflect.get(target, key, receiver);
+  }});
+  assert.deepEqual(projectWildsCrewMap(input).map(m => m.assetId), ["card-500","card-9999"]);
+  reads = 0;
+  row(input,500,{proofDigest:"stale"});
+  assert.deepEqual(buildWildsRoamingPresenceUploads(input).map(u => u.card.id), ["card-9999"]);
+  assert.ok(reads <= 4);
+});

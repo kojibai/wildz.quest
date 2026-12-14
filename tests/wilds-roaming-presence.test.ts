@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { sealCollectedCard } from "../src/features/play/portable-card";
 import { authorizeWildsMultiplayerHeartbeatCard, authorizeWildsRoamingPresence, type WildsMultiplayerActor } from "../src/lib/receiz/wilds-multiplayer-server";
 import { sanitizeWildsRoamingPresence, WILDS_ROAMING_PRESENCE_LIMIT, projectWildsRemoteRoamingMarkers } from "../src/features/play/wilds-roaming-presence";
-import { buildWildsMultiplayerHeartbeatBody, sameWildsMultiplayerPresence } from "../src/features/play/use-wilds-multiplayer";
+import { indexWildsChallenges, indexWildsExplorers } from "../src/features/play/wilds-nearby-presence";
+import { shouldBackOffWildsHeartbeat, buildWildsMultiplayerHeartbeatBody, sameWildsMultiplayerPresence } from "../src/features/play/use-wilds-multiplayer";
 import { getWildsAtlasPresence, heartbeatWildsPresence } from "../src/features/play/multiplayer-ledger";
 import { pvpCardFromAsset } from "../src/features/play/multiplayer-card";
 import type { WildsPresence } from "../src/features/play/multiplayer-core";
@@ -80,4 +81,39 @@ test("malformed remote rows cannot crash the map or leak extra payloads", () => 
     assert.deepEqual(sanitizeWildsRoamingPresence(owner, value), []);
   }
   assert.deepEqual(sanitizeWildsRoamingPresence(owner, [{ ...valid, secret: "private" }, valid]), [valid]);
+});
+
+test("rejected large admissions back off while compact cache misses still heal immediately", () => {
+  for (const status of [413, 429, 500, 503, 504]) {
+    assert.equal(shouldBackOffWildsHeartbeat(Object.assign(new Error("busy"), { status })), true);
+  }
+  assert.equal(shouldBackOffWildsHeartbeat(Object.assign(new Error("wilds_multiplayer_card_required"), { status: 409 })), false);
+});
+
+test("walking across atlas cells retains exact nearest explorers, roaming ranges and stable ties", () => {
+  const activeCard = pvpCardFromAsset(card);
+  const players: WildsPresence[] = Array.from({ length: 300 }, (_, i) => ({
+    playerId: "peer" + i, handle: "peer" + i, style: "female", x: i % 2 ? 3000 : i % 60 - 32, z: i % 30 - 12,
+    heading: 0, practice: i % 5 === 0, lastSeenAt: at, status: "available", activeCard,
+    roamingCreatures: [{ phase: "observing", assetId: String(i), name: "Fern", proofDigest: "digest",
+      ownerId: "peer" + i, ownerHandle: "peer" + i, x: 32 - i % 64, z: 0, returning: i % 3 === 0 }]
+  }));
+  const explorers = indexWildsExplorers(players), encounters = indexWildsChallenges(players, "peer1");
+  for (let x = -64; x <= 64; x += .5) {
+    const distance = (p: {x:number; z:number}) => (p.x - x) ** 2 + p.z ** 2;
+    const sorted = [...players].sort((a, b) => distance(a) - distance(b));
+    assert.deepEqual(explorers({x, z:0}), sorted.filter(p => distance(p) <= 28 ** 2).slice(0, 12));
+    const expected = sorted.filter(p => !p.practice && p.playerId !== "peer1")
+      .flatMap(owner => owner.roamingCreatures!.filter(c => !c.returning && distance(c) <= 100).map(creature => ({owner, creature}))).slice(0,6);
+    assert.deepEqual(encounters({x, z:0}), expected);
+  }
+});
+
+test("travel reads no distant player coordinates after the atlas snapshot is indexed", () => {
+  let reads = 0;
+  const players = Array.from({length: 10000}, (_, i) => ({get x(){ reads++; return 500 + i; }, z: 200} as WildsPresence));
+  const explorers = indexWildsExplorers(players);
+  reads = 0;
+  for (let x = -100; x <= 100; x++) assert.equal(explorers({ x, z: 0 }).length, 0);
+  assert.equal(reads, 0);
 });

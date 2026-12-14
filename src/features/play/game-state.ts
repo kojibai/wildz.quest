@@ -943,7 +943,7 @@ function restorePlayStateSource(
                 ...(event.kaiUPulse !== undefined ? { kaiUPulse: event.kaiUPulse } : {})
               }
             }];
-          }).slice(-256)
+          })
         : [],
       appliedArenaSettlementIds: Array.isArray(saved.appliedArenaSettlementIds)
         ? Array.from(new Set(saved.appliedArenaSettlementIds.filter((id): id is string => typeof id === "string" && /^arena-settlement:[a-f0-9]{24}$/.test(id)))).slice(-512)
@@ -2692,7 +2692,9 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       || state.pendingTravelGrowthEvents.some((pending) => pending.assetId === leader.id && pending.event.eventId === event.eventId);
     const queued = alreadyRecorded ? moved : {
       ...moved,
-      pendingTravelGrowthEvents: [...state.pendingTravelGrowthEvents, { assetId: leader.id, event }].slice(-256)
+      // These are unsettled observations. Only the normal checkpoint may
+      // consume them, even after a long flight without opening a panel.
+      pendingTravelGrowthEvents: [...state.pendingTravelGrowthEvents, { assetId: leader.id, event }]
     };
     return queued;
   }

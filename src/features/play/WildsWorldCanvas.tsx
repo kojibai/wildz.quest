@@ -72,6 +72,7 @@ import {
 import { creatureForm } from "@/features/play/creature-catalog";
 import type { BattleFighter } from "@/features/play/battle-engine";
 import type { HotspotCover } from "@/features/play/hidden-hotspots";
+import { indexWildsExplorers } from "./wilds-nearby-presence";
 import type { WildsPresence } from "@/features/play/multiplayer-core";
 import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
@@ -630,9 +631,9 @@ function WildsScene({
   const worldSparkleCount = Math.round(54 * qualityProfile.particles);
   const fogNear = qualityProfile.tier === "low" ? 9 : 10;
   const fogFar = qualityProfile.tier === "low" ? 38 : qualityProfile.tier === "medium" ? 46 : 52;
-  const visibleRemotePlayers = useMemo(() => remotePlayers
-    .filter((player) => Math.hypot(player.x - state.player.x, player.z - state.player.z) <= 28)
-    .slice(0, 12), [remotePlayers, state.player.x, state.player.z]);
+  const explorers = useMemo(() => indexWildsExplorers(remotePlayers), [remotePlayers]);
+  const visibleRemotePlayers = useMemo(() => explorers({ x: state.player.x, z: state.player.z }),
+    [explorers, state.player.x, state.player.z]);
   const activeAsset = useMemo(
     () => trailCard(state.inventory, state.selectedAssetId) ?? null,
     [state.inventory, state.selectedAssetId]

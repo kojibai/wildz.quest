@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { applyWildsInput, initialPlayState, type PlayState } from "../src/features/play/game-state";
 import { admitLegacyCard, currentRevision } from "../src/features/play/living-card-proof";
 import { sealCollectedCard } from "../src/features/play/portable-card";
-import { isWildsCrewPhysicallyActive, settleWildsCrewPendingGrowth } from "../src/features/play/wilds-crew-passive-settlement";
+import { settleWildsCrewCheckpointSlice, isWildsCrewPhysicallyActive, settleWildsCrewPendingGrowth } from "../src/features/play/wilds-crew-passive-settlement";
 import { createReceizIdIdentity } from "@receiz/sdk";
 import { recordWildzUploadOwnershipClaims } from "../src/lib/receiz/wildz-upload-ownership";
 import { admitWildzUploadClaimCrewCustody } from "../src/lib/receiz/wildz-artifact-codec";
@@ -63,4 +63,21 @@ it("does not scan dormant cards when no travel growth is queued", () => {
   const state = { ...initialPlayState, pendingTravelGrowthEvents: [],
     get inventory(): PlayState["inventory"] { throw new Error("unexpected inventory read"); } };
   assert.equal(settleWildsCrewPendingGrowth(state, "owner", new Map(), 1), state);
+});
+
+it("hidden travel yields between slices and preserves the exact uninterrupted proof chain", () => {
+  const state = queuedTravel(), owner = "travel_player", trips = new Map();
+  const first = state.pendingTravelGrowthEvents[0]!;
+  state.pendingTravelGrowthEvents = Array.from({length: 13}, (_, i) => ({
+    ...first, event: {...first.event, eventId: `active_travel:${first.assetId}:4:${i}`}
+  }));
+  const full = settleWildsCrewPendingGrowth(state, owner, trips);
+  let next = settleWildsCrewCheckpointSlice(state, owner, trips, 1);
+  assert.equal(next.pendingTravelGrowthEvents.length, 12);
+  for (const remaining of [8, 4, 0]) {
+    next = settleWildsCrewCheckpointSlice(next, owner, trips, Infinity);
+    assert.equal(next.pendingTravelGrowthEvents.length, remaining);
+  }
+  assert.deepEqual(next.inventory, full.inventory);
+  assert.deepEqual(next.livingProgress, full.livingProgress);
 });
