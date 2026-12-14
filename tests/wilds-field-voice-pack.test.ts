@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import manifest from "../src/features/play/field-voice-packs.json" with { type: "json" };
-import { fieldLines, createFieldVoiceLookup } from "../src/features/play/field-voice-cache";
+import moments from "../src/features/play/field-moment-packs.json" with { type: "json" };
+import { fieldMomentLines } from "../src/features/play/field-voice-lines";
+import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
 import { fitFieldTempo, packedFieldAudio } from "../src/features/play/field-voice-pack";
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 import { createWorkerHarness } from "./support/pwa-worker-harness";
@@ -15,25 +17,46 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.equal(manifest.payload,source.payloadId);
   assert.deepEqual(manifest.lines,Object.values(fieldLines).flat());
   assert.equal(new Set(manifest.lines).size,33);
-  for(const line of manifest.lines) assert.ok(dialogue.includes(JSON.stringify(line)),line);
-  assert.equal(manifest.packs.length,6*manifest.groups);
-  for(let group=0;group<manifest.groups;group++) for(const voice of ["af_heart","am_michael"]) {
-    assert.deepEqual(manifest.packs.filter(p=>p.voice===voice && p.group===group).map(p=>p.share),[.05,.11,.17]);
-  }
-  for(const pack of manifest.packs) {
-    const data=readFileSync("public"+pack.url);
-    assert.equal(createHash("sha256").update(data).digest("hex"),pack.sha);
-    assert.ok(pack.url.endsWith("/"+pack.sha.slice(0,20)+".bin"));
-    assert.equal(pack.ends.length,manifest.lines.filter((_,i)=>i%manifest.groups===pack.group).length);
-    assert.ok(data.length<300000);
-    let offset=0;
-    for(const end of pack.ends){
-      assert.equal(data.toString("ascii",offset,offset+3),"ID3");
-      assert.ok(end>offset+3000 && end<=data.length);
-      offset=end;
+  assert.deepEqual(moments.lines,fieldMomentLines);
+  assert.equal(new Set([...manifest.lines,...moments.lines]).size,124);
+  for (const bank of [manifest,moments]) verifyBank(bank);
+
+  function verifyBank(manifest: typeof moments) {
+    assert.equal(manifest.payload,source.payloadId);
+    for(const line of manifest.lines) assert.ok(dialogue.includes(JSON.stringify(line)),line);
+    assert.equal(manifest.packs.length,6*manifest.groups);
+    for(let group=0;group<manifest.groups;group++) for(const voice of ["af_heart","am_michael"]) {
+      assert.deepEqual(manifest.packs.filter(p=>p.voice===voice && p.group===group).map(p=>p.share),[.05,.11,.17]);
     }
-    assert.equal(offset,data.length);
+    for(const pack of manifest.packs) {
+      const data=readFileSync("public"+pack.url);
+      assert.equal(createHash("sha256").update(data).digest("hex"),pack.sha);
+      assert.ok(pack.url.endsWith("/"+pack.sha.slice(0,20)+".bin"));
+      assert.equal(pack.ends.length,manifest.lines.filter((_,i)=>i%manifest.groups===pack.group).length);
+      assert.ok(data.length<300000);
+      let offset=0;
+      for(const end of pack.ends){
+        assert.equal(data.toString("ascii",offset,offset+3),"ID3");
+        assert.ok(end>offset+3000 && end<=data.length);
+        offset=end;
+      }
+      assert.equal(offset,data.length);
+    }
   }
+});
+
+test("an optional bank is fetched on first use and served locally on offline reopen",async()=>{
+  const pack=moments.packs[0]!;
+  const worker=createWorkerHarness({fetch:async request=>{
+    assert.equal(new URL(request.url).pathname,pack.url);
+    return new Response(readFileSync("public"+pack.url));
+  }});
+  for(let i=0;i<2;i++) {
+    const result=await worker.dispatchFetch(new Request("https://wildz.quest"+pack.url));
+    const bytes=await result.response!.arrayBuffer();
+    assert.equal(createHash("sha256").update(new Uint8Array(bytes)).digest("hex"),pack.sha);
+  }
+  assert.equal(worker.fetchCalls.length,1);
 });
 
 test("first activation caches only local packs, ready offline without the large model",async()=>{
@@ -97,6 +120,37 @@ test("exact phrases select the proof family, rejecting corruption, altered words
   const path=(phrase:string,voice:string)=>manifest.packs.find(p=>p.voice===voice &&
     p.share===.05 && p.group===manifest.lines.indexOf(phrase)%manifest.groups)!.url;
   assert.deepEqual(paths,[path(text,"af_heart"),path(long,"af_heart"),path(text,"am_michael")]);
+  const memory="This is where we met. I remember you.";
+  const named="This is where we met. I remember you, Ari.";
+  assert.equal(await lookup.take("id",a,"gentle",named),undefined);
+  assert.equal(await lookup.take("id",a,"gentle",memory+" "),undefined);
+  assert.equal(fieldVoiceCache("id",a,"gentle",memory),undefined);
+  assert.equal(paths.length,3);
+  const saved=new Map<string,Response>();
+  Object.assign(fake,{caches:{
+    match:async(url:string)=>saved.get(url)?.clone(),
+    open:async()=>({put:async(url:string,response:Response)=>{saved.set(url,response);}})
+  }});
+  let generated=0;
+  lookup.prime("id",a,"gentle",memory,()=>generated++);
+  const recalled=await lookup.take("id",a,"gentle",memory);
+  assert.ok(recalled?.cached?.samples.length);
+  assert.equal(recalled.cache,undefined);
+  assert.equal(generated,0);
+  assert.equal(paths.length,4);
+  assert.ok(moments.packs.some(p=>p.url===paths.at(-1) && p.voice==="af_heart" &&
+    p.group===moments.lines.indexOf(memory)%moments.groups));
+  assert.equal(saved.size,1,"first uncontrolled launch keeps the checked public bytes");
+  invalid=true;
+  const win="Our first win! Did you see me?";
+  assert.equal((await lookup.take("id",b,"gentle",win))?.cached,undefined);
+  assert.equal(saved.size,1,"invalid audio must not be persisted");
+  assert.ok((await lookup.take("id",a,"gentle",memory))?.cached,"reopen without a network read");
+  assert.equal(paths.length,5);
+  invalid=false;
+  Object.assign(fake,{navigator:{serviceWorker:{controller:{}}}});
+  assert.ok((await lookup.take("id",b,"gentle",win))?.cached?.samples.length);
+  assert.equal(saved.size,1,"controlled requests leave persistence to the worker");
 });
 
 test("temperament changes duration without shifting the voice fundamental",()=>{

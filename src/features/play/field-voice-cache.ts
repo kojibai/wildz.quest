@@ -1,10 +1,11 @@
 import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import type { RenderedVoice } from "./local-neural-voice";
-import { fieldLines } from "./field-voice-lines";
+import { fieldLines, fieldMomentLines } from "./field-voice-lines";
 import { packedFieldAudio } from "./field-voice-pack";
 export { fieldLines } from "./field-voice-lines";
 
 const fixed = new Set<string>(Object.values(fieldLines).flat());
+const moments = new Set<string>(fieldMomentLines);
 const store = "wildz-field-audio-v1";
 const payload = "wildz-kokoro82m-q8-wasm-v1";
 const limit = 8, maxBytes = 384_000;
@@ -84,7 +85,9 @@ export type FieldVoiceAudio = {
 
 export function createFieldVoiceLookup() {
   function lookup(assetId:string, profile:Profile, temperament:string|undefined, text:string, complete:boolean) {
-    if (!fixed.has(text)) return;
+    // Keep the optional banks public. Never persist a per-asset replay key
+    // for a memory, a place, or a milestone.
+    if (!fixed.has(text) && !moments.has(text)) return;
     const cache = complete ? fieldVoiceCache(assetId,profile,temperament,text) : undefined;
     return Promise.resolve(cache?.read()).then(async prior=>{
       const cached = prior ?? await packedFieldAudio(profile,temperament,text);

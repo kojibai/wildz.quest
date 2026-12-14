@@ -1,10 +1,11 @@
 // Run manually with Node 24 and ffmpeg (libmp3lame). No player records or remote models.
 import { createHash } from "node:crypto";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, mkdtemp, unlink, rmdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { env, Tensor } from "@huggingface/transformers";
+import { env, Tensor, StyleTextToSpeech2Model, AutoTokenizer } from "@huggingface/transformers";
 import { KokoroTTS } from "kokoro-js";
-import { fieldLines } from "../src/features/play/field-voice-lines.ts";
+import { fieldLines, fieldMomentLines } from "../src/features/play/field-voice-lines.ts";
 
 const model = "onnx-community/Kokoro-82M-v1.0-ONNX";
 const root = "public/models/" + model;
@@ -16,16 +17,25 @@ for (const [file,sha] of Object.entries(source.files)) {
 }
 env.allowRemoteModels = false;
 env.localModelPath = process.cwd() + "/public/models/";
-const renderer = await KokoroTTS.from_pretrained(model,{dtype:"q8",device:"cpu"});
+const renderer = new KokoroTTS(
+  await StyleTextToSpeech2Model.from_pretrained(model,{dtype:"q8",device:"cpu",session_options:{intraOpNumThreads:2}}),
+  await AutoTokenizer.from_pretrained(model)
+);
 const voices = ["af_heart","am_michael"];
 const vectors = await Promise.all(voices.map(async name => new Float32Array(
   (await readFile(root + "/voices/" + name + ".bin")).slice().buffer)));
-const lines = Object.values(fieldLines).flat();
+// Keep the optional moments independent so updates can reuse installed files.
+const moments = process.argv.includes("--moments");
+const lines = moments ? fieldMomentLines : Object.values(fieldLines).flat();
 const packs = [];
-const groups = 4;
+const groups = moments ? 17 : 4;
 const reaction = await readFile("src/features/play/wilds-field-reaction.ts","utf8");
 if (lines.some(line=>!reaction.includes(JSON.stringify(line)))) throw Error("field line drift");
 await mkdir("public"+path,{recursive:true});
+const scratch = await mkdtemp(tmpdir()+"/wildz-field-");
+const raw = scratch+"/line.f32";
+const checkpoints = "tmp/field-render-"+digest(Buffer.concat([await readFile(import.meta.filename),Buffer.from(JSON.stringify([source,lines]))]));
+await mkdir(checkpoints,{recursive:true});
 
 for (const [base,voice] of voices.entries()) for (const share of [.05,.11,.17]) {
   // Same row and linear vector interpolation as the live worker. Unit speed
@@ -40,18 +50,29 @@ for (const [base,voice] of voices.entries()) for (const share of [.05,.11,.17]) 
       speed:new Tensor("float32",new Float32Array([1]),[1])});
     return waveform.data;
   };
-  const parts = [];
-  for (const line of lines) {
-    const samples = await renderer.generate(line,{voice});
-    if (!samples.every(Number.isFinite) || !samples.some(x=>Math.abs(x)>.01) || samples.length>120000) throw Error(line);
-    const encoded = execFileSync("ffmpeg",["-loglevel","error","-f","f32le","-ar","24000","-ac","1","-i","pipe:0",
-      "-map_metadata","-1","-c:a","libmp3lame","-b:a","80k","-f","mp3","pipe:1"],{input:samples});
-    parts.push(encoded);
-  }
-  // Interleave topics so a cold request only needs about 225 KB and the
-  // filename carries no text or private state.
+  // Keep groups interleaved. Reuse only byte-verified, complete checkpoints.
   for (let group=0;group<groups;group++) {
-    const clips=parts.filter((_,i)=>i%groups===group);
+    const checkpoint = checkpoints+"/"+voice+"-"+share+"-"+group+".json";
+    const prior = await readFile(checkpoint,"utf8").catch(()=>null);
+    if (prior) {
+      const record=JSON.parse(prior);
+      const url=path+"/"+record.sha.slice(0,20)+".bin";
+      const data=await readFile("public"+url).catch(()=>null);
+      if (data && record.url===url && digest(data)===record.sha) {
+        packs.push(record);
+        continue;
+      }
+    }
+    const clips=[];
+    for (const line of lines.filter((_,i)=>i%groups===group)) {
+      const samples = await renderer.generate(line,{voice});
+      if (!samples.every(Number.isFinite) || !samples.some(x=>Math.abs(x)>.01) || samples.length>120000) throw Error(line);
+      await writeFile(raw,samples);
+      try {
+        clips.push(execFileSync("ffmpeg",["-nostdin","-loglevel","error","-f","f32le","-ar","24000","-ac","1","-i",raw,
+          "-map_metadata","-1","-c:a","libmp3lame","-b:a","80k","-f","mp3","pipe:1"],{timeout:15000}));
+      } finally { await unlink(raw); }
+    }
     let size=0;
     const ends=clips.map(clip=>size+=clip.length);
     const bytes=Buffer.concat(clips);
@@ -59,12 +80,18 @@ for (const [base,voice] of voices.entries()) for (const share of [.05,.11,.17]) 
     const url=path + "/" + sha.slice(0,20) + ".bin";
     await writeFile("public"+url, bytes);
     packs.push({voice,share,group,sha,url,ends});
+    await writeFile(checkpoint,JSON.stringify(packs.at(-1)));
     console.log(voice,share,group,size);
   }
 }
+await renderer.model.dispose();
+await rmdir(scratch);
 const manifest={payload:source.payloadId,groups,lines,packs};
-await writeFile("src/features/play/field-voice-packs.json",JSON.stringify(manifest,null,2)+"\n");
-const sw = await readFile("public/sw.js","utf8");
-if (!sw.includes("const FIELD_VOICE_URLS = [")) throw Error("missing voice install list");
-await writeFile("public/sw.js",sw.replace(/const FIELD_VOICE_URLS = \[[^\]]*\];/,
-  "const FIELD_VOICE_URLS = "+JSON.stringify(packs.map(pack=>pack.url), null, 2)+";"));
+const filename = moments ? "field-moment-packs" : "field-voice-packs";
+await writeFile("src/features/play/"+filename+".json",JSON.stringify(manifest,null,2)+"\n");
+if (!moments) {
+  const sw = await readFile("public/sw.js","utf8");
+  if (!sw.includes("const FIELD_VOICE_URLS = [")) throw Error("missing voice install list");
+  await writeFile("public/sw.js",sw.replace(/const FIELD_VOICE_URLS = \[[^\]]*\];/,
+    "const FIELD_VOICE_URLS = "+JSON.stringify(packs.map(pack=>pack.url), null, 2)+";"));
+}
