@@ -1,5 +1,7 @@
 "use client";
 
+import talkStyles from "./WildsTrailTalk.module.css";
+import { createThought, localMind, warmCompanionMind } from "./creature-mind-runtime";
 import { WildsTrailTalk } from "./WildsTrailTalk";
 import type { TrailSensor } from "./wilds-kai-wind";
 import type { TrailConversation } from "./creature-conversation";
@@ -107,7 +109,7 @@ export function CreatureConsciousnessPanel({
   cardAdmission?: WildzVaultCardMembershipProof | null;
   disabled?: boolean;
   onObserved: (turn: CreatureObserverMemoryTurn) => void;
-  field?: {sensor?:TrailSensor; volume:number; quote?:string; close:()=>void;
+  field?: {finishMini:()=>void; portrait:React.ReactNode; mini:boolean; resize:(mini:boolean)=>void; transmission?:string; sensor?:TrailSensor; volume:number; quote?:string; close:()=>void;
     phrases:ReturnType<typeof createVoicePhraseCache>; voiceContext:()=>AudioContext|null};
   onSpeakingChange?: (speaking: boolean) => void;
 }) {
@@ -116,6 +118,7 @@ export function CreatureConsciousnessPanel({
   const lastAddress = useRef(-Infinity);
   useEffect(() => { setAddress(null); lastAddress.current = -Infinity; }, [asset.id, firstName, ownerReceizId]);
   const [draft, setDraft] = useState("");
+  const [liveDraft,setLiveDraft]=useState<string|null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [quickVoice, setQuickVoice] = useState(false);
@@ -132,6 +135,8 @@ export function CreatureConsciousnessPanel({
     return [...sealed, ephemeralTurn];
   }, [asset, ephemeralTurn]);
   const brain = useMemo(() => projectCreatureBrain(asset), [asset]);
+  const thought = useMemo(createThought,[asset,ownerReceizId]);
+  useEffect(()=>warmCompanionMind(),[]);
   const mounted = useRef(true);
   const phrases = useRef<ReturnType<typeof createVoicePhraseCache> | null>(null);
   const observerRequest = useRef<AbortController | null>(null);
@@ -179,11 +184,43 @@ export function CreatureConsciousnessPanel({
     finishSpeaking();
   }, [finishSpeaking]);
   const prepareSpokenReply = () => {
-    if (voiceEnabled && !quickVoice && !disabled) prepareLocalNeuralVoice();
+    if (!quickVoice && !disabled && (voiceEnabled || field?.volume)) {
+      prepareLocalNeuralVoice();
+      if (!field?.voiceContext()) void unlockCreatureVoice().catch(()=>false);
+    }
   };
 
-  const completeFromLocalProofTwin = async (message: string, run: number, scene: TrailConversation, voiceStream: ReturnType<typeof beginCreatureVoiceStream> | null) => {
-    const reply = proofGroundedCreatureReply(brain, message, kaiMoment.uPulse, scene);
+  const readScene = ():TrailConversation => ({
+    ...(field?.quote && !answered ? {fieldLine:field.quote} : {}),
+    conditions:field?.sensor?.current?.(asset.id,ownerReceizId)
+  });
+  // Dictation only enters draft after the explorer has finished speaking.
+  // Never send a draft to the network or make a speculative observed turn.
+  const sensor = field?.sensor;
+  const quote = answered ? undefined : field?.quote;
+  const {uPulse,authority} = kaiMoment;
+  const {x,z} = playerPosition;
+  const pulseRef=useRef(uPulse);
+  useEffect(()=>{pulseRef.current=uPulse;},[uPulse]);
+  const period=[kaiMoment.year,kaiMoment.month,kaiMoment.day,kaiMoment.ark,kaiMoment.beat].join("/");
+  const thoughtKey=useCallback((words:string,scene:TrailConversation,place?:string)=>
+    JSON.stringify([words,period,x,z,scene.fieldLine,scene.conditions,place]),[period,x,z]);
+  useEffect(()=>{
+    const message = (liveDraft ?? draft).replace(/\s+/g," ").trim();
+    const mind = localMind();
+    if (!mind || loading || disabled || !message || personalAddress(firstName ?? "",message,false)?.direct) return;
+    const timer = window.setTimeout(()=>{
+      if (document.hidden) return;
+      const scene = {fieldLine:quote,conditions:sensor?.current?.(asset.id,ownerReceizId)};
+      const location=sensor?.location?.(asset.id,ownerReceizId);
+      thought.prepare(mind,thoughtKey(message,scene,location),
+        {asset,owner:ownerReceizId,message,scene,location,kai:{uPulse:pulseRef.current,authority,playerPosition:{x,z}}},4500);
+    },220);
+    return ()=>{ window.clearTimeout(timer); thought.clear(); };
+  },[asset,ownerReceizId,draft,liveDraft,thought,quote,sensor,disabled,loading,thoughtKey,authority,x,z,firstName]);
+
+  const completeFromLocalProofTwin = async (message: string, run: number, scene: TrailConversation, voiceStream: ReturnType<typeof beginCreatureVoiceStream> | null, prepared?:string) => {
+    const reply = prepared ?? proofGroundedCreatureReply(brain, message, kaiMoment.uPulse, scene);
     if (!mounted.current || run !== voiceRun.current) return;
     voiceStream?.pushText(reply);
     const latestProofTime = Math.max(Date.parse(asset.proof.sealedAt), Date.parse(asset.manifest.capturedAt));
@@ -199,12 +236,12 @@ export function CreatureConsciousnessPanel({
     voiceStream?.finish();
     setEphemeralTurn(turn);
     onObserved(turn);
-    setDraft("");
+    if (message === draft && liveDraft === null) setDraft("");
     setStreamingExchange(null);
     if (!voiceStream) finishSpeaking();
   };
 
-  const submit = async (message = draft) => {
+  const submit = async (message = draft, handsFree=false) => {
     const normalized = message.replace(/\s+/g, " ").trim();
     if (!normalized || loading || disabled) return;
     setJournalRecollection(recallWildsJourney(journeyMemories, asset.id, normalized, playerPosition));
@@ -244,19 +281,22 @@ export function CreatureConsciousnessPanel({
       voiceStream?.pushText(local.words);
       if (local.direct) {
         voiceStream?.finish();
-        setDraft("");
+        if (message === draft && liveDraft === null) setDraft("");
         setStreamingExchange(null);
         setLoading(false);
         if (!voiceStream) finishSpeaking();
+        if (handsFree) await voiceStream?.completed;
         return;
       }
     }
-    const scene = {
-      ...(field?.quote && !answered ? {fieldLine:field.quote} : {}),
-      conditions:field?.sensor?.current?.(asset.id, ownerReceizId)
-    };
+    const scene = readScene();
+    const prepared = thought.take(thoughtKey(normalized,scene,sensor?.location?.(asset.id,ownerReceizId)));
     let committed = false;
     try {
+      if (prepared && "speech" in prepared) {
+        await completeFromLocalProofTwin(normalized,run,scene,voiceStream,prepared.speech);
+        return;
+      }
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         await completeFromLocalProofTwin(normalized, run, scene, voiceStream);
         return;
@@ -305,7 +345,7 @@ export function CreatureConsciousnessPanel({
             voiceStream?.finish();
             setEphemeralTurn(event.turn);
             onObserved(event.turn);
-            setDraft("");
+            if (message === draft && liveDraft === null) setDraft("");
             setStreamingExchange(null);
             // V124 memory/audio enrichment may continue on the same stream,
             // but the proof reply is complete and the player can speak again.
@@ -320,7 +360,7 @@ export function CreatureConsciousnessPanel({
         voiceStream?.finish();
         setEphemeralTurn(result.turn);
         onObserved(result.turn);
-        setDraft("");
+        if (message === draft && liveDraft === null) setDraft("");
         setStreamingExchange(null);
       }
       if (voiceStream) void voiceStream.completed.then((played) => {
@@ -354,19 +394,48 @@ export function CreatureConsciousnessPanel({
         setError(observerError(code));
       }
     } finally {
+      if (handsFree) await voiceStream?.completed;
       if (mounted.current && run === voiceRun.current) setLoading(false);
     }
   };
+
+  const transmission=field?.transmission;
+  const sendNow=useRef(submit);
+  const closeRadio=useRef(field?.close);
+  useEffect(()=>{sendNow.current=submit;closeRadio.current=field?.close;});
+  useEffect(()=>{
+    if (!transmission) return;
+    let cancelled=false;
+    let timer=window.setTimeout(()=>{
+      void sendNow.current(transmission,true).finally(()=>{
+        if (!cancelled) timer=window.setTimeout(()=>closeRadio.current?.(),3000);
+      });
+    },0);
+    return ()=>{cancelled=true;window.clearTimeout(timer);};
+  },[transmission]);
 
   if (field) {
     const last = transcript.at(-1);
     const exchange = streamingExchange ? {user:streamingExchange.user,reply:(address?.words ?? "")+streamingExchange.reply}
       : address?.direct ? {user:address.user,reply:address.words}
       : last ? {user:last.userText,reply:(address?.user===last.userText ? address.words : "")+last.creatureText} : undefined;
-    return <WildsTrailTalk asset={asset} draft={draft} edit={setDraft} send={()=>{
+    if (transmission) return <output className={talkStyles.transmission}>{error ||
+      (exchange?.user===transmission && exchange.reply) || transmission}</output>;
+    return <WildsTrailTalk mini={field.mini} resize={field.resize} portrait={field.portrait} callPreview={setLiveDraft} callTurn={async words=>{
+      const done=submit(words,true);
+      setAnswered(true);
+      await done;
+    }} hangUp={()=>{
+      observerRequest.current?.abort();
+      voiceRun.current++;
+      interrupt();
+      setLoading(false);
+      setStreamingExchange(null);
+      setLiveDraft(null);
+    }} asset={asset} draft={draft} edit={setDraft} send={()=>{
       void submit();
       setAnswered(true);
-    }} close={field.close} busy={loading || disabled} error={error} journal={journalRecollection}
+    }} close={field.mini ? field.finishMini : field.close} busy={loading || disabled} error={error} journal={journalRecollection}
       voice={voiceEnabled} interrupt={interrupt} prepare={prepareSpokenReply}
       toggleVoice={field.volume>0 ? ()=>{ if (voiceEnabled) interrupt(); setVoiceEnabled(!voiceOn); } : undefined}
       exchange={exchange} quote={answered ? undefined : field.quote}/>;

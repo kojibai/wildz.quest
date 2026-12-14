@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
+import { TrailTalkShortcut } from "./TrailTalkShortcut";
 import shortcuts from "./WildsTrailShortcuts.module.css";
 import { useBuildGesture } from "./creation/use-build-gesture";
 import { WildsNourishmentPill, type WildsNourishmentPillProps } from './WildsNourishmentPill';
@@ -95,7 +96,7 @@ export function WildzWorldControls({
   onBeginConstruction?:()=>void;
   onOpenCreation?:()=>void;
   onOpenMarket?: (origin: HTMLButtonElement) => void;
-  onTalk?: (origin: HTMLButtonElement) => void;
+  onTalk?: (origin: HTMLButtonElement, message?:string) => void;
   onOpenCrew?: () => void;
   buildingActive?:boolean;
   nearbyCards: readonly PortableCardAsset[];
@@ -433,14 +434,8 @@ export function WildzWorldControls({
           exclusiveOwner={exclusiveOwner}
           onRequestHandled={requestHandled}
         />
-        {onTalk && activeEntry && !buildingActive && <button type="button" className={`${shortcuts.shortcut} ${shortcuts.talk}`}
-          style={showShortcuts ? undefined : {display:"none"}} aria-label={`Talk to ${activeEntry.name}`} aria-haspopup="dialog"
-          onClick={event => { if (showShortcuts) onTalk(event.currentTarget); }}>
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M7.5 19.2 3.8 21l.85-4.7C-1.4 8 6.3.6 14.7 3.1c10.5 3.1 8.6 16.7-2.7 16.7-1.6 0-3.1-.2-4.5-.6Z"/>
-            <path d="M7.5 10v2m3-4.6v7.2m3-6v4.8m3-3.4v2"/>
-          </svg>
-        </button>}
+        {onTalk && activeEntry && !buildingActive && showShortcuts && <TrailTalkShortcut
+          key={activeEntry.asset.id} name={activeEntry.name} open={onTalk}/>}
       </div>
 
       <div aria-hidden={companionHomeBlocked} className="wildz-companion-home" inert={companionHomeBlocked ? true : undefined}>

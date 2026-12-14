@@ -1,0 +1,88 @@
+import {startTrailDictation, type Recognizer} from "./trail-dictation";
+
+export const holdMs = 280;
+export function slideToTalk(dx:number,dy:number) {
+  return dy <= -32 && -dy > Math.abs(dx);
+}
+
+// Recognition can end before release on iOS. Keep the one transcript local
+// until release. Cancellation (including sliding up) never submits it.
+export function holdTransmission(recognizer:Recognizer, lang:string,
+  preview:(text:string)=>void, send:(text:string)=>void, failed:(message:string)=>void) {
+  let released = false, cancelled = false;
+  let result: {text:string; issue?:string} | undefined;
+  const deliver = ()=>{
+    if (!released || cancelled || !result) return;
+    cancelled = true;
+    if (result.text && result.text.length<=600 && !result.issue) send(result.text);
+    else failed(result.issue || "Try a shorter message.");
+  };
+  const mic = startTrailDictation(recognizer,lang,preview,(text,issue)=>{
+    result={text,issue};
+    deliver();
+  });
+  return {
+    release(){
+      if (released || cancelled) return;
+      released=true;
+      if (result) deliver();
+      else mic.stop();
+    },
+    cancel(){ cancelled=true; mic.cancel(); }
+  };
+}
+
+export type CallPhase = "listening" | "reply" | "muted" | "blocked";
+export function startTrailCall(recognizer:Recognizer, lang:string, hooks:{
+  phase:(phase:CallPhase,issue?:string)=>void;
+  preview:(words:string)=>void;
+  send:(words:string)=>Promise<void>;
+}) {
+  let mic:ReturnType<typeof startTrailDictation> | undefined;
+  let timer:ReturnType<typeof setTimeout> | undefined;
+  let ended=false, muted=false, replying=false;
+  function listen(){
+    if (ended || muted || replying || mic) return;
+    hooks.phase("listening");
+    hooks.preview("");
+    try {
+      mic=startTrailDictation(recognizer,lang,hooks.preview,async(text,issue)=>{
+        mic=undefined;
+        if (ended || muted) return;
+        if (issue || text.length>600) {
+          muted=true;
+          hooks.phase("blocked",issue || "Try a shorter message.");
+          return;
+        }
+        if (!text) { timer=setTimeout(listen,450); return; }
+        replying=true;
+        hooks.phase("reply");
+        try { await hooks.send(text); }
+        catch { muted=true; if (!ended) hooks.phase("blocked","Tap the mic to try again."); }
+        finally {
+          replying=false;
+          if (!ended && !muted) timer=setTimeout(listen,180);
+        }
+      },true);
+    } catch {
+      muted=true;
+      hooks.phase("blocked","Tap the mic to reconnect.");
+    }
+  }
+  function stop() {
+    clearTimeout(timer);
+    mic?.cancel();
+    mic=undefined;
+  }
+  listen();
+  return {
+    toggle(){
+      if (ended) return;
+      muted=!muted;
+      if (muted) {stop(); hooks.preview("");hooks.phase("muted");}
+      else if (replying) hooks.phase("reply");
+      else listen();
+    },
+    end(){ended=true;stop();}
+  };
+}

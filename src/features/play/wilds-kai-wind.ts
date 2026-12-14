@@ -82,7 +82,10 @@ export function wildsEcologyLoad(weather: WildsKaiWeatherSample) {
 
 const conditions = ["dry", "frost", "heat", "rain", "snow", "storm", "snowstorm", "shelter", "underwater"] as const;
 export type TrailConditions = typeof conditions[number];
-export type TrailSensor = { current: null | ((assetId: string, owner: string) => TrailConditions | undefined) };
+export type TrailSensor = {
+  current: null | ((assetId:string, owner:string)=>TrailConditions|undefined);
+  location?: (assetId:string,owner:string)=>string|undefined;
+};
 export function isTrailCondition(value: unknown): value is TrailConditions {
   return conditions.some(condition => value === condition);
 }

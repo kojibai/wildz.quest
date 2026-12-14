@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { createThought, localMind } from "./creature-mind-runtime";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -42,6 +43,7 @@ export type FieldInput = {
   session?: ReturnType<typeof createFieldSession>;
   dive?: DiveSample;
   talking?:boolean;
+  onCall?:import("./call-pose").CallPose;
   onCaption?:(assetId:string,text:string,until:number)=>void;
   feet?: RefObject<WildsVerticalTraversalState>;
   remember?: (note: WildsJourneyInput) => void;
@@ -120,6 +122,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
   // Talk may open before the first caption. Sample on submit, with no
   // subscription to frame changes and no cached weather after a leader swap.
   const sensor = field?.sensor;
+  const feet = field?.feet;
   const owner = field?.owner;
   const outside = state.siteSpace.spaceId === "wildz.space.outer.v1";
   useLayoutEffect(() => {
@@ -127,8 +130,15 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     const read: NonNullable<TrailSensor["current"]> = (id, explorer) =>
       id !== asset.id || explorer !== owner ? undefined : travel === "swim" ? "underwater" : sense(true).conditions;
     sensor.current = read;
-    return () => { if (sensor.current === read) sensor.current = null; };
-  }, [sensor, asset, owner, outside, admitted, travel, sense]);
+    sensor.location=(id,explorer)=>{
+      if (id!==asset.id || explorer!==owner) return;
+      if (travel==="swim") return "underwater";
+      if (travel==="air") return "in flight";
+      if (feet && wildsSummitAt(runtime,state.siteSpace.spaceId,state.player,feet.current)) return "mountain summit";
+      return "on land";
+    };
+    return () => { if (sensor.current === read) {sensor.current = null; delete sensor.location;} };
+  }, [sensor, asset, owner, outside, admitted, travel, sense, feet, runtime, state.siteSpace.spaceId,state.player]);
   const visit = useMemo(createFieldVisit, [memory]);
   const next = useRef(0);
   const lineTravel = useRef(travel);
@@ -140,6 +150,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     isDiscoveryPhase(state.encounter.phase));
   const volume = field?.volume ?? 0;
   const nextPreview = useRef(0);
+  const thought = useMemo(createThought,[asset,owner,field?.firstName]);
   const opening = useMemo(()=>createFieldVoiceLookup({
     name:field?.firstName ?? "",
     render:(name,profile,mood,signal,onRendering)=>phrases(name,profile,mood,signal,
@@ -149,6 +160,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
 
   useEffect(() => {
     const clear = () => {
+      thought.clear();
       opening.clear();
       voice.current?.abort();
       motion.mouth = motion.end = 0;
@@ -160,12 +172,13 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     document.addEventListener("visibilitychange",hide);
     return () => {
       document.removeEventListener("visibilitychange",hide);
+      thought.clear();
       opening.clear();
       voice.current?.abort();
       motion.mouth = motion.end = 0;
       motion.target = undefined;
     };
-  }, [active,motion,opening]);
+  }, [active,motion,opening,thought]);
   useEffect(() => { voice.current?.abort(); }, [volume]);
   useEffect(()=>{
     if (!field?.talking || !asset?.id) return;
@@ -199,7 +212,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
           position:state.player,label:kind==="summit" ? "Reached the summit together" : "Fell asleep above the trails" });
       });
     }
-    if (sleeping && !line) return;
+    if (sleeping && !line) { thought.clear(); return; }
     // A tap can unlock audio between observations. Start the visible line
     // on that frame without increasing the frequency of scene decisions.
     if (now < next.current && (!line || (lineTravel.current === travel && now < motion.end))) {
@@ -235,7 +248,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       }
       return;
     }
-    if (!close || creatureVoiceBusy()) { opening.clear(); return; }
+    if (!close || creatureVoiceBusy()) { thought.clear(); opening.clear(); return; }
     if (now < memory.next - 15000) {
       next.current = memory.next - 15000;
       return;
@@ -262,6 +275,11 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       story, trails, visited:known, capabilities:field.capabilities
     };
     const reaction = noticeField(memory,observation,now);
+    const mind = localMind();
+    const mindKey = (r:FieldReaction) => JSON.stringify([r.key,r.tone,r.named,day,travel,conditions,
+      animal?.id,visit.current?.id,!!closeFire,condition.injuries.length,character?.tired]);
+    const addressed = (r:FieldReaction,words:string)=>r.named
+      ? words.replace(/([.!?])$/,end=>", "+field.firstName+end) : words;
     if (!reaction) {
       // Look ahead during the normal pause, at most once a second until a
       // candidate exists. Never advance the actual observation or cooldown.
@@ -269,19 +287,37 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       // the copied observation just inside the 1200 ms quiet period.
       const eligible = Math.ceil(Math.max(memory.next,memory.metAt+1200));
       if (now < eligible && eligible-now <= 8000 && now >= nextPreview.current &&
-          !opening.primed() && volume > 0) {
-        // The first observation can precede the gesture that unlocks sound.
-        // Only reuse an already-started worker for an exact named opening.
-        // The live line still owns the gesture, speaker and playback checks.
-        const unlocked = field.voiceContext()?.state === "running";
-        if (!unlocked && (!field.firstName || memory.greeted || now >= memory.metAt + 1200 || !localNeuralVoiceStarted())) return;
+          (mind || (!opening.primed() && volume > 0))) {
+        const unlocked = volume > 0 && field.voiceContext()?.state === "running";
+        if (!mind && !unlocked && (!field.firstName || memory.greeted || now >= memory.metAt + 1200 || !localNeuralVoiceStarted())) return;
         nextPreview.current = now + 1000;
         const preview = noticeField({...memory,spoken:new Map(memory.spoken)},observation,eligible);
-        if (!preview || (!unlocked && !opening.addressedBase(preview.text))) return;
-        prepareFieldOpening(opening,asset.id,speaker,temperament,preview.text,phrases,
-          () => field.voiceContext()?.state === "running", eligible - now);
+        if (!preview) return;
+        const warm = (text:string) => {
+          if (volume <= 0 || (!unlocked && !opening.addressedBase(text))) return;
+          prepareFieldOpening(opening,asset.id,speaker,temperament,text,phrases,
+            () => field.voiceContext()?.state === "running", eligible - performance.now());
+        };
+        // Protect urgent signals, wayfinding and offers. A speculative
+        // thought never advances the encounter or changes the speaking slot.
+        if (mind && !preview.route && !preview.offerLight && preview.tone !== "alert" && eligible-now>500) {
+          const focus = preview.key.split(":")[0]!;
+          thought.prepare(mind,mindKey(preview),{
+            asset,owner:field.owner,kai:{uPulse,authority:"local",playerPosition:{x,z}},
+            scene:{conditions:travel==="swim"?"underwater":conditions},
+            attention:{travel,focus,summit:!!visit.current,animal:animal?.species,fire:!!closeFire,last:memory.last},
+            message:[focus,travel,conditions,animal?.species].filter(Boolean).join(" ")
+          },eligible-now,decision=>{ if ("speech" in decision) warm(addressed(preview,decision.speech)); });
+        }
+        if (!opening.primed()) warm(preview.text);
       }
       return;
+    }
+    const decision = thought.take(mindKey(reaction));
+    if (decision && !reaction.route && !reaction.offerLight && reaction.tone !== "alert") {
+      if ("quiet" in decision) { opening.clear(); return; }
+      memory.last = decision.speech;
+      reaction.text = addressed(reaction,decision.speech);
     }
     voice.current = null;
     lineTravel.current = travel;

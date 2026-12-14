@@ -8,7 +8,9 @@ import {isLivingCardHistoryDescendant} from "./living-card-proof";
 import {justEarnedEvolution} from "./wilds-evolution-odds";
 import { trailCard, trailPartyPositions } from "./trail-card-index";
 import {WildsCampControls} from "./WildsCampControls";
-import type { Look } from "../wardrobe/styles";
+import { dress, type Look } from "../wardrobe/styles";
+import { WildsExplorerPortrait } from "./WildsExplorerPortrait";
+import { projectWildsExplorerAppearance } from "./wilds-explorer-appearance";
 import { flushSync } from "react-dom";
 import { wildsFoodConsumptionRoute } from './wilds-native-inventory-display';
 import {useWildsWalletResourceRowsHydration} from "./wallet/useWildsWalletResourceRowsHydration";
@@ -235,6 +237,8 @@ import {
 } from "@/features/play/trainer-encounter";
 import { creatureCareNotificationSchedule, WILDZ_CARE_PERIODIC_TAG } from "@/features/pwa/creature-care-schedule";
 import { WILDZ_CARE_NOTIFICATIONS_READY, WILDZ_CARE_SCHEDULE_MESSAGE } from "@/features/pwa/pwa-events";
+import {farewellMs} from "./call-pose";
+import { warmCompanionMind } from "./creature-mind-runtime";
 import { prepareLocalNeuralVoice } from "./local-neural-voice";
 import { createVoicePhraseCache } from "./creature-voice-playback";
 import type { TrailSensor } from "./wilds-kai-wind";
@@ -1065,10 +1069,17 @@ export function PlayCampaign({
   });
   const trailSensor = useRef<TrailSensor["current"]>(null);
   const fieldCaption = useRef<{owner:string;assetId:string;text:string;until:number}|null>(null);
-  const [talk,setTalk] = useState<{owner:string;assetId:string;quote?:string}|null>(null);
+  const [farewell,setFarewell]=useState<{endedAt:number;owner:string;assetId:string}|null>(null);
+  useEffect(()=>{
+    if (!farewell) return;
+    const timer=window.setTimeout(()=>setFarewell(null),farewellMs);
+    return ()=>clearTimeout(timer);
+  },[farewell]);
+  const radioSequence = useRef(0);
+  const [talk,setTalk] = useState<{mini?:boolean;sequence?:number;owner:string;assetId:string;quote?:string;transmission?:string}|null>(null);
   const conversation = talk && enabled && talk.owner===ownerReceizId && activeAsset?.id===talk.assetId ? talk : null;
   const modalOwner = projectPlayShellOwner({
-    talk: Boolean(conversation),
+    talk: Boolean(conversation && !conversation.transmission && !conversation.mini),
     dream: dreamTrial !== null,
     combat: combatSurface !== null || roamingDialogOpen,
     trainer: Boolean(activeTrainer && activeAsset && trainerEncounter && ["challenge", "transition", "result"].includes(trainerEncounter.phase)),
@@ -1087,9 +1098,9 @@ export function PlayCampaign({
     command: false
   });
   useEffect(() => {
-    if (modalOwner !== "talk") setTalk(null);
+    if (modalOwner !== "talk" && !(modalOwner==="none" && (conversation?.transmission || conversation?.mini))) setTalk(null);
     cancelWalletForExclusiveOwner(modalOwner);
-  }, [cancelWalletForExclusiveOwner, modalOwner]);
+  }, [cancelWalletForExclusiveOwner, modalOwner, conversation?.transmission, conversation?.mini]);
   const {
     state: worldOverlayState,
     dispatch: dispatchWorldOverlay,
@@ -3303,12 +3314,20 @@ export function PlayCampaign({
   // an active leader. The worker gets no name, words or playback rights.
   const fieldAvailable = enabled && worldInteractionEnabled && !sleepingInBed &&
     exclusiveOwner === "none" && !worldOverlayState.panelKey && !mapOpen;
+  useEffect(()=>{
+    if (conversation?.transmission && !fieldAvailable) setTalk(null);
+  },[conversation?.transmission,fieldAvailable]);
   const fieldVolume = fieldVoice && !presentation.audioSettings.muted
     ? presentation.audioSettings.master * presentation.audioSettings.effects : 0;
   // Keep dry audio across a HUD conversation, including a close and reopen.
   // Nothing crosses an account, leader, private name, or mute transition.
   const audibleOnTrail = fieldVolume > 0;
   const trailSpeech = useMemo(createVoicePhraseCache, [ownerReceizId, activeAsset?.id, firstName, audibleOnTrail]);
+  const companionPresent = !!activeAsset && !!activeCondition && !activeCondition.retiredAt &&
+    activeCondition.life !== "dead" && !marketOnly && worldDrawn;
+  useEffect(() => {
+    if (companionPresent) return warmCompanionMind();
+  }, [companionPresent]);
   const warmGreeting = !!firstName && !!activeAsset && !!activeCondition &&
     !activeCondition.retiredAt && activeCondition.life !== "dead" && !marketOnly &&
     (worldVisible || !worldDrawn) && discoveryActive && state.siteSpace.spaceId === "wildz.space.outer.v1" &&
@@ -4880,8 +4899,9 @@ export function PlayCampaign({
           >
             <WildsWorldCanvas
               field={{
-                enabled: fieldAvailable && worldVisible && worldDrawn,
-                sensor: trailSensor, talking: modalOwner==="talk",
+                enabled: fieldAvailable && worldVisible && worldDrawn && !conversation?.transmission && !conversation?.mini && !farewell,
+                sensor: trailSensor, talking: !!conversation, onCall: conversation?.mini ? true :
+                  farewell?.assetId===activeAsset?.id && farewell?.owner===ownerReceizId ? farewell ?? undefined : undefined,
                 phrases: trailSpeech,
                 onCaption:(assetId,text,until)=>{fieldCaption.current={owner:ownerReceizId,assetId,text,until};},
                 feet: verticalTraversalRef, remember: journeyReady ? rememberJourney : undefined,
@@ -5261,13 +5281,13 @@ export function PlayCampaign({
               onGatherHay={() => gatherNearestStewardResource("gather")}
             /> : null}
             <WildzWorldControls
-              onTalk={activeAsset && activeCondition && !activeCondition.retiredAt && activeCondition.life!=="dead"
-                && discoveryActive && state.playerBreaths?.mode!=="sleep" && !sleepingInBed ? origin=>{
+              onTalk={!conversation?.mini && activeAsset && activeCondition && !activeCondition.retiredAt && activeCondition.life!=="dead"
+                && discoveryActive && state.playerBreaths?.mode!=="sleep" && !sleepingInBed ? (origin,transmission)=>{
                 if (!canUseWorldStage()) return;
                 const last=fieldCaption.current;
                 const quote=last?.owner===ownerReceizId && last.assetId===activeAsset.id && performance.now()<last.until ? last.text : undefined;
-                claimPlayModalOwner("talk",origin);
-                setTalk({owner:ownerReceizId,assetId:activeAsset.id,quote});
+                if (!transmission) claimPlayModalOwner("talk",origin);
+                setTalk({owner:ownerReceizId,assetId:activeAsset.id,quote,transmission,sequence:++radioSequence.current});
               } : undefined}
               onOpenMarket={origin => {
                 if (!canUseWorldStage()) return;
@@ -5366,10 +5386,21 @@ export function PlayCampaign({
 
         </div>
       </div>
-      {modalOwner==="talk" && conversation && activeAsset && <CreatureConsciousnessPanel
-        key={JSON.stringify([ownerReceizId,activeAsset.id])} asset={activeAsset} ownerReceizId={ownerReceizId}
+      {(modalOwner==="talk" || (modalOwner==="none" && (conversation?.mini || (conversation?.transmission && fieldAvailable)))) && conversation && activeAsset && <CreatureConsciousnessPanel
+        key={JSON.stringify([ownerReceizId,activeAsset.id,conversation.sequence])} asset={activeAsset} ownerReceizId={ownerReceizId}
         firstName={firstName} kaiMoment={kaiMoment} playerPosition={state.player} journeyMemories={journeyMemories}
-        cardAdmission={cardAdmission} field={{sensor:trailSensor,volume:fieldVolume,quote:conversation.quote,close:()=>setTalk(null),
+        cardAdmission={cardAdmission} field={{mini:!!conversation.mini,finishMini:()=>{
+          if (!document.hidden) {
+            setFarewell({endedAt:performance.now(),owner:ownerReceizId,assetId:activeAsset.id});
+            gameplaySurfaceRef.current?.focus({preventScroll:true});
+          }
+          setTalk(null);
+        },resize:mini=>{
+          setFarewell(null);
+          if (!mini) claimPlayModalOwner("talk");
+          setTalk(current=>current && {...current,mini});
+        },portrait:<WildsExplorerPortrait identityKey={ownerReceizId} digest={character.digest} appearance={dress(projectWildsExplorerAppearance(character),look)}/>,
+          sensor:trailSensor,transmission:conversation.transmission,volume:fieldVolume,quote:conversation.quote,close:()=>setTalk(null),
           phrases:trailSpeech, voiceContext:presentation.voiceContext}}
         onObserved={turn=>{fieldCaption.current=null;dispatch({type:"record-creature-observation",turn});}} />}
       {mapVisited ? <WildsWorldMap

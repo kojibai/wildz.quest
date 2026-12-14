@@ -83,7 +83,7 @@ export default function PlayerGameplayBrowserFixture() {
       : undefined;
     const prey = route === 'hunt' ? projectWildsWildAnimals({ player: { x: 4995, z: 4999 }, radius: 25, kaiUPulse: observeWildsKaiUPulse() })[0] : undefined;
     const regionalStart = regionalLedge ? { x: regionalLedge.x + Math.sin(regionalLedge.heading) * .56, z: regionalLedge.z + Math.cos(regionalLedge.heading) * .56 } : undefined;
-    const start = (summit && {x:summit.x,z:summit.z}) ?? waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
+    const start = (route === 'rock-swap' ? {x:5830,z:-34212} : undefined) ?? (summit && {x:summit.x,z:summit.z}) ?? waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
       : route === 'echoes' ? { x: MORTAL_ARENA_POSITION.x, z: MORTAL_ARENA_POSITION.z + 3 }
       : route === 'hollow' ? { x: WAYFINDER_HOLLOW.position.x, z: WAYFINDER_HOLLOW.position.z + 8 }
       : route === 'vault-rock' ? { x: 182.230797, z: 209.294679 }
@@ -139,7 +139,7 @@ export default function PlayerGameplayBrowserFixture() {
     const runtime = prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(Math.floor(player.x / 128), Math.floor(player.z / 128)));
     const y = fixture.shelter === "inside" ? fixture.context.pose.position.y + .13 : projectWildsAquaticPresentationAtPosition({ ...player, airborne: false, canSwim: false,
       groundElevation: wildsSiteRuntimeGroundY(runtime, base.siteSpace.spaceId, player.x, player.z, Number.NaN) }).terrainElevation;
-    const reserves = fixture.waterfall ? ['ledgerfox-1','voltray-1','coralbeak-1'].filter(formId=>formId!==fixture.card.manifest.formId).map(formId=>sealCollectedCard({
+    const reserves = fixture.waterfall || new URLSearchParams(location.search).get('route') === 'rock-swap' ? ['ledgerfox-1','voltray-1','coralbeak-1'].filter(formId=>formId!==fixture.card.manifest.formId).map(formId=>sealCollectedCard({
       formId, ownerReceizId: fixture.owner, encounterId: `fixture:fernveil:${formId}`, capturedAt: '2026-10-09T00:00:00.000Z'
     })) : [];
     if (new URLSearchParams(location.search).has("largeRoster")) {

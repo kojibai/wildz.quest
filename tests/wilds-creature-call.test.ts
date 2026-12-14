@@ -1,0 +1,130 @@
+import {callMotion,farewellMs} from "../src/features/play/call-pose";
+import test from "node:test";
+import assert from "node:assert/strict";
+import {holdTransmission,slideToTalk,startTrailCall} from "../src/features/play/trail-voice";
+import type {Recognizer} from "../src/features/play/trail-dictation";
+import {faceDirection} from "../src/features/wardrobe/face-direction";
+import {sealCollectedCard} from "../src/features/play/portable-card";
+import {thinkWithCreature,type MindInput} from "../src/features/play/creature-local-mind";
+import {mindScheduler,createThought} from "../src/features/play/creature-mind-runtime";
+import {allowMindTransfer} from "../src/features/play/creature-mind-network";
+
+function setup(){
+  const sessions:InstanceType<Recognizer>[]=[];
+  const Mic=class {
+    start(){sessions.push(this as unknown as InstanceType<Recognizer>);}
+    stop(){sessions.at(-1)?.onend?.();}
+    abort(){}
+  } as unknown as Recognizer;
+  const say=(transcript:string,isFinal=true)=>sessions.at(-1)?.onresult?.({
+    results:[Object.assign([{transcript}],{isFinal})] as unknown as SpeechRecognitionResultList
+  });
+  return {sessions,Mic,say};
+}
+test("a hold waits for release even if recognition ends early, swipe cancels it",()=>{
+  const {Mic,say,sessions}=setup();
+  const sent:string[]=[];
+  const hold=()=>holdTransmission(Mic,"en",()=>{},s=>sent.push(s),e=>assert.fail(e));
+  const first=hold();
+  say("I see snow");
+  sessions[0]!.onend!();
+  assert.deepEqual(sent,[]);
+  first.release();first.release();
+  const next=hold();
+  say("Discard this");
+  assert.ok(slideToTalk(8,-35));
+  assert.ok(!slideToTalk(40,-32));
+  next.cancel(); next.release();
+  assert.deepEqual(sent,["I see snow"]);
+});
+test("hands-free ignores partial results, yields to playback, resumes once and stops on hangup",async()=>{
+  const {Mic,sessions,say}=setup();
+  const sent:string[]=[];
+  let finish!:()=>void;
+  const call=startTrailCall(Mic,"en",{phase(){},preview(){},send:words=>{
+    sent.push(words);
+    return new Promise<void>(resolve=>{finish=resolve;});
+  }});
+  say("Hello",false);
+  assert.deepEqual(sent,[]);
+  say("Hello there");
+  say("echo");
+  assert.deepEqual(sent,["Hello there"]);
+  assert.equal(sessions.length,1);
+  finish();
+  await new Promise(resolve=>setTimeout(resolve,240));
+  assert.equal(sessions.length,2);
+  call.toggle();say("muted");
+  call.toggle();say("Another turn");
+  call.end();finish();
+  await new Promise(resolve=>setTimeout(resolve,230));
+  assert.equal(sessions.length,3);
+  assert.deepEqual(sent,["Hello there","Another turn"]);
+});
+test("viewer uses only bounded mirrored position and tilt",()=>{
+  assert.equal(faceDirection([]),null);
+  const points=Array.from({length:264},()=>({x:.5,y:.5}));
+  points[1]={x:.9,y:.1};points[33]={x:.1,y:.5};
+  assert.deepEqual(faceDirection(points),{x:-1,y:-1,tilt:0});
+});
+const owner="talk.receiz.id";
+const asset=sealCollectedCard({formId:"mintcub-1",ownerReceizId:owner,encounterId:"trail:talk",capturedAt:"2026-10-10T12:00:00.000Z"});
+const input:MindInput={asset,owner,message:"What do you notice?",scene:{conditions:"snow"},location:"mountain summit",kai:{uPulse:23,authority:"local",playerPosition:{x:0,z:0}}};
+test("the local mind reads the held creature and scene without writing a turn",async()=>{
+  const before=JSON.stringify(asset);
+  const answer=await thinkWithCreature(input,async messages=>{
+    const context=JSON.parse(messages[1]!.content);
+    assert.equal(context.self.name,asset.manifest.name);
+    assert.equal(context.now.weather,"snow");
+    assert.equal(context.now.location,"mountain summit");
+    return "I feel snow on my nose.";
+  });
+  assert.deepEqual(answer,{speech:"I feel snow on my nose."});
+  assert.deepEqual(await thinkWithCreature({...input,attention:{travel:"ground",focus:"sky"}},async()=>"QUIET"),{quiet:true});
+  await assert.rejects(thinkWithCreature(input,async()=>{throw Error("offline");}));
+  await assert.rejects(thinkWithCreature(input,async()=>"I am a language model."));
+  let calls=0;
+  const forbidden=async()=>{calls++;return "no";};
+  await assert.rejects(thinkWithCreature({...input,owner:"other.receiz.id"},forbidden));
+  await assert.rejects(thinkWithCreature({...input,asset:{...asset,manifest:{...asset.manifest,name:"Changed"}} as typeof asset},forbidden));
+  assert.equal(calls,0);
+  assert.equal(JSON.stringify(asset),before);
+});
+test("late, superseded or mismatched thoughts cannot speak, network limits still allow cache reads",async()=>{
+  const requests:number[]=[];
+  const mind=mindScheduler(m=>{if ("id" in m) requests.push(m.id);});
+  const thought=createThought();
+  thought.prepare(mind,"old",input,500);
+  thought.prepare(mind,"new",input,500);
+  thought.prepare(mind,"new",input,500);
+  mind.receive(1,{speech:"stale"});
+  mind.receive(2,{speech:"fresh"});
+  await Promise.resolve();
+  assert.deepEqual(requests,[1,2]);
+  assert.deepEqual(thought.take("new"),{speech:"fresh"});
+  assert.equal(thought.take("new"),undefined);
+  thought.prepare(mind,"sky",input,500);
+  mind.receive(3,{speech:"sky"});
+  await Promise.resolve();
+  assert.equal(thought.take("sea"),undefined);
+  assert.equal(await mind.ask(input,new AbortController().signal,1),undefined);
+  assert.ok(!allowMindTransfer({type:"cellular"}));
+  assert.ok(!allowMindTransfer({saveData:true}));
+  assert.ok(allowMindTransfer({type:"wifi"}));
+});
+
+test("a minimized hangup gives both rigs one continuous farewell and releases both grips",()=>{
+  const end={endedAt:200};
+  assert.deepEqual(callMotion(end,200),callMotion(true,200));
+  assert.ok(callMotion(end,300).tap>.99);
+  assert.ok(callMotion(end,400,true).lift>callMotion(end,400).lift);
+  for (const companion of [true,false]) {
+    let held=1;
+    for(let t=200;t<=200+farewellMs;t+=10){
+      const {lift}=callMotion(end,t,companion);
+      assert.ok(lift>=0 && lift<=held);
+      held=lift;
+    }
+    assert.equal(held,0);
+  }
+});

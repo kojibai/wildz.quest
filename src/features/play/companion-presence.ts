@@ -95,3 +95,18 @@ export function trailInterests(asset: PortableCardAsset, owner: string, shared: 
     snow, wildlife, peaks: places.summit.size, camps: places.camp.size, discoveries: places.discovered.size
   };
 }
+
+/** One look across a real drop after coming to rest. The view draws the
+ * creature's attention first. Bond shapes the glance back to share it. */
+export function trailOutlook(friend: Pick<TrailCharacter,"curious"|"quiet"|"tired"|"healing"|"bond">,
+  elapsed:number, viewYaw:number, explorerYaw:number) {
+  if (!viewYaw || elapsed<0 || friend.tired || friend.healing) return;
+  const hold=friend.quiet ? 610 : friend.curious ? 1320 : 920;
+  const trust=Math.max(0,Math.min(1,friend.bond/100));
+  const end=hold+800+320*trust;
+  if (elapsed>=end) return;
+  const ease=(n:number)=>{const t=Math.min(1,Math.max(0,n));return t*t*(3-2*t);};
+  const view=Math.max(-.62,Math.min(.62,viewYaw))*(friend.quiet ? .55 : .85);
+  const share=Math.max(-.75,Math.min(.75,explorerYaw))*(.18+.68*trust);
+  return (view+(share-view)*ease((elapsed-hold)/460))*ease(elapsed/350)*ease((end-elapsed)/340);
+}

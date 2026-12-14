@@ -13,11 +13,11 @@ export function fallbackWildsCreatureFace(token: string, familyId: string): Crea
   return {geometry:identity.faceGeometry,eye:"round",mouth:"smile",blinkMs:identity.behavior.blinkMs};
 }
 
-export function createWildsCreatureFace(face: CreatureVisualFace, primary: string, accent: string, iris: string, token: string, coat?: CreatureCoat, surfaceKind?: string) {
+export function createWildsCreatureFace(face: CreatureVisualFace, primary: string, accent: string, iris: string, token: string, coat?: CreatureCoat, surfaceKind?: string, portrait=false) {
   const builder = new WildsFaceGeometryBuilder(), add = builder.add.bind(builder);
   const f = face.geometry, seed = wildsFaceUnit(token, 97);
   const tint = new THREE.Color(primary), marking = new THREE.Color(accent);
-  const head = new THREE.SphereGeometry(.34,20,14), p = head.getAttribute("position");
+  const head = new THREE.SphereGeometry(.34,portrait?32:20,portrait?22:14), p = head.getAttribute("position");
   for(let i=0;i<p.count;i++) {
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
     const jaw=THREE.MathUtils.smoothstep(-y,0,.34),top=THREE.MathUtils.smoothstep(y,0,.34);
@@ -85,10 +85,10 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
       fit*=.94;
     }
     const x=side*.125*f.eyeSpacing*fit,w=eyeWidth*fit,h=eyeHeight*fit;
-    addWildsFaceEye(builder,{center:[x,y,0],width:w,height:h,depth:.009,tilt,skin:primary,iris,upperIris:face.hybrid ? accent : undefined,seed:seed+side*.11,segments:face.hybrid ? 24 : 16,irisScale:face.irisScale,catchlights:face.catchlights,pupil:f.pupil,highlight:f.highlight,surface});
+    addWildsFaceEye(builder,{center:[x,y,0],width:w,height:h,depth:.009,tilt,skin:primary,iris,upperIris:face.hybrid ? accent : undefined,seed:seed+side*.11,segments:portrait ? 40 : face.hybrid ? 24 : 16,irisScale:face.irisScale,catchlights:face.catchlights,pupil:f.pupil,highlight:f.highlight,surface});
     const browY=y+h*1.5,browTilt=f.brow==="heroic"?-.013:f.brow==="curious"?.016:f.brow==="mischievous"?side*.013:0;
     const brow=new THREE.CatmullRomCurve3([[-w*.8,-browTilt],[0,.012],[w*.8,browTilt]].map(([dx,dy])=>new THREE.Vector3(x+dx,browY+dy,surface(x+dx,browY+dy)+.002)));
-    add(new THREE.TubeGeometry(brow,5,.004,3,false),tint.clone().multiplyScalar(.58).getStyle());
+    add(new THREE.TubeGeometry(brow,portrait?10:5,.004,portrait?6:3,false),tint.clone().multiplyScalar(.58).getStyle());
   }
   let mouthSurface=surface;
   if(face.mouth==="beak") {
@@ -97,11 +97,11 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
     const beakSurface=createWildsFaceSurface(beak);
     mouthSurface=(x,y)=>Math.max(surface(x,y),beakSurface(x,y)||-Infinity);
   } else {
-    add(new THREE.SphereGeometry(1,8,6),(x,y)=>(face.hybrid ? marking : tint).clone().multiplyScalar((face.hybrid ? .84 : .3)+Math.max(0,y+.055)*2),[0,-.055,surface(0,-.055)+.008],[.035*f.muzzle,.027,.025]);
+    add(new THREE.SphereGeometry(1,portrait?20:8,portrait?14:6),(x,y)=>(face.hybrid ? marking : tint).clone().multiplyScalar((face.hybrid ? .84 : .3)+Math.max(0,y+.055)*2),[0,-.055,surface(0,-.055)+.008],[.035*f.muzzle,.027,.025]);
   }
   const beaked=face.mouth==="beak",smiling=face.portraitSmile || face.mouth==="smile";
   const mouthWidth=(beaked?.047:face.mouth==="muzzle"?.078:.066)*f.muzzle;
-  const mouthY=beaked?-.055:-.121, mouthHeight=beaked?.015:face.portraitSmile?.014:.024;
+  const mouthY=beaked?-.055:-.121, mouthHeight=beaked?.015:portrait?.010:face.portraitSmile?.014:.024;
   // A dark opening with a skin lip that intersects the skull around its entire root.
   // The beak split follows the existing cone's front envelope instead of the cheek.
   const smileAt = (x: number) => {
@@ -120,7 +120,7 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
     return face.portraitSmile ? (r < .45 ? mouthTint : lipTint) : r < .65 ? mouthTint : lipTint;
   },undefined,undefined,undefined,false,true,(x,y)=>{
     const center = smileAt(x);
-    return (y-center)*(beaked ? 1.12 : 1.38) - .008;
+    return (y-center)*(beaked ? 1.12 : portrait ? 4.2 : 1.38) - .008;
   });
   if(face.mouth==="fang") for(const side of [-1,1]) {
     const x=side*mouthWidth*.62,y=mouthY+.002;

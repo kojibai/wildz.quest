@@ -122,3 +122,13 @@ test("curiosity lifts the head in gentle snow while fatigue and storms take prio
   writeTrailWeather(trail,point,0,{...weather,storm:true},undefined,100,true,false,false);
   assert.ok(trail.pitch>0);
 });
+
+test("a companion studies the drop, then shares it according to bond and settles",async()=>{
+  const {trailOutlook}=await import("../src/features/play/companion-presence");
+  const friend={curious:true,quiet:false,healing:false,tired:false,bond:88};
+  assert.equal(trailOutlook(friend,400,0,.8),undefined);
+  assert.equal(trailOutlook({...friend,tired:true},400,-.7,.8),undefined);
+  assert.ok(trailOutlook(friend,950,-.7,.8)!<0);
+  assert.ok(trailOutlook(friend,1850,-.7,.8)!>trailOutlook({...friend,bond:10},1850,-.7,.8)!);
+  assert.equal(trailOutlook(friend,2650,-.7,.8),undefined);
+});

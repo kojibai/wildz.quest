@@ -193,18 +193,40 @@ export function wildsSiteRuntimeGroundY(runtime: WildsSiteRuntimeProjection, spa
   const mountain = mountainFieldAt(runtime, spaceId, x, z);
   return mountain ? wildsMountainFieldValue(mountain, x, z, "topY") : fallback;
 }
-// Keep the preferred formation on ordinary ground. At the lip of a summit,
-// try the other side of the explorer before directing a follower over the edge.
-// The normal swept body/traffic check still owns the actual move.
+// Search only on rock and only as the formation target changes. Use a fixed
+// angular order so changing the creature never rolls a new side of the ledge.
+// Traffic still sweeps the body to the selected foothold.
+const ledgeDirections = [0,1,-1,2,-2,3,-3,4,-4,5,-5,6].map(i =>
+  [Math.cos(i*Math.PI/6), Math.sin(i*Math.PI/6)] as const);
 export function summitFormation(runtime: WildsSiteRuntimeProjection, spaceId: string, player: {x:number;z:number},
-  floorY:number, x:number, z:number) {
-  if (!wildsSummitAt(runtime,spaceId,player,{layer:"ground",worldY:floorY})) return;
-  const mirroredX = player.x*2-x, mirroredZ = player.z*2-z;
-  for (let i=1; i<=3; i++) {
-    const tx = i&1 ? mirroredX : x, tz = i&2 ? mirroredZ : z;
-    const y = wildsSiteRuntimeGroundY(runtime,spaceId,tx,tz,NaN);
-    if (Math.abs(y-floorY) <= .6) return {x:tx,y,z:tz};
+  floorY:number, x:number, z:number, radius=.58*.82) {
+  if (spaceId!==OUTER || !at(indexFor(runtime).mountains,spaceId,player.x,player.z).length) return;
+  const field=mountainFieldAt(runtime,spaceId,player.x,player.z);
+  if (!field || Math.abs(wildsMountainFieldValue(field,player.x,player.z,"topY")-floorY)>.12) return;
+  const dx=x-player.x, dz=z-player.z, preferred=Math.hypot(dx,dz);
+  if (!preferred) return;
+  const minimum=WILDS_PLAYER_BODY_RADIUS+radius+.07;
+  const paw=radius*.72;
+  let best=Infinity, bx=0, by=0, bz=0;
+  for (let ring=0;ring<2;ring++) {
+    if (ring && preferred<=minimum) break;
+    const scale=(ring ? minimum : Math.max(preferred,minimum))/preferred;
+    for (const [c,s] of ledgeDirections) {
+      const tx=player.x+(dx*c-dz*s)*scale, tz=player.z+(dz*c+dx*s)*scale;
+      const y=wildsSiteRuntimeGroundY(runtime,spaceId,tx,tz,NaN);
+      const rise=Math.abs(y-floorY);
+      if (!Number.isFinite(y) || rise>Math.min(best,1.2)) continue;
+      const edge=Math.max(
+        Math.abs(wildsSiteRuntimeGroundY(runtime,spaceId,tx+paw,tz,-Infinity)-y),
+        Math.abs(wildsSiteRuntimeGroundY(runtime,spaceId,tx-paw,tz,-Infinity)-y),
+        Math.abs(wildsSiteRuntimeGroundY(runtime,spaceId,tx,tz+paw,-Infinity)-y),
+        Math.abs(wildsSiteRuntimeGroundY(runtime,spaceId,tx,tz-paw,-Infinity)-y));
+      if (rise<=.32 && edge<=.19) return {x:tx,y,z:tz};
+      const score=rise+edge*2+(1-c)*.1;
+      if (score<best) {best=score; bx=tx; by=y; bz=tz;}
+    }
   }
+  if (Number.isFinite(best)) return {x:bx,y:by,z:bz};
 }
 
 function constructionGroundAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number) {
@@ -542,16 +564,34 @@ function crossingCameraSolidHit(ax: number, ay: number, az: number, dx: number, 
   return enter > 0 ? enter : hit;
 }
 
-/** Adjust only the rendered outdoor camera, preserving OrbitControls' desired
- * pose. Prepared local cells and exact mountain triangles require no mesh rays,
- * allocations, terrain generation or new collision index on camera frames. */
+// The regular seabed and banks between mountain fields also occlude the
+// swimmer. Refine only the first crossing, never raise the eye over a ridge.
+function bankContact(ax:number,ay:number,az:number,dx:number,dy:number,dz:number,limit:number) {
+  if (limit<=0 || Math.min(ay,ay+dy*limit)>28.18) return limit;
+  const steps=Math.max(1,Math.min(24,Math.ceil(Math.hypot(dx,dz)*limit/.6)));
+  for (let i=1;i<=steps;i++) {
+    let far=limit*i/steps;
+    if (ay+dy*far>=wildsTerrainElevation(ax+dx*far,az+dz*far)+.18) continue;
+    let near=limit*(i-1)/steps;
+    for (let j=0;j<5;j++) {
+      const mid=(near+far)*.5;
+      if (ay+dy*mid<wildsTerrainElevation(ax+dx*mid,az+dz*mid)+.18) far=mid;
+      else near=mid;
+    }
+    return near;
+  }
+  return limit;
+}
+
+/** Keep the controls' desired pose. Use exact prepared triangles on mountains.
+ * Only the unobstructed fraction of the sightline is damped on release. */
+export type OutdoorCameraArm = { fraction:number; delta:number; checkBanks:boolean; allowLift?:boolean };
 export function writeWildsMountainCameraPosition(output: { x: number; y: number; z: number }, runtime: WildsSiteRuntimeProjection,
-  spaceId: string, origin: Point3, target: Point3) {
+  spaceId: string, origin: Point3, target: Point3, arm?:OutdoorCameraArm) {
   if(spaceId!==OUTER)return output;
   const fields = indexFor(runtime);
   const index=fields.mountains.get(spaceId);
   const solids=fields.solids.get(spaceId);
-  if(!index)return output;
   const ax=origin.x+target.x, ay=origin.y+target.y, az=origin.z+target.z;
   const dx=output.x-target.x, dy=output.y-target.y, dz=output.z-target.z;
   // Field extents and mesh vertices are independently quantized to micrometres.
@@ -566,7 +606,7 @@ export function writeWildsMountainCameraPosition(output: { x: number; y: number;
     for (const solid of solids?.get(cellX)?.get(cellZ) ?? EMPTY) {
       if (solid.id.includes(':crossing:') || solid.id.startsWith('wildz.climbing-landmark.v1:')) hit = crossingCameraSolidHit(ax, ay, az, dx, dy, dz, solid, hit);
     }
-    for(const field of index.get(cellX)?.get(cellZ)??EMPTY) {
+    for(const field of index?.get(cellX)?.get(cellZ)??EMPTY) {
       if(++candidates>4096){hit=0;break query;}
       const left=field.center.x-field.halfExtents.x, near=field.center.z-field.halfExtents.z;
       // Each field can span several buckets; visit only its first queried cell.
@@ -586,10 +626,27 @@ export function writeWildsMountainCameraPosition(output: { x: number; y: number;
       }
     }
   }
-  if(hit<1) {
-    const distance=Math.hypot(dx,dy,dz);
-    const safe=Math.max(0,hit-(distance>0?.025/distance:0));
-    output.x=target.x+dx*safe;output.y=target.y+dy*safe;output.z=target.z+dz*safe;
+  if (arm?.checkBanks) hit=bankContact(ax,ay,az,dx,dy,dz,hit);
+  if (hit===1 && (!arm || arm.fraction===1)) return output;
+  const distance=Math.hypot(dx,dy,dz);
+  let safe=hit<1 ? Math.max(0,hit-(distance>0?.025/distance:0)) : 1;
+  if (arm) {
+    // Pull in on contact. Reopen only along today's clear ray so turning
+    // remains immediate, even when the last frame faced another wall.
+    if (safe>arm.fraction+.001) safe-=(safe-arm.fraction)*Math.exp(-12*Math.min(.05,arm.delta));
+    arm.fraction=safe;
+  }
+  output.x=target.x+dx*safe;output.y=target.y+dy*safe;output.z=target.z+dz*safe;
+  if (arm?.allowLift && safe>0 && distance>2.8 && dy>=0 && safe*distance<3.6) {
+    // At a steep lip the shortened orbit can end inside the backpack.
+    // Keep its horizontal heading and trade lost distance for elevation.
+    // Recheck the new segment against climbing structures and overhangs.
+    const radius=Math.min(3.6,distance);
+    const lift=Math.max(0,1-safe*distance/radius);
+    if (lift>0) {
+      output.y+=radius*lift*lift*(3-2*lift);
+      writeWildsMountainCameraPosition(output,runtime,spaceId,origin,target);
+    }
   }
   return output;
 }

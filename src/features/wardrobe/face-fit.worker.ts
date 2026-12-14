@@ -1,3 +1,4 @@
+import {faceDirection} from "./face-direction";
 import { FaceLandmarker, FilesetResolver } from "@mediapipe/tasks-vision";
 import { measureFace } from './face-fit';
 
@@ -27,11 +28,13 @@ function loadLandmarker(): Promise<FaceLandmarker> {
   return modelPromise;
 }
 
-self.onmessage = async ({data:image}:MessageEvent<ImageBitmap>) => {
+self.onmessage = async ({data}:MessageEvent<ImageBitmap | {viewer: ImageBitmap}>) => {
+  const image = "viewer" in data ? data.viewer : data;
   try {
     const result = (await loadLandmarker()).detect(image);
     if (result.faceLandmarks.length !== 1) { self.postMessage(null); return; }
     const points = result.faceLandmarks[0]!;
+    if ("viewer" in data) {self.postMessage(faceDirection(points)); return;}
     const canvas = new OffscreenCanvas(image.width, image.height);
     const ctx = canvas.getContext('2d');
     if (!ctx) throw Error('no_context');

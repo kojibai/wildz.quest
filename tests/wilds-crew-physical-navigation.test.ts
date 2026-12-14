@@ -186,3 +186,60 @@ test("live followers sweep thin walls, walk around trunks, and leave space for a
   const free=traffic.move("different-space",to,.23,.8,3612,runtime,"cave",trunk,from)!;
   assert.equal(free.x,to.x);
 });
+
+test("rapid deck changes on the recorded rock face plant every new follower from frame one",async()=>{
+  const {createCreatureTraffic}=await import("../src/features/play/wilds-creature-traffic");
+  const {wildsSiteRuntimeGroundY,summitFormation}=await import("../src/features/play/wilds-site-runtime");
+  const ridge=prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(45,-268));
+  const space="wildz.space.outer.v1";
+  const floor=(x:number,z:number)=>wildsSiteRuntimeGroundY(ridge,space,x,z,wildsTerrainElevation(x,z));
+  const leader={x:5830,z:-34212,y:floor(5830,-34212)};
+  assert.ok(leader.y>35);
+  const traffic=createCreatureTraffic();
+  const radius=.58*.82;
+  let now=0;
+  for (let i=0;i<16;i++) {
+    const id="crew"+i;
+    const goal=summitFormation(ridge,space,leader,leader.y,leader.x-(i%2 ? .85 : 1.08),leader.z+.42,radius);
+    assert.ok(goal);
+    assert.ok(Math.hypot(goal.x-leader.x,goal.z-leader.z)>=.38+radius);
+    assert.ok(Math.abs(goal.y-leader.y)<.35);
+    for(const [dx,dz] of [[1,0],[0,1],[-1,0],[0,-1]] as const)
+      assert.ok(Math.abs(floor(goal.x+dx*radius*.72,goal.z+dz*radius*.72)-goal.y)<.2);
+    for (let frame=0;frame<10;frame++) {
+      const p=traffic.move(id,goal,radius,1.62*.82,now+=16,ridge,space,undefined,leader);
+      assert.ok(p);
+      assert.deepEqual({x:p.x,y:p.y,z:p.z},goal);
+    }
+    traffic.remove(id);
+  }
+});
+
+test("an occupied shoulder leaves a follower resting clear of both bodies until the explorer walks on",async()=>{
+  const {createCreatureTraffic}=await import("../src/features/play/wilds-creature-traffic");
+  const traffic=createCreatureTraffic(), space="wildz.space.outer.v1";
+  const rest={...from};
+  const occupied={...to,x:1,y:wildsTerrainElevation(1,0)};
+  for(let i=0;i<90;i++){
+    traffic.move("other",occupied,.34,.9,i*16,runtime,space);
+    const p=traffic.move("pack",occupied,.38,.9,i*16,runtime,space,undefined,from);
+    assert.ok(p);
+    assert.ok(Math.hypot(p.x-from.x,p.z-from.z)>.76);
+    assert.ok(Math.hypot(p.x-occupied.x,p.z-occupied.z)>.72);
+    if (i===0) Object.assign(rest,p);
+    else assert.deepEqual([p.x,p.y,p.z],[rest.x,rest.y,rest.z]);
+  }
+  traffic.remove("other");
+  const settled=traffic.move("pack",occupied,.38,.9,1450,runtime,space,undefined,from)!;
+  assert.deepEqual([settled.x,settled.y,settled.z],[rest.x,rest.y,rest.z]);
+  const next={x:.25,y:wildsTerrainElevation(.25,0),z:0};
+  const goal={x:1.25,y:wildsTerrainElevation(1.25,0),z:0};
+  let gap=Math.hypot(goal.x-rest.x,goal.z-rest.z);
+  for(let i=1;i<=15;i++) {
+    const p=traffic.move("pack",goal,.38,.9,1450+i*16,runtime,space,undefined,next)!;
+    const remaining=Math.hypot(goal.x-p.x,goal.z-p.z);
+    assert.ok(remaining<=gap);
+    gap=remaining;
+  }
+  assert.equal(gap,0);
+});

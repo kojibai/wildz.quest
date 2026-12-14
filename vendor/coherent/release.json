@@ -1,0 +1,259 @@
+{
+  "name": "Coherent 2",
+  "version": "2.0.0",
+  "variant": "q4f16_1",
+  "engine": "Coherent-2.0.0-q4f16_1-MLC",
+  "baseEngine": "LFM2.5-1.2B-Instruct-q4f16_1-MLC",
+  "architecture": "LFM2",
+  "baseModel": "LiquidAI/LFM2.5-1.2B-Instruct",
+  "baseRevision": "0f604ada3f766f9f257460c4c9f0b5d6f69d431b",
+  "baseSourceSha256": "1ba63d9adb03ae43581db0e136e4416febe0441aff7296397bd455fb6017f73a",
+  "baseMlcModel": "mlc-ai/LFM2.5-1.2B-Instruct-q4f16_1-MLC",
+  "baseMlcRevision": "5ee9872852480fda71940dbc384ef11bd48347d1",
+  "baseManifestSHA256": "4b0ba92ae78d3dc915161e3a1d7fc8ded6273346010cb1935f4316419691f798",
+  "tensorManifestSHA256": "0e54d3bbdde9ce2a468d4a0909db967b958a158aef4c88e6e2ff5d95f7dba9b1",
+  "webgpuLibrary": "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/5b7251f3bdce957be2a7bf73a6f6c560d9874df4/web-llm-models/v0_2_87/base/LFM2.5-1.2B-Instruct-q4f16_1_cs1k-webgpu.wasm",
+  "webgpuLibrarySHA256": "56413823406857900d4d495036911484965b828f298b4a999be7e4268dd8efc4",
+  "licenseFile": "LICENSE",
+  "license": "LFM Open License v1.0, commercial-use revenue threshold in section 5",
+  "modifications": {
+    "kind": "Direct supervised tuning from stock Liquid on repaired Receiz package references and workflows",
+    "trainingSteps": 18,
+    "trainingExamples": 105,
+    "supervisedTokens": 3839,
+    "trainedLayers": [
+      15
+    ],
+    "trainableParameters": 131072,
+    "changedValues": {
+      "model.layers.15.feed_forward.down_proj.q_scale": 128901
+    },
+    "trainedProjections": [
+      "model.layers.15.feed_forward.down_proj.q_scale"
+    ],
+    "changedPackageFiles": [
+      "params_shard_13.bin",
+      "tensor-cache.json"
+    ],
+    "sourceCorpusSHA256": "679dcbbfcf42dda07b8b2e39ebdea39244e12579aa06fda7f4c18b56c50faf5f",
+    "frozenTrainingReceipt": "4b8181d7f9c3188453f9dc7f22e4cc7fd81edd94c29ec6392d1cb39d602bfc4c"
+  },
+  "qualificationStatus": "local-release-candidate",
+  "sha256": {
+    "LICENSE": "61d7e939a05911c765b7e98ffaa1ab5ca6c0174a65350766c25cb10197d19fc8",
+    "README.md": "9f2c29aacad32cf59845e362c5690aeeaee442e5dc52358226e27d226148efa9",
+    "mlc-build-info.json": "16f85cb4ab88c4ba0cfc928b6830a85e6f4de2c22e9f492de292475f11f86653",
+    "mlc-chat-config.json": "4cb19179c428a0b4c354810fecb338cb561fa8f4acfe598bdf78308ab8610e2c",
+    "model.wasm": "56413823406857900d4d495036911484965b828f298b4a999be7e4268dd8efc4",
+    "params_shard_0.bin": "def06d1f9e62759d1a95a260e7f40b674d32e7ca0b4ff7326be1e588d0abf9ec",
+    "params_shard_1.bin": "06b361fa481febc8f20ef7f983292e823de37169b559c92f4e3fb12d1018154e",
+    "params_shard_10.bin": "046caaa1095ea3aaa8a54b7f7e86a4673fbb205acff731f8f14230b6a676fff7",
+    "params_shard_11.bin": "0ef3b35805b25b40efd56114f59fcb7b793e7e1604506eff2b6548d94220b29e",
+    "params_shard_12.bin": "684e62db239a4a45434e47dce2786d0473c8f1c855ad00de4a51439b08453825",
+    "params_shard_13.bin": "3e680110f94081e31c6a8b5848348744d4984eaaa442bd91e80851b4b14590c3",
+    "params_shard_14.bin": "dce80129418d50b7b3cfed94f3ac9597015fbef120c406fb33bb04d2b10d11d9",
+    "params_shard_15.bin": "6a36d1ba588c5d22e455e4118e7153ef69cabe906be3b309a0d3db8baf06f220",
+    "params_shard_16.bin": "f6ae2b84c52f7c7f5859adf8f8e43749732f52ce5a91dfac569a481c04d5eb3f",
+    "params_shard_17.bin": "ce3b239e56ee681252dcd4a2c475f4859709732d276853d1e3c1da4f63568556",
+    "params_shard_18.bin": "f13c76de2791274b4a0f135232c79ca3468787fbdced4d7ee2396bf142f2d683",
+    "params_shard_19.bin": "68fa2859a118ff0927371b78b3396eb9bb1ab92adee9ca4ca1716b5c66298200",
+    "params_shard_2.bin": "add572890540defb8b7ab989457a433e41dc9389119fcc8437fe7e0bdcf91e1e",
+    "params_shard_20.bin": "fb28b54669fc20cf19995267e637035813f4687ebb8f4dbc94ae24317762cc63",
+    "params_shard_21.bin": "bdaa0bc34bb25210a32bfd3975f79f80941042dd3527fa16b46989a5af230b4f",
+    "params_shard_22.bin": "be3f33ce4f3467dd1fb57a667418ee79600f587b6c889efbdafba271bca67b5b",
+    "params_shard_23.bin": "dad29749fa529f465bf52ee04903c6913522b9a8552206c123de125f29e2c1a4",
+    "params_shard_24.bin": "c76201be513331aea1bc84853335cae8b2e2002203154aece5f2220bef765110",
+    "params_shard_25.bin": "ea6517d1e16b6437a0dac658bad4c8da5e182c85444f685a1ba19963ca5bde65",
+    "params_shard_26.bin": "fbe5180b55cffb09817a5c2bf0eee2ebb0cd881b8f9cd7307ef32f286c1cc35e",
+    "params_shard_3.bin": "5054f36a7dd690cd06f05614ce692b404f5e7527edd63b74a27c88e64e9eda2b",
+    "params_shard_4.bin": "543eb5cd504750fc2c640af25f44e5f1f051f212b60ec788e81030d24413d6ec",
+    "params_shard_5.bin": "48e64191864c56fb563af858d3f12bdbe31809da99518c2085736269afd25316",
+    "params_shard_6.bin": "676c517310a460ae033e72b6ff55e5265c2271e7855edfe3c4e790903823f238",
+    "params_shard_7.bin": "0513d3f5443c7c33f82e191fee9ba310c012da69ed7d0b671ae04fb031ff9d0c",
+    "params_shard_8.bin": "be79f2dfb8e41063da9e1c61be76349d24af5e3e2ab1c89cc58a5f7d6c3b8a9c",
+    "params_shard_9.bin": "f4ab8e617820fcbd4c5968eee6b3bcde00919c27378f09311acf0eede9088dc6",
+    "tensor-cache.json": "0e54d3bbdde9ce2a468d4a0909db967b958a158aef4c88e6e2ff5d95f7dba9b1",
+    "tokenizer.json": "df1d8d5ec5d091b460562ffd545e4a5e91d17d4a0db7ebe733be34ed374377bd",
+    "tokenizer_config.json": "2a52ec012d3df831ba434b081bef3726a6ee22501f062ad8353c557a0cfa0d01"
+  },
+  "base": "LiquidAI/LFM2.5-1.2B-Instruct",
+  "stockRevision": "5ee9872852480fda71940dbc384ef11bd48347d1",
+  "files": {
+    "LICENSE": {
+      "sha256": "61d7e939a05911c765b7e98ffaa1ab5ca6c0174a65350766c25cb10197d19fc8",
+      "bytes": 10644,
+      "local": "weights/LICENSE"
+    },
+    "README.md": {
+      "sha256": "9f2c29aacad32cf59845e362c5690aeeaee442e5dc52358226e27d226148efa9",
+      "bytes": 2785,
+      "local": "weights/README.md"
+    },
+    "mlc-build-info.json": {
+      "sha256": "16f85cb4ab88c4ba0cfc928b6830a85e6f4de2c22e9f492de292475f11f86653",
+      "bytes": 3179,
+      "local": "weights/mlc-build-info.json"
+    },
+    "mlc-chat-config.json": {
+      "sha256": "4cb19179c428a0b4c354810fecb338cb561fa8f4acfe598bdf78308ab8610e2c",
+      "bytes": 2513,
+      "local": "weights/mlc-chat-config.json"
+    },
+    "model.wasm": {
+      "sha256": "56413823406857900d4d495036911484965b828f298b4a999be7e4268dd8efc4",
+      "bytes": 6091235,
+      "local": "weights/model.wasm"
+    },
+    "params_shard_0.bin": {
+      "sha256": "def06d1f9e62759d1a95a260e7f40b674d32e7ca0b4ff7326be1e588d0abf9ec",
+      "bytes": 67108864,
+      "local": "weights/params_shard_0.bin"
+    },
+    "params_shard_1.bin": {
+      "sha256": "06b361fa481febc8f20ef7f983292e823de37169b559c92f4e3fb12d1018154e",
+      "bytes": 16777216,
+      "local": "weights/params_shard_1.bin"
+    },
+    "params_shard_10.bin": {
+      "sha256": "046caaa1095ea3aaa8a54b7f7e86a4673fbb205acff731f8f14230b6a676fff7",
+      "bytes": 28319744,
+      "local": "weights/params_shard_10.bin"
+    },
+    "params_shard_11.bin": {
+      "sha256": "0ef3b35805b25b40efd56114f59fcb7b793e7e1604506eff2b6548d94220b29e",
+      "bytes": 16777216,
+      "local": "weights/params_shard_11.bin"
+    },
+    "params_shard_12.bin": {
+      "sha256": "684e62db239a4a45434e47dce2786d0473c8f1c855ad00de4a51439b08453825",
+      "bytes": 26890496,
+      "local": "weights/params_shard_12.bin"
+    },
+    "params_shard_13.bin": {
+      "sha256": "3e680110f94081e31c6a8b5848348744d4984eaaa442bd91e80851b4b14590c3",
+      "bytes": 28319744,
+      "local": "weights/params_shard_13.bin"
+    },
+    "params_shard_14.bin": {
+      "sha256": "dce80129418d50b7b3cfed94f3ac9597015fbef120c406fb33bb04d2b10d11d9",
+      "bytes": 16777216,
+      "local": "weights/params_shard_14.bin"
+    },
+    "params_shard_15.bin": {
+      "sha256": "6a36d1ba588c5d22e455e4118e7153ef69cabe906be3b309a0d3db8baf06f220",
+      "bytes": 26890496,
+      "local": "weights/params_shard_15.bin"
+    },
+    "params_shard_16.bin": {
+      "sha256": "f6ae2b84c52f7c7f5859adf8f8e43749732f52ce5a91dfac569a481c04d5eb3f",
+      "bytes": 16777216,
+      "local": "weights/params_shard_16.bin"
+    },
+    "params_shard_17.bin": {
+      "sha256": "ce3b239e56ee681252dcd4a2c475f4859709732d276853d1e3c1da4f63568556",
+      "bytes": 16777216,
+      "local": "weights/params_shard_17.bin"
+    },
+    "params_shard_18.bin": {
+      "sha256": "f13c76de2791274b4a0f135232c79ca3468787fbdced4d7ee2396bf142f2d683",
+      "bytes": 32534528,
+      "local": "weights/params_shard_18.bin"
+    },
+    "params_shard_19.bin": {
+      "sha256": "68fa2859a118ff0927371b78b3396eb9bb1ab92adee9ca4ca1716b5c66298200",
+      "bytes": 16777216,
+      "local": "weights/params_shard_19.bin"
+    },
+    "params_shard_2.bin": {
+      "sha256": "add572890540defb8b7ab989457a433e41dc9389119fcc8437fe7e0bdcf91e1e",
+      "bytes": 29396992,
+      "local": "weights/params_shard_2.bin"
+    },
+    "params_shard_20.bin": {
+      "sha256": "fb28b54669fc20cf19995267e637035813f4687ebb8f4dbc94ae24317762cc63",
+      "bytes": 26890496,
+      "local": "weights/params_shard_20.bin"
+    },
+    "params_shard_21.bin": {
+      "sha256": "bdaa0bc34bb25210a32bfd3975f79f80941042dd3527fa16b46989a5af230b4f",
+      "bytes": 16777216,
+      "local": "weights/params_shard_21.bin"
+    },
+    "params_shard_22.bin": {
+      "sha256": "be3f33ce4f3467dd1fb57a667418ee79600f587b6c889efbdafba271bca67b5b",
+      "bytes": 16777216,
+      "local": "weights/params_shard_22.bin"
+    },
+    "params_shard_23.bin": {
+      "sha256": "dad29749fa529f465bf52ee04903c6913522b9a8552206c123de125f29e2c1a4",
+      "bytes": 32534528,
+      "local": "weights/params_shard_23.bin"
+    },
+    "params_shard_24.bin": {
+      "sha256": "c76201be513331aea1bc84853335cae8b2e2002203154aece5f2220bef765110",
+      "bytes": 16777216,
+      "local": "weights/params_shard_24.bin"
+    },
+    "params_shard_25.bin": {
+      "sha256": "ea6517d1e16b6437a0dac658bad4c8da5e182c85444f685a1ba19963ca5bde65",
+      "bytes": 26890496,
+      "local": "weights/params_shard_25.bin"
+    },
+    "params_shard_26.bin": {
+      "sha256": "fbe5180b55cffb09817a5c2bf0eee2ebb0cd881b8f9cd7307ef32f286c1cc35e",
+      "bytes": 9445376,
+      "local": "weights/params_shard_26.bin"
+    },
+    "params_shard_3.bin": {
+      "sha256": "5054f36a7dd690cd06f05614ce692b404f5e7527edd63b74a27c88e64e9eda2b",
+      "bytes": 28311552,
+      "local": "weights/params_shard_3.bin"
+    },
+    "params_shard_4.bin": {
+      "sha256": "543eb5cd504750fc2c640af25f44e5f1f051f212b60ec788e81030d24413d6ec",
+      "bytes": 28319744,
+      "local": "weights/params_shard_4.bin"
+    },
+    "params_shard_5.bin": {
+      "sha256": "48e64191864c56fb563af858d3f12bdbe31809da99518c2085736269afd25316",
+      "bytes": 16777216,
+      "local": "weights/params_shard_5.bin"
+    },
+    "params_shard_6.bin": {
+      "sha256": "676c517310a460ae033e72b6ff55e5265c2271e7855edfe3c4e790903823f238",
+      "bytes": 26890496,
+      "local": "weights/params_shard_6.bin"
+    },
+    "params_shard_7.bin": {
+      "sha256": "0513d3f5443c7c33f82e191fee9ba310c012da69ed7d0b671ae04fb031ff9d0c",
+      "bytes": 28319744,
+      "local": "weights/params_shard_7.bin"
+    },
+    "params_shard_8.bin": {
+      "sha256": "be79f2dfb8e41063da9e1c61be76349d24af5e3e2ab1c89cc58a5f7d6c3b8a9c",
+      "bytes": 16777216,
+      "local": "weights/params_shard_8.bin"
+    },
+    "params_shard_9.bin": {
+      "sha256": "f4ab8e617820fcbd4c5968eee6b3bcde00919c27378f09311acf0eede9088dc6",
+      "bytes": 26890496,
+      "local": "weights/params_shard_9.bin"
+    },
+    "tensor-cache.json": {
+      "sha256": "0e54d3bbdde9ce2a468d4a0909db967b958a158aef4c88e6e2ff5d95f7dba9b1",
+      "bytes": 76639,
+      "local": "weights/tensor-cache.json"
+    },
+    "tokenizer.json": {
+      "sha256": "df1d8d5ec5d091b460562ffd545e4a5e91d17d4a0db7ebe733be34ed374377bd",
+      "bytes": 4733389,
+      "local": "weights/tokenizer.json"
+    },
+    "tokenizer_config.json": {
+      "sha256": "2a52ec012d3df831ba434b081bef3726a6ee22501f062ad8353c557a0cfa0d01",
+      "bytes": 92225,
+      "local": "weights/tokenizer_config.json"
+    }
+  },
+  "modificationNotice": "Coherent modified the native Liquid weights through supervised fine-tuning. The changed package files are params_shard_13.bin, tensor-cache.json. The upstream LFM Open License v1.0 applies."
+}

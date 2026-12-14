@@ -1,14 +1,18 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Mic, Square, Volume2, VolumeX, X, ArrowUp } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {CreatureCall} from "./CreatureCall";
+import {startTrailCall, type CallPhase} from "./trail-voice";
+import { Video, Mic, Square, Volume2, VolumeX, X, ArrowUp } from "lucide-react";
 import { WildsCreatureThumbnail } from "./WildsCreatureThumbnail";
 import type { PortableCardAsset } from "./portable-card";
 import { startTrailDictation, trailRecognizer } from "./trail-dictation";
 import styles from "./WildsTrailTalk.module.css";
 
-export function WildsTrailTalk({asset, draft, edit, send, close, voice, toggleVoice, interrupt, prepare, exchange,
+export function WildsTrailTalk({mini,resize,portrait,asset, draft, edit, send, callTurn, callPreview, hangUp, close, voice, toggleVoice, interrupt, prepare, exchange,
   quote, error, busy, journal}: {
+  mini:boolean; resize:(mini:boolean)=>void; portrait:React.ReactNode;
+  callTurn:(message:string)=>Promise<void>; callPreview:(words:string)=>void; hangUp:()=>void;
   asset:PortableCardAsset; draft:string; edit:(text:string)=>void; send:()=>void; close:()=>void;
   voice:boolean; toggleVoice?:()=>void; interrupt:()=>void; prepare:()=>void;
   exchange?:{user:string;reply:string}; quote?:string; error:string; busy:boolean; journal:string|null;
@@ -17,6 +21,23 @@ export function WildsTrailTalk({asset, draft, edit, send, close, voice, toggleVo
   const story = useRef<HTMLDivElement>(null);
   const compose = useRef<HTMLTextAreaElement>(null);
   const mic = useRef<ReturnType<typeof startTrailDictation>|null>(null);
+  const call = useRef<ReturnType<typeof startTrailCall>|null>(null);
+  const [phase,setPhase]=useState<CallPhase|null>(null);
+  const [liveWords,setLiveWords]=useState("");
+  const [spoken,setSpoken]=useState("");
+  const handlers=useRef({callTurn,callPreview,hangUp});
+  useLayoutEffect(()=>{handlers.current={callTurn,callPreview,hangUp};});
+  const endCall=useCallback(()=>{
+    if (!call.current) return;
+    call.current.end();
+    call.current=null;
+    handlers.current.hangUp();
+    if (mini) close();
+    setPhase(null);
+    setSpoken("");
+    setLiveWords("");
+    setHint("");
+  },[mini,close]);
   const [listening,setListening] = useState(false);
   const [preview,setPreview] = useState("");
   const [hint,setHint] = useState("");
@@ -31,19 +52,31 @@ export function WildsTrailTalk({asset, draft, edit, send, close, voice, toggleVo
       panel.style.setProperty("--lift",Math.max(0,window.innerHeight-(viewport?.height ?? window.innerHeight)-(viewport?.offsetTop ?? 0))+"px");
     };
     fit();
-    panel.showModal();
+
     viewport?.addEventListener("resize",fit);
     viewport?.addEventListener("scroll",fit);
     return ()=>{
+      call.current?.end();
       mic.current?.cancel();
       viewport?.removeEventListener("resize",fit);
       viewport?.removeEventListener("scroll",fit);
       panel.close();
     };
   },[]);
+  useLayoutEffect(()=>{
+    const panel=dialog.current!;
+    if (panel.open) panel.close();
+    if (mini) {
+      panel.show();
+      // Release the modal's autofocus so WASD returns to the world.
+      if (document.activeElement instanceof HTMLElement && panel.contains(document.activeElement)) document.activeElement.blur();
+    }
+    else panel.showModal();
+  },[mini]);
   useEffect(()=>{
     const stop=()=>{
       if (!document.hidden) return;
+      endCall();
       mic.current?.cancel();
       mic.current=null;
       setListening(false);
@@ -52,7 +85,7 @@ export function WildsTrailTalk({asset, draft, edit, send, close, voice, toggleVo
     };
     document.addEventListener("visibilitychange",stop);
     return ()=>document.removeEventListener("visibilitychange",stop);
-  },[interrupt]);
+  },[interrupt,endCall]);
   useLayoutEffect(()=>{
     if (story.current) story.current.scrollTop=story.current.scrollHeight;
   },[exchange?.user,exchange?.reply,preview,error]);
@@ -78,18 +111,37 @@ export function WildsTrailTalk({asset, draft, edit, send, close, voice, toggleVo
       setHint("Voice input isn’t available here. Try keyboard dictation.");
     }
   }
-  return <dialog ref={dialog} aria-label={`Talk to ${name}`} className={styles.panel}
-    onCancel={event=>{event.preventDefault();close();}}
-    onPointerDown={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}
+  function beginCall(){
+    if (!recognize || busy || call.current) return;
+    interrupt();
+    prepare();
+    if (!voice) toggleVoice?.();
+    call.current=startTrailCall(recognize,navigator.language || "en-US",{
+      phase:(next,issue)=>{setPhase(next);setHint(issue || "");},
+      preview:words=>{setLiveWords(words);handlers.current.callPreview(words);},
+      send:words=>{setSpoken(words);return handlers.current.callTurn(words);}
+    });
+  }
+  return <dialog ref={dialog} data-mini={mini} data-call={!!phase} aria-label={phase ? `Call with ${name}` : `Talk to ${name}`} className={styles.panel}
+    onCancel={event=>{event.preventDefault();if(call.current)endCall();else close();}}
+    onPointerDown={event=>{
+      event.stopPropagation();
+      if (mini) event.preventDefault();
+    }} onKeyDown={event=>event.stopPropagation()}
     onClick={event=>{
       event.stopPropagation();
-      if (event.target!==dialog.current) return;
+      if (phase || event.target!==dialog.current) return;
       const box=event.currentTarget.getBoundingClientRect();
       if (event.clientY<box.top || event.clientX<box.left || event.clientX>box.right || event.clientY>box.bottom) close();
     }}>
+    {phase ? <CreatureCall mini={mini} resize={resize} portrait={portrait} asset={asset} phase={phase} voice={voice} issue={hint || error}
+      caption={spoken && exchange?.user===spoken && (!liveWords || phase==="reply") ? exchange.reply || spoken : liveWords}
+      toggle={()=>call.current?.toggle()} end={endCall}/> : <>
     <header>
       <WildsCreatureThumbnail asset={asset} className={styles.face}/>
       <div><strong>{name}</strong><small>{listening ? "Listening…" : busy ? "Thinking…" : "Trail conversation"}</small></div>
+      {recognize && <button type="button" aria-label={`Video call with ${name}`} disabled={busy || listening}
+        onClick={beginCall}><Video size={20}/></button>}
       {toggleVoice && <button type="button" aria-label={voice?"Mute reply":"Speak reply"} aria-pressed={voice} onClick={toggleVoice}>
         {voice?<Volume2 size={19}/>:<VolumeX size={19}/>}</button>}
       <button type="button" aria-label="Close conversation" onClick={close}><X size={20}/></button>
@@ -119,5 +171,6 @@ export function WildsTrailTalk({asset, draft, edit, send, close, voice, toggleVo
     </form>
     <small className={styles.note}>{listening ? "Finish, then review before sending." :
       recognize ? "Use your device’s dictation or type. Send to share." : "Type or use your keyboard’s microphone."}</small>
+  </>}
   </dialog>;
 }

@@ -1,3 +1,4 @@
+import { WILDS_PLAYER_BODY_RADIUS } from "./wilds-player-body";
 import { sweptBodyBox } from "./wilds-crew-physical-navigation";
 import { WILDS_FAUNA_BODY } from "./wilds-fauna-contact";
 import { nearbyWildsSiteSolids, wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
@@ -6,7 +7,7 @@ import { wildsTerrainElevation } from "./wilds-terrain-authority";
 import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 
 type Point = { x: number; y: number; z: number };
-type Body = Point & { radius: number; height: number; at: number; side: number; turned: boolean };
+type Body = Point & { radius: number; height: number; at: number; side: number; turned: boolean; restingBy?: Point };
 const outer = "wildz.space.outer.v1";
 const directions = [1, .707, 0, -.707, -1, -.707, 0, .707];
 const turns = [Math.PI/6, Math.PI/3, Math.PI/2, Math.PI*.61].map(a => [Math.cos(a),Math.sin(a)] as const);
@@ -77,11 +78,39 @@ export function createCreatureTraffic() {
       b.x=tx; b.y=ty; b.z=tz;
       return true;
     }
+    // A companion that chose a different clear spot needn't spring back
+    // when a passing animal leaves. Keep it until the explorer moves.
+    if (b.restingBy) {
+      const rest=b.restingBy;
+      if (leader && leader.x===rest.x && leader.z===rest.z && leader.y===rest.y &&
+          clear(x,z,x,z,y,true) && wildsSiteRuntimeGroundY(runtime,space,x,z,y)===y) return b;
+      b.restingBy=undefined;
+    }
     const dx=goal.x-x,dz=goal.z-z,d2=dx*dx+dz*dz;
     const reach = fresh ? 3 : leader ? Math.min(3, Math.max(.45,dt*18)) : dt*2.4;
     if (d2<=reach*reach && clear(x,z,goal.x,goal.z,goal.y)) {
       b.x=goal.x; b.y=goal.y; b.z=goal.z; b.turned=false;
       return b;
+    }
+    // If the shoulder is occupied, settle beside the explorer instead of
+    // alternating between the blocked goal and the explorer every frame.
+    if (leader && !clear(goal.x,goal.z,goal.x,goal.z,goal.y,true)) {
+      const gap=Math.hypot(x-leader.x,z-leader.z);
+      const separation=radius+WILDS_PLAYER_BODY_RADIUS+.06;
+      if (!fresh && gap>=separation && gap<1.65 && clear(x,z,x,z,y,true)) {
+        b.restingBy={...leader};
+        return b;
+      }
+      if (fresh) {
+        const angle=Math.atan2(dz,dx);
+        for (let i=1;i<12;i++) {
+          const turn=angle+(i%2 ? 1 : -1)*Math.ceil(i/2)*Math.PI/6;
+          if (step(x+Math.cos(turn)*separation,z+Math.sin(turn)*separation)) {
+            b.restingBy={...leader};
+            return b;
+          }
+        }
+      }
     }
     // A newly built wall or a newly visible animal can cover the initial point.
     // Only initial placement may search rings. Walking never skips through a wall.

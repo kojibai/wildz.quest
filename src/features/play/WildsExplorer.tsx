@@ -1,6 +1,8 @@
 "use client";
 
 import { advanceWildsTurnStep, wildsFirstPersonBodyYaw, wildsNeckOffset, type WildsPlayerEyePose } from "./wilds-player-view";
+import {callMotion,type CallPose} from "./call-pose";
+import { CallHandset } from "./CallHandset";
 import { WildsHandLight } from "./WildsTrailFire";
 import type { TrailLight } from "./wilds-trail-light";
 import type { WildsExplorerAppearance } from "./wilds-explorer-appearance";
@@ -296,6 +298,7 @@ function ExplorerScubaKit({ accent, kitRef }: { accent: string; kitRef: React.Re
 }
 
 export function WildsExplorer({
+  onCall,
   character,
   look,
   identityKey,
@@ -323,6 +326,7 @@ export function WildsExplorer({
   heldCreationEquipment,
   aerialPalette = { primary: "#c9fff0", accent: "#f5d46c", glow: "#76f3cf" }
 }: {
+  onCall?:CallPose;
   character?: WildzCharacterGenesis;
   look?: Look;
   identityKey?:string;
@@ -459,6 +463,8 @@ export function WildsExplorer({
   const facing = useRef(0);
   const eyePoint = useMemo(() => new THREE.Vector3(), []);
   const headAnchor = useMemo(() => new THREE.Vector3(), []);
+  const handset=useRef<THREE.Group>(null);
+  const reach=useRef(0);
   const handPoint = useMemo(() => new THREE.Vector3(), []);
   const placeSleepingRig = useRef<ReturnType<typeof createWildsSleepingRigPlacement> | null>(null);
   const sleepContact = useRef<{ pose: WildsBedSleepPose; height: number } | null>(null);
@@ -831,6 +837,27 @@ export function WildsExplorer({
         reachTarget(rightAction.target, rightPose.weight, rightShoulder.current, rightElbow.current, !!rightAction.gather);
       }
     }
+    // The free arm keeps its gait. Hand actions, travel and first person
+    // always take precedence, even mid-raise.
+    const farewell=onCall && onCall!==true && motion ? callMotion(onCall,now) : null;
+    const calling=(onCall===true || (!!farewell && !!reach.current && farewell.lift>0)) && grounded && !firstPerson && !remote && !aiming && !heldCreationEquipment &&
+      !rightPose.weight && !gather && !slide;
+    if (calling || reach.current) {
+      const mix=!calling ? 0 : farewell ? Math.min(reach.current,farewell.lift) :
+        motion ? THREE.MathUtils.damp(reach.current,1,13,dt) : 1;
+      reach.current=mix;
+      if (handset.current) {
+        handset.current.visible=mix>.12;
+        handset.current.rotation.x=-Math.PI+.16+(farewell?.tap ?? 0)*.21;
+      }
+      if (mix && rightShoulder.current && rightElbow.current) {
+        const shoulder=rightShoulder.current.rotation;
+        shoulder.x=THREE.MathUtils.lerp(shoulder.x,1.06+swing*.043,mix);
+        shoulder.y=THREE.MathUtils.lerp(shoulder.y,.24-(spine.current?.rotation.y ?? 0)*.76,mix);
+        shoulder.z=THREE.MathUtils.lerp(shoulder.z,.085,mix);
+        rightElbow.current.rotation.x=THREE.MathUtils.lerp(rightElbow.current.rotation.x,1.34-swing*.035+(farewell?.tap ?? 0)*.12,mix);
+      }
+    }
     if(handLamp.current && leftShoulder.current && leftElbow.current){
       const carrying = !sleeping && !aiming && !swimming && !ledgePose && !leftAction && !heldCreationEquipment;
       handLamp.current.visible = carrying;
@@ -851,7 +878,8 @@ export function WildsExplorer({
     }
     // Preserve inward palms at rest; each active wrist turns independently.
     if(leftWrist.current)leftWrist.current.rotation.set(0,aiming&&heldCreationEquipment?.hand==='left'?0:Math.PI/2-leftPose.wristY + swing * .17 * (1 - leftPose.weight),0);
-    if(rightWrist.current)rightWrist.current.rotation.set(0,aiming&&heldCreationEquipment?.hand==='right'?0:-Math.PI/2+rightPose.wristY + swing * .17 * (1 - rightPose.weight),0);
+    if (calling && rightWrist.current) rightWrist.current.rotation.set(.74*reach.current,0,0);
+    else if(rightWrist.current)rightWrist.current.rotation.set(0,aiming&&heldCreationEquipment?.hand==='right'?0:-Math.PI/2+rightPose.wristY + swing * .17 * (1 - rightPose.weight),0);
     writeExplorerFruitGrip(leftWrist.current, leftFruit.current, leftAction?.gather, leftPose.weight);
     writeExplorerFruitGrip(rightWrist.current, rightFruit.current, rightAction?.gather, rightPose.weight);
     if (ledge && ledgePose && torso) {
@@ -886,6 +914,11 @@ export function WildsExplorer({
       }
       head.current.rotation.z = spine.current.rotation.z * .3;
       head.current.rotation.y = ledgePose ? 0 : sleeping ? .12 : (Math.sin(personalTime * .72) * (moving ? .035 : .09) + (grounded && !firstPerson && !aiming ? load.turn * 1.09 : 0)) * motion;
+      if (calling) {
+        const glance=reach.current*(moving ? .48 : .86)*(.84+.16*Math.sin(personalTime*1.27));
+        head.current.rotation.y=THREE.MathUtils.lerp(head.current.rotation.y,-.22,glance);
+        head.current.rotation.x=THREE.MathUtils.lerp(head.current.rotation.x,-.19-(farewell?.nod ?? 0)*.24,glance);
+      }
       if (eyePoseRef) {
         const eye=eyePoseRef.current;
         eye.bodyYaw=root.current.rotation.y;
@@ -963,7 +996,7 @@ export function WildsExplorer({
           </>
         ) : null}
         <Arm lamp={handLight ? <group ref={handLamp}><WildsHandLight kind={handLight}/></group> : null} equipment={heldCreationEquipment?.hand==='left'?heldCreationEquipment:undefined} equipmentRef={leftEquipment} wrist={leftWrist} fruitRef={leftFruit} fruitGeometry={fruitGeometry} elbow={leftElbow} shoulder={leftShoulder} side={-1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.left} handMaterial={handMaterial} />
-        <Arm equipment={heldCreationEquipment?.hand==='right'?heldCreationEquipment:undefined} equipmentRef={rightEquipment} wrist={rightWrist} fruitRef={rightFruit} fruitGeometry={fruitGeometry} elbow={rightElbow} shoulder={rightShoulder} side={1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.right} handMaterial={handMaterial} />
+        <Arm phone={onCall ? <group ref={handset} visible={false} position={[0,-.055,-.026]} rotation={[-Math.PI+.16,-.12,0]}><CallHandset/></group> : null} equipment={heldCreationEquipment?.hand==='right'?heldCreationEquipment:undefined} equipmentRef={rightEquipment} wrist={rightWrist} fruitRef={rightFruit} fruitGeometry={fruitGeometry} elbow={rightElbow} shoulder={rightShoulder} side={1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.right} handMaterial={handMaterial} />
       </group>
 
       <group name="head" visible={!firstPerson || sleeping} position={[0, 1.57, -0.01]} ref={head} scale={[.70, .85, .85]}>
@@ -995,6 +1028,7 @@ export function writeExplorerFruitGrip(wrist: THREE.Mesh | null, fruit: THREE.Me
 }
 
 function Arm({
+  phone,
   lamp,
   equipment,
   equipmentRef,
@@ -1009,6 +1043,7 @@ function Arm({
   fruitRef,
   fruitGeometry
 }: {
+  phone?: React.ReactNode;
   lamp?: React.ReactNode;
   equipment?:WildsHeldCreationEquipment;
   equipmentRef: React.RefObject<THREE.Group | null>;
@@ -1029,6 +1064,7 @@ function Arm({
       <group name={side < 0 ? "leftElbow" : "rightElbow"} position={[0, -WILDS_UPPER_ARM_LENGTH, 0]} ref={elbow}>
         <LimbSegment shape="forearm" color={skin} length={0.32} radius={0.068} />
         <mesh ref={wrist} args={[handGeometry, handMaterial]} castShadow name={side < 0 ? "leftHand" : "rightHand"} position={[0, -WILDS_FOREARM_LENGTH, 0]} rotation={[0, -side * Math.PI / 2, 0]}>
+          {phone}
           {fruitGeometry && <mesh ref={fruitRef} name="gathered-fruit-in-hand" geometry={fruitGeometry} position={[0, -.096, .055]} visible={false}>
             <meshStandardMaterial roughness={.48} />
           </mesh>}

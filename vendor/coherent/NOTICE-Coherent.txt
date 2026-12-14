@@ -1,0 +1,5 @@
+Coherent 2.0.0
+
+Based on LiquidAI/LFM2.5-1.2B-Instruct. Distributed under the accompanying LFM Open License v1.0.
+Coherent modified the native weights. Modified files: params_shard_13.bin, tensor-cache.json.
+The release metadata describes the training modifications and original source.

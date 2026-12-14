@@ -40,3 +40,11 @@
 @media(max-width:380px) and (orientation:landscape) {
   :global(.wildz-app .wildz-tools-home):has(.shortcut) { left:0; }
 }
+.talk {touch-action:none;-webkit-touch-callout:none;user-select:none;}
+.talk[data-holding=true] {background:#a6f6d7;color:#032f26;box-shadow:0 0 0 6px #86ffcb38;}
+.transcript {
+  position:absolute; bottom:calc(100% + 16px); right:-12px; width:max-content; max-width:min(240px,58vw);
+  overflow-wrap:anywhere; text-align:center; padding:9px 14px; border-radius:16px;
+  background:#061e20f5; color:#effff7; font:600 14px/1.35 system-ui; pointer-events:none;
+  max-height:22dvh; overflow:hidden;
+}
