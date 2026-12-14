@@ -1,6 +1,7 @@
 "use client";
 
-import { shortenSpeechPauses } from "./speech-cadence";
+export { trimNeuralPadding } from "./speech-cadence";
+import { shortenSpeechPauses, trimNeuralPadding } from "./speech-cadence";
 import type {creatureVoiceExpression} from "./creature-voice-expression";
 import type { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import {
@@ -84,18 +85,6 @@ export function createVoicePhraseCache() {
   };
 }
 
-export function trimNeuralPadding(samples: Float32Array<ArrayBuffer>, hz: number, phrase?: string, paddingScale = 1) {
-  let start = 0, end = samples.length;
-  while (start < end && Math.abs(samples[start]!) < .001) start++;
-  if (start === end) throw new Error("wildz_silent_voice_phrase");
-  while (end > start && Math.abs(samples[end - 1]!) < .001) end--;
-  // Leave attack and breath tails intact, including soft consonants.
-  // At a join both buffers contribute padding. Retain a little more
-  // space after a sentence than between clauses, without retiming speech.
-  const attack = phrase === undefined ? .045 : .025;
-  const release = phrase === undefined ? .105 : /[.!?…]["’”)]*$/.test(phrase) ? .065 : .035;
-  return samples.subarray(Math.max(0, start - Math.round(hz * attack * paddingScale)), end + Math.round(hz * release * paddingScale));
-}
 type PerformanceEnrichment = Readonly<{ durationScale: number; energy: readonly number[] }>;
 
 const VOWEL_FORMANTS: Readonly<Record<string, readonly [number, number, number]>> = {
@@ -416,12 +405,19 @@ export function speakFieldLine(
     stream.finish();
   };
   const task = window.setTimeout(() => whenRunning(async () => {
-    // Only complete, exact utterances can bypass the worker. Never mix
-    // a cached fragment into a different reply or hold the field caption.
+    // A cold name renders inside take(), before the normal worker grace
+    // below. Cover a short overrun only for this exact, still visible line.
+    // Never extend from a late unlock or reserve the chat speaker here.
+    const addressed = lookup.addressedBase(text);
+    if (addressed) caption.end = readingEnd + 1500;
     const fieldAudio: FieldVoiceAudio | undefined = await lookup.take(assetId, profile, moment.temperament,
       text, nextNeuralPhraseEnd(text, 0, true) === text.length, signal);
     const pending = fieldAudio?.inference;
     if (!current()) { pending?.abort(); return; }
+    if (addressed && !fieldAudio?.cached) {
+      caption.end = readingEnd;
+      if (!current()) return;
+    }
     const play = () => whenRunning(() => start(fieldAudio));
     if (fieldAudio?.cached || localNeuralVoiceReady()) return play();
     // A cached model still has to initialize on cold launch. Allow a short
@@ -672,14 +668,14 @@ export function beginCreatureVoiceStream(
   // the next phrase while the main thread conditions the previous one.
   // Playback stays ordered even when the second phrase is a cache hit.
   let inFlight = 0;
-  const queueNeuralPhrase = (phrase: string) => {
+  const queueNeuralPhrase = (phrase: string, prepared?:Promise<RenderedVoice|undefined>) => {
     pendingDecodes++;
     inFlight++;
     const render = () => renderLocalNeuralVoice(phrase, neural, inference.signal, speakingMoment.temperament);
     const fixed = replay?.text === phrase ? replay : undefined;
-    const audio = fixed?.cached ? Promise.resolve(fixed.cached) : (speakingMoment.phrases
+    const audio = prepared ?? (fixed?.cached ? Promise.resolve(fixed.cached) : (speakingMoment.phrases
       ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, inference.signal, render)
-      : render()).catch(() => null);
+      : render()).catch(() => null));
     neuralChain = neuralChain.then(async () => {
       if (settled || signal.aborted) return;
       const graph = await ensureGraph();
@@ -687,8 +683,10 @@ export function beginCreatureVoiceStream(
         const rendered = await audio;
         if (settled || signal.aborted) return;
         if (!rendered) throw new Error("creature_voice_unavailable");
-        const trimmed = trimNeuralPadding(rendered.samples, rendered.sampleRate, phrase, .5);
-        const raw = shortenSpeechPauses(trimmed, rendered.sampleRate, phrase);
+        // A streamed lead has already been trimmed and paced to measure
+        // the available speaking time. Never shorten those pauses twice.
+        const raw = fixed?.ending ? rendered.samples : shortenSpeechPauses(
+          trimNeuralPadding(rendered.samples,rendered.sampleRate,phrase,.5),rendered.sampleRate,phrase);
         const buffer = graph.context.createBuffer(1, raw.length, rendered.sampleRate);
         // Condition the playback copy only. Replayed words get fresh Kai
         // breath and current emotional delivery without mutating the cache.
@@ -696,6 +694,7 @@ export function beginCreatureVoiceStream(
         channel.set(raw);
         conditionNeuralVoice(channel, rendered.sampleRate, neural, speakingMoment);
         scheduleBuffer(buffer, phrase, graph, "receiz-proof-neural-offline");
+        if (fixed?.ending) nextStartAt += .049; // remaining comma breath after both edge pads
         if (fixed?.cache && !fixed.cached && !signal.aborted) void fixed.cache.save(rendered);
       } catch {
         if (settled || signal.aborted || speakingMoment.fieldContext) return;
@@ -721,7 +720,11 @@ export function beginCreatureVoiceStream(
       if (end <= neuralTextCursor) break;
       const phrase = accumulatedText.slice(neuralTextCursor, end).trim();
       neuralTextCursor = end;
-      if (phrase) queueNeuralPhrase(phrase);
+      if (phrase) {
+        queueNeuralPhrase(phrase);
+        if (replay?.ending && replay.cached && phrase===replay.text)
+          queueNeuralPhrase(replay.ending.words,replay.ending.audio);
+      }
 
     }
   };

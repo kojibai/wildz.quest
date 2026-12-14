@@ -21,6 +21,7 @@ type WorkerRequest =
     voice: VoiceName;
     alternateShare: number;
     speed: number;
+    reportStart?:boolean;
   }>;
 
 transformersEnv.allowLocalModels = true;
@@ -32,7 +33,10 @@ if (wasmBackend) {
   wasmBackend.numThreads = 1;
   wasmBackend.simd = true;
 }
-kokoroEnv.wasmPaths = LOCAL_WASM_ROOT;
+// The pinned CPU-only pair is already in the offline installation. The
+// default JSEP build also initializes support for unused GPU providers.
+const wasmBase = self.location.origin + LOCAL_WASM_ROOT + "ort-wasm-simd-threaded";
+kokoroEnv.wasmPaths = { mjs: wasmBase + ".mjs", wasm: wasmBase + ".wasm" };
 
 let rendererPromise: Promise<WildsNeuralRenderer> | null = null;
 const enqueue=createWorkerWorkQueue();
@@ -50,12 +54,14 @@ async function loadLocalVoice(voice: VoiceName) {
  * graph. The worker supplies the proof-derived blend at the style tensor. */
 class WildsNeuralRenderer extends KokoroTTS {
   private alternateShare = 0;
+  private reportStart?:number;
 
   constructor(renderer: KokoroTTS, private readonly vectors: readonly [Float32Array, Float32Array]) {
     super(renderer.model, renderer.tokenizer);
   }
 
   render(request: Extract<WorkerRequest, { type: "render" }>) {
+    this.reportStart = request.reportStart ? request.id : undefined;
     this.alternateShare = Math.max(0, Math.min(.25, request.alternateShare));
     return this.generate(request.text.slice(0, 280), {
       voice: request.voice,
@@ -72,6 +78,11 @@ class WildsNeuralRenderer extends KokoroTTS {
       const sample = dominant[row + index]!;
       style[index] = sample + (alternate[row + index]! - sample) * this.alternateShare;
     }
+    // An acknowledgement only once the actual input is at the front of
+    // the queue. Startup and any preceding renders are already over.
+    if (this.reportStart !== undefined) workerScope.postMessage({
+      type:"rendering",id:this.reportStart,tokens:input.dims.at(-1)
+    });
     const { waveform } = await this.model({
       input_ids: input, style: new Tensor("float32", style, [1, 256]), speed: new Tensor("float32", [speed], [1])
     });

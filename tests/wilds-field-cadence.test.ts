@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { shortenSpeechPauses, joinSpeech } from "../src/features/play/speech-cadence";
 import { trimNeuralPadding } from "../src/features/play/creature-voice-playback";
-import { createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
+import { type FieldVoiceAudio, addressLeadDelay, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
 import { fieldTrailParts, trailClips, trailPlaces } from "../src/features/play/field-trail-lines";
 import trail from "../src/features/play/field-trail-packs.json" with {type:"json"};
 import core from "../src/features/play/field-voice-packs.json" with {type:"json"};
@@ -62,11 +62,11 @@ test("a changing route only decodes the difference, and only the current name ca
   const prior=Object.getOwnPropertyDescriptor(globalThis,"window");
   const fetchBefore=globalThis.fetch;
   const paths:string[]=[], names:string[]=[];
-  let decodes=0;
+  let decodes=0, clipLength=8000;
   Object.defineProperty(globalThis,"window",{configurable:true,value:{setTimeout,OfflineAudioContext:class {
     async decodeAudioData(){
       decodes++;
-      return {numberOfChannels:1,sampleRate:24000,length:8000,getChannelData:()=>new Float32Array(8000).fill(.1)};
+      return {numberOfChannels:1,sampleRate:24000,length:clipLength,getChannelData:()=>new Float32Array(clipLength).fill(.1)};
     }
   }}});
   globalThis.fetch=async url=>{
@@ -92,14 +92,34 @@ test("a changing route only decodes the difference, and only the current name ca
   assert.equal(paths.length,1);
   assert.equal(decodes,5);
   const named="This is where we met. I remember you, Ari.";
+  assert.equal(lookup.addressedBase(named),"This is where we met. I remember you.");
+  assert.equal(lookup.addressedBase(named.replace("Ari","Rue")),undefined);
   assert.equal(await take(named.replace("Ari","Rue")),undefined);
   assert.equal(await take("Unlisted message, Ari."),undefined);
   assert.equal(fieldVoiceCache("leader",profile,"gentle",named),undefined);
   lookup.prime("leader",profile,"gentle",named,()=>assert.fail("duplicate inference"));
-  const spoken=await take(named);
+  const spoken: FieldVoiceAudio | undefined = await take(named);
   assert.ok(spoken?.cached);
   assert.equal(spoken.cache,undefined);
   assert.deepEqual(names,["Ari."]);
+  assert.equal(spoken.ending,undefined,"a prepared name stays joined");
+  clipLength=96000;
+  const suffix={samples:new Float32Array(8000).fill(.12),sampleRate:24000};
+  let finish!:(clip:typeof suffix)=>void;
+  const pending=new Promise<typeof suffix>(resolve=>{ finish=resolve; });
+  const cold=createFieldVoiceLookup({name:"Ari",render:(name,_voice,_mood,_signal,start)=>{
+    names.push(name);
+    start(9,1600);
+    return pending;
+  }});
+  cold.prime("leader",profile,"gentle",named,()=>assert.fail("no full-line render"));
+  const current: FieldVoiceAudio | undefined = await cold.take("leader",profile,"gentle",named,false,new AbortController().signal);
+  assert.ok(current?.cached);
+  assert.equal(current.ending?.words,"Ari.");
+  assert.equal(current.cache,undefined);
+  finish(suffix);
+  assert.equal(await current.ending?.audio,suffix);
+  assert.deepEqual(names,["Ari.","Ari."]);
   assert.equal(paths.length,2);
   assert.ok(paths.every(url=>/\/field\/[0-9a-f]{20}\.bin$/.test(url)));
 });
@@ -114,8 +134,10 @@ test("a single short comma sentence renders in one pass without delaying partial
 test("on first launch only the private suffix queues behind the original worker startup",async t=>{
   const {renderLocalNeuralVoice,localNeuralVoiceReady}=await import("../src/features/play/local-neural-voice");
   const saved=["window","Worker"].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
-  const messages:{type:string;id:number;text?:string}[]=[];
+  const messages:{type:string;id:number;text?:string;reportStart?:boolean}[]=[];
+  let instance!:PlayerWorker;
   class PlayerWorker extends EventTarget {
+    constructor() { super(); instance=this; }
     postMessage(message:typeof messages[number]) { messages.push(message); }
     terminate() {}
   }
@@ -134,6 +156,32 @@ test("on first launch only the private suffix queues behind the original worker 
   const work=renderLocalNeuralVoice("Ari.",profile,life.signal,"gentle",true);
   assert.equal(localNeuralVoiceReady(),false);
   assert.deepEqual(messages.map(m=>[m.type,m.text]),[["prepare",undefined],["render","Ari."]]);
+  const started:number[]=[];
+  const other=renderLocalNeuralVoice("Rue.",profile,undefined,"gentle",true,tokens=>started.push(tokens));
+  assert.equal(messages.filter(m=>m.type==="prepare").length,1);
+  assert.equal(messages.at(-1)?.reportStart,true);
+  const id=messages.at(-1)!.id;
+  const receive=(data:object)=>instance.dispatchEvent(new MessageEvent("message",{data}));
+  receive({type:"ready"});
   life.abort();
   await assert.rejects(work,/canceled/);
+  receive({type:"rendering",id:messages[1]!.id,tokens:4});
+  receive({type:"rendering",id,tokens:9});
+  assert.deepEqual(started,[9]);
+  receive({type:"rendered",id,samples:new Float32Array([.5]).buffer,sampleRate:24000});
+  assert.equal((await other).samples[0],.5);
+  receive({type:"rendering",id,tokens:9});
+  assert.deepEqual(started,[9]);
+});
+
+test("only a short name on a responsive worker can overlap a long greeting",()=>{
+  assert.equal(addressLeadDelay(18,1800,3,1),undefined);
+  assert.equal(addressLeadDelay(9,3500,3,1),undefined);
+  assert.equal(addressLeadDelay(9,1800,.7,1),undefined);
+  assert.equal(addressLeadDelay(9,1800,4,1),0);
+  const normal=addressLeadDelay(9,1800,2,1)!;
+  assert.ok(normal>0 && normal<1000);
+  assert.ok(addressLeadDelay(9,1800,2,1.1)!>normal);
+  assert.ok(addressLeadDelay(9,1800,2,1,.92)!>normal);
+  assert.ok(addressLeadDelay(12,1800,2,1)!>normal);
 });

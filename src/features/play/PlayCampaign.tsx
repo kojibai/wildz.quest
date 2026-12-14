@@ -233,6 +233,7 @@ import {
 } from "@/features/play/trainer-encounter";
 import { creatureCareNotificationSchedule, WILDZ_CARE_PERIODIC_TAG } from "@/features/pwa/creature-care-schedule";
 import { WILDZ_CARE_NOTIFICATIONS_READY, WILDZ_CARE_SCHEDULE_MESSAGE } from "@/features/pwa/pwa-events";
+import { prepareLocalNeuralVoice } from "./local-neural-voice";
 import { explorerFirstName } from "./wilds-field-reaction";
 import { isDiscoveryPhase } from "./encounter-state";
 import { WildsWorldCanvas } from "@/features/play/WildsWorldCanvas";
@@ -3282,6 +3283,23 @@ export function PlayCampaign({
     worldInputDispatcherRef.current?.({ type: "site-portal", direction, siteKey, siteRuntime, verticalWorldY });
   }, [activeTraversalCapabilities, canUseWorldStage, showWorldFeedback, siteRuntime, state.player, state.siteSpace]);
 
+  const discoveryActive = isDiscoveryPhase(state.encounter.phase);
+  // Initialize only the local acoustic graph for a named explorer with
+  // an active leader. The worker gets no name, words or playback rights.
+  const fieldAvailable = enabled && worldInteractionEnabled && !sleepingInBed &&
+    exclusiveOwner === "none" && !worldOverlayState.panelKey && !mapOpen;
+  const fieldVolume = fieldVoice && !presentation.audioSettings.muted
+    ? presentation.audioSettings.master * presentation.audioSettings.effects : 0;
+  const warmGreeting = !!firstName && !!activeAsset && !!activeCondition &&
+    !activeCondition.retiredAt && activeCondition.life !== "dead" && !marketOnly &&
+    (worldVisible || !worldDrawn) && discoveryActive && state.siteSpace.spaceId === "wildz.space.outer.v1" &&
+    fieldAvailable && fieldVolume > 0;
+  useEffect(() => {
+    if (!warmGreeting || document.hidden) return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (!connection?.saveData && !connection?.effectiveType?.includes("2g")) prepareLocalNeuralVoice();
+  }, [warmGreeting]);
+
   if (!enabled) {
     if (marketOnly) return null;
     return (
@@ -4146,7 +4164,6 @@ export function PlayCampaign({
     setMapVisited(true);
     setMapOpen(true);
   };
-  const discoveryActive = isDiscoveryPhase(state.encounter.phase);
   const activeProximity = state.encounter.phase === "idle" ? "cold" : state.encounter.proximity ?? "cold";
   const proximityLabel = state.encounter.phase === "idle"
     ? "Tap terrain to scan"
@@ -4843,8 +4860,7 @@ export function PlayCampaign({
           >
             <WildsWorldCanvas
               field={{
-                enabled: enabled && worldVisible && worldDrawn && worldInteractionEnabled && !sleepingInBed &&
-                  exclusiveOwner === "none" && !worldOverlayState.panelKey && !mapOpen,
+                enabled: fieldAvailable && worldVisible && worldDrawn,
                 owner: ownerReceizId, firstName, memories: journeyMemories, home: journeyHome?.position,
                 fire, hand, activeLight:activeWorldCapability==="light",
                 packFriend:familiar ? {name:familiar.manifest.name,count:campCounts.get(familiar.id)!} : undefined,
@@ -4853,8 +4869,7 @@ export function PlayCampaign({
                   ? ()=>requestWildsCapability("light") : undefined,
                 track: trackedDestination ? undefined : setTrackedDestination,
                 capabilities: activeTraversalCapabilities, voiceContext: presentation.voiceContext,
-                volume: fieldVoice && presentation.audioReady && !presentation.audioSettings.muted
-                  ? presentation.audioSettings.master * presentation.audioSettings.effects : 0
+                volume: presentation.audioReady ? fieldVolume : 0
               }}
               presentJoystickMovement={presentJoystickMovement}
               battleMotion={wildBattleMotion}

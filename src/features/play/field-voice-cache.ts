@@ -2,7 +2,7 @@ import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib
 import type { RenderedVoice } from "./local-neural-voice";
 import { fieldLines, fieldMomentLines } from "./field-voice-lines";
 import { fieldTrailParts } from "./field-trail-lines";
-import { joinSpeech } from "./speech-cadence";
+import { joinSpeech, trimNeuralPadding, shortenSpeechPauses } from "./speech-cadence";
 import { packedFieldAudio, packedTrailAudio } from "./field-voice-pack";
 export { fieldLines } from "./field-voice-lines";
 
@@ -82,15 +82,61 @@ export type FieldVoiceAudio = {
   text: string;
   cache?: ReturnType<typeof fieldVoiceCache>;
   cached?: RenderedVoice;
+  ending?: {words:string; audio:Promise<RenderedVoice|undefined>};
   inference?: AbortController;
 };
 
 type Address = {
   name:string;
-  render:(name:string, profile:Profile, temperament:string|undefined, signal:AbortSignal)=>Promise<RenderedVoice>;
+  render:(name:string, profile:Profile, temperament:string|undefined, signal:AbortSignal,
+    onRendering:(tokens:number,startupMs:number)=>void)=>Promise<RenderedVoice>;
 };
 
+// Let a long recorded greeting cover part of a short name's render.
+// Only overlap on a responsive worker after it confirms inference has
+// started. Keep the complete join for slow starts and long names.
+export function addressLeadDelay(tokens:number, startupMs:number, seconds:number, pitch:number, rate=1) {
+  if (!(tokens>0 && tokens<=12 && startupMs>0 && startupMs<3000 && seconds>=1.25)) return;
+  // Allow for a cold short render and extra phonemes. A slow model
+  // startup increases the margin. A completed render always wins early.
+  // Slower timbres generate more samples even for the same token count.
+  const budget = Math.max(2700, startupMs * 1.28) / Math.min(1, rate) + Math.max(0, tokens - 9) * 145;
+  return Math.max(0, Math.ceil(budget - seconds*1000/pitch));
+}
+
+async function prepareAddress(body:RenderedVoice, base:string, words:string, address:Address, profile:Profile,
+  temperament:string|undefined, signal:AbortSignal) {
+  let timer:number|undefined;
+  let release!: (value: { cached: RenderedVoice }) => void;
+  const lead = new Promise<{ cached: RenderedVoice }>(resolve => { release = resolve; });
+  const audio = address.render(words, profile, temperament, signal, (tokens, startupMs) => {
+    if (signal.aborted) return;
+    const { sampleRate } = body;
+    const trimmed = trimNeuralPadding(body.samples, sampleRate, base, .5);
+    const samples = shortenSpeechPauses(trimmed, sampleRate, base);
+    const { rate } = wildzNeuralVoiceDelivery(profile, temperament);
+    const delay = addressLeadDelay(tokens, startupMs, samples.length / sampleRate, profile.pitch, rate);
+    if (delay !== undefined) {
+      timer = window.setTimeout(() => release({ cached: { samples, sampleRate } }), delay);
+    }
+  }).catch(() => undefined);
+  try {
+    const result = await Promise.race([audio, lead]);
+    if (signal.aborted || !result) return;
+    if ("cached" in result) return { ...result, ending: { words, audio } };
+    return { cached: joinSpeech([body, result], [65]) };
+  } finally { clearTimeout(timer); }
+}
+
 export function createFieldVoiceLookup(address?:Address) {
+  function addressedBase(text: string) {
+    const end = text.slice(-1);
+    if (!address?.name || !/[.!?]/.test(end)) return;
+    const suffix = ", " + address.name + end;
+    if (!text.endsWith(suffix)) return;
+    const base = text.slice(0, -suffix.length) + end;
+    if (fixed.has(base) || moments.has(base)) return base;
+  }
   function lookup(assetId:string, profile:Profile, temperament:string|undefined, text:string, complete:boolean, signal?:AbortSignal) {
     // Keep the optional banks public. Never persist a per-asset replay key
     // for a memory, a place, or a milestone.
@@ -99,17 +145,12 @@ export function createFieldVoiceLookup(address?:Address) {
       if (parts) return packedTrailAudio(profile,temperament,parts).then(cached=>({text,cached,cache:undefined}));
       // The exact form of address comes only from this leader's current
       // session. A mismatch or missing part always uses the full live line.
-      const end=text.slice(-1);
-      if (!address?.name || !signal || !/[.!?]/.test(end)) return;
-      const suffix=", "+address.name+end;
-      if (!text.endsWith(suffix)) return;
-      const base=text.slice(0,-suffix.length)+end;
-      if (!fixed.has(base) && !moments.has(base)) return;
+      const base = addressedBase(text);
+      if (!address || !signal || !base) return;
       return packedFieldAudio(profile,temperament,base).then(async body=>{
         if (!body || signal.aborted) return;
-        const name=await address.render(address.name+end,profile,temperament,signal).catch(()=>undefined);
-        if (!name || signal.aborted) return;
-        return {text,cache:undefined,cached:joinSpeech([body,name],[65])};
+        const speech=await prepareAddress(body,base,address.name+text.slice(-1),address,profile,temperament,signal);
+        return speech && {text,cache:undefined,...speech};
       });
     }
     const cache = complete ? fieldVoiceCache(assetId,profile,temperament,text) : undefined;
@@ -128,6 +169,7 @@ export function createFieldVoiceLookup(address?:Address) {
   }
   return {
     primed: () => !!pending,
+    addressedBase,
     prime(assetId:string, profile:Profile, temperament:string|undefined, text:string,
       prepare:(signal:AbortSignal)=>void, complete = true) {
       if (pending) return;

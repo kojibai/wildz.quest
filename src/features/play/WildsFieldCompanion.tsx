@@ -95,8 +95,8 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
   const nextPreview = useRef(0);
   const opening = useMemo(()=>createFieldVoiceLookup({
     name:field?.firstName ?? "",
-    render:(name,profile,mood,signal)=>phrases(name,profile,mood,signal,
-      ()=>renderLocalNeuralVoice(name,profile,signal,mood,true))
+    render:(name,profile,mood,signal,onRendering)=>phrases(name,profile,mood,signal,
+      ()=>renderLocalNeuralVoice(name,profile,signal,mood,true,onRendering))
   }), [phrases, field?.firstName]);
   useEffect(()=>()=>opening.clear(),[opening,volume,temperament]);
 

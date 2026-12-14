@@ -1,5 +1,17 @@
 import type { RenderedVoice } from "./local-neural-voice";
 
+export function trimNeuralPadding(samples: Float32Array<ArrayBuffer>, hz: number, phrase?: string, paddingScale = 1) {
+  let start = 0, end = samples.length;
+  while (start < end && Math.abs(samples[start]!) < .001) start++;
+  if (start === end) throw new Error("wildz_silent_voice_phrase");
+  while (end > start && Math.abs(samples[end - 1]!) < .001) end--;
+  // Leave attack and breath tails intact, including soft consonants.
+  // At a join both buffers contribute padding. Retain a little more
+  // space after a sentence than between clauses, without retiming speech.
+  const attack = phrase === undefined ? .045 : .025;
+  const release = phrase === undefined ? .105 : /[.!?…]["’”)]*$/.test(phrase) ? .065 : .035;
+  return samples.subarray(Math.max(0, start - Math.round(hz * attack * paddingScale)), end + Math.round(hz * release * paddingScale));
+}
 // Cut only the middle of sustained quiet. Keep the sound on both sides,
 // including unvoiced consonants and short closures inside words. Never
 // retime or write into a cached waveform. Only count internal punctuation.

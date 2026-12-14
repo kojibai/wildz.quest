@@ -7,11 +7,14 @@ export type RenderedVoice = Readonly<{ samples: Float32Array<ArrayBuffer>; sampl
 type WorkerReply =
   | Readonly<{ type: "ready"; backend?: "webgpu" | "wasm" }>
   | Readonly<{ type: "unavailable" }>
+  | Readonly<{ type:"rendering"; id:number; tokens:number }>
   | Readonly<{ type: "rendered"; id: number; samples: ArrayBuffer; sampleRate: number; backend?: "webgpu" | "wasm" }>
   | Readonly<{ type: "render_failed"; id: number }>;
 
 let worker: Worker | null = null;
 let preparing = false;
+let preparingAt = 0;
+let startupMs = 0;
 let ready = false;
 let backend: "webgpu" | "wasm" = "wasm";
 let requestId = 0;
@@ -21,6 +24,7 @@ const pending = new Map<number, {
   reject: () => void;
   timeout: number;
   cleanup:()=>void;
+  onRendering?:(tokens:number, startupMs:number)=>void;
 }>();
 
 function ensureWorker() {
@@ -35,6 +39,7 @@ function ensureWorker() {
   worker.addEventListener("message", (event: MessageEvent<WorkerReply>) => {
     if (worker !== instance) return;
     if (event.data.type === "ready") {
+      startupMs = performance.now() - preparingAt;
       ready = true;
       backend = event.data.backend ?? "wasm";
       preparing = false;
@@ -50,6 +55,10 @@ function ensureWorker() {
     if (!("id" in event.data)) return;
     const request = pending.get(event.data.id);
     if (!request) return;
+    if (event.data.type==="rendering") {
+      request.onRendering?.(event.data.tokens,startupMs);
+      return;
+    }
     window.clearTimeout(request.timeout);
     request.cleanup();
     pending.delete(event.data.id);
@@ -83,6 +92,7 @@ export function prepareLocalNeuralVoice() {
   const localWorker = ensureWorker();
   if (!localWorker) return false;
   if (ready || preparing) return true;
+  preparingAt = performance.now();
   preparing = true;
   localWorker.postMessage({ type: "prepare" });
   return true;
@@ -108,7 +118,8 @@ export function renderLocalNeuralVoice(
   profile: ProofVoiceProfile,
   signal?: AbortSignal,
   temperament?: string,
-  startWhilePreparing = false
+  startWhilePreparing = false,
+  onRendering?:(tokens:number, startupMs:number)=>void
 ): Promise<RenderedVoice> {
   if(signal?.aborted)return Promise.reject(new Error("wildz_local_neural_voice_canceled"));
   const localWorker = ensureWorker();
@@ -140,7 +151,7 @@ export function renderLocalNeuralVoice(
       interrupt();
       reject(new Error("wildz_local_neural_voice_timeout"));
     }, neuralRenderTimeoutMs);
-    pending.set(id, { resolve, reject: () => reject(new Error("wildz_local_neural_voice_failed")), timeout, cleanup:()=>signal?.removeEventListener("abort",cancel) });
+    pending.set(id, { resolve, onRendering, reject: () => reject(new Error("wildz_local_neural_voice_failed")), timeout, cleanup:()=>signal?.removeEventListener("abort",cancel) });
     signal?.addEventListener("abort",cancel,{once:true});
     localWorker.postMessage({
       type: "render",
@@ -148,6 +159,7 @@ export function renderLocalNeuralVoice(
       text,
       voice: delivery.voice,
       alternateShare: delivery.alternateShare,
+      ...(onRendering ? {reportStart:true} : {}),
       speed: delivery.rate
     });
   });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createVoicePhraseCache, creatureVoiceBusy, prepareFieldOpening, speakFieldLine } from "../src/features/play/creature-voice-playback";
+import { beginCreatureVoiceStream, createVoicePhraseCache, creatureVoiceBusy, prepareFieldOpening, speakFieldLine } from "../src/features/play/creature-voice-playback";
 import { createFieldVoiceLookup, fieldLines, fieldVoiceCache } from "../src/features/play/field-voice-cache";
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 
@@ -19,6 +19,7 @@ test("walking speech waits off the game loop for local neural audio and never fa
     terminate() {}
   }
   const node = {connect(){},disconnect(){}};
+  const starts:number[]=[];
   const sources: {onended?:()=>void}[] = [];
   const context = Object.assign(new EventTarget(), {
     state:"running",currentTime:0,destination:{},
@@ -27,7 +28,7 @@ test("walking speech waits off the game loop for local neural audio and never fa
     createGain:()=>({...node,gain:{}}),
     createBuffer:(_channels:number,size:number,rate:number)=>({duration:size/rate,getChannelData:()=>new Float32Array(size)}),
     createBufferSource:()=>{
-      const source = {...node,playbackRate:{},detune:{},start(){},stop(){},onended:undefined};
+      const source = {...node,playbackRate:{},detune:{},start(at:number){starts.push(at);},stop(){},onended:undefined};
       sources.push(source);
       return source;
     }
@@ -85,7 +86,7 @@ test("walking speech waits off the game loop for local neural audio and never fa
     sources[0]!.onended!();
     await tick();
     assert.equal(creatureVoiceBusy(),false);
-    engines.length=sources.length=0;
+    engines.length=starts.length=sources.length=0;
     const stale = say("Gone.");
     await tick();
     stale.controller.abort();
@@ -155,6 +156,65 @@ test("walking speech waits off the game loop for local neural audio and never fa
       assert.ok(performance.now()-start < 500);
       sources.at(-1)!.onended!();
       await tick();
+    }
+    // The grace applies only to an active exact match. Cancelling before
+    // a late result returns must leave the audio graph and speaker free.
+    {
+      const text = "This is where we met. I remember you, Ari.";
+      const lookup = createFieldVoiceLookup({name:"Ari",render:async()=>assert.fail("unexpected render")});
+      const controller = new AbortController();
+      const end = performance.now() + 3500;
+      const caption = {end};
+      const prior: number = sources.length;
+      const clip = {samples:new Float32Array(24000).fill(.2), sampleRate:24000};
+      let deliver!: () => void;
+      const pending = new Promise<{text:string;cached:typeof clip}>(resolve=>{
+        deliver = () => resolve({text,cached:clip});
+      });
+      speakFieldLine("held-leader",profile,text,{
+        uPulse:123,birthMomentMs:1,fieldContext:context as unknown as AudioContext,onMouth:()=>{}
+      },controller.signal,caption,{...lookup,take:()=>pending});
+      await tick();
+      assert.equal(caption.end,end+1500);
+      assert.equal(creatureVoiceBusy(),false);
+      controller.abort();
+      deliver();
+      await tick();
+      assert.equal(sources.length,prior);
+    }
+    // Simulate a name arriving after its public lead starts. A cancelled
+    // greeting must not speak the name even if its queued job finishes.
+    for (const stop of [false,true]) {
+      const prior: number = sources.length;
+      const count: number = requests.length;
+      const text="This is where we met. I remember you, Ari.";
+      const controller=new AbortController();
+      const clip={samples:new Float32Array(48000).fill(.2),sampleRate:24000};
+      let complete!:(part:typeof clip)=>void;
+      const ending=new Promise<typeof clip>(resolve=>{ complete=resolve; });
+      const stream=beginCreatureVoiceStream("held-leader",profile,{
+        uPulse:123,birthMomentMs:1,fieldContext:context as unknown as AudioContext,
+        fieldAudio:{text,cached:clip,ending:{words:"Ari.",audio:ending}},
+        onMouth:()=>{}
+      },controller.signal);
+      stream.pushText(text);
+      stream.finish();
+      await tick();
+      assert.equal(sources.length,prior+1);
+      assert.equal(creatureVoiceBusy(),true);
+      if (stop) controller.abort();
+      complete(clip);
+      await tick();
+      assert.equal(requests.length,count,"no duplicate render for a prepared name");
+      assert.equal(sources.length,prior+(stop?1:2));
+      if (!stop) {
+        assert.ok(starts[prior+1]! > starts[prior]!+1);
+        sources[prior]!.onended!();
+        assert.equal(creatureVoiceBusy(),true);
+        sources[prior+1]!.onended!();
+      }
+      assert.equal(await stream.completed,!stop);
+      assert.equal(creatureVoiceBusy(),false);
     }
   } finally {
     for (const [key, descriptor] of before) {
