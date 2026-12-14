@@ -82,7 +82,10 @@ function sanitizeExplorer(value: unknown): PublicWildzProfile["explorer"] {
     if (isFaceFit(worn.portrait) && typeof worn.portrait.skin === "string") look.portrait = worn.portrait;
   }
   return {
-    ...(Object.keys(look).length ? { look } : {}),
+    // A saved empty selection is the original outfit. Older publications
+    // omitted this field entirely, so they cannot tell us what is worn.
+    ...(Object.keys(look).length || (explorer.look && typeof explorer.look === "object"
+      && !Array.isArray(explorer.look) && Object.values(explorer.look).every(item => item === undefined)) ? { look } : {}),
     gender: explorer.gender,
     traits: traits as WildzCharacterGenesis["traits"],
     digest

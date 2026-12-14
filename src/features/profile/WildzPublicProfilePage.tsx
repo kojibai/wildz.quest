@@ -7,12 +7,28 @@ import type { PublicWildzProfile } from "./public-profile";
 import { fetchPublicWildzProfile } from "./public-profile-reader";
 import { retainWildzProfilePage, retainedWildzProfilePage, type WildzProfilePageSeed } from "./profile-page-seed";
 import { WildzProfileSheet } from "./WildzProfileSheet";
+import { openHeldProfileExplorer } from "./held-profile-explorer";
 
 export function WildzPublicProfilePage({ username, initialSeed = null }: { username: string; initialSeed?: WildzProfilePageSeed | null }) {
   const carriedSeed = initialSeed?.profile.username === username ? initialSeed : retainedWildzProfilePage(username);
   const [profile, setProfile] = useState<PublicWildzProfile | null>(() => carriedSeed?.profile ?? null);
   const [status, setStatus] = useState("Loading explorer…");
   const [attempt, setAttempt] = useState(0);
+  const digest = profile?.username === username ? profile.explorer?.digest : undefined;
+  const [held, setHeld] = useState<Pick<PublicWildzProfile, "username" | "explorer"> | null>(null);
+  useEffect(() => {
+    if (!digest) return;
+    let revision = 0;
+    const reopen = () => {
+      const read = ++revision;
+      void openHeldProfileExplorer(username, digest).then(explorer => {
+        if (read === revision) setHeld(explorer ? { username, explorer } : null);
+      }).catch(() => { /* A storage interruption cannot replace an already visible look. */ });
+    };
+    reopen();
+    window.addEventListener("focus", reopen);
+    return () => { ++revision; window.removeEventListener("focus", reopen); };
+  }, [username, digest]);
   useEffect(() => {
     let active = true;
     let pending = false;
@@ -31,8 +47,10 @@ export function WildzPublicProfilePage({ username, initialSeed = null }: { usern
       try {
         const value = await fetchPublicWildzProfile(username, globalThis.fetch, { signal: controller.signal });
         if (!active) return;
-        if (value) retainWildzProfilePage({ profile: value, cards: carried?.cards ?? [], values: carried?.values ?? {}, summaries: carried?.summaries, artwork: carried?.artwork ?? {}, ...(carried?.vaultPacket ? { vaultPacket: carried.vaultPacket } : {}) });
-        setProfile(previous => canonicalPortableCardJson(previous) === canonicalPortableCardJson(value) ? previous : value);
+        if (value) {
+          retainWildzProfilePage({ profile: value, cards: carried?.cards ?? [], values: carried?.values ?? {}, summaries: carried?.summaries, artwork: carried?.artwork ?? {}, ...(carried?.vaultPacket ? { vaultPacket: carried.vaultPacket } : {}) });
+          setProfile(previous => canonicalPortableCardJson(previous) === canonicalPortableCardJson(value) ? previous : value);
+        }
         setStatus(value ? "" : "This profile is not live yet. Its owner can open Profile in Wildz to publish it.");
       } catch {
         if (active) setStatus("The profile could not be loaded. Check your connection and try again.");
@@ -57,9 +75,12 @@ export function WildzPublicProfilePage({ username, initialSeed = null }: { usern
       document.removeEventListener("visibilitychange", wake);
     };
   }, [username, attempt, initialSeed]);
+  const local = held?.username === username && held.explorer?.digest === digest ? held.explorer : null;
+  const visible = profile && local && (!profile.explorer?.look || Object.keys(local.look ?? {}).length)
+    ? { ...profile, explorer: local } : profile;
   return <main className="wildz-public-profile-page">
     <nav aria-label="Profile navigation"><Link href="/">← Enter Wildz</Link><span>{username}</span></nav>
-    {profile ? <WildzProfileSheet standalone key={profile.username} profile={profile} initialSeed={carriedSeed ?? undefined} /> : <section className="wildz-public-profile-empty"><h1>{username}</h1><p role="status">{status}</p>{status !== "Loading explorer…" && <button type="button" onClick={() => setAttempt(value => value + 1)}>Try again</button>}</section>}
+    {visible ? <WildzProfileSheet standalone key={visible.username} profile={visible} initialSeed={carriedSeed ?? undefined} /> : <section className="wildz-public-profile-empty"><h1>{username}</h1><p role="status">{status}</p>{status !== "Loading explorer…" && <button type="button" onClick={() => setAttempt(value => value + 1)}>Try again</button>}</section>}
     <footer className="wildz-public-profile-links"><Link prefetch={false} href="/guide">How to play Wildz</Link><Link prefetch={false} href="/about">About the game</Link><Link prefetch={false} href="/laws">World law</Link></footer>
   </main>;
 }

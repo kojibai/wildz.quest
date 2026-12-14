@@ -328,13 +328,15 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const hasLocalLook = worn?.scope===wardrobeScope;
   const hasPortrait = hasLocalLook && "portrait" in worn.look;
   useEffect(() => {
-    if (!wardrobeScope || hasLocalLook || standaloneMarket) return;
+    // Standalone Market also distributes the owner's profile. Read the same
+    // selected originals after opening it, without delaying the catalogue.
+    if (!wardrobeScope || hasLocalLook) return;
     let active = true;
     void readOpeningStyles(wardrobeScope, wardrobeOwner).then(look => {
       if (active) setWorn(previous => previous?.scope === wardrobeScope ? {scope:wardrobeScope,look:{...look,...previous.look}} : {scope: wardrobeScope, look});
     }).catch(() => { /* Never clear a held look on a read failure. */ });
     return () => { active = false; };
-  }, [wardrobeScope, wardrobeOwner, hasLocalLook, standaloneMarket]);
+  }, [wardrobeScope, wardrobeOwner, hasLocalLook]);
   useEffect(()=>{
     if(!wardrobeScope || !identity?.keyId || !campaignCharacter || !worldPainted || hasPortrait || standaloneMarket)return;
     let active=true;
@@ -390,9 +392,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     displayName: ownerDisplayName ?? undefined,
     avatarImageUrl,
     explorer: campaignCharacter ?? character,
-    look: equipped,
+    look: hasLocalLook ? worn.look : undefined,
     assets: ownerPlayState.inventory
-  }), [avatarImageUrl, character, campaignCharacter, equipped, ownerDisplayName, ownerPlayState.inventory, ownerUsername]);
+  }), [avatarImageUrl, character, campaignCharacter, hasLocalLook, worn, ownerDisplayName, ownerPlayState.inventory, ownerUsername]);
   const profileOwnerKeyId = identity?.keyId ?? "";
   const [ownerProfileSeed, setOwnerProfileSeed] = useState<WildzProfilePageSeed>();
   const ownerSeedSource = useRef({ profile: ownerSourceProfile, assets: ownerPlayState.inventory });
@@ -841,7 +843,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             crewCustody: resumed.restore.crewCustody,
             restoreEpoch: resumed.restore.restoreEpoch
           };
-          const restoredLook=standaloneMarket?null:await readOpeningLook(next).catch(()=>null);
+          const restoredLook = await readOpeningLook(next).catch(() => null);
           if(!active)return;
           if(restoredLook)setWorn(restoredLook);
           resetCheckpointAfterRestore(next);
@@ -870,7 +872,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       const durableOwner = snapshot.playState !== null;
       // Verify only locally held styles alongside the position read. Publish
       // both together so the first explorer render has the saved appearance.
-      const openingLook = standaloneMarket ? null : readOpeningLook(snapshot).catch(()=>null);
+      const openingLook = readOpeningLook(snapshot).catch(() => null);
       const checkpointBaseline = snapshot.playState ?? createOwnerBoundInitialPlayState(
         snapshot.session.actorId,
         snapshot.session.createdAt
@@ -908,7 +910,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       if (active) setIdentityError(cause instanceof Error ? cause.message : "Unable to prepare your Receiz ID.");
     });
     return () => { active = false; };
-  }, [acceptSnapshot, resetCheckpointAfterRestore, runtimeCheckpointStore, standaloneMarket]);
+  }, [acceptSnapshot, resetCheckpointAfterRestore, runtimeCheckpointStore]);
 
   const completeGenesis = useCallback(async (next: WildzCharacterGenesis) => {
     const current = continuityRef.current;

@@ -21,7 +21,7 @@ export interface WildzContinuityDatabase {
   ): Promise<T>;
 }
 
-const DEFAULT_DATABASE_NAME = "receiz.wildz.continuity.v1";
+export const DEFAULT_DATABASE_NAME = "receiz.wildz.continuity.v1";
 const DATABASE_VERSION = 4;
 const PENDING_EXPIRY_INDEX = "expiresAtMs";
 const STORE_NAMES: readonly WildzStoreName[] = ["wrappingKeys", "identities", "ownerStates", "meta", "pendingRestores", "artifacts"];

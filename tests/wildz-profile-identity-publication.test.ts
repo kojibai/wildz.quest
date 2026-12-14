@@ -6,6 +6,34 @@ import {parseSignedWildzProfilePublication} from "../src/lib/receiz/wildz-profil
 import {publishWildzProfileWithIdentityProof} from "../src/lib/receiz/wildz-profile-identity-publication";
 import type {WildzIdentityRepository, WildzIdentitySession} from "../src/lib/receiz/wildz-identity-repository";
 
+test("the profile and Market sign the same five equipped pieces and an intentional return to the original look", async () => {
+  const { generateIdentityBoundWildzCharacter } = await import("../src/features/identity/wildz-genesis");
+  const { categories, piece } = await import("../src/features/wardrobe/styles");
+  const { parseSignedWildzMarketCollection } = await import("../src/lib/receiz/wildz-market-collection");
+  const { keyFile } = await createReceizIdIdentity({ username: "style_keeper", displayName: "Keeper" });
+  const session: WildzIdentitySession = {
+    schema: "receiz.wildz.identity_session.v1", keyId: keyFile.keyId, createdAt: keyFile.issuedAt,
+    actorId: "style_keeper", username: "style_keeper", displayName: "Keeper",
+    portableStateStatus: "verified", localAuthority: "verified", remoteStatus: "offline"
+  };
+  const repository: Pick<WildzIdentityRepository, "active" | "withKeyFile"> = {
+    active: async () => session, withKeyFile: async (_id, op) => op(keyFile)
+  };
+  const explorer = generateIdentityBoundWildzCharacter(session);
+  for (const look of [Object.fromEntries(categories.map(slot => [slot, piece(explorer.digest, slot, 1)])), {}]) {
+    const profile = sanitizePublicWildzProfile({ username: session.username, explorer: { ...explorer, look } });
+    const fetcher = (async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      const { record } = parseSignedWildzProfilePublication(body.signedPublication, profile);
+      parseSignedWildzMarketCollection(body.marketCollectionPublication, record);
+      assert.deepEqual(record.profile.explorer?.look, look);
+      assert.equal("identityRef" in record.profile.explorer!, false);
+      return Response.json({ ok: true, profile: record.profile, collectionPublished: true });
+    }) as typeof fetch;
+    await publishWildzProfileWithIdentityProof(profile, { repository, fetcher, assets: [], publishMarketCollection: true });
+  }
+});
+
 test("profile relay carries a valid local signature constrained to the exact public profile", async () => {
   const identity = await createReceizIdIdentity({username:"signed_profile",displayName:"Signed Profile"});
   const session: WildzIdentitySession = {schema:"receiz.wildz.identity_session.v1",keyId:identity.keyFile.keyId,actorId:"signed_profile",username:"signed_profile",displayName:"Signed Profile",portableStateStatus:"verified",localAuthority:"verified",remoteStatus:"connected"};

@@ -56,6 +56,45 @@ test("public profile accepts only complete bounded explorer traits", () => {
   assert.equal(malformed.explorer, null);
 });
 
+test("a legacy explorer has no inferred clothes, while choosing the original look survives publication", async () => {
+  const { generateIdentityBoundWildzCharacter } = await import("../src/features/identity/wildz-genesis");
+  const explorer = generateIdentityBoundWildzCharacter({ keyId: "test-owner", createdAt: "2026-08-10T19:00:00.000Z" });
+  const source = { username: "fern", explorer, assets: [] };
+  const legacy = publicProfile.createOwnerPublicWildzProfile(source);
+  assert.equal("look" in legacy.explorer!, false);
+  const original = publicProfile.createOwnerPublicWildzProfile({ ...source, look: {} });
+  assert.deepEqual(sanitizePublicWildzProfile(JSON.parse(JSON.stringify(original))).explorer?.look, {});
+});
+
+test("the standalone owner uses the game's exact five pieces offline only for the active character", async () => {
+  const { generateIdentityBoundWildzCharacter } = await import("../src/features/identity/wildz-genesis");
+  const { categories, piece, dress } = await import("../src/features/wardrobe/styles");
+  const { projectWildsExplorerAppearance } = await import("../src/features/play/wilds-explorer-appearance");
+  const { readHeldProfileExplorer } = await import("../src/features/profile/held-profile-explorer");
+  const owner = { keyId: "test-owner", username: "fern", actorId: "fern", createdAt: "2026-08-10T19:00:00.000Z" };
+  const character = generateIdentityBoundWildzCharacter(owner);
+  const look = Object.fromEntries(categories.map(slot => [slot, piece(character.digest, slot, 1)]));
+  const active = async () => owner;
+  let reads = 0;
+  const read = async (scope: string, handle: string) => {
+    reads++;
+    assert.equal(scope, owner.keyId + "/" + character.digest);
+    assert.equal(handle, "fern.receiz.id");
+    return look;
+  };
+  assert.equal(await readHeldProfileExplorer("@guest", character.digest, active, read), null);
+  assert.equal(await readHeldProfileExplorer("@fern", "another-character", active, read), null);
+  assert.equal(reads, 0);
+  const held = await readHeldProfileExplorer("@fern", character.digest, active, read);
+  assert.ok(held);
+  assert.equal("identityRef" in held, false);
+  assert.deepEqual(held.look, look);
+  assert.deepEqual(dress(projectWildsExplorerAppearance(held),held.look), dress(projectWildsExplorerAppearance(character),look));
+  let switched = false;
+  assert.equal(await readHeldProfileExplorer("@fern", character.digest, async () => switched ? null : owner,
+    async () => { switched = true; return look; }), null);
+});
+
 test("public explorer keeps the worn model and fitted proportions through re-publication, without source files or identity", async () => {
   const { generateWildzCharacter } = await import("../src/features/identity/wildz-genesis");
   const { piece, dress } = await import("../src/features/wardrobe/styles");
