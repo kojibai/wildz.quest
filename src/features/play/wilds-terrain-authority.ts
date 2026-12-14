@@ -77,18 +77,22 @@ function unmaskedElevation(x: number, z: number) {
 
 // The authored routes are immutable. Compute segment invariants once instead of
 // allocating a point and projection for every segment of every terrain sample.
+const ROUTE_BLEND = 1.1;
 const routeSegments = WILDS_MAJOR_ROUTES.flatMap(route => route.points.slice(1).map((end, index) => {
   const start = route.points[index]!;
   const dx = end.x - start.x;
   const dz = end.z - start.z;
-  return { x: start.x, z: start.z, dx, dz, lengthSquared: dx * dx + dz * dz };
+  return { x: start.x, z: start.z, dx, dz, lengthSquared: dx * dx + dz * dz,
+    minX: Math.min(start.x, end.x) - ROUTE_BLEND, maxX: Math.max(start.x, end.x) + ROUTE_BLEND,
+    minZ: Math.min(start.z, end.z) - ROUTE_BLEND, maxZ: Math.max(start.z, end.z) + ROUTE_BLEND };
 }));
 
-function nearestRouteProjection(x: number, z: number): RouteProjection {
+function nearestRouteProjection(x: number, z: number, local = false): RouteProjection {
   let nearestX = x;
   let nearestZ = z;
   let nearestDistance = Number.POSITIVE_INFINITY;
   for (const segment of routeSegments) {
+    if (local && (x < segment.minX || x > segment.maxX || z < segment.minZ || z > segment.maxZ)) continue;
     const amount = segment.lengthSquared === 0 ? 0
       : clamp(((x - segment.x) * segment.dx + (z - segment.z) * segment.dz) / segment.lengthSquared, 0, 1);
     const projectedX = segment.x + segment.dx * amount;
@@ -113,11 +117,10 @@ export function distanceToWildsMajorRoute(x: number, z: number) {
   return quantize(nearestRouteProjection(x, z).distance);
 }
 
-function routeMaskedElevation(x: number, z: number, elevation: number) {
-  const projection = nearestRouteProjection(x, z);
-  if (projection.distance >= 1.1) return elevation;
+function routeMaskedElevation(projection: RouteProjection, elevation: number) {
+  if (projection.distance >= ROUTE_BLEND) return elevation;
   const routeGrade = Math.max(-0.82, unmaskedElevation(projection.x, projection.z));
-  const blend = 1 - smoothstep(projection.distance / 1.1);
+  const blend = 1 - smoothstep(projection.distance / ROUTE_BLEND);
   return elevation + (routeGrade - elevation) * blend;
 }
 
@@ -168,11 +171,27 @@ function finiteCoordinate(value: number) {
   return Number.isFinite(value) ? clamp(value, -500_000_000, 500_000_000) : 0;
 }
 
+// Outside the authored footprints the entire normal stencil can use the
+// original noise directly. No cache of arbitrary player positions is needed.
+const maskExtent = Math.max(
+  ...routeSegments.map(s => Math.max(-s.minX, s.maxX, -s.minZ, s.maxZ)),
+  ...landmarkMasks.map(m => Math.max(Math.abs(m.x), Math.abs(m.z)) + m.outerRadius),
+  ...overlookMasks.map(m => Math.max(Math.abs(m.x), Math.abs(m.z)) + 4.4)
+);
+function localRoute(x: number, z: number) {
+  return Math.abs(x) > maskExtent || Math.abs(z) > maskExtent ? null : nearestRouteProjection(x, z, true);
+}
+
+function elevationAt(x: number, z: number, route: RouteProjection | null) {
+  const base = unmaskedElevation(x, z);
+  if (!route) return quantize(base);
+  const graded = landmarkMaskedElevation(x, z, routeMaskedElevation(route, base));
+  return quantize(clamp(overlookMaskedElevation(x, z, graded), TERRAIN_MIN, TERRAIN_MAX));
+}
+
 export function wildsTerrainElevation(x: number, z: number) {
-  const safeX = finiteCoordinate(x);
-  const safeZ = finiteCoordinate(z);
-  const base = unmaskedElevation(safeX, safeZ);
-  return quantize(clamp(overlookMaskedElevation(safeX, safeZ, landmarkMaskedElevation(safeX, safeZ, routeMaskedElevation(safeX, safeZ, base))), TERRAIN_MIN, TERRAIN_MAX));
+  const safeX = finiteCoordinate(x), safeZ = finiteCoordinate(z);
+  return elevationAt(safeX, safeZ, localRoute(safeX, safeZ));
 }
 
 function regionIdFor(x: number, z: number) {
@@ -209,16 +228,42 @@ function classifySurface(elevation: number, slope: number, routeDistance: number
   return "grass";
 }
 
-export function sampleWildsTerrain(x: number, z: number): WildsTerrainSample {
-  const safeX = finiteCoordinate(x);
-  const safeZ = finiteCoordinate(z);
-  const elevation = wildsTerrainElevation(safeX, safeZ);
+function gradientAt(safeX: number, safeZ: number) {
   const riseX = (wildsTerrainElevation(safeX + NORMAL_SAMPLE_DISTANCE, safeZ) - wildsTerrainElevation(safeX - NORMAL_SAMPLE_DISTANCE, safeZ)) / (NORMAL_SAMPLE_DISTANCE * 2);
   const riseZ = (wildsTerrainElevation(safeX, safeZ + NORMAL_SAMPLE_DISTANCE) - wildsTerrainElevation(safeX, safeZ - NORMAL_SAMPLE_DISTANCE)) / (NORMAL_SAMPLE_DISTANCE * 2);
+  return { riseX, riseZ, slope: quantize(Math.hypot(riseX, riseZ)) };
+}
+
+/** Water mesh cells outside the shallow band never need four slope probes. */
+export function isWildsShallowTerrain(x: number, z: number) {
+  const safeX = finiteCoordinate(x), safeZ = finiteCoordinate(z);
+  const route = localRoute(safeX, safeZ);
+  const elevation = elevationAt(safeX, safeZ, route);
+  if (wildsTerrainWaterSurface(elevation) !== "shallow-water") return false;
+  return classifySurface(elevation, gradientAt(safeX, safeZ).slope, route ? quantize(route.distance) : Infinity) === "shallow-water";
+}
+
+/** Mesh vertices need no region lookup, traversal list or material identifier. */
+export function sampleWildsTerrainShape(x: number, z: number) {
+  const safeX = finiteCoordinate(x), safeZ = finiteCoordinate(z);
+  const route = localRoute(safeX, safeZ);
+  const elevation = elevationAt(safeX, safeZ, route);
+  const { riseX, riseZ, slope } = gradientAt(safeX, safeZ);
   const normalLength = Math.hypot(riseX, 1, riseZ) || 1;
-  const slope = quantize(Math.hypot(riseX, riseZ));
-  const routeDistance = distanceToWildsMajorRoute(safeX, safeZ);
+  // Surface classification only uses the 0.55 m trail band, wholly inside
+  // the elevation blend. Unbounded distance queries still scan every route.
+  const routeDistance = route ? quantize(route.distance) : Infinity;
   const surface = classifySurface(elevation, slope, routeDistance);
+  const normal = {
+    x: quantize(-riseX / normalLength),
+    y: quantize(1 / normalLength),
+    z: quantize(-riseZ / normalLength)
+  };
+  return { elevation, normal, slope, surface };
+}
+
+export function sampleWildsTerrain(x: number, z: number): WildsTerrainSample {
+  const { elevation, normal, slope, surface } = sampleWildsTerrainShape(x, z);
   const traversal: readonly WildsTraversalRequirement[] = surface === "deep-water"
     ? [{ kind: "swim" }]
     : surface === "rock" && slope >= 0.78
@@ -227,15 +272,11 @@ export function sampleWildsTerrain(x: number, z: number): WildsTerrainSample {
   return {
     version: WILDS_TERRAIN_VERSION,
     elevation,
-    normal: {
-      x: quantize(-riseX / normalLength),
-      y: quantize(1 / normalLength),
-      z: quantize(-riseZ / normalLength)
-    },
+    normal,
     slope,
     surface,
     waterDepth: quantize(Math.max(0, -1.1 - elevation)),
-    regionId: regionIdFor(safeX, safeZ),
+    regionId: regionIdFor(finiteCoordinate(x), finiteCoordinate(z)),
     materialId: `wildz.terrain.material.${surface}.v1`,
     traversal
   };

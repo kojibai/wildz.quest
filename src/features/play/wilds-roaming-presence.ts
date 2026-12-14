@@ -1,7 +1,7 @@
 import type { WildzVaultCardMembershipProof } from "../../lib/receiz/wildz-vault-card-admission";
 import type { PortableCardAsset } from "./portable-card";
 import { expirePresence, type WildsPresence } from "./multiplayer-core";
-import { projectWildsCrewMap, type WildsCrewMapMarker, type WildsCrewMapSource } from "./wilds-crew-map";
+import { projectWildsCrewPositions, type WildsCrewMapMarker, type WildsCrewMapSource } from "./wilds-crew-map";
 
 export const WILDS_ROAMING_PRESENCE_LIMIT = 32;
 export const WILDS_ROAMING_MARKER_LIMIT = 256;
@@ -33,16 +33,12 @@ export function sanitizeWildsRoamingPresence(player: Pick<WildsPresence, "player
 
 /** Read current physical anchors only when the existing presence heartbeat runs. */
 export function buildWildsRoamingPresenceUploads(source?: WildsCrewMapSource, admissionForCard?: (card: PortableCardAsset) => WildzVaultCardMembershipProof | null): WildsRoamingPresenceUpload[] {
-  if (!source) return [];
-  const cards = new Map(source.cards.map(card => [card.id, card]));
-  return projectWildsCrewMap(source).slice(0, WILDS_ROAMING_PRESENCE_LIMIT).flatMap(marker => {
-    const card = cards.get(marker.assetId);
-    if (!card) return [];
+  return projectWildsCrewPositions<WildsRoamingPresenceUpload>(source, WILDS_ROAMING_PRESENCE_LIMIT, (marker, card) => {
     const phase = marker.status.includes("blocked") || marker.status === "Blocked" ? "blocked"
       : marker.status.includes("paused") || marker.status === "Paused" ? "paused"
       : marker.returning ? "returning" : marker.status === "Observing" ? "observing" : "roaming";
     const cardAdmission = admissionForCard?.(card);
-    return [{ card, ...(cardAdmission ? { cardAdmission } : {}), ...marker.position, phase, returning: marker.returning }];
+    return { card, ...(cardAdmission ? { cardAdmission } : {}), ...marker.position, phase, returning: marker.returning };
   });
 }
 

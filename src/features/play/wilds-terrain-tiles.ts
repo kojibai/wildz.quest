@@ -1,7 +1,7 @@
 import {
   WILDS_TERRAIN_TILE_SIZE,
   WILDS_TERRAIN_VERSION,
-  sampleWildsTerrain,
+  sampleWildsTerrainShape,
   type WildsTerrainSample,
   type WildsTerrainSurface
 } from "./wilds-terrain-authority";
@@ -63,7 +63,7 @@ export function buildWildsTerrainTile(tileX: number, tileZ: number, segments: nu
     for (let gridX = 0; gridX <= segments; gridX += 1) {
       const x = quantize(originX + (gridX / segments) * WILDS_TERRAIN_TILE_SIZE);
       const z = quantize(originZ + (gridZ / segments) * WILDS_TERRAIN_TILE_SIZE);
-      const sample = sampleWildsTerrain(x, z);
+      const sample = sampleWildsTerrainShape(x, z);
       vertices.push({
         gridX,
         gridZ,

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { buildWildsRoamingPresenceUploads, WILDS_ROAMING_PRESENCE_LIMIT } from "../src/features/play/wilds-roaming-presence";
 import { projectWildsCrewMap, projectWildsCrewMinimapPoint, type WildsCrewMapSource } from "../src/features/play/wilds-crew-map";
 import type { PortableCardAsset } from "../src/features/play/portable-card";
 import type { WildsCrewExpedition } from "../src/features/play/wilds-crew-expedition";
@@ -44,4 +45,30 @@ test("minimap keeps distant creatures at the rim and nearby coordinates at exist
   const point = projectWildsCrewMinimapPoint({ x: -1000, z: -1000 }, { x: 0, z: 0 });
   assert.equal(point.distant, true);
   assert.ok(Math.abs(Math.hypot(point.x - 90, point.y - 90) - 82) < .0001);
+});
+
+test("an empty expedition list never scans the vault on map refresh or heartbeat", () => {
+  const empty = source(0);
+  Object.defineProperty(empty, "cards", {get() { throw Error("unnecessary vault scan"); }});
+  assert.deepEqual(projectWildsCrewMap(empty), []);
+  assert.deepEqual(buildWildsRoamingPresenceUploads(empty), []);
+});
+
+test("presence stops at its limit with the exact admitted cards, while the map stays complete", () => {
+  const input = source(WILDS_ROAMING_PRESENCE_LIMIT + 8);
+  row(input,0,{phase:"completed"});
+  row(input,1,{proofDigest:"stale"});
+  const cards = input.cards;
+  const markers = projectWildsCrewMap(input);
+  assert.equal(markers.length,cards.length-2);
+  input.cards = new Proxy(cards, {get(target,key,receiver) {
+    if (key === String(WILDS_ROAMING_PRESENCE_LIMIT + 2)) throw Error("scanned beyond upload limit");
+    return Reflect.get(target,key,receiver);
+  }});
+  const uploads = buildWildsRoamingPresenceUploads(input);
+  assert.equal(uploads.length,WILDS_ROAMING_PRESENCE_LIMIT);
+  uploads.forEach((upload,i) => {
+    assert.equal(upload.card,cards[i+2]);
+    assert.equal(upload.card.id,markers[i]!.assetId);
+  });
 });

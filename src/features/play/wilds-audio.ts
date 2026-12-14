@@ -78,12 +78,38 @@ export const DEFAULT_WILDS_AUDIO_SETTINGS: WildsAudioSettings = {
 
 type AudioParamLike = {
   setValueAtTime(value: number, time: number): void;
+  linearRampToValueAtTime?(value: number, time: number): void;
+  cancelAndHoldAtTime?(time: number): void;
+  readonly value?: number;
   exponentialRampToValueAtTime(value: number, time: number): void;
   cancelScheduledValues?(time: number): void;
   setTargetAtTime?(value: number, time: number, timeConstant: number): void;
 };
 
+// Schedule on the audio clock. No timers, delayed playback or per-frame work.
+function fadeIn(gain: AudioParamLike, now: number, duration: number, volume: number) {
+  if (!gain.linearRampToValueAtTime) {
+    gain.setValueAtTime(.0001, now);
+    gain.exponentialRampToValueAtTime(volume, now + duration);
+    return;
+  }
+  gain.setValueAtTime(0, now);
+  gain.linearRampToValueAtTime(volume * .08, now + duration * .2);
+  gain.linearRampToValueAtTime(volume * .92, now + duration * .8);
+  gain.linearRampToValueAtTime(volume, now + duration);
+}
+
+function holdGain(gain: AudioParamLike, now: number, fallback: number) {
+  if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(now);
+  else {
+    const level = gain.value ?? fallback;
+    gain.cancelScheduledValues?.(now);
+    gain.setValueAtTime(level, now);
+  }
+}
+
 type OscillatorLike = {
+  onended?: (() => void) | null;
   type: string;
   frequency: AudioParamLike;
   connect(target: unknown): void;
@@ -477,7 +503,21 @@ export function createWildsAudioRuntime(
     const end = now + next.crossfadeSeconds;
     const oldSources = programSources;
     programSources = [];
-    stopAmbience();
+    // The temporary low notes can still be rising when decoding finishes.
+    // Release them briefly at their actual level instead of cutting mid-cycle.
+    for (const { oscillator, gain } of ambience) {
+      if (gain.gain.linearRampToValueAtTime) {
+        holdGain(gain.gain, now, 0);
+        gain.gain.linearRampToValueAtTime(0, now + .08);
+        oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+        oscillator.stop(now + .08);
+      } else {
+        oscillator.stop();
+        oscillator.disconnect();
+        gain.disconnect();
+      }
+    }
+    ambience = [];
     for (const assetId of assetIds) {
       const asset = WILDS_AUDIO_BY_ID.get(assetId);
       const buffer = buffers.get(assetId);
@@ -487,8 +527,11 @@ export function createWildsAudioRuntime(
       const volume = Math.max(0.0001, settings.master * (asset.kind === "music" ? settings.music : settings.ambience));
       source.buffer = buffer;
       source.loop = asset.loop;
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(volume, end);
+      if (!oldSources.length) fadeIn(gain.gain, now, next.crossfadeSeconds, volume);
+      else {
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(volume, end);
+      }
       source.connect(gain);
       gain.connect(context.destination);
       source.onended = () => { source.disconnect(); gain.disconnect(); };
@@ -496,8 +539,9 @@ export function createWildsAudioRuntime(
       programSources.push({ source, gain, kind: asset.kind });
     }
     oldSources.forEach(({ source, gain, kind }) => {
-      gain.gain.setValueAtTime(Math.max(0.0001, settings.master * (kind === "music" ? settings.music : settings.ambience)), now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, end);
+      holdGain(gain.gain, now, settings.master * settings[kind]);
+      if (gain.gain.value === 0 && gain.gain.linearRampToValueAtTime) gain.gain.linearRampToValueAtTime(0, end);
+      else gain.gain.exponentialRampToValueAtTime(0.0001, end);
       try { source.stop(end); } catch { /* A completed loop needs no further cleanup. */ }
     });
     programMemory = {
@@ -534,6 +578,7 @@ export function createWildsAudioRuntime(
       if (context===active && !destroyed && (!active.state || active.state==="running")) unlocked=true;
     },
     setSettings(next: WildsAudioSettings) {
+      const previous = settings;
       settings = normalizeWildsAudioSettings(next);
       if (settings.muted) {
         sceneRequest += 1;
@@ -545,10 +590,14 @@ export function createWildsAudioRuntime(
           gain.gain.cancelScheduledValues?.(context!.currentTime);
           gain.gain.setValueAtTime(Math.min(.35, sound.gain * settings.master * (sound.group === "effects" ? settings.effects : settings.ambience)),context!.currentTime);
         });
-        programSources.forEach(({ gain, kind }) => gain.gain.setValueAtTime(
-          Math.max(0.0001, settings.master * (kind === "music" ? settings.music : settings.ambience)),
-          context!.currentTime
-        ));
+        programSources.forEach(({ gain, kind }) => {
+          if (previous.master === settings.master && previous[kind] === settings[kind]) return;
+          const now = context!.currentTime;
+          const volume = Math.max(.0001, settings.master * settings[kind]);
+          holdGain(gain.gain, now, previous.master * previous[kind]);
+          if (gain.gain.linearRampToValueAtTime) gain.gain.linearRampToValueAtTime(volume, now + .04);
+          else gain.gain.setValueAtTime(volume, now);
+        });
       }
     },
     preload,
@@ -561,14 +610,15 @@ export function createWildsAudioRuntime(
       return programMemory.activeProgramId;
     },
     startAmbience() {
-      if (!context || !unlocked || destroyed || settings.muted || ambience.length > 0) return;
+      if (!context || !unlocked || destroyed || settings.muted || ambience.length || programSources.length) return;
+      const now = context.currentTime;
       ambience = [98, 147].map((frequency, index) => {
         const oscillator = context!.createOscillator();
         const gain = context!.createGain();
         oscillator.type = index === 0 ? "sine" : "triangle";
         oscillator.frequency.setValueAtTime(frequency, context!.currentTime);
         const volume = Math.max(0.0001, settings.master * settings.ambience * (index === 0 ? 0.025 : 0.012));
-        gain.gain.setValueAtTime(volume, context!.currentTime);
+        fadeIn(gain.gain, now, 1.2, volume);
         oscillator.connect(gain);
         gain.connect(context!.destination);
         oscillator.start(context!.currentTime);

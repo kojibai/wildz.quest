@@ -8,7 +8,7 @@ import { callVoiceLines } from "../src/features/play/call-voice-lines";
 import moments from "../src/features/play/field-moment-packs.json" with { type: "json" };
 import { fieldMomentLines } from "../src/features/play/field-voice-lines";
 import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
-import { packedCallAudio, packedCallEnd, fitFieldTempo, packedFieldAudio, primeCallPack } from "../src/features/play/field-voice-pack";
+import { packedCallAudio, packedCallEnd, fitFieldTempo, fitFieldTempoDuringPlay, packedFieldAudio, primeCallPack } from "../src/features/play/field-voice-pack";
 import { listeningLine } from "../src/features/play/creature-conversation";
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 import { createWorkerHarness } from "./support/pwa-worker-harness";
@@ -203,5 +203,13 @@ test("call packs match complete sentences only and keep mixed replies together",
   } finally {
     if(prior)Object.defineProperty(globalThis,"window",prior);
     else Reflect.deleteProperty(globalThis,"window");
+  }
+});
+
+test("field and call tempo work can yield between windows without changing a single sample", async () => {
+  const input = Float32Array.from({ length: 119963 }, (_,i) => Math.sin(i / 87) + Math.cos(i*i / 31));
+  for (const rate of [.902,1,1.098]) {
+    const expected = fitFieldTempo(input,rate);
+    assert.deepEqual(await fitFieldTempoDuringPlay(input,rate),expected);
   }
 });

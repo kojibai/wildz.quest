@@ -739,7 +739,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         const publicationContinuity = continuityRef.current;
         const publicationSession = publicationContinuity?.session;
         if (!publicationSession || publicationSession.keyId !== identity?.keyId) throw new Error("wildz_profile_publication_superseded");
-        const ownershipClaims = await readWildzOwnerPublishedOwnershipClaims(defaultContinuityDatabase, publicationSession, profilePublicationRequest.assets.filter(card => profilePublicationRequest.profile.vault.some(entry => entry.id === card.id)), publicationContinuity.crewCustody);
+        const publicIds = new Set(profilePublicationRequest.profile.vault.map(entry => entry.id));
+        const ownershipClaims = await readWildzOwnerPublishedOwnershipClaims(defaultContinuityDatabase, publicationSession,
+          profilePublicationRequest.assets.filter(card => publicIds.has(card.id)), publicationContinuity.crewCustody);
         const ownershipHistory = (await verifyWildzPublishedOwnershipClaims(profilePublicationRequest.ownershipHistory))
           .filter(({claim}) => claim.keyId === publicationSession.keyId && sameWildzPlayerCoordinate(claim.ownerReceizId, publicationSession.actorId));
         signal?.throwIfAborted();

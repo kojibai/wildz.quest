@@ -20,7 +20,9 @@ export function hydrateWildsGroundTexture() {
         const canvas = document.createElement("canvas");
         canvas.width = bitmap.width;
         canvas.height = bitmap.height;
-        const context = canvas.getContext("2d");
+        // This scratch canvas only transfers pixels to the shared sampler.
+        // Avoid a synchronous GPU readback during the first world frames.
+        const context = canvas.getContext("2d", { willReadFrequently: true });
         if (!context) return;
         context.drawImage(bitmap, 0, 0);
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height);

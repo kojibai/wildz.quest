@@ -28,6 +28,13 @@ export function WildzReferenceHud({ model, identityKey, avatarImageUrl, crewMapS
   onOpenProfile: () => void;
 }) {
   const appearance = useMemo(() => dress(projectWildsExplorerAppearance(character), look), [character, look]);
+  // Heading and movement update this HUD constantly. Keep the image and
+  // its error fallback stable until a different saved photo is selected.
+  const photo = useMemo(() => avatarImageUrl && (
+    <Image src={avatarImageUrl} alt="" fill unoptimized loading="eager"
+      style={{ objectFit: "cover" }} onError={event => { event.currentTarget.hidden = true; }}
+      onLoad={event => { event.currentTarget.hidden = false; }} />
+  ), [avatarImageUrl]);
   const explorerName = model.player.displayName || model.player.username;
   return <div aria-hidden={modalOwned} className={`wildz-reference-hud${modalOwned ? " is-modal-owned" : ""}`} inert={modalOwned ? true : undefined}>
     <WildzDirectionCompass heading={heading} x={model.location.x} z={model.location.z} />
@@ -45,8 +52,7 @@ export function WildzReferenceHud({ model, identityKey, avatarImageUrl, crewMapS
           } as CSSProperties}
         >
           <WildsExplorerPortrait identityKey={identityKey ?? character.identityRef} digest={character.digest} appearance={appearance} />
-          {avatarImageUrl && <Image key={avatarImageUrl} src={avatarImageUrl} alt="" fill unoptimized loading="eager"
-            style={{ objectFit: "cover" }} onError={event => { event.currentTarget.hidden = true; }} />}
+          {photo}
         </div>
         <div>
           <small>Explorer · Lv. {model.player.level}{model.energy.breaths && model.energy.breaths.condition !== 'ready' ? ` · ${model.energy.breaths.condition}` : ''}</small>

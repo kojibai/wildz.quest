@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   WILDS_TERRAIN_VERSION,
   distanceToWildsMajorRoute,
+  isWildsShallowTerrain,
   sampleWildsTerrain,
   wildsTerrainElevation
 } from "../src/features/play/wilds-terrain-authority";
@@ -84,4 +85,29 @@ test("terrain changes across distant geography without exceeding released bounds
 
   assert.ok(new Set(values).size > 1);
   assert.ok(values.every((value) => value >= -8 && value <= 28));
+});
+
+test("route grading bounds do not truncate distant distances or move the trail edge", () => {
+  assert.ok(Number.isFinite(distanceToWildsMajorRoute(6202, -34219)));
+  for (const [x,z] of [[6202,-34219],[-500000000,0],[177.1,76],[-177.1,-72],[80,-122]] as const) {
+    assert.equal(sampleWildsTerrain(x,z).elevation, wildsTerrainElevation(x,z));
+  }
+  const length = Math.hypot(88,42);
+  for (const offset of [.55,.55000049,.55000051,1.1]) {
+    const x = 44 - offset * 42 / length, z = 21 + offset * 88 / length;
+    assert.equal(distanceToWildsMajorRoute(x,z), Math.round(offset*1e6)/1e6);
+    const sample = sampleWildsTerrain(x,z);
+    assert.equal(sample.surface === "trail", offset < .5500005);
+  }
+});
+
+test("streamed shallow cells match full surface classification across routes, shores and rock", () => {
+  const surfaces = new Set<string>();
+  for (let i = 0; i < 12000; i++) {
+    const x = i % 257 * 1.5 - 190, z = i % 199 * 1.75 - 175;
+    const {surface} = sampleWildsTerrain(x,z);
+    surfaces.add(surface);
+    assert.equal(isWildsShallowTerrain(x,z), surface === "shallow-water");
+  }
+  for (const band of ["deep-water","shallow-water","rock","trail"]) assert.ok(surfaces.has(band),band);
 });

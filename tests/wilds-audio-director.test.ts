@@ -179,3 +179,50 @@ it("resumes interrupted music in place and reuses decoded layers after a closed 
   assert.equal(reads,first.reads);
   await runtime.destroy();
 });
+
+it("softens both startup bass tones and the first decoded mix without restarting on movement", async () => {
+  const gains: Array<[string,number,number][]> = [];
+  const stops: number[] = [];
+  const starts: number[] = [];
+  let now = 10;
+  const param = {setValueAtTime() {}, exponentialRampToValueAtTime() {}};
+  const runtime = createWildsAudioRuntime(() => ({
+    get currentTime() { return now; }, destination: {}, resume: async () => {}, close: async () => {},
+    createOscillator: () => ({ type: "sine", frequency: param, connect(){}, disconnect(){},
+      start(time = 0){ starts.push(time); }, stop(time = 0){ stops.push(time); } }),
+    createGain() {
+      const events: [string,number,number][] = [];
+      gains.push(events);
+      return { connect(){}, disconnect(){}, gain:{
+        setValueAtTime(v,t) { events.push(["set",v,t]); },
+        linearRampToValueAtTime(v,t) { events.push(["linear",v,t]); },
+        exponentialRampToValueAtTime(v,t) { events.push(["exp",v,t]); },
+        cancelAndHoldAtTime(t) { events.push(["hold",0,t]); }
+      }};
+    },
+    decodeAudioData: async () => ({}),
+    createBufferSource: () => ({buffer:null,connect(){},disconnect(){},start(time=0){ starts.push(time); },stop(){}})
+  }), async () => ({ok:true,arrayBuffer:async()=>new ArrayBuffer(1)}));
+  await runtime.unlock();
+  runtime.startAmbience();
+  assert.deepEqual(starts,[10,10]);
+  for (const events of gains) {
+    assert.deepEqual(events[0],["set",0,10]);
+    assert.ok(events[1]![1] < events[3]![1] * .1);
+    assert.equal(events[3]![2],11.2);
+  }
+  now = 10.15;
+  const scene = projectWildsAudioScene({position:{x:80,z:80}});
+  await runtime.setScene(scene);
+  assert.deepEqual(stops,[now+.08,now+.08]);
+  assert.deepEqual(gains[0]!.slice(-2),[["hold",0,now],["linear",0,now+.08]]);
+  assert.ok(gains.length > 2);
+  assert.deepEqual(gains[2]![0],["set",0,now]);
+  assert.equal(gains[2]!.at(-1)![1],.72*.3);
+  const before = structuredClone(gains);
+  runtime.setSettings({master:.72,effects:.5,music:.3,ambience:.42,muted:false});
+  runtime.startAmbience();
+  await runtime.setScene({...scene,position:{x:81,z:80}});
+  assert.deepEqual(gains,before);
+  await runtime.destroy();
+});

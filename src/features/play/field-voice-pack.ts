@@ -5,6 +5,7 @@ import core from "./field-voice-packs.json" with { type: "json" };
 import { joinSpeech } from "./speech-cadence";
 import calls from "./call-voice-packs.json" with { type: "json" };
 import { fieldMomentLines } from "./field-voice-lines";
+import { yieldWildzForeground } from "@/lib/performance/wildz-foreground-yield";
 
 type Pack = typeof core.packs[number];
 type Profile = ReturnType<typeof wildzStreamingVoiceProfile>;
@@ -47,7 +48,7 @@ function load(pack: Pack) {
 
 // Waveform similarity overlap-add. Match adjacent 20 ms windows near the
 // requested source time so temperament can change tempo independently of pitch.
-export function fitFieldTempo(input:Float32Array<ArrayBuffer>, rate:number) {
+function* tempoWindows(input:Float32Array<ArrayBuffer>, rate:number) {
   const hop = 480;
   if (rate === 1 || input.length < hop * 4) return input;
   const output = new Float32Array(Math.round(input.length / rate));
@@ -79,8 +80,31 @@ export function fitFieldTempo(input:Float32Array<ArrayBuffer>, rate:number) {
       output[at+i]=output[at+i]!*(1-mix)+input[best+i]!*mix;
     }
     output.set(input.subarray(best+overlap,best+length),at+overlap);
+    if (at % (hop * 8) === 0) yield;
   }
   return output;
+}
+
+export function fitFieldTempo(input:Float32Array<ArrayBuffer>, rate:number) {
+  const windows = tempoWindows(input, rate);
+  let step = windows.next();
+  while (!step.done) step = windows.next();
+  return step.value;
+}
+
+// Most clips finish in one task. On a busy phone give input a turn between
+// complete overlap windows, preserving the exact samples and pitch.
+export async function fitFieldTempoDuringPlay(input:Float32Array<ArrayBuffer>, rate:number) {
+  let start = performance.now();
+  const windows = tempoWindows(input, rate);
+  for (;;) {
+    const step = windows.next();
+    if (step.done) return step.value;
+    if (performance.now() - start >= 2) {
+      await yieldWildzForeground();
+      start = performance.now();
+    }
+  }
 }
 
 function selectPack(manifest:typeof core, index:number, profile:Profile, temperament:string|undefined) {
@@ -107,7 +131,7 @@ async function readClip(manifest:typeof core, index:number, profile:Profile, tem
   if (!selected) return;
   const {pack,rate}=selected;
   const clip=await decode(pack,await load(pack),Math.floor(index/manifest.groups));
-  if (clip) return {samples:fitFieldTempo(clip.samples,rate),sampleRate:hz};
+  if (clip) return {samples:await fitFieldTempoDuringPlay(clip.samples,rate),sampleRate:hz};
 }
 
 // Keep just the last few public word groups for a moving explorer. A changed
@@ -136,7 +160,7 @@ export async function packedTrailAudio(profile:Profile, temperament:string|undef
     }));
     if (!words.every((clip):clip is RenderedVoice=>!!clip)) return;
     const joined=joinSpeech(words,words.length===4?[25,10,78]:[25,78]);
-    if (joined) return {samples:fitFieldTempo(joined.samples,rate),sampleRate:hz};
+    if (joined) return {samples:await fitFieldTempoDuringPlay(joined.samples,rate),sampleRate:hz};
   });
 }
 

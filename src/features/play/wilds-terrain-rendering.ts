@@ -1,4 +1,4 @@
-import { WILDS_TERRAIN_TILE_SIZE, WILDS_TERRAIN_VERSION, WILDS_TERRAIN_WATER_SURFACE_ELEVATION, sampleWildsTerrain, wildsTerrainElevation, type WildsTerrainSurface } from "./wilds-terrain-authority";
+import { WILDS_TERRAIN_TILE_SIZE, WILDS_TERRAIN_VERSION, WILDS_TERRAIN_WATER_SURFACE_ELEVATION, isWildsShallowTerrain, wildsTerrainElevation, type WildsTerrainSurface } from "./wilds-terrain-authority";
 import { buildWildsTerrainTile, wildsTerrainTileKey, type WildsTerrainTileData } from "./wilds-terrain-tiles";
 import {wildsConstructionGradingPads,wildsConstructionTerrainPadsInBounds,type WildsConstructionTerrainPad} from './wilds-construction-terrain';
 import {sampleWildsBuildGrading, WILDS_BUILD_FLAT_APRON, WILDS_BUILD_EDGE_BLEND} from './wilds-build-ground';
@@ -184,7 +184,7 @@ function cachedWaterSurfaces(tileX: number, tileZ: number, segments: number, cel
     for (let gridX = 0; gridX < segments; gridX += 1) {
       const worldX = tileX * WILDS_TERRAIN_TILE_SIZE + gridX * cellSize;
       const worldZ = tileZ * WILDS_TERRAIN_TILE_SIZE + gridZ * cellSize;
-      surfaces[gridZ * segments + gridX] = sampleWildsTerrain(worldX + cellSize / 2, worldZ + cellSize / 2).surface === "shallow-water" ? 1 : 0;
+      surfaces[gridZ * segments + gridX] = isWildsShallowTerrain(worldX + cellSize / 2, worldZ + cellSize / 2) ? 1 : 0;
     }
   }
   waterTileCache.set(key, surfaces, surfaces.byteLength + key.length * 2 + 64);

@@ -26,14 +26,22 @@ export type WildsCrewMapMarker = {
 /** Owner/proof-bound physical positions, independent of the selected companion slots.
  * Never substitute a route destination for a creature's actual location. */
 export function projectWildsCrewMap(source?: WildsCrewMapSource): WildsCrewMapMarker[] {
-  if (!source?.owner) return [];
-  const markers: WildsCrewMapMarker[] = [];
+  return projectWildsCrewPositions(source, Infinity, marker => marker);
+}
+
+// Use the same checked card for map display and presence. The heartbeat can
+// stop at its wire limit without constructing a second index of the vault.
+export function projectWildsCrewPositions<T>(source: WildsCrewMapSource | undefined, limit: number,
+  project: (marker: WildsCrewMapMarker, card: PortableCardAsset) => T): T[] {
+  if (!source?.owner || !source.expeditions.size || limit <= 0) return [];
+  const markers: T[] = [];
   const seen = new Set<string>();
   for (const card of source.cards) {
+    const row = source.expeditions.get(card.id);
+    if (!row || row.phase === "completed") continue;
     if (seen.has(card.id) || !canOperateWildzCrewCard(card, source.owner, source.custody)) continue;
     seen.add(card.id);
-    const row = source.expeditions.get(card.id);
-    if (!row || row.phase === "completed" || row.assetId !== card.id || row.proofDigest !== card.proof.digest
+    if (row.assetId !== card.id || row.proofDigest !== card.proof.digest
       || !sameWildzPlayerCoordinate(row.ownerReceizId, source.owner)) continue;
     const candidate = source.runtime.get(card.id);
     const live = candidate?.proofDigest === card.proof.digest ? candidate : undefined;
@@ -44,7 +52,8 @@ export function projectWildsCrewMap(source?: WildsCrewMapSource): WildsCrewMapMa
     const status = row.phase === "blocked" || live?.blocked ? (returning ? "Return blocked" : "Blocked")
       : live?.paused ? (returning ? "Return paused" : "Paused")
       : returning ? "Returning" : row.phase === "observing" ? "Observing" : "Roaming";
-    markers.push({ assetId: card.id, name: card.manifest.name, position: { x: position.x, z: position.z }, status, returning });
+    markers.push(project({ assetId: card.id, name: card.manifest.name, position: { x: position.x, z: position.z }, status, returning }, card));
+    if (markers.length >= limit) break;
   }
   return markers;
 }
