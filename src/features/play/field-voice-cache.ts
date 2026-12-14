@@ -89,19 +89,26 @@ export type FieldVoiceAudio = {
 type Address = {
   name:string;
   render:(name:string, profile:Profile, temperament:string|undefined, signal:AbortSignal,
-    onRendering:(tokens:number,startupMs:number)=>void)=>Promise<RenderedVoice>;
+    onRendering:(tokens:number,startupMs:number,setupMs?:number)=>void)=>Promise<RenderedVoice>;
 };
 
-// Let a long recorded greeting cover part of a short name's render.
-// Only overlap on a responsive worker after it confirms inference has
-// started. Keep the complete join for slow starts and long names.
-export function addressLeadDelay(tokens:number, startupMs:number, seconds:number, pitch:number, rate=1) {
-  if (!(tokens>0 && tokens<=12 && startupMs>0 && startupMs<3000 && seconds>=1.25)) return;
-  // Allow for a cold short render and extra phonemes. A slow model
-  // startup increases the margin. A completed render always wins early.
-  // Slower timbres generate more samples even for the same token count.
-  const budget = Math.max(2700, startupMs * 1.28) / Math.min(1, rate) + Math.max(0, tokens - 9) * 145;
-  return Math.max(0, Math.ceil(budget - seconds*1000/pitch));
+// A slow download says little about synthesis. Estimate from worker setup
+// after the WASM response when available. Without resource timing retain
+// the conservative full-startup estimate and its original cutoff.
+export function addressLeadDelay(tokens: number, startupMs: number, seconds: number, pitch: number, rate = 1, setupMs?: number) {
+  if (!(tokens > 0 && tokens <= 12 && seconds >= 1.25 && startupMs > 0)) return;
+  let budget: number;
+  if (setupMs && setupMs > 0 && setupMs <= startupMs) {
+    // A short cold name took about 4–5 times the CPU setup interval
+    // in mobile-viewport runs. Keep a margin for slower voices.
+    if (setupMs >= 850) return;
+    budget = Math.max(2550, setupMs * 4.6);
+  } else {
+    if (startupMs >= 3000) return;
+    budget = Math.max(2700, startupMs * 1.28);
+  }
+  const renderMs = budget / Math.min(1, rate) + Math.max(0, tokens - 9) * 145;
+  return Math.max(0, Math.ceil(renderMs - seconds * 1000 / pitch));
 }
 
 async function prepareAddress(body:RenderedVoice, base:string, words:string, address:Address, profile:Profile,
@@ -109,13 +116,13 @@ async function prepareAddress(body:RenderedVoice, base:string, words:string, add
   let timer:number|undefined;
   let release!: (value: { cached: RenderedVoice }) => void;
   const lead = new Promise<{ cached: RenderedVoice }>(resolve => { release = resolve; });
-  const audio = address.render(words, profile, temperament, signal, (tokens, startupMs) => {
+  const audio = address.render(words, profile, temperament, signal, (tokens, startupMs, setupMs) => {
     if (signal.aborted) return;
     const { sampleRate } = body;
     const trimmed = trimNeuralPadding(body.samples, sampleRate, base, .5);
     const samples = shortenSpeechPauses(trimmed, sampleRate, base);
     const { rate } = wildzNeuralVoiceDelivery(profile, temperament);
-    const delay = addressLeadDelay(tokens, startupMs, samples.length / sampleRate, profile.pitch, rate);
+    const delay = addressLeadDelay(tokens, startupMs, samples.length / sampleRate, profile.pitch, rate, setupMs);
     if (delay !== undefined) {
       timer = window.setTimeout(() => release({ cached: { samples, sampleRate } }), delay);
     }

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { shortenSpeechPauses, joinSpeech } from "../src/features/play/speech-cadence";
 import { trimNeuralPadding } from "../src/features/play/creature-voice-playback";
 import { type FieldVoiceAudio, addressLeadDelay, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
+import { localVoiceAssets, voiceCache, voiceModelId } from "../src/features/play/local-voice-assets";
 import { fieldTrailParts, trailClips, trailPlaces } from "../src/features/play/field-trail-lines";
 import trail from "../src/features/play/field-trail-packs.json" with {type:"json"};
 import core from "../src/features/play/field-voice-packs.json" with {type:"json"};
@@ -120,6 +121,26 @@ test("a changing route only decodes the difference, and only the current name ca
   finish(suffix);
   assert.equal(await current.ending?.audio,suffix);
   assert.deepEqual(names,["Ari.","Ari."]);
+
+  const {prepareFieldOpening,createVoicePhraseCache,creatureVoiceBusy}=await import("../src/features/play/creature-voice-playback");
+  for (const changed of [true,false]) {
+    let notify!:(signal:AbortSignal)=>void;
+    const queued=new Promise<AbortSignal>(resolve=>{notify=resolve;});
+    let jobs=0;
+    const early=createFieldVoiceLookup({name:"Ari",render:async(word,_voice,_mood,signal)=>{
+      jobs++;
+      assert.equal(word,"Ari.");
+      notify(signal);
+      return suffix;
+    }});
+    prepareFieldOpening(early,"leader",profile,"gentle",named,createVoicePhraseCache(),()=>false);
+    const preparation=await queued;
+    assert.equal(creatureVoiceBusy(),false);
+    const live=await early.take("leader",profile,"gentle",changed?named.replace("Ari","Rue"):named,false,new AbortController().signal);
+    assert.equal(preparation.aborted,changed);
+    assert.equal(!!live?.cached,!changed);
+    assert.equal(jobs,1);
+  }
   assert.equal(paths.length,2);
   assert.ok(paths.every(url=>/\/field\/[0-9a-f]{20}\.bin$/.test(url)));
 });
@@ -132,7 +153,7 @@ test("a single short comma sentence renders in one pass without delaying partial
 });
 
 test("on first launch only the private suffix queues behind the original worker startup",async t=>{
-  const {renderLocalNeuralVoice,localNeuralVoiceReady}=await import("../src/features/play/local-neural-voice");
+  const {renderLocalNeuralVoice,localNeuralVoiceReady,localNeuralVoiceStarted}=await import("../src/features/play/local-neural-voice");
   const saved=["window","Worker"].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
   const messages:{type:string;id:number;text?:string;reportStart?:boolean}[]=[];
   let instance!:PlayerWorker;
@@ -153,16 +174,23 @@ test("on first launch only the private suffix queues behind the original worker 
   });
   const profile=wildzStreamingVoiceProfile("expression:0000000100000000");
   const life=new AbortController();
+  assert.equal(localNeuralVoiceStarted(),false);
+  assert.equal(messages.length,0,"checking preview eligibility cannot start a worker");
   const work=renderLocalNeuralVoice("Ari.",profile,life.signal,"gentle",true);
+  assert.equal(localNeuralVoiceStarted(),true);
   assert.equal(localNeuralVoiceReady(),false);
   assert.deepEqual(messages.map(m=>[m.type,m.text]),[["prepare",undefined],["render","Ari."]]);
   const started:number[]=[];
-  const other=renderLocalNeuralVoice("Rue.",profile,undefined,"gentle",true,tokens=>started.push(tokens));
+  const other=renderLocalNeuralVoice("Rue.",profile,undefined,"gentle",true,(tokens,_startup,setupMs)=>{
+    assert.equal(setupMs,560);
+    started.push(tokens);
+  });
   assert.equal(messages.filter(m=>m.type==="prepare").length,1);
   assert.equal(messages.at(-1)?.reportStart,true);
   const id=messages.at(-1)!.id;
   const receive=(data:object)=>instance.dispatchEvent(new MessageEvent("message",{data}));
-  receive({type:"ready"});
+  receive({type:"ready",setupMs:560});
+  assert.equal(localNeuralVoiceStarted(),true);
   life.abort();
   await assert.rejects(work,/canceled/);
   receive({type:"rendering",id:messages[1]!.id,tokens:4});
@@ -184,4 +212,55 @@ test("only a short name on a responsive worker can overlap a long greeting",()=>
   assert.ok(addressLeadDelay(9,1800,2,1.1)!>normal);
   assert.ok(addressLeadDelay(9,1800,2,1,.92)!>normal);
   assert.ok(addressLeadDelay(12,1800,2,1)!>normal);
+});
+
+test("file transfer time alone cannot push a responsive worker past the overlap cutoff",()=>{
+  const ready = addressLeadDelay(9,1600,2.1,1,1,560);
+  assert.ok(ready !== undefined && ready <= 500);
+  for (const load of [2999,3000,4070,5500]) {
+    assert.equal(addressLeadDelay(9,load,2.1,1,1,560),ready);
+  }
+  assert.equal(addressLeadDelay(9,4000,2.1,1,1,NaN),undefined);
+  assert.equal(addressLeadDelay(9,4000,2.1,1,1,0),undefined);
+  assert.equal(addressLeadDelay(9,1600,2.1,1,1,950),undefined);
+  assert.equal(addressLeadDelay(20,4000,2.1,1,1,560),undefined);
+  assert.equal(addressLeadDelay(9,4000,1,1,1,560),undefined);
+});
+
+test("the loader reuses installed and previous model files without a second blocking copy",async()=>{
+  const model = "/models/" + voiceModelId + "/onnx/model_quantized.onnx";
+  const reads:string[]=[], writes:string[]=[];
+  const held = new Map([[voiceCache,"installed"],["transformers-cache","legacy"]]);
+  let finish!:()=>void;
+  const pending=new Promise<void>(resolve=>{ finish=resolve; });
+  const storage={
+    async match(path:string, options:{cacheName:string}) {
+      assert.equal(path,model);
+      reads.push(options.cacheName);
+      const body=held.get(options.cacheName);
+      if(body) return new Response(body);
+    },
+    async open(name:string) {
+      assert.equal(name,voiceCache);
+      return {put(path:string) { writes.push(path); return pending; }};
+    }
+  } as unknown as CacheStorage;
+  const cache=localVoiceAssets(storage,true);
+  assert.equal(await (await cache.match(model))?.text(),"installed");
+  assert.deepEqual(reads,[voiceCache]);
+  held.delete(voiceCache);
+  assert.equal(await (await cache.match(model))?.text(),"legacy");
+  held.clear();
+  assert.equal(await cache.match(model),undefined);
+  await cache.put(model,new Response("controlled"));
+  const first=localVoiceAssets(storage,false);
+  await first.put(model+"?name=Ari",new Response("private"));
+  await first.put(model,new Response("partial",{status:206}));
+  assert.equal(await cache.match("https://example.org"+model),undefined);
+  assert.deepEqual(writes,[]);
+  await first.put(model,new Response("first open"));
+  assert.deepEqual(writes,[model]);
+  finish();
+  const disabled=localVoiceAssets({match:async()=>{throw Error("disabled");}} as unknown as CacheStorage,false);
+  assert.equal(await disabled.match(model),undefined);
 });

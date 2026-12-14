@@ -4,7 +4,7 @@ import { env as transformersEnv, RawAudio, Tensor } from "@huggingface/transform
 import { env as kokoroEnv, KokoroTTS } from "kokoro-js";
 import {createWorkerWorkQueue} from "./worker-work-queue";
 
-const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
+import { localVoiceAssets, voiceModelId as MODEL_ID } from "./local-voice-assets";
 const LOCAL_MODEL_ROOT = "/models/";
 const LOCAL_WASM_ROOT = "/vendor/onnxruntime/";
 const LOCAL_VOICE_ROOT = `/models/${MODEL_ID}/voices/`;
@@ -27,7 +27,13 @@ type WorkerRequest =
 transformersEnv.allowLocalModels = true;
 transformersEnv.allowRemoteModels = false;
 transformersEnv.localModelPath = LOCAL_MODEL_ROOT;
-transformersEnv.useBrowserCache = true;
+transformersEnv.useBrowserCache = false;
+try {
+  if (workerScope.caches) {
+    transformersEnv.customCache = localVoiceAssets(workerScope.caches, !!workerScope.navigator.serviceWorker?.controller);
+    transformersEnv.useCustomCache = true;
+  }
+} catch { /* The local model can still load with Cache Storage disabled. */ }
 const wasmBackend = transformersEnv.backends.onnx.wasm;
 if (wasmBackend) {
   wasmBackend.numThreads = 1;
@@ -37,6 +43,13 @@ if (wasmBackend) {
 // default JSEP build also initializes support for unused GPU providers.
 const wasmBase = self.location.origin + LOCAL_WASM_ROOT + "ort-wasm-simd-threaded";
 kokoroEnv.wasmPaths = { mjs: wasmBase + ".mjs", wasm: wasmBase + ".wasm" };
+
+// Exclude worker boot, downloads and cache writes from the speed estimate.
+// Resource timing can be absent in privacy modes or after a failed load.
+function runtimeSetupMs() {
+  const resource = performance.getEntriesByName?.(wasmBase + ".wasm", "resource").at(-1) as PerformanceResourceTiming | undefined;
+  if (resource && resource.responseEnd > 0) return performance.now() - resource.responseEnd;
+}
 
 let rendererPromise: Promise<WildsNeuralRenderer> | null = null;
 const enqueue=createWorkerWorkQueue();
@@ -55,6 +68,7 @@ async function loadLocalVoice(voice: VoiceName) {
 class WildsNeuralRenderer extends KokoroTTS {
   private alternateShare = 0;
   private reportStart?:number;
+  private textStartedAt = 0;
 
   constructor(renderer: KokoroTTS, private readonly vectors: readonly [Float32Array, Float32Array]) {
     super(renderer.model, renderer.tokenizer);
@@ -62,6 +76,7 @@ class WildsNeuralRenderer extends KokoroTTS {
 
   render(request: Extract<WorkerRequest, { type: "render" }>) {
     this.reportStart = request.reportStart ? request.id : undefined;
+    if (request.reportStart) this.textStartedAt = performance.now();
     this.alternateShare = Math.max(0, Math.min(.25, request.alternateShare));
     return this.generate(request.text.slice(0, 280), {
       voice: request.voice,
@@ -80,7 +95,10 @@ class WildsNeuralRenderer extends KokoroTTS {
     }
     // An acknowledgement only once the actual input is at the front of
     // the queue. Startup and any preceding renders are already over.
-    if (this.reportStart !== undefined) workerScope.postMessage({
+    // A stalled worker can finish setup quickly and then become busy.
+    // Keep the name and greeting together if even phonemization took
+    // longer than a long task. The full render still proceeds normally.
+    if (this.reportStart !== undefined && performance.now() - this.textStartedAt <= 55) workerScope.postMessage({
       type:"rendering",id:this.reportStart,tokens:input.dims.at(-1)
     });
     const { waveform } = await this.model({
@@ -110,7 +128,7 @@ workerScope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => 
   if(event.data.type === "cancel") {if(scheduled.has(event.data.id))canceled.add(event.data.id);return;}
   if (event.data.type === "prepare") {
     void renderer().then(() => {
-      workerScope.postMessage({ type: "ready", backend: "wasm" });
+      workerScope.postMessage({ type: "ready", backend: "wasm", setupMs: runtimeSetupMs() });
     }).catch(() => {
       workerScope.postMessage({ type: "unavailable" });
     });

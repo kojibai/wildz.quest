@@ -5,7 +5,7 @@ import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib
 type ProofVoiceProfile = ReturnType<typeof wildzStreamingVoiceProfile>;
 export type RenderedVoice = Readonly<{ samples: Float32Array<ArrayBuffer>; sampleRate: number }>;
 type WorkerReply =
-  | Readonly<{ type: "ready"; backend?: "webgpu" | "wasm" }>
+  | Readonly<{ type: "ready"; setupMs?: number; backend?: "webgpu" | "wasm" }>
   | Readonly<{ type: "unavailable" }>
   | Readonly<{ type:"rendering"; id:number; tokens:number }>
   | Readonly<{ type: "rendered"; id: number; samples: ArrayBuffer; sampleRate: number; backend?: "webgpu" | "wasm" }>
@@ -15,6 +15,7 @@ let worker: Worker | null = null;
 let preparing = false;
 let preparingAt = 0;
 let startupMs = 0;
+let setupMs: number | undefined;
 let ready = false;
 let backend: "webgpu" | "wasm" = "wasm";
 let requestId = 0;
@@ -24,7 +25,7 @@ const pending = new Map<number, {
   reject: () => void;
   timeout: number;
   cleanup:()=>void;
-  onRendering?:(tokens:number, startupMs:number)=>void;
+  onRendering?:(tokens:number, startupMs:number, setupMs?:number)=>void;
 }>();
 
 function ensureWorker() {
@@ -40,6 +41,7 @@ function ensureWorker() {
     if (worker !== instance) return;
     if (event.data.type === "ready") {
       startupMs = performance.now() - preparingAt;
+      setupMs = event.data.setupMs;
       ready = true;
       backend = event.data.backend ?? "wasm";
       preparing = false;
@@ -56,7 +58,7 @@ function ensureWorker() {
     const request = pending.get(event.data.id);
     if (!request) return;
     if (event.data.type==="rendering") {
-      request.onRendering?.(event.data.tokens,startupMs);
+      request.onRendering?.(event.data.tokens, startupMs, setupMs);
       return;
     }
     window.clearTimeout(request.timeout);
@@ -98,6 +100,10 @@ export function prepareLocalNeuralVoice() {
   return true;
 }
 
+export function localNeuralVoiceStarted() {
+  return preparing || ready;
+}
+
 export function localNeuralVoiceReady() {
   return ready;
 }
@@ -119,7 +125,7 @@ export function renderLocalNeuralVoice(
   signal?: AbortSignal,
   temperament?: string,
   startWhilePreparing = false,
-  onRendering?:(tokens:number, startupMs:number)=>void
+  onRendering?:(tokens:number, startupMs:number, setupMs?:number)=>void
 ): Promise<RenderedVoice> {
   if(signal?.aborted)return Promise.reject(new Error("wildz_local_neural_voice_canceled"));
   const localWorker = ensureWorker();

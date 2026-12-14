@@ -1,5 +1,6 @@
 import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import type { RenderedVoice } from "./local-neural-voice";
+import { voiceCache } from "./local-voice-assets";
 import core from "./field-voice-packs.json" with { type: "json" };
 import { joinSpeech } from "./speech-cadence";
 import { fieldMomentLines } from "./field-voice-lines";
@@ -7,7 +8,6 @@ import { fieldMomentLines } from "./field-voice-lines";
 type Pack = typeof core.packs[number];
 type Profile = ReturnType<typeof wildzStreamingVoiceProfile>;
 const hz = 24_000;
-const voiceCache = "wildz-local-proof-voice-kokoro82m-q8-v1";
 let decoder: OfflineAudioContext | undefined;
 let current: {pack:Pack; bytes:Promise<ArrayBuffer>} | undefined;
 

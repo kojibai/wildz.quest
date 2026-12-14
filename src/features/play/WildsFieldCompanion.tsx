@@ -5,7 +5,7 @@ import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
-import { renderLocalNeuralVoice } from "./local-neural-voice";
+import { localNeuralVoiceStarted, renderLocalNeuralVoice } from "./local-neural-voice";
 import { createFieldVoiceLookup } from "./field-voice-cache";
 import { prepareFieldOpening, speakFieldLine, creatureVoiceBusy, createVoicePhraseCache } from "./creature-voice-playback";
 import { creatureVoiceSignature } from "./creature-voice-signature";
@@ -194,12 +194,20 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     if (!reaction) {
       // Look ahead during the normal pause, at most once a second until a
       // candidate exists. Never advance the actual observation or cooldown.
-      const eligible = Math.max(memory.next,memory.metAt+1200);
+      // Round the preview forward so a fractional clock cannot put
+      // the copied observation just inside the 1200 ms quiet period.
+      const eligible = Math.ceil(Math.max(memory.next,memory.metAt+1200));
       if (now < eligible && eligible-now <= 8000 && now >= nextPreview.current &&
-          !opening.primed() && volume > 0 && field.voiceContext()?.state === "running") {
+          !opening.primed() && volume > 0) {
+        // The first observation can precede the gesture that unlocks sound.
+        // Only reuse an already-started worker for an exact named opening.
+        // The live line still owns the gesture, speaker and playback checks.
+        const unlocked = field.voiceContext()?.state === "running";
+        if (!unlocked && (!field.firstName || memory.greeted || now >= memory.metAt + 1200 || !localNeuralVoiceStarted())) return;
         nextPreview.current = now + 1000;
         const preview = noticeField({...memory,spoken:new Map(memory.spoken)},observation,eligible);
-        if (preview) prepareFieldOpening(opening,asset.id,speaker,temperament,preview.text,phrases,
+        if (!preview || (!unlocked && !opening.addressedBase(preview.text))) return;
+        prepareFieldOpening(opening,asset.id,speaker,temperament,preview.text,phrases,
           () => field.voiceContext()?.state === "running");
       }
       return;

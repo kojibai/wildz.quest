@@ -4868,8 +4868,10 @@ export function PlayCampaign({
                 illuminate:!activeWorldCapability && quickCapabilityControls.some(c=>c.family==="light" && c.runtimeAvailable && c.capacity>0)
                   ? ()=>requestWildsCapability("light") : undefined,
                 track: trackedDestination ? undefined : setTrackedDestination,
-                capabilities: activeTraversalCapabilities, voiceContext: presentation.voiceContext,
-                volume: presentation.audioReady ? fieldVolume : 0
+                // A locked output is distinct from mute. Preserve a prepared
+                // greeting across the first tap, while keeping playback gated.
+                capabilities: activeTraversalCapabilities, volume: fieldVolume,
+                voiceContext: presentation.audioReady ? presentation.voiceContext : () => null
               }}
               presentJoystickMovement={presentJoystickMovement}
               battleMotion={wildBattleMotion}
