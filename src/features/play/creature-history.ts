@@ -809,6 +809,20 @@ export function createCreatureHistory(input: CreateCreatureHistoryInput): Creatu
 
 const verifiedImmutableHistories = new WeakSet<CreatureHistoryChain>();
 
+// Only the inventory reader can return histories that previously passed
+// this verifier and still match every authenticated byte. Keep the same
+// private provenance as normal verification for the first causal append.
+export async function resumeCreatureHistoryVerification(
+  memory: Parameters<typeof import("../identity/wildz-inventory-memory").authenticatedInventoryHistories>[0],
+  inventory: readonly import("./portable-card").PortableCardAsset[]
+) {
+  const { authenticatedInventoryHistories } = await import("../identity/wildz-inventory-memory");
+  const histories = await authenticatedInventoryHistories(memory, inventory);
+  if (!histories) return false;
+  for (const chain of histories) verifiedImmutableHistories.add(chain);
+  return true;
+}
+
 /** Both restore and synchronous admission consume these same exact checks. */
 function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predecessor?: CreatureHistoryChain) {
   if (chain.schema !== "receiz.wildz.creature_history.v1"

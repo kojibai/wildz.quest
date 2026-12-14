@@ -1,3 +1,10 @@
+import {
+  appendReceizCompositeMerkleLeaf, createEmptyReceizCompositeMerkleState,
+  createReceizCompositeFibonacciState, digestReceizCompositeCanonical
+} from "@receiz/sdk";
+import { isLivingCardAsset } from "../play/living-card-types";
+import { verifyCreatureHistoryCooperatively, resumeCreatureHistoryVerification } from "../play/creature-history";
+import type { CreatureHistoryChain } from "../play/creature-history-types";
 import { admitLocallySealedWildsInventory, isAdmittedWildsCard } from "../play/admitted-inventory";
 import { pinPlainProofData, isDeeplyFrozenPlainProofData } from "../play/immutable-proof-data";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
@@ -71,6 +78,44 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRe
   return digest(JSON.stringify(roots));
 }
 
+// Commit verified child heads inside the existing device-authenticated
+// inventory. The SDK frontier covers the eligible histories in card order.
+// The card bytes still carry every event, including the intermediate ones.
+const checkpointLeaves = new WeakMap<CreatureHistoryChain, string>();
+function historyCheckpoint(inventory: readonly PortableCardAsset[]) {
+  let frontier: ReturnType<typeof createEmptyReceizCompositeMerkleState> | undefined;
+  const chains: CreatureHistoryChain[] = [];
+  for (const card of inventory) {
+    const chain = isLivingCardAsset(card) && card.manifest.history;
+    if (!chain || chain.events.length <= 64) continue;
+    let leaf = checkpointLeaves.get(chain);
+    if (!leaf) {
+      const fibonacci = createReceizCompositeFibonacciState({
+        operationCount: chain.events.length,
+        resolveArtifactDigest: n => (n === 0 ? chain.rootDigest : chain.events[n - 1]!.digest).slice(7)
+      });
+      leaf = digestReceizCompositeCanonical({
+        assetId: card.id, root: chain.rootDigest, head: chain.headDigest, projection: chain.projectionDigest, fibonacci
+      });
+      if (isDeeplyFrozenPlainProofData(chain)) checkpointLeaves.set(chain, leaf);
+    }
+    frontier = appendReceizCompositeMerkleLeaf(frontier ?? createEmptyReceizCompositeMerkleState(), leaf);
+    chains.push(chain);
+  }
+  return { chains, coordinates: frontier ? [frontier.algorithm, String(frontier.leafCount), frontier.root] : [] };
+}
+
+// This reader is the only path from a persisted inventory to reusable history
+// verification. Neither a declared head nor a valid sibling authorizes reuse.
+export async function authenticatedInventoryHistories(memory: Memory, inventory: readonly PortableCardAsset[]) {
+  if (!authenticatedHeads.has(memory) || memory.kind !== "inventory" || !memory.coordinates.length) return null;
+  const captured = Object.freeze([...inventory]);
+  if (!await matchesWildzInventoryMemoryHead(memory, captured, true)) return null;
+  const { chains, coordinates } = historyCheckpoint(captured);
+  return coordinates.length === memory.coordinates.length && coordinates.every((value, i) => memory.coordinates[i] === value)
+    ? chains : null;
+}
+
 /** Retain only an inventory already admitted by the actual card verifier.
  * This device-held authenticated head is an optimization, never portable authority.
  * Its bytes and key remain durable, independently of service-worker caches. */
@@ -89,8 +134,15 @@ export async function retainWildzInventoryMemory(database: WildzContinuityDataba
     });
   }
   if (!isKey(key)) throw Error("wildz_inventory_memory_key_invalid");
+  const checkpoint = options ?? historyCheckpoint(captured);
+  // Only an exact, independently verified frozen chain may be remembered.
+  // Newly appended chains already passed the incremental verifier.
+  for (const history of "chains" in checkpoint ? checkpoint.chains : []) {
+    const result = await verifyCreatureHistoryCooperatively(history, { now: () => performance.now(), yield: yieldWildzForeground });
+    if (!result.ok) throw Error("wildz_inventory_history_invalid");
+  }
   const contentDigest = await inventoryDigest(captured);
-  const basis = { schema: SCHEMA, verifier: VERIFIER, kind: options?.kind ?? "inventory", coordinates: [...(options?.coordinates ?? [])],
+  const basis = { schema: SCHEMA, verifier: VERIFIER, kind: options?.kind ?? "inventory", coordinates: [...checkpoint.coordinates],
     keyId: owner.keyId, actorId: owner.actorId, digest: contentDigest } as const;
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, head(basis)));
   await database.transaction(["meta"], "readwrite", tx => tx.put("meta", { ...basis, signature }, wildzInventoryMemoryKey(owner, basis.kind)));
@@ -126,7 +178,11 @@ export async function restoreWildzInventoryMemory(database: WildzContinuityDatab
     // Snapshot order before yielding. No card is admitted until every frozen
     // card matches the authenticated head, including the final batch.
     const captured = Object.freeze([...inventory]);
-    if (!await matchesWildzInventoryMemoryHead(memory, captured, true)) return null;
+    // Prior saves and small inventories have no history checkpoint.
+    const matched = memory.coordinates.length
+      ? await resumeCreatureHistoryVerification(memory, captured)
+      : await matchesWildzInventoryMemoryHead(memory, captured, true);
+    if (!matched) return null;
     // Brand the cards, not the source array: normal legacy migration, causal
     // convergence and discovered-family recovery must still run below.
     admitLocallySealedWildsInventory([...captured]);

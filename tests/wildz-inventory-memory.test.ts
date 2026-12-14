@@ -157,3 +157,75 @@ test("cooperative restore pins all plain descendants and rejects accessors befor
   cycle.child = cycle;
   assert.equal(pinPlainProofData(cycle),false);
 });
+
+test("authenticated cold history resumes the exact verified prefix for the next conversation", async () => {
+  const { database } = await fixture();
+  const { prepareWildsIncomingInventory } = await import("../src/features/play/wilds-incoming-inventory");
+  const { verifyCreatureHistoryCooperatively, createCreatureObserverMemoryTurn } = await import("../src/features/play/creature-history");
+  const { isLivingCardAsset } = await import("../src/features/play/living-card-types");
+  const { appendLivingCardHistory, verifyLivingCard } = await import("../src/features/play/living-card-proof");
+  const { readWildzInventoryMemoryHead } = await import("../src/features/identity/wildz-inventory-memory");
+  const [original] = await prepareWildsIncomingInventory(createOwnerBoundInitialPlayState(session.actorId,session.createdAt).inventory);
+  assert.ok(isLivingCardAsset(original));
+  const append = (asset:typeof original,i:number) => {
+    const at = new Date(Date.parse(session.createdAt!)+i*60000).toISOString();
+    const turn = createCreatureObserverMemoryTurn({
+      assetId:asset.id,turnId:"turn:"+i,observedAt:at,ownerActorId:session.actorId,
+      userText:"Ready "+i+"?",creatureText:"Right here.",contextDigest:asset.proof.digest,
+      previousTurnDigest:asset.manifest.history?.projection.observerMemory?.headDigest ?? null
+    });
+    return appendLivingCardHistory({asset,event:{
+      eventId:"conversation:"+i,rulesetVersion:"wildz.creature-history.v1",occurredAt:at,
+      source:{mode:"conversation",authority:"local",actorId:session.actorId,activityId:turn.turnId},
+      evidence:{},effects:[{kind:"observer-memory",turn}]
+    }});
+  };
+  let card=original;
+  for(let i=1;i<=80;i++) card=append(card,i);
+  const admitted = await prepareWildsIncomingInventory([card]);
+  await retainWildzInventoryMemory(database, session, admitted);
+  const memory=await readWildzInventoryMemoryHead(database,session);
+  assert.equal(memory?.coordinates[0],"sha256/binary-carry/v1");
+  const [cold]=await restoreWildzInventoryMemory(database,session,structuredClone(admitted)) ?? [];
+  assert.ok(isLivingCardAsset(cold));
+  const check=await verifyCreatureHistoryCooperatively(cold.manifest.history!,{
+    now:()=>assert.fail("a previously verified, authenticated prefix must not replay"),
+    yield:async()=>assert.fail("unexpected replay")
+  });
+  assert.ok(check.ok);
+  const next=append(cold,81);
+  assert.ok(verifyLivingCard(next).ok);
+  assert.deepEqual(next.manifest.history!.events.slice(0,-1),card.manifest.history!.events);
+  assert.equal(next.manifest.history!.projection.observerMemory!.turns.length,81);
+
+  const altered=structuredClone(card);
+  const first=altered.manifest.history!.events[1]!;
+  Object.assign(first,{occurredAt:session.createdAt});
+  assert.equal(await restoreWildzInventoryMemory(database,session,[altered]),null);
+  assert.equal(verifyLivingCard(altered).ok,false);
+  const { admitLocallySealedWildsInventory } = await import("../src/features/play/admitted-inventory");
+  await assert.rejects(retainWildzInventoryMemory(database, session, admitLocallySealedWildsInventory([altered])),
+    /wildz_inventory_history_invalid/);
+  assert.ok(memory);
+  const key=wildzInventoryMemoryKey(session);
+  await database.transaction(["meta"],"readwrite",tx=>tx.put("meta",{...memory,coordinates:[]},key));
+  assert.equal(await restoreWildzInventoryMemory(database,session,structuredClone(admitted)),null);
+  assert.equal(await readWildzInventoryMemoryHead(database,session),null);
+
+  // A real pre-checkpoint head still admits its exact inventory. It has
+  // no witness of history verification, so the verifier must run once.
+  const hmac = database.dump().wrappingKeys[0]![1] as CryptoKey;
+  const bytes = new TextEncoder().encode(JSON.stringify([
+    memory.schema, memory.verifier, memory.kind, [], memory.keyId, memory.actorId, memory.digest
+  ]));
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", hmac, bytes));
+  await database.transaction(["meta"], "readwrite", tx => tx.put("meta", { ...memory, coordinates: [], signature }, key));
+  const [legacy] = await restoreWildzInventoryMemory(database, session, structuredClone(admitted)) ?? [];
+  assert.ok(isLivingCardAsset(legacy));
+  let ticks = 0;
+  assert.ok((await verifyCreatureHistoryCooperatively(legacy.manifest.history!, {
+    now: () => ++ticks, yield: async () => {}
+  })).ok);
+  assert.ok(ticks > 0);
+  assert.deepEqual(legacy, card);
+});
