@@ -102,6 +102,23 @@ test("short sentences already available share one inference without waiting for 
   assert.equal(nextNeuralPhraseEnd("Hello!",0,false),6);
 });
 
+test("short endings and complete clauses stay together across whitespace without delaying a live opening", () => {
+  for (const line of [
+    "I can hear you just fine.",
+    "Come closer, the rain sounds so soft.  ",
+    "I can hear it; the rain is right above us!\n",
+    "There it is, right beside the river…” "
+  ]) {
+    assert.equal(nextNeuralPhraseEnd(line, 0, false), line.length);
+    const suffix = "Follow me.";
+    assert.equal(nextNeuralPhraseEnd(line + suffix, line.length, true), line.length + suffix.length);
+  }
+  const partial = "Come closer, the rain sounds";
+  assert.equal(partial.slice(0, nextNeuralPhraseEnd(partial, 0, false)).trim(), "Come closer,");
+  const long = "I remember us walking past the river together.";
+  assert.equal(long.slice(0, nextNeuralPhraseEnd(long, 0, false)).trim(), "I remember us walking");
+});
+
 test("overlapping speech reuses only the same utterance and a failed render can be retried",async()=>{
   const {createVoicePhraseCache}=await import("../src/features/play/creature-voice-playback");
   const cache=createVoicePhraseCache();

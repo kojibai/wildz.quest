@@ -34,22 +34,27 @@ export function startTrailDictation(Recognizer: Recognizer, lang: string, previe
     if (session.active === cancel) session.active = undefined;
     if (mic) mic.onend = mic.onerror = mic.onresult = null;
   }
-  function release(native:Recognition) {
+  function release(native:Recognition, abort = true) {
     // abort() can return while iOS still owns the audio input. A fast
     // tap waits only for native end. Discard a recognizer that never ends.
     let resolve!: () => void;
     session.closing = new Promise<void>(done=>{resolve=done;});
     const timeout=setTimeout(()=>released(false),250);
     function released(reusable:boolean) {
-      if (!native.onend) return;
+      if (native.onend !== ended) return;
       clearTimeout(timeout);
       native.onend=null;
       session.closing=undefined;
       if (reusable) session.idle=native;
       resolve();
     }
-    native.onend=()=>released(true);
-    try {native.abort();} catch {released(false);}
+    const ended=()=>released(true);
+    native.onend=ended;
+    // A recognition error already ends capture. Wait for its native end
+    // without sending a second abort into a new owner of the audio route.
+    if (abort) {
+      try {native.abort();} catch {released(false);}
+    }
   }
   function cancel() {
     if (closed) return;
@@ -78,15 +83,22 @@ export function startTrailDictation(Recognizer: Recognizer, lang: string, previe
     for (let i=0;i<results.length;i++) words += " " + (results[i]?.[0]?.transcript ?? "");
     latest = words.trim().replace(/\s+/g," ");
     preview(latest);
-    if (call && latest && Array.from(results).every(result=>result.isFinal)) {
+    if (latest && Array.from(results).every(result=>result.isFinal)) {
       final=latest;
-      stop();
+      if (call) stop();
     }
   };
   const failed:NonNullable<Recognition["onerror"]> = ({error}) => {
     if (closed) return;
     detach();
-    if (call && error==="no-speech") {finish("");return;}
+    if (mic) release(mic, false);
+    // Some engines report silence or an abort after stop() has already
+    // produced the final words. Never promote an interim result or retry
+    // permission denial. Explicit cancellation detached this handler.
+    if (error==="no-speech" || error==="aborted") {
+      if (final) {finish(final);return;}
+      if (call && error==="no-speech") {finish("");return;}
+    }
     finish("", error==="not-allowed" || error==="service-not-allowed"
       ? "Mic access is off. You can type or use keyboard dictation."
       : "Voice input stopped. Try again or use your keyboard.");

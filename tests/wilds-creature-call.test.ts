@@ -165,6 +165,45 @@ test("call to radio to draft to call waits for native mic release and ignores st
   assert.deepEqual(sent,["radio","draft","new call"]);
 });
 
+test("silence hands the native mic back to the radio once and a late stop preserves final words",async()=>{
+  const {Mic,sessions,say}=setup();
+  const sent:string[]=[];
+  const call=startTrailCall(Mic,"en",{phase(){},preview(){},send:async()=>assert.fail("silence")});
+  const mic=sessions[0]!;
+  say("unfinished",false);
+  mic.onerror!({error:"no-speech"});
+  const late=mic.onend!;
+  call.end();
+  const hold=holdTransmission(Mic,"en",()=>{},words=>sent.push(words),assert.fail);
+  assert.equal(sessions.length,1);
+  late();
+  await Promise.resolve();
+  assert.equal(sessions.length,2);
+  assert.equal(sessions[1],mic);
+  late();
+  assert.ok(mic.onend);
+  say("Let's head home");
+  mic.onerror!({error:"aborted"});
+  mic.onend!();
+  assert.deepEqual(sent,[]);
+  hold.release();
+  hold.release();
+  assert.deepEqual(sent,["Let's head home"]);
+});
+
+test("a denied call neither submits a partial transcript nor automatically asks again",async()=>{
+  const {Mic,sessions,say}=setup();
+  const phases:string[]=[];
+  const call=startTrailCall(Mic,"en",{phase(value){phases.push(value);},preview(){},send:async()=>assert.fail("denied")});
+  say("partial",false);
+  sessions[0]!.onerror!({error:"not-allowed"});
+  sessions[0]!.onend!();
+  await new Promise(resolve=>setTimeout(resolve,500));
+  assert.deepEqual(phases,["listening","blocked"]);
+  assert.equal(sessions.length,1);
+  call.end();
+});
+
 test("a call inherits speech once and never opens the mic over it or after hangup",async()=>{
   for(const end of [true,false]) {
     const {Mic,sessions}=setup();

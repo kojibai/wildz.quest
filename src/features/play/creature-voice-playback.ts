@@ -285,7 +285,7 @@ export function nextNeuralPhraseEnd(text: string, cursor: number, final: boolean
   // Never wait for another token to fill a batch. Keep partial replies
   // and long openings on the low-latency first-clause path below.
   const ready = remaining.slice(0, 64);
-  const sentences = ready.matchAll(/[.!?]+["’”)]*(?=\s|$)/g);
+  const sentences = ready.matchAll(/[.!?…]+["’”)]*(?=\s|$)/g);
   let complete = 0, last = 0;
   for (const match of sentences) {
     const end = match.index + match[0].length;
@@ -294,9 +294,13 @@ export function nextNeuralPhraseEnd(text: string, cursor: number, final: boolean
     last = end;
     complete++;
   }
-  // A complete short comma sentence can use one render. Splitting here
-  // turns a breath into a second inference stall, especially on mobile.
-  if (complete >= 2 || (complete === 1 && last === remaining.length && remaining.includes(","))) return cursor + last;
+  // A token can include a trailing space. Keep a complete clause pair
+  // together even then, and avoid a second render for a short sign-off.
+  // Leave longer openings on the streaming path for early first audio.
+  if (complete >= 2) return cursor + last;
+  if (complete === 1 && (last <= 32 || /[,;:]/.test(ready)) && !remaining.slice(last).trim()) {
+    return text.length;
+  }
   const first = cursor === 0;
   const ceiling = first ? 22 : 64;
   const minimumClause = first ? 9 : 18;

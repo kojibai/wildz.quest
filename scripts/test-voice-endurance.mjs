@@ -88,7 +88,10 @@ class Recognition{
   stop(){mic=null;this.onend?.();}
   abort(){this.stop();}
 }
-const field={mini:false,resize(){},volume:1,voiceContext:()=>context,phrases:createVoicePhraseCache(),sensor:{current:()=>"snow"}};
+const phrases=createVoicePhraseCache(), spoken=[];
+const field={mini:false,resize(){},volume:1,voiceContext:()=>context,
+  phrases(text,...args){spoken.push(text);return phrases(text,...args);},
+  sensor:{current:()=>"snow"}};
 const panel=mountPanelComponent(CreatureConsciousnessPanel);
 const owner=state.inventory[0].manifest.ownerReceizId;
 function render(){
@@ -108,6 +111,7 @@ for(;turn<1000;turn++){
   await listening.promise;
   clearTimeout(timeout);
   const start=performance.now(),prior=played,words=questions[turn%questions.length];
+  spoken.length=0;
   field.mini=turn%4===1;
   if(turn%7===0){call.toggle();call.toggle();}
   listening=Promise.withResolvers();
@@ -124,6 +128,8 @@ for(;turn<1000;turn++){
   assert.equal(history.length,turn+1);
   assert.equal(projectCreatureBrain(state.inventory[0]).memory.observedTurns.at(-1)?.creatureText,view.exchange.reply);
   assert.ok(played>prior,"No audio on turn "+turn);
+  assert.equal(spoken.join(" "),view.exchange.reply.trim().replace(/\s+/g," "),"Incomplete reply on turn "+turn);
+  assert.equal(played-prior,spoken.length,"Missing audio buffer on turn "+turn);
   times.push(performance.now()-start);
   if(turn<3||(turn+1)%100===0)console.log({turn:turn+1,played,seconds,failures,unique:cache.size});
 }
