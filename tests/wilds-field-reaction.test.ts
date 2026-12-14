@@ -1,7 +1,8 @@
 import {deriveKaiKlokMoment} from "../src/features/play/kai-klok-moment";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createFieldSession, createFieldAttention, createFieldTrails, explorerFirstName, noticeField, personalAddress, type FieldObservation } from "../src/features/play/wilds-field-reaction";
+import { fieldLines, fieldMomentLines } from "../src/features/play/field-voice-lines";
+import { createBondResponse, createFieldSession, createFieldAttention, createFieldTrails, explorerFirstName, noticeField, personalAddress, type FieldObservation } from "../src/features/play/wilds-field-reaction";
 import { emptyAdventureCondition } from "../src/features/play/adventure/card-condition";
 import { trailCharacter, trailCheckIn } from "../src/features/play/companion-presence";
 import { companionQuery, companionSearch } from "../src/features/play/companion-collection";
@@ -413,4 +414,44 @@ test('a submerged edge points at measured water and never invents an opening',()
   const cue=noticeField(createFieldAttention(),{...view,barrier:{...view.barrier,water}},0)!;
   assert.equal(cue.target,water);
   assert.match(cue.text,/west/);
+});
+
+test("Bond only responds once to an accepted action on the exact leader, never a restore or cooldown rejection",()=>{
+  const held = restorePlayState(serializePlayState(initialPlayState));
+  const id = held.inventory[0]!.id;
+  const signal = createBondResponse();
+  signal.request(id,held.bondCooldowns[id],10);
+  const input = {type:"train",assetId:id,at:"2026-12-14T12:00:00.000Z"} as const;
+  const after = applyWildsInput({...held,energy:100},input);
+  const until = after.bondCooldowns[id];
+  assert.ok(until);
+  assert.equal(signal.claim("other",until,2500),undefined);
+  assert.equal(signal.claim(id,until,2501)?.moment,Date.parse(until));
+  assert.equal(signal.claim(id,until,2502),undefined);
+  assert.equal(createBondResponse().claim(id,until,10),undefined);
+  signal.request(id,until,3000);
+  assert.equal(signal.claim(id,applyWildsInput(after,input).bondCooldowns[id],3010),undefined);
+  signal.request(id,undefined,10);
+  assert.equal(signal.claim(id,until,60000),undefined);
+});
+
+test("Bond follows a sentence without waiting for ambient cooldown and responds to the moment",()=>{
+  const bank = new Set<string>([...Object.values(fieldLines).flat(),...fieldMomentLines]);
+  const memory = createFieldAttention();
+  noticeField(memory,observation,0);
+  const before = noticeField(memory,observation,1500);
+  assert.ok(before);
+  const cold = noticeField(memory,{...observation,weather:"snow"},4400,123);
+  assert.equal(cold?.key,"bond");
+  assert.match(cold!.text,/warm/);
+  assert.ok(bank.has(cold!.text));
+  assert.equal(noticeField(memory,observation,4500),null);
+  let previous = cold!.text;
+  for(let i=0;i<30;i++){
+    const line=noticeField(memory,{...observation,quiet:i>15},600000*(i+1),1542+i)!;
+    assert.equal(line.key,"bond");
+    assert.ok(bank.has(line.text),line.text);
+    assert.notEqual(line.text,previous);
+    previous=line.text;
+  }
 });

@@ -75,6 +75,24 @@ const revisit = {
   home: ["I know this place. We've rested here.", "Remember our quiet time here?"]
 } as const;
 
+// One short-lived gesture, scoped to this explorer. A tap alone never
+// produces a reaction. Only the accepted card's new cooldown can claim it.
+export function createBondResponse() {
+  let request: {id:string; prior?:string; until:number} | undefined;
+  return {
+    request(id:string, prior:string|undefined, now:number) {
+      request = {id, prior, until:now + 30000};
+    },
+    clear() { request = undefined; },
+    claim(id:string, cooldown:string|undefined, now:number) {
+      if (!request || request.id !== id || !cooldown || cooldown === request.prior) return;
+      const {until} = request;
+      request = undefined;
+      if (now < until) return {moment:Date.parse(cooldown), until};
+    }
+  };
+}
+
 export type FieldObservation = {
   player: Point; firstName: string; seed: number; quiet: boolean;
   companion?: TrailCharacter; tracking?: boolean;
@@ -109,7 +127,7 @@ export type FieldObservation = {
 
 export function createFieldAttention() {
   return {
-    spoken: new Map<string,number>(), next: 0, lastName: -Infinity, last: "",
+    spoken: new Map<string,number>(), next: 0, lastName: -Infinity, last: "", lastBond: "",
     restX:0, restZ:0, restedAt:0, traveled:false, restingTogether:false, suggestedSite:"",
     lastObserved: -1, trailX: 0, trailZ: 0,
     previous: null as Pick<FieldObservation,"meetDistance"|"torch"|"companion"|"weather"|"travel"|"injuries"|"stage"|"fatigue"> | null,
@@ -122,7 +140,7 @@ export type FieldAttention = ReturnType<typeof createFieldAttention>;
 // Keep only presentation cooldowns between turns at the front of the party.
 // Never replay a stale sighting, injury, route, location or private address.
 export function createFieldSession() {
-  type Recall = Pick<FieldAttention, "spoken" | "next" | "lastName" | "lastStory" | "lines" | "greeted">;
+  type Recall = Pick<FieldAttention, "spoken" | "next" | "lastName" | "lastBond" | "lastStory" | "lines" | "greeted">;
   const recent = new Map<string, Recall>();
   return (id: string, memory: FieldAttention) => {
     const prior = recent.get(id);
@@ -131,9 +149,9 @@ export function createFieldSession() {
       Object.assign(memory, prior);
     }
     return () => {
-      const { spoken, next, lastName, lastStory, lines, greeted } = memory;
+      const { spoken, next, lastName, lastBond, lastStory, lines, greeted } = memory;
       if (recent.size >= 24) recent.delete(recent.keys().next().value!);
-      recent.set(id, { spoken, next, lastName, lastStory, lines, greeted });
+      recent.set(id, { spoken, next, lastName, lastBond, lastStory, lines, greeted });
     };
   };
 }
@@ -142,7 +160,7 @@ const distance = (p:Point,q:Point) => Math.hypot(p.x-q.x,p.z-q.z);
 
 // Session-local presentation only. Sample fresh conditions instead of
 // queuing lines about a scene the explorer may already have left.
-export function noticeField(state: FieldAttention, o: FieldObservation, now: number): FieldReaction | null {
+export function noticeField(state: FieldAttention, o: FieldObservation, now: number, bondMoment?:number): FieldReaction | null {
   // A resumed PWA may still own the same mounted actor. After a long absence
   // reobserve the scene, retaining the leader's actual speech history.
   if (state.lastObserved >= 0 && now - state.lastObserved >= 240000) {
@@ -176,7 +194,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   state.previous = { meetDistance:o.meetDistance,torch:o.torch,companion:o.companion, weather:o.weather, travel:o.travel, injuries:o.injuries, stage:o.stage, fatigue:o.fatigue };
   const pick = (a:string,b:string) => o.quiet || (o.seed + state.lines) % 2 === 0 ? a : b;
   function say(key:string, words:string, tone:Tone, target?:Point, personal=false, urgent=false): FieldReaction | null {
-    if (now < state.next - (key.startsWith("guide:") ? 24500 : urgent ? 15000 : 0) || now - (state.spoken.get(key) ?? -Infinity) < 240000 || words === state.last) return null;
+    if (key !== "bond" && (now < state.next - (key.startsWith("guide:") ? 24500 : urgent ? 15000 : 0) || now - (state.spoken.get(key) ?? -Infinity) < 240000 || words === state.last)) return null;
     const named = personal && !!o.firstName && now - state.lastName >= 180000;
     const text = named ? words.replace(/([.!?])$/, (end) => ", " + o.firstName + end) : words;
     if (named) state.lastName = now;
@@ -189,6 +207,27 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     state.lines++;
     state.greeted = true;
     return {key,text,tone,target,named};
+  }
+  if (bondMoment !== undefined) {
+    // Use the current surroundings once the preceding sentence finishes.
+    // Each choice has an exact public Kokoro take, including on a cold start.
+    const close = o.quiet || o.fatigue > 40 || o.injuries > 0;
+    const words = close
+      ? ["Can we stay like this a little longer?", "I like when it's just the two of us.", "It's easier when we stop together."]
+      : ["We make a good team!", "I can feel it all the way to my toes!", "That took practice. Did you notice?"];
+    const here = o.travel === "swim" ? "Into the water! I'll stay beside you."
+      : o.travel === "air" ? "We're up! Look how small everything is."
+      : o.fire ? "If I sit right here, we both get warm."
+      : o.weather === "storm" ? "That storm is close. Stay with me."
+      : o.freezing || o.weather === "snow" || o.thermal === "frost" ? "Stay near me. I can keep us warm."
+      : o.summit || o.weather === "shelter" ? "I like resting here with you."
+      : o.shared.at(-1)?.kind === "summit" ? "I know your pace by heart now." : undefined;
+    const index = (Math.imul(o.seed ^ bondMoment, 0x9e3779b1) >>> 0) % words.length;
+    const previous = state.lastBond;
+    const fresh = (line:string) => line !== state.last && line !== previous;
+    const line = here && fresh(here) ? here : words.slice(index).find(fresh) ?? words.find(fresh)!;
+    state.lastBond = line;
+    return say("bond",line,close || line === here ? "soft" : "joy");
   }
   if (before && o.stage > before.stage) return say("growth:"+o.stage, "I feel taller. Do I look different?", "joy", undefined, true, true);
   if (before && o.injuries > before.injuries) return say("hurt", "That stung. Stay close for a little?", "soft", undefined, true, true);

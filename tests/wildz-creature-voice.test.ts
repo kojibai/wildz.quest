@@ -137,3 +137,16 @@ test("overlapping speech reuses only the same utterance and a failed render can 
   await cache("Where?",voice,"gentle",two.signal,render);
   assert.equal(calls,3);
 });
+
+test("a hush stands alone between normal phrases, preserving words and punctuation",()=>{
+  const line="Listen. Shhhhhh, a little bird.";
+  const first=nextNeuralPhraseEnd(line,0,false);
+  const end=nextNeuralPhraseEnd(line,first,false);
+  assert.equal(line.slice(0,first).trim(),"Listen.");
+  assert.equal(line.slice(first,end).trim(),"Shhhhhh,");
+  assert.equal(line.slice(end,nextNeuralPhraseEnd(line,end,true)).trim(),"a little bird.");
+  assert.equal(nextNeuralPhraseEnd("Shh",0,false),0);
+  assert.equal(nextNeuralPhraseEnd("Shh",0,true),3);
+  const phrase="Shells on shore!";
+  assert.equal(nextNeuralPhraseEnd(phrase,0,true),phrase.length);
+});

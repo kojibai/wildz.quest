@@ -172,7 +172,7 @@ export function createFieldVoiceLookup(address?:Address) {
       return prepareAddress(clip,base,address.name+text.slice(-1),address,profile,temperament,signal)
         .then(speech=>speech && {text,cache:undefined,...speech});
     }
-    const cache = complete ? fieldVoiceCache(assetId,profile,temperament,text) : undefined;
+    const cache = complete && !text.startsWith("Shh.") ? fieldVoiceCache(assetId,profile,temperament,text) : undefined;
     return Promise.resolve(cache?.read()).then(async prior=>{
       const cached = prior ?? await packedFieldAudio(profile,temperament,text);
       return {text,cache,cached};

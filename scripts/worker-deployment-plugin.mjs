@@ -31,6 +31,13 @@ if (wildzDeploymentId) {
 `;
 }
 
+// Route Handlers have server entry points. Their empty browser stubs
+// are never requested by navigation, including offline navigation.
+export function isWildzShellAsset(name) {
+  return /^static\/.+\.(?:js|css)$/.test(name)
+    && !/^static\/chunks\/app\/(?:.*\/)?route-[a-f0-9]+\.js$/i.test(name);
+}
+
 export function workerDeploymentPlugin(webpack, deploymentId, buildId) {
   const name = 'WildzWorkerDeploymentPlugin';
   class DeploymentRuntime extends webpack.RuntimeModule {
@@ -43,7 +50,7 @@ export function workerDeploymentPlugin(webpack, deploymentId, buildId) {
         if (buildId) {
           compilation.hooks.processAssets.tap({ name, stage: webpack.Compilation.PROCESS_ASSETS_STAGE_REPORT }, () => {
             const assets = compilation.getAssets().map(asset => asset.name)
-              .filter(asset => /^static\/.+\.(?:js|css)$/.test(asset)).sort();
+              .filter(isWildzShellAsset).sort();
             compilation.emitAsset(`static/${buildId}/wildz-shell-assets.json`,
               new webpack.sources.RawSource(JSON.stringify({ assets: assets.map(asset => `/_next/${asset}`) })));
           });

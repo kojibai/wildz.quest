@@ -43,3 +43,13 @@ test('Vercel page markers and ordinary localhost builds work without a build-tim
  runInNewContext(source(undefined,scriptBoundary),{...environment,__webpack_require__:local});
  assert.equal(local.tu('static/chunks/local.js'),'static/chunks/local.js');
 });
+
+test('offline shell skips only hashed app route stubs and retains pages, workers and styles', async()=>{
+  const {isWildzShellAsset}=await import(pathToFileURL(resolve('scripts/worker-deployment-plugin.mjs')).href);
+  for (const name of ['static/chunks/app/api/wilds/player-state/route-abc123.js',
+    'static/chunks/app/robots.txt/route-abc123.js','static/chunks/app/route-a1.js','static/main.js.map'])
+    assert.equal(isWildzShellAsset(name),false,name);
+  for (const name of ['static/chunks/app/api/page-abc123.js','static/chunks/app/layout-a1.js',
+    'static/chunks/app/route/page-abc.js','static/chunks/route-a1.js','static/css/site.css','static/worker.js'])
+    assert.equal(isWildzShellAsset(name),true,name);
+});

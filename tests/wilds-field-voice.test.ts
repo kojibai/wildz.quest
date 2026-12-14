@@ -37,7 +37,7 @@ test("walking speech waits off the game loop for local neural audio and never fa
   const profile = wildzStreamingVoiceProfile("expression:0123456789abcdef");
   const say = (text:string, expiresAt = performance.now()+5000) => {
     const controller = new AbortController();
-    const caption = { end: expiresAt };
+    const caption: { end:number; audioEndedAt?:number } = { end: expiresAt };
     speakFieldLine("held-leader",profile,text,{
       uPulse:1000000,birthMomentMs:1,fieldContext:context as unknown as AudioContext,
       onMouth:()=>{}
@@ -83,9 +83,13 @@ test("walking speech waits off the game loop for local neural audio and never fa
     assert.equal(sources.length,1);
     assert.deepEqual(engines,["receiz-proof-neural-offline"]);
     assert.ok(replay.caption.end>performance.now()+8000);
+    assert.equal(replay.caption.audioEndedAt,undefined);
     sources[0]!.onended!();
     await tick();
     assert.equal(creatureVoiceBusy(),false);
+    const endedAt = Number(replay.caption.audioEndedAt);
+    assert.ok(endedAt > 0 && endedAt <= performance.now());
+    assert.ok(replay.caption.end > endedAt);
     engines.length=starts.length=sources.length=0;
     const stale = say("Gone.");
     await tick();
@@ -286,6 +290,22 @@ test("walking speech waits off the game loop for local neural audio and never fa
       assert.equal(sources.length,prior+1);
     }
     assert.equal(resumes,3);
+    // Streaming can split the hush halfway through the word. It must be
+    // one audible source and never a spelling request to the model.
+    const previous = sources.length;
+    const calls = requests.length;
+    const hush = beginCreatureVoiceStream("held-leader",profile,{
+      uPulse:123,birthMomentMs:1,fieldContext:context as unknown as AudioContext,
+      neuralOnly:true,conversation:true
+    },new AbortController().signal);
+    hush.pushText("Shh");
+    hush.pushText("hhhh.");
+    hush.finish();
+    await tick();
+    assert.equal(sources.length,previous+1);
+    assert.equal(requests.length,calls);
+    sources[previous]!.onended!();
+    assert.equal(await hush.completed,true);
   } finally {
     for (const [key, descriptor] of before) {
       if (descriptor) Object.defineProperty(globalThis,key,descriptor);

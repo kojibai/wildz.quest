@@ -36,7 +36,7 @@ import { recentTrailStory } from "./creature-continuity";
 import { createWildsKaiWeatherSample, trailConditions, type TrailSensor, wildsEcologyLoad, writeWildsKaiWeather } from "./wilds-kai-wind";
 import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
-import { type createFieldSession, createFieldAttention, createFieldTrails, noticeField, type FieldObservation, type FieldReaction } from "./wilds-field-reaction";
+import { type createBondResponse, type createFieldSession, createFieldAttention, createFieldTrails, noticeField, type FieldObservation, type FieldReaction } from "./wilds-field-reaction";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import styles from "./WildsFieldCompanion.module.css";
 
@@ -44,6 +44,7 @@ export type FieldInput = {
   sensor?: TrailSensor;
   phrases?: ReturnType<typeof createVoicePhraseCache>;
   session?: ReturnType<typeof createFieldSession>;
+  bondResponse?: ReturnType<typeof createBondResponse>;
   dive?: DiveSample;
   talking?:boolean;
   onCall?:import("./call-pose").CallPose;
@@ -60,6 +61,7 @@ export const FieldContext = createContext<FieldInput | undefined>(undefined);
 export type FieldExpression = {
   weather?: TrailWeatherPose;
   recognition?:number;
+  audioEndedAt?:number;
   settle?:number; mouth: number; start: number; end: number; tone?: FieldReaction["tone"]; target?: FieldReaction["target"];
 };
 
@@ -153,7 +155,22 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     isDiscoveryPhase(state.encounter.phase));
   const volume = field?.volume ?? 0;
   const nextPreview = useRef(0);
-  const thought = useMemo(createThought,[asset,owner,field?.firstName]);
+  // A progress append replaces the card, not the speaker. Invalidate
+  // speculative decisions on a new proof without aborting delivered audio.
+  const thought = useMemo(createThought,[memory,field?.firstName]);
+  useEffect(() => { thought.clear(); }, [thought,asset]);
+  const pendingBond = useRef<{moment:number; until:number} | undefined>(undefined);
+  const response = field?.bondResponse;
+  const id = asset?.id;
+  const cooldown = id ? state.bondCooldowns[id] : undefined;
+  useLayoutEffect(() => {
+    if (!id || !response) return;
+    const bond = response.claim(id, cooldown, performance.now());
+    if (bond) {
+      pendingBond.current = bond;
+      next.current = 0;
+    }
+  }, [response, id, cooldown]);
   const opening = useMemo(()=>createFieldVoiceLookup({
     name:field?.firstName ?? "",
     render:(name,profile,mood,signal,onRendering)=>phrases(name,profile,mood,signal,
@@ -163,6 +180,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
 
   useEffect(() => {
     const clear = () => {
+      if (document.hidden) pendingBond.current = undefined;
       thought.clear();
       opening.clear();
       voice.current?.abort();
@@ -219,6 +237,11 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       });
     }
     if (sleeping && !line) { thought.clear(); return; }
+    // An acknowledged Bond may use the first breath after a spoken line.
+    // Never shorten silent reading time or guess the end of a playing clip.
+    if (pendingBond.current && line && motion.audioEndedAt !== undefined) {
+      motion.end = Math.min(motion.end, motion.audioEndedAt + 90);
+    }
     // A tap can unlock audio between observations. Start the visible line
     // on that frame without increasing the frequency of scene decisions.
     if (now < next.current && !(needsHelp && next.current-now>300) && (!line || (lineTravel.current === travel && now < motion.end))) {
@@ -234,6 +257,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
         voice.current = null;
         motion.end = motion.mouth = 0;
         motion.target = undefined;
+        if (pendingBond.current) next.current = now;
         setLine(null);
       } else if (!voice.current && volume > 0) {
         // Sound can unlock after the greeting appeared on a cold PWA open.
@@ -250,7 +274,10 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       return;
     }
     if (!close || creatureVoiceBusy()) { thought.clear(); opening.clear(); return; }
-    if (!needsHelp && now < memory.next - 15000) {
+    const bond = pendingBond.current;
+    pendingBond.current = undefined;
+    const bondMoment = bond && now < bond.until ? bond.moment : undefined;
+    if (bondMoment === undefined && !needsHelp && now < memory.next - 15000) {
       next.current = memory.next - 15000;
       return;
     }
@@ -281,7 +308,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       nearby:travel === "swim" ? [] : nearbyWildsEcologySites(world?.ecologySites,player).map(item=>item.site),
       story, trails, visited:known, capabilities:field.capabilities
     };
-    const reaction = noticeField(memory,observation,now);
+    const reaction = noticeField(memory,observation,now,bondMoment);
     const mind = localMind();
     const mindKey = (r:FieldReaction) => JSON.stringify([r.key,r.tone,r.named,day,travel,conditions,
       animal?.id,visit.current?.id,!!closeFire,condition.injuries.length,character?.tired]);
@@ -321,18 +348,19 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       return;
     }
     const decision = thought.take(mindKey(reaction));
-    if (decision && !reaction.route && !reaction.offerLight && reaction.tone !== "alert") {
+    if (decision && bondMoment === undefined && !reaction.route && !reaction.offerLight && reaction.tone !== "alert") {
       if ("quiet" in decision) { opening.clear(); return; }
       memory.last = decision.speech;
       reaction.text = addressed(reaction,decision.speech);
     }
     voice.current = null;
     lineTravel.current = travel;
+    motion.audioEndedAt = undefined;
     motion.start = now;
     motion.end = now + Math.max(3500, 1500 + reaction.text.length * 67);
     // A remembered place gets a glance back and a small nod. A new
     // discovery keeps its original celebratory pose and pointing time.
-    motion.recognition = reaction.tone==="soft" && reaction.key.startsWith("place:")
+    motion.recognition = reaction.key==="bond" ? 1 : reaction.tone==="soft" && reaction.key.startsWith("place:")
       ? .45 + .55*(character?.confidence ?? 0) : 0;
     motion.tone = reaction.tone;
     motion.target = reaction.target;

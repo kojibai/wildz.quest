@@ -242,7 +242,7 @@ import { warmCompanionMind } from "./creature-mind-runtime";
 import { warmLocalNeuralVoice } from "./local-neural-voice";
 import { carryCreatureVoice, createVoicePhraseCache } from "./creature-voice-playback";
 import type { TrailSensor } from "./wilds-kai-wind";
-import { explorerFirstName } from "./wilds-field-reaction";
+import { createBondResponse, explorerFirstName } from "./wilds-field-reaction";
 import { isDiscoveryPhase } from "./encounter-state";
 import { WildsWorldCanvas } from "@/features/play/WildsWorldCanvas";
 import { createWildsDreamTrial, type WildsDreamTrial } from "./wilds-dream-trial";
@@ -1070,6 +1070,7 @@ export function PlayCampaign({
     pvp: Boolean(multiplayer.activeBattle)
   });
   const trailSensor = useRef<TrailSensor["current"]>(null);
+  const bondResponse = useMemo(createBondResponse, [ownerReceizId]);
   const fieldCaption = useRef<{owner:string;assetId:string;text:string;until:number}|null>(null);
   const [farewell,setFarewell]=useState<{endedAt:number;owner:string;assetId:string}|null>(null);
   useEffect(()=>{
@@ -3365,7 +3366,14 @@ export function PlayCampaign({
   const dispatch = (input: WildsInput) => {
     if (!interactionEnabled) return;
     lastGameplayInputRef.current = performance.now();
-    if (input.type === "select-asset") setNewRosterAssetId(null);
+    if (input.type === "select-asset") {
+      bondResponse.clear();
+      setNewRosterAssetId(null);
+    }
+    if (input.type === "train") {
+      const id = input.assetId ?? state.selectedAssetId;
+      if (id) bondResponse.request(id, state.bondCooldowns[id], lastGameplayInputRef.current);
+    }
     const energyActivity=aerialStateRef.current.mode!=='ground'?aerialStateRef.current.mode:verticalTraversalRef.current.layer==='water'?'swim':'active';
     setState((current) => {
       // Read after queued energy updates, so a user wake/move cannot carry
@@ -4911,7 +4919,7 @@ export function PlayCampaign({
             <WildsWorldCanvas
               field={{
                 enabled: fieldAvailable && worldVisible && worldDrawn && !conversation?.transmission && !conversation?.mini && !farewell,
-                sensor: trailSensor, talking: !!conversation, onCall: conversation?.mini ? true :
+                sensor: trailSensor, bondResponse, talking: !!conversation, onCall: conversation?.mini ? true :
                   farewell?.assetId===activeAsset?.id && farewell?.owner===ownerReceizId ? farewell ?? undefined : undefined,
                 phrases: trailSpeech,
                 onCaption:(assetId,text,until)=>{fieldCaption.current={owner:ownerReceizId,assetId,text,until};},

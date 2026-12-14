@@ -2,6 +2,7 @@ import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib
 import type { RenderedVoice } from "./local-neural-voice";
 import { voiceCache } from "./local-voice-assets";
 import core from "./field-voice-packs.json" with { type: "json" };
+import { hushAudio } from "./voice-hush";
 import { joinSpeech } from "./speech-cadence";
 import calls from "./call-voice-packs.json" with { type: "json" };
 import { fieldMomentLines } from "./field-voice-lines";
@@ -126,11 +127,31 @@ async function decode(pack:Pack, data:ArrayBuffer, slot:number) {
   return {samples,sampleRate:hz};
 }
 
+// These two original takes spell the first word. Cut in the pause before
+// the following word, measured from the first audible sample (MP3 start
+// padding varies by decoder). Bind edits to the exact verified recordings.
+const hushEdits = new Map<string,number>([
+  // "Something's moving over there."
+  ["9a2288ebded1151ba2cc",830], ["b6887d7ac1a4c4c23259",820], ["ee731d5832c732a77f1e",830],
+  ["541bced652138ebc6548",970], ["5c5649981fdb3c609379",970], ["9fb753930777eebc1bc9",950],
+  // "A little bird. Let's stay still."
+  ["038605d0ea92d5da3434",720], ["688c1ed6cf33fadc032b",738], ["d9821b4d69b085c84881",780],
+  ["743f7054574e2c564c10",820], ["ec2fafbe895307c396a2",795], ["fdc69364eb6d080deed1",795]
+]);
+
 async function readClip(manifest:typeof core, index:number, profile:Profile, temperament:string|undefined) {
   const selected=selectPack(manifest,index,profile,temperament);
   if (!selected) return;
   const {pack,rate}=selected;
-  const clip=await decode(pack,await load(pack),Math.floor(index/manifest.groups));
+  let clip=await decode(pack,await load(pack),Math.floor(index/manifest.groups));
+  if (clip && manifest.lines[index]?.startsWith("Shh.")) {
+    const ms = hushEdits.get(pack.sha.slice(0,20));
+    if (!ms) return;
+    const start = clip.samples.findIndex(value => Math.abs(value) > .003);
+    if (start < 0) return;
+    const rest = clip.samples.subarray(start + ms * 24);
+    clip = joinSpeech([hushAudio(profile.seed), {samples:rest,sampleRate:hz}], [55]);
+  }
   if (clip) return {samples:await fitFieldTempoDuringPlay(clip.samples,rate),sampleRate:hz};
 }
 

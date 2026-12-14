@@ -16,6 +16,7 @@ import {
   prepareLocalNeuralVoice,
   renderLocalNeuralVoice, type RenderedVoice
 } from "./local-neural-voice";
+import { filterSample, hushAudio, resonator, seededNoise } from "./voice-hush";
 import {packedCallAudio, packedCallEnd} from "./field-voice-pack";
 import { createFieldVoiceLookup, type FieldVoiceAudio } from "./field-voice-cache";
 
@@ -115,6 +116,14 @@ function proofSpeechUnits(text: string, rate: number) {
   const units: SpeechUnit[] = [];
   const digraphs = new Set(["th", "sh", "ch", "ph", "wh", "ng", "qu", "ee", "oo", "ou", "ai", "ay", "oi", "ea"]);
   for (let index = 0; index < normalized.length;) {
+    if (normalized[index] === "s" && (index === 0 || !/[a-z0-9]/.test(normalized[index-1]!))) {
+      const hush = /^sh{2,}\b/.exec(normalized.slice(index));
+      if (hush) {
+        units.push({ kind:"noise", key:"hush", duration:.5 / rate });
+        index += hush[0].length;
+        continue;
+      }
+    }
     const char = normalized[index]!;
     const pair = normalized.slice(index, index + 2);
     const token = digraphs.has(pair) ? pair : char;
@@ -142,31 +151,6 @@ function proofSpeechUnits(text: string, rate: number) {
     else if (/[bcdfgjkpqt]/.test(token) || token === "ch" || token === "qu") units.push({ kind: "noise", key: token, duration: .043 / rate });
   }
   return units;
-}
-
-function seededNoise(seed: number) {
-  let state = seed || 0x6d2b79f5;
-  return () => {
-    state = Math.imul(state ^ state >>> 15, state | 1);
-    state ^= state + Math.imul(state ^ state >>> 7, state | 61);
-    return (((state ^ state >>> 14) >>> 0) / 0xffffffff) * 2 - 1;
-  };
-}
-
-function resonator(frequency: number, sampleRate: number, q: number) {
-  const omega = 2 * Math.PI * Math.min(frequency, sampleRate * .45) / sampleRate;
-  const alpha = Math.sin(omega) / (2 * q);
-  const a0 = 1 + alpha;
-  return { b0: alpha / a0, b2: -alpha / a0, a1: -2 * Math.cos(omega) / a0, a2: (1 - alpha) / a0, x1: 0, x2: 0, y1: 0, y2: 0 };
-}
-
-function filterSample(filter: ReturnType<typeof resonator>, input: number) {
-  const output = filter.b0 * input + filter.b2 * filter.x2 - filter.a1 * filter.y1 - filter.a2 * filter.y2;
-  filter.x2 = filter.x1;
-  filter.x1 = input;
-  filter.y2 = filter.y1;
-  filter.y1 = output;
-  return output;
 }
 
 /** A compact deterministic source-filter voice instrument derived only from proof-carried parameters. */
@@ -202,6 +186,12 @@ function synthesizeProofVoice(
     const count = Math.min(channel.length - cursor, Math.max(1, Math.round(unit.duration * durationScale * sampleRate)));
     if (unit.kind === "pause") {
       cursor += count;
+      continue;
+    }
+    if (unit.key === "hush") {
+      channel.set(hushAudio(profile.seed, count).samples, cursor);
+      cursor += count;
+      peak = Math.max(peak, .72);
       continue;
     }
     const formants = VOWEL_FORMANTS[unit.kind === "vowel" ? unit.key : "schwa"] ?? VOWEL_FORMANTS.schwa!;
@@ -281,6 +271,14 @@ function conditionNeuralVoice(
 export function nextNeuralPhraseEnd(text: string, cursor: number, final: boolean) {
   const remaining = text.slice(cursor);
   if (!remaining) return cursor;
+  // Keep a hush separate from ordinary words. A partial token may still
+  // grow another h, so wait for a boundary or the end of the message.
+  const hush = /\bsh{2,}\b[,.!?:;…]*/i.exec(remaining.slice(0, 72));
+  if (hush && hush.index < 64) {
+    if (remaining.slice(0, hush.index).trim()) return cursor + hush.index;
+    const end = hush.index + hush[0].length;
+    return !final && end === remaining.length && /h$/i.test(hush[0]) ? cursor : cursor + end;
+  }
   // A short reply already in hand can be performed as one utterance.
   // Never wait for another token to fill a batch. Keep partial replies
   // and long openings on the low-latency first-clause path below.
@@ -380,7 +378,7 @@ export function prepareFieldOpening(
     if (!allowed()) return;
     const render = () => {
       if (!allowed()) return;
-      const prepare = (words:string) => phrases(words,profile,temperament,signal,
+      const prepare = (words:string):Promise<RenderedVoice | void> => /\bsh{2,}\b/i.test(words) ? Promise.resolve() : phrases(words,profile,temperament,signal,
         () => renderLocalNeuralVoice(words,profile,signal,temperament));
       void prepare(phrase).then(() => {
         // A real opening owns the same signal and two-slot queue. Only use
@@ -402,7 +400,7 @@ export function prepareFieldOpening(
 export function speakFieldLine(
   assetId: string, profile: ProofVoiceProfile, text: string,
   moment: Omit<SpeakingMoment, "quickVoice" | "fieldAudio"> & { fieldContext: AudioContext },
-  signal: AbortSignal, caption: { end: number }, lookup = createFieldVoiceLookup()
+  signal: AbortSignal, caption: { end: number; audioEndedAt?:number }, lookup = createFieldVoiceLookup()
 ) {
   const readingEnd = caption.end;
   // Name synthesis may still be running when its first words play. Keep
@@ -435,7 +433,10 @@ export function speakFieldLine(
       caption.end = performance.now() + 15000;
     });
     void stream.completed.then(played => {
-      if (!signal.aborted) caption.end = Math.max(readingEnd, performance.now() + (played ? 350 : 0));
+      if (signal.aborted) return;
+      const now = performance.now();
+      if (played) caption.audioEndedAt = now;
+      caption.end = Math.max(readingEnd, now + (played ? 350 : 0));
     });
     stream.pushText(text);
     stream.finish();
@@ -770,7 +771,8 @@ export function beginCreatureVoiceStream(
       return clip ? clip.then(audio=>audio ?? live()) : live();
     };
     const fixed = replay?.text === phrase ? replay : undefined;
-    const audio = prepared ?? (fixed?.cached ? Promise.resolve(fixed.cached) : (speakingMoment.phrases
+    const hush = /^sh{2,}[,.!?:;…]*$/i.test(phrase);
+    const audio = hush ? Promise.resolve(hushAudio(neural.seed)) : prepared ?? (fixed?.cached ? Promise.resolve(fixed.cached) : (speakingMoment.phrases
       ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, inference.signal, render)
       : render()).catch(() => null));
     neuralChain = neuralChain.then(async () => {
