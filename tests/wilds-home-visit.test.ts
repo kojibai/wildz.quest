@@ -4,7 +4,7 @@ import { Group } from "three";
 import { mountFrameComponent } from "./support/frame-component-harness";
 import { createWildsPresenceMotion } from "../src/features/play/wilds-presence-motion";
 import { buildWildsObstacleIndex } from "../src/features/play/wilds-terrain-obstacles";
-import { advanceHomeRoutine, companionSight, createHomeRoutine, createHomeVisit, lookAtHomeCompany } from "../src/features/play/wilds-home-residents";
+import { homeQuietHours, advanceHomeRoutine, companionSight, createHomeRoutine, createHomeVisit, lookAtHomeCompany } from "../src/features/play/wilds-home-residents";
 
 const lane = {start:{x:0,y:0,z:0},end:{x:0,y:0,z:1},length:1};
 const player = {x:0,z:5};
@@ -20,7 +20,7 @@ test("the mounted resident looks at the following creature, then settles without
     spaceId, performance:{now:()=>now}, useWildsEmbodiedSource:()=>{}, WildsCreatureActor:"actor",
     projectCardKaiAppearance:()=>({palette:{}}), companionTemperament:()=>"playful",
     readWildsCrewCondition:()=>({injuries:[],fatigue:0}),canWildsCrewTravel:()=>true,
-    createHomeRoutine, advanceHomeRoutine, lookAtHomeCompany, wildsFieldForScene:()=>undefined
+    homeQuietHours, createHomeRoutine, advanceHomeRoutine, lookAtHomeCompany, wildsFieldForScene:()=>undefined
   });
   const props={visit,card:{id:"a",manifest:{}},index:0,lane,conditions:{},player,terrainElevation:0,reducedMotion:false,suspended:false,paired:false};
   const group=mounted.render(props).props;

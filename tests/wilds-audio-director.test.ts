@@ -146,3 +146,36 @@ describe("Wilds adaptive audio director", () => {
     await runtime.destroy();
   });
 });
+
+it("resumes interrupted music in place and reuses decoded layers after a closed context",async()=>{
+  let state="suspended", contexts=0, starts=0, reads=0;
+  const param={setValueAtTime(){},exponentialRampToValueAtTime(){}};
+  const runtime=createWildsAudioRuntime(()=>{
+    contexts++;
+    state="suspended";
+    return {currentTime:12,destination:{},get state(){return state;},
+      resume:async()=>{state="running";},close:async()=>{state="closed";},
+      createGain:()=>({gain:param,connect(){},disconnect(){}}),
+      createOscillator:()=>({type:"sine",frequency:param,connect(){},disconnect(){},start(){},stop(){}}),
+      decodeAudioData:async()=>({}),
+      createBufferSource:()=>({buffer:null,connect(){},disconnect(){},start(){starts++;},stop(){}})};
+  },async()=>{reads++;return {ok:true,arrayBuffer:async()=>new ArrayBuffer(1)};});
+  const scene=projectWildsAudioScene({position:{x:80,z:80}});
+  await runtime.unlock();
+  await runtime.setScene(scene);
+  const first={starts,reads};
+  assert.ok(starts>0);
+  state="interrupted";
+  await runtime.unlock();
+  await runtime.setScene(scene);
+  assert.equal(contexts,1);
+  assert.deepEqual({starts,reads},first);
+  state="closed";
+  await runtime.unlock();
+  assert.equal(contexts,2);
+  assert.equal(runtime.activeProgramId(),null);
+  await runtime.setScene(scene);
+  assert.equal(starts,first.starts*2);
+  assert.equal(reads,first.reads);
+  await runtime.destroy();
+});

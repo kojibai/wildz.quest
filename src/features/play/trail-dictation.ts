@@ -14,27 +14,52 @@ export function trailRecognizer(): Recognizer | undefined {
   return browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
 }
 
+// One browser speech service across hold, draft and hands-free. Keep only
+// the idle recognizer, never a live track, transcript, or permission flag.
+const sessions = new WeakMap<Recognizer, {
+  idle?: Recognition; active?: () => void; closing?: Promise<void>;
+}>();
+
 export function startTrailDictation(Recognizer: Recognizer, lang: string, preview:(text:string)=>void,
   finish:(text:string,error?:string)=>void, call = false) {
-  const mic = new Recognizer();
-  mic.lang = lang;
-  mic.continuous = false;
-  mic.interimResults = true;
+  if (!sessions.has(Recognizer)) sessions.set(Recognizer,{});
+  const session = sessions.get(Recognizer)!;
+  session.active?.();
+  let mic: Recognition | undefined;
   let latest = "", closed = false, final = "";
   let timer: ReturnType<typeof setTimeout>;
   function detach() {
     closed = true;
     clearTimeout(timer);
-    mic.onend = mic.onerror = mic.onresult = null;
+    if (session.active === cancel) session.active = undefined;
+    if (mic) mic.onend = mic.onerror = mic.onresult = null;
+  }
+  function release(native:Recognition) {
+    // abort() can return while iOS still owns the audio input. A fast
+    // tap waits only for native end. Discard a recognizer that never ends.
+    let resolve!: () => void;
+    session.closing = new Promise<void>(done=>{resolve=done;});
+    const timeout=setTimeout(()=>released(false),250);
+    function released(reusable:boolean) {
+      if (!native.onend) return;
+      clearTimeout(timeout);
+      native.onend=null;
+      session.closing=undefined;
+      if (reusable) session.idle=native;
+      resolve();
+    }
+    native.onend=()=>released(true);
+    try {native.abort();} catch {released(false);}
   }
   function cancel() {
     if (closed) return;
     detach();
-    try { mic.abort(); } catch { /* already ended */ }
+    if (mic) release(mic);
   }
   function done() {
     if (closed) return;
     detach();
+    if (mic) session.idle=mic;
     if (call) {finish(final); return;}
     finish(latest, latest ? undefined : "I didn’t catch that. Try again or type.");
   }
@@ -42,9 +67,10 @@ export function startTrailDictation(Recognizer: Recognizer, lang: string, previe
     if (closed) return;
     clearTimeout(timer);
     timer = setTimeout(() => { cancel(); finish(call ? final : latest); }, 1400);
-    try { mic.stop(); } catch { done(); }
+    if (!mic) {done();return;}
+    try { mic.stop(); } catch { cancel(); finish(call ? final : latest); }
   }
-  mic.onresult = ({results}) => {
+  const result:NonNullable<Recognition["onresult"]> = ({results}) => {
     if (closed) return;
     let words = "";
     // Each result list replaces the prior hypothesis. Never concatenate
@@ -57,8 +83,7 @@ export function startTrailDictation(Recognizer: Recognizer, lang: string, previe
       stop();
     }
   };
-  mic.onend = done;
-  mic.onerror = ({error}) => {
+  const failed:NonNullable<Recognition["onerror"]> = ({error}) => {
     if (closed) return;
     detach();
     if (call && error==="no-speech") {finish("");return;}
@@ -66,7 +91,26 @@ export function startTrailDictation(Recognizer: Recognizer, lang: string, previe
       ? "Mic access is off. You can type or use keyboard dictation."
       : "Voice input stopped. Try again or use your keyboard.");
   };
-  timer = setTimeout(stop,20000);
-  try { mic.start(); } catch (error) { cancel(); throw error; }
+  function begin() {
+    if (closed) return;
+    mic=session.idle ?? new Recognizer();
+    session.idle=undefined;
+    mic.lang=lang;
+    mic.continuous=false;
+    mic.interimResults=true;
+    mic.onresult=result;
+    mic.onend=done;
+    mic.onerror=failed;
+    timer=setTimeout(stop,20000);
+    mic.start();
+  }
+  session.active=cancel;
+  if (session.closing) {
+    void session.closing.then(()=>{
+      try {begin();} catch {failed({error:"start"});}
+    });
+  } else {
+    try {begin();} catch (error) {detach();throw error;}
+  }
   return {stop,cancel};
 }

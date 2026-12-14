@@ -131,7 +131,7 @@ export function writeWildsFaunaAttention(pose: WildsFaunaAttentionPose, contact:
   return bodyYaw;
 }
 
-export type WildsResidentVisit = { startedAt: number; seenAt: number; x: number; z: number };
+export type WildsResidentVisit = { familiar?: boolean; away?: boolean; startedAt: number; seenAt: number; x: number; z: number };
 
 /** One greeting per approach. A goat lifts its ears and nods, a bird
  * cocks its head twice. Keep the last actual sight line while fading. */
@@ -142,7 +142,7 @@ export function writeWildsResidentGreeting(
   const elapsed = now - visit.startedAt;
   const duration = 1750 + 400 * pose.variant;
   const phase = elapsed / duration;
-  const weight = Math.max(0, Math.min(1, elapsed / 300, (duration - elapsed) / 610, (1000 - (now - visit.seenAt)) / 330));
+  const weight = Math.max(0, Math.min(1, elapsed / (visit.familiar ? 190 : 300), (duration - elapsed) / 610, (1000 - (now - visit.seenAt)) / 330));
   if (!weight) return;
   const interest = weight * weight * (3 - 2 * weight) * (1 - .5 * pose.locomotion);
   const toward = wildsPresenceAngle(heading, Math.atan2(visit.x - animal.x, visit.z - animal.z));
@@ -153,6 +153,6 @@ export function writeWildsResidentGreeting(
   pose.forage *= 1 - interest;
   pose.chew *= 1 - interest;
   pose.ear += interest * .23;
-  pose.tail += interest * Math.sin(phase * Math.PI * 6) * .11;
-  if (crouched) pose.blink = Math.max(pose.blink, interest * Math.max(0, 1 - Math.abs(phase - .48) * 10));
+  pose.tail += interest * Math.sin(phase * Math.PI * 6) * (visit.familiar ? .21 : .11);
+  if (crouched || visit.familiar) pose.blink = Math.max(pose.blink, interest * Math.max(0, 1 - Math.abs(phase - .48) * 10));
 }

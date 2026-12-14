@@ -1,5 +1,6 @@
 "use client";
 
+import { reportWorldModelBudget } from "./creature-mind-runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createWildsQualityGovernor,
@@ -92,6 +93,7 @@ export function useWildsQualityProfile(): {
       typeof document === "undefined" || document.visibilityState === "visible",
       typeof performance === "undefined" ? undefined : performance.now()
     );
+    if (!document.hidden) reportWorldModelBudget(current);
     if (current.tier !== previousTier) {
       writeWildsLearnedQualityTier(qualityStorage(), current.tier);
       setTier(current.tier);

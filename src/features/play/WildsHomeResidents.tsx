@@ -15,7 +15,7 @@ import { readWildsCrewCondition } from "./wilds-crew-policy";
 import { companionTemperament } from "./companion-collection";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import type { createWildsHomeRotation } from "./wilds-home-rotation";
-import { homeResidentLane, advanceHomeRoutine, createHomeRoutine, lookAtHomeCompany, type HomeVisit } from "./wilds-home-residents";
+import { homeQuietHours, homeResidentLane, advanceHomeRoutine, createHomeRoutine, lookAtHomeCompany, type HomeVisit } from "./wilds-home-residents";
 
 type Site = { shelterPosition: {x:number;z:number}; cards: readonly PortableCardAsset[]; conditions:PlayState["adventureConditions"] };
 export type WildsHomeResidentsInput = Readonly<Omit<Site, "cards"> & {
@@ -61,8 +61,10 @@ function Resident({visit,cover,card,index,lane,conditions,player,terrainElevatio
   useFrame(({clock,scene},dt)=>{
     if (!root.current || suspended || !condition) return;
     const r = routine.current;
-    const wet = (wildsFieldForScene(scene)?.weather.precipitation ?? 0) > .22;
-    advanceHomeRoutine(r,lane,player,index,clock.elapsedTime,dt,quiet,recovering,wet,reducedMotion,paired);
+    const field=wildsFieldForScene(scene);
+    const wet=(field?.weather.precipitation ?? 0)>.22;
+    const night=homeQuietHours(field?.visualPulse ?? 0,index,quiet);
+    advanceHomeRoutine(r,lane,player,index,field?.visualSeconds ?? clock.elapsedTime,dt,quiet,recovering,wet,reducedMotion,paired,night);
     lookAtHomeCompany(visit,index,lane,r,performance.now(),dt,quiet || recovering,reducedMotion,cover);
     const here = visit.residents[index]!;
     root.current.position.set(here.x-player.x, here.y-terrainElevation, here.z-player.z);

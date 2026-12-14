@@ -119,6 +119,7 @@ export type WildsAudioContextLike = {
   currentTime: number;
   destination: unknown;
   resume(): Promise<void>;
+  suspend?(): Promise<void>;
   close(): Promise<void>;
   createOscillator(): OscillatorLike;
   createGain(): GainLike;
@@ -514,10 +515,23 @@ export function createWildsAudioRuntime(
     // Reuse the gesture-unlocked stage. A caption never constructs or resumes audio.
     voiceContext: () => unlocked && !destroyed && !settings.muted ? context : null,
     async unlock() {
+      // An interrupted context keeps its loop positions. Only a closed
+      // context needs fresh nodes, and the decoded tracks are reusable.
+      if (context?.state === "closed") {
+        sceneRequest++;
+        unlocked=false;
+        stopAmbience();
+        stopEmbodied();
+        stopProgram();
+        activeSources.forEach(source=>source.disconnect());
+        activeSources.clear();
+        context=null;
+      }
       prepare();
-      if (!context) return;
-      if (context.state !== "running") await context.resume();
-      unlocked = !destroyed && (!context.state || context.state === "running");
+      const active=context;
+      if (!active) return;
+      if (active.state !== "running") await active.resume();
+      if (context===active && !destroyed && (!active.state || active.state==="running")) unlocked=true;
     },
     setSettings(next: WildsAudioSettings) {
       settings = normalizeWildsAudioSettings(next);

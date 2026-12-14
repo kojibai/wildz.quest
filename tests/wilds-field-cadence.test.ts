@@ -12,16 +12,17 @@ import core from "../src/features/play/field-voice-packs.json" with {type:"json"
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 import { wildsTrailDirection } from "../src/features/play/wilds-journey-discovery";
 
-test("halve long internal comma and sentence pauses without touching closures, soft consonants or cached audio",()=>{
+test("cap internal comma and sentence pauses at 55 and 90 ms without touching closures, soft consonants or cached audio",()=>{
   const input=new Float32Array(24000).fill(.15);
   input.fill(0,1100,2000).fill(.0001,3000,7200).fill(0,14000,20000);
   input[2999]=.004;
   input[7200]=-.004;
   const copy=input.slice();
   const output=shortenSpeechPauses(input,24000,"Listen, it's raining. Quick!");
-  assert.equal(output.length,input.length-2100-3000);
+  const afterComma=3000+55*24;
+  assert.equal(output.length,3000+55*24+6800+90*24+4000);
   assert.deepEqual(output.slice(0,3000),input.slice(0,3000));
-  assert.deepEqual(output.slice(5100,11900),input.slice(7200,14000));
+  assert.deepEqual(output.slice(afterComma,afterComma+6800),input.slice(7200,14000));
   assert.deepEqual(output.slice(-4000),input.slice(-4000));
   assert.deepEqual(input,copy);
   assert.equal(shortenSpeechPauses(input,24000,"Listen!"),input);

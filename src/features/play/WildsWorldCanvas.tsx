@@ -11,6 +11,7 @@ import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { createSupportPresence, writeSupportPresence } from "./wilds-support-presence";
 import { createTrailWeather, trailWeatherAt } from "./wilds-fauna-weather";
 import { wildsEcologyView } from "./wilds-nearby-ecology";
+import { createTrailPause, writeTrailPause } from "./trail-pause";
 import { trailCharacter, trailCheckIn, trailOutlook, trailWildlifeGaze, writeTrailLead } from "./companion-presence";
 import { WildsFieldCompanion, FieldContext, type FieldInput, type FieldExpression } from "./WildsFieldCompanion";
 import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
@@ -1180,6 +1181,7 @@ function isBattleTelemetryPhase(phase: PlayState["encounter"]["phase"]) {
 
 /** Plans are produced by a bounded timer, never by the render-frame writer. */
 function useCrewFollower(input: {
+  friend?: ReturnType<typeof trailCharacter>; attention?: WildsPresenceMotion["attention"]; speech?: FieldExpression;
   traffic?: CreatureTraffic; cover?: WildsObstacleIndex; bodyScale: number;
   player: PlayState["player"]; terrainElevation: number; siteRuntime: WildsSiteRuntimeProjection;
   siteSpace: WildsSiteSpaceState; obstacles: readonly WildsTerrainObstacle[];
@@ -1221,6 +1223,7 @@ function useCrewFollower(input: {
   }));
   const priorLocomotion = useRef(input.locomotion ?? "ground");
   const returningFromWork = useRef(false);
+  const pause = useMemo(createTrailPause,[input.assetId,input.siteSpace.spaceId,input.crewRelocationKey]);
   const initiative = useRef({x:0,z:0});
   const alongside = useRef({ playerX: input.player.x, playerZ: input.player.z,
     changedAt: performance.now(), movingUntil: 0, speed: 0, initialized: false });
@@ -1345,7 +1348,7 @@ function useCrewFollower(input: {
     const timer = window.setInterval(update, 300);
     return () => { window.clearInterval(timer); };
   }, []);
-  useFrame((_, delta) => {
+  useFrame(({scene}, delta) => {
     if (!group.current || latest.current.suspended) return;
     const current = latest.current, p = position.current;
     const activeTrip = current.crewTravelRuntime?.current.get(current.assetId);
@@ -1383,6 +1386,13 @@ function useCrewFollower(input: {
       const grounded = !current.locomotion || current.locomotion === "ground";
       const leader = relocationPoint.current;
       leader.x=current.player.x; leader.y=current.terrainElevation; leader.z=current.player.z;
+      const canPause = current.friend && grounded && current.traffic && follow.initialized &&
+        !targetFloor.current.perch && !fallbackTarget.current && current.siteSpace.spaceId==="wildz.space.outer.v1";
+      const independent = canPause && writeTrailPause(pause,target.current,p,leader,now,delta,
+        current.friend, now>=follow.movingUntil && now>=(current.speech?.end ?? 0) ? current.attention : undefined,
+        now>=follow.movingUntil || pause.phase!=="alongside" ? wildsFieldForScene(scene)?.weather : undefined,
+        current.cover,sampleSegment);
+      if (!canPause && pause.phase!=="alongside") { pause.phase="alongside"; pause.roof=undefined; }
       const point = grounded && current.traffic ? current.traffic.move(current.assetId, target.current,
         .58*current.bodyScale, 1.62*current.bodyScale, now, current.siteRuntime, current.siteSpace.spaceId, current.cover, leader) : target.current;
       group.current.visible = !!point;
@@ -1391,10 +1401,10 @@ function useCrewFollower(input: {
       p.x=point.x; p.y=point.y; p.z=point.z;
       const steering = p.x!==target.current.x || p.z!==target.current.z;
       const moved=follow.initialized ? Math.hypot(p.x-oldX,p.z-oldZ) : 0;
-      if (steering && moved>.0001) {
+      if ((steering || independent) && moved>.0001) {
         const yaw=Math.atan2(p.x-oldX,p.z-oldZ)-group.current.rotation.y;
         group.current.rotation.y+=Math.atan2(Math.sin(yaw),Math.cos(yaw))*(1-Math.exp(-12*Math.min(delta,.1)));
-      } else if (!steering && distance>.000001 && distance<20) group.current.rotation.y=Math.atan2(dx,dz);
+      } else if (!steering && !independent && distance>.000001 && distance<20) group.current.rotation.y=Math.atan2(dx,dz);
       const support = grounded ? arenaFloorY(current.siteSpace.spaceId, p.x, p.z, p.y) : p.y;
       const localY = grounded ? support - current.terrainElevation : 0;
       group.current.position.x = p.x - current.player.x;
@@ -1403,7 +1413,7 @@ function useCrewFollower(input: {
       // height would bounce a stationary creature with the explorer's steps.
       group.current.position.y = localY;
       follow.initialized = true;
-      gait.current.speed = current.enabled ? steering ? Math.min(10,moved/Math.max(.015,delta))
+      gait.current.speed = current.enabled ? steering || independent ? Math.min(10,moved/Math.max(.015,delta))
         : now < follow.movingUntil ? follow.speed : 0 : 0;
       gait.current.distance += gait.current.speed * Math.max(0, Math.min(delta, .05));
       resetPresentation.current = true;
@@ -1521,7 +1531,10 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
   const gazeSeed = useMemo(() => Number.parseInt(fingerprint?.slice(-6) ?? "", 16) || 0, [fingerprint]);
   const hunting = Boolean(hunt && hunt.hunterAssetId === asset?.id);
   const groundedFollow = !state.battle && !hunting && !activeWorkSource && mode === "follow" && locomotion === "ground";
-  const { group, gait, targetFloor } = useCrewFollower({ traffic, cover, bodyScale: .82, suspended, world, travelerCanClimb, partyCanClimb, assetId: asset?.id ?? state.selectedAssetId, proofDigest: asset?.proof.digest ?? "", crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, enabled, player: state.player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance?.cadenceMs ?? 3200, seed, offsetX: groundedFollow ? character?.side ?? -1.08 : -1.08, lead: groundedFollow && enabled && readability.motionScale ? character?.lead : 0, offsetZ: .42, workSource: activeWorkSource });
+  const expression = useRef<FieldExpression>({start:0,end:0,mouth:0}).current;
+  const field = useContext(FieldContext);
+  const friend = groundedFollow && enabled && readability.motionScale && field?.enabled && !field.talking && !onCall ? character : undefined;
+  const { group, gait, targetFloor } = useCrewFollower({ friend, attention:presenceMotion?.attention, speech:expression, traffic, cover, bodyScale: .82, suspended, world, travelerCanClimb, partyCanClimb, assetId: asset?.id ?? state.selectedAssetId, proofDigest: asset?.proof.digest ?? "", crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, enabled, player: state.player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance?.cadenceMs ?? 3200, seed, offsetX: groundedFollow ? character?.side ?? -1.08 : -1.08, lead: groundedFollow && enabled && readability.motionScale ? character?.lead : 0, offsetZ: .42, workSource: activeWorkSource });
   const anchor = useWildsCompanionAnchor();
   useLayoutEffect(() => {
     if (!anchor) return;
@@ -1542,7 +1555,6 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
   },-.1);
   const huntFrame = useMemo(createWildsHuntAnimationFrame, []);
   const attentionYaw = useRef(0);
-  const expression = useRef<FieldExpression>({start:0,end:0,mouth:0}).current;
   const lookout=useRef({since:0, sampled:false, yaw:0});
   const trailWeather = useMemo(createTrailWeather, [asset?.id, asset?.manifest.ownerReceizId, siteSpace.spaceId, groundedFollow, suspended, readability.motionScale]);
   useFrame(({ scene }) => {

@@ -4,10 +4,11 @@ import talkStyles from "./WildsTrailTalk.module.css";
 import { createThought, localMind, warmCompanionMind } from "./creature-mind-runtime";
 import { WildsTrailTalk } from "./WildsTrailTalk";
 import type { TrailSensor } from "./wilds-kai-wind";
-import type { TrailConversation } from "./creature-conversation";
+import { creatureListeningCue, type TrailConversation } from "./creature-conversation";
 import { personalAddress } from "./wilds-field-reaction";
 
-import {creatureVoiceExpression} from "./creature-voice-expression";
+import {companionTemperament} from "./companion-collection";
+import {creatureVoiceExpression, trailDelivery} from "./creature-voice-expression";
 import {creatureJourney} from "./creature-journey";
 import { recallWildsJourney, type WildsJourneyMemory } from "./wilds-journey";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -18,6 +19,7 @@ import {
   proofGroundedCreatureReply,
   projectCreatureBrain
 } from "./creature-consciousness";
+import { MAX_CREATURE_OBSERVER_TURNS } from "./creature-history";
 import type { CreatureObserverMemoryTurn } from "./creature-history-types";
 import { currentCreatureHistoryProjection } from "./living-card-proof";
 import { isLivingCardAsset } from "./living-card-types";
@@ -46,20 +48,22 @@ async function* observerEvents(response: Response) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, "\n");
-    let boundary = buffer.indexOf("\n\n");
-    while (boundary >= 0) {
-      const raw = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
-      const data = raw.split("\n").filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).trimStart()).join("\n");
-      if (data) yield JSON.parse(data) as ObserverStreamEvent;
-      boundary = buffer.indexOf("\n\n");
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, "\n");
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        const raw = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const data = raw.split("\n").filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).trimStart()).join("\n");
+        if (data) yield JSON.parse(data) as ObserverStreamEvent;
+        boundary = buffer.indexOf("\n\n");
+      }
+      if (done) break;
     }
-    if (done) break;
-  }
+  } finally { reader.releaseLock(); }
 }
 
 function clientMessageId() {
@@ -75,18 +79,11 @@ function emitCreatureMouthMotion(assetId: string, openness: number) {
   }));
 }
 
-function observerError(error: string | undefined) {
-  if (error === "receiz_authority_required" || error === "receiz_profile_required" || error === "receiz_identity_key_required") {
-    return "Wildz could not verify the active Receiz identity for this card. Reopen your Identity Seal or Vault and try again.";
-  }
-  if (error === "creature_observer_owner_mismatch") {
-    return "This creature can answer only through its current owner's Receiz ID.";
-  }
-  if (error === "creature_observer_reply_missing") return "This creature could not complete that thought. Nothing was added to its memory.";
-  if (error === "creature_observer_request_invalid" || error === "creature_observer_card_invalid") {
-    return "This card brain did not pass its proof check, so no memory was appended.";
-  }
-  return "The Receiz Twin observer is unavailable right now. The card brain was not changed.";
+function observerError(error: string) {
+  if (error === "creature_observer_owner_mismatch") return "Only this creature’s current companion can speak with them.";
+  if (error === "creature_observer_card_invalid" || error === "creature_observer_brain_mismatch")
+    return "Open this creature’s verified card in the Vault.";
+  return "Try a shorter message.";
 }
 
 export function CreatureConsciousnessPanel({
@@ -97,7 +94,7 @@ export function CreatureConsciousnessPanel({
   journeyMemories = [],
   cardAdmission = null,
   disabled = false,
-  onObserved,
+  onObserved: appendObservation,
   onSpeakingChange, field
 }: {
   asset: PortableCardAsset;
@@ -109,7 +106,7 @@ export function CreatureConsciousnessPanel({
   cardAdmission?: WildzVaultCardMembershipProof | null;
   disabled?: boolean;
   onObserved: (turn: CreatureObserverMemoryTurn) => void;
-  field?: {finishMini:()=>void; portrait:React.ReactNode; mini:boolean; resize:(mini:boolean)=>void; transmission?:string; sensor?:TrailSensor; volume:number; quote?:string; close:()=>void;
+  field?: {setCallCoversWorld?:(covered:boolean)=>void; finishMini:()=>void; portrait:React.ReactNode; mini:boolean; resize:(mini:boolean)=>void; transmission?:string; sensor?:TrailSensor; fatigue?:number; volume:number; quote?:string; close:()=>void;
     phrases:ReturnType<typeof createVoicePhraseCache>; voiceContext:()=>AudioContext|null};
   onSpeakingChange?: (speaking: boolean) => void;
 }) {
@@ -219,10 +216,16 @@ export function CreatureConsciousnessPanel({
     return ()=>{ window.clearTimeout(timer); thought.clear(); };
   },[asset,ownerReceizId,draft,liveDraft,thought,quote,sensor,disabled,loading,thoughtKey,authority,x,z,firstName]);
 
+  // A full v1 memory remains intact. The current exchange can still be
+  // heard and read without claiming a new turn was sealed over that limit.
+  const onObserved = (turn: CreatureObserverMemoryTurn) => {
+    setEphemeralTurn(turn);
+    if (brain.memory.observedTurns.length < MAX_CREATURE_OBSERVER_TURNS) appendObservation(turn);
+  };
+
   const completeFromLocalProofTwin = async (message: string, run: number, scene: TrailConversation, voiceStream: ReturnType<typeof beginCreatureVoiceStream> | null, prepared?:string) => {
     const reply = prepared ?? proofGroundedCreatureReply(brain, message, kaiMoment.uPulse, scene);
     if (!mounted.current || run !== voiceRun.current) return;
-    voiceStream?.pushText(reply);
     const latestProofTime = Math.max(Date.parse(asset.proof.sealedAt), Date.parse(asset.manifest.capturedAt));
     const turn = createObservedCreatureTurn({
       brain,
@@ -233,8 +236,8 @@ export function CreatureConsciousnessPanel({
       clientUserMessageId: clientMessageId(),
       observer: "receiz-twin-local"
     });
+    voiceStream?.pushText(reply);
     voiceStream?.finish();
-    setEphemeralTurn(turn);
     onObserved(turn);
     if (message === draft && liveDraft === null) setDraft("");
     setStreamingExchange(null);
@@ -255,8 +258,9 @@ export function CreatureConsciousnessPanel({
     voicePlayback.current?.abort();
     const controller = new AbortController();
     voicePlayback.current = controller;
-    const delivery = voiceEnabled ? creatureVoiceExpression(brain, creatureJourney(asset), normalized) : undefined;
-    if (delivery && field) delivery.presence *= field.volume;
+    const delivery = !voiceEnabled ? undefined : field
+      ? trailDelivery(field.fatigue ?? brain.embodiment.condition.fatigue, field.volume)
+      : creatureVoiceExpression(brain, creatureJourney(asset), normalized);
     const voiceStream = voiceEnabled
       ? beginCreatureVoiceStream(asset.id, brain.performance.neuralInterface, {
           uPulse: kaiMoment.uPulse,
@@ -266,7 +270,7 @@ export function CreatureConsciousnessPanel({
           fieldContext,
           phrases: quickVoice ? undefined : field?.phrases ?? (phrases.current ??= createVoicePhraseCache()),
           performance: delivery,
-          temperament: brain.memory.innateSelf.temperament
+          temperament: field ? companionTemperament(asset) ?? "" : brain.memory.innateSelf.temperament
         }, controller.signal, () => {
           if (mounted.current && run === voiceRun.current) finishSpeaking();
         }, () => {
@@ -292,19 +296,33 @@ export function CreatureConsciousnessPanel({
     const scene = readScene();
     const prepared = thought.take(thoughtKey(normalized,scene,sensor?.location?.(asset.id,ownerReceizId)));
     let committed = false;
+    let receivedText = false;
+    let externalFailure = false;
+    let attemptedLocal = false;
+    let deadline: number | undefined;
     try {
       if (prepared && "speech" in prepared) {
         await completeFromLocalProofTwin(normalized,run,scene,voiceStream,prepared.speech);
         return;
       }
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        attemptedLocal=true;
         await completeFromLocalProofTwin(normalized, run, scene, voiceStream);
         return;
       }
       observerRequest.current?.abort();
-      observerRequest.current = new AbortController();
+      const request = new AbortController();
+      observerRequest.current = request;
+      // Bound the wait for the reply even if the transport stalls mid-stream.
+      // A cancelled call must never submit a second turn on the local path.
+      if (field) deadline = window.setTimeout(()=>{
+        if (!committed && run===voiceRun.current) {
+          externalFailure=true;
+          request.abort();
+        }
+      },2500);
       const response = await fetch(CREATURE_OBSERVER_ROUTE, {
-        signal: observerRequest.current.signal,
+        signal: request.signal,
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",
@@ -321,48 +339,53 @@ export function CreatureConsciousnessPanel({
             playerPosition
           }
         })
+      }).catch((cause: unknown) => {
+        // Some network bridges reject with a plain Error. This is still a
+        // transport failure, independent of the length of the player's words.
+        externalFailure = true;
+        throw cause;
       });
       if (!response.ok) {
+        externalFailure=response.status>=500 || response.status===429 || response.status===413 || response.status===408;
         const failure = await response.json().catch(() => null) as ObserverResponse | null;
         throw new Error(failure?.error || "creature_observer_unavailable");
       }
       let result: ObserverResponse | null = null;
+      externalFailure=true;
       for await (const event of observerEvents(response)) {
-        if (!mounted.current || run !== voiceRun.current || committed) continue;
+        if (!mounted.current || run !== voiceRun.current) return;
         if (event.type === "reply_delta" && event.delta) {
           setStreamingExchange((current) => current ? { ...current, reply: current.reply + event.delta } : current);
+          receivedText ||= !!event.delta.trim();
           voiceStream?.pushText(event.delta);
         } else if (event.type === "reply_reset" && typeof (event as { text?: unknown }).text === "string") {
           const text = (event as { text: string }).text;
           setStreamingExchange((current) => current ? { ...current, reply: text } : current);
+          receivedText = !!text.trim();
           voiceStream?.pushText(text);
         } else if (event.type === "audio_chunk") voiceStream?.pushAudio(event);
         else if (event.type === "reply_done") {
           result = event;
-          if (event.ok === true && event.turn) {
+          if (result.ok === true && result.turn) {
             // Proof memory commits at the reply boundary. It never waits for
             // stream closure or optional performance enrichment.
+            committed = true;
+            if (!receivedText) voiceStream?.pushText(result.turn.creatureText);
             voiceStream?.finish();
-            setEphemeralTurn(event.turn);
-            onObserved(event.turn);
+            onObserved(result.turn);
             if (message === draft && liveDraft === null) setDraft("");
             setStreamingExchange(null);
             // V124 memory/audio enrichment may continue on the same stream,
             // but the proof reply is complete and the player can speak again.
             setLoading(false);
-            committed = true;
+            break;
           }
         }
-        else if (event.type === "error") throw new Error(event.error || "creature_observer_unavailable");
+        else if (event.type === "error") {
+          throw new Error(event.error || "creature_observer_unavailable");
+        }
       }
       if (result?.ok !== true || !result.turn) throw new Error(result?.error || "creature_observer_reply_missing");
-      if (!committed) {
-        voiceStream?.finish();
-        setEphemeralTurn(result.turn);
-        onObserved(result.turn);
-        if (message === draft && liveDraft === null) setDraft("");
-        setStreamingExchange(null);
-      }
       if (voiceStream) void voiceStream.completed.then((played) => {
         if (!played && mounted.current && run === voiceRun.current && !controller.signal.aborted) finishSpeaking();
       });
@@ -371,29 +394,48 @@ export function CreatureConsciousnessPanel({
       // A late transport error after reply_done cannot mint another local turn.
       if (committed || !mounted.current || run !== voiceRun.current) return;
       const code = cause instanceof Error ? cause.message : "creature_observer_unavailable";
-      const proofTwinCanRecover = code === "creature_observer_unavailable"
+      const invalidSource = ["creature_observer_owner_mismatch","creature_observer_card_invalid",
+        "creature_observer_brain_mismatch","creature_observer_request_invalid","creature_observer_kai_invalid"].includes(code);
+      // If the line arrived but the stream ended before the signed turn,
+      // finish that line once. No invented turn and no second speaker.
+      if (receivedText && !invalidSource) {
+        voiceStream?.finish();
+        if (!voiceStream) finishSpeaking();
+        return;
+      }
+      const proofTwinCanRecover = !invalidSource && (attemptedLocal || externalFailure
+        || code === "creature_observer_reply_missing"
+        || code === "creature_observer_novel_reply_unavailable"
+        || code === "creature_observer_unavailable"
         || code === "creature_observer_intelligence_unavailable"
         || code === "creature_observer_timeout"
         || code === "receiz_authority_required"
         || code === "receiz_profile_required"
         || code === "receiz_identity_key_required"
-        || cause instanceof TypeError;
-      if (proofTwinCanRecover && mounted.current && run === voiceRun.current) {
+        || cause instanceof TypeError || cause instanceof SyntaxError || (cause instanceof Error && cause.name==="AbortError"));
+      if (proofTwinCanRecover && !attemptedLocal) {
         try {
           await completeFromLocalProofTwin(normalized, run, scene, voiceStream);
+          return;
         } catch {
-          voiceStream?.abort();
-          finishSpeaking();
-          setStreamingExchange(null);
-          setError(observerError(code));
+          // No text was sent before local turn validation. A private
+          // acknowledgement is not an observation or a new memory.
         }
-      } else {
-        voiceStream?.abort();
-        finishSpeaking();
-        setStreamingExchange(null);
-        setError(observerError(code));
       }
+      if (mounted.current && run===voiceRun.current && !invalidSource && proofTwinCanRecover) {
+        const response=creatureListeningCue(brain,normalized,scene);
+        setStreamingExchange({user:normalized,reply:response});
+        voiceStream?.pushText(response);
+        voiceStream?.finish();
+        if (!voiceStream) finishSpeaking();
+        return;
+      }
+      voiceStream?.abort();
+      finishSpeaking();
+      setStreamingExchange(null);
+      setError(observerError(code));
     } finally {
+      if (deadline !== undefined) window.clearTimeout(deadline);
       if (handsFree) await voiceStream?.completed;
       if (mounted.current && run === voiceRun.current) setLoading(false);
     }
@@ -407,7 +449,9 @@ export function CreatureConsciousnessPanel({
     if (!transmission) return;
     let cancelled=false;
     let timer=window.setTimeout(()=>{
-      void sendNow.current(transmission,true).finally(()=>{
+      const sent=sendNow.current(transmission,true);
+      setAnswered(true);
+      void sent.finally(()=>{
         if (!cancelled) timer=window.setTimeout(()=>closeRadio.current?.(),3000);
       });
     },0);
@@ -421,7 +465,7 @@ export function CreatureConsciousnessPanel({
       : last ? {user:last.userText,reply:(address?.user===last.userText ? address.words : "")+last.creatureText} : undefined;
     if (transmission) return <output className={talkStyles.transmission}>{error ||
       (exchange?.user===transmission && exchange.reply) || transmission}</output>;
-    return <WildsTrailTalk mini={field.mini} resize={field.resize} portrait={field.portrait} callPreview={setLiveDraft} callTurn={async words=>{
+    return <WildsTrailTalk setCallCoversWorld={field.setCallCoversWorld} mini={field.mini} resize={field.resize} portrait={field.portrait} callPreview={setLiveDraft} callTurn={async words=>{
       const done=submit(words,true);
       setAnswered(true);
       await done;
@@ -431,6 +475,7 @@ export function CreatureConsciousnessPanel({
       interrupt();
       setLoading(false);
       setStreamingExchange(null);
+      setError("");
       setLiveDraft(null);
     }} asset={asset} draft={draft} edit={setDraft} send={()=>{
       void submit();

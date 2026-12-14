@@ -16,28 +16,35 @@ export function trimNeuralPadding(samples: Float32Array<ArrayBuffer>, hz: number
 // including unvoiced consonants and short closures inside words. Never
 // retime or write into a cached waveform. Only count internal punctuation.
 export function shortenSpeechPauses(input:Float32Array<ArrayBuffer>, hz:number, text:string) {
-  const count = text.match(/[,;:.!?…]+["’”)]*\s+(?=\S)/g)?.length;
-  if (!count) return input;
+  const marks = text.match(/[,;:.!?…]+["’”)]*\s+(?=\S)/g);
+  if (!marks) return input;
   const minimum = Math.ceil(hz * .1);
-  const gaps: {at:number; cut:number}[] = [];
+  const gaps: {start:number; quiet:number}[] = [];
   let quiet = 0;
   for (let i=0; i<input.length; i++) {
     if (Math.abs(input[i]!) < .003) { quiet++; continue; }
     if (quiet >= minimum && i > quiet) {
-      gaps.push({at:i-quiet+Math.floor(quiet/4),cut:Math.floor(quiet/2)});
+      gaps.push({start:i-quiet,quiet});
     }
     quiet = 0;
   }
   if (!gaps.length) return input;
-  if (gaps.length > count) {
-    gaps.sort((a,b)=>b.cut-a.cut);
-    gaps.length=count;
-    gaps.sort((a,b)=>a.at-b.at);
+  if (gaps.length > marks.length) {
+    gaps.sort((a,b)=>b.quiet-a.quiet);
+    gaps.length=marks.length;
+    gaps.sort((a,b)=>a.start-b.start);
   }
-  const output = new Float32Array(input.length-gaps.reduce((n,g)=>n+g.cut,0));
+  // When a punctuation mark didn't produce silence, use the gentler
+  // sentence cap rather than guessing which gap belongs to a comma.
+  const edits=gaps.map(({start,quiet},i)=>{
+    const sentence=gaps.length!==marks.length || /[.!?…]/.test(marks[i]!);
+    const keep=Math.min(Math.ceil(quiet/2),Math.round(hz*(sentence ? .09 : .055)));
+    return {at:start+Math.floor(keep/2),cut:quiet-keep};
+  });
+  const output = new Float32Array(input.length-edits.reduce((n,g)=>n+g.cut,0));
   let from=0, to=0;
   const fade=Math.round(hz*.003);
-  for (const {at,cut} of gaps) {
+  for (const {at,cut} of edits) {
     output.set(input.subarray(from,at),to);
     to+=at-from;
     from=at+cut;

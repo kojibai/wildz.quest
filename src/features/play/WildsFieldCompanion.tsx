@@ -9,6 +9,7 @@ import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import { localNeuralVoiceStarted, renderLocalNeuralVoice } from "./local-neural-voice";
 import { createFieldVoiceLookup } from "./field-voice-cache";
 import { prepareFieldOpening, speakFieldLine, creatureVoiceBusy, createVoicePhraseCache } from "./creature-voice-playback";
+import { trailDelivery } from "./creature-voice-expression";
 import { creatureVoiceSignature } from "./creature-voice-signature";
 import { useWildsReadability } from "./WildsReadabilityContext";
 import { creatureForm } from "./creature-catalog";
@@ -235,15 +236,10 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
         if (!context) return;
         const controller = new AbortController();
         voice.current = controller;
-        const soft = line.tone === "soft";
-        const excited = line.tone === "joy" || line.tone === "alert";
         speakFieldLine(asset.id, speaker, line.text, {
           uPulse, birthMomentMs: Date.parse(asset.manifest.capturedAt), fieldContext: context, temperament, phrases,
           onMouth: amount => { motion.mouth = Math.min(1, amount / Math.max(.15, volume)); },
-          performance: {
-            register: soft ? -28 : excited ? 54 : 12, rate: (soft ? .95 : excited ? 1.05 : 1) - .0007 * condition.fatigue,
-            emphasis: excited ? .04 : .018, presence: volume * (soft ? .86 : 1), air: soft ? -.55 : .45
-          }
+          performance: trailDelivery(condition.fatigue, volume, line.tone)
         }, controller.signal, motion, opening);
       }
       return;

@@ -30,7 +30,7 @@ const IDENTITY = /^[a-z0-9:._-]{1,180}$/i;
 const MAX_EVENTS = 16_384;
 const MAX_EFFECTS = 32;
 export const MAX_REFERENCES = 512;
-export const MAX_CREATURE_OBSERVER_TURNS = 256;
+export const MAX_CREATURE_OBSERVER_TURNS = 1_024;
 export const MAX_CREATURE_OBSERVER_USER_TEXT = 600;
 export const MAX_CREATURE_OBSERVER_REPLY_TEXT = 2_400;
 const ADMITTED_AUTHORITIES = new Set<CreatureHistoryAdmittedAuthority>(["admitted", "verified-receipt", "canonical"]);
@@ -110,14 +110,20 @@ function validObserverText(value: string, maximum: number) {
   return value.length > 0 && value.length <= maximum && value.trim() === value;
 }
 
+// A turn's contents never change after admission and deep freeze. Its
+// position and asset binding still have to match on every traversal.
+const checkedImmutableTurns = new WeakSet<CreatureObserverMemoryTurn>();
+
 function validateCreatureObserverTurn(
   turn: CreatureObserverMemoryTurn,
   expectedPrevious: string | null,
   assetId?: string
 ) {
+  if ((assetId !== undefined && turn.assetId !== assetId)
+    || turn.previousTurnDigest !== expectedPrevious) throw new Error("creature_observer_memory_invalid");
+  if (checkedImmutableTurns.has(turn)) return;
   if (turn.schema !== "receiz.wildz.creature_observer_turn.v1"
     || !IDENTITY.test(turn.assetId)
-    || (assetId !== undefined && turn.assetId !== assetId)
     || !IDENTITY.test(turn.turnId)
     || !IDENTITY.test(turn.ownerActorId)
     || (turn.observer !== "receiz-twin" && turn.observer !== "receiz-twin-local")
@@ -125,9 +131,13 @@ function validateCreatureObserverTurn(
     || !validObserverText(turn.userText, MAX_CREATURE_OBSERVER_USER_TEXT)
     || !validObserverText(turn.creatureText, MAX_CREATURE_OBSERVER_REPLY_TEXT)
     || !DIGEST.test(turn.contextDigest)
-    || turn.previousTurnDigest !== expectedPrevious
     || !DIGEST.test(turn.digest)
     || turn.digest !== digest(creatureObserverTurnUnsigned(turn))) throw new Error("creature_observer_memory_invalid");
+  if (isDeeplyFrozenPlainProofData(turn) && Object.keys(turn).length === 11
+    && ["schema","assetId","turnId","observedAt","observer","ownerActorId","userText","creatureText",
+      "contextDigest","previousTurnDigest","digest"].every(key=>Object.hasOwn(turn,key))) {
+    checkedImmutableTurns.add(turn);
+  }
 }
 
 export function validateCreatureObserverMemory(
@@ -718,11 +728,18 @@ export function appendCreatureHistoryEvent(chain: CreatureHistoryChain, draft: C
     resultingProjectionDigest
   };
   const event = { ...unsigned, digest: digest(eventUnsigned(unsigned)) };
+  // Keep the verified frozen prefix intact for a single conversation
+  // append. Only the new turn belongs to the caller and needs copying.
+  const only = unsigned.effects.length === 1 ? unsigned.effects[0] : undefined;
+  const carried = verifiedImmutableHistories.has(chain) && only?.kind === "observer-memory" && projection.observerMemory
+    ? { ...projection, observerMemory: { ...projection.observerMemory,
+        turns: [...(chain.projection.observerMemory?.turns ?? []), only.turn] } }
+    : structuredClone(projection);
   const successor: CreatureHistoryChain = {
     ...chain,
     events: [...chain.events, event],
     headDigest: event.digest,
-    projection: structuredClone(projection),
+    projection: carried,
     projectionDigest: resultingProjectionDigest
   };
   if (verifiedImmutableHistories.has(chain)) {

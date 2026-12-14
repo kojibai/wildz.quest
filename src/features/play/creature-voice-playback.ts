@@ -680,7 +680,14 @@ export function beginCreatureVoiceStream(
   const queueNeuralPhrase = (phrase: string, prepared?:Promise<RenderedVoice|undefined>) => {
     pendingDecodes++;
     inFlight++;
-    const render = () => renderLocalNeuralVoice(phrase, neural, inference.signal, speakingMoment.temperament, speakingMoment.neuralOnly);
+    const synthesize = () => renderLocalNeuralVoice(phrase, neural, inference.signal, speakingMoment.temperament, speakingMoment.neuralOnly);
+    const render = () => synthesize().catch(error=>{
+      // One retry of an unplayed phrase on a ready voice worker. Never
+      // restart the model on a timeout, a user interruption or a swap.
+      if (!speakingMoment.neuralOnly || inference.signal.aborted || !localNeuralVoiceReady()
+        || !(error instanceof Error) || error.message!=="wildz_local_neural_voice_failed") throw error;
+      return synthesize();
+    });
     const fixed = replay?.text === phrase ? replay : undefined;
     const audio = prepared ?? (fixed?.cached ? Promise.resolve(fixed.cached) : (speakingMoment.phrases
       ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, inference.signal, render)
@@ -703,7 +710,7 @@ export function beginCreatureVoiceStream(
         channel.set(raw);
         conditionNeuralVoice(channel, rendered.sampleRate, neural, speakingMoment);
         scheduleBuffer(buffer, phrase, graph, "receiz-proof-neural-offline");
-        if (fixed?.ending) nextStartAt += .049; // remaining comma breath after both edge pads
+        if (fixed?.ending) nextStartAt += .02; // remaining comma breath after both edge pads
         if (fixed?.cache && !fixed.cached && !signal.aborted) void fixed.cache.save(rendered);
       } catch {
         if (settled || signal.aborted || speakingMoment.fieldContext || speakingMoment.neuralOnly) return;

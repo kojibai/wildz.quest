@@ -63,6 +63,38 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
     shy ? "Could I stay close until I know the sounds here?"
     : lively ? "Race you to the next bend?" : "Shall we listen for a moment?";
   const pause = sore ? "I'm still sore. A short rest beside you would help." : "I'm sleepy. Can we curl up somewhere quiet?";
+  if (/\b(?:can you (?:still )?hear me|are you (?:still )?there|do you hear me|are you listening|you there)\b/.test(words)) {
+    const listening = conditions === "underwater" ? "Even through the water, I can hear you."
+      : difficult ? "Your voice comes through the storm." : "I can hear you just fine.";
+    const answer = pact ? "Here's our signal. " : "Watch for my answer. ";
+    const recentVoice=turns.slice(-24).reverse().find(turn=>!/hear me|there|listening/i.test(turn.userText));
+    const thread=recentVoice?.userText.toLowerCase() ?? "";
+    const returning=/feel|how are/.test(thread) ? "You were checking on me. How are you doing?" :
+      /play|race|explore/.test(thread) ? "Are you still up for that adventure?" :
+      /name/.test(thread) ? "Want to try calling my name?" : "Where should we pick up?";
+    return [listening, "Right here. How do I sound to you?", "I'm listening. " + touch,
+      "Every word. Try " + beat + " next.", "Yes! Want to make up a call of our own?",
+      "Loud and clear. Can you hear me too?", "I'm here. " + answer + "I'll give you " + signal + ".",
+      "Still with you. Want to pick up where we left off?", "I caught that. What's on your mind?",
+      "Yes, even the last little bit. Want to try whispering?", "I'm listening. Say my name softly.",
+      "You sound close enough to touch. Are you getting my voice too?",
+      "Yes, I'm here. " + returning,
+      "I hear you. " + invite,
+      shy ? "Even when I'm quiet, I'm paying attention." : "You've got my full attention. Go ahead!",
+      "Got it. Could you try " + beat + " so I can answer with " + signal + "?"];
+  }
+  if (/\b(?:your name|what do i call you|who are you)\b/.test(words)) {
+    return ["My name is " + brain.identity.name + ". What do you like to be called?",
+      "You can call me " + brain.identity.name + ". My first home is " + home + ".",
+      "My name is " + brain.identity.name + ". I like the way it sounds when you say it softly.",
+      "It's " + brain.identity.name + ". " + touch];
+  }
+  if (/\b(?:think of this place|what are you thinking|on your mind|think about this place)\b/.test(words)) {
+    return [tired ? pause : "I'm listening for " + detail + ". Do you hear it?",
+      "I'm wondering how far we are from " + home + ". " + together,
+      "I keep thinking about " + home + ". What does this place remind you of?",
+      shy ? "I'm trying to pick out the quietest sound here." : "I'm wondering what we'd find if we went a bit farther."];
+  }
   if (no) return [shy ? "That's okay. I'll give you a little room." : "Okay. I'll follow your lead.", "Another time, then. I'll be quiet."];
   if ((pending && (yes || words.includes(beat))) || (pact && (words.includes(beat) || /secret hello|our signal/.test(words)))) {
     return [`That's ours! Here's ${signal} in return.`, `I know that one. Here's ${signal}.`, `You do ${beat}. I do ${signal}. Our very own hello.`];
@@ -155,4 +187,84 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
   if (/\b(?:goodnight|good night|bye|see you later)\b/.test(words)) return [`I'll curl up and think about ${home}. Sleep softly.`, `One last hello for the road. Just ${signal}.`];
   if (/\b(?:secret hello|our signal)\b/.test(words)) return [invite];
   return [];
+}
+
+// Only consulted when the direct answer would repeat a recent turn.
+// Draw attention to a different facet of the current creature each time.
+export function* creatureFollowUp(brain:CreatureBrainProjection, message:string, scene:TrailConversation|undefined, pulse:number) {
+  const {condition,stats}=brain.embodiment;
+  const {expression}=brain.performance;
+  const home=brain.personality.habitat.split(" · ")[0]!;
+  const last=brain.memory.observedTurns.at(-1);
+  const tired=condition.injuryCount>0 || condition.fatigue>=40;
+  const quiet=/shy|cautious|watchful|timid|patient/i.test(expression.temperament);
+  if (condition.life==="dead") return;
+  if (scene?.conditions && scene.conditions!=="dry") {
+    const impressions={
+      snow:"The snow makes everything sound softer.",snowstorm:"I can barely see past the swirling snow.",
+      rain:"I'm listening to the rhythm of the rain.",storm:"I'm waiting for the wind to ease.",
+      heat:"I could use a patch of shade.",frost:"I feel the chill every time I breathe.",
+      shelter:"I can relax a little under cover.",underwater:"Everything sounds different under the water."
+    };
+    yield impressions[scene.conditions] + (tired ? " Could we take a breather?" : " Do you feel it too?");
+  }
+  if (/\b(?:feel|okay|how are|doing|hurt)\b/i.test(message)) {
+    yield condition.injuryCount ? "I still ache a bit. Will you keep me company?" :
+      tired ? "A bit worn out. I'd like to rest with you." :
+      quiet ? "Calmer when we take things slowly. How about you?" : "I'm curious. What caught your eye out here?";
+    yield condition.injuryCount ? "I could use some care before we go much farther." :
+      tired ? "It helps when we slow down together." : "I'm feeling good enough to keep going. How about you?";
+    yield tired ? "Mostly I need a quiet minute." : stats.speed>stats.guard ?
+      "I've got energy to spare. Want to see how fast I can go?" : "I feel steady enough to watch out for us both.";
+  }
+  const recent=brain.memory.observedTurns.slice(-24);
+  const follow=/\b(?:why|more|think|remember|what else|again)\b/i.test(message);
+  if (follow && last) {
+    // Refer only to the actual dialogue. A question about something
+    // does not mean that it happened in the world.
+    if (/hear|listen|sound/i.test(last.creatureText))
+      yield quiet ? "It's easier to pick out one sound if we both hold still." : "I want to know which of us can hear the faintest sound.";
+    if (last.creatureText.includes(home))
+      yield "Because " + home + " is where my story starts. What's the first place you remember?";
+    if (/\?\s*$/.test(last.creatureText)) yield "I was wondering about your answer too. What do you think?";
+    const threads=[
+      [/\b(?:adventure|race|play|explore)\b/i, "exploring", tired ? "a quiet spot to rest" : "a new path to try"],
+      [/\b(?:home|born|from)\b/i, "home", home],
+      [/\b(?:snow|rain|weather|wind)\b/i, "the weather", "the sound of the wind"],
+      [/\b(?:hello|signal|hear me)\b/i, "how we say hello", "a signal just for us"],
+      [/\b(?:friends?|bond|love)\b/i, "our bond", "what makes us a pair"],
+    ] as const;
+    for(const [pattern,subject,detail] of threads) {
+      if (recent.some(turn=>pattern.test(turn.userText)))
+        yield "We were talking about " + subject + ". I'm still thinking about " + detail + ".";
+    }
+  }
+  const {monthName,season}=trailCalendar(kaiCanopyDay(pulse));
+  if (/\b(?:place|out here|season|time|weather|month|today)\b/i.test(message))
+    yield "It's " + monthName + ". What does " + season.toLowerCase() + " feel like to you?";
+  if (recent.length && /\b(?:love|friend|close|feel|okay|hello|hey|hi)\b/i.test(message)) {
+    yield quiet ? "I like that we can be quiet together." : "I'm happy we get this time together.";
+    yield "I like hearing you say that. How are you feeling?";
+  }
+  if (tired) yield "Can we catch our breath while we talk?";
+  else if (/\b(?:play|go|explore|next)\b/i.test(message))
+    yield "You choose the direction this time. I'll listen for anything interesting.";
+  yield quiet ? "Give me a moment to take that in. What matters most to you?" : "What part should we figure out together first?";
+  yield "I might be missing something. Can you put it another way?";
+}
+
+// A private, present-tense reaction for a turn with no new admissible
+// observation. No claim about the past, no model output, no state change.
+export function creatureListeningCue(brain:CreatureBrainProjection, words:string, scene:TrailConversation) {
+  const {condition,stats}=brain.embodiment;
+  const {name}=brain.identity;
+  if (/\b(?:your name|who are you|what do i call you)\b/i.test(words)) return "My name is " + name + ".";
+  if (/\b(?:hear me|you there|listening)\b/i.test(words)) return "Yes, I hear you. I'm right here.";
+  if (/\b(?:scared|lonely|sad|worried|miss you)\b/i.test(words)) return "I'm here with you. Want to sit together?";
+  if (condition.injuryCount || condition.fatigue>=40) return "I'd like to rest a little. Will you stay close?";
+  if (scene.conditions==="underwater") return "Let's drift for a moment. What do you see down here?";
+  if (scene.conditions==="snowstorm" || scene.conditions==="storm") return "Stay close. Can we talk under cover?";
+  if (scene.conditions==="snow") return "I like listening to you in the snow. Tell me a little more.";
+  if (scene.conditions==="rain") return "I can hear you over the rain. Go on.";
+  return stats.speed>stats.guard ? "You've got me curious. Tell me the next bit?" : "I'm listening. What matters most to you?";
 }

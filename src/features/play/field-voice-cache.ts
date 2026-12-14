@@ -143,7 +143,7 @@ async function prepareAddress(clip:Promise<RenderedVoice|undefined>, base:string
     const result = await Promise.race([audio, lead]);
     if (signal.aborted || !result) return;
     if ("cached" in result) return { ...result, ending: { words, audio } };
-    return { cached: joinSpeech([body, result], [65]) };
+    return { cached: joinSpeech([body, result], [36]) };
   } finally { clearTimeout(timer); }
 }
 

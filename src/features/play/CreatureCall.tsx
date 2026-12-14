@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useMemo,useRef,useState,type RefObject} from "react";
-import {Canvas,useFrame} from "@react-three/fiber";
+import {Canvas,useFrame,useThree} from "@react-three/fiber";
 import {MathUtils,Vector3,type Object3D} from "three";
 import {useCallDrag} from "./call-drag";
 import {Maximize2,Minimize2,Captions,Mic,MicOff,PhoneOff,Video,VideoOff} from "lucide-react";
@@ -13,6 +13,25 @@ import type {CallPhase} from "./trail-voice";
 import type {Gaze} from "../wardrobe/face-direction";
 import {followViewer} from "./trail-viewer";
 import styles from "./WildsTrailTalk.module.css";
+
+// The small portrait shares the screen with the live world. Drive only
+// its render loop at video cadence. Voice and gaze run on their own clocks.
+function FloatingVideoClock() {
+  const invalidate=useThree(state=>state.invalidate);
+  useEffect(()=>{
+    let next=0, frame=0;
+    const tick=(now:number)=>{
+      if (now+.5>=next) {
+        invalidate();
+        next=Math.max(next+1000/30,now+1000/60);
+      }
+      frame=requestAnimationFrame(tick);
+    };
+    frame=requestAnimationFrame(tick);
+    return ()=>cancelAnimationFrame(frame);
+  },[invalidate]);
+  return null;
+}
 
 function CallActor({asset,gaze}:{asset:PortableCardAsset; gaze:RefObject<Gaze|null>}) {
   const appearance=useMemo(()=>projectCardKaiAppearance(asset),[asset]);
@@ -103,11 +122,12 @@ export function CreatureCall({portrait,mini,resize,asset,phase,issue,caption,tog
   },[camera]);
   return <div ref={outer} className={styles.callBounds}><section ref={tile} className={styles.call} aria-label={`Live call with ${asset.manifest.name}`}>
     <div className={styles.scene}>
-      <Canvas camera={{position:[0,.76,2.4],fov:39}} dpr={[1,1.6]} gl={{antialias:true,alpha:true}}>
+      <Canvas camera={{position:[0,.76,2.4],fov:39}} frameloop={mini?"demand":"always"} dpr={mini?1:[1,1.6]} gl={{antialias:true,alpha:true}}>
         <hemisphereLight args={["#fff8e7","#afdad4",1.75]}/>
         <directionalLight position={[3,4,4]} intensity={2.45} color="#fff1d9"/>
         <directionalLight position={[-2,1,2]} intensity={1} color="#beeaff"/>
         <directionalLight position={[-3,3,-4]} intensity={3.2} color="#acffdd"/>
+        {mini && <FloatingVideoClock/>}
         <CallActor asset={asset} gaze={gaze}/>
       </Canvas>
     </div>

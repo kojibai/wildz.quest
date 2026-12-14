@@ -136,10 +136,11 @@ export function renderLocalNeuralVoice(
   const id = ++requestId;
   const delivery = wildzNeuralVoiceDelivery(profile, temperament);
   return new Promise<RenderedVoice>((resolve, reject) => {
-    const interrupt = () => {
-      // Busy WASM cannot process a cancel message until inference finishes.
-      // Only retire this worker when no other request still needs it.
-      if (worker === localWorker && !pending.size) {
+    const interrupt = (timedOut=false) => {
+      // A leader swap invalidates just this utterance. The same Kokoro
+      // graph and voice vectors serve every card. Replies without an active
+      // request are discarded, even if WASM completed before seeing cancel.
+      if (timedOut && worker === localWorker && !pending.size) {
         ready = false;
         preparing = false;
         worker = null;
@@ -154,7 +155,7 @@ export function renderLocalNeuralVoice(
     const timeout = window.setTimeout(() => {
       signal?.removeEventListener("abort",cancel);
       pending.delete(id);
-      interrupt();
+      interrupt(true);
       reject(new Error("wildz_local_neural_voice_timeout"));
     }, neuralRenderTimeoutMs);
     pending.set(id, { resolve, onRendering, reject: () => reject(new Error("wildz_local_neural_voice_failed")), timeout, cleanup:()=>signal?.removeEventListener("abort",cancel) });

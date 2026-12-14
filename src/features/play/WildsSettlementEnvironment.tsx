@@ -1,5 +1,7 @@
 "use client";
 
+import { useFrame } from "@react-three/fiber";
+import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { Html } from "@react-three/drei";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { commonsCompassRose } from "./wilds-landmark-detail";
@@ -61,7 +63,7 @@ export function WildsSettlementEnvironment({
   );
 }
 
-type Materials = Record<"timber" | "timberLight" | "plaster" | "roof" | "stone" | "gold" | "moss" | "glass" | "card", THREE.Material>;
+type Materials = Record<"timber" | "timberLight" | "plaster" | "roof" | "stone" | "gold" | "moss" | "glass" | "card", THREE.Material> & {glass: THREE.MeshPhysicalMaterial};
 type Geometry = Record<"post" | "beam" | "lamp" | "paving" | "glass", THREE.BufferGeometry>;
 
 function SharedMesh({ geometry, material, ...props }: { geometry: THREE.BufferGeometry; material: THREE.Material } & React.ComponentProps<"mesh">) {
@@ -161,6 +163,19 @@ function MonumentWalk({ geometry, livingWorld, materials, worldMode }: { geometr
 
 const SettlementLamps = memo(function SettlementLamps({ geometry, materials }: { geometry: Geometry; materials: Materials }) {
   const { darkness } = useWildsReadability();
+  const lamp = useRef<THREE.MeshBasicMaterial>(null);
+  // The atelier starts glowing in a shower, followed by the street lamps.
+  // Reuse the existing materials without adding any light passes.
+  useFrame(({scene},dt)=>{
+    if (!lamp.current) return;
+    const field=wildsFieldForScene(scene);
+    const rain=field?.weather.precipitation ?? 0;
+    const light=1+Math.max(darkness,.66*THREE.MathUtils.smoothstep(rain,.36,.82));
+    const windows=.42+Math.max(darkness,.52*THREE.MathUtils.smoothstep(rain,.22,.65));
+    const step=Math.min(.1,dt);
+    lamp.current.color.setScalar(THREE.MathUtils.damp(lamp.current.color.r,light,2,step));
+    materials.glass.emissiveIntensity=THREE.MathUtils.damp(materials.glass.emissiveIntensity,windows,3,step);
+  });
   const posts = useRef<THREE.InstancedMesh>(null);
   const lights = useRef<THREE.InstancedMesh>(null);
   const positions = useMemo(() => [[5.2, 5.6], [2.5, 2.7], [-2.5, 2.3], [-4.2, -1.8], [3.9, -2.3], [-1.8, -5.7], [1.8, -5.7]] as const, []);
@@ -183,7 +198,7 @@ const SettlementLamps = memo(function SettlementLamps({ geometry, materials }: {
   return <group name="settlement-lamp-kit">
     <instancedMesh args={[geometry.post, materials.timber, positions.length]} castShadow ref={posts} />
     <instancedMesh args={[geometry.lamp, undefined, positions.length]} ref={lights}>
-      <meshBasicMaterial color={[1+darkness,1+darkness,1+darkness]} />
+      <meshBasicMaterial ref={lamp} />
     </instancedMesh>
   </group>;
 });

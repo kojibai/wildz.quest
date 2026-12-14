@@ -471,3 +471,58 @@ test("a greeting follows the actual bonding gesture, fatigue and tone of the que
   assert.match(proofGroundedCreatureReply(hurt, "Want to race?"), /sore/);
   assert.doesNotMatch(proofGroundedCreatureReply(brain, "I'm sad"), /race/i);
 });
+
+test("a conversation survives repeated mic checks, missing model text and cold reopen without recycling turns",async()=>{
+  let state=structuredClone(initialPlayState);
+  const replies:string[]=[];
+  const questions=["Hello","How are you?","Can you hear me?","Can you hear me now?","Are you there?",
+    "Can you hear me?","How are you?","How are you?","Are you there?","What are you thinking about?",
+    "What do you think of this place?","why?","Tell me more","Can you hear me?","Do you want to play?",
+    "What is your name?","do you remember me?", "How are you feeling?", "I love you", "What should we do next?", "Are you there?"];
+  for(let i=0;i<48;i++){
+    const message=questions[i%questions.length]!;
+    const card=state.inventory[0]!;
+    const brain=projectCreatureBrain(card);
+    const scene={conditions:"snow" as const};
+    const {reply}=await composeCreatureIntelligenceReply({brain,message,scene,generate:async()=>i===4?{text:" "}:null});
+    assert.equal(admitCreatureIntelligenceReply({brain,message,proposal:reply}).ok,true);
+    assert.equal(proofGroundedCreatureReply(brain,message,0,scene),reply);
+    assert.ok(!replies.slice(-24).includes(reply));
+    assert.doesNotMatch(reply,/gesture [0-9a-f]{4}|I'm I\b/i);
+    if(message==="What is your name?") assert.ok(reply.includes(card.manifest.name),reply);
+    replies.push(reply);
+    const turn=createObservedCreatureTurn({brain,ownerActorId:card.manifest.ownerReceizId,message,reply,
+      observedAt:new Date(Date.parse(card.proof.sealedAt)+(i+1)*1000).toISOString(),observer:"receiz-twin-local"});
+    state=applyWildsInput(state,{type:"record-creature-observation",turn});
+    if(i===3) state=restorePlayState(serializePlayState(state),card.manifest.ownerReceizId);
+    assert.equal(projectCreatureBrain(state.inventory[0]!).memory.observedTurns.at(-1)?.creatureText,reply);
+    assert.ok(verifyAnyWildsCard(state.inventory[0]!).ok);
+  }
+});
+
+test("service failure text never becomes the creature's voice or memory", async()=>{
+  const brain=projectCreatureBrain(initialPlayState.inventory[0]!);
+  for(const text of ["I couldn't generate a response right now.","No response could be generated.","Service unavailable."]){
+    const result=await composeCreatureIntelligenceReply({brain,message:"Can you hear me?",generate:async()=>({text})});
+    assert.equal(result.source,"local-proof-brain");
+    assert.match(result.reply,/hear you/i);
+    assert.doesNotMatch(result.reply,/response|service|generate/i);
+  }
+});
+
+test("an immutable observed turn still requires its exact predecessor and creature on replay",async()=>{
+  const {validateCreatureObserverMemory}=await import("../src/features/play/creature-history");
+  const card=initialPlayState.inventory[0]!;
+  const brain=projectCreatureBrain(card);
+  const turn=Object.freeze(createObservedCreatureTurn({brain,ownerActorId:card.manifest.ownerReceizId,
+    message:"Can you hear me?",reply:proofGroundedCreatureReply(brain,"Can you hear me?"),
+    observedAt:new Date(Date.parse(card.proof.sealedAt)+1000).toISOString(),observer:"receiz-twin-local"}));
+  const memory={schema:"receiz.wildz.creature_observer_memory.v1" as const,turns:[turn],headDigest:turn.digest};
+  assert.equal(validateCreatureObserverMemory(memory,card.id),memory);
+  assert.throws(()=>validateCreatureObserverMemory(memory,"other:creature"),/memory_invalid/);
+  assert.throws(()=>validateCreatureObserverMemory({...memory,turns:[turn,turn]},card.id),/memory_invalid/);
+  const copy=structuredClone(memory);
+  validateCreatureObserverMemory(copy,card.id);
+  Object.assign(copy.turns[0]!,{creatureText:"changed"});
+  assert.throws(()=>validateCreatureObserverMemory(copy,card.id),/memory_invalid/);
+});

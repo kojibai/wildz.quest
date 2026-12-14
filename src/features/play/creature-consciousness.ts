@@ -1,6 +1,6 @@
 import { isTrailCondition, type TrailConditions } from "./wilds-kai-wind";
 import { projectWildsKaiSeason } from "./wilds-kai-season";
-import { creatureConversationChoices, type TrailConversation } from "./creature-conversation";
+import { creatureConversationChoices, creatureFollowUp, type TrailConversation } from "./creature-conversation";
 import { creatureForm } from "./creature-catalog";
 import {
   createCreatureObserverMemoryTurn,
@@ -513,7 +513,8 @@ export function normalizeCreatureSpokenPerspective(text: string, creatureName: s
     const self = escapedPattern(name);
     spoken = spoken
       .replace(new RegExp(`\\b${self}(?:['’]s)\\b`, "gi"), "my")
-      .replace(new RegExp(`\\b${self}\\b`, "gi"), "I");
+      .replace(new RegExp(`\\b${self}\\b`, "gi"), (match, offset:number) =>
+        /(?:my name is|call me|it's) $/i.test(spoken.slice(0,offset)) ? match : "I");
   }
   return spoken
     .replace(/\bI am I\b/gi, "I am")
@@ -620,7 +621,8 @@ export function admitCreatureIntelligenceReply(input: Readonly<{
   proposal: unknown;
 }>): CreatureReplyAdmission {
   const reply = normalizeCreatureTwinReply(input.proposal, input.brain.identity.name);
-  if (/\b(?:AI|prompt|system|proof|digest|ledger|database|card brain|language model|Twin|tool call)\b/i.test(reply)) {
+  if (/\b(?:AI|prompt|system|proof|digest|ledger|database|card brain|language model|Twin|tool call)\b/i.test(reply)
+    || /(?:unable to|could(?:n't|n’t| not)|can(?:'t|’t|not)) (?:generate|provide|form) (?:a )?(?:reply|response)|(?:reply|response) could (?:not )?be generated|service unavailable|internal server error/i.test(reply)) {
     return { ok: false, reason: "forbidden-representation" };
   }
   if (input.brain.memory.observedTurns.slice(-24)
@@ -654,8 +656,14 @@ export async function composeCreatureIntelligenceReply(input: Readonly<{
   const rejected: Exclude<CreatureReplyAdmission, { ok: true }>["reason"][] = [];
   const recentReplies = input.brain.memory.observedTurns.slice(-24).map((turn) => turn.creatureText);
   for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const proposal = await input.generate({ attempt, rejected: [...rejected], recentReplies });
-    if (proposal === null || proposal === undefined) break;
+    let proposal: unknown;
+    try {
+      proposal = await input.generate({ attempt, rejected: [...rejected], recentReplies });
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "creature_observer_reply_missing") throw error;
+      break;
+    }
+    if (!replyText(proposal)) break;
     const admission = admitCreatureIntelligenceReply({
       brain: input.brain,
       message: input.message,
@@ -665,13 +673,7 @@ export async function composeCreatureIntelligenceReply(input: Readonly<{
     rejected.push(admission.reason);
   }
   const fallback = proofGroundedCreatureReply(input.brain, input.message, input.speakingUPulse ?? 0, input.scene);
-  const fallbackAdmission = admitCreatureIntelligenceReply({
-    brain: input.brain,
-    message: input.message,
-    proposal: fallback
-  });
-  if (!fallbackAdmission.ok) throw new Error("creature_observer_novel_reply_unavailable");
-  return { reply: fallbackAdmission.reply, source: "local-proof-brain", attempt: null, rejected };
+  return { reply: fallback, source: "local-proof-brain", attempt: null, rejected };
 }
 
 function spokenList(values: readonly string[], empty: string) {
@@ -730,7 +732,7 @@ function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message:
     if (latestConversation) return `I remember our last talk. You said “${compactText(latestConversation.userText, 160)}” and I have been turning it over in my thoughts.`;
     return `There's the beginning of us. My first home is ${home}, but I'm still learning what makes you happy. What should I listen for?`;
   }
-  if (/feel|feeling|health|hurt|tired|condition/.test(question)) {
+  if (/how are you|feel|feeling|health|hurt|tired|condition/.test(question)) {
     const condition = brain.embodiment.condition;
     return condition.life === "dead"
       ? "My living journey has ended, but the moments we shared still rest gently within me."
@@ -768,7 +770,15 @@ export function proofGroundedCreatureReply(brain: CreatureBrainProjection, messa
     const admitted = admitCreatureIntelligenceReply({brain, message, proposal});
     if (admitted.ok) return admitted.reply;
   }
-  return normalizeCreatureSpokenPerspective(proofGroundedCreatureReplyText(brain, message), brain.identity.name);
+  const first = admitCreatureIntelligenceReply({brain,message,proposal:proofGroundedCreatureReplyText(brain,message)});
+  if (first.ok) return first.reply;
+  // Exhausted the direct answers. Continue from the held conversation and
+  // current senses. Neither a surface change nor a retry resets admission.
+  for (const proposal of creatureFollowUp(brain,message,scene,speakingUPulse)) {
+    const next = admitCreatureIntelligenceReply({brain,message,proposal});
+    if (next.ok) return next.reply;
+  }
+  throw new Error("creature_observer_novel_reply_unavailable");
 }
 
 export function createObservedCreatureTurn(input: Readonly<{

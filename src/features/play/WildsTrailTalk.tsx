@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {CreatureCall} from "./CreatureCall";
 import {startTrailCall, type CallPhase} from "./trail-voice";
-import { Video, Mic, Square, Volume2, VolumeX, X, ArrowUp } from "lucide-react";
+import { Phone, Mic, Square, Volume2, VolumeX, X, ArrowUp } from "lucide-react";
 import { WildsCreatureThumbnail } from "./WildsCreatureThumbnail";
 import type { PortableCardAsset } from "./portable-card";
 import { startTrailDictation, trailRecognizer } from "./trail-dictation";
 import styles from "./WildsTrailTalk.module.css";
 
-export function WildsTrailTalk({mini,resize,portrait,asset, draft, edit, send, callTurn, callPreview, hangUp, close, voice, toggleVoice, interrupt, prepare, exchange,
+export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, draft, edit, send, callTurn, callPreview, hangUp, close, voice, toggleVoice, interrupt, prepare, exchange,
   quote, error, busy, journal}: {
+  setCallCoversWorld?:(covered:boolean)=>void;
   mini:boolean; resize:(mini:boolean)=>void; portrait:React.ReactNode;
   callTurn:(message:string)=>Promise<void>; callPreview:(words:string)=>void; hangUp:()=>void;
   asset:PortableCardAsset; draft:string; edit:(text:string)=>void; send:()=>void; close:()=>void;
@@ -23,6 +24,14 @@ export function WildsTrailTalk({mini,resize,portrait,asset, draft, edit, send, c
   const mic = useRef<ReturnType<typeof startTrailDictation>|null>(null);
   const call = useRef<ReturnType<typeof startTrailCall>|null>(null);
   const [phase,setPhase]=useState<CallPhase|null>(null);
+  // Only the opaque video surface covers the entire world. Chat, dictation
+  // and the floating call keep the world visible and interactive.
+  const covered = !!phase && !mini;
+  useLayoutEffect(()=>{
+    if (!covered || !setCallCoversWorld) return;
+    setCallCoversWorld(true);
+    return ()=>setCallCoversWorld(false);
+  },[covered,setCallCoversWorld]);
   const [liveWords,setLiveWords]=useState("");
   const [spoken,setSpoken]=useState("");
   const handlers=useRef({callTurn,callPreview,hangUp});
@@ -140,8 +149,8 @@ export function WildsTrailTalk({mini,resize,portrait,asset, draft, edit, send, c
     <header>
       <WildsCreatureThumbnail asset={asset} className={styles.face}/>
       <div><strong>{name}</strong><small>{listening ? "Listening…" : busy ? "Thinking…" : "Trail conversation"}</small></div>
-      {recognize && <button type="button" aria-label={`Video call with ${name}`} disabled={busy || listening}
-        onClick={beginCall}><Video size={20}/></button>}
+      {recognize && <button type="button" className={styles.handset} aria-label={`Call ${name}`} disabled={busy || listening}
+        onClick={beginCall}><Phone size={21} strokeWidth={1.6} fill="currentColor" aria-hidden="true"/></button>}
       {toggleVoice && <button type="button" aria-label={voice?"Mute reply":"Speak reply"} aria-pressed={voice} onClick={toggleVoice}>
         {voice?<Volume2 size={19}/>:<VolumeX size={19}/>}</button>}
       <button type="button" aria-label="Close conversation" onClick={close}><X size={20}/></button>

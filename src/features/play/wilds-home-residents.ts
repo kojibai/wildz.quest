@@ -1,3 +1,4 @@
+import { KAI_N_DAY_MICRO } from "./kai-klok-moment";
 import { wildsFaunaSeesActor, wildsPresenceAngle, type WildsPresenceMotion } from "./wilds-presence-motion";
 import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { createWildsHomeRotation } from "./wilds-home-rotation";
@@ -47,6 +48,14 @@ export function homeResidentLane(home: {x:number; z:number}, index:number, sampl
   return stationary;
 }
 
+// The fifth ark is twilight. Porch guests wind down a few minutes apart
+// and stir again during the same predawn interval as the sky.
+const dayLength=Number(KAI_N_DAY_MICRO);
+export function homeQuietHours(pulse:number,slot:number,quiet:boolean) {
+  const time=(pulse%dayLength)/dayLength;
+  return time>=5/6-(quiet?.04:0)+slot*.007 && time<.965+slot*.008;
+}
+
 export function createHomeRoutine() {
   return { phase:0, speed:0, yaw:0, nearby:false, greeting:0, distance:0, looking:false, resting:false,
     head:{current:0}, nextSight:0, seesVisitor:false };
@@ -56,7 +65,7 @@ export function createHomeRoutine() {
  * the first a beat later. Rain and recovery keep both near the porch. */
 export function advanceHomeRoutine(r:ReturnType<typeof createHomeRoutine>, lane:Plan,
   player:{x:number;z:number}, slot:number, time:number, delta:number,
-  quiet:boolean, recovering:boolean, rain:boolean, still:boolean, paired:boolean) {
+  quiet:boolean, recovering:boolean, rain:boolean, still:boolean, paired:boolean, night=false) {
   const dt = Math.min(.08,Math.max(0,delta));
   const {start,end,length} = lane;
   const x = start.x+(end.x-start.x)*r.phase, z = start.z+(end.z-start.z)*r.phase;
@@ -66,12 +75,12 @@ export function advanceHomeRoutine(r:ReturnType<typeof createHomeRoutine>, lane:
   r.nearby = near;
   r.greeting = Math.max(0,r.greeting-dt);
   const cycle = (time-slot*1.35+24)%24;
-  const social = paired && cycle>4 && cycle<12;
+  const social = !night && paired && cycle>4 && cycle<12;
   const greeting = near && r.greeting>0 && r.greeting<=4.5;
   const toX = end.x-start.x, toZ = end.z-start.z;
   const toward = length ? ((player.x-x)*toX+(player.z-z)*toZ)/length : 0;
   const approach = length ? ((player.x-start.x)*toX+(player.z-start.z)*toZ)/(length*length) : 0;
-  const goal = still || recovering || rain || !length ? 0 :
+  const goal = still || recovering || rain || night || !length ? 0 :
     greeting ? Math.min(quiet ? .42 : 1, Math.max(0,approach)) : social && !near ? .82 : 0;
   const step = (quiet ? .57 : .88)*dt;
   const move = Math.max(-step,Math.min(step,(goal-r.phase)*length));
@@ -81,7 +90,7 @@ export function advanceHomeRoutine(r:ReturnType<typeof createHomeRoutine>, lane:
   r.speed = dt ? Math.abs(travel)/dt : 0;
   r.distance += Math.abs(travel);
   r.looking = greeting || (!near && social);
-  r.resting = !r.looking && (recovering || rain || cycle>16);
+  r.resting = !r.looking && !r.speed && (night || recovering || rain || cycle>16);
   const yaw = travel ? Math.atan2(toX*travel,toZ*travel)
     : near ? Math.atan2(player.x-x,player.z-z)
     : (slot===0 ? 1 : -1)*(social ? 1.48 : .52);

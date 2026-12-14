@@ -1,4 +1,4 @@
-import {allowMindTransfer} from "./creature-mind-network";
+import {allowMindTransfer, pacedModelFetch} from "./creature-mind-network";
 import {createReceizLocalModel} from "../../../vendor/coherent/local-ai/index.js";
 import {CreateMLCEngine, prebuiltAppConfig} from "@mlc-ai/web-llm";
 import release from "../../../vendor/coherent/release.json";
@@ -8,7 +8,7 @@ import { thinkWithCreature, type MindRequest, type MindResponse } from "./creatu
 // cache misses pass through this worker's digest check before persistence.
 const base = "https://coherent.receiz.com/models/coherent/resolve/v2.0.0/q4f16_1/";
 const fetchAsset = self.fetch.bind(self);
-self.fetch = async (input,init) => {
+self.fetch = pacedModelFetch(async (input,init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   const file = url.href.slice(base.length);
   if (!url.href.startsWith(base) || !Object.hasOwn(release.sha256,file)) throw Error("coherent_unknown_asset");
@@ -23,7 +23,7 @@ self.fetch = async (input,init) => {
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
   if (hash !== release.sha256[file as keyof typeof release.sha256]) throw Error("coherent_asset_mismatch:"+file);
   return new Response(bytes,{headers:{"Content-Type":response.headers.get("Content-Type") || "application/octet-stream","Content-Length":String(bytes.byteLength)}});
-};
+});
 const send = (value: MindResponse) => self.postMessage(value);
 const model = createReceizLocalModel({load:async()=>{
   const stock = prebuiltAppConfig.model_list.find(item=>item.model_id === release.baseEngine);

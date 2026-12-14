@@ -107,7 +107,15 @@ export function useWildsPresentation({
     // Autoplay may leave resume() pending indefinitely. Every later real
     // gesture can retry on this same context. Only the first success starts it.
     void runtime.unlock().then(() => {
-      if (runtimeRef.current !== runtime || !runtime.isRunning() || audioReadyRef.current) return;
+      if (runtimeRef.current !== runtime || !runtime.isRunning() || audioSettingsRef.current.muted) return;
+      if (audioReadyRef.current) {
+        const scene=audioSceneRef.current;
+        if (!runtime.activeProgramId() && scene) {
+          runtime.startAmbience();
+          void runtime.setScene(scene).catch(()=>undefined);
+        }
+        return;
+      }
       resumeAfterUpdate.current = false;
       audioReadyRef.current = true;
       setAudioReady(true);
@@ -131,15 +139,32 @@ export function useWildsPresentation({
   useEffect(() => {
     if (!enabled) return;
     if (audioSettings.muted) { resumeAfterUpdate.current = false; return; }
+    let clockCheck: number | undefined;
     const resumeVisible = () => {
+      window.clearTimeout(clockCheck);
       if (document.hidden || !gameplayVisible) return;
       if (audioReadyRef.current || (resumeAfterUpdate.current && prepareAudio)) {
         resumeAfterUpdate.current = false;
         unlockAudio();
+        // A foreground event can arrive before the OS returns the audio
+        // session. Probe the existing clock once, never on the frame loop.
+        const audio=runtimeRef.current?.voiceContext();
+        const time=audio?.currentTime;
+        clockCheck=window.setTimeout(()=>{
+          if (document.hidden || audioSettingsRef.current.muted || !audioReadyRef.current) return;
+          if (!runtimeRef.current?.isRunning()) { unlockAudio(); return; }
+          if (audio && audio === runtimeRef.current.voiceContext() && audio.currentTime===time && audio.suspend) {
+            void audio.suspend().then(()=>{
+              if (!document.hidden && runtimeRef.current?.voiceContext()===audio) unlockAudio();
+            }).catch(()=>{ /* The next gameplay gesture can resume audio. */ });
+          }
+        },320);
       }
     };
-    const cancelResume = resumeAfterUpdate.current && prepareAudio ? scheduleAfterPaint(resumeVisible) : undefined;
+    const cancelResume = (resumeAfterUpdate.current && prepareAudio) || (audioReady && gameplayVisible && !runtimeRef.current?.isRunning())
+      ? scheduleAfterPaint(resumeVisible) : undefined;
     window.addEventListener("pageshow", resumeVisible);
+    window.addEventListener("focus", resumeVisible);
     document.addEventListener("visibilitychange", resumeVisible);
     let cancelled = false;
     let cancelPreparation: (() => void) | undefined;
@@ -200,6 +225,8 @@ export function useWildsPresentation({
     return () => {
       cancelled = true;
       cancelResume?.();
+      window.clearTimeout(clockCheck);
+      window.removeEventListener("focus", resumeVisible);
       window.removeEventListener("pageshow", resumeVisible);
       document.removeEventListener("visibilitychange", resumeVisible);
       cancelPreparation?.();

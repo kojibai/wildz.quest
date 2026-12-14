@@ -14,7 +14,7 @@ function setup(){
   const Mic=class {
     start(){sessions.push(this as unknown as InstanceType<Recognizer>);}
     stop(){sessions.at(-1)?.onend?.();}
-    abort(){}
+    abort(){sessions.at(-1)?.onend?.();}
   } as unknown as Recognizer;
   const say=(transcript:string,isFinal=true)=>sessions.at(-1)?.onresult?.({
     results:[Object.assign([{transcript}],{isFinal})] as unknown as SpeechRecognitionResultList
@@ -127,4 +127,40 @@ test("a minimized hangup gives both rigs one continuous farewell and releases bo
     }
     assert.equal(held,0);
   }
+});
+
+test("call to radio to draft to call waits for native mic release and ignores stale callbacks",async()=>{
+  const {startTrailDictation}=await import("../src/features/play/trail-dictation");
+  const sent:string[]=[];
+  let mic!:InstanceType<Recognizer>, starts=0, constructors=0, recording=false;
+  class Native {
+    constructor(){mic=this as unknown as InstanceType<Recognizer>;constructors++;}
+    start(){assert.equal(recording,false); recording=true; starts++;}
+    stop(){released();}
+    abort(){/* asynchronous native end */}
+  }
+  const released=()=>{recording=false;mic.onend?.();};
+  const say=(transcript:string)=>({results:[Object.assign([{transcript}],{isFinal:true})] as unknown as SpeechRecognitionResultList});
+  const Mic=Native as unknown as Recognizer;
+  const call=()=>startTrailCall(Mic,"en",{phase(){},preview(){},send:async words=>{sent.push(words);}});
+  const first=call();
+  const late=mic.onresult!;
+  first.end();
+  const next=holdTransmission(Mic,"en",()=>{},text=>sent.push(text),assert.fail);
+  assert.equal(starts,1);
+  released();
+  await Promise.resolve();
+  late(say("old call"));
+  mic.onresult!(say("radio"));
+  next.release();
+  const draft=startTrailDictation(Mic,"en",()=>{},text=>sent.push(text));
+  mic.onresult!(say("draft"));
+  draft.stop();
+  const last=call();
+  mic.onresult!(say("new call"));
+  last.end();
+  assert.equal(starts,4);
+  assert.equal(constructors,1);
+  assert.equal(recording,false);
+  assert.deepEqual(sent,["radio","draft","new call"]);
 });

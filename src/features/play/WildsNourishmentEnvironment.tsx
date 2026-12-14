@@ -388,11 +388,13 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         let visit = visits.current.get(animal.animalId);
         const dx = point.x - current.origin.x, dz = point.z - current.origin.z;
         if (dx*dx + dz*dz > 36 || Math.abs(point.y - current.origin.y) > 3) {
-          if (visit) visits.current.delete(animal.animalId);
-        } else if (!visit || now - visit.startedAt < 2150) {
+          // A return is only recognized within this resident's current
+          // visible session. Leaving the farm drops the record below.
+          if (visit && !visit.away && now-visit.seenAt>3000) visit.away=true;
+        } else if (!visit || visit.away || now - visit.startedAt < 2150) {
           if (visitor === animal && wildsFaunaSeesExplorer(point,motion.heading,current.origin,Boolean(current.crouched),current.cover)) {
-            if (!visit) {
-              visit = {startedAt:now,seenAt:now,x:current.origin.x,z:current.origin.z};
+            if (!visit || visit.away) {
+              visit = {startedAt:now,seenAt:now,x:current.origin.x,z:current.origin.z, familiar:!!visit};
               visits.current.set(animal.animalId,visit);
             } else {
               visit.seenAt = now; visit.x = current.origin.x; visit.z = current.origin.z;

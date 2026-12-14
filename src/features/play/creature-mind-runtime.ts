@@ -1,3 +1,4 @@
+import type { WildsQualityGovernorState } from "./wilds-quality-governor";
 import type { MindDecision, MindInput, MindRequest, MindResponse } from "./creature-local-mind";
 
 // One inference at a time. Addressed speech preempts speculative attention.
@@ -46,6 +47,28 @@ export function canWarmWorldModel(device: {userAgent?:string; maxTouchPoints?:nu
   return !/Android|Mobile/i.test(ua) && (device.maxTouchPoints ?? 0)<2;
 }
 
+// Read the renderer's existing rolling window. No second sampler, frame
+// timer or React updates. Stop optional inference before reducing visuals.
+export function worldModelBudget(state:Pick<WildsQualityGovernorState,"tier"|"averageFrameMs"|"slowInWindow"|"frameWindow">,running:boolean) {
+  if (state.tier==="low") return false;
+  if (state.frameWindow.length<120) return running;
+  return running ? state.averageFrameMs<22 && state.slowInWindow<48
+    : state.averageFrameMs<18 && state.slowInWindow<8;
+}
+let hasRoom=false;
+let scheduleWarmup:(()=>void)|undefined;
+export function reportWorldModelBudget(state:WildsQualityGovernorState) {
+  if (!consumers) return;
+  const room=worldModelBudget(state,hasRoom);
+  if (room===hasRoom) return;
+  hasRoom=room;
+  if (room) scheduleWarmup?.();
+  else {
+    releaseMind?.();
+    retryAfter=Date.now()+60000;
+  }
+}
+
 let consumers=0;
 let releaseMind: (()=>void)|undefined;
 let worker: Worker | undefined;
@@ -56,13 +79,13 @@ let preparing = false;
 export function localMind() { return prepared; }
 
 async function startMind() {
-  if (worker || preparing || Date.now() < retryAfter || document.hidden) return;
+  if (!hasRoom || worker || preparing || Date.now() < retryAfter || document.hidden) return;
   preparing = true;
   try {
     const device = navigator as Navigator & {gpu?:{requestAdapter:()=>Promise<{features:Set<string>} | null>};deviceMemory?:number};
     if (!canWarmWorldModel(device) || !device.gpu) return;
     const adapter = await device.gpu.requestAdapter();
-    if (!consumers || !adapter?.features.has("shader-f16") || document.hidden) return;
+    if (!consumers || !hasRoom || !adapter?.features.has("shader-f16") || document.hidden) return;
     const active = new Worker(new URL("./creature-local-mind.worker.ts",import.meta.url),{type:"module",name:"wildz-companion"});
     worker = active;
     const stop = (failed=true)=>{
@@ -95,37 +118,43 @@ async function startMind() {
 // Connections with data restrictions may read the cache but never fetch weights.
 export function warmCompanionMind() {
   if (typeof window === "undefined" || !canWarmWorldModel(navigator) || !("gpu" in navigator)) return;
-  consumers++;
+  if (++consumers>1) return releaseConsumer;
   let idle:number|undefined, delay:number|undefined;
   const cancel=()=>{
     window.clearTimeout(delay);
     if (idle!==undefined) window.cancelIdleCallback(idle);
     idle=undefined;
   };
-  const suspend=()=>{ cancel(); releaseMind?.(); };
+  const suspend=()=>{ cancel(); hasRoom=false; releaseMind?.(); };
   const schedule=()=>{
     cancel();
     if (document.hidden) { suspend(); return; }
-    if (worker || preparing) return;
+    if (!hasRoom || worker || preparing) return;
     delay=window.setTimeout(()=>{
       if (document.hidden || worker || preparing) return;
       if (window.requestIdleCallback) idle=window.requestIdleCallback(()=>void startMind());
       else void startMind();
-    },2500);
+    },Math.max(2500,retryAfter-Date.now()+50));
   };
-  schedule();
+  scheduleWarmup=schedule;
   document.addEventListener("visibilitychange",schedule);
   window.addEventListener("pagehide",suspend);
   window.addEventListener("pageshow",schedule);
   window.addEventListener("online",schedule);
-  return ()=>{
-    cancel();
+  cleanupWarmup=()=>{
+    suspend();
     document.removeEventListener("visibilitychange",schedule);
     window.removeEventListener("pagehide",suspend);
     window.removeEventListener("pageshow",schedule);
     window.removeEventListener("online",schedule);
-    if (!--consumers) releaseMind?.();
   };
+  return releaseConsumer;
+}
+let cleanupWarmup:(()=>void)|undefined;
+function releaseConsumer() {
+  if (--consumers) return;
+  cleanupWarmup?.();
+  cleanupWarmup=scheduleWarmup=undefined;
 }
 
 // One private, disposable thought per surface. Neither preparation nor a late

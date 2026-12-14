@@ -26,3 +26,17 @@ export function creatureVoiceExpression(brain: CreatureBrainProjection, journey:
     air: .72 * energy + .8 * pace + .7 * familiarity - 1.7 * fatigue - .45 * relief
   };
 }
+
+// Chat, radio and calls use the walking companion's normal speaking voice.
+// Field reactions can still whisper or exclaim without changing identity.
+export function trailDelivery(fatigue:number, volume:number, tone?:string) {
+  const soft=tone==="soft";
+  const excited=tone==="joy" || tone==="alert";
+  return {
+    register:soft ? -28 : excited ? 54 : 12,
+    rate:(soft ? .95 : excited ? 1.05 : 1) - .0007 * fatigue,
+    emphasis:excited ? .04 : .018,
+    presence:volume * (soft ? .86 : 1),
+    air:soft ? -.55 : .45
+  };
+}

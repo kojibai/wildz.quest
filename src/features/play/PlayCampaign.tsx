@@ -1076,6 +1076,7 @@ export function PlayCampaign({
     return ()=>clearTimeout(timer);
   },[farewell]);
   const radioSequence = useRef(0);
+  const [callCoversWorld,setCallCoversWorld] = useState(false);
   const [talk,setTalk] = useState<{mini?:boolean;sequence?:number;owner:string;assetId:string;quote?:string;transmission?:string}|null>(null);
   const conversation = talk && enabled && talk.owner===ownerReceizId && activeAsset?.id===talk.assetId ? talk : null;
   const modalOwner = projectPlayShellOwner({
@@ -5005,7 +5006,7 @@ export function PlayCampaign({
               visualSettings={visualSettings}
               supportCards={trailSupportCards}
               vistaHeading={activeVistaId && nearbyOverlook?.id === activeVistaId ? nearbyOverlook.viewHeading : activeVistaId&&nearbyMonument?.id===activeVistaId?nearbyMonument.viewHeading:null}
-              suspended={shouldSuspendWildsWorld(exclusiveOwner, worldOverlayState.panelKey, mapOpen)}
+              suspended={callCoversWorld || shouldSuspendWildsWorld(exclusiveOwner, worldOverlayState.panelKey, mapOpen)}
               onSelectPlayer={(player) => {
                 if (canUseWorldStage()) multiplayer.selectPlayer(player);
               }}
@@ -5287,7 +5288,13 @@ export function PlayCampaign({
                 const last=fieldCaption.current;
                 const quote=last?.owner===ownerReceizId && last.assetId===activeAsset.id && performance.now()<last.until ? last.text : undefined;
                 if (!transmission) claimPlayModalOwner("talk",origin);
-                setTalk({owner:ownerReceizId,assetId:activeAsset.id,quote,transmission,sequence:++radioSequence.current});
+                // Expanding an active radio turn only changes its surface.
+                // Preserve the request, audio and exact observation in flight.
+                if (!transmission && conversation?.transmission) {
+                  setTalk({...conversation,transmission:undefined,quote:undefined});
+                } else {
+                  setTalk({owner:ownerReceizId,assetId:activeAsset.id,quote,transmission,sequence:++radioSequence.current});
+                }
               } : undefined}
               onOpenMarket={origin => {
                 if (!canUseWorldStage()) return;
@@ -5389,7 +5396,7 @@ export function PlayCampaign({
       {(modalOwner==="talk" || (modalOwner==="none" && (conversation?.mini || (conversation?.transmission && fieldAvailable)))) && conversation && activeAsset && <CreatureConsciousnessPanel
         key={JSON.stringify([ownerReceizId,activeAsset.id,conversation.sequence])} asset={activeAsset} ownerReceizId={ownerReceizId}
         firstName={firstName} kaiMoment={kaiMoment} playerPosition={state.player} journeyMemories={journeyMemories}
-        cardAdmission={cardAdmission} field={{mini:!!conversation.mini,finishMini:()=>{
+        cardAdmission={cardAdmission} field={{setCallCoversWorld,mini:!!conversation.mini,finishMini:()=>{
           if (!document.hidden) {
             setFarewell({endedAt:performance.now(),owner:ownerReceizId,assetId:activeAsset.id});
             gameplaySurfaceRef.current?.focus({preventScroll:true});
@@ -5400,7 +5407,7 @@ export function PlayCampaign({
           if (!mini) claimPlayModalOwner("talk");
           setTalk(current=>current && {...current,mini});
         },portrait:<WildsExplorerPortrait identityKey={ownerReceizId} digest={character.digest} appearance={dress(projectWildsExplorerAppearance(character),look)}/>,
-          sensor:trailSensor,transmission:conversation.transmission,volume:fieldVolume,quote:conversation.quote,close:()=>setTalk(null),
+          sensor:trailSensor,fatigue:activeCondition?.fatigue,transmission:conversation.transmission,volume:fieldVolume,quote:conversation.quote,close:()=>setTalk(null),
           phrases:trailSpeech, voiceContext:presentation.voiceContext}}
         onObserved={turn=>{fieldCaption.current=null;dispatch({type:"record-creature-observation",turn});}} />}
       {mapVisited ? <WildsWorldMap
