@@ -1520,7 +1520,9 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
         const dx = expression.target.x - state.player.x - position.x;
         const dz = expression.target.z - state.player.z - position.z;
         const focus = wildsPresenceAngle(rotation.y, Math.atan2(dx,dz));
-        const turn = THREE.MathUtils.smoothstep(expression.end-now, 880, expression.tone === "alert" ? 1320 : 1970);
+        const turn = expression.recognition
+          ? 1 - THREE.MathUtils.smoothstep(now-expression.start, 850, 1530)
+          : THREE.MathUtils.smoothstep(expression.end-now, 880, expression.tone === "alert" ? 1320 : 1970);
         gaze = THREE.MathUtils.lerp(THREE.MathUtils.clamp(ownerYaw,-.85,.85),THREE.MathUtils.clamp(focus,-.85,.85),turn);
       }
       attentionYaw.current = weight * gaze * readability.motionScale;

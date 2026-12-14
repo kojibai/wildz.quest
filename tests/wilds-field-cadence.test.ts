@@ -1,0 +1,139 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { shortenSpeechPauses, joinSpeech } from "../src/features/play/speech-cadence";
+import { trimNeuralPadding } from "../src/features/play/creature-voice-playback";
+import { createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
+import { fieldTrailParts, trailClips, trailPlaces } from "../src/features/play/field-trail-lines";
+import trail from "../src/features/play/field-trail-packs.json" with {type:"json"};
+import core from "../src/features/play/field-voice-packs.json" with {type:"json"};
+import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
+import { wildsTrailDirection } from "../src/features/play/wilds-journey-discovery";
+
+test("halve long internal comma and sentence pauses without touching closures, soft consonants or cached audio",()=>{
+  const input=new Float32Array(24000).fill(.15);
+  input.fill(0,1100,2000).fill(.0001,3000,7200).fill(0,14000,20000);
+  input[2999]=.004;
+  input[7200]=-.004;
+  const copy=input.slice();
+  const output=shortenSpeechPauses(input,24000,"Listen, it's raining. Quick!");
+  assert.equal(output.length,input.length-2100-3000);
+  assert.deepEqual(output.slice(0,3000),input.slice(0,3000));
+  assert.deepEqual(output.slice(5100,11900),input.slice(7200,14000));
+  assert.deepEqual(output.slice(-4000),input.slice(-4000));
+  assert.deepEqual(input,copy);
+  assert.equal(shortenSpeechPauses(input,24000,"Listen!"),input);
+  const padded=new Float32Array(24000).fill(.1,6000,18000);
+  for(const [phrase,ms] of [["Look,",30],["Listen!",45]] as const)
+    assert.equal(trimNeuralPadding(padded,24000,phrase,.5).length,12000+ms*24);
+  assert.equal(joinSpeech([{samples:padded,sampleRate:24000},{samples:padded,sampleRate:16000}],[20]),undefined);
+});
+
+test("all authored trail combinations including rounded edge distances use one intact bank per timbre",()=>{
+  assert.equal(trail.payload,core.payload);
+  assert.deepEqual(trail.lines,trailClips);
+  assert.equal(trail.packs.length,6);
+  for (const p of trail.packs) {
+    const bytes=readFileSync("public"+p.url);
+    assert.equal(createHash("sha256").update(bytes).digest("hex"),p.sha);
+    assert.equal(p.ends.at(-1),bytes.length);
+    assert.equal(p.ends.length,trailClips.length);
+    for (const [i,end] of p.ends.entries()){
+      const from=p.ends[i-1]??0;
+      assert.equal(bytes.toString("ascii",from,from+3),"ID3");
+      assert.ok(end>from+3000);
+    }
+  }
+  for (let i=0;i<8;i++) for(let d=5;d<=32;d++){
+    const a=i*Math.PI/4;
+    const dir=wildsTrailDirection({x:0,z:0},{x:d*Math.sin(a),z:-d*Math.cos(a)});
+    for(const place of trailPlaces) for(const offer of ["Want to peek?","Let's explore!"]){
+      const parts=fieldTrailParts(place+" "+dir+". "+offer)!;
+      assert.ok(parts.every(word=>trail.lines.includes(word)));
+      assert.equal(parts.join(" ").replace(" meters "," m "),place+" "+dir+". "+offer);
+    }
+  }
+  for(const line of ["A cave 5 m east. Want to peek?","A cave 33 m west. Let's explore!",
+    "A cave 14 m up. Want to peek?","A reef right here. Want to peek, Ari?"]) assert.equal(fieldTrailParts(line),undefined);
+});
+
+test("a changing route only decodes the difference, and only the current name can complete a private line",async t=>{
+  const prior=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const fetchBefore=globalThis.fetch;
+  const paths:string[]=[], names:string[]=[];
+  let decodes=0;
+  Object.defineProperty(globalThis,"window",{configurable:true,value:{setTimeout,OfflineAudioContext:class {
+    async decodeAudioData(){
+      decodes++;
+      return {numberOfChannels:1,sampleRate:24000,length:8000,getChannelData:()=>new Float32Array(8000).fill(.1)};
+    }
+  }}});
+  globalThis.fetch=async url=>{
+    paths.push(String(url));
+    return new Response(readFileSync("public"+String(url)));
+  };
+  t.after(()=>{
+    globalThis.fetch=fetchBefore;
+    if(prior) Object.defineProperty(globalThis,"window",prior);
+    else Reflect.deleteProperty(globalThis,"window");
+  });
+  const profile=wildzStreamingVoiceProfile("expression:0000000100000000");
+  const lookup=createFieldVoiceLookup({name:"Ari",render:async name=>{
+    names.push(name);
+    return {samples:new Float32Array(8000).fill(.1),sampleRate:24000};
+  }});
+  const take=(text:string)=>lookup.take("leader",profile,"gentle",text,false,new AbortController().signal);
+  for (const m of [14,15]){
+    const line="A path in the trees "+m+" m west. Want to peek?";
+    assert.ok((await take(line))?.cached);
+    assert.equal(fieldVoiceCache("leader",profile,"gentle",line),undefined);
+  }
+  assert.equal(paths.length,1);
+  assert.equal(decodes,5);
+  const named="This is where we met. I remember you, Ari.";
+  assert.equal(await take(named.replace("Ari","Rue")),undefined);
+  assert.equal(await take("Unlisted message, Ari."),undefined);
+  assert.equal(fieldVoiceCache("leader",profile,"gentle",named),undefined);
+  lookup.prime("leader",profile,"gentle",named,()=>assert.fail("duplicate inference"));
+  const spoken=await take(named);
+  assert.ok(spoken?.cached);
+  assert.equal(spoken.cache,undefined);
+  assert.deepEqual(names,["Ari."]);
+  assert.equal(paths.length,2);
+  assert.ok(paths.every(url=>/\/field\/[0-9a-f]{20}\.bin$/.test(url)));
+});
+
+test("a single short comma sentence renders in one pass without delaying partial streaming",async()=>{
+  const {nextNeuralPhraseEnd}=await import("../src/features/play/creature-voice-playback");
+  const line="If I sit right here, we both get warm.";
+  assert.equal(nextNeuralPhraseEnd(line,0,false),line.length);
+  assert.equal(nextNeuralPhraseEnd(line.slice(0,-1),0,false),line.indexOf(",")+2);
+});
+
+test("on first launch only the private suffix queues behind the original worker startup",async t=>{
+  const {renderLocalNeuralVoice,localNeuralVoiceReady}=await import("../src/features/play/local-neural-voice");
+  const saved=["window","Worker"].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
+  const messages:{type:string;id:number;text?:string}[]=[];
+  class PlayerWorker extends EventTarget {
+    postMessage(message:typeof messages[number]) { messages.push(message); }
+    terminate() {}
+  }
+  Object.defineProperties(globalThis,{
+    window:{configurable:true,value:Object.assign(new EventTarget(),{setTimeout,clearTimeout})},
+    Worker:{configurable:true,value:PlayerWorker}
+  });
+  t.after(()=>{
+    for(const [key,d] of saved) {
+      if (d) Object.defineProperty(globalThis,key,d);
+      else Reflect.deleteProperty(globalThis,key);
+    }
+  });
+  const profile=wildzStreamingVoiceProfile("expression:0000000100000000");
+  const life=new AbortController();
+  const work=renderLocalNeuralVoice("Ari.",profile,life.signal,"gentle",true);
+  assert.equal(localNeuralVoiceReady(),false);
+  assert.deepEqual(messages.map(m=>[m.type,m.text]),[["prepare",undefined],["render","Ari."]]);
+  life.abort();
+  await assert.rejects(work,/canceled/);
+});

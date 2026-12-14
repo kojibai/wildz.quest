@@ -7,6 +7,8 @@ import { env, Tensor, StyleTextToSpeech2Model, AutoTokenizer } from "@huggingfac
 import { KokoroTTS } from "kokoro-js";
 import { fieldLines, fieldMomentLines } from "../src/features/play/field-voice-lines.ts";
 
+import { trailClips } from "../src/features/play/field-trail-lines.ts";
+
 const model = "onnx-community/Kokoro-82M-v1.0-ONNX";
 const root = "public/models/" + model;
 const path = "/models/" + model + "/field";
@@ -26,11 +28,13 @@ const vectors = await Promise.all(voices.map(async name => new Float32Array(
   (await readFile(root + "/voices/" + name + ".bin")).slice().buffer)));
 // Keep the optional moments independent so updates can reuse installed files.
 const moments = process.argv.includes("--moments");
-const lines = moments ? fieldMomentLines : Object.values(fieldLines).flat();
+const trails = process.argv.includes("--trails");
+const onlyShare = Number(process.argv.find(arg=>arg.startsWith("--share="))?.slice(8));
+const lines = trails ? trailClips : moments ? fieldMomentLines : Object.values(fieldLines).flat();
 const packs = [];
-const groups = moments ? 17 : 4;
+const groups = trails ? 1 : moments ? 17 : 4;
 const reaction = await readFile("src/features/play/wilds-field-reaction.ts","utf8");
-if (lines.some(line=>!reaction.includes(JSON.stringify(line)))) throw Error("field line drift");
+if (!trails && lines.some(line=>!reaction.includes(JSON.stringify(line)))) throw Error("field line drift");
 await mkdir("public"+path,{recursive:true});
 const scratch = await mkdtemp(tmpdir()+"/wildz-field-");
 const raw = scratch+"/line.f32";
@@ -38,6 +42,7 @@ const checkpoints = "tmp/field-render-"+digest(Buffer.concat([await readFile(imp
 await mkdir(checkpoints,{recursive:true});
 
 for (const [base,voice] of voices.entries()) for (const share of [.05,.11,.17]) {
+  if (onlyShare && share !== onlyShare) continue;
   // Same row and linear vector interpolation as the live worker. Unit speed
   // lets the game perform the leader's actual rate and moment at playback.
   renderer.generate_from_ids = async input => {
@@ -87,11 +92,13 @@ for (const [base,voice] of voices.entries()) for (const share of [.05,.11,.17]) 
 await renderer.model.dispose();
 await rmdir(scratch);
 const manifest={payload:source.payloadId,groups,lines,packs};
-const filename = moments ? "field-moment-packs" : "field-voice-packs";
-await writeFile("src/features/play/"+filename+".json",JSON.stringify(manifest,null,2)+"\n");
-if (!moments) {
-  const sw = await readFile("public/sw.js","utf8");
-  if (!sw.includes("const FIELD_VOICE_URLS = [")) throw Error("missing voice install list");
-  await writeFile("public/sw.js",sw.replace(/const FIELD_VOICE_URLS = \[[^\]]*\];/,
-    "const FIELD_VOICE_URLS = "+JSON.stringify(packs.map(pack=>pack.url), null, 2)+";"));
+if (!onlyShare) {
+  const filename = trails ? "field-trail-packs" : moments ? "field-moment-packs" : "field-voice-packs";
+  await writeFile("src/features/play/"+filename+".json",JSON.stringify(manifest,null,2)+"\n");
+  if (!moments && !trails) {
+    const sw = await readFile("public/sw.js","utf8");
+    if (!sw.includes("const FIELD_VOICE_URLS = [")) throw Error("missing voice install list");
+    await writeFile("public/sw.js",sw.replace(/const FIELD_VOICE_URLS = \[[^\]]*\];/,
+      "const FIELD_VOICE_URLS = "+JSON.stringify(packs.map(pack=>pack.url), null, 2)+";"));
+  }
 }

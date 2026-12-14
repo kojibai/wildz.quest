@@ -1,7 +1,9 @@
 import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import type { RenderedVoice } from "./local-neural-voice";
 import { fieldLines, fieldMomentLines } from "./field-voice-lines";
-import { packedFieldAudio } from "./field-voice-pack";
+import { fieldTrailParts } from "./field-trail-lines";
+import { joinSpeech } from "./speech-cadence";
+import { packedFieldAudio, packedTrailAudio } from "./field-voice-pack";
 export { fieldLines } from "./field-voice-lines";
 
 const fixed = new Set<string>(Object.values(fieldLines).flat());
@@ -83,11 +85,33 @@ export type FieldVoiceAudio = {
   inference?: AbortController;
 };
 
-export function createFieldVoiceLookup() {
-  function lookup(assetId:string, profile:Profile, temperament:string|undefined, text:string, complete:boolean) {
+type Address = {
+  name:string;
+  render:(name:string, profile:Profile, temperament:string|undefined, signal:AbortSignal)=>Promise<RenderedVoice>;
+};
+
+export function createFieldVoiceLookup(address?:Address) {
+  function lookup(assetId:string, profile:Profile, temperament:string|undefined, text:string, complete:boolean, signal?:AbortSignal) {
     // Keep the optional banks public. Never persist a per-asset replay key
     // for a memory, a place, or a milestone.
-    if (!fixed.has(text) && !moments.has(text)) return;
+    if (!fixed.has(text) && !moments.has(text)) {
+      const parts=fieldTrailParts(text);
+      if (parts) return packedTrailAudio(profile,temperament,parts).then(cached=>({text,cached,cache:undefined}));
+      // The exact form of address comes only from this leader's current
+      // session. A mismatch or missing part always uses the full live line.
+      const end=text.slice(-1);
+      if (!address?.name || !signal || !/[.!?]/.test(end)) return;
+      const suffix=", "+address.name+end;
+      if (!text.endsWith(suffix)) return;
+      const base=text.slice(0,-suffix.length)+end;
+      if (!fixed.has(base) && !moments.has(base)) return;
+      return packedFieldAudio(profile,temperament,base).then(async body=>{
+        if (!body || signal.aborted) return;
+        const name=await address.render(address.name+end,profile,temperament,signal).catch(()=>undefined);
+        if (!name || signal.aborted) return;
+        return {text,cache:undefined,cached:joinSpeech([body,name],[65])};
+      });
+    }
     const cache = complete ? fieldVoiceCache(assetId,profile,temperament,text) : undefined;
     return Promise.resolve(cache?.read()).then(async prior=>{
       const cached = prior ?? await packedFieldAudio(profile,temperament,text);
@@ -108,22 +132,24 @@ export function createFieldVoiceLookup() {
       prepare:(signal:AbortSignal)=>void, complete = true) {
       if (pending) return;
       const inference = new AbortController();
-      const read = lookup(assetId,profile,temperament,text,complete);
-      const result = Promise.resolve(read).then(audio=>({text,...audio,inference}));
+      const read = lookup(assetId,profile,temperament,text,complete,inference.signal);
+      const result:Promise<FieldVoiceAudio> = Promise.resolve(read).then(audio=>({text,...audio,inference}));
       const candidate = pending = {assetId,signature:profile.signature,temperament,text,inference,result};
       void result.then(({cached})=>{
         if (pending === candidate && !cached) prepare(inference.signal);
       });
     },
-    take(assetId:string, profile:Profile, temperament:string|undefined, text:string, complete = true) {
+    take(assetId:string, profile:Profile, temperament:string|undefined, text:string, complete = true, signal?:AbortSignal) {
       const ready = pending;
       if (ready && ready.assetId === assetId && ready.signature === profile.signature &&
           ready.temperament === temperament && ready.text === text) {
         pending = undefined;
+        if (signal?.aborted) ready.inference.abort();
+        else signal?.addEventListener("abort",()=>ready.inference.abort(),{once:true});
         return ready.result;
       }
       clear();
-      return lookup(assetId,profile,temperament,text,complete);
+      return lookup(assetId,profile,temperament,text,complete,signal);
     },
     clear
   };

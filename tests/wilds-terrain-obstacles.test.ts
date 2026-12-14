@@ -118,3 +118,18 @@ test("spatial queries return only intersecting records in stable id order", () =
 
   assert.deepEqual(result.map((candidate) => candidate.id), ["tree:a", "tree:b"]);
 });
+
+test("single-cell movement checks preserve boundary contact, order and last matching duplicate",()=>{
+  const rock=(id:string,x:number): WildsTerrainObstacle=>({
+    id,kind:"rock",material:"solid",position:{x,y:0,z:4},radius:1,visualScale:1,
+    shape:{kind:"cylinder",radius:1,height:2}
+  });
+  const a=rock("a",2), b=rock("b",6), c=rock("c",7.01);
+  const bounds={minX:6,minZ:5,maxX:3,maxZ:3};
+  assert.deepEqual(queryWildsObstacles(buildWildsObstacleIndex([c,b,a],8),bounds),[a,b]);
+  const last=rock("a",5);
+  for(const size of [4,8]){
+    assert.deepEqual(queryWildsObstacles(buildWildsObstacleIndex([c,b,a,last],size),bounds),[last,b]);
+  }
+  assert.deepEqual(queryWildsObstacles({cellSize:8,cells:new Map([["0:0",[b,a]]])},bounds),[a,b]);
+});

@@ -330,6 +330,12 @@ export function WildsCreatureActor({
     const emphasis = speaking ? Math.sin(Math.PI * Math.min(1,(now-speaking.start)/730)) * readability.motionScale : 0;
     faceSurface.speech.value = speaking ? speaking.mouth * readability.motionScale : 0;
     faceSurface.blink.value = sampleWildsBlink(blinkProfile, now, false, readability.motionScale);
+    // As the leader turns back from the familiar spot, soften the eyes
+    // and dip the head once. Ignore audio-buffer extensions to the caption.
+    const elapsed = speaking?.recognition ? now-speaking.start : 0;
+    const nod = speaking?.recognition && elapsed>1490 && elapsed<2250
+      ? Math.sin(Math.PI*(elapsed-1490)/760)**2 * speaking.recognition * readability.motionScale : 0;
+    if (nod) faceSurface.blink.value = Math.max(faceSurface.blink.value, nod*.74);
     // Pose refs are authoritative during active work/battle, without React updates.
     if (faceMesh.current) faceMesh.current.scale.y = framePose === "weakened" ? .86 : framePose === "attack" ? .94 : 1;
     const cadence = cadenceMs ? Math.max(0.7, Math.min(3.4, 3_000 / cadenceMs)) : 2.1;
@@ -403,7 +409,7 @@ export function WildsCreatureActor({
       head.current.rotation.x = attack ? strike ? strike.head * motion : -.22 : work ? -.14 + Math.sin(time * 4.2) * .08 * motion : framePose === "weakened" ? 0.16
         : framePose === "coil" ? .23 * motion : framePose === "brace" ? -.16 * motion : Math.sin(time * 0.9) * 0.045 * motion - support * .035;
       head.current.rotation.x -= frame.rootPitch * trim * .64;
-      head.current.rotation.x += warmth*(.11+.027*inhale);
+      head.current.rotation.x += .16*nod + warmth*(.11+.027*inhale);
       const attention = Math.max(-.85, Math.min(.85, attentionYaw?.current ?? 0));
       head.current.rotation.y = attention || (framePose === "curious" ? Math.sin(time * 1.4) * 0.18 * motion : 0);
       head.current.rotation.z = resting * (expression?.tilt ?? 0) + emphasis * (speaking?.tone === "wonder" ? .16 : .045);

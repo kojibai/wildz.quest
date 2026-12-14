@@ -107,11 +107,15 @@ export function renderLocalNeuralVoice(
   text: string,
   profile: ProofVoiceProfile,
   signal?: AbortSignal,
-  temperament?: string
+  temperament?: string,
+  startWhilePreparing = false
 ): Promise<RenderedVoice> {
   if(signal?.aborted)return Promise.reject(new Error("wildz_local_neural_voice_canceled"));
   const localWorker = ensureWorker();
-  if (!localWorker || !ready) return Promise.reject(new Error("wildz_local_neural_voice_not_ready"));
+  // The worker serializes render requests and awaits the same renderer()
+  // promise as prepare. A short private address can queue behind startup
+  // without falling back to synthesizing the whole greeting.
+  if (!localWorker || (!ready && !(startWhilePreparing && prepareLocalNeuralVoice()))) return Promise.reject(new Error("wildz_local_neural_voice_not_ready"));
   const id = ++requestId;
   const delivery = wildzNeuralVoiceDelivery(profile, temperament);
   return new Promise<RenderedVoice>((resolve, reject) => {

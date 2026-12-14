@@ -1,5 +1,6 @@
 "use client";
 
+import { shortenSpeechPauses } from "./speech-cadence";
 import type {creatureVoiceExpression} from "./creature-voice-expression";
 import type { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import {
@@ -83,7 +84,7 @@ export function createVoicePhraseCache() {
   };
 }
 
-export function trimNeuralPadding(samples: Float32Array<ArrayBuffer>, hz: number, phrase?: string) {
+export function trimNeuralPadding(samples: Float32Array<ArrayBuffer>, hz: number, phrase?: string, paddingScale = 1) {
   let start = 0, end = samples.length;
   while (start < end && Math.abs(samples[start]!) < .001) start++;
   if (start === end) throw new Error("wildz_silent_voice_phrase");
@@ -93,7 +94,7 @@ export function trimNeuralPadding(samples: Float32Array<ArrayBuffer>, hz: number
   // space after a sentence than between clauses, without retiming speech.
   const attack = phrase === undefined ? .045 : .025;
   const release = phrase === undefined ? .105 : /[.!?…]["’”)]*$/.test(phrase) ? .065 : .035;
-  return samples.subarray(Math.max(0, start - Math.round(hz * attack)), end + Math.round(hz * release));
+  return samples.subarray(Math.max(0, start - Math.round(hz * attack * paddingScale)), end + Math.round(hz * release * paddingScale));
 }
 type PerformanceEnrichment = Readonly<{ durationScale: number; energy: readonly number[] }>;
 
@@ -118,7 +119,7 @@ function proofSpeechUnits(text: string, rate: number) {
     }
     if (/[.,!?;:]/.test(token)) {
       // Punctuation clusters ("...", "?!") are one breath.
-      const duration = (/[.!?]/.test(token) ? .12 : .074) / rate;
+      const duration = (/[.!?]/.test(token) ? .06 : .037) / rate;
       const prior = units.at(-1);
       if (prior?.kind === "pause") units.pop();
       units.push({ kind: "pause", key: token, duration: Math.max(duration, prior?.kind === "pause" ? prior.duration : 0) });
@@ -287,7 +288,9 @@ export function nextNeuralPhraseEnd(text: string, cursor: number, final: boolean
     last = end;
     complete++;
   }
-  if (complete >= 2) return cursor + last;
+  // A complete short comma sentence can use one render. Splitting here
+  // turns a breath into a second inference stall, especially on mobile.
+  if (complete >= 2 || (complete === 1 && last === remaining.length && remaining.includes(","))) return cursor + last;
   const first = cursor === 0;
   const ceiling = first ? 22 : 64;
   const minimumClause = first ? 9 : 18;
@@ -413,13 +416,12 @@ export function speakFieldLine(
     stream.finish();
   };
   const task = window.setTimeout(() => whenRunning(async () => {
-    // Only complete, fixed utterances can bypass the worker. Never mix
+    // Only complete, exact utterances can bypass the worker. Never mix
     // a cached fragment into a different reply or hold the field caption.
     const fieldAudio: FieldVoiceAudio | undefined = await lookup.take(assetId, profile, moment.temperament,
-      text, nextNeuralPhraseEnd(text, 0, true) === text.length);
+      text, nextNeuralPhraseEnd(text, 0, true) === text.length, signal);
     const pending = fieldAudio?.inference;
     if (!current()) { pending?.abort(); return; }
-    if (pending) signal.addEventListener("abort", () => pending.abort(), {once:true});
     const play = () => whenRunning(() => start(fieldAudio));
     if (fieldAudio?.cached || localNeuralVoiceReady()) return play();
     // A cached model still has to initialize on cold launch. Allow a short
@@ -685,7 +687,8 @@ export function beginCreatureVoiceStream(
         const rendered = await audio;
         if (settled || signal.aborted) return;
         if (!rendered) throw new Error("creature_voice_unavailable");
-        const raw = trimNeuralPadding(rendered.samples, rendered.sampleRate, phrase);
+        const trimmed = trimNeuralPadding(rendered.samples, rendered.sampleRate, phrase, .5);
+        const raw = shortenSpeechPauses(trimmed, rendered.sampleRate, phrase);
         const buffer = graph.context.createBuffer(1, raw.length, rendered.sampleRate);
         // Condition the playback copy only. Replayed words get fresh Kai
         // breath and current emotional delivery without mutating the cache.

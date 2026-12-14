@@ -349,6 +349,25 @@ export function queryWildsObstacles(
   const lastCellX = Math.floor(maxX / index.cellSize);
   const firstCellZ = Math.floor(minZ / index.cellSize);
   const lastCellZ = Math.floor(maxZ / index.cellSize);
+  // Most steps, sight lines and roof checks fit inside a single already
+  // sorted cell. Skip the Map and second sort there. A custom index with
+  // duplicates or a different order still takes the general path below.
+  if (firstCellX===lastCellX && firstCellZ===lastCellZ) {
+    const entries=index.cells.get(cellKey(firstCellX,firstCellZ));
+    const hits:WildsTerrainObstacle[]=[];
+    if (!entries) return hits;
+    let ordered=true;
+    for (const item of entries) {
+      if (item.position.x+item.radius<minX || item.position.x-item.radius>maxX ||
+          item.position.z+item.radius<minZ || item.position.z-item.radius>maxZ) continue;
+      if (hits.length && hits[hits.length-1]!.id.localeCompare(item.id)>=0) {
+        ordered=false;
+        break;
+      }
+      hits.push(item);
+    }
+    if (ordered) return hits;
+  }
   const found = new Map<string, WildsTerrainObstacle>();
   for (let cellZ = firstCellZ; cellZ <= lastCellZ; cellZ += 1) {
     for (let cellX = firstCellX; cellX <= lastCellX; cellX += 1) {

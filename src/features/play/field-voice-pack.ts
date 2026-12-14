@@ -1,6 +1,7 @@
 import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import type { RenderedVoice } from "./local-neural-voice";
 import core from "./field-voice-packs.json" with { type: "json" };
+import { joinSpeech } from "./speech-cadence";
 import { fieldMomentLines } from "./field-voice-lines";
 
 type Pack = typeof core.packs[number];
@@ -81,22 +82,61 @@ export function fitFieldTempo(input:Float32Array<ArrayBuffer>, rate:number) {
   return output;
 }
 
-async function readClip(manifest:typeof core, index:number, profile:Profile, temperament:string|undefined) {
+function selectPack(manifest:typeof core, index:number, profile:Profile, temperament:string|undefined) {
   const {voice,alternateShare,rate}=wildzNeuralVoiceDelivery(profile,temperament);
   let pack: Pack | undefined;
   for (const p of manifest.packs) {
     if (p.group===index%manifest.groups && p.voice===voice && (!pack || Math.abs(p.share-alternateShare)<Math.abs(pack.share-alternateShare))) pack=p;
   }
-  if (!pack) return;
-  const data=await load(pack);
-  const slot=Math.floor(index/manifest.groups);
+  return pack && {pack,rate};
+}
+
+async function decode(pack:Pack, data:ArrayBuffer, slot:number) {
   const clip=data.slice(pack.ends[slot-1]??0,pack.ends[slot]);
   decoder ??= new window.OfflineAudioContext(1,1,hz);
   const audio=await decoder.decodeAudioData(clip);
   if(audio.numberOfChannels!==1 || audio.sampleRate!==hz || audio.length<2400 || audio.length>120000) return;
   const samples=audio.getChannelData(0);
   if (!samples.some(value=>Math.abs(value)>.001)) return;
-  return {samples:fitFieldTempo(samples,rate),sampleRate:hz};
+  return {samples,sampleRate:hz};
+}
+
+async function readClip(manifest:typeof core, index:number, profile:Profile, temperament:string|undefined) {
+  const selected=selectPack(manifest,index,profile,temperament);
+  if (!selected) return;
+  const {pack,rate}=selected;
+  const clip=await decode(pack,await load(pack),Math.floor(index/manifest.groups));
+  if (clip) return {samples:fitFieldTempo(clip.samples,rate),sampleRate:hz};
+}
+
+// Keep just the last few public word groups for a moving explorer. A changed
+// distance during preview needs only one new decode. No routes are stored.
+let trail: {pack:Pack; clips:Map<number,Promise<RenderedVoice|undefined>>} | undefined;
+export async function packedTrailAudio(profile:Profile, temperament:string|undefined, parts:string[]) {
+  if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
+  return withDeadline(async ()=>{
+    const {default:bank}=await import("./field-trail-packs.json",{with:{type:"json"}});
+    if (bank.payload!==core.payload || bank.groups!==1) return;
+    const selected=selectPack(bank,0,profile,temperament);
+    const slots=parts.map(part=>bank.lines.indexOf(part));
+    if (!selected || slots.includes(-1)) return;
+    const {pack,rate}=selected;
+    if (trail?.pack!==pack) trail={pack,clips:new Map()};
+    const {clips}=trail;
+    const data=await load(pack);
+    const words=await Promise.all(slots.map(slot=>{
+      const prior=clips.get(slot);
+      if (prior) return prior;
+      const work=decode(pack,data,slot).catch(()=>undefined);
+      if (clips.size>=8) clips.delete(clips.keys().next().value!);
+      clips.set(slot,work);
+      void work.then(value=>{ if (!value && clips.get(slot)===work) clips.delete(slot); });
+      return work;
+    }));
+    if (!words.every((clip):clip is RenderedVoice=>!!clip)) return;
+    const joined=joinSpeech(words,words.length===4?[25,10,78]:[25,78]);
+    if (joined) return {samples:fitFieldTempo(joined.samples,rate),sampleRate:hz};
+  });
 }
 
 export async function packedFieldAudio(profile:Profile, temperament:string|undefined, text:string): Promise<RenderedVoice|undefined> {
@@ -104,17 +144,22 @@ export async function packedFieldAudio(profile:Profile, temperament:string|undef
   const index = core.lines.indexOf(text);
   const extra = index < 0 ? (fieldMomentLines as readonly string[]).indexOf(text) : -1;
   if (index < 0 && extra < 0) return;
-  let timer:number|undefined;
-  try {
+  return withDeadline(()=>{
     // Load the optional index only for an exact match. Its download shares
     // the existing deadline with the audio, including on a cold connection.
-    const read = index >= 0 ? readClip(core,index,profile,temperament) :
+    return index >= 0 ? readClip(core,index,profile,temperament) :
       import("./field-moment-packs.json", {with:{type:"json"}}).then(({default:bank}) => {
         if (bank.payload !== core.payload || bank.lines[extra] !== text) return;
         return readClip(bank,extra,profile,temperament);
       });
+  });
+}
+
+async function withDeadline(read:()=>Promise<RenderedVoice|undefined>) {
+  let timer:number|undefined;
+  try {
     // A slow first download must not hold up the existing local renderer.
-    return await Promise.race([read,new Promise<undefined>(resolve=>{
+    return await Promise.race([read(),new Promise<undefined>(resolve=>{
       timer=window.setTimeout(resolve,250);
     })]);
   } catch { return; }

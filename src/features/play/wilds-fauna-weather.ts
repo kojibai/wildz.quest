@@ -10,7 +10,7 @@ export function createFaunaExposure() {
   return {
     point: {x:0,y:0,z:0}, cover: undefined as WildsObstacleIndex | undefined,
     solids: [] as readonly WildsTerrainObstacle[], anchorX: NaN, anchorZ: NaN,
-    wet: 0, next: -Infinity, last: -Infinity, shedAt: -Infinity, load: 0,
+    rainedOn:false, wet: 0, next: -Infinity, last: -Infinity, shedAt: -Infinity, load: 0,
     exposure: { rain:0, wind:1, sheltered:false }
   };
 }
@@ -25,6 +25,10 @@ function sampleExposure(
   weather: WildsKaiWeatherSample, cover: WildsObstacleIndex | undefined, now: number, variant: number
 ) {
   const gap = now - state.last;
+  if (gap > 500 || gap < 0) {
+    if (gap < 0 || now-state.shedAt < 675) state.shedAt = -Infinity;
+    state.next = -Infinity;
+  }
   const exposure = state.exposure;
   const relevant = weather.precipitation > .04 || weather.windSpeed > 2.4;
   if (state.next <= now || state.cover !== cover || Math.abs(state.point.y - groundY) > .45 ||
@@ -44,7 +48,13 @@ function sampleExposure(
       state.solids = queryWildsObstacles(cover, {minX:point.x-8,maxX:point.x+8,minZ:point.z-8,maxZ:point.z+8});
     }
     writeWildsWeatherExposure(exposure, weather, state.point, state.solids);
-    if (previouslyWet && exposure.sheltered && gap < 200) state.shedAt = now;
+    // When a shower passes, wet residents shake off in a staggered
+    // wave. Dry neighbours, snow and a resumed tab cannot start one.
+    const cleared = state.rainedOn && weather.precipitation <= .04;
+    if (previouslyWet && gap < 200 && (exposure.sheltered || cleared)) {
+      state.shedAt = now + (exposure.sheltered ? 0 : 480*variant);
+    }
+    state.rainedOn = !weather.snow && !exposure.sheltered && weather.precipitation > .04;
   }
   state.last = now;
   const rain = exposure.sheltered ? 0 : weather.precipitation;
@@ -77,6 +87,8 @@ export function writeFaunaWeather(
   pose.blink = Math.max(pose.blink, strength * .38);
   if (!attentive) {
     const shake = shedWater(state.shedAt, now);
+    if (shake && species === "ground-bird") pose.tail += .17 * shake;
+    if (shake && species === "meadow-goat") pose.headPitch += .10 * shake;
     pose.headYaw += .26 * shake;
     pose.ear += .19 * shake;
     pose.tail += .08 * shake;

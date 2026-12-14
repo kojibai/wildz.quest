@@ -90,3 +90,26 @@ test("the last load-bearing boot stays ahead at rest and the rear boot lifts onc
     assert.equal(pose.stagger,0);
   }
 });
+
+test("wet residents shake once after a shower, respecting snow, attention and a resumed tab",()=>{
+  const point={x:3,y:0,z:1};
+  const pose=projectWildsFaunaMotion("resident","ground-bird",2_000_000,.35).pose;
+  const weather=createWildsKaiWeatherSample();
+  for (const mode of ["rain","snow","resume","dry"]) {
+    const state=createFaunaExposure();
+    const sample=(now:number,rain:number,busy=false)=>{
+      const visual={...pose};
+      writeFaunaWeather(state,visual,"ground-bird",0,point,0,
+        {...weather,precipitation:rain,snow:mode==="snow"},undefined,now,busy);
+      return visual;
+    };
+    for(let i=0;i<=400;i+=50) sample(i,mode==="dry"?0:1);
+    for(let i=450;i<=900;i+=50) sample(i+(mode==="resume"?900:0),0);
+    if(mode!=="rain") {assert.equal(state.shedAt,-Infinity);continue;}
+    assert.ok(state.shedAt>=450 && state.shedAt<1400);
+    const at=state.shedAt;
+    assert.notEqual(sample(at+337.5,0).tail,sample(at+337.5,0,true).tail);
+    sample(at+1250,0);
+    assert.equal(state.shedAt,at);
+  }
+});

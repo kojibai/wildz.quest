@@ -5,6 +5,7 @@ import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
+import { renderLocalNeuralVoice } from "./local-neural-voice";
 import { createFieldVoiceLookup } from "./field-voice-cache";
 import { prepareFieldOpening, speakFieldLine, creatureVoiceBusy, createVoicePhraseCache } from "./creature-voice-playback";
 import { creatureVoiceSignature } from "./creature-voice-signature";
@@ -42,6 +43,7 @@ export type FieldInput = {
 export const FieldContext = createContext<FieldInput | undefined>(undefined);
 export type FieldExpression = {
   weather?: TrailWeatherPose;
+  recognition?:number;
   settle?:number; mouth: number; start: number; end: number; tone?: FieldReaction["tone"]; target?: FieldReaction["target"];
 };
 
@@ -91,8 +93,12 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     isDiscoveryPhase(state.encounter.phase));
   const volume = field?.volume ?? 0;
   const nextPreview = useRef(0);
-  const opening = useMemo(createFieldVoiceLookup, [memory, temperament, field?.firstName]);
-  useEffect(()=>()=>opening.clear(),[opening,volume]);
+  const opening = useMemo(()=>createFieldVoiceLookup({
+    name:field?.firstName ?? "",
+    render:(name,profile,mood,signal)=>phrases(name,profile,mood,signal,
+      ()=>renderLocalNeuralVoice(name,profile,signal,mood,true))
+  }), [phrases, field?.firstName]);
+  useEffect(()=>()=>opening.clear(),[opening,volume,temperament]);
 
   useEffect(() => {
     const clear = () => {
@@ -201,6 +207,10 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     voice.current = null;
     motion.start = now;
     motion.end = now + Math.max(3500, 1500 + reaction.text.length * 67);
+    // A remembered place gets a glance back and a small nod. A new
+    // discovery keeps its original celebratory pose and pointing time.
+    motion.recognition = reaction.tone==="soft" && reaction.key.startsWith("place:")
+      ? .45 + .55*(character?.confidence ?? 0) : 0;
     motion.tone = reaction.tone;
     motion.target = reaction.target;
     setLine(reaction);
