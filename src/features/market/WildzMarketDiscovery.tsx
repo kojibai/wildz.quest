@@ -1,6 +1,7 @@
 "use client";
 
 import {watchValuePulses} from "./visible-value-pulses";
+import {takeGalleryFront} from "./gallery-front-url";
 import {WildzCardDetail} from "./WildzCardDetail";
 import Image from 'next/image';
 import {WildzMarketGalleryPage} from './WildzMarketGalleryPage';
@@ -38,13 +39,13 @@ export function MarketCardArtwork({card,priority=false,onUnavailable}:{card:Wild
  const blob=marketGalleryBlob(card);
  const mountFront=useCallback((node:HTMLImageElement|null)=>{
   if(!node||!blob)return;
-  const url=URL.createObjectURL(blob);
-  node.src=url;
-  return ()=>URL.revokeObjectURL(url);
+  const front=takeGalleryFront(blob);
+  node.src=front.url;
+  return front.release;
  },[blob]);
  if(failed)return null;
  if(blob){
-  // eslint-disable-next-line @next/next/no-img-element -- local, already sized and verified, with a URL owned only by this mounted image
+  // eslint-disable-next-line @next/next/no-img-element -- already sized and verified local gallery front
   return <img ref={mountFront} loading="eager" decoding="sync" alt={`${card.title} · complete creature card`} width={750} height={1050} className={styles.cardArtwork} onError={()=>{setFailed(true);onUnavailable?.();}}/>;
  }
  return <Image unoptimized loading="eager" src={wildzMarketCardImageUrl(card)} alt={`${card.title} · complete creature card`} width={750} height={1050} sizes="(min-width: 760px) 360px, 100vw" priority={priority} className={styles.cardArtwork} onError={()=>{setFailed(true);onUnavailable?.();}}/>;

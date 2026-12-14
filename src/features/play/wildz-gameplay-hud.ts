@@ -23,10 +23,16 @@ export function projectWildzHud(
   const asset = selectedAsset(state);
   const progression = asset ? exactCompanionProgress(state, asset) : { level: 1, xp: 0, bond: 0 };
   const explorer=projectWildsExplorerProgress(state);
+  const username = identity.username.trim();
+  const displayName = identity.displayName.trim();
+  // Profile saves use "Wildz Explorer" for a blank name.
+  const handle = username.replace(/^@/, "");
+  const hasName = displayName && displayName !== "Wildz Explorer" && displayName.replace(/^@/, "") !== handle;
+  const automatic = !handle || /^wildz_[0-9a-f]{16}$/i.test(handle);
   return {
     player: {
-      username: identity.username.trim(),
-      displayName: identity.displayName.trim(),
+      username,
+      displayName: hasName ? displayName : automatic ? "Wildz Explorer" : `@${handle}`,
       level: explorer.level,
       rank: state.worldRank
     },

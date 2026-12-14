@@ -1,16 +1,18 @@
 "use client";
 
 import { Canvas, useThree } from "@react-three/fiber";
-import { Component, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Component, memo, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Rotate3D } from "lucide-react";
 import { WildsExplorer } from "../play/WildsExplorer";
 import { WildsExplorerPortrait } from "../play/WildsExplorerPortrait";
 import { projectWildsExplorerAppearance } from "../play/wilds-explorer-appearance";
 import { dress, type Category, type Look } from "./styles";
-import type { WildzCharacterGenesis } from "../identity/wildz-genesis";
+import type { ExplorerVisual } from "../play/wilds-explorer-appearance";
 import css from "./studio.module.css";
 
 const origin = {x: 0, z: 0};
+// Only the parent group turns during a drag. Keep the equipped meshes mounted.
+const PreviewExplorer = memo(WildsExplorer);
 function Lens({ focus }: {focus: Category}) {
   const {camera, invalidate, size} = useThree();
   useLayoutEffect(() => {
@@ -29,14 +31,14 @@ class WebGLBoundary extends Component<{children: ReactNode; fallback: ReactNode}
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-export function StudioPreview({ character, identityKey, look, focus }: {
-  character: WildzCharacterGenesis; identityKey: string; look: Look; focus: Category;
+export function StudioPreview({ character, identityKey, look, focus, profile = false }: {
+  character: ExplorerVisual; identityKey: string; look: Look; focus: Category; profile?: boolean;
 }) {
   const [angle, setAngle] = useState(-.22);
   const drag = useRef<{x:number;angle:number;id:number} | null>(null);
   const portrait = <div className={css.portrait}>
     <WildsExplorerPortrait identityKey={identityKey} digest={character.digest} appearance={dress(projectWildsExplorerAppearance(character),look)}/>
-    <small>Portrait preview</small>
+    {!profile && <small>Portrait preview</small>}
   </div>;
   return <div className={css.stage} tabIndex={0} role="group" aria-label="Explorer preview. Drag or use arrow keys to rotate."
     onKeyDown={event => {
@@ -55,7 +57,7 @@ export function StudioPreview({ character, identityKey, look, focus }: {
       if (start?.id === event.pointerId) setAngle(start.angle + (event.clientX-start.x)*.016);
     }}
     onLostPointerCapture={() => {drag.current = null;}}>
-    <div className={css.arc}/>
+    {!profile && <div className={css.arc}/>}
     {focus === "outfit" && <div className={css.plinth}/>}
     <WebGLBoundary fallback={portrait}>
       <Canvas fallback={portrait} camera={{position:[0,1,-3.65],fov:36}} dpr={[1,1.6]} frameloop="demand" gl={{alpha:true,antialias:true}}>
@@ -65,11 +67,11 @@ export function StudioPreview({ character, identityKey, look, focus }: {
         <directionalLight position={[2,2,2]} intensity={3.3} color="#8fffea"/>
         <Suspense fallback={null}>
           <group rotation={[0,angle,0]}>
-            <WildsExplorer character={character} look={look} identityKey={identityKey} style={character.gender} worldPosition={origin}/>
+            <PreviewExplorer character={character} look={look} identityKey={identityKey} style={character.gender} worldPosition={origin}/>
           </group>
         </Suspense>
       </Canvas>
     </WebGLBoundary>
-    <span className={css.rotate}><Rotate3D size={16}/> Rotate</span>
+    {!profile && <span className={css.rotate}><Rotate3D size={16}/> Rotate</span>}
   </div>;
 }

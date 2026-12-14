@@ -1,6 +1,7 @@
 "use client";
 
 import { dress, type Look } from "../wardrobe/styles";
+import Image from "next/image";
 
 import type { WildsCrewMapMarker, WildsCrewMapSource } from "./wilds-crew-map";
 import { WildsExplorerPortrait } from "./WildsExplorerPortrait";
@@ -11,9 +12,10 @@ import type { WildzHudModel } from "./wildz-gameplay-hud";
 import { WildzDirectionCompass } from "./WildzDirectionCompass";
 import { WildzMinimap } from "./WildzMinimap";
 
-export function WildzReferenceHud({ model, identityKey, crewMapSource, remoteCrewMarkers, heading, character, look, interactionEnabled, modalOwned, onOpenMap, onOpenMission, onOpenProfile }: {
+export function WildzReferenceHud({ model, identityKey, avatarImageUrl, crewMapSource, remoteCrewMarkers, heading, character, look, interactionEnabled, modalOwned, onOpenMap, onOpenMission, onOpenProfile }: {
   model: WildzHudModel;
   identityKey?: string;
+  avatarImageUrl?: string | null;
   crewMapSource?: WildsCrewMapSource;
   remoteCrewMarkers?: readonly WildsCrewMapMarker[];
   heading: number;
@@ -43,6 +45,8 @@ export function WildzReferenceHud({ model, identityKey, crewMapSource, remoteCre
           } as CSSProperties}
         >
           <WildsExplorerPortrait identityKey={identityKey ?? character.identityRef} digest={character.digest} appearance={appearance} />
+          {avatarImageUrl && <Image key={avatarImageUrl} src={avatarImageUrl} alt="" fill unoptimized loading="eager"
+            style={{ objectFit: "cover" }} onError={event => { event.currentTarget.hidden = true; }} />}
         </div>
         <div>
           <small>Explorer · Lv. {model.player.level}{model.energy.breaths && model.energy.breaths.condition !== 'ready' ? ` · ${model.energy.breaths.condition}` : ''}</small>

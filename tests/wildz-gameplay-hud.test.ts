@@ -2,6 +2,25 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initialPlayState } from "../src/features/play/game-state";
 import { projectWildzHud } from "../src/features/play/wildz-gameplay-hud";
+import { createWildzAutomaticUsername } from "../src/lib/receiz/wildz-identity-repository";
+
+test("the HUD shortens automatic handles only and retains the account username", () => {
+  const username = createWildzAutomaticUsername();
+  for (const displayName of ["", username, `@${username}`]) {
+    const { player } = projectWildzHud(initialPlayState, { username, displayName });
+    assert.equal(player.displayName, "Wildz Explorer");
+    assert.equal(player.username, username);
+  }
+  assert.equal(projectWildzHud(initialPlayState, { username, displayName: "Kai" }).player.displayName, "Kai");
+  for (const displayName of ["", "Wildz Explorer"]) {
+    assert.equal(projectWildzHud(initialPlayState, {
+      username: "minttrail", displayName
+    }).player.displayName, "@minttrail");
+  }
+  assert.equal(projectWildzHud(initialPlayState, {
+    username: "wildz_ranger", displayName: "@wildz_ranger"
+  }).player.displayName, "@wildz_ranger");
+});
 
 test("HUD projection exposes existing energy XP mission and companion state", () => {
   const model = projectWildzHud(initialPlayState, { username: "minttrail", displayName: "Mint Trail" });

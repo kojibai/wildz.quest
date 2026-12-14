@@ -430,6 +430,7 @@ export function PlayCampaign({
   character,
   look,
   playerDisplayName = "Wildz Explorer",
+  playerAvatarImageUrl,
   onListAsset,
   onMarketServiceChange,
   shellOverlayOwner = "none",
@@ -471,6 +472,7 @@ export function PlayCampaign({
   character: WildzCharacterGenesis;
   look?: Look;
   playerDisplayName?: string;
+  playerAvatarImageUrl?: string | null;
   onListAsset?: (asset: PortableCardAsset, priceCents: number) => Promise<PortableCardAsset | null>;
   onMarketServiceChange?: (service: WildzMarketServiceV128 | null) => void;
   shellOverlayOwner?: "none" | "profile" | "market";
@@ -5087,6 +5089,7 @@ export function PlayCampaign({
             <div aria-hidden={referenceHomeBlocked} className="wildz-reference-home" inert={referenceHomeBlocked ? true : undefined}>
               <WildzReferenceHud
                 identityKey={ownerReceizId}
+                avatarImageUrl={playerAvatarImageUrl}
                 remoteCrewMarkers={remoteCrewMarkers}
                 crewMapSource={crewMapSource}
                 character={character} look={look}

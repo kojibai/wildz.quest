@@ -5,6 +5,7 @@ import {verifyAnyWildsCard,type PortableCardAsset} from '../play/portable-card';
 import {marketCardView} from '../play/standalone-card-handoff';
 import {renderWildsCardSvg} from '../play/card-svg';
 import {createWildzMarketGalleryImage} from './wildz-market-gallery-image';
+import {takeGalleryFront} from './gallery-front-url';
 
 const CACHE_LIMIT=48;
 // Generated artwork lives only as long as a prepared view. Original inventory
@@ -167,9 +168,9 @@ export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,deco
        ? await createWildzMarketGalleryImage(imageUrl,workSignal,true)
        : await createGalleryImage(imageUrl,workSignal);
      assertActive(workSignal);
-     const url=typeof galleryImageUrl==="string"?galleryImageUrl:URL.createObjectURL(galleryImageUrl);
-     try{await decodeImage(decodeImage===decodeWildzMarketCardImage?url:imageUrl,workSignal);assertActive(workSignal);}
-     finally{if(typeof galleryImageUrl!=="string")URL.revokeObjectURL(url);}
+     const front=typeof galleryImageUrl==="string"?null:takeGalleryFront(galleryImageUrl);
+     try{await decodeImage(decodeImage===decodeWildzMarketCardImage ? (typeof galleryImageUrl==="string"?galleryImageUrl:front!.url) : imageUrl,workSignal);assertActive(workSignal);}
+     finally{front?.release();}
      const view={...card,asset};objectArtwork.set(view,{digest:card.proofDigest,url:imageUrl});
      return {key:wildzMarketCardKey(card),card:view,imageUrl,galleryImageUrl};
     },signal);assertActive(signal);

@@ -55,3 +55,27 @@ test("public profile accepts only complete bounded explorer traits", () => {
   });
   assert.equal(malformed.explorer, null);
 });
+
+test("public explorer keeps the worn model and fitted proportions through re-publication, without source files or identity", async () => {
+  const { generateWildzCharacter } = await import("../src/features/identity/wildz-genesis");
+  const { piece, dress } = await import("../src/features/wardrobe/styles");
+  const { projectWildsExplorerAppearance } = await import("../src/features/play/wilds-explorer-appearance");
+  const character = generateWildzCharacter({identityRef:"private-reference", kaiPulse:"101", gender:"female", version:1});
+  const portrait = {
+    version:"wildz.face-fit.v1" as const, skin:"#805644", jaw:.85, cheek:.98, faceHeight:1, temple:1,
+    eyeSpacing:.08, eyeSize:.03, eyeHeight:.5, eyeTilt:0, noseWidth:.03, noseLength:.04,
+    mouthWidth:.05, lipFullness:.01, chin:.02, browTilt:0
+  };
+  const look = {outfit:piece(character.digest,"outfit",2), cut:piece(character.digest,"cut",0), portrait};
+  const publish = (worn: typeof look) => publicProfile.createOwnerPublicWildzProfile({
+    username:"fern", assets:[], explorer:character, look:worn
+  });
+  const restored = sanitizePublicWildzProfile(JSON.parse(JSON.stringify(publish(look)))).explorer!;
+  assert.deepEqual(restored.look,look);
+  assert.deepEqual(dress(projectWildsExplorerAppearance(restored), restored.look), dress(projectWildsExplorerAppearance(character),look));
+  assert.equal("identityRef" in restored, false);
+  const updated = publish({...look, outfit:piece(character.digest,"outfit",1)}).explorer!;
+  assert.notEqual(updated.look?.outfit?.id,restored.look?.outfit?.id);
+  const unsafe = { ...look, portrait:{...portrait, source:"private-photo"}, cut:{...look.cut, pattern:999} };
+  assert.deepEqual(publish(unsafe).explorer?.look, {outfit:look.outfit});
+});

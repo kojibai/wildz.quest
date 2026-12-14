@@ -1,4 +1,6 @@
 import type { WildzCharacterGenesis } from "@/features/identity/wildz-genesis";
+import { isFaceFit } from "../wardrobe/face-fit";
+import { categories, piece, type Look } from "../wardrobe/styles";
 
 export type PublicWildzCard = {
   id: string;
@@ -14,7 +16,7 @@ export type PublicWildzProfile = {
   username: string;
   displayName: string;
   avatarImageUrl: string | null;
-  explorer: Pick<WildzCharacterGenesis, "gender" | "traits" | "digest"> | null;
+  explorer: (Pick<WildzCharacterGenesis, "gender" | "traits" | "digest"> & { look?: Look }) | null;
   activeCompanion: PublicWildzCard | null;
   vault: PublicWildzCard[];
   achievements: string[];
@@ -66,7 +68,21 @@ function sanitizeExplorer(value: unknown): PublicWildzProfile["explorer"] {
   if (Object.values(traits).some((trait) => !trait)) return null;
   const digest = clean(explorer.digest, 80);
   if (!/^sha256:[a-f0-9]{64}$/.test(digest) && !/^[a-f0-9]{64}$/.test(digest)) return null;
+  // Project only cosmetic recipes and measured proportions. No wardrobe
+  // custody, face source, or private identity fields belong in this view.
+  const look: Look = {};
+  if (explorer.look && typeof explorer.look === "object") {
+    const worn = explorer.look as Look;
+    for (const category of categories) {
+      const item = worn[category];
+      if (!item || typeof item.origin !== "string") continue;
+      try { look[category] = piece(item.origin, category, item.pattern); }
+      catch { /* Keep the genesis design for unsupported pieces. */ }
+    }
+    if (isFaceFit(worn.portrait) && typeof worn.portrait.skin === "string") look.portrait = worn.portrait;
+  }
   return {
+    ...(Object.keys(look).length ? { look } : {}),
     gender: explorer.gender,
     traits: traits as WildzCharacterGenesis["traits"],
     digest
@@ -135,6 +151,7 @@ export function createOwnerPublicWildzProfile(input: {
   displayName?: string;
   avatarImageUrl?: string | null;
   explorer?: WildzCharacterGenesis | null;
+  look?: Look;
   assets: readonly {
     id: string;
     manifest: { name: string };
@@ -146,7 +163,7 @@ export function createOwnerPublicWildzProfile(input: {
     username: input.username,
     displayName: input.displayName,
     avatarImageUrl: input.avatarImageUrl,
-    explorer: input.explorer,
+    explorer: input.explorer ? { ...input.explorer, look: input.look } : null,
     vault: input.assets.map((asset) => ({
       id: asset.id,
       name: asset.manifest.name,

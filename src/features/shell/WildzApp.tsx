@@ -278,8 +278,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   } | null>(null);
   const [remoteProfile, setRemoteProfile] = useState<ReturnType<typeof sanitizePublicWildzProfile> | null>(null);
   const [profileStatus, setProfileStatus] = useState<"idle" | "loading" | "publishing" | "ready" | "unpublished" | "missing" | "error">("idle");
-  const [avatarImageUrl, setAvatarImageUrl] = useState<string | null>(null);
-  const [savedProfileName,setSavedProfileName]=useState<{keyId:string;name:string}|null>(null);
+  const [profileEdit, setProfileEdit] = useState<{keyId: string; name: string; avatar: string | null} | null>(null);
   const publishedProfileRef = useRef("");
   const [ownerPublicationStatus, setOwnerPublicationStatus] = useState<ProfilePublicationStatus>("unpublished");
   const [ownerPublicationFailure, setOwnerPublicationFailure] = useState<ProfilePublicationFailure | null>(null);
@@ -349,14 +348,23 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     }).catch(()=>{ /* Keep the explorer playable while a membership check is unavailable. */ });
     return ()=>{active=false;};
   },[wardrobeScope,identity?.keyId,wardrobeOwner,campaignCharacter,worldPainted,hasPortrait,standaloneMarket]);
+  // Read both saved fields together on the first frame for this identity.
+  // A previous explorer's photo must never follow an account switch.
+  const ownerKey = identity?.keyId;
+  const savedProfile = useMemo(() => {
+    if (!ownerKey || typeof window === "undefined") return null;
+    if (profileEdit?.keyId === ownerKey) return profileEdit;
+    try {
+      const storage = window.localStorage;
+      const name = readWildzProfileDisplayName(storage, ownerKey);
+      return { keyId: ownerKey, name, avatar: storage.getItem(`wildz:profile-avatar:${ownerKey}`) };
+    } catch { return null; }
+  }, [ownerKey, profileEdit]);
+  const savedProfileName = savedProfile?.name ? savedProfile : null;
+  const avatarImageUrl = savedProfile?.avatar ?? null;
   const ownerDisplayName=savedProfileName && savedProfileName.keyId === identity?.keyId
     ? savedProfileName.name
     : identity?.displayName;
-  useEffect(()=>{
-    let name:string|null=null;
-    if(identity?.keyId)try{name=readWildzProfileDisplayName(window.localStorage,identity.keyId);}catch{/* The canonical name remains available when browser storage is denied. */}
-    setSavedProfileName(identity?.keyId&&name?{keyId:identity.keyId,name}:null);
-  },[identity?.keyId]);
   const ownerActorId = identity?.actorId;
   const creationLibrary = useMemo(()=>createWildzCreationLibrary({database:defaultContinuityDatabase,sources:defaultWildzProofSourceRepository}),[]);
   const creationAccountLibrary = useMemo(()=>identity?{scope:{keyId:identity.keyId,actorId:ownerUsername},port:creationLibrary}:undefined,[identity,ownerUsername,creationLibrary]);
@@ -381,9 +389,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     username: ownerUsername,
     displayName: ownerDisplayName ?? undefined,
     avatarImageUrl,
-    explorer: character ?? campaignCharacter,
+    explorer: campaignCharacter ?? character,
+    look: equipped,
     assets: ownerPlayState.inventory
-  }), [avatarImageUrl, character, campaignCharacter, ownerDisplayName, ownerPlayState.inventory, ownerUsername]);
+  }), [avatarImageUrl, character, campaignCharacter, equipped, ownerDisplayName, ownerPlayState.inventory, ownerUsername]);
   const profileOwnerKeyId = identity?.keyId ?? "";
   const [ownerProfileSeed, setOwnerProfileSeed] = useState<WildzProfilePageSeed>();
   const ownerSeedSource = useRef({ profile: ownerSourceProfile, assets: ownerPlayState.inventory });
@@ -599,11 +608,6 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     }).catch(() => undefined);
     return () => { disposed = true; };
   }, [worldPainted, identity?.keyId, identity?.actorId, continuity?.restoreEpoch, acceptSnapshot]);
-
-  useEffect(() => {
-    if (!identity) return;
-    setAvatarImageUrl(window.localStorage.getItem(`wildz:profile-avatar:${identity.keyId}`));
-  }, [identity]);
 
   useEffect(() => {
     const scheduler = playStateSaveSchedulerRef.current;
@@ -945,11 +949,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     const current = continuityRef.current;
     if (!current) throw new Error("wildz_identity_missing");
     const snapshot = await claimWildzProfileIdentity(current, input);
-    const savedName=saveWildzProfileDisplayName(window.localStorage,snapshot.session.keyId,input.displayName);
-    setSavedProfileName({keyId:snapshot.session.keyId,name:savedName});
+    const savedName = saveWildzProfileDisplayName(window.localStorage,snapshot.session.keyId,input.displayName);
     if (input.avatarImageUrl) window.localStorage.setItem(`wildz:profile-avatar:${snapshot.session.keyId}`, input.avatarImageUrl);
     else window.localStorage.removeItem(`wildz:profile-avatar:${snapshot.session.keyId}`);
-    setAvatarImageUrl(input.avatarImageUrl);
+    setProfileEdit({keyId: snapshot.session.keyId, name: savedName, avatar: input.avatarImageUrl});
     publishedProfileRef.current = "";
     acceptSnapshot(snapshot);
     const canonicalHandle = `@${snapshot.session.username ?? snapshot.session.actorId}`;
@@ -1523,6 +1526,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           initialWorld={worldBootstrap}
           ownerReceizId={ownerUsername}
           playerDisplayName={ownerDisplayName ?? `@${ownerUsername}`}
+          playerAvatarImageUrl={ownerSourceProfile.avatarImageUrl}
           shellOverlayOwner={shellOverlayOwner}
           onPlayStateChange={(playState, playerContinuity) => persistPlayState(playState, playerContinuity, continuity)}
           onPrepareCard={(asset, player, options) => prepareWildzIdentityOwnedCard(identity, asset, player, { allowPrompt: options?.allowPrompt === true, speculative: options?.speculative === true })}

@@ -41,7 +41,9 @@ export type WildsExplorerAppearance = {
   signatureSeed: number;
 };
 
-export function projectWildsExplorerAppearance(character: WildzCharacterGenesis): WildsExplorerAppearance {
+export type ExplorerVisual = Pick<WildzCharacterGenesis, "digest" | "gender" | "traits"> & { identityRef?: string };
+
+export function projectWildsExplorerAppearance(character: ExplorerVisual): WildsExplorerAppearance {
   const signatureSeed = Number.parseInt(character.digest.slice(0, 8), 16) / 0xffffffff;
   const hairIndex = Math.min(HAIR_COLORS.length - 1, Math.floor(signatureSeed * HAIR_COLORS.length));
   return {

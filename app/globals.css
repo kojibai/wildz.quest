@@ -18265,7 +18265,7 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
 .wildz-public-profile-page:has([data-profile-market-card][data-open]) > :not(.wildz-profile-sheet) { display: none; }
 .wildz-public-profile-page:has([data-profile-market-card][data-open]) > .wildz-profile-sheet { width: 100%; max-width: none; height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0; }
 
-.wildz-profile-card-entry > [data-market-value-asset] { text-align: left; justify-items: start; }
+.wildz-profile-card-entry > [data-market-value-asset] { grid-template-columns: minmax(0, 1fr); width: 100%; justify-content: stretch; text-align: left; justify-items: start; }
 .wildz-shell-overlay:has([data-profile-market-card][data-open]) > .wildz-profile-sheet { height: 100%; max-height: none; border-radius: 0; }
 .wildz-shell-overlay:has([data-profile-market-card][data-open]) > .wildz-overlay-dismiss { display: none; }
 
@@ -19035,3 +19035,30 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
     bottom: max(78px, calc(env(safe-area-inset-bottom) + 72px));
   }
 }
+
+/* The public explorer rests over the outside stat. Keep the game sheet flat. */
+.wildz-public-profile-page .wildz-profile-sheet:has(> .wildz-profile-explorer):not(:has([data-profile-market-card][data-open])) {
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  column-gap: 8px;
+}
+.wildz-public-profile-page .wildz-profile-sheet > * { grid-column: 1 / -1; }
+.wildz-public-profile-page .wildz-profile-sheet:has(> .wildz-profile-explorer) > :is(.wildz-profile-head,.wildz-profile-action-rail) { grid-column: 1 / 3; }
+.wildz-public-profile-page .wildz-profile-sheet:has(> [data-side="left"]) > :is(.wildz-profile-head,.wildz-profile-action-rail) { grid-column: 2 / 4; }
+.wildz-public-profile-page .wildz-profile-head { padding: 0; flex-wrap: wrap; gap: 10px; align-self: end; overflow-wrap: anywhere; }
+.wildz-public-profile-page .wildz-profile-head > div:last-child { min-width: 0; flex: 1 1 135px; }
+.wildz-public-profile-page .wildz-profile-head h2 { font-size: clamp(20px,5.4vw,28px); line-height: 1.1; }
+.wildz-public-profile-page .wildz-profile-handle { font-size: 13px; }
+.wildz-public-profile-page .wildz-profile-action-rail { grid-template-columns: repeat(2,44px); align-self: start; }
+.wildz-public-profile-page .wildz-profile-action-status:empty { display: none; }
+.wildz-profile-explorer {
+  position: relative; grid-row: 1 / 3; height: clamp(182px,46vw,240px); align-self: center;
+  z-index: 1; background: radial-gradient(ellipse closest-side, #83ebbc25, transparent);
+}
+.wildz-profile-sheet > .wildz-profile-explorer[data-side="right"] { grid-column: 3; }
+.wildz-profile-sheet > .wildz-profile-explorer[data-side="left"] { grid-column: 1; }
+.wildz-profile-model { position: absolute; inset: 0 0 18px; }
+.wildz-profile-explorer > button {
+  position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%); width: 54px; height: 38px;
+  border: 0; background: transparent; color: #addac6; display: grid; place-items: center; cursor: grab; touch-action: none;
+}
+.wildz-profile-explorer > button:active { cursor: grabbing; color: #ffdf89; }

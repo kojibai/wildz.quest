@@ -1,8 +1,8 @@
 import { generateIdentityBoundWildzCharacter, type WildzCharacterGenesis } from "../identity/wildz-genesis";
 import type { WildzContinuitySnapshot } from "../../lib/receiz/wildz-identity-adapter";
-import { projectWildsExplorerAppearance } from "./wilds-explorer-appearance";
+import { projectWildsExplorerAppearance, type ExplorerVisual } from "./wilds-explorer-appearance";
 
-export function projectWildzExplorerRender(character: WildzCharacterGenesis) {
+export function projectWildzExplorerRender<T extends ExplorerVisual>(character: T) {
   return {
     character,
     style: character.gender,

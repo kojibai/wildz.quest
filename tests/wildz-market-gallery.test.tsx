@@ -160,3 +160,24 @@ test('one slow image cannot hide its decoded neighbour or expose an unprepared t
  assert.doesNotMatch(html,/View creature · Card [02]/);
  assert.equal((html.match(/complete creature card/g)??[]).length,1);
 });
+
+test("fast gallery remount reuses only an identical decoded blob and releases idle URLs",async context=>{
+ const {takeGalleryFront}=await import("../src/features/market/gallery-front-url");
+ const prior=Object.getOwnPropertyDescriptor(globalThis,"document");
+ Object.defineProperty(globalThis,"document",{value:{hidden:false},configurable:true});
+ context.after(()=>{if(prior) Object.defineProperty(globalThis,"document",prior);else Reflect.deleteProperty(globalThis,"document");});
+ const revoke=context.mock.method(URL,"revokeObjectURL");
+ const blob=new Blob(["front"]);
+ const first=takeGalleryFront(blob);
+ first.release();
+ const second=takeGalleryFront(blob);
+ assert.equal(second.url,first.url);
+ const updated=takeGalleryFront(new Blob(["changed"]));
+ assert.notEqual(updated.url,first.url);
+ updated.release();
+ await new Promise(resolve=>setTimeout(resolve,1300));
+ assert.deepEqual(revoke.mock.calls.map(call=>call.arguments[0]),[updated.url]);
+ Object.defineProperty(globalThis,"document",{value:{hidden:true},configurable:true});
+ second.release();
+ assert.equal(revoke.mock.callCount(),2);
+});

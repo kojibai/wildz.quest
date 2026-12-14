@@ -37,7 +37,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import type { PlayState } from "@/features/play/game-state";
-import type { WildzCharacterGenesis } from "@/features/identity/wildz-genesis";
+import type { ExplorerVisual } from "./wilds-explorer-appearance";
 import { projectWildzExplorerRender } from "@/features/play/wildz-explorer-proof";
 import { useWildsReadability } from "@/features/play/WildsReadabilityContext";
 import type { WildsAerialTraversalState } from "@/features/play/wilds-aerial-traversal";
@@ -327,7 +327,7 @@ export function WildsExplorer({
   aerialPalette = { primary: "#c9fff0", accent: "#f5d46c", glow: "#76f3cf" }
 }: {
   onCall?:CallPose;
-  character?: WildzCharacterGenesis;
+  character?: ExplorerVisual;
   look?: Look;
   identityKey?:string;
   style: ExplorerStyle;

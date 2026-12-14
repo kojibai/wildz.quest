@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { unstable_noStore } from "next/cache";
 import { WildzPublicProfilePage } from "@/features/profile/WildzPublicProfilePage";
 import { canonicalWildzHandle, canonicalWildzProfilePath } from "@/features/profile/public-profile";
 import { publicPageMetadata } from "@/lib/wildz/search-metadata";
@@ -23,7 +22,7 @@ export default async function WildzPlayerPage({ params }: { params: Promise<{ ha
   const { handle } = await params;
   const username = canonicalWildzHandle(handle);
   const initialSeed = await loadWildzProfilePageSeed(username).catch(() => null);
-  // An unavailable source is a retry state, never a reusable profile document.
-  if (!initialSeed) unstable_noStore();
+  // A missing seed renders the client recovery shell. Switching an ISR route
+  // to dynamic rendering here makes new handles fail before recovery can run.
   return <WildzPublicProfilePage username={username} initialSeed={initialSeed} />;
 }
