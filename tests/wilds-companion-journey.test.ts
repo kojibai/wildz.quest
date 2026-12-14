@@ -6,6 +6,7 @@ import {projectCardKaiAppearance} from "../src/features/play/card-kai-appearance
 import {renderWildsCardSvg} from "../src/features/play/card-svg";
 import {projectCreatureBrain} from "../src/features/play/creature-consciousness";
 import {creatureJourney} from "../src/features/play/creature-journey";
+import {creatureVoiceResonance} from "../src/features/play/creature-voice-signature";
 import {creatureVoiceExpression} from "../src/features/play/creature-voice-expression";
 import {applyWildsInput, exactCompanionProgress, initialPlayState} from "../src/features/play/game-state";
 import {currentCreatureHistoryProjection, verifyLivingCard} from "../src/features/play/living-card-proof";
@@ -41,6 +42,7 @@ test("individual vitality leaves a stable mark that heals in the portrait, thumb
     assert.equal(creatureJourney(cold)?.side, scar.side);
     assert.equal(creatureJourney(cold)?.angle, scar.angle);
     assert.deepEqual(projectCreatureBrain(cold).performance.neuralInterface, voice);
+    assert.deepEqual(creatureVoiceResonance(cold),creatureVoiceResonance(first));
     assert.deepEqual(tone(card),tone(cold));
     for (const render of [wildsCardArtwork, renderWildsCardSvg, renderPortableCreatureThumbnail]) {
       const art = render(card);
@@ -87,6 +89,7 @@ test("shared time lights up only this companion and a sibling cannot grant or bl
   const evolved = applyWildsInput(weaker,{type:"evolve",assetId:trained.id,evolvedAt:at}).inventory[1]!;
   assert.ok(isLivingCardAsset(evolved) && verifyLivingCard(evolved).ok);
   assert.equal(evolved.manifest.stage,2);
+  assert.deepEqual(creatureVoiceResonance(evolved),creatureVoiceResonance(trained));
   assert.deepEqual(exactCompanionProgress(state,evolved),exactCompanionProgress(state,trained));
   assert.deepEqual(evolved.manifest.history!.events.slice(0,-1),trained.manifest.history!.events);
   assert.notDeepEqual(projectCardKaiAppearance(evolved).anatomy.expression?.portraitFace,
@@ -96,4 +99,15 @@ test("shared time lights up only this companion and a sibling cannot grant or bl
   assert.equal(renderWildsCardSvg(cold),renderWildsCardSvg(evolved));
   const stale = {...state,inventory:[first],companionProgress:{mintcub:{level:10,xp:0,bond:100}}};
   assert.equal(applyWildsInput(stale,{type:"evolve",assetId:first.id,evolvedAt:at}).inventory[0],first);
+});
+
+test("each fixture has a stable birth resonance, independent of voice pack selection",()=>{
+  const profiles = marketFixtureCards.map(asset=>{
+    const resonance=creatureVoiceResonance(asset);
+    assert.ok(resonance && Object.values(resonance).every(Number.isFinite));
+    assert.deepEqual(resonance,creatureVoiceResonance(structuredClone(asset)));
+    return JSON.stringify(resonance);
+  });
+  assert.ok(profiles.length>1);
+  assert.equal(new Set(profiles).size,profiles.length);
 });

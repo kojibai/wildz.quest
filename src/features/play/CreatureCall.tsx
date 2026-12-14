@@ -38,6 +38,7 @@ function CallActor({asset,gaze}:{asset:PortableCardAsset; gaze:RefObject<Gaze|nu
   const face=useRef<Object3D|null>(null);
   const point=useMemo(()=>new Vector3(),[]);
   const yaw=useRef(0);
+  const jaw=useRef(0);
   const motion=useMemo<FieldExpression>(()=>({mouth:0,start:0,end:0,tone:"soft"}),[]);
   useEffect(()=>{
     const animate=(event:Event)=>{
@@ -45,7 +46,7 @@ function CallActor({asset,gaze}:{asset:PortableCardAsset; gaze:RefObject<Gaze|nu
       if (assetId!==asset.id) return;
       const now=performance.now();
       if (motion.end<now) motion.start=now;
-      motion.mouth=openness;
+      jaw.current=openness;
       motion.end=now+180;
     };
     window.addEventListener("wildz-creature-mouth",animate);
@@ -54,6 +55,9 @@ function CallActor({asset,gaze}:{asset:PortableCardAsset; gaze:RefObject<Gaze|nu
   useFrame(({camera,scene,size},delta)=>{
     const head=face.current ??= scene.getObjectByName("wilds-creature-face") ?? null;
     if (!head) return;
+    const now=performance.now();
+    const target=now<motion.end ? jaw.current : 0;
+    motion.mouth=MathUtils.damp(motion.mouth,target,target>motion.mouth ? 32 : 17,Math.min(delta,.1));
     head.getWorldPosition(point);
     // Ease toward the viewer, keeping a little of the creature's own idle gaze.
     yaw.current=MathUtils.damp(yaw.current,gaze.current ? gaze.current.x*.38 : .065*Math.sin(performance.now()*.0013),6,delta);

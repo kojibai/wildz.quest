@@ -34,6 +34,7 @@ export function holdTransmission(recognizer:Recognizer, lang:string,
 
 export type CallPhase = "listening" | "reply" | "muted" | "blocked";
 export function startTrailCall(recognizer:Recognizer, lang:string, hooks:{
+  speaking?:Promise<boolean>;
   phase:(phase:CallPhase,issue?:string)=>void;
   preview:(words:string)=>void;
   send:(words:string)=>Promise<void>;
@@ -74,7 +75,12 @@ export function startTrailCall(recognizer:Recognizer, lang:string, hooks:{
     mic?.cancel();
     mic=undefined;
   }
-  listen();
+  // Leave the speaker uninterrupted and avoid recognizing our own tail.
+  if (hooks.speaking) {
+    replying=true;
+    hooks.phase("reply");
+    void hooks.speaking.then(()=>{replying=false;listen();});
+  } else listen();
   return {
     toggle(){
       if (ended) return;

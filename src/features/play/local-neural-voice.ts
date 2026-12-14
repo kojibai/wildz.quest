@@ -1,5 +1,6 @@
 "use client";
 
+import { canWarmWorldModel } from "./creature-mind-runtime";
 import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 
 type ProofVoiceProfile = ReturnType<typeof wildzStreamingVoiceProfile>;
@@ -28,7 +29,31 @@ const pending = new Map<number, {
   onRendering?:(tokens:number, startupMs:number, setupMs?:number, textMs?:number)=>void;
 }>();
 
+// Gameplay, chat and field lines share the same device policy. On phones
+// leave the graph unallocated until an actual line needs synthesis.
+export function warmLocalNeuralVoice() {
+  if (typeof navigator !== "undefined" && !canWarmWorldModel(navigator)) return false;
+  return prepareLocalNeuralVoice();
+}
+
+let removeLifecycle: (()=>void) | undefined;
+function disposeRenderer() {
+  removeLifecycle?.();
+  removeLifecycle=undefined;
+  ready=false;
+  preparing=false;
+  worker?.terminate();
+  worker=null;
+  for (const request of pending.values()) {
+    window.clearTimeout(request.timeout);
+    request.cleanup();
+    request.reject();
+  }
+  pending.clear();
+}
+
 function ensureWorker() {
+  if (typeof document!=="undefined" && document.hidden) return null;
   if (worker || typeof window === "undefined" || typeof Worker === "undefined") return worker;
   try {
     worker = new Worker(new URL("./local-neural-voice.worker.ts", import.meta.url), {
@@ -37,6 +62,15 @@ function ensureWorker() {
     });
   } catch { return null; }
   const instance = worker;
+  if (typeof document!=="undefined" && typeof document.addEventListener==="function" && typeof navigator!=="undefined" && !canWarmWorldModel(navigator)) {
+    const hide=()=>{ if(document.hidden && worker===instance) disposeRenderer(); };
+    document.addEventListener("visibilitychange",hide);
+    window.addEventListener("pagehide",disposeRenderer);
+    removeLifecycle=()=>{
+      document.removeEventListener("visibilitychange",hide);
+      window.removeEventListener("pagehide",disposeRenderer);
+    };
+  }
   worker.addEventListener("message", (event: MessageEvent<WorkerReply>) => {
     if (worker !== instance) return;
     if (event.data.type === "ready") {
@@ -74,16 +108,7 @@ function ensureWorker() {
   });
   worker.addEventListener("error", () => {
     if (worker !== instance) return;
-    ready = false;
-    preparing = false;
-    for (const request of pending.values()) {
-      window.clearTimeout(request.timeout);
-      request.cleanup();
-      request.reject();
-    }
-    pending.clear();
-    worker?.terminate();
-    worker = null;
+    disposeRenderer();
     window.dispatchEvent(new Event("wildz-local-neural-voice-unavailable"));
   });
   return worker;
@@ -141,10 +166,7 @@ export function renderLocalNeuralVoice(
       // graph and voice vectors serve every card. Replies without an active
       // request are discarded, even if WASM completed before seeing cancel.
       if (timedOut && worker === localWorker && !pending.size) {
-        ready = false;
-        preparing = false;
-        worker = null;
-        localWorker.terminate();
+        disposeRenderer();
       } else localWorker.postMessage({ type: "cancel", id });
     };
     const cancel=()=>{

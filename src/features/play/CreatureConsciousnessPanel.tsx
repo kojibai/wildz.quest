@@ -24,6 +24,7 @@ import type { CreatureObserverMemoryTurn } from "./creature-history-types";
 import { currentCreatureHistoryProjection } from "./living-card-proof";
 import { isLivingCardAsset } from "./living-card-types";
 import type { PortableCardAsset } from "./portable-card";
+import { creatureVoiceResonance } from "./creature-voice-signature";
 import type { KaiKlokMoment } from "./kai-klok-moment";
 import type { WildzVaultCardMembershipProof } from "@/lib/receiz/wildz-vault-card-admission";
 import {
@@ -32,7 +33,7 @@ import {
   unlockCreatureVoice,
   type CreatureVoiceChunk
 } from "./creature-voice-playback";
-import { prepareLocalNeuralVoice } from "./local-neural-voice";
+import { warmLocalNeuralVoice } from "./local-neural-voice";
 
 type ObserverResponse = {
   ok?: boolean;
@@ -165,8 +166,8 @@ export function CreatureConsciousnessPanel({
     setStreamingExchange(null);
     voiceRun.current += 1;
     voicePlayback.current?.abort();
-    cancelCreatureVoice();
-    emitCreatureMouthMotion(asset.id, 0);
+    // Mounting chat can adopt the current field line. Its controller still
+    // owns cancellation on an actual speaker change or dismissal.
     onSpeakingChange?.(false);
   }, [asset.id, onSpeakingChange]);
 
@@ -182,7 +183,7 @@ export function CreatureConsciousnessPanel({
   }, [finishSpeaking]);
   const prepareSpokenReply = () => {
     if (!quickVoice && !disabled && (voiceEnabled || field?.volume)) {
-      prepareLocalNeuralVoice();
+      warmLocalNeuralVoice();
       if (!field?.voiceContext()) void unlockCreatureVoice().catch(()=>false);
     }
   };
@@ -264,9 +265,11 @@ export function CreatureConsciousnessPanel({
     const voiceStream = voiceEnabled
       ? beginCreatureVoiceStream(asset.id, brain.performance.neuralInterface, {
           uPulse: kaiMoment.uPulse,
+          resonance: creatureVoiceResonance(asset),
           birthMomentMs: Date.parse(asset.manifest.capturedAt),
           quickVoice,
           neuralOnly: Boolean(field),
+          conversation: Boolean(field),
           fieldContext,
           phrases: quickVoice ? undefined : field?.phrases ?? (phrases.current ??= createVoicePhraseCache()),
           performance: delivery,
@@ -297,6 +300,7 @@ export function CreatureConsciousnessPanel({
     const prepared = thought.take(thoughtKey(normalized,scene,sensor?.location?.(asset.id,ownerReceizId)));
     let committed = false;
     let receivedText = false;
+    let spokenPrefix = "";
     let externalFailure = false;
     let attemptedLocal = false;
     let deadline: number | undefined;
@@ -357,12 +361,16 @@ export function CreatureConsciousnessPanel({
         if (event.type === "reply_delta" && event.delta) {
           setStreamingExchange((current) => current ? { ...current, reply: current.reply + event.delta } : current);
           receivedText ||= !!event.delta.trim();
+          spokenPrefix += event.delta;
           voiceStream?.pushText(event.delta);
         } else if (event.type === "reply_reset" && typeof (event as { text?: unknown }).text === "string") {
           const text = (event as { text: string }).text;
           setStreamingExchange((current) => current ? { ...current, reply: text } : current);
           receivedText = !!text.trim();
-          voiceStream?.pushText(text);
+          if (text.startsWith(spokenPrefix)) {
+            voiceStream?.pushText(text.slice(spokenPrefix.length));
+            spokenPrefix = text;
+          }
         } else if (event.type === "audio_chunk") voiceStream?.pushAudio(event);
         else if (event.type === "reply_done") {
           result = event;
@@ -370,7 +378,8 @@ export function CreatureConsciousnessPanel({
             // Proof memory commits at the reply boundary. It never waits for
             // stream closure or optional performance enrichment.
             committed = true;
-            if (!receivedText) voiceStream?.pushText(result.turn.creatureText);
+            const finalText = result.turn.creatureText;
+            if (finalText.startsWith(spokenPrefix)) voiceStream?.pushText(finalText.slice(spokenPrefix.length));
             voiceStream?.finish();
             onObserved(result.turn);
             if (message === draft && liveDraft === null) setDraft("");

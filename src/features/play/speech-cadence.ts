@@ -38,7 +38,7 @@ export function shortenSpeechPauses(input:Float32Array<ArrayBuffer>, hz:number, 
   // sentence cap rather than guessing which gap belongs to a comma.
   const edits=gaps.map(({start,quiet},i)=>{
     const sentence=gaps.length!==marks.length || /[.!?…]/.test(marks[i]!);
-    const keep=Math.min(Math.ceil(quiet/2),Math.round(hz*(sentence ? .09 : .055)));
+    const keep=Math.min(Math.ceil(quiet/2),Math.round(hz*(sentence ? .075 : .045)));
     return {at:start+Math.floor(keep/2),cut:quiet-keep};
   });
   const output = new Float32Array(input.length-edits.reduce((n,g)=>n+g.cut,0));

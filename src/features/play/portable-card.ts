@@ -1,3 +1,4 @@
+import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
 import type { ReceizedAsset } from "@/types/domain";
 import {
   CREATURE_CATALOG_VERSION,
@@ -125,14 +126,24 @@ export function wildsCardVerificationDiagnostics() {
   });
 }
 
+// Replaying each growing projection repeatedly sorts the same immutable
+// turns. Only reuse the private sorted value, never a digest or admission.
+// The final JSON encoding and every digest comparison still run in full.
+const sortedHistoryValues = new WeakMap<object, unknown>();
 function canonicalValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalValue);
   if (value && typeof value === "object") {
-    return Object.fromEntries(
+    const prior = sortedHistoryValues.get(value);
+    if (prior) return prior;
+    const sorted = Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([key, child]) => [key, canonicalValue(child)])
     );
+    if ((sorted.schema === "receiz.wildz.creature_observer_turn.v1"
+      || sorted.schema === "receiz.wildz.creature_history_event.v1")
+      && isDeeplyFrozenPlainProofData(value)) sortedHistoryValues.set(value,sorted);
+    return sorted;
   }
   return value;
 }
@@ -195,8 +206,15 @@ export function sha256PortableBytes(bytes: Uint8Array) {
       const temp2 = (sum0 + majority) >>> 0;
       h = g; g = f; f = e; e = (d! + temp1) >>> 0; d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
     }
-    const next = [a, b, c, d, e, f, g, h];
-    for (let index = 0; index < 8; index += 1) hash[index] = (hash[index]! + next[index]!) >>> 0;
+    // Avoid a temporary array for each 64 bytes of a carried history.
+    hash[0] = (hash[0]! + a!) >>> 0;
+    hash[1] = (hash[1]! + b!) >>> 0;
+    hash[2] = (hash[2]! + c!) >>> 0;
+    hash[3] = (hash[3]! + d!) >>> 0;
+    hash[4] = (hash[4]! + e!) >>> 0;
+    hash[5] = (hash[5]! + f!) >>> 0;
+    hash[6] = (hash[6]! + g!) >>> 0;
+    hash[7] = (hash[7]! + h!) >>> 0;
   }
   return `sha256:${hash.map((value) => value.toString(16).padStart(8, "0")).join("")}`;
 }

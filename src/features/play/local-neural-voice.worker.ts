@@ -163,7 +163,10 @@ workerScope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => 
     if(canceled.has(request.id))return;
     const output = await voiceRenderer.render(request);
     if(canceled.has(request.id))return;
-    const samples = new Float32Array(output.audio);
+    // Transfer owned PCM directly. Never detach a view of the WASM heap.
+    const pcm = output.audio;
+    const samples = pcm instanceof Float32Array && pcm.buffer instanceof ArrayBuffer
+      && pcm.byteOffset===0 && pcm.byteLength===pcm.buffer.byteLength ? pcm : new Float32Array(pcm);
     workerScope.postMessage({
       type: "rendered",
       id: request.id,

@@ -164,3 +164,19 @@ test("call to radio to draft to call waits for native mic release and ignores st
   assert.equal(recording,false);
   assert.deepEqual(sent,["radio","draft","new call"]);
 });
+
+test("a call inherits speech once and never opens the mic over it or after hangup",async()=>{
+  for(const end of [true,false]) {
+    const {Mic,sessions}=setup();
+    let finish!:(played:boolean)=>void;
+    const speaking=new Promise<boolean>(resolve=>{finish=resolve;});
+    const call=startTrailCall(Mic,"en",{speaking,phase(){},preview(){},send:async()=>assert.fail("echo")});
+    call.toggle();call.toggle();
+    assert.equal(sessions.length,0);
+    if (end) call.end();
+    finish(true);
+    await speaking;
+    assert.equal(sessions.length,end?0:1);
+    call.end();
+  }
+});

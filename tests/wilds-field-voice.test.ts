@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { beginCreatureVoiceStream, createVoicePhraseCache, creatureVoiceBusy, prepareFieldOpening, speakFieldLine } from "../src/features/play/creature-voice-playback";
+import { carryCreatureVoice, currentCreatureSpeech, beginCreatureVoiceStream, createVoicePhraseCache, creatureVoiceBusy, prepareFieldOpening, speakFieldLine } from "../src/features/play/creature-voice-playback";
 import { createFieldVoiceLookup, fieldLines, fieldVoiceCache } from "../src/features/play/field-voice-cache";
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 
@@ -243,6 +243,49 @@ test("walking speech waits off the game loop for local neural audio and never fa
       assert.equal(await stream.completed,!stop);
       assert.equal(creatureVoiceBusy(),false);
     }
+
+    // Enter chat during a walking line, before field cleanup aborts its signal.
+    const phrases=createVoicePhraseCache();
+    const clip={samples:new Float32Array(24000).fill(.1),sampleRate:24000};
+    let resumes=0;
+    Object.assign(context,{async resume(){
+      resumes++;
+      context.state="running";
+      context.dispatchEvent(new Event("statechange"));
+    }});
+    for (const mode of ["carry","swap","call"]) {
+      const prior:number=sources.length;
+      const controller=new AbortController();
+      const text="Still here.";
+      if (mode==="call") context.state="suspended";
+      const stream=beginCreatureVoiceStream("held-leader",profile,{
+        uPulse:123,birthMomentMs:1,fieldContext:context as unknown as AudioContext,
+        fieldAudio:{text,cached:clip},phrases,conversation:mode==="call",
+        onMouth:mode==="call" ? undefined : ()=>{}
+      },controller.signal);
+      stream.pushText(text);
+      stream.finish();
+      await tick();
+      assert.equal(sources.length,prior+1);
+      assert.equal(currentCreatureSpeech("other"),undefined);
+      assert.equal(currentCreatureSpeech("held-leader"),stream.completed);
+      if (mode!=="call") {
+        carryCreatureVoice("held-leader",mode==="carry" ? phrases : createVoicePhraseCache());
+        controller.abort();
+      }
+      if (mode!=="swap") {
+        assert.equal(creatureVoiceBusy(),true);
+        context.state="interrupted";
+        context.dispatchEvent(new Event("statechange"));
+        await tick();
+        assert.equal(context.state,"running");
+        sources[prior]!.onended!();
+      }
+      assert.equal(await stream.completed,mode!=="swap");
+      assert.equal(creatureVoiceBusy(),false);
+      assert.equal(sources.length,prior+1);
+    }
+    assert.equal(resumes,3);
   } finally {
     for (const [key, descriptor] of before) {
       if (descriptor) Object.defineProperty(globalThis,key,descriptor);

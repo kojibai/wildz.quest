@@ -7,6 +7,7 @@ import { env, Tensor, StyleTextToSpeech2Model, AutoTokenizer } from "@huggingfac
 import { KokoroTTS } from "kokoro-js";
 import { fieldLines, fieldMomentLines } from "../src/features/play/field-voice-lines.ts";
 
+import { callVoiceLines } from "../src/features/play/call-voice-lines.ts";
 import { trailClips } from "../src/features/play/field-trail-lines.ts";
 
 const model = "onnx-community/Kokoro-82M-v1.0-ONNX";
@@ -27,14 +28,15 @@ const voices = ["af_heart","am_michael"];
 const vectors = await Promise.all(voices.map(async name => new Float32Array(
   (await readFile(root + "/voices/" + name + ".bin")).slice().buffer)));
 // Keep the optional moments independent so updates can reuse installed files.
+const calls = process.argv.includes("--calls");
 const moments = process.argv.includes("--moments");
 const trails = process.argv.includes("--trails");
 const onlyShare = Number(process.argv.find(arg=>arg.startsWith("--share="))?.slice(8));
-const lines = trails ? trailClips : moments ? fieldMomentLines : Object.values(fieldLines).flat();
+const lines = calls ? callVoiceLines : trails ? trailClips : moments ? fieldMomentLines : Object.values(fieldLines).flat();
 const packs = [];
-const groups = trails ? 1 : moments ? 17 : 4;
+const groups = calls ? 5 : trails ? 1 : moments ? 17 : 4;
 const reaction = await readFile("src/features/play/wilds-field-reaction.ts","utf8");
-if (!trails && lines.some(line=>!reaction.includes(JSON.stringify(line)))) throw Error("field line drift");
+if (!calls && !trails && lines.some(line=>!reaction.includes(JSON.stringify(line)))) throw Error("field line drift");
 await mkdir("public"+path,{recursive:true});
 const scratch = await mkdtemp(tmpdir()+"/wildz-field-");
 const raw = scratch+"/line.f32";
@@ -93,9 +95,9 @@ await renderer.model.dispose();
 await rmdir(scratch);
 const manifest={payload:source.payloadId,groups,lines,packs};
 if (!onlyShare) {
-  const filename = trails ? "field-trail-packs" : moments ? "field-moment-packs" : "field-voice-packs";
+  const filename = calls ? "call-voice-packs" : trails ? "field-trail-packs" : moments ? "field-moment-packs" : "field-voice-packs";
   await writeFile("src/features/play/"+filename+".json",JSON.stringify(manifest,null,2)+"\n");
-  if (!moments && !trails) {
+  if (!calls && !moments && !trails) {
     const sw = await readFile("public/sw.js","utf8");
     if (!sw.includes("const FIELD_VOICE_URLS = [")) throw Error("missing voice install list");
     await writeFile("public/sw.js",sw.replace(/const FIELD_VOICE_URLS = \[[^\]]*\];/,

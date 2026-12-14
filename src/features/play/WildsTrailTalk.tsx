@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {currentCreatureSpeech} from "./creature-voice-playback";
 import {CreatureCall} from "./CreatureCall";
 import {startTrailCall, type CallPhase} from "./trail-voice";
 import { Phone, Mic, Square, Volume2, VolumeX, X, ArrowUp } from "lucide-react";
@@ -122,10 +123,11 @@ export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, d
   }
   function beginCall(){
     if (!recognize || busy || call.current) return;
-    interrupt();
+    const speaking = currentCreatureSpeech(asset.id);
     prepare();
     if (!voice) toggleVoice?.();
     call.current=startTrailCall(recognize,navigator.language || "en-US",{
+      speaking,
       phase:(next,issue)=>{setPhase(next);setHint(issue || "");},
       preview:words=>{setLiveWords(words);handlers.current.callPreview(words);},
       send:words=>{setSpoken(words);return handlers.current.callTurn(words);}
@@ -135,7 +137,9 @@ export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, d
     onCancel={event=>{event.preventDefault();if(call.current)endCall();else close();}}
     onPointerDown={event=>{
       event.stopPropagation();
-      if (mini) event.preventDefault();
+      // WebKit suppresses the subsequent button click when touch
+      // pointerdown is canceled. Keep mouse focus on gameplay only.
+      if (mini && event.pointerType==="mouse") event.preventDefault();
     }} onKeyDown={event=>event.stopPropagation()}
     onClick={event=>{
       event.stopPropagation();

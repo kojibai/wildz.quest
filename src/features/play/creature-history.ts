@@ -30,7 +30,8 @@ const IDENTITY = /^[a-z0-9:._-]{1,180}$/i;
 const MAX_EVENTS = 16_384;
 const MAX_EFFECTS = 32;
 export const MAX_REFERENCES = 512;
-export const MAX_CREATURE_OBSERVER_TURNS = 1_024;
+// Keep room in the existing event chain for play after long conversations.
+export const MAX_CREATURE_OBSERVER_TURNS = MAX_EVENTS / 4;
 export const MAX_CREATURE_OBSERVER_USER_TEXT = 600;
 export const MAX_CREATURE_OBSERVER_REPLY_TEXT = 2_400;
 const ADMITTED_AUTHORITIES = new Set<CreatureHistoryAdmittedAuthority>(["admitted", "verified-receipt", "canonical"]);
@@ -827,6 +828,7 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
     throw new Error("creature_history_previous_invalid");
   }
   let projection: CreatureHistoryProjection | null = predecessor?.projection ?? null;
+  let lastProjectionDigest: string | undefined;
   let parentDigest = predecessor?.headDigest ?? chain.rootDigest;
   let priorUPulse: number | null = predecessor?.events.at(-1)?.kai.uPulse ?? null;
   const eventIds = new Set(predecessor?.events.map((event) => event.eventId));
@@ -851,6 +853,7 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
       || (priorUPulse !== null && event.kai.uPulse < priorUPulse)) throw new Error("creature_history_chain_invalid");
     projection = applyEffects(projection, event.effects);
     const expectedProjectionDigest = projectionDigest(projection);
+    lastProjectionDigest = expectedProjectionDigest;
     if (isAdmittedAuthority(event.source.authority) && !admissionMatches({
       chain,
       parentDigest,
@@ -868,7 +871,7 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
   }
   if (!projection
     || chain.headDigest !== parentDigest
-    || chain.projectionDigest !== projectionDigest(projection)
+    || chain.projectionDigest !== lastProjectionDigest
     || canonicalPortableCardJson(chain.projection) !== canonicalPortableCardJson(projection)) {
     throw new Error("creature_history_projection_invalid");
   }

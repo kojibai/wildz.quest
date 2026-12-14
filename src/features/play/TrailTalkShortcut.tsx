@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {Mic} from "lucide-react";
 import {holdMs, holdTransmission, slideToTalk} from "./trail-voice";
 import {trailRecognizer} from "./trail-dictation";
-import {prepareLocalNeuralVoice} from "./local-neural-voice";
+import {warmLocalNeuralVoice} from "./local-neural-voice";
 import {unlockCreatureVoice} from "./creature-voice-playback";
 import shortcuts from "./WildsTrailShortcuts.module.css";
 
@@ -52,7 +52,7 @@ export function TrailTalkShortcut({name,open}:{name:string;open:(origin:HTMLButt
         if (!recognizer) return;
         consume.current=true;
         void unlockCreatureVoice().catch(()=>false);
-        prepareLocalNeuralVoice();
+        warmLocalNeuralVoice();
         setStatus("Listening…");
         const fail=(issue:string)=>{
           if (gesture.current!==press) return;

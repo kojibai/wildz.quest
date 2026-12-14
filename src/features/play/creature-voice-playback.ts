@@ -16,10 +16,24 @@ import {
   prepareLocalNeuralVoice,
   renderLocalNeuralVoice, type RenderedVoice
 } from "./local-neural-voice";
+import {packedCallAudio, packedCallEnd} from "./field-voice-pack";
 import { createFieldVoiceLookup, type FieldVoiceAudio } from "./field-voice-cache";
 
 let sharedAudioContext: AudioContext | null = null;
-let activeStreamCancel: (() => void) | null = null;
+let activeSpeech: {
+  assetId: string;
+  abort: () => void;
+  completed: Promise<boolean>;
+  carry: (phrases: ReturnType<typeof createVoicePhraseCache>) => void;
+} | undefined;
+
+export function currentCreatureSpeech(assetId:string) {
+  return activeSpeech?.assetId === assetId ? activeSpeech.completed : undefined;
+}
+
+export function carryCreatureVoice(assetId:string, phrases:ReturnType<typeof createVoicePhraseCache>) {
+  if (activeSpeech?.assetId === assetId) activeSpeech.carry(phrases);
+}
 
 export type CreatureVoiceChunk = Readonly<{
   audioB64u?: string;
@@ -48,6 +62,8 @@ type SpeakingMoment = Readonly<{
   performance?: ReturnType<typeof creatureVoiceExpression>;
   quickVoice?: boolean;
   neuralOnly?: boolean;
+  conversation?: boolean;
+  resonance?: ReturnType<typeof import("./creature-voice-signature").creatureVoiceResonance>;
   fieldContext?: AudioContext;
   fieldAudio?: FieldVoiceAudio;
   onMouth?: (value: number) => void;
@@ -342,7 +358,7 @@ export async function unlockCreatureVoice() {
   return context.state === "running";
 }
 
-export function creatureVoiceBusy() { return activeStreamCancel !== null; }
+export function creatureVoiceBusy() { return !!activeSpeech; }
 
 // Start one opening phrase on the acoustic worker. No audio graph, playback,
 // caption or chat reservation is created until the live observation speaks.
@@ -385,6 +401,11 @@ export function speakFieldLine(
   signal: AbortSignal, caption: { end: number }, lookup = createFieldVoiceLookup()
 ) {
   const readingEnd = caption.end;
+  // Name synthesis may still be running when its first words play. Keep
+  // lookup cancellation separate so the dialog can adopt the suffix too.
+  const lookupTask = new AbortController();
+  const cancelLookup = () => lookupTask.abort();
+  signal.addEventListener("abort",cancelLookup,{once:true});
   const current = () => !signal.aborted && !document.hidden && performance.now() < caption.end && !creatureVoiceBusy();
   // A PWA can be visible while iOS is still restoring its audio session.
   // Only the game's gesture handler may resume it. Keep this line eligible.
@@ -404,7 +425,9 @@ export function speakFieldLine(
     // A short caption can expire during first inference even with a cached
     // model. Bound startup, then follow the actual stream through its last buffer.
     caption.end = Math.max(readingEnd, performance.now() + neuralRenderTimeoutMs);
-    const stream = beginCreatureVoiceStream(assetId, profile, {...moment, fieldAudio}, signal, undefined, () => {
+    signal.removeEventListener("abort",cancelLookup);
+    const replay = fieldAudio && {...fieldAudio,inference:fieldAudio.inference ?? lookupTask};
+    const stream = beginCreatureVoiceStream(assetId, profile, {...moment, fieldAudio:replay}, signal, undefined, () => {
       caption.end = performance.now() + 15000;
     });
     void stream.completed.then(played => {
@@ -420,7 +443,7 @@ export function speakFieldLine(
     const addressed = lookup.addressedBase(text);
     if (addressed) caption.end = readingEnd + 1500;
     const fieldAudio: FieldVoiceAudio | undefined = await lookup.take(assetId, profile, moment.temperament,
-      text, nextNeuralPhraseEnd(text, 0, true) === text.length, signal);
+      text, nextNeuralPhraseEnd(text, 0, true) === text.length, lookupTask.signal);
     const pending = fieldAudio?.inference;
     if (!current()) { pending?.abort(); return; }
     if (addressed && !fieldAudio?.cached) {
@@ -448,8 +471,7 @@ export function speakFieldLine(
 }
 
 export function cancelCreatureVoice() {
-  activeStreamCancel?.();
-  activeStreamCancel = null;
+  activeSpeech?.abort();
 }
 
 /**
@@ -471,6 +493,8 @@ export function beginCreatureVoiceStream(
   let context: AudioContext | null = null;
   let analyser: AnalyserNode | null = null;
   let filter: BiquadFilterNode | null = null;
+  let warmth: BiquadFilterNode | undefined;
+  const resonance = speakingMoment.resonance;
   let gain: GainNode | null = null;
   let firstTextAt = 0;
   let finishing = false;
@@ -486,7 +510,11 @@ export function beginCreatureVoiceStream(
   let resolveCompleted!: (played: boolean) => void;
   const completed = new Promise<boolean>((resolve) => { resolveCompleted = resolve; });
 
-  const mouth = speakingMoment.onMouth ?? ((amount: number) => emitMouth(assetId, amount));
+  let carried = false;
+  const mouth = (amount:number) => {
+    if (!carried && speakingMoment.onMouth) speakingMoment.onMouth(amount);
+    else emitMouth(assetId,amount);
+  };
   const stopMouth = () => {
     if (animationFrame) cancelAnimationFrame(animationFrame);
     animationFrame = 0;
@@ -497,7 +525,9 @@ export function beginCreatureVoiceStream(
     if (settled) return;
     settled = true;
     signal.removeEventListener("abort", abort);
-    if (activeStreamCancel === abort) activeStreamCancel = null;
+    if (activeSpeech?.abort === abort) activeSpeech = undefined;
+    context?.removeEventListener?.("statechange", interrupted);
+    warmth?.disconnect();
     stopMouth();
     analyser?.disconnect();
     filter?.disconnect();
@@ -531,30 +561,72 @@ export function beginCreatureVoiceStream(
         return;
       }
       analyser.getByteTimeDomainData(waveform);
-      const energy = waveform.reduce((sum, value) => sum + Math.abs(value - 128), 0) / waveform.length / 31;
-      mouth(Math.max(.02, Math.min(1, energy * neural.mouthResponse)));
+      const rms = Math.sqrt(waveform.reduce((sum,v) => sum + (v-128)**2,0) / waveform.length);
+      // Expression follows the vocal energy even with the game volume down.
+      const level = rms / Math.max(.12, delivery?.presence ?? 1);
+      mouth(Math.min(1, Math.max(0,level-.7) * neural.mouthResponse / 19));
       animationFrame = requestAnimationFrame(animate);
     };
     animate();
   };
 
+  // Safari can interrupt the game's graph when dictation releases the mic.
+  // Resume that same graph once, including when a buffer is already playing.
+  let recovery: Promise<void> | undefined;
+  const resume = (ctx:AudioContext) => {
+    if (recovery) return recovery;
+    recovery = new Promise<void>((resolve)=>{
+      const done = () => {
+        clearTimeout(timer);
+        ctx.removeEventListener("statechange",check);
+        inference.signal.removeEventListener("abort",done);
+        resolve();
+      };
+      const check = () => { if (ctx.state==="running" || ctx.state==="closed") done(); };
+      const timer = setTimeout(done,900);
+      ctx.addEventListener("statechange",check);
+      inference.signal.addEventListener("abort",done,{once:true});
+      void ctx.resume().then(check,check);
+    }).finally(()=>{ recovery=undefined; });
+    return recovery;
+  };
+  function interrupted() {
+    const ctx=context;
+    if (!ctx || settled || !sources.size || ctx.state==="running" || document.hidden) return;
+    void resume(ctx).then(()=>{
+      if (ctx.state!=="running" && !settled) abort();
+    });
+  }
   const ensureGraph = async () => {
-    context = speakingMoment.fieldContext ?? audioContext();
-    if (!speakingMoment.fieldContext && context.state !== "running") await context.resume();
-    if (settled || signal.aborted) throw new Error("creature_voice_cancelled");
+    const field=speakingMoment.fieldContext;
+    context ??= field && field.state!=="closed" ? field : audioContext();
+    if (context.state !== "running") {
+      if (speakingMoment.conversation || carried) await resume(context);
+      else if (!field) await context.resume();
+    }
+    if (settled || inference.signal.aborted) throw new Error("creature_voice_cancelled");
     if (context.state !== "running") throw new Error("creature_voice_audio_locked");
     if (analyser && filter && gain) return { context, analyser, filter, gain };
     analyser = context.createAnalyser();
-    analyser.fftSize = 64;
+    if (speakingMoment.conversation || carried) context.addEventListener?.("statechange",interrupted);
+    analyser.fftSize = 256;
     analyser.smoothingTimeConstant = .2;
     filter = context.createBiquadFilter();
     filter.type = "peaking";
-    filter.frequency.value = neural.brightnessHz;
-    filter.Q.value = .72;
-    filter.gain.value = (neural.pitch - 1) * 28 + (delivery?.air ?? 0);
+    filter.frequency.value = neural.brightnessHz * (resonance?.brightness ?? 1);
+    filter.Q.value = resonance?.focus ?? .72;
+    filter.gain.value = (neural.pitch - 1) * 28 + (delivery?.air ?? 0) + (resonance?.air ?? 0);
     gain = context.createGain();
     gain.gain.value = neural.volume * (delivery?.presence ?? 1);
-    filter.connect(gain);
+    if (resonance) {
+      warmth = context.createBiquadFilter();
+      warmth.type = "peaking";
+      warmth.frequency.value = resonance.warmthHz;
+      warmth.Q.value = .88;
+      warmth.gain.value = resonance.warmthDb;
+      filter.connect(warmth);
+      warmth.connect(gain);
+    } else filter.connect(gain);
     gain.connect(analyser);
     analyser.connect(context.destination);
     return { context, analyser, filter, gain };
@@ -566,12 +638,12 @@ export function beginCreatureVoiceStream(
     graph: Awaited<ReturnType<typeof ensureGraph>>,
     engine: "receiz-proof-source-filter" | "receiz-proof-neural-offline"
   ) => {
-      if (settled || signal.aborted) return;
+      if (settled || inference.signal.aborted) return;
       const source = graph.context.createBufferSource();
       source.buffer = buffer;
       source.playbackRate.value = 1;
       const cents = engine === "receiz-proof-neural-offline"
-        ? 1_200 * Math.log2(neural.pitch) + (delivery?.register ?? 0)
+        ? 1_200 * Math.log2(neural.pitch) + (delivery?.register ?? 0) + (resonance?.cents ?? 0)
         : 0;
       if (source.detune) source.detune.value = cents;
       source.connect(graph.filter);
@@ -616,7 +688,7 @@ export function beginCreatureVoiceStream(
   };
 
   const queueChunk = async (chunk: CreatureVoiceChunk) => {
-    if (settled || signal.aborted) return;
+    if (settled || inference.signal.aborted) return;
     if (chunk.voiceSignature && chunk.voiceSignature !== neural.signature) {
       throw new Error("creature_voice_signature_mismatch");
     }
@@ -655,7 +727,7 @@ export function beginCreatureVoiceStream(
   };
 
   const queueLocalProofVoice = async () => {
-    if (!accumulatedText.trim() || settled || signal.aborted) return;
+    if (!accumulatedText.trim() || settled || inference.signal.aborted) return;
     pendingDecodes += 1;
     try {
       const graph = await ensureGraph();
@@ -681,23 +753,28 @@ export function beginCreatureVoiceStream(
     pendingDecodes++;
     inFlight++;
     const synthesize = () => renderLocalNeuralVoice(phrase, neural, inference.signal, speakingMoment.temperament, speakingMoment.neuralOnly);
-    const render = () => synthesize().catch(error=>{
-      // One retry of an unplayed phrase on a ready voice worker. Never
-      // restart the model on a timeout, a user interruption or a swap.
-      if (!speakingMoment.neuralOnly || inference.signal.aborted || !localNeuralVoiceReady()
+    const live = () => synthesize().catch(error=>{
+      // Retry an unplayed phrase once. A foreground call may replace a
+      // crashed worker, never a timed-out, hidden or superseded utterance.
+      if (!speakingMoment.neuralOnly || inference.signal.aborted || document.hidden
+        || (!localNeuralVoiceReady() && !speakingMoment.conversation)
         || !(error instanceof Error) || error.message!=="wildz_local_neural_voice_failed") throw error;
       return synthesize();
     });
+    const render = () => {
+      const clip = speakingMoment.conversation && packedCallAudio(neural,speakingMoment.temperament,phrase,localNeuralVoiceReady());
+      return clip ? clip.then(audio=>audio ?? live()) : live();
+    };
     const fixed = replay?.text === phrase ? replay : undefined;
     const audio = prepared ?? (fixed?.cached ? Promise.resolve(fixed.cached) : (speakingMoment.phrases
       ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, inference.signal, render)
       : render()).catch(() => null));
     neuralChain = neuralChain.then(async () => {
-      if (settled || signal.aborted) return;
+      if (settled || inference.signal.aborted) return;
+      const rendered = await audio;
+      if (settled || inference.signal.aborted) return;
       const graph = await ensureGraph();
       try {
-        const rendered = await audio;
-        if (settled || signal.aborted) return;
         if (!rendered) throw new Error("creature_voice_unavailable");
         // A streamed lead has already been trimmed and paced to measure
         // the available speaking time. Never shorten those pauses twice.
@@ -711,9 +788,9 @@ export function beginCreatureVoiceStream(
         conditionNeuralVoice(channel, rendered.sampleRate, neural, speakingMoment);
         scheduleBuffer(buffer, phrase, graph, "receiz-proof-neural-offline");
         if (fixed?.ending) nextStartAt += .02; // remaining comma breath after both edge pads
-        if (fixed?.cache && !fixed.cached && !signal.aborted) void fixed.cache.save(rendered);
+        if (fixed?.cache && !fixed.cached && !inference.signal.aborted) void fixed.cache.save(rendered);
       } catch {
-        if (settled || signal.aborted || speakingMoment.fieldContext || speakingMoment.neuralOnly) return;
+        if (settled || inference.signal.aborted || speakingMoment.fieldContext || speakingMoment.neuralOnly) return;
         // The proof instrument is an always-local acoustic floor. This affects
         // neither authored text nor memory and is never surfaced as a failure.
         const buffer = synthesizeProofVoice(graph.context, phrase, neural, speakingMoment, performanceEnrichment);
@@ -728,11 +805,12 @@ export function beginCreatureVoiceStream(
   };
 
   const queueAvailableNeuralPhrases = (final: boolean) => {
-    while (!settled && !signal.aborted && inFlight < 2) {
+    while (!settled && !inference.signal.aborted && inFlight < 2) {
       // A verified pack can contain a complete line with several clauses.
       // Consume it once, without asking the worker to generate its fragments.
+      const recordedEnd = speakingMoment.conversation ? packedCallEnd(accumulatedText,neuralTextCursor) : undefined;
       const end = replay?.cached && replay.text === accumulatedText
-        ? accumulatedText.length : nextNeuralPhraseEnd(accumulatedText, neuralTextCursor, final);
+        ? accumulatedText.length : recordedEnd ?? nextNeuralPhraseEnd(accumulatedText, neuralTextCursor, final);
       if (end <= neuralTextCursor) break;
       const phrase = accumulatedText.slice(neuralTextCursor, end).trim();
       neuralTextCursor = end;
@@ -746,13 +824,22 @@ export function beginCreatureVoiceStream(
   };
 
   cancelCreatureVoice();
-  activeStreamCancel = abort;
+  activeSpeech = {
+    assetId,abort,completed,
+    carry(phrases) {
+      if (carried || !speakingMoment.onMouth || phrases !== speakingMoment.phrases) return;
+      // The dialog takes over the same source before field cleanup runs.
+      carried = true;
+      signal.removeEventListener("abort",abort);
+      context?.addEventListener?.("statechange",interrupted);
+    }
+  };
   signal.addEventListener("abort", abort, { once: true });
-  if (!speakingMoment.quickVoice && !replay?.cached) prepareLocalNeuralVoice();
+  if (!speakingMoment.quickVoice && !replay?.cached && !speakingMoment.conversation) prepareLocalNeuralVoice();
 
   return {
     pushText(delta) {
-      if (finishing || settled || signal.aborted) return;
+      if (finishing || settled || inference.signal.aborted) return;
       if (delta && !firstTextAt) firstTextAt = performance.now();
       accumulatedText += delta;
       useLocalNeural ||= neuralAvailable();

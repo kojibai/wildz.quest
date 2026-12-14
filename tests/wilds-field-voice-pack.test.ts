@@ -3,10 +3,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import manifest from "../src/features/play/field-voice-packs.json" with { type: "json" };
+import calls from "../src/features/play/call-voice-packs.json" with { type: "json" };
+import { callVoiceLines } from "../src/features/play/call-voice-lines";
 import moments from "../src/features/play/field-moment-packs.json" with { type: "json" };
 import { fieldMomentLines } from "../src/features/play/field-voice-lines";
 import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
-import { fitFieldTempo, packedFieldAudio } from "../src/features/play/field-voice-pack";
+import { packedCallEnd, fitFieldTempo, packedFieldAudio } from "../src/features/play/field-voice-pack";
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 import { createWorkerHarness } from "./support/pwa-worker-harness";
 
@@ -19,11 +21,13 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.equal(new Set(manifest.lines).size,33);
   assert.deepEqual(moments.lines,fieldMomentLines);
   assert.equal(new Set([...manifest.lines,...moments.lines]).size,124);
-  for (const bank of [manifest,moments]) verifyBank(bank);
+  assert.deepEqual(calls.lines,callVoiceLines);
+  assert.equal(new Set(calls.lines).size, calls.lines.length);
+  for (const bank of [manifest,moments,calls]) verifyBank(bank);
 
   function verifyBank(manifest: typeof moments) {
     assert.equal(manifest.payload,source.payloadId);
-    for(const line of manifest.lines) assert.ok(dialogue.includes(JSON.stringify(line)),line);
+    if (manifest!==calls) for(const line of manifest.lines) assert.ok(dialogue.includes(JSON.stringify(line)),line);
     assert.equal(manifest.packs.length,6*manifest.groups);
     for(let group=0;group<manifest.groups;group++) for(const voice of ["af_heart","am_michael"]) {
       assert.deepEqual(manifest.packs.filter(p=>p.voice===voice && p.group===group).map(p=>p.share),[.05,.11,.17]);
@@ -162,5 +166,22 @@ test("temperament changes duration without shifting the voice fundamental",()=>{
     for(let i=1;i<fitted.length;i++) if(fitted[i-1]!<=0 && fitted[i]!>0)rises++;
     assert.ok(Math.abs(24000*rises/fitted.length-200)<1);
     assert.ok(fitted.every(Number.isFinite));
+  }
+});
+
+test("call packs match complete sentences only and keep mixed replies together",()=>{
+  const prior=Object.getOwnPropertyDescriptor(globalThis,"window");
+  try {
+    Object.defineProperty(globalThis,"window",{configurable:true,value:{OfflineAudioContext:class {}}});
+    const first=callVoiceLines[0]!, second=callVoiceLines[1]!;
+    const reply=first+" "+second;
+    assert.equal(packedCallEnd(reply,0),first.length);
+    assert.equal(packedCallEnd(reply,first.length),reply.length);
+    for(const text of [first+"ly",first+" I can see you, Ari.",first.slice(0,-1)]) {
+      assert.equal(packedCallEnd(text,0),undefined);
+    }
+  } finally {
+    if(prior)Object.defineProperty(globalThis,"window",prior);
+    else Reflect.deleteProperty(globalThis,"window");
   }
 });

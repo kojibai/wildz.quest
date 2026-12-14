@@ -10,7 +10,7 @@ import { localNeuralVoiceStarted, renderLocalNeuralVoice } from "./local-neural-
 import { createFieldVoiceLookup } from "./field-voice-cache";
 import { prepareFieldOpening, speakFieldLine, creatureVoiceBusy, createVoicePhraseCache } from "./creature-voice-playback";
 import { trailDelivery } from "./creature-voice-expression";
-import { creatureVoiceSignature } from "./creature-voice-signature";
+import { creatureVoiceResonance, creatureVoiceSignature } from "./creature-voice-signature";
 import { useWildsReadability } from "./WildsReadabilityContext";
 import { creatureForm } from "./creature-catalog";
 import type { TrailLight } from "./wilds-trail-light";
@@ -237,7 +237,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
         const controller = new AbortController();
         voice.current = controller;
         speakFieldLine(asset.id, speaker, line.text, {
-          uPulse, birthMomentMs: Date.parse(asset.manifest.capturedAt), fieldContext: context, temperament, phrases,
+          uPulse, resonance: creatureVoiceResonance(asset), birthMomentMs: Date.parse(asset.manifest.capturedAt), fieldContext: context, temperament, phrases,
           onMouth: amount => { motion.mouth = Math.min(1, amount / Math.max(.15, volume)); },
           performance: trailDelivery(condition.fatigue, volume, line.tone)
         }, controller.signal, motion, opening);

@@ -239,8 +239,8 @@ import { creatureCareNotificationSchedule, WILDZ_CARE_PERIODIC_TAG } from "@/fea
 import { WILDZ_CARE_NOTIFICATIONS_READY, WILDZ_CARE_SCHEDULE_MESSAGE } from "@/features/pwa/pwa-events";
 import {farewellMs} from "./call-pose";
 import { warmCompanionMind } from "./creature-mind-runtime";
-import { prepareLocalNeuralVoice } from "./local-neural-voice";
-import { createVoicePhraseCache } from "./creature-voice-playback";
+import { warmLocalNeuralVoice } from "./local-neural-voice";
+import { carryCreatureVoice, createVoicePhraseCache } from "./creature-voice-playback";
 import type { TrailSensor } from "./wilds-kai-wind";
 import { explorerFirstName } from "./wilds-field-reaction";
 import { isDiscoveryPhase } from "./encounter-state";
@@ -3336,7 +3336,7 @@ export function PlayCampaign({
   useEffect(() => {
     if (!warmGreeting || document.hidden) return;
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-    if (!connection?.saveData && !connection?.effectiveType?.includes("2g")) prepareLocalNeuralVoice();
+    if (!connection?.saveData && !connection?.effectiveType?.includes("2g")) warmLocalNeuralVoice();
   }, [warmGreeting]);
 
   if (!enabled) {
@@ -5287,7 +5287,10 @@ export function PlayCampaign({
                 if (!canUseWorldStage()) return;
                 const last=fieldCaption.current;
                 const quote=last?.owner===ownerReceizId && last.assetId===activeAsset.id && performance.now()<last.until ? last.text : undefined;
-                if (!transmission) claimPlayModalOwner("talk",origin);
+                if (!transmission) {
+                  carryCreatureVoice(activeAsset.id,trailSpeech);
+                  claimPlayModalOwner("talk",origin);
+                }
                 // Expanding an active radio turn only changes its surface.
                 // Preserve the request, audio and exact observation in flight.
                 if (!transmission && conversation?.transmission) {

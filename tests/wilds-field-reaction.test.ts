@@ -10,7 +10,7 @@ import { applyWildsInput, initialPlayState, restorePlayState, serializePlayState
 import { encounterFromSearch, isDiscoveryPhase } from "../src/features/play/encounter-state";
 import { readWildsCrewCondition } from "../src/features/play/wilds-crew-policy";
 import { projectCreatureBrain } from "../src/features/play/creature-consciousness";
-import { creatureVoiceSignature } from "../src/features/play/creature-voice-signature";
+import { creatureVoiceResonance, creatureVoiceSignature } from "../src/features/play/creature-voice-signature";
 import type { WildsEcologySite } from "../src/features/play/wilds-ecology";
 import type { WildsDiscoverySiteProjection } from "../src/features/play/wilds-discovery-sites";
 
@@ -23,6 +23,7 @@ test("an empty scan still allows the held leader to speak after cold reopen and 
   // Run the legacy fixture through the real v1 -> living card admission once.
   const established = restorePlayState(serializePlayState(initialPlayState));
   const card = established.inventory[0]!;
+  assert.deepEqual(creatureVoiceResonance(card),creatureVoiceResonance(initialPlayState.inventory[0]!));
   assert.equal(creatureVoiceSignature(card),creatureVoiceSignature(initialPlayState.inventory[0]!));
   const player = { ...established.player, x: 5321, z: -33558 };
   const encounter = encounterFromSearch({kind:"empty"},player,card.manifest.capturedAt,card.manifest.ownerReceizId);
@@ -52,6 +53,8 @@ test("an empty scan still allows the held leader to speak after cold reopen and 
 test("voice identity and first name are independent across a cold reopen", () => {
   const card=initialPlayState.inventory[0]!;
   const reopened=JSON.parse(JSON.stringify(card));
+  assert.ok(creatureVoiceResonance(card));
+  assert.deepEqual(creatureVoiceResonance(reopened),creatureVoiceResonance(card));
   assert.equal(creatureVoiceSignature(reopened),projectCreatureBrain(card).performance.neuralInterface.signature);
   for(const value of ["Wildz Explorer","Explorer","wildz explorer 10","@handle","actor.receiz.id",undefined,""]) assert.equal(explorerFirstName(value),"");
   assert.equal(explorerFirstName("  Ana-María   Santos  "),"Ana-María");

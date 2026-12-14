@@ -3,6 +3,7 @@ import type { RenderedVoice } from "./local-neural-voice";
 import { voiceCache } from "./local-voice-assets";
 import core from "./field-voice-packs.json" with { type: "json" };
 import { joinSpeech } from "./speech-cadence";
+import calls from "./call-voice-packs.json" with { type: "json" };
 import { fieldMomentLines } from "./field-voice-lines";
 
 type Pack = typeof core.packs[number];
@@ -153,6 +154,33 @@ export async function packedFieldAudio(profile:Profile, temperament:string|undef
         return readClip(bank,extra,profile,temperament);
       });
   },deadlineMs);
+}
+
+// Match only whole, already chosen sentences. Never substitute a similar
+// line, or join a pre-recorded prefix to a different word or name.
+const callSlots = new Map(calls.lines.map((line,index)=>[line,index]));
+export function packedCallEnd(text:string,cursor:number) {
+  if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
+  // A mixed recorded/live sentence pair is better rendered together:
+  // a second cold inference would turn the sentence break into a stall.
+  const remaining=text.slice(cursor).trimEnd();
+  const sentences=/\s*[^.!?]+[.!?](?=\s|$)/y;
+  let firstEnd:number|undefined;
+  while (sentences.lastIndex<remaining.length) {
+    const sentence=sentences.exec(remaining);
+    if (!sentence || !callSlots.has(sentence[0].trim())) return;
+    firstEnd ??= cursor+sentences.lastIndex;
+  }
+  return firstEnd;
+}
+
+export function packedCallAudio(profile:Profile, temperament:string|undefined, phrase:string, warm=false) {
+  const slot=callSlots.get(phrase);
+  if (slot===undefined || calls.payload!==core.payload || typeof window==="undefined"
+    || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
+  // A busy phone can finish decoding just after the warm-worker deadline.
+  // Allow that exact clip to finish before allocating a cold model.
+  return withDeadline(()=>readClip(calls,slot,profile,temperament),warm ? 350 : 900);
 }
 
 async function withDeadline(read:()=>Promise<RenderedVoice|undefined>,deadlineMs=250) {
