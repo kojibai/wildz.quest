@@ -63,6 +63,8 @@ export default function PlayerGameplayBrowserFixture() {
     const swim = route === 'swim';
     const waterfall = route === 'waterfall';
     const builtLedge = route === 'built-ledge';
+    const summit = route === 'summit' ? admitWildsDiscoveryPhysicalNeighborhood(3, 2).climbingLandmarks
+      ?.find(value => value.id === 'wildz.climbing-landmark.v1:3:2')?.ridge.nodes.reduce((a,b) => a.topY > b.topY ? a : b) : undefined;
     const regionalLedge = route === 'regional-ledge'
       ? admitWildsDiscoveryPhysicalNeighborhood(3, 2).climbingLandmarks?.find(value => value.id === 'wildz.climbing-landmark.v1:3:2')?.ledges[1]
       : undefined;
@@ -81,7 +83,7 @@ export default function PlayerGameplayBrowserFixture() {
       : undefined;
     const prey = route === 'hunt' ? projectWildsWildAnimals({ player: { x: 4995, z: 4999 }, radius: 25, kaiUPulse: observeWildsKaiUPulse() })[0] : undefined;
     const regionalStart = regionalLedge ? { x: regionalLedge.x + Math.sin(regionalLedge.heading) * .56, z: regionalLedge.z + Math.cos(regionalLedge.heading) * .56 } : undefined;
-    const start = waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
+    const start = (summit && {x:summit.x,z:summit.z}) ?? waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
       : route === 'echoes' ? { x: MORTAL_ARENA_POSITION.x, z: MORTAL_ARENA_POSITION.z + 3 }
       : route === 'hollow' ? { x: WAYFINDER_HOLLOW.position.x, z: WAYFINDER_HOLLOW.position.z + 8 }
       : route === 'vault-rock' ? { x: 182.230797, z: 209.294679 }
@@ -189,7 +191,7 @@ export default function PlayerGameplayBrowserFixture() {
         id:instance.instanceId,head:instance.head,pose:instance.pose,plan:command.planDigest,worker:command.workerSources[0]?.card.manifest.ownerReceizId,materials:instance.embeddedResources
       })))}</output>}
     </nav>
-    {marketOpen&&localIdentity?<div style={{position:'fixed',inset:40,zIndex:1900,overflow:'auto'}}><WildzMarketSheet service={marketService} connected /></div>:null}
+    {marketOpen?<div className="wildz-app wildz-shell-overlay" role="dialog" aria-modal="true" aria-label="market panel" data-surface="market" data-presentation="popover"><WildzMarketSheet service={marketService} connected={localIdentity} onClose={()=>setMarketOpen(false)} /></div>:null}
     <div className="wildz-app"><PlayCampaign key={`${sleeping}:${movementMode}`} enabled networkEnabled={false} creationController={fixture.building ? undefined : fixture.controller}
       ownerReceizId={fixture.owner} initialState={initial} initialWorld={{projection: fixture.queue.current(), mode: "kai_live"}}
       initialPlayerContinuity={continuity} crewCustody={fixture.crewCustody}
@@ -197,6 +199,7 @@ export default function PlayerGameplayBrowserFixture() {
       playerDisplayName="Gameplay fixture" walletAuthorityGeneration="fixture" walletIdentityKey={fixture.owner}
       walletReadIdentityKey={localIdentity?'a'.repeat(64):undefined} walletPublicUsername={localIdentity?'player_gameplay_fixture':null}
       onMarketServiceChange={setMarketService}
+      shellOverlayOwner={marketOpen ? "market" : "none"} onOpenMarket={()=>setMarketOpen(true)}
       onPlayStateChange={state => setObserved(state)} onPrepareCard={async () => {throw Error("fixture_export_disabled");}}
       onExportCard={async () => {}} onExportVault={async () => {}} vaultAdmission={null}
       onRestoreArtifact={async () => {throw Error("fixture_import_disabled");}} onRestoreRoamingCapture={async () => {throw Error("fixture_import_disabled");}} />

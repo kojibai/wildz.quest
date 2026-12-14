@@ -47,6 +47,7 @@ type SpeakingMoment = Readonly<{
   temperament?: string;
   performance?: ReturnType<typeof creatureVoiceExpression>;
   quickVoice?: boolean;
+  neuralOnly?: boolean;
   fieldContext?: AudioContext;
   fieldAudio?: FieldVoiceAudio;
   onMouth?: (value: number) => void;
@@ -659,7 +660,7 @@ export function beginCreatureVoiceStream(
   };
 
   const replay = speakingMoment.fieldAudio;
-  const neuralAvailable = () => !speakingMoment.quickVoice && (!!replay?.cached || localNeuralVoiceReady());
+  const neuralAvailable = () => !speakingMoment.quickVoice && (speakingMoment.neuralOnly || !!replay?.cached || localNeuralVoiceReady());
   let useLocalNeural = neuralAvailable();
   let neuralTextCursor = 0;
   let neuralChain = Promise.resolve();
@@ -671,7 +672,7 @@ export function beginCreatureVoiceStream(
   const queueNeuralPhrase = (phrase: string, prepared?:Promise<RenderedVoice|undefined>) => {
     pendingDecodes++;
     inFlight++;
-    const render = () => renderLocalNeuralVoice(phrase, neural, inference.signal, speakingMoment.temperament);
+    const render = () => renderLocalNeuralVoice(phrase, neural, inference.signal, speakingMoment.temperament, speakingMoment.neuralOnly);
     const fixed = replay?.text === phrase ? replay : undefined;
     const audio = prepared ?? (fixed?.cached ? Promise.resolve(fixed.cached) : (speakingMoment.phrases
       ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, inference.signal, render)
@@ -697,7 +698,7 @@ export function beginCreatureVoiceStream(
         if (fixed?.ending) nextStartAt += .049; // remaining comma breath after both edge pads
         if (fixed?.cache && !fixed.cached && !signal.aborted) void fixed.cache.save(rendered);
       } catch {
-        if (settled || signal.aborted || speakingMoment.fieldContext) return;
+        if (settled || signal.aborted || speakingMoment.fieldContext || speakingMoment.neuralOnly) return;
         // The proof instrument is an always-local acoustic floor. This affects
         // neither authored text nor memory and is never surfaced as a failure.
         const buffer = synthesizeProofVoice(graph.context, phrase, neural, speakingMoment, performanceEnrichment);

@@ -117,10 +117,14 @@ const nextConfig = {
       ...["/", "/market", "/test-fixtures/wallet"].map(source => ({
         source,
         headers: [
-          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
+          { key: "Permissions-Policy", value: source === "/" ? "camera=(self), microphone=(self), geolocation=()" : "camera=(self), microphone=(), geolocation=()" },
           { key: "Content-Security-Policy", value: contentSecurityPolicy(process.env.NODE_ENV) + "; frame-src 'self' https://receiz.com" }
         ]
       })),
+      {
+        source: "/test-fixtures/player-gameplay",
+        headers: [{ key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" }]
+      },
       {
         source: "/sw.js",
         headers: [

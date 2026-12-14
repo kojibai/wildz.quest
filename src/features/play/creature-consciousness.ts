@@ -147,6 +147,7 @@ export type CreatureBrainProjection = Readonly<{
 export type CreatureObserverRequest = Readonly<{
   card: PortableCardAsset;
   cardAdmission?: unknown;
+  fieldLine?: string;
   message: string;
   clientUserMessageId?: string;
   kai: Readonly<{
@@ -359,6 +360,7 @@ export function parseCreatureObserverRequest(value: unknown): CreatureObserverRe
   }
   return {
     card: record.card as PortableCardAsset,
+    ...(typeof record.fieldLine === "string" && record.fieldLine.length <= 200 ? {fieldLine:compactText(record.fieldLine,200)} : {}),
     ...(record.cardAdmission !== undefined ? { cardAdmission: record.cardAdmission } : {}),
     message,
     kai: {

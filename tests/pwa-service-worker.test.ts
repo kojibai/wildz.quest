@@ -425,3 +425,17 @@ test("the arena and explorer retain each public surface offline without admittin
   }
   assert.equal((await worker.cacheKeys(SHELL_CACHE)).length,names.length);
 });
+
+test("only the shipped Market backdrop joins shell storage on first use",async()=>{
+  let offline=false;
+  const worker=createWorkerHarness({release:RELEASE,fetch:async request=>{
+    if(offline)throw new Error("offline");
+    return new Response(request.url,{headers:{"content-type":"image/webp"}});
+  }});
+  const load=(name:string)=>worker.dispatchFetch({method:"GET",mode:"cors",url:"https://wildz.quest/images/market/"+name+".webp"});
+  await load("forest-header");
+  await load("other");
+  offline=true;
+  assert.equal(await (await load("forest-header")).response?.text(),"https://wildz.quest/images/market/forest-header.webp");
+  assert.equal((await worker.cacheKeys(SHELL_CACHE)).length,1);
+});

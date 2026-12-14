@@ -151,7 +151,7 @@ import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS } from "@/features/p
 import { WILDS_TERRAIN_TILE_SIZE, wildsTerrainElevation } from "@/features/play/wilds-terrain-authority";
 import { arenaFloorY } from "./wilds-arena-floor";
 import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites";
-import { wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsMountainCameraPosition, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeEncounter, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
+import { summitFormation, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsMountainCameraPosition, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeEncounter, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
 import { createWildsFlightCameraControlState, writeWildsFlightCameraControlState } from "@/features/play/wilds-flight-camera";
 import { projectWildsInteractionSurfacePoint, type WildsInteractionSurfacePoint } from "@/features/play/wilds-surface-interaction";
 import { completeWildsWorkPresentation, projectWildsHarvestWorkPhase, writeWildsWorkApproachAnchor, type WildsActiveWorkSource } from "@/features/play/wilds-work-presentation";
@@ -1182,7 +1182,7 @@ function useCrewFollower(input: {
   const directState = useRef(createWildsCrewPathStepState());
   const target = useRef({ x: input.player.x, y: input.terrainElevation, z: input.player.z });
   const workAnchor = useRef({ sourceId: "", startedAtMs: NaN, x: 0, z: 0 });
-  const targetFloor = useRef({ x: NaN, z: NaN, runtime: input.siteRuntime, space: "", interiorFloor: NaN, y: input.terrainElevation });
+  const targetFloor = useRef({ x: NaN, z: NaN, perch: undefined as ReturnType<typeof summitFormation>, floor: NaN, runtime: input.siteRuntime, space: "", interiorFloor: NaN, y: input.terrainElevation });
   const directWaypoints = useRef<Readonly<WildsCrewNavigationPoint>[]>([target.current]);
   const path = useRef<readonly Readonly<WildsCrewNavigationPoint>[]>([]);
   const latest = useRef(input); latest.current = input;
@@ -1247,12 +1247,18 @@ function useCrewFollower(input: {
     }
     const cached = targetFloor.current;
     const interiorFloor = current.siteSpace.spaceId === "wildz.space.outer.v1" ? 0 : current.terrainElevation;
-    if (cached.x !== x || cached.z !== z || cached.runtime !== current.siteRuntime || cached.space !== current.siteSpace.spaceId || cached.interiorFloor !== interiorFloor) {
+    const formationFloor = current.mode === "follow" && !current.workSource && !excursion &&
+      current.locomotion === "ground" && !returningFromWork.current ? current.terrainElevation : -Infinity;
+    if (cached.x !== x || cached.z !== z || cached.floor !== formationFloor || cached.runtime !== current.siteRuntime || cached.space !== current.siteSpace.spaceId || cached.interiorFloor !== interiorFloor) {
       const fallback = current.siteSpace.spaceId === "wildz.space.outer.v1" ? wildsTerrainElevation(x, z) : current.terrainElevation;
       cached.y = wildsSiteRuntimeGroundY(current.siteRuntime, current.siteSpace.spaceId, x, z, fallback);
+      cached.floor = formationFloor;
+      cached.perch = formationFloor - cached.y > 1.2
+        ? summitFormation(current.siteRuntime,current.siteSpace.spaceId,current.player,formationFloor,x,z) : undefined;
       cached.x = x; cached.z = z; cached.runtime = current.siteRuntime; cached.space = current.siteSpace.spaceId; cached.interiorFloor = interiorFloor;
     }
     target.current.x = x; target.current.z = z; target.current.y = !current.workSource && excursion?.spaceId === current.siteSpace.spaceId ? excursion.target.y : cached.y;
+    if (cached.perch) Object.assign(target.current,cached.perch);
     const alternate = fallbackTarget.current;
     if (alternate && Math.hypot(x - alternate.requestedX, z - alternate.requestedZ) <= .35) {
       target.current.x = alternate.target.x; target.current.y = alternate.target.y; target.current.z = alternate.target.z;

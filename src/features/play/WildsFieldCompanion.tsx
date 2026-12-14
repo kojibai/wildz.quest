@@ -21,7 +21,9 @@ import type { AdventureCardCondition } from "./adventure/card-condition";
 import type { WildsWorldProjection } from "./wilds-world-state";
 import type { WildsPresenceMotion } from "./wilds-presence-motion";
 import type { DiveSample } from "./wilds-dive";
-import type { WildsSiteRuntimeProjection } from "./wilds-site-runtime";
+import { createSummitVisit, type WildsJourneyInput } from "./wilds-journey";
+import type { WildsVerticalTraversalState } from "./wilds-vertical-traversal";
+import { wildsSummitAt, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { nearbyWildsEcologySites } from "./wilds-nearby-ecology";
 import { isDiscoveryPhase } from "./encounter-state";
 import { projectWildsDiscoveryHint } from "./wilds-discovery-hint";
@@ -36,6 +38,10 @@ import styles from "./WildsFieldCompanion.module.css";
 export type FieldInput = {
   session?: ReturnType<typeof createFieldSession>;
   dive?: DiveSample;
+  talking?:boolean;
+  onCaption?:(assetId:string,text:string,until:number)=>void;
+  feet?: RefObject<WildsVerticalTraversalState>;
+  remember?: (note: WildsJourneyInput) => void;
   fire?:TrailLight["fire"]; hand?:TrailLight["hand"]; activeLight?:boolean;
   packFriend?:FieldObservation["packFriend"]; meetDistance?:number; illuminate?:()=>void;
   track?: (destination: NonNullable<FieldReaction["route"]>) => void;
@@ -48,6 +54,10 @@ export type FieldExpression = {
   recognition?:number;
   settle?:number; mouth: number; start: number; end: number; tone?: FieldReaction["tone"]; target?: FieldReaction["target"];
 };
+
+function createFieldVisit() {
+  return { observe:createSummitVisit(), next:0, current:undefined as FieldObservation["summit"] };
+}
 
 // The actor, its private speech and directional attention all read this one
 // short-lived performance. No writes to the shared world or creature history.
@@ -86,6 +96,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
   const trails = useMemo(() => createFieldTrails(runtime.sites), [runtime.sites]);
   const known = useMemo(() => new Set(state.explorationAtlas.siteKeys), [state.explorationAtlas.siteKeys]);
   const fallbackWeather = useMemo(createWildsKaiWeatherSample, []);
+  const visit = useMemo(createFieldVisit, [memory]);
   const next = useRef(0);
   const lineTravel = useRef(travel);
   const voice = useRef<AbortController | null>(null);
@@ -123,6 +134,19 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     };
   }, [active,motion,opening]);
   useEffect(() => { voice.current?.abort(); }, [volume]);
+  useEffect(()=>{
+    if (!field?.talking || !asset?.id) return;
+    const animate=(event:Event)=>{
+      const detail=(event as CustomEvent<{assetId:string;openness:number}>).detail;
+      if (detail?.assetId!==asset.id) return;
+      const now=performance.now();
+      if (motion.end<now) { motion.start=now; motion.recognition=0; motion.tone="soft"; }
+      motion.mouth=detail.openness;
+      motion.end=now+180;
+    };
+    window.addEventListener("wildz-creature-mouth",animate);
+    return ()=>{window.removeEventListener("wildz-creature-mouth",animate);motion.mouth=motion.end=0;};
+  },[field?.talking,asset?.id,motion]);
   useFrame(({scene},delta) => {
     const settle=active && closeFire && travel==="ground" ? 1 : 0;
     if(settle || motion.settle) {
@@ -131,6 +155,18 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     }
     if (!active || !field || !asset || !condition || !speaker || document.hidden) return;
     const now = performance.now();
+    const sleeping = state.playerBreaths?.mode === "sleep";
+    if (field.feet && field.remember && now >= visit.next) {
+      visit.next = now + 300;
+      const follower = actor.current;
+      const id = travel === "ground" && follower?.visible
+        ? wildsSummitAt(runtime,state.siteSpace.spaceId,state.player,field.feet.current) : undefined;
+      visit.current = visit.observe(id,follower?.position,sleeping,shared,(kind,subjectId) => {
+        field.remember?.({ kind,subjectId,companionId:asset.id,companionName:asset.manifest.name,
+          position:state.player,label:kind==="summit" ? "Reached the summit together" : "Fell asleep above the trails" });
+      });
+    }
+    if (sleeping && !line) return;
     // A tap can unlock audio between observations. Start the visible line
     // on that frame without increasing the frequency of scene decisions.
     if (now < next.current && (!line || (lineTravel.current === travel && now < motion.end))) {
@@ -140,7 +176,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     const group = actor.current;
     const close = group?.visible && group.position.lengthSq() < 81;
     if (line) {
-      if (!close || lineTravel.current !== travel || (line.offerLight && !offerLight) || (line.key==="campfire" && !closeFire) || now >= motion.end || motion.end <= 0) {
+      if (sleeping || !close || lineTravel.current !== travel || (line.offerLight && !offerLight) || (line.key==="campfire" && !closeFire) || now >= motion.end || motion.end <= 0) {
         opening.clear();
         voice.current?.abort();
         voice.current = null;
@@ -189,7 +225,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       signal:hint ? {key:hint.medium,medium:hint.medium,point:hint.point} : undefined,
       fire:closeFire,torch:field.hand==="torch",canIlluminate:!!offerLight,
       packFriend:field.packFriend,meetDistance:field.meetDistance,element:creatureForm(asset.manifest.formId)?.element,
-      travel, dive: travel === "swim" ? field.dive : undefined, animal, home:field.home, shared, returning:shared.length>0,
+      travel, summit:visit.current, dive: travel === "swim" ? field.dive : undefined, animal, home:field.home, shared, returning:shared.length>0,
       nearby:travel === "swim" ? [] : nearbyWildsEcologySites(world?.ecologySites,player).map(item=>item.site),
       story, trails, visited:known, capabilities:field.capabilities
     };
@@ -225,6 +261,8 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       ? .45 + .55*(character?.confidence ?? 0) : 0;
     motion.tone = reaction.tone;
     motion.target = reaction.target;
+    // The local name inserted for delivery stays private.
+    field.onCaption?.(asset.id,memory.last,motion.end+12000);
     setLine(reaction);
     // The next frame can pick up a freshly unlocked game context.
     next.current = now;
@@ -249,7 +287,11 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       const inset = wide ? Math.min(166, size.width/2 - half) : 9;
       const center = THREE.MathUtils.clamp(x, half+inset, size.width-half-inset);
       anchor.current?.style.setProperty("--tail",THREE.MathUtils.clamp(x-center,17-half,half-17)+"px");
-      return [center, wide ? 153 : Math.max(narrow ? 237 : size.width < 641 ? 254 : 106,y)];
+      // A follower below the camera can project into the joystick, toast or
+      // action cluster. Keep the whole bubble above those tap targets.
+      const top = narrow ? 237 : size.width < 641 ? 254 : 106;
+      const bottom = Math.max(top,size.height - (size.width < 641 ? 224 : 194));
+      return [center, wide ? 153 : THREE.MathUtils.clamp(y,top,bottom)];
     }}>
     <div ref={anchor} style={{"--accent": accent} as CSSProperties} className={styles.balloon} role="status" data-tone={line.tone}>
       <strong>{label}{line.offerLight && offerLight && <button type="button" className={styles.track}

@@ -64,7 +64,8 @@ function subscribeMobile(change:()=>void){
 const mobileSnapshot=()=>window.matchMedia(mobileQuery).matches;
 const desktopSnapshot=()=>false;
 
-export function WildzMarketDiscovery({listings,collection=[],selection,onChange:changeSelection,onView,onViewCard,onReadValue,loading,onRefresh,refreshing,refreshDisabled=false,mobileColumns:controlledColumns,onMobileColumnsChange,active=true,cardPreparer}:{
+const noCards:readonly WildzMarketOwnedCard[]=[];
+export function WildzMarketDiscovery({listings,collection=noCards,selection,onChange:changeSelection,onView,onViewCard,onReadValue,loading,onRefresh,refreshing,refreshDisabled=false,mobileColumns:controlledColumns,onMobileColumnsChange,active=true,cardPreparer}:{
  listings:readonly WildzMarketListingViewV128[];selection:Discovery;onChange(next:Discovery):void;onView(listingId:string,chart?:boolean):void;loading:boolean;onRefresh():void;refreshing:boolean;refreshDisabled?:boolean;
  active?:boolean;cardPreparer?:ReturnType<typeof createWildzMarketCardPreparer>;mobileColumns?:1|2;onMobileColumnsChange?(columns:1|2):void;onReadValue?(assetId:string):void|Promise<unknown>;collection?:readonly WildzMarketOwnedCard[];onViewCard?(assetId:string,chart?:boolean):void;
 }){
@@ -146,28 +147,38 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  // viewport. Full proof objects stay bounded; small fronts persist separately.
  const middle=nearbyPages[Math.floor(nearbyPages.length/2)]??0;
  const preparedPages=new Set(nearbyPages.sort((a,b)=>Number(mountedPages.has(b))-Number(mountedPages.has(a))||Math.abs(a-middle)-Math.abs(b-middle)).slice(0,6));
- const pageCards=rows.flatMap((row,index)=>preparedPages.has(index)?row.flatMap(entry=>entry.card?[entry.card]:[]):[]);
+ const pageCards=[...preparedPages].sort((a,b)=>a-b).flatMap(index=>rows[index]!.flatMap(entry=>entry.card?[entry.card]:[]));
  // Only exact card identity changes restart preparation. Value reads update the
  // collection while this effect is pending; those updates must remain visible.
  const pageIdentity=`${preparationRevision}:${pageCards.map(wildzMarketCardKey).join('|')}`,latestPageCards=useRef(pageCards);latestPageCards.current=pageCards;
- const [prepared,setPrepared]=useState<{identity:string;preparer:typeof preparer;cards:ReadonlySet<string>}>(()=>({identity:preparer.peek(pageCards).size===pageCards.length?pageIdentity:'',preparer,cards:new Set(preparer.peek(pageCards).keys())}));
+ // Read readiness directly from decoded fronts. A new image only needs to
+ // invalidate this view, never clone a second set of every card in React.
+ const galleryCards=preparer.peekGallery(collection);
+ const preparing=pageCards.some(card=>!galleryCards.has(wildzMarketCardKey(card)));
+ const [,paintGallery]=useState(0);
+ const repaint=useCallback(()=>paintGallery(revision=>revision+1),[]);
  useEffect(()=>{
   if(!active)return;
-  if(!latestPageCards.current.length){preparer.protect([]);return;}
+  const current=latestPageCards.current;
+  preparer.protect(current);
+  const cached=preparer.peekGallery(current);
+  const pending=current.filter(card=>!cached.has(wildzMarketCardKey(card))&&!attempted.has(wildzMarketCardKey(card)));
+  if(!pending.length)return;
   const controller=new AbortController();
-  preparer.protect(latestPageCards.current);
-  const cached=preparer.peekGallery(latestPageCards.current);
-  const pending=latestPageCards.current.filter(card=>!cached.has(wildzMarketCardKey(card))&&!attempted.has(wildzMarketCardKey(card)));
-  void preparer.prepare(pending,controller.signal,card=>{if(!controller.signal.aborted)setPrepared(previous=>({...previous,cards:new Set([...previous.cards,card.key])}));}).then(cards=>{if(!controller.signal.aborted){const succeeded=new Set(cards.map(card=>card.key));pending.forEach(card=>{const key=wildzMarketCardKey(card);if(!succeeded.has(key))attempted.add(key);});setPrepared(previous=>({identity:pageIdentity,preparer,cards:new Set([...previous.cards,...cards.map(card=>card.key)])}));}}).catch(()=>{if(!controller.signal.aborted)setPrepared(previous=>({...previous,identity:pageIdentity,preparer}));});
+  void preparer.prepare(pending,controller.signal,()=>{if(!controller.signal.aborted)repaint();}).then(cards=>{
+   if(controller.signal.aborted)return;
+   const succeeded=new Set(cards.map(card=>card.key));
+   for(const card of pending){const key=wildzMarketCardKey(card);if(!succeeded.has(key))attempted.add(key);}
+   if(succeeded.size<pending.length)repaint();
+  }).catch(()=>{ /* Superseded by the next page. */ });
   return()=>controller.abort();
- },[pageIdentity,preparer,active,attempted]);
+ },[pageIdentity,preparer,active,attempted,repaint]);
  useEffect(()=>{if(!active)preparer.protect([]);return()=>preparer.protect([]);},[active,preparer]);
  useEffect(()=>{
+  if(!attempted.size)return;
   const keys=new Set(latestCollection.current.map(wildzMarketCardKey));
   for(const key of attempted)if(!keys.has(key))attempted.delete(key);
-  setPrepared(previous=>[...previous.cards].every(key=>keys.has(key))?previous:{...previous,cards:new Set([...previous.cards].filter(key=>keys.has(key)))});
  },[collectionIdentity,attempted]);
- const preparing=Boolean(pageCards.length&&(prepared?.identity!==pageIdentity||prepared.preparer!==preparer));
  // First-screen image/value preparation gets the available work budget first.
  // Catalogue hashing starts only after that page is ready, then yields in batches.
  useEffect(()=>{
@@ -176,7 +187,6 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
   void rarityIndex.scan(latestCollection.current,controller.signal).then(snapshot=>{if(!controller.signal.aborted)setIndexedMetadata({identity:collectionIdentity,revision:preparationRevision,snapshot});}).catch(()=>{/* cancellation leaves the catalogue pending until its next active scan */});
   return()=>controller.abort();
  },[active,preparing,collectionIdentity,rarityIndex,preparationRevision,rarityMetadata.complete]);
- const galleryCards=preparer.peekGallery(collection);
  const readyCard=(card:WildzMarketOwnedCard|undefined)=>card?galleryCards.get(wildzMarketCardKey(card))?.card:undefined;
  // Finish compact fronts for the whole catalogue in the background. A fast
  // jump must not be restricted to twelve rows, nor evict earlier painted art.
@@ -194,9 +204,18 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
   if(!active||indexing||!latestAheadCards.current.length)return;
   const controller=new AbortController(),cached=preparer.peekGallery(latestAheadCards.current),pending=latestAheadCards.current.filter(card=>!cached.has(wildzMarketCardKey(card))&&!attempted.has(wildzMarketCardKey(card)));
   if(!pending.length)return;
-  void preparer.prepareGallery(pending,controller.signal,card=>{if(!controller.signal.aborted)setPrepared(previous=>({...previous,cards:new Set([...previous.cards,card.key])}));}).then(()=>{if(!controller.signal.aborted){const succeeded=preparer.peekGallery(pending);pending.forEach(card=>{const key=wildzMarketCardKey(card);if(!succeeded.has(key))attempted.add(key);});setPrepared(previous=>({...previous,cards:new Set([...previous.cards,...succeeded.keys()])}));}}).catch(()=>{/* a cancelled lookahead resumes from the exact cache next time */});
-  return()=>controller.abort();
- },[active,indexing,aheadIdentity,preparer,attempted]);
+  let frame=0;
+  const schedulePaint=()=>{
+   if(!frame&&!controller.signal.aborted)frame=requestAnimationFrame(()=>{frame=0;repaint();});
+  };
+  void preparer.prepareGallery(pending,controller.signal,schedulePaint).then(()=>{
+   if(controller.signal.aborted)return;
+   const succeeded=preparer.peekGallery(pending);
+   for(const card of pending){const key=wildzMarketCardKey(card);if(!succeeded.has(key))attempted.add(key);}
+   schedulePaint();
+  }).catch(()=>{/* a cancelled lookahead resumes from the exact cache next time */});
+  return()=>{controller.abort();if(frame)cancelAnimationFrame(frame);};
+ },[active,indexing,aheadIdentity,preparer,attempted,repaint]);
  useEffect(()=>{
   if(!active||!onReadValue)return;
   let reading=false,cancelled=false;
@@ -225,18 +244,22 @@ export function WildzMarketDiscovery({listings,collection=[],selection,onChange:
  // Catalogue membership comes from the current public proof/owner snapshot,
  // never from network timing, decoded-page size or a local value calculation.
  const total=entries.length;
- const tiles=new Map(pageEntries.map((entry,index)=>{
+ const awaitingFirstRow=preparing&&!pageEntries.some(entry=>!entry.card||readyCard(entry.card));
+ const tile=(entry:typeof pageEntries[number],nearby:boolean)=>{
   const card=readyCard(entry.card);
-  if(entry.listing){const listing=entry.listing;if(listing.kind==='creature'&&!card)return [entry,null] as const;return [entry,(nearby:boolean)=><ListingCard readCard={readPreview} nearby={nearby} key={`${listing.listingId}:${card?wildzMarketCardKey(card):'resource'}`} listing={listing} card={card} priority={index===0} featured={listing.kind==='creature'} openOnTap={compact} onView={onView}/>] as const;}
-  return [entry,card?(nearby:boolean)=><OwnedCardTile readCard={readPreview} nearby={nearby} key={wildzMarketCardKey(card)} card={card} openOnTap={compact} onView={onViewCard}/>:null] as const;
- }));
+  if(entry.listing){
+   const listing=entry.listing;
+   return <ListingCard readCard={readPreview} nearby={nearby} key={listing.listingId} listing={listing} card={card} priority={entry===pageEntries[0]} featured={listing.kind==='creature'} openOnTap={compact} onView={onView}/>;
+  }
+  return card?<OwnedCardTile readCard={readPreview} nearby={nearby} key={wildzMarketCardKey(card)} card={card} openOnTap={compact} onView={onViewCard}/>:null;
+ };
  return <section ref={discoveryRoot} aria-label="Market listings" className={styles.discovery}>
   <div className={styles.searchRow}><label className={styles.search}><Search size={23} aria-hidden="true"/><input type="search" aria-label="Search the market" placeholder="Search the market" value={selection.query} onChange={event=>onChange({...selection,query:event.target.value})}/>{selection.query?<button type="button" aria-label="Clear search" onClick={()=>onChange({...selection,query:''})}><X size={18}/></button>:null}</label><button type="button" className={styles.filterToggle} aria-label="Market filters" aria-expanded={filtersOpen} aria-controls="wildz-market-filters" onClick={()=>setFiltersOpen(value=>!value)}><SlidersHorizontal size={24}/>{selection.maxPriceUsdCents||selection.availableOnly||selection.rarity&&selection.rarity!=='all'?<span className={styles.filterDot}/>:null}</button></div>
   {filtersOpen?<div id="wildz-market-filters" className={styles.filters}><label className={styles.field}>Maximum price in USD<div className={styles.priceInput}><span>$</span><input aria-label="Maximum price in USD" inputMode="decimal" placeholder="Any price" value={priceText} aria-invalid={priceError||undefined} onChange={event=>{setPriceText(event.target.value);onChange({...selection,maxPriceUsdCents:parseWildzMarketUsdInput(event.target.value)});}}/></div></label><label className={styles.field}>Rarity<select aria-label="Filter by rarity" value={selection.rarity??'all'} onChange={event=>onChange({...selection,rarity:event.target.value as typeof selection.rarity})}><option value="all">All rarities</option>{wildzMarketRarityOptions.filter(rarity=>rarity!=='all').map(rarity=><option key={rarity} value={rarity}>{rarity.charAt(0).toUpperCase()+rarity.slice(1)}</option>)}</select></label><label className={styles.checkbox}><input type="checkbox" checked={selection.availableOnly} onChange={event=>onChange({...selection,availableOnly:event.target.checked})}/>Available to purchase</label>{priceError?<p className={styles.note}>Enter a positive USD amount with up to two decimal places.</p>:null}<button type="button" onClick={()=>{setPriceText('');onChange({...selection,maxPriceUsdCents:null,availableOnly:false,rarity:'all'});}}>Reset filters</button></div>:null}
   <div className={styles.browseControls}><nav className={styles.categories} aria-label="Listing categories">{(['all','creatures','resources'] as const).map(category=><button type="button" key={category} aria-pressed={selection.category===category} onClick={()=>onChange({...selection,category})}>{category==='all'?'All':category==='creatures'?'Creatures':'Resources'}</button>)}</nav><div className={styles.layoutChoices} role="group" aria-label="Mobile card view"><button type="button" aria-label="Two-column view" aria-pressed={mobileColumns===2} title="Two-column view" onClick={()=>setMobileColumns(2)}><Grid2X2 size={17}/></button><button type="button" aria-label="Single-column view" aria-pressed={mobileColumns===1} title="Single-column view" onClick={()=>setMobileColumns(1)}><GalleryVertical size={17}/></button></div></div>
   <div className={styles.sectionHeading}><h3>Explore listings</h3><label className={styles.sort}><span className={styles.srOnly}>Sort listings</span><select aria-label="Sort listings" value={selection.sort} onChange={event=>onChange({...selection,sort:event.target.value as WildzMarketSort})}><option value="featured">Featured</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option><option value="name">Name: A to Z</option><option value="rarity-high">Rarity: rarest first</option><option value="rarity-low">Rarity: trail first</option></select></label></div>
-  {pageEntries.length?<div className={styles.galleryPages} aria-label={preparing&&![...tiles.values()].some(Boolean)?'Loading Market':undefined} aria-busy={preparing&&![...tiles.values()].some(Boolean)||undefined}>{rows.map((row,index)=><WildzMarketGalleryPage key={`${columns}:${row.map(entry=>entry.card?wildzMarketCardKey(entry.card):entry.listing!.listingId).join('|')}`} index={index} active={active} columns={mobileColumns} eager={index<Math.ceil(WILDZ_MARKET_PAGE_SIZE/columns)} estimatedHeight={estimateRow(row)} estimatedWidth={rowSizes.identity===browseIdentity?rowSizes.width:0} onHeight={onHeight} onApproach={onApproach} onNear={onNear} ready={row.every(entry=>!entry.card||Boolean(readyCard(entry.card)))}>{nearby=>row.map(entry=>tiles.get(entry)?.(nearby))}</WildzMarketGalleryPage>)}</div>:preparing||indexing||loading?<div className={styles.gallerySkeleton} aria-label="Loading Market" aria-busy="true"><span/><span/></div>:<div className={styles.empty}><Package size={32} aria-hidden="true"/><h3>{filtered?'No matching cards':'Your next discovery starts here'}</h3><p>{filtered?'Try another search or adjust your filters.':'Publicly shared, owned creatures and resource listings appear here.'}</p>{filtered?<button type="button" onClick={()=>{setPriceText('');onChange({query:'',category:'all',sort:'featured',maxPriceUsdCents:null,availableOnly:false,rarity:'all'});}}>Clear search and filters</button>:null}</div>}
-  <div className={styles.discoveryFooter}><span>{indexing?'Loading catalogue…':<>{total} card{total===1?'':'s'}{filtered?' match your search':''}</>}</span><button type="button" disabled={refreshing||refreshDisabled} onClick={()=>{attempted.clear();setPreparationRevision(revision=>revision+1);onRefresh();}}>{refreshing?'Refreshing…':'Refresh listings'}</button></div>
+  {pageEntries.length?<div className={styles.galleryPages} aria-label={awaitingFirstRow?'Loading Market':undefined} aria-busy={awaitingFirstRow||undefined}>{rows.map((row,index)=><WildzMarketGalleryPage key={`${columns}:${row.map(entry=>entry.card?wildzMarketCardKey(entry.card):entry.listing!.listingId).join('|')}`} index={index} active={active} columns={mobileColumns} eager={index<Math.ceil(WILDZ_MARKET_PAGE_SIZE/columns)} estimatedHeight={estimateRow(row)} estimatedWidth={rowSizes.identity===browseIdentity?rowSizes.width:0} onHeight={onHeight} onApproach={onApproach} onNear={onNear} ready={row.every(entry=>!entry.card||Boolean(readyCard(entry.card)))}>{nearby=>row.map(entry=>tile(entry,nearby))}</WildzMarketGalleryPage>)}</div>:preparing||indexing||loading?<div className={styles.gallerySkeleton} data-columns={columns} aria-label="Loading Market" aria-busy="true"><span/><span/><span/></div>:<div className={styles.empty}><Package size={32} aria-hidden="true"/><h3>{filtered?'No matching cards':'Your next discovery starts here'}</h3><p>{filtered?'Try another search or adjust your filters.':'Publicly shared, owned creatures and resource listings appear here.'}</p>{filtered?<button type="button" onClick={()=>{setPriceText('');onChange({query:'',category:'all',sort:'featured',maxPriceUsdCents:null,availableOnly:false,rarity:'all'});}}>Clear search and filters</button>:null}</div>}
+  <div className={styles.discoveryFooter}><span>{(indexing||loading&&!total)?'Loading catalogue…':<>{total} card{total===1?'':'s'}{filtered?' match your search':''}</>}</span><button type="button" disabled={refreshing||refreshDisabled} onClick={()=>{attempted.clear();setPreparationRevision(revision=>revision+1);onRefresh();}}>{refreshing?'Refreshing…':'Refresh listings'}</button></div>
  </section>;
 }
 

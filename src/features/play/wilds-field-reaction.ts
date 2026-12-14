@@ -82,6 +82,7 @@ export type FieldObservation = {
   weather: "dry" | "rain" | "storm" | "snow" | "shelter";
   travel: "ground" | "air" | "swim";
   dive?: Readonly<DiveSample>;
+  summit?: Readonly<{id:string; first:boolean; rested:boolean}>;
   signal?: { key: string; medium: "water" | "air" | "ground"; point: Point };
   nearby: readonly WildsEcologySite[];
   trails: readonly WildsDiscoverySiteProjection[] | ReturnType<typeof createFieldTrails>;
@@ -320,7 +321,18 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     const line = say("rest", o.injuries || friend?.healing ? "I'm a little sore. Can we rest?" : "My legs feel heavy. Let's take a breath.", "soft", undefined, true);
     if (line) return line;
   }
-  if (fresh && latest && distance(o.player,latest.position) < 10) {
+  if (o.travel === "ground" && o.summit) {
+    const {id,first,rested} = o.summit;
+    const note = o.shared.find(m => m.subjectId === id && m.kind === (rested ? "summit-rest" : "summit"));
+    if (note) {
+      const words = rested ? pick("You fell asleep up here. I stayed close.", "Remember your nap on top of the world?") :
+        first ? pick("We made it! Can we stay up here a little?", "All that sky, just for us!") :
+        pick("I remember this peak. Come sit with me?", "Our mountain! I missed this view.");
+      const line = say("place:"+note.id,words,first && !rested ? "joy" : "soft",undefined,true);
+      if (line) return line;
+    }
+  }
+  if (fresh && latest && latest.kind !== "summit" && latest.kind !== "summit-rest" && distance(o.player,latest.position) < 10) {
     const words = {camp:"Our fire caught!",built:"We made that together!",discovered:"We found it!",home:"I like resting here with you.",harvest:"Good teamwork!",met:"Hello. Can I come with you?"};
     return say("place:"+latest.id,words[latest.kind],"joy",latest.position,true);
   }
@@ -338,6 +350,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     }
   }
   for (const memory of o.shared) {
+    if (memory.kind==="summit" || memory.kind==="summit-rest") continue;
     if (distance(o.player,memory.position)>7 || (memory.kind==="camp" && o.fire)) continue;
     const words = memory.kind === "met" && friend && friend.bond >= 55
       ? pick("This is where we met. I know your footsteps now.", "Our first hello was here. Look how far we’ve come!")

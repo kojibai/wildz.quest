@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { marketForest } from "../market/wildz-market-header";
 import { useLinkStatus } from "next/link";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -127,7 +128,7 @@ function CardView({assetId, asset, held, publication = null, loading, initial}: 
   };
   if(openingMarket&&asset)return <main className={styles.sheet} style={{height:"100dvh"}} aria-label="Player market">
     <div className={styles.marketScroll}>
-      <div className={styles.backdrop} data-tab="browse" aria-hidden="true"><Image src="/images/market/forest-header.webp" alt="" fill sizes="100vw"/></div>
+      <div className={styles.backdrop} data-tab="browse" aria-hidden="true"><Image src={marketForest} alt="" fill unoptimized/></div>
       <div className={styles.content}>
         <header className={styles.header}>
           <Link href="/#play" className={styles.backLink} prefetch={false}>Back to world</Link>

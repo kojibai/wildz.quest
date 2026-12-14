@@ -14,7 +14,7 @@
 .sheet h2:focus {outline:none;}
 .marketScroll {position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-color:#34503e #080f0d;scrollbar-width:thin;}
 .backdrop {position:absolute;z-index:-1;inset:0 0 auto;height:330px;pointer-events:none;overflow:hidden;mask-image:linear-gradient(#000 45%,transparent);}
-.backdrop img {object-fit:cover;object-position:70% 27%;}
+.backdrop img {display:block;width:100%;height:100%;object-fit:cover;object-position:70% 27%;}
 .content {position:relative;width:min(100%,1280px);min-height:100%;padding:20px 20px 26px;margin-inline:auto;}
 .header {position:relative;display:grid!important;grid-template-columns:1fr auto;gap:6px;align-items:center!important;justify-content:initial!important;padding:0!important;}
 .sheet .backLink {justify-content:flex-start;gap:10px;min-height:44px;border:0;border-radius:5px;padding:0;background:transparent;color:#bbc8c0;font-size:14px;font-weight:400;}
@@ -22,7 +22,7 @@
 .header>.backLink {grid-column:1 / -1;justify-self:start;}
 .brand {display:flex;align-items:center;gap:12px;min-height:34px;}
 .brand img {width:126px;height:auto;object-fit:contain;object-position:left;}
-.brand>span:first-of-type {color:#829088;font-size:22px;font-weight:300;}
+.brand>span:nth-child(2) {color:#829088;font-size:22px;font-weight:300;}
 .brand>span:last-of-type {color:#aebeb3;font-size:11px;font-weight:750;letter-spacing:.16em;text-transform:uppercase;}
 .sheet .account {position:absolute;top:0;right:0;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;background:#12291bdd;border-color:#6c8250;color:#d8f0be;}
 .hero {padding:14px 0;}
@@ -37,7 +37,30 @@
 .galleryPages {display:grid;gap:12px;}
 .galleryPage {min-width:0;overflow-anchor:none;}
 .gallerySkeleton {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-height:300px;}
-.gallerySkeleton>span {border:1px solid var(--market-line);border-radius:14px;background:#102018;}
+.gallerySkeleton[data-columns="1"] {grid-template-columns:1fr;}
+.gallerySkeleton[data-columns="3"] {grid-template-columns:repeat(3,minmax(0,1fr));}
+.gallerySkeleton[data-columns="1"] span:not(:first-child),.gallerySkeleton[data-columns="2"] span:last-child {display:none;}
+/* The reverse of a card carries no ownership, availability or price. Keep
+   the same 5:7 artwork slot even on a first visit without a collection. */
+.gallerySkeleton>span {
+ display:grid; align-content:start;
+ border:1px solid var(--market-line); border-radius:14px;
+ padding:60px 7px 145px; background:#0d1913;
+}
+.gallerySkeleton>span::before {
+ content:""; aspect-ratio:5/7; border-radius:10px;
+ border:1px solid #64795180; outline:1px solid #a4ae6842; outline-offset:-6px;
+ background:radial-gradient(ellipse,#27513c 0%,transparent 65%),
+   repeating-linear-gradient(45deg,transparent 0 13px,#88e8a00a 13px 14px),
+   repeating-linear-gradient(-45deg,transparent 0 13px,#88e8a00a 13px 14px),#10251d;
+ grid-area:1/1;
+}
+.gallerySkeleton>span::after {
+ content:""; grid-area:1/1; place-self:center; width:30%; aspect-ratio:1;
+ background:center/contain no-repeat url("/brand/wildz-mark.svg"); opacity:.52;
+}
+/* Reserve the row without animating or reflowing the controls above it. */
+.galleryPage[aria-hidden="true"] {border-radius:14px;background:linear-gradient(155deg,#112219,#0c1812);}
 .loadSentinel {height:1px;}
 .hero p {margin:12px 0 0;max-width:620px;color:#b5c5b9;font-size:14px;line-height:1.55;}
 .discovery {min-width:0;}

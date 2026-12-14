@@ -119,6 +119,7 @@ import {
   type WildsInput
 } from "@/features/play/game-state";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { warmMarketHeader } from "../market/wildz-market-header";
 import { wildzGameplayBackground } from "@/lib/performance/wildz-gameplay-background";
 import { canonicalPortableCardJson, sha256PortableBasis, verifyAnyWildsCard, type PortableCardAsset } from "@/features/play/portable-card";
 import { WildsCaptureReward } from "@/features/play/WildsCaptureReward";
@@ -183,6 +184,7 @@ import { adoptWildsExplorerSagaProgress } from "@/features/play/wilds-explorer-p
 import { shouldRunWildzOffHotPathWork } from "@/features/play/wilds-network-status";
 import { nextCreatureContinuityDueAt } from "@/features/play/creature-continuity";
 import { WildzReferenceHud } from "@/features/play/WildzReferenceHud";
+import { CreatureConsciousnessPanel } from "./CreatureConsciousnessPanel";
 import { WildzWorldControls } from "@/features/play/WildzWorldControls";
 import { WildsCreatureThumbnail } from "@/features/play/WildsCreatureThumbnail";
 import { creatureFamilies, creatureForm } from "@/features/play/creature-catalog";
@@ -303,7 +305,7 @@ import { projectWildsRenderedLivingObstacles, wildsObstacleBlocksVerticalBand, w
 import { wildsBuildSceneryClearedAt } from './wilds-build-scenery';
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "@/features/play/wilds-structure-support";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from "@/features/play/wilds-discovery-sites";
-import { prepareWildsSiteRuntime, wildsSiteHeadroomIsClear, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeEncounter, writeWildsSiteRuntimeLanding, writeWildsSiteRuntimeMovement } from "@/features/play/wilds-site-runtime";
+import { wildsSummitAt, prepareWildsSiteRuntime, wildsSiteHeadroomIsClear, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeEncounter, writeWildsSiteRuntimeLanding, writeWildsSiteRuntimeMovement } from "@/features/play/wilds-site-runtime";
 import { mergeWildsMapDiscovery } from "@/features/play/wilds-map-image";
 import { discoverWildsExplorationSite, wildsExplorationContainsWorld } from "@/features/play/wilds-exploration-atlas";
 import { initialWildsHarvestedSourceState, projectWildsCreatureWorkFamilies, selectWildsTrailBridgeRotation } from "@/features/play/wilds-steward-construction";
@@ -1059,7 +1061,11 @@ export function PlayCampaign({
     wild: isWildBattleModalOwner(state.encounter.phase, Boolean(state.battle)),
     pvp: Boolean(multiplayer.activeBattle)
   });
+  const fieldCaption = useRef<{owner:string;assetId:string;text:string;until:number}|null>(null);
+  const [talk,setTalk] = useState<{owner:string;assetId:string;quote?:string}|null>(null);
+  const conversation = talk && enabled && talk.owner===ownerReceizId && activeAsset?.id===talk.assetId ? talk : null;
   const modalOwner = projectPlayShellOwner({
+    talk: Boolean(conversation),
     dream: dreamTrial !== null,
     combat: combatSurface !== null || roamingDialogOpen,
     trainer: Boolean(activeTrainer && activeAsset && trainerEncounter && ["challenge", "transition", "result"].includes(trainerEncounter.phase)),
@@ -1078,6 +1084,7 @@ export function PlayCampaign({
     command: false
   });
   useEffect(() => {
+    if (modalOwner !== "talk") setTalk(null);
     cancelWalletForExclusiveOwner(modalOwner);
   }, [cancelWalletForExclusiveOwner, modalOwner]);
   const {
@@ -1134,6 +1141,7 @@ export function PlayCampaign({
     modalAdmissionRef.current = claimModalAdmissionOwner(modalAdmissionRef.current, exclusiveOwner);
   }
   const clearIncompatibleModalState = useCallback((owner: typeof exclusiveOwner) => {
+    if (owner !== "talk") setTalk(null);
     if (owner !== "dream") setDreamTrial(null);
     if (owner !== "map") setMapOpen(false);
     if (owner !== "landmark" && owner !== "settlement") setActiveLandmarkId(null);
@@ -1658,22 +1666,26 @@ export function PlayCampaign({
     return () => { marketActiveRef.current = false; unsubscribe(); onMarketServiceChange?.(null); };
   }, [lazyMarket, onMarketServiceChange]);
   useEffect(() => {
-    // The standalone sheet already reads the current listing. Only prewarm
-    // gallery rows while playing in the world.
-    if (marketOnly || !lazyMarket || !worldVisible) return;
-    let cancelled = false;
-    const warm = () => {
-      if (cancelled || document.visibilityState !== 'visible') return;
-      void import('../market/wildz-market-warmup').then(({getWildzMarketWarmup}) => {
+    // The HUD opens synchronously. Give a busy world a bounded idle
+    // window for preparing the same images and service the sheet uses.
+    if (marketOnly || !worldVisible) return;
+    let cancelled=false;
+    const warm=()=>{
+      if (cancelled || document.hidden) return;
+      warmMarketHeader();
+      if (lazyMarket) void import('../market/wildz-market-warmup').then(({getWildzMarketWarmup}) => {
         if (!cancelled) return getWildzMarketWarmup(lazyMarket.service).prepareFirst();
       }).catch(() => { /* Opening Market can retry the same read. */ });
     };
-    if ('requestIdleCallback' in window) {
-      const idle = window.requestIdleCallback(warm);
-      return () => { cancelled = true; window.cancelIdleCallback(idle); };
-    }
-    const timer = setTimeout(warm, 1000);
-    return () => { cancelled = true; clearTimeout(timer); };
+    const resume=()=>{if (!document.hidden) warm();};
+    document.addEventListener("visibilitychange", resume);
+    const idle=typeof window.requestIdleCallback==="function";
+    const job=idle?window.requestIdleCallback(warm,{timeout:600}):window.setTimeout(warm,80);
+    return ()=>{
+      cancelled=true;
+      document.removeEventListener("visibilitychange",resume);
+      if(idle)window.cancelIdleCallback(job);else window.clearTimeout(job);
+    };
   }, [lazyMarket, worldVisible, marketOnly]);
   const cardListAttemptsRef = useRef(new Map<string, string>());
   const listMarketCreature = useCallback(async (card: PortableCardAsset, priceCents: number) => {
@@ -4360,6 +4372,7 @@ export function PlayCampaign({
   const companionChapter = worldOverlayState.panelKey === "mission" ? projectWildsCompanionChapter({
     companion: activeAsset ? { id: activeAsset.id, name: activeAsset.manifest.name } : undefined,
     memories: journeyMemories, position: state.player,
+    summitId: wildsSummitAt(siteRuntime, state.siteSpace.spaceId, state.player, verticalTraversalRef.current),
     inOuterWorld: state.siteSpace.spaceId === "wildz.space.outer.v1",
     capabilities: activeTraversalCapabilities, discovery: discoveryLead ?? undefined
   }) : null;
@@ -4861,6 +4874,9 @@ export function PlayCampaign({
             <WildsWorldCanvas
               field={{
                 enabled: fieldAvailable && worldVisible && worldDrawn,
+                talking: modalOwner==="talk",
+                onCaption:(assetId,text,until)=>{fieldCaption.current={owner:ownerReceizId,assetId,text,until};},
+                feet: verticalTraversalRef, remember: journeyReady ? rememberJourney : undefined,
                 owner: ownerReceizId, firstName, memories: journeyMemories, home: journeyHome?.position,
                 fire, hand, activeLight:activeWorldCapability==="light",
                 packFriend:familiar ? {name:familiar.manifest.name,count:campCounts.get(familiar.id)!} : undefined,
@@ -5237,6 +5253,19 @@ export function PlayCampaign({
               onGatherHay={() => gatherNearestStewardResource("gather")}
             /> : null}
             <WildzWorldControls
+              onTalk={activeAsset && activeCondition && !activeCondition.retiredAt && activeCondition.life!=="dead"
+                && discoveryActive && state.playerBreaths?.mode!=="sleep" && !sleepingInBed ? origin=>{
+                if (!canUseWorldStage()) return;
+                const last=fieldCaption.current;
+                const quote=last?.owner===ownerReceizId && last.assetId===activeAsset.id && performance.now()<last.until ? last.text : undefined;
+                claimPlayModalOwner("talk",origin);
+                setTalk({owner:ownerReceizId,assetId:activeAsset.id,quote});
+              } : undefined}
+              onOpenMarket={origin => {
+                if (!canUseWorldStage()) return;
+                claimPlayModalOwner("market",origin);
+                onOpenMarket(origin);
+              }}
               equipment={equipmentControls}
               onJump={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:()=>jumpPlayer()}
               ledgeStage={ledgeStage}
@@ -5329,6 +5358,11 @@ export function PlayCampaign({
 
         </div>
       </div>
+      {modalOwner==="talk" && conversation && activeAsset && <CreatureConsciousnessPanel
+        key={JSON.stringify([ownerReceizId,activeAsset.id])} asset={activeAsset} ownerReceizId={ownerReceizId}
+        firstName={firstName} kaiMoment={kaiMoment} playerPosition={state.player} journeyMemories={journeyMemories}
+        cardAdmission={cardAdmission} field={{volume:fieldVolume,quote:conversation.quote,close:()=>setTalk(null)}}
+        onObserved={turn=>{fieldCaption.current=null;dispatch({type:"record-creature-observation",turn});}} />}
       {mapVisited ? <WildsWorldMap
         viewerOwnerId={ownerReceizId}
         creationPhysical={creationPhysical}

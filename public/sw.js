@@ -77,6 +77,7 @@ function isImmutableShellAsset(pathname) {
   return pathname === "/snarkjs.min.js"
     || pathname.startsWith("/zk/")
     || pathname.startsWith("/_next/static/")
+    || pathname === "/images/market/forest-header.webp"
     || pathname.startsWith("/brand/")
     || pathname.startsWith("/icons/")
     || /^\/textures\/wilds-(?:forest-loam|limestone|cloth|leather|fur|scales)\.webp$/.test(pathname)

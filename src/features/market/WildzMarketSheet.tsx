@@ -3,7 +3,7 @@
 import type { BankeizCheckout } from "@bankeiz/payments/embedded";
 import { BankeizCardPanel } from "../play/wallet/BankeizCardPanel";
 import {memo,useCallback,useDeferredValue,useEffect,useMemo,useRef,useState} from 'react';
-import Image from 'next/image';
+import {MarketHeaderImage} from './wildz-market-header';
 import {marketCardView,retainMarketCardView} from '../play/standalone-card-handoff';
 import {wildzMarketValueBadge} from './wildz-market-value';
 import {MarketAssetScope} from './MarketAssetScope';
@@ -30,6 +30,7 @@ import type {WildzMarketOwnedCard} from '../../lib/receiz/wildz-market-collectio
 
 type Tab='browse'|'sell'|'activity';
 const MarketGallery=memo(WildzMarketDiscovery);
+const refreshFailure='Can’t refresh. Try Refresh listings.';
 const empty:WildzMarketSnapshotV128={status:'unavailable',message:'Connect your Receiz ID to browse and trade.',listings:[],purchases:[],sellables:[]};
 const phaseLabels:Record<WildzMarketPurchasePhaseV128,string>={
  review:'Review purchase','awaiting-approvals':'Awaiting approval','payment-pending':'Checking payment',
@@ -102,7 +103,7 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
   setSearch(query);setPage(index);setPrice(null);setQuantity('1');
   setSelection(service&&id?{service,id}:null);
  };
- const [listingAttempt,setListingAttempt]=useState<(WildzMarketListingUiAttempt&{service:WildzMarketServiceV128})|null>(()=>{const held=service?readWildzMarketListingUiAttempt(service):null;return service&&held?{service,...held}:null;});
+ const [listingAttempt,setListingAttempt]=useState<(WildzMarketListingUiAttempt&{service:WildzMarketServiceV128})|null>(null);
  const [review,setReview]=useState<{service:WildzMarketServiceV128;purchaseId:string}|null>(null);
  const stock=useMemo(()=>sellPage(tab==='sell'?snapshot.sellables:[],search,page),[snapshot.sellables,tab,search,page]);
  const choice=stock.rows.find(item=>item.id===(selection?.service===service?selection.id:null))??stock.rows.find(item=>!item.disabledReason)??stock.rows[0];
@@ -149,6 +150,9 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
  const detailReady=Boolean(detailed||detailedCard||arrivalCard);
  // Tab visibility and the selected button change together. Only gallery
  // observers and speculative reads may catch up after that paint.
+ // The initial read can fail after the first frame. Use the existing subtitle
+ // slot for that notice so search, filters and held cards stay under the finger.
+ const browseFailure=tab==='browse'&&!detailReady&&!unavailable&&ui.message===refreshFailure;
  const galleryActive=useDeferredValue(tab==='browse'&&!detailReady);
  const visiblePurchases=tab!=='activity'?[]:purchases.filter(item=>activityScope==='all'||activityScope==='purchases'&&item.buyerHandle===service?.binding.ownerHandle||activityScope==='sales'&&item.sellerHandle===service?.binding.ownerHandle);
  const readVisibleValue=useCallback((assetId:string)=>service?.readValue?.(assetId),[service]);
@@ -179,11 +183,21 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
   if (!shouldRefreshWildzMarket(connected)) return;
   if(!service)return;
   let active=true;
-  const unsubscribe=service.subscribe(next=>{if(active&&live.current.service===service)setView({service,snapshot:next});});
+  const unsubscribe=service.subscribe(next=>{if(active&&live.current.service===service)setView(previous=>previous.service===service&&previous.snapshot===next?previous:{service,snapshot:next});});
   // A direct card arrival needs the live trading snapshot, not the first
   // fifteen rows of gallery artwork. Browse prepares its visible rows on entry.
-  void (arrival?service.read():warmup!.ready()).then(()=>{if(active&&live.current.service===service)setView({service,snapshot:service.snapshot()});}).catch(()=>{if(active)runtime.notice('Market could not refresh. Retry Refresh listings.',true);});
-  return()=>{active=false;unsubscribe();warmup?.cancel();service.releaseValue?.();};
+  void (arrival?service.read():warmup!.ready()).then(()=>{if(active&&live.current.service===service)setView({service,snapshot:service.snapshot()});}).catch(()=>{if(active)runtime.notice(refreshFailure,true);});
+  return()=>{
+   active=false;
+   unsubscribe();
+   // A same-commit reattachment still owns this read. Only release the
+   // service after a real close, disconnect, or change of Explorer.
+   queueMicrotask(()=>{
+    if(mounted.current&&live.current.service===service&&live.current.connected)return;
+    warmup?.cancel();
+    service.releaseValue?.();
+   });
+  };
  },[service,connected,runtime,warmup,arrival]);
 
  const showResult=(result:WildzMarketResultV128|undefined)=>{if(result)runtime.notice(result.message,result.status==='failed');};
@@ -233,13 +247,13 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
     if(service?.checkFunding)void runtime.run("Check deposit",()=>service.checkFunding!(panel.purchaseId)).then(showResult);
    }}/>}
   <div className={styles.marketScroll} ref={scroll} data-market-scroll tabIndex={-1}>
-   <div className={styles.backdrop} data-tab={tab} aria-hidden="true"><Image src="/images/market/forest-header.webp" alt="" fill sizes="100vw" priority/></div>
+   <div className={styles.backdrop} data-tab={tab} aria-hidden="true"><MarketHeaderImage part="forest"/></div>
    <div className={styles.content}>
-    <header className={styles.header}><button type="button" className={styles.backLink} onClick={()=>{if(onClose)onClose();else changeTab('browse');}}><ArrowLeft size={22}/>Back to world</button><div className={styles.brand}><Image src="/brand/wildz-wordmark.svg" alt="Wildz" width={320} height={64} style={{height:"auto"}}/><span>/</span><span>Market</span></div><button type="button" className={styles.account} aria-label="View your market activity" onClick={()=>{setActivityScope('all');changeTab('activity');}}><UserRound size={23}/></button></header>
-    {!detailReady&&tab!=='sell'?<div className={styles.hero}><h2>{tab==='browse'?<>Find your legend.</>:<>Every trade.<br/>All in one place.</>}</h2><p>{tab==='browse'?'Creatures and resources. Yours to explore.':'Your purchases, sales, offers and ownership history.'}</p></div>:null}
+    <header className={styles.header}><button type="button" className={styles.backLink} onClick={()=>{if(onClose)onClose();else changeTab('browse');}}><ArrowLeft size={22}/>Back to world</button><div className={styles.brand}><MarketHeaderImage part="wordmark"/><span>/</span><span>Market</span></div><button type="button" className={styles.account} aria-label="View your market activity" onClick={()=>{setActivityScope('all');changeTab('activity');}}><UserRound size={23}/></button></header>
+    {!detailReady&&tab!=='sell'?<div className={styles.hero}><h2>{tab==='browse'?<>Find your legend.</>:<>Every trade.<br/>All in one place.</>}</h2><p role={browseFailure?'status':undefined}>{browseFailure?refreshFailure:tab==='browse'?'Creatures and resources. Yours to explore.':'Your purchases, sales, offers and ownership history.'}</p></div>:null}
     {tab!=='browse'&&identityControl?<MarketIdentityControl {...identityControl}/>:null}
     {unavailable?<p className={styles.status} role="status">Connect your Receiz ID to browse and trade.</p>:null}
-    {!unavailable&&(ui.message||snapshot.status==='unavailable'&&snapshot.message)?<p className={styles.status} role="status" data-error={ui.error||undefined}>{ui.message||snapshot.message}</p>:null}
+    {!unavailable&&!browseFailure&&(ui.message||snapshot.status==='unavailable'&&snapshot.message)?<p className={styles.status} role="status" data-error={ui.error||undefined}>{ui.message||snapshot.message}</p>:null}
     {assetId ? <MarketAssetScope key={assetId+digest} assetId={assetId} proofDigest={digest} service={service}
       sales={history} transfers={transfers} ask={detailed?.priceUsdCents}
       initialValue={source?.estimate} initialMovement={source?.movement} qr={source?.qr}>
@@ -249,7 +263,7 @@ export function WildzMarketSheet({service,connected,initialTab='browse',initialO
     {linkedId && !detailReady && snapshot.status==="ready" &&
       <p role="status" className={styles.status}>This card isn’t in the current Market results. <button type="button" onClick={backToListings}>Browse all</button></p>}
     {!carried&&<div hidden={tab!=='browse'||detailReady}>
-     <MarketGallery active={galleryActive} cardPreparer={warmup?.preparer} mobileColumns={mobileColumns} onMobileColumnsChange={setMobileColumns} listings={active} collection={snapshot.collection} onReadValue={readVisibleValue} onViewCard={openCardDetail} selection={discovery} onChange={setDiscovery} onView={openDetail} loading={snapshot.status==='loading'||ui.busy==='Read market'} onRefresh={refresh} refreshing={busy} refreshDisabled={unavailable}/>
+     <MarketGallery active={galleryActive} cardPreparer={warmup?.preparer} mobileColumns={mobileColumns} onMobileColumnsChange={setMobileColumns} listings={active} collection={snapshot.collection} onReadValue={readVisibleValue} onViewCard={openCardDetail} selection={discovery} onChange={setDiscovery} onView={openDetail} loading={snapshot.status==='loading'||ui.busy==='Read market'||Boolean(!unavailable&&!arrival&&!ui.error&&warmup?.opening())} onRefresh={refresh} refreshing={busy} refreshDisabled={unavailable}/>
      {attention?<button type="button" className={styles.activityLink} onClick={()=>{setActivityScope('all');changeTab('activity');}}>{attention} trade{attention===1?'':'s'} to review or resume<ArrowRight size={18}/></button>:null}
      {snapshot.collectionMessage?<p className={styles.note} role="status">{snapshot.collectionMessage}</p>:null}
      {held?<button type="button" className={styles.activityLink} onClick={()=>changeTab('sell')}>Check pending listing · {held.title}</button>:null}

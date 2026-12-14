@@ -1,11 +1,12 @@
 "use client";
 
+import { WildsTrailTalk } from "./WildsTrailTalk";
 import { personalAddress } from "./wilds-field-reaction";
 
 import {creatureVoiceExpression} from "./creature-voice-expression";
 import {creatureJourney} from "./creature-journey";
 import { recallWildsJourney, type WildsJourneyMemory } from "./wilds-journey";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icons } from "@/components/icons";
 import {
   CREATURE_OBSERVER_ROUTE,
@@ -93,7 +94,7 @@ export function CreatureConsciousnessPanel({
   cardAdmission = null,
   disabled = false,
   onObserved,
-  onSpeakingChange
+  onSpeakingChange, field
 }: {
   asset: PortableCardAsset;
   ownerReceizId: string;
@@ -104,6 +105,7 @@ export function CreatureConsciousnessPanel({
   cardAdmission?: WildzVaultCardMembershipProof | null;
   disabled?: boolean;
   onObserved: (turn: CreatureObserverMemoryTurn) => void;
+  field?: {volume:number; quote?:string; close:()=>void};
   onSpeakingChange?: (speaking: boolean) => void;
 }) {
   const [journalRecollection, setJournalRecollection] = useState<string | null>(null);
@@ -114,7 +116,9 @@ export function CreatureConsciousnessPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [quickVoice, setQuickVoice] = useState(false);
-  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [voiceOn, setVoiceEnabled] = useState(true);
+  const voiceEnabled = voiceOn && (!field || field.volume > 0);
+  const [answered,setAnswered] = useState(false);
   const [ephemeralTurn, setEphemeralTurn] = useState<CreatureObserverMemoryTurn | null>(null);
   const [streamingExchange, setStreamingExchange] = useState<{ user: string; reply: string } | null>(null);
   const transcript = useMemo(() => {
@@ -127,6 +131,7 @@ export function CreatureConsciousnessPanel({
   const brain = useMemo(() => projectCreatureBrain(asset), [asset]);
   const mounted = useRef(true);
   const phrases = useRef<ReturnType<typeof createVoicePhraseCache> | null>(null);
+  const observerRequest = useRef<AbortController | null>(null);
   const voiceRun = useRef(0);
   const voicePlayback = useRef<AbortController | null>(null);
 
@@ -137,6 +142,7 @@ export function CreatureConsciousnessPanel({
     // proof instrument still speaks immediately while neural voice prepares.
     return () => {
       mounted.current = false;
+      observerRequest.current?.abort();
       phrases.current = null;
       voiceRun.current += 1;
       voicePlayback.current?.abort();
@@ -159,11 +165,16 @@ export function CreatureConsciousnessPanel({
     onSpeakingChange?.(false);
   }, [asset.id, onSpeakingChange]);
 
-  const finishSpeaking = () => {
+  const finishSpeaking = useCallback(() => {
     if (typeof window !== "undefined") emitCreatureMouthMotion(asset.id, 0);
     if (mounted.current) onSpeakingChange?.(false);
-  };
+  }, [asset.id, onSpeakingChange]);
 
+  const interrupt = useCallback(() => {
+    voicePlayback.current?.abort();
+    cancelCreatureVoice();
+    finishSpeaking();
+  }, [finishSpeaking]);
   const prepareSpokenReply = () => {
     if (voiceEnabled && !quickVoice && !disabled) prepareLocalNeuralVoice();
   };
@@ -203,13 +214,16 @@ export function CreatureConsciousnessPanel({
     voicePlayback.current?.abort();
     const controller = new AbortController();
     voicePlayback.current = controller;
+    const delivery = voiceEnabled ? creatureVoiceExpression(brain, creatureJourney(asset), normalized) : undefined;
+    if (delivery && field) delivery.presence *= field.volume;
     const voiceStream = voiceEnabled
       ? beginCreatureVoiceStream(asset.id, brain.performance.neuralInterface, {
           uPulse: kaiMoment.uPulse,
           birthMomentMs: Date.parse(asset.manifest.capturedAt),
           quickVoice,
+          neuralOnly: Boolean(field),
           phrases: quickVoice ? undefined : phrases.current ??= createVoicePhraseCache(),
-          performance: creatureVoiceExpression(brain, creatureJourney(asset), normalized),
+          performance: delivery,
           temperament: brain.memory.innateSelf.temperament
         }, controller.signal, () => {
           if (mounted.current && run === voiceRun.current) finishSpeaking();
@@ -238,7 +252,10 @@ export function CreatureConsciousnessPanel({
         await completeFromLocalProofTwin(normalized, run, voiceStream);
         return;
       }
+      observerRequest.current?.abort();
+      observerRequest.current = new AbortController();
       const response = await fetch(CREATURE_OBSERVER_ROUTE, {
+        signal: observerRequest.current.signal,
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",
@@ -247,6 +264,7 @@ export function CreatureConsciousnessPanel({
           card: asset,
           ...(cardAdmission ? { cardAdmission } : {}),
           message: normalized,
+          ...(field?.quote && !answered ? {fieldLine:field.quote} : {}),
           clientUserMessageId: clientMessageId(),
           kai: {
             uPulse: kaiMoment.uPulse,
@@ -330,6 +348,20 @@ export function CreatureConsciousnessPanel({
       if (mounted.current && run === voiceRun.current) setLoading(false);
     }
   };
+
+  if (field) {
+    const last = transcript.at(-1);
+    const exchange = streamingExchange ? {user:streamingExchange.user,reply:(address?.words ?? "")+streamingExchange.reply}
+      : address?.direct ? {user:address.user,reply:address.words}
+      : last ? {user:last.userText,reply:(address?.user===last.userText ? address.words : "")+last.creatureText} : undefined;
+    return <WildsTrailTalk asset={asset} draft={draft} edit={setDraft} send={()=>{
+      void submit();
+      setAnswered(true);
+    }} close={field.close} busy={loading || disabled} error={error} journal={journalRecollection}
+      voice={voiceEnabled} interrupt={interrupt} prepare={prepareSpokenReply}
+      toggleVoice={field.volume>0 ? ()=>{ if (voiceEnabled) interrupt(); setVoiceEnabled(!voiceOn); } : undefined}
+      exchange={exchange} quote={answered ? undefined : field.quote}/>;
+  }
 
   const suggestions = ["How are you feeling?", "What do you remember about us?", "What should we explore next?"];
 

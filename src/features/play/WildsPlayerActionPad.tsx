@@ -20,11 +20,14 @@ function JumpIcon() {
   </svg>;
 }
 
-function CrouchIcon() {
-  return <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="16" cy="6.25" r="2" />
-    <path d="m15 10-4 3-4.5-.5M15 10l2.75 3.5H21M11 13l4 3-3 3H7M11 13l-4 4H4" />
+function CrouchIcon({lowered}: {lowered: boolean}) {
+  return <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+    <circle cx="16.25" cy="5.25" r="2.35" fill={lowered ? "#ffdf91" : "currentColor"} />
+    <path d="M6.9 13.1 10 8.5c.8-1.16 2-1.62 3.24-1.01l1.02.5c.73.36 1.07 1.22.64 1.96l-2.26 3.6-3.69 1.67c-1.43.6-2.92-.76-2.05-2.12Z" />
+    <g fill="none" stroke="currentColor" strokeWidth="2.15" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m12.8 8.95 3.1 3.1 4.4-1.25M11 14l4.85 1.12-2.1 4.76h3.1" />
+      <path d="m8.1 14.5-3.25 4.8h4.4" />
+    </g>
   </svg>;
 }
 
@@ -132,7 +135,7 @@ export function WildsPlayerActionPad({enabled, cancelSignal, equipment, onJump, 
     {onCrouch ? <button className="wildz-player-crouch" aria-label={ledgeStage === 'hang' ? 'Drop from ledge' : 'Crouch'} aria-keyshortcuts="C" aria-pressed={ledgeStage ? undefined : Boolean(crouched)}
       title={ledgeStage === 'hang' ? 'Drop from ledge · C' : 'Crouch · C'} disabled={!enabled || ledgeStage === 'mantle'}
       onPointerDown={event => { if (event.button === 0) { event.preventDefault(); onCrouch(); } }}
-      onClick={event => { if (event.detail === 0) onCrouch(); }} type="button"><CrouchIcon /></button> : null}
+      onClick={event => { if (event.detail === 0) onCrouch(); }} type="button"><CrouchIcon lowered={Boolean(crouched && !ledgeStage)} /></button> : null}
     {(["left", "right"] as const).map(hand => <button key={hand} className={`wildz-player-hand is-${hand}`} aria-label={wildsEquipmentHandLabel(hand,equipment)} title={`${wildsEquipmentHandLabel(hand,equipment)} · ${hand==='left'?'Q':'E'}`} disabled={!enabled || !onHandAction}
       onPointerDown={event => {
         if (!enabled || event.button !== 0 || presses.current[hand]) return;

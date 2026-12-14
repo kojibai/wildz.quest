@@ -16,6 +16,7 @@ export type PlayShellOwnerState = Readonly<{
   market: boolean;
   wallet: boolean;
   multiplayer: boolean;
+  talk?: boolean;
   command: boolean;
 }>;
 
@@ -63,6 +64,7 @@ export function projectPlayShellOwner(state: PlayShellOwnerState): WorldOverlayO
   if (state.market) return "market";
   if (state.wallet) return "wallet";
   if (state.multiplayer) return "multiplayer";
+  if (state.talk) return "talk";
   if (state.command) return "command";
   return "none";
 }

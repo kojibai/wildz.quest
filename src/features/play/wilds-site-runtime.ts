@@ -157,6 +157,26 @@ function mountainFieldAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x
   if (selected?.id.endsWith(":spine") && highest < wildsTerrainElevation(x, z)) return undefined;
   return selected;
 }
+// Reuse the movement index, including climbing spines. A peak belongs to the
+// immutable field, so crossing a region boundary never pins a whole runtime.
+const peaks = new WeakMap<WildsMountainField, WildsMountainFieldNode>();
+export function wildsSummitAt(runtime: WildsSiteRuntimeProjection, spaceId: string, player: {x:number;z:number},
+  feet: Pick<import("./wilds-vertical-traversal").WildsVerticalTraversalState,"layer"|"worldY"|"jumpVelocity"|"ledge"|"passiveFall">) {
+  if (spaceId !== OUTER || feet.layer !== "ground" || feet.jumpVelocity !== undefined || feet.ledge || feet.passiveFall) return;
+  const {x,z} = player;
+  const field = mountainFieldAt(runtime,spaceId,x,z);
+  if (!field || !(field.id.startsWith("mountain-field:") || field.id.endsWith(":spine"))) return;
+  const floor = wildsMountainFieldValue(field,x,z,"topY");
+  if (!(Math.abs(feet.worldY-floor) <= .12) || floor-wildsMountainFieldValue(field,x,z,"baseY") < 2 ||
+      crossingFloorAt(runtime,spaceId,x,z) || constructionGroundAt(runtime,spaceId,x,z)) return;
+  let peak = peaks.get(field);
+  if (!peak) {
+    peak = field.nodes.reduce((highest,node) => node.topY > highest.topY ? node : highest);
+    peaks.set(field,peak);
+  }
+  if (peak.topY-floor <= .55 && Math.hypot(peak.x-x,peak.z-z) <= 1.8) return field.id;
+}
+
 function crossingFloorAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number) {
   let top: WildsSiteSurface | undefined;
   for (const floor of at(indexFor(runtime).surfaces, spaceId, x, z)) {
@@ -173,6 +193,20 @@ export function wildsSiteRuntimeGroundY(runtime: WildsSiteRuntimeProjection, spa
   const mountain = mountainFieldAt(runtime, spaceId, x, z);
   return mountain ? wildsMountainFieldValue(mountain, x, z, "topY") : fallback;
 }
+// Keep the preferred formation on ordinary ground. At the lip of a summit,
+// try the other side of the explorer before directing a follower over the edge.
+// The normal swept body/traffic check still owns the actual move.
+export function summitFormation(runtime: WildsSiteRuntimeProjection, spaceId: string, player: {x:number;z:number},
+  floorY:number, x:number, z:number) {
+  if (!wildsSummitAt(runtime,spaceId,player,{layer:"ground",worldY:floorY})) return;
+  const mirroredX = player.x*2-x, mirroredZ = player.z*2-z;
+  for (let i=1; i<=3; i++) {
+    const tx = i&1 ? mirroredX : x, tz = i&2 ? mirroredZ : z;
+    const y = wildsSiteRuntimeGroundY(runtime,spaceId,tx,tz,NaN);
+    if (Math.abs(y-floorY) <= .6) return {x:tx,y,z:tz};
+  }
+}
+
 function constructionGroundAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number) {
   let selected: WildsSiteSurface | undefined, nearest = Infinity;
   for (const surface of at(indexFor(runtime).surfaces, spaceId, x, z)) {

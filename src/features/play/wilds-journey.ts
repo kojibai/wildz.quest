@@ -1,6 +1,6 @@
 /** Personal recollections only: this journal never grants resources, ownership, or growth. */
 export const WILDS_JOURNEY_LIMIT = 80;
-export type WildsJourneyKind = "met" | "harvest" | "built" | "discovered" | "home" | "camp";
+export type WildsJourneyKind = "met" | "harvest" | "built" | "discovered" | "home" | "camp" | "summit" | "summit-rest";
 export type WildsJourneyInput = {
   kind: WildsJourneyKind;
   subjectId: string;
@@ -10,7 +10,7 @@ export type WildsJourneyInput = {
   position: { x: number; z: number };
 };
 export type WildsJourneyMemory = WildsJourneyInput & { id: string; timestamp: number };
-const kinds = new Set<WildsJourneyKind>(["met", "harvest", "built", "discovered", "home", "camp"]);
+const kinds = new Set<WildsJourneyKind>(["met", "harvest", "built", "discovered", "home", "camp", "summit", "summit-rest"]);
 const shortString = (value: unknown, limit: number): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim().slice(0, limit) : undefined;
 
@@ -29,7 +29,7 @@ export function sanitizeWildsJourneyInput(value: unknown): WildsJourneyInput | n
   const position = row.position as { x?: unknown; z?: unknown } | undefined;
   if (!subjectId || !label || !position || typeof position.x !== "number" || typeof position.z !== "number"
     || !Number.isFinite(position.x) || !Number.isFinite(position.z)) return null;
-  if (row.kind === "met" && !companionId) return null;
+  if ((row.kind === "met" || row.kind === "summit" || row.kind === "summit-rest") && !companionId) return null;
   return { kind: row.kind as WildsJourneyKind, subjectId, label,
     ...(companionId ? { companionId } : {}), ...(companionName ? { companionName } : {}),
     position: { x: position.x, z: position.z } };
@@ -88,15 +88,46 @@ export function mergeWildsJourneyJournal(
   return { version: 1, ownerId, memories: sanitizeWildsJourney([...local, ...(imported?.memories ?? [])]) };
 }
 
+export function isSummitMemory(memory: WildsJourneyInput): memory is WildsJourneyInput & {kind:"summit"|"summit-rest"} {
+  return memory.kind === "summit" || memory.kind === "summit-rest";
+}
+
+// Track only the current stop. The journal owns all durable recollections.
+// Test the follower's local position relative to the player's floor, including
+// the drop behind a ledge. Do this independently of speech and its previews.
+export function createSummitVisit() {
+  let stop: { id:string; first:boolean; rested:boolean } | undefined;
+  return (id:string | undefined, follower:{x:number;y:number;z:number} | undefined, sleeping:boolean,
+    shared:readonly WildsJourneyMemory[], record:(kind:"summit"|"summit-rest",id:string)=>void) => {
+    if (!id || !follower || Math.abs(follower.y)>1.25 || follower.x*follower.x + follower.z*follower.z > 9) {
+      stop = undefined;
+      return;
+    }
+    if (stop?.id !== id) {
+      const rested = shared.some(m => m.kind==="summit-rest" && m.subjectId===id);
+      const first = !rested && !shared.some(m => m.kind==="summit" && m.subjectId===id);
+      stop = {id,first,rested};
+      if (first) record("summit",id);
+    }
+    if (sleeping && !stop.rested) {
+      stop.rested = true;
+      record("summit-rest",id);
+    }
+    return stop;
+  };
+}
+
 /** Fixed templates never interpret imported journal text as model instructions. */
 export function recallWildsJourney(
   memories: readonly WildsJourneyMemory[], companionId: string, question: string,
   position?: Readonly<{ x: number; z: number }>
 ): string | null {
-  if (!/remember|memory|memories|together|home|met|built|explor|camp|bonfire/i.test(question)) return null;
+  if (!/remember|memory|memories|together|home|met|built|explor|camp|bonfire|\b(?:summit|peak|mountain)s?\b/i.test(question)) return null;
   const shared = sanitizeWildsJourney(memories).filter(memory => memory.companionId === companionId);
-  const nearby = position ? shared.filter(memory => Math.hypot(memory.position.x - position.x, memory.position.z - position.z) <= 8) : [];
-  const memory = /meet|met|first/i.test(question)
+  const nearby = position ? shared.filter(memory => !isSummitMemory(memory) && Math.hypot(memory.position.x - position.x, memory.position.z - position.z) <= 8) : [];
+  const memory = /\b(?:summit|peak|mountain)s?\b/i.test(question)
+    ? [...shared].reverse().find(isSummitMemory)
+    : /meet|met|first/i.test(question)
     ? shared.find(memory => memory.kind === "met")
     : /camp|bonfire/i.test(question) ? [...shared].reverse().find(memory=>memory.kind==="camp")
     : /home|built/i.test(question)
@@ -104,11 +135,12 @@ export function recallWildsJourney(
       : nearby.at(-1) ?? shared.at(-1);
   if (!memory) return "Your explorer journal has no matching shared memory yet. A new adventure together can change that.";
   const action: Record<WildsJourneyKind, string> = {
+    summit: "you reached a summit together", "summit-rest": "you fell asleep on the summit with this companion beside you",
     met: "you first met this companion", harvest: "you gathered resources with this companion",
     built: "you completed construction with this companion", discovered: "you discovered a place with this companion",
     camp: "you lit a bonfire with this companion", home: "you rested at home with this companion"
   };
-  const here = position && Math.hypot(memory.position.x - position.x, memory.position.z - position.z) <= 8;
+  const here = position && !isSummitMemory(memory) && Math.hypot(memory.position.x - position.x, memory.position.z - position.z) <= 8;
   return `Your explorer journal remembers that ${action[memory.kind]} near (${Math.round(memory.position.x)}, ${Math.round(memory.position.z)}).${here ? " You are back near that shared place." : ""}`;
 }
 

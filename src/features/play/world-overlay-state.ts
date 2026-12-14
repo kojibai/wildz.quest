@@ -16,6 +16,7 @@ export type WorldOverlayOwner =
   | "ceremony"
   | "memorial"
   | "profile"
+  | "talk"
   | "market"
   | "wallet"
   | "command"

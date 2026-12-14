@@ -37,6 +37,7 @@ function browseCards(snapshot:WildzMarketSnapshotV128,from=0,to=3){
 export function createWildzMarketWarmup(service:WildzMarketServiceV128,preparer=createWildzMarketCardPreparer({readValue:id=>service.readValue?.(id)})){
  let pending:Promise<void>|null=null,loaded=false,controller:AbortController|null=null,cancellation=0;
  let ahead:Promise<unknown>|null=null,aheadController:AbortController|null=null,aheadIdentity='';
+ let opening=true;
  const update=()=>preparer.pin(browseCards(service.snapshot()));
  const prefetch=(snapshot:WildzMarketSnapshotV128,generation:number)=>{
   const cards=browseCards(snapshot,3,15),identity=cards.map(card=>`${card.assetId}:${card.proofDigest}:${card.ownerHandle}`).join('|');
@@ -52,16 +53,38 @@ export function createWildzMarketWarmup(service:WildzMarketServiceV128,preparer=
   if(heldCards&&preparer.peek(heldCards).size===heldCards.length){preparer.pin(heldCards);return Promise.resolve();}
   controller=new AbortController();const signal=controller.signal;
   const operation=(async()=>{
-   const snapshot=held??await service.read();signal.throwIfAborted();
-   const cards=heldCards??browseCards(snapshot);preparer.pin(cards);await preparer.prepare(cards,signal);
-   loaded=true;
+   // The collection can arrive before the inbox or listing read finishes.
+   // Start the first visible cards immediately, sharing exact-revision work
+   // with the gallery. Recheck ordering once current listings are available.
+   let started=false;
+   const preview=(next:WildzMarketSnapshotV128)=>{
+    if(started||signal.aborted||!next.collection?.length)return;
+    const cards=browseCards(next);
+    if(!cards.length)return;
+    preparer.pin(cards);
+    started=true;
+    void preparer.prepare(cards,signal).catch(()=>undefined);
+   };
+   let snapshot=held;
+   if(!snapshot){
+    opening=true;
+    preview(service.snapshot());
+    const stop=started?undefined:service.subscribe?.(preview);
+    try{snapshot=await service.read();}
+    finally{stop?.();opening=false;}
+   }
+   signal.throwIfAborted();
+   const cards=heldCards??browseCards(snapshot);
+   preparer.pin(cards);
+   if(preparer.peek(cards).size!==cards.length)await preparer.prepare(cards,signal);
+   loaded=snapshot.status==='ready';
   })().finally(()=>{if(pending===operation)pending=null;});
   pending=operation;return operation;
  };
  const ready=(generation=cancellation)=>prepareFirst(generation).then(()=>{
   if(generation===cancellation)prefetch(service.snapshot(),generation);
  });
- return {preparer,update,cancel(){cancellation++;controller?.abort();aheadController?.abort();},prepareFirst,ready};
+ return {preparer,update,opening:()=>opening,cancel(){cancellation++;controller?.abort();aheadController?.abort();},prepareFirst,ready};
 }
 export function getWildzMarketWarmup(service:WildzMarketServiceV128){
  let session=sessions.get(service);if(!session){session=createWildzMarketWarmup(service);sessions.set(service,session);}return session;

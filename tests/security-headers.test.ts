@@ -47,9 +47,23 @@ test("only wallet pages allow their same-origin receiving QR camera", async () =
   const config = (await import(pathToFileURL(resolve("next.config.mjs")).href)).default;
   const rules: HeaderRule[] = await config.headers();
   const cameraRules = rules.filter(rule => rule.headers.some(header =>
-    header.key.toLowerCase() === "permissions-policy" && header.value === "camera=(self), microphone=(), geolocation=()"));
+    header.key.toLowerCase() === "permissions-policy" && header.value.startsWith("camera=(self),")));
   assert.deepEqual(cameraRules.map(rule => rule.source), ["/", "/market", "/test-fixtures/wallet"]);
   assert.ok(cameraRules.every(rule => rules.indexOf(rule) > rules.findIndex(global => global.source === "/:path*")));
+});
+
+test("only the playable world and its fixture enable same-origin dictation", async () => {
+  const config = (await import(pathToFileURL(resolve("next.config.mjs")).href)).default;
+  const rules: HeaderRule[] = await config.headers();
+  assert.deepEqual(rules.flatMap(rule => rule.headers.filter(header =>
+    header.key.toLowerCase() === "permissions-policy"
+  ).map(header => [rule.source, header.value])), [
+    ["/:path*", "camera=(), microphone=(), geolocation=()"],
+    ["/", "camera=(self), microphone=(self), geolocation=()"],
+    ["/market", "camera=(self), microphone=(), geolocation=()"],
+    ["/test-fixtures/wallet", "camera=(self), microphone=(), geolocation=()"],
+    ["/test-fixtures/player-gameplay", "camera=(), microphone=(self), geolocation=()"]
+  ]);
 });
 
 test("service-worker delivery is revalidated while inheriting the global header rule", async () => {

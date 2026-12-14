@@ -97,3 +97,35 @@ test('background warming only prepares the first screen until Market opens',asyn
  assert.equal(reads,1);
  assert.equal(preparer.peek(cards.slice(6)).size,24);
 });
+
+test('visible collection fronts are ready while unrelated market reads are still pending',async()=>{
+ const asset=sealCollectedCard({formId:'mintcub-1',ownerReceizId:'early.receiz.id',encounterId:'early:front',capturedAt:'2026-10-10T12:00:00.000Z'});
+ const row={assetId:asset.id,title:asset.manifest.name,proofDigest:asset.proof.digest,ownerHandle:'early.receiz.id',claimKaiUPulse:null,claimHead:null,asset};
+ let snapshot:WildzMarketSnapshotV128={status:'loading',message:'',listings:[],purchases:[],sellables:[]};
+ let reads=0,decodes=0,stopCount=0;
+ let publish!:(next:WildzMarketSnapshotV128)=>void,finish!:()=>void;
+ const service={snapshot:()=>snapshot,subscribe(listener:typeof publish){publish=listener;return ()=>{stopCount++;};},
+  async read(){reads++;await new Promise<void>(resolve=>{finish=resolve;});return snapshot;}} as unknown as WildzMarketServiceV128;
+ const preparer=createWildzMarketCardPreparer({decodeImage:async()=>{decodes++;}});
+ const warm=createWildzMarketWarmup(service,preparer);
+ const background=warm.prepareFirst();
+ snapshot={...snapshot,status:'ready',collection:[row]};
+ publish(snapshot);
+ publish({...snapshot});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(preparer.peekGallery([row]).size,1);
+ assert.equal(warm.opening(),true);
+ const tap=warm.ready();
+ finish();
+ await Promise.all([background,tap]);
+ assert.equal(warm.opening(),false);
+ assert.equal(reads,1);assert.equal(decodes,1);assert.equal(stopCount,1);
+});
+
+test('an unavailable background read does not mark an empty market permanently loaded',async()=>{
+ let reads=0;
+ const snapshot:WildzMarketSnapshotV128={status:'unavailable',message:'',listings:[],purchases:[],sellables:[]};
+ const service={snapshot:()=>snapshot,async read(){reads++;return snapshot;}} as unknown as WildzMarketServiceV128;
+ const warm=createWildzMarketWarmup(service);
+ await warm.prepareFirst();await warm.ready();assert.equal(reads,2);
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
+import shortcuts from "./WildsTrailShortcuts.module.css";
 import { useBuildGesture } from "./creation/use-build-gesture";
 import { WildsNourishmentPill, type WildsNourishmentPillProps } from './WildsNourishmentPill';
 import { Icons } from "@/components/icons";
@@ -47,6 +48,7 @@ export function WildzWorldControls({
   onBeginConstruction,
   onOpenCreation,
   onOpenCrew,
+  onOpenMarket, onTalk,
   buildingActive=false,
   nearbyCards,
   activeCard,
@@ -92,6 +94,8 @@ export function WildzWorldControls({
 }: {
   onBeginConstruction?:()=>void;
   onOpenCreation?:()=>void;
+  onOpenMarket?: (origin: HTMLButtonElement) => void;
+  onTalk?: (origin: HTMLButtonElement) => void;
   onOpenCrew?: () => void;
   buildingActive?:boolean;
   nearbyCards: readonly PortableCardAsset[];
@@ -274,6 +278,7 @@ export function WildzWorldControls({
       )
     : []), [suppliedCapabilityControls, activeCard, cardConditions]);
   const quickActionCount = capabilityControls.length + 1 + Number(Boolean(nourishment)) + Number(Boolean(bedSleep)) + (verticalControlsVisible ? 2 : 0);
+  const showShortcuts = worldHomesEnabled && !buildingActive && !overlayState.toolsOpen && controlledDrawerSnap === "closed";
   const activeEntry = companionRoster.find((entry) => entry.active) ?? null;
   const swimSpecialty = useMemo(() => {
     if (!activeCard) return "aquatic movement";
@@ -412,6 +417,11 @@ export function WildzWorldControls({
       </div>
 
       <div aria-hidden={toolsHomeBlocked} className="wildz-tools-home" inert={toolsHomeBlocked ? true : undefined}>
+        {onOpenMarket && !buildingActive && <button type="button" className={`${shortcuts.shortcut} ${shortcuts.market}`}
+          style={showShortcuts ? undefined : {display:"none"}} aria-label="Open Market" aria-haspopup="dialog"
+          onClick={event => { if (showShortcuts) onOpenMarket(event.currentTarget); }}>
+          <Icons.store aria-hidden="true" strokeWidth={1.65} />
+        </button>}
         <WildsCommandDock
           items={commandItems}
           toolsOpen={controlsEnabled && overlayState.toolsOpen}
@@ -423,6 +433,14 @@ export function WildzWorldControls({
           exclusiveOwner={exclusiveOwner}
           onRequestHandled={requestHandled}
         />
+        {onTalk && activeEntry && !buildingActive && <button type="button" className={`${shortcuts.shortcut} ${shortcuts.talk}`}
+          style={showShortcuts ? undefined : {display:"none"}} aria-label={`Talk to ${activeEntry.name}`} aria-haspopup="dialog"
+          onClick={event => { if (showShortcuts) onTalk(event.currentTarget); }}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M7.5 19.2 3.8 21l.85-4.7C-1.4 8 6.3.6 14.7 3.1c10.5 3.1 8.6 16.7-2.7 16.7-1.6 0-3.1-.2-4.5-.6Z"/>
+            <path d="M7.5 10v2m3-4.6v7.2m3-6v4.8m3-3.4v2"/>
+          </svg>
+        </button>}
       </div>
 
       <div aria-hidden={companionHomeBlocked} className="wildz-companion-home" inert={companionHomeBlocked ? true : undefined}>
