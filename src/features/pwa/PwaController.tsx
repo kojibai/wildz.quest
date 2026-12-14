@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowDownToLine, Check, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   WILDZ_BEFORE_UPDATE_RELOAD,
@@ -19,7 +20,7 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 };
 
-type UpdateStatus = "idle" | "applying" | "applied";
+type UpdateStatus = "idle" | "applying" | "applied" | "refreshing";
 
 export function PwaController() {
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
@@ -88,7 +89,7 @@ export function PwaController() {
         if (cancelled) return;
         if (worker.state === "installed" && navigator.serviceWorker.controller) {
           setWaiting(worker);
-          setUpdateStatus("idle");
+          if (!applyingUpdateRef.current) setUpdateStatus("idle");
         }
         if (worker.state === "redundant") setWaiting((current) => current === worker ? null : current);
       };
@@ -112,7 +113,7 @@ export function PwaController() {
         registrationRef.current = activeRegistration;
         if (registration.waiting) {
           setWaiting(registration.waiting);
-          setUpdateStatus("idle");
+          if (!applyingUpdateRef.current) setUpdateStatus("idle");
           watchWorker(registration.waiting);
         }
         registration.addEventListener("updatefound", handleUpdateFound);
@@ -183,13 +184,14 @@ export function PwaController() {
         renderedWorker: waiting,
         message: { type: WILDZ_APPLY_UPDATE_MESSAGE }
       });
+      setUpdateStatus("applied");
     } catch {
+      setUpdateStatus("refreshing");
       // Keep the coherent saved shell available while the browser finishes
       // any activation that advanced during the tap and checks the next update.
       void registrationRef.current?.update().catch(() => undefined);
     }
     setWaiting(null);
-    setUpdateStatus("applied");
     window.requestAnimationFrame(() => {
       window.dispatchEvent(new Event(WILDZ_BEFORE_UPDATE_RELOAD));
       recordWildzBrowserLifecycle({event:"requested-reload",reason:"apply-update"});
@@ -197,27 +199,28 @@ export function PwaController() {
     });
   };
 
-  const applying = updateStatus === "applying";
-  const showNotice = !online || installPrompt !== null || waiting !== null || updateStatus !== "idle";
-  if (!showNotice) return null;
+  const busy = updateStatus !== "idle";
+  const showUpdate = busy || (online && waiting !== null);
+  if (online && !installPrompt && !showUpdate) return null;
+
+  const Icon = updateStatus === "applied" ? Check : busy ? LoaderCircle : ArrowDownToLine;
+  const label = updateStatus === "applied" ? "Update applied" : updateStatus === "refreshing"
+    ? "Refreshing…" : busy ? "Applying…" : "Apply update";
 
   return (
-    <div className="wildz-pwa-notice">
-      {!online ? <span role="status">Offline · cached public trails remain readable</span> : null}
-      {online && installPrompt ? (
+    <div className="wildz-pwa-notice" aria-live="polite">
+      {showUpdate ? (
+        <button type="button" className="wildz-update" data-state={updateStatus}
+          disabled={busy} onClick={() => void applyUpdate()}>
+          <span className="wildz-update-mark" aria-hidden="true" />
+          <span>{label}</span>
+          <span className="wildz-update-action" aria-hidden="true"><Icon size={17} strokeWidth={2.6} /></span>
+        </button>
+      ) : !online ? (
+        <span role="status" aria-label="Offline · cached public trails remain readable">Offline · Saved trails</span>
+      ) : (
         <button type="button" onClick={() => void installWildz()}>Install Wildz</button>
-      ) : null}
-      {online && waiting ? (
-        <>
-          <span>{applying ? "Applying update…" : "Update ready"}</span>
-          <button type="button" disabled={applying} onClick={() => void applyUpdate()}>
-            {applying ? "Applying…" : "Apply update"}
-          </button>
-        </>
-      ) : null}
-      {updateStatus === "applied" ? (
-        <span role="status" aria-live="polite">Update applied. New Wildz assets are ready.</span>
-      ) : null}
+      )}
     </div>
   );
 }

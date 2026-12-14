@@ -20,6 +20,7 @@ import type { PortableCardAsset } from "./portable-card";
 import type { AdventureCardCondition } from "./adventure/card-condition";
 import type { WildsWorldProjection } from "./wilds-world-state";
 import type { WildsPresenceMotion } from "./wilds-presence-motion";
+import type { DiveSample } from "./wilds-dive";
 import type { WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { nearbyWildsEcologySites } from "./wilds-nearby-ecology";
 import { isDiscoveryPhase } from "./encounter-state";
@@ -34,6 +35,7 @@ import styles from "./WildsFieldCompanion.module.css";
 
 export type FieldInput = {
   session?: ReturnType<typeof createFieldSession>;
+  dive?: DiveSample;
   fire?:TrailLight["fire"]; hand?:TrailLight["hand"]; activeLight?:boolean;
   packFriend?:FieldObservation["packFriend"]; meetDistance?:number; illuminate?:()=>void;
   track?: (destination: NonNullable<FieldReaction["route"]>) => void;
@@ -85,6 +87,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
   const known = useMemo(() => new Set(state.explorationAtlas.siteKeys), [state.explorationAtlas.siteKeys]);
   const fallbackWeather = useMemo(createWildsKaiWeatherSample, []);
   const next = useRef(0);
+  const lineTravel = useRef(travel);
   const voice = useRef<AbortController | null>(null);
   const anchor = useRef<HTMLDivElement>(null);
   const vector = useMemo(() => new THREE.Vector3(), []);
@@ -130,14 +133,14 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     const now = performance.now();
     // A tap can unlock audio between observations. Start the visible line
     // on that frame without increasing the frequency of scene decisions.
-    if (now < next.current && (!line || now < motion.end)) {
+    if (now < next.current && (!line || (lineTravel.current === travel && now < motion.end))) {
       if (!line || voice.current || volume <= 0 || !field.voiceContext()) return;
     }
     next.current = now + 300;
     const group = actor.current;
     const close = group?.visible && group.position.lengthSq() < 81;
     if (line) {
-      if (!close || (line.offerLight && !offerLight) || (line.key==="campfire" && !closeFire) || now >= motion.end || motion.end <= 0) {
+      if (!close || lineTravel.current !== travel || (line.offerLight && !offerLight) || (line.key==="campfire" && !closeFire) || now >= motion.end || motion.end <= 0) {
         opening.clear();
         voice.current?.abort();
         voice.current = null;
@@ -176,7 +179,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       && Math.hypot(x-attention.x,z-attention.z) <= 8 ? {x:attention.x,z:attention.z,species:attention.species} : undefined;
     const weather = wildsFieldForScene(scene)?.weather ?? fallbackWeather;
     if (weather === fallbackWeather) writeWildsKaiWeather(weather,uPulse,x,z);
-    const roof = weather.precipitation > .22 && cover &&
+    const roof = travel === "ground" && weather.precipitation > .22 && cover &&
       writeWildsWeatherExposure({rain:0,wind:1,sheltered:false},weather,{x,y:terrainY,z},
         queryWildsObstacles(cover,{minX:x-1,maxX:x+1,minZ:z-1,maxZ:z+1})).sheltered;
     const observation: FieldObservation = {
@@ -186,8 +189,8 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       signal:hint ? {key:hint.medium,medium:hint.medium,point:hint.point} : undefined,
       fire:closeFire,torch:field.hand==="torch",canIlluminate:!!offerLight,
       packFriend:field.packFriend,meetDistance:field.meetDistance,element:creatureForm(asset.manifest.formId)?.element,
-      travel, animal, home:field.home, shared, returning:shared.length>0,
-      nearby:nearbyWildsEcologySites(world?.ecologySites,player).map(item=>item.site),
+      travel, dive: travel === "swim" ? field.dive : undefined, animal, home:field.home, shared, returning:shared.length>0,
+      nearby:travel === "swim" ? [] : nearbyWildsEcologySites(world?.ecologySites,player).map(item=>item.site),
       story, trails, visited:known, capabilities:field.capabilities
     };
     const reaction = noticeField(memory,observation,now);
@@ -213,6 +216,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       return;
     }
     voice.current = null;
+    lineTravel.current = travel;
     motion.start = now;
     motion.end = now + Math.max(3500, 1500 + reaction.text.length * 67);
     // A remembered place gets a glance back and a small nod. A new

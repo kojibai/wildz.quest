@@ -118,3 +118,18 @@ describe("Wilds adaptive quality integration", () => {
     assert.match(campaign, /void import\("@\/features\/games\/mortal-arena\/MortalArenaExperience"\)/);
   });
 });
+
+it("sees sustained missed frames between fast ones and ignores occasional stalls", () => {
+  const sustained = createWildsQualityGovernor("high");
+  const occasional = createWildsQualityGovernor("high");
+  for (let frame = 0; frame < 120; frame++) {
+    writeWildsQualityGovernor(sustained,frame % 5 ? 30 : 16,true);
+    writeWildsQualityGovernor(occasional,frame % 5 ? 16 : 80,true);
+  }
+  assert.equal(sustained.slowInWindow,96);
+  assert.equal(sustained.tier,"medium");
+  assert.equal(occasional.tier,"high");
+  for (let frame = 0; frame < 120; frame++) writeWildsQualityGovernor(sustained,16,true);
+  assert.equal(sustained.slowInWindow,0);
+  assert.equal(sustained.tier,"medium");
+});

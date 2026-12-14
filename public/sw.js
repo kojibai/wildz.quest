@@ -79,7 +79,7 @@ function isImmutableShellAsset(pathname) {
     || pathname.startsWith("/_next/static/")
     || pathname.startsWith("/brand/")
     || pathname.startsWith("/icons/")
-    || pathname === "/textures/wilds-forest-loam.webp"
+    || /^\/textures\/wilds-(?:forest-loam|limestone|cloth|leather|fur|scales)\.webp$/.test(pathname)
     || /^\/materials\/creation\/(?:wood|stone)-(?:diff|normal|rough)-(?:256|512)\.webp$/.test(pathname)
     || /^\/models\/creation-kit\/v1\/(?:stone-wall|timber-deck|timber-table|wood-axe|trail-rifle)\.glb$/.test(pathname);
 }
@@ -523,6 +523,14 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // These frequent presence requests are already network-only. Let the
+  // browser send them directly so they cannot keep the old worker busy
+  // while a waiting release takes control. Keep navigation fallback below.
+  if (request.mode !== "navigate" && (
+    (request.method === "GET" && url.pathname === "/api/wilds/atlas") ||
+    (request.method === "POST" && url.pathname === "/api/wilds/multiplayer/session")
+  )) return;
 
   switch (classifyWildzRequest(request, url)) {
     case "shell":

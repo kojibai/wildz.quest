@@ -1,14 +1,36 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { useContext, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { FieldContext } from "./WildsFieldCompanion";
+import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
+import { createDiveSample, writeDiveSample, type localWaterFlow } from "./wilds-dive";
+import type { WildsVerticalTraversalState } from "./wilds-vertical-traversal";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
 
 const UNDERWATER_FOG_NEAR = 1.8;
 const UNDERWATER_FOG_FAR = 18;
 
+// A soft rim and an off-centre glint in the existing single points draw.
+function bubbleMap() {
+  const rgba = new Uint8Array(32 * 32 * 4);
+  for (let i = 0; i < 1024; i++) {
+    const x = (i % 32 - 15.5) / 16, y = ((i >> 5) - 15.5) / 16;
+    const r = Math.hypot(x, y);
+    const rim = Math.max(0, 1 - Math.abs(r - .77) * 5);
+    const glint = Math.max(0, 1 - Math.hypot(x + .34, y - .46) * 3.2);
+    rgba[i*4] = rgba[i*4+1] = rgba[i*4+2] = 255;
+    rgba[i*4+3] = Math.min(255, (r < .8 ? 21 : 0) + 132 * rim + 255 * glint);
+  }
+  const map = new THREE.DataTexture(rgba,32,32);
+  map.magFilter = map.minFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
 export function WildsUnderwaterAtmosphere({
+  vertical, surfaceY, flow,
   cameraSubmergedRef,
   qualityProfile,
   surfaceFog,
@@ -16,6 +38,9 @@ export function WildsUnderwaterAtmosphere({
   surfaceFogNear,
   surfaceSky
 }: {
+  vertical: MutableRefObject<WildsVerticalTraversalState>;
+  surfaceY: number;
+  flow: ReturnType<typeof localWaterFlow>;
   cameraSubmergedRef: MutableRefObject<boolean>;
   qualityProfile: WildsQualityProfile;
   surfaceFog: string;
@@ -24,6 +49,11 @@ export function WildsUnderwaterAtmosphere({
   surfaceSky: string;
 }) {
   const { gl, scene } = useThree();
+  const local = useMemo(createDiveSample, []);
+  const dive = useContext(FieldContext)?.dive ?? local;
+  const map = useMemo(bubbleMap, []);
+  useEffect(() => () => map.dispose(), [map]);
+  const dry = useRef(false);
   const particles = useRef<THREE.Points>(null);
   const particleMaterial = useRef<THREE.PointsMaterial>(null);
   const fill = useRef<THREE.AmbientLight>(null);
@@ -36,17 +66,7 @@ export function WildsUnderwaterAtmosphere({
   const blendedFog = useMemo(() => new THREE.Color(), []);
   const blendedSky = useMemo(() => new THREE.Color(), []);
   const particleCount = qualityProfile.tier === "low" ? 18 : qualityProfile.tier === "medium" ? 28 : 40;
-  const positions = useMemo(() => {
-    const values = new Float32Array(particleCount * 3);
-    for (let index = 0; index < particleCount; index += 1) {
-      const phase = index * 2.399963;
-      const radius = 1.4 + (index % 7) * 0.58;
-      values[index * 3] = Math.cos(phase) * radius;
-      values[index * 3 + 1] = 0.25 + (index % 11) * 0.31;
-      values[index * 3 + 2] = Math.sin(phase) * radius;
-    }
-    return values;
-  }, [particleCount]);
+  const positions = useMemo(() => new Float32Array(particleCount * 3), [particleCount]);
 
   useEffect(() => () => {
     if (scene.background instanceof THREE.Color) scene.background.copy(surfaceSkyColor);
@@ -58,9 +78,21 @@ export function WildsUnderwaterAtmosphere({
     gl.toneMappingExposure = 1.08;
   }, [gl, scene, surfaceFogColor, surfaceFogFar, surfaceFogNear, surfaceSkyColor]);
 
+  useEffect(() => { dry.current = false; }, [surfaceSky, surfaceFog, surfaceFogNear, surfaceFogFar]);
   useFrame(({ clock }, delta) => {
     const target = cameraSubmergedRef.current ? 1 : 0;
+    const swimmer = vertical.current;
+    if (!target && dry.current && swimmer.layer !== "water") return;
     mix.current = THREE.MathUtils.damp(mix.current, target, 6.5, delta);
+    if (Math.abs(mix.current - target) < .001) mix.current = target;
+    dry.current = mix.current === 0;
+    if (swimmer.layer === "water") {
+      writeDiveSample(dive, swimmer, surfaceY, flow, wildsFieldForScene(scene)?.weather,
+        !!target && !qualityProfile.reducedMotion);
+    } else {
+      dive.bubbles = false;
+      dive.depth = dive.clearance = dive.dx = dive.dz = 0;
+    }
     const amount = mix.current;
     blendedSky.copy(surfaceSkyColor).lerp(underwaterSkyColor, amount);
     blendedFog.copy(surfaceFogColor).lerp(underwaterFogColor, amount);
@@ -77,10 +109,22 @@ export function WildsUnderwaterAtmosphere({
     }
     if (particles.current) {
       particles.current.visible = amount > 0.01;
-      particles.current.rotation.y = qualityProfile.reducedMotion ? 0 : clock.elapsedTime * 0.025;
-      particles.current.position.y = qualityProfile.reducedMotion ? 0 : Math.sin(clock.elapsedTime * 0.22) * 0.12;
+      if (amount > .01) {
+        const time = qualityProfile.reducedMotion ? 0 : clock.elapsedTime;
+        const height = Math.max(.2, dive.depth || 3);
+        const base = swimmer.layer === "water" ? swimmer.offset : 0;
+        for (let i = 0; i < particleCount; i++) {
+          const age = (i * .618034 + time * (.28 + i % 5 * .035)) % 1;
+          const phase = i * 2.399963 + age * .62;
+          const radius = i % 3 ? .35 + (i % 7) * .48 : .18 + age * .26;
+          positions[i*3] = Math.cos(phase) * radius + dive.dx * age * 2;
+          positions[i*3+1] = base + age * Math.min(height, 4);
+          positions[i*3+2] = Math.sin(phase) * radius + dive.dz * age * 2;
+        }
+        particles.current.geometry.attributes.position!.needsUpdate = true;
+      }
     }
-    if (particleMaterial.current) particleMaterial.current.opacity = amount * 0.38;
+    if (particleMaterial.current) particleMaterial.current.opacity = amount * 0.85;
   });
 
   return <group name="wilds-underwater-atmosphere">
@@ -89,7 +133,7 @@ export function WildsUnderwaterAtmosphere({
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
-      <pointsMaterial color="#b8fff3" depthWrite={false} opacity={0} ref={particleMaterial} size={0.035} transparent />
+      <pointsMaterial color="#b8fff3" depthWrite={false} opacity={0} ref={particleMaterial} map={map} size={0.095} transparent />
     </points>
   </group>;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { echoStandard } from "./wilds-landmark-detail";
 import { prepareArenaCutaway } from "./wilds-arena-cutaway";
 import { arenaBase, arenaBowl, arenaDeck } from "./wilds-arena-floor";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
@@ -746,6 +747,13 @@ const HearttreeSanctum = memo(function HearttreeSanctum() {
 
 const ArenaOfEchoes = memo(function ArenaOfEchoes({ detail }: { detail: boolean }) {
   const rockTexture=useWildsRockTexture();
+  const standard = useMemo(() => detail ? echoStandard() : null,[detail]);
+  const crowd = useMemo(() => mergeDisposableGeometries([
+    new THREE.CylinderGeometry(.92,.69,2.6,6).translate(0,-.55,0),
+    new THREE.SphereGeometry(.69,7,5).translate(0,1.42,0)
+  ]),[]);
+  useEffect(() => () => standard?.dispose(), [standard]);
+  useEffect(() => () => crowd.dispose(), [crowd]);
   const spectators = useRef<THREE.InstancedMesh>(null);
   const proofSeams = useRef<THREE.InstancedMesh>(null);
   const floorStones = useRef<THREE.InstancedMesh>(null);
@@ -813,12 +821,18 @@ const ArenaOfEchoes = memo(function ArenaOfEchoes({ detail }: { detail: boolean 
     for (let index = 0; index < spectatorCount; index += 1) {
       const angle = index / spectatorCount * Math.PI * 2;
       const tier = index % 3;
-      scale.set(.18 + (index % 2) * .04, .54 + tier * .12, .18);
+      const build = .185 + .025 * Math.sin(index * 2.37);
+      scale.set(build, (.54 + tier * .12) * (1 + .09 * Math.cos(index*4.73)), build);
+      const section = Math.floor(index * 4 / spectatorCount);
+      spectators.current?.setColorAt(index, new THREE.Color(section % 2 ? "#5d3246" : "#1e4c52").multiplyScalar(.65 + tier*.23));
       quaternion.setFromEuler(new THREE.Euler(0, -angle, (index % 5 - 2) * .025));
       matrix.compose(new THREE.Vector3(Math.cos(angle) * (9 + tier * .48), 1.12 + tier * .42, Math.sin(angle) * (9 + tier * .48)), quaternion, scale);
       spectators.current?.setMatrixAt(index, matrix);
     }
-    spectators.current && (spectators.current.instanceMatrix.needsUpdate = true);
+    if (spectators.current) {
+      spectators.current.instanceMatrix.needsUpdate = true;
+      if (spectators.current.instanceColor) spectators.current.instanceColor.needsUpdate = true;
+    }
     for (let index = 0; index < 20; index += 1) {
       const angle = index / 20 * Math.PI * 2;
       scale.set(.055, .016, 2.2);
@@ -867,7 +881,7 @@ const ArenaOfEchoes = memo(function ArenaOfEchoes({ detail }: { detail: boolean 
       local.compose(position.set(0, 3.35, -9), quaternion, scale.set(1, 1, 1));
       matrix.copy(root).multiply(local);
       archBanners.current?.setMatrixAt(archIndex, matrix);
-      archBanners.current?.setColorAt(archIndex, new THREE.Color(archIndex % 2 ? "#5f1d18" : "#332507"));
+      archBanners.current?.setColorAt(archIndex, new THREE.Color(archIndex % 2 ? "#f09c72" : "#67ecd2"));
     });
     [archColumns, archCrowns, archEmblems, archBanners].forEach((ref) => {
       if (ref.current) ref.current.instanceMatrix.needsUpdate = true;
@@ -904,11 +918,10 @@ const ArenaOfEchoes = memo(function ArenaOfEchoes({ detail }: { detail: boolean 
       <octahedronGeometry args={[.7, 0]} />
       <meshStandardMaterial color="#ffffff" emissive="#f7c948" emissiveIntensity={.76} roughness={.34} vertexColors />
     </instancedMesh>
-    {detail ? <instancedMesh args={[undefined, undefined, 4]} name="arena-arch-banners" ref={archBanners}>
-      <planeGeometry args={[2.8, 1.25]} />
+    {standard ? <instancedMesh args={[standard, undefined, 4]} name="arena-arch-banners" ref={archBanners}>
       <meshStandardMaterial color="#ffffff" emissive="#f7c948" emissiveIntensity={.22} side={THREE.DoubleSide} roughness={.72} vertexColors />
     </instancedMesh> : null}
-    <instancedMesh args={[undefined, undefined, detail ? 48 : 24]} ref={spectators} name="arena-spectator-silhouettes"><capsuleGeometry args={[1, 2.3, 3, 6]} /><meshStandardMaterial color="#101c1b" emissive="#1e5941" emissiveIntensity={.22} roughness={.92} /></instancedMesh>
+    <instancedMesh args={[crowd, undefined, detail ? 48 : 24]} ref={spectators} name="arena-spectator-silhouettes"><meshStandardMaterial color="#ffffff" emissive="#1e5941" emissiveIntensity={.22} roughness={.92} /></instancedMesh>
     <mesh position={[0, arenaDeck, 0]} scale={[1, 1, .14]} rotation={[-Math.PI / 2, 0, 0]} name="arena-canonical-seal"><torusGeometry args={[1.1, .095, 8, 48]} /><meshStandardMaterial color="#fff0a8" emissive="#f7c948" emissiveIntensity={1.8} metalness={.46} roughness={.22} /></mesh>
   </group>;
 });

@@ -19,6 +19,7 @@ export type WildsQualityGovernorState = {
   frameWindowTotal: number;
   averageFrameMs: number;
   slowFrames: number;
+  slowInWindow: number;
   healthyFrames: number;
   cooldownUntilMs: number;
   clockMs: number;
@@ -63,6 +64,7 @@ export function createWildsQualityGovernor(baseTier: WildsQualityTier, initialTi
     frameWindowTotal: 0,
     averageFrameMs: 0,
     slowFrames: 0,
+    slowInWindow: 0,
     healthyFrames: 0,
     cooldownUntilMs: 0,
     clockMs: 0,
@@ -94,6 +96,10 @@ export function writeWildsQualityGovernor(
   const frameWindow = state.frameWindow as number[];
   let frameWindowCursor = state.frameWindowCursor;
   let frameWindowTotal = state.frameWindowTotal;
+  // One timely frame in a run of misses used to erase all pressure.
+  // Count misses as the existing circular buffer advances, without rescanning.
+  if (frameWindow.length === WINDOW_SIZE && frameWindow[frameWindowCursor]! >= SLOW_FRAME_MS) state.slowInWindow--;
+  if (frameMs >= SLOW_FRAME_MS) state.slowInWindow++;
   if (frameWindow.length < WINDOW_SIZE) {
     frameWindow.push(frameMs);
     frameWindowTotal += frameMs;
@@ -109,7 +115,9 @@ export function writeWildsQualityGovernor(
   const canTransition = clockMs >= state.cooldownUntilMs;
   const canRaise = TIERS.indexOf(state.tier) < TIERS.indexOf(state.baseTier);
 
-  if (canTransition && slowFrames >= SLOW_FRAMES_TO_LOWER && state.tier !== "low") {
+  const sustainedMisses = frameWindow.length === WINDOW_SIZE && state.slowInWindow >= WINDOW_SIZE * .8
+    && averageFrameMs >= SLOW_FRAME_MS && frameMs >= SLOW_FRAME_MS;
+  if (canTransition && (slowFrames >= SLOW_FRAMES_TO_LOWER || sustainedMisses) && state.tier !== "low") {
     state.tier = neighboringTier(state.tier, -1);
     state.slowFrames = 0;
     state.healthyFrames = 0;

@@ -32,12 +32,19 @@ function mountainSurface(field: WildsMountainField): WildsDiscoveryMountainSurfa
   const positions: number[] = [];
   const indices: number[] = [];
   for (const node of field.nodes) positions.push(node.x, node.topY, node.z);
+  function flat(index: number, y: number) {
+    const node = field.nodes[index]!;
+    return node.baseY === y && node.topY === y;
+  }
   for (let row = 0; row < field.rows - 1; row += 1) {
     for (let column = 0; column < field.columns - 1; column += 1) {
       const northwest = row * field.columns + column;
       const northeast = northwest + 1;
       const southwest = northwest + field.columns;
       const southeast = southwest + 1;
+      // Leave flat ground visible instead of drawing coplanar rock over it.
+      const y = field.nodes[northwest]!.topY;
+      if (flat(northwest,y) && flat(northeast,y) && flat(southwest,y) && flat(southeast,y)) continue;
       indices.push(northwest, southwest, northeast, northeast, southwest, southeast);
     }
   }

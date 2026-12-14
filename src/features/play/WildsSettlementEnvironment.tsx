@@ -2,7 +2,8 @@
 
 import { Html } from "@react-three/drei";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { commonsCompassRose } from "./wilds-landmark-detail";
+import { useWildsReadability } from "./WildsReadabilityContext";
 import * as THREE from "three";
 import type { WildsSettlementDefinition } from "./wilds-settlements";
 import type { WildsWorldProjection } from "./wilds-world-state";
@@ -111,16 +112,12 @@ const TimberHall = memo(function TimberHall({ materials }: { materials: Material
 });
 
 const CompassGarden = memo(function CompassGarden({ materials }: { materials: Materials }) {
-  const needle = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => {
-    if (needle.current) needle.current.rotation.y = Math.sin(clock.elapsedTime * .35) * .28;
-  });
+  const rose = useMemo(commonsCompassRose, []);
+  useEffect(() => () => rose.dispose(), [rose]);
   return <group name="commons-compass-garden" position={[0, .15, -2.05]}>
     <mesh rotation={[-Math.PI / 2, 0, 0]}><torusGeometry args={[.92, .11, 8, 36]} /><primitive attach="material" object={materials.gold} /></mesh>
-    <group ref={needle}>
-      <mesh position={[0, .08, 0]} rotation={[0, 0, 0]}><coneGeometry args={[.18, 1.35, 4]} /><primitive attach="material" object={materials.card} /></mesh>
-      <mesh position={[0, .07, 0]} rotation={[0, Math.PI, 0]}><coneGeometry args={[.12, .78, 4]} /><primitive attach="material" object={materials.roof} /></mesh>
-    </group>
+    <mesh geometry={rose}><meshStandardMaterial vertexColors metalness={.27} roughness={.55} /></mesh>
+    <mesh position={[0,.16,0]}><octahedronGeometry args={[.12]} /><primitive attach="material" object={materials.card} /></mesh>
   </group>;
 });
 
@@ -163,6 +160,7 @@ function MonumentWalk({ geometry, livingWorld, materials, worldMode }: { geometr
 }
 
 const SettlementLamps = memo(function SettlementLamps({ geometry, materials }: { geometry: Geometry; materials: Materials }) {
+  const { darkness } = useWildsReadability();
   const posts = useRef<THREE.InstancedMesh>(null);
   const lights = useRef<THREE.InstancedMesh>(null);
   const positions = useMemo(() => [[5.2, 5.6], [2.5, 2.7], [-2.5, 2.3], [-4.2, -1.8], [3.9, -2.3], [-1.8, -5.7], [1.8, -5.7]] as const, []);
@@ -173,12 +171,19 @@ const SettlementLamps = memo(function SettlementLamps({ geometry, materials }: {
       posts.current?.setMatrixAt(index, matrix);
       matrix.compose(new THREE.Vector3(x, 1.62, z), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
       lights.current?.setMatrixAt(index, matrix);
+      // Cool atelier lanterns, warm archive lamps, green trail markers.
+      lights.current?.setColorAt(index, new THREE.Color(z < -5 ? "#88ffd2" : x < 0 ? "#85ddff" : "#ffcf77"));
     });
     if (posts.current) posts.current.instanceMatrix.needsUpdate = true;
-    if (lights.current) lights.current.instanceMatrix.needsUpdate = true;
+    if (lights.current) {
+      lights.current.instanceMatrix.needsUpdate = true;
+      if (lights.current.instanceColor) lights.current.instanceColor.needsUpdate = true;
+    }
   }, [positions]);
   return <group name="settlement-lamp-kit">
     <instancedMesh args={[geometry.post, materials.timber, positions.length]} castShadow ref={posts} />
-    <instancedMesh args={[geometry.lamp, materials.card, positions.length]} ref={lights} />
+    <instancedMesh args={[geometry.lamp, undefined, positions.length]} ref={lights}>
+      <meshBasicMaterial color={[1+darkness,1+darkness,1+darkness]} />
+    </instancedMesh>
   </group>;
 });

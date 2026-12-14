@@ -394,3 +394,34 @@ test("failed acoustic downloads are retryable and partial responses never become
   assert.equal(await (await worker.dispatchFetch(new Request(url))).response?.text(),"full");
   assert.equal(attempts,2);
 });
+
+test("live atlas and heartbeat go directly to the browser network without keeping an updating worker busy", async () => {
+  const worker = createWorkerHarness({ release: RELEASE });
+  for (const [method, path] of [["GET","atlas?x=1&z=2"],["POST","multiplayer/session"]] as const) {
+    const request = {method, mode:"cors", url:"https://wildz.quest/api/wilds/"+path};
+    const result = await worker.dispatchFetch(request);
+    assert.equal(result.response, undefined);
+    assert.equal(result.waitCount, 0);
+  }
+  assert.equal(worker.fetchCalls.length, 0);
+  assert.deepEqual(await worker.cacheKeys(PUBLIC_CACHE), []);
+  assert.deepEqual(await worker.cacheKeys(SHELL_CACHE), []);
+});
+
+test("the arena and explorer retain each public surface offline without admitting unrelated images", async () => {
+  let offline = false;
+  const worker = createWorkerHarness({release:RELEASE, fetch: async request => {
+    if (offline) throw new Error("offline");
+    return new Response(request.url,{headers:{"content-type":"image/webp"}});
+  }});
+  const names = ["forest-loam","limestone","cloth","leather","fur","scales"];
+  const load = (name:string) => worker.dispatchFetch({
+    method:"GET",mode:"cors",url:"https://wildz.quest/textures/wilds-"+name+".webp"
+  });
+  for (const name of [...names,"custom"]) await load(name);
+  offline = true;
+  for (const name of names) {
+    assert.equal(await (await load(name)).response?.text(),"https://wildz.quest/textures/wilds-"+name+".webp");
+  }
+  assert.equal((await worker.cacheKeys(SHELL_CACHE)).length,names.length);
+});

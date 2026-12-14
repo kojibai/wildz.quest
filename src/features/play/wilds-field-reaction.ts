@@ -1,3 +1,4 @@
+import type { DiveSample } from "./wilds-dive";
 import type { TrailCharacter } from "./companion-presence";
 import type { recentTrailStory } from "./creature-continuity";
 import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
@@ -80,6 +81,7 @@ export type FieldObservation = {
   fatigue: number; injuries: number; stage: number;
   weather: "dry" | "rain" | "storm" | "snow" | "shelter";
   travel: "ground" | "air" | "swim";
+  dive?: Readonly<DiveSample>;
   signal?: { key: string; medium: "water" | "air" | "ground"; point: Point };
   nearby: readonly WildsEcologySite[];
   trails: readonly WildsDiscoverySiteProjection[] | ReturnType<typeof createFieldTrails>;
@@ -184,9 +186,9 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   if (friend && before?.companion) {
     const was = before.companion;
     if (friend.healing && !was.healing)
-      return say("worn",pick("Can I walk close for a bit?","Oof. Let's take the easy trail."),"soft",undefined,true,true);
+      return say("worn",o.travel === "swim" ? "Can we swim side by side for a bit?" : pick("Can I walk close for a bit?","Oof. Let's take the easy trail."),"soft",undefined,true,true);
     if (!friend.healing && was.healing)
-      return say("healed",pick("It doesn't hurt to stretch now.","Look! I can bounce again!"),"joy",undefined,true,true);
+      return say("healed",o.travel === "swim" ? "I can kick again! Race you up?" : pick("It doesn't hurt to stretch now.","Look! I can bounce again!"),"joy",undefined,true,true);
     if (friend.rank !== undefined && was.rank !== undefined && friend.rank > was.rank)
       return say("ascended:"+friend.rank, pick("I feel different inside. Still me, though.", "I can feel it all the way to my toes!"),"wonder",undefined,true,true);
     if (friend.losses > was.losses)
@@ -209,10 +211,67 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     const hello=say("rendezvous",o.quiet?"There they are. Shall we say hello?":"We caught up! Look who’s here!","joy",undefined,false,true);
     if(hello) { state.arrived = false; return hello; }
   }
-  if (o.signal && distance(o.player,o.signal.point) <= 28) {
+  if (o.signal && (o.travel !== "swim" || o.signal.medium === "water") && distance(o.player,o.signal.point) <= 28) {
     const line = say("signal:"+o.signal.key, friend?.healing && friend.losses ? "Movement. Can we watch from here this time?" : o.signal.medium === "water" ? "Something stirred in the water." :
       o.signal.medium === "air" ? "Look up. I caught a little movement!" : "Shh. Something's moving over there.", "alert", o.signal.point, false, true);
     if (line) return line;
+  }
+  const comfortable = !o.injuries && !friend?.tired && !friend?.healing && o.fatigue < 65;
+  let localTrails: readonly WildsDiscoverySiteProjection[] | undefined;
+  const trailsHere = () => localTrails ??= typeof o.trails === "function" ? o.trails(o.player) : o.trails;
+  const isWaterSite = (key: string) => trailsHere().some(site => site.key === key && site.entrance.layer === "water");
+  function suggestTrail() {
+    if (o.tracking || !comfortable) return null;
+    let best: WildsDiscoverySiteProjection | undefined;
+    let range = 32;
+    for (const site of trailsHere()) {
+      if (o.travel === "swim" && site.entrance.layer !== "water") continue;
+      const d = distance(o.player,site.entrance);
+      if (d < 5 || d >= range || o.visited.has(site.key) || state.spoken.has("trail:"+site.key)) continue;
+      if (!projectWildsDiscoveryAccess(site,o.capabilities).ready) continue;
+      range = d; best = site;
+    }
+    if (best) {
+      const line = say("trail:"+best.key,trail[best.family]+" "+wildsTrailDirection(o.player,best.entrance)+". "+pick("Want to peek?","Let's explore!"),"wonder",best.entrance);
+      if (line) line.route = {label:projectWildsDiscoveryStory(best,o.capabilities,false).title,
+        x:best.entrance.x,z:best.entrance.z,companionSite:best.key};
+      return line;
+    }
+    return null;
+  }
+  // Once submerged, surface weather, land animals and ground memories are out of view.
+  if (o.travel === "swim") {
+    if (now < state.next || (!fresh && now-state.metAt < 1200)) return null;
+    if (!comfortable) return say("rest","Can we float here a little? I'll stay close.","soft");
+    if (fresh && latest?.kind === "discovered" && distance(o.player, latest.position) < 10 && isWaterSite(latest.subjectId))
+      return say("place:"+latest.id,"We found it down here together!","joy",latest.position);
+    const dive = o.dive;
+    if (dive && dive.depth > 0 && dive.clearance < .45) {
+      const floor = say("dive:limit","That's as deep as we can go here. Let's swim along the edge.","alert");
+      if (floor) return floor;
+    }
+    if (dive && dive.dx*dive.dx + dive.dz*dive.dz > .09) {
+      const current = say("dive:current",dive.bubbles ? "See the bubbles bend? That's the way the water's going." :
+        "Feel that pull? The water's moving this way.","wonder",{x:o.player.x+dive.dx*6,z:o.player.z+dive.dz*6});
+      if (current) return current;
+    }
+    const route = suggestTrail();
+    if (route) return route;
+    const known = o.shared.find(m => m.kind === "discovered" && distance(m.position,o.player) <= 7 &&
+      isWaterSite(m.subjectId));
+    if (known) {
+      const line = say("place:"+known.id,"I remember this dive. We found this spot together.","soft",known.position);
+      if (line) return line;
+    }
+    if (dive && dive.depth >= 4) {
+      const deep = say("dive:deep","Look up. The surface is so far above us now.","wonder");
+      if (deep) return deep;
+    }
+    if (dive?.bubbles) {
+      const line = say("dive:bubbles",pick("Watch the little bubbles race us up!", "Those bubbles tickle. Can we follow one?"),"joy");
+      if (line) return line;
+    }
+    return before?.travel !== "swim" ? say("swim","Into the water! I'll stay beside you.","joy") : null;
   }
   for (const site of o.nearby) {
     if (distance(site.position,o.player) > Math.min(22, site.radius+10)) continue;
@@ -226,7 +285,6 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   }
   if (now < state.next || (!fresh && now-state.metAt < 1200)) return null;
   const story = o.story;
-  const comfortable = !o.injuries && !friend?.tired && !friend?.healing && o.fatigue < 65;
   function recollect() {
     if (!story || !comfortable || state.lastStory === story.key) return null;
     const bright = !o.quiet && (friend?.curious || o.seed % 2 === 1);
@@ -265,6 +323,19 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   if (fresh && latest && distance(o.player,latest.position) < 10) {
     const words = {camp:"Our fire caught!",built:"We made that together!",discovered:"We found it!",home:"I like resting here with you.",harvest:"Good teamwork!",met:"Hello. Can I come with you?"};
     return say("place:"+latest.id,words[latest.kind],"joy",latest.position,true);
+  }
+  // Recall a sequence only when this leader actually shared both moments here.
+  if (o.travel === "ground" && comfortable && o.shared.length > 1) {
+    const meeting = o.shared.find(m => m.kind === "met" && distance(m.position,o.player) <= 7);
+    const later = meeting && o.shared.find(m => m.timestamp > meeting.timestamp &&
+      (m.kind === "built" || m.kind === "camp" || m.kind === "home") && distance(m.position,meeting.position) <= 7 && distance(m.position,o.player) <= 7);
+    if (meeting && later) {
+      const words = later.kind === "built" ? "We met here. Then we built something here together." :
+        later.kind === "camp" ? "Our first hello and a campfire, right here. Remember?" :
+        "This is where we met. Now it feels like home.";
+      const line = say("place:"+later.id,words,"soft",meeting.position);
+      if (line) return line;
+    }
   }
   for (const memory of o.shared) {
     if (distance(o.player,memory.position)>7 || (memory.kind==="camp" && o.fire)) continue;
@@ -309,8 +380,8 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     const line = say("land:" + before.travel, words, o.quiet ? "soft" : "joy");
     if (line) return line;
   }
-  if (o.travel !== "ground" && before?.travel !== o.travel)
-    return say(o.travel,o.travel==="air" ? "We're up! Look how small everything is." : "Into the water! I'll stay beside you.","joy");
+  if (o.travel === "air" && before?.travel !== o.travel)
+    return say(o.travel,"We're up! Look how small everything is.","joy");
   if (!state.greeted && now - state.metAt < 12000 && !o.tracking && o.travel === "ground") {
     const storyLine = recollect();
     if (storyLine) return storyLine;
@@ -323,20 +394,8 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     const line = say("wildlife",words, "soft", o.animal);
     if (line) return line;
   }
-  let best: WildsDiscoverySiteProjection | undefined;
-  let range = 32;
-  if (!o.tracking && comfortable) for (const site of typeof o.trails === "function" ? o.trails(o.player) : o.trails) {
-    const d = distance(o.player,site.entrance);
-    if (d < 5 || d >= range || o.visited.has(site.key) || state.spoken.has("trail:"+site.key)) continue;
-    if (!projectWildsDiscoveryAccess(site,o.capabilities).ready) continue;
-    range = d; best = site;
-  }
-  if (best) {
-    const line = say("trail:"+best.key,trail[best.family]+" "+wildsTrailDirection(o.player,best.entrance)+". "+pick("Want to peek?","Let's explore!"),"wonder",best.entrance);
-    if (line) line.route = {label:projectWildsDiscoveryStory(best,o.capabilities,false).title,
-      x:best.entrance.x,z:best.entrance.z,companionSite:best.key};
-    return line;
-  }
+  const suggestion = suggestTrail();
+  if (suggestion) return suggestion;
   if (friend && !state.restingTogether && state.traveled && now-state.restedAt>8500 &&
       (o.shared.length>0 || friend.bond>=55 || story) && o.travel==="ground" && o.weather==="dry" && !o.tracking) {
     const memory = recollect();

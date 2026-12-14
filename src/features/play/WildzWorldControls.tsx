@@ -377,8 +377,12 @@ export function WildzWorldControls({
           <button aria-label="Open creature crew" className="wildz-crew-control" title="Creature crew" disabled={!worldHomesEnabled} onClick={onOpenCrew} type="button"><Icons.roam aria-hidden="true" size={21} /></button>
           {nourishment ? <WildsNourishmentPill {...nourishment} enabled={worldHomesEnabled} cancelSignal={gestureCancelSignal} /> : null}
           </div>
-          {traversalStatus ? <span aria-live="polite" className={`wildz-flight-status wildz-traversal-status${aerialEnergy <= 25 ? " is-low" : ""}`}>{traversalStatus}</span> : null}
-          {verticalStatus ? <span aria-live="polite" className="wildz-vertical-status">{verticalStatus}</span> : null}
+          {traversalStatus || verticalStatus ? (
+            <div className="wildz-travel-readouts">
+              {verticalStatus ? <span aria-live="polite" className="wildz-vertical-status">{verticalStatus}</span> : null}
+              {traversalStatus ? <span aria-live="polite" className={`wildz-flight-status wildz-traversal-status${aerialEnergy <= 25 ? " is-low" : ""}`}>{traversalStatus}</span> : null}
+            </div>
+          ) : null}
         </div>
         <WildzDpad
           cameraHeadingRef={cameraHeadingRef}

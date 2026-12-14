@@ -1,5 +1,7 @@
 "use client";
 
+import { MORTAL_ARENA_POSITION } from "./wilds-landmarks";
+import { WAYFINDER_HOLLOW } from "./wilds-settlements";
 import { useEffect, useMemo, useState } from "react";
 import { createPlacementFixture } from "./creation/CreationPlacementBrowserFixture";
 import { compileCreation } from "./creation/compiler";
@@ -80,6 +82,8 @@ export default function PlayerGameplayBrowserFixture() {
     const prey = route === 'hunt' ? projectWildsWildAnimals({ player: { x: 4995, z: 4999 }, radius: 25, kaiUPulse: observeWildsKaiUPulse() })[0] : undefined;
     const regionalStart = regionalLedge ? { x: regionalLedge.x + Math.sin(regionalLedge.heading) * .56, z: regionalLedge.z + Math.cos(regionalLedge.heading) * .56 } : undefined;
     const start = waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
+      : route === 'echoes' ? { x: MORTAL_ARENA_POSITION.x, z: MORTAL_ARENA_POSITION.z + 3 }
+      : route === 'hollow' ? { x: WAYFINDER_HOLLOW.position.x, z: WAYFINDER_HOLLOW.position.z + 8 }
       : route === 'vault-rock' ? { x: 182.230797, z: 209.294679 }
       : builtLedge ? { x: 5000, z: 5001.90 }
       : route === 'orchard' ? { x: 4995.5, z: 4999.35 }

@@ -78,6 +78,7 @@ import { WildsEnvironment } from "@/features/play/WildsEnvironment";
 import { canSleepInWildsBed, resolveWildsConstructionFunction, projectWildsBedSleepPose } from "./wilds-construction-function";
 import { WildsExplorer } from "@/features/play/WildsExplorer";
 import { useWildsCelestialKey, WildsAtmosphere } from "@/features/play/WildsAtmosphere";
+import { createDiveSample, localWaterFlow } from "./wilds-dive";
 import { WildsUnderwaterAtmosphere } from "@/features/play/WildsUnderwaterAtmosphere";
 import { emptyWildsBattleFeedback, type WildsBattleFeedback } from "./wilds-battle-motion";
 import { WildsBattleMotion, useWildsBattleActor, type WildsBattleActorMount, type WildsBattleMotionControl } from "./WildsBattleMotion";
@@ -342,6 +343,7 @@ export function WildsWorldCanvas({
   presentJoystickMovement?: MutableRefObject<(() => void) | null>;
 }) {
   const session = useMemo(createFieldSession, [field?.owner]);
+  const dive = useMemo(createDiveSample, []);
   const [startupPrepared, setStartupPrepared] = useState(false);
   const order = useRef(0);
   const expedited = useMemo(createImmediateMovementScene, []);
@@ -382,7 +384,7 @@ export function WildsWorldCanvas({
         }}
         shadows={{ type: THREE.PCFShadowMap }}
       >
-        <FieldContext.Provider value={field && { ...field, session }}>
+        <FieldContext.Provider value={field && { ...field, session, dive }}>
         <WildsEmbodiedAudioContext.Provider value={embodiedAudioSources ?? null}>
         <WildsGraphicsLifecycle />
         {onFrameSample ? <WildsFrameReporter onFrameSample={onFrameSample} /> : null}
@@ -694,6 +696,9 @@ function WildsScene({
     ? state.inventory.find(asset => asset.id === battleFighterId)?.manifest.formId : undefined,
     [battleFighterId, state.inventory]);
   const actualCameraSubmergedRef = useRef(false);
+  const flow = useMemo(() => swimming
+    ? localWaterFlow(siteRuntime.physical.waterVolumes, siteSpace.spaceId, state.player.x, state.player.z) : undefined,
+    [swimming, siteRuntime.physical.waterVolumes, siteSpace.spaceId, state.player.x, state.player.z]);
   const [firstPerson, setFirstPerson] = useState(false);
   const eyeHeight = useMemo(() => .82 * projectWildsExplorerAnatomy(explorerIdentityKey ?? character.identityRef).height * (1.57+.018*.85), [explorerIdentityKey, character.identityRef]);
   const eyePoseRef = useRef<WildsPlayerEyePose>({x:0,y:eyeHeight,z:0});
@@ -737,7 +742,8 @@ function WildsScene({
       <WildsAtmosphere celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
       {!interior && <WildsKaiAtmosphereGeometry expression={kaiExpression} qualityProfile={qualityProfile} />}
       <CameraRig equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
-      <WildsUnderwaterAtmosphere cameraSubmergedRef={actualCameraSubmergedRef} qualityProfile={qualityProfile} surfaceFog={interior ? "#020304" : kaiFog} surfaceFogFar={interior ? 22 : fogFar} surfaceFogNear={interior ? 2 : fogNear} surfaceSky={interior ? "#020304" : kaiSky} />
+      <WildsUnderwaterAtmosphere vertical={verticalTraversalRef} flow={flow} surfaceY={aquaticPresentation.waterSurfaceY}
+        cameraSubmergedRef={actualCameraSubmergedRef} qualityProfile={qualityProfile} surfaceFog={interior ? "#020304" : kaiFog} surfaceFogFar={interior ? 22 : fogFar} surfaceFogNear={interior ? 2 : fogNear} surfaceSky={interior ? "#020304" : kaiSky} />
       {WILDS_DIAGNOSTICS_ENABLED ? <WildsDiagnostics environment={{
         authoredDarkness: interior ? 1 : darkness.amount,
         dayPhase: kaiExpression.dayPhase,

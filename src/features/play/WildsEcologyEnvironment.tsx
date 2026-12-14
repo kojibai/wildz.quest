@@ -1,5 +1,6 @@
 "use client";
 
+import { encounterBearing } from "./wilds-landmark-detail";
 import { nearbyWildsEcologySites } from "./wilds-nearby-ecology";
 import { projectEnvironmentalAftermath } from "./wilds-narrative-memory";
 import { foliageWindForScene } from "./use-wilds-foliage-breeze";
@@ -88,11 +89,17 @@ function EcologyManifestation({ geometry, materials, relative, site, worldMode, 
   siteRuntime?: WildsSiteRuntimeProjection;
   groundY: number;
 }) {
-  const groundAt=useMemo(()=>siteRuntime?.physical.mountainFields.length?(x:number,z:number)=>{
-    const y=wildsSiteRuntimeGroundY(siteRuntime,"wildz.space.outer.v1",site.position.x+x,site.position.z+z,Number.NaN);
-    return Number.isFinite(y)?y-groundY:0;
-  }:undefined,[siteRuntime,site.position.x,site.position.z,groundY]);
-  return <group name={`ecology-${site.familyId}`} position={relative}>
+  const bearing = useMemo(() => encounterBearing(site.seedDigest), [site.seedDigest]);
+  const groundAt = useMemo(() => {
+    if (!siteRuntime?.physical.mountainFields.length) return;
+    const c = Math.cos(bearing), s = Math.sin(bearing);
+    return (x:number,z:number) => {
+      const y = wildsSiteRuntimeGroundY(siteRuntime,"wildz.space.outer.v1",
+        site.position.x + c*x + s*z, site.position.z - s*x + c*z, Number.NaN);
+      return Number.isFinite(y) ? y-groundY : 0;
+    };
+  }, [siteRuntime,site.position.x,site.position.z,groundY,bearing]);
+  return <group name={`ecology-${site.familyId}`} position={relative} rotation={[0,bearing,0]}>
     <mesh position={[0, .04, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[site.radius * .66, site.radius * .66, 1]}>
       <circleGeometry args={[1, 32]} />
       <primitive attach="material" object={materials.earth} />
@@ -101,7 +108,7 @@ function EcologyManifestation({ geometry, materials, relative, site, worldMode, 
       <EcologyAftermath site={site} geometry={geometry} materials={materials} groundAt={groundAt} />
     ) : <>
       <FamilyKit familyId={site.familyId} geometry={geometry} materials={materials} groundAt={groundAt} />
-      <SignalInstances geometry={geometry} materials={materials} radius={Math.min(4.2, site.radius * .46)} />
+      <SignalInstances geometry={geometry} materials={materials} site={site} groundAt={groundAt} />
     </>}
     <Html center distanceFactor={11} occlude={false} position={[0, 3.55, 0]} zIndexRange={[8, 1]}>
       <div className="wilds-ecology-world-label"><strong>{site.name}</strong><span>{worldMode === "receiz_live" ? site.phase : `Practice · ${site.phase}`}</span></div>
@@ -148,7 +155,8 @@ function RuinKit({ geometry, materials }: { geometry: Geometry; materials: Mater
 
 function PortalKit({ geometry, materials }: { geometry: Geometry; materials: Materials }) {
   const root = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => { if (root.current) root.current.rotation.y = clock.elapsedTime * .22; });
+  const {motionScale} = useWildsReadability();
+  useFrame(({ clock }) => { if (root.current && motionScale) root.current.rotation.y = clock.elapsedTime * .22; });
   return <group name="unstable-portal" position={[0, 1.85, 0]} ref={root}>
     {[0, 1, 2].map((index) => <Shared geometry={geometry.ring} key={index} material={index === 1 ? materials.gold : materials.prism} rotation={[index * .7, index * .45, 0]} scale={1 + index * .34} />)}
     <pointLight color="#809cff" distance={8} intensity={1.5} />
@@ -193,26 +201,48 @@ function DistressKit({ geometry, materials }: { geometry: Geometry; materials: M
   </group>;
 }
 
-function SignalInstances({ geometry, materials, radius }: { geometry: Geometry; materials: Materials; radius: number }) {
+function SignalInstances({ geometry, materials, site, groundAt }: {
+  geometry: Geometry; materials: Materials; site: WildsWorldEcologyProjection; groundAt?: (x:number,z:number)=>number
+}) {
   const mesh = useRef<THREE.InstancedMesh>(null);
+  const { radius, intensity, phase, seedDigest } = site;
   useLayoutEffect(() => {
-    const matrix = new THREE.Matrix4();
-    for (let index = 0; index < 6; index += 1) {
-      const angle = index / 6 * Math.PI * 2;
-      matrix.compose(new THREE.Vector3(Math.cos(angle) * radius, .18, Math.sin(angle) * radius), new THREE.Quaternion(), new THREE.Vector3(.42, .62, .42));
-      mesh.current?.setMatrixAt(index, matrix);
+    const group = mesh.current;
+    if (!group) return;
+    const marker = new THREE.Object3D();
+    const active = phase === "active";
+    const tint = new THREE.Color(intensity === "high" ? "#ff9568" : intensity === "social" ? "#ffd977" : "#87ffca");
+    const reach = Math.min(4.2, radius * .46);
+    for (let index = 0; index < 6; index++) {
+      const variation = (parseInt(seedDigest.slice(7+index*2,9+index*2),16) || 0) / 255;
+      const angle = index * Math.PI / 3 + (variation-.5)*.29;
+      const r = reach * (.72 + variation*.28);
+      const x = Math.cos(angle)*r, z = Math.sin(angle)*r;
+      const h = (.56 + variation*.65) * (active ? 1.3 : .85);
+      marker.position.set(x, (groundAt?.(x,z) ?? 0) + .28*h, z);
+      marker.rotation.set(0,-angle,.1+variation*.19);
+      marker.scale.set(.43,h,.43);
+      marker.updateMatrix();
+      group.setMatrixAt(index,marker.matrix);
+      group.setColorAt(index,tint);
     }
-    if (mesh.current) mesh.current.instanceMatrix.needsUpdate = true;
-  }, [radius]);
+    group.instanceMatrix.needsUpdate = true;
+    if (group.instanceColor) group.instanceColor.needsUpdate = true;
+    group.computeBoundingSphere();
+  }, [radius, intensity, phase, seedDigest, groundAt]);
   return <instancedMesh args={[geometry.shard, materials.prism, 6]} ref={mesh} />;
 }
 
 function MovingInstances({ count, geometry, material, vertical = false, groundAt }: { count: number; geometry: THREE.BufferGeometry; material: THREE.Material; vertical?: boolean; groundAt?: (x:number,z:number)=>number }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
+  const {motionScale} = useWildsReadability();
   const runtime = useRef<WildsMovingInstancesRuntime | null>(null);
   if (!runtime.current) runtime.current = createWildsMovingInstancesRuntime();
+  useLayoutEffect(() => {
+    if (!motionScale) writeWildsMovingInstances(runtime.current!, mesh.current, count, 0, vertical, groundAt);
+  },[motionScale,count,vertical,groundAt]);
   useFrame(({ clock }) => {
-    writeWildsMovingInstances(runtime.current!, mesh.current, count, clock.elapsedTime, vertical, groundAt);
+    if (motionScale) writeWildsMovingInstances(runtime.current!, mesh.current, count, clock.elapsedTime, vertical, groundAt);
   });
   return <instancedMesh args={[geometry, material, count]} ref={mesh} />;
 }

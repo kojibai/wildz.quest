@@ -321,3 +321,61 @@ test("a landing reaction requires observed travel, respects recovery and never r
     assert.equal(noticeField(state,{...observation,injuries:1},130000)?.key,"hurt");
   }
 });
+
+test("a dive follows actual drift, depth and reachable water sites without surface chatter", () => {
+  const dive = {depth:2, clearance:3, dx:0, dz:0, bubbles:false};
+  const scene: FieldObservation = {...observation,travel:"swim",dive,weather:"snow",
+    animal:{x:2,z:1,species:"meadow-goat"},signal:{key:"sky",medium:"air",point:{x:0,z:0}}};
+  const attention = createFieldAttention();
+  noticeField(attention, scene, 0);
+  assert.equal(noticeField(attention,scene,2000),null);
+  dive.bubbles = true;
+  assert.equal(noticeField(attention,scene,2300)?.key,"dive:bubbles");
+  dive.dx = .6;
+  assert.equal(noticeField(attention,scene,2700),null);
+  const drift = noticeField(attention,scene,40000);
+  assert.equal(drift?.key,"dive:current");
+  assert.ok(drift?.target && drift.target.x > 0);
+  dive.clearance = .2;
+  assert.equal(noticeField(attention,scene,80000)?.key,"dive:limit");
+  dive.clearance = 1;
+  dive.depth = 5;
+  assert.equal(noticeField(attention,scene,120000)?.key,"dive:deep");
+  const trails = ["ground","water"].map((layer,i)=>({key:layer, family:"cave",routes:[],
+    entrance:{x:10+i,z:0,layer}} as unknown as WildsDiscoverySiteProjection));
+  const route = noticeField(attention,{...scene,trails,capabilities:["swim"]},160000);
+  assert.equal(route?.route?.companionSite,"water");
+  assert.equal(noticeField(attention,{...scene,trails,capabilities:["swim"],tracking:true},200000),null);
+});
+
+test("a shared meeting and later home are linked only at their actual place", () => {
+  const met = {id:"hi",kind:"met" as const,label:"Hi",subjectId:"m",timestamp:1,position:{x:1,z:0}};
+  const home = {...met,id:"house",kind:"home" as const,timestamp:2};
+  function recall(second: typeof home) {
+    const state = createFieldAttention();
+    const sample = {...observation,shared:[met,second]};
+    noticeField(state,sample,0);
+    return noticeField(state,sample,2000)?.text ?? "";
+  }
+  assert.match(recall(home),/Now it feels like home/);
+  assert.doesNotMatch(recall({...home,timestamp:0}),/Now it feels like home/);
+  assert.doesNotMatch(recall({...home,position:{x:42,z:0}}),/Now it feels like home/);
+});
+
+test("only water discoveries can become dive memories, with one local lookup per observation", () => {
+  const state = createFieldAttention();
+  const site = {key:"pool", entrance:{x:1,z:0,layer:"water"}} as WildsDiscoverySiteProjection;
+  const memory = {id:"first",kind:"discovered" as const,subjectId:"shore",label:"Shore",timestamp:1,position:{x:1,z:0}};
+  let reads = 0;
+  const scene: FieldObservation = {...observation, travel:"swim",trails:()=>{reads++;return [site];},shared:[memory]};
+  noticeField(state,scene,0);
+  assert.equal(noticeField(state,scene,2000),null);
+  assert.equal(reads,1);
+  const found = {...memory,id:"second",subjectId:"pool",timestamp:2};
+  assert.equal(noticeField(state,{...scene,shared:[memory,found]},4000)?.key,"place:second");
+  assert.equal(reads,2);
+  const reopened = createFieldAttention();
+  const back = {...scene,shared:[memory,found]};
+  noticeField(reopened,back,0);
+  assert.match(noticeField(reopened,back,2000)?.text ?? "",/remember this dive/);
+});

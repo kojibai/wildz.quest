@@ -1,5 +1,6 @@
 import { wildsCaveExteriorSolids } from "./wilds-cave-exterior";
-import { sampleWildsTerrain, wildsTerrainElevation } from "./wilds-terrain-authority";
+import { sampleWildsTerrain, WILDS_LANDMARK_LEVEL_APRON, wildsTerrainElevation } from "./wilds-terrain-authority";
+import { WAYFINDER_HOLLOW } from "./wilds-settlements";
 import type { WildsTraversalCapability } from "./wilds-traversal-capabilities";
 import type { WildsClimbLedge } from './wilds-ledge-traversal';
 import { isWildsWaterfallCrossing, projectWildsWaterfallCrossing } from './wilds-waterfall-crossing';
@@ -584,6 +585,11 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
   const rows = 11;
   const height = mountain.summitY - site.entrance.y;
   const passWidth = mountain.scaleClass === "massif" ? 16 : mountain.scaleClass === "mountain" ? 10 : 5;
+  // Wayfinder's buildings and paths sit on the authored level apron. Limit
+  // the added grade at its edge without moving the ridge or the settlement.
+  const town = WAYFINDER_HOLLOW.position;
+  const apron = WAYFINDER_HOLLOW.radius + WILDS_LANDMARK_LEVEL_APRON;
+  const nearTown = Math.abs(centerX - town.x) <= halfX + apron && Math.abs(centerZ - town.z) <= halfZ + apron;
   const nodes: WildsMountainFieldNode[] = [];
   for (let row = 0; row < rows; row += 1) {
     const zAmount = row / (rows - 1);
@@ -604,7 +610,10 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
       const fernveil = site.crossing && side === 1 ? Math.min(1, Math.max(0,
         Math.hypot(x - site.entrance.x - 5, z - site.entrance.z + 2) / 22 - .65) / .5) : 1;
       const profile = rounded * valley * shoulder * fernveil;
-      const topY = terrain.elevation + height * profile;
+      const rise = height * profile;
+      const topY = terrain.elevation + (nearTown
+        ? Math.min(rise, .68 * Math.max(0, Math.hypot(x - town.x, z - town.z) - apron))
+        : rise);
       nodes.push(Object.freeze({ x, z, baseY: quantize(terrain.elevation), topY: quantize(topY) }));
     }
   }

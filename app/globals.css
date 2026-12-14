@@ -1226,7 +1226,116 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wildz-market-sheet .wildz-market-status { padding: 12px 14px; border-left: 3px solid #b9e49e; border-radius: 4px 12px 12px 4px; background: rgba(185,228,158,.07); color: #dfebd8; font-size: 14px; line-height: 1.55; }
 .wildz-market-sheet .wildz-trade-confirm { flex-wrap: wrap; font-size: 13px; line-height: 1.5; }
 @media (max-width: 540px) { .wildz-listing-composer { grid-template-columns: 1fr 84px; }.wildz-listing-composer button { grid-column: 1 / -1; }.wildz-trade-confirm { flex-wrap: wrap; }.wildz-trade-confirm button { width: 100%; } }
-.wildz-pwa-notice { position: fixed; z-index: 2000; left: 50%; bottom: max(14px,env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.13); border-radius: 14px; color: #f8f5e9; background: rgba(8,20,13,.92); box-shadow: 0 14px 40px rgba(0,0,0,.4); font-size: 12px; transform: translateX(-50%); backdrop-filter: blur(18px); }.wildz-pwa-notice button { min-height: 34px; border: 0; border-radius: 10px; background: #b9e49e; font-weight: 900; }
+/* Only one PWA action or status uses this space beside the world menu. */
+.wildz-pwa-notice {
+  position: fixed;
+  z-index: 2000;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: calc(50% + 60px);
+  width: 190px;
+}
+.wildz-pwa-notice > [role="status"], .wildz-pwa-notice button:not(.wildz-update) {
+  display: grid;
+  place-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: center;
+  padding: 5px 7px;
+  border: 1px solid #92c6a980;
+  border-radius: 22px;
+  color: #f8f5e9;
+  background: #081c16f5;
+  font: 700 12px/1.18 system-ui,sans-serif;
+}
+.wildz-pwa-notice > [role="status"] { pointer-events: none; }
+.wildz-pwa-notice button:not(.wildz-update) { min-height: 44px; color: #08291f; background: #a0efbf; cursor: pointer; }
+body:has(.wilds-stage:is(.is-world-tools-open,.is-command-panel-open), .wilds-event-toast.is-capture) .wildz-pwa-notice:not(:has(.wildz-update:disabled)) {
+  visibility: hidden;
+}
+.wildz-update {
+  position: relative;
+  display: grid;
+  grid-template-columns: 23px 1fr 30px;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 26px;
+  overflow: hidden;
+  color: #fffbe4;
+  background:
+    radial-gradient(ellipse at 34% 0%, #3a7560, transparent 68%) padding-box,
+    linear-gradient(#123e34,#061e1c) padding-box,
+    linear-gradient(115deg,#bc9152,#fff0af 24%,#857040 46%,#e8dfa2 72%,#63dfac) border-box;
+  box-shadow: 0 0 0 3px #00171088, 0 6px 18px #03161080, inset 0 2px 2px #eaffcc40, inset 0 -3px 3px #0006;
+  font: 800 14px/1.15 system-ui, sans-serif;
+  text-shadow: 0 1px 2px #021e19;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .12s ease-out;
+}
+.wildz-update-mark {
+  width: 18px;
+  height: 21px;
+  justify-self: end;
+  background: linear-gradient(150deg,#fffde4,#ffd67b 60%,#eaa14b);
+  clip-path: polygon(50% 0,62% 34%,100% 50%,62% 64%,50% 100%,38% 64%,0 50%,38% 34%);
+}
+.wildz-update-action {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: linear-gradient(145deg,#e6ffad,#72efbc 65%,#3bb894);
+  box-shadow: inset 0 1px #fff9, inset 0 -2px #05644966, 0 0 11px #66efaf40;
+  color: #06352b;
+}
+.wildz-update:enabled:hover { transform: translateY(-1px); color: white; }
+.wildz-update:enabled:active { transform: scale(.96); }
+.wildz-update:focus-visible { outline: 3px solid #ffed9c; outline-offset: 4px; }
+.wildz-update:disabled { opacity: 1; cursor: progress; }
+@media (prefers-reduced-motion: no-preference) {
+  .wildz-update::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(110deg,transparent 34%,#fbffdc4d 49%,transparent 64%);
+    animation: wildz-update-glint .85s ease-out both;
+  }
+  .wildz-update:disabled::after { animation: wildz-update-glint 1.5s ease-in-out infinite; }
+  .wildz-update:is([data-state="applying"],[data-state="refreshing"]) svg { animation: wildz-update-turn .85s linear infinite; }
+}
+@keyframes wildz-update-glint { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes wildz-update-turn { to { transform: rotate(1turn); } }
+@media (max-width: 860px) {
+  .wildz-pwa-notice { width: 150px; }
+  .wildz-update { min-height: 44px; grid-template-columns: 14px 1fr 24px; font-size: 12px; gap: 3px; padding: 4px 6px; }
+  .wildz-update-mark { width: 12px; height: 15px; }
+}
+@media (min-width: 505px) and (max-width: 700px) and (orientation: landscape) {
+  .wildz-update { grid-template-columns: 1fr 23px; font-size: 11px; }
+  .wildz-update-mark { display: none; }
+  body:has(> .wildz-pwa-notice) .wilds-event-toast:not(.is-capture) { margin-bottom: 10px; }
+  .wildz-pwa-notice { width: clamp(94px, 19vw, 125px); bottom: max(7px,env(safe-area-inset-bottom)); left: calc(50% + 52px); }
+}
+@media (max-width: 700px) and (orientation: portrait), (max-width: 504px) {
+  .wildz-pwa-notice {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: max(74px, calc(env(safe-area-inset-bottom) + 62px));
+  }
+  body:has(> .wildz-pwa-notice) .wilds-stage:not(.is-world-tools-open,.is-command-panel-open) .wilds-event-toast:not(.is-capture) { margin-bottom: 54px; }
+}
+@media (max-width: 414px) {
+  .wildz-pwa-notice { left: calc(50% - 9px); width: clamp(100px, calc(100vw - 250px), 142px); }
+  .wildz-update { grid-template-columns: 1fr 24px; font-size: 12px; }
+  .wildz-update-mark { display: none; }
+}
 /* Owned panels keep their controls clear; update actions return with the world. */
 body:has(.wildz-shell-overlay:not([hidden]), .wilds-command-sheet-vault, section[aria-label="Create with creatures"]) .wildz-pwa-notice { visibility: hidden; pointer-events: none; }
 
@@ -15144,8 +15253,6 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   .wilds-live-share { min-height: 28px; border-color: rgba(123, 224, 189, .3); background: linear-gradient(145deg, rgba(25, 50, 43, .9), rgba(10, 27, 24, .94)); box-shadow: 0 7px 18px rgba(6, 24, 19, .22), inset 0 1px rgba(255,255,255,.06); }
   .wilds-live-share { width: 28px; }
   .wilds-utility-cluster { top: calc(92px + var(--wildz-stage-safe-top)); bottom: auto; left: 14px; }
-  .wildz-pwa-notice { top: calc(122px + var(--wildz-top-hud-inset)); bottom: auto; padding: 7px 9px; border-radius: 12px; font-size: 10px; }
-  .wildz-pwa-notice button { min-height: 30px; }
 }
 
 @media (max-width: 640px), (max-height: 500px) {
@@ -18897,4 +19004,34 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
 }
 @media (orientation: landscape) and (min-width: 761px) and (max-height: 500px) {
   .wilds-atlas-canvas { position: absolute; top: 64px; height: calc(100% - 64px); }
+}
+
+/* Depth and companion can each wrap without sharing the same line. */
+.wildz-travel-readouts {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  pointer-events: none;
+}
+.wildz-app .wilds-stage .wildz-quick-utilities .wildz-travel-readouts > span {
+  position: static;
+  transform: none;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .wildz-travel-readouts { bottom: 0; left: calc(100% + 6px); }
+  .wildz-app .wilds-stage .wildz-quick-utilities .wildz-travel-readouts > span {
+    max-width: min(20vw,154px);
+    padding: 3px 5px;
+    font-size: 10px;
+  }
+}
+@media (max-height: 345px) and (orientation: landscape) {
+  .wildz-app .wilds-stage:has(.wildz-travel-readouts > span):not(.is-world-tools-open) .wilds-event-toast:not(.is-capture) {
+    bottom: max(78px, calc(env(safe-area-inset-bottom) + 72px));
+  }
 }
