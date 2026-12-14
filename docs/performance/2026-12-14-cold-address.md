@@ -82,3 +82,46 @@ Median scheduling delay was 505 ms, down from 888.5 ms on the previous local bui
 After the fresh Ari runs, the same server-off reload check retained the guest leaders Onyjeal and Feekohu. Both browsers showed a new field observation. A new production worker in each browser rendered the unused test name Nia into 124,800 bytes of non-silent 24 kHz PCM. Neither browser had a per-asset field replay entry. The local guest API failures and uncached resource requests on reload remain outside this voice check. The OS stayed online.
 
 Local build, type check, changed-file lint, Receiz architecture lock, integration and conformance checks, and secret scan passed. The suite passed 5,119 tests with one existing v127 offline seal skip. The build retained its dynamic dependency and circular chunk warnings. This is local browser qualification only.
+
+## Parallel worker startup
+
+The local worker still renders the exact words from the existing field observation, using the same proof-derived voice, temperament, Kai playback controls, pinned Kokoro q8 graph and one CPU thread. Only the acoustic adapter and its scheduling change. No name is sent to a server or added to the public cache. The authoring, ownership, retrieval and history paths are unchanged.
+
+On 51aceecc, a fresh WebKit worker trace showed five serial worker library requests before the graph. The graph response finished 4,251 ms into that worker's lifetime. The WASM binary request started at 4,416 ms. Chromium showed the same ordering at 2,145 ms and 2,249 ms. These diagnostic runs included timing instrumentation, and absolute times varied under load. Their purpose was to identify the dependency order.
+
+The worker now looks up the installed graph while fetching the CPU binary and voice vectors. On a graph miss it starts the local request before importing the heavy libraries. The existing Transformers cache hook receives that response once. ONNX receives the binary via its wasmBinary option, with the original local URL available on download failure. The first uncontrolled graph request can save its response while the engine consumes the stream. A controlled fetch keeps the service worker as the cache writer.
+
+In the first parallel build, WebKit started both large files at 39 ms and Chromium at 22 and 25 ms. The previous setup estimate then overstated render time because it included loading scripts and preparing the graph. A slow pack read also caused the opening preview to miss the public clip and put the whole sentence through inference. The resulting WebKit greeting took 8,119 ms to schedule in that run. This intermediate build was rejected.
+
+The revised estimate uses the ONNX module's response end after the graph is available and the worker's elapsed time to phonemize the actual name. Very slow workers still wait for a complete buffer. With a 1,000 ms preview deadline and the extra 375 ms clip delay, one Chromium run still fell through to the full sentence at 8,626 ms. A busy WebKit run also had an 852 ms gap at the join. Those results prompted another change.
+
+The worker now queues the exact private name as the public clip starts loading. Decoding time after inference starts counts toward the scheduling allowance. An opening preview can wait up to 2,200 ms for that clip while the name renders. A new live lookup still has a 250 ms clip deadline. Neither clock defers the actual observation or caption. The private name remains scoped to the same cancellable request and proof-derived voice.
+
+Profiling checklist used for the worker load, gesture and offline checks — `threejs-debug-profiler/references/debug-profile-checklists.md`.
+
+### Parallel startup results on QK-dqRkMt9a0e2WKyf0tS
+
+Same isolated guest and meeting observation as the previous comparison. Sequential runs started after the test suite exited. All values below are milliseconds. Fresh runs use the local server with no model in Cache Storage. Installed runs block the model download on the game page. Each browser starts its own new worker.
+
+| Cache | Name | Browser | Caption to scheduling | Name inference | Estimated quiet at join |
+| --- | --- | --- | ---: | ---: | ---: |
+| Fresh | Ari | WebKit | 146 | 2267 | 173 |
+| Fresh | Ari | Chromium | 178 | 2041 | 122 |
+| Fresh | Mia | WebKit | 43 | 2354 | 134 |
+| Fresh | Mia | Chromium | 22 | 1707 | 146 |
+| Fresh | Sam | WebKit | 209 | 2192 | 140 |
+| Fresh | Sam | Chromium | 19 | 1822 | 124 |
+| Installed | Ari | WebKit | 23 | 2470 | 207 |
+| Installed | Ari | Chromium | 23 | 2004 | 121 |
+| Installed | Mia | WebKit | 76 | 2254 | 142 |
+| Installed | Mia | Chromium | 29 | 1786 | 125 |
+| Installed | Sam | WebKit | 253 | 2241 | 127 |
+| Installed | Sam | Chromium | 19 | 1898 | 142 |
+
+Median scheduling was 94.5 ms for fresh runs and 26 ms for installed runs. All twelve played both buffers with a 49 ms interval. Estimated onset includes another 12 ms of scheduling lead and roughly 16–25 ms of low-amplitude samples before hardware output. Each run ended with a single model cache entry and no copy in the old Transformers cache. The slow-clip test with a 375 ms hold scheduled at 18 ms in WebKit and 22 ms in Chromium. Both rendered just the name.
+
+After the fresh Ari runs, stop the local server and reload. Both guests retained their leaders, Groteov and Pyyfyyz. Each showed a fresh observation and produced non-silent Nia audio in a new worker (124,800 bytes at 24 kHz). Neither per-asset field replay cache had an entry. The OS stayed online. Local guest services and offline requests for uncached non-voice assets still logged errors.
+
+An additional fresh name outside the original three, Jules, scheduled at 280 ms in WebKit and 301 ms in Chromium. Adding an artificial 1,800 ms hold to the model request for Ari gave 1,348 ms and 1,429 ms respectively, compared with 2,001 ms and 2,505 ms previously. All four runs scheduled the suffix 49 ms after the lead. The observations are small, depend on machine load and guest voice, and do not guarantee sub-500 ms playback on a slow connection or a physical iPhone. Raw new-name inference remains above 500 ms.
+
+The local production build, type check, changed-file lint, Receiz architecture, integration and conformance checks and secret scan passed. The full suite passed 5,121 tests and skipped the existing v127 offline sealing test. Existing dynamic dependency and circular chunk warnings remain. No deployed build was measured.

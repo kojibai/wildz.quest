@@ -139,7 +139,7 @@ export async function packedTrailAudio(profile:Profile, temperament:string|undef
   });
 }
 
-export async function packedFieldAudio(profile:Profile, temperament:string|undefined, text:string): Promise<RenderedVoice|undefined> {
+export async function packedFieldAudio(profile:Profile, temperament:string|undefined, text:string, deadlineMs=250): Promise<RenderedVoice|undefined> {
   if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
   const index = core.lines.indexOf(text);
   const extra = index < 0 ? (fieldMomentLines as readonly string[]).indexOf(text) : -1;
@@ -152,15 +152,15 @@ export async function packedFieldAudio(profile:Profile, temperament:string|undef
         if (bank.payload !== core.payload || bank.lines[extra] !== text) return;
         return readClip(bank,extra,profile,temperament);
       });
-  });
+  },deadlineMs);
 }
 
-async function withDeadline(read:()=>Promise<RenderedVoice|undefined>) {
+async function withDeadline(read:()=>Promise<RenderedVoice|undefined>,deadlineMs=250) {
   let timer:number|undefined;
   try {
     // A slow first download must not hold up the existing local renderer.
     return await Promise.race([read(),new Promise<undefined>(resolve=>{
-      timer=window.setTimeout(resolve,250);
+      timer=window.setTimeout(resolve,deadlineMs);
     })]);
   } catch { return; }
   finally { clearTimeout(timer); }

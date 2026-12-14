@@ -89,20 +89,23 @@ export type FieldVoiceAudio = {
 type Address = {
   name:string;
   render:(name:string, profile:Profile, temperament:string|undefined, signal:AbortSignal,
-    onRendering:(tokens:number,startupMs:number,setupMs?:number)=>void)=>Promise<RenderedVoice>;
+    onRendering:(tokens:number,startupMs:number,setupMs?:number,textMs?:number)=>void)=>Promise<RenderedVoice>;
 };
 
 // A slow download says little about synthesis. Estimate from worker setup
 // after the WASM response when available. Without resource timing retain
 // the conservative full-startup estimate and its original cutoff.
-export function addressLeadDelay(tokens: number, startupMs: number, seconds: number, pitch: number, rate = 1, setupMs?: number) {
+export function addressLeadDelay(tokens: number, startupMs: number, seconds: number, pitch: number, rate = 1, setupMs?: number, textMs?: number) {
   if (!(tokens > 0 && tokens <= 12 && seconds >= 1.25 && startupMs > 0)) return;
   let budget: number;
   if (setupMs && setupMs > 0 && setupMs <= startupMs) {
-    // A short cold name took about 4–5 times the CPU setup interval
-    // in mobile-viewport runs. Keep a margin for slower voices.
     if (setupMs >= 850) return;
-    budget = Math.max(2550, setupMs * 4.6);
+    // A preloaded WASM binary includes compilation in setup. For those
+    // workers use the actual short-name text work as a second CPU sample.
+    // Keep the old margin for workers without that measurement.
+    budget = textMs && textMs > 0 && Number.isFinite(textMs)
+      ? Math.max(2350, setupMs * 3.1, 1650 + textMs * 32)
+      : Math.max(2550, setupMs * 4.6);
   } else {
     if (startupMs >= 3000) return;
     budget = Math.max(2700, startupMs * 1.28);
@@ -111,23 +114,32 @@ export function addressLeadDelay(tokens: number, startupMs: number, seconds: num
   return Math.max(0, Math.ceil(renderMs - seconds * 1000 / pitch));
 }
 
-async function prepareAddress(body:RenderedVoice, base:string, words:string, address:Address, profile:Profile,
-  temperament:string|undefined, signal:AbortSignal) {
+async function prepareAddress(clip:Promise<RenderedVoice|undefined>, base:string, words:string, address:Address,
+  profile:Profile, temperament:string|undefined, signal:AbortSignal) {
+  if (signal.aborted) return;
   let timer:number|undefined;
   let release!: (value: { cached: RenderedVoice }) => void;
   const lead = new Promise<{ cached: RenderedVoice }>(resolve => { release = resolve; });
-  const audio = address.render(words, profile, temperament, signal, (tokens, startupMs, setupMs) => {
-    if (signal.aborted) return;
-    const { sampleRate } = body;
-    const trimmed = trimNeuralPadding(body.samples, sampleRate, base, .5);
-    const samples = shortenSpeechPauses(trimmed, sampleRate, base);
-    const { rate } = wildzNeuralVoiceDelivery(profile, temperament);
-    const delay = addressLeadDelay(tokens, startupMs, samples.length / sampleRate, profile.pitch, rate, setupMs);
-    if (delay !== undefined) {
-      timer = window.setTimeout(() => release({ cached: { samples, sampleRate } }), delay);
-    }
+  // Queue the private suffix immediately. The public bank and the worker
+  // are independent. Count any time spent decoding against the lead delay.
+  const audio = address.render(words, profile, temperament, signal, (tokens, startupMs, setupMs, textMs) => {
+    const started = performance.now();
+    void clip.then(body => {
+      if (!body || signal.aborted) return;
+      const { sampleRate } = body;
+      const trimmed = trimNeuralPadding(body.samples, sampleRate, base, .5);
+      const samples = shortenSpeechPauses(trimmed, sampleRate, base);
+      const { rate } = wildzNeuralVoiceDelivery(profile, temperament);
+      const delay = addressLeadDelay(tokens, startupMs, samples.length / sampleRate, profile.pitch, rate, setupMs, textMs);
+      if (delay !== undefined) {
+        const remaining = Math.max(0, started + delay - performance.now());
+        timer = window.setTimeout(() => release({ cached: { samples, sampleRate } }), remaining);
+      }
+    });
   }).catch(() => undefined);
   try {
+    const body = await clip;
+    if (!body || signal.aborted) return;
     const result = await Promise.race([audio, lead]);
     if (signal.aborted || !result) return;
     if ("cached" in result) return { ...result, ending: { words, audio } };
@@ -144,7 +156,7 @@ export function createFieldVoiceLookup(address?:Address) {
     const base = text.slice(0, -suffix.length) + end;
     if (fixed.has(base) || moments.has(base)) return base;
   }
-  function lookup(assetId:string, profile:Profile, temperament:string|undefined, text:string, complete:boolean, signal?:AbortSignal) {
+  function lookup(assetId:string, profile:Profile, temperament:string|undefined, text:string, complete:boolean, signal?:AbortSignal, preview=false) {
     // Keep the optional banks public. Never persist a per-asset replay key
     // for a memory, a place, or a milestone.
     if (!fixed.has(text) && !moments.has(text)) {
@@ -154,11 +166,11 @@ export function createFieldVoiceLookup(address?:Address) {
       // session. A mismatch or missing part always uses the full live line.
       const base = addressedBase(text);
       if (!address || !signal || !base) return;
-      return packedFieldAudio(profile,temperament,base).then(async body=>{
-        if (!body || signal.aborted) return;
-        const speech=await prepareAddress(body,base,address.name+text.slice(-1),address,profile,temperament,signal);
-        return speech && {text,cache:undefined,...speech};
-      });
+      // A preview can use the quiet period and the first second of
+      // synthesis for a cold bank read. A live lookup keeps its deadline.
+      const clip = packedFieldAudio(profile,temperament,base,preview ? 2200 : 250);
+      return prepareAddress(clip,base,address.name+text.slice(-1),address,profile,temperament,signal)
+        .then(speech=>speech && {text,cache:undefined,...speech});
     }
     const cache = complete ? fieldVoiceCache(assetId,profile,temperament,text) : undefined;
     return Promise.resolve(cache?.read()).then(async prior=>{
@@ -181,7 +193,7 @@ export function createFieldVoiceLookup(address?:Address) {
       prepare:(signal:AbortSignal)=>void, complete = true) {
       if (pending) return;
       const inference = new AbortController();
-      const read = lookup(assetId,profile,temperament,text,complete,inference.signal);
+      const read = lookup(assetId,profile,temperament,text,complete,inference.signal,true);
       const result:Promise<FieldVoiceAudio> = Promise.resolve(read).then(audio=>({text,...audio,inference}));
       const candidate = pending = {assetId,signature:profile.signature,temperament,text,inference,result};
       void result.then(({cached})=>{

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { shortenSpeechPauses, joinSpeech } from "../src/features/play/speech-cadence";
 import { trimNeuralPadding } from "../src/features/play/creature-voice-playback";
 import { type FieldVoiceAudio, addressLeadDelay, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
-import { localVoiceAssets, voiceCache, voiceModelId } from "../src/features/play/local-voice-assets";
+import { localVoiceAssets, primeVoiceGraph, voiceCache, voiceGraph, voiceModelId } from "../src/features/play/local-voice-assets";
 import { fieldTrailParts, trailClips, trailPlaces } from "../src/features/play/field-trail-lines";
 import trail from "../src/features/play/field-trail-packs.json" with {type:"json"};
 import core from "../src/features/play/field-voice-packs.json" with {type:"json"};
@@ -64,7 +64,10 @@ test("a changing route only decodes the difference, and only the current name ca
   const fetchBefore=globalThis.fetch;
   const paths:string[]=[], names:string[]=[];
   let decodes=0, clipLength=8000;
-  Object.defineProperty(globalThis,"window",{configurable:true,value:{setTimeout,OfflineAudioContext:class {
+  const limits:number[]=[];
+  Object.defineProperty(globalThis,"window",{configurable:true,value:{
+    setTimeout(callback:()=>void,ms:number){limits.push(ms);return setTimeout(callback,ms);},
+    OfflineAudioContext:class {
     async decodeAudioData(){
       decodes++;
       return {numberOfChannels:1,sampleRate:24000,length:clipLength,getChannelData:()=>new Float32Array(clipLength).fill(.1)};
@@ -99,11 +102,17 @@ test("a changing route only decodes the difference, and only the current name ca
   assert.equal(await take("Unlisted message, Ari."),undefined);
   assert.equal(fieldVoiceCache("leader",profile,"gentle",named),undefined);
   lookup.prime("leader",profile,"gentle",named,()=>assert.fail("duplicate inference"));
+  assert.equal(limits.at(-1),2200);
+  assert.deepEqual(names,["Ari."],"queue only the name before the public clip is available");
   const spoken: FieldVoiceAudio | undefined = await take(named);
   assert.ok(spoken?.cached);
   assert.equal(spoken.cache,undefined);
   assert.deepEqual(names,["Ari."]);
   assert.equal(spoken.ending,undefined,"a prepared name stays joined");
+  const liveOnly=createFieldVoiceLookup({name:"Ari",render:async()=>suffixForLive});
+  const suffixForLive={samples:new Float32Array(8000).fill(.1),sampleRate:24000};
+  await liveOnly.take("leader",profile,"gentle",named,false,new AbortController().signal);
+  assert.equal(limits.at(-1),250);
   clipLength=96000;
   const suffix={samples:new Float32Array(8000).fill(.12),sampleRate:24000};
   let finish!:(clip:typeof suffix)=>void;
@@ -181,7 +190,8 @@ test("on first launch only the private suffix queues behind the original worker 
   assert.equal(localNeuralVoiceReady(),false);
   assert.deepEqual(messages.map(m=>[m.type,m.text]),[["prepare",undefined],["render","Ari."]]);
   const started:number[]=[];
-  const other=renderLocalNeuralVoice("Rue.",profile,undefined,"gentle",true,(tokens,_startup,setupMs)=>{
+  const other=renderLocalNeuralVoice("Rue.",profile,undefined,"gentle",true,(tokens,_startup,setupMs,textMs)=>{
+    assert.equal(textMs,23);
     assert.equal(setupMs,560);
     started.push(tokens);
   });
@@ -194,11 +204,11 @@ test("on first launch only the private suffix queues behind the original worker 
   life.abort();
   await assert.rejects(work,/canceled/);
   receive({type:"rendering",id:messages[1]!.id,tokens:4});
-  receive({type:"rendering",id,tokens:9});
+  receive({type:"rendering",id,tokens:9,textMs:23});
   assert.deepEqual(started,[9]);
   receive({type:"rendered",id,samples:new Float32Array([.5]).buffer,sampleRate:24000});
   assert.equal((await other).samples[0],.5);
-  receive({type:"rendering",id,tokens:9});
+  receive({type:"rendering",id,tokens:9,textMs:23});
   assert.deepEqual(started,[9]);
 });
 
@@ -225,6 +235,15 @@ test("file transfer time alone cannot push a responsive worker past the overlap 
   assert.equal(addressLeadDelay(9,1600,2.1,1,1,950),undefined);
   assert.equal(addressLeadDelay(20,4000,2.1,1,1,560),undefined);
   assert.equal(addressLeadDelay(9,4000,1,1,1,560),undefined);
+});
+
+test("a parallel download does not inflate the name budget and busy text processing retains a margin",()=>{
+  const quick=addressLeadDelay(9,3700,2,1,1,690,22)!;
+  assert.ok(quick>=0 && quick<=500);
+  assert.equal(addressLeadDelay(9,1500,2,1,1,690,22),quick);
+  assert.ok(addressLeadDelay(9,1500,2,1,1,690,45)!>quick);
+  assert.equal(addressLeadDelay(9,3700,2,1,1,860,22),undefined);
+  assert.equal(addressLeadDelay(9,3700,2,1,1,690,NaN),addressLeadDelay(9,3700,2,1,1,690));
 });
 
 test("the loader reuses installed and previous model files without a second blocking copy",async()=>{
@@ -263,4 +282,48 @@ test("the loader reuses installed and previous model files without a second bloc
   finish();
   const disabled=localVoiceAssets({match:async()=>{throw Error("disabled");}} as unknown as CacheStorage,false);
   assert.equal(await disabled.match(model),undefined);
+});
+
+test("worker starts one local graph transfer before library load and hands its response to the model once",async t=>{
+  const original = globalThis.fetch;
+  t.after(()=>{ globalThis.fetch = original; });
+  const requests:string[] = [];
+  let finish!:(response:Response)=>void;
+  globalThis.fetch = (path,options) => {
+    requests.push(String(path));
+    assert.equal(options?.redirect,"error");
+    assert.equal(options?.credentials,"omit");
+    return new Promise(resolve=>{finish=resolve;});
+  };
+  for (const controlled of [false,true]) {
+    const writes:Response[]=[];
+    const storage={
+      async match(){ return undefined; },
+      async open(){ return {put(_path:string,response:Response){writes.push(response);}}; }
+    } as unknown as CacheStorage;
+    const loader=await primeVoiceGraph(localVoiceAssets(storage,controlled),controlled);
+    assert.deepEqual(requests.splice(0),[voiceGraph]);
+    assert.equal(await loader.match(voiceGraph+"?name=Sam"),undefined);
+    const graph=loader.match(voiceGraph);
+    const response=new Response("cpu graph");
+    finish(response);
+    assert.equal(await graph,response);
+    assert.equal(await response.text(),"cpu graph");
+    assert.equal(await loader.match(voiceGraph),undefined);
+    assert.equal(requests.length,0);
+    assert.equal(writes.length,controlled?0:1);
+    if(!controlled) assert.equal(await writes[0]!.text(),"cpu graph");
+  }
+  for (const name of [voiceCache,"transformers-cache"]) {
+    const storage={async match(_path:string,opt:{cacheName:string}){
+      if(opt.cacheName===name) return new Response(name);
+    }} as unknown as CacheStorage;
+    const loader=await primeVoiceGraph(localVoiceAssets(storage,false),false);
+    assert.equal(await (await loader.match(voiceGraph))?.text(),name);
+    assert.equal(requests.length,0);
+  }
+  globalThis.fetch=async()=>new Response("partial",{status:206});
+  const disabled={async match(){throw Error("blocked");}} as unknown as CacheStorage;
+  const fallback=await primeVoiceGraph(localVoiceAssets(disabled,true),true);
+  assert.equal(await fallback.match(voiceGraph),undefined,"the local loader can retry incomplete responses");
 });

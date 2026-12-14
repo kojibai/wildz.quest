@@ -7,7 +7,7 @@ export type RenderedVoice = Readonly<{ samples: Float32Array<ArrayBuffer>; sampl
 type WorkerReply =
   | Readonly<{ type: "ready"; setupMs?: number; backend?: "webgpu" | "wasm" }>
   | Readonly<{ type: "unavailable" }>
-  | Readonly<{ type:"rendering"; id:number; tokens:number }>
+  | Readonly<{ type:"rendering"; id:number; tokens:number; textMs?:number }>
   | Readonly<{ type: "rendered"; id: number; samples: ArrayBuffer; sampleRate: number; backend?: "webgpu" | "wasm" }>
   | Readonly<{ type: "render_failed"; id: number }>;
 
@@ -25,7 +25,7 @@ const pending = new Map<number, {
   reject: () => void;
   timeout: number;
   cleanup:()=>void;
-  onRendering?:(tokens:number, startupMs:number, setupMs?:number)=>void;
+  onRendering?:(tokens:number, startupMs:number, setupMs?:number, textMs?:number)=>void;
 }>();
 
 function ensureWorker() {
@@ -58,7 +58,7 @@ function ensureWorker() {
     const request = pending.get(event.data.id);
     if (!request) return;
     if (event.data.type==="rendering") {
-      request.onRendering?.(event.data.tokens, startupMs, setupMs);
+      request.onRendering?.(event.data.tokens, startupMs, setupMs, event.data.textMs);
       return;
     }
     window.clearTimeout(request.timeout);
@@ -125,7 +125,7 @@ export function renderLocalNeuralVoice(
   signal?: AbortSignal,
   temperament?: string,
   startWhilePreparing = false,
-  onRendering?:(tokens:number, startupMs:number, setupMs?:number)=>void
+  onRendering?:(tokens:number, startupMs:number, setupMs?:number, textMs?:number)=>void
 ): Promise<RenderedVoice> {
   if(signal?.aborted)return Promise.reject(new Error("wildz_local_neural_voice_canceled"));
   const localWorker = ensureWorker();

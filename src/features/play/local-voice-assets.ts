@@ -3,6 +3,7 @@
 export const voiceCache = "wildz-local-proof-voice-kokoro82m-q8-v1";
 export const voiceModelId = "onnx-community/Kokoro-82M-v1.0-ONNX";
 const root = "/models/" + voiceModelId + "/";
+export const voiceGraph = root + "onnx/model_quantized.onnx";
 const modelFiles = new Set(["config.json", "tokenizer.json", "tokenizer_config.json", "onnx/model_quantized.onnx"]
   .map(file => root + file));
 
@@ -30,6 +31,29 @@ export function localVoiceAssets(storage: CacheStorage, controlledAtStart: boole
           void storage.open(voiceCache).then(cache => cache.put(path, response)).catch(() => undefined);
         }
       } catch { /* Storage is optional for playback. */ }
+    }
+  };
+}
+
+// Start the large file before the worker imports the model library. Hand its
+// stream to the normal Transformers cache hook exactly once. Only the first
+// uncontrolled request needs a tee for the background install.
+export async function primeVoiceGraph(cache: ReturnType<typeof localVoiceAssets>, controlled: boolean) {
+  const installed = await cache.match(voiceGraph);
+  let pending: Promise<Response | undefined> | undefined = installed
+    ? Promise.resolve(installed)
+    : fetch(voiceGraph, { credentials: "omit", redirect: "error" }).then(response => {
+        if (response.status !== 200) return;
+        if (!controlled) void cache.put(voiceGraph, response.clone());
+        return response;
+      }).catch(() => undefined);
+  return {
+    put: cache.put,
+    async match(path: string) {
+      if (path !== voiceGraph || !pending) return cache.match(path);
+      const first = pending;
+      pending = undefined;
+      return first;
     }
   };
 }
