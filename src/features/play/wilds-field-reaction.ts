@@ -83,6 +83,7 @@ export type FieldObservation = {
   weather: "dry" | "rain" | "storm" | "snow" | "shelter";
   travel: "ground" | "air" | "swim";
   dive?: Readonly<DiveSample>;
+  barrier?: {kind:"swim"|"climb"|"wall"; potential:boolean; water?:Point & {direction:string}};
   summit?: Readonly<{id:string; first:boolean; rested:boolean}>;
   signal?: { key: string; medium: "water" | "air" | "ground"; point: Point };
   nearby: readonly WildsEcologySite[];
@@ -175,7 +176,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   state.previous = { meetDistance:o.meetDistance,torch:o.torch,companion:o.companion, weather:o.weather, travel:o.travel, injuries:o.injuries, stage:o.stage, fatigue:o.fatigue };
   const pick = (a:string,b:string) => o.quiet || (o.seed + state.lines) % 2 === 0 ? a : b;
   function say(key:string, words:string, tone:Tone, target?:Point, personal=false, urgent=false): FieldReaction | null {
-    if (now < state.next - (urgent ? 15000 : 0) || now - (state.spoken.get(key) ?? -Infinity) < 240000 || words === state.last) return null;
+    if (now < state.next - (key.startsWith("guide:") ? 24500 : urgent ? 15000 : 0) || now - (state.spoken.get(key) ?? -Infinity) < 240000 || words === state.last) return null;
     const named = personal && !!o.firstName && now - state.lastName >= 180000;
     const text = named ? words.replace(/([.!?])$/, (end) => ", " + o.firstName + end) : words;
     if (named) state.lastName = now;
@@ -208,6 +209,25 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
       return say("won",friend.wins===1 ? "Our first win! Did you see me?" : pick("We knew when to move that time.","We make a good team!"),"joy",undefined,true,true);
     if (friend.level !== undefined && was.level !== undefined && friend.level > was.level)
       return say("level:"+friend.level, pick("That took practice. Did you notice?", "I did it! Let's try something harder."),"joy",undefined,false,true);
+  }
+  // A real failed step can earn a short lesson. The normal speech slot,
+  // personal tone and four-minute per-topic cooldown still apply.
+  const barrier=o.barrier;
+  if (barrier && o.travel!=="air") {
+    if (o.travel==="swim" && barrier.kind!=="swim") {
+      const water=barrier.water;
+      const wall=barrier.kind==="climb"?"The rock rises right here.":"I can't squeeze through here.";
+      const steer=water ? "There's deep water to the "+water.direction+"." : pick("Let's follow the edge.","Let's back up and swim around.");
+      return say("guide:wall",wall+" "+steer,"alert",water,false,true);
+    }
+    if (barrier.kind!=="wall" && !o.capabilities.includes(barrier.kind)) {
+      const swim=barrier.kind==="swim";
+      const reason=barrier.potential ? (swim?"I can't swim that far right now.":"I can't climb this right now.")
+        : swim ? pick("That's too deep for me.","I'm better in the shallows.")
+          : pick("I can't get a grip here.","That's too steep for me.");
+      const help=swim ? "Let a swimmer lead us across." : "Try a climber in the lead.";
+      return say("guide:"+barrier.kind,reason+" "+help,"alert",undefined,false,true);
+    }
   }
   if (state.suggestedSite && o.visited.has(state.suggestedSite)) {
     const found = latest?.kind === "discovered" && latest.subjectId === state.suggestedSite && distance(o.player,latest.position)<10;

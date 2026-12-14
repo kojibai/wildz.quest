@@ -9,7 +9,11 @@ import {createWildzMarketGalleryImage} from './wildz-market-gallery-image';
 const CACHE_LIMIT=48;
 // Generated artwork lives only as long as a prepared view. Original inventory
 // objects may live for the entire game session and must not retain every URI.
-const objectArtwork=new WeakMap<WildzMarketOwnedCard,{digest:string;url:string}>();
+const objectArtwork=new WeakMap<WildzMarketOwnedCard,{digest:string;url:string|Blob}>();
+export function marketGalleryBlob(card:WildzMarketOwnedCard) {
+ const local=objectArtwork.get(card);
+ return local?.digest===card.proofDigest && typeof local.url!=="string" ? local.url : null;
+}
 const abortError=()=>new DOMException('Card preparation was cancelled.','AbortError');
 const assertActive=(signal?:AbortSignal)=>{if(signal?.aborted)throw abortError();};
 
@@ -20,7 +24,7 @@ export function wildzMarketCardKey(card:WildzMarketOwnedCard){
 
 export function wildzMarketCardImageUrl(card:WildzMarketOwnedCard){
  const local=objectArtwork.get(card);
- if(local?.digest===card.proofDigest)return local.url;
+ if(local?.digest===card.proofDigest&&typeof local.url==="string")return local.url;
  if(process.env.NODE_ENV==='development'&&card.artworkUrl?.startsWith('/test-fixtures/market/cards/'))return card.artworkUrl;
  const owner=parseWildzPlayerCoordinate(card.ownerHandle || card.artworkOwnerHandle || "");
  if(!owner)throw Error('The card owner could not be resolved.');
@@ -104,8 +108,8 @@ export function decodeWildzMarketCardImage(src:string,signal?:AbortSignal):Promi
  });
 }
 
-export type PreparedWildzMarketGalleryCard=Readonly<{key:string;card:WildzMarketOwnedCard;imageUrl:string}>;
-export type PreparedWildzMarketCard=Readonly<{key:string;card:WildzMarketOwnedCard&{asset:PortableCardAsset};imageUrl:string;galleryImageUrl:string}>;
+export type PreparedWildzMarketGalleryCard=Readonly<{key:string;card:WildzMarketOwnedCard;imageUrl:string|Blob}>;
+export type PreparedWildzMarketCard=Readonly<{key:string;card:WildzMarketOwnedCard&{asset:PortableCardAsset};imageUrl:string;galleryImageUrl:string|Blob}>;
 
 const withoutAsset=(card:WildzMarketOwnedCard)=>{const {asset,...metadata}=card;void asset;return metadata;};
 
@@ -156,8 +160,16 @@ export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,deco
      try{const result=await readValue?.(card.assetId);if(result&&typeof result==='object'&&'artworkAssetId' in result&&result.artworkAssetId===asset.id&&'artworkProofDigest' in result&&result.artworkProofDigest===asset.proof.digest&&'artworkSvg' in result&&typeof result.artworkSvg==='string'&&result.artworkSvg.startsWith('<svg')&&result.artworkSvg.length<1_000_000)svg=result.artworkSvg;}catch{/* A display calculation does not invalidate a complete proof. */}
      assertActive(workSignal);
      const imageUrl=`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg??renderWildsCardSvg(asset))}`;
-     const galleryImageUrl=await createGalleryImage(imageUrl,workSignal);assertActive(workSignal);
-     await decodeImage(decodeImage===decodeWildzMarketCardImage?galleryImageUrl:imageUrl,workSignal);assertActive(workSignal);
+     // Keep compact binary fronts. WebKit reparses an entire base64 PNG
+     // every time React assigns a data URL on a new visit to the market.
+     const galleryImageUrl=createGalleryImage===createWildzMarketGalleryImage && typeof window!=="undefined"
+       && typeof window.URL?.createObjectURL==="function"
+       ? await createWildzMarketGalleryImage(imageUrl,workSignal,true)
+       : await createGalleryImage(imageUrl,workSignal);
+     assertActive(workSignal);
+     const url=typeof galleryImageUrl==="string"?galleryImageUrl:URL.createObjectURL(galleryImageUrl);
+     try{await decodeImage(decodeImage===decodeWildzMarketCardImage?url:imageUrl,workSignal);assertActive(workSignal);}
+     finally{if(typeof galleryImageUrl!=="string")URL.revokeObjectURL(url);}
      const view={...card,asset};objectArtwork.set(view,{digest:card.proofDigest,url:imageUrl});
      return {key:wildzMarketCardKey(card),card:view,imageUrl,galleryImageUrl};
     },signal);assertActive(signal);

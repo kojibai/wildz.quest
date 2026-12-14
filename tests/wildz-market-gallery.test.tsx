@@ -149,3 +149,14 @@ test('scrolling back uses retained fronts without rereading evicted complete pro
  const images=(node:typeof secondPage):string[]=>[...(node.type==='img'?[String(node.props?.src)]:[]),...node.children.flatMap(images)];
  assert.equal(images(secondPage).length,2);assert.ok(images(secondPage).every(src=>src.startsWith('data:image/svg+xml')));
 });
+
+test('one slow image cannot hide its decoded neighbour or expose an unprepared trade',async()=>{
+ const rows=[owned(0),owned(1),owned(2)];
+ const preparer=createWildzMarketCardPreparer({decodeImage:async()=>{}});
+ await preparer.prepare([rows[1]!]);
+ const html=renderToStaticMarkup(<WildzMarketDiscovery cardPreparer={preparer} collection={rows} listings={[]} selection={initialMarketDiscovery} onChange={noOp} onView={noOp} loading={false} onRefresh={noOp} refreshing={false}/>);
+ assert.match(html,/View creature · Card 1/);
+ assert.match(html,/Card 0/);
+ assert.doesNotMatch(html,/View creature · Card [02]/);
+ assert.equal((html.match(/complete creature card/g)??[]).length,1);
+});

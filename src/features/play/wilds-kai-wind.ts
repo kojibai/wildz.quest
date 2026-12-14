@@ -44,16 +44,25 @@ export function createWildsKaiWeatherSample(): WildsKaiWeatherSample {
   return { windX: 0, windZ: 0, windSpeed: 0, precipitation: 0, temperature: .5, storm: false, snow: false, flightLoad: 0 };
 }
 
+export function kaiPrecipitation(pulse: number, east: number, south: number) {
+  return Math.min(1, Math.max(0, field(pulse / 61 + east + south, 659) - .1) * 1.4);
+}
+
+export function kaiAirTemperature(uPulse: number, elevation: number) {
+  const day = uPulse / DAY;
+  const altitude = Math.min(1, Math.max(0, elevation / 48));
+  return Math.max(0, wildsSeasonHeat(day) - .42*altitude + .08*Math.sin(day*Math.PI*2));
+}
+
 /** A continuous weather field keyed to absolute Kai and world coordinates.
  * Units: wind metres/second; precipitation, temperature and flight load 0..1. */
 export function writeWildsKaiWeather(target: WildsKaiWeatherSample, uPulse: number, x: number, z: number, elevation = 0) {
   const climate = wildsKaiWindClimate(uPulse, "clear");
-  const pulse = uPulse / 1_000_000, day = uPulse / DAY;
+  const pulse = uPulse / 1_000_000;
   const place = x * .011 + z * .017;
-  target.precipitation = Math.min(1, Math.max(0, field(pulse / 61 + x * .003 + z * .005, 659) - .1) * 1.4);
+  target.precipitation = kaiPrecipitation(pulse, x * .003, z * .005);
   // Same lapse as the regional projection, with 48 world metres of relief.
-  const altitude = Math.min(1, Math.max(0, elevation / 48));
-  target.temperature = Math.max(0, wildsSeasonHeat(day) - .42*altitude + .08*Math.sin(day*Math.PI*2));
+  target.temperature = kaiAirTemperature(uPulse, elevation);
   const gust = field(pulse / 1.37 + place, 71) * .24;
   const strength = climate * (1 + target.precipitation * .6) * 240;
   target.windX = (field(pulse / 13.7 + place, 193) * .72 + gust) * strength;

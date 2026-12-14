@@ -33,7 +33,7 @@ export function writeWildsExplorerSwimPose(
   const horizontal = swimming && stepAgeMs <= WILDS_MOVEMENT_REPEAT_MS * 2
     ? Math.min(1, stepDistance / .16) : 0;
   const effort = Math.max(horizontal, Math.abs(verticalSpeed) * .72);
-  pose.blend = motion ? damp(pose.blend, Number(swimming), swimming ? 11 : 20, dt) : Number(swimming);
+  pose.blend = motion ? damp(pose.blend, Number(swimming), 30, dt) : Number(swimming);
   if (!swimming && pose.blend < .002) pose.blend = 0;
   pose.thrust = damp(pose.thrust, effort, effort > pose.thrust ? 10 : 4.5, dt);
   pose.rise = damp(pose.rise, verticalSpeed, 7, dt);

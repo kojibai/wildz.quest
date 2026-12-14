@@ -369,7 +369,7 @@ export function createRetainedPortableVaultWriter() {
         player = freezeProofValue(structuredClone(input));
       } else {
         const basis = freezeProofValue({ schema: "receiz.wilds_player_vault.v3" as const, ...normalizeWildsPlayerVaultInput(input) });
-        player = freezeProofValue({ ...basis, payloadDigest: sha256PortableBasis(json(basis)) });
+        player = freezeProofValue({ ...basis, payloadDigest: sha256PortableBasis(json(basis, basis.playState.inventory)) });
       }
       const sourceChunks = parsePng(source).filter(chunk => chunk.type !== VAULT_CHUNK_TYPE && chunk.type !== PROOF_CHUNK_TYPE && chunk.type !== WILDZ_PROOF_APPEND_CHUNK_TYPE);
       const currentImageDigest = imageDigest(sourceChunks);
@@ -394,7 +394,10 @@ export function createRetainedPortableVaultWriter() {
 }
 
 export function readPortableVaultFromPng(source: Uint8Array): PortableVaultPngProof {
-  const chunks = parsePng(source);
+  return readVaultChunks(parsePng(source));
+}
+
+function readVaultChunks(chunks: ReturnType<typeof parsePng>) {
   const proofs = chunks.filter((chunk) => chunk.type === VAULT_CHUNK_TYPE);
   if (proofs.length !== 1) throw new Error(proofs.length ? "wilds_vault_proof_duplicate" : "wilds_vault_proof_missing");
   const decoded = JSON.parse(new TextDecoder().decode(proofs[0]!.data)) as Partial<PortableVaultPngProof>;
@@ -411,22 +414,23 @@ export function readPortableVaultFromPng(source: Uint8Array): PortableVaultPngPr
 
 export function verifyPortableVaultPng(source: Uint8Array): {
   ok: boolean;
+  vaultDigest?: string;
+  schema?: PortableVaultPngProof["schema"];
   errors: string[];
   assets: PortableCardAsset[];
   player: WildsPlayerVaultPayload | null;
 } {
   try {
     const chunks = parsePng(source);
-    const proof = readPortableVaultFromPng(source);
+    const proof = readVaultChunks(chunks);
     const errors: string[] = [];
     if (!proof.assets.length) errors.push("wilds_vault_empty");
-    const canonicalById = new Map<string, string>();
+    const seen = new Map<string, PortableCardAsset>();
     proof.assets.forEach((asset, index) => {
       verifyAnyWildsCard(asset).errors.forEach((error) => errors.push(`card_${index}:${error}`));
-      const canonical = canonicalPortableCardJson(asset);
-      const prior = canonicalById.get(asset.id);
-      if (prior !== undefined && prior !== canonical) errors.push("wilds_vault_duplicate_card_conflict");
-      canonicalById.set(asset.id, canonical);
+      const prior = seen.get(asset.id);
+      if (prior && canonicalPortableCardJson(prior) !== canonicalPortableCardJson(asset)) errors.push("wilds_vault_duplicate_card_conflict");
+      seen.set(asset.id, asset);
     });
     const cardBasis = proof.assets.map((asset) => ({ id: asset.id, proof: asset.proof.digest }));
     const expectedVaultDigest = sha256PortableBasis(canonicalPortableCardJson(
@@ -438,6 +442,7 @@ export function verifyPortableVaultPng(source: Uint8Array): {
     if (proof.imageDigest !== imageDigest(chunks)) errors.push("png_image_digest_mismatch");
     return {
       ok: errors.length === 0,
+      ...(errors.length ? {} : { vaultDigest: proof.vaultDigest, schema: proof.schema }),
       errors,
       assets: errors.length ? [] : proof.assets,
       player: errors.length ? null : proof.player ?? null

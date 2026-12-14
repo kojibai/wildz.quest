@@ -3,7 +3,6 @@ import { admitLocallySealedWildsInventory } from "../../features/play/admitted-i
 import {
   readPortableCardFromPng,
   readWildzProofAppendsFromPng,
-  readPortableVaultFromPng,
   verifyPortableCardPng,
   verifyPortableVaultPng
 } from "../../features/play/card-export";
@@ -106,7 +105,6 @@ export function extractVerifiedWildzCards(input: {
   const assetsById = new Map<string, PortableCardAsset>();
   const primaryPngAssetIds = new Set<string>();
   let player: WildsPlayerVaultPayload | null = null;
-  let playerCanonical: string | null = null;
   let playerSource: WildzCrossPlatformCardExtraction["playerSource"] = null;
 
   const rememberSchema = (schema: string | null) => {
@@ -212,19 +210,16 @@ export function extractVerifiedWildzCards(input: {
     source: Exclude<WildzCrossPlatformCardExtraction["playerSource"], null>
   ) => {
     if (!candidate) return;
-    let canonical: string;
     try {
-      const verified = verifyWildsPlayerVault(candidate);
+      const verified = verifyWildsPlayerVault(candidate, { admitImportedCards: true });
       if (!verified.ok) throw new Error(verified.errors[0]);
-      canonical = canonicalPortableCardJson(candidate);
+      if (player && player !== candidate && canonicalPortableCardJson(player) !== canonicalPortableCardJson(candidate)) throw new Error("wildz_restore_player_digest_invalid");
       candidate.playState.inventory.forEach(admit);
     } catch (error) {
       if (error instanceof Error && error.message === "wildz_restore_duplicate_card_conflict") throw error;
       throw new Error("wildz_restore_player_digest_invalid");
     }
-    if (playerCanonical !== null && playerCanonical !== canonical) throw new Error("wildz_restore_player_digest_invalid");
     player = candidate;
-    playerCanonical = canonical;
     if (playerSource === null || (source === "portable-snapshot" && playerSource !== "portable-snapshot")) {
       playerSource = source;
     }
@@ -236,11 +231,10 @@ export function extractVerifiedWildzCards(input: {
     basesById: Map<string, string>
   ) => {
     if (!candidate) return;
-    let canonical: string;
     try {
-      const verified = verifyWildsPlayerVault(candidate);
+      const verified = verifyWildsPlayerVault(candidate, { admitImportedCards: true });
       if (!verified.ok) throw new Error(verified.errors[0]);
-      canonical = canonicalPortableCardJson(candidate);
+      if (player && player !== candidate && canonicalPortableCardJson(player) !== canonicalPortableCardJson(candidate)) throw new Error("wildz_restore_player_digest_invalid");
       candidate.playState.inventory.forEach((asset) => {
         const base = portableCardBaseProofAsset(asset);
         if (basesById.get(base.id) === base.proof.digest) {
@@ -253,9 +247,7 @@ export function extractVerifiedWildzCards(input: {
       if (error instanceof Error && error.message === "wildz_restore_duplicate_card_conflict") throw error;
       throw new Error("wildz_restore_player_digest_invalid");
     }
-    if (playerCanonical !== null && playerCanonical !== canonical) throw new Error("wildz_restore_player_digest_invalid");
     player = candidate;
-    playerCanonical = canonical;
     playerSource = "png";
     rememberSchema(candidate.schema);
   };
@@ -279,18 +271,10 @@ export function extractVerifiedWildzCards(input: {
       if (primary) primaryPngAssetIds.add(verified.asset.id);
     }
 
-    let vaultProofPresent = false;
-    let vaultDigest: string | null = null;
-    try {
-      const proof = readPortableVaultFromPng(bytes);
-      vaultProofPresent = true;
-      vaultDigest = proof.vaultDigest;
-      rememberSchema(proof.schema);
-    } catch (error) {
-      if (!proofMissing(error, "vault")) throw new Error("wildz_restore_card_proof_invalid");
-    }
-    if (vaultProofPresent) {
-      const verified = verifyPortableVaultPng(bytes);
+    const verified = verifyPortableVaultPng(bytes);
+    const vaultDigest = verified.vaultDigest;
+    // Standalone cards carry no vault section. Every other error is fatal.
+    if (verified.ok || verified.errors[0] !== "wilds_vault_proof_missing") {
       if (!verified.ok) {
         if (verified.errors.some((error) => error.includes("duplicate_card_conflict"))) {
           throw new Error("wildz_restore_duplicate_card_conflict");
@@ -300,6 +284,7 @@ export function extractVerifiedWildzCards(input: {
         }
         throw new Error("wildz_restore_card_proof_invalid");
       }
+      rememberSchema(verified.schema ?? null);
       admitLocallySealedWildsInventory(verified.assets);
       verified.assets.forEach((asset) => {
         admit(asset);

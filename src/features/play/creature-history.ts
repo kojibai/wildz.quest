@@ -1,5 +1,5 @@
 import { applyAdventureConditionDelta, validateAdventureCondition } from "./adventure/card-condition";
-import { applyGrowthEvent } from "./growth-engine";
+import { applyGrowthEvent, growthReferences } from "./growth-engine";
 import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse } from "./kai-klok-moment";
 import { freezeProofData, isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
@@ -467,7 +467,7 @@ function assertCheckpointDoesNotRegress(prior: CreatureHistoryProjection, next: 
     )) throw new Error("creature_history_projection_regression");
 }
 
-export function applyEffects(prior: CreatureHistoryProjection | null, effects: readonly CreatureHistoryEffect[]) {
+export function applyEffects(prior: CreatureHistoryProjection | null, effects: readonly CreatureHistoryEffect[], event?: CreatureHistoryEventDraft) {
   if (!effects.length || effects.length > MAX_EFFECTS) throw new Error("creature_history_effects_invalid");
   let projection = prior;
   for (const effect of effects) {
@@ -478,7 +478,22 @@ export function applyEffects(prior: CreatureHistoryProjection | null, effects: r
       continue;
     }
     if (!projection) throw new Error("creature_history_genesis_checkpoint_required");
-    if (effect.kind === "progress") projection = applyProgress(projection, effect);
+    if (effect.kind === "progress") {
+      projection = applyProgress(projection, effect);
+      // A single local milestone already carries its exact id in the
+      // causal event and its evidence. Keep the original inline references
+      // just as growthReferences does for checkpoints. An unbound overflow
+      // must still fail ordinary projection validation.
+      if (projection.growth.eventIds.length === MAX_REFERENCES + 1 && effects.length === 1
+        && effect.growthEvents.length === 1 && event?.effects === effects
+        && event.rulesetVersion === "wildz.gameplay.v4-alpha" && event.source.authority === "local") {
+        const id = effect.growthEvents[0]!.eventId;
+        if (event.source.activityId === id && event.eventId === "history:" + id
+          && event.evidence.sourceEventIds?.includes(id) && projection.growth.eventIds.at(-1) === id) {
+          projection = {...projection, growth:growthReferences(projection.growth)};
+        }
+      }
+    }
     if (effect.kind === "condition") {
       const condition = applyAdventureConditionDelta(projection.condition, effect.delta);
       projection = { ...projection, condition, mastery: { ...condition.mastery }, upgrades: unique([...projection.upgrades, ...condition.upgradeIds]) };
@@ -637,7 +652,7 @@ export function createCreatureHistoryAdmission(input: CreateCreatureHistoryAdmis
   if (!IDENTITY.test(input.issuerId) || !DIGEST.test(input.verificationDigest)) {
     throw new Error("creature_history_authority_admission_invalid");
   }
-  const projection = applyEffects(input.chain.projection, input.event.effects);
+  const projection = applyEffects(input.chain.projection, input.event.effects, input.event);
   const node = expectedAdmissionNode({
     chain: input.chain,
     parentDigest: input.chain.headDigest,
@@ -654,7 +669,7 @@ export function verifyCreatureHistoryAdmission(chain: CreatureHistoryChain, even
   if (!verifyCreatureHistory(chain).ok) return false;
   try {
     validateDraft(event);
-    const projection = applyEffects(chain.projection, event.effects);
+    const projection = applyEffects(chain.projection, event.effects, event);
     return admissionMatches({
       chain,
       parentDigest: chain.headDigest,
@@ -703,7 +718,7 @@ export function appendCreatureHistoryEvent(chain: CreatureHistoryChain, draft: C
   const kai = kaiForDraft(draft);
   const prior = chain.events.at(-1)!;
   if (kai.uPulse < prior.kai.uPulse) throw new Error("creature_history_kai_regression");
-  const projection = applyEffects(chain.projection, draft.effects);
+  const projection = applyEffects(chain.projection, draft.effects, draft);
   if (projection.assetId !== chain.assetId) throw new Error("creature_history_asset_invalid");
   const resultingProjectionDigest = projectionDigest(projection);
   if (isAdmittedAuthority(draft.source.authority) && !admissionMatches({
@@ -735,7 +750,10 @@ export function appendCreatureHistoryEvent(chain: CreatureHistoryChain, draft: C
   const carried = verifiedImmutableHistories.has(chain) && only?.kind === "observer-memory" && projection.observerMemory
     ? { ...projection, observerMemory: { ...projection.observerMemory,
         turns: [...(chain.projection.observerMemory?.turns ?? []), only.turn] } }
-    : structuredClone(projection);
+    : verifiedImmutableHistories.has(chain) && projection.observerMemory
+      && projection.observerMemory === chain.projection.observerMemory
+      ? { ...structuredClone({ ...projection, observerMemory: undefined }), observerMemory: projection.observerMemory }
+      : structuredClone(projection);
   const successor: CreatureHistoryChain = {
     ...chain,
     events: [...chain.events, event],
@@ -865,7 +883,7 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
       || event.parentDigest !== parentDigest
       || eventIds.has(event.eventId)
       || (priorUPulse !== null && event.kai.uPulse < priorUPulse)) throw new Error("creature_history_chain_invalid");
-    projection = applyEffects(projection, event.effects);
+    projection = applyEffects(projection, event.effects, event);
     const expectedProjectionDigest = projectionDigest(projection);
     lastProjectionDigest = expectedProjectionDigest;
     if (isAdmittedAuthority(event.source.authority) && !admissionMatches({

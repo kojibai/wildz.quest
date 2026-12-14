@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import { KAI_N_DAY_MICRO } from '../src/features/play/kai-klok-moment';
+import { createGroundWeather, groundSnowAt } from '../src/features/play/wilds-ground-weather';
+import { kaiPrecipitation } from '../src/features/play/wilds-kai-wind';
+
+const day = Number(KAI_N_DAY_MICRO)/1_000_000;
+test('a winter front deposits snow, which persists between showers and thaws in summer',()=>{
+ const start=Math.floor(day*294);
+ const times=Array.from({length:4000},(_,i)=>start+i);
+ const snow=times.find(p=>kaiPrecipitation(p,0,0)>.8 && groundSnowAt(p+16,0,48)>groundSnowAt(p,0,48));
+ assert.ok(snow);
+ const clear=times.find(p=>p>snow && kaiPrecipitation(p,0,0)===0 && groundSnowAt(p,0,48)>.1);
+ assert.ok(clear);
+ assert.equal(groundSnowAt(Math.floor(day*126),0,0),0);
+ assert.equal(groundSnowAt(0,0,48),0);
+});
+
+test('the terrain reuses a fixed strip and reconstructs identical weather after travel or cold reopen',()=>{
+ function create() {
+  const field=createGroundWeather();
+  const shader={...THREE.ShaderLib.standard,uniforms:{}} as Parameters<typeof field.compile>[0];
+  field.compile(shader);
+  assert.match(shader.vertexShader,/normal.y/);
+  assert.ok(shader.fragmentShader.startsWith("varying vec3 groundClimate;\n"));
+  assert.match(shader.fragmentShader,/groundClimate.x/);
+  return {field, snow:shader.uniforms.groundSnow!.value as Float32Array};
+ }
+ const live=create(),cold=create(),pulse=Math.floor(day*294)*1_000_000;
+ live.field.update(pulse-1000000,1,5);
+ live.field.update(pulse,-42,-88);
+ cold.field.update(pulse,-42,-88);
+ assert.equal(live.snow.length,36);
+ assert.deepEqual(live.snow,cold.snow);
+ const start=Math.floor((-.003*42-.005*88)*8);
+ assert.equal(live.snow[3],Math.fround(groundSnowAt(pulse/1_000_000,start/8,48)));
+ live.field.update(pulse,-42,-63);
+ assert.deepEqual(live.snow.slice(0,32),cold.snow.slice(4));
+});

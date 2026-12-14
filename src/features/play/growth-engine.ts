@@ -1,3 +1,4 @@
+import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
 import { MAX_REFERENCES } from "./creature-history";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 import { currentCreatureHistoryProjection, currentRevision } from "./living-card-proof";
@@ -134,6 +135,19 @@ export function nextGrowthRequirements(asset: LivingCardAsset, at: string): Grow
 export function growthReferences(progress: LivingGrowthSnapshot) {
   return progress.eventIds.length <= MAX_REFERENCES ? progress
     : { ...progress, eventIds: progress.eventIds.slice(0, MAX_REFERENCES) };
+}
+
+// Movement revisits the same cells many times between accepted appends.
+// Index the exact immutable head only, never a family, id or claimed digest.
+const earnedByHead = new WeakMap<LivingCardAsset, ReadonlySet<string>>();
+export function hasEarnedGrowthId(asset: LivingCardAsset,id:string) {
+  const cached=earnedByHead.get(asset);
+  if(cached)return cached.has(id);
+  const ids=earnedGrowthIds(asset);
+  if(ids.length<MAX_REFERENCES || !isDeeplyFrozenPlainProofData(asset))return ids.includes(id);
+  const all=new Set(ids);
+  earnedByHead.set(asset,all);
+  return all.has(id);
 }
 
 export function earnedGrowthIds(asset: LivingCardAsset, projection = currentCreatureHistoryProjection(asset), through = Infinity) {

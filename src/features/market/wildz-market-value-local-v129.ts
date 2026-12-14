@@ -265,7 +265,7 @@ export async function createWildzMarketTimeline(card:PortableCardAsset,signal:Ab
   if(performance.now()>deadline){
    await new Promise<void>(resolve=>setTimeout(resolve,0));deadline=performance.now()+5;
   }
-  prior=applyEffects(prior,event.effects);
+  prior=applyEffects(prior,event.effects,event);
   add(event.kai.uPulse,prior.formId,prior.level,prior.stage,prior.ascensionRank,prior.record.wins);
  }
  if(living&&!prior){

@@ -28,7 +28,7 @@ export function evolutionAvailable(asset:PortableCardAsset, target:CreatureForm)
   for (const event of asset.manifest.history?.events ?? []) {
     const checkpoint = event.effects.find(effect => effect.kind === "legacy-checkpoint");
     if (checkpoint) prior = checkpoint.projection;
-    else if (prior && event.effects.some(effect => effect.kind === "progress")) prior = applyEffects(prior,event.effects);
+    else if (prior && event.effects.some(effect => effect.kind === "progress")) prior = applyEffects(prior,event.effects,event);
     if (!prior || prior.formId !== current.formId || !meets(prior)) continue;
     const firstEligible = earnedGrowthIds(asset, prior, event.sequence).length;
     for (let ordinal = Math.max(1,firstEligible); ordinal < count; ordinal++) {

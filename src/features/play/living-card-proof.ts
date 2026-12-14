@@ -22,6 +22,7 @@ import type {
 import {
   canonicalPortableCardJson,
   sha256PortableBasis,
+  portableShaPrefix,
   verifyPortableCard,
   type LegacyPortableCardAsset,
   type PortableCardVerification
@@ -267,6 +268,34 @@ function livingCardHistoryErrors(asset: LivingCardAsset, current: LivingCardRevi
   return errors;
 }
 
+// Only the local append path can carry SHA work forward. Admission, import
+// and cold verification always hash the entire sorted JSON independently.
+const eventPrefixes = new WeakMap<object,{header:string; prefix:ReturnType<typeof portableShaPrefix>}>();
+function appendedManifestDigest(manifest:LivingCardManifest, previous:NonNullable<LivingCardManifest["history"]>) {
+  const history=manifest.history;
+  if (!history || history.events.length<16 || !isDeeplyFrozenPlainProofData(history.events)) return manifestDigest(manifest);
+  const events=history.events;
+  // Split the canonical envelope at its sole empty event array. Any other
+  // shape (including extension fields with the same key) takes the full path.
+  const shell=canonicalPortableCardJson({...manifest, history:{...history,events:[]}});
+  const mark='"events":[]';
+  const at=shell.indexOf(mark);
+  if (at<0 || at!==shell.lastIndexOf(mark) || at>16384) return manifestDigest(manifest);
+  const header=shell.slice(0,at+mark.length-1);
+  const tail=shell.slice(at+mark.length-1);
+  const prior=eventPrefixes.get(previous.events);
+  const extendsPrefix=prior?.header===header && events.length===previous.events.length+1
+    && previous.events.every((event,i)=>events[i]===event);
+  let prefix=extendsPrefix ? prior.prefix : portableShaPrefix(header);
+  // Bound temporary encoding even for the first append after a long absence.
+  for(let i=extendsPrefix ? previous.events.length : 0;i<events.length;i+=16) {
+    const body=canonicalPortableCardJson(events.slice(i,i+16)).slice(1,-1);
+    prefix=prefix.append((i ? "," : "")+body);
+  }
+  eventPrefixes.set(events,{header,prefix});
+  return prefix.finish(tail);
+}
+
 export function appendLivingCardHistory(input: { asset: LivingCardAsset; event: CreatureHistoryEventDraft }): LivingCardAsset {
   const checked = verifyLivingCard(input.asset);
   if (!checked.ok) throw new Error("wilds_living_previous_invalid");
@@ -286,7 +315,7 @@ export function appendLivingCardHistory(input: { asset: LivingCardAsset; event: 
   const successor: LivingCardAsset = {
     ...input.asset,
     manifest,
-    proof: { ...input.asset.proof, digest: manifestDigest(manifest), sealedAt: input.event.occurredAt }
+    proof: { ...input.asset.proof, digest: appendedManifestDigest(manifest,history), sealedAt: input.event.occurredAt }
   };
   if (verifiedImmutableLivingCards.has(input.asset)) {
     // Only the history and its enclosing manifest digest changed. The history

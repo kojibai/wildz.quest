@@ -45,6 +45,7 @@ test("training writes level, XP, bond, and growth into only the exact selected c
   assert.ok(trained && untouched && isLivingCardAsset(trained) && isLivingCardAsset(untouched));
   const projection = currentCreatureHistoryProjection(trained);
   assert.equal(trained.manifest.history?.events.length, firstEvents + 1);
+  assert.equal(trained.manifest.history?.events.at(-1)?.effects[0]?.kind, "progress");
   assert.equal(untouched.manifest.history?.events.length, secondEvents);
   assert.equal(projection.level, 1);
   assert.equal(projection.xp, 40);
@@ -163,6 +164,13 @@ test("a full inline reference list still earns travel XP once and reopens with t
   assert.deepEqual(currentCreatureHistoryProjection(grown).growth.eventIds,eventIds);
   assert.equal(currentCreatureHistoryProjection(grown).xp,13);
   assert.equal(earnedGrowthIds(grown).length,513);
+  const last=grown.manifest.history!.events.at(-1)!;
+  assert.equal(last.effects[0]?.kind,"progress");
+  const {applyEffects}=await import("../src/features/play/creature-history");
+  const before=currentCreatureHistoryProjection(held);
+  assert.throws(()=>applyEffects(before,last.effects),/growth_invalid/);
+  assert.throws(()=>applyEffects(before,last.effects,{...last,evidence:{}}),/growth_invalid/);
+  assert.deepEqual(applyEffects(before,last.effects,last),currentCreatureHistoryProjection(grown));
   assert.equal(earnedGrowthIds(grown, currentCreatureHistoryProjection(held), held.manifest.history!.events.length).length,512);
   assert.equal(grown.manifest.history?.events.at(-1)?.parentDigest,held.manifest.history?.headDigest);
   const replay = applyWildsInput({...reopened,pendingTravelGrowthEvents:moved.pendingTravelGrowthEvents},{type:"settle-pending-travel-growth"});

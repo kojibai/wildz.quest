@@ -12,6 +12,7 @@ import { createWildsGrassGeometry } from "./wilds-botanical-geometry";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
 import { kaiCanopyDay, canopySeason } from "./wilds-kai-season";
 import { foliageWindForScene, useWildsFoliageBreeze, wildsFieldForScene } from "./use-wilds-foliage-breeze";
+import { createGroundWeather } from "./wilds-ground-weather";
 import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
 import { useWildsRockTexture } from "./wilds-rock-material";
 
@@ -483,6 +484,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     return next;
   }, [buildWildsTerrainPatchProjection, centerX, centerZ, qualityProfile.tier, terrainRadius, terrainPads]);
   const terrainMap = useWildsGroundTexture();
+  const groundWeather = useMemo(createGroundWeather, []);
   const loam = useRef<THREE.MeshStandardMaterial>(null);
   const terrainTint = useMemo(() => {
     const biome = new THREE.Color(color).convertLinearToSRGB();
@@ -494,7 +496,9 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
   useFrame(({ scene }) => {
     const material = loam.current;
     if (!material) return;
-    const wetness = wildsFieldForScene(scene)?.rain ?? 0;
+    const field = wildsFieldForScene(scene);
+    if (field) groundWeather.update(field.visualPulse, (centerX - terrainRadius) * WILDS_TILE_SIZE, (centerZ - terrainRadius) * WILDS_TILE_SIZE);
+    const wetness = field?.rain ?? 0;
     const roughness = .96 - .37 * wetness;
     if (material.roughness !== roughness) {
       material.roughness = roughness;
@@ -508,7 +512,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
       receiveShadow
       position={[(centerX - terrainRadius) * WILDS_TILE_SIZE - player.x, -terrainElevation - .04, (centerZ - terrainRadius) * WILDS_TILE_SIZE - player.z]}
     >
-      <meshStandardMaterial ref={loam} color={terrainTint} emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
+      <meshStandardMaterial ref={loam} onBeforeCompile={groundWeather.compile} color={terrainTint} emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
     </mesh>
   );
 }

@@ -7,6 +7,11 @@ export function showAmbientMotes(weather?:WildsKaiWeatherSample) {
   return !!weather && !weather.snow && weather.temperature>=.3 && weather.precipitation<.22;
 }
 
+export function stormStrength(weather?: WildsKaiWeatherSample) {
+  return weather?.storm ? THREE.MathUtils.smoothstep(weather.precipitation, .55, 1)
+    * THREE.MathUtils.smoothstep(weather.windSpeed, 2.5, 5) : 0;
+}
+
 // A single camera-facing batch for drifting motes and falling ice. Fold the
 // crystal into one 60° sector. Subpixel branches fade to a soft point.
 export const driftVertex = /* glsl */ `
@@ -14,6 +19,7 @@ uniform vec3 air;
 uniform float snowfall;
 uniform float rainfall;
 uniform float seconds;
+uniform float squall;
 varying vec2 local;
 varying float variant;
 varying float fade;
@@ -32,6 +38,7 @@ void main() {
     p.y = phase * 5.6 - .65;
     fade = smoothstep(0., .14, phase) * (1. - smoothstep(.86, 1., phase));
     p.xz += vec2(sin(seed + seconds * .83), cos(seed * 2. + seconds * .61)) * .32;
+    p.xz += air.xy * (1. - phase * 2.) * (1.2 + 3. * squall);
     angle = seed + seconds * (variant - .5) * 1.7;
     radius *= 1.48;
   } else if (rainfall > 0.) {
@@ -39,7 +46,8 @@ void main() {
     p.y = phase * 5.6 - .65;
     fade = smoothstep(0., .12, phase) * (1. - smoothstep(.88, 1., phase));
     // Project the wind into the camera plane to slant the drops.
-    angle = dot(vec3(air.x,0.,air.y),vec3(viewMatrix[0].x,viewMatrix[1].x,viewMatrix[2].x)) * .55;
+    angle = dot(vec3(air.x,0.,air.y),vec3(viewMatrix[0].x,viewMatrix[1].x,viewMatrix[2].x)) * (.55 + .45 * squall);
+    p.xz += air.xy * (1. - phase * 2.) * squall;
   }
   vec4 view = modelViewMatrix * vec4(p, 1.);
   fade *= smoothstep(.38, 1.1, -view.z);
@@ -88,5 +96,5 @@ void main() {
 
 export function createDriftUniforms(tint: string) {
   return { air: {value:new THREE.Vector3()}, tint:{value:new THREE.Color(tint)},
-    rainfall:{value:0}, snowfall:{value:0}, opacity:{value:.72}, seconds:{value:0} };
+    rainfall:{value:0}, snowfall:{value:0}, squall:{value:0}, opacity:{value:.72}, seconds:{value:0} };
 }

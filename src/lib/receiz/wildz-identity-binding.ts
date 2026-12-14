@@ -9,7 +9,6 @@ import {
   type ReceizKeyFile
 } from "@receiz/sdk";
 import {
-  readPortableVaultFromPng,
   readWildzPlayerVaultAppendFromPng,
   verifyPortableVaultPng
 } from "../../features/play/card-export";
@@ -194,15 +193,14 @@ export function readWildzIdentityBindingFromEnvelope(bytes: Uint8Array) {
 export async function requireWildzIdentityBindingFromEnvelope(bytes: Uint8Array) {
   const { pngBasis } = splitWildzPngEnvelope(bytes);
   const verifiedVault = verifyPortableVaultPng(pngBasis);
-  if (!verifiedVault.ok) throw new Error("wildz_restore_binding_invalid");
-  const proof = readPortableVaultFromPng(pngBasis);
+  if (!verifiedVault.ok || !verifiedVault.vaultDigest) throw new Error("wildz_restore_binding_invalid");
   let playerAppend: ReturnType<typeof readWildzPlayerVaultAppendFromPng>;
   try {
     playerAppend = readWildzPlayerVaultAppendFromPng(pngBasis);
   } catch {
     throw new Error("wildz_restore_binding_invalid");
   }
-  if (playerAppend.base.vaultDigest !== proof.vaultDigest) throw new Error("wildz_restore_binding_invalid");
+  if (playerAppend.base.vaultDigest !== verifiedVault.vaultDigest) throw new Error("wildz_restore_binding_invalid");
   const binding = readWildzIdentityBindingFromEnvelope(bytes);
   const keyFile = await readReceizIdentityArtifact(bytes);
   const projection = await projectReceizIdentityAccount(keyFile);
@@ -214,7 +212,7 @@ export async function requireWildzIdentityBindingFromEnvelope(bytes: Uint8Array)
     || !sameWildzPlayerCoordinate(binding.playerId, playerAppend.player.playerId)) {
     throw new Error("wildz_restore_owner_mismatch");
   }
-  if (binding.vaultDigest !== proof.vaultDigest
+  if (binding.vaultDigest !== verifiedVault.vaultDigest
     || binding.playerPayloadDigest !== playerAppend.player.payloadDigest) {
     throw new Error("wildz_restore_binding_invalid");
   }

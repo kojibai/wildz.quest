@@ -35,7 +35,7 @@ export function WildsCompanionCommand({
   activeEntry: VaultCompanionRosterEntry | null;
   onSelectCard: (assetId: string) => void;
   onRequestDrawer: (snap: "preview" | "expanded") => void;
-  onTrainCharacter: (familyId: string) => void;
+  onTrainCharacter: (familyId: string, assetId: string) => void;
   onRecoverCharacter: () => void;
   onViewInVault: () => void;
   onCommandButtonReady?: (button: HTMLButtonElement | null) => void;
@@ -217,7 +217,7 @@ export function WildsCompanionCommand({
         <span><strong>{activeEntry.name}</strong><small>Lv. {activeEntry.level} · {activeEntry.xp} XP · Bond {activeEntry.bond}</small><b>{activeEntry.element} · {activeEntry.conditionLabel}</b></span>
       </header>
       <div>
-        <button onClick={() => runQuickAction(() => onTrainCharacter(activeEntry.asset.manifest.familyId))} type="button">Bond</button>
+        <button onClick={() => runQuickAction(() => onTrainCharacter(activeEntry.asset.manifest.familyId, activeEntry.asset.id))} type="button">Bond</button>
         <button onClick={() => runQuickAction(onRecoverCharacter)} type="button">Recover</button>
         <button onClick={() => runQuickAction(onViewInVault)} type="button">View in Vault</button>
       </div>

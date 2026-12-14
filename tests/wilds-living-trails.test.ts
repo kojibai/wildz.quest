@@ -145,7 +145,7 @@ test("mounted precipitation changes the live shader after Fiber copies scalar un
   const uniforms=Object.fromEntries(Object.entries(props.uniforms as Record<string,THREE.IUniform>)
     .map(([key,wrapper])=>[key,{...wrapper}]));
   const material=new THREE.ShaderMaterial({uniforms});
-  const mesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2),material,12);
+  const mesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2),material,36);
   props.ref.current=material;
   batch.props.ref.current=mesh;
   mounted.flushEffects();
@@ -156,8 +156,16 @@ test("mounted precipitation changes the live shader after Fiber copies scalar un
     assert.equal(material.uniforms.snowfall!.value,.68);
     assert.equal(material.uniforms.rainfall!.value,0);
     assert.ok(material.uniforms.seconds!.value>0);
+    assert.ok(mesh.count>12 && mesh.count<36);
+    field.weather.storm=true;
+    field.weather.precipitation=1;
+    field.weather.windSpeed=6;
+    mounted.frame();
+    assert.equal(mesh.count,36);
+    assert.equal(material.uniforms.squall!.value,1);
     const elapsed=material.uniforms.seconds!.value;
     field.weather.snow=false;
+    field.weather.precipitation=.68;
     readability.motionScale=0;
     mounted.frame();
     assert.equal(material.uniforms.snowfall!.value,0);

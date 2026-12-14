@@ -161,7 +161,7 @@ export function sha256PortableBasis(input: string) {
   return sha256PortableBytes(new TextEncoder().encode(input));
 }
 
-export function sha256PortableBytes(bytes: Uint8Array) {
+function sha256Blocks(bytes: Uint8Array, hash: number[], previousBytes: number, final: boolean) {
   const constants = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -172,19 +172,20 @@ export function sha256PortableBytes(bytes: Uint8Array) {
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
   ];
-  const bitLength = bytes.length * 8;
+  const bitLength = (previousBytes + bytes.length) * 8;
   const remainder = bytes.length % 64;
   const completeLength = bytes.length - remainder;
-  const tail = new Uint8Array(remainder < 56 ? 64 : 128);
-  tail.set(bytes.subarray(completeLength));
-  tail[remainder] = 0x80;
+  const tail = new Uint8Array(final ? (remainder < 56 ? 64 : 128) : 0);
   const padding = new DataView(tail.buffer);
-  padding.setUint32(tail.length - 8, Math.floor(bitLength / 0x1_0000_0000));
-  padding.setUint32(tail.length - 4, bitLength >>> 0);
+  if (final) {
+    tail.set(bytes.subarray(completeLength));
+    tail[remainder] = 0x80;
+    padding.setUint32(tail.length - 8, Math.floor(bitLength / 0x1_0000_0000));
+    padding.setUint32(tail.length - 4, bitLength >>> 0);
+  }
   const source = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-  const hash = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-  const words = new Array<number>(64);
+  const words = new Uint32Array(64);
   for (let offset = 0; offset < completeLength + tail.length; offset += 64) {
     const block = offset < completeLength ? source : padding;
     const start = offset < completeLength ? offset : offset - completeLength;
@@ -216,6 +217,45 @@ export function sha256PortableBytes(bytes: Uint8Array) {
     hash[6] = (hash[6]! + g!) >>> 0;
     hash[7] = (hash[7]! + h!) >>> 0;
   }
+}
+
+const initialSha = () => [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+export function sha256PortableBytes(bytes: Uint8Array) {
+  const hash = initialSha();
+  sha256Blocks(bytes, hash, 0, true);
+  return hexSha(hash);
+}
+
+// Carry only complete SHA-256 blocks and at most 63 unpadded bytes. Callers
+// can branch an immutable prefix. No digest or verification result is reused.
+type PortableShaPrefix = { append(next:string):PortableShaPrefix; finish(next:string):string };
+export function portableShaPrefix(text: string): PortableShaPrefix {
+  return prefix(initialSha(), 0, new TextEncoder().encode(text));
+}
+function prefix(hash:number[], previousBytes:number, bytes:Uint8Array) {
+  sha256Blocks(bytes, hash, previousBytes, false);
+  const complete=bytes.length-bytes.length%64;
+  const remainder=bytes.slice(complete);
+  const length=previousBytes+complete;
+  function join(next:string) {
+    const chunk=new TextEncoder().encode(next);
+    if (!remainder.length) return chunk;
+    const combined=new Uint8Array(remainder.length+chunk.length);
+    combined.set(remainder);
+    combined.set(chunk,remainder.length);
+    return combined;
+  }
+  return {
+    append(next:string): PortableShaPrefix { return prefix(hash.slice(),length,join(next)); },
+    finish(next:string) {
+      const out=hash.slice();
+      sha256Blocks(join(next),out,length,true);
+      return hexSha(out);
+    }
+  };
+}
+
+function hexSha(hash:number[]) {
   return `sha256:${hash.map((value) => value.toString(16).padStart(8, "0")).join("")}`;
 }
 

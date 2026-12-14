@@ -47,7 +47,7 @@
  border:1px solid var(--market-line); border-radius:14px;
  padding:60px 7px 145px; background:#0d1913;
 }
-.gallerySkeleton>span::before {
+.gallerySkeleton>span::before,.preparingCard>span::before {
  content:""; aspect-ratio:5/7; border-radius:10px;
  border:1px solid #64795180; outline:1px solid #a4ae6842; outline-offset:-6px;
  background:radial-gradient(ellipse,#27513c 0%,transparent 65%),
@@ -55,10 +55,13 @@
    repeating-linear-gradient(-45deg,transparent 0 13px,#88e8a00a 13px 14px),#10251d;
  grid-area:1/1;
 }
-.gallerySkeleton>span::after {
+.gallerySkeleton>span::after,.preparingCard>span::after {
  content:""; grid-area:1/1; place-self:center; width:30%; aspect-ratio:1;
  background:center/contain no-repeat url("/brand/wildz-mark.svg"); opacity:.52;
 }
+.preparingCard {display:grid;align-content:start;min-width:0;height:100%;border:1px solid var(--market-line);border-radius:14px;padding:60px 7px 0;background:#0d1913;}
+.preparingCard>span {display:grid;}
+.preparingCard>strong {font-size:15px;margin:9px 3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 /* Reserve the row without animating or reflowing the controls above it. */
 .galleryPage[aria-hidden="true"] {border-radius:14px;background:linear-gradient(155deg,#112219,#0c1812);}
 .loadSentinel {height:1px;}

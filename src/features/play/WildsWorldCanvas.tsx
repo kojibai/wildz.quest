@@ -1677,8 +1677,11 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
           <torusGeometry args={[.58, .025, 8, 40]} />
           <meshStandardMaterial color={capabilityPresentation.color} emissive={capabilityPresentation.color} emissiveIntensity={.72} transparent opacity={.76} />
         </mesh>
-        {activeCapabilityFamily === "light" && asset && fighterAsset === asset ? <pointLight castShadow={false} color={fighterAppearance?.palette.glow ?? capabilityPresentation.color} decay={1.8} distance={6} intensity={1.35 + 4.2 * readability.darkness} position={[0, .75, 0]} /> : null}
       </> : null}
+      {/* Changing light count would relink every lit world shader on a tap. */}
+      <pointLight castShadow={false} color={fighterAppearance?.palette.glow ?? capabilityPresentation?.color ?? "#ffffff"}
+        decay={1.8} distance={6} position={[0, .75, 0]}
+        intensity={activeCapabilityFamily === "light" && asset && fighterAsset === asset ? 1.35 + 4.2 * readability.darkness : 0} />
       <mesh position={[0, .025, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={locomotion !== "swim"}>
         <torusGeometry args={[0.46, 0.035, 8, 36]} />
         <meshStandardMaterial color="#f4fff6" emissive="#7cdea5" emissiveIntensity={0.55} transparent opacity={0.92} />
@@ -2092,7 +2095,7 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
         firstPersonActive.current ? surfaceTargetY : clearance);
       const swim = swimCamera.current;
       const swimView = traversal.layer === 'water' && activeAquatic.cameraSubmersionAllowed && !firstPersonActive.current;
-      swim.mix = THREE.MathUtils.damp(swim.mix, Number(swimView), swimView ? 10 : 15, Math.min(delta, .08));
+      swim.mix = THREE.MathUtils.damp(swim.mix, Number(swimView), 30, Math.min(delta, .08));
       if (swimView) {
         swim.waterline = projection.localWaterSurfaceY;
         swim.clearance = clearance;

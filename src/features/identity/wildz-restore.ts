@@ -10,9 +10,7 @@ import {
   applyWildsInput,
   createOwnerBoundInitialPlayState,
   initialPlayState,
-  restorePlayState,
   normalizeWildsRuntimePlayState,
-  serializePlayState,
   type PlayState
 } from "../play/game-state";
 import { parseWildzCharacter, type WildzCharacterGenesis } from "./wildz-genesis";
@@ -231,25 +229,23 @@ function importAssets(base: PlayState, assets: readonly PortableCardAsset[]) {
 }
 
 export function prepareWildzPlayerPlayState(player: WildsPlayerVaultPayload, assets: readonly PortableCardAsset[]) {
-  const normalizedExpected = restorePlayState(serializePlayState({
+  // A fresh array keeps migration and causal merge enabled. Only exact
+  // admitted objects can skip the raw upload verifier inside normalization.
+  const normalizedExpected = normalizeWildsRuntimePlayState({
     ...emptyVaultPlayState(),
     inventory: [...assets]
-  }), player.playerId).inventory;
-  const expected = new Map(normalizedExpected.map((asset) => [asset.id, canonicalPortableCardJson(asset)]));
+  }, player.playerId).inventory;
+  const expected = new Map(normalizedExpected.map(asset => [asset.id, asset]));
   const restored = normalizeWildsRuntimePlayState(player.playState, player.playerId);
   if (restored.inventory.length !== expected.size) throw new Error("wildz_restore_binding_invalid");
-  const playerIds = new Set<string>();
   for (const asset of restored.inventory) {
-    if (!verifyAnyWildsCard(asset).ok
-      || expected.get(asset.id) !== canonicalPortableCardJson(asset)
-      || playerIds.has(asset.id)) {
+    const source = expected.get(asset.id);
+    if (!source || !verifyAnyWildsCard(asset).ok
+      || (source !== asset && canonicalPortableCardJson(source) !== canonicalPortableCardJson(asset))) {
       throw new Error("wildz_restore_binding_invalid");
     }
-    playerIds.add(asset.id);
-  }
-  const restoredIds = [...new Set(restored.inventory.map((asset) => asset.id))].sort();
-  if (restoredIds.length !== expected.size || restoredIds.some((id) => !expected.has(id))) {
-    throw new Error("wildz_restore_binding_invalid");
+    // Consuming the entry rejects both duplicate and missing identities.
+    expected.delete(asset.id);
   }
   return restored;
 }

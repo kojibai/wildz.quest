@@ -7,6 +7,7 @@ import {
   restorePlayState,
   serializePlayState
 } from "../src/features/play/game-state";
+import { admittedInventoryDiagnostics } from "../src/features/play/admitted-inventory";
 import { sealCollectedCard } from "../src/features/play/portable-card";
 import { generateWildzCharacter } from "../src/features/identity/wildz-genesis";
 import { createWildsPlayerVault, reconcileWildsPlayerVault, verifyWildsPlayerVault } from "../src/features/play/wilds-player-vault";
@@ -150,7 +151,14 @@ test("the default identity starter survives player Vault export and reimport und
   });
   assert.equal(verifyWildsPlayerVault(player).ok, true);
 
+  const calls = admittedInventoryDiagnostics().verifierCalls;
   const restored = prepareWildzPlayerPlayState(player, player.playState.inventory);
+  assert.equal(admittedInventoryDiagnostics().verifierCalls, calls);
+  const other = createOwnerBoundInitialPlayState(OTHER_SESSION.actorId);
+  assert.throws(() => prepareWildzPlayerPlayState(player, other.inventory), /wildz_restore_binding_invalid/);
+  const foreign = structuredClone(player.playState.inventory);
+  foreign[0]!.manifest.name += " altered";
+  assert.throws(() => prepareWildzPlayerPlayState(player, foreign), /wildz_restore_binding_invalid/);
   assert.deepEqual(restored.inventory.map((asset) => asset.id), player.playState.inventory.map((asset) => asset.id));
   assert.equal(restored.inventory.every((asset) => asset.manifest.ownerReceizId === SESSION.actorId), true);
   assert.deepEqual(restorePlayState(serializePlayState(restored), SESSION.actorId).supportAssetIds, [null, null]);

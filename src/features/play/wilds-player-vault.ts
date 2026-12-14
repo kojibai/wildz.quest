@@ -1,3 +1,4 @@
+import { verifyAndAdmitWildsCard } from "./admitted-inventory";
 import { mergeWildsJourneyJournal, sanitizeWildsJourneyJournal } from "./wilds-journey";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 import { normalizeWildsRuntimePlayState, type PlayState } from "./game-state";
@@ -139,7 +140,7 @@ export function createWildsPlayerVault(input: PlayerVaultInput): WildsPlayerVaul
   return { ...basis(normalized), payloadDigest: sha256PortableBasis(canonicalPortableCardJson(basis(normalized))) };
 }
 
-export function verifyWildsPlayerVault(value: WildsPlayerVaultPayload) {
+export function verifyWildsPlayerVault(value: WildsPlayerVaultPayload, options?: { admitImportedCards: true }) {
   const errors: string[] = [];
   try {
     // Verify the exact sealed payload before normalization. A later save parser
@@ -148,6 +149,14 @@ export function verifyWildsPlayerVault(value: WildsPlayerVaultPayload) {
     const expectedDigest = sha256PortableBasis(canonicalPortableCardJson({ schema, ...payload }));
     if (schema !== "receiz.wilds_player_vault.v3" || payloadDigest !== expectedDigest) {
       errors.push("wilds_player_vault_digest_invalid");
+    } else if (options?.admitImportedCards) {
+      // Only the importer owns these decoded objects. Pin and verify each
+      // exact card after checking the enclosing payload. Do not admit the
+      // array as a runtime checkpoint. It still needs owner migration and
+      // causal merging, which can now reuse the same verified objects.
+      for (const card of value.playState.inventory) {
+        if (!verifyAndAdmitWildsCard(card)) throw new Error("wilds_vault_cards_invalid");
+      }
     }
     normalizeWildsPlayerVaultInput({
       playerId: value.playerId,

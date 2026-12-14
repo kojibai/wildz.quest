@@ -8,7 +8,8 @@ import { callVoiceLines } from "../src/features/play/call-voice-lines";
 import moments from "../src/features/play/field-moment-packs.json" with { type: "json" };
 import { fieldMomentLines } from "../src/features/play/field-voice-lines";
 import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
-import { packedCallEnd, fitFieldTempo, packedFieldAudio } from "../src/features/play/field-voice-pack";
+import { packedCallAudio, packedCallEnd, fitFieldTempo, packedFieldAudio, primeCallPack } from "../src/features/play/field-voice-pack";
+import { listeningLine } from "../src/features/play/creature-conversation";
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 import { createWorkerHarness } from "./support/pwa-worker-harness";
 
@@ -155,6 +156,25 @@ test("exact phrases select the proof family, rejecting corruption, altered words
   Object.assign(fake,{navigator:{serviceWorker:{controller:{}}}});
   assert.ok((await lookup.take("id",b,"gentle",win))?.cached?.samples.length);
   assert.equal(saved.size,1,"controlled requests leave persistence to the worker");
+
+  const start = paths.length, beforeDecode = decoded;
+  const line = listeningLine("snowstorm");
+  primeCallPack(a,"gentle","private words");
+  Object.assign(window.navigator,{connection:{saveData:true}});
+  primeCallPack(a,"gentle",line);
+  await Promise.resolve();
+  assert.equal(paths.length,start);
+  Object.assign(window.navigator,{connection:{saveData:false}});
+  primeCallPack(a,"gentle",line);
+  primeCallPack(a,"gentle",line);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(paths.length,start+1);
+  assert.equal(decoded,beforeDecode);
+  assert.equal(packedCallAudio(a,"gentle",line+" Again."),undefined);
+  assert.ok((await packedCallAudio(a,"gentle",line))?.samples.length);
+  assert.equal(paths.length,start+1);
+  assert.equal(decoded,beforeDecode+1);
+  assert.ok(calls.packs.some(pack=>pack.url===paths.at(-1) && pack.group===calls.lines.indexOf(line)%calls.groups));
 });
 
 test("temperament changes duration without shifting the voice fundamental",()=>{

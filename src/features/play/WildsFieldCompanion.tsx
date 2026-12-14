@@ -23,6 +23,8 @@ import type { PortableCardAsset } from "./portable-card";
 import type { AdventureCardCondition } from "./adventure/card-condition";
 import type { WildsWorldProjection } from "./wilds-world-state";
 import type { WildsPresenceMotion } from "./wilds-presence-motion";
+import { recentTrailContact, waterBesideContact } from "./wilds-trail-guidance";
+import { projectWildsTraversalCapabilities } from "./wilds-traversal-capabilities";
 import type { DiveSample } from "./wilds-dive";
 import { createSummitVisit, type WildsJourneyInput } from "./wilds-journey";
 import type { WildsVerticalTraversalState } from "./wilds-vertical-traversal";
@@ -203,6 +205,9 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     if (!active || !field || !asset || !condition || !speaker || document.hidden) return;
     const now = performance.now();
     const sleeping = state.playerBreaths?.mode === "sleep";
+    const contact=travel!=="air" && recentTrailContact(state.player,asset.id,uPulse);
+    const lesson=contact && ("guide:"+(travel==="swim"?"wall":contact.kind));
+    const needsHelp=lesson && now-(memory.spoken.get(lesson) ?? -Infinity)>=240000;
     if (field.feet && field.remember && now >= visit.next) {
       visit.next = now + 300;
       const follower = actor.current;
@@ -216,7 +221,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     if (sleeping && !line) { thought.clear(); return; }
     // A tap can unlock audio between observations. Start the visible line
     // on that frame without increasing the frequency of scene decisions.
-    if (now < next.current && (!line || (lineTravel.current === travel && now < motion.end))) {
+    if (now < next.current && !(needsHelp && next.current-now>300) && (!line || (lineTravel.current === travel && now < motion.end))) {
       if (!line || voice.current || volume <= 0 || !field.voiceContext()) return;
     }
     next.current = now + 300;
@@ -245,12 +250,18 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       return;
     }
     if (!close || creatureVoiceBusy()) { thought.clear(); opening.clear(); return; }
-    if (now < memory.next - 15000) {
+    if (!needsHelp && now < memory.next - 15000) {
       next.current = memory.next - 15000;
       return;
     }
     const player = state.player;
     const {x,z} = player;
+    const source=needsHelp && projectWildsTraversalCapabilities(asset,condition).source;
+    const barrier=contact && source ? {
+      kind:contact.kind, potential:contact.kind==="swim"?source.aquatic:source.climbing,
+      water:travel==="swim"
+        ? waterBesideContact(player,contact,runtime,state.siteSpace.spaceId,state.siteSpace.position.y) : undefined
+    } : undefined;
     const hint = projectWildsDiscoveryHint(state.encounter);
     const attention = presence?.attention;
     const animal = travel === "ground" && attention?.animalId && attention.spaceId === state.siteSpace.spaceId
@@ -266,7 +277,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       signal:hint ? {key:hint.medium,medium:hint.medium,point:hint.point} : undefined,
       fire:closeFire,torch:field.hand==="torch",canIlluminate:!!offerLight,
       packFriend:field.packFriend,meetDistance:field.meetDistance,element:creatureForm(asset.manifest.formId)?.element,
-      travel, summit:visit.current, dive: travel === "swim" ? field.dive : undefined, animal, home:field.home, shared, returning:shared.length>0,
+      travel, barrier, summit:visit.current, dive: travel === "swim" ? field.dive : undefined, animal, home:field.home, shared, returning:shared.length>0,
       nearby:travel === "swim" ? [] : nearbyWildsEcologySites(world?.ecologySites,player).map(item=>item.site),
       story, trails, visited:known, capabilities:field.capabilities
     };

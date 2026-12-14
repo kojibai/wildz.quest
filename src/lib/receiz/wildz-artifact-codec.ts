@@ -278,8 +278,11 @@ export async function retainWildzCrewCustodyMemory(database: WildzContinuityData
   owner: { keyId: string; actorId: string }, token: WildzCrewCustody | null | undefined, inventory: readonly PortableCardAsset[]) {
   const source = token && sameWildzPlayerCoordinate(token.owner, owner.actorId) ? crewAdmissions.get(token) : null;
   if (!source) return;
+  // Preserve first-match semantics without scanning the crew per witness.
+  const byId = new Map<string, PortableCardAsset>();
+  for (const card of inventory) if (!byId.has(card.id)) byId.set(card.id, card);
   const entries = source.flatMap(entry => {
-    const card = inventory.find(card => card.id === entry.card.id);
+    const card = byId.get(entry.card.id);
     return card && isAdmittedWildsCard(card) && crewEntryAdmitsCard(entry, card)
       ? [{ card, artifactSha256: entry.artifactSha256, nativeBearer: entry.nativeBearer, localUpload: entry.localUpload, ownershipWitness: entry.ownershipWitness }] : [];
   });

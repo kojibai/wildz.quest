@@ -4,7 +4,8 @@ import talkStyles from "./WildsTrailTalk.module.css";
 import { createThought, localMind, warmCompanionMind } from "./creature-mind-runtime";
 import { WildsTrailTalk } from "./WildsTrailTalk";
 import type { TrailSensor } from "./wilds-kai-wind";
-import { creatureListeningCue, type TrailConversation } from "./creature-conversation";
+import { creatureListeningCue, listeningLine, type TrailConversation } from "./creature-conversation";
+import { primeCallPack } from "./field-voice-pack";
 import { personalAddress } from "./wilds-field-reaction";
 
 import {companionTemperament} from "./companion-collection";
@@ -490,7 +491,12 @@ export function CreatureConsciousnessPanel({
       void submit();
       setAnswered(true);
     }} close={field.mini ? field.finishMini : field.close} busy={loading || disabled} error={error} journal={journalRecollection}
-      voice={voiceEnabled} interrupt={interrupt} prepare={prepareSpokenReply}
+      voice={voiceEnabled} interrupt={interrupt} prepare={calling=>{
+        prepareSpokenReply();
+        if (calling && field.volume > 0 && !disabled && !quickVoice) {
+          primeCallPack(brain.performance.neuralInterface, companionTemperament(asset), listeningLine(readScene().conditions));
+        }
+      }}
       toggleVoice={field.volume>0 ? ()=>{ if (voiceEnabled) interrupt(); setVoiceEnabled(!voiceOn); } : undefined}
       exchange={exchange} quote={answered ? undefined : field.quote}/>;
   }

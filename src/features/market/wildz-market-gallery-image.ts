@@ -1,6 +1,8 @@
 /** A small display derivative of the verified whole-card SVG. The proof and
  * full-resolution exporter remain untouched. No network or persistent store. */
-export async function createWildzMarketGalleryImage(source:string,signal?:AbortSignal):Promise<string>{
+export function createWildzMarketGalleryImage(source:string,signal?:AbortSignal):Promise<string>;
+export function createWildzMarketGalleryImage(source:string,signal:AbortSignal|undefined,asBlob:true):Promise<string|Blob>;
+export async function createWildzMarketGalleryImage(source:string,signal?:AbortSignal,asBlob=false):Promise<string|Blob>{
  if(typeof document==='undefined')return source;
  signal?.throwIfAborted();
  const image=new window.Image(),canvas=document.createElement('canvas');
@@ -24,6 +26,7 @@ export async function createWildzMarketGalleryImage(source:string,signal?:AbortS
   context.drawImage(image,0,0,384,538);
   const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('The card preview could not be rendered.')),'image/webp',.92));
   assertActive();
+  if(asBlob)return blob;
   const url=await new Promise<string>((resolve,reject)=>{const activeReader=new FileReader();reader=activeReader;activeReader.onload=()=>resolve(String(activeReader.result));activeReader.onerror=()=>reject(Error('The card preview could not be read.'));activeReader.readAsDataURL(blob);});
   assertActive();return url;
  };

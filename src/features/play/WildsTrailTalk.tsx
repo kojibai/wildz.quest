@@ -16,7 +16,7 @@ export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, d
   mini:boolean; resize:(mini:boolean)=>void; portrait:React.ReactNode;
   callTurn:(message:string)=>Promise<void>; callPreview:(words:string)=>void; hangUp:()=>void;
   asset:PortableCardAsset; draft:string; edit:(text:string)=>void; send:()=>void; close:()=>void;
-  voice:boolean; toggleVoice?:()=>void; interrupt:()=>void; prepare:()=>void;
+  voice:boolean; toggleVoice?:()=>void; interrupt:()=>void; prepare:(calling?:boolean)=>void;
   exchange?:{user:string;reply:string}; quote?:string; error:string; busy:boolean; journal:string|null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -124,7 +124,7 @@ export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, d
   function beginCall(){
     if (!recognize || busy || call.current) return;
     const speaking = currentCreatureSpeech(asset.id);
-    prepare();
+    prepare(true);
     if (!voice) toggleVoice?.();
     call.current=startTrailCall(recognize,navigator.language || "en-US",{
       speaking,
@@ -175,7 +175,7 @@ export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, d
         {listening?<Square size={15} fill="currentColor"/>:<Mic size={21}/>}</button>}
       <textarea ref={compose} aria-label={`Message to ${name}`} rows={draft.length + preview.length > 32 ? 2 : 1} maxLength={600} disabled={busy}
         readOnly={listening} value={listening ? [draft,preview].filter(Boolean).join(" ") : draft}
-        onChange={event=>{edit(event.target.value);setHint("");}} onFocus={prepare}
+        onChange={event=>{edit(event.target.value);setHint("");}} onFocus={()=>prepare()}
         placeholder={listening ? "Listening…" : "Say something…"} enterKeyHint="send"
         onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){
           event.preventDefault(); event.currentTarget.form?.requestSubmit();

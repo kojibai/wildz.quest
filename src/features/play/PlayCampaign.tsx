@@ -2065,10 +2065,18 @@ export function PlayCampaign({
   }, [continuitySchedule, settleLivingCreatures, ownerReceizId, crewCustody, crewExpeditions.activeTripRevision]);
   useEffect(() => {
     if (marketOnly) return;
-    if (shellOverlayOwner === "none" || !state.pendingTravelGrowthEvents.length) return;
+    if (!state.pendingTravelGrowthEvents.length) return;
+    // Long uninterrupted trips may never open a panel. Settle one earned
+    // observation after paint instead of building a backlog for app suspension.
     let cancelled = false;
     void wildzGameplayBackground.run(() => {
-      if (!cancelled) setState((current) => settleWildsCrewPendingGrowth(current, ownerReceizId, physicalCrewTrips.current, 1, crewCustody));
+      if (cancelled || document.hidden) return;
+      setState((current) => {
+        const next = settleWildsCrewPendingGrowth(current, ownerReceizId, physicalCrewTrips.current, 1, crewCustody);
+        // A quiet append must not replace the live field cue or an interaction.
+        return shellOverlayOwner === "none" && next.inventory !== current.inventory
+          ? { ...next, lastEvent: current.lastEvent } : next;
+      });
     });
     return () => { cancelled = true; };
   }, [marketOnly, shellOverlayOwner, state.pendingTravelGrowthEvents, ownerReceizId, crewCustody, crewExpeditions.activeTripRevision]);

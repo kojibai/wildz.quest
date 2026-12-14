@@ -5,7 +5,7 @@ import { foliageWindForScene, wildsFieldForScene } from './use-wilds-foliage-bre
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { canopySeason, kaiCanopyDay, seasonalPollination } from "./wilds-kai-season";
-import { showAmbientMotes, createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
+import { stormStrength, showAmbientMotes, createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
 import type { PlayState } from "@/features/play/game-state";
 import { projectWildsBiome } from "@/features/play/wilds-biome";
 import type { WildsQualityProfile } from "@/features/play/wilds-quality-profile";
@@ -171,10 +171,10 @@ function PollenDrift({ count, weather, speed, tint, submerged }: { submerged?: R
     uniforms.tint.value.set(weather === "sun-shower" ? "#d8fbff" : tint);
   }, [uniforms,tint,weather]);
   const mesh = useRef<THREE.InstancedMesh>(null);
-  const motes = useMemo(() => Array.from({ length: count }, (_, index) => ({
-    x: Math.sin(index * 91.7) * 5.6,
+  const motes = useMemo(() => Array.from({ length: count * 3 }, (_, index) => ({
+    x: Math.sin(index * 91.7) * (index < count ? 5.6 : 2.6 + (index % 11) * .43),
     y: 0.45 + ((index * 37) % 100) / 100 * 3.4,
-    z: Math.cos(index * 47.3) * 5.6,
+    z: Math.cos(index * 47.3) * (index < count ? 5.6 : 3.2 + (index % 7) * .64),
     scale: 0.018 + (index % 5) * 0.006
   })), [count]);
   useLayoutEffect(() => {
@@ -201,6 +201,11 @@ function PollenDrift({ count, weather, speed, tint, submerged }: { submerged?: R
       pollen.current.intensity = seasonalPollination[canopySeason(day).season];
     }
     const rain = !snow && field && field.weather.precipitation >= .22 ? field.weather.precipitation : 0;
+    const intensity = snow || rain;
+    const squall = stormStrength(field.weather);
+    if (mesh.current) mesh.current.count = Math.min(mesh.current.instanceMatrix.count,
+      Math.round(count * (1 + intensity * intensity + squall)));
+    drift.squall.value = readability.motionScale ? squall : 0;
     drift.snowfall.value = snow;
     drift.rainfall.value = rain;
     drift.opacity.value = snow ? .66 + .32 * snow : rain ? .36 + .45 * rain : .68 * pollen.current.intensity;

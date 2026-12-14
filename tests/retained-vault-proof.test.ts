@@ -89,3 +89,26 @@ test("complete player event and receipt histories survive export beyond 2048 ent
   assert.equal(restored.receipts.length, receipts.length);
   assert.deepEqual(new Set(restored.personalEvents.map(event => event.eventId)), new Set(events.map(event => event.eventId)));
 });
+
+test("a player import migrates each decoded legacy card once and never accepts an altered inner proof", async () => {
+  const {extractVerifiedWildzCards} = await import("../src/lib/receiz/wildz-cross-platform-cards");
+  const {prepareWildzPlayerPlayState} = await import("../src/features/identity/wildz-restore");
+  const {wildsInventoryConvergenceDiagnostics} = await import("../src/features/play/wilds-inventory-convergence");
+  const {sha256PortableBasis} = await import("../src/features/play/portable-card");
+  const {verifyWildsPlayerVault} = await import("../src/features/play/wilds-player-vault");
+  const inventory = [card("import-one"), card("import-two")];
+  const writer = createRetainedPortableVaultWriter();
+  const {prepared} = writer.prepare(png, inventory, inputFor(inventory));
+  const bytes = withPreparedPortableVaultPng(prepared, contents => contents.bytes);
+  const before = wildsInventoryConvergenceDiagnostics().legacyMigrations;
+  const {assets,player} = extractVerifiedWildzCards({pngBasis:bytes, verifiedPortableSnapshot:null, restoredVaultFiles:[]});
+  assert.ok(player);
+  const restored = prepareWildzPlayerPlayState(player,assets);
+  assert.deepEqual(restored.inventory.map(entry => entry.id),inventory.map(entry => entry.id));
+  assert.equal(wildsInventoryConvergenceDiagnostics().legacyMigrations - before,inventory.length);
+  const {payloadDigest,...tampered} = structuredClone(player);
+  tampered.playState.inventory[0]!.manifest.name += " altered";
+  const alteredDigest = sha256PortableBasis(canonicalPortableCardJson(tampered));
+  assert.notEqual(alteredDigest,payloadDigest);
+  assert.equal(verifyWildsPlayerVault({...tampered,payloadDigest:alteredDigest},{admitImportedCards:true}).ok,false);
+});

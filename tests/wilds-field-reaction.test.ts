@@ -1,3 +1,4 @@
+import {deriveKaiKlokMoment} from "../src/features/play/kai-klok-moment";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createFieldSession, createFieldAttention, createFieldTrails, explorerFirstName, noticeField, personalAddress, type FieldObservation } from "../src/features/play/wilds-field-reaction";
@@ -381,4 +382,35 @@ test("only water discoveries can become dive memories, with one local lookup per
   const back = {...scene,shared:[memory,found]};
   noticeField(reopened,back,0);
   assert.match(noticeField(reopened,back,2000)?.text ?? "",/remember this dive/);
+});
+
+test('a blocked step teaches only the current leader and never persists as a saved observation',async()=>{
+  const {recentTrailContact}=await import('../src/features/play/wilds-trail-guidance');
+  const base={...initialPlayState,player:{x:-94,z:-235.5}};
+  const pulse=deriveKaiKlokMoment({occurredAt:"2026-12-14T12:00:00.000Z",authority:"local"}).uPulse;
+  const state=applyWildsInput(base,{type:"move",direction:"north",kaiUPulse:pulse});
+  const leader=state.selectedAssetId!;
+  assert.deepEqual(state.player,base.player);
+  assert.equal(recentTrailContact(state.player,leader,pulse)?.kind,"swim");
+  assert.equal(recentTrailContact(state.player,"other",pulse),undefined);
+  assert.equal(recentTrailContact(state.player,leader,pulse+2_000_000),undefined);
+  assert.equal(recentTrailContact({...state.player},leader,pulse),undefined);
+  const memory=createFieldAttention();
+  const shore={...observation,barrier:{kind:"swim" as const,potential:false}};
+  assert.match(noticeField(memory,shore,0)!.text,/swimmer/);
+  assert.equal(noticeField(memory,shore,55000),null);
+  assert.notEqual(noticeField(createFieldAttention(),{...shore,capabilities:["swim"]},0)?.key,"guide:swim");
+  const mountain=noticeField(memory,{...shore,barrier:{kind:"climb",potential:true}},67000);
+  assert.match(mountain!.text,/right now.*climber/);
+});
+
+test('a submerged edge points at measured water and never invents an opening',()=>{
+  const view={...observation,travel:"swim" as const,barrier:{kind:"climb" as const,potential:false}};
+  const edge=noticeField(createFieldAttention(),view,0)!;
+  assert.equal(edge.key,"guide:wall");
+  assert.doesNotMatch(edge.text,/climber|north|south|east|west/);
+  const water={x:-1,z:0,direction:"west"};
+  const cue=noticeField(createFieldAttention(),{...view,barrier:{...view.barrier,water}},0)!;
+  assert.equal(cue.target,water);
+  assert.match(cue.text,/west/);
 });

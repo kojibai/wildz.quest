@@ -494,7 +494,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       shellFocusFrameRef.current = window.requestAnimationFrame(() => {
         shellFocusFrameRef.current = null;
         const origin = shellOverlayOriginRef.current;
-        if (canRestoreFocus(origin)) origin.focus();
+        if (canRestoreFocus(origin)) origin.focus({preventScroll:true});
       });
       return;
     }
@@ -502,7 +502,12 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     const focusable = () => Array.from(shellOverlayRef.current?.querySelectorAll<HTMLElement>(
       'button:not([disabled]), select:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
     ) ?? []).filter(canRestoreFocus);
-    const focusFirst = () => focusable()[0]?.focus();
+    const focusFirst = () => {
+      // Avoid forcing style and layout on every gallery control just to
+      // find the header. Full enumeration is only needed for Tab wrapping.
+      const first = shellOverlayRef.current?.querySelector<HTMLElement>('button:not([disabled]),[href],input:not([disabled]),select:not([disabled])');
+      (first && canRestoreFocus(first) ? first : focusable()[0])?.focus({preventScroll:true});
+    };
     if (shellFocusFrameRef.current !== null) window.cancelAnimationFrame(shellFocusFrameRef.current);
     shellFocusFrameRef.current = window.requestAnimationFrame(() => {
       shellFocusFrameRef.current = null;

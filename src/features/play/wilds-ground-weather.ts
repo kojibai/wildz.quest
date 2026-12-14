@@ -1,0 +1,77 @@
+import type * as THREE from "three";
+import { kaiAirTemperature, kaiPrecipitation } from "./wilds-kai-wind";
+import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from "./wilds-terrain-authority";
+
+// Integrate the same travelling front as the falling snow. Age weighting
+// makes old snowfall leave the window smoothly. No clock, save or tile log.
+const interval = 8, samples = 48;
+export function groundSnowAt(pulse: number, place: number, altitude: number) {
+  let depth = 0;
+  for (let i = samples - 1; i >= 0; --i) {
+    const past = pulse - (i + .5) * interval;
+    if (past < 0) continue;
+    const heat = kaiAirTemperature(past * 1_000_000, altitude);
+    const water = kaiPrecipitation(past, place, 0);
+    const falling = heat < .3 && water > .1;
+    const thaw = Math.min(1, Math.max(0, (heat - .26) * 6));
+    const melt = thaw * (.035 + (falling ? 0 : water * .16));
+    const deposit = falling ? water * Math.min(1, (.3 - heat) * 22) * (1 - i / samples) * .135 : 0;
+    depth = Math.min(1, Math.max(0, depth * .975 + deposit - melt));
+  }
+  return depth;
+}
+
+// A 9 x 4 strip covers even the widest streamed patch (108 m * .008).
+// Samples snap to the weather field, never to the camera. Both axes
+// interpolate in the existing terrain vertex pass, including patch seams.
+export function createGroundWeather() {
+  const snow = { value: new Float32Array(9 * 4) };
+  const offset = { value: 0 }, heat = { value: .5 };
+  let lastPulse = -1, lastBase = NaN;
+  function update(uPulse: number, x: number, z: number) {
+    const pulse = Math.floor(uPulse / 1_000_000);
+    const start = (x * .003 + z * .005) * 8;
+    const base = Math.floor(start);
+    offset.value = start - base;
+    if (lastPulse === pulse && lastBase === base) return;
+    lastPulse = pulse;
+    lastBase = base;
+    heat.value = kaiAirTemperature(pulse * 1_000_000, 0);
+    for (let i = 0; i <= 8; ++i) {
+      for (let band = 0; band < 4; ++band) {
+        snow.value[i * 4 + band] = groundSnowAt(pulse, (base + i) / 8, band * 16);
+      }
+    }
+  }
+  function compile(shader: Parameters<THREE.MeshStandardMaterial["onBeforeCompile"]>[0]) {
+    Object.assign(shader.uniforms, { groundSnow: snow, snowOffset: offset, seaHeat: heat });
+    shader.vertexShader = `
+      uniform vec4 groundSnow[9];
+      uniform float snowOffset, seaHeat;
+      varying vec3 groundClimate;
+    ` + shader.vertexShader.replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      float place = clamp(snowOffset + dot(position.xz, vec2(.024, .040)), 0., 7.999);
+      int station = int(place);
+      vec4 column = mix(groundSnow[station], groundSnow[station+1], fract(place));
+      float heightBand = clamp(position.y / 16., 0., 2.999);
+      int shelf = int(heightBand);
+      float powder = mix(column[shelf], column[shelf+1], fract(heightBand));
+      float exposed = smoothstep(${WILDS_TERRAIN_WATER_SURFACE_ELEVATION}, -.72, position.y);
+      float hold = smoothstep(.36, .94, normal.y) * exposed;
+      float temp = seaHeat - .14 * heightBand;
+      groundClimate = vec3(powder * hold, (1. - smoothstep(.13,.31,temp)) * hold, smoothstep(.71,.94,temp) * exposed);
+    `);
+    shader.fragmentShader = "varying vec3 groundClimate;\n" + shader.fragmentShader.replace("#include <color_fragment>", `
+      #include <color_fragment>
+      // Retain the existing loam's world-anchored grain under frost and powder.
+      float grain = clamp(dot(diffuseColor.rgb, vec3(.52,1.15,.33)),0.,1.);
+      float cover = smoothstep(.025, .49, groundClimate.x * (.74 + .8 * grain));
+      vec3 ice = vec3(.65,.81,.97) * (.84 + .29 * grain);
+      diffuseColor.rgb *= mix(vec3(1.),vec3(1.19,.99,.79),groundClimate.z);
+      diffuseColor.rgb = mix(diffuseColor.rgb,ice,groundClimate.y * (.06 + .14 * grain));
+      diffuseColor.rgb = mix(diffuseColor.rgb,ice,.94 * cover);
+    `);
+  }
+  return { update, compile };
+}

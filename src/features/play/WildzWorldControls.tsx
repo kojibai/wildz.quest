@@ -227,8 +227,8 @@ export function WildzWorldControls({
   const handleRest = useCallback(() => {
     if (worldHomesEnabled) rest();
   }, [rest, worldHomesEnabled]);
-  const handleTrainCharacter = useCallback((familyId: string) => {
-    if (worldHomesEnabled) forwardInput({ type: "train", cardId: familyId, at: new Date().toISOString() });
+  const handleTrainCharacter = useCallback((familyId: string, assetId: string) => {
+    if (worldHomesEnabled) forwardInput({ type: "train", cardId: familyId, assetId, at: new Date().toISOString() });
   }, [forwardInput, worldHomesEnabled]);
   const handleOpenActiveCardInVault = useCallback(() => {
     if (!worldHomesEnabled) return;

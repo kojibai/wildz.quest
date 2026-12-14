@@ -159,6 +159,17 @@ export async function packedFieldAudio(profile:Profile, temperament:string|undef
 // Match only whole, already chosen sentences. Never substitute a similar
 // line, or join a pre-recorded prefix to a different word or name.
 const callSlots = new Map(calls.lines.map((line,index)=>[line,index]));
+// Only on an explicit call. Share the existing single compressed pack and
+// its integrity check with playback. No decoding until the exact words win.
+export function primeCallPack(profile: Profile, temperament: string | undefined, phrase: string) {
+  const slot = callSlots.get(phrase);
+  if (slot === undefined || calls.payload !== core.payload || typeof window === "undefined"
+    || !window.OfflineAudioContext || !globalThis.crypto?.subtle || window.document?.hidden
+    || (window.navigator as (Navigator & {connection?: {saveData?: boolean}}) | undefined)?.connection?.saveData) return;
+  const selected = selectPack(calls, slot, profile, temperament);
+  if (selected) void load(selected.pack);
+}
+
 export function packedCallEnd(text:string,cursor:number) {
   if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
   // A mixed recorded/live sentence pair is better rendered together:

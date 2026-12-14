@@ -6,6 +6,12 @@ import type { CreatureBrainProjection } from "./creature-consciousness";
 // imagined scene here is an event, an award, or an instruction to the world.
 export type TrailConversation = { fieldLine?: string; conditions?: TrailConditions };
 
+export function listeningLine(conditions?: TrailConditions) {
+  if (conditions === "underwater") return "Even through the water, I can hear you.";
+  return conditions === "storm" || conditions === "snowstorm"
+    ? "Your voice comes through the storm." : "I can hear you just fine.";
+}
+
 export function creatureConversationChoices(brain: CreatureBrainProjection, message: string, pulse = 0, scene?: TrailConversation): readonly string[] {
   const { expression, neuralInterface } = brain.performance;
   const { condition, stats } = brain.embodiment;
@@ -64,8 +70,7 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
     : lively ? "Race you to the next bend?" : "Shall we listen for a moment?";
   const pause = sore ? "I'm still sore. A short rest beside you would help." : "I'm sleepy. Can we curl up somewhere quiet?";
   if (/\b(?:can you (?:still )?hear me|are you (?:still )?there|do you hear me|are you listening|you there)\b/.test(words)) {
-    const listening = conditions === "underwater" ? "Even through the water, I can hear you."
-      : difficult ? "Your voice comes through the storm." : "I can hear you just fine.";
+    const listening = listeningLine(conditions);
     const answer = pact ? "Here's our signal. " : "Watch for my answer. ";
     const recentVoice=turns.slice(-24).reverse().find(turn=>!/hear me|there|listening/i.test(turn.userText));
     const thread=recentVoice?.userText.toLowerCase() ?? "";

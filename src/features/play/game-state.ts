@@ -1,3 +1,4 @@
+import { noteTrailContact } from "./wilds-trail-guidance";
 import { trailCard } from "./trail-card-index";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "./wilds-player-body";
 import {projectWildsClearanceHistory} from './wilds-building-clearance';
@@ -55,7 +56,7 @@ import { verifyWildsDreamTrial, type WildsDreamTrial, type WildsDreamTap } from 
 import { discoverLivingCreature, validateLivingCreatureIdentity, type LivingCreatureIdentityV3 } from "./living-taxonomy";
 import { applyBattleAction, battleGrowthAwards, battleTranscriptDigest, startWildBattle, type BattleAction, type BattleState } from "./battle-engine";
 import type { FusionInheritance } from "./card-fusion";
-import { applyGrowthEvent, ascensionRequirements, buildTransformationCandidate, earnedGrowthIds, growthReadiness, growthReferences, nextGrowthRequirements, type GrowthEvent } from "./growth-engine";
+import { applyGrowthEvent, ascensionRequirements, buildTransformationCandidate, earnedGrowthIds, hasEarnedGrowthId, growthReadiness, growthReferences, nextGrowthRequirements, type GrowthEvent } from "./growth-engine";
 import {
   admitLegacyCard,
   appendLivingCardHistory,
@@ -1256,7 +1257,15 @@ function appendRecordedGrowthToExactCard(state: PlayState, assetId: string, even
   };
   const growth = { ...recordedGrowth, bond: Math.max(recordedGrowth.bond, familyProgress.bond) };
   const condition = state.adventureConditions[asset.id] ?? prior.condition;
-  const compact = earnedXp > 0 && growth.eventIds.length > prior.growth.eventIds.length
+  // A normal Bond changes XP and growth only. Preserve the checkpoint
+  // path for reconciled levels or changed vitality.
+  const bondXp = event.kind === "bond_moment" && prior.level < 10 ? 40 : 0;
+  const xpDelta = prior.level === 10 ? 0 : earnedXp || bondXp;
+  const bondProgress = event.kind === "bond_moment" && prior.growth.bond === prior.bond
+    && familyProgress.level === Math.min(10, prior.level + Math.floor((prior.xp + xpDelta) / 100))
+    && familyProgress.xp === (prior.xp + xpDelta) % 100
+    && familyProgress.bond === growth.bond;
+  const compact = (earnedXp > 0 || bondProgress)
     && growth.bond === prior.bond + (event.path === "bond" ? event.amount : 0)
     && (condition === prior.condition || canonicalPortableCardJson(condition) === canonicalPortableCardJson(prior.condition));
   const eventKai = event.kaiUPulse === undefined
@@ -1286,7 +1295,7 @@ function appendRecordedGrowthToExactCard(state: PlayState, assetId: string, even
         },
         evidence: { sourceEventIds: [event.eventId] },
         effects: compact ? [{
-          kind: "progress", xpDelta: prior.level === 10 ? 0 : earnedXp, growthEvents: [event]
+          kind: "progress", xpDelta, growthEvents: [event]
         }] : [{
           kind: "legacy-checkpoint",
           projection: {
@@ -2568,7 +2577,10 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     if (siteMovement?.flooded && input.siteRuntime && currentSpace.spaceId === 'wildz.space.outer.v1' && !admittedAirborne && !movementCapabilities.includes('swim')
       && wildsSiteRuntimeRequiresSwimming(input.siteRuntime, currentSpace.spaceId, siteMovement.x, siteMovement.z, siteMovement.floorY)) {
       const lastEvent = 'Deep water ahead. Lead with an aquatic creature to swim.';
-      return state.lastEvent === lastEvent ? state : { ...state, lastEvent };
+      if (!leader || input.kaiUPulse === undefined) return state.lastEvent === lastEvent ? state : { ...state, lastEvent };
+      const player = {...state.player};
+      noteTrailContact(player, leader.id, "swim", input);
+      return {...state, player, lastEvent};
     }
     if (siteMovement && !admittedAirborne && currentSpace.spaceId === "wildz.space.outer.v1") {
       const manualFloor = wildsStructureSupportAt({ x: siteMovement.x, z: siteMovement.z }, input.structureSupports, 0, currentSpace.position.y),createdFloor=additionalSupportAt?.({x:siteMovement.x,z:siteMovement.z},0,currentSpace.position.y);
@@ -2610,6 +2622,14 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     }
     const nextPlayer=creationMovement?{x:creationMovement.position.x,z:creationMovement.position.z}:proposedPlayer;
     const movementFloorY=creationMovement?.position.y??proposedY;
+    if (leader && !admittedAirborne && currentSpace.spaceId === "wildz.space.outer.v1"
+      && Math.abs(nextPlayer.x-state.player.x)+Math.abs(nextPlayer.z-state.player.z)<.001) {
+      const missing = movement.traversalBlockedBy;
+      if (missing === "swim") noteTrailContact(nextPlayer,leader.id,"swim",input);
+      else if (missing === "climb" || siteMovement?.blockedByClimb) noteTrailContact(nextPlayer,leader.id,"climb",input);
+      else if (movement.traversalMode === "swim" && (siteMovement?.blocked || movement.blockedBy.length))
+        noteTrailContact(nextPlayer,leader.id,"wall",input);
+    }
     const previousRegion = regionForPosition(state.player);
     const nextRegion = regionForPosition(nextPlayer);
     let explorationAtlas = previousRegion.x === nextRegion.x && previousRegion.z === nextRegion.z
@@ -2668,7 +2688,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
         : kaiUPulseToISOString(input.kaiUPulse),
       kaiUPulse: input.kaiUPulse
     };
-    const alreadyRecorded = (isLivingCardAsset(leader) ? earnedGrowthIds(leader) : growthForAsset(state, leader).eventIds).includes(event.eventId)
+    const alreadyRecorded = (isLivingCardAsset(leader) ? hasEarnedGrowthId(leader,event.eventId) : growthForAsset(state, leader).eventIds.includes(event.eventId))
       || state.pendingTravelGrowthEvents.some((pending) => pending.assetId === leader.id && pending.event.eventId === event.eventId);
     const queued = alreadyRecorded ? moved : {
       ...moved,
