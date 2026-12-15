@@ -342,6 +342,26 @@ test("conversation keeps voiced words and short stops intact on both sides of no
   assert.deepEqual(input,original);
 });
 
+test("conversation edits write directly into the playback channel and preserve held audio", () => {
+  const words = "Come here, listen to the wind. Stay close.";
+  const input = Float32Array.from({length:72000}, (_,i) => Math.sin(i*.11)*.12);
+  assert.equal(paceConversationSpeech(input,24000,words,()=>assert.fail("no edits")), input);
+  input.fill(0,0,2400).fill(.0002,12000,18000).fill(.0003,36000,44000).fill(0,69000);
+  const original = input.slice();
+  const expected = paceConversationSpeech(input,24000,words);
+  const channel = new Float32Array(expected.length).fill(NaN);
+  let allocations = 0;
+  const result = paceConversationSpeech(input,24000,words,length=>{
+    assert.equal(length,channel.length);
+    allocations++;
+    return channel;
+  });
+  assert.equal(allocations,1);
+  assert.equal(result,channel);
+  assert.deepEqual(channel,expected);
+  assert.deepEqual(input,original);
+});
+
 test("conversation handles unmarked stalls and edge padding without cutting short closures or soft sounds",()=>{
   const input=new Float32Array(24000).fill(.14);
   input.fill(0,1200,3120).fill(.005,3600,7200);

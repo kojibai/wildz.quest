@@ -6,7 +6,10 @@
 async page => {
   const origin = "http://127.0.0.1:3197";
   const results = [];
-  for (const [name, lead] of [["Ilaria",0], ["Oriana",4300], ["Ari",360]]) {
+  // Open about:blank#novel to run just the uncached full-reply test.
+  const cases = page.url().endsWith("#novel") ? [] : [["Ilaria",0], ["Oriana",4300], ["Ari",360]];
+  cases.push([null,0]);
+  for (const [name, lead] of cases) {
     const context = await page.context().browser().newContext({
       serviceWorkers:"block", viewport:{width:390,height:844}, isMobile:true,
       hasTouch:true, deviceScaleFactor:2,
@@ -33,9 +36,24 @@ async page => {
         }
         window.clips=[];
         window.renders=[];
+        window.performances=[];
+        window.addEventListener("wildz-creature-voice-latency",event=>{
+          window.performances.push({...event.detail,at:performance.now()});
+        });
         const post = Worker.prototype.postMessage;
         Worker.prototype.postMessage = function(message,...rest) {
-          if (message?.type==="render") window.renders.push({text:message.text,at:performance.now()});
+          if (message?.type==="render") {
+            const render={text:message.text,at:performance.now(),voice:message.voice,blend:message.alternateShare};
+            window.renders.push(render);
+            const received=event=>{
+              if (event.data?.id!==message.id || event.data.type==="rendering") return;
+              render.reply=performance.now();
+              render.samples=event.data.samples?.byteLength/4;
+              this.removeEventListener("message",received,true);
+            };
+            // Observe receipt before the application schedules the audio.
+            this.addEventListener("message",received,true);
+          }
           return post.call(this,message,...rest);
         };
         const play = AudioBufferSourceNode.prototype.start;
@@ -47,7 +65,11 @@ async page => {
             if (first<0) throw Error("silent clip");
             const clip={start:performance.now(),offset:1000*when+first/(24*rate)};
             window.clips.push(clip);
-            this.addEventListener("ended",()=>clip.end=performance.now());
+            const expectedEnd=Math.max(args[0]||0,this.context.currentTime)+this.buffer.duration/rate;
+            this.addEventListener("ended",()=>{
+              clip.end=performance.now();
+              clip.completed=this.context.currentTime>=expectedEnd-.03;
+            });
           }
           return play.apply(this,args);
         };
@@ -77,6 +99,39 @@ async page => {
         const clips=window.clips.filter(c=>c.start>=t);
         return clips.length && clips.every(c=>c.end) && performance.now()-clips.at(-1).end>450;
       },at,{timeout:40000});
+      if (name===null) {
+        // The introduction primes the same worker. The recall receives
+        // only a final transcript and must produce the entire quote live.
+        const note="My wren sang "+Math.floor(10+Math.random()*90)+" times. What is your name?";
+        await finish(await speak(note,true));
+        const at=await speak("What did I tell you about my wren?",true);
+        await finish(at);
+        const sample=await p.evaluate(({at,note})=>{
+          const expected='You said, “'+note+'”';
+          const renders=window.renders.filter(r=>r.at>=at || r.text.includes(note));
+          const scheduled=window.clips.filter(c=>c.start>=at);
+          const r=renders[0], c=scheduled[0];
+          const spoken=window.performances.filter(v=>v.at>=at);
+          const previous=window.performances.filter(v=>v.at<at).at(-1);
+          if (spoken.length!==1 || spoken[0].engine!=="receiz-proof-neural-offline" ||
+              !previous?.signature || previous.signature!==spoken[0].signature) {
+            throw Error("the same neural voice must speak the introduction and the recalled turn");
+          }
+          if (renders.length!==1 || r.text!==expected || !r.samples || r.at<at ||
+              scheduled.length!==1 || !c.completed || !c.end || c.start<r.reply || c.start+c.offset>=c.end) {
+            throw Error("missing, prepared, partial or duplicated novel speech");
+          }
+          return {text:r.text,voice:r.voice,blend:r.blend,dispatchMs:Math.round(r.at-at),
+            workerMs:Math.round(r.reply-r.at),onsetMs:Math.round(c.start+c.offset-at),
+            endedMs:Math.round(c.end-at)};
+        },{at,note});
+        await tap(/^End call$/);
+        const captions=await p.locator("dialog [aria-live] p").allTextContents();
+        if (!captions.some(text=>text.includes(sample.text))) throw Error("wrong recalled caption");
+        if (errors.length) throw Error(errors.join(", "));
+        results.push({...sample,within500:sample.onsetMs<=500});
+        continue;
+      }
       await finish(await speak("What is your name?",true));
       await tap(/^Minimize call$/);
       const before=await p.evaluate(()=>window.clips.length);

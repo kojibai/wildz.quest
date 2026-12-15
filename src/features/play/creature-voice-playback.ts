@@ -372,6 +372,7 @@ function synthesizeProofVoice(
 }
 
 function conditionNeuralVoice(
+  source: Float32Array<ArrayBuffer>,
   samples: Float32Array<ArrayBuffer>,
   sampleRate: number,
   profile: ProofVoiceProfile,
@@ -390,7 +391,7 @@ function conditionNeuralVoice(
         / (1 - KAI_BREATH_INHALE_SHARE) * Math.PI / 2) * .06;
     const fadeIn = Math.min(1, index / fadeSamples);
     const fadeOut = Math.min(1, (samples.length - index - 1) / fadeSamples);
-    samples[index] *= goldenBreath * momentPresence * Math.max(0, Math.min(fadeIn, fadeOut));
+    samples[index] = source[index]! * (goldenBreath * momentPresence * Math.max(0, Math.min(fadeIn, fadeOut)));
   }
   return samples;
 }
@@ -981,17 +982,24 @@ export function beginCreatureVoiceStream(
       const graph = await ensureGraph();
       try {
         if (!rendered) throw new Error("creature_voice_unavailable");
-        // A streamed lead has already been trimmed and paced to measure
-        // the available speaking time. Never shorten those pauses twice.
-        const pace = speakingMoment.conversation && !hush ? paceConversationSpeech : shortenSpeechPauses;
-        const raw = fixed?.ending ? rendered.samples : pace(
-          trimNeuralPadding(rendered.samples,rendered.sampleRate,phrase,.5),rendered.sampleRate,phrase);
-        const buffer = graph.context.createBuffer(1, raw.length, rendered.sampleRate);
-        // Condition the playback copy only. Replayed words get fresh Kai
-        // breath and current emotional delivery without mutating the cache.
-        const channel = buffer.getChannelData(0);
-        channel.set(raw);
-        conditionNeuralVoice(channel, rendered.sampleRate, neural, speakingMoment);
+        // Write breath edits straight into the playback channel. With
+        // no edits, apply the envelope as we copy the held PCM once.
+        const { sampleRate } = rendered;
+        let buffer: AudioBuffer | undefined;
+        const allocate = (length: number) => {
+          buffer = graph.context.createBuffer(1, length, sampleRate);
+          return buffer.getChannelData(0);
+        };
+        let raw = rendered.samples;
+        // A streamed lead was already paced when measuring its duration.
+        if (!fixed?.ending) {
+          const trimmed = trimNeuralPadding(raw, sampleRate, phrase, .5);
+          raw = speakingMoment.conversation && !hush
+            ? paceConversationSpeech(trimmed, sampleRate, phrase, allocate)
+            : shortenSpeechPauses(trimmed, sampleRate, phrase);
+        }
+        buffer ??= graph.context.createBuffer(1, raw.length, sampleRate);
+        conditionNeuralVoice(raw, buffer.getChannelData(0), sampleRate, neural, speakingMoment);
         scheduleBuffer(buffer, phrase, graph, "receiz-proof-neural-offline");
         if (fixed?.ending) nextStartAt += .02; // remaining comma breath after both edge pads
         if (fixed?.cache && !fixed.cached && !inference.signal.aborted) void fixed.cache.save(rendered);

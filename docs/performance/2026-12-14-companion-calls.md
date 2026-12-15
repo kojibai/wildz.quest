@@ -83,6 +83,21 @@ Two local production WebKit runs scheduled Ilaria with no recognition lead at 3,
 
 The separate physical Safari probe sent two new names directly to the production worker after setup. It used the local q8 graph, af_heart, a 0.1 alternate blend and speed 1.12. Worker setup took 15.59 seconds including local transfer. The two requests took 68.72 and 69.89 seconds to return PCM. The direct probe bypassed the application's 15-second render deadline. These timings describe that automated session, not audible playback in a PWA. The pinned graph has one output, a complete waveform. The worker receives no partial audio to schedule while inference is running. The voice model and delivery rules were unchanged.
 
+### Uncached full replies
+
+Run the same onset script with the WebKit tab on `about:blank#novel` for just the full reply. The first turn introduces a new observation with a randomly chosen number and asks the creature its name. Then the caller asks about the observation with no interim transcript. The local brain must recall it. The test requires one new worker render of the entire expected quote after submission, a matching caption, the same voice signature, and a single non-silent Web Audio source that reaches its expected end. The result reports `within500` separately from those correctness checks.
+
+The local production build gave these timings in desktop WebKit with simulated recognition and unavailable APIs. Dispatch, first sound and completion are relative to the final transcript. Worker duration runs from dispatch to receipt of the waveform.
+
+| Recalled detail | Dispatch | Worker duration | First scheduled sound | Playback ended |
+| --- | ---: | ---: | ---: | ---: |
+| Wren sang 12 times | 2 ms | 7,629 ms | 7,678 ms | 10,750 ms |
+| Wren sang 61 times | 4 ms | 9,345 ms | 9,399 ms | 12,719 ms |
+
+Neither full reply reached 500 ms. In the same suite Ilaria took 2,822 ms without preview, Ari took 2,666 ms after a correction and Oriana took 62 ms with 4,300 ms of recognition lead. Sentence length and pronunciation vary across runs. These are timing samples, not estimates of a speedup.
+
+Call and radio playback now stop scanning each 5 ms frame once it is known to contain speech. Pause edits go directly into the output channel. A comparison against the previous implementation matched 1,000 synthetic clips sample for sample. A four-second synthetic WebKit example with two pauses avoided one 355,296-byte scratch array. This saves playback work after synthesis. Physical iPhone memory and speaker onset remain unmeasured for this change.
+
 ## Browser checks
 
 In a fresh local guest session, check the portrait, name, handset, speaker and close button in that order at 320, 375, 390 and 430 CSS pixels wide and in landscape at 844 × 390. The handset should be a 44 × 44 target with its own center hit, restored after hangup. Start a held transmission, open chat during the reply, call, minimize, restore, hang up, dictate, call again, end while minimized, then return to hold and chat. Check that a draft stays private and only one recognizer is active.

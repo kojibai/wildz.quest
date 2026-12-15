@@ -47,7 +47,8 @@ export function shortenSpeechPauses(input:Float32Array<ArrayBuffer>, hz:number, 
 // Kokoro can pause without punctuation. Measuring single samples misses
 // breaths interrupted by a tiny noise spike, particularly in decoded MP3s.
 // Keep field narration unchanged. Calls and radio share these limits.
-export function paceConversationSpeech(input:Float32Array<ArrayBuffer>, hz:number, text:string) {
+type AllocateChannel = (length:number) => Float32Array<ArrayBuffer>;
+export function paceConversationSpeech(input:Float32Array<ArrayBuffer>, hz:number, text:string, allocate?:AllocateChannel) {
   const frame=Math.max(1, Math.round(hz*.005));
   const minimum=Math.ceil(hz*.12);
   const edits:{at:number;cut:number}[]=[];
@@ -55,13 +56,16 @@ export function paceConversationSpeech(input:Float32Array<ArrayBuffer>, hz:numbe
   let start=0;
   for (let i=0;i<input.length;i+=frame) {
     const end=Math.min(i+frame,input.length);
-    let power=0,peak=0;
-    for(let j=i;j<end;j++){
+    // Both thresholds are monotonic. Once the frame contains speech
+    // the remaining samples cannot turn it back into a quiet frame.
+    const limit=(end-i)*.0032**2;
+    let power=0, j=i;
+    for(;j<end;j++){
       const sample=input[j]!;
       power+=sample*sample;
-      peak=Math.max(peak,Math.abs(sample));
+      if (Math.abs(sample)>=.016 || power>=limit) break;
     }
-    if (peak<.016 && power < (end-i)*.0032**2) continue;
+    if (j===end) continue;
     const quiet=i-start;
     if (start===0 && quiet>hz*.06) {
       // Retain attack and enough room for the playback envelope.
@@ -86,11 +90,12 @@ export function paceConversationSpeech(input:Float32Array<ArrayBuffer>, hz:numbe
   if(!start)return input;
   const tail=Math.round(hz*(/[.!?…]["’”)]*$/.test(text) ? .032 : .018));
   const clip=input.length-start>hz*.06 ? input.subarray(0,start+tail) : input;
-  return edits.length ? spliceQuiet(clip,hz,edits) : clip;
+  return edits.length ? spliceQuiet(clip,hz,edits,allocate) : clip;
 }
 
-function spliceQuiet(input:Float32Array<ArrayBuffer>,hz:number,edits:readonly {at:number;cut:number}[]){
-  const output = new Float32Array(input.length-edits.reduce((n,g)=>n+g.cut,0));
+function spliceQuiet(input:Float32Array<ArrayBuffer>,hz:number,edits:readonly {at:number;cut:number}[],allocate?:AllocateChannel){
+  const size=input.length-edits.reduce((n,g)=>n+g.cut,0);
+  const output=allocate ? allocate(size) : new Float32Array(size);
   let from=0, to=0;
   const fade=Math.round(hz*.003);
   for (const {at,cut} of edits) {
