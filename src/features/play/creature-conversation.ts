@@ -1,10 +1,12 @@
+import { trailAnswers, type TrailObservation } from "./trail-conversation-context";
+import type { WildsJourneyKind } from "./wilds-journey";
 import type { TrailConditions } from "./wilds-kai-wind";
 import { kaiCanopyDay, trailCalendar } from "./wilds-kai-season";
 import type { CreatureBrainProjection } from "./creature-consciousness";
 
 // These are ways to express the current moment. No gesture, promise, or
 // imagined scene here is an event, an award, or an instruction to the world.
-export type TrailConversation = { fieldLine?: string; conditions?: TrailConditions };
+export type TrailConversation = { fieldLine?: string; conditions?: TrailConditions; observations?: TrailObservation[]; sharedNote?: WildsJourneyKind };
 
 export function listeningLine(conditions?: TrailConditions) {
   if (conditions === "underwater") return "Even through the water, I can hear you.";
@@ -111,6 +113,8 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
   if (/\b(?:i meant|that's wrong|you misunderstood|no,|not what i meant)\b/.test(words)) {
     return ["I got the wrong end of that. Which part did I miss?", "Let me listen again. What should I have heard?"];
   }
+  const answers = trailAnswers(brain, message, scene, {together,pause,tired,shy,detail});
+  if (answers) return answers;
   // Only classify the transient caption. It cannot supply facts to the card,
   // change the calendar or inject new text into an offline reply.
   const follow = why || /\b(?:why|how come|what about|are they|what are they)\b/.test(words);

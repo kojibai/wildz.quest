@@ -24,7 +24,7 @@ test('a decoded card front stays painted outside the observer window for an imme
   constructor(private callback:(entries:{target:unknown;isIntersecting:boolean}[])=>void){}
   observe(target:unknown){notify=near=>this.callback([{target,isIntersecting:near}]);}unobserve(){}disconnect(){}
  }});
- Object.defineProperty(globalThis,'ResizeObserver',{configurable:true,value:class {observe(){}disconnect(){}}});
+ Object.defineProperty(globalThis,'ResizeObserver',{configurable:true,value:class {observe(){}unobserve(){}disconnect(){}}});
  context.after(()=>{for(const [key,descriptor] of saved){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}});
  const view=await mountMutableReact(<WildzMarketGalleryPage active ready eager index={4} columns={2}><img alt="Complete card" src="/card.webp"/></WildzMarketGalleryPage>,{publicInstance:node=>node.type==='div'?{closest:()=>null}:null});
  context.after(()=>view.unmount());await view.flush();
@@ -58,7 +58,14 @@ test('a ready next row renders before a slower later row finishes',async context
   constructor(private callback:(entries:{target:unknown;isIntersecting:boolean}[])=>void,private options:{rootMargin?:string}={}){if(options.rootMargin==='650px 0px'||options.rootMargin==='2200px 0px')observers.add(this);}
   observe(target:{props?:Record<string,unknown>}){const index=target.props?.['data-gallery-page'];if(typeof index==='number')this.callback([{target,isIntersecting:index<(this.options.rootMargin==='650px 0px'?4:8)}]);}unobserve(){}disconnect(){}
  }});
- Object.defineProperty(globalThis,'ResizeObserver',{configurable:true,value:class {observe(){}disconnect(){}}});
+ let resizeCount=0;
+ const measured=new Set<unknown>();
+ Object.defineProperty(globalThis,'ResizeObserver',{configurable:true,value:class {
+  constructor(){resizeCount++;}
+  observe(node:unknown){measured.add(node);}
+  unobserve(node:unknown){measured.delete(node);}
+  disconnect(){measured.clear();}
+ }});
  context.after(()=>{for(const [key,descriptor] of saved){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}});
  const rows=Array.from({length:30},(_,i)=>owned(i));let release!:()=>void;
  const stalled=new Promise<void>(resolve=>{release=resolve;});context.after(release);
@@ -72,6 +79,9 @@ test('a ready next row renders before a slower later row finishes',async context
  assert.ok(next);assert.equal(next.props?.['data-rendered'],true);
  const images=(node:typeof next):number=>(node.type==='img'?1:0)+node.children.reduce((sum,child)=>sum+images(child),0);
  assert.equal(images(next),2);assert.equal(preparer.peek([rows[10]!]).size,0);
+ assert.equal(resizeCount,1);
+ assert.ok(measured.size>=4);
+ context.after(()=>assert.equal(measured.size,0));
 });
 
 test('a rarity filter stays loading while unseen legacy revisions are being indexed',()=>{
@@ -125,7 +135,7 @@ test('scrolling back uses retained fronts without rereading evicted complete pro
   constructor(private callback:(entries:{target:unknown;isIntersecting:boolean}[])=>void,private options:{rootMargin?:string}={}){}
   observe(target:{props?:Record<string,unknown>}){watches.push({target,margin:this.options.rootMargin??'',notify:near=>this.callback([{target,isIntersecting:near}])});}unobserve(){}disconnect(){}
  }});
- Object.defineProperty(globalThis,'ResizeObserver',{configurable:true,value:class {observe(){}disconnect(){}}});
+ Object.defineProperty(globalThis,'ResizeObserver',{configurable:true,value:class {observe(){}unobserve(){}disconnect(){}}});
  context.after(()=>{for(const [key,descriptor] of saved){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}});
  const rows=Array.from({length:80},(_,i)=>owned(i)),reads=new Map<string,number>();
  const preparer=createWildzMarketCardPreparer({readCard:async row=>{reads.set(row.assetId,(reads.get(row.assetId)??0)+1);return row.asset!;},decodeImage:async()=>{}});

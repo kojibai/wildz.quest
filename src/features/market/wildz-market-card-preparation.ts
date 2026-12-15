@@ -136,16 +136,29 @@ export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,deco
  // front. A new price, owner snapshot or replaced front invalidates it.
  const views=new WeakMap<WildzMarketOwnedCard,{front:PreparedWildzMarketGalleryCard;view:PreparedWildzMarketGalleryCard}>();
  const gallery=new Map<string,PreparedWildzMarketGalleryCard>();let galleryKeys:Set<string>|null=null;
- const api={retainGallery(cards:readonly WildzMarketOwnedCard[]){galleryKeys=new Set(cards.map(wildzMarketCardKey));for(const key of gallery.keys())if(!galleryKeys.has(key))gallery.delete(key);},peekGallery(cards:readonly WildzMarketOwnedCard[]){
-  return new Map(cards.flatMap(current=>{const key=wildzMarketCardKey(current),held=gallery.get(key);if(!held)return [];
+ // Scroll and measurement updates share the same read-only view. A new
+ // collection (even a price-only change) or any changed front invalidates it.
+ let snapshots:WeakMap<readonly WildzMarketOwnedCard[],ReadonlyMap<string,PreparedWildzMarketGalleryCard>>|undefined;
+ const api={retainGallery(cards:readonly WildzMarketOwnedCard[]){
+  galleryKeys=new Set(cards.map(wildzMarketCardKey));
+  for(const key of gallery.keys())if(!galleryKeys.has(key)){gallery.delete(key);snapshots=undefined;}
+ },peekGallery(cards:readonly WildzMarketOwnedCard[]):ReadonlyMap<string,PreparedWildzMarketGalleryCard>{
+  const snapshot=snapshots?.get(cards);
+  if(snapshot)return snapshot;
+  const result=new Map<string,PreparedWildzMarketGalleryCard>();
+  for(const current of cards){
+   const key=wildzMarketCardKey(current),held=gallery.get(key);
+   if(!held)continue;
    const cached=views.get(current);
-   if(cached?.front===held)return [[key,cached.view] as const];
+   if(cached?.front===held){result.set(key,cached.view);continue;}
    const card={...held.card,...withoutAsset(current)};
    objectArtwork.set(card,{digest:card.proofDigest,url:held.imageUrl});
    const view={...held,card};
    views.set(current,{front:held,view});
-   return [[key,view] as const];
-  }));
+   result.set(key,view);
+  }
+  (snapshots??=new WeakMap()).set(cards,result);
+  return result;
  },async read(card:WildzMarketOwnedCard,signal?:AbortSignal){assertActive(signal);return completed.get(wildzMarketCardKey(card))?.card.asset??await readCard(card,signal);},pin(cards:readonly WildzMarketOwnedCard[]){pinned.clear();cards.slice(0,6).forEach(card=>pinned.add(wildzMarketCardKey(card)));},protect(cards:readonly WildzMarketOwnedCard[]){nearby.clear();cards.slice(0,36).forEach(card=>nearby.add(wildzMarketCardKey(card)));},peek(cards:readonly WildzMarketOwnedCard[]){
   return new Map(cards.flatMap(card=>{const key=wildzMarketCardKey(card),ready=completed.get(key);return ready?[[key,ready] as const]:[];}));
  },async prepare(cards:readonly WildzMarketOwnedCard[],signal?:AbortSignal,onReady?:(card:PreparedWildzMarketCard)=>void):Promise<readonly PreparedWildzMarketCard[]>{
@@ -179,6 +192,7 @@ export function createWildzMarketCardPreparer({readCard=readWildzMarketCard,deco
      if(!galleryKeys||galleryKeys.has(prepared.key)){
       const card=withoutAsset(prepared.card);objectArtwork.set(card,{digest:card.proofDigest,url:prepared.galleryImageUrl});
       gallery.set(prepared.key,{key:prepared.key,card,imageUrl:prepared.galleryImageUrl});
+      snapshots=undefined;
      }
      onReady?.(prepared);
     }catch(cause){assertActive(signal);if(cause instanceof DOMException&&cause.name==='AbortError')throw cause;}

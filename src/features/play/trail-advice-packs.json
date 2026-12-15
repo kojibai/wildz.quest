@@ -1,0 +1,256 @@
+{
+  "payload": "wildz-kokoro82m-q8-wasm-v1",
+  "groups": 2,
+  "lines": [
+    "I'd put shelter first.",
+    "There's a build close by.",
+    "I'd like a quiet trail shelter.",
+    "Shall we finish that one together first?",
+    "How about a trail shelter?",
+    "Let's find dry ground for a shelter.",
+    "We need more timber, and I spotted some nearby.",
+    "A bridge needs two level banks.",
+    "We need more stone, and I spotted some nearby.",
+    "I'd look for a level ledge before we build.",
+    "Let's gather more timber first.",
+    "A little shelter away from the edge, maybe?",
+    "Let's gather more stone first.",
+    "I'm not sure we've been here together.",
+    "We have the materials.",
+    "What looks familiar to you?",
+    "Let's find a clear spot.",
+    "Let's land first.",
+    "Let's look for dry ground and gather timber and stone.",
+    "I'd like to find a level spot for a shelter."
+  ],
+  "packs": [
+    {
+      "voice": "af_heart",
+      "share": 0.05,
+      "group": 0,
+      "sha": "b595699c7694de158629826577354c5b54eea27d3c72fce4c1450ec92de76a02",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/b595699c7694de158629.bin",
+      "ends": [
+        20204,
+        44488,
+        65892,
+        100976,
+        136060,
+        159864,
+        183908,
+        203152,
+        223836,
+        263000
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.05,
+      "group": 1,
+      "sha": "fd75dbeee0172dc9befdc755bfcf39c63c6008a7888ceaa9ee0186c0451d9eb8",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/fd75dbeee0172dc9befd.bin",
+      "ends": [
+        21164,
+        46648,
+        74292,
+        99296,
+        128620,
+        158184,
+        182468,
+        202432,
+        221676,
+        251960
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.11,
+      "group": 0,
+      "sha": "7c9ed12bdee747cea3f9c4adc49211b40e6548833583afed0911734b5c4032e5",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/7c9ed12bdee747cea3f9.bin",
+      "ends": [
+        20684,
+        45208,
+        66852,
+        102176,
+        137500,
+        161304,
+        185348,
+        204592,
+        225516,
+        265160
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.11,
+      "group": 1,
+      "sha": "09df11359c414385fab2479c714972751a9a6ff6902bd4b57f6928e5e23529f4",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/09df11359c414385fab2.bin",
+      "ends": [
+        21164,
+        46888,
+        74532,
+        99536,
+        129100,
+        159384,
+        184388,
+        204592,
+        224316,
+        255320
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.17,
+      "group": 0,
+      "sha": "413a14ffe391d3a778b2dbb6b6e9a817046492e47d5bea2befa4f4d1bf327b19",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/413a14ffe391d3a778b2.bin",
+      "ends": [
+        20924,
+        45448,
+        67332,
+        102656,
+        137980,
+        162024,
+        186308,
+        205552,
+        226476,
+        266120
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.17,
+      "group": 1,
+      "sha": "58ed7c3ef1968332edbf0a65cd275e6d7b342721550e152601f60dd6ade8f2a3",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/58ed7c3ef1968332edbf.bin",
+      "ends": [
+        21404,
+        47368,
+        75252,
+        100256,
+        129820,
+        160104,
+        185108,
+        205552,
+        225276,
+        256280
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.05,
+      "group": 0,
+      "sha": "f6eae3fff0f3f22d34b7e733b7ee57b9ed5cda03af1d8fd47a4526634dd5fd46",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/f6eae3fff0f3f22d34b7.bin",
+      "ends": [
+        22604,
+        49528,
+        73092,
+        112256,
+        151900,
+        178104,
+        204548,
+        226912,
+        249996,
+        291320
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.05,
+      "group": 1,
+      "sha": "6f7e5e32f2909c0f21d905ff762e5f1f7cb8651308b8b5d8d7dbbf5c698f1024",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/6f7e5e32f2909c0f21d9.bin",
+      "ends": [
+        24524,
+        53608,
+        85092,
+        113936,
+        146620,
+        180744,
+        208628,
+        231712,
+        252876,
+        286520
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.11,
+      "group": 0,
+      "sha": "f64b283df6c418859d6626aaed02bae4374030fb94e0f893614ddd4efaf1c896",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/f64b283df6c418859d66.bin",
+      "ends": [
+        22124,
+        49048,
+        72612,
+        111776,
+        151420,
+        177624,
+        204068,
+        226192,
+        249036,
+        290360
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.11,
+      "group": 1,
+      "sha": "91e326534f0b2d14f6c8a970f99f66940baf355e969a2a613d1f1f2f4886f5ee",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/91e326534f0b2d14f6c8.bin",
+      "ends": [
+        24284,
+        53128,
+        83412,
+        111536,
+        143980,
+        177864,
+        205508,
+        228352,
+        249516,
+        282440
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.17,
+      "group": 0,
+      "sha": "5b6a584d774e13b1151db41995cbb570eceae9fde1f781f4f1a59f8cccb9f531",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/5b6a584d774e13b1151d.bin",
+      "ends": [
+        22124,
+        48808,
+        72372,
+        111776,
+        151420,
+        177624,
+        203828,
+        225712,
+        248316,
+        289640
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.17,
+      "group": 1,
+      "sha": "520edc1a3886a853b236661e1dff755450923e03c5ca33deb01efb9ee1652898",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/520edc1a3886a853b236.bin",
+      "ends": [
+        24284,
+        52888,
+        83172,
+        111056,
+        143020,
+        176664,
+        204308,
+        226912,
+        248076,
+        281000
+      ]
+    }
+  ]
+}

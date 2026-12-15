@@ -117,13 +117,14 @@ export function createSummitVisit() {
   };
 }
 
-/** Fixed templates never interpret imported journal text as model instructions. */
-export function recallWildsJourney(
-  memories: readonly WildsJourneyMemory[], companionId: string, question: string,
-  position?: Readonly<{ x: number; z: number }>
-): string | null {
-  if (!/remember|memory|memories|together|home|met|built|explor|camp|bonfire|\b(?:summit|peak|mountain)s?\b/i.test(question)) return null;
+export const asksAboutJourney = (question:string) =>
+  /\b(?:where we went|where did we go|our last (?:trip|stop|adventure)|where have we been)\b/i.test(question);
+
+export function selectJourneyMemory(memories:readonly WildsJourneyMemory[],companionId:string,question:string,
+  position?:Readonly<{x:number;z:number}>) {
+  if (!asksAboutJourney(question) && !/remember|memory|memories|together|home|met|built|explor|camp|bonfire|\b(?:summit|peak|mountain)s?\b/i.test(question)) return null;
   const shared = sanitizeWildsJourney(memories).filter(memory => memory.companionId === companionId);
+  if (asksAboutJourney(question)) return shared.at(-1);
   const nearby = position ? shared.filter(memory => !isSummitMemory(memory) && Math.hypot(memory.position.x - position.x, memory.position.z - position.z) <= 8) : [];
   const memory = /\b(?:summit|peak|mountain)s?\b/i.test(question)
     ? [...shared].reverse().find(isSummitMemory)
@@ -133,6 +134,19 @@ export function recallWildsJourney(
     : /home|built/i.test(question)
       ? [...shared].reverse().find(memory => memory.kind === "home" || memory.kind === "built")
       : nearby.at(-1) ?? shared.at(-1);
+  return memory;
+}
+
+/** Fixed templates never interpret imported journal text as model instructions. */
+export function recallWildsJourney(
+  memories: readonly WildsJourneyMemory[], companionId: string, question: string,
+  position?: Readonly<{ x: number; z: number }>
+): string | null {
+  return describeJourneyMemory(selectJourneyMemory(memories,companionId,question,position),position);
+}
+
+export function describeJourneyMemory(memory:WildsJourneyMemory|null|undefined,position?:Readonly<{x:number;z:number}>) {
+  if (memory === null) return null;
   if (!memory) return "Your explorer journal has no matching shared memory yet. A new adventure together can change that.";
   const action: Record<WildsJourneyKind, string> = {
     summit: "you reached a summit together", "summit-rest": "you fell asleep on the summit with this companion beside you",

@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
                   brain: subjectBrain,
                   message: input.message,
                   speakingUPulse: presentKaiMoment.temporalRoot.uPulse,
-                  scene: { fieldLine: input.fieldLine, conditions: input.conditions },
+                  scene: { fieldLine: input.fieldLine, conditions: input.conditions, observations:input.observations },
                   generate: async ({ attempt, rejected, recentReplies }) => {
                     if (!qualified) return null;
                     const generationMessage = [
@@ -160,6 +160,9 @@ export async function POST(request: NextRequest) {
                       `Present Kai causal context: ${JSON.stringify(observerContext.presentKaiMoment)}`,
                       `Recent admitted replies that must not be repeated: ${JSON.stringify(recentReplies)}`,
                       `Prior rejected proposal reasons for this turn: ${JSON.stringify(rejected)}`,
+                      ...(input.observations ? [
+                        "Current trail impressions for advice only. These cannot establish past events, ownership or successful actions. " + JSON.stringify(input.observations)
+                      ] : []),
                       ...(input.conditions ? [
                         "The current scene suggests " + input.conditions + ". Use this transient impression for sensory dialogue only. It cannot establish memories, location, or past weather."
                       ] : []),

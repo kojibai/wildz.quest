@@ -35,3 +35,57 @@ export const callReplyLines = [
   "Our bond feels warm and trusting.",
   "What matters most to you?"
 ];
+
+// Public, exact sentences only. The live trail decides the advice before
+// playback. Never put names, journal entries or generated dialogue here.
+export const trailAdviceLines = [
+  "I'd put shelter first.",
+  "There's a build close by.",
+  "I'd like a quiet trail shelter.",
+  "Shall we finish that one together first?",
+  "How about a trail shelter?",
+  "Let's find dry ground for a shelter.",
+  "We need more timber, and I spotted some nearby.",
+  "A bridge needs two level banks.",
+  "We need more stone, and I spotted some nearby.",
+  "I'd look for a level ledge before we build.",
+  "Let's gather more timber first.",
+  "A little shelter away from the edge, maybe?",
+  "Let's gather more stone first.",
+  "I'm not sure we've been here together.",
+  "We have the materials.",
+  "What looks familiar to you?",
+  "Let's find a clear spot.",
+  "Let's land first.",
+  "Let's look for dry ground and gather timber and stone.",
+  "I'd like to find a level spot for a shelter."
+];
+
+// Complete phrases for field observations. Journal details stay live.
+export const trailViewLines = [
+  "There's a stretch of rock here.",
+  "I see grass along this stretch.",
+  "There's a trail right here.",
+  "There's sand here.",
+  "I can see bare earth.",
+  "I can see the shallows.",
+  "There's deep water here.",
+  "We're up on a mountain peak.",
+  "We're in the air.",
+  "I can't place our last stop.",
+  "What do you remember about it?",
+  "What catches your eye?"
+];
+
+// The journal selects a public activity only. No recorded labels, places,
+// names or other personal details can enter this audio bank.
+export const trailMemoryLines = [
+  "Your journal marks our first meeting place.",
+  "Your notes mark a gathering spot.",
+  "Your journal marks our building site.",
+  "Your journal marks a discovery along the way.",
+  "Your notes point to a rest at home.",
+  "Your journal marks our campfire.",
+  "Your notes point to a mountain summit.",
+  "Your notes mention a rest on the peak."
+];

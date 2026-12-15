@@ -1,3 +1,4 @@
+import { readTrailObservations } from "./trail-conversation-context";
 import { isTrailCondition, type TrailConditions } from "./wilds-kai-wind";
 import { projectWildsKaiSeason } from "./wilds-kai-season";
 import { creatureConversationChoices, creatureFollowUp, type TrailConversation } from "./creature-conversation";
@@ -151,6 +152,7 @@ export type CreatureObserverRequest = Readonly<{
   cardAdmission?: unknown;
   fieldLine?: string;
   conditions?: TrailConditions;
+  observations?: TrailConversation["observations"];
   message: string;
   clientUserMessageId?: string;
   kai: Readonly<{
@@ -361,8 +363,10 @@ export function parseCreatureObserverRequest(value: unknown): CreatureObserverRe
     || !Number.isFinite((positionInput as Record<string, unknown>).z)) {
     throw new Error("creature_observer_kai_invalid");
   }
+  const observations = readTrailObservations(record.observations);
   return {
     card: record.card as PortableCardAsset,
+    ...(observations ? {observations} : {}),
     ...(isTrailCondition(record.conditions) ? {conditions:record.conditions} : {}),
     ...(typeof record.fieldLine === "string" && record.fieldLine.length <= 200 ? {fieldLine:compactText(record.fieldLine,200)} : {}),
     ...(record.cardAdmission !== undefined ? { cardAdmission: record.cardAdmission } : {}),

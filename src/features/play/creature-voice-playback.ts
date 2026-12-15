@@ -103,6 +103,58 @@ export function createVoicePhraseCache() {
   };
 }
 
+// At most one private opening can be in preparation. Only the first matching
+// phrase of the submitted reply may take it. No audio graph or second worker.
+export function createConversationOpening() {
+  let pending: {key:string; controller:AbortController; audio:Promise<RenderedVoice|undefined>} | undefined;
+  const keyFor = (phrase:string, voice:ProofVoiceProfile, temperament?:string) =>
+    JSON.stringify([voice.signature,temperament,phrase]);
+  const clear = () => {
+    pending?.controller.abort();
+    pending = undefined;
+  };
+  return {
+    clear,
+    prepare(text:string, voice:ProofVoiceProfile, temperament:string|undefined,
+      render:(phrase:string,signal:AbortSignal)=>Promise<RenderedVoice>) {
+      const end = nextNeuralPhraseEnd(text,0,false) || nextNeuralPhraseEnd(text,0,true);
+      const phrase = text.slice(0,end).trim();
+      if (!phrase || packedCallEnd(text,0) || /\bsh{2,}\b/i.test(phrase)) return;
+      const key = keyFor(phrase,voice,temperament);
+      if (pending?.key===key) return;
+      clear();
+      const controller = new AbortController();
+      pending = {key,controller,audio:render(phrase,controller.signal).catch(()=>undefined)};
+    },
+    take(cache:ReturnType<typeof createVoicePhraseCache>, playback:AbortSignal):ReturnType<typeof createVoicePhraseCache> {
+      let opening = pending;
+      pending = undefined;
+      if (!opening) return cache;
+      const cancel = () => opening?.controller.abort();
+      playback.addEventListener("abort",cancel,{once:true});
+      return (phrase,voice,temperament,signal,render) => {
+        const first = opening;
+        if (!first) return cache(phrase,voice,temperament,signal,render);
+        opening = undefined;
+        playback.removeEventListener("abort",cancel);
+        if (first.key!==keyFor(phrase,voice,temperament)) {
+          first.controller.abort();
+          return cache(phrase,voice,temperament,signal,render);
+        }
+        return cache(phrase,voice,temperament,signal,async()=>{
+          const abort = () => first.controller.abort();
+          signal.addEventListener("abort",abort,{once:true});
+          try {
+            const audio = await first.audio;
+            if (signal.aborted) throw new Error("wildz_local_neural_voice_canceled");
+            return audio ?? render();
+          } finally { signal.removeEventListener("abort",abort); }
+        });
+      };
+    }
+  };
+}
+
 type PerformanceEnrichment = Readonly<{ durationScale: number; energy: readonly number[] }>;
 
 const VOWEL_FORMANTS: Readonly<Record<string, readonly [number, number, number]>> = {

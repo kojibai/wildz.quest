@@ -62,6 +62,15 @@ const SHELL_URLS = [
   "/icons/icon-192.png",
   "/icons/icon-512.png"
 ];
+// The first world often paints before this worker controls the page. Reuse
+// these public surfaces on the first offline reopen, even without a second
+// online navigation. Optional art must never reject a shell installation.
+const WORLD_SURFACES = [
+  "/images/market/forest-header.webp",
+  "/brand/explorer-pack-badge.svg",
+  "/brand/phi-network-rainbow.svg",
+  ...["forest-loam","limestone","cloth","leather","fur","scales"].map(name => "/textures/wilds-" + name + ".webp")
+];
 const PUBLIC_DOCUMENT = /^\/(?:cards\/[^/]+|u\/[^/]+)\/?$/;
 // Bare public handles share the document policy with /u/ links. Keep
 // application routes and authenticated or non-navigation requests out.
@@ -80,10 +89,9 @@ function isImmutableShellAsset(pathname) {
   return pathname === "/snarkjs.min.js"
     || pathname.startsWith("/zk/")
     || pathname.startsWith("/_next/static/")
-    || pathname === "/images/market/forest-header.webp"
     || pathname.startsWith("/brand/")
     || pathname.startsWith("/icons/")
-    || /^\/textures\/wilds-(?:forest-loam|limestone|cloth|leather|fur|scales)\.webp$/.test(pathname)
+    || WORLD_SURFACES.includes(pathname)
     || /^\/materials\/creation\/(?:wood|stone)-(?:diff|normal|rough)-(?:256|512)\.webp$/.test(pathname)
     || /^\/models\/creation-kit\/v1\/(?:stone-wall|timber-deck|timber-table|wood-axe|trail-rifle)\.glb$/.test(pathname);
 }
@@ -174,8 +182,26 @@ async function installPublicShell() {
     return { pathname, response, html };
   }));
   await cacheShellBuildAssets(cache, shellDocuments.map(document => document.html).join("\n"));
-  await cacheLazyShellAssets(cache);
+  await Promise.all([cacheLazyShellAssets(cache), cacheWorldSurfaces(cache)]);
   await Promise.all(shellDocuments.map(({ pathname, response }) => cache.put(pathname, response)));
+}
+
+async function cacheWorldSurfaces(cache) {
+  const signal = globalThis.AbortSignal?.timeout?.(2500);
+  const surfaces = [...WORLD_SURFACES];
+  await Promise.all(Array.from({length:2}, async () => {
+    while (surfaces.length && !signal?.aborted) {
+      const path = surfaces.pop();
+      try {
+        if (await cache.match(path)) continue;
+        const request = new Request(self.location.origin + path, {credentials:"omit", priority:"low", signal});
+        const asset = await fetch(request);
+        if (isBaseCacheable(asset) && asset.headers.get("content-type")?.startsWith("image/")) {
+          await cache.put(path, asset);
+        }
+      } catch { /* The first controlled visit can still cache the missing surface. */ }
+    }
+  }));
 }
 
 async function cacheLazyShellAssets(cache) {

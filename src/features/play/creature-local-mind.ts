@@ -57,7 +57,7 @@ export async function thinkWithCreature(input: MindInput, generate: (messages: M
       };
       const now = {location:input.location,month:moment.kai.monthName, year:moment.kai.year, season:moment.kai.season,
         day:moment.kai.weekday, light:moment.kai.ark, weather:scene.conditions,
-        justSaid:scene.fieldLine, attention};
+        justSaid:scene.fieldLine, observations:scene.observations, attention};
       const text = (await generate([
         {role:"system",content:[
           "You are the living creature described below. Speak in first person to your explorer. Use your own senses, temperament and needs. Choose your own feelings and interests.",

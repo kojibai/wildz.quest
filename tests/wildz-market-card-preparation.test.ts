@@ -15,9 +15,11 @@ test('small gallery fronts survive complete-object eviction and retire obsolete 
  const rows=Array.from({length:80},(_,i)=>card(`front${i}.receiz.id`));
  const preparer=createWildzMarketCardPreparer({readCard:async()=>asset,decodeImage:async()=>{}});
  const gallery=preparer;
+ assert.equal(gallery.peekGallery(rows).size,0);
  await preparer.prepare(rows);assert.equal(preparer.peek(rows).size,48);
  const fronts=gallery.peekGallery(rows);
  assert.equal(fronts?.size,80);
+ assert.equal(gallery.peekGallery(rows),fronts);
  assert.equal(gallery.peekGallery([rows[0]!]).values().next().value,fronts.values().next().value);
  const revised={...rows[0]!,title:"Updated"};
  assert.equal(gallery.peekGallery([revised]).values().next().value?.card.title,revised.title);
@@ -25,6 +27,7 @@ test('small gallery fronts survive complete-object eviction and retire obsolete 
  assert.ok(wildzMarketCardImageUrl(fronts!.values().next().value!.card).startsWith('data:image/'));
  const transferred={...rows[0]!,ownerHandle:'new_front_owner.receiz.id'};
  gallery.retainGallery([transferred,...rows.slice(1)]);
+ assert.equal(gallery.peekGallery(rows).size,79);
  assert.equal(gallery.peekGallery([rows[0]!]).size,0);
  assert.equal(gallery.peekGallery(rows.slice(1)).size,79);
  await preparer.prepare([transferred]);assert.equal(gallery.peekGallery([transferred]).size,1);

@@ -232,3 +232,33 @@ test("a no-history legacy checkpoint is fully established before retaining later
   assert.equal(digests(), 2, "the established migration prefix does not replay on a later append");
   assert.equal(verifyLivingCard(structuredClone(second)).ok, true);
 });
+
+test("long cold replay checks every intermediate digest with identical portable and cooperative results",async()=>{
+  const {createCreatureObserverMemoryTurn}=await import("../src/features/play/creature-history");
+  let chain=freezeFixture(card().manifest.history!);
+  assert.ok(verifyCreatureHistory(chain).ok);
+  for(let i=1;i<=42;i++){
+    const draft=event(i);
+    const turn=createCreatureObserverMemoryTurn({assetId:chain.assetId,turnId:"turn:"+i,
+      observedAt:draft.occurredAt,ownerActorId:OWNER,userText:'Snow? "turns":[] '+i,
+      creatureText:"Snow on the ridge ❄️. "+i,contextDigest:chain.headDigest,
+      previousTurnDigest:chain.projection.observerMemory?.headDigest??null});
+    chain=appendCreatureHistoryEvent(chain,{...draft,source:{...draft.source,mode:"conversation"},
+      effects:[{kind:"observer-memory",turn}]});
+    assert.equal(chain.projectionDigest,sha256PortableBasis(canonicalPortableCardJson(chain.projection)));
+  }
+  chain=appendCreatureHistoryEvent(chain,event(43));
+  let slices=0;
+  const run=(cold:CreatureHistoryChain)=>verifyCreatureHistoryCooperatively(cold,{now:()=>slices++*5,yield:async()=>{}});
+  assert.ok((await run(structuredClone(chain))).ok);
+  assert.ok(slices>42);
+  assert.ok(verifyCreatureHistory(freezeFixture(structuredClone(chain))).ok);
+  for(const corrupt of ["event","turn","projection"]){
+    const cold=structuredClone(chain);
+    if(corrupt==="event")Object.assign(cold.events[39]!,{resultingProjectionDigest:chain.projectionDigest});
+    if(corrupt==="turn")Object.assign(cold.events[33]!.effects[0]!,{turn:chain.projection.observerMemory!.turns[2]});
+    if(corrupt==="projection")Object.assign(cold.projection.observerMemory!.turns.at(-1)!,{creatureText:"changed"});
+    assert.equal((await run(cold)).ok,false,corrupt);
+    assert.equal(verifyCreatureHistory(cold).ok,false,corrupt);
+  }
+});

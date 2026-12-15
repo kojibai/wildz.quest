@@ -4,8 +4,11 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import manifest from "../src/features/play/field-voice-packs.json" with { type: "json" };
 import calls from "../src/features/play/call-voice-packs.json" with { type: "json" };
+import memories from "../src/features/play/trail-memory-packs.json" with { type: "json" };
+import views from "../src/features/play/trail-view-packs.json" with { type: "json" };
+import advice from "../src/features/play/trail-advice-packs.json" with { type: "json" };
 import replies from "../src/features/play/call-reply-packs.json" with { type: "json" };
-import { callReplyLines, callVoiceLines } from "../src/features/play/call-voice-lines";
+import { callReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
 import moments from "../src/features/play/field-moment-packs.json" with { type: "json" };
 import { fieldMomentLines } from "../src/features/play/field-voice-lines";
 import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
@@ -25,12 +28,17 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.equal(new Set([...manifest.lines,...moments.lines]).size,124);
   assert.deepEqual(calls.lines,callVoiceLines);
   assert.deepEqual(replies.lines,callReplyLines);
-  assert.equal(new Set([...calls.lines,...replies.lines]).size, calls.lines.length+replies.lines.length);
-  for (const bank of [manifest,moments,calls,replies]) verifyBank(bank);
+  assert.deepEqual(advice.lines,trailAdviceLines);
+  assert.deepEqual(views.lines,trailViewLines);
+  assert.deepEqual(memories.lines,trailMemoryLines);
+  const phrases=[calls,replies,advice,views,memories].flatMap(bank=>bank.lines);
+  assert.equal(new Set(phrases).size, phrases.length);
+  for (const bank of [manifest,moments]) verifyBank(bank,true);
+  for (const bank of [calls,replies,advice,views,memories]) verifyBank(bank,false);
 
-  function verifyBank(manifest: typeof moments) {
+  function verifyBank(manifest: typeof moments, field:boolean) {
     assert.equal(manifest.payload,source.payloadId);
-    if (manifest!==calls && manifest!==replies) for(const line of manifest.lines) assert.ok(dialogue.includes(JSON.stringify(line)),line);
+    if (field) for(const line of manifest.lines) assert.ok(dialogue.includes(JSON.stringify(line)),line);
     assert.equal(manifest.packs.length,6*manifest.groups);
     for(let group=0;group<manifest.groups;group++) for(const voice of ["af_heart","am_michael"]) {
       assert.deepEqual(manifest.packs.filter(p=>p.voice===voice && p.group===group).map(p=>p.share),[.05,.11,.17]);
@@ -207,6 +215,11 @@ test("call packs match complete sentences only and keep mixed replies together",
     const reply=first+" "+second;
     assert.equal(packedCallEnd(reply,0),first.length);
     assert.equal(packedCallEnd(reply,first.length),reply.length);
+    const opening="I'd put shelter first.";
+    const tip=opening+" We need more timber, and I spotted some nearby.";
+    assert.equal(packedCallEnd(tip,0),opening.length);
+    assert.equal(packedCallEnd(tip,opening.length),tip.length);
+    assert.equal(packedCallEnd(opening+" Can you help me, Ari?",0),undefined);
     for(const text of [first+"ly",first+" I can see you, Ari.",first.slice(0,-1)]) {
       assert.equal(packedCallEnd(text,0),undefined);
     }

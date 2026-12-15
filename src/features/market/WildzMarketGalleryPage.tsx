@@ -31,6 +31,23 @@ function watchRow(node:Element,rootMargin:string,listener:Watch){
  };
 }
 
+// All ready rows use one resize delivery. Drop registrations as soon as the
+// Market closes, including rows whose final measurement is still queued.
+const sizes=new Map<Element,(rect:DOMRectReadOnly)=>void>();
+let resize:ResizeObserver|undefined;
+function watchSize(node:Element,measure:(rect:DOMRectReadOnly)=>void){
+ const observer=resize??=new ResizeObserver(entries=>{
+  for(const entry of entries)sizes.get(entry.target)?.(entry.contentRect);
+ });
+ sizes.set(node,measure);
+ observer.observe(node);
+ return ()=>{
+  sizes.delete(node);
+  observer.unobserve(node);
+  if(!sizes.size){observer.disconnect();resize=undefined;}
+ };
+}
+
 /** Keep compact decoded fronts in the document. Observers prioritize work;
  * they never remove painted cards during momentum or reverse scrolling. */
 export function WildzMarketGalleryPage({children,active,index,columns,ready=true,partial=false,eager=false,estimatedHeight=450,estimatedWidth=0,onApproach,onNear,onHeight}:{children:ReactNode|((nearby:boolean)=>ReactNode);active:boolean;index:number;columns:1|2;ready?:boolean;partial?:boolean;eager?:boolean;estimatedHeight?:number;estimatedWidth?:number;onApproach?(index:number,near:boolean):void;onNear?(index:number,near:boolean):void;onHeight?(index:number,height:number,width:number):void}){
@@ -49,8 +66,10 @@ export function WildzMarketGalleryPage({children,active,index,columns,ready=true
  const rendered=ready;
  useEffect(()=>{
   const node=element.current;if(!node||!rendered||!active)return;
-  const observer=new ResizeObserver(([entry])=>{if(!entry)return;const rect=entry.contentRect;measured.current={height:rect.height,width:rect.width};onHeight?.(index,rect.height,rect.width);});
-  observer.observe(node);return()=>observer.disconnect();
+  return watchSize(node,rect=>{
+   measured.current={height:rect.height,width:rect.width};
+   onHeight?.(index,rect.height,rect.width);
+  });
  },[rendered,active,columns,index,onHeight]);
  const held=measured.current;
  return <div ref={element} data-gallery-page={index} data-rendered={rendered||undefined} className={styles.galleryPage} style={!rendered?{[partial?'minHeight':'height']:held&&Math.abs(held.width-estimatedWidth)<1?held.height:estimatedHeight}:undefined} aria-hidden={(!rendered&&!partial)||undefined}>

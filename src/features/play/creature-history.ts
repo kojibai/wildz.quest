@@ -841,8 +841,50 @@ export async function resumeCreatureHistoryVerification(
   return true;
 }
 
+// A conversation changes the head before the turn array in canonical JSON.
+// Every projection therefore still requires a complete SHA-256. Reuse only
+// the encoding of the exact same frozen turns, scoped to this single replay.
+function replayEncoder() {
+  let prior: readonly CreatureObserverMemoryTurn[] = [];
+  let body = "";
+  return (projection: CreatureHistoryProjection) => {
+    const memory = projection.observerMemory;
+    if (!memory || memory.turns.length < 16) return canonicalPortableCardJson(projection);
+    const turns = memory.turns;
+    if (turns.length < prior.length || prior.some((turn,i) => turns[i] !== turn)) {
+      prior = [];
+      body = "";
+    }
+    for (let i = prior.length; i < turns.length; i++) {
+      if (!checkedImmutableTurns.has(turns[i]!)) return canonicalPortableCardJson(projection);
+    }
+    const shell = canonicalPortableCardJson({...projection, observerMemory:{...memory,turns:[]}});
+    const marker = '"turns":[]';
+    const index = shell.indexOf(marker);
+    if (index < 0 || index !== shell.lastIndexOf(marker)) return canonicalPortableCardJson(projection);
+    if (turns.length > prior.length) {
+      body += (prior.length ? "," : "") + canonicalPortableCardJson(turns.slice(prior.length)).slice(1,-1);
+      prior = turns;
+    }
+    const at = index + marker.length - 1;
+    return shell.slice(0,at) + body + shell.slice(at);
+  };
+}
+
+// The native operation is available offline. Keep only one digest in flight,
+// with the same portable algorithm if Web Crypto is unavailable or rejected.
+async function backgroundDigest(json: string) {
+  try {
+    const hash = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(json));
+    return "sha256:" + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,"0")).join("");
+  } catch {
+    return sha256PortableBasis(json);
+  }
+}
+
 /** Both restore and synchronous admission consume these same exact checks. */
-function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predecessor?: CreatureHistoryChain) {
+function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predecessor?: CreatureHistoryChain,
+  cooperative = false): Generator<Promise<string> | undefined, void, string | undefined> {
   if (chain.schema !== "receiz.wildz.creature_history.v1"
     || chain.namespace !== CREATURE_HISTORY_NAMESPACE
     || !IDENTITY.test(chain.assetId)
@@ -859,6 +901,8 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
     || predecessor.events.some((event, index) => chain.events[index] !== event))) {
     throw new Error("creature_history_previous_invalid");
   }
+  const encode = !predecessor && chain.events.length >= 16 && isDeeplyFrozenPlainProofData(chain)
+    ? replayEncoder() : canonicalPortableCardJson;
   let projection: CreatureHistoryProjection | null = predecessor?.projection ?? null;
   let lastProjectionDigest: string | undefined;
   let parentDigest = predecessor?.headDigest ?? chain.rootDigest;
@@ -884,7 +928,10 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
       || eventIds.has(event.eventId)
       || (priorUPulse !== null && event.kai.uPulse < priorUPulse)) throw new Error("creature_history_chain_invalid");
     projection = applyEffects(projection, event.effects, event);
-    const expectedProjectionDigest = projectionDigest(projection);
+    // applyEffects already validated the exact resulting projection.
+    const json = encode(projection);
+    const native = cooperative && json.length >= 16384 && globalThis.crypto?.subtle;
+    const expectedProjectionDigest = (native ? yield backgroundDigest(json) : undefined) ?? sha256PortableBasis(json);
     lastProjectionDigest = expectedProjectionDigest;
     if (isAdmittedAuthority(event.source.authority) && !admissionMatches({
       chain,
@@ -932,12 +979,15 @@ export async function verifyCreatureHistoryCooperatively(chain: CreatureHistoryC
     // Prevent another task from changing source bytes between verification slices.
     freezeProofData(chain);
     let started = environment.now();
-    for (const step of creatureHistoryVerificationSteps(chain)) {
-      void step;
+    const steps = creatureHistoryVerificationSteps(chain, undefined, true);
+    let next = steps.next();
+    while (!next.done) {
+      const hash = next.value ? await next.value : undefined;
       if (environment.now() - started >= 4) {
         await environment.yield();
         started = environment.now();
       }
+      next = steps.next(hash);
     }
     if (isDeeplyFrozenPlainProofData(chain)) verifiedImmutableHistories.add(chain);
     return { ok: true, errors: [] };

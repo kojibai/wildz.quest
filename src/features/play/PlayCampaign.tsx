@@ -306,7 +306,10 @@ import {
 import { resolveWildsRequiredLandingPosition, wildsConstructionHeadroomIsClear } from "@/features/play/wilds-grounded-movement";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "@/features/play/wilds-player-body";
 import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities } from "@/features/play/creature-capability-identity";
-import { wildsTerrainElevation, wildsTerrainWaterSurface, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
+import type { TrailObservation, trailQuestion } from "./trail-conversation-context";
+import { recentTrailContact } from "./wilds-trail-guidance";
+import { projectWildsDiscoveryHint } from "./wilds-discovery-hint";
+import { sampleWildsTerrain, wildsTerrainElevation, wildsTerrainWaterSurface, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
 import { projectWildsRenderedLivingObstacles, wildsObstacleBlocksVerticalBand, wildsTerrainObstaclesForTile } from "@/features/play/wilds-terrain-obstacles";
 import { wildsBuildSceneryClearedAt } from './wilds-build-scenery';
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "@/features/play/wilds-structure-support";
@@ -2912,6 +2915,69 @@ export function PlayCampaign({
     workMeters: stewardWorkMeters
   }), [activeAsset?.manifest.name, activeCard.name, availableMaterialLots, livingWorld.pendingCommand, stewardPlacementMode, stewardWorkMeters]);
 
+  // Sample only when a question needs these facts. No world or vault scan
+  // during motion. The current leader and the equipped pack are all we need.
+  const observeTrail = (question:ReturnType<typeof trailQuestion>, place?:string) => {
+    if (!activeAsset || !question || !["build","climb","route","look"].includes(question)) return;
+    const facts:TrailObservation[] = [];
+    if (state.siteSpace.spaceId !== "wildz.space.outer.v1") return ["indoors"] as TrailObservation[];
+    if (place==="in flight" || aerialMode!=="ground") facts.push("in-flight");
+    if (place==="mountain summit") facts.push("summit");
+    if (homeNearby) facts.push("home-nearby");
+    if (nearbyStewardWorkbench) facts.push("workbench-nearby");
+    if (nearbyTrailCache) facts.push("cache-nearby");
+    if (question==="route" || question==="look") {
+      const hint=projectWildsDiscoveryHint(state.encounter);
+      if (hint) facts.push(`hint-${hint.medium}`);
+      if (trackedDestination) facts.push("tracked-point");
+      if (question==="look" && !hint && !facts.includes("in-flight")) {
+        const {surface}=sampleWildsTerrain(state.player.x,state.player.z);
+        facts.push(surface==="deep-water" || surface==="shallow-water" ? surface : `ground-${surface}`);
+      }
+      return facts;
+    }
+    const terrain=sampleWildsTerrain(state.player.x,state.player.z);
+    if (terrain.traversal.some(item=>item.kind==="climb")) facts.push("steep");
+    if (question==="climb") {
+      if (recentTrailContact(state.player,activeAsset.id,kaiUPulse)?.kind==="climb") facts.push("climb-contact");
+      if (activeTraversalCapabilities.includes("climb")) facts.push("can-climb");
+      else if (activeCondition && projectWildsTraversalCapabilities(activeAsset,activeCondition).source.climbing)
+        facts.push("needs-rest-to-climb");
+      if (trailSupportCards.some(card=>projectWildsTraversalCapabilities(card,
+        state.adventureConditions[card.id] ?? emptyAdventureCondition(card.id)).capabilities.includes("climb")))
+        facts.push("climber-in-pack");
+      return facts;
+    }
+    if (nearbyConstructionSite) facts.push("work-in-progress");
+    const water=!!wildsTerrainWaterSurface(terrain.elevation);
+    if (water) {
+      facts.push("water");
+      if (projectWildsStewardPlacement({actorPosition:state.player,point:state.player,blueprintId:"trail-bridge"}).valid)
+        facts.push("bridge-site");
+    }
+    for (const plan of stewardCraft.blueprints) {
+      if (plan.state==="ready") {
+        facts.push(plan.id==="trail-shelter" ? "shelter-materials" : plan.id==="trail-cache" ? "cache-materials"
+          : plan.id==="trail-bridge" ? "bridge-materials" : "workbench-materials");
+      }
+      if (plan.id==="trail-shelter") {
+        if (plan.missing.timber) facts.push("need-timber");
+        if (plan.missing.stone) facts.push("need-stone");
+      }
+    }
+    if (water || facts.includes("in-flight") || nearbyConstructionSite || facts.includes("summit") || facts.includes("steep")) return facts;
+    const wanted=facts.includes("need-timber") ? "timber" : facts.includes("need-stone") ? "stone" : null;
+    if (wanted && constructionSourcesNear(state.player).some(source=>{
+      const {x,z}=source.position;
+      if (source.kind!==wanted || Math.hypot(x-state.player.x,z-state.player.z)>5.5 ||
+        retiredClearanceSources.has(source.sourceId) || wildsBuildSceneryClearedAt(sitePhysical.sceneryClearance??[],x,z,.7)) return false;
+      const harvested=livingWorld.snapshot?.harvestedSources[source.sourceId];
+      return projectWildsResourceAvailability(source,{admittedHarvestedCapacity:harvested?.harvestedCapacity??0,
+        lastHarvestKaiPulse:harvested?.lastHarvestKaiPulse??"0",currentKaiPulse:String(kaiUPulse)}).availableCapacity>0;
+    })) facts.push(wanted==="timber" ? "timber-nearby" : "stone-nearby");
+    return facts;
+  };
+
   const burrowBuilder = useWildsBurrowBuilder({world:livingWorld,physical:sitePhysical,space:state.siteSpace,player:state.player,owner:ownerReceizId,card:activeAsset,feedback:showWorldFeedback,onDig:()=>{spendWorldCapability("burrow");},onEnter:(siteKey)=>dispatch({type:"site-portal",direction:"enter",siteKey,siteRuntime})});
   const selectLivingBuildPiece = (kind: Parameters<typeof continuousBuilder.selectKind>[0]) => {
     beginWorldActionFeedback(); burrowBuilder.close(); setConstructionFocus(null);
@@ -5424,7 +5490,7 @@ export function PlayCampaign({
       {(modalOwner==="talk" || (modalOwner==="none" && (conversation?.mini || (conversation?.transmission && fieldAvailable)))) && conversation && activeAsset && <CreatureConsciousnessPanel
         key={JSON.stringify([ownerReceizId,activeAsset.id,conversation.sequence])} asset={activeAsset} ownerReceizId={ownerReceizId}
         firstName={firstName} kaiMoment={kaiMoment} playerPosition={state.player} journeyMemories={journeyMemories}
-        cardAdmission={cardAdmission} field={{setCallCoversWorld,mini:!!conversation.mini,finishMini:()=>{
+        cardAdmission={cardAdmission} field={{observe:observeTrail,setCallCoversWorld,mini:!!conversation.mini,finishMini:()=>{
           if (!document.hidden) {
             setFarewell({endedAt:performance.now(),owner:ownerReceizId,assetId:activeAsset.id});
             gameplaySurfaceRef.current?.focus({preventScroll:true});

@@ -408,6 +408,26 @@ test("live atlas and heartbeat go directly to the browser network without keepin
   assert.deepEqual(await worker.cacheKeys(SHELL_CACHE), []);
 });
 
+test("first offline reopen retains world surfaces that painted before control, even if one was unavailable", async () => {
+  let online=true;
+  const worker=createWorkerHarness({release:RELEASE,fetch:async request=>{
+    if (!online) throw Error("offline");
+    const path=new URL(request.url).pathname;
+    if (path==="/" || path==="/offline") return new Response("<html></html>",{headers:{"content-type":"text/html"}});
+    if (path.endsWith("scales.webp")) throw Error("unavailable");
+    return new Response(path,{headers:{"content-type":path.endsWith("svg")?"image/svg+xml":"image/webp"}});
+  }});
+  await worker.dispatchExtendable("install");
+  online=false;
+  const count=worker.fetchCalls.length;
+  for (const path of ["/images/market/forest-header.webp","/textures/wilds-forest-loam.webp","/textures/wilds-fur.webp","/brand/explorer-pack-badge.svg","/brand/phi-network-rainbow.svg"]) {
+    const result=await worker.dispatchFetch({method:"GET",mode:"cors",url:"https://wildz.quest"+path});
+    assert.equal(await result.response?.text(),path);
+  }
+  assert.equal(worker.fetchCalls.length,count);
+  assert.equal(await worker.readCached(SHELL_CACHE,"/textures/wilds-scales.webp"),undefined);
+});
+
 test("the arena and explorer retain each public surface offline without admitting unrelated images", async () => {
   let offline = false;
   const worker = createWorkerHarness({release:RELEASE, fetch: async request => {

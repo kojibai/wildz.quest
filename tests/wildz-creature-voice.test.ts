@@ -150,3 +150,29 @@ test("a hush stands alone between normal phrases, preserving words and punctuati
   const phrase="Shells on shore!";
   assert.equal(nextNeuralPhraseEnd(phrase,0,true),phrase.length);
 });
+
+test("a prepared opening transfers once and only to the matching spoken words, voice and mood",async()=>{
+  const {createConversationOpening,createVoicePhraseCache}=await import("../src/features/play/creature-voice-playback");
+  const voice=wildzStreamingVoiceProfile("expression:0123456789abcdef");
+  const other=wildzStreamingVoiceProfile("expression:fedcba9876543210");
+  const audio={samples:new Float32Array([1]),sampleRate:24000};
+  const fresh={...audio,samples:new Float32Array([2])};
+  for(const [words,profile,mood] of [["Hello!",voice,"quiet"],["Hey!",voice,"quiet"],["Hello!",other,"quiet"],["Hello!",voice,"bold"]] as const) {
+    const opening=createConversationOpening(), controller=new AbortController();
+    let signal:AbortSignal|undefined;
+    opening.prepare("Hello!",voice,"quiet",async(_,s)=>{signal=s;return audio;});
+    const take=opening.take(createVoicePhraseCache(),controller.signal);
+    const match=words==="Hello!"&&profile===voice&&mood==="quiet";
+    assert.equal(await take(words,profile,mood,controller.signal,async()=>fresh),match?audio:fresh);
+    assert.equal(signal?.aborted,!match);
+    assert.equal(await take("Afterwards.",voice,"quiet",controller.signal,async()=>fresh),fresh);
+  }
+  const opening=createConversationOpening(),controller=new AbortController();
+  opening.prepare("Hello!",voice,"quiet",async()=>{throw Error("renderer stopped");});
+  const retry=opening.take(createVoicePhraseCache(),controller.signal);
+  assert.equal(await retry("Hello!",voice,"quiet",controller.signal,async()=>fresh),fresh);
+  let aborted=false;
+  opening.prepare("Hello!",voice,"quiet",async(_,s)=>{s.addEventListener("abort",()=>{aborted=true;});return audio;});
+  opening.clear();
+  assert.ok(aborted);
+});

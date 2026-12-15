@@ -11,7 +11,8 @@ import { personalAddress } from "./wilds-field-reaction";
 import {companionTemperament} from "./companion-collection";
 import {creatureVoiceExpression, trailDelivery} from "./creature-voice-expression";
 import {creatureJourney} from "./creature-journey";
-import { recallWildsJourney, type WildsJourneyMemory } from "./wilds-journey";
+import { sharedTrailNote, trailQuestion, type TrailObservation } from "./trail-conversation-context";
+import { describeJourneyMemory, selectJourneyMemory, type WildsJourneyMemory } from "./wilds-journey";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icons } from "@/components/icons";
 import {
@@ -29,12 +30,12 @@ import { creatureVoiceResonance } from "./creature-voice-signature";
 import type { KaiKlokMoment } from "./kai-klok-moment";
 import type { WildzVaultCardMembershipProof } from "@/lib/receiz/wildz-vault-card-admission";
 import {
-  beginCreatureVoiceStream, createVoicePhraseCache,
+  beginCreatureVoiceStream, createVoicePhraseCache, createConversationOpening, creatureVoiceBusy,
   cancelCreatureVoice,
   unlockCreatureVoice,
   type CreatureVoiceChunk
 } from "./creature-voice-playback";
-import { warmLocalNeuralVoice } from "./local-neural-voice";
+import { warmLocalNeuralVoice, localNeuralVoiceReady, renderLocalNeuralVoice } from "./local-neural-voice";
 
 type ObserverResponse = {
   ok?: boolean;
@@ -108,7 +109,8 @@ export function CreatureConsciousnessPanel({
   cardAdmission?: WildzVaultCardMembershipProof | null;
   disabled?: boolean;
   onObserved: (turn: CreatureObserverMemoryTurn) => void;
-  field?: {setCallCoversWorld?:(covered:boolean)=>void; finishMini:()=>void; portrait:React.ReactNode; mini:boolean; resize:(mini:boolean)=>void; transmission?:string; sensor?:TrailSensor; fatigue?:number; volume:number; quote?:string; close:()=>void;
+  field?: {observe?:(question:ReturnType<typeof trailQuestion>,place?:string)=>TrailObservation[]|undefined;
+    setCallCoversWorld?:(covered:boolean)=>void; finishMini:()=>void; portrait:React.ReactNode; mini:boolean; resize:(mini:boolean)=>void; transmission?:string; sensor?:TrailSensor; fatigue?:number; volume:number; quote?:string; close:()=>void;
     phrases:ReturnType<typeof createVoicePhraseCache>; voiceContext:()=>AudioContext|null};
   onSpeakingChange?: (speaking: boolean) => void;
 }) {
@@ -135,6 +137,8 @@ export function CreatureConsciousnessPanel({
   }, [asset, ephemeralTurn]);
   const brain = useMemo(() => projectCreatureBrain(asset), [asset]);
   const thought = useMemo(createThought,[asset,ownerReceizId]);
+  const opening = useMemo(createConversationOpening,[asset,ownerReceizId,firstName]);
+  const fieldPhrases = field?.phrases;
   useEffect(()=>warmCompanionMind(),[]);
   const mounted = useRef(true);
   const phrases = useRef<ReturnType<typeof createVoicePhraseCache> | null>(null);
@@ -189,10 +193,6 @@ export function CreatureConsciousnessPanel({
     }
   };
 
-  const readScene = ():TrailConversation => ({
-    ...(field?.quote && !answered ? {fieldLine:field.quote} : {}),
-    conditions:field?.sensor?.current?.(asset.id,ownerReceizId)
-  });
   // Dictation only enters draft after the explorer has finished speaking.
   // Never send a draft to the network or make a speculative observed turn.
   const sensor = field?.sensor;
@@ -202,21 +202,52 @@ export function CreatureConsciousnessPanel({
   const pulseRef=useRef(uPulse);
   useEffect(()=>{pulseRef.current=uPulse;},[uPulse]);
   const period=[kaiMoment.year,kaiMoment.month,kaiMoment.day,kaiMoment.ark,kaiMoment.beat].join("/");
+  const observe = useRef(field?.observe);
+  useEffect(()=>{ observe.current=field?.observe; },[field?.observe]);
+  const readScene = useCallback((message:string, place?:string):TrailConversation => {
+    const question=trailQuestion(message);
+    const observations=question && observe.current?.(question,place);
+    return {fieldLine:quote, conditions:sensor?.current?.(asset.id,ownerReceizId),
+      ...(observations?.length ? {observations} : {})};
+  },[asset.id,ownerReceizId,sensor,quote]);
   const thoughtKey=useCallback((words:string,scene:TrailConversation,place?:string)=>
-    JSON.stringify([words,period,x,z,scene.fieldLine,scene.conditions,place]),[period,x,z]);
+    JSON.stringify([words,period,x,z,scene.fieldLine,scene.conditions,scene.observations,place]),[period,x,z]);
   useEffect(()=>{
     const message = (liveDraft ?? draft).replace(/\s+/g," ").trim();
     const mind = localMind();
-    if (!mind || loading || disabled || !message || personalAddress(firstName ?? "",message,false)?.direct) return;
+    const privateLine = personalAddress(firstName ?? "",message,false);
+    const offline = typeof navigator!=="undefined" && navigator.onLine===false;
+    // Never allocate the voice model for a draft. On a warm device use idle
+    // time only for a complete known reply, never stream speculative words.
+    const audible = fieldPhrases && !quickVoice && voiceEnabled && localNeuralVoiceReady();
+    if (loading || disabled || !message || (!mind && !(audible && (offline || privateLine?.direct)))) return;
     const timer = window.setTimeout(()=>{
       if (document.hidden) return;
-      const scene = {fieldLine:quote,conditions:sensor?.current?.(asset.id,ownerReceizId)};
+      const prepare = (text:string) => {
+        if (!audible || document.hidden || creatureVoiceBusy() || !localNeuralVoiceReady()) return;
+        const profile = brain.performance.neuralInterface;
+        const mood = companionTemperament(asset) ?? "";
+        opening.prepare(text,profile,mood,(phrase,signal)=>fieldPhrases(phrase,profile,mood,signal,
+          ()=>renderLocalNeuralVoice(phrase,profile,signal,mood)));
+      };
+      if (privateLine?.direct) { prepare(privateLine.words); return; }
+      const question=trailQuestion(message);
+      if (question==="visit" || question==="travel") return;
       const location=sensor?.location?.(asset.id,ownerReceizId);
+      const scene = readScene(message,location);
+      if (!mind) {
+        if (!privateLine && (liveDraft!==null || /[?!.]$/.test(message))) {
+          try { prepare(proofGroundedCreatureReply(brain,message,pulseRef.current,scene)); }
+          catch { /* The submitted turn still resolves through the regular observer. */ }
+        }
+        return;
+      }
       thought.prepare(mind,thoughtKey(message,scene,location),
-        {asset,owner:ownerReceizId,message,scene,location,kai:{uPulse:pulseRef.current,authority,playerPosition:{x,z}}},4500);
+        {asset,owner:ownerReceizId,message,scene,location,kai:{uPulse:pulseRef.current,authority,playerPosition:{x,z}}},4500,
+        decision=>{ if (!privateLine && "speech" in decision) prepare(decision.speech); });
     },220);
-    return ()=>{ window.clearTimeout(timer); thought.clear(); };
-  },[asset,ownerReceizId,draft,liveDraft,thought,quote,sensor,disabled,loading,thoughtKey,authority,x,z,firstName]);
+    return ()=>{ window.clearTimeout(timer); thought.clear(); opening.clear(); };
+  },[asset,ownerReceizId,draft,liveDraft,thought,opening,fieldPhrases,voiceEnabled,quickVoice,brain,quote,sensor,disabled,loading,readScene,thoughtKey,authority,x,z,firstName]);
 
   // A full v1 memory remains intact. The current exchange can still be
   // heard and read without claiming a new turn was sealed over that limit.
@@ -249,7 +280,8 @@ export function CreatureConsciousnessPanel({
   const submit = async (message = draft, handsFree=false) => {
     const normalized = message.replace(/\s+/g, " ").trim();
     if (!normalized || loading || disabled) return;
-    setJournalRecollection(recallWildsJourney(journeyMemories, asset.id, normalized, playerPosition));
+    const journalNote=selectJourneyMemory(journeyMemories,asset.id,normalized,playerPosition);
+    setJournalRecollection(describeJourneyMemory(journalNote, playerPosition));
     const fieldContext = voiceEnabled ? field?.voiceContext() ?? undefined : undefined;
     if (voiceEnabled && !fieldContext) void unlockCreatureVoice().catch(() => false);
     setLoading(true);
@@ -272,7 +304,8 @@ export function CreatureConsciousnessPanel({
           neuralOnly: Boolean(field),
           conversation: Boolean(field),
           fieldContext,
-          phrases: quickVoice ? undefined : field?.phrases ?? (phrases.current ??= createVoicePhraseCache()),
+          phrases: quickVoice ? undefined : fieldPhrases ? opening.take(fieldPhrases,controller.signal)
+            : (phrases.current ??= createVoicePhraseCache()),
           performance: delivery,
           temperament: field ? companionTemperament(asset) ?? "" : brain.memory.innateSelf.temperament
         }, controller.signal, () => {
@@ -297,8 +330,9 @@ export function CreatureConsciousnessPanel({
         return;
       }
     }
-    const scene = readScene();
-    const prepared = thought.take(thoughtKey(normalized,scene,sensor?.location?.(asset.id,ownerReceizId)));
+    const location = sensor?.location?.(asset.id,ownerReceizId);
+    const scene = readScene(normalized,location);
+    const prepared = thought.take(thoughtKey(normalized,scene,location));
     let committed = false;
     let receivedText = false;
     let spokenPrefix = "";
@@ -306,6 +340,17 @@ export function CreatureConsciousnessPanel({
     let attemptedLocal = false;
     let deadline: number | undefined;
     try {
+      // Keep the explorer's journal on this device. It is a personal note,
+      // never evidence for an event or a change in the creature's proof.
+      const question=trailQuestion(normalized);
+      if (question==="visit" || question==="travel") {
+        attemptedLocal=true;
+        const sharedNote=question==="travel"
+          ? journalNote?.kind
+          : sharedTrailNote(journeyMemories,asset.id,playerPosition,location);
+        await completeFromLocalProofTwin(normalized,run,{...scene,sharedNote},voiceStream);
+        return;
+      }
       if (prepared && "speech" in prepared) {
         await completeFromLocalProofTwin(normalized,run,scene,voiceStream,prepared.speech);
         return;
@@ -494,7 +539,7 @@ export function CreatureConsciousnessPanel({
       voice={voiceEnabled} interrupt={interrupt} prepare={calling=>{
         prepareSpokenReply();
         if (calling && field.volume > 0 && !disabled && !quickVoice) {
-          primeCallPack(brain.performance.neuralInterface, companionTemperament(asset), listeningLine(readScene().conditions));
+          primeCallPack(brain.performance.neuralInterface, companionTemperament(asset), listeningLine(readScene("").conditions));
         }
       }}
       toggleVoice={field.volume>0 ? ()=>{ if (voiceEnabled) interrupt(); setVoiceEnabled(!voiceOn); } : undefined}
