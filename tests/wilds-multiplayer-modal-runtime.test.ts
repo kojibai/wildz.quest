@@ -39,6 +39,7 @@ function controller(): WildsMultiplayerController {
     snapshot: null,
     atlasPresence: null,
     remotePlayers: [remotePlayer],
+    fieldPlayers: [remotePlayer],
     selectedPlayer: remotePlayer,
     selectedPlayerId: remotePlayer.playerId,
     selectPlayer: () => {},

@@ -1,3 +1,4 @@
+import { WildsFieldPresence, FIELD_PEER_LIMIT } from "./wilds-field-presence";
 import { preservesDuels } from "./wilds-live-continuity";
 import { deriveKaiKlokMoment } from "./kai-klok-moment";
 import type { WildsRoamingEncounterNotice } from "./wilds-roaming-encounter";
@@ -17,6 +18,7 @@ import {
   validatePresenceMove,
   WILDS_INTERACTION_DISTANCE,
   WILDS_REGION_SIZE,
+  WILDS_PRESENCE_TTL_MS,
   type WildsPresence,
   type WildsRoomMessage
 } from "./multiplayer-core";
@@ -49,6 +51,20 @@ const ledgerKey = Symbol.for("receiz.wilds.multiplayer-ledger.v1");
 function rooms(): Map<string, WildsMultiplayerRoom> {
   const root = globalThis as typeof globalThis & { [ledgerKey]?: Map<string, WildsMultiplayerRoom> };
   return (root[ledgerKey] ??= new Map());
+}
+
+// Route bundles can share a process. Bind the disposable index to the same
+// ledger instance, including a cold rebuild after a module reload.
+const fieldKey = Symbol.for("receiz.wilds.field-presence.v1");
+function fieldPresence() {
+  const root = globalThis as typeof globalThis & { [fieldKey]?: {source: ReturnType<typeof rooms>; index: WildsFieldPresence} };
+  const source = rooms();
+  if (root[fieldKey]?.source !== source) {
+    const index = new WildsFieldPresence();
+    for (const room of source.values()) index.replace(room.roomKey, [], room.players);
+    root[fieldKey] = {source, index};
+  }
+  return root[fieldKey].index;
 }
 
 function emptyRoom(roomKey: string, now: string): WildsMultiplayerRoom {
@@ -109,7 +125,7 @@ export function admitWildsMultiplayerRoom(value: WildsMultiplayerRoom) {
     throw new Error("wilds_multiplayer_room_invalid");
   }
   const current = rooms().get(value.roomKey);
-  if (!current || (value.revision > current.revision && preservesDuels(current, value))) rooms().set(value.roomKey, value);
+  if (!current || (value.revision > current.revision && preservesDuels(current, value))) return restoreWildsMultiplayerRoom(value);
   return rooms().get(value.roomKey)!;
 }
 
@@ -117,6 +133,7 @@ export function restoreWildsMultiplayerRoom(value: WildsMultiplayerRoom) {
   if (value.schema !== "receiz.wilds_multiplayer_room.v1" || !value.roomKey || !Number.isInteger(value.revision)) {
     throw new Error("wilds_multiplayer_room_invalid");
   }
+  fieldPresence().replace(value.roomKey, rooms().get(value.roomKey)?.players ?? [], value.players);
   rooms().set(value.roomKey, value);
   return value;
 }
@@ -127,13 +144,40 @@ export function getWildsMultiplayerSnapshot(roomKey: string, now = new Date().to
   return snapshot(current);
 }
 
+function publicPeer(player: WildsPresence): WildsPresence {
+  return {
+    ...player,
+    roamingCreatures: publicRoamingCreatures(player),
+    activeCard: {
+      ...player.activeCard,
+      stats: { ...player.activeCard.stats },
+      abilities: [{ ...player.activeCard.abilities[0] }, { ...player.activeCard.abilities[1] }]
+    }
+  };
+}
+
+// Only project the response after publishing the full accepted snapshot.
+export function walkingSnapshot(room: WildsMultiplayerSnapshot, self: WildsPresence, retain: readonly string[]) {
+  if (room.players.length <= FIELD_PEER_LIMIT) return room;
+  const keep = new Set(fieldPresence().read(self.playerId, self, Date.parse(self.lastSeenAt), retain)
+    .players.map(peer => peer.playerId));
+  keep.add(self.playerId);
+  return {...room, players: room.players.filter(p => keep.has(p.playerId))};
+}
+
 export function getWildsAtlasPresence(input: {
   actorId: string;
   center: { x: number; z: number };
   now?: number;
   maxClusters?: number;
+  field?: boolean;
+  retain?: readonly string[];
 }) {
   const now = input.now ?? Date.now();
+  if (input.field) {
+    const view = fieldPresence().read(input.actorId, input.center, now, input.retain);
+    return {...view, players: view.players.map(publicPeer)};
+  }
   const newestByPlayer = new Map<string, WildsPresence>();
   for (const stored of rooms().values()) {
     for (const player of expirePresence(stored.players, now)) {
@@ -151,15 +195,7 @@ export function getWildsAtlasPresence(input: {
   // anonymous and are represented only by regional counts below.
   const visiblePlayers = players
     .filter((player) => player.status !== "private")
-    .map((player): WildsPresence => ({
-      ...player,
-      roamingCreatures: publicRoamingCreatures(player),
-      activeCard: {
-        ...player.activeCard,
-        stats: { ...player.activeCard.stats },
-        abilities: [{ ...player.activeCard.abilities[0] }, { ...player.activeCard.abilities[1] }]
-      }
-    }));
+    .map(publicPeer);
   const visibleIds = new Set(visiblePlayers.map((player) => player.playerId));
   const clusters = new Map<string, {
     id: string;
@@ -214,8 +250,12 @@ export function heartbeatWildsPresence(input: {
   now?: string;
 }) {
   const now = input.now ?? new Date().toISOString();
-  const room = getWildsMultiplayerSnapshot(input.roomKey, now);
-  const previous = room.players.find((player) => player.playerId === input.playerId);
+  const room = rooms().get(input.roomKey) ?? emptyRoom(input.roomKey, now);
+  const previous = room.players.find(player => player.playerId === input.playerId &&
+    Date.parse(now) - Date.parse(player.lastSeenAt) <= WILDS_PRESENCE_TTL_MS);
+  if (previous && Date.parse(previous.lastSeenAt) > Date.parse(now)) {
+    return {self: previous, snapshot: snapshot(room)};
+  }
   const movement = validatePresenceMove(previous ? { x: previous.x, z: previous.z, at: previous.lastSeenAt } : null, { x: input.x, z: input.z, at: now });
   if (!movement.ok) throw new Error(movement.error);
   const presence: WildsPresence = {
@@ -232,7 +272,8 @@ export function heartbeatWildsPresence(input: {
     roamingCreatures: input.practice ? [] : (input.roamingCreatures ?? []).map(creature => ({ ...creature }))
   };
   const players = [...room.players.filter((player) => player.playerId !== input.playerId), presence];
-  const saved = save({ ...room, players, capabilities: undefined } as unknown as WildsMultiplayerRoom, now);
+  const saved = save({ ...room, players }, now);
+  fieldPresence().update(input.roomKey, presence);
   return { self: presence, snapshot: snapshot(saved) };
 }
 
@@ -254,6 +295,7 @@ export function applyAuthorizedRiftPresence(input: {
     z: input.destination.z,
     lastSeenAt: now
   } : player);
+  fieldPresence().update(input.roomKey, players.find(player => player.playerId === input.playerId)!);
   return snapshot(save({ ...room, players, capabilities: undefined } as unknown as WildsMultiplayerRoom, now));
 }
 

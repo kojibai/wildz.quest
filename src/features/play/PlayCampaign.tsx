@@ -991,6 +991,8 @@ export function PlayCampaign({
     // unauthenticated live players into an isolated local session.
     enabled: enabled && Boolean(activeAsset),
     surfaceOpen: multiplayerRosterOpen,
+    mapOpen,
+    meetId: destination?.peerId,
     style: explorerStyle,
     position: state.player,
     activeCard: activeAsset,
@@ -5057,7 +5059,7 @@ export function PlayCampaign({
               contactSurfaceAt={embodiedSnapshot.surfaceAt}
               onPresenceSound={presentation.playContact}
               character={character} look={look}
-              remotePlayers={multiplayer.remotePlayers}
+              remotePlayers={multiplayer.fieldPlayers}
               qualityProfile={qualityProfile}
               onFrameSample={reportFrameSample}
               onAerialModeChange={setAerialMode}

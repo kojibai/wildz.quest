@@ -72,7 +72,6 @@ import {
 import { creatureForm } from "@/features/play/creature-catalog";
 import type { BattleFighter } from "@/features/play/battle-engine";
 import type { HotspotCover } from "@/features/play/hidden-hotspots";
-import { indexWildsExplorers } from "./wilds-nearby-presence";
 import type { WildsPresence } from "@/features/play/multiplayer-core";
 import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
@@ -637,9 +636,7 @@ function WildsScene({
   const worldSparkleCount = Math.round(54 * qualityProfile.particles);
   const fogNear = qualityProfile.tier === "low" ? 9 : 10;
   const fogFar = qualityProfile.tier === "low" ? 38 : qualityProfile.tier === "medium" ? 46 : 52;
-  const explorers = useMemo(() => indexWildsExplorers(remotePlayers), [remotePlayers]);
-  const visibleRemotePlayers = useMemo(() => explorers({ x: state.player.x, z: state.player.z }),
-    [explorers, state.player.x, state.player.z]);
+  const visibleRemotePlayers = remotePlayers;
   const activeAsset = useMemo(
     () => trailCard(state.inventory, state.selectedAssetId) ?? null,
     [state.inventory, state.selectedAssetId]
@@ -1919,7 +1916,6 @@ function RemoteExplorer({
   siteSpace: WildsSiteSpaceState;
   terrainElevation: number;
 }) {
-  const group = useRef<THREE.Group>(null);
   const actorPosition = useMemo(() => {
     const actorElevation = arenaFloorY(siteSpace.spaceId, player.x, player.z,
       wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, player.x, player.z, Number.NaN));
@@ -1930,6 +1926,18 @@ function RemoteExplorer({
       { actorElevation: Number.isFinite(actorElevation) ? actorElevation : undefined, anchorElevation: terrainElevation }
     );
   }, [localPlayer.x, localPlayer.z, player.x, player.z, siteRuntime, siteSpace.spaceId, terrainElevation]);
+  return <RemoteExplorerAvatar player={player} localPlayer={localPlayer} onSelect={onSelect}
+    actorPosition={actorPosition} terrainElevation={terrainElevation} />;
+}
+
+export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPosition, terrainElevation}: {
+  player: WildsPresence;
+  localPlayer: {x: number; z: number};
+  onSelect: (player: WildsPresence) => void;
+  actorPosition: [number, number, number];
+  terrainElevation: number;
+}) {
+  const group = useRef<THREE.Group>(null);
   const initialPosition = useRef(actorPosition);
   const travel = useRef({ remaining: 0, stamp: player.lastSeenAt, moving: false });
   const displayedWorld = useRef(new THREE.Vector3(player.x, actorPosition[1] + terrainElevation, player.z));

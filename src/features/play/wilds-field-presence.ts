@@ -1,0 +1,162 @@
+import { WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
+import { sanitizeWildsRoamingPresence } from "./wilds-roaming-presence";
+
+type Point = { x: number; z: number };
+type Entry = { player: WildsPresence; room: string; seen: number; cells: string[]; stack?: string };
+const cell = (v: number) => Math.floor(v / 24);
+const key = ({x, z}: Point) => cell(x) + ":" + cell(z);
+export const FIELD_PEER_LIMIT = 64;
+const range = 48; // Prefetch beyond the 28 m draw radius, including across room seams.
+
+// Spawn points can have thousands of actors at exactly the same coordinate.
+// Only split an overcrowded cell. Actors with roaming pets have independent
+// distances and must always be considered individually.
+class FieldCell {
+  readonly rows = new Set<Entry>();
+  readonly stacks = new Map<string, Set<Entry>>();
+
+  add(entry: Entry) {
+    if (this.rows.size < FIELD_PEER_LIMIT * 4 || entry.player.roamingCreatures?.length) {
+      this.rows.add(entry);
+      return;
+    }
+    const id = entry.player.x + ":" + entry.player.z;
+    entry.stack = id;
+    let stack = this.stacks.get(id);
+    if (!stack) this.stacks.set(id, stack = new Set());
+    stack.add(entry);
+  }
+
+  remove(entry: Entry) {
+    if (entry.stack) {
+      const stack = this.stacks.get(entry.stack);
+      stack?.delete(entry);
+      if (!stack?.size) this.stacks.delete(entry.stack);
+    } else this.rows.delete(entry);
+    return this.rows.size === 0 && this.stacks.size === 0;
+  }
+}
+
+// A disposable index of the accepted room rows. Never store cards separately,
+// extend a lease on read, or use proximity as permission to act for a player.
+export class WildsFieldPresence {
+  private latest = new Map<string, Entry>();
+  private cells = new Map<string, FieldCell>();
+  private buckets = new Map<number, Set<Entry>>();
+  private visible = 0;
+
+  private remove(entry: Entry) {
+    this.latest.delete(entry.player.playerId);
+    if (entry.player.status !== "private") this.visible--;
+    for (const id of entry.cells) {
+      if (this.cells.get(id)?.remove(entry)) this.cells.delete(id);
+    }
+    const bucket = Math.floor(entry.seen/1000);
+    const rows = this.buckets.get(bucket);
+    rows?.delete(entry);
+    if (!rows?.size) this.buckets.delete(bucket);
+  }
+
+  replace(room: string, before: readonly WildsPresence[], after: readonly WildsPresence[]) {
+    for (const player of before) {
+      const entry = this.latest.get(player.playerId);
+      if (entry?.room === room) this.remove(entry);
+    }
+    for (const player of after) this.update(room,player);
+  }
+
+  update(room: string, player: WildsPresence) {
+    const seen = Date.parse(player.lastSeenAt);
+    const old = this.latest.get(player.playerId);
+    if (!Number.isFinite(seen) || (old && old.seen > seen)) return;
+    if (old) this.remove(old);
+    const entry: Entry = {player: player.roamingCreatures?.length
+      ? {...player, roamingCreatures:sanitizeWildsRoamingPresence(player, player.roamingCreatures)}
+      : player, room, seen, cells:[]};
+    this.latest.set(player.playerId,entry);
+    const bucket = Math.floor(seen/1000);
+    let rows = this.buckets.get(bucket);
+    if (!rows) this.buckets.set(bucket,rows = new Set());
+    rows.add(entry);
+    if (player.status === "private") return;
+    this.visible++;
+    entry.cells.push(key(player));
+    // A companion may roam near the observer while its owner is far away.
+    if (player.roamingCreatures?.length) {
+      for (const pet of entry.player.roamingCreatures ?? []) {
+        const id = key(pet);
+        if (!entry.cells.includes(id)) entry.cells.push(id);
+      }
+    }
+    for (const id of entry.cells) {
+      let entries = this.cells.get(id);
+      if (!entries) this.cells.set(id, entries = new FieldCell());
+      entries.add(entry);
+    }
+  }
+
+  read(actorId: string, center: Point, now: number, retain: readonly string[] = []) {
+    if (![center.x, center.z].every(v => Number.isFinite(v) && Math.abs(v) <= 1_000_000)) {
+      throw new Error("wilds_atlas_position_invalid");
+    }
+    const cutoff = now - WILDS_PRESENCE_TTL_MS;
+    for (const [bucket,rows] of this.buckets) {
+      if ((bucket+1)*1000 <= cutoff) for (const entry of rows) this.remove(entry);
+    }
+    const pinned = new Set(retain.slice(0,16));
+    const players: WildsPresence[] = [];
+    const distances: number[] = [];
+    const visited = new Set<Entry>();
+    const include = (entry: Entry) => {
+      const {player:p, seen} = entry;
+      if (p.playerId===actorId || p.status==="private" || seen<cutoff || seen>now+WILDS_PRESENCE_TTL_MS) return;
+      if (entry.cells.length > 1) {
+        if (visited.has(entry)) return;
+        visited.add(entry);
+      }
+      let distance = (center.x-p.x)**2 + (center.z-p.z)**2;
+      if (p.roamingCreatures?.length && !p.practice) {
+        for (const pet of p.roamingCreatures) distance = Math.min(distance,(center.x-pet.x)**2+(center.z-pet.z)**2);
+      }
+      if (distance > range*range && !pinned.has(p.playerId) && this.visible > FIELD_PEER_LIMIT) return;
+      if (pinned.has(p.playerId)) distance = -1;
+      if (players.length === FIELD_PEER_LIMIT && distance >= distances[FIELD_PEER_LIMIT-1]!) return;
+      let at = Math.min(players.length,FIELD_PEER_LIMIT-1);
+      while (at && distances[at-1]! > distance) {
+        distances[at]=distances[at-1]!;
+        players[at]=players[at-1]!;
+        at--;
+      }
+      distances[at]=distance;
+      players[at]=p;
+    };
+    if (this.latest.size <= FIELD_PEER_LIMIT) {
+      for (const entry of this.latest.values()) include(entry);
+    } else {
+      for (const id of pinned) {
+        const entry = this.latest.get(id);
+        if (entry) include(entry);
+      }
+      for (let x=cell(center.x-range); x<=cell(center.x+range); x++) {
+        for (let z=cell(center.z-range); z<=cell(center.z+range); z++) {
+          const nearby = this.cells.get(x + ":" + z);
+          if (!nearby) continue;
+          for (const entry of nearby.rows) if (!pinned.has(entry.player.playerId)) include(entry);
+          for (const stack of nearby.stacks.values()) {
+            let remaining = FIELD_PEER_LIMIT;
+            for (const entry of stack) {
+              if (pinned.has(entry.player.playerId) || entry.player.playerId === actorId ||
+                  entry.seen < cutoff || entry.seen > now + WILDS_PRESENCE_TTL_MS) continue;
+              include(entry);
+              // All later entries tie. Retained peers were included up front.
+              if (--remaining === 0) break;
+            }
+          }
+        }
+      }
+    }
+    const own = this.latest.get(actorId);
+    const total = this.visible - (own && own.player.status!=="private" ? 1 : 0);
+    return {players, total, clusters:[]};
+  }
+}

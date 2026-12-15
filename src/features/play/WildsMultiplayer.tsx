@@ -179,7 +179,7 @@ export function WildsMultiplayer({
           setRosterOpen((value) => !value);
         }} type="button">
           <i />
-          <span>{multiplayer.remotePlayers.length}</span>
+          <span>{multiplayer.atlasPresence?.total ?? multiplayer.remotePlayers.length}</span>
         </button>
         <button aria-label="Share Wildz invite" className="wilds-live-share" disabled={!interactionEnabled} onClick={async () => {
           if (!interactionEnabled) return;

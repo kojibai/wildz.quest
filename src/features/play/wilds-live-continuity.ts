@@ -16,6 +16,21 @@ export function livePeers(previous: readonly WildsPresence[], incoming: readonly
   return Array.from(peers.values()).filter(player => player.status !== "private");
 }
 
+// Keep the delivered field, the actors already on screen and a small
+// overlap for missed packets. Closing a global view must release its rows.
+export function fieldPeers(previous: readonly WildsPresence[], incoming: readonly WildsPresence[],
+  keep: ReadonlySet<string>, now = Date.now()) {
+  if (previous.length + incoming.length <= 96) return livePeers(previous, incoming, now);
+  const wanted = new Set(incoming.map(p => p.playerId));
+  const held: WildsPresence[] = [];
+  let spare = Math.max(0, 96 - wanted.size - keep.size);
+  for (const p of previous) {
+    if (wanted.has(p.playerId) || keep.has(p.playerId)) held.push(p);
+    else if (spare > 0) { held.push(p); spare--; }
+  }
+  return livePeers(held, incoming, now);
+}
+
 export function advanceRoom(current: WildsMultiplayerSnapshot | null, next: WildsMultiplayerSnapshot,
   roomKey: string, selfId: string) {
   if (next.roomKey !== roomKey) return current;

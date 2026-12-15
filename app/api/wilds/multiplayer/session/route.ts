@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { heartbeatWildsPresence } from "@/features/play/multiplayer-ledger";
+import { heartbeatWildsPresence, walkingSnapshot } from "@/features/play/multiplayer-ledger";
 import { authorizeWildsMultiplayerHeartbeatCard, authorizeWildsRoamingPresence, hydrateWildsRoomFromReceiz, parseWildsRoomKey, publishWildsPresenceToReceiz, resolveWildsMultiplayerActor } from "@/lib/receiz/wilds-multiplayer-server";
 import { wildsMultiplayerError } from "@/lib/receiz/wilds-multiplayer-response";
 
@@ -7,6 +7,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
+  const receivedAt = new Date().toISOString();
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   try {
     const roomKey = parseWildsRoomKey(body?.roomKey);
@@ -24,7 +25,10 @@ export async function POST(request: NextRequest) {
     );
     const roamingCreatures = authorizeWildsRoamingPresence(actor, body?.roamingCreatures);
     await hydrateWildsRoomFromReceiz(request, roomKey);
+    // Slow room recovery must not give an old pose a new timestamp.
+    if (request.signal.aborted) return new NextResponse(null, { status: 499 });
     const result = heartbeatWildsPresence({
+      now: receivedAt,
       roomKey,
       playerId: actor.playerId,
       handle: actor.handle,
@@ -40,7 +44,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       ok: true,
       actor: { playerId: actor.playerId, handle: actor.handle, practice: actor.practice },
-      ...result,
+      self: result.self,
+      snapshot: request.headers.get("x-wildz-view") === "field"
+        ? walkingSnapshot(result.snapshot, result.self, [])
+        : result.snapshot,
       publication
     });
   } catch (error) {

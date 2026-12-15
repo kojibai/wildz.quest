@@ -9,16 +9,20 @@ type Encounter = { owner: WildsPresence; creature: WildsRoamingCreaturePresence 
 // Keep the closest few in stable atlas order on ties. Avoid allocating a
 // sorted copy of the crowd on every joystick tick, even in a packed plaza.
 function nearest<T>(values: readonly T[], at: (value: T) => Point, rankBy: (value: T) => Point,
-  radius: number, limit: number) {
+  radius: number, limit: number, id?: (value:T) => string) {
   const candidates = indexWildsPoints(values, at);
-  return (center: Point) => {
+  return (center: Point, shown?: ReadonlySet<string>) => {
     const result: T[] = [];
     const distances: number[] = [];
-    for (const entry of candidates(center, radius)) {
+    for (const entry of candidates(center, radius + (shown?.size ? 2 : 0))) {
       const point = at(entry);
-      if (!(Math.hypot(point.x - center.x, point.z - center.z) <= radius)) continue;
+      // Hold an existing actor through small range and ranking changes.
+      // Never keep an absent actor or add extra meshes to the draw budget.
+      const held = id && shown?.has(id(entry));
+      const range = Math.hypot(point.x - center.x, point.z - center.z);
+      if (!(range <= radius + (held ? 2 : 0))) continue;
       const owner = rankBy(entry);
-      const distance = (owner.x - center.x) ** 2 + (owner.z - center.z) ** 2;
+      const distance = shown && id ? range - (held ? 1.5 : 0) : (owner.x - center.x) ** 2 + (owner.z - center.z) ** 2;
       if (result.length === limit && distance >= distances[limit - 1]!) continue;
       let i = Math.min(result.length, limit - 1);
       while (i > 0 && distances[i - 1]! > distance) {
@@ -34,7 +38,7 @@ function nearest<T>(values: readonly T[], at: (value: T) => Point, rankBy: (valu
 }
 
 export function indexWildsExplorers(players: readonly WildsPresence[]) {
-  return nearest(players, player => player, player => player, 28, 12);
+  return nearest(players, player => player, player => player, 28, 12, player => player.playerId);
 }
 
 export function indexWildsChallenges(players: readonly WildsPresence[], selfId: string) {
