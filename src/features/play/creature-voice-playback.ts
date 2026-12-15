@@ -408,15 +408,27 @@ function conditionNeuralVoice(
   const fadeSamples = Math.max(1, Math.round(sampleRate * .008));
   const momentSeed = (Math.trunc(speakingMoment.uPulse) ^ profile.seed) >>> 0;
   const momentPresence = .985 + (momentSeed % 31) / 1_000;
-  for (let index = 0; index < samples.length; index += 1) {
-    const phase = (initialBreathPhase + index / sampleRate / breathCycleSeconds) % 1;
-    const goldenBreath = phase < KAI_BREATH_INHALE_SHARE
-      ? .94 + Math.sin(phase / KAI_BREATH_INHALE_SHARE * Math.PI / 2) * .06
-      : 1 - Math.sin((phase - KAI_BREATH_INHALE_SHARE)
-        / (1 - KAI_BREATH_INHALE_SHARE) * Math.PI / 2) * .06;
-    const fadeIn = Math.min(1, index / fadeSamples);
-    const fadeOut = Math.min(1, (samples.length - index - 1) / fadeSamples);
-    samples[index] = source[index]! * (goldenBreath * momentPresence * Math.max(0, Math.min(fadeIn, fadeOut)));
+  // Advance the same sine envelope by a rotation per sample. Re-anchor
+  // at every breath boundary and every 256 samples to bound roundoff.
+  const cycle = sampleRate * breathCycleSeconds;
+  if (!Number.isFinite(initialBreathPhase) || !(cycle > 0)) throw Error("wildz_invalid_voice_timing");
+  for (let index = 0; index < samples.length;) {
+    const phase = (initialBreathPhase + index / cycle) % 1;
+    const inhale = phase < KAI_BREATH_INHALE_SHARE;
+    const begin = inhale ? 0 : KAI_BREATH_INHALE_SHARE;
+    const end = inhale ? KAI_BREATH_INHALE_SHARE : 1;
+    const stop = Math.min(samples.length, index + 256, index + Math.ceil((end - phase) * cycle));
+    const angle = Math.PI / (2 * (end-begin));
+    const stepSin = Math.sin(angle / cycle), stepCos = Math.cos(angle / cycle);
+    let sine = Math.sin((phase - begin) * angle), cosine = Math.cos((phase - begin) * angle);
+    const base = inhale ? .94 : 1, depth = inhale ? .06 : -.06;
+    for (; index < stop; index++) {
+      const fade = Math.min(index, samples.length - index - 1, fadeSamples) / fadeSamples;
+      samples[index] = source[index]! * ((base + sine * depth) * momentPresence * fade);
+      const next = sine * stepCos + cosine * stepSin;
+      cosine = cosine * stepCos - sine * stepSin;
+      sine = next;
+    }
   }
   return samples;
 }

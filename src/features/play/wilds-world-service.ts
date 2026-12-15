@@ -47,8 +47,11 @@ import { sampleWildsTerrain } from "./wilds-terrain-authority";
 import { achievementGrantCandidates } from "./wilds-saga-achievements";
 import { wildsSagaFramework } from "./wilds-saga-content";
 import { projectWildsSaga } from "./wilds-saga-director";
-import { projectSagaTournament, settleSagaTournament, type WildsTournamentProjection } from "./wilds-saga-tournament";
-import { projectSagaTrainers, type WildsTrainerBattleMemory, type WildsTrainerProjection } from "./wilds-saga-trainers";
+import { createArenaPath } from "../games/mortal-arena/campaign";
+import { arenaNpcReplayCheck, createCanonicalArenaSession } from "../games/mortal-arena/canonical-adapter";
+import { verifyArenaReceipt, type ArenaReceipt } from "./arena/receipt";
+import { enterTournament, recordTournamentResult, tournamentChallenge, projectSagaTournament, settleSagaTournament, type WildsTournamentProjection } from "./wilds-saga-tournament";
+import { projectCampaignOpponentFromTrainer, projectSagaTrainers, type WildsTrainerBattleMemory, type WildsTrainerProjection } from "./wilds-saga-trainers";
 import type { WildsGameplayVerb } from "./wilds-saga-types";
 import { createWildsTeam, joinWildsTeam, scoreWildsLeague } from "./wilds-team-league";
 import { acceptWildsInvite, assembleWildsSquad, changeWildsRole, inviteWildsPlayer, reportWildsAbuse, scheduleWildsTeamEvent, type WildsSocialTeam } from "./wilds-social-core";
@@ -140,6 +143,7 @@ export type WildsWorldCommand = (
   | { type: "storage.material.move"; lotId: string; cacheId: string; direction: "deposit" | "withdraw"; actorPosition: { x: number; z: number }; commandId: string }
   | { type: "story.contribute"; dayId: string; objectiveId: string; verb: WildsGameplayVerb; amount: number; position?: { x: number; z: number }; cardProofDigest?: string; commandId: string }
   | { type: "story.trainer_battle"; dayId: string; trainerId: string; matchId: string; outcome: "player_victory" | "trainer_victory" | "fled"; cardProofDigest: string; commandId: string }
+  | { type: "story.tournament_battle"; tournamentId: string; receipt: ArenaReceipt; cardProofDigest: string; commandId: string }
   | { type: "story.tournament_enter"; tournamentId: string; qualificationGrantId: string; cardProofDigest: string; commandId: string }
 ) & { kai?: KaiTemporalRoot };
 
@@ -240,7 +244,8 @@ export class WildsWorldService {
 
   private sagaTrainers(saga: ReturnType<WildsWorldService["sagaAt"]>["saga"]) {
     const memories = Object.values(this.projection.trainers).flatMap((trainer) => Array.isArray(trainer.battleMemories) ? trainer.battleMemories as WildsTrainerBattleMemory[] : []);
-    const playerLevel = Math.max(1, ...Object.values(this.projection.players).map((player) => player.trainerLevel));
+    let playerLevel = 1;
+    for (const id in this.projection.players) playerLevel = Math.max(playerLevel, this.projection.players[id]!.trainerLevel);
     return projectSagaTrainers({ saga, playerLevel, battleMemories: memories });
   }
 
@@ -546,6 +551,7 @@ export class WildsWorldService {
     }
     const storyCommand = command.type === "story.contribute"
       || command.type === "story.trainer_battle"
+      || command.type === "story.tournament_battle"
       || command.type === "story.tournament_enter";
     if (storyCommand) {
       const { saga } = this.sagaAt(authority);
@@ -937,15 +943,46 @@ export class WildsWorldService {
       const trainer = { ...current, battleMemories: [...battleMemories, memory].slice(-128), settledMatchId: command.matchId, lastOutcome: command.outcome };
       const xpAward = command.outcome === "player_victory" ? 50 : command.outcome === "trainer_victory" ? 15 : 0;
       events.push(this.append("story.trainer_battle_settled", { trainer, playerId: authority.actorId, outcome: command.outcome, xpAward }, authority, command.commandId));
+    } else if (command.type === "story.tournament_battle") {
+      if (!authority.card) throw new Error("wilds_world_verified_card_required");
+      const { saga } = this.sagaAt(authority);
+      const current = this.projection.tournaments[command.tournamentId] as WildsTournamentProjection | undefined;
+      const receipt = command.receipt;
+      if (!current || current.dayId !== saga.dayId) throw new Error("wilds_story_tournament_inactive");
+      const prior = current.matches.find(m => m.id === receipt.encounterId);
+      if (prior?.settledBy === "admitted" && prior.settledEventId === receipt.digest && prior.entrantIds.includes(authority.actorId)) {
+        return { events, projection: this.projection };
+      }
+      const trainers = saga.chapter.trainers.map(t => this.projection.trainers[t.id] as WildsTrainerProjection).filter(Boolean);
+      const challenge = tournamentChallenge(current, authority.actorId, trainers);
+      const owner = authority.card.manifest.ownerReceizId;
+      if (!challenge || receipt.encounterId !== challenge.match.id || receipt.actorId !== owner) throw new Error("wilds_tournament_match_invalid");
+      const session = createCanonicalArenaSession({
+        roster: [authority.card], path: createArenaPath(owner), opponent: projectCampaignOpponentFromTrainer(challenge.trainer)
+      });
+      if (canonicalPortableCardJson(receipt.definition) !== canonicalPortableCardJson(session.definition)
+        || !verifyArenaReceipt(receipt, { ...session.verification, verifyReplayFrame: arenaNpcReplayCheck(session) }).ok) {
+        throw new Error("wilds_tournament_receipt_invalid");
+      }
+      const winner = receipt.consequences.winnerTeamId;
+      if (!winner) throw new Error("wilds_tournament_draw_rematch");
+      const tournament = recordTournamentResult({
+        tournament: current, matchId: challenge.match.id, settledEventId: receipt.digest,
+        winnerId: winner === owner ? authority.actorId : challenge.rival.id
+      });
+      events.push(this.append("story.tournament_round_settled", { tournament, matchId: challenge.match.id, rivalName: challenge.trainer.name }, authority, command.commandId));
     } else if (command.type === "story.tournament_enter") {
       if (!authority.card) throw new Error("wilds_world_verified_card_required");
       const current = this.projection.tournaments[command.tournamentId] as WildsTournamentProjection & { enteredPlayerIds?: string[] } | undefined;
       const player = this.projection.players[authority.actorId];
       const grant = player?.achievementGrants[command.qualificationGrantId];
-      if (!current || current.phase === "settled") throw new Error("wilds_story_tournament_inactive");
-      if (!grant || grant.playerId !== authority.actorId || grant.definitionId !== this.sagaAt(authority).saga.chapter.tournament.qualificationAchievementId) throw new Error("wilds_story_tournament_qualification_required");
+      const { saga } = this.sagaAt(authority);
+      if (!current || current.dayId !== saga.dayId || current.phase !== "open") throw new Error("wilds_story_tournament_inactive");
+      if (!grant || grant.playerId !== authority.actorId || grant.scopeInstanceId !== saga.dayId || grant.definitionId !== saga.chapter.tournament.qualificationAchievementId) throw new Error("wilds_story_tournament_qualification_required");
+      const seeded = enterTournament(current, authority.actorId, player!.trainerXp);
+      if (seeded === current && current.enteredPlayerIds?.includes(authority.actorId)) return { events, projection: this.projection };
       const enteredPlayerIds = current.enteredPlayerIds?.includes(authority.actorId) ? current.enteredPlayerIds : [...(current.enteredPlayerIds ?? []), authority.actorId];
-      events.push(this.append("story.tournament_entered", { tournament: { ...current, enteredPlayerIds } }, authority, command.commandId));
+      events.push(this.append("story.tournament_entered", { tournament: { ...seeded, enteredPlayerIds } }, authority, command.commandId));
     } else if (command.type === "boss.track") {
       const boss = this.projection.bosses[command.bossId];
       if (!boss) throw new Error("wilds_world_boss_missing");

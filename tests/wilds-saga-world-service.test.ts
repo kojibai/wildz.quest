@@ -1,3 +1,10 @@
+import { createCanonicalArenaSession, advanceCanonicalArenaSession } from "../src/features/games/mortal-arena/canonical-adapter.js";
+import { createArenaPath } from "../src/features/games/mortal-arena/campaign.js";
+import { projectCampaignOpponentFromTrainer, type WildsTrainerProjection } from "../src/features/play/wilds-saga-trainers.js";
+import { tournamentChallenge, type WildsTournamentProjection } from "../src/features/play/wilds-saga-tournament.js";
+import { sealArenaReceipt } from "../src/features/play/arena/receipt.js";
+import { createArenaTranscript } from "../src/features/play/arena/transcript.js";
+
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { deriveKaiKlokMoment, type KaiArkName } from "../src/features/play/kai-klok-moment.js";
@@ -130,4 +137,47 @@ describe("authoritative Kai saga lifecycle", () => {
     assert.equal(service.snapshot().story.activeChapter?.dayId, nextDay.dayId);
     assert.equal(Object.values(service.snapshot().tournaments)[0]?.phase, "settled");
   });
+});
+
+it("admits a late qualifier into a playable bracket and verifies the actual Adventure receipt before advancing", () => {
+  const { moment, occurredAt } = fixtureForArk("Purify");
+  const saga = projectWildsSaga({ moment, framework: wildsSagaFramework(), memories: [] });
+  const service = new WildsWorldService();
+  const actorId = "player:ari";
+  const card = sealCollectedCard({ capturedAt: occurredAt, encounterId: "arena:qualifier", formId: "mintcub-1", ownerReceizId: actorId });
+  const authority = { actorId, canonical: true, card, pulse: occurredAt, occurredAt };
+  for (const node of saga.chapter.missions.find(m => m.primary)!.nodes) {
+    service.execute({type:"story.contribute", dayId:saga.dayId, objectiveId:node.id, amount:node.target, verb:node.acceptedVerbs[0]!, commandId:"command:" + node.id}, authority);
+  }
+  const tournamentId = saga.chapter.tournament.id + ":" + saga.dayId;
+  const qualificationGrantId = service.snapshot().players[actorId]!.achievementGrantIds[0]!;
+  const entry = { type: "story.tournament_enter" as const, commandId:"command:join", tournamentId, qualificationGrantId, cardProofDigest:card.proof.digest };
+  assert.throws(() => service.execute({...entry, qualificationGrantId:"stale"},authority), /qualification_required/);
+  service.execute(entry, authority);
+  const tournament = service.snapshot().tournaments[tournamentId] as WildsTournamentProjection;
+  const trainers = saga.chapter.trainers.map(t => service.snapshot().trainers[t.id] as WildsTrainerProjection);
+  const challenge = tournamentChallenge(tournament, actorId, trainers)!;
+  assert.equal(challenge.match.round, "quarterfinal");
+  let session = createCanonicalArenaSession({ roster:[card], path:createArenaPath(actorId), opponent:projectCampaignOpponentFromTrainer(challenge.trainer) });
+  for (let step=0; step<25; step++) session = advanceCanonicalArenaSession(session, { moveX: 1 });
+  session = advanceCanonicalArenaSession(session, { withdraw:true });
+  const { definition, verification, canonical } = session;
+  const receipt = sealArenaReceipt({
+    definition, transcript:createArenaTranscript(definition,canonical,verification),
+    priorConditions:Object.fromEntries(definition.teams.flatMap(t=>t.fighters.map(f=>[f.assetId,f.condition]))),
+    encounterId:challenge.match.id, checkpointId:"arena:challenge", actorId,
+    authority:{kind:"offline-pending",deviceId:"device:test"}, publication:{state:"pending",revision:0}, createdAt:occurredAt
+  }, verification);
+  const command = {type:"story.tournament_battle" as const, commandId:"command:bracket", tournamentId, receipt, cardProofDigest:card.proof.digest};
+  const before = service.snapshot();
+  assert.throws(() => service.execute({...command, receipt:{...receipt, consequences:{...receipt.consequences,winnerTeamId:actorId}}}, authority), /receipt_invalid/);
+  assert.throws(() => service.execute(command, {...authority, actorId:"player:different"}), /match_invalid/);
+  assert.equal(service.snapshot(),before);
+  const result = service.execute(JSON.parse(JSON.stringify(command)),authority);
+  assert.equal(result.events.at(-1)?.kind,"story.tournament_round_settled");
+  const reopened = new WildsWorldService({checkpoint:JSON.parse(JSON.stringify(service.checkpoint()))});
+  const saved = reopened.snapshot().tournaments[tournamentId] as WildsTournamentProjection;
+  assert.equal(saved.matches[0]?.winnerId, challenge.rival.id);
+  assert.equal(saved.matches[0]?.settledEventId, receipt.digest);
+  assert.equal(reopened.execute({...command,commandId:"command:retry"},authority).events.length,0);
 });

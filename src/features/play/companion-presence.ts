@@ -1,6 +1,7 @@
 import { companionTemperament } from "./companion-collection";
 import { isLivingCardAsset } from "./living-card-types";
 import type { WildsJourneyMemory } from "./wilds-journey";
+import type { WildsDiscoverySiteFamily } from "./wilds-discovery-sites";
 import { currentLivingGenome, currentCreatureHistoryProjection } from "./living-card-proof";
 import type { PortableCardAsset } from "./portable-card";
 import type { AdventureCardCondition } from "./adventure/card-condition";
@@ -73,6 +74,17 @@ export function trailWildlifeGaze(
   return weight * (look + (check - look) * turn * turn * (3 - 2 * turn));
 }
 
+// Match a whole, explicit request. A question about a place, a negated
+// sentence or a quoted instruction must not become a destination.
+const landmarks = new Map<string,WildsDiscoverySiteFamily>([
+  ["cave","cave"], ["cavern","cavern"], ["ruin","ruin"], ["old ruin","ruin"],
+  ["reef","reef"], ["trench","trench"], ["trenches","trench"], ["grotto","submerged-grotto"],
+  ["spring","spring"], ["canyon","canyon"], ["hidden valley","hidden-valley"],
+  ["mountain pass","mountain-pass"], ["mountain passes","mountain-pass"],
+  ["canopy route","canopy-route"], ["floating island","sky-island"], ["sky island","sky-island"]
+]);
+const requestTrail = /^(?:please )?(?:(no more|avoid|skip|i don['’]t like)|i (?:love|like)|(?:(?:let['’]s|can we|i want to) )?(?:find|visit|explore|show me))(?: (?:a|an|the|another|some))? ([a-z ]+?)(?: please)?[.!?]*$/i;
+
 // Derive interests from the active leader only. Keep no conversation strings
 // in the field, and never convert a question into a sighting or lived event.
 export function trailInterests(asset: PortableCardAsset, owner: string, shared: readonly WildsJourneyMemory[]) {
@@ -83,16 +95,31 @@ export function trailInterests(asset: PortableCardAsset, owner: string, shared: 
       places[note.kind].add(note.subjectId);
   }
   const living = isLivingCardAsset(asset) ? asset : undefined;
-  const turns = living && owner === asset.manifest.ownerReceizId ? currentCreatureHistoryProjection(living).observerMemory?.turns : undefined;
+  const turns = living && owner === asset.manifest.ownerReceizId ? currentCreatureHistoryProjection(living).observerMemory?.turns ?? [] : [];
   let snow = false, wildlife = false;
-  for (const turn of turns?.slice(-16) ?? []) {
+  let preferred: WildsDiscoverySiteFamily | undefined;
+  let avoid: Set<WildsDiscoverySiteFamily> | undefined;
+  for (let i = Math.max(0,turns.length-16); i < turns.length; i++) {
+    const turn = turns[i]!;
     if (turn.ownerActorId !== owner) continue;
     snow ||= /\b(?:snow|snowing|snowflakes?|flakes?)\b/i.test(turn.userText);
     wildlife ||= /\b(?:herd|wildlife|animals?|hares?|goats?|birds?|huddling)\b/i.test(turn.userText);
+    const match = requestTrail.exec(turn.userText.trim());
+    if (!match) continue;
+    const noun = match[2]!.toLowerCase();
+    const site = landmarks.get(noun) ?? landmarks.get(noun.replace(/s$/, ""));
+    if (!site) continue;
+    if (match[1]) {
+      (avoid ??= new Set()).add(site);
+      if (preferred === site) preferred = undefined;
+    } else {
+      avoid?.delete(site);
+      preferred = site;
+    }
   }
   return {
     gesture: living ? currentLivingGenome(living).behavior.signatureGesture : "",
-    snow, wildlife, peaks: places.summit.size, camps: places.camp.size, discoveries: places.discovered.size
+    snow, wildlife, preferred, avoid, peaks: places.summit.size, camps: places.camp.size, discoveries: places.discovered.size
   };
 }
 

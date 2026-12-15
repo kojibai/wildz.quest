@@ -3,6 +3,7 @@ import test from "node:test";
 import { createConversationOpening, carryCreatureVoice, currentCreatureSpeech, beginCreatureVoiceStream, createVoicePhraseCache, creatureVoiceBusy, prepareFieldOpening, speakFieldLine } from "../src/features/play/creature-voice-playback";
 import { createFieldVoiceLookup, fieldLines, fieldVoiceCache } from "../src/features/play/field-voice-cache";
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
+import { KAI_BREATH_INHALE_SHARE, KAI_PULSE_DURATION_MS } from "../src/features/play/kai-klok-moment";
 
 test("walking speech waits off the game loop for local neural audio and never falls back to the robot", async () => {
   const keys = ["window","document","Worker","requestAnimationFrame","cancelAnimationFrame"];
@@ -20,13 +21,16 @@ test("walking speech waits off the game loop for local neural audio and never fa
   }
   const node = {connect(){},disconnect(){}};
   const starts:number[]=[];
-  const sources: {onended?:()=>void}[] = [];
+  const sources: {onended?:()=>void; buffer?:AudioBuffer}[] = [];
   const context = Object.assign(new EventTarget(), {
     state:"running",currentTime:0,destination:{},
     createAnalyser:()=>({...node,getByteTimeDomainData:(bytes:Uint8Array)=>bytes.fill(128)}),
     createBiquadFilter:()=>({...node,frequency:{},Q:{},gain:{}}),
     createGain:()=>({...node,gain:{}}),
-    createBuffer:(_channels:number,size:number,rate:number)=>({duration:size/rate,getChannelData:()=>new Float32Array(size)}),
+    createBuffer:(_channels:number,size:number,rate:number)=>{
+      const channel = new Float32Array(size);
+      return {duration:size/rate,getChannelData:()=>channel};
+    },
     createBufferSource:()=>{
       const source = {...node,playbackRate:{},detune:{},start(at:number){starts.push(at);},stop(){},onended:undefined};
       sources.push(source);
@@ -290,6 +294,33 @@ test("walking speech waits off the game loop for local neural audio and never fa
       assert.equal(sources.length,prior+1);
     }
     assert.equal(resumes,3);
+    // Verify the live playback envelope across both Kai breath boundaries.
+    {
+      const text="The forest feels so still.", uPulse=616_000, sampleRate=24_000;
+      const samples=new Float32Array(sampleRate*6).fill(.5);
+      const stream=beginCreatureVoiceStream("held-leader",profile,{
+        uPulse,birthMomentMs:1,fieldContext:context as unknown as AudioContext,
+        fieldAudio:{text,cached:{samples,sampleRate}},conversation:true
+      },new AbortController().signal);
+      stream.pushText(text);
+      stream.finish();
+      await tick();
+      const source=sources.at(-1)!;
+      const audio=source.buffer!.getChannelData(0);
+      const presence=.985+((uPulse^profile.seed)>>>0)%31/1000;
+      const share=KAI_BREATH_INHALE_SHARE;
+      assert.equal(audio.length,samples.length);
+      for(let i=0;i<audio.length;i++) {
+        const phase=(uPulse/1_000_000+i/sampleRate/(KAI_PULSE_DURATION_MS/1000))%1;
+        const breath=phase<share ? .94+.06*Math.sin(phase/share*Math.PI/2)
+          : 1-.06*Math.sin((phase-share)/(1-share)*Math.PI/2);
+        const fade=Math.min(i,audio.length-i-1,192)/192;
+        assert.ok(Math.abs(audio[i]!-.5*breath*presence*fade)<1e-7);
+      }
+      assert.ok(samples.every(value=>value===.5));
+      sources.at(-1)!.onended!();
+      assert.equal(await stream.completed,true);
+    }
     // A cache hit for the second sentence must wait for the first render.
     {
       const prior:number=sources.length;

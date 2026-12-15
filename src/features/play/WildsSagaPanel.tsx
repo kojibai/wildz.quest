@@ -5,7 +5,7 @@ import type { WildsSagaProjection } from "./wilds-saga-director";
 import { projectSagaReturnContinuity } from "./wilds-saga-achievements";
 import type { WildsMissionGraph, WildsMissionNodeProjection } from "./wilds-saga-missions";
 import type { WildsTrainerProjection } from "./wilds-saga-trainers";
-import type { WildsTournamentProjection } from "./wilds-saga-tournament";
+import { availableTournamentSeat, tournamentChallenge, type WildsTournamentProjection } from "./wilds-saga-tournament";
 import type { WildsPlayerSagaState } from "./wilds-world-state";
 import type { WildsWorldClientMode } from "./use-wilds-world";
 import type { WildsActivityEntry } from "./wallet/wilds-activity-history";
@@ -56,8 +56,11 @@ export function WildsSagaPanel({
   const primaryProgress = primaryNodes.reduce((total, node) => total + node.progress, 0);
   const primaryTarget = primaryNodes.reduce((total, node) => total + node.target, 0);
   const percent = primaryTarget ? Math.round(primaryProgress / primaryTarget * 100) : 0;
-  const qualification = Object.values(player?.achievementGrants ?? {}).find((grant) => grant.definitionId === saga.chapter.tournament.qualificationAchievementId);
+  const qualification = Object.values(player?.achievementGrants ?? {}).find((grant) => grant.scopeInstanceId === saga.dayId && grant.definitionId === saga.chapter.tournament.qualificationAchievementId);
   const entered = tournament?.entrants.some((entrant) => entrant.id === playerId) ?? false;
+  const challenge = tournament && entered ? tournamentChallenge(tournament, playerId, trainers) : null;
+  const lastMatch = entered ? tournament?.matches.filter(m => m.entrantIds.includes(playerId)).at(-1) : null;
+  const eliminated = lastMatch?.winnerId && lastMatch.winnerId !== playerId;
   const worldMutable = Boolean(recommended?.worldMutable);
   const completedNodes = primaryNodes.filter(node => node.state === "complete");
 
@@ -114,8 +117,18 @@ export function WildsSagaPanel({
     <section className="wilds-saga-tournament" aria-label="Daily tournament">
       <div className="wilds-saga-section-heading"><Trophy size={27} aria-hidden="true" /><span><small>Daily tournament</small><strong>{tournament?.name ?? saga.chapter.tournament.name}</strong></span></div>
       <p>{tournament ? `${tournament.phase[0]!.toUpperCase()}${tournament.phase.slice(1)} · ${tournament.entrants.length}/8 entrants` : "Opens during the Purify Ark. Today’s results become part of the world’s story."}</p>
-      {tournament?.phase === "open" && qualification && !entered ? <button className="wilds-saga-action is-gold" disabled={pending} onClick={() => onEnterTournament(tournament.id, qualification.grantId)} type="button"><Trophy size={16} aria-hidden="true" />Enter tournament<ArrowUpRight size={16} aria-hidden="true" /></button> : null}
-      {entered ? <em><Check size={14} aria-hidden="true" />Entered in today&apos;s living bracket.</em> : !qualification ? <em><LockKeyhole size={14} aria-hidden="true" />Complete the qualifying achievement to enter.</em> : null}
+      {challenge ? <>
+        <p>One companion against {challenge.trainer.name} · {challenge.trainer.affinity} · Lv. {challenge.trainer.challengeLevel}</p>
+        <button className="wilds-saga-action is-gold" disabled={pending} onClick={() => onBattleTrainer(challenge.trainer)} type="button">
+          <Swords size={16} aria-hidden="true" />Fight the {challenge.match.round}<ArrowUpRight size={16} aria-hidden="true" />
+        </button>
+      </> : tournament?.championId === playerId ? <em><Trophy size={16} aria-hidden="true" />You won the crown.</em>
+        : eliminated ? <em>Your run ended in the {lastMatch.round}. A new bracket opens next Kai day.</em>
+        : entered ? <em><Check size={14} aria-hidden="true" />{lastMatch?.winnerId ? "Round won. Waiting for the next pairing." : "Paired with another explorer. Unfinished matches resolve at Dream."}</em>
+        : !qualification ? <em><LockKeyhole size={14} aria-hidden="true" />Complete today’s chapter path to qualify.</em>
+        : tournament?.phase === "open" ? availableTournamentSeat(tournament)
+          ? <button className="wilds-saga-action is-gold" disabled={pending} onClick={() => onEnterTournament(tournament.id, qualification.grantId)} type="button"><Trophy size={16} aria-hidden="true" />Enter tournament<ArrowUpRight size={16} aria-hidden="true" /></button>
+          : <em>Today’s bracket is full.</em> : null}
     </section>
 
     <details className="wilds-saga-history" open>

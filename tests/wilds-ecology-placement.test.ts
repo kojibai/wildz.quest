@@ -52,3 +52,81 @@ test("ecology accepts the already-admitted player anchor without changing placem
     tree.z - player.z
   ]);
 });
+
+test("a harvest keeps one rooted transform across a dense batch and restores it on switch or reduced motion", async () => {
+  const THREE = await import("three");
+  const { mountFrameComponent } = await import("./support/frame-component-harness");
+  const { projectWildsHarvestWorkPhase, projectWildsSourceWorkMotion } = await import("../src/features/play/wilds-work-presentation");
+  let matrices = 0, now = 430;
+  class TrackedMatrix extends THREE.Matrix4 {
+    constructor() { super(); matrices++; }
+  }
+  const mounted = mountFrameComponent("src/features/play/WildsEnvironment.tsx", ["useInstances"], {
+    THREE: { ...THREE, Matrix4: TrackedMatrix },
+    performance: { now: () => now }, seededUnit: () => .25,
+    projectWildsEcologyInstance, projectWildsHarvestWorkPhase, projectWildsSourceWorkMotion
+  });
+  const batch = Array.from({length: 1_000}, (_, index) => ({x: index, z: 0, variant: 0, scale: 1}));
+  const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), batch.length);
+  const ref = {current: mesh}, player = {x: 0, z: 0}, ground = batch.map(() => 2);
+  const shape = () => [1, 2, 1];
+  const active = (index: number) => batch.map((item, i) => i === index
+    ? {...item, working: true, workStartedAtMs: 0, workSource: {settledAtMs: 50, startedAtMs: 0}}
+    : item);
+  const render = (items: typeof batch, reduced = false, kind = "timber") => {
+    mounted.render(ref, items, player, 0, .8, shape, 13.6, undefined, undefined, kind, reduced, ground);
+    mounted.flushEffects();
+  };
+  const read = (i: number) => mesh.instanceMatrix.array.slice(i * 16, (i + 1) * 16);
+  const initial = active(100);
+  render(initial);
+  const a = read(100), b = read(200), uploads = mesh.instanceMatrix.version;
+  assert.ok(matrices <= 2, "no duplicate matrix array for inactive neighbors");
+  for (let i=0; i<100; i++) render(initial);
+  assert.ok(matrices <= 2);
+  assert.equal(mesh.instanceMatrix.version, uploads);
+  mesh.instanceMatrix.clearUpdateRanges(); // renderer consumed the placement upload
+  mounted.frame();
+  mounted.frame();
+  assert.deepEqual(mesh.instanceMatrix.updateRanges, [{start: 100 * 16, count: 16}]);
+  assert.notDeepEqual(read(100), a);
+  assert.deepEqual(read(200), b);
+  const root = new THREE.Vector3(0, -.4, 0).applyMatrix4(new THREE.Matrix4().fromArray(read(100)));
+  assert.ok(root.distanceTo(new THREE.Vector3(100, 2, 0)) < .00001);
+  const next = active(200);
+  render(next);
+  mounted.frame();
+  assert.deepEqual(mesh.instanceMatrix.updateRanges, [{start: 0, count: batch.length * 16}]);
+  assert.deepEqual(read(100), a);
+  assert.notDeepEqual(read(200), b);
+  render(next, true);
+  mounted.frame();
+  assert.deepEqual(read(200), b);
+  const still = mesh.instanceMatrix.version;
+  mounted.frame();
+  assert.equal(mesh.instanceMatrix.version, still);
+  render(next);
+  mounted.frame();
+  now = 1000;
+  mounted.frame();
+  assert.deepEqual(read(200), b);
+  render(active(0));
+  now = 430;
+  mounted.frame();
+  assert.ok(read(0).every(Number.isFinite), "hidden arrival clearing remains finite");
+  render(next, false, "stone");
+  mesh.instanceMatrix.clearUpdateRanges();
+  mounted.frame();
+  assert.deepEqual(mesh.instanceMatrix.updateRanges, [], "no upload between rock strikes");
+  now = 520;
+  mounted.frame();
+  assert.deepEqual(mesh.instanceMatrix.updateRanges, [{start: 200 * 16, count: 16}]);
+  assert.notDeepEqual(read(200), b);
+  now = 730;
+  mounted.frame();
+  assert.deepEqual(read(200), b);
+  mounted.unmount();
+  mesh.dispose();
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+});

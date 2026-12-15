@@ -8,7 +8,7 @@ import type { WildsConstructionKind } from "./wilds-world-construction";
 import type { WildsInteractionSurfacePoint } from "./wilds-surface-interaction";
 import type { WildsMaterialLotV1 } from "./wilds-steward-construction";
 import { projectWildsConstructionProgressFromWorld } from "./wilds-world-state";
-import { previewWildsContinuousBuild, selectWildsConstructionDeposit, wildsConstructionLabel, wildsConstructionCue } from "./wilds-continuous-builder";
+import { previewWildsContinuousBuild, projectWildsConstructionSupply, wildsConstructionLabel, wildsConstructionCue } from "./wilds-continuous-builder";
 import { missingBuildMaterials, gatherBuildGuidance } from "./wilds-build-guidance";
 import { previewWildsConstructionAdjustment, type WildsConstructionPlacementRequest } from "./wilds-construction-placement";
 import { sampleWildsTerrain } from "./wilds-terrain-authority";
@@ -36,7 +36,9 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
   const components = snapshot?.constructionComponents;
   const queryComponents = useMemo(() => components ? indexWildsConstruction(components) : null, [components]);
   const localComponents = (queryComponents ? queryComponents({ minX: player.x - 24, maxX: player.x + 24, minZ: player.z - 24, maxZ: player.z + 24 }) : []);
-  const selected = selectedId ? snapshot?.constructionComponents[selectedId] ?? null : null;
+  // Gameplay still needs nearby workbenches. Only the open inspector needs
+  // the piece list, contribution history or an exact material selection.
+  const selected = open && selectedId ? snapshot?.constructionComponents[selectedId] ?? null : null;
   const progress = useMemo(() => selected && snapshot ? projectWildsConstructionProgressFromWorld(snapshot, selected.componentId) : null, [selected, snapshot]);
   const adjusting = adjustmentHead !== null;
   const adjustmentRequest: WildsConstructionPlacementRequest | null = pointer ? {...(spaceId!=="wildz.space.outer.v1"?{spaceId}:{}),pointer: {x:pointer.x, y:pointer.surfaceWorldY ?? sampleWildsTerrain(pointer.x,pointer.z).elevation, z:pointer.z}, rotationQuarterTurns:rotation, heightStep:height, surfaceSnap:snapEnabled,snapVersion:2,landscapeRule:'wildz.build-ground.v2'} : null;
@@ -52,12 +54,13 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
     } catch { return null; }
   }, [open, selectedId, adjusting, snapshot, pointer, kind, owner, rotation, height,spaceId,snapEnabled]);
   const inReach = (point: { x: number; z: number }) => Math.hypot(player.x - point.x, player.z - point.z) <= 6;
-  const deposit = progress ? selectWildsConstructionDeposit(lots, progress) : [];
   const nextStage = progress?.stages.find(stage => !stage.complete);
+  const supply = useMemo(() => progress && progress.stage !== "finished"
+    ? projectWildsConstructionSupply(lots, progress) : null, [lots, progress]);
+  const deposit = supply?.deposit ?? [];
   const materialKinds = ["hay", "timber", "stone"] as const;
   const remaining = Object.fromEntries(materialKinds.map(kind => [kind, nextStage?.materials[kind].remaining ?? 0]));
-  const carried = Object.fromEntries(materialKinds.map(kind => [kind, lots.filter(lot => lot.kind === kind).length]));
-  const missing = missingBuildMaterials(remaining, carried);
+  const missing = supply ? missingBuildMaterials(remaining, supply.carried) : "";
   const workBlocker = !snapshot ? "Your world is loading. Wait for your saved builds to appear." : !selected ? "Select a nearby build to continue it." : !inReach(selected.transform.position) ? "Move within 6 metres of this piece, then try again." : !nextStage ? "This piece is finished. Choose another piece above to keep building." : !nextStage.materialsComplete ? missing ? gatherBuildGuidance(missing) : "You carry the materials for this stage. Tap Add what I carry first, then build." : null;
   const depositBlocker = !selected ? "Select a nearby build to add materials." : !inReach(selected.transform.position) ? "Move within 6 metres of this piece to add materials." : !deposit.length ? nextStage?.materialsComplete ? "This stage is funded. Tap Build to do the work." : workBlocker : null;
   const placeBlocker = !snapshot ? "Your world is loading. Wait for it to finish before placing a plan." : !preview ? pointer ? "This preview could not be resolved. Tap a clear ground spot to try again." : "Tap the ground to choose a position for this plan." : !preview.placement.valid ? preview.placement.cues.map(wildsConstructionCue).join(" ") : !inReach(preview.placement.transform.position) ? "Move within 6 metres of the plan to place it." : null;
@@ -129,7 +132,7 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
       });
     },
     localComponents,
-    nearbyPieces: localComponents.filter(component => component.ownerReceizId === owner && (component.evidence.spaceId??"wildz.space.outer.v1")===spaceId && Math.hypot(component.transform.position.x - player.x, component.transform.position.z - player.z) <= 24),
+    nearbyPieces: open ? localComponents.filter(component => component.ownerReceizId === owner && (component.evidence.spaceId??"wildz.space.outer.v1")===spaceId && Math.hypot(component.transform.position.x - player.x, component.transform.position.z - player.z) <= 24) : [],
     snapEnabled, toggleSnap: () => { if (!lock.current && !dragSource.current) setSnapEnabled(value => !value); },
     open, kind, rotation, height, error, adjusting, adjustBlocker, placeBlocker, depositBlocker, workBlocker, preview: adjusting ? adjustment ? {...adjustment.placement, valid:adjustment.placement.valid && !adjustment.blocker} : null : preview?.placement ?? null, selected, progress, busy,
     canPlace: Boolean(preview?.placement.valid && inReach(preview.placement.transform.position)),

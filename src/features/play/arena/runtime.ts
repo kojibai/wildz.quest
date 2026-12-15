@@ -39,6 +39,7 @@ export type ArenaMortalCovenantEnvelope = Readonly<{ schema: "receiz.wilds.arena
 export type ArenaAdmissionVerification = Readonly<{
   verifyGlobalAdmission?: (envelope: ArenaGlobalAdmissionEnvelope, definitionCommitment: string) => boolean;
   verifyMortalCovenant?: (envelope: ArenaMortalCovenantEnvelope, definitionCommitment: string) => boolean;
+  verifyReplayFrame?: (state: ArenaMatchState, inputs: readonly ArenaInputFrame[]) => void;
   verifyFighterAdmission?: (fighter: ArenaFighterDefinition) => boolean;
 }>;
 export type ArenaMatchDefinition = Readonly<{
@@ -376,6 +377,20 @@ function settleZero(state: ArenaMatchState, input: ArenaInputFrame, teamIndex: 0
   return terminalFor(next, teamIndex, input.frame, "team-defeat");
 }
 
+function reachableMechanism(stage: ArenaMatchState["stage"], id: string, position: ArenaVec3) {
+  if (stage.activatedMechanismIds.includes(id)) return undefined;
+  const mechanism = stage.mechanisms.find(value => value.id === id);
+  return mechanism && distance(position, mechanism.position) <= 1.5 ? mechanism : undefined;
+}
+
+// Context actions use the position after this tick's movement, even at the reach boundary.
+export function canUseArenaMechanism(state: ArenaMatchState, id: string, movement: ArenaMovementInput) {
+  const team = state.teams[0];
+  const actor = team.fighters[team.activeAssetId]!;
+  const next = stepArenaMovement(actor.definition, state.stage.definition, actor.movement, movement);
+  return Boolean(reachableMechanism(state.stage, id, next.state.position));
+}
+
 function applyContextAction(state: ArenaMatchState, input: ArenaInputFrame, teamIndex: 0 | 1) {
   if (!input.contextTargetId) return state;
   const team = state.teams[teamIndex];
@@ -416,8 +431,8 @@ function applyContextAction(state: ArenaMatchState, input: ArenaInputFrame, team
   }
   if (input.contextTargetId.startsWith("mechanism:")) {
     const id = input.contextTargetId.slice(10);
-    const mechanism = state.stage.mechanisms.find((value) => value.id === id);
-    if (!mechanism || state.stage.activatedMechanismIds.includes(id) || distance(actor.movement.position, mechanism.position) > 1.5) throw new Error("arena_mechanism_invalid");
+    const mechanism = reachableMechanism(state.stage, id, actor.movement.position);
+    if (!mechanism) throw new Error("arena_mechanism_invalid");
     return {
       ...state,
       stage: { ...state.stage, activatedMechanismIds: [...state.stage.activatedMechanismIds, id] },
@@ -563,17 +578,17 @@ function applyFrameIntent(state: ArenaMatchState, input: ArenaInputFrame) {
   if (input.combat) combat = beginArenaAction({ actor: located.fighter.definition, state: combat, frame: input.frame }, input.combat).state;
   let fighter = { ...located.fighter, movement: moved.state, combat };
   let team = replaceFighter(located.team, fighter);
-  const events = [...state.events];
-  if (input.combat) events.push(event(state, input, "fighter.action", input.actorId, null, 0, input.combat.kind));
+  const events = input.combat || moved.events.length ? [...state.events] : null;
+  if (input.combat) events!.push(event(state, input, "fighter.action", input.actorId, null, 0, input.combat.kind));
   if (team.tagVulnerableUntil >= input.frame && input.combat?.kind === "dodge") {
     team = { ...team, tagVulnerableUntil: 0 };
-    events.push(event(state, input, "fighter.tag-cancelled", input.actorId, null, 0, "Incoming fighter spent a dodge to cancel tag vulnerability."));
+    events!.push(event(state, input, "fighter.tag-cancelled", input.actorId, null, 0, "Incoming fighter spent a dodge to cancel tag vulnerability."));
   }
   const fall = moved.events.find((value) => value.kind === "fall-damage");
   if (fall) {
     fighter = { ...fighter, combat: { ...fighter.combat, vitality: Math.max(0, fighter.combat.vitality - fall.amount) } };
     team = replaceFighter(team, fighter);
-    events.push(event(state, input, "fighter.fell", input.actorId, null, fall.amount, "Aerial recovery failed before the sealed fall plane."));
+    events!.push(event(state, input, "fighter.fell", input.actorId, null, fall.amount, "Aerial recovery failed before the sealed fall plane."));
   }
   // Atomic v2 defers tags until committed active hits resolve against the
   // fighter who was active at the beginning of this frame.
@@ -584,8 +599,7 @@ function applyFrameIntent(state: ArenaMatchState, input: ArenaInputFrame) {
     frame: input.frame,
     sequence: input.sequence,
     teams,
-    events,
-    inputs: [...state.inputs, input],
+    events: events ?? state.events,
   };
   next = applyContextAction(next, input, located.teamIndex);
   return next;
@@ -738,7 +752,8 @@ export function advanceArenaFrame(state: ArenaMatchState, batch: ArenaFrameBatch
     const loserIndex = recorded.teams.findIndex((team) => team.fighters[withdrawals[0]!.actorId]) as 0 | 1;
     return terminalFor(recorded, loserIndex, batch.frame, "withdrawal");
   }
-  let next = inputs.reduce(applyFrameIntent, state);
+  // Both intents share one immutable frame. Append the pair only once.
+  let next = inputs.reduce<ArenaMatchState>(applyFrameIntent, { ...state, inputs: state.inputs.concat(inputs) });
   next = inputs.reduce(applyFrameHazards, next);
   next = applySimultaneousHits(next, inputs);
   next = settleFrameZeros(next, inputs);

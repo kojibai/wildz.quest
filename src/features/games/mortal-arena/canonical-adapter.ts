@@ -1,9 +1,10 @@
 import { emptyAdventureCondition, type AdventureCardCondition } from "../../play/adventure/card-condition";
 import { projectArenaFighter, type ArenaFighterDefinition } from "../../play/arena/card-fighter";
-import type { ArenaCombatIntent } from "../../play/arena/combat";
+import { availableArenaAction, type ArenaCombatIntent } from "../../play/arena/combat";
 import type { ArenaMode } from "../../play/arena/mode";
 import {
   advanceArenaFrame,
+  canUseArenaMechanism,
   arenaDefinitionCommitment,
   createArenaMatch,
   type ArenaAdmissionVerification,
@@ -108,8 +109,8 @@ function opponentFighter(opponent: ArenaCampaignOpponent, basis: ArenaFighterDef
     ...basis.stats,
     health: scaled(basis.stats.health, opponent.vitalityPermille),
     power: scaled(basis.stats.power, opponent.powerPermille),
-    guard: scaled(basis.stats.guard, opponent.kind === "boss" ? 1_180 : 960),
-    speed: scaled(basis.stats.speed, opponent.kind === "boss" ? 920 : 980)
+    guard: scaled(basis.stats.guard, opponent.stance === "swift" ? 960 : opponent.stance === "fortified" ? 1_340 : opponent.kind === "boss" ? 1_180 : 960),
+    speed: scaled(basis.stats.speed, opponent.stance === "swift" ? 1_120 : opponent.stance === "fortified" ? 800 : opponent.kind === "boss" ? 920 : 980)
   };
   return {
     ...basis,
@@ -148,13 +149,14 @@ export function prepareCanonicalArenaSession(input: Omit<CanonicalArenaSessionIn
   if (input.roster.length < 1 || input.roster.length > 3) throw new Error("mortal_arena_roster_invalid");
   const mode = input.mode ?? "adventure";
   if (mode === "ranked") throw new Error("mortal_arena_ranked_global_session_required");
-  const kai = input.kai ?? latestKai(input.roster, input.path.history.length);
+  const tournament = input.opponent.tournamentMatchId;
+  const kai = input.kai ?? latestKai(input.roster, tournament ? 0 : input.path.history.length);
   const owned = input.roster.map(projectCanonicalOwnedArenaFighter);
   const rival = opponentFighter(input.opponent, owned[0]!);
   const expected = new Map([...owned, rival].map((fighter) => [fighter.assetId, canonicalPortableCardJson(fighter)]));
   const verification: ArenaAdmissionVerification = { verifyFighterAdmission: (fighter) => expected.get(fighter.assetId) === canonicalPortableCardJson(fighter) };
   const definition: ArenaMatchDefinition = {
-    seed: digest({ player: input.path.playerId, stage: input.path.stage, history: input.path.history.length, revisions: owned.map((fighter) => fighter.revisionDigest), kai: kai.uPulse }),
+    seed: tournament ? digest({ tournament, revision: owned[0]!.revisionDigest }) : digest({ player: input.path.playerId, stage: input.path.stage, history: input.path.history.length, revisions: owned.map((fighter) => fighter.revisionDigest), kai: kai.uPulse }),
     kai,
     mode,
     authority: mode === "practice" ? "local" : "offline-pending",
@@ -190,7 +192,7 @@ export function createCanonicalArenaSession(input: CanonicalArenaSessionInput): 
 }
 
 function normalize(value = 0) { const next = Math.abs(value) > 1 ? value / 1_000 : value; return Math.max(-1, Math.min(1, next)); }
-function direction(from: ArenaVec3, to: ArenaVec3) { const x = to.x - from.x; const z = to.z - from.z; const length = Math.hypot(x, z) || 1; return { x: x / length, y: 0, z: z / length }; }
+function direction(from: ArenaVec3, to: ArenaVec3) { const x = to.x - from.x; const z = to.z - from.z; const length = Math.hypot(x, z); return length ? { x: x / length, y: 0, z: z / length } : { x: 0, y: 0, z: 1 }; }
 
 function playerCombat(state: ArenaMatchState, input: MortalArenaInput): ArenaCombatIntent | null {
   const actor = state.teams[0].fighters[state.teams[0].activeAssetId]!;
@@ -214,7 +216,7 @@ function npcIntent(state: ArenaMatchState, queued: ReturnType<typeof chooseArena
   return {
     actorId: actor.definition.assetId,
     movement: queued?.movement ?? { moveX: 0, moveZ: 0, jumpPressed: false, sprint: false },
-    combat: canAct ? due?.combat ?? null : null,
+    combat: canAct ? availableArenaAction(actor.combat, state.frame + 1, due?.combat ?? null) : null,
     tagAssetId: null,
     contextTargetId: null,
     withdraw: false
@@ -224,23 +226,41 @@ function npcIntent(state: ArenaMatchState, queued: ReturnType<typeof chooseArena
 export function advanceCanonicalArenaSession(session: CanonicalArenaSession, input: MortalArenaInput): CanonicalArenaSession {
   const state = session.canonical;
   const team = state.teams[0];
-  const contextTargetId = input.contextTargetId === "mechanism:gate" && state.stage.activatedMechanismIds.includes("gate")
+  const movement = { moveX: normalize(input.moveX), moveZ: normalize(input.moveZ), jumpPressed: Boolean(input.jump), sprint: false };
+  const reserve = input.swapTo === undefined ? undefined : team.order[input.swapTo];
+  const contextTargetId = input.contextTargetId === "mechanism:gate" && !canUseArenaMechanism(state, "gate", movement)
     ? null
     : input.contextTargetId ?? null;
   const player: ArenaFrameIntent = {
     actorId: team.activeAssetId,
-    movement: { moveX: normalize(input.moveX), moveZ: normalize(input.moveZ), jumpPressed: Boolean(input.jump), sprint: false },
-    combat: playerCombat(state, input),
-    tagAssetId: input.swapTo === undefined ? null : team.order[input.swapTo] ?? null,
+    movement,
+    combat: availableArenaAction(team.fighters[team.activeAssetId]!.combat, state.frame + 1, playerCombat(state, input)),
+    tagAssetId: reserve && team.fighters[reserve]?.status === "ready" ? reserve : null,
     contextTargetId,
     withdraw: Boolean(input.withdraw ?? input.flee)
   };
-  const consumedNpcDecision = Boolean(session.npc.queued && session.npc.queued.frame <= state.frame + 1);
   const canonical = advanceArenaFrame(state, { frame: state.frame + 1, intents: [player, npcIntent(state, session.npc.queued)] });
-  if (!consumedNpcDecision || canonical.terminal) return { ...session, canonical };
-  const policy = { ...session.npc.policy, actorId: canonical.teams[1].activeAssetId, decisionIndex: session.npc.policy.decisionIndex + 1 };
-  const queued = chooseArenaNpcInput(policy, observeArenaForNpc(canonical, policy.actorId, policy.tier));
-  return { ...session, canonical, npc: { policy, queued } };
+  return { ...session, canonical, npc: nextNpcDecision(session.npc, canonical) };
+}
+
+function nextNpcDecision(npc: CanonicalArenaSession["npc"], canonical: ArenaMatchState) {
+  if (!npc.queued || npc.queued.frame > canonical.frame || canonical.terminal) return npc;
+  const policy = { ...npc.policy, actorId: canonical.teams[1].activeAssetId, decisionIndex: npc.policy.decisionIndex + 1 };
+  return { policy, queued: chooseArenaNpcInput(policy, observeArenaForNpc(canonical, policy.actorId, policy.tier)) };
+}
+
+// Bind the opponent's actual decisions during the receipt's existing replay.
+// Each verifier belongs to a single receipt and retains just one NPC decision.
+export function arenaNpcReplayCheck(session: CanonicalArenaSession): NonNullable<ArenaAdmissionVerification["verifyReplayFrame"]> {
+  let npc = session.npc;
+  return (state, inputs) => {
+    npc = state.frame === 0 ? session.npc : nextNpcDecision(npc, state);
+    const expected = npcIntent(state, npc.queued);
+    const observed = inputs[1];
+    if (!observed || canonicalPortableCardJson({ ...expected, frame: state.frame + 1, sequence: state.sequence + 2 }) !== canonicalPortableCardJson(observed)) {
+      throw new Error("arena_opponent_input_invalid");
+    }
+  };
 }
 
 function fighterProjection(state: ArenaMatchState, fighter: ArenaMatchState["teams"][number]["fighters"][string]): MortalArenaFighter {

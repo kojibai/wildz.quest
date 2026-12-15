@@ -24,6 +24,41 @@ const unavailableMessenger = {
   openMessenger: () => undefined
 } as unknown as WildsMessengerController;
 
+export function ExplorerReport({ handle, submit, enabled }: {
+  handle: string;
+  submit: (reason: string) => Promise<unknown>;
+  enabled: boolean;
+}) {
+  const [status, setStatus] = useState<"idle" | "saving" | "queued" | "failed">("idle");
+  const pending = useRef(false);
+  return <details className="wilds-explorer-report">
+    <summary>Report {handle}</summary>
+    {status === "queued" ? <p role="status">Report recorded for review.</p> :
+      <form onSubmit={async event => {
+        event.preventDefault();
+        if (!enabled || pending.current) return;
+        const reason = new FormData(event.currentTarget).get("reason");
+        if (typeof reason !== "string" || !reason) return;
+        pending.current = true;
+        setStatus("saving");
+        try {
+          await submit(reason);
+          setStatus("queued");
+        } catch (error) {
+          setStatus(error instanceof Error && error.message.includes("wilds_social_report_duplicate") ? "queued" : "failed");
+        } finally { pending.current = false; }
+      }}>
+        <p>Your explorer ID, theirs and the reason will be part of the shared world record.</p>
+        <select aria-label="Reason for reporting" name="reason" required disabled={status === "saving"} defaultValue="">
+          <option disabled value="">Choose a reason</option>
+          <option>Harassment</option><option>Inappropriate content</option><option>Spam or scam</option><option>Disruptive play</option>
+        </select>
+        <button type="submit" disabled={!enabled || status === "saving"}>{status === "saving" ? "Recording…" : "Submit report"}</button>
+        {status === "failed" && <p role="alert">Report couldn’t be saved. Try again.</p>}
+      </form>}
+  </details>;
+}
+
 export function WildsMultiplayer({
   battleModalOwned,
   dismissSignal,
@@ -32,6 +67,7 @@ export function WildsMultiplayer({
   messenger = unavailableMessenger,
   multiplayer,
   onMeet,
+  onReport,
   position,
   onRosterOpenChange
 }: {
@@ -41,6 +77,7 @@ export function WildsMultiplayer({
   modalOwned: boolean;
   messenger?: WildsMessengerController;
   multiplayer: WildsMultiplayerController;
+  onReport?: (subjectId: string, reason: string) => Promise<unknown>;
   onMeet?:(id:string)=>void;
   position: { x: number; z: number };
   onRosterOpenChange?: (open: boolean) => void;
@@ -256,6 +293,8 @@ export function WildsMultiplayer({
             <button disabled type="button"><strong>Card stake</strong><span>Awaiting Receiz atomic asset exchange</span></button>
             <button disabled type="button"><strong>Funds</strong><span>Compliance locked</span></button>
           </div>
+          {onReport && selected.playerId !== multiplayer.selfId && <ExplorerReport key={selected.playerId} handle={selected.handle}
+            enabled={interactionEnabled} submit={reason => onReport(selected.playerId, reason)} />}
         </section>
       ) : null}
 

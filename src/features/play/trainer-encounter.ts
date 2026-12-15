@@ -14,7 +14,7 @@ export type TrainerEncounterWorldPosition = {
 };
 
 export type TrainerEncounterResult = {
-  outcome: "player_victory" | "trainer_victory" | "fled";
+  outcome: "player_victory" | "trainer_victory" | "fled" | "draw";
   xp: number;
   bond: number;
   arenaPathStage: number;

@@ -42,11 +42,12 @@ export function WildsTrainerEncounter({
   onTransitionComplete: () => void;
 }) {
   const [reviewOpen, setReviewOpen] = useState(false);
+  const round = trainer.tournament?.round;
   const signatureTrainer = trainer.name === "Lanternforge Keeper";
   const transitionCompleteRef = useRef(onTransitionComplete);
   transitionCompleteRef.current = onTransitionComplete;
   const admittedRoster = useMemo(
-    () => [activeCard, ...roster.filter((card) => card.id !== activeCard.id)].slice(0, 3),
+    () => [activeCard, ...roster.slice(0, 3).filter((card) => card.id !== activeCard.id).slice(0, 2)],
     [activeCard, roster]
   );
 
@@ -62,7 +63,7 @@ export function WildsTrainerEncounter({
     return <section className="wilds-trainer-transition" aria-live="assertive" aria-label={`Battle transition: ${activeCard.manifest.name} versus ${trainer.name}`}>
       <div className="wilds-trainer-transition-energy" aria-hidden="true" />
       <article><WildsCreatureThumbnail asset={activeCard} /><strong>{activeCard.manifest.name}</strong><small>Your lead</small></article>
-      <div className="wilds-trainer-versus"><span>Trainer battle</span>{signatureTrainer ? <Image alt="" aria-hidden="true" className="wilds-trainer-emblem" height={38} src="/game/trainers/lanternforge-emblem.webp" width={38} /> : null}<b>VS</b><i>{trainer.affinity}</i></div>
+      <div className="wilds-trainer-versus"><span>{round ?? "Trainer battle"}</span>{signatureTrainer ? <Image alt="" aria-hidden="true" className="wilds-trainer-emblem" height={38} src="/game/trainers/lanternforge-emblem.webp" width={38} /> : null}<b>VS</b><i>{trainer.affinity}</i></div>
       <article className={`is-rival affinity-${trainer.affinity}`}><span className="wilds-trainer-portrait">{signatureTrainer ? <Image alt="" fill sizes="156px" src="/game/trainers/lanternforge-keeper-portrait.webp" /> : <Icons.users size={34} />}</span><strong>{trainer.name}</strong><small>Lv. {trainer.challengeLevel}</small></article>
       {encounter.repeat ? <button onClick={onSkipTransition} type="button">Skip</button> : null}
     </section>;
@@ -70,16 +71,18 @@ export function WildsTrainerEncounter({
 
   if (encounter.phase === "result" && encounter.result) {
     const victory = encounter.result.outcome === "player_victory";
+    const draw = encounter.result.outcome === "draw";
     return <section className="wilds-trainer-result" aria-labelledby="wilds-trainer-result-title" aria-modal="true" role="dialog">
       <span className="eyebrow">Result sealed · Arena Path {encounter.result.arenaPathStage}</span>
       <Icons.trophy aria-hidden="true" size={34} />
-      <h2 id="wilds-trainer-result-title">{victory ? "Victory carried into the Wilds" : encounter.result.outcome === "fled" ? "Retreat survived" : "The rivalry deepens"}</h2>
-      <p>{trainer.name} will remember this encounter. Your companion’s condition and history were committed before this result appeared.</p>
-      <div className="wilds-trainer-result-rewards" aria-label="Encounter rewards">
+      <h2 id="wilds-trainer-result-title">{draw ? "Evenly matched" : victory ? "Victory carried into the Wilds" : encounter.result.outcome === "fled" ? "Retreat survived" : "The rivalry deepens"}</h2>
+      {round ? <p>{draw ? "Your round is still open. Return to the tournament for a rematch." : `Return to the daily tournament for your ${round} result.`}</p>
+        : <p>{trainer.name} will remember this encounter. Your companion’s condition and history were committed before this result appeared.</p>}
+      {!round && <div className="wilds-trainer-result-rewards" aria-label="Encounter rewards">
         <span><strong>+{encounter.result.xp}</strong><small>XP</small></span>
         <span><strong>+{encounter.result.bond}</strong><small>Bond</small></span>
         <span><strong>{trainer.rematchIndex + 1}</strong><small>Memory</small></span>
-      </div>
+      </div>}
       {reviewOpen ? <div className="wilds-trainer-result-review" role="status"><strong>{encounter.settlementId}</strong><span>{trainer.affinity} affinity · {trainer.tier} tier · deterministic settlement</span></div> : null}
       <div className="wilds-trainer-result-actions">
         <button className="primary" onClick={onContinue} type="button">Continue</button>
@@ -95,17 +98,20 @@ export function WildsTrainerEncounter({
       <div><span className="eyebrow">{trainer.tier} trainer · {trainer.affinity} affinity</span><h2 id="wilds-trainer-challenge-title">{trainer.name}</h2></div>
       <button aria-label="Close trainer challenge" onClick={onCancel} type="button"><Icons.close size={19} /></button>
     </header>
-    <blockquote>“Your Kai Pulse leaves a clear trail. Let’s see whether your bond holds when the arena answers back.”</blockquote>
+    <blockquote>{round === "final" ? "“One last round. You and " + activeCard.manifest.name + " have earned this shot at the crown.”"
+      : round ? "“Just you and " + activeCard.manifest.name + " this round. Ready for the " + round + "?”"
+      : encounter.repeat ? "“We’ve crossed paths before. What have you two learned since then?”"
+      : "“Your Kai Pulse leaves a clear trail. Let’s see whether your bond holds when the arena answers back.”"}</blockquote>
     <div className="wilds-trainer-matchup">
       <span><small>Trainer level</small><strong>{trainer.challengeLevel}</strong></span>
       <span><small>Estimated</small><strong>{difficulty(trainer, playerLevel)}</strong></span>
-      <span><small>Rematch</small><strong>{trainer.rematchIndex + 1}</strong></span>
+      <span><small>Trainer bout</small><strong>{trainer.rematchIndex + 1}</strong></span>
     </div>
     <div className="wilds-trainer-roster" aria-label="Selected battle roster">
       {admittedRoster.map((card, index) => <article key={card.id}><WildsCreatureThumbnail asset={card} /><span><strong>{card.manifest.name}</strong><small>{index === 0 ? "Lead" : "Reserve"}</small></span></article>)}
     </div>
     <footer>
-      <button onClick={onCancel} type="button">Talk</button>
+      <button onClick={onCancel} type="button">Not yet</button>
       <button className="primary" onClick={() => onAccept(admittedRoster.map((card) => card.id))} type="button"><Icons.trophy size={18} /> Battle</button>
     </footer>
   </section>;

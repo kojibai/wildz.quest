@@ -1,0 +1,123 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Flag, Spade, X } from "lucide-react";
+import { createPrismRun } from "./prism-run";
+import type { PortableCardAsset } from "./portable-card";
+import type { WildsBuildingShowcase } from "./wilds-building-showcases";
+import type { WildsSiteSpaceState } from "./wilds-discovery-sites";
+import type { WildsJourneyInput, WildsJourneyMemory } from "./wilds-journey";
+import type { WildsAudioCue } from "./wilds-audio";
+
+import { atFieldTable, dealLanternHand, handTotal, inShowcaseHall, passTrailGate, playingCard,
+  playLanternHand, showcaseTable, startTrailRace, type FieldGameScene, type FieldTable,
+  type LanternHand, type TrailRace } from "./wilds-field-games";
+import styles from "./WildsFieldGames.module.css";
+
+type Props = {
+  owner: string; card?: PortableCardAsset | null; space: WildsSiteSpaceState;
+  building?: WildsBuildingShowcase; bench?: FieldTable; enabled: boolean; grounded: boolean;
+  prism?: { id: string; name: string; position: {x:number;z:number} };
+  memories: readonly WildsJourneyMemory[]; remember: (memory: WildsJourneyInput) => void;
+  ground: (x:number,z:number) => number; cue: (cue: WildsAudioCue) => void; unlock: (id:string) => void;
+};
+
+function Hand({cards, hidden = false}: {cards: readonly number[]; hidden?: boolean}) {
+  return <span className={styles.cards}>{cards.map((card,i) =>
+    hidden && i === 1 ? <b key={i} aria-label="Face down">✦</b> :
+    <b key={i} data-red={Math.floor(card/13)%2 === 1}>{playingCard(card)}</b>
+  )}</span>;
+}
+
+function RaceClock({start}: {start: number}) {
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(performance.now()), 200);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <span>{(Math.max(0, now-start)/1000).toFixed(1)} s</span>;
+}
+
+export function useFieldGames({owner, card, space, building, bench, enabled, grounded, prism, memories, remember, ground, cue, unlock}: Props) {
+  const [run, setRun] = useState<TrailRace | null>(null);
+  const [deal, setDeal] = useState<{id:string; hand:LanternHand} | null>(null);
+  const finished = useRef<TrailRace | null>(null);
+  const counter = useMemo(() => building && showcaseTable(building), [building]);
+  const hall = building && inShowcaseHall(building, space);
+  const table = counter ?? bench;
+  const atTable = grounded && (hall || !counter) && table && atFieldTable(table, space.position);
+  const seat = atTable && card ? JSON.stringify([owner, card.id, table.id]) : null;
+  const hand = seat && deal?.id === seat ? deal.hand : undefined;
+  const tableId = table?.id, cardId = card?.id;
+  const lit = useMemo(() => Boolean(tableId && cardId && memories.some(memory => memory.companionId === cardId &&
+    (memory.subjectId === "lantern:" + tableId || memory.subjectId === "circuit:" + tableId))), [tableId, cardId, memories]);
+  const site = prism ? { ...prism.position, id: prism.id, name: prism.name } : building && !hall
+    && Math.abs(space.position.x - building.entrance.x) <= 1.8
+    && Math.hypot(space.position.x - building.entrance.x, space.position.z - building.entrance.z) < 4.5
+    && Math.abs(space.position.y-building.entrance.y)<1.5 ? { ...building.entrance, id: building.id, name: building.name } : null;
+  const outdoor = space.spaceId === "wildz.space.outer.v1";
+  const valid = outdoor && run && run.companionId === card?.id && (!run.prism || run.prism.admittedProofDigest === card.proof.digest);
+  const race = valid ? run : null;
+  const gate = race?.gates[race.index];
+  const foot = gate && grounded && enabled ? space.position : null;
+  useEffect(() => { if (deal && deal.id !== seat) setDeal(null); }, [seat, deal]);
+  useEffect(() => { if (!valid && run) setRun(null); }, [valid, run]);
+  useEffect(() => { setDeal(null); setRun(null); finished.current = null; }, [owner]);
+  useEffect(() => {
+    if (!foot || !race || !card || finished.current === race) return;
+    const next = passTrailGate(race, foot, performance.now());
+    if (next === race) return;
+    finished.current = race;
+    setRun(next);
+    if (next.elapsed === undefined) { cue("route-step"); return; }
+    cue("route-complete");
+    if (next.prism?.reward) unlock(next.prism.reward.unlockId);
+    remember({kind:"discovered", subjectId:"circuit:"+race.id, companionId:card.id, companionName:card.manifest.name,
+      position:foot, label:"Ran the "+race.name+" circuit in "+(next.elapsed/1000).toFixed(1)+" s"});
+  }, [race, foot, card, cue, remember, unlock]);
+
+  if (!card || !outdoor || (!table && !race && !site)) return {};
+  const name = card.manifest.name;
+  const scene: FieldGameScene | undefined = table || gate ? { color:card.manifest.variant.traits.palette.primary,
+    table, lit, hand, gate, pace:race?.index && gate ? race : undefined, next: race?.gates[race.index+1], finish: race?.index === 4 } : undefined;
+  if (!enabled) return {scene};
+  const play = (next: LanternHand) => {
+    if (!seat || !table) return;
+    setDeal({id: seat, hand: next});
+    cue(next.result === "win" ? "route-complete" : next.result ? "settlement-service" : "route-step");
+    if (next.result === "win") remember({kind:table.home ? "home" : "discovered", subjectId:"lantern:"+table.id,
+      companionId:card.id, companionName:name, position:space.position, label:"Lit the lantern at "+table.name+" playing Lantern 21"});
+  };
+  const start = () => {
+    if (!site) return;
+    const light = prism && createPrismRun(prism.id+":"+card.proof.digest, card);
+    setRun(startTrailRace(site, card.id, ground, performance.now(), light, card.manifest.stats.speed));
+    cue("route-step");
+  };
+  const playing = Boolean(hand || race);
+  const dx = gate ? gate.x - space.position.x : 0, dz = gate ? gate.z - space.position.z : 0;
+  const bearing = ["N","NE","E","SE","S","SW","W","NW"][(Math.round(Math.atan2(dx,-dz)*4/Math.PI)+8)%8];
+  const controls = race ? <>
+    <div className={styles.info} role="status">
+      {gate ? <><strong>{race.index ? "Gate "+(race.index+1)+" of "+race.gates.length : "Reach the first flags"}</strong>
+        <span>{!grounded ? "Land to pass the gate" : Math.ceil(Math.hypot(dx,dz))+" m · "+bearing+" · Beat the light in "+(race.targetMs/1000).toFixed(1)+" s"}</span></>
+        : <><strong>{name} · {(race.elapsed! / 1000).toFixed(1)} s</strong><span>{race.prism?.reward?.label ?? race.name} · {race.elapsed! <= race.targetMs ? "Beat the light!" : "Finish"}</span></>}
+    </div>
+    {gate && race.index > 0 && <RaceClock start={race.started}/>}
+    <button aria-label={gate ? "Leave race" : "Finish race"} onClick={() => setRun(null)} type="button"><X size={17}/></button>
+  </> : hand ? <>
+    <div className={styles.hands}>
+      <div><span>{name} · {handTotal(hand.result ? hand.dealer : hand.dealer.slice(0,1))}</span><Hand cards={hand.dealer} hidden={!hand.result}/></div>
+      <div><span>You · {handTotal(hand.player)}</span><Hand cards={hand.player}/></div>
+    </div>
+    {hand.result ? <><strong role="status">{hand.result === "push" ? "Tie" : hand.result === "win" ? "You win" : name+" wins"}</strong>
+      <button type="button" onClick={() => play(dealLanternHand())}>Deal again</button></>
+      : <><button type="button" onClick={() => play(playLanternHand(hand,"hit"))}>Hit</button>
+          <button type="button" onClick={() => play(playLanternHand(hand,"stand"))}>Stand</button></>}
+    <button type="button" aria-label="Leave table" onClick={() => setDeal(null)}><X size={16}/></button>
+  </> : atTable ? <button type="button" onClick={() => play(dealLanternHand())}>
+    <Spade size={15}/>{lit ? "Lantern lit · " : ""}Play 21 with {name}</button>
+    : site && grounded ? <button type="button" onClick={start}><Flag size={15}/>{prism ? "Prism Circuit" : "Trail race"} with {name}</button> : null;
+  return {scene, playing, controls:controls && <aside className={styles.strip} data-active={playing} aria-label={race || !atTable ? "Trail race" : "Lantern 21"}
+    onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>{controls}</aside>};
+}

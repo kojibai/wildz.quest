@@ -71,7 +71,9 @@ export default function PlayerGameplayBrowserFixture() {
     const crossing = waterfall ? projectWildsWaterfallCrossing(wildsDiscoverySitesForRegion(0, 0)[0]!) : null;
     const checkpoint = params.get('checkpoint');
     const showcase = route === 'showcase' ? WILDS_BUILDING_SHOWCASES.find(building => building.id.endsWith(params.get('building') ?? 'alderspan-manor')) : undefined;
-    const showcaseStart = showcase && checkpoint === 'workbench' && showcase.plans
+    const counter = showcase?.solids.find(box => box.id.endsWith(':rear-counter'));
+    const showcaseStart = counter && checkpoint === 'table' ? {x:counter.center.x, z:counter.center.z+1.15}
+      : showcase && checkpoint === 'workbench' && showcase.plans
       ? { x: showcase.plans.x, z: showcase.plans.z + 1 } : showcase ? { x: showcase.entrance.x, z: showcase.entrance.z + 2.78 } : undefined;
     const firstLedge = crossing?.ledges[0];
     const vault = crossing?.ledges.find(ledge=>ledge.vault);
@@ -148,8 +150,10 @@ export default function PlayerGameplayBrowserFixture() {
         encounterId: `fixture:large-roster:${i}`, capturedAt: "2026-10-09T00:00:00.000Z"
       }));
     }
+    const hall = runtime.physical.buildingShowcases?.find(building => Math.abs(player.x-building.origin.x)<3 &&
+      Math.abs(player.z-building.origin.z)<2 && Math.abs(y-building.origin.y)<.1);
     const state = {...base, inventory: [fixture.card,...reserves], discoveredCardIds: [fixture.card,...reserves].map(card=>card.manifest.familyId), selectedAssetId: fixture.card.id, selectedCardId: fixture.card.manifest.familyId,
-      adventureConditions: { ...fixture.conditions, ...Object.fromEntries(reserves.map(card=>[card.id,emptyAdventureCondition(card.id)])) }, player, siteSpace: {...base.siteSpace, position: {...player, y}}};
+      adventureConditions: { ...fixture.conditions, ...Object.fromEntries(reserves.map(card=>[card.id,emptyAdventureCondition(card.id)])) }, player, siteSpace: {...base.siteSpace, position: {...player, y}, ...(hall ? {surfaceId:hall.surfaces[0]!.id} : {})}};
     if (new URLSearchParams(location.search).has("trailStory")) {
       const subject = { assetId: fixture.card.id, ownerReceizId: fixture.owner };
       const at = (seconds: number) => new Date(Date.parse(fixture.card.proof.sealedAt) + seconds * 1000).toISOString();
@@ -185,7 +189,7 @@ export default function PlayerGameplayBrowserFixture() {
       <output data-testid="gameplay-state" style={{fontSize: 7, maxWidth: 140, maxHeight: 24, overflow: "hidden", pointerEvents: "none"}}>{JSON.stringify({cards: (observed ?? initial).inventory.length, player: observed?.player ?? initial.player, mode: observed?.playerBreaths?.mode ?? initial.playerBreaths?.mode,
         event: observed?.lastEvent, cardXp: observed?.cardXp, progress: observed?.companionProgress[fixture.card.manifest.familyId], beans: observed?.beans,
         ...(fixture.start ? { food: Object.keys(observed?.playerNourishment?.items ?? {}).length } : {}),
-        ...(fixture.waterfall ? { siteSpace: (observed ?? initial).siteSpace } : {}),
+        ...(fixture.waterfall || fixture.start ? { siteSpace: (observed ?? initial).siteSpace } : {}),
         ...(fixture.shelter || fixture.builtLedge ? { head: Object.values(fixture.queue.current().creations ?? {})[0]?.instance.head, floor: (observed ?? initial).siteSpace.position.y } : {})})}</output>
       {fixture.crewCustody && <output hidden data-testid="imported-creation-state">{JSON.stringify(Object.values(observed?.ownedWorldAdditions.creations ?? {}).map(({instance,command}) => ({
         id:instance.instanceId,head:instance.head,pose:instance.pose,plan:command.planDigest,worker:command.workerSources[0]?.card.manifest.ownerReceizId,materials:instance.embeddedResources

@@ -20,6 +20,8 @@ export type WildzArenaPath = {
 };
 
 export type ArenaCampaignOpponent = {
+  tournamentMatchId?: string;
+  stance?: "swift" | "fortified";
   id: string;
   name: string;
   kind: "rival" | "boss";
@@ -54,17 +56,28 @@ export function advanceArenaPath(path: Readonly<WildzArenaPath>, result: Pick<Mo
   });
 }
 
+const champions = [
+  { key: "echo-sovereign", name: "The Echo Sovereign", affinity: "Ember", phases: ["Crown Wake", "Proofstorm", "Last Resonance"] },
+  { key: "tidekeeper", name: "Tidekeeper", affinity: "Tide", stance: "swift", phases: ["Undertow", "Rising Water", "Breaking Wave"] },
+  { key: "basalt-warden", name: "Basalt Warden", affinity: "Stone", stance: "fortified", phases: ["Bedrock", "Fault Line", "Aftershock"] },
+  { key: "stormwing", name: "Stormwing", affinity: "Spark", stance: "swift", phases: ["Tailwind", "Crosswind", "Eye of the Storm"] },
+  { key: "thornheart", name: "Thornheart", affinity: "Grove", stance: "fortified", phases: ["Seedling", "Briar Wall", "Old Growth"] },
+  { key: "mirror-queen", name: "Mirror Queen", affinity: "Prism", phases: ["First Light", "Refraction", "Eclipse"] }
+] as const;
+
 export function projectCampaignOpponent(path: Readonly<WildzArenaPath>): ArenaCampaignOpponent {
   const boss = path.stage % 3 === 0;
   const affinities = ["Grove", "Spark", "Tide", "Ember", "Prism", "Stone"] as const;
-  const rivals = ["First Bell", "Vanta Keeper", "The Golden Echo", "Crownless One"];
+  const rivals = ["First Bell", "Vanta Keeper", "The Golden Echo", "Crownless One", "Reefway Toma", "Cloudrail Jun", "Dreamspore Lio", "Crown Path Asha"];
+  const champion = boss ? champions[(path.stage / 3 - 1) % champions.length]! : null;
   return {
-    id: boss ? `boss:echo-sovereign:${path.stage}` : `rival:${path.stage}`,
-    name: boss ? "The Echo Sovereign" : rivals[(path.stage - 1) % rivals.length]!,
+    id: champion ? `boss:${champion.key}:${path.stage}` : `rival:${path.stage}`,
+    name: champion?.name ?? rivals[(path.stage - 1) % rivals.length]!,
     kind: boss ? "boss" : "rival",
     tier: boss ? "boss" : path.stage <= 1 ? "teaching" : path.stage <= 2 ? "scout" : path.stage <= 5 ? "veteran" : "champion",
-    affinity: affinities[path.stage % affinities.length]!,
-    phases: boss ? ["Crown Wake", "Proofstorm", "Last Resonance"] : ["Duel"],
+    ...(champion && "stance" in champion ? { stance: champion.stance } : {}),
+    affinity: champion?.affinity ?? affinities[path.stage % affinities.length]!,
+    phases: champion?.phases ?? ["Duel"],
     vitalityPermille: Math.min(1_850, (boss ? 1_350 : 950) + path.stage * 45),
     powerPermille: Math.min(1_600, (boss ? 1_180 : 920) + path.stage * 35)
   };

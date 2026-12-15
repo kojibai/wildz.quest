@@ -22,9 +22,30 @@ export function previewWildsContinuousBuild(world: WildsWorldProjection, owner: 
   return placedRegion.x === preview.region.x && placedRegion.z === preview.region.z ? preview : resolve(placedRegion);
 }
 
+export function projectWildsConstructionSupply(lots: readonly WildsMaterialLotV1[], progress: WildsConstructionProgress) {
+  const carried = { hay: 0, timber: 0, stone: 0 };
+  const chosen: Record<WildsMaterialLotV1["kind"], string[]> = { hay: [], timber: [], stone: [] };
+  // A recipe uses only a handful of lots. Keep the first required IDs in
+  // stable sort order without copying and sorting the entire satchel.
+  for (const lot of lots) {
+    const kind = lot.kind;
+    carried[kind]++;
+    const ids = chosen[kind];
+    const limit = progress.materials[kind].remaining;
+    if (!limit || (ids.length === limit && lot.lotId.localeCompare(ids[limit - 1]!) >= 0)) continue;
+    if (ids.length === limit) ids.pop();
+    let at = ids.length;
+    while (at > 0 && lot.lotId.localeCompare(ids[at - 1]!) < 0) {
+      ids[at] = ids[at - 1]!;
+      at--;
+    }
+    ids[at] = lot.lotId;
+  }
+  return { carried, deposit: [...chosen.hay, ...chosen.timber, ...chosen.stone] };
+}
+
 export function selectWildsConstructionDeposit(lots: readonly WildsMaterialLotV1[], progress: WildsConstructionProgress): string[] {
-  return (["hay", "timber", "stone"] as const).flatMap(kind => lots.filter(lot => lot.kind === kind)
-    .sort((a, b) => a.lotId.localeCompare(b.lotId)).slice(0, progress.materials[kind].remaining).map(lot => lot.lotId));
+  return projectWildsConstructionSupply(lots, progress).deposit;
 }
 
 export function wildsConstructionCue(cue: string): string {

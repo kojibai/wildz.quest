@@ -95,10 +95,18 @@ function ConstructionSiteCard({ site, pending, onContribute, onWork, distance, m
   onContribute?: (site: WildsConstructionSiteV1) => void;
   onWork?: (site: WildsConstructionSiteV1) => void;
 }) {
-  const timber = site.contributedLots.filter((entry) => entry.kind === "timber").length;
-  const stone = site.contributedLots.filter((entry) => entry.kind === "stone").length;
+  const delivered = { timber: 0, stone: 0 };
+  for (const entry of site.contributedLots) delivered[entry.kind]++;
+  const { timber, stone } = delivered;
   const need = { timber: Math.max(0, site.materialsRequired.timber - timber), stone: Math.max(0, site.materialsRequired.stone - stone) };
-  const canContribute = (need.timber > 0 && materials.timber > 0) || (need.stone > 0 && materials.stone > 0);
+  const offer = { timber: Math.min(need.timber, materials.timber), stone: Math.min(need.stone, materials.stone) };
+  const canContribute = offer.timber > 0 || offer.stone > 0;
+  const contributors = site.contributorReceizIds.length;
+  const credit = contributors ? `${contributors} ${contributors === 1 ? "explorer has" : "explorers have"} contributed. ` : "";
+  const next = site.stage === "complete" ? "This build is finished."
+    : site.stage === "materials-ready" ? "All materials are here. Tap Finish to complete the build."
+    : canContribute ? `You can add ${missingBuildMaterials(offer, {})}.`
+    : "Bring any of the missing materials.";
   const blocker = distance > 6 ? `You are ${distance.toFixed(1)} metres away. Move within 6 metres of this site.` : site.stage === "complete" ? "This build is finished. Open Build with pieces to add walls, stairs and roofs." : site.stage !== "materials-ready" && !canContribute ? gatherBuildGuidance(missingBuildMaterials(need, {})) : null;
   const total = site.materialsRequired.timber + site.materialsRequired.stone + site.workRequired;
   const complete = timber + stone + site.workCompleted;
@@ -106,7 +114,7 @@ function ConstructionSiteCard({ site, pending, onContribute, onWork, distance, m
     <header><span><small>{distance <= 6 ? "In reach" : "Move closer"} · shared site</small><strong>{site.blueprint === "trail-shelter" ? "Trail Shelter" : "Trail Bridge"}</strong></span><em>{Math.round(complete / total * 100)}%</em></header>
     <div className="wilds-construction-site-progress" aria-label={`${complete} of ${total} construction steps complete`} aria-valuemax={total} aria-valuemin={0} aria-valuenow={complete} role="meter"><i style={{ width: `${complete / total * 100}%` }} /></div>
     <div className="wilds-construction-site-ledger"><span><Icons.timber size={14} /> Timber <b>{timber}/{site.materialsRequired.timber}</b></span><span><Icons.quarry size={14} /> Stone <b>{stone}/{site.materialsRequired.stone}</b></span></div>
-    <p>{site.stage === "materials-ready" ? "All materials are already at this site. Tap Finish to build it yourself. No workbench, companion or other player is required." : "Contributed lots remain here for every steward to see. Bring any material still missing."}</p>
+    <p role="status">{credit}{next}</p>
     <WildsExplainedAction pending={pending} blocker={blocker} label={site.stage === "materials-ready" ? (site.blueprint === "trail-shelter" ? "Finish shelter" : "Finish bridge") : "Contribute what I carry"} onAction={() => site.stage === "materials-ready" ? onWork?.(site) : onContribute?.(site)} />
   </section>;
 }

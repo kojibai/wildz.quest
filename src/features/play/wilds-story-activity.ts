@@ -77,6 +77,17 @@ function describeEvent(event: WildsWorldEvent): { title: string; detail: string 
       const definition = wildsSagaFramework().dailyChapters.flatMap(chapter => chapter.achievements).find(achievement => achievement.id === grant.definitionId);
       return definition ? { title: "Achievement earned", detail: `Earned “${definition.title}”.` } : null;
     }
+    case "story.tournament_round_settled": {
+      const tournament = record(payload.tournament);
+      const rival = text(payload.rivalName);
+      const match = Array.isArray(tournament.matches) && tournament.matches.map(record).find(m => m.id === payload.matchId);
+      if (!match || !rival || !text(match.round) || !text(match.winnerId)) return null;
+      const won = match.winnerId === event.actorId;
+      return {
+        title: won && match.round === "final" ? "Won the crown" : won ? "Advanced in the tournament" : "Tournament run ended",
+        detail: `${won ? "Won" : "Lost"} the ${match.round} against ${rival}.`
+      };
+    }
     case "story.tournament_opened":
     case "story.tournament_entered": {
       const name = text(record(payload.tournament).name);

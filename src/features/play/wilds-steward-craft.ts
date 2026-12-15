@@ -141,9 +141,9 @@ export function projectWildsStewardCraft(input: Readonly<{
   selectedBlueprintId: WildsStewardBlueprintId | null;
   workMeters: readonly WildsWorkCapabilityMeter[];
 }>) {
-  const timber = input.materialLots.filter((lot) => lot.kind === "timber").length;
-  const stone = input.materialLots.filter((lot) => lot.kind === "stone").length;
-  const hay = input.materialLots.filter((lot) => lot.kind === "hay").length;
+  const materials = { hay: 0, timber: 0, stone: 0 };
+  for (const lot of input.materialLots) materials[lot.kind]++;
+  const { timber, stone } = materials;
   const capacity = input.workMeters.length ? Math.min(...input.workMeters.map((meter) => meter.value)) : 0;
   const recovering = input.workMeters.length === 0 || input.workMeters.every((meter) => meter.state === "recovering");
   const partner = Object.freeze({
@@ -168,7 +168,7 @@ export function projectWildsStewardCraft(input: Readonly<{
       state
     });
   }));
-  return Object.freeze({ materials: Object.freeze({ hay, timber, stone }), partner, blueprints, pending: input.pending });
+  return Object.freeze({ materials: Object.freeze(materials), partner, blueprints, pending: input.pending });
 }
 
 export function projectWildsStewardPlacement(input: Readonly<{

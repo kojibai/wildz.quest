@@ -111,7 +111,7 @@ export function WildsBalancedStatusHud({
         dismissSignal={dismissSignal}
         interactionEnabled={homeInteractionEnabled}
         modalOwned={modalOwned}
-        multiplayer={multiplayer} onMeet={onMeet}
+        multiplayer={multiplayer} onMeet={onMeet} onReport={world.reportExplorer}
         messenger={messenger}
         onRosterOpenChange={onRosterOpenChange}
         position={player}

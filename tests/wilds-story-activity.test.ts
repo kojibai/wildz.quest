@@ -60,3 +60,12 @@ test("chapter and trainer arrivals describe shared changes without inventing a p
   assert.match(trainer.detail, /level 7/);
   assert.doesNotMatch(trainer.detail, /You met|You battled/);
 });
+
+test("the story remembers the played final and the correct winner", () => {
+  const match = {id:"final",round:"final",winnerId:"ari"};
+  const entry = (winnerId:string) => projectWildsStoryActivity(event("story.tournament_round_settled", {
+    tournament:{ matches:[{...match,winnerId}] }, matchId:match.id, rivalName:"Ilyra Crown"
+  }));
+  assert.equal(entry("ari").title,"Won the crown");
+  assert.match(entry("rival").detail,/Lost the final against Ilyra Crown/);
+});

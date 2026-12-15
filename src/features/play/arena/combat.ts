@@ -91,10 +91,14 @@ export function createArenaCombatantState(actor: ArenaFighterDefinition): ArenaC
   return { vitality: actor.maxVitality, break: actor.maxBreak, stamina: 100, focus: 0, combo: 0, action: idleAction, cooldowns: [0, 0], statuses: [] };
 }
 
+function staminaAtFrame(state: ArenaCombatantState, frame: number) {
+  const committed = frame <= state.action.recoverUntil;
+  return Math.min(100, Number((state.stamina + (committed ? 0.25 : 1)).toFixed(3)));
+}
+
 export function advanceArenaCombatantState(state: ArenaCombatantState, frame: number): ArenaCombatantState {
   if (!Number.isSafeInteger(frame) || frame < 0) throw new Error("arena_combat_frame_invalid");
-  const committed = frame <= state.action.recoverUntil;
-  const stamina = Math.min(100, Number((state.stamina + (committed ? 0.25 : 1)).toFixed(3)));
+  const stamina = staminaAtFrame(state, frame);
   return {
     ...state,
     stamina,
@@ -108,17 +112,16 @@ function actionBasis(context: ArenaCombatContext, intent: ArenaCombatIntent) {
   if (state.vitality <= 0) throw new Error("arena_combat_actor_knocked_out");
   if (state.action.kind !== "idle" && frame <= state.action.recoverUntil) throw new Error("arena_combat_action_locked");
   const baseDirection = intent.kind === "focus" || intent.kind === "ability" ? state.action.direction : direction(intent.direction);
-  if (intent.kind === "light") return { cost: 4, windup: 3, active: 3, recovery: 10, damage: 0.52, breaking: 0.42, launch: 0.28, priority: 1, direction: baseDirection };
-  if (intent.kind === "heavy") return { cost: 14, windup: 11, active: 4, recovery: 22, damage: 0.88, breaking: 1.05, launch: 1.18, priority: 3, direction: baseDirection };
-  if (intent.kind === "guard") return { cost: 0, windup: 0, active: 30, recovery: 3, damage: 0, breaking: 0, launch: 0, priority: 0, direction: baseDirection };
-  if (intent.kind === "parry") return { cost: 8, windup: 1, active: 3, recovery: 18, damage: 0, breaking: 0, launch: 0, priority: 4, direction: baseDirection };
-  if (intent.kind === "dodge") return { cost: 12, windup: 0, active: 8, recovery: 14, damage: 0, breaking: 0, launch: 0, priority: 4, direction: baseDirection };
-  if (intent.kind === "focus") return { cost: 0, windup: 0, active: 12, recovery: 12, damage: 0, breaking: 0, launch: 0, priority: 0, direction: baseDirection };
+  if (intent.kind === "light") return { windup: 3, active: 3, recovery: 10, damage: 0.52, breaking: 0.42, launch: 0.28, priority: 1, direction: baseDirection };
+  if (intent.kind === "heavy") return { windup: 11, active: 4, recovery: 22, damage: 0.88, breaking: 1.05, launch: 1.18, priority: 3, direction: baseDirection };
+  if (intent.kind === "guard") return { windup: 0, active: 30, recovery: 3, damage: 0, breaking: 0, launch: 0, priority: 0, direction: baseDirection };
+  if (intent.kind === "parry") return { windup: 1, active: 3, recovery: 18, damage: 0, breaking: 0, launch: 0, priority: 4, direction: baseDirection };
+  if (intent.kind === "dodge") return { windup: 0, active: 8, recovery: 14, damage: 0, breaking: 0, launch: 0, priority: 4, direction: baseDirection };
+  if (intent.kind === "focus") return { windup: 0, active: 12, recovery: 12, damage: 0, breaking: 0, launch: 0, priority: 0, direction: baseDirection };
   if (intent.kind !== "ability") throw new Error("arena_combat_intent_invalid");
   const slot = intent.slot;
   if (state.cooldowns[slot] > frame) throw new Error("arena_combat_cooldown");
   return {
-    cost: slot === 0 ? 22 : 30,
     windup: slot === 0 ? 8 : 14,
     active: slot === 0 ? 6 : 8,
     recovery: slot === 0 ? 18 : 28,
@@ -132,9 +135,23 @@ function actionBasis(context: ArenaCombatContext, intent: ArenaCombatIntent) {
   };
 }
 
+const staminaCosts = { light: 4, heavy: 14, guard: 0, parry: 8, dodge: 12, focus: 0 } as const;
+
+function staminaCost(intent: ArenaCombatIntent) {
+  return intent.kind === "ability" ? (intent.slot === 0 ? 22 : 30) : staminaCosts[intent.kind];
+}
+
+// Sample gestures before recording them. Receipt replay still rejects invalid actions.
+export function availableArenaAction(state: ArenaCombatantState, frame: number, intent: ArenaCombatIntent | null) {
+  if (!intent || (intent.kind === "ability" && state.cooldowns[intent.slot] > frame)) return null;
+  const cost = staminaCost(intent);
+  return state.stamina >= cost || staminaAtFrame(state, frame) >= cost ? intent : null;
+}
+
 export function beginArenaAction(context: ArenaCombatContext, intent: ArenaCombatIntent): ArenaActionResolution {
   const basis = actionBasis(context, intent);
-  if (context.state.stamina < basis.cost) throw new Error("arena_combat_stamina");
+  const cost = staminaCost(intent);
+  if (context.state.stamina < cost) throw new Error("arena_combat_stamina");
   const focusSpent = intent.kind === "heavy" || intent.kind === "ability" ? context.state.focus : 0;
   const focusMultiplier = 1 + focusSpent / 200;
   const comboIndex = intent.kind === "light"
@@ -162,7 +179,7 @@ export function beginArenaAction(context: ArenaCombatContext, intent: ArenaComba
     action,
     state: {
       ...context.state,
-      stamina: context.state.stamina - basis.cost,
+      stamina: context.state.stamina - cost,
       focus: intent.kind === "focus" ? Math.min(100, context.state.focus + 18) : focusSpent > 0 ? 0 : context.state.focus,
       combo: comboIndex,
       action,

@@ -151,6 +151,20 @@ describe("canonical player-facing Arena adapter", () => {
     assert.equal(left.canonical.teams[1].fighters[left.canonical.teams[1].activeAssetId]!.combat.focus, 18);
   });
 
+  it("keeps stepping through held abilities, stale tags and out-of-range gate taps", () => {
+    for (const slot of [0, 1] as const) {
+      let session = createCanonicalArenaSession({ roster: [roster[0]], path, opponent });
+      for (let step = 0; step < 90; step++) {
+        session = advanceCanonicalArenaSession(session, {
+          moveX: 1, abilitySlot: slot, swapTo: 0, contextTargetId: step > 45 ? "mechanism:gate" : undefined
+        });
+      }
+      assert.equal(session.canonical.frame, 90);
+      assert.equal(session.canonical.events.filter(event => event.kind === "fighter.action" && event.actorId === roster[0].id).length, 1);
+      assert.equal(session.canonical.stage.activatedMechanismIds.length, 0);
+    }
+  });
+
   it("exposes dodge, parry, focus, tag, context, and withdraw through atomic frames", () => {
     const create = () => createCanonicalArenaSession({ roster, path, opponent });
     assert.equal(advanceCanonicalArenaSession(create(), { dodge: true }).canonical.teams[0].fighters[roster[0].id]!.combat.action.kind, "dodge");

@@ -250,6 +250,7 @@ import { projectCreatureBrain, proofGroundedCreatureReply } from "./creature-con
 import { companionTemperament } from "./companion-collection";
 import { createWorkReply, createBondResponse, explorerFirstName, personalAddress } from "./wilds-field-reaction";
 import { isDiscoveryPhase } from "./encounter-state";
+import { useFieldGames } from "./WildsFieldGames";
 import { WildsWorldCanvas } from "@/features/play/WildsWorldCanvas";
 import { createWildsDreamTrial, type WildsDreamTrial } from "./wilds-dream-trial";
 import { useWildsWalletStagedTrade } from "./wallet/useWildsWalletStagedTrade";
@@ -623,22 +624,20 @@ export function PlayCampaign({
   }, []);
   useEffect(() => {
     if (marketOnly) return;
-    const serialized = Object.keys(window.localStorage)
-      .filter((key) => key.startsWith(ARENA_SETTLEMENT_JOURNAL_PREFIX))
-      .sort()
-      .slice(-128)
-      .map((key) => window.localStorage.getItem(key))
-      .filter((value): value is string => value !== null);
-    if (!serialized.length) return;
-    setState((current) => serialized.reduce((next, entry) => {
-      const settlement = recoverArenaSettlementJournalEntry(entry);
-      if (!settlement) return next;
-      try {
-        return applyCommittedArenaSettlement(next, settlement);
-      } catch {
-        return next;
+    try {
+      const applied = new Set(admittedSourceStateRef.current.appliedArenaSettlementIds);
+      for (const key of Object.keys(window.localStorage).filter(key => key.startsWith(ARENA_SETTLEMENT_JOURNAL_PREFIX)).sort()) {
+        if (applied.has(key.slice(ARENA_SETTLEMENT_JOURNAL_PREFIX.length))) continue;
+        const entry = window.localStorage.getItem(key);
+        if (!entry) continue;
+        const settlement = recoverArenaSettlementJournalEntry(entry);
+        if (!settlement) continue;
+        setState(current => {
+          try { return applyCommittedArenaSettlement(current, settlement); }
+          catch { return current; } // A stale pin cannot overwrite a newer card.
+        });
       }
-    }, current));
+    } catch { /* A restricted journal cannot supersede the held collection. */ }
   }, [marketOnly]);
   // Keep the original inventory order for settlement. The timer only needs
   // the earliest eligible deadline, so no sorted copy or per-card arrays.
@@ -2371,8 +2370,10 @@ export function PlayCampaign({
     return { sagaMissions, sagaProgressPercent: sagaPrimaryTarget ? Math.round(sagaPrimaryProgress / sagaPrimaryTarget * 100) : 0 };
   }, [saga, sagaPlayer?.contributions, ownerReceizId]);
   const sagaTrainers = useMemo(() => {
-    const sagaTrainerIds = new Set(saga.chapter.trainers.map((trainer) => trainer.id));
-    const worldTrainerValues = Object.values(livingWorld.snapshot?.trainers ?? {});
+    const worldTrainerValues = saga.chapter.trainers.flatMap(({ id }) => {
+      const trainer = livingWorld.snapshot?.trainers[id];
+      return trainer ? [trainer] : [];
+    });
     const worldTrainerMemories = worldTrainerValues.flatMap((trainer) =>
       Array.isArray(trainer.battleMemories) ? trainer.battleMemories as WildsTrainerBattleMemory[] : []
     );
@@ -2381,7 +2382,7 @@ export function PlayCampaign({
       playerLevel: sagaPlayer?.trainerLevel ?? state.level,
       battleMemories: worldTrainerMemories
     });
-    const liveSagaTrainers = worldTrainerValues.filter((trainer) => sagaTrainerIds.has(trainer.id)) as unknown as WildsTrainerProjection[];
+    const liveSagaTrainers = worldTrainerValues as unknown as WildsTrainerProjection[];
     const liveSagaTrainerById = new Map(liveSagaTrainers.map((trainer) => [trainer.id, trainer]));
     return projectedTrainers.map((projected) => {
       const live = liveSagaTrainerById.get(projected.id);
@@ -2398,11 +2399,12 @@ export function PlayCampaign({
     void import("@/features/play/WildsTrainerEncounter");
     void import("@/features/games/mortal-arena/MortalArenaExperience");
     presentation.playCue("trainer-challenge");
+    const priorBattles = livingWorld.snapshot?.trainers[trainer.id]?.battleMemories;
     const recognized = advanceTrainerEncounter(
       createTrainerEncounter(
         trainer.id,
         { x: state.player.x, z: state.player.z, heading: playerHeading },
-        { repeat: trainer.rematchIndex > 0 }
+        { repeat: Array.isArray(priorBattles) && priorBattles.some((memory: WildsTrainerBattleMemory) => memory.playerId === ownerReceizId) }
       ),
       { type: "recognize" }
     );
@@ -2413,7 +2415,7 @@ export function PlayCampaign({
   const sendTrainerEncounter = (event: TrainerEncounterEvent) => {
     setTrainerEncounter((current) => current ? advanceTrainerEncounter(current, event) : current);
   };
-  const sagaTournament = useMemo(() => (Object.values(livingWorld.snapshot?.tournaments ?? {}).find((tournament) => tournament.dayId === saga.dayId) ?? null) as WildsTournamentProjection | null, [livingWorld.snapshot?.tournaments, saga.dayId]);
+  const sagaTournament = (livingWorld.snapshot?.tournaments[`${saga.chapter.tournament.id}:${saga.dayId}`] ?? null) as WildsTournamentProjection | null;
   const kaiExpression = useMemo(() => projectKaiWorldExpression(kaiMoment), [kaiMoment]);
   const commitArenaSettlement = useCallback((settlement: ArenaSettlement) => setState((current) => {
     return applyCommittedArenaSettlement(current, settlement);
@@ -3419,6 +3421,34 @@ export function PlayCampaign({
     if (!connection?.saveData && !connection?.effectiveType?.includes("2g")) warmLocalNeuralVoice();
   }, [warmGreeting]);
 
+  const currentLandmark = landmarkAtPosition(state.player);
+  const landmarkProgress: WildsLandmarkProgress = {
+    verifiedCardCount: state.inventory.length,
+    activeCardLevel: activeProgress.level,
+    achievementIds: landmarkUnlocks,
+    partySize: multiplayer.remotePlayers.length + 1
+  };
+  const currentLandmarkAccess = currentLandmark ? evaluateLandmarkAccess(currentLandmark, landmarkProgress) : null;
+  const fieldBench = useMemo(() => {
+    if (!nearbyStewardWorkbench || activeShowcase || state.siteSpace.spaceId !== "wildz.space.outer.v1") return undefined;
+    const bench = nearbyStewardWorkbench;
+    const box = "component" in bench ? bench.component.placement.geometry : null;
+    const point = box?.center ?? bench.position;
+    return { id: bench.structureId, name: "Home table", x:point.x, z:point.z, y:point.y + (box?.halfExtents.y ?? .8), home:true };
+  }, [nearbyStewardWorkbench, activeShowcase, state.siteSpace.spaceId]);
+  const unlockLandmark = useCallback((unlockId:string) => setState(current => current.achievements.includes(unlockId) ? current :
+    {...current, achievements:[...current.achievements,unlockId].slice(0,64)}), []);
+  const fieldGames = useFieldGames({
+    owner:ownerReceizId, card:companionPresent ? activeAsset : null, space:state.siteSpace, building:activeShowcase, bench:fieldBench,
+    grounded:aerialMode === "ground" && verticalReadout.layer === "ground" && !state.siteSpace.flooded,
+    enabled:enabled && worldVisible && worldInteractionEnabled && exclusiveOwner === "none" && !creationOpen && !continuousBuilder.open
+      && !burrowBuilder.open && !nearbyMonument && (!activeShowcase || showcasePanelId !== activeShowcase.id) && !state.battle && state.playerBreaths?.mode !== "sleep",
+    prism:currentLandmark?.id === "prism-arcade" && currentLandmarkAccess?.allowed ? currentLandmark : undefined,
+    remember: rememberJourney, memories: journeyMemories, cue:presentation.playCue,
+    ground:(x,z) => wildsSiteRuntimeGroundY(siteRuntime,state.siteSpace.spaceId,x,z,wildsTerrainElevation(x,z)),
+    unlock:unlockLandmark
+  });
+
   if (!enabled) {
     if (marketOnly) return null;
     return (
@@ -4299,19 +4329,11 @@ export function PlayCampaign({
     ? "Tap terrain to scan"
     : `${activeProximity}${state.encounter.trend ? ` · ${state.encounter.trend}` : ""}`;
   const captureToastActive = ["emerging", "capsule", "sealed", "revealed"].includes(state.encounter.phase);
-  const currentLandmark = landmarkAtPosition(state.player);
   const civicActorId = normalizeWildsCivicActorId(ownerReceizId);
   const settlementWorldMode = livingWorld.mode === "receiz_live" || livingWorld.mode === "kai_live" ? livingWorld.mode : livingWorld.mode === "local_practice" ? "local_practice" : "connecting";
   const discoveredLandmarkIds: WildsLandmarkId[] = civic.completedSourceIds.includes("settlement:wayfinder-hollow")
     ? ["hearttree-sanctum", "wayfinder-hollow"]
     : ["hearttree-sanctum"];
-  const landmarkProgress: WildsLandmarkProgress = {
-    verifiedCardCount: state.inventory.length,
-    activeCardLevel: activeProgress.level,
-    achievementIds: landmarkUnlocks,
-    partySize: multiplayer.remotePlayers.length + 1
-  };
-  const currentLandmarkAccess = currentLandmark ? evaluateLandmarkAccess(currentLandmark, landmarkProgress) : null;
   const livingSiteSelection = selectLivingSite(state.player);
   const nearbyLivingSite = livingSiteSelection ? { site: livingSiteSelection.candidate, distance: livingSiteSelection.distance } : null;
   const nearbyLivingBoss = nearbyLivingSite?.site.bossId ? livingWorld.snapshot?.bosses[nearbyLivingSite.site.bossId] : null;
@@ -5094,6 +5116,7 @@ export function PlayCampaign({
               resourceCompanionReady={Boolean(activeCondition && activeCondition.fatigue < 85 && activeCondition.injuries.length < 4)}
               livingWorld={livingWorld.snapshot}
               livingPhysicalObstacles={livingPhysicalObstacles}
+              fieldGame={fieldGames.scene}
               siteRuntime={siteRuntime}
               siteSpace={state.siteSpace}
               worldMode={settlementWorldMode}
@@ -5136,7 +5159,8 @@ export function PlayCampaign({
               }}
               onPanorama={()=>{if(canUseWorldStage())setActiveVistaId(current=>current===nearbyMonument.id?null:nearbyMonument.id);}}
               onScan={()=>{if(canUseWorldStage())dispatchLayeredSearch({x:nearbyMonument.position.x,z:nearbyMonument.position.z,surfaceWorldY:nearbyMonument.position.y});}}/>:null}
-            {activeShowcase && worldInteractionEnabled && exclusiveOwner === 'none' && !creationOpen && !continuousBuilder.open && !burrowBuilder.open && !nearbyMonument && aerialMode === 'ground' ? (
+            {fieldGames.controls}
+            {!fieldGames.playing && activeShowcase && worldInteractionEnabled && exclusiveOwner === 'none' && !creationOpen && !continuousBuilder.open && !burrowBuilder.open && !nearbyMonument && aerialMode === 'ground' ? (
               showcasePanelId === activeShowcase.id ? <WildsWorldInteractionPanel compact key={activeShowcase.id} label={activeShowcase.name}
                 heading={<strong>{activeShowcase.name}</strong>} onClose={() => setShowcasePanelId(null)}>
                 <p>{activeShowcase.description}</p>
@@ -5607,10 +5631,7 @@ export function PlayCampaign({
         onHearttreeReceipt={(receipt) => dispatch({ type: "hearttree-admit", receipt })}
         onHearttreeSquadChange={(assetIds) => dispatch({ type: "hearttree-select-squad", assetIds })}
         onArenaCommit={commitArenaSettlement}
-        onUnlock={(unlockId) => setState((current) => ({
-          ...current,
-          achievements: Array.from(new Set([...current.achievements, unlockId])).slice(0, 64)
-        }))}
+        onUnlock={unlockLandmark}
         worldMode={settlementWorldMode}
       />
       </WildsVisitedSurface>
@@ -5644,12 +5665,12 @@ export function PlayCampaign({
         onSkipTransition={() => sendTrainerEncounter({ type: "skip-transition" })}
         onTransitionComplete={() => sendTrainerEncounter({ type: "transition-complete" })}
         playerLevel={sagaPlayer?.trainerLevel ?? state.level}
-        roster={state.inventory}
+        roster={activeTrainer.tournament ? [] : state.inventory}
         trainer={activeTrainer}
       /> : null}
       {exclusiveOwner === "combat" && combatSurface === "trainer" && activeTrainer && activeAsset && trainerEncounter?.phase === "combat" ? <MortalArenaExperience
         card={activeAsset}
-        roster={state.inventory}
+        roster={activeTrainer.tournament ? [] : state.inventory}
         opponent={projectCampaignOpponentFromTrainer(activeTrainer)}
         resultPresentation="director"
         onAudioCue={presentation.playCue}
@@ -5660,12 +5681,19 @@ export function PlayCampaign({
             type: "settlement-committed",
             settlementId: settlement.id,
             result: {
-              outcome,
-              xp: outcome === "player_victory" ? 60 : outcome === "fled" ? 18 : 30,
-              bond: outcome === "player_victory" ? 2 : outcome === "fled" ? 0 : 1,
+              outcome: activeTrainer.tournament && settlement.result.winnerSide === null ? "draw" : outcome,
+              xp: activeTrainer.tournament ? 0 : outcome === "player_victory" ? 60 : outcome === "fled" ? 18 : 30,
+              bond: activeTrainer.tournament ? 0 : outcome === "player_victory" ? 2 : outcome === "fled" ? 0 : 1,
               arenaPathStage: path.stage
             }
           });
+          if (activeTrainer.tournament) {
+            if (settlement.canonicalReceipt && settlement.result.winnerSide !== null) {
+              void livingWorld.settleTournamentBattle(activeTrainer.tournament.id, settlement.canonicalReceipt)
+                .catch(error => handleStoryCommandError(error, "The match is saved. Check today’s bracket for the latest result."));
+            }
+            return;
+          }
           void livingWorld.settleTrainerBattle(saga.dayId, activeTrainer.id, outcome)
             .catch((error) => handleStoryCommandError(error, "Trainer battle progress could not save. Try again."));
         }}
@@ -5674,7 +5702,7 @@ export function PlayCampaign({
           setActiveTrainer(null);
           setTrainerEncounter(null);
         }}
-        onUnlock={(unlockId) => setState((current) => ({ ...current, achievements: Array.from(new Set([...current.achievements, unlockId])).slice(0, 64) }))}
+        onUnlock={unlockLandmark}
       /> : null}
       <WildsVisitedSurface active={exclusiveOwner === "settlement"}>
       <WildsSettlementExperience

@@ -26,6 +26,7 @@ export type WildsTrainerProjection = Readonly<{
   rosterFormIds: readonly string[];
   rematchIndex: number;
   challengeLevel: number;
+  tournament?: { id: string; dayId: string; round: "quarterfinal" | "semifinal" | "final" };
   recurring: boolean;
   available: boolean;
 }>;
@@ -100,6 +101,7 @@ export function trainerArenaNpc(trainer: WildsTrainerProjection) {
 export function projectCampaignOpponentFromTrainer(trainer: WildsTrainerProjection): ArenaCampaignOpponent {
   return {
     id: trainer.id,
+    ...(trainer.tournament ? { tournamentMatchId: trainer.id } : {}),
     name: trainer.name,
     kind: trainer.tier === "boss" ? "boss" : "rival",
     tier: trainer.tier,

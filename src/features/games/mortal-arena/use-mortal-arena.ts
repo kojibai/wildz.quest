@@ -20,6 +20,14 @@ import { projectMortalityWarning } from "./mortality";
 import { ARENA_SETTLEMENT_JOURNAL_PREFIX, createArenaSettlement, recoverArenaSettlement, type ArenaSettlement } from "./settlement";
 import type { MortalArenaInput } from "./types";
 
+// The journal accelerates recovery. A full or unavailable Web Storage
+// partition must never prevent the sealed result reaching the held cards.
+export function writeArenaJournal(key: string, value: ArenaSettlement | WildzArenaPath) {
+  const serialized = JSON.stringify(value);
+  try { window.localStorage.setItem(key, serialized); return true; }
+  catch { return false; }
+}
+
 const PATH_KEY = "wildz:mortal-arena:path:v1";
 const ARENA_MAX_FRAME_ELAPSED_MS = 100;
 const ARENA_MAX_CATCH_UP_STEPS = 4;
@@ -98,9 +106,15 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
   mortalAdmission?: CanonicalMortalAdmission;
 }) {
   const leader = roster[0]!;
-  const initialPath = useMemo(() => typeof window === "undefined" ? restoreArenaPath(null, leader.manifest.ownerReceizId) : restoreArenaPath(window.localStorage.getItem(PATH_KEY), leader.manifest.ownerReceizId), [leader.manifest.ownerReceizId]);
+  const initialPath = useMemo(() => {
+    let path = null;
+    try { if (typeof window !== "undefined") path = window.localStorage.getItem(PATH_KEY); }
+    catch { /* Storage denied. Preserve the held roster. */ }
+    return restoreArenaPath(path, leader.manifest.ownerReceizId);
+  }, [leader.manifest.ownerReceizId]);
   const initialOpponent = useMemo(() => requestedOpponent ?? projectCampaignOpponent(initialPath), [initialPath, requestedOpponent]);
-  const initial = useMemo(() => createMortalArenaSessionProjection({ roster, path: initialPath, opponent: initialOpponent, mode, mortalAdmission }), [initialOpponent, initialPath, mode, mortalAdmission, roster]);
+  // Session inputs are pinned at entry. Only resetForPath starts another match.
+  const [initial] = useState(() => createMortalArenaSessionProjection({ roster, path: initialPath, opponent: initialOpponent, mode, mortalAdmission }));
   const [path, setPath] = useState(initialPath);
   const [opponent, setOpponent] = useState(initialOpponent);
   const [projection, setProjection] = useState<SessionProjection>(initial);
@@ -208,16 +222,18 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
     }, projection.session.verification);
     const pending = createArenaSettlement({ cards: roster, result, playerSide: 0, completedAt, canonicalReceipt, verification: projection.session.verification });
     const key = `${ARENA_SETTLEMENT_JOURNAL_PREFIX}${pending.id}`;
-    window.localStorage.setItem(key, JSON.stringify(pending));
+    writeArenaJournal(key, pending);
     const committed = recoverArenaSettlement(pending, projection.session.verification);
-    window.localStorage.setItem(key, JSON.stringify(committed));
+    const journalSaved = writeArenaJournal(key, committed);
     const nextPath = advanceArenaPath(path, result);
-    window.localStorage.setItem(PATH_KEY, JSON.stringify(nextPath));
+    const pathSaved = writeArenaJournal(PATH_KEY, nextPath);
+    if (!journalSaved || !pathSaved) console.warn("Arena recovery journal unavailable. Passing the sealed result to the collection.");
     setPath(nextPath);
     setSettlement(committed);
     onCommit(committed, nextPath);
   }, [leader.proof.digest, onCommit, opponent.id, path, playable, projection.session, result, roster]);
 
+  const swapIndex = (state.sides[0].activeIndex + 1) % state.sides[0].fighters.length;
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (!playable) return;
@@ -232,7 +248,7 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
       if (key === "r") pulseRef.current.parry = true;
       if (key === "f") pulseRef.current.focus = true;
       if (key === "1") pulseRef.current.abilitySlot = 0;
-      if (key === "q") pulseRef.current.swapTo = (state.sides[0].activeIndex + 1) % state.sides[0].fighters.length;
+      if (key === "q") pulseRef.current.swapTo = swapIndex;
       if (key === "shift") heldRef.current.guard = true;
     };
     const up = (event: KeyboardEvent) => {
@@ -246,7 +262,7 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
-  }, [playable, state.sides]);
+  }, [playable, swapIndex]);
 
   const activeFighter = state.sides[0].fighters[state.sides[0].activeIndex]!;
   const rival = state.sides[1].fighters[state.sides[1].activeIndex]!;

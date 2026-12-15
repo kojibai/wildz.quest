@@ -25,10 +25,32 @@ export const neuralRenderTimeoutMs = 15_000;
 const pending = new Map<number, {
   resolve: (voice: RenderedVoice) => void;
   reject: () => void;
-  timeout: number;
+  expire: () => void;
   cleanup:()=>void;
   onRendering?:(tokens:number, startupMs:number, setupMs?:number, textMs?:number)=>void;
 }>();
+
+// Both phrases are posted immediately. Kokoro processes them serially, so
+// charge the watchdog to the head only. Dropping a queued preview must not
+// buy a stalled render more time.
+let renderTimer:number | undefined;
+function watchHead() {
+  const head = pending.values().next().value;
+  renderTimer = head && window.setTimeout(head.expire, neuralRenderTimeoutMs);
+}
+
+function release(id:number) {
+  const request=pending.get(id);
+  if (!request) return;
+  const active=pending.keys().next().value===id;
+  pending.delete(id);
+  request.cleanup();
+  if (active) {
+    window.clearTimeout(renderTimer);
+    watchHead();
+  }
+  return request;
+}
 
 // Gameplay, chat and field lines share the same device policy. On phones
 // leave the graph unallocated until an actual line needs synthesis.
@@ -66,8 +88,9 @@ function disposeRenderer() {
   preparing=false;
   worker?.terminate();
   worker=null;
+  window.clearTimeout(renderTimer);
+  renderTimer=undefined;
   for (const request of pending.values()) {
-    window.clearTimeout(request.timeout);
     request.cleanup();
     request.reject();
   }
@@ -111,15 +134,12 @@ function ensureWorker() {
       return;
     }
     if (!("id" in event.data)) return;
-    const request = pending.get(event.data.id);
-    if (!request) return;
     if (event.data.type==="rendering") {
-      request.onRendering?.(event.data.tokens, startupMs, setupMs, event.data.textMs);
+      pending.get(event.data.id)?.onRendering?.(event.data.tokens, startupMs, setupMs, event.data.textMs);
       return;
     }
-    window.clearTimeout(request.timeout);
-    request.cleanup();
-    pending.delete(event.data.id);
+    const request=release(event.data.id);
+    if (!request) return;
     if (event.data.type === "rendered") {
       backend = event.data.backend ?? backend;
       request.resolve({
@@ -196,17 +216,16 @@ export function renderLocalNeuralVoice(
       } else localWorker.postMessage({ type: "cancel", id });
     };
     const cancel=()=>{
-      const request=pending.get(id);if(!request)return;
-      pending.delete(id);window.clearTimeout(request.timeout);request.cleanup();
+      if (!release(id)) return;
       interrupt();reject(new Error("wildz_local_neural_voice_canceled"));
     };
-    const timeout = window.setTimeout(() => {
-      signal?.removeEventListener("abort",cancel);
-      pending.delete(id);
+    const expire = () => {
+      if (!release(id)) return;
       interrupt(true);
       reject(new Error("wildz_local_neural_voice_timeout"));
-    }, neuralRenderTimeoutMs);
-    pending.set(id, { resolve, onRendering, reject: () => reject(new Error("wildz_local_neural_voice_failed")), timeout, cleanup:()=>signal?.removeEventListener("abort",cancel) });
+    };
+    pending.set(id, { resolve, onRendering, reject: () => reject(new Error("wildz_local_neural_voice_failed")), expire, cleanup:()=>signal?.removeEventListener("abort",cancel) });
+    if (pending.size===1) watchHead();
     signal?.addEventListener("abort",cancel,{once:true});
     localWorker.postMessage({
       type: "render",

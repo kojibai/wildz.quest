@@ -7,11 +7,13 @@ import { createWildsKaiWeatherSample, trailConditions, wildsEcologyLoad, writeWi
 import { createWildsMovingInstancesRuntime, writeWildsMovingInstances } from "../src/features/play/wilds-moving-instances";
 import { createTrailWeather, trailWeatherAt } from "../src/features/play/wilds-fauna-weather";
 import { migrationGeometry } from "../src/features/play/wilds-migration";
-import { initialPlayState, restorePlayState, serializePlayState } from "../src/features/play/game-state";
+import { applyWildsInput, initialPlayState, restorePlayState, serializePlayState } from "../src/features/play/game-state";
 import { createFieldAttention, noticeField, type FieldObservation } from "../src/features/play/wilds-field-reaction";
 import { emptyAdventureCondition } from "../src/features/play/adventure/card-condition";
 import { trailCharacter, trailInterests } from "../src/features/play/companion-presence";
-import { composeCreatureIntelligenceReply, projectCreatureBrain, proofGroundedCreatureReply } from "../src/features/play/creature-consciousness";
+import { composeCreatureIntelligenceReply, createObservedCreatureTurn, projectCreatureBrain, proofGroundedCreatureReply } from "../src/features/play/creature-consciousness";
+import { wildsDiscoverySitesForRegion } from "../src/features/play/wilds-discovery-sites";
+import { fieldTrailParts } from "../src/features/play/field-trail-lines";
 import { sanitizeWildsJourney } from "../src/features/play/wilds-journey";
 import type { WildsEcologySite } from "../src/features/play/wilds-ecology";
 
@@ -112,6 +114,72 @@ test("the held leader's interests survive a cold journal replay without counting
   assert.equal(interests.peaks,2);
   assert.equal(trailInterests(leader,"other",journal).peaks,0);
   assert.equal(interests.discoveries,0);
+});
+
+test("a spoken trail preference changes a real route offer after offline reopen, without replaying the conversation", () => {
+  const owner = leader.manifest.ownerReceizId;
+  let state = initialPlayState;
+  let step = 0;
+  function tell(message:string) {
+    const brain = projectCreatureBrain(state.inventory[0]!);
+    const turn = createObservedCreatureTurn({brain, message, ownerActorId:owner, observer:"receiz-twin-local",
+      reply:proofGroundedCreatureReply(brain,message,0,undefined,owner),
+      observedAt:new Date(Date.parse(leader.proof.sealedAt) + ++step * 10000).toISOString()});
+    state = restorePlayState(serializePlayState(applyWildsInput(state,{type:"record-creature-observation",turn})));
+  }
+  const region = wildsDiscoverySitesForRegion(0,2);
+  const ruin = region.find(site=>site.family==="ruin")!;
+  const cave = region.find(site=>site.family==="cave")!;
+  function offer(overrides:Partial<FieldObservation> = {}, actor = owner) {
+    const attention = createFieldAttention();
+    const interests = trailInterests(state.inventory[0]!,actor,[]);
+    const view = {...field, player:{x:98,z:318}, interests, trails:region, ...overrides};
+    noticeField(attention,view,0);
+    return noticeField(attention,view,2000);
+  }
+  assert.equal(offer()?.route?.companionSite,ruin.key);
+  tell("What lives in caves?");
+  tell("I don't want to explore a cave.");
+  assert.equal(offer()?.route?.companionSite,ruin.key);
+  tell("Let's explore a cave!");
+  tell("Thanks!");
+  const held = serializePlayState(state);
+  const match = offer()!;
+  assert.equal(match.route?.companionSite,cave.key);
+  assert.deepEqual(match.target,cave.entrance);
+  assert.ok(fieldTrailParts(match.text));
+  assert.equal(offer({trails:[ruin,cave]})?.route?.companionSite,cave.key);
+  assert.equal(offer({},"other.owner")?.route?.companionSite,ruin.key);
+  assert.equal(offer({visited:new Set([cave.key])})?.route?.companionSite,ruin.key);
+  assert.equal(offer({trails:[ruin,{...cave,entrance:{...cave.entrance,layer:"water"}}]})?.route?.companionSite,ruin.key);
+  assert.equal(offer({player:{x:98,z:324}})?.route?.companionSite,ruin.key);
+  assert.equal(offer({tracking:true})?.route,undefined);
+  assert.equal(offer({injuries:1})?.route,undefined);
+  assert.equal(serializePlayState(state),held);
+  tell("No more caves.");
+  assert.equal(offer({trails:[cave]})?.route,undefined);
+  tell("I love caves!");
+  assert.equal(offer()?.route?.companionSite,cave.key);
+});
+
+test("a curious leader favors a ridge after two shared summits but seeks cover during a storm", () => {
+  const journal = sanitizeWildsJourney(["first","next"].map((subjectId,timestamp)=>({
+    kind:"summit",subjectId,timestamp,companionId:leader.id,label:"Peak",position:{x:95,z:115}
+  })));
+  const interests = trailInterests(leader,leader.manifest.ownerReceizId,journal);
+  const region = wildsDiscoverySitesForRegion(-2,2);
+  const cave = region.find(site=>site.family==="cavern")!;
+  const ridge = region.find(site=>site.family==="mountain-pass")!;
+  const view = {...field, player:{x:-194,z:291}, shared:journal, interests, trails:region, companion:{...field.companion!,curious:true}};
+  const clear = createFieldAttention();
+  noticeField(clear,view,0);
+  assert.equal(noticeField(clear,view,1600)?.route?.companionSite,ridge.key);
+  const storm = createFieldAttention();
+  const wet = {...view,weather:"storm" as const};
+  noticeField(storm,wet,0);
+  assert.equal(noticeField(storm,wet,1600)?.tone,"alert");
+  assert.equal(noticeField(storm,{...wet,trails:[ridge]},51000)?.route,undefined);
+  assert.equal(noticeField(storm,wet,52000)?.route?.companionSite,cave.key);
 });
 
 test("a still, dry day can feel cold or hot without inventing snow or a shake", () => {

@@ -44,6 +44,7 @@ function replayInputs(definition: ArenaMatchDefinition, inputs: readonly ArenaIn
     while (index < inputs.length && inputs[index]!.frame === input.frame) sameFrame.push(inputs[index++]!);
     const priorEventCount = state.events.length;
     try {
+      verification.verifyReplayFrame?.(state, sameFrame);
       const authoritative = definition.mode !== "practice";
       if (authoritative && sameFrame.length !== definition.teams.length) throw new Error("arena_transcript_atomic_batch_required");
       if (!authoritative && sameFrame.length === 1) {

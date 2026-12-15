@@ -849,6 +849,17 @@ export function useWildsWorld(input: {
         commandId: commandId("command:story:trainer_battle")
       });
     },
+    settleTournamentBattle: (tournamentId: string, receipt: import("./arena/receipt").ArenaReceipt) => {
+      if (!input.activeCard) throw new Error("wilds_world_active_card_required");
+      return post({
+        type: "story.tournament_battle", tournamentId, receipt,
+        cardProofDigest: input.activeCard.proof.digest,
+        commandId: "command:story:tournament:" + receipt.digest
+      });
+    },
+    reportExplorer: (subjectId: string, reason: string) => post({
+      type: "social.report", subjectId, reason, commandId: commandId("command:social:report")
+    }, null),
     enterSagaTournament: (tournamentId: string, qualificationGrantId: string) => {
       if (!input.activeCard) throw new Error("wilds_world_active_card_required");
       return post({

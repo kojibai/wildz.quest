@@ -45,7 +45,7 @@ export function mountFrameComponent(path: string, names: string[], environment: 
   return {
     slots,
     invoke(...args: any[]) { return testModule.exports(...args); },
-    render(props: any) { cursor = 0; return testModule.exports(props); },
+    render(...args: any[]) { cursor = 0; return testModule.exports(...args); },
     flushEffects() { const pending = effects; effects = []; pending.forEach(callback => callback()); },
     frame(state: unknown = {}, delta = 1 / 60) {
       [...frames.values()].sort((a, b) => a.priority - b.priority).forEach(({ callback }) => callback(state, delta));

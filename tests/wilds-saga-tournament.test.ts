@@ -49,3 +49,35 @@ describe("Wilds Kai tournaments", () => {
     assert.deepEqual(settled, settleSagaTournament({ tournament: settled, occurredAt: dream.occurredAt }));
   });
 });
+
+it("keeps played semifinals and the title match across reopen, replay and the Dream cutoff", () => {
+  const bracket = projectSagaTournament({ saga, moment: purify.moment, qualifiedPlayers: [{id:"ari", seedScore:2}], trainers, results:[] });
+  let current = bracket;
+  const results = [];
+  for (const round of ["quarterfinal", "semifinal", "final"]) {
+    const next = current.matches.find(m => m.entrantIds.includes("ari") && !m.winnerId);
+    assert.equal(next?.round, round);
+    const result = { matchId: next!.id, winnerId: "ari", settledEventId: "wve:" + round };
+    results.push(result);
+    current = recordTournamentResult({ tournament: JSON.parse(JSON.stringify(current)), ...result });
+    assert.equal(recordTournamentResult({ tournament: current, ...result }), current);
+  }
+  assert.equal(current.championId, "ari");
+  assert.equal(current.matches.filter(m=>m.settledBy === "admitted").length, 3);
+  assert.deepEqual(projectSagaTournament({ saga, moment: purify.moment, qualifiedPlayers: [{id:"ari", seedScore:2}], trainers, results }), current);
+  assert.equal(settleSagaTournament({ tournament: current, occurredAt: dream.occurredAt }).championId, "ari");
+});
+
+it("separates two qualifiers and leaves other human matches untouched", () => {
+  const qualifiedPlayers = [{ id:"ari", seedScore:10 },{ id:"bo", seedScore:5 }];
+  const input = { saga, moment:purify.moment, qualifiedPlayers, trainers, results:[] };
+  const tournament = projectSagaTournament(input);
+  const a = tournament.matches[0]!;
+  const b = tournament.matches[2]!;
+  assert.equal(a.entrantIds[0],"ari");
+  assert.equal(b.entrantIds[0],"bo");
+  const result = { matchId:a.id, winnerId:"ari", settledEventId:"wve:first" };
+  const next = recordTournamentResult({ tournament, ...result });
+  assert.equal(next.matches[2]!.winnerId,null);
+  assert.deepEqual(projectSagaTournament({...input,results:[result]}),next);
+});

@@ -192,3 +192,21 @@ describe("Mortal Arena flagship loop", () => {
     assert.deepEqual(recoverArenaSettlementJournalEntry(JSON.stringify(committed)), committed);
   });
 });
+
+it("rotates six distinct champions and preserves the same challenge after a defeat", () => {
+  let path = createArenaPath("ari");
+  const names = new Set<string>();
+  const styles = new Set<string>();
+  for (let stage=1;stage<=18;stage++) {
+    const opponent = projectCampaignOpponent(path);
+    if (stage%3 === 0) {
+      names.add(opponent.name);
+      styles.add(opponent.stance ?? "balanced");
+      const retry = advanceArenaPath(path,{matchId:"lost:"+stage,outcome:"defeat",retiredCreatureIds:[]});
+      assert.deepEqual(projectCampaignOpponent(retry),opponent);
+    }
+    path = advanceArenaPath(path,{matchId:"won:"+stage,outcome:"victory",retiredCreatureIds:[]});
+  }
+  assert.equal(names.size,6);
+  assert.equal(styles.size,3);
+});

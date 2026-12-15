@@ -30,7 +30,7 @@ export function MortalArenaExperience({ card, roster, opponent = null, mode = "a
   onCommit: (settlement: ArenaSettlement, path: WildzArenaPath) => void;
   onAudioCue?: (cue: WildsAudioCue) => void;
 }) {
-  const admittedRoster = useMemo(() => [card, ...roster.filter((item) => item.id !== card.id)].slice(0, 3), [card, roster]);
+  const admittedRoster = useMemo(() => [card, ...roster.slice(0, 3).filter((item) => item.id !== card.id).slice(0, 2)], [card, roster]);
   const life = isLivingCardAsset(card) ? currentRevision(card).growth.life : null;
   const retired = Boolean(life?.retired);
   const [covenantAccepted, setCovenantAccepted] = useState(false);
@@ -108,7 +108,7 @@ export function MortalArenaExperience({ card, roster, opponent = null, mode = "a
           <div className="mortal-arena-skill-state" aria-label="Combat resources"><span>Stamina <b>{stamina}</b></span><span>Break <b>{breakPercent}%</b></span><span>Focus <b>{player.focus}</b></span><span>Window <b>{actionWindow}</b></span></div>
           <div className="mortal-arena-round-mark" aria-hidden="true"><i /><strong>{arena.opponent.kind === "boss" ? arena.opponent.phases[Math.min(arena.opponent.phases.length - 1, Math.floor((100 - rivalVitality) / 34))] : "VS"}</strong><i /></div>
           <article className="mortal-arena-life is-rival">
-            <span><strong>{arena.opponent.name}</strong><small>{arena.opponent.kind}</small></span>
+            <span><strong>{arena.opponent.name}</strong><small>{arena.opponent.stance ?? arena.opponent.kind}</small></span>
             <div aria-label={`${rivalVitality}% rival Vitality`}><i style={{ width: `${rivalVitality}%` }} /></div><b>{rivalVitality}</b>
           </article>
         </div>

@@ -5,6 +5,14 @@ import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from "./wilds-terrain-authority
 // Integrate the same travelling front as the falling snow. Age weighting
 // makes old snowfall leave the window smoothly. No clock, save or tile log.
 const interval = 8, samples = 48;
+function accumulate(depth: number, heat: number, water: number, age: number) {
+  const falling = heat < .3 && water > .1;
+  const thaw = Math.min(1, Math.max(0, (heat - .26) * 6));
+  const melt = thaw * (.035 + (falling ? 0 : water * .16));
+  const deposit = falling ? water * Math.min(1, (.3 - heat) * 22) * (1 - age / samples) * .135 : 0;
+  return Math.min(1, Math.max(0, depth * .975 + deposit - melt));
+}
+
 export function groundSnowAt(pulse: number, place: number, altitude: number) {
   let depth = 0;
   for (let i = samples - 1; i >= 0; --i) {
@@ -12,11 +20,7 @@ export function groundSnowAt(pulse: number, place: number, altitude: number) {
     if (past < 0) continue;
     const heat = kaiAirTemperature(past * 1_000_000, altitude);
     const water = kaiPrecipitation(past, place, 0);
-    const falling = heat < .3 && water > .1;
-    const thaw = Math.min(1, Math.max(0, (heat - .26) * 6));
-    const melt = thaw * (.035 + (falling ? 0 : water * .16));
-    const deposit = falling ? water * Math.min(1, (.3 - heat) * 22) * (1 - i / samples) * .135 : 0;
-    depth = Math.min(1, Math.max(0, depth * .975 + deposit - melt));
+    depth = accumulate(depth, heat, water, i);
   }
   return depth;
 }
@@ -26,6 +30,9 @@ export function groundSnowAt(pulse: number, place: number, altitude: number) {
 // interpolate in the existing terrain vertex pass, including patch seams.
 export function createGroundWeather() {
   const snow = { value: new Float32Array(9 * 4) };
+  // Preserve groundSnowAt's double precision until the final shader upload.
+  const depths = new Float64Array(snow.value.length);
+  const temperatures = new Float64Array(4);
   const offset = { value: 0 }, heat = { value: .5 };
   let lastPulse = -1, lastBase = NaN;
   function update(uPulse: number, x: number, z: number) {
@@ -51,11 +58,21 @@ export function createGroundWeather() {
     }
     lastPulse = pulse;
     lastBase = base;
-    for (let i = first; i < until; ++i) {
-      for (let band = 0; band < 4; ++band) {
-        snow.value[i * 4 + band] = groundSnowAt(pulse, (base + i) / 8, band * 16);
+    // A sample's heat varies by altitude only, its rain by station only.
+    depths.fill(0, first * 4, until * 4);
+    for (let age = samples - 1; age >= 0; --age) {
+      const past = pulse - (age + .5) * interval;
+      if (past < 0) continue;
+      for (let band = 0; band < 4; ++band) temperatures[band] = kaiAirTemperature(past * 1_000_000, band * 16);
+      for (let station = first; station < until; ++station) {
+        const water = kaiPrecipitation(past, (base + station) / 8, 0);
+        for (let band = 0; band < 4; ++band) {
+          const index = station * 4 + band;
+          depths[index] = accumulate(depths[index]!, temperatures[band]!, water, age);
+        }
       }
     }
+    for (let i = first * 4; i < until * 4; ++i) snow.value[i] = depths[i]!;
   }
   function compile(shader: Parameters<THREE.MeshStandardMaterial["onBeforeCompile"]>[0]) {
     Object.assign(shader.uniforms, { groundSnow: snow, snowOffset: offset, seaHeat: heat });
@@ -85,6 +102,11 @@ export function createGroundWeather() {
       diffuseColor.rgb *= mix(vec3(1.),vec3(1.19,.99,.79),groundClimate.z);
       diffuseColor.rgb = mix(diffuseColor.rgb,ice,groundClimate.y * (.06 + .14 * grain));
       diffuseColor.rgb = mix(diffuseColor.rgb,ice,.94 * cover);
+    `).replace("#include <roughnessmap_fragment>", `
+      #include <roughnessmap_fragment>
+      // Thin frost catches the sky. Powder softens the same highlight.
+      roughnessFactor = mix(roughnessFactor, .57 + .14 * grain, groundClimate.y);
+      roughnessFactor = mix(roughnessFactor, .91, cover);
     `);
   }
   return { update, compile };

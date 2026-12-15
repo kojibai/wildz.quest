@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { WildsStewardCraftPanel } from "../src/features/play/WildsStewardCraftPanel";
+import { projectWildsStewardCraft } from "../src/features/play/wilds-steward-craft";
 import {
   completeWildsConstructionSite,
   contributeWildsConstructionSite,
@@ -64,6 +68,31 @@ function shelter() {
 }
 
 describe("persistent cooperative construction site proof", () => {
+  it("shows only useful satchel quantities as other explorers contribute, including after reopen", () => {
+    const timber = lots("timber", 2, HELPER, 1_000_010);
+    const stone = lots("stone", 1, OWNER, 1_000_020);
+    const projection=projectWildsStewardCraft({
+      materialLots: [...lots("timber",2,"player:visitor",1_000_040), ...lots("stone",2,"player:visitor",1_000_050)],
+      activeCreatureName:"", pending:false, selectedBlueprintId:null, workMeters:[]
+    });
+    const show=(nearbySite:ReturnType<typeof shelter>)=>renderToStaticMarkup(createElement(WildsStewardCraftPanel,{
+      projection,nearbySite,onSelectBlueprint() {}
+    }));
+    const placed=shelter();
+    assert.match(show(placed),/You can add 2 timber \+ 1 stone\./);
+    const partly=contributeWildsConstructionSite({
+      site:placed,contributorReceizId:HELPER,lots:timber,kaiUPulse:1_000_030
+    });
+    assert.match(show(partly),/1 explorer has contributed\. You can add 1 stone\./);
+    const ready=structuredClone(contributeWildsConstructionSite({
+      site:partly,contributorReceizId:OWNER,lots:stone,kaiUPulse:1_000_031
+    }));
+    assert.equal(verifyWildsConstructionSite(ready),true);
+    const html=show(ready);
+    assert.match(html,/2 explorers have contributed\. All materials are here\./);
+    assert.match(html,/Finish shelter/);
+    assert.doesNotMatch(html,/You can add|player:helper|player:builder/);
+  });
   it("places one deterministic empty site without consuming or issuing anything", () => {
     const first = shelter();
     const second = shelter();

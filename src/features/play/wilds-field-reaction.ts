@@ -7,7 +7,7 @@ import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 import type { WildsEcologyFamilyId, WildsEcologySite } from "./wilds-ecology";
 import type { WildsDiscoverySiteFamily, WildsDiscoverySiteProjection, WildsDiscoveryRouteRequirement } from "./wilds-discovery-sites";
 import type { WildsJourneyMemory } from "./wilds-journey";
-import { projectWildsDiscoveryAccess, projectWildsDiscoveryStory } from "./wilds-discovery-story";
+import { projectWildsDiscoveryAccess, wildsDiscoveryTitle } from "./wilds-discovery-story";
 import { wildsTrailDirection } from "./wilds-journey-discovery";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 
@@ -318,18 +318,31 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   const isWaterSite = (key: string) => trailsHere().some(site => site.key === key && site.entrance.layer === "water");
   function suggestTrail() {
     if (o.tracking || !comfortable) return null;
+    // When caught in a storm on foot, look for an actual cave instead of
+    // pointing the explorer up an exposed ridge. In fair weather a curious
+    // partner remembers the peaks we have climbed together.
+    const interests = o.interests;
+    const seekCover = o.weather === "storm" && o.travel === "ground";
+    const preferred = interests?.preferred ?? (interests && interests.peaks >= 2 && friend?.curious &&
+      o.weather === "dry" && o.travel === "ground" ? "mountain-pass" : undefined);
     let best: WildsDiscoverySiteProjection | undefined;
-    let range = 32;
+    let bestScore = Infinity;
     for (const site of trailsHere()) {
       if (o.travel === "swim" && site.entrance.layer !== "water") continue;
-      const d = distance(o.player,site.entrance);
-      if (d < 5 || d >= range || o.visited.has(site.key) || state.spoken.has("trail:"+site.key)) continue;
+      if (seekCover && (site.entrance.layer !== "ground" || site.interior?.kind !== "cave")) continue;
+      if (interests?.avoid?.has(site.family)) continue;
+      const dx = o.player.x - site.entrance.x, dz = o.player.z - site.entrance.z;
+      const squared = dx*dx + dz*dz;
+      if (squared < 25 || squared >= 32*32) continue;
+      // Rank any reachable match above other sites, nearest first within each group.
+      const score = site.family === preferred ? squared - 32*32 : squared;
+      if (score >= bestScore || o.visited.has(site.key) || state.spoken.has("trail:"+site.key)) continue;
       if (!projectWildsDiscoveryAccess(site,o.capabilities).ready) continue;
-      range = d; best = site;
+      bestScore = score; best = site;
     }
     if (best) {
       const line = say("trail:"+best.key,trail[best.family]+" "+wildsTrailDirection(o.player,best.entrance)+". "+pick("Want to peek?","Let's explore!"),"wonder",best.entrance);
-      if (line) line.route = {label:projectWildsDiscoveryStory(best,o.capabilities,false).title,
+      if (line) line.route = {label:wildsDiscoveryTitle(best.family),
         x:best.entrance.x,z:best.entrance.z,companionSite:best.key};
       return line;
     }

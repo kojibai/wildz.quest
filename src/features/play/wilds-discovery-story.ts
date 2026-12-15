@@ -15,6 +15,10 @@ const stories: Record<WildsDiscoverySiteFamily, readonly [string, string, string
   "sky-island": ["A distant landing", "The island is a destination you can see before you can reach. A capable flying companion changes that promise into a route.", "Check the flight route and your companion's abilities before leaving the ground."]
 };
 
+export function wildsDiscoveryTitle(family: WildsDiscoverySiteFamily) {
+  return stories[family][0];
+}
+
 /** Advisory route planning; entering/traversing still uses the world's admission rules. */
 export function projectWildsDiscoveryAccess(site: WildsDiscoverySiteProjection, capabilities: readonly WildsDiscoveryRouteRequirement[]) {
   const supported = new Set(capabilities);

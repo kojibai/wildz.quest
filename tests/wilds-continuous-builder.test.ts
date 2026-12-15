@@ -11,7 +11,8 @@ import { canonicalPortableCardJson, sha256PortableBasis } from "../src/features/
 import type { WildsMaterialLotV1 } from "../src/features/play/wilds-steward-construction";
 import { useWildsContinuousBuilder } from "../src/features/play/use-wilds-continuous-builder";
 import type { useWildsWorld } from "../src/features/play/use-wilds-world";
-import { mountPanelComponent } from "./support/panel-component-harness";
+import { mountPanelComponent, panelElements } from "./support/panel-component-harness";
+import { WildsNearbyBuilds } from "../src/features/play/WildsContinuousBuilderPanel";
 
 const actorId = "owner";
 const authority = { actorId, canonical: true, occurredAt: "2026-09-07T12:00:00.000Z", pulse: "2026-09-07T12:00:00.000Z", uPulse: 10 };
@@ -136,6 +137,75 @@ test("partial deposits select only remaining materials, in stable order", () => 
   assert.equal(selected.length, 4);
   assert.equal(selected.includes(lots[0].lotId), false);
   assert.deepEqual(selected, selectWildsConstructionDeposit([...lots].reverse(), progress));
+});
+test("a dense village mounts only the visible page and still selects the exact final piece", () => {
+  const {component}=fixture();
+  const nearbyPieces=Array.from({length:1001},(_,i)=>({...component,componentId:`village:${i}`}));
+  let chosen="";
+  const panel=mountPanelComponent(WildsNearbyBuilds);
+  const render=()=>panelElements(panel.render({nearbyPieces,selectComponent:id=>{chosen=id;}}));
+  const toggle=(open:boolean)=>(render()[0]!.props.onToggle as (e:unknown)=>void)({currentTarget:{open}});
+  const buttons=()=>render().filter(el=>el.type==="button");
+  assert.equal(buttons().length,0);
+  toggle(true);
+  const visited:string[]=[];
+  while (visited.length<nearbyPieces.length) {
+    const page=buttons();
+    assert.ok(page.length>2 && page.length<=26);
+    for(const piece of page.slice(2)) {
+      (piece.props.onClick as () => void)();
+      visited.push(chosen);
+    }
+    if(page[1]!.props.disabled) break;
+    (page[1]!.props.onClick as () => void)();
+  }
+  assert.deepEqual(visited,nearbyPieces.map(piece=>piece.componentId));
+  nearbyPieces.length=1;
+  assert.equal(buttons().length,1);
+  toggle(false);
+  assert.equal(buttons().length,0);
+  panel.unmount();
+});
+test("large satchels stay off the closed builder path and refresh once on selection", () => {
+  const {world, component}=fixture();
+  let snapshot=world;
+  const base=lot(0,"stone");
+  let reads=0;
+  const lots=Array.from({length:10_000},(_,i)=>({
+    ...base, lotId:"wildz:material:stone:"+(10_000-i).toString(16).padStart(64,"0"),
+    get kind() {reads++; return base.kind;}
+  }));
+  let builder!:ReturnType<typeof useWildsContinuousBuilder>;
+  const panel=mountPanelComponent(()=>{
+    builder=useWildsContinuousBuilder({world:{snapshot} as ReturnType<typeof useWildsWorld>,
+      owner:actorId, player:request.pointer, lots, feedback(){}});
+    return null;
+  });
+  const render=()=>{panel.render(null);return builder;};
+  assert.equal(render().localComponents.length,1,"world interactions still see the same nearby piece");
+  assert.equal(reads,0);
+  render().begin();
+  render().selectComponent(component.componentId);
+  assert.equal(render().canDeposit,true);
+  assert.equal(reads,lots.length);
+  for(let i=0;i<50;i++)render();
+  assert.equal(reads,lots.length);
+  render().close();
+  for(let i=0;i<50;i++){
+    snapshot={...snapshot};
+    assert.equal(render().progress,null);
+    assert.equal(builder.nearbyPieces.length,0);
+  }
+  assert.equal(reads,lots.length);
+  render().begin();
+  assert.equal(render().nearbyPieces[0]?.componentId,component.componentId);
+  render().selectComponent(component.componentId);
+  assert.equal(render().canDeposit,true);
+  assert.equal(reads,2*lots.length);
+  const progress=builder.progress!;
+  assert.deepEqual(selectWildsConstructionDeposit(lots,progress),
+    lots.slice(-progress.materials.stone.remaining).reverse().map(lot=>lot.lotId));
+  panel.unmount();
 });
 test("surface snapping positions walls and furniture across a foundation without rewriting legacy plans", () => {
   const f = fixture();

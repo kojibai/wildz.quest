@@ -12264,7 +12264,13 @@ button.product-purchase-secondary-link {
 .wilds-live-chat input { min-width: 0; min-height: 44px; padding: 0 12px; color: #effffa; border: 1px solid rgb(255 255 255 / 14%); outline: none; background: rgb(0 0 0 / 18%); border-radius: 12px; }
 .wilds-live-chat label button { min-height: 44px; padding-inline: 14px; color: #062019; font-weight: 900; background: #76e9c6; border: 0; border-radius: 12px; }
 
-.wilds-player-sheet { right: 12px; bottom: 12px; width: min(360px, calc(100% - 24px)); padding: 14px; border-radius: 20px; }
+.wilds-explorer-report { color: #bcdbd5; font-size: 14px; }
+.wilds-explorer-report summary { cursor: pointer; padding: 14px 0; }
+.wilds-explorer-report form { display: grid; gap: 8px; }
+.wilds-explorer-report p { margin: 0; line-height: 1.4; }
+.wilds-explorer-report :is(button, select) { color: #effffa; background: #133934; min-height: 44px; border: 1px solid #41776e; border-radius: 12px; padding: 0 10px; font-size: 16px; }
+.wilds-explorer-report :focus-visible { outline: 2px solid #ffe896; outline-offset: 2px; }
+.wilds-player-sheet { max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; right: 12px; bottom: 12px; width: min(360px, calc(100% - 24px)); padding: 14px; border-radius: 20px; }
 .wilds-player-card-line { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 10px; padding: 9px; background: rgb(255 255 255 / 4%); border-radius: 14px; }
 .wilds-player-card-line span { display: grid; gap: 2px; }
 .wilds-live-distance { color: #ffd88b !important; }
@@ -17844,6 +17850,15 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wilds-stage:is(.is-command-panel-open, .is-world-tools-open, .multiplayer-roster-open) > .wilds-fernveil-passage-action { display: none; }
 .wilds-fernveil-passage-action button { max-width: 100%; font-size: 14px; white-space: normal; pointer-events: auto; box-shadow: 0 6px 24px #031b16aa; }
 .wilds-fernveil-passage-action button:focus-visible { outline: 2px solid #d7ffe8; outline-offset: 3px; }
+.wilds-fernveil-passage-action[data-approach] { top: calc(169px + var(--wildz-stage-safe-top)); }
+.wilds-fernveil-passage-action .wilds-cave-entrance-cue {
+  gap: 9px; align-items: baseline; padding: 6px 11px;
+  font-size: 12px; letter-spacing: .01em; pointer-events: none;
+}
+.wilds-fernveil-passage-action b { color: #ffe79b; font-variant-numeric: tabular-nums; }
+@media (max-height: 520px) and (orientation: landscape) {
+  .wilds-fernveil-passage-action[data-approach] { top: calc(109px + var(--wildz-stage-safe-top)); }
+}
 .wilds-showcase-interaction { position: absolute; z-index: 12; top: 56%; inset-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; pointer-events: none; }
 .wilds-showcase-interaction button { pointer-events: auto; font-size: 13px; box-shadow: 0 6px 24px #031b16aa; }
 .wilds-stage.is-world-tools-open > .wilds-showcase-interaction { display: none; }

@@ -3,10 +3,9 @@ import { sealRetirement } from "../lifecycle/creature-retirement";
 import { appendLivingCardRevision, admitLegacyCard, currentRevision } from "../../play/living-card-proof";
 import { isLivingCardAsset, type LivingCardAsset, type LivingCardLifeSnapshot } from "../../play/living-card-types";
 import { canonicalPortableCardJson, sha256PortableBasis, type PortableCardAsset } from "../../play/portable-card";
-import { verifyArenaReceipt, type ArenaReceipt } from "../../play/arena/receipt";
+import { verifyArenaReceiptWithReplay, type ArenaReceipt } from "../../play/arena/receipt";
 import type { ArenaFighterDefinition } from "../../play/arena/card-fighter";
 import type { ArenaAdmissionVerification } from "../../play/arena/runtime";
-import { replayArenaTranscript } from "../../play/arena/transcript";
 import type { KaiTemporalRoot } from "../../play/kai-temporal-root";
 import type { MortalArenaResult } from "./types";
 import { projectCanonicalOwnedArenaFighter } from "./canonical-adapter";
@@ -37,11 +36,10 @@ function validateCanonicalReceipt(input: {
   receipt: ArenaReceipt;
   verification: ArenaAdmissionVerification;
 }) {
-  const verified = verifyArenaReceipt(input.receipt, input.verification);
-  if (!verified.ok) throw new Error(`arena_settlement_receipt_invalid:${verified.errors.join(",")}`);
+  const verified = verifyArenaReceiptWithReplay(input.receipt, input.verification);
+  if (!verified.replay) throw new Error(`arena_settlement_receipt_invalid:${verified.errors.join(",")}`);
   if (input.receipt.createdAt !== input.completedAt) throw new Error("arena_settlement_receipt_time_invalid");
-  const replay = replayArenaTranscript(input.receipt.definition, input.receipt.transcript, input.verification);
-  const state = replay.state;
+  const state = verified.replay.state;
   const result = input.result;
   const canonical = result.canonical;
   if (!state.terminal || !canonical
@@ -71,7 +69,6 @@ function validateCanonicalReceipt(input: {
     || canonicalPortableCardJson(affected) !== canonicalPortableCardJson(result.affectedOwnedCards)) {
     throw new Error("arena_settlement_result_invalid");
   }
-  return replay;
 }
 
 export function createArenaSettlement(input: {

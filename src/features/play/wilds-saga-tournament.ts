@@ -88,6 +88,15 @@ export function projectSagaTournament(input: {
       entrants.push(entrant);
     }
   }
+  // Spread qualified explorers across opposite halves before pairing any
+  // two with each other. Keep the original seeds for imported v1 results.
+  const legacyPair = input.results.some(result => [0, 1, 2, 3].some(slot =>
+    match(id, "quarterfinal", slot, [entrants[slot * 2]!.id, entrants[slot * 2 + 1]!.id]).id === result.matchId));
+  if (players.length > 1 && !legacyPair) {
+    const order = [0, 4, 2, 6, 1, 5, 3, 7];
+    const seeds = [...entrants];
+    for (let index = 0; index < seeds.length; index++) entrants[order[index]!] = seeds[index]!;
+  }
   const matches = Array.from({ length: 4 }, (_, slot) => match(id, "quarterfinal", slot, [entrants[slot * 2]!.id, entrants[slot * 2 + 1]!.id]));
   let tournament: WildsTournamentProjection = {
     id,
@@ -119,7 +128,7 @@ export function recordTournamentResult(input: {
   }
   const matches = [...input.tournament.matches];
   matches[index] = { ...current, winnerId: input.winnerId, settledBy: "admitted", settledEventId: input.settledEventId };
-  return { ...input.tournament, matches };
+  return advanceBracket({ ...input.tournament, matches }, false);
 }
 
 function automaticWinner(tournament: WildsTournamentProjection, current: WildsTournamentMatch) {
@@ -139,10 +148,68 @@ export function settleSagaTournament(input: { tournament: WildsTournamentProject
   if (input.tournament.phase === "settled") return input.tournament;
   const moment = deriveKaiKlokMoment({ occurredAt: input.occurredAt, authority: "world" });
   if (moment.ark !== "Dream" && `saga:day:Y${moment.year}:M${moment.month}:D${moment.day}` === input.tournament.dayId) throw new Error("wilds_tournament_settlement_early");
-  const quarters = input.tournament.matches.filter((candidate) => candidate.round === "quarterfinal").map((current) => settleMatch(input.tournament, current));
+  return advanceBracket(input.tournament, true);
+}
+
+// Only unplayed matches expire at Dream. Never reconstruct a played round
+// from seed scores. During play, an NPC can advance only past another NPC.
+function advanceBracket(tournament: WildsTournamentProjection, close: boolean): WildsTournamentProjection {
+  const humans = new Set(tournament.entrants.filter(e => e.kind === "player").map(e => e.id));
+  function resolve(current: WildsTournamentMatch) {
+    return close || !current.entrantIds.some(id => humans.has(id)) ? settleMatch(tournament, current) : current;
+  }
+  const quarters = tournament.matches.filter(m => m.round === "quarterfinal").map(resolve);
   if (quarters.length !== 4) throw new Error("wilds_tournament_bracket_invalid");
-  const semifinalSeeds = [[quarters[0]!.winnerId!, quarters[1]!.winnerId!], [quarters[2]!.winnerId!, quarters[3]!.winnerId!]] as const;
-  const semis = semifinalSeeds.map((entrantIds, slot) => settleMatch(input.tournament, match(input.tournament.id, "semifinal", slot, entrantIds)));
-  const final = settleMatch(input.tournament, match(input.tournament.id, "final", 0, [semis[0]!.winnerId!, semis[1]!.winnerId!]));
-  return { ...input.tournament, phase: "settled", matches: [...quarters, ...semis, final], championId: final.winnerId };
+  const matches = [...quarters];
+  function pair(round: WildsTournamentRound, slot: number, a?: string | null, b?: string | null) {
+    if (!a || !b) return;
+    const saved = tournament.matches.find(m => m.round === round && m.slot === slot);
+    if (saved && (saved.entrantIds[0] !== a || saved.entrantIds[1] !== b)) throw new Error("wilds_tournament_bracket_invalid");
+    const next = resolve(saved ?? match(tournament.id, round, slot, [a, b]));
+    matches.push(next);
+    return next.winnerId;
+  }
+  const first = pair("semifinal", 0, quarters[0]!.winnerId, quarters[1]!.winnerId);
+  const second = pair("semifinal", 1, quarters[2]!.winnerId, quarters[3]!.winnerId);
+  const championId = pair("final", 0, first, second) ?? null;
+  return { ...tournament, matches, championId, phase: close ? "settled" : tournament.phase };
+}
+
+export function availableTournamentSeat(tournament: WildsTournamentProjection) {
+  // Reserve an untouched pair so a late qualifier never replaces a live opponent.
+  return tournament.matches.find(m => m.round === "quarterfinal" && !m.winnerId &&
+    m.entrantIds.every(id => tournament.entrants.some(e => e.id === id && e.kind === "npc")));
+}
+
+export function enterTournament(tournament: WildsTournamentProjection, playerId: string, seedScore: number) {
+  if (tournament.phase !== "open") throw new Error("wilds_story_tournament_inactive");
+  if (tournament.entrants.some(e => e.id === playerId && e.kind === "player")) return tournament;
+  const seat = availableTournamentSeat(tournament);
+  if (!seat || tournament.entrants.some(e => e.id === playerId)) throw new Error("wilds_tournament_bracket_full");
+  const entrant: WildsTournamentEntrant = { id: playerId, label: playerId, kind: "player", seedScore };
+  return {
+    ...tournament,
+    entrants: tournament.entrants.map(e => e.id === seat.entrantIds[0] ? entrant : e),
+    matches: tournament.matches.map(m => m === seat ? match(tournament.id, m.round, m.slot, [playerId, m.entrantIds[1]]) : m)
+  };
+}
+
+// The same opponent projection is used for the challenge and receipt replay.
+// Backfilled daily challengers learn the region's styles from its three trainers.
+export function tournamentChallenge(tournament: WildsTournamentProjection, playerId: string, trainers: readonly WildsTrainerProjection[]) {
+  if (tournament.phase !== "open" || !tournament.entrants.some(e => e.kind === "player" && e.id === playerId)) return null;
+  const next = tournament.matches.find(m => !m.winnerId && m.entrantIds.includes(playerId));
+  if (!next) return null;
+  const rival = tournament.entrants.find(e => e.kind === "npc" && next.entrantIds.includes(e.id));
+  if (!rival) return null;
+  const base = trainers.find(t => t.id === rival.id) ?? trainers[rival.seedScore % trainers.length];
+  if (!base) return null;
+  const step = next.round === "final" ? 2 : next.round === "semifinal" ? 1 : 0;
+  const trainer: WildsTrainerProjection = {
+    ...base, tournament: { id: tournament.id, dayId: tournament.dayId, round: next.round },
+    id: next.id, name: rival.label.replace(/ · Trainer$/, ""), recurring: false,
+    tier: step === 2 ? "boss" : step === 1 ? "champion" : base.tier,
+    challengeLevel: Math.min(100, base.challengeLevel + step * 2)
+  };
+  return { match: next, rival, trainer };
 }

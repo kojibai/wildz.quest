@@ -57,6 +57,10 @@ function unsignedReceipt(receipt: ArenaReceipt) {
 }
 
 export function sealArenaReceipt(input: ArenaReceiptInput, verification: ArenaAdmissionVerification = {}): ArenaReceipt {
+  return replayAndSeal(input, verification).receipt;
+}
+
+function replayAndSeal(input: ArenaReceiptInput, verification: ArenaAdmissionVerification) {
   if (!input.actorId.trim() || !input.encounterId.trim() || !input.checkpointId.trim()) throw new Error("arena_receipt_identity_invalid");
   if (!Number.isFinite(Date.parse(input.createdAt))) throw new Error("arena_receipt_time_invalid");
   if (input.definition.mode === "ranked" && input.authority.kind !== "global") throw new Error("arena_receipt_ranked_authority_required");
@@ -88,17 +92,24 @@ export function sealArenaReceipt(input: ArenaReceiptInput, verification: ArenaAd
     publication: input.publication,
     createdAt: input.createdAt,
   };
-  return { ...unsigned, digest: digest(unsigned) };
+  return { receipt: { ...unsigned, digest: digest(unsigned) }, replay };
 }
 
 export function verifyArenaReceipt(receipt: ArenaReceipt, verification: ArenaAdmissionVerification = {}) {
+  const { ok, errors } = verifyArenaReceiptWithReplay(receipt, verification);
+  return { ok, errors };
+}
+
+// Keep the validated state in this call only. A second import or a changed
+// verifier always replays from the original transcript.
+export function verifyArenaReceiptWithReplay(receipt: ArenaReceipt, verification: ArenaAdmissionVerification = {}) {
   const errors: string[] = [];
   try {
     if (receipt.schema !== "receiz.wilds.arena_receipt.v2") throw new Error("arena_receipt_schema_invalid");
     if (digest(unsignedReceipt(receipt)) !== receipt.digest) throw new Error("arena_receipt_digest_invalid");
     if (canonicalPortableCardJson(receipt.kai) !== canonicalPortableCardJson(receipt.definition.kai)) throw new Error("arena_receipt_kai_invalid");
     validateAuthority(receipt.authority, receipt.publication);
-    const expected = sealArenaReceipt({
+    const { receipt: expected, replay } = replayAndSeal({
       definition: receipt.definition,
       transcript: receipt.transcript,
       priorConditions: receipt.priorConditions,
@@ -114,8 +125,9 @@ export function verifyArenaReceipt(receipt: ArenaReceipt, verification: ArenaAdm
       || canonicalPortableCardJson(receipt.consequences) !== canonicalPortableCardJson(expected.consequences)) {
       throw new Error("arena_receipt_projection_invalid");
     }
+    return { ok: true, errors, replay };
   } catch (error) {
     errors.push(error instanceof Error ? error.message : "arena_receipt_invalid");
   }
-  return { ok: errors.length === 0, errors };
+  return { ok: false, errors, replay: null };
 }

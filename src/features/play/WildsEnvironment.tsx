@@ -42,6 +42,7 @@ import { WildsWorldArt } from "@/features/play/WildsWorldArt";
 import { WildsDiscoverySites } from "@/features/play/WildsDiscoverySites";
 import type { WildsMonumentLightState } from './wilds-monument-geometry';
 import { WildsClimbingLandmarks } from "./WildsClimbingLandmarks";
+import { WILDS_BUILDING_SHOWCASES } from "./wilds-building-showcases";
 import { WildsBuildingShowcases } from './WildsBuildingShowcases';
 import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites";
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
@@ -93,25 +94,22 @@ function useInstances(
   reducedMotion = false,
   sampledGround?: readonly number[]
 ) {
-  const baseMatrices = useRef<THREE.Matrix4[]>([]);
-  const groundYs = useRef<number[]>([]);
-  const animatedOffset = useRef(new THREE.Vector3());
-  const previousActiveIndex = useRef(-1);
-  const previousWorkMotionActive = useRef(false);
-  const animatedMatrix = useRef(new THREE.Matrix4());
-  const animatedPosition = useRef(new THREE.Vector3());
-  const animatedQuaternion = useRef(new THREE.Quaternion());
-  const animatedScale = useRef(new THREE.Vector3());
-  const animatedTilt = useRef(new THREE.Quaternion());
-  const animatedEuler = useRef(new THREE.Euler());
-  const activeIndex = useMemo(() => items.findIndex((item) => item.working && item.workStartedAtMs !== undefined), [items]);
+  // Placement and harvest run in different phases and share this batch's scratch.
+  // The instanced mesh already owns the rest pose of every inactive source.
+  const scratch = useMemo(() => ({
+    matrix: new THREE.Matrix4(), quaternion: new THREE.Quaternion(),
+    position: new THREE.Vector3(), scale: new THREE.Vector3(),
+    euler: new THREE.Euler(), color: new THREE.Color()
+  }), []);
+  const work = useRef<{
+    index: number; moving: boolean; ground: number;
+    position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3;
+    offset: THREE.Vector3; tilt: THREE.Quaternion;
+  } | null>(null);
   useLayoutEffect(() => {
-    const matrix = new THREE.Matrix4();
-    const quaternion = new THREE.Quaternion();
-    const scale = new THREE.Vector3();
-    const position = new THREE.Vector3();
-    const euler = new THREE.Euler();
-    const color = new THREE.Color();
+    const { matrix, quaternion, scale, position, euler, color } = scratch;
+    // A new batch rewrites every rest pose, including the previous target.
+    if (work.current) work.current.index = -1;
     items.forEach((item, index) => {
       const shaped = shape(item);
       const offsetY = Array.isArray(shaped) ? y : shaped.y;
@@ -120,69 +118,71 @@ function useInstances(
         const baseWorldY = terrainElevation + projected.position[1] - offsetY;
         projected.position[1] = offsetY + wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, item.x, item.z, baseWorldY) - terrainElevation;
       }
-      groundYs.current[index] = projected.position[1] - offsetY;
       scale.set(...projected.scale);
       quaternion.setFromEuler(euler.set(0, seededUnit(item.x * 73 + item.z * 137, item.variant + 17) * Math.PI * 2, 0));
       matrix.compose(position.set(...projected.position), quaternion, scale);
       mesh.current?.setMatrixAt(index, matrix);
       if (!Array.isArray(shaped) && shaped.tint !== undefined) mesh.current?.setColorAt(index, color.setScalar(shaped.tint));
-      if (motionKind) {
-        (baseMatrices.current[index] ??= new THREE.Matrix4()).copy(matrix);
+      if (motionKind && item.working && item.workStartedAtMs !== undefined && (!work.current || work.current.index < 0)) {
+        const rest = work.current ??= {
+          index: -1, moving: false, ground: 0,
+          position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3(),
+          offset: new THREE.Vector3(), tilt: new THREE.Quaternion()
+        };
+        rest.index = index;
+        rest.moving = false;
+        rest.ground = position.y - offsetY;
+        rest.position.copy(position);
+        rest.quaternion.copy(quaternion);
+        rest.scale.copy(scale);
       }
     });
-    baseMatrices.current.length = motionKind ? items.length : 0;
     if (mesh.current) {
-      mesh.current.instanceMatrix.needsUpdate = true;
+      const attribute = mesh.current.instanceMatrix;
+      // Keep the full placement upload pending even if work starts before
+      // this batch re-enters the camera frustum.
+      attribute.clearUpdateRanges();
+      if (items.length) attribute.addUpdateRange(0, items.length * 16);
+      attribute.needsUpdate = true;
       if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true;
     }
-  }, [clearRadius, items, mesh, motionKind, player, sampledGround, shape, siteRuntime, siteSpaceId, terrainElevation, y]);
+  }, [clearRadius, items, mesh, motionKind, player, sampledGround, scratch, shape, siteRuntime, siteSpaceId, terrainElevation, y]);
   useFrame(() => {
-    if (!motionKind || !mesh.current) return;
-    const priorActiveIndex = previousActiveIndex.current;
-    if (priorActiveIndex >= 0 && priorActiveIndex !== activeIndex) {
-      const previous = baseMatrices.current[priorActiveIndex];
-      if (previous) mesh.current.setMatrixAt(priorActiveIndex, previous);
-    }
-    previousActiveIndex.current = activeIndex;
-    if (activeIndex < 0) {
-      if (priorActiveIndex >= 0) mesh.current.instanceMatrix.needsUpdate = true;
-      return;
-    }
-    const item = items[activeIndex]!;
-    const base = baseMatrices.current[activeIndex];
-    if (!base || (motionKind === "timber" && item.resourceBody?.tree.stumpVisible)) return;
+    const rest = work.current;
+    if (!motionKind || !mesh.current || !rest || rest.index < 0) return;
+    const item = items[rest.index]!;
     const now = performance.now();
-    if (item.workSource && projectWildsHarvestWorkPhase(item.workSource, now) !== "work") {
-      if (previousWorkMotionActive.current) {
-        mesh.current.setMatrixAt(activeIndex, base);
-        mesh.current.instanceMatrix.needsUpdate = true;
-      }
-      previousWorkMotionActive.current = false;
-      return;
-    }
-    previousWorkMotionActive.current = true;
-    const motion = projectWildsSourceWorkMotion({
+    const { matrix, position, scale, quaternion, euler } = scratch;
+    const active = !reducedMotion && !(motionKind === "timber" && item.resourceBody?.tree.stumpVisible) &&
+      (!item.workSource || projectWildsHarvestWorkPhase(item.workSource, now) === "work");
+    const motion = active && projectWildsSourceWorkMotion({
       kind: motionKind,
       elapsedMs: now - (item.workSource?.arrival?.atMs ?? item.workStartedAtMs!),
       active: true,
       reducedMotion
     });
-    base.decompose(animatedPosition.current, animatedQuaternion.current, animatedScale.current);
-    animatedTilt.current.setFromEuler(animatedEuler.current.set(motion.tiltX, 0, motion.tiltZ));
-    if (motionKind === "timber") {
-      const ground = groundYs.current[activeIndex]!;
-      animatedOffset.current.set(0, animatedPosition.current.y - ground, 0)
-        .multiplyScalar(motion.scale).applyQuaternion(animatedTilt.current).applyQuaternion(animatedQuaternion.current);
-      animatedPosition.current.x += animatedOffset.current.x;
-      animatedPosition.current.y = ground + animatedOffset.current.y;
-      animatedPosition.current.z += animatedOffset.current.z;
+    if (!motion || (motion.scale === 1 && !motion.tiltX && !motion.tiltZ && !motion.lift)) {
+      if (!rest.moving) return;
+      rest.moving = false;
+      matrix.compose(rest.position, rest.quaternion, rest.scale);
+    } else {
+      rest.moving = true;
+      position.copy(rest.position);
+      rest.tilt.setFromEuler(euler.set(motion.tiltX, 0, motion.tiltZ));
+      quaternion.multiplyQuaternions(rest.quaternion, rest.tilt);
+      if (motionKind === "timber") {
+        rest.offset.set(0, (position.y - rest.ground) * motion.scale, 0).applyQuaternion(quaternion);
+        position.y = rest.ground;
+        position.add(rest.offset);
+      }
+      position.y += motion.lift;
+      scale.copy(rest.scale).multiplyScalar(motion.scale);
+      matrix.compose(position, quaternion, scale);
     }
-    animatedQuaternion.current.multiply(animatedTilt.current);
-    animatedPosition.current.y += motion.lift;
-    animatedScale.current.multiplyScalar(motion.scale);
-    animatedMatrix.current.compose(animatedPosition.current, animatedQuaternion.current, animatedScale.current);
-    mesh.current.setMatrixAt(activeIndex, animatedMatrix.current);
-    mesh.current.instanceMatrix.needsUpdate = true;
+    mesh.current.setMatrixAt(rest.index, matrix);
+    const attribute = mesh.current.instanceMatrix;
+    if (!attribute.updateRanges.length) attribute.addUpdateRange(rest.index * 16, 16);
+    attribute.needsUpdate = true;
   });
 }
 
@@ -365,6 +365,25 @@ function FlagshipLights({ detail, player, terrainElevation }: { detail: boolean;
   } else if (landmark?.id === "wayfinder-hollow") {
     color = "#8ff0a4"; intensity = 1.5; range = 6;
     x = -6 + Math.sin(.55) * 1.2; y = 2.2; z = -3 + Math.cos(.55) * 1.2;
+  }
+  // Share the existing pair of lights with the hall. Crossing the threshold
+  // never changes the renderer's light count or the outdoor clock.
+  for (const house of WILDS_BUILDING_SHOWCASES) {
+    const dx = house.origin.x - player.x, dz = house.origin.z - player.z;
+    if (Math.abs(dx)>10 || Math.abs(dz)>10) continue;
+    const fade = Math.min(1, Math.max(0, (10-Math.hypot(dx,dz))/3));
+    if (fade === 0) continue;
+    const counter = house.solids.find(box => box.id.endsWith(":rear-counter"))!;
+    const lx = (landmark?.position.x ?? player.x)-player.x;
+    const ly = landmark ? floors[index]! - terrainElevation : 0;
+    const lz = (landmark?.position.z ?? player.z)-player.z;
+    color2 = "#ffce88"; intensity2 = 5.5 * fade; range2 = 6.5;
+    x2 = counter.center.x-player.x-lx; y2 = house.origin.y+1.86-terrainElevation-ly; z2 = counter.center.z+.5-player.z-lz;
+    if (!landmark || intensity === 0) {
+      color = "#ffc584"; intensity = 3.6 * fade; range = 5.8;
+      x = house.entrance.x-player.x-lx; y = house.origin.y+2.2-terrainElevation-ly; z = house.entrance.z-player.z-lz;
+    }
+    break;
   }
   return <group name="world-flagship-lights" position={landmark ? [landmark.position.x - player.x, floors[index]! - terrainElevation, landmark.position.z - player.z] : [0, 0, 0]}>
     <pointLight color={color} distance={range} intensity={intensity} position={[x, y, z]} />

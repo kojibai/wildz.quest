@@ -10,6 +10,31 @@ import { wildsConstructionLabel } from "./wilds-continuous-builder";
 import { cumulativeWildsConstructionMaterials, wildsConstructionRecipe } from "./wilds-construction-recipes";
 import type { WildsConstructionKind } from "./wilds-world-construction";
 
+const nearbyPageSize = 24;
+
+export function WildsNearbyBuilds({ nearbyPieces, selectComponent }: Pick<ReturnType<typeof useWildsContinuousBuilder>, "nearbyPieces" | "selectComponent">) {
+  // A village can have hundreds of pieces within reach. Keep the native
+  // disclosure and its count, and mount just the current page on demand.
+  const [first, setFirst] = useState<number | null>(null);
+  const count = nearbyPieces.length;
+  const start = Math.min(first ?? 0, Math.floor((count - 1) / nearbyPageSize) * nearbyPageSize);
+  const end = Math.min(count, start + nearbyPageSize);
+  return <details className="wilds-builder-palette" onToggle={event => setFirst(event.currentTarget.open ? 0 : null)}>
+    <summary>Continue nearby builds ({count})</summary>
+    {first !== null && <section>
+      {count > nearbyPageSize && <div>
+        <button type="button" disabled={!start} onClick={() => setFirst(start - nearbyPageSize)}>Previous</button>
+        <output aria-label="Nearby pieces shown">{start + 1}–{end}</output>
+        <button type="button" disabled={end === count} onClick={() => setFirst(end)}>Next</button>
+      </div>}
+      <div>{nearbyPieces.slice(start, end).map((piece, index) =>
+        <button type="button" key={piece.componentId} onClick={() => selectComponent(piece.componentId)}>
+          {wildsConstructionLabel(piece.kind)} {start + index + 1}
+        </button>)}</div>
+    </section>}
+  </details>;
+}
+
 export function WildsContinuousBuilderPanel({ builder, materials, onOpenCatalogue, onUse }: {
   onOpenCatalogue?: () => void;
   onUse?: (kind: "workshop" | "storage" | "bed") => void;
@@ -84,7 +109,7 @@ export function WildsContinuousBuilderPanel({ builder, materials, onOpenCatalogu
         <p>You do the work yourself. No companion or workbench is required.</p>
       </> : <p>Finished. Choose another piece above to keep building.</p>}
     </section> : builder.inspecting ? <p role="status">Tap a placed piece to add materials, build, or adjust it.</p> : null}
-    {!builder.adjusting && builder.nearbyPieces.length > 0 && <details className="wilds-builder-palette"><summary>Continue nearby builds ({builder.nearbyPieces.length})</summary><section><div>{builder.nearbyPieces.map((piece, index) => <button type="button" key={piece.componentId} onClick={() => builder.selectComponent(piece.componentId)}>{wildsConstructionLabel(piece.kind)} {index + 1}</button>)}</div></section></details>}
+    {!builder.adjusting && builder.nearbyPieces.length > 0 && <WildsNearbyBuilds nearbyPieces={builder.nearbyPieces} selectComponent={builder.selectComponent} />}
     <details hidden={builder.adjusting} open={!builder.selected} className="wilds-builder-palette"><summary>Choose building pieces</summary>
       <WildsConstructionPieceCatalog selected={builder.selected ? undefined : builder.kind} onSelect={kind => { builder.selectKind(kind); setExpanded(false); }} />
     </details>

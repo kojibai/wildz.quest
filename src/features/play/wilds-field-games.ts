@@ -1,0 +1,121 @@
+import type { WildsBuildingShowcase } from "./wilds-building-showcases";
+import type { WildsSiteSpaceState } from "./wilds-discovery-sites";
+import { applyPrismIntent, type PrismRunState } from "./prism-run";
+
+export type FieldPoint = { x: number; y: number; z: number };
+export type FieldTable = FieldPoint & { id: string; name: string; home?: boolean };
+export type FieldGameScene = {
+  table?: FieldTable;
+  hand?: LanternHand;
+  lit?: boolean;
+  pace?: TrailRace;
+  gate?: FieldPoint;
+  next?: FieldPoint;
+  finish?: boolean;
+  color: string;
+};
+
+// The table is the actual rear counter. A player on its roof or outside
+// the wall cannot use it even when their plan coordinates are identical.
+export function showcaseTable(building: WildsBuildingShowcase): FieldTable {
+  const counter = building.solids.find(s => s.id.endsWith(":rear-counter"))!;
+  return { ...counter.center, y: counter.center.y + counter.halfExtents.y, id: building.id, name: building.name };
+}
+
+export function inShowcaseHall(building: WildsBuildingShowcase, space: WildsSiteSpaceState) {
+  return space.spaceId === "wildz.space.outer.v1"
+    && space.surfaceId === "surface:" + building.id + ":crossing:hall-floor"
+    && Math.abs(space.position.y - building.origin.y) < .45;
+}
+
+export function atFieldTable(table: FieldTable, position: FieldPoint) {
+  return Math.abs(table.y - position.y - .8) < .65 && Math.hypot(table.x - position.x, table.z - position.z) <= 1.95;
+}
+
+export const suits = ["♠", "♥", "♣", "♦"] as const;
+export function playingCard(id: number) {
+  return (["A","2","3","4","5","6","7","8","9","10","J","Q","K"][id % 13] ?? "") + suits[Math.floor(id / 13)];
+}
+
+export function handTotal(cards: readonly number[]) {
+  let sum = 0, ace = false;
+  for (const id of cards) {
+    const rank = id % 13 + 1;
+    if (rank === 1) ace = true;
+    sum += Math.min(rank, 10);
+  }
+  return sum + (ace && sum <= 11 ? 10 : 0);
+}
+
+export type LanternHand = {
+  deck: readonly number[]; player: readonly number[]; dealer: readonly number[];
+  result: null | "win" | "push" | "loss";
+};
+
+// One casual hand, no stake, currency or balance. Conceal the hole card until settlement.
+export function dealLanternHand(random = Math.random): LanternHand {
+  const deck = Array.from({length: 52}, (_, index) => index);
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j]!, deck[i]!];
+  }
+  const player = [deck[0]!, deck[2]!], dealer = [deck[1]!, deck[3]!];
+  const natural = handTotal(player) === 21, house = handTotal(dealer) === 21;
+  return { deck, player, dealer, result: natural ? house ? "push" : "win" : house ? "loss" : null };
+}
+
+export function playLanternHand(hand: LanternHand, choice: "hit" | "stand"): LanternHand {
+  if (hand.result) return hand;
+  let index = hand.player.length + hand.dealer.length;
+  const player = choice === "hit" ? [...hand.player, hand.deck[index++]!] : hand.player;
+  const total = handTotal(player);
+  if (choice === "hit" && total < 21) return { ...hand, player };
+  const dealer = [...hand.dealer];
+  while (total <= 21 && handTotal(dealer) < 17) dealer.push(hand.deck[index++]!);
+  const other = handTotal(dealer);
+  return { ...hand, player, dealer, result: total > 21 ? "loss" : other > 21 || total > other ? "win" : total === other ? "push" : "loss" };
+}
+
+export type TrailRace = {
+  id: string; name: string; companionId: string; gates: readonly FieldPoint[]; index: number;
+  targetMs: number; started: number; elapsed?: number; prism?: PrismRunState;
+};
+
+export function startTrailRace(site: Pick<FieldTable, "id" | "name" | "x" | "z">, companionId: string,
+  ground: (x: number, z: number) => number, now: number, prism?: PrismRunState, speed = 50): TrailRace {
+  const course = prism ? [[0,10.7], [-8,0], [0,-8], [8,0], [0,10.7]]
+    : site.id.endsWith("manor") ? [[-4,2], [-6,10], [0,16], [6,10], [-4,2]]
+    : site.id.endsWith("lodge") ? [[-4,2], [-8,6], [-5,13], [2,9], [-4,2]]
+    : [[-4,2], [-5,10], [2,14], [6,8], [-4,2]];
+  const gates = course.map(([dx,dz]) => {
+    const x = site.x + dx!, z = site.z + dz!;
+    return {x, z, y: ground(x,z)};
+  });
+  const length = gates.reduce((sum, gate, i) => i ? sum + Math.hypot(gate.x-gates[i-1]!.x,gate.z-gates[i-1]!.z) : sum, 0);
+  const targetMs = Math.round(length * 1000 / (1.8 + Math.min(100, Math.max(0, speed)) * .008));
+  return { id: site.id, name: site.name, companionId, gates, index: 0, started: now, targetMs,
+    ...(prism ? { prism: applyPrismIntent(prism, "sync") } : {}) };
+}
+
+export function passTrailGate(race: TrailRace, position: FieldPoint, now: number): TrailRace {
+  const gate = race.gates[race.index];
+  if (!gate || Math.abs(position.y - gate.y) > 1.35 || Math.hypot(position.x - gate.x, position.z - gate.z) > 2) return race;
+  const index = race.index + 1;
+  const last = index === race.gates.length;
+  let prism = race.prism;
+  if (prism && (index === 2 || index === 4 || last)) prism = applyPrismIntent(prism, last ? "burst" : index === 2 ? "left" : "right");
+  // The first gate is a flying start. Let players orient themselves before the clock runs.
+  return { ...race, index, prism, started: index === 1 ? now : race.started, ...(last ? {elapsed: now - race.started} : {}) };
+}
+
+// The moving pace light is purely visual. The actual player's grounded
+// position is the only input that can advance the circuit.
+export function writeTrailPace(race: TrailRace, now: number, out: FieldPoint) {
+  const end = race.gates.length-1;
+  const part = Math.max(0, Math.min(1, (now-race.started)/race.targetMs))*end;
+  const i = Math.min(end-1, Math.floor(part)), t = part-i;
+  const a = race.gates[i]!, b = race.gates[i+1]!;
+  out.x = a.x+(b.x-a.x)*t;
+  out.y = a.y+(b.y-a.y)*t+1;
+  out.z = a.z+(b.z-a.z)*t;
+}

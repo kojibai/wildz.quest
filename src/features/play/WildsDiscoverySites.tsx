@@ -107,7 +107,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
         {site.mountain ? visuals.mountainSurfaces.map((surface) => <MountainSurface distant={approach.lod === "distant"} key={surface.id} site={site} surface={surface} />) : approach.lod === "distant" ? <mesh name={`discovery-site-beacon:${site.key}`} position={[0, 2.4, 0]}>
           <ringGeometry args={[.32, .48, 20]} /><meshBasicMaterial color="#7fe8c4" opacity={.58} side={2} transparent /></mesh> : null}
         {crossing && distance < 118 ? <FernveilCrossing site={site} physical={runtime.physical} material={materials.stone} /> : null}
-        {crossing && distance >= 13 && distance <= 72 ? <Html center position={[2.2, 7.45, 1.8]} zIndexRange={[6, 0]} pointerEvents="none">
+        {crossing && !portalCue && distance >= 13 && distance <= 72 ? <Html center position={[2.2, 7.45, 1.8]} zIndexRange={[6, 0]} pointerEvents="none">
           <span className="wilds-cave-entrance-cue">{WILDS_WATERFALL_CROSSING_NAME}</span>
         </Html> : null}
         {approach.lod !== "distant" ? visuals.waterSurfaces.map((water) => site.waterfall && water.id === `water:${site.key}:pool` ?
@@ -120,9 +120,12 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
         {portal && approach.lod !== "distant" ? <>
           <group position={[portal.position.x - site.entrance.x - (crossing ? 1.4 : 0), portal.position.y - site.entrance.y + (crossing ? .34 : 1), portal.position.z - site.entrance.z]} rotation={[0, crossing ? Math.PI / 2 : 0, 0]}>
             <CaveEntrance dug={dug} ringOnly={crossing} />
-            {portalCue && (!crossing || portalCue.action !== 'enter') ? <Html center zIndexRange={[20,0]}><span className="wilds-site-portal-control">{portalCue.action === "enter" ? <button onClick={(event) => { event.stopPropagation(); onPortal(site.key, "enter"); }} type="button">{`Enter ${site.family.replaceAll('-', ' ')}`}</button> : <span className="wilds-cave-entrance-cue">{crossing ? 'Submerged passage' : 'Cave entrance'}</span>}</span></Html> : null}
+            {portalCue && !crossing ? <Html center zIndexRange={[20,0]}><span className="wilds-site-portal-control">{portalCue.action === "enter" ? <button onClick={(event) => { event.stopPropagation(); onPortal(site.key, "enter"); }} type="button">{`Enter ${site.family.replaceAll('-', ' ')}`}</button> : <span className="wilds-cave-entrance-cue">{portalCue.label}</span>}</span></Html> : null}
           </group>
-          {crossing && portalCue?.action === 'enter' ? <FernveilPassageAction label="Enter submerged passage" onActivate={() => onPortal(site.key, 'enter')} /> : null}
+          {crossing && portalCue ? portalCue.action === 'enter'
+            ? <FernveilPassageAction label="Enter submerged passage" onActivate={() => onPortal(site.key, 'enter')} />
+            : <FernveilPassageAction label="Swim behind the falls" distance={Math.ceil(portalDistance)} />
+            : null}
         </> : null}
       </group>;
     })}
@@ -130,17 +133,21 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
   </group>;
 });
 
-function FernveilPassageAction({ label, onActivate }: { label: string; onActivate: () => void }) {
+// Both states share the stage so the camera cannot carry the approach cue
+// through the wallet. Only the action accepts input.
+type FernveilPassageProps = { label: string } & ({ onActivate: () => void; distance?: never } | { distance: number; onActivate?: never });
+function FernveilPassageAction(props: FernveilPassageProps) {
   const stage = useThree(({ gl }) => gl.domElement.closest('.wilds-stage'));
   return stage ? <Html>
-    <FernveilPassageButton stage={stage} label={label} onActivate={onActivate} />
+    <FernveilPassageContent stage={stage} {...props} />
   </Html> : null;
 }
 
-function FernveilPassageButton({ stage, label, onActivate }: { stage: Element; label: string; onActivate: () => void }) {
+function FernveilPassageContent({ stage, label, onActivate, distance }: { stage: Element } & FernveilPassageProps) {
   return createPortal(
-    <div className="wilds-site-portal-control wilds-fernveil-passage-action">
-      <button type="button" onClick={(event) => { event.stopPropagation(); onActivate(); }}>{label}</button>
+    <div className="wilds-site-portal-control wilds-fernveil-passage-action" data-approach={onActivate ? undefined : ""}>
+      {onActivate ? <button type="button" onClick={(event) => { event.stopPropagation(); onActivate(); }}>{label}</button>
+        : <span className="wilds-cave-entrance-cue"><span role="status">{label}</span><b>{distance} m</b></span>}
     </div>, stage);
 }
 

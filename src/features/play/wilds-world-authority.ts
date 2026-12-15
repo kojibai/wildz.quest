@@ -19,6 +19,7 @@ export function worldCommandRequiresCard(command: WildsWorldCommand) {
     || command.type === "raid.contribute"
     || command.type === "ecology.contribute"
     || command.type === "story.trainer_battle"
+    || command.type === "story.tournament_battle"
     || command.type === "story.tournament_enter"
     || ((command.type === "construction.site.work" || command.type.startsWith("structure.") || command.type === "tool.steward.craft") && "mandate" in command && Boolean(command.mandate))
     || (command.type === "story.contribute" && Boolean(command.cardProofDigest));
