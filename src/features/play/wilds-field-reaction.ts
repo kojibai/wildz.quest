@@ -542,7 +542,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
 
 export function personalAddress(firstName: string, message: string, recent: boolean) {
   if (/^(?:hey[, ]+)?(?:what(?:'s|’s| is) my (?:first )?name|do you (?:know|remember) my name|say my name|what do you call me)[?.! ]*$/i.test(message))
-    return { direct:true, words:firstName ? `You're ${firstName}. I know that one!` : "I don't know your name yet. You can add one to your profile." };
+    return { direct:true, words:firstName ? `You're ${firstName}. I know that one!` : "What do you like to be called?" };
   if (firstName && !recent && /^(?:i['’]m back|i missed you|i love you|good ?night)[.! ]*$/i.test(message))
     return { direct:false, words:`${firstName}… ` };
   return null;

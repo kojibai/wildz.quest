@@ -36,7 +36,7 @@ export type CallPhase = "listening" | "reply" | "muted" | "blocked";
 export function startTrailCall(recognizer:Recognizer, lang:string, hooks:{
   speaking?:Promise<boolean>;
   phase:(phase:CallPhase,issue?:string)=>void;
-  preview:(words:string)=>void;
+  preview:(words:string,listening?:boolean)=>void;
   send:(words:string)=>Promise<void>;
 }) {
   let mic:ReturnType<typeof startTrailDictation> | undefined;
@@ -45,7 +45,7 @@ export function startTrailCall(recognizer:Recognizer, lang:string, hooks:{
   function listen(){
     if (ended || muted || replying || mic) return;
     hooks.phase("listening");
-    hooks.preview("");
+    hooks.preview("",true);
     try {
       mic=startTrailDictation(recognizer,lang,hooks.preview,async(text,issue)=>{
         mic=undefined;
@@ -70,6 +70,7 @@ export function startTrailCall(recognizer:Recognizer, lang:string, hooks:{
         }
       },true);
     } catch {
+      hooks.preview("");
       muted=true;
       hooks.phase("blocked","Tap the mic to reconnect.");
     }

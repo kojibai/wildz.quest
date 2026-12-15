@@ -73,7 +73,7 @@ export function TrailTalkShortcut({name,open,preview}:{name:string;preview?:(wor
               clearTimeout(press.previewTimer);
               press.previewTimer=window.setTimeout(()=>{
                 if(gesture.current===press && !press.released)callbacks.current.preview?.(words);
-              },160);
+              },140);
             },words=>{
               if (gesture.current!==press) return;
               cancel(false);

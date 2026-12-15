@@ -3,6 +3,7 @@
 import {useEffect,useMemo,useRef,useState,type RefObject} from "react";
 import {Canvas,useFrame,useThree} from "@react-three/fiber";
 import {MathUtils,Vector3,type Object3D} from "three";
+import {animateCallExpression,createCallExpression,type SpeechFrame} from "./call-expression";
 import {useCallDrag} from "./call-drag";
 import {Maximize2,Minimize2,Captions,Mic,MicOff,PhoneOff,Video,VideoOff} from "lucide-react";
 import {WildsCreatureActor} from "./WildsCreatureActor";
@@ -38,15 +39,20 @@ function CallActor({asset,gaze}:{asset:PortableCardAsset; gaze:RefObject<Gaze|nu
   const face=useRef<Object3D|null>(null);
   const point=useMemo(()=>new Vector3(),[]);
   const yaw=useRef(0);
-  const jaw=useRef(0);
-  const motion=useMemo<FieldExpression>(()=>({mouth:0,start:0,end:0,tone:"soft"}),[]);
+  const frame=useRef<SpeechFrame>({openness:0,spread:0,emphasis:0,lift:0});
+  const performanceFace=useMemo(createCallExpression,[]);
+  const motion=useMemo<FieldExpression>(()=>({mouth:0,start:0,end:0,tone:"soft",call:performanceFace}),[performanceFace]);
   useEffect(()=>{
     const animate=(event:Event)=>{
-      const {assetId,openness}=(event as CustomEvent<{assetId:string;openness:number}>).detail;
+      const {assetId,openness,spread,emphasis,lift}=(event as CustomEvent<SpeechFrame & {assetId:string}>).detail;
       if (assetId!==asset.id) return;
       const now=performance.now();
       if (motion.end<now) motion.start=now;
-      jaw.current=openness;
+      const target=frame.current;
+      target.openness=openness;
+      target.spread=spread ?? 0;
+      target.emphasis=emphasis ?? openness*openness;
+      target.lift=lift ?? 0;
       motion.end=now+180;
     };
     window.addEventListener("wildz-creature-mouth",animate);
@@ -56,8 +62,10 @@ function CallActor({asset,gaze}:{asset:PortableCardAsset; gaze:RefObject<Gaze|nu
     const head=face.current ??= scene.getObjectByName("wilds-creature-face") ?? null;
     if (!head) return;
     const now=performance.now();
-    const target=now<motion.end ? jaw.current : 0;
-    motion.mouth=MathUtils.damp(motion.mouth,target,target>motion.mouth ? 32 : 17,Math.min(delta,.1));
+    const target=frame.current;
+    if (now>=motion.end) target.openness=target.spread=target.emphasis=target.lift=0;
+    animateCallExpression(performanceFace,target,delta);
+    motion.mouth=performanceFace.mouth;
     head.getWorldPosition(point);
     // Ease toward the viewer, keeping a little of the creature's own idle gaze.
     yaw.current=MathUtils.damp(yaw.current,gaze.current ? gaze.current.x*.38 : .065*Math.sin(performance.now()*.0013),6,delta);

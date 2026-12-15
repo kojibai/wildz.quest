@@ -88,7 +88,14 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
     addWildsFaceEye(builder,{center:[x,y,0],width:w,height:h,depth:.009,tilt,skin:primary,iris,upperIris:face.hybrid ? accent : undefined,seed:seed+side*.11,segments:portrait ? 40 : face.hybrid ? 24 : 16,irisScale:face.irisScale,catchlights:face.catchlights,pupil:f.pupil,highlight:f.highlight,surface});
     const browY=y+h*1.5,browTilt=f.brow==="heroic"?-.013:f.brow==="curious"?.016:f.brow==="mischievous"?side*.013:0;
     const brow=new THREE.CatmullRomCurve3([[-w*.8,-browTilt],[0,.012],[w*.8,browTilt]].map(([dx,dy])=>new THREE.Vector3(x+dx,browY+dy,surface(x+dx,browY+dy)+.002)));
-    add(new THREE.TubeGeometry(brow,portrait?10:5,.004,portrait?6:3,false),tint.clone().multiplyScalar(.58).getStyle());
+    // Portrait brows use the existing second pose for a raised arch.
+    // Keep each vertex at its original relief above this creature's skin.
+    add(new THREE.TubeGeometry(brow,portrait?10:5,.004,portrait?6:3,false),tint.clone().multiplyScalar(.58).getStyle(),
+      undefined,undefined,portrait ? (bx,by,bz)=>{
+        const raised=by+.014-.005*side*(bx-x)/w;
+        const depth=bz+surface(bx,raised)-surface(bx,by);
+        return Number.isFinite(depth) ? [bx,raised,depth] : [bx,by,bz];
+      } : undefined,false,false,portrait ? ()=>1 : undefined);
   }
   let mouthSurface=surface;
   if(face.mouth==="beak") {
@@ -118,9 +125,15 @@ export function createWildsCreatureFace(face: CreatureVisualFace, primary: strin
     const centerY=smileAt(x);
     const r=Math.hypot(x/mouthWidth,(y-centerY)/mouthHeight);
     return face.portraitSmile ? (r < .45 ? mouthTint : lipTint) : r < .65 ? mouthTint : lipTint;
-  },undefined,undefined,undefined,false,true,(x,y)=>{
+  },undefined,undefined,portrait ? (x,y,z)=>{
+    // The lower lip rides the actual muzzle instead of leaving the skull.
+    const dy=(y-smileAt(x))*(beaked ? 1.08 : 3.4)-.011;
+    const depth=z+mouthSurface(x,y+dy)-mouthSurface(x,y);
+    return Number.isFinite(depth) ? [x,y+dy,depth] : [x,y,z];
+  } : undefined,false,true,(x,y)=>{
+    if (portrait) return -1;
     const center = smileAt(x);
-    return (y-center)*(beaked ? 1.12 : portrait ? 4.2 : 1.38) - .008;
+    return (y-center)*(beaked ? 1.12 : 1.38) - .008;
   });
   if(face.mouth==="fang") for(const side of [-1,1]) {
     const x=side*mouthWidth*.62,y=mouthY+.002;

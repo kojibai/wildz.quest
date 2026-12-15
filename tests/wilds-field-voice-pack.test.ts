@@ -3,6 +3,10 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import manifest from "../src/features/play/field-voice-packs.json" with { type: "json" };
+import introductions from "../src/features/play/call-introduction-packs.json" with {type:"json"};
+import contextLines from "../src/features/play/call-context-packs.json" with { type: "json" };
+import { trailCalendar } from "../src/features/play/wilds-kai-season";
+import { KAI_DAYS_PER_MONTH, KAI_MONTHS_PER_YEAR } from "../src/features/play/kai-klok-moment";
 import calls from "../src/features/play/call-voice-packs.json" with { type: "json" };
 import followUps from "../src/features/play/call-follow-up-packs.json" with { type: "json" };
 import memories from "../src/features/play/trail-memory-packs.json" with { type: "json" };
@@ -10,7 +14,7 @@ import views from "../src/features/play/trail-view-packs.json" with { type: "jso
 import advice from "../src/features/play/trail-advice-packs.json" with { type: "json" };
 import replies from "../src/features/play/call-reply-packs.json" with { type: "json" };
 import { creatureForms } from "../src/features/play/creature-catalog";
-import { callFollowUpLines, callReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
+import { callIntroductionLines, callContextLines, callFollowUpLines, callReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
 import moments from "../src/features/play/field-moment-packs.json" with { type: "json" };
 import { fieldMomentLines } from "../src/features/play/field-voice-lines";
 import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
@@ -34,10 +38,12 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.deepEqual(views.lines,trailViewLines);
   assert.deepEqual(memories.lines,trailMemoryLines);
   assert.deepEqual(followUps.lines,callFollowUpLines);
-  const phrases=[calls,replies,advice,views,memories,followUps].flatMap(bank=>bank.lines);
+  assert.deepEqual(contextLines.lines,callContextLines);
+  assert.deepEqual(introductions.lines,callIntroductionLines);
+  const phrases=[calls,replies,advice,views,memories,followUps,contextLines,introductions].flatMap(bank=>bank.lines);
   assert.equal(new Set(phrases).size, phrases.length);
   for (const bank of [manifest,moments]) verifyBank(bank,true);
-  for (const bank of [calls,replies,advice,views,memories,followUps]) verifyBank(bank,false);
+  for (const bank of [calls,replies,advice,views,memories,followUps,contextLines,introductions]) verifyBank(bank,false);
 
   function verifyBank(manifest: typeof moments, field:boolean) {
     assert.equal(manifest.payload,source.payloadId);
@@ -214,6 +220,16 @@ test("call packs match complete sentences only and keep mixed replies together",
   const prior=Object.getOwnPropertyDescriptor(globalThis,"window");
   try {
     Object.defineProperty(globalThis,"window",{configurable:true,value:{OfflineAudioContext:class {}}});
+    for(let month=0;month<KAI_MONTHS_PER_YEAR;month++){
+      const {monthName,season}=trailCalendar(month*KAI_DAYS_PER_MONTH);
+      const date="It's "+monthName+", "+season+" in the Wildz.";
+      assert.equal(packedCallEnd(date+" What's your favorite part of "+season+"?",0),date.length);
+      assert.equal(packedCallEnd(date+" Listen to the drops with me.",0),date.length);
+    }
+    const mixed="I remember the pass at sunset. Here's a little paw wave.";
+    assert.equal(packedCallEnd(mixed,0),undefined);
+    assert.equal(packedCallEnd(mixed,0,line=>line==="I remember the pass at sunset."),mixed.indexOf(".")+1);
+    assert.equal(packedCallEnd(mixed.replace("sunset","dawn"),0,line=>line==="I remember the pass at sunset."),undefined);
     const first=callVoiceLines[0]!, second=callVoiceLines[1]!;
     const reply=first+" "+second;
     assert.equal(packedCallEnd(reply,0),first.length);

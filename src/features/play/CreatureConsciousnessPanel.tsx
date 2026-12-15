@@ -5,7 +5,8 @@ import { createThought, localMind, warmCompanionMind } from "./creature-mind-run
 import { WildsTrailTalk } from "./WildsTrailTalk";
 import type { TrailSensor } from "./wilds-kai-wind";
 import { creatureListeningCue, listeningLine, type TrailConversation } from "./creature-conversation";
-import { primeCallPack } from "./field-voice-pack";
+import { packedCallEnd, primeCallPack } from "./field-voice-pack";
+import { nameQuestion, trailAddress, type TrailName } from "./trail-name";
 import { personalAddress } from "./wilds-field-reaction";
 
 import {companionTemperament} from "./companion-collection";
@@ -91,7 +92,7 @@ function observerError(error: string) {
 
 export function CreatureConsciousnessPanel({
   asset,
-  ownerReceizId, firstName,
+  ownerReceizId, firstName, trailName,
   kaiMoment,
   playerPosition,
   journeyMemories = [],
@@ -103,6 +104,7 @@ export function CreatureConsciousnessPanel({
   asset: PortableCardAsset;
   ownerReceizId: string;
   firstName?: string;
+  trailName?: TrailName;
   kaiMoment: KaiKlokMoment;
   playerPosition: Readonly<{ x: number; z: number }>;
   journeyMemories?: readonly WildsJourneyMemory[];
@@ -118,7 +120,7 @@ export function CreatureConsciousnessPanel({
   const [journalRecollection, setJournalRecollection] = useState<string | null>(null);
   const [address, setAddress] = useState<{ user:string; words:string; direct:boolean } | null>(null);
   const lastAddress = useRef(-Infinity);
-  useEffect(() => { setAddress(null); lastAddress.current = -Infinity; }, [asset.id, firstName, ownerReceizId]);
+  useEffect(() => { setAddress(null); lastAddress.current = -Infinity; }, [asset.id, trailName, ownerReceizId]);
   const [draft, setDraft] = useState("");
   const [liveDraft,setLiveDraft]=useState<string|null>(null);
   const [loading, setLoading] = useState(false);
@@ -208,16 +210,33 @@ export function CreatureConsciousnessPanel({
   const readScene = useCallback((message:string, place?:string):TrailConversation => {
     const question=trailQuestion(message);
     const observations=question && observe.current?.(question,place);
-    return {fieldLine:quote, conditions:sensor?.current?.(asset.id,ownerReceizId),
+    // A field greeting may end with a private vocative. Keep it out of
+    // the scene sent with any subsequent proof-backed observer request.
+    const address=trailName?.name;
+    const fieldLine=address && quote?.slice(0,-1).endsWith(", "+address)
+      ? quote.slice(0,-address.length-3)+quote.slice(-1) : quote;
+    return {mayAskName:trailName?.canAsk, fieldLine, conditions:sensor?.current?.(asset.id,ownerReceizId),
       ...(observations?.length ? {observations} : {})};
-  },[asset.id,ownerReceizId,sensor,quote]);
+  },[asset.id,ownerReceizId,sensor,quote,trailName]);
+  // Keep the listening timer independent of movement updates. Refit the
+  // actual scene and history again at submit, including after a minimization.
+  const pose=useRef({x,z,authority});
+  useEffect(()=>{pose.current={x,z,authority};},[x,z,authority]);
   const thoughtKey=useCallback((words:string,scene:TrailConversation,place?:string)=>
-    JSON.stringify([words,period,x,z,scene.fieldLine,scene.conditions,scene.observations,place]),[period,x,z]);
+    JSON.stringify([brain.memory.observerHead,words,period,pose.current.x,pose.current.z,
+      scene.mayAskName,scene.fieldLine,scene.conditions,scene.observations,place]),[brain,period]);
   useEffect(()=>opening.clear,[opening,asset,ownerReceizId,firstName]);
   useEffect(()=>{
-    const message = (liveDraft ?? draft).replace(/\s+/g," ").trim();
+    // An open mic can anticipate a response to the last invitation. No
+    // model, fetch or invented observation for a history-only prediction.
+    const listening=liveDraft==="";
+    const last=brain.memory.observedTurns.at(-1);
+    const invitation=listening && last?.ownerActorId===ownerReceizId &&
+      /(?:secret hello|shall we|can we|want to|race you|can you hear me)/i.test(last.creatureText);
+    const message = (listening ? (invitation ? "yes" : "") : liveDraft ?? draft).replace(/\s+/g," ").trim();
     const mind = localMind();
-    const privateLine = personalAddress(firstName ?? "",message,false);
+    const introduction=trailName?.preview(asset.id,message);
+    const privateLine = introduction ? {direct:true,words:introduction} : personalAddress(firstName ?? "",message,false);
     const offline = typeof navigator!=="undefined" && navigator.onLine===false;
     // During a call a stable hypothesis can be voiced privately even
     // online. Submission still selects the reply with fresh scene data.
@@ -228,8 +247,10 @@ export function CreatureConsciousnessPanel({
     }
     const timer = window.setTimeout(()=>{
       if (document.hidden) return;
+      if (listening && (!audible || creatureVoiceBusy())) return;
       const prepare = (text:string) => {
         if (!audible || document.hidden || creatureVoiceBusy()) return;
+        if (listening && !packedCallEnd(text,0)) return;
         opening.prepare(text,brain.performance.neuralInterface,companionTemperament(asset) ?? "");
       };
       if (privateLine?.direct) { prepare(privateLine.words); return; }
@@ -237,25 +258,27 @@ export function CreatureConsciousnessPanel({
       if (question==="visit" || question==="travel") return;
       const location=sensor?.location?.(asset.id,ownerReceizId);
       const scene = readScene(message,location);
-      if (!mind) {
+      if (listening || !mind || scene.mayAskName && /^(?:hello|hi|hey|hiya)[.! ]*$/i.test(message)) {
         if (!privateLine && (liveDraft!==null || /[?!.]$/.test(message))) {
           try { prepare(proofGroundedCreatureReply(brain,message,pulseRef.current,scene)); }
           catch { /* The submitted turn still resolves through the regular observer. */ }
         }
         return;
       }
+      const {x,z,authority}=pose.current;
       thought.prepare(mind,thoughtKey(message,scene,location),
         {asset,owner:ownerReceizId,message,scene,location,kai:{uPulse:pulseRef.current,authority,playerPosition:{x,z}}},4500,
         decision=>{ if (!privateLine && "speech" in decision) prepare(decision.speech); });
-    },liveDraft!==null ? 160 : 220);
+    },listening ? 90 : liveDraft!==null ? 140 : 220);
     // Keep a matching acoustic opening through small transcript revisions.
     // No pending speech survives a closed, muted or empty conversation.
     return ()=>{ window.clearTimeout(timer); thought.clear(); };
-  },[asset,ownerReceizId,draft,liveDraft,thought,opening,fieldPhrases,voiceEnabled,quickVoice,brain,quote,sensor,disabled,loading,readScene,thoughtKey,authority,x,z,firstName]);
+  },[asset,ownerReceizId,draft,liveDraft,thought,opening,fieldPhrases,voiceEnabled,quickVoice,brain,quote,sensor,disabled,loading,readScene,thoughtKey,firstName,trailName]);
 
   // A full v1 memory remains intact. The current exchange can still be
   // heard and read without claiming a new turn was sealed over that limit.
   const onObserved = (turn: CreatureObserverMemoryTurn) => {
+    if (turn.creatureText.endsWith(nameQuestion)) trailName?.invited(asset.id);
     setEphemeralTurn(turn);
     if (brain.memory.observedTurns.length < MAX_CREATURE_OBSERVER_TURNS) appendObservation(turn);
   };
@@ -319,7 +342,7 @@ export function CreatureConsciousnessPanel({
         })
       : null;
     // A private form of address stays outside the portable, signed transcript.
-    const local = personalAddress(firstName ?? "", normalized, performance.now() - lastAddress.current < 180000);
+    const local = trailAddress(trailName,asset.id,firstName ?? "", normalized, performance.now() - lastAddress.current < 180000);
     setAddress(local ? {user:normalized,...local} : null);
     if (local) {
       lastAddress.current = performance.now();
@@ -355,6 +378,14 @@ export function CreatureConsciousnessPanel({
         await completeFromLocalProofTwin(normalized,run,{...scene,sharedNote},voiceStream);
         return;
       }
+      // Name invitations use the local brain. No nickname or invitation
+      // preference leaves this device, even when remote speech is available.
+      if (/\b(?:your name|what do i call you|who are you)\b/i.test(normalized) ||
+          (scene.mayAskName && /^(?:hello|hi|hey|hiya)[.! ]*$/i.test(normalized))) {
+        attemptedLocal=true;
+        await completeFromLocalProofTwin(normalized,run,scene,voiceStream);
+        return;
+      }
       if (prepared && "speech" in prepared) {
         await completeFromLocalProofTwin(normalized,run,scene,voiceStream,prepared.speech);
         return;
@@ -385,7 +416,7 @@ export function CreatureConsciousnessPanel({
           card: asset,
           ...(cardAdmission ? { cardAdmission } : {}),
           message: normalized,
-          ...scene,
+          fieldLine:scene.fieldLine, conditions:scene.conditions, observations:scene.observations,
           clientUserMessageId: clientMessageId(),
           kai: {
             uPulse: kaiMoment.uPulse,
@@ -524,7 +555,7 @@ export function CreatureConsciousnessPanel({
       : last ? {user:last.userText,reply:(address?.user===last.userText ? address.words : "")+last.creatureText} : undefined;
     if (transmission) return <output className={talkStyles.transmission}>{error ||
       (exchange?.user===transmission && exchange.reply) || transmission}</output>;
-    return <WildsTrailTalk setCallCoversWorld={field.setCallCoversWorld} mini={field.mini} resize={field.resize} portrait={field.portrait} callPreview={setLiveDraft} callTurn={async words=>{
+    return <WildsTrailTalk setCallCoversWorld={field.setCallCoversWorld} mini={field.mini} resize={field.resize} portrait={field.portrait} callPreview={(words,listening)=>setLiveDraft(listening ? "" : words || null)} callTurn={async words=>{
       const done=submit(words,true);
       setAnswered(true);
       await done;

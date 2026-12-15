@@ -17,6 +17,7 @@ import {
   prepareLocalNeuralVoice,
   renderLocalNeuralVoice, type RenderedVoice
 } from "./local-neural-voice";
+import { readSpeechFrame, type SpeechFrame } from "./call-expression";
 import { filterSample, hushAudio, resonator, seededNoise } from "./voice-hush";
 import {installedCallAudio, packedCallAudio, packedCallEnd} from "./field-voice-pack";
 import { createFieldVoiceLookup, type FieldVoiceAudio } from "./field-voice-cache";
@@ -137,7 +138,7 @@ export function createConversationOpening(cache?:PhraseCache) {
       pending=[];
       let cursor=0;
       for(let i=0;i<2 && cursor<text.length;i++) {
-        const packed=packedCallEnd(text,cursor);
+        const packed=packedCallEnd(text,cursor,line=>!!cache?.has?.(keyFor(line,voice,temperament)));
         if (!packed && i) break;
         const end=packed ?? (nextConversationPhraseEnd(text,0,false) || nextConversationPhraseEnd(text,0,true));
         const phrase=text.slice(cursor,end).trim();
@@ -166,7 +167,7 @@ export function createConversationOpening(cache?:PhraseCache) {
       pending=[];
       const cancel=()=>{ for(const item of candidates)item.controller.abort(); candidates.length=0; };
       playback.addEventListener("abort",cancel,{once:true});
-      return (phrase,voice,temperament,signal,render) => {
+      const play:PhraseCache = (phrase,voice,temperament,signal,render) => {
         const item=candidates.shift();
         if (!item) return cache(phrase,voice,temperament,signal,render);
         if (item.key!==keyFor(phrase,voice,temperament)) {
@@ -185,6 +186,8 @@ export function createConversationOpening(cache?:PhraseCache) {
           } finally { signal.removeEventListener("abort",abort); }
         });
       };
+      play.has=cache.has;
+      return play;
     }
   };
 }
@@ -462,9 +465,9 @@ function audioContext() {
   return sharedAudioContext;
 }
 
-function emitMouth(assetId: string, openness: number) {
+function emitMouth(assetId: string, openness: number, frame?:SpeechFrame) {
   window.dispatchEvent(new CustomEvent("wildz-creature-mouth", {
-    detail: { assetId, openness: Math.max(0, Math.min(1, openness)) }
+    detail: { assetId, openness: Math.max(0, Math.min(1, openness)), spread:frame?.spread, emphasis:frame?.emphasis, lift:frame?.lift }
   }));
 }
 
@@ -642,9 +645,11 @@ export function beginCreatureVoiceStream(
   const completed = new Promise<boolean>((resolve) => { resolveCompleted = resolve; });
 
   let carried = false;
-  const mouth = (amount:number) => {
+  const frame={openness:0,spread:0,emphasis:0,lift:0};
+  const accents: {until:number; ending:number}[]=[];
+  const mouth = (amount:number, articulation?:SpeechFrame) => {
     if (!carried && speakingMoment.onMouth) speakingMoment.onMouth(amount);
-    else emitMouth(assetId,amount);
+    else emitMouth(assetId,amount,articulation);
   };
   const stopMouth = () => {
     if (animationFrame) cancelAnimationFrame(animationFrame);
@@ -692,10 +697,12 @@ export function beginCreatureVoiceStream(
         return;
       }
       analyser.getByteTimeDomainData(waveform);
-      const rms = Math.sqrt(waveform.reduce((sum,v) => sum + (v-128)**2,0) / waveform.length);
-      // Expression follows the vocal energy even with the game volume down.
-      const level = rms / Math.max(.12, delivery?.presence ?? 1);
-      mouth(Math.min(1, Math.max(0,level-.7) * neural.mouthResponse / 19));
+      const now=context!.currentTime;
+      while (accents.length && accents[0]!.until<=now) accents.shift();
+      const accent=accents[0];
+      readSpeechFrame(frame,waveform,context!.sampleRate,delivery?.presence ?? 1,neural.mouthResponse,
+        accent ? accent.until-now : 0,accent?.ending ?? 0);
+      mouth(frame.openness,frame);
       animationFrame = requestAnimationFrame(animate);
     };
     animate();
@@ -784,6 +791,9 @@ export function beginCreatureVoiceStream(
       const rate = (delivery?.rate ?? 1) * cadence * (source.detune ? 1 : 2 ** (cents / 1200));
       const effectiveRate = rate * 2 ** ((source.detune?.value ?? 0) / 1200);
       nextStartAt = startAt + buffer.duration / effectiveRate;
+      if (speakingMoment.conversation) {
+        accents.push({until:nextStartAt,ending:/\?\s*$/.test(phrase) ? 1 : /!\s*$/.test(phrase) ? -.85 : 0});
+      }
       // A symmetric rise or fall has the same integrated rate as a flat
       // phrase, keeping adjacent buffers and mouth analysis in sync.
       source.playbackRate.value = rate;
@@ -937,11 +947,15 @@ export function beginCreatureVoiceStream(
     });
   };
 
+  // A never-before-spoken combination can reuse exact sentences from this
+  // leader's bounded cache. Keep mixed cold replies intact to avoid stalls.
+  const held = speakingMoment.phrases?.has;
+  const hasSentence = held ? (line:string)=>held(JSON.stringify([neural.signature,speakingMoment.temperament,line])) : undefined;
   const queueAvailableNeuralPhrases = (final: boolean) => {
     while (!settled && !inference.signal.aborted && inFlight < 2) {
       // A verified pack can contain a complete line with several clauses.
       // Consume it once, without asking the worker to generate its fragments.
-      const recordedEnd = speakingMoment.conversation ? packedCallEnd(accumulatedText,neuralTextCursor) : undefined;
+      const recordedEnd = speakingMoment.conversation ? packedCallEnd(accumulatedText,neuralTextCursor,hasSentence) : undefined;
       const end = replay?.cached && replay.text === accumulatedText
         ? accumulatedText.length : recordedEnd ?? (speakingMoment.conversation ? nextConversationPhraseEnd : nextNeuralPhraseEnd)(
           accumulatedText, neuralTextCursor, final);

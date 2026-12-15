@@ -104,7 +104,7 @@ function render(){
 let panelView=render(), lastRenderCount=0;
 const call=startTrailCall(Recognition,"en",{
   phase(phase){assert.notEqual(phase,"blocked");},
-  preview(words){panelView.callPreview(words);},
+  preview(words,listening){panelView.callPreview(words,listening);},
   send(text){return delivery=panelView.callTurn(text);}
 });
 for(;turn<1000;turn++){

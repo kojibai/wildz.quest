@@ -76,7 +76,7 @@ import { friendlyWildzRestoreError } from "@/features/identity/wildz-restore";
 export function WildsInventory({
   initialBreeding = false, buyBeans,
   state,
-  ownerReceizId, firstName, crewCustody, admittedProofObjects,
+  ownerReceizId, firstName, trailName, crewCustody, admittedProofObjects,
   kaiMoment,
   focusedAssetId,
   cardOrder,
@@ -100,6 +100,7 @@ export function WildsInventory({
   admittedProofObjects?: import("../../lib/receiz/wildz-vault-card-admission").WildzAdmittedVaultProofObjects;
   crewCustody?: import("../../lib/receiz/wildz-artifact-codec").WildzCrewCustody | null;
   firstName?: string;
+  trailName?: import("./trail-name").TrailName;
   kaiMoment: KaiKlokMoment;
   focusedAssetId: string | null;
   cardOrder: WildzCardSort;
@@ -659,7 +660,7 @@ export function WildsInventory({
               progress={state.livingProgress[selected.id] ?? null}
             />
             <CreatureConsciousnessPanel
-              firstName={firstName}
+              firstName={firstName} trailName={trailName}
               asset={selected}
               ownerReceizId={ownerReceizId}
               kaiMoment={kaiMoment}

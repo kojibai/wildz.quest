@@ -308,7 +308,7 @@ export function WildsCreatureActor({
     faceGeometry.computeBoundingBox();
     return faceGeometry.boundingBox?.max.z ?? .22;
   }, [battleAnchors, faceGeometry]);
-  const faceSurface = useMemo(() => createWildsFaceMaterial(skinTexture, skinRoughness, skinRelief * .55), [skinTexture, skinRoughness, skinRelief]);
+  const faceSurface = useMemo(() => createWildsFaceMaterial(skinTexture, skinRoughness, skinRelief * .55, !!viewer), [skinTexture, skinRoughness, skinRelief, viewer]);
   const blinkProfile = useMemo(() => projectWildsBlinkProfile(identityToken ?? formId, faceTraits.blinkMs), [identityToken, formId, faceTraits.blinkMs]);
   const faceMesh = useRef<THREE.Mesh>(null);
   useEffect(() => () => faceGeometry.dispose(), [faceGeometry]);
@@ -338,7 +338,9 @@ export function WildsCreatureActor({
     const time = now / 1_000;
     const speaking = fieldExpression && now < fieldExpression.end && framePose === "curious" ? fieldExpression : null;
     const emphasis = speaking ? Math.sin(Math.PI * Math.min(1,(now-speaking.start)/730)) * readability.motionScale : 0;
-    faceSurface.speech.value = speaking ? speaking.mouth * readability.motionScale : 0;
+    const call=viewer && fieldExpression?.call;
+    faceSurface.speech.value = (call?.mouth ?? speaking?.mouth ?? 0)*readability.motionScale;
+    if (call) faceSurface.expression?.value.set(call.spread*readability.motionScale,call.brow*readability.motionScale);
     faceSurface.blink.value = sampleWildsBlink(blinkProfile, now, false, readability.motionScale);
     // As the leader turns back from the familiar spot, soften the eyes
     // and dip the head once. Ignore audio-buffer extensions to the caption.
@@ -475,6 +477,13 @@ export function WildsCreatureActor({
         head.current.rotation.x+=farewell.nod*.27;
         head.current.rotation.z-=farewell.nod*.09;
         faceSurface.blink.value=Math.max(faceSurface.blink.value,Math.pow(farewell.nod,7)*.85);
+      }
+      if (call) {
+        // Slower than the jaw. Follow stressed syllables and lift the
+        // chin at the audible end of a question while retaining eye contact.
+        head.current.rotation.x+=(.085*call.accent-.115*call.lift)*motion;
+        head.current.rotation.z+=(identity.marking>.5 ? 1 : -1)*call.lift*.105*motion;
+        faceSurface.blink.value=Math.max(faceSurface.blink.value,Math.max(0,-call.lift)*.19*motion);
       }
       if (viewer?.current) {
         head.current.rotation.x += viewer.current.y * .24 * motion;

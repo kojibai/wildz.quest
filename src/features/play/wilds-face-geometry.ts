@@ -173,15 +173,18 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
 }
 
 /** Same program for every face; each actor updates only its blink uniform. */
-export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, surfaceRelief = 0) {
+export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, surfaceRelief = 0, portrait = false) {
   const blink = { value: 0 };
   const speech = { value: 0 };
+  const expression = portrait ? {value:new THREE.Vector2()} : undefined;
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness,
     bumpMap: surfaceRelief ? map : null, bumpScale: surfaceRelief });
   material.onBeforeCompile = shader => {
     shader.uniforms.wildsFaceBlink = blink;
     shader.uniforms.wildsSpeech = speech;
+    if (expression) shader.uniforms.wildsExpression = expression;
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
+      ${portrait ? "uniform vec2 wildsExpression;" : ""}
       attribute float faceMouth;
       uniform float wildsSpeech;
       attribute vec3 faceClosed;
@@ -192,11 +195,19 @@ export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, sur
       varying float vFaceOcular;
       varying float vFaceUntextured;`)
       .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
-        objectNormal = normalize(mix(objectNormal, faceClosedNormal, wildsFaceBlink));`)
+        // Portraits share one pose attribute. -1 selects lips, +1 brows,
+        // and zero leaves the original blink weights on eyes and lids.
+        float poseWeight = ${portrait ? `faceMouth < -.5 ? wildsSpeech :
+          faceMouth > .5 ? wildsExpression.y * (position.x > 0. ? .82 : 1.) : wildsFaceBlink` : "wildsFaceBlink"};
+        objectNormal = normalize(mix(objectNormal, faceClosedNormal, poseWeight));`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-        transformed = mix(transformed, faceClosed, wildsFaceBlink);
-        transformed.y += faceMouth * wildsSpeech;
-        transformed.z += abs(faceMouth) * wildsSpeech * .24;
+        transformed = mix(transformed, faceClosed, poseWeight);
+        ${portrait ? `if (faceMouth < -.5) {
+          float dx = transformed.x * .19 * wildsExpression.x;
+          transformed.z -= dx * transformed.x * 3.;
+          transformed.x += dx;
+        }` : `transformed.y += faceMouth * wildsSpeech;
+        transformed.z += abs(faceMouth) * wildsSpeech * .24;`}
         vFaceOcular = faceOcular;
         vFaceUntextured = faceUntextured;`);
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vFaceOcular;\nvarying float vFaceUntextured;")
@@ -223,6 +234,6 @@ export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, sur
         outgoingLight += vFaceOcular * vec3(.68, .82, 1.) * upper * (.034 + .16 * edge * edge);
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => "wildz.face-lids.v4";
-  return { material, blink, speech };
+  material.customProgramCacheKey = () => portrait ? "wildz.call-face.v1" : "wildz.face-lids.v4";
+  return { material, blink, speech, expression };
 }

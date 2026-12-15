@@ -18,7 +18,7 @@ import { isCurrentWildzGameplaySource } from "../identity/wildz-gameplay-source"
 import { validateWildsRoamingHandoffCard } from "../../lib/receiz/wilds-roaming-handoff";
 import { readWildzArtifactCrewCustody, transferredWildzCrewAssetIds, pruneWildzCrewCustody, mergeWildzCrewCustody, admitWildzUploadClaimCrewCustody, retainWildzCrewCustodyMemory } from "../../lib/receiz/wildz-artifact-codec";
 import { retainWildzProfilePage, type WildzProfilePageSeed } from "../profile/profile-page-seed";
-import {readWildzProfileDisplayName,saveWildzProfileDisplayName} from "../profile/profile-display-name";
+import {mayLearnTrailName,readWildzProfileDisplayName,saveWildzProfileDisplayName} from "../profile/profile-display-name";
 
 import { emitWildsPlaytestEvent } from "@/features/play/wilds-playtest-events";
 import { WildzMarketSheet } from "@/features/market/WildzMarketSheet";
@@ -1529,6 +1529,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           crewCustody={continuity.crewCustody}
           initialWorld={worldBootstrap}
           ownerReceizId={ownerUsername}
+          trailNameKey={mayLearnTrailName(ownerDisplayName) ? ownerKey : undefined}
           playerDisplayName={ownerDisplayName ?? `@${ownerUsername}`}
           playerAvatarImageUrl={ownerSourceProfile.avatarImageUrl}
           shellOverlayOwner={shellOverlayOwner}

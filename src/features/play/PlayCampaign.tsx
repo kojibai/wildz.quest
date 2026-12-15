@@ -240,6 +240,7 @@ import { WILDZ_CARE_NOTIFICATIONS_READY, WILDZ_CARE_SCHEDULE_MESSAGE } from "@/f
 import {farewellMs} from "./call-pose";
 import { warmCompanionMind } from "./creature-mind-runtime";
 import { warmLocalNeuralVoice } from "./local-neural-voice";
+import { createTrailName } from "./trail-name";
 import { carryCreatureVoice, createVoicePhraseCache, createConversationOpening, creatureVoiceBusy } from "./creature-voice-playback";
 import type { TrailSensor } from "./wilds-kai-wind";
 import { projectCreatureBrain, proofGroundedCreatureReply } from "./creature-consciousness";
@@ -434,7 +435,7 @@ export function PlayCampaign({
   ownerReceizId,
   character,
   look,
-  playerDisplayName = "Wildz Explorer",
+  playerDisplayName = "Wildz Explorer", trailNameKey,
   playerAvatarImageUrl,
   onListAsset,
   onMarketServiceChange,
@@ -477,6 +478,7 @@ export function PlayCampaign({
   character: WildzCharacterGenesis;
   look?: Look;
   playerDisplayName?: string;
+  trailNameKey?: string;
   playerAvatarImageUrl?: string | null;
   onListAsset?: (asset: PortableCardAsset, priceCents: number) => Promise<PortableCardAsset | null>;
   onMarketServiceChange?: (service: WildzMarketServiceV128 | null) => void;
@@ -2129,8 +2131,11 @@ export function PlayCampaign({
   }), [kaiUPulse, livingWorld.mode, livingWorld.snapshot?.cursor]);
   const livePlayerEnergy=useMemo(()=>projectPlayerBreathState({energy:state.energy,playerBreaths:state.playerBreaths},kaiMoment.uPulse),[state.energy,state.playerBreaths,kaiMoment.uPulse]);
   const presentationState=useMemo(()=>({...state,...livePlayerEnergy}),[state,livePlayerEnergy]);
-  const hudModel = useMemo(() => projectWildzHud(presentationState, { username: ownerReceizId, displayName: playerDisplayName }),
-    [ownerReceizId, playerDisplayName, presentationState]);
+  const [,refreshName]=useState(0);
+  const trailName=useMemo(()=>trailNameKey ? createTrailName(trailNameKey,()=>window.localStorage,()=>refreshName(n=>n+1)) : undefined,[trailNameKey]);
+  const trailLabel=trailName?.name || playerDisplayName;
+  const hudModel = useMemo(() => projectWildzHud(presentationState, { username: ownerReceizId, displayName: trailLabel }),
+    [ownerReceizId, trailLabel, presentationState]);
   const livePlayerBody = hudModel.energy.breaths ?? playerBreathReadout(livePlayerEnergy.playerBreaths);
   // An action settles at the live clock between display ticks. Its source must
   // not appear invalid/depleted while the displayed pulse catches up.
@@ -2478,11 +2483,12 @@ export function PlayCampaign({
     initialAudioSettings: initialPlayerContinuity?.settings.audio
   });
   const [fieldVoice, setFieldVoice] = useState(true);
-  const firstName = useMemo(() => {
+  const profileFirstName = useMemo(() => {
     const name = playerDisplayName.trim().toLowerCase();
     if (name === ownerReceizId.toLowerCase() || name === walletPublicUsername?.toLowerCase()) return "";
     return explorerFirstName(playerDisplayName);
   }, [ownerReceizId, playerDisplayName, walletPublicUsername]);
+  const firstName = trailName?.name || profileFirstName;
   const playHuntCue = presentation.playCue;
   useEffect(() => {
     const request = pendingHunt.current;
@@ -4930,7 +4936,7 @@ export function PlayCampaign({
             buyBeans={beanOwner ? setBeanCount : undefined}
             admittedProofObjects={admittedProofObjects}
             crewCustody={crewCustody}
-            firstName={firstName}
+            firstName={firstName} trailName={trailName}
             readCrewHistory={crewExpeditions.history}
             state={state}
             ownerReceizId={ownerReceizId}
@@ -5388,17 +5394,21 @@ export function PlayCampaign({
                   return;
                 }
                 const topic=trailQuestion(words);
-                if(topic==="visit" || topic==="travel" || personalAddress(firstName ?? "",words,false))return;
+                if(topic==="visit" || topic==="travel")return;
+                const introduction=trailName?.preview(activeAsset.id,words);
+                const address=personalAddress(firstName ?? "",words,false);
+                if(address && !address.direct)return;
                 try {
                   const brain=radioBrain();
                   if(!brain)return;
                   const last=fieldCaption.current;
                   const scene={
+                    mayAskName:trailName?.canAsk,
                     fieldLine:last?.owner===ownerReceizId && last.assetId===activeAsset.id && performance.now()<last.until ? last.text : undefined,
                     conditions:trailSensor.current?.(activeAsset.id,ownerReceizId),
                     observations:observeTrail(topic,trailSensor.location?.(activeAsset.id,ownerReceizId))
                   };
-                  const text=proofGroundedCreatureReply(brain,words,kaiMoment.uPulse,scene);
+                  const text=introduction ?? address?.words ?? proofGroundedCreatureReply(brain,words,kaiMoment.uPulse,scene);
                   radioOpening.prepare(text,brain.performance.neuralInterface,companionTemperament(activeAsset) ?? "");
                 } catch { radioOpening.clear(); }
               }}
@@ -5518,7 +5528,7 @@ export function PlayCampaign({
       </div>
       {(modalOwner==="talk" || (modalOwner==="none" && (conversation?.mini || (conversation?.transmission && fieldAvailable)))) && conversation && activeAsset && <CreatureConsciousnessPanel
         key={JSON.stringify([ownerReceizId,activeAsset.id,conversation.sequence])} asset={activeAsset} ownerReceizId={ownerReceizId}
-        firstName={firstName} kaiMoment={kaiMoment} playerPosition={state.player} journeyMemories={journeyMemories}
+        firstName={firstName} trailName={trailName} kaiMoment={kaiMoment} playerPosition={state.player} journeyMemories={journeyMemories}
         cardAdmission={cardAdmission} field={{observe:observeTrail,setCallCoversWorld,mini:!!conversation.mini,finishMini:()=>{
           if (!document.hidden) {
             setFarewell({endedAt:performance.now(),owner:ownerReceizId,assetId:activeAsset.id});

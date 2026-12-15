@@ -10,3 +10,8 @@ export function saveWildzProfileDisplayName(storage:ProfileNameStorage,keyId:str
  try {storage.setItem(nameKey(keyId),name);if(storage.getItem(nameKey(keyId))!==name)throw Error("readback");}catch{throw Error("wildz_profile_name_save_failed");}
  return name;
 }
+
+export function mayLearnTrailName(displayName?:string|null) {
+  const value=displayName?.trim();
+  return !value || value==="Wildz Explorer";
+}

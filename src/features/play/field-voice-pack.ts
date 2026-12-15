@@ -5,6 +5,8 @@ import core from "./field-voice-packs.json" with { type: "json" };
 import { hushAudio } from "./voice-hush";
 import { joinSpeech } from "./speech-cadence";
 import calls from "./call-voice-packs.json" with { type: "json" };
+import introductions from "./call-introduction-packs.json" with {type:"json"};
+import contextLines from "./call-context-packs.json" with { type: "json" };
 import followUps from "./call-follow-up-packs.json" with { type: "json" };
 import memories from "./trail-memory-packs.json" with { type: "json" };
 import views from "./trail-view-packs.json" with { type: "json" };
@@ -220,7 +222,7 @@ export async function packedFieldAudio(profile:Profile, temperament:string|undef
 // Match only whole, already chosen sentences. Never substitute a similar
 // line, or join a pre-recorded prefix to a different word or name.
 const callSlots = new Map<string, {bank:typeof calls; index:number}>();
-for (const bank of [calls, replies, advice, views, memories, followUps]) {
+for (const bank of [calls, replies, advice, views, memories, followUps, contextLines, introductions]) {
   if (bank.payload === core.payload) bank.lines.forEach((line,index)=>callSlots.set(line,{bank,index}));
 }
 // Only on an explicit call. Share the existing single compressed pack and
@@ -234,7 +236,7 @@ export function primeCallPack(profile: Profile, temperament: string | undefined,
   if (selected) void load(selected.pack);
 }
 
-export function packedCallEnd(text:string,cursor:number) {
+export function packedCallEnd(text:string,cursor:number,held?:(line:string)=>boolean) {
   if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
   // A mixed recorded/live sentence pair is better rendered together:
   // a second cold inference would turn the sentence break into a stall.
@@ -243,7 +245,9 @@ export function packedCallEnd(text:string,cursor:number) {
   let firstEnd:number|undefined;
   while (sentences.lastIndex<remaining.length) {
     const sentence=sentences.exec(remaining);
-    if (!sentence || !callSlots.has(sentence[0].trim())) return;
+    if (!sentence) return;
+    const line=sentence[0].trim();
+    if (!callSlots.has(line) && !held?.(line)) return;
     firstEnd ??= cursor+sentences.lastIndex;
   }
   return firstEnd;

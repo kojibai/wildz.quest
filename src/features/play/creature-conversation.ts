@@ -6,7 +6,7 @@ import type { CreatureBrainProjection } from "./creature-consciousness";
 
 // These are ways to express the current moment. No gesture, promise, or
 // imagined scene here is an event, an award, or an instruction to the world.
-export type TrailConversation = { fieldLine?: string; conditions?: TrailConditions; observations?: TrailObservation[]; sharedNote?: WildsJourneyKind };
+export type TrailConversation = { mayAskName?: boolean; fieldLine?: string; conditions?: TrailConditions; observations?: TrailObservation[]; sharedNote?: WildsJourneyKind };
 
 export function listeningLine(conditions?: TrailConditions) {
   if (conditions === "underwater") return "Even through the water, I can hear you.";
@@ -91,7 +91,7 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
       "Got it. Could you try " + beat + " so I can answer with " + signal + "?"];
   }
   if (/\b(?:your name|what do i call you|who are you)\b/.test(words)) {
-    return ["My name is " + brain.identity.name + ". What do you like to be called?",
+    return [scene?.mayAskName ? "My name is " + brain.identity.name + ". What do you like to be called?" : "My name is " + brain.identity.name + ".",
       "You can call me " + brain.identity.name + ". My first home is " + home + ".",
       "My name is " + brain.identity.name + ". I like the way it sounds when you say it softly.",
       "It's " + brain.identity.name + ". " + touch];
@@ -174,6 +174,8 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
   }
   if (/\b(?:hello|hi|hey|hiya|good morning|i'm back)\b[.! ]*$/.test(words) || /\b(?:love you|missed you|miss you|hug|cuddle|pet you|best friend|adorable)\b/.test(words)) {
     if (tired) return [`${pause} I'd like your company.`, "Just a gentle hello today. I'm saving my strength."];
+    if (scene?.mayAskName && !difficult && (!shy || familiar) && !pact && /^(?:hi|hello|hey|hiya)[.! ]*$/.test(words))
+      return [touch + " What do you like to be called?", together];
     return [pact ? `There's my favorite hello. ${touch}` : `${touch} ${close ? "I like being right here with you." : together}`,
       pact ? `You give me ${beat}. I answer with ${signal}.` : invite, familiar ? "I like the way you make space for me beside you." : `May I answer with ${signal}?`];
   }

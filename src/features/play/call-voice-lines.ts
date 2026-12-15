@@ -103,3 +103,29 @@ export const callFollowUpLines = [
     "Glasswater Coast", "Moonroot Vale", "Prism Prairie", "Rune Caves", "Sunveil Mesa"
   ].map(home=>"Do you mean here with you, or back in "+home+"?")
 ];
+
+// Only public sentence audio. The actual month, weather and remembered
+// gesture are chosen by the existing conversation, never by this list.
+export const callContextLines = [
+  ...["Aethon","Virelai","Solari","Amarin","Kaelus","Umbriel","Noktura","Liora"].flatMap((month,i)=>{
+    const season=["spring","summer","autumn","winter"][Math.floor(i/2)];
+    return ["It's "+month+", "+season+" in the Wildz.",month+" is part of "+season+"."];
+  }),
+  ...["spring","summer","autumn","winter"].map(season=>"What's your favorite part of "+season+"?"),
+  "Can we catch a flake?", "I like how quiet the snow feels.", "Listen to the drops with me.",
+  "Can we stay under cover a little longer?",
+  "That's ours!", "I know that one.", "Our very own hello.",
+  ...["a flick of one ear","a little paw wave","a heart made with my tail","a little bow of my wings",
+    "one tiny hop","a proud little nod"].flatMap(signal=>["Here's "+signal+" in return.","Here's "+signal+".","I do "+signal+"."]),
+  ...["two quick taps","one slow tap","a little whistle","a soft hum"].map(beat=>"You do "+beat+".")
+];
+
+// First introductions for the four flagship families. Only these public
+// names are bundled. Personal names stay on the player's device.
+export const callIntroductionLines = [
+  "What do you like to be called?", "I like the way it sounds when you say it softly.",
+  ...["SealCub","Voltray","Ledgerfox","Titanseal"].flatMap(name=>[
+    "My name is "+name+".","You can call me "+name+".","It's "+name+"."
+  ]),
+  ...["Mint Grove","Spark Den","Trade Crossing","Titan Gate"].map(home=>"My first home is "+home+".")
+];
