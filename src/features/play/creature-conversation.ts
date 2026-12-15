@@ -1,3 +1,5 @@
+import { rememberedGreeting } from "./creature-dialogue-recall";
+import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
 import { trailAnswers, type TrailObservation } from "./trail-conversation-context";
 import type { WildsJourneyKind } from "./wilds-journey";
 import type { TrailConditions } from "./wilds-kai-wind";
@@ -14,7 +16,7 @@ export function listeningLine(conditions?: TrailConditions) {
     ? "Your voice comes through the storm." : "I can hear you just fine.";
 }
 
-export function creatureConversationChoices(brain: CreatureBrainProjection, message: string, pulse = 0, scene?: TrailConversation): readonly string[] {
+export function creatureConversationChoices(brain: CreatureBrainProjection, message: string, pulse = 0, scene?: TrailConversation, owner?:string): readonly string[] {
   const { expression, neuralInterface } = brain.performance;
   const { condition, stats } = brain.embodiment;
   if (condition.life === "dead") return [];
@@ -39,20 +41,17 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
   const beat = ["two quick taps", "one slow tap", "a little whistle", "a soft hum"][(neuralInterface.seed >>> 7) % 4]!;
   // The creature can change pose as it grows. Honor the exact gesture it
   // offered in the retained conversation, even after reopening the card.
-  const recent = turns.slice(-16);
   const accepts = /^(?:yes|yep|yeah|sure|ok(?:ay)?|let's do it|please|absolutely)[.! ]*$/i;
   const yes = accepts.test(words);
   const offered = (line?: string) => line?.includes(`You give me ${beat},`)
     ? /I'll answer with (a flick of one ear|a little paw wave|a heart made with my tail|a little bow of my wings|one tiny hop|a proud little nod)\./.exec(line)?.[1]
     : undefined;
-  const pending = offered(last?.creatureText);
-  let pact: string | undefined;
-  for (let i = recent.length - 1; i > 0; i--) {
-    const answer = recent[i]!.userText.trim();
-    if (!accepts.test(answer) && !answer.toLowerCase().includes(beat)) continue;
-    pact = offered(recent[i-1]!.creatureText);
-    if (pact) break;
-  }
+  const speaker=owner ?? last?.ownerActorId;
+  const pending = last && speaker && last.assetId===brain.identity.assetId &&
+    (last.ownerActorId===speaker || sameWildzPlayerCoordinate(last.ownerActorId,speaker)) ? offered(last.creatureText) : undefined;
+  // Deep recall only on a greeting or its signal, never on a frame tick.
+  const greeting=words.includes(beat) || /\b(?:hello|our signal|hey|hi|hiya|good morning|i'm back|miss you|missed you)\b/.test(words);
+  const pact=speaker && turns.length>1 ? rememberedGreeting(brain,speaker,beat,accepts,offered,greeting) : undefined;
   const signal = pending ?? pact ?? currentGesture;
   const invite = `How about a secret hello? You give me ${beat}, and I'll answer with ${signal}.`;
   const no = /^(?:no|nope|not now|no thanks|maybe later|stop)[.! ]*$/.test(words);
@@ -104,7 +103,9 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
   }
   if (no) return [shy ? "That's okay. I'll give you a little room." : "Okay. I'll follow your lead.", "Another time, then. I'll be quiet."];
   if ((pending && (yes || words.includes(beat))) || (pact && (words.includes(beat) || /secret hello|our signal/.test(words)))) {
-    return [`That's ours! Here's ${signal} in return.`, `I know that one. Here's ${signal}.`, `You do ${beat}. I do ${signal}. Our very own hello.`];
+    return [`That's ours! Here's ${signal} in return.`, `I know that one. Here's ${signal}.`, `You do ${beat}. I do ${signal}. Our very own hello.`,
+      `Watch closely for ${signal}. That's how you'll spot me in a crowd.`,
+      `Try ${beat}. I could pick that out even with my eyes closed.`];
   }
   if (/\b(?:i'm|i am|i feel|feeling) (?:so |really |very |a little )?(?:sad|lonely|scared|hurt|afraid|anxious|upset|tired)\b|bad day|rough day/.test(words)) {
     return [shy ? "I know how to be small and quiet. Would you like me beside you?" : "I'll come closer. Want to tell me, or should we just sit a while?",
@@ -194,9 +195,15 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
     return [tired ? pause : `${lively ? "Full of bounce!" : shy ? "A little watchful." : "Steady."} ${touch}`,
       tired ? "Can we slow down? I could use your company while I rest." : `${close ? "I feel safe enough to get curious." : "I'm getting used to your rhythm."} ${together}`];
   }
-  if (/\b(?:thank you|thanks|well done|good job)\b/.test(words)) return [`You noticed! ${touch}`, "I think I grew a little taller hearing that."];
+  if (/\b(?:thank you|thanks|well done|good job)\b/.test(words)) {
+    const welcome = tired ? "Even on a sleepy day, I'm glad I came with you."
+      : shy ? "I wasn't sure you'd notice. I'm glad you did."
+      : close ? "You make it easy to be brave." : "I like being on your team.";
+    return [`You noticed! ${touch}`, "I think I grew a little taller hearing that.",welcome,
+      "You're welcome. What felt best to you?", "Could we do that together again sometime?"];
+  }
   if (/\b(?:goodnight|good night|bye|see you later)\b/.test(words)) return [`I'll curl up and think about ${home}. Sleep softly.`, `One last hello for the road. Just ${signal}.`];
-  if (/\b(?:secret hello|our signal)\b/.test(words)) return [invite];
+  if (/\b(?:secret hello|our signal)\b/.test(words)) return [invite, "How about a secret hello? We could pick one together."];
   return [];
 }
 

@@ -1,4 +1,5 @@
-import { wildsQuarryContactPulse } from "./wilds-contact-motion";
+import type { WildsEmbodiedSound } from "./wilds-embodied-audio";
+import { wildsQuarryContactPulse, wildsQuarryStrikeIndex } from "./wilds-contact-motion";
 
 export type WildsWorkPresentationPhase = "idle" | "approach" | "work" | "settle";
 
@@ -10,7 +11,8 @@ export type WildsActiveWorkSource = Readonly<{
   startedAtMs: number;
   settledAtMs: number | null;
   /** Presentation-only arrival, written by the companion movement loop. */
-  arrival?: { atMs: number | null; completed?: boolean };
+  arrival?: { atMs: number | null; completed?: boolean; lastContact?: number };
+  onContact?: (sound: WildsEmbodiedSound) => void;
   onComplete?: () => void;
 }>;
 
@@ -180,4 +182,23 @@ export function projectWildsWorkPresentation(input: Readonly<{
       pose: phase === "work" ? "work" as const : phase === "settle" ? "curious" as const : "curious" as const
     })
   });
+}
+
+// Material samples already decoded for movement. Reuse the work clock and
+// the same effects mixer. Never catch up missed contacts after suspension.
+export function playWildsWorkContact(source: WildsActiveWorkSource, now: number) {
+  const arrival = source.arrival;
+  if (!source.onContact || arrival?.atMs == null || arrival.completed || now < arrival.atMs ||
+    projectWildsHarvestWorkPhase(source, now) !== "work") return;
+  const elapsed = now - arrival.atMs;
+  const stone = source.kind === "stone";
+  // The non-quarry work pose reaches forward every 2π / .0084 ms.
+  const index = stone ? wildsQuarryStrikeIndex(elapsed) : Math.floor((elapsed * .0084 - Math.PI / 2) / (2 * Math.PI));
+  if (index < 0 || index <= (arrival.lastContact ?? -1)) return;
+  arrival.lastContact = index;
+  const wood = source.kind === "timber";
+  const assetId = stone ? (index % 2 ? "climb-rock" : "step-rock")
+    : wood ? (index % 2 ? "step-wood-2" : "step-wood-1") : (index % 2 ? "step-grass-2" : "step-grass-1");
+  source.onContact({ assetId, gain: stone ? .25 : wood ? .22 : .17, group: "effects", pan: 0,
+    playbackRate: (stone ? 1.12 : wood ? .82 : 1.03) + (index % 2) * .06 });
 }

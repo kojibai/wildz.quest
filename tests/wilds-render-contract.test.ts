@@ -583,7 +583,10 @@ describe("Receiz Wilds rendering contract", () => {
     const ceremony = await readFile("src/features/play/WildsChildCeremony.tsx", "utf8");
 
     assert.match(campaign, /type: "search-point"/);
-    assert.match(campaign, /type: "advance-encounter"/);
+    const gameplay = await readFile("src/features/play/game-state.ts", "utf8");
+    assert.match(campaign, /advanceWildsCapturePresentation\(current, uPulse\)/);
+    assert.match(gameplay, /function advanceWildsCapturePresentation[^]*?rootWildsInputInKai\(\{ type: "advance-encounter"/);
+    assert.doesNotMatch(campaign, /playStatePublisherRef\.current\?\.flush\(\)\.then\(/);
     assert.match(campaign, /WildsCaptureReward/);
     assert.match(campaign, /WildsInventory/);
     assert.match(campaign, /useState\(\(\) => initialState\)/);

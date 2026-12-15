@@ -117,6 +117,8 @@ import {
   projectWildsRestedCompanionCondition,
   selectedCard,
   exactCompanionProgress,
+  advanceWildsCapturePresentation,
+  heldCaptureCard,
   type PlayState,
   type WildsInput
 } from "@/features/play/game-state";
@@ -245,7 +247,7 @@ import { carryCreatureVoice, createVoicePhraseCache, createConversationOpening, 
 import type { TrailSensor } from "./wilds-kai-wind";
 import { projectCreatureBrain, proofGroundedCreatureReply } from "./creature-consciousness";
 import { companionTemperament } from "./companion-collection";
-import { createBondResponse, explorerFirstName, personalAddress } from "./wilds-field-reaction";
+import { createWorkReply, createBondResponse, explorerFirstName, personalAddress } from "./wilds-field-reaction";
 import { isDiscoveryPhase } from "./encounter-state";
 import { WildsWorldCanvas } from "@/features/play/WildsWorldCanvas";
 import { createWildsDreamTrial, type WildsDreamTrial } from "./wilds-dream-trial";
@@ -333,7 +335,7 @@ import { WildsNourishmentActions } from './WildsNourishmentActions';
 import { confirmWildsAnimalHunt, WILDS_HUNT_CONTACT_MS, WILDS_HUNT_PRESENTATION_MS, type WildsAnimalHuntRequest, type WildsAnimalHuntPresentation } from './wilds-animal-interaction';
 import { createWildsAnimalView, projectWildsOwnedLivestock, createWildsLivestockShelterSelector, selectWildsHuntingSupport, WILDS_ANIMAL_INTERACTION_REACH } from './wilds-livestock';
 import { projectWildsWildAnimalPosition } from './wilds-animal-ecology';
-import { projectWildsWorkCapabilityMeters, selectNearestWildsWorkSource, selectWildsResourceWorkPartner, type WildsVisibleWorkFamily } from "@/features/play/wilds-work-capability";
+import { createHarvestMandate, explainWildsWorkLimit, projectWildsWorkCapabilityMeters, selectNearestWildsWorkSource, selectWildsResourceWorkPartner, type WildsVisibleWorkFamily } from "@/features/play/wilds-work-capability";
 import { projectWildsCapabilityControls, projectWildsQuickCapabilityControls } from "@/features/play/wilds-world-capability-controls";
 import { projectWildsCapabilityContext } from "@/features/play/wilds-world-capability-context";
 import { WILDS_WORLD_CAPABILITY_REGISTRY, type WildsWorldCapabilityFamily } from "@/features/play/wilds-world-capability-registry";
@@ -1067,9 +1069,7 @@ export function PlayCampaign({
     });
   }, [messenger.conversations, ownerReceizId]);
   const captureRewardAssetId = state.encounter.phase === "revealed" ? state.encounter.assetId : null;
-  const captureRewardAsset = captureRewardAssetId
-    ? trailCard(state.inventory, captureRewardAssetId) ?? null
-    : null;
+  const captureRewardAsset = captureRewardAssetId ? heldCaptureCard(state, captureRewardAssetId) : null;
   useEffect(() => {
     if (marketOnly) return;
     if (!captureRewardAsset || state.encounter.phase !== "revealed" || !sameWildzPlayerCoordinate(state.encounter.ownerReceizId, ownerReceizId)) return;
@@ -1081,6 +1081,7 @@ export function PlayCampaign({
     pvp: Boolean(multiplayer.activeBattle)
   });
   const trailSensor:TrailSensor = useRef<TrailSensor["current"]>(null);
+  const workReply = useMemo(createWorkReply, [ownerReceizId, state.selectedAssetId]);
   const bondResponse = useMemo(createBondResponse, [ownerReceizId]);
   const fieldCaption = useRef<{owner:string;assetId:string;text:string;until:number}|null>(null);
   const [farewell,setFarewell]=useState<{endedAt:number;owner:string;assetId:string}|null>(null);
@@ -2637,6 +2638,7 @@ export function PlayCampaign({
     const previous = scheduledSourceStateRef.current;
     scheduledSourceStateRef.current = state;
     const sourceTruthChanged = previous.inventory !== state.inventory
+      || (previous.encounter.phase === "revealed" && state.encounter.phase === "idle")
       || previous.ownedWorldAdditions !== state.ownedWorldAdditions || previous.beanPurchases !== state.beanPurchases;
     playStatePublisherRef.current?.schedule({ state, continuity, onChange: onPlayStateChangeRef.current }, sourceTruthChanged);
   }, [
@@ -2670,26 +2672,16 @@ export function PlayCampaign({
     setState((current) => applyWildsInput(current, rootWildsInputInKai({ type: "start-battle", at: kaiUPulseToISOString(uPulse) }, uPulse)));
   }, [marketOnly, state.encounter.phase]);
 
-  const advanceCapture = useCallback((current: PlayState) => {
-    const uPulse = readActionKaiUPulse();
-    return applyWildsInput(current, rootWildsInputInKai({ type: "advance-encounter", at: kaiUPulseToISOString(uPulse) }, uPulse));
-  }, [readActionKaiUPulse]);
+  // The held card is verified before "sealed". The ordinary urgent publisher
+  // still checkpoints it. Neither a busy writer nor a rejected save owns the UI.
   useLayoutEffect(() => {
-    const phase = state.encounter.phase;
-    if (marketOnly || (phase !== "emerging" && phase !== "capsule")) return;
-    setState(current => current.encounter.phase === phase ? advanceCapture(current) : current);
-  }, [advanceCapture, marketOnly, state.encounter.phase]);
-  useEffect(() => {
     const encounter = state.encounter;
-    if (marketOnly || encounter.phase !== "sealed" || !saveRestored) return;
-    let active = true;
-    // The publisher retains the exact local capture checkpoint. Network
-    // delivery runs separately, and the capsule animates on the reward itself.
-    void playStatePublisherRef.current?.flush().then(() => {
-      if (active) setState(current => current.encounter === encounter ? advanceCapture(current) : current);
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, [advanceCapture, marketOnly, saveRestored, state.encounter]);
+    if (marketOnly || (encounter.phase !== "emerging" && encounter.phase !== "capsule"
+      && encounter.phase !== "sealed" && !(encounter.phase === "revealed" && !captureRewardAsset))) return;
+    const uPulse = readActionKaiUPulse();
+    setState(current => current.encounter === encounter
+      ? advanceWildsCapturePresentation(current, uPulse) : current);
+  }, [marketOnly, readActionKaiUPulse, state.encounter, captureRewardAsset]);
 
   useEffect(() => {
     if (marketOnly || !worldInteractionEnabled) return;
@@ -3055,45 +3047,10 @@ export function PlayCampaign({
     setCreationOpen(true);
   };
 
-  const createStewardMandate = (
-    professions: readonly string[],
-    allowedResourceIds: readonly string[],
-    region: { x: number; z: number },
-    partner = activeAsset,
-    partnerCondition = activeCondition
-  ) => {
-    if (!partner || !partnerCondition) throw new Error("Choose a rested companion to work beside you.");
-    const creatureHead = sha256PortableBasis(partner.proof.digest);
-    const creatureSubjectId = `creature:${sha256PortableBasis(partner.id).slice(0, 32)}`;
-    const normalizedProfessions = [...new Set(professions)].sort((left, right) => left.localeCompare(right));
-    const consent = evaluateWildsCreatureConsent({
-      creatureSubjectId,
-      creatureHead,
-      condition: {
-        energy: Math.max(0, 100 - partnerCondition.fatigue),
-        fatigue: partnerCondition.fatigue,
-        injury: Math.min(100, partnerCondition.injuries.length * 24),
-        stress: Math.min(100, Math.round(partnerCondition.fatigue * .6))
-      },
-      bond: state.companionProgress[partner.manifest.familyId]?.bond ?? 70,
-      preferences: { professions: normalizedProfessions, avoidHazards: [] },
-      capabilities: { professions: normalizedProfessions },
-      safety: { risk: 6, hazards: [], supportAvailable: multiplayer.remotePlayers.length > 0 },
-      requested: { professions: normalizedProfessions, maxActions: 8 },
-      kaiUPulse
-    });
-    if (consent.decision !== "accept") throw new Error(consent.reasons[0] ?? "Your companion needs a pause.");
-    return createWildsCreatureMandate({
-      consent,
-      creatureSubjectId,
-      creatureHead,
-      region,
-      professions: normalizedProfessions,
-      allowedResourceIds: [...allowedResourceIds].sort((left, right) => left.localeCompare(right)),
-      maxActions: 8,
-      issuedAtKaiUPulse: kaiUPulse,
-      expiresAtKaiUPulse: kaiUPulse + 10_000_000
-    });
+  const explainWork = (family: WildsVisibleWorkFamily, depleted = false) => {
+    const response = explainWildsWorkLimit(activeAsset, activeCondition, family, depleted);
+    showWorldFeedback(response.message, true);
+    if (response.reason && activeAsset) workReply.request(activeAsset.id, response.reason, performance.now());
   };
 
   const gatherStewardResource = async (source: WildsResourceSource, admittedHudAction = false) => {
@@ -3111,9 +3068,7 @@ export function PlayCampaign({
       const partner = selectWildsResourceWorkPartner(state.inventory, state.adventureConditions, source.requirements.creature, activeAsset?.id);
       const partnerCondition = partner ? state.adventureConditions[partner.id] ?? emptyAdventureCondition(partner.id) : null;
       if (source.kind !== "hay" && !partner) {
-        showWorldFeedback(source.kind === "stone"
-          ? "Stone needs a rested companion with Quarry work. A Woodland companion can gather timber, but cannot mine rock."
-          : "Timber needs a rested companion with Woodland work. Choose a capable companion or let them recover first.");
+        explainWork(source.kind === "stone" ? "quarry" : "lumber");
         return;
       }
       if (partner && partner.id !== activeAsset?.id) {
@@ -3142,7 +3097,7 @@ export function PlayCampaign({
         return;
       }
       const mandate = partner && partnerCondition
-        ? createStewardMandate([source.requirements.creature], [source.sourceId], { x: source.regionX, z: source.regionZ }, partner, partnerCondition)
+        ? createHarvestMandate(source, partner, partnerCondition, exactCompanionProgress(state, partner).bond, kaiUPulse, multiplayer.remotePlayers.length > 0)
         : undefined;
       let partnerAdmission: WildzVaultCardMembershipProof | null = null;
       try {
@@ -3151,6 +3106,7 @@ export function PlayCampaign({
       } catch {
         partnerAdmission = null;
       }
+      workReply.clear();
       const workStartedAtMs = performance.now();
       // Hay retains its existing hand-gathered proof. A rested companion can
       // present the trip without inventing another contributor or harvest.
@@ -3160,7 +3116,7 @@ export function PlayCampaign({
       const arrival = { atMs: null } as { atMs: number | null };
       setActiveWorkSource(presentationPartner ? { arrival, assetId: presentationPartner.id, sourceId: source.sourceId,
         kind: source.kind === "hay" ? "hay" : source.kind === "timber" ? "timber" : "stone", position: source.position,
-        startedAtMs: workStartedAtMs, settledAtMs: null,
+        startedAtMs: workStartedAtMs, settledAtMs: null, onContact: presentation.playContact,
         onComplete: () => setActiveWorkSource(active => active?.startedAtMs === workStartedAtMs ? null : active) } : null);
       const priorAwards = new Set(Object.keys(livingWorld.snapshot?.stewardPhiAwards ?? {}));
       markPlaytest("harvest", "start");
@@ -3183,7 +3139,7 @@ export function PlayCampaign({
     } catch (error) {
       markPlaytest("harvest", "failure");
       setActiveWorkSource((active) => active?.sourceId === source.sourceId ? null : active);
-      handleStoryCommandError(error, `That ${source.kind === "timber" ? "tree" : source.kind === "hay" ? "hay patch" : "stone"} cannot be gathered from this position. Move inside its bright ring and tap again.`);
+      handleStoryCommandError(error, "Gathering stopped. Check your satchel before trying again.");
     } finally {
       harvestPendingRef.current = false;
     }
@@ -4201,7 +4157,11 @@ export function PlayCampaign({
     const control = quickCapabilityControls.find(candidate => candidate.family === family);
     if (!control) return;
     const ending = (family === "light" && activeWorldCapability === "light") || ((family === "flight" || family === "glide") && aerialStateRef.current.mode === family);
-    if (!ending && (!control.runtimeAvailable || control.capacity <= 0)) { showWorldFeedback(`${control.label} needs recovery before it can be used.`, true); return; }
+    if (!ending && (!control.runtimeAvailable || control.capacity <= 0)) {
+      if (family === "lumber" || family === "quarry") explainWork(family, true);
+      else showWorldFeedback(`${control.label} needs recovery before it can be used.`, true);
+      return;
+    }
     beginWorldActionFeedback();
     switch (family) {
       case "flight":
@@ -5007,7 +4967,7 @@ export function PlayCampaign({
             <WildsWorldCanvas
               field={{
                 enabled: fieldAvailable && worldVisible && worldDrawn && !conversation?.transmission && !conversation?.mini && !farewell,
-                sensor: trailSensor, bondResponse, talking: !!conversation, onCall: conversation?.mini ? true :
+                sensor: trailSensor, bondResponse, workReply, talking: !!conversation, onCall: conversation?.mini ? true :
                   farewell?.assetId===activeAsset?.id && farewell?.owner===ownerReceizId ? farewell ?? undefined : undefined,
                 phrases: trailSpeech,
                 onCaption:(assetId,text,until)=>{fieldCaption.current={owner:ownerReceizId,assetId,text,until};},
@@ -5874,11 +5834,9 @@ export function PlayCampaign({
       {exclusiveOwner === "reward" ? <WildsCaptureReward asset={captureRewardAsset}
         condition={captureRewardAsset ? state.adventureConditions[captureRewardAsset.id] : undefined}
         onSaveProof={captureRewardAsset ? () => onExportCard(captureRewardAsset, createCurrentPlayerVault) : undefined} onClose={() => {
-        releasePlayModalOwner("reward");
-        dispatch({ type: "dismiss-reveal" });
+        closeOwnedModal("reward");
       }} onOpenVault={() => {
-        releasePlayModalOwner("reward");
-        dispatch({ type: "dismiss-reveal" });
+        closeOwnedModal("reward");
         if (captureRewardAsset) setVaultFocusedAssetId(captureRewardAsset.id);
         window.requestAnimationFrame(() => setRequestedCommand("vault"));
       }} /> : null}

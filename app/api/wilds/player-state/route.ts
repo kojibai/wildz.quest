@@ -1,6 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { createReceizCommerceAdapter } from "@/lib/receiz/adapter";
-import { PLAYER_STATE_MAX_BYTES, publishPlayerStatePart } from "@/lib/receiz/wildz-player-state-parts";
+import { PLAYER_STATE_MAX_BYTES, PLAYER_STATE_PUBLIC_BYTES, publishPlayerStatePart } from "@/lib/receiz/wildz-player-state-parts";
 import { NextRequest, NextResponse } from "next/server";
 import type { WildsPlayerVaultPayload } from "@/features/play/wilds-player-vault";
 import { resolveWildsMultiplayerActor } from "@/lib/receiz/wilds-multiplayer-server";
@@ -17,10 +17,10 @@ function stateResponse(data: unknown, init: ResponseInit) {
   return new NextResponse(json.length < 1024 * 1024 ? json : new Blob([json]).stream(), { ...init, headers });
 }
 
-async function readUpload(request: NextRequest) {
+async function readUpload(request: NextRequest, maxOutputLength: number) {
   if (request.headers.get("content-type") !== "application/gzip") return request.json();
   try {
-    const bytes = gunzipSync(await request.arrayBuffer(), { maxOutputLength: PLAYER_STATE_MAX_BYTES });
+    const bytes = gunzipSync(await request.arrayBuffer(), { maxOutputLength });
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ERR_BUFFER_TOO_LARGE")
@@ -48,13 +48,14 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await readUpload(request) as { part?: string; player?: WildsPlayerVaultPayload; signedPublication?: unknown };
     const wantsProof = request.headers.get("x-wildz-player-state-proof") === "1";
+    const identity = (() => {
+      try { return readWildzProofSessionCookie(request); } catch { return null; }
+    })();
+    const limit = wantsProof && identity?.authority === "identity-key" ? PLAYER_STATE_MAX_BYTES : PLAYER_STATE_PUBLIC_BYTES;
+    const body = await readUpload(request, limit) as { part?: string; player?: WildsPlayerVaultPayload; signedPublication?: unknown };
     let record;
     if (wantsProof || body.signedPublication !== undefined) {
-      const identity = (() => {
-        try { return readWildzProofSessionCookie(request); } catch { return null; }
-      })();
       if (identity?.authority !== "identity-key") throw new Error("wildz_player_state_identity_required");
       const signer = { playerId: identity.profileHandle, keyId: identity.keyId };
       if (body.signedPublication !== undefined) {

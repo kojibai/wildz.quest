@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { env, Tensor, StyleTextToSpeech2Model, AutoTokenizer } from "@huggingface/transformers";
 import { KokoroTTS } from "kokoro-js";
-import { fieldLines, fieldMomentLines } from "../src/features/play/field-voice-lines.ts";
+import { fieldLines, fieldMomentLines, workLines } from "../src/features/play/field-voice-lines.ts";
 
-import { callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callVoiceLines, callReplyLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines.ts";
+import { callBondLines, callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callVoiceLines, callReplyLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines.ts";
 import { trailClips } from "../src/features/play/field-trail-lines.ts";
 
 const model = "onnx-community/Kokoro-82M-v1.0-ONNX";
@@ -29,6 +29,8 @@ const vectors = await Promise.all(voices.map(async name => new Float32Array(
   (await readFile(root + "/voices/" + name + ".bin")).slice().buffer)));
 // Keep the optional moments independent so updates can reuse installed files.
 const optional = [
+  {flag:"--work", filename:"field-work-packs", lines:Object.values(workLines), groups:1},
+  {flag:"--bond", filename:"call-bond-packs", lines:callBondLines, groups:4},
   {flag:"--addresses", filename:"call-address-packs", lines:callAddressParts, groups:1},
   {flag:"--introductions", filename:"call-introduction-packs", lines:callIntroductionLines, groups:2},
   {flag:"--context", filename:"call-context-packs", lines:callContextLines, groups:5},

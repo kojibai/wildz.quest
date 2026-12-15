@@ -114,3 +114,11 @@ export const fieldMomentLines = [
   "I like when it's just the two of us.",
   "Can we stay like this a little longer?"
 ] as const;
+
+export const workLines = {
+  tired: "I'm too tired to help. Can we rest at camp?",
+  injured: "I'm too hurt to work. Can you help me heal?",
+  spent: "I've got no strength left for this. Let's rest.",
+  lumber: "I can't chop wood. We need a Woodland friend.",
+  quarry: "I can't break rock. We need a Quarry friend."
+} as const;

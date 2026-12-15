@@ -103,3 +103,19 @@ test("world truth persists durably without staging the full card inventory", asy
   assert.deepEqual(runtimeWrites, [7]);
   assert.deepEqual(vaultWrites, [7]);
 });
+
+test("a full staging journal cannot block the durable Vault or the next publication", async () => {
+  const saved: number[] = [], runtime: number[] = [];
+  const writer = createWildzPlayStatePersistenceCoordinator<number>({
+    stagePendingVault() { throw new DOMException("Full", "QuotaExceededError"); },
+    writeRuntime(value) { runtime.push(value); },
+    writeVault(value) { saved.push(value); }
+  });
+  writer.schedule(86,true);
+  await writer.flush();
+  assert.deepEqual(saved,[86]);
+  assert.deepEqual(runtime,[86]);
+  writer.schedule(87,true);
+  await writer.flush();
+  assert.deepEqual(saved,[86,87]);
+});

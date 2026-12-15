@@ -1,0 +1,37 @@
+// Run after pnpm test. This creates only a disposable local identity.
+import { mkdir, writeFile } from "node:fs/promises";
+import { createReceizIdentityKeyFile } from "@receiz/sdk";
+import { applyWildsInput, advanceWildsCapturePresentation, createOwnerBoundInitialPlayState } from "../.test-build/src/features/play/game-state.js";
+import { sealCollectedCard } from "../.test-build/src/features/play/portable-card.js";
+import { createRetainedPortableVaultWriter } from "../.test-build/src/features/play/card-export.js";
+import { createWildzIdentityBoundPreparedVault } from "../.test-build/src/lib/receiz/wildz-identity-vault-binding.js";
+
+const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "pressure-test", username: "keeper" } });
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+const exportedAt = "2026-09-15T00:00:00.000Z";
+const initial = createOwnerBoundInitialPlayState("keeper", exportedAt);
+await mkdir("tmp", { recursive: true });
+
+import { nearbyHiddenHotspots } from "../.test-build/src/features/play/hidden-hotspots.js";
+import { deriveKaiKlokMoment } from "../.test-build/src/features/play/kai-klok-moment.js";
+const uPulse=deriveKaiKlokMoment({occurredAt:exportedAt,authority:"local"}).uPulse;
+const h=nearbyHiddenHotspots(initial.player).find(h=>h.requiredCapability===null);
+const filler=Array.from({length:84},(_,i)=>sealCollectedCard({formId:"voltray-1", ownerReceizId:"keeper",encounterId:"pressure:"+i,capturedAt:exportedAt}));
+const inventory85=[initial.inventory[0],...filler];
+const ready=applyWildsInput({...initial,inventory:inventory85,player:h.position},{ type:"search-point",x:h.position.x,z:h.position.z,searchedAt:exportedAt, ownerReceizId:"keeper",kaiUPulse:uPulse,verticalWorldY:h.worldY });
+if(ready.encounter.phase!=="battle_intro")throw Error(ready.encounter.phase);
+const capsule={...ready,encounter:{...ready.encounter,phase:"capsule"}};
+const sealed=advanceWildsCapturePresentation(capsule,uPulse);
+if (sealed.encounter.phase !== "sealed" || sealed.inventory.length !== 86) throw Error("Fixture did not seal");
+const orphan={...initial,inventory:inventory85,encounter:{...sealed.encounter,phase:"revealed"}};
+for(const [mode,playState] of Object.entries({capsule,orphan,sealed})){
+  const inventory=playState.inventory;
+  const {prepared}=createRetainedPortableVaultWriter().prepare(new Uint8Array(png), inventory, {
+    playerId:"keeper",exportedAt,playState,
+    settings:{avatarStyle:null,movementMode:"walk",audio:{}},personalEvents:[],
+    canonicalCursor:{worldId:"wilds:global:v3",revision:0,eventId:null},receipts:[]
+  });
+  const bytes=await createWildzIdentityBoundPreparedVault({prepared,keyFile});
+  await writeFile("tmp/capture-recovery-"+mode+".png",bytes,{mode:0o600});
+  console.log(mode,inventory.length, sealed.inventory.at(-1).manifest.name);
+}

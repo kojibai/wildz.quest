@@ -1417,6 +1417,41 @@ function advanceLivingMission(state: PlayState, amount: number): PlayState {
   return {...next,level:projectWildsExplorerProgress(next).level};
 }
 
+export function heldCaptureCard(state: PlayState, assetId: string) {
+  const encounter = state.encounter;
+  if (encounter.phase === "idle" || !encounter.hotspotId || encounter.assetId !== assetId) return null;
+  const held = trailCard(state.inventory, assetId);
+  return held?.manifest.encounterId === encounter.hotspotId ? held : null;
+}
+
+/** Resume a local capture on mount or after a source transition. A stale
+ * presentation can never mint a replacement for an absent or transferred card. */
+export function advanceWildsCapturePresentation(state: PlayState, kaiUPulse: number): PlayState {
+  const encounter = state.encounter;
+  if (encounter.phase !== "emerging" && encounter.phase !== "capsule"
+    && encounter.phase !== "sealed" && encounter.phase !== "revealed") return state;
+  if (encounter.phase === "sealed" || encounter.phase === "revealed") {
+    if (!encounter.assetId || !heldCaptureCard(state, encounter.assetId)) {
+      return applyWildsInput(state, { type: "dismiss-reveal" });
+    }
+    if (encounter.phase === "revealed") return state;
+  }
+  // A replay after a transfer must never issue the same discovery again.
+  if (!isCapturableEncounter(encounter) || (encounter.phase === "capsule"
+    && state.capturedHotspotIds.includes(encounter.hotspotId)
+    && !state.inventory.some(card => card.manifest.encounterId === encounter.hotspotId))) {
+    return applyWildsInput(state, { type: "dismiss-reveal" });
+  }
+  const action = rootWildsInputInKai({ type: "advance-encounter", at: kaiUPulseToISOString(kaiUPulse) }, kaiUPulse);
+  const next = applyWildsInput(state, action);
+  if (encounter.phase !== "capsule" || next.encounter.phase !== "capsule") return next;
+  // Sealing already attempted discovery reconstruction. Retry with its
+  // normalized identity once, then leave the unclaimed hotspot playable.
+  const retry = applyWildsInput(next, action);
+  if (retry.encounter.phase !== "capsule") return retry;
+  return { ...applyWildsInput(retry, { type: "dismiss-reveal" }), lastEvent: "The capsule opened. Try this discovery again." };
+}
+
 export function applyWildsInput(state: PlayState, input: WildsInput): PlayState {
   if (input.type === "record-world-activity") return { ...state, actionHistory: appendWildsActivity(state.actionHistory, input.activity) };
   if (input.type === "dream-trial") return reduceWildsInput(state, input);

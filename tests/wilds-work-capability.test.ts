@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { emptyAdventureCondition } from "../src/features/play/adventure/card-condition";
 import { applyWildsInput, createOwnerBoundInitialPlayState, selectedAsset } from "../src/features/play/game-state";
 import { sealCollectedCard } from "../src/features/play/portable-card";
-import { applyWildsCompanionWork, projectWildsWorkCapabilityMeters, selectNearestWildsWorkSource, selectWildsResourceWorkPartner } from "../src/features/play/wilds-work-capability";
+import { createHarvestMandate, explainWildsWorkLimit, applyWildsCompanionWork, projectWildsWorkCapabilityMeters, selectNearestWildsWorkSource, selectWildsResourceWorkPartner } from "../src/features/play/wilds-work-capability";
 import type { WildsResourceSource } from "../src/features/play/wilds-resource-authority";
 
 function card(formId: string) {
@@ -100,4 +100,24 @@ describe("creature work capability meters", () => {
     ], "lumber", { x: 0, z: 0 }, 5.5)?.sourceId, "tree:near");
     assert.equal(selectNearestWildsWorkSource([{ source: readyFar, availableCapacity: 1 }], "lumber", { x: 0, z: 0 }, 3), null);
   });
+});
+
+describe("work at high bond", () => {
+  for (const [family, form, kind] of [["lumber","mintcub-1","timber"],["quarry","titanseal-1","stone"]] as const) {
+    it(`preserves full progression while projecting valid ${family} consent`, () => {
+      const asset = card(form);
+      const condition = { ...emptyAdventureCondition(asset.id), fatigue:25,
+        injuries: [{kind:"limb" as const, severity:1 as const, id:"scratch", sourceEventId:"fall"}] };
+      const source = {sourceId:"work:test", requirements:{creature:family}, kind, regionX:46, regionZ:-275} as WildsResourceSource;
+      const ask = (bond:number, fatigue=25) => createHarvestMandate(source,asset,{...condition,fatigue},bond,1000000,false);
+      assert.equal(projectWildsWorkCapabilityMeters(asset,condition)[0].value,65);
+      const expected=ask(100);
+      for (const bond of [101,189,404,1000000]) assert.deepEqual(ask(bond),expected);
+      assert.throws(()=>ask(-1),/consent_input_invalid/);
+      assert.throws(()=>ask(189,85),/rest and care/);
+      assert.equal(explainWildsWorkLimit(asset,{...condition,fatigue:85},family).reason,"tired");
+      assert.equal(explainWildsWorkLimit(asset,{...condition,injuries:Array(4).fill(condition.injuries[0])},family).reason,"injured");
+      assert.equal(explainWildsWorkLimit(asset,condition,family==="quarry"?"lumber":"quarry").reason,family==="quarry"?"lumber":"quarry");
+    });
+  }
 });

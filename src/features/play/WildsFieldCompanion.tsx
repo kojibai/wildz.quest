@@ -36,7 +36,7 @@ import { recentTrailStory } from "./creature-continuity";
 import { createWildsKaiWeatherSample, trailConditions, type TrailSensor, wildsEcologyLoad, writeWildsKaiWeather } from "./wilds-kai-wind";
 import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
-import { type createBondResponse, type createFieldSession, createFieldAttention, createFieldTrails, noticeField, type FieldObservation, type FieldReaction } from "./wilds-field-reaction";
+import { type createWorkReply, type createBondResponse, type createFieldSession, createFieldAttention, createFieldTrails, noticeField, type FieldObservation, type FieldReaction } from "./wilds-field-reaction";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import styles from "./WildsFieldCompanion.module.css";
 
@@ -44,6 +44,7 @@ export type FieldInput = {
   sensor?: TrailSensor;
   phrases?: ReturnType<typeof createVoicePhraseCache>;
   session?: ReturnType<typeof createFieldSession>;
+  workReply?: ReturnType<typeof createWorkReply>;
   bondResponse?: ReturnType<typeof createBondResponse>;
   dive?: DiveSample;
   talking?:boolean;
@@ -245,7 +246,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     }
     // A tap can unlock audio between observations. Start the visible line
     // on that frame without increasing the frequency of scene decisions.
-    if (now < next.current && !(needsHelp && next.current-now>300) && (!line || (lineTravel.current === travel && now < motion.end))) {
+    if (now < next.current && (line || !field.workReply?.pending()) && !(needsHelp && next.current-now>300) && (!line || (lineTravel.current === travel && now < motion.end))) {
       if (!line || voice.current || volume <= 0 || !field.voiceContext()) return;
     }
     next.current = now + 300;
@@ -278,7 +279,8 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     const bond = pendingBond.current;
     pendingBond.current = undefined;
     const bondMoment = bond && now < bond.until ? bond.moment : undefined;
-    if (bondMoment === undefined && !needsHelp && now < memory.next - 15000) {
+    const work = bondMoment === undefined ? field.workReply?.take(asset.id, now, memory) : undefined;
+    if (!work && bondMoment === undefined && !needsHelp && now < memory.next - 15000) {
       next.current = memory.next - 15000;
       return;
     }
@@ -309,7 +311,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       nearby:travel === "swim" ? [] : nearbyWildsEcologySites(world?.ecologySites,player).map(item=>item.site),
       story, trails, visited:known, capabilities:field.capabilities
     };
-    const reaction = noticeField(memory,observation,now,bondMoment);
+    const reaction = work ?? noticeField(memory,observation,now,bondMoment);
     const mind = localMind();
     const mindKey = (r:FieldReaction) => JSON.stringify([r.key,r.tone,r.named,day,travel,conditions,
       animal?.id,visit.current?.id,!!closeFire,condition.injuries.length,character?.tired]);
@@ -349,7 +351,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       return;
     }
     const decision = thought.take(mindKey(reaction));
-    if (decision && bondMoment === undefined && !reaction.route && !reaction.offerLight && reaction.tone !== "alert") {
+    if (!work && decision && bondMoment === undefined && !reaction.route && !reaction.offerLight && reaction.tone !== "alert") {
       if ("quiet" in decision) { opening.clear(); return; }
       memory.last = decision.speech;
       reaction.text = addressed(reaction,decision.speech);

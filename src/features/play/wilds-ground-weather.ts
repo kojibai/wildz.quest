@@ -33,11 +33,25 @@ export function createGroundWeather() {
     const start = (x * .003 + z * .005) * 8;
     const base = Math.floor(start);
     offset.value = start - base;
-    if (lastPulse === pulse && lastBase === base) return;
+    // The strip moves by whole stations. At a fixed Kai pulse every
+    // overlapping station has identical history, even on a reverse step.
+    const shift = base-lastBase;
+    let first=0, until=9;
+    if (lastPulse===pulse && Math.abs(shift)<9) {
+      if (!shift) return;
+      if (shift>0) {
+        snow.value.copyWithin(0,shift*4);
+        first=9-shift;
+      } else {
+        snow.value.copyWithin(-shift*4,0);
+        until=-shift;
+      }
+    } else {
+      heat.value = kaiAirTemperature(pulse * 1_000_000, 0);
+    }
     lastPulse = pulse;
     lastBase = base;
-    heat.value = kaiAirTemperature(pulse * 1_000_000, 0);
-    for (let i = 0; i <= 8; ++i) {
+    for (let i = first; i < until; ++i) {
       for (let band = 0; band < 4; ++band) {
         snow.value[i * 4 + band] = groundSnowAt(pulse, (base + i) / 8, band * 16);
       }

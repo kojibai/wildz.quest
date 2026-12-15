@@ -124,7 +124,10 @@ export function trailAnswers(brain:CreatureBrainProjection, message:string, scen
     const next = need ? (has(need === "stone" ? "stone-nearby" : "timber-nearby")
       ? "We need more " + need + ", and I spotted some nearby." : "Let's gather more " + need + " first.")
       : has("shelter-materials") ? "We have the materials. Let's find a clear spot." : "Let's look for dry ground and gather timber and stone.";
-    return [idea + " " + next, next + " I'd love a place to rest with you."];
+    const afterwards = need ? "Once we find enough "+need+", could we choose a spot together?" :
+      storm ? "Can we make a place to wait out the storm?" :
+      "After the shelter, could we put a workbench nearby? I'd like a place to make things together.";
+    return [idea + " " + next, next + " I'd love a place to rest with you.", afterwards];
   }
   if (topic === "climb") {
     const face = has("climb-contact") || has("steep") ? "That's a steep face." : "I'd look for a gentler slope.";

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { wildsQuarryContactPulse, wildsQuarryStrikeIndex } from "../src/features/play/wilds-contact-motion";
 import {
-  projectWildsCompanionWorkMotion,
+  playWildsWorkContact, projectWildsCompanionWorkMotion,
   projectWildsResourceBody,
   projectWildsSourceWorkMotion,
   projectWildsWorkPresentation,
@@ -150,4 +150,18 @@ describe("living stewardship presentation", () => {
     assert.ok(rock.scale > 0.98 && rock.scale < 1.08);
     assert.deepEqual(projectWildsSourceWorkMotion({ kind: "stone", elapsedMs: 560, active: false, reducedMotion: false }), { tiltX: 0, tiltZ: 0, lift: 0, scale: 1 });
   });
+});
+
+it("uses one material sound per contact with no approach, settlement or catch-up burst", () => {
+  for (const kind of ["stone","timber","hay"] as const) {
+    const played:string[]=[];
+    const source={sourceId:kind,kind,position:{x:0,y:0,z:0},startedAtMs:0,arrival:{atMs:null as number|null},settledAtMs:30,
+      onContact:(s:{assetId:string})=>played.push(s.assetId)};
+    playWildsWorkContact(source,300);
+    source.arrival.atMs=400;
+    playWildsWorkContact(source,519);
+    assert.equal(played.length,0);
+    for(let t=520;t<1900;t+=10) playWildsWorkContact(source,t);
+    assert.deepEqual(played,kind==="stone"?["step-rock","climb-rock"]:kind==="timber"?["step-wood-1"]:["step-grass-1"]);
+  }
 });

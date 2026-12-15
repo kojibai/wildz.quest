@@ -1,3 +1,4 @@
+import { workLines } from "./field-voice-lines";
 import type { DiveSample } from "./wilds-dive";
 import type { trailCalendar } from "./wilds-kai-season";
 import type { trailInterests, TrailCharacter } from "./companion-presence";
@@ -89,6 +90,31 @@ export function createBondResponse() {
       const {until} = request;
       request = undefined;
       if (now < until) return {moment:Date.parse(cooldown), until};
+    }
+  };
+}
+
+// One short-lived, speaker-bound explanation. A successful action, switch
+// or a long interruption invalidates it before any speech can start.
+export function createWorkReply() {
+  let request: { id: string; reason: keyof typeof workLines; until: number } | undefined;
+  return {
+    request(id: string, reason: keyof typeof workLines, now: number) {
+      request = { id, reason, until: now + 12000 };
+    },
+    clear() { request = undefined; },
+    pending() { return !!request; },
+    take(id: string, now: number, memory: FieldAttention): FieldReaction | undefined {
+      const pending = request;
+      request = undefined;
+      if (!pending || pending.id !== id || pending.until <= now) return;
+      const key = "work:" + pending.reason;
+      if (now - (memory.spoken.get(key) ?? -Infinity) < 10000) return;
+      if (!memory.spoken.has(key) && memory.spoken.size >= 64) memory.spoken.delete(memory.spoken.keys().next().value!);
+      memory.spoken.set(key, now);
+      memory.next = Math.max(memory.next, now + 25500);
+      memory.last = workLines[pending.reason];
+      return { key, text: memory.last, tone: "soft", named: false };
     }
   };
 }

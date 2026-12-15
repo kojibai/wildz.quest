@@ -1,0 +1,97 @@
+{
+  "payload": "wildz-kokoro82m-q8-wasm-v1",
+  "groups": 1,
+  "lines": [
+    "I'm too tired to help. Can we rest at camp?",
+    "I'm too hurt to work. Can you help me heal?",
+    "I've got no strength left for this. Let's rest.",
+    "I can't chop wood. We need a Woodland friend.",
+    "I can't break rock. We need a Quarry friend."
+  ],
+  "packs": [
+    {
+      "voice": "af_heart",
+      "share": 0.05,
+      "group": 0,
+      "sha": "adba954d8e6cae3cc23b99aa615275de6f8851a07dbd1212cfcbeb7ced962243",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/adba954d8e6cae3cc23b.bin",
+      "ends": [
+        32204,
+        62008,
+        96132,
+        128816,
+        160540
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.11,
+      "group": 0,
+      "sha": "fd33db668d50e7dce5315f59288f14c11978b632274cf87b08f6ba54c81cb963",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/fd33db668d50e7dce531.bin",
+      "ends": [
+        32444,
+        63448,
+        97572,
+        130496,
+        162220
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.17,
+      "group": 0,
+      "sha": "57f986d25c5920da66e20a69fd0c3c240cfa6ac916699b46f44ab4e2da673713",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/57f986d25c5920da66e2.bin",
+      "ends": [
+        32924,
+        63928,
+        98052,
+        131216,
+        163660
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.05,
+      "group": 0,
+      "sha": "e8357b12e70e5c480bec109dc5dac381edf2f1d25171c8b3c673d7f6fb92adad",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/e8357b12e70e5c480bec.bin",
+      "ends": [
+        37244,
+        72088,
+        109092,
+        146576,
+        182860
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.11,
+      "group": 0,
+      "sha": "68da28b7c35ba533a723d2533935f2ed94e94c4bc3856c3d70e50106e29d3774",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/68da28b7c35ba533a723.bin",
+      "ends": [
+        37004,
+        71608,
+        108132,
+        145376,
+        181660
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.17,
+      "group": 0,
+      "sha": "f21304b8110f472602efa6e2b145408fac59a70e20e08ca8a1102ae9f4d776c6",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/f21304b8110f472602ef.bin",
+      "ends": [
+        36524,
+        70888,
+        107412,
+        143936,
+        179740
+      ]
+    }
+  ]
+}

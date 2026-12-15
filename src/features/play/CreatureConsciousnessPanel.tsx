@@ -1,5 +1,6 @@
 "use client";
 
+import { isDialogueRecallRequest } from "./creature-dialogue-recall";
 import talkStyles from "./WildsTrailTalk.module.css";
 import { createThought, localMind, warmCompanionMind } from "./creature-mind-runtime";
 import { WildsTrailTalk } from "./WildsTrailTalk";
@@ -19,7 +20,7 @@ import { Icons } from "@/components/icons";
 import {
   CREATURE_OBSERVER_ROUTE,
   createObservedCreatureTurn,
-  proofGroundedCreatureReply, recalledCreatureSpeech,
+  currentCreatureReply, recalledCreatureSpeech,
   projectCreatureBrain
 } from "./creature-consciousness";
 import type { CreatureObserverMemoryTurn } from "./creature-history-types";
@@ -245,7 +246,10 @@ export function CreatureConsciousnessPanel({
     // During a call a stable hypothesis can be voiced privately even
     // online. Submission still selects the reply with fresh scene data.
     const audible = fieldPhrases && !quickVoice && voiceEnabled;
-    if (loading || disabled || !message || (!mind && !(audible && (liveDraft!==null || offline || privateLine?.direct)))) {
+    // An exact question about held history is answered here even online.
+    // Only an already-running voice worker can preview its private words.
+    const typedRecall=liveDraft===null && /[?!.]$/.test(message) && isDialogueRecallRequest(message);
+    if (loading || disabled || !message || (!mind && !(audible && (liveDraft!==null || offline || privateLine?.direct || typedRecall)))) {
       opening.clear();
       return;
     }
@@ -261,13 +265,14 @@ export function CreatureConsciousnessPanel({
       if (privateLine?.direct) { prepare(privateLine.words); return; }
       const quote=recalledCreatureSpeech(brain,message,ownerReceizId);
       if (quote) {prepare(quote);return;}
+      if (typedRecall && !mind && !offline) return;
       const question=trailQuestion(message);
       if (question==="visit" || question==="travel") return;
       const location=sensor?.location?.(asset.id,ownerReceizId);
       const scene = readScene(message,location);
       if (listening || !mind || scene.mayAskName && /^(?:hello|hi|hey|hiya)[.! ]*$/i.test(message)) {
         if (!privateLine && (liveDraft!==null || /[?!.]$/.test(message))) {
-          try { prepare(proofGroundedCreatureReply(brain,message,pulseRef.current,scene)); }
+          try { prepare(currentCreatureReply(brain,message,pulseRef.current,scene,ownerReceizId)); }
           catch { /* The submitted turn still resolves through the regular observer. */ }
         }
         return;
@@ -305,7 +310,7 @@ export function CreatureConsciousnessPanel({
   };
 
   const completeFromLocalProofTwin = async (message: string, run: number, scene: TrailConversation, voiceStream: ReturnType<typeof beginCreatureVoiceStream> | null, prepared?:string) => {
-    const reply = prepared ?? proofGroundedCreatureReply(brain, message, kaiMoment.uPulse, scene);
+    const reply = prepared ?? currentCreatureReply(brain, message, kaiMoment.uPulse, scene,ownerReceizId);
     if (!mounted.current || run !== voiceRun.current) return;
     const latestProofTime = Math.max(Date.parse(asset.proof.sealedAt), Date.parse(asset.manifest.capturedAt));
     const turn = createObservedCreatureTurn({

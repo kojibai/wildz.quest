@@ -13,7 +13,12 @@ export const initialMarketDiscovery:WildzMarketDiscovery={query:'',category:'all
 const creatureRarities=['trail','uncommon','rare','mythic','eternal'] as const;
 export const wildzMarketRarityOptions=['all',...creatureRarities] as const;
 
-const searchable=(value:string)=>value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase();
+// Rarity is a separate word in the search string. An unrelated term can
+// never match that word, so it needs neither seller lookup nor card metadata.
+const searchesRarity=(words:string[])=>words.some(word=>creatureRarities.some(rarity=>rarity.includes(word)));
+// Plain ASCII needs no decomposition. Keep locale-sensitive I (e.g.
+// Turkish) and all other scripts on the original normalization path.
+const searchable=(value:string)=>/^[\x20-\x48\x4a-\x7e]*$/.test(value)?value.toLowerCase():value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase();
 
 /** Collection admission verifies embedded cards. Require that same sealed asset,
  * rather than accepting a loose rarity field on the public gallery row. */
@@ -68,21 +73,18 @@ export function discoverWildzMarketListings(listings:readonly WildzMarketListing
  const maximum=selection.maxPriceUsdCents&&/^[0-9]+$/.test(selection.maxPriceUsdCents)?BigInt(selection.maxPriceUsdCents):null;
  const selectedRarity=selection.rarity??'all',rarities=new Map<WildzMarketListingViewV128,CreatureRarity|null>();
  const sortByRarity=selection.sort==='rarity-high'||selection.sort==='rarity-low';
- const needsRarity=sortByRarity||selectedRarity!=='all'||words.length>0;
- const prices=new Map<WildzMarketListingViewV128,bigint>();
+ const needsRarity=sortByRarity||selectedRarity!=='all'||searchesRarity(words);
+ const sortByPrice=selection.sort==='price-high'||selection.sort==='price-low';
+ let canonicalPrices=true;
  const matches=listings.filter(listing=>{
   if(listing.status!=='active')return false;
   if(selection.category==='creatures'&&listing.kind!=='creature'||selection.category==='resources'&&listing.kind==='creature')return false;
   if(selection.availableOnly&&!listing.canBuy)return false;
-  const sortByPrice=selection.sort==='price-high'||selection.sort==='price-low';
-  if(maximum!==null||sortByPrice){
-   const price=BigInt(listing.priceUsdCents);
-   if(maximum!==null&&price>maximum)return false;
-   if(sortByPrice)prices.set(listing,price);
-  }
-  if(!needsRarity)return true;
+  if(maximum!==null && BigInt(listing.priceUsdCents)>maximum)return false;
+  if(sortByPrice && canonicalPrices && !/^(0|[1-9][0-9]*)$/.test(listing.priceUsdCents))canonicalPrices=false;
+  if(!needsRarity && !words.length)return true;
   let rarity:CreatureRarity|null=null;
-  if(listing.asset.kind==='creature'){
+  if(needsRarity && listing.asset.kind==='creature'){
    lookup??=indexWildzListingCards(collection);
    rarity=resolveRarity(lookup(listing));
   }
@@ -97,8 +99,11 @@ export function discoverWildzMarketListings(listings:readonly WildzMarketListing
   if(selection.sort==='rarity-high'||selection.sort==='rarity-low')return compareWildzMarketRarity(rarities.get(a)??null,rarities.get(b)??null,selection.sort)
    ||a.title.localeCompare(b.title)||a.listingId.localeCompare(b.listingId);
   if(selection.sort==='name')return a.title.localeCompare(b.title);
-  const first=prices.get(a)!,second=prices.get(b)!;
-  const comparison=first<second?-1:first>second?1:0;
+  // Canonical unsigned cents sort exactly by digit count then lexical
+  // order, including values beyond Number precision. Keep legacy inputs exact.
+  const x=a.priceUsdCents,y=b.priceUsdCents;
+  const first=canonicalPrices?x:BigInt(x),second=canonicalPrices?y:BigInt(y);
+  const comparison=(canonicalPrices && x.length-y.length) || (first<second?-1:first>second?1:0);
   return selection.sort==='price-high'?-comparison:comparison;
  });
 }
@@ -109,10 +114,11 @@ export function discoverWildzOwnedCards(cards:readonly WildzMarketOwnedCard[],li
  for(const l of listings)if((l.status==='active'||l.status==='reserved')&&l.asset.kind==='creature')listed.add(l.asset.assetId);
  const words=searchable(selection.query.trim()).split(/\s+/).filter(Boolean);
  const selectedRarity=selection.rarity??'all';
+ const needsRarity=selectedRarity!=='all'||searchesRarity(words);
  const result=cards.filter(card=>{
   if(listed.has(card.assetId))return false;
   if(selectedRarity==='all'&&!words.length)return true;
-  const rarity=resolveRarity(card);
+  const rarity=needsRarity?resolveRarity(card):null;
   if(selectedRarity!=='all'&&rarity!==selectedRarity)return false;
   if(!words.length)return true;
   const haystack=searchable(`${card.title} ${card.ownerHandle} creature ${rarity??''}`);

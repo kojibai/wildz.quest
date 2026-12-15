@@ -1,4 +1,4 @@
-import { hasLaterWildsPlayerLedger, retainWildsExploration } from "./wilds-play-state-source";
+import { hasLaterWildsPlayerLedger, retainClosedWildsCapture, retainWildsExploration } from "./wilds-play-state-source";
 import { restorePlayState, serializePlayState, type PlayState } from "./game-state";
 import {
   createAdmittedWildsInventory,
@@ -187,15 +187,24 @@ function pendingInventoryFor(storage: RuntimeStorage, input: {
     if (pending.schema === PENDING_INVENTORY_JOURNAL_SCHEMA) {
       if (pending.keyId !== input.keyId
         || pending.actorId !== input.actorId
-        || pending.targetVaultRoot !== input.vaultRoot
-        || pending.baseVaultRoot !== vaultRoot(input.baseInventory)
+        || typeof pending.baseVaultRoot !== "string"
         || !Array.isArray(pending.deltas)
         || pending.deltas.length > 1_000) {
         storage.removeItem(key);
         return null;
       }
+      // A stale movement record may be read before the matching capture
+      // checkpoint. It cannot discard the latter's exact inventory journal.
+      if (pending.targetVaultRoot !== input.vaultRoot) return null;
       let inventory = input.baseInventory;
-      for (const candidate of pending.deltas) {
+      const heldRoot = vaultRoot(inventory);
+      // An earlier batched Vault write may already have committed a prefix.
+      // Resume only at its exact root and verify every remaining card and link.
+      const start = pending.baseVaultRoot === heldRoot ? 0 :
+        pending.deltas.findIndex(delta => delta?.fromVaultRoot === heldRoot);
+      if (start < 0 || (start === 0 ? pending.baseVaultRoot : pending.deltas[start - 1]?.toVaultRoot) !== heldRoot) return null;
+      for (let i = start; i < pending.deltas.length; i++) {
+        const candidate: PendingInventoryDelta | undefined = pending.deltas[i];
         if (!candidate || typeof candidate !== "object"
           || candidate.fromVaultRoot !== vaultRoot(inventory)
           || typeof candidate.toVaultRoot !== "string"
@@ -208,8 +217,8 @@ function pendingInventoryFor(storage: RuntimeStorage, input: {
           storage.removeItem(key);
           return null;
         }
-        const removed = new Set(candidate.removedAssetIds);
-        const next = inventory.filter((asset) => !removed.has(asset.id));
+        const removed: Set<string> = new Set(candidate.removedAssetIds);
+        const next: PlayState["inventory"] = inventory.filter((asset) => !removed.has(asset.id));
         for (const asset of candidate.upserts) {
           const index = next.findIndex((current) => current.id === asset.id);
           if (index >= 0) next[index] = asset;
@@ -227,6 +236,7 @@ function pendingInventoryFor(storage: RuntimeStorage, input: {
       }
       return retainAdmittedWildsInventory(inventory);
     }
+    if (pending.schema === PENDING_INVENTORY_SCHEMA && pending.vaultRoot !== input.vaultRoot) return null;
     if (pending.schema !== PENDING_INVENTORY_SCHEMA
       || pending.keyId !== input.keyId
       || pending.actorId !== input.actorId
@@ -276,7 +286,7 @@ export function readWildzRuntimeCheckpoint(storage: RuntimeStorage, input: {
       storage.removeItem(key);
       return input.playState;
     }
-    const restored = restorePlayState(serializePlayState({
+    let restored = restorePlayState(serializePlayState({
       ...checkpoint.playState,
       // The owner-bound handle already carries the exact admitted cards.
       // Restore uses those references; serializing another Vault copy here
@@ -284,6 +294,7 @@ export function readWildzRuntimeCheckpoint(storage: RuntimeStorage, input: {
       inventory: []
     } as PlayState), input.actorId, admittedInventory);
     if (hasLaterWildsPlayerLedger(input.playState, restored)) return retainWildsExploration(input.playState, restored);
+    restored = retainClosedWildsCapture(restored, input.playState);
     const traversalAssetIds = [restored.selectedAssetId, ...restored.supportAssetIds].filter((assetId): assetId is string => Boolean(assetId));
     return {
       ...retainWildsExploration(restored, input.playState),

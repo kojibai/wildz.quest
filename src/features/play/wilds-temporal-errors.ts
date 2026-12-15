@@ -9,6 +9,7 @@ const ACTIONABLE_WORLD_ERRORS: Record<string, string> = {
   wildz_indexed_db_transaction_timeout: "Your device paused saving. Reopen your Satchel to check the exact saved harvest before gathering again.",
   wildz_indexed_db_open_blocked: "Another game window is holding saved-world storage. Close that window, then reopen your Satchel.",
   wilds_resource_kai_order_invalid: "This resource has a newer update. Wait a moment, then gather again.",
+  wilds_creature_consent_input_invalid: "The companion’s work information is incomplete. Check their card in the Vault.",
   wilds_world_resource_mandate_invalid: "Choose a rested companion whose card shows the work this source needs.",
   wilds_world_active_card_required: "Bring a living companion beside the source, then touch it.",
   wilds_world_verified_card_required: "Select a verified companion, then touch this source again.",

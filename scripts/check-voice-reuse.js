@@ -41,13 +41,18 @@ async page => {
         window.result=(async()=>{
           await fieldContext.resume();
           const results=[];
-          for(const text of ["There you are! I missed you. Right here.","Right here. There you are! I missed you."]){
+          for(const [text,expected] of [
+            ["There you are! I missed you. Right here.",2],
+            ["Right here. There you are! I missed you.",2],
+            ["How about a secret hello? You give me two quick taps, and I'll answer with a heart made with my tail.",3],
+            ["I'll come closer. Want to tell me, or should we just sit a while?",1],
+          ]){
             const stream=beginCreatureVoiceStream("test",voice,{fieldContext,conversation:true,neuralOnly:true,phrases,temperament:"gentle",uPulse:700,birthMomentMs:0},new AbortController().signal);
             const at=performance.now();
             stream.pushText(text);
             stream.finish();
             const ok=await stream.completed;
-            if(!ok || clips.length!==2 || clips.some(c=>!c.ended))throw Error("incomplete playback "+JSON.stringify(clips));
+            if(!ok || clips.length!==expected || clips.some(c=>!c.ended))throw Error("incomplete playback "+JSON.stringify(clips));
             results.push({text,onsetMs:Math.round(clips[0].onset-at),completed:clips.length});
             clips.length=0;
           }
@@ -58,7 +63,7 @@ async page => {
     });
     await p.click("button");
     const results=await p.evaluate(()=>window.result);
-    if(assets.length!==2)throw Error("unexpected voice reads "+assets.join(", "));
+    if(assets.length!==5 || new Set(assets).size!==5)throw Error("unexpected voice reads "+assets.join(", "));
     return {results,reads:assets.length};
   } finally {await context.close();}
 }

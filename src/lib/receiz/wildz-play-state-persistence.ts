@@ -54,8 +54,16 @@ export function createWildzPlayStatePersistenceCoordinator<
       const inventoryChanged = typeof change === "boolean" ? change : change.inventoryChanged;
       runtime.schedule(value);
       if (!durableChanged) return;
-      if (inventoryChanged) options.stagePendingVault(value);
       vault.schedule(value);
+      if (inventoryChanged) {
+        try { options.stagePendingVault(value); }
+        catch {
+          // A full or unavailable localStorage journal must not prevent the
+          // original Vault from reaching its durable writer. Retry through
+          // the coordinator's existing failed-write path if that also fails.
+          void vault.flush().catch(() => undefined);
+        }
+      }
     },
     async flush() {
       if (hasFailedVault) {

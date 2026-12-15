@@ -385,9 +385,19 @@ test("oversized saves publish bounded SDK feeds, reject missing parts and restor
   const player = createWildsPlayerVault({ playerId: seed.playerId, exportedAt: seed.exportedAt, playState: seed.playState,
     character: seed.character, settings: seed.settings, personalEvents: seed.personalEvents, canonicalCursor: seed.canonicalCursor,
     receipts: [{ eventId: "media:large", digest: "sha256:" + "a".repeat(64), ownershipClaim: {
-      media: "private-media".repeat(365_000), bytes: randomBytes(640_000).toString("base64url")
+      media: "private-media".repeat(730_000), bytes: randomBytes(640_000).toString("base64url")
     } }] });
-  assert.ok(JSON.stringify(player).length > 4_500_000);
+  assert.ok(JSON.stringify(player).length > 8 * 1024 * 1024);
+  const { gzipSync } = await import("node:zlib");
+  const tooLarge = gzipSync("x".repeat(32 * 1024 * 1024 + 1));
+  const rejected = await postPlayerState(new NextRequest(origin + "/api/wilds/player-state", {
+    method: "POST", headers: {
+      cookie: `${WILDZ_PROOF_SESSION_COOKIE}=${packWildzProofSession(session, secret)}`,
+      "content-type": "application/gzip", "x-wildz-player-state-proof": "1"
+    }, body: new Blob([new Uint8Array(tooLarge)])
+  }));
+  assert.equal(rejected.status, 413);
+  assert.equal(records.size, 0);
   const prepared = await post({ player });
   assert.equal(prepared.status, 202);
   const { publication, parts } = await prepared.json() as { publication: WildzPlayerStatePublication; parts: WildzPlayerStatePublication[] };

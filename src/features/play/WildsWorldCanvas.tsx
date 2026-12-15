@@ -156,7 +156,7 @@ import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites"
 import { summitFormation, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsMountainCameraPosition, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeEncounter, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
 import { createWildsFlightCameraControlState, writeWildsFlightCameraControlState } from "@/features/play/wilds-flight-camera";
 import { projectWildsInteractionSurfacePoint, type WildsInteractionSurfacePoint } from "@/features/play/wilds-surface-interaction";
-import { completeWildsWorkPresentation, projectWildsHarvestWorkPhase, writeWildsWorkApproachAnchor, type WildsActiveWorkSource } from "@/features/play/wilds-work-presentation";
+import { playWildsWorkContact, completeWildsWorkPresentation, projectWildsHarvestWorkPhase, writeWildsWorkApproachAnchor, type WildsActiveWorkSource } from "@/features/play/wilds-work-presentation";
 import type { WildsStewardPlacement } from "@/features/play/wilds-steward-craft";
 import type { WildsWorldCapabilityFamily } from "@/features/play/wilds-world-capability-registry";
 import { projectWildsCapabilityPresentation } from "@/features/play/wilds-capability-presentation";
@@ -1630,6 +1630,7 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
     }
     if (activeWorkSource && !hunting) {
       const phase = projectWildsHarvestWorkPhase(activeWorkSource, now);
+      if (!suspended && phase === "work") playWildsWorkContact(activeWorkSource, now);
       completeWildsWorkPresentation(activeWorkSource, now);
       const working = phase === "work" || phase === "settle";
       workPose.current = phase === "work" ? "work" : "curious";

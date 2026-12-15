@@ -1,4 +1,6 @@
 import type { PlayState } from "./game-state";
+import { idleEncounterState } from "./encounter-state";
+import { trailCard } from "./trail-card-index";
 import { mergeWildsExplorationAtlases } from "./wilds-exploration-atlas";
 
 /** A shell echo acknowledges our own publication; it is not a remote restore.
@@ -38,7 +40,20 @@ export function hasLaterWildsPlayerLedger(incoming: PlayState, local: PlayState)
   return wildsPlayerLedgerPulse(incoming) > wildsPlayerLedgerPulse(local);
 }
 
+// Dismissal does not advance the travel ledger. A same-pulse movement cache
+// or shell refresh can carry a stale reveal even after the card's proof
+// has advanced. Preserve the closed presentation without altering either Vault.
+export function retainClosedWildsCapture(incoming: PlayState, local: PlayState): PlayState {
+  const encounter = incoming.encounter;
+  if (local.encounter.phase !== "idle" || (encounter.phase !== "revealed" && encounter.phase !== "sealed")
+    || !encounter.assetId || !encounter.hotspotId
+    || trailCard(local.inventory, encounter.assetId)?.manifest.encounterId !== encounter.hotspotId
+    || hasLaterWildsPlayerLedger(incoming, local)) return incoming;
+  return { ...incoming, battle: null, encounter: idleEncounterState };
+}
+
 export function admitWildsForwardPosition(incoming: PlayState, local: PlayState): PlayState {
   if (hasLaterWildsPlayerLedger(local, incoming)) return retainWildsExploration(local, incoming);
-  return hasLaterWildsPlayerLedger(incoming, local) ? retainWildsExploration(incoming, local) : retainWildsLocalPosition(incoming, local);
+  return hasLaterWildsPlayerLedger(incoming, local) ? retainWildsExploration(incoming, local)
+    : retainWildsLocalPosition(retainClosedWildsCapture(incoming, local), local);
 }

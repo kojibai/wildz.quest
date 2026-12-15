@@ -2,7 +2,7 @@ import {deriveKaiKlokMoment} from "../src/features/play/kai-klok-moment";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fieldLines, fieldMomentLines } from "../src/features/play/field-voice-lines";
-import { createBondResponse, createFieldSession, createFieldAttention, createFieldTrails, explorerFirstName, noticeField, personalAddress, type FieldObservation } from "../src/features/play/wilds-field-reaction";
+import { createWorkReply, createBondResponse, createFieldSession, createFieldAttention, createFieldTrails, explorerFirstName, noticeField, personalAddress, type FieldObservation } from "../src/features/play/wilds-field-reaction";
 import { emptyAdventureCondition } from "../src/features/play/adventure/card-condition";
 import { trailCharacter, trailCheckIn } from "../src/features/play/companion-presence";
 import { companionQuery, companionSearch } from "../src/features/play/companion-collection";
@@ -454,4 +454,19 @@ test("Bond follows a sentence without waiting for ambient cooldown and responds 
     assert.notEqual(line.text,previous);
     previous=line.text;
   }
+});
+
+test("a work explanation waits for its own speaker, expires and never repeats on rapid taps", () => {
+  const memory=createFieldAttention(), reply=createWorkReply();
+  reply.request("one","tired",10);
+  assert.match(reply.take("one",900,memory)!.text,/too tired/);
+  reply.request("one","tired",910);
+  assert.equal(reply.take("one",920,memory),undefined);
+  reply.request("one","injured",930);
+  assert.equal(reply.take("two",950,memory),undefined);
+  reply.request("one","quarry",1000);
+  assert.equal(reply.take("one",15000,memory),undefined);
+  reply.request("one","lumber",15001);
+  reply.clear();
+  assert.equal(reply.pending(),false);
 });

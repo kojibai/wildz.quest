@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyWildsInput, createOwnerBoundInitialPlayState, restorePlayState, serializePlayState } from "../src/features/play/game-state";
+import { advanceWildsCapturePresentation, applyWildsInput, createOwnerBoundInitialPlayState, restorePlayState, serializePlayState } from "../src/features/play/game-state";
 import { nearbyHiddenHotspots } from "../src/features/play/hidden-hotspots";
+import { admitWildsForwardPosition } from "../src/features/play/wilds-play-state-source";
 import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse, kaiUPulseToISOString } from "../src/features/play/kai-klok-moment";
 import { isLivingCardAsset } from "../src/features/play/living-card-types";
 import { appendLivingCardHistory, currentCreatureHistoryProjection, currentRevision } from "../src/features/play/living-card-proof";
@@ -125,4 +126,101 @@ test("wild battle retirement preserves the exact gameplay pulse", () => {
   assert.equal(retired.manifest.history?.events.at(-1)?.kai.uPulse, uPulse);
   assert.equal(currentRevision(retired).kaiPulse, String(uPulse));
   assert.equal(verifyAnyWildsCard(retired).ok, true);
+});
+
+test("a stale movement read cannot consume a capture journal before the matching head, including a committed fighter prefix", () => {
+  const { state, uPulse } = captureReadyState();
+  const scope = { keyId: "capture-checkpoint", actorId: "kai-capture-order" };
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); }
+  };
+  const capsule = applyWildsInput(state, { type: "battle-action", action: { type: "capture" }, kaiUPulse: uPulse });
+  const sealed = advanceWildsCapturePresentation(capsule, uPulse);
+  assert.equal(sealed.encounter.phase, "sealed");
+  writeWildzPendingInventoryCheckpoint(storage, {...scope, previousInventory: state.inventory, playState: capsule});
+  writeWildzPendingInventoryCheckpoint(storage, {...scope, previousInventory: capsule.inventory, playState: sealed});
+  writeWildzRuntimeCheckpoint(storage, {...scope, playState: capsule});
+  readWildzRuntimeCheckpoint(storage, {...scope, playState: state});
+  writeWildzRuntimeCheckpoint(storage, {...scope, playState: sealed});
+  for (const base of [state, capsule]) {
+    const restored = readWildzRuntimeCheckpoint(storage, {...scope, playState: base});
+    assert.equal(restored.encounter.phase, "revealed");
+    assert.deepEqual(restored.inventory, sealed.inventory);
+    assert.equal(restored.selectedAssetId, sealed.selectedAssetId);
+    assert.equal(advanceWildsCapturePresentation(restored,uPulse), restored);
+  }
+});
+
+test("a recovered overlay releases an absent reward without inventing custody, paying twice or reopening battle", () => {
+  const {state,uPulse} = captureReadyState();
+  const capsule = applyWildsInput(state,{type:"battle-action",action:{type:"capture"},kaiUPulse:uPulse});
+  const sealed = advanceWildsCapturePresentation(capsule,uPulse);
+  const revealed = advanceWildsCapturePresentation(sealed,uPulse);
+  assert.equal(revealed.encounter.phase, "revealed");
+  for (const original of [sealed, revealed]) {
+    const missing = {...original, inventory: state.inventory, selectedAssetId: state.selectedAssetId};
+    const recovered = advanceWildsCapturePresentation(missing,uPulse);
+    assert.equal(recovered.encounter.phase, "idle");
+    assert.equal(recovered.battle,null);
+    assert.equal(recovered.inventory, state.inventory);
+    assert.equal(recovered.beans, sealed.beans);
+    assert.deepEqual(recovered.capturedHotspotIds, sealed.capturedHotspotIds);
+    assert.equal(advanceWildsCapturePresentation(recovered,uPulse),recovered);
+  }
+});
+
+test("an incomplete capsule or a replay after transfer cannot lock controls or recreate the discovery", () => {
+  const {state,uPulse} = captureReadyState();
+  const capsule = applyWildsInput(state,{type:"battle-action",action:{type:"capture"},kaiUPulse:uPulse});
+  assert.ok(capsule.encounter.phase === "capsule" && capsule.encounter.hotspotId);
+  for (const damaged of [
+    {...capsule,encounter:{...capsule.encounter,cover:undefined}},
+    {...capsule,capturedHotspotIds:[...capsule.capturedHotspotIds, capsule.encounter.hotspotId]}
+  ]) {
+    const recovered = advanceWildsCapturePresentation(damaged,uPulse);
+    assert.equal(recovered.encounter.phase,"idle");
+    assert.equal(recovered.inventory,capsule.inventory);
+    assert.equal(recovered.beans,capsule.beans);
+    assert.equal(recovered.battle,null);
+  }
+});
+
+test("a stale movement checkpoint at the same pulse cannot replay a dismissed card", () => {
+  const {state,uPulse} = captureReadyState();
+  const capsule = applyWildsInput(state,{type:"battle-action",action:{type:"capture"},kaiUPulse:uPulse});
+  const sealed = advanceWildsCapturePresentation(capsule,uPulse);
+  const revealed = advanceWildsCapturePresentation(sealed,uPulse);
+  const closed = applyWildsInput(revealed, {type:"dismiss-reveal"});
+  for (const echo of [sealed, revealed]) {
+    const view = admitWildsForwardPosition(echo, closed);
+    assert.equal(view.encounter.phase, "idle");
+    assert.equal(view.inventory, echo.inventory);
+    const fresh = admitWildsForwardPosition(echo, {...closed,inventory:state.inventory});
+    assert.equal(fresh.encounter.phase,echo.encounter.phase);
+  }
+  const scope = {keyId:"same-owner",actorId:"kai-capture-order"};
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); }
+  };
+  const player = {x:5,z:6};
+  writeWildzRuntimeCheckpoint(storage,{...scope,playState:{...revealed,player}});
+  const reopened = readWildzRuntimeCheckpoint(storage,{...scope,playState:closed});
+  assert.equal(reopened.encounter.phase,"idle");
+  assert.equal(reopened.battle,null);
+  assert.equal(reopened.inventory,closed.inventory);
+  assert.deepEqual(reopened.player,player);
+  // An earlier movement checkpoint can predate the fighter's new history.
+  // Its old root cannot reopen the same exact discovery in the held Vault.
+  writeWildzRuntimeCheckpoint(storage,{...scope,playState:{...revealed,player,inventory:[...state.inventory, sealed.inventory.at(-1)!]}});
+  const advanced = readWildzRuntimeCheckpoint(storage,{...scope,playState:closed});
+  assert.equal(advanced.encounter.phase,"idle");
+  assert.equal(advanced.inventory,closed.inventory);
+  assert.deepEqual(advanced.player,player);
+  assert.equal(readWildzRuntimeCheckpoint(storage,{...scope,playState:sealed}).encounter.phase,"revealed");
 });

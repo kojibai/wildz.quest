@@ -565,3 +565,52 @@ test("card dialogue finds exact prior words across a full page, respects identit
   assert.equal(dialogueRecall(after, owner, ask), turns[1024]);
   assert.equal(dialogueRecall(before, owner, ask), turns[0]);
 });
+
+test("a shared hello survives later adventures and offline reopen without crossing owners",()=>{
+  const starter=initialPlayState.inventory[0]!;
+  const owner=starter.manifest.ownerReceizId;
+  let state=structuredClone(initialPlayState);
+  function record(message:string,step:number) {
+    const brain=projectCreatureBrain(state.inventory.find(card=>card.id===starter.id)!);
+    const reply=proofGroundedCreatureReply(brain,message,0,undefined,owner);
+    const turn=createObservedCreatureTurn({brain,message,reply,ownerActorId:owner,
+      observedAt:new Date(Date.parse(starter.proof.sealedAt)+(step+1)*10000).toISOString(),observer:"receiz-twin-local"});
+    state=applyWildsInput(state,{type:"record-creature-observation",turn});
+    return reply;
+  }
+  const offer=record("Can we make a secret hello?",0);
+  const gesture=offer.split("answer with ")[1]!.replace(/\.$/,"");
+  record("yes!",1);
+  const questions=["Can you hear me?","How are you?","Let's play","What do you see?","What are you thinking?","Tell me more","What is your name?","What do you remember?","What can we build?","Thanks"];
+  for(let i=0;i<20;i++)record(questions[i%questions.length]!,i+2);
+  const restored=restorePlayState(serializePlayState(state));
+  const brain=projectCreatureBrain(restored.inventory.find(card=>card.id===starter.id)!);
+  assert.equal(brain.memory.observedTurns.length,22);
+  const reply=proofGroundedCreatureReply(brain,"What's our signal?",0,undefined,owner);
+  assert.ok(reply.includes(gesture),reply);
+  assert.doesNotMatch(reply,/How about a secret hello/);
+  assert.match(proofGroundedCreatureReply(brain,"What's our signal?",0,undefined,"another.keeper"),/How about a secret hello/);
+});
+
+test("only a same-owner acceptance across a verified dialogue page boundary recalls the offered gesture",async()=>{
+  const {indexVerifiedDialogue}=await import("../src/features/play/creature-dialogue-recall");
+  const {freezeProofData}=await import("../src/features/play/immutable-proof-data");
+  const original=initialPlayState.inventory[0]!;
+  const brain=projectCreatureBrain(original);
+  const owner=original.manifest.ownerReceizId;
+  const message="Can we make a secret hello?";
+  const offer=proofGroundedCreatureReply(brain,message);
+  const first=createObservedCreatureTurn({brain,message,reply:offer,ownerActorId:owner,
+    observedAt:new Date(Date.parse(original.proof.sealedAt)+10000).toISOString(),observer:"receiz-twin-local"});
+  for(const [answer,speaker,agreed] of [["yes!",owner,true],["no thanks",owner,false],["yes!","someone_else",false]] as const){
+    // Projection fixture isolates the page offsets. The round-trip above
+    // exercises real turn creation, admission and restore separately.
+    const observedTurns=Array.from({length:2050},(_,i)=>i===1023?{...first}:{...first,
+      ownerActorId:i===1024?speaker:owner,userText:i===1024?answer:"The trail",creatureText:"I see the water."});
+    freezeProofData(observedTurns);
+    indexVerifiedDialogue(observedTurns);
+    const subject={...brain,memory:{...brain.memory,observedTurns}};
+    const response=proofGroundedCreatureReply(subject,"What's our signal?",0,undefined,owner);
+    assert.equal(response.includes("That's ours!"),agreed,response);
+  }
+});

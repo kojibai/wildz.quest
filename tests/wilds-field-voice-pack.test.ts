@@ -8,6 +8,7 @@ import introductions from "../src/features/play/call-introduction-packs.json" wi
 import contextLines from "../src/features/play/call-context-packs.json" with { type: "json" };
 import { trailCalendar } from "../src/features/play/wilds-kai-season";
 import { KAI_DAYS_PER_MONTH, KAI_MONTHS_PER_YEAR } from "../src/features/play/kai-klok-moment";
+import bonds from "../src/features/play/call-bond-packs.json" with { type: "json" };
 import calls from "../src/features/play/call-voice-packs.json" with { type: "json" };
 import followUps from "../src/features/play/call-follow-up-packs.json" with { type: "json" };
 import memories from "../src/features/play/trail-memory-packs.json" with { type: "json" };
@@ -15,9 +16,10 @@ import views from "../src/features/play/trail-view-packs.json" with { type: "jso
 import advice from "../src/features/play/trail-advice-packs.json" with { type: "json" };
 import replies from "../src/features/play/call-reply-packs.json" with { type: "json" };
 import { creatureForms } from "../src/features/play/creature-catalog";
-import { callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
+import { callBondLines, callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
 import moments from "../src/features/play/field-moment-packs.json" with { type: "json" };
-import { fieldMomentLines } from "../src/features/play/field-voice-lines";
+import work from "../src/features/play/field-work-packs.json" with {type:"json"};
+import { workLines, fieldMomentLines } from "../src/features/play/field-voice-lines";
 import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
 import { packedCallAudio, packedCallEnd, fitFieldTempo, fitFieldTempoDuringPlay, packedFieldAudio, primeCallPack } from "../src/features/play/field-voice-pack";
 import { listeningLine } from "../src/features/play/creature-conversation";
@@ -33,6 +35,7 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.equal(new Set(manifest.lines).size,33);
   assert.deepEqual(moments.lines,fieldMomentLines);
   assert.equal(new Set([...manifest.lines,...moments.lines]).size,124);
+  assert.deepEqual(bonds.lines,callBondLines);
   assert.deepEqual(calls.lines,callVoiceLines);
   assert.deepEqual(replies.lines,callReplyLines);
   assert.deepEqual(advice.lines,trailAdviceLines);
@@ -43,10 +46,12 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.deepEqual(introductions.lines,callIntroductionLines);
   assert.deepEqual(addresses.lines,callAddressParts);
   verifyBank(addresses,false);
-  const phrases=[calls,replies,advice,views,memories,followUps,contextLines,introductions].flatMap(bank=>bank.lines);
+  assert.deepEqual(work.lines,Object.values(workLines));
+  verifyBank(work,false);
+  const phrases=[bonds,calls,replies,advice,views,memories,followUps,contextLines,introductions].flatMap(bank=>bank.lines);
   assert.equal(new Set(phrases).size, phrases.length);
   for (const bank of [manifest,moments]) verifyBank(bank,true);
-  for (const bank of [calls,replies,advice,views,memories,followUps,contextLines,introductions]) verifyBank(bank,false);
+  for (const bank of [bonds,calls,replies,advice,views,memories,followUps,contextLines,introductions]) verifyBank(bank,false);
 
   function verifyBank(manifest: typeof moments, field:boolean) {
     assert.equal(manifest.payload,source.payloadId);
@@ -233,6 +238,16 @@ test("call packs match complete sentences only and keep mixed replies together",
     assert.equal(packedCallEnd(mixed,0),undefined);
     assert.equal(packedCallEnd(mixed,0,line=>line==="I remember the pass at sunset."),mixed.indexOf(".")+1);
     assert.equal(packedCallEnd(mixed.replace("sunset","dawn"),0,line=>line==="I remember the pass at sunset."),undefined);
+    for (const beat of ["two quick taps","one slow tap","a little whistle","a soft hum"]) {
+      for(const gesture of ["a flick of one ear","a little paw wave","a heart made with my tail","a little bow of my wings","one tiny hop","a proud little nod"]) {
+        const first="How about a secret hello?", lead=first+" You give me "+beat+",";
+        const text=lead+" and I'll answer with "+gesture+".";
+        assert.equal(packedCallEnd(text,0),first.length);
+        assert.equal(packedCallEnd(text,first.length),lead.length);
+        assert.equal(packedCallEnd(text,lead.length),text.length);
+        assert.equal(packedCallEnd(text.replace(beat,beat+" tomorrow"),0),undefined);
+      }
+    }
     const first=callVoiceLines[0]!, second=callVoiceLines[1]!;
     const reply=first+" "+second;
     assert.equal(packedCallEnd(reply,0),first.length);

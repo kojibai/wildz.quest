@@ -117,3 +117,15 @@ test('preview refresh stays in the asset bucket and matches the exact proof and 
  assert.equal(index.revision({...card,proofDigest:'absent'},wildzMarketCardKey),undefined);
  assert.equal(index.revision({...card,assetId:'unknown'},wildzMarketCardKey),undefined);
 });
+
+test('ordinary searches skip rarity but accent folding, partial rarity and exact legacy cents still work',()=>{
+ const card=owned('aerobeak-1','Café Sky');
+ const sky=listing('a','Café Sky',card,{priceUsdCents:'0010'});
+ const item=listing('b','Forest',undefined,{priceUsdCents:'9'});
+ const noRead=()=>assert.fail('unrelated text should not read metadata');
+ assert.deepEqual(discoverWildzMarketListings([sky,item],select({query:'cafe sky'}),[card],noRead),[sky]);
+ assert.deepEqual(discoverWildzOwnedCards([card],[],select({query:'sky'}),noRead),[card]);
+ assert.deepEqual(discoverWildzMarketListings([sky,item],select({query:'cafe rar'}),[card]),[sky]);
+ assert.deepEqual(discoverWildzMarketListings([sky,item],select({sort:'price-low'})),[item,sky]);
+ assert.deepEqual(discoverWildzMarketListings([sky,item],select({sort:'price-high'})),[sky,item]);
+});

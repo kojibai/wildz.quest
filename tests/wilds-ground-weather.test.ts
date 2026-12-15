@@ -38,3 +38,17 @@ test('the terrain reuses a fixed strip and reconstructs identical weather after 
  live.field.update(pulse,-42,-63);
  assert.deepEqual(live.snow.slice(0,32),cold.snow.slice(4));
 });
+
+test("snow columns match a cold projection across reverse steps, jumps, seams and a new pulse",()=>{
+ const field=createGroundWeather();
+ const shader={...THREE.ShaderLib.standard,uniforms:{}} as Parameters<typeof field.compile>[0];
+ field.compile(shader);
+ const snow=shader.uniforms.groundSnow!.value as Float32Array;
+ for(const change of [0,1]){
+  const pulse=Math.floor(day*294)+change;
+  for(const base of [0,1,2,-1,-8,-9,-1,12,3,-20]){
+   field.update(pulse*1000000,0,(base+.5)/.04);
+   for(let i=0;i<36;i++)assert.equal(snow[i],Math.fround(groundSnowAt(pulse,(base+Math.floor(i/4))/8,(i%4)*16)));
+  }
+ }
+});

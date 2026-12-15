@@ -132,3 +132,23 @@ export const callIntroductionLines = [
 
 // Public words around a private name. Never include the name in a pack.
 export const callAddressParts = ["I'll call you", "You're", "I know that one!"];
+
+// Only public words already spoken in creature-conversation. These are
+// acoustic possibilities, never evidence that two companions made a pact.
+export const callBondLines = [
+  "How about a secret hello?",
+  "I know how to be small and quiet. Would you like me beside you?",
+  "I'll come closer. Want to tell me, or should we just sit a while?",
+  "I'll stay. We can listen to each other breathe for a bit.",
+  "I got the wrong end of that. Which part did I miss?",
+  "Let me listen again. What should I have heard?",
+  "That's okay. I'll give you a little room.",
+  "Okay. I'll follow your lead.",
+  "Another time, then. I'll be quiet.",
+  ...["two quick taps","one slow tap","a little whistle","a soft hum"].flatMap(beat=>[
+    "If words are hard, just give me "+beat+". I'll listen.",
+    "You give me "+beat+","
+  ]),
+  ...["a flick of one ear","a little paw wave","a heart made with my tail","a little bow of my wings",
+    "one tiny hop","a proud little nod"].map(signal=>"and I'll answer with "+signal+".")
+];

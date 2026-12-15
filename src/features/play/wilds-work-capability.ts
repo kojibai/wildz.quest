@@ -1,6 +1,8 @@
 import { applyAdventureConditionDelta, type AdventureCardCondition } from "./adventure/card-condition";
+import { createWildsCreatureMandate, evaluateWildsCreatureConsent } from "./wilds-creature-mandate";
+import type { workLines } from "./field-voice-lines";
 import { creatureForm } from "./creature-catalog";
-import type { PortableCardAsset } from "./portable-card";
+import { sha256PortableBasis, type PortableCardAsset } from "./portable-card";
 import type { WildsResourceSource, WildsResourceWorkFamily } from "./wilds-resource-authority";
 import { projectWildsCreatureWorkFamilies } from "./wilds-steward-construction";
 
@@ -95,4 +97,64 @@ export function selectNearestWildsWorkSource(
 
 export function wildsWorkCapabilityDescription(family: WildsVisibleWorkFamily) {
   return DESCRIPTORS[family];
+}
+
+// Progress belongs to the exact card and can reach a million. Only the
+// percentage supplied to the bounded consent contract saturates at 100.
+export function createHarvestMandate(source: WildsResourceSource, partner: PortableCardAsset,
+  partnerCondition: AdventureCardCondition, bond: number, kaiUPulse: number, supportAvailable: boolean) {
+  const creatureHead = sha256PortableBasis(partner.proof.digest);
+  const creatureSubjectId = `creature:${sha256PortableBasis(partner.id).slice(0, 32)}`;
+  const normalizedProfessions = [source.requirements.creature];
+  const consent = evaluateWildsCreatureConsent({
+    creatureSubjectId,
+    creatureHead,
+    condition: {
+      energy: Math.max(0, 100 - partnerCondition.fatigue),
+      fatigue: partnerCondition.fatigue,
+      injury: Math.min(100, partnerCondition.injuries.length * 24),
+      stress: Math.min(100, Math.round(partnerCondition.fatigue * .6))
+    },
+    bond: Number.isSafeInteger(bond) ? Math.min(100, bond) : bond,
+    preferences: { professions: normalizedProfessions, avoidHazards: [] },
+    capabilities: { professions: normalizedProfessions },
+    safety: { risk: 6, hazards: [], supportAvailable },
+    requested: { professions: normalizedProfessions, maxActions: 8 },
+    kaiUPulse
+  });
+  if (consent.decision !== "accept") throw new Error(consent.reasons[0] ?? "Your companion needs a pause.");
+  return createWildsCreatureMandate({
+    consent,
+    creatureSubjectId,
+    creatureHead,
+    region: { x: source.regionX, z: source.regionZ },
+    professions: normalizedProfessions,
+    allowedResourceIds: [source.sourceId],
+    maxActions: 8,
+    issuedAtKaiUPulse: kaiUPulse,
+    expiresAtKaiUPulse: kaiUPulse + 10_000_000
+  });
+}
+
+
+export function explainWildsWorkLimit(asset: PortableCardAsset | null | undefined, condition: AdventureCardCondition | null,
+  family: WildsVisibleWorkFamily, depleted = false): { message: string; reason?: keyof typeof workLines } {
+  const skill = family === "lumber" ? "Woodland" : "Quarry";
+  if (!asset || condition?.life === "dead" || condition?.retiredAt) {
+    return { message: `Choose a living ${skill} companion to help.` };
+  }
+  const name = asset.manifest.name;
+  if (!projectWildsCreatureWorkFamilies(creatureForm(asset.manifest.formId)?.element ?? "").includes(family)) {
+    return { reason: family, message: `${name} lacks ${skill} skills. Choose a rested ${skill} companion.` };
+  }
+  if (condition && condition.injuries.length >= 4) {
+    return { reason: "injured", message: `${name} has ${condition.injuries.length} injuries. Give them care before gathering.` };
+  }
+  if (condition && condition.fatigue >= 85) {
+    return { reason: "tired", message: `${name} is at ${condition.fatigue}% fatigue. Rest at camp until fatigue drops below 85%.` };
+  }
+  if (depleted && condition && condition.fatigue + condition.injuries.length * 10 >= 100) {
+    return { reason: "spent", message: `${name} has no work capacity left. Rest or treat their injuries.` };
+  }
+  return { message: `Choose a rested companion with ${skill} work available.` };
 }

@@ -258,7 +258,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           clearWildzPendingInventoryCheckpoint(window.localStorage, {
             keyId: snapshot.session.keyId,
             actorId: snapshot.session.actorId,
-            expectedInventory: playState.inventory
+            // A later owner ledger may have won the write. Retire only
+            // the journal whose exact root the durable reader returned.
+            expectedInventory: saved.inventory
           });
         }
       }
@@ -903,7 +905,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           clearWildzPendingInventoryCheckpoint(window.localStorage, {
             keyId: snapshot.session.keyId,
             actorId: snapshot.session.actorId,
-            expectedInventory: snapshot.playState!.inventory
+            expectedInventory: saved.inventory
           });
         }).catch(() => undefined);
       }
@@ -1262,10 +1264,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   }, [claimAndRestoreVaultArtifact]);
 
   const queueGlobalPlayerStateSync = useCallback((snapshot: WildzContinuitySnapshot) => {
-    if (!proofSessionConnected || snapshot.session.localAuthority !== "verified" || !snapshot.playState || !snapshot.playerContinuity
+    if (snapshot.session.localAuthority !== "verified" || !snapshot.playState || !snapshot.playerContinuity
       || !isCurrentWildzGameplaySource(continuityRef.current, snapshot)) return;
     playerStateSyncQueuedRef.current = snapshot;
-    if (navigator.onLine === false || playerStateSyncTimerRef.current !== null || playerStateSyncInFlightRef.current) return;
+    if (!proofSessionConnected || navigator.onLine === false || playerStateSyncTimerRef.current !== null || playerStateSyncInFlightRef.current) return;
     playerStateSyncTimerRef.current = window.setTimeout(() => {
       playerStateSyncTimerRef.current = null;
       if (navigator.onLine === false) return;
@@ -1387,6 +1389,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     const worldTruthChanged = current.playState?.ownedWorldAdditions !== playState.ownedWorldAdditions;
     const beansChanged=current.playState?.beanPurchases!==playState.beanPurchases;
     const identityTruthChanged = cardTruthChanged || worldTruthChanged || beansChanged;
+    // A restored Vault can itself carry a sealed reward. A movement-only
+    // dismissal would replay it whenever a movement checkpoint is unavailable.
+    const captureClosed = playState.encounter.phase === "idle" &&
+      (current.playState?.encounter.phase === "revealed" || current.playState?.encounter.phase === "sealed");
     const snapshot = { ...current, playState, playerContinuity, crewCustody: current.playState?.inventory === playState.inventory ? current.crewCustody : pruneWildzCrewCustody(current.crewCustody, current.session.actorId, playState.inventory) };
     const pendingSave = {
       snapshot,
@@ -1395,7 +1401,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       playerContinuity
     };
     playStateSaveSchedulerRef.current?.schedule(pendingSave, {
-      durableChanged: identityTruthChanged,
+      durableChanged: identityTruthChanged || captureClosed,
       inventoryChanged: cardTruthChanged
     });
     continuityRef.current = snapshot;
@@ -1404,7 +1410,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     }
     // The journal carries the exact new cards. Commit the matching runtime
     // head now so a cold reopen can recover them even before the batched Vault write.
-    const captureCheckpoint = playState.encounter.phase === "sealed"
+    // A busy publisher can coalesce sealed and revealed into one update.
+    const captureCheckpoint = captureClosed || playState.encounter.phase === "sealed"
+      || (cardTruthChanged && playState.encounter.phase === "revealed")
       ? runtimeCheckpointStore.write({
         restoreEpoch: snapshot.restoreEpoch,
         keyId: snapshot.session.keyId,

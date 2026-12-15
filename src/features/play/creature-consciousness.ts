@@ -579,13 +579,21 @@ function creatureReplyTokens(value: string) {
     .filter((token) => token.length > 2 && !CREATURE_REPLY_STOP_WORDS.has(token)))];
 }
 
-function creatureReplySimilarity(first: string, second: string) {
-  const left = creatureReplyTokens(first);
-  const right = creatureReplyTokens(second);
-  if (!left.length || !right.length) return 0;
-  const rightSet = new Set(right);
-  const shared = left.filter((token) => rightSet.has(token)).length;
-  return Math.max(shared / left.length, shared / right.length);
+// Each candidate is compared with up to 24 replies. Tokenize it once
+// and count the same unique intersection without slicing the transcript.
+function repeatsRecentReply(brain:CreatureBrainProjection,reply:string) {
+  const turns=brain.memory.observedTurns;
+  if(!turns.length)return false;
+  const candidate=new Set(creatureReplyTokens(reply));
+  if(!candidate.size)return false;
+  for(let i=turns.length-1;i>=Math.max(0,turns.length-24);i--){
+    const previous=creatureReplyTokens(turns[i]!.creatureText);
+    if(!previous.length)continue;
+    let shared=0;
+    for(const token of previous)if(candidate.has(token))shared++;
+    if(shared/Math.min(candidate.size,previous.length)>=.72)return true;
+  }
+  return false;
 }
 
 // Walk the held projection lazily. Most claims resolve against the latest
@@ -639,8 +647,7 @@ export function admitCreatureIntelligenceReply(input: Readonly<{
     || /(?:unable to|could(?:n't|n’t| not)|can(?:'t|’t|not)) (?:generate|provide|form) (?:a )?(?:reply|response)|(?:reply|response) could (?:not )?be generated|service unavailable|internal server error/i.test(reply)) {
     return { ok: false, reason: "forbidden-representation" };
   }
-  if (input.brain.memory.observedTurns.slice(-24)
-    .some((turn) => creatureReplySimilarity(reply, turn.creatureText) >= .72)) {
+  if (repeatsRecentReply(input.brain,reply)) {
     return { ok: false, reason: "repeated-response" };
   }
   if (claimsUnsupportedLivedMemory(input.brain, reply)) {
@@ -789,8 +796,13 @@ export function recalledCreatureSpeech(brain:CreatureBrainProjection,message:str
 
 export function proofGroundedCreatureReply(brain: CreatureBrainProjection, message: string, speakingUPulse = 0, scene?: TrailConversation, owner?:string) {
   const quote=owner && recalledCreatureSpeech(brain,message,owner);
-  if (quote) return quote;
-  for (const proposal of creatureConversationChoices(brain, message, speakingUPulse, scene)) {
+  return quote || currentCreatureReply(brain,message,speakingUPulse,scene,owner);
+}
+
+// The call panel has already resolved exact quotations before involving
+// the live mind. Avoid scanning the same history on its fallback path.
+export function currentCreatureReply(brain:CreatureBrainProjection,message:string,speakingUPulse:number,scene?:TrailConversation,owner?:string) {
+  for (const proposal of creatureConversationChoices(brain, message, speakingUPulse, scene, owner)) {
     const admitted = admitCreatureIntelligenceReply({brain, message, proposal});
     if (admitted.ok) return admitted.reply;
   }
