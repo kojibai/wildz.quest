@@ -1,6 +1,7 @@
 import { isFloorPlanPrompt } from './floor-plan';
 import { compactCreationPlannerRequest, CreationPlannerBlockedError, planCreation, type CreationPlannerRequest, type CreationPlannerResult } from './planner';
 import { LocalCreationPlannerError, proposeLocalCreation } from '../../../lib/receiz/wilds-local-creation-planner';
+import { trailPartyPositions } from '../trail-card-index';
 import type { PortableCardAsset } from '../portable-card';
 import type { WildsMaterialLotV1 } from '../wilds-steward-construction';
 
@@ -8,22 +9,32 @@ import type { WildsMaterialLotV1 } from '../wilds-steward-construction';
 export const CREATION_PROPOSAL_BODY_LIMIT=1048576;
 export type CreationProposalEvidence={cards:readonly PortableCardAsset[];cardAdmissions:Readonly<Record<string,unknown>>;lots:readonly WildsMaterialLotV1[];localOnly?:boolean;allowLocalOnUnavailable?:boolean};
 
+// Resolve membership against the live admission only for selected cards.
+// Only the resulting plain evidence may cross the worker boundary.
+export type CreationProposalSource = Omit<CreationProposalEvidence, "cardAdmissions"> & {
+  cardAdmissions: CreationProposalEvidence["cardAdmissions"] | ((card: PortableCardAsset) => unknown);
+};
+
 /** Select references only: never clone/serialize world geometry or the account's
  * full admission map on the rendering thread. These are proposal hints, never
  * material selection or a build receipt; the endpoint still verifies evidence. */
-export function selectCreationProposalEvidence(request:CreationPlannerRequest,input:CreationProposalEvidence):CreationProposalEvidence {
+export function selectCreationProposalEvidence(request:CreationPlannerRequest,input:CreationProposalSource):CreationProposalEvidence {
  // A guided plan uses the same local grammar and ordinary world admission.
  // No need to scan or clone the player's cards and lots just to draw it.
  if(!request.selected && isFloorPlanPrompt(request.message))return {localOnly:true,cards:[],lots:[],cardAdmissions:{}};
- const ids=new Set(request.workers.map(worker=>worker.assetId));
- const cards=input.cards.filter(card=>ids.has(card.id));
+ const slots = trailPartyPositions(input.cards, request.workers.map(worker => worker.assetId));
+ const cards = slots.map(index => input.cards[index]!);
  const cardAdmissions:Record<string,unknown>={};
- for(const card of cards)if(Object.hasOwn(input.cardAdmissions,card.id))cardAdmissions[card.id]=input.cardAdmissions[card.id];
+
  const remaining={...request.context.budget},seen=new Set<string>(),lots:WildsMaterialLotV1[]=[];
  for(const lot of input.lots){
   if(!lot||lot.ownerReceizId!==request.actorId||seen.has(lot.lotId)||!(remaining[lot.kind]>0)||!Number.isSafeInteger(lot.quantity)||lot.quantity<=0)continue;
   if(lots.length===4096)return {cards:[],cardAdmissions:{},lots:[],localOnly:true};
   seen.add(lot.lotId);lots.push(lot);remaining[lot.kind]=Math.max(0,remaining[lot.kind]-lot.quantity);
+ }
+ for (const card of cards) {
+  if (typeof input.cardAdmissions === "function") cardAdmissions[card.id] = input.cardAdmissions(card);
+  else if (Object.hasOwn(input.cardAdmissions,card.id)) cardAdmissions[card.id] = input.cardAdmissions[card.id];
  }
  return {cards,cardAdmissions,lots,...(input.allowLocalOnUnavailable?{allowLocalOnUnavailable:true}:{})};
 }

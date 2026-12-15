@@ -111,8 +111,12 @@ export function wildzCrewCustodySources(token: WildzCrewCustody | null | undefin
 /** Exact opened-source witness only; a lookalike custody token carries nothing. */
 export function wildzCrewOwnershipWitnesses(token: WildzCrewCustody | null | undefined, cards: readonly PortableCardAsset[]) {
   if (!token) return [];
-  return (crewAdmissions.get(token) ?? []).flatMap(entry => {
-    const card = cards.find(card => card.id === entry.card.id);
+  const entries = crewAdmissions.get(token);
+  if (!entries?.length) return [];
+  const firstById = new Map<string, PortableCardAsset>();
+  for (const card of cards) if (!firstById.has(card.id)) firstById.set(card.id, card);
+  return entries.flatMap(entry => {
+    const card = firstById.get(entry.card.id);
     return entry.ownershipWitness && sameWildzPlayerCoordinate(entry.ownershipWitness.ownerReceizId, token.owner)
       && card && crewEntryAdmitsCard(entry, card)
       ? [{assetId: card.id, witness: entry.ownershipWitness}] : [];

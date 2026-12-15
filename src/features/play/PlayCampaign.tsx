@@ -970,7 +970,11 @@ export function PlayCampaign({
       return null;
     }
   }, [activeAsset, currentVaultAdmission]);
-  const creationCardAdmissions=useMemo(()=>creationOpen?Object.fromEntries(crewCards.map(card=>{try{return [card.id,createWildzVaultCardMembershipProof(currentVaultAdmission,card)];}catch{return [card.id,null];}})):{},[creationOpen,crewCards,currentVaultAdmission]);
+  // Only the final proposal knows which workers need membership proofs.
+  const creationCardAdmissions = useCallback((card: PortableCardAsset) => {
+    try { return createWildzVaultCardMembershipProof(currentVaultAdmission, card); }
+    catch { return null; }
+  }, [currentVaultAdmission]);
   const roamingPresenceReader = useRef<() => readonly WildsRoamingPresenceUpload[]>(() => []);
   const multiplayer = useWildsMultiplayer({
     // Global presence is available to every internet-connected explorer.

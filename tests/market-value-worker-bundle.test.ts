@@ -8,10 +8,13 @@ test('production value worker keeps its SDK dependencies in its own runtime rath
  const make=(name:string,initial=false)=>({name,canBeInitial:()=>initial});
  const original=(chunk:{name:string})=>chunk.name!=='page-excluded';
  const optimization={splitChunks:{chunks:original,cacheGroups:{default:{chunks:'all'},lazy:{chunks:'async'},disabled:false}}};
- const configured={optimization,plugins:[],resolve:{}};
+ const configured={optimization,plugins:[],resolve:{},module:{rules:[] as {test:RegExp;loader:string}[]}};
  // The existing worker deployment plugin only constructs RuntimeModule after
  // apply; this call just inspects the real Next optimization configuration.
  config.webpack(configured,{isServer:false,webpack:{DefinePlugin:class {},NormalModuleReplacementPlugin:class {},RuntimeModule:class {}},config:{}});
+ const dictionary=configured.module.rules.find(rule=>rule.test.test("/node_modules/phonemizer/dist/phonemizer.js"));
+ assert.equal(dictionary?.loader, resolve("scripts/phonemizer-stream-loader.mjs"));
+ assert.equal(dictionary?.test.test("/node_modules/kokoro-js/dist/kokoro.js"), false);
  const split=configured.optimization.splitChunks;
  const chunks=split.chunks as (chunk:ReturnType<typeof make>)=>boolean;
  assert.equal(chunks(make('wildz-market-value')),false);

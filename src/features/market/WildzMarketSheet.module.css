@@ -19,7 +19,7 @@
 .header {position:relative;display:grid!important;grid-template-columns:1fr auto;gap:6px;align-items:center!important;justify-content:initial!important;padding:0!important;}
 .sheet .backLink {justify-content:flex-start;gap:10px;min-height:44px;border:0;border-radius:5px;padding:0;background:transparent;color:#bbc8c0;font-size:14px;font-weight:400;}
 .sheet .backLink:hover:not(:disabled) {background:transparent;color:#fff;}
-.header>.backLink {grid-column:1 / -1;justify-self:start;}
+.header>.backLink {grid-column:1 / -1;justify-self:start;touch-action:manipulation;transition:none;}
 .brand {display:flex;align-items:center;gap:12px;min-height:34px;}
 .brand img {width:126px;height:auto;object-fit:contain;object-position:left;}
 .brand>span:nth-child(2) {color:#829088;font-size:22px;font-weight:300;}

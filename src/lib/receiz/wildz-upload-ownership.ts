@@ -82,8 +82,20 @@ export async function verifyWildzPublishedOwnershipClaims(values:readonly unknow
 export function verifiedWildzUploadOwnershipProjection(value:unknown){return record(value)?verifiedProjections.get(value)??null:null;}
 
 export async function readWildzUploadOwnershipHeads(database:WildzContinuityDatabase,assetIds:readonly string[]){
- const values=await Promise.all(assetIds.map(id=>database.read<unknown>('meta',headKey(id))));
- return verifyWildzPublishedOwnershipClaims(values.flatMap(value=>Array.isArray(value)?value:[value]));
+ // A database.read opens a transaction, timer and completion listener. Bound
+ // the number of outstanding reads, preserving order and per-head history.
+ const values: unknown[] = [];
+ for (let start = 0; start < assetIds.length; start += 64) {
+  const batch = assetIds.slice(start, start + 64);
+  const rows = await database.transaction(['meta'], 'readonly', tx =>
+   Promise.all(batch.map(id => tx.get<unknown>('meta', headKey(id)))));
+  for (const row of rows) {
+   if (Array.isArray(row)) {
+    for (const entry of row) values.push(entry);
+   } else if (row != null) values.push(row);
+  }
+ }
+ return verifyWildzPublishedOwnershipClaims(values);
 }
 export async function readWildzOwnerUploadOwnershipClaims(database:WildzContinuityDatabase,session:Pick<WildzIdentitySession,'keyId'|'actorId'>,assets:readonly PortableCardAsset[]){
  const heads=await readWildzUploadOwnershipHeads(database,assets.map(c=>c.id));

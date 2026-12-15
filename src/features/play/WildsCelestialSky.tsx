@@ -7,7 +7,7 @@ import { foliageWindForScene, wildsFieldForScene } from "./use-wilds-foliage-bre
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { KaiWorldExpression } from "./kai-moment-expression";
-import { projectWildsConstellation, projectWildsStarField } from "./wilds-celestial-model";
+import { projectWildsConstellationStars, projectWildsStarField } from "./wilds-celestial-model";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
 
 const SKY_VERTEX_SHADER = `
@@ -125,9 +125,8 @@ export function WildsCelestialSky({
     if (breeze && !qualityProfile.reducedMotion) drift.addScaledVector(breeze, Math.min(.05, delta) * 2.5);
   });
   const field = useMemo(() => projectWildsStarField(qualityProfile.tier), [qualityProfile.tier]);
-  const constellation = useMemo(() => projectWildsConstellation(expression.dayPhase), [expression.dayPhase]);
   const starGeometry = useMemo(() => starGeometryFor(field.positions, field.brightness), [field.brightness, field.positions]);
-  const constellationGeometry = useMemo(() => geometryFor(constellation.positions), [constellation.positions]);
+  const constellationGeometry = useMemo(() => geometryFor(projectWildsConstellationStars(expression.dayPhase)), [expression.dayPhase]);
   const skyUniforms = useMemo(() => ({
     uZenith: { value: new THREE.Color(expression.sky.zenith) },
     uHorizon: { value: new THREE.Color(expression.sky.horizon) },
@@ -174,15 +173,17 @@ export function WildsCelestialSky({
           vertexColors
         />
       </points>
-      <lineSegments geometry={constellationGeometry} renderOrder={-899} rotation={[0, celestialRotation, 0]}>
-        <lineBasicMaterial
-          color={expression.accent}
+      <points geometry={constellationGeometry} renderOrder={-899} rotation={[0, celestialRotation, 0]}>
+        <pointsMaterial
+          onBeforeCompile={softenStars}
+          size={.22}
+          color="#fff5e0"
           depthWrite={false}
           fog={false}
           opacity={expression.night.constellationOpacity}
           transparent
         />
-      </lineSegments>
+      </points>
     </group>
   );
 }

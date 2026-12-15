@@ -75,6 +75,16 @@ test('a restored signed receipt preserves the newest exact claim without stampin
  const claims=await upload.recordWildzUploadOwnershipClaims(input),newer=await upload.recordWildzUploadOwnershipClaims({...input,attemptId:'receipt-two',kaiUPulse:'123999999'});
  await retain!(cold,newer);await retain!(cold,claims);
  const recovered=await upload.readWildzUploadOwnershipHeads(cold,[card.id]);assert.equal(recovered[0]?.claim.kaiUPulse,'123999999');
+ const transactions: string[] = [];
+ const observed: typeof cold = { ...cold, transaction(stores, mode, operation) {
+  transactions.push(mode);
+  return cold.transaction(stores, mode, operation);
+ } };
+ const sparse = Array.from({length: 256}, (_, i) => 'unheld-' + i);
+ sparse[63] = sparse[64] = card.id;
+ const acrossBatches = await upload.readWildzUploadOwnershipHeads(observed, sparse);
+ assert.deepEqual(acrossBatches, recovered);
+ assert.deepEqual(transactions, Array(4).fill('readonly'));
  assert.ok(Object.isFrozen(recovered[0]));assert.ok(Object.isFrozen(recovered[0]?.claim.cardRoot));
  const forged={...newer[0]!,claim:{...newer[0]!.claim,ownerReceizId:'forged_keeper.receiz.id'}};assert.deepEqual(await retain!(cold,[forged]),[]);
 });

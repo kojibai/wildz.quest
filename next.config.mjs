@@ -83,6 +83,11 @@ const nextConfig = {
     }
     if (!isServer) {
       isolateMarketValueWorker(config.optimization?.splitChunks);
+      config.module.rules.push({
+        test: /[\\/]phonemizer[\\/]dist[\\/]phonemizer\.js$/,
+        enforce: "pre",
+        loader: fileURLToPath(new URL("./scripts/phonemizer-stream-loader.mjs", import.meta.url))
+      });
       config.plugins.push(new webpack.DefinePlugin({
         "process.env.NEXT_PUBLIC_WILDZ_SHELL_ASSET_MANIFEST": JSON.stringify(`/_next/static/${buildId}/wildz-shell-assets.json`)
       }));

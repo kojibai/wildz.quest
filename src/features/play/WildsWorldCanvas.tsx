@@ -76,7 +76,6 @@ import { indexWildsExplorers } from "./wilds-nearby-presence";
 import type { WildsPresence } from "@/features/play/multiplayer-core";
 import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
-import { showAmbientMotes } from "./wilds-snow";
 import { WildsEnvironment } from "@/features/play/WildsEnvironment";
 import { canSleepInWildsBed, resolveWildsConstructionFunction, projectWildsBedSleepPose } from "./wilds-construction-function";
 import { WildsExplorer } from "@/features/play/WildsExplorer";
@@ -700,11 +699,6 @@ function WildsScene({
     ? state.inventory.find(asset => asset.id === battleFighterId)?.manifest.formId : undefined,
     [battleFighterId, state.inventory]);
   const actualCameraSubmergedRef = useRef(false);
-  const ambientMotes = useRef<THREE.Group>(null);
-  useFrame(({scene})=>{
-    if (ambientMotes.current) ambientMotes.current.visible = !actualCameraSubmergedRef.current &&
-      showAmbientMotes(wildsFieldForScene(scene)?.weather);
-  });
   const flow = useMemo(() => swimming
     ? localWaterFlow(siteRuntime.physical.waterVolumes, siteSpace.spaceId, state.player.x, state.player.z) : undefined,
     [swimming, siteRuntime.physical.waterVolumes, siteSpace.spaceId, state.player.x, state.player.z]);
@@ -763,7 +757,6 @@ function WildsScene({
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
       {!interior && <WildsCelestialSky expression={kaiExpression} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
       <WildsAtmosphere submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
-      {!interior && <WildsKaiAtmosphereGeometry expression={kaiExpression} qualityProfile={qualityProfile} />}
       <CameraRig equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
       <WildsUnderwaterAtmosphere vertical={verticalTraversalRef} flow={flow} surfaceY={aquaticPresentation.waterSurfaceY}
         cameraSubmergedRef={actualCameraSubmergedRef} qualityProfile={qualityProfile} surfaceFog={interior ? "#020304" : kaiFog} surfaceFogFar={interior ? 22 : fogFar} surfaceFogNear={interior ? 2 : fogNear} surfaceSky={interior ? "#020304" : kaiSky} />
@@ -876,9 +869,9 @@ function WildsScene({
         wild={wildBattleActor} wildFormId={state.encounter.phase === "idle" ? undefined : state.encounter.formId}
         reducedMotion={qualityProfile.reducedMotion} suspended={suspended} />
       {homeVisit && homeResidents && <WildsHomeResidents visit={homeVisit} cover={wildlifeCover} shelterPosition={homeResidents.shelterPosition} runtime={siteRuntime} obstacles={crewObstacles} suspended={homePaused} conditions={state.adventureConditions} cards={homeResidentCards} player={state.player} terrainElevation={activeFloorY} reducedMotion={qualityProfile.reducedMotion} />}
-      <group ref={ambientMotes}>
+      {!interior && <WildsKaiAtmosphereGeometry expression={kaiExpression} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef}>
         <Sparkles key={`wilds-world-sparkles-${worldSparkleCount}`} count={worldSparkleCount} scale={[8, 2.4, 8]} size={2.1} speed={qualityProfile.reducedMotion ? 0 : kaiExpression.particleSpeed} color={kaiExpression.accent} />
-      </group>
+      </WildsKaiAtmosphereGeometry>}
     </WildsReadabilityProvider>
     </FlashlightLens.Provider>
   );

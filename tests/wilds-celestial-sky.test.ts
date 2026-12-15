@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
   projectWildsConstellation,
+  projectWildsConstellationStars,
   projectWildsStarField
 } from "../src/features/play/wilds-celestial-model";
 
@@ -35,6 +36,10 @@ test("each Kai Ark/day phase has a stable authored constellation", () => {
     assert.deepEqual(first, projectWildsConstellation(phase));
     assert.ok(first.segmentCount >= 4);
     assert.equal(first.positions.length, first.segmentCount * 6);
+    const vertices = (p: Float32Array) => new Set(Array.from({ length: p.length / 3 }, (_, i) => p.slice(i*3, i*3+3).join(",")));
+    const stars = projectWildsConstellationStars(phase);
+    assert.deepEqual(vertices(stars), vertices(first.positions));
+    assert.equal(stars.length, 3 * vertices(stars).size);
     return [...first.positions].map((value) => value.toFixed(3)).join(":");
   });
   assert.equal(new Set(signatures).size, phases.length);
@@ -52,4 +57,37 @@ test("cloud noise is deterministic and the next altitude slice joins across tile
       assert.equal(data[2*(x+width*y)+1], data[2*((x+37)%width+width*((y+17)%height))]);
     }
   } finally { a.dispose(); b.dispose(); }
+});
+
+test("the red four-sided Kai moment never draws a foreground polygon or constellation lines", async () => {
+  const { deriveKaiKlokMoment } = await import("../src/features/play/kai-klok-moment");
+  const { projectKaiWorldExpression, kaiTransition } = await import("../src/features/play/kai-moment-expression");
+  const { mountFrameComponent } = await import("./support/frame-component-harness");
+  const { showAmbientMotes } = await import("../src/features/play/wilds-snow");
+  const { Group } = await import("three");
+  const moment = deriveKaiKlokMoment({ occurredAt: "2026-12-14T23:53:21.000Z", authority: "local" });
+  assert.equal(moment.accent, "#CC3F3F");
+  assert.equal(moment.sides, 4);
+  const field = { weather: { temperature: .2, snow: false, precipitation: 0 } };
+  const mounted = mountFrameComponent("src/features/play/WildsKaiAtmosphereGeometry.tsx", ["WildsKaiAtmosphereGeometry"], {
+    performance, kaiTransition, showAmbientMotes, wildsFieldForScene: () => field
+  });
+  const children = {}, submerged = { current: false };
+  const node = mounted.render({ expression: projectKaiWorldExpression(moment), qualityProfile: { reducedMotion: false }, children, submerged });
+  assert.equal(node.type, "group");
+  assert.equal(node.props.children, children);
+  const group = node.props.ref.current = new Group();
+  mounted.flushEffects();
+  mounted.frame();
+  assert.equal(group.visible, false);
+  field.weather.temperature = .6;
+  mounted.frame();
+  assert.equal(group.visible, true);
+  submerged.current = true;
+  mounted.frame();
+  assert.equal(group.visible, false);
+  mounted.unmount();
+  const sky = readFileSync("src/features/play/WildsCelestialSky.tsx", "utf8");
+  assert.doesNotMatch(sky, /<lineSegments|<lineBasicMaterial/);
+  assert.match(sky, /<points geometry=\{constellationGeometry\}/);
 });

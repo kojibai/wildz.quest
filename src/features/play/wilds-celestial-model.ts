@@ -73,3 +73,17 @@ export function projectWildsConstellation(phase: KaiDayPhase): WildsConstellatio
   });
   return { segmentCount: edges.length, positions };
 }
+
+/** Keep the authored stars, once per shared endpoint, without connector lines. */
+export function projectWildsConstellationStars(phase: KaiDayPhase) {
+  const stars = new Set(CONSTELLATION_EDGES[phase].flat());
+  const positions = new Float32Array(stars.size * 3);
+  let i = 0;
+  for (const index of stars) {
+    const [x, y] = CONSTELLATION_POINTS[index]!;
+    positions[i++] = x * 8;
+    positions[i++] = 15 + y * 6;
+    positions[i++] = -42;
+  }
+  return positions;
+}

@@ -21,7 +21,12 @@ export async function admitWildzOwnerPublishedOwnershipClaims(values:readonly un
  const valid=local.filter(({claim})=>claim.keyId===session.keyId&&sameWildzPlayerCoordinate(claim.ownerReceizId,session.actorId)
   &&byId.has(claim.assetId)&&wildzUploadCardRootDigest(byId.get(claim.assetId)!)===claim.cardRootDigest);
  const native=wildzCrewOwnershipWitnesses(custody,cards).map(({assetId,witness})=>wildzOwnershipWitnessProjectionRecord(assetId,witness));
- const accepted=[...valid,...values.filter(value=>native.some(row=>canonicalPortableCardJson(row)===canonicalPortableCardJson(value)))];
+ // Compare the same full canonical records. Do not repeat serialization for
+ // every pair of supplied claims and locally witnessed cards.
+ const witnessed = new Set(native.map(row => canonicalPortableCardJson(row)));
+ const accepted = witnessed.size
+  ? [...valid, ...values.filter(value => witnessed.has(canonicalPortableCardJson(value)))]
+  : valid;
  if(accepted.length!==values.length)throw Error('wildz_public_ownership_claim_invalid');
  return accepted;
 }

@@ -1,5 +1,5 @@
 import { compactCreationPlannerRequest, CreationPlannerBlockedError, type CreationPlannerRequest, type CreationPlannerResult } from './planner';
-import { selectCreationProposalEvidence, type CreationProposalEvidence } from './proposal-work';
+import { selectCreationProposalEvidence, type CreationProposalSource } from './proposal-work';
 export type CreationProposalWorkerPort={onmessage:((event:{data:{requestId:string;result:CreationPlannerResult}})=>void)|null;onerror:((event:{preventDefault?():void})=>void)|null;postMessage(message:unknown):void;terminate():void};
 const cancelled=()=>Object.assign(Error('Creation proposal cancelled. Your draft is saved.'),{name:'AbortError'});
 
@@ -9,7 +9,7 @@ export function createCreationProposalClient(factory?:()=>CreationProposalWorker
  let closed=false;
  const pending=new Map<string,{worker:CreationProposalWorkerPort;reject(error:Error):void;cleanup():void}>();
  return {
-  propose(request:CreationPlannerRequest,evidence:CreationProposalEvidence,signal:AbortSignal):Promise<unknown>{
+  propose(request:CreationPlannerRequest,evidence:CreationProposalSource,signal:AbortSignal):Promise<unknown>{
    if(closed||signal.aborted)return Promise.reject(cancelled());
    if(pending.has(request.requestId))return Promise.reject(Error('Duplicate creation proposal request.'));
    const compact=compactCreationPlannerRequest(request),selected=selectCreationProposalEvidence(compact,evidence);

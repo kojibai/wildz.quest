@@ -160,3 +160,20 @@ test('guided floor plans preview every room locally, including stairs, furnishin
   assert.ok(verifyCreationPlan(compiled.plan));
  }
 });
+
+test("creation resolves the unchanged membership evidence only for requested workers", () => {
+ const cards = Array.from({ length: 1000 }, (_, i) => ({ ...card, id: "unselected-" + i }));
+ cards[789] = card;
+ const selected: string[] = [];
+ const input = request();
+ const evidence = selectCreationProposalEvidence(input, {
+  cards, lots: [], cardAdmissions: candidate => {
+   selected.push(candidate.id);
+   assert.equal(candidate, card);
+   return { selected: true };
+  }
+ });
+ assert.deepEqual(selected, [card.id]);
+ assert.deepEqual(evidence.cards, [card]);
+ assert.deepEqual(structuredClone(evidence).cardAdmissions, { [card.id]: { selected: true } });
+});

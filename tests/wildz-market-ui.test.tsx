@@ -32,6 +32,10 @@ test('standalone identity upload is compact and appears only on Sell and Activit
  }
  const browse=renderToStaticMarkup(<WildzMarketSheet service={f.service} connected identityControl={identityControl}/>);
  const popover=renderToStaticMarkup(<WildzMarketSheet service={f.service} connected initialTab="sell"/>);
+ assert.match(browse,/View your market activity/);
+ assert.doesNotMatch(popover,/View your market activity/);
+ assert.match(popover,/Back to world/);
+ assert.match(popover,/>Activity</);
  assert.doesNotMatch(browse,/Open Identity Seal/);assert.doesNotMatch(popover,/Open Identity Seal/);assert.equal(f.calls(),0);
 });
 
