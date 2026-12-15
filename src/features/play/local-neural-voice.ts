@@ -129,6 +129,10 @@ export function localNeuralVoiceStarted() {
   return preparing || ready;
 }
 
+export function localNeuralVoiceIdle() {
+  return ready && !pending.size;
+}
+
 export function localNeuralVoiceReady() {
   return ready;
 }

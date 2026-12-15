@@ -7,8 +7,10 @@ import {warmLocalNeuralVoice} from "./local-neural-voice";
 import {unlockCreatureVoice} from "./creature-voice-playback";
 import shortcuts from "./WildsTrailShortcuts.module.css";
 
-export function TrailTalkShortcut({name,open}:{name:string;open:(origin:HTMLButtonElement,message?:string)=>void}) {
-  const gesture = useRef<{id:number;x:number;y:number;timer:number;released?:boolean;mic?:ReturnType<typeof holdTransmission>} | null>(null);
+export function TrailTalkShortcut({name,open,preview}:{name:string;preview?:(words:string)=>void;open:(origin:HTMLButtonElement,message?:string)=>void}) {
+  const callbacks=useRef({preview,open});
+  useEffect(()=>{callbacks.current={preview,open};});
+  const gesture = useRef<{previewTimer?:number;hypothesis?:string;id:number;x:number;y:number;timer:number;released?:boolean;mic?:ReturnType<typeof holdTransmission>} | null>(null);
   const [status,setStatus]=useState("");
   useEffect(()=>{
     if (!status || gesture.current) return;
@@ -16,20 +18,23 @@ export function TrailTalkShortcut({name,open}:{name:string;open:(origin:HTMLButt
     return ()=>clearTimeout(timer);
   },[status]);
   const consume = useRef(false);
-  function cancel(){
+  function cancel(discard=true){
     const press=gesture.current;
     if (!press) return;
     clearTimeout(press.timer);
+    clearTimeout(press.previewTimer);
+    if(discard && press.hypothesis)callbacks.current.preview?.("");
     press.mic?.cancel();
     gesture.current=null;
     setStatus("");
   }
   useEffect(()=>{
-    window.addEventListener("blur",cancel);
-    document.addEventListener("visibilitychange",cancel);
+    const stop=()=>cancel();
+    window.addEventListener("blur",stop);
+    document.addEventListener("visibilitychange",stop);
     return ()=>{
-      window.removeEventListener("blur",cancel);
-      document.removeEventListener("visibilitychange",cancel);
+      window.removeEventListener("blur",stop);
+      document.removeEventListener("visibilitychange",stop);
       cancel();
     };
   },[]);
@@ -61,10 +66,18 @@ export function TrailTalkShortcut({name,open}:{name:string;open:(origin:HTMLButt
         };
         try {
           press.mic=holdTransmission(recognizer,navigator.language || "en-US",
-            words=>setStatus(words || "Listening…"),words=>{
+            words=>{
+              if(gesture.current!==press || words===press.hypothesis)return;
+              press.hypothesis=words;
+              setStatus(words || "Listening…");
+              clearTimeout(press.previewTimer);
+              press.previewTimer=window.setTimeout(()=>{
+                if(gesture.current===press && !press.released)callbacks.current.preview?.(words);
+              },160);
+            },words=>{
               if (gesture.current!==press) return;
-              cancel();
-              open(button,words);
+              cancel(false);
+              callbacks.current.open(button,words);
             },fail);
         } catch {fail("Tap to type instead.");}
       },holdMs);
@@ -77,7 +90,7 @@ export function TrailTalkShortcut({name,open}:{name:string;open:(origin:HTMLButt
       cancel();
       open(e.currentTarget);
     }}
-    onPointerCancel={cancel}
+    onPointerCancel={()=>cancel()}
     onLostPointerCapture={()=>{if (!gesture.current?.released) cancel();}}
     onPointerUp={e=>{
       const press=gesture.current;

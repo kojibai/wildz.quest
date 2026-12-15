@@ -10,6 +10,7 @@ import {
 } from "./kai-klok-moment";
 import {
   localNeuralVoiceReady,
+  localNeuralVoiceIdle,
   localNeuralVoiceBackend,
   neuralRenderTimeoutMs,
   momentCadence,
@@ -17,7 +18,7 @@ import {
   renderLocalNeuralVoice, type RenderedVoice
 } from "./local-neural-voice";
 import { filterSample, hushAudio, resonator, seededNoise } from "./voice-hush";
-import {packedCallAudio, packedCallEnd} from "./field-voice-pack";
+import {installedCallAudio, packedCallAudio, packedCallEnd} from "./field-voice-pack";
 import { createFieldVoiceLookup, type FieldVoiceAudio } from "./field-voice-cache";
 
 let sharedAudioContext: AudioContext | null = null;
@@ -73,13 +74,16 @@ type SpeakingMoment = Readonly<{
 
 // Only the active leader or open chat owns unconditioned audio. Up to six phrases,
 // at most 2.3 MB. No text or audio is persisted or shared across cards.
-export function createVoicePhraseCache() {
+type PhraseCache = ((phrase:string, voice:ProofVoiceProfile, temperament:string|undefined,
+  signal:AbortSignal, render:()=>Promise<RenderedVoice>)=>Promise<RenderedVoice>) & {has?:(key:string)=>boolean};
+
+export function createVoicePhraseCache():PhraseCache {
   const entries = new Map<string, RenderedVoice>();
   // Let a full sentence use multiple short clips' worth of the existing budget.
   const maxBytes = 6 * 384_000;
   let bytes = 0;
   const pending = new WeakMap<AbortSignal, Map<string, Promise<RenderedVoice>>>();
-  return async (phrase: string, voice: ProofVoiceProfile, temperament: string | undefined,
+  const cache = async (phrase: string, voice: ProofVoiceProfile, temperament: string | undefined,
     signal: AbortSignal, render: () => Promise<RenderedVoice>) => {
     const key = JSON.stringify([voice.signature, temperament, phrase]);
     const prior = entries.get(key);
@@ -110,51 +114,72 @@ export function createVoicePhraseCache() {
       if (!active.size) pending.delete(signal);
     }
   };
+  return Object.assign(cache,{has:(key:string)=>entries.has(key)});
 }
 
-// At most one private opening can be in preparation. Only the first matching
-// phrase of the submitted reply may take it. No audio graph or second worker.
-export function createConversationOpening() {
-  let pending: {key:string; controller:AbortController; audio:Promise<RenderedVoice|undefined>} | undefined;
+// Like Coherent, decode the first two installed sentences together. For
+// novel speech reserve only one render on the already warm voice worker.
+// The preview owns no audio graph and cannot start playback or write a turn.
+export function createConversationOpening(cache?:PhraseCache) {
+  type Candidate = {key:string; controller:AbortController; audio:Promise<RenderedVoice|undefined>};
+  let pending:Candidate[]=[];
   const keyFor = (phrase:string, voice:ProofVoiceProfile, temperament?:string) =>
     JSON.stringify([voice.signature,temperament,phrase]);
-  const clear = () => {
-    pending?.controller.abort();
-    pending = undefined;
-  };
+  function clear() {
+    for (const item of pending) item.controller.abort();
+    pending=[];
+  }
   return {
     clear,
     prepare(text:string, voice:ProofVoiceProfile, temperament:string|undefined,
-      render:(phrase:string,signal:AbortSignal)=>Promise<RenderedVoice>) {
-      const end = nextConversationPhraseEnd(text,0,false) || nextConversationPhraseEnd(text,0,true);
-      const phrase = text.slice(0,end).trim();
-      if (!phrase || packedCallEnd(text,0) || /\bsh{2,}\b/i.test(phrase)) return;
-      const key = keyFor(phrase,voice,temperament);
-      if (pending?.key===key) return;
-      clear();
-      const controller = new AbortController();
-      pending = {key,controller,audio:render(phrase,controller.signal).catch(()=>undefined)};
+      render?:(phrase:string,signal:AbortSignal)=>Promise<RenderedVoice|undefined>) {
+      const previous=pending;
+      pending=[];
+      let cursor=0;
+      for(let i=0;i<2 && cursor<text.length;i++) {
+        const packed=packedCallEnd(text,cursor);
+        if (!packed && i) break;
+        const end=packed ?? (nextConversationPhraseEnd(text,0,false) || nextConversationPhraseEnd(text,0,true));
+        const phrase=text.slice(cursor,end).trim();
+        if(!phrase || /\bsh{2,}\b/i.test(phrase))break;
+        const key=keyFor(phrase,voice,temperament);
+        // Playback already checks its phrase cache. Avoid redundant decodes
+        // and never let a preview evict an earlier, actually spoken line.
+        if(cache?.has?.(key))break;
+        const existing=previous.find(item=>item.key===key);
+        if(existing) pending.push(existing);
+        else {
+          const controller=new AbortController();
+          const audio=packed ? installedCallAudio(voice,temperament,phrase)
+            : render ? render(phrase,controller.signal)
+            : localNeuralVoiceIdle() ? renderLocalNeuralVoice(phrase,voice,controller.signal,temperament) : undefined;
+          if(audio)pending.push({key,controller,audio:audio.catch(()=>undefined)});
+        }
+        cursor=end;
+        if(!packed)break;
+      }
+      for(const item of previous) if(!pending.includes(item))item.controller.abort();
     },
     take(cache:ReturnType<typeof createVoicePhraseCache>, playback:AbortSignal):ReturnType<typeof createVoicePhraseCache> {
-      let opening = pending;
-      pending = undefined;
-      if (!opening) return cache;
-      const cancel = () => opening?.controller.abort();
+      if (!pending.length) return cache;
+      const candidates=pending;
+      pending=[];
+      const cancel=()=>{ for(const item of candidates)item.controller.abort(); candidates.length=0; };
       playback.addEventListener("abort",cancel,{once:true});
       return (phrase,voice,temperament,signal,render) => {
-        const first = opening;
-        if (!first) return cache(phrase,voice,temperament,signal,render);
-        opening = undefined;
-        playback.removeEventListener("abort",cancel);
-        if (first.key!==keyFor(phrase,voice,temperament)) {
-          first.controller.abort();
-          return cache(phrase,voice,temperament,signal,render);
+        const item=candidates.shift();
+        if (!item) return cache(phrase,voice,temperament,signal,render);
+        if (item.key!==keyFor(phrase,voice,temperament)) {
+          item.controller.abort();
+          cancel();
         }
+        if(!candidates.length) playback.removeEventListener("abort",cancel);
+        if(item.controller.signal.aborted)return cache(phrase,voice,temperament,signal,render);
         return cache(phrase,voice,temperament,signal,async()=>{
-          const abort = () => first.controller.abort();
+          const abort = () => item.controller.abort();
           signal.addEventListener("abort",abort,{once:true});
           try {
-            const audio = await first.audio;
+            const audio = await item.audio;
             if (signal.aborted) throw new Error("wildz_local_neural_voice_canceled");
             return audio ?? render();
           } finally { signal.removeEventListener("abort",abort); }

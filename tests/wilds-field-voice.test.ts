@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { carryCreatureVoice, currentCreatureSpeech, beginCreatureVoiceStream, createVoicePhraseCache, creatureVoiceBusy, prepareFieldOpening, speakFieldLine } from "../src/features/play/creature-voice-playback";
+import { createConversationOpening, carryCreatureVoice, currentCreatureSpeech, beginCreatureVoiceStream, createVoicePhraseCache, creatureVoiceBusy, prepareFieldOpening, speakFieldLine } from "../src/features/play/creature-voice-playback";
 import { createFieldVoiceLookup, fieldLines, fieldVoiceCache } from "../src/features/play/field-voice-cache";
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 
@@ -321,6 +321,36 @@ test("walking speech waits off the game loop for local neural audio and never fa
       assert.equal(creatureVoiceBusy(),true);
       sources[prior+1]!.onended!();
       assert.equal(await stream.completed,true);
+    }
+    // Start a novel opening before the transcript is final. Nothing may
+    // play until the real turn, even when the local worker finishes early.
+    {
+      const prior:number=sources.length;
+      const count:number=requests.length;
+      const cache=createVoicePhraseCache();
+      const opening=createConversationOpening(cache);
+      const line="I remember the morning we crossed the stream, just before the snow.";
+      opening.prepare(line,profile,"gentle");
+      opening.prepare(line,profile,"gentle");
+      assert.equal(requests.length,count+1);
+      assert.equal(requests.at(-1)?.text,line);
+      worker.reply({type:"rendered",id:requests.at(-1)!.id,sampleRate:24000,samples:clip.samples.slice().buffer});
+      await tick();
+      assert.equal(sources.length,prior);
+      assert.equal(creatureVoiceBusy(),false);
+      const controller=new AbortController();
+      const stream=beginCreatureVoiceStream("held-leader",profile,{
+        uPulse:123,birthMomentMs:1,fieldContext:context as unknown as AudioContext,
+        temperament:"gentle",neuralOnly:true,conversation:true,phrases:opening.take(cache,controller.signal)
+      },controller.signal);
+      stream.pushText(line);
+      stream.finish();
+      await tick();
+      assert.equal(sources.length,prior+1);
+      sources[prior]!.onended!();
+      assert.equal(await stream.completed,true);
+      opening.prepare(line,profile,"gentle");
+      assert.equal(requests.length,count+1,"no extra inference for a warm phrase");
     }
     // Streaming can split the hush halfway through the word. It must be
     // one audible source and never a spelling request to the model.

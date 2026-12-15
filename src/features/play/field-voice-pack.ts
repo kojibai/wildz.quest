@@ -18,16 +18,20 @@ type Profile = ReturnType<typeof wildzStreamingVoiceProfile>;
 const hz = 24_000;
 let decoder: OfflineAudioContext | undefined;
 let current: {pack:Pack; bytes:Promise<ArrayBuffer>} | undefined;
+const installedReads=new Map<Pack,Promise<ArrayBuffer>>();
 
 // Each same-origin file interleaves several public lines for one timbre.
 // The request carries no line, proof, location, name or account information.
-function load(pack: Pack) {
+function load(pack: Pack, installedOnly=false) {
   if (current?.pack === pack) return current.bytes;
+  const reading=installedOnly && installedReads.get(pack);
+  if(reading)return reading;
   const bytes = (async () => {
     let stored: Response | undefined;
     try {
       stored = await window.caches?.match(pack.url,{cacheName:voiceCache});
     } catch { /* Private mode can still decode a bundled file. */ }
+    if (installedOnly && !stored) throw Error("field_pack_not_cached");
     // A first greeting can beat service worker activation. Once controlled,
     // the existing worker owns the cache write for the entire request.
     let saveDirectly = false;
@@ -47,6 +51,13 @@ function load(pack: Pack) {
     }
     return data;
   })();
+  if (installedOnly) {
+    // Adjacent lines often share one file. Verify once, then release it.
+    installedReads.set(pack,bytes);
+    const done=()=>installedReads.delete(pack);
+    void bytes.then(done,done);
+    return bytes;
+  }
   current = {pack,bytes};
   void bytes.catch(()=>{ if (current?.bytes === bytes) current = undefined; });
   return bytes;
@@ -144,11 +155,11 @@ const hushEdits = new Map<string,number>([
   ["743f7054574e2c564c10",820], ["ec2fafbe895307c396a2",795], ["fdc69364eb6d080deed1",795]
 ]);
 
-async function readClip(manifest:typeof core, index:number, profile:Profile, temperament:string|undefined) {
+async function readClip(manifest:typeof core, index:number, profile:Profile, temperament:string|undefined, installedOnly=false) {
   const selected=selectPack(manifest,index,profile,temperament);
   if (!selected) return;
   const {pack,rate}=selected;
-  let clip=await decode(pack,await load(pack),Math.floor(index/manifest.groups));
+  let clip=await decode(pack,await load(pack,installedOnly),Math.floor(index/manifest.groups));
   if (clip && manifest.lines[index]?.startsWith("Shh.")) {
     const ms = hushEdits.get(pack.sha.slice(0,20));
     if (!ms) return;
@@ -236,6 +247,14 @@ export function packedCallEnd(text:string,cursor:number) {
     firstEnd ??= cursor+sentences.lastIndex;
   }
   return firstEnd;
+}
+
+// A recognition hypothesis must never cause a fetch. Only use clips
+// already on this device and leave the foreground pack untouched on a miss.
+export function installedCallAudio(profile:Profile, temperament:string|undefined, phrase:string) {
+  const slot=callSlots.get(phrase);
+  if (!slot) return;
+  return withDeadline(()=>readClip(slot.bank,slot.index,profile,temperament,true),100);
 }
 
 export function packedCallAudio(profile:Profile, temperament:string|undefined, phrase:string, warm=false) {

@@ -40,16 +40,19 @@ test("a hold waits for release even if recognition ends early, swipe cancels it"
 test("hands-free ignores partial results, yields to playback, resumes once and stops on hangup",async()=>{
   const {Mic,sessions,say}=setup();
   const sent:string[]=[];
+  let preview="";
   let finish!:()=>void;
-  const call=startTrailCall(Mic,"en",{phase(){},preview(){},send:words=>{
+  const call=startTrailCall(Mic,"en",{phase(){},preview(words){preview=words;},send:words=>{
     sent.push(words);
     return new Promise<void>(resolve=>{finish=resolve;});
   }});
   say("Hello",false);
+  assert.equal(preview,"Hello");
   assert.deepEqual(sent,[]);
   say("Hello there");
   say("echo");
   assert.deepEqual(sent,["Hello there"]);
+  assert.equal(preview,"","a submitted question must not retrigger synthesis before mic rearm");
   assert.equal(sessions.length,1);
   finish();
   await new Promise(resolve=>setTimeout(resolve,240));

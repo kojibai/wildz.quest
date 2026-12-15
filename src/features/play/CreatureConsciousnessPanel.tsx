@@ -35,7 +35,7 @@ import {
   unlockCreatureVoice,
   type CreatureVoiceChunk
 } from "./creature-voice-playback";
-import { warmLocalNeuralVoice, localNeuralVoiceReady, renderLocalNeuralVoice } from "./local-neural-voice";
+import { warmLocalNeuralVoice } from "./local-neural-voice";
 
 type ObserverResponse = {
   ok?: boolean;
@@ -111,6 +111,7 @@ export function CreatureConsciousnessPanel({
   onObserved: (turn: CreatureObserverMemoryTurn) => void;
   field?: {observe?:(question:ReturnType<typeof trailQuestion>,place?:string)=>TrailObservation[]|undefined;
     setCallCoversWorld?:(covered:boolean)=>void; finishMini:()=>void; portrait:React.ReactNode; mini:boolean; resize:(mini:boolean)=>void; transmission?:string; sensor?:TrailSensor; fatigue?:number; volume:number; quote?:string; close:()=>void;
+    radioOpening?:ReturnType<typeof createConversationOpening>;
     phrases:ReturnType<typeof createVoicePhraseCache>; voiceContext:()=>AudioContext|null};
   onSpeakingChange?: (speaking: boolean) => void;
 }) {
@@ -137,8 +138,8 @@ export function CreatureConsciousnessPanel({
   }, [asset, ephemeralTurn]);
   const brain = useMemo(() => projectCreatureBrain(asset), [asset]);
   const thought = useMemo(createThought,[asset,ownerReceizId]);
-  const opening = useMemo(createConversationOpening,[asset,ownerReceizId,firstName]);
   const fieldPhrases = field?.phrases;
+  const opening = useMemo(()=>createConversationOpening(fieldPhrases),[fieldPhrases]);
   useEffect(()=>warmCompanionMind(),[]);
   const mounted = useRef(true);
   const phrases = useRef<ReturnType<typeof createVoicePhraseCache> | null>(null);
@@ -212,23 +213,24 @@ export function CreatureConsciousnessPanel({
   },[asset.id,ownerReceizId,sensor,quote]);
   const thoughtKey=useCallback((words:string,scene:TrailConversation,place?:string)=>
     JSON.stringify([words,period,x,z,scene.fieldLine,scene.conditions,scene.observations,place]),[period,x,z]);
+  useEffect(()=>opening.clear,[opening,asset,ownerReceizId,firstName]);
   useEffect(()=>{
     const message = (liveDraft ?? draft).replace(/\s+/g," ").trim();
     const mind = localMind();
     const privateLine = personalAddress(firstName ?? "",message,false);
     const offline = typeof navigator!=="undefined" && navigator.onLine===false;
-    // Never allocate the voice model for a draft. On a warm device use idle
-    // time only for a complete known reply, never stream speculative words.
-    const audible = fieldPhrases && !quickVoice && voiceEnabled && localNeuralVoiceReady();
-    if (loading || disabled || !message || (!mind && !(audible && (offline || privateLine?.direct)))) return;
+    // During a call a stable hypothesis can be voiced privately even
+    // online. Submission still selects the reply with fresh scene data.
+    const audible = fieldPhrases && !quickVoice && voiceEnabled;
+    if (loading || disabled || !message || (!mind && !(audible && (liveDraft!==null || offline || privateLine?.direct)))) {
+      opening.clear();
+      return;
+    }
     const timer = window.setTimeout(()=>{
       if (document.hidden) return;
       const prepare = (text:string) => {
-        if (!audible || document.hidden || creatureVoiceBusy() || !localNeuralVoiceReady()) return;
-        const profile = brain.performance.neuralInterface;
-        const mood = companionTemperament(asset) ?? "";
-        opening.prepare(text,profile,mood,(phrase,signal)=>fieldPhrases(phrase,profile,mood,signal,
-          ()=>renderLocalNeuralVoice(phrase,profile,signal,mood)));
+        if (!audible || document.hidden || creatureVoiceBusy()) return;
+        opening.prepare(text,brain.performance.neuralInterface,companionTemperament(asset) ?? "");
       };
       if (privateLine?.direct) { prepare(privateLine.words); return; }
       const question=trailQuestion(message);
@@ -245,8 +247,10 @@ export function CreatureConsciousnessPanel({
       thought.prepare(mind,thoughtKey(message,scene,location),
         {asset,owner:ownerReceizId,message,scene,location,kai:{uPulse:pulseRef.current,authority,playerPosition:{x,z}}},4500,
         decision=>{ if (!privateLine && "speech" in decision) prepare(decision.speech); });
-    },220);
-    return ()=>{ window.clearTimeout(timer); thought.clear(); opening.clear(); };
+    },liveDraft!==null ? 160 : 220);
+    // Keep a matching acoustic opening through small transcript revisions.
+    // No pending speech survives a closed, muted or empty conversation.
+    return ()=>{ window.clearTimeout(timer); thought.clear(); };
   },[asset,ownerReceizId,draft,liveDraft,thought,opening,fieldPhrases,voiceEnabled,quickVoice,brain,quote,sensor,disabled,loading,readScene,thoughtKey,authority,x,z,firstName]);
 
   // A full v1 memory remains intact. The current exchange can still be
@@ -304,7 +308,7 @@ export function CreatureConsciousnessPanel({
           neuralOnly: Boolean(field),
           conversation: Boolean(field),
           fieldContext,
-          phrases: quickVoice ? undefined : fieldPhrases ? opening.take(fieldPhrases,controller.signal)
+          phrases: quickVoice ? undefined : fieldPhrases ? (field?.radioOpening ?? opening).take(fieldPhrases,controller.signal)
             : (phrases.current ??= createVoicePhraseCache()),
           performance: delivery,
           temperament: field ? companionTemperament(asset) ?? "" : brain.memory.innateSelf.temperament

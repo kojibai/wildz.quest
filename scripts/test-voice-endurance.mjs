@@ -101,15 +101,17 @@ function render(){
   panel.flushEffects();
   return tree.props;
 }
-render();
+let panelView=render(), lastRenderCount=0;
 const call=startTrailCall(Recognition,"en",{
-  phase(phase){assert.notEqual(phase,"blocked");},preview(){},
-  send(text){return delivery=render().callTurn(text);}
+  phase(phase){assert.notEqual(phase,"blocked");},
+  preview(words){panelView.callPreview(words);},
+  send(text){return delivery=panelView.callTurn(text);}
 });
 for(;turn<1000;turn++){
   const timeout=setTimeout(()=>assert.fail("Mic did not rearm on turn "+turn),3000);
   await listening.promise;
   clearTimeout(timeout);
+  assert.equal(renders,lastRenderCount,"A previous turn started rendering again before mic rearm");
   const start=performance.now(),prior=played,words=questions[turn%questions.length];
   spoken.length=0;
   field.mini=turn%4===1;
@@ -117,11 +119,20 @@ for(;turn<1000;turn++){
   listening=Promise.withResolvers();
   delivery=null;
   mic.onresult({results:[Object.assign([{transcript:words.slice(0,4)}],{isFinal:false})]});
+  if(turn%50===0){
+    const interim=turn%100===0 ? words : "Are we home yet?";
+    mic.onresult({results:[Object.assign([{transcript:interim}],{isFinal:false})]});
+    panelView=render();
+    await new Promise(resolve=>setTimeout(resolve,185));
+    assert.equal(played,prior,"An interim hypothesis played before submission");
+    assert.equal(history.length,turn);
+  }
   assert.equal(delivery,null);
   mic.onresult({results:[Object.assign([{transcript:words}],{isFinal:true})]});
   assert.ok(delivery);
   await delivery;
-  const view=render();
+  const view=panelView=render();
+  lastRenderCount=renders;
   assert.equal(view.error,"");
   assert.equal(view.exchange?.user,words);
   assert.ok(view.exchange.reply.trim());

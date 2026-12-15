@@ -50,6 +50,10 @@ export function startTrailCall(recognizer:Recognizer, lang:string, hooks:{
       mic=startTrailDictation(recognizer,lang,hooks.preview,async(text,issue)=>{
         mic=undefined;
         if (ended || muted) return;
+        // Retire the hypothesis in the same turn as submission. Otherwise
+        // playback completion reopens it before the mic has rearmed, and
+        // the previous question can occupy the worker for the next reply.
+        hooks.preview("");
         if (issue || text.length>600) {
           muted=true;
           hooks.phase("blocked",issue || "Try a shorter message.");

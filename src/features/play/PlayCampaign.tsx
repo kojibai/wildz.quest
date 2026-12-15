@@ -240,9 +240,11 @@ import { WILDZ_CARE_NOTIFICATIONS_READY, WILDZ_CARE_SCHEDULE_MESSAGE } from "@/f
 import {farewellMs} from "./call-pose";
 import { warmCompanionMind } from "./creature-mind-runtime";
 import { warmLocalNeuralVoice } from "./local-neural-voice";
-import { carryCreatureVoice, createVoicePhraseCache } from "./creature-voice-playback";
+import { carryCreatureVoice, createVoicePhraseCache, createConversationOpening, creatureVoiceBusy } from "./creature-voice-playback";
 import type { TrailSensor } from "./wilds-kai-wind";
-import { createBondResponse, explorerFirstName } from "./wilds-field-reaction";
+import { projectCreatureBrain, proofGroundedCreatureReply } from "./creature-consciousness";
+import { companionTemperament } from "./companion-collection";
+import { createBondResponse, explorerFirstName, personalAddress } from "./wilds-field-reaction";
 import { isDiscoveryPhase } from "./encounter-state";
 import { WildsWorldCanvas } from "@/features/play/WildsWorldCanvas";
 import { createWildsDreamTrial, type WildsDreamTrial } from "./wilds-dream-trial";
@@ -306,7 +308,7 @@ import {
 import { resolveWildsRequiredLandingPosition, wildsConstructionHeadroomIsClear } from "@/features/play/wilds-grounded-movement";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "@/features/play/wilds-player-body";
 import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities } from "@/features/play/creature-capability-identity";
-import type { TrailObservation, trailQuestion } from "./trail-conversation-context";
+import { type TrailObservation, trailQuestion } from "./trail-conversation-context";
 import { recentTrailContact } from "./wilds-trail-guidance";
 import { projectWildsDiscoveryHint } from "./wilds-discovery-hint";
 import { sampleWildsTerrain, wildsTerrainElevation, wildsTerrainWaterSurface, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
@@ -1076,7 +1078,7 @@ export function PlayCampaign({
     wild: isWildBattleModalOwner(state.encounter.phase, Boolean(state.battle)),
     pvp: Boolean(multiplayer.activeBattle)
   });
-  const trailSensor = useRef<TrailSensor["current"]>(null);
+  const trailSensor:TrailSensor = useRef<TrailSensor["current"]>(null);
   const bondResponse = useMemo(createBondResponse, [ownerReceizId]);
   const fieldCaption = useRef<{owner:string;assetId:string;text:string;until:number}|null>(null);
   const [farewell,setFarewell]=useState<{endedAt:number;owner:string;assetId:string}|null>(null);
@@ -3407,6 +3409,13 @@ export function PlayCampaign({
   // Nothing crosses an account, leader, private name, or mute transition.
   const audibleOnTrail = fieldVolume > 0;
   const trailSpeech = useMemo(createVoicePhraseCache, [ownerReceizId, activeAsset?.id, firstName, audibleOnTrail]);
+  const radioOpening = useMemo(()=>createConversationOpening(trailSpeech),[trailSpeech]);
+  // Never scan the card on a frame or once per recognition correction.
+  const radioBrain = useMemo(()=>{
+    let brain:ReturnType<typeof projectCreatureBrain>|undefined;
+    return ()=>activeAsset ? (brain ??= projectCreatureBrain(activeAsset)) : undefined;
+  },[activeAsset]);
+  useEffect(()=>radioOpening.clear,[radioOpening]);
   const companionPresent = !!activeAsset && !!activeCondition && !activeCondition.retiredAt &&
     activeCondition.life !== "dead" && !marketOnly && worldDrawn;
   useEffect(() => {
@@ -5373,6 +5382,26 @@ export function PlayCampaign({
               onGatherHay={() => gatherNearestStewardResource("gather")}
             /> : null}
             <WildzWorldControls
+              onTalkPreview={words=>{
+                if(!words || !activeAsset || !audibleOnTrail || !fieldAvailable || document.hidden || creatureVoiceBusy()) {
+                  radioOpening.clear();
+                  return;
+                }
+                const topic=trailQuestion(words);
+                if(topic==="visit" || topic==="travel" || personalAddress(firstName ?? "",words,false))return;
+                try {
+                  const brain=radioBrain();
+                  if(!brain)return;
+                  const last=fieldCaption.current;
+                  const scene={
+                    fieldLine:last?.owner===ownerReceizId && last.assetId===activeAsset.id && performance.now()<last.until ? last.text : undefined,
+                    conditions:trailSensor.current?.(activeAsset.id,ownerReceizId),
+                    observations:observeTrail(topic,trailSensor.location?.(activeAsset.id,ownerReceizId))
+                  };
+                  const text=proofGroundedCreatureReply(brain,words,kaiMoment.uPulse,scene);
+                  radioOpening.prepare(text,brain.performance.neuralInterface,companionTemperament(activeAsset) ?? "");
+                } catch { radioOpening.clear(); }
+              }}
               onTalk={!conversation?.mini && activeAsset && activeCondition && !activeCondition.retiredAt && activeCondition.life!=="dead"
                 && discoveryActive && state.playerBreaths?.mode!=="sleep" && !sleepingInBed ? (origin,transmission)=>{
                 if (!canUseWorldStage()) return;
@@ -5502,7 +5531,7 @@ export function PlayCampaign({
           setTalk(current=>current && {...current,mini});
         },portrait:<WildsExplorerPortrait identityKey={ownerReceizId} digest={character.digest} appearance={dress(projectWildsExplorerAppearance(character),look)}/>,
           sensor:trailSensor,fatigue:activeCondition?.fatigue,transmission:conversation.transmission,volume:fieldVolume,quote:conversation.quote,close:()=>setTalk(null),
-          phrases:trailSpeech, voiceContext:presentation.voiceContext}}
+          radioOpening:conversation.transmission ? radioOpening : undefined, phrases:trailSpeech, voiceContext:presentation.voiceContext}}
         onObserved={turn=>{fieldCaption.current=null;dispatch({type:"record-creature-observation",turn});}} />}
       {mapVisited ? <WildsWorldMap
         viewerOwnerId={ownerReceizId}

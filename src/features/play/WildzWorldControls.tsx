@@ -49,7 +49,7 @@ export function WildzWorldControls({
   onBeginConstruction,
   onOpenCreation,
   onOpenCrew,
-  onOpenMarket, onTalk,
+  onOpenMarket, onTalk, onTalkPreview,
   buildingActive=false,
   nearbyCards,
   activeCard,
@@ -96,6 +96,7 @@ export function WildzWorldControls({
   onBeginConstruction?:()=>void;
   onOpenCreation?:()=>void;
   onOpenMarket?: (origin: HTMLButtonElement) => void;
+  onTalkPreview?: (words:string)=>void;
   onTalk?: (origin: HTMLButtonElement, message?:string) => void;
   onOpenCrew?: () => void;
   buildingActive?:boolean;
@@ -435,7 +436,7 @@ export function WildzWorldControls({
           onRequestHandled={requestHandled}
         />
         {onTalk && activeEntry && !buildingActive && showShortcuts && <TrailTalkShortcut
-          key={activeEntry.asset.id} name={activeEntry.name} open={onTalk}/>}
+          key={activeEntry.asset.id} name={activeEntry.name} open={onTalk} preview={onTalkPreview}/>}
       </div>
 
       <div aria-hidden={companionHomeBlocked} className="wildz-companion-home" inert={companionHomeBlocked ? true : undefined}>
