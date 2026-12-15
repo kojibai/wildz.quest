@@ -985,6 +985,12 @@ export function PlayCampaign({
     try { return createWildzVaultCardMembershipProof(currentVaultAdmission, card); }
     catch { return null; }
   }, [currentVaultAdmission]);
+  const [embodiedAudioSources] = useState<WildsEmbodiedAudioRegistry>(() => new Map());
+  const trailSupportCards = useMemo(() => {
+    return state.supportAssetIds
+      .map((id) => id ? trailCard(deckCards,id) : undefined)
+      .filter((card): card is PortableCardAsset => Boolean(card && card.id !== activeAsset?.id));
+  }, [activeAsset?.id, deckCards, state.supportAssetIds]);
   const roamingPresenceReader = useRef<() => readonly WildsRoamingPresenceUpload[]>(() => []);
   const buildSignals = useMemo(() => createBuildSignals(ownerReceizId), [ownerReceizId]);
   const multiplayer = useWildsMultiplayer({
@@ -1000,6 +1006,16 @@ export function PlayCampaign({
     position: state.player,
     activeCard: activeAsset,
     cardAdmission,
+    supportCards: trailSupportCards,
+    supportAdmission: creationCardAdmissions,
+    readWalkingPose: id => {
+      if (physicalCrewTrips.current.has(id)) return null;
+      const source = embodiedAudioSources.get("crew:" + id)?.();
+      if (!source) return undefined;
+      if (source.spaceId !== "wildz.space.outer.v1") return null;
+      const dx = source.position.x - state.player.x, dz = source.position.z - state.player.z;
+      return {dx: Math.round(dx*100)/100, dz: Math.round(dz*100)/100};
+    },
     readRoamingCreatures: () => roamingPresenceReader.current()
   });
   const meetId=destination?.peerId;
@@ -2427,7 +2443,6 @@ export function PlayCampaign({
       reducedMotion
     });
   }, [activeDistrictId, activeLandmarkId, kaiExpression.dayPhase, reducedMotion, state.battle, state.encounter, state.missionProgress, state.player, state.worldMastery]);
-  const [embodiedAudioSources] = useState<WildsEmbodiedAudioRegistry>(() => new Map());
   const embodiedCanopy = useMemo(() => siteRuntime.sites.some(site => site.key === state.siteSpace.siteKey && site.family === "canopy-route"), [siteRuntime.sites, state.siteSpace.siteKey]);
   const embodiedSnapshot: WildsEmbodiedSnapshot = {
     listener: aquaticPresentation.mode === "swim" ? { ...state.siteSpace.position, y: aquaticPresentation.actorWorldY } : state.siteSpace.position,
@@ -2568,11 +2583,6 @@ export function PlayCampaign({
     previousKaiTransitionKey.current = next;
     if (kind) playPresentationCue(kind === "ark" ? "kai-ark" : "kai-beat");
   }, [kaiArkKey, kaiBeatKey, kaiDayKey, playPresentationCue]);
-  const trailSupportCards = useMemo(() => {
-    return state.supportAssetIds
-      .map((id) => id ? trailCard(deckCards,id) : undefined)
-      .filter((card): card is PortableCardAsset => Boolean(card && card.id !== activeAsset?.id));
-  }, [activeAsset?.id, deckCards, state.supportAssetIds]);
   const trailPack = useMemo(() => [activeAsset, ...trailSupportCards].filter((card): card is PortableCardAsset => Boolean(card)), [activeAsset, trailSupportCards]);
   const campCounts=useMemo(()=>sharedCampCounts(journeyMemories,activeAsset?.id??"",trailSupportCards.map(card=>card.id)),
     [journeyMemories,activeAsset?.id,trailSupportCards]);

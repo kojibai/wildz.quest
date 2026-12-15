@@ -1,3 +1,5 @@
+import { projectCardKaiAppearance } from "@/features/play/card-kai-appearance";
+import type { WildsWalkingMate } from "@/features/play/multiplayer-core";
 import { WILDS_ROAMING_PRESENCE_LIMIT, type WildsRoamingCreaturePresence } from "@/features/play/wilds-roaming-presence";
 import type { NextRequest } from "next/server";
 import type { JsonObject } from "@receiz/sdk";
@@ -106,10 +108,10 @@ export function authorizeWildsMultiplayerCard(actor: WildsMultiplayerActor, valu
   return pvpCardFromAsset(asset);
 }
 
-const authorizedCardKey = Symbol.for("receiz.wilds.multiplayer-authorized-cards.v1");
+const authorizedCardKey = Symbol.for("receiz.wilds.multiplayer-authorized-cards.v2");
 
 function authorizedHeartbeatCards() {
-  const root = globalThis as typeof globalThis & { [authorizedCardKey]?: Map<string, PvpCard> };
+  const root = globalThis as typeof globalThis & { [authorizedCardKey]?: Map<string, { card: PvpCard; look: WildsWalkingMate["look"] }> };
   return (root[authorizedCardKey] ??= new Map());
 }
 
@@ -134,10 +136,16 @@ export function authorizeWildsMultiplayerHeartbeatCard(
       // here and use only its compact reference for later movement heartbeats.
       admitted = pvpCardFromAsset(value as PortableCardAsset);
     }
-    authorizedHeartbeatCards().set(
-      heartbeatCardCacheKey(actor, admitted.assetId, admitted.proofDigest),
-      admitted
-    );
+    const asset = value as PortableCardAsset;
+    const { palette, anatomy, cadenceMs, face, morphology, fingerprint } = projectCardKaiAppearance(asset);
+    const cache = authorizedHeartbeatCards();
+    const key = heartbeatCardCacheKey(actor, admitted.assetId, admitted.proofDigest);
+    cache.set(key, {card: admitted, look: {
+      formId: asset.manifest.formId, proofDigest: admitted.proofDigest, palette, anatomy, cadenceMs, face, morphology, fingerprint
+    }});
+    // This cache only avoids reuploading the same verified presentation.
+    // Eviction uses the existing compact-miss retry with the held source.
+    if (cache.size > 8192) cache.delete(cache.keys().next().value!);
     return admitted;
   }
   if (!reference || typeof reference !== "object") throw new Error("wilds_multiplayer_card_required");
@@ -149,7 +157,38 @@ export function authorizeWildsMultiplayerHeartbeatCard(
     heartbeatCardCacheKey(actor, cardRef.assetId, cardRef.proofDigest)
   );
   if (!admitted) throw new Error("wilds_multiplayer_card_required");
-  return admitted;
+  return admitted.card;
+}
+
+// Accept poses and card references only. Names, form and traits always come
+// from the same admitted source as the player's existing public active card.
+export function walkingPartyForHeartbeat(actor: WildsMultiplayerActor, active: PvpCard, body: Record<string, unknown> | null) {
+  const party: WildsWalkingMate[] = [];
+  const seen = new Set([active.assetId]);
+  function add(card: PvpCard, slot: number, pose: unknown) {
+    if (pose === null) return; // away on an expedition
+    const entry = authorizedHeartbeatCards().get(heartbeatCardCacheKey(actor,card.assetId,card.proofDigest));
+    if (!entry) return;
+    const {dx,dz} = (pose ?? {}) as Partial<WildsWalkingMate>;
+    const valid = typeof dx === "number" && typeof dz === "number" && dx*dx+dz*dz <= 144 && dx*dx+dz*dz > .12;
+    party.push({assetId:card.assetId, name:card.name, slot, look:entry.look,
+      dx:valid ? dx : [-1,1,0][slot]!, dz:valid ? dz : [.35,.35,1.25][slot]!});
+  }
+  add(active,0,body?.leadPose);
+  if (Array.isArray(body?.support)) for (const [i, row] of body.support.slice(0,2).entries()) {
+    if (!row || typeof row !== "object" || row.pose === null) continue;
+    try {
+      const card = authorizeWildsMultiplayerHeartbeatCard(actor,row.card,row.cardAdmission,row.cardRef);
+      if (seen.has(card.assetId)) continue;
+      seen.add(card.assetId);
+      add(card,i+1,row.pose);
+    } catch (error) {
+      // A compact cache miss needs the original. A malformed optional
+      // companion cannot keep the player or verified lead out of the world.
+      if (!row.card && row.cardRef && error instanceof Error && error.message === "wilds_multiplayer_card_required") throw error;
+    }
+  }
+  return party;
 }
 
 function requestOrigin(request: NextRequest) {

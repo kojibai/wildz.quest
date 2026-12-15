@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
+import { projectCardKaiAppearance } from "@/features/play/card-kai-appearance";
 import { sealCollectedCard } from "@/features/play/portable-card";
 import { WildsMultiplayer } from "@/features/play/WildsMultiplayer";
 import { useWildsMultiplayer } from "@/features/play/use-wilds-multiplayer";
@@ -25,8 +26,17 @@ function VillageProbe({signals}:{signals: BuildSignals}) {
 function CrowdProbe() {
   useFrame(({gl,scene}) => {
     const canvas=gl.domElement;
-    if (gl.info.render.frame % 10) return;
+    if (!location.search.includes("party=1") && gl.info.render.frame % 10) return;
     const count=(name:string) => (scene.getObjectByName(name) as {count?:number}|undefined)?.count ?? 0;
+    if (location.search.includes("party=1")) {
+      const mates: {id:string; slot:number; fingerprint:string}[] = [];
+      scene.traverseVisible(object => {
+        if (object.name.startsWith("walking-mate:") && object.children.length) {
+          mates.push({id:object.name.slice(13),slot:object.userData.slot,fingerprint:object.userData.fingerprint});
+        }
+      });
+      canvas.dataset.mates=JSON.stringify(mates.sort((a,b)=>a.slot-b.slot));
+    }
     canvas.dataset.cast=JSON.stringify({middle:count("walking-crowd"),far:count("walking-far"),
       calls:gl.info.render.calls,triangles:gl.info.render.triangles,...gl.info.memory});
   });
@@ -34,14 +44,24 @@ function CrowdProbe() {
 }
 
 function Player({seat}: {seat:string}) {
-  const [card] = useState(() => sealCollectedCard({ formId:seat === "2" ? "voltray-1" : "mintcub-1",
+  const [first] = useState(() => sealCollectedCard({ formId:seat === "2" ? "voltray-1" : "mintcub-1",
     ownerReceizId:"explorer"+seat, encounterId:"duel-fixture-"+seat,capturedAt:"2026-09-13T12:00:00.000Z" }));
+  const [others] = useState(() => location.search.includes("party=1") ?
+    ["ledgerfox-1","mintcub-1","voltray-1"].map((formId,i)=>sealCollectedCard({formId,
+      ownerReceizId:"explorer"+seat,encounterId:"party-"+seat+"-"+i,capturedAt:"2026-09-13T12:00:00.000Z"})) : []);
+  const [switched, switchLead] = useState(false);
+  const card = switched ? others[2]! : first;
+  const supportCards = others.slice(0,2);
+  const expected = others.length ? [card,...supportCards].map((asset,slot)=>({
+    id:asset.id,slot,fingerprint:projectCardKaiAppearance(asset).fingerprint
+  })) : undefined;
   const [open,setOpen] = useState(false);
   const meeting=location.search.includes("meet=1");
   const [position, setPosition] = useState({x:(location.search.includes("seam=1") ? 43 : 12) + Number(seat),
     z:meeting && seat==="2" ? -23 : 8});
   useEffect(() => {
     function step(event: KeyboardEvent) {
+      if (event.key === "s" && location.search.includes("party=1")) switchLead(value => !value);
       if (event.key === "ArrowUp") setPosition(prior => ({...prior,z:prior.z-.25}));
       if (event.key === "ArrowDown") setPosition(prior => ({...prior,z:prior.z+.25}));
       if (event.key === "ArrowRight") setPosition(prior => ({...prior, x:prior.x + .12}));
@@ -50,12 +70,13 @@ function Player({seat}: {seat:string}) {
     return () => window.removeEventListener("keydown", step);
   }, []);
   const [buildSignals] = useState(()=>location.search.includes("build=1") ? createBuildSignals("observer") : undefined);
-  const multiplayer = useWildsMultiplayer({buildSignals,enabled:true,style:"female",position,surfaceOpen:open,activeCard:card,cardAdmission:null});
+  const multiplayer = useWildsMultiplayer({buildSignals,enabled:true,style:"female",position,surfaceOpen:open,activeCard:card,supportCards,cardAdmission:null});
   const battle = multiplayer.activeBattle;
   return <div className="wilds-stage" style={{height:"100dvh",width:"100vw"}}>
-    <output hidden data-peer={multiplayer.fieldPlayers[0]?.x} data-count={multiplayer.fieldPlayers.length} data-local={position.x} />
+    <output hidden data-party={JSON.stringify(expected)} data-peer={multiplayer.fieldPlayers[0]?.x} data-count={multiplayer.fieldPlayers.length} data-local={position.x} />
     {buildSignals && <VillageProbe signals={buildSignals}/> }
-    <Canvas camera={{position:[0,2,4],fov:49}}>
+    <Canvas onCreated={({camera})=>{ if (others.length) camera.lookAt(seat==="1" ? 1 : -1,.6,0); }}
+      camera={{position:others.length ? [seat==="1" ? 1 : -1,3,8] : [0,2,4],fov:49}}>
       <CrowdProbe/>
       <color attach="background" args={["#b9dce2"]}/>
       <hemisphereLight intensity={2.1}/>

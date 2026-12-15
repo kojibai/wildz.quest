@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { heartbeatWildsPresence, walkingSnapshot } from "@/features/play/multiplayer-ledger";
-import { authorizeWildsMultiplayerHeartbeatCard, authorizeWildsRoamingPresence, hydrateWildsRoomFromReceiz, parseWildsRoomKey, publishWildsPresenceToReceiz, resolveWildsMultiplayerActor } from "@/lib/receiz/wilds-multiplayer-server";
+import { walkingPartyForHeartbeat, authorizeWildsMultiplayerHeartbeatCard, authorizeWildsRoamingPresence, hydrateWildsRoomFromReceiz, parseWildsRoomKey, publishWildsPresenceToReceiz, resolveWildsMultiplayerActor } from "@/lib/receiz/wilds-multiplayer-server";
 import { wildsMultiplayerError } from "@/lib/receiz/wilds-multiplayer-response";
 
 export const runtime = "nodejs";
@@ -23,6 +23,7 @@ export async function POST(request: NextRequest) {
       body?.cardAdmission,
       body?.cardRef
     );
+    const walkingParty = walkingPartyForHeartbeat(actor, activeCard, body);
     const roamingCreatures = authorizeWildsRoamingPresence(actor, body?.roamingCreatures);
     await hydrateWildsRoomFromReceiz(request, roomKey);
     // Slow room recovery must not give an old pose a new timestamp.
@@ -39,6 +40,7 @@ export async function POST(request: NextRequest) {
       practice: actor.practice,
       buildNotice: request.headers.get("x-wildz-activity") ?? undefined,
       activeCard,
+      walkingParty,
       roamingCreatures
     });
     const publication = await publishWildsPresenceToReceiz(request, actor, result.snapshot);

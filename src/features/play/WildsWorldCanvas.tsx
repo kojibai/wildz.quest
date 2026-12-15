@@ -831,7 +831,7 @@ function WildsScene({
         <EncounterSequence battleActor={wildBattleActor} feedback={battleMotion?.feedback} onSearchPoint={onSearchPoint} state={state} terrainElevation={activeFloorY} siteRuntime={siteRuntime} siteSpace={siteSpace} />
         {!!crowd?.length && <WildsWalkingCrowd rows={crowd} detailed={visibleRemotePlayers} anchor={state.player}
           terrainY={activeFloorY} siteRuntime={siteRuntime} spaceId={siteSpace.spaceId} />}
-        {visibleRemotePlayers.map((player) => <RemoteExplorer key={player.playerId} player={player} localPlayer={state.player} onSelect={onSelectPlayer} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />)}
+        {visibleRemotePlayers.map((player) => <RemoteExplorer showParty={!duel} key={player.playerId} player={player} localPlayer={state.player} onSelect={onSelectPlayer} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />)}
         {trainers.map((trainer, index) => (
           index < 10 && Math.hypot(trainer.position[0] - state.player.x, trainer.position[2] - state.player.z) <= 28
             ? <TrainerExplorer key={trainer.id} trainer={trainer} localPlayer={state.player} onSelect={onSelectTrainer} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />
@@ -1910,6 +1910,7 @@ function BattleHealthMeter({ accepted, feedback, side, captureReady }: {
 }
 
 function RemoteExplorer({
+  showParty,
   player,
   localPlayer,
   onSelect,
@@ -1917,6 +1918,7 @@ function RemoteExplorer({
   siteSpace,
   terrainElevation
 }: {
+  showParty: boolean;
   player: WildsPresence;
   localPlayer: PlayState["player"];
   onSelect: (player: WildsPresence) => void;
@@ -1934,11 +1936,62 @@ function RemoteExplorer({
       { actorElevation: Number.isFinite(actorElevation) ? actorElevation : undefined, anchorElevation: terrainElevation }
     );
   }, [localPlayer.x, localPlayer.z, player.x, player.z, siteRuntime, siteSpace.spaceId, terrainElevation]);
-  return <RemoteExplorerAvatar player={player} localPlayer={localPlayer} onSelect={onSelect}
+  const groundAt = useCallback((x: number, z: number) =>
+    arenaFloorY(siteSpace.spaceId, x, z, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, wildsTerrainElevation(x,z))),
+    [siteRuntime, siteSpace.spaceId]);
+  return <RemoteExplorerAvatar showParty={showParty && siteSpace.spaceId === "wildz.space.outer.v1"} groundAt={groundAt} player={player} localPlayer={localPlayer} onSelect={onSelect}
     actorPosition={actorPosition} terrainElevation={terrainElevation} />;
 }
 
-export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPosition, terrainElevation}: {
+type WalkingMate = NonNullable<WildsPresence["walkingParty"]>[number];
+type WalkingGround = (x:number, z:number) => number;
+
+function WalkingCompanion({mate, player, displayed, elevation, groundAt}: {
+  mate: WalkingMate;
+  player: WildsPresence;
+  displayed: {current: THREE.Vector3};
+  elevation: number;
+  groundAt?: WalkingGround;
+}) {
+  const group = useRef<THREE.Group>(null);
+  const {look, dx, dz, slot} = mate;
+  const form = creatureForm(look.formId);
+  const x = player.x + dx, z = player.z + dz;
+  const y = useMemo(() => groundAt?.(x,z) ?? elevation, [groundAt,x,z,elevation]);
+  const position = useRef(new THREE.Vector3(x,y,z));
+  const travel = useRef({stamp:player.lastSeenAt,remaining:0});
+  const gait = useRef({speed:0,distance:0});
+  useFrame((_,delta) => {
+    const node = group.current;
+    if (!node) return;
+    // Interpolate the creature's own position, then rebase it against its
+    // moving explorer. This never runs a second navigation or collision loop.
+    const point = position.current;
+    const fraction = peerTravelFraction(travel.current,player.lastSeenAt,delta);
+    const stepX = (x-point.x)*fraction, stepZ = (z-point.z)*fraction;
+    point.x += stepX; point.z += stepZ; point.y += (y-point.y)*fraction;
+    node.position.subVectors(point,displayed.current);
+    const distance = Math.hypot(stepX,stepZ);
+    gait.current.speed = delta > 0 ? distance/delta : 0;
+    gait.current.distance += distance;
+    if (distance > .001) {
+      const angle = Math.atan2(stepX,stepZ) - node.rotation.y;
+      node.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle)) * (1 - Math.exp(-delta*9));
+    }
+  }, -.2);
+  if (!form) return null;
+  return <group ref={group} name={"walking-mate:" + mate.assetId} scale={slot === 0 ? .8 : slot === 1 ? .62 : .54}
+      userData={{fingerprint:look.fingerprint,slot,owner:player.playerId}}>
+    <WildsCreatureActor grounded gait={gait} locomotion="ground" familyId={form.familyId} formId={form.id}
+      identityToken={look.fingerprint} primary={look.palette.primary} secondary={look.palette.secondary}
+      accent={look.palette.accent} glow={look.palette.glow} anatomy={look.anatomy} face={look.face}
+      morphology={look.morphology} cadenceMs={look.cadenceMs} pose={slot ? "idle" : "curious"} />
+  </group>;
+}
+
+export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPosition, terrainElevation, showParty=true, groundAt}: {
+  showParty?: boolean;
+  groundAt?: WalkingGround;
   player: WildsPresence;
   localPlayer: {x: number; z: number};
   onSelect: (player: WildsPresence) => void;
@@ -1974,6 +2027,10 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
       position={initialPosition.current}
       ref={group}
     >
+      {showParty && player.status === "available" && player.walkingParty?.map(mate =>
+        mate.slot !== 0 || (mate.assetId === player.activeCard.assetId && mate.look.proofDigest === player.activeCard.proofDigest)
+          ? <WalkingCompanion key={mate.assetId} mate={mate} player={player} displayed={displayedWorld}
+              elevation={actorPosition[1]+terrainElevation} groundAt={groundAt} /> : null)}
       <ExplorerContact moving={travel} elevation={actorPosition[1]+terrainElevation} />
       <WildsExplorer identityKey={player.handle||player.playerId} remote remoteTravel={travel} style={player.style} worldPosition={{ x: player.x, z: player.z }} />
       <mesh position={[0, 0.035, 0]} rotation={[-Math.PI / 2, 0, 0]}>

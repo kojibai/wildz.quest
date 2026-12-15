@@ -50,6 +50,12 @@ export function sameWildsMultiplayerPresence(left: WildsPresence[], right: Wilds
       && player.status === candidate.status
       && player.lastSeenAt === candidate.lastSeenAt
       && player.activeCard.proofDigest === candidate.activeCard.proofDigest
+      && player.walkingParty?.length === candidate.walkingParty?.length
+      && (!player.walkingParty || player.walkingParty.every((mate,i) => {
+        const other = candidate.walkingParty?.[i];
+        return other?.assetId === mate.assetId && other.slot === mate.slot && other.look.proofDigest === mate.look.proofDigest
+          && other.dx === mate.dx && other.dz === mate.dz;
+      }))
       && JSON.stringify(player.roamingCreatures ?? []) === JSON.stringify(candidate.roamingCreatures ?? []));
   });
 }
@@ -95,7 +101,15 @@ export function shouldBackOffWildsHeartbeat(cause: unknown) {
 
 export type WildsMultiplayerController = ReturnType<typeof useWildsMultiplayer>;
 
-export function buildWildsMultiplayerHeartbeatBody(input: {
+type WalkingPose = {dx:number; dz:number} | null;
+type WalkingInputs = {
+  supportCards?: readonly PortableCardAsset[];
+  readWalkingPose?: (id: string) => WalkingPose | undefined;
+  supportAdmission?: (card: PortableCardAsset) => WildzVaultCardMembershipProof | null;
+};
+
+export function buildWildsMultiplayerHeartbeatBody(input: WalkingInputs & {
+  admitted?: (card: PortableCardAsset, roaming: boolean) => boolean;
   roomKey: string;
   guestId: string;
   style: "female" | "male";
@@ -113,10 +127,18 @@ export function buildWildsMultiplayerHeartbeatBody(input: {
     x: input.x,
     z: input.z,
     heading: input.heading,
+    ...(input.readWalkingPose ? {leadPose: input.readWalkingPose(input.card.id)} : {}),
+    ...(input.supportCards?.length ? {support: input.supportCards.slice(0,2).map(card => {
+      const pose = input.readWalkingPose?.(card.id);
+      if (pose === null) return null;
+      return cardAlreadyAdmitted && (input.admitted?.(card,false) ?? true)
+        ? {pose, cardRef:{assetId:card.id, proofDigest:card.proof.digest}}
+        : {pose, card, cardAdmission:input.supportAdmission?.(card)};
+    })} : {}),
     ...(input.roamingCreatures ? { roamingCreatures: input.roamingCreatures.map(({ card, cardAdmission, ...pose }) => ({
-      ...pose, ...(cardAlreadyAdmitted ? { cardRef: { assetId: card.id, proofDigest: card.proof.digest } } : { card, ...(cardAdmission ? { cardAdmission } : {}) })
+      ...pose, ...(cardAlreadyAdmitted && (input.admitted?.(card,true) ?? true) ? { cardRef: { assetId: card.id, proofDigest: card.proof.digest } } : { card, ...(cardAdmission ? { cardAdmission } : {}) })
     })) } : {}),
-    ...(cardAlreadyAdmitted ? {
+    ...(cardAlreadyAdmitted && (input.admitted?.(input.card,false) ?? true) ? {
       cardRef: { assetId: input.card.id, proofDigest: input.card.proof.digest }
     } : {
       card: input.card,
@@ -125,7 +147,7 @@ export function buildWildsMultiplayerHeartbeatBody(input: {
   };
 }
 
-export function useWildsMultiplayer(input: {
+export function useWildsMultiplayer(input: WalkingInputs & {
   buildSignals?: BuildSignals;
   enabled: boolean;
   surfaceOpen: boolean;
@@ -214,7 +236,12 @@ export function useWildsMultiplayer(input: {
     pendingPose.current = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
     const roamingCreatures = current.readRoamingCreatures?.() ?? [];
-    const admissionPin = `${guestId}:${activeCard.id}:${activeCard.proof.digest}:${roamingCreatures.map(item => `${item.card.id}:${item.card.proof.digest}`).join(",")}`;
+    const supportCards = current.supportCards;
+    // Actor-scoped visual references and stricter roaming admissions use
+    // separate server caches. A lead switch must not reupload the whole party.
+    const pin = (card:PortableCardAsset, roaming:boolean) =>
+      guestId + (roaming ? ":roam:" : ":field:") + card.id + ":" + card.proof.digest;
+    const admitted = (card: PortableCardAsset, roaming:boolean) => admittedHeartbeatCards.current.has(pin(card,roaming));
     try {
       const retain = new URLSearchParams();
       for (const id of retained.current) retain.append("keep", id);
@@ -236,11 +263,15 @@ export function useWildsMultiplayer(input: {
           z: current.position.z,
           heading: 0,
           card: activeCard,
+          admitted,
+          readWalkingPose: current.readWalkingPose,
+          supportCards,
+          supportAdmission: current.supportAdmission,
           cardAdmission: current.cardAdmission,
           roamingCreatures
         }, cardAlreadyAdmitted)))
       });
-      const compactHeartbeat = admittedHeartbeatCards.current.has(admissionPin);
+      const compactHeartbeat = admittedHeartbeatCards.current.size > 0;
       let result: Awaited<ReturnType<typeof sendHeartbeat>>;
       try {
         result = await sendHeartbeat(compactHeartbeat);
@@ -251,12 +282,18 @@ export function useWildsMultiplayer(input: {
         // Serverless instances do not share the compact admission cache. Heal a
         // cold-instance miss immediately with the full verified card and never
         // surface this expected protocol retry as a connection failure.
-        admittedHeartbeatCards.current.delete(admissionPin);
+        admittedHeartbeatCards.current.clear();
         result = await sendHeartbeat(false);
       }
-      if (admittedHeartbeatCards.current.size >= 128) admittedHeartbeatCards.current.delete(admittedHeartbeatCards.current.values().next().value!);
-      admittedHeartbeatCards.current.add(admissionPin);
       if (generation !== heartbeatGeneration.current || room.current !== roomKey) return;
+      const pins = admittedHeartbeatCards.current;
+      pins.add(pin(activeCard,false));
+      for (const card of supportCards ?? []) {
+        if (result.snapshot.players.find(p=>p.playerId===result.actor.playerId)?.walkingParty?.some(m=>m.assetId===card.id && m.look.proofDigest===card.proof.digest))
+          pins.add(pin(card,false));
+      }
+      for (const item of roamingCreatures) pins.add(pin(item.card,true));
+      while (pins.size > 128) pins.delete(pins.values().next().value!);
       lastPose.current = {x:current.position.x, z:current.position.z, ack:performance.now(), room:roomKey};
       if (actor.current && actor.current !== result.actor.playerId) {
         setRoomView({snapshot:null, result:null});
@@ -302,7 +339,7 @@ export function useWildsMultiplayer(input: {
       retryAfter.current = 0;
     } catch (cause) {
       if (generation !== heartbeatGeneration.current || room.current !== roomKey) return;
-      if (cause instanceof Error && cause.message === "wilds_multiplayer_card_required") admittedHeartbeatCards.current.delete(admissionPin);
+      if (cause instanceof Error && cause.message === "wilds_multiplayer_card_required") admittedHeartbeatCards.current.clear();
       // A room boundary restarts the heartbeat. Do not rebuild a full, rejected
       // admission on every crossing, or suspend the atlas and room reads.
       if (shouldBackOffWildsHeartbeat(cause)) heartbeatRetryAfter.current = Date.now() + WILDS_NETWORK_RETRY_BACKOFF_MS;
@@ -316,6 +353,11 @@ export function useWildsMultiplayer(input: {
     }
   }, [guestId, roomKey, receive, invalidateHeartbeat]);
 
+  // Resample the existing transport immediately on a party switch, even at rest.
+  // Inventory rehydration with the same members must not restart movement.
+  const lead = input.activeCard?.id;
+  const firstSupport = input.supportCards?.[0]?.id;
+  const secondSupport = input.supportCards?.[1]?.id;
   useEffect(() => {
     if (!input.enabled || !pageVisible) return;
     let stopped = false;
@@ -354,7 +396,7 @@ export function useWildsMultiplayer(input: {
       invalidateHeartbeat();
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [heartbeat, input.enabled, pageVisible, invalidateHeartbeat, roomKey]);
+  }, [heartbeat, input.enabled, pageVisible, invalidateHeartbeat, roomKey, lead, firstSupport, secondSupport]);
 
   const reading = useRef<string | null>(null);
   const refresh = useCallback(async () => {
@@ -428,15 +470,19 @@ export function useWildsMultiplayer(input: {
       if (signal.aborted) return;
       current.buildSignals?.sample(result.builds);
       const { players: incoming = [], clusters = [] } = result;
-      // Only accelerate the atlas for nearby movement. Two idle explorers
+      // Accelerate nearby motion and party changes only. Two idle explorers
       // keep the same network budget as the rest of the world.
       const close = incoming.filter(peer => peer.status !== "private" &&
         Math.hypot(peer.x - current.position.x,peer.z - current.position.z) < CROWD_RANGE);
       if (close.length) {
         nearbySession.current = true;
         const prior = new Map(lastPeerSample.current.map(peer => [peer.playerId,peer]));
-        if (close.some(p => prior.get(p.playerId)?.x !== p.x || prior.get(p.playerId)?.z !== p.z))
-          nearbyMotionUntil.current = performance.now() + 1500;
+        if (close.some(p => {
+          const last = prior.get(p.playerId);
+          return !last || last.x !== p.x || last.z !== p.z || last.activeCard.proofDigest !== p.activeCard.proofDigest
+            || last.walkingParty?.length !== p.walkingParty?.length
+            || p.walkingParty?.some((m,i) => m.look.proofDigest !== last.walkingParty?.[i]?.look.proofDigest);
+        })) nearbyMotionUntil.current = performance.now() + 2200;
       }
       lastPeerSample.current = close;
       const keep = retained.current;

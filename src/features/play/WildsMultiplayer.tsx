@@ -233,7 +233,7 @@ export function WildsMultiplayer({
       {selected && !modalOwned ? (
         <section className="wilds-live-sheet wilds-player-sheet" aria-label={`Interact with ${selected.handle}`}>
           <header><div><span>{selected.practice ? "Live guest explorer" : "Verified explorer"}</span><strong>{selected.handle}</strong></div><button onClick={() => multiplayer.selectPlayer(null)} aria-label="Close player interaction" type="button">×</button></header>
-          <div className="wilds-player-card-line"><i className={selected.style} /><span><strong>{selected.activeCard.name}</strong><small>{selected.activeCard.stats.health} HP · {selected.activeCard.stats.power} power · {Math.round(selectedDistance)}m away</small></span></div>
+          <div className="wilds-player-card-line"><i className={selected.style} /><span><strong>{selected.activeCard.name}{selected.walkingParty?.filter(mate => mate.slot > 0).map(mate => " · " + mate.name)}</strong><small>{selected.activeCard.stats.health} HP · {selected.activeCard.stats.power} power · {Math.round(selectedDistance)}m away</small></span></div>
           <button className="wilds-player-message" disabled={!interactionEnabled || selected.practice} onClick={() => {
             if (!interactionEnabled || selected.practice) return;
             messenger.openMessenger({ id: selected.playerId, handle: selected.handle });

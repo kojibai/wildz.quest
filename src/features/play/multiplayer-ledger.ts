@@ -144,9 +144,12 @@ export function getWildsMultiplayerSnapshot(roomKey: string, now = new Date().to
   return snapshot(current);
 }
 
-function publicPeer(player: WildsPresence): WildsPresence {
+function publicPeer(player: WildsPresence, center?: {x:number;z:number}): WildsPresence {
+  // The directory and distant map markers need only the existing card summary.
+  const near = center && (player.x-center.x)**2 + (player.z-center.z)**2 <= 30**2;
   return {
     ...player,
+    ...(near || !player.walkingParty ? {} : { walkingParty: undefined }),
     roamingCreatures: publicRoamingCreatures(player),
     activeCard: {
       ...player.activeCard,
@@ -180,8 +183,8 @@ export function getWildsAtlasPresence(input: {
     const view = fieldPresence().read(input.actorId, input.center, now, input.retain, input.crowd);
     const directory = input.directoryPage !== undefined && view.total > FIELD_PEER_LIMIT
       ? fieldPresence().page(input.actorId,input.directoryPage,now) : undefined;
-    return {...view, players: view.players.map(publicPeer),
-      ...(directory ? {directory:{...directory,players:directory.players.map(publicPeer)}} : {})};
+    return {...view, players: view.players.map(p => publicPeer(p,input.center)),
+      ...(directory ? {directory:{...directory,players:directory.players.map(p => publicPeer(p))}} : {})};
   }
   const newestByPlayer = new Map<string, WildsPresence>();
   for (const stored of rooms().values()) {
@@ -200,7 +203,7 @@ export function getWildsAtlasPresence(input: {
   // anonymous and are represented only by regional counts below.
   const visiblePlayers = players
     .filter((player) => player.status !== "private")
-    .map(publicPeer);
+    .map(p => publicPeer(p,input.center));
   const visibleIds = new Set(visiblePlayers.map((player) => player.playerId));
   const clusters = new Map<string, {
     id: string;
@@ -252,6 +255,7 @@ export function heartbeatWildsPresence(input: {
   heading: number;
   practice: boolean;
   activeCard: PvpCard;
+  walkingParty?: WildsPresence["walkingParty"];
   buildNotice?: string;
   roamingCreatures?: readonly WildsRoamingCreaturePresence[];
   now?: string;
@@ -276,6 +280,7 @@ export function heartbeatWildsPresence(input: {
     lastSeenAt: now,
     practice: input.practice,
     activeCard: input.activeCard,
+    ...(input.walkingParty ? { walkingParty: input.walkingParty } : {}),
     roamingCreatures: input.practice ? [] : (input.roamingCreatures ?? []).map(creature => ({ ...creature }))
   };
   const players = [...room.players.filter((player) => player.playerId !== input.playerId), presence];

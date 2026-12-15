@@ -6,6 +6,16 @@ export const WILDS_REGION_SIZE = 48;
 export const WILDS_PRESENCE_TTL_MS = 15_000;
 export const WILDS_INTERACTION_DISTANCE = 10;
 
+// A visual projection only. Never include these rows in a PvP card or transcript.
+export type WildsWalkingMate = {
+  assetId: string;
+  name: string;
+  slot: number;
+  look: import("./wilds-duel").DuelLook;
+  dx: number;
+  dz: number;
+};
+
 export type WildsPresence = {
   playerId: string;
   handle: string;
@@ -17,6 +27,7 @@ export type WildsPresence = {
   lastSeenAt: string;
   practice: boolean;
   activeCard: PvpCard;
+  walkingParty?: readonly WildsWalkingMate[];
   /** Expiring owner-reported discovery, never custody or battle authority. */
   roamingCreatures?: readonly WildsRoamingCreaturePresence[];
 };
