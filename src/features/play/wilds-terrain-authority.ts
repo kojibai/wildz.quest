@@ -25,7 +25,7 @@ export type WildsTerrainSample = {
 type Point = { x: number; z: number };
 type RouteProjection = Point & { distance: number };
 
-const TERRAIN_MIN = -8;
+export const WILDS_TERRAIN_MIN_ELEVATION = -8;
 const TERRAIN_MAX = 28;
 const NORMAL_SAMPLE_DISTANCE = 0.25;
 
@@ -72,7 +72,7 @@ function unmaskedElevation(x: number, z: number) {
   const ridgeNoise = valueNoise(x, z, 128, 0x27d4eb2d);
   const ridges = Math.pow(Math.abs(ridgeNoise), 1.65) * 9.2 - 2.4;
   const local = valueNoise(x, z, 24, 0x165667b1) * 1.35;
-  return clamp(continental + regional + ridges + local, TERRAIN_MIN, TERRAIN_MAX);
+  return clamp(continental + regional + ridges + local, WILDS_TERRAIN_MIN_ELEVATION, TERRAIN_MAX);
 }
 
 // The authored routes are immutable. Compute segment invariants once instead of
@@ -186,7 +186,7 @@ function elevationAt(x: number, z: number, route: RouteProjection | null) {
   const base = unmaskedElevation(x, z);
   if (!route) return quantize(base);
   const graded = landmarkMaskedElevation(x, z, routeMaskedElevation(route, base));
-  return quantize(clamp(overlookMaskedElevation(x, z, graded), TERRAIN_MIN, TERRAIN_MAX));
+  return quantize(clamp(overlookMaskedElevation(x, z, graded), WILDS_TERRAIN_MIN_ELEVATION, TERRAIN_MAX));
 }
 
 export function wildsTerrainElevation(x: number, z: number) {

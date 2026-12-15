@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { visitWildsRidgeEdges, WILDS_ROCK_FOOT_Y } from './wilds-mountain-geometry';
 import { rockSeed, rockSample } from './wilds-climbing-ridge';
 import type { WildsMountainField, WildsDiscoveryPhysicalNeighborhood } from './wilds-discovery-sites';
 import type { WildsClimbLedge } from './wilds-ledge-traversal';
@@ -58,7 +59,15 @@ export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], led
       const a = j * columns + i, b = a + columns;
       for (const k of [a,b,a+1,a+1,b,b+1]) vertex(skin[k]!,shade[k]!);
     }
-    // All borders taper into the buried foundation.
+    // The summit join can reach the outer row, and ground behind the
+    // climb may be lower than its approach. Close every edge in this batch.
+    visitWildsRidgeEdges(columns, rows, (i, j) => {
+      const a = skin[i]!, b = skin[j]!;
+      const footA = { ...a, y: Math.min(WILDS_ROCK_FOOT_Y, a.y - .25) };
+      const footB = { ...b, y: Math.min(WILDS_ROCK_FOOT_Y, b.y - .25) };
+      vertex(a, shade[i]!); vertex(footA, dark); vertex(b, shade[j]!);
+      vertex(b, shade[j]!); vertex(footA, dark); vertex(footB, dark);
+    });
   }
 
   let lastStep: Rock | undefined;
@@ -71,6 +80,7 @@ export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], led
     const wet = rock.id.includes(':wet-');
     const path = !!ridge && /:return-\d+$/.test(rock.id);
     const topY = center.y + half.y;
+    const footY = Math.min(center.y - half.y, WILDS_ROCK_FOOT_Y);
     const cap = limestone.clone().lerp(moss, wet ? .15 : growth * (.6 + .4 * rockSample(seed,0)));
     if (path) {
       // Continuous rock on the outer flank. Omit the old stack of hidden
@@ -91,7 +101,7 @@ export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], led
       };
       const e = edge(a), f = edge(b);
       face(a,e,b,limestone); face(b,e,f,scratch.copy(limestone).multiplyScalar(.86));
-      const g = {...a,y:center.y-half.y}, h = {...b,y:g.y};
+      const g = {...a,y:footY}, h = {...b,y:g.y};
       face(e,g,f,scratch.copy(dark).lerp(limestone,.42)); face(f,g,h,scratch.multiplyScalar(.87));
       face(c,d,{...c,y:g.y},dark); face(d,{...d,y:g.y},{...c,y:g.y},dark);
       if (rock === lastStep) {
@@ -104,7 +114,7 @@ export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], led
       const erosion = (style === 'ruin' ? .11 : ridge ? .31 : .14) * rockSample(seed,lane);
       const chip = layer === 1 ? 0 : erosion;
       const band = level === 0 || layer === 1 ? 0 : (rockSample(seed,lane+1)-.5)*Math.min(.48,half.y*.14);
-      return { x:center.x+x*(half.x-chip*Math.min(1,half.x)), y:center.y+half.y*(2*layer-1)+band,
+      return { x:center.x+x*(half.x-chip*Math.min(1,half.x)), y:level === 0 ? footY : center.y+half.y*(2*layer-1)+band,
         z:center.z+z*(half.z-chip*Math.min(1,half.z)) };
     }));
     for (let row = 1; row < rings.length; row++) for (let side = 0; side < outline.length; side++) {

@@ -6,6 +6,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { memo, useEffect, useMemo, useRef } from "react";
 import { createPortal } from 'react-dom';
 import * as THREE from "three";
+import { createWildsDiscoveryMountainGeometry } from "./wilds-mountain-geometry";
 import { useWildsRockTexture, applyWildsRockUV } from "./wilds-rock-material";
 import { createWildsCaveBatch, naturalWildsCaveWalls } from "./wilds-cave-geometry";
 import type { PlayState } from "./game-state";
@@ -166,21 +167,7 @@ const MountainSurface = memo(function MountainSurface({ distant, site, surface }
 }) {
   const texture = useWildsRockTexture();
   const material = useMemo(() => new THREE.MeshStandardMaterial({ map: texture, color: surface.rockTone, roughness: .98, side: 2 }), [texture, surface.rockTone]);
-  const geometry = useMemo(() => {
-    const positions = new Float32Array(surface.positions.length);
-    for (let index = 0; index < surface.positions.length; index += 3) {
-      positions[index] = surface.positions[index]! - site.entrance.x;
-      positions[index + 1] = surface.positions[index + 1]! - site.entrance.y;
-      positions[index + 2] = surface.positions[index + 2]! - site.entrance.z;
-    }
-    const next = new THREE.BufferGeometry();
-    next.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    next.setIndex(new THREE.BufferAttribute(new Uint32Array(surface.indices), 1));
-    next.computeVertexNormals();
-    const flat=next.toNonIndexed();
-    next.dispose();
-    return applyWildsRockUV(flat);
-  }, [site, surface]);
+  const geometry = useMemo(() => createWildsDiscoveryMountainGeometry(surface, site.entrance), [site, surface]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);
   return <mesh castShadow={!distant} geometry={geometry} name={surface.id} receiveShadow>
