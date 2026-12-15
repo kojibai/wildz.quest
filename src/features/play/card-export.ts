@@ -1,3 +1,4 @@
+import { decodeCarriedAppend } from "./carried-append-json";
 import { isLivingCardAsset } from "./living-card-types";
 import {downloadBlob, portableCreatureFilename} from "./card-download";
 export {downloadBlob, portableCreatureFilename} from "./card-download";
@@ -5,7 +6,7 @@ import {renderWildsCardSvg} from "./card-svg";
 import {standaloneCardUrl} from "./card-url";
 export {renderWildsCardSvg} from "./card-svg";
 export {standaloneCardUrl} from "./card-url";
-import { PNG_SIGNATURE, PROOF_CHUNK_TYPE, parsePng, uint32Bytes, concatBytes, imageDigest, type PortableCardPngProof } from "./portable-card-png-proof";
+import { PNG_SIGNATURE, PROOF_CHUNK_TYPE, parsePng, verifyPortableCardChunks, uint32Bytes, concatBytes, imageDigest, type PortableCardPngProof } from "./portable-card-png-proof";
 export { readPortableCardFromPng, verifyPortableCardPng } from "./portable-card-png-proof";
 import type { WildzGameImageKind } from "../../lib/receiz/wildz-game-image-export";
 import { isAdmittedWildsCard, verifyAndAdmitWildsCard, retainAdmittedWildsInventory } from "./admitted-inventory";
@@ -207,11 +208,14 @@ function wildzProofAppendFor(asset: PortableCardAsset, base: PortableCardAsset):
 }
 
 export function readWildzProofAppendsFromPng(source: Uint8Array): WildzProofAppendV1[] {
-  const chunks = parsePng(source);
+  return readAppendChunks(parsePng(source,true));
+}
+
+function readAppendChunks(chunks: ReturnType<typeof parsePng>): WildzProofAppendV1[] {
   return chunks
     .filter((chunk) => chunk.type === WILDZ_PROOF_APPEND_CHUNK_TYPE)
     .map((chunk) => {
-      const decoded = JSON.parse(new TextDecoder().decode(chunk.data)) as Record<string, unknown>;
+      const decoded = decodeCarriedAppend(chunk.data);
       const base = decoded.base && typeof decoded.base === "object" && !Array.isArray(decoded.base)
         ? decoded.base as Record<string, unknown>
         : null;
@@ -464,7 +468,21 @@ function readVaultChunks(chunks: ReturnType<typeof parsePng>) {
   return decoded as PortableVaultPngProof;
 }
 
-export function verifyPortableVaultPng(source: Uint8Array): {
+// Parse all CRCs once. The borrowed chunk views stay inside this synchronous
+// operation. The caller still checks append bindings and history authority.
+export function readWildzRestoreSections(source: Uint8Array) {
+  const chunks = parsePng(source,true);
+  const card = chunks.some(chunk=>chunk.type === PROOF_CHUNK_TYPE) ? verifyPortableCardChunks(chunks) : null;
+  const vault = verifyVaultSource(()=>chunks);
+  const appends = readAppendChunks(chunks);
+  return {card,vault,appends};
+}
+
+export function verifyPortableVaultPng(source: Uint8Array) {
+  return verifyVaultSource(()=>parsePng(source,true));
+}
+
+function verifyVaultSource(getChunks:()=>ReturnType<typeof parsePng>): {
   ok: boolean;
   vaultDigest?: string;
   schema?: PortableVaultPngProof["schema"];
@@ -473,7 +491,7 @@ export function verifyPortableVaultPng(source: Uint8Array): {
   player: WildsPlayerVaultPayload | null;
 } {
   try {
-    const chunks = parsePng(source);
+    const chunks = getChunks();
     const proof = readVaultChunks(chunks);
     const errors: string[] = [];
     if (!proof.assets.length) errors.push("wilds_vault_empty");

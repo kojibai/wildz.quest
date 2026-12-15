@@ -22,10 +22,15 @@ const chunkBytes = 128 * 1024;
 async function* ranges(blob: Blob, from: number, until: number, signal?: AbortSignal, embedded = false) {
   // The producer writes ordinary canonical v1 JSON. Split only between
   // objects, never on a delimiter embedded in a quote or a split UTF-8 rune.
+  // Decode the very bytes the scanner has read. Do not fetch each page
+  // again during indexing or retain its text in the recall directory.
+  const decoder = new TextDecoder("utf-8", {fatal:true,ignoreBOM:true});
+  let text = "";
   let level = 0, quoted = false, escaped = false, start = from, records = 0;
   for (let pos = from; pos < until; pos += chunkBytes) {
     signal?.throwIfAborted();
     const bytes = new Uint8Array(await blob.slice(pos, Math.min(pos + chunkBytes, until)).arrayBuffer());
+    let part = 0;
     for (let i = 0; i < bytes.length; i++) {
       const b = bytes[i]!;
       if (quoted) {
@@ -35,7 +40,7 @@ async function* ranges(blob: Blob, from: number, until: number, signal?: AbortSi
       } else if (b === 34) quoted = true;
       else if (embedded && b === 93 && level === 0) {
         if (decode(await blob.slice(pos+i,pos+i+2).arrayBuffer()) !== "]}" || (start === pos+i && start !== from)) invalid();
-        if (start < pos+i) yield {start, end:pos+i};
+        if (start < pos+i) yield {start, end:pos+i, text:text + decoder.decode(bytes.subarray(part,i))};
         return;
       }
       else if (b === 123) level++;
@@ -44,24 +49,31 @@ async function* ranges(blob: Blob, from: number, until: number, signal?: AbortSi
         if (!level) records++;
       } else if (b === 44 && !level && records === dialoguePageSize) {
         if (pos + i - start > dialoguePageSize * 24576) invalid();
-        yield {start, end: pos + i};
+        yield {start, end: pos + i, text:text + decoder.decode(bytes.subarray(part,i))};
+        part = i + 1;
+        text = "";
         start = pos + i + 1;
         records = 0;
       }
     }
     // A malformed object cannot force an unbounded slice or JSON.parse.
     if (pos + bytes.length - start > dialoguePageSize * 24576) invalid();
+    text += decoder.decode(bytes.subarray(part),{stream:true});
   }
   if (embedded || quoted || level || (start === until && start !== from)) invalid();
-  if (start < until) yield {start, end: until};
+  if (start < until) yield {start, end: until, text:text + decoder.decode()};
 }
 
 async function readPage(blob: Blob, range: Pick<Page,"start"|"end"|"before">, assetId: string) {
   if (range.end - range.start > dialoguePageSize * 24576) invalid();
   const text = decode(await blob.slice(range.start,range.end).arrayBuffer());
+  return parsePage(text,range.before,assetId);
+}
+
+function parsePage(text:string, before:string | null, assetId:string) {
   const turns = JSON.parse("[" + text + "]") as Turn[];
   if (!turns.length || turns.length > dialoguePageSize) invalid();
-  let previous = range.before;
+  let previous = before;
   for (const turn of turns) {
     validateCreatureObserverTurn(turn, previous, assetId);
     previous = turn.digest;
@@ -143,8 +155,10 @@ async function readDialogue(blob: Blob, {assetId, headDigest, count}: Binding, s
   let merkle = createEmptyReceizCompositeMerkleState();
   const checkpoints = new Map<number,string>([[0,merkle.root]]);
   const ordinals = receizCompositeFibonacciDistancesUpTo(count).map(distance=>count-distance);
-  for await (const range of ranges(blob, start, embedded ? blob.size : blob.size - 2, signal, embedded)) {
-    const turns = await readPage(blob,{...range,before:previous},assetId);
+  for await (const {start:pageStart,end,text} of ranges(blob, start, embedded ? blob.size : blob.size - 2, signal, embedded)) {
+    signal?.throwIfAborted();
+    if (end-pageStart > dialoguePageSize * 24576) invalid();
+    const turns = parsePage(text,previous,assetId);
     if (length + turns.length > count || (length + turns.length < count && turns.length !== dialoguePageSize)) invalid();
     const resolve = async (n: number) => n >= length ? turns[n-length]!.turnId
       : (await load(Math.floor(n/dialoguePageSize)))[n % dialoguePageSize]!.turnId;
@@ -153,7 +167,7 @@ async function readDialogue(blob: Blob, {assetId, headDigest, count}: Binding, s
       if (collision) await collision;
     }
     const head = turns.at(-1)!.digest;
-    pages.push({...range, before:previous, head, bits:dialogueWordFilter(turns)});
+    pages.push({start:pageStart,end,before:previous,head,bits:dialogueWordFilter(turns)});
     // Match Showcase's bounded trees. Witnesses never outlive this page.
     const leaves = turns.map(turn=>turn.digest.slice(7));
     const tree = buildReceizCompositeBoundedTree(leaves);

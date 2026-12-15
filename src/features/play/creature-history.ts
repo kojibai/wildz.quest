@@ -463,6 +463,15 @@ function historyContains(parent: readonly string[], child: readonly string[]) {
   return parent.every(value=>present.has(value));
 }
 
+function carriesDialogue(prior: CreatureHistoryProjection, next: CreatureHistoryProjection) {
+  // Both turn chains have already passed predecessor and head checks.
+  // A retained prefix must match at each ordinal, including on migration.
+  const before = prior.observerMemory?.turns;
+  const after = next.observerMemory?.turns;
+  return !before?.length || (!!after && before.length <= after.length &&
+    before.every((turn,i)=>turn.digest===after[i]!.digest));
+}
+
 function assertCheckpointDoesNotRegress(prior: CreatureHistoryProjection, next: CreatureHistoryProjection) {
   if (prior.condition.life === "dead" && next.condition.life !== "dead") throw new Error("creature_history_mortality_irreversible");
   if ((next.level - 1) * 100 + next.xp < (prior.level - 1) * 100 + prior.xp
@@ -471,10 +480,7 @@ function assertCheckpointDoesNotRegress(prior: CreatureHistoryProjection, next: 
     || !historyContains(prior.relationships, next.relationships)
     || !historyContains(prior.scars, next.scars)
     || !historyContains(prior.upgrades, next.upgrades)
-    || !historyContains(
-      prior.observerMemory?.turns.map((turn) => turn.digest) ?? [],
-      next.observerMemory?.turns.map((turn) => turn.digest) ?? []
-    ) || !historyContains(
+    || !carriesDialogue(prior,next) || !historyContains(
       prior.continuity?.events.map((event) => event.digest) ?? [],
       next.continuity?.events.map((event) => event.digest) ?? []
     )) throw new Error("creature_history_projection_regression");
@@ -777,7 +783,9 @@ export function appendCreatureHistoryEvent(chain: CreatureHistoryChain, draft: C
     kai,
     source: structuredClone(draft.source),
     evidence: structuredClone(draft.evidence),
-    effects: structuredClone(draft.effects),
+    effects: isDeeplyFrozenPlainProofData(draft.effects) && draft.effects.some(effect=>
+      effect.kind==="legacy-checkpoint" && longMemory(effect.projection))
+      ? draft.effects : structuredClone(draft.effects),
     resultingProjectionDigest
   };
   const event = { ...unsigned, digest: hasLongCheckpoint(unsigned) ? digestCarriedHistory(unsigned) : digest(unsigned) };
@@ -788,7 +796,8 @@ export function appendCreatureHistoryEvent(chain: CreatureHistoryChain, draft: C
     ? { ...projection, observerMemory: { ...projection.observerMemory,
         turns: [...(chain.projection.observerMemory?.turns ?? []), only.turn] } }
     : verifiedImmutableHistories.has(chain) && projection.observerMemory
-      && projection.observerMemory === chain.projection.observerMemory
+      && (projection.observerMemory === chain.projection.observerMemory
+        || (longMemory(projection) && isDeeplyFrozenPlainProofData(projection.observerMemory)))
       ? { ...structuredClone({ ...projection, observerMemory: undefined }), observerMemory: projection.observerMemory }
       : structuredClone(projection);
   const successor: CreatureHistoryChain = {

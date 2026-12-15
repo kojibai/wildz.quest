@@ -22,11 +22,12 @@ function fixture(count: number, duplicate = false) {
 
 test("opens the canonical memory value in bounded slices and resolves only the original explorer's words", async () => {
   const {json,binding} = fixture(2051);
-  let reads = 0;
+  let reads = 0, bytesRead = 0;
   class Held extends Blob {
     override slice(start?:number,end?:number) {
       reads++;
       const value = super.slice(start,end);
+      bytesRead += value.size;
       assert.ok(value.size < 700000);
       return value;
     }
@@ -34,6 +35,7 @@ test("opens the canonical memory value in bounded slices and resolves only the o
   }
   const dialogue = await openCarriedDialogue(new Held([json]),binding);
   assert.equal(dialogue.merkle.leafCount,3);
+  assert.equal(bytesRead,new TextEncoder().encode(json).byteLength);
   reads = 0;
   assert.equal((await dialogue.recall(owner,"What did I say about Cafe\u0301 Moonfern?"))?.userText,phrase);
   assert.equal(reads,1);
@@ -66,4 +68,23 @@ test("paged canonical hashing preserves nested checkpoints, integer keys, Unicod
     assert.equal([...canonicalHistoryParts(value)].join(""),expected);
     assert.equal(digestCarriedHistory(value),sha256PortableBasis(expected));
   }
+});
+
+test("large append decoding retains the exact checkpoint with escaped punctuation and distinct successors", async()=>{
+  const {decodeCarriedAppend}=await import("../src/features/play/carried-append-json");
+  const body={userText:phrase+' "turns":[] '+ "x".repeat(2048)};
+  const turns=Array.from({length:1100},(_,i)=>({...body,id:i}));
+  const projection={observerMemory:{turns}};
+  const history={events:[{effects:[{projection}]}],projection};
+  const encode=(data:unknown)=>new TextEncoder().encode(canonicalPortableCardJson(data));
+  const bytes=encode({asset:{manifest:{history}}});
+  assert.ok(bytes.length>4*1024*1024);
+  const read=(input:Uint8Array)=>(decodeCarriedAppend(input) as {asset:{manifest:{history:typeof history}}}).asset.manifest.history;
+  const decoded=read(bytes);
+  assert.deepEqual(decoded,history);
+  assert.equal(decoded.events[0]!.effects[0]!.projection.observerMemory.turns,decoded.projection.observerMemory.turns);
+  assert.ok(Object.isFrozen(decoded.projection.observerMemory.turns));
+  const successor={...history,projection:{observerMemory:{turns:[...turns,{...body,id:1100}]}}};
+  assert.deepEqual(read(encode({asset:{manifest:{history:successor}}})),successor);
+  assert.throws(()=>read(bytes.subarray(0,bytes.length-1)));
 });

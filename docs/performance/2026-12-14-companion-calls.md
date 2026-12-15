@@ -33,6 +33,36 @@ In two 390 × 844 WebKit contexts, opening the million-turn file took 14.22–26
 
 The reader retains byte offsets, boundary digests and filters. It discards the temporary ID table and page witnesses. Its results cannot admit a card. The game still needs the existing full enclosing card for import, saving and SDK subject admission. The page test measures the observer memory section only. It does not qualify a million-turn save or a physical iPhone.
 
+## Offline PNG import and device checks
+
+Use an empty path under `tmp`. Set `PROOF` to the first command’s printed digest before running the second. The first command generates a synthetic card with the starter creature and a single migration checkpoint containing one million linked turns. It uses the living card sealer, admission and standard v1 PNG append. The test covers the turns within one checkpoint. It does not simulate one million separate gameplay events. The second command runs the normal PNG extractor in a new offline process.
+
+```sh
+node --max-old-space-size=4096 scripts/prepare-long-card.mjs 1000000 tmp/long-card.png
+node --max-old-space-size=4096 scripts/prepare-long-card.mjs 1000000 tmp/long-card.png "$PROOF"
+```
+
+The test PNG was 1,115,568,820 bytes. Its SHA-256 was `b929469fdb1571de73f1d906e54c99e6c6fe339d0516c024415f919953cc0953`. The desktop process admitted the original card with proof digest `sha256:b9cb6089ab7283efeb3eb83cd0837ac05eed16f1c6469957a1914909f8ba8cf8` and all one million turns in 37.10 seconds. Using that exact admitted card and original file, the reader built its page index in another 13.57 seconds. First, middle and final recall took 9.2, 17.9 and 4.4 ms respectively. The other owner’s memory stayed private. Peak resident memory across both steps was 2,614,976 KiB. The importer still materializes one complete array and holds the input bytes. This memory usage is unsuitable for a phone.
+
+The independent page test with the updated reader took 21.82 seconds and peaked at 254,256 KiB resident on the Mac. The reader scanned 977 pages, resolved 29 checkpoints and returned the requested original turns in 7–24 ms. The bounded-read regression checks that indexing the fixture consumes exactly its byte length, including the header and closing delimiters. Later recall rechecks source pages.
+
+The physical Safari test ran on an iPhone 17 Pro Max using an isolated local origin. The test staged the PNG in 2 MiB pieces, reopened the page and read the entire stored file back. SHA-256 matched in 96.75 seconds. The phone used the earlier page reader with the known projection byte range, count, asset ID and head from the fixture. It did not run the million-turn inventory importer. The checksum is a test comparison only and grants no admission.
+
+The first session ended during dialogue verification. In a new automation session, a smaller 4,548,297-byte control went through the full PNG extractor in a worker with external reads disabled after the file transfer. It admitted the 4,097-turn card in 5.31 seconds. The admitted-card reader returned turns 0, 2,048 and 4,096 and excluded Starfern in 8.01 seconds total including admission. This measured the importer and recall functions in Safari, outside the running game.
+
+### Physical Safari retry
+
+The new session staged all 1,115,568,820 bytes in 74.11 seconds on the isolated origin. After reopening, hashing the complete retained PNG took 65.24 seconds. It matched the desktop file. With external reads disabled the updated reader then verified 1,000,000 linked turns from the projection at byte offsets [557786278, 1115564156). It used the known head from the desktop-admitted fixture. The scan took 557.96 seconds and returned 977 Merkle leaves and 29 Fibonacci checkpoints. The 4,258 indexing reads totaled exactly 557,777,878 bytes. The largest indexing request was 128 KiB. Process memory was unmeasured. Recall rereads candidate pages.
+
+| Offline query | Result | Elapsed |
+| --- | --- | ---: |
+| Moonfern | turn 0 | 280 ms |
+| trail 499999 | turn 499999 | 554 ms |
+| trail 999999 | turn 999999 | 154 ms |
+| Starfern | No match for this owner | 552 ms |
+
+The test worker finished 624.74 seconds after reopening. The test database was deleted. A physical full-card admission at this scale, peak phone memory, and sustained gameplay during import remain unqualified. The indexed lookup measurements exclude cold verification time.
+
 ## Measuring the first spoken word
 
 Run `node scripts/prepare-gameplay-soak.mjs` after compiling tests. Serve the production build at `http://127.0.0.1:3197` and run `playwright-cli run-code --filename scripts/check-voice-onset.js` in WebKit. Each case uses a fresh guest context, simulated recognition, unavailable API responses and the local voice worker. The clock starts with the final transcript. It includes the Web Audio schedule offset, reported base latency and leading quiet samples. Physical speaker output is unmeasured.
@@ -44,6 +74,14 @@ Run `node scripts/prepare-gameplay-soak.mjs` after compiling tests. Serve the pr
 | Ari after correcting Anne | 360 ms | 42–43 ms before | 2,417–2,487 ms |
 
 Across two runs only the long preview met 500 ms. The creature had already asked a question, so even the no-preview case could use a prepared graph. A fully cold model may take longer. No preview is allowed to speak or write a turn. The final reply uses a preparation only when words, voice signature and temperament match.
+
+### Follow-up measurements
+
+Names can now prepare an installed greeting alongside the private word. An actual submitted name can start worker setup while reading the greeting. A correction can reuse only the matching public greeting. Words, temperament and voice still have to match for the private render.
+
+Two local production WebKit runs scheduled Ilaria with no recognition lead at 3,095 and 3,107 ms. The corrected name Ari took 2,881 and 2,739 ms. Oriana with 4,300 ms of recognition lead took 54 and 56 ms after the final transcript. This did not demonstrate an improvement in unanticipated speech. Only the prepared case met 500 ms.
+
+The separate physical Safari probe sent two new names directly to the production worker after setup. It used the local q8 graph, af_heart, a 0.1 alternate blend and speed 1.12. Worker setup took 15.59 seconds including local transfer. The two requests took 68.72 and 69.89 seconds to return PCM. The direct probe bypassed the application's 15-second render deadline. These timings describe that automated session, not audible playback in a PWA. The pinned graph has one output, a complete waveform. The worker receives no partial audio to schedule while inference is running. The voice model and delivery rules were unchanged.
 
 ## Browser checks
 

@@ -28,7 +28,10 @@ export function concatBytes(parts: readonly Uint8Array[]) {
   return result;
 }
 
-export function parsePng(bytes: Uint8Array): PngChunk[] {
+export function parsePng(bytes: Uint8Array, borrow = false): PngChunk[] {
+  // Synchronous verifiers can borrow views until they return. Never borrow
+  // shared storage which another worker can mutate during verification.
+  const views = borrow && bytes.buffer instanceof ArrayBuffer;
   if (bytes.length < PNG_SIGNATURE.length || PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)) throw new Error("png_signature_invalid");
   const chunks: PngChunk[] = [];
   let offset = PNG_SIGNATURE.length;
@@ -41,7 +44,8 @@ export function parsePng(bytes: Uint8Array): PngChunk[] {
     const typeBytes = bytes.slice(offset + 4, offset + 8);
     const type = new TextDecoder().decode(typeBytes);
     if (!/^[A-Za-z]{4}$/.test(type)) throw new Error("png_chunk_type_invalid");
-    const data = bytes.slice(offset + 8, offset + 8 + length);
+    const data = views ? bytes.subarray(offset + 8, offset + 8 + length)
+      : bytes.slice(offset + 8, offset + 8 + length);
     const expectedCrc = uint32(bytes, offset + 8 + length);
     if (crc32(typeBytes, data) !== expectedCrc) throw new Error(`png_crc_invalid:${type}`);
     chunks.push({ type, data });
@@ -75,7 +79,7 @@ export function imageDigest(chunks: readonly PngChunk[]) {
 }
 
 export function readPortableCardFromPng(source: Uint8Array): PortableCardPngProof {
-  return readPortableCardProof(parsePng(source));
+  return readPortableCardProof(parsePng(source,true));
 }
 
 function readPortableCardProof(chunks: readonly PngChunk[]): PortableCardPngProof {
@@ -86,13 +90,17 @@ function readPortableCardProof(chunks: readonly PngChunk[]): PortableCardPngProo
   return decoded as PortableCardPngProof;
 }
 
+export function verifyPortableCardChunks(chunks: readonly PngChunk[]) {
+  const proof = readPortableCardProof(chunks);
+  const errors = [...verifyAnyWildsCard(proof.asset).errors];
+  if (proof.imageDigest !== imageDigest(chunks)) errors.push("png_image_digest_mismatch");
+  return { ok: errors.length === 0, errors, asset: errors.length ? null : proof.asset, schema: proof.schema };
+}
+
 export function verifyPortableCardPng(source: Uint8Array): { ok: boolean; errors: string[]; asset: PortableCardAsset | null } {
   try {
-    const chunks = parsePng(source);
-    const proof = readPortableCardProof(chunks);
-    const errors = [...verifyAnyWildsCard(proof.asset).errors];
-    if (proof.imageDigest !== imageDigest(chunks)) errors.push("png_image_digest_mismatch");
-    return { ok: errors.length === 0, errors, asset: errors.length ? null : proof.asset };
+    const {ok,errors,asset} = verifyPortableCardChunks(parsePng(source,true));
+    return {ok,errors,asset};
   } catch (error) {
     return { ok: false, errors: [error instanceof Error ? error.message : "wilds_png_proof_invalid"], asset: null };
   }

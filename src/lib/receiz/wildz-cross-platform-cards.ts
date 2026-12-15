@@ -1,13 +1,8 @@
 import { isVerifiedWildzCardDescendant, sameLivingOrigin } from "./wildz-card-descendant";
 import { admitLocallySealedWildsInventory } from "../../features/play/admitted-inventory";
+import { readWildzRestoreSections } from "../../features/play/card-export";
 import {
-  readPortableCardFromPng,
-  readWildzProofAppendsFromPng,
-  verifyPortableCardPng,
-  verifyPortableVaultPng
-} from "../../features/play/card-export";
-import {
-  canonicalPortableCardJson,
+  canonicalPortableCardJson, canonicalHistoryParts,
   portableCardBaseProofAsset,
   verifyAnyWildsCard,
   type PortableCardAsset
@@ -82,11 +77,6 @@ function isCardLike(value: unknown): value is PortableCardAsset {
       || proofKind === "receiz.wilds_living_seal.v2");
 }
 
-function proofMissing(error: unknown, label: "card" | "vault") {
-  const message = error instanceof Error ? error.message : "";
-  return message === (label === "card" ? "wilds_png_proof_missing" : "wilds_vault_proof_missing");
-}
-
 export function extractVerifiedWildzCards(input: {
   pngBasis: Uint8Array | null;
   verifiedPortableSnapshot: unknown | null;
@@ -101,7 +91,14 @@ export function extractVerifiedWildzCards(input: {
 
   const sourceSchemas = new Set<string>();
   const unrelatedDomainSchemas = new Set<string>();
-  const canonicalById = new Map<string, string>();
+  // Admitted assets are frozen. Compare only actual conflicts, one run of
+  // canonical bytes at a time, instead of retaining a second encoded vault.
+  function sameCard(left: PortableCardAsset, right: PortableCardAsset) {
+    if (left === right) return true;
+    const parts = canonicalHistoryParts(right);
+    for (const part of canonicalHistoryParts(left)) if (part !== parts.next().value) return false;
+    return !!parts.next().done;
+  }
   const assetsById = new Map<string, PortableCardAsset>();
   const primaryPngAssetIds = new Set<string>();
   let player: WildsPlayerVaultPayload | null = null;
@@ -157,16 +154,12 @@ export function extractVerifiedWildzCards(input: {
     if (!verified.ok) throw new Error("wildz_restore_card_proof_invalid");
     assertRetirementAuthority(asset);
     admitLocallySealedWildsInventory([asset]);
-    const canonical = canonicalPortableCardJson(asset);
-    const prior = canonicalById.get(asset.id);
-    if (prior !== undefined && prior !== canonical) {
-      const priorAsset = assetsById.get(asset.id)!;
+    const priorAsset = assetsById.get(asset.id);
+    if (priorAsset && !sameCard(priorAsset,asset)) {
       const selected = resolveConflict(priorAsset, asset);
-      canonicalById.set(asset.id, canonicalPortableCardJson(selected));
       assetsById.set(asset.id, selected);
     }
-    if (prior === undefined) {
-      canonicalById.set(asset.id, canonical);
+    if (!priorAsset) {
       assetsById.set(asset.id, asset);
     }
     rememberSchema(schemaOf(asset.manifest));
@@ -174,10 +167,9 @@ export function extractVerifiedWildzCards(input: {
   };
 
   const admitBoundAppend = (asset: PortableCardAsset, basesById: Map<string, string>) => {
-    let verified: ReturnType<typeof verifyAnyWildsCard>;
     let base: PortableCardAsset;
     try {
-      verified = verifyAnyWildsCard(asset);
+      const verified = verifyAnyWildsCard(asset);
       if (!verified.ok) throw new Error(verified.errors[0]);
       base = portableCardBaseProofAsset(asset);
     } catch {
@@ -186,20 +178,16 @@ export function extractVerifiedWildzCards(input: {
     assertRetirementAuthority(asset);
     if (basesById.get(base.id) !== base.proof.digest) throw new Error("wildz_restore_card_proof_invalid");
     admitLocallySealedWildsInventory([asset]);
-    const canonical = canonicalPortableCardJson(asset);
-    const prior = canonicalById.get(asset.id);
-    if (prior !== undefined && prior !== canonical) {
-      const priorAsset = assetsById.get(asset.id)!;
+    const priorAsset = assetsById.get(asset.id);
+    if (priorAsset && !sameCard(priorAsset,asset)) {
       const priorIsVerifiedBase = priorAsset.proof.digest === base.proof.digest
-        && canonicalPortableCardJson(priorAsset) === canonicalPortableCardJson(base);
+        && sameCard(priorAsset,base);
       const selected = priorIsVerifiedBase ? asset : resolveConflict(priorAsset, asset);
-      canonicalById.set(asset.id, canonicalPortableCardJson(selected));
       assetsById.set(asset.id, selected);
       rememberSchema(schemaOf(selected.manifest));
       rememberSchema(schemaOf(selected.proof));
       return;
     }
-    canonicalById.set(asset.id, canonical);
     assetsById.set(asset.id, asset);
     rememberSchema(schemaOf(asset.manifest));
     rememberSchema(schemaOf(asset.proof));
@@ -254,16 +242,15 @@ export function extractVerifiedWildzCards(input: {
 
   const inspectPng = (bytes: Uint8Array, primary = false) => {
     const basesById = new Map<string, string>();
-    let cardProofPresent = false;
+    let sections: ReturnType<typeof readWildzRestoreSections>;
     try {
-      const proof = readPortableCardFromPng(bytes);
-      cardProofPresent = true;
-      rememberSchema(proof.schema);
-    } catch (error) {
-      if (!proofMissing(error, "card")) throw new Error("wildz_restore_card_proof_invalid");
+      sections = readWildzRestoreSections(bytes);
+    } catch {
+      throw new Error("wildz_restore_card_proof_invalid");
     }
-    if (cardProofPresent) {
-      const verified = verifyPortableCardPng(bytes);
+    if (sections.card) {
+      const verified = sections.card;
+      rememberSchema(verified.schema);
       if (!verified.ok || !verified.asset) throw new Error("wildz_restore_card_proof_invalid");
       admitLocallySealedWildsInventory([verified.asset]);
       admit(verified.asset);
@@ -271,7 +258,7 @@ export function extractVerifiedWildzCards(input: {
       if (primary) primaryPngAssetIds.add(verified.asset.id);
     }
 
-    const verified = verifyPortableVaultPng(bytes);
+    const verified = sections.vault;
     const vaultDigest = verified.vaultDigest;
     // Standalone cards carry no vault section. Every other error is fatal.
     if (verified.ok || verified.errors[0] !== "wilds_vault_proof_missing") {
@@ -295,7 +282,7 @@ export function extractVerifiedWildzCards(input: {
     }
 
     try {
-      for (const append of readWildzProofAppendsFromPng(bytes)) {
+      for (const append of sections.appends) {
         rememberSchema(append.schema);
         if (append.kind === "player-vault") {
           if (!vaultDigest || append.base.vaultDigest !== vaultDigest) {

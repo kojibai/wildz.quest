@@ -249,11 +249,11 @@ export function callAddress(phrase:string) {
   return {word:name+".", recall:phrase.endsWith(suffix)};
 }
 
-export function addressAudio(profile:Profile, temperament:string|undefined, recall:boolean) {
+export function addressAudio(profile:Profile, temperament:string|undefined, recall:boolean, installedOnly=false) {
   return withDeadline(async()=>{
     const [lead,tail]=await Promise.all([
-      readClip(addresses,recall ? 1 : 0,profile,temperament),
-      recall ? readClip(addresses,2,profile,temperament) : undefined
+      readClip(addresses,recall ? 1 : 0,profile,temperament,installedOnly),
+      recall ? readClip(addresses,2,profile,temperament,installedOnly) : undefined
     ]);
     if (!lead || (recall && !tail)) return;
     return (word:RenderedVoice)=>tail ? joinSpeech([lead,word,tail],[0,90]) : joinSpeech([lead,word],[0]);

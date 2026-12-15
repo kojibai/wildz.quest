@@ -76,7 +76,10 @@ type SpeakingMoment = Readonly<{
 // Only the active leader or open chat owns unconditioned audio. Up to six phrases,
 // at most 2.3 MB. No text or audio is persisted or shared across cards.
 type PhraseCache = ((phrase:string, voice:ProofVoiceProfile, temperament:string|undefined,
-  signal:AbortSignal, render:()=>Promise<RenderedVoice>)=>Promise<RenderedVoice>) & {has?:(key:string)=>boolean};
+  signal:AbortSignal, render:()=>Promise<RenderedVoice>)=>Promise<RenderedVoice>) & {
+    has?:(key:string)=>boolean;
+    preparedAddress?:(key:string)=>ReturnType<typeof addressAudio> | undefined;
+  };
 
 export function createVoicePhraseCache():PhraseCache {
   const entries = new Map<string, RenderedVoice>();
@@ -118,6 +121,10 @@ export function createVoicePhraseCache():PhraseCache {
   return Object.assign(cache,{has:(key:string)=>entries.has(key)});
 }
 
+function addressKey(voice:ProofVoiceProfile, temperament:string|undefined, recall:boolean) {
+  return JSON.stringify([voice.signature,temperament,recall]);
+}
+
 // Like Coherent, decode the first two installed sentences together. For
 // novel speech reserve one render on the active voice worker. An explicit
 // call can queue work while its worker starts. A draft cannot start one.
@@ -125,9 +132,13 @@ export function createVoicePhraseCache():PhraseCache {
 export function createConversationOpening(cache?:PhraseCache) {
   type Candidate = {key:string; controller:AbortController; audio:Promise<RenderedVoice|undefined>};
   let pending:Candidate[]=[];
+  // Only a verified local pack can be decoded before submission. Reuse
+  // the public lead across name corrections without retaining the name.
+  let addressLead: {key:string; audio:ReturnType<typeof addressAudio>} | undefined;
   const keyFor = (phrase:string, voice:ProofVoiceProfile, temperament?:string) =>
     JSON.stringify([voice.signature,temperament,phrase]);
   function clear() {
+    addressLead=undefined;
     for (const item of pending) item.controller.abort();
     pending=[];
   }
@@ -136,6 +147,8 @@ export function createConversationOpening(cache?:PhraseCache) {
     prepare(text:string, voice:ProofVoiceProfile, temperament:string|undefined,
       render?:(phrase:string,signal:AbortSignal)=>Promise<RenderedVoice|undefined>) {
       const previous=pending;
+      const previousLead=addressLead;
+      addressLead=undefined;
       pending=[];
       let cursor=0;
       for(let i=0;i<2 && cursor<text.length;i++) {
@@ -143,7 +156,13 @@ export function createConversationOpening(cache?:PhraseCache) {
         if (!packed && i) break;
         const end=packed ?? (nextConversationPhraseEnd(text,0,false) || nextConversationPhraseEnd(text,0,true));
         const line=text.slice(cursor,end).trim();
-        const phrase=packed ? line : callAddress(line)?.word ?? line;
+        const address=packed ? undefined : callAddress(line);
+        const phrase=address?.word ?? line;
+        if (address && !cache?.has?.(keyFor(line,voice,temperament))) {
+          const key=addressKey(voice,temperament,address.recall);
+          addressLead=previousLead?.key===key ? previousLead
+            : {key,audio:addressAudio(voice,temperament,address.recall,true)};
+        }
         if(!phrase || /\bsh{2,}\b/i.test(phrase))break;
         const key=keyFor(phrase,voice,temperament);
         // Playback already checks its phrase cache. Avoid redundant decodes
@@ -171,10 +190,12 @@ export function createConversationOpening(cache?:PhraseCache) {
       for(const item of previous) if(!pending.includes(item))item.controller.abort();
     },
     take(cache:ReturnType<typeof createVoicePhraseCache>, playback:AbortSignal):ReturnType<typeof createVoicePhraseCache> {
-      if (!pending.length) return cache;
+      if (!pending.length && !addressLead) return cache;
+      let lead=addressLead;
+      addressLead=undefined;
       const candidates=pending;
       pending=[];
-      const cancel=()=>{ for(const item of candidates)item.controller.abort(); candidates.length=0; };
+      const cancel=()=>{ lead=undefined; for(const item of candidates)item.controller.abort(); candidates.length=0; };
       playback.addEventListener("abort",cancel,{once:true});
       const play:PhraseCache = (phrase,voice,temperament,signal,render) => {
         // A cached lead may precede the next prepared sentence.
@@ -198,6 +219,12 @@ export function createConversationOpening(cache?:PhraseCache) {
         });
       };
       play.has=cache.has;
+      if (lead) play.preparedAddress=key=>{
+        const match=lead?.key===key && !playback.aborted ? lead.audio : undefined;
+        lead=undefined;
+        if (!candidates.length) playback.removeEventListener("abort",cancel);
+        return match;
+      };
       return play;
     }
   };
@@ -926,7 +953,15 @@ export function beginCreatureVoiceStream(
         // second live render behind a cached full line when offline.
         const key = JSON.stringify([neural.signature,speakingMoment.temperament,phrase]);
         if (phrases.has?.(key)) return phrases(phrase,neural,speakingMoment.temperament,inference.signal,render);
-        const join = await addressAudio(neural,speakingMoment.temperament,address.recall);
+        // The final text needs this exact word even on a first encounter.
+        // Start the one CPU worker while the independent public clip loads.
+        const mood = speakingMoment.temperament;
+        if (speakingMoment.neuralOnly && !phrases.has?.(JSON.stringify([neural.signature,mood,address.word]))
+          && !inference.signal.aborted && !document.hidden) prepareLocalNeuralVoice();
+        const preparedLead = phrases.preparedAddress?.(addressKey(neural,mood,address.recall));
+        const installed = preparedLead && await preparedLead;
+        if (inference.signal.aborted) return null;
+        const join = installed ?? await addressAudio(neural,mood,address.recall);
         if (inference.signal.aborted) return null;
         if (join) {
           const word = await phrases(address.word,neural,speakingMoment.temperament,inference.signal,()=>live(address.word));

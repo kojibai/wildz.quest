@@ -74,3 +74,35 @@ test("a cached first sentence does not prevent private preparation of the second
   }
   assert.deepEqual(rendered,["Ari."]);
 });
+
+test("a corrected name reuses only the installed greeting and keeps the final private word",async t=>{
+  const before=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const original=globalThis.fetch;
+  let network=0;
+  globalThis.fetch=async()=>{network++;throw Error("offline");};
+  Object.defineProperty(globalThis,"window",{configurable:true,value:platform});
+  t.after(()=>{
+    globalThis.fetch=original;
+    if(before)Object.defineProperty(globalThis,"window",before);
+    else Reflect.deleteProperty(globalThis,"window");
+  });
+  const voice=wildzStreamingVoiceProfile("expression:0000000100000000");
+  const cache=createVoicePhraseCache(),opening=createConversationOpening(cache);
+  const controller=new AbortController();
+  const start=decodes;
+  const render=async(line:string)=>({samples:new Float32Array([line==="Ari." ? 1 : 0]),sampleRate:24000});
+  opening.prepare("I'll call you Anne.",voice,"gentle",render);
+  opening.prepare("I'll call you Ari.",voice,"gentle",render);
+  const take=opening.take(cache,controller.signal);
+  const key=JSON.stringify([voice.signature,"gentle",false]);
+  assert.ok(await take.preparedAddress?.(key));
+  assert.equal(take.preparedAddress?.(key),undefined);
+  const audio=await take("Ari.",voice,"gentle",controller.signal,async()=>assert.fail("duplicate render"));
+  assert.equal(audio.samples[0],1);
+  assert.equal(decodes-start,1);
+  assert.equal(network,0);
+  opening.prepare("I'll call you Ari.",voice,"gentle",render);
+  const canceled=opening.take(cache,controller.signal);
+  controller.abort();
+  assert.equal(canceled.preparedAddress?.(key),undefined);
+});
