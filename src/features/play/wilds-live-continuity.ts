@@ -1,0 +1,77 @@
+import { WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
+import type { WildsMultiplayerRoom, WildsMultiplayerSnapshot } from "./multiplayer-ledger";
+
+// A room and the global atlas are sampled independently. Gaps in one sample
+// are not departures. Never renew a peer's lease using the observer's clock.
+export function livePeers(previous: readonly WildsPresence[], incoming: readonly WildsPresence[], now = Date.now()) {
+  const peers = new Map<string, WildsPresence>();
+  function add(player: WildsPresence) {
+    const seen = Date.parse(player.lastSeenAt);
+    if (!Number.isFinite(seen) || Math.abs(now - seen) > WILDS_PRESENCE_TTL_MS) return;
+    const old = peers.get(player.playerId);
+    if (!old || seen >= Date.parse(old.lastSeenAt)) peers.set(player.playerId, player);
+  }
+  previous.forEach(add);
+  incoming.forEach(add);
+  return Array.from(peers.values()).filter(player => player.status !== "private");
+}
+
+export function advanceRoom(current: WildsMultiplayerSnapshot | null, next: WildsMultiplayerSnapshot,
+  roomKey: string, selfId: string) {
+  if (next.roomKey !== roomKey) return current;
+  if (!current || current.roomKey !== roomKey) return next;
+  if (next.revision < current.revision) return current;
+  // Expiry can advance without a write. Equal revisions otherwise carry
+  // the same state, including the exact accepted turn.
+  if (next.revision === current.revision && !current.challenges.some(c =>
+    c.state === "offered" && next.challenges.some(n => n.id === c.id && n.state === "expired"))) return current;
+  return preservesDuels(current, next, selfId) ? next : current;
+}
+
+// A presence write can raise the room revision without knowing about an
+// accepted turn. Use the same check for room recovery and either player.
+export function preservesDuels(current: WildsMultiplayerRoom, next: WildsMultiplayerRoom, selfId?: string) {
+  if (!current.battles.length) return true;
+  const byId = new Map(next.battles.map(b => [b.id,b]));
+  for (const existing of current.battles) {
+    if (selfId && !existing.players[selfId]) continue;
+    const candidate = byId.get(existing.id);
+    if (existing.phase !== "active") {
+      if (candidate?.phase === "active") return false;
+      continue;
+    }
+    if (!candidate || candidate.transcript.length < existing.transcript.length ||
+      existing.transcript.at(-1)?.digest !== candidate.transcript[existing.transcript.length - 1]?.digest ||
+      existing.usedIntentIds.some((id,i) => candidate.usedIntentIds[i] !== id)) return false;
+  }
+  return true;
+}
+
+export type LiveRoomView = {
+  snapshot: WildsMultiplayerSnapshot | null;
+  result: WildsMultiplayerSnapshot["battles"][number] | null;
+};
+
+// Pin a finished match through tile changes until its result is acknowledged.
+// Opening the roster must never replay a historical knockout.
+export function receiveLiveRoom(view: LiveRoomView, next: WildsMultiplayerSnapshot, roomKey: string, selfId: string): LiveRoomView {
+  const snapshot = advanceRoom(view.snapshot, next, roomKey, selfId);
+  if (!snapshot || snapshot === view.snapshot) return view;
+  const prior = view.snapshot?.battles.find(b => b.phase === "active" && b.players[selfId]);
+  const finished = prior && snapshot.battles.find(b => b.id === prior.id && b.phase === "settled");
+  return {snapshot, result: finished ?? view.result};
+}
+
+// Sample packet time once per update. Leave a small interpolation margin for
+// jitter without predicting movement through a wall or past a stopped player.
+export function peerTravelFraction(step: {stamp:string; remaining:number}, stamp:string, delta:number) {
+  if (step.stamp !== stamp) {
+    const seconds = (Date.parse(stamp) - Date.parse(step.stamp)) / 1000;
+    step.stamp = stamp;
+    step.remaining = Math.min(.72, Math.max(.1, seconds + .055));
+  }
+  const dt = Math.min(.1, delta);
+  const fraction = step.remaining > dt ? dt / step.remaining : 1;
+  step.remaining = Math.max(0, step.remaining - dt);
+  return fraction;
+}

@@ -12404,31 +12404,88 @@ button.product-purchase-secondary-link {
 .wilds-challenge-incoming button { min-height: 44px; color: #effffa; border: 1px solid rgb(255 255 255 / 14%); background: rgb(255 255 255 / 6%); border-radius: 13px; }
 .wilds-challenge-incoming button.primary { color: #05251b; font-weight: 900; background: #76e9c6; border-color: #76e9c6; }
 
-.wilds-pvp-battle { position: absolute; z-index: 42; inset: 8px; display: grid; align-content: center; gap: 12px; padding: clamp(14px, 3vw, 28px); color: #f3fffb; background: radial-gradient(circle at 50% 30%, rgb(126 235 205 / 18%), transparent 38%), linear-gradient(160deg, rgb(2 17 24 / 96%), rgb(5 32 42 / 97%)); border: 1px solid rgb(126 235 205 / 38%); border-radius: 24px; box-shadow: inset 0 0 80px rgb(0 0 0 / 35%); backdrop-filter: blur(16px); }
-.wilds-pvp-battle > header { display: grid; justify-items: center; gap: 2px; }
-.wilds-pvp-battle > header span { color: #76e9c6; font-size: 10px; font-weight: 900; letter-spacing: .2em; }
-.wilds-pvp-battle > header strong { font-size: 17px; }
-.wilds-pvp-battle > header small { color: rgb(235 255 249 / 65%); }
-.wilds-pvp-fighters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.wilds-pvp-fighters > div { display: grid; gap: 5px; padding: 13px; border: 1px solid rgb(255 255 255 / 10%); background: rgb(255 255 255 / 5%); border-radius: 16px; }
-.wilds-pvp-fighters > div.opponent { text-align: right; }
-.wilds-pvp-fighters span { color: #76e9c6; font-size: 9px; font-weight: 900; letter-spacing: .12em; }
-.wilds-pvp-fighters strong { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.wilds-pvp-fighters [role="progressbar"] { height: 8px; overflow: hidden; background: rgb(0 0 0 / 38%); border-radius: 999px; }
-.wilds-pvp-fighters [role="progressbar"] i { display: block; height: 100%; background: linear-gradient(90deg, #37d688, #b6ff79); border-radius: inherit; }
-.wilds-pvp-battle > p { min-height: 34px; margin: 0; color: rgb(235 255 249 / 72%); font-size: 11px; line-height: 1.5; text-align: center; }
-.wilds-pvp-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.wilds-pvp-actions button { display: grid; min-height: 54px; gap: 2px; padding: 8px; color: #effffa; border: 1px solid rgb(126 235 205 / 24%); background: rgb(126 235 205 / 8%); border-radius: 13px; }
-.wilds-pvp-actions button:disabled { opacity: .42; }
-.wilds-pvp-actions span { font-size: 9px; }
-.wilds-pvp-result { display: grid; justify-items: center; gap: 4px; }
-.wilds-pvp-result strong { color: #fff0a6; font-size: 28px; }
-.wilds-pvp-result span { font-size: 10px; }
-.wilds-pvp-result button { margin-top: 6px; min-height: 36px; padding: 0 18px; border: 1px solid rgba(255, 240, 166, .52); border-radius: 999px; color: #201608; background: linear-gradient(135deg, #fff5bd, #e9bd54); font: 800 11px/1 var(--font-sans); letter-spacing: .04em; box-shadow: 0 8px 24px rgba(0, 0, 0, .22); }
+/* The field stays visible between the two health bars and the move tray. */
+.wilds-pvp-battle {
+  position: fixed; inset: 0; z-index: 76; display: flex; flex-direction: column; align-items: center;
+  padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  color: #f3fffb; background: linear-gradient(#041b19a6, transparent 26%, transparent 68%, #021a18bf);
+  font-family: var(--font-sans); outline: none;
+}
+.wilds-pvp-battle > * { width: min(100%, 490px); }
+.wilds-pvp-battle > header, .wilds-pvp-result { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.wilds-pvp-battle > header strong { text-shadow: 0 1px 5px #000; font-size: 13px; letter-spacing: .05em; }
+.wilds-pvp-battle button { min-height: 44px; padding: 0 14px; border-radius: 16px; color: inherit; background: #102f29ed; border: 1px solid #98f5c94d; font: 750 13px/1.15 var(--font-sans); touch-action: manipulation; }
+.wilds-pvp-battle > header button { background: #081e1ad9; border-radius: 24px; }
+.wilds-pvp-fighters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 6px; }
+.wilds-pvp-fighters > div, .wilds-pvp-battle > footer {
+  --side: #87f1ca; display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; padding: 10px 13px; border: 1px solid #b1e2cf45;
+  border-radius: 19px; background: linear-gradient(150deg,#163831ef,#071c1cea); box-shadow: 0 4px 14px #01140d30;
+}
+.wilds-pvp-fighters > div.opponent { --side: #ffc98d; text-align: right; }
+.wilds-pvp-fighters span, .wilds-pvp-fighters strong { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.wilds-pvp-fighters span, .wilds-pvp-battle footer > small { color: var(--side); font-size: 10px; font-weight: 850; text-transform: uppercase; letter-spacing: .12em; }
+.wilds-pvp-fighters strong { font-size: 17px; }
+.wilds-pvp-fighters small { font: 700 11px var(--font-sans); font-variant-numeric: tabular-nums; }
+.wilds-pvp-fighters [role="progressbar"] { height: 7px; overflow: hidden; background: #ffffff24; border-radius: 999px; }
+.wilds-pvp-fighters [role="progressbar"] i { display: block; height: 100%; background: var(--side); border-radius: inherit; }
+.wilds-pvp-fighters .opponent i { margin-left:auto; }
+.wilds-pvp-battle > footer { margin-top: auto; padding: 12px; text-align: center; gap: 9px; }
+.wilds-pvp-battle footer p { margin: 0; color: #e8fff7; font-size: 13px; line-height: 1.35; }
+.wilds-pvp-battle footer p:empty { display: none; }
+.wilds-pvp-actions { display: grid; grid-template-columns: 1fr 1fr .8fr; gap: 7px; }
+.wilds-pvp-actions.exit { grid-template-columns: 1fr 1fr; }
+.wilds-pvp-actions button { display: grid; align-content: center; min-height: 62px; gap: 4px; padding: 7px 4px; overflow-wrap:anywhere; color: #07271e; background: linear-gradient(145deg, #bdffdf, #60dbb5); }
+.wilds-pvp-actions button:last-child { color: #ffe5b8; border-color: #ffe5b861; background: #312d21; }
+.wilds-pvp-actions button:disabled { opacity: .58; }
+.wilds-pvp-battle button:active:enabled { transform: scale(.97); }
+.wilds-pvp-actions span { font-size: 10px; }
+.wilds-pvp-result strong { color: #fff0a6; font-size: 22px; }
+.wilds-pvp-result button { background: #a1f4cf; color: #07271e; }
+@media(max-height:520px) {
+  .wilds-pvp-battle { padding-block: 4px; }
+  .wilds-pvp-battle > header { position:absolute; top:6px; width:auto; }
+  .wilds-pvp-battle > header strong { display:none; }
+  .wilds-pvp-fighters { margin-top:0; gap: 86px; }
+  .wilds-pvp-fighters > div { padding:5px 10px; gap:1px; }
+  .wilds-pvp-fighters strong { font-size:14px; }
+  .wilds-pvp-battle > footer { width:min(100%,680px); padding:5px; gap:4px; }
+  .wilds-pvp-battle footer p { font-size:11px; }
+  .wilds-pvp-battle footer > small { position:absolute; left:12px; top:58%; max-width:90px; background:#07271ee0; padding:5px; border-radius:9px; }
+  .wilds-pvp-actions button { min-height:44px; }
+}
+.wilds-pvp-fighters > div { position: relative; }
+.wilds-pvp-fighters [data-hurt="true"] i { background: #ff9278; }
+.wilds-pvp-fighters b {
+  position: absolute; top: 100%; left: 45%; color: #fff2c6; font-size: 25px;
+  text-shadow: 0 2px 4px #311; animation: duel-hit 950ms ease-out both; pointer-events: none;
+}
+.wilds-pvp-battle > .wilds-duel-line {
+  position: absolute; bottom: 61%; width: min(47vw, 210px); left: max(4%, 50% - 230px);
+  padding: 9px 13px; border: 1px solid #95ffcc91; border-radius: 18px 18px 18px 4px;
+  background: #092422ed; color: #fff8df; font-size: 14px; line-height: 1.28; font-weight: 650;
+  animation: duel-line 3.2s ease-out both; pointer-events: none; overflow-wrap: anywhere;
+}
+.wilds-duel-line strong { display:block; color:#91faca; font-size:12px; margin-bottom:2px; }
+@keyframes duel-line { 0%, 88% { opacity:1; } 100% { opacity:0; } }
+@keyframes duel-hit {
+  0% { opacity:0; transform:translateY(0); }
+  25%,70% { opacity:1; }
+  100% { opacity:0; transform:translateY(36px); }
+}
+@media (max-height: 600px) {
+  .wilds-pvp-battle > .wilds-duel-line { bottom:auto; top:25%; width:min(25vw,170px); left:3%; font-size:12px; }
+  .wilds-pvp-fighters b { display:none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wilds-pvp-fighters b { animation-name:duel-line; }
+  .wilds-pvp-battle button:active:enabled { transform:none; }
+}
+
 .wilds-live-notice { position: absolute; z-index: 70; right: 12px; bottom: 12px; max-width: min(380px, calc(100% - 24px)); padding: 10px 14px; color: #eafff9; font-size: 11px; border: 1px solid rgb(126 235 205 / 34%); background: rgb(3 20 27 / 94%); border-radius: 13px; box-shadow: 0 15px 40px rgb(0 0 0 / 34%); }
 .wilds-remote-nameplate { display: grid; min-width: 90px; justify-items: center; gap: 1px; padding: 4px 7px; color: #effffa; pointer-events: none; background: rgb(3 20 27 / 94%); border: 1px solid rgb(126 235 205 / 30%); border-radius: 9px; backface-visibility: hidden; contain: paint; }
 .wilds-remote-nameplate span { max-width: 120px; overflow: hidden; font-size: 9px; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
 .wilds-remote-nameplate small { color: #76e9c6; font-size: 7px; }
+.wilds-stage.pvp-active .wilds-world-label,
 .wilds-stage.pvp-active .wilds-remote-nameplate { display: none; }
 
 @media (max-width: 640px) {
@@ -12436,10 +12493,6 @@ button.product-purchase-secondary-link {
   .wilds-audio-overlay { top: 65px; left: 8px; }
   .wilds-live-roster { top: 108px; right: 8px; width: calc(100% - 16px); max-height: calc(100% - 116px); }
   .wilds-player-sheet { right: 8px; bottom: 8px; width: calc(100% - 16px); }
-  .wilds-pvp-battle { inset: 5px; gap: 8px; padding: 11px; border-radius: 18px; }
-  .wilds-pvp-fighters > div { padding: 9px; }
-  .wilds-pvp-actions { gap: 5px; }
-  .wilds-pvp-actions button { min-height: 50px; padding: 6px 4px; }
 }
 .wilds-card-back-scroll > *, .wilds-card-back section, .wilds-card-back dl, .wilds-card-back dl div { min-width: 0; }
 .wilds-card-back header, .wilds-card-back footer { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }

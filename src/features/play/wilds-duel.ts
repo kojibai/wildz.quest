@@ -1,0 +1,105 @@
+import { creatureForm, creatureForms } from "./creature-catalog";
+import { battleElement, type BattleFighter, type BattleState } from "./battle-engine";
+import { abilityDetail, type PvpBattle, type PvpFighter } from "./pvp-battle-engine";
+import type { WildsBattleSide } from "./wilds-battle-motion";
+import type { WildsChallenge } from "./multiplayer-challenge";
+import type { CardKaiAppearance } from "./card-kai-appearance";
+
+// Compact presentation only. Neither the private card nor its history travels
+// in the room, and the appearance never enters the battle transcript digest.
+export type DuelLook = Pick<CardKaiAppearance, "palette" | "anatomy" | "cadenceMs" | "face" | "morphology" | "fingerprint"> & {
+  formId: string; proofDigest: string;
+};
+export type FieldDuel = { battle: PvpBattle; selfId: string; challenge?: WildsChallenge };
+
+function participant(fighter: PvpFighter, challenge?: WildsChallenge) {
+  const {card, hp, maxHp} = fighter;
+  const view = challenge?.challengerId === fighter.playerId ? challenge.challengerLook : challenge?.opponentLook;
+  const look = view?.proofDigest === card.proofDigest && creatureForm(view.formId) ? view : undefined;
+  // Rooms opened on an older client may only have the catalog move pair.
+  const form = (look && creatureForm(look.formId)) ?? creatureForms.find(form =>
+    form.abilities.every((move, slot) => move.name === card.abilities[slot]?.name));
+  const { power, guard, speed } = card.stats;
+  const actor: BattleFighter = { id:card.assetId, name:card.name, hp, maxHp, hpRatio:hp/maxHp,
+    power, guard, speed, element:battleElement(form?.element), energy:0, focus:0, combo:0, conditions:[] };
+  return {actor, look, form};
+}
+
+/** Animate exactly the server's resolved actions in speed order from either seat. */
+export function projectFieldDuel({ battle, selfId, challenge }: FieldDuel) {
+  const other = battle.playerOrder.find(id => id !== selfId)!;
+  const player = participant(battle.players[selfId]!, challenge);
+  const wild = participant(battle.players[other]!, challenge);
+  const last = battle.transcript.at(-1);
+  const strikes: WildsBattleSide[] = [];
+  const slots = { player:0, wild:0 } as Record<WildsBattleSide, 0 | 1>;
+  const guards = {player:false, wild:false};
+  for (const action of last?.actions ?? []) {
+    const side = action.playerId === selfId ? "player" : "wild";
+    if (action.type !== "ability") { if (action.type === "guard" || action.type === "timeout") guards[side] = true; continue; }
+    strikes.push(side);
+    const card = battle.players[action.playerId]!.card;
+    if (action.detail === abilityDetail(card, 1, action.damage)) slots[side] = 1;
+  }
+  const frame: BattleState = {
+    encounterSeed: battle.seed, phase:"wild_turn", turn:last?.turn ?? battle.turn,
+    player:player.actor, wild:wild.actor, intent:{ kind:"recover", power:0, label:"Recover", detail:"" },
+    transcript:last ? [{ turn:last.turn, action:guards.player || guards.wild ? "guard" : "ability", detail:last.actions.map(a=>a.detail).join(" "),
+      playerHp:player.actor.hp, wildHp:wild.actor.hp }] : []
+  };
+  return {player, wild, frame, strikes, slots, guards};
+}
+
+// Reactions only describe accepted events. A pending choice cannot give away
+// the other player's move or trigger a second line on a heartbeat.
+export function duelReaction(battle: PvpBattle, selfId: string) {
+  const self = battle.players[selfId];
+  const rival = battle.players[battle.playerOrder.find(id => id !== selfId)!];
+  const last = battle.transcript.at(-1);
+  if (!self || !rival || battle.phase === "void" || battle.resultReason === "forfeit") return null;
+  if (!last) return {
+    text: rival.card.stats.speed > self.card.stats.speed
+      ? `${rival.card.name} is quick. Watch their first move!` : `Ready? Let's show ${rival.card.name} what we can do!`,
+    tone: "alert" as const
+  };
+  if (battle.winnerId === selfId) return {text: "We make a good team!", tone: "joy" as const};
+  const hit = last.actions.find(action => action.playerId !== selfId && action.damage > 0);
+  if (hit && !self.hp) return {text: "That stung. Stay close for a little?", tone: "soft" as const};
+  if (hit && self.hp <= self.maxHp * .3 && self.hp + hit.damage > self.maxHp * .3)
+    return {text: "I'm still here. Help me guard!", tone: "soft" as const};
+  if (hit && last.actions.some(action => action.playerId === selfId && action.type === "guard") &&
+      !battle.transcript.at(-2)?.actions.some(action => action.playerId === selfId && action.type === "guard"))
+    return {text: "We knew when to move that time.", tone: "joy" as const};
+  if (last.turn === 1 && hit && last.actions[0] === hit)
+    return {text: `${rival.card.name} got the first hit. Stay with me!`, tone: "alert" as const};
+  return null;
+}
+
+// Pick a clear sight line once on entry. Later position packets must never
+// turn the camera or move a fighter mid-strike.
+export function duelStage(origin: {x:number; z:number}, ground: (x:number,z:number) => number,
+  obstacles: readonly {position:{x:number;z:number}; radius:number}[], peers: readonly {x:number;z:number}[]) {
+  let best = {yaw:0, leftY:0, rightY:0};
+  let lowest = Infinity;
+  for (let i=0; i<8; i++) {
+    const yaw = i*Math.PI/4, sin = Math.sin(yaw), cos = Math.cos(yaw);
+    const leftY = ground(origin.x-.84*cos,origin.z+.84*sin);
+    const rightY = ground(origin.x+.84*cos,origin.z-.84*sin);
+    let cost = Math.abs(leftY-rightY) + Math.abs(leftY) + Math.abs(rightY);
+    for (const distance of [1.5, 3, 5]) {
+      const rise = ground(origin.x + distance*sin,origin.z + distance*cos);
+      if (rise > distance*.35) cost += 12;
+    }
+    function score(point:{x:number;z:number},radius:number) {
+      const dx=point.x-origin.x, dz=point.z-origin.z;
+      const depth=dx*sin+dz*cos, lateral=Math.abs(dx*cos-dz*sin);
+      if (depth > -radius && depth < 6+radius && lateral < radius+1.35) cost += 4;
+      if (Math.hypot(depth,lateral-.84) < radius+.36) cost += 10;
+    }
+    for(const obstacle of obstacles) score(obstacle.position,obstacle.radius);
+    for(const peer of peers) score(peer,.42);
+    if (cost < lowest) { best = {yaw,leftY,rightY}; lowest = cost; }
+    if (!lowest) break;
+  }
+  return best;
+}

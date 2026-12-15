@@ -336,7 +336,7 @@ export function WildsCreatureActor({
     writeWildsCompanionAnimation(walking.current, gait?.current ?? null, delta);
     const now = performance.now();
     const time = now / 1_000;
-    const speaking = fieldExpression && now < fieldExpression.end && framePose === "curious" ? fieldExpression : null;
+    const speaking = fieldExpression && now < fieldExpression.end && (framePose === "curious" || framePose === "brace" || framePose === "weakened") ? fieldExpression : null;
     const emphasis = speaking ? Math.sin(Math.PI * Math.min(1,(now-speaking.start)/730)) * readability.motionScale : 0;
     const call=viewer && fieldExpression?.call;
     faceSurface.speech.value = (call?.mouth ?? speaking?.mouth ?? 0)*readability.motionScale;

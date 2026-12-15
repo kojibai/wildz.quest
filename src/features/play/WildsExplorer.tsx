@@ -308,6 +308,7 @@ export function WildsExplorer({
   onBootPlant,
   sceneFloorY = 0,
   remote = false,
+  remoteTravel,
   running = false,
   crouched = false,
   presenceMotion,
@@ -336,6 +337,7 @@ export function WildsExplorer({
   groundSurfaceAt?: (x: number, z: number) => number;
   sceneFloorY?: number;
   remote?: boolean;
+  remoteTravel?: MutableRefObject<{moving:boolean}>;
   running?: boolean;
   crouched?: boolean;
   presenceMotion?: WildsPresenceMotion;
@@ -502,7 +504,7 @@ export function WildsExplorer({
     faceSurface.blink.value = sampleWildsBlink(blinkProfile, now, sleeping, readability.motionScale);
     const gait = gaitPose.current;
     if (!remote) writeWildsExplorerGait(gait, groundGait, now);
-    const moving = remote ? now < movingUntil.current : gait.moving;
+    const moving = remote ? (remoteTravel?.current.moving ?? (now < movingUntil.current)) : gait.moving;
     const aerialMode = aerialStateRef?.current.mode ?? "ground";
     const vertical = verticalTraversalRef?.current;
     const swimming = !sleeping && vertical?.layer === "water";
@@ -590,7 +592,7 @@ export function WildsExplorer({
     const nextPitch = remote && readability.motionScale !== 0
       ? THREE.MathUtils.damp(root.current.rotation.x, bodyPitch, 7, delta)
       : THREE.MathUtils.lerp(bodyPitch, swim.pitch, wet);
-    const turnBlend = remote ? .11 : wet && motion ? 1 - Math.exp(-12 * dt) : 1;
+    const turnBlend = remote ? 1 - Math.exp(-9 * dt) : wet && motion ? 1 - Math.exp(-12 * dt) : 1;
     let pivot = 0;
     if (eyePoseRef) {
       const eye=eyePoseRef.current;

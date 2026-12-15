@@ -1,0 +1,42 @@
+"use client";
+import { useEffect, useState } from "react";
+import { Canvas } from "@react-three/fiber";
+import { sealCollectedCard } from "@/features/play/portable-card";
+import { WildsMultiplayer } from "@/features/play/WildsMultiplayer";
+import { useWildsMultiplayer } from "@/features/play/use-wilds-multiplayer";
+import { WildsFieldDuel } from "@/features/play/WildsFieldDuel";
+
+export function FieldDuelFixture() {
+  const [seat,setSeat] = useState("");
+  useEffect(() => setSeat(location.search.includes("seat=2") ? "2" : "1"), []);
+  return seat ? <Player seat={seat}/> : null;
+}
+
+function Player({seat}: {seat:string}) {
+  const [card] = useState(() => sealCollectedCard({ formId:seat === "2" ? "voltray-1" : "mintcub-1",
+    ownerReceizId:"explorer"+seat, encounterId:"duel-fixture-"+seat,capturedAt:"2026-09-13T12:00:00.000Z" }));
+  const [open,setOpen] = useState(false);
+  const [position, setPosition] = useState({x:12 + Number(seat), z:8});
+  useEffect(() => {
+    function step(event: KeyboardEvent) {
+      if (event.key === "ArrowRight") setPosition(prior => ({...prior, x:prior.x + .12}));
+    }
+    window.addEventListener("keydown", step);
+    return () => window.removeEventListener("keydown", step);
+  }, []);
+  const multiplayer = useWildsMultiplayer({enabled:true,style:"female",position,surfaceOpen:open,activeCard:card,cardAdmission:null});
+  const battle = multiplayer.activeBattle;
+  return <div className="wilds-stage" style={{height:"100dvh",width:"100vw"}}>
+    <output hidden data-peer={multiplayer.remotePlayers[0]?.x} data-local={position.x} />
+    <Canvas camera={{position:[0,2,4],fov:49}}>
+      <color attach="background" args={["#b9dce2"]}/>
+      <hemisphereLight intensity={2.1}/>
+      <directionalLight intensity={1.9} position={[3,6,4]}/>
+      <mesh rotation={[-Math.PI/2,0,0]}><planeGeometry args={[45,45]}/><meshStandardMaterial color="#618463"/></mesh>
+      {battle && <WildsFieldDuel key={battle.id} place={() => ({yaw:Math.PI/4,leftY:0,rightY:0})} reducedMotion={false} suspended={false}
+        duel={{battle,selfId:multiplayer.selfId,challenge:multiplayer.snapshot?.challenges.find(c=>c.id===battle.challengeId)}}/>}
+    </Canvas>
+    <WildsMultiplayer multiplayer={multiplayer} interactionEnabled={!battle} battleModalOwned={!!battle}
+      dismissSignal={0} modalOwned={!!multiplayer.incomingChallenge} position={position} onRosterOpenChange={setOpen}/>
+  </div>;
+}

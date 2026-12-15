@@ -69,6 +69,15 @@ export function canInteractWithPresence(player: WildsPresence, position: { x: nu
     && presenceDistance(player, position) <= WILDS_INTERACTION_DISTANCE;
 }
 
+const MAX_PRESENCE_SPEED = 12;
+
+export function presenceCatchUpMs(previous: {x:number;z:number}, next: {x:number;z:number}, sinceAckMs: number) {
+  const travelMs = Math.hypot(next.x-previous.x, next.z-previous.z) * 1000 / MAX_PRESENCE_SPEED;
+  // Cross the speed boundary by one clock tick. The server divides by
+  // whole milliseconds and can otherwise round an exact 12 slightly up.
+  return travelMs <= 250 ? 0 : Math.max(0, Math.floor(travelMs - sinceAckMs) + 1);
+}
+
 export function validatePresenceMove(
   previous: { x: number; z: number; at: string } | null,
   next: { x: number; z: number; at: string }
@@ -79,7 +88,7 @@ export function validatePresenceMove(
   if (!previous) return { ok: true as const };
   const elapsedSeconds = Math.max(0.25, (Date.parse(next.at) - Date.parse(previous.at)) / 1_000);
   const distance = Math.hypot(next.x - previous.x, next.z - previous.z);
-  if (distance / elapsedSeconds > 12) return { ok: false as const, error: "wilds_presence_teleport_rejected" };
+  if (distance / elapsedSeconds > MAX_PRESENCE_SPEED) return { ok: false as const, error: "wilds_presence_teleport_rejected" };
   return { ok: true as const };
 }
 

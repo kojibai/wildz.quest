@@ -93,7 +93,7 @@ const elementConditions: Readonly<Record<BattleElement, Exclude<BattleConditionK
   Stone: "fractured"
 };
 
-function battleElement(value: string | undefined): BattleElement {
+export function battleElement(value: string | undefined): BattleElement {
   return elements.find((element) => element.toLowerCase() === value?.toLowerCase()) ?? "Prism";
 }
 

@@ -1,3 +1,4 @@
+import { preservesDuels } from "./wilds-live-continuity";
 import { deriveKaiKlokMoment } from "./kai-klok-moment";
 import type { WildsRoamingEncounterNotice } from "./wilds-roaming-encounter";
 import { sanitizeWildsRoamingPresence, type WildsRoamingCreaturePresence } from "./wilds-roaming-presence";
@@ -19,7 +20,7 @@ import {
   type WildsPresence,
   type WildsRoomMessage
 } from "./multiplayer-core";
-import { createPvpBattle, submitPvpIntent, type PvpBattle, type PvpCard, type PvpIntent } from "./pvp-battle-engine";
+import { concedeFriendlyDuel, createPvpBattle, submitPvpIntent, type PvpBattle, type PvpCard, type PvpIntent } from "./pvp-battle-engine";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 
 export type WildsMultiplayerRoom = {
@@ -45,7 +46,7 @@ export type WildsMultiplayerSnapshot = WildsMultiplayerRoom & {
 
 const ledgerKey = Symbol.for("receiz.wilds.multiplayer-ledger.v1");
 
-function rooms() {
+function rooms(): Map<string, WildsMultiplayerRoom> {
   const root = globalThis as typeof globalThis & { [ledgerKey]?: Map<string, WildsMultiplayerRoom> };
   return (root[ledgerKey] ??= new Map());
 }
@@ -73,8 +74,8 @@ function cleanRoom(room: WildsMultiplayerRoom, now: string): WildsMultiplayerRoo
       .map((challenge) => challenge.state === "offered" && Date.parse(challenge.expiresAt) < nowMs
         ? { ...challenge, state: "expired" as const, closedAt: now, revision: challenge.revision + 1 }
         : challenge)
-      .slice(-20),
-    battles: room.battles.slice(-12),
+      .filter((item, i, all) => i >= all.length - 20 || item.state === "active" || item.state === "offered"),
+    battles: room.battles.filter((item, i, all) => i >= all.length - 12 || item.phase === "active"),
     roamingEncounters: (room.roamingEncounters ?? []).filter(notice => notice.expiresKaiUPulse > deriveKaiKlokMoment({ occurredAt: now, authority: "world" }).uPulse).slice(-24)
   };
 }
@@ -108,7 +109,7 @@ export function admitWildsMultiplayerRoom(value: WildsMultiplayerRoom) {
     throw new Error("wilds_multiplayer_room_invalid");
   }
   const current = rooms().get(value.roomKey);
-  if (!current || value.revision > current.revision) rooms().set(value.roomKey, value);
+  if (!current || (value.revision > current.revision && preservesDuels(current, value))) rooms().set(value.roomKey, value);
   return rooms().get(value.roomKey)!;
 }
 
@@ -133,10 +134,9 @@ export function getWildsAtlasPresence(input: {
   maxClusters?: number;
 }) {
   const now = input.now ?? Date.now();
-  const nowIso = new Date(now).toISOString();
   const newestByPlayer = new Map<string, WildsPresence>();
   for (const stored of rooms().values()) {
-    for (const player of cleanRoom(stored, nowIso).players) {
+    for (const player of expirePresence(stored.players, now)) {
       const current = newestByPlayer.get(player.playerId);
       if (!current || Date.parse(player.lastSeenAt) > Date.parse(current.lastSeenAt)) {
         newestByPlayer.set(player.playerId, player);
@@ -287,6 +287,7 @@ export function mutateWildsChallenge(input: {
   opponentId?: string;
   challengeId?: string;
   card: PvpCard;
+  look?: import("./wilds-duel").DuelLook;
   mode?: "friendly" | "card_stake" | "money_stake";
   now?: string;
 }) {
@@ -308,6 +309,7 @@ export function mutateWildsChallenge(input: {
       challengerCard: input.card,
       offeredAt: now
     });
+    if (input.look) challenge = { ...challenge, challengerLook: input.look };
     challenges = [...challenges, challenge];
   } else {
     const current = challenges.find((candidate) => candidate.id === input.challengeId);
@@ -318,6 +320,9 @@ export function mutateWildsChallenge(input: {
         ? declineChallenge(current, input.actorId, now)
         : cancelChallenge(current, input.actorId, now);
     if (challenge.state === "accepted") {
+      assertParticipantAvailable(room, challenge.challengerId);
+      assertParticipantAvailable(room, challenge.opponentId);
+      if (input.look) challenge = { ...challenge, opponentLook: input.look };
       const battle = createPvpBattle({
         challengeId: challenge.id,
         playerA: { playerId: challenge.challengerId, card: challenge.challengerCard },
@@ -337,7 +342,8 @@ export function submitWildsBattleIntent(input: {
   roomKey: string;
   actorId: string;
   battleId: string;
-  intent: PvpIntent;
+  expectedTurn: number;
+  intent: PvpIntent | {type:"concede"};
   intentId: string;
   now?: string;
 }) {
@@ -345,10 +351,17 @@ export function submitWildsBattleIntent(input: {
   const room = roomOrThrow(input.roomKey);
   const current = room.battles.find((battle) => battle.id === input.battleId);
   if (!current) throw new Error("wilds_pvp_not_found");
-  const battle = submitPvpIntent(current, input.actorId, input.intent, input.intentId);
-  const battles = room.battles.map((candidate) => candidate.id === battle.id ? battle : candidate);
+  if (current.turn !== input.expectedTurn) throw new Error("wilds_pvp_turn_conflict");
+  const battle = input.intent.type === "concede"
+    ? concedeFriendlyDuel(current, input.actorId, input.intentId)
+    : submitPvpIntent(current, input.actorId, input.intent, input.intentId);
+  // Retention is by completion order. A duel can outlive the entire history window.
+  const battles = [...room.battles.filter(candidate => candidate.id !== battle.id), battle];
   const challenges = battle.phase === "settled"
-    ? room.challenges.map((challenge) => challenge.id === battle.challengeId ? { ...challenge, state: "settled" as const, closedAt: now, revision: challenge.revision + 1 } : challenge)
+    ? [...room.challenges.filter(c => c.id !== battle.challengeId),
+      ...room.challenges.filter(c => c.id === battle.challengeId).map(c => ({
+        ...c, state: "settled" as const, closedAt: now, revision: c.revision + 1
+      }))]
     : room.challenges;
   const saved = save({ ...room, battles, challenges, capabilities: undefined } as unknown as WildsMultiplayerRoom, now);
   return { battle, snapshot: snapshot(saved) };

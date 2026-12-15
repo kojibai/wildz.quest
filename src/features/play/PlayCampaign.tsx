@@ -4995,6 +4995,10 @@ export function PlayCampaign({
               }}
               presentJoystickMovement={presentJoystickMovement}
               battleMotion={wildBattleMotion}
+              duel={exclusiveOwner === "combat" && combatSurface === "pvp" && multiplayer.activeBattle ? {
+                battle: multiplayer.activeBattle, selfId: multiplayer.selfId,
+                challenge: multiplayer.snapshot?.challenges.find(item => item.id === multiplayer.activeBattle?.challengeId)
+              } : undefined}
               constructionTerrainPads={constructionTerrainPads}
               monumentLightState={monumentLightState}
               onWorldReady={handleWorldReady}

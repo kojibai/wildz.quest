@@ -8,6 +8,8 @@ export type WildsChallenge = {
   challengerId: string;
   opponentId: string;
   challengerCard: PvpCard;
+  challengerLook?: import("./wilds-duel").DuelLook;
+  opponentLook?: import("./wilds-duel").DuelLook;
   opponentCard: PvpCard | null;
   mode: "friendly" | "card_stake";
   state: WildsChallengeState;

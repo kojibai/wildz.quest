@@ -74,7 +74,7 @@ function faceContact(node: Group, target: Vector3, scratch: Vector3, weight: num
   node.rotation.set(0, Math.atan2(scratch.x, scratch.z) * weight, 0);
 }
 
-export function WildsBattleMotion({ battle, player, wild, playerFormId, wildFormId, reducedMotion, suspended, control }: {
+export function WildsBattleMotion({ battle, player, wild, playerFormId, wildFormId, reducedMotion, suspended, control, duel, onDuelImpact }: {
   battle: BattleState | null;
   player: WildsBattleActorMount;
   wild: WildsBattleActorMount;
@@ -83,6 +83,8 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
   reducedMotion: boolean;
   suspended: boolean;
   control?: WildsBattleMotionControl;
+  duel?: Pick<ReturnType<typeof import("./wilds-duel").projectFieldDuel>, "strikes" | "slots">;
+  onDuelImpact?: () => void;
 }) {
   const previous = useRef<BattleState | null>(null);
   const motion = useRef<BattleMotion | null>(null);
@@ -111,7 +113,9 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
     const current = feedback ? feedback.battle : battle;
     if (current !== previous.current) {
       if (current !== battle && current?.player.id !== previous.current?.player.id) return;
-      const strikes = feedback?.strikes ?? wildsBattleStrikes(previous.current, current);
+      const strikes = duel
+        ? previous.current?.turn === current?.turn && previous.current?.transcript.length ? [] : duel.strikes
+        : feedback?.strikes ?? wildsBattleStrikes(previous.current, current);
       if (motion.current) {
         resetActor(player);
         resetActor(wild);
@@ -121,7 +125,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
       wild.attack.current = null;
       player.pose.current = null;
       previous.current = current;
-      motion.current = strikes.length ? { strikes, playerSlot: feedback?.playerSlot ?? 0, wildSlot: feedback?.wildSlot ?? 0,
+      motion.current = strikes.length ? { strikes, playerSlot: duel?.slots.player ?? feedback?.playerSlot ?? 0, wildSlot: duel?.slots.wild ?? feedback?.wildSlot ?? 0,
         gesture: null, index: 0, elapsed: 0, sampled: 0, contacted: false,
         guarded: current?.transcript.at(-1)?.action === "guard",
         focused: current?.transcript.at(-1)?.action === "focus" } : null;
@@ -132,7 +136,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
       const intent = !reducedMotion && current?.phase === "player_turn" ? current.intent : undefined;
       // A winded companion shifts its weight after contact. Keep movement and
       // the next input immediate, without extending the accepted strike.
-      player.pose.current = !reducedMotion && current && current.player.hpRatio <= .3
+      player.pose.current = !duel && !reducedMotion && current && current.player.hpRatio <= .3
         ? current.player.hp === 0 ? "weakened" : "brace"
         : null;
       wild.pose.current = intent?.kind === "break" ? "coil" : intent?.kind === "recover" ? "brace" : null;
@@ -158,7 +162,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
     if (!active.gesture) {
       active.gesture = side === "player"
         ? projectWildsBattleGesture(current.player, active.playerSlot, "", playerFormId)
-        : projectWildsBattleGesture(current.wild, active.wildSlot, current.encounterSeed, wildFormId);
+        : projectWildsBattleGesture(current.wild, active.wildSlot, duel ? "" : current.encounterSeed, wildFormId);
       flashMaterial.current?.color.set(active.guarded ? "#89e4de" : active.focused ? "#c2d1ff" : active.gesture.color);
       projectileMaterial.current?.color.set(active.gesture.color);
       if (process.env.NODE_ENV !== "production") {
@@ -275,6 +279,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
         active.contacted = true;
         active.elapsed = Math.min(active.elapsed, contactMs + 48);
         control?.onImpact();
+        onDuelImpact?.();
         if (process.env.NODE_ENV !== "production") {
           const separation = thrown && projectile.current?.visible
             ? projectile.current.position.distanceTo(target)

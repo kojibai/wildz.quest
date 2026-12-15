@@ -32,7 +32,7 @@ export type PvpBattle = {
   usedIntentIds: string[];
   transcript: Array<{
     turn: number;
-    actions: Array<{ playerId: string; type: PvpIntent["type"]; detail: string; damage: number }>;
+    actions: Array<{ playerId: string; type: PvpIntent["type"] | "concede"; detail: string; damage: number }>;
     digest: string;
   }>;
   winnerId: string | null;
@@ -82,6 +82,10 @@ function deterministicBonus(battle: PvpBattle, attackerId: string, slot: number)
   return Number.parseInt(digest.slice(7, 9), 16) % 5;
 }
 
+export function abilityDetail(card: PvpCard, slot: 0 | 1, damage: number) {
+  return `${card.name} used ${card.abilities[slot].name} for ${damage}.`;
+}
+
 function resolveTurn(battle: PvpBattle): PvpBattle {
   const [leftId, rightId] = battle.playerOrder;
   const ordered = [leftId, rightId].sort((left, right) => {
@@ -113,7 +117,7 @@ function resolveTurn(battle: PvpBattle): PvpBattle {
     const defense = Math.floor(target.card.stats.guard * (opposingIntent.type === "guard" || opposingIntent.type === "timeout" ? 0.36 : 0.2));
     const damage = Math.max(4, Math.floor(ability.power * 0.5 + actor.card.stats.power * 0.26 + deterministicBonus(battle, actorId, intent.slot) - defense));
     target.hp = Math.max(0, target.hp - damage);
-    actions.push({ playerId: actorId, type: "ability", detail: `${actor.card.name} used ${ability.name} for ${damage}.`, damage });
+    actions.push({ playerId: actorId, type: "ability", detail: abilityDetail(actor.card, intent.slot, damage), damage });
   }
 
   const forfeiter = battle.playerOrder.find((id) => players[id]!.missedTurns >= 3);
@@ -147,6 +151,22 @@ export function submitPvpIntent(battle: PvpBattle, actorId: string, intent: PvpI
   const pendingIntents = { ...battle.pendingIntents, [actorId]: { intent, intentId } };
   const waiting = { ...battle, pendingIntents, usedIntentIds: [...battle.usedIntentIds, intentId] };
   return battle.playerOrder.every((id) => pendingIntents[id]) ? resolveTurn(waiting) : waiting;
+}
+
+/** Only the withdrawing participant may end their own friendly match.
+ * Never fabricate combat damage or submit a turn for the other player. */
+export function concedeFriendlyDuel(battle: PvpBattle, actorId: string, intentId: string): PvpBattle {
+  if (battle.phase !== "active") throw new Error("wilds_pvp_not_active");
+  if (!battle.playerOrder.includes(actorId)) throw new Error("wilds_pvp_actor_invalid");
+  if (battle.usedIntentIds.includes(intentId)) throw new Error("wilds_pvp_intent_replayed");
+  const actions = [{ playerId:actorId, type:"concede" as const, damage:0,
+    detail: battle.players[actorId]!.card.name + " withdrew from the duel." }];
+  const {turn, players} = battle;
+  const digest = sha256PortableBasis(canonicalPortableCardJson({ turn, actions, players }));
+  return { ...battle, phase:"settled", resultReason:"forfeit", winnerId:battle.playerOrder.find(id => id !== actorId)!,
+    pendingIntents:{}, usedIntentIds:[...battle.usedIntentIds, intentId],
+    transcript:[...battle.transcript, {turn, actions, digest}],
+    updatedAt:new Date(Date.parse(battle.acceptedAt) + turn * 1_000).toISOString() };
 }
 
 export function pvpTranscriptDigest(battle: PvpBattle) {
