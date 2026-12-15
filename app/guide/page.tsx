@@ -8,6 +8,7 @@ export default function GuidePage() {
   return <main className={styles.page}>
     <nav aria-label="Site navigation"><Link prefetch={false} href="/">Wildz</Link><Link prefetch={false} href="/about">About the game</Link><Link prefetch={false} href="/laws">World law</Link></nav>
     <header><p className={styles.eyebrow}>THE EXPLORER’S FIELD GUIDE</p><h1>A world to explore.<br />A companion to remember.</h1><p>Wildz is a free creature-collecting adventure you play in your browser. Explore the world, meet living companions, and make a place of your own.</p><Link prefetch={false} className={styles.play} href="/">Play Wildz →</Link></header>
+    <section><h2>Wildz 12 · A World That Remembers</h2><p>Call your companion from the trail, build a shelter together and carry your shared history to another device. <Link prefetch={false} href="/guide/wildz-12">See what’s new in Wildz 12 →</Link></p></section>
     <section aria-labelledby="first-steps"><h2 id="first-steps">Your first adventure</h2><ol>
       <li><h3>Explore and follow a signal</h3><p>Use the movement controls to travel. Watch the world map, mission panel, and nearby discoveries for places to investigate. On mobile, hold and drag the movement pad; on desktop, use the movement controls shown in the game.</p></li>
       <li><h3>Meet a creature companion</h3><p>Look for companion signals as you explore. Your collected creatures appear in the Companion Vault. Open a card to see its abilities, stats, and carried history, then choose a companion for your next outing.</p></li>

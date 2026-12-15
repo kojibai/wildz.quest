@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import manifest from "../src/features/play/field-voice-packs.json" with { type: "json" };
 import calls from "../src/features/play/call-voice-packs.json" with { type: "json" };
-import { callVoiceLines } from "../src/features/play/call-voice-lines";
+import replies from "../src/features/play/call-reply-packs.json" with { type: "json" };
+import { callReplyLines, callVoiceLines } from "../src/features/play/call-voice-lines";
 import moments from "../src/features/play/field-moment-packs.json" with { type: "json" };
 import { fieldMomentLines } from "../src/features/play/field-voice-lines";
 import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
@@ -23,12 +24,13 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.deepEqual(moments.lines,fieldMomentLines);
   assert.equal(new Set([...manifest.lines,...moments.lines]).size,124);
   assert.deepEqual(calls.lines,callVoiceLines);
-  assert.equal(new Set(calls.lines).size, calls.lines.length);
-  for (const bank of [manifest,moments,calls]) verifyBank(bank);
+  assert.deepEqual(replies.lines,callReplyLines);
+  assert.equal(new Set([...calls.lines,...replies.lines]).size, calls.lines.length+replies.lines.length);
+  for (const bank of [manifest,moments,calls,replies]) verifyBank(bank);
 
   function verifyBank(manifest: typeof moments) {
     assert.equal(manifest.payload,source.payloadId);
-    if (manifest!==calls) for(const line of manifest.lines) assert.ok(dialogue.includes(JSON.stringify(line)),line);
+    if (manifest!==calls && manifest!==replies) for(const line of manifest.lines) assert.ok(dialogue.includes(JSON.stringify(line)),line);
     assert.equal(manifest.packs.length,6*manifest.groups);
     for(let group=0;group<manifest.groups;group++) for(const voice of ["af_heart","am_michael"]) {
       assert.deepEqual(manifest.packs.filter(p=>p.voice===voice && p.group===group).map(p=>p.share),[.05,.11,.17]);
@@ -175,6 +177,14 @@ test("exact phrases select the proof family, rejecting corruption, altered words
   assert.equal(paths.length,start+1);
   assert.equal(decoded,beforeDecode+1);
   assert.ok(calls.packs.some(pack=>pack.url===paths.at(-1) && pack.group===calls.lines.indexOf(line)%calls.groups));
+  const lead="Let's drift for a moment.", follow="What do you see down here?";
+  assert.equal(packedCallEnd(lead+" "+follow,0),lead.length);
+  assert.equal(packedCallEnd(lead+" What do you see down here, Sam?",0),undefined);
+  assert.equal(packedCallAudio(a,"gentle",follow+" Sam?"),undefined);
+  const both = await Promise.all([lead,follow].map(text=>packedCallAudio(a,"gentle",text)));
+  assert.ok(both.every(audio=>audio?.samples.length));
+  assert.equal(paths.length,start+2,"paired reply shares one additional request");
+  assert.ok(replies.packs.some(pack=>pack.url===paths.at(-1) && pack.voice==="af_heart" && pack.share===.05));
 });
 
 test("temperament changes duration without shifting the voice fundamental",()=>{

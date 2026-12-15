@@ -15,3 +15,23 @@ export const callVoiceLines = [
   "Try two quick taps next.", "Try one slow tap next.", "Try a little whistle next.", "Try a soft hum next.",
   "Want to make up a call of our own?", "Loud and clear.", "Can you hear me too?", "I like the way you make space for me beside you."
 ];
+
+// Kept separate so installed call audio remains reusable after an update.
+// Interleaved by pack so paired sentences use a single file.
+export const callReplyLines = [
+  "You've got me curious.",
+  "What part should we figure out together first?",
+  "Tell me the next bit?",
+  "I might be missing something.",
+  "Everything sounds different under the water.",
+  "Can you put it another way?",
+  "Do you feel it too?",
+  "I feel steady.",
+  "Let's drift for a moment.",
+  "Our bond feels deep and sure.",
+  "What do you see down here?",
+  "I feel bright with strength.",
+  "Give me a moment to take that in.",
+  "Our bond feels warm and trusting.",
+  "What matters most to you?"
+];

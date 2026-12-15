@@ -113,3 +113,18 @@ test("discovery routes stay outside gameplay and crawlers can render published p
     assert.match(readFileSync(path, "utf8"), /index: false/);
   }
 });
+
+test("the Wildz 12 announcement is a static guide with a discoverable canonical URL and no gameplay imports", () => {
+  const route = "/guide/wildz-12";
+  const source = readFileSync("app"+route+"/page.tsx", "utf8");
+  assert.ok(source.includes('const path = "'+route+'"'));
+  assert.match(source, /publicPageMetadata\(title, description, path\)/);
+  assert.match(source, /"@type": "Article"/);
+  assert.doesNotMatch(source, /["']use client["']|@receiz|features\/play|useEffect|useFrame/);
+  for (const file of ["app/sitemap.ts", "app/about/page.tsx", "app/guide/page.tsx"]) {
+    assert.ok(readFileSync(file, "utf8").includes(route), file);
+  }
+  const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+  assert.ok(readFileSync("app/page.tsx","utf8").includes('softwareVersion: "'+pkg.version+'"'));
+  assert.ok(source.includes("Version "+pkg.version));
+});

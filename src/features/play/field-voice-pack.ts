@@ -5,6 +5,7 @@ import core from "./field-voice-packs.json" with { type: "json" };
 import { hushAudio } from "./voice-hush";
 import { joinSpeech } from "./speech-cadence";
 import calls from "./call-voice-packs.json" with { type: "json" };
+import replies from "./call-reply-packs.json" with { type: "json" };
 import { fieldMomentLines } from "./field-voice-lines";
 import { yieldWildzForeground } from "@/lib/performance/wildz-foreground-yield";
 
@@ -203,15 +204,18 @@ export async function packedFieldAudio(profile:Profile, temperament:string|undef
 
 // Match only whole, already chosen sentences. Never substitute a similar
 // line, or join a pre-recorded prefix to a different word or name.
-const callSlots = new Map(calls.lines.map((line,index)=>[line,index]));
+const callSlots = new Map<string, {bank:typeof calls; index:number}>();
+for (const bank of [calls, replies]) {
+  if (bank.payload === core.payload) bank.lines.forEach((line,index)=>callSlots.set(line,{bank,index}));
+}
 // Only on an explicit call. Share the existing single compressed pack and
 // its integrity check with playback. No decoding until the exact words win.
 export function primeCallPack(profile: Profile, temperament: string | undefined, phrase: string) {
   const slot = callSlots.get(phrase);
-  if (slot === undefined || calls.payload !== core.payload || typeof window === "undefined"
+  if (!slot || typeof window === "undefined"
     || !window.OfflineAudioContext || !globalThis.crypto?.subtle || window.document?.hidden
     || (window.navigator as (Navigator & {connection?: {saveData?: boolean}}) | undefined)?.connection?.saveData) return;
-  const selected = selectPack(calls, slot, profile, temperament);
+  const selected = selectPack(slot.bank, slot.index, profile, temperament);
   if (selected) void load(selected.pack);
 }
 
@@ -232,11 +236,11 @@ export function packedCallEnd(text:string,cursor:number) {
 
 export function packedCallAudio(profile:Profile, temperament:string|undefined, phrase:string, warm=false) {
   const slot=callSlots.get(phrase);
-  if (slot===undefined || calls.payload!==core.payload || typeof window==="undefined"
+  if (!slot || typeof window==="undefined"
     || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
   // A busy phone can finish decoding just after the warm-worker deadline.
   // Allow that exact clip to finish before allocating a cold model.
-  return withDeadline(()=>readClip(calls,slot,profile,temperament),warm ? 350 : 900);
+  return withDeadline(()=>readClip(slot.bank,slot.index,profile,temperament),warm ? 350 : 900);
 }
 
 async function withDeadline(read:()=>Promise<RenderedVoice|undefined>,deadlineMs=250) {

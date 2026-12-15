@@ -4,6 +4,17 @@ All notable changes to Wildz are documented here. Wildz uses semantic versioning
 
 ## [Unreleased]
 
+## [12.0.0] - 2026-12-14
+
+**A World That Remembers** · [Full release notes](docs/release/v12.0.0.md) · [Source ledger](docs/release/v12.0.0-ledger.md) · [Verification](docs/release/v12.0.0-qualification.md)
+
+- Talk to your companion by text, push-to-talk or a face-to-face call. Keep the conversation going as you travel. Inherited traits shape the voice, and shared memories and local conditions shape the reply.
+- Discover Fernveil Falls, changing weather, underwater reactions, more natural movement, trail journals, evolved battle animations and a new capture reveal.
+- Describe a creation or place individual pieces. Review cost, start with an affordable section, tend a garden, harvest food and rest at home.
+- Bring your look into the world with Style Studio, equipped public profiles and a recoverable purchase ledger.
+- Browse the full-screen Market without leaving play. Review offers, trade packages, card values, wallet funding and transfer recovery.
+- Improve large Vault imports, continuity checks, background saving, local speech startup and nearby explorer queries. Remove the angular sky overlay.
+- Advance the application to `12.0.0` and installed worker to `v12.0.0-r1`.
 - Upgrade the coordinated Receiz SDK, MCP server, and AI skills to exact `129.5.0`, with matching release checks, offline resources, and documentation.
 
 ## [11.0.0] - 2026-10-04

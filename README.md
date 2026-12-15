@@ -1,8 +1,14 @@
 # Wildz
 
-**A living game world built on proof-native commerce.**
+**Wildz 12 · A World That Remembers**
 
-[Wildz](https://wildz.quest) is a real, full-screen game PWA and the first end-to-end reference product built by taking the open-source [Receiz Commerce Kit](https://github.com/kojibai/Receiz-commerce) beyond a storefront. It turns the same identity, proof, ownership, publication, settlement, MCP, and AI-skill primitives into a persistent world where players explore, collect, compete, share, and trade.
+Call the creature you caught. Fly over the ridge together, dive below the falls and build a place to come home to. Save its verified card and take a record of your journey with you.
+
+[**Play free in your browser**](https://wildz.quest/) · [What’s new in Wildz 12](docs/release/v12.0.0.md) · [Explorer’s guide](https://wildz.quest/guide) · [Release history](CHANGELOG.md)
+
+![Wildz key art of an explorer and companion above the falls, beside the creature’s card](public/social/wildz-living-creatures-discover.webp)
+
+Wildz is an open-source 3D creature collecting game for mobile and desktop browsers. Its AI companions draw on inherited traits, local conditions and shared memories. You can speak on the move, open a face-to-face call or type. Build with your crew, care for roaming creatures and trade verified cards. The game extends the [Receiz Commerce Kit](https://github.com/kojibai/Receiz-commerce) into a persistent world.
 
 [![CI](https://github.com/kojibai/wildz.quest/actions/workflows/ci.yml/badge.svg)](https://github.com/kojibai/wildz.quest/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](LICENSE)
@@ -154,19 +160,17 @@ V121 exposes direct bearer transfer preview, instrument issue, inspection, claim
 
 | Path | Purpose |
 |---|---|
-| [`app`](app) | Next.js pages, public routes, and 34 API route handlers |
+| [`app`](app) | Next.js pages, public routes, and API route handlers |
 | [`src/features`](src/features) | Identity, world, games, market, profile, shell, and PWA product modules |
 | [`src/lib/receiz`](src/lib/receiz) | Receiz adapters, artifact custody, sessions, repositories, verification, and publication |
-| [`tests`](tests) | 272 contract, game, continuity, PWA, market, and release test files |
+| [`tests`](tests) | Contract, game, continuity, PWA, market, and release test files |
 | [`ai-skills`](ai-skills) | Agent-readable build, market, and release doctrine |
 | [`docs`](docs) | Architecture, Receiz boundaries, interoperability, and release evidence |
 | [`scripts`](scripts) | Release gate, doctor, checker, conformance support, and secret scanning |
 
 ## Release status
 
-The current working tree targets Receiz `129.5.0`; see the [v129 integration record](docs/release/receiz-v129-integration.md) for package verification and untested deployed stages.
-
-The prior published **v11.0.0 — Continuity, Messages and Receiz v128** includes message notifications, capture animation, Vault import fixes, interruption recovery, wallet renewal fixes, movement and mobile gesture corrections. Application and installed-PWA versions are `11.0.0` and `v11.0.0-r1`; the coordinated Receiz toolchain is exact `128.0.0`.
+Wildz **12.0.0** uses installed worker `v12.0.0-r1` and the coordinated Receiz `129.5.0` toolchain. See the [release notes](docs/release/v12.0.0.md), [complete source ledger](docs/release/v12.0.0-ledger.md), [test results and limits](docs/release/v12.0.0-qualification.md) and [v129 integration record](docs/release/receiz-v129-integration.md).
 
 Read the [v11.0.0 release notes and complete source ledger](docs/release/v11.0.0.md), [v10.1.0 release notes and complete post-v10.0.0 commit ledger](docs/release/v10.1.0.md), [v10.0.0 release recap](docs/release/v10.0.0.md), [v128 integration evidence](docs/release/receiz-v128-integration.md), [game-image verification boundaries](docs/game-image-export-verification.md), and [changelog](CHANGELOG.md).
 
