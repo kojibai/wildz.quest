@@ -98,6 +98,20 @@ Neither full reply reached 500 ms. In the same suite Ilaria took 2,822 ms withou
 
 Call and radio playback now stop scanning each 5 ms frame once it is known to contain speech. Pause edits go directly into the output channel. A comparison against the previous implementation matched 1,000 synthetic clips sample for sample. A four-second synthetic WebKit example with two pauses avoided one 355,296-byte scratch array. This saves playback work after synthesis. Physical iPhone memory and speaker onset remain unmeasured for this change.
 
+### Recognition corrections during synthesis
+
+Open `about:blank#revisions` in the Playwright WebKit session and run the onset script. This mode feeds Clara, Cara, Coral and finally Cora to one live call using synthetic recognition. It checks that a corrected name plays once through completion and the caption contains the final name. It rejects overlapping worker requests for these guesses.
+
+With the original build all four versions produced waveforms. Speech began 12,115 ms after the final transcript. With revisions held in the opening until the running job returns, the worker received only Clara and Cora. Speech began at 3,518 ms. These two desktop observations show the eliminated work. The time saved depends on when the recognizer corrects itself. The original in-progress computation can still run to completion.
+
+The follow-up run with no recognition lead rendered the full quote about 24 bird calls. Dispatch took 2 ms and the worker took 8,595 ms. Speech was scheduled at 8,646 ms and ended at 12,010 ms. A single new name took 3,165 ms. The prepared name took 59 ms after 4,300 ms of interim recognition. The correction change does not accelerate an individual inference.
+
+### Model timing investigation
+
+In a separate desktop WebKit diagnostic, cumulative timings for the same 61-token input were 314 ms through the encoder alignment, 766 ms at the waveform generator input, 2,727 ms through its second upsampling operation and 6,398 ms through its last convolution. These were separate runs of temporary graph prefixes with the same weights. They include phonemization and returning different intermediate tensors, so differences are approximate. None of these intermediate tensors is playable audio. The shipped graph, runtime and voice vectors are unchanged.
+
+The unmodified one-thread renderer took 6,912 ms to return 3.7 seconds of sound for the full sentence. Splitting it after “You said,” took 2,395 ms to produce the first 1.35 seconds of audio and another 6,429 ms for the rest. Even without trimming, that would leave over five seconds of silence. Calls retain the original phrasing.
+
 ## Browser checks
 
 In a fresh local guest session, check the portrait, name, handset, speaker and close button in that order at 320, 375, 390 and 430 CSS pixels wide and in landscape at 844 × 390. The handset should be a 44 × 44 target with its own center hit, restored after hangup. Start a held transmission, open chat during the reply, call, minimize, restore, hang up, dictate, call again, end while minimized, then return to hold and chat. Check that a draft stays private and only one recognizer is active.

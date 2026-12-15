@@ -352,6 +352,40 @@ test("walking speech waits off the game loop for local neural audio and never fa
       opening.prepare(line,profile,"gentle");
       assert.equal(requests.length,count+1,"no extra inference for a warm phrase");
     }
+    // The worker cannot service cancellation in the middle of inference.
+    // Keep a burst of corrections out of its queue, including one which
+    // returns to the original words before their waveform arrives.
+    for (const revert of [false,true]) {
+      const count:number=requests.length;
+      const cache=createVoicePhraseCache(), opening=createConversationOpening(cache);
+      const first="The silver wren was near the pine.";
+      const last=revert ? first : "The silver wren was near the spring.";
+      opening.prepare(first,profile,"gentle");
+      for(let i=0;i<100;i++) opening.prepare("The wren saw "+i+" shells.",profile,"gentle");
+      opening.prepare(last,profile,"gentle");
+      assert.deepEqual(requests.slice(count).map(job=>job.text),[first]);
+      const controller=new AbortController();
+      const take=opening.take(cache,controller.signal);
+      const result=take(last,profile,"gentle",controller.signal,async()=>assert.fail("duplicate render"));
+      const finish=(value:number)=>worker.reply({type:"rendered",id:requests.at(-1)!.id,
+        sampleRate:24000,samples:new Float32Array([value]).buffer});
+      finish(1);
+      await tick();
+      assert.deepEqual(requests.slice(count).map(job=>job.text),revert ? [first] : [first,last]);
+      if(!revert)finish(2);
+      assert.equal((await result).samples[0],revert ? 1 : 2);
+      assert.equal(cache.has?.(JSON.stringify([profile.signature,"gentle",first])),revert);
+    }
+    {
+      const opening=createConversationOpening();
+      const count:number=requests.length;
+      opening.prepare("The morning is bright.",profile,"gentle");
+      opening.prepare("The morning is cold.",profile,"gentle");
+      opening.clear();
+      worker.reply({type:"rendered",id:requests[count]!.id,sampleRate:24000,samples:clip.samples.slice().buffer});
+      await tick();
+      assert.deepEqual(requests.slice(count).map(job=>job.type),["render","cancel"]);
+    }
     // Streaming can split the hush halfway through the word. It must be
     // one audible source and never a spelling request to the model.
     const previous = sources.length;

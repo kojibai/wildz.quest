@@ -6,9 +6,10 @@
 async page => {
   const origin = "http://127.0.0.1:3197";
   const results = [];
-  // Open about:blank#novel to run just the uncached full-reply test.
-  const cases = page.url().endsWith("#novel") ? [] : [["Ilaria",0], ["Oriana",4300], ["Ari",360]];
-  cases.push([null,0]);
+  // Select an isolated test with about:blank#novel or about:blank#revisions.
+  const cases = page.url().endsWith("#revisions") ? [["Cora",430]]
+    : page.url().endsWith("#novel") ? [[null,0]]
+    : [["Ilaria",0], ["Oriana",4300], ["Ari",360], [null,0]];
   for (const [name, lead] of cases) {
     const context = await page.context().browser().newContext({
       serviceWorkers:"block", viewport:{width:390,height:844}, isMobile:true,
@@ -135,6 +136,12 @@ async page => {
       await finish(await speak("What is your name?",true));
       await tap(/^Minimize call$/);
       const before=await p.evaluate(()=>window.clips.length);
+      if (name==="Cora") {
+        for (const [guess,ms] of [["Clara",600],["Cara",420],["Coral",420]]) {
+          await speak(guess,false);
+          await p.waitForTimeout(ms);
+        }
+      }
       if (name==="Ari") {
         await speak("Anne",false);
         await p.waitForTimeout(300);
@@ -148,9 +155,17 @@ async page => {
       await finish(at);
       const sample=await p.evaluate(({at,name,before})=>{
         const clip=window.clips[before];
-        const words=window.renders.filter(r=>r.text.includes(name));
+        const words=window.renders.filter(r=>r.text===name+".");
         if (!clip || clip.start<at || words.length!==1 || window.renders.some(r=>r.text.includes("Anne"))) {
           throw Error("missing, premature, stale or repeated voice");
+        }
+        if (name==="Cora") {
+          const jobs=window.renders.filter(r=>["Clara.","Cara.","Coral.","Cora."].includes(r.text));
+          if (jobs.at(-1)!==words[0] || !clip.completed || window.clips.length!==before+1 ||
+              jobs.some((job,i)=>i && job.at<jobs[i-1].reply)) {
+            throw Error("queued superseded guesses or incomplete final speech");
+          }
+          return {renders:jobs.map(job=>job.text),onsetMs:Math.round(clip.start+clip.offset-at)};
         }
         return {workerLeadMs:Math.round(at-words[0].at),onsetMs:Math.round(clip.start+clip.offset-at)};
       },{at,name,before});

@@ -130,13 +130,28 @@ function addressKey(voice:ProofVoiceProfile, temperament:string|undefined, recal
 // call can queue work while its worker starts. A draft cannot start one.
 // The preview owns no audio graph and cannot start playback or write a turn.
 export function createConversationOpening(cache?:PhraseCache) {
-  type Candidate = {key:string; controller:AbortController; audio:Promise<RenderedVoice|undefined>};
+  type Draft = {phrase:string; signature:string; temperament?:string; running:boolean};
+  type Candidate = {key:string; controller:AbortController; audio:Promise<RenderedVoice|undefined>; draft?:Draft};
   let pending:Candidate[]=[];
   // Only a verified local pack can be decoded before submission. Reuse
   // the public lead across name corrections without retaining the name.
   let addressLead: {key:string; audio:ReturnType<typeof addressAudio>} | undefined;
   const keyFor = (phrase:string, voice:ProofVoiceProfile, temperament?:string) =>
     JSON.stringify([voice.signature,temperament,phrase]);
+  // A synchronous WASM run cannot read its cancel message until it returns.
+  // Keep revisions on this side of the worker. Only the latest exact words
+  // may follow the running request, and a correction back reuses its result.
+  async function renderDraft(draft:Draft, voice:ProofVoiceProfile, signal:AbortSignal) {
+    try {
+      while (!signal.aborted && localNeuralVoiceIdle(true)) {
+        const words=draft.phrase;
+        const audio=await renderLocalNeuralVoice(words,voice,signal,draft.temperament,true);
+        if (words===draft.phrase && !signal.aborted) return audio;
+      }
+    } finally {
+      draft.running=false;
+    }
+  }
   function clear() {
     addressLead=undefined;
     for (const item of pending) item.controller.abort();
@@ -173,16 +188,26 @@ export function createConversationOpening(cache?:PhraseCache) {
           continue;
         }
         const existing=previous.find(item=>item.key===key);
+        const live=previous[0];
+        if (!existing && !packed && !render && live?.draft?.running && localNeuralVoiceReady()
+          && live.draft.signature===voice.signature && live.draft.temperament===temperament) {
+          live.draft.phrase=phrase;
+          live.key=key;
+          pending.push(live);
+          break;
+        }
         // Release the obsolete worker slot before considering a corrected
         // transcript. Otherwise a correction during startup lost its preview.
         if (!packed && !existing) for (const item of previous) item.controller.abort();
         if(existing) pending.push(existing);
         else {
           const controller=new AbortController();
+          const draft:Draft|undefined=!packed && !render && localNeuralVoiceIdle(true)
+            ? {phrase,signature:voice.signature,temperament,running:true} : undefined;
           const audio=packed ? installedCallAudio(voice,temperament,phrase)
             : render ? render(phrase,controller.signal)
-            : localNeuralVoiceIdle(true) ? renderLocalNeuralVoice(phrase,voice,controller.signal,temperament,true) : undefined;
-          if(audio)pending.push({key,controller,audio:audio.catch(()=>undefined)});
+            : draft ? renderDraft(draft,voice,controller.signal) : undefined;
+          if(audio)pending.push({key,controller,draft,audio:audio.catch(()=>undefined)});
         }
         cursor=end;
         if(!packed)break;
