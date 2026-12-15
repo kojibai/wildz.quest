@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { shortenSpeechPauses, joinSpeech } from "../src/features/play/speech-cadence";
+import { paceConversationSpeech, shortenSpeechPauses, joinSpeech } from "../src/features/play/speech-cadence";
 import { trimNeuralPadding } from "../src/features/play/creature-voice-playback";
 import { type FieldVoiceAudio, addressLeadDelay, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
 import { localVoiceAssets, primeVoiceGraph, voiceCache, voiceGraph, voiceModelId } from "../src/features/play/local-voice-assets";
@@ -327,4 +327,30 @@ test("worker starts one local graph transfer before library load and hands its r
   const disabled={async match(){throw Error("blocked");}} as unknown as CacheStorage;
   const fallback=await primeVoiceGraph(localVoiceAssets(disabled,true),true);
   assert.equal(await fallback.match(voiceGraph),undefined,"the local loader can retry incomplete responses");
+});
+
+test("conversation keeps voiced words and short stops intact on both sides of noisy breaths",()=>{
+  const input=new Float32Array(24000).fill(.14);
+  input.fill(.0002,3600,8400).fill(.0002,15600,20400);
+  for(const start of [3600,15600]) for(let i=start;i<start+4800;i+=960)input[i]=.009;
+  const original=input.slice();
+  const result=paceConversationSpeech(input,24000,"Come here, listen to the wind. Stay close.");
+  assert.equal(result.length,24000-9600+(38+78)*24);
+  assert.deepEqual(result.slice(0,3600),input.slice(0,3600));
+  assert.deepEqual(result.slice(3600+38*24,10800+38*24),input.slice(8400,15600));
+  assert.deepEqual(result.slice(-3600),input.slice(-3600));
+  assert.deepEqual(input,original);
+});
+
+test("conversation handles unmarked stalls and edge padding without cutting short closures or soft sounds",()=>{
+  const input=new Float32Array(24000).fill(.14);
+  input.fill(0,1200,3120).fill(.005,3600,7200);
+  assert.equal(paceConversationSpeech(input,24000,"The wind feels good."),input);
+  input.fill(0,8400,16800);
+  const result=paceConversationSpeech(input,24000,"The wind feels good.");
+  assert.equal(result.length,24000-8400+60*24);
+  assert.deepEqual(result.slice(0,8400),input.slice(0,8400));
+  assert.deepEqual(result.slice(-7200),input.slice(-7200));
+  const padded=new Float32Array(24000).fill(.12,6000,18000);
+  assert.equal(paceConversationSpeech(padded,24000,"Stay close.").length,12000+(18+32)*24);
 });

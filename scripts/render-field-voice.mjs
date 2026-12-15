@@ -7,7 +7,7 @@ import { env, Tensor, StyleTextToSpeech2Model, AutoTokenizer } from "@huggingfac
 import { KokoroTTS } from "kokoro-js";
 import { fieldLines, fieldMomentLines } from "../src/features/play/field-voice-lines.ts";
 
-import { callVoiceLines, callReplyLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines.ts";
+import { callFollowUpLines, callVoiceLines, callReplyLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines.ts";
 import { trailClips } from "../src/features/play/field-trail-lines.ts";
 
 const model = "onnx-community/Kokoro-82M-v1.0-ONNX";
@@ -29,6 +29,7 @@ const vectors = await Promise.all(voices.map(async name => new Float32Array(
   (await readFile(root + "/voices/" + name + ".bin")).slice().buffer)));
 // Keep the optional moments independent so updates can reuse installed files.
 const optional = [
+  {flag:"--follow-ups", filename:"call-follow-up-packs", lines:callFollowUpLines, groups:3},
   {flag:"--memories", filename:"trail-memory-packs", lines:trailMemoryLines, groups:2},
   {flag:"--views", filename:"trail-view-packs", lines:trailViewLines, groups:2},
   {flag:"--advice", filename:"trail-advice-packs", lines:trailAdviceLines, groups:2},

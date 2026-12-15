@@ -41,6 +41,55 @@ export function shortenSpeechPauses(input:Float32Array<ArrayBuffer>, hz:number, 
     const keep=Math.min(Math.ceil(quiet/2),Math.round(hz*(sentence ? .075 : .045)));
     return {at:start+Math.floor(keep/2),cut:quiet-keep};
   });
+  return spliceQuiet(input,hz,edits);
+}
+
+// Kokoro can pause without punctuation. Measuring single samples misses
+// breaths interrupted by a tiny noise spike, particularly in decoded MP3s.
+// Keep field narration unchanged. Calls and radio share these limits.
+export function paceConversationSpeech(input:Float32Array<ArrayBuffer>, hz:number, text:string) {
+  const frame=Math.max(1, Math.round(hz*.005));
+  const minimum=Math.ceil(hz*.12);
+  const edits:{at:number;cut:number}[]=[];
+  const marks=[...text.matchAll(/[,;:.!?…]+["’”)]*(?=\s+\S)/g)];
+  let start=0;
+  for (let i=0;i<input.length;i+=frame) {
+    const end=Math.min(i+frame,input.length);
+    let power=0,peak=0;
+    for(let j=i;j<end;j++){
+      const sample=input[j]!;
+      power+=sample*sample;
+      peak=Math.max(peak,Math.abs(sample));
+    }
+    if (peak<.016 && power < (end-i)*.0032**2) continue;
+    const quiet=i-start;
+    if (start===0 && quiet>hz*.06) {
+      // Retain attack and enough room for the playback envelope.
+      edits.push({at:0,cut:quiet-Math.round(hz*.018)});
+    } else if (quiet>=minimum) {
+      // Approximate alignment affects only the breath length. Never use
+      // text offsets to cut audio or force a pause where none was spoken.
+      const position=(start+quiet/2)/input.length;
+      let distance=.16, ms=60;
+      for(const mark of marks) {
+        const delta=Math.abs(mark.index/text.length-position);
+        if(delta<distance){
+          distance=delta;
+          ms=/[.!?…]/.test(mark[0]) ? 78 : 38;
+        }
+      }
+      const keep=Math.round(hz*ms/1000);
+      edits.push({at:start+Math.floor(keep/2),cut:quiet-keep});
+    }
+    start=end;
+  }
+  if(!start)return input;
+  const tail=Math.round(hz*(/[.!?…]["’”)]*$/.test(text) ? .032 : .018));
+  const clip=input.length-start>hz*.06 ? input.subarray(0,start+tail) : input;
+  return edits.length ? spliceQuiet(clip,hz,edits) : clip;
+}
+
+function spliceQuiet(input:Float32Array<ArrayBuffer>,hz:number,edits:readonly {at:number;cut:number}[]){
   const output = new Float32Array(input.length-edits.reduce((n,g)=>n+g.cut,0));
   let from=0, to=0;
   const fade=Math.round(hz*.003);

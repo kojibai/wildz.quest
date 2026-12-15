@@ -290,6 +290,38 @@ test("walking speech waits off the game loop for local neural audio and never fa
       assert.equal(sources.length,prior+1);
     }
     assert.equal(resumes,3);
+    // A cache hit for the second sentence must wait for the first render.
+    {
+      const prior:number=sources.length;
+      const first="If you wait, you can hear the stream under the ice.";
+      const second="We could follow it down to the valley.";
+      const spoken:string[]=[];
+      let release!:(value:typeof clip)=>void;
+      const slow=new Promise<typeof clip>(resolve=>{release=resolve;});
+      const stream=beginCreatureVoiceStream("held-leader",profile,{
+        uPulse:123,birthMomentMs:1,fieldContext:context as unknown as AudioContext,
+        neuralOnly:true,conversation:true,phrases:async phrase=>{
+          spoken.push(phrase);
+          return phrase===first ? slow : clip;
+        }
+      },new AbortController().signal);
+      stream.pushText("If you wait, ");
+      stream.pushText(first.slice("If you wait, ".length)+" "+second);
+      stream.finish();
+      await tick();
+      assert.deepEqual(spoken,[first,second]);
+      assert.equal(sources.length,prior);
+      release(clip);
+      await tick();
+      assert.equal(sources.length,prior+2);
+      const source=sources[prior]! as {playbackRate:{value:number};detune:{value:number}};
+      const duration=1/(source.playbackRate.value*2**(source.detune.value/1200));
+      assert.ok(Math.abs(starts[prior+1]!-starts[prior]!-duration)<.0001);
+      sources[prior]!.onended!();
+      assert.equal(creatureVoiceBusy(),true);
+      sources[prior+1]!.onended!();
+      assert.equal(await stream.completed,true);
+    }
     // Streaming can split the hush halfway through the word. It must be
     // one audible source and never a spelling request to the model.
     const previous = sources.length;

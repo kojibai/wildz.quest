@@ -1,7 +1,7 @@
 "use client";
 
 export { trimNeuralPadding } from "./speech-cadence";
-import { shortenSpeechPauses, trimNeuralPadding } from "./speech-cadence";
+import { paceConversationSpeech, shortenSpeechPauses, trimNeuralPadding } from "./speech-cadence";
 import type {creatureVoiceExpression} from "./creature-voice-expression";
 import type { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import {
@@ -71,10 +71,13 @@ type SpeakingMoment = Readonly<{
   phrases?: ReturnType<typeof createVoicePhraseCache>;
 }>;
 
-// Only the active leader or open chat owns unconditioned audio. Six short phrases,
+// Only the active leader or open chat owns unconditioned audio. Up to six phrases,
 // at most 2.3 MB. No text or audio is persisted or shared across cards.
 export function createVoicePhraseCache() {
   const entries = new Map<string, RenderedVoice>();
+  // Let a full sentence use multiple short clips' worth of the existing budget.
+  const maxBytes = 6 * 384_000;
+  let bytes = 0;
   const pending = new WeakMap<AbortSignal, Map<string, Promise<RenderedVoice>>>();
   return async (phrase: string, voice: ProofVoiceProfile, temperament: string | undefined,
     signal: AbortSignal, render: () => Promise<RenderedVoice>) => {
@@ -91,9 +94,15 @@ export function createVoicePhraseCache() {
     active.set(key, work);
     try {
       const output = await work;
-      if (!signal.aborted && output.samples.byteLength <= 384_000) {
-        if (entries.size >= 6 && !entries.has(key)) entries.delete(entries.keys().next().value!);
+      const size = output.samples.buffer.byteLength;
+      if (!signal.aborted && size <= maxBytes && !entries.has(key)) {
+        while (entries.size >= 6 || bytes + size > maxBytes) {
+          const oldest = entries.keys().next().value!;
+          bytes -= entries.get(oldest)!.samples.buffer.byteLength;
+          entries.delete(oldest);
+        }
         entries.set(key, output);
+        bytes += size;
       }
       return output;
     } finally {
@@ -117,7 +126,7 @@ export function createConversationOpening() {
     clear,
     prepare(text:string, voice:ProofVoiceProfile, temperament:string|undefined,
       render:(phrase:string,signal:AbortSignal)=>Promise<RenderedVoice>) {
-      const end = nextNeuralPhraseEnd(text,0,false) || nextNeuralPhraseEnd(text,0,true);
+      const end = nextConversationPhraseEnd(text,0,false) || nextConversationPhraseEnd(text,0,true);
       const phrase = text.slice(0,end).trim();
       if (!phrase || packedCallEnd(text,0) || /\bsh{2,}\b/i.test(phrase)) return;
       const key = keyFor(phrase,voice,temperament);
@@ -318,6 +327,46 @@ function conditionNeuralVoice(
     samples[index] *= goldenBreath * momentPresence * Math.max(0, Math.min(fadeIn, fadeOut));
   }
   return samples;
+}
+
+// Talk receives the admitted reply in one delta in normal operation.
+// Keep a sentence intact instead of making a second inference mid-thought.
+// A bounded first sentence gives the same worker time to prepare the next.
+export function nextConversationPhraseEnd(text:string,cursor:number,final:boolean) {
+  const rest=text.slice(cursor);
+  if(!rest)return cursor;
+  const hush=/\bsh{2,}\b[,.!?:;…]*/i.exec(rest);
+  if(hush && !rest.slice(0,hush.index).trim()) return nextNeuralPhraseEnd(text,cursor,final);
+  const run=hush ? rest.slice(0,hush.index) : rest;
+  const limit=128;
+  const stop=/[.!?…]+["’”)]*(?=\s|$)/g;
+  let last=0;
+  for (const match of run.matchAll(stop)) {
+    const end=match.index+match[0].length;
+    if(end>limit)break;
+    last=end;
+    if(end>=36 && run.length>72)break;
+  }
+  // Keep a name sent as its own delta with the words that follow it.
+  if(!final && !hush && last<36 && /…\s*$/.test(run)) return cursor;
+  if(last && (last>=36 || !run.slice(last).trim())) {
+    return cursor+(run.slice(last).trim() ? last : run.length);
+  }
+  if(run.length<=limit) return final || hush ? cursor+run.length : cursor;
+  // For unusually long sentences, prefer a balanced clause boundary
+  // and avoid leaving a dangling article at the end of a phrase.
+  const target=Math.min(96,Math.ceil(run.length/2));
+  let best=0,score=Infinity;
+  for(const match of run.slice(0,limit+1).matchAll(/\s+/g)){
+    const at=match.index;
+    if(at<36 || at>limit)continue;
+    const prefix=run.slice(0,at);
+    const cost=Math.abs(at-target) + (/[,;:—]$/.test(prefix) ? -64 :
+      /\b(?:a|an|the|my|your|our|and|but|of|to|with|for|in|on|at|is|are)$/i.test(prefix) ? 40 : 0);
+    if(cost<score){score=cost;best=at;}
+  }
+  if(best)return cursor+best;
+  return nextNeuralPhraseEnd(text,cursor,final);
 }
 
 export function nextNeuralPhraseEnd(text: string, cursor: number, final: boolean) {
@@ -836,7 +885,8 @@ export function beginCreatureVoiceStream(
         if (!rendered) throw new Error("creature_voice_unavailable");
         // A streamed lead has already been trimmed and paced to measure
         // the available speaking time. Never shorten those pauses twice.
-        const raw = fixed?.ending ? rendered.samples : shortenSpeechPauses(
+        const pace = speakingMoment.conversation && !hush ? paceConversationSpeech : shortenSpeechPauses;
+        const raw = fixed?.ending ? rendered.samples : pace(
           trimNeuralPadding(rendered.samples,rendered.sampleRate,phrase,.5),rendered.sampleRate,phrase);
         const buffer = graph.context.createBuffer(1, raw.length, rendered.sampleRate);
         // Condition the playback copy only. Replayed words get fresh Kai
@@ -868,7 +918,8 @@ export function beginCreatureVoiceStream(
       // Consume it once, without asking the worker to generate its fragments.
       const recordedEnd = speakingMoment.conversation ? packedCallEnd(accumulatedText,neuralTextCursor) : undefined;
       const end = replay?.cached && replay.text === accumulatedText
-        ? accumulatedText.length : recordedEnd ?? nextNeuralPhraseEnd(accumulatedText, neuralTextCursor, final);
+        ? accumulatedText.length : recordedEnd ?? (speakingMoment.conversation ? nextConversationPhraseEnd : nextNeuralPhraseEnd)(
+          accumulatedText, neuralTextCursor, final);
       if (end <= neuralTextCursor) break;
       const phrase = accumulatedText.slice(neuralTextCursor, end).trim();
       neuralTextCursor = end;

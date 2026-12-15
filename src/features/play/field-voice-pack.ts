@@ -5,6 +5,7 @@ import core from "./field-voice-packs.json" with { type: "json" };
 import { hushAudio } from "./voice-hush";
 import { joinSpeech } from "./speech-cadence";
 import calls from "./call-voice-packs.json" with { type: "json" };
+import followUps from "./call-follow-up-packs.json" with { type: "json" };
 import memories from "./trail-memory-packs.json" with { type: "json" };
 import views from "./trail-view-packs.json" with { type: "json" };
 import advice from "./trail-advice-packs.json" with { type: "json" };
@@ -208,7 +209,7 @@ export async function packedFieldAudio(profile:Profile, temperament:string|undef
 // Match only whole, already chosen sentences. Never substitute a similar
 // line, or join a pre-recorded prefix to a different word or name.
 const callSlots = new Map<string, {bank:typeof calls; index:number}>();
-for (const bank of [calls, replies, advice, views, memories]) {
+for (const bank of [calls, replies, advice, views, memories, followUps]) {
   if (bank.payload === core.payload) bank.lines.forEach((line,index)=>callSlots.set(line,{bank,index}));
 }
 // Only on an explicit call. Share the existing single compressed pack and

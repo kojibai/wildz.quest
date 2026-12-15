@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { wildzNeuralVoiceDelivery, wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
-import { nextNeuralPhraseEnd } from "../src/features/play/creature-voice-playback";
+import { nextConversationPhraseEnd, nextNeuralPhraseEnd } from "../src/features/play/creature-voice-playback";
 import { momentCadence } from "../src/features/play/local-neural-voice";
 
 test("proof signatures produce stable low-latency neural voice and articulation settings", () => {
@@ -175,4 +175,56 @@ test("a prepared opening transfers once and only to the matching spoken words, v
   opening.prepare("Hello!",voice,"quiet",async(_,s)=>{s.addEventListener("abort",()=>{aborted=true;});return audio;});
   opening.clear();
   assert.ok(aborted);
+});
+
+test("radio and call replies keep ordinary sentences together across commas and arriving deltas",()=>{
+  for(const text of [
+    "I feel close to you, and the forest is full of places we could explore together.",
+    "I really love exploring with you and watching all the stars above the trees.",
+    "Ari… The wind is coming from the valley."
+  ]){
+    assert.equal(nextConversationPhraseEnd(text,0,false),text.length);
+    assert.equal(nextConversationPhraseEnd(text,0,true),text.length);
+  }
+  assert.equal(nextConversationPhraseEnd("I feel close to you, ",0,false),0);
+  assert.equal(nextConversationPhraseEnd("Ari… ",0,false),0);
+  assert.equal(nextConversationPhraseEnd("Shhh",0,false),0);
+});
+
+test("long conversations split at complete words, keep hush sounds separate and consume every word",()=>{
+  const clause="Hi. We could follow the river all the way down to the edge of the valley,";
+  const line=clause+" then climb up to the ridge where the sun is just starting to light up the trees.";
+  const text=line+" Shhhh! "+line;
+  const phrases:string[]=[];
+  for(let i=0;i<text.length;){
+    const end=nextConversationPhraseEnd(text,i,true);
+    assert.ok(end>i && end-i<=128);
+    phrases.push(text.slice(i,end).trim());
+    i=end;
+  }
+  assert.equal(phrases[0],clause);
+  assert.ok(phrases.includes("Shhhh!"));
+  assert.equal(phrases.join(" "),text);
+});
+
+test("long sentences can replay within the same total voice cache budget", async()=>{
+  const {createVoicePhraseCache}=await import("../src/features/play/creature-voice-playback");
+  const cache=createVoicePhraseCache();
+  const voice=wildzStreamingVoiceProfile("expression:0123456789abcdef");
+  const signal=new AbortController().signal;
+  let renders=0;
+  const play=(words:string,seconds=7)=>cache(words,voice,"gentle",signal,async()=>{
+    renders++;
+    return {samples:new Float32Array(24000*seconds),sampleRate:24000};
+  });
+  const first=await play("one");
+  assert.equal(await play("one"),first);
+  await play("two");
+  await play("three");
+  assert.equal(renders,3);
+  await play("four");
+  assert.notEqual(await play("one"),first);
+  assert.equal(renders,5);
+  assert.notEqual(await play("oversized",25),await play("oversized",25));
+  assert.equal(renders,7);
 });

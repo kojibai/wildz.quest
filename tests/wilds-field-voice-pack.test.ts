@@ -4,11 +4,13 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import manifest from "../src/features/play/field-voice-packs.json" with { type: "json" };
 import calls from "../src/features/play/call-voice-packs.json" with { type: "json" };
+import followUps from "../src/features/play/call-follow-up-packs.json" with { type: "json" };
 import memories from "../src/features/play/trail-memory-packs.json" with { type: "json" };
 import views from "../src/features/play/trail-view-packs.json" with { type: "json" };
 import advice from "../src/features/play/trail-advice-packs.json" with { type: "json" };
 import replies from "../src/features/play/call-reply-packs.json" with { type: "json" };
-import { callReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
+import { creatureForms } from "../src/features/play/creature-catalog";
+import { callFollowUpLines, callReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
 import moments from "../src/features/play/field-moment-packs.json" with { type: "json" };
 import { fieldMomentLines } from "../src/features/play/field-voice-lines";
 import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
@@ -31,10 +33,11 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.deepEqual(advice.lines,trailAdviceLines);
   assert.deepEqual(views.lines,trailViewLines);
   assert.deepEqual(memories.lines,trailMemoryLines);
-  const phrases=[calls,replies,advice,views,memories].flatMap(bank=>bank.lines);
+  assert.deepEqual(followUps.lines,callFollowUpLines);
+  const phrases=[calls,replies,advice,views,memories,followUps].flatMap(bank=>bank.lines);
   assert.equal(new Set(phrases).size, phrases.length);
   for (const bank of [manifest,moments]) verifyBank(bank,true);
-  for (const bank of [calls,replies,advice,views,memories]) verifyBank(bank,false);
+  for (const bank of [calls,replies,advice,views,memories,followUps]) verifyBank(bank,false);
 
   function verifyBank(manifest: typeof moments, field:boolean) {
     assert.equal(manifest.payload,source.payloadId);
@@ -219,6 +222,14 @@ test("call packs match complete sentences only and keep mixed replies together",
     const tip=opening+" We need more timber, and I spotted some nearby.";
     assert.equal(packedCallEnd(tip,0),opening.length);
     assert.equal(packedCallEnd(tip,opening.length),tip.length);
+    for(const home of new Set(creatureForms.map(form=>form.habitat))) {
+      for(const lead of callFollowUpLines.slice(0,3)){
+        const question=lead+" Do you mean here with you, or back in "+home+"?";
+        assert.equal(packedCallEnd(question,0),lead.length);
+        assert.equal(packedCallEnd(question,lead.length),question.length);
+      }
+    }
+    assert.equal(packedCallEnd("You've got my attention. Do you mean here with you, or back in Ari's camp?",0),undefined);
     assert.equal(packedCallEnd(opening+" Can you help me, Ari?",0),undefined);
     for(const text of [first+"ly",first+" I can see you, Ari.",first.slice(0,-1)]) {
       assert.equal(packedCallEnd(text,0),undefined);

@@ -89,3 +89,17 @@ export const trailMemoryLines = [
   "Your notes point to a mountain summit.",
   "Your notes mention a rest on the peak."
 ];
+
+// Exact follow-ups from proofGroundedCreatureReplyText and trail advice.
+// Only public catalog habitats are eligible. Personal places stay live.
+export const callFollowUpLines = [
+  "You've got my attention.",
+  "Can we slow down while we talk?",
+  "Let me stay beside you while I listen.",
+  "I'd love a place to rest with you.",
+  ...[
+    "Mint Grove", "Spark Den", "Trade Crossing", "Titan Gate",
+    "Beryl Marsh", "Cloudstep Ridge", "Copper Hollow", "Dawn Orchard", "Ember Basin",
+    "Glasswater Coast", "Moonroot Vale", "Prism Prairie", "Rune Caves", "Sunveil Mesa"
+  ].map(home=>"Do you mean here with you, or back in "+home+"?")
+];
