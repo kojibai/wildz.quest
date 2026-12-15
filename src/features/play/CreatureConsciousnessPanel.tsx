@@ -35,7 +35,7 @@ import {
   unlockCreatureVoice,
   type CreatureVoiceChunk
 } from "./creature-voice-playback";
-import { warmLocalNeuralVoice } from "./local-neural-voice";
+import { prepareInstalledCallVoice, prepareLocalNeuralVoice, warmLocalNeuralVoice } from "./local-neural-voice";
 
 type ObserverResponse = {
   ok?: boolean;
@@ -122,6 +122,7 @@ export function CreatureConsciousnessPanel({
   useEffect(() => { setAddress(null); lastAddress.current = -Infinity; }, [asset.id, trailName, ownerReceizId]);
   const [draft, setDraft] = useState("");
   const [liveDraft,setLiveDraft]=useState<string|null>(null);
+  const callGeneration=useRef(0);
   const settledDraft=useRef<string|null>(null);
   const pendingPreview=useRef<(()=>void)|null>(null);
   const [loading, setLoading] = useState(false);
@@ -153,6 +154,7 @@ export function CreatureConsciousnessPanel({
 
   useEffect(() => {
     mounted.current = true;
+    callGeneration.current++;
     // Browsing keeps the acoustic model unallocated. An enabled conversation
     // starts its existing preparation in beginCreatureVoiceStream; the compact
     // proof instrument still speaks immediately while neural voice prepares.
@@ -278,7 +280,10 @@ export function CreatureConsciousnessPanel({
     // Recognition can settle while iOS still owns the mic. Use that
     // interval for private work, leaving the native handoff untouched.
     const ready=liveDraft && settledDraft.current===liveDraft;
-    const timer=window.setTimeout(prepareDraft,ready ? 0 : listening ? 90 : liveDraft!==null ? 140 : 220);
+    // A provisional one-word name is frequently revised. Wait out the
+    // first short partial before spending the sole non-preemptible WASM slot.
+    const delay=ready ? 0 : listening ? 90 : liveDraft!==null ? (introduction ? 320 : 90) : 220;
+    const timer=window.setTimeout(prepareDraft,delay);
     if (liveDraft) pendingPreview.current=()=>{window.clearTimeout(timer);prepareDraft();};
     // Keep a matching acoustic opening through small transcript revisions.
     // No pending speech survives a closed, muted or empty conversation.
@@ -287,7 +292,14 @@ export function CreatureConsciousnessPanel({
 
   // Show the current exchange while the normal verified append settles.
   const onObserved = (turn: CreatureObserverMemoryTurn) => {
-    if (turn.creatureText.endsWith(nameQuestion)) trailName?.invited(asset.id);
+    if (turn.creatureText.endsWith(nameQuestion)) {
+      trailName?.invited(asset.id);
+      // A spoken invitation needs an arbitrary name next. Use the same
+      // single acoustic worker while the question plays, never during browsing.
+      if (trailName && field && field.volume > 0 && voiceEnabled && !quickVoice && !document.hidden) {
+        prepareLocalNeuralVoice();
+      }
+    }
     setEphemeralTurn(turn);
     appendObservation(turn);
   };
@@ -579,6 +591,7 @@ export function CreatureConsciousnessPanel({
       setAnswered(true);
       await done;
     }} hangUp={()=>{
+      callGeneration.current++;
       observerRequest.current?.abort();
       voiceRun.current++;
       interrupt();
@@ -593,6 +606,8 @@ export function CreatureConsciousnessPanel({
       voice={voiceEnabled} interrupt={interrupt} prepare={calling=>{
         prepareSpokenReply();
         if (calling && field.volume > 0 && !disabled && !quickVoice) {
+          const generation=++callGeneration.current;
+          void prepareInstalledCallVoice(()=>mounted.current && generation===callGeneration.current);
           primeCallPack(brain.performance.neuralInterface, companionTemperament(asset), listeningLine(readScene("").conditions));
         }
       }}

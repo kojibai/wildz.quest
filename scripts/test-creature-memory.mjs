@@ -1,7 +1,8 @@
 // Run after pnpm test. No account, server, secondary journal or recognition required.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { embedPortableCardInPng } from "../.test-build/src/features/play/card-export.js";
+import { openAdmittedCardDialogue } from "../.test-build/src/features/play/creature-dialogue-source.js";
+import { embedPortableCardBlob, embedPortableCardInPng } from "../.test-build/src/features/play/card-export.js";
 import { extractVerifiedWildzCards } from "../.test-build/src/lib/receiz/wildz-cross-platform-cards.js";
 import { verifyAndAdmitWildsCard } from "../.test-build/src/features/play/admitted-inventory.js";
 import assert from "node:assert/strict";
@@ -10,7 +11,7 @@ import { createObservedCreatureTurn, projectCreatureBrain, recalledCreatureSpeec
 import { createCreatureMind } from "../.test-build/src/features/play/creature-local-mind.js";
 import { initialPlayState, applyWildsInput, serializePlayState, restorePlayState } from "../.test-build/src/features/play/game-state.js";
 import { admitLegacyCard, appendLivingCardHistory } from "../.test-build/src/features/play/living-card-proof.js";
-import { verifyAnyWildsCard } from "../.test-build/src/features/play/portable-card.js";
+import { canonicalPortableCardJson, sha256PortableBasis, verifyAnyWildsCard } from "../.test-build/src/features/play/portable-card.js";
 import { pinPlainProofData } from "../.test-build/src/features/play/immutable-proof-data.js";
 
 globalThis.fetch=async()=>{throw Error("offline");};
@@ -29,12 +30,18 @@ if (process.argv[2]==="--open-png") {
   const brain=projectCreatureBrain(asset);
   assert.equal(brain.memory.observedTurns.length,4097);
   console.log({pngBytes:pngBasis.length,importMs:Math.round(performance.now()-start)});
+  const {contextDigest, ...original}=brain;
+  assert.equal(contextDigest,sha256PortableBasis(canonicalPortableCardJson(original)));
+  const pages=await openAdmittedCardDialogue(new Blob([pngBasis]),asset);
+  assert.equal(pages.count,4097);
+  assert.equal((await pages.recall(asset.manifest.ownerReceizId,"What did I say about Moonfern?")).userText,historical);
+  assert.equal(await pages.recall(asset.manifest.ownerReceizId,"What did I say about Starfern?"),undefined);
   await checkRecall(asset,brain,asset.manifest.ownerReceizId);
 } else {
-  run();
+  await run();
 }
 
-function run() {
+async function run() {
   const starter=initialPlayState.inventory[0];
   const card=starter.manifest.history ? starter : admitLegacyCard(starter,starter.proof.sealedAt);
   const owner=card.manifest.ownerReceizId;
@@ -71,7 +78,9 @@ function run() {
   console.log({restored:brain.memory.observedTurns.length,bytes:saved.length});
 
   const base=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
-  const png=embedPortableCardInPng(base,restored);
+  const png=new Uint8Array(await (await embedPortableCardBlob(base,restored)).arrayBuffer());
+  assert.deepEqual(png,embedPortableCardInPng(base,restored));
+  assert.equal(restored.proof.digest,sha256PortableBasis(canonicalPortableCardJson(restored.manifest)));
   const child=spawnSync(process.execPath,[process.argv[1],"--open-png"],{input:png,stdio:["pipe","inherit","inherit"]});
   if(child.error)throw child.error;
   assert.equal(child.status,0);

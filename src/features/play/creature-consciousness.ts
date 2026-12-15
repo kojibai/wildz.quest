@@ -1,3 +1,4 @@
+import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
 import { dialogueRecall, indexVerifiedDialogue } from "./creature-dialogue-recall";
 import { readTrailObservations } from "./trail-conversation-context";
 import { isTrailCondition, type TrailConditions } from "./wilds-kai-wind";
@@ -23,7 +24,7 @@ import { deriveKaiKlokMomentFromUPulse, type KaiMomentAuthority } from "./kai-kl
 import { deriveKaiMomentExpression } from "./kai-klok-teachings";
 import { createKaiTemporalRoot } from "./kai-temporal-root";
 import {
-  canonicalPortableCardJson,
+  canonicalPortableCardJson, digestCarriedHistory, dialogueStreamingThreshold,
   sha256PortableBasis,
   verifyAnyWildsCard,
   type PortableCardAsset
@@ -270,7 +271,7 @@ function brainUnsigned(asset: PortableCardAsset) {
         kai: { ...event.kai },
         source: { ...event.source },
         evidence: structuredClone(event.evidence),
-        effects: structuredClone(event.effects),
+        effects: isDeeplyFrozenPlainProofData(event.effects) ? event.effects : structuredClone(event.effects),
         resultingProjectionDigest: event.resultingProjectionDigest,
         digest: event.digest
       })) ?? [],
@@ -334,7 +335,8 @@ export function projectVerifiedCreatureBrain(asset: PortableCardAsset): Creature
   indexVerifiedDialogue(unsigned.memory.observedTurns);
   return {
     ...unsigned,
-    contextDigest: sha256PortableBasis(canonicalPortableCardJson(unsigned))
+    contextDigest: unsigned.memory.observedTurns.length >= dialogueStreamingThreshold
+      ? digestCarriedHistory(unsigned) : sha256PortableBasis(canonicalPortableCardJson(unsigned))
   };
 }
 

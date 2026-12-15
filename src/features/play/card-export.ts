@@ -1,3 +1,4 @@
+import { isLivingCardAsset } from "./living-card-types";
 import {downloadBlob, portableCreatureFilename} from "./card-download";
 export {downloadBlob, portableCreatureFilename} from "./card-download";
 import {renderWildsCardSvg} from "./card-svg";
@@ -7,9 +8,9 @@ export {standaloneCardUrl} from "./card-url";
 import { PNG_SIGNATURE, PROOF_CHUNK_TYPE, parsePng, uint32Bytes, concatBytes, imageDigest, type PortableCardPngProof } from "./portable-card-png-proof";
 export { readPortableCardFromPng, verifyPortableCardPng } from "./portable-card-png-proof";
 import type { WildzGameImageKind } from "../../lib/receiz/wildz-game-image-export";
-import { verifyAndAdmitWildsCard, retainAdmittedWildsInventory } from "./admitted-inventory";
+import { isAdmittedWildsCard, verifyAndAdmitWildsCard, retainAdmittedWildsInventory } from "./admitted-inventory";
 import { createRetainedProofJson, freezeProofValue, encodeProofJson } from "./retained-proof-json";
-import { pngCrc32 as crc32 } from "../../lib/png-crc32";
+import { pngCrc32 as crc32, extendPngCrc32 } from "../../lib/png-crc32";
 import { wildzSealedDownloadFilename } from "../../lib/receiz/wildz-sealed-document";
 import { parseWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import {
@@ -17,7 +18,7 @@ import {
 } from "./public-card-registry";
 import { WILDZ_PRODUCT } from "../../lib/wildz/product";
 import {
-  canonicalPortableCardJson,
+  canonicalPortableCardJson, canonicalHistoryParts, dialogueStreamingThreshold,
   portableCardBaseProofAsset,
   requiresPortableCardProofAppend,
   sha256PortableBasis,
@@ -239,6 +240,57 @@ export function readWildzPlayerVaultAppendFromPng(source: Uint8Array): {
   const append = appends[0]!;
   if (append.kind !== "player-vault") throw new Error("wildz_player_vault_append_missing");
   return { base: append.base, player: append.player };
+}
+
+// The app already holds and verifies the complete card. Build large rzWx
+// chunks incrementally so no equally large string, UTF-8 buffer and PNG
+// concatenation coexist. Preserve every original byte of the v1 append.
+export async function embedPortableCardBlob(source: Uint8Array, asset: PortableCardAsset) {
+  if (!isLivingCardAsset(asset) || (asset.manifest.history?.projection.observerMemory?.turns.length ?? 0) < dialogueStreamingThreshold) {
+    return new Blob([embedPortableCardInPng(source,asset).buffer], {type:"image/png"});
+  }
+  // This encoder yields. Keep the exact verified snapshot immutable across yields.
+  if (!isAdmittedWildsCard(asset) && !verifyAndAdmitWildsCard(asset)) throw new Error("wilds_card_proof_invalid");
+  const base = portableCardBaseProofAsset(asset);
+  const append = wildzProofAppendFor(asset,base);
+  if (!append) throw new Error("wilds_card_append_missing");
+  const {yieldWildzForeground} = await import("../../lib/performance/wildz-foreground-yield");
+  const encoder = new TextEncoder();
+  const type = encoder.encode(WILDZ_PROOF_APPEND_CHUNK_TYPE);
+  let crc = crc32(type), size = 0, pending = "", started = performance.now();
+  const segments: Blob[] = [];
+  function flush() {
+    const bytes = encoder.encode(pending);
+    pending = "";
+    size += bytes.length;
+    if (size > 0x7fffffff) throw new Error("png_chunk_too_large");
+    crc = extendPngCrc32(crc,bytes);
+    segments.push(new Blob([bytes]));
+  }
+  for (const part of canonicalHistoryParts(append)) {
+    pending += part;
+    if (pending.length < 65536) continue;
+    flush();
+    if (performance.now() - started > 4) {
+      await yieldWildzForeground();
+      started = performance.now();
+    }
+  }
+  if (pending) flush();
+  const chunks = parsePng(source).filter(chunk => chunk.type !== PROOF_CHUNK_TYPE && chunk.type !== WILDZ_PROOF_APPEND_CHUNK_TYPE);
+  const proof: PortableCardPngProof = {
+    schema:"receiz.wilds_png_proof.v2", imageDigest:imageDigest(chunks), asset:base
+  };
+  const parts: BlobPart[] = [PNG_SIGNATURE];
+  for (const chunk of chunks) {
+    if (chunk.type === "IEND") {
+      parts.push(uint32Bytes(size),type);
+      for (const segment of segments) parts.push(segment);
+      parts.push(uint32Bytes(crc),makeChunk(PROOF_CHUNK_TYPE,encoder.encode(canonicalPortableCardJson(proof))));
+    }
+    parts.push(makeChunk(chunk.type,chunk.data));
+  }
+  return new Blob(parts,{type:"image/png"});
 }
 
 export function embedPortableCardInPng(source: Uint8Array, asset: PortableCardAsset) {
@@ -639,8 +691,7 @@ export async function portableRoamingCardPngBlob(asset: PortableCardAsset) {
 async function renderPortableCardPngBlob(asset: PortableCardAsset) {
   const rendered = await svgPngBlob(renderWildsCardSvg(asset, { origin: WILDZ_PRODUCT.origin }))
     .catch(() => serverArtifactPng("card", [asset]));
-  const portable = embedPortableCardInPng(new Uint8Array(await rendered.arrayBuffer()), asset);
-  return new Blob([portable.slice().buffer], { type: "image/png" });
+  return embedPortableCardBlob(new Uint8Array(await rendered.arrayBuffer()),asset);
 }
 
 export async function portableVaultPngBlob(assets: PortableCardAsset[], player?: WildsPlayerVaultPayload) {

@@ -5389,7 +5389,7 @@ export function PlayCampaign({
               onGatherHay={() => gatherNearestStewardResource("gather")}
             /> : null}
             <WildzWorldControls
-              onTalkPreview={words=>{
+              onTalkPreview={!audibleOnTrail || !fieldAvailable ? undefined : words=>{
                 if(!words || !activeAsset || !audibleOnTrail || !fieldAvailable || document.hidden || creatureVoiceBusy()) {
                   radioOpening.clear();
                   return;

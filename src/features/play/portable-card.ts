@@ -130,17 +130,17 @@ export function wildsCardVerificationDiagnostics() {
 // turns. Only reuse the private sorted value, never a digest or admission.
 // The final JSON encoding and every digest comparison still run in full.
 const sortedHistoryValues = new WeakMap<object, unknown>();
-function canonicalValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalValue);
+function canonicalValue(value: unknown, retain = true): unknown {
+  if (Array.isArray(value)) return value.map(child => canonicalValue(child, retain));
   if (value && typeof value === "object") {
     const prior = sortedHistoryValues.get(value);
     if (prior) return prior;
     const sorted = Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
         .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, child]) => [key, canonicalValue(child)])
+        .map(([key, child]) => [key, canonicalValue(child, retain)])
     );
-    if ((sorted.schema === "receiz.wildz.creature_observer_turn.v1"
+    if (retain && (sorted.schema === "receiz.wildz.creature_observer_turn.v1"
       || sorted.schema === "receiz.wildz.creature_history_event.v1")
       && isDeeplyFrozenPlainProofData(value)) sortedHistoryValues.set(value,sorted);
     return sorted;
@@ -150,6 +150,64 @@ function canonicalValue(value: unknown): unknown {
 
 export function canonicalPortableCardJson(value: unknown) {
   return JSON.stringify(canonicalValue(value));
+}
+
+// The same v1 canonical bytes, including integer-key order, optional fields
+// and nested legacy checkpoints. Keep only one small run of turns encoded.
+// Do not retain a second sorted object graph for the lifetime of the card.
+export const dialogueStreamingThreshold = 4096;
+const historyBranches = new Set(["asset","manifest","history","projection","observerMemory","memory",
+  "events","eventLedger","effects","turns","observedTurns"]);
+
+export function* canonicalHistoryParts(value: unknown, key = ""): Generator<string> {
+  if (Array.isArray(value)) {
+    yield "[";
+    if (key === "turns" || key === "observedTurns") {
+      for (let i = 0; i < value.length; i += 64) {
+        const run = JSON.stringify(canonicalValue(value.slice(i,i+64),false));
+        yield (i ? "," : "") + run.slice(1,-1);
+      }
+    } else {
+      for (let i = 0; i < value.length; i++) {
+        if (i) yield ",";
+        yield* canonicalHistoryParts(value[i] ?? null);
+      }
+    }
+    yield "]";
+  } else if (value && typeof value === "object") {
+    const fields = Object.fromEntries(Object.entries(value).sort(([a],[b]) => a.localeCompare(b)));
+    yield "{";
+    let comma = "";
+    for (const [field, child] of Object.entries(fields)) {
+      if (child === undefined || typeof child === "function" || typeof child === "symbol") continue;
+      yield comma + JSON.stringify(field) + ":";
+      if (historyBranches.has(field)) yield* canonicalHistoryParts(child,field);
+      else yield canonicalPortableCardJson(child);
+      comma = ",";
+    }
+    yield "}";
+  } else yield canonicalPortableCardJson(value);
+}
+
+export function* carriedHistoryDigestSteps(value: unknown): Generator<undefined,string> {
+  let prefix = portableShaPrefix("");
+  let pending = "";
+  for (const part of canonicalHistoryParts(value)) {
+    pending += part;
+    if (pending.length >= 32768) {
+      prefix = prefix.append(pending);
+      pending = "";
+      yield;
+    }
+  }
+  return prefix.finish(pending);
+}
+
+export function digestCarriedHistory(value: unknown) {
+  const steps = carriedHistoryDigestSteps(value);
+  let next = steps.next();
+  while (!next.done) next = steps.next();
+  return next.value;
 }
 
 function rotateRight(value: number, amount: number) {
@@ -544,7 +602,8 @@ export function verifyAnyWildsCard(
   }
   // Direct admission retains the exact frozen object. Its required manifest
   // digest is still checked below; a second full-card encoding adds no reuse.
-  const content = options.useContentCache === false ? null : canonicalPortableCardJson(asset);
+  const large = isLivingCardAsset(asset) && (asset.manifest.history?.projection?.observerMemory?.turns?.length ?? 0) >= dialogueStreamingThreshold;
+  const content = options.useContentCache === false || large ? null : canonicalPortableCardJson(asset);
   if (content !== null && verifiedCardContent.has(content)) {
     verifiedCardContentHits += 1;
     return admittedVerification;

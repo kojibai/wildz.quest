@@ -17,17 +17,33 @@ The card’s observer memory carries the words, their order and their digest cha
 After compiling the tests, run these probes separately on a development machine.
 
 - `node scripts/test-creature-memory.mjs` seeds a 4,096-turn checkpoint, records the next turn through gameplay, saves and restores the game, and sends only the exported card PNG to a fresh offline process. The importer must recover the card and recall the first exchange. The SDK prompt must include matching earlier words and exclude a different explorer’s words. A changed copy must fail verification. A stub supplies the model output so the test can inspect its actual input.
-- `node --max-old-space-size=2048 scripts/test-creature-memory-scale.mjs` generates one million distinct linked turns spanning about 3.8 years. A separate process reads one observer memory object in pages, validates it, builds the temporary search index and checks the oldest, middle and newest turns. It exercises the SDK Merkle witnesses and Fibonacci checkpoints using recovered turn digests. This probe bypasses the outer card envelope and PNG parser.
+- `node scripts/test-creature-memory-scale.mjs` generates one million distinct linked turns spanning about 3.8 years. A separate process reads one observer memory object in pages, validates it, builds the temporary search index and checks the oldest, middle and newest turns. It exercises the SDK Merkle witnesses and Fibonacci checkpoints using recovered turn digests. This probe bypasses the outer card envelope and PNG parser.
+
+For a browser run, start with an empty `tmp/creature-memory-scale` directory and run `node scripts/test-creature-memory-scale.mjs --prepare-webkit`. In Playwright WebKit, run `playwright-cli run-code --filename scripts/check-memory-pages.js`. Remove that generated directory after the test to reclaim about 595 MB. This benchmark uses a local synthetic File and blocks all network access.
 
 Each complete 1,024-turn page uses a 2 KiB word filter held weakly by its final turn. The filter can skip a page. A candidate still needs the original owner, creature and phrase. Short explicit questions such as “What did I tell you about Moonfern?” can return an admitted quote. General conversation uses the Twin’s verified context. Only a small selection reaches the language model.
 
 ## Local measurements and remaining limits
 
-The offline 4,097-turn card imported in 401 ms. Its first direct recall took 1.5 ms. The broader SDK context took 1,422 ms on first use and 3 ms on repeat. These timings exclude speech synthesis.
+The 4,097-turn test compared the paged export with the previous encoder byte for byte. Both produced the same 4,682,808-byte PNG. The test also compares the full manifest and brain digests against the original unsegmented encoding. A fresh process admitted the card, found the first turn in the PNG through the admitted head, recalled it in the creature’s reply and excluded another explorer’s words from SDK context.
 
-In the million-turn probe the oldest lookup took 5.5 ms after indexing, down from 333 ms for a scan. The reader peaked near 1.24 GiB. Generating and reading the data took 16.5 seconds, validation took 8.2 seconds and indexing took 551 ms. The 589 MB ASCII fixture exceeds Node 24’s single-string limit. Wildz still encodes the full card append as a single JSON string and hashes complete projections. A million-turn production card export, cold import, continuous appends and physical iPhone memory use remain unqualified.
+The larger probe supplied a 588,777,858-byte file and the producer’s expected head to a fresh offline Node process with a 96 MiB old-space limit. It checked the chain and duplicate IDs across 977 pages and resolved 29 SDK Fibonacci checkpoints. Opening took 20.54 seconds. The oldest, middle and latest lookups took 15, 42 and 22 ms respectively. The process peaked at 264 MiB resident, down from about 1.24 GiB when it retained all turns. The heap setting does not limit the entire process.
 
-In a local mobile WebKit run with simulated recognition, scheduled speech began in 39–109 ms for prepared lines and a previously spoken name. A new name took 4.26 seconds. This misses the 500 ms cold voice target.
+In two 390 × 844 WebKit contexts, opening the million-turn file took 14.22–26.26 seconds. The largest requested slice was 603,135 bytes. Lookups took 9–18 ms for the oldest turn, 18–21 ms for the middle and 5–6 ms for the latest. A phrase belonging to another explorer returned no match in 15–20 ms. A read of the entire File as an ArrayBuffer fails the test.
+
+The reader retains byte offsets, boundary digests and filters. It discards the temporary ID table and page witnesses. Its results cannot admit a card. The game still needs the existing full enclosing card for import, saving and SDK subject admission. The page test measures the observer memory section only. It does not qualify a million-turn save or a physical iPhone.
+
+## Measuring the first spoken word
+
+Run `node scripts/prepare-gameplay-soak.mjs` after compiling tests. Serve the production build at `http://127.0.0.1:3197` and run `playwright-cli run-code --filename scripts/check-voice-onset.js` in WebKit. Each case uses a fresh guest context, simulated recognition, unavailable API responses and the local voice worker. The clock starts with the final transcript. It includes the Web Audio schedule offset, reported base latency and leading quiet samples. Physical speaker output is unmeasured.
+
+| New name | Recognition lead | Worker start relative to final transcript | First scheduled speech |
+| --- | ---: | ---: | ---: |
+| Ilaria | None | 22–27 ms after | 2,710–2,823 ms |
+| Oriana | 4,300 ms | 3,979–3,983 ms before | 56 ms |
+| Ari after correcting Anne | 360 ms | 42–43 ms before | 2,417–2,487 ms |
+
+Across two runs only the long preview met 500 ms. The creature had already asked a question, so even the no-preview case could use a prepared graph. A fully cold model may take longer. No preview is allowed to speak or write a turn. The final reply uses a preparation only when words, voice signature and temperament match.
 
 ## Browser checks
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { voiceCache, voiceGraph } from "./local-voice-assets";
 import { canWarmWorldModel } from "./creature-mind-runtime";
 import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 
@@ -34,6 +35,27 @@ const pending = new Map<number, {
 export function warmLocalNeuralVoice() {
   if (typeof navigator !== "undefined" && !canWarmWorldModel(navigator)) return false;
   return prepareLocalNeuralVoice();
+}
+
+// Only explicit, audible microphone sessions can ask to reuse an installed
+// graph on mobile. Read its key, never the 88 MiB response body. No model
+// request is made on an install miss or after the session has ended.
+export async function prepareInstalledCallVoice(active: () => boolean) {
+  if (worker || typeof window === "undefined" || typeof document === "undefined" || document.hidden) return;
+  try {
+    // Even accessing the CacheStorage getter can fail in private browsing.
+    const storage = window.caches;
+    if (!storage) return;
+    for (const name of [voiceCache, "transformers-cache"]) {
+      if (!active() || worker || document.hidden) return;
+      if (!await storage.has(name)) continue;
+      const cache = await storage.open(name);
+      if ((await cache.keys(voiceGraph)).length) {
+        if (active() && !worker && !document.hidden) prepareLocalNeuralVoice();
+        return;
+      }
+    }
+  } catch { /* Storage access is optional. Actual playback can still render. */ }
 }
 
 let removeLifecycle: (()=>void) | undefined;
@@ -129,8 +151,8 @@ export function localNeuralVoiceStarted() {
   return preparing || ready;
 }
 
-export function localNeuralVoiceIdle() {
-  return ready && !pending.size;
+export function localNeuralVoiceIdle(includeStarting = false) {
+  return (ready || (includeStarting && preparing)) && !pending.size;
 }
 
 export function localNeuralVoiceReady() {

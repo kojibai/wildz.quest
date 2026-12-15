@@ -119,7 +119,8 @@ export function createVoicePhraseCache():PhraseCache {
 }
 
 // Like Coherent, decode the first two installed sentences together. For
-// novel speech reserve only one render on the already warm voice worker.
+// novel speech reserve one render on the active voice worker. An explicit
+// call can queue work while its worker starts. A draft cannot start one.
 // The preview owns no audio graph and cannot start playback or write a turn.
 export function createConversationOpening(cache?:PhraseCache) {
   type Candidate = {key:string; controller:AbortController; audio:Promise<RenderedVoice|undefined>};
@@ -153,12 +154,15 @@ export function createConversationOpening(cache?:PhraseCache) {
           continue;
         }
         const existing=previous.find(item=>item.key===key);
+        // Release the obsolete worker slot before considering a corrected
+        // transcript. Otherwise a correction during startup lost its preview.
+        if (!packed && !existing) for (const item of previous) item.controller.abort();
         if(existing) pending.push(existing);
         else {
           const controller=new AbortController();
           const audio=packed ? installedCallAudio(voice,temperament,phrase)
             : render ? render(phrase,controller.signal)
-            : localNeuralVoiceIdle() ? renderLocalNeuralVoice(phrase,voice,controller.signal,temperament) : undefined;
+            : localNeuralVoiceIdle(true) ? renderLocalNeuralVoice(phrase,voice,controller.signal,temperament,true) : undefined;
           if(audio)pending.push({key,controller,audio:audio.catch(()=>undefined)});
         }
         cursor=end;
@@ -918,11 +922,13 @@ export function beginCreatureVoiceStream(
       if (!phrases) return render();
       const address = speakingMoment.conversation && callAddress(phrase);
       if (address) {
+        // A prepared name can be ready before the pack. Never put a
+        // second live render behind a cached full line when offline.
+        const key = JSON.stringify([neural.signature,speakingMoment.temperament,phrase]);
+        if (phrases.has?.(key)) return phrases(phrase,neural,speakingMoment.temperament,inference.signal,render);
         const join = await addressAudio(neural,speakingMoment.temperament,address.recall);
         if (inference.signal.aborted) return null;
         if (join) {
-          // Reuse the exact name already spoken in a field greeting or
-          // introduction. Only the dry word occupies a phrase-cache slot.
           const word = await phrases(address.word,neural,speakingMoment.temperament,inference.signal,()=>live(address.word));
           const complete = join(word);
           if (complete) return complete;

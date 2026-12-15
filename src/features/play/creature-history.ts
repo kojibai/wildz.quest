@@ -2,7 +2,7 @@ import { applyAdventureConditionDelta, validateAdventureCondition } from "./adve
 import { applyGrowthEvent, growthReferences } from "./growth-engine";
 import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse } from "./kai-klok-moment";
 import { freezeProofData, isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
-import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
+import { canonicalPortableCardJson, sha256PortableBasis, canonicalHistoryParts, carriedHistoryDigestSteps, digestCarriedHistory, dialogueStreamingThreshold } from "./portable-card";
 import {
   CREATURE_HISTORY_NAMESPACE,
   type CreateCreatureHistoryAdmissionInput,
@@ -33,6 +33,20 @@ export const MAX_REFERENCES = 512;
 export const MAX_CREATURE_OBSERVER_USER_TEXT = 600;
 export const MAX_CREATURE_OBSERVER_REPLY_TEXT = 2_400;
 const ADMITTED_AUTHORITIES = new Set<CreatureHistoryAdmittedAuthority>(["admitted", "verified-receipt", "canonical"]);
+
+function longMemory(projection: CreatureHistoryProjection) {
+  return (projection.observerMemory?.turns.length ?? 0) >= dialogueStreamingThreshold;
+}
+
+function* sameProjection(a: CreatureHistoryProjection, b: CreatureHistoryProjection): Generator<undefined,boolean> {
+  if (!longMemory(a) && !longMemory(b)) return canonicalPortableCardJson(a) === canonicalPortableCardJson(b);
+  const right = canonicalHistoryParts(b);
+  for (const part of canonicalHistoryParts(a)) {
+    if (part !== right.next().value) return false;
+    if (part.length >= 16384) yield;
+  }
+  return !!right.next().done;
+}
 
 function digest(value: unknown) {
   return sha256PortableBasis(canonicalPortableCardJson(value));
@@ -113,7 +127,7 @@ function validObserverText(value: string, maximum: number) {
 // position and asset binding still have to match on every traversal.
 const checkedImmutableTurns = new WeakSet<CreatureObserverMemoryTurn>();
 
-function validateCreatureObserverTurn(
+export function validateCreatureObserverTurn(
   turn: CreatureObserverMemoryTurn,
   expectedPrevious: string | null,
   assetId?: string
@@ -402,7 +416,7 @@ export function validateCreatureHistoryProjection(projection: CreatureHistoryPro
 
 function projectionDigest(projection: CreatureHistoryProjection) {
   validateCreatureHistoryProjection(projection);
-  return digest(projection);
+  return longMemory(projection) ? digestCarriedHistory(projection) : digest(projection);
 }
 
 function unique(values: readonly string[]) {
@@ -473,7 +487,12 @@ export function applyEffects(prior: CreatureHistoryProjection | null, effects: r
     if (effect.kind === "legacy-checkpoint") {
       validateCreatureHistoryProjection(effect.projection);
       if (projection) assertCheckpointDoesNotRegress(projection, effect.projection);
-      projection = structuredClone(effect.projection);
+      // On cooperative reopen the whole checkpoint is already immutable.
+      // Retain those verified turns instead of copying the full transcript.
+      const memory = effect.projection.observerMemory;
+      projection = memory && longMemory(effect.projection) && isDeeplyFrozenPlainProofData(memory)
+        ? {...structuredClone({...effect.projection,observerMemory:undefined}),observerMemory:memory}
+        : structuredClone(effect.projection);
       continue;
     }
     if (!projection) throw new Error("creature_history_genesis_checkpoint_required");
@@ -684,8 +703,8 @@ function rootDigest(input: Pick<CreatureHistoryChain, "assetId" | "rootProofDige
   return digest({ namespace: CREATURE_HISTORY_NAMESPACE, assetId: input.assetId, rootProofDigest: input.rootProofDigest });
 }
 
-function eventUnsigned(input: Omit<CreatureHistoryEvent, "digest">) {
-  return input;
+function hasLongCheckpoint(event: Omit<CreatureHistoryEvent, "digest">) {
+  return event.effects.some(effect=>effect.kind==="legacy-checkpoint" && longMemory(effect.projection));
 }
 
 function draftBasis(draft: CreatureHistoryEventDraft) {
@@ -738,7 +757,7 @@ export function appendCreatureHistoryEvent(chain: CreatureHistoryChain, draft: C
   if (kai.uPulse < prior.kai.uPulse) throw new Error("creature_history_kai_regression");
   const projection = applyEffects(chain.projection, draft.effects, draft);
   if (projection.assetId !== chain.assetId) throw new Error("creature_history_asset_invalid");
-  const resultingProjectionDigest = digest(projection);
+  const resultingProjectionDigest = longMemory(projection) ? digestCarriedHistory(projection) : digest(projection);
   if (isAdmittedAuthority(draft.source.authority) && !admissionMatches({
     chain,
     parentDigest: chain.headDigest,
@@ -761,7 +780,7 @@ export function appendCreatureHistoryEvent(chain: CreatureHistoryChain, draft: C
     effects: structuredClone(draft.effects),
     resultingProjectionDigest
   };
-  const event = { ...unsigned, digest: digest(eventUnsigned(unsigned)) };
+  const event = { ...unsigned, digest: hasLongCheckpoint(unsigned) ? digestCarriedHistory(unsigned) : digest(unsigned) };
   // Keep the verified frozen prefix intact for a single conversation
   // append. Only the new turn belongs to the caller and needs copying.
   const only = unsigned.effects.length === 1 ? unsigned.effects[0] : undefined;
@@ -828,7 +847,7 @@ export function createCreatureHistory(input: CreateCreatureHistoryInput): Creatu
     effects: draft.effects,
     resultingProjectionDigest: resultDigest
   };
-  const event = { ...unsigned, digest: digest(unsigned) };
+  const event = { ...unsigned, digest: hasLongCheckpoint(unsigned) ? digestCarriedHistory(unsigned) : digest(unsigned) };
   return {
     schema: "receiz.wildz.creature_history.v1",
     namespace: CREATURE_HISTORY_NAMESPACE,
@@ -947,9 +966,10 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
       || (priorUPulse !== null && event.kai.uPulse < priorUPulse)) throw new Error("creature_history_chain_invalid");
     projection = applyEffects(projection, event.effects, event);
     // applyEffects already validated the exact resulting projection.
-    const json = encode(projection);
-    const native = cooperative && json.length >= 16384 && globalThis.crypto?.subtle;
-    const expectedProjectionDigest = (native ? yield backgroundDigest(json) : undefined) ?? sha256PortableBasis(json);
+    const json = longMemory(projection) ? undefined : encode(projection);
+    const native = cooperative && json && json.length >= 16384 && globalThis.crypto?.subtle;
+    const expectedProjectionDigest = json === undefined ? yield* carriedHistoryDigestSteps(projection)
+      : (native ? yield backgroundDigest(json) : undefined) ?? sha256PortableBasis(json);
     lastProjectionDigest = expectedProjectionDigest;
     if (isAdmittedAuthority(event.source.authority) && !admissionMatches({
       chain,
@@ -958,7 +978,8 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
       resultingProjectionDigest: expectedProjectionDigest
     })) throw new Error("creature_history_authority_admission_invalid");
     const { digest: storedDigest, ...unsigned } = event;
-    if (event.resultingProjectionDigest !== expectedProjectionDigest || storedDigest !== digest(unsigned)) {
+    const expectedEventDigest = hasLongCheckpoint(unsigned) ? yield* carriedHistoryDigestSteps(unsigned) : digest(unsigned);
+    if (event.resultingProjectionDigest !== expectedProjectionDigest || storedDigest !== expectedEventDigest) {
       throw new Error("creature_history_digest_invalid");
     }
     eventIds.add(event.eventId);
@@ -969,7 +990,7 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
   if (!projection
     || chain.headDigest !== parentDigest
     || chain.projectionDigest !== lastProjectionDigest
-    || canonicalPortableCardJson(chain.projection) !== canonicalPortableCardJson(projection)) {
+    || !(yield* sameProjection(chain.projection, projection))) {
     throw new Error("creature_history_projection_invalid");
   }
 }

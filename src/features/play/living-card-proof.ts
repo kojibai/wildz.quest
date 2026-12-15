@@ -22,7 +22,7 @@ import type {
 import {
   canonicalPortableCardJson,
   sha256PortableBasis,
-  portableShaPrefix,
+  portableShaPrefix, digestCarriedHistory, dialogueStreamingThreshold,
   verifyPortableCard,
   type LegacyPortableCardAsset,
   type PortableCardVerification
@@ -89,6 +89,7 @@ function sealRevision(revision: Omit<LivingCardRevision, "digest">): LivingCardR
 }
 
 function manifestDigest(manifest: LivingCardManifest) {
+  if ((manifest.history?.projection?.observerMemory?.turns?.length ?? 0) >= dialogueStreamingThreshold) return digestCarriedHistory(manifest);
   return sha256PortableBasis(canonicalPortableCardJson(manifest));
 }
 
@@ -273,7 +274,7 @@ function livingCardHistoryErrors(asset: LivingCardAsset, current: LivingCardRevi
 const eventPrefixes = new WeakMap<object,{header:string; prefix:ReturnType<typeof portableShaPrefix>}>();
 function appendedManifestDigest(manifest:LivingCardManifest, previous:NonNullable<LivingCardManifest["history"]>) {
   const history=manifest.history;
-  if (!history || history.events.length<16 || !isDeeplyFrozenPlainProofData(history.events)) return manifestDigest(manifest);
+  if (!history || (history.projection.observerMemory?.turns.length ?? 0) >= dialogueStreamingThreshold || history.events.length<16 || !isDeeplyFrozenPlainProofData(history.events)) return manifestDigest(manifest);
   const events=history.events;
   // Split the canonical envelope at its sole empty event array. Any other
   // shape (including extension fields with the same key) takes the full path.
