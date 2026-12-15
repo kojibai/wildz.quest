@@ -130,6 +130,7 @@ export function projectVisibleWildsMonuments(monuments: readonly WildsMonumentDe
 }
 
 export type WildsWaterfallChute = Readonly<{
+  crossing?: true;
   siteKey: string;
   source: Point;
   pool: Point;
@@ -148,7 +149,7 @@ export function projectWildsWaterfallChute(site: WildsDiscoverySiteProjection): 
   const water = site.waterfall, seed = hash(`${site.key}:chute`);
   if (site.crossing) {
     const result = Object.freeze({ siteKey: site.key, source: water.source, pool: water.pool, flowPath: water.flowPath,
-      width: 2.22, seed, parts: Object.freeze([]), physicalSolids: Object.freeze([]) });
+      crossing: true as const, width: 2.22, seed, parts: Object.freeze([]), physicalSolids: Object.freeze([]) });
     chuteCache.set(site, result);
     return result;
   }

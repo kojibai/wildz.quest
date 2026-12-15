@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { useWildsRockTexture, applyWildsRockUV } from "./wilds-rock-material";
 import { createWildsCaveBatch, naturalWildsCaveWalls } from "./wilds-cave-geometry";
 import type { PlayState } from "./game-state";
-import { projectWildsDiscoverySiteVisuals } from "./wilds-discovery-site-visuals";
+import { projectWildsDiscoverySiteVisuals, type WildsDiscoveryWaterSurface } from "./wilds-discovery-site-visuals";
 import { projectWildsDiscoverySiteApproach, type WildsDiscoverySiteProjection, type WildsSiteSpaceState } from "./wilds-discovery-sites";
 import { projectWildsSitePortalCue, WILDS_SITE_PORTAL_INTERACTION_RADIUS, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { projectWildsMonuments, projectVisibleWildsMonuments, projectWildsWaterfallChute, WILDS_MONUMENT_DETAIL_RADIUS, type WildsMonumentDescriptor } from "./wilds-discovery-monuments";
@@ -109,13 +109,13 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
         {crossing && distance >= 13 && distance <= 72 ? <Html center position={[2.2, 7.45, 1.8]} zIndexRange={[6, 0]} pointerEvents="none">
           <span className="wilds-cave-entrance-cue">{WILDS_WATERFALL_CROSSING_NAME}</span>
         </Html> : null}
-        {approach.lod !== "distant" ? visuals.waterSurfaces.map((water) => <mesh key={water.id} name={water.id} position={[water.x - site.entrance.x, water.y - site.entrance.y, water.z - site.entrance.z]} rotation={[-Math.PI / 2, 0, 0]}>
+        {approach.lod !== "distant" ? visuals.waterSurfaces.map((water) => site.waterfall && water.id === `water:${site.key}:pool` ?
+          <group key={water.id} name={`waterfall:${site.key}`}>
+            <WaterfallFlow site={site} pool={water} materials={materials} qualityTier={qualityTier} physical={runtime.physical} />
+          </group> : <mesh key={water.id} name={water.id} position={[water.x - site.entrance.x, water.y - site.entrance.y, water.z - site.entrance.z]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[water.width, water.depth]} />
           <meshPhysicalMaterial color="#2395ad" emissive="#155c73" emissiveIntensity={.18} opacity={.58} roughness={.14} side={2} transparent />
         </mesh>) : null}
-        {site.waterfall && approach.lod !== "distant" ? <group name={`waterfall:${site.key}`}>
-          <WaterfallFlow site={site} materials={materials} qualityTier={qualityTier} physical={runtime.physical} />
-        </group> : null}
         {portal && approach.lod !== "distant" ? <>
           <group position={[portal.position.x - site.entrance.x - (crossing ? 1.4 : 0), portal.position.y - site.entrance.y + (crossing ? .34 : 1), portal.position.z - site.entrance.z]} rotation={[0, crossing ? Math.PI / 2 : 0, 0]}>
             <CaveEntrance dug={dug} ringOnly={crossing} />
@@ -188,8 +188,13 @@ const MountainSurface = memo(function MountainSurface({ distant, site, surface }
   </mesh>;
 });
 
-const WaterfallFlow = memo(function WaterfallFlow({ site, materials, qualityTier,physical }: { site: WildsDiscoverySiteProjection; materials: DiscoveryMaterials; qualityTier: WildsQualityTier;physical:WildsSiteRuntimeProjection['physical'] }) {
-  const batches = useMemo(() => {const chute=projectWildsWaterfallChute(site)!,ids=new Set(physical.solids.map(solid=>solid.id));return createWildsWaterfallBatches({...chute,parts:chute.parts.filter(part=>!physical.sceneryClearance?.length||ids.has(part.solidId!))},site.entrance,qualityTier);}, [site, qualityTier,physical]);
+const WaterfallFlow = memo(function WaterfallFlow({ site, pool, materials, qualityTier,physical }: { pool: WildsDiscoveryWaterSurface; site: WildsDiscoverySiteProjection; materials: DiscoveryMaterials; qualityTier: WildsQualityTier;physical:WildsSiteRuntimeProjection['physical'] }) {
+  const batches = useMemo(() => {
+    const chute=projectWildsWaterfallChute(site)!;
+    if (!physical.sceneryClearance?.length) return createWildsWaterfallBatches(chute, site.entrance, qualityTier, pool);
+    const ids = new Set(physical.solids.filter(solid => solid.siteKey === site.key).map(solid => solid.id));
+    return createWildsWaterfallBatches({...chute,parts:chute.parts.filter(part=>!physical.sceneryClearance?.length||ids.has(part.solidId!))},site.entrance,qualityTier,pool);
+  }, [site, pool, qualityTier, physical]);
   useEffect(() => () => disposeBatches(batches), [batches]);
   return <>{batches.map(batch => <mesh key={batch.material} name={`waterfall-${batch.material}:${site.key}`} geometry={batch.geometry} material={materials[batch.material]} receiveShadow={batch.material === "stone"} />)}</>;
 });
