@@ -1,3 +1,4 @@
+import { dialogueRecall, indexVerifiedDialogue } from "./creature-dialogue-recall";
 import { readTrailObservations } from "./trail-conversation-context";
 import { isTrailCondition, type TrailConditions } from "./wilds-kai-wind";
 import { projectWildsKaiSeason } from "./wilds-kai-season";
@@ -330,6 +331,7 @@ export function projectCreatureBrain(asset: PortableCardAsset): CreatureBrainPro
  */
 export function projectVerifiedCreatureBrain(asset: PortableCardAsset): CreatureBrainProjection {
   const unsigned = brainUnsigned(asset);
+  indexVerifiedDialogue(unsigned.memory.observedTurns);
   return {
     ...unsigned,
     contextDigest: sha256PortableBasis(canonicalPortableCardJson(unsigned))
@@ -584,21 +586,26 @@ function creatureReplySimilarity(first: string, second: string) {
   return Math.max(shared / left.length, shared / right.length);
 }
 
-function livedMemorySources(brain: CreatureBrainProjection) {
-  return [
-    brain.memory.innateSelf.selfKnowledge,
-    brain.memory.capture.summary,
-    ...brain.memory.eventLedger.map((event) => [
-      event.source.mode,
-      event.source.activityId,
-      ...event.effects.map((effect) => canonicalPortableCardJson(effect))
-    ].join(" ")),
-    ...brain.memory.observedTurns.flatMap((turn) => [turn.userText, turn.creatureText]),
-    ...(brain.memory.continuity?.livedEvents.map((event) => event.summary) ?? []),
-    ...(brain.memory.continuity?.relationships.map((relationship) => relationship.name) ?? []),
-    ...(brain.memory.continuity?.keepsakes ?? []),
-    ...(brain.memory.continuity?.discoveries ?? [])
-  ];
+// Walk the held projection lazily. Most claims resolve against the latest
+// exchange without serializing a single historical event or copying a ledger.
+function* livedMemorySources(brain: CreatureBrainProjection) {
+  const {innateSelf,capture,observedTurns,eventLedger,continuity}=brain.memory;
+  yield innateSelf.selfKnowledge;
+  yield capture.summary;
+  for (let i=observedTurns.length-1;i>=0;i--) {
+    yield observedTurns[i]!.userText;
+    yield observedTurns[i]!.creatureText;
+  }
+  if (continuity) {
+    for (const event of continuity.livedEvents) yield event.summary;
+    for (const relationship of continuity.relationships) yield relationship.name;
+    yield* continuity.keepsakes;
+    yield* continuity.discoveries;
+  }
+  for (let i=eventLedger.length-1;i>=0;i--) {
+    const event=eventLedger[i]!;
+    yield [event.source.mode,event.source.activityId,...event.effects.map(effect=>canonicalPortableCardJson(effect))].join(" ");
+  }
 }
 
 function claimsUnsupportedLivedMemory(brain: CreatureBrainProjection, reply: string) {
@@ -607,11 +614,12 @@ function claimsUnsupportedLivedMemory(brain: CreatureBrainProjection, reply: str
   if (!claimsPast || denial) return false;
   const claimTokens = creatureReplyTokens(reply).filter((token) => !["remember", "feel", "hope", "want"].includes(token));
   if (!claimTokens.length) return true;
-  return !livedMemorySources(brain).some((source) => {
+  for (const source of livedMemorySources(brain)) {
     const sourceTokens = new Set(creatureReplyTokens(source));
     const shared = claimTokens.filter((token) => sourceTokens.has(token)).length;
-    return shared >= 2 && shared / Math.min(claimTokens.length, Math.max(1, sourceTokens.size)) >= .2;
-  });
+    if (shared >= 2 && shared / Math.min(claimTokens.length, Math.max(1, sourceTokens.size)) >= .2) return false;
+  }
+  return true;
 }
 
 /**
@@ -727,11 +735,11 @@ function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message:
     return "I know " + relation.name + ". Our bond feels " + feltBond(relation.affinity) + ". What did you notice about us?";
   if (/remember|happen|awak|away|journey|did you/.test(question)) {
     const topics = creatureReplyTokens(question).filter(token => !["remember","happen","journey"].includes(token));
-    const relevant = topics.length ? continuity?.livedEvents.slice().reverse().find(event => {
+    if (topics.length && continuity) for (let i=continuity.livedEvents.length-1;i>=0;i--) {
+      const event=continuity.livedEvents[i]!;
       const tokens = creatureReplyTokens(event.summary);
-      return topics.some(token => tokens.includes(token));
-    }) : undefined;
-    if (relevant) return livedWords(relevant.summary) + " What stood out to you?";
+      if (topics.some(token => tokens.includes(token))) return livedWords(event.summary) + " What stood out to you?";
+    }
     if (latestLife) return `I remember it clearly: ${livedWords(latestLife.summary)} It still stays with me whenever I grow quiet.`;
     if (latestConversation) return `I remember our last talk. You said “${compactText(latestConversation.userText, 160)}” and I have been turning it over in my thoughts.`;
     return `There's the beginning of us. My first home is ${home}, but I'm still learning what makes you happy. What should I listen for?`;
@@ -769,7 +777,17 @@ function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message:
     " What would that be like for a " + brain.identity.species + " like me?");
 }
 
-export function proofGroundedCreatureReply(brain: CreatureBrainProjection, message: string, speakingUPulse = 0, scene?: TrailConversation) {
+export function recalledCreatureSpeech(brain:CreatureBrainProjection,message:string,owner:string) {
+  const recalled=owner && dialogueRecall(brain,owner,message);
+  if (recalled && recalled.userText.length<=160) {
+    const quote=admitCreatureIntelligenceReply({brain,message,proposal:'You said, “'+recalled.userText+'”'});
+    if (quote.ok && quote.reply.includes(recalled.userText)) return quote.reply;
+  }
+}
+
+export function proofGroundedCreatureReply(brain: CreatureBrainProjection, message: string, speakingUPulse = 0, scene?: TrailConversation, owner?:string) {
+  const quote=owner && recalledCreatureSpeech(brain,message,owner);
+  if (quote) return quote;
   for (const proposal of creatureConversationChoices(brain, message, speakingUPulse, scene)) {
     const admitted = admitCreatureIntelligenceReply({brain, message, proposal});
     if (admitted.ok) return admitted.reply;

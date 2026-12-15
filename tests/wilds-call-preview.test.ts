@@ -4,11 +4,9 @@ import test from "node:test";
 import { createConversationOpening, createVoicePhraseCache } from "../src/features/play/creature-voice-playback";
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 
-test("a revised call preview keeps the matching lead and replaces the ending entirely on device",async t=>{
-  const before=Object.getOwnPropertyDescriptor(globalThis,"window");
-  const original=globalThis.fetch;
-  let network=0,decodes=0;
-  const platform={setTimeout,clearTimeout,
+// The production decoder is shared across calls, including these two previews.
+let decodes=0;
+const platform={setTimeout,clearTimeout,
     caches:{match:async(url:string)=>new Response(readFileSync("public"+url))},
     OfflineAudioContext:class {
       async decodeAudioData(){
@@ -16,6 +14,12 @@ test("a revised call preview keeps the matching lead and replaces the ending ent
         return {numberOfChannels:1,sampleRate:24000,length:24000,getChannelData:()=>samples};
       }
     }};
+
+test("a revised call preview keeps the matching lead and replaces the ending entirely on device",async t=>{
+  const before=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const original=globalThis.fetch;
+  let network=0;
+  const start=decodes;
   Object.defineProperty(globalThis,"window",{value:platform,configurable:true});
   globalThis.fetch=async()=>{network++;throw Error("offline");};
   t.after(()=>{
@@ -36,6 +40,37 @@ test("a revised call preview keeps the matching lead and replaces the ending ent
   const audio=await Promise.all([lead,next].map(phrase=>take(phrase,voice,"gentle",signal,fallback)));
   assert.ok(audio.every(clip=>clip.samples.length>0));
   assert.equal(network,0);
-  assert.equal(decodes,3);
+  assert.equal(decodes-start,3);
   assert.equal(cache.has?.(JSON.stringify([voice.signature,"gentle",old])),false);
+});
+
+test("a cached first sentence does not prevent private preparation of the second",async t=>{
+  const before=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const start=decodes;
+  Object.defineProperty(globalThis,"window",{configurable:true,value:platform});
+  t.after(()=>{if(before)Object.defineProperty(globalThis,"window",before);else Reflect.deleteProperty(globalThis,"window");});
+  const voice=wildzStreamingVoiceProfile("expression:0000000100000000");
+  const lead="You've got my attention.",next="Do you mean here with you, or back in Spark Den?";
+  const cache=createVoicePhraseCache(),opening=createConversationOpening(cache);
+  const signal=new AbortController().signal;
+  const prior=await cache(lead,voice,"gentle",signal,async()=>({samples:new Float32Array([1]),sampleRate:24000}));
+  const fallback=async()=>assert.fail("no additional synthesis");
+  opening.prepare(lead+" "+next,voice,"gentle",fallback);
+  const take=opening.take(cache,signal);
+  assert.equal(await take(lead,voice,"gentle",signal,fallback),prior);
+  assert.ok((await take(next,voice,"gentle",signal,fallback)).samples.length>0);
+  assert.equal(decodes-start,1);
+  const {addressAudio,callAddress}=await import("../src/features/play/field-voice-pack");
+  assert.equal(callAddress("I'll call you Ari. Tomorrow."),undefined);
+  assert.equal(callAddress("You're Ari. I know that one?"),undefined);
+  const rendered:string[]=[];
+  for(const text of ["I'll call you Ari.","You're Ari. I know that one!"]) {
+    const {word,recall}=callAddress(text)!;
+    assert.equal(word,"Ari.");
+    opening.prepare(text,voice,"gentle",async line=>{rendered.push(line);return {samples:new Float32Array(12000).fill(.2),sampleRate:24000};});
+    const dry=await opening.take(cache,signal)(word,voice,"gentle",signal,fallback);
+    const assemble=await addressAudio(voice,"gentle",recall);
+    assert.ok(assemble && assemble(dry)!.samples.length>dry.samples.length);
+  }
+  assert.deepEqual(rendered,["Ari."]);
 });

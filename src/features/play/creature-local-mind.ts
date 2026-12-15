@@ -1,6 +1,9 @@
+import { decodeReceizSubjectNamespaceBytes, type ReceizSubjectProofContextV1 } from "@receiz/sdk";
+import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
+import type { CreatureObserverMemoryTurn } from "./creature-history-types";
 import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
 import { admitCreatureIntelligenceReply, creatureObserverMomentContext, projectCreatureBrain, type CreatureObserverRequest } from "./creature-consciousness";
-import { observeCreatureThroughReceizV120 } from "./receiz-v120-creature-subject";
+import { openCreatureSubject } from "./receiz-v120-creature-subject";
 import { currentCreatureHistoryProjection, currentLivingGenome } from "./living-card-proof";
 import { isLivingCardAsset } from "./living-card-types";
 import type { TrailConversation } from "./creature-conversation";
@@ -22,28 +25,70 @@ export type MindResponse = {id: number; decision?: MindDecision} | {progress: nu
 
 const same = (a:string,b:string) => a === b || sameWildzPlayerCoordinate(a,b);
 
-// The worker re-verifies the transferred card. A transcript, scene impression or
-// proposed reply cannot create an event. Only Talk's existing observed turn can.
-export async function thinkWithCreature(input: MindInput, generate: (messages: MindMessages) => Promise<string>): Promise<MindDecision> {
-  const {asset, owner, kai, scene, message, attention} = input;
-  const brain = projectCreatureBrain(asset);
+// Only SDK-resolved primary bytes can supply an older exchange. Search
+// references locate candidates but never supply the words or the owner.
+function dialogue(context:ReceizSubjectProofContextV1, turns:readonly CreatureObserverMemoryTurn[], owner:string) {
+  const recent:CreatureObserverMemoryTurn[]=[];
+  for (let i=turns.length-1;i>=0 && recent.length<3;i--) {
+    const turn=turns[i]!;
+    if (same(turn.ownerActorId,owner)) recent.unshift(turn);
+  }
+  const excerpt=(turn:CreatureObserverMemoryTurn)=>[turn.userText.slice(0,140),turn.creatureText.slice(0,160)];
+  const earlier:CreatureObserverMemoryTurn[]=[];
+  if (turns.length>recent.length) for (const [i,ref] of context.references.entries()) {
+    const object=context.primaryObjects[i];
+    if (!object || object.objectDigest!==ref.objectDigest || object.proofObjectId!==ref.proofObjectId
+      || object.text[0]?.kind!=="conversation" || !ref.matchedTerms.some(term=>term.length>=4 &&
+        !/^(?:what|that|this|there|your|have|remember|about|said|know|when|where|would|could|with|were|from|tell|talk|please)$/.test(term))) continue;
+    const turn=decodeReceizSubjectNamespaceBytes<CreatureObserverMemoryTurn>(object.exactBytesB64u);
+    if (turn.schema!=="receiz.wildz.creature_observer_turn.v1" || turn.assetId!==object.subjectId ||
+      turn.turnId!==object.eventIds[0] || !same(turn.ownerActorId,owner) || recent.some(t=>t.digest===turn.digest)) continue;
+    earlier.push(turn);
+    if (earlier.length===2) break;
+  }
+  return {turns:recent.map(excerpt),...(earlier.length ? {earlierDialogue:earlier.map(excerpt)} : {})};
+}
+
+function readSubject(asset:PortableCardAsset,owner:string) {
+  const brain=projectCreatureBrain(asset);
   if (!owner || !same(owner,asset.manifest.ownerReceizId) || brain.embodiment.condition.life === "dead") {
     throw Error("creature_mind_unavailable");
   }
+  return {asset,owner,brain,observe:openCreatureSubject({asset,brain,ownerReceizId:owner})};
+}
+
+type Generate=(messages:MindMessages)=>Promise<string>;
+// At most one SDK admission per worker. Mutable callers always reverify.
+// An updated card, even with the same id, cannot inherit a stale index.
+export function createCreatureMind() {
+  let held:ReturnType<typeof readSubject>|undefined;
+  return async (input:MindInput,generate:Generate) => {
+    if (held?.asset===input.asset && held.owner===input.owner) return answer(input,generate,held);
+    held=undefined;
+    const next=readSubject(input.asset,input.owner);
+    if (isDeeplyFrozenPlainProofData(input.asset)) held=next;
+    return answer(input,generate,next);
+  };
+}
+
+export async function thinkWithCreature(input:MindInput,generate:Generate) {
+  return answer(input,generate,readSubject(input.asset,input.owner));
+}
+
+async function answer(input:MindInput,generate:Generate,{brain,observe}:ReturnType<typeof readSubject>):Promise<MindDecision> {
+  const {asset, owner, kai, scene, message, attention} = input;
   const {memory, personality, embodiment, identity, performance} = brain;
   const moment = creatureObserverMomentContext(kai,brain);
   const living = isLivingCardAsset(asset) ? asset : null;
   const record = living && currentCreatureHistoryProjection(living).record;
   let admittedSpeech:string|undefined;
-  const subject = await observeCreatureThroughReceizV120({
-    asset, brain, ownerReceizId:owner, message, clientMessageId:"wildz:mind:"+crypto.randomUUID(),
+  const subject = await observe({
+    message, clientMessageId:"wildz:mind:"+crypto.randomUUID(),
     speak:async ({proofContext})=>{
       // Keep retrieval over the complete head. Only the attention window is
       // compacted. Conversation passages may belong to a previous explorer.
       const memories = proofContext.passages.filter(item=>item.kind !== "conversation")
         .slice(0,3).map(item=>item.text.slice(0,160));
-      const turns = memory.observedTurns.filter(turn=>same(turn.ownerActorId,owner)).slice(-3)
-        .map(turn=>[turn.userText.slice(0,140),turn.creatureText.slice(0,160)]);
       const self = {
         name:identity.name, species:identity.species, stage:identity.stage,
         temperament:memory.innateSelf.temperament, gesture:memory.innateSelf.signatureGesture,
@@ -53,7 +98,8 @@ export async function thinkWithCreature(input: MindInput, generate: (messages: M
         body:embodiment.condition, abilities:embodiment.abilities, level:embodiment.level,
         bond:performance.expression.bondRegister,
         experience:record ? {wins:record.wins,losses:record.losses} : undefined,
-        memories, recent:memory.continuity?.livedEvents.slice(-2).map(event=>event.summary.slice(0,160)), turns
+        memories, recent:memory.continuity?.livedEvents.slice(-2).map(event=>event.summary.slice(0,160)),
+        ...dialogue(proofContext,memory.observedTurns,owner)
       };
       const now = {location:input.location,month:moment.kai.monthName, year:moment.kai.year, season:moment.kai.season,
         day:moment.kai.weekday, light:moment.kai.ark, weather:scene.conditions,

@@ -129,3 +129,6 @@ export const callIntroductionLines = [
   ]),
   ...["Mint Grove","Spark Den","Trade Crossing","Titan Gate"].map(home=>"My first home is "+home+".")
 ];
+
+// Public words around a private name. Never include the name in a pack.
+export const callAddressParts = ["I'll call you", "You're", "I know that one!"];

@@ -1,0 +1,83 @@
+{
+  "payload": "wildz-kokoro82m-q8-wasm-v1",
+  "groups": 1,
+  "lines": [
+    "I'll call you",
+    "You're",
+    "I know that one!"
+  ],
+  "packs": [
+    {
+      "voice": "af_heart",
+      "share": 0.05,
+      "group": 0,
+      "sha": "94712948bcaa421856587e2ba8bb207e0da3f12bd6ba4d45940f369bd8ee59df",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/94712948bcaa42185658.bin",
+      "ends": [
+        16364,
+        30088,
+        47892
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.11,
+      "group": 0,
+      "sha": "a8216a7a5b77b1816d20ea6181c05b6010a6f49dbec16caa27a9e3e541acbb82",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/a8216a7a5b77b1816d20.bin",
+      "ends": [
+        16604,
+        30328,
+        48372
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.17,
+      "group": 0,
+      "sha": "9f8979569ecb4e89f1929a4c697014e97d097e9f0ddbffa4089a9bcd3cf7561a",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/9f8979569ecb4e89f192.bin",
+      "ends": [
+        17084,
+        30808,
+        48852
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.05,
+      "group": 0,
+      "sha": "f23440dbd92842ca56d78b6246fbcd835eeb8b7fa2d2f7ee571f885e8de3391f",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/f23440dbd92842ca56d7.bin",
+      "ends": [
+        19484,
+        32728,
+        52452
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.11,
+      "group": 0,
+      "sha": "a2fa63cfed5d1dc09478c30839fe8522b9c33b4f3f09a4c171f01bb0d6240ee4",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/a2fa63cfed5d1dc09478.bin",
+      "ends": [
+        19484,
+        32968,
+        52452
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.17,
+      "group": 0,
+      "sha": "bc5b0d92a6ce9fb72d4f8a52f963eac5f761c1eb709cd9a22b02cbd6d8f89d5a",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/bc5b0d92a6ce9fb72d4f.bin",
+      "ends": [
+        19484,
+        32968,
+        52452
+      ]
+    }
+  ]
+}

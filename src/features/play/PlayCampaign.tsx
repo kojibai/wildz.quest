@@ -3412,9 +3412,10 @@ export function PlayCampaign({
   const fieldVolume = fieldVoice && !presentation.audioSettings.muted
     ? presentation.audioSettings.master * presentation.audioSettings.effects : 0;
   // Keep dry audio across a HUD conversation, including a close and reopen.
-  // Nothing crosses an account, leader, private name, or mute transition.
+  // A nickname learned during this session keeps the same exact-word cache.
+  // A profile, private name store, leader or mute switch discards it.
   const audibleOnTrail = fieldVolume > 0;
-  const trailSpeech = useMemo(createVoicePhraseCache, [ownerReceizId, activeAsset?.id, firstName, audibleOnTrail]);
+  const trailSpeech = useMemo(createVoicePhraseCache, [ownerReceizId, activeAsset?.id, profileFirstName, trailName, audibleOnTrail]);
   const radioOpening = useMemo(()=>createConversationOpening(trailSpeech),[trailSpeech]);
   // Never scan the card on a frame or once per recognition correction.
   const radioBrain = useMemo(()=>{
@@ -5408,7 +5409,7 @@ export function PlayCampaign({
                     conditions:trailSensor.current?.(activeAsset.id,ownerReceizId),
                     observations:observeTrail(topic,trailSensor.location?.(activeAsset.id,ownerReceizId))
                   };
-                  const text=introduction ?? address?.words ?? proofGroundedCreatureReply(brain,words,kaiMoment.uPulse,scene);
+                  const text=introduction ?? address?.words ?? proofGroundedCreatureReply(brain,words,kaiMoment.uPulse,scene,ownerReceizId);
                   radioOpening.prepare(text,brain.performance.neuralInterface,companionTemperament(activeAsset) ?? "");
                 } catch { radioOpening.clear(); }
               }}

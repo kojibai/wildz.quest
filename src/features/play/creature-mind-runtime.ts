@@ -1,5 +1,23 @@
+import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
 import type { WildsQualityGovernorState } from "./wilds-quality-governor";
 import type { MindDecision, MindInput, MindRequest, MindResponse } from "./creature-local-mind";
+
+// Avoid structured-cloning a long, unchanged card on every interim
+// correction. The reference only addresses this worker's last exact copy.
+export type MindDispatch = MindRequest | {id:number; input:Omit<MindInput,"asset">; reuse:number};
+export function mindTransport(post:(message:MindDispatch)=>void) {
+  let prior:{asset:MindInput["asset"];owner:string;id:number}|undefined;
+  return (message:MindRequest)=>{
+    if ("cancel" in message) return post(message);
+    const {asset,...request}=message.input;
+    if (prior?.asset===asset && request.owner===prior.owner) {
+      post({id:message.id,input:request,reuse:prior.id});
+      return;
+    }
+    post(message);
+    prior=isDeeplyFrozenPlainProofData(asset) ? {asset,owner:request.owner,id:message.id} : undefined;
+  };
+}
 
 // One inference at a time. Addressed speech preempts speculative attention.
 // Every exit settles the caller, including cancellation and a lost GPU.
@@ -107,7 +125,7 @@ async function startMind() {
       if ("id" in data) { prepared?.receive(data.id,data.decision); return; }
       clearTimeout(timer);
       if ("progress" in data) timer = window.setTimeout(stop,120000);
-      else if (data.status === "ready") prepared = mindScheduler(message=>active.postMessage(message));
+      else if (data.status === "ready") prepared = mindScheduler(mindTransport(message=>active.postMessage(message)));
       else stop();
     };
   } catch { retryAfter = Date.now()+60000; }

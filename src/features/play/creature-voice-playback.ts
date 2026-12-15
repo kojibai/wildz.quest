@@ -19,7 +19,7 @@ import {
 } from "./local-neural-voice";
 import { readSpeechFrame, type SpeechFrame } from "./call-expression";
 import { filterSample, hushAudio, resonator, seededNoise } from "./voice-hush";
-import {installedCallAudio, packedCallAudio, packedCallEnd} from "./field-voice-pack";
+import {addressAudio, callAddress, installedCallAudio, packedCallAudio, packedCallEnd} from "./field-voice-pack";
 import { createFieldVoiceLookup, type FieldVoiceAudio } from "./field-voice-cache";
 
 let sharedAudioContext: AudioContext | null = null;
@@ -141,12 +141,17 @@ export function createConversationOpening(cache?:PhraseCache) {
         const packed=packedCallEnd(text,cursor,line=>!!cache?.has?.(keyFor(line,voice,temperament)));
         if (!packed && i) break;
         const end=packed ?? (nextConversationPhraseEnd(text,0,false) || nextConversationPhraseEnd(text,0,true));
-        const phrase=text.slice(cursor,end).trim();
+        const line=text.slice(cursor,end).trim();
+        const phrase=packed ? line : callAddress(line)?.word ?? line;
         if(!phrase || /\bsh{2,}\b/i.test(phrase))break;
         const key=keyFor(phrase,voice,temperament);
         // Playback already checks its phrase cache. Avoid redundant decodes
         // and never let a preview evict an earlier, actually spoken line.
-        if(cache?.has?.(key))break;
+        if(cache?.has?.(key)){
+          if(!packed)break;
+          cursor=end;
+          continue;
+        }
         const existing=previous.find(item=>item.key===key);
         if(existing) pending.push(existing);
         else {
@@ -168,6 +173,8 @@ export function createConversationOpening(cache?:PhraseCache) {
       const cancel=()=>{ for(const item of candidates)item.controller.abort(); candidates.length=0; };
       playback.addEventListener("abort",cancel,{once:true});
       const play:PhraseCache = (phrase,voice,temperament,signal,render) => {
+        // A cached lead may precede the next prepared sentence.
+        if(cache.has?.(keyFor(phrase,voice,temperament))) return cache(phrase,voice,temperament,signal,render);
         const item=candidates.shift();
         if (!item) return cache(phrase,voice,temperament,signal,render);
         if (item.key!==keyFor(phrase,voice,temperament)) {
@@ -893,24 +900,39 @@ export function beginCreatureVoiceStream(
   const queueNeuralPhrase = (phrase: string, prepared?:Promise<RenderedVoice|undefined>) => {
     pendingDecodes++;
     inFlight++;
-    const synthesize = () => renderLocalNeuralVoice(phrase, neural, inference.signal, speakingMoment.temperament, speakingMoment.neuralOnly);
-    const live = () => synthesize().catch(error=>{
+    const synthesize = (words:string) => renderLocalNeuralVoice(words, neural, inference.signal, speakingMoment.temperament, speakingMoment.neuralOnly);
+    const live = (words=phrase) => synthesize(words).catch(error=>{
       // Retry an unplayed phrase once. A foreground call may replace a
       // crashed worker, never a timed-out, hidden or superseded utterance.
       if (!speakingMoment.neuralOnly || inference.signal.aborted || document.hidden
         || (!localNeuralVoiceReady() && !speakingMoment.conversation)
         || !(error instanceof Error) || error.message!=="wildz_local_neural_voice_failed") throw error;
-      return synthesize();
+      return synthesize(words);
     });
     const render = () => {
       const clip = speakingMoment.conversation && packedCallAudio(neural,speakingMoment.temperament,phrase,localNeuralVoiceReady());
       return clip ? clip.then(audio=>audio ?? live()) : live();
     };
+    const phrases = speakingMoment.phrases;
+    const conversationAudio = async () => {
+      if (!phrases) return render();
+      const address = speakingMoment.conversation && callAddress(phrase);
+      if (address) {
+        const join = await addressAudio(neural,speakingMoment.temperament,address.recall);
+        if (inference.signal.aborted) return null;
+        if (join) {
+          // Reuse the exact name already spoken in a field greeting or
+          // introduction. Only the dry word occupies a phrase-cache slot.
+          const word = await phrases(address.word,neural,speakingMoment.temperament,inference.signal,()=>live(address.word));
+          const complete = join(word);
+          if (complete) return complete;
+        }
+      }
+      return phrases(phrase,neural,speakingMoment.temperament,inference.signal,render);
+    };
     const fixed = replay?.text === phrase ? replay : undefined;
     const hush = /^sh{2,}[,.!?:;…]*$/i.test(phrase);
-    const audio = hush ? Promise.resolve(hushAudio(neural.seed)) : prepared ?? (fixed?.cached ? Promise.resolve(fixed.cached) : (speakingMoment.phrases
-      ? speakingMoment.phrases(phrase, neural, speakingMoment.temperament, inference.signal, render)
-      : render()).catch(() => null));
+    const audio = hush ? Promise.resolve(hushAudio(neural.seed)) : prepared ?? (fixed?.cached ? Promise.resolve(fixed.cached) : conversationAudio().catch(() => null));
     neuralChain = neuralChain.then(async () => {
       if (settled || inference.signal.aborted) return;
       const rendered = await audio;

@@ -142,7 +142,7 @@ function namespaces(brain: CreatureBrainProjection) {
   };
 }
 
-export async function observeCreatureThroughReceizV120(input: Readonly<{
+type ObservationInput = Readonly<{
   asset: PortableCardAsset;
   brain: CreatureBrainProjection;
   ownerReceizId: string;
@@ -152,13 +152,19 @@ export async function observeCreatureThroughReceizV120(input: Readonly<{
     brain: CreatureBrainProjection;
     proofContext: ReceizSubjectProofContextV1;
   }>) => Promise<CreatureSubjectSpeech>;
-}>) : Promise<CreatureSubjectV120Observation> {
-  const brain = input.brain;
-  if (brain.identity.assetId !== input.asset.id || brain.identity.proofDigest !== input.asset.proof.digest) {
+}>;
+
+// An isolated mind worker may reuse one admission for repeated questions
+// against the very same verified projection. Server calls stay request-local.
+export function openCreatureSubject({asset,brain,ownerReceizId}:Pick<ObservationInput,"asset"|"brain"|"ownerReceizId">) {
+  if (brain.identity.assetId !== asset.id || brain.identity.proofDigest !== asset.proof.digest) {
     throw new Error("creature_observer_brain_mismatch");
   }
-  const model: ReceizLivingSubjectModel = async ({ proofContext }) => {
-    const response = await input.speak({ brain, proofContext });
+  const speakers = new Map<string,ObservationInput["speak"]>();
+  const model: ReceizLivingSubjectModel = async ({ message, proofContext }) => {
+    const speak = message.clientMessageId && speakers.get(message.clientMessageId);
+    if (!speak) throw Error("creature_observer_request_invalid");
+    const response = await speak({ brain, proofContext });
     return {
       provider: response.provider,
       model: response.model,
@@ -176,38 +182,50 @@ export async function observeCreatureThroughReceizV120(input: Readonly<{
   const runtime = createReceizLivingSubjectRuntime({
     registryDigest: RECEIZ_V120_REGISTRY_DIGEST,
     reducerDigest: RECEIZ_LIVING_SUBJECT_REDUCER_DIGEST,
-    initialKai: input.asset.manifest.variant.kaiPulse,
+    initialKai: asset.manifest.variant.kaiPulse,
     model
   });
   const artifact = runtime.admitSubject({
-    subjectId: input.asset.id,
-    proofObjectId: input.asset.id,
+    subjectId: asset.id,
+    proofObjectId: asset.id,
     subjectType: WILDZ_V120_SUBJECT_TYPE,
-    ownerReceizId: input.ownerReceizId,
-    createdAtKai: input.asset.manifest.variant.kaiPulse,
-    identityDigest: input.asset.proof.digest.replace(/^sha256:/, ""),
+    ownerReceizId,
+    createdAtKai: asset.manifest.variant.kaiPulse,
+    identityDigest: asset.proof.digest.replace(/^sha256:/, ""),
     namespaces: namespaces(brain),
-    primaryObjects: primaryObjects(input.asset, brain)
+    primaryObjects: primaryObjects(asset, brain)
   });
-  const twin = await runtime.subjects.twin.message(input.asset.id, {
-    message: input.message,
-    ownerReceizId: input.ownerReceizId,
-    threadKey: `wildz:${input.asset.id}`,
-    contextHead: artifact.subject.head,
-    expectedSubjectDigest: artifact.artifactDigest,
-    responseMode: "performance",
-    clientMessageId: input.clientMessageId
-  });
-  const head = runtime.subjects.brain.head(input.asset.id);
-  return {
-    brain,
-    artifactDigest: artifact.artifactDigest,
-    subjectHead: artifact.subject.head,
-    brainHead: head.subjectHead,
-    objectMerkleRoot: head.objectMerkleRoot,
-    objectCount: head.objectCount,
-    registryDigest: RECEIZ_V120_REGISTRY_DIGEST,
-    reducerDigest: RECEIZ_LIVING_SUBJECT_REDUCER_DIGEST,
-    twin
+  return async (input: Pick<ObservationInput,"message"|"clientMessageId"|"speak">):Promise<CreatureSubjectV120Observation> => {
+    if (speakers.has(input.clientMessageId)) throw Error("creature_observer_request_invalid");
+    speakers.set(input.clientMessageId,input.speak);
+    try {
+      const twin = await runtime.subjects.twin.message(asset.id, {
+        message: input.message,
+        ownerReceizId,
+        threadKey: `wildz:${asset.id}`,
+        contextHead: artifact.subject.head,
+        expectedSubjectDigest: artifact.artifactDigest,
+        responseMode: "performance",
+        clientMessageId: input.clientMessageId
+      });
+      const head = runtime.subjects.brain.head(asset.id);
+      return {
+        brain,
+        artifactDigest: artifact.artifactDigest,
+        subjectHead: artifact.subject.head,
+        brainHead: head.subjectHead,
+        objectMerkleRoot: head.objectMerkleRoot,
+        objectCount: head.objectCount,
+        registryDigest: RECEIZ_V120_REGISTRY_DIGEST,
+        reducerDigest: RECEIZ_LIVING_SUBJECT_REDUCER_DIGEST,
+        twin
+      };
+    } finally {
+      speakers.delete(input.clientMessageId);
+    }
   };
+}
+
+export async function observeCreatureThroughReceizV120(input: ObservationInput) {
+  return openCreatureSubject(input)(input);
 }

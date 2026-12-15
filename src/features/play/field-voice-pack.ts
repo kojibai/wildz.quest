@@ -5,6 +5,7 @@ import core from "./field-voice-packs.json" with { type: "json" };
 import { hushAudio } from "./voice-hush";
 import { joinSpeech } from "./speech-cadence";
 import calls from "./call-voice-packs.json" with { type: "json" };
+import addresses from "./call-address-packs.json" with {type:"json"};
 import introductions from "./call-introduction-packs.json" with {type:"json"};
 import contextLines from "./call-context-packs.json" with { type: "json" };
 import followUps from "./call-follow-up-packs.json" with { type: "json" };
@@ -236,6 +237,29 @@ export function primeCallPack(profile: Profile, temperament: string | undefined,
   if (selected) void load(selected.pack);
 }
 
+// Only the fixed surrounding words are public. A missing bank leaves
+// the whole line to Kokoro. Never play a prefix while waiting on a name.
+export function callAddress(phrase:string) {
+  if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
+  const [intro,recall,ending]=addresses.lines as [string,string,string];
+  const suffix=". "+ending;
+  const name=phrase.startsWith(intro+" ") && phrase.endsWith(".") ? phrase.slice(intro.length+1,-1)
+    : phrase.startsWith(recall+" ") && phrase.endsWith(suffix) ? phrase.slice(recall.length+1,-suffix.length) : "";
+  if (!name || name.length>32 || !/^[\p{L}\p{M}'’-]+(?: [\p{L}\p{M}'’-]+)?$/u.test(name)) return;
+  return {word:name+".", recall:phrase.endsWith(suffix)};
+}
+
+export function addressAudio(profile:Profile, temperament:string|undefined, recall:boolean) {
+  return withDeadline(async()=>{
+    const [lead,tail]=await Promise.all([
+      readClip(addresses,recall ? 1 : 0,profile,temperament),
+      recall ? readClip(addresses,2,profile,temperament) : undefined
+    ]);
+    if (!lead || (recall && !tail)) return;
+    return (word:RenderedVoice)=>tail ? joinSpeech([lead,word,tail],[0,90]) : joinSpeech([lead,word],[0]);
+  },250);
+}
+
 export function packedCallEnd(text:string,cursor:number,held?:(line:string)=>boolean) {
   if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
   // A mixed recorded/live sentence pair is better rendered together:
@@ -270,7 +294,7 @@ export function packedCallAudio(profile:Profile, temperament:string|undefined, p
   return withDeadline(()=>readClip(slot.bank,slot.index,profile,temperament),warm ? 350 : 900);
 }
 
-async function withDeadline(read:()=>Promise<RenderedVoice|undefined>,deadlineMs=250) {
+async function withDeadline<T>(read:()=>Promise<T|undefined>,deadlineMs=250) {
   let timer:number|undefined;
   try {
     // A slow first download must not hold up the existing local renderer.

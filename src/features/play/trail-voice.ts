@@ -8,7 +8,7 @@ export function slideToTalk(dx:number,dy:number) {
 // Recognition can end before release on iOS. Keep the one transcript local
 // until release. Cancellation (including sliding up) never submits it.
 export function holdTransmission(recognizer:Recognizer, lang:string,
-  preview:(text:string)=>void, send:(text:string)=>void, failed:(message:string)=>void) {
+  preview:(text:string,settled:boolean)=>void, send:(text:string)=>void, failed:(message:string)=>void) {
   let released = false, cancelled = false;
   let result: {text:string; issue?:string} | undefined;
   const deliver = ()=>{
@@ -36,7 +36,7 @@ export type CallPhase = "listening" | "reply" | "muted" | "blocked";
 export function startTrailCall(recognizer:Recognizer, lang:string, hooks:{
   speaking?:Promise<boolean>;
   phase:(phase:CallPhase,issue?:string)=>void;
-  preview:(words:string,listening?:boolean)=>void;
+  preview:(words:string,listening?:boolean,settled?:boolean)=>void;
   send:(words:string)=>Promise<void>;
 }) {
   let mic:ReturnType<typeof startTrailDictation> | undefined;
@@ -47,7 +47,7 @@ export function startTrailCall(recognizer:Recognizer, lang:string, hooks:{
     hooks.phase("listening");
     hooks.preview("",true);
     try {
-      mic=startTrailDictation(recognizer,lang,hooks.preview,async(text,issue)=>{
+      mic=startTrailDictation(recognizer,lang,(words,settled)=>hooks.preview(words,false,settled),async(text,issue)=>{
         mic=undefined;
         if (ended || muted) return;
         // Retire the hypothesis in the same turn as submission. Otherwise

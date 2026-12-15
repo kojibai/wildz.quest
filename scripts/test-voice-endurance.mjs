@@ -8,6 +8,8 @@ import {createVoicePhraseCache} from "../.test-build/src/features/play/creature-
 import {deriveKaiKlokMomentFromUPulse} from "../.test-build/src/features/play/kai-klok-moment.js";
 import {projectCreatureBrain} from "../.test-build/src/features/play/creature-consciousness.js";
 import {serializePlayState,restorePlayState,applyWildsInput,initialPlayState} from "../.test-build/src/features/play/game-state.js";
+import {embedPortableCardInPng} from "../.test-build/src/features/play/card-export.js";
+import {extractVerifiedWildzCards} from "../.test-build/src/lib/receiz/wildz-cross-platform-cards.js";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { env, Tensor, StyleTextToSpeech2Model, AutoTokenizer } from "@huggingface/transformers";
@@ -92,7 +94,8 @@ const phrases=createVoicePhraseCache(), spoken=[];
 const field={mini:false,resize(){},volume:1,voiceContext:()=>context,
   phrases(text,...args){spoken.push(text);return phrases(text,...args);},
   sensor:{current:()=>"snow"}};
-const panel=mountPanelComponent(CreatureConsciousnessPanel);
+const original="We named our hidden garden Moonfern.";
+let panel=mountPanelComponent(CreatureConsciousnessPanel);
 const owner=state.inventory[0].manifest.ownerReceizId;
 function render(){
   const tree=panel.render({field,asset:state.inventory[0],ownerReceizId:owner,playerPosition:{x:0,z:0},
@@ -104,7 +107,7 @@ function render(){
 let panelView=render(), lastRenderCount=0;
 const call=startTrailCall(Recognition,"en",{
   phase(phase){assert.notEqual(phase,"blocked");},
-  preview(words,listening){panelView.callPreview(words,listening);},
+  preview(words,listening,settled){panelView.callPreview(words,listening,settled);},
   send(text){return delivery=panelView.callTurn(text);}
 });
 for(;turn<1000;turn++){
@@ -112,7 +115,22 @@ for(;turn<1000;turn++){
   await listening.promise;
   clearTimeout(timeout);
   assert.equal(renders,lastRenderCount,"A previous turn started rendering again before mic rearm");
-  const start=performance.now(),prior=played,words=questions[turn%questions.length];
+  // The last answer must recover the first words from just the exported
+  // PNG. Drop the panel, its speculative audio and the old inventory.
+  if(turn===999) {
+    panel.unmount();
+    const base=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+    const pngBasis=embedPortableCardInPng(base,state.inventory[0]);
+    const {assets}=extractVerifiedWildzCards({pngBasis,verifiedPortableSnapshot:null,restoredVaultFiles:[]});
+    assert.equal(assets.length,1);
+    assert.deepEqual(projectCreatureBrain(assets[0]).memory.observedTurns.map(t=>t.digest),history);
+    state={...initialPlayState,inventory:[assets[0],...initialPlayState.inventory.slice(1)]};
+    panel=mountPanelComponent(CreatureConsciousnessPanel);
+    panelView=render();
+    console.log({pngTurns:history.length,pngBytes:pngBasis.length});
+  }
+  const start=performance.now(),prior=played;
+  const words=turn===0 ? original : turn===999 ? "What did I tell you about Moonfern?" : questions[turn%questions.length];
   spoken.length=0;
   field.mini=turn%4===1;
   if(turn%7===0){call.toggle();call.toggle();}
@@ -136,6 +154,7 @@ for(;turn<1000;turn++){
   assert.equal(view.error,"");
   assert.equal(view.exchange?.user,words);
   assert.ok(view.exchange.reply.trim());
+  if(turn===999)assert.ok(view.exchange.reply.includes(original),view.exchange.reply);
   assert.equal(history.length,turn+1);
   assert.equal(projectCreatureBrain(state.inventory[0]).memory.observedTurns.at(-1)?.creatureText,view.exchange.reply);
   assert.ok(played>prior,"No audio on turn "+turn);

@@ -20,7 +20,7 @@ const sessions = new WeakMap<Recognizer, {
   idle?: Recognition; active?: () => void; closing?: Promise<void>;
 }>();
 
-export function startTrailDictation(Recognizer: Recognizer, lang: string, preview:(text:string)=>void,
+export function startTrailDictation(Recognizer: Recognizer, lang: string, preview:(text:string,settled:boolean)=>void,
   finish:(text:string,error?:string)=>void, call = false) {
   if (!sessions.has(Recognizer)) sessions.set(Recognizer,{});
   const session = sessions.get(Recognizer)!;
@@ -82,8 +82,9 @@ export function startTrailDictation(Recognizer: Recognizer, lang: string, previe
     // consecutive interim callbacks into duplicate words on mobile.
     for (let i=0;i<results.length;i++) words += " " + (results[i]?.[0]?.transcript ?? "");
     latest = words.trim().replace(/\s+/g," ");
-    preview(latest);
-    if (latest && Array.from(results).every(result=>result.isFinal)) {
+    const settled=!!latest && Array.from(results).every(result=>result.isFinal);
+    preview(latest,settled);
+    if (settled) {
       final=latest;
       if (call) stop();
     }

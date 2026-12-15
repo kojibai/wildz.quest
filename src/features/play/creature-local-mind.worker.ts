@@ -2,7 +2,9 @@ import {allowMindTransfer, pacedModelFetch} from "./creature-mind-network";
 import {createReceizLocalModel} from "../../../vendor/coherent/local-ai/index.js";
 import {CreateMLCEngine, prebuiltAppConfig} from "@mlc-ai/web-llm";
 import release from "../../../vendor/coherent/release.json";
-import { thinkWithCreature, type MindRequest, type MindResponse } from "./creature-local-mind";
+import { pinPlainProofData } from "./immutable-proof-data";
+import type { MindDispatch } from "./creature-mind-runtime";
+import { createCreatureMind, type MindInput, type MindResponse } from "./creature-local-mind";
 
 // Receiz Business Coherent 2 catalog. Keep the local-ai IndexedDB backend:
 // cache misses pass through this worker's digest check before persistence.
@@ -34,12 +36,25 @@ const model = createReceizLocalModel({load:async()=>{
 }});
 let active: {id:number; controller:AbortController} | undefined;
 let running = Promise.resolve();
-self.onmessage = ({data}:MessageEvent<MindRequest>)=>{
+const thinkWithCreature=createCreatureMind();
+let source:{id:number;asset:MindInput["asset"];owner:string}|undefined;
+self.onmessage = ({data}:MessageEvent<MindDispatch>)=>{
   if ("cancel" in data) {
     if (data.cancel === active?.id) active.controller.abort();
     return;
   }
-  const {id,input} = data;
+  const {id} = data;
+  let input:MindInput;
+  if ("reuse" in data) {
+    if (!source || source.id!==data.reuse || source.owner!==data.input.owner) {send({id});return;}
+    input={...data.input,asset:source.asset};
+  } else {
+    input=data.input;
+    // Pin only the private structured clone. readSubject still verifies
+    // this card before any lookup, including after a canceled first ask.
+    pinPlainProofData(input.asset);
+    source={id,asset:input.asset,owner:input.owner};
+  }
   active?.controller.abort();
   const controller = new AbortController();
   active = {id,controller};

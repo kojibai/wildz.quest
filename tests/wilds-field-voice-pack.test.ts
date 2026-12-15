@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import manifest from "../src/features/play/field-voice-packs.json" with { type: "json" };
+import addresses from "../src/features/play/call-address-packs.json" with {type:"json"};
 import introductions from "../src/features/play/call-introduction-packs.json" with {type:"json"};
 import contextLines from "../src/features/play/call-context-packs.json" with { type: "json" };
 import { trailCalendar } from "../src/features/play/wilds-kai-season";
@@ -14,7 +15,7 @@ import views from "../src/features/play/trail-view-packs.json" with { type: "jso
 import advice from "../src/features/play/trail-advice-packs.json" with { type: "json" };
 import replies from "../src/features/play/call-reply-packs.json" with { type: "json" };
 import { creatureForms } from "../src/features/play/creature-catalog";
-import { callIntroductionLines, callContextLines, callFollowUpLines, callReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
+import { callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
 import moments from "../src/features/play/field-moment-packs.json" with { type: "json" };
 import { fieldMomentLines } from "../src/features/play/field-voice-lines";
 import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
@@ -40,6 +41,8 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.deepEqual(followUps.lines,callFollowUpLines);
   assert.deepEqual(contextLines.lines,callContextLines);
   assert.deepEqual(introductions.lines,callIntroductionLines);
+  assert.deepEqual(addresses.lines,callAddressParts);
+  verifyBank(addresses,false);
   const phrases=[calls,replies,advice,views,memories,followUps,contextLines,introductions].flatMap(bank=>bank.lines);
   assert.equal(new Set(phrases).size, phrases.length);
   for (const bank of [manifest,moments]) verifyBank(bank,true);

@@ -526,3 +526,42 @@ test("an immutable observed turn still requires its exact predecessor and creatu
   Object.assign(copy.turns[0]!,{creatureText:"changed"});
   assert.throws(()=>validateCreatureObserverMemory(copy,card.id),/memory_invalid/);
 });
+
+test("card dialogue finds exact prior words across a full page, respects identity, and sees the new tail", async () => {
+  const { createCreatureObserverMemoryTurn, validateCreatureObserverMemory } = await import("../src/features/play/creature-history");
+  const { dialogueRecall, indexVerifiedDialogue } = await import("../src/features/play/creature-dialogue-recall");
+  const { pinPlainProofData } = await import("../src/features/play/immutable-proof-data");
+  const card = initialPlayState.inventory[0]!;
+  const owner = card.manifest.ownerReceizId;
+  const brain = projectCreatureBrain(card);
+  const turns: ReturnType<typeof createCreatureObserverMemoryTurn>[] = [];
+  function add(userText: string, ownerActorId = owner) {
+    turns.push(createCreatureObserverMemoryTurn({
+      assetId: card.id, turnId: "recall:" + turns.length, ownerActorId, userText,
+      creatureText: "I like that spot.", contextDigest: brain.contextDigest,
+      observedAt: new Date(Date.parse(card.proof.sealedAt) + turns.length * 60000).toISOString(),
+      previousTurnDigest: turns.at(-1)?.digest ?? null
+    }));
+  }
+  function reopen() {
+    const memory = { schema: "receiz.wildz.creature_observer_memory.v1" as const,
+      turns: turns.slice(), headDigest: turns.at(-1)!.digest };
+    assert.ok(pinPlainProofData(memory));
+    validateCreatureObserverMemory(memory, card.id);
+    indexVerifiedDialogue(memory.turns);
+    return { ...brain, memory: { ...brain.memory, observedTurns: memory.turns } };
+  }
+  add("We called the garden Café Moonfern.");
+  while (turns.length < 1023) add("I like the path.");
+  add("I called it Café Moonfern too.", "other.player");
+  const before = reopen();
+  const ask = "What did I say about CAFE\u0301 moonfern?";
+  assert.equal(dialogueRecall(before, owner, ask), turns[0]);
+  assert.equal(dialogueRecall(before, owner, "What did I say about Moon?"), undefined);
+  assert.equal(dialogueRecall(before, "another.player", ask), undefined);
+  add("Café Moonfern has a fountain now.");
+  add(ask);
+  const after = reopen();
+  assert.equal(dialogueRecall(after, owner, ask), turns[1024]);
+  assert.equal(dialogueRecall(before, owner, ask), turns[0]);
+});

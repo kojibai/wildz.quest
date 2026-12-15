@@ -66,14 +66,17 @@ export function TrailTalkShortcut({name,open,preview}:{name:string;preview?:(wor
         };
         try {
           press.mic=holdTransmission(recognizer,navigator.language || "en-US",
-            words=>{
-              if(gesture.current!==press || words===press.hypothesis)return;
+            (words,settled)=>{
+              if(gesture.current!==press || (words===press.hypothesis && (!settled || !press.previewTimer)))return;
               press.hypothesis=words;
               setStatus(words || "Listening…");
               clearTimeout(press.previewTimer);
-              press.previewTimer=window.setTimeout(()=>{
+              const prepare=()=>{
+                press.previewTimer=undefined;
                 if(gesture.current===press && !press.released)callbacks.current.preview?.(words);
-              },140);
+              };
+              if(settled)prepare();
+              else press.previewTimer=window.setTimeout(prepare,140);
             },words=>{
               if (gesture.current!==press) return;
               cancel(false);

@@ -222,3 +222,33 @@ test("a call inherits speech once and never opens the mic over it or after hangu
     call.end();
   }
 });
+
+test("only an identical immutable card may cross the worker boundary by reference",async()=>{
+  const {mindTransport}=await import("../src/features/play/creature-mind-runtime");
+  const {pinPlainProofData}=await import("../src/features/play/immutable-proof-data");
+  const events:unknown[]=[];
+  const post=mindTransport(message=>events.push(message));
+  const held=structuredClone(asset);
+  const ask=(id:number,card:typeof asset,actor=owner)=>post({id,input:{...input,asset:card,owner:actor}});
+  ask(1,held);ask(2,held);
+  pinPlainProofData(held);
+  ask(3,held);post({cancel:3});ask(4,held);
+  ask(5,structuredClone(held));ask(6,held);ask(7,held,"other");
+  assert.deepEqual(events.map(e=>"reuse" in (e as object)),[false,false,false,false,true,false,false,false]);
+  assert.equal((events[4] as {reuse:number}).reuse,3);
+  assert.equal("asset" in (events[4] as {input:object}).input,false);
+});
+
+test("a settled correction can prepare during native mic release but cannot speak or send early",async()=>{
+  const {Mic,sessions,say}=setup();
+  const log:string[]=[];
+  const call=startTrailCall(Mic,"en",{phase(){},preview(words,_,settled){if(settled)log.push("ready "+words);},
+    send:async words=>{log.push("send "+words);}});
+  sessions[0]!.stop=()=>{};
+  say("rock",false);
+  say("rock arch");
+  assert.deepEqual(log,["ready rock arch"]);
+  sessions[0]!.onend?.();
+  assert.deepEqual(log,["ready rock arch","send rock arch"]);
+  call.end();
+});

@@ -27,11 +27,9 @@ import {
 
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const IDENTITY = /^[a-z0-9:._-]{1,180}$/i;
-const MAX_EVENTS = 16_384;
+const MAX_GAMEPLAY_EVENTS = 16_384;
 const MAX_EFFECTS = 32;
 export const MAX_REFERENCES = 512;
-// Keep room in the existing event chain for play after long conversations.
-export const MAX_CREATURE_OBSERVER_TURNS = MAX_EVENTS / 4;
 export const MAX_CREATURE_OBSERVER_USER_TEXT = 600;
 export const MAX_CREATURE_OBSERVER_REPLY_TEXT = 2_400;
 const ADMITTED_AUTHORITIES = new Set<CreatureHistoryAdmittedAuthority>(["admitted", "verified-receipt", "canonical"]);
@@ -146,7 +144,7 @@ export function validateCreatureObserverMemory(
   assetId?: string
 ) {
   if (memory.schema !== "receiz.wildz.creature_observer_memory.v1"
-    || memory.turns.length > MAX_CREATURE_OBSERVER_TURNS) throw new Error("creature_observer_memory_invalid");
+    || !Array.isArray(memory.turns)) throw new Error("creature_observer_memory_invalid");
   let head: string | null = null;
   const turnIds = new Set<string>();
   for (const turn of memory.turns) {
@@ -190,15 +188,14 @@ function appendCreatureObserverTurn(
     headDigest: null
   };
   validateCreatureObserverMemory(current, projection.assetId);
-  if (current.turns.length >= MAX_CREATURE_OBSERVER_TURNS
-    || turn.assetId !== projection.assetId
+  if (turn.assetId !== projection.assetId
     || turn.previousTurnDigest !== current.headDigest) throw new Error("creature_observer_memory_invalid");
   const observerMemory = {
     schema: "receiz.wildz.creature_observer_memory.v1" as const,
     turns: [...current.turns, turn],
     headDigest: turn.digest
   };
-  validateCreatureObserverMemory(observerMemory, projection.assetId);
+  // applyEffects checks the complete resulting projection before returning.
   return { ...projection, observerMemory };
 }
 
@@ -447,7 +444,9 @@ function applyRecord(projection: CreatureHistoryProjection, effect: Extract<Crea
 }
 
 function historyContains(parent: readonly string[], child: readonly string[]) {
-  return parent.every((value) => child.includes(value));
+  if (parent.length<16) return parent.every(value=>child.includes(value));
+  const present=new Set(child);
+  return parent.every(value=>present.has(value));
 }
 
 function assertCheckpointDoesNotRegress(prior: CreatureHistoryProjection, next: CreatureHistoryProjection) {
@@ -705,6 +704,25 @@ function eventDraftBasis(event: CreatureHistoryEvent) {
   });
 }
 
+// Dialogue has its own causal chain. Only a single, bound observation
+// is exempt from the gameplay budget, never a checkpoint or mixed action.
+function conversationEvent(event:CreatureHistoryEventDraft) {
+  const effect=event.effects[0];
+  return event.source.mode==="conversation" && event.source.authority==="local"
+    && event.rulesetVersion==="wildz.creature-observer.v1"
+    && event.effects.length===1 && effect?.kind==="observer-memory"
+    && event.eventId==="conversation:"+effect.turn.turnId && event.source.actorId===effect.turn.ownerActorId
+    && event.source.activityId==="creature:"+effect.turn.turnId && event.occurredAt===effect.turn.observedAt
+    && event.evidence.sourceEventDigest===effect.turn.contextDigest;
+}
+
+function gameplayWithinBudget(events:readonly CreatureHistoryEvent[], adding?:CreatureHistoryEventDraft) {
+  if (events.length+(adding ? 1 : 0)<=MAX_GAMEPLAY_EVENTS) return true;
+  let remaining=MAX_GAMEPLAY_EVENTS-(adding && !conversationEvent(adding) ? 1 : 0);
+  for(const event of events) if(!conversationEvent(event) && --remaining<0) return false;
+  return true;
+}
+
 export function appendCreatureHistoryEvent(chain: CreatureHistoryChain, draft: CreatureHistoryEventDraft): CreatureHistoryChain {
   const verified = verifyCreatureHistory(chain);
   if (!verified.ok) throw new Error("creature_history_previous_invalid");
@@ -714,13 +732,13 @@ export function appendCreatureHistoryEvent(chain: CreatureHistoryChain, draft: C
     if (eventDraftBasis(duplicate) === draftBasis(draft)) return chain;
     throw new Error("creature_history_event_conflict");
   }
-  if (chain.events.length >= MAX_EVENTS) throw new Error("creature_history_capacity_exceeded");
+  if (!gameplayWithinBudget(chain.events,draft)) throw new Error("creature_history_capacity_exceeded");
   const kai = kaiForDraft(draft);
   const prior = chain.events.at(-1)!;
   if (kai.uPulse < prior.kai.uPulse) throw new Error("creature_history_kai_regression");
   const projection = applyEffects(chain.projection, draft.effects, draft);
   if (projection.assetId !== chain.assetId) throw new Error("creature_history_asset_invalid");
-  const resultingProjectionDigest = projectionDigest(projection);
+  const resultingProjectionDigest = digest(projection);
   if (isAdmittedAuthority(draft.source.authority) && !admissionMatches({
     chain,
     parentDigest: chain.headDigest,
@@ -892,7 +910,7 @@ function* creatureHistoryVerificationSteps(chain: CreatureHistoryChain, predeces
     || chain.rootDigest !== rootDigest(chain)
     || (chain.completeness !== "complete" && chain.completeness !== "legacy-checkpoint")
     || !chain.events.length
-    || chain.events.length > MAX_EVENTS) throw new Error("creature_history_root_invalid");
+    || !Array.isArray(chain.events) || !gameplayWithinBudget(chain.events)) throw new Error("creature_history_root_invalid");
   if (predecessor && (!verifiedImmutableHistories.has(predecessor)
     || chain.schema !== predecessor.schema || chain.namespace !== predecessor.namespace
     || chain.assetId !== predecessor.assetId || chain.rootProofDigest !== predecessor.rootProofDigest

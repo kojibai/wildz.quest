@@ -14,7 +14,7 @@ export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, d
   quote, error, busy, journal}: {
   setCallCoversWorld?:(covered:boolean)=>void;
   mini:boolean; resize:(mini:boolean)=>void; portrait:React.ReactNode;
-  callTurn:(message:string)=>Promise<void>; callPreview:(words:string,listening?:boolean)=>void; hangUp:()=>void;
+  callTurn:(message:string)=>Promise<void>; callPreview:(words:string,listening?:boolean,settled?:boolean)=>void; hangUp:()=>void;
   asset:PortableCardAsset; draft:string; edit:(text:string)=>void; send:()=>void; close:()=>void;
   voice:boolean; toggleVoice?:()=>void; interrupt:()=>void; prepare:(calling?:boolean)=>void;
   exchange?:{user:string;reply:string}; quote?:string; error:string; busy:boolean; journal:string|null;
@@ -129,7 +129,7 @@ export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, d
     call.current=startTrailCall(recognize,navigator.language || "en-US",{
       speaking,
       phase:(next,issue)=>{setPhase(next);setHint(issue || "");},
-      preview:(words,listening)=>{setLiveWords(words);handlers.current.callPreview(words,listening);},
+      preview:(words,listening,settled)=>{setLiveWords(words);handlers.current.callPreview(words,listening,settled);},
       send:words=>{setSpoken(words);return handlers.current.callTurn(words);}
     });
   }

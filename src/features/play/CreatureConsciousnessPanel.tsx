@@ -19,10 +19,9 @@ import { Icons } from "@/components/icons";
 import {
   CREATURE_OBSERVER_ROUTE,
   createObservedCreatureTurn,
-  proofGroundedCreatureReply,
+  proofGroundedCreatureReply, recalledCreatureSpeech,
   projectCreatureBrain
 } from "./creature-consciousness";
-import { MAX_CREATURE_OBSERVER_TURNS } from "./creature-history";
 import type { CreatureObserverMemoryTurn } from "./creature-history-types";
 import { currentCreatureHistoryProjection } from "./living-card-proof";
 import { isLivingCardAsset } from "./living-card-types";
@@ -123,6 +122,8 @@ export function CreatureConsciousnessPanel({
   useEffect(() => { setAddress(null); lastAddress.current = -Infinity; }, [asset.id, trailName, ownerReceizId]);
   const [draft, setDraft] = useState("");
   const [liveDraft,setLiveDraft]=useState<string|null>(null);
+  const settledDraft=useRef<string|null>(null);
+  const pendingPreview=useRef<(()=>void)|null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [quickVoice, setQuickVoice] = useState(false);
@@ -135,8 +136,9 @@ export function CreatureConsciousnessPanel({
     const sealed = isLivingCardAsset(asset)
       ? currentCreatureHistoryProjection(asset).observerMemory?.turns ?? []
       : [];
-    if (!ephemeralTurn || sealed.some((turn) => turn.digest === ephemeralTurn.digest)) return sealed;
-    return [...sealed, ephemeralTurn];
+    if (!ephemeralTurn || sealed.at(-1)?.digest===ephemeralTurn.digest
+      || sealed.some(turn=>turn.digest===ephemeralTurn.digest)) return sealed;
+    return [...sealed.slice(-5), ephemeralTurn];
   }, [asset, ephemeralTurn]);
   const brain = useMemo(() => projectCreatureBrain(asset), [asset]);
   const thought = useMemo(createThought,[asset,ownerReceizId]);
@@ -245,7 +247,8 @@ export function CreatureConsciousnessPanel({
       opening.clear();
       return;
     }
-    const timer = window.setTimeout(()=>{
+    const prepareDraft=()=>{
+      pendingPreview.current=null;
       if (document.hidden) return;
       if (listening && (!audible || creatureVoiceBusy())) return;
       const prepare = (text:string) => {
@@ -254,6 +257,8 @@ export function CreatureConsciousnessPanel({
         opening.prepare(text,brain.performance.neuralInterface,companionTemperament(asset) ?? "");
       };
       if (privateLine?.direct) { prepare(privateLine.words); return; }
+      const quote=recalledCreatureSpeech(brain,message,ownerReceizId);
+      if (quote) {prepare(quote);return;}
       const question=trailQuestion(message);
       if (question==="visit" || question==="travel") return;
       const location=sensor?.location?.(asset.id,ownerReceizId);
@@ -269,18 +274,22 @@ export function CreatureConsciousnessPanel({
       thought.prepare(mind,thoughtKey(message,scene,location),
         {asset,owner:ownerReceizId,message,scene,location,kai:{uPulse:pulseRef.current,authority,playerPosition:{x,z}}},4500,
         decision=>{ if (!privateLine && "speech" in decision) prepare(decision.speech); });
-    },listening ? 90 : liveDraft!==null ? 140 : 220);
+    };
+    // Recognition can settle while iOS still owns the mic. Use that
+    // interval for private work, leaving the native handoff untouched.
+    const ready=liveDraft && settledDraft.current===liveDraft;
+    const timer=window.setTimeout(prepareDraft,ready ? 0 : listening ? 90 : liveDraft!==null ? 140 : 220);
+    if (liveDraft) pendingPreview.current=()=>{window.clearTimeout(timer);prepareDraft();};
     // Keep a matching acoustic opening through small transcript revisions.
     // No pending speech survives a closed, muted or empty conversation.
-    return ()=>{ window.clearTimeout(timer); thought.clear(); };
+    return ()=>{ pendingPreview.current=null; window.clearTimeout(timer); thought.clear(); };
   },[asset,ownerReceizId,draft,liveDraft,thought,opening,fieldPhrases,voiceEnabled,quickVoice,brain,quote,sensor,disabled,loading,readScene,thoughtKey,firstName,trailName]);
 
-  // A full v1 memory remains intact. The current exchange can still be
-  // heard and read without claiming a new turn was sealed over that limit.
+  // Show the current exchange while the normal verified append settles.
   const onObserved = (turn: CreatureObserverMemoryTurn) => {
     if (turn.creatureText.endsWith(nameQuestion)) trailName?.invited(asset.id);
     setEphemeralTurn(turn);
-    if (brain.memory.observedTurns.length < MAX_CREATURE_OBSERVER_TURNS) appendObservation(turn);
+    appendObservation(turn);
   };
 
   const completeFromLocalProofTwin = async (message: string, run: number, scene: TrailConversation, voiceStream: ReturnType<typeof beginCreatureVoiceStream> | null, prepared?:string) => {
@@ -367,6 +376,12 @@ export function CreatureConsciousnessPanel({
     let attemptedLocal = false;
     let deadline: number | undefined;
     try {
+      const recall=recalledCreatureSpeech(brain,normalized,ownerReceizId);
+      if (recall) {
+        attemptedLocal=true;
+        await completeFromLocalProofTwin(normalized,run,scene,voiceStream,recall);
+        return;
+      }
       // Keep the explorer's journal on this device. It is a personal note,
       // never evidence for an event or a change in the creature's proof.
       const question=trailQuestion(normalized);
@@ -555,7 +570,11 @@ export function CreatureConsciousnessPanel({
       : last ? {user:last.userText,reply:(address?.user===last.userText ? address.words : "")+last.creatureText} : undefined;
     if (transmission) return <output className={talkStyles.transmission}>{error ||
       (exchange?.user===transmission && exchange.reply) || transmission}</output>;
-    return <WildsTrailTalk setCallCoversWorld={field.setCallCoversWorld} mini={field.mini} resize={field.resize} portrait={field.portrait} callPreview={(words,listening)=>setLiveDraft(listening ? "" : words || null)} callTurn={async words=>{
+    return <WildsTrailTalk setCallCoversWorld={field.setCallCoversWorld} mini={field.mini} resize={field.resize} portrait={field.portrait} callPreview={(words,listening,settled)=>{
+      settledDraft.current=settled ? words : null;
+      if (settled && words===liveDraft) pendingPreview.current?.();
+      setLiveDraft(listening ? "" : words || null);
+    }} callTurn={async words=>{
       const done=submit(words,true);
       setAnswered(true);
       await done;
