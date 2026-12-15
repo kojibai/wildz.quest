@@ -1,6 +1,7 @@
+import {wildzMarketCardKey} from '../src/features/market/wildz-market-card-preparation';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {discoverWildzMarketListings,discoverWildzOwnedCards,initialMarketDiscovery,type WildzMarketDiscovery} from '../src/features/market/wildz-market-discovery';
+import {discoverWildzMarketListings,discoverWildzOwnedCards,indexWildzListingCards,initialMarketDiscovery,type WildzMarketDiscovery} from '../src/features/market/wildz-market-discovery';
 import type {WildzMarketListingViewV128} from '../src/features/market/wildz-market-service-v128';
 import type {WildzMarketOwnedCard} from '../src/lib/receiz/wildz-market-collection';
 import {sealCollectedCard} from '../src/features/play/portable-card';
@@ -103,4 +104,16 @@ test('featured prices skip metadata and rarity lookup preserves first matching o
  assert.deepEqual(discoverWildzMarketListings([sale],select({query:'rare'}),rows),[sale]);
  assert.deepEqual(discoverWildzMarketListings([sale],select({query:'rare'}),[another]),[]);
  assert.deepEqual(discoverWildzOwnedCards([rare],[],select(),()=>assert.fail('unneeded metadata')),[rare]);
+});
+
+test('preview refresh stays in the asset bucket and matches the exact proof and owner',()=>{
+ const card=owned('mintcub-1','Mint');
+ const fresh={...card,title:'Updated artwork'};
+ const unrelated=Array.from({length:5000},(_,i)=>({...card,assetId:'other'+i}));
+ const index=indexWildzListingCards([...unrelated,{...card,ownerHandle:'another'},{...card,proofDigest:'new'},fresh,card]);
+ let calls=0;
+ assert.equal(index.revision(card,c=>{calls++;return wildzMarketCardKey(c);}),fresh);
+ assert.equal(calls,4);
+ assert.equal(index.revision({...card,proofDigest:'absent'},wildzMarketCardKey),undefined);
+ assert.equal(index.revision({...card,assetId:'unknown'},wildzMarketCardKey),undefined);
 });

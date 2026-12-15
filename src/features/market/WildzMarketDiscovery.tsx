@@ -103,6 +103,7 @@ export function WildzMarketDiscovery({listings,collection=noCards,selection,onCh
  // ordering can claim a complete result. Artwork never determines admission.
  const indexing=!rarityMetadata.complete&&Boolean(selection.rarity&&selection.rarity!=='all'||selection.sort==='rarity-high'||selection.sort==='rarity-low'||selection.query.trim());
  const listingCard=useMemo(()=>indexWildzListingCards(collection),[collection]);
+ const latestIndex=useRef(listingCard);latestIndex.current=listingCard;
  const priceError=Boolean(priceText.trim()&&!parseWildzMarketUsdInput(priceText));
  const filtered=Boolean(selection.query||selection.category!=='all'||selection.maxPriceUsdCents||selection.availableOnly||selection.rarity&&selection.rarity!=='all');
  const entries=useMemo(()=>{
@@ -133,7 +134,7 @@ export function WildzMarketDiscovery({listings,collection=noCards,selection,onCh
  },[collection,listingCard,listings,rarityMetadata,selection]);
  const preparer=useMemo(()=>cardPreparer??createWildzMarketCardPreparer({readValue:onReadValue}),[cardPreparer,onReadValue]);
  useEffect(()=>preparer.retainGallery(latestCollection.current),[collectionIdentity,preparer]);
- const readPreview=useCallback((card:WildzMarketOwnedCard,signal?:AbortSignal)=>preparer.read(latestCollection.current.find(current=>wildzMarketCardKey(current)===wildzMarketCardKey(card))??card,signal),[preparer]);
+ const readPreview=useCallback((card:WildzMarketOwnedCard,signal?:AbortSignal)=>preparer.read(latestIndex.current.revision(card,wildzMarketCardKey)??card,signal),[preparer]);
  // Failed reads wait for an explicit refresh. Successful-but-evicted objects
  // remain eligible for preparation whenever their page approaches again.
  // The preparer's identity also defines this failure scope.

@@ -1,13 +1,12 @@
 import { wildzNeuralVoiceDelivery, type wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import type { RenderedVoice } from "./local-neural-voice";
-import { fieldLines, fieldMomentLines } from "./field-voice-lines";
+import { fieldLines } from "./field-voice-lines";
 import { fieldTrailParts } from "./field-trail-lines";
 import { joinSpeech, trimNeuralPadding, shortenSpeechPauses } from "./speech-cadence";
-import { packedFieldAudio, packedTrailAudio } from "./field-voice-pack";
+import { hasFieldMoment, packedFieldAudio, packedTrailAudio } from "./field-voice-pack";
 export { fieldLines } from "./field-voice-lines";
 
 const fixed = new Set<string>(Object.values(fieldLines).flat());
-const moments = new Set<string>(fieldMomentLines);
 const store = "wildz-field-audio-v1";
 const payload = "wildz-kokoro82m-q8-wasm-v1";
 const limit = 8, maxBytes = 384_000;
@@ -154,12 +153,12 @@ export function createFieldVoiceLookup(address?:Address) {
     const suffix = ", " + address.name + end;
     if (!text.endsWith(suffix)) return;
     const base = text.slice(0, -suffix.length) + end;
-    if (fixed.has(base) || moments.has(base)) return base;
+    if (fixed.has(base) || hasFieldMoment(base)) return base;
   }
   function lookup(assetId:string, profile:Profile, temperament:string|undefined, text:string, complete:boolean, signal?:AbortSignal, preview=false) {
     // Keep the optional banks public. Never persist a per-asset replay key
     // for a memory, a place, or a milestone.
-    if (!fixed.has(text) && !moments.has(text)) {
+    if (!fixed.has(text) && !hasFieldMoment(text)) {
       const parts=fieldTrailParts(text);
       if (parts) return packedTrailAudio(profile,temperament,parts).then(cached=>({text,cached,cache:undefined}));
       // The exact form of address comes only from this leader's current

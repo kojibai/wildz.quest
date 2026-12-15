@@ -207,7 +207,7 @@ export async function packedTrailAudio(profile:Profile, temperament:string|undef
 export async function packedFieldAudio(profile:Profile, temperament:string|undefined, text:string, deadlineMs=250): Promise<RenderedVoice|undefined> {
   if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
   const index = core.lines.indexOf(text);
-  const extra = index < 0 ? (fieldMomentLines as readonly string[]).indexOf(text) : -1;
+  const extra = index < 0 ? (momentSlots.get(text) ?? -1) : -1;
   if (index < 0 && extra < 0) return;
   return withDeadline(()=>{
     // Load the optional index only for an exact match. Its download shares
@@ -222,8 +222,11 @@ export async function packedFieldAudio(profile:Profile, temperament:string|undef
 
 // Match only whole, already chosen sentences. Never substitute a similar
 // line, or join a pre-recorded prefix to a different word or name.
+// The optional field bank stays lazy. Only a confirmed line can load it.
+const momentSlots = new Map<string,number>(fieldMomentLines.map((line,i)=>[line,i]));
+export const hasFieldMoment=(text:string)=>momentSlots.has(text);
 const callSlots = new Map<string, {bank:typeof calls; index:number}>();
-for (const bank of [calls, replies, advice, views, memories, followUps, contextLines, introductions]) {
+for (const bank of [core, calls, replies, advice, views, memories, followUps, contextLines, introductions]) {
   if (bank.payload === core.payload) bank.lines.forEach((line,index)=>callSlots.set(line,{bank,index}));
 }
 // Only on an explicit call. Share the existing single compressed pack and
@@ -262,19 +265,43 @@ export function addressAudio(profile:Profile, temperament:string|undefined, reca
 
 export function packedCallEnd(text:string,cursor:number,held?:(line:string)=>boolean) {
   if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
-  // A mixed recorded/live sentence pair is better rendered together:
-  // a second cold inference would turn the sentence break into a stall.
   const remaining=text.slice(cursor).trimEnd();
-  const sentences=/\s*[^.!?]+[.!?](?=\s|$)/y;
-  let firstEnd:number|undefined;
-  while (sentences.lastIndex<remaining.length) {
-    const sentence=sentences.exec(remaining);
-    if (!sentence) return;
-    const line=sentence[0].trim();
-    if (!callSlots.has(line) && !held?.(line)) return;
-    firstEnd ??= cursor+sentences.lastIndex;
+  if (!/[.!?]["’”)]*$/.test(remaining)) return;
+  const available=(line:string)=>callSlots.has(line) || momentSlots.has(line) || !!held?.(line);
+  // Keep the original timing of an entire recording whenever possible.
+  if (remaining.length<=256 && available(remaining.trimStart())) return cursor+remaining.length;
+
+  // A recording can itself contain several sentences. Work backwards from
+  // the end so a familiar opening never strands an unrecorded ending.
+  // Only join complete clips at real pauses, never estimate word offsets.
+  const ends=[0];
+  for (const stop of remaining.matchAll(/[,!?.]+["’”)]*(?=\s)/g)) {
+    if (ends.length===8 || remaining.length>256) {
+      // Long runs keep the original linear, sentence-only path.
+      const sentences=/\s*[^.!?]+[.!?](?=\s|$)/y;
+      let first:number|undefined;
+      while (sentences.lastIndex<remaining.length) {
+        const sentence=sentences.exec(remaining);
+        if (!sentence || !available(sentence[0].trim())) return;
+        first ??= cursor+sentences.lastIndex;
+      }
+      return first;
+    }
+    const end=stop.index+stop[0].length;
+    if (stop[0]==="." && /(?:^|\s)(?:\p{L}|mr|mrs|ms|dr|st|prof|etc)\.$/iu.test(remaining.slice(0,end))) continue;
+    ends.push(end);
   }
-  return firstEnd;
+  if (ends.length===1) return;
+  const reachable=[remaining.length];
+  for (let i=ends.length-1;i>=0;i--) {
+    for (const end of reachable) {
+      if (!i && end===remaining.length) continue;
+      if (!available(remaining.slice(ends[i],end).trimStart())) continue;
+      if (!i) return cursor+end;
+      reachable.push(ends[i]);
+      break;
+    }
+  }
 }
 
 // A recognition hypothesis must never cause a fetch. Only use clips
@@ -287,8 +314,8 @@ export function installedCallAudio(profile:Profile, temperament:string|undefined
 
 export function packedCallAudio(profile:Profile, temperament:string|undefined, phrase:string, warm=false) {
   const slot=callSlots.get(phrase);
-  if (!slot || typeof window==="undefined"
-    || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
+  if (!slot) return momentSlots.has(phrase) ? packedFieldAudio(profile,temperament,phrase) : undefined;
+  if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
   // A busy phone can finish decoding just after the warm-worker deadline.
   // Allow that exact clip to finish before allocating a cold model.
   return withDeadline(()=>readClip(slot.bank,slot.index,profile,temperament),warm ? 350 : 900);

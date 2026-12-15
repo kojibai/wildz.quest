@@ -48,9 +48,18 @@ export function indexWildzListingCards(collection:readonly WildzMarketOwnedCard[
   const group=byId.get(card.assetId);
   if(group)group.push(card);else byId.set(card.assetId,[card]);
  }
- return (listing:WildzMarketListingViewV128)=>listing.asset.kind==='creature'
+ const listingCard=(listing:WildzMarketListingViewV128)=>listing.asset.kind==='creature'
   ?byId.get(listing.asset.assetId)?.find(card=>sameWildzPlayerCoordinate(card.ownerHandle,listing.sellerHandle))
   :undefined;
+ // Reuse the same buckets for refreshed artwork, but require the exact
+ // revision and owner even if a listing for this asset has changed hands.
+ function revision(card:WildzMarketOwnedCard,keyFor:(card:WildzMarketOwnedCard)=>string){
+  const group=byId.get(card.assetId);
+  if(!group)return;
+  const key=keyFor(card);
+  return group.find(current=>keyFor(current)===key);
+ }
+ return Object.assign(listingCard,{revision});
 }
 
 /** Display selection only. Availability and every transaction remain service-owned. */

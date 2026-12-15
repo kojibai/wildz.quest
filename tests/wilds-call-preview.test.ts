@@ -106,3 +106,41 @@ test("a corrected name reuses only the installed greeting and keeps the final pr
   controller.abort();
   assert.equal(canceled.preparedAddress?.(key),undefined);
 });
+
+test("a fresh reply reuses whole field and held groups at real pauses with matching voice and mood",async t=>{
+  const prior=Object.getOwnPropertyDescriptor(globalThis,"window");
+  Object.defineProperty(globalThis,"window",{value:platform,configurable:true});
+  t.after(()=>{
+    if(prior)Object.defineProperty(globalThis,"window",prior);
+    else Reflect.deleteProperty(globalThis,"window");
+  });
+  const {packedCallEnd,packedCallAudio}=await import("../src/features/play/field-voice-pack");
+  const voice=wildzStreamingVoiceProfile("expression:0000000100000000");
+  const signal=new AbortController().signal;
+  const cache=createVoicePhraseCache(),opening=createConversationOpening(cache);
+  const lead="There you are! I missed you.",tail="I saw Mira. Did you hear her?";
+  const held={samples:new Float32Array(1200).fill(.1),sampleRate:24000};
+  await cache(tail,voice,"gentle",signal,async()=>held);
+  const has=(line:string)=>!!cache.has?.(JSON.stringify([voice.signature,"gentle",line]));
+  const reply=lead+" "+tail;
+  assert.equal(packedCallEnd(reply,0,has),lead.length);
+  assert.equal(packedCallEnd(reply,lead.length,has),reply.length);
+  assert.equal(packedCallEnd(reply,0,()=>false),undefined);
+  assert.equal(packedCallEnd(reply.replace("her?","her."),0,has),undefined);
+  assert.equal(packedCallEnd(reply.replace("Mira","Mia"),0,has),undefined);
+  assert.equal(packedCallEnd("Dr. Mira is here.",0,()=>false),undefined);
+  assert.equal(packedCallEnd("Dr. Mira is here.",0,line=>line==="Dr."||line==="Mira is here."),undefined);
+  assert.equal(packedCallEnd("Oh, "+tail,0,line=>line==="Oh,"||has(line)),3);
+  assert.equal(packedCallEnd("Oh, "+tail,0,line=>line==="Oh."||has(line)),undefined);
+  let jobs=0;
+  const fallback=async()=>{jobs++;return held;};
+  opening.prepare(reply,voice,"gentle",fallback);
+  const play=opening.take(cache,signal);
+  assert.ok((await play(lead,voice,"gentle",signal,fallback)).samples.length>1200);
+  assert.equal(await play(tail,voice,"gentle",signal,fallback),held);
+  assert.equal(jobs,0);
+  assert.ok(await packedCallAudio(voice,"gentle","A distress call. Can we help?"));
+  opening.prepare(reply,voice,"bold",fallback);
+  assert.equal(jobs,1);
+  opening.clear();
+});
