@@ -5,7 +5,7 @@ import {
   retainAdmittedWildsInventory,
   verifyAndAdmitWildsCard
 } from "./admitted-inventory";
-import { sha256PortableBasis } from "./portable-card";
+import { portableShaPrefix } from "./portable-card";
 import { reuseWildsTraversalConditionReferences } from "./wilds-traversal-capabilities";
 
 const RUNTIME_SCHEMA = "receiz.wildz.runtime_checkpoint.v1" as const;
@@ -61,7 +61,17 @@ function pendingInventoryKey(keyId: string, actorId: string) {
 function vaultRoot(inventory: PlayState["inventory"]) {
   const cached = vaultRoots.get(inventory);
   if (cached) return cached;
-  const root = sha256PortableBasis(inventory.map((card) => `${card.id}:${card.proof.digest}`).join("\n"));
+  let prefix = portableShaPrefix("");
+  let run = "";
+  for (let i = 0; i < inventory.length; i++) {
+    const card = inventory[i]!;
+    run += (i ? "\n" : "") + card.id + ":" + card.proof.digest;
+    if (run.length >= 32768) {
+      prefix = prefix.append(run);
+      run = "";
+    }
+  }
+  const root = prefix.finish(run);
   vaultRoots.set(inventory, root);
   return root;
 }
@@ -188,8 +198,7 @@ function pendingInventoryFor(storage: RuntimeStorage, input: {
       if (pending.keyId !== input.keyId
         || pending.actorId !== input.actorId
         || typeof pending.baseVaultRoot !== "string"
-        || !Array.isArray(pending.deltas)
-        || pending.deltas.length > 1_000) {
+        || !Array.isArray(pending.deltas)) {
         storage.removeItem(key);
         return null;
       }
@@ -210,8 +219,6 @@ function pendingInventoryFor(storage: RuntimeStorage, input: {
           || typeof candidate.toVaultRoot !== "string"
           || !Array.isArray(candidate.upserts)
           || !Array.isArray(candidate.removedAssetIds)
-          || candidate.upserts.length > 1_000
-          || candidate.removedAssetIds.length > 1_000
           || candidate.removedAssetIds.some((assetId) => typeof assetId !== "string")
           || !candidate.upserts.every((asset) => verifyAndAdmitWildsCard(asset))) {
           storage.removeItem(key);
@@ -219,10 +226,15 @@ function pendingInventoryFor(storage: RuntimeStorage, input: {
         }
         const removed: Set<string> = new Set(candidate.removedAssetIds);
         const next: PlayState["inventory"] = inventory.filter((asset) => !removed.has(asset.id));
+        const positions = new Map<string, number>();
+        next.forEach((asset, index) => positions.set(asset.id, index));
         for (const asset of candidate.upserts) {
-          const index = next.findIndex((current) => current.id === asset.id);
-          if (index >= 0) next[index] = asset;
-          else next.push(asset);
+          const index = positions.get(asset.id);
+          if (index !== undefined) next[index] = asset;
+          else {
+            positions.set(asset.id, next.length);
+            next.push(asset);
+          }
         }
         if (vaultRoot(next) !== candidate.toVaultRoot) {
           storage.removeItem(key);

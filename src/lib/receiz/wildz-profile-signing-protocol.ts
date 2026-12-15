@@ -18,7 +18,7 @@ export function createWildzProfileSigningReceiver(reply: (value: Reply) => void)
       if ("input" in request) {
         if (pending) throw Error("wildz_profile_signing_already_started");
         if (request.cardCount === undefined) { sign(request.input, request.admittedCards); return; }
-        if (!request.admittedCards || !Number.isSafeInteger(request.cardCount) || request.cardCount < 0 || request.cardCount > 1000
+        if (!request.admittedCards || !Number.isSafeInteger(request.cardCount) || request.cardCount < 0
           || request.cardCount !== request.input.profile.vault.length || request.input.assets !== undefined) throw Error("wildz_public_profile_card_unverified");
         pending = { input: request.input, count: request.cardCount, cards: [] };
       } else {

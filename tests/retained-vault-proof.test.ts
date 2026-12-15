@@ -112,3 +112,42 @@ test("a player import migrates each decoded legacy card once and never accepts a
   assert.notEqual(alteredDigest,payloadDigest);
   assert.equal(verifyWildsPlayerVault({...tampered,payloadDigest:alteredDigest},{admitImportedCards:true}).ok,false);
 });
+
+test("a segmented single PNG reopens offline with exact ordered cards, media and player history", async () => {
+  const { extractVerifiedWildzCards } = await import("../src/lib/receiz/wildz-cross-platform-cards");
+  const { verifyPortableVaultPng } = await import("../src/features/play/card-export");
+  const { parsePng } = await import("../src/features/play/portable-card-png-proof");
+  const { decodeVaultSources, VAULT_SOURCE_CHUNK } = await import("../src/features/play/vault-source-blocks");
+  const { sha256PortableBasis } = await import("../src/features/play/portable-card");
+  const input = inputFor(Array.from({ length: 259 }, (_, i) => card("segment-" + i)));
+  const player = createWildsPlayerVault({ ...input, receipts: [{ eventId: "media:original", digest: "sha256:" + "e".repeat(64),
+    ownershipClaim: { caption: "💚", bytes: "original-media" } }] });
+  const { payloadDigest, ...basis } = player;
+  assert.equal(payloadDigest, sha256PortableBasis(canonicalPortableCardJson(basis)));
+  const assets = player.playState.inventory;
+  const writer = createRetainedPortableVaultWriter();
+  const bytes = withPreparedPortableVaultPng(writer.prepare(png, assets, player).prepared, held => held.bytes);
+  assert.deepEqual(bytes, embedPortableVaultInPng(png, assets, player));
+  const { isSegmentedWildzVault, isSegmentedWildzVaultFile } = await import("../src/lib/receiz/wildz-png-envelope");
+  const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "retained-vault", username: "keeper" } });
+  const signed = await createWildzIdentityBoundPreparedVault({ keyFile, prepared: writer.prepare(png, assets, player).prepared });
+  assert.equal((await requireWildzIdentityBindingFromEnvelope(signed)).keyId, keyFile.keyId);
+  for (const [sample, expected] of [[signed, true], [png, false], [bytes.slice(0, -12), false]] as const) {
+    assert.equal(isSegmentedWildzVault(sample), expected);
+    assert.equal(await isSegmentedWildzVaultFile(new File([sample.slice()], "vault.png")), expected);
+  }
+  const chunks = parsePng(bytes);
+  const blocks = chunks.filter(chunk => chunk.type === VAULT_SOURCE_CHUNK);
+  assert.ok(blocks.length >= 3);
+  const header = JSON.parse(new TextDecoder().decode(chunks.find(chunk => chunk.type === "rzVt")!.data));
+  assert.equal(header.player.playState.inventory, undefined);
+  assert.ok(verifyPortableVaultPng(bytes).ok);
+  const restored = extractVerifiedWildzCards({ pngBasis: bytes.slice(), verifiedPortableSnapshot: null, restoredVaultFiles: [] });
+  assert.deepEqual(restored.player, JSON.parse(JSON.stringify(player)));
+  assert.equal(restored.assets.length, assets.length);
+  for (const changed of [blocks.slice(1), blocks.slice().reverse(), [...blocks, blocks[0]!]]) {
+    assert.throws(() => decodeVaultSources(changed, header.sourceBlocks), /invalid/);
+  }
+  blocks.at(-1)!.data[8]! ^= 1;
+  assert.throws(() => decodeVaultSources(blocks, header.sourceBlocks), /invalid/);
+});

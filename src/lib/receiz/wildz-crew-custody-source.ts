@@ -9,9 +9,9 @@ export function wildzCrewCustodySourceKey(keyId: string, actorId: string) {
   return JSON.stringify(["wildz:crew-custody-sources:v1", keyId, actorId]);
 }
 export function normalizeWildzCrewCustodySources(value: unknown): WildzCrewCustodySource[] {
-  if (!Array.isArray(value) || value.length > 256) return [];
+  if (!Array.isArray(value)) return [];
   return value.flatMap(row => row && typeof row === "object" && /^[a-f0-9]{64}$/.test(row.artifactSha256)
-    && Array.isArray(row.assetIds) && row.assetIds.length <= 1000 && row.assetIds.every((id: unknown) => typeof id === "string")
+    && Array.isArray(row.assetIds) && row.assetIds.every((id: unknown) => typeof id === "string")
     ? [{ artifactSha256: row.artifactSha256, assetIds: row.assetIds }] : []);
 }
 export async function reopenWildzCrewCustody(input: {

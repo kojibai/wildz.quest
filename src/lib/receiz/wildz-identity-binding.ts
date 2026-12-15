@@ -9,8 +9,7 @@ import {
   type ReceizKeyFile
 } from "@receiz/sdk";
 import {
-  readWildzPlayerVaultAppendFromPng,
-  verifyPortableVaultPng
+  readVerifiedWildzPlayerVaultSections
 } from "../../features/play/card-export";
 import { canonicalPortableCardJson } from "../../features/play/portable-card";
 import { splitWildzPngEnvelope } from "./wildz-png-envelope";
@@ -192,15 +191,12 @@ export function readWildzIdentityBindingFromEnvelope(bytes: Uint8Array) {
 
 export async function requireWildzIdentityBindingFromEnvelope(bytes: Uint8Array) {
   const { pngBasis } = splitWildzPngEnvelope(bytes);
-  const verifiedVault = verifyPortableVaultPng(pngBasis);
-  if (!verifiedVault.ok || !verifiedVault.vaultDigest) throw new Error("wildz_restore_binding_invalid");
-  let playerAppend: ReturnType<typeof readWildzPlayerVaultAppendFromPng>;
+  let verifiedVault: ReturnType<typeof readVerifiedWildzPlayerVaultSections>;
   try {
-    playerAppend = readWildzPlayerVaultAppendFromPng(pngBasis);
+    verifiedVault = readVerifiedWildzPlayerVaultSections(pngBasis);
   } catch {
     throw new Error("wildz_restore_binding_invalid");
   }
-  if (playerAppend.base.vaultDigest !== verifiedVault.vaultDigest) throw new Error("wildz_restore_binding_invalid");
   const binding = readWildzIdentityBindingFromEnvelope(bytes);
   const keyFile = await readReceizIdentityArtifact(bytes);
   const projection = await projectReceizIdentityAccount(keyFile);
@@ -208,12 +204,12 @@ export async function requireWildzIdentityBindingFromEnvelope(bytes: Uint8Array)
   if (binding.keyId !== keyFile.keyId
     || binding.alg !== keyFile.alg
     || !username
-    || !sameWildzPlayerCoordinate(username, playerAppend.player.playerId)
-    || !sameWildzPlayerCoordinate(binding.playerId, playerAppend.player.playerId)) {
+    || !sameWildzPlayerCoordinate(username, verifiedVault.player.playerId)
+    || !sameWildzPlayerCoordinate(binding.playerId, verifiedVault.player.playerId)) {
     throw new Error("wildz_restore_owner_mismatch");
   }
   if (binding.vaultDigest !== verifiedVault.vaultDigest
-    || binding.playerPayloadDigest !== playerAppend.player.payloadDigest) {
+    || binding.playerPayloadDigest !== verifiedVault.player.payloadDigest) {
     throw new Error("wildz_restore_binding_invalid");
   }
   let challenge: string;

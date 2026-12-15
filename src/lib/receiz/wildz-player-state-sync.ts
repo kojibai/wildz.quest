@@ -1,3 +1,4 @@
+import { groupRoot, prepareMergedRuns, readPlayerRuns, uploadGroups } from "./wildz-player-state-segments";
 import { hasLaterWildsPlayerLedger } from "@/features/play/wilds-play-state-source";
 import { PLAYER_STATE_MAX_BYTES, PLAYER_STATE_PART_CHARS, preparePlayerStateParts, readPlayerStateParts } from "./wildz-player-state-parts";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -72,6 +73,7 @@ type SealedPlayerStateDraft = {
   parent: { revision: number; sourceDigest: string } | null;
   compressed: string;
   parts?: string[];
+  segmented?: { groups: string[][]; root: string; metadata: Omit<WildzPlayerStateRecord, "player"> };
 };
 
 async function openPlayerStateEnvelope(value: unknown, playerId: string, sourceUrl: string, adapter: ReturnType<typeof createReceizCommerceAdapter>) {
@@ -80,6 +82,12 @@ async function openPlayerStateEnvelope(value: unknown, playerId: string, sourceU
   if (entry?.schema !== "wildz.player-state-draft.v1") return { state: opened, draft: null };
   const draft = entry as SealedPlayerStateDraft;
   if (typeof draft.compressed !== "string" || typeof draft.keyId !== "string") throw new Error("wildz_player_state_source_invalid");
+  if (draft.segmented) {
+    const { groups, root, metadata } = draft.segmented;
+    if (draft.compressed || draft.parts || root !== groupRoot(groups)) throw Error("wildz_player_state_source_invalid");
+    const player = await readPlayerRuns(adapter, sourceUrl, playerId, groups);
+    return { state: { ...metadata, player }, draft };
+  }
   // The signed SDK challenge repeats the feed. Compact the portable Vault
   // before encryption to preserve headroom under the registry's body limit.
   const rest = draft.parts ? await readPlayerStateParts(adapter, sourceUrl, playerId, draft.parts) : "";
@@ -113,25 +121,40 @@ async function readPlayerStateTransport(value: unknown, playerId: string, source
 
 type PlayerStateSigner = { playerId: string; keyId: string };
 
-export async function prepareSignedWildzPlayerState(request: NextRequest, signer: PlayerStateSigner, incoming: WildsPlayerVaultPayload,
-  adapter = createReceizCommerceAdapter()
+export async function prepareSignedWildzPlayerState(request: NextRequest, signer: PlayerStateSigner, incoming: WildsPlayerVaultPayload | undefined,
+  adapter = createReceizCommerceAdapter(), uploaded?: unknown
 ) {
   const sourceUrl = wildzPlayerStateSourceUrl(request, signer.playerId);
+  const held = uploaded === undefined ? undefined : uploadGroups(uploaded, signer);
+  if (held) incoming = await readPlayerRuns(adapter, sourceUrl, signer.playerId, held);
+  if (!incoming) throw Error("wildz_player_state_source_required");
   const delivery = await readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), signer.playerId, sourceUrl, adapter);
   const current = delivery?.head ?? null;
   const next = convergeWildzPlayerState({ actorId: signer.playerId, current, incoming, now: new Date().toISOString() });
   if (next === current && delivery?.sealed) return { record: current };
-  const serialized = JSON.stringify(next);
-  if (Buffer.byteLength(serialized) > PLAYER_STATE_MAX_BYTES) throw Error("wildz_player_state_too_large");
-  const compressed = gzipSync(serialized).toString("base64url");
-  const parts = await preparePlayerStateParts(compressed, sourceUrl, signer.playerId);
   const draft: SealedPlayerStateDraft = {
     schema: "wildz.player-state-draft.v1",
     keyId: signer.keyId,
     parent: current ? { revision: current.revision, sourceDigest: current.sourceDigest } : null,
-    compressed: compressed.slice(0, PLAYER_STATE_PART_CHARS),
-    ...(parts.length ? { parts: parts.map(part => part.part!) } : {})
+    compressed: ""
   };
+  const serialized = held ? null : JSON.stringify(next);
+  let parts: WildzPlayerStatePublication[];
+  if (serialized !== null && Buffer.byteLength(serialized) <= PLAYER_STATE_MAX_BYTES) {
+    const compressed = gzipSync(serialized).toString("base64url");
+    parts = await preparePlayerStateParts(compressed, sourceUrl, signer.playerId);
+    draft.compressed = compressed.slice(0, PLAYER_STATE_PART_CHARS);
+    if (parts.length) draft.parts = parts.map(part => part.part!);
+  } else {
+    const { player, ...metadata } = next;
+    // Reuse the exact immutable uploads when convergence kept the original
+    // payload. A divergent device history still passes the ordinary merger.
+    const runs = held && incoming.payloadDigest === next.sourceDigest
+      ? { groups: held, parts: [] }
+      : await prepareMergedRuns(JSON.stringify({ player }), sourceUrl, signer, held ?? []);
+    parts = runs.parts;
+    draft.segmented = { metadata, groups: runs.groups, root: groupRoot(runs.groups) };
+  }
   return {
     parts,
     publication: {

@@ -1,3 +1,4 @@
+import { isSegmentedWildzVault } from "./wildz-png-envelope";
 import {
   receizBase64UrlDecode, sha256ReceizBytes, verifyReceizArtifact, admitReceizArtifact
 } from "@receiz/sdk";
@@ -22,7 +23,7 @@ export async function verifyWildzSealedExport(artifactBytes: Uint8Array, payload
  * This grants no native ownership: the inner Wildz proof and Identity signature
  * still pass the existing restore pipeline. There is no network fallback. */
 export async function openWildzSealedDocument(input: { bytes: Uint8Array; mimeType: string; name?: string }) {
-  if (!input.bytes.byteLength || input.bytes.byteLength > MAX_BYTES) throw new Error("wildz_restore_artifact_too_large");
+  if (!input.bytes.byteLength || (input.bytes.byteLength > MAX_BYTES && !isSegmentedWildzVault(input.bytes))) throw new Error("wildz_restore_artifact_too_large");
   if (input.bytes.byteLength > 16 * 1024 * 1024 && isWildzPng(input.bytes))
     return openWildzLargeSealedPngDocument(input);
   const bytes = input.bytes.slice();

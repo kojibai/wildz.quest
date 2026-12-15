@@ -1,3 +1,4 @@
+import { isSegmentedWildzVaultFile } from "./wildz-png-envelope";
 import { loadWildzWalletPresentation, type WildzWalletPresentation } from "./wildz-wallet-presentation";
 import { createWildzSealedDocumentStore } from "./wildz-sealed-document-store";
 import { prepareWildzGameImage } from "./wildz-game-image-export";
@@ -416,14 +417,16 @@ export async function prepareWildzRestore(
   codec: WildzArtifactCodec = defaultArtifactCodec
 ): Promise<WildzPreparedRestore> {
   const sizeError = codec.inspectSize?.(file.size);
-  if (sizeError) throw new Error(sizeError.code);
+  if (sizeError && !await isSegmentedWildzVaultFile(file)) throw new Error(sizeError.code);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const inspection = await codec.inspect({ bytes, mimeType: file.type, name: file.name });
   return { file, bytes, inspection };
 }
 
 export async function inspectWildzRestore(file: File, codec: WildzArtifactCodec = defaultArtifactCodec) {
-  return codec.inspectSize?.(file.size) ?? (await prepareWildzRestore(file, codec)).inspection;
+  const sizeError = codec.inspectSize?.(file.size);
+  if (sizeError && !await isSegmentedWildzVaultFile(file)) return sizeError;
+  return codec.inspect({ bytes: new Uint8Array(await file.arrayBuffer()), mimeType: file.type, name: file.name });
 }
 
 export async function bootstrapWildzContinuity(

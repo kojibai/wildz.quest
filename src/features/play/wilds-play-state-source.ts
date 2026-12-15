@@ -57,3 +57,26 @@ export function admitWildsForwardPosition(incoming: PlayState, local: PlayState)
   return hasLaterWildsPlayerLedger(incoming, local) ? retainWildsExploration(incoming, local)
     : retainWildsLocalPosition(retainClosedWildsCapture(incoming, local), local);
 }
+
+// Only the last closed modal. This cannot mark a hotspot captured or alter
+// a card. An interrupted capsule must still recover and verify its source.
+export function capturePresentationId(owner: string, encounter: PlayState["encounter"]) {
+  if (encounter.phase !== "revealed" || !encounter.hotspotId || !encounter.assetId) return null;
+  return JSON.stringify([owner, encounter.ownerReceizId, encounter.hotspotId, encounter.searchedAt]);
+}
+
+export function createCaptureDismissal(storage: () => Pick<Storage, "getItem" | "setItem">) {
+  const key = "wildz:last-closed-capture";
+  let closed: string | null = null;
+  return {
+    remember(id: string) {
+      closed = id;
+      try { storage().setItem(key, id); } catch { /* The current tab can still dismiss. */ }
+    },
+    matches(id: string | null) {
+      if (!id) return false;
+      if (id === closed) return true;
+      try { return storage().getItem(key) === id; } catch { return false; }
+    }
+  };
+}

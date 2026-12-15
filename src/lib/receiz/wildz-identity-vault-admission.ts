@@ -123,7 +123,6 @@ export async function verifyWildzIdentityVaultAdmissionProof(input: {
     || !ROOT.test(rawClaim.root)
     || !Number.isSafeInteger(rawClaim.leafCount)
     || Number(rawClaim.leafCount) < 0
-    || Number(rawClaim.leafCount) > 1_000
     || typeof rawClaim.issuedAt !== "string"
     || typeof proof.challengeB64Url !== "string"
     || typeof proof.signatureB64Url !== "string") {

@@ -4,7 +4,7 @@
 async page => {
   const origin = "http://127.0.0.1:3197";
   const results = [];
-  for (const mode of ["capsule","orphan","sealed","quota"]) {
+  for (const mode of ["capsule","orphan","sealed","quota","large"]) {
     const context = await page.context().browser().newContext({
       serviceWorkers: "block", viewport: {width: 390, height: 844}, isMobile: true,
       hasTouch: true, deviceScaleFactor: 2,
@@ -31,9 +31,11 @@ async page => {
           return originalFetch(input,init);
         };
         window.rewards=[];
+        let visibleReward=null;
         new MutationObserver(()=>{
           const text=document.getElementById("wilds-capture-title")?.textContent;
-          if(text && !window.rewards.includes(text))window.rewards.push(text);
+          if(text && visibleReward!==text)window.rewards.push(text);
+          visibleReward=text ?? null;
         }).observe(document,{subtree:true,childList:true});
       });
       if(mode==="quota")await context.addInitScript(()=>{
@@ -52,11 +54,11 @@ async page => {
       await tap(/Open profile for/);
       await p.locator(".wildz-profile-proof-actions input[type=file]").setInputFiles("tmp/capture-recovery-"+(mode==="quota"?"capsule":mode)+".png");
       await p.waitForFunction(() => document.querySelector(".wildz-profile-handle")?.textContent.trim().startsWith("@keeper"),null,{timeout:30000});
-      const expected=mode==="orphan"?85:86;
+      const expected=mode==="large"?1002:mode==="orphan"?85:86;
       const snapshot=()=>p.evaluate(()=>({
         quota:window.quota, rewards:window.rewards,
-        overlay:/Verifying captured companion|portable proof sequence/i.test(document.body.innerText),
-        count:Number(document.body.innerText.match(/\d+\s*\/\s*(85|86)\b/)?.[1])
+        overlay:!!document.getElementById("wilds-capture-title") || /Verifying captured companion|portable proof sequence/i.test(document.body.innerText),
+        count:Number(document.body.innerText.match(/\d+\s*\/\s*(85|86|1001|1002)\b/)?.[1])
       }));
       if (mode !== "orphan") await p.locator("#wilds-capture-title").waitFor();
       await p.locator(".wildz-overlay-dismiss").click();

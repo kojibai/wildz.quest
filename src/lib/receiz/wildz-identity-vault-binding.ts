@@ -4,9 +4,7 @@ import {
   withWildzPngPayloadChunk,
   readWildzPngPayloadChunks,
   type PreparedPortableVaultPng,
-  readPortableVaultFromPng,
-  readWildzPlayerVaultAppendFromPng,
-  verifyPortableVaultPng
+  readVerifiedWildzPlayerVaultSections
 } from "../../features/play/card-export";
 import { appendWildzIdentityBindingTrailer, createWildzIdentityBinding } from "./wildz-identity-binding";
 async function withIdentityNamespace(bytes: Uint8Array, keyFile: ReceizKeyFile) {
@@ -29,15 +27,10 @@ export async function createWildzIdentityBoundPlayerVault(input: {
   passphrase?: string;
   vaultBytes: Uint8Array;
 }) {
-  const verified = verifyPortableVaultPng(input.vaultBytes);
-  const proof = readPortableVaultFromPng(input.vaultBytes);
-  let playerAppend: ReturnType<typeof readWildzPlayerVaultAppendFromPng>;
+  let proof: ReturnType<typeof readVerifiedWildzPlayerVaultSections>;
   try {
-    playerAppend = readWildzPlayerVaultAppendFromPng(input.vaultBytes);
+    proof = readVerifiedWildzPlayerVaultSections(input.vaultBytes);
   } catch {
-    throw new Error("wildz_vault_export_proof_invalid");
-  }
-  if (!verified.ok || playerAppend.base.vaultDigest !== proof.vaultDigest) {
     throw new Error("wildz_vault_export_proof_invalid");
   }
   if (wildzIdentityKeyNeedsPassphrase(input.keyFile) && !input.passphrase) {
@@ -46,9 +39,9 @@ export async function createWildzIdentityBoundPlayerVault(input: {
   const withIdentity = await withIdentityNamespace(input.vaultBytes, input.keyFile);
   const binding = await createWildzIdentityBinding({
     keyFile: input.keyFile,
-    playerId: playerAppend.player.playerId,
+    playerId: proof.player.playerId,
     vaultDigest: proof.vaultDigest,
-    playerPayloadDigest: playerAppend.player.payloadDigest,
+    playerPayloadDigest: proof.player.payloadDigest,
     ...(input.passphrase !== undefined ? { passphrase: input.passphrase } : {})
   });
   return appendWildzIdentityBindingTrailer(withIdentity, binding);

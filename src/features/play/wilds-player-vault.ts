@@ -1,6 +1,6 @@
-import { verifyAndAdmitWildsCard } from "./admitted-inventory";
+import { isAdmittedWildsCard, verifyAndAdmitWildsCard } from "./admitted-inventory";
 import { mergeWildsJourneyJournal, sanitizeWildsJourneyJournal } from "./wilds-journey";
-import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
+import { digestCarriedHistory } from "./portable-card";
 import { normalizeWildsRuntimePlayState, type PlayState } from "./game-state";
 import { mergeWildsExplorationAtlases } from "./wilds-exploration-atlas";
 import { parseWildzCharacter, type WildzCharacterGenesis } from "../identity/wildz-genesis";
@@ -137,7 +137,7 @@ function basis(input: NormalizedPlayerVaultInput) {
 
 export function createWildsPlayerVault(input: PlayerVaultInput): WildsPlayerVaultPayload {
   const normalized = normalizeWildsPlayerVaultInput(input);
-  return { ...basis(normalized), payloadDigest: sha256PortableBasis(canonicalPortableCardJson(basis(normalized))) };
+  return { ...basis(normalized), payloadDigest: digestCarriedHistory(basis(normalized)) };
 }
 
 export function verifyWildsPlayerVault(value: WildsPlayerVaultPayload, options?: { admitImportedCards: true }) {
@@ -146,7 +146,7 @@ export function verifyWildsPlayerVault(value: WildsPlayerVaultPayload, options?:
     // Verify the exact sealed payload before normalization. A later save parser
     // may add defaults, but that must not invalidate a correctly sealed V3 file.
     const { payloadDigest, schema, ...payload } = value;
-    const expectedDigest = sha256PortableBasis(canonicalPortableCardJson({ schema, ...payload }));
+    const expectedDigest = digestCarriedHistory({ schema, ...payload });
     if (schema !== "receiz.wilds_player_vault.v3" || payloadDigest !== expectedDigest) {
       errors.push("wilds_player_vault_digest_invalid");
     } else if (options?.admitImportedCards) {
@@ -155,7 +155,7 @@ export function verifyWildsPlayerVault(value: WildsPlayerVaultPayload, options?:
       // array as a runtime checkpoint. It still needs owner migration and
       // causal merging, which can now reuse the same verified objects.
       for (const card of value.playState.inventory) {
-        if (!verifyAndAdmitWildsCard(card)) throw new Error("wilds_vault_cards_invalid");
+        if (!isAdmittedWildsCard(card) && !verifyAndAdmitWildsCard(card)) throw new Error("wilds_vault_cards_invalid");
       }
     }
     normalizeWildsPlayerVaultInput({

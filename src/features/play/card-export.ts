@@ -1,3 +1,4 @@
+import { decodeVaultSources, vaultBaseDigest, encodeVaultRun, VAULT_RUN, VAULT_SOURCE_CHUNK, vaultSourceIndex } from "./vault-source-blocks";
 import { decodeCarriedAppend } from "./carried-append-json";
 import { isLivingCardAsset } from "./living-card-types";
 import {downloadBlob, portableCreatureFilename} from "./card-download";
@@ -19,7 +20,7 @@ import {
 } from "./public-card-registry";
 import { WILDZ_PRODUCT } from "../../lib/wildz/product";
 import {
-  canonicalPortableCardJson, canonicalHistoryParts, dialogueStreamingThreshold,
+  canonicalPortableCardJson, canonicalHistoryParts, dialogueStreamingThreshold, digestCarriedHistory,
   portableCardBaseProofAsset,
   requiresPortableCardProofAppend,
   sha256PortableBasis,
@@ -140,7 +141,7 @@ export function renderWildsVaultSvg(assets: PortableCardAsset[]) {
     const y = 246 + row * 190;
     return `<g transform="translate(${x} ${y})"><rect width="238" height="156" rx="24" fill="#102733" stroke="${xml(palette.accent)}" stroke-width="3"/><circle cx="54" cy="62" r="35" fill="${xml(palette.primary)}"/><circle cx="54" cy="62" r="47" fill="none" stroke="${xml(palette.glow)}" stroke-opacity=".5"/><text x="104" y="50" fill="#fff" font-family="system-ui,sans-serif" font-size="19" font-weight="850">${xml(asset.manifest.name)}</text><text x="104" y="77" fill="#94b2bc" font-family="system-ui,sans-serif" font-size="13">STAGE ${asset.manifest.stage} · ${xml(asset.manifest.rarity.toUpperCase())}</text><text x="22" y="128" fill="${xml(palette.accent)}" font-family="ui-monospace,monospace" font-size="11">${xml(asset.manifest.variant.traits.visualFingerprint)}</text></g>`;
   }).join("");
-  const vaultDigest = sha256PortableBasis(canonicalPortableCardJson(verified.map((asset) => ({ id: asset.id, proof: asset.proof.digest }))));
+  const vaultDigest = vaultBaseDigest(verified, asset => asset);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-labelledby="vault-title vault-description"><title id="vault-title">Receiz Wilds Vault</title><desc id="vault-description">A portable showcase containing ${verified.length} offline-verifiable creature cards.</desc><defs><radialGradient id="vault-bg"><stop stop-color="#153f4f"/><stop offset="1" stop-color="#06141d"/></radialGradient><linearGradient id="vault-line"><stop stop-color="#71e8c3"/><stop offset=".5" stop-color="#f7c948"/><stop offset="1" stop-color="#ff72bf"/></linearGradient></defs><rect width="1200" height="900" rx="54" fill="url(#vault-bg)"/><rect x="22" y="22" width="1156" height="856" rx="40" fill="none" stroke="url(#vault-line)" stroke-width="5"/><text x="62" y="86" fill="#71e8c3" font-family="system-ui,sans-serif" font-size="17" font-weight="850" letter-spacing="5">RECEIZ · PROOF-SEALED COLLECTION</text><text x="62" y="150" fill="#fff" font-family="system-ui,sans-serif" font-size="54" font-weight="900">WILDS VAULT</text><text x="1138" y="146" text-anchor="end" fill="#f7c948" font-family="system-ui,sans-serif" font-size="42" font-weight="900">${verified.length}</text><text x="1138" y="175" text-anchor="end" fill="#94b2bc" font-family="system-ui,sans-serif" font-size="14">SEALED CARDS</text>${tiles}${verified.length > featured.length ? `<text x="600" y="824" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif" font-size="18" font-weight="750">+ ${verified.length - featured.length} more cards sealed inside this image</text>` : ""}<text x="62" y="856" fill="#7896a1" font-family="ui-monospace,monospace" font-size="12">${xml(vaultDigest)}</text><text x="1138" y="856" text-anchor="end" fill="#71e8c3" font-family="system-ui,sans-serif" font-size="13" font-weight="800">OFFLINE RECOVERABLE · ONE IMAGE</text></svg>`;
 }
 
@@ -212,6 +213,7 @@ export function readWildzProofAppendsFromPng(source: Uint8Array): WildzProofAppe
 }
 
 function readAppendChunks(chunks: ReturnType<typeof parsePng>): WildzProofAppendV1[] {
+  if (chunks.some(chunk => chunk.type === VAULT_SOURCE_CHUNK)) return expandVault(chunks).appends;
   return chunks
     .filter((chunk) => chunk.type === WILDZ_PROOF_APPEND_CHUNK_TYPE)
     .map((chunk) => {
@@ -239,7 +241,11 @@ export function readWildzPlayerVaultAppendFromPng(source: Uint8Array): {
   base: { vaultDigest: string };
   player: WildsPlayerVaultPayload;
 } {
-  const appends = readWildzProofAppendsFromPng(source).filter((append) => append.kind === "player-vault");
+  return playerVaultAppend(readWildzProofAppendsFromPng(source));
+}
+
+function playerVaultAppend(all: WildzProofAppendV1[]) {
+  const appends = all.filter(append => append.kind === "player-vault");
   if (appends.length !== 1) throw new Error(appends.length ? "wildz_player_vault_append_duplicate" : "wildz_player_vault_append_missing");
   const append = appends[0]!;
   if (append.kind !== "player-vault") throw new Error("wildz_player_vault_append_missing");
@@ -330,17 +336,86 @@ export function embedRoamingCardInPng(rendered: Uint8Array, asset: PortableCardA
   return embedPortableCardInPng(pixels, asset);
 }
 
+// Compact only when the exact ordered sources can reconstruct the complete
+// player append. Subset exports and different revisions keep their v2 encoding.
+function sameInventory(assets: PortableCardAsset[], player: WildsPlayerVaultPayload) {
+  const inventory = player.playState.inventory;
+  return assets.length === inventory.length && assets.every((asset, i) => asset === inventory[i]
+    || (asset.id === inventory[i]?.id && canonicalPortableCardJson(asset) === canonicalPortableCardJson(inventory[i])));
+}
+
+function createVaultBlockWriter() {
+  let held: { cards: PortableCardAsset[]; blocks: ReturnType<typeof encodeVaultRun> }[] = [];
+  return (chunks: ReturnType<typeof parsePng>, assets: PortableCardAsset[], vaultDigest: string, player: WildsPlayerVaultPayload) => {
+    const next: typeof held = [];
+    const output = [PNG_SIGNATURE];
+    const digests: string[] = [];
+    for (const chunk of chunks) {
+      if (chunk.type === "IEND") {
+        for (let start = 0; start < assets.length; start += VAULT_RUN) {
+          const cards = assets.slice(start, start + VAULT_RUN);
+          const previous = held[next.length];
+          const run = previous && cards.length === previous.cards.length && cards.every((card, i) =>
+            card === previous.cards[i] && isAdmittedWildsCard(card))
+            ? previous : { cards, blocks: encodeVaultRun(cards) };
+          next.push(run);
+          for (const block of run.blocks) {
+            output.push(makeChunk(VAULT_SOURCE_CHUNK, block.data));
+            digests.push(block.digest);
+          }
+        }
+        const playState = { ...player.playState, inventory: undefined };
+        const header = { schema: "receiz.wilds_vault_png_proof.v2", imageDigest: imageDigest(chunks), vaultDigest,
+          sourceBlocks: vaultSourceIndex(assets.length, digests), player: { ...player, playState } };
+        output.push(makeChunk(VAULT_CHUNK_TYPE, encodeProofJson(canonicalPortableCardJson(header))));
+      }
+      output.push(makeChunk(chunk.type, chunk.data));
+    }
+    held = next;
+    return concatBytes(output);
+  };
+}
+
+// Expand transport only. No decoded object becomes admitted here.
+const expanded = new WeakMap<ReturnType<typeof parsePng>, { proof: PortableVaultPngProof; appends: WildzProofAppendV1[] }>();
+function expandVault(chunks: ReturnType<typeof parsePng>) {
+  const held = expanded.get(chunks);
+  if (held) return held;
+  const headers = chunks.filter(chunk => chunk.type === VAULT_CHUNK_TYPE);
+  if (headers.length !== 1 || chunks.some(chunk => chunk.type === WILDZ_PROOF_APPEND_CHUNK_TYPE || chunk.type === PROOF_CHUNK_TYPE))
+    throw Error("wilds_vault_proof_invalid");
+  const header = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(headers[0]!.data));
+  if (header?.schema !== "receiz.wilds_vault_png_proof.v2" || typeof header.imageDigest !== "string"
+    || typeof header.vaultDigest !== "string" || !header.player?.playState || "inventory" in header.player.playState
+    || "assets" in header) throw Error("wilds_vault_proof_invalid");
+  const inventory = decodeVaultSources(chunks, header.sourceBlocks);
+  const player = { ...header.player, playState: { ...header.player.playState, inventory } };
+  const { payloadDigest, ...basis } = player;
+  if (digestCarriedHistory(basis) !== payloadDigest) throw Error("wilds_player_vault_invalid");
+  const appends: WildzProofAppendV1[] = [];
+  const assets = inventory.map(asset => {
+    if (!verifyAndAdmitWildsCard(asset)) throw Error("wilds_vault_cards_invalid");
+    const base = portableCardBaseProofAsset(asset);
+    const append = wildzProofAppendFor(asset, base);
+    if (append) appends.push(append);
+    return base;
+  });
+  const { schema, imageDigest, vaultDigest } = header;
+  appends.push({ schema: "receiz.wildz_proof_append.v1", kind: "player-vault", base: { vaultDigest }, player });
+  const result = { proof: { schema, imageDigest, vaultDigest, assets }, appends };
+  expanded.set(chunks, result);
+  return result;
+}
+
 export function embedPortableVaultInPng(source: Uint8Array, assets: PortableCardAsset[], player?: WildsPlayerVaultPayload) {
   if (!assets.length || assets.some((asset) => !verifyAnyWildsCard(asset).ok)) throw new Error("wilds_vault_cards_invalid");
   if (new Set(assets.map((asset) => asset.id)).size !== assets.length) throw new Error("wilds_vault_duplicate_card");
   const baseAssets = assets.map(portableCardBaseProofAsset);
-  const appends = assets
-    .map((asset, index) => wildzProofAppendFor(asset, baseAssets[index]!))
-    .filter((append): append is WildzProofAppendV1 => append !== null);
-  const sourceChunks = parsePng(source).filter((chunk) => chunk.type !== VAULT_CHUNK_TYPE && chunk.type !== PROOF_CHUNK_TYPE && chunk.type !== WILDZ_PROOF_APPEND_CHUNK_TYPE);
+  const sourceChunks = parsePng(source).filter((chunk) => chunk.type !== VAULT_SOURCE_CHUNK && chunk.type !== VAULT_CHUNK_TYPE && chunk.type !== PROOF_CHUNK_TYPE && chunk.type !== WILDZ_PROOF_APPEND_CHUNK_TYPE);
   if (player && !verifyWildsPlayerVault(player).ok) throw new Error("wilds_player_vault_invalid");
-  const cardBasis = baseAssets.map((asset) => ({ id: asset.id, proof: asset.proof.digest }));
-  const vaultDigest = sha256PortableBasis(canonicalPortableCardJson(cardBasis));
+  const vaultDigest = vaultBaseDigest(baseAssets, asset => asset);
+  if (player && assets.length >= VAULT_RUN && sameInventory(assets, player))
+    return createVaultBlockWriter()(sourceChunks, assets, vaultDigest, player);
   const proof: PortableVaultPngProof = {
     schema: "receiz.wilds_vault_png_proof.v2",
     imageDigest: imageDigest(sourceChunks),
@@ -348,6 +423,9 @@ export function embedPortableVaultInPng(source: Uint8Array, assets: PortableCard
     assets: baseAssets
   };
   const proofData = new TextEncoder().encode(canonicalPortableCardJson(proof));
+  const appends = assets
+    .map((asset, index) => wildzProofAppendFor(asset, baseAssets[index]!))
+    .filter((append): append is WildzProofAppendV1 => append !== null);
   const appendData = [
     ...appends,
     ...(player ? [{
@@ -387,6 +465,7 @@ export function withPreparedPortableVaultPng<T>(prepared: PreparedPortableVaultP
  * existing card proofs. New card revisions acquire their own retained sections. */
 export function createRetainedPortableVaultWriter() {
   const json = createRetainedProofJson();
+  const writeBlocks = createVaultBlockWriter();
   const sections = new WeakMap<PortableCardAsset, { base: PortableCardAsset; append: Uint8Array | null }>();
   let cardSectionsPrepared = 0;
   let previousAssets: readonly PortableCardAsset[] = [];
@@ -407,14 +486,14 @@ export function createRetainedPortableVaultWriter() {
           if (!verifyAndAdmitWildsCard(asset)) throw new Error("wilds_vault_cards_invalid");
           freezeProofValue(asset);
           const base = freezeProofValue(portableCardBaseProofAsset(asset));
-          const append = wildzProofAppendFor(asset, base);
+          const append = assets.length >= VAULT_RUN ? null : wildzProofAppendFor(asset, base);
           const section = { base, append: append ? makeChunk(WILDZ_PROOF_APPEND_CHUNK_TYPE, encodeProofJson(json(freezeProofValue(append)))) : null };
           sections.set(asset, section);
           cardSectionsPrepared++;
           return section;
         });
         previousAssets = assets.slice();
-        vaultDigest = sha256PortableBasis(json(cardSections.map(section => ({ id: section.base.id, proof: section.base.proof.digest }))));
+        vaultDigest = vaultBaseDigest(cardSections, section => section.base);
         vaultChunk = null;
       }
       retainAdmittedWildsInventory(input.playState.inventory);
@@ -425,9 +504,15 @@ export function createRetainedPortableVaultWriter() {
         player = freezeProofValue(structuredClone(input));
       } else {
         const basis = freezeProofValue({ schema: "receiz.wilds_player_vault.v3" as const, ...normalizeWildsPlayerVaultInput(input) });
-        player = freezeProofValue({ ...basis, payloadDigest: sha256PortableBasis(json(basis, basis.playState.inventory)) });
+        player = freezeProofValue({ ...basis, payloadDigest: assets.length >= VAULT_RUN ? digestCarriedHistory(basis) : sha256PortableBasis(json(basis, basis.playState.inventory)) });
       }
-      const sourceChunks = parsePng(source).filter(chunk => chunk.type !== VAULT_CHUNK_TYPE && chunk.type !== PROOF_CHUNK_TYPE && chunk.type !== WILDZ_PROOF_APPEND_CHUNK_TYPE);
+      const sourceChunks = parsePng(source).filter(chunk => chunk.type !== VAULT_SOURCE_CHUNK && chunk.type !== VAULT_CHUNK_TYPE && chunk.type !== PROOF_CHUNK_TYPE && chunk.type !== WILDZ_PROOF_APPEND_CHUNK_TYPE);
+      if (assets.length >= VAULT_RUN && sameInventory(assets, player)) {
+        const prepared: PreparedPortableVaultPng = Object.freeze({ kind: "wildz.prepared-vault-png" });
+        preparedVaultContents.set(prepared, { bytes: writeBlocks(sourceChunks, assets, vaultDigest, player),
+          vaultDigest, playerId: player.playerId, playerPayloadDigest: player.payloadDigest });
+        return { prepared, playerPayloadDigest: player.payloadDigest };
+      }
       const currentImageDigest = imageDigest(sourceChunks);
       if (!vaultChunk || previousImageDigest !== currentImageDigest) {
         vaultChunk = makeChunk(VAULT_CHUNK_TYPE, encodeProofJson(json({ schema: "receiz.wilds_vault_png_proof.v2", imageDigest: currentImageDigest, vaultDigest, assets: cardSections.map(section => section.base) })));
@@ -437,7 +522,13 @@ export function createRetainedPortableVaultWriter() {
       const output: Uint8Array[] = [PNG_SIGNATURE];
       for (const chunk of sourceChunks) {
         if (chunk.type === "IEND") {
-          for (const section of cardSections) if (section.append) output.push(section.append);
+          for (const [i, section] of cardSections.entries()) {
+            if (section.append) output.push(section.append);
+            else if (requiresPortableCardProofAppend(assets[i]!)) {
+              const append = wildzProofAppendFor(assets[i]!, section.base);
+              output.push(makeChunk(WILDZ_PROOF_APPEND_CHUNK_TYPE, encodeProofJson(json(append))));
+            }
+          }
           output.push(playerChunk, vaultChunk);
         }
         output.push(makeChunk(chunk.type, chunk.data));
@@ -450,10 +541,11 @@ export function createRetainedPortableVaultWriter() {
 }
 
 export function readPortableVaultFromPng(source: Uint8Array): PortableVaultPngProof {
-  return readVaultChunks(parsePng(source));
+  return readVaultChunks(parsePng(source, true));
 }
 
-function readVaultChunks(chunks: ReturnType<typeof parsePng>) {
+function readVaultChunks(chunks: ReturnType<typeof parsePng>): PortableVaultPngProof {
+  if (chunks.some(chunk => chunk.type === VAULT_SOURCE_CHUNK)) return expandVault(chunks).proof;
   const proofs = chunks.filter((chunk) => chunk.type === VAULT_CHUNK_TYPE);
   if (proofs.length !== 1) throw new Error(proofs.length ? "wilds_vault_proof_duplicate" : "wilds_vault_proof_missing");
   const decoded = JSON.parse(new TextDecoder().decode(proofs[0]!.data)) as Partial<PortableVaultPngProof>;
@@ -476,6 +568,16 @@ export function readWildzRestoreSections(source: Uint8Array) {
   const vault = verifyVaultSource(()=>chunks);
   const appends = readAppendChunks(chunks);
   return {card,vault,appends};
+}
+
+/** One CRC pass and one expansion for both parts of a signed player Vault. */
+export function readVerifiedWildzPlayerVaultSections(source: Uint8Array) {
+  const chunks = parsePng(source, true);
+  const verified = verifyVaultSource(() => chunks);
+  if (!verified.ok || !verified.vaultDigest) throw Error("wilds_vault_proof_invalid");
+  const append = playerVaultAppend(readAppendChunks(chunks));
+  if (append.base.vaultDigest !== verified.vaultDigest) throw Error("wilds_vault_digest_mismatch");
+  return { vaultDigest: verified.vaultDigest, assets: verified.assets, player: append.player };
 }
 
 export function verifyPortableVaultPng(source: Uint8Array) {
@@ -502,12 +604,8 @@ function verifyVaultSource(getChunks:()=>ReturnType<typeof parsePng>): {
       if (prior && canonicalPortableCardJson(prior) !== canonicalPortableCardJson(asset)) errors.push("wilds_vault_duplicate_card_conflict");
       seen.set(asset.id, asset);
     });
-    const cardBasis = proof.assets.map((asset) => ({ id: asset.id, proof: asset.proof.digest }));
-    const expectedVaultDigest = sha256PortableBasis(canonicalPortableCardJson(
-      proof.schema === "receiz.wilds_vault_png_proof.v3" && proof.player
-        ? { assets: cardBasis, playerDigest: proof.player.payloadDigest }
-        : cardBasis
-    ));
+    const expectedVaultDigest = vaultBaseDigest(proof.assets, asset => asset,
+      proof.schema === "receiz.wilds_vault_png_proof.v3" ? proof.player?.payloadDigest : undefined);
     if (proof.vaultDigest !== expectedVaultDigest) errors.push("wilds_vault_digest_mismatch");
     if (proof.imageDigest !== imageDigest(chunks)) errors.push("png_image_digest_mismatch");
     return {

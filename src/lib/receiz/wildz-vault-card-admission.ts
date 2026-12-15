@@ -13,7 +13,6 @@ const LEAF_SCHEMA = "receiz.wilds.vault_card_admission_leaf.v1";
 const PARENT_SCHEMA = "receiz.wilds.vault_card_admission_parent.v1";
 const EMPTY_SCHEMA = "receiz.wilds.vault_card_admission_empty.v1";
 const ROOT_SCHEMA = "receiz.wilds.vault_card_admission_root.v1";
-const MAX_VAULT_CARDS = 1_000;
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const ASSET_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 
@@ -75,9 +74,9 @@ function parentDigest(left: string, right: string) {
   return hash({ schema: PARENT_SCHEMA, left, right });
 }
 
-function merkleLevels(leaves: readonly string[]) {
+function merkleLevels(leaves: string[]) {
   if (!leaves.length) return [];
-  const levels: string[][] = [[...leaves]];
+  const levels: string[][] = [leaves];
   while (levels.at(-1)!.length > 1) {
     const current = levels.at(-1)!;
     const next: string[] = [];
@@ -89,8 +88,11 @@ function merkleLevels(leaves: readonly string[]) {
   return levels;
 }
 
-function treeRoot(leaves: readonly string[]) {
-  return merkleLevels(leaves).at(-1)?.[0] ?? hash({ schema: EMPTY_SCHEMA });
+// Cache only trees we built from verified source and froze here. A deserialized
+// admission always recomputes every leaf and the exact original root.
+const heldTrees = new WeakMap<WildzVaultCardAdmission, string[][]>();
+function treeRoot(levels: string[][]) {
+  return levels.at(-1)?.[0] ?? hash({ schema: EMPTY_SCHEMA });
 }
 
 function admissionRoot(playerHandle: string, leafCount: number, merkleRoot: string) {
@@ -138,7 +140,7 @@ export function deriveWildzVaultCardAdmission(input: {
 }): WildzVaultCardAdmission {
   const player = parseWildzPlayerCoordinate(input.playerHandle);
   if (!player) throw new Error("wildz_vault_card_player_invalid");
-  if (!Array.isArray(input.cards) || input.cards.length > MAX_VAULT_CARDS) {
+  if (!Array.isArray(input.cards)) {
     throw new Error("wildz_vault_card_admission_invalid");
   }
 
@@ -158,8 +160,9 @@ export function deriveWildzVaultCardAdmission(input: {
     .filter((value) => !sameWildzPlayerCoordinate(value.ownerReceizId, player.profileHandle))
     .map(({ identity }) => ({ ...identity, digest: leafDigest(identity) }))
     .sort(compareIdentity);
-  const merkleRoot = treeRoot(leaves.map((leaf) => leaf.digest));
-  return {
+  const levels = merkleLevels(leaves.map((leaf) => leaf.digest));
+  const merkleRoot = treeRoot(levels);
+  const admission: WildzVaultCardAdmission = {
     schema: ADMISSION_SCHEMA,
     playerHandle: player.profileHandle,
     root: admissionRoot(player.profileHandle, leaves.length, merkleRoot),
@@ -167,6 +170,10 @@ export function deriveWildzVaultCardAdmission(input: {
     leafCount: leaves.length,
     leaves
   };
+  for (const leaf of leaves) Object.freeze(leaf);
+  Object.freeze(leaves);
+  heldTrees.set(Object.freeze(admission), levels);
+  return admission;
 }
 
 export function admitWildzVaultProofObjects(input: {
@@ -200,13 +207,14 @@ function assertAdmission(value: WildzVaultCardAdmission) {
     || value.schema !== ADMISSION_SCHEMA
     || !Number.isSafeInteger(value.leafCount)
     || value.leafCount < 0
-    || value.leafCount > MAX_VAULT_CARDS
     || !Array.isArray(value.leaves)
     || value.leafCount !== value.leaves.length
     || !SHA256.test(value.treeRoot)
     || !SHA256.test(value.root)) {
     throw new Error("wildz_vault_card_admission_invalid");
   }
+  const held = heldTrees.get(value);
+  if (held) return { player, levels: held };
   let previous: WildzVaultCardAdmissionLeaf | null = null;
   for (const leaf of value.leaves) {
     if (!ASSET_ID.test(leaf.assetId)
@@ -217,29 +225,34 @@ function assertAdmission(value: WildzVaultCardAdmission) {
     }
     previous = leaf;
   }
-  const recomputedTreeRoot = treeRoot(value.leaves.map((leaf) => leaf.digest));
+  const levels = merkleLevels(value.leaves.map((leaf) => leaf.digest));
+  const recomputedTreeRoot = treeRoot(levels);
   if (recomputedTreeRoot !== value.treeRoot
     || admissionRoot(value.playerHandle, value.leafCount, value.treeRoot) !== value.root) {
     throw new Error("wildz_vault_card_admission_invalid");
   }
-  return player;
+  return { player, levels };
 }
 
 export function createWildzVaultCardMembershipProof(
   admission: WildzVaultCardAdmission,
   activeCard: PortableCardAsset
 ): WildzVaultCardMembershipProof {
-  const player = assertAdmission(admission);
+  const { player, levels } = assertAdmission(admission);
   const active = lineageIdentity(activeCard);
   if (sameWildzPlayerCoordinate(active.ownerReceizId, player.profileHandle)) {
     throw new Error("wildz_vault_card_membership_missing");
   }
-  const leafIndex = admission.leaves.findIndex((leaf) => (
-    leaf.assetId === active.identity.assetId && leaf.rootDigest === active.identity.rootDigest
-  ));
-  if (leafIndex < 0) throw new Error("wildz_vault_card_membership_missing");
+  let leafIndex = 0, end = admission.leafCount;
+  while (leafIndex < end) {
+    const mid = Math.floor((leafIndex + end) / 2);
+    if (compareIdentity(admission.leaves[mid]!, active.identity) < 0) leafIndex = mid + 1;
+    else end = mid;
+  }
+  const leaf = admission.leaves[leafIndex];
+  if (!leaf || leaf.assetId !== active.identity.assetId || leaf.rootDigest !== active.identity.rootDigest)
+    throw new Error("wildz_vault_card_membership_missing");
 
-  const levels = merkleLevels(admission.leaves.map((leaf) => leaf.digest));
   const path: WildzVaultCardMembershipStep[] = [];
   let index = leafIndex;
   for (let level = 0; level < levels.length - 1; level += 1) {
@@ -251,7 +264,6 @@ export function createWildzVaultCardMembershipProof(
     });
     index = Math.floor(index / 2);
   }
-  const leaf = admission.leaves[leafIndex]!;
   return {
     schema: MEMBERSHIP_SCHEMA,
     playerHandle: admission.playerHandle,
@@ -301,7 +313,6 @@ export function verifyWildzVaultCardMembershipProof(input: {
       || !Number.isSafeInteger(proof.leafCount)
       || Number(proof.leafIndex) < 0
       || Number(proof.leafCount) < 1
-      || Number(proof.leafCount) > MAX_VAULT_CARDS
       || Number(proof.leafIndex) >= Number(proof.leafCount)
       || !Array.isArray(path)
       || path.length !== pathDepth(Number(proof.leafCount))) {

@@ -1,3 +1,4 @@
+import { prepareUploadRun } from "@/lib/receiz/wildz-player-state-segments";
 import { gunzipSync } from "node:zlib";
 import { createReceizCommerceAdapter } from "@/lib/receiz/adapter";
 import { PLAYER_STATE_MAX_BYTES, PLAYER_STATE_PUBLIC_BYTES, publishPlayerStatePart } from "@/lib/receiz/wildz-player-state-parts";
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest) {
       try { return readWildzProofSessionCookie(request); } catch { return null; }
     })();
     const limit = wantsProof && identity?.authority === "identity-key" ? PLAYER_STATE_MAX_BYTES : PLAYER_STATE_PUBLIC_BYTES;
-    const body = await readUpload(request, limit) as { part?: string; player?: WildsPlayerVaultPayload; signedPublication?: unknown };
+    const body = await readUpload(request, limit) as { run?: unknown; index?: unknown; segments?: unknown; part?: string; player?: WildsPlayerVaultPayload; signedPublication?: unknown };
     let record;
     if (wantsProof || body.signedPublication !== undefined) {
       if (identity?.authority !== "identity-key") throw new Error("wildz_player_state_identity_required");
@@ -67,8 +68,11 @@ export async function POST(request: NextRequest) {
         }
         record = await commitSignedWildzPlayerState(request, signer, body.signedPublication);
       } else {
-        if (!body.player) throw new Error("wildz_player_state_source_required");
-        const prepared = await prepareSignedWildzPlayerState(request, signer, body.player);
+        if (body.run !== undefined) {
+          const run = await prepareUploadRun(body.run, body.index, wildzPlayerStateSourceUrl(request, signer.playerId), signer);
+          return stateResponse(run, { status: 202, headers: { "cache-control": "private, no-store" } });
+        }
+        const prepared = await prepareSignedWildzPlayerState(request, signer, body.player, undefined, body.segments);
         if (prepared.publication) return stateResponse({ publication: prepared.publication, parts: prepared.parts }, {
           status: 202, headers: { "cache-control": "private, no-store" }
         });

@@ -84,3 +84,43 @@ export function extractWildzSealedPngBasis(bytes: Uint8Array) {
   for (const part of parts) { result.set(part, offset); offset += part.length; }
   return result;
 }
+
+// Size preflight only. Separate the bounded PNG envelope from independently
+// framed Vault blocks. All CRCs, ordered membership, source proofs and identity
+// binding still pass the ordinary readers before anything is restored.
+export const VAULT_SOURCE_CHUNK = "rzVs";
+export const VAULT_BLOCK_BYTES = 512 * 1024;
+function* vaultFrames(size: number): Generator<number, boolean, Uint8Array> {
+  if (!isWildzPng(yield 0)) return false;
+  let blocks = 0, headers = 0, sourceBytes = 0;
+  for (let offset = 8; offset + 12 <= size;) {
+    const frame = yield offset;
+    if (frame.length !== 8) return false;
+    const length = uint32(frame, 0);
+    const type = chunkTypeDecoder.decode(frame.subarray(4));
+    offset += 12 + length;
+    if (offset > size) return false;
+    if (type === VAULT_SOURCE_CHUNK) {
+      if (length <= 5 || length > VAULT_BLOCK_BYTES + 65536) return false;
+      sourceBytes += length + 12;
+      blocks++;
+    } else if (type === "rzVt") headers++;
+    else if (type === "IEND") return length === 0 && headers === 1 && blocks > 0 && size - sourceBytes <= 64 * 1024 * 1024;
+  }
+  return false;
+}
+
+export function isSegmentedWildzVault(bytes: Uint8Array) {
+  const frames = vaultFrames(bytes.length);
+  let step = frames.next();
+  while (!step.done) step = frames.next(bytes.subarray(step.value, step.value + 8));
+  return step.value;
+}
+
+export async function isSegmentedWildzVaultFile(file: File) {
+  if (!(file instanceof Blob)) return false;
+  const frames = vaultFrames(file.size);
+  let step = frames.next();
+  while (!step.done) step = frames.next(new Uint8Array(await file.slice(step.value, step.value + 8).arrayBuffer()));
+  return step.value;
+}

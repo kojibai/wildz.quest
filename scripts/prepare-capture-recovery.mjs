@@ -4,6 +4,7 @@ import { createReceizIdentityKeyFile } from "@receiz/sdk";
 import { applyWildsInput, advanceWildsCapturePresentation, createOwnerBoundInitialPlayState } from "../.test-build/src/features/play/game-state.js";
 import { sealCollectedCard } from "../.test-build/src/features/play/portable-card.js";
 import { createRetainedPortableVaultWriter } from "../.test-build/src/features/play/card-export.js";
+import { isSegmentedWildzVault } from "../.test-build/src/lib/receiz/wildz-png-envelope.js";
 import { createWildzIdentityBoundPreparedVault } from "../.test-build/src/lib/receiz/wildz-identity-vault-binding.js";
 
 const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "pressure-test", username: "keeper" } });
@@ -24,7 +25,10 @@ const capsule={...ready,encounter:{...ready.encounter,phase:"capsule"}};
 const sealed=advanceWildsCapturePresentation(capsule,uPulse);
 if (sealed.encounter.phase !== "sealed" || sealed.inventory.length !== 86) throw Error("Fixture did not seal");
 const orphan={...initial,inventory:inventory85,encounter:{...sealed.encounter,phase:"revealed"}};
-for(const [mode,playState] of Object.entries({capsule,orphan,sealed})){
+// Exercise the same offline import and cold reopen above the old admission cap.
+const large = { ...capsule, inventory: [...inventory85, ...Array.from({ length: 916 }, (_, i) =>
+  sealCollectedCard({ formId: "voltray-1", ownerReceizId: "keeper", encounterId: "extra:" + i, capturedAt: exportedAt }))] };
+for(const [mode,playState] of Object.entries({capsule,orphan,sealed,large})){
   const inventory=playState.inventory;
   const {prepared}=createRetainedPortableVaultWriter().prepare(new Uint8Array(png), inventory, {
     playerId:"keeper",exportedAt,playState,
@@ -32,6 +36,7 @@ for(const [mode,playState] of Object.entries({capsule,orphan,sealed})){
     canonicalCursor:{worldId:"wilds:global:v3",revision:0,eventId:null},receipts:[]
   });
   const bytes=await createWildzIdentityBoundPreparedVault({prepared,keyFile});
+  if (mode === "large" && !isSegmentedWildzVault(bytes)) throw Error("Expected segmented Vault fixture");
   await writeFile("tmp/capture-recovery-"+mode+".png",bytes,{mode:0o600});
   console.log(mode,inventory.length, sealed.inventory.at(-1).manifest.name);
 }

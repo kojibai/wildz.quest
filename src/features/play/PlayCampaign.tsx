@@ -87,7 +87,7 @@ const loadCreationSession=creationPanel.load;
 const CreationSession=creationPanel.Panel;
 import { WildsVisitedSurface } from "./WildsVisitedSurface";
 import { buildWildsRoamingPresenceUploads, projectWildsRemoteRoamingMarkers, type WildsRoamingPresenceUpload } from "./wilds-roaming-presence";
-import { createWildsPlayStateSourceAdmission, retainWildsLocalPosition, admitWildsForwardPosition } from "./wilds-play-state-source";
+import { capturePresentationId, createCaptureDismissal, createWildsPlayStateSourceAdmission, retainWildsLocalPosition, admitWildsForwardPosition } from "./wilds-play-state-source";
 import type { WildsCrewMapSource } from "./wilds-crew-map";
 import { useWildsCrewExpeditions } from "./use-wilds-crew-expeditions";
 import type { WildsCrewView } from "./WildsCrewPanel";
@@ -1069,7 +1069,10 @@ export function PlayCampaign({
     });
   }, [messenger.conversations, ownerReceizId]);
   const captureRewardAssetId = state.encounter.phase === "revealed" ? state.encounter.assetId : null;
-  const captureRewardAsset = captureRewardAssetId ? heldCaptureCard(state, captureRewardAssetId) : null;
+  const [captureDismissal] = useState(() => createCaptureDismissal(() => window.localStorage));
+  const captureId = useMemo(() => capturePresentationId(ownerReceizId, state.encounter), [ownerReceizId, state.encounter]);
+  const wasClosed = useMemo(() => captureDismissal.matches(captureId), [captureDismissal, captureId]);
+  const captureRewardAsset = captureRewardAssetId && !wasClosed ? heldCaptureCard(state, captureRewardAssetId) : null;
   useEffect(() => {
     if (marketOnly) return;
     if (!captureRewardAsset || state.encounter.phase !== "revealed" || !sameWildzPlayerCoordinate(state.encounter.ownerReceizId, ownerReceizId)) return;
@@ -1281,7 +1284,9 @@ export function PlayCampaign({
     } else if (owner === "raid") {
       setActiveRaid(null);
     } else if (owner === "reward") {
-      setState((current) => applyWildsInput(current, { type: "dismiss-reveal" }));
+      if (captureId && captureRewardAsset) captureDismissal.remember(captureId);
+      setState(current => captureId && capturePresentationId(ownerReceizId, current.encounter) === captureId
+        ? applyWildsInput(current, { type: "dismiss-reveal" }) : current);
     } else if (owner === "ceremony") {
       setState((current) => current.transformation
         ? applyWildsInput(current, { type: "finish-transformation" })
@@ -1293,7 +1298,7 @@ export function PlayCampaign({
     } else if (owner === "multiplayer" && incomingChallengeId) {
       void answerMultiplayerChallenge(incomingChallengeId, "decline");
     }
-  }, [answerMultiplayerChallenge, incomingChallengeId, releasePlayModalOwner, walletController]);
+  }, [answerMultiplayerChallenge, captureDismissal, captureId, captureRewardAsset, incomingChallengeId, ownerReceizId, releasePlayModalOwner, walletController]);
   usePlayModalLifecycle({ onEscape: closeOwnedModal, originRef: exclusiveOriginRef, owner: marketOnly ? "none" : modalOwner });
   useEffect(() => {
     if (!shouldDismissTrainerEncounterForExternalCombat(trainerEncounter?.phase ?? null, {
@@ -2678,10 +2683,14 @@ export function PlayCampaign({
     const encounter = state.encounter;
     if (marketOnly || (encounter.phase !== "emerging" && encounter.phase !== "capsule"
       && encounter.phase !== "sealed" && !(encounter.phase === "revealed" && !captureRewardAsset))) return;
+    if (wasClosed) {
+      setState(current => current.encounter === encounter ? applyWildsInput(current, { type: "dismiss-reveal" }) : current);
+      return;
+    }
     const uPulse = readActionKaiUPulse();
     setState(current => current.encounter === encounter
       ? advanceWildsCapturePresentation(current, uPulse) : current);
-  }, [marketOnly, readActionKaiUPulse, state.encounter, captureRewardAsset]);
+  }, [marketOnly, readActionKaiUPulse, state.encounter, captureRewardAsset, wasClosed]);
 
   useEffect(() => {
     if (marketOnly || !worldInteractionEnabled) return;

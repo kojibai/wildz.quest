@@ -1,3 +1,4 @@
+import { isSegmentedWildzVault } from "./wildz-png-envelope";
 import {readCreationImage,verifyCreationImageAssets} from '../../features/play/creation/image';
 import { readReceizIdentityArtifact } from "@receiz/sdk";
 import { readWildsMapFromPng } from "../../features/play/wilds-map-image";
@@ -12,10 +13,8 @@ import type {
 } from "@receiz/sdk";
 import {
   readPortableCardFromPng,
-  readPortableVaultFromPng,
-  readWildzPlayerVaultAppendFromPng,
   verifyPortableCardPng,
-  verifyPortableVaultPng
+  readVerifiedWildzPlayerVaultSections
 } from "../../features/play/card-export";
 import { sameWildzPlayerCoordinate } from "./wildz-player-coordinate";
 import {
@@ -54,7 +53,7 @@ export function requireVerifiedWildzPng(
   kind: "card" | "vault" | "creation",
   bytes: Uint8Array
 ) {
-  if (!bytes.byteLength || bytes.byteLength > MAX_WILDZ_PROOF_OBJECT_BYTES) {
+  if (!bytes.byteLength || (bytes.byteLength > MAX_WILDZ_PROOF_OBJECT_BYTES && (kind !== "vault" || !isSegmentedWildzVault(bytes)))) {
     throw new Error("wildz_proof_object_size_invalid");
   }
   bytes = splitWildzPngEnvelope(bytes).pngBasis;
@@ -68,18 +67,11 @@ export function requireVerifiedWildzPng(
     return verified.asset.manifest.ownerReceizId;
   }
 
-  const verified = verifyPortableVaultPng(bytes);
-  const proof = readPortableVaultFromPng(bytes);
-  let playerAppend: ReturnType<typeof readWildzPlayerVaultAppendFromPng>;
   try {
-    playerAppend = readWildzPlayerVaultAppendFromPng(bytes);
+    return readVerifiedWildzPlayerVaultSections(bytes).player.playerId;
   } catch {
     throw new Error("wildz_proof_object_player_vault_required");
   }
-  if (!verified.ok || playerAppend.base.vaultDigest !== proof.vaultDigest) {
-    throw new Error("wildz_proof_object_player_vault_required");
-  }
-  return playerAppend.player.playerId;
 }
 
 export function requireOwnedWildzPng(

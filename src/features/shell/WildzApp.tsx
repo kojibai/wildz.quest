@@ -71,9 +71,6 @@ import { shouldClearWildzResumeAfterError } from "@/lib/receiz/wildz-resume-erro
 import { startWildzLiveOwnershipRefresh, WILDZ_OWNERSHIP_REFRESH_EVENT } from "@/features/identity/wildz-live-ownership";
 import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
 import {
-  WILDZ_OWNERSHIP_RECONCILE_MAX_ASSETS
-} from "@/lib/receiz/wildz-ownership-reconcile";
-import {
   admitWildzVaultProofObjects,
   deriveWildzVaultCardAdmission
 } from "@/lib/receiz/wildz-vault-card-admission";
@@ -105,9 +102,8 @@ import { startWildzSessionReconnect } from "@/lib/receiz/wildz-session-reconnect
 import { openWildzArtifactSameOrigin } from "@/lib/receiz/wildz-same-origin-verifier";
 import { canRestoreFocus } from "@/features/play/focus-recovery";
 import type { WildzPlayerStateRecord } from "@/lib/receiz/wildz-player-state-sync";
-import type { WildzPlayerStatePublication } from "@/lib/receiz/wildz-player-state-signing";
 import { wildzGameplayBackground } from "@/lib/performance/wildz-gameplay-background";
-import { playerStateUpload, type WildzPlayerStateReceipt } from "@/lib/performance/wildz-player-state-transport";
+import { playerStateUpload, submitWildzPlayerState, type WildzPlayerStateReceipt } from "@/lib/performance/wildz-player-state-transport";
 import { readWildzPlayerDeliveryHead } from "@/features/identity/wildz-remote-player-admission";
 import { wildzPlayerStateSerializer } from "@/lib/performance/wildz-player-state-serializer";
 import { wildzJsonSerializer } from "@/lib/performance/wildz-json-serializer";
@@ -1294,6 +1290,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         if (body === null || navigator.onLine === false || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
         const submit = async (payload: string) => {
           const upload = await playerStateUpload(payload);
+          if (typeof upload.body !== "string" && upload.body.size > 4_000_000) return new Response(null, { status: 413 });
           if (!navigator.onLine || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
           return fetch("/api/wilds/player-state", {
             method: "POST",
@@ -1307,32 +1304,15 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             body: upload.body
           });
         };
-        const response = await submit(body);
-        if (!response || response.status !== 202) return response;
-        const { publication, parts = [] } = await response.json() as {
-          publication?: WildzPlayerStatePublication; parts?: WildzPlayerStatePublication[];
-        };
-        if (!publication || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
-        const keyFile = await readWildzIdentityForSigning(queued.session.keyId);
-        if (!keyFile || keyFile.keyId !== queued.session.keyId || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
-        const signAndSubmit = async (entry: WildzPlayerStatePublication) => {
-          const signedBody = await wildzPlayerStateSerializer.sign({
-            publication: entry, actorId: queued.session.actorId, origin: window.location.origin, keyFile
+        const current = () => navigator.onLine && isCurrentWildzGameplaySource(continuityRef.current, queued);
+        let identityFile: ReturnType<typeof readWildzIdentityForSigning> | undefined;
+        return submitWildzPlayerState(body, submit, async publication => {
+          const keyFile = await (identityFile ??= readWildzIdentityForSigning(queued.session.keyId));
+          if (!keyFile || keyFile.keyId !== queued.session.keyId || !current()) return null;
+          return wildzPlayerStateSerializer.sign({
+            publication, actorId: queued.session.actorId, origin: window.location.origin, keyFile
           });
-          return signedBody ? submit(signedBody) : null;
-        };
-        // A part is never a receipt. Only submit the signed head after all
-        // its encrypted parts have reached their own SDK destinations.
-        for (let i = 0; i < parts.length; i += 2) {
-          const batch = parts.slice(i, i + 2);
-          const results = await Promise.all(batch.map(async part => {
-            if (!part.part || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return false;
-            const result = await signAndSubmit(part);
-            return result?.ok && (await result.json()).part === part.part;
-          }));
-          if (!results.every(Boolean)) return null;
-        }
-        return signAndSubmit(publication);
+        }, current);
       }).then(async (response) => {
         if (!response) return;
         if (response.status === 413) retryDelay = 5 * 60_000;
@@ -1454,13 +1434,14 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       const current = continuityRef.current;
       if (disposed || reconcileInFlight || !current?.crewCustody || !current.playState) return;
       const assetIds = locallyTransferredWildzAssetIds(window.localStorage, current.session.actorId,
-        current.playState.inventory.map(card => card.id)).slice(0, WILDZ_OWNERSHIP_RECONCILE_MAX_ASSETS);
+        current.playState.inventory.map(card => card.id));
       if (!assetIds.length) return;
       const isCurrent = () => !disposed && current.session.keyId === continuityRef.current?.session.keyId
         && current.session.actorId === continuityRef.current?.session.actorId && current.restoreEpoch === continuityRef.current?.restoreEpoch;
       reconcileInFlight = true;
       try {
         for (const id of assetIds) {
+          if (!isCurrent()) return;
           const page = await defaultWildzProofSourceRepository.locateAsset(id);
           for (const sha of page.artifactSha256s) {
             if (!isCurrent()) return;

@@ -225,3 +225,18 @@ test("verified legacy placeholder owners remain historical custody instead of bl
     proof
   }), true);
 });
+
+test("historical custody passes the old 1,000-card boundary without rebuilding or trusting a copied tree", async () => {
+  const { deriveWildzVaultCardAdmission, createWildzVaultCardMembershipProof, verifyWildzVaultCardMembershipProof } = await admissionUtility();
+  const cards = Array.from({ length: 1003 }, (_, n) => card("origin_alpha.receiz.id", "large-" + n));
+  const admission = deriveWildzVaultCardAdmission({ playerHandle: PLAYER, cards });
+  assert.equal(admission.leafCount, cards.length);
+  for (const asset of [cards[0]!, cards[720]!, cards.at(-1)!]) {
+    const proof = createWildzVaultCardMembershipProof(admission, asset);
+    assert.equal(proof.path.length, 10);
+    assert.ok(verifyWildzVaultCardMembershipProof({ expectedRoot: admission.root, expectedPlayerHandle: PLAYER, card: asset, proof }));
+  }
+  const forged = structuredClone(admission);
+  forged.leaves.at(-1)!.digest = forged.leaves[0]!.digest;
+  assert.throws(() => createWildzVaultCardMembershipProof(forged, cards[0]!), /admission_invalid/);
+});

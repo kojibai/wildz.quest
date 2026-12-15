@@ -772,6 +772,9 @@ function restorePlayStateSource(
     for (const [originalId, migratedId] of migratedAssetIds) {
       if (!originalAssetIds.has(migratedId)) originalAssetIds.set(migratedId, originalId);
     }
+    const pendingIds = (Array.isArray(saved.pendingSyncAssetIds) && saved.pendingSyncAssetIds.length)
+      || (Array.isArray(saved.pendingTravelGrowthEvents) && saved.pendingTravelGrowthEvents.length)
+      ? new Set(migratedInventory.map(asset => asset.id)) : null;
     const adventureConditions: Record<string, AdventureCardCondition> = Object.fromEntries(migratedInventory.map((asset) => {
       const originalId = originalAssetIds.get(asset.id) ?? asset.id;
       if (isLivingCardAsset(asset) && asset.manifest.history) {
@@ -911,7 +914,7 @@ function restorePlayStateSource(
         ? saved.pendingSyncAssetIds
           .filter((id): id is string => typeof id === "string")
           .map((id) => migratedAssetIds.get(id) ?? id)
-          .filter((id) => migratedInventory.some((asset) => asset.id === id))
+          .filter((id) => pendingIds?.has(id))
         : migratedInventory.filter((asset) => asset.status === "sealed_local").map((asset) => asset.id),
       pendingTravelGrowthEvents: Array.isArray(saved.pendingTravelGrowthEvents)
         ? saved.pendingTravelGrowthEvents.flatMap((value) => {
@@ -921,7 +924,7 @@ function restorePlayStateSource(
             const event = pending.event;
             const eventPrefix = `active_travel:${assetId}:`;
             if (!assetId
-              || !migratedInventory.some((asset) => asset.id === assetId)
+              || !pendingIds?.has(assetId)
               || !event
               || typeof event.eventId !== "string"
               || !event.eventId.startsWith(eventPrefix)

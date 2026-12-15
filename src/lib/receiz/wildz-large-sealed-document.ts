@@ -1,3 +1,4 @@
+import { isSegmentedWildzVault } from "./wildz-png-envelope";
 import { sha256ReceizBytes } from "@receiz/sdk";
 import type { verifyReceizOfflineSealedFile } from "@receiz/sdk/offline";
 import { extractWildzSealedPngBasis, isWildzPng } from "./wildz-png-envelope";
@@ -9,7 +10,7 @@ export async function openWildzLargeSealedPngDocument(
   input: { bytes: Uint8Array; name?: string },
   verify?: typeof verifyReceizOfflineSealedFile
 ) {
-  if (!isWildzPng(input.bytes) || input.bytes.byteLength > 64 * 1024 * 1024)
+  if (!isWildzPng(input.bytes) || (input.bytes.byteLength > 64 * 1024 * 1024 && !isSegmentedWildzVault(input.bytes)))
     throw new Error("wildz_restore_artifact_too_large");
   const bytes = input.bytes.slice();
   const verifier = verify ?? (await import("@receiz/sdk/offline")).verifyReceizOfflineSealedFile;

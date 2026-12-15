@@ -1,3 +1,4 @@
+import { isSegmentedWildzVault } from "./wildz-png-envelope";
 import { receizBase64UrlEncode } from "@receiz/sdk";
 import type {
   WildzContinuityDatabase,
@@ -95,7 +96,7 @@ function validRecord(value: unknown): value is WildzPendingVaultRestore {
     && (record.surface === "genesis" || record.surface === "card-vault")
     && record.bytes instanceof Uint8Array
     && record.bytes.byteLength > 0
-    && record.bytes.byteLength <= MAX_WILDZ_PENDING_VAULT_BYTES
+    && (record.bytes.byteLength <= MAX_WILDZ_PENDING_VAULT_BYTES || isSegmentedWildzVault(record.bytes))
     && typeof record.byteDigestSha256 === "string"
     && SHA256_PATTERN.test(record.byteDigestSha256)
     && typeof record.mimeType === "string"
@@ -139,7 +140,7 @@ export function createWildzPendingVaultRepository(options: {
     async stage(input) {
       if (!(input.bytes instanceof Uint8Array)
         || input.bytes.byteLength === 0
-        || input.bytes.byteLength > MAX_WILDZ_PENDING_VAULT_BYTES) {
+        || (input.bytes.byteLength > MAX_WILDZ_PENDING_VAULT_BYTES && !isSegmentedWildzVault(input.bytes))) {
         throw new Error("wildz_pending_vault_size_invalid");
       }
       const player = parseWildzPlayerCoordinate(input.player.profileHandle);

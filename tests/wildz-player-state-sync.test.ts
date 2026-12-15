@@ -422,6 +422,31 @@ test("oversized saves publish bounded SDK feeds, reject missing parts and restor
     playerId: session.profileHandle, handle: session.profileHandle, receizActorId: session.actorId, practice: false
   });
   assert.deepEqual((await restore())?.player, JSON.parse(JSON.stringify(player)));
+  const retained = new Map(records);
+  records.clear();
+  const { submitWildzPlayerState } = await import("../src/lib/performance/wildz-player-state-transport");
+  const large = createWildsPlayerVault({ playerId: seed.playerId, exportedAt: seed.exportedAt, playState: seed.playState, character: seed.character, settings: seed.settings, personalEvents: seed.personalEvents, canonicalCursor: seed.canonicalCursor, receipts: [{ eventId: "media:segmented", digest: "sha256:" + "a".repeat(64),
+    ownershipClaim: { media: "x".repeat(33 * 1024 * 1024) + "🪨" } }] });
+  const signedParts = new Set<string>();
+  const staged: unknown[] = [];
+  const receipt = await submitWildzPlayerState(JSON.stringify({ player: large }), async text => {
+    const data = JSON.parse(text);
+    if (data.segments) staged.push(...data.segments);
+    return post(data);
+  }, async item => {
+    if (item.part) {
+      assert.ok(!signedParts.has(item.part));
+      signedParts.add(item.part);
+    }
+    return JSON.stringify(await sign(item));
+  }, () => true);
+  assert.equal(receipt?.status, 200);
+  assert.equal((await receipt!.json()).receipt.sourceDigest, large.payloadDigest);
+  assert.ok(staged.length > 32 && signedParts.size < staged.length);
+  assert.equal((await post({ segments: staged.slice().reverse() })).ok, false);
+  assert.deepEqual((await restore())?.player, JSON.parse(JSON.stringify(large)));
+  records.clear();
+  for (const [key, record] of retained) records.set(key, record);
   records.set(parts[0].sourceUrl, records.get(parts[1].sourceUrl));
   await assert.rejects(restore, /part_invalid/);
   assert.ok(findWildzPlayerStateRecord({ ...convergeWildzPlayerState({ actorId: "wildz", incoming: player, current: null, now: player.exportedAt }) }));

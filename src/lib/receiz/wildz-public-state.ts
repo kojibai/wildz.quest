@@ -33,8 +33,6 @@ export type WildzPublicCommand =
   };
 
 const EMPTY_UPDATED_AT = "1970-01-01T00:00:00.000Z";
-const MAX_PUBLIC_PROFILES = 1_000;
-const MAX_PUBLIC_CARDS = 5_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -79,7 +77,9 @@ export function restoreWildzPublicState(value: unknown): WildzPublicState {
 
   const profiles: Record<string, PublicWildzProfile> = {};
   if (isRecord(value.profiles)) {
-    for (const [handle, candidate] of Object.entries(value.profiles).slice(0, MAX_PUBLIC_PROFILES)) {
+    for (const handle in value.profiles) {
+      if (!Object.hasOwn(value.profiles, handle)) continue;
+      const candidate = value.profiles[handle];
       if (!isRecord(candidate)
         || candidate.schema !== "wildz.public_profile.v1"
         || typeof candidate.username !== "string"
@@ -90,7 +90,9 @@ export function restoreWildzPublicState(value: unknown): WildzPublicState {
 
   const cards: Record<string, PortableCardAsset> = {};
   if (isRecord(value.cards)) {
-    for (const [assetId, candidate] of Object.entries(value.cards).slice(0, MAX_PUBLIC_CARDS)) {
+    for (const assetId in value.cards) {
+      if (!Object.hasOwn(value.cards, assetId)) continue;
+      const candidate = value.cards[assetId];
       if (!isRecord(candidate)) continue;
       const asset = candidate as PortableCardAsset;
       try {

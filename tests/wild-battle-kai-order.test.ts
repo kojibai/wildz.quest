@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { advanceWildsCapturePresentation, applyWildsInput, createOwnerBoundInitialPlayState, restorePlayState, serializePlayState } from "../src/features/play/game-state";
 import { nearbyHiddenHotspots } from "../src/features/play/hidden-hotspots";
-import { admitWildsForwardPosition } from "../src/features/play/wilds-play-state-source";
+import { admitWildsForwardPosition, capturePresentationId, createCaptureDismissal } from "../src/features/play/wilds-play-state-source";
 import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse, kaiUPulseToISOString } from "../src/features/play/kai-klok-moment";
 import { isLivingCardAsset } from "../src/features/play/living-card-types";
 import { appendLivingCardHistory, currentCreatureHistoryProjection, currentRevision } from "../src/features/play/living-card-proof";
@@ -223,4 +223,28 @@ test("a stale movement checkpoint at the same pulse cannot replay a dismissed ca
   assert.equal(advanced.inventory,closed.inventory);
   assert.deepEqual(advanced.player,player);
   assert.equal(readWildzRuntimeCheckpoint(storage,{...scope,playState:sealed}).encounter.phase,"revealed");
+});
+
+test("a closed discovery stays closed across reload and storage failure without suppressing the next capture", () => {
+  const { state, uPulse } = captureReadyState();
+  const capsule = applyWildsInput(state, { type: "battle-action", action: { type: "capture" }, kaiUPulse: uPulse });
+  const sealed = advanceWildsCapturePresentation(capsule, uPulse);
+  const { encounter } = advanceWildsCapturePresentation(sealed, uPulse);
+  assert.ok(encounter.phase === "revealed");
+  const id = capturePresentationId("keeper", encounter);
+  assert.ok(id);
+  const values = new Map<string, string>();
+  const storage = () => ({ getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); } });
+  createCaptureDismissal(storage).remember(id);
+  const reopened = createCaptureDismissal(storage);
+  assert.equal(reopened.matches(id), true);
+  assert.equal(reopened.matches(capturePresentationId("other", encounter)), false);
+  assert.equal(reopened.matches(capturePresentationId("keeper", { ...encounter, searchedAt: "2026-12-15T00:00:00Z" })), false);
+  assert.equal(reopened.matches(capturePresentationId("keeper", capsule.encounter)), false);
+  assert.equal(reopened.matches(capturePresentationId("keeper", sealed.encounter)), false);
+  const unavailable = createCaptureDismissal(() => { throw Error("quota"); });
+  assert.equal(unavailable.matches(id), false);
+  unavailable.remember(id);
+  assert.equal(unavailable.matches(id), true);
 });

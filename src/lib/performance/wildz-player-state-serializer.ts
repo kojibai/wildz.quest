@@ -108,12 +108,18 @@ export function createWildzPlayerStateSerializer(options: {
           // Structured cloning a restored Vault on every movement sync blocks
           // the caller even though JSON is generated in a worker. Send those
           // exact immutable cards only when the inventory actually changes.
-          const reuseInventory = inventory !== undefined && lastInventory !== undefined
-            && inventory.length === lastInventory.length
-            && inventory.every((asset, index) => asset === lastInventory![index] && isAdmittedWildsCard(asset));
-          const inventoryDelta = !reuseInventory && inventory && lastInventory && inventory.every(isAdmittedWildsCard)
-            ? { length: inventory.length, changes: inventory.flatMap((card, index) => card === lastInventory![index] ? [] : [{ index, card }]) }
-            : undefined;
+          let inventoryDelta: WildzPlayerProjectionMessage["inventoryDelta"];
+          if (inventory && lastInventory) {
+            inventoryDelta = { length: inventory.length, changes: [] };
+            for (let index = 0; index < inventory.length; index++) {
+              const card = inventory[index]!;
+              if (!isAdmittedWildsCard(card)) { inventoryDelta = undefined; break; }
+              if (card !== lastInventory[index]) inventoryDelta.changes.push({ index, card });
+            }
+          }
+          const reuseInventory = !!inventoryDelta && inventoryDelta.length === lastInventory?.length
+            && !inventoryDelta.changes.length;
+          if (reuseInventory) inventoryDelta = undefined;
           const atlas = input.playState?.explorationAtlas;
           let atlasBaseId: string | undefined;
           let territory = atlas;
@@ -137,7 +143,7 @@ export function createWildzPlayerStateSerializer(options: {
             ...(atlasBaseId ? { atlasBaseId } : {})
           });
           lastAtlas = isNormalizedWildsExplorationAtlas(atlas) ? { id, owner: input.playerId, value: atlas } : undefined;
-          lastInventory = inventory?.slice();
+          if (!reuseInventory) lastInventory = inventory?.slice();
         } catch {
           pending.delete(id);
           lastInventory = undefined;

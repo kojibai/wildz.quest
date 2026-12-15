@@ -8,7 +8,7 @@ import type { CreatureHistoryChain } from "../play/creature-history-types";
 import { admitLocallySealedWildsInventory, isAdmittedWildsCard } from "../play/admitted-inventory";
 import { pinPlainProofData, isDeeplyFrozenPlainProofData } from "../play/immutable-proof-data";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
-import type { PortableCardAsset } from "../play/portable-card";
+import { portableShaPrefix, type PortableCardAsset } from "../play/portable-card";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
 
 const SCHEMA = "receiz.wildz.inventory_memory.v1";
@@ -17,7 +17,6 @@ const VERIFIER = "wildz.card-admission.v1";
 const KEY = "receiz.wildz.inventory_memory_key.v1";
 // A crew can retain its native source beside the latest upload source. Each
 // bounded coordinate also carries the original native ownership witness.
-const MAX_COORDINATES = 2000;
 const MAX_COORDINATE_CHARS = 2048;
 type Owner = { keyId: string; actorId: string };
 type Memory = Owner & { schema: typeof SCHEMA; verifier: typeof VERIFIER; kind: string; coordinates: readonly string[]; digest: string; signature: Uint8Array };
@@ -46,7 +45,9 @@ function digest(value: string) {
 async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRestore = false) {
   // Storage clones retain JSON field order. Reordered or changed bytes simply
   // miss this local memory and return to canonical admission, never gain authority.
-  const roots: string[] = [];
+  // Hash the same JSON sequence as v1, without retaining a second roster.
+  let prefix = portableShaPrefix("[");
+  let count = 0;
   const batch: Promise<string>[] = [];
   let started = performance.now();
   for (const card of inventory) {
@@ -65,17 +66,18 @@ async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRe
       }
     }
     batch.push(pending);
-    if (roots.length + batch.length < inventory.length && performance.now() - started >= 4) {
-      for (const root of await Promise.all(batch)) roots.push(root);
+    if (batch.length >= 128 || count + batch.length === inventory.length || performance.now() - started >= 4) {
+      const roots = await Promise.all(batch);
+      prefix = prefix.append((count ? "," : "") + JSON.stringify(roots).slice(1, -1));
+      count += batch.length;
       batch.length = 0;
-      await yieldWildzForeground();
-      started = performance.now();
+      if (count < inventory.length && performance.now() - started >= 4) {
+        await yieldWildzForeground();
+        started = performance.now();
+      }
     }
   }
-  for (const root of await Promise.all(batch)) roots.push(root);
-  // Only immutable proof objects carry a cached content hash. A new/reordered
-  // array recomputes its small root; movement saves never encode the archive again.
-  return digest(JSON.stringify(roots));
+  return prefix.finish("]").slice(7);
 }
 
 // Commit verified child heads inside the existing device-authenticated
@@ -153,7 +155,7 @@ export async function readWildzInventoryMemoryHead(database: WildzContinuityData
     const source = await database.read<Memory>("meta", wildzInventoryMemoryKey(owner, kind));
     if (!source || source.schema !== SCHEMA || source.verifier !== VERIFIER || source.kind !== kind || source.keyId !== owner.keyId
       || source.actorId !== owner.actorId || !/^[a-f0-9]{64}$/.test(source.digest) || !Array.isArray(source.coordinates)
-      || source.coordinates.length > MAX_COORDINATES || source.coordinates.some(value => typeof value !== "string" || value.length > MAX_COORDINATE_CHARS)
+      || source.coordinates.some(value => typeof value !== "string" || value.length > MAX_COORDINATE_CHARS)
       || !(source.signature instanceof Uint8Array) || source.signature.length !== 32) return null;
     const memory = Object.freeze({ ...source, coordinates: Object.freeze([...source.coordinates]) });
     const key = await database.read<unknown>("wrappingKeys", KEY);

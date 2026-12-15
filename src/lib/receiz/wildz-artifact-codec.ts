@@ -1,3 +1,4 @@
+import { isSegmentedWildzVault } from "./wildz-png-envelope";
 import {ownershipSyncProjection,wildzOwnershipWitnessProjectionRecord} from "./wildz-ownership-reconcile";
 import {verifyWildzPublishedOwnershipClaims,readWildzOwnerUploadOwnershipClaims,wildzUploadCardRootDigest,type WildzSignedUploadOwnershipClaim} from "./wildz-upload-ownership";
 import { migrateWildsInventoryCard } from "../../features/play/wilds-inventory-convergence";
@@ -47,6 +48,22 @@ type CrewCustodyEntry = { card: PortableCardAsset; artifactSha256: string; nativ
 export type WildzCrewCustodyReference = Readonly<{artifactSha256: string; kind: 'native-bearer-v128' | 'opened-artifact'}>
   | Readonly<{artifactSha256: string; kind: 'local-upload-v1'; attemptId: string; keyId: string; receipt: readonly string[]}>;
 const crewAdmissions = new WeakMap<WildzCrewCustody, readonly CrewCustodyEntry[]>();
+// Index the private admitted entries, never a caller-supplied card list.
+// Multiple sources for one ID still require their individual lineage checks.
+const crewById = new WeakMap<WildzCrewCustody, Map<string, CrewCustodyEntry[]>>();
+function crewCandidates(token: WildzCrewCustody, id: string) {
+  let index = crewById.get(token);
+  if (!index) {
+    index = new Map();
+    for (const entry of crewAdmissions.get(token) ?? []) {
+      const held = index.get(entry.card.id);
+      if (held) held.push(entry);
+      else index.set(entry.card.id, [entry]);
+    }
+    crewById.set(token, index);
+  }
+  return index.get(id) ?? [];
+}
 const crewCardChecks = new WeakMap<WildzCrewCustody, WeakMap<PortableCardAsset, boolean>>();
 const inspectionCrewAdmissions = new WeakMap<object, WildzCrewCustody>();
 function issueCrewCustody(owner: string, entries: readonly CrewCustodyEntry[]): WildzCrewCustody {
@@ -101,12 +118,13 @@ export function pruneWildzCrewCustody(token: WildzCrewCustody | null | undefined
   return retained.length === entries.length ? token : retained.length ? issueCrewCustody(owner, retained) : null;
 }
 export function wildzCrewCustodySources(token: WildzCrewCustody | null | undefined): WildzCrewCustodySource[] {
-  const sources = new Map<string, string[]>();
+  const sources = new Map<string, Set<string>>();
   for (const entry of token ? crewAdmissions.get(token) ?? [] : []) {
-    const ids = sources.get(entry.artifactSha256) ?? [];
-    if (!ids.includes(entry.card.id)) ids.push(entry.card.id); sources.set(entry.artifactSha256, ids);
+    const ids = sources.get(entry.artifactSha256) ?? new Set<string>();
+    ids.add(entry.card.id);
+    sources.set(entry.artifactSha256, ids);
   }
-  return [...sources].map(([artifactSha256, assetIds]) => ({ artifactSha256, assetIds }));
+  return [...sources].map(([artifactSha256, assetIds]) => ({ artifactSha256, assetIds: [...assetIds] }));
 }
 /** Exact opened-source witness only; a lookalike custody token carries nothing. */
 export function wildzCrewOwnershipWitnesses(token: WildzCrewCustody | null | undefined, cards: readonly PortableCardAsset[]) {
@@ -155,7 +173,7 @@ export function canOperateWildzCrewCard(card: PortableCardAsset, owner: string, 
   const cacheable = isAdmittedWildsCard(card);
   const cached = cacheable ? checks.get(card) : undefined;
   if (cached !== undefined) return cached;
-  const allowed = (crewAdmissions.get(token) ?? []).some(entry => crewEntryAdmitsCard(entry, card));
+  const allowed = crewCandidates(token, card.id).some(entry => crewEntryAdmitsCard(entry, card));
   if (cacheable) checks.set(card, allowed);
   return allowed;
 }
@@ -164,7 +182,7 @@ export function canOperateWildzCrewCard(card: PortableCardAsset, owner: string, 
  * authorizes an action. A verifier must reopen it or match it to live custody. */
 export function wildzCrewCustodyReferences(card: PortableCardAsset, owner: string, token?: WildzCrewCustody | null): WildzCrewCustodyReference[] {
   if (!token || !sameWildzPlayerCoordinate(token.owner, owner)) return [];
-  return (crewAdmissions.get(token) ?? []).flatMap((entry): WildzCrewCustodyReference[] => {
+  return crewCandidates(token, card.id).flatMap((entry): WildzCrewCustodyReference[] => {
     if (!crewEntryAdmitsCard(entry, card)) return [];
     if (entry.uploadClaim) {
       const { attemptId, keyId } = entry.uploadClaim.claim;
@@ -183,12 +201,14 @@ export async function admitWildzUploadClaimCrewCustody(input: Readonly<{
   session: Pick<WildzIdentitySession, "keyId" | "actorId">; cards: readonly PortableCardAsset[]; claims: readonly unknown[];
 }>) {
   const claims = await verifyWildzPublishedOwnershipClaims(input.claims);
+  const firstById = new Map<string, PortableCardAsset>();
+  for (const card of input.cards) if (!firstById.has(card.id)) firstById.set(card.id, card);
   const entries = claims.flatMap(signed => {
     const { claim } = signed;
-    const card = input.cards.find(card => card.id === claim.assetId);
+    const card = firstById.get(claim.assetId);
     return claim.keyId === input.session.keyId && sameWildzPlayerCoordinate(claim.ownerReceizId, input.session.actorId)
       && card && verifyAnyWildsCard(card).ok && wildzUploadCardRootDigest(card) === claim.cardRootDigest
-      ? [{card: structuredClone(card), artifactSha256: claim.sourceArtifactSha256, localUpload: true as const, localUploadKaiUPulse: claim.kaiUPulse, uploadClaim: signed}] : [];
+      ? [{card, artifactSha256: claim.sourceArtifactSha256, localUpload: true as const, localUploadKaiUPulse: claim.kaiUPulse, uploadClaim: signed}] : [];
   });
   return entries.length ? issueCrewCustody(input.session.actorId, entries) : null;
 }
@@ -531,7 +551,7 @@ function createWildzArtifactCodecAtDepth(input: Parameters<typeof createWildzArt
     async inspect(artifact) {
       const bytes = artifact.bytes;
       const sizeError = inspectRestoreSize(bytes.byteLength);
-      if (sizeError) return sizeError;
+      if (sizeError && !isSegmentedWildzVault(bytes)) return sizeError;
 
       let pngBasis: Uint8Array | null = null;
       if (isWildzPng(bytes)) {

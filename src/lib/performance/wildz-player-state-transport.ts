@@ -30,3 +30,68 @@ export async function playerStateUpload(payload: string) {
   const { gzipSync } = await import("fflate");
   return { body: new Blob([gzipSync(new Uint8Array(await blob.arrayBuffer())).slice()]), contentType: "application/gzip" };
 }
+
+// UTF-16 runs keep the JSON wrapper below the request budget even for
+// uncompressible data. Never split a Unicode pair across encoding calls.
+export const PLAYER_SEGMENT_CHARS = 1024 * 1024;
+export function* playerStateRuns(text: string) {
+  for (let start = 0; start < text.length;) {
+    let end = Math.min(text.length, start + PLAYER_SEGMENT_CHARS);
+    if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end--;
+    yield text.slice(start, end);
+    start = end;
+  }
+}
+
+type Publication = import("../receiz/wildz-player-state-signing").WildzPlayerStatePublication;
+
+// Retain only identifiers between requests. No part response can acknowledge
+// the player save, and changing owner cancels every remaining submission.
+export async function submitWildzPlayerState(body: string, submit: (payload: string) => Promise<Response | null>,
+  sign: (entry: Publication) => Promise<string | null>, current: () => boolean) {
+  const sent = new Set<string>();
+  const sendSigned = async (publication: Publication) => {
+    if (!current()) return null;
+    const signed = await sign(publication);
+    return signed && current() ? submit(signed) : null;
+  };
+  const publish = async (parts: Publication[]) => {
+    const unique = new Map<string, Publication>();
+    for (const part of parts) {
+      if (!part.part) return false;
+      if (!sent.has(part.part)) unique.set(part.part, part);
+    }
+    const pending = [...unique.values()];
+    for (let i = 0; i < pending.length; i += 2) {
+      const results = await Promise.all(pending.slice(i, i + 2).map(async part => {
+        const response = await sendSigned(part);
+        if (!response?.ok || (await response.json()).part !== part.part) return false;
+        sent.add(part.part!);
+        return true;
+      }));
+      if (!results.every(Boolean)) return false;
+    }
+    return true;
+  };
+  // Keep highly compressible saves on the fast single request path.
+  const segmented = body.length > 32 * PLAYER_SEGMENT_CHARS
+    || (body.length > 8 * PLAYER_SEGMENT_CHARS && new Blob([body]).size > 32 * PLAYER_SEGMENT_CHARS);
+  let response = segmented ? null : await submit(body);
+  if (segmented || response?.status === 413) {
+    const segments: unknown[] = [];
+    for (const run of playerStateRuns(body)) {
+      if (!current()) return null;
+      const prepared = await submit(JSON.stringify({ run, index: segments.length }));
+      if (prepared?.status !== 202) return prepared;
+      const { parts, segment } = await prepared.json();
+      if (!segment || !Array.isArray(parts) || !parts.length || !await publish(parts)) return null;
+      segments.push(segment);
+    }
+    if (!current()) return null;
+    response = await submit(JSON.stringify({ segments }));
+  }
+  if (response?.status !== 202) return response;
+  const { publication, parts = [] } = await response.json();
+  if (!publication || !await publish(parts)) return null;
+  return sendSigned(publication);
+}
