@@ -32,6 +32,7 @@ export type WildsLiveAtlasPresence = {
   total?: number;
   crowd?: readonly CrowdPose[];
   builds?: readonly string[];
+  directory?: {page:number;pages:number;players:WildsPresence[]};
   players: WildsPresence[];
   clusters: WildsAtlasPlayerCluster[];
 };
@@ -145,7 +146,9 @@ export function useWildsMultiplayer(input: {
   const [error, setError] = useState("");
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [pageVisible, setPageVisible] = useState(() => typeof document === "undefined" || document.visibilityState === "visible");
-  const globalView = input.surfaceOpen || Boolean(input.mapOpen);
+  const [rosterPage,setRosterPage] = useState<number|null>(null);
+  const [messengerOpen,setMessengerOpen] = useState(false);
+  const globalView = Boolean(input.mapOpen) || messengerOpen;
   const shown = useRef<ReadonlySet<string>>(new Set());
   const retained = useRef<ReadonlySet<string>>(new Set());
   const latest = useRef(input);
@@ -418,6 +421,7 @@ export function useWildsMultiplayer(input: {
       if (!globalView) {
         params.set("view", "field");
         params.set("crowd", "1");
+        if (rosterPage !== null) params.set("page",String(Math.max(0,rosterPage)));
         for (const id of retained.current) params.append("keep", id);
       }
       const result = await jsonRequest<WildsLiveAtlasPresence>(`/api/wilds/atlas?${params.toString()}`, { cache: "no-store", signal });
@@ -447,8 +451,12 @@ export function useWildsMultiplayer(input: {
             const prior = previous.clusters[index];
             return prior?.id === cluster.id && prior.count === cluster.count;
           });
-          return previous && previous.crowd === crowd && previous.total === result.total && sameClusters && sameWildsMultiplayerPresence(previous.players, players)
-            ? previous : { players, clusters, total: result.total, crowd };
+          const directory = result.directory;
+          const sameDirectory = directory === previous?.directory || (directory && previous?.directory &&
+            directory.page === previous.directory.page && directory.pages === previous.directory.pages &&
+            sameWildsMultiplayerPresence(directory.players,previous.directory.players));
+          return previous && sameDirectory && previous.crowd === crowd && previous.total === result.total && sameClusters && sameWildsMultiplayerPresence(previous.players, players)
+            ? previous : { players, clusters, total: result.total, crowd, directory };
         });
       });
     } catch (cause) {
@@ -458,7 +466,7 @@ export function useWildsMultiplayer(input: {
       // Retain the last short-lived atlas projection until the next heartbeat.
       // Server-side TTL enforcement prevents stale players from reappearing.
     }
-  }, [guestId, globalView]);
+  }, [guestId, globalView, rosterPage]);
 
   useEffect(() => {
     if (!input.enabled || !pageVisible) return;
@@ -491,8 +499,8 @@ export function useWildsMultiplayer(input: {
   }, [input.enabled, pageVisible, refreshGlobalPresence, globalView]);
 
   useEffect(() => {
-    if (input.surfaceOpen && pageVisible) void refresh();
-  }, [input.surfaceOpen, pageVisible, refresh]);
+    if (selectedPlayerId && pageVisible) void refresh();
+  }, [selectedPlayerId, pageVisible, refresh]);
 
   // Only a duel or outstanding invitation needs faster room reads. No
   // overlapping polls, additional card uploads or work per animation frame.
@@ -548,13 +556,16 @@ export function useWildsMultiplayer(input: {
   const globalPlayers = atlasPresence?.players ?? EMPTY_GLOBAL_PLAYERS;
   const visiblePeers = useMemo(() => globalPlayers.filter(player =>
     player.playerId !== selfId && player.status !== "private"), [globalPlayers, selfId]);
-  const remotePlayers=useMemo(()=>{
-    // The open roster needs distance order. Movement uses local point queries
-    // so the map, messenger and minimap can retain the last atlas snapshot.
-    if(!input.surfaceOpen || visiblePeers.length<2) return visiblePeers;
+  const remotePlayers = visiblePeers;
+  const rosterPlayers = useMemo(() => {
+    if (rosterPage === null) return visiblePeers.length <= 96 ? visiblePeers : EMPTY_GLOBAL_PLAYERS;
+    const directory = atlasPresence?.directory;
+    if (directory && (rosterPage >= 0 || !visiblePeers.length)) return directory.players;
     const squared=(p:WildsPresence)=>(p.x-input.position.x)**2+(p.z-input.position.z)**2;
-    return [...visiblePeers].sort((a,b)=>squared(a)-squared(b));
-  },[visiblePeers,input.surfaceOpen,input.position.x,input.position.z]);
+    // The field response already contains the nearest actors plus held peers.
+    // Avoid sorting a still-mounted global atlas while changing panels.
+    return visiblePeers.slice(0,96).sort((a,b)=>squared(a)-squared(b));
+  },[visiblePeers,rosterPage,atlasPresence?.directory,input.position.x,input.position.z]);
   const explorers = useMemo(() => indexWildsExplorers(visiblePeers, DETAIL_RANGE), [visiblePeers]);
   const fieldPlayers = useMemo(() => explorers({x:input.position.x, z:input.position.z}, shown.current, input.meetId, selectedPlayerId),
     [explorers, input.position.x, input.position.z, input.meetId, selectedPlayerId]);
@@ -574,6 +585,12 @@ export function useWildsMultiplayer(input: {
   }, [fieldPlayers, input.meetId, selectedPlayerId]);
   const selectedPlayer = selectedPlayerId ? remotePlayers.find((player) => player.playerId === selectedPlayerId) ?? null : null;
   const selectPlayer = useCallback((player: WildsPresence | null) => setSelectedPlayerId(player?.playerId ?? null), []);
+  const selectRosterPlayer = useCallback((player: WildsPresence) => {
+    // Preserve the chosen directory row until the existing keep query takes over.
+    setAtlasPresence(prior => !prior || prior.players.some(p=>p.playerId===player.playerId)
+      ? prior : {...prior,players:livePeers(prior.players,[player])});
+    selectPlayer(player);
+  }, [selectPlayer]);
   const offering = useRef(false);
   async function offerChallenge(opponentId: string, mode: "friendly" | "card_stake" | "money_stake" = "friendly") {
     if (offering.current || pendingInvite) throw new Error("Challenge already sent.");
@@ -611,6 +628,7 @@ export function useWildsMultiplayer(input: {
     snapshot,
     atlasPresence,
     remotePlayers,
+    rosterPage, setRosterPage, rosterPlayers, selectRosterPlayer, setMessengerOpen,
     fieldPlayers,
     selectedPlayer,
     selectedPlayerId,

@@ -16,6 +16,7 @@ export async function GET(request: NextRequest) {
     }
     const actor = await resolveWildsMultiplayerActor(request, url.searchParams.get("guestId"), { resolveConnectProfile: false });
     const presence = getWildsAtlasPresence({ actorId: actor.playerId, center: { x, z }, maxClusters: 64,
+      directoryPage: url.searchParams.has("page") ? Number(url.searchParams.get("page")) : undefined,
       crowd: url.searchParams.get("crowd") === "1",
       field: url.searchParams.get("view") === "field", retain: url.searchParams.getAll("keep").slice(0, 16) });
     return NextResponse.json({ ok: true, ...presence }, {

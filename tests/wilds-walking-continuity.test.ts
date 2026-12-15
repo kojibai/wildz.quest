@@ -187,3 +187,40 @@ test("village refresh coalesces bursts, survives an unavailable read and catches
   t.mock.timers.tick(60000);
   assert.equal(reads.length,4);
 });
+
+test("the directory covers everyone once, skips self and private poses and stays stable across heartbeats",()=>{
+  const field=new WildsFieldPresence();
+  const people=Array.from({length:3000},(_,i)=>peer("walker"+i,i*2));
+  for (const p of people) field.update("town",p);
+  const read=()=>Array.from({length:field.page("walker18",0,now).pages},(_,i)=>{
+    const page=field.page("walker18",i,now);
+    assert.ok(page.players.length<=64);
+    return page.players.map(p=>p.playerId);
+  }).flat();
+  const all=read();
+  assert.equal(all.length,2999);
+  assert.equal(new Set(all).size,2999);
+  assert.ok(!all.includes("walker18"));
+  for(const p of people.slice().reverse()) field.update("town",{...p,x:p.x+1});
+  assert.deepEqual(read(),all);
+  field.update("town",{...people[9]!,status:"private"});
+  const next=read();
+  assert.equal(next.length,2998);
+  assert.equal(new Set(next).size,2998);
+  assert.ok(!next.includes("walker9"));
+  assert.equal(field.page("walker18",999999,now).page,46);
+  const later=now+WILDS_PRESENCE_TTL_MS+1001;
+  field.read("walker18",center,later);
+  assert.deepEqual(field.page("walker18",0,later).players,[]);
+});
+
+test("a full first roster page still includes far explorers when the viewer and private players also occupy slots", () => {
+  const field = new WildsFieldPresence();
+  field.update("town", peer("viewer", 0));
+  field.update("town", {...peer("hidden", 1), status:"private"});
+  for (let i=0; i<FIELD_PEER_LIMIT; i++) field.update("town", peer("far"+i, 1000+i));
+  const view = field.read("viewer", center, now);
+  assert.equal(view.total, FIELD_PEER_LIMIT);
+  assert.equal(view.players.length, FIELD_PEER_LIMIT);
+  assert.ok(view.players.every(player => player.playerId.startsWith("far")));
+});

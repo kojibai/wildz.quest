@@ -55,7 +55,7 @@ function rooms(): Map<string, WildsMultiplayerRoom> {
 
 // Route bundles can share a process. Bind the disposable index to the same
 // ledger instance, including a cold rebuild after a module reload.
-const fieldKey = Symbol.for("receiz.wilds.field-presence.v1");
+const fieldKey = Symbol.for("receiz.wilds.field-presence.v2");
 function fieldPresence() {
   const root = globalThis as typeof globalThis & { [fieldKey]?: {source: ReturnType<typeof rooms>; index: WildsFieldPresence} };
   const source = rooms();
@@ -172,12 +172,16 @@ export function getWildsAtlasPresence(input: {
   maxClusters?: number;
   field?: boolean;
   crowd?: boolean;
+  directoryPage?: number;
   retain?: readonly string[];
 }) {
   const now = input.now ?? Date.now();
   if (input.field) {
     const view = fieldPresence().read(input.actorId, input.center, now, input.retain, input.crowd);
-    return {...view, players: view.players.map(publicPeer)};
+    const directory = input.directoryPage !== undefined && view.total > FIELD_PEER_LIMIT
+      ? fieldPresence().page(input.actorId,input.directoryPage,now) : undefined;
+    return {...view, players: view.players.map(publicPeer),
+      ...(directory ? {directory:{...directory,players:directory.players.map(publicPeer)}} : {})};
   }
   const newestByPlayer = new Map<string, WildsPresence>();
   for (const stored of rooms().values()) {

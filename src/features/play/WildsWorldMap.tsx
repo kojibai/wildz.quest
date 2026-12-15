@@ -235,23 +235,23 @@ function WildsWorldMapView({
     )))
     .sort((left, right) => left.name.localeCompare(right.name)), [explorationAtlas, livingWorld?.cities, viewerOwnerId]);
   const selectedCity = cities.find(city => city.id === selectedCityId);
-  const localPresence = useMemo(() => projectWildsAtlasPresence({
-    center: currentPosition,
-    players: remotePlayers,
-    selfId: "self",
-    explorationAtlas,
-    visibleRegions: staticProjection.territory ? undefined : staticProjection.nodes
-  }), [currentPosition, explorationAtlas, remotePlayers, staticProjection.nodes, staticProjection.territory]);
-  const projection = useMemo(() => {
-    const presence = atlasPresence
+  const serverPresence = useMemo(() => atlasPresence
       ? filterWildsAtlasPresence({ exactPlayers: atlasPresence.players, playerClusters: atlasPresence.clusters }, staticProjection.territory ?? staticProjection.nodes)
-      : localPresence;
+      : null, [atlasPresence, staticProjection]);
+  const projection = useMemo(() => {
+    const presence = serverPresence ?? projectWildsAtlasPresence({
+          center: currentPosition,
+          players: remotePlayers,
+          selfId: "self",
+          explorationAtlas,
+          visibleRegions: staticProjection.territory ? undefined : staticProjection.nodes
+      });
     return {
       ...staticProjection,
       exactPlayers: presence.exactPlayers,
       playerClusters: presence.playerClusters
     };
-  }, [atlasPresence, localPresence, staticProjection]);
+  }, [serverPresence, currentPosition, explorationAtlas, remotePlayers, staticProjection]);
 
   const dismissInspector = () => {
     setSelection(null);

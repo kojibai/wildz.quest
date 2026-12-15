@@ -17,8 +17,11 @@ import { formatWildsPhiExact } from "./wallet/wilds-wallet-format";
 import { WildsCardScene } from "./WildsCardScene";
 import type { WildsCardTransferOffer } from "@/lib/receiz/wilds-card-transfer";
 
+const CONTACT_BATCH = 40;
+let clock: Intl.DateTimeFormat | undefined;
 function shortTime(value: string) {
-  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(value));
+  clock ??= new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  return clock.format(new Date(value));
 }
 
 function dayLabel(value: string) {
@@ -80,23 +83,29 @@ export function WildsMessenger({
   const selectRoom = messenger.selectRoom;
   const selectedPeer = messenger.selectedPeer;
   const selectedRoom = messenger.selectedRoom;
+  const [contactLimit, setContactLimit] = useState(CONTACT_BATCH);
+  const inboxVisible = messenger.open && !selectedPeer && !selectedRoom && !roomOpen && !roomEditor;
   const messages = useMemo(() => {
+    if (!messenger.open || !selectedPeerId) return [];
     const byClientMessageId = new Map<string, WildsDirectMessage>();
     for (const item of messenger.pending) byClientMessageId.set(item.message.clientMessageId, item.message);
     // An admitted source message replaces its optimistic projection. This
     // prevents a response/poll race from rendering the same send twice.
     for (const message of messenger.conversation?.messages ?? []) byClientMessageId.set(message.clientMessageId, message);
     return [...byClientMessageId.values()].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
-  }, [messenger.conversation?.messages, messenger.pending]);
+  }, [messenger.open, selectedPeerId, messenger.conversation?.messages, messenger.pending]);
+  const byPeer = useMemo(() => inboxVisible
+    ? new Map(messenger.summaries.map(summary => [summary.peer.id, summary]))
+    : null, [inboxVisible, messenger.summaries]);
   const visiblePeers = useMemo(() => {
+    if (!byPeer) return [];
     const normalized = query.trim().toLowerCase();
-    const summaryIds = new Set(messenger.summaries.map((summary) => summary.peer.id));
     const ordered = [
       ...messenger.summaries.map((summary) => summary.peer),
-      ...messenger.allPeers.filter((peer) => !summaryIds.has(peer.id))
+      ...messenger.allPeers.filter((peer) => !byPeer.has(peer.id))
     ];
     return normalized ? ordered.filter((peer) => peer.handle.toLowerCase().includes(normalized)) : ordered;
-  }, [messenger.allPeers, messenger.summaries, query]);
+  }, [byPeer, messenger.allPeers, messenger.summaries, query]);
 
   const shareClaim = async (claimId: string, claimProof: string, title: string) => {
     const url = `${window.location.origin}/claim#proof=${claimProof}`;
@@ -152,6 +161,7 @@ export function WildsMessenger({
 
   useEffect(() => {
     if (messenger.open) return;
+    setContactLimit(CONTACT_BATCH);
     setNotificationSettingsOpen(false);
     setRoomOpen(false);
     setRoomEditor(null);
@@ -212,17 +222,20 @@ export function WildsMessenger({
       </header>
 
       {!messenger.selectedPeer && !messenger.selectedRoom && !roomOpen && !roomEditor ? <div className="wilds-messenger-inbox">
-        <div className="wilds-messenger-search"><Icons.search size={17} /><input aria-label="Search conversations" onChange={(event) => setQuery(event.target.value)} placeholder="Search explorers" value={query} /></div>
+        <div className="wilds-messenger-search"><Icons.search size={17} /><input aria-label="Search conversations" onChange={(event) => { setContactLimit(CONTACT_BATCH); setQuery(event.target.value); }} placeholder="Search explorers" value={query} /></div>
         <div className="wilds-messenger-inbox-title"><span><strong>Connections</strong><small>{messenger.unreadCount ? `${messenger.unreadCount} unread` : "You’re all caught up"}</small></span><div><button onClick={() => { setRoomName(""); setRoomMemberIds([]); setRoomEditor("create"); }} type="button">New room</button><button onClick={() => void messenger.refreshInbox()} type="button">Refresh</button></div></div>
-        <div className="wilds-messenger-conversations">
+        <div className="wilds-messenger-conversations" onScroll={({ currentTarget: list }) => {
+          if (contactLimit < visiblePeers.length && list.scrollHeight - list.scrollTop - list.clientHeight < 560)
+            setContactLimit(contactLimit + CONTACT_BATCH);
+        }}>
           {messenger.rooms.map((room) => <button className="wilds-messenger-room-entry" key={room.id} onClick={() => messenger.selectRoom(room)} type="button"><span className="wilds-messenger-avatar"><Icons.users size={20} /></span><span><strong>{room.name}</strong><small>{room.messages.at(-1)?.body ?? `${room.members.length} members`}</small></span><span className="wilds-messenger-conversation-meta"><time>{room.messages.length ? shortTime(room.messages.at(-1)!.createdAt) : ""}</time><Icons.chevronRight size={15} /></span></button>)}
           <button className="wilds-messenger-room-entry" onClick={() => { setRoomError(""); setRoomOpen(true); }} type="button">
             <span className="wilds-messenger-avatar"><Icons.users size={20} /></span>
             <span><strong>World room</strong><small>{roomChat.messages.at(-1)?.text ?? "Everyone currently live in this world room"}</small></span>
             <span className="wilds-messenger-conversation-meta"><time>{roomChat.messages.length ? shortTime(roomChat.messages.at(-1)!.sentAt) : ""}</time><Icons.chevronRight size={15} /></span>
           </button>
-          {visiblePeers.map((peer) => {
-            const summary = messenger.summaries.find((item) => item.peer.id === peer.id);
+          {visiblePeers.slice(0, contactLimit).map((peer) => {
+            const summary = byPeer?.get(peer.id);
             const latest = summary?.latestMessage;
             return <button className={summary?.unreadCount ? "is-unread" : ""} key={peer.id} onClick={() => messenger.selectConversation(peer)} type="button">
               <span className="wilds-messenger-avatar">{avatarLetters(peer.handle)}</span>
@@ -230,6 +243,7 @@ export function WildsMessenger({
               <span className="wilds-messenger-conversation-meta"><time>{latest ? shortTime(latest.createdAt) : ""}</time>{summary?.unreadCount ? <b>{summary.unreadCount > 99 ? "99+" : summary.unreadCount}</b> : <Icons.chevronRight size={15} />}</span>
             </button>;
           })}
+          {contactLimit < visiblePeers.length && <button type="button" onClick={() => setContactLimit(contactLimit + CONTACT_BATCH)}>More explorers</button>}
           {!visiblePeers.length ? <div className="wilds-messenger-empty"><span><Icons.users size={24} /></span><strong>Your next connection starts in the Wilds.</strong><p>Open a live explorer and choose Message. The conversation will stay here.</p></div> : null}
         </div>
       </div> : roomEditor ? <form className="wilds-messenger-room-editor" onSubmit={async (event) => { event.preventDefault(); const members = messenger.allPeers.filter((peer) => roomMemberIds.includes(peer.id)); if (!members.length) return; setRoomError(""); try { if (roomEditor === "create") await messenger.createRoom(roomName, members); else await messenger.addRoomMembers(members); setRoomEditor(null); setRoomMemberIds([]); } catch (cause) { setRoomError(cause instanceof Error ? cause.message : "Room could not be saved"); } }}>

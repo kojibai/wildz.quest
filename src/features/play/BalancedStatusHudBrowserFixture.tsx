@@ -67,6 +67,7 @@ export function BalancedStatusHudBrowserFixture() {
     setChallenge(null);
     return null as never;
   }, []);
+  const [rosterPage,setRosterPage] = useState<number|null>(null);
   const multiplayer = useMemo(() => ({
     guestId: "fixture-guest",
     roomKey: "wilds:fixture:0:0",
@@ -86,10 +87,11 @@ export function BalancedStatusHudBrowserFixture() {
       capabilities: { friendlyBattle: true as const, cardStake: false as const, moneyStake: false as const, reason: "receiz_atomic_asset_exchange_required" as const }
     } : null,
     remotePlayers: [fixturePlayer],
+    rosterPlayers: [fixturePlayer], rosterPage, setRosterPage, setMessengerOpen: () => {},
     fieldPlayers: [fixturePlayer],
     selectedPlayer,
     selectedPlayerId: selectedPlayer?.playerId ?? null,
-    selectPlayer: setSelectedPlayer,
+    selectPlayer: setSelectedPlayer, selectRosterPlayer: setSelectedPlayer,
     activeBattle: null,
     incomingChallenge: challenge,
     createInviteLink: async () => window.location.href,
@@ -99,7 +101,7 @@ export function BalancedStatusHudBrowserFixture() {
     submitIntent: async () => null as never,
     dismissBattle: () => {},
     refresh: async () => {}
-  }), [answerChallenge, challenge, selectedPlayer]);
+  }), [answerChallenge, challenge, selectedPlayer, rosterPage]);
   const closeOwnedModal = () => {
     setEscapeRevision(pollRevision);
     if (challenge) void answerChallenge(challenge.id, "decline");

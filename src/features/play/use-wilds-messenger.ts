@@ -61,8 +61,8 @@ function writeCache(actorId: string, peers: WildsMessengerParticipant[], convers
   try {
     window.localStorage.setItem(messengerStorageKey(actorId), JSON.stringify({
       peers: peers.slice(0, 80),
-      conversations: conversations.map((conversation) => ({ ...conversation, messages: conversation.messages.slice(-120) })).slice(0, 80),
-      rooms: rooms.map((room) => ({ ...room, messages: room.messages.slice(-120) })).slice(0, 40)
+      conversations: conversations.slice(0, 80).map((conversation) => ({ ...conversation, messages: conversation.messages.slice(-120) })),
+      rooms: rooms.slice(0, 40).map((room) => ({ ...room, messages: room.messages.slice(-120) }))
     }));
   } catch {
     // The source proof and Receiz sync remain authoritative if the cache is full.
@@ -76,7 +76,7 @@ async function messengerRequest<T>(url: string, init?: RequestInit) {
   return result;
 }
 
-function mergePeers(...lists: readonly WildsMessengerParticipant[][]) {
+function mergePeers(...lists: readonly (readonly WildsMessengerParticipant[])[]) {
   const byId = new Map<string, WildsMessengerParticipant>();
   for (const list of lists) for (const peer of list) if (peer.id && peer.handle) byId.set(peer.id, peer);
   return [...byId.values()];
@@ -153,7 +153,17 @@ export function useWildsMessenger(input: {
     setRooms(cache.rooms);
   }, [input.selfId]);
 
-  const allPeers = useMemo(() => mergePeers(peers, input.livePeers as WildsMessengerParticipant[]), [input.livePeers, peers]);
+  // Movement and new timestamps are not contact changes. Reusing the list also
+  // keeps the archive effect from serializing every chat on each walking packet.
+  const contacts = useMemo(() => {
+    let last: WildsMessengerParticipant[] = [];
+    return (live: readonly WildsMessengerParticipant[]) => {
+      const next = mergePeers(peers, live);
+      if (next.length !== last.length || next.some((peer,i) => peer.id !== last[i]?.id || peer.handle !== last[i]?.handle)) last=next;
+      return last;
+    };
+  },[peers]);
+  const allPeers = useMemo(() => contacts(input.livePeers), [contacts,input.livePeers]);
   const allPeersRef = useRef(allPeers);
   allPeersRef.current = allPeers;
 

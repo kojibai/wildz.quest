@@ -39,10 +39,11 @@ function controller(): WildsMultiplayerController {
     snapshot: null,
     atlasPresence: null,
     remotePlayers: [remotePlayer],
+    rosterPlayers: [remotePlayer], rosterPage:null, setRosterPage: () => {}, setMessengerOpen: () => {},
     fieldPlayers: [remotePlayer],
     selectedPlayer: remotePlayer,
     selectedPlayerId: remotePlayer.playerId,
-    selectPlayer: () => {},
+    selectPlayer: () => {}, selectRosterPlayer: () => {},
     activeBattle: null,
     incomingChallenge: {
       id: "challenge-1",

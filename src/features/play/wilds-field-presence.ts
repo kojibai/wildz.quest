@@ -4,7 +4,7 @@ import { WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
 import { sanitizeWildsRoamingPresence } from "./wilds-roaming-presence";
 
 type Point = { x: number; z: number };
-type Entry = { player: WildsPresence; room: string; seen: number; cells: string[]; stack?: string; notice?: string };
+type Entry = { player: WildsPresence; room: string; seen: number; cells: string[]; slot?: number; stack?: string; notice?: string };
 const cell = (v: number) => Math.floor(v / 24);
 const key = ({x, z}: Point) => cell(x) + ":" + cell(z);
 export const FIELD_PEER_LIMIT = 64;
@@ -45,11 +45,19 @@ export class WildsFieldPresence {
   private latest = new Map<string, Entry>();
   private cells = new Map<string, FieldCell>();
   private buckets = new Map<number, Set<Entry>>();
-  private visible = 0;
+  // Keep public entries addressable by page. Refreshing a pose does not
+  // reorder the directory, and closing it does not retain pages on the phone.
+  private directory: Entry[] = [];
 
-  private remove(entry: Entry) {
+  private remove(entry: Entry, reuseSlot = false) {
     this.latest.delete(entry.player.playerId);
-    if (entry.player.status !== "private") this.visible--;
+    if (entry.slot !== undefined && !reuseSlot) {
+      const tail = this.directory.pop()!;
+      if (tail !== entry) {
+        this.directory[entry.slot] = tail;
+        tail.slot = entry.slot;
+      }
+    }
     for (const id of entry.cells) {
       if (this.cells.get(id)?.remove(entry)) this.cells.delete(id);
     }
@@ -71,7 +79,8 @@ export class WildsFieldPresence {
     const seen = Date.parse(player.lastSeenAt);
     const old = this.latest.get(player.playerId);
     if (!Number.isFinite(seen) || (old && old.seen > seen)) return;
-    if (old) this.remove(old);
+    const slot = player.status === "private" ? undefined : old?.slot;
+    if (old) this.remove(old,slot !== undefined);
     const entry: Entry = {player: player.roamingCreatures?.length
       ? {...player, roamingCreatures:sanitizeWildsRoamingPresence(player, player.roamingCreatures)}
       : player, room, seen, cells:[]};
@@ -83,7 +92,8 @@ export class WildsFieldPresence {
     if (!rows) this.buckets.set(bucket,rows = new Set());
     rows.add(entry);
     if (player.status === "private") return;
-    this.visible++;
+    entry.slot = slot ?? this.directory.length;
+    this.directory[entry.slot] = entry;
     entry.cells.push(key(player));
     // A companion may roam near the observer while its owner is far away.
     if (player.roamingCreatures?.length) {
@@ -97,6 +107,22 @@ export class WildsFieldPresence {
       if (!entries) this.cells.set(id, entries = new FieldCell());
       entries.add(entry);
     }
+  }
+
+  // Call after read() has expired old leases. Skip the viewer without
+  // scanning earlier pages. Always recheck visibility and time at the edge.
+  page(actorId: string, requested: number, now: number) {
+    const own = this.latest.get(actorId)?.slot;
+    const count = this.directory.length - Number(own !== undefined);
+    const pages = Math.max(1, Math.ceil(count/FIELD_PEER_LIMIT));
+    const page = Number.isSafeInteger(requested) ? Math.min(pages-1, Math.max(0,requested)) : 0;
+    const players: WildsPresence[] = [];
+    for (let i=page*FIELD_PEER_LIMIT; i<Math.min(count,(page+1)*FIELD_PEER_LIMIT); i++) {
+      const row = this.directory[own !== undefined && i>=own ? i+1 : i]!;
+      if (row.player.status !== "private" && row.player.playerId !== actorId &&
+          Math.abs(now-row.seen) <= WILDS_PRESENCE_TTL_MS) players.push(row.player);
+    }
+    return {players,page,pages};
   }
 
   read(actorId: string, center: Point, now: number, retain: readonly string[] = [], includeCrowd = false) {
@@ -130,7 +156,7 @@ export class WildsFieldPresence {
       if (p.roamingCreatures?.length && !p.practice) {
         for (const pet of p.roamingCreatures) distance = Math.min(distance,(center.x-pet.x)**2+(center.z-pet.z)**2);
       }
-      if (distance > range*range && !pinned.has(p.playerId) && this.visible > FIELD_PEER_LIMIT) return;
+      if (distance > range*range && !pinned.has(p.playerId) && total > FIELD_PEER_LIMIT) return;
       if (pinned.has(p.playerId)) distance = -1;
       if (includeCrowd) collect(entry);
       if (players.length === FIELD_PEER_LIMIT && distance >= distances[FIELD_PEER_LIMIT-1]!) return;
@@ -143,8 +169,10 @@ export class WildsFieldPresence {
       distances[at]=distance;
       players[at]=p;
     };
-    if (this.latest.size <= FIELD_PEER_LIMIT) {
-      for (const entry of this.latest.values()) include(entry);
+    const own = this.latest.get(actorId);
+    const total = this.directory.length - Number(own?.slot !== undefined);
+    if (total <= FIELD_PEER_LIMIT) {
+      for (const entry of this.directory) include(entry);
     } else {
       for (const id of pinned) {
         const entry = this.latest.get(id);
@@ -169,8 +197,7 @@ export class WildsFieldPresence {
         }
       }
     }
-    const own = this.latest.get(actorId);
-    const total = this.visible - (own && own.player.status!=="private" ? 1 : 0);
+
     const view: { players: WildsPresence[]; total: number; clusters: never[]; builds?: string[]; crowd?: CrowdPose[] } =
       {players, total, clusters:[], ...(notices.size ? {builds: Array.from(notices)} : {})};
     if (!includeCrowd || extra.length === 0) return view;

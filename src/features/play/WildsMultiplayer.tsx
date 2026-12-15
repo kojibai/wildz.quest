@@ -45,7 +45,10 @@ export function WildsMultiplayer({
   position: { x: number; z: number };
   onRosterOpenChange?: (open: boolean) => void;
 }) {
-  const [rosterOpen, setRosterOpen] = useState(false);
+  const {rosterPage, setRosterPage, rosterPlayers, setMessengerOpen} = multiplayer;
+  const [rosterOpen,setRosterOpen] = useState(false);
+  const directory = multiplayer.atlasPresence?.directory;
+  const browsing = directory && (rosterPage !== null && rosterPage >= 0 || !multiplayer.remotePlayers.length);
   const [notice, setNotice] = useState("");
   const priorDismissSignal = useRef(dismissSignal);
   const messengerPriorDismissSignal = useRef(dismissSignal);
@@ -106,11 +109,15 @@ export function WildsMultiplayer({
     return () => window.clearTimeout(timer);
   }, [notice]);
   useEffect(() => {
+    setRosterPage(rosterOpen ? -1 : null);
+  },[rosterOpen,setRosterPage]);
+  useEffect(() => {
     onRosterOpenChange?.(liveSurfaceOpen);
   }, [liveSurfaceOpen, onRosterOpenChange]);
   useEffect(() => {
+    setMessengerOpen(messenger.open);
     if (messenger.open) setRosterOpen(false);
-  }, [messenger.open]);
+  }, [messenger.open,setMessengerOpen]);
   useEffect(() => () => onRosterOpenChange?.(false), [onRosterOpenChange]);
   useEffect(() => {
     const dismissalChanged = priorDismissSignal.current !== dismissSignal;
@@ -176,7 +183,7 @@ export function WildsMultiplayer({
       <div id="wilds-live-controls" style={battleModalOwned ? {display:"none"} : undefined} className="wilds-live-cluster" aria-label="Live multiplayer">
         <button aria-label={`Open global live explorers · ${multiplayer.mode === "receiz_live" ? "connected worldwide" : "reconnecting"}`} className={`wilds-live-badge ${multiplayer.mode}`} data-play-modal-origin="multiplayer" disabled={!interactionEnabled} onClick={() => {
           if (!interactionEnabled) return;
-          setRosterOpen((value) => !value);
+          setRosterOpen(value => !value);
         }} type="button">
           <i />
           <span>{multiplayer.atlasPresence?.total ?? multiplayer.remotePlayers.length}</span>
@@ -201,11 +208,19 @@ export function WildsMultiplayer({
         <section className="wilds-live-sheet wilds-live-roster" aria-label="Global live explorers">
           <header><div><span>Shared Wilds</span><strong>Everyone live now</strong></div><button onClick={() => setRosterOpen(false)} aria-label="Close live roster" type="button">×</button></header>
           <p>{multiplayer.mode === "receiz_live" ? "Connected globally · exact live positions" : "Reconnecting to global presence"}</p>
+          {directory && <nav className="wilds-roster-pages" aria-label="Explorer pages">
+            {browsing ? <>
+              <button type="button" onClick={()=>setRosterPage(-1)} disabled={!multiplayer.remotePlayers.length}>Nearby</button>
+              <button type="button" aria-label="Previous explorers" onClick={()=>setRosterPage(directory.page-1)} disabled={!directory.page}>‹</button>
+              <span>{directory.page+1} / {directory.pages}</span>
+              <button type="button" aria-label="Next explorers" onClick={()=>setRosterPage(directory.page+1)} disabled={directory.page+1>=directory.pages}>›</button>
+            </> : <button type="button" onClick={()=>setRosterPage(0)}>All explorers · {multiplayer.atlasPresence?.total}</button>}
+          </nav>}
           <div className="wilds-live-player-list">
-            {multiplayer.remotePlayers.length ? multiplayer.remotePlayers.map((player) => (
+            {rosterPlayers.length ? rosterPlayers.map((player) => (
               <button disabled={!interactionEnabled} key={player.playerId} onClick={() => {
                 if (!interactionEnabled) return;
-                multiplayer.selectPlayer(player);
+                multiplayer.selectRosterPlayer(player);
                 setRosterOpen(false);
               }} type="button">
                 <i className={player.style} /><span><strong>{player.handle}</strong><small>{Math.round(presenceDistance(player, position))}m · {player.activeCard.name}</small></span><b>{player.status}</b>

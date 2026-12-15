@@ -1147,6 +1147,7 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wildz-profile-vault-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .wildz-profile-vault-heading span { color: #9cbaa9; font-size: 11px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; }
 .wildz-profile-vault-heading strong { min-width: 0; overflow: hidden; color: #d9eddf; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.wildz-profile-more { grid-column: 1 / -1; min-height: 44px; color: #b7f8df; background: transparent; border: 1px solid #377565; border-radius: 16px; }
 .wildz-profile-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .wildz-profile-card-entry { display: grid; min-width: 0; align-content: start; overflow: hidden; border: 1px solid rgba(151,226,155,.2); border-radius: 18px; background: linear-gradient(155deg, rgba(29,72,52,.9), rgba(5,23,18,.96)); box-shadow: 0 12px 26px rgba(0,0,0,.2); }
 .wildz-profile-card-entry > [data-market-value-asset] { display: grid; min-width: 0; min-height: 52px; gap: 4px; margin: 0; padding: 9px 10px; border: 0; border-bottom: 1px solid rgba(151,226,155,.14); background: rgba(5,23,18,.5); text-decoration: none; }
@@ -12240,6 +12241,9 @@ button.product-purchase-secondary-link {
 .wilds-live-sheet header > button { width: 44px; height: 44px; padding: 0; color: #eafff9; font-size: 22px; border: 1px solid rgb(255 255 255 / 14%); background: rgb(255 255 255 / 6%); border-radius: 50%; }
 .wilds-live-sheet > p { margin: 7px 0 10px; color: rgb(230 255 248 / 68%); font-size: 11px; line-height: 1.45; }
 .wilds-live-roster { top: 120px; right: 12px; width: min(340px, calc(100% - 24px)); max-height: calc(100% - 138px); padding: 14px; overflow: auto; border-radius: 20px; }
+.wilds-roster-pages { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.wilds-roster-pages button { min-width: 44px; min-height: 44px; padding: 0 10px; border-radius: 13px; background: rgb(126 235 205 / 10%); color: #76e9c6; border: 1px solid rgb(126 235 205 / 26%); }
+.wilds-roster-pages button:disabled { opacity: .4; }
 .wilds-live-player-list { display: grid; gap: 6px; }
 .wilds-live-player-list > button { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: 50px; padding: 7px 9px; color: #effffa; text-align: left; border: 1px solid rgb(255 255 255 / 9%); background: rgb(255 255 255 / 4%); border-radius: 13px; }
 .wilds-live-player-list > button:hover { border-color: rgb(126 235 205 / 48%); background: rgb(126 235 205 / 9%); }
