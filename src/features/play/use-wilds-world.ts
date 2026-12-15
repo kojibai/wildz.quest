@@ -3,6 +3,7 @@ import {persistWildsOrdinaryMaterialAdmission,type WildsOrdinaryMaterialAdmissio
 import { prepareReceivedWildsWorldProofs } from "./wilds-received-proof-immutability";
 import { emitWildsPlaytestDuration } from "./wilds-playtest-events";
 import {preserveWildsClearanceHistory} from "./wilds-building-clearance";
+import type { BuildSignals } from "./wilds-building-notices";
 import { createWildsWorldRefreshCoordinator } from "./wilds-world-refresh-coordinator";
 import type { WildsBurrowRequest } from "./wilds-burrow";
 import { settleWildsBuild } from "./wilds-steward-build-settlement";
@@ -229,6 +230,7 @@ export async function startWildsWorldClient(input: {
 }
 
 export function useWildsWorld(input: {
+  buildSignals?: BuildSignals;
   onAdmittedCommand?: (entry: WildsWorldOutboxEntry, groveMandate?: WildsCreatureMandateV1) => void | Promise<void>;
   admitResourceSourceCommand?: (entry:WildsWorldOutboxEntry,beforeAdmit?: WildsMaterialAdmissionFence)=>Promise<Readonly<{projection:WildsWorldProjection;events:readonly WildsWorldEvent[];entry?:WildsWorldOutboxEntry;beforeApply?:()=>Promise<void>;afterAdmit?:()=>Promise<void>}>|WildsOrdinaryMaterialAdmission|null>;
   atlasVisible?: boolean;
@@ -321,8 +323,8 @@ export function useWildsWorld(input: {
     const projection = adoptSnapshot(edgeQueue.current());
     setSnapshot(current => acceptWildsWorldSnapshot(current, projection));
   }, [adoptSnapshot, atlasScope, edgeQueue]);
-  const refreshAtlas = useCallback(async (cancelled: () => boolean = () => false) => {
-    if (!input.enabled || !input.atlasVisible) return;
+  const refreshAtlas = useCallback(async (cancelled: () => boolean = () => false, nearby = false) => {
+    if (!input.enabled || (!input.atlasVisible && !nearby)) return;
     try {
       const source = await getAtlasSource();
       const held = await source.restore();
@@ -334,10 +336,10 @@ export function useWildsWorld(input: {
     } catch { /* Held play and the Atlas stay available during transport outages. */ }
   }, [adoptAtlasSource, getAtlasSource, input.atlasVisible, input.enabled, input.networkEnabled]);
   useEffect(() => {
-    if (!input.enabled || !input.atlasVisible) return;
+    if (!input.enabled) return;
     let active = true;
-    const onOnline = () => { void refreshAtlas(() => !active); };
-    onOnline();
+    const onOnline = () => { void refreshAtlas(() => !active, true); };
+    if (input.atlasVisible) onOnline();
     window.addEventListener("online", onOnline);
     return () => {
       active = false;
@@ -387,7 +389,7 @@ export function useWildsWorld(input: {
         error.status = response.status;
         throw error;
       }
-      await prepareReceivedWildsWorldProofs(value.projection, { cancelled: () => controller.signal.aborted });
+      if (value.projection) await prepareReceivedWildsWorldProofs(value.projection, { cancelled: () => controller.signal.aborted });
       controller.signal.throwIfAborted();
       return value;
     } finally {
@@ -395,6 +397,7 @@ export function useWildsWorld(input: {
     }
   }, []);
 
+  const buildSignals = input.buildSignals;
   const sendEntry = useCallback(async (entry: WildsWorldOutboxEntry) => {
     const isCivic = isWildsCivicCommand(entry.command);
     const anchoredInAtlas = Boolean(entry.admittedSource?.checkpoint?.projection.cities || entry.admittedSource?.checkpoint?.projection.clans);
@@ -404,9 +407,14 @@ export function useWildsWorld(input: {
       const source = await getAtlasSource();
       const runtime = await open();
       adoptAtlasSource(await (isCivic ? source.publish(entry, runtime) : source.observeBuilding(entry, runtime)));
+      buildSignals?.published("atlas", entry.command.commandId);
       return { projection: edgeQueue.current(), mode: "receiz_live" as const, commandId: entry.command.commandId, globallyPublished: true };
     }
-    if (isWildsEdgeImmediateConstructionCommand(entry.command)) return publishWildsConstructionEntry(entry, `${window.location.origin}/api/wilds/world/snapshot`);
+    if (isWildsEdgeImmediateConstructionCommand(entry.command)) {
+      const result = await publishWildsConstructionEntry(entry, `${window.location.origin}/api/wilds/world/snapshot`);
+      buildSignals?.published("world",entry.command.commandId);
+      return result;
+    }
     const receizExecution = (entry.command.type === "grove.act"
       || entry.command.type === "resource.material.harvest"
       || entry.command.type === "structure.trail-shelter.build"
@@ -439,8 +447,12 @@ export function useWildsWorld(input: {
       await publishActiveWildsWorldWithIdentityProof(publication.draft);
       globallyPublished = true;
     }
-    return { ...parseWildsWorldCommandResponse(value), commandId: entry.command.commandId, globallyPublished };
-  }, [adoptAtlasSource, authorizeLivingWorld, edgeQueue, getAtlasSource, request]);
+    const parsed = parseWildsWorldCommandResponse(value);
+    if (globallyPublished && value.mode !== "local_practice" && /^(construction|structure)\./.test(entry.command.type)) {
+      buildSignals?.published("world",entry.command.commandId);
+    }
+    return { ...parsed, commandId: entry.command.commandId, globallyPublished };
+  }, [adoptAtlasSource, authorizeLivingWorld, buildSignals, edgeQueue, getAtlasSource, request]);
 
   const flushOutbox = useCallback(async (base: WildsWorldProjection, initialMode: WildsWorldCommandMode) => {
     if (commandPending.current) {
@@ -561,6 +573,39 @@ export function useWildsWorld(input: {
     };
   }, []);
 
+  // Peer traffic can only request a read. Never flush an outbox, authorize
+  // spending or accept another player's projection from a presence packet.
+  useEffect(() => {
+    if (!input.enabled || !input.networkEnabled || !buildSignals) return;
+    let stopped = false;
+    const cancelled = () => stopped || edge.current?.queue !== edgeQueue;
+    const unsubscribe = buildSignals.listen(async channel => {
+      if (cancelled() || document.hidden || !shouldAttemptWildsNetwork()) return;
+      if (channel === "atlas") return refreshAtlasOnFocus.current(cancelled, true);
+      if (commandPending.current || Date.now() < retryAfter.current) return;
+      const base = edgeQueue.current();
+      const value = await request("/api/wilds/world/snapshot", {
+        cache:"no-store", headers:{"x-wildz-after-revision":String(base.revision)}
+      });
+      if (value.unchanged === true) return;
+      const result = parseWildsWorldSnapshotResponse(value);
+      if (cancelled() || commandPending.current || result.mode === "local_practice") return;
+      const held = edgeQueue.current();
+      if (result.projection.revision <= held.revision) return;
+      const admitted = adoptSnapshot(result.projection);
+      if (admitted === held) return;
+      canonicalSnapshot.current = admitted;
+      setSnapshot(current => acceptWildsWorldSnapshot(current, admitted, ownedWorldAdditions.current));
+    });
+    const resume = () => { if (!document.hidden) buildSignals.resume(); };
+    document.addEventListener("visibilitychange",resume);
+    return () => {
+      stopped = true;
+      unsubscribe();
+      document.removeEventListener("visibilitychange",resume);
+    };
+  }, [input.enabled, input.networkEnabled, buildSignals, edgeQueue, request, adoptSnapshot]);
+
   const readKaiUPulse=input.readKaiUPulse;
   const post = useCallback(async (
     command: WildsWorldCommand,
@@ -601,7 +646,9 @@ export function useWildsWorld(input: {
       crewAdmission?.onAdmitted(projection,sourceAdmitted.events);
       await commandListener.current?.(saved,groveCaptureMandates.current.get(saved.command.commandId));
       groveCaptureMandates.current.delete(saved.command.commandId);
-      await sourceAdmitted.afterAdmit?.();setError('');return projection;
+      await sourceAdmitted.afterAdmit?.();
+      if (isWildsEdgeImmediateConstructionCommand(saved.command)) buildSignals?.published("atlas", saved.command.commandId);
+      setError('');return projection;
     }
     if (isWildsEdgeAdmittedCommand(rootedCommand)) {
       try {
@@ -671,7 +718,7 @@ export function useWildsWorld(input: {
       commandPending.current = false;
       setPendingCommand(null);
     }
-  }, [flushOutbox, adoptApplicationResourceWorld,edgeQueue, input.activeCard, input.actorId, input.cardAdmission, input.enabled, input.guestId, input.kaiUPulse, readKaiUPulse, input.networkEnabled, mode, projectPending, refresh, restoreSession, sendEntry]);
+  }, [buildSignals, flushOutbox, adoptApplicationResourceWorld,edgeQueue, input.activeCard, input.actorId, input.cardAdmission, input.enabled, input.guestId, input.kaiUPulse, readKaiUPulse, input.networkEnabled, mode, projectPending, refresh, restoreSession, sendEntry]);
 
   useEffect(() => {
     const resume = () => {

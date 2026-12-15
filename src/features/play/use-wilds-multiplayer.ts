@@ -5,6 +5,8 @@ import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordin
 import type { WildsRoamingPresenceUpload } from "./wilds-roaming-presence";
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { BuildSignals } from "./wilds-building-notices";
+import { CROWD_RANGE, DETAIL_RANGE, EMPTY_CROWD, mergeWalkingCrowd, type CrowdPose } from "./wilds-walking-crowd";
 import { indexWildsExplorers } from "./wilds-nearby-presence";
 import { receiveLiveRoom, livePeers, fieldPeers, type LiveRoomView } from "./wilds-live-continuity";
 import { createInviteRoom, expirePresence, presenceCatchUpMs, roomKeyForPosition, WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
@@ -28,6 +30,8 @@ const EMPTY_GLOBAL_PLAYERS: WildsPresence[] = [];
 
 export type WildsLiveAtlasPresence = {
   total?: number;
+  crowd?: readonly CrowdPose[];
+  builds?: readonly string[];
   players: WildsPresence[];
   clusters: WildsAtlasPlayerCluster[];
 };
@@ -121,6 +125,7 @@ export function buildWildsMultiplayerHeartbeatBody(input: {
 }
 
 export function useWildsMultiplayer(input: {
+  buildSignals?: BuildSignals;
   enabled: boolean;
   surfaceOpen: boolean;
   mapOpen?: boolean;
@@ -208,6 +213,9 @@ export function useWildsMultiplayer(input: {
     const roamingCreatures = current.readRoamingCreatures?.() ?? [];
     const admissionPin = `${guestId}:${activeCard.id}:${activeCard.proof.digest}:${roamingCreatures.map(item => `${item.card.id}:${item.card.proof.digest}`).join(",")}`;
     try {
+      const retain = new URLSearchParams();
+      for (const id of retained.current) retain.append("keep", id);
+      const notice = current.buildSignals?.current();
       const sendHeartbeat = (cardAlreadyAdmitted: boolean) => jsonRequest<{
         actor: { playerId: string; practice: boolean };
         snapshot: WildsMultiplayerSnapshot;
@@ -215,7 +223,8 @@ export function useWildsMultiplayer(input: {
       }>("/api/wilds/multiplayer/session", {
         method: "POST",
         signal,
-        headers: { "content-type": "application/json", "x-wildz-view": "field" },
+        headers: { "content-type": "application/json", "x-wildz-view": "field", "x-wildz-keep": retain.toString(),
+          ...(notice ? {"x-wildz-activity":notice} : {}) },
         body: wildzJsonUploadBody(JSON.stringify(buildWildsMultiplayerHeartbeatBody({
           roomKey,
           guestId,
@@ -257,14 +266,17 @@ export function useWildsMultiplayer(input: {
       // An empty room can still have a walking partner just across its edge.
       const cutoff = Date.now() - WILDS_PRESENCE_TTL_MS;
       const close = (p: WildsPresence) => p.status !== "private" && Date.parse(p.lastSeenAt) >= cutoff &&
-        Math.hypot(p.x - current.position.x, p.z - current.position.z) < 32;
+        Math.hypot(p.x - current.position.x, p.z - current.position.z) < CROWD_RANGE;
       nearbySession.current = nearby.some(close) || lastPeerSample.current.some(close);
       const keep = retained.current;
       const full = latest.current.surfaceOpen || latest.current.mapOpen;
       if (nearby.length) startTransition(() => setAtlasPresence(prior => {
         const players = full ? livePeers(prior?.players ?? [], nearby) : fieldPeers(prior?.players ?? [], nearby, keep);
+        // A heartbeat can arrive before the first atlas packet in a room.
+        const crowd = prior?.crowd?.length ? prior.crowd :
+          mergeWalkingCrowd(EMPTY_CROWD, EMPTY_CROWD, nearby, result.actor.playerId, current.position);
         return prior && sameWildsMultiplayerPresence(prior.players, players)
-          ? prior : { players, total: prior?.total, clusters: prior?.clusters ?? [] };
+          ? prior : { ...prior, players, crowd, clusters: prior?.clusters ?? [] };
       }));
       const requiresAttention = result.snapshot.challenges.some((challenge) => (
         challenge.opponentId === result.actor.playerId && challenge.state === "offered"
@@ -312,7 +324,7 @@ export function useWildsMultiplayer(input: {
       const prior = lastPose.current;
       const now = performance.now();
       const moved = prior && (position.x !== prior.x || position.z !== prior.z);
-      if (!moved && nearbySession.current && !watching.current && now - sentAt < WILDS_MULTIPLAYER_HEARTBEAT_MS) {
+      if (!moved && nearbySession.current && !watching.current && !latest.current.buildSignals?.pending() && now - sentAt < WILDS_MULTIPLAYER_HEARTBEAT_MS) {
         timer = window.setTimeout(tickHeartbeat, Math.min(200, WILDS_MULTIPLAYER_HEARTBEAT_MS - (now - sentAt)));
         return;
       }
@@ -388,7 +400,10 @@ export function useWildsMultiplayer(input: {
     setAtlasPresence(previous => {
       if (!previous) return previous;
       const players = expirePresence(previous.players);
-      return players.length === previous.players.length ? previous : { ...previous, players };
+      const cutoff = Date.now() - WILDS_PRESENCE_TTL_MS;
+      const crowd = previous.crowd?.some(row => row[4] < cutoff)
+        ? previous.crowd.filter(row => row[4] >= cutoff) : previous.crowd;
+      return players.length === previous.players.length && crowd === previous.crowd ? previous : { ...previous, players, crowd };
     });
     // Keep expiring stale markers locally while the atlas transport is down.
     // A failed atlas must never suspend the player's heartbeat or other reads.
@@ -402,15 +417,17 @@ export function useWildsMultiplayer(input: {
       });
       if (!globalView) {
         params.set("view", "field");
+        params.set("crowd", "1");
         for (const id of retained.current) params.append("keep", id);
       }
       const result = await jsonRequest<WildsLiveAtlasPresence>(`/api/wilds/atlas?${params.toString()}`, { cache: "no-store", signal });
       if (signal.aborted) return;
+      current.buildSignals?.sample(result.builds);
       const { players: incoming = [], clusters = [] } = result;
       // Only accelerate the atlas for nearby movement. Two idle explorers
       // keep the same network budget as the rest of the world.
       const close = incoming.filter(peer => peer.status !== "private" &&
-        Math.hypot(peer.x - current.position.x,peer.z - current.position.z) < 32);
+        Math.hypot(peer.x - current.position.x,peer.z - current.position.z) < CROWD_RANGE);
       if (close.length) {
         nearbySession.current = true;
         const prior = new Map(lastPeerSample.current.map(peer => [peer.playerId,peer]));
@@ -424,12 +441,14 @@ export function useWildsMultiplayer(input: {
           if (signal.aborted) return previous;
           const players = globalView ? livePeers(previous?.players ?? [], incoming)
             : fieldPeers(previous?.players ?? [], incoming, keep);
+          const crowd = mergeWalkingCrowd(previous?.crowd ?? EMPTY_CROWD, result.crowd ?? EMPTY_CROWD,
+            globalView ? close : players, actor.current, current.position);
           const sameClusters = previous?.clusters.length === clusters.length && clusters.every((cluster, index) => {
             const prior = previous.clusters[index];
             return prior?.id === cluster.id && prior.count === cluster.count;
           });
-          return previous && previous.total === result.total && sameClusters && sameWildsMultiplayerPresence(previous.players, players)
-            ? previous : { players, clusters, total: result.total };
+          return previous && previous.crowd === crowd && previous.total === result.total && sameClusters && sameWildsMultiplayerPresence(previous.players, players)
+            ? previous : { players, clusters, total: result.total, crowd };
         });
       });
     } catch (cause) {
@@ -536,9 +555,9 @@ export function useWildsMultiplayer(input: {
     const squared=(p:WildsPresence)=>(p.x-input.position.x)**2+(p.z-input.position.z)**2;
     return [...visiblePeers].sort((a,b)=>squared(a)-squared(b));
   },[visiblePeers,input.surfaceOpen,input.position.x,input.position.z]);
-  const explorers = useMemo(() => indexWildsExplorers(visiblePeers), [visiblePeers]);
-  const fieldPlayers = useMemo(() => explorers({x:input.position.x, z:input.position.z}, shown.current),
-    [explorers, input.position.x, input.position.z]);
+  const explorers = useMemo(() => indexWildsExplorers(visiblePeers, DETAIL_RANGE), [visiblePeers]);
+  const fieldPlayers = useMemo(() => explorers({x:input.position.x, z:input.position.z}, shown.current, input.meetId, selectedPlayerId),
+    [explorers, input.position.x, input.position.z, input.meetId, selectedPlayerId]);
   useLayoutEffect(() => {
     const changed = shown.current.size !== fieldPlayers.length || fieldPlayers.some(p => !shown.current.has(p.playerId));
     if (changed) {
@@ -547,9 +566,10 @@ export function useWildsMultiplayer(input: {
     if (!changed && retained.current.size === shown.current.size &&
         !input.meetId && !selectedPlayerId) return;
     if (!input.meetId && !selectedPlayerId) { retained.current = shown.current; return; }
-    const keep = new Set(shown.current);
+    const keep = new Set<string>();
     if (input.meetId) keep.add(input.meetId);
     if (selectedPlayerId) keep.add(selectedPlayerId);
+    for (const id of shown.current) keep.add(id);
     retained.current = keep;
   }, [fieldPlayers, input.meetId, selectedPlayerId]);
   const selectedPlayer = selectedPlayerId ? remotePlayers.find((player) => player.playerId === selectedPlayerId) ?? null : null;

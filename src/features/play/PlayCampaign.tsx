@@ -130,6 +130,7 @@ import { WildsCaptureReward } from "@/features/play/WildsCaptureReward";
 import { WildsBattle } from "@/features/play/WildsBattle";
 import { WildsTransformation } from "@/features/play/WildsTransformation";
 import { WildsChildCeremony } from "@/features/play/WildsChildCeremony";
+import { createBuildSignals } from "./wilds-building-notices";
 import { useWildsMultiplayer } from "@/features/play/use-wilds-multiplayer";
 import { useWildsMessenger } from "@/features/play/use-wilds-messenger";
 import { scheduleWildsWorldBackgroundSync, useWildsWorld } from "@/features/play/use-wilds-world";
@@ -985,7 +986,9 @@ export function PlayCampaign({
     catch { return null; }
   }, [currentVaultAdmission]);
   const roamingPresenceReader = useRef<() => readonly WildsRoamingPresenceUpload[]>(() => []);
+  const buildSignals = useMemo(() => createBuildSignals(ownerReceizId), [ownerReceizId]);
   const multiplayer = useWildsMultiplayer({
+    buildSignals,
     // Global presence is available to every internet-connected explorer.
     // networkEnabled still protects canonical world writes, but must not turn
     // unauthenticated live players into an isolated local session.
@@ -1316,6 +1319,7 @@ export function PlayCampaign({
   const admitResourceSourceCommandRef = useRef<NonNullable<Parameters<typeof useWildsWorld>[0]["admitResourceSourceCommand"]>>(async () => null);
   const walletAssetPortRuntimeRef = useRef<ReturnType<typeof createWildsWalletAssetPortV128>["openRuntime"] | null>(null);
   const livingWorld = useWildsWorld({
+    buildSignals,
     atlasVisible: mapOpen,
     openAtlasRuntime: () => {
       const open = walletAssetPortRuntimeRef.current;
@@ -5060,6 +5064,7 @@ export function PlayCampaign({
               onPresenceSound={presentation.playContact}
               character={character} look={look}
               remotePlayers={multiplayer.fieldPlayers}
+              crowd={multiplayer.atlasPresence?.crowd}
               qualityProfile={qualityProfile}
               onFrameSample={reportFrameSample}
               onAerialModeChange={setAerialMode}

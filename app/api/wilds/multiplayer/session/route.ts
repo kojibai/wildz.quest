@@ -37,6 +37,7 @@ export async function POST(request: NextRequest) {
       z,
       heading,
       practice: actor.practice,
+      buildNotice: request.headers.get("x-wildz-activity") ?? undefined,
       activeCard,
       roamingCreatures
     });
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest) {
       actor: { playerId: actor.playerId, handle: actor.handle, practice: actor.practice },
       self: result.self,
       snapshot: request.headers.get("x-wildz-view") === "field"
-        ? walkingSnapshot(result.snapshot, result.self, [])
+        ? walkingSnapshot(result.snapshot, result.self, new URLSearchParams(request.headers.get("x-wildz-keep") ?? "").getAll("keep").slice(0,16))
         : result.snapshot,
       publication
     });

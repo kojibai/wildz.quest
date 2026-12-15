@@ -171,11 +171,12 @@ export function getWildsAtlasPresence(input: {
   now?: number;
   maxClusters?: number;
   field?: boolean;
+  crowd?: boolean;
   retain?: readonly string[];
 }) {
   const now = input.now ?? Date.now();
   if (input.field) {
-    const view = fieldPresence().read(input.actorId, input.center, now, input.retain);
+    const view = fieldPresence().read(input.actorId, input.center, now, input.retain, input.crowd);
     return {...view, players: view.players.map(publicPeer)};
   }
   const newestByPlayer = new Map<string, WildsPresence>();
@@ -227,6 +228,7 @@ export function getWildsAtlasPresence(input: {
   const maxClusters = Math.max(1, Math.min(64, Math.floor(input.maxClusters ?? 64)));
   return {
     players: visiblePlayers,
+    builds: fieldPresence().read(input.actorId,input.center,now).builds,
     clusters: [...clusters.values()]
       .sort((left, right) => (
         Math.hypot(left.position.x - input.center.x, left.position.z - input.center.z)
@@ -246,6 +248,7 @@ export function heartbeatWildsPresence(input: {
   heading: number;
   practice: boolean;
   activeCard: PvpCard;
+  buildNotice?: string;
   roamingCreatures?: readonly WildsRoamingCreaturePresence[];
   now?: string;
 }) {
@@ -273,7 +276,7 @@ export function heartbeatWildsPresence(input: {
   };
   const players = [...room.players.filter((player) => player.playerId !== input.playerId), presence];
   const saved = save({ ...room, players }, now);
-  fieldPresence().update(input.roomKey, presence);
+  fieldPresence().update(input.roomKey, presence, input.buildNotice);
   return { self: presence, snapshot: snapshot(saved) };
 }
 

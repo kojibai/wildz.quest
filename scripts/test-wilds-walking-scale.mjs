@@ -18,7 +18,7 @@ const samples = [];
 let maxBytes=0, maxRows=0, missing=0, checks=0;
 function read(center, now, retain=[]) {
   const t=performance.now();
-  const page=getWildsAtlasPresence({center,actorId:center.playerId,now,field:true,retain});
+  const page=getWildsAtlasPresence({center,actorId:center.playerId,now,field:true,crowd:true,retain});
   samples.push(performance.now()-t);
   maxRows=Math.max(maxRows,page.players.length);
   if (samples.length%500===1) maxBytes=Math.max(maxBytes,Buffer.byteLength(JSON.stringify(page)));
@@ -109,14 +109,15 @@ assert.equal(regressions,0);
 // simultaneous requests by the entire crowd. Keep a partner at the cutoff.
 const dense = new WildsFieldPresence();
 const time=stamp(start);
-dense.update("plaza",peer("partner",1.25,0,time));
+dense.update("plaza",peer("partner",3,0,time));
 for (const group of rooms) for (const p of group) dense.update("plaza",{...p,x:1.24,z:0});
 const held=new Set(["partner"]);
 const durations=[];
 for(let i=0;i<20;i++) {
   const center={x:0,z:i*.01};
   const t=performance.now();
-  const view=dense.read("self",center,start,[...held]);
+  const view=dense.read("self",center,start,[...held],true);
+  assert.equal(view.players.length+(view.crowd?.length??0),Math.min(4096,count+1));
   durations.push(performance.now()-t);
   assert.equal(view.total,count+1);
   assert.equal(view.players.length,FIELD_PEER_LIMIT);

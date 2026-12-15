@@ -1,12 +1,14 @@
+import { validBuildNotice } from "./wilds-building-notices";
+import { CROWD_LIMIT, CROWD_RANGE, crowdPose, type CrowdPose } from "./wilds-walking-crowd";
 import { WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
 import { sanitizeWildsRoamingPresence } from "./wilds-roaming-presence";
 
 type Point = { x: number; z: number };
-type Entry = { player: WildsPresence; room: string; seen: number; cells: string[]; stack?: string };
+type Entry = { player: WildsPresence; room: string; seen: number; cells: string[]; stack?: string; notice?: string };
 const cell = (v: number) => Math.floor(v / 24);
 const key = ({x, z}: Point) => cell(x) + ":" + cell(z);
 export const FIELD_PEER_LIMIT = 64;
-const range = 48; // Prefetch beyond the 28 m draw radius, including across room seams.
+const range = CROWD_RANGE;
 
 // Spawn points can have thousands of actors at exactly the same coordinate.
 // Only split an overcrowded cell. Actors with roaming pets have independent
@@ -65,7 +67,7 @@ export class WildsFieldPresence {
     for (const player of after) this.update(room,player);
   }
 
-  update(room: string, player: WildsPresence) {
+  update(room: string, player: WildsPresence, notice?: string) {
     const seen = Date.parse(player.lastSeenAt);
     const old = this.latest.get(player.playerId);
     if (!Number.isFinite(seen) || (old && old.seen > seen)) return;
@@ -73,6 +75,8 @@ export class WildsFieldPresence {
     const entry: Entry = {player: player.roamingCreatures?.length
       ? {...player, roamingCreatures:sanitizeWildsRoamingPresence(player, player.roamingCreatures)}
       : player, room, seen, cells:[]};
+    // Transient invalidation only. Never copy a hint into a room or proof.
+    if (!player.practice && validBuildNotice(notice)) entry.notice = notice;
     this.latest.set(player.playerId,entry);
     const bucket = Math.floor(seen/1000);
     let rows = this.buckets.get(bucket);
@@ -95,7 +99,7 @@ export class WildsFieldPresence {
     }
   }
 
-  read(actorId: string, center: Point, now: number, retain: readonly string[] = []) {
+  read(actorId: string, center: Point, now: number, retain: readonly string[] = [], includeCrowd = false) {
     if (![center.x, center.z].every(v => Number.isFinite(v) && Math.abs(v) <= 1_000_000)) {
       throw new Error("wilds_atlas_position_invalid");
     }
@@ -107,6 +111,13 @@ export class WildsFieldPresence {
     const players: WildsPresence[] = [];
     const distances: number[] = [];
     const visited = new Set<Entry>();
+    const notices = new Set<string>();
+    const extra: Entry[] = [];
+    const collect = (entry: Entry) => {
+      if (!includeCrowd || extra.length >= CROWD_LIMIT) return;
+      const p = entry.player;
+      if ((center.x-p.x)**2 + (center.z-p.z)**2 <= CROWD_RANGE**2) extra.push(entry);
+    };
     const include = (entry: Entry) => {
       const {player:p, seen} = entry;
       if (p.playerId===actorId || p.status==="private" || seen<cutoff || seen>now+WILDS_PRESENCE_TTL_MS) return;
@@ -115,11 +126,13 @@ export class WildsFieldPresence {
         visited.add(entry);
       }
       let distance = (center.x-p.x)**2 + (center.z-p.z)**2;
+      if (entry.notice && distance <= range*range && notices.size < FIELD_PEER_LIMIT) notices.add(entry.notice);
       if (p.roamingCreatures?.length && !p.practice) {
         for (const pet of p.roamingCreatures) distance = Math.min(distance,(center.x-pet.x)**2+(center.z-pet.z)**2);
       }
       if (distance > range*range && !pinned.has(p.playerId) && this.visible > FIELD_PEER_LIMIT) return;
       if (pinned.has(p.playerId)) distance = -1;
+      if (includeCrowd) collect(entry);
       if (players.length === FIELD_PEER_LIMIT && distance >= distances[FIELD_PEER_LIMIT-1]!) return;
       let at = Math.min(players.length,FIELD_PEER_LIMIT-1);
       while (at && distances[at-1]! > distance) {
@@ -149,7 +162,8 @@ export class WildsFieldPresence {
                   entry.seen < cutoff || entry.seen > now + WILDS_PRESENCE_TTL_MS) continue;
               include(entry);
               // All later entries tie. Retained peers were included up front.
-              if (--remaining === 0) break;
+              if (--remaining <= 0 && (!includeCrowd || extra.length >= CROWD_LIMIT ||
+                  (center.x-entry.player.x)**2 + (center.z-entry.player.z)**2 > CROWD_RANGE**2)) break;
             }
           }
         }
@@ -157,6 +171,14 @@ export class WildsFieldPresence {
     }
     const own = this.latest.get(actorId);
     const total = this.visible - (own && own.player.status!=="private" ? 1 : 0);
-    return {players, total, clusters:[]};
+    const view: { players: WildsPresence[]; total: number; clusters: never[]; builds?: string[]; crowd?: CrowdPose[] } =
+      {players, total, clusters:[], ...(notices.size ? {builds: Array.from(notices)} : {})};
+    if (!includeCrowd || extra.length === 0) return view;
+    const detailed = new Set(players.map(p => p.playerId));
+    const crowd: CrowdPose[] = [];
+    for (const entry of extra) {
+      if (!detailed.has(entry.player.playerId)) crowd.push(crowdPose(entry.player,entry.seen));
+    }
+    return {...view, crowd};
   }
 }

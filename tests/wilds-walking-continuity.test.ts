@@ -99,3 +99,91 @@ test("dense spawn stacks retain late arrivals, handle departures and never skip 
   assert.equal(read().total,1999);
   assert.throws(()=>index.read("guest0",{x:Infinity,z:0},now),/position_invalid/);
 });
+
+import { CROWD_LIMIT, DETAIL_RANGE, mergeWalkingCrowd, crowdPose } from "../src/features/play/wilds-walking-crowd";
+import { buildNotice, createBuildSignals } from "../src/features/play/wilds-building-notices";
+
+test("a partner stays visible among 3,000 closer walkers, with one pose per bystander", () => {
+  const index = new WildsFieldPresence();
+  index.update("village",peer("friend",3));
+  const held = new Set(["friend"]);
+  for (let i=0;i<3000;i++) index.update("village",peer("visitor"+i,Math.sin(i),Math.cos(i)));
+  for (let t=0;t<10;t++) {
+    const observer={x:t/100,z:0};
+    const page=index.read("self",observer,now,[...held],true);
+    const cast = indexWildsExplorers(page.players,DETAIL_RANGE)(observer,held);
+    assert.ok(cast.some(p=>p.playerId==="friend"));
+    assert.equal(cast.length,12);
+    const rows=mergeWalkingCrowd([],page.crowd??[],page.players,"self",observer,now);
+    assert.equal(rows.length,3001);
+    assert.equal(new Set(rows.map(row=>row[0])).size,3001);
+    assert.equal(rows.filter(row=>!cast.some(p=>p.playerId===row[0])).length,2989);
+  }
+});
+
+test("walking from a distant silhouette to a full actor and back keeps one lease", () => {
+  const walker=peer("friend",31);
+  const select=indexWildsExplorers([walker],DETAIL_RANGE);
+  const shown=new Set<string>();
+  let previous=mergeWalkingCrowd([],[],[walker],"self",center,now);
+  for(const x of [0,9,18,19,18,17,15,0]) {
+    const at={x,z:0};
+    const cast=select(at,shown);
+    assert.equal(cast.length,Number(x>=19 || (shown.size>0 && x>=17)));
+    shown.clear();
+    cast.forEach(p=>shown.add(p.playerId));
+    const poses=mergeWalkingCrowd(previous,[],[walker],"self",at,now);
+    assert.equal(poses.length,1);
+    assert.equal(poses,previous);
+    previous=poses;
+  }
+  assert.equal(mergeWalkingCrowd(previous,[],[],"self",center,now+WILDS_PRESENCE_TTL_MS+1).length,0);
+  assert.equal(mergeWalkingCrowd(previous,[],[{...walker,status:"private"}],"self",center,now).length,0);
+  assert.equal(mergeWalkingCrowd(previous,[],[{...walker,x:62,lastSeenAt:new Date(now+1).toISOString()}],"self",center,now+1).length,0);
+  const crowd=Array.from({length:5000},(_,i)=>crowdPose(peer("extra"+i,i%40)));
+  assert.equal(mergeWalkingCrowd([],crowd,[walker],"self",center,now).length,CROWD_LIMIT);
+});
+
+test("only active public neighbors can signal a read, even beyond the 64 nearest", () => {
+  const index=new WildsFieldPresence();
+  const notice=buildNotice("world","real construction command");
+  for(let i=0;i<100;i++) index.update("plaza",peer("walker"+i,1));
+  index.update("other",peer("builder",30),notice);
+  index.update("other",peer("far",49),buildNotice("world","distant"));
+  index.update("other",{...peer("guest",1),practice:true},buildNotice("world","guest"));
+  index.update("other",{...peer("private",1),status:"private"},buildNotice("world","private"));
+  index.update("other",peer("invalid",1),"world:invalid");
+  assert.deepEqual(index.read("self",center,now,[],true).builds,[notice]);
+  assert.equal(index.read("builder",center,now,[],true).builds,undefined);
+  assert.equal(index.read("self",center,now+WILDS_PRESENCE_TTL_MS+1,[],true).builds,undefined);
+});
+
+test("village refresh coalesces bursts, survives an unavailable read and catches missed publications", async t => {
+  t.mock.timers.enable({apis:["Date","setTimeout"],now});
+  const a=createBuildSignals(), b=createBuildSignals();
+  const reads:string[]=[];
+  const stop=b.listen(async channel=>{
+    reads.push(channel);
+    if(reads.length===1) throw Error("offline");
+  });
+  a.published("atlas","city");
+  a.published("world","house");
+  const signals=[a.current()!,a.current()!];
+  for(let i=0;i<3000;i++) b.sample(signals);
+  t.mock.timers.tick(1);
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  assert.deepEqual(reads,["atlas","world"]);
+  b.sample(signals);
+  t.mock.timers.tick(9001);
+  assert.equal(a.current(),undefined);
+  assert.equal(reads.length,2);
+  t.mock.timers.tick(60000);
+  b.sample();
+  t.mock.timers.tick(1);
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  assert.deepEqual(reads,["atlas","world","world","atlas"]);
+  stop();
+  b.sample([buildNotice("world","late")]);
+  t.mock.timers.tick(60000);
+  assert.equal(reads.length,4);
+});
