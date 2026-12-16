@@ -210,7 +210,23 @@ function mergedBackpackHardwareGeometry() {
   return merged;
 }
 
+// The pack uses the same two shared textures in every avatar. Keep one
+// geometry/material set for the scene, independent of multiplayer turnout.
+function makeTrailPack(leather: THREE.Texture, badge: THREE.Texture) {
+  return {
+    shell: mergedBackpackGeometry(),
+    hardware: mergedBackpackHardwareGeometry(),
+    badge: new RoundedBoxGeometry(.31,.31,.021,1,.01),
+    piping: new THREE.CapsuleGeometry(.012,.258,4,10),
+    leather: new THREE.MeshStandardMaterial({vertexColors:true,map:leather,bumpMap:leather,bumpScale:.009,color:"#a97851",emissive:"#3c2518",emissiveIntensity:.07,metalness:.02,roughness:.7}),
+    brass: new THREE.MeshStandardMaterial({color:"#c1a16a",metalness:.46,roughness:.4}),
+    logo: new THREE.MeshStandardMaterial({color:"#ffffff",emissive:"#ffffff",emissiveMap:badge,emissiveIntensity:.35,map:badge,metalness:.04,roughness:.58})
+  };
+}
+let sharedTrailPack: ReturnType<typeof makeTrailPack> | undefined;
+
 function ExplorerBackpack({
+  remote,
   accent,
   aerialPalette,
   backpackRef,
@@ -218,6 +234,7 @@ function ExplorerBackpack({
   leftWingRef,
   rightWingRef
 }: {
+  remote: boolean;
   accent: string;
   aerialPalette: Readonly<{ primary: string; accent: string; glow: string }>;
   backpackRef: React.RefObject<THREE.Group | null>;
@@ -228,10 +245,9 @@ function ExplorerBackpack({
   const leather = useWildsCharacterTexture("leather");
   const badge = getPackBadgeTexture();
   useEffect(() => { packBadgeLoading ??= loadPackBadgeTexture(badge); }, [badge]);
-  const shellGeometry = useMemo(mergedBackpackGeometry, []);
-  const hardwareGeometry = useMemo(mergedBackpackHardwareGeometry, []);
-  const badgeGeometry = useMemo(() => new RoundedBoxGeometry(.31, .31, .021, 1, .01), []);
+  const pack = sharedTrailPack ??= makeTrailPack(leather,badge);
   const wingShape = useMemo(() => {
+    if (remote) return null;
     const shape = new THREE.Shape();
     shape.moveTo(0, 0);
     shape.bezierCurveTo(0.18, 0.28, 0.48, 0.67, 0.98, 0.78);
@@ -239,28 +255,17 @@ function ExplorerBackpack({
     shape.bezierCurveTo(0.57, 0.09, 0.45, 0.12, 0.4, -0.17);
     shape.bezierCurveTo(0.25, -0.02, 0.13, 0.02, 0, 0);
     return shape;
-  }, []);
-  useEffect(() => () => {
-    shellGeometry.dispose();
-    hardwareGeometry.dispose();
-    badgeGeometry.dispose();
-  }, [badgeGeometry, hardwareGeometry, shellGeometry]);
+  }, [remote]);
   return (
     <group name="trail-pack" position={[0, 0.24, 0.2]} ref={backpackRef} rotation={[0.03, 0, 0]}>
-      <mesh castShadow geometry={shellGeometry}>
-        <meshStandardMaterial vertexColors map={leather} bumpMap={leather} bumpScale={.009} color="#a97851" emissive="#3c2518" emissiveIntensity={.07} metalness={.02} roughness={.7} />
-      </mesh>
-      <mesh castShadow geometry={hardwareGeometry}>
-        <meshStandardMaterial color="#c1a16a" metalness={.46} roughness={.4} />
-      </mesh>
-      <mesh castShadow geometry={badgeGeometry} position={[0, -.028, .24]}>
-        <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveMap={badge} emissiveIntensity={0.35} map={badge} metalness={0.04} roughness={0.58} />
-      </mesh>
+      <mesh castShadow geometry={pack.shell} material={pack.leather} dispose={null} />
+      <mesh castShadow={!remote} geometry={pack.hardware} material={pack.brass} dispose={null} />
+      <mesh castShadow={!remote} geometry={pack.badge} material={pack.logo} position={[0, -.028, .24]} dispose={null} />
       <mesh position={[0, -.245, .119]} rotation={[0, 0, Math.PI / 2]}>
-        <capsuleGeometry args={[.012, .258, 4, 10]} />
+        <primitive attach="geometry" object={pack.piping} />
         <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.34} roughness={0.42} />
       </mesh>
-      <group name="wilds-aerial-harness" ref={harnessRef} visible={false}>
+      {wingShape && <group name="wilds-aerial-harness" ref={harnessRef} visible={false}>
         <mesh castShadow position={[-0.28, 0.08, 0.04]} ref={leftWingRef} rotation={[0.12, 0.18, -1.42]} scale={[-0.92, 0.92, 1]}>
           <shapeGeometry args={[wingShape, 4]} />
           <meshStandardMaterial color={aerialPalette.primary} emissive={aerialPalette.glow} emissiveIntensity={0.62} metalness={0.08} roughness={0.34} side={THREE.DoubleSide} transparent opacity={0.9} />
@@ -269,7 +274,7 @@ function ExplorerBackpack({
           <shapeGeometry args={[wingShape, 4]} />
           <meshStandardMaterial color={aerialPalette.accent} emissive={aerialPalette.glow} emissiveIntensity={0.62} metalness={0.08} roughness={0.34} side={THREE.DoubleSide} transparent opacity={0.9} />
         </mesh>
-      </group>
+      </group>}
     </group>
   );
 }
@@ -982,10 +987,8 @@ export function WildsExplorer({
           <primitive object={torsoGeometry} attach="geometry" />
           <meshStandardMaterial vertexColors={!!look?.outfit} map={clothTexture} color={appearance.outfitPrimary} emissive={appearance.outfitPrimary} emissiveIntensity={readability.actorEmissive} roughness={appearance.materialRoughness} />
         </mesh>
-        {remote ? <mesh castShadow position={[0, 0.24, 0.2]} scale={[0.78, 0.88, 0.52]}>
-          <boxGeometry args={[0.42, 0.45, 0.22]} />
-          <meshStandardMaterial color="#9a7845" roughness={0.82} />
-        </mesh> : <ExplorerBackpack accent={appearance.trim ?? appearance.outfitPrimary} aerialPalette={aerialPalette} backpackRef={satchel} harnessRef={aerialHarness} leftWingRef={leftWing} rightWingRef={rightWing} />}
+        <ExplorerBackpack remote={remote} accent={appearance.trim ?? appearance.outfitPrimary} aerialPalette={aerialPalette}
+          backpackRef={satchel} harnessRef={aerialHarness} leftWingRef={leftWing} rightWingRef={rightWing} />
         {!remote ? (
           <>
             <mesh castShadow name={appearance.accessory} position={[-0.13, 0.37, 0.13]} ref={scarf} rotation={[0.18, 0, 0.08]}>
