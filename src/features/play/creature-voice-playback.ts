@@ -168,8 +168,11 @@ export function createConversationOpening(cache?:PhraseCache) {
       let cursor=0;
       for(let i=0;i<2 && cursor<text.length;i++) {
         const packed=packedCallEnd(text,cursor,line=>!!cache?.has?.(keyFor(line,voice,temperament)));
-        if (!packed && i) break;
-        const end=packed ?? (nextConversationPhraseEnd(text,0,false) || nextConversationPhraseEnd(text,0,true));
+        if (!packed && pending.length) break;
+        // Use exactly the same split as playback. A held first breath leaves
+        // the existing single preview slot free for the next unfamiliar one.
+        const boundary=packed ?? nextConversationPhraseEnd(text,cursor,false);
+        const end=boundary>cursor ? boundary : nextConversationPhraseEnd(text,cursor,true);
         const line=text.slice(cursor,end).trim();
         const address=packed ? undefined : callAddress(line);
         const phrase=address?.word ?? line;
@@ -183,7 +186,6 @@ export function createConversationOpening(cache?:PhraseCache) {
         // Playback already checks its phrase cache. Avoid redundant decodes
         // and never let a preview evict an earlier, actually spoken line.
         if(cache?.has?.(key)){
-          if(!packed)break;
           cursor=end;
           continue;
         }

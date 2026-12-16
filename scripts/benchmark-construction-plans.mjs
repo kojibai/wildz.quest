@@ -8,6 +8,9 @@ import {constructionRegion} from "../.test-build/src/features/play/wilds-constru
 import {projectWildsConstructionPersistence} from "../.test-build/src/features/play/wilds-construction-persistence.js";
 import {mergeWildsOwnedWorldAdditions,projectWildsOwnedWorldAdditions} from "../.test-build/src/features/play/wilds-player-world-additions.js";
 import {initialPlayState,restorePlayState,serializePlayState} from "../.test-build/src/features/play/game-state.js";
+import {retainReceivedWildsWorldProofs} from "../.test-build/src/features/play/wilds-received-proof-immutability.js";
+import {createWildsWorldGeometrySelector} from "../.test-build/src/features/play/wilds-world-geometry-selector.js";
+import {canonicalPortableCardJson} from "../.test-build/src/features/play/portable-card.js";
 
 const {authority,request}=constructionFixture("keeper");
 const service=new WildsWorldService();
@@ -46,6 +49,32 @@ const restored=restorePlayState(raw,"keeper");
 const world=mergeWildsOwnedWorldAdditions(new WildsWorldService().snapshot(),restored.ownedWorldAdditions);
 console.log("Cold restore and world merge (ms)",performance.now()-start);
 assert.deepEqual(world.constructionComponents,denseAdditions.constructionComponents);
+// Compare the former full serialization with the render selector on the
+// same received data. Measure transfer and freezing outside both timings.
+const select = createWildsWorldGeometrySelector();
+const received = retainReceivedWildsWorldProofs(structuredClone(world));
+const geometry = select(received);
+const samplesFor = {serialize:[], shared:[], detached:[]};
+for(let i=0;i<12;i++){
+  const shared = {...received, constructionComponents:{...received.constructionComponents}};
+  const detached = retainReceivedWildsWorldProofs(structuredClone(received));
+  const before = performance.now();
+  canonicalPortableCardJson(detached.constructionComponents);
+  const serialized = performance.now();
+  const sameRows = select(shared);
+  const reused = performance.now();
+  const cloned = select(detached);
+  const finished = performance.now();
+  assert.equal(sameRows,geometry);
+  assert.equal(cloned,geometry);
+  samplesFor.serialize.push(serialized-before);
+  samplesFor.shared.push(reused-serialized);
+  samplesFor.detached.push(finished-reused);
+}
+for(const [mode,ms] of Object.entries(samplesFor)){
+  ms.sort((a,b)=>a-b);
+  console.log("Render comparison", {mode,medianMs:(ms[5]+ms[6])/2, maxMs:ms.at(-1)});
+}
 for(const [x,z] of [[6176,-34860],[50,50]]){
   const timings=[];
   for(let i=0;i<20;i++){

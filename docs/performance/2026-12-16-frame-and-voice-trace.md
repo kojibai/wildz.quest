@@ -109,3 +109,95 @@ reads and cancellation during proof processing. Browser frame intervals
 measure animation callbacks, not screen presentation. The physical iPhone
 run stopped before it returned a sample. Device memory pressure, speaker
 latency and sustained on-device frame pacing remain unverified.
+
+## Follow-up on the first step and two builder gaps
+
+The slow-CPU repro at 6176, −34860 crossed a 12 m tile edge on the first
+accepted 5.4 cm of northward travel. A timed browser probe measured 36 ms
+inside the synchronous canvas update. A second probe showed the tile change
+and a 53 ms update. The camera, simulation and player still receive that
+step immediately. React can now reuse the previous scenery ring for an
+adjacent step during an urgent draw. Even at the lowest detail, one full
+tile of coverage remains. Changing coordinate frames or moving farther
+than one tile selects the current patch immediately.
+
+The two builder callbacks serialized 2,779,209 and 2,811,838 characters
+of construction components. That comparison alone took 80 and 83 ms
+in one instrumented 3× run. The selector now snapshots the mutable index
+of retained, deeply frozen worker rows. A detached copy gets a full field
+comparison. Unretained rows still use the canonical serializer. Admission,
+collision and proof storage remain independent of render reuse.
+
+Run `node scripts/benchmark-construction-plans.mjs` after test compilation.
+The 47-plan Node fixture gave the following medians over 12 iterations
+during a production build. This comparison excludes transfer and freezing.
+
+| Comparison | Median |
+| --- | ---: |
+| Previous component serialization alone | 26.38 ms |
+| Geometry selector with retained rows | 0.06 ms |
+| Geometry selector with complete detached copies | 4.59 ms |
+
+The same fixture passed cold reopen, restored component equality and
+occupied-site rejection. Cold restore plus merge took 410 ms. This remains
+a separate cost from comparing an already admitted world for display.
+
+### Speech checks
+
+An isolated desktop Chrome experiment used the pinned graph and compared
+default execution, basic and extended optimization, disabled graph
+optimization and disabling both memory arena and memory patterns. The
+three inputs kept the same byte lengths and matching six-byte SHA-256
+prefixes across the runs. Even the best measured warm single word took
+2,040 ms. Background load varied, so small differences between settings
+are inconclusive. The shipped runtime settings are unchanged.
+
+A held first sentence previously stopped preparation of a novel second
+sentence even when playback had already determined their natural split.
+A regression test reproduced the missing request before the change.
+Preparation now advances the same cursor as playback and uses the
+existing single draft slot for the new words. A short single breath stays
+whole. The preview still cannot play or write a turn.
+
+### Repeat measurements
+
+With the terrain and selector changes, an initial profiled 3× CPU
+round recorded 1,032 intervals, a maximum of 33 ms in every phase and
+one placement. The full follow-up included the speech change as well.
+Chrome delivered roughly 30 callbacks per second during these runs,
+compared with about 60 during the earlier test. Counts across those two
+cadences cannot establish a percentage improvement.
+
+A three-round 3× run recorded 3,170 intervals and two placements.
+All 553 builder intervals and all flight and conversation intervals
+were at most 33 ms. There was one 67 ms walking interval. Its trace
+included a 29 ms pointer move callback. In the last round, Bond and
+Market had 33 and 34 gaps over 50 ms respectively, peaking at 133 ms
+and 250 ms. Other builds were active when inspected shortly afterward.
+This is a failed stress run. The trace cannot attribute each gap to a
+specific process.
+
+The first cold line then failed in Chrome and the diagnostic retry hit
+the 15-second watchdog in both Chrome and WebKit. Each retry posted
+one request and received no waveform before timeout. With the machine
+busy, even an independent Node workload varied from 67 to 1,480 ms.
+The acoustic watchdog and production settings were left intact.
+
+On another attempt Chrome produced the first waveform in 14,510 ms
+and the warm Saffron waveform in 4,255 ms. The sixth request hit the
+watchdog. WebKit reported the worker ready and timed out on its first
+line. The subsequent gameplay repeat timed out selecting the synthetic
+fixture before active play. The Mac's one-minute load average reached
+83 on 12 logical CPUs. Load average is a host-wide indicator, not a
+measurement of Wildz CPU or iPhone memory. Further stress work stopped.
+
+A paired local comparison against `1708ae23` used an injected renderer
+with the six fresh script lines. Both revisions requested each original
+line once. The compiled playback entry point, phrase splitting function
+and cache function were identical. The production worker filename
+remained `wildz-proof-voice.65ce09358f22e6e3.js`. For the held lead plus
+new ending, the old code made one render request after submission. The
+new code made one before it and none afterward. This isolates request
+ordering, not synthesis time. The browser probe with `continuation: true`
+did not reach the mixed sentence under load. Neither its audible gap nor
+500 ms unprepared onset was verified. iPhone testing was not performed.

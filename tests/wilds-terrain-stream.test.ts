@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Color } from "three";
 import { wildsDeepWaterColors } from "../src/features/play/wilds-water-surface";
-import { createWildsTerrainPatchStream } from "../src/features/play/wilds-terrain-stream";
+import { createWildsTerrainPatchStream, visibleTerrainCenter } from "../src/features/play/wilds-terrain-stream";
 import { buildWildsTerrainWaterProjection, gradeWildsTerrainWaterProjection, buildWildsTerrainPatchProjection, gradeWildsTerrainMeshProjection } from "../src/features/play/wilds-terrain-rendering";
 import { wildsTerrainSurfaceTint } from "../src/features/play/wilds-place-presentation";
 import { createWildsResidentSelector } from "../src/features/play/wilds-resident-livestock";
@@ -95,4 +95,15 @@ test("indexed water keeps every visible triangle and color in order across rotat
     assert.ok(indexed.deep.positions.length + indexed.shallow.positions.length <
       .5 * (cells.deep.positions.length + cells.shallow.positions.length));
   }
+});
+
+test("visual streaming can reuse one neighboring tile but never a distant or rebased patch", () => {
+  const before = {x:514, z:-2905};
+  const stepped = {x:514, z:-2906};
+  assert.equal(visibleTerrainCenter(stepped, before), before);
+  assert.equal(visibleTerrainCenter(stepped, stepped), stepped);
+  const distant = {x:516, z:-2906};
+  assert.equal(visibleTerrainCenter(distant, before), distant);
+  const rebased = {...stepped, origin:{worldVersion:11 as const,regionX:"1",regionZ:"0",localX:0,localZ:0}};
+  assert.equal(visibleTerrainCenter(rebased, before), rebased);
 });

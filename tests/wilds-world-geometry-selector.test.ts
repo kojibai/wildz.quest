@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createWildsWorldGeometrySelector } from "../src/features/play/wilds-world-geometry-selector";
+import { retainReceivedWildsWorldProofs } from "../src/features/play/wilds-received-proof-immutability";
 import { initialWildsWorldProjection } from "../src/features/play/wilds-world-state";
 
 test("harvest snapshot clones preserve all unchanged collision inputs", () => {
@@ -44,4 +45,25 @@ test("an imported mutable collection can change before being frozen", () => {
   assert.notEqual(frozen,before);
   assert.equal(select(world),frozen);
   assert.equal(select(structuredClone(world)),frozen);
+});
+
+test("worker proof indexes retain cloned geometry and detect in-place row replacement or removal", () => {
+  const select = createWildsWorldGeometrySelector();
+  const make = (x:number) => retainReceivedWildsWorldProofs({
+    ...initialWildsWorldProjection(), constructionComponents: {wall:{head:"same", transform:{position:{x}}}}
+  } as unknown as ReturnType<typeof initialWildsWorldProjection>);
+  const source = make(1);
+  const first = select(source)!;
+  assert.notEqual(first.constructionComponents, source.constructionComponents);
+  assert.equal(first.constructionComponents.wall, source.constructionComponents.wall);
+  assert.equal(select(make(1)), first);
+  const moved = make(2).constructionComponents.wall!;
+  source.constructionComponents.wall = moved;
+  const second = select(source)!;
+  assert.notEqual(second, first);
+  assert.equal(second.constructionComponents.wall, moved);
+  assert.notEqual(first.constructionComponents.wall, moved);
+  delete source.constructionComponents.wall;
+  assert.notEqual(select(source), second);
+  assert.equal(second.constructionComponents.wall, moved);
 });

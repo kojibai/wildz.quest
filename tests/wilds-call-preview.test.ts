@@ -75,6 +75,32 @@ test("a cached first sentence does not prevent private preparation of the second
   assert.deepEqual(rendered,["Ari."]);
 });
 
+test("a held opening lets one novel continuation begin before send without changing the spoken split",async()=>{
+  const voice=wildzStreamingVoiceProfile("expression:0000000100000000");
+  const lead="I remember the bend in the river below the old pine.";
+  const ending="That little fox came back carrying a blue feather.";
+  const cache=createVoicePhraseCache(), opening=createConversationOpening(cache);
+  const signal=new AbortController().signal;
+  const spoken=await cache(lead,voice,"gentle",signal,async()=>({samples:new Float32Array([1]),sampleRate:24000}));
+  const novel={samples:new Float32Array([2]),sampleRate:24000};
+  const requested:string[]=[];
+  const render=async(line:string)=>{requested.push(line);return novel;};
+  const reply=lead+" "+ending;
+  opening.prepare(reply,voice,"gentle",render);
+  opening.prepare(reply,voice,"gentle",render);
+  assert.deepEqual(requested,[ending]);
+  const play=opening.take(cache,signal);
+  const missing=async()=>assert.fail("no repeated inference");
+  assert.equal(await play(lead,voice,"gentle",signal,missing),spoken);
+  assert.equal(await play(ending,voice,"gentle",signal,missing),novel);
+  // A short opening that would be read as one breath must stay intact.
+  const short="I see you.";
+  await cache(short,voice,"gentle",signal,async()=>spoken);
+  opening.prepare(short+" That fox came back.",voice,"gentle",render);
+  assert.deepEqual(requested,[ending,short+" That fox came back."]);
+  opening.clear();
+});
+
 test("a corrected name reuses only the installed greeting and keeps the final private word",async t=>{
   const before=Object.getOwnPropertyDescriptor(globalThis,"window");
   const original=globalThis.fetch;

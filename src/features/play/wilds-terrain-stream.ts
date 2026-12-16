@@ -1,9 +1,19 @@
 import type { WildsWorldAddress } from "./wilds-world-address";
-import { originKey } from "./wilds-world-frame";
+import { originKey, sameOrigin } from "./wilds-world-frame";
 import { wildsConstructionGradingPads, wildsConstructionTerrainPadsInBounds, type WildsConstructionTerrainPad } from "./wilds-construction-terrain";
 import { wildsTerrainSurfaceTint } from "./wilds-place-presentation";
 import { WILDS_TERRAIN_TILE_SIZE as SIZE } from "./wilds-terrain-authority";
 import { buildWildsTerrainMeshProjection, gradeWildsTerrainMeshProjection } from "./wilds-terrain-rendering";
+
+type Center = { x: number; z: number; origin?: WildsWorldAddress };
+/** The smallest visible patch extends two tiles in every direction. Only an
+ * adjacent crossing can reuse it during an urgent draw, leaving one full
+ * tile of coverage. Teleports and frame changes always use the new center. */
+export function visibleTerrainCenter(current: Center, rendered: Center) {
+  return sameOrigin(current.origin, rendered.origin)
+    && Math.abs(current.x - rendered.x) <= 1 && Math.abs(current.z - rendered.z) <= 1
+    ? rendered : current;
+}
 
 type Pads = readonly WildsConstructionTerrainPad[];
 

@@ -6,7 +6,7 @@ import { arenaBase, arenaBowl, arenaDeck } from "./wilds-arena-floor";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { projectWildsTreePart } from "./wilds-tree-structure";
 import { createWildsWaterSurface, wildsDeepWaterColors } from "./wilds-water-surface";
-import { createWildsTerrainPatchStream } from "./wilds-terrain-stream";
+import { createWildsTerrainPatchStream, visibleTerrainCenter } from "./wilds-terrain-stream";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
 import { createWildsGrassGeometry } from "./wilds-botanical-geometry";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
@@ -16,7 +16,7 @@ import { createGroundWeather } from "./wilds-ground-weather";
 import { createWildsOrganicGeometry } from "./wilds-organic-geometry";
 import { useWildsRockTexture } from "./wilds-rock-material";
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
@@ -220,8 +220,11 @@ export function WildsEnvironment({
   onSelectOverlook: (overlookId: WildsOverlookId) => void;
 }) {
   const outer = siteSpace.spaceId === "wildz.space.outer.v1";
-  const centerX = Math.floor(player.x / WILDS_TILE_SIZE);
-  const centerZ = Math.floor(player.z / WILDS_TILE_SIZE);
+  // Only the surrounding visual ring can trail the accepted step. The player,
+  // collision, camera, live construction pads and gameplay keep their current pose.
+  const x = Math.floor(player.x / WILDS_TILE_SIZE), z = Math.floor(player.z / WILDS_TILE_SIZE);
+  const center = useMemo(() => ({x, z, origin:player.origin}), [x, z, player.origin]);
+  const {x:centerX, z:centerZ} = visibleTerrainCenter(center, useDeferredValue(center));
   const terrainPads = useMemo(() => Object.freeze(wildsConstructionTerrainPadsInBounds(constructionTerrainPads,
     (centerX - 4) * WILDS_TILE_SIZE, (centerZ - 4) * WILDS_TILE_SIZE,
     (centerX + 5) * WILDS_TILE_SIZE, (centerZ + 5) * WILDS_TILE_SIZE)), [constructionTerrainPads, centerX, centerZ]);

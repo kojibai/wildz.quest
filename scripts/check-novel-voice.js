@@ -2,7 +2,7 @@
 // Pass the basename of the build's wildz-proof-voice.*.js as workerFile.
 // Use an isolated browser. No account or microphone. Each fresh line must
 // have exactly one full render in the real worker, including prepared lines.
-async (page, workerFile) => {
+async (page, workerFile, {continuation=false}={}) => {
   if (!/^wildz-proof-voice\.[a-z0-9]+\.js$/i.test(workerFile)) throw Error("Expected a production Kokoro worker");
   const context=await page.context().browser().newContext({serviceWorkers:"block"});
   const origin="http://127.0.0.1:3197";
@@ -18,7 +18,7 @@ async (page, workerFile) => {
       return route.abort();
     });
     await p.goto(origin);
-    await p.evaluate(async file=>{
+    await p.evaluate(async ({file,continuation})=>{
       const {beginCreatureVoiceStream,createVoicePhraseCache,createConversationOpening}=await import("/src/features/play/creature-voice-playback.js");
       const {wildzStreamingVoiceProfile}=await import("/src/lib/receiz/wildz-voice-lock.js");
       const voice=wildzStreamingVoiceProfile("expression:0123456789abcdef");
@@ -46,6 +46,10 @@ async (page, workerFile) => {
       AudioBufferSourceNode.prototype.start=function(at=0,...args){
         const first=this.buffer.getChannelData(0).findIndex(sample=>Math.abs(sample)>.002);
         const rate=this.playbackRate.value*2**(this.detune.value/1200);
+        if(turn.schedule && first>=0) {
+          const from=Math.max(at,this.context.currentTime);
+          turn.schedule.push({from,to:from+this.buffer.duration/rate});
+        }
         const offset=Math.max(0,at-this.context.currentTime)+(this.context.baseLatency||0)+first/(this.buffer.sampleRate*rate);
         if(first>=0) turn.onset=performance.now()+1000*offset;
         turn.buffers++;
@@ -82,16 +86,39 @@ async (page, workerFile) => {
             stream.finish();
             const played=await stream.completed;
             if(!played || !turn.onset || !turn.pcm || turn.buffers!==1 || workers!==1 ||
-              turn.requests.length!==1 || turn.requests[0]!==text) throw Error("Incomplete or reused audio at line "+(rows.length+1));
+              turn.requests.length!==1 || turn.requests[0]!==text) throw Error("Incomplete or reused audio at line "+(rows.length+1)
+                +" "+JSON.stringify({played,workers,buffers:turn.buffers,requests:turn.requests.length,
+                  started:!!turn.inference,received:!!turn.pcm,scheduled:!!turn.onset,elapsedMs:Math.round(performance.now()-begin)}));
             rows.push({text,previewMs:Math.round(send-begin),pcmMs:Math.round(turn.pcm-begin),
               inferenceMs:turn.inference===undefined?null:Math.round(turn.pcm-turn.inference),
               onsetMs:Math.round(turn.onset-send)});
+          }
+          if (continuation) {
+            // Separate workload. The first breath is still held from line six.
+            // Only the new sentence may run, and it must run before submission.
+            const lead=rows[5].text, tail="A green one just landed on your pack.";
+            const text=lead+" "+tail;
+            const controller=new AbortController();
+            turn={requests:[],buffers:0,schedule:[]};
+            const begin=performance.now();
+            opening.prepare(text,voice,"gentle");
+            if(turn.requests[0]!==tail || turn.buffers)throw Error("Missing or audible continuation preview");
+            await new Promise(resolve=>setTimeout(resolve,2500));
+            const send=performance.now();
+            const stream=beginCreatureVoiceStream("held",voice,{uPulse:1234,fieldContext,neuralOnly:true,conversation:true,
+              temperament:"gentle",phrases:opening.take(phrases,controller.signal)},controller.signal);
+            stream.pushText(text);
+            stream.finish();
+            if(!await stream.completed || workers!==1 || turn.requests.length!==1 || turn.buffers!==2 ||
+              turn.schedule.length!==2 || !turn.pcm) throw Error("Incomplete continuation");
+            rows.push({text,previewMs:Math.round(send-begin),pcmMs:Math.round(turn.pcm-begin),
+              continuationGapMs:Math.round((turn.schedule[1].from-turn.schedule[0].to)*1000)});
           }
           await fieldContext.close();
           return rows;
         })();
       };
-    },workerFile);
+    },{file:workerFile,continuation});
     await p.click("button");
     return await p.evaluate(()=>window.result);
   } finally {await context.close();}

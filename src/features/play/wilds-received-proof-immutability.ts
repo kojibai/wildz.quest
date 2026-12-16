@@ -4,6 +4,19 @@ import { prepareCreationWorldCustody } from './creation/world-worker-custody';
 export const WILDS_WORLD_TRANSFER_PROOF_MAPS = ["constructionProjects", "constructionChunks", "constructionComponents",
   "constructionMaterialContributions", "constructionWorkContributions", "materialLots"] as const;
 const retainedProofs = new WeakSet<object>();
+
+/** Copy only the mutable index. Retained rows are already deeply frozen plain
+ * data. A caller-owned or malformed row needs the ordinary comparison path. */
+export function retainedProofIndex<T extends object>(table: T): T | undefined {
+  const prototype = Object.getPrototypeOf(table);
+  if (prototype !== Object.prototype && prototype !== null) return;
+  for (const key of Reflect.ownKeys(table)) {
+    const field = Object.getOwnPropertyDescriptor(table, key);
+    if (typeof key !== "string" || !field?.enumerable || !("value" in field) || !retainedProofs.has(field.value)) return;
+  }
+  return Object.freeze({...table});
+}
+
 type Rows = [string, unknown][];
 type GeometryContext = { components: Rows; material: Rows; work: Rows };
 const preparedGeometry = new WeakMap<object, GeometryContext>();

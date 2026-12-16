@@ -1,4 +1,6 @@
 import { deeplyImmutable } from "./wilds-construction-geometry";
+import { retainedProofIndex } from "./wilds-received-proof-immutability";
+import { sameProofContents } from "./same-proof-contents";
 import { buildingOffsetReader } from "./wilds-construction-frame";
 import {type WorldPoint} from "./wilds-world-frame";
 import { canonicalPortableCardJson } from "./portable-card";
@@ -11,24 +13,35 @@ type Geometry = Pick<WildsWorldProjection, typeof keys[number]>;
  * harvest, inventory, or settlement data changes, using exact data comparison. */
 export function createWildsWorldGeometrySelector() {
   let previous: Geometry | null = null;
-  const fixed = new Map<string, object>();
-  let signatures = new Map<string, string>();
+  const fixed = new Map<keyof Geometry, object>();
+  const signatures = new Map<keyof Geometry, string>();
   return (world: WildsWorldProjection | null): Geometry | null => {
     if (!world) { previous = null; fixed.clear(); signatures.clear(); return null; }
-    const nextSignatures = new Map(keys.map(key => {
+    let changed = !previous;
+    const next = Object.fromEntries(keys.map(key => {
       const collection = world[key];
-      if (collection && fixed.get(key) === collection) return [key, signatures.get(key)!] as const;
+      const prior = previous?.[key];
+      if (collection && (fixed.get(key) === collection || (collection === prior && !signatures.has(key)))) return [key, prior];
+      // Compare retained proof rows directly, including every nested field on
+      // a worker clone. Never pin the source map itself, which can change in place.
+      const index = collection && key.startsWith("construction") ? retainedProofIndex(collection) : undefined;
+      if (index) {
+        fixed.delete(key);
+        if (prior && !signatures.has(key) && sameProofContents(index, prior)) return [key, prior];
+        signatures.delete(key);
+        changed = true;
+        return [key, index];
+      }
       if (collection && deeplyImmutable(collection)) fixed.set(key, collection);
       else fixed.delete(key);
-      return [key, canonicalPortableCardJson(collection ?? null)] as const;
-    }));
-    if (previous && keys.every(key => signatures.get(key) === nextSignatures.get(key))) return previous;
-    const next = Object.fromEntries(keys.map(key => [key,
-      previous && signatures.get(key) === nextSignatures.get(key) ? previous[key] : world[key]
-    ])) as Geometry;
-    previous = next;
-    signatures = nextSignatures;
-    return next;
+      const signature = canonicalPortableCardJson(collection ?? null);
+      if (previous && signature === signatures.get(key)) return [key, prior];
+      signatures.set(key, signature);
+      changed = true;
+      return [key, collection];
+    })) as Geometry;
+    if (changed) previous = next;
+    return previous;
   };
 }
 
