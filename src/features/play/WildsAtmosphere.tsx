@@ -51,6 +51,7 @@ export function useWildsCelestialKey(expression: KaiWorldExpression) {
 }
 
 export function WildsAtmosphere({
+  room,
   celestialKey,
   encounter,
   missionProgress,
@@ -61,6 +62,7 @@ export function WildsAtmosphere({
   submerged,
   interior = false
 }: {
+  room?: React.RefObject<number>;
   celestialKey: ReturnType<typeof useWildsCelestialKey>;
   encounter: PlayState["encounter"];
   missionProgress: number;
@@ -88,6 +90,19 @@ export function WildsAtmosphere({
   const fillColor = useMemo(() => new THREE.Color("#e0edff")
     .lerp(new THREE.Color("#9fb8ff"), THREE.MathUtils.smoothstep(expression.night.amount, 0, .65)),
   [expression.night.amount]);
+  const fill = useRef<THREE.DirectionalLight>(null);
+  const daylight = useMemo(() => new THREE.Color(fillColor), [fillColor]);
+  const lamplight = useMemo(() => new THREE.Color("#ffd29c"), []);
+  const baseFill = nightRig.characterFill * .6 + nightRig.rim + .54 * (1 - expression.night.amount);
+  const previous = useRef(-1);
+  useLayoutEffect(() => { previous.current = -1; }, [daylight, baseFill, interior, expression.night.amount]);
+  useFrame(() => {
+    const mix = room?.current ?? 0;
+    if (!fill.current || mix === previous.current) return;
+    previous.current = mix;
+    fill.current.color.copy(daylight).lerp(lamplight, .68 * mix);
+    fill.current.intensity = baseFill + mix * (.17 + .68 * expression.night.amount);
+  });
   if (interior) return <group name="cave-local-lighting">
     <ambientLight intensity={.012} color="#5b6770" />
     <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
@@ -110,20 +125,20 @@ export function WildsAtmosphere({
         shadow-mapSize-height={qualityProfile.shadowMapSize}
         shadow-mapSize-width={qualityProfile.shadowMapSize}
       />
-      <directionalLight color={fillColor} intensity={nightRig.characterFill * 0.6 + nightRig.rim + .54 * (1 - expression.night.amount)}
+      <directionalLight ref={fill} color={fillColor} intensity={baseFill}
         position={[3 - celestialKey.position[0] * .38, 4, 6 - celestialKey.position[2] * .38]} />
       <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
-      <SunShafts color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />
-      <PollenDrift submerged={submerged} count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />
+      <SunShafts room={room} color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />
+      <PollenDrift room={room} submerged={submerged} count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />
       {hot ? <FoliageSurge /> : null}
     </group>
   );
 }
 
-function SunShafts({ strength, color }: { strength: number; color: string }) {
+function SunShafts({ room, strength, color }: { room?: React.RefObject<number>; strength: number; color: string }) {
   const shaftsMaterial = useRef<THREE.MeshBasicMaterial>(null);
   useFrame(({ scene }) => {
-    if (shaftsMaterial.current) shaftsMaterial.current.opacity = strength * (1 - .72 * (wildsFieldForScene(scene)?.rain ?? 0));
+    if (shaftsMaterial.current) shaftsMaterial.current.opacity = strength * (1 - (room?.current ?? 0)) * (1 - .72 * (wildsFieldForScene(scene)?.rain ?? 0));
   });
   const geometry = useMemo(() => {
     const positions: number[] = [];
@@ -162,7 +177,7 @@ function SunShafts({ strength, color }: { strength: number; color: string }) {
   );
 }
 
-function PollenDrift({ count, weather, speed, tint, submerged }: { submerged?: React.RefObject<boolean>; count: number; weather: string; speed: number; tint: string }) {
+function PollenDrift({ count, weather, speed, tint, submerged, room }: { room?:React.RefObject<number>; submerged?: React.RefObject<boolean>; count: number; weather: string; speed: number; tint: string }) {
   const readability = useWildsReadability();
   const uniforms = useMemo(() => createDriftUniforms("#ffffff"), []);
   const material = useRef<THREE.ShaderMaterial>(null);
@@ -208,7 +223,7 @@ function PollenDrift({ count, weather, speed, tint, submerged }: { submerged?: R
     drift.squall.value = readability.motionScale ? squall : 0;
     drift.snowfall.value = snow;
     drift.rainfall.value = rain;
-    drift.opacity.value = snow ? .66 + .32 * snow : rain ? .36 + .45 * rain : .68 * pollen.current.intensity;
+    drift.opacity.value = (1 - (room?.current ?? 0)) * (snow ? .66 + .32 * snow : rain ? .36 + .45 * rain : .68 * pollen.current.intensity);
     if (!readability.motionScale) {
       air.set(0, 0, 0);
       return;

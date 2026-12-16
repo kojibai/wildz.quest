@@ -158,6 +158,7 @@ import {
 import { installWildsWorldKeyboardInput } from "@/features/play/world-keyboard-routing";
 import { createWildsBattleFeedback } from "./wilds-battle-motion";
 import { isLivingCardAsset } from "./living-card-types";
+import { roomAmbience } from "./wilds-room-ambience";
 import { projectWildsAudioScene } from "@/features/play/wilds-audio-scene";
 import { projectWildsBiome } from "@/features/play/wilds-biome";
 import type { WildsSettlementDistrictId } from "@/features/play/wilds-settlements";
@@ -2420,6 +2421,9 @@ export function PlayCampaign({
   const commitArenaSettlement = useCallback((settlement: ArenaSettlement) => setState((current) => {
     return applyCommittedArenaSettlement(current, settlement);
   }), []);
+  const underRoof = useMemo(() => aerialMode === "ground" &&
+    roomAmbience(state.siteSpace, activeShowcase, livingPhysicalObstacles, creationNavigation, playerStructureSupport),
+    [aerialMode, state.siteSpace, activeShowcase, livingPhysicalObstacles, creationNavigation, playerStructureSupport]);
   const audioScene = useMemo(() => {
     const biome = projectWildsBiome(
       Math.floor(state.player.x / 12),
@@ -2431,6 +2435,7 @@ export function PlayCampaign({
     const hpRatio = state.battle?.player.hpRatio ?? 1;
     const encounterProximity = "proximity" in state.encounter ? state.encounter.proximity : "cold";
     return projectWildsAudioScene({
+      underRoof,
       position: state.player,
       biome: biome.chapterId,
       districtId: activeLandmarkId === "wayfinder-hollow" ? activeDistrictId : null,
@@ -2444,7 +2449,7 @@ export function PlayCampaign({
       memorial: false,
       reducedMotion
     });
-  }, [activeDistrictId, activeLandmarkId, kaiExpression.dayPhase, reducedMotion, state.battle, state.encounter, state.missionProgress, state.player, state.worldMastery]);
+  }, [underRoof, activeDistrictId, activeLandmarkId, kaiExpression.dayPhase, reducedMotion, state.battle, state.encounter, state.missionProgress, state.player, state.worldMastery]);
   const embodiedCanopy = useMemo(() => siteRuntime.sites.some(site => site.key === state.siteSpace.siteKey && site.family === "canopy-route"), [siteRuntime.sites, state.siteSpace.siteKey]);
   const embodiedSnapshot: WildsEmbodiedSnapshot = {
     listener: aquaticPresentation.mode === "swim" ? { ...state.siteSpace.position, y: aquaticPresentation.actorWorldY } : state.siteSpace.position,
@@ -5013,6 +5018,7 @@ export function PlayCampaign({
             tabIndex={-1}
           >
             <WildsWorldCanvas
+              underRoof={underRoof}
               field={{
                 enabled: fieldAvailable && worldVisible && worldDrawn && !conversation?.transmission && !conversation?.mini && !farewell,
                 sensor: trailSensor, bondResponse, workReply, talking: !!conversation, onCall: conversation?.mini ? true :

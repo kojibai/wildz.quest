@@ -38,27 +38,51 @@ export type WildsLiveAtlasPresence = {
   clusters: WildsAtlasPlayerCluster[];
 };
 
+function samePlay(a:WildsPresence["play"], b:WildsPresence["play"]) {
+  if (a === b) return true;
+  if (!a || !b || a.site !== b.site) return false;
+  if (a.kind === "race") return b.kind === "race" && a.gate === b.gate && a.ms === b.ms;
+  return b.kind === "table" && a.stood === b.stood && a.cards.length === b.cards.length
+    && a.cards.every((card,i) => card === b.cards[i]);
+}
+
+function sameRoaming(a:WildsPresence["roamingCreatures"], b:WildsPresence["roamingCreatures"]) {
+  if (a === b) return true;
+  if (!a?.length || !b?.length) return !a?.length && !b?.length;
+  if (a.length !== b.length) return false;
+  for (let i=0; i<a.length; i++) {
+    const x=a[i]!, y=b[i]!;
+    if (x !== y && (x.assetId !== y.assetId || x.proofDigest !== y.proofDigest || x.name !== y.name ||
+      x.x !== y.x || x.z !== y.z || x.phase !== y.phase || x.returning !== y.returning ||
+      x.ownerId !== y.ownerId || x.ownerHandle !== y.ownerHandle)) return false;
+  }
+  return true;
+}
+
 export function sameWildsMultiplayerPresence(left: WildsPresence[], right: WildsPresence[]) {
   if (left.length !== right.length) return false;
   return left.every((player, index) => {
     const candidate = right[index];
+    if (candidate === player) return true;
     return Boolean(candidate
       && player.playerId === candidate.playerId
       && player.handle === candidate.handle
       && player.style === candidate.style
       && player.x === candidate.x
       && player.z === candidate.z
+      && player.heading === candidate.heading
+      && player.practice === candidate.practice
       && player.status === candidate.status
       && player.lastSeenAt === candidate.lastSeenAt
       && player.activeCard.proofDigest === candidate.activeCard.proofDigest
-      && (player.play === candidate.play || JSON.stringify(player.play) === JSON.stringify(candidate.play))
+      && samePlay(player.play, candidate.play)
       && player.walkingParty?.length === candidate.walkingParty?.length
       && (!player.walkingParty || player.walkingParty.every((mate,i) => {
         const other = candidate.walkingParty?.[i];
-        return other?.assetId === mate.assetId && other.slot === mate.slot && other.look.proofDigest === mate.look.proofDigest
+        return other?.assetId === mate.assetId && other.name === mate.name && other.slot === mate.slot && other.look.proofDigest === mate.look.proofDigest
           && other.dx === mate.dx && other.dz === mate.dz;
       }))
-      && JSON.stringify(player.roamingCreatures ?? []) === JSON.stringify(candidate.roamingCreatures ?? []));
+      && sameRoaming(player.roamingCreatures,candidate.roamingCreatures));
   });
 }
 
@@ -325,9 +349,11 @@ export function useWildsMultiplayer(input: WalkingInputs & {
       if (nearby.length) startTransition(() => setAtlasPresence(prior => {
         const players = full ? livePeers(prior?.players ?? [], nearby) : fieldPeers(prior?.players ?? [], nearby, keep);
         // A heartbeat can arrive before the first atlas packet in a room.
-        const crowd = prior?.crowd?.length ? prior.crowd :
-          mergeWalkingCrowd(EMPTY_CROWD, EMPTY_CROWD, nearby, result.actor.playerId, current.position);
-        return prior && sameWildsMultiplayerPresence(prior.players, players)
+        // The atlas owns the large silhouette batch. Only rebuild it on a
+        // heartbeat for first contact or an explicit withdrawal.
+        const crowd = prior?.crowd?.length && !nearby.some(p => p.status === "private") ? prior.crowd :
+          mergeWalkingCrowd(prior?.crowd ?? EMPTY_CROWD, EMPTY_CROWD, nearby, result.actor.playerId, current.position);
+        return prior && prior.crowd === crowd && sameWildsMultiplayerPresence(prior.players, players)
           ? prior : { ...prior, players, crowd, clusters: prior?.clusters ?? [] };
       }));
       const requiresAttention = result.snapshot.challenges.some((challenge) => (
@@ -517,7 +543,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
           const players = globalView ? livePeers(previous?.players ?? [], incoming)
             : fieldPeers(previous?.players ?? [], incoming, keep);
           const crowd = mergeWalkingCrowd(previous?.crowd ?? EMPTY_CROWD, result.crowd ?? EMPTY_CROWD,
-            globalView ? close : players, actor.current, current.position);
+            globalView ? close : players, actor.current, current.position, Date.now(), incoming);
           const sameClusters = previous?.clusters.length === clusters.length && clusters.every((cluster, index) => {
             const prior = previous.clusters[index];
             return prior?.id === cluster.id && prior.count === cluster.count;

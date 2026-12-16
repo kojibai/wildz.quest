@@ -1,3 +1,4 @@
+import { roomAmbience } from "../src/features/play/wilds-room-ambience";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { WILDS_BUILDING_SHOWCASES } from "../src/features/play/wilds-building-showcases";
@@ -50,11 +51,13 @@ for (const building of WILDS_BUILDING_SHOWCASES) {
     for(let i=0;i<20 && player.player.x>table.x;i++) walk(-1,0);
     for(let i=0;i<20 && !atFieldTable(table,player.siteSpace.position);i++) walk(0,-1);
     assert.ok(inShowcaseHall(building,player.siteSpace));
+    assert.ok(roomAmbience(player.siteSpace,building,[]));
     assert.ok(atFieldTable(table,player.siteSpace.position));
     assert.ok(!atFieldTable(table,{...player.siteSpace.position, y:table.y+3}));
     for(let i=0;i<24 && player.player.x<x-.18;i++) walk(1,0);
     for(let i=0;i<32 && player.player.z<z;i++) walk(0,1);
     assert.ok(!inShowcaseHall(building,player.siteSpace));
+    assert.ok(!roomAmbience(player.siteSpace,building,[]));
     let running = race;
     for(const gate of race.gates) {
       for(let i=0;i<50;i++) {

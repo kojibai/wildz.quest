@@ -149,6 +149,7 @@ export type WildsAudioContextLike = {
   close(): Promise<void>;
   createOscillator(): OscillatorLike;
   createGain(): GainLike;
+  createBiquadFilter?(): {type:string; frequency:AudioParamLike; Q:AudioParamLike; connect(target:unknown):void; disconnect():void};
   createBufferSource?(): AudioBufferSourceLike;
   decodeAudioData?(data: ArrayBuffer): Promise<unknown>;
   createStereoPanner?(): { pan: AudioParamLike; connect(target: unknown): void; disconnect(): void };
@@ -486,8 +487,39 @@ export function createWildsAudioRuntime(
     programMemory = { ...programMemory, activeProgramId: null, enteredAt: 0 };
   };
 
+  // One continuous outdoor bed. Doorways change only its tone and level,
+  // leaving the playback position, music, voice and interactions alone.
+  let sheltered = false;
+  let outdoor: { gain:GainLike; filter:ReturnType<NonNullable<WildsAudioContextLike["createBiquadFilter"]>> } | undefined;
+  function outdoorDestination(ctx:WildsAudioContextLike) {
+    if (!ctx.createBiquadFilter) return ctx.destination;
+    if (!outdoor) {
+      const gain = ctx.createGain(), filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.Q.setValueAtTime(-3,ctx.currentTime);
+      filter.frequency.setValueAtTime(sheltered ? 1650 : 20000,ctx.currentTime);
+      gain.gain.setValueAtTime(sheltered ? .42 : 1,ctx.currentTime);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      outdoor = {gain,filter};
+    }
+    return outdoor.filter;
+  }
+  function setSheltered(next:boolean, now:number) {
+    if (sheltered === next) return;
+    sheltered = next;
+    if (!outdoor) return;
+    const adjust = (param:AudioParamLike, value:number) => {
+      holdGain(param,now,param.value ?? value);
+      param.exponentialRampToValueAtTime(value, now + .3);
+    };
+    adjust(outdoor.filter.frequency,next ? 1650 : 20000);
+    adjust(outdoor.gain.gain,next ? .42 : 1);
+  }
+
   const setScene = async (scene: WildsAudioScene) => {
     if (!context || !unlocked || destroyed || settings.muted) return programMemory.activeProgramId;
+    setSheltered(!!scene.underRoof, context.currentTime);
     const request = ++sceneRequest;
     const nowMs = Date.now();
     const next = selectWildsAudioProgram(scene, programMemory, nowMs);
@@ -533,7 +565,7 @@ export function createWildsAudioRuntime(
         gain.gain.exponentialRampToValueAtTime(volume, end);
       }
       source.connect(gain);
-      gain.connect(context.destination);
+      gain.connect(asset.kind === "ambience" ? outdoorDestination(context) : context.destination);
       source.onended = () => { source.disconnect(); gain.disconnect(); };
       source.start(now);
       programSources.push({ source, gain, kind: asset.kind });
@@ -638,6 +670,9 @@ export function createWildsAudioRuntime(
       });
       activeSources.clear();
       stopProgram();
+      outdoor?.filter.disconnect();
+      outdoor?.gain.disconnect();
+      outdoor = undefined;
       buffers.clear();
       unavailableOffline.clear();
       const activeContext = context;

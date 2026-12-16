@@ -226,3 +226,30 @@ it("softens both startup bass tones and the first decoded mix without restarting
   assert.deepEqual(gains,before);
   await runtime.destroy();
 });
+
+it("crossing a doorway filters the ambience without restarting any sources",async()=>{
+  let starts=0, filters=0, disconnected=0;
+  const frequencies:number[]=[];
+  const param={setValueAtTime(){},exponentialRampToValueAtTime(){}};
+  const runtime=createWildsAudioRuntime(()=>({currentTime:1,destination:{},resume:async()=>{},close:async()=>{},
+    createOscillator:()=>({type:"sine",frequency:param,connect(){},disconnect(){},start(){},stop(){}}),
+    createGain:()=>({gain:param,connect(){},disconnect(){}}),
+    createBiquadFilter:()=>{filters++;return {type:"lowpass",Q:param,
+      frequency:{...param,exponentialRampToValueAtTime(value){frequencies.push(value);}},
+      connect(){},disconnect(){disconnected++;}};},
+    decodeAudioData:async()=>({}),
+    createBufferSource:()=>({buffer:null,connect(){},disconnect(){},start(){starts++;},stop(){}})
+  }),async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(1)}));
+  await runtime.unlock();
+  const scene=projectWildsAudioScene({position:{x:80,z:80}});
+  await runtime.setScene(scene);
+  const initial=starts;
+  assert.ok(initial>=2);
+  for(let i=0;i<100;i++)await runtime.setScene({...scene,underRoof:true});
+  await runtime.setScene(scene);
+  assert.equal(starts,initial);
+  assert.equal(filters,1);
+  assert.deepEqual(frequencies,[1650,20000]);
+  await runtime.destroy();
+  assert.equal(disconnected,1);
+});

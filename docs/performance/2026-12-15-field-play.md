@@ -43,7 +43,31 @@ For the mobile checks, run `pnpm dev -H 127.0.0.1 -p 3193` and use a WebKit Play
 Physical iPhone thermal behavior, live payment delivery, multiplayer load and human tournament play need separate qualification.
 
 
+## Walking together and crossing a doorway
+
+At Alderspan Manor, walk from the porch onto the hall floor, turn around and walk out. The explorer stays on the same map. The existing fill light warms, nearby weather fades and the third-person lens widens by three degrees. First person, reduced motion, aiming and vista views keep their existing lens. Reedglass and Cinderwatch use their own hall footprints. Built overhead solids and a trail shelter's supported deck also give cover. Standing on top of the roof does not. These changes use existing places, movement and camera controls.
+
+The audio runtime routes the outdoor ambience through one reusable filter and gain pair. Crossing the threshold ramps the cutoff and level over 300 ms. A test with 100 identical indoor updates followed by an exit observed two filter ramps, no new playback starts and one filter release on teardown. The music and dialogue paths stay separate. This is a graph test with a simulated audio context. No new samples or external audio services are required.
+
+Room and atlas messages can describe the same explorer at the same time. A compact copy of the same position, status and lead can omit the walking party or game. Preserve those details for that sample. Honor a newer sample, an explicit empty party, a changed lead and privacy withdrawals. The observer never extends the existing 15-second lease. This affects temporary public poses only. The held card, history, custody and synchronization contracts are unchanged.
+
+| Local check | Observation |
+| --- | --- |
+| WebKit touch, 390 × 844, game APIs returning 503 | Alderspan porch → hall → porch. The lens settled at 40°, 43°, 40°. The hall surface appeared only inside. Same route and outer world throughout. |
+| Two WebKit guests, local multiplayer and atlas | Both compared Lantern 21 hands and finished the course. Both displayed the two 4.1 s finishes. No page errors. |
+| 64 unchanged explorers with 32 roaming creatures each | Warm comparison p95 fell from 1.6612 to 0.0654 ms across 400 comparisons. |
+| 10,000 structures, 10,000 weather queries | Warm query p95 fell from 0.0866 to 0.0010 ms. The frame loop can reuse the nearby set for up to two metres of travel per axis and still evaluates the current wind at the current point. |
+
+The last two rows compare isolated local CPU work against `c6ff32b4`. They exclude index construction, transport and rendering. Run `node scripts/benchmark-walking-presence.mjs` after `pnpm test`. With the development server on loopback port 3193, run `scripts/check-room-crossing.js` and `scripts/check-shared-field.js` as WebKit Playwright CLI scripts. The crossing captures porch, inside and return images under `output/playwright`.
+
+The local production build repeated the 256-card, 1,000-row atlas check. Across 1,791 callback intervals the maximum was 43 ms. Walk and flight p95 were 22 and 20 ms. The three foundation previews were outside placement range. This measures interaction with Build, not a successful placement.
+
+Longer runs with `scripts/check-gameplay-soak.js` on port 3197 captured 10,000 intervals each. Flight and walking had 23 above 50 ms (maximum 122 ms), with 21 concentrated in two rounds. Water had 16 above 50 ms (maximum 104 ms). No JavaScript errors or lost WebGL contexts were recorded. These are desktop WebKit callback measurements, not iPhone display or thermal measurements. The earlier 210 ms interval did not repeat and its cause is unresolved.
+
+`node scripts/test-wilds-walking-scale.mjs 250000` observed no missing partners or regressions over 500,000 simulated checks and a 26-region crossing. Twenty queries in a 250,001-actor plaza retained the selected partner (median 0.486 ms). Only the existing bounded nearby set is delivered. This does not measure simultaneous network clients.
+
 ## Review references
 
 - Three.js gameplay systems — gameplay workflows, physics engine selection and new game definition of done. Keep one movement reducer and world camera, with local grounded gate checks.
 - Three.js debug profiler — debug profile, scene debugging, performance profile and mobile input checklists. Separate CPU work, browser callback intervals, gesture paths and device behavior.
+- Three.js audio generator — audio workflows. Reuse the ambience bus and verify transition, playback ownership and disposal. No asset generation needed.

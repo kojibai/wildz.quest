@@ -24,16 +24,30 @@ export type WildsAdditionalGroundSupport = (point:Point,inset:number,footY:numbe
 export type WildsGroundElevationAt = (point: Point) => number;
 const livingObstacleIndexes = new WeakMap<readonly WildsTerrainObstacle[], ReturnType<typeof buildWildsObstacleIndex>>();
 
-/** Arrays are immutable world projections; a new world snapshot gets a new index. */
-export function nearbyWildsMovementObstacles(obstacles: readonly WildsTerrainObstacle[], start: Point, target: Point, radius: number) {
-  if (obstacles.length < 64) return obstacles;
-  const travel = Math.hypot(target.x - start.x, target.z - start.z);
-  if (!Number.isFinite(travel) || travel > 128) return obstacles;
+function livingObstacleIndex(obstacles: readonly WildsTerrainObstacle[]) {
   let index = livingObstacleIndexes.get(obstacles);
   if (!index) {
     index = buildWildsObstacleIndex(obstacles);
     livingObstacleIndexes.set(obstacles, index);
   }
+  return index;
+}
+
+// Cover is a point query. There is no collision push-out that could carry
+// the listener into another cell, even when standing directly under a roof.
+export function nearbyWildsCover(obstacles: readonly WildsTerrainObstacle[], point: Point, reach: number) {
+  if (obstacles.length < 64) return obstacles;
+  return queryWildsObstacles(livingObstacleIndex(obstacles), {
+    minX: point.x - reach, maxX: point.x + reach, minZ: point.z - reach, maxZ: point.z + reach
+  });
+}
+
+/** Arrays are immutable world projections; a new world snapshot gets a new index. */
+export function nearbyWildsMovementObstacles(obstacles: readonly WildsTerrainObstacle[], start: Point, target: Point, radius: number) {
+  if (obstacles.length < 64) return obstacles;
+  const travel = Math.hypot(target.x - start.x, target.z - start.z);
+  if (!Number.isFinite(travel) || travel > 128) return obstacles;
+  const index = livingObstacleIndex(obstacles);
   // Sliding cannot increase remaining travel. Include a generous contact margin.
   const reach = travel * 2 + radius + .1;
   const nearby = queryWildsObstacles(index, { minX: start.x - reach, maxX: start.x + reach, minZ: start.z - reach, maxZ: start.z + reach });

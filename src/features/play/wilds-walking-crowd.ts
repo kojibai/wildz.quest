@@ -14,7 +14,7 @@ export function crowdPose(p: WildsPresence, seen = Date.parse(p.lastSeenAt)): Cr
 // Merge only on packet arrival. Let the full actors take over by identity,
 // without creating another avatar, a second presence lease or a second poll.
 export function mergeWalkingCrowd(previous: readonly CrowdPose[], incoming: readonly CrowdPose[],
-  players: readonly WildsPresence[], self: string, center: {x:number; z:number}, now = Date.now()) {
+  players: readonly WildsPresence[], self: string, center: {x:number; z:number}, now = Date.now(), raw = players) {
   if (!previous.length && !incoming.length && !players.length) return EMPTY_CROWD;
   const outside = new Map<string,number>();
   const rows = new Map<string, CrowdPose>();
@@ -34,7 +34,12 @@ export function mergeWalkingCrowd(previous: readonly CrowdPose[], incoming: read
   for (const p of players) if (p.status !== "private") admit(crowdPose(p));
   incoming.forEach(admit);
   previous.forEach(admit);
-  for (const p of players) if (p.status === "private") rows.delete(p.playerId);
+  // livePeers has already removed private rows. Apply the withdrawal to
+  // silhouettes too, including a cached one from the last visible packet.
+  for (const p of raw) if (p.status === "private") {
+    const visible = rows.get(p.playerId);
+    if (visible && Date.parse(p.lastSeenAt) >= visible[4]) rows.delete(p.playerId);
+  }
   if (!rows.size) return EMPTY_CROWD;
   if (rows.size === previous.length && previous.every(p => {
     const row = rows.get(p[0]);

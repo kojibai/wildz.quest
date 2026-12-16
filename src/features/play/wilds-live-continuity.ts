@@ -9,7 +9,19 @@ export function livePeers(previous: readonly WildsPresence[], incoming: readonly
     const seen = Date.parse(player.lastSeenAt);
     if (!Number.isFinite(seen) || Math.abs(now - seen) > WILDS_PRESENCE_TTL_MS) return;
     const old = peers.get(player.playerId);
-    if (!old || seen >= Date.parse(old.lastSeenAt)) peers.set(player.playerId, player);
+    const prior = old && Date.parse(old.lastSeenAt);
+    if (!old || prior === undefined || seen > prior) {
+      peers.set(player.playerId,player);
+    } else if (seen === prior && old.status !== "private") {
+      // A room and a distant atlas projection may describe the same pose.
+      // A compact projection omits detail. Never carry it into a later pose,
+      // a new lead, an explicit empty party or a privacy change.
+      const samePose = old.status === player.status && old.x === player.x && old.z === player.z &&
+        old.activeCard.proofDigest === player.activeCard.proofDigest;
+      const party = samePose && !player.walkingParty && old.walkingParty;
+      const play = samePose && !player.play && old.play;
+      peers.set(player.playerId,party || play ? {...player,...(party && {walkingParty:party}),...(play && {play})} : player);
+    }
   }
   previous.forEach(add);
   incoming.forEach(add);

@@ -1,3 +1,4 @@
+import {livePeers} from "../src/features/play/wilds-live-continuity";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import { sealCollectedCard } from "../src/features/play/portable-card";
@@ -29,6 +30,11 @@ test("the nearby party is derived from each sealed card and survives compact mov
   const view=(x:number)=>getWildsAtlasPresence({field:true,actorId:"viewer",center:{x,z:0},now:Date.parse(capturedAt)});
   assert.deepEqual(view(1).players[0]?.walkingParty,walkingParty);
   assert.equal(view(40).players[0]?.walkingParty,undefined);
+  const near=view(1).players, far=view(40).players, now=Date.parse(capturedAt);
+  assert.deepEqual(livePeers(near,far,now)[0]?.walkingParty,walkingParty);
+  assert.deepEqual(livePeers(far,near,now)[0]?.walkingParty,walkingParty);
+  assert.deepEqual(livePeers(near,[{...self,walkingParty:[]}],now)[0]?.walkingParty,[]);
+  assert.equal(livePeers(near,[{...far[0]!,lastSeenAt:new Date(now+1).toISOString()}],now+1)[0]?.walkingParty,undefined);
   const next=walkingPartyForHeartbeat(actor,activeCard,{...compact,support:compact.support!.slice().reverse()});
   assert.equal(sameWildsMultiplayerPresence([self],[{...self,walkingParty:next}]),false);
   const swapped=buildWildsMultiplayerHeartbeatBody({...input,admitted:card=>card!==input.card},true);

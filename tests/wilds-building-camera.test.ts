@@ -74,6 +74,20 @@ function mountCamera(desired:THREE.Vector3,projection?:CreationPhysicalProjectio
   };
 }
 
+test('a sheltered lens preserves reduced motion and first person, then restores the outdoor view',()=>{
+  const mounted=mountCamera(new THREE.Vector3(4.2,6.1,6.6));
+  const room={current:1};
+  Object.assign(mounted.props,{room,qualityReducedMotion:true});
+  mounted.render();mounted.frame();assert.equal(mounted.camera.fov,40);
+  Object.assign(mounted.props,{qualityReducedMotion:false});
+  mounted.render();mounted.frame();assert.equal(mounted.camera.fov,43);
+  mounted.props.firstPerson=true;
+  mounted.render();mounted.frame();assert.equal(mounted.camera.fov,64);
+  mounted.props.firstPerson=false;room.current=0;
+  mounted.render();mounted.frame();assert.equal(mounted.camera.fov,40);
+  mounted.unchangedAuthority();
+});
+
 test('first person uses the existing camera and returns to the prior orbit on real wheel zoom',()=>{
   const mounted=mountCamera(new THREE.Vector3(0,2.1,5.8),undefined,[],true);
   mounted.frame();const radius=mounted.orbit.object.position.distanceTo(mounted.orbit.target);

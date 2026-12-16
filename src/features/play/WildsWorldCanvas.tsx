@@ -76,6 +76,8 @@ import type { BattleFighter } from "@/features/play/battle-engine";
 import type { HotspotCover } from "@/features/play/hidden-hotspots";
 import type { WildsPresence } from "@/features/play/multiplayer-core";
 import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
+import { roomBlend } from "./wilds-room-ambience";
+import { nearbyWildsCover } from "./wilds-grounded-movement";
 import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
 import { WildsEnvironment } from "@/features/play/WildsEnvironment";
 import { canSleepInWildsBed, resolveWildsConstructionFunction, projectWildsBedSleepPose } from "./wilds-construction-function";
@@ -195,6 +197,7 @@ export function WildsWorldCanvas({
   burrowPreview,
   constructionPreview,
   creationPreview,
+  underRoof = false,
   creationNavigation,
   creationSource,
   creationWorldId,
@@ -282,6 +285,7 @@ export function WildsWorldCanvas({
   burrowPreview?: WildsBurrowPreview | null;
   constructionPreview?: WildsBlueprintPlacement | null;
   creationPreview?: CreationPreview | null;
+  underRoof?:boolean;
   creationNavigation?:CreationNavigation;
   creationSource?:Pick<CreationPhysicalSnapshot,'projections'|'definitions'>;
   creationWorldId?:string;
@@ -361,7 +365,7 @@ export function WildsWorldCanvas({
   const [startupPrepared, setStartupPrepared] = useState(false);
   const order = useRef(0);
   const expedited = useMemo(createImmediateMovementScene, []);
-  const scene = { order: ++order.current, content: <WildsScene fieldGame={fieldGame} duel={duel} look={look} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
+  const scene = { order: ++order.current, content: <WildsScene underRoof={underRoof} fieldGame={fieldGame} duel={duel} look={look} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
   useLayoutEffect(() => {
     if (!presentJoystickMovement || !startupPrepared || suspended) return;
     // The input handler calls this after the gameplay root commits its accepted
@@ -461,6 +465,7 @@ function WildsScene({
   burrowPreview,
   constructionPreview,
   creationPreview,
+  underRoof = false,
   creationNavigation,
   creationSource,
   creationWorldId,
@@ -542,6 +547,7 @@ function WildsScene({
   burrowPreview?: WildsBurrowPreview | null;
   constructionPreview?: WildsBlueprintPlacement | null;
   creationPreview?: CreationPreview | null;
+  underRoof?:boolean;
   creationNavigation?:CreationNavigation;
   creationSource?:Pick<CreationPhysicalSnapshot,'projections'|'definitions'>;
   creationWorldId?:string;
@@ -617,6 +623,8 @@ function WildsScene({
   const flashlightLens = useRef<THREE.Mesh>(null);
   const normalizedVisualSettings = useMemo(() => normalizeWildsVisualSettings(visualSettings), [visualSettings]);
   const interior = siteSpace.spaceId !== "wildz.space.outer.v1";
+  const room = useRef(Number(underRoof));
+  useFrame((_,dt) => { room.current = roomBlend(room.current, underRoof, dt); }, -2);
   const darkness = projectWildsAuthoredDarkness({
     encounter: state.encounter,
     player: state.player,
@@ -772,8 +780,8 @@ function WildsScene({
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
       {!interior && <WildsCelestialSky expression={kaiExpression} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
-      <WildsAtmosphere submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
-      <CameraRig equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
+      <WildsAtmosphere room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
+      <CameraRig qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
       <WildsUnderwaterAtmosphere vertical={verticalTraversalRef} flow={flow} surfaceY={aquaticPresentation.waterSurfaceY}
         cameraSubmergedRef={actualCameraSubmergedRef} qualityProfile={qualityProfile} surfaceFog={interior ? "#020304" : kaiFog} surfaceFogFar={interior ? 22 : fogFar} surfaceFogNear={interior ? 2 : fogNear} surfaceSky={interior ? "#020304" : kaiSky} />
       {WILDS_DIAGNOSTICS_ENABLED ? <WildsDiagnostics environment={{
@@ -968,6 +976,9 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
   const weatherSample = useRef(createWildsKaiWeatherSample());
   const weatherExposure = useRef({ rain: 0, wind: 1, sheltered: false });
   const weatherPoint = useRef({ x: 0, y: 0, z: 0 });
+  // Reuse the movement index. The exposure test can only see six metres
+  // upwind. Keep a margin so sub-metre motion needs no new query.
+  const windCover = useRef<{source:typeof livingPhysicalObstacles; x:number; z:number; nearby:typeof livingPhysicalObstacles} | null>(null);
   const hasFlight = capabilities.includes("flight");
   const hasGlide = capabilities.includes("glide");
   const hasSwim = capabilities.includes("swim");
@@ -1026,7 +1037,12 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
       writeWildsKaiWeather(weatherSample.current, kaiUPulse, player.x, player.z);
       weatherPoint.current.x = player.x; weatherPoint.current.z = player.z;
       weatherPoint.current.y = currentVertical.worldY;
-      writeWildsWeatherExposure(weatherExposure.current, weatherSample.current, weatherPoint.current, livingPhysicalObstacles);
+      let cover = windCover.current;
+      if (!cover || cover.source !== livingPhysicalObstacles || Math.abs(cover.x-player.x)>2 || Math.abs(cover.z-player.z)>2) {
+        cover = windCover.current = {source:livingPhysicalObstacles, x:player.x, z:player.z,
+          nearby:nearbyWildsCover(livingPhysicalObstacles,player,8)};
+      }
+      writeWildsWeatherExposure(weatherExposure.current, weatherSample.current, weatherPoint.current, cover.nearby);
       aerialInput.weatherLoad = weatherSample.current.flightLoad * weatherExposure.current.wind;
     }
     aerialInput.bodyReadiness = swimStamina;
@@ -2053,7 +2069,9 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
   );
 }
 
-function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38, eyePoseRef, onExitFirstPerson = () => {}, terrainElevation, actualCameraSubmergedRef, verticalTraversalRef, aquaticPresentation, onCameraHeadingChange, vistaHeading, siteRuntime, siteSpace, player }: {
+function CameraRig({ qualityReducedMotion, room, equipmentControlsRef, firstPerson = false, eyeHeight = 1.38, eyePoseRef, onExitFirstPerson = () => {}, terrainElevation, actualCameraSubmergedRef, verticalTraversalRef, aquaticPresentation, onCameraHeadingChange, vistaHeading, siteRuntime, siteSpace, player }: {
+  qualityReducedMotion?:boolean;
+  room?: MutableRefObject<number>;
   equipmentControlsRef?:MutableRefObject<WildsEquipmentControlState>;
   firstPerson: boolean;
   eyeHeight: number;
@@ -2220,9 +2238,16 @@ function CameraRig({ equipmentControlsRef, firstPerson = false, eyeHeight = 1.38
     cameraArm.current.delta=0;
   }, -.25);
   function publishCameraPose() {
-    if(equipmentControlsRef){
-      const aiming=equipmentControlsRef.current.aiming||equipmentControlsRef.current.drawingAt!==null;
-      if(desiredCamera instanceof THREE.PerspectiveCamera&&camera instanceof THREE.PerspectiveCamera){const fov=(firstPersonActive.current?64:thirdPersonFov.current)*(aiming?.78:1);if(desiredCamera.fov!==fov){desiredCamera.fov=fov;camera.fov=fov;desiredCamera.updateProjectionMatrix();camera.updateProjectionMatrix();}}
+    if (desiredCamera instanceof THREE.PerspectiveCamera && camera instanceof THREE.PerspectiveCamera) {
+      const controls = equipmentControlsRef?.current;
+      const aiming = controls && (controls.aiming || controls.drawingAt !== null);
+      const widen = aiming || vistaHeading !== null || qualityReducedMotion ? 0 : 3 * (room?.current ?? 0);
+      const fov = (firstPersonActive.current ? 64 : thirdPersonFov.current + widen) * (aiming ? .78 : 1);
+      if (desiredCamera.fov !== fov) {
+        desiredCamera.fov = camera.fov = fov;
+        desiredCamera.updateProjectionMatrix();
+        camera.updateProjectionMatrix();
+      }
     }
     const orbit = controls.current;
     if (orbit && firstPersonActive.current && !switchingView.current && wildsFirstPersonZoomedOut(desiredCamera.position, orbit.target)) {

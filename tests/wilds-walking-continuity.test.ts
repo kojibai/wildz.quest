@@ -224,3 +224,18 @@ test("a full first roster page still includes far explorers when the viewer and 
   assert.equal(view.players.length, FIELD_PEER_LIMIT);
   assert.ok(view.players.every(player => player.playerId.startsWith("far")));
 });
+
+test("compact atlas and room packets keep a live game through gaps, respect private and expire",()=>{
+  const p=peer("a",1);
+  const seen = {...p, play:{kind:"race" as const,site:"lodge",gate:2}};
+  const pins=new Set(["a"]);
+  let rows=fieldPeers([seen],[p],pins,now);
+  for(let i=1;i<15;i++) rows=fieldPeers(rows,[],pins,now+i*1000);
+  assert.deepEqual(rows,[seen]);
+  assert.deepEqual(fieldPeers(rows,[{...p,lastSeenAt:new Date(now+1).toISOString()}],pins,now+5),[{...p,lastSeenAt:new Date(now+1).toISOString()}]);
+  assert.deepEqual(fieldPeers(rows,[],pins,now+15001),[]);
+  const hidden={...p,status:"private" as const};
+  const publicRows=fieldPeers(rows,[hidden],pins,now);
+  assert.deepEqual(publicRows,[]);
+  assert.deepEqual(mergeWalkingCrowd([crowdPose(p)],[],publicRows,"self",center,now,[hidden]),[]);
+});
