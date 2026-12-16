@@ -2053,6 +2053,13 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
   const group = useRef<THREE.Group>(null);
   const initialPosition = useRef(actorPosition);
   const travel = useRef({ remaining: 0, stamp: player.lastSeenAt, moving: false, origin: player.origin });
+  // Local motion rebases the parent group every frame. Only rebuild the
+  // remote rig when its own inputs change. Its frame hooks still read travel.
+  const identityKey = player.handle || player.playerId;
+  const { style, x, z } = player;
+  const avatar = useMemo(() => (
+    <WildsExplorer identityKey={identityKey} remote remoteTravel={travel} style={style} worldPosition={{ x, z }} />
+  ), [identityKey, style, x, z]);
   const displayedWorld = useRef(new THREE.Vector3(player.x, actorPosition[1] + terrainElevation, player.z));
   useLayoutEffect(() => rebasePeerTravel(travel.current, displayedWorld.current, player.origin), [player.origin]);
   const target = useRef(new THREE.Vector3());
@@ -2085,7 +2092,7 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
           ? <WalkingCompanion key={mate.assetId} mate={mate} player={player} displayed={displayedWorld}
               elevation={actorPosition[1]+terrainElevation} groundAt={groundAt} /> : null)}
       <ExplorerContact moving={travel} elevation={actorPosition[1]+terrainElevation} />
-      <WildsExplorer identityKey={player.handle||player.playerId} remote remoteTravel={travel} style={player.style} worldPosition={{ x: player.x, z: player.z }} />
+      {avatar}
       <mesh position={[0, 0.035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <torusGeometry args={[0.48, 0.04, 8, 32]} />
         <meshStandardMaterial color={player.practice ? "#f7c948" : "#6ef0c9"} emissive={player.practice ? "#f7c948" : "#37d688"} emissiveIntensity={0.62} />

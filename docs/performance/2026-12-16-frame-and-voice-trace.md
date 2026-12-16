@@ -313,3 +313,112 @@ The repeat recorded one 83 ms walking interval overlapping a 20 ms save
 timer and a 47 ms scheduler callback. This does not establish a walking
 speedup. The intermittent mixed-workload hitch remains open. There was
 no physical iPhone test or measurement of device memory pressure.
+
+## Desktop follow-up · movement saves and repeated Market exits
+
+The dense fixture had 47 construction components. In the first large
+checkpoint they accounted for 2,779,209 of 2,811,565 JSON characters in
+owned world additions. Calling Worker.postMessage on those objects
+synchronously copies them before the worker can serialize or verify anything.
+
+The runtime checkpoint and durable save now take a shallow snapshot of the
+component index when every row is already retained by the local reader. They
+send mutable state immediately and copy immutable rows in pairs over a private
+port, yielding after 2 ms of work between pairs. One pair can exceed that budget.
+Each worker reconstructs the complete table before invoking its existing code.
+No table survives for reuse across requests. Unretained tables still travel
+in the original message. No stored format, admission or custody rule changed.
+
+A desktop Chrome run with 3× CPU slowdown, CPU sampling, 256 cards, 1,000
+synthetic atlas entries per update and five Market trips per round measured
+these synchronous dispatch times. The observer recorded initial posts over
+1 ms and all batched sends. Times exclude worker execution, storage and return
+messages.
+
+| Longest single synchronous call | Before | After |
+| --- | ---: | ---: |
+| Runtime checkpoint dispatch | 20.61 ms | 1.62 ms |
+| Durable save dispatch | 17.58 ms | 1.76 ms |
+| Component pair | — | 2.21 ms |
+
+The 1,152 batch sends took 658 ms in total. This distributes the cost.
+The separate world work queue still had a 14.66 ms dispatch. Both sampled
+runs recorded a long interval after the last round report while collecting
+the profile, 83 ms before and 100 ms after. Neither appeared in the report
+at the end of the last Market cycle. That correlation alone cannot establish
+the cause.
+
+### Correcting a voice preview
+
+A continuation waiting for a missing local recording previously looked like
+active synthesis. A revised transcript could attach its new words to a preview
+that would never render them. The draft now counts as running only inside
+the renderer. A continuation still awaiting its opening can only be reused
+with that very same opening.
+
+Desktop WebKit ran scripts/check-novel-voice.js with continuation enabled,
+one production voice worker and an isolated profile. The corrected sentence
+started synthesis before submission and played once. A 402 ms preview left
+4,851 ms until estimated audio onset. The six unassisted samples measured
+5,266, 2,433, 4,480, 6,842, 2,384 and 5,140 ms. None met 500 ms. For
+Vesper, 2,339 ms were inside inference. A separate 4,001 ms preview produced
+37 ms onset after submission. Held and installed openings had 34 and 32 ms
+onsets with 0 and 454 ms continuation gaps respectively. These are Web Audio
+scheduling estimates. Physical speaker latency and iPhone memory were untested.
+
+### Extended run and cold reopen
+
+With CPU sampling off and the same 3× slowdown, the first 10,000-frame
+run with batched saves recorded 2,584 walking intervals (83 and 67 ms
+over budget), 2,822 flight intervals (one at 67 ms) and 1,108 Market
+intervals (none over 50 ms). Every phase had a 17 ms p95. The two
+walking gaps overlapped React scheduler work and the 3D frame callback.
+The trace cannot attribute those gaps to one component. Five rounds
+completed, including four placements and 25 Market visits. The frame
+counter stops at 10,000 even when the final round is still in progress.
+
+A separate disposable Chrome session observed 38 runtime and six durable
+worker replies with matching component counts, then reopened after placing
+a new component. Six fresh checkpoints after reload carried all 48 IDs with
+the same revision heads as the last durable result. No identity was
+reimported on reload. Only the synthetic atlas API succeeded, with other
+API calls returning 503.
+
+The next change reuses the remote explorer element while its identity,
+style and world coordinates remain unchanged. Its parent still interpolates
+and rebases the position and renders the current party. The rig's own
+animation callbacks continue reading the same motion ref. The saved
+coordinate, source model and remote presence protocol are unchanged.
+
+### Final desktop repeat
+
+Use the dense fixture from scripts/prepare-gameplay-soak.mjs with
+`--dense`, then scripts/check-gameplay-soak.js with `modes:["dense"]`,
+`marketTrips:5`, `trace:true`, `virtualAudio:true` and `immediateBuild:true`.
+The comparison used mobile viewport emulation and 3× CPU slowdown in
+desktop Chrome, without CPU sampling. The result is callback spacing rounded
+to the nearest millisecond.
+
+| Phase | Intervals | p95 ms | Maximum ms | Over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Walk | 2,575 | 17 | 33 | 0 |
+| Flight | 2,180 | 17 | 33 | 0 |
+| Reply | 1,665 | 17 | 50 | 0 |
+| Build | 1,559 | 17 | 50 | 0 |
+| Bond | 965 | 17 | 33 | 0 |
+| Market | 1,056 | 17 | 33 | 0 |
+
+The repeat completed five rounds, 25 Market returns and three placements.
+No game errors or WebGL context losses were recorded. The five gameplay
+replies started in 199–235 ms. They were ordinary gameplay replies with
+local recordings available, separate from the novel speech probe.
+
+The two runs had different routes, phase counts and placements. The repeat
+does not establish that the remote rig change caused every improvement or
+that the intermittent stalls are gone on all devices. The 1,000 records
+per atlas response are synthetic. Round-end nameplate samples were zero.
+A separate final-build check sampled during gameplay. Four synthetic peer
+nameplates were present at the start of walking, six by the conversation
+and up to seven after reopening. All 48 construction revision heads again
+survived reload with the other APIs unavailable. This was a desktop check
+of a local session with a simulated atlas, without a physical phone.

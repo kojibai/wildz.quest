@@ -131,7 +131,7 @@ function addressKey(voice:ProofVoiceProfile, temperament:string|undefined, recal
 // The preview owns no audio graph and cannot start playback or write a turn.
 export function createConversationOpening(cache?:PhraseCache) {
   type Draft = {phrase:string; signature:string; temperament?:string; running:boolean};
-  type Candidate = {key:string; controller:AbortController; audio:Promise<RenderedVoice|undefined>; draft?:Draft};
+  type Candidate = {key:string; controller:AbortController; audio:Promise<RenderedVoice|undefined>; draft?:Draft; waitingFor?:Candidate};
   let pending:Candidate[]=[];
   // Only a verified local pack can be decoded before submission. Reuse
   // the public lead across name corrections without retaining the name.
@@ -142,6 +142,7 @@ export function createConversationOpening(cache?:PhraseCache) {
   // Keep revisions on this side of the worker. Only the latest exact words
   // may follow the running request, and a correction back reuses its result.
   async function renderDraft(draft:Draft, voice:ProofVoiceProfile, signal:AbortSignal) {
+    draft.running=true;
     try {
       while (!signal.aborted && localNeuralVoiceIdle(true)) {
         const words=draft.phrase;
@@ -192,7 +193,9 @@ export function createConversationOpening(cache?:PhraseCache) {
           cursor=end;
           continue;
         }
-        const existing=previous.find(item=>item.key===key);
+        // A second phrase waiting for an installed lead has no worker job yet.
+        // If a correction removes that lead, start the new first phrase now.
+        const existing=previous.find(item=>item.key===key && (!item.waitingFor || item.waitingFor===pending[0]));
         const live=previous.find(item=>item.draft?.running);
         if (!existing && !recorded && !render && live?.draft?.running && localNeuralVoiceReady()
           && live.draft.signature===voice.signature && live.draft.temperament===temperament) {
@@ -208,17 +211,22 @@ export function createConversationOpening(cache?:PhraseCache) {
         else {
           const controller=new AbortController();
           const draft:Draft|undefined=!recorded && !render && localNeuralVoiceIdle(true)
-            ? {phrase,signature:voice.signature,temperament,running:true} : undefined;
+            ? {phrase,signature:voice.signature,temperament,running:false} : undefined;
           const start=()=>render ? render(phrase,controller.signal)
             : draft ? renderDraft(draft,voice,controller.signal) : undefined;
           // A catalog entry alone does not prove this device has the lead.
           // On a miss leave the worker available for the first sentence.
           const lead=pending[0];
+          const waitingFor=recorded ? undefined : lead;
           const audio=recorded ? installedCallAudio(voice,temperament,phrase)
-            : lead ? lead.audio.then(clip=>clip && !controller.signal.aborted ? start() : undefined)
-            : start();
+            : waitingFor ? waitingFor.audio.then(clip=>{
+              if (!clip || controller.signal.aborted) return;
+              candidate.waitingFor=undefined;
+              return start();
+            }) : start();
           if (!audio) break;
-          pending.push({key,controller,draft,audio:audio.catch(()=>undefined)});
+          const candidate:Candidate={key,controller,draft,waitingFor,audio:audio.catch(()=>undefined)};
+          pending.push(candidate);
         }
         cursor=end;
         if(!recorded)break;

@@ -417,6 +417,25 @@ test("walking speech waits off the game loop for local neural audio and never fa
       await tick();
       assert.deepEqual(requests.slice(count).map(job=>job.type),["render","cancel"]);
     }
+    // A missing installed lead cannot pin the preview slot after an
+    // interim transcript becomes a completely novel first sentence.
+    Object.assign(platform, {OfflineAudioContext: class {}, caches: {match: async () => undefined}});
+    for (const same of [true, false]) {
+      const opening=createConversationOpening();
+      const count:number=requests.length;
+      const tail="I saw a goldfinch outside the orchard.";
+      const first=same ? tail : "A blue jay just landed next to the orchard.";
+      opening.prepare("What's your favorite part of autumn? "+tail,profile,"gentle");
+      await tick();
+      assert.equal(requests.length,count);
+      opening.prepare(first,profile,"gentle");
+      assert.deepEqual(requests.slice(count).map(job=>job.text),[first]);
+      worker.reply({type:"rendered",id:requests[count]!.id,sampleRate:24000,samples:clip.samples.slice().buffer});
+      const cache=createVoicePhraseCache(),signal=new AbortController().signal;
+      const audio=await opening.take(cache,signal)(first,profile,"gentle",signal,async()=>assert.fail("duplicate render"));
+      assert.ok(audio.samples.length);
+    }
+    Reflect.deleteProperty(platform, "OfflineAudioContext");
     // Streaming can split the hush halfway through the word. It must be
     // one audible source and never a spelling request to the model.
     const previous = sources.length;

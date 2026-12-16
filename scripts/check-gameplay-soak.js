@@ -10,7 +10,9 @@
 // Set trace=true to correlate slow frames with browser tasks and check
 // anonymous card traffic during the simulated 503. Never retain card IDs.
 // immediateBuild minimizes the builder while the local save is still in flight.
-async (page, {durationMs=0, trace=false, immediateBuild=false, modes=["flight","swim"], virtualAudio=false, deckTrips=1, deckScreenshots=true, report}={}) => {
+// marketTrips repeats all Market tabs and the return to gameplay in each round.
+async (page, {durationMs=0, marketTrips=1, trace=false, immediateBuild=false, modes=["flight","swim"], virtualAudio=false, deckTrips=1, deckScreenshots=true, report}={}) => {
+  if (!Number.isSafeInteger(marketTrips) || marketTrips < 1) throw Error("Expected a positive number of Market round trips");
   const origin = "http://127.0.0.1:3197";
   const results = [];
   for (const mode of modes) {
@@ -284,13 +286,15 @@ async (page, {durationMs=0, trace=false, immediateBuild=false, modes=["flight","
             errors.push("History verification warning after Bond");
           }
           await phase("market");
-          await tap(/^Open Market$/);
-          await p.locator("[data-market-scroll]").first().waitFor();
-          for (const tab of ["Activity","Sell","Explore"]) {
-            await p.locator('nav[aria-label="Market views"] button').filter({hasText:tab}).tap();
+          for (let trip=0; trip<marketTrips; trip++) {
+            await tap(/^Open Market$/);
+            await p.locator("[data-market-scroll]").first().waitFor();
+            for (const tab of ["Activity","Sell","Explore"]) {
+              await p.locator('nav[aria-label="Market views"] button').filter({hasText:tab}).tap();
+            }
+            await tap(/^Back to world/);
+            await pad.waitFor();
           }
-          await tap(/^Back to world/);
-          await pad.waitFor();
           completed++;
         } catch (error) {
           if (!durationMs) throw error;

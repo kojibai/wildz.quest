@@ -1,3 +1,4 @@
+import { postWildzSave, type ComponentTransfer } from "./wildz-component-transfer";
 import type { PlayState } from "../../features/play/game-state";
 import { isAdmittedWildsCard, retainAdmittedWildsInventory, verifyAndAdmitWildsCard } from "../../features/play/admitted-inventory";
 import { wildzGameplayBackground } from "./wildz-gameplay-background";
@@ -7,7 +8,7 @@ type DurableSaveWorker = {
   onmessage: ((event: MessageEvent<WildzDurableSaveReply>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
   onmessageerror?: ((event: MessageEvent) => void) | null;
-  postMessage(message: WildzDurableSaveMessage): void;
+  postMessage(message: WildzDurableSaveMessage & { components?: ComponentTransfer }, ports?: MessagePort[]): void;
   terminate(): void;
 };
 export type WildzDurablePlayStateSaver = {
@@ -88,7 +89,14 @@ export function createWildzDurablePlayStateSaver(options: {
         const timer = setTimeout(() => { if (pending?.id === id) { unavailable = true; close(); } }, Math.max(100, Math.min(60_000, options.timeoutMs ?? 30_000)));
         pending = { id, input, fallback, resolve, reject, timer };
         try {
-          activeWorker.postMessage({ id, input: reuseInventory || inventoryDelta ? { ...input, playState: { ...input.playState, inventory: [] } } : input, inventoryVersion: id, ...(reuseInventory ? { reuseInventory: true } : {}), ...(inventoryDelta ? { inventoryDelta } : {}), ...(reuseInventory || inventoryDelta ? { baseInventoryVersion: lastVersion! } : {}), returnInventory: !admitted });
+          const body = reuseInventory || inventoryDelta ? { ...input, playState: { ...input.playState, inventory: [] } } : input;
+          postWildzSave(body, (snapshot, components) => {
+            const message = { id, input: snapshot, inventoryVersion: id, ...(reuseInventory ? { reuseInventory: true } : {}),
+              ...(inventoryDelta ? { inventoryDelta } : {}), ...(reuseInventory || inventoryDelta ? { baseInventoryVersion: lastVersion! } : {}),
+              returnInventory: !admitted };
+            if (components) activeWorker.postMessage({ ...message, components }, [components.port]);
+            else activeWorker.postMessage(message);
+          }, () => worker === activeWorker && pending?.id === id);
         } catch {
           clearTimeout(timer); pending = null; resetInventory(); unavailable = true; activeWorker.terminate(); worker = null;
           // postMessage throws before delivery (for example, structured-clone failure).

@@ -233,7 +233,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           actorId: snapshot.session.actorId,
           playState
         });
-        const serialized = await wildzJsonSerializer.serialize(prepared.checkpoint);
+        const serialized = await wildzJsonSerializer.serializeCheckpoint(prepared.checkpoint);
         await wildzGameplayBackground.run(async () => {
           const latest = continuityRef.current;
           if (!latest || !isCurrentWildzGameplaySource(latest, snapshot)

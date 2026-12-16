@@ -60,7 +60,7 @@ async (page, workerFile, {continuation=false}={}) => {
         window.result=(async()=>{
           await fieldContext.resume();
           const rows=[];
-          for(const [text,headStart] of [
+          for(const [text,headStart,corrected] of [
             ["Amber clouds drift past our ridge.",0],
             ["Saffron!",0],
             ["Larkspur Creek looks quieter tonight.",0],
@@ -69,14 +69,23 @@ async (page, workerFile, {continuation=false}={}) => {
             ["I wondered where those purple moths came from.",0],
             ["Moss covered the tiny bridge.",400],
             ["Luna found a silver leaf.",4000],
+            ...(continuation ? [["A blue jay just landed next to the orchard.",400,true]] : []),
           ]){
             const controller=new AbortController();
             turn={requests:[],buffers:0};
+            if(corrected){
+              // The isolated profile has no installed call pack. A revised first
+              // sentence must start now, even if the earlier lookup missed.
+              opening.prepare("What's your favorite part of autumn? I saw a goldfinch outside the orchard.",voice,"gentle");
+              await new Promise(resolve=>setTimeout(resolve,110));
+              if(turn.requests.length || turn.buffers)throw Error("Unexpected speculative rendering");
+            }
             const begin=performance.now();
             // Model a stable recognition hypothesis. No extra wait on the
             // unassisted path. Report preparation separately, even on a hit.
             if(headStart){
               opening.prepare(text,voice,"gentle");
+              if(corrected && turn.requests[0]!==text)throw Error("Correction lost its preparation window");
               await new Promise(resolve=>setTimeout(resolve,headStart));
             }
             const send=performance.now();

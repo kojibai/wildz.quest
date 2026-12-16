@@ -1,10 +1,13 @@
 /// <reference lib="webworker" />
 
-type WorkerRequest = { id: string; value: unknown };
+import { receiveWildzComponents } from "./wildz-receive-components";
+import type { ComponentTransfer, WorldSave } from "./wildz-component-transfer";
+type WorkerRequest = { id: string; value: unknown; components?: ComponentTransfer };
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
 
-workerScope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
+workerScope.addEventListener("message", async (event: MessageEvent<WorkerRequest>) => {
   try {
+    if (event.data.components) await receiveWildzComponents(event.data.value as WorldSave, event.data.components);
     workerScope.postMessage({ id: event.data.id, ok: true, json: JSON.stringify(event.data.value) });
   } catch (cause) {
     workerScope.postMessage({
