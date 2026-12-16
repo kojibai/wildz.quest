@@ -1,6 +1,6 @@
 import { WILDS_REGION_SIZE } from "./multiplayer-core";
 import type { WildsAtlasRenderTile } from "./wilds-atlas-render-tiles";
-import { addressedTerrainWindow } from "./wilds-addressed-terrain";
+import { addressedTerrainWindow, frameHeight } from "./wilds-addressed-terrain";
 import { shiftWorldAddress, worldAddress, worldDistanceBands, type WildsWorldAddress } from "./wilds-world-address";
 
 type Cell = { regionX: number; regionZ: number; spanX: number; spanZ: number };
@@ -108,7 +108,7 @@ export function atlasSurface(tiles: readonly WildsAtlasRenderTile[], centerX: nu
     return {height:a.height*wa+b.height*wb+c.height*wc,
       elevation:a.elevation*wa+b.elevation*wb+c.elevation*wc};
   }
-  return {left,top,steps,vertices,indices,ground,distant};
+  return {left,top,steps,vertices,indices,ground,distant,origin,focusX:left+radius+.5,focusZ:top+radius+.5};
 }
 
 export type AtlasSurface = ReturnType<typeof atlasSurface>;
@@ -139,4 +139,57 @@ export function atlasOverview(cells: readonly Cell[], focusX: number, focusZ: nu
     }
   }
   return result;
+}
+
+// Concentric square grids. Every level uses the same spacing on BOTH
+// axes even if the explorer has only travelled along one axis. The fixed
+// texture never grows with the length of the journey.
+export function atlasOverviewHeights({distant, focusX, focusZ, origin}: AtlasSurface) {
+  const half = 32, width = half*2+1, levels = 7;
+  let reach = 0;
+  for (const {regionX:x,regionZ:z,spanX:w,spanZ:h} of distant)
+    reach = Math.max(reach,focusX-x,focusZ-z,x+w-focusX,z+h-focusZ);
+  const growth = Math.max(2, (reach/15)**(1/(levels-1)));
+  const data = new Uint8Array(width*width*levels);
+  for (let level=0;level<levels;level++) {
+    const start=level*width*width, spacing=.5*growth**level;
+    // Only sample charted strips plus the neighbors needed by the linear
+    // filter. Adjacent ranges share the exact same texels at their seam.
+    for (const {regionX:x,regionZ:z,spanX:w,spanZ:h} of distant) {
+      const left=Math.max(-half,Math.floor((x-focusX)/spacing));
+      const right=Math.min(half,Math.ceil((x+w-focusX)/spacing));
+      if (left>right) continue;
+      const top=Math.max(-half,Math.floor((z-focusZ)/spacing));
+      const bottom=Math.min(half,Math.ceil((z+h-focusZ)/spacing));
+      for (let j=top;j<=bottom;j++) {
+        const row=start+(j+half)*width+half;
+        data.fill(1,row+left,row+right+1);
+      }
+    }
+    for (let j=-half;j<=half;j++) for (let i=-half;i<=half;i++) {
+      const at=start+(j+half)*width+i+half;
+      const radius=Math.max(Math.abs(i),Math.abs(j));
+      const rim=level===0 && radius>=23 && radius<=25;
+      if (!rim && (!data[at] || (level>0 && radius<Math.floor(25/growth)))) {
+        data[at]=0;
+        continue;
+      }
+      const x=(focusX+i*spacing)*WILDS_REGION_SIZE;
+      const z=(focusZ+j*spacing)*WILDS_REGION_SIZE;
+      data[at]=Math.round((frameHeight(x,z,origin)+8)*255/36);
+    }
+  }
+  // The inner rim sits on half-region knots. Blend the last few detail
+  // samples into this same grid without changing the actual physical height.
+  function rimElevation(x:number,z:number,elevation:number) {
+    const weight = Math.min(1, Math.max(Math.abs(x),Math.abs(z))-11.5);
+    if (weight<=0) return elevation;
+    const u=half+x*2, v=half+z*2;
+    const i=Math.floor(u), j=Math.floor(v);
+    const a=j*width+i;
+    const north=data[a]+(data[a+1]-data[a])*(u-i);
+    const south=data[a+width]+(data[a+width+1]-data[a+width])*(u-i);
+    return elevation+( (north+(south-north)*(v-j))*36/255-8-elevation )*weight;
+  }
+  return {data,width,levels,growth,rimElevation};
 }

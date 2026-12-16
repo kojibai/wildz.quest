@@ -157,3 +157,36 @@ test("a huge continuous run joins its overview without filling the unvisited wor
  assert.ok(mesh.vertices.filter(v=>v.x===0||v.x===25).every(v=>v.height===0));
  assert.equal(mesh.ground(0,49),null);
 });
+
+import { atlasOverviewHeights } from "../src/features/play/wilds-atlas-surface";
+
+test("overview shading follows terrain continuously across unequal strips and the Moonwater detail rim",()=>{
+  const rows=Array.from({length:750},(_,i)=>({z:i-744,ranges:[{minX:128,maxX:142}]}));
+  const grid=atlasSurface(buildWildsAtlasRenderTiles({version:1,siteKeys:[],rows},{maxVertices:16384}),135,-740,16384);
+  const overview=atlasOverviewHeights(grid);
+  const split=atlasOverviewHeights({...grid,distant:grid.distant.flatMap(c => c.spanX===1 ? [c] :
+    [{...c,spanX:1},{...c,regionX:c.regionX+1,spanX:c.spanX-1}])});
+  assert.deepEqual(overview.data,split.data);
+  assert.equal(overview.data.byteLength,65*65*7);
+  for (let dx=-6;dx<=6;dx+=.5) {
+    const z=grid.focusZ+12.5;
+    const y=wildsTerrainElevation((grid.focusX+dx)*48,z*48);
+    assert.ok(Math.abs(overview.rimElevation(dx,12.5,0)-y)<.071);
+  }
+  assert.equal(overview.rimElevation(1,2,3),3);
+});
+
+test("a long northbound route samples the same ground interval east and north at every distance",()=>{
+  const rows=[{z:0,ranges:[{minX:-5,maxX:5}]}];
+  const grid=atlasSurface(buildWildsAtlasRenderTiles({version:1,siteKeys:[],rows},{maxVertices:16384}),135,-740,16384);
+  const {data,width,levels,growth}=atlasOverviewHeights({...grid,distant:[{regionX:120,regionZ:-1500,spanX:31,spanZ:755}]});
+  for(let level=0;level<levels;level++){
+    const step=.5*growth**level;
+    for(const [dx,dz] of [[0,-26],[1,-26],[0,-27]]){
+      const i=(level*width+32+dz)*width+32+dx;
+      if (dz*step < -760 || dx*step > 15) continue;
+      const elevation=wildsTerrainElevation((grid.focusX+dx*step)*48,(grid.focusZ+dz*step)*48);
+      assert.ok(Math.abs(data[i]*36/255-8-elevation)<.071);
+    }
+  }
+});

@@ -192,3 +192,34 @@ test("draw distance encloses all land from local, far zoom and off-center camera
     assert.ok(Number.isFinite(far));
   }
 });
+
+import { mountFrameComponent } from "./support/frame-component-harness";
+import * as cameraTools from "../src/features/play/wilds-atlas-camera";
+import { EventDispatcher } from "three";
+
+test("live updates and floating rebases preserve the same pinch subscription and settle at the new origin", () => {
+  const element = Object.assign(new EventTarget(), { ownerDocument:new EventTarget() });
+  const view={camera:new PerspectiveCamera(), gl:{domElement:element}, size:{width:440,height:914}, invalidate(){}};
+  const mounted=mountFrameComponent("src/features/play/WildsAtlasCanvas.tsx",["AtlasCameraRig"],{
+    ...cameraTools, useThree:()=>view, MapControls:"map"
+  });
+  const orbit=Object.assign(new EventDispatcher<{end: object}>(),{target:new Vector3(),update(){}});
+  const settled: number[][]=[];
+  const props={bounds:{minX:0,minZ:-745,maxX:145,maxZ:4,count:11000},centerRegion:{x:135.5,z:-739.5},
+    regionUnit:1.35,currentPosition:{x:6486,z:-35492},fitRequest:0,northRequest:0,recenterRequest:0,
+    onRenderCenterRegionChange(){},onSurfaceCenterChange:(p:{x:number;z:number})=>settled.push([p.x,p.z])};
+  const initial=mounted.render(props);
+  initial.props.ref.current=orbit;
+  mounted.flushEffects();
+  for (const x of [135.5,135.5,40,0]){
+    const next=mounted.render({...props,centerRegion:{x,z:-738}});
+    assert.equal(next.props.onEnd,initial.props.onEnd,"Drei disposes pointerup listeners if this prop changes");
+    mounted.flushEffects();
+  }
+  orbit.target.set(2.7,0,1.35);
+  orbit.dispatchEvent({type:"end"});
+  assert.deepEqual(settled,[[2,-737]]);
+  mounted.unmount();
+  orbit.dispatchEvent({type:"end"});
+  assert.equal(settled.length,1);
+});

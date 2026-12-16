@@ -5,6 +5,10 @@ import type { MeshBasicMaterial } from "three";
 export const shadeAtlasRelief: MeshBasicMaterial["onBeforeCompile"] = shader => {
   shader.vertexShader = "attribute float atlasEdge; varying float edgeWeight; attribute vec4 atlasSample; varying vec4 relief;\n" +
     shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nedgeWeight = atlasEdge; relief = atlasSample;");
+  applyRelief(shader);
+};
+
+function applyRelief(shader: Parameters<MeshBasicMaterial["onBeforeCompile"]>[0], sample = "#include <color_fragment>\n float h = relief.z;") {
   shader.fragmentShader = `
     varying float edgeWeight;
     varying vec4 relief;
@@ -20,8 +24,7 @@ export const shadeAtlasRelief: MeshBasicMaterial["onBeforeCompile"] = shader => 
                  mix(grainHash(i + vec2(0,1)), grainHash(i + vec2(1,1)), f.x), f.y) - .5;
     }
   ` + shader.fragmentShader.replace("#include <color_fragment>", `
-    #include <color_fragment>
-    float h = relief.z;
+    ${sample}
     float footprint = max(.001, fwidth(h));
     float coast = h + 1.1;
     float aa = clamp(footprint, .035, .5);
@@ -49,4 +52,35 @@ export const shadeAtlasRelief: MeshBasicMaterial["onBeforeCompile"] = shader => 
     }
     diffuseColor.rgb = mix(vec3(.00182,.00913,.01444),diffuseColor.rgb,mist);
   `);
-};
+}
+
+// Each strip is a coverage mask. The fragment's position in the shared
+// elevation grid determines its color, independent of how the route was split.
+export function shadeAtlasOverview(growth:number, regionUnit:number): MeshBasicMaterial["onBeforeCompile"] {
+  return shader => {
+    shader.uniforms.atlasGrid = {value:[growth,regionUnit]};
+    shader.vertexShader = "uniform vec2 atlasGrid; varying float edgeWeight; varying vec4 relief;\n" +
+      shader.vertexShader.replace("#include <begin_vertex>", `
+        #include <begin_vertex>
+        edgeWeight = 1.;
+        vec2 region = (instanceMatrix * vec4(position,1.)).xz / atlasGrid.y;
+        relief = vec4(region * 48., 0., 0.);
+      `);
+    shader.fragmentShader = "uniform vec2 atlasGrid;\n" + shader.fragmentShader.replace("#include <map_fragment>", "");
+    applyRelief(shader, `
+        vec2 region = relief.xy / 48.;
+        vec2 size = vec2(textureSize(map,0));
+        float last = size.y / size.x - 1.;
+        float radius = max(abs(region.x),abs(region.y));
+        float level = clamp(floor(log(max(1.,radius/15.5))/log(atlasGrid.x))+1.,1.,last);
+        float scale = pow(atlasGrid.x,level-1.);
+        vec2 center = vec2(.5,level-.5)*size.x;
+        vec2 offset = region * (2./scale);
+        float fine = texture2D(map,(center+clamp(offset,-32.,32.))/size).r;
+        float coarse = texture2D(map,(center+vec2(0.,size.x)+clamp(offset/atlasGrid.x,-32.,32.))/size).r;
+        float h = mix(fine,coarse,smoothstep(12.5,15.5,radius/scale))*36.-8.;
+        diffuseColor.rgb = mix(vec3(.064,.19,.088), vec3(.35,.41,.14), smoothstep(1.,11.,h));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.46,.42,.30), smoothstep(10.,17.,h));
+      `);
+  };
+}
