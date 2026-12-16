@@ -8,10 +8,13 @@ import { Phone, Mic, Square, Volume2, VolumeX, X, ArrowUp } from "lucide-react";
 import { WildsCreatureThumbnail } from "./WildsCreatureThumbnail";
 import type { PortableCardAsset } from "./portable-card";
 import { startTrailDictation, trailRecognizer } from "./trail-dictation";
+import { TrailTranscript } from "./TrailTranscript";
+import type { CreatureObserverMemoryTurn } from "./creature-history-types";
 import styles from "./WildsTrailTalk.module.css";
 
-export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, draft, edit, send, callTurn, callPreview, hangUp, close, voice, toggleVoice, interrupt, prepare, exchange,
+export function WildsTrailTalk({history, olderCount, setCallCoversWorld,mini,resize,portrait,asset, draft, edit, send, callTurn, callPreview, hangUp, close, voice, toggleVoice, interrupt, prepare, exchange,
   quote, error, busy, journal}: {
+  history:readonly CreatureObserverMemoryTurn[]; olderCount:number;
   setCallCoversWorld?:(covered:boolean)=>void;
   mini:boolean; resize:(mini:boolean)=>void; portrait:React.ReactNode;
   callTurn:(message:string)=>Promise<void>; callPreview:(words:string,listening?:boolean,settled?:boolean)=>void; hangUp:()=>void;
@@ -20,7 +23,6 @@ export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, d
   exchange?:{user:string;reply:string}; quote?:string; error:string; busy:boolean; journal:string|null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const story = useRef<HTMLDivElement>(null);
   const compose = useRef<HTMLTextAreaElement>(null);
   const mic = useRef<ReturnType<typeof startTrailDictation>|null>(null);
   const call = useRef<ReturnType<typeof startTrailCall>|null>(null);
@@ -96,9 +98,6 @@ export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, d
     document.addEventListener("visibilitychange",stop);
     return ()=>document.removeEventListener("visibilitychange",stop);
   },[interrupt,endCall]);
-  useLayoutEffect(()=>{
-    if (story.current) story.current.scrollTop=story.current.scrollHeight;
-  },[exchange?.user,exchange?.reply,preview,error]);
   function dictate() {
     if (mic.current) { mic.current.stop(); return; }
     if (!recognize || busy) return;
@@ -159,14 +158,14 @@ export function WildsTrailTalk({setCallCoversWorld,mini,resize,portrait,asset, d
         {voice?<Volume2 size={19}/>:<VolumeX size={19}/>}</button>}
       <button type="button" aria-label="Close conversation" onClick={close}><X size={20}/></button>
     </header>
-    <div className={styles.story} ref={story} aria-live="polite">
+    <TrailTranscript key={asset.id} history={history} olderCount={olderCount} name={name}>
       {quote ? <p>{quote}</p> : exchange ? <>
         <p className={styles.you}>{exchange.user}</p>
         {exchange.reply && <p>{exchange.reply}</p>}
       </> : <p className={styles.invite}>What would you like to ask {name}?</p>}
       {journal && <small>Trail journal · {journal}</small>}
       {(error || hint) && <small role="alert">{error || hint}</small>}
-    </div>
+    </TrailTranscript>
     <form onSubmit={event=>{event.preventDefault(); if (!busy && !listening && draft.trim()) {
       compose.current?.blur();setHint("");send();
     }}}>

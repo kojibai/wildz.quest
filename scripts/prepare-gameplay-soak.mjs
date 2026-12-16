@@ -2,7 +2,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { createReceizIdentityKeyFile } from "@receiz/sdk";
 import { admitLegacyCard } from "../.test-build/src/features/play/living-card-proof.js";
-import { createOwnerBoundInitialPlayState } from "../.test-build/src/features/play/game-state.js";
+import { applyWildsInput, createOwnerBoundInitialPlayState } from "../.test-build/src/features/play/game-state.js";
+import { createObservedCreatureTurn, projectCreatureBrain } from "../.test-build/src/features/play/creature-consciousness.js";
 import { sealCollectedCard } from "../.test-build/src/features/play/portable-card.js";
 import { createRetainedPortableVaultWriter } from "../.test-build/src/features/play/card-export.js";
 import { createWildzIdentityBoundPreparedVault } from "../.test-build/src/lib/receiz/wildz-identity-vault-binding.js";
@@ -12,7 +13,10 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 const exportedAt = "2026-09-15T00:00:00.000Z";
 const initial = createOwnerBoundInitialPlayState("keeper", exportedAt);
 await mkdir("tmp", { recursive: true });
-for (const [mode, formId, player] of [
+const transcript = process.argv.includes("--transcript");
+for (const [mode, formId, player] of transcript ? [
+  ["transcript", "ledgerfox-1", { x:4996, z:4932 }]
+] : [
   ["flight", "voltray-1", { x: 6176, z: -34860 }],
   ["swim", "ledgerfox-1", { x: 4996, z: 4932 }]
 ]) {
@@ -21,6 +25,21 @@ for (const [mode, formId, player] of [
   }));
   inventory[0] = admitLegacyCard(inventory[0], exportedAt);
   inventory[1] = initial.inventory[0];
+  if (transcript) {
+    let state = {...initial, inventory:[inventory[0]], selectedAssetId:inventory[0].id,
+      selectedCardId:inventory[0].manifest.familyId};
+    for (let i=1;i<=80;i++) {
+      const turn = createObservedCreatureTurn({
+        brain:projectCreatureBrain(state.inventory[0]),ownerActorId:"keeper",observer:"receiz-twin-local",
+        observedAt:new Date(Date.parse(exportedAt)+i*1000).toISOString(),
+        message:"Trail "+i+" · Which way now?",
+        reply:i%3 ? "Let's follow the river." : "The river bends past those trees. We can follow the water back if we get lost."
+      });
+      state=applyWildsInput(state,{type:"record-creature-observation",turn});
+    }
+    if (state.inventory[0].manifest.history.projection.observerMemory?.turns.length!==80) throw Error("Transcript setup failed");
+    inventory[0]=state.inventory[0];
+  }
   const { prepared } = createRetainedPortableVaultWriter().prepare(new Uint8Array(png), inventory, {
     playerId: "keeper", exportedAt,
     playState: {

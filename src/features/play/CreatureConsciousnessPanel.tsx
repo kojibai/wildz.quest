@@ -134,14 +134,13 @@ export function CreatureConsciousnessPanel({
   const [answered,setAnswered] = useState(false);
   const [ephemeralTurn, setEphemeralTurn] = useState<CreatureObserverMemoryTurn | null>(null);
   const [streamingExchange, setStreamingExchange] = useState<{ user: string; reply: string } | null>(null);
-  const transcript = useMemo(() => {
-    const sealed = isLivingCardAsset(asset)
-      ? currentCreatureHistoryProjection(asset).observerMemory?.turns ?? []
-      : [];
-    if (!ephemeralTurn || sealed.at(-1)?.digest===ephemeralTurn.digest
-      || sealed.some(turn=>turn.digest===ephemeralTurn.digest)) return sealed;
-    return [...sealed.slice(-5), ephemeralTurn];
-  }, [asset, ephemeralTurn]);
+  const sealed = useMemo(() => isLivingCardAsset(asset)
+    ? currentCreatureHistoryProjection(asset).observerMemory?.turns ?? [] : [], [asset]);
+  // Only project a pending reply at the head it actually extends. Once
+  // admitted, the card supplies that exchange without a history scan.
+  const pending = ephemeralTurn?.assetId === asset.id &&
+    ephemeralTurn.previousTurnDigest === (sealed.at(-1)?.digest ?? null) ? ephemeralTurn : null;
+  const transcript = useMemo(() => pending ? [...sealed.slice(-5), pending] : sealed, [sealed,pending]);
   const brain = useMemo(() => projectCreatureBrain(asset), [asset]);
   const thought = useMemo(createThought,[asset,ownerReceizId]);
   const fieldPhrases = field?.phrases;
@@ -587,7 +586,10 @@ export function CreatureConsciousnessPanel({
       : last ? {user:last.userText,reply:(address?.user===last.userText ? address.words : "")+last.creatureText} : undefined;
     if (transmission) return <output className={talkStyles.transmission}>{error ||
       (exchange?.user===transmission && exchange.reply) || transmission}</output>;
-    return <WildsTrailTalk setCallCoversWorld={field.setCallCoversWorld} mini={field.mini} resize={field.resize} portrait={field.portrait} callPreview={(words,listening,settled)=>{
+    const currentQuote = answered ? undefined : field.quote;
+    const showingLast = !currentQuote && !streamingExchange && !address?.direct && !pending && !!last;
+    return <WildsTrailTalk history={sealed} olderCount={sealed.length - Number(showingLast)}
+      setCallCoversWorld={field.setCallCoversWorld} mini={field.mini} resize={field.resize} portrait={field.portrait} callPreview={(words,listening,settled)=>{
       settledDraft.current=settled ? words : null;
       if (settled && words===liveDraft) pendingPreview.current?.();
       setLiveDraft(listening ? "" : words || null);
@@ -617,7 +619,7 @@ export function CreatureConsciousnessPanel({
         }
       }}
       toggleVoice={field.volume>0 ? ()=>{ if (voiceEnabled) interrupt(); setVoiceEnabled(!voiceOn); } : undefined}
-      exchange={exchange} quote={answered ? undefined : field.quote}/>;
+      exchange={exchange} quote={currentQuote}/>;
   }
 
   const suggestions = ["How are you feeling?", "What do you remember about us?", "What should we explore next?"];

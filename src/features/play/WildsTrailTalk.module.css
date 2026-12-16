@@ -44,7 +44,18 @@
   border-radius:21px; padding:10px 14px; flex:1; min-width:0; min-height:44px; resize:none; touch-action: pan-y;
 }
 .panel textarea::placeholder { color:#abc9c1; }
-.story { max-height:min(28dvh,220px); overflow-y:auto; overscroll-behavior:contain; overflow-wrap:anywhere; touch-action:pan-y; }
+.feed { display:flex; flex-direction:column; min-height:0; position:relative; }
+.story {
+  position:relative; min-height:0; max-height:min(42dvh,360px); padding:2px 4px 2px 1px;
+  overflow-y:auto; overflow-anchor:none; overscroll-behavior:contain; overflow-wrap:anywhere;
+  touch-action:pan-y; scrollbar-width:thin; scrollbar-color:#9cf4d060 transparent;
+}
+.story:focus-visible { outline:1px solid #9cf4d075; outline-offset:2px; border-radius:12px; }
+.turn { margin-bottom:14px; }
+.panel button.latest {
+  position:absolute; right:5px; bottom:4px; color:#d8fff2; background:#10463f;
+  border-color:#92eaca90; box-shadow:0 3px 12px #00151170;
+}
 .story p { margin:0; padding:10px 14px; background:#29534c80; border-radius: 5px 18px 18px 18px; width:fit-content; max-width:94%; }
 .story .you { margin:0 0 6px auto; background:#b2f7d9; color:#0c332e; border-radius:18px 5px 18px 18px; }
 .story .invite { padding: 4px 6px; background: transparent; }

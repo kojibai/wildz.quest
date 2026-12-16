@@ -66,6 +66,22 @@ Longer runs with `scripts/check-gameplay-soak.js` on port 3197 captured 10,000 i
 
 `node scripts/test-wilds-walking-scale.mjs 250000` observed no missing partners or regressions over 500,000 simulated checks and a 26-region crossing. Twenty queries in a 250,001-actor plaza retained the selected partner (median 0.486 ms). Only the existing bounded nearby set is delivered. This does not measure simultaneous network clients.
 
+## HUD conversation and voice
+
+The HUD reads the admitted card's observer memory. It renders a moving window of up to 24 earlier exchanges plus the latest message. Scrolling shifts eight turns at a time and keeps a shared bubble anchored. Only the current exchange is a live announcement. Private forms of address stay outside the sealed transcript as before.
+
+After `pnpm test`, run `node scripts/prepare-gameplay-soak.mjs --transcript` and use Playwright WebKit with `scripts/check-trail-transcript.js` against the local production server on port 3197. All game APIs return 503. The synthetic card carried 80 recorded exchanges. The test reached both ends, submitted a new question, reopened the dialog and opened the game in a new tab in the same context. All earlier turns remained reachable. The new question appeared once at the bottom. A separate immediate reload reported a worker load error. A traced reload recorded a canceled worker request during navigation and passed the same restoration checks.
+
+The long run above recorded three slow audio starts in 17 replies. These existing lines required synthesis. The optional walking pack now carries their five exact sentences in each of six Kokoro blends. Playback selects one file of 111,820–127,660 bytes through the existing verified loader. The conversation still chooses its words independently. To regenerate the files use `node scripts/render-field-voice.mjs --walking` with the pinned local weights.
+
+| Reply opening | Original first buffer | Focused replay |
+| --- | ---: | ---: |
+| Which way did we come from? | 7,808 ms | 121 ms |
+| I'd start on shore | 5,646 ms | 68 ms |
+| I'm curious. | 5,849 ms | 89 ms |
+
+The replay used the same ten swimming questions, one movement step per round and no intervening menus. All ten matching replies started a 24 kHz buffer in 68–132 ms. All 30 generated clips decoded locally. These timings cover the local WebKit fixture and do not establish network fetch time, speaker output, live microphone performance or a bound on novel speech.
+
 ## Review references
 
 - Three.js gameplay systems — gameplay workflows, physics engine selection and new game definition of done. Keep one movement reducer and world camera, with local grounded gate checks.

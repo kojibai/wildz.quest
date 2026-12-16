@@ -36,6 +36,16 @@ export const callReplyLines = [
   "What matters most to you?"
 ];
 
+// Short follow-ups that previously fell through to live synthesis on a walk.
+// Keep both halves together in the same optional file per timbre.
+export const walkingReplyLines = [
+  "Which way did we come from?",
+  "I want to remember the route with you.",
+  "I'd start on shore, above the waterline.",
+  "I'm curious.",
+  "What caught your eye out here?"
+];
+
 // Public, exact sentences only. The live trail decides the advice before
 // playback. Never put names, journal entries or generated dialogue here.
 export const trailAdviceLines = [

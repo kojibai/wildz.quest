@@ -1,0 +1,97 @@
+{
+  "payload": "wildz-kokoro82m-q8-wasm-v1",
+  "groups": 1,
+  "lines": [
+    "Which way did we come from?",
+    "I want to remember the route with you.",
+    "I'd start on shore, above the waterline.",
+    "I'm curious.",
+    "What caught your eye out here?"
+  ],
+  "packs": [
+    {
+      "voice": "af_heart",
+      "share": 0.05,
+      "group": 0,
+      "sha": "92f7292842738cad57b2e44a6a0c58980b8a7291652f767367c0ae362ac804f5",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/92f7292842738cad57b2.bin",
+      "ends": [
+        20924,
+        44968,
+        74772,
+        92096,
+        111820
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.11,
+      "group": 0,
+      "sha": "dfb2218c955c1f3dd87965a9db70d5a57656e730a43410c4cf6772af9c839633",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/dfb2218c955c1f3dd879.bin",
+      "ends": [
+        20924,
+        44728,
+        74772,
+        92336,
+        112060
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.17,
+      "group": 0,
+      "sha": "779ad9d2dd3ef45c59f42cefa6c922ade68bb51207660cd15358e434f99e4995",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/779ad9d2dd3ef45c59f4.bin",
+      "ends": [
+        20924,
+        44968,
+        75252,
+        92816,
+        113500
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.05,
+      "group": 0,
+      "sha": "df4f76e1a8800526f479c085126ed01b7362b9bc12bce258ee709b758d412706",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/df4f76e1a8800526f479.bin",
+      "ends": [
+        23804,
+        52408,
+        86532,
+        104816,
+        127660
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.11,
+      "group": 0,
+      "sha": "d82ed84b29651a6d2c5c5da8755e349432d7aca3136674bad9136d3679669d63",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/d82ed84b29651a6d2c5c.bin",
+      "ends": [
+        23564,
+        51688,
+        85572,
+        103856,
+        126700
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.17,
+      "group": 0,
+      "sha": "c0b8e53694b861327d95af6373416288885002ee7690d63f2a85cbfd0f1819c4",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/c0b8e53694b861327d95.bin",
+      "ends": [
+        22844,
+        50488,
+        83892,
+        102176,
+        124780
+      ]
+    }
+  ]
+}

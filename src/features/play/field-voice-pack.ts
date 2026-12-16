@@ -13,6 +13,7 @@ import followUps from "./call-follow-up-packs.json" with { type: "json" };
 import memories from "./trail-memory-packs.json" with { type: "json" };
 import views from "./trail-view-packs.json" with { type: "json" };
 import advice from "./trail-advice-packs.json" with { type: "json" };
+import walkingReplies from "./walking-reply-packs.json" with { type: "json" };
 import replies from "./call-reply-packs.json" with { type: "json" };
 import { fieldMomentLines, workLines } from "./field-voice-lines";
 import { yieldWildzForeground } from "@/lib/performance/wildz-foreground-yield";
@@ -230,7 +231,7 @@ const momentSlots = new Map<string,number>(fieldMomentLines.map((line,i)=>[line,
 for (const [text, index] of workSlots) momentSlots.set(text,index);
 export const hasFieldMoment=(text:string)=>momentSlots.has(text);
 const callSlots = new Map<string, {bank:typeof calls; index:number}>();
-for (const bank of [core, bonds, calls, replies, advice, views, memories, followUps, contextLines, introductions]) {
+for (const bank of [core, bonds, calls, replies, walkingReplies, advice, views, memories, followUps, contextLines, introductions]) {
   if (bank.payload === core.payload) bank.lines.forEach((line,index)=>callSlots.set(line,{bank,index}));
 }
 // Only on an explicit call. Share the existing single compressed pack and

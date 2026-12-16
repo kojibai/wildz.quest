@@ -14,9 +14,10 @@ import followUps from "../src/features/play/call-follow-up-packs.json" with { ty
 import memories from "../src/features/play/trail-memory-packs.json" with { type: "json" };
 import views from "../src/features/play/trail-view-packs.json" with { type: "json" };
 import advice from "../src/features/play/trail-advice-packs.json" with { type: "json" };
+import walkingReplies from "../src/features/play/walking-reply-packs.json" with { type: "json" };
 import replies from "../src/features/play/call-reply-packs.json" with { type: "json" };
 import { creatureForms } from "../src/features/play/creature-catalog";
-import { callBondLines, callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
+import { callBondLines, callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callReplyLines, walkingReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
 import moments from "../src/features/play/field-moment-packs.json" with { type: "json" };
 import work from "../src/features/play/field-work-packs.json" with {type:"json"};
 import { workLines, fieldMomentLines } from "../src/features/play/field-voice-lines";
@@ -38,6 +39,7 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.deepEqual(bonds.lines,callBondLines);
   assert.deepEqual(calls.lines,callVoiceLines);
   assert.deepEqual(replies.lines,callReplyLines);
+  assert.deepEqual(walkingReplies.lines,walkingReplyLines);
   assert.deepEqual(advice.lines,trailAdviceLines);
   assert.deepEqual(views.lines,trailViewLines);
   assert.deepEqual(memories.lines,trailMemoryLines);
@@ -48,10 +50,10 @@ test("each voice bank contains the exact public script, with intact boundaries a
   verifyBank(addresses,false);
   assert.deepEqual(work.lines,Object.values(workLines));
   verifyBank(work,false);
-  const phrases=[bonds,calls,replies,advice,views,memories,followUps,contextLines,introductions].flatMap(bank=>bank.lines);
+  const phrases=[bonds,calls,replies,walkingReplies,advice,views,memories,followUps,contextLines,introductions].flatMap(bank=>bank.lines);
   assert.equal(new Set(phrases).size, phrases.length);
   for (const bank of [manifest,moments]) verifyBank(bank,true);
-  for (const bank of [bonds,calls,replies,advice,views,memories,followUps,contextLines,introductions]) verifyBank(bank,false);
+  for (const bank of [bonds,calls,replies,walkingReplies,advice,views,memories,followUps,contextLines,introductions]) verifyBank(bank,false);
 
   function verifyBank(manifest: typeof moments, field:boolean) {
     assert.equal(manifest.payload,source.payloadId);
@@ -233,6 +235,16 @@ test("call packs match complete sentences only and keep mixed replies together",
       const date="It's "+monthName+", "+season+" in the Wildz.";
       assert.equal(packedCallEnd(date+" What's your favorite part of "+season+"?",0),date.length);
       assert.equal(packedCallEnd(date+" Listen to the drops with me.",0),date.length);
+    }
+    for (const reply of ["Which way did we come from? I want to remember the route with you.",
+      "I'd start on shore, above the waterline.", "I'm curious. What caught your eye out here?"]) {
+      let at=0;
+      while (at<reply.length) {
+        const end=packedCallEnd(reply,at);
+        assert.ok(end && end>at);
+        at=end;
+      }
+      assert.equal(packedCallEnd(reply+" A new ending.",0),undefined);
     }
     const mixed="I remember the pass at sunset. Here's a little paw wave.";
     assert.equal(packedCallEnd(mixed,0),undefined);
