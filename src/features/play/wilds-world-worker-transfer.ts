@@ -9,6 +9,18 @@ type ProjectionDelta = { schema: "wildz.world-worker-delta.v1"; nested: boolean;
 /** Capture mutable inputs once, keeping private, deeply frozen proof rows by
  * identity. postMessage still copies the complete request into the worker. */
 export function cloneWildsWorldWorkerInput<T extends ProjectionWork>(work: T): T {
+  if (work.kind === "construction-terrain") {
+    // A structural Pick at the call site still carried the entire world at
+    // runtime. Keep exactly the terrain projector's source and frame.
+    const { creations, creationEvents, materialLots, materialCustody, applicationSourceCustody,
+      consumedMaterialLots, constructionComponents, constructionMaterialContributions,
+      constructionWorkContributions, buildingClearances } = work.world;
+    const world = {creations, creationEvents, materialLots, materialCustody, applicationSourceCustody,
+      consumedMaterialLots, constructionComponents, constructionMaterialContributions,
+      constructionWorkContributions, buildingClearances} satisfies typeof work.world;
+    return { ...work, ...(work.origin ? {origin:structuredClone(work.origin)} : {}),
+      world:cloneRetainedWildsWorldProofs(world) };
+  }
   if (!("base" in work)) return structuredClone(work);
   const { base, ...other } = work;
   return { ...structuredClone(other), base: cloneRetainedWildsWorldProofs(base) } as T;

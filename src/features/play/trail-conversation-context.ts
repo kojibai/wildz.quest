@@ -1,4 +1,4 @@
-import { asksAboutJourney, isSummitMemory, sanitizeWildsJourney, type WildsJourneyKind, type WildsJourneyMemory } from "./wilds-journey";
+import { selectJourneyMemory, asksAboutJourney, isSummitMemory, sanitizeWildsJourney, type WildsJourneyKind, type WildsJourneyMemory } from "./wilds-journey";
 import type { CreatureBrainProjection } from "./creature-consciousness";
 import type { TrailConversation } from "./creature-conversation";
 
@@ -34,6 +34,14 @@ export function trailQuestion(message:string) {
 
 // Journal coordinates are horizontal. They cannot identify an underground
 // room, a point in flight or the same summit from the valley below.
+// The preview and the submitted reply consult the same local journal.
+// Only the kind enters the scene. Re-read on send in case the player moved.
+export function previewJourneyKind(question:"travel"|"visit", words:string,
+  memories:readonly WildsJourneyMemory[], id:string, position:{x:number;z:number}, place?:string) {
+  return question==="travel" ? selectJourneyMemory(memories,id,words,position)?.kind
+    : sharedTrailNote(memories,id,position,place);
+}
+
 export function sharedTrailNote(memories:readonly WildsJourneyMemory[], id:string,
   position:{x:number;z:number}, place?:string): WildsJourneyKind | undefined {
   if (place !== "on land" && place !== "mountain summit") return;

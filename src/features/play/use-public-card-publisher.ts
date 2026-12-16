@@ -131,6 +131,29 @@ export async function publishVaultBatch(
   await Promise.all([worker(), worker()]);
 }
 
+// A transient registry outage is not evidence of a missing revision. Stop
+// before signing, retain the held proof and retry from the newest revision.
+// Two consecutive failures distinguish a service outage from one broken URL.
+export function backgroundCardReads(fetcher: typeof fetch, pause: () => void): typeof fetch {
+  let failures = 0;
+  return async (url, init) => {
+    let response: Response;
+    try {
+      response = await fetcher(url, init);
+      if (response.status !== 429 && response.status !== 502 && response.status !== 503 && response.status !== 504) {
+        failures = 0;
+        return response;
+      }
+    } catch (error) {
+      if (!init?.signal?.aborted && ++failures === 2) pause();
+      throw error;
+    }
+    if (++failures === 2) pause();
+    void response.body?.cancel().catch(() => undefined);
+    throw new Error("wildz_public_card_publication_unconfirmed");
+  };
+}
+
 export function usePublicCardPublisher(
   assets: readonly PortableCardAsset[],
   enabled: boolean,
@@ -141,12 +164,13 @@ export function usePublicCardPublisher(
 ) {
   const publishedPins = useRef(new Set<string>());
   const publicationScope = useRef("");
+  const serviceRetryAt = useRef(0);
   const retryAt = useRef(new Map<string, number>());
 
   useEffect(() => {
     if (!enabled) return;
     const scope = `${profileHandle ?? ""}:${claimRevision}`;
-    if (publicationScope.current !== scope) { publicationScope.current = scope; publishedPins.current.clear(); retryAt.current.clear(); }
+    if (publicationScope.current !== scope) { publicationScope.current = scope; serviceRetryAt.current = 0; publishedPins.current.clear(); retryAt.current.clear(); }
     let cancelled = false;
     let publishing = false;
     const controllers = new Set<AbortController>();
@@ -159,9 +183,13 @@ export function usePublicCardPublisher(
         // Start the first reads without waiting for a full Vault scan. A bad
         // claim or a stalled card must not strand the remainder of the queue.
         let nextRetryAt = Infinity;
+        const backgroundRead = backgroundCardReads(globalThis.fetch, () => {
+          if (!cancelled) serviceRetryAt.current = Date.now() + RETRY_AFTER_MS;
+        });
         let batchIndex = 0;
         for (const batch of publicCardPublicationBatches(assets)) {
           if (cancelled) return;
+          if (serviceRetryAt.current > Date.now()) break;
           if (++batchIndex % 16 === 0) await yieldToBrowser();
           const waiting = await publicCardPublicationQueueCooperatively(batch, publishedPins.current, { proofObjects });
           await publishVaultBatch(waiting, async asset => {
@@ -175,7 +203,7 @@ export function usePublicCardPublisher(
             try {
               const options = await ownerCardPublicationOptions(asset, profileHandle, custody, proofObjects);
               request.signal.throwIfAborted();
-              await requireGloballyAvailablePublicWildsCard(asset, globalThis.fetch, { ...options, signal: request.signal });
+              await requireGloballyAvailablePublicWildsCard(asset, globalThis.fetch, { ...options, backgroundRead, signal: request.signal });
               if (cancelled) return;
               publishedPins.current.add(pin);
               retryAt.current.delete(pin);
@@ -188,8 +216,9 @@ export function usePublicCardPublisher(
               clearTimeout(deadline);
               controllers.delete(request);
             }
-          }, () => cancelled);
+          }, () => cancelled || serviceRetryAt.current > Date.now());
         }
+        if (serviceRetryAt.current > Date.now()) nextRetryAt = serviceRetryAt.current;
         if (!cancelled && Number.isFinite(nextRetryAt)) retryTimer = setTimeout(schedulePublication, Math.max(0, nextRetryAt - Date.now()));
       } finally { publishing = false; }
     };
@@ -203,6 +232,7 @@ export function usePublicCardPublisher(
     const reconnect = () => {
       if (retryTimer) clearTimeout(retryTimer);
       retryAt.current.clear();
+      serviceRetryAt.current = 0;
       schedulePublication();
     };
     const resume = () => {

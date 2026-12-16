@@ -88,3 +88,13 @@ test("only the journal activity selects a recollection and its public words matc
     assert.equal(answer,trailMemoryLines[index]+" What do you remember about it?");
   }
 });
+
+test("trip and visit previews use the submitted companion and local journal kind only",async()=>{
+  const { previewJourneyKind }=await import("../src/features/play/trail-conversation-context");
+  const journal=rememberWildsJourney([],{kind:"camp",subjectId:"123",companionId:card.id,label:"private",position});
+  const message="Do you remember where we went?";
+  assert.equal(previewJourneyKind("travel",message,journal,card.id,position),"camp");
+  assert.equal(previewJourneyKind("travel",message,journal,"other",position),undefined);
+  assert.equal(previewJourneyKind("visit","Have we been here?",journal,card.id,position,"on land"),"camp");
+  assert.equal(previewJourneyKind("visit","Have we been here?",journal,card.id,{x:32,z:45},"on land"),undefined);
+});

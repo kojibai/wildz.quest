@@ -1,0 +1,98 @@
+// After pnpm test and pnpm build, serve production on 127.0.0.1:3197.
+// Pass the basename of the build's wildz-proof-voice.*.js as workerFile.
+// Use an isolated browser. No account or microphone. Each fresh line must
+// have exactly one full render in the real worker, including prepared lines.
+async (page, workerFile) => {
+  if (!/^wildz-proof-voice\.[a-z0-9]+\.js$/i.test(workerFile)) throw Error("Expected a production Kokoro worker");
+  const context=await page.context().browser().newContext({serviceWorkers:"block"});
+  const origin="http://127.0.0.1:3197";
+  try {
+    const p=await context.newPage();
+    await p.route("**/*",route=>{
+      const {origin:host,pathname}=new URL(route.request().url());
+      if(host!==origin)return route.abort();
+      if(pathname==="/")return route.fulfill({contentType:"text/html",body:"<button>Play</button>"});
+      if(/^\/src\/[a-z0-9/-]+\.(js|json)$/i.test(pathname))
+        return route.fulfill({path:".test-build"+pathname,contentType:pathname.endsWith(".js")?"text/javascript":"application/json"});
+      if(/^\/(?:_next\/static\/chunks|models|vendor\/onnxruntime)\//.test(pathname))return route.continue();
+      return route.abort();
+    });
+    await p.goto(origin);
+    await p.evaluate(async file=>{
+      const {beginCreatureVoiceStream,createVoicePhraseCache,createConversationOpening}=await import("/src/features/play/creature-voice-playback.js");
+      const {wildzStreamingVoiceProfile}=await import("/src/lib/receiz/wildz-voice-lock.js");
+      const voice=wildzStreamingVoiceProfile("expression:0123456789abcdef");
+      const phrases=createVoicePhraseCache();
+      const opening=createConversationOpening(phrases);
+      let turn, workers=0;
+      window.Worker=class extends Worker {
+        constructor(){
+          super("/_next/static/chunks/"+file);
+          workers++;
+          this.addEventListener("message",({data})=>{
+            if (data.type==="rendering") turn.inference=performance.now();
+            if (data.type==="rendered") turn.pcm=performance.now();
+          });
+        }
+        postMessage(message,...args){
+          if(message.type==="render"){
+            turn.requests.push(message.text);
+            message={...message,reportStart:true};
+          }
+          return super.postMessage(message,...args);
+        }
+      };
+      const start=AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start=function(at=0,...args){
+        const first=this.buffer.getChannelData(0).findIndex(sample=>Math.abs(sample)>.002);
+        const rate=this.playbackRate.value*2**(this.detune.value/1200);
+        const offset=Math.max(0,at-this.context.currentTime)+(this.context.baseLatency||0)+first/(this.buffer.sampleRate*rate);
+        if(first>=0) turn.onset=performance.now()+1000*offset;
+        turn.buffers++;
+        return start.call(this,at,...args);
+      };
+      document.querySelector("button").onclick=()=>{
+        const fieldContext=new AudioContext({sinkId:{type:"none"}});
+        window.result=(async()=>{
+          await fieldContext.resume();
+          const rows=[];
+          for(const [text,headStart] of [
+            ["Amber clouds drift past our ridge.",0],
+            ["Saffron!",0],
+            ["Larkspur Creek looks quieter tonight.",0],
+            ["A fox brushed the snow off her tail and raced toward the meadow.",0],
+            ["Vesper.",0],
+            ["I wondered where those purple moths came from.",0],
+            ["Moss covered the tiny bridge.",400],
+            ["Luna found a silver leaf.",4000],
+          ]){
+            const controller=new AbortController();
+            turn={requests:[],buffers:0};
+            const begin=performance.now();
+            // Model a stable recognition hypothesis. No extra wait on the
+            // unassisted path. Report preparation separately, even on a hit.
+            if(headStart){
+              opening.prepare(text,voice,"gentle");
+              await new Promise(resolve=>setTimeout(resolve,headStart));
+            }
+            const send=performance.now();
+            const stream=beginCreatureVoiceStream("held",voice,{uPulse:1234,fieldContext,neuralOnly:true,conversation:true,
+              temperament:"gentle",phrases:opening.take(phrases,controller.signal)},controller.signal);
+            stream.pushText(text);
+            stream.finish();
+            const played=await stream.completed;
+            if(!played || !turn.onset || !turn.pcm || turn.buffers!==1 || workers!==1 ||
+              turn.requests.length!==1 || turn.requests[0]!==text) throw Error("Incomplete or reused audio at line "+(rows.length+1));
+            rows.push({text,previewMs:Math.round(send-begin),pcmMs:Math.round(turn.pcm-begin),
+              inferenceMs:turn.inference===undefined?null:Math.round(turn.pcm-turn.inference),
+              onsetMs:Math.round(turn.onset-send)});
+          }
+          await fieldContext.close();
+          return rows;
+        })();
+      };
+    },workerFile);
+    await p.click("button");
+    return await p.evaluate(()=>window.result);
+  } finally {await context.close();}
+}

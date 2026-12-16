@@ -74,3 +74,15 @@ test("unchanged prepared geometry does not schedule a second preparation, but a 
     assert.ok(scheduled > 0, "a changed proof object must take its ordinary preparation path");
   } finally { globalThis.setTimeout = schedule; }
 });
+
+test("large material-only deliveries yield before retaining all rows and can resume safely",async()=>{
+  const lots=Array.from({length:5000},(_,i)=>({i,detail:{path:[i,i+1]}}));
+  const world={materialLots:Object.fromEntries(lots.map(row=>[String(row.i),row]))};
+  let checks=0;
+  await prepareReceivedWildsWorldProofs(world,{cancelled:()=>++checks>1});
+  assert.ok(Object.isFrozen(lots[0]!.detail.path));
+  assert.equal(Object.isFrozen(lots.at(-1)),false);
+  await prepareReceivedWildsWorldProofs(world);
+  assert.ok(lots.every(lot=>Object.isFrozen(lot.detail.path)));
+  assert.equal(Object.isFrozen(world.materialLots),false);
+});

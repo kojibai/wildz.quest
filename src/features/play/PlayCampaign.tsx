@@ -33,6 +33,7 @@ import { canOperateWildzCrewCard, mergeWildzCrewCustody, type WildzCrewCustody }
 import { isWildsCrewPhysicallyActive, settleWildsCrewCheckpointSlice, type WildsCrewActiveTrips } from "./wilds-crew-passive-settlement";
 import { nextWildsPartyTravelRevision } from "./wilds-party-transport";
 import { composeWildsInteriorConstruction } from "./wilds-construction-physics";
+import { sameProofContents } from "./same-proof-contents";
 import { createWildsWorldGeometrySelector,geometryInFrame } from "./wilds-world-geometry-selector";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { indexNearestWildsVisible, nearestWildsVisible } from "./wilds-nearest-visible";
@@ -320,7 +321,7 @@ import {
 import { resolveWildsRequiredLandingPosition, wildsConstructionHeadroomIsClear } from "@/features/play/wilds-grounded-movement";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "@/features/play/wilds-player-body";
 import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities } from "@/features/play/creature-capability-identity";
-import { type TrailObservation, trailQuestion } from "./trail-conversation-context";
+import { previewJourneyKind, type TrailObservation, trailQuestion } from "./trail-conversation-context";
 import { recentTrailContact } from "./wilds-trail-guidance";
 import { projectWildsDiscoveryHint } from "./wilds-discovery-hint";
 import { sampleWildsTerrain, wildsTerrainWaterSurface, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
@@ -1978,8 +1979,8 @@ export function PlayCampaign({
     [structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions, state.siteSpace.spaceId, state.player.origin]
   );
   const terrainOrigin = state.player.origin;
-  const [terrainView,setTerrainView] = useState<{origin: typeof terrainOrigin; pads: readonly WildsConstructionTerrainPad[]; signature: string}>(
-    () => ({origin:undefined, pads:[], signature:""})
+  const [terrainView,setTerrainView] = useState<{origin: typeof terrainOrigin; pads: readonly WildsConstructionTerrainPad[]}>(
+    () => ({origin:undefined, pads:[]})
   );
   const constructionTerrainPads = useMemo(() => terrainPadsInFrame(terrainView.pads, terrainView.origin, terrainOrigin),
     [terrainView, terrainOrigin]);
@@ -1991,9 +1992,8 @@ export function PlayCampaign({
     const world=constructionTerrainSourceRef.current;
     const publish = (pads: readonly WildsConstructionTerrainPad[]) => {
       if (!current) return;
-      const signature = canonicalPortableCardJson(pads);
-      setTerrainView(previous => previous.signature === signature && sameOrigin(previous.origin,terrainOrigin)
-        ? previous : {origin:terrainOrigin,pads,signature});
+      setTerrainView(previous => sameOrigin(previous.origin,terrainOrigin) && sameProofContents(previous.pads,pads)
+        ? previous : {origin:terrainOrigin,pads});
     };
     if (!world) { publish([]); return; }
     void projectWildsConstructionTerrainAsync(world,terrainOrigin).then(publish).catch(error=>{
@@ -5526,7 +5526,6 @@ export function PlayCampaign({
                   return;
                 }
                 const topic=trailQuestion(words);
-                if(topic==="visit" || topic==="travel")return;
                 const introduction=trailName?.preview(activeAsset.id,words);
                 const address=personalAddress(firstName ?? "",words,false);
                 if(address && !address.direct)return;
@@ -5534,11 +5533,14 @@ export function PlayCampaign({
                   const brain=radioBrain();
                   if(!brain)return;
                   const last=fieldCaption.current;
+                  const place=trailSensor.location?.(activeAsset.id,ownerReceizId);
                   const scene={
+                    sharedNote:topic==="visit" || topic==="travel"
+                      ? previewJourneyKind(topic,words,journeyMemories,activeAsset.id,state.player,place) : undefined,
                     mayAskName:trailName?.canAsk,
                     fieldLine:last?.owner===ownerReceizId && last.assetId===activeAsset.id && performance.now()<last.until ? last.text : undefined,
                     conditions:trailSensor.current?.(activeAsset.id,ownerReceizId),
-                    observations:observeTrail(topic,trailSensor.location?.(activeAsset.id,ownerReceizId))
+                    observations:observeTrail(topic,place)
                   };
                   const text=introduction ?? address?.words ?? proofGroundedCreatureReply(brain,words,kaiMoment.uPulse,scene,ownerReceizId);
                   radioOpening.prepare(text,brain.performance.neuralInterface,companionTemperament(activeAsset) ?? "");

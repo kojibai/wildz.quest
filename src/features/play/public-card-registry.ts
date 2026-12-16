@@ -200,11 +200,11 @@ export function publicCardNeedsClientVerification(
 export async function requireGloballyAvailablePublicWildsCard(
   asset: PortableCardAsset,
   fetcher: typeof fetch = globalThis.fetch,
-  options: PublicWildsCardRegistrationOptions & { readOnly?: boolean } = {}
+  options: PublicWildsCardRegistrationOptions & { readOnly?: boolean; backgroundRead?: typeof fetch } = {}
 ) {
   const readPublicRevision = async () => {
     options.signal?.throwIfAborted();
-    const response = await fetcher(`/api/cards/${encodeURIComponent(asset.id)}${options.profileHandle ? `?profile=${encodeURIComponent(options.profileHandle)}` : ""}`, {
+    const response = await (options.backgroundRead ?? fetcher)(`/api/cards/${encodeURIComponent(asset.id)}${options.profileHandle ? `?profile=${encodeURIComponent(options.profileHandle)}` : ""}`, {
       method: "GET", signal: options.signal, credentials: "omit", cache: "no-store",
       headers: { accept: "application/json", "cache-control": "no-cache" }
     });

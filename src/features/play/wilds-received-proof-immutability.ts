@@ -1,3 +1,4 @@
+import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import { prepareCreationWorldCustody } from './creation/world-worker-custody';
 
 export const WILDS_WORLD_TRANSFER_PROOF_MAPS = ["constructionProjects", "constructionChunks", "constructionComponents",
@@ -28,14 +29,25 @@ export function cloneRetainedWildsWorldProofs<T extends object>(world: T): T {
  * received world. Subsequent synchronous render selectors reuse the same rows. */
 export async function prepareReceivedWildsWorldProofs<T>(projection: T, options: { cancelled?(): boolean } = {}): Promise<T> {
   if (options.cancelled?.()) return projection;
-  retainReceivedWildsWorldProofs(projection);
   if (!projection || typeof projection !== "object") return projection;
+  // Worker delivery previously walked every proof before its first yield.
+  // Keep a row atomic, and hand input back between rows in large snapshots.
+  let started = performance.now();
+  for (const row of receivedRows(projection)) {
+    freezePlainProof(row);
+    if (performance.now() - started >= 2) {
+      await yieldWildzForeground();
+      if (options.cancelled?.()) return projection;
+      started = performance.now();
+    }
+  }
   const world = projection as unknown as import("./wilds-world-state").WildsWorldProjection;
   await prepareCreationWorldCustody(world.creations);
   if (options.cancelled?.()) return projection;
   const rows = Object.getOwnPropertyDescriptor(projection, "constructionComponents");
-  if (!rows || !("value" in rows) || !rows.value || typeof rows.value !== "object" || !Object.keys(rows.value).length) return projection;
+  if (!rows || !("value" in rows) || !rows.value || typeof rows.value !== "object") return projection;
   const components = Object.entries(rows.value) as Rows;
+  if (!components.length) return projection;
   const context = { components, material: Object.entries(world.constructionMaterialContributions ?? {}), work: Object.entries(world.constructionWorkContributions ?? {}) };
   const first = components[0]?.[1];
   const previous = first && typeof first === "object" ? preparedGeometry.get(first) : undefined;
@@ -45,12 +57,12 @@ export async function prepareReceivedWildsWorldProofs<T>(projection: T, options:
   const yieldToRendering = () => new Promise<void>(resolve => setTimeout(resolve, 0));
   await yieldToRendering();
   let sliceStarted = performance.now();
-  for (const component of Object.values(world.constructionComponents)) {
+  for (const [, component] of components) {
     if (options.cancelled?.()) return projection;
-    try { project(component); } catch { /* Normal admission rejects malformed evidence; preparation grants no authority. */ }
-    if (performance.now() - sliceStarted >= 8) { await yieldToRendering(); sliceStarted = performance.now(); }
+    try { project(component as Parameters<typeof project>[0]); } catch { /* Normal admission rejects malformed evidence; preparation grants no authority. */ }
+    if (performance.now() - sliceStarted >= 3) { await yieldWildzForeground(); sliceStarted = performance.now(); }
   }
-  if (first && typeof first === "object" && [...components, ...context.material, ...context.work].every(([, row]) => row && typeof row === "object" && retainedProofs.has(row))) preparedGeometry.set(first, context);
+  if (first && typeof first === "object" && [components, context.material, context.work].every(group => group.every(([, row]) => row && typeof row === "object" && retainedProofs.has(row)))) preparedGeometry.set(first, context);
   return projection;
 }
 
@@ -59,14 +71,20 @@ export async function prepareReceivedWildsWorldProofs<T>(projection: T, options:
  * Projection maps stay mutable, and caller-owned input must not enter here. */
 export function retainReceivedWildsWorldProofs<T>(projection: T): T {
   if (!projection || typeof projection !== "object") return projection;
+  for (const row of receivedRows(projection)) freezePlainProof(row);
+  return projection;
+}
+
+function* receivedRows(projection: object) {
   for (const key of WILDS_WORLD_TRANSFER_PROOF_MAPS) {
     const table = Object.getOwnPropertyDescriptor(projection, key);
     if (!table || !("value" in table) || !table.value || typeof table.value !== "object") continue;
-    for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(table.value))) {
-      if ("value" in descriptor) freezePlainProof(descriptor.value);
+    for (const id of Object.getOwnPropertyNames(table.value)) {
+      const row = Object.getOwnPropertyDescriptor(table.value, id);
+      if (row && "value" in row && row.value && typeof row.value === "object"
+        && !retainedProofs.has(row.value)) yield row.value;
     }
   }
-  return projection;
 }
 
 function freezePlainProof(value: unknown) {
@@ -79,20 +97,21 @@ function freezePlainProof(value: unknown) {
     if (objects.has(item)) return true;
     const array = Array.isArray(item), prototype = Object.getPrototypeOf(item);
     if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) return false;
-    const descriptors = Object.getOwnPropertyDescriptors(item), keys = Reflect.ownKeys(descriptors);
-    if (keys.some(key => typeof key !== "string" || key === "toJSON")) return false;
+    const keys = Reflect.ownKeys(item);
     active.add(item);
-    const valid = keys.every(key => {
-      const descriptor = descriptors[key as string]!;
-      return "value" in descriptor && (descriptor.enumerable || (array && key === "length")) && inspect(descriptor.value, depth + 1);
-    });
-    active.delete(item);
-    if (!valid) return false;
-    if (array) {
-      const size = descriptors.length?.value;
-      if (!Number.isSafeInteger(size) || size < 0 || keys.length !== size + 1) return false;
-      for (let index = 0; index < size; index++) if (!descriptors[String(index)]) return false;
+    // Dense arrays enumerate their indices first and length last. Inspect
+    // descriptors individually so no second descriptor table is allocated.
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index]!;
+      if (typeof key !== "string" || key === "toJSON") return false;
+      const descriptor = Object.getOwnPropertyDescriptor(item, key);
+      if (!descriptor || !("value" in descriptor)) return false;
+      if (array && index === keys.length - 1) {
+        if (key !== "length" || descriptor.value !== index) return false;
+      } else if (!descriptor.enumerable || (array && key !== String(index))) return false;
+      if (!inspect(descriptor.value, depth + 1)) return false;
     }
+    active.delete(item);
     objects.add(item);
     return true;
   };

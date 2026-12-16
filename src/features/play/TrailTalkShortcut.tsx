@@ -23,7 +23,7 @@ export function TrailTalkShortcut({name,open,preview}:{name:string;preview?:(wor
     if (!press) return;
     clearTimeout(press.timer);
     clearTimeout(press.previewTimer);
-    if(discard && press.hypothesis)callbacks.current.preview?.("");
+    if(discard && press.hypothesis!==undefined)callbacks.current.preview?.("");
     press.mic?.cancel();
     gesture.current=null;
     setStatus("");
@@ -73,10 +73,13 @@ export function TrailTalkShortcut({name,open,preview}:{name:string;preview?:(wor
               setStatus(words || "Listening…");
               clearTimeout(press.previewTimer);
               const prepare=()=>{
+                // iOS may finalize after pointer-up while stop() still owns the
+                // microphone. That final is eligible until delivery or cancellation.
+                if(gesture.current!==press || (press.released && !settled && words))return;
                 press.previewTimer=undefined;
-                if(gesture.current===press && !press.released)callbacks.current.preview?.(words);
+                callbacks.current.preview?.(words);
               };
-              if(settled)prepare();
+              if(settled || !words)prepare();
               else press.previewTimer=window.setTimeout(prepare,90);
             },words=>{
               if (gesture.current!==press) return;

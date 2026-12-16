@@ -1,5 +1,6 @@
 import {projectWildsClearanceHistory,preserveWildsClearanceHistory,type WildsClearanceHistory} from './wilds-building-clearance';
 import { canonicalPortableCardJson } from "./portable-card";
+import { sameProofContents } from "./same-proof-contents";
 import { createWildsExactProofCache } from "./wilds-exact-proof-cache";
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import type { WildsOwnedWorldAdditions } from "./game-state";
@@ -162,6 +163,8 @@ export function sameWildsOwnedWorldAdditions(left: WildsOwnedWorldAdditions, rig
     const a = left[key], b = right[key];
     if (a === b) continue;
     if (!a || !b) return false;
+    // Equal shared rows and exact worker clones need no canonical strings.
+    if (sameProofContents(a,b)) continue;
     if (Object.keys(a).length !== Object.keys(b).length) return false;
     if (canonicalPortableCardJson(a) !== canonicalPortableCardJson(b)) return false;
   }

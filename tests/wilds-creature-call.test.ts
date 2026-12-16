@@ -252,3 +252,20 @@ test("a settled correction can prepare during native mic release but cannot spea
   assert.deepEqual(log,["ready rock arch","send rock arch"]);
   call.end();
 });
+
+test("recognition can finalize after release and prepare before a single delivery",()=>{
+  const {Mic,say,sessions}=setup();
+  const events:string[]=[];
+  const hold=holdTransmission(Mic,"en",(words,settled)=>{
+    if (settled) events.push("preview "+words);
+  },words=>events.push("send "+words),error=>assert.fail(error));
+  const mic=sessions[0]!;
+  mic.stop=()=>{};
+  say("where did",false);
+  hold.release();
+  say("where did we go");
+  assert.deepEqual(events,["preview where did we go"]);
+  mic.onend!();
+  hold.release();
+  assert.deepEqual(events,["preview where did we go","send where did we go"]);
+});

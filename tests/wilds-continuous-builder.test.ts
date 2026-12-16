@@ -268,7 +268,9 @@ test("moving a supporting foundation is blocked until its wall is moved", async 
   assert.deepEqual(checkpointWildsWorld(service.snapshot()),before);
 });
 
-test("admitted foundations keep their solids, support and grading across frame edges and corners", () => {
+test("admitted foundations keep their solids, support and grading across frame edges and corners", async () => {
+  const { cloneWildsWorldWorkerInput } = await import("../src/features/play/wilds-world-worker-transfer");
+  const { performWildsWorldWork } = await import("../src/features/play/wilds-world-work");
   for (const edge of [BigInt(FRAME_EDGE), -BigInt(FRAME_EDGE), 49152n * 10n**300n]) {
     for (const side of [-1n, 1n]) {
       const pos = readWorldCoordinates(String(edge + side * 2n), String(edge + side * 2n))!;
@@ -277,6 +279,10 @@ test("admitted foundations keep their solids, support and grading across frame e
       const before = JSON.stringify(f.world);
       const world: typeof f.world = JSON.parse(before);
       const heldPads = projectWildsConstructionTerrain(world, pos.origin);
+      const packet = cloneWildsWorldWorkerInput({kind:"construction-terrain",world,origin:pos.origin});
+      assert.equal("sites" in packet.world,false);
+      assert.notEqual(packet.world.constructionComponents,world.constructionComponents);
+      assert.deepEqual(await performWildsWorldWork(structuredClone(packet)),heldPads);
       const originalPads = JSON.stringify(heldPads);
       assert.equal(terrainPadsInFrame(heldPads,pos.origin,pos.origin),heldPads);
       for (const [dx,dz] of [[side,side],[-side,side],[side,-side],[-side,-side],[side,side]]) {

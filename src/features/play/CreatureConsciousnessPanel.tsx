@@ -13,7 +13,7 @@ import { personalAddress } from "./wilds-field-reaction";
 import {companionTemperament} from "./companion-collection";
 import {creatureVoiceExpression, trailDelivery} from "./creature-voice-expression";
 import {creatureJourney} from "./creature-journey";
-import { sharedTrailNote, trailQuestion, type TrailObservation } from "./trail-conversation-context";
+import { previewJourneyKind, sharedTrailNote, trailQuestion, type TrailObservation } from "./trail-conversation-context";
 import { describeJourneyMemory, selectJourneyMemory, type WildsJourneyMemory } from "./wilds-journey";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icons } from "@/components/icons";
@@ -247,8 +247,11 @@ export function CreatureConsciousnessPanel({
     const audible = fieldPhrases && !quickVoice && voiceEnabled;
     // An exact question about held history is answered here even online.
     // Only an already-running voice worker can preview its private words.
-    const typedRecall=liveDraft===null && /[?!.]$/.test(message) && isDialogueRecallRequest(message);
-    if (loading || disabled || !message || (!mind && !(audible && (liveDraft!==null || offline || privateLine?.direct || typedRecall)))) {
+    const typedLocal=audible && liveDraft===null && /[?!.]$/.test(message);
+    const typedTopic=typedLocal ? trailQuestion(message) : undefined;
+    const typedRecall=typedLocal && isDialogueRecallRequest(message);
+    const localTopic=typedTopic==="visit" || typedTopic==="travel";
+    if (loading || disabled || !message || (!mind && !(audible && (liveDraft!==null || offline || privateLine?.direct || typedRecall || localTopic)))) {
       opening.clear();
       return;
     }
@@ -264,11 +267,19 @@ export function CreatureConsciousnessPanel({
       if (privateLine?.direct) { prepare(privateLine.words); return; }
       const quote=recalledCreatureSpeech(brain,message,ownerReceizId);
       if (quote) {prepare(quote);return;}
-      if (typedRecall && !mind && !offline) return;
-      const question=trailQuestion(message);
-      if (question==="visit" || question==="travel") return;
+      if (typedRecall && !localTopic && !mind && !offline) return;
+      const question=typedTopic ?? trailQuestion(message);
       const location=sensor?.location?.(asset.id,ownerReceizId);
       const scene = readScene(message,location);
+      if (question==="visit" || question==="travel") {
+        if (audible && !privateLine && (liveDraft!==null || /[?!.]$/.test(message))) {
+          try {
+            const sharedNote=previewJourneyKind(question,message,journeyMemories,asset.id,pose.current,location);
+            prepare(currentCreatureReply(brain,message,pulseRef.current,{...scene,sharedNote},ownerReceizId));
+          } catch { /* Re-evaluate the final scene on submission. */ }
+        }
+        return;
+      }
       if (listening || !mind || scene.mayAskName && /^(?:hello|hi|hey|hiya)[.! ]*$/i.test(message)) {
         if (!privateLine && (liveDraft!==null || /[?!.]$/.test(message))) {
           try { prepare(currentCreatureReply(brain,message,pulseRef.current,scene,ownerReceizId)); }
@@ -292,7 +303,7 @@ export function CreatureConsciousnessPanel({
     // Keep a matching acoustic opening through small transcript revisions.
     // No pending speech survives a closed, muted or empty conversation.
     return ()=>{ pendingPreview.current=null; window.clearTimeout(timer); thought.clear(); };
-  },[asset,ownerReceizId,draft,liveDraft,thought,opening,fieldPhrases,voiceEnabled,quickVoice,brain,quote,sensor,disabled,loading,readScene,thoughtKey,firstName,trailName]);
+  },[asset,ownerReceizId,draft,liveDraft,thought,opening,fieldPhrases,voiceEnabled,quickVoice,brain,quote,sensor,disabled,loading,readScene,thoughtKey,firstName,trailName,journeyMemories]);
 
   // Show the current exchange while the normal verified append settles.
   const onObserved = (turn: CreatureObserverMemoryTurn) => {

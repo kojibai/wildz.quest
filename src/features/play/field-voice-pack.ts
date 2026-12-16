@@ -96,7 +96,21 @@ function* tempoWindows(input:Float32Array<ArrayBuffer>, rate:number) {
       const lo = Math.max(0,best-radius), hi = Math.min(input.length-length,best+radius);
       for(let from=lo;from<=hi;from+=step) {
         let cross=0,energy=1e-9;
-        for(let j=0;j<overlap;j+=4) {
+        // The same samples, in the same order. Keep the overlapping
+        // multiply-adds together without building intermediate windows.
+        let j=0;
+        for(;j+12<overlap;j+=16) {
+          const a=input[from+j]!, b=input[from+j+4]!, c=input[from+j+8]!, d=input[from+j+12]!;
+          cross+=output[at+j]!*a;
+          cross+=output[at+j+4]!*b;
+          cross+=output[at+j+8]!*c;
+          cross+=output[at+j+12]!*d;
+          energy+=a*a;
+          energy+=b*b;
+          energy+=c*c;
+          energy+=d*d;
+        }
+        for(;j<overlap;j+=4) {
           const value=input[from+j]!;
           cross+=output[at+j]!*value;
           energy+=value*value;

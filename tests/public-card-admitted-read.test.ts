@@ -48,3 +48,33 @@ test("retaining a local object still validates metadata and never admits an untr
   const transport = createPublicWildsCardTransportRecord(record);
   assert.equal(parsePublicWildsCardRecord({ ...transport, sourceUrl: record.sourceUrl + "bad" }, asset), null);
 });
+
+test("background outage defers signing, leaves the held card intact and resumes anonymous verification", async () => {
+  const { backgroundCardReads } = await import("../src/features/play/use-public-card-publisher");
+  const { asset, record } = fixture();
+  const held = structuredClone(asset);
+  let paused = 0, uploads = 0, status = 503;
+  const fetcher: typeof fetch = async (_url, init) => {
+    if (init?.method !== "GET") uploads++;
+    if (!status) throw new TypeError("connection lost");
+    return Response.json(status === 200 ? { ok:true, record } : { ok:false }, {status});
+  };
+  const backgroundRead = backgroundCardReads(fetcher, () => { paused++; });
+  const check = () => requireGloballyAvailablePublicWildsCard(asset,fetcher,{backgroundRead});
+  await assert.rejects(check());
+  assert.equal(paused,0);
+  status=200;
+  assert.equal((await check()).asset.proof.digest,asset.proof.digest);
+  status=429;
+  await assert.rejects(check());
+  assert.equal(paused,0);
+  status=0;
+  await assert.rejects(check());
+  assert.equal(paused,1);
+  assert.equal(uploads,0);
+  assert.deepEqual(asset,held);
+  status=200;
+  assert.equal((await check()).asset.proof.digest,asset.proof.digest);
+  status=404;
+  assert.equal((await backgroundRead("/api/cards/test",{method:"GET"})).status,404);
+});

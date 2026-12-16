@@ -7,7 +7,10 @@
 // Use deckTrips:10 and deckScreenshots:false to measure repeated crossings without PNG capture.
 // Optional durationMs measures active browser time per mode. The callback receives compact
 // snapshots between rounds, without retaining one array entry per frame.
-async (page, {durationMs=0, modes=["flight","swim"], virtualAudio=false, deckTrips=1, deckScreenshots=true, report}={}) => {
+// Set trace=true to correlate slow frames with browser tasks and check
+// anonymous card traffic during the simulated 503. Never retain card IDs.
+// immediateBuild minimizes the builder while the local save is still in flight.
+async (page, {durationMs=0, trace=false, immediateBuild=false, modes=["flight","swim"], virtualAudio=false, deckTrips=1, deckScreenshots=true, report}={}) => {
   const origin = "http://127.0.0.1:3197";
   const results = [];
   for (const mode of modes) {
@@ -22,12 +25,38 @@ async (page, {durationMs=0, modes=["flight","swim"], virtualAudio=false, deckTri
       p.on("pageerror", error => errors.push(error.message));
       p.setDefaultTimeout(5000);
       let updates = 0, revisits = 0, placements = 0;
+      const cardTraffic = {reads:0,writes:0};
+      if (trace) await p.addInitScript(() => {
+        const slow = [], tasks = [];
+        // Times share the browser performance origin. Capture the first
+        // stalls even when a later round runs long or the screen changes.
+        window.soakTrace = {slow,tasks};
+        const supported = PerformanceObserver.supportedEntryTypes;
+        const type = supported.includes("long-animation-frame") ? "long-animation-frame" : "longtask";
+        if (!supported.includes(type)) return;
+        const observer = new PerformanceObserver(list => {
+          for (const item of list.getEntries()) {
+            if (!window.soak?.phase) continue;
+            tasks.push({at:Math.round(item.startTime), ms:Math.round(item.duration),
+              scripts:item.scripts?.slice(0,6).map(s => ({
+                at:Math.round(s.executionStart), ms:Math.round(s.duration),
+                source:s.sourceURL?.split("/").pop()?.split("?")[0], offset:s.sourceCharPosition, invoker:s.invoker
+              }))});
+            if (tasks.length === 64) { observer.disconnect(); break; }
+          }
+        });
+        observer.observe({type});
+      });
       const onLand = mode === "flight" || mode === "dense";
       const start = onLand ? [6176,-34860] : [4996,4932];
       await context.route("**/*", route => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
         if (!url.pathname.startsWith("/api/")) return route.continue();
+        if (trace && url.pathname.startsWith("/api/cards/")) {
+          if (route.request().method() === "GET") cardTraffic.reads++;
+          else cardTraffic.writes++;
+        }
         if (url.pathname !== "/api/wilds/atlas") return route.fulfill({status:503, json:{ok:false}});
         updates++;
         const lastSeenAt = new Date().toISOString();
@@ -49,6 +78,7 @@ async (page, {durationMs=0, modes=["flight","swim"], virtualAudio=false, deckTri
       await p.addInitScript(timed => {
         const log = window.soak = {phase:"", frames:0, activeMs:0, phases:{}, clips:[], lost:0};
         log.summary = () => ({
+          ...(window.soakTrace && {trace:window.soakTrace}),
           frames:log.frames, activeMs:Math.round(log.activeMs), lost:log.lost,
           phases:Object.entries(log.phases).map(([phase, {counts,n,max,over50}])=>{
             let seen=0;
@@ -70,7 +100,13 @@ async (page, {durationMs=0, modes=["flight","swim"], virtualAudio=false, deckTri
             stats.counts[Math.min(1000,ms)]++;
             stats.n++;
             stats.max=Math.max(stats.max,ms);
-            if(ms>50) stats.over50++;
+            if(ms>50) {
+              stats.over50++;
+              const slow = window.soakTrace?.slow;
+              if (slow && slow.length < 64) slow.push({
+                phase:log.phase, frame:log.frames, at:Math.round(last), ms, callback:Math.round(performance.now())
+              });
+            }
             log.frames++;
           }
           last = now;
@@ -208,13 +244,19 @@ async (page, {durationMs=0, modes=["flight","swim"], virtualAudio=false, deckTri
         await tap(/^Raise building piece/);
         await tap(/^Lower building piece/);
         const place = button(/^Place foundation plan/);
-        if (await place.count() && await place.isEnabled()) await tap(/^Place foundation plan/);
-        await p.waitForTimeout(700);
-        if (await button(/^Build another$/).isVisible()) placements++;
+        const placing = await place.count() && await place.isEnabled();
+        if (placing) await tap(/^Place foundation plan/);
+        if (!immediateBuild) await p.waitForTimeout(700);
         plans.push((await p.locator(".wilds-continuous-builder").first().innerText()).slice(0,160));
         await tap(/^Minimize build panel/);
+        if (immediateBuild) {
+          await button(/^Restore build panel/).waitFor();
+          await p.waitForTimeout(1000);
+        }
         await tap(/^Restore build panel/);
+        if (placing && await button(/^Build another$/).isVisible()) placements++;
         await tap(/^Close piece builder/);
+        if (immediateBuild) await button(/^Open Market$/).waitFor({state:"visible"});
       };
       const questions = ["What can you see around us?", "How are you feeling?", "Do you remember where we went?", "What should we build here?"];
       const started=Date.now();
@@ -266,7 +308,7 @@ async (page, {durationMs=0, modes=["flight","swim"], virtualAudio=false, deckTri
           plans:plans.length,replies:replies.length,lastAudioMs:replies.at(-1)?.firstMs,errors:errors.length,lastError:errors.at(-1)});
       }
       const summary = await p.evaluate(()=>window.soak.summary());
-      results.push({mode, virtualAudio, ...summary, errors, replies, plans, positions:new Set(movements).size, updates, revisits, placements, rounds:round, completed, elapsedMs:Date.now()-started});
+      results.push({mode, virtualAudio, ...summary, ...(trace && {cardTraffic}), errors, replies, plans, positions:new Set(movements).size, updates, revisits, placements, rounds:round, completed, elapsedMs:Date.now()-started});
     } finally { await context.close(); }
   }
   return results;
