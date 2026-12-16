@@ -165,12 +165,20 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   useEffect(() => () => compactPlantBody?.dispose(), [compactPlantBody]);
   const renderedResources=useRef(resources);
   useEffect(()=>()=>{Object.values(resources.geometries).forEach(g=>g.dispose());resources.animalMaterial.dispose();resources.plantMaterial.dispose();resources.fruitMaterial.dispose();resources.textures.forEach(t=>t.dispose());},[resources]);
-  const write=(collection:Record<Shape,Batch>, shape:Shape, x:number, y:number, z:number, sx:number, sy:number, sz:number, tone:string, pick:Pick, tilt:number, roll:number, sinYaw:number, cosYaw:number)=>{
+  const slope=useMemo(()=>({
+    up:new THREE.Vector3(0,1,0), normal:new THREE.Vector3(), rotation:new THREE.Quaternion(),
+    transform:new THREE.Matrix4(), part:new THREE.Matrix4(), pivot:new THREE.Vector3(),
+  }),[]);
+  const write=(collection:Record<Shape,Batch>, shape:Shape, x:number, y:number, z:number, sx:number, sy:number, sz:number, tone:string, pick:Pick, tilt:number, roll:number, sinYaw:number, cosYaw:number, incline?:THREE.Matrix4)=>{
     const batch=collection[shape], mesh=batch.mesh;
     if(!mesh||batch.count>=CAPACITY) return;
     const origin=sceneOrigin.current;
     writeWildsPartMatrix(mesh.instanceMatrix.array as Float32Array,batch.count,x-origin.x,y-origin.y,z-origin.z,
       sx,sy,sz,tilt,roll,sinYaw,cosYaw);
+    if(incline){
+      const buffer=mesh.instanceMatrix.array as Float32Array, offset=batch.count*16;
+      slope.part.fromArray(buffer,offset).premultiply(incline).toArray(buffer,offset);
+    }
     if(batch.tones[batch.count]!==tone){mesh.setColorAt(batch.count,color.set(tone));batch.tones[batch.count]=tone;batch.colorsChanged=true;}
     batch.picks[batch.count++]=pick;
   };
@@ -248,7 +256,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       const y = wildsSiteRuntimeGroundY(current.siteRuntime,spaceId,p.x,p.z,p.y);
       return y === p.y ? p : {x:p.x,y,z:p.z};
     };
-    const drawAnimal=(animal:WildsWildAnimal,p:{x:number;y:number;z:number},heading:number,gait:number,moving:boolean,grazing:boolean,pose:WildsFaunaLifePose,effect?:WildsHuntAnimationFrame,overridePick?:Pick)=>{
+    const drawAnimal=(animal:WildsWildAnimal,p:{x:number;y:number;z:number;slopeX?:number;slopeZ?:number},heading:number,gait:number,moving:boolean,grazing:boolean,pose:WildsFaunaLifePose,effect?:WildsHuntAnimationFrame,overridePick?:Pick)=>{
       const pick=overridePick??animalPicks.current.get(animal.animalId),cos=Math.cos(heading),sin=Math.sin(heading);
       if(!pick)return;
       const groundY=p.y;
@@ -291,11 +299,28 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         }
       }
       const size=effect?.scale??1,lean=effect?.lean??0,cosLean=Math.cos(lean),sinLean=Math.sin(lean);
-      if(selectionRing.current&&current.selectedAnimalId===animal.animalId&&!effect){selectionRing.current.visible=true;selectionRing.current.position.set(p.x-sceneOrigin.current.x,groundY-sceneOrigin.current.y+.025,p.z-sceneOrigin.current.z);selectionRing.current.scale.setScalar(animal.species==='meadow-goat'?.55:.32);}
+      // Rotate the articulated animal around its feet, in scene-local space.
+      // Flat ground retains the direct instance write.
+      let incline:THREE.Matrix4|undefined;
+      if(p.slopeX || p.slopeZ){
+        const origin=sceneOrigin.current;
+        const pivot=slope.pivot.set(p.x-origin.x,groundY-origin.y,p.z-origin.z);
+        slope.rotation.setFromUnitVectors(slope.up,slope.normal.set(-(p.slopeX??0),1,-(p.slopeZ??0)).normalize());
+        incline=slope.transform.makeRotationFromQuaternion(slope.rotation);
+        incline.setPosition(slope.normal.copy(pivot).applyQuaternion(slope.rotation).negate().add(pivot));
+      }
+      const ring=selectionRing.current;
+      if(ring&&current.selectedAnimalId===animal.animalId&&!effect){
+        ring.visible=true;
+        ring.position.set(p.x-sceneOrigin.current.x,groundY-sceneOrigin.current.y+.025,p.z-sceneOrigin.current.z);
+        ring.rotation.set(-Math.PI/2,0,0);
+        if(incline)ring.quaternion.premultiply(slope.rotation);
+        ring.scale.setScalar(animal.species==='meadow-goat'?.55:.32);
+      }
       drawWildsFauna(animal.species,gait,moving,grazing,(shape,x,y,z,sx,sy,sz,tone,tilt=0,roll=0,yaw=0)=>{
         const localY=(y*cosLean-z*sinLean)*size,localZ=(y*sinLean+z*cosLean)*size,localX=x*size;
         write(animals,shape,p.x+localX*cos+localZ*sin,groundY+localY+(effect?.lift??0),p.z+localZ*cos-localX*sin,sx*size,sy*size,sz*size,tone,pick,tilt+lean,roll,
-          yaw ? Math.sin(heading+yaw) : sin, yaw ? Math.cos(heading+yaw) : cos);
+          yaw ? Math.sin(heading+yaw) : sin, yaw ? Math.cos(heading+yaw) : cos, incline);
       },pose);
     };
     const sightCheck = nextSight.current;

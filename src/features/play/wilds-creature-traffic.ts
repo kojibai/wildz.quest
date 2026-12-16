@@ -2,7 +2,7 @@ import { wildsStructureSupportAt, type WildsStructureSupport } from "./wilds-str
 import { WILDS_PLAYER_BODY_RADIUS } from "./wilds-player-body";
 import { sweptBodyBox } from "./wilds-crew-physical-navigation";
 import { WILDS_FAUNA_BODY } from "./wilds-fauna-contact";
-import { nearbyWildsSiteSolids, wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
+import { nearbyWildsSiteSolids, wildsMountainFootprintTop, wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { frameHeight } from "./wilds-addressed-terrain";
 import { creationFrameOffset } from "./creation/frame";
@@ -11,7 +11,8 @@ import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 
 type Point = { x: number; y: number; z: number };
 type Walk = { x:number; z:number; movingUntil:number; passing:boolean };
-type Body = Point & { radius: number; height: number; at: number; side: number; turned: boolean; restingBy?: Point; walk?: Walk };
+type Body = Point & { slopeX?: number; slopeZ?: number; radius: number; height: number; at: number; side: number; turned: boolean; restingBy?: Point; walk?: Walk };
+const rockRings=16;
 const outer = "wildz.space.outer.v1";
 const directions = [1, .707, 0, -.707, -1, -.707, 0, .707];
 const turns = [Math.PI/6, Math.PI/3, Math.PI/2, Math.PI*.61].map(a => [Math.cos(a),Math.sin(a)] as const);
@@ -33,7 +34,7 @@ export function createCreatureTraffic() {
   let space = "", pruneAt = 0;
   let origin: WorldPoint["origin"];
   function move(id:string, goal:Readonly<Point>, radius:number, height:number, now:number, runtime:WildsSiteRuntimeProjection,
-    spaceId:string, cover?:WildsObstacleIndex & {supports?: readonly WildsStructureSupport[]}, leader?:Readonly<Point>) {
+    spaceId:string, cover?:WildsObstacleIndex & {supports?: readonly WildsStructureSupport[]}, leader?:Readonly<Point>, silhouette?:number) {
     const frame = spaceId === outer ? runtime.physical.origin : undefined;
     if (spaceId !== space) { space = spaceId; origin = frame; bodies.clear(); }
     else if (!sameOrigin(origin, frame)) {
@@ -62,11 +63,21 @@ export function createCreatureTraffic() {
     const b = body;
     const dt = Math.min(.12,Math.max(0,(now-b.at)/1000));
     b.at = now; b.radius = radius; b.height = height;
-    const {x,y,z} = b;
     let local = cache.get(b);
+    const fauna = silhouette !== undefined;
+    const checkRock = fauna && space===outer &&
+      (runtime.physical.mountainFields.length || runtime.physical.climbingLandmarks?.length);
+    const rockRadius = silhouette ?? radius;
+    if (fauna && !fresh && local?.runtime !== runtime && space===outer) {
+      // A streamed ridge can rise around a stationary resident.
+      b.y = wildsSiteRuntimeGroundY(runtime,space,b.x,b.z,frameHeight(b.x,b.z,frame));
+    }
+    const {x,y,z} = b;
     if (!local || local.runtime !== runtime || local.cover !== cover || Math.abs(x-local.x)>1.5 || Math.abs(z-local.z)>1.5) {
-      local = {runtime,cover,x,z,walls:nearbyWildsSiteSolids(runtime,space,x,z,6),
-        terrain:cover && space===outer ? queryWildsObstacles(cover,{minX:x-6,maxX:x+6,minZ:z-6,maxZ:z+6}) : []};
+      // Include the outer recovery ring, the body and 1.5 m of cache drift.
+      const span = checkRock ? rockRings*.36 + rockRadius + 1.5 : 6;
+      local = {runtime,cover,x,z,walls:nearbyWildsSiteSolids(runtime,space,x,z,span),
+        terrain:cover && space===outer ? queryWildsObstacles(cover,{minX:x-span,maxX:x+span,minZ:z-span,maxZ:z+span}) : []};
       cache.set(b,local);
     }
     const {walls,terrain} = local;
@@ -79,19 +90,39 @@ export function createCreatureTraffic() {
       return deck && Math.abs(deck.deckY-y)<=.55 ? Math.max(ground,deck.deckY) : ground;
     }
     const goalY = supportedFloor(goal,goal.y);
+    let slopeX=0, slopeZ=0;
     function clear(sx:number,sz:number,tx:number,tz:number,ty:number,placing=false) {
+      if (checkRock) {
+        slopeX=slopeZ=0;
+        const top = wildsMountainFootprintTop(runtime,space,tx,tz,rockRadius);
+        if (top>ty+.015) {
+          // A continuous grade can support an inclined body. A vertical
+          // skirt or ledge under just one side cannot.
+          const r=radius*.75;
+          const east=wildsSiteRuntimeGroundY(runtime,space,tx+r,tz,ty)-ty;
+          const west=wildsSiteRuntimeGroundY(runtime,space,tx-r,tz,ty)-ty;
+          const south=wildsSiteRuntimeGroundY(runtime,space,tx,tz+r,ty)-ty;
+          const north=wildsSiteRuntimeGroundY(runtime,space,tx,tz-r,ty)-ty;
+          if (Math.abs(east+west)<radius*.38 && Math.abs(north+south)<radius*.38) {
+            slopeX=(east-west)/(2*r);
+            slopeZ=(south-north)/(2*r);
+          }
+          const grade=Math.hypot(slopeX,slopeZ);
+          if (grade>1.2 || top-ty>rockRadius*grade+radius*.32) return false;
+        }
+      }
       const low = (placing ? ty : Math.min(y,ty))+.02, high = (placing ? ty : Math.max(y,ty))+height;
       const dx=tx-sx, dz=tz-sz;
       for (const wall of walls) {
         const c=wall.center, h=wall.halfExtents;
-        if (c.y+h.y>low && c.y-h.y<high && sweptBodyBox(radius,sx,sz,tx,tz,c.x,c.z,h.x,h.z)) return false;
+        if (c.y+h.y>low && c.y-h.y<high && sweptBodyBox(rockRadius,sx,sz,tx,tz,c.x,c.z,h.x,h.z)) return false;
       }
       for (const obstacle of terrain) {
         if (obstacle.material==="soft") continue;
         const {position:p,shape:s}=obstacle;
         if (s.kind==="box") {
-          if (p.y+s.halfY>low && p.y-s.halfY<high && sweptBodyBox(radius,sx,sz,tx,tz,p.x,p.z,s.halfX,s.halfZ)) return false;
-        } else if (p.y+s.height>low && p.y<high && crossesDisk(sx,sz,dx,dz,p.x,p.z,radius+s.radius)) return false;
+          if (p.y+s.halfY>low && p.y-s.halfY<high && sweptBodyBox(rockRadius,sx,sz,tx,tz,p.x,p.z,s.halfX,s.halfZ)) return false;
+        } else if (p.y+s.height>low && p.y<high && crossesDisk(sx,sz,dx,dz,p.x,p.z,rockRadius+s.radius)) return false;
       }
       for (const other of bodies.values()) {
         if (other===b || now-other.at>500 || other.y>=high || other.y+other.height<=low) continue;
@@ -99,12 +130,22 @@ export function createCreatureTraffic() {
       }
       return true;
     }
+    function settle(tx:number,ty:number,tz:number) {
+      b.x=tx; b.y=ty; b.z=tz;
+      if (fauna) {
+        b.slopeX=checkRock ? slopeX : 0;
+        b.slopeZ=checkRock ? slopeZ : 0;
+      }
+    }
     function step(tx:number,tz:number,placing=false) {
       const fallback = space===outer ? frameHeight(tx,tz,frame) : y;
       const grade = wildsSiteRuntimeGroundY(runtime,space,tx,tz,fallback);
       const ty = supports?.length ? supportedFloor({x:tx,z:tz},grade) : grade;
-      if (Math.abs(ty-y)>.55 || !clear(placing?tx:x,placing?tz:z,tx,tz,ty,placing)) return false;
-      b.x=tx; b.y=ty; b.z=tz;
+      // Prefer the same ledge on spawn. Only widen the search once the
+      // nearby points have failed. Live steps always keep the step limit.
+      if (Math.abs(ty-y)>.55 && !(placing && checkRock && Math.hypot(tx-x,tz-z)>1.45)) return false;
+      if (!clear(placing?tx:x,placing?tz:z,tx,tz,ty,placing)) return false;
+      settle(tx,ty,tz);
       return true;
     }
     function passObstacle(leader:Readonly<Point>, walk:Walk, ux:number, uz:number, travel:number) {
@@ -197,8 +238,8 @@ export function createCreatureTraffic() {
     }
     const dx=goal.x-x,dz=goal.z-z,d2=dx*dx+dz*dz;
     const reach = fresh ? 3 : leader ? Math.min(3, Math.max(.45,dt*18,walking && travel<1 ? travel+.08 : 0)) : dt*2.4;
-    if (d2<=reach*reach && clear(x,z,goal.x,goal.z,goalY)) {
-      b.x=goal.x; b.y=goalY; b.z=goal.z; b.turned=false;
+    if (d2<=reach*reach && (!fauna || Math.abs(goalY-y)<=.55) && clear(x,z,goal.x,goal.z,goalY)) {
+      settle(goal.x,goalY,goal.z); b.turned=false;
       return b;
     }
     // If the shoulder is occupied, settle beside the explorer instead of
@@ -225,7 +266,8 @@ export function createCreatureTraffic() {
     // A newly built wall or a newly visible animal can cover the initial point.
     // Only initial placement may search rings. Walking never skips through a wall.
     if (!clear(x,z,x,z,y,true)) {
-      for (let ring=1;ring<=4;ring++) for (let i=0;i<8;i++) {
+      const rings=checkRock ? rockRings : 4;
+      for (let ring=1;ring<=rings;ring++) for (let i=0;i<8;i++) {
         if (step(x+directions[i]*ring*.36,z+directions[(i+2)%8]*ring*.36,true)) return b;
       }
       bodies.delete(id);
@@ -253,7 +295,10 @@ export function createCreatureTraffic() {
   function animal(actor:{animalId:string;species:WildsAnimalSpecies},goal:Point,size:number,now:number,
     runtime:WildsSiteRuntimeProjection,spaceId:string,cover?:WildsObstacleIndex) {
     const shape=WILDS_FAUNA_BODY[actor.species];
-    return move(actor.animalId,goal,(shape.radius+shape.halfLength)*size,shape.height*size,now,runtime,spaceId,cover);
+    // Protect the extended muzzle and tail as the head turns. Other animals
+    // and companions still use their existing social spacing.
+    return move(actor.animalId,goal,(shape.radius+shape.halfLength)*size,shape.height*size,now,runtime,spaceId,cover,
+      undefined,shape.reach*size);
   }
   return { move, animal, remove:(id:string)=>bodies.delete(id) };
 }

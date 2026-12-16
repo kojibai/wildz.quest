@@ -2,10 +2,10 @@ import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 import type { WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 
 export const WILDS_FAUNA_BODY = {
-  "meadow-goat": { radius: .29, height: 1.14, halfLength: .28 },
-  "ground-bird": { radius: .19, height: .56, halfLength: .11 },
-  hare: { radius: .18, height: .43, halfLength: .12 }
-} satisfies Record<WildsAnimalSpecies, { radius: number; height: number; halfLength: number }>;
+  "meadow-goat": { radius: .29, height: 1.14, halfLength: .28, reach: .84 },
+  "ground-bird": { radius: .19, height: .56, halfLength: .11, reach: .39 },
+  hare: { radius: .18, height: .43, halfLength: .12, reach: .35 }
+} satisfies Record<WildsAnimalSpecies, { radius: number; height: number; halfLength: number; reach: number }>;
 
 /** A pair of overlapping cylinders follows the visible chest and hindquarters. */
 export function appendWildsFaunaBody(

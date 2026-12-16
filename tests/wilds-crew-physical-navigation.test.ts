@@ -356,3 +356,50 @@ test("a walking companion carries its own position across a world frame and back
     assert.ok(Math.abs(body.y-goal.y)<.15);
   }
 });
+
+test("wild and resident animals keep their full silhouette clear of a cliff and still climb a continuous slope", async()=>{
+  const {createCreatureTraffic}=await import("../src/features/play/wilds-creature-traffic");
+  const {wildsSiteRuntimeGroundY}=await import("../src/features/play/wilds-site-runtime");
+  const space="wildz.space.outer.v1";
+  const ridge={id:"ridge",siteKey:"mountain",spaceId:space as typeof space,center:{x:2,y:5,z:0},
+    halfExtents:{x:2,y:5,z:4},columns:2,rows:2,
+    nodes:[-4,4].flatMap(z=>[0,4].map(x=>({x,z,baseY:0,topY:from.y+3+x*.42})))};
+  const cliff=prepareWildsSiteRuntime({...runtime.physical,mountainFields:[ridge],climbingLandmarks:[]});
+  const ground=(x:number)=>({x,z:0,y:wildsSiteRuntimeGroundY(cliff,space,x,0,wildsTerrainElevation(x,0))});
+  for (const species of ["meadow-goat","hare","ground-bird"] as const) {
+    const actor={animalId:species,species};
+    const traffic=createCreatureTraffic();
+    for(let i=0;i<60;i++) {
+      const p=traffic.animal(actor,ground(-1.3+i*.04),1,i*30,cliff,space);
+      assert.ok(p && p.x <= (species==="meadow-goat" ? -.79 : -.3),species+" entered vertical rock");
+    }
+    const spawn=traffic.animal(actor,ground(-.04),1,3000,cliff,space);
+    assert.ok(spawn && spawn.x<-.3 && spawn.y<from.y+1);
+    for(let i=0;i<40;i++) {
+      const goal=ground(1+i*.04);
+      const p=traffic.animal(actor,goal,1,4000+i*30,cliff,space);
+      assert.ok(p && p.x===goal.x && Math.abs(p.y-goal.y)<.00001);
+      assert.ok(Math.abs((p.slopeX??0)-.42)<.0001 && Math.abs(p.slopeZ??0)<.0001);
+    }
+    const top=traffic.animal(actor,ground(-.02),1,5200,cliff,space);
+    assert.ok(top && top.y>from.y+2);
+  }
+});
+
+test("residents on a steep mountain face keep a foothold across motion samples", async()=>{
+  const {createCreatureTraffic}=await import("../src/features/play/wilds-creature-traffic");
+  const {wildsSiteRuntimeGroundY}=await import("../src/features/play/wilds-site-runtime");
+  const {wildsWildAnimalsForTile,projectWildsWildAnimalPosition}=await import("../src/features/play/wilds-animal-ecology");
+  const space="wildz.space.outer.v1";
+  const ridge=prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(45,-268));
+  const residents=wildsWildAnimalsForTile(486,-2852);
+  assert.ok(residents.some(a=>a.species==="meadow-goat"));
+  const traffic=createCreatureTraffic();
+  for(let i=0;i<60;i++) for(const animal of residents){
+    const motion=projectWildsWildAnimalPosition(animal,1000000000+i*36000);
+    const {x,y,z}=motion.position;
+    const goal={x,y:wildsSiteRuntimeGroundY(ridge,space,x,z,y),z};
+    const point=traffic.animal(animal,goal,motion.pose.size,i*40,ridge,space);
+    assert.ok(point && Number.isFinite(point.y),animal.animalId);
+  }
+});

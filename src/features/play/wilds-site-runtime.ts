@@ -351,6 +351,13 @@ function floorAndCeiling(output: { floorY: number; ceilingY: number; flooded: bo
   }
   return surface;
 }
+// Sample the same indexed triangles as the player, including climbing
+// spines and ridges in adjacent cells. A center ray misses vertical skirts.
+export function wildsMountainFootprintTop(runtime: WildsSiteRuntimeProjection, spaceId: string,
+  x: number, z: number, radius: number) {
+  return mountainCircleValue(runtime, spaceId, x, z, radius, "topY");
+}
+
 function mountainObstruction(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, y: number, z: number, radius: number) {
   const top = mountainCircleValue(runtime, spaceId, x, z, radius, "topY");
   const rise = mountainCircleValue(runtime, spaceId, x, z, radius, "rise");

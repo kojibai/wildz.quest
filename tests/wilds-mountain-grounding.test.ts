@@ -1,3 +1,4 @@
+import { createCreatureTraffic } from '../src/features/play/wilds-creature-traffic';
 import { readFaunaPosition } from '../src/features/play/wilds-embodied-audio';
 import * as faunaWeather from '../src/features/play/wilds-fauna-weather';
 import * as company from '../src/features/play/wilds-fauna-company';
@@ -118,7 +119,7 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
     batches:()=>Object.fromEntries(shapes.map(s=>[s,{mesh:null,count:0,picks:[],tones:[],colorsChanged:false}]))
   });
   const projected={...animal,position:p,status:'wild',canHunt:true,canCapture:true,distance:0};
-  const element=mounted.render({animals:[projected],presenceMotion:senses,origin:visitor,kaiUPulse:0,siteRuntime,selectedAnimalId:animal.animalId});
+  const element=mounted.render({traffic:createCreatureTraffic(),animals:[projected],presenceMotion:senses,origin:visitor,kaiUPulse:0,siteRuntime,selectedAnimalId:animal.animalId});
   const meshes:THREE.InstancedMesh[]=[];let ring:THREE.Mesh|undefined;
   for(const child of element.props.children.flat().filter(Boolean)){
     if(child.type==='instancedMesh'){const mesh=new THREE.InstancedMesh(...child.props.args as [THREE.BufferGeometry,THREE.Material,number]);child.props.ref(mesh);meshes.push(mesh);}
@@ -133,6 +134,8 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   assert.equal(senses.attention.y,expected,'the companion looks at the visible animal');
   assert.equal(senses.faunaBodies[0]?.position.y,expected,'contact and hearing agree on the surface');
   assert.ok(Math.abs(ring!.position.y-(expected-(p.y+10)+.025))<1e-6,'selection must follow its visible body');
+  const normal=new THREE.Vector3(0,0,1).applyQuaternion(ring!.quaternion);
+  assert.ok(normal.distanceTo(new THREE.Vector3(-.5,1,0).normalize())<.0001,'selection lies on the same incline as the feet');
   const limb=meshes.find(m=>m.geometry.type==='CylinderGeometry'&&m.material===meshes[5].material)!;
   const matrix=new THREE.Matrix4();let minY=Infinity;
   for(let i=0;i<limb.count;i++){limb.getMatrixAt(i,matrix);minY=Math.min(minY,matrix.elements[13]);}
