@@ -19,7 +19,7 @@ import {
 } from "./local-neural-voice";
 import { readSpeechFrame, type SpeechFrame } from "./call-expression";
 import { filterSample, hushAudio, resonator, seededNoise } from "./voice-hush";
-import {addressAudio, callAddress, installedCallAudio, packedCallAudio, packedCallEnd} from "./field-voice-pack";
+import {addressAudio, callAddress, callQuotation, pendingCallQuotation, installedCallAudio, packedCallAudio, packedCallEnd, type AddressFrame} from "./field-voice-pack";
 import { createFieldVoiceLookup, type FieldVoiceAudio } from "./field-voice-cache";
 
 let sharedAudioContext: AudioContext | null = null;
@@ -121,7 +121,7 @@ export function createVoicePhraseCache():PhraseCache {
   return Object.assign(cache,{has:(key:string)=>entries.has(key)});
 }
 
-function addressKey(voice:ProofVoiceProfile, temperament:string|undefined, recall:boolean) {
+function addressKey(voice:ProofVoiceProfile, temperament:string|undefined, recall:AddressFrame) {
   return JSON.stringify([voice.signature,temperament,recall]);
 }
 
@@ -439,6 +439,11 @@ function conditionNeuralVoice(
 export function nextConversationPhraseEnd(text:string,cursor:number,final:boolean) {
   const rest=text.slice(cursor);
   if(!rest)return cursor;
+  // A question mark in a recalled message is not the end of this reply.
+  // Keep the public frame and private middle together through playback.
+  const candidate=rest.trim();
+  if (callQuotation(candidate)) return text.length;
+  if (!final && pendingCallQuotation(candidate)) return cursor;
   const hush=/\bsh{2,}\b[,.!?:;…]*/i.exec(rest);
   if(hush && !rest.slice(0,hush.index).trim()) return nextNeuralPhraseEnd(text,cursor,final);
   const run=hush ? rest.slice(0,hush.index) : rest;

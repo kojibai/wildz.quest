@@ -9,6 +9,7 @@ import { fieldLines, fieldMomentLines, workLines } from "../src/features/play/fi
 
 import { callBondLines, callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callVoiceLines, callReplyLines, walkingReplyGroups, walkingReplyLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines.ts";
 import { trailClips } from "../src/features/play/field-trail-lines.ts";
+import { callRecallParts } from "../src/features/play/call-voice-lines.ts";
 
 const model = "onnx-community/Kokoro-82M-v1.0-ONNX";
 const root = "public/models/" + model;
@@ -32,6 +33,7 @@ const optional = [
   {flag:"--work", filename:"field-work-packs", lines:Object.values(workLines), groups:1},
   {flag:"--bond", filename:"call-bond-packs", lines:callBondLines, groups:4},
   {flag:"--addresses", filename:"call-address-packs", lines:callAddressParts, groups:1},
+  {flag:"--recall", filename:"call-recall-packs", lines:callRecallParts, groups:1},
   {flag:"--introductions", filename:"call-introduction-packs", lines:callIntroductionLines, groups:2},
   {flag:"--context", filename:"call-context-packs", lines:callContextLines, groups:5},
   {flag:"--follow-ups", filename:"call-follow-up-packs", lines:callFollowUpLines, groups:3},

@@ -15,6 +15,8 @@ import memories from "../src/features/play/trail-memory-packs.json" with { type:
 import views from "../src/features/play/trail-view-packs.json" with { type: "json" };
 import advice from "../src/features/play/trail-advice-packs.json" with { type: "json" };
 import walkingReplies from "../src/features/play/walking-reply-packs.json" with { type: "json" };
+import recallParts from "../src/features/play/call-recall-packs.json" with { type: "json" };
+import {callRecallParts} from "../src/features/play/call-voice-lines";
 import replies from "../src/features/play/call-reply-packs.json" with { type: "json" };
 import { creatureForms } from "../src/features/play/creature-catalog";
 import { callBondLines, callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callReplyLines, walkingReplyLines, callVoiceLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines";
@@ -48,6 +50,8 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.deepEqual(introductions.lines,callIntroductionLines);
   assert.deepEqual(addresses.lines,callAddressParts);
   verifyBank(addresses,false);
+  assert.deepEqual(recallParts.lines,callRecallParts);
+  verifyBank(recallParts,false);
   assert.deepEqual(work.lines,Object.values(workLines));
   verifyBank(work,false);
   const phrases=[bonds,calls,replies,walkingReplies,advice,views,memories,followUps,contextLines,introductions].flatMap(bank=>bank.lines);

@@ -153,6 +153,12 @@ export const callIntroductionLines = [
 
 // Public words around a private name. Never include the name in a pack.
 export const callAddressParts = ["I'll call you", "You're", "I know that one!"];
+// Only the public words surrounding a recollection. Never store the quote.
+export const callRecallParts = [
+  "I remember our last talk. You said",
+  "and I have been turning it over in my thoughts.",
+  "You said,"
+];
 
 // Only public words already spoken in creature-conversation. These are
 // acoustic possibilities, never evidence that two companions made a pact.

@@ -144,3 +144,51 @@ test("a fresh reply reuses whole field and held groups at real pauses with match
   assert.equal(jobs,1);
   opening.clear();
 });
+
+test("quoted memories keep the entire reply together and render only the exact private words",async t=>{
+  const before=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const original=globalThis.fetch;
+  let requests=0;
+  Object.defineProperty(globalThis,"window",{configurable:true,value:platform});
+  globalThis.fetch=async()=>{requests++;throw Error("offline");};
+  t.after(()=>{
+    globalThis.fetch=original;
+    if(before)Object.defineProperty(globalThis,"window",before);
+    else Reflect.deleteProperty(globalThis,"window");
+  });
+  const {callAddress}=await import("../src/features/play/field-voice-pack");
+  const {nextConversationPhraseEnd}=await import("../src/features/play/creature-voice-playback");
+  const voice=wildzStreamingVoiceProfile("expression:0000000100000000");
+  const words="What can you see around us?";
+  const full=(quote:string)=>"I remember our last talk. You said “"+quote+"” and I have been turning it over in my thoughts.";
+  const cache=createVoicePhraseCache(), opening=createConversationOpening(cache);
+  const spoken:string[]=[];
+  for(const partial of ["I remember our last talk.",full(words).split(" and I")[0],full(words).slice(0,-2)]) {
+    assert.equal(nextConversationPhraseEnd(partial,0,false),0);
+    assert.ok(nextConversationPhraseEnd(partial,0,true)>0);
+  }
+  const render=async (word:string)=>{
+    spoken.push(word);
+    return {samples:new Float32Array(12000).fill(.25),sampleRate:24000};
+  };
+  for (const line of [full(words),"You said, “"+words+"”",full("How are you feeling?")]) {
+    assert.equal(nextConversationPhraseEnd(line,0,false),line.length);
+    const {word,recall}=callAddress(line)!;
+    const signal=new AbortController().signal;
+    opening.prepare(line,voice,"gentle",render);
+    const take=opening.take(cache,signal);
+    const join=await take.preparedAddress?.(JSON.stringify([voice.signature,"gentle",recall]));
+    assert.ok(join);
+    const body=await take(word,voice,"gentle",signal,async()=>assert.fail("duplicate synthesis"));
+    const assembled=join(body);
+    assert.ok(assembled && assembled.samples.length>body.samples.length+12000);
+    const middle=assembled.samples.indexOf(.25);
+    assert.ok(middle>0);
+    assert.equal(assembled.samples.lastIndexOf(.25)-middle+1,12000);
+    if(recall==="lastTalk")assert.ok(assembled.samples.length>middle+12000+12000);
+  }
+  assert.deepEqual(spoken,[words,"How are you feeling?"]);
+  assert.equal(requests,0);
+  for(const changed of [full(""),full("Shhh"),full("Nested “quote”."),full("A".repeat(100)),full(words)+" More.",full(words).replace("our","my")])
+    assert.equal(callAddress(changed),undefined);
+});

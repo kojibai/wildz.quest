@@ -1,0 +1,83 @@
+{
+  "payload": "wildz-kokoro82m-q8-wasm-v1",
+  "groups": 1,
+  "lines": [
+    "I remember our last talk. You said",
+    "and I have been turning it over in my thoughts.",
+    "You said,"
+  ],
+  "packs": [
+    {
+      "voice": "af_heart",
+      "share": 0.05,
+      "group": 0,
+      "sha": "18b9521c5cec0a935b318b0f49a80c03e2d893a3a7d25dfa348cf06ab92ee721",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/18b9521c5cec0a935b31.bin",
+      "ends": [
+        26684,
+        55528,
+        69972
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.11,
+      "group": 0,
+      "sha": "121ae50d999fc0c47144a1c97b8ba6331da441cf6191af0719732cdc97b05971",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/121ae50d999fc0c47144.bin",
+      "ends": [
+        26924,
+        55768,
+        70452
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.17,
+      "group": 0,
+      "sha": "4b192442c983b52d9d02302c1913aa12e324eb81638a9faf326920a0e5e0b284",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/4b192442c983b52d9d02.bin",
+      "ends": [
+        27404,
+        56248,
+        70932
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.05,
+      "group": 0,
+      "sha": "67a054ee37458ee71482454e587c80612ef4afe689c23fce4150992c0c769412",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/67a054ee37458ee71482.bin",
+      "ends": [
+        29804,
+        61048,
+        76212
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.11,
+      "group": 0,
+      "sha": "b85b7c4cac65b8dddcc407aace8d15a2bf661312d7478e65737d1a14c8c049b4",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/b85b7c4cac65b8dddcc4.bin",
+      "ends": [
+        29804,
+        60808,
+        75972
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.17,
+      "group": 0,
+      "sha": "a3ecb469e1d98f536092396f63eeed36b266d2819d7d1490078990deee5389fb",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/a3ecb469e1d98f536092.bin",
+      "ends": [
+        29564,
+        60088,
+        75252
+      ]
+    }
+  ]
+}

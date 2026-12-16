@@ -7,6 +7,7 @@ import { joinSpeech } from "./speech-cadence";
 import bonds from "./call-bond-packs.json" with { type: "json" };
 import calls from "./call-voice-packs.json" with { type: "json" };
 import addresses from "./call-address-packs.json" with {type:"json"};
+import recallParts from "./call-recall-packs.json" with {type:"json"};
 import introductions from "./call-introduction-packs.json" with {type:"json"};
 import contextLines from "./call-context-packs.json" with { type: "json" };
 import followUps from "./call-follow-up-packs.json" with { type: "json" };
@@ -255,9 +256,34 @@ export function primeCallPack(profile: Profile, temperament: string | undefined,
 }
 
 // Only the fixed surrounding words are public. A missing bank leaves
-// the whole line to Kokoro. Never play a prefix while waiting on a name.
+// the whole line to Kokoro. Never play a prefix while waiting on private words.
+export type AddressFrame = boolean | "lastTalk" | "quoted";
+const talkStart = recallParts.lines[0]+" “", talkEnd = "” "+recallParts.lines[1];
+const quoteStart = recallParts.lines[2]+" “";
+// A streamed observer may send the first sentence or quoted question on its
+// own. Wait for the rest only while it can still be this exact short form.
+export function pendingCallQuotation(phrase:string) {
+  if (phrase.length>128) return false;
+  if (talkStart.startsWith(phrase) || quoteStart.startsWith(phrase)) return true;
+  if (phrase.startsWith(quoteStart)) return !phrase.includes("”");
+  if (!phrase.startsWith(talkStart)) return false;
+  const end=phrase.indexOf("”");
+  return end<0 || talkEnd.startsWith(phrase.slice(end));
+}
+export function callQuotation(phrase:string):{word:string;recall:AddressFrame}|undefined {
+  if (phrase.length>128 || recallParts.payload!==core.payload) return;
+  const talk=phrase.startsWith(talkStart) && phrase.endsWith(talkEnd);
+  if (!talk && !(phrase.startsWith(quoteStart) && phrase.endsWith("”"))) return;
+  const word=talk ? phrase.slice(talkStart.length,-talkEnd.length) : phrase.slice(quoteStart.length,-1);
+  // Leave nested quotes, hush sounds and long utterances to the normal parser.
+  if (!word || word.trim()!==word || /[“”]|\bsh{2,}\b/i.test(word)) return;
+  return {word,recall:talk ? "lastTalk" : "quoted"};
+}
+
 export function callAddress(phrase:string) {
   if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
+  const quotation=callQuotation(phrase);
+  if (quotation) return quotation;
   const [intro,recall,ending]=addresses.lines as [string,string,string];
   const suffix=". "+ending;
   const name=phrase.startsWith(intro+" ") && phrase.endsWith(".") ? phrase.slice(intro.length+1,-1)
@@ -266,13 +292,18 @@ export function callAddress(phrase:string) {
   return {word:name+".", recall:phrase.endsWith(suffix)};
 }
 
-export function addressAudio(profile:Profile, temperament:string|undefined, recall:boolean, installedOnly=false) {
+export function addressAudio(profile:Profile, temperament:string|undefined, recall:AddressFrame, installedOnly=false) {
   return withDeadline(async()=>{
+    const quote=typeof recall==="string";
+    const bank=quote ? recallParts : addresses;
+    const opening=quote ? (recall==="quoted" ? 2 : 0) : (recall ? 1 : 0);
+    const closing=quote ? (recall==="lastTalk" ? 1 : null) : (recall ? 2 : null);
     const [lead,tail]=await Promise.all([
-      readClip(addresses,recall ? 1 : 0,profile,temperament,installedOnly),
-      recall ? readClip(addresses,2,profile,temperament,installedOnly) : undefined
+      readClip(bank,opening,profile,temperament,installedOnly),
+      closing!==null ? readClip(bank,closing,profile,temperament,installedOnly) : undefined
     ]);
-    if (!lead || (recall && !tail)) return;
+    if (!lead || (closing!==null && !tail)) return;
+    if (quote) return (words:RenderedVoice)=>tail ? joinSpeech([lead,words,tail],[55,75]) : joinSpeech([lead,words],[55]);
     return (word:RenderedVoice)=>tail ? joinSpeech([lead,word,tail],[0,90]) : joinSpeech([lead,word],[0]);
   },250);
 }
