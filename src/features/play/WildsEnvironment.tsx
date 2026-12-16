@@ -492,7 +492,9 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
   const buildWildsTerrainPatchProjection = useMemo(createWildsTerrainPatchStream, []);
   const geometry = useMemo(() => {
     const segments = qualityProfile.tier === "low" ? 4 : qualityProfile.tier === "medium" ? 6 : 8;
-    const projection = buildWildsTerrainPatchProjection(centerX, centerZ, terrainRadius, segments, terrainPads);
+    const projection = player.origin
+      ? buildWildsTerrainPatchProjection(centerX, centerZ, terrainRadius, segments, terrainPads, player.origin)
+      : buildWildsTerrainPatchProjection(centerX, centerZ, terrainRadius, segments, terrainPads);
     const next = new THREE.BufferGeometry();
     next.setAttribute("position", new THREE.BufferAttribute(projection.positions, 3));
     next.setAttribute("normal", new THREE.BufferAttribute(projection.normals, 3));
@@ -501,7 +503,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     next.setIndex(new THREE.BufferAttribute(projection.indices, 1));
     next.computeBoundingSphere();
     return next;
-  }, [buildWildsTerrainPatchProjection, centerX, centerZ, qualityProfile.tier, terrainRadius, terrainPads]);
+  }, [buildWildsTerrainPatchProjection, centerX, centerZ, qualityProfile.tier, terrainRadius, terrainPads, player.origin]);
   const terrainMap = useWildsGroundTexture();
   const groundWeather = useMemo(createGroundWeather, []);
   const loam = useRef<THREE.MeshStandardMaterial>(null);
@@ -550,8 +552,8 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
     centerZ,
     terrainRadius,
     qualityProfile.tier === "low" ? 4 : qualityProfile.tier === "medium" ? 6 : 8,
-    terrainPads, "indexed"
-  ), terrainPads), [centerX, centerZ, qualityProfile.tier, terrainRadius, terrainPads]);
+    terrainPads, "indexed", player.origin
+  ), terrainPads), [centerX, centerZ, qualityProfile.tier, terrainRadius, terrainPads, player.origin]);
   const shallowGeometry = useMemo(() => waterLayerGeometry(projection.shallow), [projection]);
   const deepGeometry = useMemo(() => {
     const mesh = waterLayerGeometry(projection.deep);

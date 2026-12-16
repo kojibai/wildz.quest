@@ -31,8 +31,9 @@ function stringValue(value: unknown, maxLength = 200) {
 }
 
 export function parseWildsRoomKey(value: unknown) {
-  const roomKey = stringValue(value, 160);
-  if (!/^(?:wilds:[a-z0-9.:-]+:-?\d+:-?\d+|invite:[a-f0-9]{16})$/i.test(roomKey)) throw new Error("wilds_room_invalid");
+  if (typeof value !== "string" || value.length > 8352) throw new Error("wilds_room_invalid");
+  const roomKey = value.trim();
+  if (!/^(?:wilds:[a-z0-9.:-]{1,128}:-?\d+:-?\d+|invite:[a-f0-9]{16})$/i.test(roomKey)) throw new Error("wilds_room_invalid");
   return roomKey;
 }
 

@@ -1,3 +1,5 @@
+import { frameShape } from "./wilds-addressed-terrain";
+import type { WorldPoint } from "./wilds-world-frame";
 import { createWildsOrderedSpatialIndex } from "./wilds-ordered-spatial-index";
 import { filterWildsBuildScenery, type WildsBuildSceneryFootprint } from './wilds-build-scenery';
 import {
@@ -484,7 +486,9 @@ export function resolveWildsGroundMovement(
 ): WildsGroundMovementResult {
   if (!finitePoint(start) || !finitePoint(intended)) throw new Error("wilds_ground_movement_invalid");
   const capsuleRadius = options.capsuleRadius ?? DEFAULT_CAPSULE_RADIUS;
-  const terrainAt = (point: Point) => sampleWildsTerrainAtGroundElevation(point.x, point.z, options.groundElevationAt?.(point));
+  const origin = (start as WorldPoint).origin;
+  const terrainAt = (point: Point) => sampleWildsTerrainAtGroundElevation(point.x, point.z, options.groundElevationAt?.(point),
+    origin ? frameShape(point.x,point.z,origin) : undefined);
   const startTerrain = terrainAt(start);
   const intendedTerrain = terrainAt(intended);
   const capabilities = new Set(options.capabilities ?? []);

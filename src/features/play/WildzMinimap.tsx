@@ -1,4 +1,5 @@
 "use client";
+import {worldCoordinate,type WorldPoint} from "./wilds-world-frame";
 
 import { useEffect, useMemo, useRef } from "react";
 import { WILDS_MAJOR_ROUTES } from "./wilds-world-geography";
@@ -6,6 +7,10 @@ import { WILDS_FLAGSHIP_LANDMARKS } from "./wilds-landmarks";
 
 import { projectWildsCrewMinimapPoint, type WildsCrewMapMarker, type WildsCrewMapSource } from "./wilds-crew-map";
 import { useWildsCrewMap } from "./use-wilds-crew-map";
+
+function compactAxis(value:string) {
+  return value.length <= 8 ? value : value.slice(0,3)+"…"+value.slice(-4);
+}
 
 const VIEW_RADIUS = 22;
 const MAP_SIZE = 180;
@@ -18,7 +23,7 @@ function mapPoint(worldX: number, worldZ: number, playerX: number, playerZ: numb
   };
 }
 
-export function WildzMinimap({ disabled = false, x, z, heading = 0, onOpen, crewMapSource, remoteCrewMarkers = EMPTY_CREW_MARKERS }: { remoteCrewMarkers?: readonly WildsCrewMapMarker[]; crewMapSource?: WildsCrewMapSource; disabled?: boolean; x: number; z: number; heading?: number; onOpen: () => void }) {
+export function WildzMinimap({ disabled = false, x, z, origin, heading = 0, onOpen, crewMapSource, remoteCrewMarkers = EMPTY_CREW_MARKERS }: WorldPoint & { remoteCrewMarkers?: readonly WildsCrewMapMarker[]; crewMapSource?: WildsCrewMapSource; disabled?: boolean; x: number; z: number; heading?: number; onOpen: () => void }) {
   const ownCrewMarkers = useWildsCrewMap(crewMapSource, !disabled);
   const crewMarkers = useMemo(() => [...ownCrewMarkers, ...remoteCrewMarkers], [ownCrewMarkers, remoteCrewMarkers]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -86,9 +91,14 @@ export function WildzMinimap({ disabled = false, x, z, heading = 0, onOpen, crew
     }
     context.restore();
   }, [x, z, crewMarkers]);
-  return <button className="wildz-minimap" aria-label={`Open world map. Current position X ${Math.round(x)}, Z ${Math.round(z)}. ${crewMarkers.length} roaming creatures${crewMarkers.length ? ": " + crewMarkers.map(marker => `${marker.name}${marker.ownerHandle ? ` from ${marker.ownerHandle}` : ""}, ${marker.status}`).join("; ") : ""}` } disabled={disabled} onClick={onOpen} type="button">
+  const roundedX = Math.round(x), roundedZ = Math.round(z);
+  const [east,south] = useMemo(() => {
+    const point = {x:roundedX,z:roundedZ,origin};
+    return [worldCoordinate(point,"x"),worldCoordinate(point,"z")];
+  },[roundedX,roundedZ,origin]);
+  return <button className="wildz-minimap" aria-label={`Open world map. Current position X ${east}, Z ${south}. ${crewMarkers.length} roaming creatures${crewMarkers.length ? ": " + crewMarkers.map(marker => `${marker.name}${marker.ownerHandle ? ` from ${marker.ownerHandle}` : ""}, ${marker.status}`).join("; ") : ""}` } disabled={disabled} onClick={onOpen} type="button">
     <canvas ref={canvasRef} width={MAP_SIZE} height={MAP_SIZE} />
     <span aria-hidden="true" className="wildz-minimap-heading" style={{ transform: `translate(-50%, -50%) rotate(${heading}rad)` }}>▲</span>
-    <b>X {Math.round(x)} · Z {Math.round(z)}</b>
+    <b>X {compactAxis(east)} · Z {compactAxis(south)}</b>
   </button>;
 }

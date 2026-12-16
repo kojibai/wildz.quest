@@ -1,3 +1,4 @@
+import {validOrigin} from "../wilds-world-frame";
 import {canonicalPortableCardJson, sha256PortableBasis} from '../portable-card';
 import { creationSkillHint } from './crew-fit';
 import {mergeCreationMaterialBuffers} from './material-buffers';
@@ -33,7 +34,7 @@ export function compileCreation(input:CreationDefinition, context:CreationCompil
  const block=(code:string,message:string,nodeId:string|null=null)=>blockers.push({code,message,nodeId});
  try {
   const definition=parseCreationDefinition(input); assertCreationData(context);
-  if (!context.worldId||!context.spaceId||!/^sha256:[a-f0-9]{64}$/.test(context.sourceHead)||!context.pose||![context.pose.position.x,context.pose.position.y,context.pose.position.z,context.pose.yaw].every(Number.isFinite)||!Array.isArray(context.techniques)||!Array.isArray(context.physical)||context.physical.some(c=>!/^sha256:[a-f0-9]{64}$/.test(c.head))||Object.values(context.budget).some(n=>!Number.isSafeInteger(n)||n<0)) throw new Error('creation_context_invalid');
+  if (!context.worldId||!context.spaceId||!/^sha256:[a-f0-9]{64}$/.test(context.sourceHead)||!context.pose||(context.pose.position.origin !== undefined && !validOrigin(context.pose.position.origin))||![context.pose.position.x,context.pose.position.y,context.pose.position.z,context.pose.yaw].every(Number.isFinite)||!Array.isArray(context.techniques)||!Array.isArray(context.physical)||context.physical.some(c=>!/^sha256:[a-f0-9]{64}$/.test(c.head))||Object.values(context.budget).some(n=>!Number.isSafeInteger(n)||n<0)) throw new Error('creation_context_invalid');
   const previous=context.evolution?parseCreationDefinition(context.evolution.definition):null;
   if(previous&&(!context.evolution?.instanceId||!/^sha256:[a-f0-9]{64}$/.test(context.evolution.head)||previous.creatorId!==definition.creatorId||previous.seed!==definition.seed||constructionProofDigest(previous.assets)!==constructionProofDigest(definition.assets)||previous.nodes.some(n=>!definition.nodes.some(next=>next.id===n.id))))throw Error('creation_evolution_basis_or_removal_unavailable');
   const previousNodes=new Map(previous?.nodes.map(n=>[n.id,n])||[]),changed=new Set(definition.nodes.filter(n=>!previousNodes.has(n.id)||constructionProofDigest(previousNodes.get(n.id))!==constructionProofDigest(n)).map(n=>n.id));

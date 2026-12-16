@@ -1,3 +1,4 @@
+import type {WorldPoint} from "./wilds-world-frame";
 import {playerBreathReadout,projectPlayerBreathState} from "./player-breath-energy";
 import { livingMissionTitle, selectedCard, selectedAsset, exactCompanionProgress, type PlayState } from "./game-state";
 import {projectWildsExplorerProgress} from "./wilds-explorer-progression";
@@ -10,7 +11,7 @@ export type WildzHudModel = {
   energy: { current: number; maximum: 100; breaths?: ReturnType<typeof playerBreathReadout> };
   xp: { current: number; progress: number; levelXp:number;nextLevelAt:number|null;remaining:number;achievementCount:number };
   mission: { title: string; progress: number };
-  location: { x: number; z: number };
+  location: WorldPoint;
 };
 
 export function projectWildzHud(
@@ -45,6 +46,6 @@ export function projectWildzHud(
     energy: { current: percent(energyState.energy), maximum: 100, ...(energyState.playerBreaths?{breaths:playerBreathReadout(energyState.playerBreaths)}:{}) },
     xp: {current:explorer.xp,progress:explorer.progress,levelXp:explorer.levelXp,nextLevelAt:explorer.nextLevelAt,remaining:explorer.remaining,achievementCount:explorer.achievementCount},
     mission: { title: livingMissionTitle(state), progress: Math.min(99, percent(state.missionProgress)) },
-    location: { x: state.player.x, z: state.player.z }
+    location: state.player
   };
 }

@@ -1,5 +1,6 @@
-export type CreationPoint = Readonly<{ x: number; y: number; z: number }>;
-export type CreationPose = Readonly<{ position: CreationPoint; yaw: number }>;
+import type {WorldPoint} from "../wilds-world-frame";
+export type CreationPoint = Readonly<{ x:number; y: number; z:number }>;
+export type CreationPose = Readonly<{ position: CreationPoint & WorldPoint; yaw: number }>;
 export type CreationResourceBudget = Readonly<Record<string, number>>;
 export type CreationShape = Readonly<{ kind: 'box' | 'cylinder' | 'ellipsoid' | 'shell' | 'extrusion' | 'sweep' | 'arch' | 'catalog'; width: number; height: number; depth: number; thickness?: number; piece?: string; points?: readonly CreationPoint[]; doorway?: Readonly<{ width: number; height: number }> }>;
 export type CreationBehavior = Readonly<{ id: string; version: number; parameters: Readonly<Record<string, number | string | boolean>> }>;

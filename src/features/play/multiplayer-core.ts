@@ -1,3 +1,4 @@
+import {pointAddress,projectWorldPoint,readWorldPoint,worldDistance,type WorldPoint} from "./wilds-world-frame";
 import { numericAxis, worldRoom, WORLD_CELL, type WildsWorldAddress } from "./wilds-world-address";
 import type { WildsRoamingCreaturePresence } from "./wilds-roaming-presence";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
@@ -17,7 +18,7 @@ export type WildsWalkingMate = {
   dz: number;
 };
 
-export type WildsPresence = {
+export type WildsPresence = WorldPoint & {
   playerId: string;
   handle: string;
   style: "female" | "male";
@@ -43,16 +44,16 @@ export type WildsRoomMessage = {
   sentAt: string;
 };
 
-export function regionForPosition(position: { x: number; z: number }) {
+export function regionForPosition(position: WorldPoint) {
   return { x: Math.floor(position.x / WILDS_REGION_SIZE), z: Math.floor(position.z / WILDS_REGION_SIZE) };
 }
 
-export function roomKeyForPosition(tenant: string, position: { x: number; z: number } | WildsWorldAddress) {
-  const region = "worldVersion" in position ? worldRoom(position) : regionForPosition(position);
+export function roomKeyForPosition(tenant: string, position: WorldPoint | WildsWorldAddress) {
+  const region = "worldVersion" in position ? worldRoom(position) : position.origin ? worldRoom(pointAddress(position)) : regionForPosition(position);
   return `wilds:${tenant}:${region.x}:${region.z}`;
 }
 
-export function createInviteRoom(playerId: string, position: { x: number; z: number }, kaiPulse: string) {
+export function createInviteRoom(playerId: string, position: WorldPoint, kaiPulse: string) {
   return `invite:${sha256PortableBasis(canonicalPortableCardJson({ playerId, position, kaiPulse })).slice(7, 23)}`;
 }
 
@@ -60,23 +61,25 @@ export function expirePresence(players: WildsPresence[], now = Date.now()) {
   return players.filter((player) => now - Date.parse(player.lastSeenAt) <= WILDS_PRESENCE_TTL_MS);
 }
 
-export function presenceDistance(player: Pick<WildsPresence, "x" | "z">, position: { x: number; z: number }) {
-  return Math.hypot(player.x - position.x, player.z - position.z);
+export function presenceDistance(player: WorldPoint, position: WorldPoint) {
+  return worldDistance(player,position);
 }
 
-export function visiblePresence(players: WildsPresence[], position: { x: number; z: number }, selfId: string, now = Date.now()) {
+export function visiblePresence(players: WildsPresence[], position: WorldPoint, selfId: string, now = Date.now()) {
   const ownRegion = regionForPosition(position);
   return expirePresence(players, now)
     .filter((player) => player.playerId !== selfId)
-    .filter((player) => {
-      const region = regionForPosition(player);
-      return Math.abs(region.x - ownRegion.x) <= 1 && Math.abs(region.z - ownRegion.z) <= 1;
+    .flatMap((player) => {
+      const peer = projectPeer(player, position);
+      if (!peer) return [];
+      const region = regionForPosition(peer);
+      return Math.abs(region.x - ownRegion.x) <= 1 && Math.abs(region.z - ownRegion.z) <= 1 ? peer : [];
     })
     .sort((left, right) => presenceDistance(left, position) - presenceDistance(right, position))
     .slice(0, 24);
 }
 
-export function canInteractWithPresence(player: WildsPresence, position: { x: number; z: number }, now = Date.now()) {
+export function canInteractWithPresence(player: WildsPresence, position: WorldPoint, now = Date.now()) {
   return now - Date.parse(player.lastSeenAt) <= WILDS_PRESENCE_TTL_MS
     && player.status === "available"
     && presenceDistance(player, position) <= WILDS_INTERACTION_DISTANCE;
@@ -84,23 +87,23 @@ export function canInteractWithPresence(player: WildsPresence, position: { x: nu
 
 const MAX_PRESENCE_SPEED = 12;
 
-export function presenceCatchUpMs(previous: {x:number;z:number}, next: {x:number;z:number}, sinceAckMs: number) {
-  const travelMs = Math.hypot(next.x-previous.x, next.z-previous.z) * 1000 / MAX_PRESENCE_SPEED;
+export function presenceCatchUpMs(previous: WorldPoint, next: WorldPoint, sinceAckMs: number) {
+  const travelMs = worldDistance(previous,next) * 1000 / MAX_PRESENCE_SPEED;
   // Cross the speed boundary by one clock tick. The server divides by
   // whole milliseconds and can otherwise round an exact 12 slightly up.
   return travelMs <= 250 ? 0 : Math.max(0, Math.floor(travelMs - sinceAckMs) + 1);
 }
 
 export function validatePresenceMove(
-  previous: { x: number; z: number; at: string } | null,
-  next: { x: number; z: number; at: string }
+  previous: WorldPoint & { at: string } | null,
+  next: WorldPoint & { at: string }
 ) {
-  if (!numericAxis(next.x) || !numericAxis(next.z)) {
+  if (!numericAxis(next.x) || !numericAxis(next.z) || (next.origin !== undefined && !readWorldPoint(next))) {
     return { ok: false as const, error: "wilds_presence_position_invalid" };
   }
   if (!previous) return { ok: true as const };
   const elapsedSeconds = Math.max(0.25, (Date.parse(next.at) - Date.parse(previous.at)) / 1_000);
-  const distance = Math.hypot(next.x - previous.x, next.z - previous.z);
+  const distance = worldDistance(previous,next);
   if (distance / elapsedSeconds > MAX_PRESENCE_SPEED) return { ok: false as const, error: "wilds_presence_teleport_rejected" };
   return { ok: true as const };
 }
@@ -122,5 +125,15 @@ export function meetupDestination(player: WildsPresence | undefined, now:number)
      !Number.isFinite(player.x) || !Number.isFinite(player.z)) return null;
   const age=now-Date.parse(player.lastSeenAt);
   if(!Number.isFinite(age) || age< -WILDS_PRESENCE_TTL_MS || age>=WILDS_PRESENCE_TTL_MS) return null;
-  return {label:"Meet "+player.handle,x:player.x,z:player.z,peerId:player.playerId};
+  return {label:"Meet "+player.handle,x:player.x,z:player.z,...(player.origin ? {origin:player.origin} : {}),peerId:player.playerId};
+}
+
+/** Render a peer and its nearby companions in the observer's coordinate frame.
+ * The ledger retains the original pose. */
+export function projectPeer(player: WildsPresence, center: WorldPoint) {
+  const peer = projectWorldPoint(player,center.origin);
+  if (!peer || peer === player || !player.roamingCreatures?.length) return peer;
+  const dx = peer.x-player.x, dz = peer.z-player.z;
+  peer.roamingCreatures = player.roamingCreatures.map(pet => ({...pet,x:pet.x+dx,z:pet.z+dz}));
+  return peer;
 }

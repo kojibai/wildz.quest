@@ -270,8 +270,8 @@ export function terrainShapeAt(x: number, z: number, elevation: number, sample: 
   return { elevation, normal, slope, surface };
 }
 
-export function sampleWildsTerrain(x: number, z: number): WildsTerrainSample {
-  const { elevation, normal, slope, surface } = sampleWildsTerrainShape(x, z);
+export function sampleWildsTerrain(x: number, z: number, shape = sampleWildsTerrainShape(x,z)): WildsTerrainSample {
+  const { elevation, normal, slope, surface } = shape;
   const traversal: readonly WildsTraversalRequirement[] = surface === "deep-water"
     ? [{ kind: "swim" }]
     : surface === "rock" && slope >= 0.78
@@ -291,8 +291,8 @@ export function sampleWildsTerrain(x: number, z: number): WildsTerrainSample {
 }
 
 /** Water follows an authored mountain's floor; its climb limits remain in the site runtime. */
-export function sampleWildsTerrainAtGroundElevation(x: number, z: number, groundElevation?: number | null): WildsTerrainSample {
-  const terrain = sampleWildsTerrain(x, z);
+export function sampleWildsTerrainAtGroundElevation(x: number, z: number, groundElevation?: number | null, shape?: ReturnType<typeof sampleWildsTerrainShape>): WildsTerrainSample {
+  const terrain = sampleWildsTerrain(x, z, shape);
   if (typeof groundElevation !== "number" || !Number.isFinite(groundElevation) || groundElevation <= terrain.elevation) return terrain;
   const elevation = quantize(groundElevation);
   const surface = wildsTerrainWaterSurface(elevation) ?? "rock";

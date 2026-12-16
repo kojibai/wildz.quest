@@ -1,3 +1,5 @@
+import {readRiftCoordinate,riftCoordinate} from "@/features/play/wilds-rift-travel";
+import {worldDistance} from "@/features/play/wilds-world-frame";
 import { NextRequest, NextResponse } from "next/server";
 import { applyAuthorizedRiftPresence, getWildsMultiplayerSnapshot } from "@/features/play/multiplayer-ledger";
 import { authorizeRiftTravel, type RiftTravelGrant } from "@/features/play/wilds-rift-travel";
@@ -23,12 +25,6 @@ function riftLedger() {
   return (root[riftLedgerKey] ??= { grants: new Map() });
 }
 
-function position(value: unknown) {
-  if (!value || typeof value !== "object") return { x: Number.NaN, z: Number.NaN };
-  const record = value as Record<string, unknown>;
-  return { x: Number(record.x), z: Number(record.z) };
-}
-
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   try {
@@ -37,13 +33,13 @@ export async function POST(request: NextRequest) {
     await hydrateWildsRoomFromReceiz(request, roomKey);
     const snapshot = getWildsMultiplayerSnapshot(roomKey);
     const currentPresence = snapshot.players.find((player) => player.playerId === actor.playerId);
-    const submittedSource = position(body?.source);
-    if (currentPresence && Math.hypot(currentPresence.x - submittedSource.x, currentPresence.z - submittedSource.z) > 3) {
+    const submittedSource = readRiftCoordinate(body?.source);
+    const destination = readRiftCoordinate(body?.destination);
+    if (!submittedSource || !destination) throw new Error("wilds_rift_position_invalid");
+    if (currentPresence && worldDistance(currentPresence,submittedSource) > 3) {
       throw new Error("wilds_rift_source_mismatch");
     }
-    const source = currentPresence
-      ? { x: currentPresence.x, z: currentPresence.z }
-      : submittedSource;
+    const source = riftCoordinate(currentPresence ?? submittedSource);
     const locked = snapshot.battles.some((battle) => battle.phase === "active" && Boolean(battle.players[actor.playerId]))
       || snapshot.challenges.some((challenge) => (
         ["accepted", "active"].includes(challenge.state)
@@ -61,7 +57,7 @@ export async function POST(request: NextRequest) {
     const result = authorizeRiftTravel({
       idempotencyKey,
       source,
-      destination: position(body?.destination)
+      destination: riftCoordinate(destination)
     }, {
       playerId: actor.playerId,
       coordinationPulse: `${snapshot.revision + 1}`,

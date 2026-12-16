@@ -65,7 +65,7 @@ export function WildzReferenceHud({ model, identityKey, avatarImageUrl, crewMapS
       <button className="wildz-mission-chip" aria-label={`Open mission details · ${model.mission.progress}% progress`} disabled={!interactionEnabled} onClick={onOpenMission} type="button"><span>★</span><strong>{model.mission.progress}%<small>Mission</small></strong></button>
     </div>
     <div className="wildz-map-home">
-      <WildzMinimap remoteCrewMarkers={remoteCrewMarkers} crewMapSource={crewMapSource} disabled={!interactionEnabled} x={model.location.x} z={model.location.z} heading={heading} onOpen={onOpenMap} />
+      <WildzMinimap origin={model.location.origin} remoteCrewMarkers={remoteCrewMarkers} crewMapSource={crewMapSource} disabled={!interactionEnabled} x={model.location.x} z={model.location.z} heading={heading} onOpen={onOpenMap} />
     </div>
   </div>;
 }

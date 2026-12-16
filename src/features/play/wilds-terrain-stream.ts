@@ -1,3 +1,5 @@
+import type { WildsWorldAddress } from "./wilds-world-address";
+import { originKey } from "./wilds-world-frame";
 import { wildsConstructionGradingPads, wildsConstructionTerrainPadsInBounds, type WildsConstructionTerrainPad } from "./wilds-construction-terrain";
 import { wildsTerrainSurfaceTint } from "./wilds-place-presentation";
 import { WILDS_TERRAIN_TILE_SIZE as SIZE } from "./wilds-terrain-authority";
@@ -7,9 +9,9 @@ type Pads = readonly WildsConstructionTerrainPad[];
 
 // Grading and normal samples use the complete, ordered local pad set. Keep
 // world coordinates in double precision until subtracting the new patch origin.
-function prepareTile(x: number, z: number, segments: number, pads: Pads) {
+function prepareTile(x: number, z: number, segments: number, pads: Pads, origin?: WildsWorldAddress) {
   const affected = pads.length && wildsConstructionTerrainPadsInBounds(pads, x * SIZE, z * SIZE, (x + 1) * SIZE, (z + 1) * SIZE).length;
-  const tile = buildWildsTerrainMeshProjection(x, z, affected ? Math.max(32, segments) : segments);
+  const tile = buildWildsTerrainMeshProjection(x, z, affected ? Math.max(32, segments) : segments, origin);
   const mesh = gradeWildsTerrainMeshProjection(tile, pads);
   const count = mesh.vertices.length;
   const positions = new Float64Array(count * 3);
@@ -32,10 +34,10 @@ function prepareTile(x: number, z: number, segments: number, pads: Pads) {
 export function createWildsTerrainPatchStream() {
   let previous = new Map<string, ReturnType<typeof prepareTile>>();
   let lastGrade = "";
-  return function buildWildsTerrainPatchProjection(centerX: number, centerZ: number, radius: number, segments: number, terrainPads: Pads) {
+  return function buildWildsTerrainPatchProjection(centerX: number, centerZ: number, radius: number, segments: number, terrainPads: Pads, origin?: WildsWorldAddress) {
     if (!Number.isInteger(radius) || radius < 0 || radius > 4) throw Error("wilds_terrain_patch_radius_invalid");
     const pads = wildsConstructionGradingPads(terrainPads);
-    const grade = JSON.stringify(pads.map(({ center, halfExtents, yaw }) =>
+    const grade = (origin ? originKey(origin) : "") + JSON.stringify(pads.map(({ center, halfExtents, yaw }) =>
       [center.x, center.y, center.z, halfExtents.x, halfExtents.z, yaw]));
     const tiles = new Map<string, ReturnType<typeof prepareTile>>();
     let count = 0, indexCount = 0, reused = 0;
@@ -43,7 +45,7 @@ export function createWildsTerrainPatchStream() {
       for (let x = centerX - radius; x <= centerX + radius; x++) {
         const key = `${x}:${z}:${segments}`;
         const cached = grade === lastGrade ? previous.get(key) : undefined;
-        const tile = cached ?? prepareTile(x, z, segments, pads);
+        const tile = cached ?? prepareTile(x, z, segments, pads, origin);
         if (cached) reused++;
         tiles.set(key, tile);
         count += tile.count;

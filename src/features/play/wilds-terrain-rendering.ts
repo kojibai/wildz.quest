@@ -1,3 +1,6 @@
+import type { WildsWorldAddress } from "./wilds-world-address";
+import { originKey } from "./wilds-world-frame";
+import { frameShape } from "./wilds-addressed-terrain";
 import { WILDS_TERRAIN_TILE_SIZE, WILDS_TERRAIN_VERSION, WILDS_TERRAIN_WATER_SURFACE_ELEVATION, isWildsShallowTerrain, wildsTerrainElevation, type WildsTerrainSurface } from "./wilds-terrain-authority";
 import { buildWildsTerrainTile, wildsTerrainTileKey, type WildsTerrainTileData } from "./wilds-terrain-tiles";
 import {wildsConstructionGradingPads,wildsConstructionTerrainPadsInBounds,type WildsConstructionTerrainPad} from './wilds-construction-terrain';
@@ -163,20 +166,20 @@ export function clearWildsTerrainRenderCaches() {
   waterTileCache.clear();
 }
 
-function cachedTerrainTile(tileX: number, tileZ: number, segments: number): WildsTerrainTileData {
+function cachedTerrainTile(tileX: number, tileZ: number, segments: number, origin?: WildsWorldAddress): WildsTerrainTileData {
   if (!Number.isInteger(segments) || segments < 1 || segments > 64) throw new Error("wilds_terrain_tile_segments_invalid");
-  const key = `${wildsTerrainTileKey(tileX, tileZ)}:${segments}`;
+  const key = (origin ? originKey(origin)+":" : "") + `${wildsTerrainTileKey(tileX, tileZ)}:${segments}`;
   const cached = meshTileCache.get(key);
   if (cached) return cached;
-  const tile = buildWildsTerrainTile(tileX, tileZ, segments);
+  const tile = buildWildsTerrainTile(tileX, tileZ, segments, origin);
   // Account conservatively for the tile vertex and its nested normal object.
   meshTileCache.set(key, tile, tile.vertices.length * 256 + key.length * 2 + 64);
   return tile;
 }
 
-function cachedWaterSurfaces(tileX: number, tileZ: number, segments: number, cellSize: number): Uint8Array {
+function cachedWaterSurfaces(tileX: number, tileZ: number, segments: number, cellSize: number, origin?: WildsWorldAddress): Uint8Array {
   // Water sampling uses the incoming coordinates without terrain-tile truncation.
-  const key = `${WILDS_TERRAIN_VERSION}:${tileX}:${tileZ}:${segments}`;
+  const key = (origin ? originKey(origin)+":" : "") + `${WILDS_TERRAIN_VERSION}:${tileX}:${tileZ}:${segments}`;
   const cached = waterTileCache.get(key);
   if (cached) return cached;
   const surfaces = new Uint8Array(segments * segments);
@@ -184,7 +187,7 @@ function cachedWaterSurfaces(tileX: number, tileZ: number, segments: number, cel
     for (let gridX = 0; gridX < segments; gridX += 1) {
       const worldX = tileX * WILDS_TERRAIN_TILE_SIZE + gridX * cellSize;
       const worldZ = tileZ * WILDS_TERRAIN_TILE_SIZE + gridZ * cellSize;
-      surfaces[gridZ * segments + gridX] = isWildsShallowTerrain(worldX + cellSize / 2, worldZ + cellSize / 2) ? 1 : 0;
+      surfaces[gridZ * segments + gridX] = (origin ? frameShape(worldX+cellSize/2,worldZ+cellSize/2,origin).surface === "shallow-water" : isWildsShallowTerrain(worldX + cellSize / 2, worldZ + cellSize / 2)) ? 1 : 0;
     }
   }
   waterTileCache.set(key, surfaces, surfaces.byteLength + key.length * 2 + 64);
@@ -251,8 +254,8 @@ export function wildsTerrainProjectionDiagnostics() {
   return Object.freeze({ actorTerrainSamples, anchorTerrainSamples });
 }
 
-export function buildWildsTerrainMeshProjection(tileX: number, tileZ: number, segments: number): WildsTerrainMeshProjection {
-  const tile = cachedTerrainTile(tileX, tileZ, segments);
+export function buildWildsTerrainMeshProjection(tileX: number, tileZ: number, segments: number, frame?: WildsWorldAddress): WildsTerrainMeshProjection {
+  const tile = cachedTerrainTile(tileX, tileZ, segments, frame);
   const origin = {
     x: tile.tileX * WILDS_TERRAIN_TILE_SIZE,
     z: tile.tileZ * WILDS_TERRAIN_TILE_SIZE
@@ -299,7 +302,7 @@ export function buildWildsTerrainWaterProjection(
   radius: number,
   segments: number,
   terrainPads: readonly WildsConstructionTerrainPad[] = [],
-  layout: "cells" | "indexed" = "cells"
+  layout: "cells" | "indexed" = "cells", frame?: WildsWorldAddress
 ): WildsTerrainWaterProjection {
   terrainPads = wildsConstructionGradingPads(terrainPads);
   if (!Number.isInteger(radius) || radius < 0 || radius > 4) throw new Error("wilds_terrain_water_radius_invalid");
@@ -329,7 +332,7 @@ export function buildWildsTerrainWaterProjection(
       const affected = wildsConstructionTerrainPadsInBounds(terrainPads, tileX * WILDS_TERRAIN_TILE_SIZE, tileZ * WILDS_TERRAIN_TILE_SIZE,
         (tileX + 1) * WILDS_TERRAIN_TILE_SIZE, (tileZ + 1) * WILDS_TERRAIN_TILE_SIZE).length > 0;
       const tileSegments = affected ? Math.max(32, segments) : segments, cellSize = WILDS_TERRAIN_TILE_SIZE / tileSegments;
-      const surfaces = cachedWaterSurfaces(tileX, tileZ, tileSegments, cellSize);
+      const surfaces = cachedWaterSurfaces(tileX, tileZ, tileSegments, cellSize, frame);
       const stride = tileSegments + 1;
       near.fill(0,0,stride*stride);
       far.fill(0,0,stride*stride);

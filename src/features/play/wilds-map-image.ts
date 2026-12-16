@@ -21,7 +21,7 @@ function validateTerritory(value: unknown): WildsExplorationAtlas {
       if (!range || !coordinate(range.minX) || !coordinate(range.maxX) || range.minX > range.maxX) throw new Error("This image has invalid territory coordinates.");
     }
   }
-  return mergeWildsExplorationAtlases(empty, { version: 1, rows: atlas.rows as WildsExplorationRow[], siteKeys: [] });
+  return mergeWildsExplorationAtlases(empty, { version: 1, rows: atlas.rows as WildsExplorationRow[], siteKeys: [], ...(atlas.pages ? {pages:atlas.pages} : {}) });
 }
 
 function chunks(source: Uint8Array) {

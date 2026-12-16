@@ -1,13 +1,17 @@
+import {worldDistance as presenceDistanceForStack} from "./wilds-world-frame";
 import { numericAxis, WORLD_CELL } from "./wilds-world-address";
 import { validBuildNotice } from "./wilds-building-notices";
 import { CROWD_LIMIT, CROWD_RANGE, crowdPose, type CrowdPose } from "./wilds-walking-crowd";
-import { WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
+import { projectPeer, WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
 import { sanitizeWildsRoamingPresence } from "./wilds-roaming-presence";
 
-type Point = { x: number; z: number };
+import type { WorldPoint as Point } from "./wilds-world-frame";
 type Entry = { player: WildsPresence; room: string; seen: number; cells: string[]; slot?: number; stack?: string; notice?: string };
 const cell = (v: number) => Math.floor(v / WORLD_CELL);
-const key = ({x, z}: Point) => cell(x) + ":" + cell(z);
+const cellKey = (x:number,z:number,origin?:Point["origin"]) => origin
+  ? String(BigInt(origin.regionX)+BigInt(x))+":"+String(BigInt(origin.regionZ)+BigInt(z))
+  : x + ":" + z;
+const key = ({x, z}: Point,origin?: Point["origin"]) => cellKey(cell(x),cell(z),origin);
 export const FIELD_PEER_LIMIT = 64;
 const range = CROWD_RANGE;
 
@@ -95,11 +99,11 @@ export class WildsFieldPresence {
     if (player.status === "private") return;
     entry.slot = slot ?? this.directory.length;
     this.directory[entry.slot] = entry;
-    entry.cells.push(key(player));
+    entry.cells.push(key(player,player.origin));
     // A companion may roam near the observer while its owner is far away.
     if (player.roamingCreatures?.length) {
       for (const pet of entry.player.roamingCreatures ?? []) {
-        const id = key(pet);
+        const id = key(pet,player.origin);
         if (!entry.cells.includes(id)) entry.cells.push(id);
       }
     }
@@ -146,7 +150,9 @@ export class WildsFieldPresence {
       if ((center.x-p.x)**2 + (center.z-p.z)**2 <= CROWD_RANGE**2) extra.push(entry);
     };
     const include = (entry: Entry) => {
-      const {player:p, seen} = entry;
+      const {seen} = entry;
+      const p = projectPeer(entry.player,center);
+      if (!p) return;
       if (p.playerId===actorId || p.status==="private" || seen<cutoff || seen>now+WILDS_PRESENCE_TTL_MS) return;
       if (entry.cells.length > 1) {
         if (visited.has(entry)) return;
@@ -159,7 +165,7 @@ export class WildsFieldPresence {
       }
       if (distance > range*range && !pinned.has(p.playerId) && total > FIELD_PEER_LIMIT) return;
       if (pinned.has(p.playerId)) distance = -1;
-      if (includeCrowd) collect(entry);
+      if (includeCrowd) collect(p === entry.player ? entry : {...entry,player:p});
       if (players.length === FIELD_PEER_LIMIT && distance >= distances[FIELD_PEER_LIMIT-1]!) return;
       let at = Math.min(players.length,FIELD_PEER_LIMIT-1);
       while (at && distances[at-1]! > distance) {
@@ -181,7 +187,7 @@ export class WildsFieldPresence {
       }
       for (let x=cell(center.x-range); x<=cell(center.x+range); x++) {
         for (let z=cell(center.z-range); z<=cell(center.z+range); z++) {
-          const nearby = this.cells.get(x + ":" + z);
+          const nearby = this.cells.get(cellKey(x,z,center.origin));
           if (!nearby) continue;
           for (const entry of nearby.rows) if (!pinned.has(entry.player.playerId)) include(entry);
           for (const stack of nearby.stacks.values()) {
@@ -192,7 +198,7 @@ export class WildsFieldPresence {
               include(entry);
               // All later entries tie. Retained peers were included up front.
               if (--remaining <= 0 && (!includeCrowd || extra.length >= CROWD_LIMIT ||
-                  (center.x-entry.player.x)**2 + (center.z-entry.player.z)**2 > CROWD_RANGE**2)) break;
+                  presenceDistanceForStack(center,entry.player) > CROWD_RANGE)) break;
             }
           }
         }

@@ -1,3 +1,4 @@
+import {projectWorldPoint,type WorldPoint} from "./wilds-world-frame";
 import type { WildsWorldProjection } from "./wilds-world-state";
 import type { WildsAtlasWorldAddition } from "./wilds-world-atlas";
 import type { CreationDefinition } from "./creation/types";
@@ -27,7 +28,7 @@ function creationMapName(definition: CreationDefinition) {
 }
 
 /** Display admitted durable world records, independent of nearby scene residency. */
-export function projectWildsCustomBuildingMap(world: Pick<WildsWorldProjection, "constructionProjects" | "constructionComponents" | "creations">): WildsAtlasWorldAddition[] {
+export function projectWildsCustomBuildingMap(world: Pick<WildsWorldProjection, "constructionProjects" | "constructionComponents" | "creations">,origin?:WorldPoint["origin"]): WildsAtlasWorldAddition[] {
   const groups = new Map<string, { x: number; y: number; z: number; count: number }>();
   for (const component of Object.values(world.constructionComponents)) {
     if (component.evidence.spaceId && component.evidence.spaceId !== "wildz.space.outer.v1") continue;
@@ -48,10 +49,12 @@ export function projectWildsCustomBuildingMap(world: Pick<WildsWorldProjection, 
   const creations: WildsAtlasWorldAddition[] = Object.values(world.creations ?? {}).flatMap(source => {
     const instance = source.instance;
     if (instance.spaceId !== "wildz.space.outer.v1" || instance.stage === "planned" || instance.stage === "destroyed" || !finitePosition(instance.pose.position)) return [];
+    const position = projectWorldPoint(instance.pose.position,origin);
+    if (!position) return [];
     const complete = instance.stage === "functional" || instance.stage === "finished";
     return [{ id: instance.instanceId, creationHead: instance.head, blueprint: "custom-building", name: creationMapName(source.command.definition),
       pieceCount: source.command.definition.nodes.length, phase: complete ? "complete" : "construction", progress: complete ? 1 : 0,
-      ownerReceizId: instance.ownerId, position: { ...instance.pose.position } }];
+      ownerReceizId: instance.ownerId, position: {x:position.x,y:position.y,z:position.z} }];
   });
   return [...projects, ...creations];
 }

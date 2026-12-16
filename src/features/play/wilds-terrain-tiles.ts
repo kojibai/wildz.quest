@@ -1,7 +1,8 @@
+import type { WildsWorldAddress } from "./wilds-world-address";
+import { frameShape } from "./wilds-addressed-terrain";
 import {
   WILDS_TERRAIN_TILE_SIZE,
   WILDS_TERRAIN_VERSION,
-  sampleWildsTerrainShape,
   type WildsTerrainSample,
   type WildsTerrainSurface
 } from "./wilds-terrain-authority";
@@ -51,7 +52,7 @@ export function wildsTerrainTileKey(tileX: number, tileZ: number) {
   return `${WILDS_TERRAIN_VERSION}:${safeTileX}:${safeTileZ}`;
 }
 
-export function buildWildsTerrainTile(tileX: number, tileZ: number, segments: number): WildsTerrainTileData {
+export function buildWildsTerrainTile(tileX: number, tileZ: number, segments: number, origin?: WildsWorldAddress): WildsTerrainTileData {
   if (!Number.isInteger(segments) || segments < 1 || segments > 64) throw new Error("wilds_terrain_tile_segments_invalid");
   const safeTileX = Number.isFinite(tileX) ? Math.trunc(tileX) : 0;
   const safeTileZ = Number.isFinite(tileZ) ? Math.trunc(tileZ) : 0;
@@ -63,7 +64,7 @@ export function buildWildsTerrainTile(tileX: number, tileZ: number, segments: nu
     for (let gridX = 0; gridX <= segments; gridX += 1) {
       const x = quantize(originX + (gridX / segments) * WILDS_TERRAIN_TILE_SIZE);
       const z = quantize(originZ + (gridZ / segments) * WILDS_TERRAIN_TILE_SIZE);
-      const sample = sampleWildsTerrainShape(x, z);
+      const sample = frameShape(x, z, origin);
       vertices.push({
         gridX,
         gridZ,

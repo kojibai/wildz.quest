@@ -1,3 +1,4 @@
+import { neighboringFrames, originKey, validOrigin, type WorldPoint } from "./wilds-world-frame";
 import { regionForPosition, WILDS_REGION_SIZE } from "./multiplayer-core";
 import { isCanonicalWildsDiscoverySiteKey } from "./wilds-discovery-sites";
 
@@ -10,6 +11,7 @@ export type WildsExplorationRange = Readonly<{ minX: number; maxX: number }>;
 export type WildsExplorationRow = Readonly<{ z: number; ranges: readonly WildsExplorationRange[] }>;
 export type WildsExplorationAtlas = Readonly<{
   version: typeof WILDS_EXPLORATION_VERSION;
+  pages?: Readonly<Record<string, readonly WildsExplorationRow[]>>;
   rows: readonly WildsExplorationRow[];
   siteKeys: readonly string[];
 }>;
@@ -99,8 +101,8 @@ function normalizeSiteKeys(values: unknown): string[] {
   ))].sort();
 }
 
-function retainAtlas(rows: WildsExplorationAtlas["rows"], siteKeys: readonly string[], hasStart: boolean) {
-  const atlas = Object.freeze({ version: WILDS_EXPLORATION_VERSION, rows: Object.freeze(rows), siteKeys: Object.freeze(siteKeys) });
+function retainAtlas(rows: WildsExplorationAtlas["rows"], siteKeys: readonly string[], hasStart: boolean, pages?: WildsExplorationAtlas["pages"]): WildsExplorationAtlas {
+  const atlas = Object.freeze({ ...(pages ? {pages:Object.freeze(pages)} : {}), version: WILDS_EXPLORATION_VERSION, rows: Object.freeze(rows), siteKeys: Object.freeze(siteKeys) });
   includesStart.set(atlas, hasStart);
   return atlas;
 }
@@ -133,7 +135,7 @@ export function createInitialWildsExplorationAtlas(): WildsExplorationAtlas {
 
 export function normalizeWildsExplorationAtlas(
   value: unknown,
-  currentPosition: { x: number; z: number }
+  currentPosition: WorldPoint
 ): WildsExplorationAtlas {
   const position = Number.isFinite(currentPosition.x) && Number.isFinite(currentPosition.z) ? currentPosition : { x: 0, z: 0 };
   if (isNormalizedWildsExplorationAtlas(value) && includesStart.get(value)) return revealWildsExplorationAt(value, position);
@@ -154,8 +156,9 @@ export function normalizeWildsExplorationAtlas(
     }
   }
 
-  forEachSightRow(position, (z, sight) => addRanges(rows, z, [sight]));
-  return atlasFromRows(rows, siteKeys, true);
+  const base = atlasFromRows(rows, siteKeys, true);
+  const pages = readAtlasPages((value as WildsExplorationAtlas | undefined)?.pages);
+  return revealWildsExplorationAt(pages ? retainAtlas(base.rows,base.siteKeys,true,pages) : base,position);
 }
 
 // Rows and their disjoint ranges are sorted when admitted or merged.
@@ -193,17 +196,23 @@ export function wildsExplorationContainsRegion(
 
 export function wildsExplorationContainsWorld(
   atlas: WildsExplorationAtlas,
-  position: { x: number; z: number }
+  position: WorldPoint
 ) {
   if (!Number.isFinite(position.x) || !Number.isFinite(position.z)) return false;
   const region = regionForPosition(position);
-  return wildsExplorationContainsRegion(atlas, region.x, region.z);
+  return wildsExplorationContainsRegion(atlasForOrigin(atlas,position.origin), region.x, region.z);
 }
 
 export function revealWildsExplorationAt(
   atlas: WildsExplorationAtlas,
-  position: { x: number; z: number }
+  position: WorldPoint
 ): WildsExplorationAtlas {
+  if (position.origin) {
+    const key = originKey(position.origin);
+    const local = atlasForOrigin(atlas,position.origin);
+    const updated = revealWildsExplorationAt(local,{x:position.x,z:position.z});
+    return local === updated ? atlas : retainAtlas(atlas.rows,atlas.siteKeys,!!includesStart.get(atlas),{...atlas.pages,[key]:updated.rows});
+  }
   if (!Number.isFinite(position.x) || !Number.isFinite(position.z)) return atlas;
   let nextRows: WildsExplorationRow[] | undefined;
   forEachSightRow(position, (z, sight) => {
@@ -232,7 +241,7 @@ export function revealWildsExplorationAt(
   });
   if (!nextRows) return atlas;
   const hasStart = includesStart.get(atlas);
-  return hasStart === undefined ? { ...atlas, rows: nextRows } : retainAtlas(nextRows, atlas.siteKeys, hasStart);
+  return hasStart === undefined ? { ...atlas, rows: nextRows } : retainAtlas(nextRows, atlas.siteKeys, hasStart, atlas.pages);
 }
 
 function containsAtlas(held: WildsExplorationAtlas, candidate: WildsExplorationAtlas) {
@@ -263,6 +272,20 @@ export function mergeWildsExplorationAtlases(
   left: WildsExplorationAtlas,
   right: WildsExplorationAtlas
 ): WildsExplorationAtlas {
+  if (left.pages || right.pages) {
+    if (left === right) return left;
+    const base = mergeWildsExplorationAtlases({...left,pages:undefined},{...right,pages:undefined});
+    const pages = {...(includesStart.has(left) ? left.pages : readAtlasPages(left.pages))};
+    for (const [key,rows] of Object.entries((includesStart.has(right) ? right.pages : readAtlasPages(right.pages)) ?? {})) {
+      if (pages[key] === rows) continue;
+      if (!pages[key]) { pages[key] = rows; continue; }
+      const merged = new Map<number,unknown[]>();
+      for (const row of pages[key] ?? []) addRanges(merged,row.z,row.ranges);
+      for (const row of rows) addRanges(merged,row.z,row.ranges);
+      pages[key] = atlasFromRows(merged,[],false).rows;
+    }
+    return retainAtlas(base.rows,base.siteKeys,!!(includesStart.get(left)||includesStart.get(right)),pages);
+  }
   const leftStart = includesStart.get(left), rightStart = includesStart.get(right);
   if (leftStart !== undefined && rightStart !== undefined) {
     if (left === right || containsAtlas(left, right)) return left;
@@ -312,7 +335,10 @@ export function wildsExplorationCheckpointDelta(held: WildsExplorationAtlas, cur
     const heldSites = new Set(held.siteKeys);
     sites = current.siteKeys.filter(site => !heldSites.has(site));
   }
-  const delta = rows.length || sites.length ? retainAtlas(rows, sites, false) : emptyCheckpointDelta;
+  const changed = current.pages && current.pages !== held.pages
+    ? Object.entries(current.pages).filter(([key,value]) => value !== held.pages?.[key]) : [];
+  const delta = rows.length || sites.length || changed.length
+    ? retainAtlas(rows, sites, false, changed.length ? Object.fromEntries(changed) : undefined) : emptyCheckpointDelta;
   if (!byCurrent) { byCurrent = new WeakMap(); checkpointDeltas.set(held, byCurrent); }
   byCurrent.set(current, delta);
   return delta;
@@ -327,7 +353,7 @@ export function discoverWildsExplorationSite(atlas: WildsExplorationAtlas, siteK
   if (normalized.length === 0 || atlas.siteKeys.includes(normalized[0]!)) return atlas;
   const siteKeys = normalizeSiteKeys([...atlas.siteKeys, normalized[0]!]);
   const hasStart = includesStart.get(atlas);
-  return hasStart === undefined ? { ...atlas, siteKeys } : retainAtlas(atlas.rows, siteKeys, hasStart);
+  return hasStart === undefined ? { ...atlas, siteKeys } : retainAtlas(atlas.rows, siteKeys, hasStart, atlas.pages);
 }
 
 export function wildsExplorationBounds(atlas: WildsExplorationAtlas): ExplorationBounds {
@@ -362,4 +388,39 @@ export function *wildsExplorationRegions(
       for (let x = range.minX; x <= range.maxX; x += 1) yield { x, z: row.z };
     }
   }
+}
+
+export function atlasForOrigin(atlas: WildsExplorationAtlas, origin?: WorldPoint["origin"]): WildsExplorationAtlas {
+  if (!origin) return atlas;
+  return {version:1,rows:atlas.pages?.[originKey(origin)] ?? [],siteKeys:atlas.siteKeys};
+}
+
+function readAtlasPages(raw: unknown): WildsExplorationAtlas["pages"] {
+  if (!raw || typeof raw !== "object") return;
+  const pages: Record<string,readonly WildsExplorationRow[]> = {};
+  for (const [key,values] of Object.entries(raw)) {
+    const [regionX,regionZ,extra] = key.split(":");
+    if (extra !== undefined || !validOrigin({worldVersion:11,regionX,regionZ,localX:0,localZ:0}) || !Array.isArray(values)) continue;
+    const rows: MutableRows = new Map();
+    for (const row of values) if (row && Array.isArray(row.ranges)) addRanges(rows,row.z,row.ranges);
+    if (rows.size) pages[key] = atlasFromRows(rows,[],false).rows;
+  }
+  return Object.keys(pages).length ? pages : undefined;
+}
+
+/** Only the current and immediately adjoining pages participate in a map
+ * view. Sharing and saving keep the complete, original discovery record. */
+export function visibleAtlas(atlas: WildsExplorationAtlas,origin?:WorldPoint["origin"]) {
+  const local = atlasForOrigin(atlas,origin);
+  if (!atlas.pages) return local;
+  let merged: MutableRows | undefined;
+  for (const {key,dx,dz} of neighboringFrames(origin)) {
+    const page = key === "0:0" ? atlas.rows : atlas.pages[key];
+    if (!page?.length) continue;
+    merged ??= rowsFromAtlas(local);
+    for (const row of page) {
+      addRanges(merged,row.z+dz,row.ranges.map(range=>({minX:range.minX+dx,maxX:range.maxX+dx})));
+    }
+  }
+  return merged ? atlasFromRows(merged,local.siteKeys,false) : local;
 }

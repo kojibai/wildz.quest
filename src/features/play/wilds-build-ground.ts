@@ -1,10 +1,12 @@
+import {frameShape} from "./wilds-addressed-terrain";
+import type {WorldPoint} from "./wilds-world-frame";
 import { admitWildsOriginalDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from './wilds-discovery-sites';
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from './wilds-site-runtime';
 import { sampleWildsTerrain, sampleWildsTerrainAtGroundElevation, WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from './wilds-terrain-authority';
 
 const outer = 'wildz.space.outer.v1';
 const runtimes = new Map<string, WildsSiteRuntimeProjection>();
-type Point = Readonly<{ x: number; y: number; z: number }>;
+type Point = Readonly<WorldPoint & {y:number}>;
 export type WildsBuildFootprint = Readonly<{ center: Point; halfExtents: Point; yaw: number }>;
 export const WILDS_BUILD_FLAT_APRON = 1.1, WILDS_BUILD_EDGE_BLEND = 3;
 type GradePlane = Readonly<{ center: Point; halfExtents: Readonly<{ x: number; z: number }>; yaw: number }>;
@@ -27,7 +29,7 @@ export function sampleWildsBuildGrading(planes: readonly GradePlane[], x: number
 }
 
 /** Placement uses the same authored triangular floor as grounded movement. */
-export function sampleWildsBuildGround(x: number, z: number) {
+export function sampleWildsBuildGround(x: number, z: number, origin?:WorldPoint["origin"]) {
   const region = wildsDiscoverySiteRegionForPosition({ x, z }), key = `${region.x}:${region.z}`;
   let runtime = runtimes.get(key);
   if (!runtime) {
@@ -35,8 +37,9 @@ export function sampleWildsBuildGround(x: number, z: number) {
     runtimes.set(key, runtime);
     if (runtimes.size > 16) runtimes.delete(runtimes.keys().next().value!);
   }
-  const raw = sampleWildsTerrain(x, z), floorY = wildsSiteRuntimeGroundY(runtime, outer, x, z, raw.elevation);
-  const terrain = sampleWildsTerrainAtGroundElevation(x, z, floorY);
+  const shape = origin ? frameShape(x,z,origin) : undefined;
+  const raw = sampleWildsTerrain(x, z, shape), floorY = wildsSiteRuntimeGroundY(runtime, outer, x, z, raw.elevation);
+  const terrain = sampleWildsTerrainAtGroundElevation(x, z, floorY, shape);
   return { ...terrain, elevation: floorY };
 }
 

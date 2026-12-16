@@ -30,7 +30,7 @@ export function createWildzPlayerProjectionEncoder() {
     let territory = input.playState.explorationAtlas;
     if (message.atlasBaseId) {
       if (lastAtlas?.id !== message.atlasBaseId || lastAtlas.owner !== input.playerId) throw new Error("wildz_player_projection_atlas_missing");
-      territory = territory.rows.length || territory.siteKeys.length
+      territory = territory.rows.length || territory.siteKeys.length || territory.pages
         ? mergeWildsExplorationAtlases(lastAtlas.value, territory) : lastAtlas.value;
     }
     // Keep the supplied territory independent of the sight around this particular

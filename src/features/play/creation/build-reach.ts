@@ -1,3 +1,4 @@
+import {validOrigin,projectWorldPoint} from "../wilds-world-frame";
 import type { CreationPlan } from './compiler';
 import type { CreationPoint } from './types';
 
@@ -11,11 +12,16 @@ export type CreationBuildReachRule = typeof CREATION_PHYSICAL_BUILD_REACH_RULE.i
 
 /** The compiler's physical solids define the work site. Empty space between
  * parts and the enclosing render-page bounds do not extend the player's reach. */
-export function creationBuildInReach(plan: Pick<CreationPlan, 'pose' | 'chunks'>, position: CreationPoint,
+export function creationBuildInReach(plan: Pick<CreationPlan, 'pose' | 'chunks'>, position: CreationPoint & import("../wilds-world-frame").WorldPoint,
   rule?: CreationBuildReachRule): boolean {
   if (!position || ![position.x, position.y, position.z].every(Number.isFinite)
     || rule !== undefined && rule !== CREATION_PHYSICAL_BUILD_REACH_RULE.id) return false;
   const origin = plan.pose.position;
+  if ((origin.origin !== undefined && !validOrigin(origin.origin)) ||
+      (position.origin !== undefined && !validOrigin(position.origin))) return false;
+  const projected = projectWorldPoint(position,origin.origin);
+  if (!projected) return false;
+  position = projected;
   if (Math.hypot(position.x - origin.x, position.y - origin.y, position.z - origin.z) <= 12) return true;
   if (rule === undefined) return false;
   for (const chunk of plan.chunks) for (const solid of chunk.solids) {

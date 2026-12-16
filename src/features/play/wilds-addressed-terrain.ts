@@ -1,6 +1,6 @@
 import { sha256PortableBasis } from "./portable-card";
 import { combineWildsRelief, hashGrid, reliefBands, sampleWildsTerrainShape, smoothstep, terrainShapeAt, wildsTerrainElevation } from "./wilds-terrain-authority";
-import { NUMERIC_SPAN, WORLD_CELL, worldAddress, worldOffset, type WildsWorldAddress } from "./wilds-world-address";
+import { NUMERIC_SPAN, shiftWorldAddress, WORLD_CELL, worldAddress, worldOffset, type WildsWorldAddress } from "./wilds-world-address";
 
 const radius = 2048;
 const cell = BigInt(WORLD_CELL * 1_000_000);
@@ -63,4 +63,29 @@ export function addressedTerrainWindow(at: WildsWorldAddress) {
     shape(x: number, z: number) { check(x,z); return terrainShapeAt(x, z, elevation(x, z), elevation); },
     height(x: number, z: number) { check(x,z); return elevation(x,z); }
   };
+}
+
+// One bounded sampling window per live chart. It can be shared by collision
+// and terrain streaming without changing any other player's coordinate system.
+type Window = { x: number; z: number; sample: ReturnType<typeof addressedTerrainWindow> };
+const windows = new WeakMap<WildsWorldAddress, Window>();
+function localWindow(origin: WildsWorldAddress, x: number, z: number) {
+  let w = windows.get(origin);
+  if (!w || Math.abs(x-w.x)>384 || Math.abs(z-w.z)>384) {
+    const left = Math.floor(x/192)*192, top = Math.floor(z/192)*192;
+    const at = shiftWorldAddress(origin, BigInt(left)*1000000n, BigInt(top)*1000000n);
+    w = {x:left,z:top,sample:addressedTerrainWindow(at)};
+    windows.set(origin,w);
+  }
+  return w;
+}
+export function frameHeight(x: number, z: number, origin?: WildsWorldAddress) {
+  if (!origin) return wildsTerrainElevation(x,z);
+  const w = localWindow(origin,x,z);
+  return w.sample.height(x-w.x,z-w.z);
+}
+export function frameShape(x: number, z: number, origin?: WildsWorldAddress) {
+  if (!origin) return sampleWildsTerrainShape(x,z);
+  const w = localWindow(origin,x,z);
+  return w.sample.shape(x-w.x,z-w.z);
 }

@@ -1,3 +1,4 @@
+import {readWorldPoint} from "@/features/play/wilds-world-frame";
 import { NextRequest, NextResponse } from "next/server";
 import { heartbeatWildsPresence, walkingSnapshot } from "@/features/play/multiplayer-ledger";
 import { walkingPartyForHeartbeat, authorizeWildsMultiplayerHeartbeatCard, authorizeWildsRoamingPresence, hydrateWildsRoomFromReceiz, parseWildsRoomKey, publishWildsPresenceToReceiz, resolveWildsMultiplayerActor } from "@/lib/receiz/wilds-multiplayer-server";
@@ -16,6 +17,8 @@ export async function POST(request: NextRequest) {
     if (!style) throw new Error("wilds_avatar_style_invalid");
     const x = Number(body?.x);
     const z = Number(body?.z);
+    const point = readWorldPoint({x,z,origin:body?.origin});
+    if (!point) throw new Error("wilds_presence_position_invalid");
     const heading = Number(body?.heading ?? 0);
     const activeCard = authorizeWildsMultiplayerHeartbeatCard(
       actor,
@@ -34,8 +37,7 @@ export async function POST(request: NextRequest) {
       playerId: actor.playerId,
       handle: actor.handle,
       style,
-      x,
-      z,
+      ...point,
       heading,
       practice: actor.practice,
       play: body?.play,

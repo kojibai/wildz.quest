@@ -12,7 +12,7 @@ import { useCreationConversation } from "./creation/use-creation-conversation";
 import type { CreationSessionProps } from "./creation/CreationSession";
 import styles from "./WildsAtlasBuilder.module.css";
 
-export type WildsAtlasBuildSite = { x: number; z: number; yaw: number };
+export type WildsAtlasBuildSite = import("./wilds-world-frame").WorldPoint & { yaw: number };
 export type WildsAtlasBuildPreview = { geometry: CreationDraftGeometry; pose: CreationPose };
 
 export type WildsAtlasBuilder = {

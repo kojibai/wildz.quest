@@ -1,3 +1,4 @@
+import {sameOrigin} from "./wilds-world-frame";
 import { WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
 import type { WildsMultiplayerRoom, WildsMultiplayerSnapshot } from "./multiplayer-ledger";
 
@@ -16,7 +17,7 @@ export function livePeers(previous: readonly WildsPresence[], incoming: readonly
       // A room and a distant atlas projection may describe the same pose.
       // A compact projection omits detail. Never carry it into a later pose,
       // a new lead, an explicit empty party or a privacy change.
-      const samePose = old.status === player.status && old.x === player.x && old.z === player.z &&
+      const samePose = sameOrigin(old.origin,player.origin) && old.status === player.status && old.x === player.x && old.z === player.z &&
         old.activeCard.proofDigest === player.activeCard.proofDigest;
       const party = samePose && !player.walkingParty && old.walkingParty;
       const play = samePose && !player.play && old.play;

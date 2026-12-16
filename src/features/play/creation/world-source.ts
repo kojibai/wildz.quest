@@ -1,3 +1,5 @@
+import type {WorldPoint} from "../wilds-world-frame";
+import {creationFrameOffset,offsetSolids} from "./frame";
 import { WILDS_BUILDING_CLEARANCE_RULE_HEAD, type WildsBuildingClearanceSourceCheckpoints } from '../wilds-building-clearance';
 import {CREATION_WORLD_GEAR_ACTION_RULE_HEAD,verifyWorldCreationActionRecord,type WildsCreationActionRecord} from './world-action';
 import { emptyAdventureCondition, validateAdventureCondition, type AdventureCardCondition } from '../adventure/card-condition';
@@ -171,7 +173,7 @@ export function creationPlacementSourceHead(world: WildsWorldProjection, context
   const { x, z } = context.pose.position;
   return constructionProofDigest({
     worldId: world.worldId, spaceId: context.spaceId, pose: context.pose,
-    floor: creationUsesTerrainSupport(context) ? creationWorldFloorY(world, x, z) : null,
+    floor: creationUsesTerrainSupport(context) ? creationWorldFloorY(world, x, z,context.pose.position.origin) : null,
     predecessor: context.evolution ? world.creations?.[context.evolution.instanceId]?.instance.head ?? null : null,
     materials: resources.map(({ id }) => {
       const lot = world.materialLots[id];
@@ -184,8 +186,8 @@ export function creationPlacementSourceHead(world: WildsWorldProjection, context
   });
 }
 
-function creationWorldFloorY(world: WildsWorldProjection, x: number, z: number): number {
-  return sampleWildsConstructionTerrainAt(projectWildsConstructionTerrain(world), x, z, sampleWildsBuildGround(x, z).elevation);
+function creationWorldFloorY(world: WildsWorldProjection, x: number, z: number, origin?:WorldPoint["origin"]): number {
+  return sampleWildsConstructionTerrainAt(projectWildsConstructionTerrain(world,origin), x, z, sampleWildsBuildGround(x, z,origin).elevation);
 }
 
 // Filter the keyed world once before sorting and verifying. Spent lots,
@@ -262,7 +264,7 @@ function canonicalCreationWorldSolids(world: WildsWorldProjection, plan: Creatio
 
 /** Exact footprint check shared by the preview and source boundary. Never writes or spends materials. */
 function assertCanonicalWorldCreationPlacement(world: WildsWorldProjection, plan: CreationPlan, context?: CreationCompileContext) {
-  if (context && creationUsesTerrainSupport(context)) assertCreationTerrainSupport(plan, creationWorldFloorY(world, plan.pose.position.x, plan.pose.position.z), creationClearsNaturalScenery(context));
+  if (context && creationUsesTerrainSupport(context)) assertCreationTerrainSupport(plan, creationWorldFloorY(world, plan.pose.position.x, plan.pose.position.z,plan.pose.position.origin), creationClearsNaturalScenery(context));
   const canonicalSolids = canonicalCreationWorldSolids(world, plan).filter(solid=>!context||!creationClearsNaturalScenery(context)||!isWildsNaturalSceneryId(solid.id));
   if(context&&creationUsesTerrainSupport(context))assertCreationTerrainObjectsClear(plan,canonicalSolids,creationClearsNaturalScenery(context));
   if (plan.chunks.some(chunk => chunk.solids.some(solid => canonicalSolids.some(other => overlapsCreationSolids(solid, other))))) throw Error('creation_world_canonical_overlap');
@@ -271,7 +273,10 @@ function assertAdmittedWorldCreationPlacement(world: WildsWorldProjection, plan:
   for (const source of Object.values(world.creations ?? {})) {
     if (source.instance.instanceId === plan.evolution?.instanceId) continue;
     if (source.instance.worldId !== plan.worldId || source.instance.spaceId !== plan.spaceId) continue;
-    const prior = compileWorldCreationSource(source), physical = projectCreationPhysical(source.instance, source.command.definition, prior);
+    const delta = creationFrameOffset(source.instance.pose.position,plan.pose.position.origin);
+    if (!delta) continue;
+    const prior = compileWorldCreationSource(source), projected = projectCreationPhysical(source.instance, source.command.definition, prior);
+    const physical = {solids:offsetSolids(projected.solids,delta)};
     if(context&&creationUsesTerrainSupport(context))assertCreationTerrainObjectsClear(plan,physical.solids,creationClearsNaturalScenery(context));
     if (plan.chunks.some(chunk => chunk.solids.some(solid => physical.solids.some(other => overlapsCreationSolids(solid, other))))) throw Error('creation_world_admitted_overlap');
   }

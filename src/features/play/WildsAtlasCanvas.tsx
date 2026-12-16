@@ -83,7 +83,7 @@ export function WildsAtlasCanvas({
 }: {
   projection: WildsAtlasProjection;
   crewMarkers?: readonly WildsCrewMapMarker[];
-  currentPosition: { x: number; z: number };
+  currentPosition: import("./wilds-world-frame").WorldPoint;
   qualityProfile: WildsQualityProfile;
   selectedId: string | null;
   selectedDrop: { x: number; z: number } | null;
@@ -114,7 +114,7 @@ export function WildsAtlasCanvas({
     maxTiles: ATLAS_MAX_TERRAIN_TILES, maxSegmentsPerAxis: 1,
     maxVertices: ATLAS_MAX_TERRAIN_VERTICES
   }), [territory]);
-  const surface = useMemo(() => atlasSurface(tiles,surfaceCenter.x,surfaceCenter.z,ATLAS_MAX_TERRAIN_VERTICES),[tiles,surfaceCenter]);
+  const surface = useMemo(() => atlasSurface(tiles,surfaceCenter.x,surfaceCenter.z,ATLAS_MAX_TERRAIN_VERTICES,currentPosition.origin),[tiles,surfaceCenter,currentPosition.origin]);
   // A pinch or drag must never also select a destination on release.
   const gesture = useRef({ pointers: new Map<number, { x: number; y: number }>(), moved: false });
   const acceptTap = () => !gesture.current.moved;
@@ -342,7 +342,7 @@ function AtlasCameraRig({
 }: {
   bounds: WildsAtlasProjection["bounds"];
   centerRegion: WildsAtlasProjection["centerRegion"];
-  currentPosition: { x: number; z: number };
+  currentPosition: import("./wilds-world-frame").WorldPoint;
   detailRecenter: boolean;
   fitRequest: number;
   recenterRequest: number;

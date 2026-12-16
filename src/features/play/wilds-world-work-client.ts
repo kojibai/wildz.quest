@@ -55,7 +55,7 @@ export function createWildsWorldWorkerClient(createWorker?: () => WorkPort, opti
     if (work.kind === 'prepare') return prepareQualifiedWildsWorldOutboxEntry(work.base, work.entry, work.anchorId);
     if (work.kind === 'read') return readOutbox(work.actorId, options.storage);
     if (work.kind === 'acknowledge') return acknowledgeOutbox(work.actorId, work.commandId, options.storage);
-    if (work.kind === 'construction-terrain') return projectWildsConstructionTerrain(work.world as WildsWorldProjection);
+    if (work.kind === 'construction-terrain') return projectWildsConstructionTerrain(work.world as WildsWorldProjection,work.origin);
     return restoreOutbox(work.base, work.actorId, options.storage);
   };
   const onMain = async (work: WorkerWork, uncertain = false) => {
@@ -149,8 +149,8 @@ export const readWildsWorldOutbox = (actorId: string) =>
   client.run({ kind: "read", actorId }) as Promise<WildsWorldOutboxEntry[]>;
 export const restoreWildsWorldEdgeSource = (base: WildsWorldProjection, actorId: string) =>
   client.run({ kind: "restore", base, actorId }) as Promise<WildsWorldProjection>;
-export const projectWildsConstructionTerrainAsync = (world: WildsConstructionTerrainSource) =>
-  client.run({ kind: 'construction-terrain', world }) as Promise<readonly WildsConstructionTerrainPad[]>;
+export const projectWildsConstructionTerrainAsync = (world: WildsConstructionTerrainSource,origin?:import("./wilds-world-frame").WorldPoint["origin"]) =>
+  client.run({ kind: 'construction-terrain', world,...(origin ? {origin} : {}) }) as Promise<readonly WildsConstructionTerrainPad[]>;
 export const acknowledgeWildsWorldCommand = (actorId: string, commandId: string) =>
   client.run({ kind: "acknowledge", actorId, commandId }) as Promise<WildsWorldOutboxEntry[]>;
 export function acknowledgeWildsWorldPublication(entry: WildsWorldOutboxEntry, publication: { commandId: string; globallyPublished: boolean }) {

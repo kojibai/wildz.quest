@@ -34,7 +34,7 @@ function definitionSolids(definition: CreationDefinition, pose: CreationPose): r
 function contextGroundY(context: CreationCompileContext) {
   const { x, z } = context.pose.position;
   const planes = context.physical.find(chunk => chunk.chunkId === CREATION_TERRAIN_SUPPORT_CHUNK_ID || chunk.chunkId === CREATION_TERRAIN_CLEARANCE_CHUNK_ID)?.walkable ?? [];
-  return wildsBuildPlacementGroundY(x, z, sampleWildsBuildGrading(planes, x, z, sampleWildsBuildGround(x, z).elevation));
+  return wildsBuildPlacementGroundY(x, z, sampleWildsBuildGrading(planes, x, z, sampleWildsBuildGround(x, z,context.pose.position.origin).elevation));
 }
 
 /** New surface drafts are levelled before quotation and sealing. Historical
@@ -52,7 +52,7 @@ export function groundCreationCompileContext(definition: CreationDefinition, con
   if (context.evolution) return context;
   const footing = groundSolids(definitionSolids(definition, context.pose));
   if (!footing.solids.length) return context;
-  const contact = sampleWildsBuildGround(context.pose.position.x, context.pose.position.z);
+  const contact = sampleWildsBuildGround(context.pose.position.x, context.pose.position.z,context.pose.position.origin);
   const target = contextGroundY(context);
   // A deliberate height offset must still fail the contact check, rather than
   // quietly moving a suspended preview down to the ground.

@@ -1,3 +1,4 @@
+import {sameOrigin,type WorldPoint} from "./wilds-world-frame";
 import { readFieldPlay } from "./wilds-field-play";
 import { WildsFieldPresence, FIELD_PEER_LIMIT } from "./wilds-field-presence";
 import { preservesDuels } from "./wilds-live-continuity";
@@ -16,7 +17,7 @@ import {
   presenceDistance,
   regionForPosition,
   sanitizeWildsMessage,
-  validatePresenceMove,
+  projectPeer, validatePresenceMove,
   WILDS_INTERACTION_DISTANCE,
   WILDS_REGION_SIZE,
   WILDS_PRESENCE_TTL_MS,
@@ -163,6 +164,9 @@ function publicPeer(player: WildsPresence, center?: {x:number;z:number}): WildsP
 
 // Only project the response after publishing the full accepted snapshot.
 export function walkingSnapshot(room: WildsMultiplayerSnapshot, self: WildsPresence, retain: readonly string[]) {
+  if (room.players.some(peer => !sameOrigin(peer.origin,self.origin))) {
+    room = {...room,players:room.players.flatMap(peer => projectPeer(peer,self) ?? [])};
+  }
   if (room.players.length <= FIELD_PEER_LIMIT) return room;
   const keep = new Set(fieldPresence().read(self.playerId, self, Date.parse(self.lastSeenAt), retain)
     .players.map(peer => peer.playerId));
@@ -172,7 +176,7 @@ export function walkingSnapshot(room: WildsMultiplayerSnapshot, self: WildsPrese
 
 export function getWildsAtlasPresence(input: {
   actorId: string;
-  center: { x: number; z: number };
+  center: WorldPoint;
   now?: number;
   maxClusters?: number;
   field?: boolean;
@@ -197,7 +201,7 @@ export function getWildsAtlasPresence(input: {
       }
     }
   }
-  const players = [...newestByPlayer.values()]
+  const players = [...newestByPlayer.values()].flatMap(p => projectPeer(p,input.center) ?? [])
     .filter((player) => player.playerId !== input.actorId)
     .sort((left, right) => presenceDistance(left, input.center) - presenceDistance(right, input.center));
   // Public atlas consumers need complete presence records so the main live
@@ -247,7 +251,7 @@ export function getWildsAtlasPresence(input: {
   };
 }
 
-export function heartbeatWildsPresence(input: {
+export function heartbeatWildsPresence(input: WorldPoint & {
   roomKey: string;
   playerId: string;
   handle: string;
@@ -270,7 +274,7 @@ export function heartbeatWildsPresence(input: {
   if (previous && Date.parse(previous.lastSeenAt) > Date.parse(now)) {
     return {self: previous, snapshot: snapshot(room)};
   }
-  const movement = validatePresenceMove(previous ? { x: previous.x, z: previous.z, at: previous.lastSeenAt } : null, { x: input.x, z: input.z, at: now });
+  const movement = validatePresenceMove(previous ? { x: previous.x, z: previous.z, origin:previous.origin, at: previous.lastSeenAt } : null, { x: input.x, z: input.z, origin:input.origin, at: now });
   if (!movement.ok) throw new Error(movement.error);
   const play = readFieldPlay(input.play);
   const presence: WildsPresence = {
@@ -278,6 +282,7 @@ export function heartbeatWildsPresence(input: {
     playerId: input.playerId,
     handle: input.handle,
     style: input.style,
+    ...(input.origin ? {origin:input.origin} : {}),
     x: input.x,
     z: input.z,
     heading: Number.isFinite(input.heading) ? input.heading : 0,
@@ -297,7 +302,7 @@ export function heartbeatWildsPresence(input: {
 export function applyAuthorizedRiftPresence(input: {
   roomKey: string;
   playerId: string;
-  destination: { x: number; z: number };
+  destination: WorldPoint;
   kaiPulse: string;
   now?: string;
 }) {
@@ -308,6 +313,7 @@ export function applyAuthorizedRiftPresence(input: {
   if (!current) return room;
   const players = room.players.map((player) => player.playerId === input.playerId ? {
     ...player,
+    origin: input.destination.origin,
     x: input.destination.x,
     z: input.destination.z,
     lastSeenAt: now

@@ -1,4 +1,5 @@
 "use client";
+import {sameOrigin,worldCoordinate,type WorldPoint} from "./wilds-world-frame";
 import { wildzJsonUploadBody } from "../../lib/performance/wildz-json-upload";
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 
@@ -10,7 +11,7 @@ import type { BuildSignals } from "./wilds-building-notices";
 import { CROWD_RANGE, DETAIL_RANGE, EMPTY_CROWD, mergeWalkingCrowd, type CrowdPose } from "./wilds-walking-crowd";
 import { indexWildsExplorers } from "./wilds-nearby-presence";
 import { receiveLiveRoom, livePeers, fieldPeers, type LiveRoomView } from "./wilds-live-continuity";
-import { createInviteRoom, expirePresence, presenceCatchUpMs, roomKeyForPosition, WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
+import { projectPeer, WILDS_REGION_SIZE, createInviteRoom, expirePresence, presenceCatchUpMs, roomKeyForPosition, WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
 import type { WildsMultiplayerSnapshot } from "./multiplayer-ledger";
 import type { WildsAtlasPlayerCluster } from "./wilds-world-atlas";
 import type { PvpIntent } from "./pvp-battle-engine";
@@ -68,6 +69,7 @@ export function sameWildsMultiplayerPresence(left: WildsPresence[], right: Wilds
       && player.playerId === candidate.playerId
       && player.handle === candidate.handle
       && player.style === candidate.style
+      && sameOrigin(player.origin,candidate.origin)
       && player.x === candidate.x
       && player.z === candidate.z
       && player.heading === candidate.heading
@@ -134,7 +136,7 @@ type WalkingInputs = {
   supportAdmission?: (card: PortableCardAsset) => WildzVaultCardMembershipProof | null;
 };
 
-export function buildWildsMultiplayerHeartbeatBody(input: WalkingInputs & {
+export function buildWildsMultiplayerHeartbeatBody(input: WalkingInputs & WorldPoint & {
   play?: FieldPlay;
   admitted?: (card: PortableCardAsset, roaming: boolean) => boolean;
   roomKey: string;
@@ -151,6 +153,7 @@ export function buildWildsMultiplayerHeartbeatBody(input: WalkingInputs & {
     roomKey: input.roomKey,
     guestId: input.guestId,
     style: input.style,
+    ...(input.origin ? {origin:input.origin} : {}),
     x: input.x,
     z: input.z,
     heading: input.heading,
@@ -182,7 +185,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
   mapOpen?: boolean;
   meetId?: string;
   style: "female" | "male";
-  position: { x: number; z: number };
+  position: WorldPoint;
   activeCard: PortableCardAsset | null;
   cardAdmission: WildzVaultCardMembershipProof | null;
   readRoamingCreatures?: () => readonly WildsRoamingPresenceUpload[];
@@ -221,7 +224,13 @@ export function useWildsMultiplayer(input: WalkingInputs & {
 
   const pendingInvite = snapshot?.challenges.find(c => c.state === "offered" && c.challengerId === selfId);
   const openBattle = snapshot?.battles.find(b => b.phase === "active" && b.players[selfId]);
-  const roomKey = openBattle || duelResult ? snapshot!.roomKey : pendingInvite?.roomKey ?? roomOverride ?? roomKeyForPosition("platform", input.position);
+  const roomX = Math.floor(input.position.x/WILDS_REGION_SIZE);
+  const roomZ = Math.floor(input.position.z/WILDS_REGION_SIZE);
+  const roomOrigin = input.position.origin;
+  const fieldRoom = useMemo(()=>roomKeyForPosition("platform",{
+    x:roomX*WILDS_REGION_SIZE,z:roomZ*WILDS_REGION_SIZE,origin:roomOrigin
+  }),[roomX,roomZ,roomOrigin]);
+  const roomKey = openBattle || duelResult ? snapshot!.roomKey : pendingInvite?.roomKey ?? roomOverride ?? fieldRoom;
   const room = useRef(roomKey);
   room.current = roomKey;
   const actor = useRef(selfId);
@@ -251,7 +260,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
   const nearbySession = useRef(false);
   const nearbyMotionUntil = useRef(0);
   const lastPeerSample = useRef<WildsPresence[]>([]);
-  const lastPose = useRef<{x:number;z:number;ack:number;room:string} | null>(null);
+  const lastPose = useRef<WorldPoint & {ack:number;room:string} | null>(null);
 
   const heartbeat = useCallback(async () => {
     const current = latest.current;
@@ -294,6 +303,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
           roomKey,
           guestId,
           style: current.style,
+          origin: current.position.origin,
           x: current.position.x,
           z: current.position.z,
           heading: 0,
@@ -330,7 +340,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
       }
       for (const item of roamingCreatures) pins.add(pin(item.card,true));
       while (pins.size > 128) pins.delete(pins.values().next().value!);
-      lastPose.current = {x:current.position.x, z:current.position.z, ack:performance.now(), room:roomKey};
+      lastPose.current = {...current.position, ack:performance.now(), room:roomKey};
       if (actor.current && actor.current !== result.actor.playerId) {
         setRoomView({snapshot:null, result:null});
         setAtlasPresence(null);
@@ -408,7 +418,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
       const position = latest.current.position;
       const prior = lastPose.current;
       const now = performance.now();
-      const moved = prior && (position.x !== prior.x || position.z !== prior.z);
+      const moved = prior && (position.x !== prior.x || position.z !== prior.z || !sameOrigin(position.origin,prior.origin));
       if (!changed && !moved && nearbySession.current && !watching.current && !latest.current.buildSignals?.pending() && now - sentAt < WILDS_MULTIPLAYER_HEARTBEAT_MS) {
         timer = window.setTimeout(tickHeartbeat, Math.min(200, WILDS_MULTIPLAYER_HEARTBEAT_MS - (now - sentAt)));
         return;
@@ -511,6 +521,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
         z: String(current.position.z),
         guestId
       });
+      if (current.position.origin) params.set("origin",JSON.stringify(current.position.origin));
       if (!globalView) {
         params.set("view", "field");
         params.set("crowd", "1");
@@ -643,16 +654,20 @@ export function useWildsMultiplayer(input: WalkingInputs & {
     setRoomOverride(room);
     const url = new URL(window.location.href);
     url.searchParams.set("wildsJoin", room);
-    url.searchParams.set("wildsX", String(Math.round(input.position.x * 100) / 100));
-    url.searchParams.set("wildsZ", String(Math.round(input.position.z * 100) / 100));
+    url.searchParams.set("wildsX", worldCoordinate(input.position,"x",true));
+    url.searchParams.set("wildsZ", worldCoordinate(input.position,"z",true));
     url.hash = "play";
     window.history.replaceState(window.history.state, "", url);
     return url.toString();
   }, [guestId, input.activeCard, input.position, roomKey, selfId]);
 
   const globalPlayers = atlasPresence?.players ?? EMPTY_GLOBAL_PLAYERS;
-  const visiblePeers = useMemo(() => globalPlayers.filter(player =>
-    player.playerId !== selfId && player.status !== "private"), [globalPlayers, selfId]);
+  const visiblePeers = useMemo(() => {
+    const visible = globalPlayers.filter(player => player.playerId !== selfId && player.status !== "private");
+    if (visible.every(p=>sameOrigin(p.origin,roomOrigin))) return visible;
+    const observer = {x:0,z:0,origin:roomOrigin};
+    return visible.flatMap(p=>projectPeer(p,observer) ?? []);
+  }, [globalPlayers, selfId,roomOrigin]);
   const remotePlayers = visiblePeers;
   const rosterPlayers = useMemo(() => {
     if (rosterPage === null) return visiblePeers.length <= 96 ? visiblePeers : EMPTY_GLOBAL_PLAYERS;

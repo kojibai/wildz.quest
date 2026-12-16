@@ -5,6 +5,9 @@ import { verifyCreationPlan, type CreationPlan } from './compiler';
 import type { CreationDefinition } from './types';
 import type { CreationInstance } from './instance';
 import { verifyCurrentCreationSource, type CreationCurrentSource } from './current-source';
+import {creationFrameOffset,offsetCreationProjection} from "./frame";
+import type {WorldPoint} from "../wilds-world-frame";
+const sources = new WeakMap<CreationPhysicalProjection,WorldPoint>();
 const admittedProjections = new WeakSet<CreationPhysicalProjection>();
 export const isAdmittedCreationProjection = (projection: CreationPhysicalProjection) => admittedProjections.has(projection);
 export type CreationPhysicalSnapshot = Readonly<{
@@ -31,6 +34,7 @@ export function createCreationPhysicalStore(input: Readonly<{
     function publish(instance: CreationInstance, definition: CreationDefinition, projection: CreationPhysicalProjection, planDigest: string, compatible = false) {
         const projections = [...snapshot.projections.filter(p => p.instanceId !== instance.instanceId), projection];
         const navigation = compatible ? snapshot.navigation : prepareCreationNavigation(projections);
+        sources.set(projection,instance.pose.position);
         admittedProjections.add(projection);
         snapshot = Object.freeze({ revision: snapshot.revision + 1, projections: Object.freeze(projections), navigation, instances: Object.freeze({ ...snapshot.instances, [instance.instanceId]: instance }), definitions: Object.freeze({ ...snapshot.definitions, [definition.digest]: definition }) });
         planDigests.set(instance.instanceId, planDigest);
@@ -121,4 +125,21 @@ export function createCreationPhysicalStore(input: Readonly<{
         close() { closed = true; subscribers.clear(); }
     };
     return store;
+}
+
+/** Called on source or origin change, never on ordinary movement. Only
+ * already admitted projections can lend their identity to a translated view. */
+export function creationSnapshotForOrigin(snapshot:CreationPhysicalSnapshot, origin?:WorldPoint["origin"]):CreationPhysicalSnapshot {
+    if (!snapshot.projections.some(p => origin || sources.get(p)?.origin)) return snapshot;
+    const projections:CreationPhysicalProjection[] = [];
+    for (const p of snapshot.projections) {
+        const point = sources.get(p);
+        if (!point) continue;
+        const delta = creationFrameOffset(point, origin);
+        if (!delta) continue;
+        const view = offsetCreationProjection(p,delta);
+        if (view !== p) admittedProjections.add(view);
+        projections.push(view);
+    }
+    return {...snapshot,projections,navigation:prepareCreationNavigation(projections)};
 }

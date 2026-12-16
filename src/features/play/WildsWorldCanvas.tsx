@@ -1,4 +1,5 @@
 "use client";
+import { frameHeight } from "./wilds-addressed-terrain";
 
 import { createFieldSession } from "./wilds-field-reaction";
 import { trailCard, trailTravelCard } from "./trail-card-index";
@@ -158,7 +159,7 @@ import {
 } from "@/features/play/wilds-grounded-movement";
 import type { WildsTerrainObstacle } from "@/features/play/wilds-terrain-obstacles";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS } from "@/features/play/wilds-player-body";
-import { WILDS_TERRAIN_TILE_SIZE, wildsTerrainElevation } from "@/features/play/wilds-terrain-authority";
+import { WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
 import { arenaFloorY } from "./wilds-arena-floor";
 import type { WildsSiteSpaceState } from "@/features/play/wilds-discovery-sites";
 import { summitFormation, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeDiagnostics, wildsSiteRuntimeGroundY, writeWildsMountainCameraPosition, writeWildsSiteRuntimeAerialCollision, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeEncounter, type WildsSiteRuntimeProjection } from "@/features/play/wilds-site-runtime";
@@ -672,10 +673,10 @@ function WildsScene({
     return bed && bed.head === marker.componentHead && marker.spaceId === siteSpace.spaceId && canSleepInWildsBed(bed, state.player, siteSpace) ? bed : null;
   }, [livingWorld, state.playerBedRest, state.playerBreaths?.mode, state.player, siteSpace, swimming]);
   const outdoorSurfaceAt = useCallback((x: number, z: number) => {
-    const terrainY = wildsTerrainElevation(x, z);
+    const terrainY = frameHeight(x, z, state.player.origin);
     const ground = Math.max(terrainY, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, terrainY));
     return arenaFloorY(siteSpace.spaceId, x, z, ground);
-  }, [siteRuntime, siteSpace.spaceId]);
+  }, [siteRuntime, siteSpace.spaceId, state.player.origin]);
   const outdoor = siteSpace.spaceId === "wildz.space.outer.v1";
   const outdoorFloorY = useMemo(() => outdoor ? outdoorSurfaceAt(state.player.x, state.player.z) : siteSpace.position.y,
     [outdoor, outdoorSurfaceAt, state.player.x, state.player.z, siteSpace.position.y]);
@@ -1321,7 +1322,7 @@ function useCrewFollower(input: {
     const formationFloor = current.mode === "follow" && !current.workSource && !excursion &&
       (current.locomotion ?? "ground") === "ground" && !returningFromWork.current ? current.terrainElevation : -Infinity;
     if (cached.x !== x || cached.z !== z || cached.floor !== formationFloor || cached.runtime !== current.siteRuntime || cached.space !== current.siteSpace.spaceId || cached.interiorFloor !== interiorFloor) {
-      const fallback = current.siteSpace.spaceId === "wildz.space.outer.v1" ? wildsTerrainElevation(x, z) : current.terrainElevation;
+      const fallback = current.siteSpace.spaceId === "wildz.space.outer.v1" ? frameHeight(x,z,current.player.origin) : current.terrainElevation;
       cached.y = wildsSiteRuntimeGroundY(current.siteRuntime, current.siteSpace.spaceId, x, z, fallback);
       cached.floor = formationFloor;
       cached.perch = Number.isFinite(formationFloor)
@@ -1479,7 +1480,7 @@ function useCrewFollower(input: {
       p.y = current.terrainElevation;
     } else if (current.enabled && !activeTrip?.halted) {
       if (priorLocomotion.current !== "ground") {
-        const floor = current.siteSpace.spaceId === "wildz.space.outer.v1" ? wildsTerrainElevation(p.x, p.z) : current.terrainElevation;
+        const floor = current.siteSpace.spaceId === "wildz.space.outer.v1" ? frameHeight(p.x,p.z,current.player.origin) : current.terrainElevation;
         p.y = wildsSiteRuntimeGroundY(current.siteRuntime, current.siteSpace.spaceId, p.x, p.z, floor);
       }
       if (Math.hypot(target.current.x - p.x, target.current.y - p.y, target.current.z - p.z) > .000001) {
@@ -1658,7 +1659,7 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
         for (const yaw of [-.82,-.38,.38,.82]) {
           const x=state.player.x+position.x+Math.sin(rotation.y+yaw)*2.6;
           const z=state.player.z+position.z+Math.cos(rotation.y+yaw)*2.6;
-          const floor=wildsSiteRuntimeGroundY(siteRuntime,siteSpace.spaceId,x,z,wildsTerrainElevation(x,z));
+          const floor=wildsSiteRuntimeGroundY(siteRuntime,siteSpace.spaceId,x,z,frameHeight(x,z,state.player.origin));
           if (floor<lowest) {lowest=floor; view.yaw=yaw;}
         }
       }
@@ -1976,8 +1977,8 @@ function RemoteExplorer({
     );
   }, [localPlayer.x, localPlayer.z, player.x, player.z, siteRuntime, siteSpace.spaceId, terrainElevation]);
   const groundAt = useCallback((x: number, z: number) =>
-    arenaFloorY(siteSpace.spaceId, x, z, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, wildsTerrainElevation(x,z))),
-    [siteRuntime, siteSpace.spaceId]);
+    arenaFloorY(siteSpace.spaceId, x, z, wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, x, z, frameHeight(x,z,localPlayer.origin))),
+    [siteRuntime, siteSpace.spaceId,localPlayer.origin]);
   return <RemoteExplorerAvatar showParty={showParty && siteSpace.spaceId === "wildz.space.outer.v1"} groundAt={groundAt} player={player} localPlayer={localPlayer} onSelect={onSelect}
     actorPosition={actorPosition} terrainElevation={terrainElevation} />;
 }
@@ -2414,7 +2415,7 @@ function SearchableTerrain({
           siteRuntime,
           siteSpace.spaceId,
           point,
-          siteSpace.spaceId === "wildz.space.outer.v1" ? wildsTerrainElevation(point.x, point.z) : siteSpace.position.y
+          siteSpace.spaceId === "wildz.space.outer.v1" ? frameHeight(point.x,point.z,player.origin) : siteSpace.position.y
         ));
       }}
     >

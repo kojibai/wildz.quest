@@ -1,3 +1,5 @@
+import type {WorldPoint} from "./wilds-world-frame";
+import {creationFrameOffset,offsetSolids} from "./creation/frame";
 import {projectWildsBuildSceneryFootprints,wildsBuildSceneryClearedAt} from './wilds-build-scenery';
 import { wildsProductionPlacementGradesGround } from './wilds-world-construction';
 import { isWildsBuildingClearanceCandidate } from './wilds-building-clearance';
@@ -98,22 +100,25 @@ export function createWildsConstructionLandscapeCache<T>() {
   };
 }
 const terrainProjectionCache = createWildsConstructionLandscapeCache<readonly WildsConstructionTerrainPad[]>();
-export function projectWildsConstructionTerrain(world: WildsWorldProjection): readonly WildsConstructionTerrainPad[] {
+export function projectWildsConstructionTerrain(world: WildsWorldProjection,origin?:WorldPoint["origin"]): readonly WildsConstructionTerrainPad[] {
+  if (origin) return freezeConstructionProof(projectWildsConstructionTerrainUncached(world,origin));
   return terrainProjectionCache(world, () => freezeConstructionProof(projectWildsConstructionTerrainUncached(world)));
 }
 
 /** Landscape is a disposable projection of admitted paid construction. It has
  * no separate save, ownership, receipt, database row, or mutation authority. */
-function projectWildsConstructionTerrainUncached(world: WildsWorldProjection): WildsConstructionTerrainPad[] {
+function projectWildsConstructionTerrainUncached(world: WildsWorldProjection,origin?:WorldPoint["origin"]): WildsConstructionTerrainPad[] {
   const pads: WildsConstructionTerrainPad[] = [], protectedPads: WildsConstructionTerrainPad[] = [];
   const creations = projectWildsCreationPersistence(world).creations;
   for (const source of Object.values(creations)) {
     if (!creationSupportsTerrain(source)) continue;
+    const delta = creationFrameOffset(source.instance.pose.position,origin);
+    if (!delta) continue;
     const plan = compileWorldCreationSource(source);
     const physical = projectCreationPhysical(source.instance, source.command.definition, plan);
-    const footings = footingPads(physical.solids, source.instance.instanceId, source.instance.ownerId, source.instance.head);
+    const footings = footingPads(offsetSolids(physical.solids,delta), source.instance.instanceId, source.instance.ownerId, source.instance.head);
     if (creationUsesTerrainSupport(source.command.context)) pads.push(...footings.map(pad=>creationClearsNaturalScenery(source.command.context)?{...pad,clearsScenery:true as const}:pad));
-    else protectedPads.push(...footings.filter(pad => Math.abs(pad.center.y - sampleWildsBuildGround(pad.center.x, pad.center.z).elevation) <= .65));
+    else protectedPads.push(...footings.filter(pad => Math.abs(pad.center.y - sampleWildsBuildGround(pad.center.x, pad.center.z,origin).elevation) <= .65));
   }
   const geometry = constructionGeometryForCollections(world.constructionMaterialContributions, world.constructionWorkContributions);
   for (const component of Object.values(world.constructionComponents)) {
@@ -124,7 +129,7 @@ function projectWildsConstructionTerrainUncached(world: WildsWorldProjection): W
     if (!built.solids.length) continue;
     const footings = footingPads(built.solids.map(solid => ({ ...solid, yaw: 0 })), component.componentId, component.ownerReceizId, component.head);
     if (component.evidence.physical.groundSupport) pads.push(...footings.map(pad=>component.evidence.physical.groundSupport==='wildz.build-ground.v2'?{...pad,clearsScenery:true as const}:pad));
-    else protectedPads.push(...footings.filter(pad => Math.abs(pad.center.y - sampleWildsBuildGround(pad.center.x, pad.center.z).elevation) <= .65));
+    else protectedPads.push(...footings.filter(pad => Math.abs(pad.center.y - sampleWildsBuildGround(pad.center.x, pad.center.z,origin).elevation) <= .65));
   }
   // A new grading blend cannot erode a neighbouring legacy building's real
   // footing. Unrelated old sources retain their original landscape and heads.

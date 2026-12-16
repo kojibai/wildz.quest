@@ -1,4 +1,6 @@
-import { NUMERIC_SPAN, numericAxis } from "./wilds-world-address";
+import { carryWorldPoint, worldDistance, readWorldPoint, FRAME_EDGE, type WorldPoint } from "./wilds-world-frame";
+import { frameHeight } from "./wilds-addressed-terrain";
+import { NUMERIC_SPAN, WORLD_CELL, type WildsWorldAddress } from "./wilds-world-address";
 import { noteTrailContact } from "./wilds-trail-guidance";
 import { trailCard } from "./trail-card-index";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "./wilds-player-body";
@@ -271,10 +273,7 @@ export type PlayState = {
   missionProgress: number;
   ownedWorldAdditions: WildsOwnedWorldAdditions;
   lastSearchPoint: { x: number; z: number } | null;
-  player: {
-    x: number;
-    z: number;
-  };
+  player: WorldPoint;
   explorationAtlas: WildsExplorationAtlas;
   siteSpace: WildsSiteSpaceState;
   pendingSyncAssetIds: string[];
@@ -353,8 +352,18 @@ export const creatureCards: CreatureCard[] = creatureFamilies.map((family, index
 
 const starterPools = new Map(wildsTiers.map(tier => [tier,creatureCards.filter(card=>card.rarity === tier)]));
 const MAX_NEARBY_CREATURES = 12;
-const ENCOUNTER_REGION_SIZE = 24;
+const ENCOUNTER_REGION_SIZE = WORLD_CELL;
 const nearbyCreatureRegionCache = new Map<string, CreatureCard[]>();
+const lastEncounterCell = new WeakMap<WildsWorldAddress, {x:number; z:number; key:string}>();
+
+function encounterCellKey(x: number, z: number, origin?: WildsWorldAddress) {
+  if (!origin) return `${x}:${z}`;
+  const last = lastEncounterCell.get(origin);
+  if (last && last.x === x && last.z === z) return last.key;
+  const key = `${BigInt(origin.regionX)+BigInt(x)}:${BigInt(origin.regionZ)+BigInt(z)}`;
+  lastEncounterCell.set(origin,{x,z,key});
+  return key;
+}
 
 function encounterUnit(x: number, z: number, salt: number) {
   const value = Math.sin(x * 127.1 + z * 311.7 + salt * 74.7) * 43758.5453123;
@@ -364,23 +373,43 @@ function encounterUnit(x: number, z: number, salt: number) {
 export function nearbyCreatureCards(player: Pick<PlayState, "player">["player"]): CreatureCard[] {
   const regionX = Math.floor(player.x / ENCOUNTER_REGION_SIZE);
   const regionZ = Math.floor(player.z / ENCOUNTER_REGION_SIZE);
-  const regionKey = `${regionX}:${regionZ}`;
+  const cellKey = encounterCellKey(regionX,regionZ,player.origin);
+  // A player on the other side of a seam can see the same cell in a
+  // different frame. Keep the seed global and cached mesh positions local.
+  const regionKey = player.origin ? `${cellKey}@${regionX}:${regionZ}` : cellKey;
   const cached = nearbyCreatureRegionCache.get(regionKey);
   if (cached) return cached;
-  const regionSeed = Math.abs((regionX * 73856093) ^ (regionZ * 19349663));
+  // Preserve every existing encounter in the original chart, including
+  // when a neighboring viewer projects it into another coordinate frame.
+  let seedX = regionX, seedZ = regionZ;
+  let distant = false;
+  if (player.origin) {
+    const [x,z] = cellKey.split(":").map(BigInt);
+    const limit = BigInt(FRAME_EDGE / WORLD_CELL);
+    distant = x < -limit || x >= limit || z < -limit || z >= limit;
+    if (distant) {
+      const digest = sha256PortableBasis(cellKey);
+      seedX = parseInt(digest.slice(7,13),16);
+      seedZ = parseInt(digest.slice(13,19),16);
+    } else {
+      seedX = Number(x);
+      seedZ = Number(z);
+    }
+  }
+  const regionSeed = Math.abs((seedX * 73856093) ^ (seedZ * 19349663));
   const cards: CreatureCard[] = [];
-  if (Math.abs(regionX) <= 1 && Math.abs(regionZ) <= 1) cards.push(...creatureCards.slice(0, 4).filter(card => card.rarity === "trail" || card.rarity === "uncommon"));
+  if (!distant && Math.abs(seedX) <= 1 && Math.abs(seedZ) <= 1) cards.push(...creatureCards.slice(0, 4).filter(card => card.rarity === "trail" || card.rarity === "uncommon"));
   for (let slot = 0; cards.length < MAX_NEARBY_CREATURES && slot < 20; slot += 1) {
-    const tier = tierAt(rarityTicket("wild","region",regionKey,String(slot)));
+    const tier = tierAt(rarityTicket("wild","region",cellKey,String(slot)));
     const pool = starterPools.get(tier)!;
     const source = pool[(regionSeed + slot * 47) % pool.length]!;
     if (cards.some((card) => card.id === source.id)) continue;
     cards.push({
       ...source,
       position: [
-        regionX * ENCOUNTER_REGION_SIZE + 2 + encounterUnit(regionX, regionZ, slot) * 20,
+        regionX * ENCOUNTER_REGION_SIZE + 2 + encounterUnit(seedX, seedZ, slot) * 20,
         0,
-        regionZ * ENCOUNTER_REGION_SIZE + 2 + encounterUnit(regionZ, regionX, slot + 31) * 20
+        regionZ * ENCOUNTER_REGION_SIZE + 2 + encounterUnit(seedZ, seedX, slot + 31) * 20
       ]
     });
   }
@@ -847,10 +876,9 @@ function restorePlayStateSource(
       .filter((id): id is string => typeof id === "string" && livingInventory.some((asset) => asset.id === id))
       .slice(0, 3);
     // A damaged legacy pose cannot invalidate the Explorer's carried cards.
-    const restoredPlayer = numericAxis(saved.player.x) && numericAxis(saved.player.z)
-      ? { x: saved.player.x, z: saved.player.z } : fallback.player;
+    const restoredPlayer = readWorldPoint(saved.player) ?? fallback.player;
     const restoredWorldAdditions = normalizeOwnedWorldAdditions(saved.ownedWorldAdditions,ownerReceizId);
-    const restoredSiteSpace = restoreWildsBurrowSpace(saved.siteSpace,restoredWorldAdditions.burrows??{},physical=>composeWildsInteriorConstruction(physical,{structures:restoredWorldAdditions.structures,constructionComponents:restoredWorldAdditions.constructionComponents??{},constructionMaterialContributions:restoredWorldAdditions.constructionMaterialContributions??{},constructionWorkContributions:restoredWorldAdditions.constructionWorkContributions??{}})) ?? normalizeWildsSiteSpaceState(saved.siteSpace, { x: restoredPlayer.x, y: wildsTerrainElevation(restoredPlayer.x, restoredPlayer.z), z: restoredPlayer.z });
+    const restoredSiteSpace = restoreWildsBurrowSpace(saved.siteSpace,restoredWorldAdditions.burrows??{},physical=>composeWildsInteriorConstruction(physical,{structures:restoredWorldAdditions.structures,constructionComponents:restoredWorldAdditions.constructionComponents??{},constructionMaterialContributions:restoredWorldAdditions.constructionMaterialContributions??{},constructionWorkContributions:restoredWorldAdditions.constructionWorkContributions??{}})) ?? normalizeWildsSiteSpaceState(saved.siteSpace, { x: restoredPlayer.x, y: frameHeight(restoredPlayer.x, restoredPlayer.z, restoredPlayer.origin), z: restoredPlayer.z });
     const restoredLivestock = restoreWildsLivestockState(saved.playerLivestock, ownerReceizId);
     const restoredNourishment = retainWildsAnimalFoodSources(restoreWildsNourishmentState(saved.playerNourishment, ownerReceizId), restoredLivestock);
     // Legacy player continuity is bound to its owner by the caller. A card's
@@ -1512,7 +1540,7 @@ function reduceWildsInputWithBreaths(state:PlayState,input:WildsInput):PlayState
   if(input.type==='capture'&&reduced.inventory===state.inventory)cost=0;
   if(input.type==='battle-action'&&reduced.battle===state.battle)cost=0;
   if(input.type==='use-field-ability'&&reduced.inventory===state.inventory&&reduced.companionProgress===state.companionProgress)cost=0;
-  if((input.type==='move'||input.type==='move-vector')&&reduced!==base){const distance=Math.hypot(reduced.player.x-state.player.x,reduced.player.z-state.player.z),rise=Math.max(0,reduced.siteSpace.position.y-state.siteSpace.position.y);cost=distance*(input.type==='move-vector'&&input.mode==='run'?.09:.03)+rise*.2;}
+  if((input.type==='move'||input.type==='move-vector')&&reduced!==base){const distance=worldDistance(state.player,reduced.player),rise=Math.max(0,reduced.siteSpace.position.y-state.siteSpace.position.y);cost=distance*(input.type==='move-vector'&&input.mode==='run'?.09:.03)+rise*.2;}
   else if(input.type==='climb-ledge'&&reduced!==base)cost=.12+Math.max(0,reduced.siteSpace.position.y-state.siteSpace.position.y)*.2;
   else if(reduced===base||reduced===state||input.type==='rest'||input.type==='sleep'||input.type==='energy-tick')cost=0;
   breaths=recordPlayerExertion(breaths,cost,!['use-field-ability','record-steward-work','battle-action'].includes(input.type));
@@ -1530,7 +1558,7 @@ function reduceWildsNourishmentInput(state: PlayState, input: Extract<WildsInput
   const consequence = input.type === 'gather-food'
     ? gatherWildsNourishment({ state: source, ownerReceizId: owner, sourceId: input.sourceId, expectedSourceHead: input.expectedSourceHead,
       kaiUPulse: input.kaiUPulse, spaceId: state.siteSpace.spaceId,
-      player: { x: state.player.x, z: state.player.z, y: input.verticalWorldY ?? state.siteSpace.position.y } })
+      player: { ...state.player, y: input.verticalWorldY ?? state.siteSpace.position.y } })
     : consumeWildsNourishment({ state: source, ownerReceizId: owner, itemId: input.itemId, kaiUPulse: input.kaiUPulse, reserveMicroBreaths: advanced.reserveMicroBreaths, fuelMicroBreathLimit: input.fuelMicroBreathLimit });
   // A rejected or replayed food action is entirely inert, including its body checkpoint.
   if (!consequence.ok) return state;
@@ -2281,7 +2309,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const searchCapabilities = suppliedCapabilities.filter((capability) => admittedCapabilities.includes(capability));
     const verticalWorldY = Number.isFinite(input.verticalWorldY)
       ? input.verticalWorldY!
-      : wildsTerrainElevation(state.player.x, state.player.z);
+      : frameHeight(state.player.x, state.player.z,state.player.origin);
     const verticalMinWorldY = Number.isFinite(input.verticalMinWorldY) ? input.verticalMinWorldY! : verticalWorldY - .65;
     const verticalMaxWorldY = Number.isFinite(input.verticalMaxWorldY) ? input.verticalMaxWorldY! : verticalWorldY + .65;
     const verticalLayer = input.verticalLayer === "air" || input.verticalLayer === "water" ? input.verticalLayer : "ground";
@@ -2515,7 +2543,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       activeAction: "explore",
       partyTravelRevision: nextWildsPartyTravelRevision(state.partyTravelRevision),
       player,
-      siteSpace: normalizeWildsSiteSpaceState(undefined, { x: player.x, y: wildsTerrainElevation(player.x, player.z), z: player.z }),
+      siteSpace: normalizeWildsSiteSpaceState(undefined, { x: player.x, y: frameHeight(player.x, player.z,player.origin), z: player.z }),
       explorationAtlas: revealWildsExplorationAt(state.explorationAtlas, player),
       lastEvent: "Rift complete. Walk the surrounding world to reach the landmark entrance."
     };
@@ -2524,7 +2552,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
   if (input.type === "site-portal") {
     const currentSpace = state.siteSpace ?? normalizeWildsSiteSpaceState(undefined, {
       x: state.player.x,
-      y: wildsTerrainElevation(state.player.x, state.player.z),
+      y: frameHeight(state.player.x, state.player.z,state.player.origin),
       z: state.player.z
     });
     const submergedEntry = input.direction === 'enter' && input.siteRuntime.physical.portals.some(portal => portal.siteKey === input.siteKey && portal.requiresSubmersion);
@@ -2536,7 +2564,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const nextSpace = input.direction === "enter"
       ? enterWildsSiteRuntime(input.siteRuntime, input.siteKey, {
         x: state.player.x,
-        y: submergedEntry ? input.verticalWorldY! : wildsTerrainElevation(state.player.x, state.player.z),
+        y: submergedEntry ? input.verticalWorldY! : frameHeight(state.player.x, state.player.z,state.player.origin),
         z: state.player.z
       })
       : exitWildsSiteRuntime(input.siteRuntime, currentSpace, input.siteKey)
@@ -2546,7 +2574,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       ...state,
       activeAction: "explore",
       partyTravelRevision: nextWildsPartyTravelRevision(state.partyTravelRevision),
-      player: { x: nextSpace.position.x, z: nextSpace.position.z },
+      player: { ...state.player, x: nextSpace.position.x, z: nextSpace.position.z },
       siteSpace: nextSpace,
       explorationAtlas: discoverWildsExplorationSite(state.explorationAtlas, nextSpace.siteKey ?? currentSpace.siteKey ?? input.siteKey),
       lastEvent: input.direction === "enter" ? "Entered a persistent hidden world site." : "Returned to the living outer world."
@@ -2560,7 +2588,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     if (!landing) return state;
     const { position, surfaceId } = landing;
     const discovery = writeWildsSiteRuntimeDiscovery({ siteKey: null }, input.siteRuntime, space.spaceId, position.x, position.y, position.z);
-    return { ...state, activeAction: 'explore', player: { x: position.x, z: position.z },
+    return { ...state, activeAction: 'explore', player: { ...state.player, x: position.x, z: position.z },
       siteSpace: { ...space, position, surfaceId, flooded: false },
       explorationAtlas: discovery.siteKey ? discoverWildsExplorationSite(state.explorationAtlas, discovery.siteKey) : state.explorationAtlas,
       lastEvent: landing.vault ? 'Vaulted the obstacle.' : input.ledgeId.startsWith('construction-lip:') ? 'Pulled up onto the deck.' : 'Pulled up onto solid rock.' };
@@ -2584,7 +2612,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const siteBodyHeight = input.crouched === undefined ? undefined : bodyHeight;
     const currentSpace = state.siteSpace ?? normalizeWildsSiteSpaceState(undefined, {
       x: state.player.x,
-      y: wildsTerrainElevation(state.player.x, state.player.z),
+      y: frameHeight(state.player.x, state.player.z,state.player.origin),
       z: state.player.z
     });
     const additionalSupportAt: WildsAdditionalGroundSupport | undefined = input.creationNavigation && !admittedAirborne
@@ -2658,10 +2686,12 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       if(!groundClear||!siteClear||!creationPositionIsClear(input.creationNavigation!,currentSpace.spaceId,settled,WILDS_PLAYER_BODY_RADIUS,bodyHeight))creationMovement={position:{x:state.player.x,y:currentSpace.position.y,z:state.player.z},blocked:true};
       else creationMovement={...creationMovement,position:settled};
     }
-    const nextPlayer=creationMovement?{x:creationMovement.position.x,z:creationMovement.position.z}:proposedPlayer;
+    const resolved = creationMovement ? {x:creationMovement.position.x,z:creationMovement.position.z} : proposedPlayer;
+    const nextPlayer = currentSpace.spaceId === "wildz.space.outer.v1"
+      ? carryWorldPoint(state.player,resolved) : {...state.player,...resolved};
     const movementFloorY=creationMovement?.position.y??proposedY;
     if (leader && !admittedAirborne && currentSpace.spaceId === "wildz.space.outer.v1"
-      && Math.abs(nextPlayer.x-state.player.x)+Math.abs(nextPlayer.z-state.player.z)<.001) {
+      && Math.abs(resolved.x-state.player.x)+Math.abs(resolved.z-state.player.z)<.001) {
       const missing = movement.traversalBlockedBy;
       if (missing === "swim") noteTrailContact(nextPlayer,leader.id,"swim",input);
       else if (missing === "climb" || siteMovement?.blockedByClimb) noteTrailContact(nextPlayer,leader.id,"climb",input);
@@ -2674,7 +2704,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       ? state.explorationAtlas
       : revealWildsExplorationAt(state.explorationAtlas, nextPlayer);
     if (input.siteRuntime) {
-      const discovery = writeWildsSiteRuntimeDiscovery(input.siteDiscoveryOutput ?? { siteKey: null }, input.siteRuntime, currentSpace.spaceId, nextPlayer.x, movementFloorY, nextPlayer.z);
+      const discovery = writeWildsSiteRuntimeDiscovery(input.siteDiscoveryOutput ?? { siteKey: null }, input.siteRuntime, currentSpace.spaceId, resolved.x, movementFloorY, resolved.z);
       if (discovery.siteKey) explorationAtlas = discoverWildsExplorationSite(explorationAtlas, discovery.siteKey);
     }
     const nearest = nearestCreature({ player: nextPlayer });
@@ -2713,9 +2743,12 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       lastEvent: nearbyText,
       player: nextPlayer
     };
-    const crossedMilestone = Math.floor(state.player.x / 8) !== Math.floor(nextPlayer.x / 8) || Math.floor(state.player.z / 8) !== Math.floor(nextPlayer.z / 8);
+    const crossedMilestone = Math.floor(state.player.x / 8) !== Math.floor(resolved.x / 8) || Math.floor(state.player.z / 8) !== Math.floor(resolved.z / 8);
     if (!crossedMilestone || !leader) return moved;
-    const milestoneId = `${Math.floor(nextPlayer.x / 8)}:${Math.floor(nextPlayer.z / 8)}`;
+    const milestoneId = nextPlayer.origin
+      ? (BigInt(nextPlayer.origin.regionX)*3n+BigInt(Math.floor(nextPlayer.x/8))) + ":" +
+        (BigInt(nextPlayer.origin.regionZ)*3n+BigInt(Math.floor(nextPlayer.z/8)))
+      : `${Math.floor(nextPlayer.x / 8)}:${Math.floor(nextPlayer.z / 8)}`;
     const event: GrowthEvent = {
       eventId: `active_travel:${leader.id}:${milestoneId}`,
       kind: "active_travel",
@@ -2937,13 +2970,11 @@ function movePlayer(
   if (direction === "east") next.x += worldBounds.step;
 
   const intended = {
-    x: clamp(next.x, worldBounds.min, worldBounds.max),
-    z: clamp(next.z, worldBounds.min, worldBounds.max)
+    x: next.x,
+    z: next.z
   };
   if (aerialMode && kaiUPulse !== undefined) {
     applyWildsFlightWind(intended, player, writeWildsKaiWeather(createWildsKaiWeatherSample(), kaiUPulse, player.x, player.z));
-    intended.x = clamp(intended.x, worldBounds.min, worldBounds.max);
-    intended.z = clamp(intended.z, worldBounds.min, worldBounds.max);
   }
   return resolveWildsGroundMovement(player, intended, { capabilities, aerialMode, verticalClearance, verticalWorldY, structureSupports, additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight,faunaObstacles });
 }
@@ -2972,13 +3003,11 @@ function movePlayerVector(
   if (magnitude < 0.08) return resolveWildsGroundMovement(player, player, { capabilities, aerialMode, obstacles: [], verticalClearance, verticalWorldY, structureSupports,additionalSupportAt,groundElevationAt });
   const scale = worldBounds.analogStep * movementMultiplier / Math.max(1, magnitude);
   const intended = {
-    x: clamp(player.x + safeX * scale, worldBounds.min, worldBounds.max),
-    z: clamp(player.z + safeZ * scale, worldBounds.min, worldBounds.max)
+    x: player.x + safeX * scale,
+    z: player.z + safeZ * scale
   };
   if (aerialMode && kaiUPulse !== undefined) {
     applyWildsFlightWind(intended, player, writeWildsKaiWeather(createWildsKaiWeatherSample(), kaiUPulse, player.x, player.z));
-    intended.x = clamp(intended.x, worldBounds.min, worldBounds.max);
-    intended.z = clamp(intended.z, worldBounds.min, worldBounds.max);
   }
   return resolveWildsGroundMovement(player, intended, { capabilities, aerialMode, verticalClearance, verticalWorldY, structureSupports, additionalObstacles,additionalSupportAt,groundElevationAt,sceneryClearance,groundBodyHeight,faunaObstacles });
 }

@@ -1,4 +1,8 @@
 "use client";
+import {riftCoordinate} from "./wilds-rift-travel";
+import {frameHeight,frameShape} from "./wilds-addressed-terrain";
+import {creationSnapshotForOrigin} from "./creation/physical-store";
+import {carryWorldPoint,projectWorldPoint,readWorldCoordinates} from "./wilds-world-frame";
 
 import {applyCampAction, earnedFlashlight, emptyCamp, findFireSite, trailStatus, type CampAction} from "./wilds-trail-light";
 import {meetupDestination,WILDS_PRESENCE_TTL_MS} from "./multiplayer-core";
@@ -318,14 +322,14 @@ import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities }
 import { type TrailObservation, trailQuestion } from "./trail-conversation-context";
 import { recentTrailContact } from "./wilds-trail-guidance";
 import { projectWildsDiscoveryHint } from "./wilds-discovery-hint";
-import { sampleWildsTerrain, wildsTerrainElevation, wildsTerrainWaterSurface, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
+import { sampleWildsTerrain, wildsTerrainWaterSurface, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
 import { projectWildsRenderedLivingObstacles, wildsObstacleBlocksVerticalBand, wildsTerrainObstaclesForTile } from "@/features/play/wilds-terrain-obstacles";
 import { wildsBuildSceneryClearedAt } from './wilds-build-scenery';
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "@/features/play/wilds-structure-support";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from "@/features/play/wilds-discovery-sites";
 import { wildsSummitAt, prepareWildsSiteRuntime, wildsSiteHeadroomIsClear, wildsSiteRuntimeCameraIsFlooded, wildsSiteRuntimeGroundY, writeWildsSiteRuntimeCamera, writeWildsSiteRuntimeDiscovery, writeWildsSiteRuntimeEncounter, writeWildsSiteRuntimeLanding, writeWildsSiteRuntimeMovement } from "@/features/play/wilds-site-runtime";
 import { mergeWildsMapDiscovery } from "@/features/play/wilds-map-image";
-import { discoverWildsExplorationSite, wildsExplorationContainsWorld } from "@/features/play/wilds-exploration-atlas";
+import { revealWildsExplorationAt, discoverWildsExplorationSite, wildsExplorationContainsWorld } from "@/features/play/wilds-exploration-atlas";
 import { initialWildsHarvestedSourceState, projectWildsCreatureWorkFamilies, selectWildsTrailBridgeRotation } from "@/features/play/wilds-steward-construction";
 import { projectWildsResourcePresentationAvailability as projectWildsResourceAvailability, projectWildsResourceRegion, wildsResourceRegionForPosition, type WildsResourceSource } from "@/features/play/wilds-resource-authority";
 import { projectWildsInteractionSurfacePoint } from "@/features/play/wilds-surface-interaction";
@@ -540,9 +544,13 @@ export function PlayCampaign({
     }, { timeoutMs: 2_500 }).catch(() => { /* Opening the panel retries its module. */ });
     return () => { current = false; };
   }, [enabled, marketOnly, worldVisible, ownerReceizId]);
-  const creationPhysical=useSyncExternalStore(creationController?.subscribe||subscribeEmptyCreation,()=>creationController?.scope().ownerId===ownerReceizId?creationController.snapshot():EMPTY_CREATION_WORLD,()=>EMPTY_CREATION_WORLD);
+  const [state, setState] = useState(() => initialState);
+  const admittedCreationPhysical=useSyncExternalStore(creationController?.subscribe||subscribeEmptyCreation,()=>creationController?.scope().ownerId===ownerReceizId?creationController.snapshot():EMPTY_CREATION_WORLD,()=>EMPTY_CREATION_WORLD);
   // Movement uses the indexed, admitted body as soon as it is held locally.
   // GPU pages may upload later without publishing a second physical state.
+  const creationPhysical = useMemo(() => admittedCreationPhysical.navigation
+    ? creationSnapshotForOrigin(admittedCreationPhysical,state.player.origin)
+    : admittedCreationPhysical,[admittedCreationPhysical,state.player.origin]);
   const creationNavigation = creationPhysical.navigation?.instanceCount ? creationPhysical.navigation : null;
   const [creationOpen,setCreationOpen]=useState(false);
   const [creationPlacing,setCreationPlacing]=useState(false);
@@ -554,7 +562,7 @@ export function PlayCampaign({
   const [atlasBuildPlacement, setAtlasBuildPlacement] = useState<{ ownerId: string; site: WildsAtlasBuildSite; past: readonly WildsAtlasBuildSite[] } | null>(null);
   const [atlasBuildPreview, setAtlasBuildPreview] = useState<WildsAtlasBuildPreview | null>(null);
   const atlasBuildCommitting = useRef(false);
-  const [state, setState] = useState(() => initialState);
+
   // Keep only the most recently displayed source until its ceremony ends.
   const previousVault = useRef({ ownerReceizId, inventory: state.inventory });
   useEffect(() => {
@@ -741,7 +749,7 @@ export function PlayCampaign({
   const explorerStyle = character.gender;
   const { profile: qualityProfile, reportFrameSample, reducedMotion } = useWildsQualityProfile();
   const [mapOpen, setMapOpen] = useState(false);
-  const [destination, setTrackedDestination] = useState<{ peerId?:string; fireUntil?:number; label: string; x: number; z: number; resourceKind?: "hay"; companionSite?: string } | null>(null);
+  const [destination, setTrackedDestination] = useState<import("./wilds-world-frame").WorldPoint & { peerId?:string; fireUntil?:number; label: string; x: number; z: number; resourceKind?: "hay"; companionSite?: string } | null>(null);
   const [mapVisited, setMapVisited] = useState(false);
   const [roamingDialogOpen, setRoamingDialogOpen] = useState(false);
   const [roamingAuthorizationPending, setRoamingAuthorizationPending] = useState(false);
@@ -795,8 +803,9 @@ export function PlayCampaign({
     cameraHeadingRef.current = heading;
   }, []);
   const committedPlayerPose = useRef({ ...state.player, heading: 0 });
-  const deltaX = state.player.x - committedPlayerPose.current.x;
-  const deltaZ = state.player.z - committedPlayerPose.current.z;
+  const previousPose = projectWorldPoint(committedPlayerPose.current,state.player.origin) ?? state.player;
+  const deltaX = state.player.x - previousPose.x;
+  const deltaZ = state.player.z - previousPose.z;
   const travelDistance = Math.hypot(deltaX, deltaZ);
   const playerHeading = travelDistance > .0001 ? Math.atan2(deltaX, -deltaZ) : committedPlayerPose.current.heading;
   const [dreamTrial, setDreamTrial] = useState<WildsDreamTrial | null>(null);
@@ -1022,7 +1031,10 @@ export function PlayCampaign({
   const meetId=destination?.peerId;
   const meetPeer=meetId ? multiplayer.remotePlayers.find(p=>p.playerId===meetId) : undefined;
   const meetPoint=useMemo(()=>meetupDestination(meetPeer,Date.now()),[meetPeer]);
-  const trackedDestination:typeof destination=meetId ? meetPoint : destination;
+  const trackedDestination:typeof destination = useMemo(() => {
+    const target = meetId ? meetPoint : destination;
+    return target && projectWorldPoint(target,state.player.origin);
+  },[meetId,meetPoint,destination,state.player.origin]);
   useEffect(()=>{
     if(!meetId) return;
     const clear=()=>setTrackedDestination(current=>current?.peerId===meetId?null:current);
@@ -1896,7 +1908,7 @@ export function PlayCampaign({
     let current=true;
     const world=constructionTerrainSourceRef.current;
     if(!world){constructionTerrainPadSignature.current='';setConstructionTerrainPads(Object.freeze([]));return()=>{current=false;};}
-    void projectWildsConstructionTerrainAsync(world).then(pads=>{
+    void projectWildsConstructionTerrainAsync(world,state.player.origin).then(pads=>{
       if(!current)return;
       const signature=canonicalPortableCardJson(pads);
       if(signature===constructionTerrainPadSignature.current)return;
@@ -1907,13 +1919,13 @@ export function PlayCampaign({
       // The worker is an execution location only. If it is unavailable, project
       // the same admitted source through the existing deterministic projector.
       try{
-        const pads=projectWildsConstructionTerrain(world);
+        const pads=projectWildsConstructionTerrain(world,state.player.origin);
         const signature=canonicalPortableCardJson(pads);
         if(signature!==constructionTerrainPadSignature.current){constructionTerrainPadSignature.current=signature;setConstructionTerrainPads(pads);}
       }catch{console.error('Wilds construction terrain projection failed',error);}
     });
     return()=>{current=false;};
-  },[constructionTerrainTrigger]);
+  },[constructionTerrainTrigger,state.player.origin]);
   const siteRegion = wildsDiscoverySiteRegionForPosition(state.player);
   const sitePhysical = useMemo(
     () => composeWildsConstructionTerrain(composeWildsInteriorConstruction(composeWildsBurrowPhysical(appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(siteRegion.x, siteRegion.z)),worldGeometry?.burrows),worldGeometry),constructionTerrainPads),
@@ -2072,7 +2084,7 @@ export function PlayCampaign({
     environment:()=>({ownerId:ownerReceizId,worldId:'wilds:global:v3',spaceId:state.siteSpace.spaceId}),
     world:currentCreationWorldSource,
     crew:()=>({cards:crewCards,conditions:state.adventureConditions,custody:crewCustody}),
-    position:()=>({x:state.player.x,y:verticalTraversalRef.current.layer==='ground'?state.siteSpace.position.y:verticalTraversalRef.current.worldY,z:state.player.z}),
+    position:()=>({...state.player,y:verticalTraversalRef.current.layer==='ground'?state.siteSpace.position.y:verticalTraversalRef.current.worldY,z:state.player.z}),
     compileContext:plan=>{
       const requested = creationCommitContexts.current.get(plan.digest);
       const atlas = atlasCreationContextRef.current;
@@ -2645,13 +2657,16 @@ export function PlayCampaign({
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const joinRoom = params.get("wildsJoin");
-    const joinX = Number(params.get("wildsX"));
-    const joinZ = Number(params.get("wildsZ"));
-    if (!marketOnly && !joinedInvite.current && /^invite:[a-f0-9]{16}$/.test(joinRoom ?? "") && Number.isFinite(joinX) && Number.isFinite(joinZ)) {
+    const join = readWorldCoordinates(params.get("wildsX"),params.get("wildsZ"));
+    if (!marketOnly && !joinedInvite.current && /^invite:[a-f0-9]{16}$/.test(joinRoom ?? "") && join) {
       joinedInvite.current = true;
+      const player = carryWorldPoint(join,{x:join.x+1.4,z:join.z+1.4});
+      const y = frameHeight(player.x,player.z,player.origin);
       setState((current) => ({
         ...current,
-        player: { x: joinX + 1.4, z: joinZ + 1.4 },
+        player,
+        siteSpace: {...initialPlayState.siteSpace,position:{x:player.x,y,z:player.z}},
+        explorationAtlas: revealWildsExplorationAt(current.explorationAtlas,player),
         partyTravelRevision: nextWildsPartyTravelRevision(current.partyTravelRevision),
         lastEvent: "Invite signal found. You joined the shared trail beside its sender."
       }));
@@ -2836,11 +2851,11 @@ export function PlayCampaign({
   const activeAtlasContext = useMemo(() => {
     if (!atlasPlanningActive || !atlasBuildSite || !atlasSitePhysical) return null;
     void creationWorldSnapshot;
-    const { x, z, yaw } = atlasBuildSite;
+    const { x, z, yaw, origin } = atlasBuildSite;
     const spaceId = "wildz.space.outer.v1";
-    const elevation = sampleWildsConstructionTerrainAt(constructionTerrainPads, x, z, sampleWildsBuildGround(x, z).elevation);
+    const elevation = sampleWildsConstructionTerrainAt(constructionTerrainPads, x, z, sampleWildsBuildGround(x, z,origin).elevation);
     return projectActiveCreationContext({ active: true,
-      context: { worldId: "wilds:global:v3", spaceId, pose: { position: wildsBuildGroundPoint({ x, z, y: elevation }, spaceId, elevation), yaw },
+      context: { worldId: "wilds:global:v3", spaceId, pose: { position: wildsBuildGroundPoint({ x, z, y: elevation,...(origin?{origin}:{}) }, spaceId, elevation), yaw },
         budget: atlasBuildBudget, techniques: [], quality: qualityProfile.tier === "low" ? "low" : "high" },
       world: readAtlasWorldSource,
       physical: { projections: creationPhysical.projections, obstacles: livingPhysicalObstacles, sites: atlasSitePhysical }
@@ -2857,6 +2872,7 @@ export function PlayCampaign({
   }, []);
   const setAtlasBuildCommitting = useCallback((busy: boolean) => { atlasBuildCommitting.current = busy; }, []);
   const setAtlasBuildSite = (site: WildsAtlasBuildSite) => {
+    if (state.player.origin) site = {...site,origin:state.player.origin};
     if (atlasBuildCommitting.current || !wildsExplorationContainsWorld(state.explorationAtlas, site)) return;
     setAtlasBuildMoving(false);
     setAtlasBuildPlacement(current => {
@@ -2982,12 +2998,12 @@ export function PlayCampaign({
       if (hint) facts.push(`hint-${hint.medium}`);
       if (trackedDestination) facts.push("tracked-point");
       if (question==="look" && !hint && !facts.includes("in-flight")) {
-        const {surface}=sampleWildsTerrain(state.player.x,state.player.z);
+        const {surface}=sampleWildsTerrain(state.player.x,state.player.z,frameShape(state.player.x,state.player.z,state.player.origin));
         facts.push(surface==="deep-water" || surface==="shallow-water" ? surface : `ground-${surface}`);
       }
       return facts;
     }
-    const terrain=sampleWildsTerrain(state.player.x,state.player.z);
+    const terrain=sampleWildsTerrain(state.player.x,state.player.z,frameShape(state.player.x,state.player.z,state.player.origin));
     if (terrain.traversal.some(item=>item.kind==="climb")) facts.push("steep");
     if (question==="climb") {
       if (recentTrailContact(state.player,activeAsset.id,kaiUPulse)?.kind==="climb") facts.push("climb-contact");
@@ -3067,7 +3083,7 @@ export function PlayCampaign({
   function campAction(action:CampAction){
     const site=action==="build"?findFireSite(trailConditions.position,
       cameraRelativeMovement({x:0,z:-1},cameraHeadingRef.current),(x,z)=>{
-        const natural=wildsTerrainElevation(x,z);
+        const natural=frameHeight(x,z,state.player.origin);
         const y=wildsSiteRuntimeGroundY(siteRuntime,state.siteSpace.spaceId,x,z,natural);
         const sample=writeWildsSiteRuntimeCamera({floorY:0,ceilingY:Infinity,flooded:false,waterSurfaceY:NaN},
           siteRuntime,state.siteSpace.spaceId,x,y,z);
@@ -3090,8 +3106,8 @@ export function PlayCampaign({
     setShowcasePanelId(null);
     setShowcaseStarterPrompt(starterPrompt);
     const forward = cameraRelativeMovement({ x: 0, z: -3 }, cameraHeadingRef.current);
-    const point = { x: state.player.x + forward.x, y: state.siteSpace.position.y, z: state.player.z + forward.z };
-    const ground = sampleWildsConstructionTerrainAt(constructionTerrainPads, point.x, point.z, sampleWildsBuildGround(point.x, point.z).elevation);
+    const point = { ...state.player,x: state.player.x + forward.x, y: state.siteSpace.position.y, z: state.player.z + forward.z };
+    const ground = sampleWildsConstructionTerrainAt(constructionTerrainPads, point.x, point.z, sampleWildsBuildGround(point.x, point.z,state.player.origin).elevation);
     setCreationContext({ worldId: 'wilds:global:v3', spaceId: state.siteSpace.spaceId,
       pose: { position: wildsBuildGroundPoint(point, state.siteSpace.spaceId, ground), yaw: 0 },
       budget: { ...stewardMaterials }, techniques: [], quality: qualityProfile.tier === 'low' ? 'low' : 'high' });
@@ -3473,7 +3489,7 @@ export function PlayCampaign({
       && !burrowBuilder.open && !nearbyMonument && (!activeShowcase || showcasePanelId !== activeShowcase.id) && !state.battle && state.playerBreaths?.mode !== "sleep",
     prism:currentLandmark?.id === "prism-arcade" && currentLandmarkAccess?.allowed ? currentLandmark : undefined,
     remember: rememberJourney, memories: journeyMemories, cue:presentation.playCue,
-    ground:(x,z) => wildsSiteRuntimeGroundY(siteRuntime,state.siteSpace.spaceId,x,z,wildsTerrainElevation(x,z)),
+    ground:(x,z) => wildsSiteRuntimeGroundY(siteRuntime,state.siteSpace.spaceId,x,z,frameHeight(x,z,state.player.origin)),
     unlock:unlockLandmark
   });
 
@@ -3897,7 +3913,7 @@ export function PlayCampaign({
   const stopSlide = () => { slideTravel.current = null; presenceMotion.slide = 0; };
   const slideSlope = (x: number, z: number) => {
     const ahead = { x: state.player.x + x * .85, z: state.player.z + z * .85 };
-    return state.siteSpace.position.y - wildsSiteRuntimeGroundY(siteRuntime, state.siteSpace.spaceId, ahead.x, ahead.z, wildsTerrainElevation(ahead.x, ahead.z));
+    return state.siteSpace.position.y - wildsSiteRuntimeGroundY(siteRuntime, state.siteSpace.spaceId, ahead.x, ahead.z, frameHeight(ahead.x, ahead.z,state.player.origin));
   };
   const advanceSlide = (delta: number) => {
     const slide = slideTravel.current;
@@ -4052,7 +4068,7 @@ export function PlayCampaign({
             partners.set(family, Boolean(selectWildsResourceWorkPartner(state.inventory, state.adventureConditions, family)));
           }
           const partner = source.kind === "hay" || partners.get(family) === true;
-          candidates.push({x:source.position.x,y:wildsSiteRuntimeGroundY(siteRuntime,actor.spaceId,source.position.x,source.position.z,wildsTerrainElevation(source.position.x,source.position.z)),z:source.position.z,id:source.sourceId,spaceId:'wildz.space.outer.v1',qualified:available.availableCapacity>0&&!available.clockPending&&partner&&!livingWorld.pendingCommand,run:()=>{void currentGatherActions.current?.material(source);}});
+          candidates.push({x:source.position.x,y:wildsSiteRuntimeGroundY(siteRuntime,actor.spaceId,source.position.x,source.position.z,frameHeight(source.position.x,source.position.z,state.player.origin)),z:source.position.z,id:source.sourceId,spaceId:'wildz.space.outer.v1',qualified:available.availableCapacity>0&&!available.clockPending&&partner&&!livingWorld.pendingCommand,run:()=>{void currentGatherActions.current?.material(source);}});
         }
       }
     }else{
@@ -4076,7 +4092,7 @@ export function PlayCampaign({
         siteRuntime,
         state.siteSpace.spaceId,
         point,
-        state.siteSpace.spaceId === "wildz.space.outer.v1" ? wildsTerrainElevation(point.x, point.z) : state.siteSpace.position.y
+        state.siteSpace.spaceId === "wildz.space.outer.v1" ? frameHeight(point.x, point.z,state.player.origin) : state.siteSpace.position.y
       );
     const vertical = verticalTraversalRef.current;
     let layer = vertical.layer;
@@ -4128,7 +4144,7 @@ export function PlayCampaign({
       ? resolveWildsRequiredLandingPosition(state.player, anchor, { capabilities: activeTraversalCapabilities, obstacles: livingPhysicalObstacles })
       : { x: anchor.x, z: anchor.z };
     if (!landing) return;
-    const landingY = outer ? wildsTerrainElevation(landing.x, landing.z) : state.siteSpace.position.y;
+    const landingY = outer ? frameHeight(landing.x, landing.z,state.player.origin) : state.siteSpace.position.y;
     const siteLanding = writeWildsSiteRuntimeLanding(siteLandingOutputRef.current, siteRuntime, state.siteSpace.spaceId, landing.x, landingY, landing.z);
     if (!siteLanding.found) return;
     const siteSurface = writeWildsSiteRuntimeMovement(siteMovementOutputRef.current, siteRuntime, state.siteSpace.spaceId, state.player.x, landingY, state.player.z, siteLanding.x, siteLanding.z, .38, siteLanding.floorY);
@@ -4145,7 +4161,7 @@ export function PlayCampaign({
       const siteKey = writeWildsSiteRuntimeDiscovery(siteDiscoveryOutputRef.current, siteRuntime, current.siteSpace.spaceId, siteLanding.x, siteSurface.floorY, siteLanding.z).siteKey;
       return {
         ...current,
-        player: { x: siteLanding.x, z: siteLanding.z },
+        player: carryWorldPoint(current.player,{ x: siteLanding.x, z: siteLanding.z }),
         partyTravelRevision: nextWildsPartyTravelRevision(current.partyTravelRevision),
         siteSpace: {
           ...current.siteSpace,
@@ -4617,8 +4633,8 @@ export function PlayCampaign({
   const riftTo = async (destination: { x: number; z: number }) => {
     beginWorldActionFeedback();
     const localRequest = {
-      source: state.player,
-      destination,
+      source: riftCoordinate(state.player),
+      destination: riftCoordinate(carryWorldPoint(state.player,destination)),
       idempotencyKey: `rift:${crypto.randomUUID()}`
     };
     try {
@@ -4632,6 +4648,7 @@ export function PlayCampaign({
         dispatch({ type: "apply-rift-grant", grant: local.grant, playerId: local.grant.playerId });
         resetTransientTraversal(local.grant.destination, projectWildsAquaticPresentationAtPosition({
           ...local.grant.destination,
+        groundElevation: frameHeight(local.grant.destination.x,local.grant.destination.z,local.grant.destination.origin),
           airborne: false,
           canSwim
         }).terrainElevation);
@@ -4660,6 +4677,7 @@ export function PlayCampaign({
       });
       resetTransientTraversal(result.grant.destination, projectWildsAquaticPresentationAtPosition({
         ...result.grant.destination,
+        groundElevation: frameHeight(result.grant.destination.x,result.grant.destination.z,result.grant.destination.origin),
         airborne: false,
         canSwim
       }).terrainElevation);
@@ -5413,7 +5431,7 @@ export function PlayCampaign({
                 const position = runtime.position();
                 const forward=cameraRelativeMovement({x:0,z:-3},cameraHeadingRef.current);
                 const p={...position,x:position.x+forward.x,z:position.z+forward.z};
-                return {position:wildsBuildGroundPoint(p,liveCreationContext.spaceId,sampleWildsConstructionTerrainAt(constructionTerrainPads,p.x,p.z,sampleWildsBuildGround(p.x,p.z).elevation)),yaw:liveCreationContext.pose.yaw};
+                return {position:wildsBuildGroundPoint(p,liveCreationContext.spaceId,sampleWildsConstructionTerrainAt(constructionTerrainPads,p.x,p.z,sampleWildsBuildGround(p.x,p.z,state.player.origin).elevation)),yaw:liveCreationContext.pose.yaw};
               }}
               recover={suppliedCreationController ? undefined : localCreation.controller.recover}
               validatePlacement={suppliedCreationController ? undefined : validateWorldCreation}
@@ -5610,12 +5628,12 @@ export function PlayCampaign({
             moving={atlasBuildMoving} onMove={() => setAtlasBuildMoving(value => !value)}
             onAdjust={setAtlasBuildSite} onUndo={undoAtlasBuildSite} canUndo={Boolean(atlasPlacement?.past.length)}
             onPreview={setAtlasBuildPreview} onCommitting={setAtlasBuildCommitting}
-            onTrackSite={() => setTrackedDestination({ x: atlasBuildSite.x, z: atlasBuildSite.z, label: "Build site" })}
+            onTrackSite={() => setTrackedDestination({ ...atlasBuildSite,label: "Build site" })}
           /> : <p>Choose a spot on charted terrain to start.</p>
         }}
         trackedDestination={trackedDestination}
         onClearDestination={() => setTrackedDestination(null)}
-        onTrackDestination={setTrackedDestination}
+        onTrackDestination={point=>setTrackedDestination(point && state.player.origin ? {...point,origin:state.player.origin} : point)}
         civic={civic}
         crewMapSource={crewMapSource}
         currentPosition={state.player}

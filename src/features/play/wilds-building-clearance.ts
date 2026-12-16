@@ -1,3 +1,4 @@
+import {creationFrameOffset,offsetSolids} from "./creation/frame";
 import { wildsProductionPlacementGradesGround } from './wilds-world-construction';
 import { constructionGeometryForCollections } from './wilds-construction-neighborhood';
 import { verifyWildsConstructionComponent, projectWildsConstructionProgress } from './wilds-construction-component';
@@ -201,9 +202,15 @@ export function deriveWildsBuildingClearance(input: WildsBuildingClearanceInputs
         cropDay: crop.cropDay, remaining: crop.remaining, origin: plant.position });
     }
   }
-  const terrain = [...projectWildsConstructionTerrain(input.world),...(input.historicalContext?.terrain??[])];
+  const frame = source?.instance.pose.position.origin;
+  const terrain = [...projectWildsConstructionTerrain(input.world,frame),...(input.historicalContext?.terrain??[])];
   const established = [...Object.values(projectWildsCreationPersistence(input.world).creations).filter(item => item.instance.instanceId !== input.buildingId)
-    .flatMap(item => projectCreationPhysical(item.instance, item.command.definition, compileWorldCreationSource(item)).solids),...(input.historicalContext?.solids??[])];
+    .flatMap(item => {
+      const offset = creationFrameOffset(item.instance.pose.position,frame);
+      if (!offset) return [];
+      const physical = projectCreationPhysical(item.instance,item.command.definition,compileWorldCreationSource(item));
+      return offsetSolids(physical.solids,offset);
+    }),...(input.historicalContext?.solids??[])];
   const obstacles = [...WILDS_RENDERED_PHYSICAL_OBSTACLES, ...projectWildsRenderedLivingObstacles(input.world)];
   const survivingScenery = new Map<string, ReturnType<typeof wildsTerrainObstaclesForTile>>();
   const clearFootprints = [...footprints, ...terrain.filter(pad => pad.clearsScenery)];
@@ -241,7 +248,7 @@ export function deriveWildsBuildingClearance(input: WildsBuildingClearanceInputs
         const normal = (side < 2 ? 1 : -1) * (edge + .75 + ring);
         const dx = side % 2 ? tangent : normal, dz = side % 2 ? normal : tangent;
         const c = Math.cos(pad.yaw), s = Math.sin(pad.yaw), x = q(pad.center.x + dx * c + dz * s), z = q(pad.center.z - dx * s + dz * c);
-        const ground = sampleWildsBuildGround(x, z), y = sampleWildsConstructionTerrainAt(terrain, x, z, ground.elevation);
+        const ground = sampleWildsBuildGround(x, z,frame), y = sampleWildsConstructionTerrainAt(terrain, x, z, ground.elevation);
         positions.push({ point: { x, y, z }, ring, distance: Math.hypot(x - origin.x, z - origin.z), order: index * 100000 + side * 1000 + slot + slots });
       }
     }
