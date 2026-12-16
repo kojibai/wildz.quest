@@ -384,3 +384,46 @@ test("a follower crosses the paid deck with the player instead of steering towar
     assert.equal(pose.y,leader.y);
   }
 });
+
+test("closing a pending plan detaches its inspector without cancelling or duplicating the save", async () => {
+  const service = new WildsWorldService();
+  let complete!: () => void;
+  const pending = new Promise<void>(resolve => { complete = resolve; });
+  let calls = 0;
+  let builder!: ReturnType<typeof useWildsContinuousBuilder>;
+  const panel = mountPanelComponent(() => {
+    const world = {
+      snapshot: service.snapshot(),
+      createConstructionProject: async (name, region) =>
+        service.execute({ type:"construction.project.create",name,region,commandId:"detach:project" },authority).projection,
+      placeConstructionComponent: async (projectId,placement,request,actorPosition) => {
+        calls++;
+        await pending;
+        return service.execute({ type:"construction.component.place",projectId,placement,request,actorPosition,commandId:"detach:confirm" },authority).projection;
+      }
+    } satisfies Pick<ReturnType<typeof useWildsWorld>, "snapshot" | "createConstructionProject" | "placeConstructionComponent">;
+    builder = useWildsContinuousBuilder({world:world as ReturnType<typeof useWildsWorld>,owner:actorId,player:request.pointer,lots:[],feedback(){}});
+    return null;
+  });
+  const render = () => { panel.render(null); return builder; };
+  render().begin();
+  render().point({...request.pointer,surfaceWorldY:request.pointer.y});
+  const original = render();
+  original.place();
+  await Promise.resolve();
+  assert.equal(render().busy,true);
+  render().close();
+  assert.equal(render().open,false);
+  render().begin();
+  original.place();
+  complete();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const fresh = render();
+  assert.equal(calls,1);
+  assert.equal(Object.keys(service.snapshot().constructionComponents).length,1);
+  assert.equal(fresh.busy,false);
+  assert.equal(fresh.open,true);
+  assert.equal(fresh.inspecting,false);
+  assert.equal(fresh.selected,null);
+  panel.unmount();
+});

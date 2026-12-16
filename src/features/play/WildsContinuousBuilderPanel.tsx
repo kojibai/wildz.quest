@@ -41,17 +41,17 @@ export function WildsContinuousBuilderPanel({ builder, materials, onOpenCatalogu
   builder: ReturnType<typeof useWildsContinuousBuilder>; materials: { hay: number; timber: number; stone: number };
 }) {
   const floating=useWildsFloatingPanel();
-  const [minimized, setMinimized] = useState(false);
+  const [minimizedAt, setMinimizedAt] = useState<number | null>(null);
+  const minimized = minimizedAt !== null && minimizedAt === builder.inspectRequest;
   const [expanded, setExpanded] = useState(false);
-  useEffect(()=>{if(builder.dragging)setMinimized(true);},[builder.dragging]);
-  useEffect(()=>{if(builder.error)setMinimized(false);},[builder.error]);
-  useEffect(()=>{if(builder.selected)setMinimized(false);},[builder.selected]);
+  // A completed placement or refreshed snapshot must respect a manual minimize.
+  useEffect(()=>{if(builder.error)setMinimizedAt(null);},[builder.error]);
   const cost = cumulativeWildsConstructionMaterials(wildsConstructionRecipe(builder.kind), "finished");
   const next = builder.progress?.stages.find(stage => !stage.complete);
   const placing = !builder.inspecting && !builder.adjusting && !builder.selected;
-  if (minimized) return <button className="wilds-builder-restore" type="button" aria-label="Restore build panel" onClick={() => setMinimized(false)}><Icons.construction size={18} /><span>Build<small>{wildsConstructionLabel(builder.selected?.kind ?? builder.kind)}</small></span></button>;
+  if (minimized || builder.dragging) return <button className="wilds-builder-restore" type="button" aria-label="Restore build panel" onClick={() => setMinimizedAt(null)}><Icons.construction size={18} /><span>Build<small>{wildsConstructionLabel(builder.selected?.kind ?? builder.kind)}</small></span></button>;
   return <aside ref={floating.ref} style={floating.style} className={`wilds-continuous-builder${expanded ? " is-expanded" : " is-compact"}`} aria-label="Build with pieces">
-    <header><button className="wilds-panel-drag-handle" type="button" aria-label="Move build panel" title="Drag to move; arrow keys to reposition; Home to reset" {...floating.handle}><GripHorizontal size={18}/></button><span><small>Living Construction</small><select aria-label="Choose building piece" value={builder.selected ? "" : builder.kind} onChange={event => { builder.selectKind(event.target.value as WildsConstructionKind); setExpanded(false); }}><option value="" disabled>{builder.selected ? `${wildsConstructionLabel(builder.selected.kind)} · selected` : "Choose a piece"}</option>{groups.map(group => <optgroup key={group.label} label={group.label}>{group.kinds.map(kind => <option key={kind} value={kind}>{wildsConstructionLabel(kind)}</option>)}</optgroup>)}</select></span><button className="wilds-builder-tray-toggle" type="button" aria-expanded={expanded} aria-label={expanded ? "Compact build tray" : "Expand build tray"} onClick={() => setExpanded(value => !value)}>{expanded ? "Less" : "More"}</button><button aria-label="Minimize build panel" type="button" onClick={() => setMinimized(true)}>−</button><button aria-label="Close piece builder" onClick={builder.close} type="button"><Icons.close size={18} /></button></header>
+    <header><button className="wilds-panel-drag-handle" type="button" aria-label="Move build panel" title="Drag to move; arrow keys to reposition; Home to reset" {...floating.handle}><GripHorizontal size={18}/></button><span><small>Living Construction</small><select aria-label="Choose building piece" value={builder.selected ? "" : builder.kind} onChange={event => { builder.selectKind(event.target.value as WildsConstructionKind); setExpanded(false); }}><option value="" disabled>{builder.selected ? `${wildsConstructionLabel(builder.selected.kind)} · selected` : "Choose a piece"}</option>{groups.map(group => <optgroup key={group.label} label={group.label}>{group.kinds.map(kind => <option key={kind} value={kind}>{wildsConstructionLabel(kind)}</option>)}</optgroup>)}</select></span><button className="wilds-builder-tray-toggle" type="button" aria-expanded={expanded} aria-label={expanded ? "Compact build tray" : "Expand build tray"} onClick={() => setExpanded(value => !value)}>{expanded ? "Less" : "More"}</button><button aria-label="Minimize build panel" type="button" onClick={() => setMinimizedAt(builder.inspectRequest)}>−</button><button aria-label="Close piece builder" onClick={builder.close} type="button"><Icons.close size={18} /></button></header>
     <div className="wilds-builder-resources" aria-label="Carried building materials">
       <span><Icons.products size={15} /><b>{materials.hay}</b><small>Hay</small></span>
       <span><Icons.timber size={15} /><b>{materials.timber}</b><small>Timber</small></span>

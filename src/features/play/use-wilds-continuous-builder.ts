@@ -38,7 +38,10 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
   const [busy, setBusy] = useState(false);
   const [dragging,setDragging]=useState(false);
   const dragSource=useRef<{id:string;head:string;rotation:number;height:number}|null>(null);
+  // The mutation outlives its panel. Closing only detaches its view.
   const lock = useRef(false);
+  const panelSession = useRef(0);
+  const [inspectRequest, requestInspection] = useState(0);
   const snapshot = world.snapshot;
   const components = snapshot?.constructionComponents;
   const queryComponents = useMemo(() => components ? indexWildsConstruction(components, player.origin) : null, [components, player.origin]);
@@ -78,6 +81,7 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
   const cancelAdjustment = () => { if (lock.current) return; dragSource.current=null; setDragging(false); setAdjustmentHead(null); setPointer(null); setError(null); };
   const run = async (action: () => Promise<void>) => {
     if (lock.current) return;
+    const session = panelSession.current;
     lock.current = true; setBusy(true); setError(null);
     try { await action(); } catch (error) {
       const message = error instanceof Error ? error.message : "";
@@ -86,11 +90,13 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
         : /lot|material/.test(message) ? "Those materials have changed. Check your satchel and try again."
         : /placement|component_invalid|conflict/.test(message) ? "This piece could not be placed or adjusted here. Check its support and spacing, then try again."
         : "That build action could not complete. Your saved work is still here; try again.";
-      setError(explanation); feedback(explanation);
+      if (session === panelSession.current) setError(explanation);
+      feedback(explanation);
     } finally { lock.current = false; setBusy(false); }
   };
   const placePreview = (preview: ReturnType<typeof previewWildsContinuousBuild> | null) => void run(async () => {
       if (!preview?.placement.valid || !snapshot || !inReach(preview.placement.transform.position)) return;
+      const session = panelSession.current;
       let current = snapshot;
       let project = preview.project;
       if (!project) {
@@ -104,8 +110,10 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
       const result = await world.placeConstructionComponent(project.projectId, fresh.placement, preview.request, player);
       const component = Object.values(result.constructionComponents).find(c => !before.has(c.componentId) && c.ownerReceizId === owner
         && c.projectId === project.projectId && c.placement.placementId === fresh.placement.placementId);
-      if (component) { setSelectedId(component.componentId); setInspecting(true); }
-      setPointer(null);
+      if (session === panelSession.current) {
+        if (component) { setSelectedId(component.componentId); setInspecting(true); }
+        setPointer(null);
+      }
       feedback(`${wildsConstructionLabel(kind)} planned and locked. Add materials, then build each stage. You can do the work yourself.`);
     });
   return {
@@ -148,10 +156,16 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
     canPlace: Boolean(preview?.placement.valid && inReach(preview.placement.transform.position)),
     canDeposit: Boolean(selected && inReach(selected.transform.position) && deposit.length),
     canWork: Boolean(selected && inReach(selected.transform.position) && nextStage?.materialsComplete),
-    begin: () => { setInspecting(false); setAdjustmentHead(null); setOpen(true); setPointer(null); setSelectedId(null); setError(null); },
-    close: () => { if (lock.current) return; setAdjustmentHead(null); setOpen(false); setPointer(null); },
+    inspectRequest,
+    begin: () => { panelSession.current++; setInspecting(false); setAdjustmentHead(null); setOpen(true); setPointer(null); setSelectedId(null); setError(null); },
+    close: () => {
+      panelSession.current++;
+      dragSource.current = null;
+      setDragging(false); setInspecting(false); setSelectedId(null);
+      setAdjustmentHead(null); setOpen(false); setPointer(null);
+    },
     selectKind: (next: WildsConstructionKind) => { if (lock.current) return; dragSource.current=null; setDragging(false); setAdjustmentHead(null); setInspecting(false); setKind(next); setPointer(null); setSelectedId(null); setError(null); },
-    selectComponent: (id: string) => { if (lock.current || adjusting) return; setInspecting(true); setAdjustmentHead(null); setSelectedId(id); setPointer(null); setOpen(true); setError(null); },
+    selectComponent: (id: string) => { if (lock.current || adjusting) return; requestInspection(n => n + 1); setInspecting(true); setAdjustmentHead(null); setSelectedId(id); setPointer(null); setOpen(true); setError(null); },
     point: (next: WildsInteractionSurfacePoint) => {
       if (lock.current || inspecting || adjusting) return;
       setPointer(player.origin ? {...next, origin:player.origin} : next); setSelectedId(null); setError(null);
