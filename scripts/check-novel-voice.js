@@ -51,7 +51,7 @@ async (page, workerFile, {continuation=false}={}) => {
           turn.schedule.push({from,to:from+this.buffer.duration/rate});
         }
         const offset=Math.max(0,at-this.context.currentTime)+(this.context.baseLatency||0)+first/(this.buffer.sampleRate*rate);
-        if(first>=0) turn.onset=performance.now()+1000*offset;
+        if(first>=0) turn.onset??=performance.now()+1000*offset;
         turn.buffers++;
         return start.call(this,at,...args);
       };
@@ -94,25 +94,32 @@ async (page, workerFile, {continuation=false}={}) => {
               onsetMs:Math.round(turn.onset-send)});
           }
           if (continuation) {
-            // Separate workload. The first breath is still held from line six.
-            // Only the new sentence may run, and it must run before submission.
-            const lead=rows[5].text, tail="A green one just landed on your pack.";
-            const text=lead+" "+tail;
-            const controller=new AbortController();
-            turn={requests:[],buffers:0,schedule:[]};
-            const begin=performance.now();
-            opening.prepare(text,voice,"gentle");
-            if(turn.requests[0]!==tail || turn.buffers)throw Error("Missing or audible continuation preview");
-            await new Promise(resolve=>setTimeout(resolve,2500));
-            const send=performance.now();
-            const stream=beginCreatureVoiceStream("held",voice,{uPulse:1234,fieldContext,neuralOnly:true,conversation:true,
-              temperament:"gentle",phrases:opening.take(phrases,controller.signal)},controller.signal);
-            stream.pushText(text);
-            stream.finish();
-            if(!await stream.completed || workers!==1 || turn.requests.length!==1 || turn.buffers!==2 ||
-              turn.schedule.length!==2 || !turn.pcm) throw Error("Incomplete continuation");
-            rows.push({text,previewMs:Math.round(send-begin),pcmMs:Math.round(turn.pcm-begin),
-              continuationGapMs:Math.round((turn.schedule[1].from-turn.schedule[0].to)*1000)});
+            // Keep held and installed openings distinct from fresh synthesis.
+            const {packedCallAudio}=await import("/src/features/play/field-voice-pack.js");
+            const installed="Even through the water, I can hear you.";
+            if(!await packedCallAudio(voice,"gentle",installed)) throw Error("Missing test recording");
+            for(const [lead,tail] of [
+              [rows[5].text,"A green one just landed on your pack."],
+              [installed,"I saw a goldfish under that mossy rock."]
+            ]) {
+              const text=lead+" "+tail;
+              const controller=new AbortController();
+              turn={requests:[],buffers:0,schedule:[]};
+              const begin=performance.now();
+              opening.prepare(text,voice,"gentle");
+              await new Promise(resolve=>setTimeout(resolve,2500));
+              if(turn.requests[0]!==tail || turn.buffers)throw Error("Missing or audible continuation preview");
+              const send=performance.now();
+              const stream=beginCreatureVoiceStream("held",voice,{uPulse:1234,fieldContext,neuralOnly:true,conversation:true,
+                temperament:"gentle",phrases:opening.take(phrases,controller.signal)},controller.signal);
+              stream.pushText(text);
+              stream.finish();
+              if(!await stream.completed || workers!==1 || turn.requests.length!==1 || turn.buffers!==2 ||
+                turn.schedule.length!==2 || !turn.pcm || !turn.onset) throw Error("Incomplete continuation");
+              rows.push({text,previewMs:Math.round(send-begin),pcmMs:Math.round(turn.pcm-begin),
+                onsetMs:Math.round(turn.onset-send),
+                continuationGapMs:Math.round((turn.schedule[1].from-turn.schedule[0].to)*1000)});
+            }
           }
           await fieldContext.close();
           return rows;

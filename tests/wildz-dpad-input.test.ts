@@ -53,13 +53,14 @@ function mountDpad() {
   });
   let rectReads = 0;
   const button = {
+    ariaPressed: "false",
     getBoundingClientRect() { rectReads++; return { left: 0, top: 0, width: 100, height: 100 }; },
     setPointerCapture() { throw Error('capture unavailable'); },
     hasPointerCapture() { return false; }, releasePointerCapture() {}
   };
   const knob = { style: { transform: '' } };
   const props = { cameraHeadingRef: { current: 0 }, movementMode: 'walk', cancelSignal: 0,
-    onInput: (input: Omit<(typeof inputs)[number], 'immediate'>, immediate: boolean) => inputs.push({ ...input, immediate }) };
+    onInput: (input: Omit<(typeof inputs)[number], 'immediate'>, immediate: boolean) => { inputs.push({ ...input, immediate }); } };
   const render = () => {
     cursor = 0;
     const tree = testModule.exports.WildzDpad(props);
@@ -75,7 +76,7 @@ function mountDpad() {
     const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(now - callbackDelay));
   };
   const initial = render(); flush();
-  return { initial, render, flush, frames, inputs, event, send, step, knob, props, rectReads: () => rectReads,
+  return { button, initial, render, flush, frames, inputs, event, send, step, knob, props, rectReads: () => rectReads,
     unmount() { for (const slot of slots) slot?.cleanup?.(); } };
 }
 
@@ -85,6 +86,18 @@ test('holding the D-pad starts its repeat clock before the next React commit', (
   assert.equal(pad.inputs.length, 1, 'initial movement is immediate');
   pad.step();
   assert.equal(pad.inputs.length, 2, 'holding repeats even while a render is pending');
+  pad.unmount();
+});
+
+test('a synchronous panel change on the initial step cannot leave a pressed pad or a repeat callback', () => {
+  const pad = mountDpad();
+  pad.props.onInput = () => {
+    assert.equal(pad.button.ariaPressed, 'true');
+    pad.send('pointercancel');
+  };
+  pad.render().onPointerDown(pad.event());
+  assert.equal(pad.button.ariaPressed, 'false');
+  assert.equal(pad.frames.size, 0);
   pad.unmount();
 });
 

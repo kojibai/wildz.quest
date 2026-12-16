@@ -201,3 +201,115 @@ new code made one before it and none afterward. This isolates request
 ordering, not synthesis time. The browser probe with `continuation: true`
 did not reach the mixed sentence under load. Neither its audible gap nor
 500 ms unprepared onset was verified. iPhone testing was not performed.
+
+## Follow-up · walking across a seam and generating the first sound
+
+### Measuring the acoustic work
+
+On a quieter Mac, isolated desktop Chrome ran Vesper followed by Saffron
+through the production worker in a fresh context. For comparison, separate
+diagnostic runs returned intermediate tensors from prefixes of the same
+graph. Each used the same two words, af_heart, 0.10 alternate share, 1.03
+speed and one WASM thread. The table gives cumulative request times for
+the second word. The temporary probes never went into the product.
+
+| Output | Time in ms |
+| --- | ---: |
+| Encoder matrix operation 1759 | 42 |
+| Start of waveform generator 2699 | 162 |
+| Second transposed convolution 3133 | 718 |
+| Final generator convolution 3567 | 1,895 |
+| Unmodified graph, complete waveform | 1,894 |
+
+The complete run spent 8 ms preparing text. Independent runs can fluctuate
+and the intermediate outputs have different transfer costs. These timings
+locate the bulk of the work in the waveform generator. They cannot establish
+precise per-operator costs. Even returning at the second upsampling stage
+took longer than 500 ms and that intermediate tensor cannot be played.
+
+### Removing duplicate preparation
+
+When a reply already split at a sentence boundary, a new ending could
+prevent the preview from recognizing a locally installed first sentence.
+The worker would regenerate the opening and leave the ending until send.
+The regression test failed against the earlier playback code. It now
+checks that correcting the transcript while the first clip loads sends
+only the corrected ending for synthesis. A missing recording leaves the
+worker free for the opening. The same text, split, voice signature,
+temperament, two preview entries and one worker apply. The verified card
+and the final conversation turn still determine what can be spoken.
+
+### Movement
+
+Ground, trails and ecology now share the rendered tile center. During an
+adjacent crossing the existing batches translate with the current player
+until their source tiles change. Previously the ecology could rebuild the
+old placements against the new anchor, then rebuild the new placements.
+Movement and camera input remain immediate. The D-pad reflects its pressed
+state directly and stops if the first accepted input cancels the gesture.
+
+### Production worker browser check
+
+The isolated Chrome run of `scripts/check-novel-voice.js` used the built
+worker, a silent audio sink, one voice and the existing phrase budget.
+Onset estimates the first non-silent scheduled sample after send. The
+continuation gap measures unscheduled time between buffers, excluding
+any silence inside the audio. No microphone or speaker was measured.
+
+| Case | Preparation before send | Estimated onset | Gap |
+| --- | ---: | ---: | ---: |
+| Six fresh utterances | 0 ms | 2,038–5,714 ms | Single buffer |
+| Moss covered the tiny bridge. | 403 ms | 2,697 ms | Single buffer |
+| Luna found a silver leaf. | 4,002 ms | 44 ms | Single buffer |
+| Held sentence and new ending | 2,503 ms | 42 ms | 0 ms |
+| Installed sentence and new ending | 2,503 ms | 39 ms | 0 ms |
+
+The two fresh one-word replies spent 1,979 and 2,005 ms in inference.
+None of the six unprepared replies met 500 ms. Both mixed replies
+synthesized only the new ending, each once, and scheduled two buffers.
+The new endings took 3,710 and 3,882 ms from preview start to PCM.
+The controlled preview intervals are test inputs. Real recognition can
+supply much less time or change the final text.
+
+### Gameplay checks
+
+Desktop Chrome used the dense synthetic save, 1,000 simulated peer rows,
+unavailable external APIs, and 3× CPU throttling with profiling enabled.
+The gameplay run used virtual audio. It measures frame intervals, not
+speaker latency or iPhone memory pressure.
+
+| Phase | Frames | p95 ms | Worst ms | Over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Walking | 2,578 | 33 | 117 | 6 |
+| Flight | 2,839 | 17 | 100 | 3 |
+| Conversation | 1,696 | 17 | 67 | 1 |
+| Building | 1,456 | 17 | 50 | 0 |
+| Bond | 1,087 | 17 | 33 | 0 |
+| Market | 344 | 17 | 50 | 0 |
+
+Five rounds finished with three placements, no recorded game errors and
+no lost WebGL contexts. This failed the no-hitch goal. Five walking gaps
+occurred in the first round. One overlapped a 40 ms pointer move. The
+117 ms interval included a scheduler callback and an animation event.
+The sixth overlapped a 37 ms durable-save worker reply in round three.
+These are overlaps, not attribution of the full interval to a handler.
+
+A separate check drove the touch input path through Chrome DevTools,
+without the sampling profiler. Each run used 48 gestures in eight
+directions with a 220 ms hold, 110 ms between presses and cancellation
+on every fifth gesture starting with the first. Each press had to be
+active while held and inactive after release or cancellation. The normal
+run recorded 1,274 intervals with a maximum of 17 ms. At 3× CPU slowdown
+the run recorded 1,341 intervals with a maximum of 33 ms. Both registered
+movement. Neither reproduced the mixed workload's long frames.
+
+A baseline and a repeat used the same 65-second minimum, dense fixture,
+3× throttle and sampling profiler. The harness finishes its current round
+and flies only when the action is available. The baseline covered two
+rounds, 3,960 intervals and 1,039 walking intervals with a maximum of
+50 ms. The repeat covered three rounds, 4,960 intervals and 1,575 walking
+intervals. Both had a walking p95 of 17 ms and one Market gap of 67 ms.
+The repeat recorded one 83 ms walking interval overlapping a 20 ms save
+timer and a 47 ms scheduler callback. This does not establish a walking
+speedup. The intermittent mixed-workload hitch remains open. There was
+no physical iPhone test or measurement of device memory pressure.

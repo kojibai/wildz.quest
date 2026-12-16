@@ -218,3 +218,52 @@ test("quoted memories keep the entire reply together and render only the exact p
   for(const changed of [full(""),full("Shhh"),full("Nested “quote”."),full("A".repeat(100)),full(words)+" More.",full(words).replace("our","my")])
     assert.equal(callAddress(changed),undefined);
 });
+
+test("an installed opening at a natural speech boundary leaves the worker for the novel ending",async t=>{
+  const before=Object.getOwnPropertyDescriptor(globalThis,"window");
+  Object.defineProperty(globalThis,"window",{value:platform,configurable:true});
+  t.after(()=>{if(before)Object.defineProperty(globalThis,"window",before);else Reflect.deleteProperty(globalThis,"window");});
+  const voice=wildzStreamingVoiceProfile("expression:0000000100000000");
+  const lead="Even through the water, I can hear you.";
+  const tail="A green one just landed on your pack.";
+  const cache=createVoicePhraseCache(),opening=createConversationOpening(cache);
+  const signal=new AbortController().signal;
+  const novel={samples:new Float32Array([9]),sampleRate:24000};
+  const requested:string[]=[];
+  const prepare=(line:string)=>opening.prepare(lead+" "+line,voice,"gentle",async words=>{
+    requested.push(words);
+    return novel;
+  });
+  prepare("I spotted something blue on the bridge.");
+  prepare(tail);
+  const play=opening.take(cache,signal);
+  const unexpected=async()=>assert.fail("no repeated inference after submission");
+  const [first,second]=await Promise.all([lead,tail].map(line=>play(line,voice,"gentle",signal,unexpected)));
+  assert.deepEqual(requested,[tail]);
+  assert.ok(first!.samples.length>1200);
+  assert.equal(second,novel);
+});
+
+test("an absent installed opening leaves the worker free to speak the first sentence offline", async t=>{
+  const before=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const original=globalThis.fetch;
+  let requests=0;
+  globalThis.fetch=async()=>{requests++;throw Error("offline");};
+  Object.defineProperty(globalThis,"window",{value:{...platform,caches:{match:async()=>undefined}},configurable:true});
+  t.after(()=>{
+    globalThis.fetch=original;
+    if(before)Object.defineProperty(globalThis,"window",before);else Reflect.deleteProperty(globalThis,"window");
+  });
+  const voice=wildzStreamingVoiceProfile("expression:0000000200000000");
+  const lead="What's your favorite part of autumn?";
+  const tail="I saw a goldfinch outside the orchard.";
+  const cache=createVoicePhraseCache(),opening=createConversationOpening(cache);
+  const signal=new AbortController().signal;
+  const spoken:string[]=[];
+  const synthesize=async(words:string)=>{spoken.push(words);return {samples:new Float32Array([1]),sampleRate:24000};};
+  opening.prepare(lead+" "+tail,voice,"gentle",synthesize);
+  const play=opening.take(cache,signal);
+  for(const line of [lead,tail])await play(line,voice,"gentle",signal,()=>synthesize(line));
+  assert.equal(requests,0);
+  assert.deepEqual(spoken,[lead,tail]);
+});

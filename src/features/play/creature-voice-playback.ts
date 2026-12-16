@@ -168,13 +168,16 @@ export function createConversationOpening(cache?:PhraseCache) {
       let cursor=0;
       for(let i=0;i<2 && cursor<text.length;i++) {
         const packed=packedCallEnd(text,cursor,line=>!!cache?.has?.(keyFor(line,voice,temperament)));
-        if (!packed && pending.length) break;
         // Use exactly the same split as playback. A held first breath leaves
         // the existing single preview slot free for the next unfamiliar one.
         const boundary=packed ?? nextConversationPhraseEnd(text,cursor,false);
         const end=boundary>cursor ? boundary : nextConversationPhraseEnd(text,cursor,true);
         const line=text.slice(cursor,end).trim();
-        const address=packed ? undefined : callAddress(line);
+        // packedCallEnd requires the entire remainder to be recorded. A
+        // natural first breath can still be installed when the next is new.
+        // Keep playback's split, including short lines voiced as one breath.
+        const recorded=!!packed || (end<text.length && packedCallEnd(line,0)===line.length);
+        const address=recorded ? undefined : callAddress(line);
         const phrase=address?.word ?? line;
         if (address && !cache?.has?.(keyFor(line,voice,temperament))) {
           const key=addressKey(voice,temperament,address.recall);
@@ -190,8 +193,8 @@ export function createConversationOpening(cache?:PhraseCache) {
           continue;
         }
         const existing=previous.find(item=>item.key===key);
-        const live=previous[0];
-        if (!existing && !packed && !render && live?.draft?.running && localNeuralVoiceReady()
+        const live=previous.find(item=>item.draft?.running);
+        if (!existing && !recorded && !render && live?.draft?.running && localNeuralVoiceReady()
           && live.draft.signature===voice.signature && live.draft.temperament===temperament) {
           live.draft.phrase=phrase;
           live.key=key;
@@ -200,19 +203,25 @@ export function createConversationOpening(cache?:PhraseCache) {
         }
         // Release the obsolete worker slot before considering a corrected
         // transcript. Otherwise a correction during startup lost its preview.
-        if (!packed && !existing) for (const item of previous) item.controller.abort();
+        if (!recorded && !existing) for (const item of previous) if (!pending.includes(item)) item.controller.abort();
         if(existing) pending.push(existing);
         else {
           const controller=new AbortController();
-          const draft:Draft|undefined=!packed && !render && localNeuralVoiceIdle(true)
+          const draft:Draft|undefined=!recorded && !render && localNeuralVoiceIdle(true)
             ? {phrase,signature:voice.signature,temperament,running:true} : undefined;
-          const audio=packed ? installedCallAudio(voice,temperament,phrase)
-            : render ? render(phrase,controller.signal)
+          const start=()=>render ? render(phrase,controller.signal)
             : draft ? renderDraft(draft,voice,controller.signal) : undefined;
-          if(audio)pending.push({key,controller,draft,audio:audio.catch(()=>undefined)});
+          // A catalog entry alone does not prove this device has the lead.
+          // On a miss leave the worker available for the first sentence.
+          const lead=pending[0];
+          const audio=recorded ? installedCallAudio(voice,temperament,phrase)
+            : lead ? lead.audio.then(clip=>clip && !controller.signal.aborted ? start() : undefined)
+            : start();
+          if (!audio) break;
+          pending.push({key,controller,draft,audio:audio.catch(()=>undefined)});
         }
         cursor=end;
-        if(!packed)break;
+        if(!recorded)break;
       }
       for(const item of previous) if(!pending.includes(item))item.controller.abort();
     },

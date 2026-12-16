@@ -255,7 +255,7 @@ export function WildsEnvironment({
         {outer ? <><GroundField centerX={centerX} centerZ={centerZ} color={tiles[12]?.ground.base ?? "#4f9254"} player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} terrainPads={terrainPads} />
         <TerrainWaterField centerX={centerX} centerZ={centerZ} player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} terrainPads={terrainPads} />
         <WorldWatercourses player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} />
-        <TrailNetwork player={player} palette={tiles[12]?.trail ?? { base: "#cbb778", edge: "#9b8b56" }} terrainElevation={terrainElevation} />
+        <TrailNetwork centerX={centerX} centerZ={centerZ} player={player} palette={tiles[12]?.trail ?? { base: "#cbb778", edge: "#9b8b56" }} terrainElevation={terrainElevation} />
         <MajorWorldRoutes player={player} palette={tiles[12]?.trail ?? { base: "#cbb778", edge: "#9b8b56" }} terrainElevation={terrainElevation} /></> : null}
       </group>
       <group name="world-layer-mid">
@@ -263,7 +263,7 @@ export function WildsEnvironment({
         {outer && siteRuntime.physical.climbingLandmarks?.length ? <WildsClimbingLandmarks landmarks={siteRuntime.physical.climbingLandmarks} player={player} elevation={terrainElevation} /> : null}
         {outer && siteRuntime.physical.buildingShowcases?.length ? <WildsBuildingShowcases buildings={siteRuntime.physical.buildingShowcases}
           player={player} elevation={terrainElevation} /> : null}
-        {outer ? <><EcologyInstances kaiUPulse={kaiUPulse} bushes={bushes} flowers={flowers} palette={tiles[12]?.canopy} player={player} qualityProfile={qualityProfile} rocks={rocks} siteRuntime={siteRuntime} siteSpaceId={siteSpace.spaceId} terrainElevation={terrainElevation} trees={trees} />
+        {outer ? <><EcologyInstances centerX={centerX} centerZ={centerZ} kaiUPulse={kaiUPulse} bushes={bushes} flowers={flowers} palette={tiles[12]?.canopy} player={player} qualityProfile={qualityProfile} rocks={rocks} siteRuntime={siteRuntime} siteSpaceId={siteSpace.spaceId} terrainElevation={terrainElevation} trees={trees} />
         <FlagshipLandmarkEntrances detail={qualityProfile.tier !== "low"} livingWorld={livingWorld} player={player} terrainElevation={terrainElevation} worldMode={worldMode} />
         <LivingWorldSites player={player} terrainElevation={terrainElevation} world={livingWorld} />
         <AuthoredOverlooks onSelect={onSelectOverlook} player={player} terrainElevation={terrainElevation} />
@@ -591,10 +591,8 @@ function waterLayerGeometry(layer: { positions: readonly number[]; normals: read
   return geometry;
 }
 
-function TrailNetwork({ player, palette, terrainElevation }: { player: PlayState["player"]; palette: WildsBiomeTile["trail"]; terrainElevation: number }) {
+function TrailNetwork({ centerX, centerZ, player, palette, terrainElevation }: { centerX: number; centerZ: number; player: PlayState["player"]; palette: WildsBiomeTile["trail"]; terrainElevation: number }) {
   const readability = useWildsReadability();
-  const centerX = Math.floor(player.x / WILDS_TILE_SIZE);
-  const centerZ = Math.floor(player.z / WILDS_TILE_SIZE);
   const startX = (centerX - STREAM_RADIUS) * WILDS_TILE_SIZE;
   const endX = (centerX + STREAM_RADIUS + 1) * WILDS_TILE_SIZE;
   const startZ = (centerZ - STREAM_RADIUS) * WILDS_TILE_SIZE;
@@ -623,6 +621,7 @@ function TrailNetwork({ player, palette, terrainElevation }: { player: PlayState
 }
 
 function EcologyInstances({
+  centerX, centerZ,
   kaiUPulse,
   bushes,
   flowers,
@@ -635,6 +634,8 @@ function EcologyInstances({
   terrainElevation,
   trees
 }: {
+  centerX: number;
+  centerZ: number;
   kaiUPulse: number;
   bushes: Placement[];
   flowers: Placement[];
@@ -679,8 +680,10 @@ function EcologyInstances({
   // Instance transforms belong to a terrain tile, not each walking sample.
   // Translate their common parent as the player moves; rebuild buffers only
   // when the tile, resource state, or physical ground actually changes.
-  const anchorX = Math.floor(player.x / WILDS_TILE_SIZE) * WILDS_TILE_SIZE;
-  const anchorZ = Math.floor(player.z / WILDS_TILE_SIZE) * WILDS_TILE_SIZE;
+  // Anchor the batch to its source tiles. An urgent step across a seam
+  // only translates the group until the next tile set actually arrives.
+  const anchorX = centerX * WILDS_TILE_SIZE;
+  const anchorZ = centerZ * WILDS_TILE_SIZE;
   const instanceAnchor = useMemo(() => ({ x: anchorX, z: anchorZ }), [anchorX, anchorZ]);
   // Trunk and crown batches share one physical ground sample per tree. This
   // also keeps their work animation rooted on the same construction grade.

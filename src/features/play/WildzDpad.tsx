@@ -3,7 +3,7 @@
 import { Icons } from "@/components/icons";
 import type { WildsInput } from "./game-state";
 import { cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline, type WildsMovementMode } from "./wilds-movement";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
 export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSignal = 0, label }: {
   cameraHeadingRef: RefObject<number>;
@@ -23,7 +23,6 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
   const gestureRevisionRef = useRef(0);
   const input = useRef(onInput);
   const mode = useRef(movementMode);
-  const [active, setActive] = useState(false);
   const knobRef = useRef<HTMLElement>(null);
 
   input.current = onInput;
@@ -54,7 +53,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
     lastDriven.current = null;
     vector.current = { x: 0, z: 0 };
     if (knobRef.current) knobRef.current.style.transform = "translate(0px, 0px)";
-    setActive(false);
+    if (target) target.ariaPressed = "false";
     try {
       if (pointerId !== null && target?.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
     } catch { /* Ref cancellation also works when capture is unavailable. */ }
@@ -138,7 +137,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
     <button
       aria-label={label || `Movement trackpad. ${movementMode === "run" ? "Running" : "Walking"}. Hold and drag in any direction to travel.`}
       onKeyDown={event=>{const directions:Record<string,{x:number;z:number}>={ArrowUp:{x:0,z:-1},ArrowDown:{x:0,z:1},ArrowLeft:{x:-1,z:0},ArrowRight:{x:1,z:0}};if(directions[event.key]){event.preventDefault();event.stopPropagation();emitMovement(directions[event.key]);}}}
-      aria-pressed={active}
+      aria-pressed={false}
       className="wildz-dpad"
       onLostPointerCapture={release}
       onPointerCancel={release}
@@ -148,11 +147,14 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
         activePointerIdRef.current = event.pointerId;
         captureTargetRef.current = event.currentTarget;
         boundsRef.current = event.currentTarget.getBoundingClientRect();
+        // The knob and pressed state belong to the same live gesture.
+        // Set both before input can synchronously cancel or replace it.
+        event.currentTarget.ariaPressed = "true";
         dragging.current = true;
         const next = update(event);
         emitMovement(next);
+        if (activePointerIdRef.current !== event.pointerId) return;
         startRepeat();
-        setActive(true);
         try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* capture is optional */ }
       }}
       onPointerMove={(event) => {
