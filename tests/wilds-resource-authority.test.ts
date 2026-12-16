@@ -80,7 +80,8 @@ describe("deterministic sparse Wilds resource authority", () => {
     assert.equal(wildsResourceAuthorityDiagnostics().regionsBuilt, built);
     for (let index = 0; index < 140; index += 1) projectWildsResourceRegion(index, -index);
     assert.equal(wildsResourceAuthorityDiagnostics().regionCacheSize <= 96, true);
-    assert.throws(() => projectWildsResourceRegion(3_906_250, 0), /region_x_invalid/);
+    assert.ok(projectWildsResourceRegion(3_906_250, 0).every(source => source.position.x > 500_000_000));
+    assert.throws(() => projectWildsResourceRegion(Number.MAX_SAFE_INTEGER, 0), /region_x_invalid/);
     assert.throws(() => projectWildsResourceRegion(Number.NaN, 0), /region_x_invalid/);
     assert.throws(() => wildsResourceRegionForPosition({ x: Number.NaN, z: 0 }), /position_invalid/);
     assert.throws(() => wildsResourceRegionForPosition({ x: 0, z: Number.POSITIVE_INFINITY }), /position_invalid/);

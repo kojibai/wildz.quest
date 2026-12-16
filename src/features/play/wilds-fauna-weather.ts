@@ -2,7 +2,7 @@ import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 import type { WildsKaiWeatherSample } from "./wilds-kai-wind";
 import type { WildsFaunaAttentionPose } from "./wilds-presence-motion";
 import { queryWildsObstacles, type WildsObstacleIndex, type WildsTerrainObstacle } from "./wilds-terrain-obstacles";
-import { writeWildsWeatherExposure } from "./wilds-weather-exposure";
+import { underWildsCover, writeWildsWeatherExposure } from "./wilds-weather-exposure";
 
 // Stay on the cheap path in still, comfortable air. Outside that band
 // animals tuck in against the cold or narrow their eyes in the heat.
@@ -106,7 +106,7 @@ export function writeFaunaWeather(
 export type TrailWeatherPose = { pitch: number; lean: number; shake: number; squint: number };
 
 export function createTrailWeather() {
-  return { exposure: createFaunaExposure(), pitch: 0, lean: 0, shake: 0, squint: 0 };
+  return { exposure: createFaunaExposure(), noticed: -Infinity, roofYaw: 0, pitch: 0, lean: 0, shake: 0, squint: 0 };
 }
 
 /** Each visible companion samples its own footing. A roof can cover the
@@ -117,7 +117,24 @@ export function writeTrailWeather(
   curious: boolean, careful: boolean, attentive: boolean, variant = 0
 ) {
   const state = pose.exposure;
+  const wasWet = state.rainedOn, previous = state.last;
   sampleExposure(state, point, point.y, weather, cover, now, variant);
+  // On the first drops, glance at a nearby finished roof. Reuse the
+  // exposure query, and never redirect movement or interrupt speech.
+  if (!state.rainedOn || attentive || previous > now || now - previous > 500) pose.noticed = -Infinity;
+  if (state.rainedOn && !wasWet && !attentive && now - previous <= 500 && now >= previous) {
+    let nearest = 36;
+    for (const solid of state.solids) {
+      if (solid.kind !== "structure" || solid.shape?.kind !== "box") continue;
+      const shape = solid.shape;
+      if (!underWildsCover(solid.position.y-shape.halfY-point.y,0,0,shape.halfX,shape.halfZ)) continue;
+      const dx=solid.position.x-point.x, dz=solid.position.z-point.z, d=dx*dx+dz*dz;
+      if (d >= nearest) continue;
+      nearest=d;
+      pose.roofYaw=Math.atan2(dx,dz);
+      pose.noticed=now;
+    }
+  }
   const strength = state.load * (attentive ? .22 : 1);
   const cross = (weather.windX * Math.cos(heading) - weather.windZ * Math.sin(heading)) / Math.max(1, weather.windSpeed);
   const catchSnow = curious && !careful && weather.precipitation > .04 && weather.snow && !weather.storm && !state.exposure.sheltered;
@@ -139,4 +156,13 @@ export function trailWeatherAt(
       pose.exposure.load <= .001 && now - pose.exposure.shedAt >= 675)) return undefined;
   writeTrailWeather(pose, point, heading, weather, cover, now, curious, careful, attentive, variant);
   return pose;
+}
+
+export function shelterGlance(pose: ReturnType<typeof createTrailWeather>, heading:number, now:number, bond:number) {
+  const age=now-pose.noticed;
+  if(age<=0 || age>=1360) return 0;
+  const delta=pose.roofYaw-heading;
+  const yaw=Math.atan2(Math.sin(delta),Math.cos(delta));
+  const ease=Math.sin(Math.PI*age/1360);
+  return Math.max(-.64, Math.min(.64,yaw))*ease*ease*(.6+.4*Math.min(1,bond/100));
 }

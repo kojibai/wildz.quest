@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import { WILDS_FLAGSHIP_LANDMARKS } from "./wilds-landmarks";
 import { WILDS_AUTHORED_OVERLOOKS, WILDS_MAJOR_ROUTES, WILDS_NAMED_REGIONS } from "./wilds-world-geography";
 
@@ -37,12 +38,12 @@ function quantize(value: number) {
   return Math.round(value * 1_000_000) / 1_000_000;
 }
 
-function smoothstep(value: number) {
+export function smoothstep(value: number) {
   const safe = clamp(value, 0, 1);
   return safe * safe * (3 - 2 * safe);
 }
 
-function hashGrid(x: number, z: number, salt: number) {
+export function hashGrid(x: number, z: number, salt: number) {
   let value = Math.imul(x ^ salt, 0x85ebca6b) ^ Math.imul(z ^ (salt >>> 1), 0xc2b2ae35);
   value ^= value >>> 16;
   value = Math.imul(value, 0x7feb352d);
@@ -66,13 +67,19 @@ function valueNoise(x: number, z: number, scale: number, salt: number) {
   return north + (south - north) * tz;
 }
 
-function unmaskedElevation(x: number, z: number) {
-  const continental = valueNoise(x, z, 220, 0x41c64e6d) * 6.2;
-  const regional = valueNoise(x, z, 82, 0x9e3779b9) * 8.4;
-  const ridgeNoise = valueNoise(x, z, 128, 0x27d4eb2d);
+export const reliefBands = [[220, 0x41c64e6d], [82, 0x9e3779b9], [128, 0x27d4eb2d], [24, 0x165667b1]] as const;
+export function combineWildsRelief(continental: number, regional: number, ridgeNoise: number, local: number) {
   const ridges = Math.pow(Math.abs(ridgeNoise), 1.65) * 9.2 - 2.4;
-  const local = valueNoise(x, z, 24, 0x165667b1) * 1.35;
-  return clamp(continental + regional + ridges + local, WILDS_TERRAIN_MIN_ELEVATION, TERRAIN_MAX);
+  return clamp(continental * 6.2 + regional * 8.4 + ridges + local * 1.35, WILDS_TERRAIN_MIN_ELEVATION, TERRAIN_MAX);
+}
+
+function unmaskedElevation(x: number, z: number) {
+  return combineWildsRelief(
+    valueNoise(x, z, reliefBands[0][0], reliefBands[0][1]),
+    valueNoise(x, z, reliefBands[1][0], reliefBands[1][1]),
+    valueNoise(x, z, reliefBands[2][0], reliefBands[2][1]),
+    valueNoise(x, z, reliefBands[3][0], reliefBands[3][1])
+  );
 }
 
 // The authored routes are immutable. Compute segment invariants once instead of
@@ -168,7 +175,7 @@ function overlookMaskedElevation(x: number, z: number, elevation: number) {
 }
 
 function finiteCoordinate(value: number) {
-  return Number.isFinite(value) ? clamp(value, -500_000_000, 500_000_000) : 0;
+  return Number.isFinite(value) ? clamp(value, -NUMERIC_SPAN, NUMERIC_SPAN) : 0;
 }
 
 // Outside the authored footprints the entire normal stencil can use the
@@ -228,9 +235,9 @@ function classifySurface(elevation: number, slope: number, routeDistance: number
   return "grass";
 }
 
-function gradientAt(safeX: number, safeZ: number) {
-  const riseX = (wildsTerrainElevation(safeX + NORMAL_SAMPLE_DISTANCE, safeZ) - wildsTerrainElevation(safeX - NORMAL_SAMPLE_DISTANCE, safeZ)) / (NORMAL_SAMPLE_DISTANCE * 2);
-  const riseZ = (wildsTerrainElevation(safeX, safeZ + NORMAL_SAMPLE_DISTANCE) - wildsTerrainElevation(safeX, safeZ - NORMAL_SAMPLE_DISTANCE)) / (NORMAL_SAMPLE_DISTANCE * 2);
+function gradientAt(safeX: number, safeZ: number, sample = wildsTerrainElevation) {
+  const riseX = (sample(safeX + NORMAL_SAMPLE_DISTANCE, safeZ) - sample(safeX - NORMAL_SAMPLE_DISTANCE, safeZ)) / (NORMAL_SAMPLE_DISTANCE * 2);
+  const riseZ = (sample(safeX, safeZ + NORMAL_SAMPLE_DISTANCE) - sample(safeX, safeZ - NORMAL_SAMPLE_DISTANCE)) / (NORMAL_SAMPLE_DISTANCE * 2);
   return { riseX, riseZ, slope: quantize(Math.hypot(riseX, riseZ)) };
 }
 
@@ -248,11 +255,12 @@ export function sampleWildsTerrainShape(x: number, z: number) {
   const safeX = finiteCoordinate(x), safeZ = finiteCoordinate(z);
   const route = localRoute(safeX, safeZ);
   const elevation = elevationAt(safeX, safeZ, route);
-  const { riseX, riseZ, slope } = gradientAt(safeX, safeZ);
+  return terrainShapeAt(safeX, safeZ, elevation, wildsTerrainElevation, route ? quantize(route.distance) : Infinity);
+}
+
+export function terrainShapeAt(x: number, z: number, elevation: number, sample: typeof wildsTerrainElevation, routeDistance = Infinity) {
+  const { riseX, riseZ, slope } = gradientAt(x, z, sample);
   const normalLength = Math.hypot(riseX, 1, riseZ) || 1;
-  // Surface classification only uses the 0.55 m trail band, wholly inside
-  // the elevation blend. Unbounded distance queries still scan every route.
-  const routeDistance = route ? quantize(route.distance) : Infinity;
   const surface = classifySurface(elevation, slope, routeDistance);
   const normal = {
     x: quantize(-riseX / normalLength),

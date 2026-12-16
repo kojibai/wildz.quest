@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import { wildsCaveExteriorSolids } from "./wilds-cave-exterior";
 import { sampleWildsTerrain, WILDS_LANDMARK_LEVEL_APRON, wildsTerrainElevation } from "./wilds-terrain-authority";
 import { WAYFINDER_HOLLOW } from "./wilds-settlements";
@@ -13,7 +14,7 @@ export const WILDS_DISCOVERY_SITE_REGION_SIZE = 128;
 const SITES_PER_REGION = 4;
 const MAX_REGION_CACHE_SIZE = 96;
 const MAX_NEIGHBORHOOD_CACHE_SIZE = 48;
-const WILDS_SITE_WORLD_LIMIT = 500_000_000;
+const WILDS_SITE_WORLD_LIMIT = NUMERIC_SPAN;
 const MIN_SITE_REGION = Math.floor(-WILDS_SITE_WORLD_LIMIT / WILDS_DISCOVERY_SITE_REGION_SIZE);
 const MAX_SITE_REGION = Math.ceil(WILDS_SITE_WORLD_LIMIT / WILDS_DISCOVERY_SITE_REGION_SIZE) - 1;
 const SURFACE_INDEX_CELL_SIZE = 16;

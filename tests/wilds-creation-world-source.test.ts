@@ -7,7 +7,7 @@ import { emptyAdventureCondition } from '../src/features/play/adventure/card-con
 import { sealCollectedCard } from '../src/features/play/portable-card';
 import { projectWildsResourceRegion } from '../src/features/play/wilds-resource-authority';
 import { createWildsMaterialHarvest, initialWildsHarvestedSourceState } from '../src/features/play/wilds-steward-construction';
-import { initialWildsWorldProjection, checkpointWildsWorld, replayWildsWorld, reduceWildsWorldEvent, type WildsWorldProjection } from '../src/features/play/wilds-world-state';
+import { usesHeldCreationMaterials, initialWildsWorldProjection, checkpointWildsWorld, replayWildsWorld, reduceWildsWorldEvent, type WildsWorldProjection } from '../src/features/play/wilds-world-state';
 import { WildsWorldService } from '../src/features/play/wilds-world-service';
 import { assertWildsCreationOutboxContinuity, createWildsWorldEdgeAdmissionQueue, persistWildsWorldCommandDurably, restoreWildsWorldEdgeSource, preserveWildsConstructionHistory, type WildsWorldOutboxEntry } from '../src/features/play/wilds-world-outbox';
 import { createWildsWorldEvent } from '../src/features/play/wilds-world-event';
@@ -313,6 +313,7 @@ test('world controller installs real finite admission and refuses a crew conditi
   let condition = f.condition, invalidate = false, writes = 0;
   const queue = createWildsWorldEdgeAdmissionQueue({ initialProjection: f.world, persist: async candidate => { writes++; await persistWildsWorldCommandDurably(candidate, storage); } });
   const controller = createWorldCreationController({ environment: () => ({ ownerId: actorId, worldId: f.world.worldId, spaceId: f.context.spaceId }), world: queue.current, crew: () => ({ cards: [f.card], conditions: { [f.card.id]: condition } }), position: () => f.context.pose.position, compileContext: (plan: CreationPlan) => ({ ...f.context, pose: plan.pose, sourceHead: creationWorldSourceHead(queue.current()) }), admit: async (command, beforeAdmit) => {
+    assert.equal(usesHeldCreationMaterials(entry(command),actorId,queue.current(),null,new Set()),true);
     if (invalidate) condition = { ...condition, life: 'dead' };
     const projection = await queue.admit(entry(command), { beforeAdmit });
     return { projection, events: [] };
@@ -611,4 +612,21 @@ test('installed controller commits a selected current object edit through the ex
   failPersistence = true;
   assert.equal((await controller.commit(nextDefinition, next.plan, [f.card.id], { instanceId: admitted.instanceId, head: admitted.head, definitionDigest: admitted.definitionDigest })).status, 'unknown');
   assert.equal(controller.snapshot().instances[admitted.instanceId].head, admitted.head); assert.equal(projects, 2);
+});
+
+test('held timber uses the edge regardless of crew provenance, never a shared, spent or locked lot', () => {
+  const {world, command, lotId} = fixture();
+  const local = (candidate = command, projection = world, shared: WildsWorldProjection | null = null, locked = new Set<string>()) =>
+    usesHeldCreationMaterials(entry(candidate), actorId, projection, shared, locked);
+  assert.equal(local(),true);
+  assert.equal(local(command,world,initialWildsWorldProjection()),true);
+  assert.equal(local(command,world,world),false);
+  assert.equal(local(command,world,null,new Set([lotId])),false);
+  assert.equal(local({...command,resources:[]}),false);
+  assert.equal(local({...command,resources:command.resources.map(lot=>({...lot,head:'wrong'}))}),false);
+  assert.equal(usesHeldCreationMaterials(entry(command),'other',world,null,new Set()),false);
+  for (const field of ['materialCustody','consumedMaterialLots','reservedMaterialLots','storedMaterialLots','applicationSourceCustody']) {
+    const changed = {...world,[field]:{[lotId]:{ownerReceizId:actorId}}};
+    assert.equal(local(command,changed),false,field);
+  }
 });

@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import { architecturalSnap } from "./wilds-architectural-snap";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 import { WILDS_BUILD_FLAT_APRON, projectWildsBuildFootprint } from './wilds-build-ground';
@@ -210,7 +211,7 @@ function blueprintDigest(blueprint: WildsBlueprintPreview) {
 
 function finitePoint(point: Point3) {
   return Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z)
-    && Math.abs(point.x) <= 500_000_000 && Math.abs(point.z) <= 500_000_000 && Math.abs(point.y) <= 100_000;
+    && Math.abs(point.x) <= NUMERIC_SPAN && Math.abs(point.z) <= NUMERIC_SPAN && Math.abs(point.y) <= 100_000;
 }
 
 function nearestAnchor(anchors: readonly WildsBlueprintAnchor[], pointer: Point3) {

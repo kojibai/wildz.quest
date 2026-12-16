@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import type {
   ReceizClient,
   ReceizWorldAuthorityV1,
@@ -162,7 +163,7 @@ type PreviewResult = Readonly<{ ok: true; preview: WildsExcavationPreview }>
 type AdmissionResult = Readonly<{ ok: true; graph: WildsExcavationGraph; receiptId: string }>
   | Readonly<{ ok: false; code: string; writes: 0; graph: WildsExcavationGraph }>;
 
-const WORLD_LIMIT = 500_000_000;
+const WORLD_LIMIT = NUMERIC_SPAN;
 const MAX_SEGMENT_LENGTH = 48;
 const PHYSICAL_CACHE_LIMIT = 48;
 const physicalGraphCache = new Map<WildsExcavationGraph, WeakMap<WildsExcavationViewerAccess, Readonly<{ segments: readonly Readonly<{

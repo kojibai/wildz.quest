@@ -60,7 +60,7 @@ export function createPlacementFixture(scope?:{ownerId:string;storageKey:string;
       const projection = await queue.admit({ schema: 'receiz.wilds_world_outbox_entry.v1', actorId: owner, guestId: 'fixture:creation-placement', command, queuedAt: capturedAt }, { beforeAdmit });
       sessionStorage.setItem(saveKey, JSON.stringify(checkpointWildsWorld(projection)));
       return { projection, events: [] };
-    }, project: worker.project });
+    }, warmProjection: worker.warm, project: worker.project });
   const commit = async (definition: typeof proposal.definition, plan: Parameters<typeof controller.commit>[1], workers: readonly string[], selected: Parameters<typeof controller.commit>[3], previewContext?: CreationCompileContext) => {
     if (previewContext) activeCompileContexts.set(plan.digest, {
       ...context, budget: previewContext.budget, ...(previewContext.evolution ? { evolution: previewContext.evolution } : {})

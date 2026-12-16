@@ -58,8 +58,12 @@ export function useFieldGames({owner, peers, sharePlay, card, space, building, b
   const seat = atTable && card ? JSON.stringify([owner, card.id, table.id]) : null;
   const hand = seat && deal?.id === seat ? deal.hand : undefined;
   const tableId = table?.id, cardId = card?.id;
-  const lit = useMemo(() => Boolean(tableId && cardId && memories.some(memory => memory.companionId === cardId &&
-    (memory.subjectId === "lantern:" + tableId || memory.subjectId === "circuit:" + tableId))), [tableId, cardId, memories]);
+  const lit = useMemo(() => {
+    if (!tableId || !cardId) return false;
+    const lantern = "lantern:" + tableId, circuit = "circuit:" + tableId;
+    return memories.some(memory => memory.companionId === cardId &&
+      (memory.subjectId === lantern || memory.subjectId === circuit));
+  }, [tableId, cardId, memories]);
   const site = prism ? { ...prism.position, id: prism.id, name: prism.name } : building && !hall
     && Math.abs(space.position.x - building.entrance.x) <= 1.8
     && Math.hypot(space.position.x - building.entrance.x, space.position.z - building.entrance.z) < 4.5
@@ -150,10 +154,14 @@ export function useFieldGames({owner, peers, sharePlay, card, space, building, b
   const playing = Boolean(hand || race);
   const dx = gate ? gate.x - space.position.x : 0, dz = gate ? gate.z - space.position.z : 0;
   const bearing = ["N","NE","E","SE","S","SW","W","NW"][(Math.round(Math.atan2(dx,-dz)*4/Math.PI)+8)%8];
+  const split = race?.leadMs;
+  const pace = split === undefined ? undefined : Math.abs(split)<50 ? "Level with the light"
+    : (Math.abs(split)/1000).toFixed(1)+" s "+(split>0 ? "ahead" : "behind");
+  const hallHint = hall && counter && grounded && !atTable && !guest && !playing;
   const controls = race ? <>
     <div className={styles.info} role="status">
       {gate ? <><strong>{race.index ? "Gate "+(race.index+1)+" of "+race.gates.length : "Reach the first flags"}</strong>
-        <span>{!grounded ? "Land to pass the gate" : Math.ceil(Math.hypot(dx,dz))+" m · "+bearing+" · Beat the light in "+(race.targetMs/1000).toFixed(1)+" s"}</span></>
+        <span>{!grounded ? "Land to pass the gate" : Math.ceil(Math.hypot(dx,dz))+" m · "+bearing+" · "+(pace ?? "Beat the light in "+(race.targetMs/1000).toFixed(1)+" s")}</span></>
         : <><strong>{name} · {(race.elapsed! / 1000).toFixed(1)} s</strong><span>{race.prism?.reward?.label ?? race.name} · {race.elapsed! <= race.targetMs ? "Beat the light!" : "Finish"}</span></>}
       {raceStatus}
       {best && <span className={styles.rival}>{best.name} · {(best.ms/1000).toFixed(1)} s{race.elapsed !== undefined &&
@@ -175,7 +183,10 @@ export function useFieldGames({owner, peers, sharePlay, card, space, building, b
   </> : atTable ? <>{tableStatus}<button type="button" onClick={() => play(dealLanternHand())}>
     <Spade size={15}/>{guest ? "Join "+guest.handle+" · Lantern 21" : (lit ? "Lantern lit · " : "")+"Play 21 with "+name}</button></>
     : site && grounded ? <button type="button" onClick={start}><Flag size={15}/>{runner ? "Race "+runner.handle : (prism ? "Prism Circuit" : "Trail race")+" with "+name}</button>
-    : tableStatus || raceStatus;
-  return {scene, playing, controls:controls && <aside className={styles.strip} data-active={playing || !!guest || !!runner} aria-label={race || (!guest && !atTable) ? "Trail race" : "Lantern 21"}
-    onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>{controls}</aside>};
+    : hallHint ? <div className={styles.info}>
+      <strong>{lit ? "Back with "+name : "Lantern 21"}</strong>
+      <span>Walk to the rear counter · {Math.ceil(Math.hypot(counter.x-space.position.x,counter.z-space.position.z))} m</span>
+    </div> : tableStatus || raceStatus;
+  return {scene, playing, controls:controls && <aside className={styles.strip} data-active={playing || !!guest || !!runner || !!hallHint} aria-label={race || (!guest && !atTable && !hallHint) ? "Trail race" : "Lantern 21"}
+    style={hallHint ? {pointerEvents:"none"} : undefined} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>{controls}</aside>};
 }

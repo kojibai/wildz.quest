@@ -22,7 +22,7 @@ import moments from "../src/features/play/field-moment-packs.json" with { type: 
 import work from "../src/features/play/field-work-packs.json" with {type:"json"};
 import { workLines, fieldMomentLines } from "../src/features/play/field-voice-lines";
 import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
-import { packedCallAudio, packedCallEnd, fitFieldTempo, fitFieldTempoDuringPlay, packedFieldAudio, primeCallPack } from "../src/features/play/field-voice-pack";
+import { installedCallAudio, packedCallAudio, packedCallEnd, fitFieldTempo, fitFieldTempoDuringPlay, packedFieldAudio, primeCallPack } from "../src/features/play/field-voice-pack";
 import { listeningLine } from "../src/features/play/creature-conversation";
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 import { createWorkerHarness } from "./support/pwa-worker-harness";
@@ -212,6 +212,21 @@ test("exact phrases select the proof family, rejecting corruption, altered words
   assert.ok(both.every(audio=>audio?.samples.length));
   assert.equal(paths.length,start+2,"paired reply shares one additional request");
   assert.ok(replies.packs.some(pack=>pack.url===paths.at(-1) && pack.voice==="af_heart" && pack.share===.05));
+  let probes=0;
+  Object.assign(fake,{caches:{match:async(url:string)=>{
+    probes++;
+    return new Response(readFileSync("public"+url));
+  }}});
+  const shared=await Promise.all([installedCallAudio(a,"gentle",line),packedCallAudio(a,"gentle",line)]);
+  assert.equal(probes,1);
+  assert.ok(shared[1]?.samples.length);
+  assert.equal(paths.length,start+2);
+  Object.assign(fake,{caches:{match:async()=>undefined}});
+  await installedCallAudio(a,"gentle",lead);
+  assert.equal(paths.length,start+2,"a probe cannot download on its own");
+  const [,promoted]=await Promise.all([installedCallAudio(a,"gentle",lead),packedCallAudio(a,"gentle",lead)]);
+  assert.ok(promoted?.samples.length);
+  assert.equal(paths.length,start+3);
 });
 
 test("temperament changes duration without shifting the voice fundamental",()=>{

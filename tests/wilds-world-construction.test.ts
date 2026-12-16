@@ -172,7 +172,7 @@ describe("nonphysical Wilds blueprint mode", () => {
     assert.equal(wrongAnchor.valid, false);
     assert.equal(wrongAnchor.cues.includes("needs-structure-anchor"), true);
     assert.throws(() => previewWildsBlueprintPlacement({ ...base, kind: "foundation", physical: { terrainY: 0, waterline: null, anchors: [], solids: [{ id: "bad", center: { x: 0, y: Number.NaN, z: 0 }, halfExtents: { x: 1, y: 1, z: 1 } }] } }), /physical_evidence_invalid/);
-    assert.throws(() => previewWildsBlueprintPlacement({ ...base, pointer: { x: 500_000_001, y: 0, z: 0 }, kind: "foundation", physical: { terrainY: 0, waterline: null, anchors: [], solids: [] } }), /pointer_invalid/);
+    assert.throws(() => previewWildsBlueprintPlacement({ ...base, pointer: { x: Number.MAX_SAFE_INTEGER, y: 0, z: 0 }, kind: "foundation", physical: { terrainY: 0, waterline: null, anchors: [], solids: [] } }), /pointer_invalid/);
     assert.throws(() => previewWildsBlueprintPlacement({ ...base, pointer: { x: Number.NaN, y: 0, z: 0 }, kind: "foundation", physical: { terrainY: 0, waterline: null, anchors: [], solids: [] } }), /pointer_invalid/);
   });
 

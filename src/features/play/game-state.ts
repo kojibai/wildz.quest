@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN, numericAxis } from "./wilds-world-address";
 import { noteTrailContact } from "./wilds-trail-guidance";
 import { trailCard } from "./trail-card-index";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "./wilds-player-body";
@@ -321,8 +322,8 @@ export type PlayState = {
 };
 
 export const worldBounds = {
-  min: -500_000_000,
-  max: 500_000_000,
+  min: -NUMERIC_SPAN,
+  max: NUMERIC_SPAN - .000001,
   analogStep: 0.42,
   step: 1.05
 } as const;
@@ -727,7 +728,7 @@ function restorePlayStateSource(
     const parsed = JSON.parse(value) as { schema?: unknown; state?: unknown };
     if ((parsed.schema !== PLAY_SAVE_SCHEMA && !LEGACY_PLAY_SAVE_SCHEMAS.has(String(parsed.schema))) || !parsed.state || typeof parsed.state !== "object") return recover();
     const saved = parsed.state as Partial<PlayState>;
-    if (!saved.player || typeof saved.player.x !== "number" || typeof saved.player.z !== "number") return recover();
+    if (!saved.player) return recover();
     // Complete saves overwrite every owner-specific default. Only incomplete legacy
     // envelopes need a newly issued fallback starter for their missing defaults.
     const fallback = Array.isArray(saved.discoveredCardIds) && typeof saved.lastEvent === "string"
@@ -845,10 +846,9 @@ function restorePlayStateSource(
     const hearttreeSquadAssetIds = [...new Set(requestedHearttreeSquad)]
       .filter((id): id is string => typeof id === "string" && livingInventory.some((asset) => asset.id === id))
       .slice(0, 3);
-    const restoredPlayer = {
-      x: clamp(saved.player.x, worldBounds.min, worldBounds.max),
-      z: clamp(saved.player.z, worldBounds.min, worldBounds.max)
-    };
+    // A damaged legacy pose cannot invalidate the Explorer's carried cards.
+    const restoredPlayer = numericAxis(saved.player.x) && numericAxis(saved.player.z)
+      ? { x: saved.player.x, z: saved.player.z } : fallback.player;
     const restoredWorldAdditions = normalizeOwnedWorldAdditions(saved.ownedWorldAdditions,ownerReceizId);
     const restoredSiteSpace = restoreWildsBurrowSpace(saved.siteSpace,restoredWorldAdditions.burrows??{},physical=>composeWildsInteriorConstruction(physical,{structures:restoredWorldAdditions.structures,constructionComponents:restoredWorldAdditions.constructionComponents??{},constructionMaterialContributions:restoredWorldAdditions.constructionMaterialContributions??{},constructionWorkContributions:restoredWorldAdditions.constructionWorkContributions??{}})) ?? normalizeWildsSiteSpaceState(saved.siteSpace, { x: restoredPlayer.x, y: wildsTerrainElevation(restoredPlayer.x, restoredPlayer.z), z: restoredPlayer.z });
     const restoredLivestock = restoreWildsLivestockState(saved.playerLivestock, ownerReceizId);

@@ -188,6 +188,25 @@ function creationWorldFloorY(world: WildsWorldProjection, x: number, z: number):
   return sampleWildsConstructionTerrainAt(projectWildsConstructionTerrain(world), x, z, sampleWildsBuildGround(x, z).elevation);
 }
 
+// Filter the keyed world once before sorting and verifying. Spent lots,
+ // unrelated materials and other players' inventories cannot fund this plan.
+export function selectWorldCreationResources(world: WildsWorldProjection, actorId: string,
+  budget: CreationCompileContext['budget'], required: CreationCompileContext['budget']) {
+  const candidates = [];
+  const heads: Record<string, string> = Object.create(null), custody: Record<string, string> = Object.create(null);
+  for (const id in world.materialLots) {
+    const lot = world.materialLots[id];
+    if (!Object.hasOwn(world.materialLots,id) || lot.lotId !== id || !required[lot.kind] || !budget[lot.kind] ||
+        Object.hasOwn(world.consumedMaterialLots,id) || Object.hasOwn(world.reservedMaterialLots,id) ||
+        Object.hasOwn(world.storedMaterialLots,id) || wildsMaterialCustodian(world,lot) !== actorId) continue;
+    heads[id] = lot.head;
+    custody[id] = actorId;
+    candidates.push(lot);
+  }
+  const empty = new Set<string>();
+  return selectCreationResources(candidates,budget,required,{actorId,heads,custody,spent:empty,reserved:empty,stored:empty});
+}
+
 export function creationWorldAvailability(world: WildsWorldProjection, actorId: string) {
   return {
     actorId,
@@ -288,7 +307,7 @@ export function resolveWorldCreationBuild(world: WildsWorldProjection, command: 
     const previousPhysical = projectCreationPhysical(prior!.instance, prior!.command.definition, compileWorldCreationSource(prior!));
     if (!creationWorldReplacementSafe(previousPhysical.solids, fresh.plan.chunks.flatMap(chunk => chunk.solids), command.actorPosition)) throw Error('creation_world_occupied_replacement_required');
   }
-  const selected = selectCreationResources(Object.values(world.materialLots), context.budget, fresh.plan.requiredResources, creationWorldAvailability(world, actorId));
+  const selected = selectWorldCreationResources(world, actorId, context.budget, fresh.plan.requiredResources);
   if (Object.keys(selected.deficits).length || selected.lots.length > CREATION_WORLD_RULE.maximumMaterialLots || constructionProofDigest(selected.lots) !== constructionProofDigest(command.resources)) throw Error('creation_world_materials_unavailable');
   if (command.placementSourceHead !== undefined && command.placementSourceHead !== creationPlacementSourceHead(world, context, selected.lots)) throw Error('creation_world_placement_source_changed');
   assertAdmittedWorldCreationPlacement(world, fresh.plan,context);

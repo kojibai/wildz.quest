@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 import { sampleWildsTerrain } from "./wilds-terrain-authority";
 import { wildsTerrainObstaclesForTile, type WildsTerrainObstacle } from "./wilds-terrain-obstacles";
@@ -6,7 +7,7 @@ import { wildsTerrainObstaclesForTile, type WildsTerrainObstacle } from "./wilds
 // proof objects and cannot mutate a source or inventory.
 
 export const WILDS_RESOURCE_REGION_SIZE = 128;
-const WORLD_LIMIT = 500_000_000;
+const WORLD_LIMIT = NUMERIC_SPAN;
 const MIN_REGION = Math.floor(-WORLD_LIMIT / WILDS_RESOURCE_REGION_SIZE);
 const MAX_REGION = Math.ceil(WORLD_LIMIT / WILDS_RESOURCE_REGION_SIZE) - 1;
 const LEGACY_SOURCES_PER_REGION = 6;

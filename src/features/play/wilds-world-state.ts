@@ -262,6 +262,26 @@ export function hasHeldWildsConstructionMaterials(input: Readonly<{
   });
 }
 
+/** Choose the existing edge queue only for the Explorer's own lots.
+ * Worker custody is independently verified by the build admission fence. */
+export function usesHeldCreationMaterials(
+  entry: import("./wilds-world-outbox").WildsWorldOutboxEntry,
+  owner: string, world: WildsWorldProjection | null, source: WildsWorldProjection | null,
+  locks: ReadonlySet<string>
+) {
+  const { command, actorId } = entry;
+  if (actorId !== owner || !world || entry.admittedSource ||
+      (command.type !== "creation.construct" && command.type !== "creation.evolve") ||
+      command.definition?.creatorId !== owner || command.context?.worldId !== world.worldId ||
+      source?.creations?.[command.instanceId]) return false;
+  // Any lot already in the shared journal must still win its reservation check.
+  if (!Array.isArray(command.resources) || command.resources.some(({id}) =>
+      world.materialLots[id]?.ownerReceizId !== owner || world.materialCustody?.[id] ||
+      source?.materialLots[id] || source?.materialCustody?.[id] || source?.applicationSourceCustody?.[id] ||
+      source?.consumedMaterialLots[id] || source?.reservedMaterialLots[id] || source?.storedMaterialLots[id])) return false;
+  return hasHeldWildsConstructionMaterials({world,actorId,command,lockedMemberIds:locks});
+}
+
 export function initialWildsWorldProjection(): WildsWorldProjection {
   return {
     creations: {},

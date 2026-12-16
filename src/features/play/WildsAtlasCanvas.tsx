@@ -10,8 +10,9 @@ import { WILDS_REGION_SIZE } from "./multiplayer-core";
 import type { WildsCrewMapMarker } from "./wilds-crew-map";
 import { wildsAtlasMapBounds, type WildsAtlasProjection } from "./wilds-world-atlas";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
+import { atlasOverview, atlasSurface, type AtlasSurface } from "./wilds-atlas-surface";
 import { shadeAtlasRelief } from "./wilds-atlas-relief";
-import { sampleWildsTerrain, wildsTerrainElevation, type WildsTerrainSurface } from "./wilds-terrain-authority";
+import { sampleWildsTerrainShape, wildsTerrainElevation, type WildsTerrainSurface } from "./wilds-terrain-authority";
 import { WILDS_MAJOR_ROUTES, WILDS_NAMED_REGIONS } from "./wilds-world-geography";
 import {
   atlasLocalCoordinate,
@@ -21,7 +22,6 @@ import {
   wildsAtlasContainsWorld,
   wildsAtlasProjectedBounds,
   wildsAtlasProjectedSpan,
-  type WildsAtlasRenderTile
 } from "./wilds-atlas-render-tiles";
 import { atlasScaleBar, atlasCameraFrame, atlasCameraOpeningFrame, atlasCameraOpeningLimits, preserveWildsAtlasCameraLimits, rebaseWildsAtlasCameraPose, resolveWildsAtlasCameraPose, translateWildsAtlasCamera, wildsAtlasCameraFar, wildsAtlasRotateSpeed, wildsAtlasTwistDelta } from "./wilds-atlas-camera";
 import { useCreationRenderMaterials, WildsCreationDraftMesh, WildsCreationRenderPages } from "./creation/WildsCreationPreview";
@@ -108,6 +108,13 @@ export function WildsAtlasCanvas({
     z: Math.floor(currentPosition.z / WILDS_REGION_SIZE) + .5
   }));
   const projection = useMemo(() => ({ ...sourceProjection, centerRegion: renderCenterRegion }), [sourceProjection, renderCenterRegion]);
+  const [surfaceCenter, setSurfaceCenter] = useState(renderCenterRegion);
+  const territory = projection.territory ?? projection.nodes;
+  const tiles = useMemo(() => buildWildsAtlasRenderTiles(territory, {
+    maxTiles: ATLAS_MAX_TERRAIN_TILES, maxSegmentsPerAxis: 1,
+    maxVertices: ATLAS_MAX_TERRAIN_VERTICES
+  }), [territory]);
+  const surface = useMemo(() => atlasSurface(tiles,surfaceCenter.x,surfaceCenter.z,ATLAS_MAX_TERRAIN_VERTICES),[tiles,surfaceCenter]);
   // A pinch or drag must never also select a destination on release.
   const gesture = useRef({ pointers: new Map<number, { x: number; y: number }>(), moved: false });
   const acceptTap = () => !gesture.current.moved;
@@ -162,8 +169,8 @@ export function WildsAtlasCanvas({
         <directionalLight color="#fff2a8" intensity={2.35} position={[4, 10, 3]} />
         <pointLight color="#71e8c3" intensity={24} position={[-5, 3, 2]} distance={16} />
         <pointLight color="#ff72bf" intensity={13} position={[6, 2, -5]} distance={13} />
-        <ContinuousWorldSurface onSelectTerrain={position => { if (acceptTap()) onSelectTerrain(position); }} projection={projection} />
-        <AtlasTerrainDetails projection={projection} qualityProfile={qualityProfile} localDetail={detailRecenter} placingBuild={Boolean(onDropBuild)} />
+        <ContinuousWorldSurface surface={surface} onSelectTerrain={position => { if (acceptTap()) onSelectTerrain(position); }} projection={projection} />
+        <AtlasTerrainDetails surface={surface} projection={projection} qualityProfile={qualityProfile} localDetail={detailRecenter} placingBuild={Boolean(onDropBuild)} />
         {renderMapLayer?.(projection)}
         {detailRecenter ? <MapRoutes projection={projection} compact /> : <MapRoutes projection={projection} />}
         <RegionNames projection={projection} />
@@ -198,6 +205,8 @@ export function WildsAtlasCanvas({
           northRequest={northRequest}
           onInstruments={onInstruments}
           regionUnit={projection.regionUnit}
+          onSurfaceCenterChange={next => setSurfaceCenter(old =>
+            Math.max(Math.abs(old.x-next.x),Math.abs(old.z-next.z)) < 6 ? old : next)}
           onRenderCenterRegionChange={setRenderCenterRegion}
         />
       </Canvas>
@@ -328,6 +337,7 @@ function AtlasCameraRig({
   northRequest,
   onInstruments,
   regionUnit,
+  onSurfaceCenterChange,
   onRenderCenterRegionChange
 }: {
   bounds: WildsAtlasProjection["bounds"];
@@ -340,6 +350,7 @@ function AtlasCameraRig({
   northRequest: number;
   onInstruments?: AtlasInstruments;
   regionUnit: number;
+  onSurfaceCenterChange: (center: { x: number; z: number }) => void;
   onRenderCenterRegionChange: (center: { x: number; z: number }) => void;
 }) {
   const controls = useRef<ComponentRef<typeof MapControls>>(null);
@@ -453,6 +464,7 @@ function AtlasCameraRig({
     if (lastRecenterRequest.current === recenterRequest) return;
     lastRecenterRequest.current = recenterRequest;
     const focus = recenterPosition ?? { x: currentPosition.x, z: currentPosition.z };
+    onSurfaceCenterChange({ x:focus.x/WILDS_REGION_SIZE,z:focus.z/WILDS_REGION_SIZE });
     const nextTarget = Object.freeze([
       atlasLocalCoordinate(focus.x, centerRegion.x, regionUnit),
       atlasTerrainHeight(focus.x, focus.z, regionUnit),
@@ -476,7 +488,7 @@ function AtlasCameraRig({
     if (floating.rebased) onRenderCenterRegionChange({ ...floating.centerRegion });
     controls.current.update();
     invalidate();
-  }, [camera, centerRegion, currentPosition.x, currentPosition.z, detailRecenter, invalidate, onRenderCenterRegionChange, recenterRequest, recenterPosition, regionUnit]);
+  }, [camera, centerRegion, currentPosition.x, currentPosition.z, detailRecenter, invalidate, onRenderCenterRegionChange, onSurfaceCenterChange, recenterRequest, recenterPosition, regionUnit]);
   useLayoutEffect(() => {
     const orbit = controls.current;
     if (!orbit || lastNorthRequest.current === northRequest) return;
@@ -525,6 +537,10 @@ function AtlasCameraRig({
     invalidate();
   });
   return <MapControls
+    onEnd={() => {
+      const target = controls.current?.target;
+      if (target) onSurfaceCenterChange({x:centerRegion.x+target.x/regionUnit,z:centerRegion.z+target.z/regionUnit});
+    }}
     enableDamping={false}
     enablePan
     enableRotate
@@ -585,11 +601,7 @@ function WorldAdditionMarkers({ projection, renderedBuildingIds }: { projection:
   })}</group>;
 }
 
-function ContinuousWorldSurface({ projection, onSelectTerrain }: { projection: WildsAtlasProjection; onSelectTerrain: (position: { x: number; z: number }) => void }) {
-  const tiles = useMemo(() => buildWildsAtlasRenderTiles(projection.territory ?? projection.nodes, {
-    maxTiles: ATLAS_MAX_TERRAIN_TILES,
-    maxVertices: ATLAS_MAX_TERRAIN_VERTICES
-  }), [projection.nodes, projection.territory]);
+function ContinuousWorldSurface({ projection, surface, onSelectTerrain }: { surface: AtlasSurface; projection: WildsAtlasProjection; onSelectTerrain: (position: { x: number; z: number }) => void }) {
   const nodesByRegion = useMemo(() => new Map(projection.nodes.map((node) => [`${node.regionX}:${node.regionZ}`, node])), [projection.nodes]);
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation();
@@ -601,93 +613,59 @@ function ContinuousWorldSurface({ projection, onSelectTerrain }: { projection: W
     if (!wildsAtlasContainsWorld(projection.territory ?? projection.nodes, destination)) return;
     onSelectTerrain(destination);
   };
-  return <group name="continuous-world-map">{tiles.map((tile, index) => tile.renderMode === "instanced-cells"
-    ? <AtlasInstancedCellFallback handleClick={handleClick} key={`fallback:${index}`} nodesByRegion={nodesByRegion} projection={projection} tile={tile} />
-    : <AtlasTerrainTile handleClick={handleClick} key={`tile:${tile.minRegionX}:${tile.minRegionZ}:${index}`} nodesByRegion={nodesByRegion} projection={projection} tile={tile} />
-  )}</group>;
+  return <group name="continuous-world-map">
+    {surface.vertices.length > 0 && <AtlasTerrainTile handleClick={handleClick} nodesByRegion={nodesByRegion} projection={projection} grid={surface} />}
+    {surface.distant.length > 0 && <AtlasInstancedCellFallback handleClick={handleClick} nodesByRegion={nodesByRegion} projection={projection} cells={surface.distant} />}
+  </group>;
 }
 
-function AtlasTerrainTile({
-  handleClick,
-  nodesByRegion,
-  projection,
-  tile
-}: {
+function AtlasTerrainTile({handleClick,nodesByRegion,projection,grid}: {
   handleClick: (event: ThreeEvent<MouseEvent>) => void;
   nodesByRegion: ReadonlyMap<string, WildsAtlasProjection["nodes"][number]>;
   projection: WildsAtlasProjection;
-  tile: WildsAtlasRenderTile;
+  grid: AtlasSurface;
 }) {
   const geometry = useMemo(() => {
-    const positions: number[] = [];
-    const colors: number[] = [];
-    const samples: number[] = [];
+    const count = grid.vertices.length;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const samples = new Float32Array(count * 4);
     const lowland = new THREE.Color("#457754");
     const highland = new THREE.Color("#9caa68");
     const scree = new THREE.Color("#b3ad94");
     const color = new THREE.Color();
     const biome = new THREE.Color();
-    const indices: number[] = [];
-    const addVertex = (regionX: number, regionZ: number, biomeRegionX: number, biomeRegionZ: number) => {
-      const worldX = regionX * WILDS_REGION_SIZE;
-      const worldZ = regionZ * WILDS_REGION_SIZE;
-      const x = atlasLocalCoordinate(worldX, tile.minRegionX, projection.regionUnit);
-      const z = atlasLocalCoordinate(worldZ, tile.minRegionZ, projection.regionUnit);
-      const node = nodesByRegion.get(`${biomeRegionX}:${biomeRegionZ}`);
-      const terrain = sampleWildsTerrain(worldX, worldZ);
-      const height = terrain.elevation * atlasTerrainHeightScale(projection.regionUnit);
-      const { elevation, normal, slope, surface } = terrain;
-      // Sun from the northwest. Use the continuous terrain normals at tile edges.
-      const sun = normal.y * .58 - normal.x * .66 - normal.z * .47;
+    const edges = new Float32Array(count);
+    const verticalScale = atlasTerrainHeightScale(projection.regionUnit);
+    let i = 0;
+    for (const vertex of grid.vertices) {
+      const {x,z,elevation,slope,sun} = vertex;
+      const node = nodesByRegion.get(`${grid.left+Math.floor(x)}:${grid.top+Math.floor(z)}`);
+      edges[i] = vertex.edge;
       color.copy(lowland).lerp(highland, THREE.MathUtils.smoothstep(elevation, 1, 11))
         .lerp(biome.set(node?.biome.ground.base ?? SURFACE_COLORS.grass), .16)
         .lerp(scree, Math.max(THREE.MathUtils.smoothstep(slope, .24, .68), THREE.MathUtils.smoothstep(elevation, 10, 17)))
         .multiplyScalar(.48 + Math.max(0, sun) * .98);
-      samples.push(worldX - tile.minRegionX * WILDS_REGION_SIZE, worldZ - tile.minRegionZ * WILDS_REGION_SIZE,
-        elevation, surface === "rock" ? 1 : 0);
-      positions.push(x, height, z);
-      colors.push(color.r, color.g, color.b);
-      return true;
-    };
-
-    const addGrid = (minRegionX: number, maxRegionX: number, minRegionZ: number, maxRegionZ: number, segmentsX: number, segmentsZ: number) => {
-      const vertexStart = positions.length / 3;
-      const width = maxRegionX - minRegionX + 1;
-      const depth = maxRegionZ - minRegionZ + 1;
-      for (let row = 0; row <= segmentsZ; row += 1) {
-        const regionZ = minRegionZ + row / segmentsZ * depth;
-        const biomeRegionZ = Math.min(maxRegionZ, Math.floor(regionZ - (row === segmentsZ ? 1e-9 : 0)));
-        for (let column = 0; column <= segmentsX; column += 1) {
-          const regionX = minRegionX + column / segmentsX * width;
-          const biomeRegionX = Math.min(maxRegionX, Math.floor(regionX - (column === segmentsX ? 1e-9 : 0)));
-          addVertex(regionX, regionZ, biomeRegionX, biomeRegionZ);
-        }
-      }
-      for (let row = 0; row < segmentsZ; row += 1) {
-        for (let column = 0; column < segmentsX; column += 1) {
-          const a = vertexStart + row * (segmentsX + 1) + column;
-          const b = a + 1;
-          const c = a + segmentsX + 1;
-          const d = c + 1;
-          indices.push(a, c, b, b, c, d);
-        }
-      }
-    };
-
-    if (tile.cells) {
-      for (const cell of tile.cells) addGrid(cell.regionX, cell.regionX + (cell.spanX ?? 1) - 1, cell.regionZ, cell.regionZ + (cell.spanZ ?? 1) - 1, 1, 1);
-    } else {
-      addGrid(tile.minRegionX, tile.maxRegionX, tile.minRegionZ, tile.maxRegionZ, tile.segmentsX, tile.segmentsZ);
+      samples[4*i] = x * WILDS_REGION_SIZE;
+      samples[4*i+1] = z * WILDS_REGION_SIZE;
+      samples[4*i+2] = elevation;
+      samples[4*i+3] = slope >= .62 ? 1 : 0;
+      positions[3*i] = x * projection.regionUnit;
+      positions[3*i+1] = vertex.height * verticalScale;
+      positions[3*i+2] = z * projection.regionUnit;
+      color.toArray(colors, 3*i);
+      i++;
     }
     const next = new THREE.BufferGeometry();
-    next.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    next.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    next.setIndex(indices);
-    next.setAttribute("atlasSample", new THREE.Float32BufferAttribute(samples, 4));
+    next.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    next.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    next.setIndex(new THREE.BufferAttribute(grid.indices,1));
+    next.setAttribute("atlasEdge",new THREE.BufferAttribute(edges,1));
+    next.setAttribute("atlasSample", new THREE.BufferAttribute(samples, 4));
     return next;
-  }, [nodesByRegion, projection.regionUnit, tile]);
+  }, [nodesByRegion, projection.regionUnit, grid]);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  return <mesh position={[(tile.minRegionX - projection.centerRegion.x) * projection.regionUnit, 0, (tile.minRegionZ - projection.centerRegion.z) * projection.regionUnit]} geometry={geometry} name="continuous-world-surface" onClick={handleClick} receiveShadow>
+  return <mesh position={[(grid.left - projection.centerRegion.x) * projection.regionUnit, 0, (grid.top - projection.centerRegion.z) * projection.regionUnit]} geometry={geometry} name="continuous-world-surface" onClick={handleClick} receiveShadow>
     <meshBasicMaterial vertexColors toneMapped={false} onBeforeCompile={shadeAtlasRelief} />
   </mesh>;
 }
@@ -696,51 +674,54 @@ function AtlasInstancedCellFallback({
   handleClick,
   nodesByRegion,
   projection,
-  tile
+  cells
 }: {
   handleClick: (event: ThreeEvent<MouseEvent>) => void;
   nodesByRegion: ReadonlyMap<string, WildsAtlasProjection["nodes"][number]>;
   projection: WildsAtlasProjection;
-  tile: WildsAtlasRenderTile;
+  cells: AtlasSurface["distant"];
 }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
-  const cells = useMemo(() => tile.cells ?? [], [tile.cells]);
+  const focusX = projection.centerRegion.x, focusZ = projection.centerRegion.z;
+  const overview = useMemo(() => atlasOverview(cells, focusX, focusZ), [cells, focusX, focusZ]);
   useLayoutEffect(() => {
     if (!mesh.current) return;
     const matrix = new THREE.Matrix4();
     const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
-    cells.forEach((cell, index) => {
+    const position = new THREE.Vector3(), scale = new THREE.Vector3();
+    const surfaceColor = new THREE.Color(), color = new THREE.Color();
+    overview.forEach((cell, index) => {
       const worldX = (cell.regionX + (cell.spanX ?? 1) / 2) * WILDS_REGION_SIZE;
       const worldZ = (cell.regionZ + (cell.spanZ ?? 1) / 2) * WILDS_REGION_SIZE;
-      const terrain = sampleWildsTerrain(worldX, worldZ);
+      const terrain = sampleWildsTerrainShape(worldX, worldZ);
       const node = nodesByRegion.get(`${cell.regionX}:${cell.regionZ}`);
-      const surfaceColor = new THREE.Color(SURFACE_COLORS[terrain.surface]);
-      const color = terrain.surface === "deep-water" || terrain.surface === "shallow-water"
+      surfaceColor.set(SURFACE_COLORS[terrain.surface]);
+      const tint = terrain.surface === "deep-water" || terrain.surface === "shallow-water"
         ? surfaceColor
-        : new THREE.Color(node?.biome.ground.base ?? SURFACE_COLORS.grass).lerp(surfaceColor, .72);
+        : color.set(node?.biome.ground.base ?? SURFACE_COLORS.grass).lerp(surfaceColor, .72);
       matrix.compose(
-        new THREE.Vector3(
+        position.set(
           atlasLocalCoordinate(worldX, projection.centerRegion.x, projection.regionUnit),
-          terrain.elevation * atlasTerrainHeightScale(projection.regionUnit),
+          0,
           atlasLocalCoordinate(worldZ, projection.centerRegion.z, projection.regionUnit)
         ),
         rotation,
-        new THREE.Vector3(projection.regionUnit * (cell.spanX ?? 1), projection.regionUnit * (cell.spanZ ?? 1), 1)
+        scale.set(projection.regionUnit * (cell.spanX ?? 1), projection.regionUnit * (cell.spanZ ?? 1), 1)
       );
       mesh.current!.setMatrixAt(index, matrix);
-      mesh.current!.setColorAt(index, color);
+      mesh.current!.setColorAt(index, tint);
     });
     mesh.current.instanceMatrix.needsUpdate = true;
     if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true;
     mesh.current.computeBoundingSphere();
-  }, [cells, nodesByRegion, projection.centerRegion.x, projection.centerRegion.z, projection.regionUnit]);
-  return <instancedMesh args={[undefined, undefined, cells.length]} name="continuous-world-surface" onClick={handleClick} ref={mesh}>
+  }, [overview, nodesByRegion, projection.centerRegion.x, projection.centerRegion.z, projection.regionUnit]);
+  return <instancedMesh args={[undefined, undefined, overview.length]} name="continuous-world-surface" onClick={handleClick} ref={mesh}>
     <planeGeometry args={[1, 1]} />
     <meshStandardMaterial emissive="#09261e" emissiveIntensity={0.08} metalness={0.01} roughness={0.94} vertexColors />
   </instancedMesh>;
 }
 
-function AtlasTerrainDetails({ projection, qualityProfile, localDetail, placingBuild }: { projection: WildsAtlasProjection; qualityProfile: WildsQualityProfile; localDetail: boolean; placingBuild: boolean }) {
+function AtlasTerrainDetails({ surface, projection, qualityProfile, localDetail, placingBuild }: { surface: AtlasSurface; projection: WildsAtlasProjection; qualityProfile: WildsQualityProfile; localDetail: boolean; placingBuild: boolean }) {
   const trunks = useRef<THREE.InstancedMesh>(null);
   const crowns = useRef<THREE.InstancedMesh>(null);
   const understory = useRef<THREE.InstancedMesh>(null);
@@ -766,18 +747,19 @@ function AtlasTerrainDetails({ projection, qualityProfile, localDetail, placingB
     const z = atlasLocalCoordinate(worldCenterZ, projection.centerRegion.z, projection.regionUnit) + Math.sin(angle) * radius;
     const worldX = atlasWorldCoordinate(x, projection.centerRegion.x, projection.regionUnit);
     const worldZ = atlasWorldCoordinate(z, projection.centerRegion.z, projection.regionUnit);
-    const terrain = sampleWildsTerrain(worldX, worldZ);
+    const terrain = sampleWildsTerrainShape(worldX, worldZ);
+    const ground = surface.ground(worldX,worldZ);
     const visualScale = Math.max(.45, Math.min(1, projection.regionUnit / ATLAS_REFERENCE_REGION_UNIT));
     return {
       x,
       z,
-      height: terrain.elevation * atlasTerrainHeightScale(projection.regionUnit),
+      height: (ground?.height ?? 0) * atlasTerrainHeightScale(projection.regionUnit),
       scale: (.041 + ((unit * 5.17) % 1) * .036) * visualScale,
       tint: unit,
       rock: terrain.surface === "rock",
-      visible: terrain.surface !== "trail" && terrain.surface !== "deep-water" && terrain.surface !== "shallow-water"
+      visible: !!ground && ground.elevation > -.85 && terrain.surface !== "trail" && terrain.surface !== "deep-water" && terrain.surface !== "shallow-water"
     };
-  })), [perNode, projection.centerRegion.x, projection.centerRegion.z, projection.regionUnit, sampledNodes]);
+  })), [surface, perNode, projection.centerRegion.x, projection.centerRegion.z, projection.regionUnit, sampledNodes]);
   useLayoutEffect(() => {
     const matrix = new THREE.Matrix4();
     const quaternion = new THREE.Quaternion();

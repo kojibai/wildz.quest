@@ -1,3 +1,4 @@
+import { numericAxis, WORLD_CELL } from "./wilds-world-address";
 import { validBuildNotice } from "./wilds-building-notices";
 import { CROWD_LIMIT, CROWD_RANGE, crowdPose, type CrowdPose } from "./wilds-walking-crowd";
 import { WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
@@ -5,7 +6,7 @@ import { sanitizeWildsRoamingPresence } from "./wilds-roaming-presence";
 
 type Point = { x: number; z: number };
 type Entry = { player: WildsPresence; room: string; seen: number; cells: string[]; slot?: number; stack?: string; notice?: string };
-const cell = (v: number) => Math.floor(v / 24);
+const cell = (v: number) => Math.floor(v / WORLD_CELL);
 const key = ({x, z}: Point) => cell(x) + ":" + cell(z);
 export const FIELD_PEER_LIMIT = 64;
 const range = CROWD_RANGE;
@@ -126,7 +127,7 @@ export class WildsFieldPresence {
   }
 
   read(actorId: string, center: Point, now: number, retain: readonly string[] = [], includeCrowd = false) {
-    if (![center.x, center.z].every(v => Number.isFinite(v) && Math.abs(v) <= 1_000_000)) {
+    if (!numericAxis(center.x) || !numericAxis(center.z)) {
       throw new Error("wilds_atlas_position_invalid");
     }
     const cutoff = now - WILDS_PRESENCE_TTL_MS;

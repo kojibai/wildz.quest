@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import type { WildsMaterialLotV1 } from "./wilds-steward-construction";
 import { selectWildsTrailBridgeRotation } from "./wilds-steward-construction";
 import { sampleWildsTerrain } from "./wilds-terrain-authority";
@@ -69,11 +70,11 @@ const constructionSourceCache = new Map<string, readonly WildsResourceSource[]>(
 function constructionSourceCell(position: Readonly<{ x: number; z: number }>) {
   const x = Math.floor(position.x / CONSTRUCTION_SOURCE_CELL_SIZE);
   const z = Math.floor(position.z / CONSTRUCTION_SOURCE_CELL_SIZE);
-  const maximum = 500_000_000 - .000001;
+  const maximum = NUMERIC_SPAN - .000001;
   return Object.freeze({
     key: `${x}:${z}`,
-    x: Math.max(-500_000_000, Math.min(maximum, (x + .5) * CONSTRUCTION_SOURCE_CELL_SIZE)),
-    z: Math.max(-500_000_000, Math.min(maximum, (z + .5) * CONSTRUCTION_SOURCE_CELL_SIZE))
+    x: Math.max(-NUMERIC_SPAN, Math.min(maximum, (x + .5) * CONSTRUCTION_SOURCE_CELL_SIZE)),
+    z: Math.max(-NUMERIC_SPAN, Math.min(maximum, (z + .5) * CONSTRUCTION_SOURCE_CELL_SIZE))
   });
 }
 
@@ -131,7 +132,7 @@ export function constructionSourcesNear(
 
 function finitePoint(point: Readonly<{ x: number; z: number }>) {
   return Number.isFinite(point.x) && Number.isFinite(point.z)
-    && Math.abs(point.x) <= 500_000_000 && Math.abs(point.z) <= 500_000_000;
+    && Math.abs(point.x) <= NUMERIC_SPAN && Math.abs(point.z) <= NUMERIC_SPAN;
 }
 
 export function projectWildsStewardCraft(input: Readonly<{

@@ -3889,7 +3889,16 @@ button.wildz-work-capability:focus-visible { outline: 2px solid #b8f5d9; outline
 .wilds-battle-world-stat small { display: flex; min-width: max-content; align-items: baseline; gap: 3px; color: var(--battle-stat-accent); font-size: 12px; font-weight: 950; line-height: 1; white-space: nowrap; }
 .wilds-battle-world-stat small b { color: rgba(241, 244, 235, .58); font-size: 7px; letter-spacing: .07em; }
 
+.wilds-battle-world-stat-meter > em {
+  position: absolute;
+  inset: 0;
+  transform: scaleX(0);
+  transform-origin: left;
+  background: #ffe8a3;
+}
+
 .wilds-battle-world-stat-meter {
+  position: relative;
   display: block;
   height: 3px;
   overflow: hidden;
@@ -3898,8 +3907,9 @@ button.wildz-work-capability:focus-visible { outline: 2px solid #b8f5d9; outline
 }
 
 .wilds-battle-world-stat-meter > b {
+  position: relative;
+  z-index: 1;
   display: block;
-  min-width: 2px;
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, color-mix(in srgb, var(--battle-stat-accent) 66%, #19352a), var(--battle-stat-accent));

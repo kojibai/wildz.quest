@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import { wildsCaveExteriorSolids } from "./wilds-cave-exterior";
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import { sealConstructionProof, constructionProofDigest, validConstructionHead, validConstructionId, validConstructionKai } from "./wilds-construction-project";
@@ -35,7 +36,7 @@ export function previewWildsBurrow(burrows:WildsBurrows, physical:WildsDiscovery
   const zero={x:0,y:0,z:0};
   const invalid=(blocker:string):WildsBurrowPreview=>({from:zero,to:zero,radius:1.5,parentId:null,rootId:null,blocker});
   if (!request || !request.pointer || ![request.pointer.x,request.pointer.z,request.heading,request.depth].every(Number.isFinite)
-    || Math.abs(request.pointer.x)>499_999_000 || Math.abs(request.pointer.z)>499_999_000
+    || Math.abs(request.pointer.x)>NUMERIC_SPAN - 1_000 || Math.abs(request.pointer.z)>NUMERIC_SPAN - 1_000
     || !Number.isInteger(request.heading) || request.heading<0 || request.heading>3
     || !Number.isInteger(request.depth*2) || Math.abs(request.depth)>2
     || !["entrance","tunnel","room"].includes(request.kind)) return invalid("Choose a valid dig position.");

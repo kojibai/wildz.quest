@@ -57,6 +57,7 @@ import {creationFloorSupportAt,creationPositionIsClear} from './creation/navigat
 import {reconcileWildsBedRest} from './wilds-bed-rest-runtime';
 import { startWildsVisibleDisplayClock } from "./wilds-visible-display-clock";
 import type {CreationController} from "./creation/controller";
+import { withCreationSessionRecovery } from "./creation/material-admission";
 import {createWorldCreationController,type WorldCreationControllerInput} from "./creation/world-controller";
 import {createCreationPhysicalWorkerClient} from "./creation/physical-worker-client";
 import type {CreationObjectLibraryInput} from "./creation/library-session";
@@ -135,7 +136,7 @@ import { useWildsMultiplayer } from "@/features/play/use-wilds-multiplayer";
 import { useWildsMessenger } from "@/features/play/use-wilds-messenger";
 import { scheduleWildsWorldBackgroundSync, useWildsWorld } from "@/features/play/use-wilds-world";
 import { projectWildsOwnedWorldAdditions, sameWildsOwnedWorldAdditions } from "@/features/play/wilds-player-world-additions";
-import { hasHeldWildsConstructionMaterials, wildsMaterialCustodian, type WildsWorldProjection } from "@/features/play/wilds-world-state";
+import { usesHeldCreationMaterials, hasHeldWildsConstructionMaterials, wildsMaterialCustodian, type WildsWorldProjection } from "@/features/play/wilds-world-state";
 import { WildsBalancedStatusHud } from "@/features/play/WildsBalancedStatusHud";
 import { useWildsPresentation } from "@/features/play/use-wilds-presentation";
 import type { WildsEmbodiedAudioRegistry, WildsEmbodiedSnapshot } from "./wilds-embodied-audio";
@@ -328,7 +329,7 @@ import { discoverWildsExplorationSite, wildsExplorationContainsWorld } from "@/f
 import { initialWildsHarvestedSourceState, projectWildsCreatureWorkFamilies, selectWildsTrailBridgeRotation } from "@/features/play/wilds-steward-construction";
 import { projectWildsResourcePresentationAvailability as projectWildsResourceAvailability, projectWildsResourceRegion, wildsResourceRegionForPosition, type WildsResourceSource } from "@/features/play/wilds-resource-authority";
 import { projectWildsInteractionSurfacePoint } from "@/features/play/wilds-surface-interaction";
-import type { WildsActiveWorkSource } from "@/features/play/wilds-work-presentation";
+import { harvestRecordings, harvestSound, type WildsActiveWorkSource } from "@/features/play/wilds-work-presentation";
 import { selectCreationBedAtPlayer, restoredCreationBedFloor, creationBedWakeFloor } from './creation/bed';
 import { saveWorldCreationProofImage } from './creation/world-image';
 import { WildsBodyReadout } from './command-center/WildsBodyReadout';
@@ -523,7 +524,7 @@ export function PlayCampaign({
       position:()=>creationRuntime.current?.position()||{x:0,y:0,z:0},
       compileContext:plan=>creationRuntime.current?.compileContext(plan)||null,
       admit:(command,fence)=>creationRuntime.current?creationRuntime.current.admit(command,fence):Promise.reject(Error('creation_world_not_ready')),
-      project:worker.project
+      warmProjection:worker.warm, project:worker.project
     });
     return {controller,worker,mounted:false};
     // The callbacks read the latest admitted source through creationRuntime.
@@ -1520,26 +1521,44 @@ export function PlayCampaign({
     if (current.keyId !== expectedIdentity.keyId || current.ownerHandle !== expectedIdentity.ownerHandle) throw Error("The Explorer changed. Reopen the same package.");
     if (current.keyId && current.ownerHandle) setWalletSourceRows({actorId: walletIdentityKey, incarnation: walletObservationEpoch ?? "legacy", keyId: current.keyId, owner: current.ownerHandle, rows});
   }, [walletAssetPort, walletSourceStore, markWalletObservationPending, walletObservationEpoch, walletIdentityKey]);
-  admitResourceSourceCommandRef.current = async (entry, beforeAdmit) => {
+  const ensureWalletTradeReady = useCallback(async () => {
+    const expected = {...walletTradeIdentityRef.current};
+    const {defaultIdentityRepository, connectWildzProofSession} = await import("@/lib/receiz/wildz-identity-adapter");
+    const active = await defaultIdentityRepository.active();
+    if (!active || active.localAuthority !== "verified" || active.keyId !== expected.keyId || active.actorId !== ownerReceizId) return false;
+    const connected = await connectWildzProofSession(active, {forceRemote: true});
+    const current = await defaultIdentityRepository.active();
+    return current?.keyId === expected.keyId && connected.status === "connected" && connected.sessionKeyId === expected.keyId
+      && walletTradeIdentityRef.current.keyId === expected.keyId && walletTradeIdentityRef.current.ownerHandle === expected.ownerHandle;
+  }, [ownerReceizId]);
+  const admitResourceCommand: typeof admitResourceSourceCommandRef.current = async (entry, beforeAdmit) => {
     const requestedEntry = entry;
     let command = entry.command;
-    if(command.type==='creation.construct'||command.type==='creation.evolve'||command.type==='construction.component.adjust'||command.type==='construction.component.work'||command.type==='construction.component.deposit')await clearanceBeforeConstructionRef.current?.();
+    // A new instance has no prior clearance. Never drain another property's
+    // salvage queue on the critical path of placing this draft.
+    if (command.type === "creation.evolve" || command.type === "construction.component.adjust" ||
+        command.type === "construction.component.work" || command.type === "construction.component.deposit")
+      await clearanceBeforeConstructionRef.current?.();
+    if (command.type === "creation.construct" || command.type === "creation.evolve") {
+      const held = (candidate: WildsWorldOutboxEntry) => usesHeldCreationMaterials(candidate,
+        ownerReceizId, livingWorld.currentSource(), livingWorld.currentApplicationResourceSource(), walletSourceLocksRef.current);
+      if (held(entry) && (!walletSourceStore || await walletSourceStore.releaseUnpreparedBuild(entry.actorId, held))) {
+        if (walletSourceLive.current.ownerReceizId !== entry.actorId || (walletSourceStore && !held(entry)))
+          throw Error("The Explorer or materials changed. Check your draft and try again.");
+        return null;
+      }
+    }
     let memberIds = "lotIds" in command ? command.lotIds : "resources" in command ? command.resources.map(lot => lot.id)
       : "lotId" in command ? [command.lotId] : [];
     let selectedSourceIds: string[] = [];
     const sourceWorld = livingWorld.currentApplicationResourceSource();
-    const custodyBuild = (command.type === 'creation.construct' || command.type === 'creation.evolve')
-      && command.workerSources.some(worker => worker.custody) ? command : null;
-    if (custodyBuild && entry.actorId === ownerReceizId
-      && (custodyBuild.type === 'creation.construct' || !sourceWorld?.creations?.[custodyBuild.instanceId])
-      && hasHeldWildsConstructionMaterials({ world: livingWorld.currentSource(), actorId: entry.actorId, command: custodyBuild, lockedMemberIds: walletSourceLocksRef.current })) return null;
-    const sourceCreation = (command.type === "creation.construct" || command.type === "creation.evolve") && sourceWorld
+    const sourceCreation = !memberIds.length && (command.type === "creation.construct" || command.type === "creation.evolve") && sourceWorld
       && command.context.sourceHead === creationWorldSourceHead(sourceWorld);
     const sourceOwnerAction = command.type === "creation.action" && Boolean(sourceWorld?.creations?.[command.actionRequest.instanceId]);
     if (!memberIds.length && !sourceCreation && !sourceOwnerAction) return null;
     if (!walletAssetPort || !walletSourceUse || !walletSourceStore) {
       if (!sourceWorld && entry.actorId === ownerReceizId
-        && (command.type === "construction.component.deposit" || command.type === "creation.construct" || command.type === "creation.evolve")
+        && command.type === "construction.component.deposit"
         && hasHeldWildsConstructionMaterials({ world: livingWorld.currentSource(), actorId: entry.actorId, command, lockedMemberIds: walletSourceLocksRef.current })) return null;
       throw Error("Unlock the same Explorer before using received materials.");
     }
@@ -1615,16 +1634,16 @@ export function PlayCampaign({
     }
     return {projection: admitted.projection, events: admitted.events, entry, beforeApply: localFence, ...(hasMaterial ? {afterAdmit: async () => { await resourceGameplayCapture.flush(); await walletSourceStore.finishMaterial(command.commandId); }} : {})};
   };
-  const ensureWalletTradeReady = useCallback(async () => {
-    const expected = {...walletTradeIdentityRef.current};
-    const {defaultIdentityRepository, connectWildzProofSession} = await import("@/lib/receiz/wildz-identity-adapter");
-    const active = await defaultIdentityRepository.active();
-    if (!active || active.localAuthority !== "verified" || active.keyId !== expected.keyId || active.actorId !== ownerReceizId) return false;
-    const connected = await connectWildzProofSession(active, {forceRemote: true});
-    const current = await defaultIdentityRepository.active();
-    return current?.keyId === expected.keyId && connected.status === "connected" && connected.sessionKeyId === expected.keyId
-      && walletTradeIdentityRef.current.keyId === expected.keyId && walletTradeIdentityRef.current.ownerHandle === expected.ownerHandle;
-  }, [ownerReceizId]);
+  admitResourceSourceCommandRef.current = (entry, beforeAdmit) => {
+    const admit = () => admitResourceCommand(entry, beforeAdmit);
+    if (!walletSourceStore || (entry.command.type !== "creation.construct" && entry.command.type !== "creation.evolve")) return admit();
+    const expected = walletTradeIdentityRef.current;
+    return withCreationSessionRecovery(admit, ensureWalletTradeReady, () => {
+      const identity = walletTradeIdentityRef.current;
+      return entry.actorId === walletSourceLive.current.ownerReceizId && identity.keyId === expected.keyId
+        && identity.ownerHandle === expected.ownerHandle && identity.incarnation === expected.incarnation;
+    });
+  };
   const [marketListedCards, setMarketListedCards] = useState<{keyId:string;ownerHandle:string;ids:readonly string[]} | null>(null);
   const marketListedCardsRef = useRef(marketListedCards);
   marketListedCardsRef.current = marketListedCards;
@@ -3146,8 +3165,10 @@ export function PlayCampaign({
         && activeCondition.life !== "dead" && !activeCondition.retiredAt && activeCondition.fatigue < 85
         && activeCondition.injuries.length < 4 ? activeAsset : null);
       const arrival = { atMs: null } as { atMs: number | null };
+      const workKind = source.kind === "hay" ? "hay" : source.kind === "timber" ? "timber" : "stone";
+      presentation.prepareContact(harvestRecordings[workKind]);
       setActiveWorkSource(presentationPartner ? { arrival, assetId: presentationPartner.id, sourceId: source.sourceId,
-        kind: source.kind === "hay" ? "hay" : source.kind === "timber" ? "timber" : "stone", position: source.position,
+        kind: workKind, position: source.position,
         startedAtMs: workStartedAtMs, settledAtMs: null, onContact: presentation.playContact,
         onComplete: () => setActiveWorkSource(active => active?.startedAtMs === workStartedAtMs ? null : active) } : null);
       const priorAwards = new Set(Object.keys(livingWorld.snapshot?.stewardPhiAwards ?? {}));
@@ -3155,6 +3176,7 @@ export function PlayCampaign({
       harvestPendingRef.current = true;
       const projection = await livingWorld.harvestMaterial(source, current.head, state.player, mandate, partner ? { card: partner, cardAdmission: partnerAdmission } : null);
       markPlaytest("harvest", "success");
+      if (!presentationPartner) presentation.playContact(harvestSound(workKind, 0));
       rememberJourney({ kind: "harvest", subjectId: source.sourceId, companionId: partner?.id, companionName: partner?.manifest.name, label: partner ? `Gathered ${source.kind} together` : `Gathered ${source.kind}`, position: source.position });
       if (partner) dispatch({ type: "record-steward-work", assetId: partner.id });
       // Save/credit remains immediate. The existing frame loop separately finishes

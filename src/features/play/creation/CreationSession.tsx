@@ -67,13 +67,13 @@ function CreationSession(input:CreationSessionProps & { readWorldDraft?: Creatio
   try {
    const definition=createFarmLayoutDefinition({creatorId:input.ownerId,seed:`farm:${crypto.randomUUID()}`,options});
    const selected=crew.pick(conversation.state.workerIds).filter(w=>w.ready).map(w=>w.assetId);
-   conversation.change({type:'selection',definition,pose:input.newPlacementPose?.()??input.context.pose,workerIds:selected.length?selected:crew.ready(32).map(worker=>worker.assetId),budget:counts});
+   conversation.change({type:'selection',definition,pose:input.newPlacementPose?.()??input.context.pose,workerIds:selected.length?selected:crew.ready(1).map(worker=>worker.assetId),budget:counts});
   }catch(error){conversation.change({type:'blocked',reason:error instanceof Error?error.message:'This farm layout could not be prepared.'});}
  };
  const prepareGear=(kind:CreationGearPreset)=>{
   const definition=createGearDefinition({creatorId:input.ownerId,seed:`gear:${crypto.randomUUID()}`,kind});
   const selected=crew.pick(conversation.state.workerIds).filter(w=>w.ready).map(w=>w.assetId);
-  conversation.change({type:'selection',definition,pose:input.newPlacementPose?.()??input.context.pose,workerIds:selected.length?selected:crew.ready(32).map(worker=>worker.assetId),budget:counts});
+  conversation.change({type:'selection',definition,pose:input.newPlacementPose?.()??input.context.pose,workerIds:selected.length?selected:crew.ready(1).map(worker=>worker.assetId),budget:counts});
  };
  const change=conversation.change,onPreview=input.onPreview,opened=useRef(false);
  useEffect(()=>{if(!opened.current){opened.current=true;change({type:'open'});}},[change]);

@@ -71,7 +71,6 @@ function bandFor(temperature: number): WildsTemperatureBand {
 function assertInput(input: WeatherInput) {
   if (!Number.isSafeInteger(input.moment.uPulse) || input.moment.uPulse < 0
     || !Number.isSafeInteger(input.region.x) || !Number.isSafeInteger(input.region.z)
-    || Math.abs(input.region.x) > 1_000_000 || Math.abs(input.region.z) > 1_000_000
     || !BIOMES.has(input.biome)
     || !Number.isFinite(input.elevation) || input.elevation < 0 || input.elevation > 1
     || !Number.isFinite(input.waterProximity) || input.waterProximity < 0 || input.waterProximity > 1

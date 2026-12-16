@@ -1,3 +1,5 @@
+import {canonicalPortableCardJson, sha256PortableBasis} from '../portable-card';
+import { creationSkillHint } from './crew-fit';
 import {mergeCreationMaterialBuffers} from './material-buffers';
 import { creationRegionIds } from './index';
 import { constructionProofDigest } from '../wilds-construction-project';
@@ -14,6 +16,18 @@ export type CreationBlocker = Readonly<{code:string;nodeId:string|null;message:s
 export type CreationResourceQuote=Readonly<{definitionDigest:string;requiredResources:CreationResourceBudget;requiredWork:number}>;
 export type CreationDraftGeometry = Readonly<Pick<CreationPlan, 'pose' | 'chunks'>>;
 export type CreationCompileResult = {status:'ready';plan:CreationPlan}|{status:'blocked';blockers:readonly CreationBlocker[];quote?:CreationResourceQuote;draftGeometry?:CreationDraftGeometry};
+// Worker output, local verification and reconstruction often carry identical
+// geometry. Compare every canonical byte, including mutable mesh buffers.
+// Keep one bounded input per browser realm. A claimed digest is never a key.
+let lastMesh: { canonical: string; digest: string } | undefined;
+function creationPlanDigest(basis: unknown) {
+ const canonical = canonicalPortableCardJson(basis);
+ if (lastMesh?.canonical === canonical) return lastMesh.digest;
+ const digest = sha256PortableBasis(canonical);
+ if (typeof window !== 'undefined' && canonical.length <= 262144) lastMesh = { canonical, digest };
+ return digest;
+}
+
 export function compileCreation(input:CreationDefinition, context:CreationCompileContext, options?:{includeDraftGeometry?:boolean;bindAutomaticBudget?:boolean}):CreationCompileResult {
  const blockers:CreationBlocker[]=[];
  const block=(code:string,message:string,nodeId:string|null=null)=>blockers.push({code,message,nodeId});
@@ -62,7 +76,7 @@ export function compileCreation(input:CreationDefinition, context:CreationCompil
    flush();
   }
   for(const key of Object.keys(costs)){costs[key]=Math.ceil(costs[key]);if(costs[key]>(context.budget[key]||0))block('resources',`Needs ${costs[key]} ${key}; budget is ${context.budget[key]||0}.`);}
-  for(const technique of techniques)if(!context.techniques.includes(technique))block('technique',`Select a ready creature with ${technique}.`);
+  for(const technique of techniques)if(!context.techniques.includes(technique))block('technique',creationSkillHint(technique));
   if(blockers.some(blocker=>blocker.code!=='resources'&&(!options?.includeDraftGeometry||!['technique','overlap'].includes(blocker.code))))return {status:'blocked',blockers};
   const done=new Set<string>(),stages:string[][]=[];while(done.size<definition.nodes.length){const stage=definition.nodes.filter(n=>!done.has(n.id)&&[...(n.parentId?[n.parentId]:[]),...n.supports,...n.attachments].every(ref=>done.has(ref))).map(n=>n.id);if(!stage.length)throw new Error('creation_support_cycle');stages.push(stage);stage.forEach(id=>done.add(id));}
   const requiredWork=Math.ceil(work);
@@ -78,9 +92,9 @@ export function compileCreation(input:CreationDefinition, context:CreationCompil
   // Only the budget in the final context changes. Bind it before hashing once.
   const exactContext=options?.bindAutomaticBudget?{...context,budget:costs}:context;
   const basis={...(context.evolution?{evolution:{instanceId:context.evolution.instanceId,head:context.evolution.head,definitionDigest:previous!.digest}}:{}),schema:'wildz.creation-plan.v1'  as const,definitionDigest:definition.digest,contextDigest:constructionProofDigest(exactContext),sourceHead:context.sourceHead,worldId:context.worldId,spaceId:context.spaceId,pose:context.pose,requiredResources:costs,requiredWork,nodeWork:workByNode,requiredTechniques:[...techniques].sort(),stages};
-  return {status:'ready',plan:{...basis,chunks,digest:constructionProofDigest({...basis,chunks:chunks.map(c=>({id:c.id,bounds:c.bounds,nodeIds:c.nodeIds,solids:c.solids,walkable:c.walkable,interiors:c.interiors,connections:c.connections,positions:Array.from(c.positions),normals:Array.from(c.normals),materials:c.materials,region:c.region}))})}};
+  return {status:'ready',plan:{...basis,chunks,digest:creationPlanDigest({...basis,chunks:chunks.map(c=>({id:c.id,bounds:c.bounds,nodeIds:c.nodeIds,solids:c.solids,walkable:c.walkable,interiors:c.interiors,connections:c.connections,positions:Array.from(c.positions),normals:Array.from(c.normals),materials:c.materials,region:c.region}))})}};
  }catch(error){return {status:'blocked',blockers:[{code:'invalid',nodeId:null,message:error instanceof Error?error.message:'Invalid creation'}]};}
 }
 
 /** Worker/server check of exact serialized plan bytes; never call during input/render. */
-export function verifyCreationPlan(plan:CreationPlan):boolean{try{const {digest,chunks,...basis}=plan;if(!Array.isArray(chunks)||chunks.length>16384)return false;for(const c of chunks){if(!(c.positions instanceof Float32Array)||!(c.normals instanceof Float32Array)||c.positions.length!==c.normals.length||c.positions.length%9!==0||c.positions.length>3_000_000||!c.positions.every(Number.isFinite)||!c.normals.every(Number.isFinite))return false;}return digest===constructionProofDigest({...basis,chunks:chunks.map(c=>({id:c.id,bounds:c.bounds,nodeIds:c.nodeIds,solids:c.solids,walkable:c.walkable,interiors:c.interiors,connections:c.connections,positions:Array.from(c.positions),normals:Array.from(c.normals),materials:c.materials,region:c.region}))});}catch{return false;}}
+export function verifyCreationPlan(plan:CreationPlan):boolean{try{const {digest,chunks,...basis}=plan;if(!Array.isArray(chunks)||chunks.length>16384)return false;for(const c of chunks){if(!(c.positions instanceof Float32Array)||!(c.normals instanceof Float32Array)||c.positions.length!==c.normals.length||c.positions.length%9!==0||c.positions.length>3_000_000||!c.positions.every(Number.isFinite)||!c.normals.every(Number.isFinite))return false;}return digest===creationPlanDigest({...basis,chunks:chunks.map(c=>({id:c.id,bounds:c.bounds,nodeIds:c.nodeIds,solids:c.solids,walkable:c.walkable,interiors:c.interiors,connections:c.connections,positions:Array.from(c.positions),normals:Array.from(c.normals),materials:c.materials,region:c.region}))});}catch{return false;}}

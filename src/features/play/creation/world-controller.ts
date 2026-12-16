@@ -1,16 +1,16 @@
 import { constructionProofDigest } from '../wilds-construction-project';
 import type { PortableCardAsset } from '../portable-card';
 import type { PlayState } from '../game-state';
-import { checkpointWildsWorld, replayWildsWorld, type WildsWorldProjection } from '../wilds-world-state';
+import { hydrateWildsWorldProjection, type WildsWorldProjection } from '../wilds-world-state';
 import type { WildsWorldEvent } from '../wilds-world-event';
 import type { WildsWorldOutboxEntry } from '../wilds-world-outbox';
 import type { CreationController } from './controller';
 import { createCreationPhysicalStore } from './physical-store';
 import { createCreationCurrentSourcePort, type CreationCurrentSource } from './current-source';
 import { compileCreation, verifyCreationPlan, type CreationCompileContext, type CreationPlan } from './compiler';
-import { combineCreationTechniques, projectCreationWorkers } from './capabilities';
-import { selectCreationResources } from './resources';
-import { assertWorldCreationPlacement, creationPlacementSourceHead, creationWorldAvailability, creationWorldSourceHead, creationWorldWorkers, compileWorldCreationSource, projectWildsCreationPersistence, creationWorldSourceHistory, creationWorldReplacementSafe, type WildsCreationBuildCommand, type WildsCreationSourceRecord } from './world-source';
+import { combineCreationTechniques, projectSelectedCreationWorkers } from './capabilities';
+import { assertWorldCreationPlacement, creationPlacementSourceHead, selectWorldCreationResources, creationWorldSourceHead, creationWorldWorkers, compileWorldCreationSource, projectWildsCreationPersistence, creationWorldSourceHistory, creationWorldReplacementSafe, type WildsCreationBuildCommand, type WildsCreationSourceRecord } from './world-source';
+import { creationSessionExpired } from './material-admission';
 import { creationPlacementMessage } from './placement-message';
 import type { CreationCommitResult, CreationDefinition, CreationInstanceRef } from './types';
 import { creationBuildInReach, CREATION_PHYSICAL_BUILD_REACH_RULE } from './build-reach';
@@ -25,6 +25,7 @@ export type WorldCreationControllerInput = Readonly<{
   position: () => Readonly<{ x: number; y: number; z: number }>;
   compileContext: (plan: CreationPlan) => CreationCompileContext | null;
   admit: (command: WildsCreationBuildCommand, beforeAdmit: CreationAdmissionFence) => Promise<Readonly<{ projection: WildsWorldProjection; events: readonly WildsWorldEvent[] }>>;
+  warmProjection?: () => void;
   project: Parameters<typeof createCreationPhysicalStore>[0]['project'];
 }>;
 type CreationAdmissionFence = ((entry?:WildsWorldOutboxEntry)=>Promise<void>) & {
@@ -49,7 +50,11 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
     const world = input.world(), scope = input.environment();
     if (closed || !world || scope.worldId !== world.worldId) return null;
     let replayed = replayCache.get(world);
-    if (!replayed) { replayed = replayWildsWorld([], checkpointWildsWorld(world)); replayCache.set(world, replayed); }
+    if (!replayed) {
+      // This is the already admitted in-memory projection. An empty replay
+      // created and rehashed a new checkpoint of the same data. Continue
+      // to verify the actual carried record, event chain, receipts and lots.
+      replayed = hydrateWildsWorldProjection(world); replayCache.set(world, replayed); }
     let records = sourceCache.get(world);
     if (!records) { records = new Map(); sourceCache.set(world, records); }
     if (!records.has(instanceId)) { const raw = replayed.creations?.[instanceId]; records.set(instanceId, raw ? projectWildsCreationPersistence({ ...replayed, creations: { [instanceId]: raw } }).creations[instanceId] ?? null : null); }
@@ -109,12 +114,20 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
       return restored;
     },
     async commit(definition: CreationDefinition, plan: CreationPlan, workerIds: readonly string[], selected?: CreationInstanceRef | null): Promise<CreationCommitResult> {
-      const reject = (reason: string): CreationCommitResult => ({ status: 'rejected', reason, writes: 0 });
+      const reject = (reason: string): CreationCommitResult => ({
+        status: 'rejected', writes: 0,
+        reason: creationSessionExpired(reason) || /^(?:token_revoked|receiz_wallet_authority_revoked)$/i.test(reason.trim())
+          ? 'Your draft is still here. Reconnect this Explorer to check the shared materials, then try again.'
+          : reason
+      });
       const scope = input.environment(), world = input.world();
       if (closed || !world || scope.ownerId !== definition.creatorId || scope.worldId !== plan.worldId || scope.spaceId !== plan.spaceId || !!plan.evolution !== !!selected || selected && (!same(plan.evolution, selected) || world.creations?.[selected.instanceId]?.instance.ownerId !== scope.ownerId || world.creations[selected.instanceId].instance.head !== selected.head) || !verifyCreationPlan(plan) || !workerIds.length || workerIds.length > 32 || new Set(workerIds).size !== workerIds.length) return reject('Creation ownership, location or selected crew changed.');
+      // Start the same projector while local admission runs. It receives
+      // no geometry or custody until the exact source has been admitted.
+      input.warmProjection?.();
       let command: WildsCreationBuildCommand;
       try {
-        const crew = input.crew(), candidates = projectCreationWorkers(crew.cards, crew.conditions);
+        const crew = input.crew(), candidates = projectSelectedCreationWorkers(crew.cards, crew.conditions, workerIds);
         const workerSources = await Promise.all(workerIds.map(async id => {
           const worker = candidates.find(candidate => candidate.assetId === id || candidate.subjectId === id), card = crew.cards.find(candidate => candidate.id === worker?.assetId);
           if (!card || !crew.conditions[card.id]) throw Error('creation_world_worker_missing');
@@ -128,7 +141,7 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
         // The preview already carries its exact compiler inputs. The world
         // admission worker independently recompiles before spending anything.
         if (plan.definitionDigest !== definition.digest || plan.contextDigest !== constructionProofDigest(context)) throw Error('creation_world_plan_stale');
-        const resources = selectCreationResources(Object.values(world.materialLots), context.budget, plan.requiredResources, creationWorldAvailability(world, scope.ownerId));
+        const resources = selectWorldCreationResources(world, scope.ownerId, context.budget, plan.requiredResources);
         if (Object.keys(resources.deficits).length) throw Error('creation_world_materials_unavailable');
         const operationId = `creation:${selected ? 'evolve' : 'construct'}:${crypto.randomUUID()}`;
         const actorPosition = input.position(), reachRule = CREATION_PHYSICAL_BUILD_REACH_RULE.id;

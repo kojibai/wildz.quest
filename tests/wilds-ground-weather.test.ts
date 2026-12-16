@@ -52,3 +52,24 @@ test("snow columns match a cold projection across reverse steps, jumps, seams an
   }
  }
 });
+
+test("summer showers leave a damp strip that dries and matches a cold reverse approach",()=>{
+ function strip(){
+  const field=createGroundWeather();
+  const shader={...THREE.ShaderLib.standard,uniforms:{}} as Parameters<typeof field.compile>[0];
+  field.compile(shader);
+  assert.match(shader.fragmentShader,/soilDamp/);
+  return {field, wet:shader.uniforms.groundDamp!.value as Float32Array};
+ }
+ const a=strip(), b=strip();
+ let persisted=false,dried=false;
+ for(let t=Math.floor(day*126),end=t+2000;t<end;t+=4){
+  a.field.update(t*1e6,0,0);
+  if(kaiPrecipitation(t,0,0)===0 && a.wet[0]!>0)persisted=true;
+  if(persisted && !a.wet[0])dried=true;
+  b.field.update(t*1e6,0,50);
+  b.field.update(t*1e6,0,0);
+  assert.deepEqual(a.wet,b.wet);
+ }
+ assert.ok(persisted && dried);
+});

@@ -70,3 +70,25 @@ test("a blocked automatic resume cannot consume the next gesture, and a running 
  await runtime.unlock();assert.equal(calls,3);
  await runtime.destroy();assert.equal(runtime.isRunning(),false);
 });
+
+test('harvest contact stays audible at the four-voice cap without extra decodes or delayed hits', async () => {
+  const { harvestRecordings, harvestSound } = await import('../src/features/play/wilds-work-presentation');
+  const e = engine();
+  await e.runtime.unlock();
+  for (const kind of ['stone', 'timber', 'hay'] as const) {
+    const assets = harvestRecordings[kind];
+    await Promise.all([e.runtime.preload(assets), e.runtime.preload(assets)]);
+    for (let i = 0; i < 4; i++) assert.ok(e.runtime.playEmbodied(sound));
+    const before = e.metrics().stops;
+    assert.ok(e.runtime.playEmbodied(harvestSound(kind, 0)));
+    assert.ok(e.runtime.playEmbodied(harvestSound(kind, 1)));
+    assert.equal(e.metrics().stops, before + 2);
+    assert.equal(e.runtime.playEmbodied(sound), false);
+    e.runtime.stopEmbodied();
+    assert.equal(e.metrics().stops, before + 6);
+  }
+  assert.equal(e.metrics().fetches, 6);
+  e.runtime.setSettings({...DEFAULT_WILDS_AUDIO_SETTINGS, muted: true});
+  assert.equal(e.runtime.playEmbodied(harvestSound('hay', 0)), false);
+  await e.runtime.destroy();
+});

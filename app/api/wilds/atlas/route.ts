@@ -1,3 +1,4 @@
+import { numericAxis } from "@/features/play/wilds-world-address";
 import { NextRequest, NextResponse } from "next/server";
 import { getWildsAtlasPresence } from "@/features/play/multiplayer-ledger";
 import { resolveWildsMultiplayerActor } from "@/lib/receiz/wilds-multiplayer-server";
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
     const url = new URL(request.url);
     const x = Number(url.searchParams.get("x"));
     const z = Number(url.searchParams.get("z"));
-    if (![x, z].every(Number.isFinite) || Math.abs(x) > 1_000_000 || Math.abs(z) > 1_000_000) {
+    if (!numericAxis(x) || !numericAxis(z)) {
       throw new Error("wilds_atlas_position_invalid");
     }
     const actor = await resolveWildsMultiplayerActor(request, url.searchParams.get("guestId"), { resolveConnectProfile: false });

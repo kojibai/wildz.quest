@@ -338,6 +338,13 @@ export function useWildsPresentation({
   const playCue = useCallback((cue: WildsAudioCue) => {
     runtimeRef.current?.play(cue);
   }, []);
+  const prepareContact = useCallback((assets: readonly string[]) => {
+    const runtime = runtimeRef.current;
+    if (!runtime || !audioReadyRef.current || audioSettingsRef.current.muted || !audioSettingsRef.current.effects) return;
+    // Prioritize just the two existing recordings during approach. The mixer
+    // shares in-flight decodes with its background loader.
+    void runtime.preload(assets).catch(() => undefined);
+  }, []);
   const playContact = useCallback((sound: WildsEmbodiedSound) => {
     runtimeRef.current?.playEmbodied(sound);
   }, []);
@@ -353,6 +360,7 @@ export function useWildsPresentation({
     audioReady,
     unlockAudio,
     playCue,
+    prepareContact,
     playContact,
     visualEvents
   };

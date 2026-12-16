@@ -132,7 +132,7 @@ describe("bounded creature work planning", () => {
     assert.throws(() => compileWildsCreatureWorkPlan({ ...base, bounds: { ...base.bounds, maxActions: 0 } }), /action_budget_invalid/);
     assert.throws(() => compileWildsCreatureWorkPlan({ ...base, bounds: { ...base.bounds, expiresAtKaiPulse: "not-kai" } }), /expiry_invalid/);
     assert.throws(() => compileWildsCreatureWorkPlan({ ...base, bounds: { ...base.bounds, expiresAtKaiPulse: `1${"0".repeat(80)}` } }), /expiry_invalid/);
-    assert.throws(() => compileWildsCreatureWorkPlan({ ...base, bounds: { ...base.bounds, regionX: 3_906_250 } }), /region_invalid/);
+    assert.throws(() => compileWildsCreatureWorkPlan({ ...base, bounds: { ...base.bounds, regionX: Number.MAX_SAFE_INTEGER } }), /region_invalid/);
     const forged = resource("buried");
     const forgedPlan = compileWildsCreatureWorkPlan({ ...base, allocations: { ...base.allocations, resources: [{ ...forged, source: { ...forged.source, kind: "timber" } }] } as never });
     assert.equal(forgedPlan.reasons.includes("resource-allocation-required"), true);

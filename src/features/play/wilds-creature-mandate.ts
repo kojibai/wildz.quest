@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 
 export type WildsCreatureConsentDecision = "accept" | "pause" | "request-help" | "refuse";
@@ -152,7 +153,7 @@ export function createWildsCreatureMandate(input: Readonly<{
   const allowedResourceIds = canonicalStrings(input.allowedResourceIds, true);
   if (professions.some((profession) => !input.consent.acceptedProfessions.includes(profession))
     || !Number.isSafeInteger(input.region.x) || !Number.isSafeInteger(input.region.z)
-    || Math.abs(input.region.x) > 3_906_250 || Math.abs(input.region.z) > 3_906_250
+    || Math.abs(input.region.x) > NUMERIC_SPAN / 128 || Math.abs(input.region.z) > NUMERIC_SPAN / 128
     || !Number.isSafeInteger(input.maxActions) || input.maxActions < 1 || input.maxActions > input.consent.maxActions
     || input.issuedAtKaiUPulse !== input.consent.evaluatedAtKaiUPulse
     || !Number.isSafeInteger(input.expiresAtKaiUPulse) || input.expiresAtKaiUPulse <= input.issuedAtKaiUPulse) {

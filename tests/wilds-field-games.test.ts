@@ -107,3 +107,16 @@ test("an admitted Prism run earns its existing trail only through both lanes and
   assert.equal(race.prism?.reward?.unlockId,"prism-trail");
   assert.equal(passTrailGate(race,race.gates[0]!,999),race);
 });
+
+test("the light covers equal distances per second on unequal legs and splits use the actual crossing",()=>{
+  const run=startTrailRace({id:"prism-arcade",x:40,z:5,name:"Circuit"},"one",()=>2,0);
+  const start=passTrailGate(run,run.gates[0]!,1000);
+  const point={x:0,y:0,z:0};
+  for(let i=1;i<run.gates.length;i++){
+    writeTrailPace(start,start.started+run.splits[i]!,point);
+    assert.ok(Math.hypot(point.x-run.gates[i]!.x,point.z-run.gates[i]!.z)<1e-8);
+  }
+  assert.notEqual(run.splits[1],run.targetMs/4);
+  const next=passTrailGate(start,start.gates[1]!,start.started+run.splits[1]!-500);
+  assert.ok(Math.abs(next.leadMs!-500)<1e-6);
+});

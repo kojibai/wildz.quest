@@ -132,3 +132,19 @@ test("a companion studies the drop, then shares it according to bond and settles
   assert.ok(trailOutlook(friend,1850,-.7,.8)!>trailOutlook({...friend,bond:10},1850,-.7,.8)!);
   assert.equal(trailOutlook(friend,2650,-.7,.8),undefined);
 });
+
+test("a shower draws one glance toward actual shelter and yields immediately to speech", async () => {
+  const {shelterGlance}=await import("../src/features/play/wilds-fauna-weather");
+  const cover=buildWildsObstacleIndex([{id:"roof",kind:"structure",material:"solid",position:{x:4,y:3,z:0},
+    radius:4,visualScale:1,shape:{kind:"box",halfX:2,halfY:.2,halfZ:2},airbornePolicy:"clearable"}]);
+  const pose=createTrailWeather(), weather={...createWildsKaiWeatherSample(),windSpeed:4};
+  const step=(t:number,speaking=false)=>writeTrailWeather(pose,{x:0,y:0,z:0},0,weather,cover,t,true,false,speaking);
+  step(0);
+  weather.precipitation=1;
+  step(300); step(620); step(980);
+  assert.ok(shelterGlance(pose,0,980,90)>shelterGlance(pose,0,980,10));
+  step(990,true);
+  assert.equal(shelterGlance(pose,0,990,90),0);
+  step(1300);
+  assert.equal(shelterGlance(pose,0,1500,90),0);
+});

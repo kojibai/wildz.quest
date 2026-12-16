@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import { projectCreationPhysical } from "./creation/projection";
 import { compileWorldCreationSource, creationWorldEventMatches } from "./creation/world-source";
@@ -13,7 +14,7 @@ export const WILDS_CITY_MAX_CELLS = 9;
 const CELL_HALF_WIDTH = WILDS_CITY_CELL_SIZE / 2;
 // The terrain sampler clamps outside this extent. Civic cells must remain
 // inside it so remote coordinates cannot claim an alias of clamped terrain.
-const TERRAIN_EXTENT = 500_000_000;
+const TERRAIN_EXTENT = NUMERIC_SPAN;
 const ROUTE_APRON = 1.1;
 
 export type WildsCityCell = Readonly<{ x: number; z: number }>;

@@ -12,8 +12,13 @@ export async function assertWildsMaterialPublicationOpenV128(tx:WildzContinuityT
  * seal/publish. Its reserve guard closes the competing-tab check/prepare race.
  * Preparation records are retained, including after accepted publication. */
 export async function rejectUnpreparedWildsMaterialV128(database:WildzContinuityDatabase,owner:string,raw:Extract<WildsResourceGameplayCommandV128,{kind:'world'}>){
- const id=raw.command.commandId;
- return database.transaction(['meta'],'readwrite',async tx=>{
+ return database.transaction(['meta'],'readwrite',tx=>rejectUnpreparedWildsMaterialInTransaction(tx,owner,raw));
+}
+
+// Let the checkpoint store retire an unprepared request in the very same
+// transaction as the identity check and publication fence.
+export async function rejectUnpreparedWildsMaterialInTransaction(tx:WildzContinuityTransaction,owner:string,raw:Extract<WildsResourceGameplayCommandV128,{kind:'world'}>){
+  const id=raw.command.commandId;
   for(const attempt of [`material-replay:${id}`,`material-use:${id}`]){
    if(await tx.get('meta',JSON.stringify(['wildz.resource-source-attempt.v128',owner,attempt])))return false;
    if(await tx.get('meta',JSON.stringify(['wildz.resource-source-attempt.v128',owner,attempt.replace(':','-reference:')])))return false;
@@ -26,5 +31,4 @@ export async function rejectUnpreparedWildsMaterialV128(database:WildzContinuity
   if(prior&&canonicalPortableCardJson(prior.command)!==canonicalPortableCardJson(raw))throw Error('wilds_material_attempt_conflict');
   if(!prior)await tx.put('meta',{command:raw},key);
   return true;
- });
 }

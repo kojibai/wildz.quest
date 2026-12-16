@@ -20,6 +20,7 @@ import type { CreationWorker } from '../src/features/play/creation/capabilities'
 import type { CreationConversationEvent } from '../src/features/play/creation/conversation';
 import type { useCreationConversation } from '../src/features/play/creation/use-creation-conversation';
 import type {CreationInstance} from '../src/features/play/creation/instance';
+import * as crewFit from '../src/features/play/creation/crew-fit';
 import * as capabilities from '../src/features/play/creation/capabilities';
 import { createWorldCreationController } from '../src/features/play/creation/world-controller';
 import { projectCreationPhysical } from '../src/features/play/creation/projection';
@@ -80,6 +81,7 @@ async function mountConversation(saved?: string, overrides: Partial<Parameters<t
       if (name === './compile-environment') return compileEnvironment;
       if (name === './ground-placement') return groundPlacement;
       if (name === '../../../lib/performance/wildz-foreground-yield') return { yieldWildzForeground };
+      if (name === './crew-fit') return crewFit;
       if (name === './capabilities') return capabilities;
       if (name === '../wilds-construction-project') return { constructionProofDigest };
       if (name === './worker-client') return { createCreationWorkerClient: () => ({ async compile(_id: string, definition: Parameters<typeof compileCreation>[0], context: Parameters<typeof compileCreation>[1]) { return compileCreation(definition, context); }, async phase(_id:string,definition:Parameters<typeof compileCreation>[0],context:Parameters<typeof compileCreation>[1],mode:'automatic'|'manual'){return options.phase?options.phase(definition,context,mode):prepareAffordableCreation(definition,context,mode);}, cancel() {}, close() {} }) };

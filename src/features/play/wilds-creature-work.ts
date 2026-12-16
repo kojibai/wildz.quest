@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 import { reverifyWildsCreatureMandate, type WildsCreatureMandateV1 } from "./wilds-creature-mandate";
 import type { WildsBlueprintPreview, WildsConstructionKind } from "./wilds-world-construction";
@@ -113,8 +114,8 @@ const PIECE_MATERIALS = Object.freeze({
   "stairwell-floor": { materialKind: "timber", capacity: 3 },
   beam: { materialKind: "timber", capacity: 2 }
 } satisfies Record<WildsConstructionKind, Readonly<{ materialKind: WildsResourceKind; capacity: number }>>);
-const MIN_REGION = -3_906_250;
-const MAX_REGION = 3_906_249;
+const MIN_REGION = -NUMERIC_SPAN / 128;
+const MAX_REGION = NUMERIC_SPAN / 128 - 1;
 
 function digest(value: unknown) {
   return sha256PortableBasis(canonicalPortableCardJson(value));

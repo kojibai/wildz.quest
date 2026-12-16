@@ -48,6 +48,12 @@ export function kaiPrecipitation(pulse: number, east: number, south: number) {
   return Math.min(1, Math.max(0, field(pulse / 61 + east + south, 659) - .1) * 1.4);
 }
 
+export function kaiTemperatureColumn(uPulse: number, out: Float64Array) {
+  const day = uPulse / DAY;
+  const season = wildsSeasonHeat(day), daily = .08*Math.sin(day*Math.PI*2);
+  for (let i=0; i<4; ++i) out[i] = Math.max(0, season - .42*(i/3) + daily);
+}
+
 export function kaiAirTemperature(uPulse: number, elevation: number) {
   const day = uPulse / DAY;
   const altitude = Math.min(1, Math.max(0, elevation / 48));

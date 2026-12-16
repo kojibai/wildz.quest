@@ -5,7 +5,7 @@ export type WildsEmbodiedSource = {
   position: WildsAudioPoint; spaceId: string; active: boolean;
   locomotion: 'ground' | 'air' | 'swim'; updatedAt?: number;
 };
-export type WildsEmbodiedSound = { assetId: string; gain: number; pan: number; playbackRate: number; group: 'effects' | 'ambience' };
+export type WildsEmbodiedSound = { priority?: "harvest"; assetId: string; gain: number; pan: number; playbackRate: number; group: 'effects' | 'ambience' };
 export type WildsEmbodiedSnapshot = {
   listener: WildsAudioPoint; heading: number; spaceId: string; grounded: boolean; running: boolean;
   contactAudio?: boolean;
@@ -45,7 +45,10 @@ export function createWildsEmbodiedAudioPlanner() {
   let airborne=false;
   const wind:WildsEmbodiedSound={assetId:'flight-wind',gain:0,pan:0,playbackRate:1,group:'ambience'};
   const actors=new Map<string,Motion>();
-  const reset=()=>{listener=null; realm=''; lastAt=-Infinity; priorLocomotion=''; lastWorldSound=-Infinity; nextUnderwater=-Infinity; airborne=false; actors.clear();};
+  const nearest:WildsEmbodiedSource[]=[];
+  const distances=new Float64Array(8);
+  const seen=new Set<string>();
+  const reset=()=>{listener=null; realm=''; lastAt=-Infinity; priorLocomotion=''; lastWorldSound=-Infinity; nextUnderwater=-Infinity; airborne=false; actors.clear();nearest.length=0;seen.clear();};
   const move=(track: Motion, point: WildsAudioPoint, now: number) => {
     const moved=distance(point,track.position),elapsed=now-track.seen; Object.assign(track.position,point); track.seen=now;
     if(moved>3) { track.travelled=0; track.speed=0; return 0; }
@@ -95,27 +98,35 @@ export function createWildsEmbodiedAudioPlanner() {
       nextUnderwater=now+13000;
     }
     // A fixed candidate budget and nearest eight retain bounded positional history.
-    const nearest:Array<{source:WildsEmbodiedSource;distance:number}>=[];
+    seen.clear();
     let inspected=0;
     for(const source of snapshot.sources) {
       if(++inspected>64)break;
       if(!source.active||source.spaceId!==realm||!finite(source.position)||(source.updatedAt!==undefined&&now-source.updatedAt>750))continue;
       if(snapshot.underwater&&source.locomotion!=='swim')continue;
       const d=distance(source.position,snapshot.listener); if(d>36)continue;
-      let index=0; while(index<nearest.length&&nearest[index].distance<=d)index++;
-      if(index<8){nearest.splice(index,0,{source,distance:d});if(nearest.length>8)nearest.pop();}
+      let index=0; while(index<nearest.length&&distances[index]!<=d)index++;
+      if(index<8) {
+        for(let i=Math.min(7,nearest.length);i>index;--i){
+          nearest[i]=nearest[i-1]!;
+          distances[i]=distances[i-1]!;
+        }
+        nearest[index]=source;
+        distances[index]=d;
+      }
     }
-    const seen=new Set<string>();
-    for(const {source,distance:d} of nearest) {
+    const cos=nearest.length ? Math.cos(snapshot.heading) : 0, sin=nearest.length ? Math.sin(snapshot.heading) : 0;
+    for(let i=0;i<nearest.length;i++) {
+      const source=nearest[i]!, d=distances[i]!;
       seen.add(source.id);
       let track=actors.get(source.id);
       if(!track){track=motion(source.position,now,seedFor(source.id));actors.set(source.id,track);continue;}
       const dx=source.position.x-snapshot.listener.x,dz=source.position.z-snapshot.listener.z;
       // Camera heading matches the world camera's orientation; screen-right is +pan.
-      const pan=d>.001?Math.max(-1,Math.min(1,(dx*Math.cos(snapshot.heading)-dz*Math.sin(snapshot.heading))/d))*.85:0;
+      const pan=d>.001?Math.max(-1,Math.min(1,(dx*cos-dz*sin)/d))*.85:0;
       const attenuation=(1-d/36)**2;
       const moved=source.locomotion!=='air'&&step(track,source.position,now,source.locomotion==='swim'?1.1:source.kind==='player'?.72:.32,source.kind==='player'?480:950);
-      if(!moved){Object.assign(track.position,source.position);track.seen=now;}
+      if(source.locomotion==="air"){Object.assign(track.position,source.position);track.seen=now;track.travelled=0;}
       if(moved&&d<12&&now-lastWorldSound>=450&&sounds.length<2) {
         const sound=source.locomotion==='swim'
           ? {assetId:`swim-water-${track.sequence%2+1}`,gain:.065*attenuation,pan,playbackRate:1,group:'ambience' as const}
@@ -129,6 +140,7 @@ export function createWildsEmbodiedAudioPlanner() {
         } else track.nextCall=now+1500+seedFor(source.id)%2000;
       }
     }
+    nearest.length=0;
     for(const id of actors.keys())if(!seen.has(id))actors.delete(id);
     return sounds;
   }};

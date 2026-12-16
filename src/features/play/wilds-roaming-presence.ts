@@ -1,3 +1,4 @@
+import { numericAxis } from "./wilds-world-address";
 import type { WildzVaultCardMembershipProof } from "../../lib/receiz/wildz-vault-card-admission";
 import type { PortableCardAsset } from "./portable-card";
 import { expirePresence, type WildsPresence } from "./multiplayer-core";
@@ -22,8 +23,7 @@ export function sanitizeWildsRoamingPresence(player: Pick<WildsPresence, "player
     if (!item || typeof item !== "object" || typeof item.assetId !== "string" || !item.assetId || item.assetId.length > 256
       || typeof item.proofDigest !== "string" || !item.proofDigest || item.proofDigest.length > 256
       || typeof item.name !== "string" || item.name.length > 120 || item.ownerId !== player.playerId
-      || typeof item.x !== "number" || typeof item.z !== "number" || !Number.isFinite(item.x) || !Number.isFinite(item.z)
-      || Math.abs(item.x) > 1_000_000 || Math.abs(item.z) > 1_000_000 || typeof item.returning !== "boolean"
+      || !numericAxis(item.x) || !numericAxis(item.z) || typeof item.returning !== "boolean"
       || !["roaming", "observing", "returning", "blocked", "paused"].includes(item.phase) || seen.has(item.assetId)) return [];
     seen.add(item.assetId);
     return [{ assetId: item.assetId, proofDigest: item.proofDigest, name: item.name, ownerId: player.playerId,

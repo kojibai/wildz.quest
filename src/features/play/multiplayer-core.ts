@@ -1,8 +1,9 @@
+import { numericAxis, worldRoom, WORLD_CELL, type WildsWorldAddress } from "./wilds-world-address";
 import type { WildsRoamingCreaturePresence } from "./wilds-roaming-presence";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 import type { PvpCard } from "./pvp-battle-engine";
 
-export const WILDS_REGION_SIZE = 48;
+export const WILDS_REGION_SIZE = 2 * WORLD_CELL;
 export const WILDS_PRESENCE_TTL_MS = 15_000;
 export const WILDS_INTERACTION_DISTANCE = 10;
 
@@ -46,8 +47,8 @@ export function regionForPosition(position: { x: number; z: number }) {
   return { x: Math.floor(position.x / WILDS_REGION_SIZE), z: Math.floor(position.z / WILDS_REGION_SIZE) };
 }
 
-export function roomKeyForPosition(tenant: string, position: { x: number; z: number }) {
-  const region = regionForPosition(position);
+export function roomKeyForPosition(tenant: string, position: { x: number; z: number } | WildsWorldAddress) {
+  const region = "worldVersion" in position ? worldRoom(position) : regionForPosition(position);
   return `wilds:${tenant}:${region.x}:${region.z}`;
 }
 
@@ -94,7 +95,7 @@ export function validatePresenceMove(
   previous: { x: number; z: number; at: string } | null,
   next: { x: number; z: number; at: string }
 ) {
-  if (![next.x, next.z].every(Number.isFinite) || Math.abs(next.x) > 1_000_000 || Math.abs(next.z) > 1_000_000) {
+  if (!numericAxis(next.x) || !numericAxis(next.z)) {
     return { ok: false as const, error: "wilds_presence_position_invalid" };
   }
   if (!previous) return { ok: true as const };

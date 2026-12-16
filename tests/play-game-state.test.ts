@@ -376,13 +376,13 @@ describe("Receiz Wilds game state", () => {
     assert.equal(wildsExplorationContainsWorld(next.explorationAtlas, { x: 2_400, z: -4_800 }), false);
   });
 
-  it("normalizes restored exploration against the same clamped player position", () => {
+  it("normalizes restored exploration against the same player position beyond the former boundary", () => {
     const saved = {
       ...structuredClone(initialPlayState),
       player: { x: 500_000_048, z: 0 }
     };
     const restored = restorePlayState(serializePlayState(saved));
-    assert.deepEqual(restored.player, { x: 500_000_000, z: 0 });
+    assert.deepEqual(restored.player, { x: 500_000_048, z: 0 });
     assert.equal(wildsExplorationContainsWorld(restored.explorationAtlas, restored.player), true);
   });
 
@@ -1387,12 +1387,12 @@ describe("Receiz Wilds game state", () => {
       ...initialPlayState,
       player: { x: 499_999_999.9, z: -499_999_999.9 }
     };
-    const clamped = applyWildsInput(edgeState, { type: "move-vector", x: 1, z: -1 });
+    const crossed = applyWildsInput(edgeState, { type: "move-vector", x: 1, z: -1 });
 
     assert.ok(moved.player.x > initialPlayState.player.x);
     assert.ok(moved.player.z < initialPlayState.player.z);
-    assert.equal(clamped.player.x, 500_000_000);
-    assert.equal(clamped.player.z, -500_000_000);
+    assert.ok(crossed.player.x > 500_000_000);
+    assert.ok(crossed.player.z < -500_000_000);
   });
 
   it("slides ordinary movement against visible physical authority without changing the save schema", () => {

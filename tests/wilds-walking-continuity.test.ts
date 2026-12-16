@@ -239,3 +239,15 @@ test("compact atlas and room packets keep a live game through gaps, respect priv
   assert.deepEqual(publicRows,[]);
   assert.deepEqual(mergeWalkingCrowd([crowdPose(p)],[],publicRows,"self",center,now,[hidden]),[]);
 });
+
+test("adjacent walkers see each other from both sides of former coordinate cutoffs", () => {
+  const index = new WildsFieldPresence();
+  for (const x of [1_000_000,-1_000_000,500_000_000,-500_000_000]) {
+    const a = peer("a",x-.1,-x);
+    const b = peer("b",x+.1,-x);
+    index.update("west",a);
+    index.update("east",b);
+    assert.deepEqual(index.read("a",a,now,[]).players,[b]);
+    assert.deepEqual(index.read("b",b,now,[]).players,[a]);
+  }
+});

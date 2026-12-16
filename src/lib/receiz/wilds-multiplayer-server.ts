@@ -1,3 +1,4 @@
+import { numericAxis } from "@/features/play/wilds-world-address";
 import { projectCardKaiAppearance } from "@/features/play/card-kai-appearance";
 import type { WildsWalkingMate } from "@/features/play/multiplayer-core";
 import { WILDS_ROAMING_PRESENCE_LIMIT, type WildsRoamingCreaturePresence } from "@/features/play/wilds-roaming-presence";
@@ -313,8 +314,7 @@ export function authorizeWildsRoamingPresence(actor: WildsMultiplayerActor, valu
   return value.map(raw => {
     if (!raw || typeof raw !== "object") throw new Error("wilds_roaming_presence_invalid");
     const item = raw as Record<string, unknown>;
-    if (typeof item.x !== "number" || typeof item.z !== "number" || !Number.isFinite(item.x) || !Number.isFinite(item.z)
-      || Math.abs(item.x) > 1_000_000 || Math.abs(item.z) > 1_000_000
+    if (!numericAxis(item.x) || !numericAxis(item.z)
       || !["roaming", "observing", "returning", "blocked", "paused"].includes(String(item.phase))
       || typeof item.returning !== "boolean") throw new Error("wilds_roaming_presence_invalid");
     const ref = item.cardRef as { assetId?: unknown; proofDigest?: unknown } | undefined;

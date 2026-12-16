@@ -3,9 +3,10 @@ import type { MeshBasicMaterial } from "three";
 // Tile-local coordinates keep the grain stable through floating-origin changes.
 // Elevation and exposed rock come directly from the same samples as the mesh.
 export const shadeAtlasRelief: MeshBasicMaterial["onBeforeCompile"] = shader => {
-  shader.vertexShader = "attribute vec4 atlasSample; varying vec4 relief;\n" +
-    shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nrelief = atlasSample;");
+  shader.vertexShader = "attribute float atlasEdge; varying float edgeWeight; attribute vec4 atlasSample; varying vec4 relief;\n" +
+    shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nedgeWeight = atlasEdge; relief = atlasSample;");
   shader.fragmentShader = `
+    varying float edgeWeight;
     varying vec4 relief;
     float grainHash(vec2 p) {
       vec3 a = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
@@ -40,5 +41,12 @@ export const shadeAtlasRelief: MeshBasicMaterial["onBeforeCompile"] = shader => 
     land = mix(land, vec3(.58,.49,.27), (1. - exposed) * (1. - smoothstep(0.,.52,coast)) * .82);
     diffuseColor.rgb = mix(water, land, max(exposed, smoothstep(-aa, aa, coast)));
     diffuseColor.rgb += vec3(.24,.26,.20) * shore * (1. - exposed);
+    // Feather into uncharted space only where a real neighboring cell is absent.
+    float mist = 1.;
+    if (edgeWeight < 1.) {
+      float drift = reliefGrain(p * .046) * .68 + reliefGrain(p * .12) * .26;
+      mist = smoothstep(.04, .96, edgeWeight + drift * (1. - abs(2. * edgeWeight - 1.)));
+    }
+    diffuseColor.rgb = mix(vec3(.00182,.00913,.01444),diffuseColor.rgb,mist);
   `);
 };

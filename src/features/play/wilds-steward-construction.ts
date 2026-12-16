@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import { verifyWildsCraftWorkstation, type WildsCraftWorkstation } from "./wilds-construction-function";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 import {
@@ -735,7 +736,7 @@ export function createWildsTrailShelter(input: Readonly<{
   if (!ID.test(input.ownerReceizId) || !validKai(input.kaiUPulse)) throw new Error("wilds_steward_structure_authority_invalid");
   if (!verifyWildsStewardBuilder(input.builder)) throw new Error("wilds_steward_builder_invalid");
   if (![input.position.x, input.position.y, input.position.z].every(Number.isFinite)
-    || Math.abs(input.position.x) > 500_000_000 || Math.abs(input.position.z) > 500_000_000) throw new Error("wilds_steward_structure_position_invalid");
+    || Math.abs(input.position.x) > NUMERIC_SPAN || Math.abs(input.position.z) > NUMERIC_SPAN) throw new Error("wilds_steward_structure_position_invalid");
   if (!Number.isSafeInteger(input.rotationQuarterTurns)) throw new Error("wilds_steward_structure_rotation_invalid");
   const rotationQuarterTurns = (((input.rotationQuarterTurns % 4) + 4) % 4) as 0 | 1 | 2 | 3;
   const materialContributorReceizIds = [...new Set(input.materialContributorReceizIds ?? [input.ownerReceizId])].sort();
@@ -810,7 +811,7 @@ export function createWildsTrailBridge(input: Readonly<{
   if (!ID.test(input.ownerReceizId) || !validKai(input.kaiUPulse)) throw new Error("wilds_steward_structure_authority_invalid");
   if (!verifyWildsStewardBuilder(input.builder)) throw new Error("wilds_steward_builder_invalid");
   if (![input.position.x, input.position.z].every(Number.isFinite)
-    || Math.abs(input.position.x) > 500_000_000 || Math.abs(input.position.z) > 500_000_000) throw new Error("wilds_steward_structure_position_invalid");
+    || Math.abs(input.position.x) > NUMERIC_SPAN || Math.abs(input.position.z) > NUMERIC_SPAN) throw new Error("wilds_steward_structure_position_invalid");
   if (!Number.isSafeInteger(input.rotationQuarterTurns)) throw new Error("wilds_steward_structure_rotation_invalid");
   const rotationQuarterTurns = (((input.rotationQuarterTurns % 4) + 4) % 4) as 0 | 1 | 2 | 3;
   const materialContributorReceizIds = [...new Set(input.materialContributorReceizIds ?? [input.ownerReceizId])].sort();

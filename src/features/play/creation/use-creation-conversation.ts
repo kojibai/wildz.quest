@@ -10,6 +10,7 @@ import {creationCompileContextForConversation,restoreCreationDraft,type Creation
 import {creationCompileEnvironmentHead} from './compile-environment';
 import {constructionProofDigest} from '../wilds-construction-project';
 import {creationGoalKey,encodeCreationGoal,reopenCreationGoal} from './saved-goal';
+import { fitCreationCrew, creationSkillHint } from './crew-fit';
 import { combineCreationTechniques, type CreationCrew, type CreationWorker } from './capabilities';
 import { yieldWildzForeground } from '../../../lib/performance/wildz-foreground-yield';
 import type { CreationCompileContext, CreationDraftGeometry, CreationPlan } from './compiler';
@@ -23,6 +24,7 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
  const workerRef=useRef<ReturnType<typeof createCreationWorkerClient>|null>(null);
  const getClient=useCallback(()=>workerRef.current||(workerRef.current=createCreationWorkerClient()),[]);
  const crew=useMemo(()=>input.crew ?? {
+   specialist:(skill:string)=>(input.workers??[]).find(worker=>worker.ready&&worker.techniques.includes(skill)),
    pick:(ids:readonly string[])=>(input.workers??[]).filter(w=>ids.includes(w.assetId)),
    ready:(limit:number)=>(input.workers??[]).filter(w=>w.ready).slice(0,limit)
  },[input.crew,input.workers]);
@@ -84,13 +86,13 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
     if(!cancelled){
      if(starterPromptRef.current){
       dispatch({type:'starter',text:starterPromptRef.current});
-      const ready=restoreSetupRef.current.crew.ready(1)[0];
+      const ready=restoreSetupRef.current.crew.specialist("assembly");
       if(ready)dispatch({type:'workers',ids:[ready.assetId]});
      }
      setLoadedKey(storageKey);
     }
     return;
-   }const restored=await restoreCreationDraft(raw,{ownerId:input.ownerId,spaceId:input.spaceId},restoreObject);if(cancelled)return;dispatch({type:'draft',text:restored.draft});if(restored.status==='ready'){const setup=restoreSetupRef.current;dispatch({type:'workers',ids:restored.workerIds.filter(id=>setup.crew.pick([id])[0]?.ready)});dispatch({type:'budget',mode:restored.budgetMode,budget:Object.fromEntries(Object.entries(restored.budget).map(([kind,amount])=>[kind,Math.min(amount,setup.budget[kind]||0)]))});if(restored.placement&&!atlasDraft)dispatch({type:'placement',pose:restored.placement});if(restored.selected){const object=restored.selected;dispatch({type:'selection',definition:object.definition,pose:object.instance.pose,instance:{instanceId:object.instance.instanceId,head:object.instance.head,definitionDigest:object.definition.digest}});}if(restored.definition){dispatch({type:'request',requestId:'restore'});dispatch({type:'proposal',requestId:'restore',definition:restored.definition,reply:'Saved creation draft restored.'});dispatch({type:'invalidate'});}if(restored.targetDefinition)dispatch({type:'target',definition:restored.targetDefinition});setLoadedKey(storageKey);}else{try{localStorage.setItem(storageKey+':recovery:'+constructionProofDigest(raw).slice(7),raw);setLoadedKey(storageKey);}catch{/* Preserve the original if recovery storage is unavailable. */}dispatch({type:'blocked',reason:restored.reason});}}catch{if(!cancelled)dispatch({type:'blocked',reason:'Saved draft could not be reopened. Its original is retained.'});}})();return()=>{cancelled=true;};},[storageKey,input.ownerId,input.spaceId,restoreObject,atlasDraft]);
+   }const restored=await restoreCreationDraft(raw,{ownerId:input.ownerId,spaceId:input.spaceId},restoreObject);if(cancelled)return;dispatch({type:'draft',text:restored.draft});if(restored.status==='ready'){const setup=restoreSetupRef.current;dispatch({type:'workers',ids:setup.crew.pick(restored.workerIds).filter(w=>w.ready).map(w=>w.assetId)});dispatch({type:'budget',mode:restored.budgetMode,budget:Object.fromEntries(Object.entries(restored.budget).map(([kind,amount])=>[kind,Math.min(amount,setup.budget[kind]||0)]))});if(restored.placement&&!atlasDraft)dispatch({type:'placement',pose:restored.placement});if(restored.selected){const object=restored.selected;dispatch({type:'selection',definition:object.definition,pose:object.instance.pose,instance:{instanceId:object.instance.instanceId,head:object.instance.head,definitionDigest:object.definition.digest}});}if(restored.definition){dispatch({type:'request',requestId:'restore'});dispatch({type:'proposal',requestId:'restore',definition:restored.definition,reply:'Saved creation draft restored.'});dispatch({type:'invalidate'});}if(restored.targetDefinition)dispatch({type:'target',definition:restored.targetDefinition});setLoadedKey(storageKey);}else{try{localStorage.setItem(storageKey+':recovery:'+constructionProofDigest(raw).slice(7),raw);setLoadedKey(storageKey);}catch{/* Preserve the original if recovery storage is unavailable. */}dispatch({type:'blocked',reason:restored.reason});}}catch{if(!cancelled)dispatch({type:'blocked',reason:'Saved draft could not be reopened. Its original is retained.'});}})();return()=>{cancelled=true;};},[storageKey,input.ownerId,input.spaceId,restoreObject,atlasDraft]);
  useEffect(()=>{if(loadedKey!==storageKey||state.ownerId!==input.ownerId||state.spaceId!==input.spaceId)return;try{localStorage.setItem(storageKey,JSON.stringify({ownerId:state.ownerId,spaceId:state.spaceId,draft:state.draft,definition:atlasDraft&&state.instance?null:state.definition,targetDefinition:state.targetDefinition,instance:atlasDraft?null:state.instance,workerIds:state.workerIds,budget:state.budget,budgetMode:state.budgetMode,placement:state.placement}));}catch{}},[state.ownerId,state.spaceId,state.draft,state.definition,state.targetDefinition,state.instance,state.workerIds,state.budget,state.budgetMode,state.placement,storageKey,input.ownerId,input.spaceId,loadedKey,atlasDraft]);
  const change=useCallback((event:Parameters<typeof dispatch>[0])=>{
   if(['workers','budget','placement','selection','phase','full-design','close'].includes(event.type))cancel();
@@ -103,9 +105,15 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
   }
   if(current===before||!current.definition||!['workers','budget','placement','selection','phase','full-design'].includes(event.type)||['committing','recovering'].includes(current.status))return;
   compiledEnvironmentRef.current=null;
-  const ids=event.type==='workers'?event.ids:current.workerIds,workers=crew.pick(ids);
+  const ids=current.workerIds;
+  const workers=event.type==='placement'||event.type==='budget' ? crew.pick(ids)
+    : fitCreationCrew(crew,ids,current.definition,current.selectedDefinition??undefined);
+  if(workers.length!==ids.length||workers.some(worker=>!ids.includes(worker.assetId)))
+    dispatch({type:'workers',ids:workers.map(worker=>worker.assetId)});
   const pose=event.type==='placement'?event.pose:current.placement,budget=event.type==='budget'?event.budget:current.budget;
-  if(!workers.length||workers.length!==ids.length||workers.some(worker=>!worker.ready)){dispatch({type:'blocked',reason:'Choose ready creatures to build this saved design.'});return;}
+  if(!workers.length||workers.some(worker=>!worker.ready)){
+    dispatch({type:'blocked',reason:crew.pick(ids).find(w=>!w.ready)?.reasons[0]||creationSkillHint('assembly')});return;
+  }
   const head=readHead(),id=crypto.randomUUID(),abort=new AbortController();active.current={id,abort};dispatch({type:'compile-request',requestId:id});
   const compileContext={...creationCompileContextForConversation(current,input.context),pose,budget,techniques:combineCreationTechniques(workers)};
   const currentRequest=()=>active.current?.id===id&&!abort.signal.aborted&&environmentRef.current.head===head&&environmentRef.current.budget===JSON.stringify(input.context.budget);
@@ -114,13 +122,13 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
     const budget=current.budgetMode==='automatic'?input.context.budget:Object.fromEntries(Object.entries(current.budget).map(([kind,amount])=>[kind,Math.min(amount,input.context.budget[kind]||0)]));
     void getClient().phase(id,current.targetDefinition||current.definition!,{...compileContext,budget},current.budgetMode).then(phase=>{if(!currentRequest())return;if(phase.status==='ready'){compiledEnvironmentRef.current=head;compiledMaterialRef.current=JSON.stringify(input.context.budget);dispatch({type:'phase-ready',requestId:id,phase});}else dispatch({type:'blocked',requestId:id,reason:phase.blockers.map(b=>b.message).join(' ')});}).catch(error=>{if(currentRequest())dispatch({type:'blocked',requestId:id,reason:error instanceof Error?error.message:'This section could not be prepared. The full design stays saved.'});});return;
    }
-   void compileCreationPreview({definition:current.definition!,context:{...creationCompileContextForConversation(current,input.context),pose,budget,techniques:combineCreationTechniques(workers)},owned:input.context.budget,mode:current.budgetMode,current:currentRequest,bindAutomaticBudget:getClient().bindsAutomaticBudget,compile:(definition,context,options)=>getClient().compile(id,definition,context,atlasDraft,options.bindAutomaticBudget)}).then(preview=>{if(!preview)return;const {result,budget}=preview,quote=creationQuote(result);if(quote)dispatch({type:'quote',requestId:id,quote,budget});if(result.status==='ready'){compiledEnvironmentRef.current=head;compiledMaterialRef.current=JSON.stringify(input.context.budget);dispatch({type:'compiled',requestId:id,plan:result.plan});}else {if(atlasDraft)setDraftGeometry(result.draftGeometry?{definitionDigest:current.definition!.digest,geometry:result.draftGeometry}:null);dispatch({type:'blocked',requestId:id,reason:result.blockers.map(b=>b.message).join(' ')});}}).catch(error=>{if(active.current?.id===id&&!abort.signal.aborted)dispatch({type:'blocked',requestId:id,reason:error instanceof Error?error.message:'This placement could not be prepared. Try moving it.'});});
+   void compileCreationPreview({definition:current.definition!,context:compileContext,owned:input.context.budget,mode:current.budgetMode,current:currentRequest,bindAutomaticBudget:getClient().bindsAutomaticBudget,compile:(definition,context,options)=>getClient().compile(id,definition,context,atlasDraft,options.bindAutomaticBudget)}).then(preview=>{if(!preview)return;const {result,budget}=preview,quote=creationQuote(result);if(quote)dispatch({type:'quote',requestId:id,quote,budget});if(result.status==='ready'){compiledEnvironmentRef.current=head;compiledMaterialRef.current=JSON.stringify(input.context.budget);dispatch({type:'compiled',requestId:id,plan:result.plan});}else {if(atlasDraft)setDraftGeometry(result.draftGeometry?{definitionDigest:current.definition!.digest,geometry:result.draftGeometry}:null);dispatch({type:'blocked',requestId:id,reason:result.blockers.map(b=>b.message).join(' ')});}}).catch(error=>{if(active.current?.id===id&&!abort.signal.aborted)dispatch({type:'blocked',requestId:id,reason:error instanceof Error?error.message:'This placement could not be prepared. Try moving it.'});});
   };
   if(event.type==='placement'&&event.continuous){const timer=setTimeout(()=>{if(!abort.signal.aborted)run();},48);abort.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});}else run();
  },[cancel,getClient,input.ownerId,input.spaceId,input.context,crew,readHead,atlasDraft]);
  const automaticCompileKey=useRef<string|null>(null);
  useEffect(()=>{
-  if(loadedKey!==storageKey||state.status!=='idle'||!state.definition||!state.workerIds.length
+  if(loadedKey!==storageKey||state.status!=='idle'||!state.definition
     ||state.instance&&state.selectedDefinition?.digest===state.definition.digest)return;
   const key=constructionProofDigest({definition:state.definition.digest,placement:state.placement,budget:state.budget,workers:state.workerIds,instance:state.instance,environmentHead,fence,materialFence});
   if(automaticCompileKey.current===key)return;
@@ -133,12 +141,15 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
   const current=planPrompt?{...saved,draft:planPrompt,definition:null,targetDefinition:null}:saved;if(current.ownerId!==input.ownerId||current.spaceId!==input.spaceId||!current.draft.trim()||['planning','committing','recovering'].includes(current.status))return;
   if(planPrompt)dispatch({type:"draft",text:planPrompt});
   cancel();const head=readHead(),id=crypto.randomUUID(),abort=new AbortController();active.current={id,abort};dispatch({type:'request',requestId:id});
-  const workers=crew.pick(current.workerIds);const context={...creationCompileContextForConversation(current,input.context),pose:current.placement,budget:current.budgetMode==='automatic'?input.context.budget:current.budget,techniques:combineCreationTechniques(workers)};
+  const workers=fitCreationCrew(crew,current.workerIds);
+  if(!workers.length){dispatch({type:'blocked',requestId:id,reason:creationSkillHint('assembly')});return;}
+  const context={...creationCompileContextForConversation(current,input.context),pose:current.placement,budget:current.budgetMode==='automatic'?input.context.budget:current.budget,techniques:combineCreationTechniques(workers)};
   const result=await planCreation({requestId:id,actorId:input.ownerId,message:current.draft,selected:current.targetDefinition||current.definition,workers,context},input.planner,abort.signal);
   if(active.current?.id!==id||abort.signal.aborted||environmentRef.current.head!==head)return;
   if(result.status!=='proposed'){dispatch({type:'blocked',requestId:id,reason:result.reason});return;}
-  try {const definition='definition' in result.proposal?result.proposal.definition:(current.targetDefinition||current.definition)?applyCreationPatch((current.targetDefinition||current.definition)!,result.proposal.patch):null;if(!definition)throw Error('Select a creation before editing it.');dispatch({type:'proposal',requestId:id,definition,reply:result.proposal.reply});
-   const preview=await compileCreationPreview({definition,context,owned:input.context.budget,mode:current.budgetMode,current:()=>active.current?.id===id&&!abort.signal.aborted&&environmentRef.current.head===head&&environmentRef.current.budget===JSON.stringify(input.context.budget),bindAutomaticBudget:getClient().bindsAutomaticBudget,compile:(definition,context,options)=>getClient().compile(id,definition,context,atlasDraft,options.bindAutomaticBudget)});if(!preview)return;const compiled=preview.result,quote=creationQuote(compiled);if(quote)dispatch({type:'quote',requestId:id,quote,budget:preview.budget});
+  try {const definition='definition' in result.proposal?result.proposal.definition:(current.targetDefinition||current.definition)?applyCreationPatch((current.targetDefinition||current.definition)!,result.proposal.patch):null;if(!definition)throw Error('Select a creation before editing it.');const builders=fitCreationCrew(crew,workers.map(worker=>worker.assetId),definition,current.selectedDefinition??undefined);
+   dispatch({type:'proposal',requestId:id,definition,workerIds:builders.map(worker=>worker.assetId),reply:result.proposal.reply});
+   const preview=await compileCreationPreview({definition,context:{...context,techniques:combineCreationTechniques(builders)},owned:input.context.budget,mode:current.budgetMode,current:()=>active.current?.id===id&&!abort.signal.aborted&&environmentRef.current.head===head&&environmentRef.current.budget===JSON.stringify(input.context.budget),bindAutomaticBudget:getClient().bindsAutomaticBudget,compile:(definition,context,options)=>getClient().compile(id,definition,context,atlasDraft,options.bindAutomaticBudget)});if(!preview)return;const compiled=preview.result,quote=creationQuote(compiled);if(quote)dispatch({type:'quote',requestId:id,quote,budget:preview.budget});
    if(compiled.status==='ready'){compiledEnvironmentRef.current=head;compiledMaterialRef.current=JSON.stringify(input.context.budget);dispatch({type:'compiled',requestId:id,plan:compiled.plan});}else {if(atlasDraft)setDraftGeometry(compiled.draftGeometry?{definitionDigest:definition.digest,geometry:compiled.draftGeometry}:null);dispatch({type:'blocked',requestId:id,reason:compiled.blockers.map(b=>b.message).join(' ')});}
   }catch(error){dispatch({type:'blocked',requestId:id,reason:error instanceof Error?error.message:'Could not preview this draft.'});}
  },[cancel,input,getClient,crew,readHead,atlasDraft]);

@@ -8,10 +8,14 @@ export function validateCreationBudget(budget:CreationResourceBudget):void {asse
 export function selectCreationResources(lots:readonly WildsMaterialLotV1[],budget:CreationResourceBudget,required:CreationResourceBudget,availability:CreationResourceAvailability):CreationResourceSelection {
  validateCreationBudget(budget);validateCreationBudget(required);
  const selected:CreationSelectedLot[]=[],remaining={...required},spent:Record<string,number>={},seen=new Set<string>();
+ let needed = Object.values(remaining).filter(value => value > 0).length;
+ // Keep canonical order and duplicate handling. Only a lot that could
+ // actually be used needs to pay the proof verification cost.
  for(const lot of [...lots].sort((a,b)=>a.lotId.localeCompare(b.lotId))) {
-  if(!verifyWildsMaterialLot(lot)||seen.has(lot.lotId)||availability.heads[lot.lotId]!==lot.head||availability.custody[lot.lotId]!==availability.actorId||availability.spent.has(lot.lotId)||availability.reserved.has(lot.lotId)||availability.stored.has(lot.lotId))continue;
+  if (!needed) break;
+  if(seen.has(lot.lotId)||availability.heads[lot.lotId]!==lot.head||availability.custody[lot.lotId]!==availability.actorId||availability.spent.has(lot.lotId)||availability.reserved.has(lot.lotId)||availability.stored.has(lot.lotId)||!verifyWildsMaterialLot(lot))continue;
   seen.add(lot.lotId);if((remaining[lot.kind]||0)<lot.quantity||(spent[lot.kind]||0)+lot.quantity>(budget[lot.kind]||0))continue;
-  selected.push({id:lot.lotId,head:lot.head,kind:lot.kind,quantity:lot.quantity});remaining[lot.kind]-=lot.quantity;spent[lot.kind]=(spent[lot.kind]||0)+lot.quantity;
+  selected.push({id:lot.lotId,head:lot.head,kind:lot.kind,quantity:lot.quantity});remaining[lot.kind]-=lot.quantity;if(remaining[lot.kind]===0)needed--;spent[lot.kind]=(spent[lot.kind]||0)+lot.quantity;
  }
  return {lots:Object.freeze(selected.map(lot=>Object.freeze(lot))),deficits:Object.freeze(Object.fromEntries(Object.entries(remaining).filter(([,value])=>value>0)))};
 }

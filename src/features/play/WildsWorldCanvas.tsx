@@ -9,7 +9,7 @@ import type { Look } from "../wardrobe/styles";
 import { recordWildsPassage } from "./wilds-environment-response";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { createSupportPresence, writeSupportPresence } from "./wilds-support-presence";
-import { createTrailWeather, trailWeatherAt } from "./wilds-fauna-weather";
+import { createTrailWeather, shelterGlance, trailWeatherAt } from "./wilds-fauna-weather";
 import { wildsEcologyView } from "./wilds-nearby-ecology";
 import { createTrailPause, writeTrailPause } from "./trail-pause";
 import { trailCharacter, trailCheckIn, trailOutlook, trailWildlifeGaze, writeTrailLead } from "./companion-presence";
@@ -1673,7 +1673,10 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
       if (field && asset) recordWildsPassage(field,asset.id,companion,state.player,Math.min(1,gait.current.speed*.35));
       expression.weather = trailWeatherAt(trailWeather, companion, group.current.rotation.y,
         field?.weather, cover, now, character.curious, character.quiet || character.tired || character.healing,
-        now < expression.end || !!attentionYaw.current);
+        now < expression.end || !!attentionYaw.current || !!onCall || !!activeWorkSource || !!hunting);
+      if (expression.weather && !attentionYaw.current && gait.current.speed <= .08 && !state.battle) {
+        attentionYaw.current = shelterGlance(trailWeather,group.current.rotation.y,now,character.bond) * readability.motionScale;
+      }
     }
     if (activeWorkSource && !hunting) {
       const phase = projectWildsHarvestWorkPhase(activeWorkSource, now);
@@ -1908,6 +1911,7 @@ function BattleHealthMeter({ accepted, feedback, side, captureReady }: {
     return projected?.id === accepted.id ? projected : accepted;
   }, [accepted, feedback, side]);
   const fighter = visibleFighter();
+  const last = useRef(fighter);
   useLayoutEffect(() => {
     let shown: BattleFighter | undefined;
     const update = () => {
@@ -1919,7 +1923,17 @@ function BattleHealthMeter({ accepted, feedback, side, captureReady }: {
       meter.current.setAttribute("aria-valuemax", String(current.maxHp));
       meter.current.classList.toggle("capture-ready", captureReady && current.hpRatio <= .3);
       value.current.textContent = String(current.hp);
-      fill.current.style.width = `${Math.round(current.hpRatio * 100)}%`;
+      const was = last.current;
+      const bar = fill.current;
+      if (was.id === current.id && was.hp > current.hp && was.maxHp === current.maxHp &&
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        // Only the lost segment lingers. The actual HP and input update immediately.
+        const tail = bar.nextElementSibling;
+        tail?.animate?.([{transform:`scaleX(${was.hpRatio})`},{transform:`scaleX(${current.hpRatio})`}],
+          {duration:230,delay:90,fill:"backwards",easing:"ease-out"});
+      }
+      last.current=current;
+      bar.style.width = `${Math.round(current.hpRatio * 100)}%`;
     };
     update();
     return feedback.subscribe(update);
@@ -1930,7 +1944,7 @@ function BattleHealthMeter({ accepted, feedback, side, captureReady }: {
     className={`wilds-battle-world-stat is-${side}${captureReady && fighter.hpRatio <= .3 ? " capture-ready" : ""}`}
     role="meter">
     <span><strong>{side === "wild" ? `Wild ${fighter.name}` : fighter.name}</strong><small><span ref={value}>{fighter.hp}</span><b>HP</b></small></span>
-    <i className="wilds-battle-world-stat-meter" aria-hidden="true"><b ref={fill} style={{ width: `${Math.round(fighter.hpRatio * 100)}%` }} /></i>
+    <i key={fighter.id} className="wilds-battle-world-stat-meter" aria-hidden="true"><b ref={fill} style={{ width: `${Math.round(fighter.hpRatio * 100)}%` }} /><em /></i>
   </div>;
 }
 

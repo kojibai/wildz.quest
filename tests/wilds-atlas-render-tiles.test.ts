@@ -125,3 +125,35 @@ test("compact range tiles cover billions of cells without expanding them or fill
     assert.ok(!tiles.some(tile => tileContainsRegion(tile, 2, 2)));
   }
 });
+
+import { atlasSurface } from "../src/features/play/wilds-atlas-surface";
+import { wildsTerrainElevation } from "../src/features/play/wilds-terrain-authority";
+
+test("unequal Moonwater strips share edge vertices and keep undiscovered notches", () => {
+  const rows = Array.from({length:120}, (_,i)=>({z:-741+i,ranges:[{minX:130-i%4,maxX:136+i%3}]}));
+  const tiles=buildWildsAtlasRenderTiles({version:1,siteKeys:[],rows},{maxVertices:16384,maxTiles:96});
+  const mesh=atlasSurface(tiles,135,-740,16384);
+  assert.ok(mesh.distant.length);
+  assert.ok(mesh.vertices.length+4<=16384);
+  const edges=new Map<number,number>();
+  for(const index of mesh.indices) edges.set(index,(edges.get(index)??0)+1);
+  const seam=mesh.vertices.filter(v=>v.z+mesh.top===-740 && v.x+mesh.left>130 && v.x+mesh.left<137);
+  assert.equal(seam.length,mesh.steps*7-1);
+  for(const v of seam){
+    assert.equal(edges.get(mesh.vertices.indexOf(v)),6);
+    assert.equal(v.height,wildsTerrainElevation((v.x+mesh.left)*48,-740*48));
+  }
+  assert.equal(mesh.ground(129.5*48,-740.5*48),null);
+  const at=mesh.ground(6488,-35518)!;
+  assert.ok(Number.isFinite(at.height));
+  assert.equal(at.height,at.elevation);
+});
+
+test("a huge continuous run joins its overview without filling the unvisited world",()=>{
+ const tiles=buildWildsAtlasRenderTiles({version:1,siteKeys:[],rows:[{z:0,ranges:[{minX:-10000000,maxX:10000000}]}]},{maxVertices:16384});
+ const mesh=atlasSurface(tiles,0,0,16384);
+ assert.equal(mesh.distant.length,2);
+ assert.ok(mesh.vertices.length<16380);
+ assert.ok(mesh.vertices.filter(v=>v.x===0||v.x===25).every(v=>v.height===0));
+ assert.equal(mesh.ground(0,49),null);
+});

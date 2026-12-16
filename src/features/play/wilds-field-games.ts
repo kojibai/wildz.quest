@@ -79,6 +79,7 @@ export function playLanternHand(hand: LanternHand, choice: "hit" | "stand"): Lan
 
 export type TrailRace = {
   id: string; name: string; companionId: string; gates: readonly FieldPoint[]; index: number;
+  splits: readonly number[]; leadMs?: number;
   targetMs: number; started: number; elapsed?: number; prism?: PrismRunState;
 };
 
@@ -96,9 +97,14 @@ export function trailGates(site: Pick<FieldTable, "id" | "x" | "z">, ground:(x:n
 export function startTrailRace(site: Pick<FieldTable, "id" | "name" | "x" | "z">, companionId: string,
   ground: (x: number, z: number) => number, now: number, prism?: PrismRunState, speed = 50): TrailRace {
   const gates = trailGates(site, ground);
-  const length = gates.reduce((sum, gate, i) => i ? sum + Math.hypot(gate.x-gates[i-1]!.x,gate.z-gates[i-1]!.z) : sum, 0);
+  const distances = [0];
+  for (let i=1; i<gates.length; i++) {
+    const previous=gates[i-1]!, gate=gates[i]!;
+    distances.push(distances[i-1]! + Math.hypot(gate.x-previous.x,gate.z-previous.z));
+  }
+  const length=distances.at(-1)!;
   const targetMs = Math.round(length * 1000 / (1.8 + Math.min(100, Math.max(0, speed)) * .008));
-  return { id: site.id, name: site.name, companionId, gates, index: 0, started: now, targetMs,
+  return { id: site.id, name: site.name, companionId, gates, splits: distances.map(d=>d/length*targetMs), index: 0, started: now, targetMs,
     ...(prism ? { prism: applyPrismIntent(prism, "sync") } : {}) };
 }
 
@@ -110,15 +116,17 @@ export function passTrailGate(race: TrailRace, position: FieldPoint, now: number
   let prism = race.prism;
   if (prism && (index === 2 || index === 4 || last)) prism = applyPrismIntent(prism, last ? "burst" : index === 2 ? "left" : "right");
   // The first gate is a flying start. Let players orient themselves before the clock runs.
-  return { ...race, index, prism, started: index === 1 ? now : race.started, ...(last ? {elapsed: now - race.started} : {}) };
+  return { ...race, index, prism, leadMs: index>1 ? race.splits[index-1]! - (now-race.started) : undefined, started: index === 1 ? now : race.started, ...(last ? {elapsed: now - race.started} : {}) };
 }
 
 // The moving pace light is purely visual. The actual player's grounded
 // position is the only input that can advance the circuit.
 export function writeTrailPace(race: TrailRace, now: number, out: FieldPoint) {
   const end = race.gates.length-1;
-  const part = Math.max(0, Math.min(1, (now-race.started)/race.targetMs))*end;
-  const i = Math.min(end-1, Math.floor(part)), t = part-i;
+  const elapsed = Math.max(0, Math.min(race.targetMs, now-race.started));
+  let i = 0;
+  while (i < end-1 && elapsed > race.splits[i+1]!) i++;
+  const t = (elapsed - race.splits[i]!) / (race.splits[i+1]! - race.splits[i]!);
   const a = race.gates[i]!, b = race.gates[i+1]!;
   out.x = a.x+(b.x-a.x)*t;
   out.y = a.y+(b.y-a.y)*t+1;

@@ -23,20 +23,39 @@ type Profile = ReturnType<typeof wildzStreamingVoiceProfile>;
 const hz = 24_000;
 let decoder: OfflineAudioContext | undefined;
 let current: {pack:Pack; bytes:Promise<ArrayBuffer>} | undefined;
-const installedReads=new Map<Pack,Promise<ArrayBuffer>>();
+// A cache probe can be promoted while Cache Storage is reading. Only an
+// explicit foreground request may go to the network on a miss. Keep one
+// checked pack after settlement and release every other in-flight entry.
+const pending = new Map<Pack,{ bytes:Promise<ArrayBuffer>; allowFetch:boolean }>();
 
 // Each same-origin file interleaves several public lines for one timbre.
 // The request carries no line, proof, location, name or account information.
 function load(pack: Pack, installedOnly=false) {
   if (current?.pack === pack) return current.bytes;
-  const reading=installedOnly && installedReads.get(pack);
-  if(reading)return reading;
-  const bytes = (async () => {
+  const reading = pending.get(pack);
+  if (reading) {
+    if (!installedOnly) {
+      reading.allowFetch = true;
+      current = { pack, bytes:reading.bytes };
+    }
+    return reading.bytes;
+  }
+  const request = { allowFetch: !installedOnly, bytes: read() };
+  pending.set(pack,request);
+  if (!installedOnly) current = {pack,bytes:request.bytes};
+  const done = () => pending.delete(pack);
+  void request.bytes.then(done, () => {
+    done();
+    if (current?.bytes === request.bytes) current = undefined;
+  });
+  return request.bytes;
+
+  async function read() {
     let stored: Response | undefined;
     try {
       stored = await window.caches?.match(pack.url,{cacheName:voiceCache});
     } catch { /* Private mode can still decode a bundled file. */ }
-    if (installedOnly && !stored) throw Error("field_pack_not_cached");
+    if (!stored && installedOnly && !pending.get(pack)?.allowFetch) throw Error("field_pack_not_cached");
     // A first greeting can beat service worker activation. Once controlled,
     // the existing worker owns the cache write for the entire request.
     let saveDirectly = false;
@@ -55,17 +74,7 @@ function load(pack: Pack, installedOnly=false) {
       }).catch(()=>undefined);
     }
     return data;
-  })();
-  if (installedOnly) {
-    // Adjacent lines often share one file. Verify once, then release it.
-    installedReads.set(pack,bytes);
-    const done=()=>installedReads.delete(pack);
-    void bytes.then(done,done);
-    return bytes;
   }
-  current = {pack,bytes};
-  void bytes.catch(()=>{ if (current?.bytes === bytes) current = undefined; });
-  return bytes;
 }
 
 // Waveform similarity overlap-add. Match adjacent 20 ms windows near the

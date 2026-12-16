@@ -184,7 +184,20 @@ export function projectWildsWorkPresentation(input: Readonly<{
   });
 }
 
-// Material samples already decoded for movement. Reuse the work clock and
+export const harvestRecordings = {
+  stone: ["step-rock", "climb-rock"],
+  timber: ["step-wood-1", "step-wood-2"],
+  hay: ["step-grass-1", "step-grass-2"]
+} as const;
+
+export function harvestSound(kind: WildsActiveWorkSource["kind"], index: number): WildsEmbodiedSound {
+  const variant = index % 2;
+  return { assetId: harvestRecordings[kind][variant], priority: "harvest",
+    gain: kind === "stone" ? .42 : kind === "timber" ? .39 : .34, group: "effects", pan: 0,
+    playbackRate: (kind === "stone" ? 1.12 : kind === "timber" ? .82 : 1.03) + variant * .06 };
+}
+
+// Material samples shared with movement. Reuse the work clock and
 // the same effects mixer. Never catch up missed contacts after suspension.
 export function playWildsWorkContact(source: WildsActiveWorkSource, now: number) {
   const arrival = source.arrival;
@@ -196,9 +209,5 @@ export function playWildsWorkContact(source: WildsActiveWorkSource, now: number)
   const index = stone ? wildsQuarryStrikeIndex(elapsed) : Math.floor((elapsed * .0084 - Math.PI / 2) / (2 * Math.PI));
   if (index < 0 || index <= (arrival.lastContact ?? -1)) return;
   arrival.lastContact = index;
-  const wood = source.kind === "timber";
-  const assetId = stone ? (index % 2 ? "climb-rock" : "step-rock")
-    : wood ? (index % 2 ? "step-wood-2" : "step-wood-1") : (index % 2 ? "step-grass-2" : "step-grass-1");
-  source.onContact({ assetId, gain: stone ? .25 : wood ? .22 : .17, group: "effects", pan: 0,
-    playbackRate: (stone ? 1.12 : wood ? .82 : 1.03) + (index % 2) * .06 });
+  source.onContact(harvestSound(source.kind, index));
 }

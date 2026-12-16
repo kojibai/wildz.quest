@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import { canonicalPortableCardJson } from "./portable-card";
 import { KAI_N_DAY_MICRO } from './kai-klok-moment';
 import { projectWildsBiome } from './wilds-biome';
@@ -75,7 +76,7 @@ export const WILDS_NOURISHMENT_VERTICAL_REACH = 1.8;
 export const WILDS_NOURISHMENT_PACK_CAPACITY = 128;
 export const WILDS_NOURISHMENT_DIGESTION_UPULSES = 120_000_000;
 export const WILDS_NOURISHMENT_DIGESTION_FUEL_MICRO = Math.round(PLAYER_BREATH_CAPACITY_MICRO * .28);
-const MAX_TILE = Math.ceil(500_000_000 / WILDS_TERRAIN_TILE_SIZE);
+const MAX_TILE = Math.ceil(NUMERIC_SPAN / WILDS_TERRAIN_TILE_SIZE);
 const TILE_CACHE_CAPACITY = 256;
 const tileCache = new Map<string, readonly WildsNourishmentPlant[]>();
 const integer = (value: unknown, maximum = Number.MAX_SAFE_INTEGER): value is number => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= maximum;

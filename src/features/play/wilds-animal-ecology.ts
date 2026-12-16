@@ -1,3 +1,4 @@
+import { NUMERIC_SPAN } from "./wilds-world-address";
 import { projectWildsBiome } from './wilds-biome';
 import { WILDS_TERRAIN_TILE_SIZE, sampleWildsTerrain, distanceToWildsMajorRoute } from './wilds-terrain-authority';
 import { wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
@@ -23,7 +24,7 @@ function unit(seed: number, salt: number) {
   return (n >>> 0) / 0xffffffff;
 }
 export function wildsWildAnimalsForTile(tileX: number, tileZ: number): readonly WildsWildAnimal[] {
-  if (!Number.isSafeInteger(tileX) || !Number.isSafeInteger(tileZ) || Math.abs(tileX) > 41_666_667 || Math.abs(tileZ) > 41_666_667) return [];
+  if (!Number.isSafeInteger(tileX) || !Number.isSafeInteger(tileZ) || Math.abs(tileX) > Math.ceil(NUMERIC_SPAN / WILDS_TERRAIN_TILE_SIZE) || Math.abs(tileZ) > Math.ceil(NUMERIC_SPAN / WILDS_TERRAIN_TILE_SIZE)) return [];
   const key = `${tileX}:${tileZ}`, cached = CACHE.get(key); if (cached) return cached;
   const biome = projectWildsBiome(tileX, tileZ, 0, 0), animals: WildsWildAnimal[] = [];
   for (let slot = 0; slot < 2; slot++) {

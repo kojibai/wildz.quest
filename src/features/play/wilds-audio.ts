@@ -412,10 +412,21 @@ export function createWildsAudioRuntime(
   };
   const startEmbodied = (sound: WildsEmbodiedSound, loop=false): AudioBufferSourceLike | null => {
     // Optional sounds never await samples and never synthesize a loading fallback.
-    if (!context || !unlocked || destroyed || settings.muted || embodiedSources.size >= 4) return null;
+    if (!context || !unlocked || destroyed || settings.muted || (embodiedSources.size >= 4 && !sound.priority)) return null;
     const buffer = buffers.get(sound.assetId);
     const volume = sound.gain * settings.master * (sound.group === "effects" ? settings.effects : settings.ambience);
     if (!buffer || !context.createBufferSource || !Number.isFinite(volume) || !Number.isFinite(sound.pan) || !Number.isFinite(sound.playbackRate) || volume <= 0) return null;
+    // Replace only an incidental one-shot, and only for a playable strike.
+    // Leave the airflow loop and other work contacts intact under load.
+    if (embodiedSources.size >= 4) {
+      for (const [voice, entry] of embodiedSources) {
+        if (voice === airflowSource || entry.sound.priority) continue;
+        try { voice.stop(); } catch { /* Already ended. */ }
+        entry.cleanup();
+        break;
+      }
+      if (embodiedSources.size >= 4) return null;
+    }
     const source = context.createBufferSource(), gain = context.createGain();
     const panner = context.createStereoPanner?.();
     source.buffer = buffer;

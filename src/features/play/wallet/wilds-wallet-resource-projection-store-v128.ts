@@ -1,3 +1,4 @@
+import { rejectUnpreparedWildsMaterialInTransaction } from "../../../lib/receiz/wilds-material-publication-fence-v128";
 import type {WildsWorldOutboxEntry} from '../wilds-world-outbox';
 import { admitWalletResourceEntry, resourceIndexChallenge as challenge, type ResourceIndex as Index } from "./wilds-wallet-resource-index-validation";
 import { verifyWalletResourceIndexOffThread } from "./wilds-wallet-resource-index-client";
@@ -68,6 +69,7 @@ export function createWildsWalletResourceProjectionStoreV128(input: WildsWalletR
       throw Error("The Explorer changed. Reopen the matching resource wallet.");
     }
   }
+  const materialKey = JSON.stringify(["wildz.wallet.material-action.v128", input.ownerHandle, input.keyId]);
   const indexKey = JSON.stringify(["wildz.wallet.resource-projection-index.v128", input.ownerHandle, input.keyId]);
   const proofKey = (sha: string) => JSON.stringify(["wildz.wallet.resource-projection-proof.v128", input.ownerHandle, input.keyId, sha]);
   const detailKey = (sha: string) => JSON.stringify(["wildz.wallet.resource-projection-detail.v128", input.ownerHandle, input.keyId, sha]);
@@ -144,13 +146,37 @@ export function createWildsWalletResourceProjectionStoreV128(input: WildsWalletR
   }
   return {
     retain(value: WildsWalletResourceProjectionV128, continuation?: WildsWalletResourceProjectionContinuationV128) { return locked(() => retainInside(value, continuation)); },
+    /** A prior version could checkpoint a held build before failing its
+     * first external read. Never supersede a possibly published action. */
+    async releaseUnpreparedBuild(actorId: string, eligible: (entry: WildsWorldOutboxEntry) => boolean) {
+      current();
+      const database = await dependencies.database();
+      return database.transaction(["meta"], "readwrite", async tx => {
+        const saved = await tx.get<WildsWorldOutboxEntry>("meta", materialKey);
+        current();
+        if (!saved) return true;
+        if (saved.schema !== "receiz.wilds_world_outbox_entry.v1" || saved.actorId !== actorId ||
+            saved.admittedSource || !saved.command?.commandId || !saved.command.kai ||
+            (saved.command.type !== "creation.construct" && saved.command.type !== "creation.evolve") ||
+            !eligible(saved)) return false;
+        await currentPersisted(tx);
+        current();
+        const cancelled = await rejectUnpreparedWildsMaterialInTransaction(tx, input.ownerHandle, {
+          kind: "world", command: saved.command, kaiUPulse: saved.command.kai.uPulse
+        });
+        if (!cancelled) return false;
+        current();
+        await tx.delete("meta", materialKey);
+        return true;
+      });
+    },
     /** One exact material action survives a fresh command ID and a lost reply.
      * This checkpoint grants no authority; native replay/use still admits it. */
     async prepareMaterial(entry: WildsWorldOutboxEntry) {
       current(); const database = await dependencies.database();
       return database.transaction(["meta"], "readwrite", async tx => {
         await currentPersisted(tx); current();
-        const key = JSON.stringify(["wildz.wallet.material-action.v128", input.ownerHandle, input.keyId]);
+        const key = materialKey;
         const saved = await tx.get<WildsWorldOutboxEntry>("meta", key);
         if (saved) {
           if (saved.schema !== "receiz.wilds_world_outbox_entry.v1" || saved.actorId !== entry.actorId || !saved.command?.commandId) throw Error("The saved material action does not match this Explorer.");
@@ -163,7 +189,7 @@ export function createWildsWalletResourceProjectionStoreV128(input: WildsWalletR
       current(); const database = await dependencies.database();
       await database.transaction(["meta"], "readwrite", async tx => {
         await currentPersisted(tx); current();
-        const key = JSON.stringify(["wildz.wallet.material-action.v128", input.ownerHandle, input.keyId]);
+        const key = materialKey;
         const saved = await tx.get<WildsWorldOutboxEntry>("meta", key);
         if (!saved) return;
         if (saved.command.commandId !== commandId) throw Error("The exact saved material action changed.");

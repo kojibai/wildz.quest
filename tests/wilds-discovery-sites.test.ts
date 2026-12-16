@@ -22,19 +22,21 @@ import { sampleWildsTerrain } from "../src/features/play/wilds-terrain-authority
 import { projectWildsDiscoverySiteVisuals } from "../src/features/play/wilds-discovery-site-visuals";
 
 describe("persistent deterministic Wilds discovery sites", () => {
-  it("bounds site admission to canonical playable regions and clips edge neighborhoods", () => {
+  it("continues canonical sites through the former border and rejects imprecise coordinates", () => {
     const positiveEdge = wildsDiscoverySiteRegionForPosition({ x: 500_000_000, z: 500_000_000 });
     const negativeEdge = wildsDiscoverySiteRegionForPosition({ x: -500_000_000, z: -500_000_000 });
-    assert.deepEqual(positiveEdge, { x: 3_906_249, z: 3_906_249 });
+    assert.deepEqual(positiveEdge, { x: 3_906_250, z: 3_906_250 });
     assert.deepEqual(negativeEdge, { x: -3_906_250, z: -3_906_250 });
-    assert.throws(() => wildsDiscoverySitesForRegion(3_906_250, 0), /region_x_invalid/);
-    assert.throws(() => wildsDiscoverySitesForRegion(0, -3_906_251), /region_z_invalid/);
+    assert.throws(() => wildsDiscoverySitesForRegion(Number.MAX_SAFE_INTEGER, 0), /region_x_invalid/);
+    assert.throws(() => wildsDiscoverySitesForRegion(0, Number.MIN_SAFE_INTEGER), /region_z_invalid/);
     const positiveSites = admitWildsDiscoveryNeighborhood(positiveEdge.x, positiveEdge.z);
     const negativeSites = admitWildsDiscoveryNeighborhood(negativeEdge.x, negativeEdge.z);
+    assert.ok(positiveSites.some(site => site.entrance.x > 500_000_000));
+    assert.ok(negativeSites.some(site => site.entrance.z < -500_000_000));
     for (const site of [...positiveSites, ...negativeSites]) {
       assert.equal(isCanonicalWildsDiscoverySiteKey(site.key), true);
-      assert.ok(site.entrance.x >= -500_000_000 && site.entrance.x <= 500_000_000);
-      assert.ok(site.entrance.z >= -500_000_000 && site.entrance.z <= 500_000_000);
+      assert.ok(site.entrance.x >= -500_000_256 && site.entrance.x <= 500_000_256);
+      assert.ok(site.entrance.z >= -500_000_256 && site.entrance.z <= 500_000_256);
     }
   });
 

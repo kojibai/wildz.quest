@@ -11,7 +11,7 @@ export function WildsCampControls({kit,conditions,act,notice,track}:{
     :torch?"Your torch burns for 48 pulses. Swimming puts it out."
     :fire?(near?"Light a stick in the flames to take the fire with you.":"Return to the bonfire to light a stick.")
     :!dry?"Find dry ground outdoors to build a bonfire."
-    :kit.kindling?"Build a bonfire here, then light a stick to carry.":"Gather fallen wood to build a bonfire and light a stick.";
+    :kit.kindling?"Build a bonfire here, then light a stick to carry.":"Gather fallen sticks for a bonfire. Your building wood stays in your satchel.";
   return <WildzCommandInsight label="Trail lights" value={title} detail={help}>
     {!fire && <button type="button" disabled={!ready} onClick={()=>act(kit.kindling?"build":"gather")}>
       {kit.kindling?"Build bonfire":"Gather kindling"}</button>}
