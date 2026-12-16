@@ -1,4 +1,5 @@
-import {sameOrigin} from "./wilds-world-frame";
+import {projectWorldPoint, sameOrigin, type WorldPoint} from "./wilds-world-frame";
+import {creationFrameOffset} from "./creation/frame";
 import { WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
 import type { WildsMultiplayerRoom, WildsMultiplayerSnapshot } from "./multiplayer-ledger";
 
@@ -17,7 +18,8 @@ export function livePeers(previous: readonly WildsPresence[], incoming: readonly
       // A room and a distant atlas projection may describe the same pose.
       // A compact projection omits detail. Never carry it into a later pose,
       // a new lead, an explicit empty party or a privacy change.
-      const samePose = sameOrigin(old.origin,player.origin) && old.status === player.status && old.x === player.x && old.z === player.z &&
+      const priorPose = projectWorldPoint(old,player.origin);
+      const samePose = priorPose && old.status === player.status && priorPose.x === player.x && priorPose.z === player.z &&
         old.activeCard.proofDigest === player.activeCard.proofDigest;
       const party = samePose && !player.walkingParty && old.walkingParty;
       const play = samePose && !player.play && old.play;
@@ -64,12 +66,18 @@ export function preservesDuels(current: WildsMultiplayerRoom, next: WildsMultipl
   for (const existing of current.battles) {
     if (selfId && !existing.players[selfId]) continue;
     const candidate = byId.get(existing.id);
+    if (existing === candidate) continue;
+    // A terminal match can leave the history window. While it is present a
+    // later presence revision cannot rewrite the winner or any resolved turn.
     if (existing.phase !== "active") {
-      if (candidate?.phase === "active") return false;
-      continue;
+      if (!candidate) continue;
+      if (candidate.phase !== existing.phase || candidate.winnerId !== existing.winnerId ||
+        candidate.resultReason !== existing.resultReason || candidate.transcript.length !== existing.transcript.length ||
+        candidate.usedIntentIds.length !== existing.usedIntentIds.length) return false;
     }
+    // A turn digest covers just that turn and its fighters, not its ancestors.
     if (!candidate || candidate.transcript.length < existing.transcript.length ||
-      existing.transcript.at(-1)?.digest !== candidate.transcript[existing.transcript.length - 1]?.digest ||
+      existing.transcript.some((entry,i) => candidate.transcript[i]?.digest !== entry.digest) ||
       existing.usedIntentIds.some((id,i) => candidate.usedIntentIds[i] !== id)) return false;
   }
   return true;
@@ -88,6 +96,18 @@ export function receiveLiveRoom(view: LiveRoomView, next: WildsMultiplayerSnapsh
   const prior = view.snapshot?.battles.find(b => b.phase === "active" && b.players[selfId]);
   const finished = prior && snapshot.battles.find(b => b.id === prior.id && b.phase === "settled");
   return {snapshot, result: finished ?? view.result};
+}
+
+// Display positions and fresh targets must be in one frame before interpolation.
+// Moving the observer across an edge consumes none of a peer's remaining stride.
+export function rebasePeerTravel(step:{origin:WorldPoint["origin"]; remaining:number}, point:{x:number;z:number},
+  origin:WorldPoint["origin"]) {
+  if (sameOrigin(step.origin,origin)) return;
+  const offset = creationFrameOffset({x:0,z:0,origin:step.origin},origin);
+  step.origin = origin;
+  if (!offset) { step.remaining = 0; return; }
+  point.x += offset.x;
+  point.z += offset.z;
 }
 
 // Sample packet time once per update. Leave a small interpolation margin for

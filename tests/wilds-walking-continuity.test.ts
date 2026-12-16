@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type WildsPresence, WILDS_PRESENCE_TTL_MS } from "../src/features/play/multiplayer-core";
 import { WildsFieldPresence, FIELD_PEER_LIMIT } from "../src/features/play/wilds-field-presence";
-import { fieldPeers } from "../src/features/play/wilds-live-continuity";
+import { fieldPeers, rebasePeerTravel } from "../src/features/play/wilds-live-continuity";
+import { FRAME_EDGE, readWorldCoordinates, sameOrigin } from "../src/features/play/wilds-world-frame";
 import { indexWildsExplorers, orderFieldActors } from "../src/features/play/wilds-nearby-presence";
 import { getWildsAtlasPresence, heartbeatWildsPresence, restoreWildsMultiplayerRoom, getWildsMultiplayerSnapshot, walkingSnapshot } from "../src/features/play/multiplayer-ledger";
 import { pvpCardFromAsset } from "../src/features/play/multiplayer-card";
@@ -100,7 +101,7 @@ test("dense spawn stacks retain late arrivals, handle departures and never skip 
   assert.throws(()=>index.read("guest0",{x:Infinity,z:0},now),/position_invalid/);
 });
 
-import { CROWD_LIMIT, DETAIL_RANGE, mergeWalkingCrowd, crowdPose } from "../src/features/play/wilds-walking-crowd";
+import { CROWD_LIMIT, DETAIL_RANGE, mergeWalkingCrowd, crowdPose, crowdInFrame } from "../src/features/play/wilds-walking-crowd";
 import { buildNotice, createBuildSignals } from "../src/features/play/wilds-building-notices";
 
 test("a partner stays visible among 3,000 closer walkers, with one pose per bystander", () => {
@@ -263,4 +264,37 @@ test("distance changes never reorder retained scene siblings or alter the roster
   const next = orderFieldActors([updated,b]);
   assert.equal(next[0],b);
   assert.equal(next[1],updated);
+});
+
+test("crossing a frame mid-stride preserves the explorer, independent companion and missed crowd packet",()=>{
+  for (const edge of [BigInt(FRAME_EDGE),BigInt(FRAME_EDGE)*10n**280n]) {
+    const before = readWorldCoordinates(String(edge-1n), String(-edge+1n))!;
+    const after = readWorldCoordinates(String(edge+1n), String(-edge-1n))!;
+    assert.ok(!sameOrigin(before.origin,after.origin));
+    const walker = {...peer("walker",before.x,before.z), ...before};
+    const play = {kind:"race" as const,site:"lodge",gate:2};
+    const compact = {...peer("walker",0), origin:after.origin, x:after.x-2, z:after.z+2};
+    assert.equal(fieldPeers([{...walker,play}],[compact],new Set(),now)[0]?.play,play);
+    assert.equal(fieldPeers([{...walker,play}],[{...compact,x:after.x}],new Set(),now)[0]?.play,undefined);
+    const crowd = [crowdPose(walker)];
+    assert.equal(crowdInFrame(crowd,before.origin,before.origin),crowd);
+    const shifted = crowdInFrame(crowd,before.origin,after.origin);
+    assert.deepEqual(shifted,[["walker",after.x-2,after.z+2,1,now]]);
+    assert.equal(mergeWalkingCrowd(shifted,[],[],"self",after,now+300),shifted);
+    assert.deepEqual(mergeWalkingCrowd([],[],[walker],"self",after,now+300),shifted);
+    assert.deepEqual(crowdInFrame(shifted,after.origin,before.origin),crowd);
+    assert.deepEqual(mergeWalkingCrowd(shifted,[],[],"self",after,now+WILDS_PRESENCE_TTL_MS+1),[]);
+    for (const offset of [0,1.125]) {
+      const step = {origin:before.origin,remaining:.18};
+      const pose = {x:before.x+offset,y:.7,z:before.z-offset};
+      const original = {...pose};
+      for(let i=0;i<20;i++){
+        rebasePeerTravel(step,pose,after.origin);
+        assert.deepEqual(pose,{x:after.x-2+offset,y:.7,z:after.z+2-offset});
+        assert.equal(step.remaining,.18);
+        rebasePeerTravel(step,pose,before.origin);
+        assert.deepEqual(pose,original);
+      }
+    }
+  }
 });

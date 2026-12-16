@@ -1,3 +1,4 @@
+import { KAI_N_DAY_MICRO } from "./kai-klok-moment";
 import * as THREE from "three";
 import type { WildsKaiWeatherSample } from "./wilds-kai-wind";
 
@@ -5,6 +6,19 @@ import type { WildsKaiWeatherSample } from "./wilds-kai-wind";
 // keep the accent sprites out even between individual snow showers.
 export function showAmbientMotes(weather?:WildsKaiWeatherSample) {
   return !!weather && !weather.snow && weather.temperature>=.3 && weather.precipitation<.22;
+}
+
+const dayLength = Number(KAI_N_DAY_MICRO);
+
+// A warm, still dusk briefly turns some pollen into low lights. This uses
+// the same Kai air sample and existing particle budget as the rest of the sky.
+export function twilightLights(pulse: number, weather: WildsKaiWeatherSample, pollination: number) {
+  if (pollination < 1 || !showAmbientMotes(weather) || weather.storm) return 0;
+  const day = ((pulse % dayLength) + dayLength) % dayLength / dayLength;
+  const smooth = THREE.MathUtils.smoothstep;
+  return smooth(day,.73,.81) * (1-smooth(day,.88,.96)) *
+    smooth(weather.temperature,.42,.58) * (1-smooth(weather.windSpeed,1,3)) *
+    (1-smooth(weather.precipitation,.04,.21));
 }
 
 export function stormStrength(weather?: WildsKaiWeatherSample) {
@@ -16,6 +30,8 @@ export function stormStrength(weather?: WildsKaiWeatherSample) {
 // crystal into one 60° sector. Subpixel branches fade to a soft point.
 export const driftVertex = /* glsl */ `
 uniform vec3 air;
+uniform vec2 trailOffset;
+uniform float twilight;
 uniform float snowfall;
 uniform float rainfall;
 uniform float seconds;
@@ -49,6 +65,21 @@ void main() {
     angle = dot(vec3(air.x,0.,air.y),vec3(viewMatrix[0].x,viewMatrix[1].x,viewMatrix[2].x)) * (.55 + .45 * squall);
     p.xz += air.xy * (1. - phase * 2.) * squall;
   }
+  if (twilight > 0. && variant < .48) {
+    // Fade the drifting mote out before switching to an anchored light.
+    if (twilight < .15) {
+      fade *= 1. - smoothstep(0.,.15,twilight);
+    } else {
+      // The 12 metre lattice divides the world stride exactly. Fade before wrap.
+      vec2 flutter = vec2(sin(seed + seconds*.71),cos(seed*2. + seconds*.47))*.33;
+      vec2 field = mod(instanceMatrix[3].xz + flutter - trailOffset + 6.,12.) - 6.;
+      float light = smoothstep(.22,.92,sin(seed*7. + seconds*(1.1+variant)));
+      p.xz = field;
+      p.y = .48 + variant*2. + .19*sin(seconds*.82 + seed);
+      fade *= smoothstep(.15,.92,twilight) * (.18 + .82*light) * (1.-smoothstep(4.,5.9,length(field)));
+      radius *= 1.6 + light;
+    }
+  }
   vec4 view = modelViewMatrix * vec4(p, 1.);
   fade *= smoothstep(.38, 1.1, -view.z);
   vec2 offset = position.xy;
@@ -62,6 +93,7 @@ void main() {
 
 export const driftFragment = /* glsl */ `
 uniform vec3 tint;
+uniform float twilight;
 uniform float opacity;
 uniform float snowfall;
 uniform float rainfall;
@@ -85,6 +117,11 @@ void main() {
     alpha = mix(ice,alpha,smoothstep(.12,.43,pixel));
     color = mix(vec3(.67,.87,1.),vec3(1.),.54+.46*variant);
   }
+  if (twilight >= .15 && variant < .48) {
+    float core = 1.-smoothstep(.05,.33,r);
+    alpha = core + .28*alpha*(1.-core);
+    color = mix(vec3(.62,.94,.17),vec3(1.,1.,.64),core);
+  }
   if (rainfall > 0.) color = vec3(.55,.78,.96);
   // Never expose the corners of the billboard, even on subpixel ice.
   alpha *= 1. - smoothstep(.92, 1., r);
@@ -95,6 +132,6 @@ void main() {
 `;
 
 export function createDriftUniforms(tint: string) {
-  return { air: {value:new THREE.Vector3()}, tint:{value:new THREE.Color(tint)},
+  return { trailOffset: {value:new THREE.Vector2()}, twilight:{value:0}, air: {value:new THREE.Vector3()}, tint:{value:new THREE.Color(tint)},
     rainfall:{value:0}, snowfall:{value:0}, squall:{value:0}, opacity:{value:.72}, seconds:{value:0} };
 }

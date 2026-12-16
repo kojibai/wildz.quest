@@ -8,7 +8,7 @@ export type LivingCreatureIdentityV3 = {
   version: 3;
   encounterId: string;
   discoveredAt: string;
-  discovery: { location: { x: number; z: number }; kaiPulse: number; ark: KaiArkName; geometry: string; ownerScope: string };
+  discovery: { location: import("./wilds-world-frame").WorldPoint; kaiPulse: number; ark: KaiArkName; geometry: string; ownerScope: string };
   family: { id: string; name: string; emotionalPromise: string; silhouette: string; locomotion: string; namingDialect: string };
   species: { id: string; name: string; branch: string; ecology: string; forms: readonly [string, string, string] };
   name: {
@@ -62,7 +62,7 @@ export type LivingCreatureDiscoveryBasis = {
   encounterId: string;
   form: CreatureForm;
   discoveredAt: string;
-  location: { x: number; z: number };
+  location: import("./wilds-world-frame").WorldPoint;
   ownerScope: string;
   moment: KaiKlokMoment;
 };

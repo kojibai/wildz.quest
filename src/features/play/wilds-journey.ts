@@ -1,3 +1,5 @@
+import { readWorldPoint, worldCoordinate, worldDistance, type WorldPoint } from "./wilds-world-frame";
+
 /** Personal recollections only: this journal never grants resources, ownership, or growth. */
 export const WILDS_JOURNEY_LIMIT = 80;
 export type WildsJourneyKind = "met" | "harvest" | "built" | "discovered" | "home" | "camp" | "summit" | "summit-rest";
@@ -7,7 +9,9 @@ export type WildsJourneyInput = {
   companionId?: string;
   companionName?: string;
   label: string;
-  position: { x: number; z: number };
+  position: WorldPoint;
+  /** Cumulative gate times for one complete lap. Only guides the local pace light. */
+  bestLapMs?: readonly number[];
 };
 export type WildsJourneyMemory = WildsJourneyInput & { id: string; timestamp: number };
 const kinds = new Set<WildsJourneyKind>(["met", "harvest", "built", "discovered", "home", "camp", "summit", "summit-rest"]);
@@ -18,6 +22,25 @@ export function wildsJourneyStorageKey(ownerId: string): string {
   return `wildz:journey:v1:${encodeURIComponent(ownerId)}`;
 }
 
+export function validTrailLap(value: unknown): value is readonly number[] {
+  if (!Array.isArray(value) || value.length !== 5 || value[0] !== 0) return false;
+  for (let i = 1; i < value.length; i++) {
+    if (!Number.isSafeInteger(value[i]) || value[i] <= value[i-1]) return false;
+  }
+  return true;
+}
+
+// A single real lap, never a combination of the fastest legs from different runs.
+// Use earlier gate times to break ties consistently when merging two devices.
+function fasterLap(current: readonly number[] | undefined, candidate: readonly number[] | undefined) {
+  if (!candidate || !current) return candidate ?? current;
+  if (current[4] !== candidate[4]) return current[4]! < candidate[4]! ? current : candidate;
+  for (let i = 1; i < 4; i++) {
+    if (current[i] !== candidate[i]) return current[i]! < candidate[i]! ? current : candidate;
+  }
+  return current;
+}
+
 export function sanitizeWildsJourneyInput(value: unknown): WildsJourneyInput | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
@@ -26,13 +49,14 @@ export function sanitizeWildsJourneyInput(value: unknown): WildsJourneyInput | n
   const label = shortString(row.label, 240);
   const companionId = shortString(row.companionId, 256);
   const companionName = companionId ? shortString(row.companionName, 80) : undefined;
-  const position = row.position as { x?: unknown; z?: unknown } | undefined;
-  if (!subjectId || !label || !position || typeof position.x !== "number" || typeof position.z !== "number"
-    || !Number.isFinite(position.x) || !Number.isFinite(position.z)) return null;
+  const position = readWorldPoint(row.position as WorldPoint);
+  if (!subjectId || !label || !position) return null;
   if ((row.kind === "met" || row.kind === "summit" || row.kind === "summit-rest") && !companionId) return null;
   return { kind: row.kind as WildsJourneyKind, subjectId, label,
     ...(companionId ? { companionId } : {}), ...(companionName ? { companionName } : {}),
-    position: { x: position.x, z: position.z } };
+    position,
+    ...(row.kind === "discovered" && companionId && subjectId.startsWith("circuit:") && validTrailLap(row.bestLapMs)
+      ? { bestLapMs: [...row.bestLapMs] } : {}) };
 }
 
 export function wildsJourneyMemoryId(input: WildsJourneyInput): string {
@@ -51,7 +75,9 @@ export function sanitizeWildsJourney(value: unknown): WildsJourneyMemory[] {
     if (!input || typeof row.timestamp !== "number" || !Number.isFinite(row.timestamp) || row.timestamp < 0) continue;
     const id = wildsJourneyMemoryId(input);
     const previous = memories.get(id);
-    if (!previous || row.timestamp < previous.timestamp) memories.set(id, { ...input, id, timestamp: row.timestamp });
+    const first = !previous || row.timestamp < previous.timestamp ? { ...input, id, timestamp: row.timestamp } : previous;
+    const bestLapMs = fasterLap(previous?.bestLapMs, input.bestLapMs);
+    memories.set(id, bestLapMs && bestLapMs !== first.bestLapMs ? { ...first, bestLapMs } : first);
   }
   return [...memories.values()].sort((a, b) => a.timestamp - b.timestamp).slice(-WILDS_JOURNEY_LIMIT);
 }
@@ -62,7 +88,12 @@ export function rememberWildsJourney(
   const clean = sanitizeWildsJourneyInput(input);
   if (!clean || !Number.isFinite(timestamp) || timestamp < 0) return memories;
   const id = wildsJourneyMemoryId(clean);
-  if (memories.some((memory) => memory.id === id)) return memories;
+  const previous = memories.find(memory => memory.id === id);
+  if (previous) {
+    const bestLapMs = fasterLap(previous.bestLapMs, clean.bestLapMs);
+    if (!bestLapMs || bestLapMs === previous.bestLapMs) return memories;
+    return memories.map(memory => memory === previous ? { ...memory, bestLapMs } : memory);
+  }
   return [...memories.slice(-(WILDS_JOURNEY_LIMIT - 1)), { ...clean, id, timestamp }];
 }
 
@@ -121,11 +152,11 @@ export const asksAboutJourney = (question:string) =>
   /\b(?:where we went|where did we go|our last (?:trip|stop|adventure)|where have we been)\b/i.test(question);
 
 export function selectJourneyMemory(memories:readonly WildsJourneyMemory[],companionId:string,question:string,
-  position?:Readonly<{x:number;z:number}>) {
+  position?:Readonly<WorldPoint>) {
   if (!asksAboutJourney(question) && !/remember|memory|memories|together|home|met|built|explor|camp|bonfire|\b(?:summit|peak|mountain)s?\b/i.test(question)) return null;
   const shared = sanitizeWildsJourney(memories).filter(memory => memory.companionId === companionId);
   if (asksAboutJourney(question)) return shared.at(-1);
-  const nearby = position ? shared.filter(memory => !isSummitMemory(memory) && Math.hypot(memory.position.x - position.x, memory.position.z - position.z) <= 8) : [];
+  const nearby = position ? shared.filter(memory => !isSummitMemory(memory) && worldDistance(memory.position,position) <= 8) : [];
   const memory = /\b(?:summit|peak|mountain)s?\b/i.test(question)
     ? [...shared].reverse().find(isSummitMemory)
     : /meet|met|first/i.test(question)
@@ -140,12 +171,12 @@ export function selectJourneyMemory(memories:readonly WildsJourneyMemory[],compa
 /** Fixed templates never interpret imported journal text as model instructions. */
 export function recallWildsJourney(
   memories: readonly WildsJourneyMemory[], companionId: string, question: string,
-  position?: Readonly<{ x: number; z: number }>
+  position?: Readonly<WorldPoint>
 ): string | null {
   return describeJourneyMemory(selectJourneyMemory(memories,companionId,question,position),position);
 }
 
-export function describeJourneyMemory(memory:WildsJourneyMemory|null|undefined,position?:Readonly<{x:number;z:number}>) {
+export function describeJourneyMemory(memory:WildsJourneyMemory|null|undefined,position?:Readonly<WorldPoint>) {
   if (memory === null) return null;
   if (!memory) return "Your explorer journal has no matching shared memory yet. A new adventure together can change that.";
   const action: Record<WildsJourneyKind, string> = {
@@ -154,8 +185,8 @@ export function describeJourneyMemory(memory:WildsJourneyMemory|null|undefined,p
     built: "you completed construction with this companion", discovered: "you discovered a place with this companion",
     camp: "you lit a bonfire with this companion", home: "you rested at home with this companion"
   };
-  const here = position && !isSummitMemory(memory) && Math.hypot(memory.position.x - position.x, memory.position.z - position.z) <= 8;
-  return `Your explorer journal remembers that ${action[memory.kind]} near (${Math.round(memory.position.x)}, ${Math.round(memory.position.z)}).${here ? " You are back near that shared place." : ""}`;
+  const here = position && !isSummitMemory(memory) && worldDistance(memory.position,position) <= 8;
+  return `Your explorer journal remembers that ${action[memory.kind]} near (${worldCoordinate(memory.position,"x")}, ${worldCoordinate(memory.position,"z")}).${here ? " You are back near that shared place." : ""}`;
 }
 
 // Count only shared fires recorded for both members of the current pack.
@@ -167,7 +198,7 @@ export function sharedCampCounts(memories:readonly WildsJourneyMemory[], leader:
     if(note.kind!=="camp" || !note.companionId) continue;
     const id=note.companionId;
     if(id!==leader && !supports.includes(id)) continue;
-    const key=JSON.stringify([note.subjectId,note.position.x,note.position.z]);
+    const key=JSON.stringify([note.subjectId,worldCoordinate(note.position,"x",true),worldCoordinate(note.position,"z",true)]);
     const present=fires.get(key)??new Set<string>();
     present.add(id);
     fires.set(key,present);

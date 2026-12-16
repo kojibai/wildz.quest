@@ -1,3 +1,4 @@
+import { projectWorldPoint, type WorldPoint } from "./wilds-world-frame";
 import type { WildsDiscoverySiteProjection, WildsDiscoverySiteFamily, WildsDiscoveryRouteRequirement } from "./wilds-discovery-sites";
 
 import { projectWildsDiscoveryAccess } from "./wilds-discovery-story";
@@ -19,7 +20,9 @@ const impressions: Record<WildsDiscoverySiteFamily, string> = {
 export function wildsDiscoveryImpression(site: Pick<WildsDiscoverySiteProjection, "family">): string {
   return impressions[site.family];
 }
-export function wildsTrailDirection(from: {x:number;z:number}, to: {x:number;z:number}) {
+export function wildsTrailDirection(from: WorldPoint, destination: WorldPoint) {
+  const to = projectWorldPoint(destination,from.origin);
+  if (!to) return "beyond the local trail";
   const distance = Math.round(Math.hypot(to.x - from.x, to.z - from.z));
   if (distance < 6) return "right here";
   const directions = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];

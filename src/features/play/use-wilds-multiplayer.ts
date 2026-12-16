@@ -8,7 +8,7 @@ import type { WildsRoamingPresenceUpload } from "./wilds-roaming-presence";
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BuildSignals } from "./wilds-building-notices";
-import { CROWD_RANGE, DETAIL_RANGE, EMPTY_CROWD, mergeWalkingCrowd, type CrowdPose } from "./wilds-walking-crowd";
+import { CROWD_RANGE, DETAIL_RANGE, EMPTY_CROWD, crowdInFrame, mergeWalkingCrowd, type CrowdPose } from "./wilds-walking-crowd";
 import { indexWildsExplorers } from "./wilds-nearby-presence";
 import { receiveLiveRoom, livePeers, fieldPeers, type LiveRoomView } from "./wilds-live-continuity";
 import { projectPeer, WILDS_REGION_SIZE, createInviteRoom, expirePresence, presenceCatchUpMs, roomKeyForPosition, WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
@@ -193,7 +193,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
   const [guestId, setGuestId] = useState("");
   const [roomOverride, setRoomOverride] = useState<string | null>(null);
   const [{snapshot, result: duelResult}, setRoomView] = useState<LiveRoomView>({snapshot:null, result:null});
-  const [atlasPresence, setAtlasPresence] = useState<WildsLiveAtlasPresence | null>(null);
+  const [atlasSample, setAtlasPresence] = useState<(WildsLiveAtlasPresence & {crowdOrigin?:WorldPoint["origin"]}) | null>(null);
   const [selfId, setSelfId] = useState("");
   const [mode, setMode] = useState<"connecting" | "receiz_live" | "local_practice" | "reconnecting">("connecting");
   const [error, setError] = useState("");
@@ -227,6 +227,10 @@ export function useWildsMultiplayer(input: WalkingInputs & {
   const roomX = Math.floor(input.position.x/WILDS_REGION_SIZE);
   const roomZ = Math.floor(input.position.z/WILDS_REGION_SIZE);
   const roomOrigin = input.position.origin;
+  const atlasPresence = useMemo(() => {
+    if (!atlasSample?.crowd?.length || sameOrigin(atlasSample.crowdOrigin,roomOrigin)) return atlasSample;
+    return {...atlasSample, crowd:crowdInFrame(atlasSample.crowd,atlasSample.crowdOrigin,roomOrigin), crowdOrigin:roomOrigin};
+  }, [atlasSample,roomOrigin]);
   const fieldRoom = useMemo(()=>roomKeyForPosition("platform",{
     x:roomX*WILDS_REGION_SIZE,z:roomZ*WILDS_REGION_SIZE,origin:roomOrigin
   }),[roomX,roomZ,roomOrigin]);
@@ -361,10 +365,12 @@ export function useWildsMultiplayer(input: WalkingInputs & {
         // A heartbeat can arrive before the first atlas packet in a room.
         // The atlas owns the large silhouette batch. Only rebuild it on a
         // heartbeat for first contact or an explicit withdrawal.
-        const crowd = prior?.crowd?.length && !nearby.some(p => p.status === "private") ? prior.crowd :
-          mergeWalkingCrowd(prior?.crowd ?? EMPTY_CROWD, EMPTY_CROWD, nearby, result.actor.playerId, current.position);
+        const crowdOrigin = current.position.origin;
+        const retainedCrowd = crowdInFrame(prior?.crowd ?? EMPTY_CROWD,prior?.crowdOrigin,crowdOrigin);
+        const crowd = retainedCrowd.length && !nearby.some(p => p.status === "private") ? retainedCrowd :
+          mergeWalkingCrowd(retainedCrowd, EMPTY_CROWD, nearby, result.actor.playerId, current.position);
         return prior && prior.crowd === crowd && sameWildsMultiplayerPresence(prior.players, players)
-          ? prior : { ...prior, players, crowd, clusters: prior?.clusters ?? [] };
+          ? prior : { ...prior, players, crowd, crowdOrigin, clusters: prior?.clusters ?? [] };
       }));
       const requiresAttention = result.snapshot.challenges.some((challenge) => (
         challenge.opponentId === result.actor.playerId && challenge.state === "offered"
@@ -553,7 +559,8 @@ export function useWildsMultiplayer(input: WalkingInputs & {
           if (signal.aborted) return previous;
           const players = globalView ? livePeers(previous?.players ?? [], incoming)
             : fieldPeers(previous?.players ?? [], incoming, keep);
-          const crowd = mergeWalkingCrowd(previous?.crowd ?? EMPTY_CROWD, result.crowd ?? EMPTY_CROWD,
+          const crowdOrigin = current.position.origin;
+          const crowd = mergeWalkingCrowd(crowdInFrame(previous?.crowd ?? EMPTY_CROWD,previous?.crowdOrigin,crowdOrigin), result.crowd ?? EMPTY_CROWD,
             globalView ? close : players, actor.current, current.position, Date.now(), incoming);
           const sameClusters = previous?.clusters.length === clusters.length && clusters.every((cluster, index) => {
             const prior = previous.clusters[index];
@@ -564,7 +571,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
             directory.page === previous.directory.page && directory.pages === previous.directory.pages &&
             sameWildsMultiplayerPresence(directory.players,previous.directory.players));
           return previous && sameDirectory && previous.crowd === crowd && previous.total === result.total && sameClusters && sameWildsMultiplayerPresence(previous.players, players)
-            ? previous : { players, clusters, total: result.total, crowd, directory };
+            ? previous : { players, clusters, total: result.total, crowd, crowdOrigin, directory };
         });
       });
     } catch (cause) {

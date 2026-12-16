@@ -13,8 +13,8 @@ import type { WildsSiteSpaceState } from "./wilds-discovery-sites";
 import type { WildsJourneyInput, WildsJourneyMemory } from "./wilds-journey";
 import type { WildsAudioCue } from "./wilds-audio";
 
-import { atFieldTable, dealLanternHand, handTotal, inShowcaseHall, passTrailGate, playingCard,
-  playLanternHand, showcaseTable, startTrailRace, trailGates, type FieldGameScene, type FieldTable,
+import { atFieldTable, dealLanternHand, fieldTableInView, handTotal, inShowcaseHall, passTrailGate, playingCard,
+  playLanternHand, showcaseTable, startTrailRace, trailBest, trailGates, type FieldGameScene, type FieldTable,
   type LanternHand, type TrailRace } from "./wilds-field-games";
 import styles from "./WildsFieldGames.module.css";
 
@@ -25,6 +25,7 @@ courses.set(arcade.id, {...arcade.position,y:0});
 type Props = {
   peers: readonly WildsPresence[]; sharePlay: (play?:FieldPlay) => void;
   owner: string; card?: PortableCardAsset | null; space: WildsSiteSpaceState;
+  origin?: FieldTable["origin"];
   building?: WildsBuildingShowcase; bench?: FieldTable; enabled: boolean; grounded: boolean;
   prism?: { id: string; name: string; position: {x:number;z:number} };
   memories: readonly WildsJourneyMemory[]; remember: (memory: WildsJourneyInput) => void;
@@ -47,13 +48,13 @@ function RaceClock({start}: {start: number}) {
   return <span>{(Math.max(0, now-start)/1000).toFixed(1)} s</span>;
 }
 
-export function useFieldGames({owner, peers, sharePlay, card, space, building, bench, enabled, grounded, prism, memories, remember, ground, cue, unlock}: Props) {
+export function useFieldGames({owner, peers, sharePlay, card, space, origin, building, bench, enabled, grounded, prism, memories, remember, ground, cue, unlock}: Props) {
   const [run, setRun] = useState<TrailRace | null>(null);
   const [deal, setDeal] = useState<{id:string; hand:LanternHand} | null>(null);
   const finished = useRef<TrailRace | null>(null);
   const counter = useMemo(() => building && showcaseTable(building), [building]);
   const hall = building && inShowcaseHall(building, space);
-  const table = counter ?? bench;
+  const table = useMemo(() => fieldTableInView(counter ?? bench, origin), [counter,bench,origin]);
   const atTable = grounded && (hall || !counter) && table && atFieldTable(table, space.position);
   const seat = atTable && card ? JSON.stringify([owner, card.id, table.id]) : null;
   const hand = seat && deal?.id === seat ? deal.hand : undefined;
@@ -64,12 +65,12 @@ export function useFieldGames({owner, peers, sharePlay, card, space, building, b
     return memories.some(memory => memory.companionId === cardId &&
       (memory.subjectId === lantern || memory.subjectId === circuit));
   }, [tableId, cardId, memories]);
-  const site = prism ? { ...prism.position, id: prism.id, name: prism.name } : building && !hall
+  const site = origin ? null : prism ? { ...prism.position, id: prism.id, name: prism.name } : building && !hall
     && Math.abs(space.position.x - building.entrance.x) <= 1.8
     && Math.hypot(space.position.x - building.entrance.x, space.position.z - building.entrance.z) < 4.5
     && Math.abs(space.position.y-building.entrance.y)<1.5 ? { ...building.entrance, id: building.id, name: building.name } : null;
   const outdoor = space.spaceId === "wildz.space.outer.v1";
-  const valid = outdoor && run && run.companionId === card?.id && (!run.prism || run.prism.admittedProofDigest === card.proof.digest);
+  const valid = outdoor && !origin && run && run.companionId === card?.id && (!run.prism || run.prism.admittedProofDigest === card.proof.digest);
   const race = valid ? run : null;
   const gate = race?.gates[race.index];
   const foot = gate && grounded && enabled ? space.position : null;
@@ -86,22 +87,29 @@ export function useFieldGames({owner, peers, sharePlay, card, space, building, b
     cue("route-complete");
     if (next.prism?.reward) unlock(next.prism.reward.unlockId);
     remember({kind:"discovered", subjectId:"circuit:"+race.id, companionId:card.id, companionName:card.manifest.name,
-      position:foot, label:"Ran the "+race.name+" circuit in "+(next.elapsed/1000).toFixed(1)+" s"});
+      position:foot, bestLapMs:next.crossingsMs, label:"Ran the "+race.name+" circuit in "+(next.elapsed/1000).toFixed(1)+" s"});
   }, [race, foot, card, cue, remember, unlock]);
 
   // Activity changes wake the existing pose sender once, even at a stationary
   // table. Movement, clocks and local rendering never wait for a packet.
   const shared = useMemo(() => fieldPlay(race,tableId,hand), [race,tableId,hand]);
   useEffect(() => { sharePlay(shared); }, [shared,sharePlay]);
-  const players = useMemo(() => playingPeers(peers), [peers]);
+  const players = useMemo(() => playingPeers(peers,Date.now(),origin), [peers,origin]);
   const runId = race?.gates;
-  const [results,setResults] = useState<{lap:TrailRace["gates"];rows:readonly Finish[]} | null>(null);
+  const [results,setResults] = useState<{lap:TrailRace["gates"];rows:readonly Finish[]; previousLap:Set<string>} | null>(null);
   useEffect(() => {
     if (!runId || !run) { setResults(null); return; }
     setResults(prev => {
-      const old = prev?.lap === runId ? prev.rows : [];
-      const rows = recordFinishes(old,run.id,players);
-      return rows === old && prev?.lap === runId ? prev : {lap:runId,rows};
+      if (prev?.lap !== runId) return prev;
+      // A runner still reading the last result hasn't joined a rematch yet.
+      let previousLap = prev.previousLap;
+      if (previousLap.size) for (const {play,playerId} of players) {
+        if (play.kind !== "race" || play.site !== run.id || play.ms || !previousLap.has(playerId)) continue;
+        if (previousLap === prev.previousLap) previousLap = new Set(previousLap);
+        previousLap.delete(playerId);
+      }
+      const rows = recordFinishes(prev.rows,run.id,players,courses.get(run.id),previousLap);
+      return rows === prev.rows && previousLap === prev.previousLap ? prev : {lap:runId,rows,previousLap};
     });
   },[players,runId,run]);
 
@@ -110,7 +118,8 @@ export function useFieldGames({owner, peers, sharePlay, card, space, building, b
     Math.hypot(p.x-table.x,p.z-table.z)<=2.1);
   const guestHand = guest?.play.kind === "table" ? guest.play : undefined;
   const track = race?.id ?? site?.id;
-  const runner = outdoor && !hand && !hall && players.find(p=>{
+  const bestLap = useMemo(() => track && cardId ? trailBest(memories,track,cardId) : undefined, [track,cardId,memories]);
+  const runner = outdoor && !origin && !hand && !hall && players.find(p=>{
     if (p.play.kind !== "race" || p.play.ms || (track && p.play.site!==track)) return false;
     const origin = courses.get(p.play.site);
     return origin && Math.hypot(p.x-origin.x,p.z-origin.z)<22 && Math.hypot(space.position.x-p.x,space.position.z-p.z)<29;
@@ -143,31 +152,47 @@ export function useFieldGames({owner, peers, sharePlay, card, space, building, b
     setDeal({id: seat, hand: next});
     cue(next.result === "win" ? "route-complete" : next.result ? "settlement-service" : "route-step");
     if (next.result === "win") remember({kind:table.home ? "home" : "discovered", subjectId:"lantern:"+table.id,
-      companionId:card.id, companionName:name, position:space.position, label:"Lit the lantern at "+table.name+" playing Lantern 21"});
+      companionId:card.id, companionName:name, position:{...space.position,origin}, label:"Lit the lantern at "+table.name+" playing Lantern 21"});
   };
-  const start = () => {
-    if (!site) return;
-    const light = prism && createPrismRun(prism.id+":"+card.proof.digest, card);
-    setRun(startTrailRace(site, card.id, ground, performance.now(), light, card.manifest.stats.speed));
+  const start = (course: NonNullable<typeof site>, chase?: readonly number[]) => {
+    if (course.id === arcade.id && prism?.id !== course.id) return;
+    const light = course.id === arcade.id ? createPrismRun(course.id+":"+card.proof.digest, card) : undefined;
+    const next = startTrailRace(course, card.id, ground, performance.now(), light, card.manifest.stats.speed, chase);
+    const previousLap = new Set<string>();
+    for (const {play,playerId} of players) {
+      if (play.kind === "race" && play.site === course.id && play.ms) previousLap.add(playerId);
+    }
+    setResults({lap:next.gates,rows:[],previousLap});
+    setRun(next);
     cue("route-step");
   };
+  const startFlags = race?.gates[0];
+  const rematch = race && !gate && grounded && startFlags && (!race.prism || prism?.id === race.id)
+    && Math.hypot(startFlags.x-space.position.x,startFlags.z-space.position.z) <= 2 && Math.abs(startFlags.y-space.position.y)<=1.35
+    ? courses.get(race.id) : undefined;
+  const chase = bestLap && (race ? rematch && { ...rematch, id:race.id, name:race.name } : site);
+  const chaseButton = chase && <button type="button" onClick={() => start(chase,bestLap)}>
+    Chase best · {(bestLap[4]! / 1000).toFixed(2)} s</button>;
   const playing = Boolean(hand || race);
   const dx = gate ? gate.x - space.position.x : 0, dz = gate ? gate.z - space.position.z : 0;
   const bearing = ["N","NE","E","SE","S","SW","W","NW"][(Math.round(Math.atan2(dx,-dz)*4/Math.PI)+8)%8];
   const split = race?.leadMs;
   const pace = split === undefined ? undefined : Math.abs(split)<50 ? "Level with the light"
     : (Math.abs(split)/1000).toFixed(1)+" s "+(split>0 ? "ahead" : "behind");
+  const finish = race?.elapsed === undefined ? "" : !race.chasingBest ? (race.elapsed <= race.targetMs ? "Beat the light!" : "Finish")
+    : Math.round(race.elapsed) < race.targetMs ? "New best!" : Math.round(race.elapsed) === race.targetMs ? "Matched your best" : "Finish";
   const hallHint = hall && counter && grounded && !atTable && !guest && !playing;
   const controls = race ? <>
     <div className={styles.info} role="status">
       {gate ? <><strong>{race.index ? "Gate "+(race.index+1)+" of "+race.gates.length : "Reach the first flags"}</strong>
-        <span>{!grounded ? "Land to pass the gate" : Math.ceil(Math.hypot(dx,dz))+" m · "+bearing+" · "+(pace ?? "Beat the light in "+(race.targetMs/1000).toFixed(1)+" s")}</span></>
-        : <><strong>{name} · {(race.elapsed! / 1000).toFixed(1)} s</strong><span>{race.prism?.reward?.label ?? race.name} · {race.elapsed! <= race.targetMs ? "Beat the light!" : "Finish"}</span></>}
+        <span>{!grounded ? "Land to pass the gate" : Math.ceil(Math.hypot(dx,dz))+" m · "+bearing+" · "+(pace ?? (race.chasingBest ? "Best · " : "Beat the light in ")+(race.targetMs/1000).toFixed(race.chasingBest ? 2 : 1)+" s")}</span></>
+        : <><strong>{name} · {(race.elapsed! / 1000).toFixed(race.chasingBest ? 2 : 1)} s</strong><span>{race.prism?.reward?.label ?? race.name} · {finish}</span></>}
       {raceStatus}
       {best && <span className={styles.rival}>{best.name} · {(best.ms/1000).toFixed(1)} s{race.elapsed !== undefined &&
         (Math.round(race.elapsed) === best.ms ? " · Tied" : Math.round(race.elapsed)<best.ms ? " · You lead" : " · Ahead")}</span>}
     </div>
     {gate && race.index > 0 && <RaceClock start={race.started}/>}
+    {chaseButton}
     <button aria-label={gate ? "Leave race" : "Finish race"} onClick={() => setRun(null)} type="button"><X size={17}/></button>
   </> : hand ? <>
     {tableStatus}
@@ -182,7 +207,7 @@ export function useFieldGames({owner, peers, sharePlay, card, space, building, b
     <button type="button" aria-label="Leave table" onClick={() => setDeal(null)}><X size={16}/></button>
   </> : atTable ? <>{tableStatus}<button type="button" onClick={() => play(dealLanternHand())}>
     <Spade size={15}/>{guest ? "Join "+guest.handle+" · Lantern 21" : (lit ? "Lantern lit · " : "")+"Play 21 with "+name}</button></>
-    : site && grounded ? <button type="button" onClick={start}><Flag size={15}/>{runner ? "Race "+runner.handle : (prism ? "Prism Circuit" : "Trail race")+" with "+name}</button>
+    : site && grounded ? <><button type="button" onClick={() => start(site)}><Flag size={15}/>{runner ? "Race "+runner.handle : (prism ? "Prism Circuit" : "Trail race")+" with "+name}</button>{chaseButton}</>
     : hallHint ? <div className={styles.info}>
       <strong>{lit ? "Back with "+name : "Lantern 21"}</strong>
       <span>Walk to the rear counter · {Math.ceil(Math.hypot(counter.x-space.position.x,counter.z-space.position.z))} m</span>

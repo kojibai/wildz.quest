@@ -1,15 +1,52 @@
+import { squaredAddressDistance } from "./wilds-world-address";
+import type { WildsJourneyMemory } from "./wilds-journey";
+import { pointAddress, worldDistance, projectWorldPoint, type WorldPoint } from "./wilds-world-frame";
+import { createNearestWildsHome } from "./wilds-nearest-visible";
 import { createWildsHomeRotation } from "./wilds-home-rotation";
 import type {PortableCardAsset} from "./portable-card";
 /** Home suggestions project admitted structures and owned companions; they grant no resources. */
 export type WildsHomeAction = "rest" | "craft" | "storage" | "invite";
 export type WildsHomeResident = Readonly<{ id: string; name: string; card?: PortableCardAsset }>;
-export type WildsHomeStructure = Readonly<{ structureId: string; blueprint: string; position: { x: number; z: number } }>;
+export type WildsHomeStructure = Readonly<{ structureId: string; blueprint: string; position: WorldPoint }>;
 export type WildsHomeLife = Readonly<{
   title: string;
   routine: string;
   companion?: WildsHomeResident;
   activities: readonly Readonly<{ action: WildsHomeAction; label: string; reason: string; structureId: string }>[];
 }>;
+
+/** Build a viewer-local index once per frame change. Keep the source next
+ * to its projection so navigation and journal writes never save a view. */
+export function indexOwnedHomes<T extends WildsHomeStructure>(structures: readonly T[], origin?: WorldPoint["origin"]) {
+  const rows = [];
+  for (const source of structures) {
+    if (source.blueprint !== "trail-shelter") continue;
+    const position = projectWorldPoint(source.position, origin);
+    if (position) rows.push({source, position});
+  }
+  return createNearestWildsHome(rows);
+}
+
+// For a journal opened beyond render distance. Never run this walk per frame.
+export function distantShelter<T extends WildsHomeStructure>(structures: readonly T[], player: WorldPoint) {
+  const here = pointAddress(player);
+  let best: T | undefined, nearest: bigint | undefined;
+  for (const structure of structures) {
+    if (structure.blueprint !== "trail-shelter") continue;
+    const d = squaredAddressDistance(pointAddress(structure.position), here);
+    if (nearest === undefined || d < nearest) { nearest = d; best = structure; }
+  }
+  return best;
+}
+
+export function familiarResidents(home: WildsHomeStructure, journal: readonly WildsJourneyMemory[]) {
+  const rested = new Set<string>();
+  for (const note of journal) {
+    if (note.kind === "home" && note.subjectId === home.structureId && note.companionId &&
+        worldDistance(note.position, home.position) <= 6) rested.add(note.companionId);
+  }
+  return rested;
+}
 
 export function wildsHomeSite(shelter: WildsHomeStructure, structures: readonly WildsHomeStructure[]) {
   let bench: WildsHomeStructure | undefined;
@@ -18,7 +55,7 @@ export function wildsHomeSite(shelter: WildsHomeStructure, structures: readonly 
     const workbench = item.blueprint === "steward-workbench";
     const storage = item.blueprint === "trail-cache";
     if (!(workbench && !bench) && !(storage && !cache)) continue;
-    if (Math.hypot(item.position.x-shelter.position.x, item.position.z-shelter.position.z) <= 24) {
+    if (worldDistance(item.position, shelter.position) <= 24) {
       if (workbench) bench = item;
       else cache = item;
       if (bench && cache) break;

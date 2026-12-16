@@ -11,7 +11,9 @@ import { projectWildsDiscoveryAccess, wildsDiscoveryTitle } from "./wilds-discov
 import { wildsTrailDirection } from "./wilds-journey-discovery";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 
-type Point = Readonly<{x:number;z:number}>;
+import { projectWorldPoint, worldDistance, carryWorldPoint, type WorldPoint } from "./wilds-world-frame";
+
+type Point = Readonly<WorldPoint>;
 
 // Build only when a companion can offer a route. The runtime replaces
 // its site array on changes. Keep only the last exact position in that snapshot.
@@ -36,7 +38,7 @@ export function createFieldTrails(sites: readonly WildsDiscoverySiteProjection[]
 type Tone = "wonder" | "soft" | "alert" | "joy";
 export type FieldReaction = {
   offerLight?:boolean;
-  route?: { label:string; x:number; z:number; companionSite:string };
+  route?: WorldPoint & { label:string; companionSite:string };
   key: string; text: string; tone: Tone; target?: Point; named: boolean;
 };
 
@@ -295,9 +297,9 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     }
   }
   if (state.suggestedSite && o.visited.has(state.suggestedSite)) {
-    const found = latest?.kind === "discovered" && latest.subjectId === state.suggestedSite && distance(o.player,latest.position)<10;
+    const found = latest?.kind === "discovered" && latest.subjectId === state.suggestedSite && worldDistance(o.player,latest.position)<10;
     if (found) {
-      const line = say("place:"+latest.id, pick("You followed my trail. We found it!", "There it is! We found it together!"),"joy",latest.position,true,true);
+      const line = say("place:"+latest.id, pick("You followed my trail. We found it!", "There it is! We found it together!"),"joy",projectWorldPoint(latest.position,o.player.origin) ?? undefined,true,true);
       if (line) { state.suggestedSite = ""; return line; }
     } else if (!o.tracking && !fresh) state.suggestedSite = "";
   }
@@ -307,9 +309,9 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     const hello=say("rendezvous",o.quiet?"There they are. Shall we say hello?":"We caught up! Look who’s here!","joy",undefined,false,true);
     if(hello) { state.arrived = false; return hello; }
   }
-  if (o.signal && (o.travel !== "swim" || o.signal.medium === "water") && distance(o.player,o.signal.point) <= 28) {
+  if (o.signal && (o.travel !== "swim" || o.signal.medium === "water") && worldDistance(o.player,o.signal.point) <= 28) {
     const line = say("signal:"+o.signal.key, friend?.healing && friend.losses ? "Movement. Can we watch from here this time?" : o.signal.medium === "water" ? "Something stirred in the water." :
-      o.signal.medium === "air" ? "Look up. I caught a little movement!" : "Shh. Something's moving over there.", "alert", o.signal.point, false, true);
+      o.signal.medium === "air" ? "Look up. I caught a little movement!" : "Shh. Something's moving over there.", "alert", projectWorldPoint(o.signal.point,o.player.origin) ?? undefined, false, true);
     if (line) return line;
   }
   const comfortable = !o.injuries && !friend?.tired && !friend?.healing && o.fatigue < 65;
@@ -341,9 +343,9 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
       bestScore = score; best = site;
     }
     if (best) {
-      const line = say("trail:"+best.key,trail[best.family]+" "+wildsTrailDirection(o.player,best.entrance)+". "+pick("Want to peek?","Let's explore!"),"wonder",best.entrance);
+      const line = say("trail:"+best.key,trail[best.family]+" "+wildsTrailDirection(o.player,{...best.entrance,origin:o.player.origin})+". "+pick("Want to peek?","Let's explore!"),"wonder",best.entrance);
       if (line) line.route = {label:wildsDiscoveryTitle(best.family),
-        x:best.entrance.x,z:best.entrance.z,companionSite:best.key};
+        ...carryWorldPoint(o.player,{x:best.entrance.x,z:best.entrance.z}),companionSite:best.key};
       return line;
     }
     return null;
@@ -352,7 +354,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   if (o.travel === "swim") {
     if (now < state.next || (!fresh && now-state.metAt < 1200)) return null;
     if (!comfortable) return say("rest","Can we float here a little? I'll stay close.","soft");
-    if (fresh && latest?.kind === "discovered" && distance(o.player, latest.position) < 10 && isWaterSite(latest.subjectId))
+    if (fresh && latest?.kind === "discovered" && worldDistance(o.player, latest.position) < 10 && isWaterSite(latest.subjectId))
       return say("place:"+latest.id,"We found it down here together!","joy",latest.position);
     const dive = o.dive;
     if (dive && dive.depth > 0 && dive.clearance < .45) {
@@ -366,10 +368,10 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     }
     const route = suggestTrail();
     if (route) return route;
-    const known = o.shared.find(m => m.kind === "discovered" && distance(m.position,o.player) <= 7 &&
+    const known = o.shared.find(m => m.kind === "discovered" && worldDistance(m.position,o.player) <= 7 &&
       isWaterSite(m.subjectId));
     if (known) {
-      const line = say("place:"+known.id,"I remember this dive. We found this spot together.","soft",known.position);
+      const line = say("place:"+known.id,"I remember this dive. We found this spot together.","soft",projectWorldPoint(known.position,o.player.origin) ?? undefined);
       if (line) return line;
     }
     if (dive && dive.depth >= 4) {
@@ -451,26 +453,26 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
       if (line) return line;
     }
   }
-  if (fresh && latest && latest.kind !== "summit" && latest.kind !== "summit-rest" && distance(o.player,latest.position) < 10) {
+  if (fresh && latest && latest.kind !== "summit" && latest.kind !== "summit-rest" && worldDistance(o.player,latest.position) < 10) {
     const words = {camp:"Our fire caught!",built:"We made that together!",discovered:"We found it!",home:"I like resting here with you.",harvest:"Good teamwork!",met:"Hello. Can I come with you?"};
-    return say("place:"+latest.id,words[latest.kind],"joy",latest.position,true);
+    return say("place:"+latest.id,words[latest.kind],"joy",projectWorldPoint(latest.position,o.player.origin) ?? undefined,true);
   }
   // Recall a sequence only when this leader actually shared both moments here.
   if (o.travel === "ground" && comfortable && o.shared.length > 1) {
-    const meeting = o.shared.find(m => m.kind === "met" && distance(m.position,o.player) <= 7);
+    const meeting = o.shared.find(m => m.kind === "met" && worldDistance(m.position,o.player) <= 7);
     const later = meeting && o.shared.find(m => m.timestamp > meeting.timestamp &&
-      (m.kind === "built" || m.kind === "camp" || m.kind === "home") && distance(m.position,meeting.position) <= 7 && distance(m.position,o.player) <= 7);
+      (m.kind === "built" || m.kind === "camp" || m.kind === "home") && worldDistance(m.position,meeting.position) <= 7 && worldDistance(m.position,o.player) <= 7);
     if (meeting && later) {
       const words = later.kind === "built" ? "We met here. Then we built something here together." :
         later.kind === "camp" ? "Our first hello and a campfire, right here. Remember?" :
         "This is where we met. Now it feels like home.";
-      const line = say("place:"+later.id,words,"soft",meeting.position);
+      const line = say("place:"+later.id,words,"soft",projectWorldPoint(meeting.position,o.player.origin) ?? undefined);
       if (line) return line;
     }
   }
   for (const memory of o.shared) {
     if (memory.kind==="summit" || memory.kind==="summit-rest") continue;
-    if (distance(o.player,memory.position)>7 || (memory.kind==="camp" && o.fire)) continue;
+    if (worldDistance(o.player,memory.position)>7 || (memory.kind==="camp" && o.fire)) continue;
     const words = memory.kind === "met" && friend && friend.bond >= 55
       ? pick("This is where we met. I know your footsteps now.", "Our first hello was here. Look how far we’ve come!")
       : memory.kind === "home" && o.weather === "shelter" && o.freezing ? "I know this roof. We can watch the snow from here."
@@ -479,11 +481,11 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
         : memory.kind === "discovered" && friend?.curious
           ? "We found this place together. What did we miss the first time?"
           : pick(revisit[memory.kind][0],revisit[memory.kind][1]);
-    const line = say("place:"+memory.id, words,"soft",memory.position,memory.kind==="met");
+    const line = say("place:"+memory.id, words,"soft",projectWorldPoint(memory.position,o.player.origin) ?? undefined,memory.kind==="met");
     if (line) return line;
   }
   const homeRange = o.home && distance(o.player,o.home);
-  if (o.home && homeRange !== undefined && homeRange < 18 && homeRange >= 6 && o.shared.some(m=>m.kind==="home" && distance(m.position,o.home!)<6)) {
+  if (o.home && homeRange !== undefined && homeRange < 18 && homeRange >= 6 && o.shared.some(m=>m.kind==="home" && worldDistance(m.position,o.home!)<6)) {
     const line = say("porch", friend?.tired || friend?.healing ? "There's our shelter. Can we stop here?" :
       pick("I'd know our little porch anywhere.","Home! Race you to the door?"),"joy",o.home);
     if (line) return line;

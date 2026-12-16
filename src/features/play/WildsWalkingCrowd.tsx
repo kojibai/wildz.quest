@@ -6,7 +6,10 @@ import * as THREE from "three";
 import type { WildsPresence } from "./multiplayer-core";
 import { CROWD_LIMIT, type CrowdPose } from "./wilds-walking-crowd";
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
-import { wildsTerrainElevation, WILDS_TERRAIN_WATER_SURFACE_ELEVATION, wildsTerrainWaterSurface } from "./wilds-terrain-authority";
+import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION, wildsTerrainWaterSurface } from "./wilds-terrain-authority";
+import { frameHeight } from "./wilds-addressed-terrain";
+import { creationFrameOffset } from "./creation/frame";
+import type { WorldPoint } from "./wilds-world-frame";
 import { arenaFloorY } from "./wilds-arena-floor";
 
 // A soft footprint on dry land and a small wake in the shallow water band.
@@ -149,7 +152,7 @@ type Pose = {x:number;y:number;z:number;stamp:number;angle:number;start:number;d
 type Point = {x:number;z:number};
 
 type CrowdProps = {
-  rows: readonly CrowdPose[]; detailed: readonly WildsPresence[]; anchor: Point; terrainY:number;
+  rows: readonly CrowdPose[]; detailed: readonly WildsPresence[]; anchor: WorldPoint; terrainY:number;
   siteRuntime?:WildsSiteRuntimeProjection; spaceId?:string;
 };
 export function WildsWalkingCrowd(props:CrowdProps) {
@@ -187,6 +190,7 @@ function WalkBatch({rows,anchor,terrainY,siteRuntime,spaceId,far}:CrowdProps & {
   const contacts = useRef<THREE.InstancedMesh>(null);
   const poses = useRef(new Map<string,Pose>());
   const ground = useRef({siteRuntime,spaceId});
+  const frame = useRef(anchor.origin);
   const origin = useRef<Point>({x:0,z:0});
   useLayoutEffect(() => {
     const group = mesh.current;
@@ -196,6 +200,16 @@ function WalkBatch({rows,anchor,terrainY,siteRuntime,spaceId,far}:CrowdProps & {
     const matrix = new THREE.Matrix4();
     const changed = ground.current.siteRuntime!==siteRuntime || ground.current.spaceId!==spaceId;
     ground.current={siteRuntime,spaceId};
+    const offset = creationFrameOffset({x:0,z:0,origin:frame.current},anchor.origin);
+    frame.current = anchor.origin;
+    if (!offset) poses.current.clear();
+    else if (offset.x || offset.z) {
+      // Retain each in-flight stride and wake. Only the coordinate axes moved.
+      for (const pose of poses.current.values()) {
+        pose.x += offset.x;
+        pose.z += offset.z;
+      }
+    }
     const base = origin.current = {x:rows[0]?.[1] ?? 0,z:rows[0]?.[2] ?? 0};
     let index=0;
     for (const [id,x,z,female,stamp] of rows) {
@@ -204,7 +218,7 @@ function WalkBatch({rows,anchor,terrainY,siteRuntime,spaceId,far}:CrowdProps & {
       if (!old || old.x!==x || old.z!==z || changed) {
         const floor = siteRuntime && spaceId ? arenaFloorY(spaceId,x,z,
           wildsSiteRuntimeGroundY(siteRuntime,spaceId,x,z,Number.NaN)) : 0;
-        const y=Number.isFinite(floor) ? floor : wildsTerrainElevation(x,z);
+        const y=Number.isFinite(floor) ? floor : frameHeight(x,z,anchor.origin);
         const remaining = old ? Math.max(0,1-(now-old.start)/old.duration) : 0;
         const dx=old ? old.x-x+remaining*old.dx : 0;
         const dz=old ? old.z-z+remaining*old.dz : 0;
@@ -234,7 +248,7 @@ function WalkBatch({rows,anchor,terrainY,siteRuntime,spaceId,far}:CrowdProps & {
       if (index) attr.addUpdateRange(0,index*attr.itemSize);
       attr.needsUpdate=true;
     }
-  },[rows,cast,siteRuntime,spaceId]);
+  },[rows,cast,siteRuntime,spaceId,anchor.origin]);
   useFrame((_,dt)=>{
     cast.clock.value+=Math.min(.1,dt);
     mesh.current?.position.set(origin.current.x-anchor.x,-terrainY,origin.current.z-anchor.z);

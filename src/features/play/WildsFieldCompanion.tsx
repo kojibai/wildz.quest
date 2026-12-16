@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { projectWorldPoint } from "./wilds-world-frame";
 import { createThought, localMind } from "./creature-mind-runtime";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -415,8 +416,9 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
         onClick={event=>{
           event.stopPropagation();
           const site = trails(state.player).find(item=>item.key===route.companionSite);
-          if (!site || known.has(site.key) || site.entrance.x!==route.x || site.entrance.z!==route.z ||
-              Math.hypot(route.x-state.player.x,route.z-state.player.z)>32 ||
+          const local = projectWorldPoint(route,state.player.origin);
+          if (!site || !local || known.has(site.key) || Math.abs(site.entrance.x-local.x)>.000001 || Math.abs(site.entrance.z-local.z)>.000001 ||
+              Math.hypot(local.x-state.player.x,local.z-state.player.z)>32 ||
               !projectWildsDiscoveryAccess(site,field.capabilities).ready) return;
           memory.suggestedSite = route.companionSite;
           field.track?.(route);

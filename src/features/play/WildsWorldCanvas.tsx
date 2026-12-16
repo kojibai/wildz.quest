@@ -1,5 +1,6 @@
 "use client";
 import type { WildsStructureSupport } from "./wilds-structure-support";
+import { projectWorldPoint } from "./wilds-world-frame";
 import { frameHeight } from "./wilds-addressed-terrain";
 
 import { createFieldSession } from "./wilds-field-reaction";
@@ -91,7 +92,7 @@ import { createDiveSample, localWaterFlow } from "./wilds-dive";
 import { WildsUnderwaterAtmosphere } from "@/features/play/WildsUnderwaterAtmosphere";
 import { emptyWildsBattleFeedback, type WildsBattleFeedback } from "./wilds-battle-motion";
 import { duelStage, type FieldDuel } from "./wilds-duel";
-import { peerTravelFraction } from "./wilds-live-continuity";
+import { peerTravelFraction, rebasePeerTravel } from "./wilds-live-continuity";
 import { WildsFieldDuel } from "./WildsFieldDuel";
 import { WildsBattleMotion, useWildsBattleActor, type WildsBattleActorMount, type WildsBattleMotionControl } from "./WildsBattleMotion";
 import { WildsCreatureActor, type WildsCreaturePose } from "@/features/play/WildsCreatureActor";
@@ -918,7 +919,7 @@ function WildsScene({
         playerFormId={playerBattleForm}
         wild={wildBattleActor} wildFormId={state.encounter.phase === "idle" ? undefined : state.encounter.formId}
         reducedMotion={qualityProfile.reducedMotion} suspended={suspended} />
-      {homeVisit && homeResidents && <WildsHomeResidents visit={homeVisit} cover={wildlifeCover} shelterPosition={homeResidents.shelterPosition} runtime={siteRuntime} obstacles={crewObstacles} suspended={homePaused} conditions={state.adventureConditions} cards={homeResidentCards} player={state.player} terrainElevation={activeFloorY} reducedMotion={qualityProfile.reducedMotion} />}
+      {homeVisit && homeResidents && <WildsHomeResidents rested={homeResidents.rested} visit={homeVisit} cover={wildlifeCover} shelterPosition={homeResidents.shelterPosition} runtime={siteRuntime} obstacles={crewObstacles} suspended={homePaused} conditions={state.adventureConditions} cards={homeResidentCards} player={state.player} terrainElevation={activeFloorY} reducedMotion={qualityProfile.reducedMotion} />}
       {!interior && <WildsKaiAtmosphereGeometry expression={kaiExpression} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef}>
         <Sparkles key={`wilds-world-sparkles-${worldSparkleCount}`} count={worldSparkleCount} scale={[8, 2.4, 8]} size={2.1} speed={qualityProfile.reducedMotion ? 0 : kaiExpression.particleSpeed} color={kaiExpression.accent} />
       </WildsKaiAtmosphereGeometry>}
@@ -2009,7 +2010,8 @@ function WalkingCompanion({mate, player, displayed, elevation, groundAt}: {
   const x = player.x + dx, z = player.z + dz;
   const y = useMemo(() => groundAt?.(x,z) ?? elevation, [groundAt,x,z,elevation]);
   const position = useRef(new THREE.Vector3(x,y,z));
-  const travel = useRef({stamp:player.lastSeenAt,remaining:0});
+  const travel = useRef({stamp:player.lastSeenAt,remaining:0,origin:player.origin});
+  useLayoutEffect(() => rebasePeerTravel(travel.current, position.current, player.origin), [player.origin]);
   const gait = useRef({speed:0,distance:0});
   useFrame((_,delta) => {
     const node = group.current;
@@ -2050,8 +2052,9 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
 }) {
   const group = useRef<THREE.Group>(null);
   const initialPosition = useRef(actorPosition);
-  const travel = useRef({ remaining: 0, stamp: player.lastSeenAt, moving: false });
+  const travel = useRef({ remaining: 0, stamp: player.lastSeenAt, moving: false, origin: player.origin });
   const displayedWorld = useRef(new THREE.Vector3(player.x, actorPosition[1] + terrainElevation, player.z));
+  useLayoutEffect(() => rebasePeerTravel(travel.current, displayedWorld.current, player.origin), [player.origin]);
   const target = useRef(new THREE.Vector3());
   target.current.set(player.x, actorPosition[1] + terrainElevation, player.z);
   useWildsEmbodiedSource(`player:${player.playerId}`, () => ({
@@ -2543,15 +2546,17 @@ function Creature({
 function EncounterSequence({ battleActor, feedback, state, terrainElevation, siteRuntime, siteSpace, onSearchPoint }: { battleActor: WildsBattleActorMount; feedback?: WildsBattleFeedback; state: PlayState; terrainElevation: number; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; onSearchPoint: (point: WildsInteractionSurfacePoint) => void }) {
   const encounter = state.encounter;
   if (encounter.phase === "idle") return null;
-  const searchPosition = Number.isFinite(encounter.searchPoint.surfaceWorldY)
-    ? [encounter.searchPoint.x - state.player.x, encounter.searchPoint.surfaceWorldY! - terrainElevation + .04, encounter.searchPoint.z - state.player.z] as [number, number, number]
-    : projectWildsTerrainActorPosition(encounter.searchPoint, state.player, .04, { anchorElevation: terrainElevation });
+  const searchPoint = projectWorldPoint(encounter.searchPoint, state.player.origin);
+  const placement = encounter.placement && projectWorldPoint(encounter.placement, state.player.origin);
+  if (!searchPoint || placement === null) return null;
+  const searchPosition = Number.isFinite(searchPoint.surfaceWorldY)
+    ? [searchPoint.x - state.player.x, searchPoint.surfaceWorldY! - terrainElevation + .04, searchPoint.z - state.player.z] as [number, number, number]
+    : projectWildsTerrainActorPosition(searchPoint, state.player, .04, { anchorElevation: terrainElevation });
   if (encounter.phase === "searching") {
     return <SearchPulse hint={false} position={searchPosition} />;
   }
   if (encounter.phase === "hint") {
     const hint = projectWildsDiscoveryHint(encounter)!;
-    const placement = encounter.placement;
     const hintPosition = hint.medium === "air" && placement
       ? [placement.x - state.player.x, placement.worldY - terrainElevation, placement.z - state.player.z] as [number, number, number]
       : searchPosition;
@@ -2559,7 +2564,7 @@ function EncounterSequence({ battleActor, feedback, state, terrainElevation, sit
       <>
         <SearchPulse hint medium={hint.medium} onActivate={hint.activateOnSignal && placement ? () => onSearchPoint({ x: placement.x, z: placement.z, surfaceWorldY: placement.worldY }) : undefined} position={hintPosition} />
         {hint.showHabitatCover
-          ? <RustlingClue encounter={encounter} player={state.player} terrainElevation={terrainElevation} />
+          ? <RustlingClue encounter={placement === encounter.placement && searchPoint === encounter.searchPoint ? encounter : {...encounter, placement, searchPoint}} player={state.player} terrainElevation={terrainElevation} />
           : <AirborneClue position={hintPosition} />}
       </>
     );
@@ -2570,7 +2575,6 @@ function EncounterSequence({ battleActor, feedback, state, terrainElevation, sit
   const pose: WildsCreaturePose = encounter.phase === "capture_ready" ? "capture"
     : state.battle?.wild.hpRatio !== undefined && state.battle.wild.hpRatio <= 0.3 ? "weakened"
       : encounter.phase === "battle_intro" ? "curious" : "idle";
-  const placement = encounter.placement;
   const siteEncounter = placement ? writeWildsSiteRuntimeEncounter(
     { siteKey: null, spaceId: siteSpace.spaceId, layer: placement.layer, minY: placement.interactionBand.minY, maxY: placement.interactionBand.maxY },
     siteRuntime,

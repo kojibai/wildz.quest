@@ -1,5 +1,6 @@
 import { WILDS_PRESENCE_TTL_MS, type WildsPresence } from "./multiplayer-core";
 import { handTotal, type LanternHand, type TrailRace } from "./wilds-field-games";
+import { projectWorldPoint, type WorldPoint } from "./wilds-world-frame";
 
 // Disposable spectator data on a walking pose. No deck, hole card, proof,
 // player identity, position, unlock or mutation is accepted from this field.
@@ -28,12 +29,14 @@ export function fieldPlay(race: TrailRace | null, table?:string, hand?:LanternHa
 }
 
 export type FieldPeer = Pick<WildsPresence,"playerId"|"handle"|"x"|"z"> & { play:FieldPlay };
-export function playingPeers(players: readonly WildsPresence[], now = Date.now()) {
+export function playingPeers(players: readonly WildsPresence[], now = Date.now(), origin?: WorldPoint["origin"]) {
   const peers: FieldPeer[] = [];
   for (const p of players) {
     if (!p.play || p.status !== "available" || !(Math.abs(now-Date.parse(p.lastSeenAt)) <= WILDS_PRESENCE_TTL_MS)) continue;
     const play = readFieldPlay(p.play);
-    if (play) peers.push({playerId:p.playerId,handle:p.handle,x:p.x,z:p.z,play});
+    if (!play) continue;
+    const peer = projectWorldPoint(p,origin);
+    if (peer) peers.push({playerId:p.playerId,handle:p.handle,x:peer.x,z:peer.z,play});
   }
   return peers;
 }
@@ -47,10 +50,12 @@ export function tableScore(cards:readonly number[]) {
 // steps later or receiving a packet late costs no time. A finish can outlive
 // its runner's HUD, only for the observer's current lap.
 export type Finish = {id:string; name:string; ms:number};
-export function recordFinishes(previous:readonly Finish[], site:string, peers:readonly FieldPeer[]) {
+export function recordFinishes(previous:readonly Finish[], site:string, peers:readonly FieldPeer[],
+  course?: WorldPoint, previousLap?: ReadonlySet<string>) {
   let rows = previous;
-  for (const {play,playerId,handle} of peers) {
+  for (const {play,playerId,handle,x,z} of peers) {
     if (play.kind !== "race" || play.site !== site || !play.ms) continue;
+    if (previousLap?.has(playerId) || (course && Math.hypot(x-course.x,z-course.z)>=22)) continue;
     const ms = play.ms;
     if (rows.some(r=>r.id===playerId && r.ms<=ms)) continue;
     const next = rows.filter(r=>r.id!==playerId);

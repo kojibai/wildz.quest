@@ -587,7 +587,7 @@ function WildsWorldMapView({
                   <p className="wilds-atlas-inspector-kicker">{selection.landmark?.kind === "settlement" ? "Settlement" : selection.landmark ? "Landmark" : "Charted location"}</p>
                   <h3 tabIndex={-1}>{selection.label}</h3>
                   <p>{selection.landmark?.subtitle}</p>
-                  <p className="wilds-atlas-inspector-coordinates">X {worldCoordinate({...selection.position,origin:currentPosition.origin},"x")} · Z {worldCoordinate({...selection.position,origin:currentPosition.origin},"z")} · {wildsTrailDirection(currentPosition, destination)}</p>
+                  <p className="wilds-atlas-inspector-coordinates">X {worldCoordinate({...selection.position,origin:currentPosition.origin},"x")} · Z {worldCoordinate({...selection.position,origin:currentPosition.origin},"z")} · {wildsTrailDirection(currentPosition, {...destination,origin:currentPosition.origin})}</p>
                   {ground ? <dl className="wilds-atlas-ground" aria-label="Destination terrain">
                     <div><dt>Surface</dt><dd>{ground.surface.replace("-", " ")}</dd></div>
                     <div><dt>Elevation</dt><dd>{ground.elevation.toFixed(1)} m</dd></div>

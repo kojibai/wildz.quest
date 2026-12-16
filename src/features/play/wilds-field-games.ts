@@ -1,9 +1,15 @@
 import type { WildsBuildingShowcase } from "./wilds-building-showcases";
 import type { WildsSiteSpaceState } from "./wilds-discovery-sites";
 import { applyPrismIntent, type PrismRunState } from "./prism-run";
+import { validTrailLap, type WildsJourneyMemory } from "./wilds-journey";
+import { projectWorldPoint, type WorldPoint } from "./wilds-world-frame";
 
 export type FieldPoint = { x: number; y: number; z: number };
-export type FieldTable = FieldPoint & { id: string; name: string; home?: boolean };
+export type FieldTable = FieldPoint & { id: string; name: string; home?: boolean; origin?: WorldPoint["origin"] };
+
+export function fieldTableInView(table: FieldTable | undefined, origin?: WorldPoint["origin"]) {
+  return table ? projectWorldPoint(table, origin) ?? undefined : undefined;
+}
 export type FieldGameScene = {
   table?: FieldTable;
   hand?: LanternHand;
@@ -80,8 +86,15 @@ export function playLanternHand(hand: LanternHand, choice: "hit" | "stand"): Lan
 export type TrailRace = {
   id: string; name: string; companionId: string; gates: readonly FieldPoint[]; index: number;
   splits: readonly number[]; leadMs?: number;
+  crossingsMs: readonly number[]; chasingBest?: boolean;
   targetMs: number; started: number; elapsed?: number; prism?: PrismRunState;
 };
+
+export function trailBest(memories: readonly WildsJourneyMemory[], site: string, companionId: string) {
+  const subject = "circuit:" + site;
+  const lap = memories.find(m => m.kind === "discovered" && m.subjectId === subject && m.companionId === companionId)?.bestLapMs;
+  return validTrailLap(lap) ? lap : undefined;
+}
 
 export function trailGates(site: Pick<FieldTable, "id" | "x" | "z">, ground:(x:number,z:number)=>number) {
   const course = site.id === "prism-arcade" ? [[0,10.7], [-8,0], [0,-8], [8,0], [0,10.7]]
@@ -95,8 +108,15 @@ export function trailGates(site: Pick<FieldTable, "id" | "x" | "z">, ground:(x:n
 }
 
 export function startTrailRace(site: Pick<FieldTable, "id" | "name" | "x" | "z">, companionId: string,
-  ground: (x: number, z: number) => number, now: number, prism?: PrismRunState, speed = 50): TrailRace {
+  ground: (x: number, z: number) => number, now: number, prism?: PrismRunState, speed = 50, chase?: readonly number[]): TrailRace {
   const gates = trailGates(site, ground);
+  const start = { id: site.id, name: site.name, companionId, gates, index: 0, started: now, crossingsMs: [],
+    ...(prism ? { prism: applyPrismIntent(prism, "sync") } : {}) };
+  // The pace light follows the recorded split times. Replay never advances gates,
+  // supplies a Prism admission or replaces another player's live comparison.
+  if (validTrailLap(chase) && chase.length === gates.length) {
+    return { ...start, splits: [...chase], targetMs: chase.at(-1)!, chasingBest: true };
+  }
   const distances = [0];
   for (let i=1; i<gates.length; i++) {
     const previous=gates[i-1]!, gate=gates[i]!;
@@ -104,8 +124,7 @@ export function startTrailRace(site: Pick<FieldTable, "id" | "name" | "x" | "z">
   }
   const length=distances.at(-1)!;
   const targetMs = Math.round(length * 1000 / (1.8 + Math.min(100, Math.max(0, speed)) * .008));
-  return { id: site.id, name: site.name, companionId, gates, splits: distances.map(d=>d/length*targetMs), index: 0, started: now, targetMs,
-    ...(prism ? { prism: applyPrismIntent(prism, "sync") } : {}) };
+  return { ...start, splits: distances.map(d=>d/length*targetMs), targetMs };
 }
 
 export function passTrailGate(race: TrailRace, position: FieldPoint, now: number): TrailRace {
@@ -116,7 +135,10 @@ export function passTrailGate(race: TrailRace, position: FieldPoint, now: number
   let prism = race.prism;
   if (prism && (index === 2 || index === 4 || last)) prism = applyPrismIntent(prism, last ? "burst" : index === 2 ? "left" : "right");
   // The first gate is a flying start. Let players orient themselves before the clock runs.
-  return { ...race, index, prism, leadMs: index>1 ? race.splits[index-1]! - (now-race.started) : undefined, started: index === 1 ? now : race.started, ...(last ? {elapsed: now - race.started} : {}) };
+  const elapsed = index === 1 ? 0 : now - race.started;
+  return { ...race, index, prism, crossingsMs: [...race.crossingsMs, Math.round(elapsed)],
+    leadMs: index>1 ? race.splits[index-1]! - elapsed : undefined,
+    started: index === 1 ? now : race.started, ...(last ? { elapsed } : {}) };
 }
 
 // The moving pace light is purely visual. The actual player's grounded

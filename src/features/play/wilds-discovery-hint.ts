@@ -11,7 +11,7 @@ export function projectWildsDiscoveryHint(encounter: EncounterState) {
       ? "water"
       : "ground";
   const point = medium === "air" && placement
-    ? Object.freeze({ x: placement.x, z: placement.z, surfaceWorldY: placement.worldY })
+    ? Object.freeze({ x: placement.x, z: placement.z, ...(placement.origin ? { origin: placement.origin } : {}), surfaceWorldY: placement.worldY })
     : Object.freeze({ ...encounter.searchPoint });
   return Object.freeze({
     medium,

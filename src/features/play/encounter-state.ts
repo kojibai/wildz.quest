@@ -11,7 +11,7 @@ export type IdleEncounterState = { phase: "idle" };
 export type ActiveEncounterState = {
   phase: Exclude<EncounterPhase, "idle">;
   searchedAt: string;
-  searchPoint: { x: number; z: number; surfaceWorldY?: number };
+  searchPoint: import("./wilds-world-frame").WorldPoint & { surfaceWorldY?: number };
   ownerReceizId: string;
   hotspotId?: string;
   familyId?: string;
@@ -38,7 +38,7 @@ export function isDiscoveryPhase(phase: EncounterPhase) {
 
 export function encounterFromSearch(
   result: HotspotSearchResult,
-  searchPoint: { x: number; z: number; surfaceWorldY?: number },
+  searchPoint: import("./wilds-world-frame").WorldPoint & { surfaceWorldY?: number },
   searchedAt: string,
   ownerReceizId: string,
   previous?: EncounterState,
@@ -47,7 +47,7 @@ export function encounterFromSearch(
   const distance = result.kind === "empty" ? undefined : result.distance;
   const proximity: SearchProximity = distance === undefined ? "cold" : distance <= 2.25 ? "hot" : "warm";
   const hotspotId = result.kind === "empty" ? undefined : result.hotspot.id;
-  const previousActive = previous?.phase === "idle" ? undefined : previous;
+  const previousActive = previous?.phase === "idle" || previous?.ownerReceizId !== ownerReceizId ? undefined : previous;
   let trend: SearchTrend = null;
   if (previousActive && previousActive.hotspotId === hotspotId && previousActive.distance !== undefined && distance !== undefined) {
     trend = distance < previousActive.distance - 0.15

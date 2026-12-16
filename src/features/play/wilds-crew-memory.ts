@@ -1,6 +1,6 @@
 import type { WildsCrewExpedition } from "./wilds-crew-expedition";
 import { describeWildsPoint } from "./wilds-world-geography";
-import { sampleWildsTerrain } from "./wilds-terrain-authority";
+import { frameTerrain } from "./wilds-addressed-terrain";
 import { wildsTrailDirection } from "./wilds-journey-discovery";
 
 /** Derive readable context only from admitted positions. Planned destinations are
@@ -11,7 +11,7 @@ export function describeWildsCrewMemory(row: WildsCrewExpedition, name: string):
   if (row.kind === "returned") return `${name} came back with ${visited} recorded trail ${visited === 1 ? "observation" : "observations"}. This journey began near ${describeWildsPoint(row.origin)}.`;
   if (row.kind === "visited" && actual) {
     const place = row.spaceId === "wildz.space.outer.v1" ? describeWildsPoint(actual) : "the interior trail";
-    const surface = row.spaceId === "wildz.space.outer.v1" ? sampleWildsTerrain(actual.x, actual.z).surface.replaceAll("-", " ") : "sheltered ground";
+    const surface = row.spaceId === "wildz.space.outer.v1" ? frameTerrain(actual.x, actual.z, actual.origin).surface.replaceAll("-", " ") : "sheltered ground";
     const elevation = Math.round(actual.y - row.origin.y);
     return `${name} stopped on ${surface} near ${place}, ${wildsTrailDirection(row.origin, actual)} from the journey’s starting point.${Math.abs(elevation) >= 2 ? ` The trail was ${Math.abs(elevation)} m ${elevation > 0 ? "higher" : "lower"} than where they set out.` : ""} Observation ${visited} of this journey was recorded here.`;
   }

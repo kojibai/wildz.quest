@@ -6,10 +6,13 @@ import {
   type WildsEncounterSearchContext,
   type WildsLayeredEncounterProjection
 } from "./wilds-layered-encounters";
-import { sampleWildsTerrain, type WildsTerrainSurface } from "./wilds-terrain-authority";
+import { WORLD_CELL } from "./wilds-world-address";
+import { frameTerrain } from "./wilds-addressed-terrain";
+import { gridPoint, projectWorldPoint, worldDistance, worldGridKey, type WorldPoint } from "./wilds-world-frame";
+import type { WildsTerrainSurface } from "./wilds-terrain-authority";
 import { wildsDiscoveryMountainSurfaceAt } from "./wilds-discovery-sites";
 
-export const ENCOUNTER_REGION_SIZE = 24;
+export const ENCOUNTER_REGION_SIZE = WORLD_CELL;
 const HOTSPOTS_PER_REGION = 6;
 const MAX_NEARBY_HOTSPOTS = 24;
 const CANDIDATE_GRID_SIZE = 6;
@@ -24,7 +27,7 @@ export type HiddenHotspot = WildsLayeredEncounterProjection & {
   formId: string;
   regionX: number;
   regionZ: number;
-  position: { x: number; z: number };
+  position: WorldPoint;
   cover: HotspotCover;
   shoreReachable: boolean;
   hitRadius: 1.15;
@@ -47,13 +50,9 @@ function seededUnit(x: number, z: number, salt: number) {
   return (value >>> 0) / 0x1_0000_0000;
 }
 
-function distance(left: { x: number; z: number }, right: { x: number; z: number }) {
-  return Math.hypot(left.x - right.x, left.z - right.z);
-}
-
 type HotspotCandidate = Readonly<{
   index: number;
-  position: Readonly<{ x: number; z: number }>;
+  position: Readonly<WorldPoint>;
   surface: WildsTerrainSurface;
   shoreReachable: boolean;
   mountainWorldY?: number;
@@ -70,18 +69,21 @@ function candidatePriority(candidate: HotspotCandidate) {
   return 3;
 }
 
-function buildRegionProjection(regionX: number, regionZ: number): readonly HiddenHotspot[] {
+function buildRegionProjection(key: string, regionX: number, regionZ: number, origin?: WorldPoint["origin"]): readonly HiddenHotspot[] {
+  // Vary distant habitats without using the seed as the location identifier.
+  let seed = 0;
+  if (origin) for (let i = 0; i < key.length; i++) seed = Math.imul(seed ^ key.charCodeAt(i), 16777619);
   const cellSize = ENCOUNTER_REGION_SIZE / CANDIDATE_GRID_SIZE;
   const sampled = Array.from({ length: CANDIDATES_PER_REGION }, (_, index) => {
     const column = index % CANDIDATE_GRID_SIZE;
     const row = Math.floor(index / CANDIDATE_GRID_SIZE);
     const position = Object.freeze({
-      x: regionX * ENCOUNTER_REGION_SIZE + column * cellSize + cellSize * (0.32 + seededUnit(regionX, regionZ, index * 2 + 1) * 0.36),
-      z: regionZ * ENCOUNTER_REGION_SIZE + row * cellSize + cellSize * (0.32 + seededUnit(regionZ, regionX, index * 2 + 2) * 0.36)
+      x: regionX * ENCOUNTER_REGION_SIZE + column * cellSize + cellSize * (0.32 + seededUnit(regionX, regionZ, seed ^ (index * 2 + 1)) * 0.36),
+      z: regionZ * ENCOUNTER_REGION_SIZE + row * cellSize + cellSize * (0.32 + seededUnit(regionZ, regionX, seed ^ (index * 2 + 2)) * 0.36)
     });
-    const admittedPosition = Object.freeze({ x: Math.round(position.x * 1_000_000) / 1_000_000, z: Math.round(position.z * 1_000_000) / 1_000_000 });
-    const terrain = sampleWildsTerrain(admittedPosition.x, admittedPosition.z);
-    const mountain = isWater(terrain.surface) ? null : wildsDiscoveryMountainSurfaceAt(admittedPosition.x, admittedPosition.z);
+    const admittedPosition = Object.freeze({ ...(origin ? { origin } : {}), x: Math.round(position.x * 1_000_000) / 1_000_000, z: Math.round(position.z * 1_000_000) / 1_000_000 });
+    const terrain = frameTerrain(admittedPosition.x, admittedPosition.z, origin);
+    const mountain = isWater(terrain.surface) ? null : wildsDiscoveryMountainSurfaceAt(admittedPosition.x, admittedPosition.z, origin);
     terrainSamples += 1;
     return { index, position: admittedPosition, surface: terrain.surface, ...(mountain ? { mountainWorldY: mountain.worldY } : {}) };
   });
@@ -99,7 +101,7 @@ function buildRegionProjection(regionX: number, regionZ: number): readonly Hidde
     .slice(0, HOTSPOTS_PER_REGION);
   const firstLandSlot = selected.findIndex((candidate) => !isWater(candidate.surface));
   const hotspots = selected.map((candidate, slot) => {
-    const form = selectWildsHabitatForm(candidate.surface, seededUnit(regionX, regionZ, candidate.index + 8_003), { climbing: candidate.mountainWorldY !== undefined });
+    const form = selectWildsHabitatForm(candidate.surface, seededUnit(regionX, regionZ, seed ^ (candidate.index + 8_003)), { climbing: candidate.mountainWorldY !== undefined });
     const habitatCover = coverForHabitat(form.habitat, form.positionSeed);
     const cover = projectedCover(habitatCover, candidate.surface);
     const placement = projectWildsLayeredEncounter({
@@ -113,12 +115,12 @@ function buildRegionProjection(regionX: number, regionZ: number): readonly Hidde
       groundWorldY: candidate.mountainWorldY
     });
     return Object.freeze({
-      id: `hotspot:${regionX}:${regionZ}:${slot}:${form.familyId}`,
+      id: `hotspot:${key}:${slot}:${form.familyId}`,
       familyId: form.familyId,
       formId: form.id,
       regionX,
       regionZ,
-      position: Object.freeze({ x: placement.x, z: placement.z }),
+      position: candidate.position,
       cover,
       shoreReachable: isWater(candidate.surface) && candidate.shoreReachable,
       hitRadius: HOTSPOT_HIT_RADIUS,
@@ -131,11 +133,15 @@ function buildRegionProjection(regionX: number, regionZ: number): readonly Hidde
   return Object.freeze(hotspots);
 }
 
-export function hotspotsForRegion(regionX: number, regionZ: number): readonly HiddenHotspot[] {
-  const key = `${regionX}:${regionZ}`;
+export function hotspotsForRegion(regionX: number, regionZ: number, origin?: WorldPoint["origin"]): readonly HiddenHotspot[] {
+  const key = worldGridKey(regionX, regionZ, ENCOUNTER_REGION_SIZE, origin);
   const cached = regionCache.get(key);
   if (cached) return cached;
-  const projection = buildRegionProjection(regionX, regionZ);
+  // Generate in the cell's own frame even when scanned across a seam.
+  const [x, z] = key.split(":");
+  const cell = gridPoint(x, z, ENCOUNTER_REGION_SIZE);
+  if (!cell) return [];
+  const projection = buildRegionProjection(key, cell.x, cell.z, cell.origin);
   regionCache.set(key, projection);
   while (regionCache.size > MAX_REGION_CACHE_SIZE) {
     const oldest = regionCache.keys().next().value as string | undefined;
@@ -153,16 +159,17 @@ export function wildsHotspotProjectionDiagnostics() {
   return Object.freeze({ regionsBuilt, terrainSamples });
 }
 
-export function nearbyHiddenHotspots(player: { x: number; z: number }): HiddenHotspot[] {
+export function nearbyHiddenHotspots(player: WorldPoint): HiddenHotspot[] {
   const regionX = Math.floor(player.x / ENCOUNTER_REGION_SIZE);
   const regionZ = Math.floor(player.z / ENCOUNTER_REGION_SIZE);
   const hotspots: HiddenHotspot[] = [];
   for (let dz = -1; dz <= 1; dz += 1) {
-    for (let dx = -1; dx <= 1; dx += 1) hotspots.push(...hotspotsForRegion(regionX + dx, regionZ + dz));
+    for (let dx = -1; dx <= 1; dx += 1) hotspots.push(...hotspotsForRegion(regionX + dx, regionZ + dz, player.origin));
   }
   return hotspots
-    .sort((left, right) => distance(left.position, player) - distance(right.position, player))
-    .slice(0, MAX_NEARBY_HOTSPOTS);
+    .map(hotspot => ({ hotspot, distance: worldDistance(hotspot.position, player) }))
+    .sort((left, right) => left.distance - right.distance)
+    .slice(0, MAX_NEARBY_HOTSPOTS).map(row => row.hotspot);
 }
 
 function hotspotCaptureKey(id: string) {
@@ -176,13 +183,13 @@ function wasHotspotCaptured(hotspotId: string, capturedHotspotIds: readonly stri
 
 export function searchHiddenHotspots(
   hotspots: readonly HiddenHotspot[],
-  point: { x: number; z: number },
+  point: WorldPoint,
   capturedHotspotIds: readonly string[],
   context?: WildsEncounterSearchContext
 ): HotspotSearchResult {
   const closest = hotspots
     .filter((hotspot) => !context || wildsEncounterIsInteractable(hotspot, context))
-    .map((hotspot) => ({ hotspot, distance: distance(hotspot.position, point) }))
+    .map((hotspot) => ({ hotspot, distance: worldDistance(hotspot.position, point) }))
     .sort((left, right) => left.distance - right.distance)[0];
   if (!closest || closest.distance > closest.hotspot.hintRadius) return { kind: "empty" };
   if (closest.distance <= closest.hotspot.hitRadius) {
@@ -190,13 +197,14 @@ export function searchHiddenHotspots(
       ? { kind: "captured", ...closest }
       : { kind: "hit", ...closest };
   }
+  const local = projectWorldPoint(closest.hotspot.position, point.origin)!;
   const magnitude = Math.max(closest.distance, Number.EPSILON);
   return {
     kind: "near_miss",
     ...closest,
     direction: {
-      x: (closest.hotspot.position.x - point.x) / magnitude,
-      z: (closest.hotspot.position.z - point.z) / magnitude
+      x: (local.x - point.x) / magnitude,
+      z: (local.z - point.z) / magnitude
     }
   };
 }

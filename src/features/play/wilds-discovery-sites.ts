@@ -908,10 +908,10 @@ function readPhysicalNeighborhood(regionX: number, regionZ: number, cache: typeo
   return projection;
 }
 
-export function wildsDiscoveryMountainSurfaceAt(x: number, z: number) {
+export function wildsDiscoveryMountainSurfaceAt(x: number, z: number, origin?: WorldPoint["origin"]) {
   const region = wildsDiscoverySiteRegionForPosition({ x, z });
   const fields: WildsMountainField[] = [];
-  for (const site of admitWildsDiscoveryNeighborhood(region.x, region.z)) {
+  for (const site of admitWildsDiscoveryNeighborhood(region.x, region.z, origin)) {
     for (const ridge of mountainRidgesForSite(site)) {
       if (x >= ridge.minX && x <= ridge.maxX && z >= ridge.minZ && z <= ridge.maxZ) fields.push(readMountainField(site, ridge));
     }

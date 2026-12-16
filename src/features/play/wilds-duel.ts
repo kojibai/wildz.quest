@@ -32,12 +32,18 @@ export function projectFieldDuel({ battle, selfId, challenge }: FieldDuel) {
   const wild = participant(battle.players[other]!, challenge);
   const last = battle.transcript.at(-1);
   const strikes: WildsBattleSide[] = [];
+  const impact = {player:0, wild:0};
   const slots = { player:0, wild:0 } as Record<WildsBattleSide, 0 | 1>;
   const guards = {player:false, wild:false};
   for (const action of last?.actions ?? []) {
     const side = action.playerId === selfId ? "player" : "wild";
     if (action.type !== "ability") { if (action.type === "guard" || action.type === "timeout") guards[side] = true; continue; }
     strikes.push(side);
+    // The transcript is resolved before presentation. Scale the receiving
+    // reaction by HP actually at stake, with a distinct final stumble.
+    const target = side === "player" ? wild.actor : player.actor;
+    const fraction = Math.min(1, action.damage / Math.max(1,target.maxHp));
+    impact[side] = target.hp === 0 ? 1.32 : .7 + Math.min(.5, fraction * 2);
     const card = battle.players[action.playerId]!.card;
     if (action.detail === abilityDetail(card, 1, action.damage)) slots[side] = 1;
   }
@@ -47,7 +53,7 @@ export function projectFieldDuel({ battle, selfId, challenge }: FieldDuel) {
     transcript:last ? [{ turn:last.turn, action:guards.player || guards.wild ? "guard" : "ability", detail:last.actions.map(a=>a.detail).join(" "),
       playerHp:player.actor.hp, wildHp:wild.actor.hp }] : []
   };
-  return {player, wild, frame, strikes, slots, guards};
+  return {player, wild, frame, strikes, slots, guards, impact};
 }
 
 // Reactions only describe accepted events. A pending choice cannot give away

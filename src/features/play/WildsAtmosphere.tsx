@@ -5,7 +5,7 @@ import { foliageWindForScene, wildsFieldForScene } from './use-wilds-foliage-bre
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { canopySeason, kaiCanopyDay, seasonalPollination } from "./wilds-kai-season";
-import { stormStrength, showAmbientMotes, createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
+import { twilightLights, stormStrength, showAmbientMotes, createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
 import type { PlayState } from "@/features/play/game-state";
 import { projectWildsBiome } from "@/features/play/wilds-biome";
 import type { WildsQualityProfile } from "@/features/play/wilds-quality-profile";
@@ -129,7 +129,7 @@ export function WildsAtmosphere({
         position={[3 - celestialKey.position[0] * .38, 4, 6 - celestialKey.position[2] * .38]} />
       <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
       <SunShafts room={room} color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />
-      <PollenDrift room={room} submerged={submerged} count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />
+      <PollenDrift player={player} interior={interior} room={room} submerged={submerged} count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />
       {hot ? <FoliageSurge /> : null}
     </group>
   );
@@ -177,7 +177,7 @@ function SunShafts({ room, strength, color }: { room?: React.RefObject<number>; 
   );
 }
 
-function PollenDrift({ count, weather, speed, tint, submerged, room }: { room?:React.RefObject<number>; submerged?: React.RefObject<boolean>; count: number; weather: string; speed: number; tint: string }) {
+function PollenDrift({ count, weather, speed, tint, submerged, room, player, interior }: { player: PlayState["player"]; interior:boolean; room?:React.RefObject<number>; submerged?: React.RefObject<boolean>; count: number; weather: string; speed: number; tint: string }) {
   const readability = useWildsReadability();
   const uniforms = useMemo(() => createDriftUniforms("#ffffff"), []);
   const material = useRef<THREE.ShaderMaterial>(null);
@@ -221,6 +221,9 @@ function PollenDrift({ count, weather, speed, tint, submerged, room }: { room?:R
     if (mesh.current) mesh.current.count = Math.min(mesh.current.instanceMatrix.count,
       Math.round(count * (1 + intensity * intensity + squall)));
     drift.squall.value = readability.motionScale ? squall : 0;
+    drift.twilight.value = !intensity && readability.motionScale && !interior && weather === "pollen-drift"
+      ? twilightLights(field.visualPulse, field.weather, pollen.current.intensity) : 0;
+    if (drift.twilight.value) drift.trailOffset.value.set(player.x % 12, player.z % 12);
     drift.snowfall.value = snow;
     drift.rainfall.value = rain;
     drift.opacity.value = (1 - (room?.current ?? 0)) * (snow ? .66 + .32 * snow : rain ? .36 + .45 * rain : .68 * pollen.current.intensity);

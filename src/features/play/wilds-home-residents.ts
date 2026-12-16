@@ -65,7 +65,7 @@ export function createHomeRoutine() {
  * the first a beat later. Rain and recovery keep both near the porch. */
 export function advanceHomeRoutine(r:ReturnType<typeof createHomeRoutine>, lane:Plan,
   player:{x:number;z:number}, slot:number, time:number, delta:number,
-  quiet:boolean, recovering:boolean, rain:boolean, still:boolean, paired:boolean, night=false) {
+  quiet:boolean, recovering:boolean, rain:boolean, still:boolean, paired:boolean, night=false, favorite=0) {
   const dt = Math.min(.08,Math.max(0,delta));
   const {start,end,length} = lane;
   const x = start.x+(end.x-start.x)*r.phase, z = start.z+(end.z-start.z)*r.phase;
@@ -81,7 +81,7 @@ export function advanceHomeRoutine(r:ReturnType<typeof createHomeRoutine>, lane:
   const toward = length ? ((player.x-x)*toX+(player.z-z)*toZ)/length : 0;
   const approach = length ? ((player.x-start.x)*toX+(player.z-start.z)*toZ)/(length*length) : 0;
   const goal = still || recovering || rain || night || !length ? 0 :
-    greeting ? Math.min(quiet ? .42 : 1, Math.max(0,approach)) : social && !near ? .82 : 0;
+    greeting ? Math.min(quiet ? .42 : 1, Math.max(0,approach)) : social && !near ? .82 : near ? favorite : 0;
   const step = (quiet ? .57 : .88)*dt;
   const move = Math.max(-step,Math.min(step,(goal-r.phase)*length));
   const allowed = !still && length && (range>1.25 || toward*move<=0);
@@ -90,7 +90,7 @@ export function advanceHomeRoutine(r:ReturnType<typeof createHomeRoutine>, lane:
   r.speed = dt ? Math.abs(travel)/dt : 0;
   r.distance += Math.abs(travel);
   r.looking = greeting || (!near && social);
-  r.resting = !r.looking && !r.speed && (night || recovering || rain || cycle>16);
+  r.resting = !r.looking && !r.speed && (night || recovering || rain || cycle>16 || (favorite>0 && near && Math.abs(r.phase-favorite)<.001));
   const yaw = travel ? Math.atan2(toX*travel,toZ*travel)
     : near ? Math.atan2(player.x-x,player.z-z)
     : (slot===0 ? 1 : -1)*(social ? 1.48 : .52);

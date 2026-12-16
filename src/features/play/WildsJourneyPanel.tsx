@@ -1,6 +1,7 @@
 "use client";
 
 import type { WildsNextStep, WildsNextStepAction } from "./wilds-next-step";
+import { worldCoordinate, type WorldPoint } from "./wilds-world-frame";
 import styles from "./WildsJourneyPanel.module.css";
 
 export type WildsJourneyPanelMemory = Readonly<{
@@ -8,7 +9,8 @@ export type WildsJourneyPanelMemory = Readonly<{
   kind: string;
   label: string;
   companionName?: string;
-  position: Readonly<{ x: number; z: number }>;
+  position: Readonly<WorldPoint>;
+  bestLapMs?: readonly number[];
   timestamp: number;
 }>;
 
@@ -35,7 +37,7 @@ export function WildsJourneyPanel({ step, companionName, memories, home, onActio
 
     {home && <section className={styles.home} aria-label="Your home">
       <div><span className={styles.eyebrow}>A place to return to</span><h4>{home.label}</h4>
-        <p>{Number.isFinite(home.distance) ? `${Math.round(Math.max(0, home.distance))} m away` : "On your map"}{canRest ? " · Close enough to rest" : " · Rest when you arrive"}</p></div>
+        <p>{Number.isFinite(home.distance) ? `${Math.round(Math.max(0, home.distance))} m away` : "Beyond the local map"}{canRest ? " · Close enough to rest" : " · Rest when you arrive"}</p></div>
       <div className={styles.actions}>
         {onReturnHome && <button type="button" onClick={onReturnHome}>Find home</button>}
         {onRest && <button type="button" onClick={onRest} disabled={!canRest}>Rest together</button>}
@@ -48,7 +50,9 @@ export function WildsJourneyPanel({ step, companionName, memories, home, onActio
       <p className={styles.empty}>Explorer notes travel with your next saved Identity Seal.</p>
       {recent.length ? <ol>{recent.map((memory) => <li key={memory.id}>
         <span className={styles.marker} aria-hidden="true" />
-        <div><p>{memory.label}</p>{memory.companionName && <span className={styles.with}>With {memory.companionName}</span>}<span className={styles.with}>X {Math.round(memory.position.x)} · Z {Math.round(memory.position.z)}</span></div>
+        <div><p>{memory.label}</p>{memory.companionName && <span className={styles.with}>With {memory.companionName}</span>}
+          {memory.bestLapMs && <span className={styles.with}>Best together · {(memory.bestLapMs[4]! / 1000).toFixed(2)} s</span>}
+          <span className={styles.with}>X {worldCoordinate(memory.position,"x")} · Z {worldCoordinate(memory.position,"z")}</span></div>
       </li>)}</ol> : <p className={styles.empty}>Your shared story starts with what you do next. Discover a place, gather materials, or build together to remember it here.</p>}
     </section>
   </section>;

@@ -274,7 +274,7 @@ export type PlayState = {
   explorerProgress?:WildsExplorerProgress;
   missionProgress: number;
   ownedWorldAdditions: WildsOwnedWorldAdditions;
-  lastSearchPoint: { x: number; z: number } | null;
+  lastSearchPoint: WorldPoint | null;
   player: WorldPoint;
   explorationAtlas: WildsExplorationAtlas;
   siteSpace: WildsSiteSpaceState;
@@ -945,7 +945,7 @@ function restorePlayStateSource(
         : [],
       encounter: restoredEncounter.phase === "sealed" ? { ...restoredEncounter, phase: "revealed" } : restoredEncounter,
       lastSearchPoint: saved.lastSearchPoint && typeof saved.lastSearchPoint.x === "number" && typeof saved.lastSearchPoint.z === "number"
-        ? { x: saved.lastSearchPoint.x, z: saved.lastSearchPoint.z }
+        ? readWorldPoint(saved.lastSearchPoint)
         : null,
       pendingSyncAssetIds: Array.isArray(saved.pendingSyncAssetIds)
         ? saved.pendingSyncAssetIds
@@ -1065,11 +1065,10 @@ function restoredEncounterPlacement(candidate: Record<string, unknown>) {
     ? candidate.hotspotId.match(/^hotspot:(-?\d+):(-?\d+):(\d+)(?::|$)/)
     : null;
   if (!match) return undefined;
-  const regionX = Number(match[1]);
-  const regionZ = Number(match[2]);
+  const cell = gridPoint(match[1], match[2], ENCOUNTER_REGION_SIZE);
   const slot = Number(match[3]);
-  if (!Number.isSafeInteger(regionX) || !Number.isSafeInteger(regionZ) || !Number.isSafeInteger(slot)) return undefined;
-  return hotspotsForRegion(regionX, regionZ)[slot]?.placement;
+  if (!cell || !Number.isSafeInteger(slot)) return undefined;
+  return hotspotsForRegion(cell.x, cell.z, cell.origin)[slot]?.placement;
 }
 
 function canonicalEncounterSiteContext(siteKey: unknown, spaceId: unknown, placement: ReturnType<typeof restoredEncounterPlacement>) {
@@ -1100,9 +1099,10 @@ function restoreEncounter(value: unknown, occupiedNames: ReadonlySet<string> = n
   if (!phases.has(String(candidate.phase)) || typeof candidate.searchedAt !== "string" || typeof candidate.ownerReceizId !== "string") return idleEncounterState;
   const point = candidate.searchPoint as Record<string, unknown> | undefined;
   if (!point || typeof point.x !== "number" || typeof point.z !== "number") return idleEncounterState;
+  const restoredPoint = readWorldPoint({ x: point.x, z: point.z, origin: point.origin });
+  if (!restoredPoint) return idleEncounterState;
   const searchPoint = {
-    x: point.x,
-    z: point.z,
+    ...restoredPoint,
     ...(typeof point.surfaceWorldY === "number" && Number.isFinite(point.surfaceWorldY) ? { surfaceWorldY: point.surfaceWorldY } : {})
   };
   const proximity = candidate.proximity === "warm" || candidate.proximity === "hot" ? candidate.proximity : "cold";
@@ -1125,7 +1125,7 @@ function restoreEncounter(value: unknown, occupiedNames: ReadonlySet<string> = n
       hotspotId: typeof candidate.hotspotId === "string" ? candidate.hotspotId : undefined,
       formId: typeof candidate.formId === "string" ? candidate.formId : undefined,
       searchedAt: candidate.searchedAt,
-      location: placement ? { x: placement.x, z: placement.z } : { x: point.x, z: point.z },
+      location: placement ? readWorldPoint(placement)! : restoredPoint,
       ownerReceizId: candidate.ownerReceizId
     }, occupiedNames);
   }
@@ -2304,12 +2304,12 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
 
   if (input.type === "search-point") {
     if (!Number.isFinite(input.x) || !Number.isFinite(input.z) || !Number.isFinite(Date.parse(input.searchedAt)) || !input.ownerReceizId.trim()) return state;
+    const local = { x: input.x, z: input.z };
+    if (distance2d(local, state.player) > 8) return { ...state, lastEvent: "That signal is beyond reach. Move closer before scanning." };
     const point = {
-      x: clamp(input.x, worldBounds.min, worldBounds.max),
-      z: clamp(input.z, worldBounds.min, worldBounds.max),
+      ...carryWorldPoint(state.player, local),
       ...(Number.isFinite(input.surfaceWorldY) ? { surfaceWorldY: input.surfaceWorldY! } : {})
     };
-    if (distance2d(point, state.player) > 8) return { ...state, lastEvent: "That signal is beyond reach. Move closer before scanning." };
     const ownerScope = input.ownerReceizId.trim();
     const moment = input.kaiUPulse === undefined
       ? deriveKaiKlokMoment({ occurredAt: input.searchedAt, authority: "world" })
@@ -2340,7 +2340,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       : spatialResult;
     let discoveryIdentity: LivingCreatureIdentityV3 | undefined;
     if (result.kind === "hit") {
-      const previousIdentity = state.encounter.phase !== "idle" && state.encounter.hotspotId === result.hotspot.id
+      const previousIdentity = state.encounter.phase !== "idle" && state.encounter.ownerReceizId === ownerScope && state.encounter.hotspotId === result.hotspot.id
         ? state.encounter.discoveryIdentity
         : undefined;
       if (previousIdentity) {
@@ -2412,7 +2412,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
           {
             ...encounter,
             location: encounter.placement
-              ? { x: encounter.placement.x, z: encounter.placement.z }
+              ? readWorldPoint(encounter.placement)!
               : encounter.searchPoint
           },
           new Set(state.inventory.map((asset) => asset.manifest.name.toLowerCase()))

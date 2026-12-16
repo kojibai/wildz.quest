@@ -3,7 +3,7 @@ import {riftCoordinate} from "./wilds-rift-travel";
 import {frameHeight,frameShape} from "./wilds-addressed-terrain";
 import {creationSnapshotForOrigin} from "./creation/physical-store";
 import {visibleBuildings} from "./wilds-construction-frame";
-import {worldDistance,sameOrigin,carryWorldPoint,projectWorldPoint,readWorldCoordinates} from "./wilds-world-frame";
+import {worldDistance,worldCoordinate,readWorldPoint,sameOrigin,carryWorldPoint,projectWorldPoint,readWorldCoordinates} from "./wilds-world-frame";
 
 import {applyCampAction, earnedFlashlight, emptyCamp, findFireSite, trailStatus, type CampAction} from "./wilds-trail-light";
 import {meetupDestination,WILDS_PRESENCE_TTL_MS} from "./multiplayer-core";
@@ -35,7 +35,7 @@ import { nextWildsPartyTravelRevision } from "./wilds-party-transport";
 import { composeWildsInteriorConstruction } from "./wilds-construction-physics";
 import { createWildsWorldGeometrySelector,geometryInFrame } from "./wilds-world-geometry-selector";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
-import { createNearestWildsHome, indexNearestWildsVisible, nearestWildsVisible } from "./wilds-nearest-visible";
+import { indexNearestWildsVisible, nearestWildsVisible } from "./wilds-nearest-visible";
 import { composeWildsBurrowPhysical } from "./wilds-burrow";
 import { useWildsBurrowBuilder } from "./use-wilds-burrow-builder";
 import { WildsBurrowBuilderPanel } from "./WildsBurrowBuilderPanel";
@@ -104,7 +104,7 @@ import { useWildsJourney } from "./useWildsJourney";
 import { useWildsPlaytest } from "./useWildsPlaytest";
 import { WildsHomeLife } from "./WildsHomeLife";
 import { createWildsHomeRotation } from "./wilds-home-rotation";
-import { wildsHomeSite, wildsHomePlan, type WildsHomeAction } from "./wilds-home-life";
+import { distantShelter, familiarResidents, indexOwnedHomes, wildsHomeSite, wildsHomePlan, type WildsHomeAction } from "./wilds-home-life";
 import { WildsDiscoveryStory } from "./WildsDiscoveryStory";
 import { projectWildsCompanionChapter } from "./wilds-companion-chapter";
 import { WildsCompanionChapter } from "./WildsCompanionChapter";
@@ -975,11 +975,10 @@ export function PlayCampaign({
   const homeRotation = useMemo(() => createWildsHomeRotation(homeCompanions), [homeCompanions]);
   const crewCards = useMemo(() => homeCompanions.filter(card => canOperateWildzCrewCard(card, ownerReceizId, crewCustody)), [homeCompanions, ownerReceizId, crewCustody]);
   const journeyStructures = useMemo(() => Object.values(state.ownedWorldAdditions.structures).filter(item => sameWildzPlayerCoordinate(item.ownerReceizId, ownerReceizId)), [state.ownedWorldAdditions.structures, ownerReceizId]);
-  const journeyShelters = useMemo(() => journeyStructures.filter(item => item.blueprint === "trail-shelter"), [journeyStructures]);
-  const nearestHome = useMemo(() => createNearestWildsHome(journeyShelters), [journeyShelters]);
-  const journeyHome = nearestHome(state.player.x, state.player.z);
-  const homeNearby = !!journeyHome && state.siteSpace.spaceId === "wildz.space.outer.v1"
-    && Math.hypot(state.player.x-journeyHome.position.x, state.player.z-journeyHome.position.z) <= 30;
+  const nearestHome = useMemo(() => indexOwnedHomes(journeyStructures, state.player.origin), [journeyStructures, state.player.origin]);
+  const homeView = nearestHome(state.player.x, state.player.z);
+  const homeDistance = homeView ? Math.hypot(state.player.x-homeView.position.x,state.player.z-homeView.position.z) : Infinity;
+  const homeNearby = homeDistance <= 30 && state.siteSpace.spaceId === "wildz.space.outer.v1";
   const civic = useMemo(() => projectWildsCivicHistory(state.civicEvents), [state.civicEvents]);
 
   const [activeWorldCapability, setActiveWorldCapability] = useState<WildsWorldCapabilityFamily | null>(null);
@@ -1188,7 +1187,7 @@ export function PlayCampaign({
   useEffect(() => {
     if (marketOnly) return;
     if (!captureRewardAsset || state.encounter.phase !== "revealed" || !sameWildzPlayerCoordinate(state.encounter.ownerReceizId, ownerReceizId)) return;
-    rememberJourney({ kind: "met", subjectId: captureRewardAsset.id, companionId: captureRewardAsset.id, companionName: captureRewardAsset.manifest.name, label: "Joined your trail", position: state.encounter.placement ? { x: state.encounter.placement.x, z: state.encounter.placement.z } : state.encounter.searchPoint });
+    rememberJourney({ kind: "met", subjectId: captureRewardAsset.id, companionId: captureRewardAsset.id, companionName: captureRewardAsset.manifest.name, label: "Joined your trail", position: state.encounter.placement ? readWorldPoint(state.encounter.placement)! : state.encounter.searchPoint });
   }, [marketOnly, captureRewardAsset, state.encounter, rememberJourney, ownerReceizId]);
   const combatSurface = projectPlayCombatSurface({
     trainer: Boolean(activeTrainer && activeAsset && trainerEncounter?.phase === "combat"),
@@ -1249,12 +1248,15 @@ export function PlayCampaign({
   const raidCard = activeRaid ? activeAsset : null;
   const activeRaidRoles = useMemo(() => raidCard ? projectWildsRaidRoles(raidCard) : null, [raidCard]);
   const missionOpen = worldOverlayState.panelKey === "mission";
+  const journeyHome = homeView?.source ?? (missionOpen ? distantShelter(journeyStructures,state.player) : undefined);
+  const restedAtHome = useMemo(() => homeNearby && homeView
+    ? familiarResidents(homeView.source, journeyMemories) : undefined, [homeNearby, homeView, journeyMemories]);
   const homeDay = useMemo(() => missionOpen || homeNearby
     ? Math.floor(Date.parse(kaiUPulseToISOString(kaiUPulse)) / 86_400_000) : 0, [missionOpen, homeNearby, kaiUPulse]);
-  const homeResidents = useMemo(() => homeNearby && journeyHome ? {
-    shelterPosition: journeyHome.position, rotation: homeRotation, day: homeDay,
+  const homeResidents = useMemo(() => homeNearby && homeView ? {
+    shelterPosition: homeView.position, rested: restedAtHome, rotation: homeRotation, day: homeDay,
     inventory: state.inventory, conditions: state.adventureConditions
-  } : undefined, [homeNearby, journeyHome, homeRotation, homeDay, state.inventory, state.adventureConditions]);
+  } : undefined, [homeNearby, homeView, restedAtHome, homeRotation, homeDay, state.inventory, state.adventureConditions]);
   const homeSite = useMemo(() => missionOpen && journeyHome
     ? wildsHomeSite(journeyHome, journeyStructures) : null, [missionOpen, journeyHome, journeyStructures]);
   const homeLife = useMemo(() => {
@@ -2242,11 +2244,11 @@ export function PlayCampaign({
       if (!site) continue;
       const label = site.family.replaceAll("-", " ");
       setTrackedDestination(current => current?.companionSite === key ? null : current);
-      rememberJourney({ kind: "discovered", subjectId: key, companionId: activeAsset?.id, companionName: activeAsset?.manifest.name, label: `Discovered a ${label}`, position: site.entrance });
+      rememberJourney({ kind: "discovered", subjectId: key, companionId: activeAsset?.id, companionName: activeAsset?.manifest.name, label: `Discovered a ${label}`, position: carryWorldPoint({x:0,z:0,origin:state.player.origin},{x:site.entrance.x,z:site.entrance.z}) });
       markPlaytest("discovery", "success");
       showWorldFeedback(`${activeAsset ? `${activeAsset.manifest.name} is here with you. ` : ""}${wildsDiscoveryImpression(site)}`);
     }
-  }, [marketOnly, state.explorationAtlas.siteKeys, siteRuntime, ownerReceizId, activeAsset, rememberJourney, markPlaytest, showWorldFeedback]);
+  }, [marketOnly, state.explorationAtlas.siteKeys, siteRuntime, ownerReceizId, activeAsset, rememberJourney, markPlaytest, showWorldFeedback,state.player.origin]);
   const siteMovementOutputRef = useRef({ x: 0, z: 0, floorY: 0, ceilingY: Number.POSITIVE_INFINITY, surfaceId: null as string | null, flooded: false, blocked: false, blockedByClimb: false });
   const siteDiscoveryOutputRef = useRef({ siteKey: null as string | null });
   const siteLandingOutputRef = useRef({ x: 0, z: 0, floorY: 0, found: false });
@@ -3138,7 +3140,8 @@ export function PlayCampaign({
     grounded:aerialMode==="ground" && verticalReadout.layer==="ground",
     handsFree:!heldCreationEquipment && !state.battle && !["bed","sleep"].includes(state.playerBreaths?.mode??"")
   };
-  const {fire,hand}=trailStatus(camp,trailConditions);
+  const {fire:burningFire,hand}=trailStatus(camp,trailConditions);
+  const fire=useMemo(()=>burningFire && projectWorldPoint(burningFire,state.player.origin),[burningFire,state.player.origin]);
   const trailLight=useMemo(()=>({fire,hand}),[fire,hand]);
   useEffect(()=>{setCamp(emptyCamp);setCampNotice("");},[ownerReceizId,character.digest]);
   useEffect(()=>{
@@ -3164,7 +3167,7 @@ export function PlayCampaign({
       const spot=next.fire;
       for(const card of trailPack) {
         if (crewPreferences?.byAssetId[card.id] === "roam") continue;
-        rememberJourney({kind:"camp",subjectId:"fire:"+spot.until+":"+spot.x+":"+spot.z,
+        rememberJourney({kind:"camp",subjectId:"fire:"+spot.until+":"+(spot.origin ? worldCoordinate(spot,"x",true)+":"+worldCoordinate(spot,"z",true) : spot.x+":"+spot.z),
         companionId:card.id,companionName:card.manifest.name,label:"Lit a bonfire together",position:spot});
       }
     }
@@ -3542,11 +3545,12 @@ export function PlayCampaign({
     const bench = nearbyStewardWorkbench;
     const box = "component" in bench ? bench.component.placement.geometry : null;
     const point = box?.center ?? bench.position;
-    return { id: bench.structureId, name: "Home table", x:point.x, z:point.z, y:point.y + (box?.halfExtents.y ?? .8), home:true };
+    return { id: bench.structureId, origin:bench.position.origin, name: "Home table", x:point.x, z:point.z, y:point.y + (box?.halfExtents.y ?? .8), home:true };
   }, [nearbyStewardWorkbench, activeShowcase, state.siteSpace.spaceId]);
   const unlockLandmark = useCallback((unlockId:string) => setState(current => current.achievements.includes(unlockId) ? current :
     {...current, achievements:[...current.achievements,unlockId].slice(0,64)}), []);
   const fieldGames = useFieldGames({
+    origin:state.player.origin,
     peers:multiplayer.remotePlayers, sharePlay:multiplayer.sharePlay,
     owner:ownerReceizId, card:companionPresent ? activeAsset : null, space:state.siteSpace, building:activeShowcase, bench:fieldBench,
     grounded:aerialMode === "ground" && verticalReadout.layer === "ground" && !state.siteSpace.flooded,
@@ -4615,7 +4619,6 @@ export function PlayCampaign({
     if (pulse.kind === "collect" || pulse.kind === "greet") return;
     dispatchLayeredSearch(state.player);
   };
-  const homeDistance = journeyHome ? Math.hypot(journeyHome.position.x-state.player.x,journeyHome.position.z-state.player.z) : Infinity;
   const discoveryLead = !missionOpen ? null : nextReachableWildsSite(siteRuntime.sites, state.explorationAtlas.siteKeys, state.player, activeTraversalCapabilities);
   const discoveryStory = discoveryLead ? projectWildsDiscoveryStory(discoveryLead, activeTraversalCapabilities, state.explorationAtlas.siteKeys.includes(discoveryLead.key)) : null;
   const companionChapter = worldOverlayState.panelKey === "mission" ? projectWildsCompanionChapter({
@@ -4635,9 +4638,9 @@ export function PlayCampaign({
     if (action === "gather-timber" || action === "gather-stone") { gatherNearestStewardResource(action === "gather-timber" ? "lumber" : "quarry"); return; }
     if (action === "explore") {
       const site = nextReachableWildsSite(siteRuntime.sites, state.explorationAtlas.siteKeys, state.player, activeTraversalCapabilities);
-      if (site) setTrackedDestination({ label: site.family.replaceAll("-", " "), x: site.entrance.x, z: site.entrance.z });
+      if (site) setTrackedDestination({ label: site.family.replaceAll("-", " "), ...carryWorldPoint(state.player,{x: site.entrance.x, z: site.entrance.z}) });
       const guidance = site ? projectWildsDiscoveryStory(site, activeTraversalCapabilities, false) : null;
-      showWorldFeedback(site ? `Your next trail: ${site.family.replaceAll("-", " ")}, ${wildsTrailDirection(state.player, site.entrance)}. ${wildsDiscoveryImpression(site)} ${guidance?.approachHint ?? ""} ${guidance?.routeHint ?? ""}` : "You have explored the nearby sites. Travel beyond this region to find a new trail.", true);
+      showWorldFeedback(site ? `Your next trail: ${site.family.replaceAll("-", " ")}, ${wildsTrailDirection(state.player, {...site.entrance,origin:state.player.origin})}. ${wildsDiscoveryImpression(site)} ${guidance?.approachHint ?? ""} ${guidance?.routeHint ?? ""}` : "You have explored the nearby sites. Travel beyond this region to find a new trail.", true);
       return;
     }
     if (state.siteSpace.spaceId !== "wildz.space.outer.v1") { showWorldFeedback("Return to the open world before placing this structure."); return; }
@@ -4665,7 +4668,7 @@ export function PlayCampaign({
     if (!interactionEnabled || modalOwner !== "none" || worldOverlayState.panelKey !== "mission") return;
     const structure = journeyStructures.find(item => item.structureId === structureId);
     if (!structure) return;
-    if (state.siteSpace.spaceId !== "wildz.space.outer.v1" || Math.hypot(structure.position.x-state.player.x,structure.position.z-state.player.z) > 6) {
+    if (state.siteSpace.spaceId !== "wildz.space.outer.v1" || worldDistance(structure.position,state.player) > 6) {
       closeJourney(); showWorldFeedback(`Come home first: ${wildsTrailDirection(state.player, structure.position)}.`, true); return;
     }
     if (action === "rest") { restAtJourneyHome(); return; }
@@ -4929,7 +4932,7 @@ export function PlayCampaign({
           <WildsResourceExchange items={resourceExchange.items} cards={resourceExchange.cards} actions={resourceExchange.actions} availability={resourceExchange.availability} checkAvailability={resourceExchange.checkAvailability} />
 
           <WildsCampControls kit={camp} conditions={trailConditions} act={campAction} notice={campNotice}
-            track={fire && trailConditions.outdoors ? ()=>{setTrackedDestination({label:"Your bonfire",x:fire.x,z:fire.z,fireUntil:fire.until}); dispatchStageOverlay({type:"dismiss"});} : undefined}/>
+            track={fire && trailConditions.outdoors ? ()=>{setTrackedDestination({label:"Your bonfire",...burningFire!,fireUntil:fire.until}); dispatchStageOverlay({type:"dismiss"});} : undefined}/>
           <WildzCommandInsight label="Trail preparation" value={`${Math.round(livePlayerEnergy.energy)}% energy`} detail="Use what you gathered now; every action updates the same live explorer state used in the world.">
             <button onClick={() => dispatch({ type: "rest", at: new Date().toISOString() })} type="button">Make camp</button>
             <button onClick={() => dispatch({ type: "train", assetId: state.selectedAssetId ?? undefined, at: new Date().toISOString() })} type="button">Train leader</button>
@@ -5132,7 +5135,7 @@ export function PlayCampaign({
                 phrases: trailSpeech,
                 onCaption:(assetId,text,until)=>{fieldCaption.current={owner:ownerReceizId,assetId,text,until};},
                 feet: verticalTraversalRef, remember: journeyReady ? rememberJourney : undefined,
-                owner: ownerReceizId, firstName, memories: journeyMemories, home: journeyHome?.position,
+                owner: ownerReceizId, firstName, memories: journeyMemories, home: homeView?.position,
                 fire, hand, activeLight:activeWorldCapability==="light",
                 packFriend:familiar ? {name:familiar.manifest.name,count:campCounts.get(familiar.id)!} : undefined,
                 meetDistance:meetPoint ? Math.hypot(state.player.x-meetPoint.x,state.player.z-meetPoint.z) : undefined,

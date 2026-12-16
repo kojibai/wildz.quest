@@ -38,7 +38,7 @@ async host => {
       if(table) await a.locator("aside").getByText(/You lead|Ahead|Tied/).first().waitFor();
       await a.screenshot({path:"output/playwright/shared-"+(table?"table":"race")+".png"});
       if(!table) {
-        const drive=async page=>{
+        const drive=async (page,solo=false)=>{
           const pad=button(page,/^Movement trackpad/);
           // Steer the actual joystick from the fixture camera and rendered checkpoint.
           // Running on each browser's own frame avoids overshooting on a slow test host.
@@ -70,7 +70,7 @@ async host => {
             } finally {drag("pointerup")}
           });
           await button(page,/Finish race/).waitFor();
-          await page.locator("aside").getByText(/You lead|Ahead|Tied/).first().waitFor();
+          if (!solo) await page.locator("aside").getByText(/You lead|Ahead|Tied/).first().waitFor();
         };
         await Promise.all([drive(a),drive(b)]);
         const times = await Promise.all([a,b].map(page=>page.locator('aside[aria-label="Trail race"]').innerText()));
@@ -80,6 +80,19 @@ async host => {
         results.push(times);
         await a.screenshot({path:"output/playwright/shared-finish.png"});
         for (const page of [a,b]) await button(page,/Finish race/).tap();
+        // Reopen the same player's notes at the porch and chase the held lap.
+        await a.reload({waitUntil:"domcontentloaded"});
+        await a.addStyleTag({content:'nav[aria-label="Gameplay fixture modes"],nextjs-portal{visibility:hidden;pointer-events:none}'});
+        const challenge = button(a,/^Chase best/);
+        await challenge.waitFor();
+        const pace = await challenge.innerText();
+        await challenge.tap();
+        const status = a.locator('aside[aria-label="Trail race"]');
+        await status.getByText(/Best · /).waitFor();
+        if (!(await status.innerText()).includes(pace.split("· ")[1])) throw Error("Lost the recorded pace");
+        await drive(a,true);
+        results.push([pace,await status.innerText()]);
+        await button(a,/Finish race/).tap();
       } else {
         await button(b,/Leave table/).tap();
         await a.locator("aside").getByText(/Explorer FERN22/).first().waitFor({state:"hidden"});

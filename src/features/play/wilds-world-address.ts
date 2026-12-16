@@ -67,6 +67,12 @@ export function worldAddress(x: number, z: number) {
 function difference(a: string, b: string, local: number) {
   return (BigInt(a) - BigInt(b)) * span + BigInt(local);
 }
+export function squaredAddressDistance(a: WildsWorldAddress, b: WildsWorldAddress) {
+  const x = difference(a.regionX,b.regionX,a.localX-b.localX);
+  const z = difference(a.regionZ,b.regionZ,a.localZ-b.localZ);
+  return x*x + z*z;
+}
+
 export function compareWorldAddresses(a: WildsWorldAddress, b: WildsWorldAddress) {
   const diff = difference(a.regionX,b.regionX,a.localX-b.localX)
     || difference(a.regionZ,b.regionZ,a.localZ-b.localZ);

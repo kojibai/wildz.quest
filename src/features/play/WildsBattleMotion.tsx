@@ -83,7 +83,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
   reducedMotion: boolean;
   suspended: boolean;
   control?: WildsBattleMotionControl;
-  duel?: Pick<ReturnType<typeof import("./wilds-duel").projectFieldDuel>, "strikes" | "slots">;
+  duel?: Pick<ReturnType<typeof import("./wilds-duel").projectFieldDuel>, "strikes" | "slots" | "impact">;
   onDuelImpact?: () => void;
 }) {
   const previous = useRef<BattleState | null>(null);
@@ -260,9 +260,10 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
       if (!reducedMotion) {
         // Lean into a block, turn aside when focused, or absorb the full
         // impact. Only touch display transforms, after exact contact.
-        const recoil = Math.sin(Math.PI * recovery) * (1 - recovery) * gesture.weight;
+        const force = gesture.weight * (duel?.impact[side] ?? 1);
+        const recoil = Math.sin(Math.PI * recovery) * (1 - recovery) * force;
         const distance = active.guarded ? .065 : active.focused ? .085 : .18;
-        local.addScaledVector(direction, (1 - recovery) ** 2 * distance * gesture.weight);
+        local.addScaledVector(direction, (1 - recovery) ** 2 * distance * force);
         receiving.rotation.x = recoil * (active.guarded ? .06 : active.focused ? -.05 : -.16);
         receiving.rotation.z = recoil * gesture.bank * (active.focused ? .22 : active.guarded ? .035 : .095);
       }

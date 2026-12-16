@@ -1,6 +1,9 @@
 import type { WildsTraversalCapability } from "./wilds-traversal-capabilities";
 import { WILDS_WATERLINE_ELEVATION } from "./wilds-terrain-rendering";
-import { sampleWildsTerrain, type WildsTerrainSurface } from "./wilds-terrain-authority";
+import { WORLD_CELL } from "./wilds-world-address";
+import { frameTerrain } from "./wilds-addressed-terrain";
+import { worldGridKey, type WorldPoint } from "./wilds-world-frame";
+import type { WildsTerrainSurface } from "./wilds-terrain-authority";
 
 export type WildsEncounterLayer = "ground" | "surface" | "water-column" | "seabed" | "air";
 export type WildsEncounterInteractionLayer = "ground" | "water" | "air";
@@ -8,6 +11,7 @@ export type WildsEncounterInteractionLayer = "ground" | "water" | "air";
 export type WildsLayeredEncounterProjection = Readonly<{
   version: "wildz.encounter-placement.v1";
   identity: string;
+  origin?: WorldPoint["origin"];
   x: number;
   z: number;
   layer: WildsEncounterLayer;
@@ -27,7 +31,7 @@ type ProjectionInput = Readonly<{
   regionX: number;
   regionZ: number;
   slot: number;
-  position: Readonly<{ x: number; z: number }>;
+  position: Readonly<WorldPoint>;
   surface: WildsTerrainSurface;
   shoreReachable: boolean;
   bootstrapAerial?: boolean;
@@ -71,11 +75,11 @@ function hashUnit(regionX: number, regionZ: number, slot: number, salt: number) 
 function projectionKey(input: ProjectionInput) {
   if (!Number.isFinite(input.position.x) || !Number.isFinite(input.position.z)) throw new Error("wilds_layered_encounter_position_invalid");
   if (input.groundWorldY !== undefined && !Number.isFinite(input.groundWorldY)) throw new Error("wilds_layered_encounter_ground_y_invalid");
-  return `${input.regionX}:${input.regionZ}:${input.slot}:${quantize(input.position.x)}:${quantize(input.position.z)}:${input.surface}:${input.shoreReachable ? 1 : 0}:${input.bootstrapAerial ? 1 : 0}:${input.groundWorldY === undefined ? "base" : quantize(input.groundWorldY)}`;
+  return `${worldGridKey(input.regionX, input.regionZ, WORLD_CELL, input.position.origin)}:${input.slot}:${quantize(input.position.x)}:${quantize(input.position.z)}:${input.surface}:${input.shoreReachable ? 1 : 0}:${input.bootstrapAerial ? 1 : 0}:${input.groundWorldY === undefined ? "base" : quantize(input.groundWorldY)}`;
 }
 
 function buildProjection(input: ProjectionInput): WildsLayeredEncounterProjection {
-  const terrain = sampleWildsTerrain(input.position.x, input.position.z);
+  const terrain = frameTerrain(input.position.x, input.position.z, input.position.origin);
   terrainSamples += 1;
   const aquatic = input.surface === "shallow-water" || input.surface === "deep-water";
   const lane = hashUnit(input.regionX, input.regionZ, input.slot, 17);
@@ -130,7 +134,8 @@ function buildProjection(input: ProjectionInput): WildsLayeredEncounterProjectio
   const admittedY = quantize(worldY);
   return Object.freeze({
     version: "wildz.encounter-placement.v1",
-    identity: `wildz.layer.v1:${input.regionX}:${input.regionZ}:${input.slot}:${hash64(input.regionX, input.regionZ, input.slot, 43).toString(16).padStart(16, "0")}`,
+    identity: `wildz.layer.v1:${worldGridKey(input.regionX, input.regionZ, WORLD_CELL, input.position.origin)}:${input.slot}:${hash64(input.regionX, input.regionZ, input.slot, 43).toString(16).padStart(16, "0")}`,
+    ...(input.position.origin ? { origin: input.position.origin } : {}),
     x: quantize(input.position.x),
     z: quantize(input.position.z),
     layer,

@@ -140,3 +140,39 @@ test("a late acknowledgement coalesces motion without moving the local player or
   assert.equal(presenceCatchUpMs(prior,next,80+wait),0);
   assert.equal(presenceCatchUpMs(prior,{x:14,z:8},0),0);
 });
+
+test("unrelated presence revisions cannot rewrite a terminal result or a prior turn on reconnect",()=>{
+  const base = getWildsMultiplayerSnapshot(roomKey,now);
+  const finished = concedeFriendlyDuel(resolved,b.playerId,"exit");
+  const done = {...base,revision:100,battles:[finished]};
+  for(const id of ready.playerOrder){
+    for(const conflicting of [concedeFriendlyDuel(resolved,a.playerId,"exit"),
+      {...finished,winnerId:b.playerId}, {...finished,resultReason:"draw" as const},
+      {...finished,transcript:[{...finished.transcript[0]!,digest:"changed"}, finished.transcript[1]!]}]){
+      const next = {...done,revision:101,battles:[conflicting]};
+      assert.equal(advanceRoom(done,next,roomKey,id),done);
+    }
+    const next = {...structuredClone(done),revision:102};
+    assert.equal(advanceRoom(done,next,roomKey,id),next);
+    const rotated = {...next,revision:103,battles:[]};
+    assert.equal(advanceRoom(next,rotated,roomKey,id),rotated);
+  }
+});
+
+test("impact is synchronized by resolved damage across both seats and never previews a pending action",()=>{
+  assert.deepEqual(projectFieldDuel({battle:waiting,selfId:a.playerId}).impact,{player:0,wild:0});
+  let battle=resolved;
+  for(let i=0;i<25;i++){
+    const left = projectFieldDuel({battle,selfId:a.playerId});
+    const right = projectFieldDuel({battle,selfId:b.playerId});
+    assert.equal(left.impact.player,right.impact.wild);
+    assert.equal(left.impact.wild,right.impact.player);
+    if(battle.phase==="settled"){
+      assert.equal(left.impact[battle.winnerId===a.playerId?"player":"wild"],1.32);
+      return;
+    }
+    assert.ok(left.impact.player>0 && left.impact.player<=1.2);
+    battle=submitPvpIntent(submitPvpIntent(battle,a.playerId,{type:"ability",slot:0},"ai"+i),b.playerId,{type:"ability",slot:1},"bi"+i);
+  }
+  assert.fail("expected a knockout");
+});

@@ -1,8 +1,9 @@
+import { carryWorldPoint, worldDistance, type WorldPoint } from "./wilds-world-frame";
 import type { PlayState } from "./game-state";
 
 // A trail fire is local to this outing. It never creates an inventory lot,
 // authorizes a purchase or writes a structure to the shared world.
-type Point = { x:number; y:number; z:number };
+type Point = WorldPoint & { y:number };
 export type Bonfire = Readonly<Point & { until:number }>;
 export type TrailLight = Readonly<{
   fire: Bonfire | null;
@@ -23,7 +24,7 @@ export type TrailConditions = Readonly<{
 export function trailStatus(kit:CampKit, c:TrailConditions) {
   const fire = kit.fire && c.now < kit.fire.until ? kit.fire : null;
   const near = !!fire && c.outdoors && c.grounded &&
-    Math.abs(fire.y-c.position.y)<1 && Math.hypot(fire.x-c.position.x,fire.z-c.position.z)<=2.25;
+    Math.abs(fire.y-c.position.y)<1 && worldDistance(fire,c.position)<=2.25;
   const dry = c.outdoors && c.grounded && !c.wet;
   const torch = !c.wet && c.now < kit.torchUntil;
   const flashlight = kit.flashlight && c.earned;
@@ -41,7 +42,7 @@ export function applyCampAction(kit:CampKit, c:TrailConditions, action:CampActio
   if(!dry) return kit;
   if(action==="gather") return {...kit,kindling:true};
   if(action==="build" && site && !fire && kit.kindling &&
-     Math.abs(site.y-c.position.y)<1 && Math.hypot(site.x-c.position.x,site.z-c.position.z)<=2.25)
+     Math.abs(site.y-c.position.y)<1 && worldDistance(site,c.position)<=2.25)
     return {...kit,kindling:false,fire:{...site,until:c.now+120_000_000}};
   if(action==="light" && near) return {...kit,flashlight:false,torchUntil:c.now+48_000_000};
   return kit;
@@ -62,6 +63,6 @@ export function findFireSite(origin:Point, forward:{x:number;z:number},
     if([[.38,0],[-.38,0],[0,.38],[0,-.38]].every(([a,b])=>{
       const h=ground(x+a!,z+b!);
       return h!==null && Math.abs(h-y)<.14 && clear({x:x+a!,y:h,z:z+b!},1.3);
-    })) return point;
+    })) return {...carryWorldPoint(origin,point), y};
   }
 }
