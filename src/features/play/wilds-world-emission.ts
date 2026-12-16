@@ -26,6 +26,12 @@ export type WildsEmissionPreviewV1 = Readonly<{
 }>;
 
 const IDENTIFIER = /^[a-z0-9][a-z0-9._:-]{0,159}$/;
+// The historical identifier budget still applies to ordinary names.
+// Only the exact signed-decimal v11 region form may exceed it.
+function validRegionId(id: string) {
+  return IDENTIFIER.test(id) || (id.length <= 8200 &&
+    /^region:(?:0|-?[1-9]\d*):(?:0|-?[1-9]\d*)$/.test(id));
+}
 const DIGEST = /^(?:sha256:)?[a-f0-9]{64}$/;
 const MICRO_PHI = /^(?:0|[1-9][0-9]{0,39})$/;
 const MICRO_PHI_PER_CONTRIBUTION = 10_000n;
@@ -44,12 +50,12 @@ function parseMicroPhi(value: string) {
   return BigInt(value);
 }
 
-function sortedCapacityRecord<T extends string>(input: Readonly<Record<string, string>>) {
+function sortedCapacityRecord<T extends string>(input: Readonly<Record<string, string>>, region = false) {
   const entries = Object.entries(input).sort(([left], [right]) => left.localeCompare(right));
   if (entries.length === 0) throw new Error("world_emission_capacity_invalid");
   const output: Partial<Record<T, string>> = {};
   for (const [key, value] of entries) {
-    if (!IDENTIFIER.test(key)) throw new Error("world_emission_capacity_invalid");
+    if (!(region ? validRegionId(key) : IDENTIFIER.test(key))) throw new Error("world_emission_capacity_invalid");
     output[key as T] = parseMicroPhi(value).toString();
   }
   return output as Record<T, string>;
@@ -99,7 +105,7 @@ export function createWildsWorldEmissionGenesis(input: Readonly<{
     || input.epochEndsAtKaiUPulse < 1 || !DIGEST.test(input.policyDigest)) {
     throw new Error("world_emission_genesis_invalid");
   }
-  const regions = sortedCapacityRecord<string>(input.regionCapacityPhiMicro);
+  const regions = sortedCapacityRecord<string>(input.regionCapacityPhiMicro,true);
   const classes = sortedCapacityRecord<WildsContributionClass>(input.classCapacityPhiMicro as Readonly<Record<string, string>>);
   return withHead({
     schema: "wildz.world-emission-proof.v1",
@@ -117,12 +123,12 @@ export function createWildsWorldEmissionGenesis(input: Readonly<{
 
 function operationRegion(operation: WildsLivingOperationPlanV1) {
   const regionId = operation.intention.regionId;
-  if (typeof regionId !== "string" || !IDENTIFIER.test(regionId)) throw new Error("world_emission_region_invalid");
+  if (typeof regionId !== "string" || !validRegionId(regionId)) throw new Error("world_emission_region_invalid");
   return regionId;
 }
 
 export function wildsEmissionRegionRemaining(emission: WildsWorldEmissionProofV1, regionId: string) {
-  if (!IDENTIFIER.test(regionId)) throw new Error("world_emission_region_invalid");
+  if (!validRegionId(regionId)) throw new Error("world_emission_region_invalid");
   return emission.regionRemainingPhiMicro[regionId] ?? WILDS_REGION_EMISSION_CAPACITY_PHI_MICRO;
 }
 

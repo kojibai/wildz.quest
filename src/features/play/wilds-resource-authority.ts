@@ -1,6 +1,8 @@
+import {frameShape} from "./wilds-addressed-terrain";
+import {worldGridKey,gridCacheKey,gridPoint,validOrigin,type WorldPoint} from "./wilds-world-frame";
 import { NUMERIC_SPAN } from "./wilds-world-address";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
-import { sampleWildsTerrain } from "./wilds-terrain-authority";
+import { sampleWildsTerrain, WILDS_TERRAIN_TILE_SIZE } from "./wilds-terrain-authority";
 import { wildsTerrainObstaclesForTile, type WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 
 // Pure v121-independent inspection authority. Harvest candidates are never
@@ -20,7 +22,7 @@ export type WildsResourceKind = "hay" | "timber" | "stone" | "ore" | "fiber" | "
 export type WildsResourceWorkFamily = "lumber" | "quarry" | "mine" | "gather" | "recover" | "excavate";
 export type WildsResourceToolFamily = "axe" | "hammer" | "pick" | "shears" | "dive-rig" | "shovel";
 
-type Point3 = Readonly<{ x: number; y: number; z: number }>;
+type Point3 = Readonly<WorldPoint & {y:number}>;
 
 export type WildsResourceSource = Readonly<{
   schema: "wildz.resource-source.v1";
@@ -79,7 +81,7 @@ function assertRegion(value: number, axis: "x" | "z") {
   if (!Number.isSafeInteger(value) || value < MIN_REGION || value > MAX_REGION) throw new Error(`wilds_resource_region_${axis}_invalid`);
 }
 
-function hash64(regionX: number, regionZ: number, slot: number, salt: number) {
+function hash64(regionX: number | bigint, regionZ: number | bigint, slot: number, salt: number) {
   let value = BigInt.asUintN(64,
     BigInt(regionX) * 0x9e3779b185ebca87n
     ^ BigInt(regionZ) * 0xc2b2ae3d27d4eb4fn
@@ -94,7 +96,7 @@ function hash64(regionX: number, regionZ: number, slot: number, salt: number) {
   return BigInt.asUintN(64, value);
 }
 
-function unit(regionX: number, regionZ: number, slot: number, salt: number) {
+function unit(regionX: number | bigint, regionZ: number | bigint, slot: number, salt: number) {
   return Number(hash64(regionX, regionZ, slot, salt) >> 11n) / 9_007_199_254_740_992;
 }
 
@@ -118,13 +120,13 @@ function guaranteedConstructionKind(slot: number) {
   return slot < LEGACY_SOURCES_PER_REGION ? null : CONSTRUCTION_KINDS[slot - LEGACY_SOURCES_PER_REGION] ?? null;
 }
 
-function constructionSourcePositions(regionX: number, regionZ: number) {
+function constructionSourcePositions(regionX: number, regionZ: number, sx: number|bigint, sz: number|bigint, origin?:WorldPoint["origin"]) {
   const dry: Array<{ x: number; z: number; terrain: ReturnType<typeof sampleWildsTerrain> }> = [];
   for (let candidate = 0; candidate < 32; candidate += 1) {
     const salt = candidate * 2;
-    const x = quantize(regionX * WILDS_RESOURCE_REGION_SIZE + 8 + unit(regionX, regionZ, LEGACY_SOURCES_PER_REGION, 2 + salt) * 112);
-    const z = quantize(regionZ * WILDS_RESOURCE_REGION_SIZE + 8 + unit(regionX, regionZ, LEGACY_SOURCES_PER_REGION, 3 + salt) * 112);
-    const terrain = sampleWildsTerrain(x, z);
+    const x = quantize(regionX * WILDS_RESOURCE_REGION_SIZE + 8 + unit(sx, sz, LEGACY_SOURCES_PER_REGION, 2 + salt) * 112);
+    const z = quantize(regionZ * WILDS_RESOURCE_REGION_SIZE + 8 + unit(sx, sz, LEGACY_SOURCES_PER_REGION, 3 + salt) * 112);
+    const terrain = sampleWildsTerrain(x,z,origin ? frameShape(x,z,origin) : undefined);
     constructionTerrainSamples += 1;
     if (terrain.surface !== "shallow-water" && terrain.surface !== "deep-water") dry.push({ x, z, terrain });
     if (dry.length === CONSTRUCTION_KINDS.length) break;
@@ -141,44 +143,46 @@ export function wildsResourceRegionForPosition(position: Readonly<{ x: number; z
   return freeze({ x: Math.floor(x / WILDS_RESOURCE_REGION_SIZE), z: Math.floor(z / WILDS_RESOURCE_REGION_SIZE) });
 }
 
-export function projectWildsResourceRegion(regionX: number, regionZ: number): readonly WildsResourceSource[] {
+export function projectWildsResourceRegion(regionX: number, regionZ: number, origin?:WorldPoint["origin"]): readonly WildsResourceSource[] {
   assertRegion(regionX, "x");
   assertRegion(regionZ, "z");
-  const key = `${regionX}:${regionZ}`;
+  const key = gridCacheKey(regionX,regionZ,origin);
   const cached = regionCache.get(key);
   if (cached) return cached;
   regionsBuilt += 1;
-  const constructionPositions = constructionSourcePositions(regionX, regionZ);
+  const cell = worldGridKey(regionX,regionZ,WILDS_RESOURCE_REGION_SIZE,origin);
+  const [sx,sz] = origin ? cell.split(":").map(n=>BigInt.asUintN(64,BigInt(n))) : [regionX,regionZ];
+  const constructionPositions = constructionSourcePositions(regionX,regionZ,sx,sz,origin);
   const sourceCount = constructionPositions.length === 0 ? LEGACY_SOURCES_PER_REGION : SOURCES_PER_REGION;
   const sources = Array.from({ length: sourceCount }, (_, slot): WildsResourceSource => {
     const constructionKind = guaranteedConstructionKind(slot);
     const constructionPosition = constructionKind ? constructionPositions[slot - LEGACY_SOURCES_PER_REGION]! : null;
-    const x = constructionPosition?.x ?? quantize(regionX * WILDS_RESOURCE_REGION_SIZE + 8 + unit(regionX, regionZ, slot, 2) * 112);
-    const z = constructionPosition?.z ?? quantize(regionZ * WILDS_RESOURCE_REGION_SIZE + 8 + unit(regionX, regionZ, slot, 3) * 112);
-    const terrain = constructionPosition?.terrain ?? sampleWildsTerrain(x, z);
+    const x = constructionPosition?.x ?? quantize(regionX * WILDS_RESOURCE_REGION_SIZE + 8 + unit(sx, sz, slot, 2) * 112);
+    const z = constructionPosition?.z ?? quantize(regionZ * WILDS_RESOURCE_REGION_SIZE + 8 + unit(sx, sz, slot, 3) * 112);
+    const terrain = constructionPosition?.terrain ?? sampleWildsTerrain(x,z,origin ? frameShape(x,z,origin) : undefined);
     const candidates = terrain.surface === "shallow-water" || terrain.surface === "deep-water"
       ? ["aquatic"] as const
       : terrain.surface === "rock"
         ? ROCK_KINDS
         : LAND_KINDS;
-    const kind = constructionKind ?? candidates[Number(hash64(regionX, regionZ, slot, 1) % BigInt(candidates.length))]!;
-    const capacity = 12 + Number(hash64(regionX, regionZ, slot, 4) % 37n);
-    const capacityPerInterval = Math.max(1, Math.floor(capacity / (3 + Number(hash64(regionX, regionZ, slot, 5) % 3n))));
+    const kind = constructionKind ?? candidates[Number(hash64(sx, sz, slot, 1) % BigInt(candidates.length))]!;
+    const capacity = 12 + Number(hash64(sx, sz, slot, 4) % 37n);
+    const capacityPerInterval = Math.max(1, Math.floor(capacity / (3 + Number(hash64(sx, sz, slot, 5) % 3n))));
     return freeze({
       schema: "wildz.resource-source.v1",
-      sourceId: `wildz.resource.v1:${regionX}:${regionZ}:${slot}:${hash64(regionX, regionZ, slot, 19).toString(16).padStart(16, "0")}`,
+      sourceId: `wildz.resource.v1:${cell}:${slot}:${hash64(sx, sz, slot, 19).toString(16).padStart(16, "0")}`,
       regionX,
       regionZ,
       slot,
       kind,
-      position: { x, y: terrain.elevation, z },
+      position: { x, y: terrain.elevation, z, ...(origin ? {origin} : {}) },
       capacity,
-      quality: (1 + Number(hash64(regionX, regionZ, slot, 6) % 5n)) as 1 | 2 | 3 | 4 | 5,
+      quality: (1 + Number(hash64(sx, sz, slot, 6) % 5n)) as 1 | 2 | 3 | 4 | 5,
       requirements: REQUIREMENTS[kind],
       // Policies are expressed in whole Kai pulses; authority stores exact
       // micro-pulses. Keeping the million multiplier here prevents a living
       // source from visually restoring a few milliseconds after it is worked.
-      replenishment: { intervalPulses: (360 + Number(hash64(regionX, regionZ, slot, 7) % 1081n)) * 1_000_000, capacityPerInterval }
+      replenishment: { intervalPulses: (360 + Number(hash64(sx, sz, slot, 7) % 1081n)) * 1_000_000, capacityPerInterval }
     });
   });
   const projection = freeze(sources);
@@ -195,13 +199,13 @@ export function projectWildsResourceSourceForObstacle(obstacle: WildsTerrainObst
   if (obstacle.kind !== "tree" && obstacle.kind !== "rock") throw new Error("wilds_resource_obstacle_kind_invalid");
   const match = obstacle.id.match(/^wildz\.terrain\.v1:(-?\d+):(-?\d+):(tree|rock):(\d+)$/);
   if (!match || match[3] !== obstacle.kind) throw new Error("wilds_resource_obstacle_id_invalid");
-  const tileX = Number(match[1]), tileZ = Number(match[2]), slot = Number(match[4]);
+  const tileX = match[1], tileZ = match[2], slot = Number(match[4]);
   const kind = obstacle.kind === "tree" ? "timber" as const : "stone" as const;
   const region = wildsResourceRegionForPosition(obstacle.position);
   const capacity = obstacle.kind === "tree"
     ? 12 + Math.round(obstacle.visualScale * 8)
     : 8 + Math.round(obstacle.visualScale * 6);
-  const quality = (1 + Number(hash64(tileX, tileZ, slot, obstacle.kind === "tree" ? 71 : 73) % 5n)) as 1 | 2 | 3 | 4 | 5;
+  const quality = (1 + Number(hash64(BigInt(tileX), BigInt(tileZ), slot, obstacle.kind === "tree" ? 71 : 73) % 5n)) as 1 | 2 | 3 | 4 | 5;
   return freeze({
     schema: "wildz.resource-source.v1",
     sourceId: `wildz.resource.v1:terrain:${tileX}:${tileZ}:${obstacle.kind}:${slot}`,
@@ -220,17 +224,29 @@ export function projectWildsResourceSourceForObstacle(obstacle: WildsTerrainObst
   });
 }
 
+export function terrainObstacleFromResourceId(id: string, position?: Point3) {
+  const match = TERRAIN_SOURCE.exec(id);
+  if (!match) return null;
+  const tile = gridPoint(match[1],match[2],WILDS_TERRAIN_TILE_SIZE);
+  if (!tile) return null;
+  const {x,z,origin} = position ? {x:Math.floor(position.x/WILDS_TERRAIN_TILE_SIZE),
+    z:Math.floor(position.z/WILDS_TERRAIN_TILE_SIZE),origin:position.origin} : tile;
+  if (!Number.isSafeInteger(x) || !Number.isSafeInteger(z) ||
+      worldGridKey(x,z,WILDS_TERRAIN_TILE_SIZE,origin) !== match[1]+":"+match[2]) return null;
+  const target = id.replace("wildz.resource.v1:terrain:","wildz.terrain.v1:");
+  return wildsTerrainObstaclesForTile(x,z,origin).find(o=>o.id===target) ?? null;
+}
+
 export function canonicalWildsResourceSource(source: WildsResourceSource): WildsResourceSource | null {
-  const terrain = source.sourceId.match(TERRAIN_SOURCE);
-  if (terrain) {
-    const tileX = Number(terrain[1]), tileZ = Number(terrain[2]), kind = terrain[3], slot = Number(terrain[4]);
-    if (!Number.isSafeInteger(tileX) || !Number.isSafeInteger(tileZ) || !Number.isSafeInteger(slot)) return null;
-    const obstacle = wildsTerrainObstaclesForTile(tileX, tileZ).find((candidate) => candidate.kind === kind && candidate.id === `wildz.terrain.v1:${tileX}:${tileZ}:${kind}:${slot}`);
+  const origin=source.position?.origin;
+  if (origin !== undefined && !validOrigin(origin)) return null;
+  if (source.sourceId.startsWith("wildz.resource.v1:terrain:")) {
+    const obstacle=terrainObstacleFromResourceId(source.sourceId,source.position);
     return obstacle ? projectWildsResourceSourceForObstacle(obstacle) : null;
   }
   if (!Number.isSafeInteger(source.regionX) || !Number.isSafeInteger(source.regionZ) || !Number.isSafeInteger(source.slot) || source.slot < 0 || source.slot >= SOURCES_PER_REGION) return null;
   try {
-    return projectWildsResourceRegion(source.regionX, source.regionZ)[source.slot] ?? null;
+    return projectWildsResourceRegion(source.regionX, source.regionZ,origin)[source.slot] ?? null;
   } catch {
     return null;
   }
@@ -335,4 +351,15 @@ export function clearWildsResourceAuthorityCachesForTests() {
   regionCache.clear();
   regionsBuilt = 0;
   constructionTerrainSamples = 0;
+}
+
+/** Long references must resolve to the actual procedural source. Ordinary
+ * legacy lot IDs retain their existing validation and serialization. */
+export function isAddressedResourceId(id: string) {
+  if (typeof id !== "string" || id.length > 8280) return false;
+  if (id.startsWith("wildz.resource.v1:terrain:")) return !!terrainObstacleFromResourceId(id);
+  const match = /^wildz\.resource\.v1:(-?\d+):(-?\d+):([0-8]):[0-9a-f]{16}$/.exec(id);
+  if (!match) return false;
+  const region = gridPoint(match[1],match[2],WILDS_RESOURCE_REGION_SIZE);
+  return !!region && projectWildsResourceRegion(region.x,region.z,region.origin)[Number(match[3])]?.sourceId === id;
 }

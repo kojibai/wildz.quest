@@ -11,10 +11,17 @@ import { projectWildsConstructionProgressFromWorld } from "./wilds-world-state";
 import { previewWildsContinuousBuild, projectWildsConstructionSupply, wildsConstructionLabel, wildsConstructionCue } from "./wilds-continuous-builder";
 import { missingBuildMaterials, gatherBuildGuidance } from "./wilds-build-guidance";
 import { previewWildsConstructionAdjustment, type WildsConstructionPlacementRequest } from "./wilds-construction-placement";
-import { sampleWildsTerrain } from "./wilds-terrain-authority";
+import { frameTerrain } from "./wilds-addressed-terrain";
+import { worldDistance, type WorldPoint } from "./wilds-world-frame";
+
+function buildPointer(point: WildsInteractionSurfacePoint & WorldPoint, fallbackY?: number) {
+  const { x, z, origin } = point;
+  const y = point.surfaceWorldY ?? fallbackY ?? frameTerrain(x, z, origin).elevation;
+  return origin ? { x, y, z, origin } : { x, y, z };
+}
 
 export function useWildsContinuousBuilder({ world, owner, player, lots, feedback, spaceId = "wildz.space.outer.v1" }: {
-  world: ReturnType<typeof useWildsWorld>; owner: string; player: { x: number; z: number };
+  world: ReturnType<typeof useWildsWorld>; owner: string; player: WorldPoint;
   spaceId?:string;
   lots: readonly WildsMaterialLotV1[]; feedback: (message: string) => void;
 }) {
@@ -23,7 +30,7 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
   const [rotation, setRotation] = useState(0);
   const [height, setHeight] = useState(0);
   const [snapEnabled, setSnapEnabled] = useState(true);
-  const [pointer, setPointer] = useState<WildsInteractionSurfacePoint | null>(null);
+  const [pointer, setPointer] = useState<(WildsInteractionSurfacePoint & WorldPoint) | null>(null);
   const [inspecting, setInspecting] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adjustmentHead, setAdjustmentHead] = useState<string | null>(null);
@@ -34,26 +41,29 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
   const lock = useRef(false);
   const snapshot = world.snapshot;
   const components = snapshot?.constructionComponents;
-  const queryComponents = useMemo(() => components ? indexWildsConstruction(components) : null, [components]);
+  const queryComponents = useMemo(() => components ? indexWildsConstruction(components, player.origin) : null, [components, player.origin]);
   const localComponents = (queryComponents ? queryComponents({ minX: player.x - 24, maxX: player.x + 24, minZ: player.z - 24, maxZ: player.z + 24 }) : []);
   // Gameplay still needs nearby workbenches. Only the open inspector needs
   // the piece list, contribution history or an exact material selection.
   const selected = open && selectedId ? snapshot?.constructionComponents[selectedId] ?? null : null;
   const progress = useMemo(() => selected && snapshot ? projectWildsConstructionProgressFromWorld(snapshot, selected.componentId) : null, [selected, snapshot]);
   const adjusting = adjustmentHead !== null;
-  const adjustmentRequest: WildsConstructionPlacementRequest | null = pointer ? {...(spaceId!=="wildz.space.outer.v1"?{spaceId}:{}),pointer: {x:pointer.x, y:pointer.surfaceWorldY ?? sampleWildsTerrain(pointer.x,pointer.z).elevation, z:pointer.z}, rotationQuarterTurns:rotation, heightStep:height, surfaceSnap:snapEnabled,snapVersion:2,landscapeRule:'wildz.build-ground.v2'} : null;
+  const adjustmentRequest = useMemo<WildsConstructionPlacementRequest | null>(() => pointer ? {
+    ...(spaceId !== "wildz.space.outer.v1" ? { spaceId } : {}),
+    pointer: buildPointer(pointer), rotationQuarterTurns: rotation, heightStep: height,
+    surfaceSnap: snapEnabled, snapVersion: 2, landscapeRule: "wildz.build-ground.v2"
+  } : null, [pointer, rotation, height, spaceId, snapEnabled]);
   const adjustment = useMemo(() => {
-    if (!adjusting || !selected || !snapshot || !pointer) return null;
-    try { return previewWildsConstructionAdjustment(snapshot, selected.componentId, {...(spaceId!=="wildz.space.outer.v1"?{spaceId}:{}),pointer:{x:pointer.x,y:pointer.surfaceWorldY ?? sampleWildsTerrain(pointer.x,pointer.z).elevation,z:pointer.z},rotationQuarterTurns:rotation,heightStep:height,surfaceSnap:snapEnabled,snapVersion:2,landscapeRule:'wildz.build-ground.v2'}); }
+    if (!adjusting || !selected || !snapshot || !adjustmentRequest) return null;
+    try { return previewWildsConstructionAdjustment(snapshot, selected.componentId, adjustmentRequest); }
     catch { return null; }
-  }, [adjusting,selected,snapshot,pointer,rotation,height,spaceId,snapEnabled]);
+  }, [adjusting, selected, snapshot, adjustmentRequest]);
   const preview = useMemo(() => {
-    if (!open || selectedId || adjusting || !snapshot || !pointer) return null;
-    try {
-      return previewWildsContinuousBuild(snapshot, owner, kind, { ...(spaceId!=="wildz.space.outer.v1"?{spaceId}:{}), pointer: { x: pointer.x, y: pointer.surfaceWorldY ?? sampleWildsTerrain(pointer.x, pointer.z).elevation, z: pointer.z }, rotationQuarterTurns: rotation, heightStep: height, surfaceSnap: snapEnabled, snapVersion: 2, landscapeRule:'wildz.build-ground.v2' });
-    } catch { return null; }
-  }, [open, selectedId, adjusting, snapshot, pointer, kind, owner, rotation, height,spaceId,snapEnabled]);
-  const inReach = (point: { x: number; z: number }) => Math.hypot(player.x - point.x, player.z - point.z) <= 6;
+    if (!open || selectedId || adjusting || !snapshot || !adjustmentRequest) return null;
+    try { return previewWildsContinuousBuild(snapshot, owner, kind, adjustmentRequest); }
+    catch { return null; }
+  }, [open, selectedId, adjusting, snapshot, adjustmentRequest, kind, owner]);
+  const inReach = (point: WorldPoint) => worldDistance(player, point) <= 6;
   const nextStage = progress?.stages.find(stage => !stage.complete);
   const supply = useMemo(() => progress && progress.stage !== "finished"
     ? projectWildsConstructionSupply(lots, progress) : null, [lots, progress]);
@@ -118,12 +128,12 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
       const source=dragSource.current??{id,head:component.head,rotation:component.transform.rotationQuarterTurns,height:component.evidence.heightStep};
       if(transform){source.rotation=transform.rotation;source.height=transform.height;}
       dragSource.current=source;
-      setSelectedId(id);setOpen(true);setAdjustmentHead(source.head);setKind(component.kind);setRotation(source.rotation);setHeight(source.height);setPointer(point);setError(null);
+      setSelectedId(id);setOpen(true);setAdjustmentHead(source.head);setKind(component.kind);setRotation(source.rotation);setHeight(source.height);setPointer(player.origin ? {...point, origin:player.origin} : point);setError(null);
       if(phase==="move"){setDragging(true);return;}
       setDragging(false);dragSource.current=null;
       void run(async()=>{
         if(source.head!==component.head)throw new Error("This piece changed. Select it again.");
-        const request:WildsConstructionPlacementRequest={...(spaceId!=="wildz.space.outer.v1"?{spaceId}:{}),pointer:{x:point.x,y:point.surfaceWorldY??component.evidence.pointer.y,z:point.z},rotationQuarterTurns:source.rotation,heightStep:source.height,surfaceSnap:snapEnabled,snapVersion:2,landscapeRule:'wildz.build-ground.v2'};
+        const request:WildsConstructionPlacementRequest={...(spaceId!=="wildz.space.outer.v1"?{spaceId}:{}),pointer:buildPointer({...point, origin:player.origin}, component.evidence.pointer.y),rotationQuarterTurns:source.rotation,heightStep:source.height,surfaceSnap:snapEnabled,snapVersion:2,landscapeRule:'wildz.build-ground.v2'};
         const next=previewWildsConstructionAdjustment(snapshot,id,request);
         if(!inReach(component.transform.position)||!inReach(next.placement.transform.position)){setAdjustmentHead(null);setPointer(null);setError("Keep the piece within 6 metres.");feedback("Keep the piece within 6 metres.");return;}
         if(next.blocker||!next.placement.valid){const reason=next.blocker??next.placement.cues.map(wildsConstructionCue).join(" ");setAdjustmentHead(null);setPointer(null);setError(reason);feedback(reason);return;}
@@ -144,7 +154,7 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
     selectComponent: (id: string) => { if (lock.current || adjusting) return; setInspecting(true); setAdjustmentHead(null); setSelectedId(id); setPointer(null); setOpen(true); setError(null); },
     point: (next: WildsInteractionSurfacePoint) => {
       if (lock.current || inspecting || adjusting) return;
-      setPointer(next); setSelectedId(null); setError(null);
+      setPointer(player.origin ? {...next, origin:player.origin} : next); setSelectedId(null); setError(null);
     },
     repeatPiece: () => {
       if (!selected || selected.ownerReceizId !== owner || adjusting || lock.current) return;

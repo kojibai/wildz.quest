@@ -1,5 +1,5 @@
 import {frameShape} from "./wilds-addressed-terrain";
-import type {WorldPoint} from "./wilds-world-frame";
+import {gridCacheKey,type WorldPoint} from "./wilds-world-frame";
 import { admitWildsOriginalDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from './wilds-discovery-sites';
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from './wilds-site-runtime';
 import { sampleWildsTerrain, sampleWildsTerrainAtGroundElevation, WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from './wilds-terrain-authority';
@@ -30,10 +30,10 @@ export function sampleWildsBuildGrading(planes: readonly GradePlane[], x: number
 
 /** Placement uses the same authored triangular floor as grounded movement. */
 export function sampleWildsBuildGround(x: number, z: number, origin?:WorldPoint["origin"]) {
-  const region = wildsDiscoverySiteRegionForPosition({ x, z }), key = `${region.x}:${region.z}`;
+  const region = wildsDiscoverySiteRegionForPosition({ x, z }), key = gridCacheKey(region.x,region.z,origin);
   let runtime = runtimes.get(key);
   if (!runtime) {
-    runtime = prepareWildsSiteRuntime(admitWildsOriginalDiscoveryPhysicalNeighborhood(region.x, region.z));
+    runtime = prepareWildsSiteRuntime(admitWildsOriginalDiscoveryPhysicalNeighborhood(region.x, region.z,origin));
     runtimes.set(key, runtime);
     if (runtimes.size > 16) runtimes.delete(runtimes.keys().next().value!);
   }

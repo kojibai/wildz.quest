@@ -1,4 +1,5 @@
 "use client";
+import type { WorldPoint } from "./wilds-world-frame";
 import { useEffect, useLayoutEffect, useMemo, useRef, type Ref } from "react";
 import { WildsConstructionGestureHandles } from "./WildsConstructionGestureHandles";
 import * as THREE from "three";
@@ -30,7 +31,7 @@ export function WildsContinuousConstruction({ world, player, terrainElevation, p
   spaceId?:string;
   onDrag?:WildsConstructionDragHandler;
   activeComponentId?:string;
-  world?: WildsWorldProjection | null; player: { x: number; z: number }; terrainElevation: number;
+  world?: WildsWorldProjection | null; player: WorldPoint; terrainElevation: number;
   preview?: WildsBlueprintPlacement | null; selectable?: boolean; onSelect?: (id: string) => void;
 }) {
   const controls=useThree(state=>state.controls) as {enabled:boolean}|null;
@@ -86,7 +87,7 @@ export function WildsContinuousConstruction({ world, player, terrainElevation, p
       return geometry;
     };
   }, [components, materialContributions, workContributions]);
-  const queryComponents = useMemo(() => components ? indexWildsConstruction(components) : null, [components]);
+  const queryComponents = useMemo(() => components ? indexWildsConstruction(components, player.origin) : null, [components, player.origin]);
   const pieces = queryComponents ? queryComponents({ minX: player.x - 64, maxX: player.x + 64, minZ: player.z - 64, maxZ: player.z + 64 })
     .filter(component => (component.evidence.spaceId ?? "wildz.space.outer.v1") === spaceId
       && Math.hypot(component.transform.position.x - player.x, component.transform.position.z - player.z) <= 64) : [];

@@ -158,3 +158,12 @@ for(const mode of ["accepted-lost-reply","acceptance-found-during-admit","accept
 }
 
 import {publisherFixture} from "./support/crew-publisher-fixture";
+
+
+it("rejects an identically positioned worker in a distant world frame", async () => {
+  const { request } = await fixture();
+  const origin = { worldVersion: 11 as const, regionX: "2048000000000000000000000000000000", regionZ: "0", localX: 0, localZ: 0 };
+  await assert.rejects(prepareWildsCrewBuilding({
+    ...request, actualWorkerPosition: { ...request.actualWorkerPosition, origin }
+  }), /physical_arrival_required/);
+});

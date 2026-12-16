@@ -42,7 +42,8 @@ import {
   wildsMaterialContributorReceizIds,
   type WildsStewardToolKind
 } from "./wilds-steward-construction";
-import { sampleWildsTerrain } from "./wilds-terrain-authority";
+import {frameTerrain} from "./wilds-addressed-terrain";
+import type {WorldPoint} from "./wilds-world-frame";
 import { isWildsEdgeAdmittedCommand, isWildsEdgeImmediateConstructionCommand, worldCommandRequiresCard } from "./wilds-world-authority";
 import type { WildsCityCommand } from "./wilds-city";
 import { mergeWildsAtlasSource, withoutUnqualifiedCivicWorld, type WildsAtlasSourceProjection } from "./wilds-atlas-receiz-projection";
@@ -739,8 +740,8 @@ export function useWildsWorld(input: {
       || lotIds.some((lotId) => snapshot.consumedMaterialLots[lotId] || snapshot.storedMaterialLots[lotId] || snapshot.reservedMaterialLots[lotId])) throw new Error("wilds_world_structure_material_invalid");
     const creatureSubjectId = `creature:${sha256PortableBasis(input.activeCard?.id ?? input.actorId).slice(0, 32)}`;
     const creatureHead = sha256PortableBasis(input.activeCard?.proof.digest ?? input.actorId);
-    const terrain = sampleWildsTerrain(position.x, position.z);
-    const structureInput = { ownerReceizId: input.actorId, position: { x: position.x, y: terrain.elevation, z: position.z }, rotationQuarterTurns, lots,
+    const terrain = frameTerrain(position.x,position.z,(position as WorldPoint).origin);
+    const structureInput = { ownerReceizId: input.actorId, position: { ...position, y: terrain.elevation }, rotationQuarterTurns, lots,
       materialContributorReceizIds: wildsMaterialContributorReceizIds(lots, input.actorId),
       builder: mandate ? { creatureSubjectId, creatureHead } : playerStewardBuilder(input.actorId), existingStructures: Object.values(snapshot.structures), kaiUPulse: input.kaiUPulse };
     const structure = blueprint === "steward-workbench" ? createWildsWorkstation(structureInput) : createWildsTrailCache(structureInput);
@@ -942,10 +943,10 @@ export function useWildsWorld(input: {
         || lotIds.some((lotId) => snapshot.consumedMaterialLots[lotId] || snapshot.storedMaterialLots[lotId] || snapshot.reservedMaterialLots[lotId])) throw new Error("wilds_world_structure_material_invalid");
       const creatureSubjectId = `creature:${sha256PortableBasis(input.activeCard.id).slice(0, 32)}`;
       const creatureHead = sha256PortableBasis(input.activeCard.proof.digest);
-      const terrain = sampleWildsTerrain(position.x, position.z);
+      const terrain = frameTerrain(position.x,position.z,(position as WorldPoint).origin);
       const structure = createWildsTrailShelter({
         ownerReceizId: input.actorId,
-        position: { x: position.x, y: terrain.elevation, z: position.z },
+        position: { ...position, y: terrain.elevation },
         rotationQuarterTurns,
         lots,
         materialContributorReceizIds: wildsMaterialContributorReceizIds(lots, input.actorId),
@@ -1012,8 +1013,8 @@ export function useWildsWorld(input: {
         commandId: commandId("command:structure:trail-bridge")
       });
     },
-    buildStewardWorkbench: (position: { x: number; z: number }, actorPosition: { x: number; z: number }, rotationQuarterTurns: number, lotIds: string[], mandate?: WildsCreatureMandateV1) => buildGroundStewardStructure("steward-workbench", position, actorPosition, rotationQuarterTurns, lotIds, mandate),
-    buildTrailCache: (position: { x: number; z: number }, actorPosition: { x: number; z: number }, rotationQuarterTurns: number, lotIds: string[], mandate?: WildsCreatureMandateV1) => buildGroundStewardStructure("trail-cache", position, actorPosition, rotationQuarterTurns, lotIds, mandate),
+    buildStewardWorkbench: (position: WorldPoint, actorPosition: WorldPoint, rotationQuarterTurns: number, lotIds: string[], mandate?: WildsCreatureMandateV1) => buildGroundStewardStructure("steward-workbench", position, actorPosition, rotationQuarterTurns, lotIds, mandate),
+    buildTrailCache: (position: WorldPoint, actorPosition: WorldPoint, rotationQuarterTurns: number, lotIds: string[], mandate?: WildsCreatureMandateV1) => buildGroundStewardStructure("trail-cache", position, actorPosition, rotationQuarterTurns, lotIds, mandate),
     craftStewardTool,
     equipStewardTool: (toolId: string) => post({ type: "tool.steward.equip", toolId, commandId: commandId("command:tool:equip") }),
     moveStoredMaterial: (lotId: string, cacheId: string, direction: "deposit" | "withdraw", actorPosition: { x: number; z: number }) => post({ type: "storage.material.move", lotId, cacheId, direction, actorPosition, commandId: commandId("command:storage:material") }),

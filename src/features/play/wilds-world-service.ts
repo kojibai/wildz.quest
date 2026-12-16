@@ -1,3 +1,5 @@
+import {worldDistance,sameOrigin,type WorldPoint} from "./wilds-world-frame";
+import {frameTerrain} from "./wilds-addressed-terrain";
 import {resolveWorldCreationAction,type WildsCreationActionCommand} from './creation/world-action';
 import type { WildsResourcePackageCommand } from "./wilds-resource-package-world";
 import { projectWildsConstructionWeather, resolveWildsMaintenance, type WildsMaintenanceCommand } from "./wilds-construction-weather";
@@ -43,7 +45,7 @@ import {
   type WildsStewardToolKind
 } from "./wilds-steward-construction";
 import { wildsWorldSourceEmission } from "./wilds-world-genesis";
-import { sampleWildsTerrain } from "./wilds-terrain-authority";
+
 import { achievementGrantCandidates } from "./wilds-saga-achievements";
 import { wildsSagaFramework } from "./wilds-saga-content";
 import { projectWildsSaga } from "./wilds-saga-director";
@@ -102,12 +104,12 @@ export type WildsWorldCommand = (
   | WildsCreationActionCommand
   | { type: "community.transition"; request: CommunityRequest; commandId: string }
   | { type: "construction.project.create"; name: string; region: { x: number; z: number }; commandId: string }
-  | { type: "construction.component.place"; projectId: string; placement: WildsBlueprintPlacement; request: WildsConstructionPlacementRequest; actorPosition: { x: number; z: number }; commandId: string }
+  | { type: "construction.component.place"; projectId: string; placement: WildsBlueprintPlacement; request: WildsConstructionPlacementRequest; actorPosition: WorldPoint; commandId: string }
   | { type: "construction.burrow.dig"; request:WildsBurrowRequest; actorPosition:{x:number;y:number;z:number};cardProofDigest:string;commandId:string }
-  | { type: "construction.component.adjust"; componentId: string; componentHead: string; placement: WildsBlueprintPlacement; request: WildsConstructionPlacementRequest; actorPosition: { x: number; z: number }; commandId: string }
-  | { type: "construction.component.deposit"; componentId: string; componentHead: string; lotIds: string[]; actorPosition: { x: number; z: number }; commandId: string }
+  | { type: "construction.component.adjust"; componentId: string; componentHead: string; placement: WildsBlueprintPlacement; request: WildsConstructionPlacementRequest; actorPosition: WorldPoint; commandId: string }
+  | { type: "construction.component.deposit"; componentId: string; componentHead: string; lotIds: string[]; actorPosition: WorldPoint; commandId: string }
   | WildsMaintenanceCommand
-  | { type: "construction.component.work"; componentId: string; componentHead: string; actorPosition: { x: number; z: number }; creature?: { subjectId: string; head: string }; commandId: string }
+  | { type: "construction.component.work"; componentId: string; componentHead: string; actorPosition: WorldPoint; creature?: { subjectId: string; head: string }; commandId: string }
   | { type: "boss.track"; bossId: string; position: { x: number; z: number }; commandId: string }
   | { type: "raid.enter"; bossId: string; roundId: string; position: { x: number; z: number }; preferredSquad?: number; commandId: string }
   | { type: "raid.act"; bossId: string; roundId: string; intent: WildsRaidIntent["type"]; commandId: string }
@@ -130,17 +132,17 @@ export type WildsWorldCommand = (
   | { type: "grove.act"; operation: WildsLivingOperationPlanV1; grove: WildsRegenerativeGroveV1; emission: WildsWorldEmissionProofV1; amountPhiMicro: string; resourceLot?: WildsResourceLotV1 | null; commandId: string }
   | { type: "resource.transfer.admit"; lotId: string; ownerReceizId: string; subjectId: string; subjectHead: string; receiptId: string; transferId: string; commandId: string }
   | { type: "resource.material.transfer.admit"; lotId: string; ownerReceizId: string; subjectId: string; subjectHead: string; receiptId: string; transferId: string; commandId: string }
-  | { type: "resource.material.harvest"; source: WildsResourceSource; sourceHead: string; actorPosition: { x: number; z: number }; toolId?: string; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
-  | { type: "construction.site.place"; blueprint: WildsConstructionBlueprint; position: { x: number; z: number }; actorPosition: { x: number; z: number }; rotationQuarterTurns: number; lotIds: string[]; cardProofDigest?: string; commandId: string }
-  | { type: "construction.site.contribute"; siteId: string; siteHead: string; actorPosition: { x: number; z: number }; lotIds: string[]; cardProofDigest?: string; commandId: string }
-  | { type: "construction.site.work"; siteId: string; siteHead: string; actorPosition: { x: number; z: number }; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
-  | { type: "structure.trail-shelter.build"; position: { x: number; z: number }; actorPosition: { x: number; z: number }; rotationQuarterTurns: number; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
-  | { type: "structure.trail-bridge.build"; position: { x: number; z: number }; actorPosition: { x: number; z: number }; rotationQuarterTurns: number; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
-  | { type: "structure.steward-workbench.build"; position: { x: number; z: number }; actorPosition: { x: number; z: number }; rotationQuarterTurns: number; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
-  | { type: "structure.trail-cache.build"; position: { x: number; z: number }; actorPosition: { x: number; z: number }; rotationQuarterTurns: number; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
-  | { type: "tool.steward.craft"; kind: WildsStewardToolKind; workstationId: string; actorPosition: { x: number; z: number }; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
+  | { type: "resource.material.harvest"; source: WildsResourceSource; sourceHead: string; actorPosition: WorldPoint; toolId?: string; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
+  | { type: "construction.site.place"; blueprint: WildsConstructionBlueprint; position: WorldPoint; actorPosition: WorldPoint; rotationQuarterTurns: number; lotIds: string[]; cardProofDigest?: string; commandId: string }
+  | { type: "construction.site.contribute"; siteId: string; siteHead: string; actorPosition: WorldPoint; lotIds: string[]; cardProofDigest?: string; commandId: string }
+  | { type: "construction.site.work"; siteId: string; siteHead: string; actorPosition: WorldPoint; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
+  | { type: "structure.trail-shelter.build"; position: WorldPoint; actorPosition: WorldPoint; rotationQuarterTurns: number; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
+  | { type: "structure.trail-bridge.build"; position: WorldPoint; actorPosition: WorldPoint; rotationQuarterTurns: number; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
+  | { type: "structure.steward-workbench.build"; position: WorldPoint; actorPosition: WorldPoint; rotationQuarterTurns: number; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
+  | { type: "structure.trail-cache.build"; position: WorldPoint; actorPosition: WorldPoint; rotationQuarterTurns: number; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
+  | { type: "tool.steward.craft"; kind: WildsStewardToolKind; workstationId: string; actorPosition: WorldPoint; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
   | { type: "tool.steward.equip"; toolId: string; commandId: string }
-  | { type: "storage.material.move"; lotId: string; cacheId: string; direction: "deposit" | "withdraw"; actorPosition: { x: number; z: number }; commandId: string }
+  | { type: "storage.material.move"; lotId: string; cacheId: string; direction: "deposit" | "withdraw"; actorPosition: WorldPoint; commandId: string }
   | { type: "story.contribute"; dayId: string; objectiveId: string; verb: WildsGameplayVerb; amount: number; position?: { x: number; z: number }; cardProofDigest?: string; commandId: string }
   | { type: "story.trainer_battle"; dayId: string; trainerId: string; matchId: string; outcome: "player_victory" | "trainer_victory" | "fled"; cardProofDigest: string; commandId: string }
   | { type: "story.tournament_battle"; tournamentId: string; receipt: ArenaReceipt; cardProofDigest: string; commandId: string }
@@ -688,6 +690,7 @@ export class WildsWorldService {
         const mandate = reverifyWildsCreatureMandate(command.mandate, { creatureHead, kaiUPulse: authorityMoment(authority).uPulse, revokedMandateIds: [] });
         if (!mandate.ok || command.mandate.creatureSubjectId !== creatureSubjectId
           || !command.mandate.professions.includes(command.source.requirements.creature)
+          || !sameOrigin(command.mandate.region.origin,command.source.position.origin)
           || !command.mandate.allowedResourceIds.includes(command.source.sourceId)) throw new Error("wilds_world_resource_mandate_invalid");
       } else if (command.mandate || command.cardProofDigest) {
         throw new Error("wilds_world_resource_mandate_invalid");
@@ -778,7 +781,7 @@ export class WildsWorldService {
     } else if (command.type === "construction.site.contribute") {
       const currentSite = this.projection.constructionSites[command.siteId];
       if (!currentSite || currentSite.head !== command.siteHead) throw new Error("wilds_construction_site_stale");
-      if (!Number.isFinite(command.actorPosition.x) || !Number.isFinite(command.actorPosition.z) || Math.hypot(command.actorPosition.x - currentSite.position.x, command.actorPosition.z - currentSite.position.z) > 6) throw new Error("wilds_construction_site_unreachable");
+      if (!Number.isFinite(command.actorPosition.x) || !Number.isFinite(command.actorPosition.z) || worldDistance(command.actorPosition, currentSite.position) > 6) throw new Error("wilds_construction_site_unreachable");
       if (new Set(command.lotIds).size !== command.lotIds.length) throw new Error("wilds_construction_material_invalid");
       const lots = command.lotIds.map((lotId) => this.projection.materialLots[lotId]).filter(Boolean);
       if (lots.length !== command.lotIds.length || lots.some((lot) => wildsMaterialCustodian(this.projection, lot) !== authority.actorId)
@@ -792,14 +795,14 @@ export class WildsWorldService {
       if (command.mandate && !authority.card) throw new Error("wilds_world_verified_card_required");
       const currentSite = this.projection.constructionSites[command.siteId];
       if (!currentSite || currentSite.head !== command.siteHead) throw new Error("wilds_construction_site_stale");
-      if (!Number.isFinite(command.actorPosition.x) || !Number.isFinite(command.actorPosition.z) || Math.hypot(command.actorPosition.x - currentSite.position.x, command.actorPosition.z - currentSite.position.z) > 6) throw new Error("wilds_construction_site_unreachable");
+      if (!Number.isFinite(command.actorPosition.x) || !Number.isFinite(command.actorPosition.z) || worldDistance(command.actorPosition, currentSite.position) > 6) throw new Error("wilds_construction_site_unreachable");
       const creatureHead = authority.card ? sha256PortableBasis(authority.card.proof.digest) : "";
       const creatureSubjectId = authority.card ? `creature:${sha256PortableBasis(authority.card.id).slice(0, 32)}` : "";
       if (command.mandate) {
         const mandate = reverifyWildsCreatureMandate(command.mandate, { creatureHead, kaiUPulse: authorityMoment(authority).uPulse, revokedMandateIds: [] });
         if (!mandate.ok || command.mandate.creatureSubjectId !== creatureSubjectId || !command.mandate.professions.includes("build")) throw new Error("wilds_world_structure_mandate_invalid");
-        const expectedRegion = { x: Math.floor(currentSite.position.x / 128), z: Math.floor(currentSite.position.z / 128) };
-        if (command.mandate.region.x !== expectedRegion.x || command.mandate.region.z !== expectedRegion.z) throw new Error("wilds_world_structure_mandate_region_invalid");
+        const expectedRegion = { x: Math.floor(currentSite.position.x / 128), z: Math.floor(currentSite.position.z / 128), origin:currentSite.position.origin };
+        if (!sameOrigin(command.mandate.region.origin,expectedRegion.origin) || command.mandate.region.x !== expectedRegion.x || command.mandate.region.z !== expectedRegion.z) throw new Error("wilds_world_structure_mandate_region_invalid");
       }
       const lots = currentSite.contributedLots.map((entry) => this.projection.materialLots[entry.lotId]).filter(Boolean);
       if (lots.length !== currentSite.contributedLots.length || currentSite.contributedLots.some((entry) => this.projection.reservedMaterialLots[entry.lotId] !== currentSite.siteId)) {
@@ -824,13 +827,13 @@ export class WildsWorldService {
         if (!mandate.ok || command.mandate.creatureSubjectId !== creatureSubjectId || !command.mandate.professions.includes("build")) {
           throw new Error("wilds_world_structure_mandate_invalid");
         }
-        const expectedRegion = { x: Math.floor(command.position.x / 128), z: Math.floor(command.position.z / 128) };
-        if (command.mandate.region.x !== expectedRegion.x || command.mandate.region.z !== expectedRegion.z) {
+        const expectedRegion = { x: Math.floor(command.position.x / 128), z: Math.floor(command.position.z / 128), origin:command.position.origin };
+        if (!sameOrigin(command.mandate.region.origin,expectedRegion.origin) || command.mandate.region.x !== expectedRegion.x || command.mandate.region.z !== expectedRegion.z) {
           throw new Error("wilds_world_structure_mandate_region_invalid");
         }
       }
       if (!Number.isFinite(command.actorPosition.x) || !Number.isFinite(command.actorPosition.z)
-        || Math.hypot(command.actorPosition.x - command.position.x, command.actorPosition.z - command.position.z) > 7) throw new Error("wilds_world_structure_unreachable");
+        || worldDistance(command.actorPosition, command.position) > 7) throw new Error("wilds_world_structure_unreachable");
       const lots = command.lotIds.map((lotId) => this.projection.materialLots[lotId]).filter((lot) => Boolean(lot));
       if (lots.length !== command.lotIds.length || lots.some((lot) => wildsMaterialCustodian(this.projection, lot) !== authority.actorId)
         || command.lotIds.some((lotId) => this.projection.consumedMaterialLots[lotId] || this.projection.storedMaterialLots[lotId] || this.projection.reservedMaterialLots[lotId])) {
@@ -848,11 +851,11 @@ export class WildsWorldService {
             kaiUPulse: authorityMoment(authority).uPulse
           })
         : (() => {
-            const terrain = sampleWildsTerrain(command.position.x, command.position.z);
+            const terrain = frameTerrain(command.position.x,command.position.z,command.position.origin);
             if (terrain.surface === "shallow-water" || terrain.surface === "deep-water") throw new Error("wilds_world_structure_water_invalid");
             const groundInput = {
               ownerReceizId: authority.actorId,
-              position: { x: command.position.x, y: terrain.elevation, z: command.position.z },
+              position: { ...command.position, y: terrain.elevation },
               rotationQuarterTurns: command.rotationQuarterTurns,
               lots,
               builder,
@@ -878,7 +881,7 @@ export class WildsWorldService {
       if (command.mandate && !authority.card) throw new Error("wilds_world_verified_card_required");
       const workstation = resolveWildsCraftWorkstation(this.projection, command.workstationId);
       if (!workstation || workstation.ownerReceizId !== authority.actorId) throw new Error("wilds_world_tool_workstation_invalid");
-      if (!Number.isFinite(command.actorPosition.x) || !Number.isFinite(command.actorPosition.z) || Math.hypot(command.actorPosition.x - workstation.position.x, command.actorPosition.z - workstation.position.z) > 6) throw new Error("wilds_world_tool_workstation_unreachable");
+      if (!Number.isFinite(command.actorPosition.x) || !Number.isFinite(command.actorPosition.z) || worldDistance(command.actorPosition, workstation.position) > 6) throw new Error("wilds_world_tool_workstation_unreachable");
       const creatureHead = authority.card ? sha256PortableBasis(authority.card.proof.digest) : "";
       const creatureSubjectId = authority.card ? `creature:${sha256PortableBasis(authority.card.id).slice(0, 32)}` : "";
       const builder = command.mandate ? { creatureSubjectId, creatureHead } : playerStewardBuilder(authority.actorId);
@@ -904,7 +907,7 @@ export class WildsWorldService {
     } else if (command.type === "storage.material.move") {
       const cache = resolveWildsMaterialCache(this.projection, command.cacheId);
       if (!cache || cache.ownerReceizId !== authority.actorId) throw new Error("wilds_world_storage_invalid");
-      if (Math.hypot(command.actorPosition.x - cache.position.x, command.actorPosition.z - cache.position.z) > 6) throw new Error("wilds_world_storage_unreachable");
+      if (worldDistance(command.actorPosition, cache.position) > 6) throw new Error("wilds_world_storage_unreachable");
       events.push(this.append("storage.material_moved", { lotId: command.lotId, cacheId: command.cacheId, direction: command.direction }, authority, command.commandId));
     } else if (command.type === "story.contribute") {
       const { saga } = this.sagaAt(authority);
@@ -1120,7 +1123,7 @@ export class WildsWorldService {
 }
 
 function positionNear(left: { x: number; z: number }, right: { x: number; z: number }, radius: number) {
-  return Number.isFinite(left.x) && Number.isFinite(left.z) && Math.hypot(left.x - right.x, left.z - right.z) <= radius;
+  return Number.isFinite(left.x) && Number.isFinite(left.z) && worldDistance(left, right) <= radius;
 }
 
 function ecologyProjection(site: WildsEcologySite): WildsWorldEcologyProjection {
@@ -1144,5 +1147,5 @@ function projectionTeam(team: WildsSocialTeam, previous: import("./wilds-team-le
 }
 
 function requireConstructionReach(actor: { x: number; z: number }, target: { x: number; z: number }) {
-  if (![actor.x, actor.z, target.x, target.z].every(Number.isFinite) || Math.hypot(actor.x - target.x, actor.z - target.z) > 6) throw new Error("wilds_construction_unreachable");
+  if (![actor.x, actor.z, target.x, target.z].every(Number.isFinite) || worldDistance(actor, target) > 6) throw new Error("wilds_construction_unreachable");
 }

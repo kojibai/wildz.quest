@@ -1,5 +1,5 @@
 import { sha256PortableBasis } from "./portable-card";
-import { combineWildsRelief, hashGrid, reliefBands, sampleWildsTerrainShape, smoothstep, terrainShapeAt, wildsTerrainElevation } from "./wilds-terrain-authority";
+import { sampleWildsTerrain, combineWildsRelief, hashGrid, reliefBands, sampleWildsTerrainShape, smoothstep, terrainShapeAt, wildsTerrainElevation } from "./wilds-terrain-authority";
 import { NUMERIC_SPAN, shiftWorldAddress, WORLD_CELL, worldAddress, worldOffset, type WildsWorldAddress } from "./wilds-world-address";
 
 const radius = 2048;
@@ -88,4 +88,8 @@ export function frameShape(x: number, z: number, origin?: WildsWorldAddress) {
   if (!origin) return sampleWildsTerrainShape(x,z);
   const w = localWindow(origin,x,z);
   return w.sample.shape(x-w.x,z-w.z);
+}
+
+export function frameTerrain(x:number,z:number,origin?:WildsWorldAddress) {
+  return sampleWildsTerrain(x,z,origin ? frameShape(x,z,origin) : undefined);
 }

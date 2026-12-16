@@ -1,3 +1,4 @@
+import {sameOrigin,type WorldPoint} from "./wilds-world-frame";
 import { canonicalPortableCardJson } from "./portable-card";
 import type { WildsWorldProjection } from "./wilds-world-state";
 
@@ -20,4 +21,24 @@ export function createWildsWorldGeometrySelector() {
     signatures = nextSignatures;
     return next;
   };
+}
+
+/** Keep the source collections intact. A frame change invalidates the
+ * spatial view once, without admitting or rewriting any component. */
+export function geometryInFrame(geometry: Geometry | null,origin?:WorldPoint["origin"]) {
+  if (!geometry) return null;
+  const structures = inFrame(geometry.structures,origin,s=>s.position);
+  const constructionComponents = inFrame(geometry.constructionComponents,origin,c=>c.transform.position);
+  return structures === geometry.structures && constructionComponents === geometry.constructionComponents
+    ? geometry : {...geometry,structures,constructionComponents};
+}
+
+function inFrame<T>(items:Record<string,T>,origin:WorldPoint["origin"],point:(item:T)=>WorldPoint) {
+  let selected:Record<string,T> | undefined;
+  for (const key in items) {
+    if (sameOrigin(point(items[key]!).origin,origin)) continue;
+    selected ??= {...items};
+    delete selected[key];
+  }
+  return selected ?? items;
 }

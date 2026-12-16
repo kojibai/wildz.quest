@@ -36,7 +36,7 @@ export function createWildsNourishmentPlantPlacement() {
     if (!location || location.kind !== plant.kind || location.treeId !== plant.terrainTreeId) {
       const groundY = site ? wildsSiteRuntimeGroundY(site, 'wildz.space.outer.v1', p.x, p.z, p.y) : p.y;
       const obstacle = plant.kind === 'fruit-tree'
-        ? wildsTerrainObstaclesForTile(Math.floor(p.x / WILDS_TERRAIN_TILE_SIZE), Math.floor(p.z / WILDS_TERRAIN_TILE_SIZE)).find(item => item.id === plant.terrainTreeId)
+        ? wildsTerrainObstaclesForTile(Math.floor(p.x / WILDS_TERRAIN_TILE_SIZE), Math.floor(p.z / WILDS_TERRAIN_TILE_SIZE),p.origin).find(item => item.id === plant.terrainTreeId)
         : undefined;
       location = {kind: plant.kind, treeId: plant.terrainTreeId, groundY, obstacle};
       if (Object.isFrozen(p)) locations.set(p, location);

@@ -1,6 +1,8 @@
+import {gridCacheKey,gridPoint,worldGridKey,sameOrigin,type WorldPoint} from "./wilds-world-frame";
+import {frameShape,frameHeight} from "./wilds-addressed-terrain";
 import { NUMERIC_SPAN } from "./wilds-world-address";
 import { wildsCaveExteriorSolids } from "./wilds-cave-exterior";
-import { sampleWildsTerrain, WILDS_LANDMARK_LEVEL_APRON, wildsTerrainElevation } from "./wilds-terrain-authority";
+import { sampleWildsTerrain, WILDS_LANDMARK_LEVEL_APRON } from "./wilds-terrain-authority";
 import { WAYFINDER_HOLLOW } from "./wilds-settlements";
 import type { WildsTraversalCapability } from "./wilds-traversal-capabilities";
 import type { WildsClimbLedge } from './wilds-ledge-traversal';
@@ -49,6 +51,7 @@ export type WildsDiscoveryRouteRequirement =
 type Point3 = Readonly<{ x: number; y: number; z: number }>;
 
 export type WildsDiscoverySiteProjection = Readonly<{
+  origin?: WorldPoint["origin"];
   version: typeof WILDS_DISCOVERY_SITE_VERSION;
   key: string;
   regionX: number;
@@ -263,12 +266,11 @@ export function isCanonicalWildsDiscoverySiteKey(value: unknown): value is strin
   if (typeof value !== "string") return false;
   const match = value.match(/^wildz\.site\.v1:(-?\d+):(-?\d+):(\d+):([a-f0-9]{16})$/);
   if (!match) return false;
-  const regionX = Number(match[1]);
-  const regionZ = Number(match[2]);
+  const cell = gridPoint(match[1],match[2],WILDS_DISCOVERY_SITE_REGION_SIZE);
+  if (!cell) return false;
+  const regionX = cell.origin ? Number(BigInt.asIntN(52,BigInt(match[1]))) : cell.x;
+  const regionZ = cell.origin ? Number(BigInt.asIntN(52,BigInt(match[2]))) : cell.z;
   const slot = Number(match[3]);
-  if (!Number.isSafeInteger(regionX) || !Number.isSafeInteger(regionZ)
-    || regionX < MIN_SITE_REGION || regionX > MAX_SITE_REGION
-    || regionZ < MIN_SITE_REGION || regionZ > MAX_SITE_REGION) return false;
   if (!Number.isSafeInteger(slot) || slot < 0 || slot >= SITES_PER_REGION) return false;
   return match[4] === hash64(regionX, regionZ, slot, 23).toString(16).padStart(16, "0");
 }
@@ -359,57 +361,61 @@ function interiorFor(
   });
 }
 
-function buildSite(regionX: number, regionZ: number, slot: number, includeTraversal = true): WildsDiscoverySiteProjection {
+function buildSite(regionX: number, regionZ: number, slot: number, includeTraversal = true, origin?: WorldPoint["origin"]): WildsDiscoverySiteProjection {
+  const cell = worldGridKey(regionX,regionZ,WILDS_DISCOVERY_SITE_REGION_SIZE,origin);
+  // Shape variation is bounded. Persistent identity always uses every digit.
+  const [sx,sz] = origin ? cell.split(":").map(n=>Number(BigInt.asIntN(52,BigInt(n)))) : [regionX,regionZ];
   const quadrantX = slot % 2;
   const quadrantZ = Math.floor(slot / 2);
-  const laneX = (quadrantX === 0 ? .25 : .75) + (hashUnit(regionX, regionZ, slot, 11) - .5) * .12;
-  const laneZ = (quadrantZ === 0 ? .25 : .75) + (hashUnit(regionX, regionZ, slot, 13) - .5) * .12;
+  const laneX = (quadrantX === 0 ? .25 : .75) + (hashUnit(sx, sz, slot, 11) - .5) * .12;
+  const laneZ = (quadrantZ === 0 ? .25 : .75) + (hashUnit(sx, sz, slot, 13) - .5) * .12;
   const x = regionX * WILDS_DISCOVERY_SITE_REGION_SIZE + laneX * WILDS_DISCOVERY_SITE_REGION_SIZE;
   const z = regionZ * WILDS_DISCOVERY_SITE_REGION_SIZE + laneZ * WILDS_DISCOVERY_SITE_REGION_SIZE;
-  const terrain = sampleWildsTerrain(x, z);
+  const terrain = sampleWildsTerrain(x,z,origin ? frameShape(x,z,origin) : undefined);
   terrainSamples += 1;
-  const family = siteFamily(slot, terrain.surface, hashUnit(regionX, regionZ, slot, 17));
+  const family = siteFamily(slot, terrain.surface, hashUnit(sx, sz, slot, 17));
   const layer = family === "sky-island" ? "air" as const
     : family === "reef" || family === "trench" || family === "submerged-grotto" ? "water" as const
     : "ground" as const;
   const entranceY = layer === "air" ? terrain.elevation + 12 : terrain.elevation;
   const entrance = Object.freeze({ ...freezePoint(x, entranceY, z), radius: layer === "air" ? 4.5 : 2.2, layer });
-  const mountain = mountainFor(regionX, regionZ, slot, entrance);
-  const key = `wildz.site.v1:${regionX}:${regionZ}:${slot}:${hash64(regionX, regionZ, slot, 23).toString(16).padStart(16, "0")}`;
-  const crossing = includeTraversal && isWildsWaterfallCrossing({ regionX, regionZ, slot }) ? projectWildsWaterfallCrossing({ key, entrance }) : null;
-  const waterfall = crossing?.waterfall ?? waterfallFor(regionX, regionZ, slot, entrance, mountain?.summitY ?? null);
+  const mountain = mountainFor(sx, sz, slot, entrance);
+  const key = `wildz.site.v1:${cell}:${slot}:${hash64(sx, sz, slot, 23).toString(16).padStart(16, "0")}`;
+  const crossing = includeTraversal && !origin && isWildsWaterfallCrossing({ regionX, regionZ, slot }) ? projectWildsWaterfallCrossing({ key, entrance }) : null;
+  const waterfall = crossing?.waterfall ?? waterfallFor(sx, sz, slot, entrance, mountain?.summitY ?? null);
   const interiorAnchor = waterfall?.hiddenEntrance ?? entrance;
   const interior = crossing ? Object.freeze({ kind: 'cave' as const, scaleClass: 'cavern' as const, streamRadius: 18,
     chambers: Object.freeze([Object.freeze({id: 'chamber:pool', center: crossing.lowerPortal, radius: 2.5}),
       Object.freeze({id: 'chamber:shelf', center: crossing.caveExit, radius: 1.55})]),
     exits: Object.freeze([crossing.lowerPortal, crossing.halfShelf]) })
-    : interiorFor(regionX, regionZ, slot, interiorAnchor, family, waterfall?.hiddenEntrance !== null && waterfall !== null);
+    : interiorFor(sx, sz, slot, interiorAnchor, family, waterfall?.hiddenEntrance !== null && waterfall !== null);
   const ordinaryStart = freezePoint(entrance.x, entrance.y, entrance.z + (slot === 1 ? 6 : -6));
   const ordinaryEnd = freezePoint(entrance.x, entrance.y + (mountain ? 1.5 : 0), entrance.z + 5);
   const requirement: WildsDiscoveryRouteRequirement = layer === "water" ? "swim" : layer === "air" ? "glide" : mountain ? "climb" : "track";
   const routes = Object.freeze([
     Object.freeze({
-      id: `site-route:${regionX}:${regionZ}:${slot}:ordinary`,
+      id: `site-route:${cell}:${slot}:ordinary`,
       safe: true,
       requirements: Object.freeze([]) as readonly WildsDiscoveryRouteRequirement[],
       rewardTier: 0 as const,
       points: Object.freeze(crossing ? [crossing.approach, crossing.lookout] : [ordinaryStart, entrance, ordinaryEnd])
     }),
     Object.freeze({
-      id: `site-route:${regionX}:${regionZ}:${slot}:ability`,
+      id: `site-route:${cell}:${slot}:ability`,
       safe: false,
       requirements: Object.freeze([requirement]),
       rewardTier: mountain?.scaleClass === "massif" ? 3 as const : 2 as const,
       points: Object.freeze(crossing ? crossing.ledges.filter(ledge => !ledge.vault).map(ledge => freezePoint(ledge.x, ledge.y, ledge.z))
         : [entrance, freezePoint(entrance.x + 2, mountain?.summitY ?? entrance.y + 4, entrance.z - 3)])
     }),
-    ...(crossing ? [Object.freeze({ id: `site-route:${regionX}:${regionZ}:${slot}:pool`, safe: false,
+    ...(crossing ? [Object.freeze({ id: `site-route:${cell}:${slot}:pool`, safe: false,
       requirements: Object.freeze(['swim' as const]), rewardTier: 2 as const, points: Object.freeze([crossing.lowerPortal, crossing.halfShelf]) })] : [])
   ]);
   const extent = mountain?.scaleClass === "massif" ? 46 : mountain?.scaleClass === "mountain" ? 28 : 14;
   return Object.freeze({
     version: WILDS_DISCOVERY_SITE_VERSION,
     key,
+    ...(origin ? {origin} : {}),
     regionX,
     regionZ,
     slot,
@@ -486,16 +492,16 @@ function indexedValues<T>(
     ?.get(Math.floor(z / SURFACE_INDEX_CELL_SIZE));
 }
 
-export function wildsDiscoverySitesForRegion(regionX: number, regionZ: number): readonly WildsDiscoverySiteProjection[] {
+export function wildsDiscoverySitesForRegion(regionX: number, regionZ: number, origin?:WorldPoint["origin"]): readonly WildsDiscoverySiteProjection[] {
   assertedRegion(regionX, "region_x");
   assertedRegion(regionZ, "region_z");
-  const key = `${regionX}:${regionZ}`;
+  const key = gridCacheKey(regionX,regionZ,origin);
   const cached = regionCache.get(key);
   if (cached) return cached;
   const retained: Array<WildsDiscoverySiteProjection | undefined> = Array.from({ length: SITES_PER_REGION });
   for (const physical of physicalNeighborhoodCache.values()) {
     for (const site of physical.sites) {
-      if (site.regionX === regionX && site.regionZ === regionZ) retained[site.slot] = site;
+      if (site.regionX === regionX && site.regionZ === regionZ && sameOrigin(site.origin,origin)) retained[site.slot] = site;
     }
   }
   if (retained.every((site): site is WildsDiscoverySiteProjection => site !== undefined)) {
@@ -504,17 +510,17 @@ export function wildsDiscoverySitesForRegion(regionX: number, regionZ: number): 
     trimCache(regionCache, MAX_REGION_CACHE_SIZE);
     return sites;
   }
-  const sites = Object.freeze(Array.from({ length: SITES_PER_REGION }, (_, slot) => buildSite(regionX, regionZ, slot)));
+  const sites = Object.freeze(Array.from({ length: SITES_PER_REGION }, (_, slot) => buildSite(regionX, regionZ, slot,true,origin)));
   regionsBuilt += 1;
   regionCache.set(key, sites);
   trimCache(regionCache, MAX_REGION_CACHE_SIZE);
   return sites;
 }
 
-export function admitWildsDiscoveryNeighborhood(regionX: number, regionZ: number): readonly WildsDiscoverySiteProjection[] {
+export function admitWildsDiscoveryNeighborhood(regionX: number, regionZ: number, origin?:WorldPoint["origin"]): readonly WildsDiscoverySiteProjection[] {
   assertedRegion(regionX, "region_x");
   assertedRegion(regionZ, "region_z");
-  const key = `${regionX}:${regionZ}`;
+  const key = gridCacheKey(regionX,regionZ,origin);
   const cached = neighborhoodCache.get(key);
   if (cached) return cached;
   const sites: WildsDiscoverySiteProjection[] = [];
@@ -524,7 +530,7 @@ export function admitWildsDiscoveryNeighborhood(regionX: number, regionZ: number
     for (let dx = -1; dx <= 1; dx += 1) {
       const admittedRegionX = regionX + dx;
       if (admittedRegionX < MIN_SITE_REGION || admittedRegionX > MAX_SITE_REGION) continue;
-      sites.push(...wildsDiscoverySitesForRegion(admittedRegionX, admittedRegionZ));
+      sites.push(...wildsDiscoverySitesForRegion(admittedRegionX, admittedRegionZ,origin));
     }
   }
   const admitted = Object.freeze(sites);
@@ -591,6 +597,7 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
   const town = WAYFINDER_HOLLOW.position;
   const apron = WAYFINDER_HOLLOW.radius + WILDS_LANDMARK_LEVEL_APRON;
   const nearTown = Math.abs(centerX - town.x) <= halfX + apron && Math.abs(centerZ - town.z) <= halfZ + apron;
+  const [sx,sz] = site.origin ? site.key.split(":").slice(1,3).map(n=>Number(BigInt.asIntN(52,BigInt(n)))) : [site.regionX,site.regionZ];
   const nodes: WildsMountainFieldNode[] = [];
   for (let row = 0; row < rows; row += 1) {
     const zAmount = row / (rows - 1);
@@ -598,7 +605,7 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
     for (let column = 0; column < columns; column += 1) {
       const xAmount = column / (columns - 1);
       const x = quantize(centerX - halfX + xAmount * halfX * 2);
-      const terrain = sampleWildsTerrain(x, z);
+      const terrain = sampleWildsTerrain(x,z,site.origin ? frameShape(x,z,site.origin) : undefined);
       terrainSamples += 1;
       const normalizedX = (x - centerX) / halfX;
       const normalizedZ = (z - centerZ) / halfZ;
@@ -607,7 +614,7 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
       const rounded = edge * edge * (3 - 2 * edge);
       const passAmount = Math.min(1, Math.abs(x - site.entrance.x) / passWidth);
       const valley = site.slot === 1 ? 1 : passAmount * passAmount * (3 - 2 * passAmount);
-      const shoulder = .9 + hashUnit(site.regionX, site.regionZ, site.slot, 401 + row * columns + column + (side < 0 ? 0 : 997)) * .1;
+      const shoulder = .9 + hashUnit(sx,sz,site.slot, 401 + row * columns + column + (side < 0 ? 0 : 997)) * .1;
       const fernveil = site.crossing && side === 1 ? Math.min(1, Math.max(0,
         Math.hypot(x - site.entrance.x - 5, z - site.entrance.z + 2) / 22 - .65) / .5) : 1;
       const profile = rounded * valley * shoulder * fernveil;
@@ -634,8 +641,8 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
   return field;
 }
 
-function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTraversal: boolean): WildsDiscoveryPhysicalNeighborhood {
-  const admitted = admitWildsDiscoveryNeighborhood(regionX, regionZ);
+function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTraversal: boolean, origin?:WorldPoint["origin"]): WildsDiscoveryPhysicalNeighborhood {
+  const admitted = admitWildsDiscoveryNeighborhood(regionX, regionZ,origin);
   const sites = includeTraversal || !admitted.some(site => site.crossing) ? admitted : Object.freeze(admitted.map(site =>
     site.crossing ? originalFernveilSite ??= buildSite(site.regionX, site.regionZ, site.slot, false) : site));
   const surfaces: WildsSiteSurface[] = [];
@@ -878,22 +885,22 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
   return physical;
 }
 
-export function admitWildsDiscoveryPhysicalNeighborhood(regionX: number, regionZ: number) {
-  return readPhysicalNeighborhood(regionX, regionZ, physicalNeighborhoodCache, true);
+export function admitWildsDiscoveryPhysicalNeighborhood(regionX: number, regionZ: number, origin?:WorldPoint["origin"]) {
+  return readPhysicalNeighborhood(regionX, regionZ, physicalNeighborhoodCache, true,origin);
 }
 
 /** The immutable v1 landscape referenced by sealed creation and clearance rules. */
-export function admitWildsOriginalDiscoveryPhysicalNeighborhood(regionX: number, regionZ: number) {
-  return readPhysicalNeighborhood(regionX, regionZ, originalPhysicalNeighborhoodCache, false);
+export function admitWildsOriginalDiscoveryPhysicalNeighborhood(regionX: number, regionZ: number, origin?:WorldPoint["origin"]) {
+  return readPhysicalNeighborhood(regionX, regionZ, originalPhysicalNeighborhoodCache, false,origin);
 }
 
-function readPhysicalNeighborhood(regionX: number, regionZ: number, cache: typeof physicalNeighborhoodCache, includeTraversal: boolean) {
+function readPhysicalNeighborhood(regionX: number, regionZ: number, cache: typeof physicalNeighborhoodCache, includeTraversal: boolean, origin?:WorldPoint["origin"]) {
   assertedRegion(regionX, "region_x");
   assertedRegion(regionZ, "region_z");
-  const key = `${regionX}:${regionZ}`;
+  const key = gridCacheKey(regionX,regionZ,origin);
   const cached = cache.get(key);
   if (cached) return cached;
-  const projection = buildPhysicalNeighborhood(regionX, regionZ, includeTraversal);
+  const projection = buildPhysicalNeighborhood(regionX, regionZ, includeTraversal,origin);
   cache.set(key, projection);
   trimCache(cache, MAX_NEIGHBORHOOD_CACHE_SIZE);
   return projection;
@@ -985,7 +992,7 @@ function legacyOuterSpace(position: Point3): WildsSiteSpaceState {
   });
 }
 
-export function normalizeWildsSiteSpaceState(value: unknown, legacyPosition: Point3): WildsSiteSpaceState {
+export function normalizeWildsSiteSpaceState(value: unknown, legacyPosition: Point3, origin?:WorldPoint["origin"]): WildsSiteSpaceState {
   if (!value || typeof value !== "object") return legacyOuterSpace(legacyPosition);
   const candidate = value as Record<string, unknown>;
   const position = candidate.position as Record<string, unknown> | undefined;
@@ -1000,7 +1007,7 @@ export function normalizeWildsSiteSpaceState(value: unknown, legacyPosition: Poi
   const restoredZ = position.z as number;
   if (candidate.spaceId === outerSpaceId()) {
     const region = wildsDiscoverySiteRegionForPosition({ x: restoredX, z: restoredZ });
-    const physical = admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z);
+    const physical = admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z,origin);
     const supports = indexedValues(physicalIndexes.get(physical)!.surfaces, outerSpaceId(), restoredX, restoredZ) ?? EMPTY_INDEX_VALUES;
     const crossingSupport = supports.find(surface => surface.kind === 'crossing-floor' && surface.id === candidate.surfaceId
       && Math.abs(restoredX - surface.center.x) <= surface.halfExtents.x && Math.abs(restoredZ - surface.center.z) <= surface.halfExtents.z
@@ -1017,7 +1024,7 @@ export function normalizeWildsSiteSpaceState(value: unknown, legacyPosition: Poi
     }
     for (const {ridge} of physical.climbingLandmarks ?? []) {
       const top = wildsMountainFieldValue(ridge, restoredX, restoredZ, "topY");
-      if (Number.isFinite(top) && top > selectedTop && top >= wildsTerrainElevation(restoredX, restoredZ)) {
+      if (Number.isFinite(top) && top > selectedTop && top >= frameHeight(restoredX, restoredZ,origin)) {
         selected = ridge;
         selectedTop = top;
       }
@@ -1035,13 +1042,14 @@ export function normalizeWildsSiteSpaceState(value: unknown, legacyPosition: Poi
   if (typeof candidate.siteKey !== "string" || typeof candidate.surfaceId !== "string") return legacyOuterSpace(legacyPosition);
   if (!isCanonicalWildsDiscoverySiteKey(candidate.siteKey)) return legacyOuterSpace(legacyPosition);
   const match = candidate.siteKey.match(/^wildz\.site\.v1:(-?\d+):(-?\d+):(\d+):([a-f0-9]{16})$/)!;
-  const regionX = Number(match[1]);
-  const regionZ = Number(match[2]);
+  const decoded = gridPoint(match[1],match[2],WILDS_DISCOVERY_SITE_REGION_SIZE);
+  if (!decoded || !sameOrigin(decoded.origin,origin)) return legacyOuterSpace(legacyPosition);
+  const {x:regionX,z:regionZ} = decoded;
   const slot = Number(match[3]);
   if (!Number.isSafeInteger(regionX) || !Number.isSafeInteger(regionZ) || !Number.isSafeInteger(slot)) return legacyOuterSpace(legacyPosition);
-  const site = wildsDiscoverySitesForRegion(regionX, regionZ)[slot];
+  const site = wildsDiscoverySitesForRegion(regionX, regionZ,origin)[slot];
   if (!site || site.key !== candidate.siteKey || candidate.spaceId !== interiorSpaceId(site.key)) return legacyOuterSpace(legacyPosition);
-  const physical = admitWildsDiscoveryPhysicalNeighborhood(regionX, regionZ);
+  const physical = admitWildsDiscoveryPhysicalNeighborhood(regionX, regionZ,origin);
   const surface = physical.surfaces.find((entry) => entry.id === candidate.surfaceId && entry.spaceId === candidate.spaceId);
   const portal = physical.portals.find((entry) => entry.siteKey === site.key && entry.toSpaceId === candidate.spaceId);
   if (!surface || !portal) return legacyOuterSpace(legacyPosition);

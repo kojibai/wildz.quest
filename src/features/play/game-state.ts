@@ -1,4 +1,4 @@
-import { carryWorldPoint, worldDistance, readWorldPoint, FRAME_EDGE, type WorldPoint } from "./wilds-world-frame";
+import { carryWorldPoint, worldDistance, readWorldPoint, gridPoint, FRAME_EDGE, type WorldPoint } from "./wilds-world-frame";
 import { frameHeight } from "./wilds-addressed-terrain";
 import { NUMERIC_SPAN, WORLD_CELL, type WildsWorldAddress } from "./wilds-world-address";
 import { noteTrailContact } from "./wilds-trail-guidance";
@@ -878,7 +878,7 @@ function restorePlayStateSource(
     // A damaged legacy pose cannot invalidate the Explorer's carried cards.
     const restoredPlayer = readWorldPoint(saved.player) ?? fallback.player;
     const restoredWorldAdditions = normalizeOwnedWorldAdditions(saved.ownedWorldAdditions,ownerReceizId);
-    const restoredSiteSpace = restoreWildsBurrowSpace(saved.siteSpace,restoredWorldAdditions.burrows??{},physical=>composeWildsInteriorConstruction(physical,{structures:restoredWorldAdditions.structures,constructionComponents:restoredWorldAdditions.constructionComponents??{},constructionMaterialContributions:restoredWorldAdditions.constructionMaterialContributions??{},constructionWorkContributions:restoredWorldAdditions.constructionWorkContributions??{}})) ?? normalizeWildsSiteSpaceState(saved.siteSpace, { x: restoredPlayer.x, y: frameHeight(restoredPlayer.x, restoredPlayer.z, restoredPlayer.origin), z: restoredPlayer.z });
+    const restoredSiteSpace = restoreWildsBurrowSpace(saved.siteSpace,restoredWorldAdditions.burrows??{},physical=>composeWildsInteriorConstruction(physical,{structures:restoredWorldAdditions.structures,constructionComponents:restoredWorldAdditions.constructionComponents??{},constructionMaterialContributions:restoredWorldAdditions.constructionMaterialContributions??{},constructionWorkContributions:restoredWorldAdditions.constructionWorkContributions??{}})) ?? normalizeWildsSiteSpaceState(saved.siteSpace, { x: restoredPlayer.x, y: frameHeight(restoredPlayer.x, restoredPlayer.z, restoredPlayer.origin), z: restoredPlayer.z },restoredPlayer.origin);
     const restoredLivestock = restoreWildsLivestockState(saved.playerLivestock, ownerReceizId);
     const restoredNourishment = retainWildsAnimalFoodSources(restoreWildsNourishmentState(saved.playerNourishment, ownerReceizId), restoredLivestock);
     // Legacy player continuity is bound to its owner by the caller. A card's
@@ -1067,10 +1067,10 @@ function canonicalEncounterSiteContext(siteKey: unknown, spaceId: unknown, place
   if (typeof siteKey !== "string" || typeof spaceId !== "string" || !placement || !isCanonicalWildsDiscoverySiteKey(siteKey)) return undefined;
   const match = siteKey.match(/^wildz\.site\.v1:(-?\d+):(-?\d+):/);
   if (!match) return undefined;
-  const regionX = Number(match[1]), regionZ = Number(match[2]);
-  if (!Number.isSafeInteger(regionX) || !Number.isSafeInteger(regionZ)) return undefined;
+  const region = gridPoint(match[1],match[2],128);
+  if (!region) return undefined;
   try {
-    const physical = admitWildsDiscoveryPhysicalNeighborhood(regionX, regionZ);
+    const physical = admitWildsDiscoveryPhysicalNeighborhood(region.x,region.z,region.origin);
     const volume = physical.encounterVolumes.find((entry) => entry.siteKey === siteKey && entry.spaceId === spaceId
       && Math.abs(placement.x - entry.center.x) <= entry.halfExtents.x && Math.abs(placement.z - entry.center.z) <= entry.halfExtents.z
       && placement.worldY >= entry.center.y - entry.halfExtents.y && placement.worldY <= entry.center.y + entry.halfExtents.y);

@@ -1,7 +1,8 @@
 import { NUMERIC_SPAN } from "./wilds-world-address";
-import { projectWildsBiome } from './wilds-biome';
-import { WILDS_TERRAIN_TILE_SIZE, sampleWildsTerrain, distanceToWildsMajorRoute } from './wilds-terrain-authority';
-import { wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
+import {frameTerrain} from "./wilds-addressed-terrain";
+import {gridCacheKey,gridPoint,worldGridKey,type WorldPoint} from "./wilds-world-frame";
+import { WILDS_TERRAIN_TILE_SIZE, distanceToWildsMajorRoute } from './wilds-terrain-authority';
+import { biomeForWorldTile,wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
 import { KAI_N_DAY_MICRO } from './kai-klok-moment';
 import { projectWildsFaunaMotion } from './wilds-fauna-motion';
 
@@ -11,7 +12,7 @@ export type WildsWildAnimal = Readonly<{
   animalId: string;
   species: WildsAnimalSpecies;
   label: string;
-  anchor: Readonly<{ x: number; y: number; z: number }>;
+  anchor: Readonly<WorldPoint & {y:number}>;
   capturable: boolean;
   product: 'wild-eggs' | 'wild-milk' | null;
   productFuelBreaths: number;
@@ -23,20 +24,21 @@ function unit(seed: number, salt: number) {
   let n = Math.imul(seed ^ salt, 0x85ebca6b); n ^= n >>> 16; n = Math.imul(n, 0x7feb352d); n ^= n >>> 15;
   return (n >>> 0) / 0xffffffff;
 }
-export function wildsWildAnimalsForTile(tileX: number, tileZ: number): readonly WildsWildAnimal[] {
+export function wildsWildAnimalsForTile(tileX: number, tileZ: number,origin?:WorldPoint["origin"]): readonly WildsWildAnimal[] {
   if (!Number.isSafeInteger(tileX) || !Number.isSafeInteger(tileZ) || Math.abs(tileX) > Math.ceil(NUMERIC_SPAN / WILDS_TERRAIN_TILE_SIZE) || Math.abs(tileZ) > Math.ceil(NUMERIC_SPAN / WILDS_TERRAIN_TILE_SIZE)) return [];
-  const key = `${tileX}:${tileZ}`, cached = CACHE.get(key); if (cached) return cached;
-  const biome = projectWildsBiome(tileX, tileZ, 0, 0), animals: WildsWildAnimal[] = [];
+  const key = gridCacheKey(tileX,tileZ,origin), cached = CACHE.get(key); if (cached) return cached;
+  const tile=worldGridKey(tileX,tileZ,WILDS_TERRAIN_TILE_SIZE,origin);
+  const biome = biomeForWorldTile(tileX, tileZ, origin && tile), animals: WildsWildAnimal[] = [];
   for (let slot = 0; slot < 2; slot++) {
     const x = quantize(tileX * WILDS_TERRAIN_TILE_SIZE + 2 + unit(biome.seed, 0x731d24 + slot * 17) * 8);
     const z = quantize(tileZ * WILDS_TERRAIN_TILE_SIZE + 2 + unit(biome.seed, 0x413ddb + slot * 31) * 8);
-    const terrain = sampleWildsTerrain(x, z);
+    const terrain = frameTerrain(x,z,origin);
     if (terrain.slope > .45 || !['soil', 'grass'].includes(terrain.surface) || distanceToWildsMajorRoute(x, z) < 1.2
-      || wildsTerrainObstaclesForTile(tileX, tileZ).some(o => Math.hypot(x - o.position.x, z - o.position.z) < o.radius + 1.2)) continue;
+      || wildsTerrainObstaclesForTile(tileX, tileZ,origin).some(o => Math.hypot(x - o.position.x, z - o.position.z) < o.radius + 1.2)) continue;
     const species: WildsAnimalSpecies = (['ground-bird', 'meadow-goat', 'hare'] as const)[Math.min(2, Math.floor(unit(biome.seed, 0x951db + slot * 13) * 3))]!;
-    animals.push(Object.freeze({ animalId: `wildz.animal.v1:${tileX}:${tileZ}:${species}:${slot}`, species,
+    animals.push(Object.freeze({ animalId: `wildz.animal.v1:${tile}:${species}:${slot}`, species,
       label: species === 'ground-bird' ? 'Ground bird' : species === 'meadow-goat' ? 'Meadow goat' : 'Wild hare',
-      anchor: Object.freeze({ x, y: terrain.elevation, z }), capturable: species !== 'hare',
+      anchor: Object.freeze({ x, y: terrain.elevation, z, ...(origin ? {origin} : {}) }), capturable: species !== 'hare',
       product: species === 'ground-bird' ? 'wild-eggs' : species === 'meadow-goat' ? 'wild-milk' : null,
       productFuelBreaths: species === 'ground-bird' ? 874.55 : species === 'meadow-goat' ? 1224.37 : 0,
       meatFuelBreaths: species === 'meadow-goat' ? 2098.92 : 1749.1 }));
@@ -46,9 +48,10 @@ export function wildsWildAnimalsForTile(tileX: number, tileZ: number): readonly 
   return result;
 }
 export function wildsWildAnimalById(animalId: unknown): WildsWildAnimal | null {
-  if (typeof animalId !== 'string' || animalId.length > 160) return null;
-  const m = /^wildz\.animal\.v1:(-?(?:0|[1-9][0-9]{0,8})):(-?(?:0|[1-9][0-9]{0,8})):(ground-bird|meadow-goat|hare):([01])$/.exec(animalId);
-  return m ? wildsWildAnimalsForTile(Number(m[1]), Number(m[2])).find(a => a.animalId === animalId) ?? null : null;
+  if (typeof animalId !== 'string' || animalId.length > 8280) return null;
+  const m = /^wildz\.animal\.v1:(-?(?:0|[1-9][0-9]{0,8191})):(-?(?:0|[1-9][0-9]{0,8191})):(ground-bird|meadow-goat|hare):([01])$/.exec(animalId);
+  const tile=m && gridPoint(m[1],m[2],WILDS_TERRAIN_TILE_SIZE);
+  return tile ? wildsWildAnimalsForTile(tile.x,tile.z,tile.origin).find(a => a.animalId === animalId) ?? null : null;
 }
 type Habitat = Readonly<{ radius: number; elevations: Float64Array }>;
 // Repeated frames usually see the same anchor. Compare its exact inputs
@@ -68,14 +71,14 @@ function animalHabitat(animal: WildsWildAnimal): Habitat {
     let blocked = false;
     for (let tz = Math.floor((animal.anchor.z - radius - padding) / WILDS_TERRAIN_TILE_SIZE); tz <= Math.floor((animal.anchor.z + radius + padding) / WILDS_TERRAIN_TILE_SIZE); tz++) {
       for (let tx = Math.floor((animal.anchor.x - radius - padding) / WILDS_TERRAIN_TILE_SIZE); tx <= Math.floor((animal.anchor.x + radius + padding) / WILDS_TERRAIN_TILE_SIZE); tx++) {
-        if (wildsTerrainObstaclesForTile(tx, tz).some(o => Math.hypot(animal.anchor.x - o.position.x, animal.anchor.z - o.position.z) < o.radius + radius + padding)) blocked = true;
+        if (wildsTerrainObstaclesForTile(tx, tz,animal.anchor.origin).some(o => Math.hypot(animal.anchor.x - o.position.x, animal.anchor.z - o.position.z) < o.radius + radius + padding)) blocked = true;
       }
     }
     if (blocked) continue;
     const elevations = new Float64Array(GRID * GRID);
     for (let z = 0; z < GRID && !blocked; z++) for (let x = 0; x < GRID; x++) {
-      const ground = sampleWildsTerrain(animal.anchor.x + (x / (GRID - 1) * 2 - 1) * radius,
-        animal.anchor.z + (z / (GRID - 1) * 2 - 1) * radius);
+      const ground = frameTerrain(animal.anchor.x + (x / (GRID - 1) * 2 - 1) * radius,
+        animal.anchor.z + (z / (GRID - 1) * 2 - 1) * radius, animal.anchor.origin);
       if (ground.slope > .55 || !['soil', 'grass'].includes(ground.surface)) { blocked = true; break; }
       elevations[z * GRID + x] = ground.elevation;
     }
@@ -96,7 +99,7 @@ function habitatHeight(habitat: Habitat, x: number, z: number) {
 }
 export function projectWildsWildAnimalPosition(animal: WildsWildAnimal, kaiUPulse: number) {
   const habitat = animalHabitat(animal), motion = projectWildsFaunaMotion(animal.animalId, animal.species, kaiUPulse, habitat.radius);
-  return { ...motion, position: { x: quantize(animal.anchor.x + motion.offset.x),
+  return { ...motion, position: { ...(animal.anchor.origin ? {origin:animal.anchor.origin} : {}), x: quantize(animal.anchor.x + motion.offset.x),
     y: quantize(habitatHeight(habitat, motion.offset.x, motion.offset.z)), z: quantize(animal.anchor.z + motion.offset.z) } };
 }
 export type WildsAnimalFoodReceipt = Readonly<{

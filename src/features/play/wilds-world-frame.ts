@@ -81,6 +81,7 @@ export function projectWorldPoint<T extends WorldPoint>(point: T, origin?: Wilds
 
 export function worldDistance(a: WorldPoint, b: WorldPoint) {
   if (sameOrigin(a.origin,b.origin)) return Math.hypot(a.x-b.x,a.z-b.z);
+  if ((a.origin && !validOrigin(a.origin)) || (b.origin && !validOrigin(b.origin))) return Infinity;
   const offset = worldOffset(pointAddress(b),pointAddress(a),NUMERIC_SPAN-1);
   return offset ? Math.hypot(offset.x,offset.z) : Infinity;
 }
@@ -127,4 +128,31 @@ export function neighboringFrames(origin?:WildsWorldAddress) {
     pages.push({key:a+":"+b,dx:Number((a-x)/2n),dz:Number((b-z)/2n)});
   }
   return pages;
+}
+
+/** Grids divide the frame stride evenly. Identity is global, while buffers
+ * holding positions must also distinguish their observer's frame. */
+export function worldGridKey(x: number, z: number, size: number, origin?: WildsWorldAddress) {
+  if (!origin) return x + ":" + z;
+  const divisor = BigInt(size);
+  return (BigInt(origin.regionX)*BigInt(WORLD_CELL)/divisor+BigInt(x)) + ":" +
+    (BigInt(origin.regionZ)*BigInt(WORLD_CELL)/divisor+BigInt(z));
+}
+
+export function gridCacheKey(x: number,z: number,origin?: WildsWorldAddress) {
+  return origin ? originKey(origin)+":"+x+":"+z : x+":"+z;
+}
+
+/** Decode only canonical, bounded decimal strings. Never cast a global
+ * tile index to a double. Negative cells belong to their lower edge. */
+export function gridPoint(x: string,z: string,size: number) {
+  if (x.length+z.length > 8192 || !/^(0|-?[1-9]\d*)$/.test(x) || !/^(0|-?[1-9]\d*)$/.test(z)) return null;
+  // Short indices in the original frame are already exactly representable.
+  if (x.length <= 10 && z.length <= 10) {
+    const a = Number(x), b = Number(z), limit = FRAME_EDGE / size;
+    if (a >= -limit && a < limit && b >= -limit && b < limit) return { x: a, z: b, origin: undefined };
+  }
+  const step=BigInt(size)*1000000n;
+  const p=pointAtAddress(shiftWorldAddress(zero,BigInt(x)*step,BigInt(z)*step));
+  return {...p,x:p.x/size,z:p.z/size};
 }

@@ -93,9 +93,9 @@ export function createWildsAerialNeighborhoodDiagnostics(): WildsAerialNeighborh
   return { neighborhoodProjectionBuilds: 0, terrainTileProjectionCalls: 0, frameWriterCalls: 0, terrainObstacleIterations: 0 };
 }
 
-function projectAerialTerrainTile(tileX: number, tileZ: number, diagnostics?: WildsAerialNeighborhoodDiagnostics) {
+function projectAerialTerrainTile(tileX: number, tileZ: number, diagnostics?: WildsAerialNeighborhoodDiagnostics, origin?: WorldPoint["origin"]) {
   if (diagnostics) diagnostics.terrainTileProjectionCalls += 1;
-  return wildsTerrainObstaclesForTile(tileX, tileZ);
+  return wildsTerrainObstaclesForTile(tileX, tileZ,origin);
 }
 
 export function projectWildsAerialObstacleNeighborhood(
@@ -109,7 +109,7 @@ export function projectWildsAerialObstacleNeighborhood(
   if (diagnostics) diagnostics.neighborhoodProjectionBuilds += 1;
   for (let offsetZ = -1; offsetZ <= 1; offsetZ += 1) {
     for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
-      obstacles.push(...projectAerialTerrainTile(tileX + offsetX, tileZ + offsetZ, diagnostics));
+      obstacles.push(...projectAerialTerrainTile(tileX + offsetX, tileZ + offsetZ, diagnostics,(point as WorldPoint).origin));
     }
   }
   return Object.freeze({ tileX, tileZ, obstacles: Object.freeze(obstacles) });
@@ -238,7 +238,7 @@ export function wildsObstacleTopAtPosition(point: Point, capsuleRadius = DEFAULT
   let top: number | null = null;
   for (let offsetZ = -1; offsetZ <= 1; offsetZ += 1) {
     for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
-      const obstacles = cachedTileObstacles(tileX + offsetX, tileZ + offsetZ);
+      const obstacles = cachedTileObstacles(tileX + offsetX, tileZ + offsetZ,(point as WorldPoint).origin);
       for (let index = 0; index < obstacles.length; index += 1) {
         const obstacle = obstacles[index]!;
         if (!blockingObstacle(obstacle)) continue;
@@ -293,7 +293,8 @@ function blockingObstacle(obstacle: WildsTerrainObstacle) {
   return obstacle.material === "solid" || obstacle.material === "conditional";
 }
 
-function cachedTileObstacles(tileX: number, tileZ: number) {
+function cachedTileObstacles(tileX: number, tileZ: number, origin?: WorldPoint["origin"]) {
+  if (origin) return wildsTerrainObstaclesForTile(tileX,tileZ,origin);
   const key = `${tileX}:${tileZ}`;
   const cached = obstacleTileCache.get(key);
   if (cached) return cached;
@@ -325,7 +326,7 @@ function movementObstacles(start: Point, target: Point, capsuleRadius: number) {
   }
   for (let tileZ = firstTileZ; tileZ <= lastTileZ; tileZ += 1) {
     for (let tileX = firstTileX; tileX <= lastTileX; tileX += 1) {
-      obstacles.push(...cachedTileObstacles(tileX, tileZ));
+      obstacles.push(...cachedTileObstacles(tileX, tileZ,(start as WorldPoint).origin));
     }
   }
   return obstacles.sort((left, right) => left.id.localeCompare(right.id));

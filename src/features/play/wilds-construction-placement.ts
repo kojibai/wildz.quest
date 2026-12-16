@@ -1,9 +1,11 @@
+import {gridCacheKey,sameOrigin,type WorldPoint} from "./wilds-world-frame";
+import {frameShape} from "./wilds-addressed-terrain";
 import { composeWildsBurrowPhysical } from "./wilds-burrow";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from "./wilds-discovery-sites";
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from "./wilds-site-runtime";
 import { previewWildsBlueprintPlacement, createWildsBlueprintPreview, type WildsProductionPlacementEvidence } from "./wilds-world-construction";
 import { verifyWildsConstructionComponent } from "./wilds-construction-component";
-import { verifyWildsConstructionProject, wildsConstructionRegionId } from "./wilds-construction-project";
+import { constructionRegion, verifyWildsConstructionProject, wildsConstructionRegionId } from "./wilds-construction-project";
 import { type WildsWorldProjection } from "./wilds-world-state";
 import { nearbyWildsConstruction, constructionGeometryForCollections } from "./wilds-construction-neighborhood";
 import { sampleWildsTerrain, sampleWildsTerrainAtGroundElevation, WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from "./wilds-terrain-authority";
@@ -31,12 +33,12 @@ function nearbyCreatedSolids(world:WildsWorldProjection,pointer:WildsConstructio
 }
 
 const placementPhysicalCache = createWildsConstructionLandscapeCache<Map<string, ReturnType<typeof composeWildsConstructionTerrain>>>();
-function physicalForWorld(world: WildsWorldProjection, region: {x: number; z: number}) {
+function physicalForWorld(world: WildsWorldProjection, region: WorldPoint) {
   const regions = placementPhysicalCache(world, () => new Map());
-  const key = `${region.x}:${region.z}`;
+  const key = gridCacheKey(region.x,region.z,region.origin);
   let physical = regions.get(key);
   if (!physical) {
-    physical = composeWildsConstructionTerrain(composeWildsBurrowPhysical(admitWildsDiscoveryPhysicalNeighborhood(region.x,region.z),world.burrows), projectWildsConstructionTerrain(world));
+    physical = composeWildsConstructionTerrain(composeWildsBurrowPhysical(admitWildsDiscoveryPhysicalNeighborhood(region.x,region.z,region.origin),world.burrows), projectWildsConstructionTerrain(world,region.origin));
     regions.set(key, physical);
     if (regions.size > 16) regions.delete(regions.keys().next().value!);
   }
@@ -54,22 +56,24 @@ export function projectWildsProductionPlacementEvidence(world: WildsWorldProject
   const reclaim=request.landscapeRule==='wildz.build-ground.v2';
   // Catalog extents <= 6 and snapping distance <= 8. Include adjacent regions too.
   const nearby = nearbyWildsConstruction(world.constructionComponents, request.pointer, 32)
-    .filter((component) => (component.evidence.spaceId ?? "wildz.space.outer.v1") === (request.spaceId ?? "wildz.space.outer.v1") && Math.abs(component.transform.position.x - request.pointer.x) <= 32 && Math.abs(component.transform.position.z - request.pointer.z) <= 32)
+    .filter((component) => sameOrigin(component.transform.position.origin,request.pointer.origin) && (component.evidence.spaceId ?? "wildz.space.outer.v1") === (request.spaceId ?? "wildz.space.outer.v1") && Math.abs(component.transform.position.x - request.pointer.x) <= 32 && Math.abs(component.transform.position.z - request.pointer.z) <= 32)
     .sort((a, b) => a.componentId.localeCompare(b.componentId));
   if (nearby.some((component) => !verifyWildsConstructionComponent(component))) throw new Error("wilds_construction_source_invalid");
   const projectGeometry = constructionGeometryForCollections(world.constructionMaterialContributions, world.constructionWorkContributions);
   const geometry = nearby.map(projectGeometry);
-  const terrain = sampleWildsTerrain(Math.round(request.pointer.x * 2) / 2, Math.round(request.pointer.z * 2) / 2);
+  const x = Math.round(request.pointer.x*2)/2, z = Math.round(request.pointer.z*2)/2, origin=request.pointer.origin;
+  const shape = origin ? frameShape(x,z,origin) : undefined;
+  const terrain = sampleWildsTerrain(x,z,shape);
   const region = wildsDiscoverySiteRegionForPosition(request.pointer);
   const spaceId=request.spaceId ?? "wildz.space.outer.v1";
-  const physical=physicalForWorld(world,region);
+  const physical=physicalForWorld(world,{...region,origin});
   const interior=spaceId!=="wildz.space.outer.v1";
   const floor=interior?physical.surfaces.find(f=>f.spaceId===spaceId&&Math.abs(f.center.x-request.pointer.x)<=f.halfExtents.x&&Math.abs(f.center.z-request.pointer.z)<=f.halfExtents.z&&Math.abs(f.center.y-request.pointer.y)<=.75):null;
   if(interior&&!floor)throw new Error("wilds_construction_underground_floor_required");
   const actualTerrainY = floor?.center.y ?? (request.surfaceSnap ? wildsSiteRuntimeGroundY(prepareWildsSiteRuntime(physical), spaceId, request.pointer.x, request.pointer.z, terrain.elevation) : terrain.elevation);
   const groundSupport = !interior && request.surfaceSnap && request.snapVersion === 2;
   const terrainY = groundSupport ? Math.max(actualTerrainY, WILDS_TERRAIN_WATER_SURFACE_ELEVATION + .2) : actualTerrainY;
-  const supportedTerrain = sampleWildsTerrainAtGroundElevation(request.pointer.x, request.pointer.z, actualTerrainY);
+  const supportedTerrain = sampleWildsTerrainAtGroundElevation(request.pointer.x, request.pointer.z, actualTerrainY,shape);
   return {
     ...request,
     sourceBlueprint: {
@@ -111,7 +115,7 @@ export function previewWildsConstructionAdjustment(world: WildsWorldProjection, 
     const candidate = previewWildsBlueprintPlacement({...without, blueprint: without.sourceBlueprint, kind: other.kind});
     return !candidate.valid || JSON.stringify(candidate.transform) !== JSON.stringify(other.transform);
   });
-  const sameRegion = wildsConstructionRegionId(wildsDiscoverySiteRegionForPosition(placement.transform.position)) === component.regionId;
+  const sameRegion = wildsConstructionRegionId(constructionRegion(placement.transform.position)) === component.regionId;
   const blocker = supportsOthers ? "Move the pieces supported by this one first." : !sameRegion ? "Keep this piece in its current building region." : null;
   return {placement, evidence, blocker};
 }

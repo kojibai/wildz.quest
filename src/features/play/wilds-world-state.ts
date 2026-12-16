@@ -1,3 +1,4 @@
+import {worldDistance} from "./wilds-world-frame";
 import { deriveWildsBuildingClearance, verifyWildsBuildingClearance, WILDS_BUILDING_CLEARANCE_RULE_HEAD, type WildsBuildingClearanceEventPayload, type WildsBuildingClearanceV1 } from './wilds-building-clearance';
 import {resolveWildsClearancePickupV128} from '../../lib/receiz/wilds-clearance-admission-v128';
 import {resolveWorldCreationAction,type WildsCreationActionRecord} from './creation/world-action';
@@ -787,8 +788,8 @@ export function reduceWildsWorldEvent(state: WildsWorldProjection, event: Compat
       const site = recordPayload(payload.site) as unknown as WildsConstructionSiteV1;
       if (!verifyWildsConstructionSite(site) || site.stage !== "placed" || site.revision !== 0
         || site.placedByReceizId !== event.actorId || state.constructionSites[site.siteId]
-        || Object.values(state.structures).some((structure) => Math.hypot(structure.position.x - site.position.x, structure.position.z - site.position.z) < (site.blueprint === "trail-bridge" ? 9.25 : 7.25))
-        || Object.values(state.constructionSites).some((existing) => existing.stage !== "complete" && Math.hypot(existing.position.x - site.position.x, existing.position.z - site.position.z) < (site.blueprint === "trail-bridge" ? 9.25 : 7.25))) {
+        || Object.values(state.structures).some((structure) => worldDistance(structure.position,site.position) < (site.blueprint === "trail-bridge" ? 9.25 : 7.25))
+        || Object.values(state.constructionSites).some((existing) => existing.stage !== "complete" && worldDistance(existing.position,site.position) < (site.blueprint === "trail-bridge" ? 9.25 : 7.25))) {
         throw new Error("wilds_world_construction_site_invalid");
       }
       return appendEvent(state, event, { constructionSites: { ...state.constructionSites, [site.siteId]: site } });
@@ -1161,7 +1162,7 @@ function reduceContinuousConstruction(state: WildsWorldProjection, event: Compat
     if (!project || !canWildsConstructionProject(project, event.actorId, "renovate")) return invalid();
     const position = payload.actorPosition as {x:number;z:number} | undefined;
     if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.z)
-      || [previous, component].some(piece => Math.hypot(piece.transform.position.x-position.x, piece.transform.position.z-position.z)>6)) return invalid();
+      || [previous, component].some(piece => worldDistance(piece.transform.position,position)>6)) return invalid();
     const preview = previewWildsConstructionAdjustment(state, previous.componentId, payload.request as WildsConstructionPlacementRequest);
     if (preview.blocker) return invalid();
     const expected = adjustWildsConstructionComponent({component: previous, placement: preview.placement, evidence: preview.evidence, commandId: event.causeId, kaiUPulse: component.kaiUPulse});

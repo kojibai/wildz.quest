@@ -1,3 +1,5 @@
+import {worldDistance,validOrigin,type WorldPoint} from "./wilds-world-frame";
+import {frameTerrain} from "./wilds-addressed-terrain";
 import { playerStewardBuilder } from "./wilds-steward-construction";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 import { projectWildsStewardPlacement, type WildsStewardPlacement } from "./wilds-steward-craft";
@@ -9,7 +11,7 @@ import {
   type WildsMaterialLotV1,
   type WildsStructureV1
 } from "./wilds-steward-construction";
-import { sampleWildsTerrain } from "./wilds-terrain-authority";
+
 
 export type WildsConstructionBlueprint = "trail-shelter" | "trail-bridge";
 export type WildsConstructionSiteStage = "placed" | "materials-ready" | "complete";
@@ -27,7 +29,7 @@ export type WildsConstructionSiteV1 = Readonly<{
   siteId: string;
   blueprint: WildsConstructionBlueprint;
   placedByReceizId: string;
-  position: Readonly<{ x: number; y: number; z: number }>;
+  position: Readonly<WorldPoint & {y:number}>;
   rotationQuarterTurns: 0 | 1;
   materialsRequired: Readonly<{ timber: number; stone: number }>;
   contributedLots: readonly WildsConstructionSiteContributionV1[];
@@ -101,6 +103,7 @@ export function verifyWildsConstructionSite(value: unknown): value is WildsConst
   if (site.schema !== "wildz.construction-site.v1" || (site.blueprint !== "trail-shelter" && site.blueprint !== "trail-bridge")
     || !new RegExp(`^wildz:construction-site:${site.blueprint}:[a-f0-9]{64}$`).test(site.siteId ?? "")
     || !ID.test(site.placedByReceizId ?? "") || !site.position
+    || (site.position.origin !== undefined && !validOrigin(site.position.origin))
     || ![site.position.x, site.position.y, site.position.z].every((part) => Number.isFinite(part))
     || (site.rotationQuarterTurns !== 0 && site.rotationQuarterTurns !== 1)
     || !site.materialsRequired || canonicalPortableCardJson(site.materialsRequired) !== canonicalPortableCardJson(required(site.blueprint))
@@ -129,8 +132,8 @@ export function verifyWildsConstructionSite(value: unknown): value is WildsConst
 export function createWildsConstructionSite(input: Readonly<{
   blueprint: WildsConstructionBlueprint;
   placedByReceizId: string;
-  actorPosition: Readonly<{ x: number; z: number }>;
-  position: Readonly<{ x: number; z: number }>;
+  actorPosition: Readonly<WorldPoint>;
+  position: Readonly<WorldPoint>;
   rotationQuarterTurns: number;
   existingStructures: readonly WildsStructureV1[];
   existingSites: readonly WildsConstructionSiteV1[];
@@ -141,16 +144,16 @@ export function createWildsConstructionSite(input: Readonly<{
   if (!placement.valid) throw new Error("wilds_construction_site_placement_invalid");
   if (placement.rotationQuarterTurns !== (((input.rotationQuarterTurns % 2) + 2) % 2)) throw new Error("wilds_construction_site_rotation_invalid");
   const separation = input.blueprint === "trail-bridge" ? 9.25 : 7.25;
-  if (input.existingStructures.some((structure) => Math.hypot(structure.position.x - input.position.x, structure.position.z - input.position.z) < separation)
-    || input.existingSites.some((site) => site.stage !== "complete" && Math.hypot(site.position.x - input.position.x, site.position.z - input.position.z) < separation)) {
+  if (input.existingStructures.some((structure) => worldDistance(structure.position, placement.point) < separation)
+    || input.existingSites.some((site) => site.stage !== "complete" && worldDistance(site.position, placement.point) < separation)) {
     throw new Error("wilds_construction_site_overlap");
   }
-  const terrain = sampleWildsTerrain(input.position.x, input.position.z);
+  const terrain = frameTerrain(placement.point.x,placement.point.z,placement.point.origin);
   const identityBasis = {
     schema: "wildz.construction-site-identity.v1",
     blueprint: input.blueprint,
     placedByReceizId: input.placedByReceizId,
-    position: { x: input.position.x, y: terrain.elevation, z: input.position.z },
+    position: { ...placement.point, y: terrain.elevation },
     rotationQuarterTurns: placement.rotationQuarterTurns,
     kaiUPulse: input.kaiUPulse
   };
@@ -222,7 +225,11 @@ export function completeWildsConstructionSite(input: Readonly<{
     throw new Error("wilds_construction_material_lineage_invalid");
   }
   const materialContributorReceizIds = [...new Set([input.site.placedByReceizId, ...input.site.contributorReceizIds, ...orderedLots.map((lot) => lot.ownerReceizId)])].sort();
+  // Site and structure are separate branches of one JSON event. An address
+  // must have the same value in both without sharing an object reference.
+  const { position } = input.site;
   const common = {
+    position: position.origin ? { ...position, origin: { ...position.origin } } : position,
     ownerReceizId: input.site.placedByReceizId,
     rotationQuarterTurns: input.site.rotationQuarterTurns,
     lots: orderedLots,
@@ -232,8 +239,8 @@ export function completeWildsConstructionSite(input: Readonly<{
     kaiUPulse: input.kaiUPulse
   };
   const structure = input.site.blueprint === "trail-shelter"
-    ? createWildsTrailShelter({ ...common, position: input.site.position })
-    : createWildsTrailBridge({ ...common, position: input.site.position });
+    ? createWildsTrailShelter(common)
+    : createWildsTrailBridge(common);
   if (!verifyWildsStructure(structure)) throw new Error("wilds_construction_structure_invalid");
   const { head: parentHead, ...prior } = input.site;
   const site = sealSite({ ...prior, stage: "complete", workCompleted: 1, revision: input.site.revision + 1, parentHead, kaiUPulse: input.kaiUPulse, terminalStructureId: structure.structureId, terminalStructureHead: structure.head });

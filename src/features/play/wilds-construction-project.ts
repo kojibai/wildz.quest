@@ -1,9 +1,16 @@
+import {validOrigin,worldGridKey,type WorldPoint} from "./wilds-world-frame";
+import {regionForPosition, WILDS_REGION_SIZE} from "./multiplayer-core";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
+
+export function constructionRegion(point: WorldPoint): WildsConstructionRegion {
+  const local=regionForPosition(point);
+  return point.origin ? {...local,origin:point.origin} : local;
+}
 
 export const WILDS_CONSTRUCTION_CHUNK_REFERENCE_LIMIT = 64;
 export type WildsConstructionAccess = "private" | "invited" | "public";
 export type WildsConstructionPermissions = Readonly<{ plan: boolean; contribute: boolean; work: boolean; renovate: boolean; remove: boolean }>;
-export type WildsConstructionRegion = Readonly<{ x: number; z: number }>;
+export type WildsConstructionRegion = Readonly<WorldPoint>;
 type CausalProof = Readonly<{ revision: number; parentHead: string | null; kaiUPulse: number; authority: "source-proof-object"; head: string }>;
 export type WildsConstructionProjectV1 = CausalProof & Readonly<{
   schema: "wildz.construction-project.v1"; projectId: string; ownerReceizId: string; name: string;
@@ -31,8 +38,8 @@ export function sealConstructionProof<T extends object>(basis: T): T & Readonly<
 export const validConstructionId = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 512 && value.trim() === value;
 export const validConstructionHead = (value: unknown): value is string => typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value);
 export const validConstructionKai = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
-export const validConstructionRegion = (value: WildsConstructionRegion): boolean => !!value && Number.isSafeInteger(value.x) && Number.isSafeInteger(value.z);
-export const wildsConstructionRegionId = (region: WildsConstructionRegion): string => `wildz.excavation.region.v1:${region.x}:${region.z}`;
+export const validConstructionRegion = (value: WildsConstructionRegion): boolean => !!value && (value.origin===undefined || validOrigin(value.origin)) && Number.isSafeInteger(value.x) && Number.isSafeInteger(value.z);
+export const wildsConstructionRegionId = (region: WildsConstructionRegion): string => "wildz.excavation.region.v1:"+worldGridKey(region.x,region.z,WILDS_REGION_SIZE,region.origin);
 export function validConstructionSeal(value: object & { head: string }): boolean {
   const { head, ...basis } = value;
   return validConstructionHead(head) && head === constructionProofDigest(basis);

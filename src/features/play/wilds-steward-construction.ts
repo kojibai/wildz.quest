@@ -1,3 +1,5 @@
+import {worldGridKey,worldDistance,type WorldPoint} from "./wilds-world-frame";
+import {frameTerrain} from "./wilds-addressed-terrain";
 import { NUMERIC_SPAN } from "./wilds-world-address";
 import { verifyWildsCraftWorkstation, type WildsCraftWorkstation } from "./wilds-construction-function";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
@@ -5,12 +7,13 @@ import {
   isCanonicalWildsResourceSource,
   projectWildsResourceAvailability,
   type WildsResourceSource,
-  type WildsResourceWorkFamily
+  type WildsResourceWorkFamily,
+  isAddressedResourceId,
 } from "./wilds-resource-authority";
 import { compileWildsLivingOperation, verifyWildsLivingOperationPlan, type WildsLivingOperationPlanV1 } from "./wilds-living-operation";
 import { verifyWildsWorldEmissionProof, wildsEmissionRegionRemaining, type WildsWorldEmissionProofV1 } from "./wilds-world-emission";
 import { WILDS_EMISSION_REGION_SIZE } from "./wilds-grove-genesis";
-import { sampleWildsTerrain, type WildsTerrainSurface } from "./wilds-terrain-authority";
+import { type WildsTerrainSurface } from "./wilds-terrain-authority";
 
 export type WildsBuildMaterialKind = "hay" | "timber" | "stone";
 
@@ -61,7 +64,7 @@ function builderPartners(builder: WildsStewardBuilder, role: string) {
 type WildsStructureBaseV1 = Readonly<{
   schema: "wildz.structure.v1";
   ownerReceizId: string;
-  position: Readonly<{ x: number; y: number; z: number }>;
+  position: Readonly<WorldPoint & {y:number}>;
   rotationQuarterTurns: 0 | 1 | 2 | 3;
   stage: "complete";
   consumedLotIds: readonly string[];
@@ -176,8 +179,8 @@ function validKai(value: number) {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
-function regionId(x: number, z: number) {
-  return `region:${Math.floor(x / WILDS_EMISSION_REGION_SIZE)}:${Math.floor(z / WILDS_EMISSION_REGION_SIZE)}`;
+export function wildsStewardRegionId({x,z,origin}: WorldPoint) {
+  return "region:"+worldGridKey(Math.floor(x/WILDS_EMISSION_REGION_SIZE),Math.floor(z/WILDS_EMISSION_REGION_SIZE),WILDS_EMISSION_REGION_SIZE,origin);
 }
 
 function operationIdentity(kind: string, sourceHead: string) {
@@ -225,7 +228,7 @@ export function createWildsStewardHarvestOperation(input: Readonly<{
     category: "construction",
     intention: {
       kind: `steward.harvest-${input.lot.kind}`,
-      regionId: regionId(input.source.position.x, input.source.position.z),
+      regionId: wildsStewardRegionId(input.source.position),
       featureId: input.source.sourceId,
       sourceHead: input.currentSource.head,
       admittedSourceHead: input.harvestedSource.head,
@@ -280,7 +283,7 @@ export function createWildsStewardStructureOperation(input: Readonly<{
     category: "construction",
     intention: {
       kind: `steward.build-${input.structure.blueprint}`,
-      regionId: regionId(input.structure.position.x, input.structure.position.z),
+      regionId: wildsStewardRegionId(input.structure.position),
       featureId: input.structure.structureId,
       structureHead: input.structure.head,
       consumedLotHeads: input.structure.consumedLotHeads
@@ -332,7 +335,7 @@ export function createWildsStewardToolOperation(input: Readonly<{
     category: "construction",
     intention: {
       kind: `steward.craft-${input.tool.kind}`,
-      regionId: regionId(input.workstation.position.x, input.workstation.position.z),
+      regionId: wildsStewardRegionId(input.workstation.position),
       featureId: input.tool.toolId,
       toolHead: input.tool.head,
       workstationHead: input.workstation.head,
@@ -420,7 +423,7 @@ function sourceStateBasis(state: Omit<WildsHarvestedSourceStateV1, "head">) {
 export function verifyWildsHarvestedSourceState(value: unknown): value is WildsHarvestedSourceStateV1 {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const state = value as Partial<WildsHarvestedSourceStateV1>;
-  if (state.schema !== "wildz.harvested-source-state.v1" || !state.sourceId || !ID.test(state.sourceId)
+  if (state.schema !== "wildz.harvested-source-state.v1" || !state.sourceId || (!ID.test(state.sourceId) && !isAddressedResourceId(state.sourceId))
     || !Number.isSafeInteger(state.harvestedCapacity) || (state.harvestedCapacity ?? -1) < 0
     || !/^(?:0|[1-9]\d{0,77})$/.test(state.lastHarvestKaiPulse ?? "")
     || !Number.isSafeInteger(state.revision) || (state.revision ?? -1) < 0
@@ -455,7 +458,7 @@ export function verifyWildsMaterialLot(value: unknown): value is WildsMaterialLo
     || !Number.isSafeInteger(lot.quality) || (lot.quality ?? 0) < 1 || (lot.quality ?? 0) > 5
     || !ID.test(lot.ownerReceizId ?? "") || !/^wildz:material:(?:hay|timber|stone):[a-f0-9]{64}$/.test(lot.lotId ?? "")
     || lot.authority !== "source-proof-object" || !HEAD.test(lot.head ?? "") || !lot.source || !lot.contributors) return false;
-  if (!ID.test(lot.source.sourceId) || !HEAD.test(lot.source.sourceHead) || !HEAD.test(lot.source.admittedSourceHead)
+  if ((!ID.test(lot.source.sourceId) && !isAddressedResourceId(lot.source.sourceId)) || !HEAD.test(lot.source.sourceHead) || !HEAD.test(lot.source.admittedSourceHead)
     || !validKai(lot.source.kaiUPulse) || lot.contributors.explorerReceizId !== lot.ownerReceizId
     || Boolean(lot.contributors.creatureSubjectId) !== Boolean(lot.contributors.creatureHead)
     || (lot.contributors.creatureSubjectId !== undefined && !ID.test(lot.contributors.creatureSubjectId))
@@ -468,7 +471,7 @@ export function createWildsMaterialHarvest(input: Readonly<{
   source: WildsResourceSource;
   current: WildsHarvestedSourceStateV1;
   ownerReceizId: string;
-  actorPosition: Readonly<{ x: number; z: number }>;
+  actorPosition: Readonly<WorldPoint>;
   creature?: Readonly<{ subjectId: string; head: string; workFamilies: readonly string[]; willing: boolean }>;
   tool?: WildsStewardToolV1 | null;
   kaiUPulse: number;
@@ -479,7 +482,7 @@ export function createWildsMaterialHarvest(input: Readonly<{
   if (!ID.test(input.ownerReceizId) || (input.creature && (!ID.test(input.creature.subjectId) || !HEAD.test(input.creature.head)))) throw new Error("wilds_steward_authority_invalid");
   if (!validKai(input.kaiUPulse)) throw new Error("wilds_steward_kai_invalid");
   if (!Number.isFinite(input.actorPosition.x) || !Number.isFinite(input.actorPosition.z)
-    || Math.hypot(input.actorPosition.x - input.source.position.x, input.actorPosition.z - input.source.position.z) > 5.5) throw new Error("wilds_steward_source_unreachable");
+    || worldDistance(input.actorPosition, input.source.position) > 5.5) throw new Error("wilds_steward_source_unreachable");
   if (input.creature && !input.creature.willing) throw new Error("wilds_steward_creature_unwilling");
   if (input.creature && !input.creature.workFamilies.includes(input.source.requirements.creature)) throw new Error("wilds_steward_creature_unqualified");
   if (input.tool && (!verifyWildsStewardTool(input.tool) || input.tool.ownerReceizId !== input.ownerReceizId
@@ -593,7 +596,7 @@ function createGroundStewardStructure(input: Readonly<{
   blueprint: "steward-workbench" | "trail-cache";
   materials: Readonly<{ timber: number; stone: number }>;
   ownerReceizId: string;
-  position: Readonly<{ x: number; y: number; z: number }>;
+  position: Readonly<WorldPoint & {y:number}>;
   rotationQuarterTurns: number;
   lots: readonly WildsMaterialLotV1[];
   builder: WildsStewardBuilder;
@@ -613,7 +616,7 @@ function createGroundStewardStructure(input: Readonly<{
   if (input.lots.length !== input.materials.timber + input.materials.stone || timber !== input.materials.timber || stone !== input.materials.stone) {
     throw new Error("wilds_steward_materials_insufficient");
   }
-  if (input.existingStructures.some((structure) => Math.hypot(structure.position.x - input.position.x, structure.position.z - input.position.z) < 7.25)) {
+  if (input.existingStructures.some((structure) => worldDistance(structure.position, input.position) < 7.25)) {
     throw new Error("wilds_steward_structure_overlap");
   }
   const rotationQuarterTurns = (((input.rotationQuarterTurns % 4) + 4) % 4) as 0 | 1 | 2 | 3;
@@ -725,7 +728,7 @@ export function reviseWildsStewardToolAfterUse(tool: WildsStewardToolV1, input: 
 
 export function createWildsTrailShelter(input: Readonly<{
   ownerReceizId: string;
-  position: Readonly<{ x: number; y: number; z: number }>;
+  position: Readonly<WorldPoint & {y:number}>;
   rotationQuarterTurns: number;
   lots: readonly WildsMaterialLotV1[];
   builder: WildsStewardBuilder;
@@ -746,7 +749,7 @@ export function createWildsTrailShelter(input: Readonly<{
   const timber = input.lots.filter((lot) => lot.kind === "timber");
   const stone = input.lots.filter((lot) => lot.kind === "stone");
   if (input.lots.length !== 3 || timber.length !== 2 || stone.length !== 1) throw new Error("wilds_steward_materials_insufficient");
-  if (input.existingStructures.some((structure) => Math.hypot(structure.position.x - input.position.x, structure.position.z - input.position.z) < 7.25)) {
+  if (input.existingStructures.some((structure) => worldDistance(structure.position, input.position) < 7.25)) {
     throw new Error("wilds_steward_structure_overlap");
   }
   const orderedLots = [...input.lots].sort((left, right) => left.lotId.localeCompare(right.lotId));
@@ -780,15 +783,15 @@ function bridgeAxis(rotationQuarterTurns: 0 | 1 | 2 | 3) {
   return rotationQuarterTurns % 2 === 0 ? { x: 0, z: 4 } : { x: 4, z: 0 };
 }
 
-function bridgeTerrainEvidence(position: Readonly<{ x: number; z: number }>, rotationQuarterTurns: 0 | 1 | 2 | 3) {
+function bridgeTerrainEvidence(position: Readonly<WorldPoint>, rotationQuarterTurns: 0 | 1 | 2 | 3) {
   const axis = bridgeAxis(rotationQuarterTurns);
-  const center = sampleWildsTerrain(position.x, position.z);
-  const start = sampleWildsTerrain(position.x - axis.x, position.z - axis.z);
-  const end = sampleWildsTerrain(position.x + axis.x, position.z + axis.z);
+  const center = frameTerrain(position.x,position.z,position.origin);
+  const start = frameTerrain(position.x-axis.x,position.z-axis.z,position.origin);
+  const end = frameTerrain(position.x+axis.x,position.z+axis.z,position.origin);
   return { axis, center, start, end };
 }
 
-export function selectWildsTrailBridgeRotation(position: Readonly<{ x: number; z: number }>): 0 | 1 | null {
+export function selectWildsTrailBridgeRotation(position: Readonly<WorldPoint>): 0 | 1 | null {
   if (![position.x, position.z].every(Number.isFinite)) return null;
   for (const rotationQuarterTurns of [0, 1] as const) {
     const terrain = bridgeTerrainEvidence(position, rotationQuarterTurns);
@@ -800,7 +803,7 @@ export function selectWildsTrailBridgeRotation(position: Readonly<{ x: number; z
 
 export function createWildsTrailBridge(input: Readonly<{
   ownerReceizId: string;
-  position: Readonly<{ x: number; z: number }>;
+  position: Readonly<WorldPoint>;
   rotationQuarterTurns: number;
   lots: readonly WildsMaterialLotV1[];
   builder: WildsStewardBuilder;
@@ -826,7 +829,7 @@ export function createWildsTrailBridge(input: Readonly<{
   if (!waterSurface(center.surface)) throw new Error("wilds_steward_bridge_water_required");
   if (waterSurface(startTerrain.surface) || waterSurface(endTerrain.surface)) throw new Error("wilds_steward_bridge_bank_required");
   if (Math.abs(startTerrain.elevation - endTerrain.elevation) > 1.25) throw new Error("wilds_steward_bridge_grade_invalid");
-  if (input.existingStructures.some((structure) => Math.hypot(structure.position.x - input.position.x, structure.position.z - input.position.z) < 9.25)) {
+  if (input.existingStructures.some((structure) => worldDistance(structure.position, input.position) < 9.25)) {
     throw new Error("wilds_steward_structure_overlap");
   }
   const deckY = Math.round((Math.max(startTerrain.elevation, endTerrain.elevation) + .18) * 1_000_000) / 1_000_000;
@@ -843,7 +846,7 @@ export function createWildsTrailBridge(input: Readonly<{
     schema: "wildz.structure-identity.v1",
     blueprint: "trail-bridge",
     ownerReceizId: input.ownerReceizId,
-    position: { x: input.position.x, y: deckY, z: input.position.z },
+    position: { x: input.position.x, y: deckY, z: input.position.z, ...(input.position.origin ? {origin:input.position.origin} : {}) },
     rotationQuarterTurns,
     physical,
     consumedLotHeads: orderedLots.map((lot) => lot.head)
@@ -853,7 +856,7 @@ export function createWildsTrailBridge(input: Readonly<{
     structureId: `wildz:structure:trail-bridge:${identity}`,
     blueprint: "trail-bridge" as const,
     ownerReceizId: input.ownerReceizId,
-    position: freeze({ x: input.position.x, y: deckY, z: input.position.z }),
+    position: freeze({ x: input.position.x, y: deckY, z: input.position.z, ...(input.position.origin ? {origin:input.position.origin} : {}) }),
     rotationQuarterTurns,
     stage: "complete" as const,
     materials: freeze({ timber: 4 as const, stone: 2 as const }),

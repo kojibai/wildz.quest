@@ -127,7 +127,7 @@ export function createHarvestMandate(source: WildsResourceSource, partner: Porta
     consent,
     creatureSubjectId,
     creatureHead,
-    region: { x: source.regionX, z: source.regionZ },
+    region: { x: source.regionX, z: source.regionZ, ...(source.position?.origin ? { origin: { ...source.position.origin } } : {}) },
     professions: normalizedProfessions,
     allowedResourceIds: [source.sourceId],
     maxActions: 8,

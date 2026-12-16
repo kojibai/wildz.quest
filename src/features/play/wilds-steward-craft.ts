@@ -1,7 +1,9 @@
+import {worldDistance,validOrigin,gridCacheKey,type WorldPoint} from "./wilds-world-frame";
+import {frameTerrain} from "./wilds-addressed-terrain";
 import { NUMERIC_SPAN } from "./wilds-world-address";
 import type { WildsMaterialLotV1 } from "./wilds-steward-construction";
 import { selectWildsTrailBridgeRotation } from "./wilds-steward-construction";
-import { sampleWildsTerrain } from "./wilds-terrain-authority";
+
 import { WILDS_TERRAIN_TILE_SIZE } from "./wilds-terrain-authority";
 import { wildsTerrainObstaclesForTile } from "./wilds-terrain-obstacles";
 import {
@@ -24,7 +26,7 @@ export type WildsStewardBlueprintDefinition = Readonly<{
 
 export type WildsStewardPlacement = Readonly<{
   blueprintId: WildsStewardBlueprintId;
-  point: Readonly<{ x: number; z: number }>;
+  point: Readonly<WorldPoint>;
   rotationQuarterTurns: 0 | 1;
   valid: boolean;
   reason: string | null;
@@ -67,23 +69,23 @@ const CONSTRUCTION_SOURCE_LIMIT = 24;
 const CONSTRUCTION_SOURCE_CACHE_LIMIT = 128;
 const constructionSourceCache = new Map<string, readonly WildsResourceSource[]>();
 
-function constructionSourceCell(position: Readonly<{ x: number; z: number }>) {
+function constructionSourceCell(position: Readonly<WorldPoint>) {
   const x = Math.floor(position.x / CONSTRUCTION_SOURCE_CELL_SIZE);
   const z = Math.floor(position.z / CONSTRUCTION_SOURCE_CELL_SIZE);
   const maximum = NUMERIC_SPAN - .000001;
   return Object.freeze({
-    key: `${x}:${z}`,
+    key: gridCacheKey(x,z,position.origin),
     x: Math.max(-NUMERIC_SPAN, Math.min(maximum, (x + .5) * CONSTRUCTION_SOURCE_CELL_SIZE)),
     z: Math.max(-NUMERIC_SPAN, Math.min(maximum, (z + .5) * CONSTRUCTION_SOURCE_CELL_SIZE))
   });
 }
 
-export function constructionSourceCellKey(position: Readonly<{ x: number; z: number }>) {
+export function constructionSourceCellKey(position: Readonly<WorldPoint>) {
   return constructionSourceCell(position).key;
 }
 
 export function constructionSourcesNear(
-  position: Readonly<{ x: number; z: number }>,
+  position: Readonly<WorldPoint>,
   projectRegion: typeof projectWildsResourceRegion = projectWildsResourceRegion
 ): readonly WildsResourceSource[] {
   const cell = constructionSourceCell(position);
@@ -95,7 +97,7 @@ export function constructionSourcesNear(
   for (let dx = -1; dx <= 1; dx += 1) for (let dz = -1; dz <= 1; dz += 1) {
     let regionSources: readonly WildsResourceSource[];
     try {
-      regionSources = projectRegion(region.x + dx, region.z + dz);
+      regionSources = projectRegion(region.x + dx, region.z + dz,position.origin);
     } catch {
       continue;
     }
@@ -106,17 +108,17 @@ export function constructionSourcesNear(
   const tileX = Math.floor(cell.x / WILDS_TERRAIN_TILE_SIZE);
   const tileZ = Math.floor(cell.z / WILDS_TERRAIN_TILE_SIZE);
   for (let x = tileX - 2; x <= tileX + 2; x += 1) for (let z = tileZ - 2; z <= tileZ + 2; z += 1) {
-    for (const obstacle of wildsTerrainObstaclesForTile(x, z)) {
+    for (const obstacle of wildsTerrainObstaclesForTile(x, z,position.origin)) {
       if (obstacle.kind !== "tree" && obstacle.kind !== "rock") continue;
       const source = projectWildsResourceSourceForObstacle(obstacle);
       sources.set(source.sourceId, source);
     }
   }
   const projection = Object.freeze([...sources.values()]
-    .filter((source) => Math.hypot(source.position.x - cell.x, source.position.z - cell.z) <= CONSTRUCTION_SOURCE_RADIUS)
+    .filter((source) => worldDistance(source.position, cell) <= CONSTRUCTION_SOURCE_RADIUS)
     .sort((left, right) =>
-      Math.hypot(left.position.x - cell.x, left.position.z - cell.z)
-        - Math.hypot(right.position.x - cell.x, right.position.z - cell.z)
+      worldDistance(left.position, cell)
+        - worldDistance(right.position, cell)
         || left.sourceId.localeCompare(right.sourceId))
     .slice(0, CONSTRUCTION_SOURCE_LIMIT));
   if (cacheable) {
@@ -130,8 +132,8 @@ export function constructionSourcesNear(
   return projection;
 }
 
-function finitePoint(point: Readonly<{ x: number; z: number }>) {
-  return Number.isFinite(point.x) && Number.isFinite(point.z)
+function finitePoint(point: Readonly<WorldPoint>) {
+  return (point.origin===undefined || validOrigin(point.origin)) && Number.isFinite(point.x) && Number.isFinite(point.z)
     && Math.abs(point.x) <= NUMERIC_SPAN && Math.abs(point.z) <= NUMERIC_SPAN;
 }
 
@@ -173,13 +175,14 @@ export function projectWildsStewardCraft(input: Readonly<{
 }
 
 export function projectWildsStewardPlacement(input: Readonly<{
-  actorPosition: Readonly<{ x: number; z: number }>;
+  actorPosition: Readonly<WorldPoint>;
   blueprintId: WildsStewardBlueprintId;
-  point: Readonly<{ x: number; z: number }>;
+  point: Readonly<WorldPoint>;
 }>): WildsStewardPlacement {
   if (!finitePoint(input.actorPosition) || !finitePoint(input.point)) throw new Error("wilds_steward_placement_position_invalid");
-  const point = Object.freeze({ x: input.point.x, z: input.point.z });
-  if (Math.hypot(point.x - input.actorPosition.x, point.z - input.actorPosition.z) > 7) {
+  const origin = input.point.origin ?? input.actorPosition.origin;
+  const point = Object.freeze({ x: input.point.x, z: input.point.z, ...(origin ? {origin} : {}) });
+  if (worldDistance(point, input.actorPosition) > 7) {
     return Object.freeze({ blueprintId: input.blueprintId, point, rotationQuarterTurns: 0, valid: false, reason: "Move within reach before placing." });
   }
   if (input.blueprintId === "trail-bridge") {
@@ -188,7 +191,7 @@ export function projectWildsStewardPlacement(input: Readonly<{
       ? Object.freeze({ blueprintId: input.blueprintId, point, rotationQuarterTurns: 0, valid: false, reason: "Choose water held between two nearby level banks." })
       : Object.freeze({ blueprintId: input.blueprintId, point, rotationQuarterTurns, valid: true, reason: null });
   }
-  const terrain = sampleWildsTerrain(point.x, point.z);
+  const terrain = frameTerrain(point.x,point.z,point.origin);
   const water = terrain.surface === "shallow-water" || terrain.surface === "deep-water";
   return water
     ? Object.freeze({ blueprintId: input.blueprintId, point, rotationQuarterTurns: 0, valid: false, reason: "Choose living ground above the waterline." })

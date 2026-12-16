@@ -2,7 +2,7 @@
 import {riftCoordinate} from "./wilds-rift-travel";
 import {frameHeight,frameShape} from "./wilds-addressed-terrain";
 import {creationSnapshotForOrigin} from "./creation/physical-store";
-import {carryWorldPoint,projectWorldPoint,readWorldCoordinates} from "./wilds-world-frame";
+import {sameOrigin,carryWorldPoint,projectWorldPoint,readWorldCoordinates} from "./wilds-world-frame";
 
 import {applyCampAction, earnedFlashlight, emptyCamp, findFireSite, trailStatus, type CampAction} from "./wilds-trail-light";
 import {meetupDestination,WILDS_PRESENCE_TTL_MS} from "./multiplayer-core";
@@ -32,7 +32,7 @@ import { canOperateWildzCrewCard, mergeWildzCrewCustody, type WildzCrewCustody }
 import { isWildsCrewPhysicallyActive, settleWildsCrewCheckpointSlice, type WildsCrewActiveTrips } from "./wilds-crew-passive-settlement";
 import { nextWildsPartyTravelRevision } from "./wilds-party-transport";
 import { composeWildsInteriorConstruction } from "./wilds-construction-physics";
-import { createWildsWorldGeometrySelector } from "./wilds-world-geometry-selector";
+import { createWildsWorldGeometrySelector,geometryInFrame } from "./wilds-world-geometry-selector";
 import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { createNearestWildsHome, indexNearestWildsVisible, nearestWildsVisible } from "./wilds-nearest-visible";
 import { composeWildsBurrowPhysical } from "./wilds-burrow";
@@ -1883,7 +1883,8 @@ export function PlayCampaign({
     void refreshWalletAfterStewardSettlement({ replace: true });
   }, [refreshWalletAfterStewardSettlement, stewardPhiAwards]);
   const selectWorldGeometry = useMemo(createWildsWorldGeometrySelector, []);
-  const worldGeometry = useMemo(() => selectWorldGeometry(livingWorld.snapshot), [selectWorldGeometry, livingWorld.snapshot]);
+  const heldGeometry = useMemo(() => selectWorldGeometry(livingWorld.snapshot), [selectWorldGeometry, livingWorld.snapshot]);
+  const worldGeometry = useMemo(() => geometryInFrame(heldGeometry,state.player.origin),[heldGeometry,state.player.origin]);
   const sites = worldGeometry?.sites;
   const bosses = worldGeometry?.bosses;
   const structures = worldGeometry?.structures;
@@ -1928,8 +1929,8 @@ export function PlayCampaign({
   },[constructionTerrainTrigger,state.player.origin]);
   const siteRegion = wildsDiscoverySiteRegionForPosition(state.player);
   const sitePhysical = useMemo(
-    () => composeWildsConstructionTerrain(composeWildsInteriorConstruction(composeWildsBurrowPhysical(appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(siteRegion.x, siteRegion.z)),worldGeometry?.burrows),worldGeometry),constructionTerrainPads),
-    [siteRegion.x, siteRegion.z, worldGeometry,constructionTerrainPads]
+    () => composeWildsConstructionTerrain(composeWildsInteriorConstruction(composeWildsBurrowPhysical(appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(siteRegion.x, siteRegion.z,state.player.origin)),worldGeometry?.burrows),worldGeometry),constructionTerrainPads),
+    [siteRegion.x, siteRegion.z, worldGeometry,constructionTerrainPads,state.player.origin]
   );
   const siteRuntime = useMemo(() => prepareWildsSiteRuntime(sitePhysical), [sitePhysical]);
   const activeShowcase = state.siteSpace.spaceId === 'wildz.space.outer.v1' ? sitePhysical.buildingShowcases?.find(building =>
@@ -2846,8 +2847,8 @@ export function PlayCampaign({
   const atlasSitePhysical = useMemo(() => {
     if (!atlasPlanningActive || atlasRegionX === undefined || atlasRegionZ === undefined) return undefined;
     return composeWildsConstructionTerrain(composeWildsInteriorConstruction(composeWildsBurrowPhysical(
-      appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(atlasRegionX, atlasRegionZ)), worldGeometry?.burrows), worldGeometry), constructionTerrainPads);
-  }, [atlasPlanningActive, atlasRegionX, atlasRegionZ, worldGeometry, constructionTerrainPads]);
+      appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(atlasRegionX, atlasRegionZ,atlasBuildSite?.origin)), worldGeometry?.burrows), worldGeometry), constructionTerrainPads);
+  }, [atlasPlanningActive, atlasRegionX, atlasRegionZ, worldGeometry, constructionTerrainPads,atlasBuildSite?.origin]);
   const activeAtlasContext = useMemo(() => {
     if (!atlasPlanningActive || !atlasBuildSite || !atlasSitePhysical) return null;
     void creationWorldSnapshot;
@@ -2913,12 +2914,12 @@ export function PlayCampaign({
     && sameWildzPlayerCoordinate(component.ownerReceizId, ownerReceizId)
     && Math.hypot(component.transform.position.x - playerX, component.transform.position.z - playerZ) <= 6),
   [continuousBuilder.localComponents, ownerReceizId, playerX, playerZ]);
-  const queryStructures = useMemo(() => indexWildsPoints(Object.values(livingWorld.snapshot?.structures ?? {})
+  const queryStructures = useMemo(() => indexWildsPoints(Object.values(worldGeometry?.structures ?? {})
     .filter(structure => sameWildzPlayerCoordinate(structure.ownerReceizId, ownerReceizId)), structure => structure.position),
-  [livingWorld.snapshot?.structures, ownerReceizId]);
+  [worldGeometry?.structures, ownerReceizId]);
   const ownedStructures = queryStructures(state.player, 6);
   const querySites = useMemo(() => indexWildsPoints(Object.values(livingWorld.snapshot?.constructionSites ?? {})
-    .filter(site => site.stage !== "complete"), site => site.position), [livingWorld.snapshot?.constructionSites]);
+    .filter(site => site.stage !== "complete" && sameOrigin(site.position.origin,state.player.origin)), site => site.position), [livingWorld.snapshot?.constructionSites,state.player.origin]);
   const availableBed = useMemo(() => livingWorld.snapshot && !state.battle && aerialMode === "ground" && aquaticPresentation.mode !== "swim"
     ? selectWildsBedAtPlayer(livingWorld.snapshot, state.player, state.siteSpace) : null,
   [livingWorld.snapshot, state.battle, state.player, state.siteSpace, aerialMode, aquaticPresentation.mode]);
@@ -3235,7 +3236,7 @@ export function PlayCampaign({
       const region = wildsResourceRegionForPosition(state.player);
       const hay: WildsResourceSource[] = [];
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-        try { hay.push(...projectWildsResourceRegion(region.x + dx, region.z + dz).filter(source => source.kind === "hay")); }
+        try { hay.push(...projectWildsResourceRegion(region.x + dx, region.z + dz,state.player.origin).filter(source => source.kind === "hay")); }
         catch { /* Neighbouring regions outside world bounds have no sources. */ }
       }
       return hay;
@@ -3357,9 +3358,9 @@ export function PlayCampaign({
       if (timber.length !== definition.timber || stone.length !== definition.stone) throw new Error(`Gather ${definition.timber} timber and ${definition.stone} stone first.`);
       const priorAwards = new Set(Object.keys(livingWorld.snapshot?.stewardPhiAwards ?? {}));
       markPlaytest("placement", "start");
-      const projection = await definition.build(position, state.player, 0, [...timber, ...stone].map((lot) => lot.lotId));
+      const projection = await definition.build(state.player.origin ? { ...position, origin:state.player.origin } : position, state.player, 0, [...timber, ...stone].map((lot) => lot.lotId));
       markPlaytest("placement", "success");
-      const built = Object.values(projection.structures).find(item => item.blueprint === blueprint && item.position.x === position.x && item.position.z === position.z && sameWildzPlayerCoordinate(item.ownerReceizId, ownerReceizId));
+      const built = Object.values(projection.structures).find(item => item.blueprint === blueprint && sameOrigin(item.position.origin, state.player.origin) && item.position.x === position.x && item.position.z === position.z && sameWildzPlayerCoordinate(item.ownerReceizId, ownerReceizId));
       if (built) rememberJourney({ kind: "built", subjectId: built.structureId, companionId: activeAsset?.id, companionName: activeAsset?.manifest.name, label: `Built a ${definition.label}`, position: built.position });
       const award = Object.values(projection.stewardPhiAwards).find((candidate) => !priorAwards.has(candidate.awardId));
       setStewardPlacementMode(null);
@@ -4057,7 +4058,7 @@ export function PlayCampaign({
       if(state.siteSpace.spaceId==='wildz.space.outer.v1'){
         const region=wildsResourceRegionForPosition(state.player);
         const partners = new Map<WildsResourceSource["requirements"]["creature"], boolean>();
-        for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)for(const source of projectWildsResourceRegion(region.x+dx,region.z+dz)){
+        for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)for(const source of projectWildsResourceRegion(region.x+dx,region.z+dz,state.player.origin)){
           // A source outside the hand's horizontal reach cannot pass the 3D test.
           if (Math.abs(source.position.x - actor.x) > 3 || Math.abs(source.position.z - actor.z) > 3) continue;
           if(retiredClearanceSources.has(source.sourceId)||wildsBuildSceneryClearedAt(sitePhysical.sceneryClearance??[],source.position.x,source.position.z,.7))continue;

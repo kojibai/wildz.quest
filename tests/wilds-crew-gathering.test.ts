@@ -79,3 +79,12 @@ it("cannot substitute an allowed observation kind for actual harvest mandate aut
  const result=await runtime.execute({...prepared,authorizationCommand:{...prepared.authorizationCommand,commandKind:"commons.observe"}},null);
  assert.equal(result.ok,false);assert.equal(calls,0);assert.equal(await f.journal.command(prepared.commandDigest),null);
 });
+
+
+it("rejects an identically positioned worker in a distant world frame", async () => {
+  const { request } = await fixture();
+  const origin = { worldVersion: 11 as const, regionX: "2048000000000000000000000000000000", regionZ: "0", localX: 0, localZ: 0 };
+  await assert.rejects(prepareWildsCrewGathering({
+    ...request, actualWorkerPosition: { ...request.actualWorkerPosition, origin }
+  }), /physical_arrival_required/);
+});

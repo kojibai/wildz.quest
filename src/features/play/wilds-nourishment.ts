@@ -1,10 +1,11 @@
 import { NUMERIC_SPAN } from "./wilds-world-address";
 import { canonicalPortableCardJson } from "./portable-card";
 import { KAI_N_DAY_MICRO } from './kai-klok-moment';
-import { projectWildsBiome } from './wilds-biome';
+import {frameTerrain} from "./wilds-addressed-terrain";
+import {worldDistance,gridCacheKey,gridPoint,worldGridKey,type WorldPoint} from "./wilds-world-frame";
 import { WILDS_FLAGSHIP_LANDMARKS } from './wilds-landmarks';
-import { WILDS_LANDMARK_BLEND_APRON, WILDS_TERRAIN_TILE_SIZE, distanceToWildsMajorRoute, sampleWildsTerrain } from './wilds-terrain-authority';
-import { wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
+import { WILDS_LANDMARK_BLEND_APRON, WILDS_TERRAIN_TILE_SIZE, distanceToWildsMajorRoute } from './wilds-terrain-authority';
+import { biomeForWorldTile,wildsTerrainObstaclesForTile } from './wilds-terrain-obstacles';
 import { PLAYER_BREATH_CAPACITY_MICRO } from './player-breath-energy';
 import { wildsAnimalFoodSource, type WildsAnimalFoodReceipt } from './wilds-animal-ecology';
 import type { WildsLivestockState } from './wilds-livestock';
@@ -20,7 +21,7 @@ export type WildsNourishmentPlant = Readonly<{
   canopyHeight?: number;
   label: string;
   foodKind: WildsFoodKind;
-  position: Readonly<{ x: number; y: number; z: number }>;
+  position: Readonly<WorldPoint & {y:number}>;
   capacity: number;
   regrowthDays: number;
   fuelBreaths: number;
@@ -99,28 +100,29 @@ function freezePlant(plant: WildsNourishmentPlant) {
 }
 
 /** Stable terrain identities and dry, traversable ground determine the actual plants. */
-export function wildsNourishmentPlantsForTile(tileX: number, tileZ: number): readonly WildsNourishmentPlant[] {
+export function wildsNourishmentPlantsForTile(tileX: number, tileZ: number,origin?:WorldPoint["origin"]): readonly WildsNourishmentPlant[] {
   if (!Number.isSafeInteger(tileX) || !Number.isSafeInteger(tileZ) || Math.abs(tileX) > MAX_TILE || Math.abs(tileZ) > MAX_TILE) return [];
-  const key = `${tileX}:${tileZ}`, cached = tileCache.get(key);
+  const key = gridCacheKey(tileX,tileZ,origin), cached = tileCache.get(key);
   if (cached) return cached;
-  const biome = projectWildsBiome(tileX, tileZ, 0, 0), plants: WildsNourishmentPlant[] = [];
-  for (const tree of wildsTerrainObstaclesForTile(tileX, tileZ)) {
+  const tile=worldGridKey(tileX,tileZ,WILDS_TERRAIN_TILE_SIZE,origin);
+  const biome = biomeForWorldTile(tileX, tileZ, origin && tile), plants: WildsNourishmentPlant[] = [];
+  for (const tree of wildsTerrainObstaclesForTile(tileX, tileZ,origin)) {
     if (tree.kind !== 'tree') continue;
     const slot = Number(tree.id.split(':').at(-1));
-    plants.push(freezePlant({ sourceId: `wildz.nourishment.v1:${tileX}:${tileZ}:fruit-tree:${slot}`, kind: 'fruit-tree', terrainTreeId: tree.id, canopyHeight: tree.shape.kind === 'cylinder' ? tree.shape.height * .76 : 2.4,
+    plants.push(freezePlant({ sourceId: `wildz.nourishment.v1:${tile}:fruit-tree:${slot}`, kind: 'fruit-tree', terrainTreeId: tree.id, canopyHeight: tree.shape.kind === 'cylinder' ? tree.shape.height * .76 : 2.4,
       label: 'Wild fruit', foodKind: 'orchard-fruit', position: tree.position, capacity: 3, regrowthDays: 2, fuelBreaths: 1049.46 }));
   }
   for (let slot = 0; slot < biome.ecology.bushCount; slot++) {
     const x = quantize(tileX * WILDS_TERRAIN_TILE_SIZE + 0.8 + unit(biome.seed, 0x17d4eb2d + slot * 31) * (WILDS_TERRAIN_TILE_SIZE - 1.6));
     const z = quantize(tileZ * WILDS_TERRAIN_TILE_SIZE + 0.8 + unit(biome.seed, 0x61c64e6d + slot * 43) * (WILDS_TERRAIN_TILE_SIZE - 1.6));
-    const terrain = sampleWildsTerrain(x, z);
+    const terrain = frameTerrain(x,z,origin);
     if (terrain.slope > .55 || !['soil', 'grass'].includes(terrain.surface) || distanceToWildsMajorRoute(x, z) < .85
       || WILDS_FLAGSHIP_LANDMARKS.some(landmark => Math.hypot(x - landmark.position.x, z - landmark.position.z) < landmark.radius + WILDS_LANDMARK_BLEND_APRON)
-      || wildsTerrainObstaclesForTile(tileX, tileZ).some(obstacle => Math.hypot(x - obstacle.position.x, z - obstacle.position.z) < obstacle.radius + .7)) continue;
+      || wildsTerrainObstaclesForTile(tileX, tileZ,origin).some(obstacle => Math.hypot(x - obstacle.position.x, z - obstacle.position.z) < obstacle.radius + .7)) continue;
     const vegetable = slot % 3 === 0;
-    plants.push(freezePlant({ sourceId: `wildz.nourishment.v1:${tileX}:${tileZ}:${vegetable ? 'wild-vegetable' : 'berry-bush'}:${slot}`,
+    plants.push(freezePlant({ sourceId: `wildz.nourishment.v1:${tile}:${vegetable ? 'wild-vegetable' : 'berry-bush'}:${slot}`,
       kind: vegetable ? 'wild-vegetable' : 'berry-bush', label: vegetable ? 'Wild vegetables' : 'Wild berries',
-      foodKind: vegetable ? 'wild-vegetable' : 'wild-berries', position: { x, y: terrain.elevation, z },
+      foodKind: vegetable ? 'wild-vegetable' : 'wild-berries', position: { x, y: terrain.elevation, z, ...(origin ? {origin} : {}) },
       capacity: vegetable ? 2 : 3, regrowthDays: 1, fuelBreaths: vegetable ? 1399.28 : 699.64 }));
   }
   const result = Object.freeze(plants.sort((a, b) => a.sourceId.localeCompare(b.sourceId)));
@@ -129,10 +131,11 @@ export function wildsNourishmentPlantsForTile(tileX: number, tileZ: number): rea
   return result;
 }
 export function wildsNourishmentPlantById(sourceId: unknown): WildsNourishmentPlant | null {
-  if (typeof sourceId !== 'string' || sourceId.length > 160) return null;
-  const match = /^wildz\.nourishment\.v1:(-?(?:0|[1-9][0-9]{0,8})):(-?(?:0|[1-9][0-9]{0,8})):(fruit-tree|berry-bush|wild-vegetable):([0-9])$/.exec(sourceId);
+  if (typeof sourceId !== 'string' || sourceId.length > 8280) return null;
+  const match = /^wildz\.nourishment\.v1:(-?(?:0|[1-9][0-9]{0,8191})):(-?(?:0|[1-9][0-9]{0,8191})):(fruit-tree|berry-bush|wild-vegetable):([0-9])$/.exec(sourceId);
   if (!match) return null;
-  return wildsNourishmentPlantsForTile(Number(match[1]), Number(match[2])).find(plant => plant.sourceId === sourceId) ?? null;
+  const tile=gridPoint(match[1],match[2],WILDS_TERRAIN_TILE_SIZE);
+  return tile ? wildsNourishmentPlantsForTile(tile.x,tile.z,tile.origin).find(plant => plant.sourceId === sourceId) ?? null : null;
 }
 function validSourceState(value: unknown, plant: WildsNourishmentPlant): value is WildsNourishmentSourceState {
   return record(value) && exactKeys(value, ['schema', 'sourceId', 'cropDay', 'harvested', 'lastKaiUPulse'])
@@ -154,7 +157,7 @@ export function wildsNourishmentSourceAt(plant: WildsNourishmentPlant, checkpoin
     nextRegrowthKaiUPulse: Number(BigInt(cropDay + plant.regrowthDays) * KAI_N_DAY_MICRO) };
 }
 export function projectWildsNourishmentPlants(input: {
-  player: Readonly<{ x: number; z: number; y?: number }>;
+  player: Readonly<WorldPoint & {y?:number}>;
   radius: number;
   kaiUPulse: number;
   sourceStates?: WildsNourishmentSources;
@@ -165,8 +168,8 @@ export function projectWildsNourishmentPlants(input: {
   const radius = Math.min(input.radius, 96), result: (WildsNourishmentPlant & ReturnType<typeof wildsNourishmentSourceAt> & { distance: number; canGather: boolean })[] = [];
   const minX = Math.floor((input.player.x - radius) / WILDS_TERRAIN_TILE_SIZE), maxX = Math.floor((input.player.x + radius) / WILDS_TERRAIN_TILE_SIZE);
   const minZ = Math.floor((input.player.z - radius) / WILDS_TERRAIN_TILE_SIZE), maxZ = Math.floor((input.player.z + radius) / WILDS_TERRAIN_TILE_SIZE);
-  for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) for (const plant of wildsNourishmentPlantsForTile(x, z)) {
-    const distance = Math.hypot(input.player.x - plant.position.x, input.player.z - plant.position.z);
+  for (let z = minZ; z <= maxZ; z++) for (let x = minX; x <= maxX; x++) for (const plant of wildsNourishmentPlantsForTile(x, z,input.player.origin)) {
+    const distance = worldDistance(input.player,plant.position);
     if (distance > radius) continue;
     const crop = wildsNourishmentSourceAt(plant, input.sourceStates?.[plant.sourceId], input.kaiUPulse);
     const verticalReach = input.player.y === undefined || (Number.isFinite(input.player.y) && Math.abs(input.player.y - plant.position.y) <= WILDS_NOURISHMENT_VERTICAL_REACH);
@@ -281,7 +284,7 @@ export function gatherWildsNourishment(input: {
   sourceId: string;
   expectedSourceHead: string;
   kaiUPulse: number;
-  player: Readonly<{ x: number; y: number; z: number }>;
+  player: Readonly<WorldPoint & {y:number}>;
   spaceId: string;
   sourceStates?: WildsNourishmentSources;
 }) {
@@ -292,7 +295,7 @@ export function gatherWildsNourishment(input: {
   if (!plant) return reject(state, 'unknown-source');
   if (input.spaceId !== 'wildz.space.outer.v1') return reject(state, 'wrong-space');
   if (![input.player.x, input.player.y, input.player.z].every(Number.isFinite)
-    || Math.hypot(input.player.x - plant.position.x, input.player.z - plant.position.z) > WILDS_NOURISHMENT_GATHER_REACH
+    || worldDistance(input.player,plant.position) > WILDS_NOURISHMENT_GATHER_REACH
     || Math.abs(input.player.y - plant.position.y) > WILDS_NOURISHMENT_VERTICAL_REACH) return reject(state, 'out-of-reach');
   const crop = wildsNourishmentSourceAt(plant, (input.sourceStates ?? state.sources)[plant.sourceId], input.kaiUPulse);
   if (!crop.valid) return reject(state, 'invalid-source');

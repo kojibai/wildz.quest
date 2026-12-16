@@ -1,3 +1,4 @@
+import {terrainObstacleFromResourceId} from "../../features/play/wilds-resource-authority";
 import {canonicalPortableCardJson,sha256PortableBasis} from '../../features/play/portable-card';
 import {deriveWildsBuildingClearanceEventPayload,isWildsBuildingClearanceCandidate,projectWildsBuildingClearancePiles,WILDS_BUILDING_CLEARANCE_RULE_HEAD,type WildsBuildingClearanceEventPayload,type WildsBuildingClearanceV1,type WildsClearanceHistoricalContext,type WildsBuildingClearanceSourceCheckpoints} from '../../features/play/wilds-building-clearance';
 import {compileWorldCreationSource,projectWildsCreationPersistence,CREATION_WORLD_RULE} from '../../features/play/creation/world-source';
@@ -50,7 +51,7 @@ export function resolveWildsClearancePickupV128(command:WildsClearancePickupComm
   member={kind:'food',id:foodItem.itemId,foodItem,nourishment};
  }else{
   const match=/^wildz\.resource\.v1:terrain:(-?\d+):(-?\d+):(tree|rock):(\d+)$/.exec(pile.sourceId);
-  const obstacle=match&&wildsTerrainObstaclesForTile(Number(match[1]),Number(match[2])).find(item=>item.id===`wildz.terrain.v1:${match[1]}:${match[2]}:${match[3]}:${match[4]}`);
+  const obstacle = match && terrainObstacleFromResourceId(pile.sourceId);
   if(!obstacle)fail('material_source_invalid');const original=projectWildsResourceSourceForObstacle(obstacle);
   const basis={schema:'wildz.material-lot.v1' as const,lotId:`wildz:material:${pile.kind}:${digest({clearanceId:pile.clearanceId,pileId:pile.pileId,taken,owner}).slice(7)}`,kind:pile.kind,quantity:1 as const,quality:original.quality as WildsMaterialLotV1['quality'],ownerReceizId:owner,
    source:{sourceId:pile.sourceId,sourceHead:wildsClearancePileHeadV128(pile.clearanceId,pile.pileId,command.priorTaken),admittedSourceHead:pickupHead,kaiUPulse},contributors:{explorerReceizId:owner},authority:'source-proof-object' as const};
@@ -72,7 +73,7 @@ function neighborhood(world:WildsWorldProjection,id:string){
  const feet=solids.filter(s=>s.center.y-s.halfExtents.y<=bottom+.025);
  const regions=feet.map(s=>{const c=Math.abs(Math.cos(s.yaw)),v=Math.abs(Math.sin(s.yaw));return {minX:s.center.x-c*s.halfExtents.x-v*s.halfExtents.z-24,maxX:s.center.x+c*s.halfExtents.x+v*s.halfExtents.z+24,minZ:s.center.z-v*s.halfExtents.x-c*s.halfExtents.z-24,maxZ:s.center.z+v*s.halfExtents.x+c*s.halfExtents.z+24};});
  const intersects=(s:CreationSolid)=>regions.some(r=>{const c=Math.abs(Math.cos(s.yaw)),v=Math.abs(Math.sin(s.yaw)),x=c*s.halfExtents.x+v*s.halfExtents.z,z=v*s.halfExtents.x+c*s.halfExtents.z;return s.center.x+x>=r.minX&&s.center.x-x<=r.maxX&&s.center.z+z>=r.minZ&&s.center.z-z<=r.maxZ;});
- return {feet,regions,intersects};
+ return {feet,regions,intersects,origin:projectWildsCreationPersistence(world).creations[id]?.instance.pose.position.origin};
 }
 /** Only called on an explicit source action; never on movement/render frames. */
 export async function deriveWildsClearanceCommandV128(input:Readonly<{state:WildsResourceJournalV128;ownerReceizId:string;gameplayOwnerId:string;commands:readonly WildsResourceGameplayCommandV128[];buildingId:string;buildingHead:string;expectedHead:string;kaiUPulse:number;commandId:string}>):Promise<WildsClearanceDeriveCommandV128>{
@@ -84,11 +85,11 @@ export async function deriveWildsClearanceCommandV128(input:Readonly<{state:Wild
   for(let tx=Math.floor((s.center.x-x)/WILDS_TERRAIN_TILE_SIZE);tx<=Math.floor((s.center.x+x)/WILDS_TERRAIN_TILE_SIZE);tx++)for(let tz=Math.floor((s.center.z-z)/WILDS_TERRAIN_TILE_SIZE);tz<=Math.floor((s.center.z+z)/WILDS_TERRAIN_TILE_SIZE);tz++){tiles.add(`${tx}:${tz}`);if(tiles.size>CREATION_WORLD_RULE.maximumTerrainTiles)fail('footprint_budget');}}
  const materials:Record<string,WildsBuildingClearanceSourceCheckpoints['materials'][string]>={},food:Record<string,WildsBuildingClearanceSourceCheckpoints['food'][string]>={};
  for(const tile of [...tiles].sort()){const [x,z]=tile.split(':').map(Number);
-  for(const obstacle of wildsTerrainObstaclesForTile(x,z)){const source=projectWildsResourceSourceForObstacle(obstacle),head=input.state.frontiers[`material:${source.sourceId}`];
+  for(const obstacle of wildsTerrainObstaclesForTile(x,z,neighborhoodOfBuilding.origin)){const source=projectWildsResourceSourceForObstacle(obstacle),head=input.state.frontiers[`material:${source.sourceId}`];
    const checkpoint=head?(all.map(row=>row.world.harvestedSources[source.sourceId]).find(row=>row?.head===head)??fail('material_frontier_missing')):null;
    if(checkpoint&&Number(checkpoint.lastHarvestKaiPulse)>input.kaiUPulse)fail('source_time_stale');
    materials[source.sourceId]=checkpoint;}
-  for(const plant of wildsNourishmentPlantsForTile(x,z)){const crop=wildsNourishmentSourceAt(plant,undefined,input.kaiUPulse),head=input.state.frontiers[`food:${plant.sourceId}:${crop.cropDay}`];
+  for(const plant of wildsNourishmentPlantsForTile(x,z,neighborhoodOfBuilding.origin)){const crop=wildsNourishmentSourceAt(plant,undefined,input.kaiUPulse),head=input.state.frontiers[`food:${plant.sourceId}:${crop.cropDay}`];
    if(all.some(row=>(row.nourishment.sources[plant.sourceId]?.lastKaiUPulse??0)>input.kaiUPulse))fail('source_time_stale');
    food[plant.sourceId]=head?(all.map(row=>row.nourishment.sources[plant.sourceId]).find(row=>row&&wildsNourishmentSourceAt(plant,row,input.kaiUPulse).head===head)??fail('food_frontier_missing')):null;}
  }

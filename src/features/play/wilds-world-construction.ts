@@ -1,3 +1,4 @@
+import {validOrigin,type WorldPoint} from "./wilds-world-frame";
 import { NUMERIC_SPAN } from "./wilds-world-address";
 import { architecturalSnap } from "./wilds-architectural-snap";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
@@ -6,7 +7,7 @@ import { WILDS_BUILD_FLAT_APRON, projectWildsBuildFootprint } from './wilds-buil
 // Disposable local blueprint geometry only. Nothing in this module publishes
 // physical world state or consumes material authority.
 
-export type WildsConstructionPoint3 = Readonly<{ x: number; y: number; z: number }>;
+export type WildsConstructionPoint3 = Readonly<WorldPoint & {y:number}>;
 type Point3 = WildsConstructionPoint3;
 type Box = Readonly<{ center: Point3; halfExtents: Point3 }>;
 
@@ -210,7 +211,7 @@ function blueprintDigest(blueprint: WildsBlueprintPreview) {
 }
 
 function finitePoint(point: Point3) {
-  return Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z)
+  return (point.origin === undefined || validOrigin(point.origin)) && Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z)
     && Math.abs(point.x) <= NUMERIC_SPAN && Math.abs(point.z) <= NUMERIC_SPAN && Math.abs(point.y) <= 100_000;
 }
 
@@ -443,6 +444,7 @@ export function previewWildsBlueprintPlacement(input: WildsBlueprintPlacementInp
     && Math.abs(input.pointer.x - supportPiece.geometry.center.x) <= supportPiece.geometry.halfExtents.x + .25
     && Math.abs(input.pointer.z - supportPiece.geometry.center.z) <= supportPiece.geometry.halfExtents.z + .25;
   const position = freeze({
+    ...(input.pointer.origin ? {origin:input.pointer.origin} : {}),
     x: architectural?.x ?? (input.snapVersion === 2 && input.surfaceSnap && anchor && ["door", "window"].includes(input.kind) ? anchor.position.x : quantize(anchor && catalog.support !== "terrain" && !surfaceOffset ? anchor.position.x : input.pointer.x, .5)),
     y: quantize(baseY + rotated.y + input.heightStep * .5, .000001),
     z: architectural?.z ?? (input.snapVersion === 2 && input.surfaceSnap && anchor && ["door", "window"].includes(input.kind) ? anchor.position.z : quantize(anchor && catalog.support !== "terrain" && !surfaceOffset ? anchor.position.z : input.pointer.z, .5))

@@ -1,3 +1,5 @@
+import {validOrigin,type WorldPoint} from "./wilds-world-frame";
+import {isAddressedResourceId} from "./wilds-resource-authority";
 import { NUMERIC_SPAN } from "./wilds-world-address";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 
@@ -33,7 +35,7 @@ export type WildsCreatureMandateV1 = Readonly<{
   creatureSubjectId: string;
   creatureHead: string;
   consentDigest: string;
-  region: Readonly<{ x: number; z: number }>;
+  region: Readonly<WorldPoint>;
   professions: readonly string[];
   allowedResourceIds: readonly string[];
   maxActions: number;
@@ -63,9 +65,9 @@ function boundedInteger(value: number, maximum = 100) {
   return Number.isSafeInteger(value) && value >= 0 && value <= maximum;
 }
 
-function canonicalStrings(values: readonly string[], allowEmpty = false) {
+function canonicalStrings(values: readonly string[], allowEmpty = false, resources = false) {
   if (!Array.isArray(values) || (!allowEmpty && values.length === 0) || values.length > 32
-    || values.some((value) => !IDENTIFIER.test(value))) {
+    || values.some((value) => !IDENTIFIER.test(value) && !(resources && isAddressedResourceId(value)))) {
     throw new Error("wilds_creature_mandate_values_invalid");
   }
   const result = [...new Set(values)].sort((left, right) => left.localeCompare(right));
@@ -137,7 +139,7 @@ export function createWildsCreatureMandate(input: Readonly<{
   consent: WildsCreatureConsentProjectionV1;
   creatureSubjectId: string;
   creatureHead: string;
-  region: Readonly<{ x: number; z: number }>;
+  region: Readonly<WorldPoint>;
   professions: readonly string[];
   allowedResourceIds: readonly string[];
   maxActions: number;
@@ -150,8 +152,9 @@ export function createWildsCreatureMandate(input: Readonly<{
     throw new Error("wilds_creature_mandate_consent_invalid");
   }
   const professions = canonicalStrings(input.professions);
-  const allowedResourceIds = canonicalStrings(input.allowedResourceIds, true);
+  const allowedResourceIds = canonicalStrings(input.allowedResourceIds, true,true);
   if (professions.some((profession) => !input.consent.acceptedProfessions.includes(profession))
+    || (input.region.origin !== undefined && !validOrigin(input.region.origin))
     || !Number.isSafeInteger(input.region.x) || !Number.isSafeInteger(input.region.z)
     || Math.abs(input.region.x) > NUMERIC_SPAN / 128 || Math.abs(input.region.z) > NUMERIC_SPAN / 128
     || !Number.isSafeInteger(input.maxActions) || input.maxActions < 1 || input.maxActions > input.consent.maxActions

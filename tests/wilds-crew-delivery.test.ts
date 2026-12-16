@@ -66,3 +66,12 @@ it("delivery retains pending lot reservation after ambiguous completion and reco
  const restored=createWildsCrewDelivery({authorizeCapability,journal:createWildsCrewJournal("sdk-owner",f.db),authorize,observeKaiUPulse:()=>1000000,lookup:async()=>queue.current(),admit:async()=>{throw new Error("must not redispatch");}});
  assert.equal((await restored.recover(prepared.commandDigest)).ok,true);assert.equal(saves,1);assert.equal(await f.journal.reservation(prepared.lotIds[0]!),null);
 });
+
+
+it("rejects an identically positioned worker in a distant world frame", async () => {
+  const { request } = await fixture();
+  const origin = { worldVersion: 11 as const, regionX: "2048000000000000000000000000000000", regionZ: "0", localX: 0, localZ: 0 };
+  await assert.rejects(prepareWildsCrewDelivery({
+    ...request, actualWorkerPosition: { ...request.actualWorkerPosition, origin }
+  }), /physical_arrival_required/);
+});

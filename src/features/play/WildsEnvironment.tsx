@@ -239,7 +239,7 @@ export function WildsEnvironment({
   }, [centerX, centerZ, missionProgress, outer, worldMastery]);
 
   const sceneryClearance = siteRuntime.physical.sceneryClearance ?? EMPTY_VALUES;
-  const physicalObstacles = useMemo(() => outer ? filterWildsBuildScenery(tiles.flatMap((tile) => wildsTerrainObstaclesForTile(tile.tileX, tile.tileZ)),sceneryClearance) : EMPTY_VALUES, [outer, tiles,sceneryClearance]);
+  const physicalObstacles = useMemo(() => outer ? filterWildsBuildScenery(tiles.flatMap((tile) => wildsTerrainObstaclesForTile(tile.tileX, tile.tileZ,player.origin)),sceneryClearance) : EMPTY_VALUES, [outer, tiles,sceneryClearance,player.origin]);
   const projectResourcePlacements = useMemo(createWildsResourcePlacementProjector, []);
   const { trees, rocks } = useMemo(() => projectResourcePlacements(physicalObstacles, livingWorld?.harvestedSources, kaiUPulse, activeWorkSource),
     [projectResourcePlacements, physicalObstacles, livingWorld?.harvestedSources, kaiUPulse, activeWorkSource]);

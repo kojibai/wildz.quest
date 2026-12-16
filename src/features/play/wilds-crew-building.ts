@@ -1,10 +1,10 @@
+import { sameOrigin, worldDistance } from "./wilds-world-frame";
 import { createWildsCrewSourceRuntime, type WildsCrewMaterialCapabilityAuthorization } from "./wilds-crew-source-runtime";
 import { settleWildsBuild } from "./wilds-steward-build-settlement";
 import { wildsWorldSourceEmission } from "./wilds-world-genesis";
 import { reverifyWildsCreatureMandate, type WildsCreatureMandateV1 } from "./wilds-creature-mandate";
 import { WILDS_COMMAND_LAW } from "./wilds-world-constitution";
 import { completeWildsConstructionSite, verifyWildsConstructionSite } from "./wilds-construction-site";
-import { WILDS_EMISSION_REGION_SIZE } from "./wilds-grove-genesis";
 import type { WildsWorldCommand } from "./wilds-world-service";
 import { digestReceizCanonicalV122 } from "@receiz/sdk";
 import type { validateWildsCrewMandateCommand, WildsCrewCommand } from "../../lib/receiz/wilds-crew-mandate";
@@ -17,7 +17,7 @@ import { canWildsCrewTravel } from "./wilds-crew-physical-navigation";
 import type { AdventureCardCondition } from "./adventure/card-condition";
 import { verifyKaiTemporalRoot, type KaiTemporalRoot } from "./kai-temporal-root";
 import { canonicalPortableCardJson, sha256PortableBasis, verifyAnyWildsCard, type PortableCardAsset } from "./portable-card";
-import { createWildsStewardStructureOperation, verifyWildsStructure, verifyWildsMaterialLot } from "./wilds-steward-construction";
+import { createWildsStewardStructureOperation, verifyWildsStructure, verifyWildsMaterialLot, wildsStewardRegionId } from "./wilds-steward-construction";
 import type { WildsWorldProjection } from "./wilds-world-state";
 import type {WildsMaterialAdmissionFence} from "./wilds-material-edge-admission";
 import type { WildsCrewNavigationPoint } from "./wilds-crew-navigation";
@@ -55,9 +55,9 @@ export async function prepareWildsCrewBuilding(input:Readonly<{
  if(!disposition||condition.assetId!==card.id||!canWildsCrewTravel(condition)||condition.fatigue>=disposition.restAtFatigue)return fail("condition_unwilling");
  const site=projection.constructionSites[request.siteId],p=request.actualWorkerPosition;
  if(!site||!verifyWildsConstructionSite(site)||site.head!==request.siteHead)return fail("site_head_stale");
- if(request.spaceId!=="wildz.space.outer.v1"||![p.x,p.y,p.z].every(Number.isFinite)||Math.hypot(p.x-site.position.x,p.y-site.position.y,p.z-site.position.z)>6
- ||Math.hypot(job.target.x-site.position.x,job.target.y-site.position.y,job.target.z-site.position.z)>6)return fail("physical_arrival_required");
- const regionId=`region:${Math.floor(site.position.x/WILDS_EMISSION_REGION_SIZE)}:${Math.floor(site.position.z/WILDS_EMISSION_REGION_SIZE)}`;
+ if(request.spaceId!=="wildz.space.outer.v1"||![p.x,p.y,p.z].every(Number.isFinite)||Math.hypot(worldDistance(p,site.position),p.y-site.position.y)>6
+ ||Math.hypot(worldDistance(job.target,site.position),job.target.y-site.position.y)>6)return fail("physical_arrival_required");
+ const regionId=wildsStewardRegionId(site.position);
  if(regionId!==job.regionId)return fail("region_binding_invalid");
  const lotIds=site.contributedLots.map(lot=>lot.lotId).sort();
  if(!lotIds.length||lotIds.length>6||new Set(lotIds).size!==lotIds.length)return fail("lots_invalid");
@@ -67,13 +67,13 @@ export async function prepareWildsCrewBuilding(input:Readonly<{
  const kai=verifyKaiTemporalRoot(request.kai);
  const sourceWorkerId=`creature:${sha256PortableBasis(card.id).slice(0,32)}`,sourceWorkerHead=sha256PortableBasis(card.proof.digest),mandate=request.sourceMandate;
  if(!reverifyWildsCreatureMandate(mandate,{creatureHead:sourceWorkerHead,kaiUPulse:kai.uPulse,revokedMandateIds:request.revokedSourceMandateIds??[]}).ok
- ||mandate.creatureSubjectId!==sourceWorkerId||!mandate.professions.includes("build")||mandate.region.x!==Math.floor(site.position.x/WILDS_EMISSION_REGION_SIZE)
- ||mandate.region.z!==Math.floor(site.position.z/WILDS_EMISSION_REGION_SIZE)||mandate.maxActions<1)return fail("source_mandate_invalid");
+ ||mandate.creatureSubjectId!==sourceWorkerId||!mandate.professions.includes("build")||!sameOrigin(mandate.region.origin,site.position.origin)||mandate.region.x!==Math.floor(site.position.x/128)
+ ||mandate.region.z!==Math.floor(site.position.z/128)||mandate.maxActions<1)return fail("source_mandate_invalid");
  const completed=completeWildsConstructionSite({site,expectedSiteHead:site.head,lots,workerReceizId:binding.ownerReceizId,
  creature:{subjectId:sourceWorkerId,head:sourceWorkerHead},existingStructures:Object.values(projection.structures),kaiUPulse:kai.uPulse});
  const operation=createWildsStewardStructureOperation({structure:completed.structure,lots,ownerReceizId:completed.structure.ownerReceizId,actorReceizId:binding.ownerReceizId,playerHead:sha256PortableBasis(binding.ownerReceizId)});
  const settlement=settleWildsBuild({operation,currentEmission:wildsWorldSourceEmission(projection),actorId:binding.ownerReceizId});
- const command:BuildingSource["command"]={type:"construction.site.work",siteId:site.siteId,siteHead:site.head,actorPosition:{x:p.x,z:p.z},mandate,...settlement,
+ const command:BuildingSource["command"]={type:"construction.site.work",siteId:site.siteId,siteHead:site.head,actorPosition:{x:p.x,z:p.z,...(p.origin ? {origin:{...p.origin}} : {})},mandate,...settlement,
  cardProofDigest:card.proof.digest,kai,commandId:`crew:build:${sha256PortableBasis(job.head).slice(7)}`};
  const source:BuildingSource={...binding,command,regionId,lotHeads:lots.map(lot=>({lotId:lot.lotId,head:lot.head})),expectedSiteHead:completed.site.head,
  expectedStructure:{structureId:completed.structure.structureId,head:completed.structure.head},arrival:{position:p,spaceId:request.spaceId,kaiUPulse:kai.uPulse}};

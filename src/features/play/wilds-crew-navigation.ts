@@ -1,5 +1,6 @@
+import { projectWorldPoint, type WorldPoint } from "./wilds-world-frame";
 /** Navigation consumes canonical physical admission; it never grants a genome ability. */
-export type WildsCrewNavigationPoint = { x: number; y: number; z: number };
+export type WildsCrewNavigationPoint = WorldPoint & { y: number };
 export type WildsCrewNavigationMode = "walk" | "flight" | "swim";
 export type WildsCrewNavigationSample = { allowed: boolean; y: number };
 /**
@@ -40,10 +41,12 @@ export function planWildsCrewPath(input: WildsCrewNavigationAuthority & {
   if (!finitePoint(input.start) || !finitePoint(input.target) || !Number.isFinite(cell) || cell < .1 || cell > 16 || !Number.isInteger(budget) || budget < 1 || budget > 4096 || !Number.isFinite(radius) || radius < cell || radius > 256) return result("invalid-input");
   if (!permitted(input)) return result("mode-not-permitted");
   const out: WildsCrewNavigationSample = { allowed: false, y: NaN };
-  const start = { ...input.start }, target = { ...input.target };
+  const localTarget = projectWorldPoint(input.target, input.start.origin);
+  if (!localTarget) return result("unreachable");
+  const start = { ...input.start }, target = { ...localTarget };
   if (!sample(input, input.start, start, out)) return result("blocked-start");
   start.y = out.y;
-  if (!sample(input, input.target, target, out)) return result("blocked-target");
+  if (!sample(input, localTarget, target, out)) return result("blocked-target");
   target.y = out.y;
   if (Math.hypot(start.x - target.x, start.z - target.z) > radius) return result("unreachable");
   if (Math.hypot(start.x - target.x, start.y - target.y, start.z - target.z) < 1e-6) return result("arrived");
@@ -69,7 +72,7 @@ export function planWildsCrewPath(input: WildsCrewNavigationAuthority & {
       const existing = nodes.get(key);
       if (existing?.closed) continue;
       if (!existing && nodes.size >= budget) { limited = true; continue; }
-      const p = { x: start.x + ix * cell, y: current.p.y, z: start.z + iz * cell };
+      const p = { ...(start.origin ? { origin: start.origin } : {}), x: start.x + ix * cell, y: current.p.y, z: start.z + iz * cell };
       if (!sample(input, current.p, p, out)) continue;
       p.y = out.y;
       const cost = current.cost + Math.hypot(p.x - current.p.x, p.y - current.p.y, p.z - current.p.z);

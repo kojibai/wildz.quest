@@ -1,3 +1,4 @@
+import {terrainObstacleFromResourceId} from "./wilds-resource-authority";
 import {creationFrameOffset,offsetSolids} from "./creation/frame";
 import { wildsProductionPlacementGradesGround } from './wilds-world-construction';
 import { constructionGeometryForCollections } from './wilds-construction-neighborhood';
@@ -68,7 +69,7 @@ function canonicalSourceId(id: unknown): id is string {
   if (wildsNourishmentPlantById(id)) return true;
   const match = /^wildz\.resource\.v1:terrain:(-?\d+):(-?\d+):(tree|rock):(\d+)$/.exec(id);
   if (!match) return false;
-  const obstacle = wildsTerrainObstaclesForTile(Number(match[1]), Number(match[2])).find(item => item.id === `wildz.terrain.v1:${match[1]}:${match[2]}:${match[3]}:${match[4]}`);
+  const obstacle = terrainObstacleFromResourceId(id);
   return !!obstacle && projectWildsResourceSourceForObstacle(obstacle).sourceId === id;
 }
 function assertCheckpoints(value: WildsBuildingClearanceSourceCheckpoints) {
@@ -171,10 +172,11 @@ export function deriveWildsBuildingClearance(input: WildsBuildingClearanceInputs
     .sort((a, b) => constructionProofDigest(a).localeCompare(constructionProofDigest(b)));
   if (!footprints.length) throw Error('wilds_clearance_footprint_invalid');
   const retired = new Set([...input.sourceCheckpoints.retiredSourceIds, ...historyIds(input.world)]);
+  const frame = source?.instance.pose.position.origin;
   const candidates = new Map<string, Omit<WildsClearanceSource, 'position'> & { origin: Point }>();
   for (const [x, z] of tilesForFootprints(footprints)) {
     const clearedTrees = new Set<string>();
-    for (const obstacle of wildsTerrainObstaclesForTile(x, z)) {
+    for (const obstacle of wildsTerrainObstaclesForTile(x, z,frame)) {
       const radius = Math.max(obstacle.radius, obstacle.kind === 'tree' ? obstacle.visualScale * 1.4 : obstacle.radius);
       if (!wildsBuildSceneryClearedAt(footprints, obstacle.position.x, obstacle.position.z, radius)) continue;
       if (obstacle.kind === 'tree') clearedTrees.add(obstacle.id);
@@ -190,7 +192,7 @@ export function deriveWildsBuildingClearance(input: WildsBuildingClearanceInputs
         lastHarvestKaiPulse: current.lastHarvestKaiPulse, currentKaiPulse: String(input.kaiUPulse) }).availableCapacity;
       candidates.set(original.sourceId, { sourceId: original.sourceId, sourceHead: current.head, kind: original.kind as 'timber' | 'stone', remaining, origin: original.position });
     }
-    for (const plant of wildsNourishmentPlantsForTile(x, z)) {
+    for (const plant of wildsNourishmentPlantsForTile(x, z,frame)) {
       if (!(plant.terrainTreeId && clearedTrees.has(plant.terrainTreeId)) && !wildsBuildSceneryClearedAt(footprints, plant.position.x, plant.position.z, .35)) continue;
       if (retired.has(plant.sourceId)) continue;
       if (!own(input.sourceCheckpoints.food, plant.sourceId)) throw Error(`wilds_clearance_checkpoint_missing:${plant.sourceId}`);
@@ -202,7 +204,7 @@ export function deriveWildsBuildingClearance(input: WildsBuildingClearanceInputs
         cropDay: crop.cropDay, remaining: crop.remaining, origin: plant.position });
     }
   }
-  const frame = source?.instance.pose.position.origin;
+
   const terrain = [...projectWildsConstructionTerrain(input.world,frame),...(input.historicalContext?.terrain??[])];
   const established = [...Object.values(projectWildsCreationPersistence(input.world).creations).filter(item => item.instance.instanceId !== input.buildingId)
     .flatMap(item => {
@@ -223,7 +225,7 @@ export function deriveWildsBuildingClearance(input: WildsBuildingClearanceInputs
       const key = `${x}:${z}`;
       let obstacles = survivingScenery.get(key);
       if (!obstacles) {
-        obstacles = wildsTerrainObstaclesForTile(x, z).filter(obstacle => !retired.has(projectWildsResourceSourceForObstacle(obstacle).sourceId)
+        obstacles = wildsTerrainObstaclesForTile(x, z,frame).filter(obstacle => !retired.has(projectWildsResourceSourceForObstacle(obstacle).sourceId)
           && !wildsBuildSceneryClearedAt(clearFootprints, obstacle.position.x, obstacle.position.z,
             Math.max(obstacle.radius, obstacle.kind === 'tree' ? obstacle.visualScale * 1.4 : obstacle.radius)));
         survivingScenery.set(key, obstacles);

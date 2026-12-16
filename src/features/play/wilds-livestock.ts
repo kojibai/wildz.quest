@@ -1,3 +1,4 @@
+import {worldDistance,type WorldPoint} from "./wilds-world-frame";
 import { nearbyWildsConstruction } from './wilds-construction-neighborhood';
 import { KAI_N_DAY_MICRO } from './kai-klok-moment';
 import { creatureForm } from './creature-catalog';
@@ -126,10 +127,10 @@ export function selectWildsLivestockShelter(world: WildsHusbandryWorld, player: 
 }
 function nearestLivestockShelter(world: WildsHusbandryWorld, player: { x: number; z: number }, spaceId: string, resolve: (id: string) => WildsLivestockShelter | null) {
   const ids = [...nearbyWildsConstruction(world.constructionComponents, player, 8).filter(c => ['garden', 'habitat', 'room'].includes(c.kind)
-    && Math.hypot(c.transform.position.x - player.x, c.transform.position.z - player.z) <= 8).map(c => c.componentId), ...Object.keys(world.creations ?? {})];
+    && worldDistance(c.transform.position, player) <= 8).map(c => c.componentId), ...Object.keys(world.creations ?? {})];
   return ids.map(resolve).filter((source): source is WildsLivestockShelter => Boolean(source && source.spaceId === spaceId
-    && Math.hypot(source.position.x - player.x, source.position.z - player.z) <= 8))
-    .sort((a, b) => Math.hypot(a.position.x - player.x, a.position.z - player.z) - Math.hypot(b.position.x - player.x, b.position.z - player.z) || a.shelterId.localeCompare(b.shelterId))[0] ?? null;
+    && worldDistance(source.position, player) <= 8))
+    .sort((a, b) => worldDistance(a.position, player) - worldDistance(b.position, player) || a.shelterId.localeCompare(b.shelterId))[0] ?? null;
 }
 
 /** Verify each shelter once per immutable world snapshot; movement only checks reach. */
@@ -144,7 +145,7 @@ export function createWildsLivestockShelterSelector() {
     });
   };
 }
-type AnimalView = { player: { x: number; z: number; y?: number }; radius: number; kaiUPulse: number; sourceStates?: WildsAnimalSources; spaceId?: string };
+type AnimalView = { player: WorldPoint & {y?:number}; radius: number; kaiUPulse: number; sourceStates?: WildsAnimalSources; spaceId?: string };
 
 export function projectWildsWildAnimals(input: AnimalView) {
   return animalsInRange(input, projectWildsWildAnimalPosition);
@@ -184,7 +185,7 @@ function animalsInRange(input: AnimalView, readMotion: typeof projectWildsWildAn
   const anchorReach = radius + WILDS_MAX_ANIMAL_HABITAT_RADIUS + .000001;
   for (let z = minZ; z <= maxZ; z++)
     for (let x = minX; x <= maxX; x++)
-      for (const animal of wildsWildAnimalsForTile(x, z)) {
+      for (const animal of wildsWildAnimalsForTile(x, z,input.player.origin)) {
         if (Math.hypot(playerX - animal.anchor.x, playerZ - animal.anchor.z) > anchorReach) continue;
         const motion = readMotion(animal, input.kaiUPulse), source = input.sourceStates?.[animal.animalId];
         const distance = Math.hypot(playerX - motion.position.x, playerZ - motion.position.z);
@@ -219,7 +220,7 @@ function checkAnimal(input: AnimalRequest) {
   const animal = wildsWildAnimalById(input.animalId); if (!animal) return 'unknown-animal' as const;
   if (input.spaceId !== 'wildz.space.outer.v1') return 'wrong-space' as const;
   const motion = projectWildsWildAnimalPosition(animal, input.kaiUPulse);
-  if (![input.player.x, input.player.y, input.player.z].every(Number.isFinite) || Math.hypot(input.player.x - motion.position.x, input.player.z - motion.position.z) > WILDS_ANIMAL_INTERACTION_REACH
+  if (![input.player.x, input.player.y, input.player.z].every(Number.isFinite) || worldDistance(input.player, motion.position) > WILDS_ANIMAL_INTERACTION_REACH
     || Math.abs(input.player.y - motion.position.y) > 1.8) return 'out-of-reach' as const;
   const source = (input.sourceStates ?? input.state.animals)[input.animalId];
   if (input.expectedAnimalHead !== wildsAnimalHead(input.animalId, source)) return 'stale-animal' as const;
@@ -251,7 +252,7 @@ export function captureWildsLivestock(input: AnimalRequest & { shelterId: string
   const animal = wildsWildAnimalById(input.animalId)!;
   if (!animal.capturable) return reject(input.state, 'not-livestock');
   const shelter = resolveWildsLivestockShelter(input.world, input.shelterId, input.ownerReceizId);
-  if (!shelter || shelter.spaceId !== input.spaceId || Math.hypot(shelter.position.x - input.player.x, shelter.position.z - input.player.z) > 8) return reject(input.state, 'shelter-unready');
+  if (!shelter || shelter.spaceId !== input.spaceId || worldDistance(shelter.position, input.player) > 8) return reject(input.state, 'shelter-unready');
   const occupants = Object.values(input.sourceStates ?? input.state.animals).filter(s => s.status === 'captured' && s.shelterId === input.shelterId).length;
   if (occupants >= shelter.capacity) return reject(input.state, 'shelter-full');
   const source: WildsAnimalState = { schema: 'wildz.animal-state.v1', animalId: animal.animalId, status: 'captured', ownerReceizId: input.ownerReceizId,
@@ -268,7 +269,7 @@ export function collectWildsLivestock(input: { state: WildsLivestockState; owner
   if (!animal?.product || !source || source.status !== 'captured' || source.ownerReceizId !== input.ownerReceizId) return reject(state, 'not-livestock');
   const shelter = resolveWildsLivestockShelter(input.world, source.shelterId!, input.ownerReceizId);
   if (!shelter || shelter.head !== source.shelterHead || shelter.spaceId !== input.spaceId) return reject(state, 'shelter-unready');
-  if (![input.player.x, input.player.y, input.player.z].every(Number.isFinite) || Math.hypot(input.player.x - shelter.position.x, input.player.z - shelter.position.z) > 4
+  if (![input.player.x, input.player.y, input.player.z].every(Number.isFinite) || worldDistance(input.player, shelter.position) > 4
     || Math.abs(input.player.y - shelter.position.y) > 1.8) return reject(state, 'out-of-reach');
   const day = Number(BigInt(input.kaiUPulse) / KAI_N_DAY_MICRO);
   if (input.kaiUPulse - source.capturedKaiUPulse! < Number(KAI_N_DAY_MICRO) || source.lastProductDay === day) return reject(state, 'not-ready');

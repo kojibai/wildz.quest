@@ -1,3 +1,4 @@
+import {worldDistance,type WorldPoint} from "./wilds-world-frame";
 import type { WildsLandmarkDefinition } from "./wilds-landmarks";
 
 export type WildsSettlementDistrictId = "trail-gate" | "dawn-commons" | "mosslight-atelier" | "cartographer-house" | "monument-walk";
@@ -68,6 +69,6 @@ export const WAYFINDER_HOLLOW: WildsSettlementDefinition = {
 
 export const WILDS_SETTLEMENTS: readonly WildsSettlementDefinition[] = [WAYFINDER_HOLLOW];
 
-export function settlementAtPosition(position: { x: number; z: number }) {
-  return WILDS_SETTLEMENTS.find((settlement) => Math.hypot(settlement.position.x - position.x, settlement.position.z - position.z) <= settlement.radius) ?? null;
+export function settlementAtPosition(position: WorldPoint) {
+  return WILDS_SETTLEMENTS.find((settlement) => worldDistance(settlement.position,position) <= settlement.radius) ?? null;
 }

@@ -1,3 +1,5 @@
+import {gridCacheKey,worldGridKey,type WorldPoint} from "./wilds-world-frame";
+import {frameShape} from "./wilds-addressed-terrain";
 import { projectWildsConstructionObstacles } from "./wilds-construction-physics";
 import { projectWildsBiome } from "./wilds-biome";
 import { WILDS_FLAGSHIP_LANDMARKS } from "./wilds-landmarks";
@@ -28,7 +30,7 @@ export type WildsTerrainObstacle = {
   id: string;
   kind: WildsObstacleKind;
   material: WildsObstacleMaterial;
-  position: { x: number; y: number; z: number };
+  position: WorldPoint & { y: number };
   radius: number;
   shape: WildsObstacleShape;
   visualScale: number;
@@ -206,26 +208,25 @@ function candidatePosition(tileX: number, tileZ: number, seed: number, slot: num
   };
 }
 
-function candidateIsClear(x: number, z: number) {
+function candidateIsClear(x: number, z: number, terrain: ReturnType<typeof sampleWildsTerrain>) {
   if (Math.hypot(x, z) < 15) return false;
   if (distanceToWildsMajorRoute(x, z) < 1.4) return false;
   if (WILDS_FLAGSHIP_LANDMARKS.some((landmark) => Math.hypot(x - landmark.position.x, z - landmark.position.z) < landmark.radius + WILDS_LANDMARK_BLEND_APRON)) return false;
-  const terrain = sampleWildsTerrain(x, z);
   return terrain.slope <= 0.62 && terrain.surface !== "shallow-water" && terrain.surface !== "deep-water";
 }
 
-function obstacleForCandidate(tileX: number, tileZ: number, seed: number, slot: number, kind: CandidateKind): WildsTerrainObstacle | null {
+function obstacleForCandidate(tileX: number, tileZ: number, seed: number, slot: number, kind: CandidateKind, tile: string, origin?: WorldPoint["origin"]): WildsTerrainObstacle | null {
   const position = candidatePosition(tileX, tileZ, seed, slot, kind);
-  if (!candidateIsClear(position.x, position.z)) return null;
-  const terrain = sampleWildsTerrain(position.x, position.z);
+  const terrain = sampleWildsTerrain(position.x, position.z, origin ? frameShape(position.x,position.z,origin) : undefined);
+  if (!candidateIsClear(position.x, position.z,terrain)) return null;
   if (kind === "tree") {
     const radius = quantize(0.34 + hashUnit(seed, 0x165667b1 + slot * 19) * 0.21);
     const height = quantize(2.5 + hashUnit(seed, 0x9e3779b9 + slot * 23) * 2);
     return {
-      id: `wildz.terrain.v1:${tileX}:${tileZ}:tree:${slot}`,
+      id: `wildz.terrain.v1:${tile}:tree:${slot}`,
       kind: "tree",
       material: "solid",
-      position: { ...position, y: terrain.elevation },
+      position: { ...position, y: terrain.elevation, ...(origin ? {origin} : {}) },
       radius,
       shape: { kind: "cylinder", radius, height },
       visualScale: quantize(height / 3.6)
@@ -234,10 +235,10 @@ function obstacleForCandidate(tileX: number, tileZ: number, seed: number, slot: 
   const radius = quantize(0.22 + hashUnit(seed, 0x6d2b79f5 + slot * 29) * 0.4);
   const height = quantize(0.18 + radius * (0.7 + hashUnit(seed, 0x1b873593 + slot * 31) * 0.8));
   return {
-    id: `wildz.terrain.v1:${tileX}:${tileZ}:rock:${slot}`,
+    id: `wildz.terrain.v1:${tile}:rock:${slot}`,
     kind: "rock",
     material: radius >= 0.34 ? "solid" : "stepable",
-    position: { ...position, y: terrain.elevation },
+    position: { ...position, y: terrain.elevation, ...(origin ? {origin} : {}) },
     radius,
     shape: { kind: "cylinder", radius, height },
     visualScale: quantize(radius / 0.38)
@@ -271,10 +272,17 @@ export function clearWildsTerrainObstacleCache() {
   obstacleTileCacheMisses = 0;
 }
 
-export function wildsTerrainObstaclesForTile(tileX: number, tileZ: number): readonly WildsTerrainObstacle[] {
+// The biome mixer consumes 32-bit lanes. IDs retain all coordinate digits.
+export function biomeForWorldTile(x: number, z: number, addressedTile?: string) {
+  if (!addressedTile) return projectWildsBiome(x,z,0,0);
+  const [sx,sz] = addressedTile.split(":").map(n=>Number(BigInt.asIntN(32,BigInt(n))));
+  return projectWildsBiome(sx,sz,0,0);
+}
+
+export function wildsTerrainObstaclesForTile(tileX: number, tileZ: number, origin?: WorldPoint["origin"]): readonly WildsTerrainObstacle[] {
   const safeTileX = Number.isFinite(tileX) ? Math.trunc(tileX) : 0;
   const safeTileZ = Number.isFinite(tileZ) ? Math.trunc(tileZ) : 0;
-  const key = `${safeTileX}:${safeTileZ}`;
+  const key = gridCacheKey(safeTileX,safeTileZ,origin);
   const cached = obstacleTileProjections.get(key);
   if (cached) {
     obstacleTileCacheHits += 1;
@@ -283,14 +291,15 @@ export function wildsTerrainObstaclesForTile(tileX: number, tileZ: number): read
     return cached;
   }
   obstacleTileCacheMisses += 1;
-  const biome = projectWildsBiome(safeTileX, safeTileZ, 0, 0);
+  const tile = worldGridKey(safeTileX,safeTileZ,WILDS_TERRAIN_TILE_SIZE,origin);
+  const biome = biomeForWorldTile(safeTileX, safeTileZ, origin && tile);
   const obstacles: WildsTerrainObstacle[] = [];
   for (let slot = 0; slot < biome.ecology.treeCount; slot += 1) {
-    const obstacle = obstacleForCandidate(safeTileX, safeTileZ, biome.seed, slot, "tree");
+    const obstacle = obstacleForCandidate(safeTileX, safeTileZ, biome.seed, slot, "tree",tile,origin);
     if (obstacle) obstacles.push(obstacle);
   }
   for (let slot = 0; slot < biome.ecology.rockCount; slot += 1) {
-    const obstacle = obstacleForCandidate(safeTileX, safeTileZ, biome.seed, slot, "rock");
+    const obstacle = obstacleForCandidate(safeTileX, safeTileZ, biome.seed, slot, "rock",tile,origin);
     if (obstacle) obstacles.push(obstacle);
   }
   obstacles.sort((left, right) => left.id.localeCompare(right.id));

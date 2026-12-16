@@ -1,8 +1,7 @@
-import { regionForPosition } from "./multiplayer-core";
 import { wildsConstructionRecipe, type WildsConstructionRecipe, type WildsConstructionStage } from "./wilds-construction-recipes";
 import { verifyWildsProductionPlacement, type WildsBlueprintPlacement, type WildsProductionPlacementEvidence } from "./wilds-world-construction";
 import { verifyWildsMaterialLot, type WildsMaterialLotV1, type WildsBuildMaterialKind } from "./wilds-steward-construction";
-import { constructionProofDigest, sealConstructionProof, freezeConstructionProof, validConstructionHead, validConstructionId, validConstructionKai, validConstructionRegion, validConstructionSeal, verifyWildsConstructionProject, wildsConstructionRegionId, type WildsConstructionProjectV1, type WildsConstructionRegion } from "./wilds-construction-project";
+import { constructionRegion, constructionProofDigest, sealConstructionProof, freezeConstructionProof, validConstructionHead, validConstructionId, validConstructionKai, validConstructionRegion, validConstructionSeal, verifyWildsConstructionProject, wildsConstructionRegionId, type WildsConstructionProjectV1, type WildsConstructionRegion } from "./wilds-construction-project";
 
 export type WildsConstructionComponentV1 = Readonly<{
   schema: "wildz.construction-component.v1"; componentId: string; projectId: string; projectHead: string;
@@ -67,7 +66,7 @@ export function verifyWildsConstructionComponent(value: unknown): value is Wilds
       || c.authority !== "source-proof-object" || !validConstructionKai(c.kaiUPulse) || !validConstructionSeal(c)
       || !verifyWildsProductionPlacement(c.placement, c.evidence)) return false;
     const recipe = wildsConstructionRecipe(c.kind);
-    return c.kind === c.placement.kind && c.placement.worldId === c.regionId && equal(c.region, regionForPosition(c.placement.transform.position))
+    return c.kind === c.placement.kind && c.placement.worldId === c.regionId && equal(c.region, constructionRegion(c.placement.transform.position))
       && equal(c.transform, c.placement.transform) && equal(c.anchors, c.placement.anchors) && equal(c.recipe, recipe)
       && c.functionId === recipe.functionId && c.stageGeometryDigest === geometryDigest(c.placement, recipe);
   } catch { return false; }
@@ -77,7 +76,7 @@ export function createWildsConstructionComponent(input: Readonly<{
   ownerReceizId: string; kaiUPulse: number; commandId?: string;
 }>): WildsConstructionComponentV1 {
   if (!verifyWildsConstructionProject(input.project) || input.ownerReceizId !== input.project.ownerReceizId || !verifyWildsProductionPlacement(input.placement, input.evidence)) throw new Error("wilds_construction_component_invalid");
-  const region = regionForPosition(input.placement.transform.position);
+  const region = constructionRegion(input.placement.transform.position);
   if (!equal(region, input.project.region)) throw new Error("wilds_construction_component_region_invalid");
   const recipe = wildsConstructionRecipe(input.placement.kind);
   const commandId = input.commandId ?? `place:${input.placement.placementId}:${input.kaiUPulse}`;
@@ -100,7 +99,7 @@ export function adjustWildsConstructionComponent(input: {
 }): WildsConstructionComponentV1 {
   const { component, placement, evidence } = input;
   if (!verifyWildsConstructionComponent(component) || !verifyWildsProductionPlacement(placement, evidence)
-    || placement.kind !== component.kind || !equal(regionForPosition(placement.transform.position), component.region)
+    || placement.kind !== component.kind || !equal(constructionRegion(placement.transform.position), component.region)
     || input.kaiUPulse < component.kaiUPulse || !validConstructionId(input.commandId)) throw new Error("wilds_construction_adjustment_invalid");
   const { head, ...basis } = component;
   const next = sealConstructionProof({ ...basis, placement, evidence, transform: placement.transform, anchors: placement.anchors,

@@ -1,3 +1,4 @@
+import { sameOrigin, worldDistance } from "./wilds-world-frame";
 import { digestReceizCanonicalV122 } from "@receiz/sdk";
 import type { validateWildsCrewMandateCommand, WildsCrewCommand } from "../../lib/receiz/wilds-crew-mandate";
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
@@ -52,8 +53,8 @@ export async function prepareWildsCrewGathering(input:Readonly<{
   if(!isCanonicalWildsResourceSource(source)||!disposition.workFamilies.includes(source.requirements.creature)||!["hay","timber","stone"].includes(source.kind))return fail("source_unqualified");
   const p=request.actualWorkerPosition;
   if(request.spaceId!=="wildz.space.outer.v1"||![p.x,p.y,p.z].every(Number.isFinite)
-    ||Math.hypot(p.x-source.position.x,p.y-source.position.y,p.z-source.position.z)>5.5
-    ||Math.hypot(job.target.x-source.position.x,job.target.y-source.position.y,job.target.z-source.position.z)>5.5)return fail("physical_arrival_required");
+    ||Math.hypot(worldDistance(p,source.position),p.y-source.position.y)>5.5
+    ||Math.hypot(worldDistance(job.target,source.position),job.target.y-source.position.y)>5.5)return fail("physical_arrival_required");
   const kai=verifyKaiTemporalRoot(request.kai),current=request.projection.harvestedSources[source.sourceId]??initialWildsHarvestedSourceState(source);
   if(request.projection.worldId!==job.worldId||current.head!==request.sourceHead)return fail("source_head_stale");
   // These are the CURRENT source reducer's established coordinates, not aliases for
@@ -62,12 +63,12 @@ export async function prepareWildsCrewGathering(input:Readonly<{
   const mandate=request.sourceMandate;
   if(!reverifyWildsCreatureMandate(mandate,{creatureHead:sourceWorkerHead,kaiUPulse:kai.uPulse,revokedMandateIds:request.revokedSourceMandateIds??[]}).ok
     ||mandate.creatureSubjectId!==sourceWorkerId||!mandate.professions.includes(source.requirements.creature)||!mandate.allowedResourceIds.includes(source.sourceId)
-    ||mandate.region.x!==source.regionX||mandate.region.z!==source.regionZ||mandate.maxActions<1)return fail("source_mandate_invalid");
+    ||!sameOrigin(mandate.region.origin,source.position.origin)||mandate.region.x!==source.regionX||mandate.region.z!==source.regionZ||mandate.maxActions<1)return fail("source_mandate_invalid");
   const commandId=`crew:harvest:${sha256PortableBasis(job.head).slice(7)}`;
   // An independently travelling worker cannot borrow a tool still equipped by its
   // distant owner. This planning view selects the creature's own current capability.
   const workerProjection={...request.projection,equippedStewardTools:{...request.projection.equippedStewardTools,[binding.ownerReceizId]:""}};
-  const command=planWildsMaterialHarvest({projection:workerProjection,source,actorId:binding.ownerReceizId,actorPosition:{x:p.x,z:p.z},kaiUPulse:kai.uPulse,commandId,card,mandate,kai});
+  const command=planWildsMaterialHarvest({projection:workerProjection,source,actorId:binding.ownerReceizId,actorPosition:{x:p.x,z:p.z,...(p.origin ? {origin:{...p.origin}} : {})},kaiUPulse:kai.uPulse,commandId,card,mandate,kai});
   if(command.operation?.intention.regionId!==job.regionId)return fail("region_binding_invalid");
   const tool=command.toolId?request.projection.stewardTools[command.toolId]:null;
   const expected=createWildsMaterialHarvest({source,current,ownerReceizId:binding.ownerReceizId,actorPosition:command.actorPosition,
