@@ -34,7 +34,7 @@ export function WildsFieldGameProps({game}: {game: FieldGameScene}) {
     {gate && <TrailArch point={gate} color={finish ? "#ffdc73" : "#7dffcd"}/>}
     {next && <TrailArch point={next} color={color} ahead/>}
     {table && <group position={[table.x,table.y+.018,table.z]}>
-      <mesh rotation={[-Math.PI/2,0,0]}><planeGeometry args={[1.12,.6]}/><meshStandardMaterial color="#134338"/></mesh>
+      <mesh rotation={[-Math.PI/2,0,0]}><planeGeometry args={[1.12,game.guestCards && hand ? .9 : .6]}/><meshStandardMaterial color="#134338"/></mesh>
       <mesh position={[-.45,.14,0]}><cylinderGeometry args={[.075,.10,.26,6]}/>
         <meshStandardMaterial color={lit ? "#ffe793" : "#a48248"} emissive={lit ? "#ffac36" : "#351b0d"} emissiveIntensity={lit ? 1.1 : .3}/>
       </mesh>
@@ -44,6 +44,10 @@ export function WildsFieldGameProps({game}: {game: FieldGameScene}) {
         <mesh key={id} position={[(i-(row.length-1)/2)*Math.min(.14,.57/row.length),.008+i*.002,r ? -.14 : .14]} rotation={[-Math.PI/2,0,(i-1)*.055]}>
           <planeGeometry args={[.13,.19]}/><meshStandardMaterial color={r && i===1 && !hand.result ? color : "#fff8df"}/>
         </mesh>))}
+      {game.guestCards?.map((id,i,row) =>
+        <mesh key={"guest"+id} position={[(i-(row.length-1)/2)*Math.min(.13,.54/row.length),.018+i*.002,hand ? .34 : .14]} rotation={[-Math.PI/2,0,(i-1)*.06]}>
+          <planeGeometry args={[.118,.17]}/><meshStandardMaterial color="#ffe1a6"/>
+        </mesh>)}
     </group>}
   </>;
 }

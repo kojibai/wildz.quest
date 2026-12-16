@@ -64,3 +64,10 @@
   .strip { top: 46%; max-width: 52%; }
   .strip[data-active="true"] { gap:.15rem; }
 }
+.rival {
+  flex-basis: 100%;
+  text-align: center;
+  color: #ffdf93;
+  max-width: 16rem;
+  overflow-wrap: anywhere;
+}

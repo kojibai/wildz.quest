@@ -2,6 +2,7 @@
 import { wildzJsonUploadBody } from "../../lib/performance/wildz-json-upload";
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 
+import type { FieldPlay } from "./wilds-field-play";
 import type { WildsRoamingPresenceUpload } from "./wilds-roaming-presence";
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -50,6 +51,7 @@ export function sameWildsMultiplayerPresence(left: WildsPresence[], right: Wilds
       && player.status === candidate.status
       && player.lastSeenAt === candidate.lastSeenAt
       && player.activeCard.proofDigest === candidate.activeCard.proofDigest
+      && (player.play === candidate.play || JSON.stringify(player.play) === JSON.stringify(candidate.play))
       && player.walkingParty?.length === candidate.walkingParty?.length
       && (!player.walkingParty || player.walkingParty.every((mate,i) => {
         const other = candidate.walkingParty?.[i];
@@ -109,6 +111,7 @@ type WalkingInputs = {
 };
 
 export function buildWildsMultiplayerHeartbeatBody(input: WalkingInputs & {
+  play?: FieldPlay;
   admitted?: (card: PortableCardAsset, roaming: boolean) => boolean;
   roomKey: string;
   guestId: string;
@@ -127,6 +130,7 @@ export function buildWildsMultiplayerHeartbeatBody(input: WalkingInputs & {
     x: input.x,
     z: input.z,
     heading: input.heading,
+    ...(input.play ? {play:input.play} : {}),
     ...(input.readWalkingPose ? {leadPose: input.readWalkingPose(input.card.id)} : {}),
     ...(input.supportCards?.length ? {support: input.supportCards.slice(0,2).map(card => {
       const pose = input.readWalkingPose?.(card.id);
@@ -206,6 +210,13 @@ export function useWildsMultiplayer(input: WalkingInputs & {
   const offered = snapshot?.roomKey === roomKey && snapshot.challenges.some(c =>
     c.state === "offered" && (c.challengerId === selfId || c.opponentId === selfId));
   watching.current = !!openBattle || offered;
+  const play = useRef<FieldPlay | undefined>(undefined);
+  const wakePose = useRef<(() => void) | null>(null);
+  const sharePlay = useCallback((value?: FieldPlay) => {
+    if (value === play.current) return;
+    play.current = value;
+    wakePose.current?.();
+  }, []);
   const heartbeatGeneration = useRef(0);
   const pendingPose = useRef<AbortController | null>(null);
   const invalidateHeartbeat = useCallback(() => {
@@ -262,6 +273,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
           x: current.position.x,
           z: current.position.z,
           heading: 0,
+          play: play.current,
           card: activeCard,
           admitted,
           readWalkingPose: current.readWalkingPose,
@@ -363,13 +375,15 @@ export function useWildsMultiplayer(input: WalkingInputs & {
     let stopped = false;
     let timer: number | null = null;
     let sentAt = -Infinity;
+    let sending = false;
+    let changed = false;
     const tickHeartbeat = () => {
       if (stopped) return;
       const position = latest.current.position;
       const prior = lastPose.current;
       const now = performance.now();
       const moved = prior && (position.x !== prior.x || position.z !== prior.z);
-      if (!moved && nearbySession.current && !watching.current && !latest.current.buildSignals?.pending() && now - sentAt < WILDS_MULTIPLAYER_HEARTBEAT_MS) {
+      if (!changed && !moved && nearbySession.current && !watching.current && !latest.current.buildSignals?.pending() && now - sentAt < WILDS_MULTIPLAYER_HEARTBEAT_MS) {
         timer = window.setTimeout(tickHeartbeat, Math.min(200, WILDS_MULTIPLAYER_HEARTBEAT_MS - (now - sentAt)));
         return;
       }
@@ -384,14 +398,25 @@ export function useWildsMultiplayer(input: WalkingInputs & {
         }
       }
       sentAt = now;
+      sending = true;
+      changed = false;
       void heartbeat().finally(() => {
         if (stopped) return;
-        if (nearbySession.current && !watching.current) timer = window.setTimeout(tickHeartbeat, moved ? Math.max(80, 360 - (performance.now() - now)) : 200);
+        sending = false;
+        if (changed) timer = window.setTimeout(tickHeartbeat, 0);
+        else if (nearbySession.current && !watching.current) timer = window.setTimeout(tickHeartbeat, moved ? Math.max(80, 360 - (performance.now() - now)) : 200);
         else timer = window.setTimeout(tickHeartbeat, WILDS_MULTIPLAYER_HEARTBEAT_MS);
       });
     };
+    wakePose.current = () => {
+      changed = true;
+      if (sending) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(tickHeartbeat, 0);
+    };
     tickHeartbeat();
     return () => {
+      wakePose.current = null;
       stopped = true;
       invalidateHeartbeat();
       if (timer !== null) window.clearTimeout(timer);
@@ -479,7 +504,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
         const prior = new Map(lastPeerSample.current.map(peer => [peer.playerId,peer]));
         if (close.some(p => {
           const last = prior.get(p.playerId);
-          return !last || last.x !== p.x || last.z !== p.z || last.activeCard.proofDigest !== p.activeCard.proofDigest
+          return !last || p.play?.kind !== last.play?.kind || last.x !== p.x || last.z !== p.z || last.activeCard.proofDigest !== p.activeCard.proofDigest
             || last.walkingParty?.length !== p.walkingParty?.length
             || p.walkingParty?.some((m,i) => m.look.proofDigest !== last.walkingParty?.[i]?.look.proofDigest);
         })) nearbyMotionUntil.current = performance.now() + 2200;
@@ -673,7 +698,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
     error,
     snapshot,
     atlasPresence,
-    remotePlayers,
+    remotePlayers, sharePlay,
     rosterPage, setRosterPage, rosterPlayers, selectRosterPlayer, setMessengerOpen,
     fieldPlayers,
     selectedPlayer,

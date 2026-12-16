@@ -12,6 +12,16 @@ export function projectActiveCreationContext(input: {
   physical: Omit<Parameters<typeof projectCreationCompilePhysical>[0], "worldId" | "spaceId" | "sourceHead">;
 }): CreationCompileContext | null {
   if (!input.active || !input.context) return null;
-  const sourceHead = creationWorldSourceHead(input.world());
-  return { ...input.context, sourceHead, physical: projectCreationCompilePhysical({ ...input.context, ...input.physical, sourceHead }) };
+  // A player opening the welcome panel or choosing manual pieces doesn't
+  // need a compiler checkpoint. Resolve both together on first actual use.
+  const context = input.context;
+  let resolved: CreationCompileContext | undefined;
+  function read() {
+    if (!resolved) {
+      const sourceHead = creationWorldSourceHead(input.world());
+      resolved = { ...context, sourceHead, physical: projectCreationCompilePhysical({ ...context, ...input.physical, sourceHead }) };
+    }
+    return resolved;
+  }
+  return { ...context, get sourceHead(){ return read().sourceHead; }, get physical(){ return read().physical; } };
 }

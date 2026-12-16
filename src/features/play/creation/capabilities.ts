@@ -13,3 +13,43 @@ export function projectCreationWorkers(cards:readonly PortableCardAsset[],condit
  }));
 }
 export function combineCreationTechniques(workers:readonly CreationWorker[]):readonly string[]{return Object.freeze([...new Set(workers.filter(w=>w.ready).flatMap(w=>w.techniques))].sort());}
+
+// Verify only a requested selection or the visible page. Never treat an
+// uninspected card as ready. A new inventory or condition snapshot gets a
+// new reader and all admission paths still use projectCreationWorkers.
+export function creationCrew(cards: readonly PortableCardAsset[], conditions: PlayState["adventureConditions"]) {
+  const projected = new Map<PortableCardAsset,CreationWorker>();
+  function resolve(card:PortableCardAsset) {
+    const prior = projected.get(card);
+    if (prior) return prior;
+    const worker = projectCreationWorkers([card],conditions)[0]!;
+    if (projected.size >= 64) projected.delete(projected.keys().next().value!);
+    projected.set(card,worker);
+    return worker;
+  }
+  return {
+    pick(ids:readonly string[]) {
+      if (!ids.length) return [];
+      const wanted = new Set(ids), rows:CreationWorker[] = [];
+      for (const card of cards) {
+        if (wanted.delete(card.id)) rows.push(resolve(card));
+        if (!wanted.size) break;
+      }
+      return rows;
+    },
+    ready(limit:number) {
+      const rows:CreationWorker[] = [];
+      for (const card of cards) {
+        if (!conditions[card.id]) continue;
+        const worker = resolve(card);
+        if (worker.ready) rows.push(worker);
+        if (rows.length >= limit) break;
+      }
+      return rows;
+    },
+    page(start:number, count:number) {
+      return cards.slice(start,start+count).map(resolve);
+    }
+  };
+}
+export type CreationCrew = ReturnType<typeof creationCrew>;

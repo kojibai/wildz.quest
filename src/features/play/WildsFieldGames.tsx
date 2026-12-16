@@ -2,6 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Flag, Spade, X } from "lucide-react";
+import { WILDS_BUILDING_SHOWCASES } from "./wilds-building-showcases";
+import { WILDS_FLAGSHIP_LANDMARKS } from "./wilds-landmarks";
+import { fieldPlay, playingPeers, recordFinishes, tableScore, type FieldPlay, type Finish } from "./wilds-field-play";
+import type { WildsPresence } from "./multiplayer-core";
 import { createPrismRun } from "./prism-run";
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsBuildingShowcase } from "./wilds-building-showcases";
@@ -10,11 +14,16 @@ import type { WildsJourneyInput, WildsJourneyMemory } from "./wilds-journey";
 import type { WildsAudioCue } from "./wilds-audio";
 
 import { atFieldTable, dealLanternHand, handTotal, inShowcaseHall, passTrailGate, playingCard,
-  playLanternHand, showcaseTable, startTrailRace, type FieldGameScene, type FieldTable,
+  playLanternHand, showcaseTable, startTrailRace, trailGates, type FieldGameScene, type FieldTable,
   type LanternHand, type TrailRace } from "./wilds-field-games";
 import styles from "./WildsFieldGames.module.css";
 
+const courses = new Map(WILDS_BUILDING_SHOWCASES.map(b => [b.id,b.entrance] as const));
+const arcade = WILDS_FLAGSHIP_LANDMARKS.find(site => site.id === "prism-arcade")!;
+courses.set(arcade.id, {...arcade.position,y:0});
+
 type Props = {
+  peers: readonly WildsPresence[]; sharePlay: (play?:FieldPlay) => void;
   owner: string; card?: PortableCardAsset | null; space: WildsSiteSpaceState;
   building?: WildsBuildingShowcase; bench?: FieldTable; enabled: boolean; grounded: boolean;
   prism?: { id: string; name: string; position: {x:number;z:number} };
@@ -38,7 +47,7 @@ function RaceClock({start}: {start: number}) {
   return <span>{(Math.max(0, now-start)/1000).toFixed(1)} s</span>;
 }
 
-export function useFieldGames({owner, card, space, building, bench, enabled, grounded, prism, memories, remember, ground, cue, unlock}: Props) {
+export function useFieldGames({owner, peers, sharePlay, card, space, building, bench, enabled, grounded, prism, memories, remember, ground, cue, unlock}: Props) {
   const [run, setRun] = useState<TrailRace | null>(null);
   const [deal, setDeal] = useState<{id:string; hand:LanternHand} | null>(null);
   const finished = useRef<TrailRace | null>(null);
@@ -76,11 +85,55 @@ export function useFieldGames({owner, card, space, building, bench, enabled, gro
       position:foot, label:"Ran the "+race.name+" circuit in "+(next.elapsed/1000).toFixed(1)+" s"});
   }, [race, foot, card, cue, remember, unlock]);
 
-  if (!card || !outdoor || (!table && !race && !site)) return {};
-  const name = card.manifest.name;
-  const scene: FieldGameScene | undefined = table || gate ? { color:card.manifest.variant.traits.palette.primary,
-    table, lit, hand, gate, pace:race?.index && gate ? race : undefined, next: race?.gates[race.index+1], finish: race?.index === 4 } : undefined;
-  if (!enabled) return {scene};
+  // Activity changes wake the existing pose sender once, even at a stationary
+  // table. Movement, clocks and local rendering never wait for a packet.
+  const shared = useMemo(() => fieldPlay(race,tableId,hand), [race,tableId,hand]);
+  useEffect(() => { sharePlay(shared); }, [shared,sharePlay]);
+  const players = useMemo(() => playingPeers(peers), [peers]);
+  const runId = race?.gates;
+  const [results,setResults] = useState<{lap:TrailRace["gates"];rows:readonly Finish[]} | null>(null);
+  useEffect(() => {
+    if (!runId || !run) { setResults(null); return; }
+    setResults(prev => {
+      const old = prev?.lap === runId ? prev.rows : [];
+      const rows = recordFinishes(old,run.id,players);
+      return rows === old && prev?.lap === runId ? prev : {lap:runId,rows};
+    });
+  },[players,runId,run]);
+
+
+  const guest = table && players.find(p=>p.play.kind==="table" && p.play.site===table.id &&
+    Math.hypot(p.x-table.x,p.z-table.z)<=2.1);
+  const guestHand = guest?.play.kind === "table" ? guest.play : undefined;
+  const track = race?.id ?? site?.id;
+  const runner = outdoor && !hand && !hall && players.find(p=>{
+    if (p.play.kind !== "race" || p.play.ms || (track && p.play.site!==track)) return false;
+    const origin = courses.get(p.play.site);
+    return origin && Math.hypot(p.x-origin.x,p.z-origin.z)<22 && Math.hypot(space.position.x-p.x,space.position.z-p.z)<29;
+  });
+  const rival = runner && runner.play.kind==="race" ? runner.play : undefined;
+  const watchSite = !race && rival ? rival.site : undefined;
+  const watching = useMemo(() => {
+    const origin = watchSite && courses.get(watchSite);
+    return origin && watchSite ? trailGates({...origin,id:watchSite},ground) : undefined;
+  }, [watchSite,ground]);
+  if (!outdoor) return {};
+  const rows = results?.lap === runId ? results?.rows : undefined;
+  const best = rows?.[0];
+  if (!table && !race && !site && !watching) return {};
+  const name = card?.manifest.name;
+  const scene: FieldGameScene | undefined = table || gate || watching ? { color:card?.manifest.variant.traits.palette.primary ?? "#ffc976",
+    table, lit:lit || !!guest, hand, guestCards:guestHand?.cards,
+    gate:gate ?? watching?.[rival!.gate], pace:race?.index && gate ? race : undefined,
+    next:race?.gates[race.index+1] ?? watching?.[rival!.gate+1], finish: (race?.index ?? rival?.gate) === 4 } : undefined;
+  if (!enabled || !card || !name) return {scene};
+  const score = guestHand && tableScore(guestHand.cards);
+  const tableStatus = guest && guestHand && <span className={styles.rival} role="status">
+    {guest.handle} · {guestHand.cards.map(playingCard).join(" ")} · {score || "Bust"}
+    {guestHand.stood && (hand?.result ? (score === tableScore(hand.player) ? " · Tied" :
+      score! > tableScore(hand.player) ? " · Ahead" : " · You lead") : " · Done")}
+  </span>;
+  const raceStatus = runner && rival && <span className={styles.rival}>{runner.handle} · {rival.gate ? "Gate "+rival.gate+"/5" : "At the start"}</span>;
   const play = (next: LanternHand) => {
     if (!seat || !table) return;
     setDeal({id: seat, hand: next});
@@ -102,10 +155,14 @@ export function useFieldGames({owner, card, space, building, bench, enabled, gro
       {gate ? <><strong>{race.index ? "Gate "+(race.index+1)+" of "+race.gates.length : "Reach the first flags"}</strong>
         <span>{!grounded ? "Land to pass the gate" : Math.ceil(Math.hypot(dx,dz))+" m · "+bearing+" · Beat the light in "+(race.targetMs/1000).toFixed(1)+" s"}</span></>
         : <><strong>{name} · {(race.elapsed! / 1000).toFixed(1)} s</strong><span>{race.prism?.reward?.label ?? race.name} · {race.elapsed! <= race.targetMs ? "Beat the light!" : "Finish"}</span></>}
+      {raceStatus}
+      {best && <span className={styles.rival}>{best.name} · {(best.ms/1000).toFixed(1)} s{race.elapsed !== undefined &&
+        (Math.round(race.elapsed) === best.ms ? " · Tied" : Math.round(race.elapsed)<best.ms ? " · You lead" : " · Ahead")}</span>}
     </div>
     {gate && race.index > 0 && <RaceClock start={race.started}/>}
     <button aria-label={gate ? "Leave race" : "Finish race"} onClick={() => setRun(null)} type="button"><X size={17}/></button>
   </> : hand ? <>
+    {tableStatus}
     <div className={styles.hands}>
       <div><span>{name} · {handTotal(hand.result ? hand.dealer : hand.dealer.slice(0,1))}</span><Hand cards={hand.dealer} hidden={!hand.result}/></div>
       <div><span>You · {handTotal(hand.player)}</span><Hand cards={hand.player}/></div>
@@ -115,9 +172,10 @@ export function useFieldGames({owner, card, space, building, bench, enabled, gro
       : <><button type="button" onClick={() => play(playLanternHand(hand,"hit"))}>Hit</button>
           <button type="button" onClick={() => play(playLanternHand(hand,"stand"))}>Stand</button></>}
     <button type="button" aria-label="Leave table" onClick={() => setDeal(null)}><X size={16}/></button>
-  </> : atTable ? <button type="button" onClick={() => play(dealLanternHand())}>
-    <Spade size={15}/>{lit ? "Lantern lit · " : ""}Play 21 with {name}</button>
-    : site && grounded ? <button type="button" onClick={start}><Flag size={15}/>{prism ? "Prism Circuit" : "Trail race"} with {name}</button> : null;
-  return {scene, playing, controls:controls && <aside className={styles.strip} data-active={playing} aria-label={race || !atTable ? "Trail race" : "Lantern 21"}
+  </> : atTable ? <>{tableStatus}<button type="button" onClick={() => play(dealLanternHand())}>
+    <Spade size={15}/>{guest ? "Join "+guest.handle+" · Lantern 21" : (lit ? "Lantern lit · " : "")+"Play 21 with "+name}</button></>
+    : site && grounded ? <button type="button" onClick={start}><Flag size={15}/>{runner ? "Race "+runner.handle : (prism ? "Prism Circuit" : "Trail race")+" with "+name}</button>
+    : tableStatus || raceStatus;
+  return {scene, playing, controls:controls && <aside className={styles.strip} data-active={playing || !!guest || !!runner} aria-label={race || (!guest && !atTable) ? "Trail race" : "Lantern 21"}
     onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>{controls}</aside>};
 }

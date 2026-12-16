@@ -6,7 +6,7 @@ import * as jsxRuntime from 'react/jsx-runtime';
 import * as floorPlan from '../src/features/play/creation/floor-plan';
 import { createFarmLayoutDefinition, defaultFarmLayoutOptions } from '../src/features/play/creation/farm-layout';
 import { creationShelterStarterPrompt } from '../src/features/play/creation/starter-prompt';
-import { projectCreationWorkers } from '../src/features/play/creation/capabilities';
+import { creationCrew } from '../src/features/play/creation/capabilities';
 import { initialCreationConversation, reduceCreationConversation, type CreationConversationEvent } from '../src/features/play/creation/conversation';
 import { sealCollectedCard } from '../src/features/play/portable-card';
 import { emptyAdventureCondition } from '../src/features/play/adventure/card-condition';
@@ -35,7 +35,7 @@ test('choosing a new farm replaces a distant restored placement with the latest 
     if (name === './floor-plan') return floorPlan;
     if (name === './farm-layout') return { createFarmLayoutDefinition };
     if (name === './starter-prompt') return { creationShelterStarterPrompt };
-    if (name === './capabilities') return { projectCreationWorkers };
+    if (name === './capabilities') return { creationCrew };
     if (name === './use-creation-conversation') return { useCreationConversation: () => ({ state, change, canBuild: false }) };
     if (name === './WildsCreationPanel') return { WildsCreationPanel: () => null };
     if (name === './CreationPlacementControls') return { CreationPlacementControls: () => null };

@@ -25,3 +25,15 @@ test("opening and refreshing the builder uses the exact current world head", () 
   assert.deepEqual(second.pose, context.pose);
   assert.deepEqual(second.physical, []);
 });
+
+test("manual pieces and welcome do not read the world until a design needs compilation",()=>{
+  let reads=0;
+  const world=initialWildsWorldProjection();
+  const value=projectActiveCreationContext({active:true, context:creationContextFixture(),world(){reads++;return world;},
+    physical:{projections:[],obstacles:[]}})!;
+  assert.ok(value.pose);
+  assert.equal(reads,0);
+  assert.deepEqual(value.physical,[]);
+  assert.equal(value.sourceHead,checkpointWildsWorld(world).projectionDigest);
+  assert.equal(reads,1);
+});

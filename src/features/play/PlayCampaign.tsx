@@ -3439,6 +3439,7 @@ export function PlayCampaign({
   const unlockLandmark = useCallback((unlockId:string) => setState(current => current.achievements.includes(unlockId) ? current :
     {...current, achievements:[...current.achievements,unlockId].slice(0,64)}), []);
   const fieldGames = useFieldGames({
+    peers:multiplayer.remotePlayers, sharePlay:multiplayer.sharePlay,
     owner:ownerReceizId, card:companionPresent ? activeAsset : null, space:state.siteSpace, building:activeShowcase, bench:fieldBench,
     grounded:aerialMode === "ground" && verticalReadout.layer === "ground" && !state.siteSpace.flooded,
     enabled:enabled && worldVisible && worldInteractionEnabled && exclusiveOwner === "none" && !creationOpen && !continuousBuilder.open

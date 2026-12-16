@@ -38,6 +38,7 @@ export async function POST(request: NextRequest) {
       z,
       heading,
       practice: actor.practice,
+      play: body?.play,
       buildNotice: request.headers.get("x-wildz-activity") ?? undefined,
       activeCard,
       walkingParty,

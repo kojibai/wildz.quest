@@ -10,7 +10,7 @@ import {creationCompileContextForConversation,restoreCreationDraft,type Creation
 import {creationCompileEnvironmentHead} from './compile-environment';
 import {constructionProofDigest} from '../wilds-construction-project';
 import {creationGoalKey,encodeCreationGoal,reopenCreationGoal} from './saved-goal';
-import { combineCreationTechniques, type CreationWorker } from './capabilities';
+import { combineCreationTechniques, type CreationCrew, type CreationWorker } from './capabilities';
 import { yieldWildzForeground } from '../../../lib/performance/wildz-foreground-yield';
 import type { CreationCompileContext, CreationDraftGeometry, CreationPlan } from './compiler';
 import type { CreationCommitResult, CreationDefinition, CreationInstanceRef } from './types';
@@ -18,13 +18,23 @@ function rememberAdmittedGoal(state:CreationConversationState,instance:CreationI
  if(!state.targetDefinition||state.targetDefinition.digest===state.definition?.digest)return;
  try{const scope={ownerId:state.ownerId,spaceId:state.spaceId},ref={kind:'instance' as const,id:instance.instanceId};localStorage.setItem(creationGoalKey(scope,ref),encodeCreationGoal(scope,ref,state.targetDefinition));}catch{/* The phase-definition goal was saved before admission and remains a fallback. */}
 }
-export function useCreationConversation(input:{validatePlacement?:(plan:CreationPlan,definition?:CreationDefinition)=>string|null;starterPrompt?:string;draftChannel?:'atlas';ownerId:string;spaceId:string;workers:readonly CreationWorker[];context:CreationCompileContext;planner:CreationPlannerPort;restoreObject?:(ref:CreationInstanceRef)=>Promise<CreationDraftObject|null>;recover?:(operationId:string,plan:CreationPlan)=>Promise<CreationCommitResult>;commit?:(plan:CreationPlan,definition:CreationDefinition,workerIds:readonly string[],selected?:CreationInstanceRef|null,context?:CreationCompileContext)=>Promise<CreationCommitResult>}) {
+export function useCreationConversation(input:{validatePlacement?:(plan:CreationPlan,definition?:CreationDefinition)=>string|null;starterPrompt?:string;draftChannel?:'atlas';ownerId:string;spaceId:string;workers?:readonly CreationWorker[];crew?:CreationCrew;context:CreationCompileContext;planner:CreationPlannerPort;restoreObject?:(ref:CreationInstanceRef)=>Promise<CreationDraftObject|null>;recover?:(operationId:string,plan:CreationPlan)=>Promise<CreationCommitResult>;commit?:(plan:CreationPlan,definition:CreationDefinition,workerIds:readonly string[],selected?:CreationInstanceRef|null,context?:CreationCompileContext)=>Promise<CreationCommitResult>}) {
  const [state,dispatch]=useReducer(reduceCreationConversation,undefined,()=>initialCreationConversation(input.ownerId,input.spaceId,input.context.pose));
  const workerRef=useRef<ReturnType<typeof createCreationWorkerClient>|null>(null);
  const getClient=useCallback(()=>workerRef.current||(workerRef.current=createCreationWorkerClient()),[]);
- const environmentHead=useMemo(()=>creationCompileEnvironmentHead({worldId:input.context.worldId,spaceId:input.context.spaceId,sourceHead:input.context.sourceHead,physical:input.context.physical}),[input.context.worldId,input.context.spaceId,input.context.sourceHead,input.context.physical]);
+ const crew=useMemo(()=>input.crew ?? {
+   pick:(ids:readonly string[])=>(input.workers??[]).filter(w=>ids.includes(w.assetId)),
+   ready:(limit:number)=>(input.workers??[]).filter(w=>w.ready).slice(0,limit)
+ },[input.crew,input.workers]);
+ const readHead=useMemo(()=>{
+   let head:string|undefined;
+   return ()=>head??=creationCompileEnvironmentHead(input.context);
+ },[input.context]);
+ const environmentHead=state.definition || state.requestId ? readHead() : null;
  const compiledEnvironmentRef=useRef<string|null>(null),compiledMaterialRef=useRef<string|null>(null);
- const environmentRef=useRef({ownerId:input.ownerId,spaceId:input.spaceId,head:environmentHead,budget:JSON.stringify(input.context.budget)});environmentRef.current={ownerId:input.ownerId,spaceId:input.spaceId,head:environmentHead,budget:JSON.stringify(input.context.budget)};
+ const materialFence=JSON.stringify(input.context.budget);
+ const environment={ownerId:input.ownerId,spaceId:input.spaceId,get head(){return readHead();},budget:materialFence};
+ const environmentRef=useRef(environment);environmentRef.current=environment;
  const active=useRef<{id:string;abort:AbortController}|null>(null),stateRef=useRef(state);stateRef.current=state;
  const commitInFlight=useRef(false);
  const recoveryRef=useRef(input.recover);recoveryRef.current=input.recover;
@@ -47,28 +57,40 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
  const placementReason=useMemo(()=>state.status==='preview'&&state.plan?validatePlacement?.(state.plan,state.definition??undefined)||null:null,[state.status,state.plan,state.definition,validatePlacement]);
  useEffect(()=>{if(placementReason)dispatch({type:'blocked',requestId:state.requestId||undefined,reason:placementReason});},[placementReason,state.requestId]);
  const cancel=useCallback(()=>{const r=active.current;if(r){r.abort.abort();workerRef.current?.cancel(r.id);active.current=null;}},[]);
- const materialFence=JSON.stringify(input.context.budget);
- const fence=input.workers.map(w=>`${w.assetId}:${w.head}:${w.ready}`).join('|');
- useEffect(()=>{cancel();compiledEnvironmentRef.current=null;dispatch({type:'environment',ownerId:input.ownerId,spaceId:input.spaceId});dispatch({type:'invalidate'});},[input.ownerId,input.spaceId,fence,materialFence,environmentHead,cancel]);
+ const fence=useMemo(()=>crew.pick(state.workerIds).map(w=>[w.assetId,w.head,w.ready,w.techniques]),[crew,state.workerIds]);
+ const workerFence=JSON.stringify(fence);
+ // The reducer already invalidates explicit changes of selection. Only
+ // cancel a request on an external change to the same selected workers,
+ // scope, budget or an environment that was actually in use.
+ const prior=useRef({ids:state.workerIds,workerFence,environmentHead,materialFence,owner:input.ownerId,space:input.spaceId});
+ useEffect(()=>{
+   const prev=prior.current;
+   prior.current={ids:state.workerIds,workerFence,environmentHead,materialFence,owner:input.ownerId,space:input.spaceId};
+   if (prev.owner===input.ownerId && prev.space===input.spaceId && prev.materialFence===materialFence &&
+       (prev.ids!==state.workerIds || prev.workerFence===workerFence) &&
+       (prev.environmentHead===null || environmentHead===null || prev.environmentHead===environmentHead)) return;
+   cancel();compiledEnvironmentRef.current=null;
+   dispatch({type:'environment',ownerId:input.ownerId,spaceId:input.spaceId});dispatch({type:'invalidate'});
+ },[input.ownerId,input.spaceId,state.workerIds,workerFence,materialFence,environmentHead,cancel]);
  useEffect(()=>()=>{cancel();workerRef.current?.close();workerRef.current=null;},[cancel]);
  const [loadedKey,setLoadedKey]=useState<string|null>(null);
  const [draftGeometry,setDraftGeometry]=useState<{definitionDigest:string;geometry:CreationDraftGeometry}|null>(null);
  const atlasDraft=input.draftChannel==='atlas';
  const storageKey=`wildz:creation-draft:v1:${input.ownerId}:${input.spaceId}${atlasDraft?':atlas':''}`;
  const restoreObject=input.restoreObject;
- const restoreSetupRef=useRef({workers:input.workers,budget:input.context.budget});restoreSetupRef.current={workers:input.workers,budget:input.context.budget};
+ const restoreSetupRef=useRef({crew,budget:input.context.budget});restoreSetupRef.current={crew,budget:input.context.budget};
  const starterPromptRef=useRef(input.starterPrompt);starterPromptRef.current=input.starterPrompt;
  useEffect(()=>{let cancelled=false;setLoadedKey(null);void (async()=>{let raw:string|null=null;try{raw=localStorage.getItem(storageKey);if(raw===null){
     if(!cancelled){
      if(starterPromptRef.current){
       dispatch({type:'starter',text:starterPromptRef.current});
-      const ready=restoreSetupRef.current.workers.find(worker=>worker.ready);
+      const ready=restoreSetupRef.current.crew.ready(1)[0];
       if(ready)dispatch({type:'workers',ids:[ready.assetId]});
      }
      setLoadedKey(storageKey);
     }
     return;
-   }const restored=await restoreCreationDraft(raw,{ownerId:input.ownerId,spaceId:input.spaceId},restoreObject);if(cancelled)return;dispatch({type:'draft',text:restored.draft});if(restored.status==='ready'){const setup=restoreSetupRef.current;dispatch({type:'workers',ids:restored.workerIds.filter(id=>setup.workers.some(worker=>worker.assetId===id&&worker.ready))});dispatch({type:'budget',mode:restored.budgetMode,budget:Object.fromEntries(Object.entries(restored.budget).map(([kind,amount])=>[kind,Math.min(amount,setup.budget[kind]||0)]))});if(restored.placement&&!atlasDraft)dispatch({type:'placement',pose:restored.placement});if(restored.selected){const object=restored.selected;dispatch({type:'selection',definition:object.definition,pose:object.instance.pose,instance:{instanceId:object.instance.instanceId,head:object.instance.head,definitionDigest:object.definition.digest}});}if(restored.definition){dispatch({type:'request',requestId:'restore'});dispatch({type:'proposal',requestId:'restore',definition:restored.definition,reply:'Saved creation draft restored.'});dispatch({type:'invalidate'});}if(restored.targetDefinition)dispatch({type:'target',definition:restored.targetDefinition});setLoadedKey(storageKey);}else{try{localStorage.setItem(storageKey+':recovery:'+constructionProofDigest(raw).slice(7),raw);setLoadedKey(storageKey);}catch{/* Preserve the original if recovery storage is unavailable. */}dispatch({type:'blocked',reason:restored.reason});}}catch{if(!cancelled)dispatch({type:'blocked',reason:'Saved draft could not be reopened. Its original is retained.'});}})();return()=>{cancelled=true;};},[storageKey,input.ownerId,input.spaceId,restoreObject,atlasDraft]);
+   }const restored=await restoreCreationDraft(raw,{ownerId:input.ownerId,spaceId:input.spaceId},restoreObject);if(cancelled)return;dispatch({type:'draft',text:restored.draft});if(restored.status==='ready'){const setup=restoreSetupRef.current;dispatch({type:'workers',ids:restored.workerIds.filter(id=>setup.crew.pick([id])[0]?.ready)});dispatch({type:'budget',mode:restored.budgetMode,budget:Object.fromEntries(Object.entries(restored.budget).map(([kind,amount])=>[kind,Math.min(amount,setup.budget[kind]||0)]))});if(restored.placement&&!atlasDraft)dispatch({type:'placement',pose:restored.placement});if(restored.selected){const object=restored.selected;dispatch({type:'selection',definition:object.definition,pose:object.instance.pose,instance:{instanceId:object.instance.instanceId,head:object.instance.head,definitionDigest:object.definition.digest}});}if(restored.definition){dispatch({type:'request',requestId:'restore'});dispatch({type:'proposal',requestId:'restore',definition:restored.definition,reply:'Saved creation draft restored.'});dispatch({type:'invalidate'});}if(restored.targetDefinition)dispatch({type:'target',definition:restored.targetDefinition});setLoadedKey(storageKey);}else{try{localStorage.setItem(storageKey+':recovery:'+constructionProofDigest(raw).slice(7),raw);setLoadedKey(storageKey);}catch{/* Preserve the original if recovery storage is unavailable. */}dispatch({type:'blocked',reason:restored.reason});}}catch{if(!cancelled)dispatch({type:'blocked',reason:'Saved draft could not be reopened. Its original is retained.'});}})();return()=>{cancelled=true;};},[storageKey,input.ownerId,input.spaceId,restoreObject,atlasDraft]);
  useEffect(()=>{if(loadedKey!==storageKey||state.ownerId!==input.ownerId||state.spaceId!==input.spaceId)return;try{localStorage.setItem(storageKey,JSON.stringify({ownerId:state.ownerId,spaceId:state.spaceId,draft:state.draft,definition:atlasDraft&&state.instance?null:state.definition,targetDefinition:state.targetDefinition,instance:atlasDraft?null:state.instance,workerIds:state.workerIds,budget:state.budget,budgetMode:state.budgetMode,placement:state.placement}));}catch{}},[state.ownerId,state.spaceId,state.draft,state.definition,state.targetDefinition,state.instance,state.workerIds,state.budget,state.budgetMode,state.placement,storageKey,input.ownerId,input.spaceId,loadedKey,atlasDraft]);
  const change=useCallback((event:Parameters<typeof dispatch>[0])=>{
   if(['workers','budget','placement','selection','phase','full-design','close'].includes(event.type))cancel();
@@ -81,10 +103,10 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
   }
   if(current===before||!current.definition||!['workers','budget','placement','selection','phase','full-design'].includes(event.type)||['committing','recovering'].includes(current.status))return;
   compiledEnvironmentRef.current=null;
-  const ids=event.type==='workers'?event.ids:current.workerIds,workers=input.workers.filter(w=>ids.includes(w.assetId));
+  const ids=event.type==='workers'?event.ids:current.workerIds,workers=crew.pick(ids);
   const pose=event.type==='placement'?event.pose:current.placement,budget=event.type==='budget'?event.budget:current.budget;
-  if(!workers.length||workers.some(worker=>!worker.ready)){dispatch({type:'blocked',reason:'Choose ready creatures to build this saved design.'});return;}
-  const head=environmentHead,id=crypto.randomUUID(),abort=new AbortController();active.current={id,abort};dispatch({type:'compile-request',requestId:id});
+  if(!workers.length||workers.length!==ids.length||workers.some(worker=>!worker.ready)){dispatch({type:'blocked',reason:'Choose ready creatures to build this saved design.'});return;}
+  const head=readHead(),id=crypto.randomUUID(),abort=new AbortController();active.current={id,abort};dispatch({type:'compile-request',requestId:id});
   const compileContext={...creationCompileContextForConversation(current,input.context),pose,budget,techniques:combineCreationTechniques(workers)};
   const currentRequest=()=>active.current?.id===id&&!abort.signal.aborted&&environmentRef.current.head===head&&environmentRef.current.budget===JSON.stringify(input.context.budget);
   const run=()=>{
@@ -95,7 +117,7 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
    void compileCreationPreview({definition:current.definition!,context:{...creationCompileContextForConversation(current,input.context),pose,budget,techniques:combineCreationTechniques(workers)},owned:input.context.budget,mode:current.budgetMode,current:currentRequest,bindAutomaticBudget:getClient().bindsAutomaticBudget,compile:(definition,context,options)=>getClient().compile(id,definition,context,atlasDraft,options.bindAutomaticBudget)}).then(preview=>{if(!preview)return;const {result,budget}=preview,quote=creationQuote(result);if(quote)dispatch({type:'quote',requestId:id,quote,budget});if(result.status==='ready'){compiledEnvironmentRef.current=head;compiledMaterialRef.current=JSON.stringify(input.context.budget);dispatch({type:'compiled',requestId:id,plan:result.plan});}else {if(atlasDraft)setDraftGeometry(result.draftGeometry?{definitionDigest:current.definition!.digest,geometry:result.draftGeometry}:null);dispatch({type:'blocked',requestId:id,reason:result.blockers.map(b=>b.message).join(' ')});}}).catch(error=>{if(active.current?.id===id&&!abort.signal.aborted)dispatch({type:'blocked',requestId:id,reason:error instanceof Error?error.message:'This placement could not be prepared. Try moving it.'});});
   };
   if(event.type==='placement'&&event.continuous){const timer=setTimeout(()=>{if(!abort.signal.aborted)run();},48);abort.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});}else run();
- },[cancel,getClient,input.ownerId,input.spaceId,input.context,input.workers,environmentHead,atlasDraft]);
+ },[cancel,getClient,input.ownerId,input.spaceId,input.context,crew,readHead,atlasDraft]);
  const automaticCompileKey=useRef<string|null>(null);
  useEffect(()=>{
   if(loadedKey!==storageKey||state.status!=='idle'||!state.definition||!state.workerIds.length
@@ -110,8 +132,8 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
   if(planPrompt && saved.instance)return;
   const current=planPrompt?{...saved,draft:planPrompt,definition:null,targetDefinition:null}:saved;if(current.ownerId!==input.ownerId||current.spaceId!==input.spaceId||!current.draft.trim()||['planning','committing','recovering'].includes(current.status))return;
   if(planPrompt)dispatch({type:"draft",text:planPrompt});
-  cancel();const head=environmentHead,id=crypto.randomUUID(),abort=new AbortController();active.current={id,abort};dispatch({type:'request',requestId:id});
-  const workers=input.workers.filter(w=>current.workerIds.includes(w.assetId));const context={...creationCompileContextForConversation(current,input.context),pose:current.placement,budget:current.budgetMode==='automatic'?input.context.budget:current.budget,techniques:combineCreationTechniques(workers)};
+  cancel();const head=readHead(),id=crypto.randomUUID(),abort=new AbortController();active.current={id,abort};dispatch({type:'request',requestId:id});
+  const workers=crew.pick(current.workerIds);const context={...creationCompileContextForConversation(current,input.context),pose:current.placement,budget:current.budgetMode==='automatic'?input.context.budget:current.budget,techniques:combineCreationTechniques(workers)};
   const result=await planCreation({requestId:id,actorId:input.ownerId,message:current.draft,selected:current.targetDefinition||current.definition,workers,context},input.planner,abort.signal);
   if(active.current?.id!==id||abort.signal.aborted||environmentRef.current.head!==head)return;
   if(result.status!=='proposed'){dispatch({type:'blocked',requestId:id,reason:result.reason});return;}
@@ -119,7 +141,7 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
    const preview=await compileCreationPreview({definition,context,owned:input.context.budget,mode:current.budgetMode,current:()=>active.current?.id===id&&!abort.signal.aborted&&environmentRef.current.head===head&&environmentRef.current.budget===JSON.stringify(input.context.budget),bindAutomaticBudget:getClient().bindsAutomaticBudget,compile:(definition,context,options)=>getClient().compile(id,definition,context,atlasDraft,options.bindAutomaticBudget)});if(!preview)return;const compiled=preview.result,quote=creationQuote(compiled);if(quote)dispatch({type:'quote',requestId:id,quote,budget:preview.budget});
    if(compiled.status==='ready'){compiledEnvironmentRef.current=head;compiledMaterialRef.current=JSON.stringify(input.context.budget);dispatch({type:'compiled',requestId:id,plan:compiled.plan});}else {if(atlasDraft)setDraftGeometry(compiled.draftGeometry?{definitionDigest:definition.digest,geometry:compiled.draftGeometry}:null);dispatch({type:'blocked',requestId:id,reason:compiled.blockers.map(b=>b.message).join(' ')});}
   }catch(error){dispatch({type:'blocked',requestId:id,reason:error instanceof Error?error.message:'Could not preview this draft.'});}
- },[cancel,input,getClient,environmentHead,atlasDraft]);
+ },[cancel,input,getClient,crew,readHead,atlasDraft]);
  const build=useCallback(async()=>{
   const current=stateRef.current, environment=environmentRef.current;
   if(commitInFlight.current||current.status!=='preview'||!current.plan||!current.definition
@@ -150,7 +172,7 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
      return;
     }
    }
-   const workers=input.workers.filter(worker=>current.workerIds.includes(worker.assetId));
+   const workers=crew.pick(current.workerIds);
    const context=groundCreationCompileContext(current.definition,{
     ...creationCompileContextForConversation(current,input.context),pose:current.placement,budget:current.budget,techniques:combineCreationTechniques(workers)
    });
@@ -164,7 +186,7 @@ export function useCreationConversation(input:{validatePlacement?:(plan:Creation
   }catch{
    if(sameScope())dispatch({type:'unknown',operationId:current.plan.digest});
   }finally{commitInFlight.current=false;}
- },[input,atlasDraft]);
- return {state,change,ask,build,canBuild:Boolean(input.commit)&&!placementReason&&state.status==='preview'&&compiledEnvironmentRef.current===environmentHead&&compiledMaterialRef.current===materialFence,cancel,
+ },[input,crew,atlasDraft]);
+ return {state,change,ask,build,canBuild:Boolean(input.commit)&&!placementReason&&state.status==='preview'&&environmentHead!==null&&compiledEnvironmentRef.current===environmentHead&&compiledMaterialRef.current===materialFence,cancel,
   draftReady:loadedKey===storageKey, draftGeometry:draftGeometry?.definitionDigest===state.definition?.digest?draftGeometry?.geometry:undefined};
 }

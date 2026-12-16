@@ -86,6 +86,7 @@ export function BalancedStatusHudBrowserFixture() {
       battles: [],
       capabilities: { friendlyBattle: true as const, cardStake: false as const, moneyStake: false as const, reason: "receiz_atomic_asset_exchange_required" as const }
     } : null,
+    sharePlay: () => {},
     remotePlayers: [fixturePlayer],
     rosterPlayers: [fixturePlayer], rosterPage, setRosterPage, setMessengerOpen: () => {},
     fieldPlayers: [fixturePlayer],

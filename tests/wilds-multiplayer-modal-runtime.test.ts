@@ -38,6 +38,7 @@ function controller(): WildsMultiplayerController {
     error: "",
     snapshot: null,
     atlasPresence: null,
+    sharePlay: () => {},
     remotePlayers: [remotePlayer],
     rosterPlayers: [remotePlayer], rosterPage:null, setRosterPage: () => {}, setMessengerOpen: () => {},
     fieldPlayers: [remotePlayer],

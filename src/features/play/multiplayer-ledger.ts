@@ -1,3 +1,4 @@
+import { readFieldPlay } from "./wilds-field-play";
 import { WildsFieldPresence, FIELD_PEER_LIMIT } from "./wilds-field-presence";
 import { preservesDuels } from "./wilds-live-continuity";
 import { deriveKaiKlokMoment } from "./kai-klok-moment";
@@ -149,6 +150,7 @@ function publicPeer(player: WildsPresence, center?: {x:number;z:number}): WildsP
   const near = center && (player.x-center.x)**2 + (player.z-center.z)**2 <= 30**2;
   return {
     ...player,
+    ...(player.play && !near ? {play: undefined} : {}),
     ...(near || !player.walkingParty ? {} : { walkingParty: undefined }),
     roamingCreatures: publicRoamingCreatures(player),
     activeCard: {
@@ -256,6 +258,7 @@ export function heartbeatWildsPresence(input: {
   practice: boolean;
   activeCard: PvpCard;
   walkingParty?: WildsPresence["walkingParty"];
+  play?: unknown;
   buildNotice?: string;
   roamingCreatures?: readonly WildsRoamingCreaturePresence[];
   now?: string;
@@ -269,7 +272,9 @@ export function heartbeatWildsPresence(input: {
   }
   const movement = validatePresenceMove(previous ? { x: previous.x, z: previous.z, at: previous.lastSeenAt } : null, { x: input.x, z: input.z, at: now });
   if (!movement.ok) throw new Error(movement.error);
+  const play = readFieldPlay(input.play);
   const presence: WildsPresence = {
+    ...(play ? {play} : {}),
     playerId: input.playerId,
     handle: input.handle,
     style: input.style,

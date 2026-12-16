@@ -7,6 +7,7 @@ export type FieldTable = FieldPoint & { id: string; name: string; home?: boolean
 export type FieldGameScene = {
   table?: FieldTable;
   hand?: LanternHand;
+  guestCards?: readonly number[];
   lit?: boolean;
   pace?: TrailRace;
   gate?: FieldPoint;
@@ -81,16 +82,20 @@ export type TrailRace = {
   targetMs: number; started: number; elapsed?: number; prism?: PrismRunState;
 };
 
-export function startTrailRace(site: Pick<FieldTable, "id" | "name" | "x" | "z">, companionId: string,
-  ground: (x: number, z: number) => number, now: number, prism?: PrismRunState, speed = 50): TrailRace {
-  const course = prism ? [[0,10.7], [-8,0], [0,-8], [8,0], [0,10.7]]
+export function trailGates(site: Pick<FieldTable, "id" | "x" | "z">, ground:(x:number,z:number)=>number) {
+  const course = site.id === "prism-arcade" ? [[0,10.7], [-8,0], [0,-8], [8,0], [0,10.7]]
     : site.id.endsWith("manor") ? [[-4,2], [-6,10], [0,16], [6,10], [-4,2]]
     : site.id.endsWith("lodge") ? [[-4,2], [-8,6], [-5,13], [2,9], [-4,2]]
     : [[-4,2], [-5,10], [2,14], [6,8], [-4,2]];
-  const gates = course.map(([dx,dz]) => {
+  return course.map(([dx,dz]) => {
     const x = site.x + dx!, z = site.z + dz!;
     return {x, z, y: ground(x,z)};
   });
+}
+
+export function startTrailRace(site: Pick<FieldTable, "id" | "name" | "x" | "z">, companionId: string,
+  ground: (x: number, z: number) => number, now: number, prism?: PrismRunState, speed = 50): TrailRace {
+  const gates = trailGates(site, ground);
   const length = gates.reduce((sum, gate, i) => i ? sum + Math.hypot(gate.x-gates[i-1]!.x,gate.z-gates[i-1]!.z) : sum, 0);
   const targetMs = Math.round(length * 1000 / (1.8 + Math.min(100, Math.max(0, speed)) * .008));
   return { id: site.id, name: site.name, companionId, gates, index: 0, started: now, targetMs,
