@@ -770,6 +770,12 @@ function WildsScene({
     }, naturalGround ? wildsSummitRestCenter(siteRuntime.physical.climbingLandmarks, x, activeFloorY, z) : undefined);
   }, [activeFloorY, aerialStateRef, explorerIdentityKey, outdoorFloorY, outdoorSurfaceAt, siteRuntime, siteSpace.spaceId, sleepingBed,
     sleepingCreationBed, sleepingKai, state.player, state.playerBreaths?.mode, swimming]);
+  // The sleeper lies across the surface, offset from the standing anchor.
+  const sleepingBody = useMemo(() => sleepPose ? {
+    x:state.player.x + sleepPose.position[0] + Math.sin(sleepPose.heading)*.725,
+    z:state.player.z + sleepPose.position[2] + Math.cos(sleepPose.heading)*.725,
+    y:activeFloorY + (sleepPose.surfaceY ?? sleepPose.position[1])
+  } : undefined,[sleepPose,state.player.x,state.player.z,activeFloorY]);
   useEffect(() => { setFirstPerson(false); }, [explorerIdentityKey, siteSpace.spaceId, playerSleeping, vistaHeading]);
   const boot = useMemo<WildsPresenceMotion["contact"]>(() => ({
     x: 0, y: 0, z: 0, atMs: -Infinity, sequence: 0, spaceId: siteSpace.spaceId, reach: 0, surface: "grass", landing: false
@@ -855,7 +861,7 @@ function WildsScene({
           terrainElevation={activeFloorY}
         />
         {siteSpace.spaceId==='wildz.space.outer.v1'&&clearancePiles?<WildsBuildingClearancePiles piles={clearancePiles} player={state.player} elevation={activeFloorY} onCollect={playerTapEnabled ? onCollectClearance : undefined}/>:null}
-        {nourishment ? <WildsNourishmentEnvironment {...nourishment} interactive={playerTapEnabled} traffic={traffic} compactScenery={hasAdmittedCreations} crouched={crouched} cover={wildlifeCover} presenceMotion={presenceMotion} suspended={suspended} qualityTier={qualityProfile.tier} harvestedSources={livingWorld?.harvestedSources} siteRuntime={siteRuntime} origin={{...state.player,y:activeFloorY}} kaiUPulse={kaiMoment.uPulse} spaceId={siteSpace.spaceId} /> : null}
+        {nourishment ? <WildsNourishmentEnvironment {...nourishment} sleepingBody={sleepingBody} interactive={playerTapEnabled} traffic={traffic} compactScenery={hasAdmittedCreations} crouched={crouched} cover={wildlifeCover} presenceMotion={presenceMotion} suspended={suspended} qualityTier={qualityProfile.tier} harvestedSources={livingWorld?.harvestedSources} siteRuntime={siteRuntime} origin={{...state.player,y:activeFloorY}} kaiUPulse={kaiMoment.uPulse} spaceId={siteSpace.spaceId} /> : null}
         <WildsBossEnvironment livingWorld={livingWorld} player={state.player} qualityProfile={qualityProfile} terrainElevation={activeFloorY} />
         <EncounterSequence battleActor={wildBattleActor} feedback={battleMotion?.feedback} onSearchPoint={onSearchPoint} state={state} terrainElevation={activeFloorY} siteRuntime={siteRuntime} siteSpace={siteSpace} />
         {!!crowd?.length && <WildsWalkingCrowd rows={crowd} detailed={visibleRemotePlayers} anchor={state.player}

@@ -48,6 +48,7 @@ export type WildsNourishmentEnvironmentProps = Readonly<{
   crouched?: boolean;
   cover?: WildsObstacleIndex;
   traffic?: CreatureTraffic;
+  sleepingBody?: Readonly<{x:number;y:number;z:number}>;
   onGather?: (plant: WildsNourishmentPlantProjection) => void;
   onInspect?: (source: WildsNourishmentPlantProjection | WildsWildAnimalProjection | WildsOwnedLivestockProjection) => void;
   onHunt?: (animal: WildsWildAnimalProjection) => void;
@@ -99,6 +100,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   const visits = useRef(new Map<string, WildsResidentVisit>());
   const nextVisit = useRef({ atMs: 0, index: 0 });
   const nextSight = useRef({ atMs: 0, index: 0 });
+  const detourPose = useRef<WildsFaunaLifePose | null>(null);
   const reactionPose = useRef<WildsFaunaAttentionPose | null>(null);
   const sceneData = useMemo(() => ({ presence: props.presenceMotion }), [props.presenceMotion]);
   useEffect(() => () => {
@@ -256,10 +258,18 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
       const y = wildsSiteRuntimeGroundY(current.siteRuntime,spaceId,p.x,p.z,p.y);
       return y === p.y ? p : {x:p.x,y,z:p.z};
     };
-    const drawAnimal=(animal:WildsWildAnimal,p:{x:number;y:number;z:number;slopeX?:number;slopeZ?:number},heading:number,gait:number,moving:boolean,grazing:boolean,pose:WildsFaunaLifePose,effect?:WildsHuntAnimationFrame,overridePick?:Pick)=>{
+    type AnimalPoint = {x:number;y:number;z:number;slopeX?:number;slopeZ?:number;detour?:{heading:number;distance:number;moving:boolean}};
+    const drawAnimal=(animal:WildsWildAnimal,p:AnimalPoint,heading:number,gait:number,moving:boolean,grazing:boolean,pose:WildsFaunaLifePose,effect?:WildsHuntAnimationFrame,overridePick?:Pick)=>{
       const pick=overridePick??animalPicks.current.get(animal.animalId),cos=Math.cos(heading),sin=Math.sin(heading);
       if(!pick)return;
       const groundY=p.y;
+      if (p.detour) {
+        moving=p.detour.moving;
+        gait=p.detour.distance/pose.stride*Math.PI*2;
+        const visual=detourPose.current ??= {...pose};
+        Object.assign(visual,pose,{locomotion:moving ? 1 : 0,footActivity:moving ? 1 : 0});
+        pose=visual;
+      }
       if (responsive && !effect) {
         const id=animal.animalId;
         const busy=listening.current.has(id) || now-(visits.current.get(id)?.seenAt ?? -Infinity)<1000;
@@ -331,21 +341,22 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     if(outer) for(const animal of wildResidents.current) {
       const motion = projectWildsWildAnimalPosition(animal, kai);
       const goal = grounded(motion.position);
-      const point = current.traffic && current.siteRuntime
-        ? current.traffic.animal(animal,goal,motion.pose.size,now,current.siteRuntime,spaceId,current.cover) : goal;
+      const point: AnimalPoint | null = current.traffic && current.siteRuntime
+        ? current.traffic.animal(animal,goal,motion.pose.size,now,current.siteRuntime,spaceId,current.cover,current.sleepingBody,motion) : goal;
       if (!point) continue;
+      let heading = point.detour?.heading ?? motion.heading;
       const heard = heardNewContact && wildsFaunaHearsContact(contact, point, animal.species, spaceId, now);
-      const saw = animal === sightAnimal && wildsFaunaSeesExplorer(point, motion.heading, current.origin, Boolean(current.crouched), current.cover);
+      const saw = animal === sightAnimal && wildsFaunaSeesExplorer(point, heading, current.origin, Boolean(current.crouched), current.cover);
       const companion = presence?.companion;
       const sawCompanion = !heard && !saw && animal === sightAnimal && companion?.spaceId === spaceId && now - companion.atMs < 250
-        && wildsFaunaSeesActor(point, motion.heading, companion, .48, 4.4, current.cover);
+        && wildsFaunaSeesActor(point, heading, companion, .48, 4.4, current.cover);
       const source = heard ? contact : saw ? current.origin : sawCompanion ? companion : null;
       // A second animal may notice its neighbour raise its head. Use the
       // current rotating sight sample and never relay a reaction twice.
       const neighbour = witness.current;
       const social = !source && animal === sightAnimal && animal.animalId !== neighbour.id
         && now - neighbour.atMs > 150 && now - neighbour.atMs < 1350
-        && wildsFaunaSeesActor(point, motion.heading, neighbour, .44, 4.2, current.cover);
+        && wildsFaunaSeesActor(point, heading, neighbour, .44, 4.2, current.cover);
       const cue = source ?? (social ? neighbour : null);
       if (presence && cue) {
         const prior = listening.current.get(animal.animalId);
@@ -368,7 +379,6 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
         focus.x = point.x; focus.y = point.y; focus.z = point.z;
       }
       let pose = motion.pose;
-      let heading = motion.heading;
       let gait = motion.gait;
       const reaction = listening.current.get(animal.animalId);
       if (reaction && presence) {
@@ -406,9 +416,10 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     for(const animal of residentLivestock) {
       const motion = projectWildsFaunaMotion(animal.animalId,animal.species,kai,.35);
       const goal = grounded({x:animal.position.x+motion.offset.x,y:animal.position.y,z:animal.position.z+motion.offset.z});
-      const point = current.traffic && current.siteRuntime
-        ? current.traffic.animal(animal,goal,motion.pose.size,now,current.siteRuntime,spaceId,current.cover) : goal;
+      const point: AnimalPoint | null = current.traffic && current.siteRuntime
+        ? current.traffic.animal(animal,goal,motion.pose.size,now,current.siteRuntime,spaceId,current.cover,current.sleepingBody,motion) : goal;
       if (!point) continue;
+      const heading = point.detour?.heading ?? motion.heading;
       let pose = motion.pose;
       if (presence && !current.reducedMotion) {
         let visit = visits.current.get(animal.animalId);
@@ -418,7 +429,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
           // visible session. Leaving the farm drops the record below.
           if (visit && !visit.away && now-visit.seenAt>3000) visit.away=true;
         } else if (!visit || visit.away || now - visit.startedAt < 2150) {
-          if (visitor === animal && wildsFaunaSeesExplorer(point,motion.heading,current.origin,Boolean(current.crouched),current.cover)) {
+          if (visitor === animal && wildsFaunaSeesExplorer(point,heading,current.origin,Boolean(current.crouched),current.cover)) {
             if (!visit || visit.away) {
               visit = {startedAt:now,seenAt:now,x:current.origin.x,z:current.origin.z, familiar:!!visit};
               visits.current.set(animal.animalId,visit);
@@ -429,12 +440,12 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
           if (visit && now - visit.seenAt < 1000) {
             const visual = reactionPose.current ??= {...pose};
             Object.assign(visual,pose);
-            writeWildsResidentGreeting(visual,visit,point,motion.heading,animal.species,now,Boolean(current.crouched));
+            writeWildsResidentGreeting(visual,visit,point,heading,animal.species,now,Boolean(current.crouched));
             pose = visual;
           }
         }
       }
-      drawAnimal(animal,point,motion.heading,motion.gait,motion.moving,motion.grazing,pose);
+      drawAnimal(animal,point,heading,motion.gait,motion.moving,motion.grazing,pose);
     }
     if (responsive) finishFaunaCompany(company,now,current.cover);
     if(current.hunt&&current.hunt.spaceId===(current.spaceId??'wildz.space.outer.v1')){

@@ -15,12 +15,13 @@ export function sameWildsSleepSupport(prior: WildsBedSleepPose | undefined, next
 export function wildsSummitRestCenter(sites: readonly WildsClimbingLandmark[] | undefined, x: number, y: number, z: number) {
   for (const {ridge, heading} of sites ?? []) {
     const {center, halfExtents, columns, rows} = ridge;
-    if (Math.abs(y - center.y - halfExtents.y) > .21 ||
+    // Match the standing summit tolerance used by wildsSummitAt.
+    if (Math.abs(y - center.y - halfExtents.y) > .55 ||
         Math.abs(x - center.x) > halfExtents.x || Math.abs(z - center.z) > halfExtents.z) continue;
     const peak = ridge.nodes.reduce((a,b) => a.topY > b.topY ? a : b);
     const dx = halfExtents.x / (columns - 1), dz = halfExtents.z / (rows - 1);
     const cx = peak.x + Math.sign(heading) * dx - x, cz = peak.z + Math.sign(heading) * dz - z;
-    if (Math.abs(cx) <= dx + .1 && Math.abs(cz) <= dz + .1) return {x:cx,z:cz,alongZ:dz>dx};
+    if (Math.abs(cx) <= dx + .2 && Math.abs(cz) <= dz + .2) return {x:cx,z:cz,alongZ:dz>dx,halfRun:Math.max(dx,dz)};
   }
 }
 
@@ -29,13 +30,16 @@ export function wildsSummitRestCenter(sites: readonly WildsClimbingLandmark[] | 
 export function projectWildsGroundSleepPose(groundAt: (x: number, z: number) => number,
   summit?: ReturnType<typeof wildsSummitRestCenter>): WildsBedSleepPose {
   let best: WildsBedSleepPose | undefined, score = Infinity;
-  const fit = (cx:number, cz:number, ux:number, uz:number) => {
+  const fit = (cx:number, cz:number, ux:number, uz:number, run=BODY_LENGTH/2) => {
     const x = cx + ux * BODY_LENGTH / 2, z = cz + uz * BODY_LENGTH / 2;
     const sample = (t:number, side:number) => groundAt(x - t * ux - side * uz, z - t * uz + side * ux);
-    const toe = sample(0,0), head = sample(BODY_LENGTH,0);
-    const slope = Math.max(-.32, Math.min(.32, (toe - head) / BODY_LENGTH));
+    // On a narrow cap the boots can extend beyond the lip. Fit pitch to
+    // the supporting rock under the body, never to the drop beyond it.
+    const mid=BODY_LENGTH/2;
+    const toe = sample(mid-run,0), head = sample(mid+run,0);
+    const slope = Math.max(-.32, Math.min(.32, (toe - head) / (2*run)));
     let high = -Infinity, low = Infinity;
-    for (const t of [0,.38,.75,1.12,BODY_LENGTH]) for (const side of [-.21,0,.21]) {
+    for (const t of [mid-run,mid-run*.5,mid,mid+run*.5,mid+run]) for (const side of [-.21,0,.21]) {
       const height = sample(t,side) + slope * t;
       high = Math.max(high,height);
       low = Math.min(low,height);
@@ -49,7 +53,10 @@ export function projectWildsGroundSleepPose(groundAt: (x: number, z: number) => 
     best = { position:[x,high,z], surfaceY:high, slopeX:slope*ux, slopeZ:slope*uz,
       heading:Math.atan2(-ux,-uz), pitch:Math.PI / 2 + Math.atan(slope) };
   };
-  if (summit) fit(summit.x,summit.z,summit.alongZ ? 0 : 1,summit.alongZ ? 1 : 0);
+  if (summit) {
+    fit(summit.x,summit.z,summit.alongZ ? 0 : 1,summit.alongZ ? 1 : 0,Math.min(BODY_LENGTH/2,summit.halfRun*.96));
+    if (best && score<.25) return best;
+  }
   if (!best || score > .18) fit(.62 - BODY_LENGTH / 2,0,1,0);
   if (score > .18) {
     for (const [ux,uz] of [[0,1],[Math.SQRT1_2,Math.SQRT1_2],[Math.SQRT1_2,-Math.SQRT1_2],[1,0]] as const) {

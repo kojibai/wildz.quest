@@ -56,3 +56,24 @@ test("sleep at the 5320, -33557 summit stays supported from the corners and cent
     }
   }
 });
+
+test("the short 6486, -35492 cap supports the sleeper without tipping the boots up over the edge",async()=>{
+  const {admitWildsDiscoveryPhysicalNeighborhood}=await import("../src/features/play/wilds-discovery-sites");
+  const {prepareWildsSiteRuntime,wildsSiteRuntimeGroundY}=await import("../src/features/play/wilds-site-runtime");
+  const {wildsSummitRestCenter}=await import("../src/features/play/wilds-sleep-contact");
+  const physical=admitWildsDiscoveryPhysicalNeighborhood(50,-278);
+  const runtime=prepareWildsSiteRuntime(physical);
+  const floor=(x:number,z:number)=>wildsSiteRuntimeGroundY(runtime,"wildz.space.outer.v1",x,z,-10);
+  for(const [x,z] of [[6486,-35492],[6485.93,-35491.93],[6486.27,-35492.52],[6486.60,-35492.05]]){
+    const y=floor(x,z);
+    const cap=wildsSummitRestCenter(physical.climbingLandmarks,x,y,z);
+    assert.ok(cap && cap.alongZ && cap.halfRun<.725);
+    const pose=projectWildsGroundSleepPose((dx,dz)=>floor(x+dx,z+dz)-y,cap);
+    assert.ok(Math.abs(pose.pitch-Math.PI/2)<.1);
+    for(const dx of [-.2,0,.2]) for(const dz of [-.45,0,.45]){
+      const plane=y+pose.surfaceY!+(cap.z+dz-pose.position[2])*pose.slopeZ!;
+      const gap=plane-floor(x+cap.x+dx,z+cap.z+dz);
+      assert.ok(gap>-.004 && gap<.12,String(gap));
+    }
+  }
+});

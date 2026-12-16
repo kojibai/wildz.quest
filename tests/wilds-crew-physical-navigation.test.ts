@@ -403,3 +403,62 @@ test("residents on a steep mountain face keep a foothold across motion samples",
     assert.ok(point && Number.isFinite(point.y),animal.animalId);
   }
 });
+
+test("the Moonwater goat walks off a blocked bearing, then resumes its own grazing rhythm",async()=>{
+  const {createCreatureTraffic}=await import("../src/features/play/wilds-creature-traffic");
+  const {wildsSiteRuntimeGroundY}=await import("../src/features/play/wilds-site-runtime");
+  const {wildsWildAnimalsForTile,projectWildsWildAnimalPosition}=await import("../src/features/play/wilds-animal-ecology");
+  const {observeWildsKaiUPulse}=await import("../src/features/play/wilds-kai-runtime");
+  const space="wildz.space.outer.v1";
+  const ridge=prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(50,-278));
+  const actor=wildsWildAnimalsForTile(540,-2958).find(a=>a.species==="meadow-goat")!;
+  const anchor={...actor.anchor};
+  const sleeper={x:6486.27625,y:19.36,z:-35492.525};
+  for(const time of ["15:29:01","15:31:10"]){
+    const traffic=createCreatureTraffic();
+    const start=Date.parse("2026-12-16T"+time+"-05:00");
+    let x=0,z=0,firstX=0,firstZ=0,travel=0,rest=0,resumed=false;
+    for(let i=0;i<1500;i++){
+      const motion=projectWildsWildAnimalPosition(actor,observeWildsKaiUPulse(start+i*40));
+      const p=motion.position;
+      const goal={...p,y:wildsSiteRuntimeGroundY(ridge,space,p.x,p.z,p.y)};
+      const point=traffic.animal(actor,goal,motion.pose.size,i*40,ridge,space,undefined,sleeper,motion);
+      assert.ok(point);
+      assert.ok(point.y<sleeper.y-1.3 || Math.hypot(point.x-sleeper.x,point.z-sleeper.z)>1.39);
+      if(!i){firstX=x=point.x;firstZ=z=point.z;}
+      const step=Math.hypot(point.x-x,point.z-z);
+      assert.ok(step<=.04*1.8+.00001);
+      travel+=step;
+      if(i===299){
+        assert.ok(travel>1 && Math.hypot(point.x-firstX,point.z-firstZ)>travel*.7,"no pacing inside a tiny patch");
+      }
+      if(i>300 && !step)rest++;
+      if(rest>20 && step>.001)resumed=true;
+      x=point.x;z=point.z;
+    }
+    assert.ok(resumed);
+  }
+  assert.deepEqual(actor.anchor,anchor);
+});
+
+test("a one-person pinnacle leaves a clear shelf for the companion on either side",async()=>{
+  const {createCreatureTraffic}=await import("../src/features/play/wilds-creature-traffic");
+  const {summitFormation,wildsMountainFootprintTop,wildsSiteRuntimeGroundY}=await import("../src/features/play/wilds-site-runtime");
+  const space="wildz.space.outer.v1",radius=.58*.82;
+  const ridge=prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(50,-278));
+  for(const x of [6486,6486.3,6486.5])for(const z of [-35492,-35492.3,-35492.5]){
+    const y=wildsSiteRuntimeGroundY(ridge,space,x,z,-5);
+    const leader={x,y,z};
+    for(const dx of [-1.08,.85,1.08,-.85]){
+      const traffic=createCreatureTraffic();
+      const goal=summitFormation(ridge,space,leader,y,x+dx,z+.42,radius) ??
+        {x:x+dx,z:z+.42,y:wildsSiteRuntimeGroundY(ridge,space,x+dx,z+.42,-5)};
+      for(let frame=0;frame<10;frame++){
+        const point=traffic.move("friend",goal,radius,1.62*.82,frame*16,ridge,space,undefined,leader);
+        assert.ok(point);
+        assert.ok(Math.hypot(point.x-x,point.z-z)>=radius+.38);
+        assert.ok(wildsMountainFootprintTop(ridge,space,point.x,point.z,radius)-point.y<=radius*.4);
+      }
+    }
+  }
+});

@@ -759,9 +759,9 @@ export function WildsExplorer({
         pose.reach = NaN;
         leftBoot.current.rotation.x = swim.left.ankle * wet;
         rightBoot.current.rotation.x = swim.right.ankle * wet;
-        const leftHip = jumping ? .12 + jumpTuck * .37
+        const leftHip = sleeping ? 0 : jumping ? .12 + jumpTuck * .37
           : grounded ? -legTravel * .7 + compression * .30 + stance * .95 : airborne && moving ? .46 : .08;
-        const rightHip = jumping ? .12 + jumpTuck * .22
+        const rightHip = sleeping ? 0 : jumping ? .12 + jumpTuck * .22
           : grounded ? legTravel * .7 + compression * .30 + stance * .95 : airborne && moving ? .46 : .08;
         const kneeTuck = sleeping ? 0 : jumping ? -.2 - jumpTuck * .47 : airborne ? -.28 : -compression * .61 - stance * 1.75;
         const swingPhase = grounded && moving ? (remote ? Math.cos(elapsed * 11.5) : gait.sway) * motion : 0;

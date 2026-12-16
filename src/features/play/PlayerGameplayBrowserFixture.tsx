@@ -85,7 +85,7 @@ export default function PlayerGameplayBrowserFixture() {
       : undefined;
     const prey = route === 'hunt' ? projectWildsWildAnimals({ player: { x: 4995, z: 4999 }, radius: 25, kaiUPulse: observeWildsKaiUPulse() })[0] : undefined;
     const regionalStart = regionalLedge ? { x: regionalLedge.x + Math.sin(regionalLedge.heading) * .56, z: regionalLedge.z + Math.cos(regionalLedge.heading) * .56 } : undefined;
-    const start = (route === 'rock-swap' ? {x:5830,z:-34212} : undefined) ?? (summit && {x:summit.x,z:summit.z}) ?? waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
+    const start = (route === 'moonwater-cap' ? {x:6486,z:-35492} : undefined) ?? (route === 'rock-swap' ? {x:5830,z:-34212} : undefined) ?? (summit && {x:summit.x,z:summit.z}) ?? waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
       : route === 'echoes' ? { x: MORTAL_ARENA_POSITION.x, z: MORTAL_ARENA_POSITION.z + 3 }
       : route === 'hollow' ? { x: WAYFINDER_HOLLOW.position.x, z: WAYFINDER_HOLLOW.position.z + 8 }
       : route === 'vault-rock' ? { x: 182.230797, z: 209.294679 }

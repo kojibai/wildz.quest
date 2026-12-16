@@ -11,8 +11,10 @@ import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 
 type Point = { x: number; y: number; z: number };
 type Walk = { x:number; z:number; movingUntil:number; passing:boolean };
-type Body = Point & { slopeX?: number; slopeZ?: number; radius: number; height: number; at: number; side: number; turned: boolean; restingBy?: Point; walk?: Walk };
-const rockRings=16;
+type Roam = Readonly<{heading:number;speed:number}>;
+type Detour = {x:number; z:number; heading:number; distance:number; retry:number; moving:boolean};
+type Body = Point & { detour?: Detour; slopeX?: number; slopeZ?: number; radius: number; height: number; at: number; side: number; turned: boolean; restingBy?: Point; walk?: Walk };
+const rockRings=18;
 const outer = "wildz.space.outer.v1";
 const directions = [1, .707, 0, -.707, -1, -.707, 0, .707];
 const turns = [Math.PI/6, Math.PI/3, Math.PI/2, Math.PI*.61].map(a => [Math.cos(a),Math.sin(a)] as const);
@@ -34,7 +36,7 @@ export function createCreatureTraffic() {
   let space = "", pruneAt = 0;
   let origin: WorldPoint["origin"];
   function move(id:string, goal:Readonly<Point>, radius:number, height:number, now:number, runtime:WildsSiteRuntimeProjection,
-    spaceId:string, cover?:WildsObstacleIndex & {supports?: readonly WildsStructureSupport[]}, leader?:Readonly<Point>, silhouette?:number) {
+    spaceId:string, cover?:WildsObstacleIndex & {supports?: readonly WildsStructureSupport[]}, leader?:Readonly<Point>, silhouette?:number, sleeper?:Readonly<Point>,roam?:Roam) {
     const frame = spaceId === outer ? runtime.physical.origin : undefined;
     if (spaceId !== space) { space = spaceId; origin = frame; bodies.clear(); }
     else if (!sameOrigin(origin, frame)) {
@@ -45,6 +47,7 @@ export function createCreatureTraffic() {
       if (!delta) bodies.clear();
       else for (const pose of bodies.values()) {
         pose.x += delta.x; pose.z += delta.z;
+        if (pose.detour) { pose.detour.x += delta.x; pose.detour.z += delta.z; }
         if (pose.walk) { pose.walk.x += delta.x; pose.walk.z += delta.z; }
         if (pose.restingBy) { pose.restingBy.x += delta.x; pose.restingBy.z += delta.z; }
         cache.delete(pose);
@@ -92,10 +95,12 @@ export function createCreatureTraffic() {
     const goalY = supportedFloor(goal,goal.y);
     let slopeX=0, slopeZ=0;
     function clear(sx:number,sz:number,tx:number,tz:number,ty:number,placing=false) {
+      if (sleeper && ty<sleeper.y+.55 && ty+height>sleeper.y &&
+          crossesDisk(sx,sz,tx-sx,tz-sz,sleeper.x,sleeper.z,radius+.88)) return false;
       if (checkRock) {
         slopeX=slopeZ=0;
         const top = wildsMountainFootprintTop(runtime,space,tx,tz,rockRadius);
-        if (top>ty+.015) {
+        if (Number.isFinite(top)) {
           // A continuous grade can support an inclined body. A vertical
           // skirt or ledge under just one side cannot.
           const r=radius*.75;
@@ -103,6 +108,7 @@ export function createCreatureTraffic() {
           const west=wildsSiteRuntimeGroundY(runtime,space,tx-r,tz,ty)-ty;
           const south=wildsSiteRuntimeGroundY(runtime,space,tx,tz+r,ty)-ty;
           const north=wildsSiteRuntimeGroundY(runtime,space,tx,tz-r,ty)-ty;
+          if (Math.min(east,west,north,south)<-r*1.2-.06) return false;
           if (Math.abs(east+west)<radius*.38 && Math.abs(north+south)<radius*.38) {
             slopeX=(east-west)/(2*r);
             slopeZ=(south-north)/(2*r);
@@ -133,11 +139,12 @@ export function createCreatureTraffic() {
     function settle(tx:number,ty:number,tz:number) {
       b.x=tx; b.y=ty; b.z=tz;
       if (fauna) {
+        b.detour=undefined;
         b.slopeX=checkRock ? slopeX : 0;
         b.slopeZ=checkRock ? slopeZ : 0;
       }
     }
-    function step(tx:number,tz:number,placing=false) {
+    function step(tx:number,tz:number,placing=false,probe=false) {
       const fallback = space===outer ? frameHeight(tx,tz,frame) : y;
       const grade = wildsSiteRuntimeGroundY(runtime,space,tx,tz,fallback);
       const ty = supports?.length ? supportedFloor({x:tx,z:tz},grade) : grade;
@@ -145,7 +152,7 @@ export function createCreatureTraffic() {
       // nearby points have failed. Live steps always keep the step limit.
       if (Math.abs(ty-y)>.55 && !(placing && checkRock && Math.hypot(tx-x,tz-z)>1.45)) return false;
       if (!clear(placing?tx:x,placing?tz:z,tx,tz,ty,placing)) return false;
-      settle(tx,ty,tz);
+      if (!probe) settle(tx,ty,tz);
       return true;
     }
     function passObstacle(leader:Readonly<Point>, walk:Walk, ux:number, uz:number, travel:number) {
@@ -277,7 +284,55 @@ export function createCreatureTraffic() {
     const distance=Math.sqrt(d2);
     const stride=Math.min(distance,leader ? Math.max(.06,dt*(walking ? 15 : 10)) : dt*1.8);
     let vx=dx/distance*stride,vz=dz/distance*stride;
-    if (step(x+vx,z+vz)) return b;
+    if (!b.detour && step(x+vx,z+vz)) return b;
+    if (fauna) {
+      // Commit to a reachable stretch of ground instead of retrying a
+      // blocked bearing every frame. Keep following the same contour until
+      // the next bend, even when the habitat target lies inside a cliff.
+      const route=b.detour ??= {x,z,heading:Math.atan2(dx,dz),distance:0,retry:0,moving:false};
+      route.moving=false;
+      if (now<route.retry || !dt) return b;
+      // Leave the obstruction, then follow the animal's own Kai walking
+      // and grazing rhythm. A stationary destination is not a walking loop.
+      const speed=route.distance<1.1 ? .58 : Math.min(.84,roam?.speed ?? .45);
+      if (speed<.003) return b;
+      let gap=Math.hypot(route.x-x,route.z-z);
+      if (gap<.015) {
+        const toward=Math.atan2(dx,dz);
+        // Do not repeatedly head back toward the same impassable patch.
+        const accessible=distance<3 && step(goal.x,goal.z,false,true) &&
+          step(x+dx*.5,z+dz*.5,false,true);
+        const aim=accessible ? toward : roam?.heading ?? route.heading;
+        const runLength=Math.min(1.6,Math.max(.7,radius*2.65));
+        let best=-Infinity;
+        for (let i=0;i<12;i++) {
+          const angle=aim+(i%2 ? 1 : -1)*Math.ceil(i/2)*Math.PI/6;
+          const ux=Math.sin(angle), uz=Math.cos(angle);
+          const forward=Math.cos(angle-route.heading), home=Math.cos(angle-toward);
+          const score=forward+Math.cos(angle-aim)*.65+home*(accessible ? 2 : Math.max(0,distance-2.8));
+          if (score<=best || (distance>4 && home<0)) continue;
+          const run=accessible && i===0 ? Math.min(runLength,distance) : runLength;
+          // Probe the full segment, including a middle foothold. The
+          // actual stride below is still swept against live occupants.
+          if (!step(x+ux*run*.5,z+uz*run*.5,false,true) ||
+              !step(x+ux*run,z+uz*run,false,true)) continue;
+          best=score;
+          route.x=x+ux*run; route.z=z+uz*run; gap=run;
+        }
+        if (best===-Infinity) {route.retry=now+320; return b;}
+      }
+      const direction=Math.atan2(route.x-x,route.z-z);
+      const yaw=Math.atan2(Math.sin(direction-route.heading),Math.cos(direction-route.heading));
+      route.heading+=Math.max(-dt*4,Math.min(dt*4,yaw));
+      if (Math.abs(yaw)>.6) return b;
+      const length=Math.min(gap,dt*speed);
+      if (step(x+(route.x-x)*length/gap,z+(route.z-z)*length/gap)) {
+        route.distance+=length;
+        route.moving=true;
+        b.detour=route;
+      } else { route.x=x; route.z=z; route.retry=now+160; }
+      return b;
+    }
     // Tuck in behind the player when the preferred shoulder is inside a wall.
     if (leader && occupied) {
       const gap=Math.hypot(leader.x-x,leader.z-z);
@@ -293,12 +348,12 @@ export function createCreatureTraffic() {
     return b;
   }
   function animal(actor:{animalId:string;species:WildsAnimalSpecies},goal:Point,size:number,now:number,
-    runtime:WildsSiteRuntimeProjection,spaceId:string,cover?:WildsObstacleIndex) {
+    runtime:WildsSiteRuntimeProjection,spaceId:string,cover?:WildsObstacleIndex,sleeper?:Readonly<Point>,roam?:Roam) {
     const shape=WILDS_FAUNA_BODY[actor.species];
     // Protect the extended muzzle and tail as the head turns. Other animals
     // and companions still use their existing social spacing.
     return move(actor.animalId,goal,(shape.radius+shape.halfLength)*size,shape.height*size,now,runtime,spaceId,cover,
-      undefined,shape.reach*size);
+      undefined,shape.reach*size,sleeper,roam);
   }
   return { move, animal, remove:(id:string)=>bodies.delete(id) };
 }

@@ -221,12 +221,32 @@ export function summitFormation(runtime: WildsSiteRuntimeProjection, spaceId: st
         Math.abs(wildsSiteRuntimeGroundY(runtime,spaceId,tx-paw,tz,-Infinity)-y),
         Math.abs(wildsSiteRuntimeGroundY(runtime,spaceId,tx,tz+paw,-Infinity)-y),
         Math.abs(wildsSiteRuntimeGroundY(runtime,spaceId,tx,tz-paw,-Infinity)-y));
+      if (wildsMountainFootprintTop(runtime,spaceId,tx,tz,radius)>y+radius*.4) continue;
       if (rise<=.32 && edge<=.19) return {x:tx,y,z:tz};
       const score=rise+edge*2+(1-c)*.1;
       if (score<best) {best=score; bx=tx; by=y; bz=tz;}
     }
   }
   if (Number.isFinite(best)) return {x:bx,y:by,z:bz};
+  // A one-person pinnacle may have no safe shoulder. Look for an
+  // adjacent shelf instead of forcing the follower into the rock skirt.
+  if (Math.abs(floorY-field.center.y-field.halfExtents.y)>.55) return;
+  const usualY=wildsSiteRuntimeGroundY(runtime,spaceId,x,z,NaN);
+  if (Number.isFinite(usualY) && wildsMountainFootprintTop(runtime,spaceId,x,z,radius)<=usualY+radius*.4) return;
+  for (const distance of [1.55,2.1,2.75]) {
+    for (const [c,s] of ledgeDirections) {
+      const tx=player.x+(dx*c-dz*s)*distance/preferred, tz=player.z+(dz*c+dx*s)*distance/preferred;
+      const y=wildsSiteRuntimeGroundY(runtime,spaceId,tx,tz,NaN);
+      if (!Number.isFinite(y) || Math.abs(floorY-y)>=best ||
+          wildsMountainFootprintTop(runtime,spaceId,tx,tz,radius)>y+radius*.4) continue;
+      if (Math.min(wildsSiteRuntimeGroundY(runtime,spaceId,tx+paw,tz,-Infinity),
+          wildsSiteRuntimeGroundY(runtime,spaceId,tx-paw,tz,-Infinity),
+          wildsSiteRuntimeGroundY(runtime,spaceId,tx,tz+paw,-Infinity),
+          wildsSiteRuntimeGroundY(runtime,spaceId,tx,tz-paw,-Infinity))<y-.42) continue;
+      best=Math.abs(floorY-y); bx=tx; by=y; bz=tz;
+    }
+    if (Number.isFinite(best)) return {x:bx,y:by,z:bz};
+  }
 }
 
 function constructionGroundAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x: number, z: number) {
