@@ -2,7 +2,7 @@
 // Pass the basename of the build's wildz-proof-voice.*.js as workerFile.
 // Use an isolated browser. No account or microphone. Each fresh line must
 // have exactly one full render in the real worker, including prepared lines.
-async (page, workerFile, {continuation=false}={}) => {
+async (page, workerFile, {continuation=false,lessonsOnly=false}={}) => {
   if (!/^wildz-proof-voice\.[a-z0-9]+\.js$/i.test(workerFile)) throw Error("Expected a production Kokoro worker");
   const context=await page.context().browser().newContext({serviceWorkers:"block"});
   const origin="http://127.0.0.1:3197";
@@ -18,7 +18,7 @@ async (page, workerFile, {continuation=false}={}) => {
       return route.abort();
     });
     await p.goto(origin);
-    await p.evaluate(async ({file,continuation})=>{
+    await p.evaluate(async ({file,continuation,lessonsOnly})=>{
       const {beginCreatureVoiceStream,createVoicePhraseCache,createConversationOpening}=await import("/src/features/play/creature-voice-playback.js");
       const {wildzStreamingVoiceProfile}=await import("/src/lib/receiz/wildz-voice-lock.js");
       const voice=wildzStreamingVoiceProfile("expression:0123456789abcdef");
@@ -60,6 +60,30 @@ async (page, workerFile, {continuation=false}={}) => {
         window.result=(async()=>{
           await fieldContext.resume();
           const rows=[];
+          // Keep common speech separate from the novel synthesis benchmark.
+          // Start without a preview or model. Verify every sentence reaches
+          // a non-silent buffer through the real conversation stream.
+          if (lessonsOnly) {
+            try {
+              for (const [text,count] of [
+                ["Open the Foraging Satchel. Choose Gather kindling, then Build bonfire on dry ground.",2],
+                ["Let's find a friend! Tap the ground to scan for a wild creature.",2],
+                ["Tap the terrain to scan. When a signal appears, check the hiding spot.",2],
+                ["Look up! Tap the signal in the air.",1]
+              ]) {
+                turn={requests:[],buffers:0,schedule:[]};
+                const send=performance.now();
+                const stream=beginCreatureVoiceStream("held",voice,{uPulse:1234,fieldContext,neuralOnly:true,
+                  conversation:true,temperament:"gentle",phrases},new AbortController().signal);
+                stream.pushText(text);
+                stream.finish();
+                if (!await stream.completed || workers || !turn.onset || turn.schedule.length!==count)
+                  throw Error("Missing trail audio "+JSON.stringify({text,workers,turn}));
+                rows.push({text,onsetMs:Math.round(turn.onset-send),buffers:turn.buffers,workers});
+              }
+              return rows;
+            } finally { await fieldContext.close(); }
+          }
           for(const [text,headStart,corrected] of [
             ["Amber clouds drift past our ridge.",0],
             ["Saffron!",0],
@@ -134,7 +158,7 @@ async (page, workerFile, {continuation=false}={}) => {
           return rows;
         })();
       };
-    },{file:workerFile,continuation});
+    },{file:workerFile,continuation,lessonsOnly});
     await p.click("button");
     return await p.evaluate(()=>window.result);
   } finally {await context.close();}

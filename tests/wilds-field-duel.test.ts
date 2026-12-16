@@ -176,3 +176,13 @@ test("impact is synchronized by resolved damage across both seats and never prev
   }
   assert.fail("expected a knockout");
 });
+
+test("a companion reads a repeated guard only after both moves resolve",()=>{
+  let battle=ready;
+  for(let i=0;i<3;i++) {
+    const pending=submitPvpIntent(battle,b.playerId,{type:"guard"},"b"+i);
+    assert.deepEqual(duelReaction(pending,a.playerId),duelReaction(battle,a.playerId));
+    battle=submitPvpIntent(pending,a.playerId,{type:"ability",slot:0},"a"+i);
+    assert.equal(/guarded twice|two guards/i.test(duelReaction(battle,a.playerId)?.text??""),i===1);
+  }
+});

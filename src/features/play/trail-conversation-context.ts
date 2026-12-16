@@ -1,4 +1,6 @@
-import { selectJourneyMemory, asksAboutJourney, isSummitMemory, sanitizeWildsJourney, type WildsJourneyKind, type WildsJourneyMemory } from "./wilds-journey";
+import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
+import { worldDistance, type WorldPoint } from "./wilds-world-frame";
+import { selectJourneyMemory, asksAboutJourney, isSummitMemory, sanitizeWildsJourney, journeyScene, type JourneyScene, type WildsJourneyMemory } from "./wilds-journey";
 import type { CreatureBrainProjection } from "./creature-consciousness";
 import type { TrailConversation } from "./creature-conversation";
 
@@ -10,6 +12,7 @@ const observations = [
   "timber-nearby", "stone-nearby", "shelter-materials", "workbench-materials", "cache-materials",
   "bridge-materials", "climb-contact", "can-climb", "climber-in-pack", "needs-rest-to-climb",
   "ground-grass", "ground-sand", "ground-trail", "ground-soil", "ground-rock", "shallow-water", "deep-water",
+  "fire-near", "fire-away", "torch-lit", "has-kindling", "hands-busy", "need-dry-ground", "searching",
   "tracked-point", "hint-air", "hint-ground", "hint-water"
 ] as const;
 export type TrailObservation = typeof observations[number];
@@ -23,6 +26,11 @@ export function readTrailObservations(value: unknown): TrailObservation[] | unde
 export function trailQuestion(message:string) {
   const words = message.toLowerCase().replaceAll("’","'");
   if (/\b(?:been here|come here before|recognize this place|visited this (?:place|spot))\b/.test(words)) return "visit";
+  if (!/\b(?:remember|yesterday|last time|did we|we made|we built)\b/.test(words)) {
+    if (/\b(?:how|can|could|let's|help|where|why|what|start|light|build|make|gather)\b.*\b(?:bonfire|camp ?fire|fire(?![ -](?:creature|type|companion|power|element|attack|ability))|kindling|torch|light a stick)\b/.test(words)) return "fire";
+    if (/\b(?:what (?:should|can|do) (?:i|we) do first|where (?:do|should) (?:i|we) (?:begin|start)|how (?:do|can) (?:i|we) (?:begin|get started|play(?: wildz)?(?=[?!. ]*$))|first steps?)\b/.test(words)) return "first";
+    if (/\b(?:how|where|can|could|let's|help)\b.*\b(?:(?:find|meet|discover|catch|look for|capture)\b.*\b(?:creatures?|companions?|wildz|friends?|another one)|scan|search for a signal)\b/.test(words)) return "discover";
+  }
   if (asksAboutJourney(words)) return "travel";
   if (/\b(?:our first day|the day we met|when we first met)\b/.test(words)) return "beginning";
   if (/\b(?:while i was (?:gone|away|asleep)|since i left|while i slept)\b/.test(words)) return "away";
@@ -32,30 +40,54 @@ export function trailQuestion(message:string) {
   if (/\b(?:what (?:can|do) you see|what's around us|where are we)\b/.test(words)) return "look";
 }
 
+export function isTrailGuidance(topic:ReturnType<typeof trailQuestion>) {
+  return topic==="fire" || topic==="first" || topic==="discover";
+}
+
+// Resolve only short continuations of the current explorer's own thread.
+// Re-sample the controls on each turn. Advice is never evidence of an action.
+const continuation=/^(?:and then|what next|what now|now what|then what|how|how so|where is that|where's that|can we now|what about now)[?!. ]*$/i;
+export function conversationTopic(message:string, brain:CreatureBrainProjection, owner?:string) {
+  const direct=trailQuestion(message);
+  if (direct || !owner || !continuation.test(message.trim())) return direct;
+  const turns=brain.memory.observedTurns;
+  for (let i=turns.length-1;i>=Math.max(0,turns.length-3);i--) {
+    const turn=turns[i]!;
+    if (turn.assetId!==brain.identity.assetId || !(turn.ownerActorId===owner || sameWildzPlayerCoordinate(turn.ownerActorId,owner))) return;
+    const topic=trailQuestion(turn.userText);
+    if (isTrailGuidance(topic)) return topic;
+    if (topic || !continuation.test(turn.userText.trim())) return;
+  }
+}
+
 // Journal coordinates are horizontal. They cannot identify an underground
 // room, a point in flight or the same summit from the valley below.
 // The preview and the submitted reply consult the same local journal.
 // Only the kind enters the scene. Re-read on send in case the player moved.
 export function previewJourneyKind(question:"travel"|"visit", words:string,
-  memories:readonly WildsJourneyMemory[], id:string, position:{x:number;z:number}, place?:string) {
-  return question==="travel" ? selectJourneyMemory(memories,id,words,position)?.kind
-    : sharedTrailNote(memories,id,position,place);
+  memories:readonly WildsJourneyMemory[], id:string, position:WorldPoint, place?:string): JourneyScene | undefined {
+  if (question==="visit") return sharedTrailNote(memories,id,position,place);
+  const memory=selectJourneyMemory(memories,id,words,position);
+  return memory ? journeyScene(memory) : undefined;
 }
 
 export function sharedTrailNote(memories:readonly WildsJourneyMemory[], id:string,
-  position:{x:number;z:number}, place?:string): WildsJourneyKind | undefined {
+  position:WorldPoint, place?:string): JourneyScene | undefined {
   if (place !== "on land" && place !== "mountain summit") return;
-  return sanitizeWildsJourney(memories).reverse().find(note => note.companionId === id
+  const match=sanitizeWildsJourney(memories).reverse().find(note => note.companionId === id
     && isSummitMemory(note) === (place === "mountain summit")
-    && Math.hypot(note.position.x-position.x,note.position.z-position.z) <= 8)?.kind;
+    && worldDistance(note.position,position) <= 8);
+  return match && journeyScene(match);
 }
-const notes:Record<WildsJourneyKind,string> = {
+const notes:Record<JourneyScene,string> = {
+  lantern:"our hand of Lantern 21", circuit:"finishing a race together",
   met:"our first meeting", harvest:"gathering supplies together", built:"building together",
   discovered:"a discovery together", home:"resting at home", camp:"our campfire",
   summit:"our climb to the summit", "summit-rest":"resting together on the peak"
 };
 
-const stops:Record<WildsJourneyKind,string> = {
+const stops:Record<JourneyScene,string> = {
+  lantern:"We played Lantern 21. You won that hand!", circuit:"We crossed the finish together.",
   met:"Your journal marks our first meeting place.",
   harvest:"Your notes mark a gathering spot.",
   built:"Your journal marks our building site.",
@@ -67,8 +99,8 @@ const stops:Record<WildsJourneyKind,string> = {
 };
 
 export function trailAnswers(brain:CreatureBrainProjection, message:string, scene:TrailConversation|undefined,
-  voice:{together:string; pause:string; tired:boolean; shy:boolean; detail:string}) {
-  const topic = trailQuestion(message);
+  voice:{together:string; pause:string; tired:boolean; shy:boolean; detail:string}, owner?:string) {
+  const topic = conversationTopic(message,brain,owner);
   if (!topic) return;
   const {together,pause,tired,shy,detail} = voice;
   const {capture,continuity} = brain.memory;
@@ -113,6 +145,35 @@ export function trailAnswers(brain:CreatureBrainProjection, message:string, scen
   const has = (fact:TrailObservation) => facts?.includes(fact);
   const wet = scene?.conditions === "underwater" || has("water");
   const storm = scene?.conditions === "storm" || scene?.conditions === "snowstorm";
+  if (topic==="fire") {
+    if (has("hands-busy")) return ["Free your hands first. Then open Trail lights in the Foraging Satchel.", "We'll need our hands free to work with fire."];
+    if (has("torch-lit") && /torch|stick/i.test(message)) return ["Your torch is already lit. Keep it out of the water!", "Let's keep that flame dry. Swimming will put it out."];
+    if (has("fire-away")) return ["Our bonfire's still burning. Choose Find bonfire in the Foraging Satchel.", "Let's head back to our fire. Trail lights can show you the way."];
+    if (has("need-dry-ground") || wet || has("indoors") || has("in-flight")) return ["Let's find dry ground outside first. Then check Trail lights in the Foraging Satchel.", "We need a dry spot under the open sky for a bonfire."];
+    if (has("fire-near")) return has("torch-lit") ? ["We're right beside our fire, and your torch is burning too.", "Keep that torch dry as we leave the flames behind."] :
+      ["We're beside the bonfire. Choose Light a stick in the Foraging Satchel to carry a flame.", "Want a torch? Use Light a stick here by the flames."];
+    if (has("has-kindling")) return ["We've got kindling! Choose Build bonfire in the Foraging Satchel.", "Find a clear patch and tap Build bonfire under Trail lights.", "Our sticks are ready. Open the satchel and build the fire on dry ground."];
+    if (/^(?:and then|then what)[?!. ]*$/i.test(message.trim()))
+      return ["Once you've gathered kindling, Build bonfire appears in its place. Then stand by the flames to light a stick.",
+        "After the sticks come the flames. Want to carry a torch or stay by the fire?"];
+    return ["Open the Foraging Satchel. Choose Gather kindling, then Build bonfire on dry ground.",
+      "In the satchel, look under Trail lights for Gather kindling. We can keep our building wood.",
+      "Let's gather fallen sticks from the satchel first. Then we can make a bonfire outside.",
+      "Which part is tricky? Finding Trail lights or getting the bonfire to catch?",
+      "Check the Foraging Satchel for Trail lights. The button changes once you collect the sticks.",
+      "Can you see Gather kindling? If it's dim, check for dry footing and free both hands."];
+  }
+  if (topic==="first" || topic==="discover") {
+    if (has("indoors")) return ["Let's step outside together. Tap the ground there to scan for a wild creature.", "We can search for another companion out in the open."];
+    if (has("hint-air")) return ["Look up! Tap the signal in the air.", "See that sign above us? Touch it to see who's there."];
+    if (has("hint-water")) return ["There's a signal in the water. Tap the cover there.", "Look for a hiding place in the water and touch it."];
+    if (has("hint-ground")) return ["Something's hiding there! Tap the cover by the signal.", "Touch the hiding spot on the ground. I'll watch with you."];
+    if (has("searching")) return ["Try tapping a different patch of ground. Watch for a warmer signal.", "Let's move a few steps and scan again. I'll stay close."];
+    return [topic==="first" ? (shy ? "Let's take a few steps together. Tap the ground to scan for company." : "Let's find a friend! Tap the ground to scan for a wild creature.") :
+      "Tap the terrain to scan. When a signal appears, check the hiding spot.",
+      "Try touching an open patch of ground. If the trail is cold, move a few steps and try again.",
+      "Watch the signal as we walk. Tap a new spot to see if we're getting warmer."];
+  }
   if (topic === "build") {
     if (has("in-flight")) return ["Let's land first. I'd like to find a level spot for a shelter."];
     if (has("indoors")) return ["I'd look outside for a dry spot before we start a shelter."];
@@ -150,6 +211,7 @@ export function trailAnswers(brain:CreatureBrainProjection, message:string, scen
   if (signal) return ["There's a signal " + signal + ". Shall we follow it?", "I'd check that hint " + signal + " before we move on."];
   if (topic === "route") {
     if (has("tracked-point")) return ["Let's follow the point on your map. I'll keep an eye out along the way."];
+    if (has("searching")) return ["Let's move a little farther and scan a new spot. Watch for a warmer signal."];
     return [together + " I'm curious about " + detail + ".", "I'd like to stop and listen for " + detail + "."];
   }
   const view = has("indoors") ? "We're inside." : has("in-flight") ? "We're in the air." :

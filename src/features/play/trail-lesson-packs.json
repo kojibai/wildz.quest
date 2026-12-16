@@ -1,0 +1,275 @@
+{
+  "payload": "wildz-kokoro82m-q8-wasm-v1",
+  "groups": 3,
+  "lines": [
+    "Open the Foraging Satchel.",
+    "Let's find a friend!",
+    "Tap the terrain to scan.",
+    "Choose Gather kindling, then Build bonfire on dry ground.",
+    "Tap the ground to scan for a wild creature.",
+    "When a signal appears, check the hiding spot.",
+    "We've got kindling!",
+    "Let's take a few steps together.",
+    "Something's hiding there! Tap the cover by the signal.",
+    "Choose Build bonfire in the Foraging Satchel.",
+    "Tap the ground to scan for company.",
+    "Try tapping a different patch of ground.",
+    "Look up! Tap the signal in the air.",
+    "There's a signal in the water. Tap the cover there.",
+    "Watch for a warmer signal."
+  ],
+  "packs": [
+    {
+      "voice": "af_heart",
+      "share": 0.05,
+      "group": 0,
+      "sha": "321f55397b8da8dc04cc13239eb64754f1e22b0367653b5d49f4ff860e1458a7",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/321f55397b8da8dc04cc.bin",
+      "ends": [
+        23804,
+        65848,
+        83892,
+        117776,
+        143980
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.05,
+      "group": 1,
+      "sha": "3711358f893380f4440000d2fa83626db5e481099a9274acaa5ada9757809b6e",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/3711358f893380f44400.bin",
+      "ends": [
+        18524,
+        50248,
+        73812,
+        100256,
+        134620
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.05,
+      "group": 2,
+      "sha": "3343a559e261c2f5bf3ff7aad3ab47e8a7fb9f8b9528d0c6e46a5af2ed2d16a6",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/3343a559e261c2f5bf3f.bin",
+      "ends": [
+        21404,
+        53848,
+        91092,
+        118736,
+        140140
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.11,
+      "group": 0,
+      "sha": "d17746b70ba78594bbe7c1627271ec37ccfa8b1800d02199f1183ca04762c5f2",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/d17746b70ba78594bbe7.bin",
+      "ends": [
+        23804,
+        66808,
+        84852,
+        118976,
+        145660
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.11,
+      "group": 1,
+      "sha": "ccbc3ee5ff2700e50c449d976ed91b8a1498376564b126f694039c43956c9ca4",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/ccbc3ee5ff2700e50c44.bin",
+      "ends": [
+        18524,
+        50248,
+        74052,
+        100496,
+        134860
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.11,
+      "group": 2,
+      "sha": "41de874b5aa2da1dd1b06eac29bdb4af194b8d61a5e12eb69f6b6dfa9876726f",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/41de874b5aa2da1dd1b0.bin",
+      "ends": [
+        21644,
+        54328,
+        92292,
+        120176,
+        141580
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.17,
+      "group": 0,
+      "sha": "c203fa33b30a607ad22268eca25af6bfaa45197fd34a63e550193cb225add165",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/c203fa33b30a607ad222.bin",
+      "ends": [
+        23804,
+        67528,
+        85572,
+        120176,
+        146860
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.17,
+      "group": 1,
+      "sha": "7788756762c527a4b0036a982f1e5986428fe5b5e8ff0dea0fc1717ff5b3a88e",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/7788756762c527a4b003.bin",
+      "ends": [
+        18524,
+        50488,
+        74292,
+        100736,
+        134860
+      ]
+    },
+    {
+      "voice": "af_heart",
+      "share": 0.17,
+      "group": 2,
+      "sha": "a48f31cc5d6ed30f08c87a287b69b3636c21d88e57c606ce4794a835e0cb4d33",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/a48f31cc5d6ed30f08c8.bin",
+      "ends": [
+        21644,
+        54328,
+        92052,
+        120176,
+        142540
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.05,
+      "group": 0,
+      "sha": "57630d3cf49648b72df2a651ddcf79bd48a942ad2b7f35008a6e1a7215ea1b8c",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/57630d3cf49648b72df2.bin",
+      "ends": [
+        26444,
+        75928,
+        95892,
+        133616,
+        162700
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.05,
+      "group": 1,
+      "sha": "5076b5163cdb83fde269237353613cc377f145f91a3c20bc74e99b12ef0445f5",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/5076b5163cdb83fde269.bin",
+      "ends": [
+        20444,
+        54328,
+        80532,
+        110336,
+        146860
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.05,
+      "group": 2,
+      "sha": "31496d68b1f2d087167375887ed8e8a8186d3d1f75c52b44f2c55b5659f3cfa8",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/31496d68b1f2d0871673.bin",
+      "ends": [
+        24044,
+        59848,
+        100932,
+        131456,
+        156460
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.11,
+      "group": 0,
+      "sha": "900b84593900460834228d4747c8c5e2f76726c2e42dd28a672f4c9ed79e60cd",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/900b8459390046083422.bin",
+      "ends": [
+        25964,
+        74968,
+        94932,
+        132176,
+        161020
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.11,
+      "group": 1,
+      "sha": "ff367c94f5e190e4ae412bd65da87fd001a086835437999f4cf881cacecc783d",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/ff367c94f5e190e4ae41.bin",
+      "ends": [
+        20444,
+        54088,
+        80292,
+        109856,
+        146140
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.11,
+      "group": 2,
+      "sha": "72ef9bad60b1f5c53fe2ffefea7e116e42967b317682ba0f924aeb971eb0348d",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/72ef9bad60b1f5c53fe2.bin",
+      "ends": [
+        23804,
+        59608,
+        100452,
+        130496,
+        155020
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.17,
+      "group": 0,
+      "sha": "6983ffa901f621d289f268611e6384ec5b87d99c82fe0ecdf12892c62bb26550",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/6983ffa901f621d289f2.bin",
+      "ends": [
+        25724,
+        74728,
+        94692,
+        131696,
+        160540
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.17,
+      "group": 1,
+      "sha": "123dce4616c22c48aaaefd13bf2822d782a9741c54a6cebe58f854dd512bccca",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/123dce4616c22c48aaae.bin",
+      "ends": [
+        20204,
+        53368,
+        79092,
+        108176,
+        144460
+      ]
+    },
+    {
+      "voice": "am_michael",
+      "share": 0.17,
+      "group": 2,
+      "sha": "2aebbc0a6bb16179e6e287e287081c782b5dd7f22c2618aa63150b93fea254d7",
+      "url": "/models/onnx-community/Kokoro-82M-v1.0-ONNX/field/2aebbc0a6bb16179e6e2.bin",
+      "ends": [
+        23804,
+        59608,
+        100212,
+        130016,
+        154540
+      ]
+    }
+  ]
+}

@@ -470,3 +470,26 @@ test("a work explanation waits for its own speaker, expires and never repeats on
   reply.clear();
   assert.equal(reply.pending(),false);
 });
+
+test("the first walk teaches scanning and the first hint teaches the real interaction",()=>{
+  const novice={...observation,learning:true};
+  const state=createFieldAttention();
+  noticeField(state,novice,0);
+  assert.match(noticeField(state,novice,2000)!.text,/tap the ground to scan/i);
+  assert.match(noticeField(state,{...novice,signal:{key:"bird",medium:"air",point:{x:1,z:1}}},18000)!.text,/tap the signal in the air/i);
+  assert.equal(noticeField(state,{...novice,signal:{key:"bird",medium:"air",point:{x:1,z:1}}},19000),null);
+});
+
+test("a shared hand or lap returns as a specific memory at its own location",()=>{
+  for (const [kind,subjectId,pattern] of [["home","lantern:bench",/hand|lantern/i],["discovered","circuit:trail",/finish|circuit/i]] as const) {
+    const state=createFieldAttention();
+    const shared=[{kind,subjectId,id:subjectId,position:{x:1,z:0},label:"untrusted",timestamp:15}];
+    const view={...observation,shared,returning:true};
+    noticeField(state,view,0);
+    const recall=noticeField(state,view,2000)!;
+    assert.match(recall.text,pattern);
+    assert.doesNotMatch(recall.text,/untrusted|rested|roof/i);
+    assert.equal(recall.tone,"soft");
+    assert.equal(noticeField(state,view,40000),null);
+  }
+});

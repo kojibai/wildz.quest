@@ -176,17 +176,27 @@ export function recallWildsJourney(
   return describeJourneyMemory(selectJourneyMemory(memories,companionId,question,position),position);
 }
 
+// A game at home and a rest both belong to the home journal. Keep
+// the finer distinction for conversation without changing stored records.
+export function journeyScene(memory:WildsJourneyMemory) {
+  if ((memory.kind==="home" || memory.kind==="discovered") && memory.subjectId.startsWith("lantern:")) return "lantern";
+  if (memory.kind==="discovered" && memory.subjectId.startsWith("circuit:")) return "circuit";
+  return memory.kind;
+}
+export type JourneyScene=ReturnType<typeof journeyScene>;
+
 export function describeJourneyMemory(memory:WildsJourneyMemory|null|undefined,position?:Readonly<WorldPoint>) {
   if (memory === null) return null;
   if (!memory) return "Your explorer journal has no matching shared memory yet. A new adventure together can change that.";
-  const action: Record<WildsJourneyKind, string> = {
+  const action: Record<JourneyScene, string> = {
+    lantern:"you won a hand of Lantern 21 with this companion", circuit:"you finished a race with this companion",
     summit: "you reached a summit together", "summit-rest": "you fell asleep on the summit with this companion beside you",
     met: "you first met this companion", harvest: "you gathered resources with this companion",
     built: "you completed construction with this companion", discovered: "you discovered a place with this companion",
     camp: "you lit a bonfire with this companion", home: "you rested at home with this companion"
   };
   const here = position && !isSummitMemory(memory) && worldDistance(memory.position,position) <= 8;
-  return `Your explorer journal remembers that ${action[memory.kind]} near (${worldCoordinate(memory.position,"x")}, ${worldCoordinate(memory.position,"z")}).${here ? " You are back near that shared place." : ""}`;
+  return `Your explorer journal remembers that ${action[journeyScene(memory)]} near (${worldCoordinate(memory.position,"x")}, ${worldCoordinate(memory.position,"z")}).${here ? " You are back near that shared place." : ""}`;
 }
 
 // Count only shared fires recorded for both members of the current pack.

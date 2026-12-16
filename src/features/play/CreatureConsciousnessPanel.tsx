@@ -13,8 +13,9 @@ import { personalAddress } from "./wilds-field-reaction";
 import {companionTemperament} from "./companion-collection";
 import {creatureVoiceExpression, trailDelivery} from "./creature-voice-expression";
 import {creatureJourney} from "./creature-journey";
-import { previewJourneyKind, sharedTrailNote, trailQuestion, type TrailObservation } from "./trail-conversation-context";
-import { describeJourneyMemory, selectJourneyMemory, type WildsJourneyMemory } from "./wilds-journey";
+import type { WorldPoint } from "./wilds-world-frame";
+import { conversationTopic, isTrailGuidance, previewJourneyKind, sharedTrailNote, trailQuestion, type TrailObservation } from "./trail-conversation-context";
+import { journeyScene, describeJourneyMemory, selectJourneyMemory, type WildsJourneyMemory } from "./wilds-journey";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icons } from "@/components/icons";
 import {
@@ -106,7 +107,7 @@ export function CreatureConsciousnessPanel({
   firstName?: string;
   trailName?: TrailName;
   kaiMoment: KaiKlokMoment;
-  playerPosition: Readonly<{ x: number; z: number }>;
+  playerPosition: Readonly<WorldPoint>;
   journeyMemories?: readonly WildsJourneyMemory[];
   cardAdmission?: WildzVaultCardMembershipProof | null;
   disabled?: boolean;
@@ -205,14 +206,14 @@ export function CreatureConsciousnessPanel({
   const sensor = field?.sensor;
   const quote = answered ? undefined : field?.quote;
   const {uPulse,authority} = kaiMoment;
-  const {x,z} = playerPosition;
+  const {x,z,origin} = playerPosition;
   const pulseRef=useRef(uPulse);
   useEffect(()=>{pulseRef.current=uPulse;},[uPulse]);
   const period=[kaiMoment.year,kaiMoment.month,kaiMoment.day,kaiMoment.ark,kaiMoment.beat].join("/");
   const observe = useRef(field?.observe);
   useEffect(()=>{ observe.current=field?.observe; },[field?.observe]);
   const readScene = useCallback((message:string, place?:string):TrailConversation => {
-    const question=trailQuestion(message);
+    const question=conversationTopic(message,brain,ownerReceizId);
     const observations=question && observe.current?.(question,place);
     // A field greeting may end with a private vocative. Keep it out of
     // the scene sent with any subsequent proof-backed observer request.
@@ -221,13 +222,13 @@ export function CreatureConsciousnessPanel({
       ? quote.slice(0,-address.length-3)+quote.slice(-1) : quote;
     return {mayAskName:trailName?.canAsk, fieldLine, conditions:sensor?.current?.(asset.id,ownerReceizId),
       ...(observations?.length ? {observations} : {})};
-  },[asset.id,ownerReceizId,sensor,quote,trailName]);
+  },[asset.id,brain,ownerReceizId,sensor,quote,trailName]);
   // Keep the listening timer independent of movement updates. Refit the
   // actual scene and history again at submit, including after a minimization.
-  const pose=useRef({x,z,authority});
-  useEffect(()=>{pose.current={x,z,authority};},[x,z,authority]);
+  const pose=useRef({x,z,origin,authority});
+  useEffect(()=>{pose.current={x,z,origin,authority};},[x,z,origin,authority]);
   const thoughtKey=useCallback((words:string,scene:TrailConversation,place?:string)=>
-    JSON.stringify([brain.memory.observerHead,words,period,pose.current.x,pose.current.z,
+    JSON.stringify([brain.memory.observerHead,words,period,pose.current.x,pose.current.z,pose.current.origin,
       scene.mayAskName,scene.fieldLine,scene.conditions,scene.observations,place]),[brain,period]);
   useEffect(()=>opening.clear,[opening,asset,ownerReceizId,firstName]);
   useEffect(()=>{
@@ -248,9 +249,9 @@ export function CreatureConsciousnessPanel({
     // An exact question about held history is answered here even online.
     // Only an already-running voice worker can preview its private words.
     const typedLocal=audible && liveDraft===null && /[?!.]$/.test(message);
-    const typedTopic=typedLocal ? trailQuestion(message) : undefined;
+    const typedTopic=audible && liveDraft===null ? conversationTopic(message,brain,ownerReceizId) : undefined;
     const typedRecall=typedLocal && isDialogueRecallRequest(message);
-    const localTopic=typedTopic==="visit" || typedTopic==="travel";
+    const localTopic=isTrailGuidance(typedTopic) || typedLocal && (typedTopic==="visit" || typedTopic==="travel");
     if (loading || disabled || !message || (!mind && !(audible && (liveDraft!==null || offline || privateLine?.direct || typedRecall || localTopic)))) {
       opening.clear();
       return;
@@ -268,9 +269,16 @@ export function CreatureConsciousnessPanel({
       const quote=recalledCreatureSpeech(brain,message,ownerReceizId);
       if (quote) {prepare(quote);return;}
       if (typedRecall && !localTopic && !mind && !offline) return;
-      const question=typedTopic ?? trailQuestion(message);
+      const question=typedTopic ?? conversationTopic(message,brain,ownerReceizId);
       const location=sensor?.location?.(asset.id,ownerReceizId);
       const scene = readScene(message,location);
+      if (isTrailGuidance(question)) {
+        if (audible && !privateLine && !creatureVoiceBusy()) {
+          try { prepare(currentCreatureReply(brain,message,pulseRef.current,scene,ownerReceizId)); }
+          catch { /* A partial transcript may still change before submit. */ }
+        }
+        return;
+      }
       if (question==="visit" || question==="travel") {
         if (audible && !privateLine && (liveDraft!==null || /[?!.]$/.test(message))) {
           try {
@@ -287,7 +295,7 @@ export function CreatureConsciousnessPanel({
         }
         return;
       }
-      const {x,z,authority}=pose.current;
+      const {x,z,origin,authority}=pose.current;
       thought.prepare(mind,thoughtKey(message,scene,location),
         {asset,owner:ownerReceizId,message,scene,location,kai:{uPulse:pulseRef.current,authority,playerPosition:{x,z}}},4500,
         decision=>{ if (!privateLine && "speech" in decision) prepare(decision.speech); });
@@ -343,7 +351,8 @@ export function CreatureConsciousnessPanel({
   const submit = async (message = draft, handsFree=false) => {
     const normalized = message.replace(/\s+/g, " ").trim();
     if (!normalized || loading || disabled) return;
-    const journalNote=selectJourneyMemory(journeyMemories,asset.id,normalized,playerPosition);
+    const question=conversationTopic(normalized,brain,ownerReceizId);
+    const journalNote=isTrailGuidance(question) ? null : selectJourneyMemory(journeyMemories,asset.id,normalized,playerPosition);
     setJournalRecollection(describeJourneyMemory(journalNote, playerPosition));
     const fieldContext = voiceEnabled ? field?.voiceContext() ?? undefined : undefined;
     if (voiceEnabled && !fieldContext) void unlockCreatureVoice().catch(() => false);
@@ -411,11 +420,15 @@ export function CreatureConsciousnessPanel({
       }
       // Keep the explorer's journal on this device. It is a personal note,
       // never evidence for an event or a change in the creature's proof.
-      const question=trailQuestion(normalized);
+      if (isTrailGuidance(question)) {
+        attemptedLocal=true;
+        await completeFromLocalProofTwin(normalized,run,scene,voiceStream);
+        return;
+      }
       if (question==="visit" || question==="travel") {
         attemptedLocal=true;
         const sharedNote=question==="travel"
-          ? journalNote?.kind
+          ? (journalNote ? journeyScene(journalNote) : undefined)
           : sharedTrailNote(journeyMemories,asset.id,playerPosition,location);
         await completeFromLocalProofTwin(normalized,run,{...scene,sharedNote},voiceStream);
         return;

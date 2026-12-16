@@ -347,6 +347,10 @@ export function WildsCreatureActor({
     const elapsed = speaking?.recognition ? now-speaking.start : 0;
     const nod = speaking?.recognition && elapsed>1490 && elapsed<2250
       ? Math.sin(Math.PI*(elapsed-1490)/760)**2 * speaking.recognition * readability.motionScale : 0;
+    // A quick, quiet response to an accepted bond or a familiar place.
+    // Use the existing expression clock. Never move the collision body.
+    const recognition = !call && speaking?.recognition && elapsed>0 && elapsed<600
+      ? emphasis * speaking.recognition * (1-elapsed/600) : 0;
     if (nod) faceSurface.blink.value = Math.max(faceSurface.blink.value, nod*.74);
     // Pose refs are authoritative during active work/battle, without React updates.
     if (faceMesh.current) faceMesh.current.scale.y = framePose === "weakened" ? .86 : framePose === "attack" ? .94 : 1;
@@ -445,10 +449,10 @@ export function WildsCreatureActor({
       head.current.rotation.x = attack ? strike ? strike.head * motion : -.22 : work ? -.14 + Math.sin(time * 4.2) * .08 * motion : framePose === "weakened" ? 0.16
         : framePose === "coil" ? .23 * motion : framePose === "brace" ? -.16 * motion : Math.sin(time * 0.9) * 0.045 * motion - support * .035;
       head.current.rotation.x -= frame.rootPitch * trim * .64;
-      head.current.rotation.x += .16*nod + warmth*(.11+.027*inhale);
+      head.current.rotation.x += .16*nod - .18*recognition + warmth*(.11+.027*inhale);
       const attention = Math.max(-.85, Math.min(.85, attentionYaw?.current ?? 0));
       head.current.rotation.y = attention || (framePose === "curious" ? Math.sin(time * 1.4) * 0.18 * motion : 0);
-      head.current.rotation.z = resting * (expression?.tilt ?? 0) + emphasis * (speaking?.tone === "wonder" ? .16 : .045);
+      head.current.rotation.z = resting * (expression?.tilt ?? 0) + .21*recognition + emphasis * (speaking?.tone === "wonder" ? .16 : .045);
       if (weather) {
         head.current.rotation.x += weather.pitch;
         head.current.rotation.y += weather.shake;

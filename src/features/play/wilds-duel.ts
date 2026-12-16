@@ -76,6 +76,17 @@ export function duelReaction(battle: PvpBattle, selfId: string) {
   if (hit && last.actions.some(action => action.playerId === selfId && action.type === "guard") &&
       !battle.transcript.at(-2)?.actions.some(action => action.playerId === selfId && action.type === "guard"))
     return {text: "We knew when to move that time.", tone: "joy" as const};
+  // Only a resolved exchange can prompt a read. Never look at a pending
+  // intent. One cue on the second guard, then leave space for the fight.
+  const attack=last.actions.find(action=>action.playerId===selfId && action.damage>0);
+  if (attack && battle.phase==="active") {
+    if (rival.hp>0 && rival.hp<=rival.maxHp*.3 && rival.hp+attack.damage>rival.maxHp*.3)
+      return {text:"They're tiring. Let's keep our guard up.", tone:"alert" as const};
+    const defended=(back:number)=>battle.transcript.at(-back)?.actions.some(action=>action.playerId===rival.playerId && action.type==="guard");
+    if (defended(1) && defended(2) && !defended(3))
+      return {text:self.card.abilities[0].power===self.card.abilities[1].power
+        ? "Two guards in a row. Watch their next move!" : "They guarded twice. Try our stronger move!",tone:"alert" as const};
+  }
   if (last.turn === 1 && hit && last.actions[0] === hit)
     return {text: `${rival.card.name} got the first hit. Stay with me!`, tone: "alert" as const};
   return null;

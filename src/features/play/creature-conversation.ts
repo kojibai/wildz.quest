@@ -1,14 +1,14 @@
 import { rememberedGreeting } from "./creature-dialogue-recall";
 import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
-import { trailAnswers, type TrailObservation } from "./trail-conversation-context";
-import type { WildsJourneyKind } from "./wilds-journey";
+import { isTrailGuidance, trailQuestion, trailAnswers, type TrailObservation } from "./trail-conversation-context";
+import type { JourneyScene } from "./wilds-journey";
 import type { TrailConditions } from "./wilds-kai-wind";
 import { kaiCanopyDay, trailCalendar } from "./wilds-kai-season";
 import type { CreatureBrainProjection } from "./creature-consciousness";
 
 // These are ways to express the current moment. No gesture, promise, or
 // imagined scene here is an event, an award, or an instruction to the world.
-export type TrailConversation = { mayAskName?: boolean; fieldLine?: string; conditions?: TrailConditions; observations?: TrailObservation[]; sharedNote?: WildsJourneyKind };
+export type TrailConversation = { mayAskName?: boolean; fieldLine?: string; conditions?: TrailConditions; observations?: TrailObservation[]; sharedNote?: JourneyScene };
 
 export function listeningLine(conditions?: TrailConditions) {
   if (conditions === "underwater") return "Even through the water, I can hear you.";
@@ -47,8 +47,9 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
     ? /I'll answer with (a flick of one ear|a little paw wave|a heart made with my tail|a little bow of my wings|one tiny hop|a proud little nod)\./.exec(line)?.[1]
     : undefined;
   const speaker=owner ?? last?.ownerActorId;
-  const pending = last && speaker && last.assetId===brain.identity.assetId &&
-    (last.ownerActorId===speaker || sameWildzPlayerCoordinate(last.ownerActorId,speaker)) ? offered(last.creatureText) : undefined;
+  const sameSpeaker = last && speaker && last.assetId===brain.identity.assetId &&
+    (last.ownerActorId===speaker || sameWildzPlayerCoordinate(last.ownerActorId,speaker));
+  const pending = sameSpeaker ? offered(last.creatureText) : undefined;
   // Deep recall only on a greeting or its signal, never on a frame tick.
   const greeting=words.includes(beat) || /\b(?:hello|our signal|hey|hi|hiya|good morning|i'm back|miss you|missed you)\b/.test(words);
   const pact=speaker && turns.length>1 ? rememberedGreeting(brain,speaker,beat,accepts,offered,greeting) : undefined;
@@ -111,10 +112,13 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
     return [shy ? "I know how to be small and quiet. Would you like me beside you?" : "I'll come closer. Want to tell me, or should we just sit a while?",
       "I'll stay. We can listen to each other breathe for a bit.", `If words are hard, just give me ${beat}. I'll listen.`];
   }
-  if (/\b(?:i meant|that's wrong|you misunderstood|no,|not what i meant)\b/.test(words)) {
+  if (/\b(?:i meant|that's wrong|you misunderstood|no,|not what i meant)\b/.test(words) && !isTrailGuidance(trailQuestion(words))) {
     return ["I got the wrong end of that. Which part did I miss?", "Let me listen again. What should I have heard?"];
   }
-  const answers = trailAnswers(brain, message, scene, {together,pause,tired,shy,detail});
+  const invitation = sameSpeaker && last.creatureText.includes(together)
+    ? difficult ? "Let's stay under cover." : tired ? pause : shy ? "Let's explore close by." : "Let's scan a little farther ahead."
+    : together;
+  const answers = trailAnswers(brain, message, scene, {together:invitation,pause,tired,shy,detail}, owner);
   if (answers) return answers;
   // Only classify the transient caption. It cannot supply facts to the card,
   // change the calendar or inject new text into an offline reply.

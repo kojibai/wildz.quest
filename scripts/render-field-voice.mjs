@@ -7,7 +7,7 @@ import { env, Tensor, StyleTextToSpeech2Model, AutoTokenizer } from "@huggingfac
 import { KokoroTTS } from "kokoro-js";
 import { fieldLines, fieldMomentLines, workLines } from "../src/features/play/field-voice-lines.ts";
 
-import { callBondLines, callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callVoiceLines, callReplyLines, walkingReplyGroups, walkingReplyLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines.ts";
+import { trailLessonLines, callBondLines, callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callVoiceLines, callReplyLines, walkingReplyGroups, walkingReplyLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines.ts";
 import { trailClips } from "../src/features/play/field-trail-lines.ts";
 import { callRecallParts } from "../src/features/play/call-voice-lines.ts";
 
@@ -30,6 +30,7 @@ const vectors = await Promise.all(voices.map(async name => new Float32Array(
   (await readFile(root + "/voices/" + name + ".bin")).slice().buffer)));
 // Keep the optional moments independent so updates can reuse installed files.
 const optional = [
+  {flag:"--lessons", filename:"trail-lesson-packs", lines:trailLessonLines, groups:3},
   {flag:"--work", filename:"field-work-packs", lines:Object.values(workLines), groups:1},
   {flag:"--bond", filename:"call-bond-packs", lines:callBondLines, groups:4},
   {flag:"--addresses", filename:"call-address-packs", lines:callAddressParts, groups:1},

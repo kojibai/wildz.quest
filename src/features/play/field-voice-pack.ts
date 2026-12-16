@@ -13,6 +13,7 @@ import contextLines from "./call-context-packs.json" with { type: "json" };
 import followUps from "./call-follow-up-packs.json" with { type: "json" };
 import memories from "./trail-memory-packs.json" with { type: "json" };
 import views from "./trail-view-packs.json" with { type: "json" };
+import lessons from "./trail-lesson-packs.json" with { type: "json" };
 import advice from "./trail-advice-packs.json" with { type: "json" };
 import walkingReplies from "./walking-reply-packs.json" with { type: "json" };
 import replies from "./call-reply-packs.json" with { type: "json" };
@@ -234,7 +235,11 @@ export async function packedFieldAudio(profile:Profile, temperament:string|undef
   if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
   const index = core.lines.indexOf(text);
   const extra = index < 0 ? (momentSlots.get(text) ?? -1) : -1;
-  if (index < 0 && extra < 0) return;
+  if (index < 0 && extra < 0) {
+    const lesson=callSlots.get(text);
+    if (lesson?.bank!==lessons) return;
+    return withDeadline(()=>readClip(lessons,lesson.index,profile,temperament),deadlineMs);
+  }
   return withDeadline(()=>{
     // Load the optional index only for an exact match. Its download shares
     // the existing deadline with the audio, including on a cold connection.
@@ -253,9 +258,9 @@ export async function packedFieldAudio(profile:Profile, temperament:string|undef
 const workSlots = new Map<string,number>(Object.values(workLines).map((line,i)=>[line,i]));
 const momentSlots = new Map<string,number>(fieldMomentLines.map((line,i)=>[line,i]));
 for (const [text, index] of workSlots) momentSlots.set(text,index);
-export const hasFieldMoment=(text:string)=>momentSlots.has(text);
+export const hasFieldMoment=(text:string)=>momentSlots.has(text) || callSlots.get(text)?.bank===lessons;
 const callSlots = new Map<string, {bank:typeof calls; index:number}>();
-for (const bank of [core, bonds, calls, replies, walkingReplies, advice, views, memories, followUps, contextLines, introductions]) {
+for (const bank of [core, bonds, calls, replies, walkingReplies, lessons, advice, views, memories, followUps, contextLines, introductions]) {
   if (bank.payload === core.payload) bank.lines.forEach((line,index)=>callSlots.set(line,{bank,index}));
 }
 // Only on an explicit call. Share the existing single compressed pack and

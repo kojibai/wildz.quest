@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { trailMemoryLines } from "../src/features/play/call-voice-lines";
 import { createOwnerBoundInitialPlayState } from "../src/features/play/game-state";
-import { parseCreatureObserverRequest, projectCreatureBrain, proofGroundedCreatureReply } from "../src/features/play/creature-consciousness";
-import { readTrailObservations, sharedTrailNote, type TrailObservation } from "../src/features/play/trail-conversation-context";
+import { worldAddress } from "../src/features/play/wilds-world-address";
+import { createObservedCreatureTurn, parseCreatureObserverRequest, projectCreatureBrain, proofGroundedCreatureReply } from "../src/features/play/creature-consciousness";
+import { conversationTopic, trailQuestion, readTrailObservations, sharedTrailNote, type TrailObservation } from "../src/features/play/trail-conversation-context";
 import { rememberWildsJourney, selectJourneyMemory } from "../src/features/play/wilds-journey";
 
 const owner="trail_keeper", position={x:12,z:45};
@@ -97,4 +98,73 @@ test("trip and visit previews use the submitted companion and local journal kind
   assert.equal(previewJourneyKind("travel",message,journal,"other",position),undefined);
   assert.equal(previewJourneyKind("visit","Have we been here?",journal,card.id,position,"on land"),"camp");
   assert.equal(previewJourneyKind("visit","Have we been here?",journal,card.id,{x:32,z:45},"on land"),undefined);
+});
+
+
+test("fire advice follows the same stages as Trail lights, including on a short follow-up",()=>{
+  const message="How do I start a fire?";
+  const reply=ask(message);
+  assert.match(reply,/satchel.*gather kindling.*build bonfire/i);
+  assert.match(ask("How do we make a campfire?","need-dry-ground"),/dry ground/i);
+  assert.match(ask(message,"hands-busy"),/hands/i);
+  assert.match(ask(message,"fire-away"),/find bonfire/i);
+  assert.match(ask(message,"fire-near"),/light a stick/i);
+  assert.notEqual(trailQuestion("How do I play Lantern 21?"),"first");
+  assert.notEqual(trailQuestion("Remember our campfire?"),"fire");
+  const turn=createObservedCreatureTurn({brain,ownerActorId:owner,message,reply,observedAt:"2026-11-02T00:00:00.000Z"});
+  const next={...brain,memory:{...brain.memory,observedTurns:[turn]}};
+  assert.match(proofGroundedCreatureReply(next,"And then?",0,{observations:["has-kindling"]},owner),/build bonfire/i);
+  assert.equal(conversationTopic("And then?",next,"different_explorer"),undefined);
+  assert.equal(conversationTopic("And then?",next),undefined);
+  assert.equal(conversationTopic("How do I find a fire creature?",next,owner),"discover");
+});
+
+test("first steps and a live signal have actionable, distinct answers",()=>{
+  assert.match(ask("What should I do first?"),/tap the ground/i);
+  const question="How do I find another creature?";
+  assert.match(ask(question),/scan/i);
+  assert.match(ask(question,"searching"),/different patch|move/i);
+  assert.match(ask(question,"hint-air"),/air/i);
+  assert.match(ask(question,"hint-water"),/water/i);
+  assert.match(ask(question,"hint-ground"),/cover/i);
+  assert.match(ask(question,"indoors"),/outside/i);
+});
+
+test("a remembered place cannot be inferred from matching offsets in a different world frame",()=>{
+  const memories=rememberWildsJourney([],{kind:"camp",companionId:card.id,position,subjectId:"fire",label:"camp"},123);
+  assert.equal(sharedTrailNote(memories,card.id,position,"on land"),"camp");
+  assert.equal(sharedTrailNote(memories,card.id,{...position,origin:worldAddress(1000,0)},"on land"),undefined);
+});
+
+test("a follow-up about our route doesn't echo the invitation from the view",()=>{
+  const message="What can you see around us?";
+  const reply=ask(message,"ground-grass");
+  const invitation=reply.split(". ").at(-1)!;
+  const turn=createObservedCreatureTurn({brain,ownerActorId:owner,message,reply,observedAt:"2026-11-02T00:00:00.000Z"});
+  const next={...brain,memory:{...brain.memory,observedTurns:[turn]}};
+  const route=proofGroundedCreatureReply(next,"Where should we go?",0,{},owner);
+  assert.ok(invitation.length>5 && !route.includes(invitation),reply+" / "+route);
+});
+
+test("the same home game is recognized on a cold journal read and in a visit question",()=>{
+  const memories=rememberWildsJourney([],{kind:"home",companionId:card.id,position,subjectId:"lantern:bench",label:"private"},123);
+  const sharedNote=sharedTrailNote(JSON.parse(JSON.stringify(memories)),card.id,position,"on land");
+  assert.equal(sharedNote,"lantern");
+  const answer=proofGroundedCreatureReply(brain,"Have we been here before?",0,{sharedNote},owner);
+  assert.match(answer,/Lantern 21/);
+  assert.doesNotMatch(answer,/private|rested|sleep/i);
+});
+
+test("an unchanged camp kit stays on topic through corrections and repeated questions",()=>{
+  let current=brain;
+  const spoken=new Set<string>();
+  for(const message of ["How do we make a campfire?", "And then?", "How do we make a campfire?", "No, I meant how do we make a campfire?", "How do we make a campfire?"]) {
+    const reply=proofGroundedCreatureReply(current,message,0,{},owner);
+    assert.match(reply,/bonfire|satchel|kindling|flame|trail lights/i);
+    assert.ok(!spoken.has(reply),reply);
+    assert.doesNotMatch(reply,/we've got kindling|we're beside/i);
+    spoken.add(reply);
+    const turn=createObservedCreatureTurn({brain:current,ownerActorId:owner,message,reply,observedAt:"2026-11-02T00:00:00.000Z"});
+    current={...current,memory:{...current.memory,observedTurns:[...current.memory.observedTurns,turn]}};
+  }
 });

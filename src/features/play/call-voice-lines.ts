@@ -179,3 +179,23 @@ export const callBondLines = [
   ...["a flick of one ear","a little paw wave","a heart made with my tail","a little bow of my wings",
     "one tiny hop","a proud little nod"].map(signal=>"and I'll answer with "+signal+".")
 ];
+
+// Exact, public speech fragments only. The companion chooses the answer
+// independently and the existing voice performs it at the creature's pace.
+export const trailLessonLines = [
+  "Open the Foraging Satchel.",
+  "Let's find a friend!",
+  "Tap the terrain to scan.",
+  "Choose Gather kindling, then Build bonfire on dry ground.",
+  "Tap the ground to scan for a wild creature.",
+  "When a signal appears, check the hiding spot.",
+  "We've got kindling!",
+  "Let's take a few steps together.",
+  "Something's hiding there! Tap the cover by the signal.",
+  "Choose Build bonfire in the Foraging Satchel.",
+  "Tap the ground to scan for company.",
+  "Try tapping a different patch of ground.",
+  "Look up! Tap the signal in the air.",
+  "There's a signal in the water. Tap the cover there.",
+  "Watch for a warmer signal."
+] as const;

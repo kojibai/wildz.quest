@@ -305,6 +305,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       fatigue:condition.fatigue, injuries:character?.injuries ?? condition.injuries.length, stage:asset.manifest.stage,
       thermal: conditions === "frost" || conditions === "heat" ? conditions : undefined,
       weather: conditions === "snowstorm" ? "storm" : conditions === "frost" || conditions === "heat" ? "dry" : conditions,
+      learning:state.inventory.length===1 && !state.completedMissionIds.length && !state.capturedHotspotIds.length && state.siteSpace.spaceId==="wildz.space.outer.v1",
       signal:hint ? {key:hint.medium,medium:hint.medium,point:hint.point} : undefined,
       fire:closeFire,torch:field.hand==="torch",canIlluminate:!!offerLight,
       packFriend:field.packFriend,meetDistance:field.meetDistance,element:creatureForm(asset.manifest.formId)?.element,

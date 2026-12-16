@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Flag, Spade, X } from "lucide-react";
 import { WILDS_BUILDING_SHOWCASES } from "./wilds-building-showcases";
 import { WILDS_FLAGSHIP_LANDMARKS } from "./wilds-landmarks";
+import { wildsTrailDirection } from "./wilds-journey-discovery";
 import { fieldPlay, playingPeers, recordFinishes, tableScore, type FieldPlay, type Finish } from "./wilds-field-play";
 import type { WildsPresence } from "./multiplayer-core";
 import { createPrismRun } from "./prism-run";
@@ -141,12 +142,19 @@ export function useFieldGames({owner, peers, sharePlay, card, space, origin, bui
     next:race?.gates[race.index+1] ?? watching?.[rival!.gate+1], finish: (race?.index ?? rival?.gate) === 4 } : undefined;
   if (!enabled || !card || !name) return {scene};
   const score = guestHand && tableScore(guestHand.cards);
+  const approach = guest && !hand && !atTable && table && grounded && (hall || table.home)
+    ? Math.ceil(Math.hypot(table.x-space.position.x,table.z-space.position.z)) : undefined;
+  const startPoint = watchSite && !site ? courses.get(watchSite) : undefined;
   const tableStatus = guest && guestHand && <span className={styles.rival} role="status">
-    {guest.handle} · {guestHand.cards.map(playingCard).join(" ")} · {score || "Bust"}
-    {guestHand.stood && (hand?.result ? (score === tableScore(hand.player) ? " · Tied" :
+    {guest.handle} · {approach !== undefined
+      ? "Join at the "+(table?.home ? "home table" : "rear counter")+" · "+approach+" m"
+      : guestHand.cards.map(playingCard).join(" ")+" · "+(score || "Bust")}
+    {approach===undefined && guestHand.stood && (hand?.result ? (score === tableScore(hand.player) ? " · Tied" :
       score! > tableScore(hand.player) ? " · Ahead" : " · You lead") : " · Done")}
   </span>;
-  const raceStatus = runner && rival && <span className={styles.rival}>{runner.handle} · {rival.gate ? "Gate "+rival.gate+"/5" : "At the start"}</span>;
+  const raceStatus = runner && rival && <span className={styles.rival}>{runner.handle} · {rival.gate ? "Gate "+rival.gate+"/5" : "At the start"}
+    {startPoint && " · "+(watchSite===arcade.id ? "Arcade " : "Join at entrance ")+wildsTrailDirection(space.position,startPoint)}
+  </span>;
   const play = (next: LanternHand) => {
     if (!seat || !table) return;
     setDeal({id: seat, hand: next});
@@ -182,6 +190,8 @@ export function useFieldGames({owner, peers, sharePlay, card, space, origin, bui
   const finish = race?.elapsed === undefined ? "" : !race.chasingBest ? (race.elapsed <= race.targetMs ? "Beat the light!" : "Finish")
     : Math.round(race.elapsed) < race.targetMs ? "New best!" : Math.round(race.elapsed) === race.targetMs ? "Matched your best" : "Finish";
   const hallHint = hall && counter && grounded && !atTable && !guest && !playing;
+  const homeHint = table?.home && lit && grounded && !atTable && !guest && !playing && !runner && !site &&
+    Math.abs(table.y-space.position.y-.8)<1 && Math.hypot(table.x-space.position.x,table.z-space.position.z)<5;
   const controls = race ? <>
     <div className={styles.info} role="status">
       {gate ? <><strong>{race.index ? "Gate "+(race.index+1)+" of "+race.gates.length : "Reach the first flags"}</strong>
@@ -208,10 +218,14 @@ export function useFieldGames({owner, peers, sharePlay, card, space, origin, bui
   </> : atTable ? <>{tableStatus}<button type="button" onClick={() => play(dealLanternHand())}>
     <Spade size={15}/>{guest ? "Join "+guest.handle+" · Lantern 21" : (lit ? "Lantern lit · " : "")+"Play 21 with "+name}</button></>
     : site && grounded ? <><button type="button" onClick={() => start(site)}><Flag size={15}/>{runner ? "Race "+runner.handle : (prism ? "Prism Circuit" : "Trail race")+" with "+name}</button>{chaseButton}</>
+    : homeHint ? <div className={styles.info}>
+      <strong>Lantern 21 · Rematch with {name}?</strong>
+      <span>Home table · {Math.ceil(Math.hypot(table.x-space.position.x,table.z-space.position.z))} m</span>
+    </div>
     : hallHint ? <div className={styles.info}>
       <strong>{lit ? "Back with "+name : "Lantern 21"}</strong>
       <span>Walk to the rear counter · {Math.ceil(Math.hypot(counter.x-space.position.x,counter.z-space.position.z))} m</span>
     </div> : tableStatus || raceStatus;
-  return {scene, playing, controls:controls && <aside className={styles.strip} data-active={playing || !!guest || !!runner || !!hallHint} aria-label={race || (!guest && !atTable && !hallHint) ? "Trail race" : "Lantern 21"}
-    style={hallHint ? {pointerEvents:"none"} : undefined} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>{controls}</aside>};
+  return {scene, playing, controls:controls && <aside className={styles.strip} data-active={playing || !!guest || !!runner || !!hallHint || !!homeHint} aria-label={race || (!guest && !atTable && !hallHint && !homeHint) ? "Trail race" : "Lantern 21"}
+    style={hallHint || homeHint || (!playing && !atTable && !(site && grounded)) ? {pointerEvents:"none"} : undefined} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>{controls}</aside>};
 }

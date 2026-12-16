@@ -321,7 +321,8 @@ import {
 import { resolveWildsRequiredLandingPosition, wildsConstructionHeadroomIsClear } from "@/features/play/wilds-grounded-movement";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "@/features/play/wilds-player-body";
 import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities } from "@/features/play/creature-capability-identity";
-import { previewJourneyKind, type TrailObservation, trailQuestion } from "./trail-conversation-context";
+import type { TrailConversation } from "./creature-conversation";
+import { conversationTopic, isTrailGuidance, previewJourneyKind, type TrailObservation, trailQuestion } from "./trail-conversation-context";
 import { recentTrailContact } from "./wilds-trail-guidance";
 import { projectWildsDiscoveryHint } from "./wilds-discovery-hint";
 import { sampleWildsTerrain, wildsTerrainWaterSurface, WILDS_TERRAIN_TILE_SIZE } from "@/features/play/wilds-terrain-authority";
@@ -3055,15 +3056,26 @@ export function PlayCampaign({
   // Sample only when a question needs these facts. No world or vault scan
   // during motion. The current leader and the equipped pack are all we need.
   const observeTrail = (question:ReturnType<typeof trailQuestion>, place?:string) => {
-    if (!activeAsset || !question || !["build","climb","route","look"].includes(question)) return;
+    if (!activeAsset || !question || (!isTrailGuidance(question) && !["build","climb","route","look"].includes(question))) return;
     const facts:TrailObservation[] = [];
+    if (question==="fire") {
+      const status=trailStatus(camp,trailConditions);
+      if (!trailConditions.handsFree) facts.push("hands-busy");
+      if (!status.dry) facts.push("need-dry-ground");
+      if (status.torch) facts.push("torch-lit");
+      if (status.near) facts.push("fire-near");
+      else if (fire && trailConditions.outdoors) facts.push("fire-away");
+      else if (camp.kindling) facts.push("has-kindling");
+      return facts;
+    }
     if (state.siteSpace.spaceId !== "wildz.space.outer.v1") return ["indoors"] as TrailObservation[];
     if (place==="in flight" || aerialMode!=="ground") facts.push("in-flight");
     if (place==="mountain summit") facts.push("summit");
     if (homeNearby) facts.push("home-nearby");
     if (nearbyStewardWorkbench) facts.push("workbench-nearby");
     if (nearbyTrailCache) facts.push("cache-nearby");
-    if (question==="route" || question==="look") {
+    if (question==="route" || question==="look" || isTrailGuidance(question)) {
+      if (state.encounter.phase==="searching") facts.push("searching");
       const hint=projectWildsDiscoveryHint(state.encounter);
       if (hint) facts.push(`hint-${hint.medium}`);
       if (trackedDestination) facts.push("tracked-point");
@@ -3549,6 +3561,10 @@ export function PlayCampaign({
   }, [nearbyStewardWorkbench, activeShowcase, state.siteSpace.spaceId]);
   const unlockLandmark = useCallback((unlockId:string) => setState(current => current.achievements.includes(unlockId) ? current :
     {...current, achievements:[...current.achievements,unlockId].slice(0,64)}), []);
+  // Spectators share one sampled course until the terrain or its frame changes.
+  const courseGround=useCallback((x:number,z:number) =>
+    wildsSiteRuntimeGroundY(siteRuntime,state.siteSpace.spaceId,x,z,frameHeight(x,z,state.player.origin)),
+    [siteRuntime,state.siteSpace.spaceId,state.player.origin]);
   const fieldGames = useFieldGames({
     origin:state.player.origin,
     peers:multiplayer.remotePlayers, sharePlay:multiplayer.sharePlay,
@@ -3558,7 +3574,7 @@ export function PlayCampaign({
       && !burrowBuilder.open && !nearbyMonument && (!activeShowcase || showcasePanelId !== activeShowcase.id) && !state.battle && state.playerBreaths?.mode !== "sleep",
     prism:currentLandmark?.id === "prism-arcade" && currentLandmarkAccess?.allowed ? currentLandmark : undefined,
     remember: rememberJourney, memories: journeyMemories, cue:presentation.playCue,
-    ground:(x,z) => wildsSiteRuntimeGroundY(siteRuntime,state.siteSpace.spaceId,x,z,frameHeight(x,z,state.player.origin)),
+    ground:courseGround,
     unlock:unlockLandmark
   });
 
@@ -4442,6 +4458,14 @@ export function PlayCampaign({
     ? "Tap terrain to scan"
     : `${activeProximity}${state.encounter.trend ? ` · ${state.encounter.trend}` : ""}`;
   const captureToastActive = ["emerging", "capsule", "sealed", "revealed"].includes(state.encounter.phase);
+  // The scanner already owns the idle prompt. Keep action results, errors
+  // and capture feedback visible without stacking a second idle instruction.
+  const fieldEvent = riftError || (activeLandmarkId ? (currentLandmark?.name ?? "Landmark")+" entrance awakened."
+    : state.encounter.phase!=="idle" ? state.lastEvent
+    : state.lastEvent==="Explore the wilds and look for companion signals." ? ""
+    : state.lastEvent.endsWith(" joined your deck. Walk near another wild companion.")
+      ? "Move closer as the signal gets warmer."
+      : state.lastEvent);
   const civicActorId = normalizeWildsCivicActorId(ownerReceizId);
   const settlementWorldMode = livingWorld.mode === "receiz_live" || livingWorld.mode === "kai_live" ? livingWorld.mode : livingWorld.mode === "local_practice" ? "local_practice" : "connecting";
   const discoveredLandmarkIds: WildsLandmarkId[] = civic.completedSourceIds.includes("settlement:wayfinder-hollow")
@@ -5525,16 +5549,16 @@ export function PlayCampaign({
                   radioOpening.clear();
                   return;
                 }
-                const topic=trailQuestion(words);
                 const introduction=trailName?.preview(activeAsset.id,words);
                 const address=personalAddress(firstName ?? "",words,false);
                 if(address && !address.direct)return;
                 try {
                   const brain=radioBrain();
                   if(!brain)return;
+                  const topic=conversationTopic(words,brain,ownerReceizId);
                   const last=fieldCaption.current;
                   const place=trailSensor.location?.(activeAsset.id,ownerReceizId);
-                  const scene={
+                  const scene:TrailConversation={
                     sharedNote:topic==="visit" || topic==="travel"
                       ? previewJourneyKind(topic,words,journeyMemories,activeAsset.id,state.player,place) : undefined,
                     mayAskName:trailName?.canAsk,
@@ -5651,9 +5675,9 @@ export function PlayCampaign({
               <button aria-label="Show tracked destination on map" onClick={openWorldMap} type="button"><Icons.map size={16} /></button>
               <button aria-label="Clear tracked destination" onClick={() => setTrackedDestination(null)} type="button"><Icons.close size={16} /></button>
             </div> : null}
-            {combatSurface !== "wild" || captureToastActive ? <div className={`wilds-event-toast${captureToastActive ? " is-capture" : ""}`} aria-live="polite">
+            {(combatSurface !== "wild" && fieldEvent) || captureToastActive ? <div className={`wilds-event-toast${captureToastActive ? " is-capture" : ""}`} aria-live="polite">
               {captureToastActive ? <Icons.seal aria-hidden="true" size={19} /> : null}
-              <span key={worldFeedbackRevision}>{riftError || (activeLandmarkId ? `${currentLandmark?.name ?? "Landmark"} entrance awakened.` : state.lastEvent)}</span>
+              <span key={worldFeedbackRevision}>{fieldEvent}</span>
               {captureToastActive ? <small>Portable proof sequence</small> : null}
             </div> : null}
           </div>
