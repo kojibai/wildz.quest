@@ -128,12 +128,12 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
       const source=dragSource.current??{id,head:component.head,rotation:component.transform.rotationQuarterTurns,height:component.evidence.heightStep};
       if(transform){source.rotation=transform.rotation;source.height=transform.height;}
       dragSource.current=source;
-      setSelectedId(id);setOpen(true);setAdjustmentHead(source.head);setKind(component.kind);setRotation(source.rotation);setHeight(source.height);setPointer(player.origin ? {...point, origin:player.origin} : point);setError(null);
+      setSelectedId(id);setOpen(true);setAdjustmentHead(source.head);setKind(component.kind);setRotation(source.rotation);setHeight(source.height);setPointer({...point, origin:component.transform.position.origin});setError(null);
       if(phase==="move"){setDragging(true);return;}
       setDragging(false);dragSource.current=null;
       void run(async()=>{
         if(source.head!==component.head)throw new Error("This piece changed. Select it again.");
-        const request:WildsConstructionPlacementRequest={...(spaceId!=="wildz.space.outer.v1"?{spaceId}:{}),pointer:buildPointer({...point, origin:player.origin}, component.evidence.pointer.y),rotationQuarterTurns:source.rotation,heightStep:source.height,surfaceSnap:snapEnabled,snapVersion:2,landscapeRule:'wildz.build-ground.v2'};
+        const request:WildsConstructionPlacementRequest={...(spaceId!=="wildz.space.outer.v1"?{spaceId}:{}),pointer:buildPointer({...point, origin:component.transform.position.origin}, component.evidence.pointer.y),rotationQuarterTurns:source.rotation,heightStep:source.height,surfaceSnap:snapEnabled,snapVersion:2,landscapeRule:'wildz.build-ground.v2'};
         const next=previewWildsConstructionAdjustment(snapshot,id,request);
         if(!inReach(component.transform.position)||!inReach(next.placement.transform.position)){setAdjustmentHead(null);setPointer(null);setError("Keep the piece within 6 metres.");feedback("Keep the piece within 6 metres.");return;}
         if(next.blocker||!next.placement.valid){const reason=next.blocker??next.placement.cues.map(wildsConstructionCue).join(" ");setAdjustmentHead(null);setPointer(null);setError(reason);feedback(reason);return;}
@@ -142,7 +142,7 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
       });
     },
     localComponents,
-    nearbyPieces: open ? localComponents.filter(component => component.ownerReceizId === owner && (component.evidence.spaceId??"wildz.space.outer.v1")===spaceId && Math.hypot(component.transform.position.x - player.x, component.transform.position.z - player.z) <= 24) : [],
+    nearbyPieces: open ? localComponents.filter(component => component.ownerReceizId === owner && (component.evidence.spaceId??"wildz.space.outer.v1")===spaceId && worldDistance(component.transform.position, player) <= 24) : [],
     snapEnabled, toggleSnap: () => { if (!lock.current && !dragSource.current) setSnapEnabled(value => !value); },
     open, kind, rotation, height, error, adjusting, adjustBlocker, placeBlocker, depositBlocker, workBlocker, preview: adjusting ? adjustment ? {...adjustment.placement, valid:adjustment.placement.valid && !adjustment.blocker} : null : preview?.placement ?? null, selected, progress, busy,
     canPlace: Boolean(preview?.placement.valid && inReach(preview.placement.transform.position)),

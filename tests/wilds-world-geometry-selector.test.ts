@@ -30,3 +30,18 @@ test("geometry updates are compared in full and reset between worlds", () => {
   assert.equal(select(null), null);
   assert.notEqual(select(world), before);
 });
+
+test("an imported mutable collection can change before being frozen", () => {
+  const select = createWildsWorldGeometrySelector();
+  const structures = {house:{position:{x:1,z:2}}};
+  const world = {...initialWildsWorldProjection(),structures} as unknown as ReturnType<typeof initialWildsWorldProjection>;
+  const before = select(world);
+  structures.house.position.x = 3;
+  Object.freeze(structures.house.position);
+  Object.freeze(structures.house);
+  Object.freeze(structures);
+  const frozen = select(world);
+  assert.notEqual(frozen,before);
+  assert.equal(select(world),frozen);
+  assert.equal(select(structuredClone(world)),frozen);
+});

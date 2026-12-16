@@ -1,4 +1,5 @@
 "use client";
+import { buildingOffset, placementInFrame, stageInFrame } from "./wilds-construction-frame";
 import type { WorldPoint } from "./wilds-world-frame";
 import { useEffect, useLayoutEffect, useMemo, useRef, type Ref } from "react";
 import { WildsConstructionGestureHandles } from "./WildsConstructionGestureHandles";
@@ -27,13 +28,16 @@ function ConstructionSurface({ position, geometry, material, fit, groupRef }: {
   </group>;
 }
 
-export function WildsContinuousConstruction({ world, player, terrainElevation, preview, selectable, onSelect, onDrag, activeComponentId, spaceId="wildz.space.outer.v1" }: {
+export function WildsContinuousConstruction({ world, player, terrainElevation, preview: sourcePreview, selectable, onSelect, onDrag, activeComponentId, spaceId="wildz.space.outer.v1" }: {
   spaceId?:string;
   onDrag?:WildsConstructionDragHandler;
   activeComponentId?:string;
   world?: WildsWorldProjection | null; player: WorldPoint; terrainElevation: number;
   preview?: WildsBlueprintPlacement | null; selectable?: boolean; onSelect?: (id: string) => void;
 }) {
+  const preview = useMemo(() => sourcePreview && placementInFrame(sourcePreview, player.origin), [sourcePreview, player.origin]);
+  const active = activeComponentId && world?.constructionComponents[activeComponentId];
+  const offset = active && buildingOffset(active.transform.position,player.origin);
   const controls=useThree(state=>state.controls) as {enabled:boolean}|null;
   const gl=useThree(state=>state.gl);
   const dragCallback=useRef(onDrag);
@@ -83,16 +87,17 @@ export function WildsContinuousConstruction({ world, player, terrainElevation, p
     const visibleGeometry = new WeakMap<Parameters<typeof project>[0], ReturnType<typeof project>>();
     return (component: Parameters<typeof project>[0]) => {
       let geometry = visibleGeometry.get(component);
-      if (!geometry) { geometry = project(component); visibleGeometry.set(component, geometry); }
+      if (!geometry) { geometry = stageInFrame(component, project, player.origin)!; visibleGeometry.set(component, geometry); }
       return geometry;
     };
-  }, [components, materialContributions, workContributions]);
+  }, [components, materialContributions, workContributions, player.origin]);
   const queryComponents = useMemo(() => components ? indexWildsConstruction(components, player.origin) : null, [components, player.origin]);
-  const pieces = queryComponents ? queryComponents({ minX: player.x - 64, maxX: player.x + 64, minZ: player.z - 64, maxZ: player.z + 64 })
+  const centerOf = queryComponents?.position;
+  const pieces = queryComponents && centerOf ? queryComponents({ minX: player.x - 64, maxX: player.x + 64, minZ: player.z - 64, maxZ: player.z + 64 })
     .filter(component => (component.evidence.spaceId ?? "wildz.space.outer.v1") === spaceId
-      && Math.hypot(component.transform.position.x - player.x, component.transform.position.z - player.z) <= 64) : [];
+      && (centerOf(component).x - player.x) ** 2 + (centerOf(component).z - player.z) ** 2 <= 64 ** 2) : [];
   const kitPieces = new Map(pieces.flatMap(component => {
-    const model = constructionKitModel(component.kind), center = component.transform.position;
+    const model = constructionKitModel(component.kind), center = centerOf!(component);
     const distance = (center.x - player.x) ** 2 + (center.z - player.z) ** 2;
     if (!model || distance > CREATION_KIT_RADIUS ** 2 || !projectGeometry) return [];
     const { stage, solids } = projectGeometry(component);
@@ -105,7 +110,8 @@ export function WildsContinuousConstruction({ world, player, terrainElevation, p
   let nearestDistance = Infinity, secondDistance = Infinity;
   if (spaceId !== "wildz.space.outer.v1" && projectGeometry) for (const component of pieces) {
     if (component.kind !== "light" && component.kind !== "hearth") continue;
-    const dx = component.transform.position.x - player.x, dz = component.transform.position.z - player.z;
+    const point = centerOf!(component);
+    const dx = point.x - player.x, dz = point.z - player.z;
     const distance = dx * dx + dz * dz;
     if (distance > 81 || distance >= secondDistance) continue;
     const stage = projectGeometry(component).stage;
@@ -118,11 +124,11 @@ export function WildsContinuousConstruction({ world, player, terrainElevation, p
   return <group ref={root} name="continuous-construction" position={[-player.x, -terrainElevation, -player.z]}>
     {interiorLights.map(component => <pointLight key={`light:${component.componentId}`} castShadow={false}
       color={component.kind === "hearth" ? "#ffb76a" : "#ffe5ad"} intensity={component.kind === "hearth" ? 7 : 5}
-      distance={9} decay={2} position={[component.placement.geometry.center.x, component.placement.geometry.center.y + component.placement.geometry.halfExtents.y + .1, component.placement.geometry.center.z]} />)}
+      distance={9} decay={2} position={[centerOf!(component).x, component.placement.geometry.center.y + component.placement.geometry.halfExtents.y + .1, centerOf!(component).z]} />)}
     {pieces.map(component => {
       if (!projectGeometry) return null;
       const geometry = projectGeometry(component);
-      const box = component.placement.geometry;
+      const box = {...component.placement.geometry, center:centerOf!(component)};
       const planned = geometry.stage === "planned";
       // R3F recursively raycasts every group with a move handler during orbit.
       const canDrag = onDrag && activeComponentId === component.componentId;
@@ -158,7 +164,7 @@ export function WildsContinuousConstruction({ world, player, terrainElevation, p
         {(geometry.stage === "functional" || geometry.stage === "finished") && (component.kind === "light" || component.kind === "hearth") && <mesh position={[box.center.x, box.center.y + box.halfExtents.y, box.center.z]}><sphereGeometry args={[.16, 8, 6]} /><meshStandardMaterial color="#ffe7a4" emissive="#ffbf60" emissiveIntensity={2} /></mesh>}
       </group>;
     })}
-    {activeComponentId&&onDrag&&world?.constructionComponents[activeComponentId]&&<WildsConstructionGestureHandles component={world.constructionComponents[activeComponentId]} onDrag={onDrag}/>}
+    {active && onDrag && offset && <group position={[offset.x,0,offset.z]}><WildsConstructionGestureHandles component={active} onDrag={onDrag}/></group>}
     {preview && <group name="construction-placement-ghost">
       {preview.collisionSolids.map(solid => <mesh key={solid.id} position={[solid.center.x, solid.center.y, solid.center.z]} raycast={() => {}}><boxGeometry args={[solid.halfExtents.x * 2, solid.halfExtents.y * 2, solid.halfExtents.z * 2]} /><meshBasicMaterial color={preview.valid ? "#78efbc" : "#ff8a82"} transparent opacity={.38} depthWrite={false} /></mesh>)}
       {preview.collisionSolids.length === 0 && <mesh position={[preview.geometry.center.x, preview.geometry.center.y, preview.geometry.center.z]} raycast={() => {}}><boxGeometry args={[preview.geometry.halfExtents.x * 2, .1, preview.geometry.halfExtents.z * 2]} /><meshBasicMaterial color={preview.valid ? "#78efbc" : "#ff8a82"} transparent opacity={.38} depthWrite={false} /></mesh>}

@@ -62,3 +62,13 @@ export function indexWildsChallenges(players: readonly WildsPresence[], selfId: 
   // location and retain the original owner-distance order for challenges.
   return nearest(eligible, pair => pair.creature, pair => pair.owner, WILDS_INTERACTION_DISTANCE, 6);
 }
+
+/** Sort only the selected detail set. Keep the roster's distance ranking intact. */
+export function orderFieldActors<T extends Pick<WildsPresence, "playerId">>(actors: readonly T[]): readonly T[] {
+  for (let i=1;i<actors.length;i++) {
+    if (actors[i-1]!.playerId > actors[i]!.playerId) {
+      return actors.slice().sort((a,b) => a.playerId < b.playerId ? -1 : a.playerId > b.playerId ? 1 : 0);
+    }
+  }
+  return actors;
+}

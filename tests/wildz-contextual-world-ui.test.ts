@@ -137,10 +137,22 @@ test("campaign removes duplicate world chrome and persistent distant trainer nav
 
 test("visible trainers remain directly tappable and show challenge copy only within twelve meters", () => {
   const world = read("src/features/play/WildsWorldCanvas.tsx");
-  assert.match(world, /onClick=\{\(event\) => \{ event\.stopPropagation\(\); onSelect\(trainer\); \}\}/);
+  assert.match(world, /onClick=\{onSelect \? \(event\) => \{ event\.stopPropagation\(\); onSelect\(trainer\); \} : undefined\}/);
+  assert.match(world, /onSelect=\{playerTapEnabled \? onSelectTrainer : undefined\}/);
   assert.match(world, /distance <= 12/);
   assert.match(world, /wilds-trainer-challenge-prompt/);
   assert.match(world, /Battle trainer/);
+});
+
+test("building taps pass through nearby actors and food to the placement surface", () => {
+  const campaign = read("src/features/play/PlayCampaign.tsx");
+  const world = read("src/features/play/WildsWorldCanvas.tsx");
+  assert.match(campaign, /const placingInWorld = creationPlacing \|\| burrowBuilder.open \|\| continuousBuilder.open \|\| !!stewardPlacementMode/);
+  assert.match(campaign, /playerTapEnabled=\{worldInteractionEnabled && !placingInWorld\}/);
+  assert.match(world, /onSelect=\{playerTapEnabled \? onSelectPlayer : undefined\}/);
+  assert.match(world, /interactive=\{playerTapEnabled\}/);
+  assert.match(world, /onInteractSource=\{playerTapEnabled \? onInteractResource : undefined\}/);
+  assert.match(world, /onCollect=\{playerTapEnabled \? onCollectClearance : undefined\}/);
 });
 
 test("mobile HUD reserves corners and leaves target prompts unobstructed", () => {

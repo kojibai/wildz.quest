@@ -13,8 +13,28 @@ const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 const exportedAt = "2026-09-15T00:00:00.000Z";
 const initial = createOwnerBoundInitialPlayState("keeper", exportedAt);
 await mkdir("tmp", { recursive: true });
+// Optional crossing fixture uses the same held material and work records
+// as the component tests. It never publishes the synthetic world.
+async function prepareEdge() {
+  const {constructionFixture} = await import("../.test-build/tests/support/construction-fixture.js");
+  const {FRAME_EDGE, readWorldCoordinates} = await import("../.test-build/src/features/play/wilds-world-frame.js");
+  const {projectWildsOwnedWorldAdditions} = await import("../.test-build/src/features/play/wilds-player-world-additions.js");
+  const {projectWildsStructureSupports} = await import("../.test-build/src/features/play/wilds-structure-support.js");
+  const site = readWorldCoordinates(String(FRAME_EDGE - 1), "0");
+  const {finish, request} = constructionFixture("keeper");
+  const {world} = finish("foundation", {...request, pointer:{...site,y:0}, snapVersion:2, landscapeRule:"wildz.build-ground.v2"});
+  const ownedWorldAdditions = projectWildsOwnedWorldAdditions(world,"keeper");
+  const {deckY} = projectWildsStructureSupports(world)[0];
+  return {site, deckY, ownedWorldAdditions};
+}
+const edge = process.argv.includes("--edge") ? await prepareEdge() : null;
+const dense = process.argv.includes("--dense") ? (await import("./benchmark-construction-plans.mjs")).denseAdditions : null;
 const transcript = process.argv.includes("--transcript");
-for (const [mode, formId, player] of transcript ? [
+for (const [mode, formId, player] of dense ? [
+  ["dense", "voltray-1", { x: 6176, z: -34860 }]
+] : edge ? [
+  ["edge", "voltray-1", edge.site]
+] : transcript ? [
   ["transcript", "ledgerfox-1", { x:4996, z:4932 }]
 ] : [
   ["flight", "voltray-1", { x: 6176, z: -34860 }],
@@ -43,7 +63,8 @@ for (const [mode, formId, player] of transcript ? [
   const { prepared } = createRetainedPortableVaultWriter().prepare(new Uint8Array(png), inventory, {
     playerId: "keeper", exportedAt,
     playState: {
-      ...initial, inventory, player, siteSpace: { ...initial.siteSpace, position: { ...player, y: .8 } },
+      ...initial, inventory, player, ...(edge || dense ? {ownedWorldAdditions:dense ?? edge.ownedWorldAdditions} : {}),
+      siteSpace: { ...initial.siteSpace, position: { ...player, y: edge?.deckY ?? .8 } },
       selectedCardId: inventory[0].manifest.familyId, selectedAssetId: inventory[0].id
     },
     settings: { avatarStyle: null, movementMode: "walk", audio: {} }, personalEvents: [],

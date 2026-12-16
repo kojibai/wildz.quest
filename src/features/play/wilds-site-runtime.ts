@@ -1,4 +1,4 @@
-import { wildsTerrainElevation } from "./wilds-terrain-authority";
+import { frameHeight } from "./wilds-addressed-terrain";
 import { WILDS_PLAYER_BODY_RADIUS } from "./wilds-player-body";
 import { WILDS_SWIM_SURFACE_CLEARANCE } from './wilds-vertical-traversal';
 import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
@@ -154,7 +154,7 @@ function mountainFieldAt(runtime: WildsSiteRuntimeProjection, spaceId: string, x
   }
   // A ridge is rock over the original ground. Its buried skirt must not
   // replace a higher trail, rock approach or water bank.
-  if (selected?.id.endsWith(":spine") && highest < wildsTerrainElevation(x, z)) return undefined;
+  if (selected?.id.endsWith(":spine") && highest < frameHeight(x, z, runtime.physical.origin)) return undefined;
   return selected;
 }
 // Reuse the movement index, including climbing spines. A peak belongs to the
@@ -380,7 +380,7 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
         sourceGroundY ??= wildsSiteRuntimeGroundY(runtime, spaceId, sx, sz, sy);
         // Shoulders may overlap a higher face while the feet follow a
         // contour. Keep other mountains and stationary clearance tests strict.
-        const floor = wildsSiteRuntimeGroundY(runtime, spaceId, x, z, wildsTerrainElevation(x, z));
+        const floor = wildsSiteRuntimeGroundY(runtime, spaceId, x, z, frameHeight(x, z, runtime.physical.origin));
         const rise = floor - sourceGroundY;
         const ridge = rise <= .54 && Math.abs(sy - sourceGroundY) < .08 &&
           (crossing?.siteKey.startsWith("wildz.climbing-landmark.v1:") ||
@@ -403,7 +403,7 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
     return groundBodyHeight !== undefined && !wildsSiteHeadroomIsClear(runtime, spaceId, x, crossing?.center.y ?? surface?.center.y ?? footY, z, groundBodyHeight, radius);
   };
   const groundAt = (x: number, z: number) => airborne || interior ? targetY :
-    wildsSiteRuntimeGroundY(runtime, spaceId, x, z, groundBodyHeight === undefined ? sy : wildsTerrainElevation(x, z));
+    wildsSiteRuntimeGroundY(runtime, spaceId, x, z, groundBodyHeight === undefined ? sy : frameHeight(x, z, runtime.physical.origin));
   let x = tx, z = tz, surface = surfaceAt(runtime, spaceId, x, targetY, z);
   const blocked = blockedAt(x, z, surface, targetY);
   if (blocked) {
@@ -419,7 +419,7 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
   // Air height is a collision query, never the persistent ground/frame origin.
   // Without an authored surface, keep the caller's terrain floor underneath flight.
   const floorFallback = !interior && !airborne
-    ? wildsTerrainElevation(output.x, output.z)
+    ? frameHeight(output.x, output.z, runtime.physical.origin)
     : airborne ? fallback : targetY;
   floorAndCeiling(output, runtime, spaceId, output.x, surface?.center.y ?? targetY, output.z, floorFallback); return output;
 }
@@ -566,16 +566,16 @@ function crossingCameraSolidHit(ax: number, ay: number, az: number, dx: number, 
 
 // The regular seabed and banks between mountain fields also occlude the
 // swimmer. Refine only the first crossing, never raise the eye over a ridge.
-function bankContact(ax:number,ay:number,az:number,dx:number,dy:number,dz:number,limit:number) {
+function bankContact(runtime:WildsSiteRuntimeProjection,ax:number,ay:number,az:number,dx:number,dy:number,dz:number,limit:number) {
   if (limit<=0 || Math.min(ay,ay+dy*limit)>28.18) return limit;
   const steps=Math.max(1,Math.min(24,Math.ceil(Math.hypot(dx,dz)*limit/.6)));
   for (let i=1;i<=steps;i++) {
     let far=limit*i/steps;
-    if (ay+dy*far>=wildsTerrainElevation(ax+dx*far,az+dz*far)+.18) continue;
+    if (ay+dy*far>=frameHeight(ax+dx*far,az+dz*far,runtime.physical.origin)+.18) continue;
     let near=limit*(i-1)/steps;
     for (let j=0;j<5;j++) {
       const mid=(near+far)*.5;
-      if (ay+dy*mid<wildsTerrainElevation(ax+dx*mid,az+dz*mid)+.18) far=mid;
+      if (ay+dy*mid<frameHeight(ax+dx*mid,az+dz*mid,runtime.physical.origin)+.18) far=mid;
       else near=mid;
     }
     return near;
@@ -617,16 +617,30 @@ export function writeWildsMountainCameraPosition(output: { x: number; y: number;
       const lastX=Math.min(field.columns-2,Math.floor((highX-left)/width));
       const firstZ=Math.max(0,Math.floor((lowZ-near)/depth));
       const lastZ=Math.min(field.rows-2,Math.floor((highZ-near)/depth));
-      for(let z=firstZ;z<=lastZ;z++)for(let x=firstX;x<=lastX;x++) {
-        if((triangles+=2)>512){hit=0;break query;}
-        const a=field.nodes[z*field.columns+x]!,b=field.nodes[z*field.columns+x+1]!;
-        const c=field.nodes[(z+1)*field.columns+x]!,d=field.nodes[(z+1)*field.columns+x+1]!;
-        hit=mountainCameraTriangleHit(ax,ay,az,dx,dy,dz,a,b,c,hit);
-        hit=mountainCameraTriangleHit(ax,ay,az,dx,dy,dz,d,c,b,hit);
+      // Graded foundations can add dense, overlapping fields. Only charge
+      // triangles in cells the sightline crosses, including shared edges.
+      for(let z=firstZ;z<=lastZ;z++) {
+        let startX=firstX, endX=lastX;
+        if (Math.abs(dz)>.00001) {
+          const row=near+z*depth-az;
+          const t0=(row-.00001)/dz, t1=(row+depth+.00001)/dz;
+          const enter=Math.max(0,Math.min(t0,t1)), exit=Math.min(hit,Math.max(t0,t1));
+          if (exit<enter) continue;
+          const x0=ax+dx*enter-left, x1=ax+dx*exit-left;
+          startX=Math.max(firstX,Math.floor((Math.min(x0,x1)-.00001)/width));
+          endX=Math.min(lastX,Math.floor((Math.max(x0,x1)+.00001)/width));
+        }
+        for(let x=startX;x<=endX;x++) {
+          if((triangles+=2)>512){hit=0;break query;}
+          const a=field.nodes[z*field.columns+x]!,b=field.nodes[z*field.columns+x+1]!;
+          const c=field.nodes[(z+1)*field.columns+x]!,d=field.nodes[(z+1)*field.columns+x+1]!;
+          hit=mountainCameraTriangleHit(ax,ay,az,dx,dy,dz,a,b,c,hit);
+          hit=mountainCameraTriangleHit(ax,ay,az,dx,dy,dz,d,c,b,hit);
+        }
       }
     }
   }
-  if (arm?.checkBanks) hit=bankContact(ax,ay,az,dx,dy,dz,hit);
+  if (arm?.checkBanks) hit=bankContact(runtime,ax,ay,az,dx,dy,dz,hit);
   if (hit===1 && (!arm || arm.fraction===1)) return output;
   const distance=Math.hypot(dx,dy,dz);
   let safe=hit<1 ? Math.max(0,hit-(distance>0?.025/distance:0)) : 1;

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { type WildsPresence, WILDS_PRESENCE_TTL_MS } from "../src/features/play/multiplayer-core";
 import { WildsFieldPresence, FIELD_PEER_LIMIT } from "../src/features/play/wilds-field-presence";
 import { fieldPeers } from "../src/features/play/wilds-live-continuity";
-import { indexWildsExplorers } from "../src/features/play/wilds-nearby-presence";
+import { indexWildsExplorers, orderFieldActors } from "../src/features/play/wilds-nearby-presence";
 import { getWildsAtlasPresence, heartbeatWildsPresence, restoreWildsMultiplayerRoom, getWildsMultiplayerSnapshot, walkingSnapshot } from "../src/features/play/multiplayer-ledger";
 import { pvpCardFromAsset } from "../src/features/play/multiplayer-card";
 import { sealCollectedCard } from "../src/features/play/portable-card";
@@ -250,4 +250,17 @@ test("adjacent walkers see each other from both sides of former coordinate cutof
     assert.deepEqual(index.read("a",a,now,[]).players,[b]);
     assert.deepEqual(index.read("b",b,now,[]).players,[a]);
   }
+});
+
+test("distance changes never reorder retained scene siblings or alter the roster", () => {
+  const a={playerId:"a"}, b={playerId:"b"}, c={playerId:"c"};
+  const roster = Object.freeze([c,a,b]);
+  const initial = orderFieldActors(roster);
+  assert.deepEqual(initial,[a,b,c]);
+  assert.equal(orderFieldActors(initial),initial);
+  assert.deepEqual(roster,[c,a,b]);
+  const updated = {...c,walkingParty:[{slot:1}]};
+  const next = orderFieldActors([updated,b]);
+  assert.equal(next[0],b);
+  assert.equal(next[1],updated);
 });

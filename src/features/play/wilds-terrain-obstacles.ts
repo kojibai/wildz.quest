@@ -1,3 +1,4 @@
+import { visibleBuildings } from "./wilds-construction-frame";
 import {gridCacheKey,worldGridKey,type WorldPoint} from "./wilds-world-frame";
 import {frameShape} from "./wilds-addressed-terrain";
 import { projectWildsConstructionObstacles } from "./wilds-construction-physics";
@@ -86,9 +87,9 @@ export const WILDS_RENDERED_PHYSICAL_OBSTACLES: readonly WildsTerrainObstacle[] 
   }
 ] as const;
 
-export function projectWildsRenderedLivingObstacles(world?: Pick<WildsWorldProjection, "sites" | "bosses" | "structures" | "constructionComponents" | "constructionMaterialContributions" | "constructionWorkContributions"> | null) {
+export function projectWildsRenderedLivingObstacles(world?: Pick<WildsWorldProjection, "sites" | "bosses" | "structures" | "constructionComponents" | "constructionMaterialContributions" | "constructionWorkContributions"> | null, origin?: WorldPoint["origin"]) {
   if (!world) return [] as WildsTerrainObstacle[];
-  const obstacles: WildsTerrainObstacle[] = projectWildsConstructionObstacles(world);
+  const obstacles: WildsTerrainObstacle[] = projectWildsConstructionObstacles(world, origin);
   for (const site of Object.values(world.sites)) {
     if (site.phase === "expired") continue;
     const terrainY = renderedTerrainY(site.position.x, site.position.z);
@@ -121,7 +122,7 @@ export function projectWildsRenderedLivingObstacles(world?: Pick<WildsWorldProje
       airbornePolicy: "persistent"
     });
   }
-  for (const structure of Object.values(world.structures ?? {})) {
+  for (const structure of visibleBuildings(Object.values(world.structures ?? {}), origin)) {
     const rotation = structure.rotationQuarterTurns * Math.PI / 2;
     if (structure.blueprint === "trail-bridge") {
       for (const [index, side] of [-1, 1].entries()) {
@@ -147,7 +148,7 @@ export function projectWildsRenderedLivingObstacles(world?: Pick<WildsWorldProje
       }
       continue;
     }
-    const terrainY = renderedTerrainY(structure.position.x, structure.position.z);
+    const terrainY = structure.position.y;
     for (const [index, local] of [[-2.45, -1.95], [2.45, -1.95], [-2.45, 1.95], [2.45, 1.95]].entries()) {
       const x = local[0]! * Math.cos(rotation) + local[1]! * Math.sin(rotation);
       const z = -local[0]! * Math.sin(rotation) + local[1]! * Math.cos(rotation);

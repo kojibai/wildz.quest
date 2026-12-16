@@ -1,3 +1,4 @@
+import { projectWorldPoint, worldDistance, type WorldPoint } from "./wilds-world-frame";
 import { nearbyWildsConstruction } from "./wilds-construction-neighborhood";
 import { deeplyImmutable } from "./wilds-construction-geometry";
 import { createWildsExactProofCache } from "./wilds-exact-proof-cache";
@@ -84,21 +85,23 @@ export function resolveWildsMaterialCache(world: WildsWorldProjection, id: strin
 }
 
 /** Only the real bed footprint in this physical space can offer sleep. */
-export function canSleepInWildsBed(bed: WildsConstructionFunctionSource, player: { x: number; z: number }, space: { spaceId: string; position: { y: number } }): boolean {
+export function canSleepInWildsBed(bed: WildsConstructionFunctionSource, player: WorldPoint, space: { spaceId: string; position: { y: number } }): boolean {
   if (!verifyWildsConstructionFunctionSource(bed, "bed")) return false;
   const box = bed.component.placement.geometry;
+  const center = projectWorldPoint(bed.component.transform.position,player.origin);
+  if (!center) return false;
   return (bed.component.evidence.spaceId ?? "wildz.space.outer.v1") === space.spaceId
     && Math.abs(box.center.y - space.position.y) < .8
     // A small reach at the mattress edge lets a grounded actor enter a solid bed.
-    && Math.abs(box.center.x - player.x) <= box.halfExtents.x + .4
-    && Math.abs(box.center.z - player.z) <= box.halfExtents.z + .4;
+    && Math.abs(center.x - player.x) <= box.halfExtents.x + .4
+    && Math.abs(center.z - player.z) <= box.halfExtents.z + .4;
 }
 
-export function selectWildsBedAtPlayer(world: WildsWorldProjection, player: { x: number; z: number }, space: { spaceId: string; position: { y: number } }): WildsConstructionFunctionSource | null {
+export function selectWildsBedAtPlayer(world: WildsWorldProjection, player: WorldPoint, space: { spaceId: string; position: { y: number } }): WildsConstructionFunctionSource | null {
   const candidates = nearbyWildsConstruction(world.constructionComponents, player, 2)
     .filter(component => component.kind === "bed" && typeof component.componentId === "string")
-    .sort((a, b) => Math.hypot(a.transform.position.x - player.x, a.transform.position.z - player.z)
-      - Math.hypot(b.transform.position.x - player.x, b.transform.position.z - player.z) || a.componentId.localeCompare(b.componentId));
+    .sort((a, b) => worldDistance(a.transform.position, player)
+      - worldDistance(b.transform.position, player) || a.componentId.localeCompare(b.componentId));
   for (const component of candidates) {
     const bed = resolveWildsConstructionFunction(world, component.componentId, "bed");
     if (bed && canSleepInWildsBed(bed, player, space)) return bed;
@@ -108,11 +111,12 @@ export function selectWildsBedAtPlayer(world: WildsWorldProjection, player: { x:
 
 export type WildsBedSleepPose = Readonly<{ position: readonly [number, number, number]; heading: number; pitch: number; surfaceY?: number; slopeX?: number; slopeZ?: number }>;
 /** Local actor coordinates relative to the player's physical floor; proof geometry stays in world coordinates. */
-export function projectWildsBedSleepPose(bed: WildsConstructionFunctionSource, player: { x: number; z: number }, floorY: number): WildsBedSleepPose {
+export function projectWildsBedSleepPose(bed: WildsConstructionFunctionSource, player: WorldPoint, floorY: number): WildsBedSleepPose {
   const angle = bed.component.transform.rotationQuarterTurns * Math.PI / 2;
   const box = bed.component.placement.geometry;
-  return { position: [box.center.x - player.x + Math.cos(angle) * .72,
-    box.center.y + box.halfExtents.y + .22 - floorY, box.center.z - player.z - Math.sin(angle) * .72],
+  const center = projectWorldPoint(bed.component.transform.position,player.origin) ?? player;
+  return { position: [center.x - player.x + Math.cos(angle) * .72,
+    box.center.y + box.halfExtents.y + .22 - floorY, center.z - player.z - Math.sin(angle) * .72],
     surfaceY: box.center.y + box.halfExtents.y - floorY,
     heading: angle - Math.PI / 2, pitch: Math.PI / 2 };
 }

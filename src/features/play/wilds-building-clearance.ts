@@ -172,7 +172,7 @@ export function deriveWildsBuildingClearance(input: WildsBuildingClearanceInputs
     .sort((a, b) => constructionProofDigest(a).localeCompare(constructionProofDigest(b)));
   if (!footprints.length) throw Error('wilds_clearance_footprint_invalid');
   const retired = new Set([...input.sourceCheckpoints.retiredSourceIds, ...historyIds(input.world)]);
-  const frame = source?.instance.pose.position.origin;
+  const frame = source?.instance.pose.position.origin ?? component?.transform.position.origin;
   const candidates = new Map<string, Omit<WildsClearanceSource, 'position'> & { origin: Point }>();
   for (const [x, z] of tilesForFootprints(footprints)) {
     const clearedTrees = new Set<string>();
@@ -213,7 +213,7 @@ export function deriveWildsBuildingClearance(input: WildsBuildingClearanceInputs
       const physical = projectCreationPhysical(item.instance,item.command.definition,compileWorldCreationSource(item));
       return offsetSolids(physical.solids,offset);
     }),...(input.historicalContext?.solids??[])];
-  const obstacles = [...WILDS_RENDERED_PHYSICAL_OBSTACLES, ...projectWildsRenderedLivingObstacles(input.world)];
+  const obstacles = [...WILDS_RENDERED_PHYSICAL_OBSTACLES, ...projectWildsRenderedLivingObstacles(input.world, frame)];
   const survivingScenery = new Map<string, ReturnType<typeof wildsTerrainObstaclesForTile>>();
   const clearFootprints = [...footprints, ...terrain.filter(pad => pad.clearsScenery)];
   const blockedByScenery = (point: Point) => {

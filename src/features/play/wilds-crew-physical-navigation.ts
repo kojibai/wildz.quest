@@ -1,6 +1,7 @@
 import { WILDS_PLAYER_BODY_RADIUS } from "./wilds-player-body";
 import { validateAdventureCondition, type AdventureCardCondition } from "./adventure/card-condition";
-import { wildsTerrainElevation, wildsTerrainWaterSurface } from "./wilds-terrain-authority";
+import { frameHeight } from "./wilds-addressed-terrain";
+import { wildsTerrainWaterSurface } from "./wilds-terrain-authority";
 import { wildsSiteRuntimeGroundY, writeWildsSiteRuntimeMovement, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import type { WildsTerrainObstacle } from "./wilds-terrain-obstacles";
 import type { WildsCrewSegmentSampler } from "./wilds-crew-navigation";
@@ -90,7 +91,7 @@ export function createWildsCrewPhysicalSampler(input: {
     let x = from.x, z = from.z, y = from.y;
     for (let i = 1; i <= count; i++) {
       const tx = from.x + (to.x - from.x) * i / count, tz = from.z + (to.z - from.z) * i / count;
-      const fallback = input.spaceId === "wildz.space.outer.v1" ? wildsTerrainElevation(tx, tz) : y;
+      const fallback = input.spaceId === "wildz.space.outer.v1" ? frameHeight(tx, tz, input.runtime.physical.origin) : y;
       writeWildsSiteRuntimeMovement(site, input.runtime, input.spaceId, x, y, z, tx, tz, radius, fallback, input.canClimb === true);
       const water = input.spaceId === "wildz.space.outer.v1" ? wildsTerrainWaterSurface(site.floorY) : null;
       const wading = input.allowAccompaniedWading === true && water === "shallow-water";

@@ -1,3 +1,5 @@
+import { stageInFrame, visibleBuildings } from "./wilds-construction-frame";
+import type { WorldPoint } from "./wilds-world-frame";
 import { createWildsConstructionGeometryProjector } from "./wilds-construction-geometry";
 import type { WildsStructureV1, WildsTrailBridgeV1 } from "./wilds-steward-construction";
 import type { WildsWorldProjection } from "./wilds-world-state";
@@ -26,19 +28,19 @@ function freeze<T>(value: T): T {
   return value;
 }
 
-export function projectWildsStructureSupports(world?: Pick<WildsWorldProjection, "structures"> & Partial<Pick<WildsWorldProjection, "constructionComponents" | "constructionMaterialContributions" | "constructionWorkContributions">> | null, spaceId="wildz.space.outer.v1"): readonly WildsStructureSupport[] {
+export function projectWildsStructureSupports(world?: Pick<WildsWorldProjection, "structures"> & Partial<Pick<WildsWorldProjection, "constructionComponents" | "constructionMaterialContributions" | "constructionWorkContributions">> | null, spaceId="wildz.space.outer.v1", origin?: WorldPoint["origin"]): readonly WildsStructureSupport[] {
   if (!world) return Object.freeze([]);
   const projectGeometry = createWildsConstructionGeometryProjector(Object.values(world.constructionMaterialContributions ?? {}), Object.values(world.constructionWorkContributions ?? {}));
   const components: WildsStructureSupport[] = Object.values(world.constructionComponents ?? {}).filter(c=>(c.evidence.spaceId??"wildz.space.outer.v1")===spaceId).flatMap(component => {
-    const geometry = projectGeometry(component);
-    if (geometry.stage === "planned") return [];
+    const geometry = stageInFrame(component, projectGeometry, origin);
+    if (!geometry || geometry.stage === "planned") return [];
     if (!["foundation", "floor", "room", "roof", "stair", "bridge", "platform", "path", "stair-flight", "stairwell-floor", "beam"].includes(component.kind)) return [];
     return geometry.solids.filter(solid => component.kind !== "room" || solid.id.endsWith(":floor")).map(solid => ({
       id: `wildz.support.component:${solid.id}`, structureId: component.componentId, deckY: solid.center.y + solid.halfExtents.y,
       center: { x: solid.center.x, z: solid.center.z }, halfWidth: solid.halfExtents.x, halfLength: solid.halfExtents.z, rotationQuarterTurns: 0 as const
     }));
   });
-  return freeze(Object.values(world.structures)
+  return freeze(visibleBuildings(Object.values(world.structures), origin)
     .filter((structure): structure is WildsStructureV1 => spaceId === "wildz.space.outer.v1" && structure.stage === "complete")
     .flatMap((structure): WildsStructureSupport[] => {
       if (structure.blueprint === "trail-bridge") {

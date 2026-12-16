@@ -230,7 +230,9 @@ export async function startWildsWorldClient(input: {
   await input.refresh?.();
 }
 
-export function useWildsWorld(input: {
+// Long-lived world callbacks read these listeners through the existing refs.
+// Keep obsolete listener closures out of the captured world inputs.
+export function useWildsWorld({onActivity, onAdmittedCommand, admitResourceSourceCommand, openAtlasRuntime, ...input}: {
   buildSignals?: BuildSignals;
   onAdmittedCommand?: (entry: WildsWorldOutboxEntry, groveMandate?: WildsCreatureMandateV1) => void | Promise<void>;
   admitResourceSourceCommand?: (entry:WildsWorldOutboxEntry,beforeAdmit?: WildsMaterialAdmissionFence)=>Promise<Readonly<{projection:WildsWorldProjection;events:readonly WildsWorldEvent[];entry?:WildsWorldOutboxEntry;beforeApply?:()=>Promise<void>;afterAdmit?:()=>Promise<void>}>|WildsOrdinaryMaterialAdmission|null>;
@@ -254,12 +256,12 @@ export function useWildsWorld(input: {
     amountPhiMicro: string;
   }>) => Promise<unknown>;
 }) {
-  const activityListener = useRef(input.onActivity);
-  activityListener.current = input.onActivity;
-  const commandListener = useRef(input.onAdmittedCommand);commandListener.current=input.onAdmittedCommand;
-  const resourceSourceListener=useRef(input.admitResourceSourceCommand);resourceSourceListener.current=input.admitResourceSourceCommand;
-  const atlasRuntime = useRef(input.openAtlasRuntime);
-  atlasRuntime.current = input.openAtlasRuntime;
+  const activityListener = useRef(onActivity);
+  activityListener.current = onActivity;
+  const commandListener = useRef(onAdmittedCommand);commandListener.current=onAdmittedCommand;
+  const resourceSourceListener=useRef(admitResourceSourceCommand);resourceSourceListener.current=admitResourceSourceCommand;
+  const atlasRuntime = useRef(openAtlasRuntime);
+  atlasRuntime.current = openAtlasRuntime;
   const atlasSource = useRef<{ actorId: string; source?: Promise<ReturnType<typeof createWildsAtlasSource>>; verified?: WildsAtlasSourceProjection }>({ actorId: input.actorId });
   if (atlasSource.current.actorId !== input.actorId) atlasSource.current = { actorId: input.actorId };
   const atlasScope = atlasSource.current;

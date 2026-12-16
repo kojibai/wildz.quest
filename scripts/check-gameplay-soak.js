@@ -3,10 +3,14 @@
 // playwright-cli run-code --filename scripts/check-gameplay-soak.js
 // This measures browser callback intervals and Web Audio buffers, not display
 // presentation or speaker output. All writes stay in disposable contexts.
-async page => {
+// For the deck test prepare with --edge, then pass modes: ["edge"].
+// Use deckTrips:10 and deckScreenshots:false to measure repeated crossings without PNG capture.
+// Optional durationMs measures active browser time per mode. The callback receives compact
+// snapshots between rounds, without retaining one array entry per frame.
+async (page, {durationMs=0, modes=["flight","swim"], virtualAudio=false, deckTrips=1, deckScreenshots=true, report}={}) => {
   const origin = "http://127.0.0.1:3197";
   const results = [];
-  for (const mode of ["flight", "swim"]) {
+  for (const mode of modes) {
     const context = await page.context().browser().newContext({
       serviceWorkers: "block", viewport: {width: 390, height: 844}, isMobile: true,
       hasTouch: true, deviceScaleFactor: 2,
@@ -17,8 +21,9 @@ async page => {
       const errors = [], replies = [], plans = [], movements = [];
       p.on("pageerror", error => errors.push(error.message));
       p.setDefaultTimeout(5000);
-      let updates = 0;
-      const start = mode === "flight" ? [6176,-34860] : [4996,4932];
+      let updates = 0, revisits = 0, placements = 0;
+      const onLand = mode === "flight" || mode === "dense";
+      const start = onLand ? [6176,-34860] : [4996,4932];
       await context.route("**/*", route => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
@@ -33,24 +38,65 @@ async page => {
         }));
         return route.fulfill({json:{ok:true, players, clusters:[]}});
       });
-      await p.addInitScript(() => {
-        const log = window.soak = {phase:"", frames:[], clips:[], lost:0};
+      // Chromium's optional silent sink renders Web Audio in real time even
+      // when a headless host has no active physical output. Test context only.
+      if (virtualAudio) await p.addInitScript(() => {
+        if (!("sinkId" in AudioContext.prototype)) throw Error("No virtual audio sink");
+        window.AudioContext = class extends AudioContext {
+          constructor(options) { super({...options, sinkId:{type:"none"}}); }
+        };
+      });
+      await p.addInitScript(timed => {
+        const log = window.soak = {phase:"", frames:0, activeMs:0, phases:{}, clips:[], lost:0};
+        log.summary = () => ({
+          frames:log.frames, activeMs:Math.round(log.activeMs), lost:log.lost,
+          phases:Object.entries(log.phases).map(([phase, {counts,n,max,over50}])=>{
+            let seen=0;
+            const p95=counts.findIndex(count=>(seen+=count)>=Math.ceil(n*.95));
+            return {phase,n,p95,max,over50};
+          }),
+          heap:performance.memory?.usedJSHeapSize, nodes:document.getElementsByTagName("*").length,
+          canvases:Array.from(document.querySelectorAll("canvas")).slice(0,3).map(c=>[c.clientWidth,c.clientHeight,c.width,c.height])
+        });
         document.addEventListener("webglcontextlost", () => log.lost++, true);
         let last;
         function frame(now) {
-          if (last && log.phase) log.frames.push([log.phase, Math.round(now-last)]);
+          if (last && log.phase) {
+            // A suspended host must not qualify hours of gameplay. Charge at
+            // most 250 ms per callback, keeping every gap in the timing data.
+            log.activeMs += Math.min(250,now-last);
+            const ms = Math.round(now-last);
+            const stats = log.phases[log.phase] ??= {counts:new Uint32Array(1001),n:0,max:0,over50:0};
+            stats.counts[Math.min(1000,ms)]++;
+            stats.n++;
+            stats.max=Math.max(stats.max,ms);
+            if(ms>50) stats.over50++;
+            log.frames++;
+          }
           last = now;
-          if (log.frames.length < 10000) requestAnimationFrame(frame);
+          if (timed || log.frames < 10000) requestAnimationFrame(frame);
         }
         requestAnimationFrame(frame);
         const play = AudioBufferSourceNode.prototype.start;
         AudioBufferSourceNode.prototype.start = function(...args) {
           if (this.buffer?.sampleRate === 24000 && !this.loop) {
             const clip = {start:performance.now(), duration:this.buffer.duration};
+            if(log.clips.length>=64) log.clips.shift();
             log.clips.push(clip);
             this.addEventListener("ended", () => clip.end = performance.now());
           }
           return play.apply(this,args);
+        };
+      }, Boolean(durationMs));
+      if (mode === "edge") await p.addInitScript(() => {
+        // Hold back only derived terrain. Never delay admission or writes.
+        window.soak.delayedTerrain = 0;
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function(message, ...args) {
+          if (message?.work?.kind !== "construction-terrain" || !message.work.origin)
+            return post.call(this, message, ...args);
+          window.soak.delayedTerrain++;
+          setTimeout(() => post.call(this, message, ...args), 5000);
         };
       });
       await p.goto(origin, {waitUntil:"domcontentloaded"});
@@ -65,6 +111,45 @@ async page => {
       await p.keyboard.press("Escape");
       await pad.waitFor();
       const phase = label => p.evaluate(label => window.soak.phase = label, label);
+      if (mode === "edge") {
+        await phase("deck");
+        const edge = 805306368;
+        const map = button(/^Open world map/);
+        const box = await pad.boundingBox();
+        const x = box.x + box.width/2, y = box.y + box.height/2;
+        const positions = [];
+        if (!Number.isSafeInteger(deckTrips) || deckTrips < 1) throw Error("Expected a positive number of deck round trips");
+        for (let step=0;step<=deckTrips*2;step++) {
+          const dir = !step ? 0 : step%2 ? 1 : -1;
+          const label = !dir ? "before" : dir===1 ? "across" : "back";
+          if (dir) {
+            await p.mouse.move(x,y);
+            await p.mouse.down();
+            try {
+              await p.mouse.move(x+dir*35,y,{steps:4});
+              // Release as soon as the HUD crosses. A fixed press duration
+              // depends on load and can leave the return trip one step short.
+              await p.waitForFunction(({element,edge,dir}) => {
+                const value = Number(element.getAttribute("aria-label")?.match(/position X (-?[0-9]+)/)?.[1]);
+                return dir>0 ? value>=edge+1 : value<edge;
+              },{element:await map.elementHandle(),edge,dir},{timeout:2400});
+            } finally { await p.mouse.up(); }
+            await p.waitForTimeout(150);
+          }
+          const position = await map.getAttribute("aria-label");
+          const value = Number(position?.match(/position X (-?[0-9]+)/)?.[1]);
+          if (!Number.isFinite(value) || Math.abs(value-edge)>8 || (value>=edge)!==(dir===1))
+            throw Error("Unexpected deck position "+position);
+          positions.push(position);
+          if (deckScreenshots && step<=2) await p.screenshot({path:"tmp/gameplay-deck-"+label+".png"});
+          else await p.waitForTimeout(175);
+          if (dir === 1) await p.waitForTimeout(2300);
+        }
+        const stats = await p.evaluate(() => ({...window.soak.summary(), delayed:window.soak.delayedTerrain}));
+        if (!stats.delayed || stats.lost || errors.length) throw Error(JSON.stringify({stats,errors}));
+        results.push({mode,...stats,positions,errors});
+        continue;
+      }
       const move = async count => {
         const box = await pad.boundingBox();
         const x = box.x + box.width/2, y = box.y + box.height/2;
@@ -104,10 +189,20 @@ async page => {
         await tap(/^Build with pieces/);
         await tap(/^Expand build tray/);
         await tap(/^Foundation$/);
-        for (const [x,y] of [[170,340],[210,420],[135,465],[205,390]]) {
+        const top = (await p.locator(".wilds-continuous-builder").boundingBox()).y;
+        for (const [x,y] of [[170,top-35],[210,top-60],[135,top-25],[205,top-40]]) {
+          if (!await p.evaluate(([x,y]) => !!document.elementFromPoint(x,y)?.closest("canvas"),[x,y])) continue;
           await p.touchscreen.tap(x,y);
           await p.waitForTimeout(350);
-          if (await button(/^Place foundation plan/).count()) break;
+          if (await button(/^Close (player interaction|food actions|animal actions)/).isVisible()) throw Error("Placement opened a different action");
+          // Earlier rounds leave real stakes in the world. Selecting a locked
+          // plan opens inspection, which intentionally has no Rotate button.
+          if (await button(/^Build another$/).isVisible()) {
+            revisits++;
+            await tap(/^Build another$/);
+            continue;
+          }
+          if (await button(/^Place foundation plan/).isEnabled({timeout:500}).catch(()=>false)) break;
         }
         await tap(/^Rotate ·/);
         await tap(/^Raise building piece/);
@@ -115,47 +210,63 @@ async page => {
         const place = button(/^Place foundation plan/);
         if (await place.count() && await place.isEnabled()) await tap(/^Place foundation plan/);
         await p.waitForTimeout(700);
+        if (await button(/^Build another$/).isVisible()) placements++;
         plans.push((await p.locator(".wilds-continuous-builder").first().innerText()).slice(0,160));
         await tap(/^Minimize build panel/);
         await tap(/^Restore build panel/);
         await tap(/^Close piece builder/);
       };
       const questions = ["What can you see around us?", "How are you feeling?", "Do you remember where we went?", "What should we build here?"];
-      for (let round=0; await p.evaluate(() => window.soak.frames.length < 10000); round++) {
-        await phase(mode === "swim" ? "water" : "walk");
-        await move(8);
-        if (mode === "flight" && await button(/^Flight\./).isVisible()) {
-          await phase("flight");
-          await tap(/^Flight\./);
-          if (await button(/^Flight\. Tap to land/).isVisible()) {
-            await move(7);
-            if (await button(/^Flight\. Tap to land/).isVisible()) await tap(/^Flight\./);
-            await p.waitForTimeout(1100);
+      const started=Date.now();
+      let round=0, completed=0;
+      for (; await p.evaluate(ms => ms ? window.soak.activeMs < ms : window.soak.frames < 10000, durationMs); round++) {
+        try {
+          await phase(mode === "swim" ? "water" : "walk");
+          await move(8);
+          if (onLand && await button(/^Flight\./).isVisible()) {
+            await phase("flight");
+            await tap(/^Flight\./);
+            if (await button(/^Flight\. Tap to land/).isVisible()) {
+              await move(7);
+              if (await button(/^Flight\. Tap to land/).isVisible()) await tap(/^Flight\./);
+              await p.waitForTimeout(1100);
+            }
           }
+          await converse(questions[round%questions.length]);
+          if (onLand) await build();
+          await phase("bond");
+          await button(/Open character actions/).click({delay:620});
+          await tap(/^Bond$/);
+          await p.waitForTimeout(2600);
+          if (await p.getByText(/That (creature history|growth) event could not be verified/).count()) {
+            errors.push("History verification warning after Bond");
+          }
+          await phase("market");
+          await tap(/^Open Market$/);
+          await p.locator("[data-market-scroll]").first().waitFor();
+          for (const tab of ["Activity","Sell","Explore"]) {
+            await p.locator('nav[aria-label="Market views"] button').filter({hasText:tab}).tap();
+          }
+          await tap(/^Back to world/);
+          await pad.waitFor();
+          completed++;
+        } catch (error) {
+          if (!durationMs) throw error;
+          errors.push(String(error).slice(0,240));
+          await p.mouse.up();
+          await p.keyboard.press("Escape");
+          for (const action of [/^Close (food|animal) actions/, /^Close player interaction/, /^Back to world/, /^Close world map/, /^Close conversation/, /^Close piece builder/, /^Wake up$/]) {
+            if (await button(action).isVisible()) await tap(action).catch(e => errors.push(String(e).slice(0,240)));
+          }
+          // An unresponsive session is a failure. Never reload or reset to hide it.
+          await pad.waitFor({timeout:10000});
         }
-        await converse(questions[round%questions.length]);
-        if (mode === "flight") await build();
-        await phase("bond");
-        await button(/Open character actions/).click({delay:620});
-        await tap(/^Bond$/);
-        await p.waitForTimeout(2600);
-        await phase("market");
-        await tap(/^Open Market$/);
-        await p.locator("[data-market-scroll]").first().waitFor();
-        for (const tab of ["Activity","Sell","Explore"]) {
-          await p.locator('nav[aria-label="Market views"] button').filter({hasText:tab}).tap();
-        }
-        await tap(/^Back to world/);
-        await pad.waitFor();
+        if (report) await report(p, {mode,round:round+1,completed,elapsedMs:Date.now()-started,updates,revisits,placements,
+          ...await p.evaluate(()=>window.soak.summary()),positions:new Set(movements).size,
+          plans:plans.length,replies:replies.length,lastAudioMs:replies.at(-1)?.firstMs,errors:errors.length,lastError:errors.at(-1)});
       }
-      const summary = await p.evaluate(() => {
-        const {frames,lost} = window.soak;
-        return {frames:frames.length, lost, phases:[...new Set(frames.map(f=>f[0]))].map(phase => {
-          const ms = frames.filter(f=>f[0]===phase).map(f=>f[1]).sort((a,b)=>a-b);
-          return {phase, n:ms.length, p95:ms[Math.ceil(ms.length*.95)-1], max:ms.at(-1), over50:ms.filter(t=>t>50).length};
-        })};
-      });
-      results.push({mode, ...summary, errors, replies, plans, positions:new Set(movements).size, updates});
+      const summary = await p.evaluate(()=>window.soak.summary());
+      results.push({mode, virtualAudio, ...summary, errors, replies, plans, positions:new Set(movements).size, updates, revisits, placements, rounds:round, completed, elapsedMs:Date.now()-started});
     } finally { await context.close(); }
   }
   return results;

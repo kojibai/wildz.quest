@@ -207,7 +207,8 @@ test("an explicitly active care mandate can settle irreversible neglect at zero 
 
 test("a visible due timer cannot settle an entire restored crew in one movement frame", () => {
   const campaign = readFileSync("src/features/play/PlayCampaign.tsx", "utf8");
-  const settlement = campaign.slice(campaign.indexOf("const settleLivingCreatures"), campaign.indexOf("const settleWhenHidden"));
+  assert.match(campaign, /const settleLivingCreatures = campaignHooks\.useCreatureSettlement\(setState, ownerReceizId, physicalCrewTrips, crewCustody, state\.inventory, continuitySchedule\)/);
+  const settlement = campaign.slice(campaign.indexOf("function useCreatureSettlement("), campaign.indexOf("function useStagePermission("));
   assert.match(settlement, /hidden \? Infinity : 1/);
   assert.match(settlement, /dueAt !== null && dueAt <= Date\.parse\(at\)/);
   assert.match(settlement, /\.slice\(0, 1\)/);

@@ -176,3 +176,34 @@ test("a full inline reference list still earns travel XP once and reopens with t
   const replay = applyWildsInput({...reopened,pendingTravelGrowthEvents:moved.pendingTravelGrowthEvents},{type:"settle-pending-travel-growth"});
   assert.equal(replay.inventory[0]!.proof.digest,grown.proof.digest);
 });
+
+test("travel settling after Bond preserves the observation and extends the verified head once", async () => {
+  const {verifyLivingCard} = await import("../src/features/play/living-card-proof");
+  const {restorePlayState, serializePlayState} = await import("../src/features/play/game-state");
+  const owner = "late_travel_keeper";
+  const base = createOwnerBoundInitialPlayState(owner,"2026-08-11T10:00:00.000Z");
+  const kaiUPulse = deriveKaiKlokMoment({occurredAt:"2026-08-11T10:05:00.000Z",authority:"local"}).uPulse;
+  const moved = applyWildsInput({...base, player:{x:7.9,z:0}}, {type:"move", direction:"east", kaiUPulse});
+  const pending = moved.pendingTravelGrowthEvents;
+  assert.equal(pending.length,1);
+  const bonded = applyWildsInput(moved,{type:"train",cardId:base.inventory[0]!.manifest.familyId, at:"2026-08-11T10:06:00.000Z"});
+  const held = bonded.inventory[0]!;
+  assert.ok(isLivingCardAsset(held));
+  const head = held.manifest.history!.events.at(-1)!;
+  assert.equal(head.source.mode,"training");
+  assert.ok(head.kai.uPulse > kaiUPulse);
+  const settled = applyWildsInput(bonded,{type:"settle-pending-travel-growth"});
+  const reopened = restorePlayState(serializePlayState(settled),owner);
+  const grown = reopened.inventory[0]!;
+  assert.ok(isLivingCardAsset(grown) && verifyLivingCard(grown).ok);
+  const event = grown.manifest.history!.events.at(-1)!;
+  assert.equal(event.parentDigest,head.digest);
+  assert.equal(event.kai.uPulse,head.kai.uPulse);
+  assert.equal(event.occurredAt,pending[0]!.event.occurredAt);
+  const effect = event.effects[0]!;
+  assert.ok(effect.kind === "progress");
+  assert.deepEqual(effect.growthEvents,[pending[0]!.event]);
+  assert.equal(currentCreatureHistoryProjection(grown).xp,currentCreatureHistoryProjection(held).xp + 1);
+  const replay = applyWildsInput({...reopened,pendingTravelGrowthEvents:pending},{type:"settle-pending-travel-growth"});
+  assert.equal(replay.inventory[0]!.proof.digest,grown.proof.digest);
+});

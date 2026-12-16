@@ -1,3 +1,4 @@
+import { projectWorldPoint } from "./wilds-world-frame";
 import { nearbyWildsConstruction, constructionGeometryForCollections } from "./wilds-construction-neighborhood";
 import { constructionProofDigest } from "./wilds-construction-project";
 import { createWildsKaiWeatherSample, writeWildsKaiWeather } from "./wilds-kai-wind";
@@ -37,7 +38,9 @@ export function projectWildsConstructionWeather(world: World, id: string, kaiUPu
         if (!["roof", "pitched-roof"].includes(roof.kind) || (world.constructionConditions?.[roof.componentId]?.integrity ?? 100) < 50
           || (roof.evidence.spaceId ?? "wildz.space.outer.v1") !== (component.evidence.spaceId ?? "wildz.space.outer.v1")) continue;
         const box = roof.placement.geometry;
-        if (Math.abs(box.center.x - position.x) <= box.halfExtents.x && Math.abs(box.center.z - position.z) <= box.halfExtents.z
+        const center = projectWorldPoint(roof.transform.position,position.origin);
+        if (!center) continue;
+        if (Math.abs(center.x - position.x) <= box.halfExtents.x && Math.abs(center.z - position.z) <= box.halfExtents.z
           && box.center.y > position.y && box.center.y - position.y < 8 && ["functional", "finished"].includes(geometry(roof).stage)) { protection = .2; break; }
       }
     }

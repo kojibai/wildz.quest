@@ -2,7 +2,8 @@
 import {riftCoordinate} from "./wilds-rift-travel";
 import {frameHeight,frameShape} from "./wilds-addressed-terrain";
 import {creationSnapshotForOrigin} from "./creation/physical-store";
-import {sameOrigin,carryWorldPoint,projectWorldPoint,readWorldCoordinates} from "./wilds-world-frame";
+import {visibleBuildings} from "./wilds-construction-frame";
+import {worldDistance,sameOrigin,carryWorldPoint,projectWorldPoint,readWorldCoordinates} from "./wilds-world-frame";
 
 import {applyCampAction, earnedFlashlight, emptyCamp, findFireSite, trailStatus, type CampAction} from "./wilds-trail-light";
 import {meetupDestination,WILDS_PRESENCE_TTL_MS} from "./multiplayer-core";
@@ -48,7 +49,7 @@ import {creationWorldActorHead} from './creation/world-action';
 import {creationWorldSourceHead} from './creation/world-source';
 import {currentCreationEquipment,creationEquipmentProfile} from './creation/equipment';
 import {createWildsEquipmentControlState,clearWildsEquipmentControlState,type WildsEquipmentControls} from './wilds-equipment-controls';
-import {wildsConstructionTerrainSourceTrigger,composeWildsConstructionTerrain,projectWildsConstructionTerrain,sampleWildsConstructionTerrainAt,type WildsConstructionTerrainPad} from './wilds-construction-terrain';
+import {terrainPadsInFrame,wildsConstructionTerrainSourceTrigger,composeWildsConstructionTerrain,projectWildsConstructionTerrain,sampleWildsConstructionTerrainAt,type WildsConstructionTerrainPad} from './wilds-construction-terrain';
 import {projectWildsConstructionTerrainAsync} from './wilds-world-work-client';
 import {wildsBuildGroundPoint,sampleWildsBuildGround} from './wilds-build-ground';
 import {creationNodePoses} from './creation/projection';
@@ -425,6 +426,129 @@ const MortalArenaExperience = dynamic(() => import("@/features/games/mortal-aren
 const EMPTY_WALLET_SOURCE_ROWS: readonly WildsWalletResourceProjectionRowV128[] = Object.freeze([]);
 const EMPTY_CREATION_WORLD:Omit<CreationPhysicalSnapshot,'navigation'>&{navigation:null}=Object.freeze({revision:0,projections:[],navigation:null,instances:{},definitions:{}});
 const subscribeEmptyCreation=()=>()=>{};
+// These callbacks can outlive hundreds of atlas updates. Give each its own
+// lexical scope so retaining one cannot keep a chain of whole campaign renders.
+function useCreatureSettlement(
+  setState: React.Dispatch<React.SetStateAction<PlayState>>,
+  ownerReceizId: string,
+  physicalCrewTrips: React.RefObject<WildsCrewActiveTrips>,
+  crewCustody: ReturnType<typeof mergeWildzCrewCustody>,
+  inventory: PlayState["inventory"],
+  continuitySchedule: readonly {asset: PortableCardAsset; dueAt: number}[]
+) {
+  return useCallback(() => setState((current) => {
+      const at = new Date().toISOString();
+      const hidden = document.visibilityState === "hidden";
+      const travelSettled = settleWildsCrewCheckpointSlice(current, ownerReceizId, physicalCrewTrips.current, hidden ? Infinity : 1, crewCustody);
+      const passive = (asset: PortableCardAsset) =>
+        !isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current, crewCustody);
+      // A queued growth append can replace a card between scheduling and
+      // settlement. Only reuse deadlines for the identical inventory.
+      let dueCards: PortableCardAsset[];
+      if (hidden) {
+        // Care can be due before the next outing. Include every active
+        // mandate, even when its roaming deadline is still in the future.
+        dueCards = travelSettled.inventory === inventory
+          ? continuitySchedule.filter(({ asset }) => passive(asset)).map(({ asset }) => asset)
+          : travelSettled.inventory.filter(asset => nextCreatureContinuityDueAt(asset) !== null && passive(asset));
+      } else if (travelSettled.inventory === inventory) {
+        const now = Date.parse(at);
+        const first = continuitySchedule.find(({asset, dueAt}) => dueAt <= now && passive(asset));
+        dueCards = first ? [first.asset] : [];
+      } else {
+        dueCards = travelSettled.inventory.filter(asset => {
+          const dueAt = nextCreatureContinuityDueAt(asset);
+          return dueAt !== null && dueAt <= Date.parse(at) && passive(asset);
+        }).slice(0, 1);
+      }
+      return dueCards.reduce((next, asset) => applyWildsInput(next, {
+        type: "settle-creature-continuity",
+        assetId: asset.id,
+        ownerReceizId,
+        at
+      }), dueCards.reduce((next, asset) => applyWildsInput(next, {
+        type: "settle-creature-care",
+        assetId: asset.id,
+        ownerReceizId,
+        at
+      }), travelSettled));
+    }), [setState, ownerReceizId, physicalCrewTrips, crewCustody, inventory, continuitySchedule]);
+}
+
+function useStagePermission(worldInteractionEnabled: boolean, panelOwnershipRef: React.RefObject<boolean>) {
+  const canUseWorldStage = useCallback(
+    () => worldInteractionEnabled && !panelOwnershipRef.current,
+    [panelOwnershipRef, worldInteractionEnabled]
+  );
+  return canUseWorldStage;
+}
+
+function useHeadroomQuery(
+  spaceId: string, siteRuntime: ReturnType<typeof prepareWildsSiteRuntime>,
+  creationNavigation: Parameters<typeof creationPositionIsClear>[0] | null,
+  livingPhysicalObstacles: Parameters<typeof wildsConstructionHeadroomIsClear>[1]
+) {
+  return useCallback((point: { x: number; y: number; z: number }, height: number) => {
+    return wildsSiteHeadroomIsClear(siteRuntime, spaceId, point.x, point.y, point.z, height)
+      && (!creationNavigation || creationPositionIsClear(creationNavigation, spaceId, point, WILDS_PLAYER_BODY_RADIUS, height))
+      && (spaceId !== "wildz.space.outer.v1" || wildsConstructionHeadroomIsClear(point, livingPhysicalObstacles, height));
+  }, [spaceId, siteRuntime, creationNavigation, livingPhysicalObstacles]);
+}
+
+function useCreationCardAdmissions(currentVaultAdmission: WildzVaultCardAdmission) {
+  return useCallback((card: PortableCardAsset) => {
+    try { return createWildzVaultCardMembershipProof(currentVaultAdmission, card); }
+    catch { return null; }
+  }, [currentVaultAdmission]);
+}
+
+function useWalkingReaders(
+  physicalCrewTrips: React.RefObject<WildsCrewActiveTrips>,
+  embodiedAudioSources: WildsEmbodiedAudioRegistry,
+  player: PlayState["player"],
+  roamingPresenceReader: React.RefObject<() => readonly WildsRoamingPresenceUpload[]>
+) {
+  return useMemo<Pick<Parameters<typeof useWildsMultiplayer>[0], "readWalkingPose" | "readRoamingCreatures">>(() => ({
+    readWalkingPose: id => {
+      if (physicalCrewTrips.current.has(id)) return null;
+      const source = embodiedAudioSources.get("crew:" + id)?.();
+      if (!source) return undefined;
+      if (source.spaceId !== "wildz.space.outer.v1") return null;
+      const dx = source.position.x - player.x, dz = source.position.z - player.z;
+      return {dx: Math.round(dx*100)/100, dz: Math.round(dz*100)/100};
+    },
+    readRoamingCreatures: () => roamingPresenceReader.current()
+  }), [physicalCrewTrips, embodiedAudioSources, player.x, player.z, roamingPresenceReader]);
+}
+
+function useRadioBrain(activeAsset?: PortableCardAsset | null) {
+  return useMemo(()=>{
+    let brain:ReturnType<typeof projectCreatureBrain>|undefined;
+    return ()=>activeAsset ? (brain ??= projectCreatureBrain(activeAsset)) : undefined;
+  },[activeAsset]);
+}
+
+type VaultInput = Parameters<typeof createWildsPlayerVault>[0];
+
+function useVaultWriters(source: Omit<VaultInput, "exportedAt">) {
+  const createCurrentPlayerVaultInput = useCallback((asset?: PortableCardAsset): VaultInput => {
+    const state = source.playState;
+    return {
+      ...source, exportedAt: new Date().toISOString(),
+      playState: asset ? { ...state, inventory: [asset] } : state
+    };
+  }, [source]);
+  const createCurrentPlayerVault = useCallback((asset?: PortableCardAsset) => createWildsPlayerVault(createCurrentPlayerVaultInput(asset)), [createCurrentPlayerVaultInput]);
+  return {createCurrentPlayerVaultInput, createCurrentPlayerVault};
+}
+
+// Keep the callback scopes separate in production too. Inlining them into
+// PlayCampaign lets the engine retain entire obsolete multiplayer rosters.
+const campaignHooks = Object.freeze({
+  useCreatureSettlement, useStagePermission, useHeadroomQuery, useCreationCardAdmissions,
+  useWalkingReaders, useRadioBrain, useVaultWriters
+});
+
 export function PlayCampaign({
   campaignName = "Reward Challenge",
   creationController: suppliedCreationController,
@@ -660,43 +784,7 @@ export function PlayCampaign({
     return entries;
   }, [marketOnly, state.inventory]);
   const physicalCrewTrips = useRef<WildsCrewActiveTrips>(new Map());
-  const settleLivingCreatures = useCallback(() => setState((current) => {
-      const at = new Date().toISOString();
-      const hidden = document.visibilityState === "hidden";
-      const travelSettled = settleWildsCrewCheckpointSlice(current, ownerReceizId, physicalCrewTrips.current, hidden ? Infinity : 1, crewCustody);
-      const passive = (asset: PortableCardAsset) =>
-        !isWildsCrewPhysicallyActive(asset, ownerReceizId, physicalCrewTrips.current, crewCustody);
-      // A queued growth append can replace a card between scheduling and
-      // settlement. Only reuse deadlines for the identical inventory.
-      let dueCards: PortableCardAsset[];
-      if (hidden) {
-        // Care can be due before the next outing. Include every active
-        // mandate, even when its roaming deadline is still in the future.
-        dueCards = travelSettled.inventory === state.inventory
-          ? continuitySchedule.filter(({ asset }) => passive(asset)).map(({ asset }) => asset)
-          : travelSettled.inventory.filter(asset => nextCreatureContinuityDueAt(asset) !== null && passive(asset));
-      } else if (travelSettled.inventory === state.inventory) {
-        const now = Date.parse(at);
-        const first = continuitySchedule.find(({asset, dueAt}) => dueAt <= now && passive(asset));
-        dueCards = first ? [first.asset] : [];
-      } else {
-        dueCards = travelSettled.inventory.filter(asset => {
-          const dueAt = nextCreatureContinuityDueAt(asset);
-          return dueAt !== null && dueAt <= Date.parse(at) && passive(asset);
-        }).slice(0, 1);
-      }
-      return dueCards.reduce((next, asset) => applyWildsInput(next, {
-        type: "settle-creature-continuity",
-        assetId: asset.id,
-        ownerReceizId,
-        at
-      }), dueCards.reduce((next, asset) => applyWildsInput(next, {
-        type: "settle-creature-care",
-        assetId: asset.id,
-        ownerReceizId,
-        at
-      }), travelSettled));
-    }), [ownerReceizId, crewCustody, state.inventory, continuitySchedule]);
+  const settleLivingCreatures = campaignHooks.useCreatureSettlement(setState, ownerReceizId, physicalCrewTrips, crewCustody, state.inventory, continuitySchedule);
   useEffect(() => {
     if (marketOnly) return;
     const settleWhenHidden = () => {
@@ -991,10 +1079,7 @@ export function PlayCampaign({
     }
   }, [activeAsset, currentVaultAdmission]);
   // Only the final proposal knows which workers need membership proofs.
-  const creationCardAdmissions = useCallback((card: PortableCardAsset) => {
-    try { return createWildzVaultCardMembershipProof(currentVaultAdmission, card); }
-    catch { return null; }
-  }, [currentVaultAdmission]);
+  const creationCardAdmissions = campaignHooks.useCreationCardAdmissions(currentVaultAdmission);
   const [embodiedAudioSources] = useState<WildsEmbodiedAudioRegistry>(() => new Map());
   const trailSupportCards = useMemo(() => {
     return state.supportAssetIds
@@ -1003,6 +1088,7 @@ export function PlayCampaign({
   }, [activeAsset?.id, deckCards, state.supportAssetIds]);
   const roamingPresenceReader = useRef<() => readonly WildsRoamingPresenceUpload[]>(() => []);
   const buildSignals = useMemo(() => createBuildSignals(ownerReceizId), [ownerReceizId]);
+  const walkingReaders = campaignHooks.useWalkingReaders(physicalCrewTrips, embodiedAudioSources, state.player, roamingPresenceReader);
   const multiplayer = useWildsMultiplayer({
     buildSignals,
     // Global presence is available to every internet-connected explorer.
@@ -1018,15 +1104,7 @@ export function PlayCampaign({
     cardAdmission,
     supportCards: trailSupportCards,
     supportAdmission: creationCardAdmissions,
-    readWalkingPose: id => {
-      if (physicalCrewTrips.current.has(id)) return null;
-      const source = embodiedAudioSources.get("crew:" + id)?.();
-      if (!source) return undefined;
-      if (source.spaceId !== "wildz.space.outer.v1") return null;
-      const dx = source.position.x - state.player.x, dz = source.position.z - state.player.z;
-      return {dx: Math.round(dx*100)/100, dz: Math.round(dz*100)/100};
-    },
-    readRoamingCreatures: () => roamingPresenceReader.current()
+    ...walkingReaders
   });
   const meetId=destination?.peerId;
   const meetPeer=meetId ? multiplayer.remotePlayers.find(p=>p.playerId===meetId) : undefined;
@@ -1265,10 +1343,7 @@ export function PlayCampaign({
   const worldInteractionEnabled = canAcceptPlayShellInput(interactionEnabled, modalOwner, commandPanelOpen);
   const backgroundHomesBlocked = !isPlayHomeAvailable(exclusiveOwner, "status");
   const referenceHomeBlocked = !isPlayHomeAvailable(exclusiveOwner, "reference");
-  const canUseWorldStage = useCallback(
-    () => worldInteractionEnabled && !panelOwnershipRef.current,
-    [panelOwnershipRef, worldInteractionEnabled]
-  );
+  const canUseWorldStage = campaignHooks.useStagePermission(worldInteractionEnabled, panelOwnershipRef);
   const dispatchStageOverlay = useCallback((event: Parameters<typeof dispatchWorldOverlay>[0]) => {
     if (event.type === "panel" && event.key !== null) {
       setMultiplayerRosterOpen(false);
@@ -1893,43 +1968,44 @@ export function PlayCampaign({
   const constructionWorkContributions = worldGeometry?.constructionWorkContributions;
   const livingPhysicalObstacles = useMemo(
     () => sites && bosses && structures && constructionComponents && constructionMaterialContributions && constructionWorkContributions
-      ? projectWildsRenderedLivingObstacles({ sites, bosses, structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions }) : [],
-    [sites, bosses, structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions]
+      ? projectWildsRenderedLivingObstacles({ sites, bosses, structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions }, state.player.origin) : [],
+    [sites, bosses, structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions, state.player.origin]
   );
   const livingStructureSupports = useMemo(
-    () => structures ? projectWildsStructureSupports({ structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions }, state.siteSpace.spaceId) : [],
-    [structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions, state.siteSpace.spaceId]
+    () => structures ? projectWildsStructureSupports({ structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions }, state.siteSpace.spaceId, state.player.origin) : [],
+    [structures, constructionComponents, constructionMaterialContributions, constructionWorkContributions, state.siteSpace.spaceId, state.player.origin]
   );
-  const [constructionTerrainPads,setConstructionTerrainPads]=useState<readonly WildsConstructionTerrainPad[]>(Object.freeze([]));
+  const terrainOrigin = state.player.origin;
+  const [terrainView,setTerrainView] = useState<{origin: typeof terrainOrigin; pads: readonly WildsConstructionTerrainPad[]; signature: string}>(
+    () => ({origin:undefined, pads:[], signature:""})
+  );
+  const constructionTerrainPads = useMemo(() => terrainPadsInFrame(terrainView.pads, terrainView.origin, terrainOrigin),
+    [terrainView, terrainOrigin]);
   const constructionTerrainTrigger=useMemo(()=>wildsConstructionTerrainSourceTrigger(livingWorld.snapshot),[livingWorld.snapshot]);
   const constructionTerrainSourceRef=useRef(livingWorld.snapshot);
   constructionTerrainSourceRef.current=livingWorld.snapshot;
-  const constructionTerrainPadSignature=useRef('');
   useEffect(()=>{
     let current=true;
     const world=constructionTerrainSourceRef.current;
-    if(!world){constructionTerrainPadSignature.current='';setConstructionTerrainPads(Object.freeze([]));return()=>{current=false;};}
-    void projectWildsConstructionTerrainAsync(world,state.player.origin).then(pads=>{
-      if(!current)return;
-      const signature=canonicalPortableCardJson(pads);
-      if(signature===constructionTerrainPadSignature.current)return;
-      constructionTerrainPadSignature.current=signature;
-      setConstructionTerrainPads(pads);
-    }).catch(error=>{
+    const publish = (pads: readonly WildsConstructionTerrainPad[]) => {
+      if (!current) return;
+      const signature = canonicalPortableCardJson(pads);
+      setTerrainView(previous => previous.signature === signature && sameOrigin(previous.origin,terrainOrigin)
+        ? previous : {origin:terrainOrigin,pads,signature});
+    };
+    if (!world) { publish([]); return; }
+    void projectWildsConstructionTerrainAsync(world,terrainOrigin).then(publish).catch(error=>{
       if(!current)return;
       // The worker is an execution location only. If it is unavailable, project
       // the same admitted source through the existing deterministic projector.
-      try{
-        const pads=projectWildsConstructionTerrain(world,state.player.origin);
-        const signature=canonicalPortableCardJson(pads);
-        if(signature!==constructionTerrainPadSignature.current){constructionTerrainPadSignature.current=signature;setConstructionTerrainPads(pads);}
-      }catch{console.error('Wilds construction terrain projection failed',error);}
+      try { publish(projectWildsConstructionTerrain(world,terrainOrigin)); }
+      catch { console.error('Wilds construction terrain projection failed',error); }
     });
     return()=>{current=false;};
-  },[constructionTerrainTrigger,state.player.origin]);
+  },[constructionTerrainTrigger,terrainOrigin]);
   const siteRegion = wildsDiscoverySiteRegionForPosition(state.player);
   const sitePhysical = useMemo(
-    () => composeWildsConstructionTerrain(composeWildsInteriorConstruction(composeWildsBurrowPhysical(appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(siteRegion.x, siteRegion.z,state.player.origin)),worldGeometry?.burrows),worldGeometry),constructionTerrainPads),
+    () => composeWildsConstructionTerrain(composeWildsInteriorConstruction(composeWildsBurrowPhysical(appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(siteRegion.x, siteRegion.z,state.player.origin)),worldGeometry?.burrows),worldGeometry,state.player.origin),constructionTerrainPads),
     [siteRegion.x, siteRegion.z, worldGeometry,constructionTerrainPads,state.player.origin]
   );
   const siteRuntime = useMemo(() => prepareWildsSiteRuntime(sitePhysical), [sitePhysical]);
@@ -1977,12 +2053,7 @@ export function PlayCampaign({
     presenceMotion.crouched = lowered;
     setCrouched(lowered);
   }, [presenceMotion]);
-  const playerHeadroomIsClear = useCallback((point: { x: number; y: number; z: number }, height: number) => {
-    const spaceId = state.siteSpace.spaceId;
-    return wildsSiteHeadroomIsClear(siteRuntime, spaceId, point.x, point.y, point.z, height)
-      && (!creationNavigation || creationPositionIsClear(creationNavigation, spaceId, point, WILDS_PLAYER_BODY_RADIUS, height))
-      && (spaceId !== "wildz.space.outer.v1" || wildsConstructionHeadroomIsClear(point, livingPhysicalObstacles, height));
-  }, [state.siteSpace.spaceId, siteRuntime, creationNavigation, livingPhysicalObstacles]);
+  const playerHeadroomIsClear = campaignHooks.useHeadroomQuery(state.siteSpace.spaceId, siteRuntime, creationNavigation, livingPhysicalObstacles);
   const stanceLocation = useRef<{ query: typeof playerHeadroomIsClear; point: typeof state.siteSpace.position } | null>(null);
   useLayoutEffect(() => {
     const point = state.siteSpace.position;
@@ -2040,7 +2111,7 @@ export function PlayCampaign({
   const publishVerticalReadout = useCallback((layer: WildsVerticalTraversalState["layer"], value: number, safeMin: number, safeMax: number, blockerId: string | null) => {
     setTraversalReadout({ layer, value, safeMin, safeMax, blockerId });
   }, []);
-  const resetTransientTraversal = useCallback((position = state.player, elevation = aquaticPresentation.terrainElevation) => {
+  const resetTransientTraversal = useCallback((position: PlayState["player"], elevation: number) => {
     aerialStateRef.current = createGroundedWildsAerialState(position, elevation);
     resetWildsVerticalTraversalState(verticalTraversalRef.current);
     verticalIntentRef.current = 0;
@@ -2049,7 +2120,7 @@ export function PlayCampaign({
     setLedgeStage(null);
     setAerialEnergy(100);
     setTraversalReadout({ layer: "ground", value: 0, safeMin: 0, safeMax: 0, blockerId: null });
-  }, [aquaticPresentation.terrainElevation, state.player]);
+  }, []);
   const monuments=useMemo(()=>projectWildsMonuments(siteRuntime.sites),[siteRuntime]);
   const nearbyMonument=useMemo(()=>state.siteSpace.spaceId==='wildz.space.outer.v1'?monuments.find(monument=>
     Math.hypot(monument.position.x-state.player.x,monument.position.z-state.player.z)<=WILDS_MONUMENT_INTERACTION_RADIUS
@@ -2579,20 +2650,15 @@ export function PlayCampaign({
   const vaultWorldRevision = livingWorld.snapshot?.revision ?? initialPlayerContinuity?.canonicalCursor.revision ?? 0;
   const vaultWorldEventId = livingWorld.snapshot ? livingWorld.snapshot.cursor?.eventId ?? null : initialPlayerContinuity?.canonicalCursor.eventId ?? null;
   // Presentation clock renders must not retire an in-flight Vault preparation.
-  const createCurrentPlayerVaultInput = useCallback((asset?: PortableCardAsset): Parameters<typeof createWildsPlayerVault>[0] => ({
-    playerId: ownerReceizId,
-    exportedAt: new Date().toISOString(),
-    playState: asset ? { ...state, inventory: [asset] } : state,
-    character,
+  const vaultSource = useMemo(() => ({
+    playerId: ownerReceizId, playState: state, character,
     settings: { avatarStyle: explorerStyle, movementMode, audio: presentation.audioSettings, cardOrder, visual: visualSettings },
     personalEvents: initialPlayerContinuity?.personalEvents ?? [],
     canonicalCursor: { worldId: vaultWorldId, revision: vaultWorldRevision, eventId: vaultWorldEventId },
     receipts: initialPlayerContinuity?.receipts ?? []
   }), [ownerReceizId, state, character, explorerStyle, movementMode, presentation.audioSettings, cardOrder, visualSettings,
     initialPlayerContinuity?.personalEvents, initialPlayerContinuity?.receipts, vaultWorldId, vaultWorldRevision, vaultWorldEventId]);
-
-  const createCurrentPlayerVault = useCallback((asset?: PortableCardAsset) => createWildsPlayerVault(createCurrentPlayerVaultInput(asset)), [createCurrentPlayerVaultInput]);
-
+  const {createCurrentPlayerVaultInput, createCurrentPlayerVault} = campaignHooks.useVaultWriters(vaultSource);
   walletSourceLive.current.prepareVault = createCurrentPlayerVault;
 
   const previousKaiTransitionKey = useRef<KaiWorldExpression["transitionKey"] | null>(null);
@@ -2847,7 +2913,7 @@ export function PlayCampaign({
   const atlasSitePhysical = useMemo(() => {
     if (!atlasPlanningActive || atlasRegionX === undefined || atlasRegionZ === undefined) return undefined;
     return composeWildsConstructionTerrain(composeWildsInteriorConstruction(composeWildsBurrowPhysical(
-      appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(atlasRegionX, atlasRegionZ,atlasBuildSite?.origin)), worldGeometry?.burrows), worldGeometry), constructionTerrainPads);
+      appendWildsDiscoveryVisualSolids(admitWildsDiscoveryPhysicalNeighborhood(atlasRegionX, atlasRegionZ,atlasBuildSite?.origin)), worldGeometry?.burrows), worldGeometry,atlasBuildSite?.origin), constructionTerrainPads);
   }, [atlasPlanningActive, atlasRegionX, atlasRegionZ, worldGeometry, constructionTerrainPads,atlasBuildSite?.origin]);
   const activeAtlasContext = useMemo(() => {
     if (!atlasPlanningActive || !atlasBuildSite || !atlasSitePhysical) return null;
@@ -2908,18 +2974,18 @@ export function PlayCampaign({
   ), [atlasContext, suppliedCreationController, state.siteSpace.spaceId, localCreation.controller]);
   const stewardWorkMeters = useMemo(() => projectWildsWorkCapabilityMeters(activeAsset ?? null, activeCondition), [activeAsset, activeCondition]);
   const continuousBuilder = useWildsContinuousBuilder({ spaceId:state.siteSpace.spaceId, world: livingWorld, owner: ownerReceizId, player: state.player, lots: availableMaterialLots, feedback: showWorldFeedback });
-  const {x: playerX, z: playerZ} = state.player;
+  const {x: playerX, z: playerZ, origin: playerOrigin} = state.player;
   const nearbyFunctionalPieces = useMemo(() => continuousBuilder.localComponents.filter(component =>
     (component.kind === "workshop" || component.kind === "storage")
     && sameWildzPlayerCoordinate(component.ownerReceizId, ownerReceizId)
-    && Math.hypot(component.transform.position.x - playerX, component.transform.position.z - playerZ) <= 6),
-  [continuousBuilder.localComponents, ownerReceizId, playerX, playerZ]);
+    && worldDistance(component.transform.position, {x:playerX, z:playerZ, origin:playerOrigin}) <= 6),
+  [continuousBuilder.localComponents, ownerReceizId, playerX, playerZ, playerOrigin]);
   const queryStructures = useMemo(() => indexWildsPoints(Object.values(worldGeometry?.structures ?? {})
-    .filter(structure => sameWildzPlayerCoordinate(structure.ownerReceizId, ownerReceizId)), structure => structure.position),
-  [worldGeometry?.structures, ownerReceizId]);
+    .filter(structure => sameWildzPlayerCoordinate(structure.ownerReceizId, ownerReceizId)), structure => projectWorldPoint(structure.position, playerOrigin)!),
+  [worldGeometry?.structures, ownerReceizId, playerOrigin]);
   const ownedStructures = queryStructures(state.player, 6);
-  const querySites = useMemo(() => indexWildsPoints(Object.values(livingWorld.snapshot?.constructionSites ?? {})
-    .filter(site => site.stage !== "complete" && sameOrigin(site.position.origin,state.player.origin)), site => site.position), [livingWorld.snapshot?.constructionSites,state.player.origin]);
+  const querySites = useMemo(() => indexWildsPoints(visibleBuildings(Object.values(livingWorld.snapshot?.constructionSites ?? {})
+    .filter(site => site.stage !== "complete"),state.player.origin), site => site.position), [livingWorld.snapshot?.constructionSites,state.player.origin]);
   const availableBed = useMemo(() => livingWorld.snapshot && !state.battle && aerialMode === "ground" && aquaticPresentation.mode !== "swim"
     ? selectWildsBedAtPlayer(livingWorld.snapshot, state.player, state.siteSpace) : null,
   [livingWorld.snapshot, state.battle, state.player, state.siteSpace, aerialMode, aquaticPresentation.mode]);
@@ -2959,12 +3025,13 @@ export function PlayCampaign({
     });
   }, [marketOnly, livingWorld.snapshot, sleepingInBed, unresolvedBedClockReady, state.playerBreaths?.mode, creationRestorationReady, creationController, ownerReceizId, readActionKaiUPulse]);
 
-  const nearbyStewardWorkbench = useMemo(() => ownedStructures.find(structure => structure.blueprint === "steward-workbench" && Math.hypot(structure.position.x - state.player.x, structure.position.z - state.player.z) <= 6)
-    ?? nearbyFunctionalPieces.filter(component => component.kind === "workshop").map(component => resolveWildsConstructionFunction(livingWorld.snapshot!, component.componentId, "workshop")).find(Boolean) ?? null, [livingWorld.snapshot, ownedStructures, nearbyFunctionalPieces, state.player.x, state.player.z]);
-  const nearbyTrailCache = useMemo(() => ownedStructures.find(structure => structure.blueprint === "trail-cache" && Math.hypot(structure.position.x - state.player.x, structure.position.z - state.player.z) <= 6)
-    ?? nearbyFunctionalPieces.filter(component => component.kind === "storage").map(component => resolveWildsConstructionFunction(livingWorld.snapshot!, component.componentId, "storage")).find(Boolean) ?? null, [livingWorld.snapshot, ownedStructures, nearbyFunctionalPieces, state.player.x, state.player.z]);
-  const nearbyConstructionSite = nearestWildsVisible(querySites(state.player, 7), state.player, 7,
+  const nearbyStewardWorkbench = useMemo(() => ownedStructures.find(structure => structure.blueprint === "steward-workbench" && worldDistance(structure.position, state.player) <= 6)
+    ?? nearbyFunctionalPieces.filter(component => component.kind === "workshop").map(component => resolveWildsConstructionFunction(livingWorld.snapshot!, component.componentId, "workshop")).find(Boolean) ?? null, [livingWorld.snapshot, ownedStructures, nearbyFunctionalPieces, state.player]);
+  const nearbyTrailCache = useMemo(() => ownedStructures.find(structure => structure.blueprint === "trail-cache" && worldDistance(structure.position, state.player) <= 6)
+    ?? nearbyFunctionalPieces.filter(component => component.kind === "storage").map(component => resolveWildsConstructionFunction(livingWorld.snapshot!, component.componentId, "storage")).find(Boolean) ?? null, [livingWorld.snapshot, ownedStructures, nearbyFunctionalPieces, state.player]);
+  const nearbySiteView = nearestWildsVisible(querySites(state.player, 7), state.player, 7,
     (left, right) => left.siteId.localeCompare(right.siteId))?.candidate ?? null;
+  const nearbyConstructionSite = nearbySiteView ? livingWorld.snapshot?.constructionSites[nearbySiteView.siteId] ?? null : null;
   const selectLivingSite = useMemo(() => indexNearestWildsVisible(Object.values(livingWorld.snapshot?.sites ?? {})
     .filter(site => Boolean(site.bossId) && site.phase !== "memorialized" && site.phase !== "expired"), site => site.radius + 8), [livingWorld.snapshot?.sites]);
   const selectEcologySite = useMemo(() => indexNearestWildsVisible(Object.values(livingWorld.snapshot?.ecologySites ?? {})
@@ -3445,10 +3512,7 @@ export function PlayCampaign({
   const trailSpeech = useMemo(createVoicePhraseCache, [ownerReceizId, activeAsset?.id, profileFirstName, trailName, audibleOnTrail]);
   const radioOpening = useMemo(()=>createConversationOpening(trailSpeech),[trailSpeech]);
   // Never scan the card on a frame or once per recognition correction.
-  const radioBrain = useMemo(()=>{
-    let brain:ReturnType<typeof projectCreatureBrain>|undefined;
-    return ()=>activeAsset ? (brain ??= projectCreatureBrain(activeAsset)) : undefined;
-  },[activeAsset]);
+  const radioBrain = campaignHooks.useRadioBrain(activeAsset);
   useEffect(()=>radioOpening.clear,[radioOpening]);
   const companionPresent = !!activeAsset && !!activeCondition && !activeCondition.retiredAt &&
     activeCondition.life !== "dead" && !marketOnly && worldDrawn;
@@ -5034,6 +5098,7 @@ export function PlayCampaign({
     }
   ];
 
+  const placingInWorld = creationPlacing || burrowBuilder.open || continuousBuilder.open || !!stewardPlacementMode;
   return (
     <section className="panel play-panel wilds-play-panel" id="play" style={{ visibility: worldVisible ? "visible" : "hidden" }} inert={!worldVisible || undefined}>
       <div className="play-header wilds-header">
@@ -5152,7 +5217,7 @@ export function PlayCampaign({
               onAerialEnergyChange={setAerialEnergy}
               onVerticalReadoutChange={publishVerticalReadout}
               onCameraHeadingChange={updateCameraHeading}
-              playerTapEnabled={worldInteractionEnabled && !creationPlacing}
+              playerTapEnabled={worldInteractionEnabled && !placingInWorld}
               onSleepingPlayerTap={() => {
                 if (!canUseWorldStage() || !["bed", "sleep"].includes(state.playerBreaths?.mode ?? "")) return;
                 if (!activeAsset) {showWorldFeedback("Choose a companion before entering the dream competition."); return;}
@@ -5164,6 +5229,7 @@ export function PlayCampaign({
               resourceCompanionReady={Boolean(activeCondition && activeCondition.fatigue < 85 && activeCondition.injuries.length < 4)}
               livingWorld={livingWorld.snapshot}
               livingPhysicalObstacles={livingPhysicalObstacles}
+              livingStructureSupports={livingStructureSupports}
               fieldGame={fieldGames.scene}
               siteRuntime={siteRuntime}
               siteSpace={state.siteSpace}

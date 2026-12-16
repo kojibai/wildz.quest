@@ -83,3 +83,15 @@ test("interleaved actors reuse cell candidates within one snapshot and evict old
   assert.equal(query({...windows[0]!,maxZ:-2}),windows);
   assert.deepEqual(createWildsOrderedSpatialIndex(windows.slice(1), item=>item)(windows[0]!),[]);
 });
+
+test("immutable construction reuses the four corner views and evicts older frames", async () => {
+  const {indexWildsConstruction} = await import("../src/features/play/wilds-construction-neighborhood");
+  const {FRAME_EDGE, pointAtAddress, pointAddress} = await import("../src/features/play/wilds-world-frame");
+  const components = Object.freeze({});
+  const views = [[-1,-1],[-1,1],[1,-1],[1,1],[100000,1]].map(([x,z]) =>
+    pointAtAddress(pointAddress({x:FRAME_EDGE+x!, z:FRAME_EDGE+z!})).origin);
+  const cached = views.slice(0,4).map(origin => indexWildsConstruction(components,origin));
+  for (let i=0; i<4; i++) assert.equal(indexWildsConstruction(components,views[i]),cached[i]);
+  indexWildsConstruction(components,views[4]);
+  assert.notEqual(indexWildsConstruction(components,views[0]),cached[0]);
+});

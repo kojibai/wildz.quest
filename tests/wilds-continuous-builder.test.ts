@@ -6,35 +6,20 @@ import { WildsWorldService } from "../src/features/play/wilds-world-service";
 import { previewWildsContinuousBuild, selectWildsConstructionDeposit } from "../src/features/play/wilds-continuous-builder";
 import { projectWildsConstructionObstacles } from "../src/features/play/wilds-construction-physics";
 import { projectWildsStructureSupports, wildsStructureSupportAt } from "../src/features/play/wilds-structure-support";
-import { createWildsMaterialContribution, createWildsWorkContribution, projectWildsConstructionProgress } from "../src/features/play/wilds-construction-component";
-import { canonicalPortableCardJson, sha256PortableBasis } from "../src/features/play/portable-card";
-import type { WildsMaterialLotV1 } from "../src/features/play/wilds-steward-construction";
+import { constructionFixture } from "./support/construction-fixture";
+import { createWildsWorkContribution, projectWildsConstructionProgress } from "../src/features/play/wilds-construction-component";
 import { useWildsContinuousBuilder } from "../src/features/play/use-wilds-continuous-builder";
 import type { useWildsWorld } from "../src/features/play/use-wilds-world";
 import { mountPanelComponent, panelElements } from "./support/panel-component-harness";
 import { WildsNearbyBuilds } from "../src/features/play/WildsContinuousBuilderPanel";
 
+import { FRAME_EDGE, readWorldCoordinates } from "../src/features/play/wilds-world-frame";
+import { indexWildsConstruction } from "../src/features/play/wilds-construction-neighborhood";
+import { geometryInFrame } from "../src/features/play/wilds-world-geometry-selector";
+import { projectWildsConstructionTerrain, terrainPadsInFrame } from "../src/features/play/wilds-construction-terrain";
+
 const actorId = "owner";
-const authority = { actorId, canonical: true, occurredAt: "2026-09-07T12:00:00.000Z", pulse: "2026-09-07T12:00:00.000Z", uPulse: 10 };
-const request = { pointer: { x: 20, y: 0, z: 20 }, rotationQuarterTurns: 0, heightStep: 0, surfaceSnap: true };
-function fixture(kind: "foundation" | "stair" | "floor" = "foundation") {
-  const service = new WildsWorldService();
-  service.execute({ type: "construction.project.create", name: "Home", region: { x: 0, z: 0 }, commandId: "project:1" }, authority);
-  const preview = previewWildsContinuousBuild(service.snapshot(), actorId, kind, request);
-  service.execute({ type: "construction.component.place", projectId: preview.project!.projectId, placement: preview.placement, request, actorPosition: request.pointer, commandId: "place:1" }, authority);
-  return { world: service.snapshot(), component: Object.values(service.snapshot().constructionComponents)[0] };
-}
-function lot(index: number, kind: WildsMaterialLotV1["kind"]): WildsMaterialLotV1 {
-  const basis = { schema: "wildz.material-lot.v1" as const, lotId: `wildz:material:${kind}:${index.toString(16).padStart(64, "0")}`, kind, quantity: 1 as const, quality: 1 as const, ownerReceizId: actorId, source: { sourceId: "source:test", sourceHead: `sha256:${"a".repeat(64)}`, admittedSourceHead: `sha256:${"b".repeat(64)}`, kaiUPulse: 1 }, contributors: { explorerReceizId: actorId }, authority: "source-proof-object" as const };
-  return { ...basis, head: sha256PortableBasis(canonicalPortableCardJson(basis)) };
-}
-function finish(kind: "foundation" | "stair" | "floor") {
-  const f = fixture(kind);
-  let index = 0;
-  const materials = f.component.recipe.stages.flatMap(stage => (["hay", "timber", "stone"] as const).flatMap(kind => Array.from({ length: stage.materials[kind] }, () => createWildsMaterialContribution({ component: f.component, lot: lot(++index, kind), custodianReceizId: actorId, contributorReceizId: actorId, commandId: `deposit:${index}`, kaiUPulse: 11 }))));
-  const work = createWildsWorkContribution({ component: f.component, materials, worker: { kind: "player", receizId: actorId }, amount: 20, commandId: "work:1", kaiUPulse: 12 });
-  return { ...f, world: { ...f.world, constructionMaterialContributions: Object.fromEntries(materials.map(m => [m.contributionId, m])), constructionWorkContributions: { [work.contributionId]: work } }, materials, work };
-}
+const {authority, request, fixture, lot, finish} = constructionFixture(actorId);
 
 test("local construction routes only exact, unencumbered held materials to baseline admission", () => {
   const own = lot(1, "stone"), id = own.lotId;
@@ -281,4 +266,121 @@ test("moving a supporting foundation is blocked until its wall is moved", async 
   const before=checkpointWildsWorld(service.snapshot());
   assert.throws(()=>service.execute({type:"construction.component.adjust",componentId:f.component.componentId,componentHead:f.component.head,placement:preview.placement,request:nextRequest,actorPosition:request.pointer,commandId:"support:1"},{...authority,uPulse:13}));
   assert.deepEqual(checkpointWildsWorld(service.snapshot()),before);
+});
+
+test("admitted foundations keep their solids, support and grading across frame edges and corners", () => {
+  for (const edge of [BigInt(FRAME_EDGE), -BigInt(FRAME_EDGE), 49152n * 10n**300n]) {
+    for (const side of [-1n, 1n]) {
+      const pos = readWorldCoordinates(String(edge + side * 2n), String(edge + side * 2n))!;
+      const placement = { ...request, pointer: {...pos, y:0}, snapVersion: 2 as const, landscapeRule: "wildz.build-ground.v2" as const };
+      const f = finish("foundation", placement);
+      const before = JSON.stringify(f.world);
+      const world: typeof f.world = JSON.parse(before);
+      const heldPads = projectWildsConstructionTerrain(world, pos.origin);
+      const originalPads = JSON.stringify(heldPads);
+      assert.equal(terrainPadsInFrame(heldPads,pos.origin,pos.origin),heldPads);
+      for (const [dx,dz] of [[side,side],[-side,side],[side,-side],[-side,-side],[side,side]]) {
+        const player = readWorldCoordinates(String(edge + dx), String(edge + dz))!;
+        const expected = [player.x + Number(2n*side-dx), player.z + Number(2n*side-dz)];
+        const query = indexWildsConstruction(world.constructionComponents, player.origin);
+        const found = query({minX:player.x-6,maxX:player.x+6,minZ:player.z-6,maxZ:player.z+6});
+        assert.equal(found.length, 1);
+        assert.equal(found[0],world.constructionComponents[f.component.componentId]);
+        const view = geometryInFrame(world, player.origin)!;
+        const obstacle = projectWildsConstructionObstacles(view, player.origin)[0]!;
+        const support = projectWildsStructureSupports(view, undefined, player.origin)[0]!;
+        const pad = projectWildsConstructionTerrain(world,player.origin)[0]!;
+        // The worker may return after a full crossing and return journey.
+        const pending = terrainPadsInFrame(heldPads,pos.origin,player.origin);
+        assert.equal(pending[0]!.sourceHead, pad.sourceHead);
+        assert.deepEqual(terrainPadsInFrame(pending,player.origin,pos.origin)[0]!.center,heldPads[0]!.center);
+        assert.equal(JSON.stringify(heldPads),originalPads);
+        for (const point of [query.position(found[0]!), obstacle.position, support.center, pad.center, pending[0]!.center]) {
+          assert.deepEqual([point.x,point.z], expected);
+        }
+        const attempt = previewWildsContinuousBuild(world,actorId,"foundation",{
+          ...placement, pointer:{...player, x:expected[0]!, z:expected[1]!, y:0}
+        });
+        assert.equal(attempt.placement.valid,false);
+        assert.ok(attempt.placement.cues.includes("blueprint-collision"));
+      }
+      assert.equal(JSON.stringify(world), before);
+    }
+  }
+});
+
+test("a cold offline reopen on the other side of the frame retains paid ground", async () => {
+  const {restorePlayState,serializePlayState,initialPlayState} = await import("../src/features/play/game-state");
+  const {projectWildsOwnedWorldAdditions} = await import("../src/features/play/wilds-player-world-additions");
+  const site = readWorldCoordinates(String(FRAME_EDGE-1), "0")!;
+  const player = readWorldCoordinates(String(FRAME_EDGE), "0")!;
+  const {world} = finish("foundation", {...request, pointer:{...site,y:0}, snapVersion:2, landscapeRule:"wildz.build-ground.v2"});
+  const {deckY} = projectWildsStructureSupports(world)[0]!;
+  const serialized = serializePlayState({...initialPlayState, player,
+    ownedWorldAdditions: projectWildsOwnedWorldAdditions(world, actorId),
+    siteSpace:{version:"wildz.site-space-state.v1", spaceId:"wildz.space.outer.v1", siteKey:null, surfaceId:null,
+      position:{x:player.x,y:deckY,z:player.z}, flooded:false}});
+  const restored = restorePlayState(serialized, actorId);
+  assert.deepEqual(restored.player,player);
+  assert.equal(Object.keys(restored.ownedWorldAdditions.constructionComponents ?? {}).length,1);
+  assert.equal(restored.siteSpace.position.y,deckY);
+  const [id] = Object.keys(restored.ownedWorldAdditions.constructionComponents!);
+  const component = restored.ownedWorldAdditions.constructionComponents![id];
+  const {deeplyImmutable} = await import("../src/features/play/wilds-construction-geometry");
+  assert.ok(deeplyImmutable(component));
+  const changed = JSON.parse(serialized);
+  changed.state.ownedWorldAdditions.constructionComponents[id].transform.position.x += 1;
+  const rejected = restorePlayState(JSON.stringify(changed), actorId);
+  assert.ok(!rejected.ownedWorldAdditions.constructionComponents?.[id]);
+  assert.equal(restored.ownedWorldAdditions.constructionComponents![id], component);
+});
+
+test("a dense paid mountain apron does not collapse a clear diagonal camera orbit", async () => {
+  const {prepareWildsSiteRuntime, writeWildsMountainCameraPosition} = await import("../src/features/play/wilds-site-runtime");
+  const {composeWildsConstructionTerrain} = await import("../src/features/play/wilds-construction-terrain");
+  const {admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition} = await import("../src/features/play/wilds-discovery-sites");
+  const site = readWorldCoordinates(String(FRAME_EDGE-1), "0")!;
+  const {world} = finish("foundation",{...request, pointer:{...site,y:0}, snapVersion:2, landscapeRule:"wildz.build-ground.v2"});
+  const {deckY} = projectWildsStructureSupports(world)[0]!;
+  for (const x of [FRAME_EDGE-1, FRAME_EDGE, FRAME_EDGE+1]) {
+    const player = readWorldCoordinates(String(x), "0")!;
+    const region = wildsDiscoverySiteRegionForPosition(player);
+    const terrain = admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z, player.origin);
+    const physical = composeWildsConstructionTerrain(terrain,projectWildsConstructionTerrain(world,player.origin));
+    const runtime = prepareWildsSiteRuntime(physical);
+    const desired = {x:5,y:4,z:7};
+    const pose = writeWildsMountainCameraPosition({...desired}, runtime, "wildz.space.outer.v1",
+      {...player,y:deckY}, {x:0,y:.9,z:0});
+    assert.deepEqual(pose,desired);
+  }
+});
+
+test("a follower crosses the paid deck with the player instead of steering toward soil under it", async () => {
+  const {createCreatureTraffic} = await import("../src/features/play/wilds-creature-traffic");
+  const {buildWildsObstacleIndex} = await import("../src/features/play/wilds-terrain-obstacles");
+  const {prepareWildsSiteRuntime, wildsSiteRuntimeGroundY} = await import("../src/features/play/wilds-site-runtime");
+  const {composeWildsConstructionTerrain} = await import("../src/features/play/wilds-construction-terrain");
+  const {admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition} = await import("../src/features/play/wilds-discovery-sites");
+  const site = readWorldCoordinates(String(FRAME_EDGE-1),"0")!;
+  const {world} = finish("foundation",{...request, pointer:{...site,y:0}, snapVersion:2, landscapeRule:"wildz.build-ground.v2"});
+  const traffic = createCreatureTraffic();
+  const space = "wildz.space.outer.v1";
+  let now = 0;
+  for (const step of [-1,-.75,-.5,-.25,0,.25,.5,.75,1,.75,.5,.25,0,-.25,-.5,-.75,-1]) {
+    const player = readWorldCoordinates(String(FRAME_EDGE+step),"0")!;
+    const region = wildsDiscoverySiteRegionForPosition(player);
+    const terrain = admitWildsDiscoveryPhysicalNeighborhood(region.x,region.z,player.origin);
+    const runtime = prepareWildsSiteRuntime(composeWildsConstructionTerrain(terrain,projectWildsConstructionTerrain(world,player.origin)));
+    const supports = projectWildsStructureSupports(world,space,player.origin);
+    const cover = {...buildWildsObstacleIndex(projectWildsConstructionObstacles(world,player.origin)),supports};
+    const leader = {...player,y:supports[0]!.deckY};
+    const goal = {x:leader.x-1,z:.42,y:0};
+    goal.y = wildsSiteRuntimeGroundY(runtime,space,goal.x,goal.z,0);
+    assert.ok(leader.y-goal.y>.55);
+    const pose = traffic.move("partner",goal,.4756,1.3284,now+=32,runtime,space,cover,leader);
+    assert.ok(pose);
+    assert.equal(pose.x,goal.x);
+    assert.equal(pose.z,goal.z);
+    assert.equal(pose.y,leader.y);
+  }
 });

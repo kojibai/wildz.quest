@@ -279,6 +279,33 @@ test("call packs match complete sentences only and keep mixed replies together",
     const reply=first+" "+second;
     assert.equal(packedCallEnd(reply,0),first.length);
     assert.equal(packedCallEnd(reply,first.length),reply.length);
+    // Slow starts measured in the mobile gameplay soak. Use only complete
+    // recordings chosen after the reply, including both weather endings.
+    for (const sentence of ["I'm listening to the rhythm of the rain.", "I'm waiting for the wind to ease.",
+      "The snow makes everything sound softer.", "I can barely see past the swirling snow.",
+      "I could use a patch of shade.", "I feel the chill every time I breathe.",
+      "I can relax a little under cover.", "Everything sounds different under the water."]) {
+      for (const ending of ["Do you feel it too?", "Could we take a breather?"]) {
+        const text = sentence + " " + ending;
+        assert.equal(packedCallEnd(text,0),sentence.length);
+        assert.equal(packedCallEnd(text,sentence.length),text.length);
+      }
+    }
+    for (const line of ["I can hear you over the rain. Go on.", "Stay close. Can we talk under cover?",
+      "I like listening to you in the snow. Tell me a little more.", "I'd like to rest a little. Will you stay close?",
+      "Yes, I hear you. I'm right here."]) {
+      assert.equal(packedCallEnd(line,0),line.length);
+      assert.equal(packedCallEnd(line.replace(" ", " Ari, "),0),undefined);
+    }
+    const sound = "I want to know which of us can hear the faintest sound.";
+    assert.equal(packedCallEnd(sound,0),sound.length);
+    for (const text of ["I was wondering about your answer too. What do you think?",
+      "Once we find enough timber, could we choose a spot together?",
+      "Once we find enough stone, could we choose a spot together?",
+      "I'm feeling good enough to keep going. How about you?", "I've got energy to spare. Want to see how fast I can go?"]) {
+      assert.equal(packedCallEnd(text,0),text.length);
+      assert.equal(packedCallEnd(text.replace("?",", Ari?"),0),undefined);
+    }
     const opening="I'd put shelter first.";
     const tip=opening+" We need more timber, and I spotted some nearby.";
     assert.equal(packedCallEnd(tip,0),opening.length);

@@ -134,6 +134,7 @@ export type WildsDiscoveryPhysicalNeighborhood = Readonly<{
   climbingLandmarks?: readonly WildsClimbingLandmark[];
   buildingShowcases?: readonly WildsBuildingShowcase[];
   version: "wildz.site-physical-neighborhood.v1";
+  origin?: WorldPoint["origin"];
   regionX: number;
   regionZ: number;
   sites: readonly WildsDiscoverySiteProjection[];
@@ -866,6 +867,7 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
   physicalNeighborhoodsBuilt += 1;
   const physical = Object.freeze({
     version: "wildz.site-physical-neighborhood.v1" as const,
+    ...(origin ? {origin: Object.freeze({...origin})} : {}),
     regionX,
     regionZ,
     ...(climbLedges.length ? { climbLedges: Object.freeze(climbLedges) } : {}),

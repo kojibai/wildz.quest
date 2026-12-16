@@ -7,7 +7,7 @@ import { env, Tensor, StyleTextToSpeech2Model, AutoTokenizer } from "@huggingfac
 import { KokoroTTS } from "kokoro-js";
 import { fieldLines, fieldMomentLines, workLines } from "../src/features/play/field-voice-lines.ts";
 
-import { callBondLines, callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callVoiceLines, callReplyLines, walkingReplyLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines.ts";
+import { callBondLines, callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callVoiceLines, callReplyLines, walkingReplyGroups, walkingReplyLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines.ts";
 import { trailClips } from "../src/features/play/field-trail-lines.ts";
 
 const model = "onnx-community/Kokoro-82M-v1.0-ONNX";
@@ -39,7 +39,7 @@ const optional = [
   {flag:"--views", filename:"trail-view-packs", lines:trailViewLines, groups:2},
   {flag:"--advice", filename:"trail-advice-packs", lines:trailAdviceLines, groups:2},
   {flag:"--replies", filename:"call-reply-packs", lines:callReplyLines, groups:2},
-  {flag:"--walking", filename:"walking-reply-packs", lines:walkingReplyLines, groups:1},
+  {flag:"--walking", filename:"walking-reply-packs", lines:walkingReplyLines, groups:walkingReplyGroups},
   {flag:"--calls", filename:"call-voice-packs", lines:callVoiceLines, groups:5},
   {flag:"--trails", filename:"field-trail-packs", lines:trailClips, groups:1},
   {flag:"--moments", filename:"field-moment-packs", lines:fieldMomentLines, groups:17}

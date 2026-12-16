@@ -19,7 +19,7 @@ export type WildsConstructionPersistence = {
 const keys = ["constructionProjects", "constructionChunks", "constructionComponents", "constructionMaterialContributions", "constructionWorkContributions"] as const;
 type Key = typeof keys[number];
 // Reuse only exact proof bytes; nested mutations and worker clones are checked safely.
-const proofCache = createWildsExactProofCache();
+const proofCache = createWildsExactProofCache({ frozenIdentityOnly: true });
 const descriptors = {
   constructionProjects: ["projectId", proofCache.guard(verifyWildsConstructionProject), "wildz.construction-project.v1"],
   constructionChunks: ["chunkId", proofCache.guard(verifyWildsConstructionChunk), "wildz.construction-chunk.v1"],
@@ -27,6 +27,9 @@ const descriptors = {
   constructionMaterialContributions: ["contributionId", proofCache.guard(verifyWildsMaterialContribution), "wildz.construction-material-contribution.v1"],
   constructionWorkContributions: ["contributionId", proofCache.guard(verifyWildsWorkContribution), "wildz.construction-work-contribution.v1"]
 } as const;
+// Placement can reuse the very same verifier and budget as owner projection.
+// An unseen object, even one carrying a familiar head, still needs admission.
+export const verifyHeldConstructionComponent = descriptors.constructionComponents[1];
 const entries = (value: unknown): [string, unknown][] => value && typeof value === "object" && !Array.isArray(value) ? Object.entries(value) : [];
 const idOf = (value: Source, key: Key): string => (value as unknown as Record<string, string>)[descriptors[key][0]];
 const sameOwner = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase() || sameWildzPlayerCoordinate(a, b);
@@ -42,9 +45,12 @@ function verifySource(value: unknown, key: Key): value is Source {
       && descriptors[key][1](value));
   } catch { return false; }
 }
-function sources(input: Partial<WildsConstructionPersistence>, key: Key): Source[] {
+function sources(input: Partial<WildsConstructionPersistence>, key: Key, active?: Source[]): Source[] {
   const result = new Map<string, Source>();
-  for (const [id, value] of entries(input[key])) if (verifySource(value, key) && idOf(value, key) === id) result.set(value.head, value);
+  for (const [id, value] of entries(input[key])) if (verifySource(value, key) && idOf(value, key) === id) {
+    active?.push(value);
+    result.set(value.head, value);
+  }
   for (const [head, value] of entries(input.constructionRecoverySources)) if (verifySource(value, key) && value.head === head) result.set(head, value);
   return [...result.values()];
 }
@@ -84,12 +90,15 @@ export function mergeWildsConstructionPersistence(left: Partial<WildsConstructio
   const result = emptyWildsConstructionPersistence();
   const recovery: Record<string, Source> = {};
   for (const key of keys) {
-    const leftSources = sources(left, key), rightSources = sources(right, key);
+    // Retain canonical order from this very read, before recovery is merged.
+    // No second read of caller-owned tables or second scan of their bytes.
+    const active: Source[] = [];
+    const leftSources = sources(left, key, active), rightSources = sources(right, key, active);
     const all = new Map([...leftSources, ...rightSources].map(source => [source.head, source]));
     const selected: Record<string, Source> = {};
     // Canonical sources first; recovery must never silently replace a divergent active source.
-    for (const input of [left, right]) for (const [id, value] of entries(input[key])) {
-      if (!verifySource(value, key) || idOf(value, key) !== id) continue;
+    for (const value of active) {
+      const id = idOf(value,key);
       const current = selected[id];
       if (!current || descendant(value, current, all, key)) selected[id] = value;
     }
@@ -114,28 +123,42 @@ export function mergeWildsConstructionPersistence(left: Partial<WildsConstructio
 export function projectWildsConstructionPersistence(input: Partial<WildsConstructionPersistence>, ownerReceizId?: string): WildsConstructionPersistence {
   const verified = mergeWildsConstructionPersistence({}, input);
   if (!ownerReceizId) return verified;
-  const projects = sources(verified, "constructionProjects") as WildsConstructionProjectV1[];
-  const components = sources(verified, "constructionComponents") as WildsConstructionComponentV1[];
-  const materials = sources(verified, "constructionMaterialContributions") as WildsConstructionMaterialContributionV1[];
-  const work = sources(verified, "constructionWorkContributions") as WildsConstructionWorkContributionV1[];
+  // Both ownership and receipt selection consume the same verified rows.
+  // The arrays live only for this synchronous projection.
+  const rows = {
+    constructionProjects: sources(verified, "constructionProjects") as WildsConstructionProjectV1[],
+    constructionChunks: sources(verified, "constructionChunks") as WildsConstructionChunkV1[],
+    constructionComponents: sources(verified, "constructionComponents") as WildsConstructionComponentV1[],
+    constructionMaterialContributions: sources(verified, "constructionMaterialContributions") as WildsConstructionMaterialContributionV1[],
+    constructionWorkContributions: sources(verified, "constructionWorkContributions") as WildsConstructionWorkContributionV1[]
+  };
+  const { constructionProjects: projects, constructionComponents: components,
+    constructionMaterialContributions: materials, constructionWorkContributions: work } = rows;
   const ownedProjects = new Set(projects.filter(p => sameOwner(p.ownerReceizId, ownerReceizId)).map(p => p.projectId));
   const addressed = new Set(components.filter(c => sameOwner(c.ownerReceizId, ownerReceizId) && ownedProjects.has(c.projectId)).map(c => c.head));
   for (const proof of materials) if (sameOwner(proof.contributorReceizId, ownerReceizId)) addressed.add(proof.componentHead);
   for (const proof of work) if (sameOwner(proof.worker.receizId, ownerReceizId)) addressed.add(proof.componentHead);
-  const keepComponents = components.filter(c => addressed.has(c.head) && projects.some(p => p.projectId === c.projectId && p.ownerReceizId === c.ownerReceizId));
-  const componentHeads = new Set(keepComponents.map(c => c.head));
+  const ownersByProject = new Map<string, Set<string>>();
+  for (const project of projects) {
+    const owners = ownersByProject.get(project.projectId) ?? new Set<string>();
+    owners.add(project.ownerReceizId);
+    ownersByProject.set(project.projectId, owners);
+  }
+  const keepComponents = components.filter(c => addressed.has(c.head) && ownersByProject.get(c.projectId)?.has(c.ownerReceizId));
+  const componentsByHead = new Map(keepComponents.map(c => [c.head,c]));
   const projectIds = new Set([...ownedProjects, ...keepComponents.map(c => c.projectId)]);
   const keep = (source: Source, key: Key): boolean => {
     if (key === "constructionProjects") return projectIds.has((source as WildsConstructionProjectV1).projectId);
     if (key === "constructionChunks") return projectIds.has((source as WildsConstructionChunkV1).projectId);
-    if (key === "constructionComponents") return componentHeads.has(source.head);
+    if (key === "constructionComponents") return componentsByHead.has(source.head);
     const c = source as WildsConstructionMaterialContributionV1 | WildsConstructionWorkContributionV1;
-    return componentHeads.has(c.componentHead) && keepComponents.some(component => component.head === c.componentHead && component.componentId === c.componentId && component.projectId === c.projectId && c.kaiUPulse >= component.kaiUPulse);
+    const component = componentsByHead.get(c.componentHead);
+    return !!component && component.componentId === c.componentId && component.projectId === c.projectId && c.kaiUPulse >= component.kaiUPulse;
   };
   const result = emptyWildsConstructionPersistence();
   result.burrows = Object.fromEntries(Object.entries(verified.burrows ?? {}).filter(([,p])=>sameOwner(p.ownerReceizId,ownerReceizId)));
   const commandIds = new Set<string>(Object.values(result.burrows).map(p=>p.commandId));
-  for (const key of keys) for (const source of sources(verified, key)) if (keep(source, key)) {
+  for (const key of keys) for (const source of rows[key]) if (keep(source, key)) {
     if ("commandId" in source) commandIds.add(source.commandId);
     if ("adjustmentCommandId" in source && source.adjustmentCommandId) commandIds.add(source.adjustmentCommandId);
     if ((verified[key] as Record<string, Source>)[idOf(source, key)]?.head === source.head) Object.assign(result[key], { [idOf(source, key)]: source });

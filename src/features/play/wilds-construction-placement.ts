@@ -1,10 +1,13 @@
-import {gridCacheKey,sameOrigin,type WorldPoint} from "./wilds-world-frame";
+import { placementInFrame, stageInFrame } from "./wilds-construction-frame";
+import {gridCacheKey,type WorldPoint,projectWorldPoint} from "./wilds-world-frame";
 import {frameShape} from "./wilds-addressed-terrain";
 import { composeWildsBurrowPhysical } from "./wilds-burrow";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from "./wilds-discovery-sites";
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from "./wilds-site-runtime";
 import { previewWildsBlueprintPlacement, createWildsBlueprintPreview, type WildsProductionPlacementEvidence } from "./wilds-world-construction";
 import { verifyWildsConstructionComponent } from "./wilds-construction-component";
+import { verifyHeldConstructionComponent } from "./wilds-construction-persistence";
+import { deeplyImmutable } from "./wilds-construction-geometry";
 import { constructionRegion, verifyWildsConstructionProject, wildsConstructionRegionId } from "./wilds-construction-project";
 import { type WildsWorldProjection } from "./wilds-world-state";
 import { nearbyWildsConstruction, constructionGeometryForCollections } from "./wilds-construction-neighborhood";
@@ -47,6 +50,11 @@ function physicalForWorld(world: WildsWorldProjection, region: WorldPoint) {
 
 export type WildsConstructionPlacementRequest = Pick<WildsProductionPlacementEvidence, "spaceId" | "pointer" | "rotationQuarterTurns" | "heightStep" | "surfaceSnap" | "snapVersion" | 'landscapeRule'>;
 
+function withinPlacementWindow(point: WorldPoint, target: WorldPoint) {
+  const p = projectWorldPoint(point, target.origin);
+  return p && Math.abs(p.x - target.x) <= 32 && Math.abs(p.z - target.z) <= 32;
+}
+
 /** Both preview and admission use this exact source request and admitted neighborhood. */
 export function projectWildsProductionPlacementEvidence(world: WildsWorldProjection, projectId: string, request: WildsConstructionPlacementRequest): WildsProductionPlacementEvidence {
   const project = world.constructionProjects[projectId];
@@ -56,11 +64,13 @@ export function projectWildsProductionPlacementEvidence(world: WildsWorldProject
   const reclaim=request.landscapeRule==='wildz.build-ground.v2';
   // Catalog extents <= 6 and snapping distance <= 8. Include adjacent regions too.
   const nearby = nearbyWildsConstruction(world.constructionComponents, request.pointer, 32)
-    .filter((component) => sameOrigin(component.transform.position.origin,request.pointer.origin) && (component.evidence.spaceId ?? "wildz.space.outer.v1") === (request.spaceId ?? "wildz.space.outer.v1") && Math.abs(component.transform.position.x - request.pointer.x) <= 32 && Math.abs(component.transform.position.z - request.pointer.z) <= 32)
+    .filter((component) => (component.evidence.spaceId ?? "wildz.space.outer.v1") === (request.spaceId ?? "wildz.space.outer.v1") && withinPlacementWindow(component.transform.position, request.pointer))
     .sort((a, b) => a.componentId.localeCompare(b.componentId));
-  if (nearby.some((component) => !verifyWildsConstructionComponent(component))) throw new Error("wilds_construction_source_invalid");
+  if (nearby.some(component => !(deeplyImmutable(component)
+    ? verifyHeldConstructionComponent(component)
+    : verifyWildsConstructionComponent(component)))) throw new Error("wilds_construction_source_invalid");
   const projectGeometry = constructionGeometryForCollections(world.constructionMaterialContributions, world.constructionWorkContributions);
-  const geometry = nearby.map(projectGeometry);
+  const geometry = nearby.map(c => stageInFrame(c, projectGeometry, request.pointer.origin)!);
   const x = Math.round(request.pointer.x*2)/2, z = Math.round(request.pointer.z*2)/2, origin=request.pointer.origin;
   const shape = origin ? frameShape(x,z,origin) : undefined;
   const terrain = sampleWildsTerrain(x,z,shape);
@@ -80,7 +90,7 @@ export function projectWildsProductionPlacementEvidence(world: WildsWorldProject
       ...createWildsBlueprintPreview(projectId, wildsConstructionRegionId(project.region)),
       revision: nearby.length,
       // Reserved planned layouts are separate from stage-dependent physical blockers.
-      pieces: nearby.map((component) => component.placement)
+      pieces: nearby.map(component => placementInFrame(component.placement, origin)!)
     },
     physical: {
       ...(groundSupport ? {groundSupport: reclaim?'wildz.build-ground.v2' as const:'wildz.build-ground.v1' as const} : {}),
@@ -88,7 +98,7 @@ export function projectWildsProductionPlacementEvidence(world: WildsWorldProject
       waterline: !interior && supportedTerrain.waterDepth > 0 ? supportedTerrain.elevation + supportedTerrain.waterDepth : null,
       anchors: geometry.flatMap((entry) => [...entry.anchors]),
       solids: [...geometry.flatMap((entry) => [...entry.solids]), ...(reclaim?nearbyCreatedSolids(world,request.pointer,spaceId):[]),
-        ...(reclaim&&!interior?[...WILDS_RENDERED_PHYSICAL_OBSTACLES,...projectWildsRenderedLivingObstacles(world)].filter(obstacle=>!obstacle.id.startsWith('wildz.component:')&&Math.abs(obstacle.position.x-request.pointer.x)<=obstacle.radius+PLACEMENT_QUERY_RADIUS&&Math.abs(obstacle.position.z-request.pointer.z)<=obstacle.radius+PLACEMENT_QUERY_RADIUS).map(obstacle=>({id:obstacle.id,
+        ...(reclaim&&!interior?[...WILDS_RENDERED_PHYSICAL_OBSTACLES,...projectWildsRenderedLivingObstacles(world, origin)].filter(obstacle=>!obstacle.id.startsWith('wildz.component:')&&Math.abs(obstacle.position.x-request.pointer.x)<=obstacle.radius+PLACEMENT_QUERY_RADIUS&&Math.abs(obstacle.position.z-request.pointer.z)<=obstacle.radius+PLACEMENT_QUERY_RADIUS).map(obstacle=>({id:obstacle.id,
           center:obstacle.shape.kind==='box'?obstacle.position:{...obstacle.position,y:obstacle.position.y+obstacle.shape.height/2},
           halfExtents:obstacle.shape.kind==='box'?{x:obstacle.shape.halfX,y:obstacle.shape.halfY,z:obstacle.shape.halfZ}:{x:obstacle.radius,y:obstacle.shape.height/2,z:obstacle.radius}})):[]),
         ...physical.solids.filter(c=>c.spaceId===spaceId && c.kind!=='mountain-envelope'&&(reclaim||c.id.startsWith('burrow-wall:'))).map(c=>({id:c.id,center:c.center,halfExtents:c.halfExtents})), ...physical.ceilings.filter(c=>c.spaceId===spaceId).map(c=>({id:c.id,center:c.center,halfExtents:c.halfExtents}))]

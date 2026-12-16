@@ -141,3 +141,46 @@ test("construction history cache rejects changed permissions under a previously 
   assert.deepEqual(mergeWildsConstructionPersistence({}, clone).constructionProjects, {});
   assert.equal(preserveWildsConstructionHistory(world, clone), world);
 });
+
+test("construction can reuse a large frozen row without retaining its serialized bytes", () => {
+  const cache = createWildsExactProofCache({ maxBytes: 1000, maxEntries: 3, frozenIdentityOnly: true });
+  let calls = 0;
+  const verify = (row: { nested: { owner: string } }) => {
+    calls++;
+    return row.nested.owner === "owner";
+  };
+  const proof = (i: number, owner = "owner") => Object.freeze({ i, head: "a".repeat(375), nested: Object.freeze({owner}) });
+  const a = proof(1), b = proof(2), c = proof(3);
+  for (const row of [a,b,c,a,b,c]) assert.equal(cache.verify(row,verify),true);
+  assert.equal(calls,3);
+  assert.equal(cache.stats().entries,3);
+  assert.ok(cache.stats().bytes < 1000);
+  assert.equal(cache.verify(proof(1,"other"),verify),false);
+  assert.equal(cache.verify(a,verify),true);
+  assert.equal(calls,5,"capacity eviction still forces full verification");
+  assert.equal(cache.verify(a,()=>false),false);
+  const mutable = Object.freeze({nested:{owner:"owner"}});
+  assert.equal(cache.verify(mutable,verify),true);
+  mutable.nested.owner = "other";
+  assert.equal(cache.verify(mutable,verify),false);
+  const oversized = Object.freeze({...a,head:"c".repeat(1000)});
+  const before=calls;
+  cache.verify(oversized,verify);
+  cache.verify(oversized,verify);
+  assert.equal(calls,before+2);
+});
+
+test("transfer clone churn cannot evict immutable construction tokens for byte pressure alone", () => {
+  const cache = createWildsExactProofCache({maxBytes:1000,maxEntries:4,frozenIdentityOnly:true});
+  const row = Object.freeze({body:"x".repeat(390)});
+  let held=0;
+  const check = (input: typeof row) => {
+    if (input === row) held++;
+    return input.body === row.body;
+  };
+  assert.ok(cache.verify(row,check));
+  for(let i=0;i<30;i++) assert.equal(cache.verify({body:"y".repeat(390)+i},check),false);
+  assert.ok(cache.verify(row,check));
+  assert.equal(held,1);
+  assert.ok(cache.stats().bytes <= 1000);
+});

@@ -85,11 +85,14 @@ function writeConstructionStage(group: THREE.Group | null, progress: number, sta
   group.scale.set(1, Math.max(.035, eased), 1);
 }
 
+import type { WorldPoint } from "./wilds-world-frame";
+import { visibleBuildings } from "./wilds-construction-frame";
+
 export function WildsStewardEnvironment({ activeWorkSource, placementPreview, livingWorld, player, terrainElevation, kaiUPulse, onInteractSource, companionWorkFamilies = [], companionReady = true, pending = false, siteRuntime, siteSpaceId }: {
   activeWorkSource?: WildsActiveWorkSource | null;
   placementPreview?: WildsStewardPlacement | null;
   livingWorld?: WildsWorldProjection | null;
-  player: Readonly<{ x: number; z: number }>;
+  player: Readonly<WorldPoint>;
   terrainElevation: number;
   kaiUPulse: number;
   onInteractSource?: (source: WildsResourceSource) => void;
@@ -114,11 +117,11 @@ export function WildsStewardEnvironment({ activeWorkSource, placementPreview, li
     return projected;
   }, [capacityAt, kaiUPulse, livingWorld?.harvestedSources, nearbySources, retired, siteRuntime.physical.sceneryClearance]);
   const structureIndex = useMemo(() => createWildsProximityIndex(
-    Object.values(livingWorld?.structures ?? {}), (structure) => structure.structureId
-  ), [livingWorld?.structures]);
+    visibleBuildings(Object.values(livingWorld?.structures ?? {}),player.origin), (structure) => structure.structureId
+  ), [livingWorld?.structures, player.origin]);
   const siteIndex = useMemo(() => createWildsProximityIndex(
-    Object.values(livingWorld?.constructionSites ?? {}).filter((site) => site.stage !== "complete"), (site) => site.siteId
-  ), [livingWorld?.constructionSites]);
+    visibleBuildings(Object.values(livingWorld?.constructionSites ?? {}).filter((site) => site.stage !== "complete"),player.origin), (site) => site.siteId
+  ), [livingWorld?.constructionSites, player.origin]);
   const structures = useMemo(() => structureIndex.near({ x: player.x, z: player.z }), [structureIndex, player.x, player.z]);
   const constructionSites = useMemo(() => siteIndex.near({ x: player.x, z: player.z }), [siteIndex, player.x, player.z]);
   const geometry = useMemo(createGeometry, []);
@@ -147,7 +150,7 @@ export function WildsStewardEnvironment({ activeWorkSource, placementPreview, li
 function PartialConstructionSite({ geometry, materials, player, site, terrainElevation }: {
   geometry: Geometry;
   materials: Materials;
-  player: Readonly<{ x: number; z: number }>;
+  player: Readonly<WorldPoint>;
   site: WildsConstructionSiteV1;
   terrainElevation: number;
 }) {
@@ -166,7 +169,7 @@ function PartialConstructionSite({ geometry, materials, player, site, terrainEle
 function StewardPlacementGhost({ geometry, materials, player, preview, terrainElevation }: {
   geometry: Geometry;
   materials: Materials;
-  player: Readonly<{ x: number; z: number }>;
+  player: Readonly<WorldPoint>;
   preview: WildsStewardPlacement;
   terrainElevation: number;
 }) {
@@ -199,7 +202,7 @@ function StewardPlacementGhost({ geometry, materials, player, preview, terrainEl
 }
 
 function StewardWorkbench({ geometry, materials, player, structure, terrainElevation }: {
-  geometry: Geometry; materials: Materials; player: Readonly<{ x: number; z: number }>;
+  geometry: Geometry; materials: Materials; player: Readonly<WorldPoint>;
   structure: Extract<WildsStructureV1, { blueprint: "steward-workbench" }>; terrainElevation: number;
 }) {
   const position = projectWildsTerrainActorPosition(structure.position, player, 0, { actorElevation: structure.position.y, anchorElevation: terrainElevation });
@@ -212,7 +215,7 @@ function StewardWorkbench({ geometry, materials, player, structure, terrainEleva
 }
 
 function TrailCache({ geometry, materials, player, structure, terrainElevation }: {
-  geometry: Geometry; materials: Materials; player: Readonly<{ x: number; z: number }>;
+  geometry: Geometry; materials: Materials; player: Readonly<WorldPoint>;
   structure: Extract<WildsStructureV1, { blueprint: "trail-cache" }>; terrainElevation: number;
 }) {
   const position = projectWildsTerrainActorPosition(structure.position, player, 0, { actorElevation: structure.position.y, anchorElevation: terrainElevation });
@@ -229,7 +232,7 @@ function ResourceManifestation({ activeWorkSource, geometry, materials, onIntera
   geometry: Geometry;
   materials: Materials;
   onInteract?: (source: WildsResourceSource) => void;
-  player: Readonly<{ x: number; z: number }>;
+  player: Readonly<WorldPoint>;
   source: WildsResourceSource;
   terrainElevation: number;
   availableCapacity: number;
@@ -253,6 +256,7 @@ function ResourceManifestation({ activeWorkSource, geometry, materials, onIntera
             : materials.sourceRecovering;
   const ratio = Math.max(0, Math.min(1, availableCapacity / source.capacity));
   return <group name={`steward-source-${source.sourceId}`} onClick={(event) => {
+    if (!onInteract) return;
     // Invisible resource proxies widen touch targets, but visible food/wildlife
     // under the same touch owns its action rather than harvesting through it.
     if (event.object.name === "resource-tap-proxy" && event.intersections.some(hit => hit.object.userData.nourishment)) return;
@@ -315,7 +319,7 @@ function ResourceWorkFragments({ activeWorkSource, geometry, material, height }:
 function TrailShelter({ geometry, materials, player, structure, terrainElevation }: {
   geometry: Geometry;
   materials: Materials;
-  player: Readonly<{ x: number; z: number }>;
+  player: Readonly<WorldPoint>;
   structure: WildsStructureV1;
   terrainElevation: number;
 }) {
@@ -363,7 +367,7 @@ function TrailShelter({ geometry, materials, player, structure, terrainElevation
 function TrailBridge({ geometry, materials, player, structure, terrainElevation }: {
   geometry: Geometry;
   materials: Materials;
-  player: Readonly<{ x: number; z: number }>;
+  player: Readonly<WorldPoint>;
   structure: Extract<WildsStructureV1, { blueprint: "trail-bridge" }>;
   terrainElevation: number;
 }) {

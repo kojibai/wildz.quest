@@ -45,9 +45,13 @@ export function carryWorldPoint(before: WorldPoint, after: WorldPoint): WorldPoi
   return pointAtAddress(pointAddress({...after,origin}));
 }
 
-function inside(region: string, value: number) {
-  if (region === "0") return value >= -FRAME_EDGE && value < FRAME_EDGE;
-  return region.startsWith("-") ? value >= -2*stride && value < -stride : value >= stride && value < 2*stride;
+export function withinWorldFrame(x:number, z:number, origin?: WildsWorldAddress, margin=0) {
+  return inside(origin?.regionX ?? "0", x, margin) && inside(origin?.regionZ ?? "0", z, margin);
+}
+
+function inside(region: string, value: number, margin=0) {
+  if (region === "0") return value >= -FRAME_EDGE-margin && value < FRAME_EDGE+margin;
+  return region.startsWith("-") ? value >= -2*stride-margin && value < -stride+margin : value >= stride-margin && value < 2*stride+margin;
 }
 
 export function validOrigin(raw: unknown): raw is WildsWorldAddress {

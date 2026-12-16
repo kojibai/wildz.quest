@@ -3,7 +3,7 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createWildsResidentSelector } from './wilds-resident-livestock';
 import { WildsEmbodiedAudioContext } from './WildsEmbodiedAudioContext';
-import type { WildsEmbodiedSource } from './wilds-embodied-audio';
+import { readFaunaPosition, type WildsEmbodiedSource } from './wilds-embodied-audio';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { createWildsKaiRuntimeClock } from './wilds-kai-runtime';
@@ -29,6 +29,7 @@ import type { CreatureTraffic } from './wilds-creature-traffic';
 import { appendWildsFaunaBody } from './wilds-fauna-contact';
 
 export type WildsNourishmentEnvironmentProps = Readonly<{
+  interactive?: boolean;
   plants?: readonly WildsNourishmentPlantProjection[];
   animals?: readonly WildsWildAnimalProjection[];
   livestock?: readonly WildsOwnedLivestockProjection[];
@@ -137,7 +138,7 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
     }
     for (const { animalId: id } of visibleAnimals) {
       if (audioReaders.has(id)) continue;
-      const read = () => positions.get(id) ?? null;
+      const read = readFaunaPosition.bind(null, positions, id);
       audioReaders.set(id, read);
       audioRegistry.set(`fauna:${id}`, read);
     }
@@ -507,8 +508,8 @@ export function WildsNourishmentEnvironment(props: WildsNourishmentEnvironmentPr
   return <group ref={sceneGroup} name="wilds-nourishment-landscape"
     userData={sceneData}
     position={[sceneOrigin.current.x-props.origin.x,sceneOrigin.current.y-props.origin.y,sceneOrigin.current.z-props.origin.z]}>
-    {SHAPES.map(shape=><instancedMesh key={`plant-${shape}`} name={`nourishment-plants-${shape}`} ref={mesh=>{plants[shape].mesh=mesh;}} args={[shape==='body'&&compactPlantBody?compactPlantBody:resources.geometries[shape],shape==='apple'?resources.fruitMaterial:resources.plantMaterial,CAPACITY]} raycast={shape==='apple'?fruitRaycast:undefined} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={event=>activate(event,plants,shape)} />)}
-    {ANIMAL_SHAPES.map(shape=><instancedMesh key={`animal-${shape}`} name={`landscape-fauna-${shape}`} ref={mesh=>{animals[shape].mesh=mesh;mesh?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);}} args={[resources.geometries[shape],resources.animalMaterial,CAPACITY]} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={event=>activate(event,animals,shape)} />)}
+    {SHAPES.map(shape=><instancedMesh key={`plant-${shape}`} name={`nourishment-plants-${shape}`} ref={mesh=>{plants[shape].mesh=mesh;}} args={[shape==='body'&&compactPlantBody?compactPlantBody:resources.geometries[shape],shape==='apple'?resources.fruitMaterial:resources.plantMaterial,CAPACITY]} raycast={shape==='apple'?fruitRaycast:undefined} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={props.interactive===false ? undefined : event=>activate(event,plants,shape)} />)}
+    {ANIMAL_SHAPES.map(shape=><instancedMesh key={`animal-${shape}`} name={`landscape-fauna-${shape}`} ref={mesh=>{animals[shape].mesh=mesh;mesh?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);}} args={[resources.geometries[shape],resources.animalMaterial,CAPACITY]} frustumCulled={false} userData={{nourishment:true}} castShadow receiveShadow onClick={props.interactive===false ? undefined : event=>activate(event,animals,shape)} />)}
     <mesh ref={selectionRing} name="selected-landscape-animal" visible={false} rotation={[-Math.PI/2,0,0]} raycast={()=>{}}><torusGeometry args={[1,.027,6,28]} /><meshBasicMaterial color="#dfebae" transparent opacity={.72} depthWrite={false} /></mesh>
     {props.hunt?<WildsAnimalHuntEffect hunt={props.hunt} origin={sceneOrigin} reducedMotion={props.reducedMotion??false} siteRuntime={props.siteRuntime}/>:null}
   </group>;

@@ -1,9 +1,12 @@
+import { wildsStructureSupportAt, type WildsStructureSupport } from "./wilds-structure-support";
 import { WILDS_PLAYER_BODY_RADIUS } from "./wilds-player-body";
 import { sweptBodyBox } from "./wilds-crew-physical-navigation";
 import { WILDS_FAUNA_BODY } from "./wilds-fauna-contact";
 import { nearbyWildsSiteSolids, wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
-import { wildsTerrainElevation } from "./wilds-terrain-authority";
+import { frameHeight } from "./wilds-addressed-terrain";
+import { creationFrameOffset } from "./creation/frame";
+import { sameOrigin, type WorldPoint } from "./wilds-world-frame";
 import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 
 type Point = { x: number; y: number; z: number };
@@ -28,9 +31,24 @@ export function createCreatureTraffic() {
     walls: ReturnType<typeof nearbyWildsSiteSolids>; terrain: ReturnType<typeof queryWildsObstacles>;
   }>();
   let space = "", pruneAt = 0;
+  let origin: WorldPoint["origin"];
   function move(id:string, goal:Readonly<Point>, radius:number, height:number, now:number, runtime:WildsSiteRuntimeProjection,
-    spaceId:string, cover?:WildsObstacleIndex, leader?:Readonly<Point>) {
-    if (spaceId !== space) { space = spaceId; bodies.clear(); }
+    spaceId:string, cover?:WildsObstacleIndex & {supports?: readonly WildsStructureSupport[]}, leader?:Readonly<Point>) {
+    const frame = spaceId === outer ? runtime.physical.origin : undefined;
+    if (spaceId !== space) { space = spaceId; origin = frame; bodies.clear(); }
+    else if (!sameOrigin(origin, frame)) {
+      // Carry each local steering pose, including its previous leader sample.
+      // A frame change is not a journey across the distance between origins.
+      const delta = creationFrameOffset({x:0,z:0,origin}, frame);
+      origin = frame;
+      if (!delta) bodies.clear();
+      else for (const pose of bodies.values()) {
+        pose.x += delta.x; pose.z += delta.z;
+        if (pose.walk) { pose.walk.x += delta.x; pose.walk.z += delta.z; }
+        if (pose.restingBy) { pose.restingBy.x += delta.x; pose.restingBy.z += delta.z; }
+        cache.delete(pose);
+      }
+    }
     if (now >= pruneAt) {
       for (const [key, other] of bodies) if (now-other.at > 500) bodies.delete(key);
       pruneAt = now+500;
@@ -52,6 +70,15 @@ export function createCreatureTraffic() {
       cache.set(b,local);
     }
     const {walls,terrain} = local;
+    // The grade below a foundation can be too low for a safe step. Follow the
+    // same admitted walking surface as the leader, still sweeping every wall.
+    const supports = leader && space === outer ? cover?.supports : undefined;
+    function supportedFloor(point:Readonly<{x:number;z:number}>, ground:number) {
+      if (!supports?.length) return ground;
+      const deck = wildsStructureSupportAt(point,supports,0,y);
+      return deck && Math.abs(deck.deckY-y)<=.55 ? Math.max(ground,deck.deckY) : ground;
+    }
+    const goalY = supportedFloor(goal,goal.y);
     function clear(sx:number,sz:number,tx:number,tz:number,ty:number,placing=false) {
       const low = (placing ? ty : Math.min(y,ty))+.02, high = (placing ? ty : Math.max(y,ty))+height;
       const dx=tx-sx, dz=tz-sz;
@@ -73,8 +100,9 @@ export function createCreatureTraffic() {
       return true;
     }
     function step(tx:number,tz:number,placing=false) {
-      const fallback = space===outer ? wildsTerrainElevation(tx,tz) : y;
-      const ty = wildsSiteRuntimeGroundY(runtime,space,tx,tz,fallback);
+      const fallback = space===outer ? frameHeight(tx,tz,frame) : y;
+      const grade = wildsSiteRuntimeGroundY(runtime,space,tx,tz,fallback);
+      const ty = supports?.length ? supportedFloor({x:tx,z:tz},grade) : grade;
       if (Math.abs(ty-y)>.55 || !clear(placing?tx:x,placing?tz:z,tx,tz,ty,placing)) return false;
       b.x=tx; b.y=ty; b.z=tz;
       return true;
@@ -86,7 +114,7 @@ export function createCreatureTraffic() {
       const gx=goal.x, gz=goal.z;
       const ahead=2.15+radius;
       const trail=walk.passing ? Math.max(0,(gx-x)*ux+(gz-z)*uz) : 0;
-      const blocked=!clear(gx-ux*trail,gz-uz*trail,gx+ux*ahead,gz+uz*ahead,goal.y);
+      const blocked=!clear(gx-ux*trail,gz-uz*trail,gx+ux*ahead,gz+uz*ahead,goalY);
       if (!blocked && !walk.passing) return false;
       const nx=-uz, nz=ux;
       const shoulder=(gx-leader.x)*nx+(gz-leader.z)*nz;
@@ -96,7 +124,7 @@ export function createCreatureTraffic() {
         for (let i=1;i<=5;i++) {
           const shift=i*.36*direction;
           const ax=gx+nx*shift, az=gz+nz*shift;
-          if (clear(ax-ux*trail,az-uz*trail,ax+ux*ahead,az+uz*ahead,goal.y)) {
+          if (clear(ax-ux*trail,az-uz*trail,ax+ux*ahead,az+uz*ahead,goalY)) {
             offset=shift;
             break;
           }
@@ -154,7 +182,7 @@ export function createCreatureTraffic() {
         // remains valid until the next step, even if the old slot is clear.
         const gap2=(leader.x-x)**2+(leader.z-z)**2;
         if (now<walk.movingUntil || (gap2<6.25 && gap2>(radius+WILDS_PLAYER_BODY_RADIUS)**2
-          && Math.abs(leader.y-y)<.55 && wildsSiteRuntimeGroundY(runtime,space,x,z,y)===y)) return b;
+          && Math.abs(leader.y-y)<.55 && supportedFloor(b,wildsSiteRuntimeGroundY(runtime,space,x,z,y))===y)) return b;
       }
       walking = now < walk.movingUntil;
       if (!walking) walk.passing=false;
@@ -164,18 +192,18 @@ export function createCreatureTraffic() {
     if (b.restingBy) {
       const rest=b.restingBy;
       if (leader && leader.x===rest.x && leader.z===rest.z && leader.y===rest.y &&
-          clear(x,z,x,z,y,true) && wildsSiteRuntimeGroundY(runtime,space,x,z,y)===y) return b;
+          clear(x,z,x,z,y,true) && supportedFloor(b,wildsSiteRuntimeGroundY(runtime,space,x,z,y))===y) return b;
       b.restingBy=undefined;
     }
     const dx=goal.x-x,dz=goal.z-z,d2=dx*dx+dz*dz;
     const reach = fresh ? 3 : leader ? Math.min(3, Math.max(.45,dt*18,walking && travel<1 ? travel+.08 : 0)) : dt*2.4;
-    if (d2<=reach*reach && clear(x,z,goal.x,goal.z,goal.y)) {
-      b.x=goal.x; b.y=goal.y; b.z=goal.z; b.turned=false;
+    if (d2<=reach*reach && clear(x,z,goal.x,goal.z,goalY)) {
+      b.x=goal.x; b.y=goalY; b.z=goal.z; b.turned=false;
       return b;
     }
     // If the shoulder is occupied, settle beside the explorer instead of
     // alternating between the blocked goal and the explorer every frame.
-    const occupied = leader && !clear(goal.x,goal.z,goal.x,goal.z,goal.y,true);
+    const occupied = leader && !clear(goal.x,goal.z,goal.x,goal.z,goalY,true);
     if (leader && occupied) {
       const gap=Math.hypot(x-leader.x,z-leader.z);
       const separation=radius+WILDS_PLAYER_BODY_RADIUS+.06;

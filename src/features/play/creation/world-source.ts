@@ -247,7 +247,7 @@ function canonicalCreationWorldSolids(world: WildsWorldProjection, plan: Creatio
   }
   const solids: CreationSolid[] = [];
   if (plan.spaceId === 'wildz.space.outer.v1') {
-    const obstacles = [...WILDS_RENDERED_PHYSICAL_OBSTACLES, ...projectWildsRenderedLivingObstacles(world), ...[...tiles].flatMap(key => { const [x, z] = key.split(':').map(Number); return wildsTerrainObstaclesForTile(x, z,plan.pose.position.origin); })];
+    const obstacles = [...WILDS_RENDERED_PHYSICAL_OBSTACLES, ...projectWildsRenderedLivingObstacles(world, plan.pose.position.origin), ...[...tiles].flatMap(key => { const [x, z] = key.split(':').map(Number); return wildsTerrainObstaclesForTile(x, z,plan.pose.position.origin); })];
     for (const obstacle of obstacles) solids.push({ id: obstacle.id, yaw: 0, center: obstacle.shape.kind === 'box' ? obstacle.position : { ...obstacle.position, y: obstacle.position.y + obstacle.shape.height / 2 }, halfExtents: obstacle.shape.kind === 'box' ? { x: obstacle.shape.halfX, y: obstacle.shape.halfY, z: obstacle.shape.halfZ } : { x: obstacle.shape.radius, y: obstacle.shape.height / 2, z: obstacle.shape.radius } });
   }
   let knownSpace = plan.spaceId === 'wildz.space.outer.v1';

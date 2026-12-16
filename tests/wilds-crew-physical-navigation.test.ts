@@ -338,3 +338,21 @@ test("stopping mid-detour leaves room to rest, then the companion rejoins over s
   }
   assert.ok(Math.abs(previous.x+1.08)<.01);
 });
+
+test("a walking companion carries its own position across a world frame and back", async () => {
+  const {createCreatureTraffic} = await import("../src/features/play/wilds-creature-traffic");
+  const {FRAME_EDGE, readWorldCoordinates} = await import("../src/features/play/wilds-world-frame");
+  const {frameHeight} = await import("../src/features/play/wilds-addressed-terrain");
+  const traffic = createCreatureTraffic();
+  const after = readWorldCoordinates(String(FRAME_EDGE), "0")!;
+  const adjacent = prepareWildsSiteRuntime({...runtime.physical,origin:after.origin});
+  let t=0;
+  for(const dx of [-.25,0,.25,0,-.25]) {
+    const p = readWorldCoordinates(String(FRAME_EDGE+dx),"0")!;
+    const leader = {x:p.x,z:0,y:frameHeight(p.x,0,p.origin)};
+    const goal = {x:p.x,z:1.2,y:frameHeight(p.x,1.2,p.origin)};
+    const body = traffic.move("companion",goal,.23,.8,t+=30,p.origin ? adjacent : runtime,"wildz.space.outer.v1",undefined,leader);
+    assert.ok(body && Math.hypot(body.x-goal.x,body.z-goal.z)<.5);
+    assert.ok(Math.abs(body.y-goal.y)<.15);
+  }
+});

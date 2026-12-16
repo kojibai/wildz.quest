@@ -1,3 +1,4 @@
+import { readFaunaPosition } from '../src/features/play/wilds-embodied-audio';
 import * as faunaWeather from '../src/features/play/wilds-fauna-weather';
 import * as company from '../src/features/play/wilds-fauna-company';
 import { createWildsResidentSelector } from '../src/features/play/wilds-resident-livestock';
@@ -109,6 +110,7 @@ test('actual animal meshes, selection ring and nearby sound follow mountain skin
   const visitor = {...p,y:p.y+10};
   presence.recordWildsPresenceContact(senses.contact,visitor,field.spaceId,100,'rock',false,false,false);
   const mounted=mountFrameComponent('src/features/play/WildsNourishmentEnvironment.tsx',['WildsNourishmentEnvironment'],{
+    readFaunaPosition,
     ...company,...presence,appendWildsFaunaBody,EMPTY_FAUNA_BODIES:[],...animalEcology,...faunaMotion,...faunaModel,...visuals,...picking,...materials,...interaction,...kai,...resourcePlacements,...terrainObstacles,...terrain,...runtime,
     createWildsResidentSelector,useContext:()=>audio,WildsEmbodiedAudioContext:{},performance:{now:()=>100},
     createWildsNourishmentTexture:()=>new THREE.Texture(),CAPACITY:1536,SHAPES:shapes,ANIMAL_SHAPES:shapes.slice(0,3),
@@ -153,6 +155,7 @@ test('the mounted farm greets only a visible arrival, settles, and welcomes a re
   const origin={x:motion.offset.x+Math.sin(motion.heading)*1.5,y:0,z:motion.offset.z+Math.cos(motion.heading)*1.5};
   let now=0, observed=NaN;
   const mounted=mountFrameComponent('src/features/play/WildsNourishmentEnvironment.tsx',['WildsNourishmentEnvironment'],{
+    readFaunaPosition,
     ...company,...presence,...faunaWeather,...faunaMotion,...visuals,...picking,...materials,...interaction,appendWildsFaunaBody,
     createWildsResidentSelector,EMPTY_FAUNA_BODIES:[],useContext:()=>null,WildsEmbodiedAudioContext:{},
     createWildsKaiRuntimeClock:()=>({read:()=>0}),performance:{now:()=>now},
@@ -192,6 +195,7 @@ test('mounted wildlife answers another species without an explorer cue or a seco
   const motion=faunaMotion.projectWildsFaunaMotion('one','meadow-goat',0,.35);
   const pose=Object.freeze({...motion.pose,locomotion:.35,forage:1});
   const mounted=mountFrameComponent('src/features/play/WildsNourishmentEnvironment.tsx',['WildsNourishmentEnvironment'],{
+    readFaunaPosition,
     ...company,...presence,...faunaWeather,...faunaMotion,...visuals,...picking,...materials,...interaction,appendWildsFaunaBody,
     createWildsResidentSelector,EMPTY_FAUNA_BODIES:[],useContext:()=>null,WildsEmbodiedAudioContext:{},
     createWildsKaiRuntimeClock:()=>({read:()=>0}),performance:{now:()=>now},

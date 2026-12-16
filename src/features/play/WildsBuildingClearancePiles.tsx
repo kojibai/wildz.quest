@@ -30,7 +30,7 @@ const PileBatch=memo(function PileBatch({kind,piles,onCollect}:{kind:WildsCleara
  },[kind,piles,parts]);
  const interact=(event:ThreeEvent<MouseEvent>)=>{if(event.instanceId===undefined)return;const pile=piles[Math.floor(event.instanceId/parts)];if(pile){event.stopPropagation();onCollect?.(pile);}};
  if(!piles.length)return null;
- return <instancedMesh ref={mesh} args={[undefined,undefined,piles.length*parts]} name={`clearance-${kind}`} onClick={interact} castShadow receiveShadow>
+ return <instancedMesh ref={mesh} args={[undefined,undefined,piles.length*parts]} name={`clearance-${kind}`} onClick={onCollect ? interact : undefined} castShadow receiveShadow>
   {kind==='timber'?<cylinderGeometry args={[1,1,1,7]}/>:kind==='stone'?<icosahedronGeometry args={[1,0]}/>:<cylinderGeometry args={[1,.74,1,10,1,true]}/>}
   <meshStandardMaterial color={kind==='timber'?'#795239':kind==='stone'?'#7e8b92':'#c29a52'} roughness={.9} side={kind==='food'?THREE.DoubleSide:THREE.FrontSide}/>
  </instancedMesh>;

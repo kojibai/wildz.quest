@@ -1,9 +1,12 @@
 /** Exact plain-data verification memo. A head alone is never a cache key. */
-export function createWildsExactProofCache(options: { maxEntries?: number; maxBytes?: number } = {}) {
+export function createWildsExactProofCache(options: { maxEntries?: number; maxBytes?: number; frozenIdentityOnly?: boolean } = {}) {
   const maxEntries = options.maxEntries ?? 4096;
   const maxBytes = options.maxBytes ?? 4 * 1024 * 1024;
-  type Entry = { result: boolean; bytes: number; key: string | null };
-  const entries = new Map<string, Entry>();
+  type Entry = { result: boolean; bytes: number; key: string | symbol | null };
+  const entries = new Map<string | symbol, Entry>();
+  // A transfer clone can churn the byte budget while all its immutable
+  // source tokens still fit. Only a serialized key can free serialized bytes.
+  const serialized = options.frozenIdentityOnly ? new Set<string>() : null;
   const immutableEntries = new WeakMap<object, WeakMap<Function, Entry>>();
   const validators = new WeakMap<Function, number>();
   let nextValidator = 0;
@@ -77,23 +80,35 @@ export function createWildsExactProofCache(options: { maxEntries?: number; maxBy
       const data = inspected.key;
       let validatorId = validators.get(validator);
       if (validatorId === undefined) { validatorId = ++nextValidator; validators.set(validator, validatorId); }
-      const key = `${validatorId}:${data}`;
+      // Large, deeply frozen construction rows can use a private LRU token.
+      // Only the weak lookup for this object and validator can hit it. Neither
+      // the proof nor its serialized bytes are held by the token. Even an
+      // identical clone has to pass full validation on first use.
+      const exact = `${validatorId}:${data}`;
+      const key = options.frozenIdentityOnly && object && inspected.immutable && exact.length * 2 <= maxBytes
+        ? Symbol() : exact;
       const found = entries.get(key);
       const result = found ? found.result : validator(value);
-      const size = key.length * 2;
+      const size = typeof key === "symbol" ? 0 : key.length * 2;
       let entry = found;
-      if (found) { entries.delete(key); entries.set(key, found); }
+      if (found) {
+        entries.delete(key); entries.set(key, found);
+        if (serialized && typeof key === "string") { serialized.delete(key); serialized.add(key); }
+      }
       if (size <= maxBytes && maxEntries > 0) {
         if (!found) {
           while (entries.size >= maxEntries || bytes + size > maxBytes) {
-            const oldest = entries.keys().next().value;
+            const oldest = serialized && entries.size < maxEntries
+              ? serialized.values().next().value : entries.keys().next().value;
             if (oldest === undefined) break;
             const expired = entries.get(oldest)!;
             bytes -= expired.bytes; expired.key = null;
             entries.delete(oldest);
+            if (typeof oldest === "string") serialized?.delete(oldest);
           }
           entry = { result, bytes: size, key };
           entries.set(key, entry); bytes += size;
+          if (typeof key === "string") serialized?.add(key);
         }
         if (object && inspected.immutable && entry) {
           let proofs = immutableEntries.get(object);

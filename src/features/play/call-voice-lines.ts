@@ -36,15 +36,26 @@ export const callReplyLines = [
   "What matters most to you?"
 ];
 
-// Short follow-ups that previously fell through to live synthesis on a walk.
-// Keep both halves together in the same optional file per timbre.
+// The renderer interleaves groups by column. Column zero preserves the
+// original five clips byte for byte. Only an exact public line gets a hit.
+export const walkingReplyGroups = 5;
 export const walkingReplyLines = [
-  "Which way did we come from?",
-  "I want to remember the route with you.",
-  "I'd start on shore, above the waterline.",
-  "I'm curious.",
-  "What caught your eye out here?"
-];
+  ["Which way did we come from?", "I'm listening to the rhythm of the rain.",
+    "I could use a patch of shade.", "I was wondering about your answer too. What do you think?",
+    "I can hear you over the rain. Go on."],
+  ["I want to remember the route with you.", "I'm waiting for the wind to ease.",
+    "I feel the chill every time I breathe.", "Once we find enough timber, could we choose a spot together?",
+    "Stay close. Can we talk under cover?"],
+  ["I'd start on shore, above the waterline.", "The snow makes everything sound softer.",
+    "I can relax a little under cover.", "Once we find enough stone, could we choose a spot together?",
+    "I like listening to you in the snow. Tell me a little more."],
+  ["I'm curious.", "I can barely see past the swirling snow.", "Could we take a breather?",
+    "It's easier to pick out one sound if we both hold still.",
+    "I'd like to rest a little. Will you stay close?"],
+  ["What caught your eye out here?", "I want to know which of us can hear the faintest sound.",
+    "I'm feeling good enough to keep going. How about you?", "I've got energy to spare. Want to see how fast I can go?",
+    "Yes, I hear you. I'm right here."]
+].flat();
 
 // Public, exact sentences only. The live trail decides the advice before
 // playback. Never put names, journal entries or generated dialogue here.

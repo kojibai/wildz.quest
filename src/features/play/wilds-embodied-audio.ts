@@ -14,6 +14,12 @@ export type WildsEmbodiedSnapshot = {
   sources: Iterable<WildsEmbodiedSource>;
   surfaceAt: (point: WildsAudioPoint, spaceId: string) => WildsFootSurface;
 };
+// A long-lived animal only needs its live audio position. Binding these two
+// values keeps obsolete scene props and presence batches out of the registry.
+export function readFaunaPosition(positions: ReadonlyMap<string, WildsEmbodiedSource>, id: string) {
+  return positions.get(id) ?? null;
+}
+
 export type WildsEmbodiedAudioRegistry = Map<string, () => WildsEmbodiedSource | null>;
 export const WILDS_EMBODIED_AUDIO_ASSETS = ['step-grass-1', 'step-grass-2', 'step-soil', 'step-trail', 'step-rock', 'step-wood-1', 'step-wood-2', 'step-water-1', 'step-water-2', 'fauna-bird', 'creature-call', 'swim-water-1', 'swim-water-2', 'climb-rock', 'flight-wind'] as const;
 const surfaceAssets: Record<WildsFootSurface, readonly string[]> = {

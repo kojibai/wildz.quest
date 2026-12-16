@@ -1,3 +1,4 @@
+import {stageInFrame} from "./wilds-construction-frame";
 import type {WorldPoint} from "./wilds-world-frame";
 import {creationFrameOffset,offsetSolids} from "./creation/frame";
 import {projectWildsBuildSceneryFootprints,wildsBuildSceneryClearedAt} from './wilds-build-scenery';
@@ -11,7 +12,7 @@ import { wildsMountainFieldValue, WILDS_DISCOVERY_SITE_REGION_SIZE, type WildsMo
 import type { CreationSolid } from './creation/geometry';
 import { projectCreationPhysical } from './creation/projection';
 import { creationUsesTerrainSupport, creationClearsNaturalScenery } from './creation/ground-placement';
-import { wildsTerrainElevation } from './wilds-terrain-authority';
+import { frameHeight } from './wilds-addressed-terrain';
 import { constructionProofDigest, freezeConstructionProof } from './wilds-construction-project';
 import { canonicalPortableCardJson } from './portable-card';
 import { wildsMaterialCustodian } from './wilds-world-state';
@@ -26,6 +27,18 @@ export type WildsConstructionTerrainPad = Readonly<{
   /** Positive finite history retains the connecting grade and exact pile floor. */
   retainedLaydown?: true;
 }>;
+// A worker can finish after the player has changed frames. Until its next
+// result arrives, keep the last admitted grade under the same world position.
+// Always derive from that snapshot so consecutive crossings never accumulate drift.
+export function terrainPadsInFrame(pads: readonly WildsConstructionTerrainPad[], from: WorldPoint["origin"], to: WorldPoint["origin"]) {
+  if (!pads.length) return pads;
+  const d = creationFrameOffset({x:0,z:0,origin:from}, to);
+  if (!d) return [];
+  if (!d.x && !d.z) return pads;
+  // Pad centers are local XYZ triples. The batch carries the origin once.
+  return pads.map(pad => ({...pad, center: {x: pad.center.x + d.x, y: pad.center.y, z: pad.center.z + d.z}}));
+}
+
 const q = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
 const FLAT_APRON = WILDS_BUILD_FLAT_APRON, EDGE_BLEND = WILDS_BUILD_EDGE_BLEND;
 function creationSupportsTerrain(source: WildsCreationSourceRecord) {
@@ -124,7 +137,8 @@ function projectWildsConstructionTerrainUncached(world: WildsWorldProjection,ori
   for (const component of Object.values(world.constructionComponents)) {
     if ((component.evidence.spaceId ?? 'wildz.space.outer.v1') !== 'wildz.space.outer.v1'
       || !['foundation', 'floor', 'path', 'garden', 'workshop'].includes(component.kind)) continue;
-    const built = geometry(component);
+    const built = stageInFrame(component, geometry, origin);
+    if (!built) continue;
     if (component.evidence.physical.groundSupport === 'wildz.build-ground.v2' && !wildsProductionPlacementGradesGround(component.evidence, component.kind)) continue;
     if (!built.solids.length) continue;
     const footings = footingPads(built.solids.map(solid => ({ ...solid, yaw: 0 })), component.componentId, component.ownerReceizId, component.head);
@@ -253,7 +267,7 @@ export function composeWildsConstructionTerrain(physical: WildsDiscoveryPhysical
     for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
       const x = q(pad.center.x - hx + column / (columns - 1) * hx * 2),
         z = q(pad.center.z - hz + row / (rows - 1) * hz * 2);
-      let original = wildsTerrainElevation(x, z), mountain = -Infinity;
+      let original = frameHeight(x, z, physical.origin), mountain = -Infinity;
       for (const field of nearbyMountains) { const y = wildsMountainFieldValue(field, x, z, 'topY'); if (Number.isFinite(y)) mountain = Math.max(mountain, y); }
       if (Number.isFinite(mountain)) original = mountain;
       const topY = sampleWildsBuildGrading(nearbyGrading, x, z, original);

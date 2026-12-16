@@ -1,4 +1,5 @@
 import { carryWorldPoint, worldDistance, readWorldPoint, gridPoint, FRAME_EDGE, type WorldPoint } from "./wilds-world-frame";
+import { creationFrameOffset, offsetCreationProjection } from "./creation/frame";
 import { frameHeight } from "./wilds-addressed-terrain";
 import { NUMERIC_SPAN, WORLD_CELL, type WildsWorldAddress } from "./wilds-world-address";
 import { noteTrailContact } from "./wilds-trail-guidance";
@@ -28,6 +29,7 @@ import { projectWildsStructureSupports, wildsStructureSupportAt } from "./wilds-
 import { appendWildsActivity, normalizeWildsActivityHistory, type WildsActivityEntry } from "./wallet/wilds-activity-history";
 import { creatureFamilies, creatureForm, creatureForms, type CreatureRarity } from "./creature-catalog";
 import { projectWildsConstructionPersistence, type WildsConstructionPersistence } from "./wilds-construction-persistence";
+import { retainReceivedWildsWorldProofs } from "./wilds-received-proof-immutability";
 import {
   evolvePortableCard,
   canonicalPortableCardJson,
@@ -672,24 +674,29 @@ function normalizeOwnedWorldAdditions(value: unknown, ownerReceizId?: string): W
 /** Restore the same paid cut/fill ground used by movement, after source
  * verification. Raw mountain normalization alone can put a saved player several
  * metres beneath a filled apron, making the first step an impossible climb. */
-function restoreOwnedConstructionGround(space: WildsSiteSpaceState, owned: WildsOwnedWorldAdditions, saved?: WildsSiteSpaceState): WildsSiteSpaceState {
+function restoreOwnedConstructionGround(space: WildsSiteSpaceState, owned: WildsOwnedWorldAdditions, saved?: WildsSiteSpaceState, origin?: WorldPoint["origin"]): WildsSiteSpaceState {
   if (space.spaceId !== "wildz.space.outer.v1") return space;
   const world = { ...initialWildsWorldProjection(), ...owned };
-  const pads = projectWildsConstructionTerrain(world);
+  const pads = projectWildsConstructionTerrain(world, origin);
   const localPads = wildsConstructionTerrainPadsInBounds(pads, space.position.x, space.position.z, space.position.x, space.position.z).filter(pad => {
     const dx = space.position.x - pad.center.x, dz = space.position.z - pad.center.z, c = Math.cos(pad.yaw), s = Math.sin(pad.yaw);
     return Math.max(Math.abs(dx * c - dz * s) - pad.halfExtents.x, Math.abs(dx * s + dz * c) - pad.halfExtents.z) < WILDS_BUILD_FLAT_APRON + WILDS_BUILD_EDGE_BLEND;
   });
   if (!localPads.length) return space;
   const region = wildsDiscoverySiteRegionForPosition(space.position);
-  const runtime = prepareWildsSiteRuntime(composeWildsConstructionTerrain(admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z), localPads));
+  const runtime = prepareWildsSiteRuntime(composeWildsConstructionTerrain(admitWildsDiscoveryPhysicalNeighborhood(region.x, region.z, origin), localPads));
   const groundY = wildsSiteRuntimeGroundY(runtime, space.spaceId, space.position.x, space.position.z, space.position.y);
   const contact = { ...space.position, y: Number.isFinite(saved?.position?.y) ? saved!.position.y : groundY };
   const localHeads = new Set(localPads.map(pad => pad.sourceHead));
-  const created = prepareCreationNavigation(Object.values(world.creations ?? {}).filter(source => localHeads.has(source.instance.head)).map(source =>
-    projectCreationPhysical(source.instance, source.command.definition, compileWorldCreationSource(source))));
+  const created = prepareCreationNavigation(Object.values(world.creations ?? {}).flatMap(source => {
+    if (!localHeads.has(source.instance.head)) return [];
+    const delta = creationFrameOffset(source.instance.pose.position, origin);
+    if (!delta) return [];
+    const model = projectCreationPhysical(source.instance, source.command.definition, compileWorldCreationSource(source));
+    return [offsetCreationProjection(model, delta)];
+  }));
   const creationFloor = creationFloorSupportAt(created, space.spaceId, contact);
-  const manualFloor = wildsStructureSupportAt(contact, projectWildsStructureSupports(world), 0, contact.y);
+  const manualFloor = wildsStructureSupportAt(contact, projectWildsStructureSupports(world, space.spaceId, origin), 0, contact.y);
   const floorY = Math.max(groundY, creationFloor?.deckY ?? -Infinity, manualFloor?.deckY ?? -Infinity);
   return { ...space, position: { ...space.position, y: floorY }, flooded: floorY < WILDS_TERRAIN_WATER_SURFACE_ELEVATION };
 }
@@ -877,7 +884,9 @@ function restorePlayStateSource(
       .slice(0, 3);
     // A damaged legacy pose cannot invalidate the Explorer's carried cards.
     const restoredPlayer = readWorldPoint(saved.player) ?? fallback.player;
-    const restoredWorldAdditions = normalizeOwnedWorldAdditions(saved.ownedWorldAdditions,ownerReceizId);
+    // Only the private JSON parse above is eligible. Keep the same immutable
+    // rows through admission and later previews, just as for worker transfers.
+    const restoredWorldAdditions = normalizeOwnedWorldAdditions(retainReceivedWildsWorldProofs(saved.ownedWorldAdditions),ownerReceizId);
     const restoredSiteSpace = restoreWildsBurrowSpace(saved.siteSpace,restoredWorldAdditions.burrows??{},physical=>composeWildsInteriorConstruction(physical,{structures:restoredWorldAdditions.structures,constructionComponents:restoredWorldAdditions.constructionComponents??{},constructionMaterialContributions:restoredWorldAdditions.constructionMaterialContributions??{},constructionWorkContributions:restoredWorldAdditions.constructionWorkContributions??{}})) ?? normalizeWildsSiteSpaceState(saved.siteSpace, { x: restoredPlayer.x, y: frameHeight(restoredPlayer.x, restoredPlayer.z, restoredPlayer.origin), z: restoredPlayer.z },restoredPlayer.origin);
     const restoredLivestock = restoreWildsLivestockState(saved.playerLivestock, ownerReceizId);
     const restoredNourishment = retainWildsAnimalFoodSources(restoreWildsNourishmentState(saved.playerNourishment, ownerReceizId), restoredLivestock);
@@ -909,7 +918,7 @@ function restorePlayStateSource(
       playerBreaths: isPlayerBreaths(saved.playerBreaths) ? saved.playerBreaths : undefined,
       energy: isPlayerBreaths(saved.playerBreaths) ? playerBreathEnergy(saved.playerBreaths) : Math.max(0,Math.min(100,typeof saved.energy==='number'&&Number.isFinite(saved.energy)?saved.energy:84)),
       player: restoredPlayer,
-      siteSpace: restoreOwnedConstructionGround(restoredSiteSpace, restoredWorldAdditions, saved.siteSpace),
+      siteSpace: restoreOwnedConstructionGround(restoredSiteSpace, restoredWorldAdditions, saved.siteSpace, restoredPlayer.origin),
       explorationAtlas: normalizeWildsExplorationAtlas(sourceAtlas ?? saved.explorationAtlas, restoredPlayer),
       ownedWorldAdditions: restoredWorldAdditions,
       missionProgress: !foreignExplorer && typeof saved.missionProgress === "number" && Number.isFinite(saved.missionProgress)
@@ -1299,9 +1308,13 @@ function appendRecordedGrowthToExactCard(state: PlayState, assetId: string, even
   const compact = (earnedXp > 0 || bondProgress)
     && growth.bond === prior.bond + (event.path === "bond" ? event.amount : 0)
     && (condition === prior.condition || canonicalPortableCardJson(condition) === canonicalPortableCardJson(prior.condition));
-  const eventKai = event.kaiUPulse === undefined
-    ? null
+  const travelHead = event.kind === "active_travel" ? asset.manifest.history?.events.at(-1)?.kai : undefined;
+  const observedKai = event.kaiUPulse === undefined
+    ? travelHead && deriveKaiKlokMoment({ occurredAt: event.occurredAt, authority: "local" })
     : deriveKaiKlokMomentFromUPulse({ uPulse: event.kaiUPulse, authority: "local" });
+  // Chat or Bond can reach the card before queued travel settles. Extend that
+  // head causally, retaining the original milestone time and growth evidence.
+  const eventKai = travelHead && observedKai && travelHead.uPulse > observedKai.uPulse ? travelHead : observedKai;
   try {
     const updated = appendLivingCardHistory({
       asset,
