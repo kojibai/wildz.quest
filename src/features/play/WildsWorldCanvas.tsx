@@ -9,7 +9,7 @@ import { FlashlightLens } from "./WildsLantern";
 import { WildsBonfire } from "./WildsTrailFire";
 import type { TrailLight } from "./wilds-trail-light";
 import {useFieldLook} from "../wardrobe/use-field-look";
-import type { Look } from "../wardrobe/styles";
+import { craftsmanship, type Look } from "../wardrobe/styles";
 import { recordWildsPassage } from "./wilds-environment-response";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { createSupportPresence, writeSupportPresence } from "./wilds-support-presence";
@@ -212,6 +212,7 @@ export function WildsWorldCanvas({
   activeConstructionId,
   explorerIdentityKey,
   look,
+  previewLook,
   state,
   character,
   remotePlayers,
@@ -300,6 +301,7 @@ export function WildsWorldCanvas({
   activeConstructionId?:string;
   explorerIdentityKey?:string;
   look?: Look;
+  previewLook?: Look;
   onDragConstruction?: import("./WildsContinuousConstruction").WildsConstructionDragHandler;
   state: PlayState;
   character: WildzCharacterGenesis;
@@ -372,7 +374,7 @@ export function WildsWorldCanvas({
   const [startupPrepared, setStartupPrepared] = useState(false);
   const order = useRef(0);
   const expedited = useMemo(createImmediateMovementScene, []);
-  const scene = { order: ++order.current, content: <WildsScene underRoof={underRoof} fieldGame={fieldGame} duel={duel} look={look} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} livingStructureSupports={livingStructureSupports} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
+  const scene = { order: ++order.current, content: <WildsScene underRoof={underRoof} fieldGame={fieldGame} duel={duel} look={look} previewLook={previewLook} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} livingStructureSupports={livingStructureSupports} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
   useLayoutEffect(() => {
     if (!presentJoystickMovement || !startupPrepared || suspended) return;
     // The input handler calls this after the gameplay root commits its accepted
@@ -482,6 +484,7 @@ function WildsScene({
   activeConstructionId,
   explorerIdentityKey,
   look,
+  previewLook,
   state,
   character,
   remotePlayers,
@@ -564,6 +567,7 @@ function WildsScene({
   activeConstructionId?:string;
   explorerIdentityKey?:string;
   look?: Look;
+  previewLook?: Look;
   onDragConstruction?: import("./WildsContinuousConstruction").WildsConstructionDragHandler;
   state: PlayState;
   character: WildzCharacterGenesis;
@@ -673,6 +677,10 @@ function WildsScene({
     [state.inventory, state.selectedAssetId]
   );
   const partyCanClimb = useMemo(() => Boolean(activeAsset && projectWildsTraversalCapabilities(activeAsset, state.adventureConditions[activeAsset.id] ?? emptyAdventureCondition(activeAsset.id)).capabilities.includes("climb")), [activeAsset, state.adventureConditions]);
+  // Only the local equipped look comes from the verified wardrobe. The
+  // Studio preview and other players' published looks never feed traversal.
+  const wings=look?.wings;
+  const wingBonusPercent=useMemo(()=>wings?craftsmanship(wings).flightBonusPercent:0,[wings]);
   const activeAppearance = useMemo(() => activeAsset ? projectCardKaiAppearance(activeAsset) : null, [activeAsset]);
   const swimming = (siteSpace.spaceId === "wildz.space.outer.v1" ? aquaticPresentation.mode === "swim" : siteSpace.flooded)
     && aerialCapabilities.includes("swim");
@@ -875,7 +883,7 @@ function WildsScene({
         ))}
       </WorldFrame>
       <group visible={!duel}>
-      <AerialPlayerFrame animatedSteps={animatedSteps} sceneFloorY={activeFloorY} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} suspended={suspended} onJumpTravel={onJumpTravel} creationNavigation={creationNavigation} kaiUPulse={kaiMoment.uPulse} aquaticPresentation={aquaticPresentation} capabilities={aerialCapabilities} flightEndurancePotential={flightEndurancePotential} horizontalAllowedRef={horizontalAllowedRef} liftPotential={liftPotential} livingPhysicalObstacles={livingPhysicalObstacles} pressurePotential={pressurePotential} swimStamina={state.energy} onEnergyChange={onAerialEnergyChange} onModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} player={state.player} runtime={aerialStateRef} terrainObstacleNeighborhood={terrainObstacleNeighborhood} verticalIntentRef={verticalIntentRef} verticalTraversalRef={verticalTraversalRef} siteRuntime={siteRuntime} siteSpace={siteSpace} landingContactRef={landingContactRef}>
+      <AerialPlayerFrame animatedSteps={animatedSteps} sceneFloorY={activeFloorY} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} suspended={suspended} onJumpTravel={onJumpTravel} creationNavigation={creationNavigation} kaiUPulse={kaiMoment.uPulse} aquaticPresentation={aquaticPresentation} capabilities={aerialCapabilities} flightEndurancePotential={flightEndurancePotential} wingBonusPercent={wingBonusPercent} horizontalAllowedRef={horizontalAllowedRef} liftPotential={liftPotential} livingPhysicalObstacles={livingPhysicalObstacles} pressurePotential={pressurePotential} swimStamina={state.energy} onEnergyChange={onAerialEnergyChange} onModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} player={state.player} runtime={aerialStateRef} terrainObstacleNeighborhood={terrainObstacleNeighborhood} verticalIntentRef={verticalIntentRef} verticalTraversalRef={verticalTraversalRef} siteRuntime={siteRuntime} siteSpace={siteSpace} landingContactRef={landingContactRef}>
         <group ref={explorerMesh} userData={{wildsLocalPlayer: true}} onClick={(event) => {
             if (!playerTapEnabled || event.delta > 5) return;
             event.stopPropagation();
@@ -893,7 +901,7 @@ function WildsScene({
           handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef}
           heldCreationEquipment={heldCreationEquipment}
           character={character}
-          look={look}
+          look={previewLook??look}
           identityKey={explorerIdentityKey}
           kaiUPulse={kaiMoment.uPulse}
           bodyReadiness={state.energy}
@@ -935,7 +943,7 @@ function WildsScene({
   );
 }
 
-function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion, contactSurfaceAt, onPresenceSound, suspended, creationNavigation, kaiUPulse, aquaticPresentation, capabilities, children, onJumpTravel, flightEndurancePotential, horizontalAllowedRef, liftPotential, livingPhysicalObstacles, pressurePotential, swimStamina, onEnergyChange, onModeChange, onLandingRequired, onVerticalReadoutChange, player, runtime, terrainObstacleNeighborhood, verticalIntentRef, verticalTraversalRef, siteRuntime, siteSpace, landingContactRef }: {
+function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion, contactSurfaceAt, onPresenceSound, suspended, creationNavigation, kaiUPulse, aquaticPresentation, capabilities, children, onJumpTravel, flightEndurancePotential, wingBonusPercent, horizontalAllowedRef, liftPotential, livingPhysicalObstacles, pressurePotential, swimStamina, onEnergyChange, onModeChange, onLandingRequired, onVerticalReadoutChange, player, runtime, terrainObstacleNeighborhood, verticalIntentRef, verticalTraversalRef, siteRuntime, siteSpace, landingContactRef }: {
   animatedSteps?: boolean;
   sceneFloorY?: number;
   running: boolean;
@@ -953,6 +961,7 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
   onJumpTravel?: (deltaSeconds: number) => void;
   kaiUPulse: number;
   flightEndurancePotential: number;
+  wingBonusPercent: number;
   horizontalAllowedRef: MutableRefObject<boolean>;
   liftPotential: number;
   livingPhysicalObstacles: readonly import("@/features/play/wilds-terrain-obstacles").WildsTerrainObstacle[];
@@ -1067,6 +1076,7 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
     aerialInput.bodyReadiness = swimStamina;
     aerialInput.deltaSeconds = delta;
     aerialInput.flightEndurancePotential = flightEndurancePotential;
+    aerialInput.wingBonusPercent = wingBonusPercent;
     aerialInput.groundElevation = activeGroundElevation;
     aerialInput.hasFlight = hasFlight;
     aerialInput.hasGlide = hasGlide;

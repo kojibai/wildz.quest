@@ -572,6 +572,7 @@ export function PlayCampaign({
   ownerReceizId,
   character,
   look,
+  studioDelivery,
   playerDisplayName = "Wildz Explorer", trailNameKey,
   playerAvatarImageUrl,
   onListAsset,
@@ -614,6 +615,7 @@ export function PlayCampaign({
   ownerReceizId: string;
   character: WildzCharacterGenesis;
   look?: Look;
+  studioDelivery?:{preview?:Look;message:string};
   playerDisplayName?: string;
   trailNameKey?: string;
   playerAvatarImageUrl?: string | null;
@@ -951,6 +953,9 @@ export function PlayCampaign({
   useEffect(() => () => {
     if (worldFeedbackTimerRef.current !== null) window.clearTimeout(worldFeedbackTimerRef.current);
   }, []);
+  useEffect(()=>{
+    if(studioDelivery)showWorldFeedback(studioDelivery.message);
+  },[studioDelivery,showWorldFeedback]);
   const [constructionFocus, setConstructionFocus] = useState<"tools" | "storage" | null>(null);
   const [stewardPlacementMode, setStewardPlacementMode] = useState<WildsStewardBlueprintId | null>(null);
   const [stewardPlacementPreview, setStewardPlacementPreview] = useState<WildsStewardPlacement | null>(null);
@@ -5270,7 +5275,7 @@ export function PlayCampaign({
               presenceMotion={presenceMotion}
               contactSurfaceAt={embodiedSnapshot.surfaceAt}
               onPresenceSound={presentation.playContact}
-              character={character} look={look}
+              character={character} look={look} previewLook={studioDelivery?.preview}
               remotePlayers={multiplayer.fieldPlayers}
               crowd={multiplayer.atlasPresence?.crowd}
               qualityProfile={qualityProfile}
@@ -5379,7 +5384,7 @@ export function PlayCampaign({
                 avatarImageUrl={playerAvatarImageUrl}
                 remoteCrewMarkers={remoteCrewMarkers}
                 crewMapSource={crewMapSource}
-                character={character} look={look}
+                character={character} look={studioDelivery?.preview??look}
                 interactionEnabled={worldInteractionEnabled}
                 modalOwned={exclusiveOwner !== "none"}
                 heading={playerHeading}

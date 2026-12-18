@@ -51,7 +51,7 @@ async function backoff(ms:number){
 }
 
 export async function studioRequest(owner:string,keyId:string,cart:StudioCart,action:Action,extra:object={},
-  options:{checkCurrent?:()=>void; onRefresh?:()=>void; onPaid?:(transferId:string)=>void; onProgress?:(count:number)=>void; resumeDelivery?:()=>Promise<boolean>; fetcher?:typeof fetch; authorize?:(key:string)=>Promise<boolean>}={}) {
+  options:{checkCurrent?:()=>void; onRefresh?:()=>void; onRefreshed?:()=>void; onPaid?:(transferId:string)=>void; onProgress?:(count:number)=>void; resumeDelivery?:()=>Promise<boolean>; fetcher?:typeof fetch; authorize?:(key:string)=>Promise<boolean>}={}) {
   const payload={owner,keyId,cart,action,...extra};
   const outfit=action==="deliver" && cart.ids.length>1;
   const parts=new Map<string,unknown>();
@@ -125,6 +125,8 @@ export async function studioRequest(owner:string,keyId:string,cart:StudioCart,ac
     options.checkCurrent?.();
     options.onRefresh?.();
     if(!await (options.authorize??authorizeWildsWalletReadWithIdentity)(keyId))throw Error("Reconnect your wallet to continue.");
+    options.checkCurrent?.();
+    options.onRefreshed?.();
     result=await request();
   }
   if(!result.response.ok)throw Error(result.data?.error||"Check the original order again.");

@@ -1,4 +1,4 @@
-import { firstPattern, patternsPerSource, patternAt, themeOf, themes } from "./atelier";
+import { firstPattern, isSignature, patternsPerSource, patternAt, shapeOf, themeOf, themes } from "./atelier";
 import { craftsmanship, fromDesignCode, piece, styleSlots, type Category, type Look, type Piece } from "./styles";
 
 export const pageSize = 12;
@@ -49,9 +49,12 @@ export function styleSet(origin:string,source:number,look:Look,locked:ReadonlySe
     theme=themeOf(anchor.pattern);
   }
   const palette=theme<0? Math.floor(sample()*16):theme;
+  // Try set keeps a signature piece's color lane. Shuffle remains free to
+  // mix shapes across the full collection.
+  const match=anchor && isSignature(anchor.pattern)?shapeOf(anchor.pattern):undefined;
   for(const [i,slot] of styleSlots.entries()){
     if(locked.has(slot)||slot===anchor?.category)continue;
-    const start=anchor?(anchor.pattern+i*5)%6:Math.floor(sample()*6);
+    const start=match??(anchor?(anchor.pattern+i*5)%6:Math.floor(sample()*6));
     for(let j=0;j<6;j++){
       const item=piece(origin,slot,patternAt(source,palette,(start+j)%6));
       if(!issued.has(item.id) && (anchor || item.id!==look[slot]?.id)){next[slot]=item;break;}

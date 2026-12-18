@@ -114,7 +114,7 @@ describe("Wildz transient aerial traversal", () => {
     assert.ok(projectWildsFlightEndurancePotential(8) > 0);
     assert.equal(projectWildsFlightEndurancePotential(20), 1);
     assert.equal(projectWildsFlightEndurancePotential(200), 1);
-    const poweredTicks = (flightEndurancePotential: number) => {
+    const poweredTicks = (flightEndurancePotential: number, wingBonusPercent=0) => {
       const state = beginWildsAerialTraversal(createGroundedWildsAerialState(point, 4), {
         kind: "flight",
         capabilities: ["flight"]
@@ -125,6 +125,7 @@ describe("Wildz transient aerial traversal", () => {
         writeWildsAerialRuntimeStep(state, {
           deltaSeconds: .1,
           flightEndurancePotential,
+          wingBonusPercent,
           groundElevation: 4,
           hasFlight: true,
           hasGlide: false,
@@ -143,6 +144,28 @@ describe("Wildz transient aerial traversal", () => {
     assert.ok(levelOneTicks > 400);
     assert.ok(veteranTicks > levelOneTicks * 1.9);
     assert.ok(veteranTicks < 2_000);
+    for(const level of [0,1]){
+      const baseline=poweredTicks(level);
+      for(const percent of [5,10,15,20,25,35,50]){
+        assert.ok(Math.abs(poweredTicks(level,percent)-baseline*(1+percent/100))<2);
+      }
+      assert.equal(poweredTicks(level,1000),poweredTicks(level,50));
+      assert.equal(poweredTicks(level,-20),baseline);
+    }
+  });
+
+  it("wings never grant flight, accelerate recharge or change glide costs",()=>{
+    const step={deltaSeconds:.1,groundElevation:4,hasFlight:false,hasGlide:true,
+      horizontalDistance:.2,positionX:point.x,positionZ:point.z,verticalOffset:5,weatherLoad:.7};
+    const result=createWildsAerialRuntimeResult();
+    for(const mode of ["ground","glide","flight"] as const){
+      const plain={...createGroundedWildsAerialState(point,4),mode,stamina:40};
+      const equipped=structuredClone(plain);
+      writeWildsAerialRuntimeStep(plain,step,result);
+      writeWildsAerialRuntimeStep(equipped,{...step,wingBonusPercent:50},result);
+      assert.deepEqual(equipped,plain);
+      if(mode==="flight")assert.ok(equipped.landingRequired);
+    }
   });
 
   it("turns admitted gliding into bounded stamina and distance", () => {

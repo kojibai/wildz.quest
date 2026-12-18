@@ -33,6 +33,7 @@ export type WildsAerialRuntimeStep = {
   weatherLoad?: number;
   deltaSeconds: number;
   flightEndurancePotential?: number;
+  wingBonusPercent?: number;
   groundElevation: number;
   hasFlight: boolean;
   hasGlide: boolean;
@@ -78,6 +79,7 @@ export function writeWildsAerialRuntimeStep(
     || !Number.isFinite(input.deltaSeconds)
     || (input.weatherLoad !== undefined && !Number.isFinite(input.weatherLoad))
     || (input.flightEndurancePotential !== undefined && !Number.isFinite(input.flightEndurancePotential))
+    || (input.wingBonusPercent !== undefined && !Number.isFinite(input.wingBonusPercent))
     || !Number.isFinite(input.groundElevation)
     || !Number.isFinite(input.horizontalDistance)
     || !Number.isFinite(input.positionX)
@@ -121,7 +123,10 @@ export function writeWildsAerialRuntimeStep(
   state.distance = quantize(state.distance + distance);
   if (state.mode === "flight") {
     const endurance = bounded(input.flightEndurancePotential ?? 0, 0, 1);
-    const enduranceMultiplier = 1 - endurance * .5;
+    // Extend remaining flight time proportionally without changing stamina
+    // on equip. A 50% duration bonus consumes two thirds of the usual cost.
+    const duration = 1 + bounded(input.wingBonusPercent ?? 0, 0, 50) / 100;
+    const enduranceMultiplier = (1 - endurance * .5) / duration;
     state.stamina = quantize(Math.max(0, state.stamina - delta * (1.4 + distance * .8) * enduranceMultiplier * weatherCost));
     if (state.stamina <= 0) {
       if (input.hasGlide) {

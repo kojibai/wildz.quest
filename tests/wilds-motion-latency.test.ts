@@ -124,7 +124,7 @@ function aerialPlayer() {
   const props = {
     kaiUPulse: 1_000_000, capabilities: ['flight', 'swim'], runtime, verticalTraversalRef,
     aquaticPresentation: { mode: 'land', terrainElevation: 10, waterSurfaceY: 20, actorLocalY: 0 },
-    flightEndurancePotential: 1, liftPotential: 1, pressurePotential: 1, swimStamina: 100,
+    flightEndurancePotential: 1, wingBonusPercent: 0, liftPotential: 1, pressurePotential: 1, swimStamina: 100,
     horizontalAllowedRef: { current: true }, verticalIntentRef: { current: 0 },
     terrainObstacleNeighborhood: { tileX: 0, tileZ: 0, obstacles: [] }, livingPhysicalObstacles: [],
     siteRuntime, siteSpace: { spaceId: 'wildz.space.outer.v1' }, player: { x: 0, z: 0 },
@@ -138,6 +138,25 @@ function aerialPlayer() {
   render();
   return { actor, group, props, render };
 }
+
+test('equipping and removing wings adjusts only future drain in the active flight frame',()=>{
+  const {actor,props,render}=aerialPlayer();
+  const state=props.runtime.current=aerial.beginWildsAerialTraversal(props.runtime.current,{kind:'flight',capabilities:['flight']}).state;
+  state.stamina=60;
+  const drain=(bonus:number)=>{
+    const before=state.stamina;
+    props.wingBonusPercent=bonus;
+    render();
+    assert.equal(state.stamina,before);
+    actor.frame({},.05);
+    return before-state.stamina;
+  };
+  const base=drain(0);
+  assert.ok(base>0);
+  assert.ok(Math.abs(drain(50)*1.5-base)<.000002);
+  assert.ok(Math.abs(drain(0)-base)<.000002);
+  actor.unmount();
+});
 
 test('rendered flight and swim height equal the physical traversal height every frame', () => {
   const { actor, group, props, render } = aerialPlayer();

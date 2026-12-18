@@ -41,6 +41,12 @@ const cuts = ["cloud-sweep","river-braid","canopy-crop","moss-wave","ember-coil"
 const jackets = ["rift-scout","trailweaver","canopy-guard","grove-runner","pulse-keeper","atlas-rover"];
 export const patternsPerSource=108;
 export const firstPattern = 1000;
+// The original range is immutable. Sealed designs are checked byte for byte
+// against their recipe on reopen, including the pigments. Both series fit
+// exactly in a safe integer and use the same WZ1 design codes.
+const sourcesPerSeries=2**36*360;
+const secondSeries=firstPattern+sourcesPerSeries*patternsPerSource;
+export const isSignature = (pattern:number) => pattern>=secondSeries;
 export const shapeOf = (pattern:number) => pattern < firstPattern ? pattern : (pattern-firstPattern)%6;
 export const themeOf = (pattern:number) => Math.floor((pattern-firstPattern)/6)%18;
 
@@ -57,11 +63,11 @@ function hueOf(color:string) {
 
 // A creature curates designs, never grants an entitlement. Publish only the
 // color/variation coordinate, without the card, vault or proof identifiers.
-export function inspiration(character:WildzCharacterGenesis, creature?:PortableCardAsset) {
+export function inspiration(character:WildzCharacterGenesis, creature?:PortableCardAsset, firstSeries=false) {
   const traits=creature?.manifest.variant.traits;
   const seed=sha256PortableBasis(["wildz.atelier.v1",character.digest,creature?.id,traits?.visualFingerprint].join(":")).slice(7);
   const hue=hueOf(traits?.palette.primary ?? character.traits.primaryColor);
-  return parseInt(seed.slice(0,9),16)*360+hue;
+  return (firstSeries?0:sourcesPerSeries)+parseInt(seed.slice(0,9),16)*360+hue;
 }
 export function patternAt(source:number,theme:number,shape:number) {
   return firstPattern+source*patternsPerSource+theme*6+shape;
@@ -74,9 +80,42 @@ function pigment(hue:number,light:number,saturation:number) {
     return Math.round(channel*255).toString(16).padStart(2,"0");
   }).join("");
 }
+// Separate bytes for palette, construction and grade. Read once when fitting
+// a piece. No random state, wearer identity or clock enters the pattern.
+export function signatureCut(pattern:number,id:string) {
+  if(!isSignature(pattern))return;
+  const unit=(at:number)=>parseInt(id.slice(at,at+2),16)/255;
+  return {
+    motif:parseInt(id.slice(14,16),16)%6, span:unit(16), rise:unit(18),
+    sweep:unit(20)*2-1, depth:unit(22), flare:unit(24)
+  };
+}
+
+function signaturePalette(source:number,theme:number,shape:number,id:string) {
+  const seed=Math.floor((source-sourcesPerSeries)/360);
+  const hue=source%360;
+  // Sets share a house hue. Different shapes move between its highlights,
+  // shadows and complementary colors, with a separate dye lot per edition.
+  const unit=(at:number)=>parseInt(id.slice(at,at+2),16)/255;
+  const collector=theme>=16;
+  const anchor=collector ? hue+seed%360+theme*137 : theme===0 ? hue : hues[theme]+(hue-180)*.22;
+  const lane=(shape+seed%6)%6;
+  const rotation=collector?[0,34,152,-32,196,8][lane]:[0,24,-32,13,-18,41][lane];
+  const base=anchor+rotation+(unit(0)-.5)*46;
+  const light=[.24,.46,.35,.58,.27,.68][lane]+(unit(2)-.5)*.16;
+  const saturation=(theme===15 || theme===13 || theme===12 ? .2 : .62)+unit(4)*.29;
+  const color=pigment(base,theme===15?light*.5:light,saturation);
+  // Warm alloys from rose to pale electrum, or cool opalescent edges.
+  const accent=theme===17 ? 13+unit(6)*40 : theme===16 ? 155+unit(6)*127 : base+48+unit(6)*150;
+  const contrast=pigment(accent,collector?.58+unit(8)*.25:light>.48 && theme!==15?.2:.78,.69+unit(10)*.29);
+  return {color,contrast};
+}
 export function atelierDesign(category:Category,pattern:number,id:string) {
-  if(pattern<firstPattern || pattern>=firstPattern+2**36*360*patternsPerSource) throw Error("Unknown explorer design.");
+  if(pattern<firstPattern || pattern>=secondSeries+sourcesPerSeries*patternsPerSource) throw Error("Unknown explorer design.");
   const source=Math.floor((pattern-firstPattern)/patternsPerSource), theme=themeOf(pattern), shape=shapeOf(pattern);
+  const profile=category==="cut"?cuts[shape]:category==="outfit"?jackets[shape]:undefined;
+  const name=themes[theme]+" "+forms[category][shape];
+  if(isSignature(pattern))return {name,...signaturePalette(source,theme,shape,id),...(profile?{profile}:{})};
   const offset=source%360;
   const base=theme===0 ? offset : hues[theme]+(offset-180)*.18;
   const neutral=theme===15 || theme===13 || theme===12;
@@ -85,6 +124,5 @@ export function atelierDesign(category:Category,pattern:number,id:string) {
   const hue=base+(parseInt(id.slice(0,4),16)/65535-.5)*26;
   const color=pigment(hue,(theme>=16?.17+shape*.055:light)+(parseInt(id.slice(4,6),16)/255-.5)*.14,neutral?.21:.68);
   const contrast=theme===17?"#ffcf63":theme===16?"#8bfffa":pigment(base+38+parseInt(id.slice(6,8),16)*.45,category==="outfit"?.22:.76,.77);
-  const profile=category==="cut"?cuts[shape]:category==="outfit"?jackets[shape]:undefined;
-  return {name:themes[theme]+" "+forms[category][shape],color,contrast,...(profile?{profile}:{})};
+  return {name,color,contrast,...(profile?{profile}:{})};
 }

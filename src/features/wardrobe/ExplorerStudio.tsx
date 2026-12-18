@@ -13,13 +13,15 @@ import { styleSlots, extendedCodes, collection, designCode, labels, priceLook, c
 import { readStyleFile } from "../../lib/receiz/wildz-wardrobe";
 import { backupOriginal, generate, loadCloset, pendingDesign, saveEquipped, retain, saveDraft } from "./custody";
 import { HousePanel } from "./HousePanel";
-import { StudioPurchase, readStudioOrder } from "./StudioPurchase";
+import { StudioPurchase, readStudioOrder, type StudioDelivery } from "./StudioPurchase";
 import { PhotoFace } from "./PhotoFace";
 import { WildzPrice } from "../market/WildzPrice";
 import { StudioPreview } from "./StudioPreview";
 import css from "./studio.module.css";
 
 export type StudioProps = {
+  delivering?:boolean;
+  onSettled?(preview:Look):StudioDelivery;
   creatures?: readonly PortableCardAsset[];
   onAcquired?(pieces:Piece[]):void;
   character: WildzCharacterGenesis; identityKey: string; ownerHandle: string; keyId: string;
@@ -56,6 +58,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   const [pending,setPending] = useState<Piece|null>(null);
   const changed = useRef(false);
   const [sourceId,setSourceId]=useState("");
+  const [firstSeries,setFirstSeries]=useState(false);
   const [locked,setLocked]=useState(new Set<Category>());
   const [sort,setSort]=useState<Sort>("featured");
   const [theme,setTheme]=useState(-1);
@@ -63,10 +66,13 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   const [full,setFull]=useState(false);
   const vault=useMemo(()=>props.creatures?.filter(card=>card.status!=="revoked" && card.status!=="suspended")??[],[props.creatures]);
   const muse=useMemo(()=>vault.find(card=>card.id===sourceId),[vault,sourceId]);
-  const creatureOptions=useMemo(()=>vault.map((card,i)=>
-    <option key={card.id} value={card.id}>{card.manifest.name} · {i+1}</option>),[vault]);
+  const inspirations=useMemo(()=>["","first:"].map(prefix=>
+    <optgroup key={prefix} label={prefix?"First series":"Signature series"}>
+      <option value={prefix}>{prefix?"Original genome":"My genome"}</option>
+      {vault.map((card,i)=><option key={card.id} value={prefix+card.id}>{card.manifest.name} · {i+1}{prefix?" · Original":""}</option>)}
+    </optgroup>),[vault]);
   const fitted=useMemo(()=>({...look,...(house?{[house.category]:house}:{}),portrait}),[look,house,portrait]);
-  const source=useMemo(()=>inspiration(character,muse),[character,muse]);
+  const source=useMemo(()=>inspiration(character,muse,firstSeries),[character,muse,firstSeries]);
   const catalog = useMemo(() => collection(character), [character]);
   const fresh = useMemo(()=>catalog.filter(piece => !issued.has(piece.id)),[catalog,issued]);
   const {visible,count,currentPage,pages}=useMemo(()=>{
@@ -114,6 +120,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
         <span className={css.sample} data-finish={item?luxury(item.pattern):0}><Icon size={24}/></span>
         <span>{item?.name ?? "Original"}
           {finish && <small style={{color:finish.tone}}>{finish.name} · {finish.score}</small>}
+          {!!finish?.flightBonusPercent && <small style={{color:"var(--mint)"}}>+{finish.flightBonusPercent}% flight time</small>}
           <small>{finish && !closet ? <ShelfPrice phiFirst cents={finish.cents}/> : item ? edition(item) : "Free"}</small>
         </span>
       </>;
@@ -268,7 +275,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       {selected && grade && !review && !photo && <div className={css.tag} style={{color:grade.tone}}>
         <strong>{selected.name}</strong>
         <b>{grade.name} · {grade.score}</b>
-        <span>{grade.perk}</span><span>1 OF 1 · {edition(selected)}</span>
+        <span>{grade.flightBonusPercent ? "+"+grade.flightBonusPercent+"% flight time" : grade.perk}</span><span>1 OF 1 · {edition(selected)}</span>
       </div>}
       {!photo && !review && !house && <div className={css.tools}>
         <div>{draft && <button title="Load saved look" aria-label="Load saved look" onClick={() => {
@@ -288,8 +295,10 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
           {styleSlots.map(key => {
             const item = look[key], Symbol = icons[key];
             if (original[key]?.id === item?.id) return null;
-            return <div key={key}><Symbol size={21} color={item?.color}/><div>{item?.name ?? "Original"}<small>{labels[key]} {item && " · " + craftsmanship(item).name+" "+craftsmanship(item).score+" · "+edition(item)}</small></div>
-              <strong>{item && items.includes(item) ? <WildzPrice phiFirst cents={craftsmanship(item).cents} rate={reviewRate}/> : "Free"}</strong></div>;
+            const finish=item && craftsmanship(item);
+            return <div key={key}><Symbol size={21} color={item?.color}/><div>{item?.name ?? "Original"}<small>{labels[key]} {item && finish && " · " + finish.name+" "+finish.score+" · "+edition(item)}</small>
+              {!!finish?.flightBonusPercent && <small>+{finish.flightBonusPercent}% powered flight with a flyer</small>}</div>
+              <strong>{item && finish && items.includes(item) ? <WildzPrice phiFirst cents={finish.cents} rate={reviewRate}/> : "Free"}</strong></div>;
           })}
         </div>
       </> : <>
@@ -321,9 +330,10 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
         </div>
         <div className={css.filters}>
           {!closet && <>
-            <select aria-label="Collection inspiration" value={muse?.id??""} onChange={e=>{setSourceId(e.target.value);setPage(0);}}>
-              <option value="">My genome</option>
-              {creatureOptions}
+            <select aria-label="Collection inspiration" value={(firstSeries?"first:":"")+(muse?.id??"")} onChange={e=>{
+              setFirstSeries(e.target.value.startsWith("first:"));setSourceId(e.target.value.replace(/^first:/,""));setPage(0);
+            }}>
+              {inspirations}
             </select>
             <select aria-label="Color story" value={theme} onChange={e=>{setTheme(Number(e.target.value));setPage(0);}}>
               <option value={-1}>All collections</option>
@@ -379,7 +389,8 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
               }}>Download {selected.name}</button>
             </details>}
           <details className={css.guide}><summary>Rarity scores</summary>
-            <p>Each edition has a unique ID. Scores set the standard price. Collector finishes have fixed multipliers. All perks are cosmetic.</p>
+            <p>Each edition has a unique ID. Scores set the standard price. Collector finishes have fixed multipliers.</p>
+            <p>Equip wings with an active flyer for 5–50% more powered flight time. The bonus follows the wings’ Studio tier. Other styles are cosmetic.</p>
             <p>Trail 1–500 · 1×<br/>Uncommon 501–800 · 1.5×<br/>Rare 801–950 · 3×<br/>Mythic 951–990 · 6×<br/>Eternal 991–1,000 · 12×</p>
             <p>Celestial · 25×<br/>Sovereign · 50×</p>
           </details>
@@ -392,6 +403,20 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       if (file) void restore(file);
     }}/>
     {!house && !photo && ready && ownerHandle!==tailor && (resuming || (!resumeOrder && total>0 && !reserved)) ? <StudioPurchase
+      onSettled={props.onSettled && (()=>{
+        const host=props.onSettled!({...look,portrait:props.equipped?.portrait});
+        onClose();
+        return {
+          checkCurrent:host.checkCurrent,
+          finish(saved){
+            host.finish(saved);
+            if(saved){
+              const acquired=items.filter(item=>saved[item.category]?.id===item.id);
+              if(acquired.length)props.onAcquired?.(acquired);
+            }
+          }
+        };
+      })}
       key={JSON.stringify([scope,ownerHandle,resumeOrder?.purchaseId??selectedIds(look)])} prepareOnOpen resuming={resuming}
       details={review || resuming ? undefined : reviewOrSave} notice={notice}
       held={resumeOrder?.cart.ids.every(id=>owned.some(item=>item.id===id))}

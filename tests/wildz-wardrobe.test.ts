@@ -141,6 +141,19 @@ test("all five cosmetic grades carry their score and correct rounded price acros
   }
 });
 
+test("flight bonuses follow the seven original wing price tiers only",async()=>{
+  const {piece}=await import("../src/features/wardrobe/styles");
+  const {patternAt}=await import("../src/features/wardrobe/atelier");
+  const tiers=new Map<number,number>();
+  for(let i=0;i<2000 && tiers.size<7;i++){
+    const pattern=patternAt(i,i<2?16+i:0,i%6);
+    const {cents,flightBonusPercent}=craftsmanship(piece(alice.digest,"wings",pattern));
+    tiers.set(cents,flightBonusPercent);
+    assert.equal(craftsmanship(piece(alice.digest,"outfit",pattern)).flightBonusPercent,0);
+  }
+  assert.deepEqual([...tiers].sort(([a],[b])=>a-b),[[399,5],[599,10],[1197,15],[2394,20],[4788,25],[9975,35],[19950,50]]);
+});
+
 test("only an approved @wildz design reaches the native seal with stable bytes and retry key", async () => {
   const {issueHouseOriginal} = await import("../src/lib/receiz/wildz-wardrobe-issuer");
   const {designCode,fromDesignCode} = await import("../src/features/wardrobe/styles");
@@ -406,7 +419,7 @@ test("made-to-order styles seal directly to the buyer and reopen from exact offl
   assert.equal(db.dump().meta.filter(([key])=>String(key).includes("styles:original:")).length,5);
 });
 
-test("Studio uses the real SDK buyer seal and its credential-free issuance verification on retry",async()=>{
+test("Studio uses the real SDK buyer seal and its credential-free issuance verification on retry",async t=>{
   const {createWildzReceizBearerClient}=await import("../src/lib/receiz/wildz-receiz-bearer-session");
   const {issuePurchasedDesign}=await import("../src/lib/receiz/wildz-studio-sale");
   const {artifacts,encode}=await fixture();
@@ -421,7 +434,11 @@ test("Studio uses the real SDK buyer seal and its credential-free issuance verif
   const session={schema:"wildz.receiz.chat-session.v1",origin:"https://receiz.example",userId:"11111111-1111-4111-8111-111111111111",
     keyId:alice.identityRef,profileHandle:aliceHandle,cookie:"buyer-fixture",issuedAt:Date.now()} as const;
   let deny=true, omitHistory=false;
-  const sdk=createWildzReceizBearerClient(session,async(url,init)=>{
+  const verification=()=>({...evidence,assetContinuity:omitHistory?undefined:evidence.assetContinuity,bundle:{...evidence.bundle,
+        signatureV4:{version:1},nativeRecordSeal:{...evidence.bundle?.nativeRecordSeal as object,schema:"receiz.native_record_seal.v1",ownerReceizId:aliceHandle,
+          recordId:"record:test",payload:{filename:"wildz-"+first.id+".receizbundle",mimeType:"application/vnd.receiz.portable-asset.v1+json",sha256:original.payloadSha256}},
+        receizClaimId:first.id,verifyPath:"/v/test",artifactSha256Basis:original.payloadSha256}});
+  const transport:typeof fetch=async(url,init)=>{
     const path=new URL(String(url)).pathname;
     calls.push(path);
     const headers=new Headers(init?.headers);
@@ -434,10 +451,7 @@ test("Studio uses the real SDK buyer seal and its credential-free issuance verif
       assert.deepEqual(body,bytes);
       assert.equal(headers.has("cookie"),false);
       if(deny)return Response.json({ok:false},{status:422});
-      return Response.json({...evidence,assetContinuity:omitHistory?undefined:evidence.assetContinuity,bundle:{...evidence.bundle,
-        signatureV4:{version:1},nativeRecordSeal:{...evidence.bundle?.nativeRecordSeal as object,schema:"receiz.native_record_seal.v1",ownerReceizId:aliceHandle,
-          recordId:"record:test",payload:{filename:"wildz-"+first.id+".receizbundle",mimeType:"application/vnd.receiz.portable-asset.v1+json",sha256:original.payloadSha256}},
-        receizClaimId:first.id,verifyPath:"/v/test",artifactSha256Basis:original.payloadSha256}});
+      return Response.json(verification());
     }
     assert.equal(path,"/api/sdk/v1/assets/seal");
     assert.equal(headers.get("cookie"),"receiz_session=buyer-fixture");
@@ -447,7 +461,8 @@ test("Studio uses the real SDK buyer seal and its credential-free issuance verif
       "content-disposition":'attachment; filename="actual.receizbundle"',"x-receiz-continuity":"native-record-seal",
       "x-receiz-owner":aliceHandle,"x-receiz-record-id":"record:test","x-receiz-claim-id":first.id,
       "x-receiz-verify-path":"/v/test","x-receiz-signature-version":"4"}});
-  });
+  };
+  const sdk=createWildzReceizBearerClient(session,transport);
   const deliver=()=>issuePurchasedDesign(first,alice.identityRef,sale,{assets:sdk.assets,artifacts:{async verifyAndOpen(){throw Error("Duplicate server open");}}});
   await assert.rejects(deliver);
   assert.deepEqual(calls,["/api/sdk/v1/assets/seal","/api/document-verify"]);
@@ -462,9 +477,25 @@ test("Studio uses the real SDK buyer seal and its credential-free issuance verif
   assert.equal(calls.length,4);
   omitHistory=true;
   await assert.rejects(deliver,/complete ownership continuity/);
+  const local=createWildzReceizBearerClient(session,transport,"local");
+  const before=calls.length;
+  // The real pinned local reader must reject the simulated seal.
+  await assert.rejects(issuePurchasedDesign(first,alice.identityRef,sale,local));
+  assert.deepEqual(calls.slice(before),["/api/sdk/v1/assets/seal"]);
+  // Substitute only the fixture signature reader. Keep the real SDK's
+  // issuance, payload binding, continuity checks and transport in place.
+  const reader=t.mock.method(Object.getPrototypeOf(local),"verifyAndOpenArtifact",async(file:File)=>{
+    assert.deepEqual(new Uint8Array(await file.arrayBuffer()),bytes);
+    return {verification:verification()};
+  });
+  await assert.rejects(issuePurchasedDesign(first,alice.identityRef,sale,local),/complete ownership continuity/);
+  omitHistory=false;
+  assert.deepEqual(await issuePurchasedDesign(first,alice.identityRef,sale,local),held);
+  assert.equal(reader.mock.callCount(),2);
+  assert.deepEqual(calls.slice(before),Array(3).fill("/api/sdk/v1/assets/seal"));
 });
 
-for(const mode of ["reopen","automatic","inline"])test('a five-piece random look reviews one wallet snapshot, confirms once, and recovers interrupted delivery · '+mode,async()=>{
+for(const mode of ["reopen","automatic","inline","background","switched"])test('a five-piece random look reviews one wallet snapshot, confirms once, and recovers interrupted delivery · '+mode,async()=>{
   const {studioRequest}=await import('../src/features/wardrobe/studio-request');
   const {mountFrameComponent}=await import('./support/frame-component-harness');
   const {primaryDesigns,studioOrder}=await import('../src/features/wardrobe/primary');
@@ -529,8 +560,21 @@ for(const mode of ["reopen","automatic","inline"])test('a five-piece random look
     },retainPurchase:closet.retainPurchase,saveEquipped:closet.saveEquipped
   });
   let ui=mount();
+  let handoffs=0,finished=0;
+  const onSettled=mode==="background"||mode==="switched"?()=>{
+    handoffs++;
+    assert.deepEqual([locks,sends,deliveries,verifications],[1,1,1,0]);
+    ui.unmount();
+    return {
+      checkCurrent(){if(mode==="switched")throw Error("identity changed");},
+      finish(saved?:import("../src/features/wardrobe/styles").Look){
+        finished++;
+        if(saved){assert.deepEqual(selectedIds(saved),selection);done=true;}
+      }
+    };
+  }:undefined;
   const render=(resuming=false)=>{
-    const tree=ui.render({cart,owner:aliceHandle,scope,keyId:alice.identityRef,selection,busy:false,onBusy(){},onComplete(){done=true;},resuming,
+    const tree=ui.render({cart,owner:aliceHandle,scope,keyId:alice.identityRef,selection,busy:false,onBusy(){},onComplete(){done=true;},resuming,onSettled,
       prepareOnOpen:mode==="inline",details:mode==="inline"?()=>{}:undefined});
     ui.flushEffects();
     return {button:tree.props.children[1].props.children.at(-1).props,note:tree.props.children[0]?.props.children};
@@ -546,6 +590,13 @@ for(const mode of ["reopen","automatic","inline"])test('a five-piece random look
   assert.equal(review.button.children,mode==="inline"?"Buy now":'Confirm purchase',review.note);
   assert.equal(sends,0);
   await Promise.all([review.button.onClick(),review.button.onClick()]);
+  if(onSettled)assert.deepEqual([handoffs,finished],[1,1]);
+  if(mode==="switched"){
+    assert.deepEqual([done,deliveries,sends,verifications],[false,1,1,0]);
+    assert.ok(await readStudioOrder());
+    assert.deepEqual(await closet.readEquipped(scope,aliceHandle),{});
+    return;
+  }
   if(mode==="reopen"){
     assert.equal(render().note,'Interrupted delivery');
     assert.ok(await readStudioOrder());
@@ -680,10 +731,12 @@ test("Studio reuses authenticated sessions and renews only explicit pre-action c
   const cart={character:alice,ids:[first.id],photo:false,cents:399};
   const challenge=()=>Response.json({code:"STUDIO_WALLET_SESSION_REQUIRED",error:"Reconnect"},{status:401});
   let renewals=0;
+  const status:string[]=[];
   const bodies:string[]=[];
   const replies=[Response.json({quote:1}),challenge(),Response.json({originals:[]}),challenge(),challenge(),
     challenge(),challenge(),Response.json({error:"Wrong owner"},{status:403})];
   const options={
+    onRefresh:()=>status.push("connecting"),onRefreshed:()=>status.push("connected"),
     authorize:async(key:string)=>{assert.equal(key,alice.identityRef);renewals++;return true;},
     fetcher:async(_input:RequestInfo|URL,init?:RequestInit)=>{
       assert.ok(init?.signal);
@@ -697,6 +750,7 @@ test("Studio reuses authenticated sessions and renews only explicit pre-action c
   assert.equal(renewals,0);
   await request("deliver");
   assert.equal(renewals,1);
+  assert.deepEqual(status,["connecting","connected"]);
   assert.equal(bodies[1],bodies[2]);
   await assert.rejects(request("quote"),/Reconnect/);
   for(const action of ["lock","release"] as const)await assert.rejects(request(action),/Reconnect/);
@@ -905,6 +959,43 @@ test("pre-purchase identity reopens later Studio deliveries once, offline, witho
   await reopened.retain(scope,aliceHandle,await encode(successor,"resale","15"));
   assert.equal(await refresh(rows),false);
   assert.deepEqual((await reopened.loadCloset(scope,aliceHandle)).pieces.map(item=>item.id),[purchased[1].id]);
+});
+
+test("signature cuts and pigments vary by explorer without rewriting a sold first-series recipe",async()=>{
+  const {inspiration,patternAt,styleSlots,isSignature}=await import("../src/features/wardrobe/atelier");
+  const {piece,designCode,fromDesignCode}=await import("../src/features/wardrobe/styles");
+  const {styleSet}=await import("../src/features/wardrobe/studio-catalog");
+  const {bodyGeometry,flightWingGeometry}=await import("../src/features/wardrobe/adornments");
+  const original=piece("a".repeat(64),"outfit",18665127);
+  assert.deepEqual(original,{origin:"a".repeat(64),category:"outfit",pattern:18665127,
+    id:"f682a3efe30a64609d6574d3a4a9f720b88732fe696da2318ea09bf75fb32a28",
+    name:"Sovereign Jersey",color:"#3f26c7",contrast:"#ffcf63",profile:"atlas-rover"});
+  assert.equal(isSignature(patternAt(inspiration(alice,undefined,true),17,5)),false);
+  const colors=new Set<string>(),cuts=new Set<string>();
+  for(let i=0;i<128;i++){
+    const player=explorer(i.toString(16).padStart(64,"0"));
+    const pattern=patternAt(inspiration(player),17,5);
+    const item=piece(player.digest,"outfit",pattern);
+    assert.ok(isSignature(pattern));
+    assert.equal(item.name,original.name);
+    assert.deepEqual(fromDesignCode(designCode(item)),item);
+    colors.add(item.color+item.contrast);
+    const jacket=bodyGeometry(false,undefined,undefined,undefined,undefined,item);
+    cuts.add(jacket.getAttribute("position").array.join(","));
+    jacket.dispose();
+  }
+  assert.equal(colors.size,128);
+  assert.equal(cuts.size,128);
+  const pattern=patternAt(inspiration(alice),17,5);
+  const wings=piece(alice.digest,"wings",pattern);
+  const matched=styleSet(alice.digest,inspiration(bob),{wings},new Set(),new Set(),-1,wings);
+  assert.ok(styleSlots.every(slot=>matched[slot]?.pattern===pattern));
+  const rig=flightWingGeometry(wings);
+  const reloaded=flightWingGeometry(fromDesignCode(designCode(wings)));
+  const other=flightWingGeometry(piece(bob.digest,"wings",pattern));
+  assert.deepEqual(rig.getAttribute("position").array,reloaded.getAttribute("position").array);
+  assert.notDeepEqual(rig.getAttribute("position").array,other.getAttribute("position").array);
+  for(const geometry of [rig,reloaded,other])geometry.dispose();
 });
 
 test("personal racks cover thirteen paid slots, remain stable and isolate explorers and creature palettes",async()=>{

@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
     const settlement={state:"committed",buyer:owner,recipient:tailor,purchaseId:order.purchaseId,
       totalCents:terms.total,...paid} as const;
     message="Payment verified. Reopen this order to finish delivery without paying again.";
-    const buyer=createWildzReceizBearerClient(session);
+    const buyer=createWildzReceizBearerClient(session,fetch,cart.ids.length?"local":"remote");
     if(cart.beans)return json({beans:await issuePurchasedBeans(cart,keyId,quote,settlement,buyer)});
     if(cart.photo)return json({pass:await issuePurchasedDesign(null,keyId,settlement,buyer)});
     return streamStudioOutfit(paid.transferId,order.items,piece=>issuePurchasedDesign(piece,keyId,settlement,buyer),remaining);

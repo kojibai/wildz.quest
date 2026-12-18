@@ -60,11 +60,15 @@ const collector = [
   {name:"Celestial", multiplier:25, tone:"#9defff", finish:"Prismatic",rank:4},
   {name:"Sovereign", multiplier:50, tone:"#ffda72", finish:"Gilded",rank:4}
 ] as const;
+// Tied to the design's Studio price tier, independent of resale price and
+// the visual rank shared by Eternal and both collector finishes.
+const wingFlightTimePercent = {1:5,1.5:10,3:15,6:20,12:25,25:35,50:50} as const;
 export function craftsmanship(item:Piece) {
   const score = 1 + Math.floor(parseInt(item.id.slice(-8),16) * 1000 / 0x100000000);
   const grade = collector[luxury(item.pattern)-1] ?? grades.reduce((best,entry) => score >= entry.minimum ? entry : best);
   const detail = {cut:"sheen",dye:"highlights",trim:"insignia",boots:"leather",outfit:"weave",head:"crest",frames:"rims",ears:"jewels",wings:"plumes",neck:"pendant",sleeves:"cloth",pants:"fabric",belt:"buckle"}[item.category];
-  return {...grade, score, perk:grade.finish+" "+detail, cents:Math.round(prices[item.category]*grade.multiplier)};
+  const flightBonusPercent=item.category==="wings"?wingFlightTimePercent[grade.multiplier]:0;
+  return {...grade, score, flightBonusPercent, perk:grade.finish+" "+detail, cents:Math.round(prices[item.category]*grade.multiplier)};
 }
 export type Look = Partial<Record<Category, Piece>> & { portrait?: import("./face-fit").FaceFit };
 export const lookKey = (scope:string) => "wildz:styles:look:" + scope;

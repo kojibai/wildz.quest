@@ -322,6 +322,15 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const wardrobeOwner = ownerUsername.replace(/\.receiz\.id$/, "") + ".receiz.id";
   const [worn, setWorn] = useState<{scope: string; look: Look} | null>(null);
   const wardrobeScope = identity && campaignCharacter ? identity.keyId + "/" + campaignCharacter.digest : "";
+  // A paid preview stays local to the active world. Only retainPurchase can
+  // promote it to worn (profile, multiplayer, bonuses and persistence).
+  const [studioDelivery,setStudioDelivery]=useState<{scope:string;preview?:Look;message:string}>();
+  const delivery=studioDelivery?.scope===wardrobeScope?studioDelivery:undefined;
+  const deliveryToken=useRef<object|null>(null);
+  useEffect(()=>{
+    setStudioDelivery(undefined);
+    return ()=>{deliveryToken.current=null;};
+  },[wardrobeScope,wardrobeOwner,worldKey]);
   const equipped = wardrobeScope && worn?.scope === wardrobeScope && Object.keys(worn.look).length ? worn.look : undefined;
   const hasLocalLook = worn?.scope===wardrobeScope;
   // Continuity can reproject the same character on every world save.
@@ -1523,7 +1532,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           worldVisible={worldPainted}
           campaignName="Wildz"
           creationLibrary={creationAccountLibrary}
-          character={campaignCharacter} look={equipped}
+          character={campaignCharacter} look={equipped} studioDelivery={delivery}
           returningBeans={!!wardrobeScope && beanReturn===wardrobeScope}
           onCloseBeans={()=>setBeanReturn("")}
           enabled={!standaloneMarket}
@@ -1621,6 +1630,27 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             studio={viewingOwnProfile && identity && campaignCharacter ? {
               character: campaignCharacter, identityKey: ownerUsername, keyId: identity.keyId,
               ownerHandle: wardrobeOwner,
+              delivering:!!delivery?.preview,
+              onSettled:standaloneMarket?undefined:preview=>{
+                const scope=wardrobeScope, token={};
+                const active=()=>deliveryToken.current===token && continuityRef.current?.session.keyId===identity.keyId;
+                deliveryToken.current=token;
+                setStudioDelivery({scope,preview,message:"Paid · Previewing your look while the originals arrive."});
+                closeShellOverlay();
+                return {
+                  checkCurrent(){if(!active())throw Error("Reopen this order with the original explorer.");},
+                  finish(saved){
+                    if(!active())return;
+                    deliveryToken.current=null;
+                    if(saved){
+                      setWorn({scope,look:{...saved,portrait:preview.portrait}});
+                      window.dispatchEvent(new Event("wildz:studio:restored:"+identity.keyId));
+                    }
+                    setStudioDelivery({scope,message:saved?"Originals saved · Your new look is equipped.":
+                      "Paid · Reopen Style explorer to finish delivery without paying again."});
+                  }
+                };
+              },
               returning: studioReturn===wardrobeScope ? ()=>setStudioReturn("") : undefined,
               scope: wardrobeScope, equipped, onEquip: look => setWorn({scope: wardrobeScope, look})
             } : undefined}

@@ -25,7 +25,9 @@ export async function readPhotoPass(keyId:string,owner:string){
   const held=await db.read("meta",passKey(keyId));
   return held ? !!await openPhotoPass(held,keyId,owner) : false;
 }
-export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBusy,busy,save,onRate,resuming,onBeans,prepareOnOpen,details,notice,held}:{
+export type StudioDelivery = {checkCurrent():void; finish(verified?:Look):void};
+export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBusy,busy,save,onRate,resuming,onBeans,prepareOnOpen,details,notice,held,onSettled}:{
+  onSettled?():StudioDelivery;
   details?():void;notice?:string;held?:boolean;
   onBeans?(credit:Awaited<ReturnType<typeof openBeanDelivery>>):Promise<void>;
   prepareOnOpen?:boolean;resuming?:boolean;cart:StudioCart;scope:string;keyId:string;owner:string;selection:Selection;busy:boolean;
@@ -59,8 +61,10 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
     if(!background)onBusy(true);
     setStep(phase==="pay"?"Authorizing…":phase==="resume"?"Finding order…":phase==="fund"?"Opening card…":details?"Pricing…":"Reviewing…");
     setNote(phase==="fund"?"Preparing card checkout…":phase==="pay"?"Confirming the payment to @wildz…":phase==="resume"?"Checking your saved order…":"Checking your wallet and the selected pieces…");
+    let deliveryHost:StudioDelivery|undefined;
     const current=()=>{
-      if(!live.current)throw Error("Reopen the original explorer’s Studio.");
+      if(deliveryHost)deliveryHost.checkCurrent();
+      else if(!live.current)throw Error("Reopen the original explorer’s Studio.");
       return {keyId,ownerHandle:owner};
     };
     try {
@@ -86,10 +90,18 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         resumeDelivery,
         checkCurrent:current,onPaid:()=>{
           setPaid(true);setStep("Delivering…");setNote("Payment verified · Adding your pieces to Owned…");
+          // The shell can take over the *same* paid stream after Studio
+          // unmounts. No sign, lock, send or new review runs after handoff.
+          if(!cart.beans && !cart.photo && cart.ids.length && onSettled)deliveryHost=onSettled();
         },onProgress:count=>{
           current();
+          setStep("Delivering…");
           setNote("Payment verified · Received "+count+" of "+cart.ids.length+" pieces");
-        },onRefresh:()=>{setStep("Connecting…");setNote("Refreshing your wallet session…");}
+        },onRefresh:()=>{setStep("Connecting…");setNote("Refreshing your wallet session…");},
+        onRefreshed:()=>{
+          setStep(action==="deliver"?"Checking order…":"Pricing…");
+          setNote(action==="deliver"?"Connected · Checking the saved transfer…":"Connected · Checking your wallet…");
+        }
       });
       const savedOrder=await readStudioOrder(scope);
       current();
@@ -273,7 +285,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       });
       current();
       if(delivery.review){
-        if(paid)throw Error("Finish the original delivery. No additional payment is needed.");
+        if(paid || deliveryHost)throw Error("Finish the original delivery. No additional payment is needed.");
         if(submitted==="unreadable")throw Error("Your wallet history is unavailable. Keep this order and check it again before paying.");
         const {quote,staged,topupUsdCents}=delivery.review;
         const refreshed=studioOrder(cart,keyId,owner,quote);
@@ -300,13 +312,16 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         current();onComplete();return;
       }
       const equipped=await retainPurchase(scope,owner,delivery.originals,order,{selection:pending.selection,checkCurrent:current});
-      current();onComplete(equipped);
+      current();
+      if(deliveryHost)deliveryHost.finish(equipped);
+      else onComplete(equipped);
     } catch(error){
+      deliveryHost?.finish();
       if(live.current)setNote(error instanceof Error && error.message ? error.message:"Reopen your order to continue.");
     } finally {
       if(live.current)setStep("");
       running.current=false;
-      if(!background)onBusy(false);
+      if(!background && live.current)onBusy(false);
     }
   }
   const compact=details && !busy && !resuming && (phase==="pay" || (phase==="review" && !!step));
