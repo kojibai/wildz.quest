@@ -6,7 +6,7 @@ import { admitWildzMarketConnectQuoteV128, type WildzMarketConnectQuoteV128 } fr
 import { SPARK_BEANS, REST_BEANS, SHORTFALL_CENTS_PER_BEAN } from "../play/fusion-plan";
 
 export const PHOTO_FACE_CENTS = 499;
-export type StudioCart = { character: WildzCharacterGenesis; ids: string[]; photo: boolean; cents: number; beans?: {quantity:number; lot:string} };
+export type StudioCart = { character: WildzCharacterGenesis; ids: string[]; designs?: string[]; photo: boolean; cents: number; beans?: {quantity:number; lot:string} };
 export const studioDigest = (input: unknown) => sha256PortableBasis(canonicalPortableCardJson(input)).slice(7);
 
 export function primaryDesigns(cart: StudioCart, keyId: string, owner: string) {
@@ -17,7 +17,7 @@ export function primaryDesigns(cart: StudioCart, keyId: string, owner: string) {
   if (beans !== undefined && (!beans || cart.ids.length || cart.photo || !Number.isSafeInteger(beans.quantity)
     || beans.quantity < 1 || beans.quantity > SPARK_BEANS + 2 * REST_BEANS ||
     typeof beans.lot !== "string" || !/^[a-f0-9]{32}$/.test(beans.lot))) throw Error("Invalid Trail Bean order.");
-  const {items,total} = beans ? {items:[], total: beans.quantity * SHORTFALL_CENTS_PER_BEAN} : cart.photo ? {items: [], total: PHOTO_FACE_CENTS} : reviewPrimary(character,cart.ids,new Set());
+  const {items,total} = beans ? {items:[], total: beans.quantity * SHORTFALL_CENTS_PER_BEAN} : cart.photo ? {items: [], total: PHOTO_FACE_CENTS} : reviewPrimary(character,cart.ids,new Set(),cart.designs);
   const ids = items.map(p => p.id);
   if (total !== cart.cents || !ids.every((id,i)=>id===cart.ids[i])) throw Error("The reviewed price or designs changed.");
   const editions = beans ? [studioDigest(["trail-beans",keyId,beans.lot,beans.quantity])] : cart.photo ? [studioDigest(["photo-face",keyId])] : ids;

@@ -12,15 +12,39 @@ export async function restoreStudio(character:WildzCharacterGenesis,owner:string
   if(owner===tailor)return false;
   const photoId=studioDigest(["photo-face",keyId]);
   const missing=await store.missingPurchases(keyId,collection(character).map(item=>item.id),photoId);
-  if(!missing.size || signal.aborted)return false;
-  const query=new URLSearchParams({keyId,owner});
-  for(const id of missing)query.append("edition",id);
-  const response=await fetcher("/api/wilds/wardrobe/restore?"+query,{
-    credentials:"same-origin",cache:"no-store",redirect:"error",signal
-  });
-  if(!response.ok)return false;
-  const {originals}=await response.json();
-  if(!Array.isArray(originals) || originals.length>missing.size)return false;
+  if(signal.aborted)return false;
+  async function read(ids:string[],discover=false) {
+    const query=new URLSearchParams({keyId,owner});
+    if(discover)query.set("discover","1");
+    for(const id of ids)query.append("edition",id);
+    const response=await fetcher("/api/wilds/wardrobe/restore?"+query,{
+      credentials:"same-origin",cache:"no-store",redirect:"error",signal
+    });
+    if(!response.ok)return null;
+    const page=await response.json();
+    if(!Array.isArray(page.originals) || page.originals.length>ids.length ||
+      page.originals.some((row:{id:string})=>!row || !ids.includes(row.id)))return null;
+    return page;
+  }
+  const initial=await read([...missing],true);
+  if(!initial)return false;
+  const {originals,hints}=initial;
+  if(Array.isArray(hints) && hints.length){
+    const ids=hints.filter(id=>typeof id==="string" && /^[a-f0-9]{64}$/.test(id) && !missing.has(id));
+    const extra=await store.missingPurchases(keyId,ids,photoId);
+    extra.delete(photoId);
+    const pending=[...extra];
+    // A single payment may span pages, including the original collection.
+    // Gather all parts before the custody reader verifies complete orders.
+    for(let offset=0;offset<pending.length;offset+=21){
+      const batch=pending.slice(offset,offset+21);
+      const page=await read(batch).catch(()=>null);
+      signal.throwIfAborted();
+      if(!page)continue;
+      for(const id of batch)missing.add(id);
+      originals.push(...page.originals);
+    }
+  }
   const deliveries=new Map<string,StyleOriginal>();
   for(const row of originals){
     if(!row || !missing.has(row.id) || deliveries.has(row.id) || typeof row.bytes!=="string" ||

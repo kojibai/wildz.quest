@@ -848,3 +848,122 @@ test("pre-purchase identity reopens later Studio deliveries once, offline, witho
   assert.equal(await refresh(rows),false);
   assert.deepEqual((await reopened.loadCloset(scope,aliceHandle)).pieces.map(item=>item.id),[purchased[1].id]);
 });
+
+test("personal racks cover thirteen paid slots, remain stable and isolate explorers and creature palettes",async()=>{
+  const {styleSlots,designCode,fromDesignCode,extendedCodes}=await import("../src/features/wardrobe/styles");
+  const {inspiration,themes,patternAt}=await import("../src/features/wardrobe/atelier");
+  const {browseEditions,sortEditions,styleSet}=await import("../src/features/wardrobe/studio-catalog");
+  const {sealCollectedCard}=await import("../src/features/play/portable-card");
+  const {creatureForms}=await import("../src/features/play/creature-catalog");
+  const {primaryDesigns}=await import("../src/features/wardrobe/primary");
+  const card=sealCollectedCard({formId:creatureForms.find(entry=>entry.stage===1)!.id,ownerReceizId:aliceHandle,
+    encounterId:"personal-studio",capturedAt:"2026-01-01T00:00:00.000Z"});
+  const source=inspiration(alice,card);
+  assert.equal(source,inspiration(structuredClone(alice),structuredClone(card)));
+  assert.notEqual(source,inspiration(alice));
+  assert.notEqual(source,inspiration(bob,card));
+  const all=styleSlots.flatMap(slot=>browseEditions(alice.digest,source,slot,[],new Set(),-1));
+  for(const slot of styleSlots){
+    const rack=browseEditions(alice.digest,source,slot,pieces,new Set(),-1);
+    const paged=Array.from({length:Math.ceil(rack.length/12)},(_,page)=>
+      browseEditions(alice.digest,source,slot,pieces,new Set(),-1,page)).flat();
+    assert.deepEqual(paged,rack);
+  }
+  assert.equal(styleSlots.length,13);
+  assert.equal(themes.length,18);
+  assert.equal(new Set(all.map(p=>p.id)).size,1404);
+  for(const item of all){
+    assert.ok(craftsmanship(item).cents>0);
+    assert.deepEqual(fromDesignCode(designCode(item)),item);
+    assert.match(item.color,/^#[a-f0-9]{6}$/);
+    assert.notEqual(item.id,fromDesignCode(designCode(item).replace(alice.digest,bob.digest)).id);
+  }
+  const ranked=sortEditions(all,"price");
+  assert.equal(craftsmanship(ranked.at(-1)!).cents,19950);
+  const locked=new Set(["outfit"] as const);
+  const look=styleSet(alice.digest,source,{outfit:first},locked,new Set(),17,undefined,()=>0);
+  assert.equal(look.outfit,first);
+  assert.equal(look.wings!.pattern,patternAt(source,17,0));
+  const issued=new Set([look.wings!.id]);
+  assert.ok(!browseEditions(alice.digest,source,"wings",[],issued,-1).some(row=>issued.has(row.id)));
+  const {items,total}=priceLook(look,[]);
+  const ids=items.map(i=>i.id), designs=extendedCodes(items);
+  const cart={character:alice,ids,designs,cents:total,photo:false};
+  assert.deepEqual(primaryDesigns(cart,alice.identityRef,aliceHandle).items,items);
+  assert.throws(()=>primaryDesigns({...cart,cents:total-1},alice.identityRef,aliceHandle));
+  assert.throws(()=>reviewPrimary(alice,ids,issued,designs));
+  assert.throws(()=>reviewPrimary(alice,ids,new Set(),designs.slice(1)));
+  assert.throws(()=>reviewPrimary(bob,ids,new Set(),designs));
+  assert.throws(()=>reviewPrimary(alice,ids,new Set(),[...designs,designs[0]]));
+});
+
+test("expanded designs restore across lookup pages only as a complete verified order, then equip and reopen offline",async()=>{
+  const {inspiration}=await import("../src/features/wardrobe/atelier");
+  const {styleSet,previewDesigns}=await import("../src/features/wardrobe/studio-catalog");
+  const {extendedCodes}=await import("../src/features/wardrobe/styles");
+  const {restoreStudio}=await import("../src/features/wardrobe/restore-studio");
+  const {fieldLookHint}=await import("../src/features/wardrobe/field-look");
+  const {sanitizePublicWildzProfile}=await import("../src/features/profile/public-profile");
+  const {artifacts,encode}=await fixture();
+  const look=styleSet(alice.digest,inspiration(alice),{outfit:first},new Set(["outfit"]),new Set(),16,undefined,()=>0);
+  const selection=selectedIds(look),{items,total}=priceLook(look,[]);
+  const settlement={state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:total,
+    purchaseId:"market:purchase:"+"3".repeat(64),transferId:"25555555-5555-4555-8555-555555555555",
+    receiptDigest:"f".repeat(64),amountPhiMicro:"3385"} as const;
+  const rows=await Promise.all(items.map(async item=>{
+    const original=await encode(await styleDocument(item,settlement),item.id);
+    return {id:item.id,payloadSha256:original.payloadSha256,bytes:original.exactBytesB64u};
+  }));
+  const hints=[...Array.from({length:20},(_,i)=>i.toString(16).padStart(64,"0")),...rows.map(r=>r.id)];
+  const db=createMemoryWildzContinuityDatabase(),store=wardrobeStore(db,artifacts);
+  await store.saveDraft(scope,selection,extendedCodes(items));
+  const draft=await store.loadCloset(scope,aliceHandle);
+  assert.equal(previewDesigns(alice.digest,draft.designs,draft.issued).length,12);
+  await assert.rejects(store.saveEquipped(scope,aliceHandle,selection));
+  const refresh=(complete:boolean)=>restoreStudio(alice,aliceHandle,new AbortController().signal,store,async url=>{
+    const query=new URL(String(url),"https://wildz.quest").searchParams;
+    const ids=query.getAll("edition");
+    assert.ok(ids.length<=21);
+    return Response.json({originals:rows.filter((r,i)=>ids.includes(r.id) && (complete||i<12)),hints:query.has("discover")?hints:[]});
+  });
+  assert.equal(await refresh(false),false);
+  assert.equal((await store.loadCloset(scope,aliceHandle)).pieces.length,0);
+  assert.equal(await refresh(true),true);
+  assert.deepEqual(await store.saveEquipped(scope,aliceHandle,selection),look);
+  const reopened=wardrobeStore(db,artifacts);
+  const worn=await reopened.readOpeningStyles(scope,aliceHandle);
+  assert.deepEqual(worn,look);
+  const peer=sanitizePublicWildzProfile({username:"alice",explorer:{...alice,look:worn}});
+  assert.equal(fieldLookHint(peer.explorer?.look),fieldLookHint(look));
+  assert.deepEqual(peer.explorer?.look,look);
+  assert.equal("identityRef" in peer.explorer!,false);
+  assert.equal(priceLook(look,(await reopened.loadCloset(scope,aliceHandle)).pieces).total,0);
+});
+
+test("collector construction fits all forms in two indexed meshes and leaves the shared fabric unchanged",async()=>{
+  const {headGeometry,bodyGeometry}=await import("../src/features/wardrobe/adornments");
+  const {textile}=await import("../src/features/wardrobe/textiles");
+  const {inspiration}=await import("../src/features/wardrobe/atelier");
+  const {styleSet}=await import("../src/features/wardrobe/studio-catalog");
+  const {projectWildsExplorerAnatomy}=await import("../src/features/play/wilds-explorer-anatomy");
+  const {createWildsExplorerTorso}=await import("../src/features/play/wilds-explorer-face");
+  const anatomy=projectWildsExplorerAnatomy(aliceHandle);
+  const plain=createWildsExplorerTorso(anatomy);
+  for(const theme of [0,16,17])for(let i=0;i<6;i++){
+    const look=styleSet(alice.digest,inspiration(alice),{},new Set(),new Set(),theme,undefined,()=>i/6);
+    const head=headGeometry(anatomy,look.head,look.frames,look.ears);
+    const body=bodyGeometry(true,look.wings,look.neck,look.belt,look.trim,look.outfit);
+    const jacket=textile(plain,look.outfit);
+    assert.ok((head.index!.count+body.index!.count)/3<7500);
+    for(const geometry of [head,body,jacket]){
+      const positions=geometry.getAttribute("position");
+      assert.equal(positions.count,geometry.getAttribute("color").count);
+      assert.ok(positions.array.every(Number.isFinite));
+      assert.ok(geometry.getAttribute("color").array.every(Number.isFinite));
+      assert.ok(geometry.index!.array.every(index=>index<positions.count));
+      geometry.dispose();
+    }
+    assert.equal(plain.hasAttribute("color"),false);
+  }
+  plain.dispose();
+});

@@ -16,8 +16,9 @@ const PreviewExplorer = memo(WildsExplorer);
 function Lens({ focus }: {focus: Category}) {
   const {camera, invalidate, size} = useThree();
   useLayoutEffect(() => {
-    const [y, distance]: [number, number] = focus === "boots" ? [.24, 1.25] : focus === "cut" || focus === "dye" ?
-      [1.27, 1.16] : focus === "trim" ? [.95, 1.54] : [.80, 3.18];
+    const [y, distance]: [number, number] = focus === "boots" ? [.24, 1.25] : ["cut","head","frames","ears","dye"].includes(focus) ?
+      [1.30, 1.46] : focus === "pants" ? [.5,1.8] : focus==="belt" ? [.79,1.55] :
+      ["trim","sleeves","neck"].includes(focus) ? [.95, 1.74] : [.82, 3.18];
     camera.position.set(0, y + .15, -distance * Math.max(1, .64 * size.height / size.width));
     camera.lookAt(0, y, 0);
     invalidate();
@@ -35,6 +36,7 @@ export function StudioPreview({ character, identityKey, look, focus, profile = f
   character: ExplorerVisual; identityKey: string; look: Look; focus: Category; profile?: boolean;
 }) {
   const [angle, setAngle] = useState(-.22);
+  const turn = focus==="wings" ? Math.PI : 0;
   const drag = useRef<{x:number;angle:number;id:number} | null>(null);
   const portrait = <div className={css.portrait}>
     <WildsExplorerPortrait identityKey={identityKey} digest={character.digest} appearance={dress(projectWildsExplorerAppearance(character),look)}/>
@@ -66,7 +68,7 @@ export function StudioPreview({ character, identityKey, look, focus, profile = f
         <directionalLight position={[-3,4,-4]} intensity={2.6} color="#fff2dc"/>
         <directionalLight position={[2,2,2]} intensity={3.3} color="#8fffea"/>
         <Suspense fallback={null}>
-          <group rotation={[0,angle,0]}>
+          <group rotation={[0,angle+turn,0]}>
             <PreviewExplorer character={character} look={look} identityKey={identityKey} style={character.gender} worldPosition={origin}/>
           </group>
         </Suspense>

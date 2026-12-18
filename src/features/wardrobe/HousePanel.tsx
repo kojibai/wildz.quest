@@ -32,7 +32,7 @@ export function HousePanel({item, pending, issued, busy, notice, onBack, onPrevi
         preview(piece(seed,item.category,item.pattern));
       }}><Dices size={18}/> New variation</button>
       <label>Preview another design
-        <input autoComplete="off" maxLength={90} value={code} spellCheck={false}
+        <input autoComplete="off" maxLength={100} value={code} spellCheck={false}
           placeholder="Paste a design code" disabled={busy}
           onChange={e=>{setCode(e.target.value); setError("");}}/>
       </label>

@@ -4,9 +4,9 @@ const vaultDeliveries = new WeakSet<object>();
 export const hasWildzProfileVaultDelivery = (profile: object) => vaultDeliveries.has(profile);
 
 /** Public profile loading carries no publication, Wallet or signing runtime. */
-export async function fetchPublicWildzProfile(username: string, fetcher: typeof fetch = globalThis.fetch, options: { signal?: AbortSignal } = {}) {
+export async function fetchPublicWildzProfile(username: string, fetcher: typeof fetch = globalThis.fetch, options: { signal?: AbortSignal; outfit?:boolean } = {}) {
   const handle = canonicalWildzHandle(username);
-  const response = await fetcher(`/api/profiles/${encodeURIComponent(handle.slice(1))}`, {
+  const response = await fetcher(`/api/profiles/${encodeURIComponent(handle.slice(1))}${options.outfit?"?view=outfit":""}`, {
     signal: options.signal, cache: "no-store", credentials: "omit",
     headers: { accept: "application/json", "cache-control": "no-cache" }
   });

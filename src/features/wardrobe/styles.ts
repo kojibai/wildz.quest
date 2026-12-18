@@ -3,10 +3,8 @@ import type { WildsExplorerAppearance } from "../play/wilds-explorer-appearance"
 import { sha256PortableBasis } from "../play/portable-card";
 
 export const tailor = "wildz.receiz.id";
-export const categories = ["outfit", "cut", "dye", "trim", "boots"] as const;
-export type Category = typeof categories[number];
-export const labels = { outfit: "Outfits", cut: "Hair", dye: "Dyes", trim: "Trims", boots: "Boots" };
-export const prices = { outfit: 399, cut: 249, dye: 99, trim: 149, boots: 199 };
+import { categories, styleSlots, prices, firstPattern, luxury, shapeOf, atelierDesign, type Category } from "./atelier";
+export { categories, styleSlots, labels, prices, type Category } from "./atelier";
 export const money = (cents: number) => "$" + (cents / 100).toFixed(2);
 
 const designs = {
@@ -56,10 +54,16 @@ const grades = [
   {name:"Eternal",  minimum:991, multiplier:12,  tone:"#99fff9", finish:"Starlight", rank:4}
 ] as const;
 
+// Collector finishes have explicit prices. Keep all pre-existing grade
+// thresholds, the edition digest and legacy settlement totals unchanged.
+const collector = [
+  {name:"Celestial", multiplier:25, tone:"#9defff", finish:"Prismatic",rank:4},
+  {name:"Sovereign", multiplier:50, tone:"#ffda72", finish:"Gilded",rank:4}
+] as const;
 export function craftsmanship(item:Piece) {
   const score = 1 + Math.floor(parseInt(item.id.slice(-8),16) * 1000 / 0x100000000);
-  const grade = grades.reduce((best,entry) => score >= entry.minimum ? entry : best);
-  const detail = {cut:"sheen",dye:"highlights",trim:"insignia",boots:"leather",outfit:"weave"}[item.category];
+  const grade = collector[luxury(item.pattern)-1] ?? grades.reduce((best,entry) => score >= entry.minimum ? entry : best);
+  const detail = {cut:"sheen",dye:"highlights",trim:"insignia",boots:"leather",outfit:"weave",head:"crest",frames:"rims",ears:"jewels",wings:"plumes",neck:"pendant",sleeves:"cloth",pants:"fabric",belt:"buckle"}[item.category];
   return {...grade, score, perk:grade.finish+" "+detail, cents:Math.round(prices[item.category]*grade.multiplier)};
 }
 export type Look = Partial<Record<Category, Piece>> & { portrait?: import("./face-fit").FaceFit };
@@ -74,10 +78,12 @@ function tint(hex: string, seed: string) {
   }).join("");
 }
 export function piece(origin: string, category: Category, pattern: number): Piece {
-  if (!/^[a-f0-9]{64}$/.test(origin) || !categories.includes(category) || !Number.isInteger(pattern)
-    || pattern < 0 || pattern >= designs[category].length) throw Error("Unknown explorer design.");
-  const [name, primary, secondary, profile] = designs[category][pattern] as readonly string[];
+  if (!/^[a-f0-9]{64}$/.test(origin) || !styleSlots.includes(category) || !Number.isSafeInteger(pattern) || pattern < 0) throw Error("Unknown explorer design.");
   const id = sha256PortableBasis(`wildz:style:1:${origin}:${category}:${pattern}`).slice(7);
+  if (pattern >= firstPattern) return {id,origin,category,pattern,...atelierDesign(category,pattern,id)};
+  const entry = designs[category as typeof categories[number]]?.[pattern];
+  if (!entry) throw Error("Unknown explorer design.");
+  const [name, primary, secondary, profile] = entry as readonly string[];
   return { id, origin, category, pattern, name: name!, color: tint(primary!,id),
     ...(secondary ? {contrast: tint(secondary,id.slice(6))} : {}), ...(profile ? {profile} : {}) };
 }
@@ -95,7 +101,7 @@ export function collection(character: WildzCharacterGenesis) {
 
 export function selectedIds(look: Look): Selection {
   const ids: Selection = {};
-  for (const slot of categories) if (look[slot]) ids[slot] = look[slot]!.id;
+  for (const slot of styleSlots) if (look[slot]) ids[slot] = look[slot]!.id;
   return ids;
 }
 export function resolveLook(selection: Selection, pieces: readonly Piece[]) {
@@ -105,7 +111,7 @@ export function resolveLook(selection: Selection, pieces: readonly Piece[]) {
 }
 export function randomLook(pool: readonly Piece[], current: Look, sample = Math.random) {
   const next = {...current};
-  for (const slot of categories) {
+  for (const slot of styleSlots) {
     const available = pool.filter(item => item.category === slot && item.id !== current[slot]?.id);
     if (available.length) next[slot] = available[Math.floor(sample()*available.length)]!;
   }
@@ -113,7 +119,7 @@ export function randomLook(pool: readonly Piece[], current: Look, sample = Math.
 }
 export function priceLook(look: Look, owned: readonly Piece[]) {
   const ids = new Set(owned.map(entry => entry.id));
-  const items = categories.flatMap(slot => {
+  const items = styleSlots.flatMap(slot => {
     const item = look[slot];
     return item && !ids.has(item.id) ? [item] : [];
   });
@@ -121,7 +127,7 @@ export function priceLook(look: Look, owned: readonly Piece[]) {
 }
 
 export function dress(base: WildsExplorerAppearance, look?: Look): WildsExplorerAppearance {
-  if (!look || (!look.portrait && !categories.some(slot=>look[slot]))) return base;
+  if (!look || (!look.portrait && !styleSlots.some(slot=>look[slot]))) return base;
   const {cut, dye, outfit, trim, boots} = look;
   const grade = (item?:Piece) => item ? craftsmanship(item).rank : 0;
   const hairRank = Math.max(grade(cut), grade(dye));
@@ -133,18 +139,32 @@ export function dress(base: WildsExplorerAppearance, look?: Look): WildsExplorer
     ...(cut && {hairProfile: cut.profile!, cutSeed: cut.id}),
     ...(dye && {hair: dye.color}),
     ...(outfit && {outfitPrimary: outfit.color, outfitSecondary: outfit.contrast!, outfitProfile: outfit.profile!,
-      materialRoughness: [.52,.76,.88,.68,.39,.48][outfit.pattern]!}),
+      materialRoughness: [.52,.76,.88,.68,.39,.48][shapeOf(outfit.pattern)]!}),
     ...(trim && {trim: trim.color, signatureSeed: parseInt(trim.id.slice(0,8),16)/0xffffffff,
-      signatureMark: ["star-seed","crescent","spiral","river","mountain","sprout"][trim.pattern]!}),
-    ...(boots && {boots: boots.color})
+      signatureMark: ["star-seed","crescent","spiral","river","mountain","sprout"][shapeOf(trim.pattern)]!}),
+    ...(boots && {boots: boots.color}),
+    ...(look.pants && {trousers:look.pants.color}),
+    ...(look.sleeves && {sleeves:look.sleeves.color}),
+    ...(look.head && {headwear:look.head}),
+    ...(look.frames && {frames:look.frames}),
+    ...(look.ears && {earrings:look.ears})
   };
 }
 
 // Resolve a primary review strictly against this explorer's finite collection.
 // Already issued designs never rotate back into the primary rack after resale.
-export function reviewPrimary(character: WildzCharacterGenesis, requested: readonly string[], issued: ReadonlySet<string>) {
-  if (!requested.length || requested.length > categories.length) throw Error("Choose up to one piece per category.");
+export function reviewPrimary(character: WildzCharacterGenesis, requested: readonly string[], issued: ReadonlySet<string>, codes: readonly string[] = []) {
+  if (!requested.length || requested.length > styleSlots.length) throw Error("Choose up to one piece per category.");
   const available = collection(character);
+  if (!Array.isArray(codes) || codes.length > requested.length) throw Error("Invalid explorer designs.");
+  const seen = new Set<string>();
+  for (const code of codes) {
+    const item = fromDesignCode(code);
+    if (item.origin !== character.digest || item.pattern < firstPattern || seen.has(item.id) || !requested.includes(item.id))
+      throw Error("Wrong explorer design.");
+    seen.add(item.id);
+    available.push(item);
+  }
   const look: Look = {};
   for (const id of requested) {
     const item = available.find(candidate => candidate.id === id);
@@ -156,7 +176,9 @@ export function reviewPrimary(character: WildzCharacterGenesis, requested: reado
 
 // A shareable recipe for a preview. No identity secrets, payment or ownership.
 export const designCode = (item: Piece) => ["WZ1",item.origin,item.category,item.pattern].join(".");
+export const extendedCodes = (items: readonly Piece[]) => items.filter(item=>item.pattern>=firstPattern).map(designCode);
 export function fromDesignCode(code: string): Piece {
+  if (typeof code !== "string" || code.length>100) throw Error("Invalid design code.");
   const [,origin,category,pattern] = code.split(".");
   const item = piece(origin!,category as Category,Number(pattern));
   if (designCode(item) !== code) throw Error("Invalid design code.");

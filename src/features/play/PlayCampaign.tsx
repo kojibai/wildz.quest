@@ -13,6 +13,7 @@ import {isLivingCardHistoryDescendant} from "./living-card-proof";
 import {justEarnedEvolution} from "./wilds-evolution-odds";
 import { trailCard, trailPartyPositions } from "./trail-card-index";
 import {WildsCampControls} from "./WildsCampControls";
+import {fieldLookHint} from "../wardrobe/field-look";
 import { dress, type Look } from "../wardrobe/styles";
 import { WildsExplorerPortrait } from "./WildsExplorerPortrait";
 import { projectWildsExplorerAppearance } from "./wilds-explorer-appearance";
@@ -1094,7 +1095,9 @@ export function PlayCampaign({
   const roamingPresenceReader = useRef<() => readonly WildsRoamingPresenceUpload[]>(() => []);
   const buildSignals = useMemo(() => createBuildSignals(ownerReceizId), [ownerReceizId]);
   const walkingReaders = campaignHooks.useWalkingReaders(physicalCrewTrips, embodiedAudioSources, state.player, roamingPresenceReader);
+  const outfitHint=useMemo(()=>fieldLookHint(look),[look]);
   const multiplayer = useWildsMultiplayer({
+    outfitHint,
     buildSignals,
     // Global presence is available to every internet-connected explorer.
     // networkEnabled still protects canonical world writes, but must not turn

@@ -69,6 +69,7 @@ export function sameWildsMultiplayerPresence(left: WildsPresence[], right: Wilds
       && player.playerId === candidate.playerId
       && player.handle === candidate.handle
       && player.style === candidate.style
+      && player.outfitHint === candidate.outfitHint
       && sameOrigin(player.origin,candidate.origin)
       && player.x === candidate.x
       && player.z === candidate.z
@@ -131,6 +132,7 @@ export type WildsMultiplayerController = ReturnType<typeof useWildsMultiplayer>;
 
 type WalkingPose = {dx:number; dz:number} | null;
 type WalkingInputs = {
+  outfitHint?:string;
   supportCards?: readonly PortableCardAsset[];
   readWalkingPose?: (id: string) => WalkingPose | undefined;
   supportAdmission?: (card: PortableCardAsset) => WildzVaultCardMembershipProof | null;
@@ -153,6 +155,7 @@ export function buildWildsMultiplayerHeartbeatBody(input: WalkingInputs & WorldP
     roomKey: input.roomKey,
     guestId: input.guestId,
     style: input.style,
+    ...(input.outfitHint ? {outfitHint:input.outfitHint} : {}),
     ...(input.origin ? {origin:input.origin} : {}),
     x: input.x,
     z: input.z,
@@ -307,6 +310,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
           roomKey,
           guestId,
           style: current.style,
+          outfitHint:current.outfitHint,
           origin: current.position.origin,
           x: current.position.x,
           z: current.position.z,

@@ -30,6 +30,7 @@ export type WildsPresence = WorldPoint & {
   practice: boolean;
   activeCard: PvpCard;
   play?: import("./wilds-field-play").FieldPlay;
+  outfitHint?: string;
   walkingParty?: readonly WildsWalkingMate[];
   /** Expiring owner-reported discovery, never custody or battle authority. */
   roamingCreatures?: readonly WildsRoamingCreaturePresence[];

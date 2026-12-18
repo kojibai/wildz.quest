@@ -13,7 +13,7 @@ type SealPort = {
 // bytes, provenance, signing token, seal key or settlement conditions.
 export function approvedHouseDesign(body: unknown) {
   if (!body || typeof body !== "object" || Object.keys(body).sort().join(",") !== "code,confirmEdition"
-      || !("code" in body) || typeof body.code !== "string" || body.code.length > 90
+      || !("code" in body) || typeof body.code !== "string" || body.code.length > 100
       || !("confirmEdition" in body)) throw Error("Invalid issuance request.");
   const item = fromDesignCode(body.code);
   if (item.id !== body.confirmEdition) throw Error("Design changed.");

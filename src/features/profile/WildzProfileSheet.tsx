@@ -12,6 +12,8 @@ import { ProfileExplorer } from "./ProfileExplorer";
 import { WildsBodyReadout } from '../play/command-center/WildsBodyReadout';
 import { useWildsBodyReadout, type WildsBodyReadoutInput } from '../play/use-wilds-body-readout';
 import dynamic from "next/dynamic";
+import { EditionWelcome } from "../wardrobe/EditionWelcome";
+import type { Piece } from "../wardrobe/styles";
 import type { StudioProps } from "../wardrobe/ExplorerStudio";
 import { Shirt, Camera, Check, CloudUpload, Download, Link, LoaderCircle, Pencil, Share2, Upload, X } from "lucide-react";
 import Image from "next/image";
@@ -185,6 +187,12 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
 
   const returning=studio?.returning;
   const [styling, setStyling] = useState(false);
+  const [delivery,setDelivery]=useState<{scope:string;pieces:Piece[]}>();
+  useEffect(()=>{
+    if(!delivery)return;
+    const timer=setTimeout(()=>setDelivery(undefined),6000);
+    return ()=>clearTimeout(timer);
+  },[delivery]);
   useEffect(() => {
     if (!active) setStyling(false);
     else if (returning && editable) { setStyling(true); returning(); }
@@ -199,8 +207,11 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
     </div>{editable ? <button className="wildz-profile-edit-trigger" aria-label="Edit profile" aria-pressed={editing} onClick={() => setEditing((value) => !value)} type="button"><Pencil aria-hidden="true" size={18} /></button> : null}</header>
 
     {editable && studio && <>
-      <button className="wildz-studio-trigger" type="button" aria-haspopup="dialog" onClick={() => setStyling(true)}><Shirt size={18}/> Style explorer</button>
-      {active && styling && <Studio key={studio.scope} {...studio} avatar={profile.avatarImageUrl} onClose={() => setStyling(false)} />}
+      <button className="wildz-studio-trigger" style={{position:"relative"}} type="button" aria-haspopup="dialog"
+        onClick={() => {setDelivery(undefined);setStyling(true);}}><Shirt size={18}/> Style explorer
+        {delivery?.scope===studio.scope && <EditionWelcome pieces={delivery.pieces}/>}
+      </button>
+      {active && styling && <Studio key={studio.scope} {...studio} creatures={vaultAssets} onAcquired={pieces=>setDelivery({scope:studio.scope,pieces})} avatar={profile.avatarImageUrl} onClose={() => setStyling(false)} />}
     </>}
     {body ? <WildsBodyReadout body={body} /> : null}
     {editable && publicationDetailsOpen && publicationStatus !== "published" ? <section className="wildz-profile-publication" aria-label="Profile publication">

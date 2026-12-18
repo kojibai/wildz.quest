@@ -6,7 +6,10 @@ import { CallHandset } from "./CallHandset";
 import { WildsHandLight } from "./WildsTrailFire";
 import type { TrailLight } from "./wilds-trail-light";
 import type { WildsExplorerAppearance } from "./wilds-explorer-appearance";
-import { dress, type Look } from "../wardrobe/styles";
+import { Headwear, Regalia } from "../wardrobe/ExplorerAdornments";
+import { textile } from "../wardrobe/textiles";
+import { firstPattern } from "../wardrobe/atelier";
+import { dress, type Piece, type Look } from "../wardrobe/styles";
 import type {WildsEquipmentControlState} from './wilds-equipment-controls';
 
 import { writeWildsExplorerDisturbance, writeWildsWaterContacts } from "./wilds-environment-response";
@@ -118,20 +121,27 @@ function explorerLimbGeometry(shape: ExplorerLimbShape) {
   return geometry;
 }
 
-function ExplorerHair({ anatomy, profile, color, seed, texture, rank=0 }: ReturnType<typeof projectWildsExplorerHair> & {
-  anatomy: ReturnType<typeof projectWildsExplorerAnatomy>; texture: THREE.Texture; rank?:number
+function useTextile<T extends THREE.BufferGeometry>(base:T,item?:Piece,color?:string){
+  const cloth=useMemo(()=>textile(base,item,color),[base,item,color]);
+  useEffect(()=>()=>{if(cloth!==base)cloth.dispose();},[cloth,base]);
+  return cloth;
+}
+
+function ExplorerHair({ detail, anatomy, profile, color, seed, texture, rank=0 }: ReturnType<typeof projectWildsExplorerHair> & {
+  anatomy: ReturnType<typeof projectWildsExplorerAnatomy>; texture: THREE.Texture; rank?:number; detail?:Piece
 }) {
   const geometry = useMemo(() => createWildsExplorerHair(anatomy, profile, seed), [anatomy, profile, seed]);
   useEffect(() => () => geometry.dispose(), [geometry]);
+  const styled=useTextile(geometry,detail,color);
   return (
-    <mesh castShadow name="rearHair" geometry={geometry}>
-      <meshStandardMaterial vertexColors map={texture} color={color} roughness={.74-rank*.10} emissive={rank===2?"#dd7924":color} emissiveIntensity={[0,.02,.095,.16,.24][rank]} />
+    <mesh castShadow name="rearHair" geometry={styled}>
+      <meshStandardMaterial vertexColors map={texture} color={styled===geometry?color:"#ffffff"} roughness={.74-rank*.10} emissive={rank===2?"#dd7924":color} emissiveIntensity={[0,.02,.095,.16,.24][rank]} />
     </mesh>
   );
 }
 
 function LimbSegment({
-  color,
+  fabric, color,
   length,
   radius,
   shape
@@ -140,6 +150,7 @@ function LimbSegment({
   length: number;
   radius: number;
   shape: ExplorerLimbShape;
+  fabric?:THREE.BufferGeometry;
 }) {
   const skin = shape === "forearm";
   const cloth = useWildsCharacterTexture(skin ? null : "cloth");
@@ -147,8 +158,8 @@ function LimbSegment({
   const surface = skin ? grain : cloth;
   return (
     <mesh castShadow position={[0, -length / 2, 0]} scale={[radius, length, radius]}>
-      <primitive object={explorerLimbGeometry(shape)} attach="geometry" />
-      <meshStandardMaterial map={surface} color={color} roughness={skin ? .66 : .84} />
+      <primitive object={fabric ?? explorerLimbGeometry(shape)} attach="geometry" />
+      <meshStandardMaterial key={fabric?"woven":"plain"} vertexColors={!!fabric} map={surface} color={fabric?"#ffffff":color} roughness={skin ? .66 : .84} />
     </mesh>
   );
 }
@@ -385,6 +396,8 @@ export function WildsExplorer({
     signatureSeed: 0.5
   };
   const appearance = look ? dress(baseAppearance, look) : baseAppearance;
+  const panels=look?.outfit && look.outfit.pattern>=firstPattern ? look.outfit : undefined;
+  const brooch=look?.trim && look.trim.pattern>=firstPattern ? look.trim : undefined;
   const fit=remote ? undefined : look?.portrait;
   const anatomy=useMemo(()=>projectWildsExplorerAnatomy(identityKey??character?.identityRef??`wildz:explorer:${style}`,fit),[identityKey,character?.identityRef,style,fit]);
   const clothTexture=useWildsCharacterTexture("cloth");
@@ -400,18 +413,24 @@ export function WildsExplorer({
   const slim = renderStyle === 'female';
   const torsoGeometry = useMemo(() => createWildsExplorerTorso(anatomy, torsoWidth, torsoDepth, slim, look?.outfit?.id, appearance.outfitRank),
     [anatomy, torsoWidth, torsoDepth, slim, look?.outfit?.id, appearance.outfitRank]);
+  const jacket=useTextile(torsoGeometry,look?.outfit);
+  const sleeve=useTextile(explorerLimbGeometry("sleeve"),look?.sleeves);
+  const calf=useTextile(explorerLimbGeometry("calf"),look?.pants);
+  const shoes=useTextile(wildsExplorerBootGeometry(),look?.boots);
+  const trouserColor=appearance.trousers ?? appearance.outfitSecondary;
   const trousers = useMemo(() => createWildsExplorerTrousers(slim), [slim]);
   useLayoutEffect(() => {
     const material = trousers.material;
     if (material.map !== clothTexture) { material.map = clothTexture; material.needsUpdate = true; }
-    material.color.set(appearance.outfitSecondary);
-    material.emissive.set(appearance.outfitSecondary);
+    material.color.set(trouserColor);
+    material.emissive.set(trouserColor);
     material.emissiveIntensity = readability.actorEmissive * .6;
     material.roughness = appearance.materialRoughness;
-  }, [trousers, clothTexture, appearance.outfitSecondary, appearance.materialRoughness, readability.actorEmissive]);
+  }, [trousers, clothTexture, trouserColor, appearance.materialRoughness, readability.actorEmissive]);
   useEffect(() => () => { trousers.mesh.skeleton.dispose(); trousers.material.dispose(); }, [trousers]);
-  const chestMark = useMemo(() => remote ? null : createWildsExplorerChestMark(torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed, appearance.signatureMark),
-    [torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed, appearance.signatureMark, remote]);
+  const showMark=!remote || !!look?.trim;
+  const chestMark = useMemo(() => !showMark ? null : createWildsExplorerChestMark(torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed, appearance.signatureMark),
+    [torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed, appearance.signatureMark, showMark]);
   useEffect(() => () => chestMark?.dispose(), [chestMark]);
   const handLamp=useRef<THREE.Group>(null);
   const handGeometry=useMemo(()=>({
@@ -978,18 +997,20 @@ export function WildsExplorer({
     <group name={sleeping ? "wilds-explorer-sleeping" : `wilds-explorer-${renderStyle}`} ref={root} scale={.82*anatomy.height}>
       <group name="hips" position={[0, 0.72, 0]} ref={hips}>
         <primitive object={trousers.mesh} />
-        <Leg rank={appearance.bootRank} boots={appearance.boots ?? appearance.outfitSecondary} side={-1} knee={leftKnee} shin={leftShin} boot={leftBoot} trousers={appearance.outfitSecondary} />
-        <Leg rank={appearance.bootRank} boots={appearance.boots ?? appearance.outfitSecondary} side={1} knee={rightKnee} shin={rightShin} boot={rightBoot} trousers={appearance.outfitSecondary} />
+        <Leg shoes={shoes} calf={look?.pants?calf:undefined} rank={appearance.bootRank} boots={appearance.boots ?? appearance.outfitSecondary} side={-1} knee={leftKnee} shin={leftShin} boot={leftBoot} trousers={trouserColor} />
+        <Leg shoes={shoes} calf={look?.pants?calf:undefined} rank={appearance.bootRank} boots={appearance.boots ?? appearance.outfitSecondary} side={1} knee={rightKnee} shin={rightShin} boot={rightBoot} trousers={trouserColor} />
       </group>
 
       <group name="spine" position={[0, 0.92, 0]} ref={spine}>
         <mesh castShadow position={[0, 0.2, 0]} scale={[torsoWidth, 1, torsoDepth]}>
-          <primitive object={torsoGeometry} attach="geometry" />
-          <meshStandardMaterial vertexColors={!!look?.outfit} map={clothTexture} color={appearance.outfitPrimary} emissive={appearance.outfitPrimary} emissiveIntensity={readability.actorEmissive} roughness={appearance.materialRoughness} />
+          <primitive object={jacket} attach="geometry" />
+          <meshStandardMaterial key={look?.outfit?"woven":"plain"} vertexColors={!!look?.outfit} map={clothTexture} color={jacket===torsoGeometry?appearance.outfitPrimary:"#ffffff"} emissive={appearance.outfitPrimary} emissiveIntensity={readability.actorEmissive} roughness={appearance.materialRoughness} />
         </mesh>
+        {!sleeping && !firstPerson && look && (look.wings || look.neck || look.belt || panels || brooch) &&
+          <Regalia slim={slim} trim={brooch} outfit={panels} wings={look.wings} neck={look.neck} belt={look.belt}/>}
         <ExplorerBackpack remote={remote} accent={appearance.trim ?? appearance.outfitPrimary} aerialPalette={aerialPalette}
           backpackRef={satchel} harnessRef={aerialHarness} leftWingRef={leftWing} rightWingRef={rightWing} />
-        {!remote ? (
+        {showMark ? (
           <>
             <mesh castShadow name={appearance.accessory} position={[-0.13, 0.37, 0.13]} ref={scarf} rotation={[0.18, 0, 0.08]}>
               <capsuleGeometry args={[0.045, 0.23, 5, 8]} />
@@ -1000,15 +1021,17 @@ export function WildsExplorer({
             </mesh>}
           </>
         ) : null}
-        <Arm lamp={handLight ? <group ref={handLamp}><WildsHandLight kind={handLight}/></group> : null} equipment={heldCreationEquipment?.hand==='left'?heldCreationEquipment:undefined} equipmentRef={leftEquipment} wrist={leftWrist} fruitRef={leftFruit} fruitGeometry={fruitGeometry} elbow={leftElbow} shoulder={leftShoulder} side={-1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.left} handMaterial={handMaterial} />
-        <Arm phone={onCall ? <group ref={handset} visible={false} position={[0,-.055,-.026]} rotation={[-Math.PI+.16,-.12,0]}><CallHandset/></group> : null} equipment={heldCreationEquipment?.hand==='right'?heldCreationEquipment:undefined} equipmentRef={rightEquipment} wrist={rightWrist} fruitRef={rightFruit} fruitGeometry={fruitGeometry} elbow={rightElbow} shoulder={rightShoulder} side={1} skin={appearance.skin} sleeve={appearance.outfitSecondary} handGeometry={handGeometry.right} handMaterial={handMaterial} />
+        <Arm fabric={look?.sleeves?sleeve:undefined} lamp={handLight ? <group ref={handLamp}><WildsHandLight kind={handLight}/></group> : null} equipment={heldCreationEquipment?.hand==='left'?heldCreationEquipment:undefined} equipmentRef={leftEquipment} wrist={leftWrist} fruitRef={leftFruit} fruitGeometry={fruitGeometry} elbow={leftElbow} shoulder={leftShoulder} side={-1} skin={appearance.skin} sleeve={appearance.sleeves ?? appearance.outfitSecondary} handGeometry={handGeometry.left} handMaterial={handMaterial} />
+        <Arm fabric={look?.sleeves?sleeve:undefined} phone={onCall ? <group ref={handset} visible={false} position={[0,-.055,-.026]} rotation={[-Math.PI+.16,-.12,0]}><CallHandset/></group> : null} equipment={heldCreationEquipment?.hand==='right'?heldCreationEquipment:undefined} equipmentRef={rightEquipment} wrist={rightWrist} fruitRef={rightFruit} fruitGeometry={fruitGeometry} elbow={rightElbow} shoulder={rightShoulder} side={1} skin={appearance.skin} sleeve={appearance.sleeves ?? appearance.outfitSecondary} handGeometry={handGeometry.right} handMaterial={handMaterial} />
       </group>
 
       <group name="head" visible={!firstPerson || sleeping} position={[0, 1.57, -0.01]} ref={head} scale={[.70, .85, .85]}>
         <mesh castShadow geometry={faceGeometry} name="identity-bound-face">
           <primitive attach="material" object={faceSurface.material} emissive={appearance.skin} emissiveIntensity={readability.actorEmissive * .48}/>
         </mesh>
-        <ExplorerHair anatomy={anatomy} {...hair} rank={appearance.hairRank} seed={appearance.cutSeed ?? hair.seed} texture={hairTexture} />
+        {!sleeping && (look?.head || look?.frames || look?.ears) &&
+          <Headwear anatomy={anatomy} head={look.head} frames={look.frames} ears={look.ears}/>}
+        <ExplorerHair detail={look?.dye && look.dye.pattern>=firstPattern?look.dye:look?.cut} anatomy={anatomy} {...hair} rank={appearance.hairRank} seed={appearance.cutSeed ?? hair.seed} texture={hairTexture} />
       </group>
       {sleeping && !remote ? <Html center position={[.09, 1.66, -.36]} zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
         <span aria-hidden="true" className="wilds-sleep-cue" data-still={readability.motionScale === 0}><i>z</i><i>z</i></span>
@@ -1033,7 +1056,7 @@ export function writeExplorerFruitGrip(wrist: THREE.Mesh | null, fruit: THREE.Me
 }
 
 function Arm({
-  phone,
+  fabric, phone,
   lamp,
   equipment,
   equipmentRef,
@@ -1048,6 +1071,7 @@ function Arm({
   fruitRef,
   fruitGeometry
 }: {
+  fabric?:THREE.BufferGeometry;
   phone?: React.ReactNode;
   lamp?: React.ReactNode;
   equipment?:WildsHeldCreationEquipment;
@@ -1065,7 +1089,7 @@ function Arm({
 }) {
   return (
     <group name={side < 0 ? "leftShoulder" : "rightShoulder"} position={[side * 0.25, 0.43, 0]} rotation={[0, 0, 0, "YXZ"]} ref={shoulder}>
-      <LimbSegment shape="sleeve" color={sleeve} length={0.335} radius={0.085} />
+      <LimbSegment shape="sleeve" fabric={fabric} color={sleeve} length={0.335} radius={0.085} />
       <group name={side < 0 ? "leftElbow" : "rightElbow"} position={[0, -WILDS_UPPER_ARM_LENGTH, 0]} ref={elbow}>
         <LimbSegment shape="forearm" color={skin} length={0.32} radius={0.068} />
         <mesh ref={wrist} args={[handGeometry, handMaterial]} castShadow name={side < 0 ? "leftHand" : "rightHand"} position={[0, -WILDS_FOREARM_LENGTH, 0]} rotation={[0, -side * Math.PI / 2, 0]}>
@@ -1104,16 +1128,16 @@ function wildsExplorerBootGeometry() {
   return boot;
 }
 
-function Leg({ boots, side, knee, shin, boot, trousers, rank=0 }: { boots: string; rank?:number; side: -1 | 1; knee: React.RefObject<THREE.Group | null>; shin: React.RefObject<THREE.Group | null>; boot: React.RefObject<THREE.Group | null>; trousers: string }) {
+function Leg({ shoes, calf, boots, side, knee, shin, boot, trousers, rank=0 }: { shoes:THREE.BufferGeometry; calf?:THREE.BufferGeometry; boots: string; rank?:number; side: -1 | 1; knee: React.RefObject<THREE.Group | null>; shin: React.RefObject<THREE.Group | null>; boot: React.RefObject<THREE.Group | null>; trousers: string }) {
   const leather = useWildsCharacterTexture("leather");
   return (
     <group name={side < 0 ? "leftKnee" : "rightKnee"} position={[side * WILDS_EXPLORER_HIP_HALF_WIDTH, -0.06, 0]} ref={knee}>
       <group name={side < 0 ? "leftShin" : "rightShin"} position={[0, -WILDS_EXPLORER_THIGH, 0]} ref={shin}>
-        <LimbSegment shape="calf" color={trousers} length={0.35} radius={0.078} />
+        <LimbSegment shape="calf" fabric={calf} color={trousers} length={0.35} radius={0.078} />
         <group name={side < 0 ? "leftBoot" : "rightBoot"} ref={boot} position={[0, -WILDS_EXPLORER_SHIN, 0]}>
           <mesh castShadow position={[0, 0, -0.055]} scale={[.09,.07,.17]}>
-            <primitive object={wildsExplorerBootGeometry()} attach="geometry" />
-            <meshStandardMaterial vertexColors map={leather} color={boots} roughness={.83-rank*.13} metalness={rank*.09} emissive={rank===2?"#c67533":boots} emissiveIntensity={rank*.045} />
+            <primitive object={shoes} attach="geometry" />
+            <meshStandardMaterial vertexColors map={leather} color={shoes===wildsExplorerBootGeometry()?boots:"#ffffff"} roughness={.83-rank*.13} metalness={rank*.09} emissive={rank===2?"#c67533":boots} emissiveIntensity={rank*.045} />
           </mesh>
         </group>
       </group>

@@ -3,7 +3,7 @@ import { createReceizClient } from "@receiz/sdk";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
 import { followsStyle, openStyle, openStyleTransfer, type StyleOriginal, type StudioSettlement } from "../../lib/receiz/wildz-wardrobe";
 import type { WildsWalletBearerOpenPort } from "../play/wallet/wilds-wallet-bearer-gift-proof";
-import { categories, craftsmanship, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
+import { styleSlots, craftsmanship, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
 import { isFaceFit } from "./face-fit";
 import { openPhotoPass, passKey } from "./photo-pass";
 
@@ -172,12 +172,17 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
   type Delivery = ReadonlyMap<string,Awaited<ReturnType<typeof openStyle>>>;
   async function readPieces(heads:Heads,handle:string,ids:string[],delivery?:Delivery) {
     const pieces: Piece[] = [];
-    for (const id of ids) {
-      const digest = heads[id];
-      if (!digest) continue;
-      const verified = delivery?.get(id);
-      const source = verified?.original.artifactSha256===digest ? verified : await openHead(id,digest);
-      if (source.derived.ownerReceizId === handle) pieces.push(source.item);
+    // Use the same bounded verification window as receipt reconstruction.
+    // Preserve order and never reuse evidence across deliveries.
+    for(let i=0;i<ids.length;i+=4){
+      const batch=await Promise.all(ids.slice(i,i+4).map(async id=>{
+        const digest=heads[id];
+        if(!digest)return;
+        const verified=delivery?.get(id);
+        const source=verified?.original.artifactSha256===digest ? verified : await openHead(id,digest);
+        if(source.derived.ownerReceizId===handle)return source.item;
+      }));
+      for(const item of batch)if(item)pieces.push(item);
     }
     return pieces;
   }
@@ -186,8 +191,8 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const selection = await database.read<Selection>("meta",lookKey(scope));
     if (!selection) return {};
     const heads = await database.read<Heads>("meta",closetKey(scope)) ?? {};
-    // Only the selected slots (at most five) participate in first paint.
-    const pieces=await Promise.all(categories.map(async slot=>{
+    // Only the selected slots (one per category) participate in first paint.
+    const pieces=await Promise.all(styleSlots.map(async slot=>{
       const id=selection[slot];
       return id ? readPieces(heads,handle,[id]) : [];
     }));
@@ -212,8 +217,10 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const heads = await database.read<Heads>("meta",closetKey(scope)) ?? {};
     const pieces = await readPieces(heads,handle,Object.keys(heads));
     const selection = await database.read<Selection>("meta",lookKey(scope)) ?? {};
-    const draft = await database.read<Selection>("meta",draftKey(scope));
-    return {pieces,issued:new Set(Object.keys(heads)),equipped:resolveLook(selection,pieces),draft};
+    const saved = await database.read<Selection & {designs?:string[]}>("meta",draftKey(scope));
+    const {designs,...ids}=saved??{};
+    const draft=saved?ids:null;
+    return {pieces,issued:new Set(Object.keys(heads)),equipped:resolveLook(selection,pieces),draft,designs};
   }
 
   async function saveEquipped(scope:string,handle:string,selection:Selection) {
@@ -233,8 +240,8 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     });
     return look;
   }
-  function saveDraft(scope:string, selection:Selection) {
-    return database.transaction(["meta"],"readwrite",tx => tx.put("meta",selection,draftKey(scope)));
+  function saveDraft(scope:string, selection:Selection, designs:string[] = []) {
+    return database.transaction(["meta"],"readwrite",tx => tx.put("meta",{...selection,designs},draftKey(scope)));
   }
   async function pendingDesign(scope:string) {
     const code = await database.read<string>("meta",pendingKey(scope));

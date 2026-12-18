@@ -1,3 +1,4 @@
+import {validFieldHint} from "@/features/wardrobe/field-look";
 import {readWorldPoint} from "@/features/play/wilds-world-frame";
 import { NextRequest, NextResponse } from "next/server";
 import { heartbeatWildsPresence, walkingSnapshot } from "@/features/play/multiplayer-ledger";
@@ -43,6 +44,7 @@ export async function POST(request: NextRequest) {
       play: body?.play,
       buildNotice: request.headers.get("x-wildz-activity") ?? undefined,
       activeCard,
+      outfitHint: !actor.practice && validFieldHint(body?.outfitHint) ? body.outfitHint : undefined,
       walkingParty,
       roamingCreatures
     });

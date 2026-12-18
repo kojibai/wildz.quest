@@ -8,7 +8,7 @@ import { openStyle, type StyleOriginal } from "../../lib/receiz/wildz-wardrobe";
 import type { WildsWalletBearerOpenPort } from "../play/wallet/wilds-wallet-bearer-gift-proof";
 import type { WildzMarketFundingPortV128 } from "../market/wildz-market-funding-port-v128";
 import { admitWildsWalletConnectPhiReceipt, createWildsWalletConnectPhiPort, type WildsWalletConnectPhiReceipt } from "../play/wallet/wilds-wallet-connect-phi-port";
-import { craftsmanship, designCode, fromDesignCode, reviewPrimary, tailor } from "./styles";
+import { styleSlots, extendedCodes, craftsmanship, designCode, fromDesignCode, reviewPrimary, tailor } from "./styles";
 import type { wardrobeStore } from "./custody";
 
 type Closet = ReturnType<typeof wardrobeStore>;
@@ -42,7 +42,7 @@ function bindTerms(input:Terms):StyleOrder {
   requireHandle(buyer);
   requireHandle(seller);
   if (buyer === seller || typeof reservationHead !== "string" || !sha.test(reservationHead) ||
-      !Array.isArray(input.items) || input.items.length < 1 || input.items.length > 5) throw Error("Invalid wardrobe order.");
+      !Array.isArray(input.items) || input.items.length < 1 || input.items.length > styleSlots.length) throw Error("Invalid wardrobe order.");
   const sources = new Set<string>(), slots = new Set<string>();
   let total = 0;
   const items = input.items.map(({code,sourceSha,cents}) => {
@@ -64,7 +64,10 @@ function bindTerms(input:Terms):StyleOrder {
 
 export function reviewStyleOrder(input:Terms, character:WildzCharacterGenesis):StyleOrder {
   const order = bindTerms(input);
-  if (order.seller===tailor) reviewPrimary(character,order.items.map(item=>fromDesignCode(item.code).id),new Set());
+  if (order.seller===tailor) {
+    const pieces=order.items.map(item=>fromDesignCode(item.code));
+    reviewPrimary(character,pieces.map(item=>item.id),new Set(),extendedCodes(pieces));
+  }
   return order;
 }
 

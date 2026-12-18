@@ -54,6 +54,11 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ ha
     const username = canonicalWildzHandle(handle);
     const repository = createReceizWildzPublicRepository({ adapter: createReceizCommerceAdapter() });
     const record = await resolvePublicWildzProfileRecord(username);
+    if(_request.nextUrl?.searchParams.get("view")==="outfit"){
+      if(!record)return json({ok:false},404);
+      const {username,explorer}=record.profile;
+      return json({ok:true,profile:{username,explorer}},200,true);
+    }
     const profile = record?.profile
       ?? (await repository.load()).state.profiles[username.toLowerCase()] ?? null;
     // Publication already confirms through this fresh read. Prepare the public

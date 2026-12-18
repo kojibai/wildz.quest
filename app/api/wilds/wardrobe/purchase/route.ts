@@ -11,7 +11,7 @@ import {marketFundingShortfallV128,walletFundingAllocation} from "@/lib/receiz/w
 import {deriveWildzMarketConnectQuoteV128} from "@/lib/receiz/wildz-market-quote-v128";
 import {exactStagedProjection} from "@/lib/receiz/wilds-wallet-route-handlers";
 import {assertStudioTransfer,readStudioSettlement,renewStudioReview,createWildsWalletConnectTransferRuntime} from "@/lib/receiz/wilds-wallet-connect-runtime";
-import {issuePurchasedBeans,issuePurchasedDesign,holdStudioEditions,streamStudioOutfit} from "@/lib/receiz/wildz-studio-sale";
+import {issuePurchasedBeans,issuePurchasedDesign,holdStudioEditions,studioLocatorKey,streamStudioOutfit} from "@/lib/receiz/wildz-studio-sale";
 import {pushRedis} from "@/lib/receiz/wilds-message-push";
 import {primaryDesigns,studioDigest,studioOrder} from "@/features/wardrobe/primary";
 import {tailor} from "@/features/wardrobe/styles";
@@ -97,7 +97,8 @@ export async function POST(request: NextRequest) {
     const bound=assertStudioTransfer(attempt,{ownerReceizId:session.userId,keyId,profileHandle:owner,
       amountPhiMicro:order.leg.amountPhiMicro,operationNonce:order.operationNonce,cents:terms.total,
       currentKai:action==="lock"?now:undefined});
-    const hold=(phase:"lock"|"check"|"release")=>holdStudioEditions(pushRedis,order.editions,order.purchaseId,attempt,phase,bound.studioHold);
+    const hold=(phase:"lock"|"check"|"release")=>holdStudioEditions(pushRedis,order.editions,order.purchaseId,attempt,phase,bound.studioHold,
+      cart.designs?.length && !cart.photo && !cart.beans ? studioLocatorKey(keyId) : undefined);
     if(action==="lock"){
       message="Couldn’t reserve the selected pieces. Check this order to retry the reservation.";
       await hold(bound.studioHold?"check":"lock");

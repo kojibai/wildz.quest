@@ -1,3 +1,4 @@
+import { shapeOf } from "../wardrobe/atelier";
 import { memo, useId } from "react";
 import type { WildsExplorerAppearance } from "./wilds-explorer-appearance";
 import { projectWildsExplorerAnatomy } from "./wilds-explorer-anatomy";
@@ -52,5 +53,15 @@ export const WildsExplorerPortrait = memo(function WildsExplorerPortrait({ ident
       {hair.profile === "river-braid" && <path d="M74 30Q90 42 78 53Q90 62 80 71Q88 82 71 95Q76 86 70 77Q65 68 74 60Q68 51 74 30"/>}
       <path d="M25 25Q37 9 57 14Q39 16 25 25" fill="#ffe8bd" opacity=".23"/>
     </g>
+    {appearance.headwear && <g fill={appearance.headwear.color} stroke={appearance.headwear.contrast} strokeWidth="1.5">
+      <path d={["M18 20L50 14L82 20L50 24Z","M17 22L13 2L34 14L66 14L87 2L83 22L50 17Z",
+        "M16 9a34 6 0 1 0 68 0a34 6 0 1 0-68 0Z","M20 24L5 9L13 12L11 1L27 19L73 19L89 1L87 12L95 9L80 24Z",
+        "M19 23L15 4L34 13L50 1L66 13L85 4L81 23Q50 18 19 23","M21 24Q2 10 17 1L28 17L72 17L83 1Q98 10 79 24Z"][shapeOf(appearance.headwear.pattern)]}/>
+    </g>}
+    {appearance.frames && <g stroke={appearance.frames.color} strokeWidth="2.6" fill="none">
+      <path d="M45 48h10M17 48h12M71 48h12"/>
+      <ellipse cx="37" cy="49" rx="10" ry="8"/><ellipse cx="63" cy="49" rx="10" ry="8"/>
+    </g>}
+    {appearance.earrings && <path fill={appearance.earrings.color} d="M15 56l4 8-4 8-4-8ZM85 56l4 8-4 8-4-8Z"/>}
   </svg>;
 });

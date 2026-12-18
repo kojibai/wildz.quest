@@ -1,10 +1,13 @@
 "use client";
 
 import { useStudioRevision } from "./use-studio-revision";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowLeft, Check, ChevronRight, Dices, Droplet, Footprints, Gem, Upload, Bookmark, RotateCcw, Scissors, Shirt, X } from "lucide-react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Bird, Crown, Glasses, Orbit, Ribbon, Tangent, Columns2, Bandage, Lock, LockOpen, WandSparkles, ChevronLeft, ArrowLeft, Check, ChevronRight, Dices, Droplet, Footprints, Gem, Upload, Bookmark, RotateCcw, Scissors, Shirt, X } from "lucide-react";
 import type { WildzCharacterGenesis } from "../identity/wildz-genesis";
-import { categories, collection, designCode, labels, priceLook, craftsmanship, randomLook, resolveLook, reviewPrimary, selectedIds, tailor, type Selection, type Category, type Look, type Piece } from "./styles";
+import type { PortableCardAsset } from "../play/portable-card";
+import { inspiration, themes, luxury, patternsPerSource } from "./atelier";
+import { browseEditions, pageSize, previewDesigns, sortEditions, styleSet, type Sort } from "./studio-catalog";
+import { styleSlots, extendedCodes, collection, designCode, labels, priceLook, craftsmanship, randomLook, resolveLook, reviewPrimary, selectedIds, tailor, type Selection, type Category, type Look, type Piece } from "./styles";
 import { readStyleFile } from "../../lib/receiz/wildz-wardrobe";
 import { backupOriginal, generate, loadCloset, pendingDesign, saveEquipped, retain, saveDraft } from "./custody";
 import { HousePanel } from "./HousePanel";
@@ -15,10 +18,15 @@ import { StudioPreview } from "./StudioPreview";
 import css from "./studio.module.css";
 
 export type StudioProps = {
+  creatures?: readonly PortableCardAsset[];
+  onAcquired?(pieces:Piece[]):void;
   character: WildzCharacterGenesis; identityKey: string; ownerHandle: string; keyId: string;
   returning?():void; avatar?: string|null; scope: string; equipped?: Look; onEquip(look: Look): void;
 };
-const icons = { outfit: Shirt, cut: Scissors, dye: Droplet, trim: Gem, boots: Footprints };
+const Preview=memo(StudioPreview);
+const ShelfPrice=memo(WildzPrice);
+const icons = { outfit: Shirt, cut: Scissors, dye: Droplet, trim: Gem, boots: Footprints,
+  wings:Bird, head:Crown, frames:Glasses, ears:Orbit, neck:Ribbon, sleeves:Bandage, pants:Columns2, belt:Tangent };
 const edition = (item: Piece) => "#" + item.id.slice(0,8).toUpperCase();
 
 export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
@@ -29,7 +37,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   const [look, setLook] = useState<Look>(original);
   const [owned, setOwned] = useState<Piece[]>([]);
   const [issued, setIssued] = useState(new Set<string>());
-  const [draft, setDraft] = useState<Selection|null>(null);
+  const [draft, setDraft] = useState<{ids:Selection;designs?:string[]}|null>(null);
   const importer = useRef<HTMLInputElement>(null);
   const [slot, setSlot] = useState<Category>("outfit");
   const [photo,setPhoto]=useState(false);
@@ -44,15 +52,57 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   const [house,setHouse] = useState<Piece|null>(null);
   const [pending,setPending] = useState<Piece|null>(null);
   const changed = useRef(false);
+  const [sourceId,setSourceId]=useState("");
+  const [locked,setLocked]=useState(new Set<Category>());
+  const [sort,setSort]=useState<Sort>("featured");
+  const [theme,setTheme]=useState(-1);
+  const [page,setPage]=useState(0);
+  const [full,setFull]=useState(false);
+  const vault=useMemo(()=>props.creatures?.filter(card=>card.status!=="revoked" && card.status!=="suspended")??[],[props.creatures]);
+  const muse=useMemo(()=>vault.find(card=>card.id===sourceId),[vault,sourceId]);
+  const creatureOptions=useMemo(()=>vault.map((card,i)=>
+    <option key={card.id} value={card.id}>{card.manifest.name} · {i+1}</option>),[vault]);
+  const fitted=useMemo(()=>({...look,...(house?{[house.category]:house}:{}),portrait}),[look,house,portrait]);
+  const source=useMemo(()=>inspiration(character,muse),[character,muse]);
   const catalog = useMemo(() => collection(character), [character]);
-  const fresh = catalog.filter(piece => !issued.has(piece.id));
-  const choices = (closet ? owned : fresh).filter(item => item.category === slot);
+  const fresh = useMemo(()=>catalog.filter(piece => !issued.has(piece.id)),[catalog,issued]);
+  const {visible,count,currentPage,pages}=useMemo(()=>{
+    const paged=!closet && sort==="featured" && theme<0 && !issued.size;
+    const classic=muse?[]:catalog;
+    const choices=sortEditions(closet?owned.filter(item=>item.category===slot):
+      browseEditions(character.digest,source,slot,classic,issued,theme,paged?page:undefined),sort);
+    const count=paged?patternsPerSource+classic.filter(item=>item.category===slot).length:choices.length;
+    const pages=Math.max(1,Math.ceil(count/pageSize));
+    const currentPage=Math.min(page,pages-1);
+    const visible=paged?choices:choices.slice(currentPage*pageSize,(currentPage+1)*pageSize);
+    return {visible,count,currentPage,pages};
+  },[closet,owned,slot,character.digest,source,muse,catalog,issued,theme,sort,page]);
+  const rack=useRef<HTMLElement>(null);
+  function chooseSlot(key:Category){
+    setPage(0); setSlot(key); setFull(false);
+  }
+  useEffect(()=>{
+    const button=rack.current?.querySelector<HTMLElement>('[aria-pressed=true]');
+    button?.scrollIntoView({block:"nearest",inline:"nearest"});
+  },[slot,review,photo,house]);
   const {total,items} = priceLook(look, owned);
   const reserved = items.some(item => issued.has(item.id));
   const selected = house ?? look[slot];
   const grade = selected && craftsmanship(selected);
-  const dirty = categories.some(key => original[key]?.id !== look[key]?.id);
-  const Icon = icons[slot];
+  const dirty = styleSlots.some(key => original[key]?.id !== look[key]?.id);
+  const samples=useMemo(()=>{
+    const Icon=icons[slot];
+    return [undefined,...visible].map(item=>{
+      const finish=item && craftsmanship(item);
+      return <>
+        <span className={css.sample} data-finish={item?luxury(item.pattern):0}><Icon size={24}/></span>
+        <span>{item?.name ?? "Original"}
+          {finish && <small style={{color:finish.tone}}>{finish.name} · {finish.score}</small>}
+          <small>{finish && !closet ? <ShelfPrice phiFirst cents={finish.cents}/> : item ? edition(item) : "Free"}</small>
+        </span>
+      </>;
+    });
+  },[slot,visible,closet]);
 
   // Close while still mounted so the browser can return focus to the profile trigger.
   useLayoutEffect(() => {
@@ -64,26 +114,26 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   useEffect(() => {
     let current = true;
     void Promise.all([loadCloset(scope, ownerHandle), ownerHandle === tailor ? pendingDesign(scope) : null,readStudioOrder(scope)])
-      .then(([{pieces, equipped, issued, draft}, unfinished, order]) => {
+      .then(([{pieces, equipped, issued, draft, designs}, unfinished, order]) => {
       if (!current) return;
       setPending(unfinished);
       setOwned(pieces);
       setIssued(issued);
-      setDraft(draft);
+      setDraft(draft?{ids:draft,designs}:null);
       setOriginal(equipped);
       if (!changed.current) {
         setLook(equipped);
         setResuming(!!order);
         if (order?.cart.photo) setPhoto(true);
         else if (order) {
-          setLook(resolveLook(order.selection,[...pieces,...catalog]));
+          setLook(resolveLook(order.selection,[...pieces,...catalog,...previewDesigns(character.digest,order.cart.designs,issued)]));
           setReview(true);
         }
       }
       setReady(true);
     }).catch(() => { if (current) setNotice("Couldn’t open your wardrobe. Your saved look is unchanged."); });
     return () => { current = false; };
-  }, [scope, ownerHandle,catalog,studioRevision]);
+  }, [scope, ownerHandle,catalog,studioRevision,character.digest]);
 
   async function issue() {
     if (ownerHandle !== tailor || !house || busy || !ready || issued.has(house.id)) return;
@@ -103,7 +153,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       setIssued(prev=>new Set(prev).add(house.id));
       setOwned(prev=>[house,...prev.filter(entry=>entry.id!==house.id)]);
       setCloset(true);
-      setSlot(house.category);
+      chooseSlot(house.category);
       preview({...look,[house.category]:house});
       setNotice(house.name+" · Original verified and saved for @wildz.");
       setHouse(null);
@@ -129,8 +179,8 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       setIssued(saved.issued);
       setOriginal(saved.equipped);
       onEquip({...saved.equipped,portrait:props.equipped?.portrait});
-      setSlot(item.category);
-      preview(resolveLook(selectedIds(look), [...saved.pieces,...catalog.filter(p => !saved.issued.has(p.id))]));
+      chooseSlot(item.category);
+      preview(resolveLook(selectedIds(look), [...saved.pieces,...catalog.filter(p => !saved.issued.has(p.id)),...previewDesigns(character.digest,extendedCodes(items),saved.issued)]));
       setNotice(saved.pieces.some(p => p.id === item.id) ? item.name+" restored." : item.name+" was transferred.");
     } catch {
       setNotice("Choose a verified wardrobe original for this account. Older copies can’t replace a later transfer.");
@@ -139,11 +189,12 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   async function reviewOrSave() {
     if (!ready || busy) return;
     try {
-      reviewPrimary(character,items.map(item => item.id),issued);
+      reviewPrimary(character,items.map(item => item.id),issued,extendedCodes(items));
       if (!review) { setReviewRate(undefined); setReview(true); return; }
       setBusy(true);
-      await saveDraft(scope,selectedIds(look));
-      setDraft(selectedIds(look));
+      const ids=selectedIds(look), designs=extendedCodes(items);
+      await saveDraft(scope,ids,designs);
+      setDraft({ids,designs});
       setReview(false);
       setNotice("Look saved on this device. Nothing charged or equipped.");
     } catch { setNotice("This look is unavailable. Review your collection again."); }
@@ -158,6 +209,13 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       onClose();
     } catch { setNotice("Couldn’t verify all pieces. Reopen your wardrobe to try again."); }
     finally { setBusy(false); }
+  }
+
+  function coordinate(anchor?:Piece) {
+    const next=closet?randomLook(owned,look):styleSet(character.digest,source,look,locked,issued,theme,anchor);
+    if(closet)for(const key of locked)next[key]=look[key];
+    preview(next);
+    setFull(true);
   }
 
   function back() {
@@ -181,18 +239,20 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       <div><small>WILDZ &nbsp; / &nbsp; PERSONAL COLLECTION</small><h2 id="studio-title">{photo ? "Photo Face" : house ? "House edition" : review ? "Review look" : "Explorer studio"}</h2></div>
       <button disabled={busy} aria-label="Close studio" onClick={onClose}><X/></button>
     </header>
-    <section className={css.hero}>
-      <StudioPreview character={character} identityKey={identityKey} look={{...look,...(house ? {[house.category]:house} : {}),portrait}} focus={photo ? "cut" : house?.category ?? (review ? "outfit" : slot)}/>
+    <section className={css.hero} data-finish={selected && !photo && !review ? luxury(selected.pattern):0}>
+      <Preview character={character} identityKey={identityKey} look={fitted} focus={photo ? "cut" : house?.category ?? (review || full ? "outfit" : slot)}/>
       {selected && grade && !review && !photo && <div className={css.tag} style={{color:grade.tone}}>
+        <strong>{selected.name}</strong>
         <b>{grade.name} · {grade.score}</b>
         <span>{grade.perk}</span><span>1 OF 1 · {edition(selected)}</span>
       </div>}
       {!photo && !review && !house && <div className={css.tools}>
-        {draft && <button title="Load saved look" aria-label="Load saved look" onClick={() => {
-          preview(resolveLook(draft,[...owned,...fresh])); setSlot("outfit");
+        <div>{draft && <button title="Load saved look" aria-label="Load saved look" onClick={() => {
+          preview(resolveLook(draft.ids,[...owned,...fresh,...previewDesigns(character.digest,draft.designs,issued)])); chooseSlot("outfit");
         }}><Bookmark size={18}/></button>}
-        <button title="Reset to current look" aria-label="Reset to current look" disabled={!dirty} onClick={() => preview(original)}><RotateCcw size={18}/></button>
-        <button disabled={busy || (closet ? !owned.length : !fresh.length && !owned.length)} onClick={() => {preview(randomLook(closet ? owned : [...fresh,...owned],look)); setSlot("outfit");}}><Dices size={19}/> Randomize</button>
+        <button title="Reset to current look" aria-label="Reset to current look" disabled={!dirty} onClick={() => preview(original)}><RotateCcw size={18}/></button></div>
+        {selected && !closet && <button disabled={busy} onClick={()=>coordinate(selected)}><WandSparkles size={17}/> Try set</button>}
+        <button disabled={busy || (closet && !owned.length)} onClick={()=>coordinate()}><Dices size={18}/> Shuffle</button>
       </div>}
     </section>
     <div className={house || photo ? css.houseWrap : css.rack}>
@@ -201,7 +261,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
         onBack={back} onPreview={setHouse} onIssue={()=>void issue()}/> : review ? <>
         <button disabled={busy} className={css.back} onClick={() => setReview(false)}><ArrowLeft size={18}/> Keep styling</button>
         <div className={css.lines} tabIndex={0}>
-          {categories.map(key => {
+          {styleSlots.map(key => {
             const item = look[key], Symbol = icons[key];
             if (original[key]?.id === item?.id) return null;
             return <div key={key}><Symbol size={21} color={item?.color}/><div>{item?.name ?? "Original"}<small>{labels[key]} {item && " · " + craftsmanship(item).name+" "+craftsmanship(item).score+" · "+edition(item)}</small></div>
@@ -210,35 +270,71 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
         </div>
       </> : <>
         <div className={css.tabs}>
-          <button aria-pressed={!closet} onClick={() => setCloset(false)}>For you</button>
+          <button aria-pressed={!closet} onClick={() => {setCloset(false);setPage(0);}}>For you</button>
           <button disabled={!ready} onClick={()=>setPhoto(true)}>Photo Face</button>
-          <button aria-pressed={closet} onClick={() => setCloset(true)}>Owned · {owned.length}</button>
+          <button aria-pressed={closet} onClick={() => {setCloset(true);setPage(0);}}>Owned · {owned.length}</button>
         </div>
-        <nav aria-label="Style categories">{categories.map(key => {
-          const Symbol = icons[key];
-          return <button key={key} aria-pressed={slot===key} onClick={() => setSlot(key)}>
-            <Symbol size={19}/>{labels[key]}{look[key] && <i style={{background:look[key]?.color}}/>}
-          </button>;
-        })}</nav>
-        <div className={css.grid} key={slot+closet}>
-          {ownerHandle === tailor && !closet && <button className={css.operator} disabled={!ready || busy}
+        <div className={css.rail}>
+          <label className={css.jump} title="Browse all categories">
+            <span>All<br/>{styleSlots.length}</span>
+            <select aria-label="Browse all categories" value={slot} onChange={e=>chooseSlot(e.target.value as Category)}>
+              {styleSlots.map(key=><option key={key} value={key}>{labels[key]}{look[key]?" · ✓":""}</option>)}
+            </select>
+          </label>
+          <nav ref={rack} aria-label="Style categories">{styleSlots.map(key => {
+            const Symbol = icons[key];
+            return <button key={key} aria-pressed={slot===key} onClick={() => chooseSlot(key)}>
+              <Symbol size={18}/>{labels[key]}{look[key] && <i style={{background:look[key]?.color}}/>}
+              {locked.has(key) && <Lock size={11}/>}
+            </button>;
+          })}</nav>
+          <button className={css.lock} title="Keep this slot when shuffling" aria-pressed={locked.has(slot)}
+            aria-label={"Lock "+labels[slot]+" during shuffle"} onClick={()=>{
+              const next=new Set(locked);
+              if(!next.delete(slot))next.add(slot);
+              setLocked(next);
+            }}>{locked.has(slot)?<Lock size={17}/>:<LockOpen size={17}/>}</button>
+        </div>
+        <div className={css.filters}>
+          {!closet && <>
+            <select aria-label="Collection inspiration" value={muse?.id??""} onChange={e=>{setSourceId(e.target.value);setPage(0);}}>
+              <option value="">My genome</option>
+              {creatureOptions}
+            </select>
+            <select aria-label="Color story" value={theme} onChange={e=>{setTheme(Number(e.target.value));setPage(0);}}>
+              <option value={-1}>All collections</option>
+              {themes.map((name,i)=><option key={name} value={i}>{name}</option>)}
+            </select>
+          </>}
+          <select aria-label="Sort pieces" value={sort} onChange={e=>{setSort(e.target.value as Sort);setPage(0);}}>
+            <option value="featured">Featured</option><option value="price">Low price</option><option value="rare">Rarest</option>
+          </select>
+        </div>
+        <div className={css.grid} key={[slot,closet,source,theme,sort,currentPage].join("-")}>
+          {!closet && <div className={css.stories}>
+            <span>{count} pieces</span>
+            {[16,17].map(i=><button key={i} aria-pressed={theme===i} onClick={()=>{setTheme(theme===i?-1:i);setPage(0);}}>
+              {i===17?<Crown size={14}/>:<Orbit size={14}/>}{themes[i]}
+            </button>)}
+          </div>}
+          {ownerHandle === tailor && !closet && <button className={css.operator} disabled={!ready || busy || !(pending || selected || visible.length)}
             onClick={()=>{
               setNotice("");
-              setHouse(pending ?? selected ?? catalog.find(candidate=>candidate.category===slot)!);
+              setHouse(pending ?? selected ?? visible[0]);
             }}>{pending ? "Resume house edition" : "Create house edition"}</button>}
           {closet && <button disabled={!ready || busy} onClick={() => importer.current?.click()}><Upload size={18}/> Restore piece</button>}
-          {[undefined,...choices].map(item => {
-            const finish = item && craftsmanship(item);
+          {[undefined,...visible].map((item,index) => {
             return <button key={item?.id ?? "base"} aria-pressed={item?.id === selected?.id}
             style={{"--ink":item?.color ?? "#b5cbc4", "--shade":item?.contrast ?? "#192729"} as CSSProperties}
-            onClick={() => preview({...look,[slot]:item})}>
-            <span className={css.sample}><Icon size={24}/></span>
-            <span>{item?.name ?? "Original"}
-              {finish && <small style={{color:finish.tone}}>{finish.name} · {finish.score}</small>}
-              <small>{finish && !closet ? <WildzPrice phiFirst cents={finish.cents}/> : item ? edition(item) : "Free"}</small>
-            </span>
+            onClick={() => {setFull(false);preview({...look,[slot]:item});}}>
+            {samples[index]}
             {item?.id === selected?.id && <Check className={css.tick} size={15}/>}
           </button>;})}
+          {pages>1 && <div className={css.pager}>
+            <button aria-label="Previous pieces" disabled={!currentPage} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={18}/></button>
+            <span>{currentPage*pageSize+1}–{currentPage*pageSize+visible.length} of {count}</span>
+            <button aria-label="More pieces" disabled={currentPage===pages-1} onClick={()=>setPage(currentPage+1)}>More <ChevronRight size={17}/></button>
+          </div>}
           {selected && !closet && <details className={css.guide}><summary>Design code</summary>
             <p>This code identifies the design. Ownership comes with the sealed original.</p>
             <code>{designCode(selected)}</code>
@@ -256,10 +352,11 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
               }}>Download {selected.name}</button>
             </details>}
           <details className={css.guide}><summary>Rarity scores</summary>
-            <p>Each design has a unique edition ID. Its score out of 1,000 sets the finish and price. All perks are cosmetic.</p>
+            <p>Each edition has a unique ID. Scores set the standard price. Collector finishes have fixed multipliers. All perks are cosmetic.</p>
             <p>Trail 1–500 · 1×<br/>Uncommon 501–800 · 1.5×<br/>Rare 801–950 · 3×<br/>Mythic 951–990 · 6×<br/>Eternal 991–1,000 · 12×</p>
+            <p>Celestial · 25×<br/>Sovereign · 50×</p>
           </details>
-          {closet && choices.length === 0 && <p>Your {labels[slot].toLowerCase()} will appear here.</p>}
+          {closet && !count && <p>Your {labels[slot].toLowerCase()} will appear here.</p>}
         </div>
       </>}
     </div>
@@ -268,9 +365,15 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       if (file) void restore(file);
     }}/>
     {!house && !photo && review && total>0 && ownerHandle!==tailor ? <StudioPurchase key={JSON.stringify([scope,ownerHandle,selectedIds(look)])} prepareOnOpen resuming={resuming}
-      onRate={setReviewRate} cart={{character,ids:items.map(item=>item.id),photo:false,cents:total}} owner={ownerHandle}
+      onRate={setReviewRate} cart={{character,ids:items.map(item=>item.id),designs:extendedCodes(items),photo:false,cents:total}} owner={ownerHandle}
       scope={scope} keyId={props.keyId} selection={selectedIds(look)} busy={busy} onBusy={setBusy}
-      onComplete={saved=>{if(saved){onEquip({...saved,portrait:props.equipped?.portrait});onClose();}}} save={reviewOrSave}/>
+      onComplete={saved=>{
+        if(!saved)return;
+        onEquip({...saved,portrait:props.equipped?.portrait});
+        const acquired=items.flatMap(item=>saved[item.category]?.id===item.id?[saved[item.category]!]:[]);
+        if(acquired.length)props.onAcquired?.(acquired);
+        onClose();
+      }} save={reviewOrSave}/>
       : !house && !photo && <footer>
       {notice && <p role="status">{notice}</p>}
       {review && ownerHandle===tailor && <p role="status">Create editions from the house panel.</p>}

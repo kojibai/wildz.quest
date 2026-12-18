@@ -1,6 +1,6 @@
 import type { WildzCharacterGenesis } from "@/features/identity/wildz-genesis";
 import { isFaceFit } from "../wardrobe/face-fit";
-import { categories, piece, type Look } from "../wardrobe/styles";
+import { styleSlots, piece, type Look } from "../wardrobe/styles";
 
 export type PublicWildzCard = {
   id: string;
@@ -73,7 +73,7 @@ function sanitizeExplorer(value: unknown): PublicWildzProfile["explorer"] {
   const look: Look = {};
   if (explorer.look && typeof explorer.look === "object") {
     const worn = explorer.look as Look;
-    for (const category of categories) {
+    for (const category of styleSlots) {
       const item = worn[category];
       if (!item || typeof item.origin !== "string") continue;
       try { look[category] = piece(item.origin, category, item.pattern); }

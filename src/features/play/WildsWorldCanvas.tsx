@@ -8,6 +8,7 @@ import { trailCard, trailTravelCard } from "./trail-card-index";
 import { FlashlightLens } from "./WildsLantern";
 import { WildsBonfire } from "./WildsTrailFire";
 import type { TrailLight } from "./wilds-trail-light";
+import {useFieldLook} from "../wardrobe/use-field-look";
 import type { Look } from "../wardrobe/styles";
 import { recordWildsPassage } from "./wilds-environment-response";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
@@ -2063,9 +2064,10 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
   // remote rig when its own inputs change. Its frame hooks still read travel.
   const identityKey = player.handle || player.playerId;
   const { style, x, z } = player;
+  const visual=useFieldLook(identityKey,player.practice || player.status==="private"?undefined:player.outfitHint);
   const avatar = useMemo(() => (
-    <WildsExplorer identityKey={identityKey} remote remoteTravel={travel} style={style} worldPosition={{ x, z }} />
-  ), [identityKey, style, x, z]);
+    <WildsExplorer character={visual} look={visual?.look} identityKey={identityKey} remote remoteTravel={travel} style={style} worldPosition={{ x, z }} />
+  ), [identityKey, style, x, z, visual]);
   const displayedWorld = useRef(new THREE.Vector3(player.x, actorPosition[1] + terrainElevation, player.z));
   useLayoutEffect(() => rebasePeerTravel(travel.current, displayedWorld.current, player.origin), [player.origin]);
   const target = useRef(new THREE.Vector3());

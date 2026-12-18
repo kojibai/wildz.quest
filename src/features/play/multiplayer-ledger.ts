@@ -261,6 +261,7 @@ export function heartbeatWildsPresence(input: WorldPoint & {
   heading: number;
   practice: boolean;
   activeCard: PvpCard;
+  outfitHint?:string;
   walkingParty?: WildsPresence["walkingParty"];
   play?: unknown;
   buildNotice?: string;
@@ -290,6 +291,7 @@ export function heartbeatWildsPresence(input: WorldPoint & {
     lastSeenAt: now,
     practice: input.practice,
     activeCard: input.activeCard,
+    ...(input.outfitHint ? {outfitHint:input.outfitHint} : {}),
     ...(input.walkingParty ? { walkingParty: input.walkingParty } : {}),
     roamingCreatures: input.practice ? [] : (input.roamingCreatures ?? []).map(creature => ({ ...creature }))
   };

@@ -28,22 +28,32 @@ export async function issuePurchasedDesign(item:Piece|null,keyId:string,settleme
   return original;
 }
 
+// Discovery only. Store edition locators in the existing reservation script,
+// never seals, player inventory, or a second purchase/ownership ledger.
+export const studioLocatorKey=(keyId:string)=>"wildz:{studio}:locators:"+studioDigest(keyId);
+
 // Serialize competing payment attempts, never payment evidence or custody. Every
 // fulfillment still reopens the authenticated attempt and checks native settlement.
 export async function holdStudioEditions(redis:(command:(string|number)[])=>Promise<unknown>,
-  editions:string[],purchaseId:string,attempt:string,action:"lock"|"check"|"release", originalHold?:string) {
+  editions:string[],purchaseId:string,attempt:string,action:"lock"|"check"|"release", originalHold?:string, locator?:string) {
   const keys=editions.map(id=>"wildz:{studio}:edition:"+id);
   const result=await redis(["EVAL",`
-    for i,k in ipairs(KEYS) do
-      local old=redis.call('GET',k)
+    local count=tonumber(ARGV[3])
+    for i=1,count do
+      local old=redis.call('GET',KEYS[i])
       if old and old~=ARGV[1] then return 0 end
       if ARGV[2]~='lock' and not old then return 0 end
     end
-    for i,k in ipairs(KEYS) do
-      if ARGV[2]=='lock' then redis.call('SET',k,ARGV[1]) end
-      if ARGV[2]=='release' then redis.call('DEL',k) end
+    if #KEYS>count then
+      if ARGV[2]=='lock' then redis.call('SADD',KEYS[count+1],unpack(ARGV,4)) end
+      if ARGV[2]=='release' then redis.call('SREM',KEYS[count+1],unpack(ARGV,4)) end
     end
-    return 1`,keys.length,...keys,originalHold??studioDigest([purchaseId,attempt]),action]);
+    for i=1,count do
+      if ARGV[2]=='lock' then redis.call('SET',KEYS[i],ARGV[1]) end
+      if ARGV[2]=='release' then redis.call('DEL',KEYS[i]) end
+    end
+    return 1`,keys.length+(locator?1:0),...keys,...(locator?[locator]:[]),
+    originalHold??studioDigest([purchaseId,attempt]),action,keys.length,...(locator?editions:[])]);
   if(result!==1)throw Error("edition_locked");
 }
 
