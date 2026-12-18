@@ -102,3 +102,18 @@ test("collectible pose and material survive saved PNG verification and exact his
     assert.equal(renderWildsCardSvg(current),svg);
   }
 });
+
+test("reopened portraits retain the field motifs and only the raised paws show pads", async () => {
+  const {motifs} = await import("../src/features/play/wilds-portrait-motifs");
+  for (const card of marketFixtureCards) {
+    const reopened = JSON.parse(canonicalPortableCardJson(card));
+    const genome = currentLivingGenome(reopened);
+    const portrait = wildsCardArtwork(reopened);
+    const mark = genome.presentation!.markings;
+    if (/forehead|chest/.test(mark.placement)) assert.ok(portrait.includes(`d="${motifs[mark.topology]}"`));
+    assert.equal(portrait.match(/fill="url\(#[^)"]+-skyglint\)"/g)?.length,2);
+    const pads = portrait.match(/fill="url\(#[^)"]+-pad\)"/g) ?? [];
+    assert.equal(pads.length, genome.surface.kind === "fur" ? 1 : 0);
+    assert.equal(wildsCardArtwork(card),portrait);
+  }
+});

@@ -82,6 +82,7 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
   irisScale?: number; catchlights?: number; pupil?: HeartboundPupilShape; highlight?: HeartboundHighlightShape; lidFold?: number;
   /** Depth of the authored face at this point, in either face direction. */
   surface?: (x: number, y: number) => number;
+  coatAt?: (x:number, y:number, z:number) => THREE.Color;
 }) {
   const { center: [cx, cy, cz], width: w, height: h, depth, tilt, skin, iris, seed, segments } = options;
   const surface = options.surface;
@@ -99,13 +100,15 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
     .multiplyScalar(1 - .32 * THREE.MathUtils.smoothstep((y - cy - (x-cx)*tilt) / h, .28, 1)), undefined, undefined, close, true);
 
   // Match the authored iris to the aperture, including almond-shaped eyes.
-  // Human and legacy faces retain their round iris and original radius.
+  // Human faces retain their round iris and original radius.
   const scale = options.irisScale;
   const irisRadius = scale ? w * scale : Math.min(w * .48, h * .92);
   const irisHeight = scale ? h * scale : irisRadius;
   const irisTint = new THREE.Color(iris);
   const top = options.upperIris ? new THREE.Color(options.upperIris) : undefined;
-  const rings = top ? [0, .51, .58, .7, .9, 1] : [0, .38, .45, .7, .9, 1];
+  // Keep a narrow dark rim and a bright lower arc even on small creatures.
+  // Leave the explorer eye layout unchanged.
+  const rings = scale ? [0, .57, .64, .79, .91, 1] : [0, .38, .45, .7, .9, 1];
   const irisGeometry = radialPatch(rings, segments, (r, angle) => {
     const pupilShape = options.pupil;
     const shaped = pupilShape === "star" ? 1 + Math.cos(angle * 5) * .2 : pupilShape === "crescent" ? 1 + Math.cos(angle) * .28 : 1;
@@ -119,10 +122,15 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
     // The pupil boundary follows the shaped ring even at a star's tips.
     const radius = scale ? rings[Math.floor(vertex / (segments + 1))]!
       : Math.hypot(x - cx, y - cy - (x - cx) * tilt) / irisRadius;
-    if (top) {
-      if (radius < .55) return pupil;
-      const upper = THREE.MathUtils.smoothstep((y - cy) / h, -.32, .36);
-      return irisTint.clone().lerp(top, upper).multiplyScalar(radius > .94 ? .2 : 1.13);
+    if (scale) {
+      if (radius < .6 || radius > .94) return pupil;
+      const elevation = (y - cy - (x - cx) * tilt) / irisHeight;
+      const upper = THREE.MathUtils.smoothstep(elevation, -.48, .62);
+      const tone = irisTint.clone();
+      if (top) tone.lerp(top, .42 * upper);
+      const angle = Math.atan2(y - cy, x - cx);
+      const fiber = 1 + .105 * Math.cos(13 * angle + seed * 7) + .08 * Math.sin(6 * angle);
+      return tone.lerp(pupil, .85 * upper).multiplyScalar((1.63 - .52 * upper) * fiber);
     }
     if (radius < .42) return pupil;
     if (radius > .94) return irisTint.clone().multiplyScalar(.38);
@@ -134,11 +142,14 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
   // A fixed outer socket and moving inner lid cover the globe as the aperture closes.
   const lid = radialPatch([1, 1.17, 1.32], segments, (r, angle) => {
     const x = Math.cos(angle) * w * r, y = Math.sin(angle) * h * r;
-    return toWorld(x, y, surface ? forward * (.003 - .008 * (r-1)/.32) : -Math.abs(depth) * .06 * (r - 1));
+    const relief = options.coatAt && r < 1.2 ? .003 : .003 - .008 * (r-1)/.32;
+    return toWorld(x, y, surface ? forward * relief : -Math.abs(depth) * .06 * (r - 1));
   }, depth);
-  builder.add(lid, (x, y) => {
+  builder.add(lid, (x, y, z) => {
     const r = Math.hypot((x - cx) / w, (y - cy - (x - cx) * tilt) / h);
-    if (top && r < 1.1) return pupil;
+    if (scale && r < 1.1) return pupil;
+    // Continue the same markings and warm highlights onto the moving lids.
+    if (options.coatAt) return options.coatAt(x,y,z);
     return skinTint.clone().lerp(rimTint, Math.max(0, 1 - (r - 1) / .17) * .45);
   }, undefined, undefined, (x, y, z) => {
     const r = Math.hypot((x - cx) / w, (y - cy - (x - cx) * tilt) / h);
@@ -154,26 +165,35 @@ export function addWildsFaceEye(builder: WildsFaceGeometryBuilder, options: {
     builder.add(new THREE.TubeGeometry(fold, 6, options.lidFold * .2, 3, false), rimTint.getStyle());
   }
   const highlightDepth = (x: number, y: number) => surface ? forward * .0055 + depth*(1-(x/w)**2-(y/h)**2) : depth*1.07;
-  const hx = -irisRadius * (scale ? .38 : .29), hy = irisHeight * (scale ? .45 : .33);
+  if (scale) {
+    // Conform the glints to the curved cornea. A flat sphere can float
+    // above a tapered skull, especially at the outside edge of a blink.
+    const glint = (cx: number, cy: number, radius: number, facets: number, stretch = 1) => {
+      const patch = radialPatch([0, 1], facets, (r, a) => {
+        const x = irisRadius * (cx + Math.cos(a) * radius * stretch * r);
+        const y = irisHeight * (cy + Math.sin(a) * radius * r / stretch);
+        return toWorld(x, y, highlightDepth(x, y) + forward * .0015);
+      }, depth);
+      builder.add(patch, () => new THREE.Color(2, 2, 2), undefined, undefined, close, true);
+    };
+    glint(.33, .42, .255, options.highlight === "diamond" ? 4 : 10, options.highlight === "comet" ? 1.42 : 1);
+    if (options.catchlights || options.highlight === "double") glint(-.47, -.43, .102, 5);
+    if (options.catchlights === 3) glint(.22, -.56, .071, 4);
+    return;
+  }
+  const hx = -irisRadius * .29, hy = irisHeight * .33;
   const highlight = toWorld(hx, hy, highlightDepth(hx, hy));
-  builder.add(options.highlight === "diamond" ? new THREE.OctahedronGeometry(irisRadius * (scale ? .22 : .14)) : new THREE.SphereGeometry(irisRadius * (scale ? .18 : .12), 5, 3),
+  builder.add(options.highlight === "diamond" ? new THREE.OctahedronGeometry(irisRadius * .14) : new THREE.SphereGeometry(irisRadius * .12, 5, 3),
     "#ffffff", highlight, options.highlight === "comet" ? [1.65, .7, .3] : [1, 1, .3], close, true);
-  if (options.catchlights === 3) {
-    // Two eight-triangle glints use the same budget as one small sphere.
-    for (const side of [-1, 1]) {
-      const x = irisRadius * (side < 0 ? -.16 : .38), y = -irisHeight * (side < 0 ? .58 : .39);
-      builder.add(new THREE.OctahedronGeometry(irisRadius * (side < 0 ? .065 : .105)), "#ffffff",
-        toWorld(x, y, highlightDepth(x, y)), [1, 1, .3], close, true);
-    }
-  } else if (options.highlight === "double" || options.catchlights) {
-    const x = irisRadius * (scale ? .32 : .2), y = -irisHeight * (scale ? .36 : .16);
+  if (options.highlight === "double") {
+    const x = irisRadius * .2, y = -irisHeight * .16;
     builder.add(new THREE.SphereGeometry(irisRadius * .07, 4, 3), "#ffffff",
       toWorld(x, y, highlightDepth(x, y)), [1, 1, .3], close, true);
   }
 }
 
 /** Same program for every face; each actor updates only its blink uniform. */
-export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, surfaceRelief = 0, portrait = false) {
+export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, surfaceRelief = 0, portrait = false, creature = false) {
   const blink = { value: 0 };
   const speech = { value: 0 };
   const expression = portrait ? {value:new THREE.Vector2()} : undefined;
@@ -213,6 +233,7 @@ export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, sur
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vFaceOcular;\nvarying float vFaceUntextured;")
       .replace("#include <map_fragment>", `#ifdef USE_MAP
         vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+        ${creature ? "sampledDiffuseColor.rgb = .76 + .68 * sampledDiffuseColor.rgb;" : ""}
         diffuseColor *= mix(sampledDiffuseColor, vec4(1.0), vFaceUntextured);
         #endif`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.23, vFaceOcular);");
@@ -232,8 +253,9 @@ export function createWildsFaceMaterial(map: THREE.Texture, roughness = .68, sur
         float upper = smoothstep(.08, .72, dot(reflection, viewMatrix[1].xyz));
         float edge = 1. - clamp(dot(viewRay, normal), 0., 1.);
         outgoingLight += vFaceOcular * vec3(.68, .82, 1.) * upper * (.034 + .16 * edge * edge);
+        ${creature ? `outgoingLight += diffuseColor.rgb * mix(.13 + edge*edge*.35, .23, vFaceOcular);` : ""}
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => portrait ? "wildz.call-face.v1" : "wildz.face-lids.v4";
+  material.customProgramCacheKey = () => `${creature ? "coat" : "skin"}.${portrait ? "wildz.call-face.v1" : "wildz.face-lids.v4"}`;
   return { material, blink, speech, expression };
 }

@@ -1,3 +1,4 @@
+import { WildzTrailer } from "../WildzTrailer";
 import Link from "next/link";
 import { WildzHomeLink } from "../WildzHomeLink";
 import { WILDZ_PRODUCT } from "@/lib/wildz/product";
@@ -35,6 +36,7 @@ export default function ReleasePage() {
           <Link className={styles.play} href="/" prefetch={false}>Play Wildz free <span aria-hidden>→</span></Link>
         </div>
       </header>
+      <WildzTrailer film="no-last-region" />
       <section className={styles.intro} id="changes">
         <p className={styles.label}>Beyond the old boundary</p>
         <blockquote>Where the world used to end, you can build a town.</blockquote>

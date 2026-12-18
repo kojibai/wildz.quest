@@ -52,6 +52,7 @@ async function backoff(ms:number){
 }
 
 type RequestOptions={
+  quoteSignal?:AbortSignal;
   checkCurrent?:()=>void; onRefresh?:()=>void; onRefreshed?:()=>void;
   onPaid?:(transferId:string)=>void; onProgress?:(count:number,original:unknown)=>void;
   resumeDelivery?:()=>Promise<boolean>; fetcher?:typeof fetch;
@@ -59,7 +60,7 @@ type RequestOptions={
 };
 export async function studioRequest(owner:string,keyId:string,cart:StudioCart,action:Action,extra:object={},options:RequestOptions={}) {
   if(action!=="deliver" || !cart.ids.length || (!options.watch && typeof window==="undefined"))
-    return send(owner,keyId,cart,action,extra,options);
+    return send(owner,keyId,cart,action,extra,options,action==="quote"?options.quoteSignal:undefined);
   const controller=new AbortController();
   const {signal}=controller;
   const parts=new Map<string,unknown>();

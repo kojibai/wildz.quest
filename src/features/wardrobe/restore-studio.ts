@@ -23,13 +23,19 @@ async function readPage(keyId:string,owner:string,ids:string[],signal:AbortSigna
 type Row={id:string;payloadSha256:string;bytes:string};
 async function decodeOriginals(originals:Row[],missing:ReadonlySet<string>){
   const deliveries=new Map<string,StyleOriginal>();
+  const seen=new Set<string>();
   for(const row of originals){
-    if(!row || !missing.has(row.id) || deliveries.has(row.id) || typeof row.bytes!=="string" ||
+    if(!row || !missing.has(row.id) || seen.has(row.id) || typeof row.bytes!=="string" ||
       row.bytes.length>175000 || !/^[a-f0-9]{64}$/.test(row.payloadSha256))return null;
-    const {id,bytes,payloadSha256}=row;
-    deliveries.set(id,{schema:"receiz.sealed-artifact-bytes.v124",filename:"wildz-"+id+".receizbundle",
-      mimeType:"application/octet-stream",exactBytesB64u:bytes,payloadSha256,
-      artifactSha256:await sha256ReceizBytes(receizBase64UrlDecode(bytes))});
+    seen.add(row.id);
+  }
+  for(let i=0;i<originals.length;i+=4){
+    const batch=originals.slice(i,i+4);
+    const hashes=await Promise.all(batch.map(row=>sha256ReceizBytes(receizBase64UrlDecode(row.bytes))));
+    batch.forEach(({id,bytes,payloadSha256},index)=>deliveries.set(id,{
+      schema:"receiz.sealed-artifact-bytes.v124",filename:"wildz-"+id+".receizbundle",
+      mimeType:"application/octet-stream",exactBytesB64u:bytes,payloadSha256,artifactSha256:hashes[index]
+    }));
   }
   return deliveries;
 }
@@ -88,13 +94,17 @@ export async function restoreStudio(character:WildzCharacterGenesis,owner:string
     const pending=[...extra];
     // A single payment may span pages, including the original collection.
     // Gather all parts before the custody reader verifies complete orders.
-    for(let offset=0;offset<pending.length;offset+=21){
-      const batch=pending.slice(offset,offset+21);
-      const page=await read(batch).catch(()=>null);
+    const pageSize=21;
+    for(let offset=0;offset<pending.length;offset+=2*pageSize){
       signal.throwIfAborted();
-      if(!page)continue;
-      for(const id of batch)missing.add(id);
-      originals.push(...page.originals);
+      const batches=[pending.slice(offset,offset+pageSize),pending.slice(offset+pageSize,offset+2*pageSize)];
+      const pages=await Promise.all(batches.map(ids=>ids.length ? read(ids).catch(()=>null) : null));
+      signal.throwIfAborted();
+      for(const [i,page] of pages.entries()){
+        if(!page)continue;
+        for(const id of batches[i])missing.add(id);
+        originals.push(...page.originals);
+      }
     }
   }
   const deliveries=await decodeOriginals(originals,missing);

@@ -42,7 +42,7 @@ export function createWildsCreatureBody(body: CreatureVisualIdentity["anatomy"][
   primary: string, secondary: string, accent: string, surface?: string, standing = false) {
   const geometry = body === "armored" ? new THREE.DodecahedronGeometry(.4, 1)
     : body === "serpentine" ? new THREE.CapsuleGeometry(.25, .62, 7, 12)
-    : new THREE.SphereGeometry(.4, 22, 16);
+    : new THREE.SphereGeometry(.4, 32, 22);
   const p = geometry.getAttribute("position");
   const down = new THREE.Color("#ffe4bd").lerp(new THREE.Color(secondary), .12);
   if (standing) down.set("#ffefbf").multiplyScalar(1.48);
@@ -53,6 +53,7 @@ export function createWildsCreatureBody(body: CreatureVisualIdentity["anatomy"][
   const motif = coat && coatPattern(coat);
   const ink = discoveryPigment(coat);
   const sites = coat?.discovery?.placement;
+  const shoulder = sites?.includes("shoulder");
   const dorsal = sites?.includes("spine"), flank = sites?.includes("flank"), bib = sites?.includes("chest");
   const depth = body === "serpentine" ? .25 : .4;
   const breadth = coat?.build === "guardian" || coat?.build === "athletic" ? .07 : coat?.build === "plush" ? -.04 : 0;
@@ -67,6 +68,12 @@ export function createWildsCreatureBody(body: CreatureVisualIdentity["anatomy"][
     if (soft || standing) {
       const bibWidth = 1 - THREE.MathUtils.smoothstep(Math.abs(x) + .28 * Math.abs(y + .15), .32, .67);
       color.lerp(down, (standing ? .99 : .87) * bibWidth * THREE.MathUtils.smoothstep(z, .36, .83));
+      // A scalloped collar follows the curvature of the shoulders.
+      const ruff = y - .18 - .32*x*x + .105*Math.cos(19*x);
+      const tip = THREE.MathUtils.smoothstep(z, .12, .68) * THREE.MathUtils.smoothstep(ruff,-.13,.01)
+        * (1 - THREE.MathUtils.smoothstep(ruff,.10,.32));
+      p.setZ(i,p.getZ(i) + tip*.047);
+      color.lerp(down,tip).multiplyScalar(1 - .34 * Math.exp(-(((ruff+.105)/.11)**2))*chest);
     }
     if (coat && motif) {
       const width = THREE.MathUtils.lerp((coat.hip - 1) * .32, (coat.shoulder - 1) * .36 + breadth, chest);
@@ -74,12 +81,13 @@ export function createWildsCreatureBody(body: CreatureVisualIdentity["anatomy"][
       const mask = (coat.chest ? chest : 0) + (coat.tail ? THREE.MathUtils.smoothstep(-z, .3, .94) : 0);
       color.lerp(pigment, mask * motif(x, y + z * .28) * (.32 + .38 * coat.density));
     }
-    if (ink && (dorsal || flank || bib)) {
+    if (ink && (dorsal || flank || bib || shoulder)) {
       const site = dorsal ? Math.max(0, y, -z) * (1 - Math.abs(x)) :
         flank ? Math.abs(x) : Math.max(0, z) * (1 - Math.abs(x));
-      color.lerp(pigment, site * ink(x, y + .5 * z));
+      const mantle = shoulder ? Math.max(0, y) * Math.abs(x) * 1.8 : 0;
+      color.lerp(pigment, Math.max(shoulder && !flank && !bib && !dorsal ? 0 : site, mantle) * ink(x, y + .5 * z));
     }
-    color.multiplyScalar(.82 + .18 * y - .12 * chest * Math.max(y, 0)).toArray(colors, i * 3);
+    color.multiplyScalar(.99 + .08 * y - .12 * chest * Math.max(y, 0)).toArray(colors, i * 3);
   }
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   if (coat) geometry.computeVertexNormals();
@@ -97,8 +105,10 @@ export function createPortraitArm(primary: string, secondary: string, stripe?: s
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
     const wrist = 1 - .16 * Math.exp(-((y + .39) ** 2) / .04);
     p.setXYZ(i, .106 * x * wrist, y * .2 - .104, .105 * z * wrist + .065 * (1 - y));
-    const ink = band && Math.abs(y) < .05 ? band : y < -.25 ? cuff : base;
-    ink.toArray(colors, i * 3);
+    const ink = band && Math.abs(y) < .05 ? band : y < -.68 ? base : y < -.25 ? cuff : base;
+    const toes = Math.max(0, -y-.5) * Math.cos(10*x);
+    p.setZ(i, p.getZ(i) + Math.max(0,z)*toes*.047);
+    ink.clone().multiplyScalar(.96 + .33*toes).toArray(colors, i * 3);
   }
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
@@ -119,8 +129,8 @@ export function createPortraitTail(secondary: string, accent: string, stripe?: s
   for (let ring = 0; ring <= 20; ring++) {
     const t = ring / 20;
     curve.getPointAt(t, center);
-    const radius = 1 - THREE.MathUtils.smoothstep(t, .66, 1);
-    const ink = band && (ring === 8 || ring === 11) ? band : base.clone().lerp(edge, t * t);
+    const radius = (.8 + .72 * Math.sin(t * Math.PI)) * Math.sqrt(1 - THREE.MathUtils.smoothstep(t, .86, 1));
+    const ink = band && (ring === 8 || ring === 11) ? band : base.clone().lerp(edge, t ** 4);
     for (let i = ring * 10; i < (ring + 1) * 10; i++) {
       p.setXYZ(i, center.x + radius * (p.getX(i) - center.x), center.y + radius * (p.getY(i) - center.y),
         center.z + radius * (p.getZ(i) - center.z));

@@ -127,7 +127,9 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const look=selection && resolveLook(selection,[...opened.map(source=>source.item),...(previous?.pieces??[])]);
     equip?.checkCurrent();
     const equipped=await database.transaction(["meta"],"readwrite",async tx=>{
-      const heads=await tx.get<Heads>("meta",key)??{};
+      const pending="wildz:studio:order:"+scope;
+      const [stored,saved]=await Promise.all([tx.get<Heads>("meta",key),tx.get<{purchaseId:string}>("meta",pending)]);
+      const heads=stored??{};
       const complete=selection && look && Object.keys(look).length===Object.keys(selection).length
         && !previous?.pieces.some(item=>heads[item.id]!==previous.heads[item.id]);
       for (const {original,item} of opened){
@@ -141,10 +143,8 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
       });
       if(!held)writes.push(tx.put("meta",heads,key));
       if(complete)writes.push(tx.put("meta",selection,lookKey(scope)));
+      if(saved?.purchaseId===order.purchaseId)writes.push(tx.delete("meta",pending));
       await Promise.all(writes);
-      const pending="wildz:studio:order:"+scope;
-      if((await tx.get<{purchaseId:string}>("meta",pending))?.purchaseId===order.purchaseId)
-        await tx.delete("meta",pending);
       return complete ? look : undefined;
     });
     if(equip && !equipped)throw Error("Your purchase is saved. Revisit Studio to choose an available look.");
@@ -157,19 +157,26 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     originals:ReadonlyMap<string,StyleOriginal>,signal:AbortSignal) {
     const orders=new Map<string,Awaited<ReturnType<typeof openStyle>>[]>();
     let pass:StyleOriginal|undefined;
-    for(const [id,value] of originals){
+    // Match the bounded SDK work used by the Owned reader. Keep grouping
+    // deterministic even when one verification finishes out of order.
+    const rows=[...originals].filter(([id])=>editions.has(id));
+    for(let i=0;i<rows.length;i+=4){
       signal.throwIfAborted();
-      if(!editions.has(id))continue;
-      try {
-        if(id===photoId){pass=await openPhotoPass(value,keyId,owner,undefined,artifacts);continue;}
-        const source=await openStyle(value,artifacts);
+      const results=await Promise.allSettled(rows.slice(i,i+4).map(async ([id,value])=>{
+        if(id===photoId){pass=await openPhotoPass(value,keyId,owner,undefined,artifacts);return;}
+        return {id,source:await openStyle(value,artifacts)};
+      }));
+      signal.throwIfAborted();
+      for(const result of results){
+        if(result.status!=="fulfilled" || !result.value)continue;
+        const {id,source}=result.value;
         if(source.item.id!==id || source.purchase?.buyer!==owner || source.derived.ownerReceizId!==owner ||
           source.derived.appendCount!==0)continue;
         const transfer=source.purchase.transferId;
         const group=orders.get(transfer)??[];
         group.push(source);
         orders.set(transfer,group);
-      } catch { /* A failed verification cannot displace another order. */ }
+      }
     }
     const complete=[...orders.values()].filter(group=>{
       const first=group[0].purchase!;

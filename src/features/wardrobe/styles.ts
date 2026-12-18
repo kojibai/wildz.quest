@@ -159,8 +159,10 @@ export function dress(base: WildsExplorerAppearance, look?: Look): WildsExplorer
 // Already issued designs never rotate back into the primary rack after resale.
 export function reviewPrimary(character: WildzCharacterGenesis, requested: readonly string[], issued: ReadonlySet<string>, codes: readonly string[] = []) {
   if (!requested.length || requested.length > styleSlots.length) throw Error("Choose up to one piece per category.");
-  const available = collection(character);
   if (!Array.isArray(codes) || codes.length > requested.length) throw Error("Invalid explorer designs.");
+  // Each accepted code names one distinct requested piece. Only mixed or
+  // legacy orders need the original collection to resolve remaining IDs.
+  const available:Piece[] = codes.length===requested.length ? [] : collection(character);
   const seen = new Set<string>();
   for (const code of codes) {
     const item = fromDesignCode(code);

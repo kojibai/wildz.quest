@@ -1,3 +1,4 @@
+import { WildzTrailer } from "../guide/WildzTrailer";
 import Link from "next/link";
 import { WildzHomeLink } from "../guide/WildzHomeLink";
 import { publicPageMetadata } from "@/lib/wildz/search-metadata";
@@ -7,6 +8,7 @@ export default function AboutPage() {
   return <main className={styles.page}>
     <nav aria-label="Site navigation"><WildzHomeLink /><Link prefetch={false} href="/guide">How to play</Link><Link prefetch={false} href="/laws">World law</Link></nav>
     <header><p className={styles.eyebrow}>THE OFFICIAL WILDZ GAME</p><h1>Companions.<br />Discovery. A place to belong.</h1><p>Wildz is a free browser adventure built around living creature companions. Gather resources, build in the world, and carry your creatures’ cards and your adventure history with you.</p><Link prefetch={false} className={styles.play} href="/">Play at wildz.quest →</Link></header>
+    <WildzTrailer film="the-promise" />
     <section><h2>Wildz 13 · Unbounded</h2><p>Explore a world with no last region, chat with your creature offline and fly together in your dreams. <Link prefetch={false} href="/guide/wildz-13">Explore the update</Link></p></section>
     <section><h2>Wildz 12 · A World That Remembers</h2><p>Call your companion from the trail, build a shelter together and carry your shared history to another device. <Link prefetch={false} href="/guide/wildz-12">See what’s new in Wildz 12 →</Link></p></section>
     <section><h2>What makes the world yours</h2><p>Creature collecting is the beginning. Learn your companions’ abilities, spend time exploring with them, and create a home that reflects how you like to play. Public profiles and shareable creature cards give your discoveries a place outside the game.</p><p>Wildz runs in a modern web browser with JavaScript and WebGL. Mobile touch controls and desktop controls make the same world accessible on different devices.</p></section>

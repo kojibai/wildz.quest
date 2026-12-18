@@ -46,16 +46,18 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
   useEffect(()=>{ live.current=true; return ()=>{live.current=false;}; },[]);
   // ExplorerStudio keys this panel to the exact selection. Opening it can
   // price a new cart or read an existing transfer, never authorize a send.
-  const initialReview=useRef({run:()=>proceed(true),defer:!!details && !resuming});
+  const initialReview=useRef({run:(signal?:AbortSignal)=>proceed(true,signal),defer:!!details && !resuming});
   useEffect(()=>{
     if(!prepareOnOpen)return;
     const initial=initialReview.current;
     if(!initial.defer){void initial.run();return;}
-    // Ignore transient looks while the explorer is shuffling or trying on pieces.
-    const timer=setTimeout(initial.run,300);
-    return ()=>clearTimeout(timer);
+    // Coalesce same-turn changes. Only the unsigned quote belongs to the
+    // preview's lifetime. A submitted payment or delivery must survive it.
+    const previewRequest=new AbortController();
+    const timer=setTimeout(()=>initial.run(previewRequest.signal),0);
+    return ()=>{clearTimeout(timer);previewRequest.abort();};
   },[prepareOnOpen]);
-  async function proceed(background=false) {
+  async function proceed(background=false,quoteSignal?:AbortSignal) {
     if(busy||running.current)return;
     running.current=true;
     if(!background)onBusy(true);
@@ -88,7 +90,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       };
       current();
       const request=(action:Parameters<typeof studioRequest>[3],extra?:object,resumeDelivery?:()=>Promise<boolean>)=>studioRequest(owner,keyId,cart,action,extra,{
-        resumeDelivery,
+        resumeDelivery,quoteSignal,
         checkCurrent:current,onPaid:transferId=>{
           confirmedTransfer=transferId;
           setPaid(true);setStep("Delivering…");setNote("Payment verified · Adding your pieces to Owned…");
@@ -128,7 +130,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         pending={cart,selection,quote,staged:offer.staged,purchaseId:order.purchaseId};
         preview.current=pending;
       }else{
-        if(order.purchaseId!==pending.purchaseId || primaryDesigns(pending.cart,keyId,owner).reference!==order.reference)
+        if(order.purchaseId!==pending.purchaseId || (pending.cart!==cart && primaryDesigns(pending.cart,keyId,owner).reference!==order.reference))
           throw Error("Resume the previous order before starting a new one.");
         if(held && savedOrder && !cart.beans && !cart.photo){
           const equipped=await retainPurchase(scope,owner,"held",order,{selection:pending.selection,checkCurrent:current});

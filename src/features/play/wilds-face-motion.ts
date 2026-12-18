@@ -36,3 +36,10 @@ export function sampleWildsBlink(profile: WildsBlinkProfile, timeMs: number, sle
   if (phase < profile.closeMs + profile.holdMs + profile.openMs) return 1 - ease((phase - profile.closeMs - profile.holdMs) / profile.openMs);
   return 0;
 }
+
+
+// Both the collectible and the field actor keep the inherited ordering of
+// iris sizes, with less exposed white around the smallest pupils at HUD scale.
+export function creatureIrisScale(scale?: number) {
+  return scale && Number.isFinite(scale) ? Math.min(.91, .32 + .68 * scale) : .84;
+}

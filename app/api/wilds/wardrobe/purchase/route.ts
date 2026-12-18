@@ -13,7 +13,7 @@ import {exactStagedProjection} from "@/lib/receiz/wilds-wallet-route-handlers";
 import {assertStudioTransfer,readStudioSettlement,renewStudioReview,createWildsWalletConnectTransferRuntime} from "@/lib/receiz/wilds-wallet-connect-runtime";
 import {issuePurchasedBeans,issuePurchasedDesign,holdStudioEditions,studioLocatorKey,streamStudioOutfit} from "@/lib/receiz/wildz-studio-sale";
 import {pushRedis} from "@/lib/receiz/wilds-message-push";
-import {primaryDesigns,studioDigest,studioOrder} from "@/features/wardrobe/primary";
+import {reviewStudioCart,studioDigest} from "@/features/wardrobe/primary";
 import {tailor} from "@/features/wardrobe/styles";
 
 export const runtime="nodejs";
@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
     const session=readWildzReceizChatSession(request,{...authority,keyId});
     if(authority.profileHandle!==owner) return json({error:message},403);
     message="Reopen the Studio to review this explorer’s selection.";
-    const terms=primaryDesigns(cart,keyId,owner);
+    const {terms,orderFor}=reviewStudioCart(cart,keyId,owner);
     const createAdapter=(accessToken:string)=>createReceizCommerceAdapter({accessToken});
     if(action==="portrait" || (cart.photo && action!=="deliver" && action!=="release")) {
       message="Reconnect Receiz to check your Premium membership.";
@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
       // both the displayed order and its Connect preview to this one read.
       // No reservation or transfer happens while the buyer reviews the look.
       message="Couldn’t prepare this wallet review. No payment was sent.";
-      const order=studioOrder(cart,keyId,owner,quote);
+      const order=orderFor(quote);
       const rail=createWildsWalletConnectTransferRuntime({session,studioCheckout:true,createAdapter:token=>({
         ...createAdapter(token), walletSummary:async()=>wallet
       })});
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
     if (!["lock","deliver","release"].includes(action) || typeof attempt!=="string")return json({error:"Unknown purchase."},400);
     message=action==="lock" ? "The wallet review changed. Review this look again before paying." :
       "Couldn’t verify the saved wallet review. Reopen it with the original buyer account.";
-    const order=studioOrder(cart,keyId,owner,quote);
+    const order=orderFor(quote);
     let now: number | undefined;
     if(action==="lock"){
       await prepareReceizKai();
@@ -134,14 +134,14 @@ export async function POST(request: NextRequest) {
       const [wallet]=await Promise.all([reader.walletSummary(),hold("check"),prepareReceizKai()]);
       const next=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:session.userId,ownerHandle:owner,
         priceUsdCents:String(terms.total),currentKai:receizKaiNow().pulse});
-      const replacement=studioOrder(cart,keyId,owner,next);
+      const replacement=orderFor(next);
       const staged=exactStagedProjection(renewStudioReview(bound,studioDigest([order.purchaseId,attempt]),replacement.operationNonce,next));
       return json({review:{quote:next,staged,topupUsdCents:marketFundingShortfallV128(wallet,next).toString()}});
     }
     const settlement={state:"committed",buyer:owner,recipient:tailor,purchaseId:order.purchaseId,
       totalCents:terms.total,...paid} as const;
     message="Payment verified. Reopen this order to finish delivery without paying again.";
-    const buyer=createWildzReceizBearerClient(session,fetch,cart.ids.length?"local":"remote");
+    const buyer=createWildzReceizBearerClient(session,fetch,"local");
     if(cart.beans)return json({beans:await issuePurchasedBeans(cart,keyId,quote,settlement,buyer)});
     if(cart.photo)return json({pass:await issuePurchasedDesign(null,keyId,settlement,buyer)});
     return streamStudioOutfit(paid.transferId,order.items,piece=>issuePurchasedDesign(piece,keyId,settlement,buyer),remaining);

@@ -1,3 +1,4 @@
+import { creatureIrisScale } from "./wilds-face-motion";
 import type { LivingCardGenome } from "./living-card-types";
 import type { CreatureExpression } from "./wilds-creature-expression";
 
@@ -22,19 +23,26 @@ function eyes(body: string, genome: LivingCardGenome, traits: CreatureExpression
   const face = genome.presentation!.face;
   const shape = genome.face.eye;
   const height = genome.identity!.faceGeometry.eyeHeight * (shape === "almond" ? .84 : shape === "crescent" ? .77 : 1);
-  const radius = 27 * face.eyeSize * face.irisScale;
+  const radius = 27 * face.eyeSize * creatureIrisScale(face.irisScale);
   const r = radius.toFixed(2), ry = (radius * 1.22).toFixed(2);
   const glint = glints[face.highlight] ?? glints.single;
   const pupil = pupils[face.pupil] ?? pupils.round;
   const y = genome.presentation!.maturity === "baby" ? 139 : 143;
+  const warmth = (.18 + face.blush * .6).toFixed(2);
   return body.replace(/<g data-heartbound-eye=""><ellipse cx="([\d.]+)" [^>]+\/><g data-heartbound-pupil="">.*?<\/g><\/g>/g,
     (_, x) => `<g data-heartbound-eye="" transform="translate(${x} ${y}) scale(1 ${height.toFixed(3)})">
+      <ellipse cx="${Number(x)<280?-28:28}" cy="${(34*face.eyeSize+8).toFixed(2)}" rx="23" ry="10" fill="url(#${id}-blush)" opacity="${warmth}"/>
       <ellipse rx="${(27*face.eyeSize).toFixed(2)}" ry="${(34*face.eyeSize).toFixed(2)}" fill="url(#${id}-sclera)" stroke="#102633" stroke-width="5"/>
       <g data-heartbound-pupil=""><g transform="translate(${(traits.gaze*22).toFixed(2)} ${(2+traits.pitch*20).toFixed(2)})">
         <ellipse rx="${r}" ry="${ry}" fill="url(#${id}-iris)" stroke="#102640" stroke-width="1.7"/>
-        <path d="${pupil}" fill="#07122a" transform="scale(${(radius*.57).toFixed(2)})"/>
-        <g fill="#fff" transform="translate(${(radius*.38).toFixed(1)} -${(radius*.51).toFixed(1)}) scale(${(radius*.25).toFixed(2)})">${glint}</g>
-        <circle cx="-${(radius*.52).toFixed(1)}" cy="${(radius*.52).toFixed(1)}" r="2.7" fill="#dbffff"/>
+        <g transform="scale(${r} ${ry})" fill="none" stroke="#fffde0" stroke-linecap="round">
+          <path d="M-.78.33Q-.69.66-.36.79M.36.79Q.63.68.75.39" stroke-width=".07" opacity=".76"/>
+          <path d="M-.38.63L-.45.76M-.2.71L-.23.81M0 .75V.89M.2.72L.23.82M.41.64L.46.74" stroke-width=".04" opacity=".69"/>
+        </g>
+        <path d="${pupil}" fill="#07122a" transform="scale(${(radius*.64).toFixed(2)})"/>
+        <path d="M-.84-.37C-.62-1.18.49-1.14.82-.44Q.53-.6.27-.33Q-.18-.08-.84-.37" fill="url(#${id}-skyglint)" opacity=".72" transform="scale(${r} ${ry})"/>
+        <g fill="#fff" transform="translate(${(radius*.35).toFixed(1)} -${(radius*.45).toFixed(1)}) scale(${(radius*.27).toFixed(2)})">${glint}</g>
+        <circle cx="-${(radius*.48).toFixed(1)}" cy="${(radius*.48).toFixed(1)}" r="2.7" fill="#dbffff"/>
         ${face.catchlights===3?'<circle cx="7" cy="12" r="1.9" fill="white"/>':''}
       </g></g></g>`);
 }

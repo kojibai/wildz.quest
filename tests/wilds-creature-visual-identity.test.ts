@@ -1,9 +1,10 @@
+import * as THREE from "three";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { projectCardCreatureVisualIdentity } from "../src/features/play/creature-visual-identity.js";
 import { sealCollectedCard } from "../src/features/play/portable-card.js";
 import {createLivingChildTransaction} from "../src/features/play/living-lineage";
-import { projectActorBodyPlan, projectActorWingRenderPlan } from "../src/features/play/WildsCreatureActor.js";
+import { creaturePawGeometry, creatureWingSocket, wildsCreatureWingGeometry, projectActorBodyPlan, projectActorWingRenderPlan } from "../src/features/play/WildsCreatureActor.js";
 import { projectCardKaiAppearance, threeCreatureColor } from "../src/features/play/card-kai-appearance.js";
 import { deriveBirthGenome } from "../src/features/play/heartbound-genome.js";
 import { createWildsCreatureFace } from "../src/features/play/wilds-creature-face.js";
@@ -175,4 +176,50 @@ test("a standing Umberglide hybrid keeps its portrait paws and bib without chang
   const original = projectActorBodyPlan(projectCardKaiAppearance(parent(1)).anatomy);
   assert.equal(original.body,"serpentine");
   assert.deepEqual(original.footRows,[]);
+});
+
+test("each wing root stays buried in the animated torso across the full stroke", () => {
+  const material = new THREE.MeshBasicMaterial({side: THREE.BackSide});
+  for (const body of ["round","long","winged","armored","serpentine"] as const) {
+    const torso = new THREE.Mesh(createWildsCreatureBody(body,undefined,"#184227","#aefd75","#edc55a"),material);
+    torso.scale.set(.54,.57,.69);
+    torso.rotation.set(.42,-.25,.36);
+    torso.updateMatrixWorld();
+    for (const kind of ["functional-wing","glide-membrane"] as const) {
+      const geometry = wildsCreatureWingGeometry(kind);
+      const positions = geometry.getAttribute("position"), uv = geometry.getAttribute("uv");
+      for (const side of [-1,1]) {
+        const hinge = new THREE.Vector3(...creatureWingSocket(body,torso.scale.toArray(),side));
+        const direction = new THREE.Vector3(side,0,0).applyQuaternion(torso.quaternion);
+        for (let step = -8; step <= 12; step++) {
+          const stroke = new THREE.Euler(.15,0,side*step*.1);
+          let roots = 0;
+          for (let i = 0; i < positions.count; i++) {
+            if (uv.getX(i) !== 0) continue;
+            const point = new THREE.Vector3().fromBufferAttribute(positions,i);
+            point.x *= side;
+            point.applyEuler(stroke).add(hinge).applyMatrix4(torso.matrixWorld);
+            assert.ok(new THREE.Raycaster(point,direction).intersectObject(torso).length,
+              `${body} ${kind} side ${side} root ${i} lost contact at ${step}`);
+            roots++;
+          }
+          assert.equal(roots,9);
+        }
+      }
+    }
+    torso.geometry.dispose();
+  }
+  material.dispose();
+});
+
+test("walking paws keep the shared sole height and a single draw for toes and pads", () => {
+  for (const plush of [true,false]) {
+    const paw = creaturePawGeometry(plush);
+    assert.equal(creaturePawGeometry(plush),paw);
+    assert.equal(paw.groups.length,0);
+    paw.computeBoundingBox();
+    assert.ok(Math.abs(paw.boundingBox!.min.y + .172) < .002);
+    for (const key of ["position","normal","color"]) assert.ok(Array.from(paw.getAttribute(key).array).every(Number.isFinite));
+    assert.ok(paw.index!.count / 3 < 800);
+  }
 });

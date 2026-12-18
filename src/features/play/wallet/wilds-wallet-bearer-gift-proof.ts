@@ -20,6 +20,10 @@ const fail = (reason: string): never => { throw Error(`The exact native bearer $
 
 /** A byte carrier conveys no authority. Only a pinned SDK open admits it. */
 export function admitWildsWalletBearerOriginal(value: unknown): ReceizPortableSealedArtifactV124 {
+  return decodeWildsWalletBearerOriginal(value).original;
+}
+
+export function decodeWildsWalletBearerOriginal(value: unknown) {
   if (!record(value) || Object.keys(value).sort().join(",") !== "artifactSha256,exactBytesB64u,filename,mimeType,payloadSha256,schema"
     || value.schema !== "receiz.sealed-artifact-bytes.v124" || typeof value.artifactSha256 !== "string" || !SHA.test(value.artifactSha256)
     || typeof value.payloadSha256 !== "string" || !SHA.test(value.payloadSha256) || typeof value.exactBytesB64u !== "string"
@@ -28,7 +32,7 @@ export function admitWildsWalletBearerOriginal(value: unknown): ReceizPortableSe
     || typeof value.mimeType !== "string" || !value.mimeType || value.mimeType.length > 128 || /[\r\n\0]/.test(value.mimeType)) throw Error("The exact native bearer Original must be bounded and complete.");
   const bytes = receizBase64UrlDecode(value.exactBytesB64u);
   if (!bytes.length || bytes.length > WILDS_WALLET_BEARER_MAX_ORIGINAL_BYTES || receizBase64UrlEncode(bytes) !== value.exactBytesB64u) fail("Original must be bounded and complete");
-  return Object.freeze({ ...value }) as ReceizPortableSealedArtifactV124;
+  return { original: Object.freeze({ ...value }) as ReceizPortableSealedArtifactV124, bytes };
 }
 
 const pinnedArtifacts = () => createReceizClient({ fetchImpl: async () => { throw Error("Native bearer proof verification cannot obtain authority from the network."); } }).artifacts;
@@ -64,7 +68,7 @@ export async function verifyWildsBearerContinuity(document: ReceizPortableAssetD
 }
 
 export async function openWildsWalletNativeOriginal(value: unknown, artifacts: WildsWalletBearerOpenPort = pinnedArtifacts()) {
-  const original = admitWildsWalletBearerOriginal(value), bytes = receizBase64UrlDecode(original.exactBytesB64u);
+  const { original, bytes } = decodeWildsWalletBearerOriginal(value);
   if (await sha256WildzArtifactBytes(bytes) !== original.artifactSha256) fail("Original bytes do not match their digest");
   const opened = await artifacts.verifyAndOpen(new File([bytes.slice().buffer], original.filename, { type: original.mimeType }));
   const sealed = opened.sealedArtifact;

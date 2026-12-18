@@ -406,13 +406,20 @@ test("the reviewed order, active buyer, current quote and approvals must still m
 
 test("made-to-order styles seal directly to the buyer and reopen from exact offline originals",async()=>{
   const {issuePurchasedDesign}=await import("../src/lib/receiz/wildz-studio-sale");
-  const {studioOrder}=await import("../src/features/wardrobe/primary");
+  const {reviewStudioCart,studioOrder}=await import("../src/features/wardrobe/primary");
   const {artifacts,encode}=await fixture();
   const ids=Object.values(selectedIds(randomLook(pieces,{},()=>0)));
   const cart={character:alice,ids,cents:3385,photo:false};
   const quote={schema:"wildz.market.connect-quote.v128" as const,amountPhiMicro:"3385",usdPerPhiMicrocents:"1000000000000",
     ownerHandle:aliceHandle,priceUsdCents:"3385",issuedAtKai:100,expiresAtKai:220,basisDigest:"b".repeat(64)};
   const order=studioOrder(cart,alice.identityRef,aliceHandle,quote);
+  const {orderFor}=reviewStudioCart(cart,alice.identityRef,aliceHandle);
+  assert.deepEqual(orderFor(quote),order);
+  const renewal={...quote,issuedAtKai:220,expiresAtKai:340};
+  assert.deepEqual(orderFor(renewal),studioOrder(cart,alice.identityRef,aliceHandle,renewal));
+  assert.notEqual(orderFor(renewal).operationNonce,order.operationNonce);
+  assert.throws(()=>orderFor({...quote,ownerHandle:bobHandle}));
+  assert.throws(()=>orderFor({...quote,priceUsdCents:"1",amountPhiMicro:"1"}));
   assert.equal(order.leg.recipientHandle,tailor);
   assert.throws(()=>studioOrder({...cart,cents:1},alice.identityRef,aliceHandle,quote));
   assert.throws(()=>studioOrder(cart,bob.identityRef,aliceHandle,quote));
@@ -549,7 +556,7 @@ for(const mode of ["reopen","automatic","inline","background","switched"])test('
   const staged={status:"staged",rail:"settlement",attempt:payment.receipt.attempt,amountPhiMicro:quote.amountPhiMicro,expiresAtKai:121};
   let prepare:()=>Promise<void>=async()=>{throw Error("Missing inline price check");};
   const mount=()=>mountFrameComponent('src/features/wardrobe/StudioPurchase.tsx',['StudioPurchase'],{
-    setTimeout:(run:typeof prepare)=>{prepare=run;return 1;},clearTimeout:()=>{},
+    AbortController,setTimeout:(run:typeof prepare,delay:number)=>{assert.equal(delay,0);prepare=run;return 1;},clearTimeout:()=>{},
     Error,db,pendingKey,readStudioOrder,primaryDesigns,studioOrder,css:{},WildzPrice:'price',
     authorizeWildsWalletReadWithIdentity:async()=>{throw Error("unexpected duplicate wallet authorization");},
     createWildzMarketFundingBrowserV128:()=>{throw Error('unnecessary second pricing pass');},
@@ -809,6 +816,23 @@ test("automatic recovery stops at a changed order, a conflicting transfer, or tw
   assert.equal(n,2);
 });
 
+test("replacing a preview cancels only its quote and leaves delivery intact",async()=>{
+  const {studioRequest}=await import("../src/features/wardrobe/studio-request");
+  const cart={character:alice,ids:[first.id],photo:false,cents:399};
+  const preview=new AbortController();
+  const calls:string[]=[];
+  const options={quoteSignal:preview.signal,fetcher:async(_url:RequestInfo|URL,init?:RequestInit)=>{
+    const {action}=JSON.parse(String(init?.body));
+    calls.push(action);
+    if(action==="quote")preview.abort();
+    init?.signal?.throwIfAborted();
+    return Response.json({action});
+  }};
+  await assert.rejects(studioRequest(aliceHandle,alice.identityRef,cart,"quote",{},options));
+  assert.deepEqual(await studioRequest(aliceHandle,alice.identityRef,cart,"deliver",{attempt:"original"},options),{action:"deliver"});
+  assert.deepEqual(calls,["quote","deliver"]);
+});
+
 test("a stalled Studio response returns to the same order without replaying the request",async t=>{
   const {studioRequest}=await import("../src/features/wardrobe/studio-request");
   const cart={character:alice,ids:[first.id],photo:false,cents:399};
@@ -998,9 +1022,16 @@ for(const via of ["reconnect","slow stream"])test("paid delivery picks up 13 rec
   const {inspiration}=await import("../src/features/wardrobe/atelier");
   const {extendedCodes}=await import("../src/features/wardrobe/styles");
   const {artifacts,encode}=await fixture();
-  let opens=0;
+  let opens=0,active=0,peak=0;
   const keyId=alice.identityRef, db=createMemoryWildzContinuityDatabase(),store=wardrobeStore(db,{
-    verifyAndOpen(file){opens++;return artifacts.verifyAndOpen(file);}
+    async verifyAndOpen(file){
+      opens++;
+      peak=Math.max(peak,++active);
+      try {
+        await new Promise<void>(resolve=>setImmediate(resolve));
+        return await artifacts.verifyAndOpen(file);
+      } finally {active--;}
+    }
   });
   const look=styleSet(alice.digest,inspiration(alice),{},new Set(),new Set(),17,undefined,()=>0);
   const {items,total}=priceLook(look,[]),ids=items.map(p=>p.id);
@@ -1044,6 +1075,8 @@ for(const via of ["reconnect","slow stream"])test("paid delivery picks up 13 rec
       const query=new URL(String(url),"https://wildz.quest").searchParams;
       return Response.json(query.has("discover")?{originals:[],hints:ids}:{originals:rows});
     }),true);
+    assert.equal(peak,4);
+    assert.equal(opens,13);
     events.dispatchEvent(new Event("wildz:studio:restored:"+keyId));
   }else{
     for(let i=0;i<20 && !opens;i++)await flush();
@@ -1185,15 +1218,20 @@ test("expanded designs restore across lookup pages only as a complete verified o
   const draft=await store.loadCloset(scope,aliceHandle);
   assert.equal(previewDesigns(alice.digest,draft.designs,draft.issued).length,12);
   await assert.rejects(store.saveEquipped(scope,aliceHandle,selection));
+  let reading=0,peakReads=0;
   const refresh=(complete:boolean)=>restoreStudio(alice,aliceHandle,new AbortController().signal,store,async url=>{
     const query=new URL(String(url),"https://wildz.quest").searchParams;
     const ids=query.getAll("edition");
     assert.ok(ids.length<=21);
+    peakReads=Math.max(peakReads,++reading);
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    reading--;
     return Response.json({originals:rows.filter((r,i)=>ids.includes(r.id) && (complete||i<12)),hints:query.has("discover")?hints:[]});
   });
   assert.equal(await refresh(false),false);
   assert.equal((await store.loadCloset(scope,aliceHandle)).pieces.length,0);
   assert.equal(await refresh(true),true);
+  assert.equal(peakReads,2);
   const localOrder={purchaseId:settlement.purchaseId,total,editions:items.map(item=>item.id),leg:{amountPhiMicro:settlement.amountPhiMicro}};
   const key="wildz:studio:order:"+scope;
   await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",localOrder,key));

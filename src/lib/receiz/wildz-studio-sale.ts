@@ -1,6 +1,6 @@
-import { ReceizHttpError, receizBase64UrlDecode, sha256ReceizBytes, serializeReceizPortableAssetDocument, transportReceizSealedArtifactV124, type ReceizClient } from "@receiz/sdk";
+import { ReceizHttpError, sha256ReceizBytes, serializeReceizPortableAssetDocument, transportReceizSealedArtifactV124, type ReceizClient } from "@receiz/sdk";
 import type {Piece} from "../../features/wardrobe/styles";
-import {admitWildsWalletBearerOriginal,verifyWildsBearerContinuity} from "../../features/play/wallet/wilds-wallet-bearer-gift-proof";
+import {decodeWildsWalletBearerOriginal,verifyWildsBearerContinuity} from "../../features/play/wallet/wilds-wallet-bearer-gift-proof";
 import {styleDocument,type StudioSettlement} from "./wildz-wardrobe";
 import {openPhotoPass,photoPassDocument} from "../../features/wardrobe/photo-pass";
 import {beanDocument, openBeanDelivery} from "../../features/wardrobe/trail-bean-order";
@@ -15,16 +15,18 @@ export async function issuePurchasedDesign(item:Piece|null,keyId:string,settleme
     payload:{bytes,mimeType:"application/vnd.receiz.portable-asset.v1+json"}},
     {idempotencyKey:"wildz:studio:1:"+id,filename:"wildz-"+id+".receizbundle"});
   if(seal.continuity.ownerReceizId!==settlement.buyer)throw Error("Wrong Studio owner.");
-  const original=admitWildsWalletBearerOriginal(await transportReceizSealedArtifactV124(seal));
+  const {original,bytes:artifactBytes}=decodeWildsWalletBearerOriginal(await transportReceizSealedArtifactV124(seal));
   if(!item)return openPhotoPass(original,keyId,settlement.buyer,settlement.purchaseId);
   // createProofObject already verified the native signature and bound the
   // supplied payload. Reuse that evidence here. The device still opens every
   // original independently before the single Owned transaction.
-  if(seal.kind!=="receiz.native-record-seal" || seal.continuity.signatureVersion!==4 ||
-     original.payloadSha256!==await sha256ReceizBytes(bytes) ||
-     original.artifactSha256!==await sha256ReceizBytes(receizBase64UrlDecode(original.exactBytesB64u)))throw Error("Wrong Studio original.");
-  const {derived}=await verifyWildsBearerContinuity(document,seal);
-  if(derived.ownerReceizId!==settlement.buyer || derived.appendCount!==0)throw Error("Wrong Studio original.");
+  if(seal.kind!=="receiz.native-record-seal" || seal.continuity.signatureVersion!==4)throw Error("Wrong Studio original.");
+  const [payloadHash,artifactHash,{derived}]=await Promise.all([
+    sha256ReceizBytes(bytes),sha256ReceizBytes(artifactBytes),
+    verifyWildsBearerContinuity(document,seal)
+  ]);
+  if(original.payloadSha256!==payloadHash || original.artifactSha256!==artifactHash ||
+    derived.ownerReceizId!==settlement.buyer || derived.appendCount!==0)throw Error("Wrong Studio original.");
   return original;
 }
 

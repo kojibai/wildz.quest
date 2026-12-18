@@ -1,3 +1,4 @@
+import { motifs } from "./wilds-portrait-motifs";
 import {creatureJourney} from "./creature-journey";
 import { projectCreatureExpression, standingPortraitBody, type CreatureExpression } from "./wilds-creature-expression";
 import { discoveryMark, portraitTraits } from "./wilds-portrait-traits";
@@ -119,7 +120,9 @@ function standingPortrait(body:string, genome:LivingCardGenome, id:string, trait
  <path d="M-27 341Q${hip} 273 ${hip+13} 340Q${hip+21} 386 15 409L-20 405Z" fill="${primary}" stroke="${line}" stroke-width="4"/>
  <g transform="translate(7 398) scale(${paw.toFixed(2)})">
  <path d="M-30 7Q-31-25 -7-25C14-28 42-8 35 9Q31 16 22 15Q15 22 5 17Q-5 21-10 16Q-30 21-30 7Z" fill="${bird?secondary:primary}" stroke="${line}" stroke-width="3"/>
- <path d="M-10 16Q-15 6-6 0M6 17Q1 8 9 3M22 15Q20 9 24 6" stroke="${line}" opacity=".66" stroke-width="3" fill="none" stroke-linecap="round"/>
+ <path d="M-27 5Q-20-7-10 0Q-4-10 6-2Q17-8 23 1Q29-1 33 6Q28 14 22 12Q16 18 6 14Q-2 19-10 13Q-24 17-27 5" fill="url(#${id}-toes)"/>
+ <path d="M-10 15Q-14 6-8 1M6 16Q1 6 8 1M22 14Q18 7 22 3" stroke="${line}" opacity=".72" stroke-width="2.7" fill="none" stroke-linecap="round"/>
+ <path d="M-23 4Q-21 1-17 1M-6 2Q-4-1 0-1M10 1Q14-1 17 1" fill="none" stroke="#fff2d4" stroke-width="2.4" stroke-linecap="round" opacity=".58"/>
  <path d="M-22-9Q-9-25 10-16Q-3-16-22-9" fill="#fff6cf" opacity=".6"/>
  ${placement.includes("paws")?discoveryMark(traits,2,-8,.74):""}</g></g>`);
  const fore=pair(side=>{
@@ -131,11 +134,17 @@ function standingPortrait(body:string, genome:LivingCardGenome, id:string, trait
    <path d="${bird?'M-10-12Q27-18 41 31L75 81Q56 85 45 70Q52 86 49 94Q29 93 18 75L17 90Q-22 65-10-12Z':'M-17-12Q23-27 33 22Q39 45 25 67C36 87 21 101 5 99C-8 105-30 91-25 73Q-8 36-17-12Z'}" fill="${primary}" stroke="${line}" stroke-width="3.8" stroke-linejoin="round"/>
    ${bird?`<path d="M3 9Q12 51 45 70M0 31Q5 62 18 75" fill="none" stroke="${glow}" stroke-width="4"/>`:`<path d="M-16 52Q9 68 30 49L26 61Q6 78-22 67Z" fill="${secondary}" opacity=".7"/>
    <path d="M-9 96Q-11 88-6 84M7 98Q4 90 10 86" fill="none" stroke="${line}" stroke-width="3.5" stroke-linecap="round" opacity=".6"/>`}
+   ${!bird && lift ? `<g transform="translate(4 81) rotate(6)" stroke="#3e193e" stroke-width="1.6" fill="url(#${id}-pad)">
+     <path d="M-9 3Q-4-7 2-5Q13-1 11 6Q9 10 3 8Q0 7-5 9Q-14 10-9 3"/>
+     <ellipse cx="-13" cy="-5" rx="4.3" ry="5"/><ellipse cy="-11" rx="4.8" ry="5.3"/><ellipse cx="13" cy="-6" rx="4.3" ry="5"/>
+   </g>`:""}
    ${limbMark?`<path d="M-13 39Q5 52 29 35" fill="none" stroke="${glow}" stroke-width="6" stroke-linecap="round"/>`:""}
    ${placement.includes("shoulders")?discoveryMark(traits,9,19,.9):""}
    </g>`;
  });
- const mane=fur||bird?`<path d="M185 216Q210 240 179 260Q196 267 209 258Q209 271 196 278Q214 284 231 272Q228 286 221 292Q246 296 254 285Q261 298 280 308Q299 298 306 285Q314 296 339 292Q332 286 329 272Q346 284 364 278Q351 271 351 258Q364 267 381 260Q350 240 375 216Z" fill="url(#${id}-down)" stroke="${line}" stroke-width="3" stroke-linejoin="round"/>`:'';
+ const mane=fur||bird?`<path d="M185 216Q210 240 179 260Q196 267 209 258Q209 271 196 278Q214 284 231 272Q228 286 221 292Q246 296 254 285Q261 298 280 308Q299 298 306 285Q314 296 339 292Q332 286 329 272Q346 284 364 278Q351 271 351 258Q364 267 381 260Q350 240 375 216Z" fill="url(#${id}-down)" stroke="${line}" stroke-width="3" stroke-linejoin="round"/>
+ <path d="M200 241Q228 269 245 256L240 272Q256 275 269 265L280 286L291 265Q304 275 320 272L315 256Q332 269 360 241Q341 265 323 263L330 278Q306 283 296 276L280 297L264 276Q254 283 230 278L237 263Q219 265 200 241" fill="${secondary}" opacity=".22"/>
+ <path d="M222 263Q236 272 245 260M252 278Q262 278 267 273L280 294M338 263Q324 272 315 260M308 278Q298 278 293 273L280 294" fill="none" stroke="#fffbe0" stroke-width="3.4" opacity=".85" stroke-linecap="round"/>`:'';
  return body
   .replace(/(<g data-slot="left_hindlimb">)(?:<path [^>]*\/>){2}/,`$1${hind}`)
   .replace(/(<g data-slot="torso"><g [^>]*>)(?:<path [^>]*\/>){2}/,`$1${torso}`)
@@ -144,16 +153,6 @@ function standingPortrait(body:string, genome:LivingCardGenome, id:string, trait
 }
 
 // Extra pigment stays inside the existing face assembly and follows its poses.
-const motifs: Record<string,string> = {
- bloom:"M0 3Q-27-4-20-17Q-5-20 0 3Q5-20 20-17Q27-4 0 3M0-5Q-12-22 0-31Q12-22 0-5",
- crown:"M-24-20L-10-10 0-28 10-10 24-20 16 0H-16Z",
- mask:"M-30-14Q0 0 30-14Q18 9 0 0Q-18 9-30-14",
- tide:"M-27-1Q-4-34 26-11Q10-16 4-5T-27-1",
- ribbon:"M-24-22Q0-4 24-22L19-5Q0 5-19-5Z",
- comet:"M-29-24Q9-21 12-9A10 10 0 1 1-7-4Q-11-18-29-24",
- constellation:"M0-30L4-17 17-13 4-9 0 4-4-9-17-13-4-17ZM21-25l4 5-4 5-4-5ZM-21-25l4 5-4 5-4-5Z",
- ember:"M0 2Q-22-1-14-20L-6-12Q4-22 1-34Q31-6 0 2"
-};
 function polishPortrait(body:string, genome:LivingCardGenome, id:string, traits:CreatureExpression) {
  const profile=genome.presentation;
  if(!profile) return body;
@@ -270,7 +269,11 @@ export function renderWildsCollectibleArt(asset:PortableCardAsset,options:Readon
  const paints=Object.entries(p).sort(([a],[b])=>a.localeCompare(b));
  const gradients=paints.map(([key,c])=>`<radialGradient id="${id}-${key}" cx=".42" cy=".38" r=".69" fx=".27" fy=".15"><stop stop-color="#fff4cd"/><stop offset=".23" stop-color="${xml(color(c))}"/><stop offset=".57" stop-color="${xml(color(c))}"/><stop offset=".86" stop-color="#172040"/><stop offset="1" stop-color="${color(p.glow)}"/></radialGradient>`).join('');
  const eyes=`<radialGradient id="${id}-down" cx=".45" cy=".4" r=".66"><stop stop-color="#fffcdd"/><stop offset=".64" stop-color="#ffe4bd"/><stop offset="1" stop-color="${color(p.secondary)}"/></radialGradient><linearGradient id="${id}-iris" x2=".18" y2="1"><stop stop-color="#0a102f"/><stop offset=".4" stop-color="${color(traits?.iris??p.secondary)}"/><stop offset=".74" stop-color="${color(p.glow)}"/><stop offset="1" stop-color="#fff4cb"/></linearGradient>
- <linearGradient id="${id}-sclera" x2="0" y2="1"><stop stop-color="#7e94ba"/><stop offset=".48" stop-color="#fffaff"/><stop offset="1" stop-color="#fff4ce"/></linearGradient>`;
+ <radialGradient id="${id}-pad" cx=".38" cy=".27" r=".75"><stop stop-color="#ffdbbc"/><stop offset=".43" stop-color="#ff9e93"/><stop offset="1" stop-color="#b74765"/></radialGradient>
+ <linearGradient id="${id}-toes" x2="0" y2="1"><stop stop-color="#fff2dd" stop-opacity=".32"/><stop offset=".6" stop-color="${color(p.primary)}" stop-opacity=".4"/><stop offset="1" stop-color="#281c44" stop-opacity=".75"/></linearGradient>
+ <linearGradient id="${id}-skyglint" x2=".2" y2="1"><stop stop-color="#ddffff" stop-opacity=".82"/><stop offset="1" stop-color="#86bfff" stop-opacity="0"/></linearGradient>
+ <radialGradient id="${id}-blush"><stop stop-color="#ff9983"/><stop offset="1" stop-color="#ff9983" stop-opacity="0"/></radialGradient>
+ <linearGradient id="${id}-sclera" x2="0" y2="1"><stop stop-color="#506180"/><stop offset=".48" stop-color="#fffaff"/><stop offset="1" stop-color="#fff4ce"/></linearGradient>`;
  let body=original.slice(original.indexOf('>')+1,original.lastIndexOf('</svg>'));
  if(collectible && (!options.pose||options.pose==='card')) {
   if(traits) body=standingPortrait(body,display,id,traits);

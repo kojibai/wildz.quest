@@ -26,7 +26,17 @@ export function primaryDesigns(cart: StudioCart, keyId: string, owner: string) {
 }
 
 export function studioOrder(cart:StudioCart,keyId:string,owner:string,value:WildzMarketConnectQuoteV128) {
+  return reviewStudioCart(cart,keyId,owner).orderFor(value);
+}
+
+// Scope one validated selection to one request. Every quote (including a
+// renewal) must still bind the buyer, exact price and its own operation nonce.
+export function reviewStudioCart(cart:StudioCart,keyId:string,owner:string) {
   const terms=primaryDesigns(cart,keyId,owner);
+  return {terms,orderFor:(value:WildzMarketConnectQuoteV128)=>bindStudioQuote(terms,owner,value)};
+}
+
+function bindStudioQuote(terms:ReturnType<typeof primaryDesigns>,owner:string,value:WildzMarketConnectQuoteV128) {
   const quote=admitWildzMarketConnectQuoteV128(value);
   if (quote.ownerHandle!==owner || quote.priceUsdCents!==String(terms.total)) throw Error("Wrong buyer or price.");
   const purchaseId="market:purchase:"+studioDigest([terms.reference,quote]);
