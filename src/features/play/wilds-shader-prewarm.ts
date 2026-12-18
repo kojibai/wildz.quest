@@ -44,8 +44,22 @@ export function prepareWildsFirstDraw(
       if (cancelled) return;
       try {
         if (context.isContextLost()) { finish(); return; }
-        renderer.compile(scene, camera);
+        // Three.compile walks hidden descendants too. Let the cooperative
+        // pass handle those. Keep the real target scene for lights and fog,
+        // and never detach or change visibility on a live object.
+        if (scene.getObjectByProperty("visible", false)) {
+          const visible = new Object3D();
+          visible.traverse = visit => scene.traverseVisible(object => {
+            if (object.layers.test(camera.layers)) visit(object);
+          });
+          renderer.compile(visible, camera, scene);
+        } else {
+          renderer.compile(scene, camera);
+        }
         pending = (renderer.info.programs ?? []).map(program => program.program as WebGLProgram).filter(Boolean);
+        // No draw is scheduled while the GPU is preparing. Submit now
+        // instead of relying on the browser to flush on another frame.
+        if (pending.length) context.flush?.();
         check();
       } catch { finish(); }
     });

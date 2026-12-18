@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Camera, Scene, type WebGLRenderer } from "three";
+import { Camera, Group, Mesh, Scene, type Object3D, type WebGLRenderer } from "three";
 import * as preparation from "../src/features/play/wilds-shader-prewarm";
 
 type Prepare = (renderer: WebGLRenderer, scene: Scene, camera: Camera,
@@ -95,4 +95,40 @@ test("optional preparation failures return control to the normal renderer", () =
 test("context loss ends preparation instead of polling indefinitely", () => {
   const f = fixture(); f.start(); f.runNext(); f.loseContext(); f.runNext();
   assert.equal(f.counts().prepared, 1); assert.equal(f.tasks.length, 0);
+});
+
+test("only visible camera layers hold the first frame and live scene ownership stays unchanged", () => {
+  const f = fixture();
+  const scene = new Scene(), camera = new Camera();
+  const shown = new Mesh(), hidden = new Group(), otherLayer = new Mesh();
+  hidden.visible = false;
+  hidden.add(new Mesh());
+  otherLayer.layers.set(2);
+  scene.add(shown, hidden, otherLayer);
+  const visited: Object3D[] = [];
+  const tasks: (() => void)[] = [];
+  let flushed = 0, ready = false;
+  const context = f.renderer.getContext();
+  const renderer = {
+    ...f.renderer,
+    getContext: () => ({ ...context, flush: () => { flushed++; } }),
+    compile(source: Object3D, view: Camera, target: Scene) {
+      assert.equal(target, scene);
+      assert.equal(view, camera);
+      source.traverse(object => { if (object instanceof Mesh) visited.push(object); });
+    }
+  };
+  const stop = preparation.prepareWildsFirstDraw(renderer as unknown as WebGLRenderer, scene, camera,
+    run => { tasks.push(run); return () => {}; }, () => { ready = true; });
+  tasks.shift()!();
+  assert.deepEqual(visited, [shown]);
+  assert.equal(flushed, 1);
+  assert.equal(ready, false);
+  assert.equal(shown.parent, scene);
+  assert.equal(hidden.children[0].parent, hidden);
+  assert.equal(hidden.visible, false);
+  for (const handle of f.handles) f.ready.add(handle);
+  tasks.shift()!();
+  assert.equal(ready, true);
+  stop();
 });

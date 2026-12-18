@@ -166,7 +166,7 @@ export function clearWildsTerrainRenderCaches() {
   waterTileCache.clear();
 }
 
-function cachedTerrainTile(tileX: number, tileZ: number, segments: number, origin?: WildsWorldAddress): WildsTerrainTileData {
+export function cachedTerrainTile(tileX: number, tileZ: number, segments: number, origin?: WildsWorldAddress): WildsTerrainTileData {
   if (!Number.isInteger(segments) || segments < 1 || segments > 64) throw new Error("wilds_terrain_tile_segments_invalid");
   const key = (origin ? originKey(origin)+":" : "") + `${wildsTerrainTileKey(tileX, tileZ)}:${segments}`;
   const cached = meshTileCache.get(key);
@@ -254,6 +254,24 @@ export function wildsTerrainProjectionDiagnostics() {
   return Object.freeze({ actorTerrainSamples, anchorTerrainSamples });
 }
 
+// Every tile of the same resolution has the same topology. The patch
+// copies the indices with a vertex offset and never exposes this buffer.
+const topology = new Map<number, readonly number[]>();
+export function terrainTileIndices(segments: number) {
+  if (!Number.isInteger(segments) || segments < 1 || segments > 64) throw new Error("wilds_terrain_tile_segments_invalid");
+  const cached = topology.get(segments);
+  if (cached) return cached;
+  const indices: number[] = [];
+  for (let z = 0; z < segments; z++) {
+    for (let x = 0; x < segments; x++) {
+      const nw = z * (segments + 1) + x, sw = nw + segments + 1;
+      indices.push(nw, sw, nw + 1, nw + 1, sw, sw + 1);
+    }
+  }
+  topology.set(segments, Object.freeze(indices));
+  return indices;
+}
+
 export function buildWildsTerrainMeshProjection(tileX: number, tileZ: number, segments: number, frame?: WildsWorldAddress): WildsTerrainMeshProjection {
   const tile = cachedTerrainTile(tileX, tileZ, segments, frame);
   const origin = {
@@ -282,16 +300,7 @@ export function buildWildsTerrainMeshProjection(tileX: number, tileZ: number, se
     return projected;
   });
 
-  const rowLength = segments + 1;
-  for (let gridZ = 0; gridZ < segments; gridZ += 1) {
-    for (let gridX = 0; gridX < segments; gridX += 1) {
-      const northwest = gridZ * rowLength + gridX;
-      const northeast = northwest + 1;
-      const southwest = northwest + rowLength;
-      const southeast = southwest + 1;
-      indices.push(northwest, southwest, northeast, northeast, southwest, southeast);
-    }
-  }
+  for (const index of terrainTileIndices(segments)) indices.push(index);
 
   return { origin, segments, positions, normals, uvs, indices, vertices };
 }

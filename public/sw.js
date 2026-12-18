@@ -268,8 +268,15 @@ function saveInBackground(event, cache, key, response) {
   event.waitUntil(cache.put(key, response.clone()).catch(() => undefined));
 }
 
+// Concurrent script requests share one open, never a response. Drop the
+// promise on settlement so a failed open or evicted cache can recover.
+let openingShell;
+function openShellForRead() {
+  return openingShell ??= caches.open(SHELL_CACHE).finally(() => { openingShell = undefined; });
+}
+
 async function shellCacheFirst(request, url, event) {
-  const cache = await caches.open(SHELL_CACHE);
+  const cache = await openShellForRead();
   const cacheKey = url.pathname === "/" || url.pathname.startsWith("/_next/static/") ? url.pathname : request;
   const cached = await cache.match(cacheKey);
   if (request.mode === "navigate") {

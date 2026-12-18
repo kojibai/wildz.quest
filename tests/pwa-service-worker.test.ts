@@ -459,3 +459,24 @@ test("only the shipped Market backdrop joins shell storage on first use",async()
   assert.equal(await (await load("forest-header")).response?.text(),"https://wildz.quest/images/market/forest-header.webp");
   assert.equal((await worker.cacheKeys(SHELL_CACHE)).length,1);
 });
+
+test("parallel startup scripts share the cache open, keep separate contents and recover after an open fails", async () => {
+  const worker = createWorkerHarness({ release: RELEASE, fetch: async () => { throw Error("offline"); } });
+  const paths = ["/_next/static/chunks/a.js", "/_next/static/chunks/b.js"];
+  for (const path of paths) await worker.putCached(SHELL_CACHE, path, new Response(path));
+  const read = async (path: string) => (await worker.dispatchFetch({
+    method: "GET", mode: "cors", url: "https://wildz.quest" + path
+  })).response?.text();
+  const open = worker.caches.open;
+  let opens = 0;
+  worker.caches.open = async name => {
+    if (++opens === 2) throw Error("transient open");
+    return open(name);
+  };
+  assert.deepEqual(await Promise.all(paths.map(read)), paths);
+  assert.equal(opens, 1);
+  await assert.rejects(read(paths[0]), /transient open/);
+  assert.equal(await read(paths[1]), paths[1]);
+  assert.equal(opens, 3);
+  assert.equal(worker.fetchCalls.length, 0);
+});

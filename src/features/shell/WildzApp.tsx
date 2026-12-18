@@ -117,7 +117,7 @@ import {
 import { createWildzRuntimeCheckpointStore } from '@/features/play/wildz-runtime-checkpoint-store';
 import Image from "next/image";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import {useRouter} from "next/navigation";
 
 const loadWildzProfileSheet = () => import("@/features/profile/WildzProfileSheet").then((module) => module.WildzProfileSheet);
@@ -173,6 +173,36 @@ async function readOpeningLook(snapshot: Parameters<typeof projectWildzContinuit
   const scope=keyId+"/"+character.digest;
   const handle=(username??actorId).replace(/\.receiz\.id$/,"")+".receiz.id";
   return {scope,look:await readOpeningStyles(scope,handle)};
+}
+
+// Renderer and storage progress only change this indicator. Keep those
+// updates out of the gameplay root while it is assembling the first scene.
+type OpeningIndicator = { stage: (value: number) => void; initialized: (key: string | null) => void };
+function OpeningProgress({ ref, worldKey, identityError }: {
+  ref: Ref<OpeningIndicator>; worldKey: string | null; identityError: string | null;
+}) {
+  const [stage, setStage] = useState(0);
+  const [initialized, setInitialized] = useState<string | null>(null);
+  useImperativeHandle(ref, () => ({ stage: setStage, initialized: setInitialized }), []);
+  const openingProgress = worldKey ? initialized === worldKey ? 5 : 4 : stage;
+  return <div className="wildz-identity-loading">
+    <Image src="/brand/wildz-mark.svg" alt="" width={64} height={64} priority />
+    {identityError ? <span role="alert">{identityError}</span> : <div
+      className="wildz-opening-progress"
+      role="progressbar"
+      aria-label="Opening Wildz"
+      aria-valuemin={0}
+      aria-valuemax={6}
+      aria-valuenow={openingProgress}
+      aria-valuetext={["Opening local continuity", "Local identity ready", "Owner state ready", "Local snapshot ready", "Gameplay checkpoint ready", "Renderer ready"][openingProgress]}
+    >
+      <div className="wildz-opening-progress-fill" style={{ transform: `scaleX(${openingProgress / 6})` }} />
+      <div className="wildz-opening-progress-scan" aria-hidden="true" />
+      <div className="wildz-opening-progress-gates" aria-hidden="true">
+        {[1, 2, 3, 4, 5].map((stage) => <i key={stage} data-complete={openingProgress >= stage} />)}
+      </div>
+    </div>}
+  </div>;
 }
 
 export function WildzApp({ initialOverlay = null, marketPresentation = "popover", initialMarketAssetId }: { initialMarketAssetId?: string; initialOverlay?: WildzOverlay; marketPresentation?: "popover" | "page" }) {
@@ -267,8 +297,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const [character, setCharacter] = useState<WildzCharacterGenesis | null>(null);
   const genesisInFlightRef = useRef<string | null>(null);
   const [identityError, setIdentityError] = useState("");
-  const [openingStage, setOpeningStage] = useState(0);
-  const [initializedWorldKey, setInitializedWorldKey] = useState<string | null>(null);
+  const progressRef = useRef<OpeningIndicator>(null);
   const [proofSessionConnected, setProofSessionConnected] = useState(false);
   const [proofSessionGeneration, setProofSessionGeneration] = useState("");
   const [marketMessengerPrincipal,setMarketMessengerPrincipal]=useState<{keyId:string;actorId:string;principal:string}|null>(null);
@@ -289,7 +318,6 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   // Standalone Market recovers the same local account without creating or
   // waiting for a 3D renderer. Its public catalogue can open before recovery.
   const worldPainted = worldKey !== null && (standaloneMarket || paintedWorldKey === worldKey);
-  const openingProgress = identity ? initializedWorldKey === worldKey ? 5 : 4 : Math.min(openingStage, 3);
   useEffect(() => {
     // Optional surfaces must not compete with identity recovery and the first
     // world draw. Directly opening a surface still loads it immediately.
@@ -883,7 +911,6 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           if(restoredLook)setWorn(restoredLook);
           resetCheckpointAfterRestore(next);
           acceptSnapshot(next);
-          setOpeningStage(4);
           return;
         } catch (cause) {
           const code = cause instanceof Error ? cause.message : "wildz_restore_invalid";
@@ -903,7 +930,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       let earlyLook: ReturnType<typeof readOpeningLook> | undefined;
       const snapshot = await bootstrapWildzContinuity(window.localStorage, (stage, session) => {
         if (!active) return;
-        setOpeningStage(stage === "identity" ? 1 : stage === "owner-state" ? 2 : 3);
+        progressRef.current?.stage(stage === "identity" ? 1 : stage === "owner-state" ? 2 : 3);
         // With a creation time the proof projector always derives the same
         // character digest from this reconciled session. Overlap the local
         // opens with the inventory, buildings and crew. Legacy characters
@@ -930,7 +957,6 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       if (!active) return;
       if(initialLook)setWorn(initialLook);
       acceptSnapshot(snapshot);
-      setOpeningStage(4);
       if (durableOwner) void runtimeCheckpointStore.retainDurableAtlas({ keyId: snapshot.session.keyId, actorId: snapshot.session.actorId,
         restoreEpoch: snapshot.restoreEpoch, playState: checkpointBaseline }).catch(() => undefined);
       if (snapshot.playState.inventory !== checkpointBaseline.inventory && snapshot.playerContinuity) {
@@ -1538,7 +1564,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         {continuity && identity && campaignCharacter ? <PlayCampaign
           key={`${identity.keyId}:${identity.actorId}:${identityActivationRevision}`}
           onWorldReady={() => setPaintedWorldKey(worldKey)}
-          onWorldInitialized={() => setInitializedWorldKey(worldKey)}
+          onWorldInitialized={() => progressRef.current?.initialized(worldKey)}
           worldVisible={worldPainted}
           campaignName="Wildz"
           creationLibrary={creationAccountLibrary}
@@ -1580,24 +1606,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           onOpenMarket={(origin,offerId) => openShellOverlay({ kind: "market",...(offerId?{offerId}:{}) }, origin)}
           onMarketServiceChange={setMarketService}
         /> : null}
-        {!worldPainted && <div className="wildz-identity-loading">
-          <Image src="/brand/wildz-mark.svg" alt="" width={64} height={64} priority />
-          {identityError ? <span role="alert">{identityError}</span> : <div
-            className="wildz-opening-progress"
-            role="progressbar"
-            aria-label="Opening Wildz"
-            aria-valuemin={0}
-            aria-valuemax={6}
-            aria-valuenow={openingProgress}
-            aria-valuetext={["Opening local continuity", "Local identity ready", "Owner state ready", "Local snapshot ready", "Gameplay checkpoint ready", "Renderer ready"][openingProgress]}
-          >
-            <div className="wildz-opening-progress-fill" style={{ transform: `scaleX(${openingProgress / 6})` }} />
-            <div className="wildz-opening-progress-scan" aria-hidden="true" />
-            <div className="wildz-opening-progress-gates" aria-hidden="true">
-              {[1, 2, 3, 4, 5].map((stage) => <i key={stage} data-complete={openingProgress >= stage} />)}
-            </div>
-          </div>}
-        </div>}
+        {!worldPainted && <OpeningProgress ref={progressRef} worldKey={worldKey} identityError={identityError} />}
       </div>
 
       <div className="wildz-brand-corner" aria-label="Wildz">

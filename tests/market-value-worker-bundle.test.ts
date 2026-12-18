@@ -29,3 +29,25 @@ test('production value worker keeps its SDK dependencies in its own runtime rath
  assert.equal(asyncChunks(make('market-page',true)),false);
  assert.equal(split.cacheGroups.disabled,false);
 });
+
+test("startup sharing ignores fixture splits and preserves separate pages, lazy loads and workers", async () => {
+  const { groupGameEntryModules } = await import(pathToFileURL(resolve("scripts/game-entry-chunks.mjs")).href);
+  const split = { cacheGroups: {} as Record<string, {
+    test: (source: object, context: object) => boolean;
+    name: (source: object) => string;
+  }> };
+  groupGameEntryModules(split);
+  const group = split.cacheGroups.wildzGame;
+  function key(names: string[]) {
+    const source = { type: "javascript/auto", nameForCondition: () => resolve("src/features/play/game-state.ts") };
+    const chunks = names.map(name => ({ name, canBeInitial: () => name !== "lazy" }));
+    return group.test(source, { chunkGraph: { getModuleChunksIterable: () => chunks } }) ? group.name(source) : null;
+  }
+  const common = ["app/page", "app/market/page"];
+  assert.ok(key(common));
+  assert.equal(key(common), key(["app/test-fixtures/bed-rest/page", ...common.slice().reverse()]));
+  assert.notEqual(key(common), key([...common, "app/claim/page"]));
+  assert.equal(key(["app/claim/page"]), null);
+  assert.equal(key([...common, "lazy"]), null);
+  assert.equal(key([...common, "wildz-market-value"]), null);
+});

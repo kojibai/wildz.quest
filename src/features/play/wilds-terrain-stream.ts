@@ -3,7 +3,7 @@ import { originKey, sameOrigin } from "./wilds-world-frame";
 import { wildsConstructionGradingPads, wildsConstructionTerrainPadsInBounds, type WildsConstructionTerrainPad } from "./wilds-construction-terrain";
 import { wildsTerrainSurfaceTint } from "./wilds-place-presentation";
 import { WILDS_TERRAIN_TILE_SIZE as SIZE } from "./wilds-terrain-authority";
-import { buildWildsTerrainMeshProjection, gradeWildsTerrainMeshProjection } from "./wilds-terrain-rendering";
+import { cachedTerrainTile, terrainTileIndices, buildWildsTerrainMeshProjection, gradeWildsTerrainMeshProjection } from "./wilds-terrain-rendering";
 
 type Center = { x: number; z: number; origin?: WildsWorldAddress };
 /** The smallest visible patch extends two tiles in every direction. Only an
@@ -21,6 +21,29 @@ type Pads = readonly WildsConstructionTerrainPad[];
 // world coordinates in double precision until subtracting the new patch origin.
 function prepareTile(x: number, z: number, segments: number, pads: Pads, origin?: WildsWorldAddress) {
   const affected = pads.length && wildsConstructionTerrainPadsInBounds(pads, x * SIZE, z * SIZE, (x + 1) * SIZE, (z + 1) * SIZE).length;
+  // Without grading there is no reason to make a second tree of vertex,
+  // point and normal objects and discard it after copying to GPU buffers.
+  if (!pads.length) {
+    const { vertices } = cachedTerrainTile(x, z, segments, origin);
+    const count = vertices.length;
+    const positions = new Float64Array(count * 3);
+    const normals = new Float32Array(count * 3);
+    const uvs = new Float32Array(count * 2);
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const vertex = vertices[i];
+      positions[i * 3] = vertex.x;
+      positions[i * 3 + 1] = vertex.elevation;
+      positions[i * 3 + 2] = vertex.z;
+      normals[i * 3] = vertex.normal.x;
+      normals[i * 3 + 1] = vertex.normal.y;
+      normals[i * 3 + 2] = vertex.normal.z;
+      uvs[i * 2] = vertex.x / 3;
+      uvs[i * 2 + 1] = vertex.z / 3;
+      colors.set(wildsTerrainSurfaceTint(vertex.surface), i * 3);
+    }
+    return { count, positions, uvs, colors, normals, indices: terrainTileIndices(segments) };
+  }
   const tile = buildWildsTerrainMeshProjection(x, z, affected ? Math.max(32, segments) : segments, origin);
   const mesh = gradeWildsTerrainMeshProjection(tile, pads);
   const count = mesh.vertices.length;
