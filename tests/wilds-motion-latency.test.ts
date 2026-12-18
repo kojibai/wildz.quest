@@ -347,6 +347,7 @@ test('Hearttree camera follows the active actor without an extra easing queue', 
 });
 
 test('local explorer faces the accepted movement on the first frame and keeps the flight pitch', () => {
+  let now = 2 * Math.PI / 4.4 * 1000;
   const limb = new THREE.BufferGeometry();
   const explorer = mountFrameComponent('src/features/play/WildsExplorer.tsx', ['WildsExplorer'], {
     useTextile:textile, explorerLimbGeometry:()=>limb, wildsExplorerBootGeometry:()=>limb,
@@ -361,7 +362,7 @@ test('local explorer faces the accepted movement on the first frame and keeps th
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
     writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose, playerBodyBreathExpansion, sampleWildsHandPose,
     createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder, createWildsSleepingRigPlacement,
-    Leg: 'leg', Arm: 'arm', ExplorerBackpack: 'backpack', ExplorerHair: 'hair', ExplorerScubaKit: 'scuba', performance: { now: () => 1000 }
+    Leg: 'leg', Arm: 'arm', ExplorerBackpack: 'backpack', ExplorerHair: 'hair', ExplorerScubaKit: 'scuba', performance: { now: () => now }
   });
   const props = { style: 'male', worldPosition: { x: 0, z: 0 }, bodyReadiness: 100, aerialStateRef: { current: { mode: 'flight', verticalVelocity: 1 } },
     eyePoseRef: { current: { x: 0, y: 1.38, z: 0 } } };
@@ -380,6 +381,31 @@ test('local explorer faces the accepted movement on the first frame and keeps th
   assert.equal(accessory("flight-wings").piece,wings);
   assert.equal(accessory("flight-wings").left,accessory("backpack").leftWingRef);
   assert.equal(accessory("flight-wings").right,accessory("backpack").rightWingRef);
+  // A long browser frame must not jump half a wingbeat or snap back to
+  // the start of the cycle. Use the mounted explorer and real pose writer.
+  const wingMaterial = new THREE.MeshStandardMaterial();
+  const left = new THREE.Mesh(limb, wingMaterial), right = new THREE.Mesh(limb, wingMaterial);
+  left.scale.x = -1;
+  accessory("flight-wings").left.current = left;
+  accessory("flight-wings").right.current = right;
+  const step = (seconds: number) => {
+    now += seconds * 1000;
+    explorer.frame({}, seconds);
+    assert.equal(left.rotation.z, -right.rotation.z);
+    assert.equal(left.rotation.y, -right.rotation.y);
+    assert.equal(left.scale.x, -right.scale.x);
+  };
+  for (let i = 0; i < 24; i++) step(1 / 60);
+  const crest = right.rotation.z;
+  assert.ok(Math.abs(crest) > .2);
+  step(Math.PI / 4.4);
+  assert.ok(Math.abs(right.rotation.z - crest) < .08, "resume within one bounded frame of the last stroke");
+  const resumed = [right.rotation.z, right.rotation.y, right.scale.x];
+  step(0);
+  assert.deepEqual([right.rotation.z, right.rotation.y, right.scale.x], resumed);
+  for (let i = 0; i < 40; i++) step(1 / 60);
+  assert.ok(crest * right.rotation.z < 0, "the original beat continues through the other half of the stroke");
+  wingMaterial.dispose();
   limb.dispose();
   const firstPersonCamera = cameraRig();
   assert.ok(explorer.priorities()[0]! < firstPersonCamera.rig.priorities().at(-1)!, 'the eye pose is written before the final camera on the same frame');

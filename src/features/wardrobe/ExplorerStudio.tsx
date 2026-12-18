@@ -285,7 +285,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
           preview(resolveLook(draft.ids,[...owned,...fresh,...previewDesigns(character.digest,draft.designs,issued)])); chooseSlot("outfit");
         }}><Bookmark size={18}/></button>}
         <button title="Reset to current look" aria-label="Reset to current look" disabled={!dirty} onClick={() => preview(original)}><RotateCcw size={18}/></button></div>
-        {selected && !closet && <button disabled={busy} onClick={()=>coordinate(selected)}><WandSparkles size={17}/> Try set</button>}
+        {selected && !closet && <button data-wildz-press disabled={busy} onClick={()=>coordinate(selected)}><WandSparkles size={17}/> Try set</button>}
         <button disabled={busy || (closet && !owned.length)} onClick={()=>coordinate()}><Dices size={18}/> Shuffle</button>
       </div>}
     </section>
@@ -360,7 +360,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
               setHouse(pending ?? selected ?? visible[0]);
             }}>{pending ? "Resume house edition" : "Create house edition"}</button>}
           <div className={css.pieces} {...pageTurn}>
-            {closet && <button disabled={!ready || busy || props.delivering} onClick={() => importer.current?.click()}><Upload size={18}/> Restore piece</button>}
+            {closet && <button data-wildz-press disabled={!ready || busy || props.delivering} onClick={() => importer.current?.click()}><Upload size={18}/> Restore piece</button>}
             {[undefined,...visible].map((item,index) =>
               <button key={item?.id ?? "base"} aria-pressed={item?.id === selected?.id}
                 style={{"--ink":item?.color ?? "#b5cbc4", "--shade":item?.contrast ?? "#192729"} as CSSProperties}
@@ -442,7 +442,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       {notice && <p role="status">{notice}</p>}
       {review && ownerHandle===tailor && <p role="status">Create editions from the house panel.</p>}
       <div><span aria-live="polite"><small>{items.length ? items.length+" new" : "Total"}</small><strong><WildzPrice phiFirst cents={total}/></strong></span>
-      <button className={css.primary} disabled={!ready || busy || (!resumeOrder && (!dirty || reserved))} onClick={() => total || resumeOrder ? void reviewOrSave() : void apply()}>
+      <button data-wildz-press className={css.primary} disabled={!ready || busy || (!resumeOrder && (!dirty || reserved))} onClick={() => total || resumeOrder ? void reviewOrSave() : void apply()}>
         {busy ? "Working…" : resumeOrder ? "Resume order" : review ? "Save look" : total ? "Review look" : dirty ? "Wear look" : "Current look"}{!review && <ChevronRight size={18}/>}
       </button></div>
     </footer>}

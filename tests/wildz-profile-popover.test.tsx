@@ -31,3 +31,19 @@ test('a retained closed explorer profile is hidden and inert without reading gam
   assert.ok(markup.includes(`Open ${asset.manifest.name} market card`), 'the existing card action DOM remains available for reopening');
   assert.doesNotMatch(markup, /wilds-collectible-card/);
 });
+
+test('only owner profiles show labeled game controls and restore stays available without signing', () => {
+  const markup = renderToStaticMarkup(<WildzProfileSheet profile={profile} editable signingAvailable={false}
+    onAuthenticateIdentitySeal={async () => {}} onSaveIdentitySeal={async () => { throw Error('unexpected save'); }} />);
+  const actions = markup.match(/<section class="wildz-profile-action-rail".*?<\/section>/s)?.[0];
+  assert.ok(actions);
+  const buttons = actions.match(/<button\b.*?<\/button>/gs);
+  assert.deepEqual(buttons?.map(button => button.replace(/<[^>]*>/g, '').trim()), ['Share', 'Copy', 'Restore', 'Save game']);
+  assert.doesNotMatch(buttons![2]!, / disabled=/);
+  assert.match(buttons![2]!, /lucide-upload/);
+  assert.match(buttons![3]!, / disabled=/);
+  assert.match(buttons![3]!, /lucide-download/);
+  assert.doesNotMatch(actions, /lucide-loader|lucide-check/);
+  const visitor = renderToStaticMarkup(<WildzProfileSheet profile={profile} />);
+  assert.doesNotMatch(visitor, /data-action="(?:restore|save)"/);
+});

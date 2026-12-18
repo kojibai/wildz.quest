@@ -1092,6 +1092,10 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wildz-profile-sheet { isolation: isolate; grid-template-columns: minmax(0, 1fr); overscroll-behavior-y: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
 .wildz-profile-sheet > * { min-width: 0; }
 .wildz-profile-head { position: relative; display: flex; align-items: center; gap: 14px; padding-right: 100px; }
+.wildz-shell-overlay .wildz-profile-sheet { align-content: start; }
+.wildz-shell-overlay .wildz-profile-head > div:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.wildz-shell-overlay .wildz-profile-handle { margin-right: -96px; font-size: 14px; }
+.wildz-shell-overlay .wildz-profile-head h2 { font-size: clamp(19px, 5.4vw, 25px); line-height: 1.12; }
 .wildz-profile-head span, .wildz-vault-sheet header span { color: #9cbaa9; font-size: 11px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; }
 .wildz-profile-head h2 { margin: 2px 0 0; font-size: 25px; }
 .wildz-profile-head p { margin: 3px 0 0; color: #9cbaa9; }
@@ -1115,21 +1119,172 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wildz-profile-editor-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 .wildz-profile-editor-actions button { display: grid; width: 42px; height: 42px; padding: 0; place-items: center; border: 1px solid rgba(151,226,155,.28); border-radius: 13px; color: #effff2; background: rgba(118,199,134,.1); transition: transform .14s ease, background .14s ease; }
 .wildz-profile-editor-actions button:last-child { color: #09291f; background: #83e3ad; }
-.wildz-profile-editor-actions button[data-state="working"] svg { animation: wildz-profile-spinner .8s linear infinite; }
+
 .wildz-profile-editor > [role="status"] { grid-column: 1 / -1; min-height: 16px; margin: 0; color: #a8c7b6; font-size: 11px; }
-.wildz-profile-action-rail { display: grid; grid-template-columns: repeat(4, 44px); justify-content: start; gap: 8px; }
-.wildz-profile-action-rail button { display: grid; width: 44px; height: 44px; min-height: 44px; padding: 0; place-items: center; border: 1px solid rgba(151,226,155,.28); border-radius: 14px; color: #effff2; background: rgba(118,199,134,.1); font: inherit; cursor: pointer; transition: transform .16s ease, border-color .16s ease, background .16s ease; }
-.wildz-profile-action-rail button:hover, .wildz-profile-action-rail button:focus-visible { border-color: rgba(151,226,155,.58); background: rgba(118,199,134,.17); outline: 0; box-shadow: 0 0 0 3px rgba(113,236,188,.08); }
-.wildz-profile-action-rail button:active { transform: scale(.94); }
-.wildz-profile-action-rail button[data-state="success"] { border-color: rgba(151,226,155,.7); background: rgba(118,199,134,.22); animation: wildz-profile-action-success .42s ease; }
-.wildz-profile-action-rail button[data-state="error"] { border-color: rgba(255,151,157,.5); color: #ffd9dc; background: rgba(211,82,92,.12); }
-.wildz-profile-action-rail button[data-state="working"] svg { animation: wildz-profile-spinner .8s linear infinite; }
+.wildz-profile-action-rail {
+  display: grid;
+  align-self: start;
+  gap: clamp(5px, 1.8vw, 9px);
+}
+.wildz-profile-action-rail[data-owner="true"] {
+  grid-template-columns: minmax(44px, .83fr) minmax(44px, .83fr) minmax(60px, 1fr) minmax(74px, 1.18fr);
+}
+.wildz-profile-action-rail[data-owner="false"] { grid-template-columns: repeat(2, 44px); }
+.wildz-profile-action-rail button {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid #91dab53d;
+  border-radius: 14px;
+  color: #dcf4e7;
+  background: linear-gradient(#20372e, #14271f);
+  box-shadow: inset 0 1px #e5ffec0c, inset 0 -2px #04130f55;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.wildz-profile-action-rail[data-owner="true"] button { min-height: 60px; padding-block: 7px; grid-template-rows: 21px auto; align-items: center; }
+.wildz-profile-action-rail [data-action="restore"] {
+  color: #b5f8e0;
+  border-color: #75dfb65e;
+  background: linear-gradient(155deg, #21483a, #12332d);
+}
+.wildz-profile-action-rail [data-action="save"] {
+  color: #092f25;
+  border-color: #d5ffe2;
+  background: radial-gradient(ellipse at 12% 0, #fff3ac, transparent 64%), linear-gradient(135deg, #b1f6ce, #62ddba);
+  box-shadow: inset 0 1px #fff9, inset 0 -3px #18664842, 0 4px 14px #55ecc01a;
+}
+.wildz-profile-action-rail button:is(:hover,:focus-visible):enabled { border-color: #ddffec; }
+.wildz-profile-action-rail button:disabled:not([aria-busy="true"]) { opacity: .55; cursor: default; }
+.wildz-profile-action-rail button[aria-busy="true"] { cursor: progress; opacity: 1; }
+.wildz-profile-action-rail button[data-state="success"] { background: #1b523e; color: #baffdd; border-color: #81ecbb; }
+.wildz-profile-action-rail button[data-state="error"] { border-color: #ff9d99; color: #ffdad6; background: #452622; }
 .wildz-profile-proof-actions { display: contents; }
-.wildz-profile-seal-download { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-.wildz-profile-seal-download a, .wildz-profile-seal-download button { color: inherit; font: inherit; text-decoration: underline; text-underline-offset: .2em; }
-.wildz-profile-seal-download button { border: 0; background: transparent; padding: .5rem 0; cursor: pointer; }
-.wildz-profile-action-status { min-height: 18px; margin: -4px 0 0; color: #9cbaa9; font-size: 11px; }
-@keyframes wildz-profile-spinner { to { transform: rotate(360deg); } }
+.wildz-profile-seal-download { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.wildz-profile-seal-download :is(a,button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #b3efda;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: .24em;
+  cursor: pointer;
+}
+.wildz-profile-action-status { min-height: 18px; margin: -4px 0 0; color: #accbbb; font-size: 12px; }
+.wildz-save-mark { position: relative; display: grid; }
+.wildz-save-mark svg { grid-area: 1 / 1; }
+.wildz-save-mark .lucide-check { opacity: 0; }
+:is(.wildz-profile-action-rail, .wildz-profile-seal-download, .wildz-profile-editor-actions) :is(button,a):focus-visible {
+  outline: 2px solid #ffebad;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.wildz-profile-action-rail button, .wildz-profile-seal-download > *, .wildz-studio-trigger,
+      .wilds-map-share-button, .wilds-capture-action, [data-wildz-press]) {
+    transition: scale .32s cubic-bezier(.15,1.65,.36,1), translate .28s ease-out;
+  }
+  :is(.wildz-profile-action-rail button, .wildz-profile-seal-download > *,
+      .wildz-studio-trigger, .wilds-map-share-button, .wilds-capture-action, [data-wildz-press]):active:not(:disabled,[aria-disabled="true"]) {
+    scale: .95;
+    translate: 0 2px;
+    transition-duration: 65ms;
+  }
+  /* Keep the tray planted. The arrow travels down to save and up to restore. */
+  :is(.wildz-profile-action-rail, .wildz-profile-seal-download, .wilds-map-share-button, [data-wildz-press]) .lucide-upload {
+    --travel: -1;
+  }
+  :is(.wildz-profile-action-rail [data-state="working"], .wilds-map-share-button[aria-busy="true"],
+      [data-wildz-press][aria-busy="true"]) :is(.lucide-download,.lucide-upload) :is(line,polyline) {
+    animation: wildz-arrow-travel 1.05s ease-in-out infinite;
+  }
+  .wildz-profile-action-rail [data-action="share"][data-state="working"] circle,
+  .wildz-profile-action-rail [data-action="copy"][data-state="working"] path,
+  .wildz-profile-editor-actions [data-state="working"] svg {
+    transform-origin: center;
+    animation: wildz-mark-pulse 1.1s ease-in-out infinite;
+  }
+  .wildz-profile-action-rail [data-action="share"][data-state="working"] circle:last-of-type,
+  .wildz-profile-action-rail [data-action="copy"][data-state="working"] path:last-child { animation-delay: .13s; }
+  .wildz-profile-action-rail [data-state="ready"] .wildz-save-mark,
+  .wildz-profile-action-rail [data-state="success"] > .lucide-check {
+    animation: wildz-mark-land .52s ease-out;
+  }
+  .wildz-profile-action-rail [data-state="requested"] .wildz-save-mark .lucide-download {
+    animation: wildz-mark-land .54s ease-out;
+  }
+  /* A light ring and four points of foil spring from the impact, inside the tile. */
+  .wildz-profile-action-rail :is([data-state="handed"],[data-state="requested"]) .wildz-save-mark::before,
+  .wildz-profile-action-rail :is([data-state="handed"],[data-state="requested"]) .wildz-save-mark::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: -3px;
+    border: 1.5px solid #fffce0;
+    border-radius: 50%;
+    animation: wildz-mark-ring .56s .16s ease-out both;
+  }
+  .wildz-profile-action-rail :is([data-state="handed"],[data-state="requested"]) .wildz-save-mark::after {
+    inset: -1px -15px;
+    border: none;
+    border-radius: 0;
+    background: radial-gradient(circle at 7% 65%, #fff 0 1.6px, transparent 2px),
+      radial-gradient(circle at 20% 18%, #296c50 0 1px, transparent 1.4px),
+      radial-gradient(circle at 85% 78%, #296c50 0 1px, transparent 1.4px),
+      radial-gradient(circle at 96% 27%, #fff 0 1.6px, transparent 2px);
+    animation: wildz-mark-sparks .65s .16s ease-out both;
+  }
+  .wildz-profile-action-rail [data-state="handed"] .wildz-save-mark .lucide-download {
+    animation: wildz-mark-land .54s ease-out, wildz-mark-away 1.55s ease;
+  }
+  .wildz-profile-action-rail [data-state="success"] .lucide-upload {
+    animation: wildz-mark-lift .4s ease-out, wildz-mark-away 1.55s ease;
+  }
+  .wildz-save-mark .lucide-check { animation: wildz-hand-off 1.55s ease; }
+  .wildz-profile-action-rail .lucide-check path { animation: wildz-check-ink .32s ease-out both; }
+  .wildz-profile-action-rail .wildz-save-mark .lucide-check path { animation-delay: .28s; }
+}
+@keyframes wildz-arrow-travel {
+  0%, 100% { transform: translateY(0); }
+  37% { transform: translateY(calc(-3px * var(--travel, 1))); opacity: .58; }
+  63% { transform: translateY(calc(3px * var(--travel, 1))); opacity: 1; }
+}
+@keyframes wildz-mark-pulse { 50% { transform: scale(.84); opacity: .58; } }
+@keyframes wildz-mark-lift { from { transform: translateY(3px); } to { transform: translateY(-6px); } }
+@keyframes wildz-mark-land {
+  0% { transform: translateY(-5px); }
+  31% { transform: translateY(3px) scale(1.12,.86); }
+  60% { transform: translateY(-1px) scale(.96,1.05); }
+  100% { transform: none; }
+}
+@keyframes wildz-mark-ring {
+  from { opacity: .95; transform: scale(.55); }
+  to { opacity: 0; transform: scale(1.45); }
+}
+@keyframes wildz-mark-sparks {
+  0% { opacity: 0; transform: scale(.45); }
+  33% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-3px) scale(1.18); }
+}
+@keyframes wildz-mark-away { 0%, 12%, 100% { opacity: 1; } 18%, 88% { opacity: 0; } }
+@keyframes wildz-hand-off { 0%, 14%, 100% { opacity: 0; } 20%, 85% { opacity: 1; } }
+@keyframes wildz-check-ink { from { stroke-dasharray: 24; stroke-dashoffset: 24; } to { stroke-dasharray: 24; stroke-dashoffset: 0; } }
 .wildz-profile-stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
 .wildz-profile-stats span { display: grid; gap: 2px; padding: 11px; border-radius: 14px; background: rgba(255,255,255,.06); color: #9cbaa9; font-size: 11px; }
 .wildz-profile-stats b { color: #f8f5e9; font-size: 18px; }
@@ -1188,8 +1343,8 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wildz-profile-card-tile > span { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 7px; padding: 9px 10px 10px; }
 .wildz-profile-card-tile strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .wildz-profile-card-tile small { flex: 0 0 auto; color: #8fc5a7; font-size: 8px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
-@keyframes wildz-profile-action-success { 50% { transform: translateY(-1px) scale(1.025); } }
-@media (prefers-reduced-motion: reduce) { .wildz-profile-action-rail button, .wildz-profile-editor-actions button, .wildz-profile-card-tile { transition: none; } .wildz-profile-action-rail button[data-state="success"], .wildz-profile-action-rail button[data-state="working"] svg, .wildz-profile-editor-actions button[data-state="working"] svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .wildz-profile-action-rail button, .wildz-profile-editor-actions button, .wildz-profile-card-tile { transition: none; } }
+
 .wildz-vault-sheet header { display: flex; justify-content: space-between; align-items: center; }
 .wildz-vault-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(130px,1fr)); gap: 10px; }
 .wildz-vault-grid article { display: grid; min-height: 150px; align-content: end; gap: 3px; overflow: hidden; padding: 12px; border: 1px solid rgba(255,255,255,.1); border-radius: 18px; background: radial-gradient(circle at 50% 28%,rgba(116,220,157,.28),transparent 35%),linear-gradient(160deg,#173a2b,#081610); }
@@ -12858,7 +13013,8 @@ button.product-purchase-secondary-link {
 
 .wilds-save-card-button[data-state="preparing"] svg,
 .wilds-save-card-button[data-state="saving"] svg {
-  animation: wilds-card-seal-turn .9s linear infinite;
+  transform-origin: center;
+  animation: wildz-mark-pulse 1.1s ease-in-out infinite;
 }
 
 .wilds-save-card-button[data-state="preparing"]::before,
@@ -12914,9 +13070,6 @@ button.product-purchase-secondary-link {
 .wilds-card-save-celebration i:nth-child(3) { right: 26%; bottom: 18%; animation-delay: .14s; }
 .wilds-card-save-celebration i:nth-child(4) { bottom: 30%; left: 12%; animation-delay: .2s; }
 
-@keyframes wilds-card-seal-turn {
-  to { transform: rotate(1turn); }
-}
 
 @keyframes wilds-card-button-sweep {
   0% { transform: translateX(-120%); }

@@ -36,12 +36,14 @@ export function writeWildsExplorerWingFlightPose(
   motionScale: number,
   verticalVelocity: number,
   custom = false,
-  dt = 0
+  dt?: number
 ) {
   if (custom) {
     // The worn plumes already fan out at rest. Extend the span on lift,
     // sweep back through the downstroke and settle into a quiet glide.
-    const blend = motionScale > 0 && dt > 0 ? 1-Math.exp(-18*dt) : 1;
+    // A duplicate frame has no travel. Only an immediate pose (no time
+    // step or reduced motion) should go directly to its target.
+    const blend = motionScale > 0 && dt !== undefined ? 1 - Math.exp(-18 * Math.max(0, dt)) : 1;
     const beat = airborne && !gliding ? motionScale : 0;
     const phase = elapsedSeconds*4.4;
     const lift = airborne ? .09 + Math.max(-.09,Math.min(.09,verticalVelocity*.04)) + Math.sin(phase)*.34*beat : 0;

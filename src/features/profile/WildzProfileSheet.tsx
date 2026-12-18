@@ -15,7 +15,7 @@ import dynamic from "next/dynamic";
 import { EditionWelcome } from "../wardrobe/EditionWelcome";
 import type { Piece } from "../wardrobe/styles";
 import type { StudioProps } from "../wardrobe/ExplorerStudio";
-import { Shirt, Camera, Check, CloudUpload, Download, Link, LoaderCircle, Pencil, Share2, Upload, X } from "lucide-react";
+import { Shirt, Camera, Check, CloudUpload, Download, FolderOpen, Link, Pencil, Share2, Upload, X } from "lucide-react";
 import Image from "next/image";
 import { memo, useEffect, useRef, useState } from "react";
 import {
@@ -89,8 +89,13 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
   const [editMessage, setEditMessage] = useState("");
   const sealDownload = useIdentitySealDownload(active && editable && signingAvailable, identitySaveScope ?? profile.username, onSaveIdentitySeal);
   const identitySealSaving = sealDownload.busy;
-  const [identityAuthenticating, setIdentityAuthenticating] = useState(false);
-  const [identityMessage, setIdentityMessage] = useState("");
+  const [restore, setRestore] = useState<{ phase: "idle" | "working" | "success" | "error"; message: string } | null>(null);
+  const identityAuthenticating = restore?.phase === "working";
+  const savePhase = restore ? "idle" : sealDownload.phase;
+  const startSaveFeedback = () => {
+    setShareResult(null);
+    if (!identityAuthenticating) setRestore(null);
+  };
   const identityInputRef = useRef<HTMLInputElement>(null);
   const profileLinkFeedbackTimerRef = useRef<number | null>(null);
   useEffect(() => () => {
@@ -237,36 +242,66 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
       <label><span>Name</span><input disabled={saving} maxLength={80} onChange={(event) => setDraftDisplayName(event.target.value)} value={draftDisplayName} /></label>
       <div className="wildz-profile-editor-actions">
         <button aria-label="Cancel profile editing" disabled={saving} onClick={cancelEdit} type="button"><X aria-hidden="true" size={18} /></button>
-        <button aria-label="Save profile" data-state={saving ? "working" : "idle"} disabled={saving} onClick={() => void save()} type="button">{saving ? <LoaderCircle aria-hidden="true" size={18} /> : <Check aria-hidden="true" size={18} />}</button>
+        <button aria-label="Save profile" data-state={saving ? "working" : "idle"} disabled={saving} onClick={() => void save()} type="button"><Check aria-hidden="true" size={18} /></button>
       </div>
       <p aria-live="polite" role="status">{editMessage}</p>
     </section> : null}
-    <section className="wildz-profile-action-rail" aria-label="Profile actions">
-
-      <button aria-busy={profileLinkAction?.kind === "share" && profileLinkAction.phase === "working"} aria-disabled={profileLinkAction?.phase === "working"} aria-label="Share profile" data-state={profileLinkAction?.kind === "share" ? profileLinkAction.phase : "idle"} onClick={() => void runProfileLinkAction("share")} title="Share profile" type="button">{profileLinkAction?.kind === "share" && profileLinkAction.phase === "working" ? <LoaderCircle aria-hidden="true" size={18} /> : profileLinkAction?.kind === "share" && profileLinkAction.phase === "success" ? <Check aria-hidden="true" size={18} /> : <Share2 aria-hidden="true" size={18} />}</button>
-      <button aria-busy={profileLinkAction?.kind === "copy" && profileLinkAction.phase === "working"} aria-disabled={profileLinkAction?.phase === "working"} aria-label="Copy profile link" data-state={profileLinkAction?.kind === "copy" ? profileLinkAction.phase : "idle"} onClick={() => void runProfileLinkAction("copy")} title="Copy profile link" type="button">{profileLinkAction?.kind === "copy" && profileLinkAction.phase === "working" ? <LoaderCircle aria-hidden="true" size={18} /> : profileLinkAction?.kind === "copy" && profileLinkAction.phase === "success" ? <Check aria-hidden="true" size={18} /> : <Link aria-hidden="true" size={18} />}</button>
+    <section className="wildz-profile-action-rail" data-owner={editable} aria-label="Profile actions">
+      <button data-action="share" type="button" title="Share profile" aria-label="Share profile"
+        aria-busy={profileLinkAction?.kind === "share" && profileLinkAction.phase === "working"}
+        aria-disabled={profileLinkAction?.phase === "working"}
+        data-state={profileLinkAction?.kind === "share" ? profileLinkAction.phase : "idle"}
+        onClick={() => void runProfileLinkAction("share")}>
+        {profileLinkAction?.kind === "share" && profileLinkAction.phase === "success"
+          ? <Check aria-hidden="true" size={19} /> : <Share2 aria-hidden="true" size={19} />}
+        {editable && "Share"}
+      </button>
+      <button data-action="copy" type="button" title="Copy profile link" aria-label="Copy profile link"
+        aria-busy={profileLinkAction?.kind === "copy" && profileLinkAction.phase === "working"}
+        aria-disabled={profileLinkAction?.phase === "working"}
+        data-state={profileLinkAction?.kind === "copy" ? profileLinkAction.phase : "idle"}
+        onClick={() => void runProfileLinkAction("copy")}>
+        {profileLinkAction?.kind === "copy" && profileLinkAction.phase === "success"
+          ? <Check aria-hidden="true" size={19} /> : <Link aria-hidden="true" size={19} />}
+        {editable && "Copy"}
+      </button>
       {editable ? <>
       <button
         aria-busy={identityAuthenticating}
-        aria-label="Upload Identity Seal or Record"
-        data-state={identityAuthenticating ? "working" : "idle"}
+        aria-label="Restore game · Upload Identity Seal or Record"
+        data-action="restore"
+        data-state={restore?.phase ?? "idle"}
         disabled={identitySealSaving || identityAuthenticating || !onAuthenticateIdentitySeal}
         onClick={() => {
-          setIdentityMessage("Choose the Identity Seal or Record that activates this Receiz ID.");
+          setShareResult(null);
+          setRestore({ phase: "idle", message: "Choose the Identity Seal or Record that activates this Receiz ID." });
           identityInputRef.current?.click();
         }}
         title="Upload Identity Seal or Record"
         type="button"
-      ><Upload aria-hidden="true" size={18} /></button>
+      >
+        <span className="wildz-save-mark" aria-hidden="true">
+          <Upload size={20} />
+          {restore?.phase === "success" && <Check size={20} />}
+        </span>
+        Restore
+      </button>
       <button
         aria-busy={identitySealSaving}
-        aria-label="Save Identity Seal"
-        data-state={identitySealSaving ? "working" : "idle"}
+        aria-label="Save game · Save Identity Seal"
+        data-action="save"
+        data-state={savePhase}
         disabled={identitySealSaving || identityAuthenticating || !signingAvailable || !onSaveIdentitySeal}
-        onClick={() => { setIdentityMessage(""); void sealDownload.save(); }}
+        onClick={() => { startSaveFeedback(); void sealDownload.save(); }}
         title="Save Identity Seal"
         type="button"
-      ><Download aria-hidden="true" size={18} /></button>
+      >
+        <span key={sealDownload.sequence} className="wildz-save-mark" aria-hidden="true">
+          <Download size={21} />
+          {savePhase === "handed" && <Check size={21} />}
+        </span>
+        Save game
+      </button>
       </> : null}
     </section>
     {editable ? <section className="wildz-profile-proof-actions" aria-label="Receiz identity controls">
@@ -277,15 +312,12 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
           const file = event.target.files?.[0];
           event.currentTarget.value = "";
           if (!file || !onAuthenticateIdentitySeal) return;
-          setIdentityAuthenticating(true);
-          setIdentityMessage("Verifying Identity Seal or Record authority…");
+          setRestore({ phase: "working", message: "Verifying Identity Seal or Record authority…" });
           try {
             await onAuthenticateIdentitySeal(file);
-            setIdentityMessage("Receiz ID activated. This Identity Seal now owns the current Vault.");
+            setRestore({ phase: "success", message: "Receiz ID activated. This Identity Seal now owns the current Vault." });
           } catch (cause) {
-            setIdentityMessage(friendlyWildzRestoreError(cause));
-          } finally {
-            setIdentityAuthenticating(false);
+            setRestore({ phase: "error", message: friendlyWildzRestoreError(cause) });
           }
         }}
         ref={identityInputRef}
@@ -294,13 +326,13 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
     </section> : null}
     {active && editable && sealDownload.prepared ? <div className="wildz-profile-seal-download">
       {sealDownload.prepared.canShare ? <button type="button" disabled={identitySealSaving}
-        onClick={() => { if (sealDownload.prepared) void sealDownload.openFiles(sealDownload.prepared); }}>Save to Files…</button> : null}
+        onClick={() => { startSaveFeedback(); if (sealDownload.prepared) void sealDownload.openFiles(sealDownload.prepared); }}><FolderOpen aria-hidden="true" size={16} />Save to Files…</button> : null}
       <a href={sealDownload.prepared.url} download={sealDownload.prepared.file.name} target="_blank" rel="noopener noreferrer"
-        onClick={sealDownload.downloadRequested}>Download Identity Seal</a>
+        onClick={() => { startSaveFeedback(); sealDownload.downloadRequested(); }}><Download aria-hidden="true" size={16} />Download Identity Seal</a>
     </div> : null}
-    <p className="wildz-profile-action-status" aria-live="polite" role="status">{identityMessage || sealDownload.message || (shareResult
+    <p className="wildz-profile-action-status" aria-live="polite" role="status">{shareResult && !identitySealSaving && !identityAuthenticating
       ? `${shareResult.message}${!shareEnabled && (shareResult.status === "shared" || shareResult.status === "copied") ? " Public profile publication is still syncing." : ""}`
-      : "")}</p>
+      : restore?.message ?? sealDownload.message}</p>
     <div className="wildz-profile-stats"><span><b>{profile.discoveries}</b> discoveries</span><span><b>{profile.record.wins}</b> wins</span><span><b>{profile.reputation}</b> reputation</span></div>
     <section className="wildz-profile-impact" aria-label="Explorer impact">
       <span><small>World impact</small><strong>{profile.discoveries + profile.record.wins} admitted milestones</strong></span>

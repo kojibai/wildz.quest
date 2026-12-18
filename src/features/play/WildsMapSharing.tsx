@@ -65,8 +65,8 @@ export function WildsMapSharing({ atlas, onImport }: {
   };
   return <>
     <span className="wilds-map-sharing" role="group" aria-label="Share discovered territory" aria-busy={busy !== null}>
-      <button className="wilds-map-share-button" aria-label="Save map image" title="Save map image" disabled={busy !== null} onClick={() => void save()} type="button"><Download size={16} strokeWidth={1.7} aria-hidden="true" /></button>
-      <button className="wilds-map-share-button" aria-label="Import map image" title="Import map image" disabled={busy !== null} onClick={() => input.current?.click()} type="button"><Upload size={16} strokeWidth={1.7} aria-hidden="true" /></button>
+      <button className="wilds-map-share-button" aria-busy={busy === "save"} aria-label="Save map image" title="Save map image" disabled={busy !== null} onClick={() => void save()} type="button"><Download size={16} strokeWidth={1.7} aria-hidden="true" /></button>
+      <button className="wilds-map-share-button" aria-busy={busy === "import"} aria-label="Import map image" title="Import map image" disabled={busy !== null} onClick={() => input.current?.click()} type="button"><Upload size={16} strokeWidth={1.7} aria-hidden="true" /></button>
       <input ref={input} type="file" accept="image/png,.png,.receizbundle,.receized" hidden aria-label="Choose a saved Wildz map PNG" onChange={event => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = "";

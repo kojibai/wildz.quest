@@ -41,8 +41,8 @@ test("profile offers Identity Seal authentication when signing authority is unav
     assert.ok(accepted.has(format), `Identity picker must accept ${format}`);
   }
   assert.ok(!accepted.has("*/*"), "Identity picker should not advertise unrestricted file types");
-  assert.match(sheet, /aria-label="Upload Identity Seal or Record"[\s\S]*identityInputRef\.current\?\.click\(\)/);
-  assert.match(sheet, /aria-label="Save Identity Seal"[\s\S]*disabled=\{identitySealSaving \|\| identityAuthenticating \|\| !signingAvailable \|\| !onSaveIdentitySeal\}/);
+  assert.match(sheet, /aria-label="Restore game · Upload Identity Seal or Record"[\s\S]*identityInputRef\.current\?\.click\(\)/);
+  assert.match(sheet, /aria-label="Save game · Save Identity Seal"[\s\S]*disabled=\{identitySealSaving \|\| identityAuthenticating \|\| !signingAvailable \|\| !onSaveIdentitySeal\}/);
   assert.match(shell, /signingAvailable=\{identity\?\.localAuthority === "verified"\}/);
   assert.match(shell, /onAuthenticateIdentitySeal=/);
 });
@@ -56,14 +56,18 @@ test("profile separates saving an Identity Seal from uploading one for authority
   assert.match(sheet, /wildz-profile-action-rail/);
   assert.match(sheet, /aria-label="Share profile"/);
   assert.match(sheet, /aria-label="Copy profile link"/);
-  assert.match(sheet, /aria-label="Save Identity Seal"/);
-  assert.match(sheet, /aria-label="Upload Identity Seal or Record"/);
+  assert.match(sheet, /aria-label="Save game · Save Identity Seal"/);
+  assert.match(sheet, /aria-label="Restore game · Upload Identity Seal or Record"/);
   assert.match(sheet, /This Identity Seal now owns the current Vault/);
   assert.match(sheet, /useIdentitySealDownload\([^;]+onSaveIdentitySeal\)/);
-  assert.doesNotMatch(sheet, /aria-label="Save Identity Seal"[\s\S]{0,500}identityInputRef\.current\?\.click\(\)/);
-  assert.match(sheet, /aria-label="Upload Identity Seal or Record"[\s\S]{0,500}identityInputRef\.current\?\.click\(\)/);
-  assert.match(sheet, /aria-label="Save Identity Seal"[\s\S]{0,900}sealDownload\.save\(\)/);
-  assert.match(css, /\.wildz-profile-action-rail\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*44px\)/s);
+  assert.doesNotMatch(sheet, /aria-label="Save game · Save Identity Seal"[\s\S]{0,500}identityInputRef\.current\?\.click\(\)/);
+  assert.match(sheet, /aria-label="Restore game · Upload Identity Seal or Record"[\s\S]{0,500}identityInputRef\.current\?\.click\(\)/);
+  assert.match(sheet, /aria-label="Save game · Save Identity Seal"[\s\S]{0,900}sealDownload\.save\(\)/);
+  const row = css.match(/\.wildz-profile-action-rail\[data-owner="true"\]\s*\{[^}]*grid-template-columns:([^;]+)/);
+  assert.ok(row);
+  const targets = [...row[1]!.matchAll(/minmax\((\d+)px,/g)];
+  assert.equal(targets.length, 4);
+  assert.ok(targets.every(match => Number(match[1]) >= 44));
   assert.match(shell, /onSaveIdentitySeal=\{saveIdentitySeal\}/);
   assert.match(adapter, /createWildzIdentityPlayerCard/);
 });

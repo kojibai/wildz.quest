@@ -479,6 +479,7 @@ export function WildsExplorer({
   const aerialHarness = useRef<THREE.Group>(null);
   const leftWing = useRef<THREE.Mesh>(null);
   const rightWing = useRef<THREE.Mesh>(null);
+  const customWingTime = useRef(0);
   const flightWings = aerialStateRef && !remote ? look?.wings : undefined;
   const previousPosition = useRef(worldPosition);
   const movingUntil = useRef(0);
@@ -977,12 +978,15 @@ export function WildsExplorer({
       scarf.current.rotation.z = -crosswind * 7 - load.turn * motion * .4;
     }
     if (aerialHarness.current) aerialHarness.current.visible = airborne && !remote;
+    // Keep the beat on the same capped frame step as the hinged meshes.
+    // A delayed frame must not skip ahead to a different part of the stroke.
+    if (flightWings && airborne && aerialMode === "flight" && motion) customWingTime.current += dt;
     if (leftWing.current && rightWing.current) writeWildsExplorerWingFlightPose(
       leftWing.current,
       rightWing.current,
       airborne,
       aerialMode === "glide",
-      elapsed,
+      flightWings ? customWingTime.current : elapsed,
       readability.motionScale,
       verticalVelocity,
       !!flightWings,

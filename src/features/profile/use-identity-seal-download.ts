@@ -5,6 +5,10 @@ import { identitySaveErrorMessage } from "./identity-save-error";
 
 type PreparedDownload = { file: File; url: string; canShare: boolean };
 
+type SavePhase = "idle" | "working" | "ready" | "requested" | "handed" | "cancelled" | "error";
+
+const idleFeedback = { phase: "idle" as SavePhase, message: "", sequence: 0 };
+
 function usesMobileFilePicker() {
   return (navigator as Navigator & { standalone?: boolean }).standalone === true
     || window.matchMedia("(pointer: coarse)").matches;
@@ -19,14 +23,18 @@ function canShareFile(file: File) {
  * browser can acknowledge a handoff, but only the user observes the final file. */
 export function useIdentitySealDownload(active: boolean, owner: string, prepare?: () => Promise<File>) {
   const [prepared, setPrepared] = useState<PreparedDownload | null>(null);
-  const [message, setMessage] = useState("");
+  const [feedback, setFeedback] = useState(idleFeedback);
+  function report(phase: SavePhase, message: string) {
+    // Replay the icon on repeated handoffs, even when React batches a fast save.
+    setFeedback(last => ({ phase, message, sequence: last.sequence + 1 }));
+  }
   const [busy, setBusy] = useState(false);
   const current = useRef<{ file: PreparedDownload | null; busy: boolean } | null>(null);
   useLayoutEffect(() => {
     current.current = active ? { file: null, busy: false } : null;
     setPrepared(null);
     setBusy(false);
-    setMessage("");
+    setFeedback(idleFeedback);
     return () => {
       if (current.current?.file) URL.revokeObjectURL(current.current.file.url);
       current.current = null;
@@ -38,16 +46,19 @@ export function useIdentitySealDownload(active: boolean, owner: string, prepare?
     if (!scope || scope.file !== download) return;
     scope.busy = true;
     setBusy(true);
+    report("working", "Choose where to save your Identity Seal…");
     try {
       await navigator.share({ files: [download.file] });
       if (current.current !== scope) return;
-      setMessage("Identity Seal handed to the selected destination.");
+      report("handed", "Identity Seal handed to the selected destination.");
       emitWildsPlaytestEvent("identity-save", "success");
     } catch (cause) {
       if (current.current !== scope) return;
-      setMessage(cause instanceof Error && cause.name === "AbortError"
-        ? "Save cancelled. Your Identity Seal is ready to download."
-        : "The file picker could not open. Use Download Identity Seal to keep the file.");
+      if (cause instanceof Error && cause.name === "AbortError") {
+        report("cancelled", "Save cancelled. Your Identity Seal is ready to download.");
+      } else {
+        report("error", "The file picker could not open. Use Download Identity Seal to keep the file.");
+      }
       emitWildsPlaytestEvent("identity-save", "failure");
     } finally {
       if (current.current === scope) { scope.busy = false; setBusy(false); }
@@ -57,10 +68,13 @@ export function useIdentitySealDownload(active: boolean, owner: string, prepare?
   async function save() {
     const scope = current.current;
     if (!scope || scope.busy || !prepare) return;
-    if (!window.confirm("This Identity Seal stores this Receiz ID and full Wildz account continuity. Anyone who has it can authenticate this account. Save it now?")) return;
+    if (!window.confirm("This Identity Seal stores this Receiz ID and full Wildz account continuity. Anyone who has it can authenticate this account. Save it now?")) {
+      report("cancelled", "Save cancelled.");
+      return;
+    }
     scope.busy = true;
     setBusy(true);
-    setMessage("Preparing your Identity Seal…");
+    report("working", "Preparing your Identity Seal…");
     emitWildsPlaytestEvent("identity-save", "start");
     try {
       const file = await prepare();
@@ -72,14 +86,14 @@ export function useIdentitySealDownload(active: boolean, owner: string, prepare?
       setPrepared(download);
       if (mobile) {
         if (download.canShare && navigator.userActivation?.isActive) await openFiles(download);
-        else setMessage("Your Identity Seal is ready. Choose where to save it.");
+        else report("ready", "Your Identity Seal is ready. Choose where to save it.");
       } else {
         downloadBlob(file, file.name);
         downloadRequested();
       }
     } catch (cause) {
       if (current.current !== scope) return;
-      setMessage(identitySaveErrorMessage(cause));
+      report("error", identitySaveErrorMessage(cause));
       emitWildsPlaytestEvent("identity-save", "failure");
     } finally {
       if (current.current === scope) { scope.busy = false; setBusy(false); }
@@ -87,9 +101,9 @@ export function useIdentitySealDownload(active: boolean, owner: string, prepare?
   }
 
   function downloadRequested() {
-    setMessage("Identity Seal download requested. Check your downloads.");
+    report("requested", "Identity Seal download requested. Check your downloads.");
     emitWildsPlaytestEvent("identity-save", "success");
   }
 
-  return { prepared, busy, message, save, downloadRequested, openFiles };
+  return { prepared, busy, ...feedback, save, downloadRequested, openFiles };
 }

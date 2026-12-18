@@ -146,7 +146,7 @@ function Capture({ asset, condition, onClose, onOpenVault, onSaveProof }: Props 
             <button className={styles.replay} aria-label="Replay card reveal" onClick={replay} type="button"><RotateCcw size={17}/></button>
             <button onClick={()=>flip(!back)} type="button"><FlipHorizontal2 size={18}/>{back?"Show front":"Flip card"}</button>
             <button type="button" onClick={()=>setInspect(!inspect)} aria-label={inspect?"Exit close-up":"Inspect card"} aria-pressed={inspect}>{inspect?<Minimize2 size={17}/>:<Maximize2 size={17}/>}</button>
-            {onSaveProof && <button onClick={()=>void save()} disabled={saveState==="saving"} type="button" aria-label="Save verified card">
+            {onSaveProof && <button onClick={()=>void save()} disabled={saveState==="saving"} type="button" data-wildz-press aria-busy={saveState==="saving"} aria-label="Save verified card">
               {saveState==="success"?<Icons.check size={18}/>:<Download size={18}/>}</button>}
           </div>
           <button className="wilds-capture-action" onClick={onOpenVault} type="button"><Icons.collections aria-hidden="true" size={18}/><span>Open Card Vault</span><Icons.chevronRight size={16}/></button>
