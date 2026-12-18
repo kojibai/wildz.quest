@@ -9,6 +9,28 @@ function wing() {
 }
 
 describe("Wilds explorer powered-flight wing pose", () => {
+  it("extends the equipped pair symmetrically, flaps only under power and settles on landing",()=>{
+    const left=new THREE.Object3D(),right=new THREE.Object3D();
+    left.scale.x=-1;
+    const pose=(t:number,air=true,glide=false,motion=1)=>
+      writeWildsExplorerWingFlightPose(left,right,air,glide,t,motion,0,true,1/60);
+    for(let i=0;i<30;i++)pose(i/60);
+    const up=right.rotation.z;
+    assert.ok(up>.3 && right.scale.x>1.4);
+    for(let i=30;i<70;i++)pose(i/60);
+    assert.ok(right.rotation.z<-.15);
+    assert.equal(left.rotation.z,-right.rotation.z);
+    assert.equal(left.rotation.y,-right.rotation.y);
+    assert.equal(left.scale.x,-right.scale.x);
+    pose(2,true,false,0);
+    const steady=right.rotation.z;
+    pose(3,true,false,0);
+    assert.equal(right.rotation.z,steady);
+    pose(4,true,true);
+    assert.equal(right.rotation.z,steady);
+    for(let i=0;i<70;i++)pose(5+i/60,false);
+    assert.ok(Math.abs(right.rotation.z)<1e-8 && Math.abs(right.scale.x-1)<1e-8);
+  });
   it("crosses the signed-pi seam by the shortest turn instead of spinning south", () => {
     const nextFacing = (flightPoseModule as unknown as {
       nextWildsExplorerFacing?: (current: number, target: number, blend: number) => number;

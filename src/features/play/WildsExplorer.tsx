@@ -6,7 +6,7 @@ import { CallHandset } from "./CallHandset";
 import { WildsHandLight } from "./WildsTrailFire";
 import type { TrailLight } from "./wilds-trail-light";
 import type { WildsExplorerAppearance } from "./wilds-explorer-appearance";
-import { Headwear, Regalia } from "../wardrobe/ExplorerAdornments";
+import { FlightWings, Headwear, Regalia } from "../wardrobe/ExplorerAdornments";
 import { textile } from "../wardrobe/textiles";
 import { firstPattern } from "../wardrobe/atelier";
 import { dress, type Piece, type Look } from "../wardrobe/styles";
@@ -238,6 +238,7 @@ let sharedTrailPack: ReturnType<typeof makeTrailPack> | undefined;
 
 function ExplorerBackpack({
   remote,
+  customWings,
   accent,
   aerialPalette,
   backpackRef,
@@ -246,6 +247,7 @@ function ExplorerBackpack({
   rightWingRef
 }: {
   remote: boolean;
+  customWings: boolean;
   accent: string;
   aerialPalette: Readonly<{ primary: string; accent: string; glow: string }>;
   backpackRef: React.RefObject<THREE.Group | null>;
@@ -258,7 +260,7 @@ function ExplorerBackpack({
   useEffect(() => { packBadgeLoading ??= loadPackBadgeTexture(badge); }, [badge]);
   const pack = sharedTrailPack ??= makeTrailPack(leather,badge);
   const wingShape = useMemo(() => {
-    if (remote) return null;
+    if (remote || customWings) return null;
     const shape = new THREE.Shape();
     shape.moveTo(0, 0);
     shape.bezierCurveTo(0.18, 0.28, 0.48, 0.67, 0.98, 0.78);
@@ -266,7 +268,7 @@ function ExplorerBackpack({
     shape.bezierCurveTo(0.57, 0.09, 0.45, 0.12, 0.4, -0.17);
     shape.bezierCurveTo(0.25, -0.02, 0.13, 0.02, 0, 0);
     return shape;
-  }, [remote]);
+  }, [remote,customWings]);
   return (
     <group name="trail-pack" position={[0, 0.24, 0.2]} ref={backpackRef} rotation={[0.03, 0, 0]}>
       <mesh castShadow geometry={pack.shell} material={pack.leather} dispose={null} />
@@ -477,6 +479,7 @@ export function WildsExplorer({
   const aerialHarness = useRef<THREE.Group>(null);
   const leftWing = useRef<THREE.Mesh>(null);
   const rightWing = useRef<THREE.Mesh>(null);
+  const flightWings = aerialStateRef && !remote ? look?.wings : undefined;
   const previousPosition = useRef(worldPosition);
   const movingUntil = useRef(0);
   const groundGait = useMemo(createWildsExplorerGait, []);
@@ -981,7 +984,9 @@ export function WildsExplorer({
       aerialMode === "glide",
       elapsed,
       readability.motionScale,
-      verticalVelocity
+      verticalVelocity,
+      !!flightWings,
+      dt
     );
     if (sleepPose && !sameWildsSleepSupport(sleepContact.current?.pose, sleepPose)) {
       const place = placeSleepingRig.current ??= createWildsSleepingRigPlacement();
@@ -1006,9 +1011,10 @@ export function WildsExplorer({
           <primitive object={jacket} attach="geometry" />
           <meshStandardMaterial key={look?.outfit?"woven":"plain"} vertexColors={!!look?.outfit} map={clothTexture} color={jacket===torsoGeometry?appearance.outfitPrimary:"#ffffff"} emissive={appearance.outfitPrimary} emissiveIntensity={readability.actorEmissive} roughness={appearance.materialRoughness} />
         </mesh>
-        {!sleeping && !firstPerson && look && (look.wings || look.neck || look.belt || panels || brooch) &&
-          <Regalia slim={slim} trim={brooch} outfit={panels} wings={look.wings} neck={look.neck} belt={look.belt}/>}
-        <ExplorerBackpack remote={remote} accent={appearance.trim ?? appearance.outfitPrimary} aerialPalette={aerialPalette}
+        {!sleeping && !firstPerson && look && ((!flightWings && look.wings) || look.neck || look.belt || panels || brooch) &&
+          <Regalia slim={slim} trim={brooch} outfit={panels} wings={flightWings?undefined:look.wings} neck={look.neck} belt={look.belt}/>}
+        {!sleeping && !firstPerson && flightWings && <FlightWings piece={flightWings} left={leftWing} right={rightWing}/>}
+        <ExplorerBackpack remote={remote} customWings={!!flightWings} accent={appearance.trim ?? appearance.outfitPrimary} aerialPalette={aerialPalette}
           backpackRef={satchel} harnessRef={aerialHarness} leftWingRef={leftWing} rightWingRef={rightWing} />
         {showMark ? (
           <>

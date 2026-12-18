@@ -5,6 +5,39 @@ import type {StudioCart} from "./primary";
 type Action = "quote" | "portrait" | "lock" | "deliver" | "release";
 class InterruptedDelivery extends Error {}
 
+// Transport only. Keep completed bytes for this transfer across network retries.
+// retainPurchase independently opens every original before changing Owned.
+async function readOutfit(response:Response,ids:string[],parts:Map<string,unknown>,progress?:(count:number)=>void) {
+  const interrupted=()=>new InterruptedDelivery("Payment verified. Resume this delivery without paying again.");
+  const reader=response.body?.getReader();
+  if(!reader)throw interrupted();
+  const decoder=new TextDecoder();
+  let tail="";
+  try {
+    for(;;){
+      const {done,value}=await reader.read().catch(()=>{throw interrupted();});
+      if(done)break;
+      const lines=(tail+decoder.decode(value,{stream:true})).split("\n");
+      tail=lines.pop()!;
+      if(tail.length>1_400_000)throw Error("Invalid Studio delivery size.");
+      for(const line of lines){
+        if(!line)continue;
+        if(line.length>1_400_000)throw Error("Invalid Studio delivery size.");
+        const row=JSON.parse(line);
+        if(row.code==="STUDIO_DELIVERY_INTERRUPTED")throw interrupted();
+        if(row.error)throw Error(row.error);
+        if(!ids.includes(row.id)||parts.has(row.id)||!row.original)throw Error("Unexpected Studio edition.");
+        parts.set(row.id,row.original);
+        progress?.(parts.size);
+      }
+    }
+    if(tail || parts.size!==ids.length)throw interrupted();
+    return {originals:ids.map(id=>parts.get(id))};
+  } finally {
+    void reader.cancel().catch(()=>{});
+  }
+}
+
 // Pause only after an interrupted delivery. Give a disconnected phone time
 // to reconnect without issuing requests while it is offline.
 async function backoff(ms:number){
@@ -18,14 +51,17 @@ async function backoff(ms:number){
 }
 
 export async function studioRequest(owner:string,keyId:string,cart:StudioCart,action:Action,extra:object={},
-  options:{checkCurrent?:()=>void; onRefresh?:()=>void; onPaid?:(transferId:string)=>void; resumeDelivery?:()=>Promise<boolean>; fetcher?:typeof fetch; authorize?:(key:string)=>Promise<boolean>}={}) {
+  options:{checkCurrent?:()=>void; onRefresh?:()=>void; onPaid?:(transferId:string)=>void; onProgress?:(count:number)=>void; resumeDelivery?:()=>Promise<boolean>; fetcher?:typeof fetch; authorize?:(key:string)=>Promise<boolean>}={}) {
   const payload={owner,keyId,cart,action,...extra};
+  const outfit=action==="deliver" && cart.ids.length>1;
+  const parts=new Map<string,unknown>();
   let verifiedTransfer:string|undefined;
   const read=async()=>{
     const artifactDigest=action==="quote"?await heldWildzAuthorizationDigest(keyId):undefined;
-    const body=JSON.stringify({...payload,artifactDigest});
+    const remaining=outfit?cart.ids.filter(id=>!parts.has(id)):undefined;
+    const body=JSON.stringify({...payload,artifactDigest,remaining});
     options.checkCurrent?.();
-    const signal=AbortSignal.timeout(action==="deliver"?30_000:12_000);
+    const signal=AbortSignal.timeout(outfit?110_000:action==="deliver"?30_000:12_000);
     try {
       const response=await (options.fetcher??fetch)("/api/wilds/wardrobe/purchase",{
         method:"POST",credentials:"same-origin",redirect:"error",headers:{"content-type":"application/json"},
@@ -43,6 +79,10 @@ export async function studioRequest(owner:string,keyId:string,cart:StudioCart,ac
         if(verifiedTransfer && verifiedTransfer!==transferId)throw Error("The transfer changed. Keep the original order.");
         if(!verifiedTransfer)options.onPaid?.(transferId);
         verifiedTransfer=transferId;
+        if(outfit && response.headers.get("content-type")?.startsWith("application/x-ndjson")){
+          const data=await readOutfit(response,cart.ids,parts,options.onProgress);
+          return {response,data};
+        }
       }
       const data=await response.json().catch(()=>{
         if(action==="deliver" && response.ok)throw new InterruptedDelivery("The delivery response was interrupted. Check this same order without paying again.");

@@ -78,10 +78,16 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
 
   // A confirmed multi-piece order is either fully held locally or retried as
   // the same payment. Do not expose a partial cart to the next startup.
-  async function retainPurchase(scope:string,owner:string,originals:StyleOriginal[],order:{purchaseId:string;total:number;editions:string[];leg:{amountPhiMicro:string}},
+  async function retainPurchase(scope:string,owner:string,originals:StyleOriginal[]|"held",order:{purchaseId:string;total:number;editions:string[];leg:{amountPhiMicro:string}},
     equip?:{selection:Selection;checkCurrent():void}) {
-    if(!Array.isArray(originals)||!originals.length||originals.length!==order.editions.length)throw Error("Incomplete Studio delivery.");
-    const opened=await Promise.all(originals.map(original=>openStyle(original,artifacts)));
+    if(!order.editions.length || (originals!=="held" && (!Array.isArray(originals)||originals.length!==order.editions.length)))
+      throw Error("Incomplete Studio delivery.");
+    const key=closetKey(scope);
+    // Restoration may have already delivered the complete order before this
+    // tab reopened. Bind those exact local originals to the saved purchase.
+    const held=originals==="held"?await database.read<Heads>("meta",key):undefined;
+    const opened=await Promise.all(order.editions.map((id,i)=>originals==="held"
+      ? openHead(id,held?.[id]??"") : openStyle(originals[i],artifacts)));
     const first=opened[0].purchase;
     for (const [i,source] of opened.entries()){
       if (source.item.id!==order.editions[i] || source.derived.ownerReceizId!==owner || source.derived.appendCount!==0 ||
@@ -89,16 +95,16 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
           source.purchase.receiptDigest!==first?.receiptDigest || source.purchase.transferId!==first.transferId)
         throw Error("The delivered piece does not match your order.");
     }
-    const key=closetKey(scope);
     await database.transaction(["meta"],"readwrite",async tx=>{
       const heads=await tx.get<Heads>("meta",key)??{};
       for (const {original,item} of opened){
         const sha=original.artifactSha256;
-        if(heads[item.id] && heads[item.id]!==sha)throw Error("This piece already has another owner record.");
+        if(held && heads[item.id]===sha)continue;
+        if(held || (heads[item.id] && heads[item.id]!==sha))throw Error("This piece already has another owner record.");
         await tx.put("meta",original,sourceKey(sha));
         heads[item.id]=sha;
       }
-      await tx.put("meta",heads,key);
+      if(!held)await tx.put("meta",heads,key);
       const pending="wildz:studio:order:"+scope;
       if((await tx.get<{purchaseId:string}>("meta",pending))?.purchaseId===order.purchaseId)
         await tx.delete("meta",pending);

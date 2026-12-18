@@ -25,7 +25,8 @@ export async function readPhotoPass(keyId:string,owner:string){
   const held=await db.read("meta",passKey(keyId));
   return held ? !!await openPhotoPass(held,keyId,owner) : false;
 }
-export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBusy,busy,save,onRate,resuming,onBeans,prepareOnOpen}:{
+export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBusy,busy,save,onRate,resuming,onBeans,prepareOnOpen,details,notice,held}:{
+  details?():void;notice?:string;held?:boolean;
   onBeans?(credit:Awaited<ReturnType<typeof openBeanDelivery>>):Promise<void>;
   prepareOnOpen?:boolean;resuming?:boolean;cart:StudioCart;scope:string;keyId:string;owner:string;selection:Selection;busy:boolean;
   onComplete(look?:Look):void;onBusy(value:boolean):void;save?():Promise<void>;onRate?(rate?:string):void;
@@ -34,23 +35,29 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
   const [panel,setPanel]=useState<BankeizCheckout>();
   const [exact,setExact]=useState<string>();
   const [topup,setTopup]=useState<string>();
-  const [step,setStep]=useState("");
+  const [step,setStep]=useState(details?"Pricing…":"");
   const [paid,setPaid]=useState(false);
   const [note,setNote]=useState("");
   const unsigned=useRef<PreparedWalletChallenge|undefined>(undefined);
   const preview=useRef<Pending|null>(null);
   const live=useRef(true), running=useRef(false);
-  const reference=primaryDesigns(cart,keyId,owner).reference;
   useEffect(()=>{ live.current=true; return ()=>{live.current=false;}; },[]);
   // ExplorerStudio keys this panel to the exact selection. Opening it can
   // price a new cart or read an existing transfer, never authorize a send.
-  const initialReview=useRef(()=>proceed(true));
-  useEffect(()=>{if(prepareOnOpen)void initialReview.current();},[prepareOnOpen]);
+  const initialReview=useRef({run:()=>proceed(true),defer:!!details && !resuming});
+  useEffect(()=>{
+    if(!prepareOnOpen)return;
+    const initial=initialReview.current;
+    if(!initial.defer){void initial.run();return;}
+    // Ignore transient looks while the explorer is shuffling or trying on pieces.
+    const timer=setTimeout(initial.run,300);
+    return ()=>clearTimeout(timer);
+  },[prepareOnOpen]);
   async function proceed(background=false) {
     if(busy||running.current)return;
     running.current=true;
     if(!background)onBusy(true);
-    setStep(phase==="pay"?"Authorizing…":phase==="resume"?"Finding order…":phase==="fund"?"Opening card…":"Reviewing…");
+    setStep(phase==="pay"?"Authorizing…":phase==="resume"?"Finding order…":phase==="fund"?"Opening card…":details?"Pricing…":"Reviewing…");
     setNote(phase==="fund"?"Preparing card checkout…":phase==="pay"?"Confirming the payment to @wildz…":phase==="resume"?"Checking your saved order…":"Checking your wallet and the selected pieces…");
     const current=()=>{
       if(!live.current)throw Error("Reopen the original explorer’s Studio.");
@@ -79,38 +86,42 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         resumeDelivery,
         checkCurrent:current,onPaid:()=>{
           setPaid(true);setStep("Delivering…");setNote("Payment verified · Adding your pieces to Owned…");
+        },onProgress:count=>{
+          current();
+          setNote("Payment verified · Received "+count+" of "+cart.ids.length+" pieces");
         },onRefresh:()=>{setStep("Connecting…");setNote("Refreshing your wallet session…");}
       });
       const savedOrder=await readStudioOrder(scope);
       current();
-      if(background && resuming && !savedOrder){setNote("Reopen Owned to see your latest pieces.");return;}
+      if(resuming && !savedOrder && phase==="resume"){setNote("Reopen Owned to see your latest pieces.");return;}
       if(savedOrder && preview.current && savedOrder.purchaseId!==preview.current.purchaseId)
         throw Error("Another window changed this order. Reopen the Studio to review it.");
       let pending=savedOrder??preview.current;
-      if(pending && primaryDesigns(pending.cart,keyId,owner).reference!==reference)
-        throw Error("Resume the previous order before starting a new one.");
-      if(cart.beans && pending){
-        if(studioOrder(cart,keyId,owner,pending.quote).purchaseId!==pending.purchaseId)throw Error("Reopen the original order.");
-        const held=await db.read("meta","wildz:beans:original:"+pending.purchaseId);
-        if(held)return await finishBeans(held,pending);
-      }
-      current();
       const fresh=!pending;
-      let quotedShortfall:string|undefined;
-      let split: {reserve:string;settlement:string}|undefined;
-      if(!pending) {
-        const {quote,topupUsdCents,staged,allocation,prepared}=await request("quote");
-        unsigned.current=prepared;
-        split=allocation;
-        quotedShortfall=topupUsdCents;
-        current();
-        pending={cart,selection,quote,staged,purchaseId:studioOrder(cart,keyId,owner,quote).purchaseId};
-        preview.current=pending;
-      }
-      const {quote}=pending;
+      const offer=fresh?await request("quote"):undefined;
+      current();
+      const quote=pending?.quote??offer?.quote;
       const order=studioOrder(cart,keyId,owner,quote);
+      const quotedShortfall:string|undefined=offer?.topupUsdCents;
+      const split=offer?.allocation;
+      if(!pending) {
+        unsigned.current=offer.prepared;
+        pending={cart,selection,quote,staged:offer.staged,purchaseId:order.purchaseId};
+        preview.current=pending;
+      }else{
+        if(order.purchaseId!==pending.purchaseId || primaryDesigns(pending.cart,keyId,owner).reference!==order.reference)
+          throw Error("Resume the previous order before starting a new one.");
+        if(held && savedOrder && !cart.beans && !cart.photo){
+          const equipped=await retainPurchase(scope,owner,"held",order,{selection:pending.selection,checkCurrent:current});
+          current();onComplete(equipped);return;
+        }
+        if(cart.beans){
+          const held=await db.read("meta","wildz:beans:original:"+pending.purchaseId);
+          current();
+          if(held)return await finishBeans(held,pending);
+        }
+      }
       setExact(quote.amountPhiMicro);onRate?.(quote.usdPerPhiMicrocents);
-      if(order.purchaseId!==pending.purchaseId)throw Error("Reopen the original review.");
       // Browsing a quote never reserves a piece or blocks editing a different look.
       // Persist before leaving for card funding or authorizing an actual transfer.
       if(!fresh && !savedOrder && (phase==="pay"||phase==="fund")){
@@ -163,6 +174,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       }
       const recover=submitted==="submitted"||submitted==="rejected";
       const locate=(submitted==="none" || submitted==="unreadable") && phase==="resume" && !pending.funding && !!savedAttempt;
+      if(paid && !recover && !locate)throw Error("Payment verified. Reopen this order to finish delivery.");
       if(background && (submitted==="rejected" || (!fresh && !recover && !locate))){
         setNote("Your order is saved. Check it to continue.");return;
       }
@@ -297,12 +309,13 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       if(!background)onBusy(false);
     }
   }
+  const compact=details && !busy && !resuming && (phase==="pay" || (phase==="review" && !!step));
   return <footer>
-    <p role="status">{note || (phase==="resume"?"Resume the saved order. Checking it won’t send another payment.":cart.beans?"One-time purchase · $0.01 per Bean":cart.photo?"Permanent upgrade · Change photos anytime":"Made on purchase · New pieces go to Owned")}</p>
-    <div><span><small>{cart.beans?"Trail Beans":cart.photo?"Photo Face":cart.ids.length+" new"}</small><strong><WildzPrice phiFirst cents={cart.cents} exact={exact}/></strong></span>
-      {save && (phase==="review" || (prepareOnOpen && !resuming && !busy && (phase==="pay" || phase==="fund"))) && <button disabled={busy} onClick={save}>Save look</button>}
+    {compact ? notice && <p role="status">{notice}</p> : <p role="status">{note || (phase==="resume"?"Resume the saved order. Checking it won’t send another payment.":cart.beans?"One-time purchase · $0.01 per Bean":cart.photo?"Permanent upgrade · Change photos anytime":"Made on purchase · New pieces go to Owned")}</p>}
+    <div><span><small>{cart.beans?"Trail Beans":cart.photo?"Photo Face":cart.ids.length+" new"+(details?" · @wildz":"")}</small><strong><WildzPrice phiFirst cents={cart.cents} exact={exact}/></strong></span>
+      {details ? <button disabled={busy} onClick={details}>Details</button> : save && (phase==="review" || (prepareOnOpen && !resuming && !busy && (phase==="pay" || phase==="fund"))) && <button disabled={busy} onClick={save}>Save look</button>}
       <button className={css.primary} disabled={busy||!!step} onClick={()=>proceed()}>
-        {step||(busy?"Saving…":phase==="pay"?"Confirm purchase":phase==="fund"?(topup?"Add "+topup+" by card":"Fund by card"):phase==="resume"?(paid?"Finish delivery":"Check order"):"Review payment")}
+        {step||(busy?"Saving…":phase==="pay"?(details?"Buy now":"Confirm purchase"):phase==="fund"?(topup?"Add "+topup+" by card":"Fund by card"):phase==="resume"?(paid?"Finish delivery":"Check order"):details?"Retry price":"Review payment")}
       </button></div>
     {panel && <BankeizCardPanel checkout={panel} onDismiss={()=>setPanel(undefined)}
       onCheck={()=>{setPanel(undefined);void proceed();}}/>}

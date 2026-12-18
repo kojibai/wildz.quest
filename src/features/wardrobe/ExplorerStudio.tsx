@@ -5,6 +5,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { Bird, Crown, Glasses, Orbit, Ribbon, Tangent, Columns2, Bandage, Lock, LockOpen, WandSparkles, ChevronLeft, ArrowLeft, Check, ChevronRight, Dices, Droplet, Footprints, Gem, Upload, Bookmark, RotateCcw, Scissors, Shirt, X } from "lucide-react";
 import type { WildzCharacterGenesis } from "../identity/wildz-genesis";
 import type { PortableCardAsset } from "../play/portable-card";
+import { useWildsPageTurn } from "../play/use-wilds-page-turn";
+import { WildsPageJump } from "../play/WildsPageJump";
 import { inspiration, themes, luxury, patternsPerSource } from "./atelier";
 import { browseEditions, pageSize, previewDesigns, sortEditions, styleSet, type Sort } from "./studio-catalog";
 import { styleSlots, extendedCodes, collection, designCode, labels, priceLook, craftsmanship, randomLook, resolveLook, reviewPrimary, selectedIds, tailor, type Selection, type Category, type Look, type Piece } from "./styles";
@@ -43,8 +45,9 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   const [photo,setPhoto]=useState(false);
   const [portrait,setPortrait]=useState(props.equipped?.portrait);
   const [reviewRate,setReviewRate]=useState<string>();
-  const [resuming,setResuming]=useState(false);
+  const [resumeOrder,setResumeOrder]=useState<Awaited<ReturnType<typeof readStudioOrder>>>();
   const [review, setReview] = useState(false);
+  const resuming=!!resumeOrder && (review || photo);
   const [closet, setCloset] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -78,6 +81,19 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
     return {visible,count,currentPage,pages};
   },[closet,owned,slot,character.digest,source,muse,catalog,issued,theme,sort,page]);
   const rack=useRef<HTMLElement>(null);
+  const grid=useRef<HTMLDivElement>(null);
+  const pageTurn=useWildsPageTurn(currentPage,pages,setPage);
+  // Keep the ledger's animation target mounted. Short phones scroll the whole rack.
+  useLayoutEffect(()=>{
+    const list=grid.current;
+    if(!list)return;
+    list.scrollTop=0;
+    const parent=list.parentElement;
+    if(parent?.scrollTop){
+      const offset=list.getBoundingClientRect().top-parent.getBoundingClientRect().top;
+      if(offset<0)parent.scrollTop+=offset;
+    }
+  },[currentPage]);
   function chooseSlot(key:Category){
     setPage(0); setSlot(key); setFull(false);
   }
@@ -123,7 +139,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       setOriginal(equipped);
       if (!changed.current) {
         setLook(equipped);
-        setResuming(!!order);
+        setResumeOrder(order);
         if (order?.cart.photo) setPhoto(true);
         else if (order) {
           setLook(resolveLook(order.selection,[...pieces,...catalog,...previewDesigns(character.digest,order.cart.designs,issued)]));
@@ -188,9 +204,17 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   }
   async function reviewOrSave() {
     if (!ready || busy) return;
+    if(resumeOrder && !review){
+      if(resumeOrder.cart.photo)setPhoto(true);
+      else{
+        setLook(resolveLook(resumeOrder.selection,[...owned,...fresh,...previewDesigns(character.digest,resumeOrder.cart.designs,issued)]));
+        setReview(true);
+      }
+      return;
+    }
     try {
       reviewPrimary(character,items.map(item => item.id),issued,extendedCodes(items));
-      if (!review) { setReviewRate(undefined); setReview(true); return; }
+      if (!review) { setReview(true); return; }
       setBusy(true);
       const ids=selectedIds(look), designs=extendedCodes(items);
       await saveDraft(scope,ids,designs);
@@ -310,11 +334,11 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
             <option value="featured">Featured</option><option value="price">Low price</option><option value="rare">Rarest</option>
           </select>
         </div>
-        <div className={css.grid} key={[slot,closet,source,theme,sort,currentPage].join("-")}>
+        <div ref={grid} className={css.grid} key={[slot,closet,source,theme,sort].join("-")}>
           {!closet && <div className={css.stories}>
-            <span>{count} pieces</span>
+            <span>{count} pieces{pages>1 && <small className={css.folio}>Page {currentPage+1}/{pages}</small>}</span>
             {[16,17].map(i=><button key={i} aria-pressed={theme===i} onClick={()=>{setTheme(theme===i?-1:i);setPage(0);}}>
-              {i===17?<Crown size={14}/>:<Orbit size={14}/>}{themes[i]}
+              <span>{i===17?<Crown size={13}/>:<Orbit size={13}/>}{themes[i]}</span>
             </button>)}
           </div>}
           {ownerHandle === tailor && !closet && <button className={css.operator} disabled={!ready || busy || !(pending || selected || visible.length)}
@@ -322,18 +346,21 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
               setNotice("");
               setHouse(pending ?? selected ?? visible[0]);
             }}>{pending ? "Resume house edition" : "Create house edition"}</button>}
-          {closet && <button disabled={!ready || busy} onClick={() => importer.current?.click()}><Upload size={18}/> Restore piece</button>}
-          {[undefined,...visible].map((item,index) => {
-            return <button key={item?.id ?? "base"} aria-pressed={item?.id === selected?.id}
-            style={{"--ink":item?.color ?? "#b5cbc4", "--shade":item?.contrast ?? "#192729"} as CSSProperties}
-            onClick={() => {setFull(false);preview({...look,[slot]:item});}}>
-            {samples[index]}
-            {item?.id === selected?.id && <Check className={css.tick} size={15}/>}
-          </button>;})}
-          {pages>1 && <div className={css.pager}>
-            <button aria-label="Previous pieces" disabled={!currentPage} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={18}/></button>
-            <span>{currentPage*pageSize+1}–{currentPage*pageSize+visible.length} of {count}</span>
-            <button aria-label="More pieces" disabled={currentPage===pages-1} onClick={()=>setPage(currentPage+1)}>More <ChevronRight size={17}/></button>
+          <div className={css.pieces} {...pageTurn}>
+            {closet && <button disabled={!ready || busy} onClick={() => importer.current?.click()}><Upload size={18}/> Restore piece</button>}
+            {[undefined,...visible].map((item,index) =>
+              <button key={item?.id ?? "base"} aria-pressed={item?.id === selected?.id}
+                style={{"--ink":item?.color ?? "#b5cbc4", "--shade":item?.contrast ?? "#192729"} as CSSProperties}
+                onClick={() => {setFull(false);preview({...look,[slot]:item});}}>
+                {samples[index]}
+                {item?.id === selected?.id && <Check className={css.tick} size={15}/>}
+              </button>)}
+          </div>
+          {pages>1 && <div className={css.pager} role="navigation" aria-label="Collection pages">
+            <button aria-label="Previous pieces" disabled={!currentPage} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={17}/> Back</button>
+            <WildsPageJump label="Collection page" page={currentPage} pages={pages} onPage={setPage}/>
+            <button aria-label="More pieces" disabled={currentPage===pages-1} onClick={()=>setPage(currentPage+1)}>Next <ChevronRight size={17}/></button>
+            <span role="status">{currentPage*pageSize+1}–{currentPage*pageSize+visible.length} of {count} pieces</span>
           </div>}
           {selected && !closet && <details className={css.guide}><summary>Design code</summary>
             <p>This code identifies the design. Ownership comes with the sealed original.</p>
@@ -364,9 +391,13 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       const file = event.target.files?.[0]; event.target.value = "";
       if (file) void restore(file);
     }}/>
-    {!house && !photo && review && total>0 && ownerHandle!==tailor ? <StudioPurchase key={JSON.stringify([scope,ownerHandle,selectedIds(look)])} prepareOnOpen resuming={resuming}
-      onRate={setReviewRate} cart={{character,ids:items.map(item=>item.id),designs:extendedCodes(items),photo:false,cents:total}} owner={ownerHandle}
-      scope={scope} keyId={props.keyId} selection={selectedIds(look)} busy={busy} onBusy={setBusy}
+    {!house && !photo && ready && ownerHandle!==tailor && (resuming || (!resumeOrder && total>0 && !reserved)) ? <StudioPurchase
+      key={JSON.stringify([scope,ownerHandle,resumeOrder?.purchaseId??selectedIds(look)])} prepareOnOpen resuming={resuming}
+      details={review || resuming ? undefined : reviewOrSave} notice={notice}
+      held={resumeOrder?.cart.ids.every(id=>owned.some(item=>item.id===id))}
+      onRate={setReviewRate} cart={resumeOrder?.cart??{character,ids:items.map(item=>item.id),designs:extendedCodes(items),photo:false,cents:total}} owner={ownerHandle}
+      scope={scope} keyId={props.keyId} selection={resumeOrder?.selection??selectedIds(look)} busy={busy}
+      onBusy={value=>{setBusy(value);if(value)setReview(true);}}
       onComplete={saved=>{
         if(!saved)return;
         onEquip({...saved,portrait:props.equipped?.portrait});
@@ -378,8 +409,8 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       {notice && <p role="status">{notice}</p>}
       {review && ownerHandle===tailor && <p role="status">Create editions from the house panel.</p>}
       <div><span aria-live="polite"><small>{items.length ? items.length+" new" : "Total"}</small><strong><WildzPrice phiFirst cents={total}/></strong></span>
-      <button className={css.primary} disabled={!ready || !dirty || busy || reserved} onClick={() => total ? void reviewOrSave() : void apply()}>
-        {busy ? "Working…" : review ? "Save look" : total ? "Review look" : dirty ? "Wear look" : "Current look"}{!review && <ChevronRight size={18}/>}
+      <button className={css.primary} disabled={!ready || busy || (!resumeOrder && (!dirty || reserved))} onClick={() => total || resumeOrder ? void reviewOrSave() : void apply()}>
+        {busy ? "Working…" : resumeOrder ? "Resume order" : review ? "Save look" : total ? "Review look" : dirty ? "Wear look" : "Current look"}{!review && <ChevronRight size={18}/>}
       </button></div>
     </footer>}
   </dialog>;

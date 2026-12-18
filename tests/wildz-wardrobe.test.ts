@@ -464,7 +464,7 @@ test("Studio uses the real SDK buyer seal and its credential-free issuance verif
   await assert.rejects(deliver,/complete ownership continuity/);
 });
 
-for(const mode of ["reopen","automatic"])test('a five-piece random look reviews one wallet snapshot, confirms once, and recovers interrupted delivery · '+mode,async()=>{
+for(const mode of ["reopen","automatic","inline"])test('a five-piece random look reviews one wallet snapshot, confirms once, and recovers interrupted delivery · '+mode,async()=>{
   const {studioRequest}=await import('../src/features/wardrobe/studio-request');
   const {mountFrameComponent}=await import('./support/frame-component-harness');
   const {primaryDesigns,studioOrder}=await import('../src/features/wardrobe/primary');
@@ -486,7 +486,9 @@ for(const mode of ["reopen","automatic"])test('a five-piece random look reviews 
   let sends=0,quotes=0,locks=0,observations=0,deliveries=0,done=false;
   const payment={receipt:{schema:'wildz.wallet.connect-transfer-receipt.v1',attempt:'attempt'},status:'committed'};
   const staged={status:"staged",rail:"settlement",attempt:payment.receipt.attempt,amountPhiMicro:quote.amountPhiMicro,expiresAtKai:121};
+  let prepare:()=>Promise<void>=async()=>{throw Error("Missing inline price check");};
   const mount=()=>mountFrameComponent('src/features/wardrobe/StudioPurchase.tsx',['StudioPurchase'],{
+    setTimeout:(run:typeof prepare)=>{prepare=run;return 1;},clearTimeout:()=>{},
     Error,db,pendingKey,readStudioOrder,primaryDesigns,studioOrder,css:{},WildzPrice:'price',
     authorizeWildsWalletReadWithIdentity:async()=>{throw Error("unexpected duplicate wallet authorization");},
     createWildzMarketFundingBrowserV128:()=>{throw Error('unnecessary second pricing pass');},
@@ -528,13 +530,20 @@ for(const mode of ["reopen","automatic"])test('a five-piece random look reviews 
   });
   let ui=mount();
   const render=(resuming=false)=>{
-    const tree=ui.render({cart,owner:aliceHandle,scope,keyId:alice.identityRef,selection,busy:false,onBusy(){},onComplete(){done=true;},resuming});
+    const tree=ui.render({cart,owner:aliceHandle,scope,keyId:alice.identityRef,selection,busy:false,onBusy(){},onComplete(){done=true;},resuming,
+      prepareOnOpen:mode==="inline",details:mode==="inline"?()=>{}:undefined});
     ui.flushEffects();
-    return {button:tree.props.children[1].props.children.at(-1).props,note:tree.props.children[0].props.children};
+    return {button:tree.props.children[1].props.children.at(-1).props,note:tree.props.children[0]?.props.children};
   };
-  await render().button.onClick();
+  if(mode==="inline"){
+    assert.equal(render().button.disabled,true);
+    assert.equal(quotes,0);
+    await prepare();
+    assert.deepEqual([quotes,locks,sends],[1,0,0]);
+    assert.ok(!await readStudioOrder());
+  }else await render().button.onClick();
   const review=render();
-  assert.equal(review.button.children,'Confirm purchase',review.note);
+  assert.equal(review.button.children,mode==="inline"?"Buy now":'Confirm purchase',review.note);
   assert.equal(sends,0);
   await Promise.all([review.button.onClick(),review.button.onClick()]);
   if(mode==="reopen"){
@@ -758,6 +767,55 @@ test("Studio reports settlement before the slowest piece, keeps cart order and r
   assert.deepEqual(reported,[id,id]);
 });
 
+test("13 Sovereign pieces start together, survive the old cutoff and resume only missing editions",async t=>{
+  const {inspiration}=await import("../src/features/wardrobe/atelier");
+  const {styleSet}=await import("../src/features/wardrobe/studio-catalog");
+  const {extendedCodes}=await import("../src/features/wardrobe/styles");
+  const {streamStudioOutfit}=await import("../src/lib/receiz/wildz-studio-sale");
+  const {studioRequest}=await import("../src/features/wardrobe/studio-request");
+  const {items,total}=priceLook(styleSet(alice.digest,inspiration(alice),{},new Set(),new Set(),17,undefined,()=>0),[]);
+  const ids=items.map(item=>item.id);
+  assert.deepEqual([items.length,total],[13,131850]);
+  const cart={character:alice,ids,designs:extendedCodes(items),photo:false,cents:total};
+  const transfer="55555555-5555-4555-8555-555555555555";
+  const requests:string[][]=[],progress:number[]=[],paid:string[]=[];
+  let release!:()=>void,started=0;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const task=studioRequest(aliceHandle,alice.identityRef,cart,"deliver",{attempt:"original"},{
+    onPaid:id=>paid.push(id),onProgress:n=>progress.push(n),resumeDelivery:async()=>true,
+    fetcher:async(_url,init)=>{
+      const {action,remaining,attempt}=JSON.parse(String(init?.body));
+      assert.deepEqual([action,attempt],["deliver","original"]);
+      requests.push(remaining);
+      return streamStudioOutfit(transfer,items,async item=>{
+        started++;
+        if(requests.length===1 && item.id===ids[0])await gate;
+        return item.id;
+      },remaining);
+    }
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(started,13);
+  assert.equal(progress.at(-1),12);
+  t.mock.timers.tick(19_000);
+  await new Promise(resolve=>setImmediate(resolve));
+  t.mock.timers.tick(500);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.length,1);
+  t.mock.timers.tick(80_000);
+  await new Promise(resolve=>setImmediate(resolve));
+  t.mock.timers.tick(500);
+  assert.deepEqual((await task).originals,ids);
+  release();
+  assert.deepEqual(requests,[ids,[ids[0]]]);
+  assert.equal(started,14);
+  assert.deepEqual(paid,[transfer]);
+  assert.deepEqual(progress,ids.map((_,i)=>i+1));
+  assert.throws(()=>streamStudioOutfit(transfer,items,async()=>null,["foreign"]));
+  assert.throws(()=>streamStudioOutfit(transfer,items,async()=>null,[ids[0],ids[0]]));
+});
+
 for(const journal of ["lost","unreadable"])test(`a paid Studio order with a ${journal} send journal recovers by its exact attempt without another payment`,async()=>{
   const {mountFrameComponent}=await import("./support/frame-component-harness");
   const {primaryDesigns,studioOrder}=await import("../src/features/wardrobe/primary");
@@ -929,6 +987,13 @@ test("expanded designs restore across lookup pages only as a complete verified o
   assert.equal(await refresh(false),false);
   assert.equal((await store.loadCloset(scope,aliceHandle)).pieces.length,0);
   assert.equal(await refresh(true),true);
+  const localOrder={purchaseId:settlement.purchaseId,total,editions:items.map(item=>item.id),leg:{amountPhiMicro:settlement.amountPhiMicro}};
+  const key="wildz:studio:order:"+scope;
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",localOrder,key));
+  await assert.rejects(store.retainPurchase(scope,aliceHandle,"held",{...localOrder,total:total+1}));
+  assert.ok(await db.read("meta",key));
+  assert.deepEqual(await store.retainPurchase(scope,aliceHandle,"held",localOrder,{selection,checkCurrent(){}}),look);
+  assert.ok(!await db.read("meta",key));
   assert.deepEqual(await store.saveEquipped(scope,aliceHandle,selection),look);
   const reopened=wardrobeStore(db,artifacts);
   const worn=await reopened.readOpeningStyles(scope,aliceHandle);

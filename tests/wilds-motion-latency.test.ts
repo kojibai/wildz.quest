@@ -14,6 +14,9 @@ import { createWildsExplorerLedgePose } from '../src/features/play/wilds-explore
 import { createWildsExplorerTrousers, writeWildsExplorerTrousers } from '../src/features/play/wilds-explorer-trousers';
 import { createWildsAppleGeometry } from '../src/features/play/wilds-nourishment-materials';
 import { writeExplorerFruitGrip } from '../src/features/play/WildsExplorer';
+import { textile } from '../src/features/wardrobe/textiles';
+import { dress, piece } from '../src/features/wardrobe/styles';
+import { firstPattern } from '../src/features/wardrobe/atelier';
 import { createWildsExplorerHand } from '../src/features/play/wilds-explorer-hands';
 import { createWildsCreatureFace, fallbackWildsCreatureFace } from '../src/features/play/wilds-creature-face';
 import { createWildsFaceMaterial } from '../src/features/play/wilds-face-geometry';
@@ -325,7 +328,10 @@ test('Hearttree camera follows the active actor without an extra easing queue', 
 });
 
 test('local explorer faces the accepted movement on the first frame and keeps the flight pitch', () => {
+  const limb = new THREE.BufferGeometry();
   const explorer = mountFrameComponent('src/features/play/WildsExplorer.tsx', ['WildsExplorer'], {
+    useTextile:textile, explorerLimbGeometry:()=>limb, wildsExplorerBootGeometry:()=>limb,
+    dress, FlightWings:'flight-wings',
     useWildsReadability: () => ({ motionScale: 1 }),
     palette: { skin: '#b97856', hair: '#241a17' },
     projectWildsExplorerAnatomy, projectWildsExplorerHair, createWildsExplorerFace, createWildsExplorerTorso, createWildsExplorerHand, createWildsExplorerChestMark,
@@ -347,6 +353,15 @@ test('local explorer faces the accepted movement on the first frame and keeps th
   assert.ok(Math.abs(root.rotation.y + Math.PI / 2) < 1e-12, 'turning must not wait for yaw easing');
   assert.equal(root.rotation.x, -1.12, 'flight pose must match the current traversal state');
   assert.equal(root.rotation.order, 'YXZ');
+  const wings=piece("a".repeat(64),"wings",firstPattern);
+  const dressed=explorer.render({...props,look:{wings}});
+  const spine=dressed.props.children.find((node:{props?:{name:string}})=>node?.props?.name==="spine");
+  const accessory=(type:string)=>spine.props.children.find((node:{type:string})=>node?.type===type)?.props;
+  assert.equal(accessory("backpack").customWings,true);
+  assert.equal(accessory("flight-wings").piece,wings);
+  assert.equal(accessory("flight-wings").left,accessory("backpack").leftWingRef);
+  assert.equal(accessory("flight-wings").right,accessory("backpack").rightWingRef);
+  limb.dispose();
   const firstPersonCamera = cameraRig();
   assert.ok(explorer.priorities()[0]! < firstPersonCamera.rig.priorities().at(-1)!, 'the eye pose is written before the final camera on the same frame');
   firstPersonCamera.rig.unmount();

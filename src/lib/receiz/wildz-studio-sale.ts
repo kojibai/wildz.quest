@@ -72,37 +72,53 @@ export async function issuePurchasedBeans(cart:StudioCart,keyId:string,quote:Par
   return original;
 }
 
-// Call only after opening the authenticated sender original. Flush the payment
-// result before sealing. Keep the JSON envelope readable by installed PWAs.
-export function streamStudioOutfit(transferId:string,items:readonly Piece[],issue:(piece:Piece)=>Promise<unknown>) {
+// Only the full, authenticated order determines what can be issued. A retry
+// can narrow delivery to missing editions, never change the settlement.
+export function streamStudioOutfit(transferId:string,items:readonly Piece[],issue:(piece:Piece)=>Promise<unknown>,remaining?:unknown) {
+  const incremental=remaining!==undefined;
+  if(incremental && (!Array.isArray(remaining) || !remaining.length || remaining.length>items.length ||
+     new Set(remaining).size!==remaining.length || !remaining.every(id=>items.some(item=>item.id===id))))
+    throw Error("Invalid delivery selection.");
+  const requested=Array.isArray(remaining)?items.filter(item=>remaining.includes(item.id)):items;
   const encoder=new TextEncoder();
+  let closed=false;
   const body=new ReadableStream<Uint8Array>({
     async start(controller){
-      controller.enqueue(encoder.encode("{"));
+      // Flush verified settlement immediately. Installed PWAs still expect
+      // a single JSON object with every original in cart order.
+      const write=(text:string)=>{if(!closed)controller.enqueue(encoder.encode(text));};
+      write(incremental?"\n":"{");
       let timer:ReturnType<typeof setTimeout>|undefined;
-      let result:string;
       try {
         const originals=await Promise.race([
-          Promise.all(items.map(async item=>issue(item))),
-          new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error("delivery_timeout")),18_000);})
+          Promise.all(requested.map(async item=>{
+            const original=await issue(item);
+            if(!original)throw Error("invalid_original");
+            if(incremental)write(JSON.stringify({id:item.id,original})+"\n");
+            return original;
+          })),
+          // Leave room for the response within the 120s route budget.
+          new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error("delivery_timeout")),incremental?95_000:24_000);})
         ]);
-        if(!originals.length || originals.some(piece=>!piece))throw Error("invalid_original");
-        result='"originals":'+JSON.stringify(originals)+'}';
+        if(!originals.length)throw Error("invalid_original");
+        if(!incremental)write('"originals":'+JSON.stringify(originals)+'}');
       } catch(error) {
         const timeout=error instanceof Error && error.message==="delivery_timeout";
         const interrupted=timeout || (error instanceof ReceizHttpError && error.status>=500 && error.descriptor.retryable);
         const code=error instanceof Error && /^artifact_[a-z_]+$/.test(error.message)?error.message:"original_invalid";
         console.warn("Studio delivery incomplete",timeout?"delivery_timeout":code);
-        result=JSON.stringify({originals:[],code:interrupted?"STUDIO_DELIVERY_INTERRUPTED":undefined,error:timeout?
+        const failure=JSON.stringify({originals:[],code:interrupted?"STUDIO_DELIVERY_INTERRUPTED":undefined,error:timeout?
           "Payment verified. Delivery timed out. Resume this order without paying again.":
-          "Payment verified. A piece could not be verified. Resume this order without paying again."}).slice(1);
+          "Payment verified. A piece could not be verified. Resume this order without paying again."});
+        write(incremental?failure+"\n":failure.slice(1));
       } finally {
         clearTimeout(timer);
+        if(!closed)controller.close();
+        closed=true;
       }
-      controller.enqueue(encoder.encode(result));
-      controller.close();
-    }
+    },
+    cancel(){closed=true;}
   });
-  return new Response(body,{headers:{"content-type":"application/json","cache-control":"private, no-store, no-transform",
+  return new Response(body,{headers:{"content-type":incremental?"application/x-ndjson":"application/json","cache-control":"private, no-store, no-transform",
     "x-wildz-studio-transfer":transferId,"x-accel-buffering":"no"}});
 }

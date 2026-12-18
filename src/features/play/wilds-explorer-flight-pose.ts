@@ -1,5 +1,6 @@
 export type WildsWingRotationTarget = {
   rotation: { x: number; y: number; z: number };
+  scale?: { x:number };
 };
 
 export type WildsExplorerRotationTarget = {
@@ -33,8 +34,30 @@ export function writeWildsExplorerWingFlightPose(
   gliding: boolean,
   elapsedSeconds: number,
   motionScale: number,
-  verticalVelocity: number
+  verticalVelocity: number,
+  custom = false,
+  dt = 0
 ) {
+  if (custom) {
+    // The worn plumes already fan out at rest. Extend the span on lift,
+    // sweep back through the downstroke and settle into a quiet glide.
+    const blend = motionScale > 0 && dt > 0 ? 1-Math.exp(-18*dt) : 1;
+    const beat = airborne && !gliding ? motionScale : 0;
+    const phase = elapsedSeconds*4.4;
+    const lift = airborne ? .09 + Math.max(-.09,Math.min(.09,verticalVelocity*.04)) + Math.sin(phase)*.34*beat : 0;
+    const sweep = airborne ? .27 + Math.cos(phase)*.14*beat : 0;
+    left.rotation.x = right.rotation.x = 0;
+    left.rotation.z += (-lift-left.rotation.z)*blend;
+    left.rotation.y += (sweep-left.rotation.y)*blend;
+    right.rotation.z = -left.rotation.z;
+    right.rotation.y = -left.rotation.y;
+    if(left.scale && right.scale){
+      const span=airborne ? 1.55 + Math.cos(phase)*.06*beat : 1;
+      right.scale.x += (span-right.scale.x)*blend;
+      left.scale.x = -right.scale.x;
+    }
+    return;
+  }
   if (!airborne) {
     left.rotation.x = .12;
     left.rotation.y = .18;

@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
   try {
     if(request.headers.get("origin")!==canonicalWildzAppOrigin(request.nextUrl.origin) ||
     request.headers.get("content-type")?.split(";")[0]!=="application/json") return json({error:"Invalid request."},403);
-    const {action,cart,quote,attempt,owner,keyId,noWriteWitness,artifactDigest}=JSON.parse(await readBoundedRequestText(request,24576));
+    const {action,cart,quote,attempt,owner,keyId,noWriteWitness,artifactDigest,remaining}=JSON.parse(await readBoundedRequestText(request,24576));
     let authority;
     try {
       const proof=readWildzProofSessionCookie(request);
@@ -140,7 +140,7 @@ export async function POST(request: NextRequest) {
     const buyer=createWildzReceizBearerClient(session);
     if(cart.beans)return json({beans:await issuePurchasedBeans(cart,keyId,quote,settlement,buyer)});
     if(cart.photo)return json({pass:await issuePurchasedDesign(null,keyId,settlement,buyer)});
-    return streamStudioOutfit(paid.transferId,order.items,piece=>issuePurchasedDesign(piece,keyId,settlement,buyer));
+    return streamStudioOutfit(paid.transferId,order.items,piece=>issuePurchasedDesign(piece,keyId,settlement,buyer),remaining);
   } catch(error) {
     return json({error:error instanceof Error && error.message==="edition_locked"?
       "An edition is already reserved. Resume the original order.":message},409);

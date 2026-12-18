@@ -143,6 +143,34 @@ export function headGeometry(anatomy:WildsExplorerAnatomy,head?:Piece,frames?:Pi
   return g.finish();
 }
 
+function addWings(g:Inlay,wings:Piece,hinged:boolean) {
+  const {normal,edge,form,scale}=metal(wings);
+  const count=[7,3,5,9,4,6][form],tier=luxury(wings.pattern);
+  // In flight the rig mirrors one indexed wing around the two plume roots.
+  for(const side of hinged?[1]:[-1,1]){
+    for(let i=0;i<count;i++){
+      const t=i/(count-1),angle=(t-.5)*[1.54,1.82,2,1,1.4,1.8][form]+[.29,.15,.21,-.14,.4,.24][form];
+      const length=scale*(1+tier*.16)*(.62-.21*t+.085*Math.sin(i*3+form));
+      const width=[.093,.222,.134,.066,.134,.081][form]*(1-.33*t);
+      const x=side*(.13+Math.cos(angle)*length*.52),y=.26+Math.sin(angle)*length*.52,z=.24+t*.094;
+      const a=side*(angle-Math.PI/2);
+      g.plume(side,angle,length,width,z,normal,edge,form);
+      if(tier){
+        g.plume(side,angle-.27,length*.7,width*.67,z-.077,edge,normal,form);
+        if(tier===2)g.stone([x*1.42,(y-.26)*1.42+.3,z-.087],.026,.063,.022,edge,a,normal);
+      }
+      if(form===1 || form===2)g.stone([x*1.31,y*1.31-.08,z-.039],width*.41,.063,.015,edge,a,normal);
+    }
+    g.stone([side*.17,.255,.26],.072,.146,.059,edge,-side*.36,normal);
+  }
+}
+
+export function flightWingGeometry(wings:Piece){
+  const g=new Inlay();
+  addWings(g,wings,true);
+  return g.finish().translate(-.115,-.24,-.24);
+}
+
 export function bodyGeometry(slim:boolean,wings?:Piece,neck?:Piece,belt?:Piece,trim?:Piece,outfit?:Piece) {
   const g=new Inlay();
   if(trim){
@@ -165,26 +193,7 @@ export function bodyGeometry(slim:boolean,wings?:Piece,neck?:Piece,belt?:Piece,t
       }
     }
   }
-  if(wings){
-    const {normal,edge,form,scale}=metal(wings);
-    const count=[7,3,5,9,4,6][form],tier=luxury(wings.pattern);
-    for(const side of [-1,1]){
-      for(let i=0;i<count;i++){
-        const t=i/(count-1),angle=(t-.5)*[1.54,1.82,2,1,1.4,1.8][form]+[.29,.15,.21,-.14,.4,.24][form];
-        const length=scale*(1+tier*.16)*(.62-.21*t+.085*Math.sin(i*3+form));
-        const width=[.093,.222,.134,.066,.134,.081][form]*(1-.33*t);
-        const x=side*(.13+Math.cos(angle)*length*.52),y=.26+Math.sin(angle)*length*.52,z=.24+t*.094;
-        const a=side*(angle-Math.PI/2);
-        g.plume(side,angle,length,width,z,normal,edge,form);
-        if(tier){
-          g.plume(side,angle-.27,length*.7,width*.67,z-.077,edge,normal,form);
-          if(tier===2)g.stone([x*1.42,(y-.26)*1.42+.3,z-.087],.026,.063,.022,edge,a,normal);
-        }
-        if(form===1 || form===2)g.stone([x*1.31,y*1.31-.08,z-.039],width*.41,.063,.015,edge,a,normal);
-      }
-      g.stone([side*.17,.255,.26],.072,.146,.059,edge,-side*.36,normal);
-    }
-  }
+  if(wings)addWings(g,wings,false);
   if(neck){
     const {normal,edge,form,scale}=metal(neck);
     g.rim([0,.409,0],.185,.145,[.028,.033,.019,.014,.044,.009][form],normal,true,20);
