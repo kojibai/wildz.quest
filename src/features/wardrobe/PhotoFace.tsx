@@ -1,4 +1,5 @@
 "use client";
+import { useStudioRevision } from "./use-studio-revision";
 import {useEffect,useState} from "react";
 import {isFaceFit,type FaceFit} from "./face-fit";
 import {fitPortrait} from "./fit-portrait";
@@ -31,6 +32,7 @@ export function PhotoFace({avatar,character,keyId,ownerHandle,scope,busy,onBusy,
   resuming?:boolean;busy:boolean;onBusy(value:boolean):void;onPreview(value?:FaceFit):void;onApply(value?:FaceFit):void;back():void;
 }) {
   const cart:StudioCart={character,ids:[],photo:true,cents:PHOTO_FACE_CENTS};
+  const studioRevision=useStudioRevision(keyId);
   const [member,setMember]=useState<Member>();
   const [owned,setOwned]=useState<boolean>();
   const [notice,setNotice]=useState("");
@@ -44,7 +46,7 @@ export function PhotoFace({avatar,character,keyId,ownerHandle,scope,busy,onBusy,
     void membership({character,ids:[],photo:true,cents:PHOTO_FACE_CENTS},ownerHandle,keyId)
       .then(result=>{if(active)setMember(result);}).catch(()=>{if(active)setNotice("Couldn’t check Receiz Premium. Reconnect before purchasing.");});
     return ()=>{active=false;};
-  },[ownerHandle,keyId,character,retry]);
+  },[ownerHandle,keyId,character,retry,studioRevision]);
   useEffect(()=>{
     setFitted(undefined);
     onPreview(undefined);

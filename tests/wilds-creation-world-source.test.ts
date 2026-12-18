@@ -11,6 +11,8 @@ import { usesHeldCreationMaterials, initialWildsWorldProjection, checkpointWilds
 import { WildsWorldService } from '../src/features/play/wilds-world-service';
 import { assertWildsCreationOutboxContinuity, createWildsWorldEdgeAdmissionQueue, persistWildsWorldCommandDurably, restoreWildsWorldEdgeSource, preserveWildsConstructionHistory, type WildsWorldOutboxEntry } from '../src/features/play/wilds-world-outbox';
 import { createWildsWorldEvent } from '../src/features/play/wilds-world-event';
+import { prepareReceivedWildsWorldProofs } from '../src/features/play/wilds-received-proof-immutability';
+import { cloneWildsWorldWorkerInput, decodeWildsWorldWorkerResult, encodeWildsWorldWorkerResult } from '../src/features/play/wilds-world-worker-transfer';
 import { createWorldCreationController } from '../src/features/play/creation/world-controller';
 import { createWorldCreationSourceCompiler, creationWorldSourceHead, creationWorldAvailability, compileWorldCreationSource, projectWildsCreationPersistence, resolveWorldCreationLivestockShelter, isWorldCreationSuccessor, type WildsCreationConstructCommand, type WildsCreationEvolveCommand, type WildsCreationBuildCommand } from '../src/features/play/creation/world-source';
 import { createCreationDefinition } from '../src/features/play/creation/definition';
@@ -132,6 +134,13 @@ test('unchanged complete creation source reuses compilation while returned geome
   assert.equal(second.digest, f.plan.digest);
   assert.equal(compiler.stats().compilations, 1, 'an exact unchanged source must not rebuild its geometry and proof ancestry');
   assert.equal(compiler.stats().reused, 1);
+  assert.equal(compiler.validate(source), undefined);
+  assert.equal(compiler.stats().compilations, 1);
+  const checks = createWorldCreationSourceCompiler();
+  checks.validate(source);
+  const writable = checks.compile(source);
+  writable.chunks[0].positions[0] = 123456;
+  assert.equal(checks.compile(source).chunks[0].positions[0], second.chunks[0].positions[0]);
   const originalPosition = second.chunks[0].positions[0];
   first.chunks[0].positions[0] = 123456;
   second.chunks[0].positions[0] = 654321;
@@ -139,6 +148,7 @@ test('unchanged complete creation source reuses compilation while returned geome
   const altered = structuredClone(source);
   (altered.command.workerSources[0].condition as { fatigue: number }).fatigue = 100;
   assert.throws(() => compiler.compile(altered), /record_invalid/);
+  assert.throws(() => checks.validate(altered), /record_invalid/);
   assert.equal(compiler.stats().entries, 1);
   const other = new WildsWorldService({ checkpoint: checkpointWildsWorld(f.world) }).execute({ ...f.command, commandId: 'creation:cache:replacement' }, authority).projection.creations![f.command.instanceId];
   compiler.compile(other);
@@ -629,4 +639,32 @@ test('held timber uses the edge regardless of crew provenance, never a shared, s
     const changed = {...world,[field]:{[lotId]:{ownerReceizId:actorId}}};
     assert.equal(local(command,changed),false,field);
   }
+});
+
+test('worker transfer retains exact unchanged homes and rechecks edits with a copied head', async () => {
+  const f = fixture(), id = f.command.instanceId;
+  const admitted = new WildsWorldService({checkpoint:checkpointWildsWorld(f.world)}).execute(f.command,authority);
+  const base = await prepareReceivedWildsWorldProofs(structuredClone(admitted.projection));
+  const original = base.creations![id];
+  const work = {kind:'prepare' as const,base,entry:entry(f.command)};
+  const captured = cloneWildsWorldWorkerInput(work);
+  assert.equal(captured.base.creations![id],original);
+  assert.ok(Object.isFrozen(original.command.definition.nodes));
+  const sent = structuredClone(work);
+  const receive = (row:typeof original) => {
+    const projection = {...sent.base,creations:{[id]:row}};
+    const wire = encodeWildsWorldWorkerResult(sent,{projection});
+    return (decodeWildsWorldWorkerResult(captured,structuredClone(wire)) as {projection:WildsWorldProjection}).projection;
+  };
+  const compiler = createWorldCreationSourceCompiler();
+  compiler.validate(original);
+  const same = receive(sent.base.creations![id]);
+  assert.equal(same.creations![id],original);
+  assert.equal(compiler.compile(same.creations![id]).digest,f.plan.digest);
+  const altered = structuredClone(original);
+  (altered.command.workerSources[0].condition as {fatigue:number}).fatigue=100;
+  const changed = await prepareReceivedWildsWorldProofs(receive(altered));
+  assert.notEqual(changed.creations![id],original);
+  assert.throws(()=>compiler.validate(changed.creations![id]),/record_invalid/);
+  assert.equal(compiler.compile(original).digest,f.plan.digest);
 });

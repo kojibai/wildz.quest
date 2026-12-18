@@ -234,7 +234,7 @@ function composition(intent: Intent, request: CreationPlannerRequest, text: stri
   if (intent === 'garden') return gardenNodes(request, text);
   if (intent === 'tool' || intent === 'weapon') return equipmentNodes(intent, request, text);
   if (intent === 'storage' || intent === 'table' || intent === 'bench') return furnitureNodes(intent, request, text);
-  const material = materialFor(text, intent, request), shape: CreationShape = intent === 'shell' ? { kind: 'shell', width: 3.4, height: 2.6, depth: 4.2, thickness: .1, doorway: { width: 1.1, height: 2.05 } } : intent === 'arch' ? { kind: 'arch', width: 2, height: 2.6, depth: .2, thickness: .15 } : { kind: intent, width: 1, height: 1, depth: 1 };
+  const material = materialFor(text, intent, request), shape: CreationShape = intent === 'shell' ? { kind: 'shell', width: 3.4, height: 2.6, depth: 4.2, thickness: .1, doorway: { width: 1.1, height: 2.05 } } : intent === 'arch' ? { kind: 'arch', width: 2, height: 2.6, depth: .4, thickness: .15 } : { kind: intent, width: 1, height: 1, depth: 1 };
   return [node(intent, withDimensions(shape, dimensions(text)), material)];
 }
 function uniqueAddition(nodes: readonly CreationNode[], existing: readonly CreationNode[]): CreationNode[] {

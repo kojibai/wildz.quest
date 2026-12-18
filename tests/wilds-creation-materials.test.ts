@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Texture, SRGBColorSpace, NoColorSpace, RepeatWrapping } from 'three';
 import { creationMetricUVs, creationRenderUploadBytes } from '../src/features/play/creation/render-geometry';
-import { createCreationMaterialLibrary } from '../src/features/play/creation/material-library';
+import { createCreationMaterialLibrary, creationSceneMaterials } from '../src/features/play/creation/material-library';
 test('metric mapping keeps metre-scale detail across wall sizes and rotations', () => {
   const positions = new Float32Array([0,0,0, 4,0,0, 4,3,0]);
   const normals = new Float32Array([0,0,1, 0,0,1, 0,0,1]);
@@ -56,4 +56,41 @@ test('a read failure leaves the whole fallback coherent and disposes partial dow
   assert.equal(material.normalMap,neutralNormal);
   assert.ok(library.textureBytes()<=Math.ceil(128*128*4*4/3));
   library.dispose();
+});
+test('staged uploads keep the fallback visible until the last detail map and cancel on close',async()=>{
+  const loaded:Texture[]=[],submitted:Texture[]=[],disposed:Texture[]=[];
+  const renderer={initTexture(texture:Texture){submitted.push(texture);}};
+  const library=createCreationMaterialLibrary({resolution:256,anisotropy:1,stageUploads:true,load:async()=>{
+    const texture=new Texture();
+    texture.addEventListener('dispose',()=>disposed.push(texture));
+    loaded.push(texture);
+    return texture;
+  }});
+  const wood=library.material('timber'),fallback=wood.map;
+  await library.load('timber');
+  for(let i=1;i<=2;i++){
+    library.uploadNext(renderer);
+    assert.equal(submitted.length,i);
+    assert.equal(wood.map,fallback);
+  }
+  library.uploadNext(renderer);
+  assert.deepEqual(submitted,loaded);
+  assert.deepEqual([wood.map,wood.normalMap,wood.roughnessMap],loaded);
+  await library.load('stone');
+  library.uploadNext(renderer);
+  library.dispose();
+  library.uploadNext(renderer);
+  assert.equal(submitted.length,4);
+  assert.deepEqual(disposed,loaded);
+});
+test('preview hands its resident shader and maps to the placed home on the same canvas',()=>{
+  const renderer={capabilities:{getMaxAnisotropy:()=>2},info:{render:{frame:1}},initTexture(){}};
+  const preview=creationSceneMaterials(renderer,256),endPreview=preview.retain();
+  const wood=preview.library.material('timber');
+  endPreview();
+  const home=creationSceneMaterials(renderer,256),endHome=home.retain();
+  assert.equal(home.library.material('timber'),wood);
+  assert.notEqual(creationSceneMaterials({...renderer},256),home);
+  assert.notEqual(creationSceneMaterials(renderer,512),home);
+  endHome();
 });

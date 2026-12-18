@@ -801,3 +801,50 @@ for(const journal of ["lost","unreadable"])test(`a paid Studio order with a ${jo
   assert.deepEqual(selectedIds(await wardrobeStore(db,artifacts).readEquipped(scope,aliceHandle)),selection);
   ui.unmount();
 });
+
+test("pre-purchase identity reopens later Studio deliveries once, offline, without checkout or lost custody",async()=>{
+  const {restoreStudio}=await import("../src/features/wardrobe/restore-studio");
+  const {studioDigest,PHOTO_FACE_CENTS}=await import("../src/features/wardrobe/primary");
+  const {photoPassDocument,passKey,openPhotoPass}=await import("../src/features/wardrobe/photo-pass");
+  const {artifacts,encode}=await fixture();
+  const purchased=[first,pieces[4]];
+  const settlement={state:"committed",recipient:tailor,buyer:aliceHandle,
+    totalCents:purchased.reduce((n,item)=>n+craftsmanship(item).cents,0),purchaseId:"market:purchase:"+"1".repeat(64),
+    transferId:"55555555-5555-4555-8555-555555555555",receiptDigest:"f".repeat(64),amountPhiMicro:"3385"} as const;
+  const rows=await Promise.all(purchased.map(async item=>{
+    const original=await encode(await styleDocument(item,settlement),item.id);
+    return {id:item.id,payloadSha256:original.payloadSha256,bytes:original.exactBytesB64u};
+  }));
+  const id=studioDigest(["photo-face",alice.identityRef]);
+  const pass=await encode(await photoPassDocument(alice.identityRef,{...settlement,totalCents:PHOTO_FACE_CENTS,
+    purchaseId:"market:purchase:"+"2".repeat(64),transferId:"75555555-5555-4555-8555-555555555555"}),id);
+  const photo={id,payloadSha256:pass.payloadSha256,bytes:pass.exactBytesB64u};
+  const db=createMemoryWildzContinuityDatabase(),store=wardrobeStore(db,artifacts);
+  const refresh=(originals:unknown[],owner=aliceHandle,signal=new AbortController().signal)=>restoreStudio(alice,owner,signal,store,async(url,init)=>{
+    assert.equal(init?.method??"GET","GET");
+    assert.equal(new URL(String(url),"https://wildz.quest").pathname,"/api/wilds/wardrobe/restore");
+    return Response.json({originals});
+  });
+  assert.equal(await refresh([rows[0]]),false);
+  assert.equal(await refresh([...rows,photo],bobHandle),false);
+  assert.equal(await refresh([...rows,photo],aliceHandle,AbortSignal.abort()),false);
+  assert.equal(await refresh([rows[0],{...rows[1],bytes:rows[0].bytes}]),false);
+  assert.equal(db.dump().meta.length,0);
+  const repeated=await Promise.all([refresh([...rows,photo]),refresh([...rows,photo])]);
+  assert.equal(repeated.filter(Boolean).length,1);
+  const reopened=wardrobeStore(db,artifacts);
+  await assert.rejects(restoreStudio(alice,aliceHandle,new AbortController().signal,reopened,async url=>{
+    const requested=new URL(String(url),"https://wildz.quest").searchParams.getAll("edition");
+    assert.ok(!requested.includes(id) && !requested.includes(first.id));
+    throw Error("offline");
+  }),/offline/);
+  assert.equal((await reopened.loadCloset(scope,aliceHandle)).pieces.length,2);
+  assert.equal((await reopened.readStylePurchases(alice.identityRef,aliceHandle)).length,1);
+  assert.equal((await openPhotoPass(await db.read("meta",passKey(alice.identityRef)),alice.identityRef,aliceHandle,undefined,artifacts)).artifactSha256,pass.artifactSha256);
+  const held=await reopened.heldStyle(scope,aliceHandle,first.id);
+  const successor=await appendReceizPortableAssetOwnership(await styleDocument(first,settlement),{
+    ownerReceizId:bobHandle,priorHeadReference:first.id,sourceArtifactSha256:held.original.artifactSha256});
+  await reopened.retain(scope,aliceHandle,await encode(successor,"resale","15"));
+  assert.equal(await refresh(rows),false);
+  assert.deepEqual((await reopened.loadCloset(scope,aliceHandle)).pieces.map(item=>item.id),[purchased[1].id]);
+});

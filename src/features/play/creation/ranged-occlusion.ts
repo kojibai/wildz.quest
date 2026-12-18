@@ -9,7 +9,7 @@ import {WILDS_TERRAIN_TILE_SIZE,WILDS_TERRAIN_VERSION,wildsTerrainElevation} fro
 import {WILDS_RENDERED_PHYSICAL_OBSTACLES,projectWildsRenderedLivingObstacles,wildsTerrainObstaclesForTile} from '../wilds-terrain-obstacles';
 import { wildsTerrainObstacleRayDistance } from '../wilds-terrain-obstacle-ray';
 import { filterWildsBuildScenery } from '../wilds-build-scenery';
-import {compileWorldCreationSource} from './world-source';
+import {validateWorldCreationSource} from './world-source';
 import {currentCreationEquipment} from './equipment';
 import {creationEquipmentProfile,heldCreationGearAssembly} from './equipment-profiles';
 import {creationAimNodeDistance,creationEquipmentAimOrigin,creationRayBoxDistance,creationRaySolidDistance,validCreationAim} from './equipment-aim';
@@ -98,7 +98,7 @@ export function assertCreationRangedHitUnoccluded(world:WildsWorldProjection,com
  const limit=distance-EPSILON,assertClear=(hit:number|null)=>{if(hit!==null&&hit<limit)throw Error('creation_action_ray_occluded');};
  for(const source of Object.values(world.creations??{})){
   const instance=source.instance;if(instance.instanceId===request.equipmentId||instance.spaceId!==command.spaceId||instance.stage==='destroyed'||heldCreationGearAssembly(instance))continue;
-  compileWorldCreationSource(source);
+  validateWorldCreationSource(source);
   const poses=creationNodePoses(source.command.definition,instance.pose);
   for(const node of source.command.definition.nodes){
    const state=instance.nodeStates[node.id],pose=poses.get(node.id);

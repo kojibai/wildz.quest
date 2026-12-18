@@ -324,6 +324,30 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const wardrobeScope = identity && campaignCharacter ? identity.keyId + "/" + campaignCharacter.digest : "";
   const equipped = wardrobeScope && worn?.scope === wardrobeScope && Object.keys(worn.look).length ? worn.look : undefined;
   const hasLocalLook = worn?.scope===wardrobeScope;
+  // Continuity can reproject the same character on every world save.
+  // Only a change of identity, genesis or restore epoch restarts recovery.
+  const studioCharacter=useRef(campaignCharacter);
+  useEffect(()=>{studioCharacter.current=campaignCharacter;},[campaignCharacter]);
+  useEffect(()=>{
+    const explorer=studioCharacter.current;
+    if(!worldPainted || !proofSessionConnected || !explorer || explorer.identityRef!==identity?.keyId)return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    let running=false;
+    const recover=()=>{
+      if(signal.aborted || running || navigator.onLine===false)return;
+      running=true;
+      void wildzGameplayBackground.run(async()=>{
+        if(signal.aborted)return;
+        const {restoreStudio}=await import("../wardrobe/restore-studio");
+        if(await restoreStudio(explorer,wardrobeOwner,signal) && !signal.aborted)
+          window.dispatchEvent(new Event("wildz:studio:restored:"+identity.keyId));
+      }).catch(()=>{ /* Held originals stay available offline. */ }).finally(()=>{running=false;});
+    };
+    recover();
+    window.addEventListener("online",recover);
+    return ()=>{controller.abort();window.removeEventListener("online",recover);};
+  },[worldPainted,proofSessionConnected,identity?.keyId,campaignCharacter?.digest,wardrobeOwner,continuity?.restoreEpoch]);
   const hasPortrait = hasLocalLook && "portrait" in worn.look;
   useEffect(() => {
     // Standalone Market also distributes the owner's profile. Read the same

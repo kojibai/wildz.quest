@@ -1,6 +1,6 @@
 import {selectWildsHandTarget} from '../wilds-player-actions';
 import type {WildsWorldProjection} from '../wilds-world-state';
-import {compileWorldCreationSource} from './world-source';
+import {validateWorldCreationSource} from './world-source';
 import {creationWorldActorHead,resolveWorldCreationAction,type WildsCreationActionCommand} from './world-action';
 import {currentCreationEquipment,creationEquipmentProfile} from './equipment';
 import {creationAimNodeDistance,creationEquipmentAimOrigin,validCreationAim,type CreationAim} from './equipment-aim';
@@ -62,7 +62,7 @@ export function prepareCreationHandAction(input:Readonly<{world:WildsWorldProjec
    if(intent==='strike'&&(instance.instanceId===held!.instance.instanceId||!canAccessCreation(instance,actorId,'demolish',kaiUPulse)))continue;
    const targetPosition=poses.get(node.nodeId)?.position;if(!targetPosition)continue;
    if(!selectWildsHandTarget({...position,spaceId,heading},[{...targetPosition,id:node.nodeId,spaceId,qualified:true}],intent==='strike'?profile!.range:3))continue;
-   if(!checked){try{compileWorldCreationSource(source);checked=true;}catch{break;}}
+   if(!checked){try{validateWorldCreationSource(source);checked=true;}catch{break;}}
    const expectedHeads={[instance.instanceId]:instance.head,[`actor:${actorId}`]:creationWorldActorHead(world,actorId),...(intent==='strike'?{[held!.instance.instanceId]:held!.instance.head}:{})};
    const common={operationId,actorId,instanceId:instance.instanceId,nodeId:node.nodeId,expectedHeads,kaiUPulse};
    const command:WildsCreationActionCommand={type:'creation.action',commandId:operationId,actorPosition:position,spaceId,actionRequest:intent==='grab'?{...common,action:'equip',slot:'hand'}:{...common,action:'damage',equipmentId:held!.instance.instanceId,equipment:{actionId:operationId,actorId,expectedHead:held!.instance.head,targetId:instance.instanceId,targetHead:instance.head,spaceId,position,targetPosition,kaiUPulse}}};

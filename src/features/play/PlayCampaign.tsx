@@ -111,7 +111,7 @@ import { projectWildsCompanionChapter } from "./wilds-companion-chapter";
 import { WildsCompanionChapter } from "./WildsCompanionChapter";
 import { projectWildsDiscoveryStory } from "./wilds-discovery-story";
 import { projectWildsNextStep, type WildsNextStepAction } from "./wilds-next-step";
-import { nextReachableWildsSite, wildsDiscoveryImpression, wildsTrailDirection } from "./wilds-journey-discovery";
+import { dreamTrail, nextReachableWildsSite, wildsDiscoveryImpression, wildsTrailDirection } from "./wilds-journey-discovery";
 import { Icons } from "@/components/icons";
 import { Button, StatusPill } from "@/components/ui";
 import {
@@ -260,7 +260,7 @@ import { createWorkReply, createBondResponse, explorerFirstName, personalAddress
 import { isDiscoveryPhase } from "./encounter-state";
 import { useFieldGames } from "./WildsFieldGames";
 import { WildsWorldCanvas } from "@/features/play/WildsWorldCanvas";
-import { createWildsDreamTrial, type WildsDreamTrial } from "./wilds-dream-trial";
+import { dreamIdeas, dreamSeed, createWildsDreamTrial, type WildsDreamTrial } from "./wilds-dream-trial";
 import { useWildsWalletStagedTrade } from "./wallet/useWildsWalletStagedTrade";
 import type { WildzMarketServiceV128 } from "../market/wildz-market-service-v128";
 import { createLazyWildzMarketServiceV128 } from "../market/wildz-lazy-market-service-v128";
@@ -681,6 +681,10 @@ export function PlayCampaign({
   const [creationOpen,setCreationOpen]=useState(false);
   const [creationPlacing,setCreationPlacing]=useState(false);
   const [creationPreview,setCreationPreview]=useState<CreationPreview|null>(null);
+  const hasCreationPreview=Boolean(creationPreview);
+  useEffect(()=>{
+    if(hasCreationPreview && !suppliedCreationController)localCreation.worker.warm();
+  },[hasCreationPreview,localCreation,suppliedCreationController]);
   const creationPoint=useRef<((position:CreationCompileContext["pose"]["position"])=>void)|null>(null);
   const [creationContext,setCreationContext]=useState<CreationContextSeed|null>(null);
   const [atlasBuildOpen, setAtlasBuildOpen] = useState(false);
@@ -2012,6 +2016,19 @@ export function PlayCampaign({
     [siteRegion.x, siteRegion.z, worldGeometry,constructionTerrainPads,state.player.origin]
   );
   const siteRuntime = useMemo(() => prepareWildsSiteRuntime(sitePhysical), [sitePhysical]);
+  const vision=useMemo(()=>{
+    if(!missionOpen)return null;
+    let entry;
+    for(let i=(state.actionHistory?.length??0)-1;i>=0;i--){
+      const row=state.actionHistory[i];
+      if(row.title==="Astral vision" && row.id.startsWith("dream:")){entry=row;break;}
+    }
+    if(!entry)return null;
+    const seed=dreamSeed(entry.id), [title,prompt]=dreamIdeas[seed%dreamIdeas.length];
+    const site=state.siteSpace.spaceId==="wildz.space.outer.v1"
+      ? dreamTrail(siteRuntime.sites,state.explorationAtlas.siteKeys,state.player,activeTraversalCapabilities,seed):null;
+    return {title,prompt,site};
+  },[missionOpen,state.actionHistory,state.siteSpace.spaceId,siteRuntime.sites,state.explorationAtlas.siteKeys,state.player,activeTraversalCapabilities]);
   const activeShowcase = state.siteSpace.spaceId === 'wildz.space.outer.v1' ? sitePhysical.buildingShowcases?.find(building =>
     Math.abs(state.player.x - building.origin.x) <= building.clearance.halfExtents.x - .45
     && Math.abs(state.player.z - building.origin.z) <= building.clearance.halfExtents.z + .55
@@ -4653,6 +4670,11 @@ export function PlayCampaign({
     capabilities: activeTraversalCapabilities, discovery: discoveryLead ?? undefined
   }) : null;
   const nextJourneyStep = !missionOpen ? null : unfinishedJourneyShelter ? { title: "Finish your trail shelter", reason: `Your materials are waiting at the site, ${wildsTrailDirection(state.player, unfinishedJourneyShelter.position)}. Return to contribute what remains or finish construction.`, actionLabel: "Continue your shelter", action: "shelter" as const } : projectWildsNextStep({ hasCompanion: Boolean(activeAsset), timber: stewardMaterials.timber, stone: stewardMaterials.stone, hasShelter: Boolean(journeyHome), hasWorkbench: Boolean(homeLife?.activities.some(item => item.action === "craft")), hasCache: Boolean(homeLife?.activities.some(item => item.action === "storage")) });
+  const canFollowVision=()=>{
+    if(!interactionEnabled || modalOwner!=="none" || worldOverlayState.panelKey!=="mission" || state.battle)return false;
+    if(["sleep","bed"].includes(state.playerBreaths?.mode??"")){showWorldFeedback("Wake up to follow this vision.");return false;}
+    return true;
+  };
   const closeJourney = () => { dispatchStageOverlay({ type: "panel", key: null }); setRequestedCommand(null); setCommandDismissSignal(signal=>signal+1); };
   const followJourneyStep = (action: WildsNextStepAction) => {
     if (!interactionEnabled || modalOwner !== "none" || worldOverlayState.panelKey !== "mission") return;
@@ -4846,7 +4868,18 @@ export function PlayCampaign({
               <p>{hudModel.xp.remaining ? `${hudModel.xp.remaining} XP to level ${hudModel.player.level + 1}.` : "Maximum explorer level reached."} Complete captures, battles, companion milestones, and story objectives to grow.</p>
             </article>
           </section>
-          {nextJourneyStep && <WildsJourneyPanel step={nextJourneyStep} companionName={activeAsset?.manifest.name} memories={journeyMemories} home={journeyHome ? { label: "Your trail shelter", distance: homeDistance } : undefined} onAction={followJourneyStep} onReturnHome={() => { if (!journeyHome) return; setTrackedDestination({ label: "Your shelter", ...journeyHome.position }); closeJourney(); showWorldFeedback(`Your trail shelter is ${wildsTrailDirection(state.player, journeyHome.position)}. Rest beside it to recover for your next journey.`, true); }} onRest={restAtJourneyHome} canRest={homeDistance <= 6 && state.siteSpace.spaceId === "wildz.space.outer.v1" && !state.battle} />}
+          {nextJourneyStep && <WildsJourneyPanel vision={vision ? {
+            title:vision.title,prompt:vision.prompt,
+            hint:vision.site ? wildsDiscoveryImpression(vision.site) : undefined,
+            onTrack:vision.site ? ()=>{
+              if(!vision.site || !canFollowVision())return;
+              const label=vision.site.family.replaceAll("-"," ");
+              const point=carryWorldPoint(state.player,{x:vision.site.entrance.x,z:vision.site.entrance.z});
+              setTrackedDestination({label:"Dream · "+label,...point});closeJourney();
+              showWorldFeedback(`Your dream leads to a ${label} · ${wildsTrailDirection(state.player,point)}.`,true);
+            } : undefined,
+            onBuild:()=>{if(canFollowVision()){closeJourney();openWorldCreationPanel(vision.prompt);}}
+          } : undefined} step={nextJourneyStep} companionName={activeAsset?.manifest.name} memories={journeyMemories} home={journeyHome ? { label: "Your trail shelter", distance: homeDistance } : undefined} onAction={followJourneyStep} onReturnHome={() => { if (!journeyHome) return; setTrackedDestination({ label: "Your shelter", ...journeyHome.position }); closeJourney(); showWorldFeedback(`Your trail shelter is ${wildsTrailDirection(state.player, journeyHome.position)}. Rest beside it to recover for your next journey.`, true); }} onRest={restAtJourneyHome} canRest={homeDistance <= 6 && state.siteSpace.spaceId === "wildz.space.outer.v1" && !state.battle} />}
           {companionChapter ? <WildsCompanionChapter chapter={companionChapter} onFindPlace={(position, kind) => {
             if (!interactionEnabled || modalOwner !== "none" || worldOverlayState.panelKey !== "mission") return;
             closeJourney();
@@ -5247,7 +5280,7 @@ export function PlayCampaign({
               playerTapEnabled={worldInteractionEnabled && !placingInWorld}
               onSleepingPlayerTap={() => {
                 if (!canUseWorldStage() || !["bed", "sleep"].includes(state.playerBreaths?.mode ?? "")) return;
-                if (!activeAsset) {showWorldFeedback("Choose a companion before entering the dream competition."); return;}
+                if (!activeAsset) {showWorldFeedback("Choose a companion to fly with you in your dream."); return;}
                 claimPlayModalOwner("dream");
                 setDreamTrial(createWildsDreamTrial(activeAsset.id, readActionKaiUPulse()));
               }}
@@ -5779,12 +5812,19 @@ export function PlayCampaign({
       />
       </WildsVisitedSurface>
       {exclusiveOwner === "dream" && dreamTrial ? <WildsDreamWorld
+        key={dreamTrial.id}
         trial={dreamTrial}
+        party={{character,look,identityKey:ownerReceizId,cards:[dreamTrial.assetId,...accompanyingAssetIds.filter(id=>id!==dreamTrial.assetId)].slice(0,3)
+          .flatMap(id=>trailCard(state.inventory,id)??[])}}
         companionName={trailCard(state.inventory, dreamTrial.assetId)?.manifest.name ?? "Your companion"}
         resultMessage={state.lastEvent}
         readKaiUPulse={readActionKaiUPulse}
-        onComplete={taps => dispatch({type: "dream-trial", trial: dreamTrial, taps})}
-        onExit={() => {releasePlayModalOwner("dream"); setDreamTrial(null);}}
+        onComplete={(trial,taps) => dispatch({type: "dream-trial", trial, taps})}
+        onExit={(lost,total,checkpoints) => {
+          releasePlayModalOwner("dream"); setDreamTrial(null);
+          dispatch({type:"wake"});
+          showWorldFeedback((lost?"The dream faded":"You left the dream")+" · "+total+" gates"+(checkpoints>0 && state.actionHistory.some(entry=>entry.title==="Astral vision" && entry.uPulse>=dreamTrial.enteredUPulse)?" · Look in Mission for your vision.":""),true);
+        }}
       /> : null}
       {exclusiveOwner === "trainer" && activeTrainer && activeAsset && trainerEncounter ? <WildsTrainerEncounter
         activeCard={activeAsset}

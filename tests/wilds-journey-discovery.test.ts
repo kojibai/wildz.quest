@@ -34,4 +34,8 @@ test("a supported route wins over a nearer route with unmet abilities", async ()
   const open = {...blocked,key:"open",entrance:{...blocked.entrance,x:20},routes:[]};
   assert.equal(nextReachableWildsSite([blocked,open],[],{x:0,z:0},[])?.key,"open");
   assert.equal(nextReachableWildsSite([blocked,open],[],{x:0,z:0},["climb"])?.key,"blocked");
+  const {dreamTrail}=await import("../src/features/play/wilds-journey-discovery");
+  assert.equal(dreamTrail([blocked,open],[],{x:0,z:0},[],137)?.key,"open");
+  assert.equal(dreamTrail([blocked,open],["open"],{x:0,z:0},[],137),null);
+  assert.equal(dreamTrail([blocked,open],["open"],{x:0,z:0},["climb"],137)?.key,"blocked");
 });

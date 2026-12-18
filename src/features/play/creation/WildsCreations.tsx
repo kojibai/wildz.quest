@@ -1,10 +1,10 @@
 "use client";
-import { memo, useMemo, useEffect, useState, useRef, useSyncExternalStore, useCallback } from 'react';
+import { memo, useMemo, useEffect, useLayoutEffect, useState, useRef, useSyncExternalStore, useCallback } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { createCreationRenderGeometry } from './render-geometry';
 import { prepareCreationCameraCutaway } from './camera-presentation';
 import { Vector3, type Group, type Mesh } from 'three';
-import { createCreationMaterialLibrary } from './material-library';
+import { type createCreationMaterialLibrary, creationSceneMaterials } from './material-library';
 import type { CreationPhysicalSnapshot } from './physical-store';
 import type { CreationNavigation } from './navigation';
 import type { CreationChunk } from './compiler';
@@ -56,9 +56,9 @@ export default memo(function WildsCreations({ source, worldId, spaceId, position
     const snapshot = useSyncExternalStore(runtime.subscribe, runtime.snapshot, runtime.snapshot), lifecycle = useMemo(() => ({ epoch: 0 }), []);
     const renderMeter = useRef({ calls: 0, triangles: 0 });
     const onRendered = useCallback((id: string, vertices: number) => { renderMeter.current.calls++; renderMeter.current.triangles += vertices / 3; runtime.rendered(id); }, [runtime]);
-    const materialLease = useMemo(() => ({ epoch: 0, library: createCreationMaterialLibrary({ resolution: profile.tier === 'low' ? 256 : 512, anisotropy: Math.min(4, gl.capabilities.getMaxAnisotropy()) }) }), [profile.tier, gl]);
+    const materialLease = useMemo(() => creationSceneMaterials(gl,profile.tier === 'low' ? 256 : 512), [profile.tier, gl]);
     const materials = materialLease.library;
-    useEffect(() => { const epoch = ++materialLease.epoch; return () => { queueMicrotask(() => { if (materialLease.epoch === epoch) materialLease.library.dispose(); }); }; }, [materialLease]);
+    useEffect(() => materialLease.retain(), [materialLease]);
     const tileX = Math.floor(position.x / 8), tileZ = Math.floor(position.z / 8), height = Math.round(position.y * 4);
     const nearbyModels = useMemo(() => {
         const x = tileX * 8 + 4, z = tileZ * 8 + 4;
@@ -70,10 +70,19 @@ export default memo(function WildsCreations({ source, worldId, spaceId, position
             return distance <= CREATION_KIT_RADIUS ** 2 ? [{ id: chunk.id, fit, distance }] : [];
         })).sort((a, b) => a.distance - b.distance).slice(0, CREATION_KIT_WORLD_LIMIT).map(row => [row.id, row.fit]));
     }, [snapshot.renderProjections, source.definitions, tileX, tileZ]);
-    useEffect(() => {
+    const uploadFrame = useRef(-1);
+    useLayoutEffect(() => {
         const budget = deriveCreationResidencyBudget(profile, { drawCalls: Math.max(0, gl.info.render.calls - renderMeter.current.calls), triangles: Math.max(0, gl.info.render.triangles - renderMeter.current.triangles), textureBytes: materials.textureBytes(), maximumTextureBytes: materials.maximumTextureBytes }, reserveNearbyCreations);
         runtime.refresh(source, budget);
         runtime.select({ worldId, spaceId, position: { x: position.x, y: position.y, z: position.z }, radius: 64, limit: 128 });
+        // Stage the first admitted pages as the preview unmounts. Waiting
+        // for useFrame leaves the home absent for a complete render. Share
+        // that frame's normal upload allowance with the ongoing scheduler.
+        if (uploadFrame.current !== gl.info.render.frame) {
+            uploadFrame.current = gl.info.render.frame;
+            runtime.paint();
+        }
+        runtime.flushLayout();
         // Selection is batched by source/space/quality and a small spatial cell, outside the render callback.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [source, worldId, spaceId, profile, gl, runtime, materials, tileX, tileZ, height, reserveNearbyCreations]);
@@ -82,6 +91,14 @@ export default memo(function WildsCreations({ source, worldId, spaceId, position
         runtime.close();
         onNavigation?.(null);
     } }); }; }, [runtime, onNavigation, lifecycle]);
-    useFrame(() => { renderMeter.current.calls = 0; renderMeter.current.triangles = 0; runtime.paint(); });
+    useFrame(() => {
+        renderMeter.current.calls = 0;
+        renderMeter.current.triangles = 0;
+        if (uploadFrame.current !== gl.info.render.frame) {
+            uploadFrame.current = gl.info.render.frame;
+            runtime.paint();
+        }
+        materialLease.paint();
+    });
     return <group position={creationSceneOffset(position)} name="source-admitted-creations">{snapshot.renderProjections.map(p => <group key={`${p.instanceId}:${p.head}`} name={p.instanceId}>{p.chunks.map(chunk => <Page key={chunk.id} chunk={chunk} materials={materials} onRendered={onRendered} fit={nearbyModels.get(chunk.id)}/>)}</group>)}</group>;
 });

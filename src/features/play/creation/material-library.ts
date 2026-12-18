@@ -1,7 +1,7 @@
 import { applyCreationFinish, creationTile } from './surface-finish';
 import { DataTexture, MeshStandardMaterial, TextureLoader, RepeatWrapping, SRGBColorSpace, NoColorSpace, RGBAFormat, UnsignedByteType, LinearMipmapLinearFilter, type Texture } from 'three';
 type Surface='timber'|'stone'|'hay';
-type Options={resolution:256|512;anisotropy:number;load?:(url:string)=>Promise<Texture>};
+type Options={resolution:256|512;anisotropy:number;load?:(url:string)=>Promise<Texture>;stageUploads?:boolean};
 const SOURCE:Partial<Record<Surface,string>>={timber:'wood',stone:'stone'};
 const textureBytes=(size:number)=>Math.ceil(size*size*4*4/3);
 function fallback(surface:Surface):DataTexture {
@@ -25,6 +25,9 @@ export function createCreationMaterialLibrary(options:Options){
     new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
   ];
   for (const texture of neutralMaps) texture.needsUpdate = true;
+  // Keep the resident fallback bound until the frame budget has admitted
+  // each detail map. No second loader or animation loop.
+  const uploads:{texture:Texture;commit?:()=>void}[]=[];
   const loader=options.load || ((url:string)=>new Promise<Texture>((resolve,reject)=>new TextureLoader().load(url,resolve,undefined,reject)));
   const configure=(t:Texture,albedo:boolean)=>{
     t.colorSpace=albedo?SRGBColorSpace:NoColorSpace;t.wrapS=t.wrapT=RepeatWrapping;
@@ -52,6 +55,12 @@ export function createCreationMaterialLibrary(options:Options){
   };
   return {
     material,
+    uploadNext(renderer:{initTexture(texture:Texture):void}){
+      if(!uploads.length || closed)return;
+      const next=uploads.shift()!;
+      renderer.initTexture(next.texture);
+      next.commit?.();
+    },
     maximumTextureBytes:6*textureBytes(options.resolution)+3*textureBytes(128),
     load(id:string):Promise<void>{
       if(closed)return Promise.resolve();
@@ -64,13 +73,61 @@ export function createCreationMaterialLibrary(options:Options){
         if(closed||loaded.some(result=>result.status==='rejected')){next.forEach(t=>t.dispose());return;}
         const maps=loaded.map(result=>(result as PromiseFulfilledResult<Texture>).value);
         maps.forEach((t,i)=>configure(t,i===0));
-        const prior=textures.get(surface)||[];textures.set(surface,maps);
-        m.map=maps[0];m.normalMap=maps[1];m.roughnessMap=maps[2];
-        prior.forEach(t=>t.dispose());
+        const prior=textures.get(surface)||[];
+        const commit=()=>{
+          textures.set(surface,maps);
+          m.map=maps[0];m.normalMap=maps[1];m.roughnessMap=maps[2];
+          prior.forEach(t=>t.dispose());
+        };
+        if(options.stageUploads){
+          textures.set(surface,[...prior,...maps]);
+          maps.forEach((texture,i)=>uploads.push({texture,commit:i===maps.length-1?commit:undefined}));
+        }else commit();
       })();
       jobs.set(surface,job);return job;
     },
-    textureBytes(){return [...textures.values()].reduce((sum,maps)=>sum+(maps.length===1?textureBytes(128):maps.length*textureBytes(options.resolution)),0);},
-    dispose(){if(closed)return;closed=true;materials.forEach(m=>m.dispose());new Set([...textures.values()].flat()).forEach(t=>t.dispose());neutralMaps.forEach(t=>t.dispose());materials.clear();textures.clear();}
+    textureBytes(){return [...textures.values()].reduce((sum,maps)=>sum+(maps.length===1?textureBytes(128):3*textureBytes(options.resolution)+(maps.length===4?textureBytes(128):0)),0);},
+    dispose(){if(closed)return;closed=true;uploads.length=0;materials.forEach(m=>m.dispose());new Set([...textures.values()].flat()).forEach(t=>t.dispose());neutralMaps.forEach(t=>t.dispose());materials.clear();textures.clear();}
   };
+}
+
+// A preview and its admitted home use the same renderer. Keep the loaded
+// maps and compiled material alive through the physical worker handoff.
+type SceneRenderer = {
+  capabilities:{getMaxAnisotropy():number};
+  info:{render:{frame:number}};
+  initTexture(texture:Texture):void;
+};
+const libraries = new WeakMap<SceneRenderer,Map<number,ReturnType<typeof sceneLibrary>>>();
+function sceneLibrary(gl:SceneRenderer,resolution:256|512) {
+  const library=createCreationMaterialLibrary({
+    resolution,stageUploads:true,anisotropy:Math.min(4,gl.capabilities.getMaxAnisotropy())
+  });
+  let users=0,frame=-1,release:ReturnType<typeof setTimeout>|undefined;
+  return {
+    library,
+    paint(){
+      if(frame===gl.info.render.frame)return;
+      frame=gl.info.render.frame;
+      library.uploadNext(gl);
+    },
+    retain(){
+      users++;
+      clearTimeout(release);
+      return ()=>{
+        if(--users)return;
+        release=setTimeout(()=>{
+          libraries.get(gl)?.delete(resolution);
+          library.dispose();
+        },1500);
+      };
+    }
+  };
+}
+export function creationSceneMaterials(gl:SceneRenderer,resolution:256|512) {
+  let pool=libraries.get(gl);
+  if(!pool){pool=new Map();libraries.set(gl,pool);}
+  let resources=pool.get(resolution);
+  if(!resources){resources=sceneLibrary(gl,resolution);pool.set(resolution,resources);}
+  return resources;
 }

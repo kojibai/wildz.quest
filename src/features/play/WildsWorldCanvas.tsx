@@ -840,8 +840,8 @@ function WildsScene({
         <WildsAmbientLife enabled={siteSpace.spaceId === "wildz.space.outer.v1"} player={state.player} qualityProfile={qualityProfile} siteRuntime={siteRuntime} terrainElevation={activeFloorY} compactBirds={hasAdmittedCreations} />
         <WildsEcologyEnvironment livingWorld={livingWorld} player={state.player} terrainElevation={activeFloorY} worldMode={worldMode} siteRuntime={siteRuntime} />
         <WildsRegenerativeGroveEnvironment livingWorld={livingWorld} player={state.player} terrainElevation={activeFloorY} siteRuntime={siteRuntime} />
-        {creationSource?.projections.length&&creationWorldId?<WildsCreations source={creationSource} worldId={creationWorldId} spaceId={siteSpace.spaceId} position={{x:state.player.x,y:activeFloorY,z:state.player.z}} profile={qualityProfile} reserveNearbyCreations/>:null}
-        {creationPreview ? <WildsCreationPreview preview={creationPreview} viewer={{x:state.player.x,y:activeFloorY,z:state.player.z}} /> : null}
+        {creationSource && (creationPreview || creationSource.projections.length > 0) && creationWorldId ?<WildsCreations source={creationSource} worldId={creationWorldId} spaceId={siteSpace.spaceId} position={{x:state.player.x,y:activeFloorY,z:state.player.z}} profile={qualityProfile} reserveNearbyCreations/>:null}
+        {creationPreview ? <WildsCreationPreview resolution={qualityProfile.tier==='low'?256:512} preview={creationPreview} viewer={{x:state.player.x,y:activeFloorY,z:state.player.z}} /> : null}
         {fieldGame && <group position={[-state.player.x,-activeFloorY,-state.player.z]}>
           <WildsFieldGameProps game={fieldGame}/>
         </group>}

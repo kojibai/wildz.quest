@@ -3,9 +3,9 @@ import { createReceizClient } from "@receiz/sdk";
 import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
 import { followsStyle, openStyle, openStyleTransfer, type StyleOriginal, type StudioSettlement } from "../../lib/receiz/wildz-wardrobe";
 import type { WildsWalletBearerOpenPort } from "../play/wallet/wilds-wallet-bearer-gift-proof";
-import { categories, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
+import { categories, craftsmanship, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
 import { isFaceFit } from "./face-fit";
-import { openPhotoPass } from "./photo-pass";
+import { openPhotoPass, passKey } from "./photo-pass";
 
 const headsKey = (keyId:string) => "wildz:styles:heads:" + keyId;
 const closetKey = (scope:string) => headsKey(scope.slice(0,scope.lastIndexOf("/")));
@@ -111,6 +111,64 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     }
   }
 
+  // An older Identity Seal has no authority to replace a later transfer or
+  // reset a look. Merge only complete, verified primary orders into empty slots.
+  async function restorePurchases(keyId:string,owner:string,editions:ReadonlySet<string>,photoId:string,
+    originals:ReadonlyMap<string,StyleOriginal>,signal:AbortSignal) {
+    const orders=new Map<string,Awaited<ReturnType<typeof openStyle>>[]>();
+    let pass:StyleOriginal|undefined;
+    for(const [id,value] of originals){
+      signal.throwIfAborted();
+      if(!editions.has(id))continue;
+      try {
+        if(id===photoId){pass=await openPhotoPass(value,keyId,owner,undefined,artifacts);continue;}
+        const source=await openStyle(value,artifacts);
+        if(source.item.id!==id || source.purchase?.buyer!==owner || source.derived.ownerReceizId!==owner ||
+          source.derived.appendCount!==0)continue;
+        const transfer=source.purchase.transferId;
+        const group=orders.get(transfer)??[];
+        group.push(source);
+        orders.set(transfer,group);
+      } catch { /* A failed verification cannot displace another order. */ }
+    }
+    const complete=[...orders.values()].filter(group=>{
+      const first=group[0].purchase!;
+      return group.every(({purchase})=>purchase?.purchaseId===first.purchaseId &&
+        purchase.receiptDigest===first.receiptDigest && purchase.totalCents===first.totalCents &&
+        purchase.amountPhiMicro===first.amountPhiMicro) &&
+        new Set(group.map(s=>s.item.category)).size===group.length &&
+        group.reduce((total,s)=>total+craftsmanship(s.item).cents,0)===first.totalCents;
+    });
+    if(!complete.length && !pass)return false;
+    return database.transaction(["meta"],"readwrite",async tx=>{
+      const heads=await tx.get<Heads>("meta",headsKey(keyId))??{};
+      let changed=false;
+      for(const group of complete){
+        if(group.some(({item,original})=>heads[item.id] && heads[item.id]!==original.artifactSha256))continue;
+        for(const {item,original} of group){
+          if(heads[item.id])continue;
+          await tx.put("meta",original,sourceKey(original.artifactSha256));
+          heads[item.id]=original.artifactSha256;
+          changed=true;
+        }
+      }
+      if(changed)await tx.put("meta",heads,headsKey(keyId));
+      if(pass && !await tx.get("meta",passKey(keyId))){
+        await tx.put("meta",pass,passKey(keyId));
+        changed=true;
+      }
+      signal.throwIfAborted();
+      return changed;
+    });
+  }
+
+  async function missingPurchases(keyId:string,ids:readonly string[],photoId:string){
+    const [heads,photo]=await Promise.all([database.read<Heads>("meta",headsKey(keyId)),database.read("meta",passKey(keyId))]);
+    const missing=ids.filter(id=>!heads?.[id]);
+    if(!photo)missing.push(photoId);
+    return new Set(missing);
+  }
+
   type Delivery = ReadonlyMap<string,Awaited<ReturnType<typeof openStyle>>>;
   async function readPieces(heads:Heads,handle:string,ids:string[],delivery?:Delivery) {
     const pieces: Piece[] = [];
@@ -141,7 +199,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const localPortrait=async()=>{
       const fit=await database.read("meta","wildz:studio:portrait:"+scope);
       if(!isFaceFit(fit))return;
-      const pass=await database.read("meta","wildz:studio:photo:"+keyId);
+      const pass=await database.read("meta",passKey(keyId));
       if(pass && await openPhotoPass(pass,keyId,handle))return fit;
     };
     const [look,portrait]=await Promise.all([
@@ -235,6 +293,6 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const accepted = await openStyleTransfer(previous,next,buyer,artifacts);
     return retainOpened(scope,buyer,accepted);
   }
-  return {readOpeningStyles,readStylePurchases,retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
+  return {restorePurchases,missingPurchases,readOpeningStyles,readStylePurchases,retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
 }
 export const {readOpeningStyles,readStylePurchases,retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);

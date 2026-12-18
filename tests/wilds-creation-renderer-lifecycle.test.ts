@@ -23,6 +23,7 @@ test('mounting the creation renderer schedules its first scene refresh with a va
     useRef: (current: unknown) => ({ current }),
     useState: (value: unknown) => [typeof value === 'function' ? value() : value, () => {}],
     useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+    useLayoutEffect: (effect: () => (() => void) | void) => { effects.push(effect); },
     useEffect: (effect: () => (() => void) | void) => { effects.push(effect); }
   };
   const gl = { capabilities: { getMaxAnisotropy: () => 2 }, info: { render: { calls: 0, triangles: 0 } } };

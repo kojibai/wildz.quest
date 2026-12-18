@@ -1,6 +1,6 @@
 import {constructionProofDigest,validConstructionId} from '../wilds-construction-project';
 import type {WildsWorldProjection} from '../wilds-world-state';
-import {creationWorldSourceHead,compileWorldCreationSource,type WildsCreationSourceRecord} from './world-source';
+import {creationWorldSourceHead,validateWorldCreationSource,type WildsCreationSourceRecord} from './world-source';
 import {emptyCreationState,type CreationAuthorityContext} from './state';
 import {equipCreation,creationEquipmentRule,dischargeCreationEquipment,CREATION_EQUIPMENT_RULE_HEAD,type CreationEquipCommand,type CreationDischargeCommand} from './equipment';
 import {currentCreationEquipment} from './equipment';
@@ -61,7 +61,7 @@ export function resolveWorldCreationAction(world:WildsWorldProjection,command:Wi
   const request=command.actionRequest,ids=[request.instanceId,...(request.action==='damage'&&'equipmentId' in request&&request.equipmentId?[request.equipmentId]:[])];
  if(request.action==='equip'&&Object.values(world.creations??{}).some(source=>source.instance.instanceId!==request.instanceId&&currentCreationEquipment(source.instance,actorId)))throw Error('creation_other_equipment_already_held');
  const sources=ids.map(id=>world.creations?.[id]);if(sources.some(source=>!source))throw Error('creation_action_current_source_unavailable');
- for(const source of sources)compileWorldCreationSource(source!);
+ for(const source of sources)validateWorldCreationSource(source!);
  const predecessors=Object.fromEntries(sources.map(source=>[source!.instance.instanceId,source!.instance])),definitions=Object.fromEntries(sources.map(source=>[source!.command.definition.digest,source!.command.definition]));
  const actorHead=creationWorldActorHead(world,actorId);
  // Generate the proposal with current authenticated source heads, then verify the exact effect again.

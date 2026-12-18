@@ -1,5 +1,6 @@
 "use client";
 
+import { useStudioRevision } from "./use-studio-revision";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, Check, ChevronRight, Dices, Droplet, Footprints, Gem, Upload, Bookmark, RotateCcw, Scissors, Shirt, X } from "lucide-react";
 import type { WildzCharacterGenesis } from "../identity/wildz-genesis";
@@ -22,6 +23,7 @@ const edition = (item: Piece) => "#" + item.id.slice(0,8).toUpperCase();
 
 export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   const {character, identityKey, scope, ownerHandle, onEquip, onClose} = props;
+  const studioRevision=useStudioRevision(props.keyId);
   const modal = useRef<HTMLDialogElement>(null);
   const [original, setOriginal] = useState<Look>(props.equipped ?? {});
   const [look, setLook] = useState<Look>(original);
@@ -81,7 +83,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       setReady(true);
     }).catch(() => { if (current) setNotice("Couldn’t open your wardrobe. Your saved look is unchanged."); });
     return () => { current = false; };
-  }, [scope, ownerHandle,catalog]);
+  }, [scope, ownerHandle,catalog,studioRevision]);
 
   async function issue() {
     if (ownerHandle !== tailor || !house || busy || !ready || issued.has(house.id)) return;

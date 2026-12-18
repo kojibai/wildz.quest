@@ -1,3 +1,4 @@
+import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 import {preserveWildsClearanceHistory} from './wilds-building-clearance';
 import { createWildsExactProofCache } from "./wilds-exact-proof-cache";
 import { mergeWildsConstructionPersistence } from "./wilds-construction-persistence";
@@ -517,10 +518,16 @@ export function createWildsWorldEdgeAdmissionQueue(input: {
         // Crew admissions have an intervening custody CAS, so their preparation
         // and persistence must remain separate. Other actions use one worker hop.
         const fused = !admission && Boolean(input.prepareAndPersist);
+        // A browser without an injected worker would otherwise compile,
+        // persist and reconstruct the whole building in one message task.
+        // Keep the final custody comparison and durable write contiguous.
+        const localBuild = typeof window !== "undefined" && !fused && !input.prepare && isCreationBuild(exact.command);
+        if (localBuild) await yieldWildzForeground();
         const prepared = fused
           ? await input.prepareAndPersist!(projection, exact, anchorId)
           : await (input.prepare ?? prepareQualifiedWildsWorldOutboxEntry)(projection, exact, anchorId);
         if (prepared.projection === projection || prepared.projection.revision === projection.revision) return projection;
+        if (localBuild) await yieldWildzForeground();
         const durable = compactWildsWorldAdmissionAnchor(prepared.entry, anchorId);
         if(admission){
           // A crew intent remains cancellable throughout asynchronous source planning.

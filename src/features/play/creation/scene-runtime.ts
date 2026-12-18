@@ -30,7 +30,8 @@ export function createCreationSceneRuntime(input: {
         chunk: CreationPhysicalProjection['chunks'][number];
     }>(), listeners = new Set<() => void>(), rendered = new Set<string>();
     let requestedBudget: CreationResidencyBudget | null = null;
-    let wanted = new Set<string>(), deferred = false, closed = false, generation = 0;
+    let wanted = new Set<string>(), closed = false;
+    let pending: (() => void) | undefined;
     const collect = (ids: ReadonlySet<string>) => { const groups = new Map<CreationPhysicalProjection, CreationPhysicalProjection['chunks'][number][]>(); for (const id of ids) {
         const p = pageSources.get(id);
         if (!p)
@@ -40,12 +41,10 @@ export function createCreationSceneRuntime(input: {
         groups.set(p.projection, chunks);
     } return [...groups].map(([p, chunks]) => ({ ...p, chunks, solids: chunks.flatMap(c => c.solids), walkable: chunks.flatMap(c => c.walkable), interiors: chunks.flatMap(c => c.interiors), connections: chunks.flatMap(c => c.connections) })); };
     const publish = () => {
-        if (deferred || closed) return;
-        deferred = true;
-        const epoch = generation;
-        input.defer(() => {
-            if (closed || epoch !== generation) return;
-            deferred = false;
+        if (pending || closed) return;
+        const flush = () => {
+            if (closed || pending !== flush) return;
+            pending = undefined;
             const uploaded = scheduler?.paintSnapshot().active || [], ids = new Set(uploaded.map(r => r.chunk.id));
             const physicalIds = new Set([...ids].filter(id => rendered.has(id)));
             // A page becomes physical only with all rendered support pages.
@@ -64,7 +63,9 @@ export function createCreationSceneRuntime(input: {
             visibleIds = ids;
             snapshot = { ...snapshot, revision: snapshot.revision + 1, projections, renderProjections: changedVisible ? collect(ids) : snapshot.renderProjections, navigation: changedPhysical ? prepareCreationNavigation(projections) : snapshot.navigation, queued: scheduler?.paintSnapshot().queued || 0 };
             listeners.forEach(fn => fn());
-        });
+        };
+        pending = flush;
+        input.defer(flush);
     };
     return { snapshot: () => snapshot, subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
         refresh(next: Pick<CreationPhysicalSnapshot, 'projections' | 'definitions'>, budget: CreationResidencyBudget) {
@@ -76,8 +77,7 @@ export function createCreationSceneRuntime(input: {
             if (source === next && scheduler)
                 return;
             const priorChunks = new Map([...pageSources].map(([id, p]) => [id, p.chunk]));
-            generation++;
-            deferred = false;
+            pending = undefined;
             source = next;
             pageSources.clear();
             const refs: CreationPageRef[] = [];
@@ -144,6 +144,9 @@ export function createCreationSceneRuntime(input: {
             rendered.add(pageId);
             publish();
         } },
-        close() { closed = true; generation++; scheduler?.close(); listeners.clear(); pageSources.clear(); rendered.clear(); }
+        // A layout commit can publish the already budgeted batch before
+        // Three draws. Rendering and collision notifications stay deferred.
+        flushLayout() { pending?.(); },
+        close() { closed = true; pending = undefined; scheduler?.close(); listeners.clear(); pageSources.clear(); rendered.clear(); }
     };
 }

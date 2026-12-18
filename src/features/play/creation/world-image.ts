@@ -10,7 +10,8 @@ import { sameWildzPlayerCoordinate } from '../../../lib/receiz/wildz-player-coor
 /** Exact local source checkpoint for the existing creation image contract. The
  * custody rows carry the original finite lot bytes, rather than material counts. */
 export function worldCreationImagePayload(world: WildsWorldProjection, instanceId: string, assetBytes: Readonly<Record<string, string>> = {}): CreationImagePayload {
-  const source = projectWildsCreationPersistence(world).creations[instanceId];
+  const row = world.creations?.[instanceId];
+  const source = row && projectWildsCreationPersistence({ ...world, creations: { [instanceId]: row } }).creations[instanceId];
   if (!source) throw Error('creation_image_admitted_world_source_required');
   const instance = source.instance, records = creationWorldSourceHistory(source), admittedEvents = records.map((record,index) => index === records.length - 1 ? world.creationEvents![instanceId] : world.creationEvents![source.history![index].eventId]);
   const resources = Object.fromEntries(instance.embeddedResources.map(ref => {
@@ -39,15 +40,22 @@ async function renderWorldCreationImage(source: WildsCreationSourceRecord): Prom
   context.fillStyle = '#061e17'; context.fillRect(0, 0, canvas.width, canvas.height);
   context.fillStyle = '#dbf8d8'; context.font = 'bold 32px system-ui'; context.fillText('WILDZ · Creation', 48, 60);
   context.fillStyle = '#a0caaa'; context.font = '18px system-ui'; context.fillText('A source carrying object · ' + source.instance.stage, 48, 93);
-  const vertices = plan.chunks.flatMap(chunk => Array.from({ length: chunk.positions.length / 3 }, (_, index) => ({ x: chunk.positions[index * 3] - source.instance.pose.position.x, y: chunk.positions[index * 3 + 1] - source.instance.pose.position.y, z: chunk.positions[index * 3 + 2] - source.instance.pose.position.z })));
-  if (vertices.length > 300000) throw Error('creation_image_illustration_capacity');
-  const points = vertices.map(vertex => ({ x: (vertex.x - vertex.z) * .8, y: (vertex.x + vertex.z) * .35 - vertex.y }));
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const p of points) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
+  const count = plan.chunks.reduce((n, chunk) => n + chunk.positions.length / 3, 0);
+  if (count > 300000) throw Error('creation_image_illustration_capacity');
+  const points = new Float64Array(count * 2), base = source.instance.pose.position;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, offset = 0;
+  for (const { positions } of plan.chunks) {
+    for (let i = 0; i < positions.length; i += 3) {
+      const x = positions[i] - base.x, y = positions[i+1] - base.y, z = positions[i+2] - base.z;
+      const u = (x - z) * .8, v = (x + z) * .35 - y;
+      points[offset++] = u; points[offset++] = v;
+      minX = Math.min(minX, u); maxX = Math.max(maxX, u); minY = Math.min(minY, v); maxY = Math.max(maxY, v);
+    }
+  }
   const scale = Math.min(780 / Math.max(1, maxX - minX), 430 / Math.max(1, maxY - minY));
-  for (let i = 0; i < points.length; i += 3) {
+  for (let i = 0; i < count; i += 3) {
     context.beginPath();
-    for (let j = 0; j < 3; j++) { const p = points[i + j], x = 480 + (p.x - (minX + maxX) / 2) * scale, y = 360 + (p.y - (minY + maxY) / 2) * scale; if (j === 0) context.moveTo(x, y); else context.lineTo(x, y); }
+    for (let j = 0; j < 3; j++) { const p = (i + j) * 2, x = 480 + (points[p] - (minX + maxX) / 2) * scale, y = 360 + (points[p+1] - (minY + maxY) / 2) * scale; if (j === 0) context.moveTo(x, y); else context.lineTo(x, y); }
     context.closePath(); context.fillStyle = i % 6 === 0 ? '#7ab786' : '#669c75'; context.fill(); context.strokeStyle = '#143c29'; context.lineWidth = .7; context.stroke();
   }
   context.fillStyle = '#dbf8d8'; context.font = '14px ui-monospace, monospace'; context.fillText(source.instance.instanceId.slice(0, 100), 48, 644); context.fillText(source.instance.head.slice(0, 88), 48, 670);

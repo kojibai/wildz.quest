@@ -8,7 +8,7 @@ import {createWildsWalletConnectPhiPort} from "../play/wallet/wilds-wallet-conne
 import {authorizeWildsWalletReadWithIdentity} from "../play/wallet/wilds-wallet-read-authorization";
 import {authorizeWildsWalletTransferWithIdentity,type PreparedWalletChallenge} from "../play/wallet/wilds-wallet-transfer-authorization";
 import {openBeanDelivery} from "./trail-bean-order";
-import {openPhotoPass} from "./photo-pass";
+import {openPhotoPass,passKey} from "./photo-pass";
 import {studioOrder, primaryDesigns, type StudioCart} from "./primary";
 import type {WildzMarketConnectQuoteV128} from "../../lib/receiz/wildz-market-quote-v128";
 import {studioRequest} from "./studio-request";
@@ -21,7 +21,6 @@ import css from "./studio.module.css";
 type Pending = {deliveryAttempt?:string;renewed?:boolean; funding?:boolean; staged?:{attempt:string};purchaseId:string;cart:StudioCart; selection:Selection; quote:WildzMarketConnectQuoteV128};
 const pendingKey=(scope:string)=>"wildz:studio:order:"+scope;
 export const readStudioOrder=(scope:string)=>db.read<Pending>("meta",pendingKey(scope));
-const passKey=(keyId:string)=>"wildz:studio:photo:"+keyId;
 export async function readPhotoPass(keyId:string,owner:string){
   const held=await db.read("meta",passKey(keyId));
   return held ? !!await openPhotoPass(held,keyId,owner) : false;

@@ -129,3 +129,22 @@ test('a supported node chain can cross regions and return without crashing page 
     assert.equal(runtime.snapshot().projections[0].solids.length, 3);
     runtime.close();
 });
+
+test('the saved home replaces its preview in the same layout without granting early collision', async () => {
+    const source = await fixture(), deferred: (() => void)[] = [];
+    const runtime = createCreationSceneRuntime({defer: work => deferred.push(work)});
+    runtime.refresh(source,budget);
+    runtime.select({worldId:'wildz',spaceId:'surface',position:{x:0,y:0,z:0},radius:32,limit:128});
+    runtime.paint();
+    runtime.flushLayout();
+    const first = runtime.snapshot();
+    assert.equal(first.renderProjections.length,1);
+    assert.equal(first.navigation.instanceCount,0);
+    assert.ok(first.uploadBytes > 0 && first.uploadBytes <= budget.maximumUploadBytesPerPaint);
+    runtime.rendered(first.renderProjections[0].chunks[0].id);
+    deferred.shift()!();
+    assert.equal(runtime.snapshot(),first,'the already flushed batch cannot consume a later render acknowledgement');
+    deferred.shift()!();
+    assert.equal(runtime.snapshot().navigation.instanceCount,1);
+    runtime.close();
+});

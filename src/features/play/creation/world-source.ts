@@ -1,3 +1,4 @@
+import { isDeeplyFrozenPlainProofData } from '../immutable-proof-data';
 import type {WorldPoint} from "../wilds-world-frame";
 import {creationFrameOffset,offsetSolids} from "./frame";
 import { WILDS_BUILDING_CLEARANCE_RULE_HEAD, type WildsBuildingClearanceSourceCheckpoints } from '../wilds-building-clearance';
@@ -119,7 +120,7 @@ export function projectWildsCreationPersistence(input: CreationPersistenceInput,
   for (const [id, source] of Object.entries(input.creations ?? {})) {
     try {
       if (source.instance.instanceId !== id || ownerId && source.instance.ownerId !== ownerId && !sameWildzPlayerCoordinate(source.instance.ownerId, ownerId)) continue;
-      compileWorldCreationSource(source);
+      validateWorldCreationSource(source);
       const base=source.actions?.length?{...source,instance:source.constructionInstance!,actions:undefined,constructionInstance:undefined}:source;
       const records = creationWorldSourceHistory(base), events = records.map((record, index) => index < records.length - 1 ? input.creationEvents?.[source.history![index].eventId] : input.creationEvents?.[source.actions?.[0]?.priorEventId??id]);
       if (records.some((record, index) => !creationWorldEventMatches(record, events[index]))) continue;
@@ -148,14 +149,14 @@ export function creationWorldEventMatches(source: WildsCreationSourceRecord, eve
 
 /** Exact ancestry, never a claimed revision count or an arbitrary same-ID replacement. */
 export function isWorldCreationSuccessor(before: WildsCreationSourceRecord, after: WildsCreationSourceRecord): boolean {
-  if(after.actions?.length){try{compileWorldCreationSource(after);const index=before.actions?.length??0;return after.actions.length>index&&constructionProofDigest(after.actions.slice(0,index))===constructionProofDigest(before.actions??[])&&after.actions[index].record.predecessors[before.instance.instanceId]?.head===before.instance.head;}catch{return false;}}
-  try { compileWorldCreationSource(before); compileWorldCreationSource(after); return creationWorldSourceHistory(after).some(prior => constructionProofDigest(prior) === constructionProofDigest(before)); } catch { return false; }
+  if(after.actions?.length){try{validateWorldCreationSource(after);const index=before.actions?.length??0;return after.actions.length>index&&constructionProofDigest(after.actions.slice(0,index))===constructionProofDigest(before.actions??[])&&after.actions[index].record.predecessors[before.instance.instanceId]?.head===before.instance.head;}catch{return false;}}
+  try { validateWorldCreationSource(before); validateWorldCreationSource(after); return creationWorldSourceHistory(after).some(prior => constructionProofDigest(prior) === constructionProofDigest(before)); } catch { return false; }
 }
 export function mergeWorldCreationSourceRows(left: CreationPersistenceInput, right: CreationPersistenceInput): Pick<WildsCreationPersistence, 'creations' | 'creationEvents'> {
   const creations = { ...left.creations }, creationEvents = { ...right.creationEvents, ...left.creationEvents };
   for (const [id, candidate] of Object.entries(right.creations ?? {})) {
     try {
-      compileWorldCreationSource(candidate);
+      validateWorldCreationSource(candidate);
       if (!creationWorldEventMatches(candidate, right.creationEvents?.[id])) continue;
       if (!creations[id] || isWorldCreationSuccessor(creations[id], candidate)) { creations[id] = candidate; creationEvents[id] = right.creationEvents![id]; }
     } catch { /* A fork cannot supersede an installed source. */ }
@@ -338,15 +339,23 @@ function constructInstance(command: WildsCreationConstructCommand, kaiUPulse: nu
 export function createWorldCreationSourceCompiler(options: { maxEntries?: number; maxBytes?: number } = {}) {
   const maxEntries = options.maxEntries ?? 64, maxBytes = options.maxBytes ?? 8 * 1024 * 1024;
   const exact = createWildsExactProofCache({ maxEntries: 0, maxBytes });
-  const entries = new Map<string, { plan: CreationPlan; bytes: number }>();
+  type Entry = { key: string; plan: CreationPlan; bytes: number };
+  const entries = new Map<string, Entry>();
+  // Reauthentication reads the same frozen source several times. Hold a
+  // weak lookup to its bounded cache entry only while that entry is live.
+  const frozen = new WeakMap<WildsCreationSourceRecord, WeakRef<Entry>>();
   let bytes = 0, compilations = 0, reused = 0;
-  return {
-    stats: () => ({ entries: entries.size, bytes, compilations, reused }),
-    compile(source: WildsCreationSourceRecord): CreationPlan {
-      const key = exact.exactKey(source), cached = key === null ? undefined : entries.get(key);
+  // Source-only checks never expose the private geometry. Callers that
+  // render or transfer buffers still receive their own independent copy.
+  function resolve(source: WildsCreationSourceRecord, copy: boolean) {
+      const retained = frozen.get(source)?.deref();
+      const key = retained?.key ?? exact.exactKey(source);
+      const cached = key === null ? undefined : entries.get(key);
       if (cached && key !== null) {
+        if (retained !== cached && typeof WeakRef !== "undefined" && isDeeplyFrozenPlainProofData(source))
+          frozen.set(source, new WeakRef(cached));
         entries.delete(key); entries.set(key, cached); reused++;
-        return structuredClone(cached.plan);
+        return copy ? structuredClone(cached.plan) : undefined;
       }
       const plan = compileWorldCreationSourceUncached(source);
       compilations++;
@@ -359,15 +368,24 @@ export function createWorldCreationSourceCompiler(options: { maxEntries?: number
             if (oldest === undefined) break;
             bytes -= entries.get(oldest)!.bytes; entries.delete(oldest);
           }
-          entries.set(key, { plan: structuredClone(plan), bytes: size }); bytes += size;
+          const immutable = typeof WeakRef !== "undefined" && isDeeplyFrozenPlainProofData(source);
+          const entry = { key, plan: copy || !immutable ? structuredClone(plan) : plan, bytes: size };
+          entries.set(key, entry);
+          if (immutable) frozen.set(source, new WeakRef(entry));
+          bytes += size;
         }
       }
-      return plan;
-    }
+      return copy ? plan : undefined;
+  }
+  return {
+    stats: () => ({ entries: entries.size, bytes, compilations, reused }),
+    compile(source: WildsCreationSourceRecord): CreationPlan { return resolve(source, true)!; },
+    validate(source: WildsCreationSourceRecord): void { resolve(source, false); }
   };
 }
 
 const worldCreationSourceCompiler = createWorldCreationSourceCompiler();
+export const validateWorldCreationSource = worldCreationSourceCompiler.validate;
 
 /** Reconstruct exact geometry from the durable deterministic source; mesh buffers are never saved as authority. */
 export function compileWorldCreationSource(source: WildsCreationSourceRecord): CreationPlan {

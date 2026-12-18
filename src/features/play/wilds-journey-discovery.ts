@@ -42,3 +42,14 @@ export function nextReachableWildsSite(sites: readonly WildsDiscoverySiteProject
   const reachable = sites.filter(site => projectWildsDiscoveryAccess(site, capabilities).ready);
   return nearestUnvisitedWildsSite(reachable, visited, position) ?? nearestUnvisitedWildsSite(sites, visited, position);
 }
+
+/** A vision suggests a currently reachable, undiscovered site. It never
+ * grants entry, reveals a hidden card or changes the exploration atlas. */
+export function dreamTrail(sites:readonly WildsDiscoverySiteProjection[], visited:readonly string[],
+  position:WorldPoint,capabilities:readonly WildsDiscoveryRouteRequirement[],seed:number){
+  const known=new Set(visited);
+  const nearby=sites.filter(site=>!known.has(site.key) && projectWildsDiscoveryAccess(site,capabilities).ready)
+    .sort((a,b)=>Math.hypot(a.entrance.x-position.x,a.entrance.z-position.z)-
+      Math.hypot(b.entrance.x-position.x,b.entrance.z-position.z) || a.key.localeCompare(b.key));
+  return nearby.length?nearby[seed%Math.min(nearby.length,5)]:null;
+}

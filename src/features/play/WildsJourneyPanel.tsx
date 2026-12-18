@@ -15,6 +15,7 @@ export type WildsJourneyPanelMemory = Readonly<{
 }>;
 
 export type WildsJourneyPanelProps = Readonly<{
+  vision?:{title:string;prompt:string;hint?:string;onTrack?:()=>void;onBuild:()=>void};
   step: WildsNextStep;
   companionName?: string;
   memories: readonly WildsJourneyPanelMemory[];
@@ -25,9 +26,17 @@ export type WildsJourneyPanelProps = Readonly<{
   canRest?: boolean;
 }>;
 
-export function WildsJourneyPanel({ step, companionName, memories, home, onAction, onReturnHome, onRest, canRest = false }: WildsJourneyPanelProps) {
+export function WildsJourneyPanel({ vision,step, companionName, memories, home, onAction, onReturnHome, onRest, canRest = false }: WildsJourneyPanelProps) {
   const recent = [...memories].sort((a, b) => b.timestamp - a.timestamp).slice(0, 5);
   return <section className={styles.journey} aria-label="Your shared journey">
+    {vision && <section className={styles.home} aria-label="Dream inspiration">
+      <div><span className={styles.eyebrow}>From your dream</span><h4>{vision.title}</h4>
+        {vision.hint && <p>{vision.hint}</p>}<p>{vision.prompt}</p></div>
+      <div className={styles.actions}>
+        {vision.onTrack && <button type="button" onClick={vision.onTrack}>Track dream trail</button>}
+        <button type="button" onClick={vision.onBuild}>Preview idea</button>
+      </div>
+    </section>}
     <span className={styles.eyebrow}>Your next adventure</span>
     <h3 className={styles.title}>{step.title}</h3>
     <p className={styles.reason}>{step.reason}</p>

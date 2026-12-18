@@ -9,7 +9,7 @@ import { createCreationPhysicalStore } from './physical-store';
 import { createCreationCurrentSourcePort, type CreationCurrentSource } from './current-source';
 import { compileCreation, verifyCreationPlan, type CreationCompileContext, type CreationPlan } from './compiler';
 import { combineCreationTechniques, projectSelectedCreationWorkers } from './capabilities';
-import { assertWorldCreationPlacement, creationPlacementSourceHead, selectWorldCreationResources, creationWorldSourceHead, creationWorldWorkers, compileWorldCreationSource, projectWildsCreationPersistence, creationWorldSourceHistory, creationWorldReplacementSafe, type WildsCreationBuildCommand, type WildsCreationSourceRecord } from './world-source';
+import { assertWorldCreationPlacement, creationPlacementSourceHead, selectWorldCreationResources, creationWorldSourceHead, creationWorldWorkers, compileWorldCreationSource, validateWorldCreationSource, projectWildsCreationPersistence, creationWorldSourceHistory, creationWorldReplacementSafe, type WildsCreationBuildCommand, type WildsCreationSourceRecord } from './world-source';
 import { creationSessionExpired } from './material-admission';
 import { creationPlacementMessage } from './placement-message';
 import type { CreationCommitResult, CreationDefinition, CreationInstanceRef } from './types';
@@ -64,7 +64,7 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
     if (source.instance.ownerId !== scope.ownerId && visit.mode !== 'public' && !(visit.mode === 'invited' && visit.subjects.includes(scope.ownerId))) return null;
     const receipt = replayed.constructionCommandReceipts[source.command.commandId];
     if (!receipt || receipt.actorId !== source.instance.ownerId || receipt.kind !== (source.command.type === 'creation.construct' ? 'creation.constructed' : 'creation.evolved') || receipt.commandDigest !== source.commandDigest || source.instance.embeddedResources.some(resource => replayed.consumedMaterialLots[resource.id] !== instanceId)) return null;
-    compileWorldCreationSource(source);
+    validateWorldCreationSource(source);
     return source;
   }
   const sources = createCreationCurrentSourcePort({

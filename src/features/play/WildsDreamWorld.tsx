@@ -1,82 +1,109 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {Canvas} from "@react-three/fiber";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Icons } from "@/components/icons";
-import { KAI_PULSE_DURATION_MS } from "./kai-klok-moment";
-import { wildsDreamStory, WILDS_DREAM_RUNES, WILDS_DREAM_PREVIEW_UPULSES, WILDS_DREAM_ECHO_UPULSES, type WildsDreamTrial, type WildsDreamTap } from "./wilds-dream-trial";
+
+import { WILDS_DREAM_RUNES, type WildsDreamTrial, type WildsDreamTap } from "./wilds-dream-trial";
+import { callCompanion, clampAim, dreamColors, dreamRealms, startFlight, type Flight, type stepFlight } from "./dream-flight";
+import { DreamFlightScene, type DreamParty } from "./DreamFlightScene";
 import styles from "./WildsDreamWorld.module.css";
 
-export default function WildsDreamWorld({trial, companionName, resultMessage, readKaiUPulse, onComplete, onExit}: {
-  trial: WildsDreamTrial; companionName: string; readKaiUPulse: () => number;
-  onComplete: (taps: readonly WildsDreamTap[]) => void; onExit: () => void;
-  resultMessage?: string;
-}) {
-  const story = useMemo(() => wildsDreamStory(trial), [trial]);
-  const [taps, setTaps] = useState<WildsDreamTap[]>([]);
-  const [now, setNow] = useState(trial.enteredUPulse);
-  const [failed, setFailed] = useState(false);
-  const [finished, setFinished] = useState(false);
-  const dialog = useRef<HTMLElement>(null);
-  const completed = useRef(false);
-  const exit = useRef(onExit); exit.current = onExit;
-  const round = taps.length < 2 ? 0 : taps.length < 5 ? 1 : 2;
-  const roundStartIndex = round === 0 ? 0 : round === 1 ? 2 : 5;
-  const roundStarted = roundStartIndex === 0 ? trial.enteredUPulse : taps[roundStartIndex - 1]?.uPulse ?? now;
-  const readyAt = roundStarted + WILDS_DREAM_PREVIEW_UPULSES;
-  const preview = now < readyAt;
-  const elapsed = Math.max(0, now - trial.enteredUPulse);
-  const remainingSeconds = Math.max(0, Math.ceil((WILDS_DREAM_ECHO_UPULSES - elapsed) / 1e6 * KAI_PULSE_DURATION_MS / 1000));
-  useEffect(() => {
-    const priorFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialog.current?.focus();
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); exit.current(); }
-      if (event.key !== "Tab") return;
-      const items = [...dialog.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []];
-      const first = items[0], last = items.at(-1);
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { event.preventDefault(); first?.focus(); }
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => { window.removeEventListener("keydown", handleKey); if (priorFocus?.isConnected) priorFocus.focus(); };
-  }, []);
-  useEffect(() => {
-    if (failed || finished) return;
-    const tick = () => {
-      const pulse = readKaiUPulse(); setNow(pulse);
-      if (pulse > trial.enteredUPulse + WILDS_DREAM_ECHO_UPULSES) setFailed(true);
-    };
-    tick();
-    const timer = window.setInterval(tick, 250);
-    return () => window.clearInterval(timer);
-  }, [failed, finished, readKaiUPulse, trial.enteredUPulse]);
-  const choose = (rune: number) => {
-    const pulse = readKaiUPulse();
-    if (completed.current || failed || pulse < readyAt) return;
-    if (pulse > trial.enteredUPulse + WILDS_DREAM_ECHO_UPULSES || rune !== trial.rounds[round][taps.length - roundStartIndex]) {setFailed(true); return;}
-    const next = [...taps, {rune, uPulse: pulse}]; setTaps(next); setNow(pulse);
-    if (next.length === 9) { completed.current = true; setFinished(true); onComplete(next); }
+function readHud(f:Flight){
+  return {count:f.taps.length,total:f.total,realm:f.realm,misses:f.misses,shield:f.shield>0,charge:Math.floor(f.charge*100),
+    enemy:f.enemy && f.damage<1,damage:Math.round(f.damage*100),shards:f.shards,level:f.level,
+    hurt:f.hit>0,checkpoint:f.lastCheckpoint>0 && f.elapsed-f.lastCheckpoint<3.3,
+    picked:f.lastShard>0 && f.elapsed-f.lastShard<1.2,coordinate:f.sky.moment.latticeCoordinate,ark:f.sky.moment.ark,day:f.sky.moment.weekday};
+}
+
+export default function WildsDreamWorld({trial,party,companionName,resultMessage,readKaiUPulse,onComplete,onExit}: {
+  trial:WildsDreamTrial;party:DreamParty;companionName:string;readKaiUPulse:()=>number;
+  onComplete:(trial:WildsDreamTrial,taps:readonly WildsDreamTap[])=>void;onExit:(lost:boolean,total:number,checkpoints:number)=>void;resultMessage?:string;
+}){
+  const [flight]=useState(()=>startFlight(trial));
+  const [keys]=useState(()=>new Set<string>());
+  const [hud,setHud]=useState(()=>readHud(flight));
+  const dialog=useRef<HTMLElement>(null),closed=useRef(false);
+  const exit=useRef(()=>{});
+  exit.current=()=>{
+    if(closed.current)return;
+    closed.current=true;
+    onExit(flight.phase==="lost",flight.total,flight.level);
   };
-  return <section className={styles.world} role="dialog" aria-modal="true" aria-labelledby="wilds-dream-title" ref={dialog} tabIndex={-1}
-    style={{"--dream-primary": story.expression.ark.visual[0], "--dream-light": story.expression.day.visual[1]} as CSSProperties}>
-    <div className={styles.sky} aria-hidden="true" />
-    <header><span>Sleeping · {story.expression.day.name} / {story.expression.month.name}</span><button aria-label="Leave dream and keep sleeping" onClick={onExit} type="button"><Icons.close size={20}/></button></header>
-    <div className={styles.content}>
-      <small>{story.expression.week.name} · Solo dream competition</small>
-      <h2 id="wilds-dream-title">{story.title}</h2>
-      <p>{story.opening}</p>
-      <div className={styles.race} aria-label={`Your echo reaches the gate in ${remainingSeconds} seconds`}><i style={{width: `${Math.min(100, elapsed / WILDS_DREAM_ECHO_UPULSES * 100)}%`}}/><span>Echo · {remainingSeconds}s</span></div>
-      <div className={styles.path} aria-label={`${Math.min(3, round + 1)} of 3 patterns`}>
-        {[0,1,2].map(index => <span key={index} data-complete={taps.length >= [2,5,9][index]}>{index + 1}</span>)}
-      </div>
-      {finished ? <div aria-live="polite"><h3>You reached the gate first.</h3><p>{resultMessage ?? `${companionName} completed the dream.`}</p></div>
-        : failed ? <div aria-live="polite"><h3>The echo reached this path.</h3><p>No progress was lost. Leave the dream, then tap your sleeping explorer to try a new pattern.</p></div>
-        : <><p className={styles.prompt} aria-live="polite">{preview ? "Remember the lights in order." : "Return the pattern from memory."}</p>
-          <div className={styles.pattern} aria-label={preview ? "Pattern to remember" : "Hidden pattern"}>{trial.rounds[round].map((rune,index) => <span key={index}>{preview ? WILDS_DREAM_RUNES[rune] : index < taps.length - roundStartIndex ? "✓" : "·"}</span>)}</div>
-          <div className={styles.runes}>{WILDS_DREAM_RUNES.map((name,index) => <button key={name} disabled={preview} aria-label={`Choose ${name}`} onClick={() => choose(index)} type="button"><span aria-hidden="true">{["◇","≈","△","✧"][index]}</span>{name}</button>)}</div>
-        </>}
-      <p className={styles.meaning}>{story.objective}</p>
-      <button className={styles.leave} onClick={onExit} type="button">Return to rest</button>
+  useEffect(()=>{
+    const prior=document.activeElement;
+    dialog.current?.focus();
+    const key=(event:KeyboardEvent)=>{
+      if(event.key==="Tab" && event.type==="keydown"){
+        const items=dialog.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
+        if(!items?.length)return;
+        const i=Array.from(items).findIndex(item=>item===document.activeElement);
+        items[(i+(event.shiftKey?-1:1)+items.length)%items.length].focus();
+        event.preventDefault();return;
+      }
+      const k=event.key.length===1?event.key.toLowerCase():event.key;
+      if(k===" " && event.target instanceof HTMLButtonElement)return;
+      if(!["Escape"," ","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","w","a","s","d"].includes(k))return;
+      event.preventDefault();event.stopImmediatePropagation();
+      if(event.type==="keyup"){keys.delete(k);return;}
+      if(k==="Escape")exit.current();
+      else if(k===" " && !event.repeat)callCompanion(flight);
+      else keys.add(k);
+    };
+    const clear=()=>keys.clear();
+    window.addEventListener("blur",clear);
+    window.addEventListener("keydown",key,true);window.addEventListener("keyup",key,true);
+    return ()=>{
+      window.removeEventListener("blur",clear);
+      window.removeEventListener("keydown",key,true);window.removeEventListener("keyup",key,true);
+      if(prior instanceof HTMLElement && prior.isConnected)prior.focus();
+    };
+  },[flight,keys]);
+  const update=useCallback((completed:ReturnType<typeof stepFlight>)=>{
+    if(closed.current)return;
+    if(flight.phase==="lost"){exit.current();return;}
+    if(completed)onComplete(completed.trial,completed.taps);
+    const next=readHud(flight);
+    setHud(prior=>(Object.keys(next) as (keyof typeof next)[]).some(key=>next[key]!==prior[key])?next:prior);
+  },[flight,onComplete]);
+  function steer(event:PointerEvent<HTMLDivElement>){
+    if(!event.isPrimary)return;
+    if(event.type==="pointerdown")event.currentTarget.setPointerCapture(event.pointerId);
+    if(!event.currentTarget.hasPointerCapture(event.pointerId))return;
+    const rect=event.currentTarget.getBoundingClientRect();
+    flight.aimX=clampAim((event.clientX-rect.left)/rect.width*2-1);
+    flight.aimY=clampAim(1-(event.clientY-rect.top)/rect.height*2);
+  }
+  const rune=flight.route[hud.count]??3;
+  return <section className={styles.world} data-hurt={hud.hurt} role="dialog" aria-modal="true" aria-label="Astral flight" ref={dialog} tabIndex={-1}>
+    <div className={styles.stage} onPointerDown={steer} onPointerMove={steer}>
+      <Canvas camera={{position:[0,0,8],fov:51,near:.1,far:60}} dpr={[1,1.5]} gl={{antialias:true,alpha:false}}
+        fallback={<p>3D flight needs WebGL. Your explorer is still resting.</p>}>
+        <DreamFlightScene sides={flight.sky.moment.sides} party={party} flight={flight} keys={keys} read={readKaiUPulse} update={update}/>
+      </Canvas>
     </div>
+    <header>
+      <div><small>{hud.day} &nbsp; / &nbsp; {hud.ark} &nbsp; · &nbsp; {hud.coordinate}</small><h2>{dreamRealms[hud.realm]}</h2></div>
+      <button aria-label="Wake up" onClick={()=>exit.current()}><Icons.close size={21}/></button>
+    </header>
+    <div className={styles.progress}><b>{hud.count} / 9</b>
+      {flight.route.map((r,i)=><i key={i} style={{background:i<hud.count?dreamColors[r]:undefined}} data-active={i===hud.count}/>)}
+      <span>✦ {hud.shards} · {hud.total} gates</span>
+    </div>
+    <footer>
+      <div className={styles.status} aria-live="polite">
+        <span style={{color:hud.enemy?"#ff96ab":dreamColors[rune]}}>{hud.enemy?"Nightmare · "+(100-hud.damage)+"%":
+          hud.picked?hud.shards%3===0?"Starlight · Mended":"Starlight +1":
+          ["◇","≈","△","✧"][rune]+" "+WILDS_DREAM_RUNES[rune]+" gate"}</span>
+        <span aria-label={3-hud.misses+" chances left"}>{"✦".repeat(3-hud.misses)}{"✧".repeat(hud.misses)}</span>
+      </div>
+      <p>{hud.hurt?"Missed the gate · Keep flying":hud.shield?companionName+" is guiding you":
+        hud.enemy?"Stay on the nightmare to fire together":
+        hud.checkpoint?resultMessage:hud.total<1?"Drag or use arrows to fly through the ring":
+        hud.total===1?"Collect gold crystals · Three mend a life":
+        hud.total%3===0?"A new current · Follow the ring":"Cross nine gates to bring a vision home"}</p>
+      <button disabled={hud.charge<100} onClick={()=>callCompanion(flight)}>{hud.charge<100?"Recharging · "+hud.charge+"%":"✧  Call "+companionName}</button>
+      <small>Companion guidance · Space</small>
+    </footer>
   </section>;
 }

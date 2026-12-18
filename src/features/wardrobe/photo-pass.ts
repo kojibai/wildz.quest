@@ -1,6 +1,6 @@
 import { serializeReceizPortableAssetDocument } from "@receiz/sdk";
 import { prepareWildsPortableDocumentV128 } from "../../lib/receiz/wilds-portable-document-v128";
-import { openWildsWalletNativeOriginal } from "../play/wallet/wilds-wallet-bearer-gift-proof";
+import { openWildsWalletNativeOriginal, type WildsWalletBearerOpenPort } from "../play/wallet/wilds-wallet-bearer-gift-proof";
 import { studioSettlement,type StudioSettlement } from "../../lib/receiz/wildz-wardrobe";
 import { studioDigest,PHOTO_FACE_CENTS } from "./primary";
 
@@ -12,8 +12,9 @@ export async function photoPassDocument(keyId:string,settlement:StudioSettlement
     ownership:{ownerReceizId:settlement.buyer,custody:"current",proofRef:"genesis"},
     provenance:{root:"wildz:photo-face:"+subject,appends:[]},settlement});
 }
-export async function openPhotoPass(input:unknown,keyId:string,owner:string,purchaseId?:string) {
-  const {original,opened}=await openWildsWalletNativeOriginal(input);
+export const passKey=(keyId:string)=>"wildz:studio:photo:"+keyId;
+export async function openPhotoPass(input:unknown,keyId:string,owner:string,purchaseId?:string,artifacts?:WildsWalletBearerOpenPort) {
+  const {original,opened}=await openWildsWalletNativeOriginal(input,artifacts);
   const data=JSON.parse(new TextDecoder().decode(opened.verifiedPayload.bytes));
   const settlement=studioSettlement(data.settlement,owner);
   if(settlement.totalCents!==PHOTO_FACE_CENTS || (purchaseId && settlement.purchaseId!==purchaseId))throw Error("Wrong Photo Face order.");

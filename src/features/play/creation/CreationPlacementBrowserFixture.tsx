@@ -87,6 +87,8 @@ function PlacementScene({ fixture }: { fixture: ReturnType<typeof createPlacemen
   const [cameraView, setCameraView] = useState<'doorway' | 'inside' | 'wall' | 'outside'>('doorway');
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [preview, setPreview] = useState<CreationPreview | null>(null);
+  const hasPreview = Boolean(preview);
+  useEffect(() => { if (hasPreview) fixture.worker.warm(); }, [hasPreview,fixture]);
   const placement = useRef<((position: CreationPose['position']) => void) | null>(null);
   const world = fixture.queue.current();
   const lots = useMemo(() => Object.values(world.materialLots).filter(lot => !world.consumedMaterialLots[lot.lotId]), [world]);

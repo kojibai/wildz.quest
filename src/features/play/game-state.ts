@@ -57,7 +57,7 @@ import { oddsLabel, rarityTicket, tierAt, wildsTiers } from "./wilds-rarity";
 import { applyKaiAffinityToHotspot } from "./kai-encounter-affinity";
 import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse, kaiUPulseToISOString } from "./kai-klok-moment";
 import { rootWildsInputInKai } from "./wilds-input-temporal-root";
-import { verifyWildsDreamTrial, type WildsDreamTrial, type WildsDreamTap } from "./wilds-dream-trial";
+import { dreamIdeas, dreamSeed, verifyWildsDreamTrial, type WildsDreamTrial, type WildsDreamTap } from "./wilds-dream-trial";
 import { discoverLivingCreature, validateLivingCreatureIdentity, type LivingCreatureIdentityV3 } from "./living-taxonomy";
 import { applyBattleAction, battleGrowthAwards, battleTranscriptDigest, startWildBattle, type BattleAction, type BattleState } from "./battle-engine";
 import type { FusionInheritance } from "./card-fusion";
@@ -1665,10 +1665,12 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       || pulse < (state.playerBreaths?.lastKaiUPulse ?? 0)
       || state.actionHistory?.some(entry => entry.id === input.trial.id)) return state;
     const trained = reduceWildsInput(state, rootWildsInputInKai({type: "train", assetId: asset.id, cardId: asset.manifest.familyId}, pulse));
-    if (trained.cardXp === state.cardXp) return trained;
-    return {...trained, activeAction: "explore", lastEvent: `${asset.manifest.name} carried 40 XP home from the dream. Your body is still resting.`,
-      actionHistory: appendWildsActivity(trained.actionHistory, {id: input.trial.id, kind: "activity", title: "Dream echo won",
-        detail: `${asset.manifest.name} completed all three Kai dream patterns and earned a bond training boost.`, uPulse: pulse, authority: "local"})};
+    const [idea,prompt]=dreamIdeas[dreamSeed(input.trial.id)%dreamIdeas.length];
+    // Discovery survives a training cooldown. Only the existing training
+    // operation can award XP, advance a bond or alter the companion.
+    return {...trained, activeAction: "explore", lastEvent: `${idea} · ${trained.lastEvent} Open Mission when you wake.`,
+      actionHistory: appendWildsActivity(trained.actionHistory, {id: input.trial.id, kind: "activity", title: "Astral vision",
+        detail: `${asset.manifest.name} crossed nine gates. ${idea} · ${prompt}.`, uPulse: pulse, authority: "local"})};
   }
   if (input.type === "reset") {
     const owner = selectedAsset(state)?.manifest.ownerReceizId ?? state.inventory[0]?.manifest.ownerReceizId;
