@@ -1,3 +1,4 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { RECEIZ_V123_REGISTRY_DIGEST, digestReceizCanonicalV122 } from "@receiz/sdk";
@@ -5,6 +6,8 @@ import { applyWildsInput, createOwnerBoundInitialPlayState } from "../src/featur
 import { issueWildsCardTransfer, claimWildsCardTransfer } from "../src/lib/receiz/wilds-card-transfer.js";
 import { projectWildsCreatureSubjectAdmissionV122 } from "../src/lib/receiz/wilds-v122-subjects.js";
 import { createWildsCardPortableClaim, encodeWildsPortableClaim, decodeWildsPortableClaim } from "../src/features/play/wilds-portable-claim";
+
+await prepareTestKai();
 
 const sender = { accessToken: "sender-token", ownerReceizId: "receiz:sender", actorId: "sender", profileHandle: "sender.receiz.id" };
 const receiver = { accessToken: "receiver-token", ownerReceizId: "receiz:receiver", actorId: "receiver", profileHandle: "receiver.receiz.id" };

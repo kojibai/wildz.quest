@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { receizKaiNow, receizBase64UrlDecode,digestReceizCompositeCanonical, deriveReceizSubjectIdV122, snapshotReceizArtifactInput, validateReceizSubjectAdmissionResultV122, type ReceizBearerInstrumentV1, type ReceizBearerTransferReceiptV1,type ReceizBearerTransferPlanV1 } from "@receiz/sdk";
+import { prepareReceizKai, receizKaiNow, receizBase64UrlDecode,digestReceizCompositeCanonical, deriveReceizSubjectIdV122, snapshotReceizArtifactInput, validateReceizSubjectAdmissionResultV122, type ReceizBearerInstrumentV1, type ReceizBearerTransferReceiptV1,type ReceizBearerTransferPlanV1 } from "@receiz/sdk";
 import { canonicalPortableCardJson } from "@/features/play/portable-card";
 import { verifyWildsResourcePackage, type WildsResourcePackageV1 } from "@/features/play/wilds-resource-package";
 import type { ReceizCommerceAdapter } from "./adapter";
@@ -67,6 +67,7 @@ export async function issueWildsResourcePackageTransfer(input:{authority:WildsWa
     state=await input.rail.subjectStateV122(projected.subjectId);
   }
   if(state.subjectId!==projected.subjectId || state.admittedProofDigest!==projected.admittedProofDigest || state.ownerReceizId!==input.authority.ownerReceizId)throw Error("wilds_resource_package_subject_invalid");
+  if (input.currentKai === undefined) await prepareReceizKai();
   const currentKai=input.currentKai??receizKaiNow().pulse;
   const plan=await input.rail.previewBearerTransfer({subjectId:state.subjectId,policy:{recipientReceizId:input.recipientReceizId??null,openBearer:targetHandle===null,expiresAtKai:String(currentKai+86400),requiresRecipientAcceptance:true,priorOwnerConversationPolicy:"encrypted-evidence",inventoryDisposition:{}}});
   await input.beforeIssue?.(plan);

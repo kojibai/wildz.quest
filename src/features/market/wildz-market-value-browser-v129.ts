@@ -1,6 +1,6 @@
 'use client';
 
-import {receizKaiNow} from '@receiz/sdk';
+import {prepareReceizKai,receizKaiNow} from '@receiz/sdk';
 import type {PortableCardAsset} from '../play/portable-card';
 import type {WildzMarketValuePort,WildzMarketValueRead} from './wildz-market-value';
 import type {WildzMarketLocalValueEvaluationV129} from './wildz-market-value-local-v129';
@@ -93,6 +93,11 @@ export function createWildzMarketValueBrowserPortV129(input:Readonly<{
    const card=await input.card(assetId);input.current?.();
    if(disposed||selectedGeneration!==generation)return unavailable('Market value reading has closed.');
    if(!card||card.id!==assetId)return unavailable('The creature card is unavailable.');
+   if (!input.now) {
+    await prepareReceizKai();
+    if(disposed||selectedGeneration!==generation)return unavailable('Market value reading has closed.');
+    input.current?.();
+   }
    const valuationKaiUPulse=input.now?.()??String(receizKaiNow().uPulse);
    if(!/^(?:0|[1-9][0-9]{0,15})$/.test(valuationKaiUPulse))return unavailable('The current Kai coordinate is unavailable.');
    const at=BigInt(valuationKaiUPulse),rate=input.usdPerPhiMicrocents?.()??null;

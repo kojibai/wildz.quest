@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  prepareReceizKai,
   createReceizProofAuthorityChallenge,
   receizOidcScopesForRails,
   signReceizIdentityLoginProof,
@@ -49,6 +50,7 @@ export async function authorizeWildsPortableClaimWithIdentity(
   const identity = await dependencies.loadIdentity(keyId);
   if (identity.keyId !== keyId) throw new Error("wilds_portable_claim_authorization_identity_mismatch");
   const requestedRails = input.kind === "phi" ? ["settlement"] as const : [];
+  if (dependencies.createChallenge === createReceizProofAuthorityChallenge) await prepareReceizKai();
   const created = dependencies.createChallenge({
     applicationId: WILDZ_RECEIZ_APPLICATION_ID,
     artifactDigest: identity.artifactDigest,

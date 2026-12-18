@@ -1,5 +1,6 @@
 "use client";
 
+import { watchWildzKai } from "../../lib/receiz/wildz-kai";
 import { MORTAL_ARENA_POSITION } from "./wilds-landmarks";
 import { WAYFINDER_HOLLOW } from "./wilds-settlements";
 import { useEffect, useMemo, useState } from "react";
@@ -49,6 +50,12 @@ async function admitFixtureUpload(owner: string, card: ReturnType<typeof sealCol
 
 /** Exercises the production canvas, input, rest and overlay path without a live identity. */
 export default function PlayerGameplayBrowserFixture() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => watchWildzKai(() => setReady(true)), []);
+  return ready ? <PreparedFixture /> : <p>Opening Kai…</p>;
+}
+
+function PreparedFixture() {
   const [fixture, setFixture] = useState<(ReturnType<typeof createPlacementFixture> & { battle: boolean; building: boolean; shore: boolean; waterfall: boolean; builtLedge: boolean; shelter: "inside" | "outside" | null; start?: { x: number; z: number }; crewCustody?: WildzCrewCustody }) | null>(null);
   const [fixtureError, setFixtureError] = useState("");
   const [sleeping, setSleeping] = useState(false);

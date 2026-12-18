@@ -1,8 +1,11 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { digestReceizCanonicalV122, normalizeReceizProofAuthorityScopesV123, validateReceizProofAuthorityV123 } from "@receiz/sdk";
 import { issueWildsWalletIdentityAuthorityChallenge, completeWildsWalletIdentityAuthority } from "../src/lib/receiz/wilds-wallet-identity-authority";
 import { WILDS_ARTIFACT_CLAIM_AUTHORITY_SCOPES as scopes } from "../src/lib/receiz/wilds-wallet-authority-scopes";
+
+await prepareTestKai();
 const session = { keyId: "c".repeat(64), actorId: "explorer", profileHandle: "explorer.receiz.id" };
 const digest = "a".repeat(64), secret = "s".repeat(32);
 

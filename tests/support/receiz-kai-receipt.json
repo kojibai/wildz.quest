@@ -1,0 +1,13 @@
+{
+  "nonce": "PlMDVE10RIRrwUUu1SH2a3qZKqxp91kwM0mqUqt7oJo",
+  "requestTick": "0",
+  "tick": "0",
+  "response": {
+    "ledgerId": "32ad57ccd79108b739f882b2cc846133842325680f8d1e443ddb2b6e2f56fe4e",
+    "sourceHead": "dcedf54f105ef42f6e12861c7d1c866522154bde734a0a9015724f65cda4a3e4",
+    "kaiUpulse": "15709992807859",
+    "kid": "receiz.v4.prod.2026-03-02",
+    "sig": "s4PIONdjAiZmiRn0eCu7f01Z8iIPhxVJxZb4PlbwdMUWdbmqK5eu1tvW1yab8yTbPONo0xopJ8DCcb8wNs_9BQ"
+  },
+  "receipt": "3IgHKjr-x4Hcsyu3z1XAGuvsFRXJ3VMLYKzN6qy43CQurLBbvO0cMp1T1VAUj116R5Xvj2dqNSasCIp0DAUnBg"
+}

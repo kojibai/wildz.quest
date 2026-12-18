@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  prepareReceizKai,
   receizKaiNow,
   type ReceizBearerInstrumentV1,
   type ReceizBearerTransferReceiptV1
@@ -146,6 +147,7 @@ export async function issueWildsCardTransfer(input: Readonly<{
   if (state.ownerReceizId !== input.authority.ownerReceizId) {
     throw new Error("wilds_card_transfer_owner_invalid");
   }
+  if (input.currentKai === undefined) await prepareReceizKai();
   const currentKai = input.currentKai ?? receizKaiNow().pulse;
   const plan = await input.rail.previewBearerTransfer({
     subjectId: state.subjectId,

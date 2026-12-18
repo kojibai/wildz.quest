@@ -1,4 +1,5 @@
 import {
+  prepareReceizKai,
   canonicalizeReceizV122, createReceizProofAuthorityChallenge, deriveReceizV123ProofAuthorityGrant, digestReceizCanonicalV122, signReceizIdentityLoginProof,
   parseReceizPortableAssetDocument, prepareReceizDomainReplaySegmentProofObjectCandidateV124,
   proofAuthorityChallengeBasisV123, readReceizIdentityArtifact, ReceizHttpError, verifyReceizIdentityLoginProof,
@@ -124,6 +125,7 @@ export function createWildsResourceSourceClientV128(input: Readonly<{
   const pending = new Map<string, Promise<WildsResourceSourcePublishResultV128>>();
   const execute = async (request: Readonly<{ attemptId: string; page: WildsResourceSourcePageV128; beforeCommit?: (sourceArtifact: ReceizPortableSealedArtifactV124) => Promise<void> }>, renewed = false): Promise<WildsResourceSourcePublishResultV128> => {
     if (!/^[A-Za-z0-9:._-]{6,180}$/.test(request.attemptId)) throw Error("wilds_resource_source_attempt_invalid");
+    await prepareReceizKai();
     checkSession(input.authority, input.session);
     const page = structuredClone(request.page), ownerReceizId = input.authority.ownerReceizId;
     const replayGrant = input.authority.replayGrant ?? input.authority.grant;
@@ -267,6 +269,7 @@ export async function createWildsResourceSessionChallengeV129(input: Readonly<{
   if (grant.keyId !== input.keyFile.keyId || challenge.proof.keyId !== input.keyFile.keyId
     || challenge.audience !== grant.applicationId || challenge.nonce !== grant.nonce || !challenge.consent.approved)
     throw Error("wilds_resource_source_identity_mismatch");
+  await prepareReceizKai();
   const created = createReceizProofAuthorityChallenge({applicationId: grant.applicationId,
     artifactDigest: grant.artifactDigest, scopes: grant.grantedScopes,
     consentStatementDigest: challenge.consent.statementDigest, ttlPulses: 60});
@@ -300,6 +303,7 @@ export async function openWildsResourceSourceAuthorityV128(input: Readonly<{
   if (identity.keyId !== input.keyFile.keyId || identity.alg !== input.keyFile.alg
     || identity.owner.uid !== input.keyFile.owner.uid || identity.owner.username?.trim().toLowerCase() !== username
     || identity.crypto.publicKeyRawB64u !== input.keyFile.crypto.publicKeyRawB64u) throw Error("wilds_resource_source_identity_artifact_binding_invalid");
+  await prepareReceizKai();
   const challenge = input.signedGrantChallenge, now = receizKaiNow().pulse;
   const basis = proofAuthorityChallengeBasisV123({ challenge, applicationId: input.grant.applicationId, artifactDigest: input.grant.artifactDigest, scopes: input.grant.grantedScopes });
   if (!challenge.consent.approved || input.grant.issuedAtKai > now || input.grant.expiresAtKai <= now

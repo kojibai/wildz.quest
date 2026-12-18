@@ -37,11 +37,14 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     opening.delete(original);
     return task??openStyle(original,artifacts);
   }
-  async function openHead(id:string, sha:string) {
-    const source = await openStyle(await database.read("meta",sourceKey(sha)),artifacts);
+  async function verifyHead(id:string, sha:string, original:unknown) {
+    const source = await openStyle(original,artifacts);
     if (source.original.artifactSha256 !== sha || source.item.id !== id)
       throw Error("Invalid wardrobe original.");
     return source;
+  }
+  async function openHead(id:string, sha:string) {
+    return verifyHead(id,sha,await database.read("meta",sourceKey(sha)));
   }
 
   // Rebuild receipts from the same held originals used by Owned. A five-piece
@@ -101,9 +104,15 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const key=closetKey(scope);
     // Restoration may have already delivered the complete order before this
     // tab reopened. Bind those exact local originals to the saved purchase.
+    const selection=equip && {...equip.selection};
+    const carried=selection && Object.values(selection).some(id=>!order.editions.includes(id))
+      ? readSelected(scope,owner,selection,order.editions).catch(()=>null) : null;
     const held=originals==="held"?await database.read<Heads>("meta",key):undefined;
-    const opened=await Promise.all(order.editions.map((id,i)=>originals==="held"
-      ? openHead(id,held?.[id]??"") : openDelivered(originals[i])));
+    const [opened,previous]=await Promise.all([
+      Promise.all(order.editions.map((id,i)=>originals==="held"
+        ? openHead(id,held?.[id]??"") : openDelivered(originals[i]))),
+      carried
+    ]);
     const first=opened[0].purchase;
     for (const [i,source] of opened.entries()){
       if (source.item.id!==order.editions[i] || source.derived.ownerReceizId!==owner || source.derived.appendCount!==0 ||
@@ -112,13 +121,15 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
           (order.transferId!==undefined && source.purchase.transferId!==order.transferId))
         throw Error("The delivered piece does not match your order.");
     }
-    // A complete new look needs no second head read or equip transaction.
-    // Mixed looks still check every previously owned piece through equipLook.
-    const look=equip && resolveLook(equip.selection,opened.map(source=>source.item));
-    const complete=look && equip && Object.keys(look).length===Object.keys(equip.selection).length;
+    // A PWA can close between any two transactions. Save a mixed look in
+    // the same commit as the new originals and the paid-order acknowledgement.
+    // A transferred or unavailable old piece cannot block retaining a purchase.
+    const look=selection && resolveLook(selection,[...opened.map(source=>source.item),...(previous?.pieces??[])]);
     equip?.checkCurrent();
-    await database.transaction(["meta"],"readwrite",async tx=>{
+    const equipped=await database.transaction(["meta"],"readwrite",async tx=>{
       const heads=await tx.get<Heads>("meta",key)??{};
+      const complete=selection && look && Object.keys(look).length===Object.keys(selection).length
+        && !previous?.pieces.some(item=>heads[item.id]!==previous.heads[item.id]);
       for (const {original,item} of opened){
         const sha=original.artifactSha256;
         if(held && heads[item.id]===sha)continue;
@@ -129,19 +140,15 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         return tx.put("meta",original,sourceKey(original.artifactSha256));
       });
       if(!held)writes.push(tx.put("meta",heads,key));
-      if(complete)writes.push(tx.put("meta",equip.selection,lookKey(scope)));
+      if(complete)writes.push(tx.put("meta",selection,lookKey(scope)));
       await Promise.all(writes);
       const pending="wildz:studio:order:"+scope;
       if((await tx.get<{purchaseId:string}>("meta",pending))?.purchaseId===order.purchaseId)
         await tx.delete("meta",pending);
+      return complete ? look : undefined;
     });
-    if(complete)return look;
-    if(equip){
-      equip.checkCurrent();
-      // Only this delivery can reuse its verified sources. A changed head
-      // or an existing piece still goes through the normal source reader.
-      return equipLook(scope,owner,equip.selection,new Map(opened.map(source=>[source.item.id,source])));
-    }
+    if(equip && !equipped)throw Error("Your purchase is saved. Revisit Studio to choose an available look.");
+    return equipped;
   }
 
   // An older Identity Seal has no authority to replace a later transfer or
@@ -207,8 +214,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     return new Set(missing);
   }
 
-  type Delivery = ReadonlyMap<string,Awaited<ReturnType<typeof openStyle>>>;
-  async function readPieces(heads:Heads,handle:string,ids:string[],delivery?:Delivery) {
+  async function readPieces(heads:Heads,handle:string,ids:string[]) {
     const pieces: Piece[] = [];
     // Use the same bounded verification window as receipt reconstruction.
     // Preserve order and never reuse evidence across deliveries.
@@ -216,8 +222,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
       const batch=await Promise.all(ids.slice(i,i+4).map(async id=>{
         const digest=heads[id];
         if(!digest)return;
-        const verified=delivery?.get(id);
-        const source=verified?.original.artifactSha256===digest ? verified : await openHead(id,digest);
+        const source=await openHead(id,digest);
         if(source.derived.ownerReceizId===handle)return source.item;
       }));
       for(const item of batch)if(item)pieces.push(item);
@@ -225,16 +230,31 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     return pieces;
   }
 
-  async function readEquipped(scope:string,handle:string) {
-    const selection = await database.read<Selection>("meta",lookKey(scope));
-    if (!selection) return {};
-    const heads = await database.read<Heads>("meta",closetKey(scope)) ?? {};
-    // Only the selected slots (one per category) participate in first paint.
-    const pieces=await Promise.all(styleSlots.map(async slot=>{
-      const id=selection[slot];
-      return id ? readPieces(heads,handle,[id]) : [];
+  async function readSelected(scope:string,handle:string,requested?:Selection,exclude:readonly string[]=[]) {
+    // One consistent read for the selection, its heads and only the worn
+    // originals. Keep SDK work outside the IndexedDB transaction.
+    const held=await database.transaction(["meta"],"readonly",async tx=>{
+      const selection=requested??await tx.get<Selection>("meta",lookKey(scope));
+      if(!selection)return null;
+      const heads=await tx.get<Heads>("meta",closetKey(scope))??{};
+      const rows=await Promise.all(styleSlots.map(async slot=>{
+        const id=selection[slot], sha=id && !exclude.includes(id) && heads[id];
+        if(id && sha)return {id,sha,original:await tx.get("meta",sourceKey(sha))};
+      }));
+      return {selection,heads,rows};
+    });
+    if(!held)return null;
+    const pieces=await Promise.all(held.rows.map(async row=>{
+      if(!row)return [];
+      const source=await verifyHead(row.id,row.sha,row.original);
+      return source.derived.ownerReceizId===handle ? [source.item] : [];
     }));
-    return resolveLook(selection,pieces.flat());
+    return {selection:held.selection,heads:held.heads,pieces:pieces.flat()};
+  }
+
+  async function readEquipped(scope:string,handle:string) {
+    const held=await readSelected(scope,handle);
+    return held ? resolveLook(held.selection,held.pieces) : {};
   }
 
   async function readOpeningStyles(scope:string,handle:string) {
@@ -252,23 +272,23 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
   }
 
   async function loadCloset(scope:string,handle:string) {
-    const heads = await database.read<Heads>("meta",closetKey(scope)) ?? {};
+    const [storedHeads,selected,saved]=await database.transaction(["meta"],"readonly",tx=>Promise.all([
+      tx.get<Heads>("meta",closetKey(scope)),
+      tx.get<Selection>("meta",lookKey(scope)),
+      tx.get<Selection & {designs?:string[]}>("meta",draftKey(scope))
+    ]));
+    const heads=storedHeads??{};
     const pieces = await readPieces(heads,handle,Object.keys(heads));
-    const selection = await database.read<Selection>("meta",lookKey(scope)) ?? {};
-    const saved = await database.read<Selection & {designs?:string[]}>("meta",draftKey(scope));
     const {designs,...ids}=saved??{};
     const draft=saved?ids:null;
-    return {pieces,issued:new Set(Object.keys(heads)),equipped:resolveLook(selection,pieces),draft,designs};
+    return {pieces,issued:new Set(Object.keys(heads)),equipped:resolveLook(selected??{},pieces),draft,designs};
   }
 
-  async function saveEquipped(scope:string,handle:string,selection:Selection) {
-    return equipLook(scope,handle,selection);
-  }
-
-  async function equipLook(scope:string,handle:string,selection:Selection,delivery?:Delivery) {
+  async function saveEquipped(scope:string,handle:string,requested:Selection) {
     const key = closetKey(scope);
-    const heads = await database.read<Heads>("meta",key) ?? {};
-    const pieces = await readPieces(heads,handle,Object.values(selection),delivery);
+    const held=await readSelected(scope,handle,{...requested});
+    if(!held)throw Error("Missing wardrobe originals.");
+    const {selection,heads,pieces}=held;
     const look = resolveLook(selection,pieces);
     if (Object.keys(look).length !== Object.keys(selection).length) throw Error("Missing wardrobe originals.");
     await database.transaction(["meta"],"readwrite",async tx => {

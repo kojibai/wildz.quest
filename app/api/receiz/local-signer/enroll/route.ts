@@ -33,6 +33,9 @@ export async function POST(request: Request) {
       cache: "no-store", signal: AbortSignal.timeout(12000)
     });
     const result = await response.json();
-    return Response.json(response.ok ? { ok: true, cert: result.cert } : { error: "device_enrollment_unavailable" }, { status: response.status, headers });
+    // v130 binds the signed Kai observation to this exact certificate. Pass
+    // both through to the SDK, which verifies them against its pinned roots.
+    return Response.json(response.ok ? { ok: true, cert: result.cert, enrollmentKai: result.enrollmentKai }
+      : { error: "device_enrollment_unavailable" }, { status: response.status, headers });
   } catch { return Response.json({ error: "device_enrollment_unavailable" }, { status: 502, headers }); }
 }

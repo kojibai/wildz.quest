@@ -5,7 +5,7 @@ import { verifyAnyWildsCard, type PortableCardAsset } from "../../features/play/
 import {cardPricePreview} from "./wildz-card-price-preview";
 import { calculateWildzMarketLocalSummaryV129 } from "../../features/market/wildz-market-value-local-v129";
 import { profileVaultCardImageUrl } from "../../features/profile/profile-vault-card";
-import { receizKaiNow } from "@receiz/sdk";
+import { availableWildzKai } from "./wildz-kai";
 import { publicWildzProfileCards } from "./wildz-profile-record";
 import { createWildzProfileVaultPacket } from "../../features/profile/profile-vault-packet";
 import { WILDZ_PROFILE_INITIAL_CARDS } from "../../features/profile/profile-viewport";
@@ -13,11 +13,11 @@ import { WILDZ_PROFILE_INITIAL_CARDS } from "../../features/profile/profile-view
 /** Every held card supplies a settled badge; only the first viewport needs
  * prepared charts and artwork. Never recover offscreen Originals before paint. */
 export async function prepareWildzProfilePageSeed(record: PublicWildzProfileRecord, readCard?: (card: PublicWildzCard) => Promise<PortableCardAsset | null>, prepareArtwork?: (card: PortableCardAsset) => void | Promise<void>): Promise<WildzProfilePageSeed> {
-  const at = String(receizKaiNow().uPulse);
+  const at = availableWildzKai()?.uPulse.toString();
   const held = publicWildzProfileCards(record), byId = new Map(held.map(asset => [asset.id, asset]));
   const summaries = Object.fromEntries(record.profile.vault.slice(WILDZ_PROFILE_INITIAL_CARDS).flatMap(card => {
     const asset = byId.get(card.id);
-    if (!asset || asset.proof.digest !== card.proofDigest || asset.manifest.name !== card.name) return [];
+    if (!at || !asset || asset.proof.digest !== card.proofDigest || asset.manifest.name !== card.name) return [];
     const value = calculateWildzMarketLocalSummaryV129(asset, { valuationKaiUPulse: at });
     return value ? [[card.id, value]] : [];
   }));
@@ -33,7 +33,7 @@ export async function prepareWildzProfilePageSeed(record: PublicWildzProfileReco
     // that read when an older profile references another proof, without using
     // the different revision for values, custody or the carried Vault packet.
     if (!asset) return { id: card.id, asset: null, artwork };
-    const value = await cardPricePreview(asset,at);
+    const value = at ? await cardPricePreview(asset,at) : undefined;
     return { id: card.id, asset, value, artwork };
   }));
   const rows = prepared.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);

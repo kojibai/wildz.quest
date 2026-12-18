@@ -1,3 +1,7 @@
+packages:
+  - vendor/bankeiz-payments
+  - vendor/coherent/local-ai
+
 # Explicit decisions for the locked versions; new scripts still require review.
 allowBuilds:
   sharp@0.34.5: true

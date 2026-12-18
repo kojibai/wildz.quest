@@ -80,6 +80,36 @@ async function fixture() {
   return {original, purchased, sold, artifacts, encode, document};
 }
 
+test("a mixed purchase survives a close at the commit boundary with the exact look or its resumable order", async () => {
+  const {purchased,artifacts,encode}=await fixture();
+  const db=createMemoryWildzContinuityDatabase(), store=wardrobeStore(db,artifacts);
+  await store.retain(scope,aliceHandle,purchased);
+  await store.saveEquipped(scope,aliceHandle,{outfit:first.id});
+  const cut=pieces.find(piece=>piece.category==="cut")!;
+  const settlement={state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:craftsmanship(cut).cents,
+    purchaseId:"market:purchase:"+"5".repeat(64),transferId:"55555555-5555-4555-8555-555555555555",
+    receiptDigest:"f".repeat(64),amountPhiMicro:"3385"} as const;
+  const original=await encode(await styleDocument(cut,settlement),cut.id);
+  const order={purchaseId:settlement.purchaseId,total:settlement.totalCents,editions:[cut.id],leg:{amountPhiMicro:settlement.amountPhiMicro}};
+  const pending="wildz:studio:order:"+scope;
+  const equip={selection:{outfit:first.id,cut:cut.id},checkCurrent(){}};
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",order,pending));
+  db.failNextTransactionAfterPuts(2,new Error("closed"));
+  await assert.rejects(store.retainPurchase(scope,aliceHandle,[original],order,equip),/closed/);
+  assert.deepEqual(await db.read("meta",pending),order);
+  assert.deepEqual(await wardrobeStore(db,artifacts).readOpeningStyles(scope,aliceHandle),{outfit:first});
+  const transact=db.transaction.bind(db);
+  let commits=0;
+  db.transaction=(stores,mode,run)=>{
+    if(mode==="readwrite" && ++commits>1)throw Error("PWA closed after the first commit");
+    return transact(stores,mode,run);
+  };
+  await wardrobeStore(db,artifacts).retainPurchase(scope,aliceHandle,[original],order,equip);
+  assert.equal(commits,1);
+  assert.equal(await db.read("meta",pending),null);
+  assert.deepEqual(await wardrobeStore(db,artifacts).readOpeningStyles(scope,aliceHandle),{outfit:first,cut});
+});
+
 test("native custody reopens offline, retains both originals and rejects a post-sale rollback", async () => {
   const {original,purchased,sold,artifacts} = await fixture();
   const db = createMemoryWildzContinuityDatabase();
@@ -1173,7 +1203,14 @@ test("expanded designs restore across lookup pages only as a complete verified o
   assert.ok(!await db.read("meta",key));
   assert.deepEqual(await store.saveEquipped(scope,aliceHandle,selection),look);
   const reopened=wardrobeStore(db,artifacts);
+  const transact=db.transaction.bind(db), read=db.read.bind(db);
+  let reads=0;
+  db.transaction=(stores,mode,run)=>{assert.equal(mode,"readonly");reads++;return transact(stores,mode,run);};
+  db.read=(store,key)=>{reads++;return read(store,key);};
   const worn=await reopened.readOpeningStyles(scope,aliceHandle);
+  assert.equal(reads,2,"one selected-source transaction and the independent portrait lookup");
+  db.transaction=transact;
+  db.read=read;
   assert.deepEqual(worn,look);
   const peer=sanitizePublicWildzProfile({username:"alice",explorer:{...alice,look:worn}});
   assert.equal(fieldLookHint(peer.explorer?.look),fieldLookHint(look));

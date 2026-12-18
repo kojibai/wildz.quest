@@ -1,6 +1,6 @@
 'use client';
 
-import {canonicalizeReceizV122,createReceizProofAuthorityChallenge,digestReceizCanonicalV122,receizKaiNow,signReceizIdentityLoginProof,
+import {prepareReceizKai,canonicalizeReceizV122,createReceizProofAuthorityChallenge,digestReceizCanonicalV122,receizKaiNow,signReceizIdentityLoginProof,
  type ReceizKeyFile,type ReceizPortableSealedArtifactV124} from '@receiz/sdk';
 import type {PortableCardAsset} from '../../features/play/portable-card';
 import type {WildzContinuityDatabase} from '../storage/wildz-indexed-db';
@@ -40,6 +40,7 @@ export async function openWildsResourcePackageExchangeBrowserV128(input:Readonly
  const statementDigest=await digestReceizCanonicalV122({schema:'wildz.resource-source-consent.v128',applicationId:configuration.applicationId,keyId:input.keyId,
   domainId:WILDS_RESOURCE_DOMAIN_V128,lawDigest:WILDS_RESOURCE_REDUCER_DIGEST_V128,gameplayOwnerId:input.gameplayOwnerId,
   permission:'Qualify retained admitted food, materials and Living Honey; reserve exact packages, accept private offers, reoffer and irreversibly unpack using source custody.'});
+ await prepareReceizKai();
  const challenge=createReceizProofAuthorityChallenge({applicationId:configuration.applicationId,artifactDigest:transport.artifactDigest,
   scopes:WILDS_RESOURCE_SOURCE_WRITE_SCOPES_V128,consentStatementDigest:statementDigest,ttlPulses:60});
  const proof=await signReceizIdentityLoginProof({keyFile,challengeB64Url:challenge.challengeB64Url});

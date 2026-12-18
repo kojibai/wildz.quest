@@ -2,7 +2,7 @@ import "server-only";
 import { assertWildsSourceBearerAuthorityV128 } from "./wilds-source-bearer-authority-v128";
 import {marketConnectRate,marketPhiMicroForCents} from "./wildz-market-quote-v128";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
-import { RECEIZ_SDK_VERSION, createReceizProofAuthorityChallenge, quoteReceizDisplayUsdV122, readReceizIdentityArtifact, receizKaiNow, receizOidcScopesForRails, type ReceizProofAuthorityChallengeV123 } from "@receiz/sdk";
+import { prepareReceizKai, RECEIZ_SDK_VERSION, createReceizProofAuthorityChallenge, quoteReceizDisplayUsdV122, readReceizIdentityArtifact, receizKaiNow, receizOidcScopesForRails, type ReceizProofAuthorityChallengeV123 } from "@receiz/sdk";
 import type { ReceizCommerceAdapter } from "./adapter";
 import type { WildsWalletReadAuthority } from "./wilds-wallet-route-authority";
 import type { WildsWalletTransferRouteRuntime } from "./wilds-wallet-route-handlers";
@@ -205,6 +205,7 @@ export function createWildsWalletConnectTransferRuntime(input: { session: WildzR
       return { username, profileMark: null, allowedTransferKinds: ["phi"] };
     },
     async preview(authority, command) {
+      if (!input.currentKai) await prepareReceizKai();
       const session = sessionFor(authority);
       if (!applicationId) throw new Error("receiz_wallet_transfer_dependencies_unavailable");
       if (command.rail !== "settlement") throw new Error("receiz_wallet_phi_scope_required");
@@ -233,6 +234,7 @@ export function createWildsWalletConnectTransferRuntime(input: { session: WildzR
       return { status: "staged", rail: "settlement", amountPhiMicro: attempt.amountPhiMicro, quotedUsdCents: attempt.quotedUsdCents, attempt: seal(attempt, secret), expiresAtKai: attempt.reviewExpiresAtKai };
     },
     async consentChallenge(authority, input) {
+      await prepareReceizKai();
       const { attempt } = bound(authority, input.attempt);
       if (!HASH.test(input.artifactDigest)) throw new Error("wilds_wallet_transfer_consent_binding_invalid");
       if (currentKai() >= attempt.reviewExpiresAtKai) throw new Error("wilds_wallet_transfer_review_expired");
@@ -241,6 +243,7 @@ export function createWildsWalletConnectTransferRuntime(input: { session: WildzR
       return { applicationId: attempt.applicationId, scopes, unsigned: created.challenge };
     },
     async execute(authority, request) {
+      if (!input.currentKai) await prepareReceizKai();
       const { attempt, session } = bound(authority, request.attempt);
       if (currentKai() >= attempt.reviewExpiresAtKai) throw new Error("wilds_wallet_transfer_review_expired");
       const consent = request.consent as { artifact: string; challenge: ReceizProofAuthorityChallengeV123 };
@@ -280,6 +283,7 @@ export function createWildsWalletConnectTransferRuntime(input: { session: WildzR
       try { return projection(await observe(attempt, session) ? "committed" : "unknown", attempt); } catch { return projection("unknown", attempt); }
     },
     async noWrite(authority,command){
+      if (!input.currentKai) await prepareReceizKai();
       const {attempt,session}=observationBinding(authority,command);
       let witness:unknown;try{witness=decrypt(command.noWriteWitness,secret,"nw1");}catch{throw Error("wilds_wallet_transfer_no_write_witness_invalid");}
       if(JSON.stringify(witness)!==JSON.stringify(noWriteBasis(attempt,command.attempt)))throw Error("wilds_wallet_transfer_consent_binding_invalid");
@@ -294,6 +298,7 @@ export function createWildsWalletConnectTransferRuntime(input: { session: WildzR
       return {status:"zero-write",rail:"settlement",code:"INSUFFICIENT_VALUE",terminal:currentKai()>=attempt.reviewExpiresAtKai,retryAfterKai:attempt.reviewExpiresAtKai};
     },
     async receive(authority, amountPhiMicro) {
+      if (!input.currentKai) await prepareReceizKai();
       const username = normalizeWildsWalletPublicUsername(authority.profileHandle);
       return { locator: `wildz:receive:${seal({ schema: "wildz.wallet.connect-receive.v1", username, expiresAtKai: currentKai() + 86_400 }, secret, "v2")}`, request: amountPhiMicro === null ? null : { kind: "phi", amountPhiMicro, authority: "non-authoritative" } };
     }

@@ -114,8 +114,8 @@ test("discovery routes stay outside gameplay and crawlers can render published p
   }
 });
 
-test("the Wildz 12 announcement is a static guide with a discoverable canonical URL and no gameplay imports", () => {
-  const route = "/guide/wildz-12";
+test("the Wildz 13 announcement is a static guide with a discoverable canonical URL and no gameplay imports", () => {
+  const route = "/guide/wildz-13";
   const source = readFileSync("app"+route+"/page.tsx", "utf8");
   assert.ok(source.includes('const path = "'+route+'"'));
   assert.match(source, /publicPageMetadata\(title, description, path\)/);

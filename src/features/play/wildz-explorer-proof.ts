@@ -20,7 +20,7 @@ export function projectWildzProofExplorer(input: {
   return projectWildzExplorerRender(proofCharacter);
 }
 
-export function projectWildzContinuityExplorer(snapshot: WildzContinuitySnapshot) {
+export function projectWildzContinuityExplorer(snapshot: Pick<WildzContinuitySnapshot, "session" | "character" | "playerContinuity">) {
   if (snapshot.session.createdAt) return projectWildzProofExplorer({
     session: snapshot.session,
     character: snapshot.character,

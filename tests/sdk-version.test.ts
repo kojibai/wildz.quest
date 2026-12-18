@@ -71,7 +71,7 @@ function major(version: string) {
   return Number(match[1]);
 }
 
-test("SDK, operational MCP, and AI skills request and install only Receiz v129", () => {
+test("SDK, operational MCP, and AI skills request and install only Receiz v130", () => {
   const pkg = readJson("package.json");
   const docs = readFileSync("docs/MCP.md", "utf8");
   const lockfile = readFileSync("pnpm-lock.yaml", "utf8");
@@ -85,42 +85,42 @@ test("SDK, operational MCP, and AI skills request and install only Receiz v129",
   const installedMcpPackage = readJson("node_modules/@receiz/mcp-server/package.json");
   const installedAiSkillsIndex = readJson("node_modules/@receiz/ai-skills/skills.json");
 
-  assert.equal(requestedSdk, "129.5.0");
-  assert.equal(requestedMcp, "129.5.0");
-  assert.equal(requestedAiSkills, "129.5.0");
-  assert.equal(installedSdk, "129.5.0");
-  assert.equal(installedMcp, "129.5.0");
-  assert.equal(installedAiSkills, "129.5.0");
-  assert.equal(installedSdkPackage.dependencies?.["@receiz/ai-skills"], "129.5.0");
-  assert.equal(installedMcpPackage.dependencies?.["@receiz/sdk"], "129.5.0");
-  assert.equal(installedMcpPackage.dependencies?.["@receiz/ai-skills"], "129.5.0");
-  assert.equal(installedAiSkillsIndex.schema, "receiz.ai-skills-index.v129");
-  assert.equal(installedAiSkillsIndex.version, "129.5.0");
+  assert.equal(requestedSdk, "130.0.0");
+  assert.equal(requestedMcp, "130.0.0");
+  assert.equal(requestedAiSkills, "130.0.0");
+  assert.equal(installedSdk, "130.0.0");
+  assert.equal(installedMcp, "130.0.0");
+  assert.equal(installedAiSkills, "130.0.0");
+  assert.equal(installedSdkPackage.dependencies?.["@receiz/ai-skills"], "130.0.0");
+  assert.equal(installedMcpPackage.dependencies?.["@receiz/sdk"], "130.0.0");
+  assert.equal(installedMcpPackage.dependencies?.["@receiz/ai-skills"], "130.0.0");
+  assert.equal(installedAiSkillsIndex.schema, "receiz.ai-skills-index.v130");
+  assert.equal(installedAiSkillsIndex.version, "130.0.0");
   assert.equal(pkg.pnpm?.overrides?.["@receiz/sdk"], undefined);
   assert.equal(pkg.pnpm?.overrides?.["@receiz/mcp-server"], undefined);
   assert.equal(pkg.pnpm?.overrides?.["@receiz/ai-skills"], undefined);
   assert.doesNotMatch(lockfile, /file:.*receiz/);
-  assert.ok(lockfile.includes("sha512-pGjC3fP2zZ2c+YmhbrUGm8tRXZHg0s5FuQGevap+9AB1dC5e1dd8hloDfeMf4B40OLvOx92Mhwgu6XMCxOv3WA=="));
-  assert.ok(lockfile.includes("sha512-eT+rMow8xepsKoB3u1LiUi2PeC6RP0BifJkrcB8EnCsYV1SejNqmHhdGrRn82Q02hWycHvrM/+2lQsLFjv+VEw=="));
-  assert.ok(lockfile.includes("sha512-Ne7fdTmw3nnEXlH+jVl9w9cTnFSNENjVpobzuIZu5m+oOhUgkiXypMg4bDAHgggW2sAkZUklAdOzBI1hHy7r1Q=="));
-  assert.equal(pkg.scripts?.["receiz:check"], "node scripts/receiz-v129-check.mjs");
+  assert.ok(lockfile.includes("sha512-+wtABeu86kCidykbCGPCZnWWudmTh+uovv618LiaUW3VplHKDXRbZEyHcUQ22+dF80FXGsDCqZMdfzsDu4omzw=="));
+  assert.ok(lockfile.includes("sha512-yDkfapPuTywz8VIYAeNaznkg7GRliJeWuYRhGEqRKsru7kUJ+/hdKERU33cQ/B8yQCQaubQllH/buTl6BPeqQQ=="));
+  assert.ok(lockfile.includes("sha512-Y2jv0kc1JESZoLly1kMyyRnUS6L6mlXtzbjVZMlUJ10Gu4nJBf1KTM/muEpwotr+TtNgksOMZfafY1vI9h28Nw=="));
+  assert.equal(pkg.scripts?.["receiz:check"], "node scripts/receiz-v130-check.mjs");
   assert.equal(pkg.scripts?.["receiz:conformance"], "receiz conformance");
   for (const version of [requestedSdk, requestedMcp, requestedAiSkills, installedSdk, installedMcp, installedAiSkills]) {
-    assert.equal(major(version), 129);
+    assert.equal(major(version), 130);
   }
-  assert.match(docs, /@receiz\/sdk@129\.5\.0/);
-  assert.match(docs, /@receiz\/mcp-server@129\.5\.0/);
-  assert.match(docs, /@receiz\/ai-skills@129\.5\.0/);
+  assert.match(docs, /@receiz\/sdk@130\.0\.0/);
+  assert.match(docs, /@receiz\/mcp-server@130\.0\.0/);
+  assert.match(docs, /@receiz\/ai-skills@130\.0\.0/);
 });
 
-test("v129 release binding retains the shipped v127 constitutional registry", () => {
-  assert.equal(RECEIZ_RELEASE_VERSION, "129.5.0");
+test("v130 release binding retains the shipped v127 constitutional registry", () => {
+  assert.equal(RECEIZ_RELEASE_VERSION, "130.0.0");
   assert.equal(RECEIZ_RULESET_VERSION, "127.0.0");
   assert.equal(RECEIZ_CURRENT_CONSTITUTION_REGISTRY.version, "127.0.0");
   assert.equal(RECEIZ_CURRENT_REGISTRY_DIGEST, "8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065");
-  assert.equal(RECEIZ_CURRENT_APPLICATION_OPERATION_MATRIX_DIGEST, "c4e0cff348b62f31db2bb2ffdeec533a92ca3a6d476757bb9b559ac58a7875e1");
+  assert.equal(RECEIZ_CURRENT_APPLICATION_OPERATION_MATRIX_DIGEST, "90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0");
   assert.equal(RECEIZ_CURRENT_APPLICATION_OPERATION_MATRIX.length, 60);
-  assert.equal(RECEIZ_CURRENT_APP_COMPATIBLE_SDK_RANGE, ">=129.0.0 <130.0.0");
+  assert.equal(RECEIZ_CURRENT_APP_COMPATIBLE_SDK_RANGE, ">=130.0.0 <131.0.0");
   const appContract = JSON.parse(readFileSync("receiz.app.json", "utf8"));
   assert.deepEqual(appContract.operations, RECEIZ_CURRENT_APPLICATION_OPERATION_MATRIX);
   const manifest = JSON.parse(readFileSync("node_modules/@receiz/ai-skills/receiz-release/manifest.json", "utf8"));
@@ -158,13 +158,13 @@ test("the installed MCP serves its declared tools and runs offline conformance t
   assert.equal(network.mock.callCount(), 0);
 });
 
-test("v129 full MCP schemas keep checkout, bearer custody and local valuation boundaries distinct", () => {
+test("v130 full MCP schemas keep checkout, bearer custody and local valuation boundaries distinct", () => {
   const parity = describeReceizMcpCapabilityParity();
   assert.equal(parity.releaseVersion, RECEIZ_RELEASE_VERSION);
   assert.equal(parity.sdkPublicFunctionInventory.releaseVersion, RECEIZ_RELEASE_VERSION);
   assert.equal(parity.sdkClientCapabilityInventory.releaseVersion, RECEIZ_RELEASE_VERSION);
   assert.deepEqual(parity.mcpToolInventory, RECEIZ_MCP_TOOLS.map((tool) => tool.name));
-  const savedDescriptors = JSON.parse(readFileSync("docs/release/receiz-v129-mcp-market-tools.json", "utf8")) as {
+  const savedDescriptors = JSON.parse(readFileSync("docs/release/receiz-v130-mcp-market-tools.json", "utf8")) as {
     releaseVersion: string;
     deploymentQualified: boolean;
     tools: typeof RECEIZ_MCP_TOOLS;
@@ -264,26 +264,26 @@ test("Receiz doctor verifies requested and installed SDK/MCP/AI-skills exact rel
     };
   };
   assert.deepEqual(report.versions, {
-    targetMajor: 129,
-    targetRelease: "129.5.0",
+    targetMajor: 130,
+    targetRelease: "130.0.0",
     compatible: true,
     sdk: {
-      requested: "129.5.0",
-      installed: "129.5.0",
-      requestedMajor: 129,
-      installedMajor: 129
+      requested: "130.0.0",
+      installed: "130.0.0",
+      requestedMajor: 130,
+      installedMajor: 130
     },
     mcp: {
-      requested: "129.5.0",
-      installed: "129.5.0",
-      requestedMajor: 129,
-      installedMajor: 129
+      requested: "130.0.0",
+      installed: "130.0.0",
+      requestedMajor: 130,
+      installedMajor: 130
     },
     aiSkills: {
-      requested: "129.5.0",
-      installed: "129.5.0",
-      requestedMajor: 129,
-      installedMajor: 129
+      requested: "130.0.0",
+      installed: "130.0.0",
+      requestedMajor: 130,
+      installedMajor: 130
     }
   });
 });

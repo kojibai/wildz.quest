@@ -1,6 +1,6 @@
 # Wildz Receiz SDK, MCP, and AI-skills contract
 
-Wildz pins `@receiz/sdk@129.5.0` as the application/runtime boundary and `@receiz/mcp-server@129.5.0` plus `@receiz/ai-skills@129.5.0` as development tooling. All three exact packages resolve from the public npm registry, and `pnpm-lock.yaml` pins their published SHA-512 integrity values. The release adopts the coordinated v129 registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `c4e0cff348b62f31db2bb2ffdeec533a92ca3a6d476757bb9b559ac58a7875e1`. No fork, package patch, third-party database, or external database is introduced.
+Wildz pins `@receiz/sdk@130.0.0` as the application/runtime boundary and `@receiz/mcp-server@130.0.0` plus `@receiz/ai-skills@130.0.0` as development tooling. All three exact packages resolve from the public npm registry, and `pnpm-lock.yaml` pins their published SHA-512 integrity values. The release adopts the coordinated v130 registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`. No fork, package patch, third-party database, or external database is introduced.
 
 The packaged MCP runtime remains operator tooling, and the packaged AI skills remain doctrine for builders and agents. Neither outranks verified artifact continuity or server admission.
 
@@ -8,7 +8,7 @@ The repository-wide [Receiz-first engineering law](RECEIZ_FIRST_ENGINEERING.md) 
 
 Run MCP from an agent host with `pnpm exec receiz-mcp`. Public reads need no bearer token. Delegated writes require a Receiz-issued Connect/OIDC token supplied to the MCP process as `RECEIZ_ACCESS_TOKEN` or `RECEIZ_CONNECT_ACCESS_TOKEN`. Keep MCP imports out of `app/`, `src/`, client components, and browser bundles.
 
-V129 aligns complete source custody, first-seal ownership, deterministic coordinates, and verified append continuity. It retains the V125 lawful-action and edge-value tools with their original protocol names. Wildz retains the existing V124 runtime methods under the V129 package; historical proofs require no byte migration. Declaring an operation in the contract does not activate a new gameplay payout or authorize a database migration.
+V130 aligns complete source custody, first-seal ownership, deterministic coordinates, and verified append continuity. It retains the V125 lawful-action and edge-value tools with their original protocol names. Wildz retains the existing V124 runtime methods under the V130 package; historical proofs require no byte migration. Declaring an operation in the contract does not activate a new gameplay payout or authorize a database migration.
 
 ### Checking the installed release
 
@@ -16,29 +16,29 @@ Run `pnpm receiz:doctor` to compare the requested and installed SDK, MCP and AI 
 
 For a desktop update, use the coordinated Receiz distribution from the intended source revision. Verify the archive with its matching `scripts/test_receiz_codex_plugin.mjs`, then check the launcher and marketplace cache against the distribution hashes. Start a fresh connection and inspect MCP `initialize` for the server version and `receiz_capabilities` in describe mode for its supported range. An open connection can keep serving the earlier release. Keep existing device custody and execution profiles intact.
 
-The desktop distribution built from Receiz main at `38eeb04f6` and the published Wildz dependencies both identify as 129.5.0. The former includes 357 MCP tools and 713 SDK exports. The published release has 356 tools and 705 exports. Keep the app bound to the lockfile and check each operation against its installed package. A version label alone does not establish identical contents, access to a tool, or live payment readiness.
+The project uses the published npm packages. Desktop plugin installations are managed independently.
 
-## v129 application contract, registry, and checker
+## v130 application contract, registry, and checker
 
-`receiz.app.json` defines Wildz with the stable `receiz.app.contract.v1` schema and selects `artifact-first` authority with `allowDatabaseAuthority: false`. The installed v129 compiler/checker binds the repository to registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `c4e0cff348b62f31db2bb2ffdeec533a92ca3a6d476757bb9b559ac58a7875e1`.
+`receiz.app.json` defines Wildz with the stable `receiz.app.contract.v1` schema and selects `artifact-first` authority with `allowDatabaseAuthority: false`. The installed v130 compiler/checker binds the repository to registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`.
 
-V129 coordinates the SDK, MCP, AI manifests, ruleset, registry, operation matrix, compatible package range, and packed runtime as one release identity. It preserves lawful-action admission, value-head derivation, and edge value custody alongside V124 canonical Kai time, challenge construction, authority sessions, runtime qualification, authenticated domain replay, durable execution, and public recipient resolution.
+V130 coordinates the SDK, MCP, AI manifests, ruleset, registry, operation matrix, compatible package range, and packed runtime as one release identity. It preserves lawful-action admission, value-head derivation, and edge value custody alongside V124 canonical Kai time, challenge construction, authority sessions, runtime qualification, authenticated domain replay, durable execution, and public recipient resolution.
 
 V124 remains source-first and non-breaking for Wildz: sealed proof objects remain authority, projections only accelerate distribution and restoration, and weaker partial projections cannot erase stronger verified fields.
 
-Run `pnpm receiz:check` to invoke the official v129 repository checker against package target `129.5.0` and verify the coordinated release, `127.0.0` ruleset, registry digest, 60-operation matrix, protocol limits, and authority flags. The command is also part of the release gate. A clean checker result confirms that the declared repository integration requirements have evidence; it is not a substitute for artifact verification, strict-live qualification, or remote mutation evidence.
+Run `pnpm receiz:check` to invoke the official v130 repository checker against package target `130.0.0` and verify the coordinated release, `127.0.0` ruleset, registry digest, 60-operation matrix, protocol limits, and authority flags. The command is also part of the release gate. A clean checker result confirms that the declared repository integration requirements have evidence; it is not a substitute for artifact verification, strict-live qualification, or remote mutation evidence.
 
-The command runs `scripts/receiz-v129-check.mjs`. The current matrix range is `>=129.0.0 <130.0.0`. V124/V125/V128 protocol schemas and historical application coordinates remain unchanged.
+The command runs `scripts/receiz-v130-check.mjs`. The current matrix range is `>=130.0.0 <131.0.0`. V124/V125/V128 protocol schemas and historical application coordinates remain unchanged.
 
-## V129 native purchase and local valuation tools
+## V130 native purchase and local valuation tools
 
-The installed full library contains 356 tools, 425 SDK client methods and 705 public SDK functions. Native calls use the exact public registered OIDC client ID as application/audience, preserving case and the `rc_` prefix. The stable Wildz product/world namespace and subject identity are separate coordinates. Read the installed SDK `docs/registered-native-runtime.md`, MCP `docs/capability-execution-coverage.md`, and AI `receiz-commerce-skill/examples/create-no-db-store.md` before composing the grant, current subject publication, authority session and runtime qualification sequence.
+The installed full library contains 366 tools, 437 SDK client methods and 715 public SDK functions. Native calls use the exact public registered OIDC client ID as application/audience, preserving case and the `rc_` prefix. The stable Wildz product/world namespace and subject identity are separate coordinates. Read the installed SDK `docs/registered-native-runtime.md`, MCP `docs/capability-execution-coverage.md`, and AI `receiz-commerce-skill/examples/create-no-db-store.md` before composing the grant, current subject publication, authority session and runtime qualification sequence.
 
 `receiz_connect_checkout`, `receiz_connect_checkout_session`, `receiz_commerce_one_click_checkout`, retained V123 Settlement/Reserve execution/recovery, and `receiz_bearer_artifact_claim` compose distinct purchase stages. Checkout creates a card session; verify admitted wallet credit, approved payment, seller proceeds, complete delivery, canonical claim and buyer custody separately. Canonical bearer claim takes a digest-bound private `artifactReference` and exact single-use confirmation, retaining the SDK-issued sealed artifact rather than accepting a detached owner or card. Historical HTTP adapters require an explicitly configured compatible host. Package presence and fixture forwarding do not qualify the deployed server/database or payment provider.
 
 `receiz_proof_value_inspect` takes `artifactReference` and explicit decimal `valuationKaiUPulse`; `receiz_proof_value_sample` takes the same source and 1–256 `valuationKaiUPulses`; `receiz_proof_value_replay_verify` takes `replayReference`. These strict local readers verify complete sources, preserve SDK admission, and perform zero network/file/custody/payment/approval writes. Intrinsic value, market reference, asking price and completed sale remain distinct; USD is a pinned display conversion. Optional `includeReplay` returns public replay bytes only when supported by the actual source/privacy checks. Missing legacy origin/history yields the SDK's explicit unavailable boundary.
 
-The reviewed Marketplace nonfinancial profile retains its exact 195-tool allowlist and does not expose these checkout, claim or valuation adapters. Consult the current host's actual inventory. The [v129 integration record](release/receiz-v129-integration.md) records exact required schema fields and the separately untested deployed stages.
+The reviewed Marketplace nonfinancial profile retains its exact 195-tool allowlist and does not expose these checkout, claim or valuation adapters. Consult the current host's actual inventory. The [v130 integration record](release/receiz-v130-integration.md) records exact required schema fields and the separately untested deployed stages.
 
 The checked-in historical migration checkpoint remains forward-only evidence: no sealed artifact, receipt, or proof head was rewritten. Historical sealed bytes remain eligible for current verification, but historical admissions, actors, plans, capabilities, stores, confirmations, or receipts cannot authorize a current receiver. A queued proposal is not a global commitment.
 
@@ -108,7 +108,7 @@ Commands remain a separate, explicit-confirmation path. Publication, tournament 
 
 This documentation records the supported operating boundary; it is not evidence that MCP, authenticated tournament reads, remote publication, or any mutation was exercised in this release. Those claims require saved, sanitized release evidence from the actual run.
 
-## v129 packaged offline sealing
+## v130 packaged offline sealing
 
 The public `@receiz/sdk/offline` and `@receiz/sdk/offline/node` exports supply
 canonical file sealing with the enrolled V4 device, packaged Groth16 resources
@@ -124,8 +124,8 @@ AI skills describe these operations; they do not supply identity ownership.
 
 Use `pnpm receiz:offline-qualification` with an already-enrolled private
 `WILDZ_TEST_SEAL_DIRECTORY` for the independent blocked-network MCP check.
-The [v129 integration record](release/receiz-v129-integration.md) records package identity, actual tool schemas and observed checks separately from untested live stages.
+The [v130 integration record](release/receiz-v130-integration.md) records package identity, actual tool schemas and observed checks separately from untested live stages.
 Historical HTTP compatibility remains disabled without a real explicitly
 configured compatibility host; no default Receiz route is invented.
 
-Receiz package release 129.5.0 retains constitutional ruleset 127.0.0; package and ruleset versions are deliberately distinct.
+Receiz package release 130.0.0 retains constitutional ruleset 127.0.0; package and ruleset versions are deliberately distinct.

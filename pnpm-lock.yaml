@@ -8,9 +8,6 @@ overrides:
   postcss: '>=8.5.10'
 
 patchedDependencies:
-  '@receiz/sdk@129.5.0':
-    hash: 43feaae407b97a877b6220f4ae8192433fd9c0a61b11e818b8628c22a90c7bd5
-    path: patches/@receiz__sdk@129.5.0.patch
   three-stdlib@2.36.1:
     hash: 6605061e1f608c64793742815e7e30702997f22d64030bed98ab7b40dd37cc14
     path: patches/three-stdlib@2.36.1.patch
@@ -38,8 +35,8 @@ importers:
         specifier: ^9.6.1
         version: 9.6.1(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0)
       '@receiz/sdk':
-        specifier: 129.5.0
-        version: 129.5.0(patch_hash=43feaae407b97a877b6220f4ae8192433fd9c0a61b11e818b8628c22a90c7bd5)(react@19.2.7)
+        specifier: 130.0.0
+        version: 130.0.0(react@19.2.7)
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -78,11 +75,11 @@ importers:
         specifier: ^3.3.5
         version: 3.3.5
       '@receiz/ai-skills':
-        specifier: 129.5.0
-        version: 129.5.0
+        specifier: 130.0.0
+        version: 130.0.0
       '@receiz/mcp-server':
-        specifier: 129.5.0
-        version: 129.5.0(react@19.2.7)
+        specifier: 130.0.0
+        version: 130.0.0(react@19.2.7)
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.0
@@ -117,13 +114,9 @@ importers:
         specifier: ^5.6.0
         version: 5.9.3
 
-  tmp/climb-rig-1uhD0W: {}
-
-  tmp/climb-rig-Vlie7R: {}
-
-  tmp/climb-rig-unb60d: {}
-
   vendor/bankeiz-payments: {}
+
+  vendor/coherent/local-ai: {}
 
 packages:
 
@@ -703,15 +696,15 @@ packages:
       react-native:
         optional: true
 
-  '@receiz/ai-skills@129.5.0':
-    resolution: {integrity: sha512-Ne7fdTmw3nnEXlH+jVl9w9cTnFSNENjVpobzuIZu5m+oOhUgkiXypMg4bDAHgggW2sAkZUklAdOzBI1hHy7r1Q==}
+  '@receiz/ai-skills@130.0.0':
+    resolution: {integrity: sha512-+wtABeu86kCidykbCGPCZnWWudmTh+uovv618LiaUW3VplHKDXRbZEyHcUQ22+dF80FXGsDCqZMdfzsDu4omzw==}
 
-  '@receiz/mcp-server@129.5.0':
-    resolution: {integrity: sha512-eT+rMow8xepsKoB3u1LiUi2PeC6RP0BifJkrcB8EnCsYV1SejNqmHhdGrRn82Q02hWycHvrM/+2lQsLFjv+VEw==}
+  '@receiz/mcp-server@130.0.0':
+    resolution: {integrity: sha512-yDkfapPuTywz8VIYAeNaznkg7GRliJeWuYRhGEqRKsru7kUJ+/hdKERU33cQ/B8yQCQaubQllH/buTl6BPeqQQ==}
     hasBin: true
 
-  '@receiz/sdk@129.5.0':
-    resolution: {integrity: sha512-pGjC3fP2zZ2c+YmhbrUGm8tRXZHg0s5FuQGevap+9AB1dC5e1dd8hloDfeMf4B40OLvOx92Mhwgu6XMCxOv3WA==}
+  '@receiz/sdk@130.0.0':
+    resolution: {integrity: sha512-Y2jv0kc1JESZoLly1kMyyRnUS6L6mlXtzbjVZMlUJ10Gu4nJBf1KTM/muEpwotr+TtNgksOMZfafY1vI9h28Nw==}
     hasBin: true
     peerDependencies:
       react: '>=18.0.0 <20.0.0'
@@ -3087,19 +3080,19 @@ snapshots:
       - '@types/react'
       - immer
 
-  '@receiz/ai-skills@129.5.0': {}
+  '@receiz/ai-skills@130.0.0': {}
 
-  '@receiz/mcp-server@129.5.0(react@19.2.7)':
+  '@receiz/mcp-server@130.0.0(react@19.2.7)':
     dependencies:
-      '@receiz/ai-skills': 129.5.0
-      '@receiz/sdk': 129.5.0(patch_hash=43feaae407b97a877b6220f4ae8192433fd9c0a61b11e818b8628c22a90c7bd5)(react@19.2.7)
+      '@receiz/ai-skills': 130.0.0
+      '@receiz/sdk': 130.0.0(react@19.2.7)
     transitivePeerDependencies:
       - react
 
-  '@receiz/sdk@129.5.0(patch_hash=43feaae407b97a877b6220f4ae8192433fd9c0a61b11e818b8628c22a90c7bd5)(react@19.2.7)':
+  '@receiz/sdk@130.0.0(react@19.2.7)':
     dependencies:
       '@noble/hashes': 2.3.0
-      '@receiz/ai-skills': 129.5.0
+      '@receiz/ai-skills': 130.0.0
       fflate: 0.8.3
       hash-wasm: 4.12.0
       snarkjs: 0.7.6
@@ -3791,8 +3784,8 @@ snapshots:
       '@typescript-eslint/parser': 8.62.1(eslint@9.39.4)(typescript@5.9.3)
       eslint: 9.39.4
       eslint-import-resolver-node: 0.3.10
-      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint@9.39.4))(eslint@9.39.4)
-      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint@9.39.4))(eslint@9.39.4))(eslint@9.39.4)
+      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0)(eslint@9.39.4)
+      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4)
       eslint-plugin-jsx-a11y: 6.10.2(eslint@9.39.4)
       eslint-plugin-react: 7.37.5(eslint@9.39.4)
       eslint-plugin-react-hooks: 5.2.0(eslint@9.39.4)
@@ -3811,7 +3804,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint@9.39.4))(eslint@9.39.4):
+  eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0)(eslint@9.39.4):
     dependencies:
       '@nolyfill/is-core-module': 1.0.39
       debug: 4.4.3
@@ -3822,22 +3815,22 @@ snapshots:
       tinyglobby: 0.2.17
       unrs-resolver: 1.12.2
     optionalDependencies:
-      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint@9.39.4))(eslint@9.39.4))(eslint@9.39.4)
+      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4)
     transitivePeerDependencies:
       - supports-color
 
-  eslint-module-utils@2.13.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint-import-resolver-node@0.3.10)(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint@9.39.4))(eslint@9.39.4))(eslint@9.39.4):
+  eslint-module-utils@2.13.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint-import-resolver-node@0.3.10)(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4):
     dependencies:
       debug: 3.2.7
     optionalDependencies:
       '@typescript-eslint/parser': 8.62.1(eslint@9.39.4)(typescript@5.9.3)
       eslint: 9.39.4
       eslint-import-resolver-node: 0.3.10
-      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint@9.39.4))(eslint@9.39.4)
+      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0)(eslint@9.39.4)
     transitivePeerDependencies:
       - supports-color
 
-  eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint@9.39.4))(eslint@9.39.4))(eslint@9.39.4):
+  eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4):
     dependencies:
       '@rtsao/scc': 1.1.0
       array-includes: 3.1.9
@@ -3848,7 +3841,7 @@ snapshots:
       doctrine: 2.1.0
       eslint: 9.39.4
       eslint-import-resolver-node: 0.3.10
-      eslint-module-utils: 2.13.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint-import-resolver-node@0.3.10)(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint@9.39.4))(eslint@9.39.4))(eslint@9.39.4)
+      eslint-module-utils: 2.13.0(@typescript-eslint/parser@8.62.1(eslint@9.39.4)(typescript@5.9.3))(eslint-import-resolver-node@0.3.10)(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4)
       hasown: 2.0.4
       is-core-module: 2.16.2
       is-glob: 4.0.3

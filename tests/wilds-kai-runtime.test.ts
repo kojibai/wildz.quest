@@ -1,8 +1,11 @@
+import { advanceElapsed, prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deriveKaiKlokMoment } from "../src/features/play/kai-klok-moment";
 import { receizKaiNow } from "@receiz/sdk";
 import { createWildsKaiRuntimeClock, observeWildsKaiPulse, observeWildsKaiUPulse, resolveWildsRuntimeKaiMoment } from "../src/features/play/wilds-kai-runtime";
+
+await prepareTestKai();
 
 test("wallet authority observes the canonical V124 Receiz Kai pulse", () => {
   const before = receizKaiNow().pulse;
@@ -12,12 +15,13 @@ test("wallet authority observes the canonical V124 Receiz Kai pulse", () => {
 });
 
 test("gameplay observations advance the SDK's same causal clock across repeated and earlier device samples", (context) => {
+  advanceElapsed(100);
   const sampledAt = Date.now();
   const clock = context.mock.method(Date, "now", () => sampledAt);
   const before = receizKaiNow().uPulse;
   const first = observeWildsKaiUPulse();
   const second = observeWildsKaiUPulse();
-  clock.mock.mockImplementation(() => sampledAt - 3);
+  clock.mock.mockImplementation(() => sampledAt - 86_400_000);
   const third = observeWildsKaiUPulse();
   assert.deepEqual([first, second, third, receizKaiNow().uPulse], [before + 1, before + 2, before + 3, before + 4]);
 });

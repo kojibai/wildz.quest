@@ -1,3 +1,4 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
@@ -20,6 +21,8 @@ import {decodeWildsResourceEventV128} from '../src/lib/receiz/wilds-resource-eve
 import { oversizedWildsGameplayV128, prepareWildsCardOriginReference, prepareWildsGameplayReferenceV128, readWildsResourceReplayEvent } from '../src/lib/receiz/wilds-resource-card-origin-transport-v128';
 import { locateWildzMarketSourceOriginalV128 } from '../src/lib/receiz/wildz-market-source-original-locator-v128';
 import type { WildsResourceJournalEventV128 } from '../src/lib/receiz/wilds-resource-journal-v128';
+
+await prepareTestKai();
 
 function database(fail = false): WildzContinuityDatabase {
   const records = new Map<string, unknown>();

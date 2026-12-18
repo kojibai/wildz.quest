@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { receizBase64UrlDecode, receizBase64UrlEncode } from "@receiz/sdk";
+import { prepareReceizKai, receizBase64UrlDecode, receizBase64UrlEncode } from "@receiz/sdk";
 import { createReceizCommerceAdapter } from "@/lib/receiz/adapter";
 import { resolveWildsMultiplayerActor } from "@/lib/receiz/wilds-multiplayer-server";
 import { createWildzExportProofObject, MAX_WILDZ_PROOF_OBJECT_BYTES } from "@/lib/receiz/wildz-proof-object-export";
@@ -73,6 +73,7 @@ export function createWildsRoamingCaptureHandler(overrides: Partial<Dependencies
         // Recovery requires its retained, reverified native successor.
         if (encounter.capturePhase === "captured") throw new Error("wilds_capture_recovery_pending");
       }
+      if (d.observeWildsKaiUPulse === observeWildsKaiUPulse) await prepareReceizKai();
       const expiresAtUPulse = battle.kaiUPulse + CAPTURE_WINDOW_UPULSES;
       if (!Number.isSafeInteger(expiresAtUPulse) || d.observeWildsKaiUPulse() >= expiresAtUPulse) {
         await d.recordWildsRoamingCaptureState(request, actor, id, "expired");

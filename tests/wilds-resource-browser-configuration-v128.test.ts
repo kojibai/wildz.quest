@@ -1,3 +1,4 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {openWildsResourcePackageExchangeBrowserV128, type WildsResourceExchangeBrowserDependenciesV128} from '../src/lib/receiz/wilds-resource-exchange-browser-v128';
@@ -11,6 +12,8 @@ import {createReceizClient,createReceizIdentityKeyFile,createReceizProofAuthorit
 import {createWildsWalletSourceSdkClientV128} from '../src/features/play/wallet/wilds-wallet-source-sdk-v128';
 import {reopenWildsIssuedAuthoritySession} from '../src/lib/receiz/wilds-authority-session-recovery';
 import type {WildzContinuityDatabase} from '../src/lib/storage/wildz-indexed-db';
+
+await prepareTestKai();
 
 const keyId='a'.repeat(64), expected={applicationId:'registered-wildz-client',baseUrl:'https://receiz.example'};
 function fixture(responses:Array<Response|Error>){

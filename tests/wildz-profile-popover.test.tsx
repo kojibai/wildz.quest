@@ -1,9 +1,12 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { WildzProfileSheet } from '../src/features/profile/WildzProfileSheet';
 import { createOwnerPublicWildzProfile } from '../src/features/profile/public-profile';
 import { sealCollectedCard } from '../src/features/play/portable-card';
+
+await prepareTestKai();
 
 const asset = sealCollectedCard({ capturedAt: '2026-10-07T12:00:00.000Z', encounterId: 'profile-opening-regression', formId: 'mintcub-1', ownerReceizId: 'owner:profile-popover' });
 const profile = createOwnerPublicWildzProfile({ username: 'profile-owner', displayName: 'Profile Owner', assets: [asset] });

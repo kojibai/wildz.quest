@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WildzHomeLink } from "./WildzHomeLink";
 import { publicPageMetadata } from "@/lib/wildz/search-metadata";
 import styles from "./reader.module.css";
 
@@ -6,8 +7,9 @@ export const metadata = publicPageMetadata("How to Play Wildz — Creature Colle
 
 export default function GuidePage() {
   return <main className={styles.page}>
-    <nav aria-label="Site navigation"><Link prefetch={false} href="/">Wildz</Link><Link prefetch={false} href="/about">About the game</Link><Link prefetch={false} href="/laws">World law</Link></nav>
+    <nav aria-label="Site navigation"><WildzHomeLink /><Link prefetch={false} href="/about">About the game</Link><Link prefetch={false} href="/laws">World law</Link></nav>
     <header><p className={styles.eyebrow}>THE EXPLORER’S FIELD GUIDE</p><h1>A world to explore.<br />A companion to remember.</h1><p>Wildz is a free creature-collecting adventure you play in your browser. Explore the world, meet living companions, and make a place of your own.</p><Link prefetch={false} className={styles.play} href="/">Play Wildz →</Link></header>
+    <section><h2>Wildz 13 · Unbounded</h2><p>Explore a world with no last region, chat with your creature offline and fly together in your dreams. <Link prefetch={false} href="/guide/wildz-13">Explore the update</Link></p></section>
     <section><h2>Wildz 12 · A World That Remembers</h2><p>Call your companion from the trail, build a shelter together and carry your shared history to another device. <Link prefetch={false} href="/guide/wildz-12">See what’s new in Wildz 12 →</Link></p></section>
     <section aria-labelledby="first-steps"><h2 id="first-steps">Your first adventure</h2><ol>
       <li><h3>Explore and follow a signal</h3><p>Use the movement controls to travel. Watch the world map, mission panel, and nearby discoveries for places to investigate. On mobile, hold and drag the movement pad; on desktop, use the movement controls shown in the game.</p></li>

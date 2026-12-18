@@ -1,0 +1,30 @@
+article header h1.title {
+  font-size: clamp(40px, 6vw, 78px);
+}
+.figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 36px;
+  margin: 32px 0;
+}
+.figures div {
+  border-top: 1px solid #446055;
+  padding-top: 18px;
+}
+.figures dt {
+  color: #b4f3cb;
+  font: italic 400 clamp(38px, 6vw, 56px)/1.1 Georgia, serif;
+  letter-spacing: -.035em;
+}
+.figures dd {
+  margin: 8px 0 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #c7d9d1;
+}
+@media (max-width: 760px) {
+  article header h1.title { font-size: clamp(40px, 13vw, 76px); }
+}
+@media (max-width: 540px) {
+  .figures { grid-template-columns: 1fr; }
+}

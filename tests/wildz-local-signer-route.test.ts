@@ -8,6 +8,15 @@ const request = (body: unknown, origin = "https://wildz.test") => new Request(en
   method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body)
 });
 
+test("v130 forwards the certificate-bound enrollment Kai to the offline SDK without upstream account metadata", async t => {
+  const cert = { certId: "test-certificate" };
+  const enrollmentKai = { ledgerId: "a".repeat(64), sourceHead: "b".repeat(64), kaiUpulse: "10000001", sig: "c".repeat(86) };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ cert, enrollmentKai, owner: "not forwarded" }));
+  const response = await POST(request(publicProof));
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), { ok: true, cert, enrollmentKai });
+});
+
 test("device enrollment never forwards private key fields, image payloads, or cross-origin requests", async () => {
   const originalFetch = globalThis.fetch;
   let calls = 0;

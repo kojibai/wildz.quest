@@ -9,7 +9,7 @@ const compat = new FlatCompat({
 
 const eslintConfig = [
   {
-    ignores: ["public/snarkjs.min.js", ".next/**", ".test-build/**", ".worktrees/**", "output/**", ".playwright-cli/**", ".superpowers/**", "node_modules/**", "out/**", "dist/**", "next-env.d.ts"]
+    ignores: ["public/snarkjs.min.js", ".next/**", ".test-build/**", ".worktrees/**", "output/**", "tmp/**", ".playwright-cli/**", ".superpowers/**", "node_modules/**", "out/**", "dist/**", "next-env.d.ts"]
   },
   ...compat.extends("next/core-web-vitals")
 ];

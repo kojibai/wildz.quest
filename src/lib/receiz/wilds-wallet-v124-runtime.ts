@@ -2,6 +2,7 @@ import "server-only";
 
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import {
+  prepareReceizKai,
   RECEIZ_SDK_VERSION,
   ReceizExecutionZeroWriteErrorV124,
   deriveReceizRegisteredOperationCasV124,
@@ -307,6 +308,7 @@ export function createWildsWalletV124TransferRuntime(input: Readonly<{
       });
     },
     async preview(authority, command: WildsWalletTransferPreviewCommand) {
+      if (!input.now) await prepareReceizKai();
       if (!hasExecutionSource(command.rail)) throw new Error("receiz_wallet_transfer_source_unavailable");
       let recipientUsername = command.recipientUsername;
       if (!recipientUsername && command.recipientLocator?.startsWith("wildz:receive:")) {
@@ -372,6 +374,7 @@ export function createWildsWalletV124TransferRuntime(input: Readonly<{
       } satisfies WildsWalletStagedTransferProjection);
     },
     async execute(authority, request) {
+      if (!input.now) await prepareReceizKai();
       const { attempt, now } = openAttempt(authority, request.attempt);
       if (!hasExecutionSource(attempt.rail)) return Object.freeze({ status: "zero-write" as const, rail: attempt.rail, code: "SOURCE_UNAVAILABLE" });
       if (now >= attempt.reviewExpiresAtKai) throw new Error("wilds_wallet_transfer_review_expired");
@@ -480,10 +483,12 @@ export function createWildsWalletV124TransferRuntime(input: Readonly<{
       }
     },
     async status(authority, attemptValue) {
+      if (!input.now) await prepareReceizKai();
       const { attempt } = openAttempt(authority, attemptValue);
       return resolveOutcome(input.createAdapter(authority.accessToken), attempt);
     },
     async receive(authority, amountPhiMicro) {
+      if (!input.now) await prepareReceizKai();
       const issuedAtKai = currentKai();
       const coordinate = seal({
         schema: "wildz.wallet.v124-receive.v1",

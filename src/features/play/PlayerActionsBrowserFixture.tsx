@@ -1,4 +1,5 @@
 "use client";
+import { prepareReceizKai } from "@receiz/sdk";
 import {useEffect,useRef,useState,useSyncExternalStore,type MutableRefObject} from 'react';
 import {Canvas,useFrame} from '@react-three/fiber';
 import type {Group} from 'three';
@@ -64,6 +65,7 @@ function Controls({data}:{data:ReturnType<typeof fixture>}){
   if(intent==='cancel'){clearWildsEquipmentControlState(controls.current);return;}if(intent==='release-aim'){controls.current.aiming=false;return;}if(intent==='aim'){controls.current.aiming=true;return;}if(intent==='draw'){controls.current.drawingAt=performance.now();return;}if(intent==='shoot')controls.current.drawingAt=null;
   if(!beginWildsHandAction(hands.current,side,intent==='unequip'?'grab':intent,performance.now())&&intent!=='unequip')return;hands.current[side]!.heading=0;
   if(intent==='strike'&&equipment?.hand!==side){setStatus(`${side} punch · no admitted weapon damage`);return;}
+  await prepareReceizKai();
   const kaiUPulse=Math.max(observeWildsKaiUPulse(),(data.service.snapshot().cursor?.uPulse??0)+1),command=prepareCreationHandAction({world:data.service.snapshot(),actorId:owner,position,spaceId,heading:0,kaiUPulse,operationId:`fixture:hand:${crypto.randomUUID()}`,intent,...(intent==='shoot'?{aim:{direction:{x:0,y:0,z:-1}}}:{})});
   if(!command){setStatus(`${side} ${intent} · no qualified target`);return;}
   try{if(intent==='shoot'){Object.assign(controls.current,{shotAt:performance.now(),shotKind:data.gearKind==='bow'?'bow':'rifle',shotRange:20,shotOrigin:{...position,y:position.y+1.25},shotDirection:{x:0,y:0,z:-1}});}data.service.execute(command,{actorId:owner,canonical:true,pulse,occurredAt:pulse,uPulse:kaiUPulse});sessionStorage.setItem(data.key,JSON.stringify(checkpointWildsWorld(data.service.snapshot())));await data.controller.restore();if(intent==='grab'){setHand(side);rememberWildsEquipmentHand(owner,side);}setStatus(`${side} ${intent} admitted · target condition ${data.service.snapshot().creations!.target.instance.nodeStates.part.condition}`);}catch(error){setStatus(error instanceof Error?error.message:'Action rejected');}

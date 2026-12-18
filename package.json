@@ -1,6 +1,6 @@
 {
   "name": "wildz-quest",
-  "version": "12.0.0",
+  "version": "13.0.0",
   "description": "Open-source living game world and end-to-end Receiz SDK, MCP, and AI-skills reference implementation.",
   "license": "MIT",
   "private": true,
@@ -37,14 +37,14 @@
     "dev": "node scripts/next-runtime-guard.mjs dev",
     "build": "node scripts/next-runtime-guard.mjs build",
     "start": "node scripts/next-runtime-guard.mjs start",
-    "test": "node scripts/clean-test-build.mjs && tsc -p tsconfig.test.json && node scripts/patch-test-imports.mjs && node --test .test-build/tests/*.test.js",
+    "test": "node scripts/clean-test-build.mjs && tsc -p tsconfig.test.json && node scripts/patch-test-imports.mjs && node --test --test-concurrency=4 .test-build/tests/*.test.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "receiz:check-env": "node scripts/receiz-doctor.mjs --check-environment",
     "receiz:doctor": "node scripts/receiz-doctor.mjs",
     "receiz:doctor:strict": "node scripts/receiz-doctor.mjs --strict-live",
     "receiz:architecture-lock": "node scripts/receiz-architecture-lock.mjs",
-    "receiz:check": "node scripts/receiz-v129-check.mjs",
+    "receiz:check": "node scripts/receiz-v130-check.mjs",
     "receiz:conformance": "receiz conformance",
     "receiz:webhooks:create": "node scripts/receiz-create-webhooks.mjs",
     "secret:scan": "node scripts/release-secret-scan.mjs",
@@ -62,7 +62,7 @@
     "@mlc-ai/web-llm": "0.2.89",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
-    "@receiz/sdk": "129.5.0",
+    "@receiz/sdk": "130.0.0",
     "fflate": "0.8.3",
     "jsqr": "^1.4.0",
     "jszip": "^3.10.1",
@@ -77,8 +77,8 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.5",
-    "@receiz/ai-skills": "129.5.0",
-    "@receiz/mcp-server": "129.5.0",
+    "@receiz/ai-skills": "130.0.0",
+    "@receiz/mcp-server": "130.0.0",
     "@types/node": "^22.0.0",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",
@@ -96,7 +96,6 @@
       "postcss": ">=8.5.10"
     },
     "patchedDependencies": {
-      "@receiz/sdk@129.5.0": "patches/@receiz__sdk@129.5.0.patch",
       "three-stdlib@2.36.1": "patches/three-stdlib@2.36.1.patch"
     }
   }

@@ -1,3 +1,4 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sealCollectedCard, wildsCardVerificationDiagnostics } from "../src/features/play/portable-card";
@@ -5,6 +6,8 @@ import { createWildzProfileVaultPacket, parseWildzProfileVaultPacket, readWildzP
 import { createPublicWildzProfileRecord, parsePublicWildzProfileRecord, publicWildzProfileCards } from "../src/lib/receiz/wildz-profile-record";
 import { prepareWildzProfilePageSeed } from "../src/lib/receiz/wildz-profile-page-seed";
 import { projectWildzMarketCollection } from "../src/lib/receiz/wildz-market-collection";
+
+await prepareTestKai();
 
 const assets = Array.from({ length: 6 }, (_, index) => sealCollectedCard({ capturedAt: "2026-08-11T12:00:00.000Z", encounterId: `packet-profile-${index}`, formId: "mintcub-1", ownerReceizId: "packet_owner" }));
 const record = createPublicWildzProfileRecord({ username: "@packet_owner", vault: assets.map(card => ({ id: card.id, name: card.manifest.name, proofDigest: card.proof.digest, visibility: "public" })) }, "https://wildz.quest/u/packet_owner");

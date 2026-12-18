@@ -1,3 +1,4 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {NextRequest} from 'next/server';
@@ -11,6 +12,8 @@ import {emptyWildzPublicState} from '../src/lib/receiz/wildz-public-state';
 import {prepareWildzProfilePageSeed} from '../src/lib/receiz/wildz-profile-page-seed';
 import {createPublicWildzProfileRecord} from '../src/lib/receiz/wildz-profile-record';
 import {prepareVerifiedWildzCardArtwork} from '../src/lib/receiz/wildz-prepared-card-artwork';
+
+await prepareTestKai();
 
 test('an older profile proof can reuse current verified artwork without admitting a different card revision',async()=>{
  const asset=initialPlayState.inventory[0]!;

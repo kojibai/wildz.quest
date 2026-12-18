@@ -1,3 +1,4 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createWildzMarketPublicBrowseService} from '../src/features/market/wildz-market-public-browse';
@@ -8,6 +9,8 @@ import {calculateWildzMarketLocalValueV129} from '../src/features/market/wildz-m
 import {quoteReceizDisplayUsdV122} from '@receiz/sdk';
 import type {PortableCardAsset} from '../src/features/play/portable-card';
 import type {WildzMarketLocalValueEvaluationV129} from '../src/features/market/wildz-market-value-local-v129';
+
+await prepareTestKai();
 
 const asset=initialPlayState.inventory[0]!;
 const empty=():WildzMarketSourceSnapshotV128=>({state:initialWildzMarketSourceV128(),head:null,proof:null});

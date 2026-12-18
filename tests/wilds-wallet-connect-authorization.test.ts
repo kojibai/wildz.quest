@@ -1,9 +1,12 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createReceizIdentityKeyFile, createReceizProofAuthorityChallenge, proofAuthorityChallengeBasisV123, canonicalizeReceizV122, receizBase64UrlEncode, receizOidcScopesForRails, signReceizIdentityLoginProof, parseReceizIdentityArtifactText, verifyReceizIdentityLoginProof } from "@receiz/sdk";
 import { authorizeWildsWalletTransferWithIdentity } from "../src/features/play/wallet/wilds-wallet-transfer-authorization";
 import { createWildzIdentityAuthorizationArtifact } from "../src/lib/receiz/wildz-identity-authorization-artifact";
 import { wildsWalletTransferConsentStatementDigest } from "../src/lib/receiz/wilds-wallet-transfer-consent";
+
+await prepareTestKai();
 
 async function fixture() {
   const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "fixture", username: "alice", displayName: "Fixture" } });

@@ -1,9 +1,12 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createReceizIdentityKeyFile, parseReceizIdentityArtifactText, serializeReceizIdentityArtifact, verifyReceizIdentityLoginProof } from "@receiz/sdk";
 import { authorizeWildsWalletReadWithIdentity } from "../src/features/play/wallet/wilds-wallet-read-authorization";
 import { authorizeWildsWalletTransferWithIdentity } from "../src/features/play/wallet/wilds-wallet-transfer-authorization";
 import { issueWildsWalletIdentityAuthorityChallenge } from "../src/lib/receiz/wilds-wallet-identity-authority";
+
+await prepareTestKai();
 
 test("default wallet authority reads only the worker's signing identity and still produces valid exact-edge signatures", async () => {
   const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "wallet_worker_fixture", username: "wallet_worker_fixture", displayName: "Synthetic" }, portableState: { snapshot: { cards: [] } } });

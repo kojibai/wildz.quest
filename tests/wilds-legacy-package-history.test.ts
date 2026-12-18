@@ -34,7 +34,7 @@ function mountLegacyClaim(kind: "bearer-material" | "bearer-resource", packaged:
   const nativeClaim = async () => { nativeClaims++; return admission; };
   const dependencies: Record<string, unknown> = {
     "next/server": { NextResponse: { json: (body: unknown, options?: { status?: number }) => ({ body, status: options?.status ?? 200 }) } },
-    "@receiz/sdk": { receizKaiNow: () => ({ pulse: 1, uPulse: 1 }) },
+    "@receiz/sdk": { prepareReceizKai: async () => {}, receizKaiNow: () => ({ pulse: 1, uPulse: 1 }) },
     "@/features/play/wilds-portable-claim": { decodeWildsPortableClaim: () => claim },
     "@/features/play/wilds-messenger-ledger": { appendWildsDirectMessage: () => ({ conversation: {} }) },
     "@/lib/receiz/adapter": { createReceizCommerceAdapter: () => ({}) },
@@ -103,7 +103,7 @@ function mountLegacyWorldAdmission(type: "resource.transfer.admit" | "resource.m
   const rail = { subjectStateV122: async () => { nativeReads++; throw Error("native_subject_read_forbidden"); } };
   const dependencies: Record<string, unknown> = {
     "./wilds-resource-custody-capability": { requireWildsResourceCustodyRail: () => ({}) },
-    "@receiz/sdk": { receizKaiNow: () => ({ uPulse: 1 }) },
+    "@receiz/sdk": { prepareReceizKai: async () => {}, receizKaiNow: () => ({ uPulse: 1 }) },
     "@/features/play/kai-klok-moment": { KAI_PULSE_DURATION_MS: 5_000 },
     "@/features/play/wilds-world-service": { WildsWorldService: SourceWorld },
     "@/features/play/wilds-world-record": { findWildsWorldRecord: (value: unknown) => value },

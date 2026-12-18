@@ -1,4 +1,5 @@
 import {
+  prepareReceizKai,
   buildReceizCompositeBoundedTree, buildReceizCompositeMerkleParent,
   canonicalizeReceizV122, createReceizDomainAppendCommandsV124,
   createReceizDomainReplaySourceAuthorityV124, createReceizDomainReplaySourceIntentV124,
@@ -121,6 +122,7 @@ export async function prepareWildsResourceSourcePageV128(input: Readonly<{
   page: WildsResourceSourcePageV128;
   sealCapture?: ReceizOfflineReplaySealCapture;
 }>) {
+  await prepareReceizKai();
   checkAuthor(input.authority);
   const author = input.authority, grant = author.replayGrant ?? author.grant;
   const APP = grant.applicationId, page = structuredClone(input.page), previous = page.predecessor;

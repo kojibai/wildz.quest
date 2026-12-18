@@ -1,7 +1,7 @@
 import { requireWildsResourceCustodyRail, assertWildsFoodGatherAdmission, resolveWildsResourceRecipientIdentity } from "./wilds-resource-custody-capability";
 import { sealResourcePackageMarketOffer, openResourcePackageMarketOffer } from "./resource-package-market-seal";
 import type { NextRequest } from "next/server";
-import { receizKaiNow } from "@receiz/sdk";
+import { prepareReceizKai, receizKaiNow } from "@receiz/sdk";
 import { deriveKaiKlokMoment, deriveKaiKlokMomentFromUPulse } from "@/features/play/kai-klok-moment";
 import { createKaiTemporalRoot } from "@/features/play/kai-temporal-root";
 import { createWildsResourcePackage, verifyWildsResourcePackageMember, type WildsResourcePackageMember } from "@/features/play/wilds-resource-package";
@@ -20,7 +20,7 @@ import {executeOfferedResourcePackageCancellation} from "./wilds-resource-packag
 import {assertWildsResourcePackageCancelledListing} from "./wilds-resource-package-market-authority";
 
 async function principal(request:NextRequest) {
-  const actor=await resolveWildsMultiplayerActor(request);
+  const [actor]=await Promise.all([resolveWildsMultiplayerActor(request),prepareReceizKai()]);
   if(actor.practice || !actor.accessToken)throw Error("wilds_resource_package_authority_required");
   const authority:WildsWalletReadAuthority={accessToken:actor.accessToken,ownerReceizId:actor.receizActorId,actorId:actor.playerId,profileHandle:actor.handle};
   const rail=createReceizCommerceAdapter({accessToken:actor.accessToken});
@@ -35,6 +35,7 @@ function actorMatches(actor:WildsMultiplayerActor,other:{actorId:string;profileH
 function commandKai() {return createKaiTemporalRoot(deriveKaiKlokMomentFromUPulse({uPulse:receizKaiNow().uPulse,authority:"world"}));}
 
 export async function executeWildsResourcePackageCommand(request:NextRequest,command:WildsResourcePackageCommand,context:Readonly<{marketCoordinator?:true}>={}) {
+  await prepareReceizKai();
   const world=await executeWildsWorldCommand(request,{command:{...command,kai:commandKai()}},context.marketCoordinator?{resourcePackageMarketCoordinator:true}:{});
   if(!world.publication.published || world.publication.mode!=="receiz_live")throw Error("wilds_resource_package_publication_pending");
   return world;

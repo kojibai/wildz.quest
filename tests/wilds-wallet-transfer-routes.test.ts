@@ -35,7 +35,7 @@ function runtime(overrides: Partial<WildsWalletTransferRouteRuntime> = {}): Wild
   return {
     durable: true,
     capabilityAdmission: async () => ({
-      sdkVersion: "129.5.0",
+      sdkVersion: "130.0.0",
       rails: {
         proofAuthorityExchange: true,
         settlementExecution: true,

@@ -1,7 +1,10 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveWildzNativeApplicationId } from "../src/lib/receiz/wildz-native-application";
 import { createReceizClient, createReceizProofAuthorityChallenge } from "@receiz/sdk";
+
+await prepareTestKai();
 
 const CLIENT = "rc_PtuBxB_Gbm9OkFeflZiwCz-d";
 

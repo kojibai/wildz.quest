@@ -1,5 +1,6 @@
 "use client";
 
+import { watchWildzKai } from "../../lib/receiz/wildz-kai";
 import type { Look } from "../wardrobe/styles";
 import { readOpeningStyles } from "../wardrobe/custody";
 
@@ -165,7 +166,7 @@ function clearWildzAuthQuery() {
   window.history.replaceState(window.history.state, "", next);
 }
 
-async function readOpeningLook(snapshot: WildzContinuitySnapshot) {
+async function readOpeningLook(snapshot: Parameters<typeof projectWildzContinuityExplorer>[0]) {
   const character=projectWildzContinuityExplorer(snapshot)?.character;
   if(!character)return null;
   const {keyId,username,actorId}=snapshot.session;
@@ -176,6 +177,7 @@ async function readOpeningLook(snapshot: WildzContinuitySnapshot) {
 
 export function WildzApp({ initialOverlay = null, marketPresentation = "popover", initialMarketAssetId }: { initialMarketAssetId?: string; initialOverlay?: WildzOverlay; marketPresentation?: "popover" | "page" }) {
   const router = useRouter();
+  useEffect(() => watchWildzKai(), []);
   const standaloneMarket = marketPresentation === "page";
   const [overlay, setOverlay] = useState<WildzOverlay>(initialOverlay);
   const [retainedOwnerProfile, setRetainedOwnerProfile] = useState(false);
@@ -898,14 +900,22 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       } else if (searchParams.has("receiz") || searchParams.has("receiz_error")) {
         clearWildzAuthQuery();
       }
-      const snapshot = await bootstrapWildzContinuity(window.localStorage, (stage) => {
-        if (active) setOpeningStage(stage === "identity" ? 1 : stage === "owner-state" ? 2 : 3);
+      let earlyLook: ReturnType<typeof readOpeningLook> | undefined;
+      const snapshot = await bootstrapWildzContinuity(window.localStorage, (stage, session) => {
+        if (!active) return;
+        setOpeningStage(stage === "identity" ? 1 : stage === "owner-state" ? 2 : 3);
+        // With a creation time the proof projector always derives the same
+        // character digest from this reconciled session. Overlap the local
+        // opens with the inventory, buildings and crew. Legacy characters
+        // without a creation time still need the restored owner record.
+        if (stage === "identity" && session.createdAt) {
+          earlyLook = readOpeningLook({session, character: null, playerContinuity: null}).catch(() => null);
+        }
       });
       if (!active) return;
       const durableOwner = snapshot.playState !== null;
-      // Verify only locally held styles alongside the position read. Publish
-      // both together so the first explorer render has the saved appearance.
-      const openingLook = readOpeningLook(snapshot).catch(() => null);
+      // Publish the verified look and position together on the first render.
+      const openingLook = earlyLook ?? readOpeningLook(snapshot).catch(() => null);
       const checkpointBaseline = snapshot.playState ?? createOwnerBoundInitialPlayState(
         snapshot.session.actorId,
         snapshot.session.createdAt

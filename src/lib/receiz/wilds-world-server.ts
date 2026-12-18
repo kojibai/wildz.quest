@@ -1,5 +1,5 @@
 import { requireWildsResourceCustodyRail, assertWildsFoodGatherAdmission,resolveWildsResourceRecipientIdentity } from "./wilds-resource-custody-capability";
-import { receizKaiNow } from "@receiz/sdk";
+import { prepareReceizKai, receizKaiNow } from "@receiz/sdk";
 import { projectWildsResourcePackageSubjectAdmissionV122 } from "./wilds-resource-package";
 import { projectWildsResourceSubjectAdmissionV122, projectWildsMaterialSubjectAdmissionV122 } from "./wilds-resource-transfer";
 import { deriveKaiKlokMoment, KAI_PULSE_DURATION_MS } from "@/features/play/kai-klok-moment";
@@ -468,6 +468,7 @@ export function executeWildsWorldCommand(request: NextRequest, body: unknown, de
     const rail = createReceizCommerceAdapter({ accessToken: actor.accessToken });
     requireWildsResourceCustodyRail(rail);
     if(!current.snapshot().constitutionalCommandReceipts?.[command.commandId]){
+      await prepareReceizKai();
       const nativeKai=receizKaiNow().uPulse;
       if(kai.authority==="local" || Math.abs(nativeKai-kai.uPulse)>120000/KAI_PULSE_DURATION_MS*1000000)throw Error("wilds_resource_package_native_clock_invalid");
     }
@@ -492,6 +493,7 @@ export function executeWildsWorldCommand(request: NextRequest, body: unknown, de
     const rail = createReceizCommerceAdapter({accessToken:actor.accessToken});
     requireWildsResourceCustodyRail(rail);
     if(!current.snapshot().constitutionalCommandReceipts?.[command.commandId]){
+      await prepareReceizKai();
       const nativeKai=receizKaiNow().uPulse;
       if(kai.authority==="local" || Math.abs(nativeKai-kai.uPulse)>120000/KAI_PULSE_DURATION_MS*1000000)throw Error("wilds_resource_package_native_clock_invalid");
     }

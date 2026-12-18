@@ -1,4 +1,5 @@
 "use client";
+import { availableWildzKai, watchWildzKai } from "../../lib/receiz/wildz-kai";
 import {riftCoordinate} from "./wilds-rift-travel";
 import {frameHeight,frameShape} from "./wilds-addressed-terrain";
 import {creationSnapshotForOrigin} from "./creation/physical-store";
@@ -970,6 +971,7 @@ export function PlayCampaign({
   const [activeTrainer, setActiveTrainer] = useState<WildsTrainerProjection | null>(null);
   const [trainerEncounter, setTrainerEncounter] = useState<TrainerEncounterState | null>(null);
   const [kaiUPulse, setKaiUPulse] = useState(0);
+  const hasLiveKai = kaiUPulse > 0;
   const [inspectedNourishmentId, setInspectedNourishmentId] = useState<string | null>(null);
   const [nourishmentActionId, setNourishmentActionId] = useState<string | null>(null);
   const pendingHunt = useRef<WildsAnimalHuntRequest | null>(null);
@@ -1470,13 +1472,13 @@ export function PlayCampaign({
   const foodSaveInFlight=useRef(false);
   useEffect(() => {
     const world = livingWorld.snapshot;
-    if (!world?.resourcePackages || !state.playerNourishment) return;
+    if (!hasLiveKai || !world?.resourcePackages || !state.playerNourishment) return;
     setState(current => {
       if (!current.playerNourishment) return current;
       const nourishment = recoverWildsUnpackedPackageFood(current.playerNourishment, world, readActionKaiUPulse());
       return nourishment === current.playerNourishment ? current : { ...current, playerNourishment: nourishment };
     });
-  }, [livingWorld.snapshot, state.playerNourishment, readActionKaiUPulse]);
+  }, [hasLiveKai, livingWorld.snapshot, state.playerNourishment, readActionKaiUPulse]);
   const walletTradeIdentityRef = useRef({keyId: walletReadIdentityKey, ownerHandle: walletTradeOwnerHandle, incarnation: walletObservationEpoch ?? "legacy"});
   walletTradeIdentityRef.current = {keyId: walletReadIdentityKey, ownerHandle: walletTradeOwnerHandle, incarnation: walletObservationEpoch ?? "legacy"};
   const {readTradeConversations, subscribeTradeConversations, sendBearerGift, sendResourceSource, sendStagedTrade, sendMarketOffer} = messenger;
@@ -1763,7 +1765,7 @@ export function PlayCampaign({
     }
     if (justEarnedEvolution(previous.card, activeAsset)) waitingEvolution.current=activeAsset;
     const earned=waitingEvolution.current;
-    if (!earned || !interactionEnabled || (exclusiveOwner!=="none" && exclusiveOwner!=="command")
+    if (!hasLiveKai || !earned || !interactionEnabled || (exclusiveOwner!=="none" && exclusiveOwner!=="command")
       || state.encounter.phase!=="idle" || state.battle) return;
     waitingEvolution.current=null;
     setState(current=>{
@@ -1776,7 +1778,7 @@ export function PlayCampaign({
       if(current.playerBreaths?.clockRooted && pulse<current.playerBreaths.lastKaiUPulse) return current;
       return applyWildsInput(current,{type:"evolve",assetId:earned.id,kaiUPulse:pulse,evolvedAt:kaiUPulseToISOString(pulse)});
     });
-  },[activeAsset,ownerReceizId,listedLeader,marketOnly,interactionEnabled,exclusiveOwner,state.encounter.phase,state.battle,readActionKaiUPulse]);
+  },[hasLiveKai,activeAsset,ownerReceizId,listedLeader,marketOnly,interactionEnabled,exclusiveOwner,state.encounter.phase,state.battle,readActionKaiUPulse]);
 
   const genericWalletAssetPort = useMemo(() => walletAssetPort ? {
     ...walletAssetPort,
@@ -1936,9 +1938,9 @@ export function PlayCampaign({
   [state.playerNourishment, livingWorld.snapshot, ownerReceizId]);
   useEffect(() => {
     const world = livingWorld.snapshot;
-    if (!pendingNativeFoodFuel || !world || !['receiz_live', 'kai_live'].includes(livingWorld.mode)) return;
+    if (!hasLiveKai || !pendingNativeFoodFuel || !world || !['receiz_live', 'kai_live'].includes(livingWorld.mode)) return;
     setState(current => recoverWildsNativeFoodFuel(current, world, ownerReceizId, readActionKaiUPulse()));
-  }, [pendingNativeFoodFuel, livingWorld.snapshot, livingWorld.mode, state.playerBreaths, ownerReceizId, readActionKaiUPulse]);
+  }, [hasLiveKai, pendingNativeFoodFuel, livingWorld.snapshot, livingWorld.mode, state.playerBreaths, ownerReceizId, readActionKaiUPulse]);
   useEffect(() => {
     if (!livingWorld.snapshot) return;
     const ownedWorldAdditions = projectWildsOwnedWorldAdditions(livingWorld.snapshot, ownerReceizId);
@@ -2417,7 +2419,7 @@ export function PlayCampaign({
   const energyActivity=aerialMode!=='ground'?aerialMode:verticalReadout.layer==='water'?'swim':'active';
   // Persist elapsed energy on lifecycle/activity changes. The display clock is read-only.
   useEffect(()=>{
-    if(!enabled)return;
+    if(!enabled || !hasLiveKai)return;
     // A suspended scene performs no swimming/flight work. Breathing and wake fatigue
     // continue analytically; an existing camp or bed remains in its recovery mode.
     const settle=(quiet=false)=>setState(current=>applyWildsInput(current,{type:'energy-tick',kaiUPulse:readActionKaiUPulse(),energyActivity:quiet?'active':energyActivity}));
@@ -2427,7 +2429,7 @@ export function PlayCampaign({
     document.addEventListener('visibilitychange',onVisibility);
     window.addEventListener('pagehide',onPageHide);
     return ()=>{document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',onPageHide);};
-  },[enabled,energyActivity,readActionKaiUPulse]);
+  },[enabled,hasLiveKai,energyActivity,readActionKaiUPulse]);
   const roamingBattle = useWildsRoamingBattle({
     enabled: enabled && networkEnabled,
     selfId: multiplayer.selfId,
@@ -2726,7 +2728,8 @@ export function PlayCampaign({
     if (marketOnly) return;
     const elapsedNow = () => performance.now();
     const updateKaiMoment = () => {
-      const observedUPulse = observeWildsKaiUPulse();
+      const observedUPulse = availableWildzKai()?.uPulse;
+      if (observedUPulse === undefined) return;
       const elapsedMs = elapsedNow();
       kaiRuntimeClockRef.current ??= createWildsKaiRuntimeClock({
         baselineUPulse: observedUPulse,
@@ -2734,10 +2737,12 @@ export function PlayCampaign({
       });
       setKaiUPulse(kaiRuntimeClockRef.current.read(elapsedMs, observedUPulse));
     };
+    const stopKai = watchWildzKai(updateKaiMoment);
     const displayClock = startWildsVisibleDisplayClock({ hidden: () => document.hidden, read: updateKaiMoment,
       schedule: tick => window.setTimeout(tick, millisecondsUntilNextKaiPulse()), cancel: timer => window.clearTimeout(timer) });
     document.addEventListener("visibilitychange", displayClock.visibilityChanged);
     return () => {
+      stopKai();
       displayClock.dispose();
       document.removeEventListener("visibilitychange", displayClock.visibilityChanged);
     };
@@ -2824,16 +2829,16 @@ export function PlayCampaign({
   }, []);
 
   useLayoutEffect(() => {
-    if (marketOnly || state.encounter.phase !== "battle_intro") return;
+    if (!hasLiveKai || marketOnly || state.encounter.phase !== "battle_intro") return;
     const uPulse = kaiRuntimeClockRef.current?.read(performance.now(), observeWildsKaiUPulse()) ?? observeWildsKaiUPulse();
     setState((current) => applyWildsInput(current, rootWildsInputInKai({ type: "start-battle", at: kaiUPulseToISOString(uPulse) }, uPulse)));
-  }, [marketOnly, state.encounter.phase]);
+  }, [hasLiveKai, marketOnly, state.encounter.phase]);
 
   // The held card is verified before "sealed". The ordinary urgent publisher
   // still checkpoints it. Neither a busy writer nor a rejected save owns the UI.
   useLayoutEffect(() => {
     const encounter = state.encounter;
-    if (marketOnly || (encounter.phase !== "emerging" && encounter.phase !== "capsule"
+    if (!hasLiveKai || marketOnly || (encounter.phase !== "emerging" && encounter.phase !== "capsule"
       && encounter.phase !== "sealed" && !(encounter.phase === "revealed" && !captureRewardAsset))) return;
     if (wasClosed) {
       setState(current => current.encounter === encounter ? applyWildsInput(current, { type: "dismiss-reveal" }) : current);
@@ -2842,7 +2847,7 @@ export function PlayCampaign({
     const uPulse = readActionKaiUPulse();
     setState(current => current.encounter === encounter
       ? advanceWildsCapturePresentation(current, uPulse) : current);
-  }, [marketOnly, readActionKaiUPulse, state.encounter, captureRewardAsset, wasClosed]);
+  }, [hasLiveKai, marketOnly, readActionKaiUPulse, state.encounter, captureRewardAsset, wasClosed]);
 
   useEffect(() => {
     if (marketOnly || !worldInteractionEnabled) return;
@@ -3039,7 +3044,7 @@ export function PlayCampaign({
   useEffect(() => {
     // A physical source change is meaningful; display-clock ticks never publish this state.
     if (marketOnly) return;
-    if (!livingWorld.snapshot || state.playerBreaths?.mode !== "bed" || sleepingInBed) return;
+    if (!hasLiveKai || !livingWorld.snapshot || state.playerBreaths?.mode !== "bed" || sleepingInBed) return;
     setState(current => {
       const observationKai=Math.max(readActionKaiUPulse(),current.playerBreaths?.lastKaiUPulse??0);
       const created=selectCreationBedAtPlayer(creationController.snapshot,current.player,current.siteSpace,ownerReceizId,observationKai);
@@ -3051,7 +3056,7 @@ export function PlayCampaign({
         restoredFloorY:creationRestorationReady&&marker?restoredCreationBedFloor(creationController.snapshot,marker,current.player,current.siteSpace.spaceId,ownerReceizId,observationKai):null,
         readKai:readActionKaiUPulse});
     });
-  }, [marketOnly, livingWorld.snapshot, sleepingInBed, unresolvedBedClockReady, state.playerBreaths?.mode, creationRestorationReady, creationController, ownerReceizId, readActionKaiUPulse]);
+  }, [hasLiveKai, marketOnly, livingWorld.snapshot, sleepingInBed, unresolvedBedClockReady, state.playerBreaths?.mode, creationRestorationReady, creationController, ownerReceizId, readActionKaiUPulse]);
 
   const nearbyStewardWorkbench = useMemo(() => ownedStructures.find(structure => structure.blueprint === "steward-workbench" && worldDistance(structure.position, state.player) <= 6)
     ?? nearbyFunctionalPieces.filter(component => component.kind === "workshop").map(component => resolveWildsConstructionFunction(livingWorld.snapshot!, component.componentId, "workshop")).find(Boolean) ?? null, [livingWorld.snapshot, ownedStructures, nearbyFunctionalPieces, state.player]);
@@ -3618,6 +3623,10 @@ export function PlayCampaign({
 
   const dispatch = (input: WildsInput) => {
     if (!interactionEnabled) return;
+    if (!kaiRuntimeClockRef.current) {
+      showWorldFeedback("Reconnect to resume Kai time. Your saved progress is still here.");
+      return;
+    }
     lastGameplayInputRef.current = performance.now();
     if (input.type === "select-asset") {
       bondResponse.clear();

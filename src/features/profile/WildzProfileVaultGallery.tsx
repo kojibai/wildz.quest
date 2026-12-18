@@ -19,7 +19,7 @@ import { ownerProfileVaultAssets, parseProfileVaultPublicAsset, profileVaultCard
 import { readWildzProfileVaultPacketAsync } from "./profile-vault-packet";
 import { WILDZ_PROFILE_INITIAL_CARDS } from "./profile-viewport";
 import { calculateWildzMarketLocalSummaryV129 } from "../market/wildz-market-value-local-v129";
-import { receizKaiNow } from "@receiz/sdk";
+import { availableWildzKai, watchWildzKai } from "../../lib/receiz/wildz-kai";
 
 type DisplayValue = Pick<WildzMarketOwnedCard, "value" | "valueUnavailable"> & { digest: string };
 const summary = (digest: string, result: WildzMarketValueRead): DisplayValue => ({ digest, ...(result.status === "ready"
@@ -67,14 +67,14 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
     return image?.digest === card.proofDigest ? image.src : undefined;
   };
   const initialValues = useMemo(() => {
-    const at = String(receizKaiNow().uPulse);
+    const at = availableWildzKai()?.uPulse.toString();
     const first = batch ? cards.slice(0, OWNER_CARD_BATCH) : cards;
     return new Map(first.flatMap(card => {
       const projection = exactValue(card, initialSeed?.values[card.id]);
       if (projection) return [[card.id, summary(card.proofDigest, projection)] as const];
       const carried = initialSeed?.summaries?.[card.id];
       const asset = active ? collection.get(card.id)?.asset : undefined;
-      const value = carried?.assetId === card.id && carried.proofDigest === card.proofDigest ? carried : asset ? calculateWildzMarketLocalSummaryV129(asset, { valuationKaiUPulse: at }) : null;
+      const value = carried?.assetId === card.id && carried.proofDigest === card.proofDigest ? carried : asset && at ? calculateWildzMarketLocalSummaryV129(asset, { valuationKaiUPulse: at }) : null;
       return value ? [[card.id, { digest: card.proofDigest, value }] as const] : [];
     }));
   }, [active, batch, cards, collection, initialSeed]);
@@ -226,7 +226,8 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
         // audit replays are read separately when the user opens those views.
         const entry = collection.get(assetId);
         const asset = entry?.asset ?? recovered.current.get(`${assetId}:${entry?.proofDigest}`) ?? (await carriedCards)?.get(assetId);
-        const value = asset ? calculateWildzMarketLocalSummaryV129(asset, { valuationKaiUPulse: String(receizKaiNow().uPulse) }) : null;
+        const at = availableWildzKai()?.uPulse.toString();
+        const value = asset && at ? calculateWildzMarketLocalSummaryV129(asset, { valuationKaiUPulse: at }) : null;
         if (controller.signal.aborted) return;
         if (entry && value?.assetId === assetId && value.proofDigest === entry.proofDigest) {
           badgeUntil.set(assetId, Date.now() + millisecondsUntilNextKaiPulse());
@@ -235,6 +236,8 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
       } finally { pending.delete(assetId); }
     };
     const refreshVisible = () => { for (const assetId of visible) void refresh(assetId); };
+    const stopKai = watchWildzKai(refreshVisible);
+    controller.signal.addEventListener("abort", stopKai, { once: true });
     const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
       for (const entry of entries) {
         const assetId = (entry.target as HTMLElement).dataset.marketValueAsset;

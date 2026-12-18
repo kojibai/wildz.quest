@@ -1,3 +1,4 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import { createWildsCreatureMandate, evaluateWildsCreatureConsent } from "../src/features/play/wilds-creature-mandate";
 import { createWildsConstructionSite, contributeWildsConstructionSite } from "../src/features/play/wilds-construction-site";
 import assert from "node:assert/strict";
@@ -14,6 +15,8 @@ import { emptyAdventureCondition } from "../src/features/play/adventure/card-con
 import { createKaiTemporalRoot } from "../src/features/play/kai-temporal-root";
 import { deriveKaiKlokMomentFromUPulse } from "../src/features/play/kai-klok-moment";
 import { createWildsWorldEdgeAdmissionQueue, prepareWildsWorldOutboxEntry } from "../src/features/play/wilds-world-outbox";
+
+await prepareTestKai();
 async function fixture(){
  const owner="crew_test",card=sealCollectedCard({capturedAt:"2026-07-15T00:00:00.000Z",encounterId:"crew-source",formId:"mintcub-1",ownerReceizId:owner});
  const source=projectWildsResourceRegion(0,0).find(s=>s.kind==="timber")!;assert.ok(source);

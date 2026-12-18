@@ -1,3 +1,4 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { receizKaiNow } from "@receiz/sdk";
@@ -9,6 +10,8 @@ import {
 import { authorizeWildsWalletReadWithIdentity } from "../src/features/play/wallet/wilds-wallet-read-authorization";
 import { authorizeWildsWalletTransferWithIdentity } from "../src/features/play/wallet/wilds-wallet-transfer-authorization";
 import { createReceizCommerceAdapter, receizOAuthClientAuthorization } from "../src/lib/receiz/adapter";
+
+await prepareTestKai();
 
 const H = {
   artifact: "a".repeat(64),

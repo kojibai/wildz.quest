@@ -1,7 +1,10 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createReceizIdentityKeyFile, createReceizProofAuthorityChallenge, sha256ReceizBytes, signReceizIdentityLoginProof, verifyReceizIdentityLoginProof, type ReceizProofAuthorityV123} from "@receiz/sdk";
 import {createWildsResourceSessionChallengeV129} from "../src/lib/receiz/wilds-resource-source-client-v128";
+
+await prepareTestKai();
 
 test("session opening signs a fresh nonce under the same registered grant and consent", async () => {
   const {keyFile}=await createReceizIdentityKeyFile({owner:{uid:"session_challenge_fixture",username:"session_challenge_fixture",displayName:"Fixture"}});

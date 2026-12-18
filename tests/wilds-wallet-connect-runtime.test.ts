@@ -1,8 +1,11 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createReceizClient, createReceizIdentityKeyFile, createReceizProofAuthorityChallenge, digestReceizCanonicalV122, receizKaiNow, receizOidcScopesForRails, serializeReceizIdentityArtifact, signReceizIdentityLoginProof } from "@receiz/sdk";
 import { wildsWalletTransferConsentStatementDigest } from "../src/lib/receiz/wilds-wallet-transfer-consent";
 import { WILDZ_RECEIZ_APPLICATION_ID } from "../src/lib/receiz/wildz-application";
+
+await prepareTestKai();
 const modulePath = "../src/lib/receiz/wilds-wallet-connect-runtime.js";
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const PEER = "22222222-2222-4222-8222-222222222222";

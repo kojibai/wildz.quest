@@ -1,6 +1,6 @@
 import { admitWildsResourcePackageClaim } from "@/lib/receiz/wilds-resource-package-server";
 import { NextRequest, NextResponse } from "next/server";
-import { receizKaiNow } from "@receiz/sdk";
+import { prepareReceizKai, receizKaiNow } from "@receiz/sdk";
 import { decodeWildsPortableClaim } from "@/features/play/wilds-portable-claim";
 import { appendWildsDirectMessage } from "@/features/play/wilds-messenger-ledger";
 import { createReceizCommerceAdapter } from "@/lib/receiz/adapter";
@@ -83,6 +83,7 @@ export async function POST(request: NextRequest) {
 
     if (claim.carrier.kind === "bearer-resource") {
       const admission = await claimWildsResourceTransfer({ authority, offer: claim.carrier.offer, rail });
+      await prepareReceizKai();
       const kaiNow = receizKaiNow();
       const kai = createKaiTemporalRoot(deriveKaiKlokMomentFromUPulse({ uPulse: kaiNow.uPulse, authority: "world" }));
       const world = await executeWildsWorldCommand(request, { command: {
@@ -109,6 +110,7 @@ export async function POST(request: NextRequest) {
 
     if (claim.carrier.kind === "bearer-material") {
       const admission = await claimWildsMaterialTransfer({ authority, offer: claim.carrier.offer, rail });
+      await prepareReceizKai();
       const kaiNow = receizKaiNow();
       const kai = createKaiTemporalRoot(deriveKaiKlokMomentFromUPulse({ uPulse: kaiNow.uPulse, authority: "world" }));
       const world = await executeWildsWorldCommand(request, { command: {
@@ -134,6 +136,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, status: "committed", claimId: claim.claimId, kind: claim.kind, admission, world }, { headers: { "cache-control": "private, no-store" } });
     }
 
+    await prepareReceizKai();
     const authoritySessionInput = await prepareWildsPortableClaimAuthoritySession({
       claim,
       actor,

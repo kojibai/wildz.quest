@@ -1,3 +1,4 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -13,6 +14,8 @@ import { createOwnerPublicWildzProfile } from "../src/features/profile/public-pr
 import { generateIdentityBoundWildzCharacter } from "../src/features/identity/wildz-genesis";
 import { piece } from "../src/features/wardrobe/styles";
 import { gunzipSync } from "node:zlib";
+
+await prepareTestKai();
 
 const asset = sealCollectedCard({ capturedAt: "2026-08-11T12:00:00.000Z", encounterId: "profile-values", formId: "mintcub-1", ownerReceizId: "receiz:profile-owner" });
 const card = { id: asset.id, name: asset.manifest.name, proofDigest: asset.proof.digest, visibility: "public" as const };

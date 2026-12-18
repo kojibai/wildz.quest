@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  prepareReceizKai,
   createReceizProofAuthorityChallenge,
   canonicalizeReceizV122,
   receizKaiNow,
@@ -71,6 +72,7 @@ export async function authorizeWildsWalletTransferWithIdentity(
   if (identity.keyId !== keyId) throw new Error("wilds_wallet_transfer_authorization_identity_mismatch");
   if (input.attempt.startsWith("v3.")) {
     if (input.rail !== "settlement" || !dependencies.requestChallenge) throw new Error("wilds_wallet_transfer_consent_binding_invalid");
+    if (prepared) await prepareReceizKai();
     const reuse=prepared?.attempt===input.attempt && prepared.artifactDigest===identity.artifactDigest &&
       (prepared.challenge?.unsigned?.expiresAtKai??0)>receizKaiNow().pulse+1;
     const value = (reuse ? prepared.challenge : await dependencies.requestChallenge(input.attempt, identity.artifactDigest)) as { applicationId?: unknown; scopes?: unknown; unsigned?: Parameters<typeof proofAuthorityChallengeBasisV123>[0]["challenge"] } | null;
@@ -86,6 +88,7 @@ export async function authorizeWildsWalletTransferWithIdentity(
     const proof = await identity.sign(receizBase64UrlEncode(new TextEncoder().encode(canonicalizeReceizV122(basis))));
     return Object.freeze({ artifact: identity.artifact, challenge: Object.freeze({ ...value.unsigned, proof }) });
   }
+  if (dependencies.createChallenge === createReceizProofAuthorityChallenge) await prepareReceizKai();
   const created = dependencies.createChallenge({
     applicationId: WILDZ_RECEIZ_APPLICATION_ID,
     artifactDigest: identity.artifactDigest,

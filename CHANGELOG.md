@@ -4,6 +4,20 @@ All notable changes to Wildz are documented here. Wildz uses semantic versioning
 
 ## [Unreleased]
 
+## [13.0.0] - 2026-12-18
+
+**Unbounded** · [Release notes](docs/release/v13.0.0.md) · [Source ledger](docs/release/v13.0.0-ledger.md) · [Qualification](docs/release/v13.0.0-qualification.md)
+
+- Remove the old 1,000,000 × 1,000,000 km boundary. Keep exact locations across exploration, encounters, harvesting, construction, saves and multiplayer.
+- Generate new replies offline with a held companion. Video calls gain facial expressions, trail memories, private nicknames and smoother speech from installed voice packs.
+- Verify 1,048,576 synthetic creature cards in one Vault PNG in a separate process. See the qualification record for the full importer and signed round trips.
+- Enter an astral flight from sleep. Steer through gates, collect starlight and bring a vision back to Mission.
+- Browse personalized Studio collections, wear equipped wings in flight and see other explorers’ looks. Recover paid pieces and keep browsing during delivery.
+- Reopen the saved look with the first explorer render. Commit mixed outfits with their paid orders and overlap independent local reads during startup.
+- Travel across atlas regions with friends, share trail games and duels, and see nearby companions and construction.
+- Keep saving after leaving Build. Preserve large Vaults, signed saves, rewards and exact gathering locations across world boundaries.
+- Upgrade the SDK, MCP server and AI skills together to Receiz 130.0.0. Reopen verified Kai continuity without using the device date for live proof.
+
 ## [12.0.0] - 2026-12-14
 
 **A World That Remembers** · [Full release notes](docs/release/v12.0.0.md) · [Source ledger](docs/release/v12.0.0-ledger.md) · [Verification](docs/release/v12.0.0-qualification.md)

@@ -1,3 +1,4 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {
@@ -22,6 +23,8 @@ import {
 } from '../src/lib/receiz/wilds-resource-journal-v128';
 import {prepareWildsResourceSourcePageV128,WILDS_RESOURCE_SOURCE_WRITE_SCOPES_V128} from '../src/lib/receiz/wilds-resource-source-v128';
 import {verifyWildsResourceSourceProofV128,wildsResourceSourceNamespaceV128} from '../src/lib/receiz/wilds-resource-exchange-v128';
+
+await prepareTestKai();
 
 // Task 1 qualification is deliberately split: actual application replay, released
 // SDK candidate/CAS mechanics, and actual root rejection. No fixture claims a

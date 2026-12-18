@@ -1,4 +1,4 @@
-import { receizKaiNow, transportReceizSealedArtifactV124 } from "@receiz/sdk";
+import { prepareReceizKai, receizKaiNow, transportReceizSealedArtifactV124 } from "@receiz/sdk";
 import type { NextRequest } from "next/server";
 import { resolveWildsWalletReadAuthority } from "./wilds-wallet-route-authority";
 import { readWildzProofSessionCookie } from "./wildz-proof-session";
@@ -35,6 +35,7 @@ export async function claimWildsWalletBearerGift(request: NextRequest) {
   if (admitted.ownerReceizId !== account.ownerReceizId || admitted.keyId !== proofSession.keyId || admitted.ownerHandle !== session.profileHandle) throw Error("The receiving Identity Seal changed.");
   // Avoid creating a same-pulse successor that cannot meet the strict admitted
   // temporal barrier. The accepted ROOT Kai is still independently enforced.
+  await prepareReceizKai();
   if (BigInt(receizKaiNow().pulse) <= BigInt(barrier)) throw Error("Both approvals are saved. Accept this same gift after the current Kai pulse advances.");
   const accepted = await sdk.ownership.claimBearerAsset({ artifact: source.opened.sealedArtifact });
   const original = await transportReceizSealedArtifactV124(accepted);

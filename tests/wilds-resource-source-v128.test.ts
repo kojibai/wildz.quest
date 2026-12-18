@@ -1,3 +1,4 @@
+import { advanceElapsed, prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -10,6 +11,8 @@ import {
   receizKaiNow,
 } from "@receiz/sdk";
 import { prepareWildsResourceSourcePageV128 } from "../src/lib/receiz/wilds-resource-source-v128";
+
+await prepareTestKai();
 
 // Synthetic identity/grant coordinates exercise candidate preparation only.
 // They are never accepted as a production grant or used for a live publication.
@@ -98,7 +101,7 @@ test('unsealed preparation stays internally consistent when Kai rolls during sou
  t.mock.method(Date,'now',()=>clock);
  t.mock.method(crypto.subtle,'digest',async(algorithm:AlgorithmIdentifier,data:BufferSource)=>{
   const text=new TextDecoder().decode(data);
-  if(!rolled&&text.includes('"schema":"receiz.domain-replay-source-intent.v124"')){rolled=true;clock+=6_000;}
+  if(!rolled&&text.includes('"schema":"receiz.domain-replay-source-intent.v124"')){rolled=true;clock+=6_000;advanceElapsed(6_000);}
   return originalDigest(algorithm,data);
  });
  t.mock.method(crypto.subtle,'sign',async(algorithm:AlgorithmIdentifier,key:CryptoKey,data:BufferSource)=>{signatures++;return originalSign(algorithm,key,data);});
@@ -138,6 +141,7 @@ test('source authoring keeps the sealer capture through rollover while signing t
   t.mock.method(crypto.subtle, 'digest', async (algorithm: AlgorithmIdentifier, bytes: BufferSource) => {
     if (!rolled && new TextDecoder().decode(bytes).includes('"schema":"receiz.domain-replay-source-intent.v124"')) {
       clock += 6_000;
+      advanceElapsed(6_000);
       rolled = true;
     }
     return originalDigest(algorithm, bytes);

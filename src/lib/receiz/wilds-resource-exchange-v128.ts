@@ -8,7 +8,7 @@ import {createWildsResourceSourceArchiveLocatorV128,iterateWildsResourceSourceOr
 import type {WildzMarketSourceArchiveReferenceV128} from './wildz-market-source-types-v128';
 import {readWildsSourceReplayAfterV128} from './wilds-source-replay-recovery-v128';
 import {
- createReceizClient,canonicalizeReceizV122,receizKaiNow,parseReceizPortableAssetDocument,prepareReceizDomainReplaySegmentProofObjectCandidateV124,
+ createReceizClient,canonicalizeReceizV122,prepareReceizKai,receizKaiNow,parseReceizPortableAssetDocument,prepareReceizDomainReplaySegmentProofObjectCandidateV124,
  receizBase64UrlDecode,receizBase64UrlEncode,serializeReceizPortableAssetDocument,sha256ReceizBytes,transportReceizSealedArtifactV124,
  type ReceizAuthoritySessionV124,type ReceizClient,type ReceizDomainReplayProofHeadV124,type ReceizPortableSealedArtifactV124,type ReceizDomainReplayAppendIndexValueV124,
  type ReceizDomainReplaySegmentProofCarrierV124,type ReceizDomainReplayProofSegmentChildV124,
@@ -677,6 +677,7 @@ export function createWildsResourcePackageExchangeV128(input:Readonly<{
   async unpack(request:Readonly<{attemptId:string;packageId:string;source:ReceizPortableSealedArtifactV124}>){
    const previous=await input.database.read<{event:WildsResourceJournalEventV128}>('meta',key(request.attemptId));
    if(previous&&(previous.event.kind!=='unpack'||previous.event.packageId!==request.packageId||previous.event.artifact.artifactSha256!==request.source.artifactSha256))fail('attempt_conflict');
+   if (!previous?.event) await prepareReceizKai();
    const accepted=await append(previous?.event??{schema:'wildz.resource-command.v128',kind:'unpack',attemptId:request.attemptId,ownerReceizId:owner,packageId:request.packageId,artifact:request.source,kaiUPulse:receizKaiNow().uPulse});
    const unpack=accepted.events.find(item=>item.event.attemptId===request.attemptId&&item.event.ownerReceizId===owner&&item.event.kind==='unpack');if(!unpack)fail('unpack_missing');
    return {package:accepted.state.packages[request.packageId]!.package,proof:accepted.proof,receipt:{schema:'wildz.resource-unpack-receipt.v128' as const,packageId:request.packageId,ownerReceizId:owner,unpackedAppendId:unpack.appendId,unpackedHead:unpack.head,unpackedSealKai:unpack.sealKai}};

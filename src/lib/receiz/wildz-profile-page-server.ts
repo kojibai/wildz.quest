@@ -26,6 +26,7 @@ function preparedPage(handle: string, delivered?: PublicWildzProfileRecord) {
   return unstable_cache(async () => {
     // Prepare the renderer and deterministic display math beside the current
     // source read, matching the complete public-profile delivery path.
+    void import("@receiz/sdk").then(sdk => sdk.prepareReceizKai()).catch(() => undefined);
     const preparation = Promise.all([import("./wildz-profile-page-seed"), import("./wildz-prepared-card-artwork")]);
     const [record, [{ prepareWildzProfilePageSeed }, { persistVerifiedWildzCardArtwork }]] = await Promise.all([delivered ?? publicRecord(username), preparation]);
     if (!record) throw new Error("wildz_public_profile_not_found");

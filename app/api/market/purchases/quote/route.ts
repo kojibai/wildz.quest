@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { receizKaiNow } from "@receiz/sdk";
+import { prepareReceizKai, receizKaiNow } from "@receiz/sdk";
 import { createReceizCommerceAdapter } from "@/lib/receiz/adapter";
 import { resolveWildsWalletReadAuthority } from "@/lib/receiz/wilds-wallet-route-authority";
 import { deriveWildzMarketConnectQuoteV128 } from "@/lib/receiz/wildz-market-quote-v128";
@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     if (text.length > 512) throw Error("The marketplace quote request is too large.");
     const body = JSON.parse(text);
     if (!body || Object.keys(body).join(",") !== "priceUsdCents") throw Error("An exact USD-cent price is required.");
-    const wallet = await createReceizCommerceAdapter({ accessToken: authority.accessToken }).walletSummary();
+    const [wallet] = await Promise.all([createReceizCommerceAdapter({ accessToken: authority.accessToken }).walletSummary(), prepareReceizKai()]);
     const quote = deriveWildzMarketConnectQuoteV128(wallet, { ownerUserId: authority.ownerReceizId, ownerHandle: authority.profileHandle, priceUsdCents: body.priceUsdCents, currentKai: receizKaiNow().pulse });
     return NextResponse.json({ quote }, { headers });
   } catch (cause) {

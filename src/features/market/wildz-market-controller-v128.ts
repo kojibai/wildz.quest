@@ -1,7 +1,7 @@
 "use client";
 
 import { projectSellableStock } from "./wildz-market-stock";
-import { receizKaiNow } from "@receiz/sdk";
+import { prepareReceizKai, receizKaiNow } from "@receiz/sdk";
 import { canonicalPortableCardJson, sha256PortableBasis } from "../play/portable-card";
 import { parseWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
 import { admitWildzMarketConnectQuoteV128, sameWildzMarketConnectQuoteV128, type WildzMarketConnectQuoteV128 } from "../../lib/receiz/wildz-market-quote-v128";
@@ -125,6 +125,8 @@ export function createWildzMarketControllerV128(input:WildzMarketServiceInputV12
   if(input.staged.ensureReady&&await input.staged.ensureReady()===false)throw Error("Reconnect the same Explorer before reviewing the current market quote.");current();
   const response=await (input.fetcher??fetch)("/api/market/purchases/quote",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"content-type":"application/json"},body:JSON.stringify({priceUsdCents})});
   const body:unknown=await response.json();current();if(!response.ok||!object(body)||Object.keys(body).join(",")!=="quote")throw Error("The actual buyer wallet quote is unavailable. Nothing was sent.");
+  if (!input.currentKai) await prepareReceizKai();
+  current();
   const actual=admitWildzMarketConnectQuoteV128(body.quote);if(actual.ownerHandle!==input.ownerHandle||actual.priceUsdCents!==priceUsdCents||actual.expiresAtKai<=kai())throw Error("The actual current buyer quote is required.");return actual;
  };
  const phi=(native.createPhi??createWildsWalletConnectPhiPort)({keyId:input.keyId,ownerHandle:input.ownerHandle,currentBinding:input.currentIdentity,ensureReady:input.staged.ensureReady,fetcher:input.fetcher,
@@ -519,6 +521,8 @@ export function createWildzMarketControllerV128(input:WildzMarketServiceInputV12
    const repo=await source();let actual=await repo.observe({listingId});current();let listing=actual.listing;
    if(listing.sellerHandle===input.ownerHandle)throw Error("Choose another Explorer's current listing.");
    const old=load().purchases.find(item=>item.agreement.market!.listingId===listingId&&item.agreement.market!.reservationId===listing.reservation?.reservationId);
+   if (old && !input.currentKai) await prepareReceizKai();
+   current();
    if(old&&!old.reviewRequired&&old.agreement.market!.quote.expiresAtKai>kai()){rememberNative(actual.snapshot);emit();return view(old);}
    if(listing.reservation){
     if(listing.reservation.buyerHandle!==input.ownerHandle||!["reserved","approved"].includes(listing.reservation.phase))throw Error("Resolve the original purchase. An uncertain payment cannot be replaced by a new quote.");

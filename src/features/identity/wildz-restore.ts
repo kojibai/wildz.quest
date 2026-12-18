@@ -397,8 +397,12 @@ export async function loadWildzRestoredOwnerState(input: {
     if (record.keyId === input.session.keyId && record.actorId === input.session.actorId
       && (record.schema === OWNER_STATE_SCHEMA || record.schema === LEGACY_OWNER_PLAY_STATE_SCHEMA)
       && Array.isArray(record.playState?.inventory)) {
-      if (input.session.localAuthority === "verified") await prepareCreationWorldCustody(record.playState.ownedWorldAdditions?.creations, { identity: input.session, database: input.database });
-      const remembered = await restoreWildzInventoryMemory(input.database, input.session, record.playState.inventory);
+      const [remembered] = await Promise.all([
+        restoreWildzInventoryMemory(input.database, input.session, record.playState.inventory),
+        input.session.localAuthority === "verified"
+          ? prepareCreationWorldCustody(record.playState.ownedWorldAdditions?.creations, { identity: input.session, database: input.database })
+          : undefined
+      ]);
       const inventory = remembered ?? await prepareWildsIncomingInventory(record.playState.inventory);
       // Older installs acquire the authenticated local head once. A storage or
       // crypto failure keeps the original complete proof path and durable source.

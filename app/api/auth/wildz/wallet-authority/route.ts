@@ -1,6 +1,6 @@
 import { walletAuthorizationFailureCode, walletConfigurationMissing } from "@/features/play/wallet/wilds-wallet-authorization-error";
 import { NextRequest, NextResponse } from "next/server";
-import { validateReceizProofAuthorityV123, sha256ReceizBytes } from "@receiz/sdk";
+import { prepareReceizKai, validateReceizProofAuthorityV123, sha256ReceizBytes } from "@receiz/sdk";
 import { createReceizCommerceAdapter, receizCommerceAdapter } from "@/lib/receiz/adapter";
 import { loadReceizConnectProfile } from "@/lib/receiz/connect-profile";
 import { receizHttpFailureCode } from "@/lib/receiz/receiz-http-failure";
@@ -75,12 +75,15 @@ function failure(cause: unknown) {
 
 export async function GET(request: NextRequest) {
   try {
+    const applicationId = registeredApplicationId();
+    const secret = walletStateSecret();
+    await prepareReceizKai();
     const issued = issueWildsWalletIdentityAuthorityChallenge({
-      applicationId: registeredApplicationId(),
+      applicationId,
       purpose: authorityPurpose(request),
       session: edgeIdentity(request),
       artifactDigest: request.nextUrl.searchParams.get("artifactDigest") ?? ""
-    }, walletStateSecret());
+    }, secret);
     const response = NextResponse.json(issued.challenge, { headers: { "cache-control": "no-store" } });
     response.cookies.set(ticketCookie(request), issued.ticket, cookieOptions());
     return response;

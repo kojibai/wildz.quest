@@ -1,3 +1,4 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -16,6 +17,8 @@ import { createWildzIdentityAuthorizationArtifact } from "../src/lib/receiz/wild
 import { defaultIdentityRepository } from "../src/lib/receiz/wildz-identity-adapter";
 import { authorizeWildsLivingWorldOperationWithIdentity } from "../src/features/play/wilds-living-world-authorization";
 import { authorizeWildsPortableClaimWithIdentity } from "../src/features/play/wilds-portable-claim-authorization";
+
+await prepareTestKai();
 
 test("a fresh identity's safe transport is admitted by the actual SDK proof-authority exchange", async () => {
   const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "safe_transport_fixture", username: "safe_transport_fixture" }, portableState: { snapshot: { privateArchive: "archive stays local" } } });

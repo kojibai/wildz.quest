@@ -431,7 +431,7 @@ export async function inspectWildzRestore(file: File, codec: WildzArtifactCodec 
 
 export async function bootstrapWildzContinuity(
   legacyStorage?: Pick<Storage, "getItem" | "removeItem">,
-  onProgress?: (stage: "identity" | "owner-state" | "snapshot") => void
+  onProgress?: (stage: "identity" | "owner-state" | "snapshot", session: WildzIdentitySession) => void
 ): Promise<WildzContinuitySnapshot> {
   return enqueueContinuityOperation(async () => {
     let session = await defaultIdentityRepository.bootstrap(legacyStorage);
@@ -448,7 +448,7 @@ export async function bootstrapWildzContinuity(
         defaultIdentityRepository.writeSession(tx, session, true)
       );
     }
-    onProgress?.("identity");
+    onProgress?.("identity", session);
     let ownerState = await loadWildzRestoredOwnerState({ database: defaultContinuityDatabase, session });
     let playState = ownerState?.playState ?? null;
     const legacyRaw = playState === null ? legacyStorage?.getItem(LEGACY_PLAY_STATE_STORAGE_KEY) ?? null : null;
@@ -463,11 +463,17 @@ export async function bootstrapWildzContinuity(
       }
       ownerState = await loadWildzRestoredOwnerState({ database: defaultContinuityDatabase, session });
     }
-    onProgress?.("owner-state");
+    onProgress?.("owner-state", session);
+    // These readers share only the admitted session. Publish one complete
+    // snapshot after both the wallet and the matching crew have reopened.
+    const [walletPresentation, crewCustody] = await Promise.all([
+      loadWildzWalletPresentation(defaultContinuityDatabase, session),
+      playState ? restoreWildzCrewCustodyMemory(defaultContinuityDatabase, session, playState.inventory) : null
+    ]);
     const snapshot = commitWildzBootstrapContinuity({
-      walletPresentation: await loadWildzWalletPresentation(defaultContinuityDatabase, session),
+      walletPresentation,
       session,
-      crewCustody: playState ? await restoreWildzCrewCustodyMemory(defaultContinuityDatabase, session, playState.inventory) : null,
+      crewCustody,
       playState,
       character: ownerState?.character ?? null,
       playerContinuity: ownerState ? {
@@ -478,7 +484,7 @@ export async function bootstrapWildzContinuity(
       } : null,
       restoreEpoch: continuityRestoreEpoch
     });
-    onProgress?.("snapshot");
+    onProgress?.("snapshot", session);
     return snapshot;
   });
 }

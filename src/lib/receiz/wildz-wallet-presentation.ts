@@ -11,8 +11,10 @@ export type WildzWalletPresentation = Readonly<{
 /** Local compact admission only: no signing, private key, network or source reopening. */
 export async function loadWildzWalletPresentation(database: WildzContinuityDatabase, session: WildzIdentitySession): Promise<WildzWalletPresentation> {
   const isCurrent = () => database.transaction(["meta"], "readonly", async tx => {
-    const pointer = await tx.get<{keyId: string; actorId: string}>("meta", "receiz.wildz.active_identity.v1");
-    const active = await tx.get<WildzIdentitySession>("meta", `receiz.wildz.identity_session.v1:${session.keyId}`);
+    const [pointer, active] = await Promise.all([
+      tx.get<{keyId: string; actorId: string}>("meta", "receiz.wildz.active_identity.v1"),
+      tx.get<WildzIdentitySession>("meta", `receiz.wildz.identity_session.v1:${session.keyId}`)
+    ]);
     return pointer?.keyId === session.keyId && pointer.actorId === session.actorId && active?.actorId === session.actorId
       && active.walletObservationEpoch === session.walletObservationEpoch;
   }).catch(() => false);

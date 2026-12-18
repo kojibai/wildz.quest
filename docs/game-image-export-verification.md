@@ -6,7 +6,7 @@ playtest JSON is not a game proof export.
 
 ## Runtime and custody
 
-Wildz pins the SDK, MCP and AI skills to 129.5.0. The SDK supplies the sealer, production verification roots
+Wildz pins the SDK, MCP and AI skills to 130.0.0. The SDK supplies the sealer, production verification roots
 and Groth16 resources. `pnpm receiz:offline-resources` copies the public package
 resources and records their hashes before development and production builds.
 
@@ -125,3 +125,7 @@ custody, the integration case is explicitly skipped. Small fixtures took roughly
 0.5–0.6 seconds each including repeated verification; this is not a mobile-device
 latency guarantee. Cached prepared saves reuse verified bytes. Image editors or
 photo services that strip proof metadata cannot preserve a removed proof.
+
+## Wildz 13 and Receiz 130.0.0
+
+The signing-device route carries the certificate and its signed enrollment Kai to the SDK. A disposable Node enrollment passed all four offline image cases with global fetch disabled. The card, Vault, identity and map retained exact payloads. Verification rejected tampering and a second seal around an existing proof. A separate MCP file round trip also verified offline and rejected tampering. See the [integration record](release/receiz-v130-integration.md) for enrollment details and limits.

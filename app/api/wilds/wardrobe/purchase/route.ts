@@ -1,5 +1,5 @@
 import {NextRequest,NextResponse} from "next/server";
-import {ReceizHttpError,receizKaiNow} from "@receiz/sdk";
+import {prepareReceizKai,ReceizHttpError,receizKaiNow} from "@receiz/sdk";
 import {readBoundedRequestText} from "@/lib/http/read-bounded-body";
 import {createReceizCommerceAdapter} from "@/lib/receiz/adapter";
 import {canonicalWildzAppOrigin} from "@/lib/receiz/wildz-auth-url";
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
     if(action==="quote"){
       message="Couldn’t check the selected editions. Try again before paying.";
       const [wallet,held]=await Promise.all([createAdapter(authority.accessToken).walletSummary(),
-        pushRedis(["MGET",...terms.editions.map(id=>"wildz:{studio}:edition:"+id)])]);
+        pushRedis(["MGET",...terms.editions.map(id=>"wildz:{studio}:edition:"+id)]), prepareReceizKai()]);
       if(!Array.isArray(held)||held.length!==terms.editions.length||held.some(Boolean))throw Error("edition_locked");
       const quote=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:session.userId,ownerHandle:owner,
         priceUsdCents:String(terms.total),currentKai:receizKaiNow().pulse});
@@ -92,11 +92,15 @@ export async function POST(request: NextRequest) {
     message=action==="lock" ? "The wallet review changed. Review this look again before paying." :
       "Couldn’t verify the saved wallet review. Reopen it with the original buyer account.";
     const order=studioOrder(cart,keyId,owner,quote);
-    const now=receizKaiNow().pulse;
-    if(action==="lock" && (now<quote.issuedAtKai || now>=quote.expiresAtKai)) throw Error("expired");
+    let now: number | undefined;
+    if(action==="lock"){
+      await prepareReceizKai();
+      now=receizKaiNow().pulse;
+      if(now<quote.issuedAtKai || now>=quote.expiresAtKai) throw Error("expired");
+    }
     const bound=assertStudioTransfer(attempt,{ownerReceizId:session.userId,keyId,profileHandle:owner,
       amountPhiMicro:order.leg.amountPhiMicro,operationNonce:order.operationNonce,cents:terms.total,
-      currentKai:action==="lock"?now:undefined});
+      currentKai:now});
     const hold=(phase:"lock"|"check"|"release")=>holdStudioEditions(pushRedis,order.editions,order.purchaseId,attempt,phase,bound.studioHold,
       cart.designs?.length && !cart.photo && !cart.beans ? studioLocatorKey(keyId) : undefined);
     if(action==="lock"){
@@ -127,7 +131,7 @@ export async function POST(request: NextRequest) {
       message="No transfer recorded yet. Check this order again to refresh your wallet review.";
       // Keep the reservation intact. A late commit and an explicit reapproval
       // can only reach the same unique Connect clientNonce.
-      const [wallet]=await Promise.all([reader.walletSummary(),hold("check")]);
+      const [wallet]=await Promise.all([reader.walletSummary(),hold("check"),prepareReceizKai()]);
       const next=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:session.userId,ownerHandle:owner,
         priceUsdCents:String(terms.total),currentKai:receizKaiNow().pulse});
       const replacement=studioOrder(cart,keyId,owner,next);

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  prepareReceizKai,
   receizKaiNow,
   deriveReceizSubjectIdV122,
   snapshotReceizArtifactInput,
@@ -170,6 +171,7 @@ export async function issueWildsResourceTransfer(input: Readonly<{
   const resourceLot = exactLot(input.resourceLot);
   const targetHandle = exactTarget(input.targetHandle);
   const state = await admitResourceSubject(resourceLot, input.authority, input.rail);
+  if (input.currentKai === undefined) await prepareReceizKai();
   const currentKai = input.currentKai ?? receizKaiNow().pulse;
   const plan = await input.rail.previewBearerTransfer({
     subjectId: state.subjectId,
@@ -221,6 +223,7 @@ export async function issueWildsMaterialTransfer(input: Readonly<{
   const materialLot = exactMaterialLot(input.materialLot);
   const targetHandle = exactTarget(input.targetHandle);
   const state = await admitMaterialSubject(materialLot, input.authority, input.rail);
+  if (input.currentKai === undefined) await prepareReceizKai();
   const currentKai = input.currentKai ?? receizKaiNow().pulse;
   const plan = await input.rail.previewBearerTransfer({
     subjectId: state.subjectId,

@@ -12,7 +12,9 @@ async function previousEnrollment(): Promise<ReceizOfflineSealEnrollment | null>
       if (!database.objectStoreNames.contains("enrollment")) { database.close(); resolve(null); return; }
       const transaction = database.transaction("enrollment", "readonly");
       const read = transaction.objectStore("enrollment").get("active");
-      read.onsuccess = () => resolve(read.result ? { privateKey: read.result.privateKey, cert: read.result.cert } : null);
+      read.onsuccess = () => resolve(read.result ? {
+        privateKey: read.result.privateKey, cert: read.result.cert, enrollmentKai: read.result.enrollmentKai
+      } : null);
       read.onerror = () => reject(read.error);
       transaction.oncomplete = () => database.close();
       transaction.onabort = () => database.close();

@@ -1,7 +1,10 @@
+import { prepareTestKai } from "./support/prepare-receiz-kai";
 import assert from 'node:assert/strict';import {test} from 'node:test';
 import {createReceizClient,createReceizIdentityKeyFile,receizBase64UrlEncode,sha256ReceizBytes,receizKaiNow,type ReceizClient} from '@receiz/sdk';
 import type {WildzContinuityDatabase} from '../src/lib/storage/wildz-indexed-db';
 import type {WildzMarketSelectionV128,WildzMarketSourceProofV128} from '../src/lib/receiz/wildz-market-source-types-v128';
+
+await prepareTestKai();
 async function module(){const m=await import('../src/lib/receiz/wildz-market-source-repository-v128').catch(()=>null);assert.ok(m,'actual sealed market source repository required');return m;}
 function database(fail=false):WildzContinuityDatabase{const values=new Map<string,unknown>();return {read:async(_s,k)=>structuredClone(values.get(String(k))??null) as never,transaction:async(_s,_mode,run)=>{if(fail)throw Error('storage unavailable');return run({get:async(_s,k)=>structuredClone(values.get(String(k))??null) as never,put:async(_s,v,k)=>{values.set(String(k),structuredClone(v));},delete:async(_s,k)=>{values.delete(String(k));},getAll:async()=>[]});}};}
 const selection:WildzMarketSelectionV128={asset:{kind:'inventory',foodItemIds:['apple:one'],materialLotIds:[],resourceLotIds:[]},semanticIds:['resource:apple:one'],sourceDigest:'a'.repeat(64),summary:'Apple',resourceUnits:1,creatureCount:0};

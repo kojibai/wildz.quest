@@ -1,7 +1,7 @@
 import { rejectedCheckoutOrigin } from "@/lib/receiz/wildz-checkout-dispatch";
 import {readBoundedRequestText} from "@/lib/http/read-bounded-body";
 import {NextRequest,NextResponse} from 'next/server';
-import {receizKaiNow} from '@receiz/sdk';
+import {prepareReceizKai,receizKaiNow} from '@receiz/sdk';
 import {createReceizCommerceAdapter} from '@/lib/receiz/adapter';
 import {resolveWildzMarketFundingAuthority,wildsWalletAuthorityStatusFor} from '@/lib/receiz/wilds-wallet-route-authority';
 import {canonicalWildzAppOrigin} from '@/lib/receiz/wildz-auth-url';
@@ -21,6 +21,7 @@ export async function POST(request:NextRequest){
   // A display destination never changes the saved purchase or funding
   // authority. Restrict it to the two same-origin Market entry surfaces.
   const returnPath=request.headers.get('x-wildz-market-return')==='/market'?'/market':'/';
+  await prepareReceizKai();
   const result=await prepareWildzMarketFundingV128(JSON.parse(text) as WildzMarketFundingRequestV128,authority,{
    origin,embedded:request.headers.get("x-wildz-checkout")==="embedded",returnPath,currentKai:()=>receizKaiNow().pulse,walletSummary:()=>adapter.walletSummary(),checkoutSession:input=>adapter.checkoutSession(input),
    checkout:input=>{checkoutDispatched=true;return adapter.checkout(input);}
