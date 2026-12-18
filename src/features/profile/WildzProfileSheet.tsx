@@ -187,6 +187,7 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
 
   const returning=studio?.returning;
   const [styling, setStyling] = useState(false);
+  const [deliveryStatus,setDeliveryStatus]=useState("");
   const [delivery,setDelivery]=useState<{scope:string;pieces:Piece[]}>();
   useEffect(()=>{
     if(!delivery)return;
@@ -207,11 +208,11 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
     </div>{editable ? <button className="wildz-profile-edit-trigger" aria-label="Edit profile" aria-pressed={editing} onClick={() => setEditing((value) => !value)} type="button"><Pencil aria-hidden="true" size={18} /></button> : null}</header>
 
     {editable && studio && <>
-      <button className="wildz-studio-trigger" style={{position:"relative"}} type="button" aria-haspopup="dialog" disabled={studio.delivering}
-        onClick={() => {setDelivery(undefined);setStyling(true);}}><Shirt size={18}/> {studio.delivering?"Paid · Saving your look…":"Style explorer"}
+      <button className="wildz-studio-trigger" style={{position:"relative"}} type="button" aria-haspopup="dialog"
+        onClick={() => {setDelivery(undefined);setStyling(true);}}><Shirt size={18}/> {studio.delivering?"View wardrobe · Paid":"Style explorer"}
         {delivery?.scope===studio.scope && <EditionWelcome pieces={delivery.pieces}/>}
       </button>
-      {active && styling && !studio.delivering && <Studio key={studio.scope} {...studio} creatures={vaultAssets} onAcquired={pieces=>setDelivery({scope:studio.scope,pieces})} avatar={profile.avatarImageUrl} onClose={() => setStyling(false)} />}
+      {active && styling && <Studio key={studio.scope} {...studio} creatures={vaultAssets} deliveryStatus={deliveryStatus} onDeliveryStatus={setDeliveryStatus} onAcquired={pieces=>setDelivery({scope:studio.scope,pieces})} avatar={profile.avatarImageUrl} onClose={() => setStyling(false)} />}
     </>}
     {body ? <WildsBodyReadout body={body} /> : null}
     {editable && publicationDetailsOpen && publicationStatus !== "published" ? <section className="wildz-profile-publication" aria-label="Profile publication">

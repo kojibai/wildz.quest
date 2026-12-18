@@ -21,6 +21,22 @@ export type StylePurchase = StudioSettlement & {
 // Only locators and appearance preferences are mutable. Each retained original
 // remains byte-exact. Every reopen independently verifies the selected sources.
 export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: WildsWalletBearerOpenPort) {
+  // Start the same SDK open when a stream row lands. Consume it once for
+  // this exact immutable transport object. Nothing is indexed by edition.
+  const opening=new WeakMap<StyleOriginal,ReturnType<typeof openStyle>>();
+  function prepareOriginal(value:unknown){
+    if(!value || typeof value!=="object")return;
+    const original=Object.freeze(value) as StyleOriginal;
+    const task=openStyle(original,artifacts);
+    opening.set(original,task);
+    // The stream may fail before retainPurchase can observe the rejection.
+    void task.catch(()=>{});
+  }
+  function openDelivered(original:StyleOriginal){
+    const task=opening.get(original);
+    opening.delete(original);
+    return task??openStyle(original,artifacts);
+  }
   async function openHead(id:string, sha:string) {
     const source = await openStyle(await database.read("meta",sourceKey(sha)),artifacts);
     if (source.original.artifactSha256 !== sha || source.item.id !== id)
@@ -78,7 +94,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
 
   // A confirmed multi-piece order is either fully held locally or retried as
   // the same payment. Do not expose a partial cart to the next startup.
-  async function retainPurchase(scope:string,owner:string,originals:StyleOriginal[]|"held",order:{purchaseId:string;total:number;editions:string[];leg:{amountPhiMicro:string}},
+  async function retainPurchase(scope:string,owner:string,originals:StyleOriginal[]|"held",order:{purchaseId:string;transferId?:string;total:number;editions:string[];leg:{amountPhiMicro:string}},
     equip?:{selection:Selection;checkCurrent():void}) {
     if(!order.editions.length || (originals!=="held" && (!Array.isArray(originals)||originals.length!==order.editions.length)))
       throw Error("Incomplete Studio delivery.");
@@ -87,28 +103,39 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     // tab reopened. Bind those exact local originals to the saved purchase.
     const held=originals==="held"?await database.read<Heads>("meta",key):undefined;
     const opened=await Promise.all(order.editions.map((id,i)=>originals==="held"
-      ? openHead(id,held?.[id]??"") : openStyle(originals[i],artifacts)));
+      ? openHead(id,held?.[id]??"") : openDelivered(originals[i])));
     const first=opened[0].purchase;
     for (const [i,source] of opened.entries()){
       if (source.item.id!==order.editions[i] || source.derived.ownerReceizId!==owner || source.derived.appendCount!==0 ||
           source.purchase?.purchaseId!==order.purchaseId || source.purchase.totalCents!==order.total || source.purchase.amountPhiMicro!==order.leg.amountPhiMicro ||
-          source.purchase.receiptDigest!==first?.receiptDigest || source.purchase.transferId!==first.transferId)
+          source.purchase.receiptDigest!==first?.receiptDigest || source.purchase.transferId!==first.transferId ||
+          (order.transferId!==undefined && source.purchase.transferId!==order.transferId))
         throw Error("The delivered piece does not match your order.");
     }
+    // A complete new look needs no second head read or equip transaction.
+    // Mixed looks still check every previously owned piece through equipLook.
+    const look=equip && resolveLook(equip.selection,opened.map(source=>source.item));
+    const complete=look && equip && Object.keys(look).length===Object.keys(equip.selection).length;
+    equip?.checkCurrent();
     await database.transaction(["meta"],"readwrite",async tx=>{
       const heads=await tx.get<Heads>("meta",key)??{};
       for (const {original,item} of opened){
         const sha=original.artifactSha256;
         if(held && heads[item.id]===sha)continue;
         if(held || (heads[item.id] && heads[item.id]!==sha))throw Error("This piece already has another owner record.");
-        await tx.put("meta",original,sourceKey(sha));
-        heads[item.id]=sha;
       }
-      if(!held)await tx.put("meta",heads,key);
+      const writes=held?[]:opened.map(({original,item})=>{
+        heads[item.id]=original.artifactSha256;
+        return tx.put("meta",original,sourceKey(original.artifactSha256));
+      });
+      if(!held)writes.push(tx.put("meta",heads,key));
+      if(complete)writes.push(tx.put("meta",equip.selection,lookKey(scope)));
+      await Promise.all(writes);
       const pending="wildz:studio:order:"+scope;
       if((await tx.get<{purchaseId:string}>("meta",pending))?.purchaseId===order.purchaseId)
         await tx.delete("meta",pending);
     });
+    if(complete)return look;
     if(equip){
       equip.checkCurrent();
       // Only this delivery can reuse its verified sources. A changed head
@@ -166,6 +193,11 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
       signal.throwIfAborted();
       return changed;
     });
+  }
+
+  async function hasStyleHeads(keyId:string,ids:readonly string[]){
+    const heads=await database.read<Heads>("meta",headsKey(keyId));
+    return ids.length>0 && ids.every(id=>!!heads?.[id]);
   }
 
   async function missingPurchases(keyId:string,ids:readonly string[],photoId:string){
@@ -306,6 +338,6 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const accepted = await openStyleTransfer(previous,next,buyer,artifacts);
     return retainOpened(scope,buyer,accepted);
   }
-  return {restorePurchases,missingPurchases,readOpeningStyles,readStylePurchases,retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
+  return {restorePurchases,hasStyleHeads,missingPurchases,readOpeningStyles,readStylePurchases,prepareOriginal,retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
 }
-export const {readOpeningStyles,readStylePurchases,retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);
+export const {readOpeningStyles,readStylePurchases,prepareOriginal,retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);

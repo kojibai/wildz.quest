@@ -1,13 +1,14 @@
 import {heldWildzAuthorizationDigest} from "../../lib/receiz/wildz-identity-authorization-artifact";
 import {authorizeWildsWalletReadWithIdentity} from "../play/wallet/wilds-wallet-read-authorization";
 import type {StudioCart} from "./primary";
+import {watchPaidStyles} from "./restore-studio";
 
 type Action = "quote" | "portrait" | "lock" | "deliver" | "release";
 class InterruptedDelivery extends Error {}
 
 // Transport only. Keep completed bytes for this transfer across network retries.
 // retainPurchase independently opens every original before changing Owned.
-async function readOutfit(response:Response,ids:string[],parts:Map<string,unknown>,progress?:(count:number)=>void) {
+async function readOutfit(response:Response,ids:string[],parts:Map<string,unknown>,progress?:RequestOptions["onProgress"]) {
   const interrupted=()=>new InterruptedDelivery("Payment verified. Resume this delivery without paying again.");
   const reader=response.body?.getReader();
   if(!reader)throw interrupted();
@@ -28,7 +29,7 @@ async function readOutfit(response:Response,ids:string[],parts:Map<string,unknow
         if(row.error)throw Error(row.error);
         if(!ids.includes(row.id)||parts.has(row.id)||!row.original)throw Error("Unexpected Studio edition.");
         parts.set(row.id,row.original);
-        progress?.(parts.size);
+        progress?.(parts.size,row.original);
       }
     }
     if(tail || parts.size!==ids.length)throw interrupted();
@@ -50,18 +51,47 @@ async function backoff(ms:number){
   });
 }
 
-export async function studioRequest(owner:string,keyId:string,cart:StudioCart,action:Action,extra:object={},
-  options:{checkCurrent?:()=>void; onRefresh?:()=>void; onRefreshed?:()=>void; onPaid?:(transferId:string)=>void; onProgress?:(count:number)=>void; resumeDelivery?:()=>Promise<boolean>; fetcher?:typeof fetch; authorize?:(key:string)=>Promise<boolean>}={}) {
+type RequestOptions={
+  checkCurrent?:()=>void; onRefresh?:()=>void; onRefreshed?:()=>void;
+  onPaid?:(transferId:string)=>void; onProgress?:(count:number,original:unknown)=>void;
+  resumeDelivery?:()=>Promise<boolean>; fetcher?:typeof fetch;
+  authorize?:(key:string)=>Promise<boolean>; watch?:typeof watchPaidStyles;
+};
+export async function studioRequest(owner:string,keyId:string,cart:StudioCart,action:Action,extra:object={},options:RequestOptions={}) {
+  if(action!=="deliver" || !cart.ids.length || (!options.watch && typeof window==="undefined"))
+    return send(owner,keyId,cart,action,extra,options);
+  const controller=new AbortController();
+  const {signal}=controller;
+  const parts=new Map<string,unknown>();
+  let recovered!:(result:{originals:unknown})=>void;
+  const restored=new Promise<{originals:unknown}>(resolve=>{recovered=resolve;});
+  const stream=send(owner,keyId,cart,action,extra,{
+    ...options,
+    checkCurrent:()=>{signal.throwIfAborted();options.checkCurrent?.();},
+    onPaid:transferId=>{
+      options.onPaid?.(transferId);
+      (options.watch??watchPaidStyles)(keyId,owner,cart.ids,signal,originals=>recovered({originals}),parts);
+    }
+  },signal,parts);
+  try{
+    return await Promise.race([stream,restored]);
+  }finally{
+    // Whichever transport completes first, stop its sibling before custody.
+    controller.abort();
+  }
+}
+
+async function send(owner:string,keyId:string,cart:StudioCart,action:Action,extra:object,options:RequestOptions,stop?:AbortSignal,parts=new Map<string,unknown>()) {
   const payload={owner,keyId,cart,action,...extra};
   const outfit=action==="deliver" && cart.ids.length>1;
-  const parts=new Map<string,unknown>();
   let verifiedTransfer:string|undefined;
   const read=async()=>{
     const artifactDigest=action==="quote"?await heldWildzAuthorizationDigest(keyId):undefined;
     const remaining=outfit?cart.ids.filter(id=>!parts.has(id)):undefined;
     const body=JSON.stringify({...payload,artifactDigest,remaining});
     options.checkCurrent?.();
-    const signal=AbortSignal.timeout(outfit?110_000:action==="deliver"?30_000:12_000);
+    const deadline=AbortSignal.timeout(outfit?110_000:action==="deliver"?30_000:12_000);
+    const signal=stop?AbortSignal.any([stop,deadline]):deadline;
     try {
       const response=await (options.fetcher??fetch)("/api/wilds/wardrobe/purchase",{
         method:"POST",credentials:"same-origin",redirect:"error",headers:{"content-type":"application/json"},

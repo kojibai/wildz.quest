@@ -12,7 +12,7 @@ import {openPhotoPass,passKey} from "./photo-pass";
 import {studioOrder, primaryDesigns, type StudioCart} from "./primary";
 import type {WildzMarketConnectQuoteV128} from "../../lib/receiz/wildz-market-quote-v128";
 import {studioRequest} from "./studio-request";
-import {retainPurchase} from "./custody";
+import {prepareOriginal,retainPurchase} from "./custody";
 import {WildzPrice} from "../market/WildzPrice";
 import {formatWildsUsdCents} from "../play/wallet/wilds-wallet-format";
 import {type Look,type Selection} from "./styles";
@@ -25,7 +25,7 @@ export async function readPhotoPass(keyId:string,owner:string){
   const held=await db.read("meta",passKey(keyId));
   return held ? !!await openPhotoPass(held,keyId,owner) : false;
 }
-export type StudioDelivery = {checkCurrent():void; finish(verified?:Look):void};
+export type StudioDelivery = {checkCurrent():void; status?(message:string):void; finish(verified?:Look):void};
 export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBusy,busy,save,onRate,resuming,onBeans,prepareOnOpen,details,notice,held,onSettled}:{
   onSettled?():StudioDelivery;
   details?():void;notice?:string;held?:boolean;
@@ -62,6 +62,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
     setStep(phase==="pay"?"Authorizing…":phase==="resume"?"Finding order…":phase==="fund"?"Opening card…":details?"Pricing…":"Reviewing…");
     setNote(phase==="fund"?"Preparing card checkout…":phase==="pay"?"Confirming the payment to @wildz…":phase==="resume"?"Checking your saved order…":"Checking your wallet and the selected pieces…");
     let deliveryHost:StudioDelivery|undefined;
+    let confirmedTransfer:string|undefined;
     const current=()=>{
       if(deliveryHost)deliveryHost.checkCurrent();
       else if(!live.current)throw Error("Reopen the original explorer’s Studio.");
@@ -88,13 +89,19 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
       current();
       const request=(action:Parameters<typeof studioRequest>[3],extra?:object,resumeDelivery?:()=>Promise<boolean>)=>studioRequest(owner,keyId,cart,action,extra,{
         resumeDelivery,
-        checkCurrent:current,onPaid:()=>{
+        checkCurrent:current,onPaid:transferId=>{
+          confirmedTransfer=transferId;
           setPaid(true);setStep("Delivering…");setNote("Payment verified · Adding your pieces to Owned…");
           // The shell can take over the *same* paid stream after Studio
           // unmounts. No sign, lock, send or new review runs after handoff.
           if(!cart.beans && !cart.photo && cart.ids.length && onSettled)deliveryHost=onSettled();
-        },onProgress:count=>{
+        },onProgress:(count,original)=>{
           current();
+          prepareOriginal(original);
+          if(deliveryHost){
+            deliveryHost.status?.("Paid · Received "+count+" of "+cart.ids.length+" pieces");
+            return;
+          }
           setStep("Delivering…");
           setNote("Payment verified · Received "+count+" of "+cart.ids.length+" pieces");
         },onRefresh:()=>{setStep("Connecting…");setNote("Refreshing your wallet session…");},
@@ -280,6 +287,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         current();
         if(saved?.purchaseId!==order.purchaseId ||
            (saved.deliveryAttempt??saved.staged?.attempt)!==receipt.attempt)return false;
+        deliveryHost?.status?.("Paid · Resuming delivery…");
         setStep("Resuming…");setNote("Finishing your saved order. No new payment will be sent.");
         return true;
       });
@@ -300,6 +308,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
           "No transfer recorded. Confirm the updated amount to pay @wildz using the same payment reference.");
         return;
       }
+      deliveryHost?.status?.("Paid · Verifying your look…");
       setStep("Saving…");setNote("Verifying your originals on this device…");
       if(cart.beans)return await finishBeans(delivery.beans,pending);
       if(cart.photo){
@@ -311,7 +320,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         });
         current();onComplete();return;
       }
-      const equipped=await retainPurchase(scope,owner,delivery.originals,order,{selection:pending.selection,checkCurrent:current});
+      const equipped=await retainPurchase(scope,owner,delivery.originals,{...order,transferId:confirmedTransfer},{selection:pending.selection,checkCurrent:current});
       current();
       if(deliveryHost)deliveryHost.finish(equipped);
       else onComplete(equipped);

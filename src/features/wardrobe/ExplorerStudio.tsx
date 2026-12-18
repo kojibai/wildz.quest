@@ -21,6 +21,8 @@ import css from "./studio.module.css";
 
 export type StudioProps = {
   delivering?:boolean;
+  deliveryStatus?:string;
+  onDeliveryStatus?(status:string):void;
   onSettled?(preview:Look):StudioDelivery;
   creatures?: readonly PortableCardAsset[];
   onAcquired?(pieces:Piece[]):void;
@@ -50,7 +52,8 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   const [resumeOrder,setResumeOrder]=useState<Awaited<ReturnType<typeof readStudioOrder>>>();
   const [review, setReview] = useState(false);
   const resuming=!!resumeOrder && (review || photo);
-  const [closet, setCloset] = useState(false);
+  const browsingDelivery=useRef(!!props.delivering);
+  const [closet, setCloset] = useState(!!props.delivering);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState("");
@@ -144,11 +147,11 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       setIssued(issued);
       setDraft(draft?{ids:draft,designs}:null);
       setOriginal(equipped);
+      setResumeOrder(order);
       if (!changed.current) {
         setLook(equipped);
-        setResumeOrder(order);
         if (order?.cart.photo) setPhoto(true);
-        else if (order) {
+        else if (order && !browsingDelivery.current) {
           setLook(resolveLook(order.selection,[...pieces,...catalog,...previewDesigns(character.digest,order.cart.designs,issued)]));
           setReview(true);
         }
@@ -156,7 +159,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       setReady(true);
     }).catch(() => { if (current) setNotice("Couldn’t open your wardrobe. Your saved look is unchanged."); });
     return () => { current = false; };
-  }, [scope, ownerHandle,catalog,studioRevision,character.digest]);
+  }, [scope, ownerHandle,catalog,studioRevision,character.digest,props.delivering]);
 
   async function issue() {
     if (ownerHandle !== tailor || !house || busy || !ready || issued.has(house.id)) return;
@@ -304,8 +307,8 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       </> : <>
         <div className={css.tabs}>
           <button aria-pressed={!closet} onClick={() => {setCloset(false);setPage(0);}}>For you</button>
-          <button disabled={!ready} onClick={()=>setPhoto(true)}>Photo Face</button>
-          <button aria-pressed={closet} onClick={() => {setCloset(true);setPage(0);}}>Owned · {owned.length}</button>
+          <button disabled={!ready || props.delivering} onClick={()=>setPhoto(true)}>Photo Face</button>
+          <button aria-pressed={closet} onClick={() => {setCloset(true);setPage(0);}}>Owned · {ready?owned.length:'…'}</button>
         </div>
         <div className={css.rail}>
           <label className={css.jump} title="Browse all categories">
@@ -357,7 +360,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
               setHouse(pending ?? selected ?? visible[0]);
             }}>{pending ? "Resume house edition" : "Create house edition"}</button>}
           <div className={css.pieces} {...pageTurn}>
-            {closet && <button disabled={!ready || busy} onClick={() => importer.current?.click()}><Upload size={18}/> Restore piece</button>}
+            {closet && <button disabled={!ready || busy || props.delivering} onClick={() => importer.current?.click()}><Upload size={18}/> Restore piece</button>}
             {[undefined,...visible].map((item,index) =>
               <button key={item?.id ?? "base"} aria-pressed={item?.id === selected?.id}
                 style={{"--ink":item?.color ?? "#b5cbc4", "--shade":item?.contrast ?? "#192729"} as CSSProperties}
@@ -394,7 +397,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
             <p>Trail 1–500 · 1×<br/>Uncommon 501–800 · 1.5×<br/>Rare 801–950 · 3×<br/>Mythic 951–990 · 6×<br/>Eternal 991–1,000 · 12×</p>
             <p>Celestial · 25×<br/>Sovereign · 50×</p>
           </details>
-          {closet && !count && <p>Your {labels[slot].toLowerCase()} will appear here.</p>}
+          {closet && ready && !count && <p>Your {labels[slot].toLowerCase()} will appear here.</p>}
         </div>
       </>}
     </div>
@@ -402,12 +405,17 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       const file = event.target.files?.[0]; event.target.value = "";
       if (file) void restore(file);
     }}/>
-    {!house && !photo && ready && ownerHandle!==tailor && (resuming || (!resumeOrder && total>0 && !reserved)) ? <StudioPurchase
+    {props.delivering ? <footer>
+      <div><p role="status">{notice || props.deliveryStatus || "Paid · Receiving your look…"}</p>
+      <button className={css.primary} onClick={onClose}>Done</button></div>
+    </footer> : !house && !photo && ready && ownerHandle!==tailor && (resuming || (!resumeOrder && total>0 && !reserved)) ? <StudioPurchase
       onSettled={props.onSettled && (()=>{
         const host=props.onSettled!({...look,portrait:props.equipped?.portrait});
+        props.onDeliveryStatus?.("Paid · Receiving your look…");
         onClose();
         return {
           checkCurrent:host.checkCurrent,
+          status:props.onDeliveryStatus,
           finish(saved){
             host.finish(saved);
             if(saved){
