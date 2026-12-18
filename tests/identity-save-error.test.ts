@@ -27,3 +27,8 @@ test("save diagnostics never echo arbitrary exception contents", () => {
   }
   assert.match(identitySaveErrorMessage(new Error("wilds_native_save_cancelled")), /^Save cancelled/);
 });
+
+test("a missing or invalid signed Kai reading gets a specific recovery message", () => {
+  assert.match(identitySaveErrorMessage(new Error("KAI_RECONNECT_REQUIRED")), /verified Kai reading.*Reconnect/);
+  assert.match(identitySaveErrorMessage(new Error("KAI_HEAD_INVALID")), /verify the Kai reading/);
+});

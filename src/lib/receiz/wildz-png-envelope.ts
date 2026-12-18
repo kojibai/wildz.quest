@@ -64,10 +64,14 @@ export function wildzPngTextChunks(bytes: Uint8Array) {
   return { pngBasis: bytes.slice(0, end), trailer: bytes.slice(end), chunks };
 }
 
+export function inspectWildzPngProof(bytes: Uint8Array) {
+  let hasProof = false;
+  const end = inspectEnvelope(bytes, chunk => { if (chunk.keyword === "receiz.proof_bundle") hasProof = true; });
+  return { hasProof, end };
+}
+
 export function hasWildzCanonicalPngProof(bytes: Uint8Array) {
-  let found = false;
-  inspectEnvelope(bytes, chunk => { if (chunk.keyword === "receiz.proof_bundle") found = true; });
-  return found;
+  return inspectWildzPngProof(bytes).hasProof;
 }
 
 /** Only use after canonical admission; compare the result with its payload digest. */

@@ -8,8 +8,11 @@ let worker: Worker | undefined;
 let sequence = 0;
 let retireWhenIdle = false;
 const pending = new Map<number, { command: "ready" | "enroll" | "seal"; resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
-function request(command: "ready" | "enroll" | "seal", input?: Parameters<Sealer["seal"]>[0]): Promise<unknown> {
-  if (typeof window === "undefined" || !window.indexedDB) return Promise.reject(new Error("wildz_local_signer_storage_unavailable"));
+function signerStorageAvailable() {
+  return typeof window !== "undefined" && !!window.indexedDB;
+}
+function request(command: "ready" | "enroll" | "seal", input?: Parameters<Sealer["seal"]>[0], allowEnrollment = false): Promise<unknown> {
+  if (!signerStorageAvailable()) return Promise.reject(new Error("wildz_local_signer_storage_unavailable"));
   if (!worker) {
     worker = new Worker(new URL("./seal.worker.ts", import.meta.url), { type: "module" });
     const activeWorker = worker;
@@ -24,7 +27,12 @@ function request(command: "ready" | "enroll" | "seal", input?: Parameters<Sealer
         worker = undefined;
         retireWhenIdle = false;
       }
-      if (event.data.error) entry.reject(new Error(event.data.error)); else entry.resolve(event.data.result);
+      // v130 ready() is local-only. A worker cannot read the page's Kai
+      // receipt. Defer warmup and let explicit Save run the SDK's connected
+      // check on the same signer. Never swallow an enrollment or seal error.
+      if (entry.command === "ready" && event.data.error === "KAI_RECONNECT_REQUIRED") entry.resolve(false);
+      else if (event.data.error) entry.reject(new Error(event.data.error));
+      else entry.resolve(event.data.result);
     };
     worker.onerror = (event) => { if (worker === activeWorker) reset(new Error(`wildz_local_seal_worker_failed${event.message ? `: ${event.message}` : ""}`)); };
     worker.onmessageerror = () => { if (worker === activeWorker) reset(new Error("wildz_local_seal_worker_failed")); };
@@ -33,7 +41,7 @@ function request(command: "ready" | "enroll" | "seal", input?: Parameters<Sealer
     const id = ++sequence;
     const timer = setTimeout(() => reset(new Error("wildz_local_seal_timeout")), 120_000);
     pending.set(id, { command, resolve, reject, timer });
-    try { worker!.postMessage({ id, command, ...(input ? { input } : {}) }); }
+    try { worker!.postMessage({ id, command, ...(input ? { input, allowEnrollment } : {}) }); }
     catch (error) { reset(error instanceof Error ? error : new Error("wildz_local_seal_worker_failed")); }
   });
 }
@@ -50,10 +58,10 @@ export async function prepareWildzLocalCardSealer() {
   if (!await request("ready")) await request("enroll");
 }
 export async function sealWildzOwnedCardBlob(payload: Blob, filename: string, kind: WildzGameImageKind, options: { allowEnrollment?: boolean } = {}) {
-  if (options.allowEnrollment !== false) await prepareWildzLocalCardSealer();
-  else if (!await request("ready")) throw new Error("offline_seal_enrollment_required");
-  const session = await createWildzIdentityRepository().active();
-  return sealWildzCardLocally({ kind, mapOwner: session?.username ?? undefined,
-    payload: new Uint8Array(await payload.arrayBuffer()), filename,
-    sealer: { seal: async input => await request("seal", input) as WildzCardSealResult } });
+  if (!signerStorageAvailable()) throw new Error("wildz_local_signer_storage_unavailable");
+  const explicit = options.allowEnrollment !== false;
+  if (!explicit && !await request("ready")) throw new Error("offline_seal_enrollment_required");
+  return sealWildzCardLocally({ kind, payload, filename,
+    mapOwner: async () => (await createWildzIdentityRepository().active())?.username ?? undefined,
+    sealer: { seal: async input => await request("seal", input, explicit) as WildzCardSealResult } });
 }

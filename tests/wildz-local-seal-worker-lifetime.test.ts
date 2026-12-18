@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { prepareWildzLocalCardSealer, readWildzLocalSealerReadiness } from "../src/lib/receiz/local-seal/browser";
+import { embedWildsMapInPng } from "../src/features/play/wilds-map-image";
+import { prepareWildzLocalCardSealer, readWildzLocalSealerReadiness, sealWildzOwnedCardBlob } from "../src/lib/receiz/local-seal/browser";
 
 // Substitute only the Worker transport. The real browser client owns requests,
 // errors, setup ordering and resource lifetime; canonical proofs are covered by
@@ -8,18 +9,21 @@ import { prepareWildzLocalCardSealer, readWildzLocalSealerReadiness } from "../s
 function browserWorkerFixture() {
   const descriptors = new Map(["window", "Worker"].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   const workers: TestWorker[] = [];
+  let posted!: () => void;
+  const firstPost = new Promise<void>(resolve => { posted = resolve; });
   let rejectPosts = false;
   class TestWorker {
     onmessage: ((event: { data: { id: number; result?: unknown; error?: string } }) => void) | null = null;
     onerror: ((event: { message: string }) => void) | null = null;
     onmessageerror: (() => void) | null = null;
-    messages: { id: number; command: string; input?: unknown }[] = [];
+    messages: { id: number; command: string; input?: unknown; allowEnrollment?: boolean }[] = [];
     terminations = 0;
     failPost = false;
     constructor() { workers.push(this); }
     postMessage(message: TestWorker["messages"][number]) {
       if (this.failPost || rejectPosts) throw new Error("test_worker_post_failed");
       this.messages.push(message);
+      posted();
     }
     terminate() { this.terminations++; }
     reply(index: number, result: unknown, error?: string) {
@@ -28,7 +32,7 @@ function browserWorkerFixture() {
   }
   Object.defineProperty(globalThis, "window", { configurable: true, value: { indexedDB: {} } });
   Object.defineProperty(globalThis, "Worker", { configurable: true, value: TestWorker });
-  return { workers, rejectPosts: () => { rejectPosts = true; },
+  return { workers, firstPost, rejectPosts: () => { rejectPosts = true; },
     restore() {
       // Clears any failed-test request deadline without a production test API.
       workers.at(-1)?.onerror?.({ message: "test_cleanup" });
@@ -129,5 +133,41 @@ test("a late error from a completed signing worker cannot cancel a newer Save op
     f.workers[1]!.reply(0, true);
     assert.equal(await second, true);
     assert.equal(f.workers[1]!.terminations, 0);
+  } finally { f.restore(); }
+});
+
+test("a cold v130 signer defers warmup and leaves the same worker available for explicit recovery", async () => {
+  const f = browserWorkerFixture();
+  try {
+    const warm = readWildzLocalSealerReadiness();
+    const worker = f.workers[0]!;
+    worker.reply(0, undefined, "KAI_RECONNECT_REQUIRED");
+    assert.equal(await warm, false);
+    assert.deepEqual(worker.messages.map(m => m.command), ["ready"]);
+    const setup = prepareWildzLocalCardSealer();
+    worker.reply(1, undefined, "KAI_RECONNECT_REQUIRED");
+    await Promise.resolve();
+    assert.deepEqual(worker.messages.map(m => m.command), ["ready", "ready", "enroll"]);
+    worker.reply(2, undefined, "KAI_RECONNECT_REQUIRED");
+    await assert.rejects(setup, /KAI_RECONNECT_REQUIRED/);
+    assert.equal(f.workers.length, 1);
+    assert.equal(worker.terminations, 0);
+  } finally { f.restore(); }
+});
+
+test("explicit Save sends one seal command without a redundant readiness check or identity lookup", async () => {
+  const f = browserWorkerFixture();
+  try {
+    const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
+    const bytes = embedWildsMapInPng(png, { version: 1, rows: [{ z: 0, ranges: [{ minX: 0, maxX: 4 }] }], siteKeys: [] });
+    const blob = new Blob([bytes.slice().buffer], { type: "image/png" });
+    const result = assert.rejects(sealWildzOwnedCardBlob(blob, "map.png", "map"), /KAI_RECONNECT_REQUIRED/);
+    await Promise.race([f.firstPost, result]);
+    const worker = f.workers[0]!;
+    assert.deepEqual(worker.messages.map(m => [m.command, m.allowEnrollment]), [["seal", true]]);
+    worker.reply(0, undefined, "KAI_RECONNECT_REQUIRED");
+    await result;
+    assert.equal(worker.messages.length, 1);
+    assert.equal(worker.terminations, 1);
   } finally { f.restore(); }
 });

@@ -5,6 +5,10 @@ export function identitySaveErrorMessage(cause: unknown) {
     return "Upload your Identity Seal first, then save the continuity seal again.";
   if (code === "wilds_native_save_cancelled") return "Save cancelled. Your Identity Seal is ready to save again.";
   if (code === "wildz_identity_passphrase_required") return "Enter your Identity Seal’s passphrase to save it.";
+  if (code === "KAI_RECONNECT_REQUIRED")
+    return "Save needs a verified Kai reading. Reconnect and try Save game again. Keep this app installed.";
+  if (code === "KAI_HEAD_INVALID")
+    return "The SDK could not verify the Kai reading. Try Save game again. Keep this app installed.";
   const enrollment = /^offline_seal_enrollment_failed:([1-5]\d{2})$/.exec(code);
   if (enrollment) return `Signing-device setup could not finish (HTTP ${enrollment[1]}). Retry Save when Receiz is reachable.`;
   if (code === "wildz_local_enrollment_unreachable")

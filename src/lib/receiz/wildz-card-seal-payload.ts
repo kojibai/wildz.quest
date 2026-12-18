@@ -11,7 +11,7 @@ export function hasWildzCardSealPayload(bytes: Uint8Array) {
 /** Run before Record -> Seal: PNG canonicalization does not bind trailing bytes. */
 export async function packWildzCardSealPayload(bytes: Uint8Array) {
   const { pngBasis, trailer } = splitWildzPngEnvelope(bytes);
-  if (hasWildzCardSealPayload(pngBasis)) throw new Error("wildz_card_payload_already_packed");
+  if (readWildzPngPayloadChunks(pngBasis, KEY).length) throw new Error("wildz_card_payload_already_packed");
   if (!trailer.length) return bytes;
   // Expose the same identity through the SDK's standard PNG namespace so other
   // Receiz applications can read the verified payload without Wildz decoding.

@@ -153,7 +153,7 @@ function makeChunk(type: string, data: Uint8Array) {
 /** Lossless application payload chunk; never use this to modify a sealed artifact. */
 export function withWildzPngPayloadChunk(source: Uint8Array, keyword: string, value: string | null) {
   const prefix = `${keyword}\0`;
-  const chunks = parsePng(source).filter(chunk => !(chunk.type === "tEXt"
+  const chunks = parsePng(source, true).filter(chunk => !(chunk.type === "tEXt"
     && new TextDecoder().decode(chunk.data).startsWith(prefix)));
   if (value !== null) chunks.splice(chunks.length - 1, 0, { type: "tEXt", data: new TextEncoder().encode(prefix + value) });
   return concatBytes([PNG_SIGNATURE, ...chunks.map(chunk => makeChunk(chunk.type, chunk.data))]);
@@ -161,7 +161,7 @@ export function withWildzPngPayloadChunk(source: Uint8Array, keyword: string, va
 
 export function readWildzPngPayloadChunks(source: Uint8Array, keyword: string) {
   const prefix = `${keyword}\0`;
-  return parsePng(source).filter(chunk => chunk.type === "tEXt")
+  return parsePng(source, true).filter(chunk => chunk.type === "tEXt")
     .map(chunk => new TextDecoder().decode(chunk.data)).filter(text => text.startsWith(prefix))
     .map(text => text.slice(prefix.length));
 }

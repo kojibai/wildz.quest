@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createReceizIdentityKeyFile, verifyReceizArtifact, readReceizIdentityArtifact } from "@receiz/sdk";
 import { packWildzCardSealPayload, unpackWildzCardSealPayload } from "../src/lib/receiz/wildz-card-seal-payload";
-import { withWildzPngPayloadChunk, embedPortableVaultInPng, createReceizProofObjectArtifact } from "../src/features/play/card-export";
+import { withWildzPngPayloadChunk, readWildzPngPayloadChunks, embedPortableVaultInPng, createReceizProofObjectArtifact } from "../src/features/play/card-export";
 import { createWildzIdentityBoundPlayerVault } from "../src/lib/receiz/wildz-identity-vault-binding";
 import { createWildsPlayerVault } from "../src/features/play/wilds-player-vault";
 import { initialPlayState } from "../src/features/play/game-state";
@@ -51,4 +51,17 @@ test("seal payload preserves the complete signed envelope and unknown PNG namesp
   await assert.rejects(unpackWildzCardSealPayload(tampered), /binding_invalid/);
   assert.notEqual((await verifyReceizArtifact(packed)).status, "verified-artifact", "packing cannot create a canonical seal");
   await assert.rejects(openWildzSealedCard({ bytes: packed, mimeType: "image/png" }), /verification_failed/);
+});
+
+test("synchronous save metadata reads borrow the PNG body and return independent output", () => {
+  const source = withWildzPngPayloadChunk(png, "other.application", "x".repeat(1024 * 1024));
+  const original = source.slice.bind(source);
+  let copied = 0;
+  source.slice = (start, end) => { const copy = original(start, end); copied += copy.length; return copy; };
+  const written = withWildzPngPayloadChunk(source, "fixture", "one");
+  assert.deepEqual(readWildzPngPayloadChunks(source, "fixture"), []);
+  assert.ok(copied < 1024, "no full image copy for metadata reads");
+  source.fill(0);
+  assert.deepEqual(readWildzPngPayloadChunks(written, "fixture"), ["one"]);
+  assert.equal(readWildzPngPayloadChunks(written, "other.application")[0]?.length, 1024 * 1024);
 });
