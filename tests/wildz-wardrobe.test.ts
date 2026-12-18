@@ -1284,3 +1284,14 @@ test("collector construction fits all forms in two indexed meshes and leaves the
   }
   plain.dispose();
 });
+
+test("nearby published original outfits and portrait changes invalidate the visual hint", async()=>{
+  const {fieldLookHint, validFieldHint}=await import("../src/features/wardrobe/field-look");
+  assert.equal(fieldLookHint(undefined),undefined);
+  assert.ok(validFieldHint(fieldLookHint({})));
+  const portrait={version:"wildz.face-fit.v1",skin:"#996655",jaw:.8,cheek:.98,faceHeight:1,temple:.97,eyeSpacing:.08,
+    eyeSize:.033,eyeHeight:.54,eyeTilt:.02,noseWidth:.03,noseLength:.04,mouthWidth:.05,lipFullness:.01,chin:.011,browTilt:.01} as const;
+  assert.notEqual(fieldLookHint({portrait}),fieldLookHint({}));
+  assert.notEqual(fieldLookHint({portrait}),fieldLookHint({portrait:{...portrait,jaw:.86}}));
+  assert.equal(fieldLookHint({portrait}),fieldLookHint({portrait:JSON.parse(JSON.stringify(portrait))}));
+});

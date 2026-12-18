@@ -326,6 +326,7 @@ export function WildsExplorer({
   onBootPlant,
   sceneFloorY = 0,
   remote = false,
+  detailed = !remote,
   remoteTravel,
   running = false,
   crouched = false,
@@ -355,6 +356,7 @@ export function WildsExplorer({
   groundSurfaceAt?: (x: number, z: number) => number;
   sceneFloorY?: number;
   remote?: boolean;
+  detailed?: boolean;
   remoteTravel?: MutableRefObject<{moving:boolean}>;
   running?: boolean;
   crouched?: boolean;
@@ -400,14 +402,16 @@ export function WildsExplorer({
   const appearance = look ? dress(baseAppearance, look) : baseAppearance;
   const panels=look?.outfit && look.outfit.pattern>=firstPattern ? look.outfit : undefined;
   const brooch=look?.trim && look.trim.pattern>=firstPattern ? look.trim : undefined;
-  const fit=remote ? undefined : look?.portrait;
+  // Remote looks already contain only the public, bounded proportions.
+  const fit=look?.portrait;
+  const simplified = !detailed;
   const anatomy=useMemo(()=>projectWildsExplorerAnatomy(identityKey??character?.identityRef??`wildz:explorer:${style}`,fit),[identityKey,character?.identityRef,style,fit]);
   const clothTexture=useWildsCharacterTexture("cloth");
   const skinTexture=useWildsNaturalTexture("skin"),hairTexture=useWildsCharacterTexture("fur");
   const hair = useMemo(() => projectWildsExplorerHair(anatomy.fingerprint, appearance.hair, appearance.hairProfile, proofRender?.character.digest),
     [anatomy.fingerprint, appearance.hair, appearance.hairProfile, proofRender?.character.digest]);
-  const faceGeometry=useMemo(()=>createWildsExplorerFace(anatomy,appearance.skin,hair.color,remote),[anatomy,appearance.skin,hair.color,remote]);
-  const faceSurface=useMemo(()=>createWildsFaceMaterial(skinTexture, .64, remote ? 0 : .0025),[skinTexture,remote]);
+  const faceGeometry=useMemo(()=>createWildsExplorerFace(anatomy,appearance.skin,hair.color,simplified),[anatomy,appearance.skin,hair.color,simplified]);
+  const faceSurface=useMemo(()=>createWildsFaceMaterial(skinTexture, .64, simplified ? 0 : .0025),[skinTexture,simplified]);
   const blinkProfile=useMemo(()=>projectWildsBlinkProfile(anatomy.fingerprint,anatomy.detail.blinkMs),[anatomy]);
   const outfitWidth = appearance.outfitProfile === "canopy-guard" ? 1.08 : appearance.outfitProfile === "rift-scout" ? .92 : 1;
   const torsoWidth = outfitWidth * (renderStyle === "female" ? .86 : 1);
@@ -430,15 +434,15 @@ export function WildsExplorer({
     material.roughness = appearance.materialRoughness;
   }, [trousers, clothTexture, trouserColor, appearance.materialRoughness, readability.actorEmissive]);
   useEffect(() => () => { trousers.mesh.skeleton.dispose(); trousers.material.dispose(); }, [trousers]);
-  const showMark=!remote || !!look?.trim;
+  const showMark=detailed || !!look?.trim;
   const chestMark = useMemo(() => !showMark ? null : createWildsExplorerChestMark(torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed, appearance.signatureMark),
     [torsoGeometry, torsoWidth, torsoDepth, appearance.signatureSeed, appearance.signatureMark, showMark]);
   useEffect(() => () => chestMark?.dispose(), [chestMark]);
   const handLamp=useRef<THREE.Group>(null);
   const handGeometry=useMemo(()=>({
-    left:createWildsExplorerHand(anatomy,appearance.skin,-1,remote),
-    right:createWildsExplorerHand(anatomy,appearance.skin,1,remote)
-  }),[anatomy,appearance.skin,remote]);
+    left:createWildsExplorerHand(anatomy,appearance.skin,-1,simplified),
+    right:createWildsExplorerHand(anatomy,appearance.skin,1,simplified)
+  }),[anatomy,appearance.skin,simplified]);
   const handMaterial=useMemo(()=>new THREE.MeshStandardMaterial({vertexColors:true,roughness:.64}),[]);
   useEffect(() => () => faceGeometry.dispose(), [faceGeometry]);
   useEffect(() => () => torsoGeometry.dispose(), [torsoGeometry]);

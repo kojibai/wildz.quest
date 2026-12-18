@@ -183,3 +183,21 @@ describe("canonical player-facing Arena adapter", () => {
     assert.equal(result?.canonical?.kai.uPulse, terminal.canonical.kai.uPulse);
   });
 });
+
+it("trainer impacts follow actual vitality loss, independent of tag order and repeat projections",async()=>{
+  const {arenaImpacts,arenaRivalAppearance,mortalArenaRivalCreature} = await import("../src/features/games/mortal-arena/presentation");
+  const state=projectCanonicalArenaState(createCanonicalArenaSession({roster,path,opponent}));
+  const next=structuredClone(state);
+  next.tick++;
+  next.sides[0].activeIndex=1;
+  assert.equal(arenaImpacts(state,next),undefined);
+  next.sides[0].fighters[0]!.vitality-=5;
+  next.sides[1].fighters[0]!.vitality-=17;
+  assert.deepEqual(arenaImpacts(state,next)?.map(hit=>[hit.receiving,hit.damage]),[[0,5],[1,17]]);
+  assert.equal(arenaImpacts(next,next),undefined);
+  const form=mortalArenaRivalCreature("Grove","voltray-2");
+  assert.equal(form.formId,"voltray-2");
+  const appearance=arenaRivalAppearance(form.formId,next.sides[1].fighters[0]!.definitionDigest);
+  assert.ok(appearance?.face && appearance.anatomy.appendages.wings);
+  assert.deepEqual(arenaRivalAppearance(form.formId,state.sides[1].fighters[0]!.definitionDigest),appearance);
+});

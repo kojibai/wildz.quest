@@ -18,9 +18,10 @@ import type { CanonicalMortalAdmission } from "./canonical-adapter";
 import type { ArenaSettlement } from "./settlement";
 import { useMortalArena } from "./use-mortal-arena";
 
-export function MortalArenaExperience({ card, roster, opponent = null, mode = "adventure", mortalAdmission, resultPresentation = "arena", onExit, onUnlock, onCommit, onAudioCue }: {
+export function MortalArenaExperience({ card, roster, trainerFormId, opponent = null, mode = "adventure", mortalAdmission, resultPresentation = "arena", onExit, onUnlock, onCommit, onAudioCue }: {
   card: PortableCardAsset;
   roster: readonly PortableCardAsset[];
+  trainerFormId?: string;
   opponent?: ArenaCampaignOpponent | null;
   mode?: ArenaMode;
   mortalAdmission?: CanonicalMortalAdmission;
@@ -99,7 +100,7 @@ export function MortalArenaExperience({ card, roster, opponent = null, mode = "a
         }} onExit={onExit} /> : null}
         {arena.unavailableReason && (!requiresCovenant || covenantAccepted) ? <div className="mortal-arena-retired" role="status"><Icons.seal size={38} /><span>Verified admission required</span><h3>{mode === "ranked" ? "Ranked is unavailable without global authority." : "This Mortal match has not received its exact signed covenant."}</h3><p>No competitive or irreversible match can start from a local assertion.</p><button onClick={onExit} type="button">Return to the Wilds</button></div> : null}
         {retired ? <div className="mortal-arena-retired" role="status"><Icons.star size={38} /><span>Memorial seal</span><h3>{card.manifest.name} has completed their final chapter.</h3><p>Their card and full history remain in your Vault. They cannot enter another match.</p><button onClick={onExit} type="button">Return to the Wilds</button></div> : null}
-        <MortalArenaScene state={arena.state} roster={admittedRoster} opponent={arena.opponent} qualityProfile={qualityProfile} impactTick={arena.impactTick} onFrameSample={reportFrameSample} />
+        <MortalArenaScene trainerFormId={trainerFormId} state={arena.state} roster={admittedRoster} opponent={arena.opponent} qualityProfile={qualityProfile} impactTick={arena.impactTick} hits={arena.hits} onFrameSample={reportFrameSample} />
         <div className="mortal-arena-hud" aria-live="polite">
           <article className={`mortal-arena-life is-player is-${arena.warning}`}>
             <span><strong>{activeArenaCard.manifest.name}</strong><small>{arena.warning === "safe" ? `Reserve ${arena.state.sides[0].fighters.length}` : arena.warning}</small></span>

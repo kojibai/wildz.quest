@@ -142,3 +142,56 @@ test("an accepted ability slot changes the visual gesture without delaying the a
   mismatched.prepare(after, { before: { ...before }, slot: 1 });
   assert.equal(mismatched.getSnapshot().playerSlot, 0);
 });
+
+test("effects use accepted loss even on a guard, tag or overkill", () => {
+  const before = startWildBattle({encounterSeed:"impact",player:companion,wild});
+  const feedback = createWildsBattleFeedback(before);
+  const guard = applyBattleAction(before,{type:"guard"});
+  feedback.prepare(guard);
+  assert.deepEqual(feedback.getSnapshot().damage,{player:0,wild:before.player.hp-guard.player.hp});
+  const tag = applyBattleAction(guard,{type:"switch",player:{...companion,assetId:"fresh",currentHealth:47}});
+  feedback.prepare(tag,{before:guard,slot:0,switchHp:47});
+  assert.deepEqual(feedback.getSnapshot().damage,{player:0,wild:47-tag.player.hp});
+  const ko = startWildBattle({encounterSeed:"ko",player:companion,wild:{...wild,currentHealth:1}});
+  const exchange = createWildsBattleFeedback(ko);
+  exchange.prepare(applyBattleAction(ko,{type:"ability",slot:0}));
+  assert.deepEqual(exchange.getSnapshot().damage,{player:1,wild:0});
+  assert.equal(createWildsBattleFeedback(tag).getSnapshot().damage,undefined);
+});
+
+test("six elemental trails stay finite in one bounded draw, including overlapping counters and reduced motion",async()=>{
+  const {createBattleEffects} = await import("../src/features/play/wilds-battle-effects");
+  const {PerspectiveCamera, Vector3, Mesh} = await import("three");
+  const camera = new PerspectiveCamera(45,.5,.1,50);
+  camera.position.set(0,2,6);
+  camera.lookAt(0,0,0);
+  camera.updateMatrixWorld();
+  const effects = createBattleEffects();
+  const mesh = effects.group.children[0];
+  assert.ok(mesh instanceof Mesh);
+  const vertices = mesh.geometry.getAttribute("position");
+  const signatures = new Set<string>();
+  for(const element of ["Spark","Prism","Stone","Tide","Ember","Grove"] as const){
+    const gesture=projectWildsBattleGesture({element,id:"actor",speed:10,guard:14},1);
+    for(const side of ["player","wild"] as const){
+      const tip = new Vector3(1,1,0);
+      effects.launch(side,gesture,new Vector3(-1,1,0),1.25);
+      effects.trace(side,tip,1);
+      effects.contact(side,tip,18,false,false);
+    }
+    effects.frame(camera,.03,false);
+    const count=mesh.geometry.drawRange.count;
+    assert.ok(mesh.visible && count>0 && count<=vertices.count);
+    const points=vertices.array.slice(0,count*3);
+    assert.ok(points.every(Number.isFinite));
+    signatures.add(points.join(","));
+    assert.equal(mesh.geometry.getAttribute("position"),vertices);
+    effects.frame(camera,.03,true);
+    assert.equal(mesh.visible,false);
+    for(let i=0;i<50;i++) effects.frame(camera,.02,false);
+    assert.equal(mesh.visible,false);
+    effects.reset();
+  }
+  assert.equal(signatures.size,6);
+  effects.dispose();
+});

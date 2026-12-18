@@ -18,6 +18,7 @@ import {
 } from "./canonical-adapter";
 import { projectMortalityWarning } from "./mortality";
 import { ARENA_SETTLEMENT_JOURNAL_PREFIX, createArenaSettlement, recoverArenaSettlement, type ArenaSettlement } from "./settlement";
+import { arenaImpacts, type ArenaImpact } from "./presentation";
 import type { MortalArenaInput } from "./types";
 
 // The journal accelerates recovery. A full or unavailable Web Storage
@@ -120,13 +121,13 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
   const [projection, setProjection] = useState<SessionProjection>(initial);
   const projectionRef = useRef(initial);
   const [settlement, setSettlement] = useState<ArenaSettlement | null>(null);
-  const [impactTick, setImpactTick] = useState(0);
+  const [impact, setImpact] = useState<{ tick:number; hits:ArenaImpact[] }>();
   const movementRef = useRef({ x: 0, z: 0 });
   const pulseRef = useRef<Partial<MortalArenaInput>>({});
   const heldRef = useRef<Pick<MortalArenaInput, "guard" | "flee">>({});
   const settledMatchRef = useRef<string | null>(null);
   const initialState = useMemo(() => projectCanonicalArenaState(initial.session), [initial.session]);
-  const previousVitalityRef = useRef(initialState.sides[0].fighters[0]!.vitality + initialState.sides[1].fighters[0]!.vitality);
+  const previousView = useRef(initialState);
 
   const resetForPath = useCallback((nextPath: WildzArenaPath) => {
     const nextOpponent = requestedOpponent ?? projectCampaignOpponent(nextPath);
@@ -135,10 +136,10 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
     projectionRef.current = next;
     setProjection(next);
     setSettlement(null);
-    setImpactTick(0);
+    setImpact(undefined);
     settledMatchRef.current = null;
     const nextState = projectCanonicalArenaState(next.session);
-    previousVitalityRef.current = nextState.sides[0].fighters[0]!.vitality + nextState.sides[1].fighters[0]!.vitality;
+    previousView.current = nextState;
   }, [mode, mortalAdmission, requestedOpponent, roster]);
 
   const claimMortalAdmission = useCallback(() => {
@@ -151,10 +152,10 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
       projectionRef.current = next;
       setProjection(next);
       setSettlement(null);
-      setImpactTick(0);
+      setImpact(undefined);
       settledMatchRef.current = null;
       const nextState = projectCanonicalArenaState(next.session);
-      previousVitalityRef.current = nextState.sides[0].fighters[0]!.vitality + nextState.sides[1].fighters[0]!.vitality;
+      previousView.current = nextState;
       return next.unavailableReason === null;
     } catch {
       return false;
@@ -186,9 +187,9 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
           const next = advanceMortalArenaSessionFrames(current.session, due.steps, movement, held, pulse);
           if (next !== current.session) {
             const view = projectCanonicalArenaState(next);
-            const vitality = view.sides[0].fighters[view.sides[0].activeIndex]!.vitality + view.sides[1].fighters[view.sides[1].activeIndex]!.vitality;
-            if (vitality < previousVitalityRef.current) setImpactTick(view.tick);
-            previousVitalityRef.current = vitality;
+            const hits = arenaImpacts(previousView.current, view);
+            if (hits) setImpact({ tick:view.tick, hits });
+            previousView.current = view;
             const updated = { ...current, session: next };
             projectionRef.current = updated;
             setProjection(updated);
@@ -272,7 +273,8 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
     opponent,
     settlement,
     result,
-    impactTick,
+    impactTick: impact?.tick ?? 0,
+    hits: impact?.hits,
     mode,
     unavailableReason: projection.unavailableReason,
     claimMortalAdmission,

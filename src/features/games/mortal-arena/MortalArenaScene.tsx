@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Sparkles } from "@react-three/drei";
 import * as THREE from "three";
@@ -9,7 +9,10 @@ import type { PortableCardAsset } from "../../play/portable-card";
 import type { WildsQualityProfile } from "../../play/wilds-quality-profile";
 import type { ArenaCampaignOpponent } from "./campaign";
 import type { MortalArenaState } from "./types";
-import { mortalArenaCameraDistance, mortalArenaRivalCreature } from "./presentation";
+import { battleElement } from "../../play/battle-engine";
+import { createBattleEffects } from "../../play/wilds-battle-effects";
+import { projectWildsBattleGesture } from "../../play/wilds-battle-motion";
+import { arenaRivalAppearance, mortalArenaCameraDistance, mortalArenaRivalCreature, type ArenaImpact } from "./presentation";
 import { projectCardKaiAppearance } from "../../play/card-kai-appearance";
 
 declare global {
@@ -18,12 +21,14 @@ declare global {
   }
 }
 
-export function MortalArenaScene({ state, roster, opponent, qualityProfile, impactTick, onFrameSample }: {
+export function MortalArenaScene({ state, roster, trainerFormId, opponent, qualityProfile, impactTick, hits, onFrameSample }: {
   state: MortalArenaState;
   roster: readonly PortableCardAsset[];
+  trainerFormId?: string;
   opponent: ArenaCampaignOpponent;
   qualityProfile: WildsQualityProfile;
   impactTick: number;
+  hits?: ArenaImpact[];
   onFrameSample?: (frameMs: number) => void;
 }) {
   return (
@@ -46,7 +51,7 @@ export function MortalArenaScene({ state, roster, opponent, qualityProfile, impa
         shadows={{ type: THREE.PCFShadowMap }}
       >
         {onFrameSample ? <MortalArenaFrameReporter onFrameSample={onFrameSample} /> : null}
-        <ArenaWorld state={state} roster={roster} opponent={opponent} impactTick={impactTick} particleScale={qualityProfile.particles} />
+        <ArenaWorld trainerFormId={trainerFormId} state={state} roster={roster} opponent={opponent} impactTick={impactTick} hits={hits} reducedMotion={qualityProfile.reducedMotion} particleScale={qualityProfile.particles} />
       </Canvas>
     </div>
   );
@@ -57,15 +62,19 @@ function MortalArenaFrameReporter({ onFrameSample }: { onFrameSample: (frameMs: 
   return null;
 }
 
-function ArenaWorld({ state, roster, opponent, impactTick, particleScale }: {
+function ArenaWorld({ state, roster, trainerFormId, opponent, impactTick, hits, reducedMotion, particleScale }: {
   state: MortalArenaState;
   roster: readonly PortableCardAsset[];
+  trainerFormId?: string;
   opponent: ArenaCampaignOpponent;
   impactTick: number;
+  hits?: ArenaImpact[];
+  reducedMotion: boolean;
   particleScale: number;
 }) {
   const player = state.sides[0].fighters[state.sides[0].activeIndex]!;
   const rival = state.sides[1].fighters[state.sides[1].activeIndex]!;
+  const rivalForm = mortalArenaRivalCreature(opponent.affinity,trainerFormId);
   const activeCard = roster[state.sides[0].activeIndex] ?? roster[0]!;
   return (
     <>
@@ -77,11 +86,11 @@ function ArenaWorld({ state, roster, opponent, impactTick, particleScale }: {
       <pointLight color="#ff742f" intensity={18} distance={22} position={[0, 3, -8]} />
       <pointLight color="#69dfff" intensity={12} distance={11} position={[-5, 2.5, 3]} />
       <pointLight color="#ffcf62" intensity={14} distance={11} position={[5, 2.5, 3]} />
-      <ArenaCamera state={state} impactTick={impactTick} />
+      <ArenaCamera state={state} impactTick={reducedMotion ? 0 : impactTick} />
       <ArenaArchitecture boss={opponent.kind === "boss"} particleScale={particleScale} />
       <ArenaFighter card={activeCard} fighter={player} side="player" />
-      <ArenaFighter card={activeCard} fighter={rival} opponent={opponent} side="rival" />
-      <ArenaImpactVfx impactTick={impactTick} state={state} />
+      <ArenaFighter rivalCreature={rivalForm} card={activeCard} fighter={rival} opponent={opponent} side="rival" />
+      <ArenaImpactVfx rivalFormId={rivalForm.formId} key={state.matchId} hits={hits} roster={roster} reducedMotion={reducedMotion} />
       <Sparkles count={Math.round(38 * particleScale)} color={opponent.kind === "boss" ? "#ff7045" : "#ffd970"} scale={[18, 4, 18]} size={2.4} speed={.35} />
       <ArenaDiagnostics state={state} />
     </>
@@ -108,6 +117,14 @@ function ArenaCamera({ state, impactTick }: { state: MortalArenaState; impactTic
       aspect: size.width / Math.max(1, size.height),
       verticalFovDegrees: camera instanceof THREE.PerspectiveCamera ? camera.fov : 43
     });
+    if (camera instanceof THREE.PerspectiveCamera) {
+      // Frame close exchanges tighter, with extra clearance for aerial attacks.
+      const separation = Math.hypot(separationX,separationZ);
+      const lift = Math.max(left.position.y ?? 0,right.position.y ?? 0)/1000;
+      const zoom = 1 + .56 * (1-THREE.MathUtils.smoothstep(separation,1.6,6)) *
+        (1-THREE.MathUtils.smoothstep(lift,.4,2.3));
+      if (camera.zoom !== zoom) { camera.zoom = zoom; camera.updateProjectionMatrix(); }
+    }
     desired.set(centerX, 6.4 + distance * .13, centerZ + distance);
     desiredShake.set(0, 0, 0);
     if (shakeRef.current > .003) {
@@ -124,7 +141,8 @@ function ArenaCamera({ state, impactTick }: { state: MortalArenaState; impactTic
   return null;
 }
 
-function ArenaFighter({ card, fighter, opponent, side }: {
+function ArenaFighter({ card, fighter, opponent, side, rivalCreature }: {
+  rivalCreature?: ReturnType<typeof mortalArenaRivalCreature>;
   card: PortableCardAsset;
   fighter: MortalArenaState["sides"][number]["fighters"][number];
   opponent?: ArenaCampaignOpponent;
@@ -139,14 +157,16 @@ function ArenaFighter({ card, fighter, opponent, side }: {
   });
   const primary = side === "player" ? card.manifest.variant.traits.palette.primary : opponent?.kind === "boss" ? "#ad2f28" : "#e29a2f";
   const accent = side === "player" ? card.manifest.variant.traits.palette.accent : opponent?.kind === "boss" ? "#ffcc58" : "#fff0a0";
-  const appearance = side === "player" ? projectCardKaiAppearance(card) : null;
-  const rivalCreature = opponent ? mortalArenaRivalCreature(opponent.affinity) : null;
+
   const familyId = rivalCreature?.familyId ?? card.manifest.familyId;
   const formId = rivalCreature?.formId ?? card.manifest.formId;
-  const pose = fighter.vitality <= fighter.maxVitality * .15 ? "weakened" : fighter.guarding ? "curious" : fighter.recoveryTicks > 10 ? "attack" : "idle";
+  const appearance = useMemo(() => side === "player" ? projectCardKaiAppearance(card)
+    : arenaRivalAppearance(formId,fighter.definitionDigest), [side,card,formId,fighter.definitionDigest]);
+  const pose = fighter.vitality <= fighter.maxVitality * .15 ? "weakened" : fighter.guarding ? "brace" : fighter.recoveryTicks > 10 ? "attack" : "idle";
   return (
     <group ref={group} name={`mortal-arena-${side}`} scale={opponent?.kind === "boss" ? 1.28 : 1}>
       <WildsCreatureActor
+        injuryCount={Math.floor((1-fighter.vitality/fighter.maxVitality)*4)}
         accent={appearance?.palette.accent ?? accent}
         anatomy={appearance?.anatomy}
         cadenceMs={appearance?.cadenceMs} face={appearance?.face}
@@ -168,32 +188,35 @@ function ArenaFighter({ card, fighter, opponent, side }: {
   );
 }
 
-function ArenaImpactVfx({ impactTick, state }: { impactTick: number; state: MortalArenaState }) {
-  const group = useRef<THREE.Group>(null);
-  const ring = useRef<THREE.MeshBasicMaterial>(null);
-  const flash = useRef<THREE.MeshBasicMaterial>(null);
-  const elapsed = useRef(0);
-  useEffect(() => { elapsed.current = 0; }, [impactTick]);
-  useFrame((_, delta) => {
-    if (!group.current || impactTick <= 0) return;
-    elapsed.current += delta;
-    const progress = Math.min(1, elapsed.current / .32);
-    group.current.scale.setScalar(.35 + progress * 2.8);
-    if (ring.current) ring.current.opacity = (1 - progress) * .75;
-    if (flash.current) flash.current.opacity = (1 - progress) * .42;
-  });
-  if (impactTick <= 0) return null;
-  const player = state.sides[0].fighters[state.sides[0].activeIndex]!;
-  const rival = state.sides[1].fighters[state.sides[1].activeIndex]!;
-  const position: [number, number, number] = [
-    (player.position.x + rival.position.x) / 2_000,
-    .9,
-    (player.position.z + rival.position.z) / 2_000
-  ];
-  return <group ref={group} position={position}>
-    <mesh rotation={[0, 0, Math.PI / 2]}><torusGeometry args={[.48, .045, 8, 32]} /><meshBasicMaterial ref={ring} color="#fff0a3" transparent depthWrite={false} /></mesh>
-    <mesh><sphereGeometry args={[.24, 10, 8]} /><meshBasicMaterial ref={flash} color="#ff7a45" transparent depthWrite={false} /></mesh>
-  </group>;
+function ArenaImpactVfx({ hits, roster, rivalFormId, reducedMotion }: {
+  rivalFormId: string;
+  hits?: ArenaImpact[]; roster: readonly PortableCardAsset[]; reducedMotion: boolean;
+}) {
+  const effects = useMemo(createBattleEffects, []);
+  const point = useMemo(() => new THREE.Vector3(), []);
+  useLayoutEffect(() => () => effects.dispose(), [effects]);
+  useLayoutEffect(() => {
+    if (!hits) { effects.reset(); return; }
+    for (const { receiving, attacker, defender, damage } of hits) {
+      const side = receiving === 0 ? "wild" : "player";
+      const formId = side === "wild" ? rivalFormId
+        : roster.find(card => card.id === attacker.creatureId)?.manifest.formId;
+      const slot = attacker.action?.abilitySlot ?? (attacker.action?.kind === "heavy" ? 1 : 0);
+      const gesture = projectWildsBattleGesture({ id:attacker.creatureId, element:battleElement(attacker.affinity),
+        guard:attacker.guard, speed:attacker.speed }, slot, "", formId);
+      const kind = attacker.action?.kind;
+      if (kind === "light" || kind === "heavy") gesture.kind = kind === "light" ? "lunge" : "slam";
+      const force = gesture.weight * (defender.vitality === 0 ? 1.35 : .88 + Math.min(.42, damage/defender.maxVitality*2));
+      const from = attacker.position, to = defender.position;
+      point.set(from.x/1000,from.y/1000+.86,from.z/1000);
+      effects.launch(side,gesture,point,force);
+      point.set(to.x/1000,to.y/1000+.86,to.z/1000);
+      effects.trace(side,point,1);
+      effects.contact(side,point,damage,defender.guarding,false);
+    }
+  }, [effects, hits, point, roster, rivalFormId]);
+  useFrame(({ camera, size }, delta) => effects.frame(camera,delta,reducedMotion,size.height));
+  return <primitive object={effects.group}/>;
 }
 
 function ArenaArchitecture({ boss, particleScale }: { boss: boolean; particleScale: number }) {

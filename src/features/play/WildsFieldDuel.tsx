@@ -10,7 +10,7 @@ import { creatureVoiceResonance, creatureVoiceSignature } from "./creature-voice
 import { trailDelivery } from "./creature-voice-expression";
 import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
 import type { PortableCardAsset } from "./portable-card";
-import { duelReaction, projectFieldDuel, type FieldDuel } from "./wilds-duel";
+import { DUEL_OFFSET, duelReaction, projectFieldDuel, type FieldDuel } from "./wilds-duel";
 
 function DuelActor({ fighter, mount, x, y, guarded, expression }: {
   fighter: ReturnType<typeof projectFieldDuel>["player"]; mount: WildsBattleActorMount;
@@ -34,7 +34,7 @@ function DuelActor({ fighter, mount, x, y, guarded, expression }: {
 }
 
 type Props = { duel: FieldDuel; reducedMotion: boolean; suspended: boolean; onImpact?: () => void;
-  place?: () => {yaw:number; leftY:number; rightY:number}; asset?: PortableCardAsset; uPulse?: number };
+  place?: () => {yaw:number; leftY:number; rightY:number; offset?:number}; asset?: PortableCardAsset; uPulse?: number };
 
 function useDuelSpeech(duel: FieldDuel, asset: PortableCardAsset | undefined, temperament: string, uPulse: number, suspended: boolean) {
   const field = useContext(FieldContext);
@@ -71,24 +71,24 @@ function useDuelSpeech(duel: FieldDuel, asset: PortableCardAsset | undefined, te
 // Render inside the live field. CameraRig retains the player's orbit, which
 // resumes on the first frame after the duel. No second canvas or game loop.
 export const WildsFieldDuel = memo(function WildsFieldDuel({duel, reducedMotion, suspended, onImpact, place, asset, uPulse = 0}: Props) {
-  const [{yaw,leftY,rightY}] = useState(() => place?.() ?? {yaw:0,leftY:0,rightY:0});
+  const [{yaw,leftY,rightY,offset=DUEL_OFFSET}] = useState(() => place?.() ?? {yaw:0,leftY:0,rightY:0,offset:DUEL_OFFSET});
   const player = useWildsBattleActor(), wild = useWildsBattleActor();
-  const scene = useMemo(() => projectFieldDuel(duel), [duel]);
+  const scene = useMemo(() => projectFieldDuel(duel, asset), [duel, asset]);
   const expression = useDuelSpeech(duel, asset, scene.player.form?.temperament ?? "", uPulse, suspended);
   const height = (leftY + rightY) * .5 + .58;
   useFrame(({camera, size}) => {
     if (suspended) return;
     const compact = size.height <= 520;
     const halfHeight = (compact ? 1.94 : 1.55) + Math.abs(leftY-rightY)*.5;
-    const scale = Math.max(1.68 * camera.projectionMatrix.elements[0]!, halfHeight * camera.projectionMatrix.elements[5]!);
+    const scale = Math.max((offset + .84) * camera.projectionMatrix.elements[0]!, halfHeight * camera.projectionMatrix.elements[5]!);
     const focus = height - (compact ? .16 : 0);
     camera.position.set(scale * Math.sin(yaw), focus + scale * .35, scale * Math.cos(yaw));
     camera.lookAt(0, focus, 0);
   }, -.21);
   return <>
     <group rotation={[0,yaw,0]}>
-      <DuelActor fighter={scene.player} mount={player} x={-.84} y={leftY} expression={expression} guarded={scene.guards.player}/>
-      <DuelActor fighter={scene.wild} mount={wild} x={.84} y={rightY} guarded={scene.guards.wild}/>
+      <DuelActor fighter={scene.player} mount={player} x={-offset} y={leftY} expression={expression} guarded={scene.guards.player}/>
+      <DuelActor fighter={scene.wild} mount={wild} x={offset} y={rightY} guarded={scene.guards.wild}/>
     </group>
     <WildsBattleMotion battle={scene.frame} player={player} wild={wild}
       playerFormId={scene.player.form?.id} wildFormId={scene.wild.form?.id}
@@ -96,5 +96,7 @@ export const WildsFieldDuel = memo(function WildsFieldDuel({duel, reducedMotion,
   </>;
 }, (a,b) => a.duel.battle.id === b.duel.battle.id && a.duel.selfId === b.duel.selfId
   && a.duel.battle.transcript.at(-1)?.digest === b.duel.battle.transcript.at(-1)?.digest
+  && a.duel.challenge?.challengerLook === b.duel.challenge?.challengerLook
+  && a.duel.challenge?.opponentLook === b.duel.challenge?.opponentLook
   && a.asset === b.asset && a.reducedMotion === b.reducedMotion
   && a.suspended === b.suspended && a.onImpact === b.onImpact);

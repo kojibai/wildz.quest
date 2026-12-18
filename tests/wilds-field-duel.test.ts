@@ -186,3 +186,25 @@ test("a companion reads a repeated guard only after both moves resolve",()=>{
     assert.equal(/guarded twice|two guards/i.test(duelReaction(battle,a.playerId)?.text??""),i===1);
   }
 });
+
+test("a held fighter keeps its markings without a room look and both seats see the server's actual damage",()=>{
+  const first=projectFieldDuel({battle:resolved,selfId:a.playerId},a.asset);
+  const second=projectFieldDuel({battle:resolved,selfId:b.playerId,challenge},b.asset);
+  assert.deepEqual(first.player.look,second.wild.look);
+  assert.equal(projectFieldDuel({battle:ready,selfId:a.playerId},b.asset).player.look,undefined);
+  assert.equal(projectFieldDuel({battle:ready,selfId:a.playerId},{...a.asset,proof:b.asset.proof}).player.look,undefined);
+  assert.deepEqual(first.damage,{player:second.damage.wild,wild:second.damage.player});
+  for (const action of resolved.transcript[0]!.actions) {
+    assert.equal(first.damage[action.playerId === a.playerId ? "player" : "wild"],action.damage);
+  }
+  assert.deepEqual(projectFieldDuel({battle:waiting,selfId:a.playerId}).damage,{player:0,wild:0});
+});
+
+test("duels open up on flat ground and keep the same footing across a narrow ridge",()=>{
+  const center={x:0,z:0};
+  const open=duelStage(center,()=>0,[],[]);
+  const ledge=duelStage(center,(x,z)=> Math.hypot(x,z)>1 ? 3*Math.sign(x||z) : 0,[],[]);
+  assert.ok(open.offset > ledge.offset);
+  assert.equal(ledge.leftY,0);
+  assert.equal(ledge.rightY,0);
+});

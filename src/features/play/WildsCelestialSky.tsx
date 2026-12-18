@@ -89,13 +89,14 @@ export function WildsCelestialSky({
   expression,
   celestialKey,
   qualityProfile,
-  player, floorY, submerged
+  player, floorY, submerged, combat
 }: {
   expression: KaiWorldExpression;
   celestialKey: ReturnType<typeof useWildsCelestialKey>;
   qualityProfile: WildsQualityProfile;
   player: { x: number; z: number };
   floorY: number;
+  combat?: boolean;
   submerged?: RefObject<boolean>;
 }) {
   const sky = useRef<THREE.Group>(null);
@@ -115,7 +116,10 @@ export function WildsCelestialSky({
     if (scene.fog) mist.copy(scene.fog.color); else mist.set(expression.sky.horizon);
     origin.set(player.x, floorY, player.z);
     const weather = wildsFieldForScene(scene)?.weather;
-    if (clouds.current) clouds.current.uniforms.uRain!.value = weather?.precipitation ?? 0;
+    if (clouds.current) {
+      clouds.current.uniforms.uRain!.value = weather?.precipitation ?? 0;
+      clouds.current.uniforms.uClearance!.value = combat ? camera.position.length() + 2.2 : 2;
+    }
     if (weather && !qualityProfile.reducedMotion) {
       const dt = Math.min(delta, .05) * .21;
       cloudWind.x += weather.windX * dt;
@@ -137,7 +141,7 @@ export function WildsCelestialSky({
     uGlow: { value: celestialKey.glow }
   }), [celestialKey, drift, mist, expression]);
   const cloudUniforms = useMemo(() => ({
-    ...skyUniforms, uNoise: { value: noise }, uWind: { value: cloudWind }, uOrigin: { value: origin }, uRain: {value:0}
+    ...skyUniforms, uClearance:{value:2}, uNoise: { value: noise }, uWind: { value: cloudWind }, uOrigin: { value: origin }, uRain: {value:0}
   }), [skyUniforms, noise, cloudWind, origin]);
   useEffect(() => () => starGeometry.dispose(), [starGeometry]);
   useEffect(() => () => constellationGeometry.dispose(), [constellationGeometry]);

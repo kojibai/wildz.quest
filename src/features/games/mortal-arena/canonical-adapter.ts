@@ -267,6 +267,7 @@ function fighterProjection(state: ArenaMatchState, fighter: ArenaMatchState["tea
   const action = fighter.combat.action;
   return {
     creatureId: fighter.definition.assetId,
+    definitionDigest: fighter.definition.proofDigest,
     affinity: fighter.definition.element as MortalArenaFighter["affinity"],
     vitality: fighter.combat.vitality,
     power: fighter.definition.stats.power,
@@ -283,7 +284,7 @@ function fighterProjection(state: ArenaMatchState, fighter: ArenaMatchState["tea
     guarding: action.kind === "guard" && state.frame >= action.activeFrom && state.frame <= action.activeUntil,
     guardStartedTick: action.kind === "guard" ? action.startedFrame : null,
     recoveryTicks: Math.max(0, action.recoverUntil - state.frame),
-    action: { kind: action.kind, activeFrom: action.activeFrom, activeUntil: action.activeUntil, recoverUntil: action.recoverUntil, abilityName: action.abilityName }
+    action: { kind: action.kind, activeFrom: action.activeFrom, activeUntil: action.activeUntil, recoverUntil: action.recoverUntil, abilitySlot: action.abilitySlot, abilityName: action.abilityName }
   };
 }
 

@@ -3,9 +3,10 @@
 import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, Vector3 } from "three";
+import { createBattleEffects } from "./wilds-battle-effects";
 import type { BattleState } from "./battle-engine";
 import type { WildsCreaturePose } from "./WildsCreatureActor";
-import { projectWildsBattleGesture, WILDS_THROW_RELEASE_MS, wildsBattleStrikes, wildsBattleStrikeTravel, type WildsBattleFeedback, type WildsBattleSide } from "./wilds-battle-motion";
+import { projectWildsBattleGesture, WILDS_THROW_RELEASE_MS, wildsBattleStrikes, wildsBattleStrikeTravel, wildsStrikeDamage, type StrikeDamage, type WildsBattleFeedback, type WildsBattleSide } from "./wilds-battle-motion";
 import type { WildsBattleGestureKind } from "./wilds-battle-moves";
 
 export type WildsBattleAttackPose = { head: number; tuck: number; bank: number; wings: number };
@@ -53,18 +54,21 @@ type BattleMotion = {
   index: number;
   elapsed: number;
   sampled: number;
+  damage: StrikeDamage;
+  force: number;
+  launched: boolean;
   contacted: boolean;
   guarded: boolean;
   focused: boolean;
 };
 
-function resetActor(actor: WildsBattleActorMount) {
+function resetActor(actor: WildsBattleActorMount, keepFacing = false) {
   actor.pose.current = null;
   actor.attack.current = null;
   const node = actor.node.current;
   if (node) {
     node.position.set(0, 0, 0);
-    node.rotation.set(0, 0, 0);
+    node.rotation.set(0, keepFacing ? node.rotation.y : 0, 0);
   }
 }
 
@@ -83,9 +87,12 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
   reducedMotion: boolean;
   suspended: boolean;
   control?: WildsBattleMotionControl;
-  duel?: Pick<ReturnType<typeof import("./wilds-duel").projectFieldDuel>, "strikes" | "slots" | "impact">;
+  duel?: Pick<ReturnType<typeof import("./wilds-duel").projectFieldDuel>, "strikes" | "slots" | "impact" | "damage">;
   onDuelImpact?: () => void;
 }) {
+  const inBattle = !!battle;
+  const effects = useMemo(() => inBattle ? createBattleEffects() : null, [inBattle]);
+  useLayoutEffect(() => () => effects?.dispose(), [effects]);
   const previous = useRef<BattleState | null>(null);
   const motion = useRef<BattleMotion | null>(null);
   const attackPose = useRef<WildsBattleAttackPose>({ head: 0, tuck: 0, bank: 0, wings: 0 });
@@ -93,10 +100,11 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
   const flashMaterial = useRef<MeshBasicMaterial>(null);
   const projectile = useRef<Mesh>(null);
   const projectileMaterial = useRef<MeshBasicMaterial>(null);
-  const scratch = useMemo(() => ({ origin: new Vector3(), target: new Vector3(), strike: new Vector3(), direction: new Vector3(), local: new Vector3() }), []);
+  const scratch = useMemo(() => ({ launch: new Vector3(), origin: new Vector3(), target: new Vector3(), strike: new Vector3(), direction: new Vector3(), local: new Vector3() }), []);
 
   useLayoutEffect(() => {
     if (!suspended) return;
+    effects?.reset();
     previous.current = control ? control.feedback.getSnapshot().battle : battle;
     motion.current = null;
     resetActor(player);
@@ -104,19 +112,26 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
     if (flash.current) flash.current.visible = false;
     if (projectile.current) projectile.current.visible = false;
     control?.onPresented(previous.current);
-  }, [battle, control, player, suspended, wild]);
+  }, [battle, control, effects, player, suspended, wild]);
 
   useFrame(({ gl }, delta) => {
     if (suspended) return;
     // The HTML commit can reach the render loop before Canvas reconciles it.
     const feedback = control?.feedback.getSnapshot();
     const current = feedback ? feedback.battle : battle;
+    // A refreshed challenge may supply the missing look mid-strike.
+    // Rebind the actor without restarting or truncating the accepted beat.
+    if (duel && current && previous.current?.encounterSeed === current.encounterSeed &&
+        previous.current.turn === current.turn && previous.current.transcript.length === current.transcript.length) {
+      previous.current = current;
+    }
     if (current !== previous.current) {
       if (current !== battle && current?.player.id !== previous.current?.player.id) return;
-      const strikes = duel
-        ? previous.current?.turn === current?.turn && previous.current?.transcript.length ? [] : duel.strikes
-        : feedback?.strikes ?? wildsBattleStrikes(previous.current, current);
-      if (motion.current) {
+      const strikes = duel?.strikes ?? feedback?.strikes ?? wildsBattleStrikes(previous.current, current);
+      const damage = duel?.damage ?? feedback?.damage ?? wildsStrikeDamage(previous.current, current);
+      if (motion.current || current?.encounterSeed !== previous.current?.encounterSeed ||
+          current?.player.id !== previous.current?.player.id || current?.wild.id !== previous.current?.wild.id) effects?.reset();
+      if (motion.current || !current) {
         resetActor(player);
         resetActor(wild);
         if (flash.current) flash.current.visible = false;
@@ -126,7 +141,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
       player.pose.current = null;
       previous.current = current;
       motion.current = strikes.length ? { strikes, playerSlot: duel?.slots.player ?? feedback?.playerSlot ?? 0, wildSlot: duel?.slots.wild ?? feedback?.wildSlot ?? 0,
-        gesture: null, index: 0, elapsed: 0, sampled: 0, contacted: false,
+        gesture: null, index: 0, elapsed: 0, sampled: 0, damage, force: 1, launched:false, contacted: false,
         guarded: current?.transcript.at(-1)?.action === "guard",
         focused: current?.transcript.at(-1)?.action === "focus" } : null;
       if (!strikes.length) control?.onPresented(current);
@@ -140,6 +155,15 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
         ? current.player.hp === 0 ? "weakened" : "brace"
         : null;
       wild.pose.current = intent?.kind === "break" ? "coil" : intent?.kind === "recover" ? "brace" : null;
+      // Stay squared up between turns. Offsetting the mount, rather than
+      // the follower, leaves navigation and post-battle facing untouched.
+      const left = player.node.current, right = wild.node.current;
+      if (current && !duel && left?.parent && right?.parent) {
+        left.parent.getWorldPosition(scratch.origin);
+        right.parent.getWorldPosition(scratch.target);
+        faceContact(left,scratch.target,scratch.local,1);
+        faceContact(right,scratch.origin,scratch.local,1);
+      }
       wild.attack.current = intent?.move && intent.kind !== "recover" ? WILD_INTENT_POSES[intent.move.kind] : null;
       return;
     }
@@ -150,6 +174,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
     const receiving = defender.node.current;
     if (!striking?.parent || !receiving?.parent || !attacker.strike.current || !defender.target.current) {
       motion.current = null;
+      effects?.reset();
       resetActor(player);
       resetActor(wild);
       if (flash.current) flash.current.visible = false;
@@ -163,6 +188,9 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
       active.gesture = side === "player"
         ? projectWildsBattleGesture(current.player, active.playerSlot, "", playerFormId)
         : projectWildsBattleGesture(current.wild, active.wildSlot, duel ? "" : current.encounterSeed, wildFormId);
+      const target = side === "player" ? current.wild : current.player;
+      const fraction = active.damage[side] / Math.max(1, target.maxHp);
+      active.force = active.gesture.weight * (duel?.impact[side] ?? (target.hp === 0 ? 1.32 : .8 + Math.min(.45, fraction * 2)));
       flashMaterial.current?.color.set(active.guarded ? "#89e4de" : active.focused ? "#c2d1ff" : active.gesture.color);
       projectileMaterial.current?.color.set(active.gesture.color);
       if (process.env.NODE_ENV !== "production") {
@@ -175,7 +203,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
     // Sample contact on its own frame while carrying normal overrun into recovery.
     active.sampled = Math.min(active.elapsed, active.contacted ? endMs : contactMs);
     const travel = wildsBattleStrikeTravel(active.sampled, kind, contactMs, endMs);
-    const weight = Math.min(1, travel * 2);
+    const weight = duel ? Math.min(1, travel * 2) : 1;
     striking.parent.getWorldPosition(scratch.origin);
     receiving.parent.getWorldPosition(scratch.target);
     faceContact(striking, scratch.target, scratch.local, weight);
@@ -218,6 +246,10 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
     const arc = Math.sin(travel * Math.PI);
     const dart = kind === "dart";
     const thrown = kind === "throw" || dart;
+    if (!active.launched && !thrown) {
+      effects?.launch(side, gesture, strike, active.force);
+      active.launched = true;
+    }
     if (thrown) {
       const recoil = travel * .075 - arc * .10;
       local.copy(origin).addScaledVector(direction, recoil);
@@ -235,15 +267,25 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
       } else striking.rotation.z = arc * gesture.bank * .12;
     }
     striking.position.copy(striking.parent!.worldToLocal(local));
+    if (!thrown && !active.contacted && !reducedMotion) {
+      effects?.trace(side, attacker.strike.current!.getWorldPosition(strike), travel);
+    }
     if (projectile.current) {
       const releaseMs = dart ? 20 : WILDS_THROW_RELEASE_MS;
       projectile.current.visible = thrown && !reducedMotion && elapsed >= releaseMs && elapsed <= contactMs;
       if (projectile.current.visible) {
         const phase = (elapsed - releaseMs) / (contactMs - releaseMs);
-        projectile.current.position.copy(strike).lerp(target, phase);
-        projectile.current.position.y += Math.sin(phase * Math.PI) * gesture.lift * gesture.weight * gesture.arcScale;
+        // Release from the posed muzzle once. Recoil cannot move a bolt in flight.
+        if (!active.launched) {
+          attacker.strike.current!.getWorldPosition(scratch.launch);
+          effects?.launch(side, gesture, scratch.launch, active.force);
+          active.launched = true;
+        }
+        projectile.current.position.copy(scratch.launch).lerp(target, phase);
+        if (gesture.element !== "Prism") projectile.current.position.y += Math.sin(phase * Math.PI) * gesture.lift * gesture.weight * gesture.arcScale;
+        effects?.trace(side, projectile.current.position, phase);
         projectile.current.rotation.set(phase * 6, phase * 4, gesture.spin * phase);
-        const size = .13 * gesture.weight;
+        const size = .13 * active.force;
         if (dart) {
           projectile.current.lookAt(target);
           projectile.current.scale.set(size * .42, size * .42, size * 2.1);
@@ -260,7 +302,7 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
       if (!reducedMotion) {
         // Lean into a block, turn aside when focused, or absorb the full
         // impact. Only touch display transforms, after exact contact.
-        const force = gesture.weight * (duel?.impact[side] ?? 1);
+        const force = active.force;
         const recoil = Math.sin(Math.PI * recovery) * (1 - recovery) * force;
         const distance = active.guarded ? .065 : active.focused ? .085 : .18;
         local.addScaledVector(direction, (1 - recovery) ** 2 * distance * force);
@@ -277,6 +319,8 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
         flashMaterial.current.opacity = (reducedMotion ? .32 : .78) * (1 - recovery);
       }
       if (!active.contacted) {
+        if (!active.launched) effects?.launch(side, gesture, target, active.force);
+        effects?.contact(side, target, active.damage[side], active.guarded, active.focused);
         active.contacted = true;
         active.elapsed = Math.min(active.elapsed, contactMs + 48);
         control?.onImpact();
@@ -290,14 +334,16 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
       }
     }
     if (elapsed < endMs) return;
-    resetActor(attacker);
-    resetActor(defender);
+    // Field mounts face each other even at rest. Preserve that yaw on
+    // the final recovery frame before the idle pose takes over.
+    resetActor(attacker, !duel);
+    resetActor(defender, !duel);
     if (flash.current) flash.current.visible = false;
     if (projectile.current) projectile.current.visible = false;
     active.index += 1;
     if (active.index < active.strikes.length) {
       active.elapsed = active.sampled = 0;
-      active.contacted = false;
+      active.launched = active.contacted = false;
       active.gesture = null;
     } else {
       motion.current = null;
@@ -305,7 +351,13 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
     }
   }, -.12);
 
+  // Impact tails outlive the pose, without holding the next input.
+  useFrame(({ camera, size }, delta) => {
+    if (!suspended) effects?.frame(camera, delta, reducedMotion, size.height);
+  }, -.11);
+
   return battle ? <>
+    {effects && <primitive object={effects.group} />}
     <group ref={flash} name="wilds-battle-contact" visible={false}>
       <mesh>
         <ringGeometry args={[.35, .53, 18]} />

@@ -175,6 +175,7 @@ import { projectWildsCapabilityPresentation } from "@/features/play/wilds-capabi
 import { projectWildsDiscoveryHint } from "@/features/play/wilds-discovery-hint";
 import { creatureContinuityProjection } from "@/features/play/creature-continuity";
 import { createWildsTravelReadiness, readWildsCrewCondition } from "./wilds-crew-policy";
+import { WILDS_INTERACTION_DISTANCE } from "./multiplayer-core";
 import { orderFieldActors } from "./wilds-nearby-presence";
 import { createCreatureTraffic, type CreatureTraffic } from "./wilds-creature-traffic";
 import { canWildsCrewTravel, createWildsCrewPhysicalSampler, deferredCrewSampler } from "./wilds-crew-physical-navigation";
@@ -806,9 +807,9 @@ function WildsScene({
     <WildsReadabilityProvider value={readability}>
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
-      {!interior && <WildsCelestialSky expression={kaiExpression} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
+      {!interior && <WildsCelestialSky expression={kaiExpression} combat={!!state.battle || !!duel} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
       <WildsAtmosphere room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
-      <CameraRig qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
+      <CameraRig combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
       <WildsUnderwaterAtmosphere vertical={verticalTraversalRef} flow={flow} surfaceY={aquaticPresentation.waterSurfaceY}
         cameraSubmergedRef={actualCameraSubmergedRef} qualityProfile={qualityProfile} surfaceFog={interior ? "#020304" : kaiFog} surfaceFogFar={interior ? 22 : fogFar} surfaceFogNear={interior ? 2 : fogNear} surfaceSky={interior ? "#020304" : kaiSky} />
       {WILDS_DIAGNOSTICS_ENABLED ? <WildsDiagnostics environment={{
@@ -1744,10 +1745,10 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
       <group ref={huntMotion}>
         <group ref={battleActor.node} name="wilds-battle-player-motion">
           <WildsCreatureActor onCall={!hunting && !activeWorkSource && !combatant && mode==="follow" ? onCall : undefined} fieldExpression={expression} injuryCount={character?.injuries ?? condition?.injuries.length} grounded gait={gait} attentionYaw={attentionYaw} poseRef={presentationPose} battleAnchors={battleActor} accent={fighterAppearance?.palette.accent ?? card.accent} anatomy={fighterAppearance?.anatomy} cadenceMs={fighterAppearance?.cadenceMs} face={fighterAppearance?.face} familyId={fighterAsset?.manifest.familyId ?? card.id} formId={fighterAsset?.manifest.formId ?? formId} glow={fighterAppearance?.palette.glow ?? card.accent} identityToken={fighterAppearance?.fingerprint} locomotion={locomotion} morphology={fighterAppearance?.morphology} pose={hunting ? "attack" : capabilityPresentation?.actorPose ?? "curious"} primary={fighterAppearance?.palette.primary ?? card.color} secondary={fighterAppearance?.palette.secondary ?? card.color} />
-          {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
-            <BattleWorldTelemetry fighter={state.battle.player} position={[0, 1.9, 0]} side="player" feedback={feedback} />
-          ) : null}
         </group>
+        {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
+          <BattleWorldTelemetry fighter={state.battle.player} position={[0, 1.9, 0]} side="player" feedback={feedback} />
+        ) : null}
       </group>
       {capabilityPresentation ? <>
         <mesh position={[0, .035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -2075,9 +2076,10 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
   const identityKey = player.handle || player.playerId;
   const { style, x, z } = player;
   const visual=useFieldLook(identityKey,player.practice || player.status==="private"?undefined:player.outfitHint);
+  const detailed = Math.hypot(x-localPlayer.x, z-localPlayer.z) <= WILDS_INTERACTION_DISTANCE;
   const avatar = useMemo(() => (
-    <WildsExplorer character={visual} look={visual?.look} identityKey={identityKey} remote remoteTravel={travel} style={style} worldPosition={{ x, z }} />
-  ), [identityKey, style, x, z, visual]);
+    <WildsExplorer detailed={detailed} character={visual} look={visual?.look} identityKey={identityKey} remote remoteTravel={travel} style={style} worldPosition={{ x, z }} />
+  ), [identityKey, style, x, z, visual, detailed]);
   const displayedWorld = useRef(new THREE.Vector3(player.x, actorPosition[1] + terrainElevation, player.z));
   useLayoutEffect(() => rebasePeerTravel(travel.current, displayedWorld.current, player.origin), [player.origin]);
   const target = useRef(new THREE.Vector3());
@@ -2122,7 +2124,8 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
   );
 }
 
-function CameraRig({ qualityReducedMotion, room, equipmentControlsRef, firstPerson = false, eyeHeight = 1.38, eyePoseRef, onExitFirstPerson = () => {}, terrainElevation, actualCameraSubmergedRef, verticalTraversalRef, aquaticPresentation, onCameraHeadingChange, vistaHeading, siteRuntime, siteSpace, player }: {
+function CameraRig({ combat, qualityReducedMotion, room, equipmentControlsRef, firstPerson = false, eyeHeight = 1.38, eyePoseRef, onExitFirstPerson = () => {}, terrainElevation, actualCameraSubmergedRef, verticalTraversalRef, aquaticPresentation, onCameraHeadingChange, vistaHeading, siteRuntime, siteSpace, player }: {
+  combat?: boolean;
   qualityReducedMotion?:boolean;
   room?: MutableRefObject<number>;
   equipmentControlsRef?:MutableRefObject<WildsEquipmentControlState>;
@@ -2343,6 +2346,16 @@ function CameraRig({ qualityReducedMotion, room, equipmentControlsRef, firstPers
         cameraLookTarget.x -= .34 * shift; camera.position.x -= .34 * shift;
         cameraLookTarget.z += .13 * shift; camera.position.z += .13 * shift;
       }
+      // Leave the walking orbit intact. Fit both health meters and the
+      // landing zone above the portrait controls before terrain clipping.
+      let combatRise = 0;
+      if (combat && camera instanceof THREE.PerspectiveCamera && camera.aspect < .9 &&
+          !firstPersonActive.current && !aiming && !swim.mix && siteSpace.spaceId === "wildz.space.outer.v1") {
+        const axis = cameraAxis.subVectors(camera.position, cameraLookTarget);
+        const distance = Math.max(axis.length(), Math.min(12, camera.projectionMatrix.elements[0]! * 2.12));
+        combatRise = THREE.MathUtils.smoothstep(1-camera.aspect,.1,.45) * distance * .30 / camera.projectionMatrix.elements[5]!;
+        camera.position.copy(cameraLookTarget).addScaledVector(axis.normalize(), distance);
+      }
       const origin = cameraOrigin.current;
       origin.x = player.x; origin.y = terrainElevation; origin.z = player.z;
       const arm=cameraArm.current;
@@ -2366,6 +2379,7 @@ function CameraRig({ qualityReducedMotion, room, equipmentControlsRef, firstPers
         if (arm.fraction<.001) cameraLookTarget.sub(cameraAxis);
         if (!traversing) arm.fraction=1;
       }
+      cameraLookTarget.y -= combatRise;
       camera.lookAt(cameraLookTarget);
       const projection = cameraProjection.current;
       actualCameraSubmergedRef.current = isUnderwaterCameraSubmerged(camera.position.y, projection.localWaterSurfaceY,
@@ -2623,16 +2637,16 @@ function EncounterSequence({ battleActor, feedback, state, terrainElevation, sit
         <group scale={encounter.phase === "capsule" ? 0.68 : encounter.phase === "sealed" || encounter.phase === "revealed" ? 0.01 : 1}>
           <Creature card={localCard} formId={encounter.formId} identity={encounter.discoveryIdentity} layer={placement?.layer} pose={pose} battleActor={battleActor} />
         </group>
-        {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
-          <BattleWorldTelemetry
-            captureReady={encounter.phase === "capture_ready"}
-            fighter={state.battle.wild}
-            position={[0, 2.15, 0]}
-            side="wild"
-            feedback={feedback}
-          />
-        ) : null}
       </group>
+      {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
+        <BattleWorldTelemetry
+          captureReady={encounter.phase === "capture_ready"}
+          fighter={state.battle.wild}
+          position={[0, 2.15, 0]}
+          side="wild"
+          feedback={feedback}
+        />
+      ) : null}
       <CaptureCapsule
         key={encounter.hotspotId}
         visible={encounter.phase === "capsule" || encounter.phase === "sealed" || encounter.phase === "revealed"}

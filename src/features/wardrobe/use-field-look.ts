@@ -15,7 +15,11 @@ function published(handle:string,key:string,hint:string) {
   const request=fetchPublicWildzProfile(handle,fetch,{outfit:true,signal:AbortSignal.timeout(8000)})
     .then(profile=>{
       const explorer=profile?.explorer;
-      if(!explorer || fieldLookHint(explorer.look)!==hint)return null;
+      if (!explorer) return null;
+      if (fieldLookHint(explorer.look) !== hint) {
+        // Older senders only included equipped pieces in their hint.
+        if (!explorer.look?.portrait || fieldLookHint({...explorer.look, portrait:undefined}) !== hint) return null;
+      }
       if(recent.size>=64)recent.delete(recent.keys().next().value!);
       recent.set(key,explorer);
       return explorer;

@@ -35,7 +35,7 @@ varying vec3 vRay;
 uniform mat4 projectionMatrix;
 uniform sampler2D uNoise;
 uniform vec3 uOrigin, uLight, uGlow, uMist, uZenith;
-uniform float uNight, uRain;
+uniform float uNight, uRain, uClearance;
 uniform vec2 uWind;
 
 float field(vec3 p) {
@@ -66,7 +66,7 @@ void main() {
   vec3 eye = uOrigin + cameraPosition;
   float slope = ray.y < 0. ? min(ray.y, -.0001) : max(ray.y, .0001);
   vec2 limits = (vec2(11. - 3. * uRain, 26.) - eye.y) / slope;
-  float start = max(2., min(limits.x, limits.y));
+  float start = max(uClearance, min(limits.x, limits.y));
   float end = min(51., max(limits.x, limits.y));
   if (end <= start) discard;
   float stepSize = (end - start) / float(CLOUD_STEPS);
@@ -80,7 +80,7 @@ void main() {
     vec3 p = eye + t * ray;
     float density = cloud(p);
     if (density <= .0) continue;
-    float extinction = density * smoothstep(2., 9., t) * (1. - smoothstep(34., 51., t));
+    float extinction = density * smoothstep(uClearance, uClearance + 7., t) * (1. - smoothstep(34., 51., t));
     float a = (1. - exp(-extinction * stepSize * 1.34)) * (1. - sum.a);
     if (a > .025) first = min(first, t);
     if (a <= .0) continue;

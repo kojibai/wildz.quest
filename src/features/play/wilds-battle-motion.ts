@@ -8,7 +8,8 @@ export const WILDS_BATTLE_CONTACT_MS = 128;
 export const WILDS_BATTLE_STRIKE_MS = 224;
 export const WILDS_THROW_RELEASE_MS = 32;
 
-type WildsBattleGesture = {
+export type WildsBattleGesture = {
+  element: BattleElement;
   kind: WildsBattleGestureKind;
   color: string;
   weight: number;
@@ -45,7 +46,7 @@ const STRIKE_SHAPES: Record<WildsBattleGestureKind, readonly [number, number, nu
 };
 
 /** Project existing fighter traits into body weight and handedness once per accepted strike. */
-export function projectWildsBattleGesture(fighter: BattleFighter, slot: 0 | 1, encounterIdentity = "", formId = fighter.id): WildsBattleGesture {
+export function projectWildsBattleGesture(fighter: Pick<BattleFighter, "id" | "element" | "guard" | "speed">, slot: 0 | 1, encounterIdentity = "", formId = fighter.id): WildsBattleGesture {
   const element = BATTLE_GESTURES[fighter.element];
   const form = creatureForm(formId);
   const kind = form ? wildsBattleMoveForForm(form, slot)[1] : element[slot];
@@ -58,6 +59,7 @@ export function projectWildsBattleGesture(fighter: BattleFighter, slot: 0 | 1, e
   const contactMs = form ? Math.min(WILDS_BATTLE_CONTACT_MS, baseContact + mass * 24) : WILDS_BATTLE_CONTACT_MS;
   return {
     kind,
+    element: fighter.element,
     color: element[2],
     weight: .85 + mass,
     bank: flank * (.65 + ((seed >>> 8) & 255) / 510),
@@ -102,7 +104,25 @@ export function wildsBattleStrikeTravel(elapsedMs: number, kind: WildsBattleGest
   return 1 - recovery * recovery * (3 - 2 * recovery);
 }
 
+export type BattleCue = { before: BattleState; slot: 0 | 1; switchHp?: number };
+export type StrikeDamage = Record<WildsBattleSide, number>;
+
+// Read the accepted HP deltas. An outgoing companion's HP says nothing
+// about the incoming one. Never estimate from attack stats or battle text.
+export function wildsStrikeDamage(before: BattleState | null, after: BattleState | null, cue?: BattleCue | null): StrikeDamage {
+  const damage = { player: 0, wild: 0 };
+  if (!before || !after || before.encounterSeed !== after.encounterSeed ||
+      after.transcript.length !== before.transcript.length + 1) return damage;
+  if (before.wild.id === after.wild.id) damage.player = Math.max(0, before.wild.hp - after.wild.hp);
+  const hp = after.transcript.at(-1)?.action === "switch"
+    ? cue?.before === before ? cue.switchHp : undefined
+    : before.player.id === after.player.id ? before.player.hp : undefined;
+  if (hp !== undefined) damage.wild = Math.max(0, Math.min(after.player.maxHp, Math.round(hp)) - after.player.hp);
+  return damage;
+}
+
 type BattleFeedback = {
+  damage?: StrikeDamage;
   battle: BattleState | null;
   strikes: WildsBattleSide[];
   playerSlot: 0 | 1;
@@ -130,13 +150,13 @@ export function createWildsBattleFeedback(initial: BattleState | null) {
       subscribers.add(listener);
       return () => { subscribers.delete(listener); };
     },
-    prepare(battle: BattleState | null, cue?: { before: BattleState; slot: 0 | 1 } | null) {
+    prepare(battle: BattleState | null, cue?: BattleCue | null) {
       if (snapshot.battle === battle) return;
       const before = snapshot.battle;
       const strikes = wildsBattleStrikes(before, battle);
       const playerSlot = cue && cue.before === before && strikes.includes("player") ? cue.slot : 0;
       const wildSlot = before?.intent.move?.slot ?? (before?.intent.kind === "break" ? 1 : 0);
-      publish({ ...settled(battle), strikes, playerSlot, wildSlot });
+      publish({ ...settled(battle), strikes, playerSlot, wildSlot, damage: wildsStrikeDamage(before, battle, cue) });
     },
     finish(battle: BattleState | null) {
       if (snapshot.battle === battle && snapshot.strikes.length) publish(settled(battle));

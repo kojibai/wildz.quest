@@ -165,7 +165,7 @@ import {
   type ModalAdmissionToken
 } from "@/features/play/modal-admission";
 import { installWildsWorldKeyboardInput } from "@/features/play/world-keyboard-routing";
-import { createWildsBattleFeedback } from "./wilds-battle-motion";
+import { createWildsBattleFeedback, type BattleCue } from "./wilds-battle-motion";
 import { isLivingCardAsset } from "./living-card-types";
 import { roomAmbience } from "./wilds-room-ambience";
 import { projectWildsAudioScene } from "@/features/play/wilds-audio-scene";
@@ -2697,7 +2697,7 @@ export function PlayCampaign({
   const kaiArkKey = kaiExpression.transitionKey.ark;
   const playPresentationCue = presentation.playCue;
   const [wildBattleFeedback] = useState(() => createWildsBattleFeedback(state.battle));
-  const battleAbilityCue = useRef<{ before: NonNullable<PlayState["battle"]>; slot: 0 | 1 } | null>(null);
+  const battleAbilityCue = useRef<BattleCue | null>(null);
   useLayoutEffect(() => {
     wildBattleFeedback.prepare(state.battle, battleAbilityCue.current);
     battleAbilityCue.current = null;
@@ -5707,7 +5707,10 @@ export function PlayCampaign({
                 encounterPlacement={state.encounter.phase === "idle" ? undefined : state.encounter.placement}
                 inventory={homeCompanions}
                 onAction={(action) => {
-                  battleAbilityCue.current = action.type === "ability" && state.battle ? { before: state.battle, slot: action.slot } : null;
+                  battleAbilityCue.current = !state.battle ? null
+                    : action.type === "ability" ? { before: state.battle, slot: action.slot }
+                    : action.type === "switch" ? { before: state.battle, slot: 0, switchHp: action.player.currentHealth ?? action.player.health }
+                    : null;
                   dispatch({ type: "battle-action", action, at: new Date().toISOString() });
                 }}
                 onDismiss={() => {
@@ -5872,6 +5875,7 @@ export function PlayCampaign({
         card={activeAsset}
         roster={activeTrainer.tournament ? [] : state.inventory}
         opponent={projectCampaignOpponentFromTrainer(activeTrainer)}
+        trainerFormId={activeTrainer.rosterFormIds[0]}
         resultPresentation="director"
         onAudioCue={presentation.playCue}
         onCommit={(settlement, path) => {

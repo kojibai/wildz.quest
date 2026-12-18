@@ -3684,6 +3684,7 @@ button.wildz-work-capability:focus-visible { outline: 2px solid #b8f5d9; outline
 }
 
 .wilds-stage.wild-battle-active .wilds-world-navigator-stack,
+.wilds-stage.wild-battle-active .wilds-world-label,
 .wilds-stage.wild-battle-active .wilds-live-cluster,
 .wilds-stage.wild-battle-active .wilds-utility-cluster,
 .wilds-stage.wild-battle-active .wilds-remote-nameplate {

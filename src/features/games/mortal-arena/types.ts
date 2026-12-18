@@ -38,6 +38,7 @@ export type MortalArenaInput = {
 };
 
 export type MortalArenaFighter = MortalArenaFighterSetup & {
+  definitionDigest?: string;
   maxVitality: number;
   break: number;
   maxBreak: number;
@@ -49,7 +50,7 @@ export type MortalArenaFighter = MortalArenaFighterSetup & {
   guardStartedTick: number | null;
   recoveryTicks: number;
   stamina?: number;
-  action?: { kind: "idle" | "light" | "heavy" | "guard" | "parry" | "dodge" | "focus" | "ability"; activeFrom: number; activeUntil: number; recoverUntil: number; abilityName: string | null };
+  action?: { kind: "idle" | "light" | "heavy" | "guard" | "parry" | "dodge" | "focus" | "ability"; activeFrom: number; activeUntil: number; recoverUntil: number; abilitySlot?: 0 | 1 | null; abilityName: string | null };
 };
 
 export type MortalArenaSide = {
