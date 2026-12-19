@@ -189,3 +189,56 @@ test("Profile login with an undated legacy action history cannot rewind a durabl
   assert.equal(replay.playState.worldMastery,29);
   assert.deepEqual(replay.playState.player,progressed.player);
 });
+
+test("an undated same-owner seal advances a proven companion without rewinding the explorer or returning an absent card", async () => {
+  const { createWildsPlayerVault } = await import("../src/features/play/wilds-player-vault");
+  const { embedPortableVaultInPng } = await import("../src/features/play/card-export");
+  const { createWildzIdentityBoundPlayerVault } = await import("../src/lib/receiz/wildz-identity-vault-binding");
+  const { isLivingCardAsset } = await import("../src/features/play/living-card-types");
+  const { appendLivingCardHistory } = await import("../src/features/play/living-card-proof");
+  const { encodeBoundPlayer } = await import("../src/lib/receiz/wildz-bound-player");
+  const { resumeBoundWildzPlayer } = await import("../src/features/identity/wildz-resume-player");
+  const target = setup();
+  const playerId = "older_trail";
+  const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "trail", username: playerId } });
+  const local = createOwnerBoundInitialPlayState(playerId, "2026-10-06T00:00:00.000Z");
+  const companion = local.inventory[0]!;
+  assert.ok(isLivingCardAsset(companion));
+  const trained = appendLivingCardHistory({ asset: companion, event: {
+    eventId: "trail:condition", rulesetVersion: "wildz.progression.v1", occurredAt: "2026-10-06T00:00:01.000Z",
+    source: { mode: "training", activityId: "trail:training", actorId: playerId, authority: "local" }, evidence: {},
+    effects: [{ kind: "condition", delta: { assetId: companion.id, lifeBefore: "alive", lifeAfter: "alive", fatigueDelta: 10,
+      injuriesAdded: [], xp: { stewardship: 12 }, mastery: {}, upgradeIdsAdded: [], receiptDigestsAdded: [] } }]
+  } });
+  const absent = sealCollectedCard({ formId:"mintcub-1", ownerReceizId:playerId, encounterId:"old:absent",
+    capturedAt:"2026-10-06T00:00:00.000Z" });
+  const vault = (earlier: boolean) => createWildsPlayerVault({
+    playerId, exportedAt:earlier ? "2030-01-01T00:00:00.000Z" : "2026-10-06T00:00:02.000Z",
+    playState:{ ...local, actionHistory:[], inventory:earlier ? [companion] : [trained,absent],
+      worldMastery:earlier ? 20 : 1, beans:earlier ? 5 : 95, player:earlier ? {x:48,z:82} : {x:1,z:2} },
+    settings:{avatarStyle:null,movementMode:earlier ? "run" : "walk",audio:{}},personalEvents:[],receipts:[],
+    canonicalCursor:{worldId:"wilds:global:v3",revision:0,eventId:null}
+  });
+  const open = async (player: ReturnType<typeof vault>) => restoreWildzArtifactForSurface({
+    ...target, surface:"card-vault", confirmCardOnly:false, carryCurrentVault:true, mimeType:"image/png",
+    bytes: await createWildzIdentityBoundPlayerVault({keyFile,vaultBytes:embedPortableVaultInPng(BASE_PNG,player.playState.inventory,player)})
+  });
+  const before = vault(true), after = vault(false);
+  const held = await open(before);
+  const delivery = { playerId, ...JSON.parse(await encodeBoundPlayer(after,keyFile)) };
+  const synced = await resumeBoundWildzPlayer({...held,restoreEpoch:1},delivery,async()=>keyFile);
+  assert.ok(synced);
+  const imported = await open(after);
+  const replay = await open(before);
+  const cold = await loadWildzRestoredOwnerState({...target,session:replay.session});
+  assert.ok(cold);
+  for(const state of [synced.playState, imported.playState, replay.playState, cold.playState]) {
+    assert.deepEqual(state.player, held.playState.player);
+    assert.equal(state.worldMastery,20);
+    assert.equal(state.beans,5);
+    assert.deepEqual(state.inventory.map(card=>card.proof.digest),[trained.proof.digest]);
+    assert.equal(state.adventureConditions[companion.id]?.xp.stewardship,12);
+  }
+  assert.equal(cold.settings.movementMode,"run");
+  assert.equal(await resumeBoundWildzPlayer(synced,delivery,async()=>keyFile),null);
+});

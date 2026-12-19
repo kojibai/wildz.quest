@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import sharp from "sharp";
 import {
+  buildReceizIdContinueRequest,
+  createReceizClient,
   createReceizIdIdentity,
+  serializeReceizIdentityArtifact,
   projectReceizIdentityAccount,
   readReceizIdentityArtifact,
   type ReceizDeviceIdentity,
@@ -13,6 +16,8 @@ import {
   downloadWildzIdentitySeal
 } from "../src/lib/receiz/wildz-identity-adapter";
 import { createWildzIdentitySealPng } from "../src/lib/receiz/wildz-identity-seal";
+import { packWildzCardSealPayload } from "../src/lib/receiz/wildz-card-seal-payload";
+import { generateIdentityBoundWildzCharacter } from "../src/features/identity/wildz-genesis";
 import { splitWildzPngEnvelope } from "../src/lib/receiz/wildz-png-envelope";
 import {
   readPortableVaultFromPng,
@@ -111,6 +116,36 @@ test("saving an Identity Seal after Vault imports carries complete game state an
   assert.equal(playerAppend.player.payloadDigest, player.payloadDigest);
   assert.equal(verified.ok, true);
   assert.equal(verified.player, null);
+});
+
+test("a second Receiz SDK client can sign in from an appearance-bearing Wildz PNG without a Wildz decoder", async () => {
+  const identity = await createReceizIdIdentity({ username: "trail_keeper", displayName: "Trail Keeper" });
+  const session = await sessionFromIdentity(identity);
+  const character = generateIdentityBoundWildzCharacter({ ...session, createdAt: identity.keyFile.issuedAt });
+  const state = createOwnerBoundInitialPlayState(session.actorId, identity.keyFile.issuedAt);
+  const player = createWildsPlayerVault({
+    playerId: session.actorId, exportedAt: identity.keyFile.issuedAt, playState: state, character,
+    settings: { avatarStyle: character.gender, movementMode: "walk", audio: {} },
+    personalEvents: [], canonicalCursor: { worldId: "wilds:global:v3", revision: 0, eventId: null }, receipts: [],
+    appearance: { keyId: session.keyId, characterDigest: character.digest,
+      avatar: "data:image/png;base64,YWJj", selection: {}, originals: [] }
+  });
+  const png = await createWildzIdentityPlayerCard({ keyFile: identity.keyFile, session, assets: state.inventory, player });
+  const packed = await packWildzCardSealPayload(png);
+  const reader = createReceizClient().identity;
+  const keyFile = await reader.readArtifact(new File([packed.slice().buffer], "wildz.png", { type: "image/png" }));
+  const account = await reader.projectAccount(keyFile);
+  assert.equal(account.portableStateStatus, "verified");
+  assert.equal(account.keyId, identity.keyFile.keyId);
+  assert.equal(account.owner.username, "trail_keeper");
+  assert.ok(serializeReceizIdentityArtifact(keyFile) === serializeReceizIdentityArtifact(identity.keyFile));
+  const login = await buildReceizIdContinueRequest({ ...identity, keyFile });
+  const verifier = createReceizClient().identity;
+  assert.equal(await verifier.verifyLoginProof({ keyFile: identity.keyFile,
+    challengeB64Url: login.challengeB64Url, signatureB64Url: login.signatureB64Url }), true);
+  const other = await buildReceizIdContinueRequest({ ...identity, keyFile });
+  assert.equal(await verifier.verifyLoginProof({ keyFile: identity.keyFile,
+    challengeB64Url: other.challengeB64Url, signatureB64Url: login.signatureB64Url }), false);
 });
 
 test("Identity Seal download refuses to send a plaintext recovery key or download an unsealed fallback", async () => {

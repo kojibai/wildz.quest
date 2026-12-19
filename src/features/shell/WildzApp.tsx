@@ -1515,24 +1515,27 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         const record=await readWildzLoginSave(signal);
         if(!current())return;
         const delivered=record?.boundPlayer ?? record?.player;
-        // Publish an offline advance through the usual coalesced writer.
-        // A delivery without a signature is never used as gameplay.
-        if(source.playState && source.playerContinuity && source.playState.actionHistory.some(event=>event.authority==="local")
-          && (!record || (delivered && (!record.binding || hasLaterWildsPlayerLedger(source.playState,delivered.playState))))) {
-          const snapshot=continuityRef.current!;
+        const publishLocal=source.playState && source.playerContinuity
+          && source.playState.actionHistory.some(event=>event.authority==="local")
+          && (!record || (delivered && (!record.binding || hasLaterWildsPlayerLedger(source.playState,delivered.playState))));
+        // Check independent companion advances before publishing a local travel
+        // update. A newer position does not date every card in the collection.
+        const next=record?.binding ? await wildzGameplayBackground.run(()=>resumeBoundWildzPlayer(source,record,
+          ()=>readWildzIdentityForSigning(source.session.keyId,signal))) : null;
+        if(!current())return;
+        if(next) {
+          const active={...continuityRef.current!,playState:next.playState,playerContinuity:next.playerContinuity,character:next.character};
+          acceptSnapshot(active);
+          await saveWildzContinuityPlayState(active,next.playState,next.playerContinuity,next.character);
+        }
+        const snapshot=continuityRef.current;
+        if(publishLocal && !signal.aborted && snapshot && isCurrentWildzGameplaySource(snapshot,source)
+          && snapshot.playState===(next?.playState ?? source.playState)) {
           playerStateSourceTimesRef.current.set(snapshot,{
             mutation:++playerStateMutationRef.current, exportedAt:new Date().toISOString()
           });
           queueGlobalPlayerStateSync(snapshot);
-          return;
         }
-        if(!record?.binding)return;
-        const next=await wildzGameplayBackground.run(()=>resumeBoundWildzPlayer(source,record,
-          ()=>readWildzIdentityForSigning(source.session.keyId,signal)));
-        if(!next || !current())return;
-        const active={...continuityRef.current!,playState:next.playState,playerContinuity:next.playerContinuity,character:next.character};
-        acceptSnapshot(active);
-        await saveWildzContinuityPlayState(active,next.playState,next.playerContinuity,next.character);
       } catch { /* Offline and unverifiable deliveries leave the held world open. */ }
       finally { running=false; }
     };

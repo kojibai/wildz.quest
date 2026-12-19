@@ -231,6 +231,23 @@ function importAssets(base: PlayState, assets: readonly PortableCardAsset[]) {
   );
 }
 
+// A legacy player can lack a travel ledger while a companion still carries
+// its entire signed history. Only follow an exact successor of a held card.
+// In particular, an absent card could have been transferred since this save.
+export function advanceHeldWildzCompanions(local: PlayState, incoming: PlayState, actorId: string) {
+  if (!local.inventory.length || !incoming.inventory.length) return local;
+  const held = new Map(local.inventory.map(card => [card.id, card]));
+  const successors = incoming.inventory.filter(card => {
+    const previous = held.get(card.id);
+    return previous && previous.proof.digest !== card.proof.digest
+      && isVerifiedWildzCardDescendant(previous, card);
+  });
+  if (!successors.length) return local;
+  return mergeWildsRemotePlayerPlayState({
+    local, restored: { ...local, inventory: successors }, actorId
+  });
+}
+
 export function prepareWildzPlayerPlayState(player: WildsPlayerVaultPayload, assets: readonly PortableCardAsset[]) {
   // A fresh array keeps migration and causal merge enabled. Only exact
   // admitted objects can skip the raw upload verifier inside normalization.
@@ -658,11 +675,16 @@ export async function restoreWildzArtifactForSurface(input: {
           || (sameWorld && (previous || wildsPlayerLedgerPulse(current) >= 0) && !hasLaterWildsPlayerLedger(merged, current))));
       // A later signed offline game advances the player without discarding
       // independent local discoveries or a stronger creature history.
-      let next = advance
-        ? mergeWildsRemotePlayerPlayState({local:current, restored:merged, actorId:session.actorId})
-        : keepLaterLocalLedger
-        ? (shouldMergeIntoActiveVault ? { ...current, inventory: merged.inventory } : current)
-        : merged;
+      let next = merged;
+      if (advance) {
+        next = mergeWildsRemotePlayerPlayState({ local: current, restored: merged, actorId: session.actorId });
+      } else if (keepLaterLocalLedger) {
+        if (shouldMergeIntoActiveVault) next = { ...current, inventory: merged.inventory };
+        else if (sameWorld && !quarantinedAssets.length &&
+          (inspection.playerBinding === "identity-v3-binding" || inspection.playerBinding === "identity-portable-state")) {
+          next = advanceHeldWildzCompanions(current, merged, session.actorId);
+        } else next = current;
+      }
       if (quarantinedAssets.length) {
         // An untrusted retirement must never remove an existing living card.
         const inventory = importingWithQuarantine ? next.inventory : next.inventory.filter(card => !quarantinedIds.has(card.id));
