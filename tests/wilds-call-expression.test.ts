@@ -47,3 +47,18 @@ test("call brows and lip poses share the blink buffer without moving eyes or add
     g.dispose();
   }
 });
+
+test("a listening tilt follows one utterance and settles without generating speech",async()=>{
+  const {createListeningPose,updateListeningPose}=await import("../src/features/play/call-expression");
+  const left=createListeningPose(42),right=createListeningPose(151);
+  for (let i=0;i<8;i++) {
+    updateListeningPose(left,true,1/30);
+    updateListeningPose(right,true,1/30);
+  }
+  assert.ok(left.nod>.04 && right.nod>.04);
+  assert.ok(left.incline<0 && right.incline>0);
+  for (let i=0;i<40;i++) updateListeningPose(left,true,1/30);
+  assert.ok(left.nod<.001 && left.brow>.1);
+  for (let i=0;i<30;i++) updateListeningPose(left,false,1/30);
+  assert.ok(Math.abs(left.incline)<.001 && left.brow<.001);
+});

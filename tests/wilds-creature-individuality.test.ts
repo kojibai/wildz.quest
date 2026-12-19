@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createObservedCreatureTurn, directCreatureReply, projectCreatureBrain, proofGroundedCreatureReply } from "../src/features/play/creature-consciousness";
+import { favoriteInterest } from "../src/features/play/creature-interests";
+import { applyWildsInput, initialPlayState, restorePlayState, serializePlayState } from "../src/features/play/game-state";
+import { sealCollectedCard, verifyAnyWildsCard } from "../src/features/play/portable-card";
+import { createFieldAttention, noticeField, type FieldObservation } from "../src/features/play/wilds-field-reaction";
+import { trailCharacter } from "../src/features/play/companion-presence";
+import { emptyAdventureCondition } from "../src/features/play/adventure/card-condition";
+import type { WildsDiscoverySiteProjection } from "../src/features/play/wilds-discovery-sites";
+
+const starter=initialPlayState.inventory[0]!;
+const owner=starter.manifest.ownerReceizId;
+const brain=projectCreatureBrain(starter);
+
+test("same species, same scene, different conversations and attention spans without model access",()=>{
+  const replies=new Set<string>(), spans=new Set<number>(), interests=new Set<string>();
+  for (let i=0;i<48;i++) {
+    const card=sealCollectedCard({formId:"mintcub-1",ownerReceizId:owner,encounterId:"voice:"+i,
+      capturedAt:new Date(Date.parse(starter.manifest.capturedAt)+i*10000).toISOString()});
+    const subject=projectCreatureBrain(card);
+    const cold=projectCreatureBrain(JSON.parse(JSON.stringify(card)));
+    const prompts=["Hello","What do you like?","How are you feeling?","What do you want to do?","Can you hear me?"];
+    const lines=prompts.map(message=>{
+      const reply=directCreatureReply(subject,message,42,{},owner);
+      assert.ok(reply,message);
+      assert.equal(reply,proofGroundedCreatureReply(cold,message,42,{},owner));
+      return reply;
+    });
+    replies.add(lines.join(" "));
+    spans.add(trailCharacter(card,emptyAdventureCondition(card.id)).attentionSpan);
+    interests.add(favoriteInterest(subject.performance.neuralInterface.seed).place);
+  }
+  assert.equal(replies.size,48);
+  assert.ok(spans.size>30);
+  assert.equal(interests.size,6);
+});
+
+test("an invitation survives real card append and cold reopen, with no inherited conversation after transfer",()=>{
+  let state=structuredClone(initialPlayState);
+  const ask=(message:string)=>{
+    const card=state.inventory[0]!;
+    const current=projectCreatureBrain(card);
+    const reply=proofGroundedCreatureReply(current,message,0,{},owner);
+    const turn=createObservedCreatureTurn({brain:current,message,reply,ownerActorId:owner,observer:"receiz-twin-local",
+      observedAt:new Date(Date.parse(card.proof.sealedAt)+10000).toISOString()});
+    state=restorePlayState(serializePlayState(applyWildsInput(state,{type:"record-creature-observation",turn})),owner);
+    assert.ok(verifyAnyWildsCard(state.inventory[0]!).ok);
+    assert.equal(projectCreatureBrain(state.inventory[0]!).memory.observedTurns.at(-1)?.digest,turn.digest);
+    return reply;
+  };
+  assert.match(ask("I love echoes."),/echo game/);
+  const reopened=projectCreatureBrain(state.inventory[0]!);
+  assert.doesNotMatch(proofGroundedCreatureReply(reopened,"why?",0,{},"other.keeper"),/turn shy/);
+  assert.doesNotMatch(proofGroundedCreatureReply(reopened,"What do you remember?",0,{},"other.keeper"),/I love echoes/);
+  assert.match(proofGroundedCreatureReply(reopened,"yes",0,{conditions:"storm"},owner),/cover/);
+  assert.match(ask("why?"),/turn shy/);
+  assert.match(ask("yes"),/hum first/);
+  ask("Avoid echoes.");
+  assert.doesNotMatch(ask("What do you want to do?"),/echo/);
+});
+
+test("an exact older event beats a newer partial match and ties favor the latest event",()=>{
+  const livedEvents=["A silver pine beside a stream.","A silver pine on a hill.","A silver stone."].map((summary,i)=>
+    ({summary,digest:String(i),occurredAt:"",kind:"explore"}));
+  const subject={...brain,memory:{...brain.memory,continuity:{livedEvents,locationId:"grove",status:"paused" as const,
+    eventHead:null,relationships:[],discoveries:[],keepsakes:[]}}};
+  assert.match(proofGroundedCreatureReply(subject,"Do you remember the silver pine?"),/pine on a hill/);
+});
+
+test("a curiosity can break a close trail choice, without overruling a request or a refusal",()=>{
+  const companion=trailCharacter(starter,emptyAdventureCondition(starter.id));
+  const seed=brain.performance.neuralInterface.seed;
+  const favorite=favoriteInterest(seed).place;
+  const near=favorite==="ruin" ? "cave" : "ruin";
+  const trails=[near,favorite].map((family,index)=>({family,key:family,routes:[],entrance:{x:10+index,z:0,layer:"ground"}} as unknown as WildsDiscoverySiteProjection));
+  const view:FieldObservation={seed,companion,player:{x:0,z:0},travel:"ground",firstName:"",quiet:false,weather:"dry",
+    fatigue:0,injuries:0,stage:1,nearby:[],trails,visited:new Set(),capabilities:[],shared:[],returning:false};
+  const offer=(options:Partial<NonNullable<FieldObservation["interests"]>>)=>{
+    const memory=createFieldAttention();
+    const interests={snow:false,wildlife:false,preferred:undefined,avoid:undefined,peaks:0,camps:0,discoveries:0,gesture:"",...options};
+    noticeField(memory,view,0);
+    return noticeField(memory,{...view,interests},2000)?.route?.companionSite;
+  };
+  assert.equal(offer({}),favorite);
+  assert.equal(offer({preferred:near}),near);
+  assert.equal(offer({avoid:new Set([favorite])}),near);
+});

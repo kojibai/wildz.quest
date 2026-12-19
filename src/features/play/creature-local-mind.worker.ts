@@ -64,7 +64,16 @@ self.onmessage = ({data}:MessageEvent<MindDispatch>)=>{
     try {
       const decision = await thinkWithCreature(input,async messages=>{
         let text = "";
-        for await (const chunk of model.stream({messages,signal,maxTokens:64,temperature:.68})) text += chunk;
+        let previewed=false;
+        for await (const chunk of model.stream({messages,signal,maxTokens:64,temperature:.68})) {
+          text += chunk;
+          // At most one private head start for an audible conversation.
+          // The complete response still has to finish and pass admission.
+          if (!previewed && data.preview && !signal.aborted && text.length>72 && /[.!?]\s/.test(text)) {
+            previewed=true;
+            send({id,preview:text.slice(0,128)});
+          }
+        }
         return text;
       });
       if (!signal.aborted) send({id,decision});

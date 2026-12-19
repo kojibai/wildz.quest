@@ -1,4 +1,5 @@
 import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
+import { favoriteInterest, recentDialogue, variation } from "./creature-interests";
 import { dialogueRecall, indexVerifiedDialogue } from "./creature-dialogue-recall";
 import { readTrailObservations } from "./trail-conversation-context";
 import { isTrailCondition, type TrailConditions } from "./wilds-kai-wind";
@@ -667,6 +668,7 @@ export async function composeCreatureIntelligenceReply(input: Readonly<{
   brain: CreatureBrainProjection;
   message: string;
   speakingUPulse?: number;
+  owner?: string;
   scene?: TrailConversation;
   generate: (request: Readonly<{
     attempt: number;
@@ -693,7 +695,7 @@ export async function composeCreatureIntelligenceReply(input: Readonly<{
     if (admission.ok) return { reply: admission.reply, source: "receiz-intelligence", attempt, rejected };
     rejected.push(admission.reason);
   }
-  const fallback = proofGroundedCreatureReply(input.brain, input.message, input.speakingUPulse ?? 0, input.scene);
+  const fallback = proofGroundedCreatureReply(input.brain, input.message, input.speakingUPulse ?? 0, input.scene, input.owner);
   return { reply: fallback, source: "local-proof-brain", attempt: null, rejected };
 }
 
@@ -727,12 +729,12 @@ function feltStrength(health: number, maximum: number) {
  * changes canonical state. Remote intelligence may enrich this projection but
  * is not required to form a bounded, autobiographical answer.
  */
-function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message: string) {
+function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message: string, owner?:string) {
   const question = message.toLowerCase();
   const home = brain.memory.capture.habitat.split(" · ")[0]!;
   const continuity = brain.memory.continuity;
   const latestLife = continuity?.livedEvents.at(-1) ?? null;
-  const latestConversation = brain.memory.observedTurns.at(-1) ?? null;
+  const latestConversation = recentDialogue(brain,owner).at(-1);
   const stats = brain.embodiment.stats;
   const maximum = Math.max(1, ...Object.values(stats));
 
@@ -744,10 +746,19 @@ function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message:
     return "I know " + relation.name + ". Our bond feels " + feltBond(relation.affinity) + ". What did you notice about us?";
   if (/remember|happen|awak|away|journey|did you/.test(question)) {
     const topics = creatureReplyTokens(question).filter(token => !["remember","happen","journey"].includes(token));
-    if (topics.length && continuity) for (let i=continuity.livedEvents.length-1;i>=0;i--) {
-      const event=continuity.livedEvents[i]!;
-      const tokens = creatureReplyTokens(event.summary);
-      if (topics.some(token => tokens.includes(token))) return livedWords(event.summary) + " What stood out to you?";
+    // Prefer the strongest overlap with an actual event. Walking backwards
+    // makes recency the tie-breaker without sorting or copying the history.
+    if (topics.length && continuity) {
+      let best=0, summary="";
+      for (let i=continuity.livedEvents.length-1;i>=0;i--) {
+        const event=continuity.livedEvents[i]!;
+        const tokens = creatureReplyTokens(event.summary);
+        let overlap=0;
+        for (const token of topics) if (tokens.includes(token)) overlap++;
+        if (overlap>best) { best=overlap; summary=event.summary; }
+        if (best===topics.length) break;
+      }
+      if (best) return livedWords(summary) + " What stood out to you?";
     }
     if (latestLife) return `I remember it clearly: ${livedWords(latestLife.summary)} It still stays with me whenever I grow quiet.`;
     if (latestConversation) return `I remember our last talk. You said “${compactText(latestConversation.userText, 160)}” and I have been turning it over in my thoughts.`;
@@ -779,11 +790,22 @@ function proofGroundedCreatureReplyText(brain: CreatureBrainProjection, message:
   const response = need.injuryCount || need.fatigue >= 40 ? "Can we slow down while we talk?" :
     /shy|quiet|cautious/i.test(expression.temperament) ? "Let me stay beside you while I listen." :
     "You've got my attention.";
-  // Keep the question open when the local brain cannot resolve its subject.
-  const detail = brain.personality.motivations[0]?.replace(/\.$/, "").toLowerCase();
-  if (question.endsWith("?")) return response + " Do you mean here with you, or back in " + home + "?";
-  return response + (detail ? " It makes me want to " + detail + ". What about you?" :
-    " What would that be like for a " + brain.identity.species + " like me?");
+  // Ask about the missing part instead of assuming an unfamiliar question
+  // is about our current location. Never echo arbitrary input as a fact.
+  const seed=brain.performance.neuralInterface.seed;
+  const interest=favoriteInterest(seed);
+  const prompts=question.endsWith("?") ? [
+    "I don't know yet. What made you wonder about that?",
+    "Give me a clue. What would I notice first?",
+    "I'm trying to picture it. Can you describe the part you mean?",
+    "Can we work that out together? Tell me what you think first."
+  ] : [
+    "I keep thinking about " + interest.detail + ". What catches your attention like that?",
+    "Which part matters most to you?",
+    "I want to picture it the way you do. What happened next?",
+    "How does that feel to you?"
+  ];
+  return response + " " + prompts[variation(seed,40,brain.memory.observedTurns.length)%prompts.length];
 }
 
 export function recalledCreatureSpeech(brain:CreatureBrainProjection,message:string,owner:string) {
@@ -801,16 +823,23 @@ export function proofGroundedCreatureReply(brain: CreatureBrainProjection, messa
 
 // The call panel has already resolved exact quotations before involving
 // the live mind. Avoid scanning the same history on its fallback path.
-export function currentCreatureReply(brain:CreatureBrainProjection,message:string,speakingUPulse:number,scene?:TrailConversation,owner?:string) {
+export function directCreatureReply(brain:CreatureBrainProjection,message:string,speakingUPulse:number,scene?:TrailConversation,owner?:string) {
   for (const proposal of creatureConversationChoices(brain, message, speakingUPulse, scene, owner)) {
     const admitted = admitCreatureIntelligenceReply({brain, message, proposal});
     if (admitted.ok) return admitted.reply;
   }
-  const first = admitCreatureIntelligenceReply({brain,message,proposal:proofGroundedCreatureReplyText(brain,message)});
+}
+
+// An open-ended question can still use the Twin. A recognized, admitted
+// response is already complete and needs no round trip.
+export function currentCreatureReply(brain:CreatureBrainProjection,message:string,speakingUPulse:number,scene?:TrailConversation,owner?:string) {
+  const direct=directCreatureReply(brain,message,speakingUPulse,scene,owner);
+  if (direct) return direct;
+  const first = admitCreatureIntelligenceReply({brain,message,proposal:proofGroundedCreatureReplyText(brain,message,owner)});
   if (first.ok) return first.reply;
   // Exhausted the direct answers. Continue from the held conversation and
   // current senses. Neither a surface change nor a retry resets admission.
-  for (const proposal of creatureFollowUp(brain,message,scene,speakingUPulse)) {
+  for (const proposal of creatureFollowUp(brain,message,scene,speakingUPulse,owner)) {
     const next = admitCreatureIntelligenceReply({brain,message,proposal});
     if (next.ok) return next.reply;
   }

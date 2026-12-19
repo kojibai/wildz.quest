@@ -39,3 +39,24 @@ export function animateCallExpression(face:CallExpression, frame:SpeechFrame, dt
   face.lift+=(frame.lift-face.lift)*slow;
   face.brow+=(Math.min(1,frame.emphasis*.74+Math.abs(frame.lift)*.82)-face.brow)*slow;
 }
+
+// Use recognition onset, not microphone volume. A correction to the same
+// utterance must not restart the nod. Speech articulation still comes only
+// from the output analyser, even when the player is speaking.
+export function createListeningPose(seed:number) {
+  return {hearing:false, age:0, incline:0, nod:0, brow:0,
+    side:seed & 1 ? 1 : -1, duration:.38 + ((seed >>> 1) & 255)/1000,
+    tilt:.07 + ((seed >>> 9) & 255)/3200};
+}
+
+export function updateListeningPose(pose:ReturnType<typeof createListeningPose>, hearing:boolean, dt:number) {
+  if (hearing && !pose.hearing) pose.age=0;
+  pose.hearing=hearing;
+  const step=Math.min(.1,Math.max(0,dt));
+  pose.age+=step;
+  const t=Math.min(1,pose.age/pose.duration);
+  const ease=1-Math.exp(-14*step);
+  pose.nod+=((hearing ? Math.sin(Math.PI*t)**2*.115 : 0)-pose.nod)*ease;
+  pose.incline+=((hearing ? pose.side*pose.tilt : 0)-pose.incline)*ease;
+  pose.brow+=((hearing ? .19+.39*(1-t) : 0)-pose.brow)*ease;
+}

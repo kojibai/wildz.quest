@@ -146,7 +146,7 @@ export function WildsTrailTalk({history, olderCount, setCallCoversWorld,mini,res
       const box=event.currentTarget.getBoundingClientRect();
       if (event.clientY<box.top || event.clientX<box.left || event.clientX>box.right || event.clientY>box.bottom) close();
     }}>
-    {phase ? <CreatureCall mini={mini} resize={resize} portrait={portrait} asset={asset} phase={phase} voice={voice} issue={hint || error}
+    {phase ? <CreatureCall hearing={!!liveWords} mini={mini} resize={resize} portrait={portrait} asset={asset} phase={phase} voice={voice} issue={hint || error}
       caption={spoken && exchange?.user===spoken && (!liveWords || phase==="reply") ? exchange.reply || spoken : liveWords}
       toggle={()=>call.current?.toggle()} end={endCall}/> : <>
     <header>

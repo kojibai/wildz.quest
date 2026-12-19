@@ -507,7 +507,7 @@ export function WildsCreatureActor({
     const emphasis = speaking ? Math.sin(Math.PI * Math.min(1,(now-speaking.start)/730)) * readability.motionScale : 0;
     const call=viewer && fieldExpression?.call;
     faceSurface.speech.value = (call?.mouth ?? speaking?.mouth ?? 0)*readability.motionScale;
-    if (call) faceSurface.expression?.value.set(call.spread*readability.motionScale,call.brow*readability.motionScale);
+    if (call) faceSurface.expression?.value.set(call.spread*readability.motionScale,Math.max(call.brow,fieldExpression?.listening?.brow ?? 0)*readability.motionScale);
     faceSurface.blink.value = sampleWildsBlink(blinkProfile, now, false, readability.motionScale);
     // As the leader turns back from the familiar spot, soften the eyes
     // and dip the head once. Ignore audio-buffer extensions to the caption.
@@ -652,8 +652,8 @@ export function WildsCreatureActor({
       if (call) {
         // Slower than the jaw. Follow stressed syllables and lift the
         // chin at the audible end of a question while retaining eye contact.
-        head.current.rotation.x+=(.085*call.accent-.115*call.lift)*motion;
-        head.current.rotation.z+=(identity.marking>.5 ? 1 : -1)*call.lift*.105*motion;
+        head.current.rotation.x+=(.085*call.accent-.115*call.lift+(fieldExpression?.listening?.nod ?? 0))*motion;
+        head.current.rotation.z+=((identity.marking>.5 ? 1 : -1)*call.lift*.105+(fieldExpression?.listening?.incline ?? 0))*motion;
         faceSurface.blink.value=Math.max(faceSurface.blink.value,Math.max(0,-call.lift)*.19*motion);
       }
       if (viewer?.current) {

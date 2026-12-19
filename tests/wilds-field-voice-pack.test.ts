@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import manifest from "../src/features/play/field-voice-packs.json" with { type: "json" };
 import addresses from "../src/features/play/call-address-packs.json" with {type:"json"};
+import { interestLines, interests } from "../src/features/play/creature-interest-lines";
+import interestBank from "../src/features/play/call-interest-packs.json" with {type:"json"};
 import introductions from "../src/features/play/call-introduction-packs.json" with {type:"json"};
 import contextLines from "../src/features/play/call-context-packs.json" with { type: "json" };
 import { trailCalendar } from "../src/features/play/wilds-kai-season";
@@ -50,16 +52,17 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.deepEqual(followUps.lines,callFollowUpLines);
   assert.deepEqual(contextLines.lines,callContextLines);
   assert.deepEqual(introductions.lines,callIntroductionLines);
+  assert.deepEqual(interestBank.lines,interestLines);
   assert.deepEqual(addresses.lines,callAddressParts);
   verifyBank(addresses,false);
   assert.deepEqual(recallParts.lines,callRecallParts);
   verifyBank(recallParts,false);
   assert.deepEqual(work.lines,Object.values(workLines));
   verifyBank(work,false);
-  const phrases=[bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions].flatMap(bank=>bank.lines);
+  const phrases=[bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions,interestBank].flatMap(bank=>bank.lines);
   assert.equal(new Set(phrases).size, phrases.length);
   for (const bank of [manifest,moments]) verifyBank(bank,true);
-  for (const bank of [bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions]) verifyBank(bank,false);
+  for (const bank of [bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions,interestBank]) verifyBank(bank,false);
 
   function verifyBank(manifest: typeof moments, field:boolean) {
     assert.equal(manifest.payload,source.payloadId);
@@ -251,6 +254,12 @@ test("call packs match complete sentences only and keep mixed replies together",
   const prior=Object.getOwnPropertyDescriptor(globalThis,"window");
   try {
     Object.defineProperty(globalThis,"window",{configurable:true,value:{OfflineAudioContext:class {}}});
+    for (const interest of interests) {
+      const lead="I love "+interest.detail+".";
+      assert.equal(packedCallEnd(lead+" "+interest.thought,0),lead.length);
+      assert.equal(packedCallEnd(interest.thought+" "+interest.offer,0),interest.thought.length);
+      for (const line of [interest.yes,interest.why]) assert.equal(packedCallEnd(line,0),line.length);
+    }
     for(let month=0;month<KAI_MONTHS_PER_YEAR;month++){
       const {monthName,season}=trailCalendar(month*KAI_DAYS_PER_MONTH);
       const date="It's "+monthName+", "+season+" in the Wildz.";
@@ -340,4 +349,27 @@ test("field and call tempo work can yield between windows without changing a sin
     const expected = fitFieldTempo(input,rate);
     assert.deepEqual(await fitFieldTempoDuringPlay(input,rate),expected);
   }
+});
+
+test("a verified clip arriving during cold synthesis wins once and cancels only its own render",async t=>{
+  const {firstCallAudio}=await import("../src/features/play/field-voice-pack");
+  const prior=Object.getOwnPropertyDescriptor(globalThis,"window");
+  Object.defineProperty(globalThis,"window",{value:{setTimeout},configurable:true});
+  t.after(()=>{if(prior) Object.defineProperty(globalThis,"window",prior); else Reflect.deleteProperty(globalThis,"window");});
+  const clip={samples:new Float32Array([.3]),sampleRate:24000};
+  let calls=0,canceled=false;
+  let deliver!:(audio:typeof clip)=>void;
+  const late=new Promise<typeof clip>(resolve=>{deliver=resolve;});
+  const result=await firstCallAudio(()=>late,signal=>{
+    calls++;
+    return new Promise((_,reject)=>{
+      signal.addEventListener("abort",()=>{canceled=true;reject(Error("cancelled"));});
+      deliver(clip);
+    });
+  },1);
+  assert.equal(result,clip);
+  assert.equal(calls,1);
+  assert.ok(canceled);
+  assert.equal(await firstCallAudio(()=>new Promise(()=>{}),async()=>clip,1),clip);
+  assert.equal(await firstCallAudio(async()=>clip,async()=>assert.fail("unneeded render"),10),clip);
 });

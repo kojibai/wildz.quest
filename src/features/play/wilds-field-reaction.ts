@@ -1,3 +1,4 @@
+import { favoriteInterest, variation } from "./creature-interests";
 import { workLines } from "./field-voice-lines";
 import type { DiveSample } from "./wilds-dive";
 import type { trailCalendar } from "./wilds-kai-season";
@@ -221,7 +222,16 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
   const fresh = latest && latest.id !== state.lastMemory;
   state.lastMemory = latest?.id ?? "";
   state.previous = { meetDistance:o.meetDistance,torch:o.torch,companion:o.companion, weather:o.weather, travel:o.travel, injuries:o.injuries, stage:o.stage, fatigue:o.fatigue };
-  const pick = (a:string,b:string) => o.quiet || (o.seed + state.lines) % 2 === 0 ? a : b;
+  // A private preview must select the same take as the actual reaction.
+  // Mix the subject into each draw instead of alternating all pairs together.
+  const pick = (a:string,b:string) => {
+    const channel=Math.imul(a.length,31)+a.charCodeAt(0)+b.length;
+    const draw=variation(o.seed,channel,state.lines)%100;
+    const calm=o.quiet || o.companion?.healing || o.companion?.tired;
+    if (a===state.last) return b;
+    if (b===state.last) return a;
+    return calm || draw < (o.companion?.curious ? 25 : 40) ? a : b;
+  };
   function say(key:string, words:string, tone:Tone, target?:Point, personal=false, urgent=false): FieldReaction | null {
     if (key !== "bond" && (now < state.next - (key.startsWith("guide:") ? 24500 : urgent ? 15000 : 0) || now - (state.spoken.get(key) ?? -Infinity) < 240000 || words === state.last)) return null;
     const named = personal && !!o.firstName && now - state.lastName >= 180000;
@@ -331,6 +341,7 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
     const seekCover = o.weather === "storm" && o.travel === "ground";
     const preferred = interests?.preferred ?? (interests && interests.peaks >= 2 && friend?.curious &&
       o.weather === "dry" && o.travel === "ground" ? "mountain-pass" : undefined);
+    const interest=friend && favoriteInterest(o.seed);
     let best: WildsDiscoverySiteProjection | undefined;
     let bestScore = Infinity;
     for (const site of trailsHere()) {
@@ -340,8 +351,10 @@ export function noticeField(state: FieldAttention, o: FieldObservation, now: num
       const dx = o.player.x - site.entrance.x, dz = o.player.z - site.entrance.z;
       const squared = dx*dx + dz*dz;
       if (squared < 25 || squared >= 32*32) continue;
-      // Rank any reachable match above other sites, nearest first within each group.
-      const score = site.family === preferred ? squared - 32*32 : squared;
+      // Explicit requests outrank curiosity. A favorite can draw attention
+      // to a slightly farther opening, never bypass reachability or shelter.
+      const score = site.family === preferred ? squared - 32*32 :
+        !preferred && !seekCover && site.family===interest?.place ? squared*.65 : squared;
       if (score >= bestScore || o.visited.has(site.key) || state.spoken.has("trail:"+site.key)) continue;
       if (!projectWildsDiscoveryAccess(site,o.capabilities).ready) continue;
       bestScore = score; best = site;

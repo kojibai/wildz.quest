@@ -4,14 +4,14 @@ import type { MindDecision, MindInput, MindRequest, MindResponse } from "./creat
 
 // Avoid structured-cloning a long, unchanged card on every interim
 // correction. The reference only addresses this worker's last exact copy.
-export type MindDispatch = MindRequest | {id:number; input:Omit<MindInput,"asset">; reuse:number};
+export type MindDispatch = MindRequest | {id:number; input:Omit<MindInput,"asset">; reuse:number; preview?:boolean};
 export function mindTransport(post:(message:MindDispatch)=>void) {
   let prior:{asset:MindInput["asset"];owner:string;id:number}|undefined;
   return (message:MindRequest)=>{
     if ("cancel" in message) return post(message);
     const {asset,...request}=message.input;
     if (prior?.asset===asset && request.owner===prior.owner) {
-      post({id:message.id,input:request,reuse:prior.id});
+      post({id:message.id,input:request,reuse:prior.id,...(message.preview ? {preview:true} : {})});
       return;
     }
     post(message);
@@ -23,7 +23,7 @@ export function mindTransport(post:(message:MindDispatch)=>void) {
 // Every exit settles the caller, including cancellation and a lost GPU.
 export function mindScheduler(post:(message:MindRequest)=>void) {
   let sequence = 0;
-  let current: {id:number; field:boolean; end:(decision?:MindDecision)=>void} | undefined;
+  let current: {id:number; field:boolean; preview?:(text:string)=>void; end:(decision?:MindDecision)=>void} | undefined;
   function cancel() {
     if (!current) return;
     const {id,end} = current;
@@ -32,23 +32,29 @@ export function mindScheduler(post:(message:MindRequest)=>void) {
   }
   return {
     cancel,
+    preview(id:number,text:string) {
+      if (current?.id!==id) return;
+      const notify=current.preview;
+      current.preview=undefined;
+      notify?.(text);
+    },
     receive(id:number, decision?:MindDecision) {
       if (id === current?.id) current.end(decision);
     },
-    ask(input:MindInput, signal:AbortSignal, budget:number):Promise<MindDecision | undefined> {
+    ask(input:MindInput, signal:AbortSignal, budget:number, preview?:(text:string)=>void):Promise<MindDecision | undefined> {
       if (signal.aborted || budget <= 0 || (current && !current.field && input.attention)) return Promise.resolve(undefined);
       cancel();
       const id = ++sequence;
       return new Promise(resolve=>{
         const timer = setTimeout(cancel,budget);
         signal.addEventListener("abort",cancel,{once:true});
-        current = {id,field:!!input.attention,end(decision){
+        current = {id,field:!!input.attention,preview,end(decision){
           clearTimeout(timer);
           signal.removeEventListener("abort",cancel);
           current = undefined;
           resolve(decision);
         }};
-        try { post({id,input}); } catch { current.end(); }
+        try { post(preview ? {id,input,preview:true} : {id,input}); } catch { current.end(); }
       });
     }
   };
@@ -122,7 +128,11 @@ async function startMind() {
     active.onmessageerror = ()=>stop();
     active.onmessage = ({data}:MessageEvent<MindResponse>)=>{
       if (worker !== active) return;
-      if ("id" in data) { prepared?.receive(data.id,data.decision); return; }
+      if ("id" in data) {
+        if (data.preview!==undefined) prepared?.preview(data.id,data.preview);
+        else prepared?.receive(data.id,data.decision);
+        return;
+      }
       clearTimeout(timer);
       if ("progress" in data) timer = window.setTimeout(stop,120000);
       else if (data.status === "ready") prepared = mindScheduler(mindTransport(message=>active.postMessage(message)));
@@ -186,12 +196,12 @@ export function createThought() {
   return {
     clear,
     prepare(mind:ReturnType<typeof mindScheduler>, key:string, input:MindInput, budget:number,
-      onReady?:(decision:MindDecision)=>void) {
+      onReady?:(decision:MindDecision)=>void, preview?:(text:string)=>void) {
       if (pending?.key === key) return;
       clear();
       const controller = new AbortController();
       pending = {key,controller};
-      void mind.ask(input,controller.signal,budget).then(decision=>{
+      void mind.ask(input,controller.signal,budget,preview).then(decision=>{
         if (pending?.controller !== controller || !decision) return;
         pending.decision = decision;
         onReady?.(decision);

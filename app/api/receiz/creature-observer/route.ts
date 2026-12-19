@@ -1,8 +1,10 @@
+import { favoriteInterest } from "@/features/play/creature-interests";
 import { NextRequest, NextResponse } from "next/server";
 import { createReceizClient } from "@receiz/sdk";
 import {
   composeCreatureIntelligenceReply,
   createObservedCreatureTurn,
+  directCreatureReply,
   creatureObserverClientContext,
   creatureObserverMomentContext,
   creatureObserverThreadKey,
@@ -137,22 +139,29 @@ export async function POST(request: NextRequest) {
               clientMessageId: clientOperationId,
               speak: async ({ brain: subjectBrain, proofContext }) => {
                 const observerContext = creatureObserverClientContext(subjectBrain, presentKaiMoment);
-                const qualified = await twinQualification;
+                const scene = { fieldLine: input.fieldLine, conditions: input.conditions, observations:input.observations };
+                const direct = directCreatureReply(subjectBrain,input.message,presentKaiMoment.temporalRoot.uPulse,scene,actor.actorId);
                 const generatedAttempts = new Map<number, Readonly<{
                   audio: ReturnType<typeof finalPerformanceAudio>;
                   provider: string;
                   model: string;
                   version: string;
                 }>>();
-                const admittedResult = await composeCreatureIntelligenceReply({
+                const admittedResult = direct
+                  ? { reply:direct, source:"local-proof-brain" as const, attempt:null, rejected:[] }
+                  : await composeCreatureIntelligenceReply({
                   brain: subjectBrain,
+                  owner: actor.actorId,
                   message: input.message,
                   speakingUPulse: presentKaiMoment.temporalRoot.uPulse,
-                  scene: { fieldLine: input.fieldLine, conditions: input.conditions, observations:input.observations },
+                  scene,
                   generate: async ({ attempt, rejected, recentReplies }) => {
-                    if (!qualified) return null;
+                    const qualified = await twinQualification;
+                    if (!qualified || request.signal.aborted) return null;
                     const generationMessage = [
                       observerContext.instruction,
+                      "A personal fascination to color your phrasing when relevant, never evidence of an event: " +
+                        favoriteInterest(subjectBrain.performance.neuralInterface.seed).detail,
                       "The supplied creatureBrain proof object is the source authority. Your response is only a proposed representation and cannot add a memory, event, relationship, condition, or fact that is absent from that source.",
                       "Let the recent exchange guide short replies like yes, why, and the other one. If corrected, take the correction seriously without converting it into a lived event. If a reference is unclear, ask one small, specific question.",
                       "You are a creature. Let your own temperament, sensory world, movements and bond shape what catches your attention. Use only anatomy you actually have. You can disagree, hesitate, tease, or want quiet. Avoid human routines, roleplay directions and scripted noises. Start with a short, speakable thought. Leave room for their turn.",
@@ -199,9 +208,8 @@ export async function POST(request: NextRequest) {
                 const speech = admittedResult.reply;
                 send({ type: "reply_reset", text: "" });
                 await streamProofReply(speech, send, request.signal);
-                const enrichment = withinPerformanceBudget(qualified
-                  ? receiz.subjects.twin.memorySummary(input.card.id).catch(() => null)
-                  : Promise.resolve(null));
+                const enrichment = withinPerformanceBudget(twinQualification.then(qualified =>
+                  qualified && !request.signal.aborted ? receiz.subjects.twin.memorySummary(input.card.id).catch(() => null) : null));
                 enrichmentSettled = enrichment.then((result) => {
                   if (!result || request.signal.aborted) return;
                   send({

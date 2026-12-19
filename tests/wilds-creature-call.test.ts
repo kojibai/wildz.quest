@@ -269,3 +269,20 @@ test("recognition can finalize after release and prepare before a single deliver
   hold.release();
   assert.deepEqual(events,["preview where did we go","send where did we go"]);
 });
+
+test("a streamed opening can prepare privately once but only a completed decision can speak",async()=>{
+  const requests:number[]=[];
+  const mind=mindScheduler(request=>{if ("id" in request) requests.push(request.id);});
+  const thought=createThought(),previews:string[]=[];
+  thought.prepare(mind,"first",input,1000,undefined,text=>previews.push(text));
+  mind.preview(requests[0]!,"one");
+  mind.preview(requests[0]!,"duplicate");
+  assert.equal(thought.take("first"),undefined);
+  thought.prepare(mind,"second",input,1000,undefined,text=>previews.push(text));
+  mind.preview(requests[0]!,"stale");
+  mind.preview(requests[1]!,"two");
+  mind.receive(requests[1]!,{speech:"complete"});
+  await Promise.resolve();
+  assert.deepEqual(previews,["one","two"]);
+  assert.deepEqual(thought.take("second"),{speech:"complete"});
+});

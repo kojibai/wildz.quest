@@ -21,7 +21,7 @@ import { Icons } from "@/components/icons";
 import {
   CREATURE_OBSERVER_ROUTE,
   createObservedCreatureTurn,
-  currentCreatureReply, recalledCreatureSpeech,
+  currentCreatureReply, directCreatureReply, recalledCreatureSpeech,
   projectCreatureBrain
 } from "./creature-consciousness";
 import type { CreatureObserverMemoryTurn } from "./creature-history-types";
@@ -32,7 +32,7 @@ import { creatureVoiceResonance } from "./creature-voice-signature";
 import type { KaiKlokMoment } from "./kai-klok-moment";
 import type { WildzVaultCardMembershipProof } from "@/lib/receiz/wildz-vault-card-admission";
 import {
-  beginCreatureVoiceStream, createVoicePhraseCache, createConversationOpening, creatureVoiceBusy,
+  beginCreatureVoiceStream, nextConversationPhraseEnd, createVoicePhraseCache, createConversationOpening, creatureVoiceBusy,
   cancelCreatureVoice,
   unlockCreatureVoice,
   type CreatureVoiceChunk
@@ -238,7 +238,11 @@ export function CreatureConsciousnessPanel({
     const last=brain.memory.observedTurns.at(-1);
     const invitation=listening && last?.ownerActorId===ownerReceizId &&
       /(?:secret hello|shall we|can we|want to|race you|can you hear me)/i.test(last.creatureText);
-    const message = (listening ? (invitation ? "yes" : "") : liveDraft ?? draft).replace(/\s+/g," ").trim();
+    // While the mic opens, decode only already-held public speech. An
+    // invitation has a likely answer, an unfamiliar topic has none.
+    const prediction=invitation ? "yes" : !last ? "Can you hear me?" :
+      last.ownerActorId===ownerReceizId && /[?]/.test(last.creatureText) ? "why?" : "";
+    const message = (listening ? prediction : liveDraft ?? draft).replace(/\s+/g," ").trim();
     const mind = localMind();
     const introduction=trailName?.preview(asset.id,message);
     const privateLine = introduction ? {direct:true,words:introduction} : personalAddress(firstName ?? "",message,false);
@@ -252,7 +256,7 @@ export function CreatureConsciousnessPanel({
     const typedTopic=audible && liveDraft===null ? conversationTopic(message,brain,ownerReceizId) : undefined;
     const typedRecall=typedLocal && isDialogueRecallRequest(message);
     const localTopic=isTrailGuidance(typedTopic) || typedLocal && (typedTopic==="visit" || typedTopic==="travel");
-    if (loading || disabled || !message || (!mind && !(audible && (liveDraft!==null || offline || privateLine?.direct || typedRecall || localTopic)))) {
+    if (loading || disabled || !message || (!mind && !(audible && (liveDraft!==null || offline || privateLine?.direct || typedLocal || localTopic)))) {
       opening.clear();
       return;
     }
@@ -262,7 +266,12 @@ export function CreatureConsciousnessPanel({
       if (listening && (!audible || creatureVoiceBusy())) return;
       const prepare = (text:string) => {
         if (!audible || document.hidden || creatureVoiceBusy()) return;
-        if (listening && !packedCallEnd(text,0)) return;
+        if (listening) {
+          const end=packedCallEnd(text,0);
+          if (!end) return;
+          // A prediction must not occupy the worker for an unheard suffix.
+          text=text.slice(0,end);
+        }
         opening.prepare(text,brain.performance.neuralInterface,companionTemperament(asset) ?? "");
       };
       if (privateLine?.direct) { prepare(privateLine.words); return; }
@@ -290,22 +299,41 @@ export function CreatureConsciousnessPanel({
       }
       if (listening || !mind || scene.mayAskName && /^(?:hello|hi|hey|hiya)[.! ]*$/i.test(message)) {
         if (!privateLine && (liveDraft!==null || /[?!.]$/.test(message))) {
-          try { prepare(currentCreatureReply(brain,message,pulseRef.current,scene,ownerReceizId)); }
+          try {
+            const words=typedLocal && !offline
+              ? directCreatureReply(brain,message,pulseRef.current,scene,ownerReceizId)
+              : currentCreatureReply(brain,message,pulseRef.current,scene,ownerReceizId);
+            if (words) prepare(words);
+          }
           catch { /* The submitted turn still resolves through the regular observer. */ }
         }
+        return;
+      }
+      // Preview the exact same short reply a submit will use. Don't occupy
+      // the model worker with a question the carried creature can answer.
+      const direct=fieldPhrases && directCreatureReply(brain,message,pulseRef.current,scene,ownerReceizId);
+      if (direct) {
+        if (!privateLine) prepare(direct);
         return;
       }
       const {x,z,origin,authority}=pose.current;
       thought.prepare(mind,thoughtKey(message,scene,location),
         {asset,owner:ownerReceizId,message,scene,location,kai:{uPulse:pulseRef.current,authority,playerPosition:{x,z}}},4500,
-        decision=>{ if (!privateLine && "speech" in decision) prepare(decision.speech); });
+        decision=>{ if (!privateLine && "speech" in decision) prepare(decision.speech); },
+        audible && !privateLine ? partial=>{
+          // Never send or display a partial. Only pre-render a whole sentence
+          // whose boundary is already stable under the playback splitter.
+          const end=nextConversationPhraseEnd(partial,0,false);
+          if (end>=36 && end<partial.trimEnd().length && /[.!?]$/.test(partial.slice(0,end)))
+            prepare(partial.slice(0,end));
+        } : undefined);
     };
     // Recognition can settle while iOS still owns the mic. Use that
     // interval for private work, leaving the native handoff untouched.
     const ready=liveDraft && settledDraft.current===liveDraft;
     // A provisional one-word name is frequently revised. Wait out the
     // first short partial before spending the sole non-preemptible WASM slot.
-    const delay=ready ? 0 : listening ? 90 : liveDraft!==null ? (introduction ? 320 : 90) : 220;
+    const delay=ready || listening ? 0 : liveDraft!==null ? (introduction ? 320 : 90) : 160;
     const timer=window.setTimeout(prepareDraft,delay);
     if (liveDraft) pendingPreview.current=()=>{window.clearTimeout(timer);prepareDraft();};
     // Keep a matching acoustic opening through small transcript revisions.
@@ -410,7 +438,7 @@ export function CreatureConsciousnessPanel({
     let spokenPrefix = "";
     let externalFailure = false;
     let attemptedLocal = false;
-    let deadline: number | undefined;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       const recall=recalledCreatureSpeech(brain,normalized,ownerReceizId);
       if (recall) {
@@ -441,7 +469,16 @@ export function CreatureConsciousnessPanel({
         await completeFromLocalProofTwin(normalized,run,scene,voiceStream);
         return;
       }
+      // Trail calls use the active companion immediately. Keep the Vault's
+      // existing observer rejection and custody handling for online sends.
+      const direct = field && directCreatureReply(brain,normalized,kaiMoment.uPulse,scene,ownerReceizId);
+      if (direct) {
+        attemptedLocal=true;
+        await completeFromLocalProofTwin(normalized,run,scene,voiceStream,direct);
+        return;
+      }
       if (prepared && "speech" in prepared) {
+        attemptedLocal=true;
         await completeFromLocalProofTwin(normalized,run,scene,voiceStream,prepared.speech);
         return;
       }
@@ -455,12 +492,12 @@ export function CreatureConsciousnessPanel({
       observerRequest.current = request;
       // Bound the wait for the reply even if the transport stalls mid-stream.
       // A cancelled call must never submit a second turn on the local path.
-      if (field) deadline = window.setTimeout(()=>{
+      deadline = setTimeout(()=>{
         if (!committed && run===voiceRun.current) {
           externalFailure=true;
           request.abort();
         }
-      },2500);
+      },field ? 800 : 1200);
       const response = await fetch(CREATURE_OBSERVER_ROUTE, {
         signal: request.signal,
         method: "POST",
@@ -580,7 +617,7 @@ export function CreatureConsciousnessPanel({
       setStreamingExchange(null);
       setError(observerError(code));
     } finally {
-      if (deadline !== undefined) window.clearTimeout(deadline);
+      if (deadline !== undefined) clearTimeout(deadline);
       if (handsFree) await voiceStream?.completed;
       if (mounted.current && run === voiceRun.current) setLoading(false);
     }

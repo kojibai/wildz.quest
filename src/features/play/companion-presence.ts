@@ -6,8 +6,8 @@ import { currentLivingGenome, currentCreatureHistoryProjection } from "./living-
 import type { PortableCardAsset } from "./portable-card";
 import type { AdventureCardCondition } from "./adventure/card-condition";
 
-export type TrailCharacter = Omit<ReturnType<typeof trailCharacter>, "level" | "rank" | "cadence"> & {
-  level?: number; rank?: number; cadence?: number;
+export type TrailCharacter = Omit<ReturnType<typeof trailCharacter>, "level" | "rank" | "cadence" | "attentionSpan"> & {
+  level?: number; rank?: number; cadence?: number; attentionSpan?:number;
 };
 
 /** Only the currently admitted, carried projection. No revision walk or network. */
@@ -26,13 +26,17 @@ export function trailCharacter(asset: PortableCardAsset, condition: AdventureCar
   const losses = history?.record.losses ?? 0;
   const confidence = Math.min(1, Math.max(0, bond / 100 + .05*Math.min(5,wins)));
   const careful = tired || healing || quiet;
+  const fingerprint=Number.parseInt(asset.manifest.variant.traits.visualFingerprint.slice(-6),16) || 0;
+  const stride=(fingerprint & 255)/255;
+  const attentionSpan=.85 + ((fingerprint >>> 8) & 255)/850;
   return {
     level: history?.level, rank: history?.ascensionRank,
     cadence: isLivingCardAsset(asset) ? asset.manifest.birthGenome.behavior.idleCadenceMs : undefined,
     temperament, quiet, curious, wins, losses, injuries, healing, tired, bond, confidence,
     healed: history?.scars.length ?? 0,
+    attentionSpan,
     side: careful ? -.85 : -1.08,
-    lead: careful ? 0 : (curious ? .22 : .06) + confidence*.10
+    lead: careful ? 0 : (curious ? .16 : .04) + stride*.08 + confidence*.08
   };
 }
 
@@ -40,9 +44,15 @@ export function trailCharacter(asset: PortableCardAsset, condition: AdventureCar
 export function trailCheckIn(friend: TrailCharacter, seed: number, elapsed: number, speed: number) {
   if (speed > .08 || elapsed < 0) return 0;
   const cadence = Math.min(5000, Math.max(1600, friend.cadence ?? 3200));
+  // Vary successive check-ins inside a stable cycle. A high frame rate or
+  // a resumed tab cannot advance a creature through extra random draws.
   const interval = cadence * (friend.curious ? 3 : 4) + seed % 1700;
-  const phase = (elapsed + seed % 3901) % interval;
-  const hold = friend.healing || friend.tired ? 2150 : friend.quiet ? 1250 : 1650;
+  const time=elapsed + seed % 3901;
+  const cycle=Math.floor(time/interval);
+  const stagger=cycle ? (Math.imul(cycle ^ seed,0x9e3779b1) >>> 0) % 950 : 0;
+  const phase = time % interval - stagger;
+  if (phase < 0) return 0;
+  const hold = (friend.healing || friend.tired ? 2150 : friend.quiet ? 1250 : 1650) * (friend.attentionSpan ?? 1);
   if (phase >= hold) return 0;
   const weight = Math.sin(Math.PI * phase / hold);
   return weight * weight * (.35 + .35 * friend.confidence);
@@ -60,11 +70,11 @@ export function writeTrailLead(out: {x:number;z:number}, dx:number, dz:number, d
 /** A sighting gets one look, then a glance toward the explorer. Repeated
  * footfalls keep the subject current without restarting the performance. */
 export function trailWildlifeGaze(
-  friend: Pick<TrailCharacter, "curious" | "quiet" | "healing" | "tired" | "confidence"> | undefined,
+  friend: Pick<TrailCharacter, "curious" | "quiet" | "healing" | "tired" | "confidence" | "attentionSpan"> | undefined,
   elapsed: number, age: number, animalYaw: number, ownerYaw: number
 ) {
   const careful = friend?.quiet || friend?.healing || friend?.tired;
-  const hold = careful ? 510 : friend?.curious ? 960 : 740;
+  const hold = (careful ? 510 : friend?.curious ? 960 : 740) * (friend?.attentionSpan ?? 1);
   if (age < 0 || age >= 1450 || elapsed < 0 || elapsed >= hold + 720) return 0;
   const weight = Math.min(1, elapsed / 175, (1450 - age) / 360, (hold + 720 - elapsed) / 330);
   const turn = Math.max(0, Math.min(1, (elapsed - hold) / 350));

@@ -8,6 +8,7 @@ import bonds from "./call-bond-packs.json" with { type: "json" };
 import calls from "./call-voice-packs.json" with { type: "json" };
 import addresses from "./call-address-packs.json" with {type:"json"};
 import recallParts from "./call-recall-packs.json" with {type:"json"};
+import interests from "./call-interest-packs.json" with {type:"json"};
 import introductions from "./call-introduction-packs.json" with {type:"json"};
 import contextLines from "./call-context-packs.json" with { type: "json" };
 import followUps from "./call-follow-up-packs.json" with { type: "json" };
@@ -260,7 +261,7 @@ const momentSlots = new Map<string,number>(fieldMomentLines.map((line,i)=>[line,
 for (const [text, index] of workSlots) momentSlots.set(text,index);
 export const hasFieldMoment=(text:string)=>momentSlots.has(text) || callSlots.get(text)?.bank===lessons;
 const callSlots = new Map<string, {bank:typeof calls; index:number}>();
-for (const bank of [core, bonds, calls, replies, walkingReplies, lessons, advice, views, memories, followUps, contextLines, introductions]) {
+for (const bank of [core, bonds, calls, replies, walkingReplies, lessons, advice, views, memories, followUps, contextLines, introductions, interests]) {
   if (bank.payload === core.payload) bank.lines.forEach((line,index)=>callSlots.set(line,{bank,index}));
 }
 // Only on an explicit call. Share the existing single compressed pack and
@@ -376,13 +377,14 @@ export function installedCallAudio(profile:Profile, temperament:string|undefined
   return withDeadline(()=>readClip(slot.bank,slot.index,profile,temperament,true),100);
 }
 
-export function packedCallAudio(profile:Profile, temperament:string|undefined, phrase:string, warm=false) {
+export function packedCallAudio(profile:Profile, temperament:string|undefined, phrase:string, warm=false,
+  render?:(signal:AbortSignal)=>Promise<RenderedVoice>) {
   const slot=callSlots.get(phrase);
   if (!slot) return momentSlots.has(phrase) ? packedFieldAudio(profile,temperament,phrase) : undefined;
   if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
-  // A busy phone can finish decoding just after the warm-worker deadline.
-  // Allow that exact clip to finish before allocating a cold model.
-  return withDeadline(()=>readClip(slot.bank,slot.index,profile,temperament),warm ? 350 : 900);
+  const read=()=>readClip(slot.bank,slot.index,profile,temperament);
+  const deadline=warm ? 350 : 900;
+  return render ? firstCallAudio(read,render,deadline) : withDeadline(read,deadline);
 }
 
 async function withDeadline<T>(read:()=>Promise<T|undefined>,deadlineMs=250) {
@@ -394,4 +396,21 @@ async function withDeadline<T>(read:()=>Promise<T|undefined>,deadlineMs=250) {
     })]);
   } catch { return; }
   finally { clearTimeout(timer); }
+}
+
+// A deadline starts synthesis, it doesn't invalidate a verified clip.
+// Take whichever completes first for these exact words. Never let a late
+// miss start a second job or a stalled download hold up a live result.
+export async function firstCallAudio(read:()=>Promise<RenderedVoice|undefined>,
+  render:(signal:AbortSignal)=>Promise<RenderedVoice>, deadline:number) {
+  const clip=read().catch(()=>undefined);
+  const ready=await withDeadline(()=>clip,deadline);
+  if (ready) return ready;
+  const controller=new AbortController();
+  const live=render(controller.signal);
+  try {
+    return await Promise.race([live,clip.then(audio=>audio ?? live)]);
+  } finally {
+    controller.abort();
+  }
 }

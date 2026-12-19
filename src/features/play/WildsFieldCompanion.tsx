@@ -62,6 +62,7 @@ export type FieldInput = {
 export const FieldContext = createContext<FieldInput | undefined>(undefined);
 export type FieldExpression = {
   call?: import('./call-expression').CallExpression;
+  listening?: ReturnType<typeof import('./call-expression').createListeningPose>;
   weather?: TrailWeatherPose;
   recognition?:number;
   audioEndedAt?:number;

@@ -212,7 +212,7 @@ export function trailAnswers(brain:CreatureBrainProjection, message:string, scen
   if (topic === "route") {
     if (has("tracked-point")) return ["Let's follow the point on your map. I'll keep an eye out along the way."];
     if (has("searching")) return ["Let's move a little farther and scan a new spot. Watch for a warmer signal."];
-    return [together + " I'm curious about " + detail + ".", "I'd like to stop and listen for " + detail + "."];
+    return [together + " I'm curious about " + detail + ".", "I'd like to stop and look for " + detail + "."];
   }
   const view = has("indoors") ? "We're inside." : has("in-flight") ? "We're in the air." :
     scene?.conditions === "underwater" ? "I can feel the water all around me." :

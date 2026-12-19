@@ -1,3 +1,4 @@
+import { favoriteInterest } from "./creature-interests";
 import { decodeReceizSubjectNamespaceBytes, type ReceizSubjectProofContextV1 } from "@receiz/sdk";
 import { isDeeplyFrozenPlainProofData } from "./immutable-proof-data";
 import type { CreatureObserverMemoryTurn } from "./creature-history-types";
@@ -20,8 +21,8 @@ export type MindInput = {
 };
 export type MindDecision = { speech: string } | { quiet: true };
 export type MindMessages = {role: "system" | "user"; content: string}[];
-export type MindRequest = {id: number; input: MindInput} | {cancel: number};
-export type MindResponse = {id: number; decision?: MindDecision} | {progress: number} | {status: "ready" | "failed"};
+export type MindRequest = {id: number; input: MindInput; preview?:boolean} | {cancel: number};
+export type MindResponse = {id: number; decision?: MindDecision; preview?:string} | {progress: number} | {status: "ready" | "failed"};
 
 const same = (a:string,b:string) => a === b || sameWildzPlayerCoordinate(a,b);
 
@@ -92,6 +93,7 @@ async function answer(input:MindInput,generate:Generate,{brain,observe}:ReturnTy
       const self = {
         name:identity.name, species:identity.species, stage:identity.stage,
         temperament:memory.innateSelf.temperament, gesture:memory.innateSelf.signatureGesture,
+        fascination:favoriteInterest(performance.neuralInterface.seed).detail,
         nature:personality.traits, drives:personality.motivations, quirks:personality.quirks,
         expression:personality.communication, nativeHabitat:personality.habitat,
         behavior:living ? currentLivingGenome(living).behavior : undefined,

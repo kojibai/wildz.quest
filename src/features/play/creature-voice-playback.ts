@@ -993,17 +993,18 @@ export function beginCreatureVoiceStream(
   const queueNeuralPhrase = (phrase: string, prepared?:Promise<RenderedVoice|undefined>) => {
     pendingDecodes++;
     inFlight++;
-    const synthesize = (words:string) => renderLocalNeuralVoice(words, neural, inference.signal, speakingMoment.temperament, speakingMoment.neuralOnly);
-    const live = (words=phrase) => synthesize(words).catch(error=>{
+    const synthesize = (words:string, signal:AbortSignal) => renderLocalNeuralVoice(words, neural, signal, speakingMoment.temperament, speakingMoment.neuralOnly);
+    const live = (words=phrase, signal=inference.signal) => synthesize(words,signal).catch(error=>{
       // Retry an unplayed phrase once. A foreground call may replace a
       // crashed worker, never a timed-out, hidden or superseded utterance.
-      if (!speakingMoment.neuralOnly || inference.signal.aborted || document.hidden
+      if (!speakingMoment.neuralOnly || signal.aborted || document.hidden
         || (!localNeuralVoiceReady() && !speakingMoment.conversation)
         || !(error instanceof Error) || error.message!=="wildz_local_neural_voice_failed") throw error;
-      return synthesize(words);
+      return synthesize(words,signal);
     });
     const render = () => {
-      const clip = speakingMoment.conversation && packedCallAudio(neural,speakingMoment.temperament,phrase,localNeuralVoiceReady());
+      const clip = speakingMoment.conversation && packedCallAudio(neural,speakingMoment.temperament,phrase,
+        localNeuralVoiceReady(),stop=>live(phrase,AbortSignal.any([inference.signal,stop])));
       return clip ? clip.then(audio=>audio ?? live()) : live();
     };
     const phrases = speakingMoment.phrases;
