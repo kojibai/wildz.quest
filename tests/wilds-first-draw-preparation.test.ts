@@ -197,3 +197,58 @@ test("first draw submits after commit without a paint delay and polls at most on
   stop();
   assert.equal(frames.size, 0);
 });
+
+test("early outdoor programs overlap assembly and only live programs hold the first draw", async () => {
+  const { startOpeningPrograms } = await import("../src/features/play/wilds-opening-programs");
+  const f = fixture();
+  const scene = new Scene(), camera = new Camera();
+  scene.add(new Mesh());
+  const context = f.renderer.getContext();
+  let released = 0, submitted = 0, live = 0;
+  const renderer = {
+    ...f.renderer,
+    getContext: () => ({ ...context, flush() {} }),
+    compile(source: Object3D, view: Camera, target: Scene) {
+      assert.equal(view, camera);
+      if (target === scene) { live++; return; }
+      assert.ok(source instanceof Mesh);
+      assert.equal(source.parent, null);
+      assert.equal(scene.children.length, 1);
+      const entry = { program: {} };
+      f.renderer.info.programs.push(entry);
+      submitted++;
+      source.material.addEventListener("dispose", () => {
+        assert.equal(live, 1, "keep references until the scene acquires its programs");
+        released++;
+        f.renderer.info.programs.splice(f.renderer.info.programs.indexOf(entry), 1);
+      });
+    }
+  } as unknown as WebGLRenderer;
+  const stop = startOpeningPrograms(renderer, camera, () => {}, () => Promise.resolve());
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(submitted > 0);
+  assert.equal(released, 0);
+  f.handles.forEach(handle => f.ready.add(handle));
+  const outcomes: boolean[] = [];
+  preparation.prepareWildsFirstDraw(renderer, scene, camera, run => { run(); return () => {}; }, ok => outcomes.push(ok));
+  assert.equal(released, submitted);
+  assert.deepEqual(f.queries, f.handles);
+  assert.deepEqual(outcomes, [true]);
+  stop();
+  assert.equal(released, submitted);
+});
+
+test("abandoned, lost and unsupported renderers cannot submit early shader work", async () => {
+  const { startOpeningPrograms } = await import("../src/features/play/wilds-opening-programs");
+  for (const mode of ["cancel", "lost", "unsupported"]) {
+    const f = fixture(mode !== "unsupported");
+    let calls = 0;
+    const renderer = { ...f.renderer, compile() { calls++; } } as unknown as WebGLRenderer;
+    const stop = startOpeningPrograms(renderer, new Camera(), () => {}, () => Promise.resolve());
+    if (mode === "cancel") stop();
+    if (mode === "lost") f.loseContext();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls, 0, mode);
+    stop();
+  }
+});

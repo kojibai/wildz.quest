@@ -6,6 +6,7 @@ import { projectWildsFaunaMotion } from "../src/features/play/wilds-fauna-motion
 import { buildWildsObstacleIndex } from "../src/features/play/wilds-terrain-obstacles";
 import { createWildsEnvironmentResponse, settleWildsPassages, recordWildsPassage, wildsPassingBirdResponse } from "../src/features/play/wilds-environment-response";
 import { mountFrameComponent } from "./support/frame-component-harness";
+import { createWildsFoliageBreeze } from "../src/features/play/use-wilds-foliage-breeze";
 import { writeWildsKaiWeather } from "../src/features/play/wilds-kai-wind";
 import { KAI_PULSE_DURATION_MS } from "../src/features/play/kai-klok-moment";
 
@@ -75,7 +76,7 @@ test("a moving creature disturbs nearby low birds only and leaves a bounded fadi
 test("mounted grass and flower shaders share tile-relative contacts, keep roots fixed and clear on reduced motion",()=>{
   let now=1000;
   const mounted=mountFrameComponent("src/features/play/use-wilds-foliage-breeze.ts",["useWildsFoliageBreeze"],{
-    createWildsEnvironmentResponse,settleWildsPassages,writeWildsKaiWeather,KAI_PULSE_DURATION_MS,
+    createWildsFoliageBreeze,settleWildsPassages,writeWildsKaiWeather,KAI_PULSE_DURATION_MS,
     winds:new WeakMap(),performance:{now:()=>now}
   });
   const scene=new THREE.Scene();

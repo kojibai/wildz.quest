@@ -1,4 +1,5 @@
 import { LinearSRGBColorSpace, NoToneMapping, Object3D, type Camera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from "three";
+import { releaseOpeningPrograms } from "./wilds-opening-programs";
 import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 
 type PrewarmRenderer = Pick<WebGLRenderer, "extensions" | "compile" | "getRenderTarget" | "getActiveCubeFace" | "getActiveMipmapLevel" | "setRenderTarget" | "toneMapping">;
@@ -37,6 +38,7 @@ export function prepareWildsFirstDraw(
   const finish = (linked = false) => {
     if (cancelled || finished) return;
     finished = true;
+    releaseOpeningPrograms(renderer);
     pending = [];
     onPrepared(linked);
   };
@@ -91,6 +93,7 @@ export function prepareWildsFirstDraw(
         } else {
           renderer.compile(scene, camera);
         }
+        releaseOpeningPrograms(renderer);
         pending = (renderer.info.programs ?? []).map(program => program.program as WebGLProgram).filter(Boolean);
         // No draw is scheduled while the GPU is preparing. Submit now
         // instead of relying on the browser to flush on another frame.

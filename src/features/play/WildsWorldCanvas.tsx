@@ -98,7 +98,8 @@ import { duelStage, type FieldDuel } from "./wilds-duel";
 import { peerTravelFraction, rebasePeerTravel } from "./wilds-live-continuity";
 import { WildsFieldDuel } from "./WildsFieldDuel";
 import { WildsBattleMotion, useWildsBattleActor, type WildsBattleActorMount, type WildsBattleMotionControl } from "./WildsBattleMotion";
-import { WildsCreatureActor, type WildsCreaturePose } from "@/features/play/WildsCreatureActor";
+import { startOpeningPrograms } from "./wilds-opening-programs";
+import { coatFinish, WildsCreatureActor, type WildsCreaturePose } from "@/features/play/WildsCreatureActor";
 import { projectEncounterCreatureVisualIdentity } from "@/features/play/creature-visual-identity";
 import { projectWorldProgression } from "@/features/play/world-progression";
 import {
@@ -421,7 +422,7 @@ export function WildsWorldCanvas({
         <WildsEmbodiedAudioContext.Provider value={embodiedAudioSources ?? null}>
         <WildsGraphicsLifecycle />
         {onFrameSample ? <WildsFrameReporter onFrameSample={onFrameSample} /> : null}
-        <OpeningScene>
+        <OpeningScene outdoor={siteSpace.spaceId === "wildz.space.outer.v1"}>
           <WildsFirstDrawPreparation onPrepared={setStartupPrepared} suspended={!!suspended} />
           <WildsFirstFrame onReady={onWorldReady} />
           {startupPrepared ? <WildsShaderPrewarm /> : null}
@@ -437,7 +438,12 @@ export function WildsWorldCanvas({
 // Fiber's initial root update otherwise builds every mesh in one blocking
 // task. Mount the scene concurrently inside that same root. The preparation
 // and readiness observers mount with the complete scene, never an empty one.
-function OpeningScene({ children }: { children: ReactNode }) {
+function OpeningScene({ children, outdoor }: { children: ReactNode; outdoor: boolean }) {
+  const { gl, camera } = useThree();
+  const initialOutdoor = useRef(outdoor);
+  useLayoutEffect(() => {
+    if (initialOutdoor.current) return startOpeningPrograms(gl, camera, coatFinish);
+  }, [gl, camera]);
   const [mounted, setMounted] = useState(false);
   useLayoutEffect(() => { startTransition(() => setMounted(true)); }, []);
   return mounted ? <Suspense fallback={null}>{children}</Suspense> : null;

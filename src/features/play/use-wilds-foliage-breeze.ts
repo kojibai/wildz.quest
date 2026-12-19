@@ -14,42 +14,44 @@ export function wildsFieldForScene(scene: THREE.Scene) { return winds.get(scene)
 
 /** Presentation only. Kai selects the field; elapsed time only bridges snapshots.
  * Stop extrapolating after one display pulse. No new clock or fetch. */
+export function createWildsFoliageBreeze() {
+  const wind = { value: new THREE.Vector2() };
+  const field = createWildsEnvironmentResponse();
+  const vector = field.weather;
+  const anchor = { pulse: 0, elapsed: 0 };
+  const phase = { value: 0 };
+  const traces = { value: field.passages.map(() => new THREE.Vector4(0,0,0,0)) };
+  const material = (blade: boolean, meadow=false): THREE.MeshStandardMaterial["onBeforeCompile"] => shader => {
+    if (meadow) shader.uniforms.uWildsTracks = traces;
+    shader.uniforms.uWildsWind = wind;
+    shader.uniforms.uWildsPhase = phase;
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
+      ${meadow ? "uniform vec4 uWildsTracks[3];" : ""}
+      uniform vec2 uWildsWind;
+      uniform float uWildsPhase;`)
+      .replace("#include <project_vertex>", THREE.ShaderChunk.project_vertex.replace("mvPosition = modelViewMatrix * mvPosition;", `
+        #ifdef USE_INSTANCING
+          // Offset in world axes after instance rotation. Different crowns
+          // meet the same traveling gust at their own world coordinates.
+          float flex = ${blade ? "clamp(position.y, 0., 1.)" : "smoothstep(-.55, .58, position.y)"};
+          float gust = sin(uWildsPhase + dot(instanceMatrix[3].xz, vec2(.71, .34)) + position.y * .75);
+          vec2 bend = uWildsWind * flex * (1.75 + .82 * gust);
+          ${meadow ? `
+          for (int i=0; i<3; i++) {
+            vec4 track = uWildsTracks[i];
+            vec3 offset = instanceMatrix[3].xyz - track.xyz;
+            float influence = max(0., 1. - dot(offset.xz,offset.xz)*.58 - offset.y*offset.y*2.);
+            bend += offset.xz * (.52 * track.w * flex * influence * influence);
+          }` : ""}
+          mvPosition.xz += bend;
+        #endif
+        mvPosition = modelViewMatrix * mvPosition;`));
+  };
+  return { wind, field, vector, anchor, phase, traces, canopy: material(false), flower: material(false,true), grass: material(true,true), scene: null as THREE.Scene | null };
+}
+
 export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedMotion: boolean, kaiUPulse: number, anchorX: number, anchorZ: number, outer = true, elevation = 0) {
-  const breeze = useMemo(() => {
-    const wind = { value: new THREE.Vector2() };
-    const field = createWildsEnvironmentResponse();
-    const vector = field.weather;
-    const anchor = { pulse: 0, elapsed: 0 };
-    const phase = { value: 0 };
-    const traces = { value: field.passages.map(() => new THREE.Vector4(0,0,0,0)) };
-    const material = (blade: boolean, meadow=false): THREE.MeshStandardMaterial["onBeforeCompile"] => shader => {
-      if (meadow) shader.uniforms.uWildsTracks = traces;
-      shader.uniforms.uWildsWind = wind;
-      shader.uniforms.uWildsPhase = phase;
-      shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
-        ${meadow ? "uniform vec4 uWildsTracks[3];" : ""}
-        uniform vec2 uWildsWind;
-        uniform float uWildsPhase;`)
-        .replace("#include <project_vertex>", THREE.ShaderChunk.project_vertex.replace("mvPosition = modelViewMatrix * mvPosition;", `
-          #ifdef USE_INSTANCING
-            // Offset in world axes after instance rotation. Different crowns
-            // meet the same traveling gust at their own world coordinates.
-            float flex = ${blade ? "clamp(position.y, 0., 1.)" : "smoothstep(-.55, .58, position.y)"};
-            float gust = sin(uWildsPhase + dot(instanceMatrix[3].xz, vec2(.71, .34)) + position.y * .75);
-            vec2 bend = uWildsWind * flex * (1.75 + .82 * gust);
-            ${meadow ? `
-            for (int i=0; i<3; i++) {
-              vec4 track = uWildsTracks[i];
-              vec3 offset = instanceMatrix[3].xyz - track.xyz;
-              float influence = max(0., 1. - dot(offset.xz,offset.xz)*.58 - offset.y*offset.y*2.);
-              bend += offset.xz * (.52 * track.w * flex * influence * influence);
-            }` : ""}
-            mvPosition.xz += bend;
-          #endif
-          mvPosition = modelViewMatrix * mvPosition;`));
-    };
-    return { wind, field, vector, anchor, phase, traces, canopy: material(false), flower: material(false,true), grass: material(true,true), scene: null as THREE.Scene | null };
-  }, []);
+  const breeze = useMemo(createWildsFoliageBreeze, []);
   useLayoutEffect(() => {
     breeze.anchor.pulse = kaiUPulse;
     breeze.anchor.elapsed = performance.now();

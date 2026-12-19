@@ -1,8 +1,59 @@
 # Loading through the first step
 
-## Paired production runs
+## Current comparison with early GPU linking
 
-Startup stalls got shorter. The time from navigation to movement improved in only one of four scenarios. The earlier improvements across all three fixture cases were specific to the first commit. Use this alternating comparison to judge the follow-up.
+The game reached the first movement redraw sooner in all four scenarios. The requested startup budgets remain unmet. The [72 individual launches](first-movement-three-builds.csv) use local production builds of the original game (639facf0), the previous version (45dd2230) and the candidate in this commit. Each scenario ran six times per build in Chrome 159.0.8154.110 on the same Mac with a 390 × 844 mobile viewport, DPR 2 and touch emulation. The six rounds cover all six build orders. System load varied, so use figures from this comparison together. Earlier batches below ran under different conditions.
+
+| Median navigation to movement redraw, ms | Original | Previous | Candidate | Saved vs previous | Goal |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty profile, public Kai read | 937.5 | 901 | 830.5 | 70.5 | <650 |
+| First game open, test receipt | 1,082 | 955.5 | 877.5 | 78 | <650 |
+| Cold shell, 1,000 cards | 1,086.5 | 1,044.5 | 952.5 | 92 | <650 |
+| Offline reopen, 1,000 cards | 766.5 | 688 | 677 | 11 | <400 |
+
+| Median touch to movement redraw, ms | Original | Previous | Candidate |
+| --- | ---: | ---: | ---: |
+| Empty profile, public Kai read | 74 | 11 | 13.5 |
+| First game open, test receipt | 73 | 12 | 15.5 |
+| Cold shell, 1,000 cards | 38 | 14.5 | 14 |
+| Offline reopen, 1,000 cards | 12 | 12.5 | 9.5 |
+
+Only three of 24 candidate touches beat 10 ms. The slowest touch took 137 → 22 → 17 ms. Median first-visit touch response regressed against the previous version. The separate 1,000-card import took 1,288.5 → 1,302 → 1,318.5 ms. The fixture has 1,000 distinct encounters, mostly the same form. The cold and offline tests followed a successful import through Profile. All vault runs verified the on-screen count, and all offline runs resumed the previous tab's final coordinates. The visitor runs required an HTTP 200 from the public time endpoint. The other runs used a signed fixture with API reads unavailable.
+
+| Frame measurements across 24 launches | Original | Previous | Candidate |
+| --- | ---: | ---: | ---: |
+| Intervals over 50 ms before movement | 88 | 73 | 54 |
+| Intervals over 100 ms | 44 | 0 | 0 |
+| Worst interval in ms | 282 | 67 | 65 |
+| Total excess above 50 ms in ms | 5,287 | 407 | 283 |
+| Intervals over 50 ms starting in the first playable second | 3 | 0 | 0 |
+
+The 54 remaining slow intervals include 19 on empty profiles, 18 on first game opens, 15 on cold Vault opens and two offline. The previous build had one offline. No trial was discarded. A busy machine and the delay before Playwright dispatches touch affect the wall-clock measurements. The benchmark records controls, input, continuous movement projection, the next WebGL submission and rounded coordinates separately. It does not measure hardware display latency.
+
+### Where time changed
+
+The renderer starts linking common outdoor shaders in short tasks during scene assembly using the existing material factories and ordinary Three.js program matching. It makes no early draw. Unused program references are released before polling the live scene. The game still waits for the complete scene draw. No changes were made to the Vault reader, verification or movement simulation in this pass.
+
+Cold median time from canvas creation to the first shader link fell from 198 to 59 ms. Canvas to first draw fell from 378 to 289.5 ms. Offline canvas to draw fell from 287.5 to 235 ms. Earlier startup stages varied and offset some of that benefit. The cold Vault still submitted 102 draws, 147,974 triangles, 23 texture allocations and 50 program links at 487 × 1055. The cold script sample increased by 3,342 decoded bytes. The cold heap sample rose from 88.5 to 91.5 MB and the offline sample rose from 84 to 99.5 MB. These are individual heap snapshots, not retained memory measurements.
+
+### Reproduction and checks
+
+Use the commands under Reproduce below, with the original production build on port 3272 and the previous production build on 3273. The visitor command allows the public signed Kai observation. The comparison script prints budgets and saves raw samples locally.
+
+```sh
+node scripts/benchmark-first-movement.cjs race 6 --three
+node scripts/benchmark-first-movement.cjs racevisitor 6 --three --visitor
+```
+
+The CSV uses new for the signed fixture and visitor for empty storage. The other columns follow the definitions below, with playableOver50 counting intervals above 50 ms in the first playable second. Build labels identify the running code. All medians are computed from individual runs before rounding.
+
+In a separate three-round diagnostic with Chrome blocking external URLs and API reads directly, median movement times were 774, 883 and 594 ms for the signed fixture, cold Vault and offline Vault. System load also changed. These figures cannot isolate routing overhead. A desktop check during the suite had two first-open intervals over 100 ms. A repeat after the suite showed 896, 842 and 592 ms to movement with a 49 ms first touch and a worst interval of 64 ms. The mobile comparison excludes desktop checks.
+
+The production build, typecheck, lint, Receiz architecture lock, integration and conformance checks, and secret scan passed. The clean suite rerun passed 5,518 tests with one device sealing test skipped. The first run exposed a missing factory in the isolated meadow test harness and a voice cache failure under load. The harness now uses the extracted factory. The unchanged voice test passed separately and in the full rerun. The local doctor reports missing live API, checkout and webhook configuration. No hosted game deployment, physical device or live game qualification is implied.
+
+## Historical paired production runs through 45dd2230
+
+Startup stalls got shorter. The time from navigation to movement improved in only one of four scenarios. The earlier improvements across all three fixture cases were specific to the first commit. These historical measurements describe the build before early GPU linking.
 
 | Scenario | Controls in ms | Touch to redraw in ms | Navigation to redraw in ms | Change | Navigation to rounded movement in ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -92,7 +143,7 @@ node scripts/benchmark-first-movement.cjs paired 6 --compare
 
 The comparison option alternates the two local previews with the fixture. The separate visitor check used a local probe without the fixture and allowed GET requests to https://receiz.com/api/kai/head. The runner writes local screenshots and raw timings under output/playwright/first-move. It uses the same scenario as the instrumented comparison with additional assertions. The comparison CSV records each trial. Times are milliseconds except for heap in decimal MB and decoded scripts in bytes. Identity, canvas, link, draw, world, redraw and rounded are navigation timestamps. Owner spans the identity and owner state progress markers. Driver spans controls to touch. Projection and response start at touch. Gaps counts animation callback intervals over 50 ms starting before the movement redraw. After and p95 use the first second from the controls appearing. BlockMs sums the portion above 50 ms of each long task starting before movement redraw. Graphics counters cover WebGL calls before the controls appear, including extra passes. VAOs are vertex array objects. In the paired CSV, over100 counts intervals above 100 ms and excess sums the portion beyond 50 ms of every interval longer than 50 ms. ImportMs measures selecting the prepared file through the imported handle appearing. KaiStart and kaiEnd mark the public observation request in the separate visitor trials.
 
-## Local checks
+## Previous local checks
 
 The production build, typecheck, changed-file lint, secret scan, Receiz architecture lock, integration check and conformance passed. The test suite passed 5,516 tests, including ordered cards, history and media on offline PNG reopen. The separate offline device sealing test skipped because WILDZ_TEST_SEAL_DIRECTORY was unset. The build emitted existing circular chunk and dependency warnings.
 

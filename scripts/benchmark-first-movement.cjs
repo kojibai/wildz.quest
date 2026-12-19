@@ -11,14 +11,18 @@ function report(results) {
     const mid = Math.floor(sorted.length / 2);
     return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   };
-  console.table(["new", "cold", "offline"].map(mode => {
+  console.table([...new Set(results.map(run => run.mode))].map(mode => {
     const runs = results.filter(run => run.mode === mode);
     const gaps = runs.flatMap(({ t, frames }) => frames.filter(([at]) => at < t.redraw).map(([, ms]) => ms));
+    const targetMs = mode === "offline" ? 400 : 650;
     const playable = runs.flatMap(({ t, frames }) => frames.filter(([at]) => at >= t.world && at < t.world + 1000));
     return {
       mode, runs: runs.length, worldMs: median(runs.map(({ t }) => t.world)),
       movementMs: median(runs.map(({ t }) => t.redraw)),
       touchMs: median(runs.map(({ t }) => t.redraw - t.touch)),
+      under10ms: runs.filter(({ t }) => t.redraw - t.touch < 10).length,
+      targetMs,
+      underTarget: runs.filter(({ t }) => t.redraw < targetMs).length,
       worstTouchMs: Math.max(...runs.map(({ t }) => t.redraw - t.touch)),
       over50: gaps.filter(ms => ms > 50).length, over100: gaps.filter(ms => ms > 100).length,
       worstGapMs: Math.max(...gaps), excessMs: gaps.reduce((sum, ms) => sum + Math.max(0, ms - 50), 0),
@@ -30,7 +34,7 @@ function report(results) {
 function measureOpening(receipt) {
   // Use the same signed, counterless test receipt as the SDK cold-reopen test.
   const key = "receiz.kai.resumption.v1";
-  if (!localStorage.getItem(key)) localStorage.setItem(key, receipt);
+  if (receipt && !localStorage.getItem(key)) localStorage.setItem(key, receipt);
   const t = {}, frames = [], tasks = [], now = () => Math.round(performance.now());
   const stats = { draws: 0, triangles: 0, textures: 0, programs: 0, vaos: 0 };
   window.opening = { t, frames, tasks, stats };
@@ -118,7 +122,13 @@ async function sample(context, origin, mode, screenshot) {
   page.on("console", e => {
     if (e.type() === "error" && !/Failed to load resource/.test(e.text())) errors.push(e.text());
   });
-  await page.addInitScript(measureOpening, receipt);
+  const visitor = mode === "visitor";
+  const observations = [];
+  if (visitor) page.on("response", response => {
+    const url = new URL(response.url());
+    if (url.origin === "https://receiz.com" && url.pathname === "/api/kai/head") observations.push(response.status());
+  });
+  await page.addInitScript(measureOpening, visitor ? null : receipt);
   const session = await context.newCDPSession(page);
   await page.goto(origin, { waitUntil: "commit" });
   assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), mode === "offline");
@@ -147,7 +157,8 @@ async function sample(context, origin, mode, screenshot) {
   assert.ok(!result.lost && result.stats.triangles > 0 && result.buffer.every(size => size > 0));
   assert.ok(result.t.draw <= result.t.world && result.t.position >= result.t.touch && result.t.redraw >= result.t.position);
   assert.notEqual(result.before, result.after);
-  if (mode !== "new") assert.ok(result.hasThousand);
+  if (visitor) assert.ok(observations.includes(200), "missing first public time observation");
+  if (mode === "cold" || mode === "offline") assert.ok(result.hasThousand);
   if (mode === "offline") assert.ok(result.worker);
   if (mode === "new") {
     await page.getByRole("button", { name: /Open profile for/ }).first().tap();
@@ -157,7 +168,7 @@ async function sample(context, origin, mode, screenshot) {
     result.importMs = Date.now() - start;
     await page.waitForTimeout(2000);
   }
-  if (mode !== "offline") await page.evaluate(() => Promise.race([
+  if (!visitor && mode !== "offline") await page.evaluate(() => Promise.race([
     navigator.serviceWorker.ready.then(() => true),
     new Promise((_, reject) => setTimeout(() => reject(Error("No active worker")), 20000))
   ]));
@@ -168,20 +179,26 @@ async function sample(context, origin, mode, screenshot) {
 }
 
 async function main() {
-  const [label = "run", count = "7", option] = process.argv.slice(2);
+  const [label = "run", count = "7", ...options] = process.argv.slice(2);
   assert.match(label, /^[a-zA-Z0-9_-]+$/);
-  assert.ok(option === undefined || option === "--compare");
+  assert.ok(options.every(option => ["--compare", "--three", "--visitor"].includes(option)));
+  const visitor = options.includes("--visitor");
   assert.ok(Number.isSafeInteger(+count) && +count > 0);
   mkdirSync(directory, { recursive: true });
   const browser = await chromium.launch({ channel: "chrome", args: ["--enable-gpu", "--ignore-gpu-blocklist", "--enable-precise-memory-info"] });
   const builds = [{ label, origin: "http://127.0.0.1:3271", results: [] }];
-  if (option === "--compare") builds.unshift({ label: label + "-base", origin: "http://127.0.0.1:3272", results: [] });
+  if (options.includes("--three")) builds.push({ label: label + "-prior", origin: "http://127.0.0.1:3273", results: [] });
+  if (builds.length > 1 || options.includes("--compare")) builds.unshift({ label: label + "-base", origin: "http://127.0.0.1:3272", results: [] });
   const desktop = label.includes("desktop");
   try {
     console.log(browser.version());
-    // Reverse the order after each pair so both builds run first under
-    // comparable machine load. Every run still gets an isolated profile.
-    for (let i = 0; i < +count; i++) for (const { label: name, origin, results } of i % 2 ? [...builds].reverse() : builds) {
+    // Alternate pairs or cycle through all six three-build permutations.
+    // Every launch sequence gets its own independent profile.
+    const orders = builds.length === 3
+      ? [[0,1,2], [2,1,0], [1,2,0], [0,2,1], [2,0,1], [1,0,2]]
+      : builds.length === 2 ? [[0,1], [1,0]] : [[0]];
+    for (let i = 0; i < +count; i++) for (const index of orders[i % orders.length]) {
+      const { label: name, origin, results } = builds[index];
       console.log(name, i + 1);
       const context = await browser.newContext({
         viewport: desktop ? { width: 1366, height: 768 } : { width: 390, height: 844 },
@@ -189,10 +206,12 @@ async function main() {
       });
       await context.route("**/*", route => {
         const url = new URL(route.request().url());
+        if (visitor && url.origin === "https://receiz.com" && url.pathname === "/api/kai/head" &&
+          route.request().method() === "GET") return route.continue();
         return url.origin === origin && !url.pathname.startsWith("/api/")
           ? route.continue() : route.fulfill({ status: 503, json: { ok: false } });
       });
-      for (const mode of ["new", "cold", "offline"]) {
+      for (const mode of visitor ? ["visitor"] : ["new", "cold", "offline"]) {
         const result = await sample(context, origin, mode, i === 0 && directory + "/" + name + "-" + mode + ".jpg");
         if (mode === "offline") assert.equal(result.before, results.at(-1).after);
         results.push(result);
