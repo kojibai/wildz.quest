@@ -12,7 +12,10 @@ import { applyWildsInput, createOwnerBoundInitialPlayState, type PlayState } fro
 import { creatureForm } from "./creature-catalog";
 import { discoverLivingCreature } from "./living-taxonomy";
 import { deriveKaiKlokMoment } from "./kai-klok-moment";
-import { observeWildsKaiUPulse } from "./wilds-kai-runtime";
+import { wildsSagaFramework } from "./wilds-saga-content";
+import { projectWildsSaga } from "./wilds-saga-director";
+import { projectSagaTrainers } from "./wilds-saga-trainers";
+import { observeWildsKaiUPulse, resolveWildsRuntimeKaiMoment } from "./wilds-kai-runtime";
 import { PlayCampaign } from "./PlayCampaign";
 import { generateWildzCharacter } from "../identity/wildz-genesis";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySitesForRegion } from "./wilds-discovery-sites";
@@ -108,7 +111,15 @@ function PreparedFixture() {
     const prey = route === 'hunt' ? projectWildsWildAnimals({ player: { x: 4995, z: 4999 }, radius: 25, kaiUPulse: observeWildsKaiUPulse() })[0] : undefined;
     const regionalStart = regionalLedge ? { x: regionalLedge.x + Math.sin(regionalLedge.heading) * .56, z: regionalLedge.z + Math.cos(regionalLedge.heading) * .56 } : undefined;
     const plateau = route === 'highland' ? { x: 1137.4, z: -850.85 } : undefined;
-    const start = plateau ?? (route === 'moonwater-cap' ? {x:6486,z:-35492} : undefined) ?? (route === 'rock-swap' ? {x:5830,z:-34212} : undefined) ?? (summit && {x:summit.x,z:summit.z}) ?? waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
+    const trainerStart = route === 'trainers' ? projectSagaTrainers({
+      saga: projectWildsSaga({
+        moment: resolveWildsRuntimeKaiMoment({mode:"local",uPulse:observeWildsKaiUPulse(),cursor:null}),
+        framework: wildsSagaFramework(), memories:[]
+      }),
+      playerLevel:1, battleMemories:[]
+    }).flatMap(({position:[x,,z]}) => [6, 8, 4].map(distance => ({x:x-1.4,z:z+distance})))
+      .find(point => projectWildsAquaticPresentationAtPosition({...point,canSwim:false,airborne:false}).mode==="land") : undefined;
+    const start = trainerStart ?? plateau ?? (route === 'moonwater-cap' ? {x:6486,z:-35492} : undefined) ?? (route === 'rock-swap' ? {x:5830,z:-34212} : undefined) ?? (summit && {x:summit.x,z:summit.z}) ?? waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
       : route === 'echoes' ? { x: MORTAL_ARENA_POSITION.x, z: MORTAL_ARENA_POSITION.z + 3 }
       : route === 'hollow' ? { x: WAYFINDER_HOLLOW.position.x, z: WAYFINDER_HOLLOW.position.z + 8 }
       : route === 'vault-rock' ? { x: 182.230797, z: 209.294679 }

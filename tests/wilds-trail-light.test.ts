@@ -65,3 +65,15 @@ test("no camp on a wet, crowded or steep patch and a failed placement keeps the 
     assert.equal(applyCampAction(camp,{...here,...change},"light"),camp);
   }
 });
+
+test("trail lighting keeps a stable number of lights during ignition and stowing",()=>{
+  const scene=readFileSync("src/features/play/WildsWorldCanvas.tsx","utf8");
+  const fire=readFileSync("src/features/play/WildsTrailFire.tsx","utf8");
+  const lantern=readFileSync("src/features/play/WildsLantern.tsx","utf8");
+  assert.match(scene,/<WildsBonfire fire=\{interior \? null : trailLight\?\.fire\}/);
+  assert.equal(fire.match(/<pointLight/g)?.length,1);
+  assert.match(fire,/intensity=\{nearby\?9:0\}/);
+  assert.match(fire,/nearby && <BurningRing/);
+  assert.equal(lantern.match(/<pointLight/g)?.length,1);
+  assert.doesNotMatch(lantern,/rig\.visible\s*=/);
+});

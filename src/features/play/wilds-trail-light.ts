@@ -7,6 +7,7 @@ type Point = WorldPoint & { y:number };
 export type Bonfire = Readonly<Point & { until:number }>;
 export type TrailLight = Readonly<{
   fire: Bonfire | null;
+  frameFire?: boolean;
   hand: "torch" | "flashlight" | null;
 }>;
 export type CampKit = Readonly<{

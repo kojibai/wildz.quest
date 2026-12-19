@@ -5,7 +5,7 @@ import { frameHeight } from "./wilds-addressed-terrain";
 
 import { createFieldSession } from "./wilds-field-reaction";
 import { trailCard, trailTravelCard } from "./trail-card-index";
-import { FlashlightLens } from "./WildsLantern";
+import { HandLightSocket } from "./WildsLantern";
 import { WildsBonfire } from "./WildsTrailFire";
 import type { TrailLight } from "./wilds-trail-light";
 import {useFieldLook} from "../wardrobe/use-field-look";
@@ -639,7 +639,9 @@ function WildsScene({
   const world = projectWorldProgression(state.worldMastery);
   const kaiExpression = useMemo(() => projectKaiWorldExpression(kaiMoment), [kaiMoment]);
   const celestialKey = useWildsCelestialKey(kaiExpression);
-  const flashlightLens = useRef<THREE.Mesh>(null);
+  const lens = useRef<THREE.Mesh>(null);
+  const torch = useRef<THREE.Group>(null);
+  const handSocket = useMemo(() => ({lens, torch}), []);
   const normalizedVisualSettings = useMemo(() => normalizeWildsVisualSettings(visualSettings), [visualSettings]);
   const interior = siteSpace.spaceId !== "wildz.space.outer.v1";
   const room = useRef(Number(underRoof));
@@ -816,14 +818,14 @@ function WildsScene({
   };
   const hasAdmittedCreations = Boolean(creationSource?.projections.length);
   return (
-    <FlashlightLens.Provider value={flashlightLens}>
+    <HandLightSocket.Provider value={handSocket}>
     <WildsReadabilityProvider value={readability}>
     <MeterLayout.Provider value={battleMotion?.capsuleMotion ? null : meterLayout}>
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
       {!interior && <WildsCelestialSky expression={kaiExpression} combat={!!state.battle || !!duel} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
       <WildsAtmosphere room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
-      <CameraRig landing={landingContactRef} combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
+      <CameraRig camp={trailLight?.frameFire ? trailLight.fire : null} landing={landingContactRef} combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
       <WildsUnderwaterAtmosphere vertical={verticalTraversalRef} flow={flow} surfaceY={aquaticPresentation.waterSurfaceY}
         cameraSubmergedRef={actualCameraSubmergedRef} qualityProfile={qualityProfile} surfaceFog={interior ? "#020304" : kaiFog} surfaceFogFar={interior ? 22 : fogFar} surfaceFogNear={interior ? 2 : fogNear} surfaceSky={interior ? "#020304" : kaiSky} />
       {WILDS_DIAGNOSTICS_ENABLED ? <WildsDiagnostics environment={{
@@ -837,8 +839,7 @@ function WildsScene({
         starCount: wildsStarCountForTier(qualityProfile.tier)
       }} qualityProfile={qualityProfile} siteRuntime={siteRuntime} state={state} /> : null}
       <WorldFrame>
-        {!interior && trailLight?.fire && Math.hypot(trailLight.fire.x-state.player.x,trailLight.fire.z-state.player.z)<36 &&
-          <WildsBonfire fire={trailLight.fire} player={state.player} floor={activeFloorY}/>}
+        <WildsBonfire fire={interior ? null : trailLight?.fire} player={state.player} floor={activeFloorY}/>
         <WildsGroundContactEffects boot={animatedSteps ? boot : undefined} landing={landingContactRef} presenceMotion={presenceMotion} work={activeWorkSource} player={state.player}
           floorY={activeFloorY} spaceId={siteSpace.spaceId} siteRuntime={siteRuntime} profile={qualityProfile} suspended={suspended} />
         {equipmentControlsRef?<WildsEquipmentEffects controls={equipmentControlsRef} player={state.player} floorY={activeFloorY}/>:null}
@@ -955,7 +956,7 @@ function WildsScene({
       </WildsKaiAtmosphereGeometry>}
     </MeterLayout.Provider>
     </WildsReadabilityProvider>
-    </FlashlightLens.Provider>
+    </HandLightSocket.Provider>
   );
 }
 
@@ -1216,6 +1217,10 @@ function WorldFrame({ children }: { children: ReactNode }) {
   return <group name="wilds-world-frame">{children}</group>;
 }
 
+// Attach to the travelling root, above the tallest headwear. Keep the text
+// at a fixed screen size and let any extra lines grow away from the face.
+const overheadLabel = { transform: "translate3d(-50%, calc(-100% - 5px), 0)" };
+
 function TrainerExplorer({ trainer, localPlayer, onSelect, siteRuntime, siteSpace, terrainElevation }: {
   trainer: WildsTrainerProjection;
   localPlayer: PlayState["player"];
@@ -1247,6 +1252,7 @@ function TrainerExplorer({ trainer, localPlayer, onSelect, siteRuntime, siteSpac
   }, -.3);
   const rosterName = creatureForm(trainer.rosterFormIds[0])?.name ?? trainer.affinity;
   const distance = Math.hypot(trainer.position[0] - localPlayer.x, trainer.position[2] - localPlayer.z);
+  const canChallenge = distance <= 12 && !!onSelect;
   const initialElevation = arenaFloorY(siteSpace.spaceId, trainer.position[0], trainer.position[2],
     wildsSiteRuntimeGroundY(siteRuntime, siteSpace.spaceId, trainer.position[0], trainer.position[2], Number.NaN));
   return <group
@@ -1260,13 +1266,14 @@ function TrainerExplorer({ trainer, localPlayer, onSelect, siteRuntime, siteSpac
       <torusGeometry args={[.5, .045, 8, 32]} />
       <meshStandardMaterial color="#f7d25b" emissive="#c68f25" emissiveIntensity={.78} />
     </mesh>
-    {distance <= 12 ? <Html center className="wilds-trainer-challenge-anchor" distanceFactor={8} occlude={false} position={[0, 1.48, 0]} zIndexRange={[14, 1]}>
-      <button aria-label={`Battle trainer ${trainer.name}`} className="wilds-trainer-challenge-prompt" onClick={onSelect ? (event) => { event.stopPropagation(); onSelect(trainer); } : undefined} type="button">
-        <span>{trainer.name}</span><small>Lv. {trainer.challengeLevel} · {rosterName} · Tap to challenge</small>
+    <Html className="wilds-trainer-challenge-anchor" style={overheadLabel} occlude={false} position={[0, 1.62, 0]} zIndexRange={[14, 1]}>
+      <button aria-label={canChallenge ? `Battle trainer ${trainer.name}` : `Trainer ${trainer.name}, level ${trainer.challengeLevel}`}
+        className="wilds-trainer-challenge-prompt" disabled={!canChallenge} title={rosterName}
+        onClick={event => { event.stopPropagation(); onSelect?.(trainer); }} type="button">
+        <span>{trainer.name} · Lv. {trainer.challengeLevel}</span>
+        <small>Tap to challenge</small>
       </button>
-    </Html> : <Html center className="wilds-remote-nameplate wilds-trainer-nameplate" distanceFactor={8} occlude={false} position={[0, 1.48, 0]} zIndexRange={[14, 1]}>
-      <span>{trainer.name}</span><small>Wild trainer · Lv. {trainer.challengeLevel}</small>
-    </Html>}
+    </Html>
   </group>;
 }
 
@@ -1949,7 +1956,6 @@ function IndependentCrewActor({card,runtime,player,terrainElevation,spaceId}:{ca
   },-.5);
   return <group name={`independent-crew-${card.id}`} ref={group} scale={.62}>
     <WildsCreatureActor grounded gait={gait} locomotion="ground" accent={appearance.palette.accent} anatomy={appearance.anatomy} cadenceMs={appearance.cadenceMs} face={appearance.face} familyId={card.manifest.familyId} formId={card.manifest.formId} glow={appearance.palette.glow} identityToken={appearance.fingerprint} morphology={appearance.morphology} pose="curious" primary={appearance.palette.primary} secondary={appearance.palette.secondary}/>
-    <Html center className="wilds-world-label" occlude={false} position={[0,.96,0]} zIndexRange={[10,0]}><span>{card.manifest.name}</span></Html>
   </group>;
 }
 
@@ -2184,14 +2190,15 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
         <torusGeometry args={[0.48, 0.04, 8, 32]} />
         <meshStandardMaterial color={player.practice ? "#f7c948" : "#6ef0c9"} emissive={player.practice ? "#f7c948" : "#37d688"} emissiveIntensity={0.62} />
       </mesh>
-      <Html center className="wilds-remote-nameplate" distanceFactor={8} occlude={false} position={[0, 1.42, 0]} zIndexRange={[12, 0]}>
-        <span>{player.handle}</span><small>{player.activeCard.name}</small>
+      <Html className="wilds-remote-nameplate" style={overheadLabel} occlude={false} position={[0, visual?.look?.head ? 1.81 : 1.62, 0]} zIndexRange={[12, 0]}>
+        <span>{player.handle}</span>
       </Html>
     </group>
   );
 }
 
-function CameraRig({ landing, combat, qualityReducedMotion, room, equipmentControlsRef, firstPerson = false, eyeHeight = 1.38, eyePoseRef, onExitFirstPerson = () => {}, terrainElevation, actualCameraSubmergedRef, verticalTraversalRef, aquaticPresentation, onCameraHeadingChange, vistaHeading, siteRuntime, siteSpace, player }: {
+function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmentControlsRef, firstPerson = false, eyeHeight = 1.38, eyePoseRef, onExitFirstPerson = () => {}, terrainElevation, actualCameraSubmergedRef, verticalTraversalRef, aquaticPresentation, onCameraHeadingChange, vistaHeading, siteRuntime, siteSpace, player }: {
+  camp: TrailLight["fire"];
   landing?: MutableRefObject<WildsLandingContact>;
   combat?: boolean;
   qualityReducedMotion?:boolean;
@@ -2218,6 +2225,7 @@ function CameraRig({ landing, combat, qualityReducedMotion, room, equipmentContr
   const aimActive=useRef(false);
   const cameraAimDirection=useMemo(()=>new THREE.Vector3(),[]);
   const cameraLookTarget=useMemo(()=>new THREE.Vector3(),[]);
+  const campShift = useRef({x:0,y:0,z:0});
   const cameraArm=useRef({fraction:1,delta:0,checkBanks:false,allowLift:false});
   const cameraAxis=useMemo(()=>new THREE.Vector3(),[]);
   const swimCamera = useRef({ mix: 0, waterline: 0, clearance: 0 });
@@ -2437,6 +2445,21 @@ function CameraRig({ landing, combat, qualityReducedMotion, room, equipmentContr
         const shift = sinking ? 0 : portrait * swim.mix;
         cameraLookTarget.x -= .34 * shift; camera.position.x -= .34 * shift;
         cameraLookTarget.z += .13 * shift; camera.position.z += .13 * shift;
+      }
+      // Frame both ends of the handoff. Shift the rendered camera and its
+      // target together so the player's orbit, zoom and heading stay intact.
+      const shift = campShift.current;
+      if (firstPersonActive.current || aiming || vistaHeading!==null || combat || swim.mix || ledge || release || vertical.layer!=="ground") {
+        shift.x=shift.y=shift.z=0;
+      } else if (camp || shift.x || shift.y || shift.z) {
+        const blend = qualityReducedMotion ? 1 : 1-Math.exp(-15*cameraArm.current.delta);
+        shift.x += ((camp ? (camp.x-player.x)*.4 : 0)-shift.x)*blend;
+        shift.y += ((camp ? (camp.y-terrainElevation)*.4-.18 : 0)-shift.y)*blend;
+        shift.z += ((camp ? (camp.z-player.z)*.4 : 0)-shift.z)*blend;
+        if (!camp && Math.abs(shift.x)+Math.abs(shift.y)+Math.abs(shift.z)<.001) shift.x=shift.y=shift.z=0;
+        camera.position.x += shift.x; cameraLookTarget.x += shift.x;
+        camera.position.y += shift.y; cameraLookTarget.y += shift.y;
+        camera.position.z += shift.z; cameraLookTarget.z += shift.z;
       }
       // Leave the walking orbit intact. Fit both health meters and the
       // landing zone above the portrait controls before terrain clipping.
@@ -2667,7 +2690,7 @@ function Creature({
             opacity={0.95}
           />
         </mesh>
-        <Html center distanceFactor={8} occlude={false} position={[0, 0.82, 0]} className="wilds-world-label" zIndexRange={[10, 0]}>
+        <Html style={overheadLabel} occlude={false} position={[0, 1.36, 0]} className="wilds-world-label" zIndexRange={[10, 0]}>
           <span>{identity?.name.display ?? card.name}</span>
         </Html>
       </group>

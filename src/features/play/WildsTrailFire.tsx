@@ -5,7 +5,7 @@ import { useContext, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
-import { FlashlightLens } from "./WildsLantern";
+import { HandLightSocket } from "./WildsLantern";
 import { useWildsReadability } from "./WildsReadabilityContext";
 import type { TrailLight, Bonfire } from "./wilds-trail-light";
 
@@ -51,43 +51,55 @@ function tongues() {
   return mergeGeometries(parts,false);
 }
 
-function Flame({small=false}:{small?:boolean}) {
-  const mesh=useRef<THREE.Mesh>(null), light=useRef<THREE.PointLight>(null);
+function Flame({light}:{light?:React.RefObject<THREE.PointLight|null>}) {
+  const small=!light;
+  const mesh=useRef<THREE.Mesh>(null);
   const shape=useMemo(tongues,[]);
   useEffect(()=>()=>shape.dispose(),[shape]);
   const {motionScale}=useWildsReadability();
-  const size=small?.31:1, power=small?3.6:9;
-  useFrame(({clock,scene})=>{
-    if(!motionScale || !mesh.current || !light.current) return;
+  const age=useRef(0);
+  const size=small?.31:1;
+  useFrame(({clock,scene},delta)=>{
+    if(!mesh.current) return;
     const t=clock.elapsedTime+(small?3:0);
-    const swell=.072*Math.sin(7*t)+.043*Math.sin(15*t);
-    mesh.current.scale.y=size*(1+swell);
+    age.current=Math.min(1,age.current+Math.min(delta,.05)/(small?.18:.3));
+    const ignition=motionScale ? .18+.82*(1-(1-age.current)**3) : 1;
+    const swell=motionScale ? .072*Math.sin(7*t)+.043*Math.sin(15*t) : 0;
+    mesh.current.scale.y=size*ignition*(1+swell);
+    if(light?.current) light.current.intensity=9*ignition*(1+swell*.65);
+    if(!motionScale) return;
     const weather=small?undefined:wildsFieldForScene(scene)?.weather;
     mesh.current.rotation.x=THREE.MathUtils.clamp((weather?.windZ??0)*.22,-.32,.32);
     mesh.current.rotation.z=.065*Math.sin(t*5)-THREE.MathUtils.clamp((weather?.windX??0)*.22,-.32,.32);
     mesh.current.rotation.y=t*.82;
-    light.current.intensity=power*(1+swell*.65);
   });
-  return <>
-    <mesh geometry={shape} ref={mesh} scale={size}>
-      <meshBasicMaterial vertexColors toneMapped={false} side={THREE.DoubleSide}/>
-    </mesh>
-    <pointLight ref={light} castShadow={false} color="#ffac55" position={[0,small?.13:.54,0]}
-      distance={small?5:7} decay={1.8} intensity={power}/>
-  </>;
+  return <mesh geometry={shape} ref={mesh} scale={size}>
+    <meshBasicMaterial vertexColors toneMapped={false} side={THREE.DoubleSide}/>
+  </mesh>;
 }
 
-export function WildsBonfire({fire,player,floor}:{fire:Bonfire;player:{x:number;z:number};floor:number}) {
+function BurningRing({light}:{light:React.RefObject<THREE.PointLight|null>}) {
   const geometry=useMemo(hearth,[]);
   useEffect(()=>()=>geometry.dispose(),[geometry]);
-  return <group name="trail-bonfire" position={[fire.x-player.x,fire.y-floor,fire.z-player.z]}>
+  return <group name="trail-bonfire">
     <mesh geometry={geometry}><meshStandardMaterial vertexColors roughness={.93}/></mesh>
-    <group position={[0,.16,0]}><Flame/></group>
+    <group position={[0,.16,0]}><Flame light={light}/></group>
+  </group>;
+}
+
+export function WildsBonfire({fire,player,floor}:{fire?:Bonfire|null;player:{x:number;z:number};floor:number}) {
+  const light=useRef<THREE.PointLight>(null);
+  const nearby=fire && Math.hypot(fire.x-player.x,fire.z-player.z)<36;
+  // Only the light slot persists. No geometry or frame work outside camp.
+  return <group position={nearby?[fire.x-player.x,fire.y-floor,fire.z-player.z]:[0,0,0]}>
+    <pointLight ref={light} castShadow={false} color="#ffac55" position={[0,.7,0]}
+      distance={7} decay={1.8} intensity={nearby?9:0}/>
+    {nearby && <BurningRing light={light}/>}
   </group>;
 }
 
 export function WildsHandLight({kind}:{kind:NonNullable<TrailLight["hand"]>}) {
-  const lens=useContext(FlashlightLens);
+  const socket=useContext(HandLightSocket);
   const torch=kind==="torch";
   return <group name={"trail-"+kind} position={[-.015,-.08,0]} rotation={[torch?-1.45:Math.PI,.04,torch?.21:0]}>
     <mesh position={[0,torch?.13:0,0]}>
@@ -98,7 +110,7 @@ export function WildsHandLight({kind}:{kind:NonNullable<TrailLight["hand"]>}) {
       <cylinderGeometry args={torch?[.062,.046,.108,9]:[.067,.044,.079,14]}/>
       <meshStandardMaterial color={torch?"#493127":"#af8445"} roughness={.51}/>
     </mesh>
-    {torch?<group position={[0,.448,0]}><Flame small/></group>:<mesh ref={lens} position={[0,.162,0]}>
+    {torch?<group ref={socket?.torch} position={[0,.448,0]}><Flame/></group>:<mesh ref={socket?.lens} position={[0,.162,0]}>
       <cylinderGeometry args={[.054,.054,.006,14]}/><meshBasicMaterial color="#fff4d7"/>
     </mesh>}
   </group>;

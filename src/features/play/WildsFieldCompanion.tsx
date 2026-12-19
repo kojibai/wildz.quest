@@ -385,39 +385,15 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     next.current = now;
   });
 
-  // Html commits on a separate DOM root. Keep the same nameplate even
-  // while speaking, so a swipe changes the name and retires the previous
-  // speaker's controls on the frame the new model appears.
-  const tag = useRef<HTMLSpanElement | null>(null);
-  const currentName = useRef(label);
-  useLayoutEffect(() => {
-    currentName.current = label;
-    if (tag.current) tag.current.textContent = label;
-  }, [label]);
+  // The caption lives in a separate DOM root. Retire its actions on the
+  // same frame as a companion swap, even before that root unmounts.
   useLayoutEffect(() => {
     if (anchor.current) anchor.current.hidden = true;
-    if (tag.current?.parentElement) tag.current.parentElement.hidden = false;
   }, [memory]);
-  const nameplate = useMemo(() => (
-    <div className="wilds-world-label" style={{transform:"translate3d(-50%,-50%,0)"}}>
-      <span ref={node => {
-        tag.current = node;
-        if (node) node.textContent = currentName.current;
-      }} />
-    </div>
-  ), []);
-  const idle = useMemo(() => (
-    <Html occlude={false} position={[0,.96,0]} zIndexRange={[10,0]}>{nameplate}</Html>
-  ), [nameplate]);
-  const balloon = useMemo(() => (node: HTMLDivElement | null) => {
-    anchor.current = node;
-    if (tag.current?.parentElement) tag.current.parentElement.hidden = !!node;
-  }, []);
-  if (hideLabel) return null;
-  if (!line || !active) return idle;
+  if (hideLabel || !line || !active) return null;
   const route = line.route;
   const offer = route && field?.track && !known.has(route.companionSite);
-  return <Html position={[0,1.42,0]} zIndexRange={[18,12]} style={{pointerEvents:"none"}}
+  return <Html position={[0,1.86,0]} zIndexRange={[18,12]} style={{pointerEvents:"none"}}
     calculatePosition={(node,camera,size)=>{
       vector.setFromMatrixPosition(node.matrixWorld).project(camera);
       const x = (vector.x+1)*size.width/2;
@@ -436,8 +412,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       const bottom = Math.max(top,size.height - (size.width < 641 ? 224 : 194));
       return [center, wide ? 153 : THREE.MathUtils.clamp(y,top,bottom)];
     }}>
-    {nameplate}
-    <div key={id} ref={balloon} style={{"--accent": accent} as CSSProperties} className={styles.balloon} role="status" data-tone={line.tone}>
+    <div key={id} ref={anchor} style={{"--accent": accent} as CSSProperties} className={styles.balloon} role="status" data-tone={line.tone}>
       <strong>{label}{line.offerLight && offerLight && <button type="button" className={styles.track}
         aria-label={`Use Living Light with ${label}`} onPointerDown={event=>event.stopPropagation()}
         onClick={event=>{

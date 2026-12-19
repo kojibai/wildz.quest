@@ -13,7 +13,7 @@ import {TrailReserve} from "./TrailRosterControls";
 import {isLivingCardHistoryDescendant} from "./living-card-proof";
 import {justEarnedEvolution} from "./wilds-evolution-odds";
 import { trailCard, trailPartyPositions } from "./trail-card-index";
-import {WildsCampControls} from "./WildsCampControls";
+import {WildsCampControls, WildsCampHud} from "./WildsCampControls";
 import {fieldLookHint} from "../wardrobe/field-look";
 import { dress, type Look } from "../wardrobe/styles";
 import { WildsExplorerPortrait } from "./WildsExplorerPortrait";
@@ -3229,6 +3229,7 @@ export function PlayCampaign({
   };
   const [camp,setCamp]=useState(emptyCamp);
   const [campNotice,setCampNotice]=useState("");
+  const [campOpen,setCampOpen]=useState(false);
   const earned=useMemo(()=>earnedFlashlight({
     achievements:state.achievements,completedMissionIds:state.completedMissionIds
   }),[state.achievements,state.completedMissionIds]);
@@ -3240,10 +3241,9 @@ export function PlayCampaign({
     grounded:aerialMode==="ground" && verticalReadout.layer==="ground",
     handsFree:!heldCreationEquipment && !state.battle && !["bed","sleep"].includes(state.playerBreaths?.mode??"")
   };
-  const {fire:burningFire,hand}=trailStatus(camp,trailConditions);
+  const {fire:burningFire,hand,near:nearFire}=trailStatus(camp,trailConditions);
   const fire=useMemo(()=>burningFire && projectWorldPoint(burningFire,state.player.origin),[burningFire,state.player.origin]);
-  const trailLight=useMemo(()=>({fire,hand}),[fire,hand]);
-  useEffect(()=>{setCamp(emptyCamp);setCampNotice("");},[ownerReceizId,character.digest]);
+  useEffect(()=>{setCamp(emptyCamp);setCampNotice("");setCampOpen(false);},[ownerReceizId,character.digest]);
   useEffect(()=>{
     if(wet) setCamp(current=>current.torchUntil?{...current,torchUntil:0}:current);
   },[wet]);
@@ -3252,8 +3252,10 @@ export function PlayCampaign({
       setTrackedDestination(current=>current?.fireUntil===destination.fireUntil ? null : current);
   },[destination?.fireUntil,fire?.until]);
   function campAction(action:CampAction){
+    // Prefer the open sight line beside the explorer's shoulder. The same
+    // ring and headroom checks still apply to every fallback site.
     const site=action==="build"?findFireSite(trailConditions.position,
-      cameraRelativeMovement({x:0,z:-1},cameraHeadingRef.current),(x,z)=>{
+      cameraRelativeMovement({x:.6,z:-.8},cameraHeadingRef.current),(x,z)=>{
         const natural=frameHeight(x,z,state.player.origin);
         const y=wildsSiteRuntimeGroundY(siteRuntime,state.siteSpace.spaceId,x,z,natural);
         const sample=writeWildsSiteRuntimeCamera({floorY:0,ceilingY:Infinity,flooded:false,waterSurfaceY:NaN},
@@ -3262,12 +3264,19 @@ export function PlayCampaign({
       },playerHeadroomIsClear):undefined;
     const next=applyCampAction(camp,trailConditions,action,site);
     setCampNotice(next===camp?"Find a clear patch of level, dry ground and try again.":"");
-    if(next!==camp) setCamp(next);
+    if(action==="build" || (next!==camp && (action==="gather" || action==="light"))) {
+      setCampOpen(true);
+      if(commandPanelOpen) dispatchStageOverlay({type:"dismiss"});
+    }
+    if(next===camp) return;
+    setCamp(next);
+    if(action==="douse") setCampOpen(false);
     if(action==="build" && next.fire && next.fire!==camp.fire) {
       const spot=next.fire;
+      const subjectId="fire:"+spot.until+":"+(spot.origin ? worldCoordinate(spot,"x",true)+":"+worldCoordinate(spot,"z",true) : spot.x+":"+spot.z);
       for(const card of trailPack) {
         if (crewPreferences?.byAssetId[card.id] === "roam") continue;
-        rememberJourney({kind:"camp",subjectId:"fire:"+spot.until+":"+(spot.origin ? worldCoordinate(spot,"x",true)+":"+worldCoordinate(spot,"z",true) : spot.x+":"+spot.z),
+        rememberJourney({kind:"camp",subjectId,
         companionId:card.id,companionName:card.manifest.name,label:"Lit a bonfire together",position:spot});
       }
     }
@@ -3606,6 +3615,11 @@ export function PlayCampaign({
   useEffect(()=>{
     if (conversation?.transmission && !fieldAvailable) setTalk(null);
   },[conversation?.transmission,fieldAvailable]);
+  const placingInWorld = creationPlacing || burrowBuilder.open || continuousBuilder.open || !!stewardPlacementMode;
+  const campHud = campOpen && fieldAvailable && discoveryActive && !combatSurface && !placingInWorld &&
+    !worldOverlayState.toolsOpen && !multiplayerRosterOpen && !conversation && !roamingBattle.dialogProps.open;
+  const frameFire = campHud && nearFire;
+  const trailLight=useMemo(()=>({fire,hand,frameFire}),[fire,hand,frameFire]);
   const fieldVolume = fieldVoice && !presentation.audioSettings.muted
     ? presentation.audioSettings.master * presentation.audioSettings.effects : 0;
   // Keep dry audio across a HUD conversation, including a close and reopen.
@@ -5247,7 +5261,6 @@ export function PlayCampaign({
     }
   ];
 
-  const placingInWorld = creationPlacing || burrowBuilder.open || continuousBuilder.open || !!stewardPlacementMode;
   return (
     <section className="panel play-panel wilds-play-panel" id="play" style={{ visibility: worldVisible ? "visible" : "hidden" }} inert={!worldVisible || undefined}>
       <div className="play-header wilds-header">
@@ -5797,6 +5810,10 @@ export function PlayCampaign({
                 }}
               />
             ) : null}
+
+            {campHud && <WildsCampHud kit={camp} conditions={trailConditions} notice={campNotice}
+                close={()=>{setCampOpen(false);setCampNotice("");}}
+                act={action=>{if(canUseWorldStage()) campAction(action);}}/>}
 
             {discoveryActive && !combatSurface ? <div className={`wilds-search-reticle ${state.encounter.phase === "idle" ? "" : activeProximity}`} aria-live="polite">{proximityLabel}</div> : null}
 

@@ -1,3 +1,5 @@
+import { Flame, FlameKindling, Droplets, X } from "lucide-react";
+import styles from "./WildsCampControls.module.css";
 import {WildzCommandInsight} from "./WildzCommandInsight";
 import {trailStatus,type CampAction,type CampKit,type TrailConditions} from "./wilds-trail-light";
 
@@ -23,4 +25,29 @@ export function WildsCampControls({kit,conditions,act,notice,track}:{
       : <small>Finish your first Living Expedition to earn the First Light flashlight.</small>}
     {notice && <small role="status">{notice}</small>}
   </WildzCommandInsight>;
+}
+
+// The satchel starts the sequence. Project the next step from the live kit
+// so movement, water and expiry cannot leave an old action on screen.
+export function WildsCampHud({kit,conditions,act,notice,close}:{
+  kit:CampKit; conditions:TrailConditions; act:(action:CampAction)=>void; notice:string; close:()=>void;
+}) {
+  const {near,fire,dry,torch}=trailStatus(kit,conditions);
+  if (fire ? !near : !kit.kindling) return null;
+  const action = !fire ? "build" : torch ? "stow" : "light";
+  const label = action==="build" ? "Build bonfire" : action==="stow" ? "Put out torch" : "Light a stick";
+  const ActionIcon = action==="build" ? FlameKindling : Flame;
+  const reason = action==="stow" ? "" : !conditions.handsFree ? "Free your hands first."
+    : !dry ? "Move to dry ground." : notice;
+  return <div className={styles.actions} role="group" aria-label="Trail lights">
+    <button type="button" className={styles.primary} disabled={action!=="stow" && (!conditions.handsFree || !dry)}
+      onClick={()=>act(action)}>
+      <ActionIcon size={18} aria-hidden="true"/>{label}
+    </button>
+    {near && <button type="button" aria-label="Put out bonfire" title="Put out bonfire" onClick={()=>act("douse")}>
+      <Droplets size={18} aria-hidden="true"/>
+    </button>}
+    <button type="button" aria-label="Close trail lights" onClick={close}><X size={18} aria-hidden="true"/></button>
+    {reason && <small role="status">{reason}</small>}
+  </div>;
 }

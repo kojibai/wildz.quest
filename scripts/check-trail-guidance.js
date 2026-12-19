@@ -33,11 +33,14 @@ async page => {
       await button("Close conversation").tap();
     };
     const act=async (label,next)=>{
-      await button("Open world tools").tap();
-      await button(/^Foraging Satchel/).tap();
-      await button(label).tap();
-      await button(next).waitFor();
-      await p.keyboard.press("Escape");
+      const hud=p.getByRole("group",{name:"Trail lights"});
+      if(label==="Gather kindling"){
+        await button("Open world tools").tap();
+        await button(/^Foraging Satchel/).tap();
+        await button(label).tap();
+      } else await hud.getByRole("button",{name:label}).tap();
+      await p.locator(".wilds-satchel").waitFor({state:"hidden"});
+      await hud.getByRole("button",{name:next}).waitFor();
     };
     await p.goto(origin,{waitUntil:"domcontentloaded"});
     const pad=button(/^Movement trackpad/);

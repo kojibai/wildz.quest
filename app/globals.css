@@ -3969,7 +3969,6 @@ button.wildz-work-capability:focus-visible { outline: 2px solid #b8f5d9; outline
 
 .wilds-world-label {
   pointer-events: none;
-  transform: translateY(-4px);
 }
 
 .wilds-diagnostics-anchor {
@@ -12679,9 +12678,8 @@ button.product-purchase-secondary-link {
 }
 
 .wilds-live-notice { position: absolute; z-index: 70; right: 12px; bottom: 12px; max-width: min(380px, calc(100% - 24px)); padding: 10px 14px; color: #eafff9; font-size: 11px; border: 1px solid rgb(126 235 205 / 34%); background: rgb(3 20 27 / 94%); border-radius: 13px; box-shadow: 0 15px 40px rgb(0 0 0 / 34%); }
-.wilds-remote-nameplate { display: grid; min-width: 90px; justify-items: center; gap: 1px; padding: 4px 7px; color: #effffa; pointer-events: none; background: rgb(3 20 27 / 94%); border: 1px solid rgb(126 235 205 / 30%); border-radius: 9px; backface-visibility: hidden; contain: paint; }
-.wilds-remote-nameplate span { max-width: 120px; overflow: hidden; font-size: 9px; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
-.wilds-remote-nameplate small { color: #76e9c6; font-size: 7px; }
+.wilds-remote-nameplate { width: max-content; padding: 3px 8px; color: #effffa; pointer-events: none; background: rgb(5 24 24 / 83%); border: 1px solid rgb(153 239 209 / 32%); border-radius: 999px; backface-visibility: hidden; contain: paint; }
+.wilds-remote-nameplate span { display: block; max-width: 128px; overflow: hidden; font-size: 10px; font-weight: 850; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .wilds-stage.pvp-active .wilds-world-label,
 .wilds-stage.pvp-active .wilds-remote-nameplate { display: none; }
 
@@ -13727,7 +13725,6 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 .wilds-trainer-navigator span { color: #f7d25b; font-size: 8px; font-weight: 950; letter-spacing: .14em; }
 .wilds-trainer-navigator strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .wilds-trainer-navigator small { color: #b8d3cb; font-size: 9px; }
-.wilds-trainer-nameplate small { color: #f5d97b; }
 .wilds-atlas-trainer-label { display: block; padding: 4px 7px; color: #fff3b7; border: 1px solid rgb(247 210 91 / 32%); border-radius: 999px; background: rgb(7 25 29 / 88%); font-size: 7px; font-weight: 900; white-space: nowrap; }
 @media (max-width: 640px) { .wilds-trainer-navigator { width: min(230px, calc(100vw - 16px)); padding: 6px 10px; } }
 @media (prefers-reduced-motion: reduce) {
@@ -15576,10 +15573,24 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 .wildz-companion-vitality > b { position: absolute; top: 50%; right: 4px; color: #0c2118; font-size: 6px; line-height: 1; transform: translateY(-50%); }
 .wildz-reference-hud > .wildz-mission-chip { top: calc(76px + var(--wildz-stage-safe-top)); right: auto; bottom: auto; left: 50%; min-height: 38px; transform: translateX(-50%); }
 .wildz-reference-hud > .wildz-minimap { top: calc(12px + var(--wildz-stage-safe-top)); width: clamp(82px, 18vw, 108px); border-width: 2px; }
-.wilds-trainer-challenge-anchor { pointer-events: auto; }
-.wilds-trainer-challenge-prompt { display: grid; min-width: 150px; min-height: 48px; gap: 2px; padding: 7px 11px; border: 1px solid rgba(255, 221, 105, .68); border-radius: 14px; color: #fff8d2; background: linear-gradient(145deg, rgba(42, 38, 20, .96), rgba(12, 29, 25, .96)); box-shadow: 0 10px 28px rgba(0,0,0,.4), 0 0 18px rgba(244, 199, 71, .16); font: inherit; text-align: center; pointer-events: auto; }
-.wilds-trainer-challenge-prompt span { font-size: 11px; font-weight: 950; }
-.wilds-trainer-challenge-prompt small { color: #e4dba9; font-size: 7px; }
+.wilds-stage:is(.pvp-active, .wild-battle-active, .multiplayer-roster-open) .wilds-trainer-challenge-anchor { display: none; }
+.wilds-trainer-challenge-anchor { pointer-events: none; }
+.wilds-trainer-challenge-prompt {
+  display: grid; justify-items: center; align-content: end; min-height: 48px; min-width: 120px;
+  border: 0; padding: 0; color: #fff2b3; background: none; font: inherit; text-align: center;
+  pointer-events: auto; white-space: nowrap;
+}
+.wilds-trainer-challenge-prompt span, .wilds-trainer-challenge-prompt small {
+  grid-area: 1 / 1; align-self: end; border-radius: 999px; padding: 4px 9px;
+  max-width: 164px; overflow: hidden; text-overflow: ellipsis; line-height: 1.25;
+}
+.wilds-trainer-challenge-prompt span { background: rgb(29 28 16 / 90%); border: 1px solid rgb(255 221 105 / 55%); font-size: 10px; font-weight: 900; }
+.wilds-trainer-challenge-prompt small { margin-bottom: 23px; color: #19271e; background: #ffe295; font-size: 9px; font-weight: 850; }
+.wilds-trainer-challenge-prompt:disabled { opacity: 1; pointer-events: none; }
+.wilds-trainer-challenge-prompt:disabled small { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .wilds-trainer-challenge-prompt small { transition: opacity 160ms ease; }
+}
 .wildz-social-stack > .wilds-command-system { position: relative; right: auto; bottom: auto; left: auto; width: 100%; padding: 4px max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
 .wildz-social-stack > .wildz-social-deck { padding-bottom: 2px; }
 .wildz-bottom-play-controls { grid-template-columns: 56px 72px minmax(72px, 94px); justify-content: space-between; }

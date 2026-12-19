@@ -896,7 +896,9 @@ export function WildsExplorer({
       const carrying = !sleeping && !aiming && !swimming && !ledgePose && !leftAction && !heldCreationEquipment;
       handLamp.current.visible = carrying;
       if(carrying){
-        leftShoulder.current.rotation.set(.31+swing*.075, .06, -.29);
+        // Hold the flame clear of the head and backpack in the rear view.
+        if (handLight==="torch") leftShoulder.current.rotation.set(.31+swing*.075, .68, -.48);
+        else leftShoulder.current.rotation.set(.31+swing*.075, .06, -.29);
         leftElbow.current.rotation.x = 1.19;
       }
     }
