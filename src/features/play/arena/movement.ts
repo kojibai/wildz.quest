@@ -6,6 +6,9 @@ export type ArenaObstacle = Readonly<{ id: string; min: ArenaVec3; max: ArenaVec
 export type ArenaRamp = Readonly<{ id: string; minX: number; maxX: number; minZ: number; maxZ: number; lowY: number; highY: number; axis: "x" | "z" }>;
 export type ArenaStageDefinition = Readonly<{
   id: string;
+  // The stage is part of the match definition commitment. Existing
+  // recordings without this mechanic keep their original hit rules.
+  footwork?: "timed-v1";
   groundY: number;
   fallY: number;
   spawn: ArenaVec3;

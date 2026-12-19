@@ -1,3 +1,5 @@
+import { driveStrike, softenHit, stepFootwork, type Footwork } from "./timed-footwork";
+
 // A field fight has two independent clocks for recovery, one shared physics
 // step and no alternating initiative. Only controls enter the simulation.
 export type FieldMove = "quick" | "heavy" | "dodge" | "guard" | "focus";
@@ -32,7 +34,7 @@ export function fieldFighter(stats:FieldStats,side:0|1) {
     powerAtStart:0,cross:false
   };
 }
-export type FieldBody = ReturnType<typeof fieldFighter>;
+export type FieldBody = ReturnType<typeof fieldFighter> & { footwork?: Footwork };
 export function createField(seed:string,a:FieldStats,b:FieldStats,ai=false) {
   const h=variation(seed);
   return {tick:0,rng:h,ai,nextThink:70+h%28,side:h%2 ? 1 : -1,
@@ -108,9 +110,18 @@ function steer(s:FieldState,i:0|1,input:FieldInput){
       }
     }
   }
+  // Both seats play from the left. Convert room coordinates back to
+  // their own pad before evaluating a step, including on prediction replay.
+  if (!s.ai || i===0) {
+    const sign = i ? -1 : 1;
+    const next = stepFootwork(a.footwork, x*sign, z*sign, t);
+    if (next && next !== a.footwork) a.footwork = next;
+  }
   const dash=a.action==="dodge" && t-a.start<9;
   const lunge=(a.action==="quick"||a.action==="heavy"&&!a.ranged) && t<a.impact;
-  const run=dash?0:a.stride*(a.action==="guard"?.46:lunge?.32:1);
+  const step=a.footwork;
+  const stride=step && step.held===step.direction && t-step.tick<6 && a.action!=="guard" ? 1.24 : 1;
+  const run=dash?0:a.stride*stride*(a.action==="guard"?.46:lunge?.32:1);
   const push=dash?.118:lunge && Math.hypot(a.x-b.x,a.z-b.z)>.72?1.06/(a.impact-a.start):0;
   a.x=clamp(a.x+x*run+a.dx*push+a.vx,1.72);
   a.z=clamp(a.z+z*run+a.dz*push+a.vz,1.18);
@@ -121,10 +132,11 @@ function contact(s:FieldState,side:0|1,slot:0|1,landed:boolean,power:number,cros
   const a=s.actors[side],b=s.actors[1-side]!,t=s.tick;
   const slip=b.action==="dodge" && t-b.start<9;
   const guard=b.action==="guard",parry=guard && t-b.start<=4;
-  const damage=!landed||slip||parry ? 0 : Math.min(b.hp,Math.max(1,Math.round(power*(guard?.29:1))));
+  const weight=guard ? .29 : softenHit(b.footwork,t);
+  const damage=!landed||slip||parry ? 0 : Math.min(b.hp,Math.max(1,Math.round(power*weight)));
   if(damage){
     b.hp-=damage; b.hurt=t;
-    const force=(guard?.025:slot?.112:.06)/Math.max(.1,Math.hypot(b.x-a.x,b.z-a.z));
+    const force=(guard?.025:(slot?.112:.06)*weight)/Math.max(.1,Math.hypot(b.x-a.x,b.z-a.z));
     b.vx+=(b.x-a.x)*force;b.vz+=(b.z-a.z)*force;
     a.combo=Math.min(9,a.combo+1);a.lastHit=t;
     if(!slot) a.lastLight=t;
@@ -138,11 +150,13 @@ function resolve(s:FieldState,i:0|1,out:FieldEvent[]){
   const a=s.actors[i],b=s.actors[1-i]!,t=s.tick;
   if(a.impact===t && (a.action==="quick"||a.action==="heavy")){
     const slot=a.action==="quick"?0:1;
+    // Lock power at release. Footwork during flight only affects the defender.
+    const power=driveStrike(a.footwork,a.start,t) ? a.powerAtStart*1.2 : a.powerAtStart;
     if(slot && a.ranged){
-      a.shot={x:a.x,z:a.z,vx:a.dx*.138,vz:a.dz*.138,until:t+31,power:a.powerAtStart,cross:a.cross};
+      a.shot={x:a.x,z:a.z,vx:a.dx*.138,vz:a.dz*.138,until:t+31,power,cross:a.cross};
     }else{
       const x=b.x-a.x,z=b.z-a.z,d=Math.hypot(x,z);
-      contact(s,i,slot,d<=a.reach+slot*.17 && x*a.dx+z*a.dz>=.39*d,a.powerAtStart,a.cross,out);
+      contact(s,i,slot,d<=a.reach+slot*.17 && x*a.dx+z*a.dz>=.39*d,power,a.cross,out);
     }
   }
   const shot=a.shot;

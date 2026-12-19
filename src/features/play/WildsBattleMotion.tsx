@@ -38,6 +38,7 @@ export type WildsBattleMotionControl = {
   stick?:BattleStick;
   feedback: WildsBattleFeedback;
   onPresented: (battle: BattleState | null) => void;
+  capsuleMotion?: import("./capture-motion").CaptureMotion;
   onImpact: () => void;
 };
 
@@ -98,7 +99,8 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
   const inBattle = !!battle;
   const renderField=useMemo(fieldMotion,[]);
   const liveFrame=useRef<import("./field-driver").FieldDriver|null>(null);
-  const effects = useMemo(() => inBattle ? createBattleEffects() : null, [inBattle]);
+  const worldMeters = !!control;
+  const effects = useMemo(() => inBattle ? createBattleEffects(!worldMeters) : null, [inBattle, worldMeters]);
   useLayoutEffect(() => () => effects?.dispose(), [effects]);
   const previous = useRef<BattleState | null>(null);
   const motion = useRef<BattleMotion | null>(null);
@@ -139,12 +141,25 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
       if(previous.current!==current){previous.current=current;control?.onPresented(current);}
       return;
     }
+    if (!duel && current && (control?.capsuleMotion || current.phase === "captured")) {
+      // Preserve the actual capture position, even after the HUD releases
+      // its stick. The capsule is mounted on this transform.
+      if (previous.current !== current) {
+        liveFrame.current = null;
+        motion.current = null;
+        effects?.reset();
+        wild.pose.current = "capture";
+        wild.attack.current = null;
+        previous.current = current;
+        control?.onPresented(current);
+      }
+      return;
+    }
     if(liveFrame.current){
       liveFrame.current=null;
       resetActor(player);
       resetActor(wild);
       effects?.reset();
-      if(current?.field && current.phase==="captured"){previous.current=current;control?.onPresented(current);}
     }
     // A refreshed challenge may supply the missing look mid-strike.
     // Rebind the actor without restarting or truncating the accepted beat.

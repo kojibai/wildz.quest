@@ -149,6 +149,9 @@ import { WildsBalancedStatusHud } from "@/features/play/WildsBalancedStatusHud";
 import { useWildsPresentation } from "@/features/play/use-wilds-presentation";
 import type { WildsEmbodiedAudioRegistry, WildsEmbodiedSnapshot } from "./wilds-embodied-audio";
 import { wildsFootSurfaceAt } from "./wilds-foot-surface";
+import { projectLivingCardStory } from "./living-card-dossier";
+import { wildsCardArtwork } from "./wilds-card-artwork";
+import { captureMotionFor, type CaptureMotion, type CapsuleOrigin } from "./capture-motion";
 import { playWildsHaptic } from "./wilds-haptics";
 import { useWildsQualityProfile } from "@/features/play/use-wilds-quality-profile";
 import { useWorldOverlayDirector } from "@/features/play/use-world-overlay-director";
@@ -2638,10 +2641,12 @@ export function PlayCampaign({
   const presentJoystickMovement = useRef<(() => void) | null>(null);
   const lastGameplayInputRef = useRef(Number.NEGATIVE_INFINITY);
   const lastGameplayInput = useCallback(() => lastGameplayInputRef.current, []);
+  const [cast, setCast] = useState<{seed: string; turn: number; origin?: CapsuleOrigin} | null>(null);
+  const struggle = useMemo(() => captureMotionFor(state.battle, cast), [state.battle, cast]);
   const presentation = useWildsPresentation({
     audioScene,
     encounter: {
-      phase: state.encounter.phase,
+      phase: struggle && state.encounter.phase !== "revealed" ? "capsule" : state.encounter.phase,
       proximity: state.encounter.phase === "idle" ? "cold" : state.encounter.proximity
     },
     enabled,
@@ -2708,14 +2713,56 @@ export function PlayCampaign({
   }, [state.battle, wildBattleFeedback]);
   const [presentedWildBattle, setPresentedWildBattle] = useState<PlayState["battle"]>(null);
   const wildBattleMotionActive = !!state.battle?.transcript.length && state.battle !== presentedWildBattle;
+  // Prime the card front from the same immutable asset while the capsule
+  // travels. Both projections are weakly cached by the card renderer.
+  const incomingCard = struggle && state.encounter.phase === "sealed" && state.encounter.assetId
+    ? heldCaptureCard(state, state.encounter.assetId) : null;
+  useEffect(() => {
+    if (!incomingCard || !window.requestIdleCallback) return;
+    const idle = window.requestIdleCallback(() => {
+      projectLivingCardStory(incomingCard);
+      wildsCardArtwork(incomingCard);
+    });
+    return () => window.cancelIdleCallback(idle);
+  }, [incomingCard]);
+  const capsuleMotion = useMemo<CaptureMotion | undefined>(() => struggle ? {
+    ...struggle,
+    onBeat: beat => {
+      if (beat === "seal") playPresentationCue("seal");
+      if (beat === "escape") playPresentationCue("foliage-surge");
+      if (!reducedMotion) playWildsHaptic(beat === "seal" ? "confirm" : beat === "escape" ? "cancel" : beat === "shake" ? "cycle" : "land");
+    },
+    onReveal: origin => {
+      // Commit the launch point and reward together in the latch frame.
+      setCast(current => current && current === cast ? {...current, origin} : current);
+      if (!hasLiveKai || marketOnly || wasClosed || state.encounter.phase !== "sealed") return;
+      const uPulse = readActionKaiUPulse();
+      setState(current => current.encounter === state.encounter
+        ? advanceWildsCapturePresentation(current, uPulse) : current);
+    },
+    onEnd: () => setCast(current => current === cast ? null : current)
+  } : undefined, [struggle, cast, playPresentationCue, reducedMotion, hasLiveKai, marketOnly, wasClosed, state.encounter, readActionKaiUPulse]);
+  useEffect(() => {
+    if (!cast) return;
+    // If WebGL loses its context, leave both the reward and retry reachable.
+    const finish = () => setCast(current => current === cast ? null : current);
+    if (!struggle || document.hidden) { finish(); return; }
+    const timer = window.setTimeout(finish, 2500);
+    document.addEventListener("visibilitychange", finish);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", finish);
+    };
+  }, [cast, struggle]);
   const wildBattleMotion = useMemo(() => ({
+    capsuleMotion,
     stick:battleStick, feedback: wildBattleFeedback,
     onPresented: (battle: PlayState["battle"]) => {
       wildBattleFeedback.finish(battle);
       setPresentedWildBattle(battle);
     },
     onImpact: () => playPresentationCue("battle-hit")
-  }), [playPresentationCue, wildBattleFeedback, battleStick]);
+  }), [playPresentationCue, wildBattleFeedback, battleStick, capsuleMotion]);
   useEffect(() => {
     const next = { day: kaiDayKey, beat: kaiBeatKey, ark: kaiArkKey };
     const kind = kaiTransition(previousKaiTransitionKey.current, next);
@@ -2848,10 +2895,13 @@ export function PlayCampaign({
       setState(current => current.encounter === encounter ? applyWildsInput(current, { type: "dismiss-reveal" }) : current);
       return;
     }
+    // A local throw plays through the latch while the held card is already
+    // checkpointed. Reopened captures have no local throw to replay.
+    if (encounter.phase === "sealed" && struggle && !cast?.origin && encounter.assetId) return;
     const uPulse = readActionKaiUPulse();
     setState(current => current.encounter === encounter
       ? advanceWildsCapturePresentation(current, uPulse) : current);
-  }, [hasLiveKai, marketOnly, readActionKaiUPulse, state.encounter, captureRewardAsset, wasClosed]);
+  }, [hasLiveKai, marketOnly, readActionKaiUPulse, state.encounter, captureRewardAsset, wasClosed, struggle, cast?.origin]);
 
   useEffect(() => {
     if (marketOnly || !worldInteractionEnabled) return;
@@ -4503,7 +4553,7 @@ export function PlayCampaign({
   const proximityLabel = state.encounter.phase === "idle"
     ? "Tap terrain to scan"
     : `${activeProximity}${state.encounter.trend ? ` · ${state.encounter.trend}` : ""}`;
-  const captureToastActive = ["emerging", "capsule", "sealed", "revealed"].includes(state.encounter.phase);
+  const captureToastActive = ["emerging", "capsule", "sealed"].includes(state.encounter.phase);
   // The scanner already owns the idle prompt. Keep action results, errors
   // and capture feedback visible without stacking a second idle instruction.
   const fieldEvent = riftError || (activeLandmarkId ? (currentLandmark?.name ?? "Landmark")+" entrance awakened."
@@ -5207,7 +5257,7 @@ export function PlayCampaign({
       <div className="wilds-shell wilds-playable-shell">
         <div className="wilds-world" data-wilds-wallet-state={walletController.status}>
           <div
-            className={`wilds-stage${roamingBattle.dialogProps.open ? " roam-active" : ""}${creationPlacing ? " is-creation-placement" : ""}${state.encounter.phase === "hint" ? ` signal-${state.encounter.proximity}` : ""}${combatSurface === "pvp" ? " pvp-active" : ""}${multiplayerRosterOpen ? " multiplayer-roster-open" : ""}${combatSurface === "wild" ? " wild-battle-active" : ""}${commandPanelOpen ? " is-command-panel-open" : ""}${worldOverlayState.toolsOpen ? " is-world-tools-open" : ""}`}
+            className={`wilds-stage${roamingBattle.dialogProps.open ? " roam-active" : ""}${creationPlacing ? " is-creation-placement" : ""}${state.encounter.phase === "hint" ? ` signal-${state.encounter.proximity}` : ""}${combatSurface === "pvp" ? " pvp-active" : ""}${multiplayerRosterOpen ? " multiplayer-roster-open" : ""}${combatSurface === "wild" || exclusiveOwner === "reward" ? " wild-battle-active" : ""}${commandPanelOpen ? " is-command-panel-open" : ""}${worldOverlayState.toolsOpen ? " is-world-tools-open" : ""}`}
             aria-label="Receiz Wilds playable 3D world"
             ref={gameplaySurfaceRef}
             tabIndex={-1}
@@ -5717,6 +5767,7 @@ export function PlayCampaign({
                 stick={battleStick}
                 feedback={wildBattleFeedback}
                 motionActive={wildBattleMotionActive}
+                throwing={!!struggle}
                 encounterPhase={state.encounter.phase}
                 encounterPlacement={state.encounter.phase === "idle" ? undefined : state.encounter.placement}
                 inventory={homeCompanions}
@@ -5725,6 +5776,9 @@ export function PlayCampaign({
                     : action.type === "ability" ? { before: state.battle, slot: action.slot }
                     : action.type === "switch" ? { before: state.battle, slot: 0, switchHp: action.player.currentHealth ?? action.player.health }
                     : null;
+                  if (action.type === "capture" && state.battle && !reducedMotion) {
+                    setCast({seed: state.battle.encounterSeed, turn: state.battle.turn});
+                  }
                   dispatch({ type: "battle-action", action, at: new Date().toISOString() });
                 }}
                 onDismiss={() => {
@@ -5742,7 +5796,7 @@ export function PlayCampaign({
               <button aria-label="Show tracked destination on map" onClick={openWorldMap} type="button"><Icons.map size={16} /></button>
               <button aria-label="Clear tracked destination" onClick={() => setTrackedDestination(null)} type="button"><Icons.close size={16} /></button>
             </div> : null}
-            {(!combatSurface && fieldEvent) || captureToastActive ? <div className={`wilds-event-toast${captureToastActive ? " is-capture" : ""}`} aria-live="polite">
+            {!struggle && exclusiveOwner !== "reward" && ((!combatSurface && fieldEvent) || captureToastActive) ? <div className={`wilds-event-toast${captureToastActive ? " is-capture" : ""}`} aria-live="polite">
               {captureToastActive ? <Icons.seal aria-hidden="true" size={19} /> : null}
               <span key={worldFeedbackRevision}>{fieldEvent}</span>
               {captureToastActive ? <small>Portable proof sequence</small> : null}
@@ -6107,7 +6161,7 @@ export function PlayCampaign({
         role={activeRaidRoles?.primary ?? "steward"}
       />
       </WildsVisitedSurface>
-      {exclusiveOwner === "reward" ? <WildsCaptureReward asset={captureRewardAsset}
+      {exclusiveOwner === "reward" ? <WildsCaptureReward asset={captureRewardAsset} origin={cast?.origin}
         condition={captureRewardAsset ? state.adventureConditions[captureRewardAsset.id] : undefined}
         onSaveProof={captureRewardAsset ? () => onExportCard(captureRewardAsset, createCurrentPlayerVault) : undefined} onClose={() => {
         closeOwnedModal("reward");

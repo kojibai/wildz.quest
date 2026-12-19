@@ -9,6 +9,8 @@ import { compileCreation } from "./creation/compiler";
 import { createCreationDefinition } from "./creation/definition";
 import { groundCreationCompileContext } from "./creation/ground-placement";
 import { applyWildsInput, createOwnerBoundInitialPlayState, type PlayState } from "./game-state";
+import { creatureForm } from "./creature-catalog";
+import { discoverLivingCreature } from "./living-taxonomy";
 import { deriveKaiKlokMoment } from "./kai-klok-moment";
 import { observeWildsKaiUPulse } from "./wilds-kai-runtime";
 import { PlayCampaign } from "./PlayCampaign";
@@ -188,13 +190,22 @@ function PreparedFixture() {
       const reserves = ["voltray-1", "ledgerfox-1"].map(formId => sealCollectedCard({
         formId, ownerReceizId: fixture.owner, encounterId: `fixture:battle-reserve:${formId}`, capturedAt: "2026-10-09T00:00:00.000Z"
       }));
-      return applyWildsInput({ ...state, inventory: [fixture.card, ...reserves],
+      // Exercise the same permanent identity from encounter through reveal.
+      const inventory = [fixture.card, ...reserves];
+      const searchedAt = "2026-10-09T00:00:00.000Z";
+      const searchPoint = { x: player.x, z: player.z - 3 };
+      const form = creatureForm("mintcub-1")!;
+      const discoveryIdentity = discoverLivingCreature({
+        encounterId: "fixture:battle-motion", form, discoveredAt: searchedAt, location: searchPoint,
+        ownerScope: fixture.owner, moment: deriveKaiKlokMoment({ occurredAt: searchedAt, authority: "world" })
+      }, new Set(inventory.map(asset => asset.manifest.name.toLowerCase())));
+      return applyWildsInput({ ...state, inventory,
         adventureConditions: { ...state.adventureConditions, ...Object.fromEntries(reserves.map(card => [card.id, emptyAdventureCondition(card.id)])) },
         encounter: {
-        phase: "battle_intro", hotspotId: "fixture:battle-motion", searchedAt: "2026-10-09T00:00:00.000Z",
-        ownerReceizId: fixture.owner, familyId: "mintcub", formId: "mintcub-1", searchPoint: { x: player.x, z: player.z - 3 },
-        cover: "grass", proximity: "hot", trend: null
-      } }, { type: "start-battle", at: "2026-10-09T00:00:00.000Z" });
+          phase: "battle_intro", hotspotId: discoveryIdentity.encounterId, searchedAt, discoveryIdentity,
+          ownerReceizId: fixture.owner, familyId: form.familyId, formId: form.id, searchPoint,
+          cover: "grass", proximity: "hot", trend: null
+        } }, { type: "start-battle", at: searchedAt });
     }
     return sleeping ? applyWildsInput(state, {type: "sleep", kaiUPulse: observeWildsKaiUPulse()}) : state;
   }, [fixture, sleeping]);

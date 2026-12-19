@@ -181,3 +181,72 @@ test("one player keeps control against a silent seat through a lost press, then 
   assert.throws(()=>fieldDuelView(roomKey,battle.id,"other"));
   assert.deepEqual(fieldDuelView(roomKey,battle.id,a),fieldDuelView(roomKey,battle.id,b));
 });
+
+test("timed pad movement drives strikes and softens contact equally from either seat", () => {
+  function hit(side:0|1, step:number, x:number, z:number, defend=false, held=false) {
+    const s=createField("feet",stats,stats);
+    // Keep even a long drift in reach so this compares landed hits only.
+    s.actors[0].x=-.8;
+    s.actors[1].x=.8;
+    const events:FieldEvent[]=[];
+    const sign=(side ? -1 : 1)*(defend ? -1 : 1);
+    for(let tick=1;tick<=26;tick++) {
+      const moving=tick===step || (held && tick>step);
+      const pad=moving ? {x:x*sign,z:z*sign,guard:false} : NEUTRAL;
+      const attack={...(!defend?pad:NEUTRAL),...(tick===10?{move:"quick" as const}:{})};
+      const target=defend ? pad : NEUTRAL;
+      stepField(s,side?target:attack,side?attack:target,events);
+    }
+    assert.equal(events.length,1);
+    assert.equal(events[0]!.tick,19);
+    assert.ok(events[0]!.damage>0);
+    return events[0]!.damage;
+  }
+  for(const side of [0,1] as const){
+    const base=hit(side,0,0,0);
+    assert.ok(hit(side,10,0,-1)>base);
+    assert.ok(hit(side,19,0,-1)>base);
+    assert.equal(hit(side,20,0,-1),base);
+    assert.equal(hit(side,1,0,-1,false,true),base);
+    for (const [x,z] of [[0,1],[1,0],[-1,0]] as const) {
+      assert.ok(hit(side,17,x,z,true)<base);
+      assert.equal(hit(side,13,x,z,true),base);
+      assert.equal(hit(side,20,x,z,true),base);
+    }
+  }
+});
+
+test("a direction must be deliberate and cannot auto-repeat on a held stick or a rapid reversal", async () => {
+  const {stepFootwork,stepWeight,softenHit,driveStrike}=await import("../src/features/play/timed-footwork");
+  assert.equal(stepFootwork(undefined,.2,.3,1),undefined);
+  const up=stepFootwork(undefined,0,-1,2)!;
+  assert.equal(stepFootwork(up,0,-1,90),up);
+  assert.equal(driveStrike(up,8,16),false);
+  assert.ok(stepWeight(up,4)>0);
+  assert.equal(stepWeight(up,14),0);
+  const back=stepFootwork(up,0,1,6)!;
+  assert.equal(softenHit(back,6),1);
+  assert.equal(stepFootwork(back,0,1,25),back);
+  const reset=stepFootwork(back,0,0,26);
+  const side=stepFootwork(reset,-1,0,27)!;
+  assert.equal(softenHit(side,32),.78);
+  assert.equal(softenHit(side,33),1);
+});
+
+test("a step and strike travel together once and replay from the accepted room snapshot",()=>{
+  for(const self of [a,b]){
+    const rival=self===a?b:a;
+    const land=(z:number)=>{
+      const first=runDuel(battle,self,{seq:1,control:{...quick,z}},1000);
+      const world=runDuel(first,rival,{seq:1,control:NEUTRAL},1050);
+      const held=JSON.parse(JSON.stringify(world));
+      const resolve=(source:typeof world)=>runDuel(source,self,{seq:2,control:NEUTRAL},1320);
+      const end=resolve(held);
+      assert.deepEqual(end,resolve(world));
+      assert.equal(end.live!.events.length,1);
+      assert.equal(end.live!.events[0]!.damage,battle.players[rival]!.hp-end.players[rival]!.hp);
+      return end.live!.events[0]!.damage;
+    };
+    assert.ok(land(self===a?-1:1)>land(0));
+  }
+});

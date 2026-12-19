@@ -273,3 +273,75 @@
 .backdrop:global(.wilds-capture-backdrop) {
   background: radial-gradient(ellipse at center, #071d1dcc, #031615ee 72%, #021012fa);
 }
+
+@media (prefers-reduced-motion:no-preference) {
+  .backdrop[data-from-capsule] {
+    background: transparent;
+    backdrop-filter: none;
+    isolation: isolate;
+  }
+  .backdrop[data-from-capsule]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, #071d1df0, #031615fa 72%, #021012);
+    animation: fieldFade .56s ease-out both;
+  }
+  .backdrop[data-from-capsule] .presentation {
+    animation: emerge .88s cubic-bezier(.24,.64,.27,1) both;
+  }
+  .backdrop[data-from-capsule] .presentation::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: 6% / 4.29%;
+    pointer-events: none;
+    background: linear-gradient(120deg, var(--aura), #ffffe3, var(--enamel));
+    box-shadow: 0 0 40px 18px var(--aura), 0 0 9px #fff;
+    animation: illuminate .54s ease-out both;
+  }
+  .backdrop[data-from-capsule] .halo { animation-delay: .18s; }
+  .backdrop[data-from-capsule] .burst { animation: fieldFade .35s ease-out both; }
+  .backdrop[data-from-capsule] .burst::before {
+    animation-delay: .24s;
+    background: var(--aura);
+    box-shadow: 0 0 6cqi 4cqi var(--aura), 0 0 19cqi 8cqi color-mix(in srgb, var(--enamel) 60%, transparent);
+  }
+  .backdrop[data-from-capsule] .burst::after {
+    animation-delay: .3s;
+    box-shadow: 0 0 3cqi var(--aura), inset 0 0 3cqi var(--aura);
+  }
+  .backdrop[data-from-capsule] .burst i:nth-child(3n+2) { color: var(--aura); }
+  .backdrop[data-from-capsule] :is(.actions,.copy,:global(.wilds-capture-seal-facts)) {
+    animation: rewardText .44s .18s ease-out both;
+  }
+}
+@keyframes fieldFade {
+  from,12% {opacity:0}
+  to {opacity:1}
+}
+@keyframes rewardText {
+  from { opacity:0; transform:translateY(6px); }
+  to { opacity:1; transform:none; }
+}
+@keyframes illuminate {
+  from,15% { opacity:1; }
+  64% { opacity:.12; }
+  to { opacity:0; }
+}
+@keyframes emerge {
+  from {
+    animation-timing-function: ease-in-out;
+    transform:perspective(1100px) translate3d(var(--launch-x),var(--launch-y),0) rotateX(88deg) scale(var(--launch-scale));
+  }
+  24% {
+    animation-timing-function: cubic-bezier(.38,.08,.3,1);
+    transform:perspective(1100px) translate3d(var(--launch-x),var(--launch-y),0) rotateX(8deg) scale(var(--launch-scale));
+  }
+  51% { transform:perspective(1100px) translate3d(calc(var(--launch-x) * .32),-3%,0) rotateY(-22deg) rotateZ(3deg) scale(.74); }
+  76% { transform:perspective(1100px) translateY(-1.5%) rotateY(4deg) rotateZ(-.8deg) scale(1.012); }
+  to { transform:none; }
+}

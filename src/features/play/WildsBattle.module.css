@@ -226,3 +226,52 @@
   .duel > footer p, .duel > footer > small { position:absolute; width:27%; left:20%; bottom:52px; text-align:center; }
   .duel > footer > small { top:auto; bottom:25px; max-width:none; }
 }
+
+/* Capture has its own mint seal, distinct from a charged gold strike. */
+.console .controls .actions button[data-ready]:last-child .glyph {
+  color: #09392e;
+  border-color: #fffbd1;
+  background: radial-gradient(circle at 40% 20%,#ffffde,#93ffda 52%,#38bc92 96%);
+  box-shadow: inset 0 -3px 5px #0a735e59, 0 0 0 2px #10362d, 0 0 0 3px #ffe6a6, 0 0 22px #67ffbda1;
+}
+.console .actions button[data-ready]:last-child .glyph::before {
+  inset: 4px;
+  border: 1px solid #11725869;
+  border-top-color: white;
+}
+.console .actions button[data-ready]:last-child .glyph::after {
+  inset: -6px;
+  border-color: #a3ffdf;
+}
+.console .actions button[data-ready]:last-child strong { color: #d1ffed; }
+.console .actions button[data-ready]:last-child span {
+  color: #103529;
+  text-shadow: none;
+  background: #a1ffdc;
+  border-radius: 12px;
+  padding: 2px 7px;
+  margin-block: -2px;
+  font-weight: 900;
+}
+.locked {
+  text-align: center;
+  padding-bottom: 12vh;
+  color: #bdffe6;
+  font-size: 19px;
+  font-weight: 900;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .console .actions button[data-ready]:last-child .glyph::after {
+    animation: capturePulse 1.9s ease-out infinite;
+  }
+  .console .actions button[data-ready]:last-child .glyph svg { animation: imprint .38s ease-out; }
+}
+@keyframes capturePulse {
+  0% { opacity:.86; transform:scale(.95); }
+  65%,100% { opacity:0; transform:scale(1.31); }
+}
+@keyframes imprint {
+  0% { transform:scale(.77); }
+  40% { transform:scale(1.16); }
+  100% { transform:scale(1); }
+}

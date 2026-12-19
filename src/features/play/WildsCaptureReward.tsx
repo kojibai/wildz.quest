@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Download, FlipHorizontal2, Maximize2, Minimize2, RotateCcw } from "lucide-react";
 import { Icons } from "@/components/icons";
 import { creatureForm } from "./creature-catalog";
@@ -8,6 +8,7 @@ import { inheritedCreatureColor } from "./wilds-inherited-color";
 import { companionTemperament } from "./companion-collection";
 import { triggerCardHaptic } from "./card-save-feedback";
 import { scheduleAfterPaint } from "./schedule-after-paint";
+import type { CapsuleOrigin } from "./capture-motion";
 import type { PortableCardAsset } from "./portable-card";
 import type { AdventureCardCondition } from "./adventure/card-condition";
 import { WildsCardScene } from "./WildsCardScene";
@@ -34,6 +35,7 @@ const captureBurst = (
 
 type Props = {
   asset: PortableCardAsset | null;
+  origin?: CapsuleOrigin;
   condition?: AdventureCardCondition;
   onClose: () => void;
   onOpenVault: () => void;
@@ -45,9 +47,29 @@ export function WildsCaptureReward(props: Props) {
   return asset ? <Capture key={asset.proof.digest} {...props} asset={asset} /> : null;
 }
 
-function Capture({ asset, condition, onClose, onOpenVault, onSaveProof }: Props & { asset: PortableCardAsset }) {
+function Capture({ asset, origin: entry, condition, onClose, onOpenVault, onSaveProof }: Props & { asset: PortableCardAsset }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const [launch] = useState(entry);
+  useLayoutEffect(() => {
+    // One measurement on entry accommodates inset screens and two-column
+    // layouts. The card itself stays mounted for inspection, flip and save.
+    const layer = stage.current;
+    if (!launch || !layer) return;
+    const measure = () => {
+      const bounds = layer.getBoundingClientRect();
+      const width = Math.min(.94 * bounds.width, .67 * bounds.height, 400);
+      layer.style.setProperty("--launch-x", (launch.x - bounds.left - bounds.width / 2) + "px");
+      layer.style.setProperty("--launch-y", (launch.y - bounds.top - bounds.height / 2) + "px");
+      layer.style.setProperty("--launch-scale", String(launch.diameter * .53 / Math.max(1, width)));
+    };
+    // Read after browser layout, before first paint. No synchronous layout
+    // flush while React is still mounting the front of the card.
+    if (typeof ResizeObserver === "undefined") { measure(); return; }
+    const once = new ResizeObserver(() => { once.disconnect(); measure(); });
+    once.observe(layer);
+    return () => once.disconnect();
+  }, [launch]);
   const [back, setBack] = useState(false);
   const [inspect, setInspect] = useState(false);
   const [saveState, setSaveState] = useState<"idle"|"saving"|"success"|"error">("idle");
@@ -90,7 +112,7 @@ function Capture({ asset, condition, onClose, onOpenVault, onSaveProof }: Props 
     } finally { saving.current = false; }
   };
   return (
-    <div className={`wilds-capture-backdrop ${styles.backdrop}`} role="presentation"
+    <div className={`wilds-capture-backdrop ${styles.backdrop}`} data-from-capsule={!!launch || undefined} role="presentation"
       style={{"--aura":inheritedCreatureColor(palette.glow),"--ink":inheritedCreatureColor(palette.primary),
         "--enamel":inheritedCreatureColor(palette.accent)} as CSSProperties}>
       <section aria-describedby="wilds-capture-status" aria-labelledby="wilds-capture-title" aria-modal="true"

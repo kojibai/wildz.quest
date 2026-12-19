@@ -241,3 +241,27 @@ test("a contact-timed cross is one normal directed move scoped to its encounter 
   open(); assert.equal(tap(1,"one",3).flank,undefined);
   open(); stick.x=.6; assert.equal(tap(40).flank,1);
 });
+
+test("the capsule follows the accepted capture roll and never replays a restored attempt", async () => {
+  const {captureMotionFor} = await import("../src/features/play/capture-motion");
+  const outcomes = new Set<boolean>();
+  for (let seed = 0; seed < 24; seed++) {
+    const original = startWildBattle({encounterSeed:"throw-"+seed, player:companion, wild});
+    const request = {seed:original.encounterSeed,turn:original.turn};
+    assert.equal(captureMotionFor(original,request),null);
+    const ready = {...original, phase:"capture_ready" as const, wild:{...original.wild,hp:24,hpRatio:.3}};
+    const result = applyBattleAction(ready,{type:"capture"});
+    const motion = captureMotionFor(result,request);
+    assert.ok(motion);
+    outcomes.add(motion.escaped);
+    assert.equal(motion.escaped, result.phase === "capture_ready");
+    assert.equal(captureMotionFor(result,null),null);
+    assert.equal(captureMotionFor(result,{...request,turn:request.turn+1}),null);
+    assert.equal(captureMotionFor(result,{...request,seed:"different"}),null);
+    const weak = applyBattleAction({...ready,wild:{...ready.wild,hp:12,hpRatio:.15}},{type:"capture"});
+    const certain = captureMotionFor(weak,request);
+    assert.equal(certain?.escaped,false);
+    assert.ok(certain && certain.effort < motion.effort);
+  }
+  assert.equal(outcomes.size,2);
+});

@@ -62,3 +62,21 @@ test("the card reflects actual camp recovery and evolution after a cold reopen w
   assert.equal(chapter?.life?.repairedScars.length, 1);
   assert.equal(JSON.stringify(reopened), raw);
 });
+
+test("Capture lights at the playable threshold, even at low player vitality, then yields to the capsule", () => {
+  const at = (hp: number): BattleState => ({ ...start,
+    phase: hp <= 30 ? "capture_ready" : "player_turn", wild: { ...start.wild, hp, hpRatio: hp/100 }
+  });
+  const button = (hp: number) => render(at(hp)).match(/<button aria-label="Capture weakened creature"[^>]*>/)?.[0] ?? "";
+  assert.match(button(31), /disabled/);
+  assert.doesNotMatch(button(31), /data-ready/);
+  for (const hp of [1, 30]) {
+    assert.match(button(hp), /data-ready="true"/);
+    assert.doesNotMatch(button(hp), /disabled/);
+    assert.match(render(at(hp)), /Capture ready/);
+  }
+  const lock = renderToStaticMarkup(<WildsBattle battle={{...at(1),phase:"captured"}} encounterPhase="sealed"
+    inventory={[card]} onAction={() => assert.fail()} onDismiss={() => assert.fail()}/>);
+  assert.match(lock, /Captured/);
+  assert.doesNotMatch(lock, /Capture weakened creature|Verifying captured companion|Flick to dodge/);
+});

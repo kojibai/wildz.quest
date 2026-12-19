@@ -144,3 +144,16 @@ describe("skill-based Arena combat", () => {
     assert.equal(resolveArenaHit({ ...hit, frame: hit.attackerState.action.recoverUntil }).outcome, "inactive");
   });
 });
+
+it("a trainer strike uses the same timing window without stacking with guard or changing parry", () => {
+  const hit=hitContext("mintcub-1","titanseal-1","heavy");
+  const plain=resolveArenaHit(hit).vitalityDamage;
+  const attackingStep={direction:"up",held:"up",tick:hit.attackerState.action.startedFrame} as const;
+  const defendingStep={direction:"back",held:"back",tick:hit.frame-3} as const;
+  assert.ok(resolveArenaHit({...hit,attackingStep}).vitalityDamage>plain);
+  assert.ok(resolveArenaHit({...hit,defendingStep}).vitalityDamage<plain);
+  for (const defense of ["guard","dodge","parry"] as const) {
+    const blocked=hitContext("mintcub-1","titanseal-1","heavy",defense);
+    assert.deepEqual(resolveArenaHit({...blocked,defendingStep}),resolveArenaHit(blocked));
+  }
+});

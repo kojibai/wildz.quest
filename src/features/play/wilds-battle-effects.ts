@@ -75,8 +75,8 @@ function createStrokes() {
   };
 }
 
-function createStrike() {
-  const canvas = typeof document !== "undefined" ? document.createElement("canvas") : undefined;
+function createStrike(showDamage: boolean) {
+  const canvas = showDamage && typeof document !== "undefined" ? document.createElement("canvas") : undefined;
   if (canvas) { canvas.width = 256; canvas.height = 112; }
   const ctx = canvas?.getContext("2d");
   const texture = ctx && new CanvasTexture(ctx.canvas);
@@ -107,12 +107,12 @@ function createStrike() {
   };
 }
 
-export function createBattleEffects() {
+export function createBattleEffects(showDamage = true) {
   const group = new Group();
   group.name = "wilds-elemental-strikes";
   const batch = createStrokes();
   const { base, stroke, right, up, forward } = batch;
-  const slots = { player:createStrike(), wild:createStrike() };
+  const slots = { player:createStrike(showDamage), wild:createStrike(showDamage) };
   const both = [slots.player,slots.wild];
   group.add(batch.mesh,slots.player.label,slots.wild.label);
   const vector = new Vector3();

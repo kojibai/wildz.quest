@@ -201,3 +201,22 @@ it("trainer impacts follow actual vitality loss, independent of tag order and re
   assert.ok(appearance?.face && appearance.anatomy.appendages.wings);
   assert.deepEqual(arenaRivalAppearance(form.formId,state.sides[1].fighters[0]!.definitionDigest),appearance);
 });
+
+it("records timed footwork on new trainer stages while replaying previous stages unchanged",async()=>{
+  const {createArenaMatch}=await import("../src/features/play/arena/runtime");
+  const {createArenaTranscript,replayArenaTranscript}=await import("../src/features/play/arena/transcript");
+  const session=createCanonicalArenaSession({roster,path,opponent,mode:"adventure"});
+  const {footwork,...legacy}=session.definition.stage;
+  assert.equal(footwork,"timed-v1");
+  for(const stage of [legacy,session.definition.stage]){
+    const definition={...session.definition,stage};
+    let game={...session,definition,canonical:createArenaMatch(definition,session.verification)};
+    game=advanceCanonicalArenaSession(game,{moveZ:-1000,light:true});
+    const team=game.canonical.teams[0];
+    assert.equal(team.fighters[team.activeAssetId]?.footwork?.direction,stage===legacy?undefined:"up");
+    game=advanceCanonicalArenaSession(game,{withdraw:true});
+    const receipt=createArenaTranscript(definition,game.canonical,game.verification);
+    const reopened=replayArenaTranscript(definition,JSON.parse(JSON.stringify(receipt)),game.verification);
+    assert.deepEqual(reopened.state,game.canonical);
+  }
+});

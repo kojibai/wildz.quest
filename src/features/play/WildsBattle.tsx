@@ -19,6 +19,7 @@ export function WildsBattle({
   battle, stick: providedStick,
   feedback = emptyWildsBattleFeedback,
   motionActive = false,
+  throwing = false,
   encounterPhase,
   encounterPlacement,
   inventory,
@@ -28,6 +29,7 @@ export function WildsBattle({
   battle: BattleState; stick?:BattleStick;
   feedback?: WildsBattleFeedback;
   motionActive?: boolean;
+  throwing?: boolean;
   encounterPhase: string;
   encounterPlacement?: WildsLayeredEncounterProjection;
   inventory: PortableCardAsset[];
@@ -53,7 +55,8 @@ export function WildsBattle({
   const strikeLabel = last?.action === "ability" && last.slot !== undefined && !ended && message === last.detail
     ? message.replace("ability dealt", wildsBattleMoveName(form?.id ?? "",last.slot) + " ·") : message;
   const battleInputEnabled = encounterPhase === "player_turn" || encounterPhase === "capture_ready";
-  const live=useFieldCombat(stick,battleInputEnabled && !ended?{wild:battle,dispatch:onAction}:null);
+  const controlsActive = battleInputEnabled && !ended && !throwing;
+  const live=useFieldCombat(stick,controlsActive?{wild:battle,dispatch:onAction}:null);
   const energy=live.hud?.energy??battle.player.energy;
   const focus=live.hud?.focus??battle.player.focus;
   const threat=live.hud?.threat;
@@ -62,7 +65,9 @@ export function WildsBattle({
     if(action.type==="focus" || action.type==="guard")live.press(action.type);
     else { live.flush();onAction(action); }
   };
-  const captureTransitioning = !ended && !battleInputEnabled;
+  const captureLocked = battle.wild.hpRatio > 0.3 || battle.wild.hp <= 0;
+  const captureReady = controlsActive && !captureLocked;
+  const captureTransitioning = !ended && !controlsActive;
   // Contact feedback updates during the animation. Rebuild the card choices only
   // when the roster, its active card, or the availability of the controls changes.
   const reserves = useMemo(() => inventory.filter((asset) => asset.id !== playerAssetId), [inventory, playerAssetId]);
@@ -109,21 +114,25 @@ export function WildsBattle({
     <section aria-label="Wild creature battle" aria-modal="true" className={`wilds-battle phase-${battle.phase} ${styles.battle}`} data-battle-motion={motionActive ? "active" : "idle"} data-encounter-layer={encounterPlacement?.layer ?? "ground"} data-encounter-world-y={encounterPlacement?.worldY} ref={dialogRef} role="dialog" tabIndex={-1}>
       <header className={styles.heading}>
         <div className={`wilds-battle-turn ${styles.turn}`}><span>{ended?"Result":"Live"}</span><small>Wild {battle.wild.name}{encounterPlacement ? ` · ${encounterPlacement.layer.replace("-", " ")}` : ""}</small></div>
-        <div className={`wilds-battle-intent intent-${battle.intent.kind} ${styles.cue}`}
+        {!throwing && encounterPhase !== "sealed" && <div className={`wilds-battle-intent intent-${battle.intent.kind} ${styles.cue}`}
           data-mood={ended ? battle.phase : reading.option ?? battle.intent.kind}>
-          <strong>{fighting ? threat || "In pursuit" : reading.title}</strong><span>{fighting ? threat==="Guarding"?"Circle around":threat?"Dodge or parry":"Move freely · Flick to dodge" : reading.cue}</span>
-        </div>
+          <strong>{captureReady ? "Capture ready" : fighting ? threat || "In pursuit" : reading.title}</strong><span>{captureReady ? reading.cue : fighting ? threat==="Guarding"?"Circle around":threat?"Step back or sideways · Flick to dodge":"Push up as you strike for power" : reading.cue}</span>
+        </div>}
       </header>
       <div className={`wilds-battle-console ${styles.console}`}>
-        <p className={styles.result} aria-live="polite" aria-atomic="true">
+        {!captureTransitioning && <p className={styles.result} aria-live="polite" aria-atomic="true">
           <span>{strikeLabel}</span>
           {reading.impact && <b key={battle.turn} aria-label={`${battle.player.name}${reading.impact}`}>{reading.impact}</b>}
-        </p>
-        {!ended && battle.wild.conditions.length ? <div className="wilds-battle-conditions" aria-label="Wild creature conditions">
+        </p>}
+        {!captureTransitioning && !ended && battle.wild.conditions.length ? <div className="wilds-battle-conditions" aria-label="Wild creature conditions">
           {battle.wild.conditions.map((condition) => <span className={`wilds-battle-condition ${styles.condition}`} data-state={condition.kind} key={condition.kind}>{condition.kind.replace("_", " ")} · {condition.turns}</span>)}
         </div> : null}
         {ended ? (
           <button className="wilds-battle-primary" onClick={onDismiss} type="button">Return to discovery</button>
+        ) : throwing ? (
+          <div className={styles.locked} role="status">Hold steady…</div>
+        ) : battle.phase === "captured" && encounterPhase === "sealed" ? (
+          <div className={styles.locked} role="status">Captured</div>
         ) : captureTransitioning ? (
           <div aria-live="assertive" className="wilds-battle-capture-transition" data-capture-phase={encounterPhase} role="status">
             <small>{encounterPhase === "battle_intro" ? "Encounter admission" : "Receiz capture sequence"}</small>
@@ -155,11 +164,11 @@ export function WildsBattle({
               <button
                 aria-label="Capture weakened creature"
                 className="wilds-battle-primary"
-                data-ready={reading.option === "capture" || undefined}
-                disabled={battle.wild.hpRatio > 0.3}
+                data-ready={captureReady || undefined}
+                disabled={!captureReady}
                 onClick={() => act({ type: "capture" })}
                 type="button"
-              ><BattleGlyph move="capture" /><strong>Capture</strong><span>{battle.wild.hpRatio <= .3 ? "Ready" : "At 30% HP"}</span></button>
+              ><BattleGlyph move="capture" /><strong>Capture</strong><span role="status">{captureReady ? "Ready" : "At 30% HP"}</span></button>
             </div>
             </div>
             <div className={`wilds-battle-meta ${styles.meta}`}>

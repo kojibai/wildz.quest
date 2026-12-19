@@ -164,7 +164,7 @@ export function prepareCanonicalArenaSession(input: Omit<CanonicalArenaSessionIn
       { id: input.path.playerId, fighters: owned, items: { heal: 1 }, controller: "human" },
       { id: input.opponent.id, fighters: [rival], controller: "ai" }
     ],
-    stage: { id: "echo-bowl", groundY: 0, fallY: -4, spawn: { x: -3, y: 0, z: 0 }, bounds: { minX: -10.5, maxX: 10.5, minZ: -10.5, maxZ: 10.5 }, obstacles: [] },
+    stage: { id: "echo-bowl", ...(mode === "practice" || mode === "adventure" ? { footwork: "timed-v1" as const } : {}), groundY: 0, fallY: -4, spawn: { x: -3, y: 0, z: 0 }, bounds: { minX: -10.5, maxX: 10.5, minZ: -10.5, maxZ: 10.5 }, obstacles: [] },
     spawns: [{ x: -3, y: 0, z: 0 }, { x: 3, y: 0, z: 0 }],
     pickups: [],
     mechanisms: [{ id: "gate", kind: "gate", position: { x: -3, y: 0, z: 0 } }],
@@ -280,6 +280,7 @@ function fighterProjection(state: ArenaMatchState, fighter: ArenaMatchState["tea
     stamina: fighter.combat.stamina,
     position: { x: fighter.movement.position.x * 1_000, y: fighter.movement.position.y * 1_000, z: fighter.movement.position.z * 1_000 },
     velocity: { x: fighter.movement.velocity.x * 1_000, y: fighter.movement.velocity.y * 1_000, z: fighter.movement.velocity.z * 1_000 },
+    footwork: fighter.footwork,
     facing: fighter.movement.facing.x < 0 || (fighter.movement.facing.x === 0 && fighter.movement.facing.z < 0) ? -1 : 1,
     guarding: action.kind === "guard" && state.frame >= action.activeFrom && state.frame <= action.activeUntil,
     guardStartedTick: action.kind === "guard" ? action.startedFrame : null,

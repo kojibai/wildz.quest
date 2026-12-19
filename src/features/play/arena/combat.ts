@@ -1,3 +1,4 @@
+import { driveStrike, softenHit, type Footwork } from "../timed-footwork";
 import type { ArenaFighterDefinition } from "./card-fighter";
 import type { ArenaVec3 } from "./rules";
 
@@ -48,6 +49,8 @@ export type ArenaHitContext = Readonly<{
   frame: number;
   attacker: ArenaFighterDefinition;
   attackerState: ArenaCombatantState;
+  attackingStep?: Footwork;
+  defendingStep?: Footwork;
   attackerPosition: ArenaVec3;
   target: ArenaFighterDefinition;
   targetState: ArenaCombatantState;
@@ -223,7 +226,9 @@ export function resolveArenaHit(context: ArenaHitContext): ArenaHitResolution {
   const abilityDamage = action.abilityPower * (action.kind === "ability" ? 0.42 : 0);
   const rawVitality = Math.max(2, context.attacker.stats.power * action.damageScale + abilityDamage - context.target.stats.guard * 0.11);
   const rawBreak = Math.max(1, context.attacker.stats.power * action.breakScale + abilityDamage * 0.35 - context.target.stats.guard * 0.04);
-  const vitalityDamage = Math.max(defense === "guarded" ? 1 : 2, Math.round(rawVitality * element * (defense === "guarded" ? 0.28 : 1)));
+  const drive = driveStrike(context.attackingStep, action.startedFrame, context.frame) ? 1.2 : 1;
+  const defenseScale = defense === "guarded" ? .28 : softenHit(context.defendingStep, context.frame);
+  const vitalityDamage = Math.max(defense === "guarded" ? 1 : 2, Math.round(rawVitality * element * drive * defenseScale));
   const breakDamage = Math.max(1, Math.round(rawBreak * (defense === "guarded" ? 0.78 : 1)));
   const vitality = Math.max(0, context.targetState.vitality - vitalityDamage);
   const broken = Math.max(0, context.targetState.break - breakDamage);

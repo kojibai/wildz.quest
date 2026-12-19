@@ -2,6 +2,7 @@ import { canonicalPortableCardJson, sha256PortableBasis } from "../portable-card
 import { assertCanonicalKaiTemporalRoot, type KaiTemporalRoot } from "../kai-temporal-root";
 import type { ArenaFighterDefinition } from "./card-fighter";
 import { assertArenaFighterPlayable } from "./card-fighter";
+import { stepFootwork, type Footwork } from "../timed-footwork";
 import { advanceArenaCombatantState, beginArenaAction, createArenaCombatantState, resolveArenaHit, type ArenaCombatIntent, type ArenaCombatantState } from "./combat";
 import { arenaModePolicy, assertArenaAuthority, type ArenaAuthorityKind, type ArenaMode } from "./mode";
 import { initialArenaKinematicState, stepArenaMovement, type ArenaKinematicState, type ArenaMovementInput, type ArenaStageDefinition } from "./movement";
@@ -65,6 +66,7 @@ export type ArenaFighterRuntimeStatus = "active" | "ready" | "knocked-out" | "re
 export type ArenaFighterRuntime = Readonly<{
   definition: ArenaFighterDefinition;
   movement: ArenaKinematicState;
+  footwork?: Footwork;
   combat: ArenaCombatantState;
   status: ArenaFighterRuntimeStatus;
 }>;
@@ -198,6 +200,9 @@ function validateStageDefinition(definition: ArenaMatchDefinition) {
   const stage = definition.stage;
   const positionValid = (position: ArenaVec3) => [position.x, position.y, position.z].every((value) => bounded(value, 1_000));
   if (!identityPattern.test(stage.id)
+    || (stage.footwork !== undefined && (stage.footwork !== "timed-v1"
+      || (definition.mode !== "practice" && definition.mode !== "adventure")
+      || definition.teams[0].controller !== "human" || definition.teams[1].controller !== "ai"))
     || ![stage.groundY, stage.fallY, stage.bounds.minX, stage.bounds.maxX, stage.bounds.minZ, stage.bounds.maxZ].every((value) => bounded(value, 1_000))
     || stage.fallY >= stage.groundY || stage.bounds.minX >= stage.bounds.maxX || stage.bounds.minZ >= stage.bounds.maxZ
     || stage.obstacles.length > 128 || (stage.ramps?.length ?? 0) > 128
@@ -577,6 +582,10 @@ function applyFrameIntent(state: ArenaMatchState, input: ArenaInputFrame) {
   let combat = advanceArenaCombatantState(located.fighter.combat, input.frame);
   if (input.combat) combat = beginArenaAction({ actor: located.fighter.definition, state: combat, frame: input.frame }, input.combat).state;
   let fighter = { ...located.fighter, movement: moved.state, combat };
+  if (state.stage.definition.footwork === "timed-v1" && located.teamIndex === 0) {
+    const step = stepFootwork(fighter.footwork, input.movement.moveX, input.movement.moveZ, input.frame);
+    if (step) fighter.footwork = step;
+  }
   let team = replaceFighter(located.team, fighter);
   const events = input.combat || moved.events.length ? [...state.events] : null;
   if (input.combat) events!.push(event(state, input, "fighter.action", input.actorId, null, 0, input.combat.kind));
@@ -666,6 +675,8 @@ function applySimultaneousHits(state: ArenaMatchState, inputs: readonly ArenaInp
       frame: input.frame,
       attacker: attacker.definition,
       attackerState: attacker.combat,
+      attackingStep: attacker.footwork,
+      defendingStep: target.footwork,
       attackerPosition: attacker.movement.position,
       target: target.definition,
       targetState: target.combat,

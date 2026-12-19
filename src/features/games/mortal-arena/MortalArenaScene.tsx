@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Sparkles } from "@react-three/drei";
 import * as THREE from "three";
+import { stepWeight } from "../../play/timed-footwork";
 import { WildsCreatureActor } from "../../play/WildsCreatureActor";
 import type { PortableCardAsset } from "../../play/portable-card";
 import type { WildsQualityProfile } from "../../play/wilds-quality-profile";
@@ -88,7 +89,7 @@ function ArenaWorld({ state, roster, trainerFormId, opponent, impactTick, hits, 
       <pointLight color="#ffcf62" intensity={14} distance={11} position={[5, 2.5, 3]} />
       <ArenaCamera state={state} impactTick={reducedMotion ? 0 : impactTick} />
       <ArenaArchitecture boss={opponent.kind === "boss"} particleScale={particleScale} />
-      <ArenaFighter card={activeCard} fighter={player} side="player" />
+      <ArenaFighter tick={state.tick} reducedMotion={reducedMotion} card={activeCard} fighter={player} side="player" />
       <ArenaFighter rivalCreature={rivalForm} card={activeCard} fighter={rival} opponent={opponent} side="rival" />
       <ArenaImpactVfx rivalFormId={rivalForm.formId} key={state.matchId} hits={hits} roster={roster} reducedMotion={reducedMotion} />
       <Sparkles count={Math.round(38 * particleScale)} color={opponent.kind === "boss" ? "#ff7045" : "#ffd970"} scale={[18, 4, 18]} size={2.4} speed={.35} />
@@ -141,7 +142,9 @@ function ArenaCamera({ state, impactTick }: { state: MortalArenaState; impactTic
   return null;
 }
 
-function ArenaFighter({ card, fighter, opponent, side, rivalCreature }: {
+function ArenaFighter({ card, fighter, opponent, side, rivalCreature, tick = 0, reducedMotion }: {
+  tick?: number;
+  reducedMotion?: boolean;
   rivalCreature?: ReturnType<typeof mortalArenaRivalCreature>;
   card: PortableCardAsset;
   fighter: MortalArenaState["sides"][number]["fighters"][number];
@@ -152,8 +155,14 @@ function ArenaFighter({ card, fighter, opponent, side, rivalCreature }: {
   const target = useMemo(() => new THREE.Vector3(), []);
   useFrame(() => {
     target.set(fighter.position.x / 1_000, fighter.position.y / 1_000 + .46, fighter.position.z / 1_000);
-    group.current?.position.copy(target);
-    if (group.current) group.current.rotation.y = fighter.facing > 0 ? Math.PI / 2 : -Math.PI / 2;
+    if (!group.current) return;
+    const step = fighter.footwork;
+    const weight = reducedMotion ? 0 : stepWeight(step, tick);
+    const drive = step?.direction === "up" ? weight : step?.direction === "back" ? -weight : 0;
+    const bank = step?.direction === "left" ? weight : step?.direction === "right" ? -weight : 0;
+    target.y -= .06 * weight;
+    group.current.position.copy(target);
+    group.current.rotation.set(.28 * drive, fighter.facing * Math.PI / 2, .32 * bank, "YXZ");
   });
   const primary = side === "player" ? card.manifest.variant.traits.palette.primary : opponent?.kind === "boss" ? "#ad2f28" : "#e29a2f";
   const accent = side === "player" ? card.manifest.variant.traits.palette.accent : opponent?.kind === "boss" ? "#ffcc58" : "#fff0a0";

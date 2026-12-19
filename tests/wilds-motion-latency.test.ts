@@ -2,6 +2,7 @@ import { projectWildsExplorerHair } from "../src/features/play/wilds-explorer-ha
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
+import { stepWeight } from '../src/features/play/timed-footwork';
 import { mountFrameComponent } from './support/frame-component-harness';
 import { createWildsFlightCameraControlState, writeWildsFlightCameraControlState } from '../src/features/play/wilds-flight-camera';
 import { writeUnderwaterCameraTarget, isUnderwaterCameraSubmerged } from '../src/features/play/wilds-underwater-camera';
@@ -357,16 +358,24 @@ test('underwater height and ceiling clearance apply on the same display frame', 
 
 test('arena fighters display their accepted combat positions on the first frame', () => {
   const actor = mountFrameComponent('src/features/games/mortal-arena/MortalArenaScene.tsx', ['ArenaFighter'], {
+    stepWeight,
     projectCardKaiAppearance: () => ({ palette: { primary: '#000', accent: '#fff', secondary: '#888', glow: '#fff' } }),
     WildsCreatureActor: 'creature', Sparkles: 'sparkles'
   });
   const fighter = { position: { x: 3000, y: 1000, z: -2000 }, facing: -1, vitality: 100, maxVitality: 100, recoveryTicks: 0 };
-  const tree = actor.render({ card: { id: 'card', manifest: { familyId: 'mintcub', formId: 'mintcub-1', variant: { traits: { palette: { primary: '#000', accent: '#fff' } } } } }, fighter, side: 'player' });
+  const props = { card: { id: 'card', manifest: { familyId: 'mintcub', formId: 'mintcub-1', variant: { traits: { palette: { primary: '#000', accent: '#fff' } } } } }, fighter, side: 'player' };
+  const tree = actor.render(props);
   const group = new THREE.Group(); tree.props.ref.current = group;
   actor.frame();
   assert.deepEqual(group.position.toArray(), [3, 1.46, -2]);
   fighter.position = { x: -4000, y: 0, z: 2000 }; actor.frame();
   assert.deepEqual(group.position.toArray(), [-4, .46, 2]);
+  const stepped = actor.render({ ...props, fighter: { ...fighter, footwork: { direction: "back", held: "back", tick: 1 } }, tick: 5 });
+  stepped.props.ref.current = group;
+  actor.frame();
+  assert.ok(group.rotation.x < 0 && group.position.y < .46);
+  assert.equal(group.position.x, -4);
+  assert.equal(group.position.z, 2);
 });
 
 test('Hearttree camera follows the active actor without an extra easing queue', () => {

@@ -85,7 +85,7 @@ export function BattlePad({stick, enabled, onDodge, hint}: {
     if (enabled && !used && event.type === "pointerup" && Math.abs(x) > .6 && Math.abs(x) > Math.abs(z)) onDodge(x<0?-1:1);
   };
   return <div className={styles.pad}>
-    <div className={styles.stick} role="group" aria-label="Move. Flick sideways to dodge or hold while attacking."
+    <div className={styles.stick} role="group" aria-label="Move. Push up with a strike for power. Step back or sideways just before impact to soften a hit. Flick sideways to dodge."
       onPointerDown={event => {
         if (pointer.current !== null || event.button !== 0) return;
         const rect = event.currentTarget.getBoundingClientRect();

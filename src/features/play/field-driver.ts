@@ -110,10 +110,13 @@ export function createFieldDriver(source:CombatSource,stick:{x:number;z:number},
     const changed=c.x!==sent.x||c.z!==sent.z||c.guard!==sent.guard;
     const pushed=streamed>0 && now-streamed<750;
     const fighting=sim.actors.some(a=>a.shot || a.impact>=sim.tick-5);
+    // Send the onset of a timed step on its first simulation frame, under
+    // the existing in-flight cap. Continued steering keeps its normal cadence.
+    const step=changed && sim.actors[me].footwork?.tick===sim.tick;
     const interval=changed?33:fighting?72:pushed?(c===NEUTRAL?340:145):105;
     // Sample the room on contact instead of waiting for the next movement
     // sample. This is an ordinary control packet, never a client hit claim.
-    if(!c.move && (inFlight>=((changed||contact)?2:1)||now-lastSend<(contact?24:interval)))return;
+    if(!c.move && (inFlight>=((changed||contact)?2:1)||(!step && now-lastSend<(contact?24:interval))))return;
     while(outstanding.length && outstanding[0]!.sent<now-500)outstanding.shift();
     if(inFlight>=3){
       if(c.move){

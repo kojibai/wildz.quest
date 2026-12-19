@@ -1,3 +1,4 @@
+import { driveStrike, stepWeight } from "./timed-footwork";
 import {Vector3,type Camera} from "three";
 import type { WildsBattleActorMount } from "./WildsBattleMotion";
 import type { FieldDriver } from "./field-driver";
@@ -70,18 +71,23 @@ export function fieldMotion(){
       const arc=Math.sin(travel*Math.PI);
       const follow=attacking && wind===1?Math.max(0,1-(tick-body.impact)/Math.max(1,body.ready-body.impact)):0;
       const reach=wind<1?travel:follow*follow;
-      const lift=reduced?0:arc*(g?.lift??0)*(g?.arcScale??1)*.78+dash*.11-coil*.06;
+      const step=body.footwork;
+      const weight=reduced || dash ? 0 : stepWeight(step,tick);
+      const bank=step?.direction==="left" ? -weight : step?.direction==="right" ? weight : 0;
+      const retreat=step?.direction==="back" ? weight : 0;
+      const drive=attacking && !reduced && driveStrike(step,body.start,body.impact) ? 1 : 0;
+      const lift=reduced?0:drive*arc*.11-weight*.055+arc*(g?.lift??0)*(g?.arcScale??1)*.78+dash*.11-coil*.06;
       point.copy(c.position);point.y+=lift;
       node.position.copy(parent.worldToLocal(point));
       target.copy(own?theirs.position:ours.position);
       parent.worldToLocal(target).sub(node.position);
-      const lean=reduced?0:(arc*.22-coil*.09)*(g?.bank??0)+dash*body.dx*sign*.36;
-      const pitch=reach*(g?.reachPitch??0)-coil*.25-recoil*.31;
+      const lean=reduced?0:(arc*.22-coil*.09)*(g?.bank??0)+dash*body.dx*sign*.36-bank*.33;
+      const pitch=drive*(arc*.27-coil*.21)-retreat*.31+reach*(g?.reachPitch??0)-coil*.25-recoil*.31;
       const sweep=g?.kind==="sweep" || g?.kind==="coil";
       node.rotation.set(reduced?0:pitch,Math.atan2(target.x,target.z)+(sweep&&!reduced?arc*g.bank*.5:0),lean);
       actor.pose.current=!body.hp?"weakened":recoil>.55?"impact":body.action==="guard"?"brace":body.action==="focus"?"coil":
         attacking?wind<.48?"coil":"attack":dash?"attack":null;
-      c.pose.head=-arc*.21+reach*.13;c.pose.tuck=coil*.36+arc*.18+dash*.34;c.pose.bank=lean;c.pose.wings=dash*.3;
+      c.pose.head=-arc*.21+reach*.13;c.pose.tuck=weight*.22+coil*.36+arc*.18+dash*.34;c.pose.bank=lean;c.pose.wings=dash*.3;
       actor.attack.current=reduced?null:c.pose;
       if(body.shot){
         point.copy(center).addScaledVector(right,body.shot.x*sign*unit).addScaledVector(back,body.shot.z*sign*unit);

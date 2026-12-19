@@ -64,7 +64,9 @@ import { WildsFieldGameProps } from "./WildsFieldGameProps";
 import type { FieldGameScene } from "./wilds-field-games";
 import { WildsContinuousConstruction } from "./WildsContinuousConstruction";
 import type { WildsBlueprintPlacement } from "./wilds-world-construction";
-import { Suspense, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type MutableRefObject, type ReactNode } from "react";
+import { CaptureCapsule } from "./CaptureCapsule";
+import { createBattleMeterLayout } from "./battle-meter-layout";
+import { createContext, Suspense, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type MutableRefObject, type ReactNode } from "react";
 import { Canvas, events as createPointerEvents, flushSync as flushCanvas, useFrame, useThree } from "@react-three/fiber";
 import type { WildsConstructionTerrainPad } from "./wilds-construction-terrain";
 import { Html, OrbitControls, Sparkles } from "@react-three/drei";
@@ -745,6 +747,8 @@ function WildsScene({
   const traffic = useMemo(createCreatureTraffic, []);
   const playerBattleActor = useWildsBattleActor();
   const wildBattleActor = useWildsBattleActor();
+  const inWildBattle = !!state.battle;
+  const meterLayout = useMemo(() => inWildBattle ? createBattleMeterLayout() : null, [inWildBattle]);
   const battleFighterId = state.battle?.player.id;
   const playerBattleForm = useMemo(() => battleFighterId
     ? state.inventory.find(asset => asset.id === battleFighterId)?.manifest.formId : undefined,
@@ -761,7 +765,7 @@ function WildsScene({
     // local mesh inside that last half metre, without changing input mode.
     const mesh=explorerMesh.current;
     if (!mesh) return;
-    if (isBattleTelemetryPhase(state.encounter.phase)) { mesh.visible=false; return; }
+    if (isBattleTelemetryPhase(state.encounter.phase) || state.battle?.phase === "captured") { mesh.visible=false; return; }
     mesh.getWorldPosition(explorerCenter);
     const eye=camera.position;
     const radius=mesh.visible ? .52 : .64;
@@ -811,6 +815,7 @@ function WildsScene({
   return (
     <FlashlightLens.Provider value={flashlightLens}>
     <WildsReadabilityProvider value={readability}>
+    <MeterLayout.Provider value={battleMotion?.capsuleMotion ? null : meterLayout}>
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
       {!interior && <WildsCelestialSky expression={kaiExpression} combat={!!state.battle || !!duel} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
@@ -879,7 +884,7 @@ function WildsScene({
         {siteSpace.spaceId==='wildz.space.outer.v1'&&clearancePiles?<WildsBuildingClearancePiles piles={clearancePiles} player={state.player} elevation={activeFloorY} onCollect={playerTapEnabled ? onCollectClearance : undefined}/>:null}
         {nourishment ? <WildsNourishmentEnvironment {...nourishment} sleepingBody={sleepingBody} interactive={playerTapEnabled} traffic={traffic} compactScenery={hasAdmittedCreations} crouched={crouched} cover={wildlifeCover} presenceMotion={presenceMotion} suspended={suspended} qualityTier={qualityProfile.tier} harvestedSources={livingWorld?.harvestedSources} siteRuntime={siteRuntime} origin={{...state.player,y:activeFloorY}} kaiUPulse={kaiMoment.uPulse} spaceId={siteSpace.spaceId} /> : null}
         <WildsBossEnvironment livingWorld={livingWorld} player={state.player} qualityProfile={qualityProfile} terrainElevation={activeFloorY} />
-        <EncounterSequence battleActor={wildBattleActor} feedback={battleMotion?.feedback} onSearchPoint={onSearchPoint} state={state} terrainElevation={activeFloorY} siteRuntime={siteRuntime} siteSpace={siteSpace} />
+        <EncounterSequence motion={battleMotion?.capsuleMotion} battleActor={wildBattleActor} feedback={battleMotion?.feedback} onSearchPoint={onSearchPoint} state={state} terrainElevation={activeFloorY} siteRuntime={siteRuntime} siteSpace={siteSpace} />
         {!!crowd?.length && <WildsWalkingCrowd rows={crowd} detailed={visibleRemotePlayers} anchor={state.player}
           terrainY={activeFloorY} siteRuntime={siteRuntime} spaceId={siteSpace.spaceId} />}
         {visibleRemotePlayers.map((player) => <RemoteExplorer showParty={!duel} key={player.playerId} player={player} localPlayer={state.player} onSelect={playerTapEnabled ? onSelectPlayer : undefined} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />)}
@@ -945,6 +950,7 @@ function WildsScene({
       {!interior && <WildsKaiAtmosphereGeometry expression={kaiExpression} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef}>
         {worldSparkles}
       </WildsKaiAtmosphereGeometry>}
+    </MeterLayout.Provider>
     </WildsReadabilityProvider>
     </FlashlightLens.Provider>
   );
@@ -1622,7 +1628,7 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
     return Boolean(mandate?.status === "active" && mandate.ownerReceizId === asset?.manifest.ownerReceizId);
   }, [asset]);
   const mode = (asset ? crewModes?.[asset.id] : undefined) ?? (legacyRoaming ? "roam" : "follow");
-  const combatant = isBattleTelemetryPhase(state.encounter.phase) ? state.battle?.player : undefined;
+  const combatant = isBattleTelemetryPhase(state.encounter.phase) || state.battle?.phase === "captured" ? state.battle?.player : undefined;
   const fighterId = combatant?.id;
   const fighterAsset = useMemo(() => fighterId
     ? trailCard(inventory, fighterId) ?? asset
@@ -1944,6 +1950,8 @@ function IndependentCrewActor({card,runtime,player,terrainElevation,spaceId}:{ca
   </group>;
 }
 
+const MeterLayout = createContext<ReturnType<typeof createBattleMeterLayout> | null>(null);
+
 function BattleWorldTelemetry({
   fighter,
   feedback = emptyWildsBattleFeedback,
@@ -1957,8 +1965,10 @@ function BattleWorldTelemetry({
   side: "player" | "wild";
   captureReady?: boolean;
 }) {
+  const layout = useContext(MeterLayout);
+  if (!layout) return null;
   return (
-    <Html center occlude={false} position={position} zIndexRange={[64, 56]}>
+    <Html center calculatePosition={layout[side]} occlude={false} position={position} zIndexRange={[64, 56]}>
       <BattleHealthMeter accepted={fighter} feedback={feedback} side={side} captureReady={captureReady} />
     </Html>
   );
@@ -1970,6 +1980,7 @@ function BattleHealthMeter({ accepted, feedback, side, captureReady }: {
   side: "player" | "wild";
   captureReady: boolean;
 }) {
+  const loss = useRef<HTMLElement>(null);
   const meter = useRef<HTMLDivElement>(null);
   const value = useRef<HTMLSpanElement>(null);
   const fill = useRef<HTMLElement>(null);
@@ -1992,8 +2003,21 @@ function BattleHealthMeter({ accepted, feedback, side, captureReady }: {
       value.current.textContent = String(current.hp);
       const was = last.current;
       const bar = fill.current;
-      if (was.id === current.id && was.hp > current.hp && was.maxHp === current.maxHp &&
-          !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const lost = was.id === current.id && was.hp > current.hp && was.maxHp === current.maxHp;
+      const reduced = lost && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (lost && loss.current) {
+        // Anchor the actual loss to the affected meter, above the WebGL layer.
+        const label = loss.current;
+        label.textContent = "−" + (was.hp - current.hp);
+        label.getAnimations().forEach(animation => animation.cancel());
+        label.animate(reduced ? [{opacity:1}, {opacity:1}] : [
+          {opacity:0, transform:"translateY(4px) scale(.8)"},
+          {opacity:1, transform:"translateY(0) scale(1.13)", offset:.12},
+          {opacity:1, transform:"translateY(-4px)", offset:.72},
+          {opacity:0, transform:"translateY(-9px)"}
+        ], {duration:780, easing:"ease-out"});
+      }
+      if (lost && !reduced) {
         // Only the lost segment lingers. The actual HP and input update immediately.
         const tail = bar.nextElementSibling;
         tail?.animate?.([{transform:`scaleX(${was.hpRatio})`},{transform:`scaleX(${current.hpRatio})`}],
@@ -2005,13 +2029,16 @@ function BattleHealthMeter({ accepted, feedback, side, captureReady }: {
     update();
     return feedback.subscribe(update);
   }, [captureReady, feedback, visibleFighter]);
-  return <div ref={meter}
+  return <div className="wilds-battle-meter-anchor" key={fighter.id}>
+    <b ref={loss} aria-hidden="true" className={`wilds-battle-loss is-${side}`} />
+    <div ref={meter}
     aria-label={`${fighter.name} health ${fighter.hp} of ${fighter.maxHp}`}
     aria-valuemax={fighter.maxHp} aria-valuemin={0} aria-valuenow={fighter.hp}
     className={`wilds-battle-world-stat is-${side}${captureReady && fighter.hpRatio <= .3 ? " capture-ready" : ""}`}
     role="meter">
     <span><strong>{side === "wild" ? `Wild ${fighter.name}` : fighter.name}</strong><small><span ref={value}>{fighter.hp}</span><b>HP</b></small></span>
     <i key={fighter.id} className="wilds-battle-world-stat-meter" aria-hidden="true"><b ref={fill} style={{ width: `${Math.round(fighter.hpRatio * 100)}%` }} /><em /></i>
+    </div>
   </div>;
 }
 
@@ -2644,8 +2671,12 @@ function Creature({
   );
 }
 
-function EncounterSequence({ battleActor, feedback, state, terrainElevation, siteRuntime, siteSpace, onSearchPoint }: { battleActor: WildsBattleActorMount; feedback?: WildsBattleFeedback; state: PlayState; terrainElevation: number; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; onSearchPoint: (point: WildsInteractionSurfacePoint) => void }) {
+function EncounterSequence({ motion, battleActor, feedback, state, terrainElevation, siteRuntime, siteSpace, onSearchPoint }: { motion?: import("./capture-motion").CaptureMotion; battleActor: WildsBattleActorMount; feedback?: WildsBattleFeedback; state: PlayState; terrainElevation: number; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; onSearchPoint: (point: WildsInteractionSurfacePoint) => void }) {
+  const creature = useRef<THREE.Group>(null);
   const encounter = state.encounter;
+  // Keep the same visible fighter through a legacy identity reconstruction.
+  const lastOpponent = useRef(encounter);
+  useLayoutEffect(() => { if (!motion) lastOpponent.current = encounter; }, [motion, encounter]);
   if (encounter.phase === "idle") return null;
   const searchPoint = projectWorldPoint(encounter.searchPoint, state.player.origin);
   const placement = encounter.placement && projectWorldPoint(encounter.placement, state.player.origin);
@@ -2670,7 +2701,9 @@ function EncounterSequence({ battleActor, feedback, state, terrainElevation, sit
       </>
     );
   }
-  const card = creatureCards.find((candidate) => candidate.id === encounter.familyId);
+  const last = lastOpponent.current;
+  const opponent = motion && last.phase !== "idle" && last.hotspotId === encounter.hotspotId ? last : encounter;
+  const card = creatureCards.find((candidate) => candidate.id === opponent.familyId);
   if (!card || !encounter.cover) return null;
   const localCard: CreatureCard = { ...card, position: [0, 0, 0] };
   const pose: WildsCreaturePose = encounter.phase === "capture_ready" ? "capture"
@@ -2696,8 +2729,8 @@ function EncounterSequence({ battleActor, feedback, state, terrainElevation, sit
       <SearchPulse hint position={[0, 0, 0]} />
       <HabitatCover cover={encounter.cover} open={encounter.phase !== "emerging"} />
       <group ref={battleActor.node} name="wilds-battle-wild-motion">
-        <group scale={encounter.phase === "capsule" ? 0.68 : encounter.phase === "sealed" || encounter.phase === "revealed" ? 0.01 : 1}>
-          <Creature card={localCard} formId={encounter.formId} identity={encounter.discoveryIdentity} layer={placement?.layer} pose={pose} battleActor={battleActor} />
+        <group ref={creature} visible={encounter.phase !== "revealed"}>
+          <Creature card={localCard} formId={opponent.formId} identity={opponent.discoveryIdentity} layer={placement?.layer} pose={pose} battleActor={battleActor} />
         </group>
         {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
           <BattleWorldTelemetry
@@ -2708,12 +2741,8 @@ function EncounterSequence({ battleActor, feedback, state, terrainElevation, sit
             feedback={feedback}
           />
         ) : null}
+        {motion && <CaptureCapsule key={encounter.hotspotId} creature={creature} glow={encounter.discoveryIdentity?.palette.glow.css} motion={motion} revealing={encounter.phase === "revealed"} />}
       </group>
-      <CaptureCapsule
-        key={encounter.hotspotId}
-        visible={encounter.phase === "capsule" || encounter.phase === "sealed" || encounter.phase === "revealed"}
-        sealed={encounter.phase === "sealed" || encounter.phase === "revealed"}
-      />
     </group>
   );
 }
@@ -2834,42 +2863,6 @@ function HabitatCover({ cover, open }: { cover: HotspotCover; open: boolean }) {
           <meshStandardMaterial color={colors[String(cover)] ?? colors.grass} roughness={0.78} metalness={cover === "energy" ? 0.24 : 0} emissive={cover === "energy" ? "#f7c948" : colors[String(cover)] ?? colors.grass} emissiveIntensity={cover === "energy" ? 0.28 : readability.threatEmissive * 0.55} />
         </mesh>
       ))}
-    </group>
-  );
-}
-
-function CaptureCapsule({ sealed, visible }: { sealed: boolean; visible: boolean }) {
-  const ref = useRef<THREE.Group>(null);
-  const elapsedRef = useRef(0);
-  const speedRef = useRef(2.4);
-  const bobRef = useRef(0.1);
-  useFrame((_, delta) => {
-    if (!ref.current || !visible) return;
-    // A local presentation clock keeps the spin continuous across sealing;
-    // multiplying the world clock by a new speed used to jump the ball's pose.
-    const dt = Math.min(delta, 0.05);
-    elapsedRef.current += dt;
-    speedRef.current = THREE.MathUtils.damp(speedRef.current, sealed ? 0.7 : 2.4, 8, dt);
-    bobRef.current = THREE.MathUtils.damp(bobRef.current, sealed ? 0.04 : 0.1, 8, dt);
-    ref.current.rotation.y += speedRef.current * dt;
-    ref.current.position.y = 0.7 + Math.sin(elapsedRef.current * 3) * bobRef.current;
-    const scale = THREE.MathUtils.damp(ref.current.scale.x, sealed ? 0.9 : 1.08, 8, dt);
-    ref.current.scale.setScalar(scale);
-  });
-  return (
-    <group ref={ref} scale={1.08} visible={visible} name="wilds-capture-capsule">
-      <mesh castShadow>
-        <sphereGeometry args={[0.62, 28, 20]} />
-        <meshPhysicalMaterial color="#f7fff9" roughness={0.18} metalness={0.18} transmission={sealed ? 0.05 : 0.42} transparent opacity={sealed ? 0.94 : 0.7} clearcoat={1} />
-      </mesh>
-      <mesh rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.61, 0.075, 12, 48]} />
-        <meshStandardMaterial color="#171311" metalness={0.55} roughness={0.28} />
-      </mesh>
-      <mesh position={[0, 0, 0.62]}>
-        <cylinderGeometry args={[0.12, 0.12, 0.08, 24]} />
-        <meshStandardMaterial color={sealed ? "#37d688" : "#f7c948"} emissive={sealed ? "#37d688" : "#f7c948"} emissiveIntensity={0.72} />
-      </mesh>
     </group>
   );
 }

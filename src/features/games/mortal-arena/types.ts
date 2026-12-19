@@ -45,6 +45,7 @@ export type MortalArenaFighter = MortalArenaFighterSetup & {
   focus: number;
   position: ArenaVector;
   velocity: ArenaVector;
+  footwork?: import("../../play/timed-footwork").Footwork;
   facing: 1 | -1;
   guarding: boolean;
   guardStartedTick: number | null;
