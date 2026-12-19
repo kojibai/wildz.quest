@@ -8,6 +8,8 @@ import { KokoroTTS } from "kokoro-js";
 import { fieldLines, fieldMomentLines, workLines } from "../src/features/play/field-voice-lines.ts";
 
 import { trailLessonLines, callBondLines, callAddressParts, callIntroductionLines, callContextLines, callFollowUpLines, callVoiceLines, callReplyLines, walkingReplyGroups, walkingReplyLines, trailAdviceLines, trailViewLines, trailMemoryLines } from "../src/features/play/call-voice-lines.ts";
+import { weatherPhrases } from "../src/features/play/creature-weather-lines.ts";
+import { phrasingLines } from "../src/features/play/creature-phrasing.ts";
 import { callDetails, callDetailLines } from "../src/features/play/creature-call-lines.ts";
 import { interests, interestLines } from "../src/features/play/creature-interest-lines.ts";
 import { trailClips } from "../src/features/play/field-trail-lines.ts";
@@ -32,6 +34,8 @@ const vectors = await Promise.all(voices.map(async name => new Float32Array(
   (await readFile(root + "/voices/" + name + ".bin")).slice().buffer)));
 // Keep the optional moments independent so updates can reuse installed files.
 const optional = [
+  {flag:"--weather", filename:"call-weather-packs", lines:weatherPhrases, groups:6},
+  {flag:"--phrasing", filename:"call-phrasing-packs", lines:phrasingLines, groups:6},
   {flag:"--details", filename:"call-detail-packs", lines:callDetailLines, groups:callDetails.length},
   {flag:"--interests", filename:"call-interest-packs", lines:interestLines, groups:interests.length},
   {flag:"--lessons", filename:"trail-lesson-packs", lines:trailLessonLines, groups:3},

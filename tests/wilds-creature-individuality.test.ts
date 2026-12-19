@@ -152,3 +152,41 @@ test("a preference does not use up the next play invitation while a turn is pend
     assert.notEqual(preference,suggestion);
   }
 });
+
+test("one player's companions avoid public wording collisions across a full set of first calls",async()=>{
+  const {createCallRepertoire}=await import("../src/features/play/field-voice-pack");
+  const subjects=Array.from({length:48},(_,i)=>projectCreatureBrain(sealCollectedCard({
+    formId:"mintcub-1",ownerReceizId:owner,encounterId:"voice:"+i,
+    capturedAt:new Date(Date.parse(starter.manifest.capturedAt)+i*10000).toISOString()
+  })));
+  const prompts=["Hello","How are you?","Can you hear me?","What do you like?","What do you want to do?","Why?"];
+  for (const conditions of ["dry","rain","storm","snowstorm","heat","frost","underwater","shelter","snow"] as const) {
+    const session=createCallRepertoire();
+    const seen=prompts.map(()=>new Set<string>());
+    for (const subject of subjects) {
+      let turnCue:ReturnType<typeof invitationCue>;
+      for (const [index,message] of prompts.entries()) {
+        const scene={conditions,turnCue,mayAskName:true};
+        const reply=directCreatureReply(subject,message,42,scene,owner,session.recent);
+        assert.ok(reply,message);
+        assert.equal(reply,directCreatureReply(subject,message,42,scene,owner,session.recent),"preview cannot reserve words");
+        if (index===4) turnCue=invitationCue(reply);
+        session.heard(reply);
+        assert.ok(session.recent.has(reply),"missing public audio for "+reply);
+        assert.ok(!seen[index]!.has(reply),conditions+" "+message+" repeated "+reply);
+        seen[index]!.add(reply);
+      }
+      assert.equal(subject.memory.observedTurns.length,0);
+    }
+  }
+});
+
+test("the session excludes public phrases only and cannot carry names or recall into another profile",async()=>{
+  const {createCallRepertoire}=await import("../src/features/play/field-voice-pack");
+  const session=createCallRepertoire();
+  session.heard("I can hear you just fine. Hello there.");
+  session.heard("I can hear you just fine. My private nickname is Fern.");
+  session.heard("You said, “I can hear you just fine.”");
+  assert.deepEqual([...session.recent],["I can hear you just fine. Hello there."]);
+  assert.equal(createCallRepertoire().recent.size,0);
+});

@@ -6,6 +6,10 @@ import manifest from "../src/features/play/field-voice-packs.json" with { type: 
 import addresses from "../src/features/play/call-address-packs.json" with {type:"json"};
 import { interestLines, interests } from "../src/features/play/creature-interest-lines";
 import { callDetails, callDetailLines } from "../src/features/play/creature-call-lines";
+import { phrasingLines, reflections } from "../src/features/play/creature-phrasing";
+import { weatherPhrases } from "../src/features/play/creature-weather-lines";
+import phrasingBank from "../src/features/play/call-phrasing-packs.json" with {type:"json"};
+import weatherBank from "../src/features/play/call-weather-packs.json" with {type:"json"};
 import detailBank from "../src/features/play/call-detail-packs.json" with {type:"json"};
 import interestBank from "../src/features/play/call-interest-packs.json" with {type:"json"};
 import introductions from "../src/features/play/call-introduction-packs.json" with {type:"json"};
@@ -29,7 +33,7 @@ import moments from "../src/features/play/field-moment-packs.json" with { type: 
 import work from "../src/features/play/field-work-packs.json" with {type:"json"};
 import { workLines, fieldMomentLines } from "../src/features/play/field-voice-lines";
 import { fieldLines, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
-import { installedCallAudio, packedCallAudio, packedCallEnd, fitFieldTempo, fitFieldTempoDuringPlay, packedFieldAudio, primeCallPack } from "../src/features/play/field-voice-pack";
+import { createCallLeads, installedCallAudio, packedCallAudio, packedCallEnd, fitFieldTempo, fitFieldTempoDuringPlay, packedFieldAudio, primeCallPack } from "../src/features/play/field-voice-pack";
 import { listeningLine } from "../src/features/play/creature-conversation";
 import { wildzStreamingVoiceProfile } from "../src/lib/receiz/wildz-voice-lock";
 import { createWorkerHarness } from "./support/pwa-worker-harness";
@@ -56,6 +60,9 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.deepEqual(introductions.lines,callIntroductionLines);
   assert.deepEqual(interestBank.lines,interestLines);
   assert.deepEqual(detailBank.lines,callDetailLines);
+  assert.deepEqual(phrasingBank.lines,phrasingLines);
+  assert.deepEqual(weatherBank.lines,weatherPhrases);
+  assert.deepEqual(reflections.map(item=>item.place),interests.map(item=>item.place));
   assert.deepEqual(callDetails.map(item=>item.place),interests.map(item=>item.place));
   assert.deepEqual(addresses.lines,callAddressParts);
   verifyBank(addresses,false);
@@ -63,10 +70,10 @@ test("each voice bank contains the exact public script, with intact boundaries a
   verifyBank(recallParts,false);
   assert.deepEqual(work.lines,Object.values(workLines));
   verifyBank(work,false);
-  const phrases=[bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions,interestBank,detailBank].flatMap(bank=>bank.lines);
+  const phrases=[bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions,interestBank,detailBank,phrasingBank,weatherBank].flatMap(bank=>bank.lines);
   assert.equal(new Set(phrases).size, phrases.length);
   for (const bank of [manifest,moments]) verifyBank(bank,true);
-  for (const bank of [bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions,interestBank,detailBank]) verifyBank(bank,false);
+  for (const bank of [bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions,interestBank,detailBank,phrasingBank,weatherBank]) verifyBank(bank,false);
 
   function verifyBank(manifest: typeof moments, field:boolean) {
     assert.equal(manifest.payload,source.payloadId);
@@ -240,6 +247,39 @@ test("exact phrases select the proof family, rejecting corruption, altered words
   const [,promoted]=await Promise.all([installedCallAudio(a,"gentle",lead),packedCallAudio(a,"gentle",lead)]);
   assert.ok(promoted?.samples.length);
   assert.equal(paths.length,start+3);
+
+  // Simulate a slow Cache Storage write on first launch. A different
+  // voice displaces the most recent pack while the first is still saving.
+  let finish!: () => void;
+  const saving = new Promise<void>(resolve => { finish = resolve; });
+  let writes = 0;
+  Object.assign(fake, { navigator: {}, caches: {
+    match: async () => undefined,
+    open: async () => ({put: () => { writes++; return saving; }})
+  }});
+  const beforeWrite = paths.length;
+  try {
+    assert.ok((await packedCallAudio(a,"gentle",line))?.samples.length);
+    assert.ok((await packedCallAudio(b,"gentle",line))?.samples.length);
+    assert.ok((await packedCallAudio(a,"gentle",line))?.samples.length);
+    assert.equal(writes, 2);
+    assert.equal(paths.length, beforeWrite + 2, "playback neither waits for storage nor redownloads the first pack");
+  } finally {
+    finish();
+  }
+  // Even a completed write can vanish in a private browser. Distinct
+  // phrases in one public pack must still share its verified bytes.
+  const leads = createCallLeads();
+  const beforePrime = paths.length;
+  const first = calls.lines[0], second = calls.lines[calls.groups];
+  assert.ok(await leads.prime(a,"gentle",first));
+  assert.ok(await leads.prime(a,"gentle",calls.lines[1]));
+  assert.ok(await leads.prime(a,"gentle",second));
+  assert.ok(await packedCallAudio(a,"gentle",calls.lines[2*calls.groups],false,undefined,leads));
+  assert.equal(paths.length, beforePrime + 2);
+  leads.clear();
+  assert.ok(await leads.prime(a,"gentle",first));
+  assert.equal(paths.length, beforePrime + 3);
 });
 
 test("temperament changes duration without shifting the voice fundamental",()=>{

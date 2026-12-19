@@ -816,24 +816,41 @@ export function recalledCreatureSpeech(brain:CreatureBrainProjection,message:str
   }
 }
 
-export function proofGroundedCreatureReply(brain: CreatureBrainProjection, message: string, speakingUPulse = 0, scene?: TrailConversation, owner?:string) {
+export function proofGroundedCreatureReply(brain: CreatureBrainProjection, message: string, speakingUPulse = 0, scene?: TrailConversation, owner?:string,recent?:ReadonlySet<string>) {
   const quote=owner && recalledCreatureSpeech(brain,message,owner);
-  return quote || currentCreatureReply(brain,message,speakingUPulse,scene,owner);
+  return quote || currentCreatureReply(brain,message,speakingUPulse,scene,owner,recent);
 }
 
 // The call panel has already resolved exact quotations before involving
 // the live mind. Avoid scanning the same history on its fallback path.
-export function directCreatureReply(brain:CreatureBrainProjection,message:string,speakingUPulse:number,scene?:TrailConversation,owner?:string) {
-  for (const proposal of creatureConversationChoices(brain, message, speakingUPulse, scene, owner)) {
-    const admitted = admitCreatureIntelligenceReply({brain, message, proposal});
-    if (admitted.ok) return admitted.reply;
+export function directCreatureReply(brain:CreatureBrainProjection,message:string,speakingUPulse:number,scene?:TrailConversation,owner?:string,recent?:ReadonlySet<string>) {
+  // If a new combination fails ordinary memory or repetition checks,
+  // try another appropriate pairing before falling back to stock replies.
+  // Retain just the last decision to avoid running admission twice.
+  let approved:string|undefined;
+  const unavailable=recent && ((proposal:string)=>{
+    if (recent.has(proposal)) return true;
+    const decision=admitCreatureIntelligenceReply({brain,message,proposal});
+    if (!decision.ok || recent.has(decision.reply)) return true;
+    approved=decision.reply;
+    return false;
+  });
+  const candidates=creatureConversationChoices(brain,message,speakingUPulse,scene,owner,unavailable);
+  let fallback:string|undefined;
+  for (const proposal of candidates) {
+    if (approved===proposal) return approved;
+    const admitted=admitCreatureIntelligenceReply({brain,message,proposal});
+    if (!admitted.ok) continue;
+    if (!recent?.has(admitted.reply)) return admitted.reply;
+    fallback ??= admitted.reply;
   }
+  return fallback;
 }
 
 // An open-ended question can still use the Twin. A recognized, admitted
 // response is already complete and needs no round trip.
-export function currentCreatureReply(brain:CreatureBrainProjection,message:string,speakingUPulse:number,scene?:TrailConversation,owner?:string) {
-  const direct=directCreatureReply(brain,message,speakingUPulse,scene,owner);
+export function currentCreatureReply(brain:CreatureBrainProjection,message:string,speakingUPulse:number,scene?:TrailConversation,owner?:string,recent?:ReadonlySet<string>) {
+  const direct=directCreatureReply(brain,message,speakingUPulse,scene,owner,recent);
   if (direct) return direct;
   const first = admitCreatureIntelligenceReply({brain,message,proposal:proofGroundedCreatureReplyText(brain,message,owner)});
   if (first.ok) return first.reply;

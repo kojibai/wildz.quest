@@ -297,3 +297,32 @@ test("only public call leads share a decode and only for the active voice and mo
   leads.clear();
   assert.equal(leads.get(voice,"gentle",lead),undefined);
 });
+
+test("early lead preparation is limited to a visible touch device with data available",t=>{
+  const before=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const connection={saveData:false,effectiveType:"4g",downlink:8};
+  const navigator={connection,maxTouchPoints:0};
+  const document={hidden:false};
+  let coarse=false;
+  const matchMedia=(query:string)=>({matches:coarse && query==="(pointer: coarse)"});
+  Object.defineProperty(globalThis,"window",{configurable:true,value:{...platform,navigator,document,matchMedia}});
+  t.after(()=>{if(before)Object.defineProperty(globalThis,"window",before);else Reflect.deleteProperty(globalThis,"window");});
+  const leads=createVoicePhraseCache().leads!;
+  assert.equal(leads.canPrimeOnEntry(),false);
+  coarse=true;
+  assert.equal(leads.canPrimeOnEntry(),true);
+  coarse=false;
+  navigator.maxTouchPoints=5;
+  assert.equal(leads.canPrimeOnEntry(),true);
+  connection.saveData=true;
+  assert.equal(leads.canPrimeOnEntry(),false);
+  connection.saveData=false;
+  connection.downlink=1;
+  assert.equal(leads.canPrimeOnEntry(),false);
+  connection.downlink=10;
+  connection.effectiveType="3g";
+  assert.equal(leads.canPrimeOnEntry(),false);
+  connection.effectiveType="4g";
+  document.hidden=true;
+  assert.equal(leads.canPrimeOnEntry(),false);
+});

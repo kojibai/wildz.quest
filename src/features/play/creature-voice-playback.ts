@@ -1062,7 +1062,7 @@ export function beginCreatureVoiceStream(
         if (!fixed?.ending) {
           const trimmed = trimNeuralPadding(raw, sampleRate, phrase, .5);
           raw = speakingMoment.conversation && !hush
-            ? paceConversationSpeech(trimmed, sampleRate, phrase, allocate)
+            ? paceConversationSpeech(trimmed, sampleRate, phrase, allocate, !started)
             : shortenSpeechPauses(trimmed, sampleRate, phrase);
         }
         buffer ??= graph.context.createBuffer(1, raw.length, sampleRate);

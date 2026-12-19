@@ -1,3 +1,4 @@
+import { reflections } from "./creature-phrasing";
 import type { CreatureBrainProjection } from "./creature-consciousness";
 import { interests } from "./creature-interest-lines";
 import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
@@ -28,7 +29,10 @@ export function recentDialogue(brain:CreatureBrainProjection, owner?:string) {
 // append settles. Only classify known public lines, never repeat a caption.
 export function spokenInterest(line?:string) {
   if (!line) return;
-  return interests.find(item=>line.endsWith(item.offer) || line.endsWith(item.thought));
+  const direct=interests.find(item=>line.endsWith(item.offer) || line.endsWith(item.thought));
+  if (direct) return direct;
+  const wonder=reflections.find(item=>line.endsWith(item.wonder));
+  return wonder && interests.find(item=>item.place===wonder.place);
 }
 
 export function conversationInterest(brain:CreatureBrainProjection, words:string, turns:ReturnType<typeof recentDialogue>) {
@@ -36,8 +40,10 @@ export function conversationInterest(brain:CreatureBrainProjection, words:string
   const favorite=favoriteInterest(seed);
   const last=turns.at(-1);
   const prior=turns.at(-2);
-  const pending=spokenInterest(last?.creatureText) ?? interests.find(candidate=>
-    last?.creatureText===candidate.why && prior?.creatureText.endsWith(candidate.offer));
+  const priorInterest=spokenInterest(prior?.creatureText);
+  const explanation=priorInterest && [priorInterest.why,reflections.find(item=>item.place===priorInterest.place)!.reason]
+    .some(reason=>last?.creatureText===reason || last?.creatureText.startsWith(reason+" "));
+  const pending=spokenInterest(last?.creatureText) ?? (explanation ? priorInterest : undefined);
   // Direct topic outranks a recent preference. A newer refusal supersedes
   // older enthusiasm. A question alone is never a preference or a sighting.
   const ranked=interests.map((candidate,i)=>{

@@ -3,25 +3,30 @@
 // Use about:blank#reopen to load the public signed SDK test receipt and
 // verify that both the invitation and its explanation survive a page reload.
 // Use #return to close the tab and start a separate page with the same storage.
+// #phone runs each common opening in a new mobile context. #delayed does
+// the same with an extra 120 ms before serving every voice pack.
 // Fresh storage, no service worker, unavailable APIs, simulated final speech.
 // Estimate the first non-silent Web Audio sample, excluding speaker hardware.
 async page => {
   const origin="http://127.0.0.1:3197";
   const results=[];
   const quick=page.url().endsWith("#quick");
+  const delayed=page.url().endsWith("#delayed");
+  const phone=delayed || page.url().endsWith("#phone");
   const returning=page.url().endsWith("#return");
   const reopen=returning || page.url().endsWith("#reopen");
-  const cases=reopen ? [["What do you want to do?", "Why?"]]
+  const cases=phone ? [["Can you hear me?"],["Hi!"],["How are you feeling?"],["What do you like?"],["What do you want to do?"]]
+    : reopen ? [["What do you want to do?", "Why?"]]
     : page.url().endsWith("#cold") ? [["Hi!"],["How are you feeling?"],["Can you hear me?"]]
     : quick ? [["Can you hear me?"]] : [["Can you hear me?", "How are you feeling?", "What do you like?", "What do you want to do?", "Why?"]];
-  for (const prompts of cases) for (const mobile of [true,false]) {
+  for (const prompts of cases) for (const mobile of phone ? [true] : [true,false]) {
     const context=await page.context().browser().newContext({
       serviceWorkers:"block",viewport:mobile ? {width:390,height:844} : {width:1280,height:800},
       hasTouch:mobile,isMobile:mobile,deviceScaleFactor:mobile ? 2 : 1,
       ...(mobile ? {userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1"} : {})
     });
     let p=await context.newPage();
-    const result={mobile,prompts,errors:[],requests:[],replies:[]};
+    const result={mobile,prompts,errors:[],requests:[],replies:[],openingPacks:[]};
     results.push(result);
     let stage="open";
     context.on("weberror",event=>{
@@ -34,7 +39,7 @@ async page => {
         (result.failedPacks??=[]).push([stage,url.pathname.split("/").pop(),request.failure()?.errorText]);
     });
     try {
-      await context.route("**/*",route=>{
+      await context.route("**/*",async route=>{
         const url=new URL(route.request().url());
         if (url.origin!==origin) return route.abort();
         if (reopen && url.pathname==="/test-receipt") return route.fulfill({
@@ -42,6 +47,10 @@ async page => {
         });
         if (url.pathname.endsWith("creature-observer")) result.requests.push(route.request().postDataJSON().message);
         if (url.pathname.startsWith("/api/")) return route.fulfill({status:503,json:{ok:false}});
+        if (url.pathname.includes("/field/")) {
+          result.openingPacks.push({stage,file:url.pathname.split("/").pop()});
+          if (delayed) await p.waitForTimeout(120);
+        }
         return route.continue();
       });
       if (reopen) {
@@ -49,7 +58,20 @@ async page => {
         await p.evaluate(()=>localStorage.setItem("receiz.kai.resumption.v1",document.body.textContent));
       }
       await p.addInitScript(()=>{
+        performance.setResourceTimingBufferSize(3000);
         const log=window.callLog={turns:[],overlaps:0};
+        document.addEventListener("pointerdown",event=>{
+          const name=event.target.closest("button")?.getAttribute("aria-label") || "";
+          if (name.startsWith("Talk to ")) log.talk=performance.now();
+          if (name.startsWith("Call ")) log.call=performance.now();
+        },true);
+        const observe=new MutationObserver(()=>{
+          const turn=log.turns.at(-1);
+          if (!turn || turn.caption!=null) return;
+          const caption=document.querySelector('section[aria-label^="Live call"] p')?.textContent;
+          if (caption && caption!==turn.previous && caption!==turn.prompt) turn.caption=Math.round(performance.now()-turn.at);
+        });
+        observe.observe(document,{subtree:true,childList:true,characterData:true});
         const Mic=class {
           start(){if(window.mic)log.overlaps++;window.mic=this;}
           stop(){window.mic=null;queueMicrotask(()=>this.onend?.());}
@@ -92,7 +114,13 @@ async page => {
       await p.waitForFunction(()=>!!window.mic,null,{timeout:15000});
       for (const transcript of prompts) {
         await p.evaluate(words=>{
-          window.callLog.turns.push({at:performance.now(),clips:0,starts:0});
+          const previous=document.querySelector('section[aria-label^="Live call"] p')?.textContent;
+          if (!window.callLog.turns.length) {
+            const loads=performance.getEntriesByType("resource").filter(entry=>entry.name.includes("/field/"));
+            window.callLog.beforeTalk=loads.filter(entry=>entry.startTime<window.callLog.talk).map(entry=>entry.encodedBodySize);
+            window.callLog.packs=loads.map(entry=>[Math.round(entry.startTime-window.callLog.talk),Math.round(entry.duration),entry.encodedBodySize]);
+          }
+          window.callLog.turns.push({at:performance.now(),clips:0,starts:0,prompt:words,previous});
           window.mic.onresult({results:[Object.assign([{transcript:words}],{isFinal:true})]});
         },transcript);
         await p.waitForFunction(()=>!!window.mic,null,{timeout:30000});

@@ -260,7 +260,7 @@ import { warmLocalNeuralVoice } from "./local-neural-voice";
 import { createTrailName } from "./trail-name";
 import { carryCreatureVoice, createVoicePhraseCache, createConversationOpening, creatureVoiceBusy } from "./creature-voice-playback";
 import type { TrailSensor } from "./wilds-kai-wind";
-import { projectCreatureBrain, proofGroundedCreatureReply } from "./creature-consciousness";
+import { directCreatureReply, projectCreatureBrain, proofGroundedCreatureReply } from "./creature-consciousness";
 import { companionTemperament } from "./companion-collection";
 import { createWorkReply, createBondResponse, explorerFirstName, personalAddress } from "./wilds-field-reaction";
 import { isDiscoveryPhase } from "./encounter-state";
@@ -327,6 +327,7 @@ import {
 import { resolveWildsRequiredLandingPosition, wildsConstructionHeadroomIsClear } from "@/features/play/wilds-grounded-movement";
 import { WILDS_PLAYER_BODY_HEIGHT, WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_CROUCHED_HEIGHT } from "@/features/play/wilds-player-body";
 import { projectCreatureCapabilityIdentity, projectCreatureRuntimeCapabilities } from "@/features/play/creature-capability-identity";
+import { createCallRepertoire } from "./field-voice-pack";
 import type { TrailConversation } from "./creature-conversation";
 import { conversationTopic, isTrailGuidance, previewJourneyKind, type TrailObservation, trailQuestion } from "./trail-conversation-context";
 import { recentTrailContact } from "./wilds-trail-guidance";
@@ -3627,10 +3628,37 @@ export function PlayCampaign({
   // A nickname learned during this session keeps the same exact-word cache.
   // A profile, private name store, leader or mute switch discards it.
   const audibleOnTrail = fieldVolume > 0;
+  const repertoire = useMemo(createCallRepertoire,[ownerReceizId]);
   const trailSpeech = useMemo(createVoicePhraseCache, [ownerReceizId, activeAsset?.id, profileFirstName, trailName, audibleOnTrail]);
   const radioOpening = useMemo(()=>createConversationOpening(trailSpeech),[trailSpeech]);
   // Never scan the card on a frame or once per recognition correction.
   const radioBrain = campaignHooks.useRadioBrain(activeAsset);
+  const prepareTalk=useCallback(()=>{
+    const leads=trailSpeech.leads;
+    if (!activeAsset || !audibleOnTrail || !leads?.canPrime()) return;
+    try {
+      const brain=radioBrain();
+      if (!brain) return;
+      const conditions=trailSensor.current?.(activeAsset.id,ownerReceizId);
+      const scene={conditions,mayAskName:trailName?.canAsk};
+      const mood=companionTemperament(activeAsset) ?? "";
+      for (const question of ["Can you hear me?","Hello","How are you?","Let's play","Tell me about yourself"]) {
+        const answer=directCreatureReply(brain,question,kaiMoment.uPulse,scene,ownerReceizId,repertoire.recent);
+        if (answer) void leads.prime(brain.performance.neuralInterface,mood,answer);
+      }
+    } catch { /* Optional preparation must never block opening Talk. */ }
+  },[activeAsset,audibleOnTrail,trailSpeech,radioBrain,ownerReceizId,trailName,kaiMoment.uPulse,repertoire,trailSensor]);
+  // Give the first audible companion on a phone one head start while the
+  // world renders. Never repeat on card swaps, scene updates or a timer.
+  // A later press rechecks the exact speaker and words against this cache.
+  const preparedOnEntry=useRef(false);
+  useEffect(()=>{
+    if (preparedOnEntry.current || !audibleOnTrail || !activeAsset || !activeCondition ||
+        activeCondition.retiredAt || activeCondition.life==="dead" || marketOnly || !discoveryActive ||
+        !fieldAvailable || !trailSpeech.leads?.canPrimeOnEntry()) return;
+    preparedOnEntry.current=true;
+    prepareTalk();
+  },[audibleOnTrail,activeAsset,activeCondition,marketOnly,discoveryActive,fieldAvailable,trailSpeech,prepareTalk]);
   useEffect(()=>radioOpening.clear,[radioOpening]);
   const companionPresent = !!activeAsset && !!activeCondition && !activeCondition.retiredAt &&
     activeCondition.life !== "dead" && !marketOnly && worldDrawn;
@@ -5682,6 +5710,7 @@ export function PlayCampaign({
               onGatherHay={() => gatherNearestStewardResource("gather")}
             /> : null}
             <WildzWorldControls
+              onPrepareTalk={audibleOnTrail && fieldAvailable ? prepareTalk : undefined}
               onTalkPreview={!audibleOnTrail || !fieldAvailable ? undefined : words=>{
                 if(!words || !activeAsset || !audibleOnTrail || !fieldAvailable || document.hidden || creatureVoiceBusy()) {
                   radioOpening.clear();
@@ -5704,7 +5733,7 @@ export function PlayCampaign({
                     conditions:trailSensor.current?.(activeAsset.id,ownerReceizId),
                     observations:observeTrail(topic,place)
                   };
-                  const text=introduction ?? address?.words ?? proofGroundedCreatureReply(brain,words,kaiMoment.uPulse,scene,ownerReceizId);
+                  const text=introduction ?? address?.words ?? proofGroundedCreatureReply(brain,words,kaiMoment.uPulse,scene,ownerReceizId,repertoire.recent);
                   radioOpening.prepare(text,brain.performance.neuralInterface,companionTemperament(activeAsset) ?? "");
                 } catch { radioOpening.clear(); }
               }}
@@ -5838,7 +5867,7 @@ export function PlayCampaign({
       {(modalOwner==="talk" || (modalOwner==="none" && (conversation?.mini || (conversation?.transmission && fieldAvailable)))) && conversation && activeAsset && <CreatureConsciousnessPanel
         key={JSON.stringify([ownerReceizId,activeAsset.id,conversation.sequence])} asset={activeAsset} ownerReceizId={ownerReceizId}
         firstName={firstName} trailName={trailName} kaiMoment={kaiMoment} playerPosition={state.player} journeyMemories={journeyMemories}
-        cardAdmission={cardAdmission} field={{observe:observeTrail,setCallCoversWorld,mini:!!conversation.mini,finishMini:()=>{
+        cardAdmission={cardAdmission} field={{repertoire,observe:observeTrail,setCallCoversWorld,mini:!!conversation.mini,finishMini:()=>{
           if (!document.hidden) {
             setFarewell({endedAt:performance.now(),owner:ownerReceizId,assetId:activeAsset.id});
             gameplaySurfaceRef.current?.focus({preventScroll:true});

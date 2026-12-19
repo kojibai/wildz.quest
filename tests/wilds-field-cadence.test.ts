@@ -374,3 +374,14 @@ test("conversation handles unmarked stalls and edge padding without cutting shor
   const padded=new Float32Array(24000).fill(.12,6000,18000);
   assert.equal(paceConversationSpeech(padded,24000,"Stay close.").length,12000+(18+32)*24);
 });
+
+test("only the opening shortens a quiet lead, preserving the attack and later joins",()=>{
+  const samples=new Float32Array(24000).fill(.1);
+  samples.fill(.0001,0,1200);
+  samples.fill(.005,1200,1500);
+  const normal=paceConversationSpeech(samples,24000,"Softly.");
+  const opening=paceConversationSpeech(samples,24000,"Softly.",undefined,true);
+  assert.equal(normal,samples);
+  assert.equal(opening.length,samples.length-1200+10*24);
+  assert.deepEqual(opening.slice(10*24),samples.slice(1200));
+});

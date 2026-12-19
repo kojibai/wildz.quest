@@ -7,7 +7,7 @@ import {prepareInstalledCallVoice,warmLocalNeuralVoice} from "./local-neural-voi
 import {unlockCreatureVoice} from "./creature-voice-playback";
 import shortcuts from "./WildsTrailShortcuts.module.css";
 
-export function TrailTalkShortcut({name,open,preview}:{name:string;preview?:(words:string)=>void;open:(origin:HTMLButtonElement,message?:string)=>void}) {
+export function TrailTalkShortcut({name,open,preview,prepare}:{name:string;prepare?:()=>void;preview?:(words:string)=>void;open:(origin:HTMLButtonElement,message?:string)=>void}) {
   const callbacks=useRef({preview,open});
   useEffect(()=>{callbacks.current={preview,open};});
   const gesture = useRef<{previewTimer?:number;hypothesis?:string;id:number;x:number;y:number;timer:number;released?:boolean;mic?:ReturnType<typeof holdTransmission>} | null>(null);
@@ -89,6 +89,7 @@ export function TrailTalkShortcut({name,open,preview}:{name:string;preview?:(wor
         } catch {fail("Tap to type instead.");}
       },holdMs);
       gesture.current={id,x:e.clientX,y:e.clientY,timer};
+      prepare?.();
     }}
     onPointerMove={e=>{
       const press=gesture.current;
@@ -108,6 +109,7 @@ export function TrailTalkShortcut({name,open,preview}:{name:string;preview?:(wor
       else cancel();
     }}
     onClick={e=>{
+      if (!e.detail) prepare?.(); // keyboard and assistive activation
       if (!consume.current || !e.detail) open(e.currentTarget);
       consume.current=false;
     }}>
