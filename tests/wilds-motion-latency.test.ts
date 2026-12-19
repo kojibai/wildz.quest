@@ -24,7 +24,7 @@ import { createWildsFaceMaterial } from '../src/features/play/wilds-face-geometr
 import { projectWildsBlinkProfile, sampleWildsBlink } from '../src/features/play/wilds-face-motion';
 import { writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose } from '../src/features/play/wilds-explorer-flight-pose';
 import { createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from '../src/features/play/wilds-explorer-gait';
-import { writeWildsExplorerFoot } from '../src/features/play/wilds-explorer-footing';
+import { writeWildsExplorerFoot, writeWildsStopPose } from '../src/features/play/wilds-explorer-footing';
 import { playerBodyBreathExpansion } from '../src/features/play/player-breath-energy';
 import { createWildsExplorerJumpArms, sampleWildsHandPose, writeWildsExplorerJumpArms } from '../src/features/play/wilds-player-actions';
 import { createWildsSleepingRigPlacement } from '../src/features/play/wilds-sleep-contact';
@@ -402,10 +402,10 @@ test('local explorer faces the accepted movement on the first frame and keeps th
     createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsCharacterTexture: () => null, useWildsNaturalTexture: () => null,
     writeWildsExplorerOrientation, writeWildsExplorerWingFlightPose, playerBodyBreathExpansion, sampleWildsHandPose,
-    createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder, createWildsSleepingRigPlacement,
+    createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder, writeWildsStopPose, createWildsSleepingRigPlacement,
     Leg: 'leg', Arm: 'arm', ExplorerBackpack: 'backpack', ExplorerHair: 'hair', ExplorerScubaKit: 'scuba', performance: { now: () => now }
   });
-  const props = { style: 'male', worldPosition: { x: 0, z: 0 }, bodyReadiness: 100, aerialStateRef: { current: { mode: 'flight', verticalVelocity: 1 } },
+  const props = { presenceMotion: { steeringRef: { current: true }, flightStickStep: true }, style: 'male', worldPosition: { x: 0, z: 0 }, bodyReadiness: 100, aerialStateRef: { current: { mode: 'flight', verticalVelocity: 1 } },
     eyePoseRef: { current: { x: 0, y: 1.38, z: 0 } } };
   const root = new THREE.Group();
   const render = () => { const tree = explorer.render(props); tree.props.ref.current = root; explorer.flushEffects(); };
@@ -446,6 +446,42 @@ test('local explorer faces the accepted movement on the first frame and keeps th
   assert.deepEqual([right.rotation.z, right.rotation.y, right.scale.x], resumed);
   for (let i = 0; i < 40; i++) step(1 / 60);
   assert.ok(crest * right.rotation.z < 0, "the original beat continues through the other half of the stroke");
+  assert.equal(root.rotation.x, -1.12, 'a long frame during a held flight cannot return the rig to hover');
+  for (const delay of [45, 83, 110, 150, 240]) {
+    props.worldPosition = { x: props.worldPosition.x + .4, z: 0 };
+    render();
+    explorer.frame();
+    now += delay;
+    explorer.frame({}, delay / 1000);
+    assert.equal(root.rotation.x, -1.12, 'flight must stay forward between accepted positions');
+  }
+  props.presenceMotion.steeringRef.current = false;
+  explorer.frame();
+  assert.ok(root.rotation.x > -1.12 && root.rotation.x < -.8, 'release settles without snapping upright');
+  // The last accepted stick step can arrive one render after release.
+  props.worldPosition = { x: props.worldPosition.x + .4, z: 0 };
+  render();
+  for (let i = 0; i < 35; i++) {
+    const pitch = root.rotation.x;
+    now += 1000 / 60;
+    explorer.frame();
+    assert.ok(root.rotation.x >= pitch && root.rotation.x <= 0);
+  }
+  assert.ok(Math.abs(root.rotation.x) < .002);
+  props.presenceMotion.flightStickStep = false;
+  props.worldPosition = { x: props.worldPosition.x, z: -1 };
+  render();
+  explorer.frame();
+  assert.equal(root.rotation.x, -1.12, 'non-touch travel also starts on the first accepted frame');
+  now += 90;
+  explorer.frame();
+  assert.equal(root.rotation.x, -1.12);
+  props.aerialStateRef.current.mode = 'ground';
+  explorer.frame();
+  assert.equal(root.rotation.x, 0, 'landing clears the lean immediately');
+  props.aerialStateRef.current.mode = 'flight';
+  explorer.frame();
+  assert.equal(root.rotation.x, 0, 'stationary relaunch cannot inherit an earlier flight');
   wingMaterial.dispose();
   limb.dispose();
   const firstPersonCamera = cameraRig();

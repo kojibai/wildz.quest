@@ -3,10 +3,11 @@
 import { Icons } from "@/components/icons";
 import type { WildsInput } from "./game-state";
 import { cameraRelativeMovement, canStepOnJoystickTurn, nextWildsMovementDeadline, type WildsMovementMode } from "./wilds-movement";
-import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent, type MutableRefObject, type RefObject } from "react";
 
-export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSignal = 0, label }: {
+export function WildzDpad({ cameraHeadingRef, steeringRef, movementMode, onInput, cancelSignal = 0, label }: {
   cameraHeadingRef: RefObject<number>;
+  steeringRef?: MutableRefObject<boolean>;
   movementMode: WildsMovementMode;
   onInput: (input: WildsInput, immediate?: boolean) => void;
   cancelSignal?: number;
@@ -43,6 +44,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
     const pointerId = activePointerIdRef.current;
     const target = captureTargetRef.current;
     dragging.current = false;
+    if (steeringRef) steeringRef.current = false;
     activePointerIdRef.current = null;
     captureTargetRef.current = null;
     boundsRef.current = null;
@@ -57,7 +59,7 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
     try {
       if (pointerId !== null && target?.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
     } catch { /* Ref cancellation also works when capture is unavailable. */ }
-  }, []);
+  }, [steeringRef]);
 
   useEffect(() => reset(), [cancelSignal, reset]);
 
@@ -86,9 +88,10 @@ export function WildzDpad({ cameraHeadingRef, movementMode, onInput, cancelSigna
     const y = rawY * scale;
     const next = { x: x / radius, z: y / radius };
     vector.current = next;
+    if (steeringRef) steeringRef.current = magnitude >= radius * 0.08;
     if (knobRef.current) knobRef.current.style.transform = `translate(${x}px, ${y}px)`;
     return next;
-  }, []);
+  }, [steeringRef]);
 
   const steer = useCallback((event: { clientX: number; clientY: number }) => {
     const next = update(event);

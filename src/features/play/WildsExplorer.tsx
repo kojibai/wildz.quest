@@ -489,7 +489,7 @@ export function WildsExplorer({
   const movingUntil = useRef(0);
   const groundGait = useMemo(createWildsExplorerGait, []);
   const gaitPose = useRef({ stride: 0, footPlant: 1, moving: false, weight: 0, sway: 0 });
-  const bodyLoad = useRef({ rest: 0, plant: 0, slope: 0, drive: 0, turn: 0, crouch: 0, armSwing: 0, forearmSwing: 0, lateral: 0, bounce: 0, stride: 0, sway: 0 });
+  const bodyLoad = useRef({ flight: 0, rest: 0, plant: 0, slope: 0, drive: 0, turn: 0, crouch: 0, armSwing: 0, forearmSwing: 0, lateral: 0, bounce: 0, stride: 0, sway: 0 });
   const footing = useRef({ sample: groundSurfaceAt, x: NaN, z: NaN, heading: NaN, floor: NaN, slope: 0, left: 0, right: 0 });
   const stopPose = useRef({ active: false, elapsed: 0, lead: 0, impulse: 0, stagger: 0, lift: 0, sink: 0 });
   const footPose = useRef({ grade: NaN, leftDrop: NaN, rightDrop: NaN, reach: NaN, sway: NaN, running: false });
@@ -522,12 +522,25 @@ export function WildsExplorer({
       } else {
         bodyLoad.current.turn = 0;
       }
-      if (!remote) recordWildsExplorerStep(groundGait, distance, now, running);
+      if (!remote) {
+        recordWildsExplorerStep(groundGait, distance, now, running);
+        if (aerialStateRef && aerialStateRef.current.mode !== "ground") {
+          // Only accepted travel starts the lean. A held stick sustains it
+          // between commits. Keyboard steps have no pointer release signal.
+          // A final stick step can commit after pointerup. Keep its position
+          // and heading without pitching forward again during the release.
+          const held = presenceMotion?.steeringRef.current;
+          if (held || !presenceMotion?.flightStickStep) {
+            bodyLoad.current.flight = 1;
+            movingUntil.current = held ? now : now + 120;
+          }
+        }
+      }
       facing.current = heading;
       if (facingRef) facingRef.current = facing.current;
     }
     previousPosition.current = worldPosition;
-  }, [worldPosition, facingRef, groundGait, remote, running,firstPerson,eyePoseRef]);
+  }, [worldPosition, facingRef, groundGait, remote, running, firstPerson, eyePoseRef, aerialStateRef, presenceMotion]);
 
   useFrame(({ scene }, delta) => {
     if (!root.current) return;
@@ -536,7 +549,6 @@ export function WildsExplorer({
     faceSurface.blink.value = sampleWildsBlink(blinkProfile, now, sleeping, readability.motionScale);
     const gait = gaitPose.current;
     if (!remote) writeWildsExplorerGait(gait, groundGait, now);
-    const moving = remote ? (remoteTravel?.current.moving ?? (now < movingUntil.current)) : gait.moving;
     const aerialMode = aerialStateRef?.current.mode ?? "ground";
     const vertical = verticalTraversalRef?.current;
     const swimming = !sleeping && vertical?.layer === "water";
@@ -554,6 +566,19 @@ export function WildsExplorer({
     const landing = landingContactRef?.current;
     const compression = grounded && landing ? wildsLandingCompression(landing, now) * motion : 0;
     const dt = Math.min(delta, .05);
+    const airborne = aerialMode !== "ground" && !ledge;
+    // The boot plant clock can expire between two steering samples.
+    // Settle only the flight rig on release, never the world position.
+    if (!remote) {
+      if (!airborne) {
+        load.flight = 0;
+        movingUntil.current = 0;
+      } else if (!presenceMotion?.steeringRef.current && now >= movingUntil.current) {
+        load.flight = motion && load.flight > .001 ? THREE.MathUtils.damp(load.flight, 0, 15, dt) : 0;
+      }
+    }
+    const moving = remote ? (remoteTravel?.current.moving ?? (now < movingUntil.current))
+      : airborne ? load.flight > 0 : gait.moving;
     const drive = grounded && !remote ? gait.weight * (1 - slide) : 0;
     const stanceTarget = Number(grounded && !slide && (presenceMotion?.crouched ?? crouched));
     load.crouch = motion > 0 ? THREE.MathUtils.damp(load.crouch, stanceTarget, 22, dt) : stanceTarget;
@@ -608,7 +633,6 @@ export function WildsExplorer({
     const counter = load.lateral + restShift;
     const elbowRest = .095 + (running ? load.drive * .37 : load.drive * .096) * motion;
     const looseArm = grounded ? Math.sin(personalTime * 1.42) * .021 * (1 - load.drive) * motion : 0;
-    const airborne = aerialMode !== "ground" && !ledge;
     const equipmentControl=equipmentControlsRef?.current;
     const aiming=!sleeping&&!ledge&&!!heldCreationEquipment&&Boolean(equipmentControl&&(equipmentControl.aiming||now-equipmentControl.shotAt<180)||equipmentControl?.drawingAt!==null&&equipmentControl?.drawingAt!==undefined);
     if(aiming&&equipmentControl){facing.current=Math.atan2(-equipmentControl.aimDirection.x,-equipmentControl.aimDirection.z);if(facingRef)facingRef.current=facing.current;}
@@ -618,9 +642,10 @@ export function WildsExplorer({
     const lowerForFruit = gather?.gather?.low ? Math.max(leftPose.weight, rightPose.weight) : 0;
     const verticalVelocity = aerialStateRef?.current.verticalVelocity ?? 0;
     const breath = (playerBodyBreathExpansion(breathClock.current.kaiUPulse, Math.max(0, now - breathClock.current.observedAt)) - .5) * .036 * (1 + tiredness * .5) * readability.motionScale;
+    const flightDrive = remote ? Number(moving) : load.flight;
     const bodyPitch = sleepPose ? sleepPose.pitch : airborne
-        ? aerialMode === "glide" || moving ? -1.12 : verticalVelocity < -0.2 ? -0.32 : 0
-        : 0;
+      ? aerialMode === "glide" ? -1.12 : THREE.MathUtils.lerp(verticalVelocity < -.2 ? -.32 : 0, -1.12, flightDrive)
+      : 0;
     const nextPitch = remote && readability.motionScale !== 0
       ? THREE.MathUtils.damp(root.current.rotation.x, bodyPitch, 7, delta)
       : THREE.MathUtils.lerp(bodyPitch, swim.pitch, wet);
@@ -786,10 +811,11 @@ export function WildsExplorer({
         pose.reach = NaN;
         leftBoot.current.rotation.x = swim.left.ankle * wet;
         rightBoot.current.rotation.x = swim.right.ankle * wet;
+        const airHip = airborne ? THREE.MathUtils.lerp(.08, .46, flightDrive) : .08;
         const leftHip = sleeping ? 0 : jumping ? .12 + jumpTuck * .37
-          : grounded ? -legTravel * .7 + compression * .30 + stance * .95 : airborne && moving ? .46 : .08;
+          : grounded ? -legTravel * .7 + compression * .30 + stance * .95 : airHip;
         const rightHip = sleeping ? 0 : jumping ? .12 + jumpTuck * .22
-          : grounded ? legTravel * .7 + compression * .30 + stance * .95 : airborne && moving ? .46 : .08;
+          : grounded ? legTravel * .7 + compression * .30 + stance * .95 : airHip;
         const kneeTuck = sleeping ? 0 : jumping ? -.2 - jumpTuck * .47 : airborne ? -.28 : -compression * .61 - stance * 1.75;
         const swingPhase = grounded && moving ? (remote ? Math.cos(elapsed * 11.5) : gait.sway) * motion : 0;
         leftKnee.current.rotation.x = THREE.MathUtils.lerp(leftHip, swim.left.hip, wet);

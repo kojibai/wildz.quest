@@ -58,6 +58,7 @@ export function WildzWorldControls({
   companionProgress,
   cardConditions,
   cameraHeadingRef,
+  steeringRef,
   movementMode,
   cardOrder,
   commandItems,
@@ -107,6 +108,7 @@ export function WildzWorldControls({
   companionProgress: PlayState["companionProgress"];
   cardConditions: PlayState["adventureConditions"];
   cameraHeadingRef: RefObject<number>;
+  steeringRef?: MutableRefObject<boolean>;
   movementMode: WildsMovementMode;
   cardOrder: WildzCardSort;
   commandItems: readonly WildsCommandItem[];
@@ -403,6 +405,7 @@ export function WildzWorldControls({
         </div>
         <WildzDpad
           cameraHeadingRef={cameraHeadingRef}
+          steeringRef={steeringRef}
           cancelSignal={gestureCancelSignal}
           movementMode={movementMode}
           onInput={handleInput}

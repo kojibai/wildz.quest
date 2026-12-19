@@ -59,7 +59,7 @@ function mountDpad() {
     hasPointerCapture() { return false; }, releasePointerCapture() {}
   };
   const knob = { style: { transform: '' } };
-  const props = { cameraHeadingRef: { current: 0 }, movementMode: 'walk', cancelSignal: 0,
+  const props = { steeringRef: { current: false }, cameraHeadingRef: { current: 0 }, movementMode: 'walk', cancelSignal: 0,
     onInput: (input: Omit<(typeof inputs)[number], 'immediate'>, immediate: boolean) => { inputs.push({ ...input, immediate }); } };
   const render = () => {
     cursor = 0;
@@ -230,4 +230,25 @@ test('unmount cancels movement even while the active state commit is pending', (
   pad.initial.onPointerDown(pad.event()); pad.unmount(); pad.step();
   assert.equal(pad.inputs.length, 1);
   assert.equal(pad.frames.size, 0);
+});
+
+test('flight steering follows the live stick through the dead zone, release and interruptions', () => {
+  const pad = mountDpad();
+  const held = pad.props.steeringRef;
+  pad.initial.onPointerDown(pad.event());
+  assert.equal(held.current, true);
+  pad.initial.onPointerMove(pad.event(1, { clientX: 51 }));
+  assert.equal(held.current, false);
+  pad.initial.onPointerMove(pad.event());
+  assert.equal(held.current, true);
+  pad.send('pointerup', 2);
+  assert.equal(held.current, true);
+  pad.send('pointerup');
+  assert.equal(held.current, false);
+  pad.initial.onPointerDown(pad.event());
+  pad.send('pointercancel');
+  assert.equal(held.current, false);
+  pad.initial.onPointerDown(pad.event());
+  pad.unmount();
+  assert.equal(held.current, false);
 });

@@ -3784,6 +3784,7 @@ export function PlayCampaign({
       if (activeVistaId) setActiveVistaId(null);
       const liveAerialMode = aerialStateRef.current.mode;
       const airborne = liveAerialMode !== "ground";
+      presenceMotion.flightStickStep = airborne && presenceMotion.steeringRef.current;
       const lowerBody = presenceMotion.crouched && !airborne && verticalTraversalRef.current.layer === "ground"
         && !jumpTravelDispatching.current && aquaticPresentation.mode !== "swim";
       const movement = lowerBody
@@ -5746,6 +5747,7 @@ export function PlayCampaign({
               verticalReadout={verticalReadout}
               activeCard={activeAsset}
               cameraHeadingRef={cameraHeadingRef}
+              steeringRef={presenceMotion.steeringRef}
               cardConditions={state.adventureConditions}
               capabilityControls={quickCapabilityControls}
               capabilityContexts={activeCapabilityContexts}
