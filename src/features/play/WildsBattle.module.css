@@ -100,6 +100,11 @@
 .meta :global(.wilds-switch) { flex-basis: 142px; }
 .meta :global(.wilds-switch-toggle) { border-radius: 26px; background: #07241db0; gap: 4px; }
 .duel > footer { gap: 8px; }
+.duel .signal { display:inline-block; vertical-align:middle; color:#ffda8b; stroke-width:2.6; }
+@media (prefers-reduced-motion:no-preference) {
+  .duel .signal { animation: signal 1.6s ease-in-out infinite alternate; }
+}
+@keyframes signal { from { opacity:.62; } to { opacity:1; } }
 .duel :global(.wilds-pvp-fighters) > div { padding: 6px 2px; }
 .duel :global(.wilds-pvp-fighters) [role="progressbar"] { background:#051e1bd9; }
 .duel :global(.wilds-duel-line) { bottom: 29%; }

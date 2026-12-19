@@ -65,6 +65,8 @@ function controller(): WildsMultiplayerController {
     sendMessage: async () => null as never,
     offerChallenge: async () => null as never,
     answerChallenge: async () => null as never,
+    watchField: async () => {},
+    sendField: async () => { throw Error("No duel in this fixture"); },
     submitIntent: async () => null as never,
     dismissBattle: () => {},
     refresh: async () => {}

@@ -21,6 +21,7 @@ export type PvpFighter = {
 };
 
 export type PvpBattle = {
+  live?: import("./field-duel-simulation").LiveDuel;
   schema: "receiz.wilds_pvp_battle.v1";
   id: string;
   challengeId: string;
@@ -159,6 +160,7 @@ export function submitPvpIntent(battle: PvpBattle, actorId: string, intent: PvpI
   if (battle.phase !== "active") throw new Error("wilds_pvp_not_active");
   if (!battle.players[actorId]) throw new Error("wilds_pvp_actor_invalid");
   if (battle.usedIntentIds.includes(intentId)) throw new Error("wilds_pvp_intent_replayed");
+  if (battle.live) throw new Error("wilds_pvp_live_fight");
   if (battle.pendingIntents[actorId]) throw new Error("wilds_pvp_intent_already_submitted");
   if (intent.type === "dodge" && (!isFlank(intent.direction) ||
     battle.transcript.at(-1)?.actions.some(a => a.playerId === actorId && a.type === "dodge"))) throw new Error("wilds_pvp_intent_invalid");

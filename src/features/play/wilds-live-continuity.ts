@@ -69,6 +69,8 @@ export function preservesDuels(current: WildsMultiplayerRoom, next: WildsMultipl
     if (existing === candidate) continue;
     // A terminal match can leave the history window. While it is present a
     // later presence revision cannot rewrite the winner or any resolved turn.
+    if (existing.live && candidate && (!candidate.live || candidate.live.field.tick<existing.live.field.tick ||
+        existing.live.seats.some((seat,i)=>seat.seq>candidate.live!.seats[i]!.seq))) return false;
     if (existing.phase !== "active") {
       if (!candidate) continue;
       if (candidate.phase !== existing.phase || candidate.winnerId !== existing.winnerId ||

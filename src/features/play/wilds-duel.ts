@@ -62,7 +62,7 @@ export function projectFieldDuel({ battle, selfId, challenge }: FieldDuel, held?
     transcript:last ? [{ turn:last.turn, action:guards.player || guards.wild ? "guard" : "ability", detail:last.actions.map(a=>a.detail).join(" "),
       playerHp:player.actor.hp, wildHp:wild.actor.hp }] : []
   };
-  return {player, wild, frame, strikes, slots, guards, impact, damage, flanks, steps};
+  return {player, wild, frame, strikes, slots, guards, impact, damage, flanks, steps,live:battle.live};
 }
 
 // Reactions only describe accepted events. A pending choice cannot give away

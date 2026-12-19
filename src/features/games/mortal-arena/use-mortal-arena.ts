@@ -123,13 +123,25 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
   const [settlement, setSettlement] = useState<ArenaSettlement | null>(null);
   const [impact, setImpact] = useState<{ tick:number; hits:ArenaImpact[] }>();
   const movementRef = useRef({ x: 0, z: 0 });
-  const pulseRef = useRef<Partial<MortalArenaInput>>({});
+  const movementPulse=useRef<Partial<MortalArenaInput>>({});
+  const queued = useRef<{input:Partial<MortalArenaInput>; expires:number}[]>([]);
+  const pulse=useCallback((input:Partial<MortalArenaInput>)=>{
+    if(input.jump || input.swapTo!==undefined || input.contextTargetId){
+      Object.assign(movementPulse.current,input);
+      return;
+    }
+    const frame=projectionRef.current.session.canonical.frame;
+    if(queued.current.length===2)queued.current.pop();
+    queued.current.push({input,expires:frame+7});
+  },[]);
   const heldRef = useRef<Pick<MortalArenaInput, "guard" | "flee">>({});
   const settledMatchRef = useRef<string | null>(null);
   const initialState = useMemo(() => projectCanonicalArenaState(initial.session), [initial.session]);
   const previousView = useRef(initialState);
 
   const resetForPath = useCallback((nextPath: WildzArenaPath) => {
+    queued.current.length=0;
+    movementPulse.current={};
     const nextOpponent = requestedOpponent ?? projectCampaignOpponent(nextPath);
     const next = createMortalArenaSessionProjection({ roster, path: nextPath, opponent: nextOpponent, mode, mortalAdmission });
     setOpponent(nextOpponent);
@@ -181,10 +193,17 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
           // pointer event cannot move a one-shot action to a different frame.
           const movement = { ...movementRef.current };
           const held = { ...heldRef.current };
-          const pulse = pulseRef.current;
-          pulseRef.current = {};
           const current = projectionRef.current;
-          const next = advanceMortalArenaSessionFrames(current.session, due.steps, movement, held, pulse);
+          let next=current.session;
+          for(let i=0;i<due.steps && !next.canonical.terminal;i++){
+            const {frame,teams}=next.canonical;
+            const team=teams[0];
+            const action=team.fighters[team.activeAssetId]!.combat.action;
+            while(queued.current.length && queued.current[0]!.expires<=frame)queued.current.shift();
+            const input=action.kind==="idle"||frame>=action.recoverUntil?queued.current.shift()?.input:undefined;
+            next=advanceMortalArenaSessionFrames(next,1,movement,held,i===0?{...movementPulse.current,...input}:input??{});
+            if(i===0)movementPulse.current={};
+          }
           if (next !== current.session) {
             const view = projectCanonicalArenaState(next);
             const hits = arenaImpacts(previousView.current, view);
@@ -244,12 +263,13 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
       if (key === "s" || key === "arrowdown") movementRef.current.z = 1;
       if (key === "a" || key === "arrowleft") movementRef.current.x = -1;
       if (key === "d" || key === "arrowright") movementRef.current.x = 1;
-      if (key === " ") pulseRef.current.light = true;
-      if (key === "e") pulseRef.current.dodge = true;
-      if (key === "r") pulseRef.current.parry = true;
-      if (key === "f") pulseRef.current.focus = true;
-      if (key === "1") pulseRef.current.abilitySlot = 0;
-      if (key === "q") pulseRef.current.swapTo = swapIndex;
+      if(event.repeat)return;
+      if (key === " ") pulse({light:true});
+      if (key === "e") pulse({dodge:true});
+      if (key === "r") pulse({parry:true});
+      if (key === "f") pulse({focus:true});
+      if (key === "1") pulse({abilitySlot:0});
+      if (key === "q") pulse({swapTo:swapIndex});
       if (key === "shift") heldRef.current.guard = true;
     };
     const up = (event: KeyboardEvent) => {
@@ -260,10 +280,18 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
       if ((key === "d" || key === "arrowright") && movementRef.current.x > 0) movementRef.current.x = 0;
       if (key === "shift") heldRef.current.guard = false;
     };
+    const clear=()=>{
+      queued.current.length=0;
+      movementPulse.current={};
+      movementRef.current={x:0,z:0};
+      heldRef.current={};
+    };
+    window.addEventListener("blur",clear);
+    document.addEventListener("visibilitychange",clear);
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
-    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
-  }, [playable, swapIndex]);
+    return () => { window.removeEventListener("blur",clear);document.removeEventListener("visibilitychange",clear); window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
+  }, [playable, swapIndex,pulse]);
 
   const activeFighter = state.sides[0].fighters[state.sides[0].activeIndex]!;
   const rival = state.sides[1].fighters[state.sides[1].activeIndex]!;
@@ -280,7 +308,7 @@ export function useMortalArena({ active, roster, onCommit, requestedOpponent = n
     claimMortalAdmission,
     warning: projectMortalityWarning(activeFighter, Math.max(72, rival.power)),
     setMovement: (x: number, z: number) => { movementRef.current = { x, z }; },
-    pulse: (input: Partial<MortalArenaInput>) => { pulseRef.current = { ...pulseRef.current, ...input }; },
+    pulse,
     hold: (input: "guard" | "flee", activeHold: boolean) => { heldRef.current[input] = activeHold; },
     continuePath: () => resetForPath(path)
   };

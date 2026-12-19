@@ -1552,6 +1552,8 @@ function reduceWildsInputWithBreaths(state:PlayState,input:WildsInput):PlayState
   if(reduced===base&&input.type!=='energy-tick')return state;
   if(input.type==='train'&&reduced.cardXp===state.cardXp&&reduced.inventory===state.inventory)cost=0;
   if(input.type==='capture'&&reduced.inventory===state.inventory)cost=0;
+  if(input.type==='battle-action'&&input.action.type==='field'&&reduced.battle!==state.battle)
+    cost=.25*Math.max(0,(reduced.battle?.field?.actors[0].attacks??0)-(state.battle?.field?.actors[0].attacks??0));
   if(input.type==='battle-action'&&reduced.battle===state.battle)cost=0;
   if(input.type==='use-field-ability'&&reduced.inventory===state.inventory&&reduced.companionProgress===state.companionProgress)cost=0;
   if((input.type==='move'||input.type==='move-vector')&&reduced!==base){const distance=worldDistance(state.player,reduced.player),rise=Math.max(0,reduced.siteSpace.position.y-state.siteSpace.position.y);cost=distance*(input.type==='move-vector'&&input.mode==='run'?.09:.03)+rise*.2;}
@@ -2244,6 +2246,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       encounterSeed: state.encounter.hotspotId,
       player: {
         assetId: playerAsset.id,
+        formId: playerAsset.manifest.formId,
         name: playerAsset.manifest.name,
         element: creatureForm(playerAsset.manifest.formId)?.element,
         ...playerAsset.manifest.stats,

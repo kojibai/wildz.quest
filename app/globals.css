@@ -1405,6 +1405,7 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 }
 .wildz-pwa-notice > [role="status"] { pointer-events: none; }
 .wildz-pwa-notice button:not(.wildz-update) { min-height: 44px; color: #08291f; background: #a0efbf; cursor: pointer; }
+body:has(.wilds-battle, .wilds-pvp-battle, .mortal-arena-experience) .wildz-pwa-notice:not(:has(.wildz-update:disabled)),
 body:has(.wilds-stage:is(.is-world-tools-open,.is-command-panel-open), .wilds-event-toast.is-capture) .wildz-pwa-notice:not(:has(.wildz-update:disabled)) {
   visibility: hidden;
 }

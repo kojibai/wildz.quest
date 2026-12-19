@@ -1,3 +1,4 @@
+import {copyField, createField, fieldFighter, NEUTRAL, stepField, type FieldEvent, type FieldInput, type FieldState} from "./field-combat";
 import { clearSide, crossFinish, isFlank, type Flank, type AimedAbility, type Sidestep } from "./wilds-footwork";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 import { creatureForm } from "./creature-catalog";
@@ -43,7 +44,9 @@ export type BattleFighter = {
 };
 
 export type BattlePhase = "player_turn" | "wild_turn" | "capture_ready" | "captured" | "fled" | "defeated";
+export type FieldBatch = {type:"field"; seed:string; from:number; frames:FieldInput[]};
 export type BattleAction =
+  | FieldBatch
   | AimedAbility | Sidestep
   | { type: "guard" }
   | { type: "focus" }
@@ -51,6 +54,7 @@ export type BattleAction =
   | { type: "capture" };
 
 export type BattleTranscriptEntry = {
+  tick?:number; damage?:number;
   turn: number;
   action: BattleAction["type"];
   slot?: 0 | 1;
@@ -61,6 +65,8 @@ export type BattleTranscriptEntry = {
 };
 
 export type BattleState = {
+  field?:FieldState;
+  playerForm?:string;
   encounterSeed: string;
   phase: BattlePhase;
   turn: number;
@@ -199,6 +205,7 @@ export function startWildBattle(input: {
     phase: "player_turn",
     turn: 1,
     player: fighter(input.player, "player"),
+    ...(input.player.formId ? {playerForm:input.player.formId} : {}),
     wild,
     intent: intentFor(input.encounterSeed, wild.id, 1, tactics),
     ...(tactics ? { tactics } : {}),
@@ -213,7 +220,7 @@ export function battleTranscriptDigest(state: BattleState) {
 export function battleGrowthAwards(previous: BattleState, next: BattleState, options: { boss?: boolean } = {}): BattleGrowthAward[] {
   if (previous.phase === "capture_ready" || next.phase !== "capture_ready") return [];
   const digest = battleTranscriptDigest(next).slice(7, 23);
-  const abilityCount = next.transcript.filter((item) => item.action === "ability").length;
+  const abilityCount = next.transcript.filter((item) => item.action === "ability" && item.damage !== 0).length;
   const comeback = next.player.hpRatio <= 0.3;
   const awards: BattleGrowthAward[] = [{
     kind: "battle_win",
@@ -254,8 +261,48 @@ export function wildClearSide(state: BattleState) {
   return clearSide({ type:"ability", slot:state.intent.move?.slot ?? (state.intent.kind === "break" ? 1 : 0) });
 }
 
+function fieldStats(a:BattleFighter,b:BattleFighter,formId:string) {
+  const form=creatureForm(formId);
+  const kind=form && wildsBattleMoveForForm(form,1)[1];
+  return {id:a.id,hp:a.hp,power:a.power,guard:a.guard,speed:a.speed,
+    ranged:!form || kind==="throw" || kind==="dart",scale:elementEffectiveness(a.element,b.element)};
+}
+
+export function wildField(state:BattleState) {
+  if(state.field) return copyField(state.field);
+  const field=createField(state.encounterSeed,fieldStats(state.player,state.wild,state.playerForm ?? state.player.id),
+    fieldStats(state.wild,state.player,state.wild.id),true);
+  field.actors[0].energy=state.player.energy;
+  field.actors[0].focus=state.player.focus;
+  return field;
+}
+
+// The reducer replays inputs from its own predecessor. The renderer can never
+// supply HP, a winner, or a capture. Only contact appends combat history.
+function replayField(state:BattleState,batch:FieldBatch):BattleState {
+  if(batch.seed!==state.encounterSeed || batch.from!==(state.field?.tick??0) ||
+    !batch.frames.length || batch.frames.length>120) return state;
+  const field=wildField(state);
+  const events:FieldEvent[]=[];
+  for(const input of batch.frames) stepField(field,input,NEUTRAL,events);
+  const [a,b]=field.actors;
+  const player={...withHp(state.player,a.hp),energy:Math.floor(a.energy),focus:a.focus,combo:a.combo};
+  const wild=withHp(state.wild,b.hp);
+  const phase=!player.hp?"defeated":!wild.hp?"fled":wild.hpRatio<=.3?"capture_ready":"player_turn";
+  const entries=events.map((e,i):BattleTranscriptEntry=>{
+    const actor=e.side ? wild : player;
+    const detail=e.result==="parry"?"Perfect parry":e.result==="dodge"?"Clean dodge":e.result==="miss"?actor.name+" missed":
+      (e.result==="cross"?"Cross combo · ":e.result==="guard"?"Blocked · ":"")+actor.name+" · "+e.damage+" damage";
+    return {turn:state.turn+i,tick:e.tick,damage:e.damage,slot:e.slot,action:e.side?"field":"ability",detail,playerHp:player.hp,wildHp:wild.hp};
+  });
+  return {...state,field,player,wild,phase,turn:state.turn+entries.length,
+    transcript:entries.length?[...state.transcript,...entries]:state.transcript};
+}
+
 export function applyBattleAction(state: BattleState, action: BattleAction): BattleState {
   if (state.phase === "captured" || state.phase === "fled" || state.phase === "defeated") return state;
+  if (action.type==="field") return replayField(state,action);
+  if (state.field && action.type!=="switch" && action.type!=="capture") return state;
   if (action.type === "capture" && state.wild.hpRatio > 0.3) return state;
   const abilityCost = action.type === "ability" ? (action.slot === 0 ? 12 : 18) : 0;
   if (action.type === "ability" && state.player.energy < abilityCost) return state;
@@ -274,6 +321,16 @@ export function applyBattleAction(state: BattleState, action: BattleAction): Bat
   }
   if (action.type === "switch") {
     const player = fighter(action.player, "player");
+    if(state.field){
+      const field=copyField(state.field);
+      const prior=field.actors[0];
+      const replacement=fieldFighter(fieldStats(player,state.wild,action.player.formId??player.id),0);
+      replacement.x=prior.x;replacement.z=prior.z;
+      field.actors[0]=replacement;
+      field.actors[1].scale=elementEffectiveness(state.wild.element,player.element);
+      return {...state,field,player,playerForm:action.player.formId,turn:state.turn+1,
+        transcript:entry(state,"switch","Switched to "+player.name+".",player,state.wild)};
+    }
     const afterCounter = wildCounter(state, player, state.wild, "open", transcriptDigest);
     const phase = afterCounter.hp === 0 ? "defeated" : state.wild.hpRatio <= 0.3 ? "capture_ready" : "player_turn";
     const turn = state.turn + 1;
@@ -285,7 +342,7 @@ export function applyBattleAction(state: BattleState, action: BattleAction): Bat
     if (roll(state, "capture", transcriptDigest) <= chance) {
       return { ...state, phase: "captured", transcript: entry(state, "capture", "Capture locked.", state.player, state.wild) };
     }
-    const player = wildCounter(state, state.player, state.wild, "open", transcriptDigest);
+    const player = state.field ? state.player : wildCounter(state, state.player, state.wild, "open", transcriptDigest);
     const turn = state.turn + 1;
     return {
       ...state,

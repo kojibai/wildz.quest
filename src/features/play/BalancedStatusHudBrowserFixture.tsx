@@ -99,6 +99,8 @@ export function BalancedStatusHudBrowserFixture() {
     sendMessage: async () => null as never,
     offerChallenge: async () => null as never,
     answerChallenge,
+    watchField: async () => {},
+    sendField: async () => { throw Error("No duel in this fixture"); },
     submitIntent: async () => null as never,
     dismissBattle: () => {},
     refresh: async () => {}

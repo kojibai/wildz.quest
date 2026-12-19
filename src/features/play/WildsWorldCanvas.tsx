@@ -761,6 +761,7 @@ function WildsScene({
     // local mesh inside that last half metre, without changing input mode.
     const mesh=explorerMesh.current;
     if (!mesh) return;
+    if (isBattleTelemetryPhase(state.encounter.phase)) { mesh.visible=false; return; }
     mesh.getWorldPosition(explorerCenter);
     const eye=camera.position;
     const radius=mesh.visible ? .52 : .64;
@@ -1781,10 +1782,10 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
       <group ref={huntMotion}>
         <group ref={battleActor.node} name="wilds-battle-player-motion">
           <WildsCreatureActor leaderId={selectedAssetId} onCall={!hunting && !activeWorkSource && !combatant && mode==="follow" ? onCall : undefined} fieldExpression={expression} injuryCount={character?.injuries ?? condition?.injuries.length} grounded gait={gait} attentionYaw={attentionYaw} poseRef={presentationPose} battleAnchors={battleActor} accent={fighterAppearance?.palette.accent ?? card.accent} anatomy={fighterAppearance?.anatomy} cadenceMs={fighterAppearance?.cadenceMs} face={fighterAppearance?.face} familyId={fighterAsset?.manifest.familyId ?? card.id} formId={fighterAsset?.manifest.formId ?? formId} glow={fighterAppearance?.palette.glow ?? card.accent} identityToken={fighterAppearance?.fingerprint} locomotion={locomotion} morphology={fighterAppearance?.morphology} pose={hunting ? "attack" : capabilityPresentation?.actorPose ?? "curious"} primary={fighterAppearance?.palette.primary ?? card.color} secondary={fighterAppearance?.palette.secondary ?? card.color} />
+          {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
+            <BattleWorldTelemetry fighter={state.battle.player} position={[0, 1.9, 0]} side="player" feedback={feedback} />
+          ) : null}
         </group>
-        {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
-          <BattleWorldTelemetry fighter={state.battle.player} position={[0, 1.9, 0]} side="player" feedback={feedback} />
-        ) : null}
       </group>
       {capabilityPresentation ? <>
         <mesh position={[0, .035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -2698,16 +2699,16 @@ function EncounterSequence({ battleActor, feedback, state, terrainElevation, sit
         <group scale={encounter.phase === "capsule" ? 0.68 : encounter.phase === "sealed" || encounter.phase === "revealed" ? 0.01 : 1}>
           <Creature card={localCard} formId={encounter.formId} identity={encounter.discoveryIdentity} layer={placement?.layer} pose={pose} battleActor={battleActor} />
         </group>
+        {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
+          <BattleWorldTelemetry
+            captureReady={encounter.phase === "capture_ready"}
+            fighter={state.battle.wild}
+            position={[0, 2.15, 0]}
+            side="wild"
+            feedback={feedback}
+          />
+        ) : null}
       </group>
-      {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
-        <BattleWorldTelemetry
-          captureReady={encounter.phase === "capture_ready"}
-          fighter={state.battle.wild}
-          position={[0, 2.15, 0]}
-          side="wild"
-          feedback={feedback}
-        />
-      ) : null}
       <CaptureCapsule
         key={encounter.hotspotId}
         visible={encounter.phase === "capsule" || encounter.phase === "sealed" || encounter.phase === "revealed"}

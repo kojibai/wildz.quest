@@ -5,8 +5,29 @@ import styles from "./WildsBattle.module.css";
 
 // Mobile browsers can suppress the compatibility click for a second
 // finger. Route that press through the same enabled button exactly once.
+export function useCombatPress(stick?:BattleStick) {
+  const pressed = useRef(new WeakSet<HTMLButtonElement>());
+  return {
+    onPointerDownCapture(event:PointerEvent<HTMLElement>) {
+      const button = (event.target as Element).closest<HTMLButtonElement>("button:enabled");
+      if (!button || event.button !== 0) return;
+      if(button.matches(".mortal-arena-guard,.mortal-arena-flee"))return;
+      if(stick)stick.used=true;
+      event.preventDefault();
+      pressed.current.add(button);
+      button.click();
+    },
+    onClickCapture(event:MouseEvent<HTMLElement>) {
+      const button = (event.target as Element).closest<HTMLButtonElement>("button");
+      if (event.detail && button && pressed.current.delete(button)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+  };
+}
+
 export function useBattleButtons(stick:BattleStick) {
-  const pressed = useRef<HTMLButtonElement | null>(null);
   const group = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let pulse:Animation | undefined;
@@ -24,24 +45,7 @@ export function useBattleButtons(stick:BattleStick) {
   }, [stick]);
   return {
     ref:group,
-    onPointerDownCapture(event:PointerEvent<HTMLDivElement>) {
-      const button = (event.target as Element).closest<HTMLButtonElement>("button:enabled");
-      if (!button || event.button !== 0) return;
-      stick.used = true;
-      pressed.current = null;
-      if (event.pointerType === "touch") {
-        event.preventDefault();
-        pressed.current = button;
-        button.click();
-      }
-    },
-    onClickCapture(event:MouseEvent<HTMLDivElement>) {
-      if (event.detail && pressed.current && pressed.current.contains(event.target as Node)) {
-        pressed.current = null;
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    }
+    ...useCombatPress(stick)
   };
 }
 

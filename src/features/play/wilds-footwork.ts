@@ -17,11 +17,11 @@ export function footworkArc(phase: number) {
   return t * t * (3 - 2 * t);
 }
 
-// Ephemeral input only. The resolver receives one discrete intent per turn.
+// Ephemeral input shared by the HUD and the field renderer.
 type Windup = {seed:string; turn:number; began:number; side:number; guard:boolean; dodge:boolean};
 type FollowUp = {seed:string; turn:number; at:number; side:Flank};
 export const createBattleStick = () => ({
-  x:0, z:0, used:false,
+  x:0, z:0, used:false, live:null as import("./field-driver").FieldDriver|null,
   windup:null as Windup | null,
   follow:null as FollowUp | null,
   flash:null as (()=>void) | null

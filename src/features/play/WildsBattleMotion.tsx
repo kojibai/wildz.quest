@@ -1,5 +1,6 @@
 "use client";
 
+import { fieldMotion } from "./field-motion";
 import { footworkArc, markOpener, type BattleStick } from "./wilds-footwork";
 import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -91,10 +92,12 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
   suspended: boolean;
   control?: WildsBattleMotionControl;
   stick?:BattleStick;
-  duel?: Pick<ReturnType<typeof import("./wilds-duel").projectFieldDuel>, "strikes" | "slots" | "impact" | "damage" | "guards" | "flanks" | "steps">;
+  duel?: Pick<ReturnType<typeof import("./wilds-duel").projectFieldDuel>, "strikes" | "slots" | "impact" | "damage" | "guards" | "flanks" | "steps" | "live">;
   onDuelImpact?: () => void;
 }) {
   const inBattle = !!battle;
+  const renderField=useMemo(fieldMotion,[]);
+  const liveFrame=useRef<import("./field-driver").FieldDriver|null>(null);
   const effects = useMemo(() => inBattle ? createBattleEffects() : null, [inBattle]);
   useLayoutEffect(() => () => effects?.dispose(), [effects]);
   const previous = useRef<BattleState | null>(null);
@@ -123,6 +126,26 @@ export function WildsBattleMotion({ battle, player, wild, playerFormId, wildForm
     // The HTML commit can reach the render loop before Canvas reconciles it.
     const feedback = control?.feedback.getSnapshot();
     const current = feedback ? feedback.battle : battle;
+    // The HUD can release input one commit before the knockout is painted.
+    // Keep both mounts at the actual contact point for the result.
+    const finish=current && previous.current?.encounterSeed===current.encounterSeed &&
+      (!current.player.hp || !current.wild.hp) && liveFrame.current;
+    if(finish)finish.finish(duel?.live);
+    const live=finish||stick?.live;
+    if(current && live && live.duel===!!duel && effects){
+      motion.current=null;
+      liveFrame.current=live;
+      renderField(live,current,player,wild,playerFormId,wildFormId,camera,delta,reducedMotion,effects,control?.onImpact??onDuelImpact,stick?.flash);
+      if(previous.current!==current){previous.current=current;control?.onPresented(current);}
+      return;
+    }
+    if(liveFrame.current){
+      liveFrame.current=null;
+      resetActor(player);
+      resetActor(wild);
+      effects?.reset();
+      if(current?.field && current.phase==="captured"){previous.current=current;control?.onPresented(current);}
+    }
     // A refreshed challenge may supply the missing look mid-strike.
     // Rebind the actor without restarting or truncating the accepted beat.
     if (duel && current && previous.current?.encounterSeed === current.encounterSeed &&

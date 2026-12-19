@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SignalLow } from "lucide-react";
 import { createPortal } from "react-dom";
 import { BattlePad, useBattleButtons } from "./BattlePad";
-import { aimAbility, createBattleStick, type BattleStick } from "./wilds-footwork";
+import { useFieldCombat } from "./use-field-combat";
+import { createBattleStick, type BattleStick } from "./wilds-footwork";
 import { BattleGlyph } from "./BattleGlyph";
 import styles from "./WildsBattle.module.css";
 import { duelReaction } from "./wilds-duel";
@@ -123,28 +125,23 @@ export function WildsMultiplayer({
     catch { setNotice("Checking the challenge…"); await multiplayer.refresh(); }
     finally { setChallenging(false); }
   }
-  const ticket = battle ? battle.id + "/" + battle.turn : "";
+  const ticket = battle ? battle.id : "";
   const pending = useRef("");
   const [sending, setSending] = useState("");
   const [leaving, setLeaving] = useState("");
   const [failed, setFailed] = useState("");
-  const myIntentPending = Boolean(battle?.pendingIntents[multiplayer.selfId]) || sending === ticket;
-  async function move(intent: Parameters<WildsMultiplayerController["submitIntent"]>[1]) {
+  const live=useFieldCombat(stick,battle && battleModalOwned && battle.phase==="active" ?
+    {battle,selfId:multiplayer.selfId,send:multiplayer.sendField,watch:multiplayer.watchField}:null);
+  const energy=live.hud?.energy??50;
+  async function forfeit() {
     if (!battle || pending.current === ticket || battle.phase !== "active") return;
     pending.current = ticket;
-    const windup = {
-      seed:battle.seed, turn:battle.turn, began:performance.now(),
-      side:intent.type==="dodge" ? intent.direction : intent.type==="ability" ? intent.flank ?? 0 : 0,
-      guard:intent.type==="guard", dodge:intent.type==="dodge"
-    };
-    if (intent.type!=="concede") stick.windup = windup;
     setSending(ticket);
     setFailed("");
     setLeaving("");
     try {
-      await multiplayer.submitIntent(battle.id, intent);
+      await multiplayer.submitIntent(battle.id, {type:"concede"});
     } catch {
-      if (stick.windup===windup) stick.windup=null;
       setFailed(ticket);
       await multiplayer.refresh();
     } finally {
@@ -331,7 +328,7 @@ export function WildsMultiplayer({
       {battle && battleModalOwned && typeof document !== "undefined" ? createPortal((
         <section aria-labelledby="wilds-pvp-battle-title" aria-modal="true" className={`wilds-pvp-battle ${battle.phase} ${styles.duel}`} ref={battleDialogRef} role="dialog" tabIndex={-1}>
           <header>
-            <strong id="wilds-pvp-battle-title">Friendly duel · Turn {battle.turn}</strong>
+            <strong id="wilds-pvp-battle-title">Friendly duel{battle.phase!=="active" && " · Result"}</strong>
             {battle.phase === "active" && <button type="button" disabled={sending === ticket} onClick={() => setLeaving(ticket)}>Leave</button>}
           </header>
           <div className="wilds-pvp-fighters">
@@ -339,7 +336,8 @@ export function WildsMultiplayer({
               const mine = player.playerId === multiplayer.selfId;
               const hit = last?.actions.find(a => a.playerId !== player.playerId && a.damage > 0);
               return <div key={player.playerId} data-hurt={player.hp <= player.maxHp * .3} className={mine ? "self" : "opponent"}>
-                <span>{mine ? "You" : multiplayer.snapshot?.players.find(p => p.playerId === player.playerId)?.handle ?? "Rival"}</span>
+                <span>{!mine && battle.phase==="active" && live.hud?.delayed &&
+                  <SignalLow size={15} className={styles.signal} role="img" aria-label="Rival updates delayed" />} {mine ? "You" : multiplayer.snapshot?.players.find(p => p.playerId === player.playerId)?.handle ?? "Rival"}</span>
                 <strong>{player.card.name}</strong>
                 <div role="progressbar" aria-label={player.card.name + " health"} aria-valuemax={player.maxHp} aria-valuemin={0} aria-valuenow={player.hp}>
                   <i style={{ width: healthPercent(player.hp, player.maxHp) }} />
@@ -359,20 +357,20 @@ export function WildsMultiplayer({
               <button onClick={() => multiplayer.dismissBattle(battle.id)} type="button">Return to world</button>
             </div> : leaving === ticket ? <div className="wilds-pvp-actions exit">
               <button type="button" onClick={() => setLeaving("")}>Keep playing</button>
-              <button type="button" onClick={() => void move({type:"concede"})}>Forfeit duel</button>
+              <button type="button" onClick={() => void forfeit()}>Forfeit duel</button>
             </div> : <>
-              <small role="status">{failed === ticket && !battle.pendingIntents[multiplayer.selfId] ? "Move unconfirmed · Try again"
-                : battle.pendingIntents[multiplayer.selfId] ? "Waiting for opponent" : sending === ticket ? "Playing…" : "Choose your move"}</small>
+              <small>{failed === ticket ? "Couldn’t leave · Try again" :
+                (live.hud?.threat ? live.hud.threat + " · " : "") + energy + "/50 energy · " + (live.hud?.combo??0) + "×"}</small>
               <div className={styles.controls}>
-                <BattlePad stick={stick} enabled={!myIntentPending && !last?.actions.some(a=>a.playerId===multiplayer.selfId && a.type==="dodge")}
-                  hint={last?.actions.some(a=>a.playerId===multiplayer.selfId && a.type==="dodge")?"Recovering":"Flick to dodge"}
-                  onDodge={direction=>void move({type:"dodge",direction})}/>
+                <BattlePad stick={stick} enabled={live.hud?.dodge??true}
+                  hint={live.hud?.dodge===false?"Recovering":"Flick to dodge"}
+                  onDodge={direction=>live.press("dodge",direction)}/>
               <div {...buttons} className={`wilds-pvp-actions ${styles.actions}`}>
                 {battle.players[multiplayer.selfId]!.card.abilities.map((ability, slot) =>
-                  <button disabled={myIntentPending} key={slot} onClick={() => void move(aimAbility(stick,slot as 0|1,battle.seed,battle.turn))} type="button">
-                    <BattleGlyph move={slot === 0 ? "strike" : "skill"} /><strong>{ability.name}</strong><span>{ability.power} power</span>
+                  <button disabled={energy<(slot?18:12)} key={slot} onClick={() => live.press(slot?"heavy":"quick")} type="button">
+                    <BattleGlyph move={slot === 0 ? "strike" : "skill"} /><strong>{ability.name}</strong><span>{slot?18:12} energy</span>
                   </button>)}
-                <button disabled={myIntentPending} onClick={() => void move({type:"guard"})} type="button"><BattleGlyph move="guard" /><strong>Guard</strong><span>Block</span></button>
+                <button {...live.guard} onClick={() => live.press("guard")} type="button"><BattleGlyph move="guard" /><strong>Guard</strong><span>Hold · Parry</span></button>
               </div>
               </div>
             </>}

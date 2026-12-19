@@ -1,3 +1,4 @@
+import {runDuel,type DuelPacket} from "./field-duel-simulation";
 import {sameOrigin,type WorldPoint} from "./wilds-world-frame";
 import { readFieldPlay } from "./wilds-field-play";
 import { WildsFieldPresence, FIELD_PEER_LIMIT } from "./wilds-field-presence";
@@ -422,6 +423,36 @@ export function submitWildsBattleIntent(input: {
   const battle = input.intent.type === "concede"
     ? concedeFriendlyDuel(current, input.actorId, input.intentId)
     : submitPvpIntent(current, input.actorId, input.intent, input.intentId);
+  return saveBattle(room,battle,now);
+}
+
+export function fieldDuelView(roomKey:string,battleId:string,actorId:string){
+  const room=rooms().get(roomKey);
+  const battle=room?.battles.find(b=>b.id===battleId);
+  if(!room||!battle||!battle.playerOrder.includes(actorId)) throw Error("wilds_pvp_not_found");
+  return {live:battle.live,snapshot:snapshot(room)};
+}
+
+export function hasFieldDuel(roomKey:string,battleId:string) {
+  return rooms().get(roomKey)?.battles.some(b=>b.id===battleId) ?? false;
+}
+
+export function advanceFieldDuel(roomKey:string,battleId:string,actorId:string,packet:DuelPacket,now=Date.now()){
+  const room=rooms().get(roomKey);
+  const current=room?.battles.find(b=>b.id===battleId);
+  if(!room||!current)throw Error("wilds_pvp_not_found");
+  const battle=runDuel(current,actorId,packet,now);
+  if(battle===current) return {battle,snapshot:snapshot(room),changed:false};
+  if(battle.transcript===current.transcript){
+    const next={...room,revision:room.revision+1,updatedAt:battle.updatedAt,
+      battles:room.battles.map(b=>b===current?battle:b)};
+    rooms().set(roomKey,next);
+    return {battle,snapshot:packet.seen===battle.transcript.length?null:snapshot(next),changed:false};
+  }
+  return {...saveBattle(room,battle,battle.updatedAt),changed:true};
+}
+
+function saveBattle(room:WildsMultiplayerRoom,battle:PvpBattle,now:string) {
   // Retention is by completion order. A duel can outlive the entire history window.
   const battles = [...room.battles.filter(candidate => candidate.id !== battle.id), battle];
   const challenges = battle.phase === "settled"

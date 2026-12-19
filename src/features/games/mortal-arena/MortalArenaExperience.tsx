@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
+import { useCombatPress } from "../../play/BattlePad";
 import { Icons } from "@/components/icons";
 import { currentRevision } from "../../play/living-card-proof";
 import { isLivingCardAsset } from "../../play/living-card-types";
@@ -45,6 +46,7 @@ export function MortalArenaExperience({ card, roster, trainerFormId, opponent = 
   const player = arena.state.sides[0].fighters[arena.state.sides[0].activeIndex]!;
   const activeArenaCard = admittedRoster[arena.state.sides[0].activeIndex] ?? card;
   const rival = arena.state.sides[1].fighters[arena.state.sides[1].activeIndex]!;
+  const press=useCombatPress();
   const lastImpact = useRef(0);
   const lastWarning = useRef(arena.warning);
 
@@ -126,12 +128,12 @@ export function MortalArenaExperience({ card, roster, trainerFormId, opponent = 
           <MortalArenaTrackpad disabled={disabled} onJump={() => { arena.pulse({ jump: true }); haptic(10); }} onMove={arena.setMovement} />
           <small>Move · tap to jump</small>
         </section>
-        <section className="mortal-arena-combat-zone" aria-label="Primary combat actions">
+        <section {...press} className="mortal-arena-combat-zone" aria-label="Primary combat actions">
           <button className="mortal-arena-primary-strike" aria-label="Strike rival" disabled={disabled} onClick={() => { arena.pulse({ light: true }); haptic(18); }} type="button"><Icons.trophy size={24} /><span><strong>Strike</strong><small>Primary</small></span></button>
           <button className="mortal-arena-guard" aria-label="Guard while held" disabled={disabled} onPointerCancel={() => arena.hold("guard", false)} onPointerDown={() => { arena.hold("guard", true); haptic(12); }} onPointerLeave={() => arena.hold("guard", false)} onPointerUp={() => arena.hold("guard", false)} type="button"><Icons.seal size={19} /><span><strong>Guard</strong><small>Hold</small></span></button>
           <button className="mortal-arena-ability" aria-label={`Use ${activeArenaCard.manifest.abilityNames[0]}`} disabled={disabled} onClick={() => { arena.pulse({ abilitySlot: 0 }); haptic([20, 18, 28]); }} type="button"><Icons.pulse size={19} /><span><strong>{activeArenaCard.manifest.abilityNames[0]}</strong><small>Ability</small></span></button>
         </section>
-        <div className="mortal-arena-context-actions" aria-label="Context actions">
+        <div {...press} className="mortal-arena-context-actions" aria-label="Context actions">
           <button aria-label="Dodge through an attack window" disabled={disabled} onClick={() => { arena.pulse({ dodge: true }); haptic([9, 9]); }} type="button"><Icons.chevronUp size={17} /><span><strong>Dodge</strong><small>Evade</small></span></button>
           <button aria-label="Parry during the rival attack window" disabled={disabled} onClick={() => { arena.pulse({ parry: true }); haptic([8, 12, 18]); }} type="button"><Icons.seal size={17} /><span><strong>Parry</strong><small>Timing</small></span></button>
           <button aria-label="Focus and read the rival" disabled={disabled} onClick={() => { arena.pulse({ focus: true }); haptic(10); }} type="button"><Icons.pulse size={17} /><span><strong>Focus</strong><small>Read</small></span></button>

@@ -87,7 +87,7 @@ function createStrike() {
   label.visible = false;
   return {
     label, tint:new Color(), start:new Vector3(), tip:new Vector3(), point:new Vector3(),
-    gesture:null as WildsBattleGesture | null, elapsed:0, phase:0, force:1, guarded:false, focused:false,
+    gesture:null as WildsBattleGesture | null, elapsed:0, phase:0, force:1, guarded:false, focused:false, landed:false,
     print(damage:number) {
       if (!ctx || !texture || !(damage > 0)) return;
       ctx.clearRect(0,0,256,112);
@@ -241,6 +241,12 @@ export function createBattleEffects() {
       batch.mesh.visible=false;
       for (const hit of both) { hit.gesture=null; hit.label.visible=false; }
     },
+    miss(side:WildsBattleSide) {
+      const hit=slots[side];
+      // Let the moving tip dissipate through follow-through. Only a
+      // confirmed contact may produce a burst or a damage number.
+      if(hit.elapsed<0)hit.elapsed=0;
+    },
     launch(side:WildsBattleSide, gesture:WildsBattleGesture, position:Vector3, force:number) {
       const hit=slots[side];
       hit.start.copy(position);
@@ -250,6 +256,7 @@ export function createBattleEffects() {
       hit.force=force;
       hit.phase=0;
       hit.elapsed=-1;
+      hit.landed=false;
       hit.label.visible=false;
     },
     trace(side:WildsBattleSide, tip:Vector3, phase:number) {
@@ -259,6 +266,7 @@ export function createBattleEffects() {
     contact(side:WildsBattleSide, point:Vector3, damage:number, guarded:boolean, focused:boolean) {
       const hit=slots[side];
       hit.point.copy(point);
+      hit.landed=true;
       hit.elapsed=0;
       hit.guarded=guarded;
       hit.focused=focused;
@@ -273,6 +281,11 @@ export function createBattleEffects() {
         const age=hit.elapsed;
         if (!reduced && age<.16) trail(hit,g,1-Math.max(0,age)/.16);
         if (age<0) continue;
+        if (!hit.landed) {
+          hit.elapsed+=delta;
+          if(hit.elapsed>=.16)hit.gesture=null;
+          continue;
+        }
         if (!reduced && age<.38) burst(hit,g,age/.38);
         if (hit.label.visible) {
           const label=hit.label;

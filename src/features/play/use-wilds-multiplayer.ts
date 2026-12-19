@@ -1,4 +1,5 @@
 "use client";
+import {readFieldFeed,type WatchField} from "./field-feed";
 import {sameOrigin,worldCoordinate,type WorldPoint} from "./wilds-world-frame";
 import { wildzJsonUploadBody } from "../../lib/performance/wildz-json-upload";
 import { sameWildzPlayerCoordinate } from "../../lib/receiz/wildz-player-coordinate";
@@ -623,7 +624,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
 
   // Only a duel or outstanding invitation needs faster room reads. No
   // overlapping polls, additional card uploads or work per animation frame.
-  const pollMs = openBattle ? (openBattle.pendingIntents[selfId] ? 250 : 750) : offered ? 500 : 0;
+  const pollMs = !openBattle && offered ? 500 : 0;
   useEffect(() => {
     if (!input.enabled || !pageVisible || !pollMs) return;
     let stopped = false;
@@ -762,6 +763,32 @@ export function useWildsMultiplayer(input: WalkingInputs & {
     sendMessage: (text: string) => post("message", { text }),
     offerChallenge,
     answerChallenge: (challengeId: string, action: "accept" | "decline") => post("challenge", { action, challengeId, card: input.activeCard, cardAdmission: input.cardAdmission }),
+    watchField: (async (battleId,onLive,signal)=>{
+      const sender=actor.current;
+      const response=await fetch("/api/wilds/multiplayer/battle",{
+        method:"POST",headers:{"content-type":"application/json"},signal,
+        body:JSON.stringify({roomKey,guestId,battleId,watch:true})
+      });
+      if(!response.ok||!response.body)return;
+      await readFieldFeed(response.body,({live,snapshot})=>{
+        if(signal.aborted || sender!==actor.current || roomKey!==room.current)return;
+        if(live)onLive(live);
+        // The frame loop stops sending after a confirmed knockout. Keep
+        // contact and result updates at normal priority, even on a busy HUD.
+        if(snapshot)receive(snapshot);
+      });
+    }) satisfies WatchField,
+    sendField: async (battleId:string, packet:import("./field-duel-simulation").DuelPacket) => {
+      const sender=actor.current;
+      const result=await jsonRequest<{live:import("./field-duel-simulation").LiveDuel; snapshot:WildsMultiplayerSnapshot|null}>(
+        "/api/wilds/multiplayer/battle", {
+          method:"POST", headers:{"content-type":"application/json"}, signal:AbortSignal.timeout(8000),
+          body:JSON.stringify({roomKey,guestId,battleId,packet})
+        });
+      if(sender!==actor.current || roomKey!==room.current) throw Error("wilds_duel_changed");
+      if(result.snapshot)receive(result.snapshot);
+      return result.live;
+    },
     submitIntent: (battleId: string, intent: PvpIntent | { type: "concede" }) => post("battle", { battleId, intent, expectedTurn:activeBattle?.turn, intentId: crypto.randomUUID() }),
     dismissBattle,
     refresh
