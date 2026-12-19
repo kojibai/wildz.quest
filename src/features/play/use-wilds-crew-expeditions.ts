@@ -66,6 +66,7 @@ export function createWildsCrewExpeditionGuard(readScope:()=>Scope) {
 }
 
 export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;cards:readonly PortableCardAsset[];custody?:WildzCrewCustody|null;enabled?:boolean;
+  hasScheduledContinuity?: boolean;
   accompanyingAssetIds?:readonly string[];
   siteRuntime:WildsSiteRuntimeProjection;obstacles:readonly WildsTerrainObstacle[];
   feedback:(message:string)=>void;onFinished:(assetId:string)=>void;onResumed?:(assetId:string)=>void}) {
@@ -79,7 +80,11 @@ export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;card
   const activeTrips=useRef(new Map<string,WildsCrewExpeditionTicket>());
   const [activeTripRevision,setActiveTripRevision]=useState(0);
   const protect=(ticket:WildsCrewExpeditionTicket)=>{activeTrips.current.set(ticket.assetId,ticket);setActiveTripRevision(v=>v+1);};
-  const release=(ticket:WildsCrewExpeditionTicket)=>{if(activeTrips.current.get(ticket.assetId)===ticket){activeTrips.current.delete(ticket.assetId);setActiveTripRevision(v=>v+1);}};
+  const release = (ticket: WildsCrewExpeditionTicket, notify = true) => {
+    if (activeTrips.current.get(ticket.assetId) !== ticket) return;
+    activeTrips.current.delete(ticket.assetId);
+    if (notify) setActiveTripRevision(v => v + 1);
+  };
   const rows=useRef(new Map<string,WildsCrewExpedition>());
   const guard=useRef<ReturnType<typeof createWildsCrewExpeditionGuard>|null>(null);
   if(!guard.current)guard.current=createWildsCrewExpeditionGuard(()=>latest.current);
@@ -183,7 +188,15 @@ export function useWildsCrewExpeditions(input:{owner:string;state:PlayState;card
             const result = results[index]!;
             if (result.status === "rejected") throw result.reason;
             const row = result.value;
-            if (!g.valid(ticket) || !row) { release(ticket); return; }
+            if (!g.valid(ticket)) { release(ticket); return; }
+            if (!row) {
+              // The physical readers see the live map. Only the care timer
+              // and queued growth effects subscribe to activeTripRevision.
+              // When either gains work it also runs on its own dependency.
+              const live = latest.current;
+              release(ticket, live.hasScheduledContinuity !== false || live.state.pendingTravelGrowthEvents.length > 0);
+              return;
+            }
             if (row.proofDigest !== ticket.proofDigest) {
               release(ticket);
               setReports(old => ({...old, [ticket.assetId]: row.phase === "completed" ? "Earlier trip has ended. Its history is preserved." : "Earlier trip belongs to another card proof. Choose Roam to start a new trip, or Recall to end it."}));

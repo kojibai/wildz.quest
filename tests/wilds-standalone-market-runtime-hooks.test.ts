@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { useWildsCrewExpeditions } from "../src/features/play/use-wilds-crew-expeditions";
 import { prepareWildsSiteRuntime } from "../src/features/play/wilds-site-runtime";
 import { useWildsResourceGameplayCapture } from "../src/features/play/useWildsResourceGameplayCapture";
-import { applyWildsInput, initialPlayState, type WildsInput } from "../src/features/play/game-state";
+import { applyWildsInput, createOwnerBoundInitialPlayState, initialPlayState, type WildsInput } from "../src/features/play/game-state";
 import { createPlayerBreaths } from "../src/features/play/player-breath-energy";
 import { createWildsNourishmentState, wildsNourishmentPlantsForTile, wildsNourishmentSourceAt } from "../src/features/play/wilds-nourishment";
 import { defaultContinuityDatabase } from "../src/lib/receiz/wildz-active-identity";
@@ -11,6 +11,57 @@ import { readWildsResourceGameplayHistoryV128 } from "../src/lib/receiz/wilds-re
 import { mountPanelComponent } from "./support/panel-component-harness";
 import { createMemoryWildzContinuityDatabase } from "./support/memory-wildz-continuity-database";
 import type { WildsWorldOutboxEntry } from "../src/features/play/wilds-world-outbox";
+
+test("empty trip reads always release protection and only wake subscribed settlement work", async t => {
+  const owner = "travel_player";
+  const state = createOwnerBoundInitialPlayState(owner, "2026-07-13T11:00:00.000Z");
+  const queued = applyWildsInput({ ...state, player: { x: 7.9, z: 0 } }, { type: "move", direction: "east" });
+  assert.ok(queued.pendingTravelGrowthEvents.length);
+  let reads = 0;
+  function request(result: unknown) {
+    const event = Object.assign(new EventTarget(), { result });
+    queueMicrotask(() => event.dispatchEvent(new Event("success")));
+    return event;
+  }
+  // Model only an absent row at the IndexedDB boundary. Exercise the real
+  // window reader, ticket matching and hook effects.
+  const database = Object.assign(new EventTarget(), {
+    transaction() {
+      const tx = Object.assign(new EventTarget(), {
+        objectStore: () => ({ get() { reads++; return request(undefined); } })
+      });
+      queueMicrotask(() => tx.dispatchEvent(new Event("complete")));
+      return tx;
+    }
+  });
+  for (const [key, value] of Object.entries({
+    window: { setInterval: () => 1, clearInterval() {} },
+    indexedDB: { open: () => request(database) }
+  })) {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => prior ? Object.defineProperty(globalThis, key, prior) : Reflect.deleteProperty(globalThis, key));
+  }
+  const siteRuntime = prepareWildsSiteRuntime({ version: "wildz.site-physical-neighborhood.v1", regionX: 0, regionZ: 0,
+    sites: [], surfaces: [], solids: [], mountainFields: [], ceilings: [], portals: [], waterVolumes: [], encounterVolumes: [] });
+  for (const [current, hasScheduledContinuity, expected] of [[state, false, 1], [state, true, 2], [queued, false, 2]] as const) {
+    let trips!: ReturnType<typeof useWildsCrewExpeditions>;
+    const panel = mountPanelComponent(() => {
+      trips = useWildsCrewExpeditions({ owner, state: current, cards: current.inventory, hasScheduledContinuity,
+        siteRuntime, obstacles: [], feedback: message => assert.fail(message), onFinished: () => assert.fail() });
+      return null;
+    });
+    try {
+      panel.render({}); panel.flushEffects();
+      assert.equal(trips.activeTrips.current.size, 1);
+      await new Promise(resolve => setImmediate(resolve));
+      panel.render({});
+      assert.equal(trips.activeTrips.current.size, 0);
+      assert.equal(trips.activeTripRevision, expected);
+    } finally { panel.unmount(); }
+  }
+  assert.equal(reads, 3);
+});
 
 test("standalone commerce allocates no expedition scheduler and enabling gameplay restores that lifecycle", () => {
   const timers = new Set<number>(), descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");

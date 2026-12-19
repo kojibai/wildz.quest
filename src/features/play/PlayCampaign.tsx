@@ -2223,6 +2223,7 @@ export function PlayCampaign({
   const crewControlScope = useRef({ owner: ownerReceizId, inventory: state.inventory, custody: crewCustody });
   crewControlScope.current = { owner: ownerReceizId, inventory: state.inventory, custody: crewCustody };
   const crewExpeditions = useWildsCrewExpeditions({ enabled: !marketOnly, owner: ownerReceizId, state, cards: crewCards, custody: crewCustody,
+    hasScheduledContinuity: continuitySchedule.length > 0,
     accompanyingAssetIds, siteRuntime, obstacles: livingPhysicalObstacles,
     feedback: showWorldFeedback,
     onResumed: assetId => setState(current => current.crewPreferences?.ownerReceizId === ownerReceizId && current.crewPreferences.byAssetId[assetId] === "roam" ? current

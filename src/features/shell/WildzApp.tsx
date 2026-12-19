@@ -124,13 +124,18 @@ import {
 import { createWildzRuntimeCheckpointStore } from '@/features/play/wildz-runtime-checkpoint-store';
 import Image from "next/image";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { startTransition, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import {useRouter} from "next/navigation";
 
 // Keep the campaign in the entry bundle for offline opening. Evaluate its
 // module in a separate task while the local database is opening.
-const campaign = createPrewarmedPanel(() =>
-  import(/* webpackMode: "eager" */ "@/features/play/PlayCampaign").then(module => module.PlayCampaign));
+const campaign = createPrewarmedPanel(async () => {
+  // The campaign also imports the renderer. Give its module graph a
+  // separate task instead of evaluating both in one blocking stack.
+  await import(/* webpackMode: "eager" */ "../play/WildsWorldCanvas");
+  await yieldWildzForeground();
+  return (await import(/* webpackMode: "eager" */ "@/features/play/PlayCampaign")).PlayCampaign;
+});
 const PlayCampaign = campaign.Panel;
 const loadWildzProfileSheet = () => import("@/features/profile/WildzProfileSheet").then((module) => module.WildzProfileSheet);
 const loadWildzVaultSheet = () => import("@/features/profile/WildzVaultSheet").then((module) => module.WildzVaultSheet);
@@ -970,8 +975,12 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       });
       const initialLook = await openingLook;
       if (!active) return;
-      if(initialLook)setWorn(initialLook);
-      acceptSnapshot(snapshot);
+      // Keep the complete initial projection together. React may yield
+      // between components while mounting the hidden stage.
+      startTransition(() => {
+        if (initialLook) setWorn(initialLook);
+        acceptSnapshot(snapshot);
+      });
       if (durableOwner) void runtimeCheckpointStore.retainDurableAtlas({ keyId: snapshot.session.keyId, actorId: snapshot.session.actorId,
         restoreEpoch: snapshot.restoreEpoch, playState: checkpointBaseline }).catch(() => undefined);
       if (snapshot.playState.inventory !== checkpointBaseline.inventory && snapshot.playerContinuity) {

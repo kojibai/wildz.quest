@@ -1,4 +1,5 @@
 import { LinearSRGBColorSpace, NoToneMapping, Object3D, type Camera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from "three";
+import { yieldWildzForeground } from "../../lib/performance/wildz-foreground-yield";
 
 type PrewarmRenderer = Pick<WebGLRenderer, "extensions" | "compile" | "getRenderTarget" | "getActiveCubeFace" | "getActiveMipmapLevel" | "setRenderTarget" | "toneMapping">;
 
@@ -26,7 +27,9 @@ export function prepareWildsFirstDraw(
   scene: Scene,
   camera: Camera,
   schedule: (task: () => void) => () => void,
-  onPrepared: (linked: boolean) => void
+  onPrepared: (linked: boolean) => void,
+  now: () => number = () => performance.now(),
+  yieldSubmission: () => Promise<void> = yieldWildzForeground
 ): () => void {
   let cancelled = false, finished = false;
   let cancelScheduled: (() => void) | undefined;
@@ -55,20 +58,36 @@ export function prepareWildsFirstDraw(
         else cancelScheduled = schedule(check);
       } catch { finish(); }
     };
-    cancelScheduled = schedule(() => {
+    const submitted = new WeakSet<Object3D>();
+    const submit = () => {
       cancelScheduled = undefined;
       if (cancelled) return;
       try {
         if (context.isContextLost()) { finish(); return; }
-        // Three.compile walks hidden descendants too. Let the cooperative
-        // pass handle those. Keep the real target scene for lights and fog,
-        // and never detach or change visibility on a live object.
-        if (scene.getObjectByProperty("visible", false)) {
+        // Start linking in the commit microtask. Bound this first slice so
+        // mounting meshes and compiling every program cannot monopolize the
+        // same frame. Revisit the live scene, never detached mesh references.
+        if (scene.children.length) {
+          const deadline = now() + 4;
+          let spent = false, more = false;
           const visible = new Object3D();
           visible.traverse = visit => scene.traverseVisible(object => {
-            if (object.layers.test(camera.layers)) visit(object);
+            if (more || !object.layers.test(camera.layers) || submitted.has(object)) return;
+            const drawable = object as Object3D & { material?: unknown };
+            if (!drawable.material) return;
+            if (spent) { more = true; return; }
+            visit(object);
+            submitted.add(object);
+            spent = now() >= deadline;
           });
           renderer.compile(visible, camera, scene);
+          if (more) {
+            context.flush?.();
+            // Linking can overlap the next batch. Only the GPU completion
+            // probe needs a display frame. submit checks cancellation again.
+            void yieldSubmission().then(submit, () => finish());
+            return;
+          }
         } else {
           renderer.compile(scene, camera);
         }
@@ -78,7 +97,8 @@ export function prepareWildsFirstDraw(
         if (pending.length) context.flush?.();
         check();
       } catch { finish(); }
-    });
+    };
+    cancelScheduled = schedule(submit);
   } catch { finish(); }
   return stop;
 }

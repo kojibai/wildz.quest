@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { WildzApp } from "@/features/shell/WildzApp";
+import { WildzApp } from "@/features/shell/WildzGameEntry";
 import { WILDZ_PRODUCT } from "@/lib/wildz/product";
 
 export const metadata = { alternates: { canonical: "/" } };
@@ -69,6 +69,7 @@ const structuredData = {
 export default function HomePage() {
   return (
     <>
+      <link rel="preconnect" href="https://receiz.com" crossOrigin="anonymous" />
       <section className="sr-only" aria-labelledby="wildz-search-title">
         <h1 id="wildz-search-title">Wildz living creature adventure game</h1>
         <p>Catch one-of-one living creatures shaped by their discovery moment. Explore an endless browser world, talk with intelligent companions, train, bond, evolve, breed, battle, trade, and carry each verified creature card across devices.</p>

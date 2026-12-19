@@ -66,7 +66,7 @@ import { WildsContinuousConstruction } from "./WildsContinuousConstruction";
 import type { WildsBlueprintPlacement } from "./wilds-world-construction";
 import { CaptureCapsule } from "./CaptureCapsule";
 import { createBattleMeterLayout } from "./battle-meter-layout";
-import { createContext, Suspense, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type MutableRefObject, type ReactNode } from "react";
+import { createContext, startTransition, Suspense, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type MutableRefObject, type ReactNode } from "react";
 import { Canvas, events as createPointerEvents, flushSync as flushCanvas, useFrame, useThree } from "@react-three/fiber";
 import type { WildsConstructionTerrainPad } from "./wilds-construction-terrain";
 import { Html, OrbitControls, Sparkles } from "@react-three/drei";
@@ -421,17 +421,26 @@ export function WildsWorldCanvas({
         <WildsEmbodiedAudioContext.Provider value={embodiedAudioSources ?? null}>
         <WildsGraphicsLifecycle />
         {onFrameSample ? <WildsFrameReporter onFrameSample={onFrameSample} /> : null}
-        <Suspense fallback={null}>
+        <OpeningScene>
           <WildsFirstDrawPreparation onPrepared={setStartupPrepared} suspended={!!suspended} />
           <WildsFirstFrame onReady={onWorldReady} />
           {startupPrepared ? <WildsShaderPrewarm /> : null}
           <ImmediateMovementScene scene={scene} expedited={expedited} />
-        </Suspense>
+        </OpeningScene>
         </WildsEmbodiedAudioContext.Provider>
         </FieldContext.Provider>
       </Canvas>
     </div>
   );
+}
+
+// Fiber's initial root update otherwise builds every mesh in one blocking
+// task. Mount the scene concurrently inside that same root. The preparation
+// and readiness observers mount with the complete scene, never an empty one.
+function OpeningScene({ children }: { children: ReactNode }) {
+  const [mounted, setMounted] = useState(false);
+  useLayoutEffect(() => { startTransition(() => setMounted(true)); }, []);
+  return mounted ? <Suspense fallback={null}>{children}</Suspense> : null;
 }
 
 type WildsSceneRevision = { order: number; content: ReactNode };

@@ -2,9 +2,30 @@
 const { chromium } = require("playwright");
 const { mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const assert = require("node:assert/strict");
-const origin = "http://127.0.0.1:3271";
 const directory = "output/playwright/first-move";
 const receipt = readFileSync("tests/support/receiz-kai-receipt.json", "utf8");
+
+function report(results) {
+  const median = values => {
+    const sorted = values.sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  };
+  console.table(["new", "cold", "offline"].map(mode => {
+    const runs = results.filter(run => run.mode === mode);
+    const gaps = runs.flatMap(({ t, frames }) => frames.filter(([at]) => at < t.redraw).map(([, ms]) => ms));
+    const playable = runs.flatMap(({ t, frames }) => frames.filter(([at]) => at >= t.world && at < t.world + 1000));
+    return {
+      mode, runs: runs.length, worldMs: median(runs.map(({ t }) => t.world)),
+      movementMs: median(runs.map(({ t }) => t.redraw)),
+      touchMs: median(runs.map(({ t }) => t.redraw - t.touch)),
+      worstTouchMs: Math.max(...runs.map(({ t }) => t.redraw - t.touch)),
+      over50: gaps.filter(ms => ms > 50).length, over100: gaps.filter(ms => ms > 100).length,
+      worstGapMs: Math.max(...gaps), excessMs: gaps.reduce((sum, ms) => sum + Math.max(0, ms - 50), 0),
+      playableOver50: playable.filter(([, ms]) => ms > 50).length
+    };
+  }));
+}
 
 function measureOpening(receipt) {
   // Use the same signed, counterless test receipt as the SDK cold-reopen test.
@@ -90,7 +111,7 @@ function measureOpening(receipt) {
   }, true);
 }
 
-async function sample(context, mode, screenshot) {
+async function sample(context, origin, mode, screenshot) {
   await context.setOffline(mode === "offline");
   const page = await context.newPage(), errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -147,16 +168,21 @@ async function sample(context, mode, screenshot) {
 }
 
 async function main() {
-  const [label = "run", count = "7"] = process.argv.slice(2);
+  const [label = "run", count = "7", option] = process.argv.slice(2);
   assert.match(label, /^[a-zA-Z0-9_-]+$/);
+  assert.ok(option === undefined || option === "--compare");
   assert.ok(Number.isSafeInteger(+count) && +count > 0);
   mkdirSync(directory, { recursive: true });
   const browser = await chromium.launch({ channel: "chrome", args: ["--enable-gpu", "--ignore-gpu-blocklist", "--enable-precise-memory-info"] });
-  const results = [];
+  const builds = [{ label, origin: "http://127.0.0.1:3271", results: [] }];
+  if (option === "--compare") builds.unshift({ label: label + "-base", origin: "http://127.0.0.1:3272", results: [] });
   const desktop = label.includes("desktop");
   try {
     console.log(browser.version());
-    for (let i = 0; i < +count; i++) {
+    // Reverse the order after each pair so both builds run first under
+    // comparable machine load. Every run still gets an isolated profile.
+    for (let i = 0; i < +count; i++) for (const { label: name, origin, results } of i % 2 ? [...builds].reverse() : builds) {
+      console.log(name, i + 1);
       const context = await browser.newContext({
         viewport: desktop ? { width: 1366, height: 768 } : { width: 390, height: 844 },
         isMobile: !desktop, hasTouch: true, deviceScaleFactor: desktop ? 1 : 2
@@ -167,11 +193,11 @@ async function main() {
           ? route.continue() : route.fulfill({ status: 503, json: { ok: false } });
       });
       for (const mode of ["new", "cold", "offline"]) {
-        const result = await sample(context, mode, i === 0 && directory + "/" + label + "-" + mode + ".jpg");
+        const result = await sample(context, origin, mode, i === 0 && directory + "/" + name + "-" + mode + ".jpg");
         if (mode === "offline") assert.equal(result.before, results.at(-1).after);
         results.push(result);
         console.log(i, mode, result.t.world, result.t.redraw, result.t.redraw - result.t.touch, result.importMs ?? "");
-        writeFileSync(directory + "/" + label + ".json", JSON.stringify(results));
+        writeFileSync(directory + "/" + name + ".json", JSON.stringify(results));
         if (mode === "new") {
           // Keep IndexedDB and its non-exportable keys. Routing disables the
           // HTTP cache. Drop only this disposable profile's app shell.
@@ -182,6 +208,10 @@ async function main() {
         }
       }
       await context.close();
+    }
+    for (const build of builds) {
+      console.log(build.label);
+      report(build.results);
     }
   } finally { await browser.close(); }
 }

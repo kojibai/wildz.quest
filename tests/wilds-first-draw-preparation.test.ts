@@ -137,6 +137,39 @@ test("only visible camera layers hold the first frame and live scene ownership s
   stop();
 });
 
+test("heavy submission yields between visible meshes and never compiles a detached child", async () => {
+  const f = fixture();
+  const scene = new Scene(), camera = new Camera();
+  const first = new Mesh(), removed = new Mesh(), last = new Mesh();
+  scene.add(first, removed, last);
+  const tasks: (() => void)[] = [], visited: Object3D[] = [], outcomes: boolean[] = [];
+  let now = 0;
+  const renderer = {
+    ...f.renderer,
+    compile(source: Object3D, view: Camera, target: Scene) {
+      assert.equal(target, scene);
+      assert.equal(view, camera);
+      source.traverse(object => { visited.push(object); now += 5; });
+    }
+  };
+  const stop = preparation.prepareWildsFirstDraw(renderer as unknown as WebGLRenderer, scene, camera,
+    run => { tasks.push(run); return () => {}; }, linked => outcomes.push(linked), () => now, () => Promise.resolve());
+  tasks.shift()!();
+  assert.deepEqual(visited, [first]);
+  assert.equal(f.queries.length, 0);
+  scene.remove(removed);
+  assert.equal(tasks.length, 0, "submitting another batch does not wait for a display frame");
+  await Promise.resolve();
+  assert.deepEqual(visited, [first, last]);
+  assert.deepEqual(outcomes, []);
+  assert.equal(f.queries.length, 2);
+  f.handles.forEach(handle => f.ready.add(handle));
+  tasks.shift()!();
+  assert.deepEqual(outcomes, [true]);
+  assert.equal(tasks.length, 0);
+  stop();
+});
+
 test("first draw submits after commit without a paint delay and polls at most once per frame", async () => {
   const frames = new Map<number, FrameRequestCallback>();
   let id = 0;
