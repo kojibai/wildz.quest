@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useMemo,useRef,useState,type RefObject} from "react";
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,type RefObject} from "react";
 import {Canvas,useFrame,useThree} from "@react-three/fiber";
 import {MathUtils,Vector3,type Object3D} from "three";
 import {animateCallExpression,createCallExpression,createListeningPose,updateListeningPose,type SpeechFrame} from "./call-expression";
@@ -34,7 +34,7 @@ function FloatingVideoClock() {
   return null;
 }
 
-function CallActor({asset,gaze,hearing}:{hearing:boolean;asset:PortableCardAsset; gaze:RefObject<Gaze|null>}) {
+function CallActor({asset,gaze,hearing,replying}:{hearing:boolean;replying:boolean;asset:PortableCardAsset; gaze:RefObject<Gaze|null>}) {
   const appearance=useMemo(()=>projectCardKaiAppearance(asset),[asset]);
   const face=useRef<Object3D|null>(null);
   const point=useMemo(()=>new Vector3(),[]);
@@ -43,10 +43,15 @@ function CallActor({asset,gaze,hearing}:{hearing:boolean;asset:PortableCardAsset
   const performanceFace=useMemo(createCallExpression,[]);
   const attention=useMemo(()=>createListeningPose(parseInt(appearance.fingerprint.slice(-6),16)),[appearance.fingerprint]);
   const motion=useMemo<FieldExpression>(()=>({mouth:0,start:0,end:0,tone:"soft",call:performanceFace,listening:attention}),[performanceFace,attention]);
-  useEffect(()=>{
+  // Some mobile recognizers send just the final transcript. Hold attention
+  // until the first speech frame, without driving the jaw from a timer.
+  const awaitingSpeech=useRef(false);
+  useLayoutEffect(()=>{ awaitingSpeech.current=replying; },[replying]);
+  useLayoutEffect(()=>{
     const animate=(event:Event)=>{
       const {assetId,openness,spread,emphasis,lift}=(event as CustomEvent<SpeechFrame & {assetId:string}>).detail;
       if (assetId!==asset.id) return;
+      if (openness>0) awaitingSpeech.current=false;
       const now=performance.now();
       if (motion.end<now) motion.start=now;
       const target=frame.current;
@@ -66,7 +71,7 @@ function CallActor({asset,gaze,hearing}:{hearing:boolean;asset:PortableCardAsset
     const target=frame.current;
     if (now>=motion.end) target.openness=target.spread=target.emphasis=target.lift=0;
     animateCallExpression(performanceFace,target,delta);
-    updateListeningPose(attention,hearing && now>=motion.end,delta);
+    updateListeningPose(attention,(hearing || awaitingSpeech.current) && now>=motion.end,delta);
     motion.mouth=performanceFace.mouth;
     head.getWorldPosition(point);
     // Ease toward the viewer, keeping a little of the creature's own idle gaze.
@@ -74,7 +79,7 @@ function CallActor({asset,gaze,hearing}:{hearing:boolean;asset:PortableCardAsset
     const distance=Math.max(1.56,1.25*size.height/size.width);
     camera.position.set(0,MathUtils.damp(camera.position.y,point.y-.075,4,delta),distance+.25);
     camera.lookAt(0,camera.position.y-.045,.25);
-  });
+  },-1); // Apply the expression before the actor samples it this frame.
   return <WildsCreatureActor grounded pose="curious" attentionYaw={yaw} viewer={gaze} fieldExpression={motion}
     familyId={asset.manifest.familyId} formId={asset.manifest.formId}
     anatomy={appearance.anatomy} face={appearance.face} identityToken={appearance.fingerprint}
@@ -142,7 +147,7 @@ export function CreatureCall({portrait,mini,resize,asset,phase,issue,caption,tog
         <directionalLight position={[-2,1,2]} intensity={1} color="#beeaff"/>
         <directionalLight position={[-3,3,-4]} intensity={3.2} color="#acffdd"/>
         {mini && <FloatingVideoClock/>}
-        <CallActor asset={asset} gaze={gaze} hearing={phase==="listening" && !!hearing}/>
+        <CallActor asset={asset} gaze={gaze} replying={phase==="reply"} hearing={phase==="listening" && !!hearing}/>
       </Canvas>
     </div>
     <button type="button" className={styles.resize} aria-label={mini?"Restore call":"Minimize call"} onClick={()=>resize(!mini)}>

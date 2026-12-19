@@ -8,9 +8,6 @@ overrides:
   postcss: '>=8.5.10'
 
 patchedDependencies:
-  '@receiz/sdk@130.0.0':
-    hash: f1772bd50c38bb7311526fb03bd009e283b8b6da2a0a39da2b0ffc47ce1113d1
-    path: patches/@receiz__sdk@130.0.0.patch
   three-stdlib@2.36.1:
     hash: 6605061e1f608c64793742815e7e30702997f22d64030bed98ab7b40dd37cc14
     path: patches/three-stdlib@2.36.1.patch
@@ -38,8 +35,8 @@ importers:
         specifier: ^9.6.1
         version: 9.6.1(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0)
       '@receiz/sdk':
-        specifier: 130.0.0
-        version: 130.0.0(patch_hash=f1772bd50c38bb7311526fb03bd009e283b8b6da2a0a39da2b0ffc47ce1113d1)(react@19.2.7)
+        specifier: 130.1.0
+        version: 130.1.0(react@19.2.7)
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -78,11 +75,11 @@ importers:
         specifier: ^3.3.5
         version: 3.3.5
       '@receiz/ai-skills':
-        specifier: 130.0.0
-        version: 130.0.0
+        specifier: 130.1.0
+        version: 130.1.0
       '@receiz/mcp-server':
-        specifier: 130.0.0
-        version: 130.0.0(react@19.2.7)
+        specifier: 130.1.0
+        version: 130.1.0(react@19.2.7)
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.0
@@ -699,15 +696,15 @@ packages:
       react-native:
         optional: true
 
-  '@receiz/ai-skills@130.0.0':
-    resolution: {integrity: sha512-+wtABeu86kCidykbCGPCZnWWudmTh+uovv618LiaUW3VplHKDXRbZEyHcUQ22+dF80FXGsDCqZMdfzsDu4omzw==}
+  '@receiz/ai-skills@130.1.0':
+    resolution: {integrity: sha512-oFmQXNkyXe43Y+ecES3GW3lj2kWSPgyqjBZTesQDiwHB1nduu7IE0vN+3aqt3fnsrpBra8IuAHiga3nOSQviiQ==}
 
-  '@receiz/mcp-server@130.0.0':
-    resolution: {integrity: sha512-yDkfapPuTywz8VIYAeNaznkg7GRliJeWuYRhGEqRKsru7kUJ+/hdKERU33cQ/B8yQCQaubQllH/buTl6BPeqQQ==}
+  '@receiz/mcp-server@130.1.0':
+    resolution: {integrity: sha512-lAbUT6UNk4FgDaYboCOe5RBk+P62UFbEZsnqfjpesrF2jWRsN4ngGGWOHWG/L1D6nogc7UajMeHwxt3MmADweg==}
     hasBin: true
 
-  '@receiz/sdk@130.0.0':
-    resolution: {integrity: sha512-Y2jv0kc1JESZoLly1kMyyRnUS6L6mlXtzbjVZMlUJ10Gu4nJBf1KTM/muEpwotr+TtNgksOMZfafY1vI9h28Nw==}
+  '@receiz/sdk@130.1.0':
+    resolution: {integrity: sha512-Zf5aoDTRHRze5j9oJV3fyyfFMzKFPAd72Nb4M9/kX26gCq7gJECCQ17uuYQLXUv1uaWK28OfLqPvjj72Ej3a8A==}
     hasBin: true
     peerDependencies:
       react: '>=18.0.0 <20.0.0'
@@ -3083,19 +3080,19 @@ snapshots:
       - '@types/react'
       - immer
 
-  '@receiz/ai-skills@130.0.0': {}
+  '@receiz/ai-skills@130.1.0': {}
 
-  '@receiz/mcp-server@130.0.0(react@19.2.7)':
+  '@receiz/mcp-server@130.1.0(react@19.2.7)':
     dependencies:
-      '@receiz/ai-skills': 130.0.0
-      '@receiz/sdk': 130.0.0(patch_hash=f1772bd50c38bb7311526fb03bd009e283b8b6da2a0a39da2b0ffc47ce1113d1)(react@19.2.7)
+      '@receiz/ai-skills': 130.1.0
+      '@receiz/sdk': 130.1.0(react@19.2.7)
     transitivePeerDependencies:
       - react
 
-  '@receiz/sdk@130.0.0(patch_hash=f1772bd50c38bb7311526fb03bd009e283b8b6da2a0a39da2b0ffc47ce1113d1)(react@19.2.7)':
+  '@receiz/sdk@130.1.0(react@19.2.7)':
     dependencies:
       '@noble/hashes': 2.3.0
-      '@receiz/ai-skills': 130.0.0
+      '@receiz/ai-skills': 130.1.0
       fflate: 0.8.3
       hash-wasm: 4.12.0
       snarkjs: 0.7.6

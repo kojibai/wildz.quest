@@ -267,3 +267,33 @@ test("an absent installed opening leaves the worker free to speak the first sent
   assert.equal(requests,0);
   assert.deepEqual(spoken,[lead,tail]);
 });
+
+test("only public call leads share a decode and only for the active voice and mood", async t=>{
+  const before=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const connection={saveData:true,effectiveType:"4g"};
+  Object.defineProperty(globalThis,"window",{configurable:true,value:{...platform,navigator:{connection}}});
+  t.after(()=>{if(before)Object.defineProperty(globalThis,"window",before);else Reflect.deleteProperty(globalThis,"window");});
+  const {packedCallAudio}=await import("../src/features/play/field-voice-pack");
+  const voice=wildzStreamingVoiceProfile("expression:0000000100000000");
+  const other=wildzStreamingVoiceProfile("expression:0000000200000000");
+  const leads=createVoicePhraseCache().leads!;
+  const lead="I can hear you just fine.";
+  const start=decodes;
+  assert.equal(leads.prime(voice,"gentle",lead),undefined);
+  connection.saveData=false;
+  connection.effectiveType="2g";
+  assert.equal(leads.prime(voice,"gentle",lead),undefined);
+  connection.effectiveType="4g";
+  assert.equal(leads.prime(voice,"gentle",lead+" My secret name is Etta."),undefined);
+  const reading=leads.prime(voice,"gentle",lead);
+  assert.ok(reading);
+  assert.equal(leads.prime(voice,"gentle",lead),reading);
+  assert.equal(leads.get(other,"gentle",lead),undefined);
+  assert.equal(leads.get(voice,"bold",lead),undefined);
+  const played=await packedCallAudio(voice,"gentle",lead,false,async()=>assert.fail("unexpected inference"),leads);
+  assert.ok(played);
+  assert.equal(played,await reading);
+  assert.equal(decodes-start,1);
+  leads.clear();
+  assert.equal(leads.get(voice,"gentle",lead),undefined);
+});

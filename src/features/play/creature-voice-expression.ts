@@ -29,14 +29,19 @@ export function creatureVoiceExpression(brain: CreatureBrainProjection, journey:
 
 // Chat, radio and calls use the walking companion's normal speaking voice.
 // Field reactions can still whisper or exclaim without changing identity.
-export function trailDelivery(fatigue:number, volume:number, tone?:string) {
+export function trailDelivery(fatigue:number, volume:number, tone:string|undefined, seed:number) {
+  // Independent phrasing habits carry across a call, the trail and a duel.
+  // Playback applies them after the shared clip, leaving the voice lock intact.
+  const pace=((seed>>>12)&1023)/1023-.5;
+  const lilt=(seed&4095)/4095;
+  const softness=(seed>>>22)/1023;
   const soft=tone==="soft";
   const excited=tone==="joy" || tone==="alert";
   return {
     register:soft ? -28 : excited ? 54 : 12,
-    rate:(soft ? .95 : excited ? 1.05 : 1) - .0007 * fatigue,
-    emphasis:excited ? .04 : .018,
+    rate:(soft ? .95 : excited ? 1.05 : 1) - .0007 * fatigue + .046 * pace,
+    emphasis:(excited ? .032 : .011) + .018*lilt,
     presence:volume * (soft ? .86 : 1),
-    air:soft ? -.55 : .45
+    air:(soft ? -.38 : .72) - .5*softness
   };
 }

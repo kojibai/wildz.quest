@@ -7,7 +7,7 @@ description: Verify Wildz release readiness and coordinated Receiz SDK, MCP, and
 
 Reject a release unless every Receiz-related change demonstrates the mandatory reasoning order: exact installed SDK inventory first, same-release MCP tool/schema inventory second, applicable AI skills and required references third, existing exact proof/head/custody/append trace fourth, and the smallest native SDK composition last. Custom infrastructure requires an approved checked-in `docs/receiz-decisions/` capability-gap record created before implementation. Treat absent inspection, guessed limitations, or a provider-first design as a release blocker even when tests appear green. Run `pnpm receiz:architecture-lock` as an independent mandatory gate.
 
-Release only with exact public npm packages `@receiz/sdk@130.0.0`, `@receiz/mcp-server@130.0.0`, and `@receiz/ai-skills@130.0.0`, their published SHA-512 values verified in `pnpm-lock.yaml`, ruleset `127.0.0`, registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065`, and operation-matrix digest `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`.
+Release only with exact public npm packages `@receiz/sdk@130.1.0`, `@receiz/mcp-server@130.1.0`, and `@receiz/ai-skills@130.1.0`, their published SHA-512 values verified in `pnpm-lock.yaml`, ruleset `127.0.0`, registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065`, and operation-matrix digest `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`.
 
 Qualify v130 as one coordinated SDK/MCP/AI/ruleset/registry/matrix/package-range/runtime release identity. Durable proof memory is first admission only, then append forever. V124 causal orchestration keeps the enclosing artifact strongest, paints known truth before discovery, selects causal heads by Kai, and commits exact appends through Merkle roots with Fibonacci sparse ancestry.
 
@@ -39,4 +39,4 @@ When creature voice changes, additionally prove exact proof-head/Kai binding, un
 
 V130 uses `RECEIZ_CURRENT_REGISTRY_DIGEST`, `RECEIZ_CURRENT_APPLICATION_OPERATION_MATRIX`, and `RECEIZ_CURRENT_APP_COMPATIBLE_SDK_RANGE` for release binding. Retained V124/V125 function and MCP names remain exact protocol identifiers; never rename them to guessed V130 APIs. Preserve complete source custody, first-seal ownership, deterministic coordinates, and predecessor-bound append continuity. Consult the installed `@receiz/sdk/function-inventory` catalog and matching MCP capability inventory before choosing a primitive.
 
-Receiz package release 130.0.0 retains constitutional ruleset 127.0.0; package and ruleset versions are deliberately distinct.
+Receiz package release 130.1.0 retains constitutional ruleset 127.0.0; package and ruleset versions are deliberately distinct.

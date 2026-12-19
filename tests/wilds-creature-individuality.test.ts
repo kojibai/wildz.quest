@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createObservedCreatureTurn, directCreatureReply, projectCreatureBrain, proofGroundedCreatureReply } from "../src/features/play/creature-consciousness";
+import { trailDelivery } from "../src/features/play/creature-voice-expression";
+import { createListeningPose } from "../src/features/play/call-expression";
+import { invitationCue, stormInvitation } from "../src/features/play/creature-conversation";
+import { callDetails } from "../src/features/play/creature-call-lines";
 import { favoriteInterest } from "../src/features/play/creature-interests";
 import { applyWildsInput, initialPlayState, restorePlayState, serializePlayState } from "../src/features/play/game-state";
 import { sealCollectedCard, verifyAnyWildsCard } from "../src/features/play/portable-card";
@@ -15,6 +19,7 @@ const brain=projectCreatureBrain(starter);
 
 test("same species, same scene, different conversations and attention spans without model access",()=>{
   const replies=new Set<string>(), spans=new Set<number>(), interests=new Set<string>();
+  const voices=new Set<string>(),storms=new Set<string>(),checks=new Set<string>(),hellos=new Set<string>();
   for (let i=0;i<48;i++) {
     const card=sealCollectedCard({formId:"mintcub-1",ownerReceizId:owner,encounterId:"voice:"+i,
       capturedAt:new Date(Date.parse(starter.manifest.capturedAt)+i*10000).toISOString()});
@@ -27,11 +32,26 @@ test("same species, same scene, different conversations and attention spans with
       assert.equal(reply,proofGroundedCreatureReply(cold,message,42,{},owner));
       return reply;
     });
+    const seed=subject.performance.neuralInterface.seed;
+    voices.add(JSON.stringify(trailDelivery(0,.8,undefined,seed)));
+    const storm=directCreatureReply(subject,"Let's play",0,{conditions:"storm"},owner);
+    assert.ok(storm);
+    const concern=stormInvitation(storm);
+    assert.ok(concern,storm);
+    const explanation=directCreatureReply(subject,"Why?",0,{conditions:"storm",turnCue:invitationCue(storm)},owner);
+    assert.ok(explanation?.startsWith(concern.why),explanation);
+    storms.add(storm+" "+explanation);
+    hellos.add(lines[0]!);
+    checks.add(lines[4]!);
     replies.add(lines.join(" "));
     spans.add(trailCharacter(card,emptyAdventureCondition(card.id)).attentionSpan);
     interests.add(favoriteInterest(subject.performance.neuralInterface.seed).place);
   }
   assert.equal(replies.size,48);
+  assert.equal(voices.size,48);
+  assert.ok(storms.size>=30,String(storms.size));
+  assert.ok(hellos.size>=20,String(hellos.size));
+  assert.ok(checks.size>=20,String(checks.size));
   assert.ok(spans.size>30);
   assert.equal(interests.size,6);
 });
@@ -85,4 +105,50 @@ test("a curiosity can break a close trail choice, without overruling a request o
   assert.equal(offer({}),favorite);
   assert.equal(offer({preferred:near}),near);
   assert.equal(offer({avoid:new Set([favorite])}),near);
+});
+
+test("only a known live invitation can answer a follow-up before admission, with no new memory",async()=>{
+  const {interests}=await import("../src/features/play/creature-interest-lines");
+  const before=JSON.stringify(brain.memory);
+  assert.equal(invitationCue("Send private words."),undefined);
+  for(const interest of interests){
+    const turnCue=invitationCue("My turn to choose! "+interest.offer);
+    assert.equal(turnCue,interest.offer);
+    assert.equal(directCreatureReply(brain,"Why?",0,{turnCue},owner),interest.why);
+    assert.equal(directCreatureReply(brain,"Yes!",0,{turnCue},owner),interest.yes);
+    assert.equal(directCreatureReply(brain,"What do you remember?",0,{turnCue},owner),
+      directCreatureReply(brain,"What do you remember?",0,{},owner));
+  }
+  assert.equal(JSON.stringify(brain.memory),before);
+});
+
+test("a storm response follows the exact offer across cold reopen and accepts only known combinations",()=>{
+  const offers=callDetails.map(item=>item.storm+" "+item.cover);
+  const replies=new Set<string>();
+  for (const line of offers) {
+    const turn=createObservedCreatureTurn({brain,message:"Let's play",reply:line,ownerActorId:owner,observer:"receiz-twin-local",
+      observedAt:new Date(Date.parse(starter.proof.sealedAt)+10000).toISOString()});
+    const state=applyWildsInput(structuredClone(initialPlayState),{type:"record-creature-observation",turn});
+    const restored=restorePlayState(serializePlayState(state),owner).inventory[0]!;
+    const reopened=projectCreatureBrain(restored);
+    const answer=directCreatureReply(reopened,"Why?",0,{conditions:"storm"},owner);
+    assert.ok(answer);
+    assert.ok(answer.startsWith(stormInvitation(line)!.why));
+    replies.add(answer);
+    assert.equal(stormInvitation(line+" Other words."),undefined);
+    assert.equal(stormInvitation("Private "+line),undefined);
+  }
+  assert.equal(replies.size,6);
+  assert.notEqual(createListeningPose(1).depth,createListeningPose(1+(99<<17)).depth);
+});
+
+test("a preference does not use up the next play invitation while a turn is pending",()=>{
+  for (let seed=0;seed<128;seed++) {
+    const subject={...brain,performance:{...brain.performance,neuralInterface:{...brain.performance.neuralInterface,seed}}};
+    const preference=directCreatureReply(subject,"What do you like?",0,{},owner)!;
+    const suggestion=directCreatureReply(subject,"What do you want to do?",0,{},owner)!;
+    assert.ok(preference && suggestion);
+    assert.ok(!preference.endsWith(favoriteInterest(seed).offer));
+    assert.notEqual(preference,suggestion);
+  }
 });

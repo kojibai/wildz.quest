@@ -24,14 +24,20 @@ export function recentDialogue(brain:CreatureBrainProjection, owner?:string) {
     (turn.ownerActorId===speaker || sameWildzPlayerCoordinate(turn.ownerActorId,speaker)));
 }
 
+// A visible invitation can explain the next yes or why even before an
+// append settles. Only classify known public lines, never repeat a caption.
+export function spokenInterest(line?:string) {
+  if (!line) return;
+  return interests.find(item=>line.endsWith(item.offer) || line.endsWith(item.thought));
+}
+
 export function conversationInterest(brain:CreatureBrainProjection, words:string, turns:ReturnType<typeof recentDialogue>) {
   const seed=brain.performance.neuralInterface.seed;
   const favorite=favoriteInterest(seed);
   const last=turns.at(-1);
   const prior=turns.at(-2);
-  const pending=last && interests.find(candidate=>
-    last.creatureText.endsWith(candidate.offer) || last.creatureText.endsWith(candidate.thought) ||
-    (last.creatureText===candidate.why && prior?.creatureText.endsWith(candidate.offer)));
+  const pending=spokenInterest(last?.creatureText) ?? interests.find(candidate=>
+    last?.creatureText===candidate.why && prior?.creatureText.endsWith(candidate.offer));
   // Direct topic outranks a recent preference. A newer refusal supersedes
   // older enthusiasm. A question alone is never a preference or a sighting.
   const ranked=interests.map((candidate,i)=>{

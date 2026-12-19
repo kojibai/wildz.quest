@@ -8,6 +8,7 @@ import bonds from "./call-bond-packs.json" with { type: "json" };
 import calls from "./call-voice-packs.json" with { type: "json" };
 import addresses from "./call-address-packs.json" with {type:"json"};
 import recallParts from "./call-recall-packs.json" with {type:"json"};
+import details from "./call-detail-packs.json" with {type:"json"};
 import interests from "./call-interest-packs.json" with {type:"json"};
 import introductions from "./call-introduction-packs.json" with {type:"json"};
 import contextLines from "./call-context-packs.json" with { type: "json" };
@@ -64,9 +65,22 @@ function load(pack: Pack, installedOnly=false) {
     let saveDirectly = false;
     try { saveDirectly = !stored && !!window.caches && !window.navigator?.serviceWorker?.controller; }
     catch { /* Cache Storage can be disabled independently of Web Audio. */ }
-    const response = stored ?? await fetch(pack.url,{credentials:"omit",cache:"force-cache",redirect:"error"});
-    if (response.status !== 200) throw Error("field_pack_unavailable");
-    const data = await response.arrayBuffer();
+    // A cache lookup can finish while Safari is tearing down the page.
+    // Stop only this document's transport, never discard an installed pack.
+    const transfer = stored ? undefined : new AbortController();
+    const stop = () => transfer?.abort();
+    if (transfer) {
+      if (window.document?.hidden) throw Error("field_pack_hidden");
+      window.addEventListener?.("pagehide",stop,{once:true});
+    }
+    let data:ArrayBuffer;
+    try {
+      const response = stored ?? await fetch(pack.url,{credentials:"omit",cache:"force-cache",redirect:"error",signal:transfer?.signal});
+      if (response.status !== 200) throw Error("field_pack_unavailable");
+      data = await response.arrayBuffer();
+    } finally {
+      if (transfer) window.removeEventListener?.("pagehide",stop);
+    }
     if (data.byteLength !== pack.ends.at(-1)) throw Error("field_pack_length");
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",data));
     if (Array.from(hash,x=>x.toString(16).padStart(2,"0")).join("") !== pack.sha) throw Error("field_pack_digest");
@@ -261,18 +275,49 @@ const momentSlots = new Map<string,number>(fieldMomentLines.map((line,i)=>[line,
 for (const [text, index] of workSlots) momentSlots.set(text,index);
 export const hasFieldMoment=(text:string)=>momentSlots.has(text) || callSlots.get(text)?.bank===lessons;
 const callSlots = new Map<string, {bank:typeof calls; index:number}>();
-for (const bank of [core, bonds, calls, replies, walkingReplies, lessons, advice, views, memories, followUps, contextLines, introductions, interests]) {
+for (const bank of [core, bonds, calls, replies, walkingReplies, lessons, advice, views, memories, followUps, contextLines, introductions, interests, details]) {
   if (bank.payload === core.payload) bank.lines.forEach((line,index)=>callSlots.set(line,{bank,index}));
 }
-// Only on an explicit call. Share the existing single compressed pack and
-// its integrity check with playback. No decoding until the exact words win.
+function canPrimeCall() {
+  if (typeof window==="undefined" || !window.OfflineAudioContext ||
+      !globalThis.crypto?.subtle || window.document?.hidden) return false;
+  const link=(window.navigator as (Navigator & {connection?: {saveData?: boolean;effectiveType?:string}}) | undefined)?.connection;
+  return !link?.saveData && !link?.effectiveType?.includes("2g");
+}
+
 export function primeCallPack(profile: Profile, temperament: string | undefined, phrase: string) {
   const slot = callSlots.get(phrase);
-  if (!slot || typeof window === "undefined"
-    || !window.OfflineAudioContext || !globalThis.crypto?.subtle || window.document?.hidden
-    || (window.navigator as (Navigator & {connection?: {saveData?: boolean}}) | undefined)?.connection?.saveData) return;
+  if (!slot || !canPrimeCall()) return;
   const selected = selectPack(slot.bank, slot.index, profile, temperament);
   if (selected) void load(selected.pack);
+}
+
+// Separate speculative public audio from the six actually spoken phrases.
+// Only one active conversation owns these five lead clips (at most 2.4 MB).
+// Previewing typed or dictated words never enters this network path.
+export function createCallLeads() {
+  const clips=new Map<string,Promise<RenderedVoice|undefined>>();
+  const key=(voice:Profile,mood:string|undefined,line:string)=>JSON.stringify([voice.signature,mood,line]);
+  return {
+    clear:()=>clips.clear(),
+    prime(voice:Profile,mood:string|undefined,text:string) {
+      if (!canPrimeCall()) return;
+      const end=packedCallEnd(text,0);
+      if (!end) return;
+      const line=text.slice(0,end).trim();
+      const slot=callSlots.get(line);
+      if (!slot) return;
+      const id=key(voice,mood,line);
+      const prior=clips.get(id);
+      if (prior) return prior;
+      if (clips.size>=5) clips.delete(clips.keys().next().value!);
+      const audio=readClip(slot.bank,slot.index,voice,mood).catch(()=>undefined);
+      clips.set(id,audio);
+      void audio.then(clip=>{ if (!clip && clips.get(id)===audio) clips.delete(id); });
+      return audio;
+    },
+    get:(voice:Profile,mood:string|undefined,line:string)=>clips.get(key(voice,mood,line))
+  };
 }
 
 // Only the fixed surrounding words are public. A missing bank leaves
@@ -378,11 +423,11 @@ export function installedCallAudio(profile:Profile, temperament:string|undefined
 }
 
 export function packedCallAudio(profile:Profile, temperament:string|undefined, phrase:string, warm=false,
-  render?:(signal:AbortSignal)=>Promise<RenderedVoice>) {
+  render?:(signal:AbortSignal)=>Promise<RenderedVoice>, leads?:ReturnType<typeof createCallLeads>) {
   const slot=callSlots.get(phrase);
   if (!slot) return momentSlots.has(phrase) ? packedFieldAudio(profile,temperament,phrase) : undefined;
   if (typeof window==="undefined" || !window.OfflineAudioContext || !globalThis.crypto?.subtle) return;
-  const read=()=>readClip(slot.bank,slot.index,profile,temperament);
+  const read=()=>leads?.get(profile,temperament,phrase) ?? readClip(slot.bank,slot.index,profile,temperament);
   const deadline=warm ? 350 : 900;
   return render ? firstCallAudio(read,render,deadline) : withDeadline(read,deadline);
 }

@@ -19,7 +19,7 @@ import {
 } from "./local-neural-voice";
 import { readSpeechFrame, type SpeechFrame } from "./call-expression";
 import { filterSample, hushAudio, resonator, seededNoise } from "./voice-hush";
-import {addressAudio, callAddress, callQuotation, pendingCallQuotation, installedCallAudio, packedCallAudio, packedCallEnd, type AddressFrame} from "./field-voice-pack";
+import {createCallLeads, addressAudio, callAddress, callQuotation, pendingCallQuotation, installedCallAudio, packedCallAudio, packedCallEnd, type AddressFrame} from "./field-voice-pack";
 import { createFieldVoiceLookup, type FieldVoiceAudio } from "./field-voice-cache";
 
 let sharedAudioContext: AudioContext | null = null;
@@ -78,6 +78,7 @@ type SpeakingMoment = Readonly<{
 type PhraseCache = ((phrase:string, voice:ProofVoiceProfile, temperament:string|undefined,
   signal:AbortSignal, render:()=>Promise<RenderedVoice>)=>Promise<RenderedVoice>) & {
     has?:(key:string)=>boolean;
+    leads?:ReturnType<typeof createCallLeads>;
     preparedAddress?:(key:string)=>ReturnType<typeof addressAudio> | undefined;
   };
 
@@ -118,7 +119,7 @@ export function createVoicePhraseCache():PhraseCache {
       if (!active.size) pending.delete(signal);
     }
   };
-  return Object.assign(cache,{has:(key:string)=>entries.has(key)});
+  return Object.assign(cache,{leads:createCallLeads(),has:(key:string)=>entries.has(key)});
 }
 
 function addressKey(voice:ProofVoiceProfile, temperament:string|undefined, recall:AddressFrame) {
@@ -189,7 +190,7 @@ export function createConversationOpening(cache?:PhraseCache) {
         const key=keyFor(phrase,voice,temperament);
         // Playback already checks its phrase cache. Avoid redundant decodes
         // and never let a preview evict an earlier, actually spoken line.
-        if(cache?.has?.(key)){
+        if(cache?.has?.(key) || cache?.leads?.get(voice,temperament,phrase)){
           cursor=end;
           continue;
         }
@@ -243,7 +244,7 @@ export function createConversationOpening(cache?:PhraseCache) {
       playback.addEventListener("abort",cancel,{once:true});
       const play:PhraseCache = (phrase,voice,temperament,signal,render) => {
         // A cached lead may precede the next prepared sentence.
-        if(cache.has?.(keyFor(phrase,voice,temperament))) return cache(phrase,voice,temperament,signal,render);
+        if(cache.has?.(keyFor(phrase,voice,temperament)) || cache.leads?.get(voice,temperament,phrase)) return cache(phrase,voice,temperament,signal,render);
         const item=candidates.shift();
         if (!item) return cache(phrase,voice,temperament,signal,render);
         if (item.key!==keyFor(phrase,voice,temperament)) {
@@ -263,6 +264,7 @@ export function createConversationOpening(cache?:PhraseCache) {
         });
       };
       play.has=cache.has;
+      play.leads=cache.leads;
       if (lead) play.preparedAddress=key=>{
         const match=lead?.key===key && !playback.aborted ? lead.audio : undefined;
         lead=undefined;
@@ -886,7 +888,10 @@ export function beginCreatureVoiceStream(
       if (source.detune) source.detune.value = cents;
       source.connect(graph.filter);
       sources.add(source);
-      const startAt = Math.max(graph.context.currentTime + .012, nextStartAt);
+      // Leave one render quantum for the first call buffer. Later phrases
+      // keep the existing scheduling margin and exact phrase joins.
+      const margin=!started && speakingMoment.conversation ? 128 / graph.context.sampleRate : .012;
+      const startAt = Math.max(graph.context.currentTime + margin, nextStartAt);
       const cadence = engine === "receiz-proof-neural-offline" ? turnCadence : 1;
       const rate = (delivery?.rate ?? 1) * cadence * (source.detune ? 1 : 2 ** (cents / 1200));
       const effectiveRate = rate * 2 ** ((source.detune?.value ?? 0) / 1200);
@@ -1004,7 +1009,7 @@ export function beginCreatureVoiceStream(
     });
     const render = () => {
       const clip = speakingMoment.conversation && packedCallAudio(neural,speakingMoment.temperament,phrase,
-        localNeuralVoiceReady(),stop=>live(phrase,AbortSignal.any([inference.signal,stop])));
+        localNeuralVoiceReady(),stop=>live(phrase,AbortSignal.any([inference.signal,stop])),speakingMoment.phrases?.leads);
       return clip ? clip.then(audio=>audio ?? live()) : live();
     };
     const phrases = speakingMoment.phrases;

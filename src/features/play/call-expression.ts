@@ -46,6 +46,8 @@ export function animateCallExpression(face:CallExpression, frame:SpeechFrame, dt
 export function createListeningPose(seed:number) {
   return {hearing:false, age:0, incline:0, nod:0, brow:0,
     side:seed & 1 ? 1 : -1, duration:.38 + ((seed >>> 1) & 255)/1000,
+    depth:.076 + ((seed >>> 17) & 127)/1600,
+    curiosity:.23 + ((seed >>> 10) & 127)/400,
     tilt:.07 + ((seed >>> 9) & 255)/3200};
 }
 
@@ -56,7 +58,7 @@ export function updateListeningPose(pose:ReturnType<typeof createListeningPose>,
   pose.age+=step;
   const t=Math.min(1,pose.age/pose.duration);
   const ease=1-Math.exp(-14*step);
-  pose.nod+=((hearing ? Math.sin(Math.PI*t)**2*.115 : 0)-pose.nod)*ease;
+  pose.nod+=((hearing ? Math.sin(Math.PI*t)**2*pose.depth : 0)-pose.nod)*ease;
   pose.incline+=((hearing ? pose.side*pose.tilt : 0)-pose.incline)*ease;
-  pose.brow+=((hearing ? .19+.39*(1-t) : 0)-pose.brow)*ease;
+  pose.brow+=((hearing ? .19+pose.curiosity*(1-t) : 0)-pose.brow)*ease;
 }

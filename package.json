@@ -62,7 +62,7 @@
     "@mlc-ai/web-llm": "0.2.89",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
-    "@receiz/sdk": "130.0.0",
+    "@receiz/sdk": "130.1.0",
     "fflate": "0.8.3",
     "jsqr": "^1.4.0",
     "jszip": "^3.10.1",
@@ -77,8 +77,8 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.5",
-    "@receiz/ai-skills": "130.0.0",
-    "@receiz/mcp-server": "130.0.0",
+    "@receiz/ai-skills": "130.1.0",
+    "@receiz/mcp-server": "130.1.0",
     "@types/node": "^22.0.0",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",
@@ -96,7 +96,6 @@
       "postcss": ">=8.5.10"
     },
     "patchedDependencies": {
-      "@receiz/sdk@130.0.0": "patches/@receiz__sdk@130.0.0.patch",
       "three-stdlib@2.36.1": "patches/three-stdlib@2.36.1.patch"
     }
   }

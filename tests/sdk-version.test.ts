@@ -85,36 +85,37 @@ test("SDK, operational MCP, and AI skills request and install only Receiz v130",
   const installedMcpPackage = readJson("node_modules/@receiz/mcp-server/package.json");
   const installedAiSkillsIndex = readJson("node_modules/@receiz/ai-skills/skills.json");
 
-  assert.equal(requestedSdk, "130.0.0");
-  assert.equal(requestedMcp, "130.0.0");
-  assert.equal(requestedAiSkills, "130.0.0");
-  assert.equal(installedSdk, "130.0.0");
-  assert.equal(installedMcp, "130.0.0");
-  assert.equal(installedAiSkills, "130.0.0");
-  assert.equal(installedSdkPackage.dependencies?.["@receiz/ai-skills"], "130.0.0");
-  assert.equal(installedMcpPackage.dependencies?.["@receiz/sdk"], "130.0.0");
-  assert.equal(installedMcpPackage.dependencies?.["@receiz/ai-skills"], "130.0.0");
+  assert.equal(requestedSdk, "130.1.0");
+  assert.equal(requestedMcp, "130.1.0");
+  assert.equal(requestedAiSkills, "130.1.0");
+  assert.equal(installedSdk, "130.1.0");
+  assert.equal(installedMcp, "130.1.0");
+  assert.equal(installedAiSkills, "130.1.0");
+  assert.equal(installedSdkPackage.dependencies?.["@receiz/ai-skills"], "130.1.0");
+  assert.equal(installedMcpPackage.dependencies?.["@receiz/sdk"], "130.1.0");
+  assert.equal(installedMcpPackage.dependencies?.["@receiz/ai-skills"], "130.1.0");
   assert.equal(installedAiSkillsIndex.schema, "receiz.ai-skills-index.v130");
-  assert.equal(installedAiSkillsIndex.version, "130.0.0");
+  assert.equal(installedAiSkillsIndex.version, "130.1.0");
   assert.equal(pkg.pnpm?.overrides?.["@receiz/sdk"], undefined);
   assert.equal(pkg.pnpm?.overrides?.["@receiz/mcp-server"], undefined);
   assert.equal(pkg.pnpm?.overrides?.["@receiz/ai-skills"], undefined);
+  assert.doesNotMatch(lockfile, /@receiz\/sdk@[^\n]+patch_hash|@receiz__sdk@/);
   assert.doesNotMatch(lockfile, /file:.*receiz/);
-  assert.ok(lockfile.includes("sha512-+wtABeu86kCidykbCGPCZnWWudmTh+uovv618LiaUW3VplHKDXRbZEyHcUQ22+dF80FXGsDCqZMdfzsDu4omzw=="));
-  assert.ok(lockfile.includes("sha512-yDkfapPuTywz8VIYAeNaznkg7GRliJeWuYRhGEqRKsru7kUJ+/hdKERU33cQ/B8yQCQaubQllH/buTl6BPeqQQ=="));
-  assert.ok(lockfile.includes("sha512-Y2jv0kc1JESZoLly1kMyyRnUS6L6mlXtzbjVZMlUJ10Gu4nJBf1KTM/muEpwotr+TtNgksOMZfafY1vI9h28Nw=="));
+  assert.ok(lockfile.includes("sha512-oFmQXNkyXe43Y+ecES3GW3lj2kWSPgyqjBZTesQDiwHB1nduu7IE0vN+3aqt3fnsrpBra8IuAHiga3nOSQviiQ=="));
+  assert.ok(lockfile.includes("sha512-lAbUT6UNk4FgDaYboCOe5RBk+P62UFbEZsnqfjpesrF2jWRsN4ngGGWOHWG/L1D6nogc7UajMeHwxt3MmADweg=="));
+  assert.ok(lockfile.includes("sha512-Zf5aoDTRHRze5j9oJV3fyyfFMzKFPAd72Nb4M9/kX26gCq7gJECCQ17uuYQLXUv1uaWK28OfLqPvjj72Ej3a8A=="));
   assert.equal(pkg.scripts?.["receiz:check"], "node scripts/receiz-v130-check.mjs");
   assert.equal(pkg.scripts?.["receiz:conformance"], "receiz conformance");
   for (const version of [requestedSdk, requestedMcp, requestedAiSkills, installedSdk, installedMcp, installedAiSkills]) {
     assert.equal(major(version), 130);
   }
-  assert.match(docs, /@receiz\/sdk@130\.0\.0/);
-  assert.match(docs, /@receiz\/mcp-server@130\.0\.0/);
-  assert.match(docs, /@receiz\/ai-skills@130\.0\.0/);
+  assert.match(docs, /@receiz\/sdk@130\.1\.0/);
+  assert.match(docs, /@receiz\/mcp-server@130\.1\.0/);
+  assert.match(docs, /@receiz\/ai-skills@130\.1\.0/);
 });
 
 test("v130 release binding retains the shipped v127 constitutional registry", () => {
-  assert.equal(RECEIZ_RELEASE_VERSION, "130.0.0");
+  assert.equal(RECEIZ_RELEASE_VERSION, "130.1.0");
   assert.equal(RECEIZ_RULESET_VERSION, "127.0.0");
   assert.equal(RECEIZ_CURRENT_CONSTITUTION_REGISTRY.version, "127.0.0");
   assert.equal(RECEIZ_CURRENT_REGISTRY_DIGEST, "8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065");
@@ -265,23 +266,23 @@ test("Receiz doctor verifies requested and installed SDK/MCP/AI-skills exact rel
   };
   assert.deepEqual(report.versions, {
     targetMajor: 130,
-    targetRelease: "130.0.0",
+    targetRelease: "130.1.0",
     compatible: true,
     sdk: {
-      requested: "130.0.0",
-      installed: "130.0.0",
+      requested: "130.1.0",
+      installed: "130.1.0",
       requestedMajor: 130,
       installedMajor: 130
     },
     mcp: {
-      requested: "130.0.0",
-      installed: "130.0.0",
+      requested: "130.1.0",
+      installed: "130.1.0",
       requestedMajor: 130,
       installedMajor: 130
     },
     aiSkills: {
-      requested: "130.0.0",
-      installed: "130.0.0",
+      requested: "130.1.0",
+      installed: "130.1.0",
       requestedMajor: 130,
       installedMajor: 130
     }

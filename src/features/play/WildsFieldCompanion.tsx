@@ -281,7 +281,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
         speakFieldLine(asset.id, speaker, line.text, {
           uPulse, resonance: creatureVoiceResonance(asset), birthMomentMs: Date.parse(asset.manifest.capturedAt), fieldContext: context, temperament, phrases,
           onMouth: amount => { motion.mouth = Math.min(1, amount / Math.max(.15, volume)); },
-          performance: trailDelivery(condition.fatigue, volume, line.tone)
+          performance: trailDelivery(condition.fatigue, volume, line.tone, speaker.seed)
         }, controller.signal, motion, opening);
       }
       return;

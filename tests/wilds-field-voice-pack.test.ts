@@ -5,6 +5,8 @@ import test from "node:test";
 import manifest from "../src/features/play/field-voice-packs.json" with { type: "json" };
 import addresses from "../src/features/play/call-address-packs.json" with {type:"json"};
 import { interestLines, interests } from "../src/features/play/creature-interest-lines";
+import { callDetails, callDetailLines } from "../src/features/play/creature-call-lines";
+import detailBank from "../src/features/play/call-detail-packs.json" with {type:"json"};
 import interestBank from "../src/features/play/call-interest-packs.json" with {type:"json"};
 import introductions from "../src/features/play/call-introduction-packs.json" with {type:"json"};
 import contextLines from "../src/features/play/call-context-packs.json" with { type: "json" };
@@ -53,16 +55,18 @@ test("each voice bank contains the exact public script, with intact boundaries a
   assert.deepEqual(contextLines.lines,callContextLines);
   assert.deepEqual(introductions.lines,callIntroductionLines);
   assert.deepEqual(interestBank.lines,interestLines);
+  assert.deepEqual(detailBank.lines,callDetailLines);
+  assert.deepEqual(callDetails.map(item=>item.place),interests.map(item=>item.place));
   assert.deepEqual(addresses.lines,callAddressParts);
   verifyBank(addresses,false);
   assert.deepEqual(recallParts.lines,callRecallParts);
   verifyBank(recallParts,false);
   assert.deepEqual(work.lines,Object.values(workLines));
   verifyBank(work,false);
-  const phrases=[bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions,interestBank].flatMap(bank=>bank.lines);
+  const phrases=[bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions,interestBank,detailBank].flatMap(bank=>bank.lines);
   assert.equal(new Set(phrases).size, phrases.length);
   for (const bank of [manifest,moments]) verifyBank(bank,true);
-  for (const bank of [bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions,interestBank]) verifyBank(bank,false);
+  for (const bank of [bonds,calls,replies,walkingReplies,lessons,advice,views,memories,followUps,contextLines,introductions,interestBank,detailBank]) verifyBank(bank,false);
 
   function verifyBank(manifest: typeof moments, field:boolean) {
     assert.equal(manifest.payload,source.payloadId);
@@ -254,6 +258,10 @@ test("call packs match complete sentences only and keep mixed replies together",
   const prior=Object.getOwnPropertyDescriptor(globalThis,"window");
   try {
     Object.defineProperty(globalThis,"window",{configurable:true,value:{OfflineAudioContext:class {}}});
+    for (const detail of callDetails) {
+      for (const offer of callDetails) assert.equal(packedCallEnd(detail.storm+" "+offer.cover,0),detail.storm.length);
+      assert.equal(packedCallEnd(detail.why+" "+detail.wait,0),detail.why.length);
+    }
     for (const interest of interests) {
       const lead="I love "+interest.detail+".";
       assert.equal(packedCallEnd(lead+" "+interest.thought,0),lead.length);
@@ -372,4 +380,38 @@ test("a verified clip arriving during cold synthesis wins once and cancels only 
   assert.ok(canceled);
   assert.equal(await firstCallAudio(()=>new Promise(()=>{}),async()=>clip,1),clip);
   assert.equal(await firstCallAudio(async()=>clip,async()=>assert.fail("unneeded render"),10),clip);
+});
+
+test("pagehide releases a pending public voice transfer and a reopened page can retry",async t=>{
+  const prior=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const original=globalThis.fetch;
+  const platform=Object.assign(new EventTarget(),{setTimeout,clearTimeout,
+    OfflineAudioContext:class {
+      async decodeAudioData(){
+        return {numberOfChannels:1,sampleRate:24000,length:24000,getChannelData:()=>new Float32Array(24000).fill(.1)};
+      }
+    }});
+  Object.defineProperty(globalThis,"window",{value:platform,configurable:true});
+  t.after(()=>{
+    globalThis.fetch=original;
+    if(prior) Object.defineProperty(globalThis,"window",prior);
+    else Reflect.deleteProperty(globalThis,"window");
+  });
+  const voice=wildzStreamingVoiceProfile("expression:0000000700000000");
+  let transfer:AbortSignal|null|undefined;
+  let notify!:()=>void;
+  const started=new Promise<void>(resolve=>{notify=resolve;});
+  globalThis.fetch=async(_,options)=>new Promise<Response>((_,reject)=>{
+    transfer=options?.signal;
+    transfer?.addEventListener("abort",()=>reject(Error("page closed")),{once:true});
+    notify();
+  });
+  const line=callDetails[0].hear;
+  const first=packedCallAudio(voice,"gentle",line);
+  await started;
+  platform.dispatchEvent(new Event("pagehide"));
+  assert.equal(transfer?.aborted,true);
+  assert.equal(await first,undefined);
+  globalThis.fetch=async url=>new Response(readFileSync("public"+String(url)));
+  assert.ok((await packedCallAudio(voice,"gentle",line))?.samples.length);
 });

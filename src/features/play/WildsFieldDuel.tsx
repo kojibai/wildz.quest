@@ -58,9 +58,10 @@ function useDuelSpeech(duel: FieldDuel, asset: PortableCardAsset | undefined, te
     const controller = new AbortController();
     const start = performance.now();
     Object.assign(expression, {start, end:start + 3200, tone, mouth:0, audioEndedAt:undefined});
-    speakFieldLine(asset.id, wildzStreamingVoiceProfile(creatureVoiceSignature(asset)), text, {
+    const speaker=wildzStreamingVoiceProfile(creatureVoiceSignature(asset));
+    speakFieldLine(asset.id, speaker, text, {
       fieldContext:context, uPulse, resonance:creatureVoiceResonance(asset), birthMomentMs:Date.parse(asset.manifest.capturedAt),
-      temperament, phrases:field?.phrases, performance:trailDelivery(fatigue, volume, tone),
+      temperament, phrases:field?.phrases, performance:trailDelivery(fatigue, volume, tone, speaker.seed),
       onMouth: amount => { if (!controller.signal.aborted) expression.mouth = Math.min(1, amount / Math.max(.15, volume)); }
     }, controller.signal, expression);
     return () => { controller.abort(); expression.mouth = expression.end = 0; };

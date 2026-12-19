@@ -1,4 +1,5 @@
-import { conversationInterest, recentDialogue, variation } from "./creature-interests";
+import { callDetails } from "./creature-call-lines";
+import { conversationInterest, recentDialogue, spokenInterest, variation } from "./creature-interests";
 import { rememberedGreeting } from "./creature-dialogue-recall";
 import { isTrailGuidance, trailQuestion, trailAnswers, type TrailObservation } from "./trail-conversation-context";
 import type { JourneyScene } from "./wilds-journey";
@@ -8,7 +9,23 @@ import type { CreatureBrainProjection } from "./creature-consciousness";
 
 // These are ways to express the current moment. No gesture, promise, or
 // imagined scene here is an event, an award, or an instruction to the world.
-export type TrailConversation = { mayAskName?: boolean; fieldLine?: string; conditions?: TrailConditions; observations?: TrailObservation[]; sharedNote?: JourneyScene };
+export type TrailConversation = { mayAskName?: boolean; fieldLine?: string; turnCue?: ReturnType<typeof invitationCue>; conditions?: TrailConditions; observations?: TrailObservation[]; sharedNote?: JourneyScene };
+
+// Preserve only the public invitation currently on screen. Never carry
+// unadmitted speech as a field observation or as dialogue history.
+const shelterOffers={
+  storm:"Can we find cover together?", heat:"Let's take the shady way.", underwater:"Shall we drift together?",
+  frost:"Can we walk close for warmth?", warmth:"Stay near me. I can keep us warm."
+} as const;
+const shelterLines=Object.values(shelterOffers);
+export function stormInvitation(line?:string) {
+  if (!line) return;
+  const observation=callDetails.find(item=>line.startsWith(item.storm+" "));
+  if (observation && callDetails.some(item=>line===observation.storm+" "+item.cover)) return observation;
+}
+export function invitationCue(line?:string) {
+  return spokenInterest(line)?.offer ?? stormInvitation(line)?.storm ?? shelterLines.find(offer=>line?.endsWith(offer));
+}
 
 export function listeningLine(conditions?: TrailConditions) {
   if (conditions === "underwater") return "Even through the water, I can hear you.";
@@ -64,19 +81,31 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
     : /spark|storm/i.test(home) ? "the prickle in the air just before a storm"
     : ["the softest sound underfoot", "the spot where the wind changes", "the last warm patch of sunlight"][neuralInterface.seed % 3]!;
   const {favorite,focus,pending:thread}=conversationInterest(brain,words,turns);
+  // Listening, greeting and seeking shelter have independent habits. The
+  // detail that captures attention can shift as the conversation develops.
+  const habit=callDetails.find(item=>item.place===favorite.place)!;
+  const interest=callDetails.find(item=>item.place===focus?.place) ?? habit;
+  const manner=(channel:number)=>callDetails[variation(neuralInterface.seed,channel)%callDetails.length]!;
   const detail = focus?.detail ?? habitatSound;
   const cue = scene?.fieldLine;
+  const invitationLine=cue ?? scene?.turnCue;
   const conditions = scene?.conditions;
   const difficult = conditions === "storm" || conditions === "snowstorm";
-  const together = difficult ? "Can we find cover together?" :
-    conditions === "heat" ? "Let's take the shady way." :
-    conditions === "underwater" ? "Shall we drift together?" :
-    conditions === "frost" ? "Can we walk close for warmth?" :
+  const together = difficult ? shelterOffers.storm :
+    conditions === "heat" ? shelterOffers.heat :
+    conditions === "underwater" ? shelterOffers.underwater :
+    conditions === "frost" ? shelterOffers.frost :
     shy ? "Could I stay close until I know the sounds here?"
     : lively ? "Race you to the next bend?" : "Shall we listen for a moment?";
   const pause = sore ? "I'm still sore. A short rest beside you would help." : "I'm sleepy. Can we curl up somewhere quiet?";
   if (/\b(?:can you (?:still )?hear me|are you (?:still )?there|do you hear me|are you listening|you there)\b/.test(words)) {
     const listening = listeningLine(conditions);
+    const ear=manner(51);
+    const heard=choose(52,ear.hear,habit.hear,interest.hear,listening);
+    const confirmation=choose(53,"Try " + beat + " next.",touch,"Can you hear me too?",
+      "How do I sound to you?",shy ? "I'm listening." : "Want to make up a call of our own?");
+    const personal=heard+" "+(conditions==="underwater" ? "Let's drift for a moment." :
+      difficult ? manner(54).cover : confirmation);
     const answer = pact ? "Here's our signal. " : "Watch for my answer. ";
     const recentVoice=turns.slice().reverse().find(turn=>!/hear me|there|listening/i.test(turn.userText));
     const prior=recentVoice?.userText.toLowerCase() ?? "";
@@ -84,7 +113,7 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
       /play|race|explore/.test(prior) ? "Are you still up for that adventure?" :
       /name/.test(prior) ? "Want to try calling my name?" : "Where should we pick up?";
     const check=choose(1, "Try " + beat + " next.", touch, "How do I sound to you?", "Can you hear me too?");
-    return [listening + " " + check, listening, "Right here. How do I sound to you?", "I'm listening. " + touch,
+    return [personal, listening + " " + check, listening, "Right here. How do I sound to you?", "I'm listening. " + touch,
       "Every word. Try " + beat + " next.", "Yes! Want to make up a call of our own?",
       "Loud and clear. Can you hear me too?", "I'm here. " + answer + "I'll give you " + signal + ".",
       "Still with you. Want to pick up where we left off?", "I caught that. What's on your mind?",
@@ -115,13 +144,27 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
   }
   const sheltered = difficult || conditions==="heat" || conditions==="underwater" || conditions==="frost";
   const need = tired ? pause : sheltered ? together : undefined;
-  if (thread && sameSpeaker && !cue && (why || yes) && !isTrailGuidance(trailQuestion(last.userText))) {
-    if (why) return [thread.why, "I keep coming back to " + thread.detail + "."];
-    return [need ?? thread.yes, thread.why];
+  if (why || yes) {
+    // Explain the actual concern voiced before the append or on a
+    // reopened card. Never infer a completed trip or change of weather.
+    const concern=scene?.turnCue ? callDetails.find(item=>item.storm===scene.turnCue)
+      : !cue && sameSpeaker ? stormInvitation(last.creatureText) : undefined;
+    if (concern) {
+      if (why) return [concern.why + " " + choose(55,concern.wait,"I'd like your company.",
+        shy ? "Let me stay beside you while I listen." : "Shall we listen for a moment?",
+        "I'm waiting for the wind to ease."),concern.why];
+      return [tired ? pause : concern.wait,concern.why];
+    }
+    const offer=invitationLine ? spokenInterest(invitationLine) : sameSpeaker && !isTrailGuidance(trailQuestion(last.userText)) ? thread : undefined;
+    if (offer) return why ? [offer.why, offer.thought, "I keep coming back to " + offer.detail + "."]
+      : [need ?? offer.yes, offer.why];
   }
   if (/^(?:what (?:do you (?:like|love|enjoy)(?: to do)?|makes you (?:happy|special|different)|is your favorite thing)|tell me (?:something )?about yourself|what['’]s your favorite thing)[.?! ]*$/.test(words)) {
     const affection=choose(33, "I love ", "I'd stop for ");
-    return [affection + favorite.detail + ". " + choose(34,favorite.why,favorite.thought, "What catches your eye?"), favorite.thought,
+    // Leave the invitation for a question about what to do next. Giving
+    // it here too could repeat it verbatim before the first turn settles.
+    const curiosity=choose(34,favorite.thought,"What catches your eye?","What caught your eye out here?");
+    return [affection + favorite.detail + ". " + curiosity, favorite.thought,
       "I'm a " + brain.identity.species + " from " + home + ". " + touch];
   }
   if (/^(?:what (?:can you do|are you good at|are your (?:powers|abilities))|tell me about your abilities)[.?! ]*$/.test(words) && brain.embodiment.abilities.length) {
@@ -214,13 +257,13 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
     if (/listen|sounds/i.test(last.creatureText)) return [`Shh. Let's see who can pick out ${habitatSound} first.`, "Close your eyes a moment. What do you hear?"];
     return ["Which bit should we try first?", `Then I'll start with ${signal}. Your turn.`];
   }
+  if (why && /warm|shady way|find cover|drift together/i.test(invitationLine ?? (sameSpeaker ? last.creatureText : ""))) {
+    if (conditions==="frost") return ["I feel the chill every time I breathe. I'd like your company.", "A little cold. Do you feel it too?"];
+    if (conditions==="heat") return ["A bit too warm. I could use a patch of shade."];
+    if (difficult) return ["I'm waiting for the wind to ease. Stay close. Can we talk under cover?"];
+    if (conditions==="underwater") return ["Everything sounds different under the water. Do you feel it too?"];
+  }
   if (why && sameSpeaker) {
-    if (/warm|shady way|find cover|drift together/i.test(last.creatureText)) {
-      if (conditions==="frost") return ["I feel the chill every time I breathe. I'd like your company.", "A little cold. Do you feel it too?"];
-      if (conditions==="heat") return ["A bit too warm. I could use a patch of shade."];
-      if (difficult) return ["I'm waiting for the wind to ease. Stay close. Can we talk under cover?"];
-      if (conditions==="underwater") return ["Everything sounds different under the water. Do you feel it too?"];
-    }
     if (/secret hello/.test(last.creatureText)) return [`So even in a crowd I could pick out ${beat} and know to look for you.`];
     if (/rest|tired|sore|sleepy/i.test(last.creatureText) && tired) return [sore ? "It aches when I move too fast. A little stillness would feel good." : "Even keeping my eyes open feels like a climb."];
     if (/race|bend/i.test(last.creatureText)) return ["Because I love the instant before we spring forward. All that energy, balanced on a single breath."];
@@ -231,16 +274,24 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
   if (/\b(?:hello|hi|hey|hiya|good morning|i'm back)\b[.! ]*$/.test(words) || /\b(?:love you|missed you|miss you|hug|cuddle|pet you|best friend|adorable)\b/.test(words)) {
     if (tired) return [`${pause} I'd like your company.`, "Just a gentle hello today. I'm saving my strength."];
     if (scene?.mayAskName && !difficult && (!shy || familiar) && !pact && /^(?:hi|hello|hey|hiya)[.! ]*$/.test(words))
-      return [touch + " What do you like to be called?", together];
+      return [choose(56,touch,habit.greeting,manner(57).greeting) + " What do you like to be called?", together];
     const welcome = choose(5,close ? "I like being right here with you." : together,
       familiar ? "I like the way you make space for me beside you." : "Want to make up a call of our own?",
       "Try " + beat + " next.", "Shall we listen for a moment?");
-    return [pact ? `There's my favorite hello. ${touch}` : `${touch} ${sheltered ? together : welcome}`,
+    const hello=choose(58,habit.greeting,manner(57).greeting,interest.greeting);
+    const greetingLine=choose(59,touch+" "+hello,hello+" "+touch,touch+" "+welcome);
+    return [pact ? `There's my favorite hello. ${touch}` : sheltered ? touch+" "+together :
+      greeting ? greetingLine : touch+" "+welcome,
       pact ? `You give me ${beat}. I answer with ${signal}.` : invite, familiar ? "I like the way you make space for me beside you." : `May I answer with ${signal}?`];
   }
   if (/\b(?:remember|did we|did you|used to|don't want|do not want)\b/.test(words)) return [];
   if (/\b(?:explore|race|chase|play|adventure|go next|do next|what (?:would you like|do you want) to do)\b/.test(words)) {
-    if (need) return [need, conditions==="frost" && !tired ? "Stay near me. I can keep us warm." : need + " " + touch];
+    if (difficult && !tired) {
+      const concern=choose(60,interest.storm,habit.storm,manner(61).storm);
+      const cover=choose(62,manner(54).cover,manner(63).cover,interest.cover);
+      return [concern+" "+cover, concern+" "+together, together];
+    }
+    if (need) return [need, conditions==="frost" && !tired ? shelterOffers.warmth : need + " " + touch];
     if (focus && !/\b(?:race|chase)\b/.test(words)) {
       const lead=choose(6,shy ? "Just a little way at first." : "My turn to choose!",
         close ? "I'd pick you for my team." : "Let's try something together.",touch,focus.thought);
@@ -258,6 +309,8 @@ export function creatureConversationChoices(brain: CreatureBrainProjection, mess
       const feeling=choose(14,conditions==="snow" ? "The snow makes everything sound softer." :
         conditions==="rain" ? "I'm listening to the rhythm of the rain." : "I can relax a little under cover.",
         "Do you feel it too?", "I'd like your company.");
+      if (difficult) return [sense[conditions]+" "+choose(64,touch,together,manner(54).cover,"I'd like your company."),
+        interest.storm+" "+interest.cover, sense[conditions]];
       return [sense[conditions] + " " + (sheltered ? together : feeling), sense[conditions] + " " + touch];
     }
     const mood=choose(7,lively ? "Full of bounce!" : shy ? "A little watchful." : "Steady.",

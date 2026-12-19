@@ -20,8 +20,8 @@ import { RECEIZ_V125_MCP_REQUIRED_SCOPES, RECEIZ_V125_MCP_TOOL_NAMES, RECEIZ_V12
 
 describe("Receiz v130 application contract", () => {
   it("pins the coordinated v130 release identity and artifact-first authority", () => {
-    assert.equal(RECEIZ_SDK_VERSION, "130.0.0");
-    assert.equal(RECEIZ_RELEASE_VERSION, "130.0.0");
+    assert.equal(RECEIZ_SDK_VERSION, "130.1.0");
+    assert.equal(RECEIZ_RELEASE_VERSION, "130.1.0");
     assert.equal(RECEIZ_RULESET_VERSION, "127.0.0");
     assert.equal(RECEIZ_CURRENT_CONSTITUTION_REGISTRY.version, "127.0.0");
     assert.equal(RECEIZ_CURRENT_REGISTRY_DIGEST, "8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065");
@@ -35,8 +35,8 @@ describe("Receiz v130 application contract", () => {
 
     const checkedIn = JSON.parse(readFileSync("receiz.app.json", "utf8"));
     const contract = defineReceizApp(checkedIn);
-    const plan = compileReceizAppContract(contract, { targetSdkVersion: "130.0.0" });
-    assert.equal(plan.targetSdkVersion, "130.0.0");
+    const plan = compileReceizAppContract(contract, { targetSdkVersion: "130.1.0" });
+    assert.equal(plan.targetSdkVersion, "130.1.0");
     assert.equal(contract.authority.mode, "artifact-first");
     assert.equal(contract.authority.allowDatabaseAuthority, false);
     assert.deepEqual(contract.operations?.map((operation: { operation: string }) => operation.operation), RECEIZ_CURRENT_APPLICATION_OPERATION_MATRIX.map((entry) => entry.operation));
@@ -51,7 +51,7 @@ describe("Receiz v130 application contract", () => {
     assert.deepEqual(generated.operationAuthorityMatrix, RECEIZ_CURRENT_APPLICATION_OPERATION_MATRIX);
     assert.equal(RECEIZ_PUBLIC_SDK_FUNCTION_INVENTORY.releaseVersion, RECEIZ_RELEASE_VERSION);
     assert.equal(RECEIZ_PUBLIC_SDK_FUNCTION_INVENTORY.functions.length, 715);
-    assert.equal(RECEIZ_PUBLIC_SDK_FUNCTION_INVENTORY.digest, "4d3dd338aeeb8d93659d9ac76f083e24d001a25f962e3ee16477714d98c39cb5");
+    assert.equal(RECEIZ_PUBLIC_SDK_FUNCTION_INVENTORY.digest, "98f97191e2abcec23be498dcb40aad9fa478a4e22d51767cf452a8bb0817308c");
     assert.equal(RECEIZ_PUBLIC_SDK_FUNCTION_INVENTORY.authority.inventoryIsProofAuthority, false);
     assert.equal(RECEIZ_PUBLIC_SDK_FUNCTION_INVENTORY.authority.sdkRuntimeCustodyMustBePreserved, true);
   });
@@ -63,14 +63,14 @@ describe("Receiz v130 application contract", () => {
     assert.equal(report.ok, true);
     assert.deepEqual(report.blockingFindings, []);
     assert.deepEqual(report.releaseIdentity, {
-      releaseVersion: "130.0.0",
+      releaseVersion: "130.1.0",
       rulesetVersion: "127.0.0",
       registryDigest: RECEIZ_CURRENT_REGISTRY_DIGEST,
       operationMatrixDigest: RECEIZ_CURRENT_APPLICATION_OPERATION_MATRIX_DIGEST
     });
   });
 
-  it("exposes the complete v130.0.0 authority, execution, and private-world surface", () => {
+  it("exposes the complete v130.1.0 authority, execution, and private-world surface", () => {
     assert.equal(RECEIZ_V124_MCP_TOOL_NAMES.length, 26);
     for (const tool of [
       "receiz_v124_proof_authority_challenge_create",

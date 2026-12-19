@@ -1,6 +1,6 @@
-# Wildz and Receiz 130.0.0
+# Wildz and Receiz 130.1.0
 
-Wildz pins the public npm releases of `@receiz/sdk`, `@receiz/mcp-server` and `@receiz/ai-skills` to 130.0.0. The SDK and the full MCP package both resolve the same skills. The full MCP package resolves the application SDK. Wildz applies the SDK distribution from Receiz main commit `750cde89c` with a pnpm patch until the local Kai projection ships in a public version. The 129.5.0 patch supplied identity projection verification, replay sealing, grant derivation and challenge binding now provided by the published SDK. Wildz consumes the public replay capture and its challenge callback.
+Wildz pins the public npm releases of `@receiz/sdk`, `@receiz/mcp-server` and `@receiz/ai-skills` to 130.1.0. The SDK and the full MCP package both resolve the same skills. The full MCP package resolves the application SDK. The published SDK now includes local Kai projection. Its Kai reader and recovery modules match the implementation Wildz previously patched into 130.0.0. Wildz uses the unmodified SDK. The 129.5.0 patch supplied identity projection verification, replay sealing, grant derivation and challenge binding now provided by the published SDK. Wildz consumes the public replay capture and its challenge callback.
 
 | Contract | Installed value |
 | --- | --- |
@@ -8,7 +8,7 @@ Wildz pins the public npm releases of `@receiz/sdk`, `@receiz/mcp-server` and `@
 | Registry | `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` |
 | 60 application operations | `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0` |
 | SDK compatibility | `>=130.0.0 <131.0.0` |
-| 715 public functions | `4d3dd338aeeb8d93659d9ac76f083e24d001a25f962e3ee16477714d98c39cb5` |
+| 715 public functions | `98f97191e2abcec23be498dcb40aad9fa478a4e22d51767cf452a8bb0817308c` |
 | Full inventory | 437 client methods, 366 MCP tools, 43 skills |
 | Marketplace nonfinancial profile | 195 tools |
 
@@ -23,6 +23,10 @@ Wildz pins the public npm releases of `@receiz/sdk`, `@receiz/mcp-server` and `@
 - The tests restore a public, counterless SDK receipt in isolated processes. The test fixture contains no private key or player information. Production code never imports it. The cold test starts with no installed head, rejects a changed receipt, opens the profile without network access and recovers from the original receipt.
 
 Run `pnpm receiz:architecture-lock`, `pnpm receiz:check`, `pnpm receiz:conformance` and `pnpm release:check`. The [release evidence](v13.0.0-qualification.md) separates these checks from hosted behavior.
+
+## Interrupted submissions
+
+The 130.1.0 offline sealing guide documents local drafts for Receiz Record, Seal and Offline Studio. Custom Wildz screens remain responsible for their own drafts. The upgrade does not retry uncertain writes or turn local dialogue into verified history. A pending invitation can inform the next spoken answer only while it is visible to the same player at the same conversation head.
 
 ## Disposable offline sealing
 

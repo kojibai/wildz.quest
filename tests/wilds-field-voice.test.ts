@@ -23,7 +23,7 @@ test("walking speech waits off the game loop for local neural audio and never fa
   const starts:number[]=[];
   const sources: {onended?:()=>void; buffer?:AudioBuffer}[] = [];
   const context = Object.assign(new EventTarget(), {
-    state:"running",currentTime:0,destination:{},
+    state:"running",currentTime:0,sampleRate:48_000,destination:{},
     createAnalyser:()=>({...node,getByteTimeDomainData:(bytes:Uint8Array)=>bytes.fill(128)}),
     createBiquadFilter:()=>({...node,frequency:{},Q:{},gain:{}}),
     createGain:()=>({...node,gain:{}}),
@@ -347,6 +347,7 @@ test("walking speech waits off the game loop for local neural audio and never fa
       assert.equal(sources.length,prior+2);
       const source=sources[prior]! as {playbackRate:{value:number};detune:{value:number}};
       const duration=1/(source.playbackRate.value*2**(source.detune.value/1200));
+      assert.equal(starts[prior],context.currentTime+128/context.sampleRate);
       assert.ok(Math.abs(starts[prior+1]!-starts[prior]!-duration)<.0001);
       sources[prior]!.onended!();
       assert.equal(creatureVoiceBusy(),true);

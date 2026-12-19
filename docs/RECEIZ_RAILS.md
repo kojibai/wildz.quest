@@ -2,7 +2,7 @@
 
 The complete V124 production-runtime composition and its latency/authority boundaries are documented in [`RECEIZ_V124_RUNTIME.md`](./RECEIZ_V124_RUNTIME.md).
 
-Wildz targets the exact `@receiz/sdk@130.0.0` release. Application code uses SDK identity, artifact, durable subject admission, proof-authority exchange, authority sessions, durable execution, recipient resolution, and executable Phi clients. `@receiz/mcp-server@130.0.0` and `@receiz/ai-skills@130.0.0` are operator tooling only; neither can replace proof verification or independently admit a mutation. The packages resolve from the public npm registry, and their published SHA-512 lockfile integrity values keep installation reproducible. This release adopts the v130 registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`.
+Wildz targets the exact `@receiz/sdk@130.1.0` release. Application code uses SDK identity, artifact, durable subject admission, proof-authority exchange, authority sessions, durable execution, recipient resolution, and executable Phi clients. `@receiz/mcp-server@130.1.0` and `@receiz/ai-skills@130.1.0` are operator tooling only; neither can replace proof verification or independently admit a mutation. The packages resolve from the public npm registry, and their published SHA-512 lockfile integrity values keep installation reproducible. This release adopts the v130 registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`.
 
 ## Authority map
 
@@ -90,4 +90,4 @@ restore. A document seal never substitutes for native ownership or settlement
 admission. See [save verification](game-image-export-verification.md) and
 [v130 release evidence](release/receiz-v130-integration.md).
 
-Receiz package release 130.0.0 retains constitutional ruleset 127.0.0; package and ruleset versions are deliberately distinct.
+Receiz package release 130.1.0 retains constitutional ruleset 127.0.0; package and ruleset versions are deliberately distinct.

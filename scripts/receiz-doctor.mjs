@@ -6,7 +6,7 @@ import {
   receizOidcScopesForRails
 } from "@receiz/sdk";
 
-const TARGET_RELEASE = "130.0.0";
+const TARGET_RELEASE = "130.1.0";
 const TARGET_MAJOR = semverMajor(TARGET_RELEASE);
 const REQUIRED_STRICT_CAPABILITIES = [
   "identity",
