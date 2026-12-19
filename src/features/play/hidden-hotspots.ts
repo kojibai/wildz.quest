@@ -6,6 +6,7 @@ import {
   type WildsEncounterSearchContext,
   type WildsLayeredEncounterProjection
 } from "./wilds-layered-encounters";
+import { highlandHabitat } from "./wilds-highland-guide";
 import { WORLD_CELL } from "./wilds-world-address";
 import { frameTerrain } from "./wilds-addressed-terrain";
 import { gridPoint, projectWorldPoint, worldDistance, worldGridKey, type WorldPoint } from "./wilds-world-frame";
@@ -185,13 +186,20 @@ export function searchHiddenHotspots(
   hotspots: readonly HiddenHotspot[],
   point: WorldPoint,
   capturedHotspotIds: readonly string[],
-  context?: WildsEncounterSearchContext
+  context?: WildsEncounterSearchContext,
+  guide?: () => boolean
 ): HotspotSearchResult {
   const closest = hotspots
     .filter((hotspot) => !context || wildsEncounterIsInteractable(hotspot, context))
     .map((hotspot) => ({ hotspot, distance: worldDistance(hotspot.position, point) }))
     .sort((left, right) => left.distance - right.distance)[0];
-  if (!closest || closest.distance > closest.hotspot.hintRadius) return { kind: "empty" };
+  if (!closest) return { kind: "empty" };
+  // The leader can hear loose shale farther up the ridge. Only extend
+  // the clue, after the usual vertical, reach and traversal checks.
+  if (closest.distance > closest.hotspot.hintRadius && (closest.distance > 8
+    || context?.layer !== "ground" || closest.hotspot.layer !== "ground"
+    || wasHotspotCaptured(closest.hotspot.id, capturedHotspotIds)
+    || !guide?.() || !highlandHabitat(closest.hotspot.position))) return { kind: "empty" };
   if (closest.distance <= closest.hotspot.hitRadius) {
     return wasHotspotCaptured(closest.hotspot.id, capturedHotspotIds)
       ? { kind: "captured", ...closest }

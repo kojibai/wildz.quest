@@ -43,3 +43,15 @@ export function playWildsHaptic(
 ): boolean {
   return playHapticPattern(wildsHapticPattern(event), vibrate);
 }
+
+const lightHit = [10] as const;
+const solidHit = [21] as const;
+const heavyHit = [28, 19, 12] as const;
+const guardedHit = [6, 17, 6] as const;
+
+export function wildsReceivedHitPattern(damage: number, maxHp: number, guarded: boolean, knockedOut: boolean) {
+  if (!(damage > 0 && maxHp > 0)) return null;
+  if (knockedOut) return heavyHit;
+  if (guarded) return guardedHit;
+  return damage >= maxHp * .28 ? heavyHit : damage >= maxHp * .12 ? solidHit : lightHit;
+}

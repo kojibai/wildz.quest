@@ -5,6 +5,7 @@ import Link from "next/link.js";
 import React, { useMemo, useState } from "react";
 import type { PortableCardPngProof } from "./card-export";
 import { compactProofFingerprint, projectLivingCardDossier } from "./living-card-dossier";
+import { knowsHighlandTrails } from "./wilds-highland-guide";
 import { cardDeathRecord } from "./card-death-record";
 import type { AdventureCardCondition } from "./adventure/card-condition";
 import { wildsCardMilestones } from "./wilds-card-milestones";
@@ -54,6 +55,10 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
         <section className="wilds-card-back-story" aria-label="Character story">
           <span>Living companion dossier</span>
           <p>{dossier.story}</p>
+          {!death && dossier.verification.ok && knowsHighlandTrails(asset) && <p>
+            On the high ridges, {asset.manifest.name} learned to hear a pebble turn under a paw.
+            Let {asset.manifest.name} lead to pick up distant trails in the heights.
+          </p>}
         </section>
 
         <p className={styles.editionNote}><em className={styles.edition}>1/1</em> <strong>In the whole universe, there’s only one me!</strong></p>

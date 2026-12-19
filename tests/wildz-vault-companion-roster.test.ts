@@ -10,7 +10,7 @@ import {
   type PlayState
 } from "../src/features/play/game-state";
 import { sealCollectedCard } from "../src/features/play/portable-card";
-import { projectVaultCompanionRoster } from "../src/features/play/vault-companion-roster";
+import { indexVaultCompanions, projectVaultCompanionRoster } from "../src/features/play/vault-companion-roster";
 
 const NOW = "2026-08-11T14:30:00.000Z";
 const ownedAlive = sealCollectedCard({
@@ -131,4 +131,18 @@ test("Card Vault and world roster selection converge on one persisted active ass
   assert.equal(fromRoster.selectedAssetId, second.id);
   assert.equal(selectedAsset(restorePlayState(serializePlayState(fromVault)))?.id, second.id);
   assert.equal(selectedAsset(restorePlayState(serializePlayState(fromRoster)))?.id, second.id);
+});
+
+test("the closed switcher follows the current inventory and retirement state on reopen", () => {
+  const inventory = [ownedAlive, ownedRetired];
+  const before = indexVaultCompanions(inventory, {}).carousel;
+  assert.equal(before(ownedAlive.id).nextId, ownedRetired.id);
+  const conditions = { [ownedRetired.id]: { ...emptyAdventureCondition(ownedRetired.id), life: "dead" as const } };
+  const after = indexVaultCompanions(inventory, conditions).carousel;
+  const slate = projectVaultCompanionRoster({
+    inventory, cardConditions: conditions, companionProgress: {}, activeAssetId: ownedAlive.id, newAssetId: null
+  });
+  assert.equal(after(ownedAlive.id).total, slate.length);
+  assert.equal(after(ownedAlive.id).nextId, null);
+  assert.equal(indexVaultCompanions([ownedRetired], conditions).carousel(null).total, 0);
 });

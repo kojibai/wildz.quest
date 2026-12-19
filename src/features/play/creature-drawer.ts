@@ -55,17 +55,26 @@ export function creatureRailOffsetForIndex(index: number, itemWidth: number, gap
   return safeIndex * (safeWidth + safeGap);
 }
 
+// Bound the first render without measuring the just-mounted rail. Keep a
+// backward snap target, and fill from the left when scrollLeft clamps at the end.
+export function creatureRailOpeningWindow(total: number, activeIndex: number, viewportWidth: number, stride: number) {
+  const visible = Math.max(1, Math.ceil(Math.min(620, viewportWidth) / stride));
+  const first = clamp(activeIndex, 0, Math.max(0, total - visible));
+  return { start: Math.max(0, first - 1), end: Math.min(total, first + visible) };
+}
+
 export function creatureRailRenderWindow(
   totalItems: number,
   scrollLeft: number,
   viewportWidth: number,
   itemWidth: number,
-  gap: number
+  gap: number,
+  overscan = 4
 ) {
   const safeTotal = Math.max(0, Math.trunc(Number.isFinite(totalItems) ? totalItems : 0));
   const stride = Math.max(1, Math.max(0, itemWidth) + Math.max(0, gap));
-  const start = Math.max(0, Math.floor(Math.max(0, scrollLeft) / stride) - 4);
-  const count = Math.ceil(Math.max(0, viewportWidth) / stride) + 10;
+  const start = Math.max(0, Math.floor(Math.max(0, scrollLeft) / stride) - overscan);
+  const count = Math.ceil(Math.max(0, viewportWidth) / stride) + overscan * 2 + 2;
   return { start, end: Math.min(safeTotal, start + count) };
 }
 
@@ -113,4 +122,17 @@ export function creatureBookWindow<Item>(
     windowEndPage,
     visible: items.slice(windowStartPage * BOOK_PAGE_SIZE, windowEndPage * BOOK_PAGE_SIZE)
   };
+}
+
+// Preserve the native scroll coordinates and absolute list positions while
+// materializing just the snap targets around the viewport and the active card.
+export function creatureRailWindow<Item>(items: readonly Item[], start: number, end: number, activeIndex: number) {
+  const first = clamp(start, 0, items.length);
+  const last = clamp(end, first, items.length);
+  const slots: { item: Item; index: number; renderContent: boolean }[] = [];
+  const append = (index: number) => slots.push({ item: items[index]!, index, renderContent: true });
+  if (activeIndex >= 0 && activeIndex < first) append(activeIndex);
+  for (let i = first; i < last; i++) append(i);
+  if (activeIndex >= last && activeIndex < items.length) append(activeIndex);
+  return slots;
 }

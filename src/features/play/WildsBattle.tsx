@@ -6,13 +6,17 @@ import type { BattleAction, BattleState } from "./battle-engine";
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsLayeredEncounterProjection } from "./wilds-layered-encounters";
 import { emptyWildsBattleFeedback, type WildsBattleFeedback } from "./wilds-battle-motion";
-import { wildsBattleMoveName } from "./wilds-battle-moves";
+import { BattlePad, useBattleButtons } from "./BattlePad";
+import { aimAbility, createBattleStick, type BattleStick } from "./wilds-footwork";
+import { canDodgeWild, wildClearSide } from "./battle-engine";
+import { BattleGlyph } from "./BattleGlyph";
+import { wildsBattleMoveForForm, wildsBattleMoveName } from "./wilds-battle-moves";
 import { readWildsBattle } from "./wilds-battle-reading";
 import styles from "./WildsBattle.module.css";
 import { WildsBattleSwitch } from "./WildsBattleSwitch";
 
 export function WildsBattle({
-  battle,
+  battle, stick: providedStick,
   feedback = emptyWildsBattleFeedback,
   motionActive = false,
   encounterPhase,
@@ -21,7 +25,7 @@ export function WildsBattle({
   onAction,
   onDismiss
 }: {
-  battle: BattleState;
+  battle: BattleState; stick?:BattleStick;
   feedback?: WildsBattleFeedback;
   motionActive?: boolean;
   encounterPhase: string;
@@ -30,6 +34,8 @@ export function WildsBattle({
   onAction: (action: BattleAction) => void;
   onDismiss: () => void;
 }) {
+  const stick = useMemo(()=>providedStick ?? createBattleStick(),[providedStick]);
+  const buttons = useBattleButtons(stick);
   const dialogRef = useRef<HTMLElement | null>(null);
   const dismissRef = useRef(onDismiss);
   dismissRef.current = onDismiss;
@@ -42,7 +48,10 @@ export function WildsBattle({
   const message = ended
     ? `${battle.transcript.length} ${battle.transcript.length === 1 ? "turn" : "turns"} · ${battle.player.name} vs ${battle.wild.name}`
     : (display.battle === battle ? display.message : battle.transcript.at(-1)?.detail)
-      ?? "Weaken the wild creature to 30% HP to capture it.";
+      ?? "Capture opens at 30% HP.";
+  const last = battle.transcript.at(-1);
+  const strikeLabel = last?.action === "ability" && last.slot !== undefined && !ended && message === last.detail
+    ? message.replace("ability dealt", wildsBattleMoveName(form?.id ?? "",last.slot) + " ·") : message;
   const battleInputEnabled = encounterPhase === "player_turn" || encounterPhase === "capture_ready";
   const captureTransitioning = !ended && !battleInputEnabled;
   // Contact feedback updates during the animation. Rebuild the card choices only
@@ -59,7 +68,7 @@ export function WildsBattle({
     const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(
       'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
     ));
-    const frame = window.requestAnimationFrame(() => (focusable()[0] ?? dialog).focus());
+    const frame = window.requestAnimationFrame(() => dialog.focus({preventScroll:true}));
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -89,14 +98,16 @@ export function WildsBattle({
 
   return (
     <section aria-label="Wild creature battle" aria-modal="true" className={`wilds-battle phase-${battle.phase} ${styles.battle}`} data-battle-motion={motionActive ? "active" : "idle"} data-encounter-layer={encounterPlacement?.layer ?? "ground"} data-encounter-world-y={encounterPlacement?.worldY} ref={dialogRef} role="dialog" tabIndex={-1}>
-      <div className={`wilds-battle-turn ${styles.turn}`}><span>Turn {battle.turn}</span><small>{battle.player.name} · Wild {battle.wild.name}{encounterPlacement ? ` · ${encounterPlacement.layer.replace("-", " ")}` : ""}</small></div>
-      <div className={`wilds-battle-console ${styles.console}`}>
+      <header className={styles.heading}>
+        <div className={`wilds-battle-turn ${styles.turn}`}><span>Turn {battle.turn}</span><small>Wild {battle.wild.name}{encounterPlacement ? ` · ${encounterPlacement.layer.replace("-", " ")}` : ""}</small></div>
         <div className={`wilds-battle-intent intent-${battle.intent.kind} ${styles.cue}`}
           data-mood={ended ? battle.phase : reading.option ?? battle.intent.kind}>
           <strong>{reading.title}</strong><span>{reading.cue}</span>
         </div>
+      </header>
+      <div className={`wilds-battle-console ${styles.console}`}>
         <p className={styles.result} aria-live="polite" aria-atomic="true">
-          <span>{message}</span>
+          <span>{strikeLabel}</span>
           {reading.impact && <b key={battle.turn} aria-label={`${battle.player.name}${reading.impact}`}>{reading.impact}</b>}
         </p>
         {!ended && battle.wild.conditions.length ? <div className="wilds-battle-conditions" aria-label="Wild creature conditions">
@@ -117,18 +128,21 @@ export function WildsBattle({
           </div>
         ) : (
           <>
-            <div className={`wilds-battle-actions ${styles.actions}`}
+            <div className={styles.controls}>
+              <BattlePad stick={stick} enabled={canDodgeWild(battle)} onDodge={direction=>onAction({type:"dodge",direction})}
+                hint={canDodgeWild(battle) ? (wildClearSide(battle)<0 ? "← Dodge · 12" : "Dodge · 12 →") : battle.player.energy<12 ? "Need 12 energy" : "Recovering"}/>
+            <div {...buttons} className={`wilds-battle-actions ${styles.actions}`}
               onPointerDown={(event) => { if (event.button === 0) acknowledgePress(event.target); }}
-              onClickCapture={(event) => acknowledgePress(event.target)}
+              onClickCapture={(event) => { buttons.onClickCapture(event); if (!event.defaultPrevented) acknowledgePress(event.target); }}
               onAnimationEnd={(event) => {
                 if (event.animationName === "wilds-battle-press" && event.target instanceof HTMLButtonElement) {
                   delete event.target.dataset.pressFeedback;
                 }
               }}>
-              <button disabled={battle.player.energy < 12} onClick={() => onAction({ type: "ability", slot: 0 })} type="button"><strong>{wildsBattleMoveName(form?.id ?? "", 0)}</strong><span>12 energy</span></button>
-              <button data-ready={reading.charged && battle.player.energy >= 18 || undefined} disabled={battle.player.energy < 18} onClick={() => onAction({ type: "ability", slot: 1 })} type="button"><strong>{wildsBattleMoveName(form?.id ?? "", 1)}</strong><span>{reading.charged ? "18 · Break guard" : "18 energy"}</span></button>
-              <button data-counter={reading.option === "guard" || undefined} onClick={() => onAction({ type: "guard" })} type="button"><strong>Guard</strong><span>{battle.player.energy < 50 ? `+${Math.min(16, 50 - battle.player.energy)} energy` : "Soften impact"}</span></button>
-              <button data-counter={reading.option === "focus" || undefined} onClick={() => onAction({ type: "focus" })} type="button"><strong>Focus</strong><span>{battle.player.focus}/3 · {reading.charged ? "Charged" : "Build combo"}</span></button>
+              <button disabled={battle.player.energy < 12} onClick={() => onAction(aimAbility(stick,0))} type="button"><BattleGlyph move={form ? wildsBattleMoveForForm(form, 0)[1] : "strike"} /><strong>{wildsBattleMoveName(form?.id ?? "", 0)}</strong><span>12 energy</span></button>
+              <button data-ready={reading.charged && battle.player.energy >= 18 || undefined} disabled={battle.player.energy < 18} onClick={() => onAction(aimAbility(stick,1,battle.encounterSeed,battle.turn))} type="button"><BattleGlyph move={form ? wildsBattleMoveForForm(form, 1)[1] : "skill"} /><strong>{wildsBattleMoveName(form?.id ?? "", 1)}</strong><span>{reading.charged ? "18 · Break guard" : battle.transcript.at(-1)?.slot===0 ? "Flash · 18" : "18 energy"}</span></button>
+              <button data-counter={reading.option === "guard" || undefined} onClick={() => onAction({ type: "guard" })} type="button"><BattleGlyph move="guard" /><strong>Guard</strong><span>{battle.player.energy < 50 ? `+${Math.min(16, 50 - battle.player.energy)} energy` : "Block"}</span></button>
+              <button data-counter={reading.option === "focus" || undefined} onClick={() => onAction({ type: "focus" })} type="button"><BattleGlyph move="focus" /><strong>Focus</strong><span>{battle.player.focus}/3 · {reading.charged ? "Charged" : "Combo"}</span></button>
               <button
                 aria-label="Capture weakened creature"
                 className="wilds-battle-primary"
@@ -136,9 +150,10 @@ export function WildsBattle({
                 disabled={battle.wild.hpRatio > 0.3}
                 onClick={() => onAction({ type: "capture" })}
                 type="button"
-              ><strong>{battle.wild.hpRatio <= 0.3 ? "Capture now" : "Weaken to 30%"}</strong><span>{battle.wild.hpRatio <= .3 ? "Seal into capsule" : `${battle.wild.hp} HP left`}</span></button>
+              ><BattleGlyph move="capture" /><strong>Capture</strong><span>{battle.wild.hpRatio <= .3 ? "Ready" : "At 30% HP"}</span></button>
             </div>
-            <div className="wilds-battle-meta">
+            </div>
+            <div className={`wilds-battle-meta ${styles.meta}`}>
               <span className={styles.energy} data-low={reading.close || undefined}>
                 <b>{battle.player.energy}/50 energy · {battle.player.combo}×</b>
                 <small>{battle.player.element} vs {battle.wild.element} · {reading.match}</small>

@@ -1,3 +1,4 @@
+import { clearSide, crossFinish, isFlank, type Flank, type AimedAbility, type Sidestep } from "./wilds-footwork";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 import { creatureForm } from "./creature-catalog";
 import { WILDS_MOVE_COUNTERPLAY, wildsBattleMoveForForm, type WildsBattleGestureKind } from "./wilds-battle-moves";
@@ -43,7 +44,7 @@ export type BattleFighter = {
 
 export type BattlePhase = "player_turn" | "wild_turn" | "capture_ready" | "captured" | "fled" | "defeated";
 export type BattleAction =
-  | { type: "ability"; slot: 0 | 1 }
+  | AimedAbility | Sidestep
   | { type: "guard" }
   | { type: "focus" }
   | { type: "switch"; player: BattleParticipantInput }
@@ -52,6 +53,8 @@ export type BattleAction =
 export type BattleTranscriptEntry = {
   turn: number;
   action: BattleAction["type"];
+  slot?: 0 | 1;
+  flank?: Flank;
   detail: string;
   playerHp: number;
   wildHp: number;
@@ -179,8 +182,8 @@ function withCondition(fighterState: BattleFighter, condition: BattleCondition):
   };
 }
 
-function entry(state: BattleState, action: BattleAction["type"], detail: string, player: BattleFighter, wild: BattleFighter) {
-  return [...state.transcript, { turn: state.turn, action, detail, playerHp: player.hp, wildHp: wild.hp }];
+function entry(state: BattleState, action: BattleAction["type"], detail: string, player: BattleFighter, wild: BattleFighter, footwork?: Pick<BattleTranscriptEntry,"slot" | "flank">) {
+  return [...state.transcript, { turn: state.turn, action, ...footwork, detail, playerHp: player.hp, wildHp: wild.hp }];
 }
 
 export function startWildBattle(input: {
@@ -242,6 +245,15 @@ function wildCounter(state: BattleState, player: BattleFighter, wild: BattleFigh
   return { ...hit, [resource]: Math.max(0, hit[resource] - amount) };
 }
 
+export function canDodgeWild(state: BattleState) {
+  return state.player.energy >= 12 && state.transcript.at(-1)?.action !== "dodge"
+    && (state.phase === "player_turn" || state.phase === "capture_ready");
+}
+
+export function wildClearSide(state: BattleState) {
+  return clearSide({ type:"ability", slot:state.intent.move?.slot ?? (state.intent.kind === "break" ? 1 : 0) });
+}
+
 export function applyBattleAction(state: BattleState, action: BattleAction): BattleState {
   if (state.phase === "captured" || state.phase === "fled" || state.phase === "defeated") return state;
   if (action.type === "capture" && state.wild.hpRatio > 0.3) return state;
@@ -250,6 +262,16 @@ export function applyBattleAction(state: BattleState, action: BattleAction): Bat
   // Every roll within this action binds the same predecessor transcript.
   const transcriptDigest = battleTranscriptDigest(state);
 
+  if (action.type === "dodge") {
+    if (!isFlank(action.direction) || !canDodgeWild(state)) return state;
+    const step = { ...state.player, energy: state.player.energy - 12, combo: 0 };
+    const clear = action.direction === wildClearSide(state);
+    const player = clear ? step : wildCounter(state, step, state.wild, "open", transcriptDigest);
+    const turn = state.turn + 1;
+    return { ...state, turn, player, intent: nextIntent(state, turn), wild: tickConditions(state.wild),
+      phase: player.hp === 0 ? "defeated" : state.phase,
+      transcript: entry(state, "dodge", clear ? "Clean dodge" : "Caught on the sidestep", player, state.wild, {flank:action.direction}) };
+  }
   if (action.type === "switch") {
     const player = fighter(action.player, "player");
     const afterCounter = wildCounter(state, player, state.wild, "open", transcriptDigest);
@@ -318,7 +340,10 @@ export function applyBattleAction(state: BattleState, action: BattleAction): Bat
   const defense = guardBroken ? state.wild.guard * 0.45 : state.wild.guard;
   const effectiveness = elementEffectiveness(state.player.element, state.wild.element);
   const raw = 8 + Math.floor(state.player.power * (action.slot === 0 ? 0.18 : 0.24)) - Math.floor(defense * 0.08) + variance;
-  const damage = Math.max(3, Math.round(raw * effectiveness * (critical ? 1.45 : 1) * (charged ? 1.3 : 1)));
+  const previous = state.transcript.at(-1);
+  const finish = crossFinish(previous?.action === "ability" ? previous.slot : undefined, action);
+  const footwork = { slot:action.slot, ...(isFlank(action.flank) ? {flank:action.flank} : {}) };
+  const damage = Math.max(3, Math.round(raw * (finish ? 1.15 : 1) * effectiveness * (critical ? 1.45 : 1) * (charged ? 1.3 : 1)));
   let wild = withHp(tickConditions(state.wild), state.wild.hp - damage);
   if (effectiveness > 1 && action.slot === 0) wild = withCondition(wild, { kind: elementConditions[state.player.element], turns: 2 });
   if (charged) wild = withCondition(wild, { kind: "guard_broken", turns: 2 });
@@ -329,7 +354,7 @@ export function applyBattleAction(state: BattleState, action: BattleAction): Bat
     combo: Math.min(9, state.player.combo + 1)
   };
   if (wild.hp === 0) {
-    return { ...state, phase: "fled", turn: state.turn + 1, player: spent, wild, transcript: entry(state, "ability", "The wild creature was knocked out and fled.", spent, wild) };
+    return { ...state, phase: "fled", turn: state.turn + 1, player: spent, wild, transcript: entry(state, "ability", "The wild creature was knocked out and fled.", spent, wild, footwork) };
   }
   const player = wildCounter(state, spent, wild, "open", transcriptDigest);
   const recovered = { ...player, energy: Math.min(50, player.energy + 4) };
@@ -343,6 +368,6 @@ export function applyBattleAction(state: BattleState, action: BattleAction): Bat
     player: recovered,
     wild,
     intent: nextIntent(state, turn),
-    transcript: entry(state, "ability", `${effectivenessLabel}${critical ? "critical " : ""}ability dealt ${damage}${charged ? " and broke guard" : ""}.`, recovered, wild)
+    transcript: entry(state, "ability", `${finish ? "Cross combo · " : ""}${effectivenessLabel}${critical ? "critical " : ""}ability dealt ${damage}${charged ? " and broke guard" : ""}.`, recovered, wild, footwork)
   };
 }

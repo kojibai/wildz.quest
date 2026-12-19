@@ -7,7 +7,7 @@ import { currentRevision } from "../../play/living-card-proof";
 import { isLivingCardAsset } from "../../play/living-card-types";
 import type { PortableCardAsset } from "../../play/portable-card";
 import type { WildsAudioCue } from "../../play/wilds-audio";
-import { playHapticPattern } from "../../play/wilds-haptics";
+import { playHapticPattern, wildsReceivedHitPattern } from "../../play/wilds-haptics";
 import { useWildsQualityProfile } from "../../play/use-wilds-quality-profile";
 import type { ArenaMode } from "../../play/arena/mode";
 import type { WildzArenaPath } from "./campaign";
@@ -52,9 +52,14 @@ export function MortalArenaExperience({ card, roster, trainerFormId, opponent = 
     if (arena.impactTick > 0 && arena.impactTick !== lastImpact.current) {
       lastImpact.current = arena.impactTick;
       onAudioCue?.("battle-hit");
-      playHapticPattern(24);
+      const received = arena.hits?.find(hit => hit.receiving === 0);
+      if (!qualityProfile.reducedMotion) {
+        const pulse = received ? wildsReceivedHitPattern(received.damage, received.defender.maxVitality,
+          received.defender.guarding, received.defender.vitality === 0) : 24;
+        if (pulse) playHapticPattern(pulse);
+      }
     }
-  }, [arena.impactTick, onAudioCue]);
+  }, [arena.impactTick, arena.hits, onAudioCue, qualityProfile.reducedMotion]);
 
   useEffect(() => {
     if (arena.warning === lastWarning.current) return;

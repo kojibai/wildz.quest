@@ -56,7 +56,7 @@ export function projectWildsBattleGesture(fighter: Pick<BattleFighter, "id" | "e
   for (let index = 0; index < identity.length; index++) seed = Math.imul(seed ^ identity.charCodeAt(index), 0x01000193);
   const flank = seed & 1 ? 1 : -1;
   const mass = Math.min(.35, fighter.guard / Math.max(1, fighter.speed) * .15);
-  const contactMs = form ? Math.min(WILDS_BATTLE_CONTACT_MS, baseContact + mass * 24) : WILDS_BATTLE_CONTACT_MS;
+  const contactMs = form ? Math.min(WILDS_BATTLE_CONTACT_MS, baseContact + mass * 24 - ((seed >>> 10) & 7)) : WILDS_BATTLE_CONTACT_MS;
   return {
     kind,
     element: fighter.element,
@@ -84,7 +84,7 @@ export function wildsBattleStrikes(before: BattleState | null, after: BattleStat
   if (action === "ability" && after.wild.hp < before.wild.hp) strikes.push("player");
   // A switch resets the fighter's health before the wild counter, so its HP
   // cannot be compared with the previous fighter's health.
-  if (action === "switch" || (after.player.id === before.player.id && after.player.hp < before.player.hp)) strikes.push("wild");
+  if (action === "dodge" || action === "switch" || (after.player.id === before.player.id && after.player.hp < before.player.hp)) strikes.push("wild");
   return strikes;
 }
 
@@ -95,7 +95,7 @@ export function wildsBattleStrikeTravel(elapsedMs: number, kind: WildsBattleGest
     if (kind === "slam" || kind === "charge") return approach * (.45 + .55 * approach);
     if (kind === "sweep" || kind === "coil") return approach * approach * (3 - 2 * approach);
     if (kind === "dive") return approach * (.16 + .84 * approach * approach);
-    if (kind === "pounce") return approach * (1.2 - .2 * approach);
+    if (kind === "pounce") return approach + .64 * approach * (1 - approach) * (2 * approach - 1);
     return 1 - (1 - approach) ** 2;
   }
   const recovery = Math.min(1, (elapsedMs - contactMs) / (endMs - contactMs));

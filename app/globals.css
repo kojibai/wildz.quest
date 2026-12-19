@@ -1142,8 +1142,8 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
   border: 1px solid #91dab53d;
   border-radius: 14px;
   color: #dcf4e7;
-  background: linear-gradient(#20372e, #14271f);
-  box-shadow: inset 0 1px #e5ffec0c, inset 0 -2px #04130f55;
+  background: linear-gradient(155deg, #29463c, #14271f 72%);
+  box-shadow: inset 0 1px #e5ffec38, inset 0 -2px #04130f55;
   font: inherit;
   font-size: 11px;
   font-weight: 750;
@@ -1198,13 +1198,13 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 @media (prefers-reduced-motion: no-preference) {
   :is(.wildz-profile-action-rail button, .wildz-profile-seal-download > *, .wildz-studio-trigger,
       .wilds-map-share-button, .wilds-capture-action, [data-wildz-press]) {
-    transition: scale .32s cubic-bezier(.15,1.65,.36,1), translate .28s ease-out;
+    transition: scale 180ms cubic-bezier(.236,1.26,.382,1), translate 111ms ease-out;
   }
   :is(.wildz-profile-action-rail button, .wildz-profile-seal-download > *,
       .wildz-studio-trigger, .wilds-map-share-button, .wilds-capture-action, [data-wildz-press]):active:not(:disabled,[aria-disabled="true"]) {
     scale: .95;
     translate: 0 2px;
-    transition-duration: 65ms;
+    transition-duration: 42ms;
   }
   /* Keep the tray planted. The arrow travels down to save and up to restore. */
   :is(.wildz-profile-action-rail, .wildz-profile-seal-download, .wilds-map-share-button, [data-wildz-press]) .lucide-upload {
@@ -15146,6 +15146,14 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 .wildz-creature-window-end { width: 40px; min-width: 40px; height: 1px; flex: 0 0 40px; pointer-events: none; }
 .wildz-creature-choice-shell { width: 184px; min-width: 184px; min-height: 108px; scroll-snap-align: start; }
 .wildz-creature-choice { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr); width: 100%; height: 100%; min-height: 108px; align-items: center; gap: 8px; padding: 8px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--wildz-drawer-creature) 31%, rgba(225, 217, 184, .18)); border-radius: 16px; color: #f3f1e9; background: radial-gradient(circle at 14% 8%, color-mix(in srgb, var(--wildz-drawer-creature) 22%, transparent), transparent 52%), linear-gradient(145deg, rgba(28, 45, 39, .92), rgba(10, 25, 22, .96)); box-shadow: inset 0 1px rgba(255,255,255,.08), 0 7px 16px rgba(0,0,0,.16); text-align: left; }
+@media (prefers-reduced-motion: no-preference) {
+  .wilds-companion-command > .wilds-companion-active-portrait {
+    translate: var(--wildz-lean, 0 0);
+    transition: translate 111ms cubic-bezier(.236,.82,.382,1.12);
+  }
+  .wilds-companion-command:active > .wilds-companion-active-portrait { transition-duration: 0s; }
+  .wildz-creature-choice:active { scale: .975; }
+}
 .wildz-creature-choice:focus-visible { outline: 2px solid #fff2a7; outline-offset: 2px; }
 .wildz-creature-choice[aria-pressed="true"] { border-color: color-mix(in srgb, var(--wildz-drawer-creature) 76%, #fff); background: radial-gradient(circle at 14% 8%, color-mix(in srgb, var(--wildz-drawer-creature) 42%, transparent), transparent 55%), rgba(25, 58, 42, .96); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wildz-drawer-creature) 25%, transparent), 0 7px 18px rgba(0,0,0,.24); }
 .wildz-creature-choice-copy { display: grid; min-width: 0; gap: 3px; }
@@ -15165,9 +15173,13 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 .wildz-memorial-card-viewer > .wilds-card-scene { width: min(88vw, 390px); }
 .wildz-memorial-card-viewer > p { margin: 0; font-size: 11px; letter-spacing: .06em; }
 .wildz-memorial-card-close { position: absolute; top: max(14px, var(--wildz-top-hud-inset)); right: max(14px, env(safe-area-inset-right)); z-index: 2; display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid rgb(220 228 224 / 24%); border-radius: 50%; color: #fff; background: rgb(10 18 20 / 92%); font-size: 28px; }
-.wildz-creature-book { min-height: 0; overflow-x: hidden; overflow-y: auto; scroll-snap-type: y proximity; scrollbar-width: thin; overscroll-behavior-block: contain; }
+.wildz-creature-book { display: grid; --wildz-spread-height: 462px; --wildz-final-rows: var(--wildz-pairs); --wildz-final-height: calc(var(--wildz-final-rows) * 115px + 2px); overflow-anchor: none; min-height: 0; overflow-x: hidden; overflow-y: auto; scroll-snap-type: y proximity; scrollbar-width: thin; overscroll-behavior-block: contain; }
 .wildz-creature-spread { display: grid; min-height: 100%; overflow-y: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(108px, 1fr)); gap: 7px; padding: 1px 3px 8px; scroll-snap-align: start; scroll-snap-stop: always; }
+.wildz-creature-book .wildz-creature-spread.is-final { min-height: 0; grid-template-rows: repeat(var(--wildz-final-rows), minmax(0, 1fr)); }
 .wildz-creature-spread .wildz-creature-choice-shell { width: 100%; min-width: 0; min-height: 0; }
+.wildz-creature-spread .wildz-creature-choice-active { left: 5px; right: auto; }
+.wildz-creature-spread .wildz-creature-new { top: auto; bottom: 5px; }
+.wildz-creature-spread .wildz-slate-creature-art { max-width: 100%; aspect-ratio: 1; height: auto; }
 .wildz-card-rail { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
 .wildz-card-rail-tools { display: flex; min-height: 26px; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 2px 0; }
 .wildz-card-rail-tools > span { overflow: hidden; color: #9baca0; font-size: 8px; font-weight: 900; letter-spacing: .08em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
@@ -17125,13 +17137,69 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   pointer-events: auto;
 }
 
+/* Catch light only on the two touch surfaces. The world keeps moving
+   behind them without a second live blur pass. */
+.wildz-companion-home .wilds-companion-command:enabled {
+  --rim: color-mix(in srgb, var(--companion-light, #87edc1) 48%, #e0fff1);
+  border-color: color-mix(in srgb, var(--rim) 49%, transparent);
+  background:
+    radial-gradient(ellipse at 18% 0%, #f1fffb33, transparent 52%),
+    radial-gradient(ellipse at 50% 36%, color-mix(in srgb, var(--companion-light, #87edc1) 27%, transparent), transparent 73%),
+    linear-gradient(162deg, #133d36db, #061e1bed 74%, #11392fee);
+  box-shadow: inset 0 1px #f1fff978, inset 0 -2px 4px #b0f3d924, 0 7px 18px #0005;
+}
+.wildz-companion-home .wilds-companion-command:enabled::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  background: radial-gradient(ellipse 58% 24% at 36% -3%, #effff957, transparent);
+  pointer-events: none;
+}
+.wildz-companion-home .wilds-companion-command:enabled:active {
+  border-color: var(--rim);
+  box-shadow: inset 0 1px #fff9, inset 0 -3px 12px color-mix(in srgb, var(--rim) 27%, transparent), 0 3px 10px #0004;
+}
 .wildz-companion-home .wildz-creature-drawer-handle {
+  top: 8px;
+  bottom: auto;
+  width: 90px;
   min-height: 44px;
+  gap: 5px;
+  border-color: #dbfff72e;
+  background: radial-gradient(ellipse at 30% 0, #ffffff21, transparent 64%), linear-gradient(#20443bd9, #09231fe6);
+  box-shadow: inset 0 1px #e7fff756, inset 0 -1px #a4f3cf24, 0 4px 10px #0003;
   pointer-events: auto;
+}
+.wildz-companion-home .wildz-creature-drawer-grip {
+  flex-basis: 24px;
+  background: linear-gradient(90deg, #a9c6bb84, #f1fff9ef, #a9c6bb84);
+}
+.wildz-companion-home .wildz-creature-drawer-handle:active {
+  border-color: color-mix(in srgb, var(--wildz-drawer-creature) 66%, #fff);
+  box-shadow: inset 0 1px #fff9, inset 0 -4px 12px #91fbd324;
+}
+@media (max-width: 356px) {
+  .wildz-companion-home .wildz-creature-drawer-handle { width: 76px; gap: 3px; }
+  .wildz-companion-home .wildz-creature-drawer-grip { flex-basis: 16px; }
+  .wildz-companion-home .wildz-creature-drawer-tools > span { font-size: 7px; }
+}
+.wildz-companion-home .wildz-creature-drawer-tools > span { display: grid; gap: 2px; }
+.wildz-companion-home .wildz-creature-drawer-tools b { font-size: 14px; color: #edfdf4; font-variant-numeric: tabular-nums; }
+.wildz-companion-home .wildz-creature-drawer-tools label > span { display: none; }
+.wildz-companion-home .wildz-creature-drawer-tools select { width: 78px; padding: 0 4px; font-size: 11px; }
+@media (prefers-reduced-motion: no-preference) {
+  .wildz-companion-home .wildz-creature-drawer-grip { transition: transform 111ms ease-out; }
+  .wildz-companion-home .is-dragging .wildz-creature-drawer-grip { transform: scaleX(1.18); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .wildz-companion-home .wilds-companion-command:enabled,
+  .wildz-companion-home .wildz-creature-drawer-handle { background: #102f29; }
 }
 
 .wildz-companion-home .wildz-creature-drawer-content {
-  padding: 9px 8px 14px;
+  padding: 9px 8px 8px;
+  row-gap: 6px;
 }
 
 .wildz-companion-home .wilds-companion-command-zone,
@@ -17620,6 +17688,7 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 
   .wildz-creature-choice { min-height: 96px; grid-template-columns: 50px minmax(0, 1fr); gap: 6px; padding: 7px; }
   .wildz-creature-choice-shell { min-height: 96px; }
+  .wildz-creature-book { --wildz-spread-height: 408px; --wildz-final-height: calc(var(--wildz-final-rows) * 101px + 4px); }
   .wildz-creature-spread { grid-template-rows: repeat(4, minmax(96px, 1fr)); gap: 5px; }
   .wildz-creature-choice-copy { gap: 2px; }
 
@@ -17715,11 +17784,15 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
     max-height: min(44dvh, 156px);
   }
 
+  .wildz-companion-home .wildz-creature-drawer-handle { top: 5px; }
   .wildz-companion-home .wildz-creature-drawer-content { padding: 5px 6px 8px; }
   .wildz-companion-home .wildz-creature-drawer-tools { min-height: 44px; }
-  .wildz-companion-home .wildz-creature-book { scroll-snap-type: y proximity; }
-  .wildz-companion-home .wildz-creature-spread { min-height: 148px; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(72px, 1fr)); gap: 5px; padding-bottom: 5px; }
-  .wildz-companion-home .wildz-creature-choice-shell { width: 100%; min-width: 0; min-height: 72px; }
+  .wildz-companion-home .wildz-creature-book { --wildz-spread-height: 155px; --wildz-final-rows: var(--wildz-quads); --wildz-final-height: calc(var(--wildz-final-rows) * 77px + 1px); scroll-snap-type: y proximity; }
+  /* Short screens can settle against either edge of a row after a flick. */
+  .wildz-companion-home .wildz-creature-spread > article:nth-child(4n + 1) { scroll-snap-align: start; }
+  .wildz-companion-home .wildz-creature-spread > article:nth-child(4n + 2) { scroll-snap-align: end; }
+  .wildz-companion-home .wildz-creature-spread { overflow-y: visible; scroll-snap-align: none; min-height: 148px; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(72px, 1fr)); gap: 5px; padding-bottom: 5px; }
+  .wildz-companion-home .wildz-creature-choice-shell { min-height: 72px; }
   .wildz-companion-home .wildz-creature-choice { min-height: 72px; grid-template-columns: 40px minmax(0, 1fr); gap: 5px; padding: 5px; }
   .wildz-companion-home .wildz-creature-choice-copy { gap: 1px; }
   .wildz-companion-home .wildz-creature-xp-meter { height: 3px; }
@@ -18056,9 +18129,23 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
   .wildz-quick-utilities > button, .wildz-direction-compass):not(.is-active):not([aria-pressed="true"]) {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  background: linear-gradient(155deg, #183b32, #0b211d);
+  background: linear-gradient(155deg, #1e443a, #0b211d 78%);
   border-color: rgb(197 221 191 / 28%);
-  box-shadow: 0 3px 10px rgb(3 15 11 / 18%), inset 0 1px rgb(242 242 217 / 9%);
+  box-shadow: 0 3px 10px rgb(3 15 11 / 18%), inset 0 1px rgb(242 255 234 / 19%);
+}
+.wildz-app .wildz-movement-home .wildz-dpad {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: radial-gradient(circle at 50% 55%, #0c2723f5 28%, #1c4039eb 70%, #365c50eb);
+  box-shadow: inset 0 1px #dbffed52, inset 0 -2px #04181566, 0 5px 14px #00150f47;
+}
+.wildz-movement-home .wildz-dpad-knob {
+  background: radial-gradient(ellipse at 38% 12%, #dbfff29c, transparent 51%), linear-gradient(#78b9a3, #386056);
+  box-shadow: inset 0 1px #f6ffe5ab, inset 0 -2px #13282061, 0 3px 7px #03181866;
+}
+.wildz-movement-home .wildz-dpad[aria-pressed="true"] .wildz-dpad-knob {
+  border-color: #fff1b2;
+  box-shadow: inset 0 1px #fffde7bd, 0 0 8px #b8ffda6b;
 }
 .wildz-app .wildz-mission-home > .wildz-mission-chip {
   border-width: 1px;
@@ -18857,7 +18944,7 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
 .wildz-profile-sheet .wildz-studio-trigger {
   display: inline-flex; align-items:center; justify-content:center; gap:9px; min-height:44px;
   border:1px solid #ffdf934a; border-radius:15px; padding:0 18px;
-  color:#ffe6a6; background:linear-gradient(115deg,#264738,#112e2c); font:inherit; font-weight:750; cursor:pointer;
+  color:#ffe6a6; background:linear-gradient(115deg,#294f40,#112e2c); box-shadow:inset 0 1px #fff2be33, inset 0 -2px #07191342; font:inherit; font-weight:750; cursor:pointer;
 }
 
 /* The egg and the child occupy the same stage throughout the reveal. */
@@ -19301,3 +19388,8 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
   border: 0; background: transparent; color: #addac6; display: grid; place-items: center; cursor: grab; touch-action: none;
 }
 .wildz-profile-explorer > button:active { cursor: grabbing; color: #ffdf89; }
+
+/* Combat takes over the same canvas and releases the exploration HUD on exit. */
+.wilds-stage:is(.wild-battle-active, .pvp-active, .roam-active) > :is(.wildz-reference-home,.wilds-map-status-home,.wilds-left-instrument-home,.wildz-world-controls) {
+  display: none;
+}

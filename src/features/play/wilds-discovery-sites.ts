@@ -126,6 +126,7 @@ export type WildsMountainField = Readonly<{
   columns: number;
   rows: number;
   nodes: readonly WildsMountainFieldNode[];
+  spillway?: WildsDiscoverySiteProjection["waterfall"];
 }>;
 
 export type WildsDiscoveryPhysicalNeighborhood = Readonly<{
@@ -563,6 +564,7 @@ type MountainRidge = {
   minZ: number;
   maxZ: number;
   field?: WildsMountainField;
+  original?: WildsMountainField;
 };
 const mountainRidgesBySite = new WeakMap<WildsDiscoverySiteProjection, readonly MountainRidge[]>();
 
@@ -585,8 +587,9 @@ function mountainRidgesForSite(site: WildsDiscoverySiteProjection): readonly Mou
   return ridges;
 }
 
-function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRidge): WildsMountainField {
-  if (ridge.field) return ridge.field;
+function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRidge, traversal = true): WildsMountainField {
+  const cacheKey = traversal ? "field" : "original";
+  if (ridge[cacheKey]) return ridge[cacheKey];
   const mountain = site.mountain!;
   const { side, halfX, halfZ, centerX, centerZ } = ridge;
   const columns = 11;
@@ -600,6 +603,17 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
   const nearTown = Math.abs(centerX - town.x) <= halfX + apron && Math.abs(centerZ - town.z) <= halfZ + apron;
   const [sx,sz] = site.origin ? site.key.split(":").slice(1,3).map(n=>Number(BigInt.asIntN(52,BigInt(n)))) : [site.regionX,site.regionZ];
   const nodes: WildsMountainFieldNode[] = [];
+  // A broad high meadow or a narrower saddle on one flank. Elevations are
+  // absolute across each bench, so a rolling valley doesn't ripple through it.
+  const relief = traversal && !nearTown && !site.crossing && site.slot === 0;
+  const seed = Number.parseInt(site.key.slice(-8), 16) ^ (side < 0 ? 0x7da1039d : 0);
+  const spring = traversal && !site.crossing && site.waterfall && (seed & 1) === 1 ? site.waterfall : null;
+  const highland = relief && mountain.scaleClass !== "hill" && (seed & 2) !== 0;
+  const width = highland ? 4 : 1 + ((seed >>> 2) & 1);
+  const depth = highland ? 2 + ((seed >>> 3) & 1) : 1 + ((seed >>> 3) % 3);
+  const offset = ((seed >>> 6) % 3) - 1;
+  const benchY = site.entrance.y + height * ((highland ? .63 : .51) + .14 * ((seed >>> 8) & 255) / 255);
+  const grade = halfX / 5 * .79;
   for (let row = 0; row < rows; row += 1) {
     const zAmount = row / (rows - 1);
     const z = quantize(centerZ - halfZ + zAmount * halfZ * 2);
@@ -623,12 +637,79 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
       const topY = terrain.elevation + (nearTown
         ? Math.min(rise, .68 * Math.max(0, Math.hypot(x - town.x, z - town.z) - apron))
         : rise);
-      nodes.push(Object.freeze({ x, z, baseY: quantize(terrain.elevation), topY: quantize(topY) }));
+      let surface = topY;
+      if (relief && rise > 2.2) {
+        const inland = side < 0 ? columns - 1 - column : column;
+        const across = Math.abs(row - 5 - offset);
+        const distance = Math.max(0, across - depth) + Math.max(0, 3 - inland, inland - 3 - width);
+        // Keep the original foothills. A second outcrop can rise from
+        // the far side of a high table, beyond the level building ground.
+        if (highland && !distance) {
+          const back = inland === 6 && row === 5 - offset;
+          const twin = (seed & 32) !== 0 && inland === 4 && row === 5 + (offset < 0 ? -1 : 1);
+          const peak = back ? grade * (.68 + .25 * ((seed >>> 16) & 255) / 255) : twin ? grade * .58 : 0;
+          // A deep valley can put the bench below the local ground. Retain
+          // the climbing approach up to one grid step in those cells.
+          surface = Math.max(terrain.elevation + Math.min(rise, grade), benchY + peak);
+        } else if (inland < 5 && !distance) {
+          surface = Math.max(topY, benchY);
+        }
+      }
+      nodes.push({ x, z, baseY: quantize(terrain.elevation), topY: quantize(surface) });
     }
   }
+  // Limit the new bench to the grade reachable from the existing foothills.
+  // Two linear sweeps, once per cached ridge. No per-frame terrain work.
+  if (relief) {
+    const trim = (index: number, neighbor: number) => {
+      const a = nodes[index]!, b = nodes[neighbor]!;
+      const maximum = b.topY - b.baseY + grade + a.baseY;
+      if (maximum < a.topY) nodes[index] = { ...a, topY: quantize(maximum) };
+    };
+    for (let i = 0; i < nodes.length; i++) {
+      if (i % columns) trim(i, i - 1);
+      if (i >= columns) trim(i, i - columns);
+    }
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      if (i % columns < columns - 1) trim(i, i + 1);
+      if (i < nodes.length - columns) trim(i, i + columns);
+    }
+  }
+  nodes.forEach(Object.freeze);
   const minimumBase = Math.min(...nodes.map((node) => node.baseY)) - .25;
   const maximumTop = Math.max(...nodes.map((node) => node.topY));
+  // Preserve the published site, portal and replay path. The traversable
+  // spillway starts on the actual hillside and rejoins that same pool.
+  let spillway: WildsDiscoverySiteProjection["waterfall"] = null;
+  if (spring) {
+    const pool = spring.pool;
+    let node = nodes[5 * columns + (side < 0 ? 7 : 3)]!;
+    // In an eroded or submerged pass, follow the same ridge farther up.
+    for (let inland = 4; inland <= 5 && node.topY < pool.y + 1.5; inland++) {
+      const next = nodes[5 * columns + (side < 0 ? columns - 1 - inland : inland)]!;
+      if (next.topY > node.topY) node = next;
+    }
+    const source = freezePoint(node.x, node.topY + .09, node.z);
+    // Follow the two downhill ridge vertices instead of throwing a
+    // long parabola across walkable ground. Leave a short drop where
+    // the grade levels off at the pool. Cut no new paths through a pass.
+    const downstream = (inland:number) => nodes[5*columns+(side<0 ? columns-1-inland : inland)]!;
+    const upper = downstream(2), lower = downstream(1);
+    const bendY = Math.max(lower.topY+.14,pool.y+1.06);
+    const lipY = Math.max(upper.topY+.14,bendY+.06);
+    const followsGrade = lipY<source.y && Math.abs(node.x-upper.x)<=halfX*.21;
+    const lip = followsGrade ? freezePoint(upper.x,lipY,upper.z)
+      : freezePoint(node.x - side * halfX * (.046 + .034 * spring.current), source.y - .08,
+        node.z + ((seed >>> 20) / 4096 - .5) * .92);
+    const run = .56 + spring.current * .18;
+    const bend = followsGrade ? freezePoint(lower.x,bendY,lower.z)
+      : freezePoint(lip.x + (pool.x - lip.x) * run,
+        lip.y + (pool.y + 1 - lip.y) * run * run, lip.z + (pool.z - lip.z) * run);
+    if (lip.y > pool.y + 1) spillway = Object.freeze({ ...spring, source, lip,
+      flowPath: Object.freeze([source, lip, bend, freezePoint(pool.x, pool.y + 1, pool.z), pool]) });
+  }
   const field = Object.freeze({
+    ...(spillway ? { spillway } : {}),
     id: `mountain-field:${site.key}:${side < 0 ? "west" : "east"}`,
     siteKey: site.key,
     spaceId: outerSpaceId(),
@@ -638,11 +719,11 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
     rows,
     nodes: Object.freeze(nodes)
   });
-  ridge.field = field;
+  ridge[cacheKey] = field;
   return field;
 }
 
-function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTraversal: boolean, origin?:WorldPoint["origin"]): WildsDiscoveryPhysicalNeighborhood {
+function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTraversal: boolean, origin?:WorldPoint["origin"], relief = includeTraversal): WildsDiscoveryPhysicalNeighborhood {
   const admitted = admitWildsDiscoveryNeighborhood(regionX, regionZ,origin);
   const sites = includeTraversal || !admitted.some(site => site.crossing) ? admitted : Object.freeze(admitted.map(site =>
     site.crossing ? originalFernveilSite ??= buildSite(site.regionX, site.regionZ, site.slot, false) : site));
@@ -659,7 +740,7 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
 
   for (const site of sites) {
     const outerId = outerSpaceId();
-    const crossing = site.crossing ? projectWildsWaterfallCrossing(site) : null;
+    const crossing = site.crossing ? projectWildsWaterfallCrossing(site, relief) : null;
     surfaces.push(Object.freeze({
       id: `surface:${site.key}:outer`,
       siteKey: site.key,
@@ -694,7 +775,7 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
     }));
 
     for (const ridge of mountainRidgesForSite(site)) {
-      const field = readMountainField(site, ridge);
+      const field = readMountainField(site, ridge, relief);
       mountainFields.push(field);
       solids.push(Object.freeze({
         id: `solid:${site.key}:ridge-${ridge.side < 0 ? "west" : "east"}`,
@@ -818,13 +899,15 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
 
     if (site.waterfall) {
       const water = site.waterfall;
+      const spillway = mountainFields.find(field => field.siteKey === site.key && field.spillway)?.spillway ?? water;
       waterVolumes.push(Object.freeze({
         id: `water:${site.key}:waterfall`,
         siteKey: site.key,
         spaceId: outerId,
         kind: "waterfall" as const,
-        center: freezePoint((water.source.x + water.pool.x) / 2, (water.source.y + water.pool.y) / 2, (water.source.z + water.pool.z) / 2),
-        halfExtents: freezePoint(2.4, (water.source.y - water.pool.y) / 2, 2.4),
+        center: freezePoint((spillway.source.x + water.pool.x) / 2, (spillway.source.y + water.pool.y) / 2, (spillway.source.z + water.pool.z) / 2),
+        halfExtents: freezePoint(relief ? Math.max(2.4, Math.abs(spillway.source.x - water.pool.x) / 2 + 1.2) : 2.4,
+          (spillway.source.y - water.pool.y) / 2, 2.4),
         source: water.source,
         lip: water.lip,
         flowPath: water.flowPath,
@@ -896,16 +979,36 @@ export function admitWildsOriginalDiscoveryPhysicalNeighborhood(regionX: number,
   return readPhysicalNeighborhood(regionX, regionZ, originalPhysicalNeighborhoodCache, false,origin);
 }
 
-function readPhysicalNeighborhood(regionX: number, regionZ: number, cache: typeof physicalNeighborhoodCache, includeTraversal: boolean, origin?:WorldPoint["origin"]) {
+// Pre-highland component evidence includes the old traversal landmarks,
+// unlike the original landscape used by immutable creation plans.
+const priorConstruction = new Map<string, WildsDiscoveryPhysicalNeighborhood>();
+export function priorWildsConstructionNeighborhood(x: number, z: number, origin?: WorldPoint["origin"]) {
+  return readPhysicalNeighborhood(x, z, priorConstruction, true, origin, false);
+}
+
+function readPhysicalNeighborhood(regionX: number, regionZ: number, cache: typeof physicalNeighborhoodCache, includeTraversal: boolean, origin?:WorldPoint["origin"], relief = includeTraversal) {
   assertedRegion(regionX, "region_x");
   assertedRegion(regionZ, "region_z");
   const key = gridCacheKey(regionX,regionZ,origin);
   const cached = cache.get(key);
   if (cached) return cached;
-  const projection = buildPhysicalNeighborhood(regionX, regionZ, includeTraversal,origin);
+  const projection = buildPhysicalNeighborhood(regionX, regionZ, includeTraversal, origin, relief);
   cache.set(key, projection);
   trimCache(cache, MAX_NEIGHBORHOOD_CACHE_SIZE);
   return projection;
+}
+
+const spillwaySites = new WeakMap<WildsMountainField, WildsDiscoverySiteProjection>();
+export function wildsSpillwaySite(site: WildsDiscoverySiteProjection, physical: Pick<WildsDiscoveryPhysicalNeighborhood, "mountainFields">) {
+  if (!site.waterfall || site.crossing) return site;
+  const field = physical.mountainFields.find(value => value.spillway && value.siteKey === site.key);
+  if (!field?.spillway) return site;
+  let surface = spillwaySites.get(field);
+  if (!surface) {
+    surface = Object.freeze({ ...site, waterfall: field.spillway });
+    spillwaySites.set(field, surface);
+  }
+  return surface;
 }
 
 export function wildsDiscoveryMountainSurfaceAt(x: number, z: number, origin?: WorldPoint["origin"]) {

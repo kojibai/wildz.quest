@@ -51,6 +51,7 @@ import {
 } from "./admitted-inventory";
 import { compareWildsInventoryHistoryHeads, migrateWildsInventoryCard } from "./wilds-inventory-convergence";
 import { encounterFromSearch, idleEncounterState, isCapturableEncounter, type EncounterState } from "./encounter-state";
+import { highlandHabitat, knowsHighlandTrails } from "./wilds-highland-guide";
 import { hotspotsForRegion, nearbyHiddenHotspots, searchHiddenHotspots } from "./hidden-hotspots";
 import { evolutionAvailable, evolutionWins } from "./wilds-evolution-odds";
 import { oddsLabel, rarityTicket, tierAt, wildsTiers } from "./wilds-rarity";
@@ -2336,7 +2337,8 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
         maxY: Math.max(verticalMinWorldY, verticalMaxWorldY)
       },
       capabilities: searchCapabilities
-    });
+    }, () => !!leader && state.siteSpace.spaceId === "wildz.space.outer.v1"
+      && isPlayableAsset(state, leader.id) && knowsHighlandTrails(leader));
     const result = spatialResult.kind === "hit"
       ? { ...spatialResult, hotspot: applyKaiAffinityToHotspot(spatialResult.hotspot, moment, ownerScope) }
       : spatialResult;
@@ -2370,9 +2372,13 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       ? { ...baseEncounter, siteContext: canonicalSiteContext }
       : baseEncounter;
     const lastEvent = result.kind === "hit"
-      ? `${discoveryIdentity?.name.display ?? "A living signal"} revealed itself beneath the ${result.hotspot.cover}. This is its permanent name.`
+      ? discoveryIdentity && highlandHabitat(result.hotspot.position)
+        ? `${discoveryIdentity.name.display} heard your steps through the stone. Up here, it can hear other creatures the same way.`
+        : `${discoveryIdentity?.name.display ?? "A living signal"} revealed itself beneath the ${result.hotspot.cover}. This is its permanent name.`
       : result.kind === "near_miss"
-        ? `Signal ${encounter.proximity}${encounter.trend ? ` · ${encounter.trend}` : ""}. Follow the search clue.`
+        ? result.distance > result.hotspot.hintRadius && leader
+          ? `${leader.manifest.name} stops to listen. Loose stones are ticking down the slope. Follow the sound.`
+          : `Signal ${encounter.proximity}${encounter.trend ? ` · ${encounter.trend}` : ""}. Follow the search clue.`
         : result.kind === "captured"
           ? "This hotspot is quiet now. Its sealed card is already in your inventory."
           : "Signal cold. Try another point and keep moving.";

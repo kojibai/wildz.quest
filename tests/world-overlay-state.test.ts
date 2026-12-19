@@ -1,9 +1,38 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { initialWorldOverlayState, reduceWorldOverlay, shouldSuspendWildsWorld } from "../src/features/play/world-overlay-state";
+import { createWorldOverlayStore, initialWorldOverlayState, reduceWorldOverlay, shouldSuspendWildsWorld } from "../src/features/play/world-overlay-state";
 import { restorePlayModalFocusOnRelease } from "../src/features/play/use-play-modal-lifecycle";
 
 describe("living-world overlay authority", () => {
+  it("publishes drawer snaps only to controls while keeping world ownership in sync", () => {
+    const store = createWorldOverlayStore();
+    const stage = store.readStage();
+    let updates = 0;
+    const unsubscribe = stage.subscribe(() => { updates += 1; });
+    for (let i = 0; i < 1000; ++i) {
+      const snap = i % 2 === 0 ? "preview" : "closed";
+      store.reduce({ type: "drawer", snap });
+      const controls = stage.readControls();
+      assert.equal(controls.drawerSnap, snap);
+      assert.equal(store.readStage(), stage);
+      store.reduce({ type: "drawer", snap });
+      assert.equal(stage.readControls(), controls);
+    }
+    assert.equal(updates, 1000);
+    unsubscribe();
+    store.reduce({ type: "tools", open: true });
+    assert.equal(store.readStage().toolsOpen, true);
+    store.reduce({ type: "drawer", snap: "expanded" });
+    assert.equal(store.readStage().toolsOpen, false);
+    store.reduce({ type: "exclusive", owner: "combat" });
+    store.reduce({ type: "drawer", snap: "preview" });
+    assert.equal(store.readStage().exclusiveOwner, "combat");
+    assert.equal(store.readControls().drawerSnap, "closed");
+    store.reduce({ type: "dismiss" });
+    assert.equal(store.readControls(), initialWorldOverlayState);
+    assert.equal(updates, 1000);
+  });
+
   it("pauses drawing behind Vault and resumes it for the visible world and creation tools", () => {
     assert.equal(shouldSuspendWildsWorld("command", "vault", false), true);
     assert.equal(shouldSuspendWildsWorld("none", null, false), false);

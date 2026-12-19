@@ -24,7 +24,7 @@ import type {WildsClearancePile} from './wilds-building-clearance';
 import { projectWildsExplorerAnatomy } from "./wilds-explorer-anatomy";
 import { writeWildsFirstPersonLook, WILDS_EYE_MIN_POLAR, WILDS_EYE_MAX_POLAR, wildsPlayerTapDestination, writeWildsPlayerViewPose, writeWildsEmbodiedEyeAnchor, wildsFirstPersonZoomedOut, prioritizeWildsLocalPlayerHit, WILDS_FIRST_PERSON_DISTANCE, type WildsPlayerEyePose } from "./wilds-player-view";
 import {WildsEquipmentEffects} from './WildsEquipmentEffects';
-import { advanceWildsPresenceStride, recordWildsPresenceContact, wildsPresenceAngle, type WildsPresenceMotion } from "./wilds-presence-motion";
+import { advanceWildsPresenceStride, recordWildsPresenceContact, recordWildsWaterEntry, wildsPresenceAngle, type WildsPresenceMotion } from "./wilds-presence-motion";
 import { WildsGroundContactEffects } from "./WildsGroundContactEffects";
 import { projectWildsGroundSleepPose, wildsSummitRestCenter } from "./wilds-sleep-contact";
 import { createWildsLandingContact, recordWildsLandingContact, wildsQuarryContactPulse, type WildsLandingContact } from "./wilds-contact-motion";
@@ -668,6 +668,11 @@ function WildsScene({
     .lerp(new THREE.Color("#050811"), darkness.amount * 0.72)
     .getStyle(), [darkness.amount, kaiExpression.sky.zenith]);
   const worldSparkleCount = Math.round(54 * qualityProfile.particles);
+  // Drei rebuilds the color buffer whenever Sparkles renders. Keep the
+  // element stable across leader switches while Kai and quality still drive it.
+  const worldSparkles = useMemo(() => (
+    <Sparkles key={`wilds-world-sparkles-${worldSparkleCount}`} count={worldSparkleCount} scale={[8, 2.4, 8]} size={2.1} speed={qualityProfile.reducedMotion ? 0 : kaiExpression.particleSpeed} color={kaiExpression.accent} />
+  ), [worldSparkleCount, qualityProfile.reducedMotion, kaiExpression.particleSpeed, kaiExpression.accent]);
   const fogNear = qualityProfile.tier === "low" ? 9 : 10;
   const fogFar = qualityProfile.tier === "low" ? 38 : qualityProfile.tier === "medium" ? 46 : 52;
   // Distance selects the visible group. Stable sibling order keeps each
@@ -765,7 +770,7 @@ function WildsScene({
   },-.1);
   const eyeHeight = useMemo(() => .82 * projectWildsExplorerAnatomy(explorerIdentityKey ?? character.identityRef).height * (1.57+.018*.85), [explorerIdentityKey, character.identityRef]);
   const eyePoseRef = useRef<WildsPlayerEyePose>({x:0,y:eyeHeight,z:0});
-  const landingContactRef = useMemo(() => ({ current: createWildsLandingContact(siteSpace.spaceId) }), [siteSpace.spaceId]);
+  const landingContactRef = useMemo(() => ({ current: presenceMotion?.landing ?? createWildsLandingContact(siteSpace.spaceId) }), [presenceMotion, siteSpace.spaceId]);
   const playerSleeping = wildsPlayerTapDestination(state.playerBreaths?.mode) === "dream";
   const sleepingKai = sleepingCreationBed ? Math.max(kaiMoment.uPulse, state.playerBreaths?.lastKaiUPulse ?? 0) : 0;
   const sleepPose = useMemo(() => {
@@ -809,7 +814,7 @@ function WildsScene({
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
       {!interior && <WildsCelestialSky expression={kaiExpression} combat={!!state.battle || !!duel} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
       <WildsAtmosphere room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
-      <CameraRig combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
+      <CameraRig landing={landingContactRef} combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
       <WildsUnderwaterAtmosphere vertical={verticalTraversalRef} flow={flow} surfaceY={aquaticPresentation.waterSurfaceY}
         cameraSubmergedRef={actualCameraSubmergedRef} qualityProfile={qualityProfile} surfaceFog={interior ? "#020304" : kaiFog} surfaceFogFar={interior ? 22 : fogFar} surfaceFogNear={interior ? 2 : fogNear} surfaceSky={interior ? "#020304" : kaiSky} />
       {WILDS_DIAGNOSTICS_ENABLED ? <WildsDiagnostics environment={{
@@ -913,14 +918,14 @@ function WildsScene({
           worldPosition={state.player}
         />
           </group>
-        {!crewTravelRuntime?.current.has(state.selectedAssetId) && (<ActiveCompanion traffic={traffic} homeVisit={homeVisit} cover={wildlifeCover} asset={activeAsset ?? undefined} appearance={activeAppearance} presenceMotion={presenceMotion} battleActor={playerBattleActor} feedback={battleMotion?.feedback} hunt={nourishment?.hunt} suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} key={`${state.selectedAssetId}:${siteSpace.spaceId}`} kaiUPulse={kaiMoment.uPulse} locomotion={swimming ? "swim" : aerialStateRef.current.mode !== "ground" ? "air" : "ground"} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} crewModes={crewModes} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} state={state} terrainElevation={activeFloorY} />)}
+        {!crewTravelRuntime?.current.has(state.selectedAssetId) && (<ActiveCompanion traffic={traffic} homeVisit={homeVisit} cover={wildlifeCover} asset={activeAsset ?? undefined} appearance={activeAppearance} presenceMotion={presenceMotion} battleActor={playerBattleActor} feedback={battleMotion?.feedback} hunt={nourishment?.hunt} suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} key={`${activeAsset?.manifest.ownerReceizId}:${siteSpace.spaceId}`} kaiUPulse={kaiMoment.uPulse} locomotion={swimming ? "swim" : aerialStateRef.current.mode !== "ground" ? "air" : "ground"} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} crewModes={crewModes} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} state={state} terrainElevation={activeFloorY} />)}
       </AerialPlayerFrame>
-      {crewTravelRuntime?.current.get(state.selectedAssetId)?.spaceId === siteSpace.spaceId && (<ActiveCompanion traffic={traffic} homeVisit={homeVisit} cover={wildlifeCover} asset={activeAsset ?? undefined} appearance={activeAppearance} presenceMotion={presenceMotion} battleActor={playerBattleActor} feedback={battleMotion?.feedback} hunt={nourishment?.hunt} suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} key={`${state.selectedAssetId}:${siteSpace.spaceId}`} kaiUPulse={kaiMoment.uPulse} locomotion="ground" activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} crewModes={crewModes} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} state={state} terrainElevation={activeFloorY} />)}
+      {crewTravelRuntime?.current.get(state.selectedAssetId)?.spaceId === siteSpace.spaceId && (<ActiveCompanion traffic={traffic} homeVisit={homeVisit} cover={wildlifeCover} asset={activeAsset ?? undefined} appearance={activeAppearance} presenceMotion={presenceMotion} battleActor={playerBattleActor} feedback={battleMotion?.feedback} hunt={nourishment?.hunt} suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} key={`${activeAsset?.manifest.ownerReceizId}:${siteSpace.spaceId}`} kaiUPulse={kaiMoment.uPulse} locomotion="ground" activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} crewModes={crewModes} obstacles={crewObstacles} siteRuntime={siteRuntime} siteSpace={siteSpace} state={state} terrainElevation={activeFloorY} />)}
       <group name="grounded-support-companions" visible={!swimming}>
         <SupportCompanions traffic={traffic} presence={swimming || state.battle ? undefined : presenceMotion} cover={wildlifeCover} suspended={suspended} world={livingWorld} partyCanClimb={partyCanClimb} crewTravelRuntime={crewTravelRuntime} crewRelocationKey={state.partyTravelRevision ?? 0} kaiUPulse={kaiMoment.uPulse} cards={supportCards} conditions={state.adventureConditions} crewModes={crewModes} obstacles={crewObstacles} player={state.player} siteRuntime={siteRuntime} siteSpace={siteSpace} terrainElevation={activeFloorY} />
       </group>
       </group>
-      {duel && <WildsFieldDuel key={duel.battle.id} duel={duel} uPulse={kaiMoment.uPulse}
+      {duel && <WildsFieldDuel stick={battleMotion?.stick} key={duel.battle.id} duel={duel} uPulse={kaiMoment.uPulse}
         asset={trailCard(state.inventory, duel.battle.players[duel.selfId]!.card.assetId) ?? undefined} reducedMotion={qualityProfile.reducedMotion}
         suspended={suspended} onImpact={battleMotion?.onImpact}
         place={() => {
@@ -937,7 +942,7 @@ function WildsScene({
         reducedMotion={qualityProfile.reducedMotion} suspended={suspended} />
       {homeVisit && homeResidents && <WildsHomeResidents rested={homeResidents.rested} visit={homeVisit} cover={wildlifeCover} shelterPosition={homeResidents.shelterPosition} runtime={siteRuntime} obstacles={crewObstacles} suspended={homePaused} conditions={state.adventureConditions} cards={homeResidentCards} player={state.player} terrainElevation={activeFloorY} reducedMotion={qualityProfile.reducedMotion} />}
       {!interior && <WildsKaiAtmosphereGeometry expression={kaiExpression} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef}>
-        <Sparkles key={`wilds-world-sparkles-${worldSparkleCount}`} count={worldSparkleCount} scale={[8, 2.4, 8]} size={2.1} speed={qualityProfile.reducedMotion ? 0 : kaiExpression.particleSpeed} color={kaiExpression.accent} />
+        {worldSparkles}
       </WildsKaiAtmosphereGeometry>}
     </WildsReadabilityProvider>
     </FlashlightLens.Provider>
@@ -1111,10 +1116,19 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
     verticalInput.terrainElevation = activeGroundElevation;
     verticalInput.waterSurfaceY = activeWaterSurfaceY;
     verticalInput.steppedOff = horizontalDistance > .00001 && horizontalDistance < 2.2;
+    const priorY = currentVertical.worldY;
     const priorJumpVelocity = currentVertical.jumpVelocity;
     writeWildsVerticalTraversalStep(currentVertical, verticalInput);
-    const landed = priorJumpVelocity !== undefined && priorJumpVelocity < 0 && currentVertical.jumpVelocity === undefined && currentVertical.layer !== "air";
-    if (landed) {
+    // Non-swimmers can continue below the surface. Emit once on crossing,
+    // never a second time when their feet reach the bottom.
+    const falling = priorJumpVelocity !== undefined && priorJumpVelocity < 0;
+    const wet = (siteCollision.flooded || aquaticPresentation.waterDepth > 0) && activeWaterSurfaceY > activeGroundElevation + .025;
+    const entered = wet && falling && priorY > activeWaterSurfaceY && currentVertical.worldY <= activeWaterSurfaceY;
+    const landed = falling && currentVertical.jumpVelocity === undefined && currentVertical.layer !== "air" && (!wet || !presenceMotion);
+    if (entered && presenceMotion && !suspended) {
+      recordWildsWaterEntry(presenceMotion, player, siteSpace.spaceId, performance.now(),
+        activeGroundElevation, activeWaterSurfaceY, -priorJumpVelocity, onPresenceSound);
+    } else if (landed) {
       recordWildsLandingContact(landingContactRef.current, performance.now(), siteSpace.spaceId, player,
         priorJumpVelocity, currentVertical.layer, activeGroundElevation,
         siteFlooded || aquaticPresentation.mode !== "land" ? activeWaterSurfaceY : Number.NaN);
@@ -1125,7 +1139,7 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
       const grounded = !suspended && currentVertical.layer === "ground" && !landed;
       const quiet = grounded && presenceMotion.crouched;
       const stepped = advanceWildsPresenceStride(presenceMotion.step, point, siteSpace.spaceId, grounded, quiet, running);
-      if (!suspended && (landed || stepped)) {
+      if (!suspended && !entered && (landed || stepped)) {
         const surface = landed && landingContactRef.current.surface === "water"
           ? "shallow-water" : contactSurfaceAt(point, siteSpace.spaceId);
         if (landed) point.y = landingContactRef.current.y;
@@ -1264,45 +1278,62 @@ function useCrewFollower(input: {
   world?: WildsWorldProjection | null;
 }) {
   const group = useRef<THREE.Group>(null);
-  const gait = useRef({ x: 0, y: 0, z: 0, distance: 0, speed: 0, travelled: 0 });
-  // A deck switch remounts the follower. Vacate its space before the
-  // replacement's first frame, even during rapid cycling or a suspended map.
+  // Keep one mounted leader and label. Paths, work and movement belong to
+  // the individual creature and must never carry across a swipe.
   const {traffic,assetId}=input;
   useLayoutEffect(()=>()=>{traffic?.remove(assetId);},[traffic,assetId]);
-  const resetPresentation = useRef(true);
-  const facingMotion = useRef({ x: 0, z: 0 });
-  const localPresentation = useRef({ x: 0, y: 0, z: 0 });
-  const followMotion = useRef({ x: input.player.x, z: input.player.z, changedAt: performance.now() / 1000, speed: 0 });
-  const retainedTravel = input.crewTravelRuntime?.current.get(input.assetId);
-  const lastTravel = useRef(retainedTravel);
-  if (retainedTravel) lastTravel.current = retainedTravel;
-  const retainedPosition = retainedTravel?.proofDigest === input.proofDigest && retainedTravel.spaceId === input.siteSpace.spaceId ? retainedTravel.position : null;
-  const position = useRef(retainedPosition ? { ...retainedPosition } : { x: input.player.x, y: input.terrainElevation, z: input.player.z });
-  const stepState = useRef(createWildsCrewPathStepState());
-  const directState = useRef(createWildsCrewPathStepState());
-  const target = useRef({ x: input.player.x, y: input.terrainElevation, z: input.player.z });
-  const workAnchor = useRef({ sourceId: "", startedAtMs: NaN, x: 0, z: 0 });
-  const targetFloor = useRef({ x: NaN, z: NaN, perch: undefined as ReturnType<typeof summitFormation>, floor: NaN, runtime: input.siteRuntime, space: "", interiorFloor: NaN, y: input.terrainElevation });
-  const directWaypoints = useRef<Readonly<WildsCrewNavigationPoint>[]>([target.current]);
-  const path = useRef<readonly Readonly<WildsCrewNavigationPoint>[]>([]);
   const latest = useRef(input); latest.current = input;
+  const retainedTravel = input.crewTravelRuntime?.current.get(input.assetId);
+  const {
+    gait, resetPresentation, facingMotion, localPresentation, followMotion, lastTravel, position,
+    stepState, directState, target, workAnchor, targetFloor, directWaypoints, path, priorLocomotion,
+    returningFromWork, initiative, alongside, heading, fallbackTarget, relocatedKey, relocationPoint, relocationSample
+  } = useMemo(() => {
+    const seed = latest.current;
+    const {player, terrainElevation, siteSpace, proofDigest} = seed;
+    const retainedTravel = seed.crewTravelRuntime?.current.get(assetId);
+    const origin = { x: player.x, y: terrainElevation, z: player.z };
+    const retained = retainedTravel?.proofDigest === proofDigest && retainedTravel.spaceId === siteSpace.spaceId ? retainedTravel.position : null;
+    const ref = <T,>(current: T) => ({ current });
+    const target = ref({ ...origin });
+    return {
+      gait: ref({ x: 0, y: 0, z: 0, distance: 0, speed: 0, travelled: 0 }),
+      resetPresentation: ref(true),
+      facingMotion: ref({ x: 0, z: 0 }),
+      localPresentation: ref({ x: 0, y: 0, z: 0 }),
+      followMotion: ref({ x: player.x, z: player.z, changedAt: performance.now() / 1000, speed: 0 }),
+      lastTravel: ref(retainedTravel),
+      position: ref({ ...(retained ?? origin) }),
+      stepState: ref(createWildsCrewPathStepState()),
+      directState: ref(createWildsCrewPathStepState()),
+      target,
+      workAnchor: ref({ sourceId: "", startedAtMs: NaN, x: 0, z: 0 }),
+      targetFloor: ref({ x: NaN, z: NaN, perch: undefined as ReturnType<typeof summitFormation>, floor: NaN, runtime: seed.siteRuntime, space: "", interiorFloor: NaN, y: terrainElevation }),
+      directWaypoints: ref<Readonly<WildsCrewNavigationPoint>[]>([target.current]),
+      path: ref<readonly Readonly<WildsCrewNavigationPoint>[]>([]),
+      priorLocomotion: ref(seed.locomotion ?? "ground"),
+      returningFromWork: ref(false),
+      initiative: ref({ x: 0, z: 0 }),
+      alongside: ref({ playerX: player.x, playerZ: player.z, movingUntil: 0, yaw: 0, initialized: false }),
+      heading: ref({ playerX: player.x, playerZ: player.z, heading: 0, desiredHeading: 0 }),
+      fallbackTarget: ref<{ requestedX: number; requestedZ: number; target: Readonly<WildsCrewNavigationPoint> } | null>(null),
+      relocatedKey: ref(seed.crewRelocationKey),
+      relocationPoint: ref(origin),
+      relocationSample: ref({ allowed: false, y: NaN })
+    };
+    // Seed once per follower. Movement and proof appends update the same live path.
+  }, [assetId]);
+  if (retainedTravel) lastTravel.current = retainedTravel;
+  useLayoutEffect(() => {
+    if (group.current) group.current.rotation.y = 0;
+  }, [assetId]);
   useWildsEmbodiedSource(`crew:${input.assetId}`, () => ({
     id: `crew:${latest.current.assetId}`, kind: 'creature', position: position.current,
     spaceId: latest.current.siteSpace.spaceId,
     active: latest.current.enabled && !latest.current.suspended,
     locomotion: latest.current.locomotion ?? 'ground'
   }));
-  const priorLocomotion = useRef(input.locomotion ?? "ground");
-  const returningFromWork = useRef(false);
   const pause = useMemo(createTrailPause,[input.assetId,input.siteSpace.spaceId,input.crewRelocationKey]);
-  const initiative = useRef({x:0,z:0});
-  const alongside = useRef({ playerX: input.player.x, playerZ: input.player.z,
-    movingUntil: 0, yaw: 0, initialized: false });
-  const heading = useRef({ playerX: input.player.x, playerZ: input.player.z, heading: 0, desiredHeading: 0 });
-  const fallbackTarget = useRef<{ requestedX: number; requestedZ: number; target: Readonly<WildsCrewNavigationPoint> } | null>(null);
-  const relocatedKey = useRef(input.crewRelocationKey);
-  const relocationPoint = useRef({ x: input.player.x, y: input.terrainElevation, z: input.player.z });
-  const relocationSample = useRef({ allowed: false, y: NaN });
   const navigationOrigin = input.workSource?.position ?? input.player;
   const originX = Math.floor(navigationOrigin.x / 16) * 16, originZ = Math.floor(navigationOrigin.z / 16) * 16;
   const allowAccompaniedWading = input.mode === "follow" && !input.workSource && !retainedTravel;
@@ -1319,7 +1350,7 @@ function useCrewFollower(input: {
   const latestTravelAuthority = useRef(travelAuthority); latestTravelAuthority.current = travelAuthority;
   useEffect(() => {
     latestAuthority.current = retainedTravel ? travelAuthority(position.current,input.travelerCanClimb) : authority;
-  }, [retainedTravel,travelAuthority,authority,input.travelerCanClimb]);
+  }, [retainedTravel,travelAuthority,authority,input.travelerCanClimb,position]);
   function writeTarget(current: typeof input, delta: number) {
     if (current.mode === "follow" && !current.workSource && !current.crewTravelRuntime?.current.has(current.assetId)) {
       // The original companion formation is player-relative. Rotating this
@@ -1377,7 +1408,8 @@ function useCrewFollower(input: {
     relocatedKey.current = input.crewRelocationKey;
     resetPresentation.current = true;
     Object.assign(followMotion.current, { x: input.player.x, z: input.player.z, changedAt: performance.now() / 1000, speed: 0 });
-  }, [input.crewRelocationKey, input.player.x, input.player.z, input.terrainElevation, input.crewTravelRuntime, input.assetId, authority]);
+  }, [input.crewRelocationKey, input.player.x, input.player.z, input.terrainElevation, input.crewTravelRuntime, input.assetId, authority,
+    directState, fallbackTarget, followMotion, path, position, relocatedKey, relocationPoint, relocationSample, resetPresentation, stepState]);
   useEffect(() => {
     path.current = []; fallbackTarget.current = null; stepState.current.waypointIndex = 0;
     stepState.current.reason = "arrived";
@@ -1395,7 +1427,8 @@ function useCrewFollower(input: {
     }
     // This is a work-trip transition, not a walking-frame effect. Its origin and
     // sampler are read only when the exact work identity changes.
-  }, [input.mode, input.workSource?.sourceId, input.workSource?.startedAtMs]);
+  }, [assetId, input.mode, input.workSource?.sourceId, input.workSource?.startedAtMs,
+    fallbackTarget, gait, path, position, relocationPoint, relocationSample, resetPresentation, stepState]);
   // Sampler refreshes do not clear routes or restart this timer. Each frame uses the
   // newest sampler, so changed collision is still enforced immediately.
   useEffect(() => {
@@ -1418,7 +1451,7 @@ function useCrewFollower(input: {
     };
     const timer = window.setInterval(update, 300);
     return () => { window.clearInterval(timer); };
-  }, []);
+  }, [directState, fallbackTarget, path, position, returningFromWork, stepState, target]);
   useFrame(({scene}, delta) => {
     if (!group.current || latest.current.suspended) return;
     const current = latest.current, p = position.current;
@@ -1574,6 +1607,10 @@ function useCrewFollower(input: {
   return { group, gait, targetFloor };
 }
 
+function createLeaderExpression() {
+  return {expression: {start:0,end:0,mouth:0} as FieldExpression, lookout: {current:{since:0, sampled:false, yaw:0}}};
+}
+
 function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenceMotion, hunt, battleActor, feedback, suspended = false, world, partyCanClimb, crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, activeWorkSource, activeCapabilityFamily, crewModes, obstacles, siteRuntime, siteSpace, state, terrainElevation }: { traffic?: CreatureTraffic; homeVisit?: HomeVisit; cover?: WildsObstacleIndex; asset?: PortableCardAsset; appearance: ReturnType<typeof projectCardKaiAppearance> | null; presenceMotion?: WildsPresenceMotion; hunt?: WildsAnimalHuntPresentation | null; battleActor: WildsBattleActorMount; feedback?: WildsBattleFeedback; suspended?: boolean; world?: WildsWorldProjection | null; partyCanClimb?: boolean; crewTravelRuntime?: MutableRefObject<WildsCrewTravelRuntime>; crewRelocationKey?: string | number; kaiUPulse: number; locomotion: "ground" | "swim" | "air"; activeWorkSource?: WildsActiveWorkSource | null; activeCapabilityFamily: WildsWorldCapabilityFamily | null; crewModes?: WildsCrewModes; obstacles: readonly WildsTerrainObstacle[]; siteRuntime: WildsSiteRuntimeProjection; siteSpace: WildsSiteSpaceState; state: PlayState; terrainElevation: number }) {
   const onCall = useContext(FieldContext)?.onCall;
   const { inventory, selectedCardId, selectedAssetId } = state;
@@ -1605,7 +1642,7 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
   const gazeSeed = useMemo(() => Number.parseInt(fingerprint?.slice(-6) ?? "", 16) || 0, [fingerprint]);
   const hunting = Boolean(hunt && hunt.hunterAssetId === asset?.id);
   const groundedFollow = !state.battle && !hunting && !activeWorkSource && mode === "follow" && locomotion === "ground";
-  const expression = useRef<FieldExpression>({start:0,end:0,mouth:0}).current;
+  const {expression, lookout} = useMemo(createLeaderExpression, [selectedAssetId]);
   const field = useContext(FieldContext);
   const friend = groundedFollow && enabled && readability.motionScale && field?.enabled && !field.talking && !onCall ? character : undefined;
   const { group, gait, targetFloor } = useCrewFollower({ friend, attention:presenceMotion?.attention, speech:expression, traffic, cover, bodyScale: .82, suspended, world, travelerCanClimb, partyCanClimb, assetId: asset?.id ?? state.selectedAssetId, proofDigest: asset?.proof.digest ?? "", crewTravelRuntime, crewRelocationKey, kaiUPulse, locomotion, enabled, player: state.player, terrainElevation, siteRuntime, siteSpace, obstacles, mode, cadenceMs: appearance?.cadenceMs ?? 3200, seed, offsetX: groundedFollow ? character?.side ?? -1.08 : -1.08, lead: groundedFollow && enabled && readability.motionScale ? character?.lead : 0, offsetZ: .42, workSource: activeWorkSource });
@@ -1629,7 +1666,6 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
   },-.1);
   const huntFrame = useMemo(createWildsHuntAnimationFrame, []);
   const attentionYaw = useRef(0);
-  const lookout=useRef({since:0, sampled:false, yaw:0});
   const trailWeather = useMemo(createTrailWeather, [asset?.id, asset?.manifest.ownerReceizId, siteSpace.spaceId, groundedFollow, suspended, readability.motionScale]);
   useFrame(({ scene }) => {
     if (!huntMotion.current) return;
@@ -1744,7 +1780,7 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
     <group name="active-companion" ref={group} scale={0.82}>
       <group ref={huntMotion}>
         <group ref={battleActor.node} name="wilds-battle-player-motion">
-          <WildsCreatureActor onCall={!hunting && !activeWorkSource && !combatant && mode==="follow" ? onCall : undefined} fieldExpression={expression} injuryCount={character?.injuries ?? condition?.injuries.length} grounded gait={gait} attentionYaw={attentionYaw} poseRef={presentationPose} battleAnchors={battleActor} accent={fighterAppearance?.palette.accent ?? card.accent} anatomy={fighterAppearance?.anatomy} cadenceMs={fighterAppearance?.cadenceMs} face={fighterAppearance?.face} familyId={fighterAsset?.manifest.familyId ?? card.id} formId={fighterAsset?.manifest.formId ?? formId} glow={fighterAppearance?.palette.glow ?? card.accent} identityToken={fighterAppearance?.fingerprint} locomotion={locomotion} morphology={fighterAppearance?.morphology} pose={hunting ? "attack" : capabilityPresentation?.actorPose ?? "curious"} primary={fighterAppearance?.palette.primary ?? card.color} secondary={fighterAppearance?.palette.secondary ?? card.color} />
+          <WildsCreatureActor leaderId={selectedAssetId} onCall={!hunting && !activeWorkSource && !combatant && mode==="follow" ? onCall : undefined} fieldExpression={expression} injuryCount={character?.injuries ?? condition?.injuries.length} grounded gait={gait} attentionYaw={attentionYaw} poseRef={presentationPose} battleAnchors={battleActor} accent={fighterAppearance?.palette.accent ?? card.accent} anatomy={fighterAppearance?.anatomy} cadenceMs={fighterAppearance?.cadenceMs} face={fighterAppearance?.face} familyId={fighterAsset?.manifest.familyId ?? card.id} formId={fighterAsset?.manifest.formId ?? formId} glow={fighterAppearance?.palette.glow ?? card.accent} identityToken={fighterAppearance?.fingerprint} locomotion={locomotion} morphology={fighterAppearance?.morphology} pose={hunting ? "attack" : capabilityPresentation?.actorPose ?? "curious"} primary={fighterAppearance?.palette.primary ?? card.color} secondary={fighterAppearance?.palette.secondary ?? card.color} />
         </group>
         {state.battle && isBattleTelemetryPhase(state.encounter.phase) ? (
           <BattleWorldTelemetry fighter={state.battle.player} position={[0, 1.9, 0]} side="player" feedback={feedback} />
@@ -1764,7 +1800,7 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
         <torusGeometry args={[0.46, 0.035, 8, 36]} />
         <meshStandardMaterial color="#f4fff6" emissive="#7cdea5" emissiveIntensity={0.55} transparent opacity={0.92} />
       </mesh>
-      <WildsFieldCompanion key={asset && asset.manifest.ownerReceizId + ":" + asset.id}
+      <WildsFieldCompanion
           accent={fighterAppearance?.palette.accent ?? card.accent}
           hideLabel={!!combatant} asset={asset} label={asset?.manifest.name ?? card.name}
           actor={group} condition={condition} character={character} motion={expression} travel={locomotion} world={world} state={state}
@@ -1921,7 +1957,7 @@ function BattleWorldTelemetry({
   captureReady?: boolean;
 }) {
   return (
-    <Html center distanceFactor={8} occlude={false} position={position} zIndexRange={[64, 56]}>
+    <Html center occlude={false} position={position} zIndexRange={[64, 56]}>
       <BattleHealthMeter accepted={fighter} feedback={feedback} side={side} captureReady={captureReady} />
     </Html>
   );
@@ -2124,7 +2160,8 @@ export function RemoteExplorerAvatar({player, localPlayer, onSelect, actorPositi
   );
 }
 
-function CameraRig({ combat, qualityReducedMotion, room, equipmentControlsRef, firstPerson = false, eyeHeight = 1.38, eyePoseRef, onExitFirstPerson = () => {}, terrainElevation, actualCameraSubmergedRef, verticalTraversalRef, aquaticPresentation, onCameraHeadingChange, vistaHeading, siteRuntime, siteSpace, player }: {
+function CameraRig({ landing, combat, qualityReducedMotion, room, equipmentControlsRef, firstPerson = false, eyeHeight = 1.38, eyePoseRef, onExitFirstPerson = () => {}, terrainElevation, actualCameraSubmergedRef, verticalTraversalRef, aquaticPresentation, onCameraHeadingChange, vistaHeading, siteRuntime, siteSpace, player }: {
+  landing?: MutableRefObject<WildsLandingContact>;
   combat?: boolean;
   qualityReducedMotion?:boolean;
   room?: MutableRefObject<number>;
@@ -2249,7 +2286,8 @@ function CameraRig({ combat, qualityReducedMotion, room, equipmentControlsRef, f
       const surfaceTargetY = firstPersonActive.current ? orbit.target.y : (aiming?1.25:.9) + clearance;
       const projection = cameraProjection.current;
       let activeAquatic = aquaticPresentation;
-      if (wildsSiteRuntimeCameraIsFlooded(siteCamera) && siteWorldY <= siteCamera.waterSurfaceY + .05) {
+      if (wildsSiteRuntimeCameraIsFlooded(siteCamera) && siteWorldY <= siteCamera.waterSurfaceY + .05
+        && !(traversal.layer === "air" && traversal.worldY > siteCamera.waterSurfaceY)) {
           const siteAquatic = siteAquaticRef.current;
           siteAquatic.terrainElevation = siteCamera.floorY;
           siteAquatic.waterSurfaceY = siteCamera.waterSurfaceY;
@@ -2268,8 +2306,23 @@ function CameraRig({ combat, qualityReducedMotion, room, equipmentControlsRef, f
       // the traversal anchor, then keeps the rendered orbit above the floor.
       writeUnderwaterCameraTarget(activeAquatic, surfaceTargetY, desiredCamera.position.y - orbit.target.y, projection,
         firstPersonActive.current ? surfaceTargetY : clearance);
+      // Frame the contact before following a deep plunge. Never change
+      // traversal height, orbit input or the first-person eye anchor.
+      const impact = landing?.current;
+      const age = impact?.surface === "water" ? performance.now() - impact.atMs : Infinity;
+      const entry = impact && !qualityReducedMotion && !firstPersonActive.current && impact.surface === "water"
+        && impact.spaceId === siteSpace.spaceId && age >= 0 && age < 580 && traversal.layer !== "air"
+        && (impact.x-player.x)**2 + (impact.z-player.z)**2 < 4;
+      if (entry && projection.underwaterTargetActive) {
+        const surface = impact.y - siteWorldY + .34;
+        projection.targetY = THREE.MathUtils.lerp(Math.max(surface, projection.targetY), projection.targetY,
+          THREE.MathUtils.smoothstep(age, 180, 580));
+      }
       const swim = swimCamera.current;
-      const swimView = traversal.layer === 'water' && activeAquatic.cameraSubmersionAllowed && !firstPersonActive.current;
+      // A grounded non-swimmer still needs the underwater camera above
+      // the seabed. This only frames the actor, it grants no swim controls.
+      const submergedBody = traversal.layer === 'water' || (traversal.layer === 'ground' && aquaticPresentation.mode === 'blocked');
+      const swimView = (!entry || age > 420) && submergedBody && activeAquatic.cameraSubmersionAllowed && !firstPersonActive.current;
       swim.mix = THREE.MathUtils.damp(swim.mix, Number(swimView), 30, Math.min(delta, .08));
       if (swimView) {
         swim.waterline = projection.localWaterSurfaceY;
@@ -2337,12 +2390,20 @@ function CameraRig({ combat, qualityReducedMotion, room, equipmentControlsRef, f
         // above the seabed and centered on the swimmer instead of the floor.
         const offset = camera.position.y - cameraLookTarget.y;
         const portrait = camera instanceof THREE.PerspectiveCamera ? THREE.MathUtils.smoothstep(1 - camera.aspect, .12, .65) : 0;
-        const focus = Math.min(swim.waterline - .36, swim.clearance + .31 - portrait * .20);
+        const focus = Math.min(swim.waterline - .36, swim.clearance + (aquaticPresentation.mode === "blocked" ? .9 : .31 - portrait * .20));
         const eye = Math.min(swim.waterline - .23, Math.max(.20, focus + offset * .6));
         cameraLookTarget.y = THREE.MathUtils.lerp(cameraLookTarget.y, focus, swim.mix);
         camera.position.y = THREE.MathUtils.lerp(camera.position.y, eye, swim.mix);
+        // A non-swimmer sinks near the pool wall. Keep the camera inside
+        // the basin without changing the saved orbit or the player's aim.
+        const sinking = aquaticPresentation.mode === "blocked";
+        if (sinking) {
+          const arm = cameraAxis.subVectors(camera.position, cameraLookTarget);
+          const length = arm.length();
+          if (length > 1.8) camera.position.addScaledVector(arm, swim.mix * (1.8 / length - 1));
+        }
         // In portrait, center the paired swimmers without biasing input heading.
-        const shift = portrait * swim.mix;
+        const shift = sinking ? 0 : portrait * swim.mix;
         cameraLookTarget.x -= .34 * shift; camera.position.x -= .34 * shift;
         cameraLookTarget.z += .13 * shift; camera.position.z += .13 * shift;
       }
@@ -2353,7 +2414,7 @@ function CameraRig({ combat, qualityReducedMotion, room, equipmentControlsRef, f
           !firstPersonActive.current && !aiming && !swim.mix && siteSpace.spaceId === "wildz.space.outer.v1") {
         const axis = cameraAxis.subVectors(camera.position, cameraLookTarget);
         const distance = Math.max(axis.length(), Math.min(12, camera.projectionMatrix.elements[0]! * 2.12));
-        combatRise = THREE.MathUtils.smoothstep(1-camera.aspect,.1,.45) * distance * .30 / camera.projectionMatrix.elements[5]!;
+        combatRise = THREE.MathUtils.smoothstep(1-camera.aspect,.1,.45) * distance * .14 / camera.projectionMatrix.elements[5]!;
         camera.position.copy(cameraLookTarget).addScaledVector(axis.normalize(), distance);
       }
       const origin = cameraOrigin.current;
@@ -2668,6 +2729,16 @@ function RustlingClue({
   const ref = useRef<THREE.Group>(null);
   const hot = encounter.proximity === "hot";
   const clueSparkleCount = hot ? 18 : 9;
+  const clueSparkles = useMemo(() => (
+    <Sparkles
+      key={`wilds-clue-sparkles-${clueSparkleCount}`}
+      count={clueSparkleCount}
+      scale={hot ? [1.45, 1.05, 1.45] : [1.05, 0.7, 1.05]}
+      size={hot ? 4 : 2.4}
+      speed={hot ? 1.1 : 0.55}
+      color={hot ? "#fff0a6" : "#d8fff2"}
+    />
+  ), [hot, clueSparkleCount]);
   const distance = encounter.distance ?? 0;
   const direction = encounter.direction ?? { x: 0, z: 0 };
   const clueWorld = encounter.placement ? { x: encounter.placement.x, z: encounter.placement.z } : {
@@ -2693,20 +2764,16 @@ function RustlingClue({
     <group position={position}>
       <group ref={ref}>
         <HabitatCover cover={encounter.cover} open={false} />
-        <Sparkles
-          key={`wilds-clue-sparkles-${clueSparkleCount}`}
-          count={clueSparkleCount}
-          scale={hot ? [1.45, 1.05, 1.45] : [1.05, 0.7, 1.05]}
-          size={hot ? 4 : 2.4}
-          speed={hot ? 1.1 : 0.55}
-          color={hot ? "#fff0a6" : "#d8fff2"}
-        />
+        {clueSparkles}
       </group>
     </group>
   );
 }
 
 function AirborneClue({ position }: { position: [number, number, number] }) {
+  const sparkles = useMemo(() => (
+    <Sparkles count={8} scale={[.9, .62, .9]} size={2.8} speed={.8} color="#e8fdff" />
+  ), []);
   return <group position={position} name="airborne-discovery-signal">
     <mesh position={[-.28, 0, 0]} rotation={[0, 0, -.5]} scale={[.48, .16, .08]}>
       <sphereGeometry args={[1, 10, 6]} />
@@ -2716,7 +2783,7 @@ function AirborneClue({ position }: { position: [number, number, number] }) {
       <sphereGeometry args={[1, 10, 6]} />
       <meshStandardMaterial color="#bff7ff" emissive="#61dff2" emissiveIntensity={.78} transparent opacity={.72} />
     </mesh>
-    <Sparkles count={8} scale={[.9, .62, .9]} size={2.8} speed={.8} color="#e8fdff" />
+    {sparkles}
   </group>;
 }
 

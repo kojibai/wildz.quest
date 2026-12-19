@@ -208,3 +208,22 @@ test("duels open up on flat ground and keep the same footing across a narrow rid
   assert.equal(ledge.leftY,0);
   assert.equal(ledge.rightY,0);
 });
+
+test("a steered duel resolves evasions identically from either seat and never uses pending movement as damage", () => {
+  const slip = submitPvpIntent(ready,a.playerId,{type:"dodge",direction:1},"step");
+  assert.equal(projectFieldDuel({battle:slip,selfId:b.playerId}).steps.wild,0);
+  const missed = submitPvpIntent(slip,b.playerId,{type:"ability",slot:0,flank:1},"strike");
+  assert.equal(missed.players[a.playerId]!.hp,ready.players[a.playerId]!.hp);
+  assert.equal(projectFieldDuel({battle:missed,selfId:a.playerId}).steps.player,1);
+  const reverse = projectFieldDuel({battle:missed,selfId:b.playerId});
+  assert.equal(reverse.steps.wild,1);
+  assert.equal(reverse.damage.player,0);
+  assert.equal(reverse.slots.player,0);
+  assert.throws(()=>submitPvpIntent(missed,a.playerId,{type:"dodge",direction:-1},"repeat"));
+  const hit = submitPvpIntent(slip,b.playerId,{type:"ability",slot:0,flank:-1},"strike");
+  assert.ok(hit.players[a.playerId]!.hp<ready.players[a.playerId]!.hp);
+  const defend = submitPvpIntent(hit,a.playerId,{type:"guard"},"guard");
+  const chained = submitPvpIntent(defend,b.playerId,{type:"ability",slot:1,flank:-1},"finish");
+  assert.match(chained.transcript[1]!.actions.find(action=>action.playerId===b.playerId)!.detail,/Cross combo/);
+  assert.equal(projectFieldDuel({battle:chained,selfId:a.playerId}).slots.wild,1);
+});

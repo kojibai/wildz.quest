@@ -1,3 +1,5 @@
+import { spillwayProfile } from "./wilds-spillway-profile";
+import type { WildsWaterfallChute } from "./wilds-discovery-monuments";
 import * as THREE from 'three';
 import { visitWildsRidgeEdges, WILDS_ROCK_FOOT_Y } from './wilds-mountain-geometry';
 import { rockSeed, rockSample } from './wilds-climbing-ridge';
@@ -19,7 +21,7 @@ const PALETTES = {
 
 /** Vertex-colored limestone follows the exact top planes and lips. The seams
  * and moss ride in the same batch as the rock, with no asset load or frame work. */
-export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], ledges: readonly WildsClimbLedge[], origin: Point, style: WildsClimbingLandmarkKind | 'waterfall' = 'waterfall', ridge?: WildsMountainField) {
+export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], ledges: readonly WildsClimbLedge[], origin: Point, style: WildsClimbingLandmarkKind | 'waterfall' = 'waterfall', ridge?: WildsMountainField, chute?: WildsWaterfallChute) {
   const vertices: number[] = [], colors: number[] = [];
   const [stoneColor, darkColor, mossColor, chalkColor] = PALETTES[style];
   const limestone = new THREE.Color(stoneColor), dark = new THREE.Color(darkColor);
@@ -70,6 +72,61 @@ export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], led
     });
   }
 
+  if (chute?.crossing) {
+    // Join the four wet collision shelves with a single eroded channel.
+    // Stop at the last lip, leaving the passage behind the plunge open.
+    const supports = rocks.filter(r=>r.id.includes(':wet-'));
+    const course = spillwayProfile(chute,chute.pool.y);
+    const toe = chute.flowPath.at(-2)!;
+    const wetStone = dark.clone().lerp(new THREE.Color('#31595a'), .46);
+    const wall = limestone.clone().lerp(moss,.24);
+    const sections = course.filter(row=>row.center.x <= toe.x).map(({center:p,left,right},j) => {
+      const shoulder = (side:number) => {
+        const rim = side<0 ? left : right;
+        const noise = Math.sin(j*1.58+side*4.2)*.46 + Math.sin(j*3.51+side*2.4)*.35;
+        const offset = (scale:number, distance:number, rise:number, shade:THREE.Color) => ({
+          x:p.x+(rim.x-p.x)*scale + distance*.19*noise,
+          z:p.z+(rim.z-p.z)*scale + side*distance,
+          y:p.y+rise, shade
+        });
+        const nearPath = side < 0;
+        const crest = (nearPath ? .41 : .62) + .34*noise + .21*Math.sin(j*.87+side);
+        const bank = nearPath ? .47 : .92;
+        const bottom = Math.min(WILDS_ROCK_FOOT_Y,p.y-5);
+        return [
+          offset(.64,0,-.16,wetStone),
+          offset(.87,0,.055+.11*noise,wetStone),
+          offset(1,.13,crest*.62,limestone),
+          offset(1,bank*.53,crest,wall.clone().lerp(moss,.25+.23*noise)),
+          offset(1,bank,crest-.24+.17*noise,limestone),
+          offset(1,bank+(nearPath ? .02 : .53),-.84+.38*noise,wall),
+          offset(1,bank+(nearPath ? .03 : 1.25+noise),-2.66+.44*noise,limestone),
+          offset(1,bank+(nearPath ? .04 : 2.21+noise),bottom-p.y,dark)
+        ];
+      };
+      return [...shoulder(-1).reverse(),{...p,y:p.y-.17,shade:wetStone}, ...shoulder(1)];
+    });
+    for (let j=1;j<sections.length;j++) {
+      const x=(course[j-1]!.center.x+course[j]!.center.x)*.5;
+      if(!supports.some(r=>Math.abs(x-r.center.x)<=r.halfExtents.x)) continue;
+      const a=sections[j-1]!, b=sections[j]!;
+      for (let k=1;k<a.length;k++) {
+        for(const v of [a[k-1]!,a[k]!,b[k-1]!,b[k-1]!,a[k]!,b[k]!]) vertex(v,v.shade);
+      }
+      // Close the spring and toe into sloping outcrops, below the water.
+      for (const end of [0,sections.length-1]) {
+        if ((end===0 ? 1 : end)!==j) continue;
+        const row=sections[end]!, p=course[end]!.center;
+        const nose = {...p,x:p.x+(end ? .49 : -.81),y:p.y-1.42};
+        for(let k=1;k<row.length;k++) {
+          const c=row[k-1]!, d=row[k]!;
+          if(end) face(d,c,nose,wall); else face(c,d,nose,wall);
+        }
+        if (end) face(row[0]!,row.at(-1)!,nose,dark); else face(row.at(-1)!,row[0]!,nose,dark);
+      }
+    }
+  }
+
   let lastStep: Rock | undefined;
   if (ridge) for (let i=rocks.length-1; i>=0; i--) {
     if (/:return-\d+$/.test(rocks[i]!.id)) { lastStep = rocks[i]; break; }
@@ -109,8 +166,30 @@ export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], led
       }
       continue;
     }
+    // Round the outside of the waterfall into a continuous weathered bank.
+    // Preserve the vertical bounds of the walkable treads, grippable faces
+    // and cave mouth. Only the exposed slopes fan out towards the ground.
+    const bank = style === "waterfall";
+    if (wet && chute?.crossing) continue;
     const rings = layers.map((layer, level) => outline.map(([x, z], point) => {
       const lane = level*32 + point*3;
+      if (bank) {
+        const depth = 1-layer;
+        const corner = Math.abs(x*z) > .5;
+        const exposed = (z > .5 && wet) || (z < -.5 && rock.id.includes(":switchback-"))
+          || (x < -.5 && (rock.id.includes(":spring-") || rock.id.endsWith(":lookout")));
+        const bevel = corner ? .52 + .42*rockSample(seed,point) : 0;
+        const flare = exposed ? (wet ? .55 : 1.65) * depth * (.68+.32*rockSample(seed,point+30)) : 0;
+        const chip = depth * (.06+.19*rockSample(seed,lane));
+        const dx = x * (half.x - Math.min(.38,half.x*.32)*bevel - chip*Math.min(1,half.x));
+        const dz = z * (half.z - Math.min(.5,half.z*.35)*bevel - chip*Math.min(1,half.z));
+        const rim = level === 4 ? 0 : (rockSample(seed,lane+1)-.5)*Math.min(.55,half.y*.33);
+        return {
+          x:center.x+dx+(x<-.5 && !wet ? -flare : 0) + flare * .25 * Math.sin(seed+point),
+          y:level===0?footY:center.y+half.y*(2*layer-1)+rim,
+          z:center.z+dz+z*flare-(wet && z>.5 ? .73 : 0)
+        };
+      }
       const erosion = (style === 'ruin' ? .11 : ridge ? .31 : .14) * rockSample(seed,lane);
       const chip = layer === 1 ? 0 : erosion;
       const band = level === 0 || layer === 1 ? 0 : (rockSample(seed,lane+1)-.5)*Math.min(.48,half.y*.14);
@@ -122,7 +201,11 @@ export function createWildsWaterfallCrossingGeometry(rocks: readonly Rock[], led
       const a = rings[row - 1]![side]!, b = rings[row - 1]![next]!, c = rings[row]![side]!, d = rings[row]![next]!;
       const plate = .14 + row*.14 + rockSample(seed,170+row*8+side)*.25;
       const color = scratch.copy(dark).lerp(limestone,plate).multiplyScalar(wet ? .77 : 1);
-      face(a,c,b,color); face(b,c,d,color.multiplyScalar(1.06));
+      if (bank && row>1) {
+        const lichen = scratch.lerp(moss,(wet ? .18 : .36)*rockSample(seed,side+135));
+        vertex(a,dark); vertex(c,lichen); vertex(b,dark);
+        vertex(b,dark); vertex(c,lichen); vertex(d,lichen);
+      } else { face(a,c,b,color); face(b,c,d,color.multiplyScalar(1.06)); }
     }
     const crown = { x: center.x, y: topY, z: center.z };
     const top = rings.at(-1)!;

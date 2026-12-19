@@ -38,9 +38,12 @@ export function projectFieldDuel({ battle, selfId, challenge }: FieldDuel, held?
   const impact = {player:0, wild:0};
   const damage = {player:0, wild:0};
   const slots = { player:0, wild:0 } as Record<WildsBattleSide, 0 | 1>;
+  const flanks = {player:0,wild:0};
+  const steps = {player:0,wild:0};
   const guards = {player:false, wild:false};
   for (const action of last?.actions ?? []) {
     const side = action.playerId === selfId ? "player" : "wild";
+    if (action.type === "dodge") steps[side] = action.flank ?? 0;
     if (action.type !== "ability") { if (action.type === "guard" || action.type === "timeout") guards[side] = true; continue; }
     strikes.push(side);
     damage[side] = action.damage;
@@ -50,7 +53,8 @@ export function projectFieldDuel({ battle, selfId, challenge }: FieldDuel, held?
     const fraction = Math.min(1, action.damage / Math.max(1,target.maxHp));
     impact[side] = target.hp === 0 ? 1.32 : .7 + Math.min(.5, fraction * 2);
     const card = battle.players[action.playerId]!.card;
-    if (action.detail === abilityDetail(card, 1, action.damage)) slots[side] = 1;
+    flanks[side] = action.flank ?? 0;
+    if (action.slot === 1 || action.detail === abilityDetail(card, 1, action.damage)) slots[side] = 1;
   }
   const frame: BattleState = {
     encounterSeed: battle.seed, phase:"wild_turn", turn:last?.turn ?? battle.turn,
@@ -58,7 +62,7 @@ export function projectFieldDuel({ battle, selfId, challenge }: FieldDuel, held?
     transcript:last ? [{ turn:last.turn, action:guards.player || guards.wild ? "guard" : "ability", detail:last.actions.map(a=>a.detail).join(" "),
       playerHp:player.actor.hp, wildHp:wild.actor.hp }] : []
   };
-  return {player, wild, frame, strikes, slots, guards, impact, damage};
+  return {player, wild, frame, strikes, slots, guards, impact, damage, flanks, steps};
 }
 
 // Reactions only describe accepted events. A pending choice cannot give away
@@ -74,6 +78,11 @@ export function duelReaction(battle: PvpBattle, selfId: string) {
     tone: "alert" as const
   };
   if (battle.winnerId === selfId) return {text: "We make a good team!", tone: "joy" as const};
+  const step = last.actions.find(a => a.type === "dodge");
+  const blow = last.actions.find(a => a.type === "ability");
+  if (step && blow?.damage === 0) return step.playerId === selfId
+    ? {text:"Just past my ear! Now we have an opening.",tone:"joy" as const}
+    : {text:"They read us. Try the other side.",tone:"alert" as const};
   const hit = last.actions.find(action => action.playerId !== selfId && action.damage > 0);
   if (hit && !self.hp) return {text: "That stung. Stay close for a little?", tone: "soft" as const};
   if (hit && self.hp <= self.maxHp * .3 && self.hp + hit.damage > self.maxHp * .3)

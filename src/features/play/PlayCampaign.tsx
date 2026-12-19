@@ -42,8 +42,8 @@ import { indexNearestWildsVisible, nearestWildsVisible } from "./wilds-nearest-v
 import { composeWildsBurrowPhysical } from "./wilds-burrow";
 import { useWildsBurrowBuilder } from "./use-wilds-burrow-builder";
 import { WildsBurrowBuilderPanel } from "./WildsBurrowBuilderPanel";
-import { requestWildsDive, requestWildsJump } from "./wilds-vertical-traversal";
-import { createWildsPresenceMotion, WILDS_CROUCH_SPEED } from "./wilds-presence-motion";
+import { requestWildsDive, requestWildsJump, WILDS_JUMP_GRAVITY } from "./wilds-vertical-traversal";
+import { createWildsPresenceMotion, recordWildsWaterEntry, WILDS_CROUCH_SPEED } from "./wilds-presence-motion";
 import {beginWildsHandAction, createWildsHandActionState, selectWildsHandTarget,readWildsEquipmentHand,rememberWildsEquipmentHand,WILDS_GATHER_CONTACT_MS} from './wilds-player-actions';
 import type {WildsPlayerHand, WildsPlayerHandIntent} from './WildsPlayerActionPad';
 import {prepareCreationHandAction} from './creation/hand-action';
@@ -200,6 +200,7 @@ import { shouldRunWildzOffHotPathWork } from "@/features/play/wilds-network-stat
 import { nextCreatureContinuityDueAt } from "@/features/play/creature-continuity";
 import { WildzReferenceHud } from "@/features/play/WildzReferenceHud";
 import { CreatureConsciousnessPanel } from "./CreatureConsciousnessPanel";
+import { createBattleStick } from "./wilds-footwork";
 import { WildzWorldControls } from "@/features/play/WildzWorldControls";
 import { WildsCreatureThumbnail } from "@/features/play/WildsCreatureThumbnail";
 import { creatureFamilies, creatureForm } from "@/features/play/creature-catalog";
@@ -562,6 +563,7 @@ export function PlayCampaign({
   marketMessengerPrincipal,
   interactionEnabled = true,
   networkEnabled,
+  fixtureDaylight,
   walletAuthorityGeneration,
   walletAuthorization,
   walletIdentityKey,
@@ -605,6 +607,7 @@ export function PlayCampaign({
   marketMessengerPrincipal?: string;
   interactionEnabled?: boolean;
   networkEnabled: boolean;
+  fixtureDaylight?: ReturnType<typeof deriveKaiKlokMomentFromUPulse>;
   walletAuthorityGeneration: string;
   walletAuthorization?: WildsWalletClientAuthorizationPort;
   walletIdentityKey: string;
@@ -2277,7 +2280,7 @@ export function PlayCampaign({
       showWorldFeedback(`${activeAsset ? `${activeAsset.manifest.name} is here with you. ` : ""}${wildsDiscoveryImpression(site)}`);
     }
   }, [marketOnly, state.explorationAtlas.siteKeys, siteRuntime, ownerReceizId, activeAsset, rememberJourney, markPlaytest, showWorldFeedback,state.player.origin]);
-  const siteMovementOutputRef = useRef({ x: 0, z: 0, floorY: 0, ceilingY: Number.POSITIVE_INFINITY, surfaceId: null as string | null, flooded: false, blocked: false, blockedByClimb: false });
+  const siteMovementOutputRef = useRef({ waterSurfaceY: Number.NaN, x: 0, z: 0, floorY: 0, ceilingY: Number.POSITIVE_INFINITY, surfaceId: null as string | null, flooded: false, blocked: false, blockedByClimb: false });
   const siteDiscoveryOutputRef = useRef({ siteKey: null as string | null });
   const siteLandingOutputRef = useRef({ x: 0, z: 0, floorY: 0, found: false });
   const refreshLivingWorld = livingWorld.refresh;
@@ -2696,6 +2699,7 @@ export function PlayCampaign({
   const kaiBeatKey = kaiExpression.transitionKey.beat;
   const kaiArkKey = kaiExpression.transitionKey.ark;
   const playPresentationCue = presentation.playCue;
+  const [battleStick] = useState(createBattleStick);
   const [wildBattleFeedback] = useState(() => createWildsBattleFeedback(state.battle));
   const battleAbilityCue = useRef<BattleCue | null>(null);
   useLayoutEffect(() => {
@@ -2705,13 +2709,13 @@ export function PlayCampaign({
   const [presentedWildBattle, setPresentedWildBattle] = useState<PlayState["battle"]>(null);
   const wildBattleMotionActive = !!state.battle?.transcript.length && state.battle !== presentedWildBattle;
   const wildBattleMotion = useMemo(() => ({
-    feedback: wildBattleFeedback,
+    stick:battleStick, feedback: wildBattleFeedback,
     onPresented: (battle: PlayState["battle"]) => {
       wildBattleFeedback.finish(battle);
       setPresentedWildBattle(battle);
     },
     onImpact: () => playPresentationCue("battle-hit")
-  }), [playPresentationCue, wildBattleFeedback]);
+  }), [playPresentationCue, wildBattleFeedback, battleStick]);
   useEffect(() => {
     const next = { day: kaiDayKey, beat: kaiBeatKey, ark: kaiArkKey };
     const kind = kaiTransition(previousKaiTransitionKey.current, next);
@@ -4266,16 +4270,24 @@ export function PlayCampaign({
     const landingY = outer ? frameHeight(landing.x, landing.z,state.player.origin) : state.siteSpace.position.y;
     const siteLanding = writeWildsSiteRuntimeLanding(siteLandingOutputRef.current, siteRuntime, state.siteSpace.spaceId, landing.x, landingY, landing.z);
     if (!siteLanding.found) return;
-    const siteSurface = writeWildsSiteRuntimeMovement(siteMovementOutputRef.current, siteRuntime, state.siteSpace.spaceId, state.player.x, landingY, state.player.z, siteLanding.x, siteLanding.z, .38, siteLanding.floorY);
+    const siteSurface = writeWildsSiteRuntimeMovement(siteMovementOutputRef.current, siteRuntime, state.siteSpace.spaceId, siteLanding.x, siteLanding.floorY, siteLanding.z, siteLanding.x, siteLanding.z, .38, siteLanding.floorY);
+    const descentFrom = runtime.altitude;
     completeWildsAerialLanding(runtime, siteLanding.x, siteLanding.z, siteLanding.floorY);
     if (!reducedMotion) playWildsHaptic("land");
     resetWildsVerticalTraversalState(verticalTraversalRef.current);
     verticalIntentRef.current = 0;
     horizontalAllowedRef.current = true;
     setAerialMode("ground");
-    const landedInDeepWater = outer && projectWildsAquaticPresentationAtPosition({
+    const landingWater = outer ? projectWildsAquaticPresentationAtPosition({
       x: siteLanding.x, z: siteLanding.z, groundElevation: siteSurface.floorY, canSwim: activeTraversalCapabilities.includes("swim"), airborne: false
-    }).mode === "blocked";
+    }) : null;
+    const landedInDeepWater = landingWater?.mode === "blocked";
+    const waterY = siteSurface.flooded && Number.isFinite(siteMovementOutputRef.current.waterSurfaceY)
+      ? siteMovementOutputRef.current.waterSurfaceY : landingWater?.waterDepth ? landingWater.waterSurfaceY : NaN;
+    if (descentFrom > waterY) {
+      recordWildsWaterEntry(presenceMotion, siteLanding, state.siteSpace.spaceId, performance.now(),
+        siteSurface.floorY, waterY, Math.sqrt(2 * WILDS_JUMP_GRAVITY * (descentFrom - waterY)), presentation.playContact);
+    }
     setState((current) => {
       const siteKey = writeWildsSiteRuntimeDiscovery(siteDiscoveryOutputRef.current, siteRuntime, current.siteSpace.spaceId, siteLanding.x, siteSurface.floorY, siteLanding.z).siteKey;
       return {
@@ -5195,7 +5207,7 @@ export function PlayCampaign({
       <div className="wilds-shell wilds-playable-shell">
         <div className="wilds-world" data-wilds-wallet-state={walletController.status}>
           <div
-            className={`wilds-stage${creationPlacing ? " is-creation-placement" : ""}${state.encounter.phase === "hint" ? ` signal-${state.encounter.proximity}` : ""}${combatSurface === "pvp" ? " pvp-active" : ""}${multiplayerRosterOpen ? " multiplayer-roster-open" : ""}${combatSurface === "wild" ? " wild-battle-active" : ""}${commandPanelOpen ? " is-command-panel-open" : ""}${worldOverlayState.toolsOpen ? " is-world-tools-open" : ""}`}
+            className={`wilds-stage${roamingBattle.dialogProps.open ? " roam-active" : ""}${creationPlacing ? " is-creation-placement" : ""}${state.encounter.phase === "hint" ? ` signal-${state.encounter.proximity}` : ""}${combatSurface === "pvp" ? " pvp-active" : ""}${multiplayerRosterOpen ? " multiplayer-roster-open" : ""}${combatSurface === "wild" ? " wild-battle-active" : ""}${commandPanelOpen ? " is-command-panel-open" : ""}${worldOverlayState.toolsOpen ? " is-world-tools-open" : ""}`}
             aria-label="Receiz Wilds playable 3D world"
             ref={gameplaySurfaceRef}
             tabIndex={-1}
@@ -5311,7 +5323,7 @@ export function PlayCampaign({
               siteRuntime={siteRuntime}
               siteSpace={state.siteSpace}
               worldMode={settlementWorldMode}
-              kaiMoment={kaiMoment}
+              kaiMoment={!networkEnabled && fixtureDaylight ? fixtureDaylight : kaiMoment}
               trailLight={trailLight}
               visualSettings={visualSettings}
               supportCards={trailSupportCards}
@@ -5426,6 +5438,7 @@ export function PlayCampaign({
                 ready: presentation.audioReady,
                 fieldVoice, setFieldVoice, settings: presentation.audioSettings
               }}
+              battleStick={battleStick}
               battleModalOwned={exclusiveOwner === "combat" && combatSurface === "pvp"}
               blocked={backgroundHomesBlocked}
               connected={multiplayer.mode === "receiz_live"}
@@ -5701,6 +5714,7 @@ export function PlayCampaign({
               <WildsBattle
                 key={state.battle.encounterSeed}
                 battle={state.battle}
+                stick={battleStick}
                 feedback={wildBattleFeedback}
                 motionActive={wildBattleMotionActive}
                 encounterPhase={state.encounter.phase}
@@ -5720,7 +5734,7 @@ export function PlayCampaign({
               />
             ) : null}
 
-            {discoveryActive ? <div className={`wilds-search-reticle ${state.encounter.phase === "idle" ? "" : activeProximity}`} aria-live="polite">{proximityLabel}</div> : null}
+            {discoveryActive && !combatSurface ? <div className={`wilds-search-reticle ${state.encounter.phase === "idle" ? "" : activeProximity}`} aria-live="polite">{proximityLabel}</div> : null}
 
             {trackedDestination && exclusiveOwner === "none" ? <div className="wilds-tracked-destination" role="status" data-companion-route={trackedDestination.companionSite ? "true" : undefined}>
               <Icons.map size={17} aria-hidden="true" /><span><strong>{trackedDestination.label}</strong><small>{wildsTrailDirection(state.player, trackedDestination)}</small></span>
@@ -5728,7 +5742,7 @@ export function PlayCampaign({
               <button aria-label="Show tracked destination on map" onClick={openWorldMap} type="button"><Icons.map size={16} /></button>
               <button aria-label="Clear tracked destination" onClick={() => setTrackedDestination(null)} type="button"><Icons.close size={16} /></button>
             </div> : null}
-            {(combatSurface !== "wild" && fieldEvent) || captureToastActive ? <div className={`wilds-event-toast${captureToastActive ? " is-capture" : ""}`} aria-live="polite">
+            {(!combatSurface && fieldEvent) || captureToastActive ? <div className={`wilds-event-toast${captureToastActive ? " is-capture" : ""}`} aria-live="polite">
               {captureToastActive ? <Icons.seal aria-hidden="true" size={19} /> : null}
               <span key={worldFeedbackRevision}>{fieldEvent}</span>
               {captureToastActive ? <small>Portable proof sequence</small> : null}

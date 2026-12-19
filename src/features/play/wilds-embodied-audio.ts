@@ -5,7 +5,7 @@ export type WildsEmbodiedSource = {
   position: WildsAudioPoint; spaceId: string; active: boolean;
   locomotion: 'ground' | 'air' | 'swim'; updatedAt?: number;
 };
-export type WildsEmbodiedSound = { priority?: "harvest"; assetId: string; gain: number; pan: number; playbackRate: number; group: 'effects' | 'ambience' };
+export type WildsEmbodiedSound = { priority?: "harvest" | "splash"; assetId: string; gain: number; pan: number; playbackRate: number; group: 'effects' | 'ambience' };
 export type WildsEmbodiedSnapshot = {
   listener: WildsAudioPoint; heading: number; spaceId: string; grounded: boolean; running: boolean;
   contactAudio?: boolean;
@@ -21,7 +21,7 @@ export function readFaunaPosition(positions: ReadonlyMap<string, WildsEmbodiedSo
 }
 
 export type WildsEmbodiedAudioRegistry = Map<string, () => WildsEmbodiedSource | null>;
-export const WILDS_EMBODIED_AUDIO_ASSETS = ['step-grass-1', 'step-grass-2', 'step-soil', 'step-trail', 'step-rock', 'step-wood-1', 'step-wood-2', 'step-water-1', 'step-water-2', 'fauna-bird', 'creature-call', 'swim-water-1', 'swim-water-2', 'climb-rock', 'flight-wind'] as const;
+export const WILDS_EMBODIED_AUDIO_ASSETS = ['step-grass-1', 'swim-water-1', 'step-water-1', 'step-grass-2', 'step-soil', 'step-trail', 'step-rock', 'step-wood-1', 'step-wood-2', 'step-water-2', 'fauna-bird', 'creature-call', 'swim-water-2', 'climb-rock', 'flight-wind'] as const;
 const surfaceAssets: Record<WildsFootSurface, readonly string[]> = {
   grass: ['step-grass-1', 'step-grass-2'], soil: ['step-soil'], sand: ['step-soil'],
   trail: ['step-trail'], rock: ['step-rock'], 'mountain-rock': ['climb-rock'], wood: ['step-wood-1', 'step-wood-2'],
@@ -85,7 +85,8 @@ export function createWildsEmbodiedAudioPlanner() {
     else if(locomotion!=='air'&&locomotion===priorLocomotion) {
       if(step(listener,snapshot.listener,now,snapshot.swimming?1.1:snapshot.running?1.05:.72,snapshot.swimming?800:snapshot.running?220:320)) {
         const sound=snapshot.swimming
-          ? {assetId:`swim-water-${listener.sequence%2+1}`,gain:.12,pan:0,playbackRate:1,group:'effects' as const}
+          ? {assetId:`swim-water-${listener.sequence%2+1}`,gain:.085 + .055 * Math.min(1,listener.speed/4),
+              pan:listener.sequence%2 ? -.08 : .08,playbackRate:.92 + .14 * Math.min(1,listener.speed/4),group:'effects' as const}
           : snapshot.contactAudio ? null : footfall(snapshot,snapshot.listener,listener,snapshot.running?.12:.085,0,'effects');
         if(sound)sounds.push(sound);
       }

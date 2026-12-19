@@ -54,7 +54,7 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
   const adjustmentRequest = useMemo<WildsConstructionPlacementRequest | null>(() => pointer ? {
     ...(spaceId !== "wildz.space.outer.v1" ? { spaceId } : {}),
     pointer: buildPointer(pointer), rotationQuarterTurns: rotation, heightStep: height,
-    surfaceSnap: snapEnabled, snapVersion: 2, landscapeRule: "wildz.build-ground.v2"
+    surfaceSnap: snapEnabled, snapVersion: 2, landscapeRule: "wildz.build-ground.v2", reliefVersion: 2
   } : null, [pointer, rotation, height, spaceId, snapEnabled]);
   const adjustment = useMemo(() => {
     if (!adjusting || !selected || !snapshot || !adjustmentRequest) return null;
@@ -141,7 +141,7 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
       setDragging(false);dragSource.current=null;
       void run(async()=>{
         if(source.head!==component.head)throw new Error("This piece changed. Select it again.");
-        const request:WildsConstructionPlacementRequest={...(spaceId!=="wildz.space.outer.v1"?{spaceId}:{}),pointer:buildPointer({...point, origin:component.transform.position.origin}, component.evidence.pointer.y),rotationQuarterTurns:source.rotation,heightStep:source.height,surfaceSnap:snapEnabled,snapVersion:2,landscapeRule:'wildz.build-ground.v2'};
+        const request:WildsConstructionPlacementRequest={...(spaceId!=="wildz.space.outer.v1"?{spaceId}:{}),pointer:buildPointer({...point, origin:component.transform.position.origin}, component.evidence.pointer.y),rotationQuarterTurns:source.rotation,heightStep:source.height,surfaceSnap:snapEnabled,snapVersion:2,landscapeRule:'wildz.build-ground.v2',reliefVersion:2};
         const next=previewWildsConstructionAdjustment(snapshot,id,request);
         if(!inReach(component.transform.position)||!inReach(next.placement.transform.position)){setAdjustmentHead(null);setPointer(null);setError("Keep the piece within 6 metres.");feedback("Keep the piece within 6 metres.");return;}
         if(next.blocker||!next.placement.valid){const reason=next.blocker??next.placement.cues.map(wildsConstructionCue).join(" ");setAdjustmentHead(null);setPointer(null);setError(reason);feedback(reason);return;}

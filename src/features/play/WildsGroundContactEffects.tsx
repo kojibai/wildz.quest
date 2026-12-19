@@ -3,7 +3,8 @@
 import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
-import { WILDS_QUARRY_STRIKE_MS, WILDS_QUARRY_WINDUP_MS, wildsQuarryStrikeIndex, type WildsLandingContact } from "./wilds-contact-motion";
+import { WILDS_QUARRY_STRIKE_MS, WILDS_QUARRY_WINDUP_MS, wildsQuarryStrikeIndex, wildsSplashStrength, type WildsLandingContact } from "./wilds-contact-motion";
+import { createWildsWaterImpact } from "./wilds-water-impact";
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { projectWildsHarvestWorkPhase, type WildsActiveWorkSource } from "./wilds-work-presentation";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
@@ -53,6 +54,9 @@ export function WildsGroundContactEffects({ boot, landing, presenceMotion, work,
   profile: WildsQualityProfile;
   suspended: boolean;
 }) {
+  const water = useMemo(createWildsWaterImpact, []);
+  useLayoutEffect(() => () => water.geometry.dispose(), [water]);
+  const splash = useRef<THREE.Mesh>(null);
   const particles = useRef<THREE.InstancedMesh>(null);
   const ripple = useRef<THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>>(null);
   const scratch = useMemo(() => new THREE.Object3D(), []);
@@ -60,7 +64,7 @@ export function WildsGroundContactEffects({ boot, landing, presenceMotion, work,
   const stoneY = useMemo(() => stone
     ? wildsSiteRuntimeGroundY(siteRuntime, spaceId, stone.position.x, stone.position.z, stone.position.y) + .32
     : 0, [siteRuntime, spaceId, stone]);
-  const count = Math.max(3, Math.round(BURST_SIZE * profile.particles));
+  const count = Math.min(BURST_SIZE, Math.max(3, Math.round(BURST_SIZE * profile.particles)));
 
   useLayoutEffect(() => {
     const mesh = particles.current;
@@ -79,14 +83,16 @@ export function WildsGroundContactEffects({ boot, landing, presenceMotion, work,
     const landingAge = contact.spaceId === spaceId ? now - contact.atMs : Infinity;
     const footfall = boot ?? presenceMotion?.contact;
     const wadeAge = footfall?.surface === "shallow-water" && !footfall.landing && footfall.spaceId === spaceId ? now - footfall.atMs : Infinity;
-    const landedInWater = contact.surface === "water" && landingAge >= 0 && landingAge < 480;
+    const strength = wildsSplashStrength(contact.speed);
+    const duration = 480 + strength * 510;
+    const landedInWater = contact.surface === "water" && landingAge >= 0 && landingAge < duration;
     const rippleAt = landedInWater ? contact : footfall;
     const rippleActive = !suspended && (landedInWater || (wadeAge >= 0 && wadeAge < 360));
     ring.visible = rippleActive;
     if (rippleActive && rippleAt) {
-      const progress = landedInWater ? landingAge / 480 : wadeAge / 360;
+      const progress = landedInWater ? landingAge / duration : wadeAge / 360;
       ring.position.set(rippleAt.x - player.x, rippleAt.y - floorY + .025, rippleAt.z - player.z);
-      ring.scale.setScalar(profile.reducedMotion ? .54 : .22 + progress * (landedInWater ? .86 : .44));
+      ring.scale.setScalar(profile.reducedMotion ? .54 : .22 + progress * (landedInWater ? .86 + strength * 1.32 : .44));
       ring.material.opacity = (landedInWater ? .66 : .43) * (1 - progress);
     }
 
@@ -99,9 +105,16 @@ export function WildsGroundContactEffects({ boot, landing, presenceMotion, work,
     }
     const dustActive = !suspended && contact.surface === "ground" && landingAge >= 0 && landingAge < BURST_DURATION_MS;
     const chipsActive = strikeAge < BURST_DURATION_MS;
+    const spray = splash.current;
+    if (spray) {
+      spray.visible = false;
+      if (rippleActive && rippleAt && !profile.reducedMotion && (landedInWater || (wadeAge < 210 && footfall && footfall.reach > 3))) {
+        spray.position.set(rippleAt.x - player.x, rippleAt.y - floorY + .035, rippleAt.z - player.z);
+        spray.visible = water.update(landedInWater ? landingAge : wadeAge, strength, !landedInWater, profile.particles);
+      }
+    }
     mesh.visible = dustActive || chipsActive;
     if (!mesh.visible) return;
-
     if (dustActive) writeBurst(mesh, scratch, 0, count, landingAge,
       contact.x - player.x, contact.y - floorY + .065, contact.z - player.z, false, profile.reducedMotion);
     if (chipsActive && stone) writeBurst(mesh, scratch, dustActive ? count : 0, count, strikeAge,
@@ -112,6 +125,10 @@ export function WildsGroundContactEffects({ boot, landing, presenceMotion, work,
   });
 
   return <>
+    <mesh name="wilds-water-impact" ref={splash} visible={false} frustumCulled={false} raycast={() => {}} renderOrder={2}>
+      <primitive object={water.geometry} attach="geometry" />
+      <meshBasicMaterial vertexColors transparent depthWrite={false} side={THREE.DoubleSide} forceSinglePass />
+    </mesh>
     <instancedMesh name="wilds-contact-particles" args={[undefined, undefined, BURST_SIZE * 2]} ref={particles} visible={false} frustumCulled={false} raycast={() => {}}>
       <octahedronGeometry args={[1, 0]} />
       <meshBasicMaterial />

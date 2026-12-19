@@ -1,3 +1,4 @@
+import { indexCompanionCarousel } from "./companion-command-model";
 import { emptyAdventureCondition, type AdventureCardCondition } from "./adventure/card-condition";
 import { creatureForm } from "./creature-catalog";
 import type { PlayState } from "./game-state";
@@ -35,12 +36,29 @@ function projectRosterConditionLabel(condition: AdventureCardCondition): VaultCo
   return "Ready";
 }
 
+function rosterSource(asset: PortableCardAsset, conditions: VaultCompanionRosterInput["cardConditions"]) {
+  const history = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset) : null;
+  const condition = history?.condition ?? conditions[asset.id] ?? emptyAdventureCondition(asset.id);
+  const retired = condition.life === "dead"
+    || (isLivingCardAsset(asset) && Boolean(currentRevision(asset).growth.life?.retired));
+  return { history, condition, retired };
+}
+
+// The command needs only order and membership until the drawer opens.
+// Level, bond and the selected ID can change without invalidating this index.
+export function indexVaultCompanions(inventory: VaultCompanionRosterInput["inventory"], conditions: VaultCompanionRosterInput["cardConditions"]) {
+  const members: PortableCardAsset[] = [];
+  const carousel = indexCompanionCarousel(inventory, asset => {
+    if (rosterSource(asset, conditions).retired) return false;
+    members.push(asset);
+    return true;
+  });
+  return { members, carousel };
+}
+
 export function projectVaultCompanionRoster(input: VaultCompanionRosterInput): readonly VaultCompanionRosterEntry[] {
   return input.inventory.flatMap((asset) => {
-    const history = isLivingCardAsset(asset) ? currentCreatureHistoryProjection(asset) : null;
-    const condition = history?.condition ?? input.cardConditions[asset.id] ?? emptyAdventureCondition(asset.id);
-    const retired = condition.life === "dead"
-      || (isLivingCardAsset(asset) && Boolean(currentRevision(asset).growth.life?.retired));
+    const { history, condition, retired } = rosterSource(asset, input.cardConditions);
     if (retired) return [];
 
     const progress = history

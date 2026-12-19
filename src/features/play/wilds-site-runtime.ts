@@ -1,5 +1,5 @@
 import { frameHeight } from "./wilds-addressed-terrain";
-import { WILDS_PLAYER_BODY_RADIUS } from "./wilds-player-body";
+import { WILDS_PLAYER_BODY_RADIUS, WILDS_PLAYER_BODY_HEIGHT } from "./wilds-player-body";
 import { WILDS_SWIM_SURFACE_CLEARANCE } from './wilds-vertical-traversal';
 import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { wildsDiscoverySiteDiagnostics, wildsMountainFieldValue, type WildsDiscoveryPhysicalNeighborhood, type WildsDiscoverySiteProjection, type WildsMountainField, type WildsMountainFieldNode, type WildsSiteSpaceState, type WildsSiteSurface } from "./wilds-discovery-sites";
@@ -501,8 +501,10 @@ export function writeWildsSiteRuntimeLanding(output: { x: number; z: number; flo
       const angle = direction * Math.PI / 4;
       const x = q(requestedX + Math.cos(angle) * distance), z = q(requestedZ + Math.sin(angle) * distance);
       const surface = surfaceAt(runtime, spaceId, x, requestedY, z);
-      if ((spaceId !== OUTER && !surface) || isBlocked(runtime, spaceId, x, surface?.center.y ?? requestedY, z, radius)) continue;
-    output.x = x; output.z = z; output.floorY = wildsSiteRuntimeGroundY(runtime, spaceId, x, z, surface?.center.y ?? requestedY); output.found = true; return output;
+      if (spaceId !== OUTER && !surface) continue;
+      const floor = wildsSiteRuntimeGroundY(runtime, spaceId, x, z, surface?.center.y ?? requestedY);
+      if (isBlocked(runtime, spaceId, x, floor, z, radius) || !wildsSiteHeadroomIsClear(runtime, spaceId, x, floor, z, WILDS_PLAYER_BODY_HEIGHT, radius)) continue;
+      output.x = x; output.z = z; output.floorY = floor; output.found = true; return output;
     }
   }
   return output;

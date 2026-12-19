@@ -1,5 +1,7 @@
+import { spillwayProfile } from "./wilds-spillway-profile";
 import { applyWildsRockUV } from "./wilds-rock-material";
-import { wildsTerrainElevation } from "./wilds-terrain-authority";
+import { frameHeight } from "./wilds-addressed-terrain";
+import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION as sea } from "./wilds-terrain-authority";
 import type { WildsDiscoveryWaterSurface } from "./wilds-discovery-site-visuals";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -24,6 +26,30 @@ function tintGeometry(geometry: THREE.BufferGeometry, tint: string, stone = fals
 
 function partGeometry(part: WildsMonumentPart, tier: WildsQualityTier, tint: string) {
   const segments = tier === "low" ? 12 : tier === "medium" ? 20 : 24;
+  // A pair of weathered spurs cradles the spring. The offset crown
+  // and flared buried base fit the original twelve-triangle budget.
+  if (part.solidId?.startsWith("waterfall-chute:")) {
+    const {x,y,z} = part.size;
+    const points:number[] = [];
+    const seed = part.position.x * 5 + part.position.z * 13;
+    const radius = (i:number) => .43 + .06*Math.sin(seed + i * 37);
+    const ring = Array.from({length:4},(_,i) => {
+      const angle = i * Math.PI * .5 + seed;
+      return [x*radius(i)*Math.cos(angle), y*(.31+.055*Math.cos(angle*3)),z*radius(i)*Math.sin(angle)];
+    });
+    const peak = [x*.21*Math.sin(seed), y*.5, z*.16*Math.cos(seed)];
+    for (let j=0;j<4;j++) {
+      const a = ring[j]!, b = ring[(j+1)%4]!;
+      const foot = (v:number[]) => [v[0]!*1.85,-y*.5,v[2]!*1.85];
+      points.push(...a,...peak,...b,...a,...b,...foot(a),...foot(a),...b,...foot(b));
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
+    out.translate(part.position.x,part.position.y,part.position.z);
+    out.computeVertexNormals();
+    tintGeometry(out,tint,true);
+    return applyWildsRockUV(out);
+  }
   const indexed = part.shape === "ring" ? new THREE.TorusGeometry(.5, .024, 3, segments)
     : part.shape === "prism" ? new THREE.OctahedronGeometry(.5, 0)
       : part.shape === "inlay" ? new THREE.RingGeometry(.36, .5, segments, 1)
@@ -66,7 +92,9 @@ type Point = WildsWaterfallChute["pool"];
 // One curtain per span, then spend the saved columns on banks and a stream.
 function waterGeometry(chute: WildsWaterfallChute, origin: Point, pool: WildsDiscoveryWaterSurface) {
   const positions: number[] = [], uv: number[] = [], kind: number[] = [], colors: number[] = [];
-  const { seed, flowPath, source } = chute;
+  const { seed } = chute;
+  const ground = (x: number, z: number) => frameHeight(x, z, chute.origin);
+  const reachSteps = chute.current ? chute.crossing ? 12 : 9 : 3;
   const unit = (shift: number) => ((seed >>> shift) & 255) / 255;
   const tint = new THREE.Color("#86bbb6").lerp(new THREE.Color("#a4cdda"), unit(15));
   function vertex(p: Point, u: number, v: number, mode: number) {
@@ -81,11 +109,15 @@ function waterGeometry(chute: WildsWaterfallChute, origin: Point, pool: WildsDis
   // Compare fixed-distance runs, starting in a seeded direction for flat ground.
   // Fernveil has a real limestone spillway opening to the east.
   let dx = 1, dz = 0, low = Infinity;
-  const reach = 7.8 + 2.4 * unit(8);
+  const reach = chute.current ? 24 + 9 * unit(8) : 7.8 + 2.4 * unit(8);
   for (let i = 0; i < (chute.crossing ? 1 : 4); i++) {
     const dir = chute.crossing ? 0 : (seed + i) & 3;
     const x = [1, 0, -1, 0][dir]!, z = [0, 1, 0, -1][dir]!;
-    const drop = wildsTerrainElevation(pool.x + x * (pool.width / 2 + reach), pool.z + z * (pool.depth / 2 + reach));
+    // Prefer an open downhill course along the pass. Sample the intervening
+    // ground too, so an unseen lake behind a ridge cannot pull water uphill.
+    const downstream = (r: number) => ground(pool.x + x * (pool.width / 2 + r), pool.z + z * (pool.depth / 2 + r));
+    const drop = downstream(reach) * .24 + downstream(4) * .52 + downstream(reach / 2) * .24
+      + (chute.current && x && !chute.crossing ? 4 : 0);
     if (drop < low) { low = drop; dx = x; dz = z; }
   }
   const radius = (dx ? pool.width : pool.depth) / 2;
@@ -99,13 +131,42 @@ function waterGeometry(chute: WildsWaterfallChute, origin: Point, pool: WildsDis
   function bankFace(a:Point,b:Point,c:Point) {
     for (const p of [a,b,c]) stone.push(p.x-origin.x,p.y-origin.y,p.z-origin.z);
   }
+  const profile = spillwayProfile(chute,pool.y);
+  // Reuse the two admitted shoulder rocks as banks. Each tapers into
+  // the hillside at the bend where the channel turns to free fall.
+  if (chute.current && !chute.crossing && profile.length>=5) {
+    for (const shoulder of chute.parts) {
+      const right = shoulder.position.z * (chute.pool.x-chute.source.x) > 0;
+      const sideFace = (a:Point,b:Point,c:Point) => right ? bankFace(a,b,c) : bankFace(a,c,b);
+      const rows = [0,2,3,4].map((index,i) => {
+        const {center:p,left,right:far} = profile[index]!;
+        const rim = right ? far : left;
+        const grain = unit((i*7+(right ? 3 : 9))%24);
+        const reach = i===0 ? 1.7 : .92+grain*.64;
+        const top = i===0 ? origin.y+shoulder.position.y+shoulder.size.y/2 : p.y+.08+grain*.38;
+        const out = (n:number,y:number) => ({x:p.x+(rim.x-p.x)*n, y, z:p.z+(rim.z-p.z)*n});
+        const foot = out(reach+2.6+grain*2,Math.min(p.y-1.7,pool.y-.28));
+        // Fan the toe back into the mountain. Avoid a planar cut at
+        // either end of the channel when seen sideways from the valley.
+        foot.x += Math.sign(chute.pool.x-chute.source.x) * (i===0 ? -2.4 : i===3 ? 1.1 : grain-.5);
+        return [out(0,p.y-.17),out(reach,top),foot] as const;
+      });
+      for(let i=1;i<rows.length;i++){
+        const [a,b,c]=rows[i-1]!, [d,e,f]=rows[i]!;
+        sideFace(a,b,d); sideFace(d,b,e);
+        sideFace(b,c,e); sideFace(e,c,f);
+      }
+      const [a,b,c]=rows[0]!, [d,e,f]=rows.at(-1)!;
+      sideFace(a,c,b); sideFace(d,e,f);
+    }
+  }
   const bed = edge.map((p,i) => {
     // Fan out below a high bank. Keep the lip continuous, but let the
     // toe follow the hillside and meet the first stream section.
-    const drop = Math.max(0,p.y-wildsTerrainElevation(p.x,p.z));
-    const flare = .18 + unit(i*4)*.19 + Math.min(.57,drop*.23);
+    const drop = Math.max(0,p.y-ground(p.x,p.z));
+    const flare = .32 + unit(i*4)*.32 + Math.min(1.3,drop*.48);
     const x = p.x + (p.x-pool.x)*flare, z = p.z + (p.z-pool.z)*flare;
-    return {x, y: Math.min(p.y, wildsTerrainElevation(x,z)) - .32, z};
+    return {x, y: Math.min(p.y, ground(x,z)) - .32, z};
   });
   const surface = (p: Point) => vertex(p, p.x-pool.x, p.z-pool.z, 2);
   for (let i = 1; i < edge.length-1; i++) {
@@ -119,13 +180,25 @@ function waterGeometry(chute: WildsWaterfallChute, origin: Point, pool: WildsDis
     bankFace(edge[j]!,bed[j]!,bed[i]!);
   }
   let left = edge[0]!, right = edge[1]!;
-  const bend = (unit(22)-.5)*1.48;
-  for (let i = 1; i <= 3; i++) {
-    const center = i === 2 ? bend : i === 3 ? -.45*bend : 0;
-    const width = half * throat * (i === 1 ? .9 : i === 2 ? .62 + .3*unit(10) : .48);
+  // Follow the lower bank section by section. Stop below the waterline
+  // when this catchment drains into open water, or taper into a closed sink.
+  let lateral = 0, section = 0;
+  const step = reach / (reachSteps + 1);
+  for (let i = 1; i <= reachSteps; i++) {
+    const run = radius + step * i;
+    const drift = (unit((i * 7) % 24) - .5) * .95;
+    let best = Infinity, center = lateral;
+    for (const turn of [-1, 0, 1]) {
+      const candidate = lateral + turn * step * .46 + drift;
+      const p = at(run, candidate);
+      const score = ground(p.x,p.z) + Math.abs(turn) * .07;
+      if (score < best) { best = score; center = candidate; }
+    }
+    lateral = center;
+    const width = half * throat * (.72 + .34 * unit((i * 5) % 24));
     const bank = (offset: number, prev: Point) => {
-      const p = at(radius + reach * i / 4, center + offset);
-      p.y = Math.min(prev.y - .012, wildsTerrainElevation(p.x,p.z) + .036);
+      const p = at(run, center + offset);
+      p.y = Math.min(prev.y - .003, ground(p.x,p.z) + .038);
       return p;
     };
     const a = bank(-width, left), b = bank(width, right);
@@ -134,31 +207,18 @@ function waterGeometry(chute: WildsWaterfallChute, origin: Point, pool: WildsDis
       bankFace(right,bed[1]!,b);
     }
     strip(left,right,a,b,i-1,i,3);
-    left = a; right = b;
+    left = a; right = b; section = i;
+    if (Math.max(a.y, b.y) < sea) break;
   }
-  const end = at(radius + reach,-bend);
-  end.y = Math.min(left.y,right.y,wildsTerrainElevation(end.x,end.z)) - .12;
-  vertex(left,0,3,3); vertex(end,.5,4,3); vertex(right,1,3,3);
+  const end = at(radius + step * (section + 1), lateral);
+  end.y = Math.min(left.y,right.y,ground(end.x,end.z)) - .12;
+  vertex(left,0,section,3); vertex(end,.5,section+1,3); vertex(right,1,section,3);
 
-  // Clip the fall where it actually intersects the surface. The final
-  // underwater anchor can be over a metre away from that point.
-  const angle = Math.atan2(chute.pool.z-source.z, chute.pool.x-source.x);
-  const crossX = -Math.sin(angle), crossZ = Math.cos(angle);
-  function curtain(p: Point, side: number, spread: number) {
-    const offset = side * chute.width * spread * .5;
-    return {x:p.x + offset*crossX, y:p.y, z:p.z + offset*crossZ};
+  for (let i=1; i<profile.length; i++) {
+    const a=profile[i-1]!, b=profile[i]!;
+    strip(a.left,a.right,b.left,b.right,a.v,b.v,0);
   }
-  let impact = source, spread = .68 + .23 * unit(18);
-  for (let i = 1; i < flowPath.length; i++) {
-    const a = flowPath[i-1]!, b = flowPath[i]!;
-    const t = b.y > pool.y ? 1 : (a.y-pool.y)/(a.y-b.y);
-    impact = {x:a.x + (b.x-a.x)*t, y:Math.max(pool.y,b.y), z:a.z + (b.z-a.z)*t};
-    const next = b.y <= pool.y ? 1.08 + .23 * unit(5) : .88 + .22 * unit(11);
-    strip(curtain(a,-1,spread),curtain(a,1,spread),curtain(impact,-1,next),curtain(impact,1,next),
-      source.y-a.y,source.y-impact.y,0);
-    if (b.y <= pool.y) break;
-    spread = next;
-  }
+  const impact = profile.at(-1)!.center;
   const foamRadius = Math.min(chute.width * 1.06, pool.width/2-Math.abs(impact.x-pool.x), pool.depth/2-Math.abs(impact.z-pool.z));
   for (const [x,z] of [[-1,-1],[-1,1],[1,-1],[1,-1],[-1,1],[1,1]] as const) {
     vertex({x:impact.x + x*foamRadius, y:pool.y+.018, z:impact.z + z*foamRadius},x,z,1);
@@ -178,14 +238,14 @@ function waterGeometry(chute: WildsWaterfallChute, origin: Point, pool: WildsDis
 }
 
 export function createWildsWaterfallBatches(chute: WildsWaterfallChute, origin: Point, tier: WildsQualityTier, pool: WildsDiscoveryWaterSurface): readonly WildsDiscoveryBatch[] {
-  const rocks = chute.parts.map(part => partGeometry(part, tier, part.tint));
+  const rocks = chute.current ? [] : chute.parts.map(part => partGeometry(part, tier, part.tint));
   const {water,banks} = waterGeometry(chute,origin,pool);
   rocks.push(banks);
   return Object.freeze([mergeRole("stone", rocks), Object.freeze({ material: "water" as const, geometry: water })]);
 }
 
 export function createWildsFlowMaterial(time: { value: number }) {
-  const material = new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, transparent: true, opacity: .74, roughness: .3, metalness: .04, side: THREE.DoubleSide, depthWrite: false });
+  const material = new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, transparent: true, opacity: .9, roughness: .34, metalness: .04, side: THREE.DoubleSide, depthWrite: false });
   material.onBeforeCompile = shader => {
     shader.uniforms.uWildsFlowTime = time;
     shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float flowKind;\nvarying vec2 vWildsFlowUv;\nvarying float vWildsFlowKind;")
@@ -193,15 +253,26 @@ export function createWildsFlowMaterial(time: { value: number }) {
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uWildsFlowTime;\nvarying vec2 vWildsFlowUv;\nvarying float vWildsFlowKind;")
       .replace("#include <color_fragment>", `#include <color_fragment>
         if (vWildsFlowKind < .5) {
-          float strands = sin(vWildsFlowUv.x * 83.0 + sin(vWildsFlowUv.y * 2.0) * 1.2);
-          float froth = smoothstep(.5, .96, sin(vWildsFlowUv.y * 12.0 - uWildsFlowTime * 6.0 + sin(vWildsFlowUv.x * 32.0)));
-          float edge = smoothstep(0.0, .065, vWildsFlowUv.x) * smoothstep(0.0, .065, 1.0 - vWildsFlowUv.x);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9, .96, .91), froth * .55 + strands * .08);
-          diffuseColor.a *= edge * (.64 + froth * .3 + strands * .08);
+          float along = vWildsFlowUv.y;
+          float t = uWildsFlowTime;
+          float flow = along * 3.6 - t * 5.8;
+          float x = vWildsFlowUv.x + .026 * sin(flow + sin(1.8 * along)) + .014 * sin(flow * 2.4);
+          float turbulence = sin(15.*x + flow) * sin(27.*x - flow*.65) + .45*sin(flow*2.2 + x*39.);
+          x += turbulence*.024;
+          float ribs = sin(32. * x + sin(1.3 * along - t)) * .55 + sin(73. * x + flow * .32) * .32;
+          float spray = smoothstep(.48,.94, ribs + .24 * sin(flow * 2.1 + x * 27.));
+          float eddy = sin(5.1*along + sin(16.*x + flow)) * sin(flow*2.7 - x*31.);
+          float veil = smoothstep(.0,.16,min(x,1.-x) + .065 * ribs);
+          float silk = smoothstep(.28,1.,turbulence*.6+.41);
+          spray = max(spray * (.38 + .62 * silk),smoothstep(.46,.94,eddy + .18*turbulence));
+          float glint = .5 + .5 * sin(137. * x + flow * .51 + ribs);
+          diffuseColor.rgb = mix(vec3(.025,.32,.37),vec3(.92,1.,.98),.13 + .46 * spray + .105 * glint + .36 * silk);
+          totalEmissiveRadiance += diffuseColor.rgb * (.18 + .16 * spray);
+          diffuseColor.a *= veil * (.70 + .24 * spray + .1 * ribs);
         } else if (vWildsFlowKind < 1.5) {
-          float radius = length(vWildsFlowUv);
+          float radius = length(vWildsFlowUv) + .046 * sin(vWildsFlowUv.x * 16. + uWildsFlowTime * 3.) * sin(vWildsFlowUv.y * 13.);
           float ripple = smoothstep(.78, .98, sin(radius * 27.0 - uWildsFlowTime * 3.0));
-          float foam = (1.0 - smoothstep(.12, .52, radius)) * .6;
+          float foam = (1.0 - smoothstep(.16, .73, radius)) * .94;
           diffuseColor.rgb = vec3(.86, .95, .9);
           diffuseColor.a *= (ripple * .42 + foam) * (1.0 - smoothstep(.68, 1.0, radius));
         } else {
@@ -216,7 +287,7 @@ export function createWildsFlowMaterial(time: { value: number }) {
       `);
   };
   material.forceSinglePass = true;
-  material.customProgramCacheKey = () => "wilds-sheet-flow-v2";
+  material.customProgramCacheKey = () => "wilds-sheet-flow-v5";
   return material;
 }
 

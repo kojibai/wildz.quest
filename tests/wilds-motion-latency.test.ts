@@ -73,8 +73,8 @@ import { companionFootRows, companionFootStep, writeWildsCompanionAnimation } fr
 import { threeCreatureColor } from '../src/features/play/card-kai-appearance';
 import { readFileSync } from 'node:fs';
 
-test('battle pose changes reach the accepted pose on the first frame while ongoing animation keeps its cadence', () => {
-  const actor = mountFrameComponent('src/features/play/WildsCreatureActor.tsx', ['WildsCreatureActor'], {
+function mountCreatureActor() {
+  return mountFrameComponent('src/features/play/WildsCreatureActor.tsx', ['WildsCreatureActor'], {
     ...creatureMotion, createWildsCreatureBody, creatureForm, companionFootRows, companionFootStep, writeWildsCompanionAnimation, threeCreatureColor,
     createWildsCreatureFace, fallbackWildsCreatureFace, createWildsFaceMaterial, projectWildsBlinkProfile, sampleWildsBlink,
     useWildsReadability: () => ({ motionScale: 1, actorEmissive: .1 }),
@@ -82,6 +82,38 @@ test('battle pose changes reach the accepted pose on the first frame while ongoi
     CreatureIdentityDetail: 'identity-detail',
     identityNumber: () => .5, performance: { now: () => 1000 }
   });
+}
+
+test("leader surfaces reuse recent appearances, evict older ones and release on exit", () => {
+  const actor = mountCreatureActor();
+  const render = (leaderId: string, primary = "#44aa66") => {
+    const tree = actor.render({ leaderId, identityToken: leaderId, familyId: "mintcub", formId: "mintcub-1",
+      primary, secondary: "#ffffff", accent: "#ffee22", glow: "#44aa66" });
+    actor.flushEffects();
+    const face = tree.props.children.find((node: {props: {name: string}}) => node.props.name === "wilds-creature-face");
+    return face.props.children[1].props.geometry as THREE.BufferGeometry;
+  };
+  const first = render("a"), second = render("b");
+  let disposed = 0;
+  second.addEventListener("dispose", () => disposed++);
+  for (let i = 0; i < 100; i++) {
+    assert.equal(render("a"), first);
+    assert.equal(render("b"), second);
+  }
+  render("c");
+  assert.equal(render("a"), first);
+  assert.equal(disposed, 0);
+  render("d");
+  assert.equal(disposed, 1);
+  const changed = render("a", "#ba452a");
+  assert.notEqual(changed, first);
+  changed.addEventListener("dispose", () => disposed++);
+  actor.unmount();
+  assert.equal(disposed, 2);
+});
+
+test('battle pose changes reach the accepted pose on the first frame while ongoing animation keeps its cadence', () => {
+  const actor = mountCreatureActor();
   const root = new THREE.Group();
   const props = { formId: 'mintcub-1', familyId: 'mintcub', primary: '#44aa66', secondary: '#ffffff', accent: '#ffee22', glow: '#44aa66', pose: 'idle' };
   const render = () => { const tree = actor.render(props); tree.props.ref.current = root; actor.flushEffects(); };

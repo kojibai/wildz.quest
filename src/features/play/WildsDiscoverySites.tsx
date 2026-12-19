@@ -16,6 +16,7 @@ import { projectWildsSitePortalCue, WILDS_SITE_PORTAL_INTERACTION_RADIUS, type W
 import { projectWildsMonuments, projectVisibleWildsMonuments, projectWildsWaterfallChute, WILDS_MONUMENT_DETAIL_RADIUS, type WildsMonumentDescriptor } from "./wilds-discovery-monuments";
 import { createWildsMonumentBatches, createWildsWaterfallBatches, createWildsFlowMaterial, createWildsMonumentStoneMaterial, type WildsDiscoveryBatch, type WildsMonumentLightState } from "./wilds-monument-geometry";
 import type { WildsQualityTier } from "./wilds-quality-profile";
+import { wildsSpillwaySite } from "./wilds-discovery-sites";
 import { projectWildsWaterfallCrossing, WILDS_WATERFALL_CROSSING_NAME } from './wilds-waterfall-crossing';
 import { createWildsWaterfallCrossingGeometry } from './wilds-waterfall-crossing-geometry';
 
@@ -112,7 +113,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
         </Html> : null}
         {approach.lod !== "distant" ? visuals.waterSurfaces.map((water) => site.waterfall && water.id === `water:${site.key}:pool` ?
           <group key={water.id} name={`waterfall:${site.key}`}>
-            <WaterfallFlow site={site} pool={water} materials={materials} qualityTier={qualityTier} physical={runtime.physical} />
+            <WaterfallFlow site={wildsSpillwaySite(site, runtime.physical)} pool={water} materials={materials} qualityTier={qualityTier} physical={runtime.physical} />
           </group> : <mesh key={water.id} name={water.id} position={[water.x - site.entrance.x, water.y - site.entrance.y, water.z - site.entrance.z]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[water.width, water.depth]} />
           <meshPhysicalMaterial color="#2395ad" emissive="#155c73" emissiveIntensity={.18} opacity={.58} roughness={.14} side={2} transparent />
@@ -161,7 +162,7 @@ const FernveilCrossing = memo(function FernveilCrossing({ site, physical, materi
     const admitted = new Set(physical.solids.map(solid => solid.id));
     const admittedLedges = new Set(physical.climbLedges?.map(ledge => ledge.id));
     return createWildsWaterfallCrossingGeometry(crossing.solids.filter(solid => admitted.has(solid.id)),
-      crossing.ledges.filter(ledge => admittedLedges.has(ledge.id)), site.entrance);
+      crossing.ledges.filter(ledge => admittedLedges.has(ledge.id)), site.entrance, "waterfall", undefined, projectWildsWaterfallChute(site) ?? undefined);
   }, [physical,site]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return <mesh name="fernveil-falls-limestone" geometry={geometry} material={material} castShadow receiveShadow />;
@@ -173,7 +174,7 @@ const MountainSurface = memo(function MountainSurface({ distant, site, surface }
   surface: ReturnType<typeof projectWildsDiscoverySiteVisuals>["mountainSurfaces"][number];
 }) {
   const texture = useWildsRockTexture();
-  const material = useMemo(() => new THREE.MeshStandardMaterial({ map: texture, color: surface.rockTone, roughness: .98, side: 2 }), [texture, surface.rockTone]);
+  const material = useMemo(() => new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, roughness: .98, side: 2 }), [texture]);
   const geometry = useMemo(() => createWildsDiscoveryMountainGeometry(surface, site.entrance), [site, surface]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);

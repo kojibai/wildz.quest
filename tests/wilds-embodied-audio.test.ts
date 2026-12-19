@@ -117,3 +117,19 @@ test('flight and glide airflow follows real speed, stays silent on ground, and n
  planner.sample(air(100,'flight'),4000);assert.ok(planner.airflow()!.gain< powered,'resume/teleport must not create a speed surge');
  planner.reset();assert.equal(planner.airflow(),null);
 });
+
+test("swim strokes alternate sides and follow speed without sounding at rest", () => {
+  const strokes = (distance: number) => {
+    const planner = createWildsEmbodiedAudioPlanner();
+    const sounds: ReturnType<typeof planner.sample> = [];
+    for (let tick = 0; tick < 40; tick++) {
+      sounds.push(...planner.sample({...frame(distance * tick), swimming:true, grounded:false}, tick * 125));
+    }
+    return sounds;
+  };
+  assert.equal(strokes(0).length, 0);
+  const slow = strokes(.1), fast = strokes(.45);
+  assert.ok(slow.length >= 2 && fast.length >= 2);
+  assert.ok(fast[0]!.gain > slow[0]!.gain);
+  assert.ok(fast[0]!.pan * fast[1]!.pan < 0);
+});

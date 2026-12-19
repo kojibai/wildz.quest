@@ -79,6 +79,7 @@ export type WildsBlueprintPlacementInput = Readonly<{
 
 export type WildsProductionPlacementEvidence = Readonly<{
   landscapeRule?: 'wildz.build-ground.v2';
+  reliefVersion?: 2;
   spaceId?: string;
   sourceBlueprint: WildsBlueprintPreview;
   pointer: Point3;

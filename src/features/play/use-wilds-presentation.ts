@@ -101,7 +101,7 @@ export function useWildsPresentation({
     };
   }, [enabled]);
 
-  const unlockAudio = useCallback(() => {
+  const unlockAudio = useCallback((afterGesturePaint = false) => {
     const runtime = runtimeRef.current;
     if (!runtime || audioSettingsRef.current.muted || (audioReadyRef.current && runtime.isRunning())) return;
     // Autoplay may leave resume() pending indefinitely. Every later real
@@ -118,21 +118,28 @@ export function useWildsPresentation({
       }
       resumeAfterUpdate.current = false;
       audioReadyRef.current = true;
-      setAudioReady(true);
-      const cues = [
-        "receiz-kai-turah-signature",
-        "ui-confirm",
-        "ui-error",
-        "strike-slice",
-        "door-open",
-        "proof-latch"
-      ];
-      void (async () => {
-        for (const cue of cues) {
-          if (runtimeRef.current !== runtime) break;
-          await wildzGameplayBackground.run(() => runtime.preload([cue])).catch(() => undefined);
-        }
-      })();
+      // Unlock within the user gesture so the cue can sound immediately.
+      // Starting ambience, preloads and a campaign render can wait one paint.
+      const startScene = () => {
+        if (runtimeRef.current !== runtime) return;
+        setAudioReady(true);
+        const cues = [
+          "receiz-kai-turah-signature",
+          "ui-confirm",
+          "ui-error",
+          "strike-slice",
+          "door-open",
+          "proof-latch"
+        ];
+        void (async () => {
+          for (const cue of cues) {
+            if (runtimeRef.current !== runtime) break;
+            await wildzGameplayBackground.run(() => runtime.preload([cue])).catch(() => undefined);
+          }
+        })();
+      };
+      if (afterGesturePaint) scheduleAfterPaint(startScene);
+      else startScene();
     }).catch(() => { /* An interrupted context can retry on the next gesture. */ });
   }, []);
 
@@ -212,7 +219,8 @@ export function useWildsPresentation({
       if (event instanceof PointerEvent && (event.button !== 0
         || (event.type === "pointerdown" && (event.pointerType !== "mouse" || !runtimeRef.current?.isPrepared())))) return;
       if (event instanceof KeyboardEvent && (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.key === "Escape")) return;
-      void unlockAudio();
+      if (event.target.closest(".wilds-companion-command")) void unlockAudio(true);
+      else void unlockAudio();
     };
     window.addEventListener("pointerdown", notePointer, true);
     window.addEventListener("pointerup", releasePointer, true);

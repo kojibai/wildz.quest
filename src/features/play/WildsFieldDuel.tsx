@@ -33,7 +33,7 @@ function DuelActor({ fighter, mount, x, y, guarded, expression }: {
   </group>;
 }
 
-type Props = { duel: FieldDuel; reducedMotion: boolean; suspended: boolean; onImpact?: () => void;
+type Props = { stick?:import("./wilds-footwork").BattleStick; duel: FieldDuel; reducedMotion: boolean; suspended: boolean; onImpact?: () => void;
   place?: () => {yaw:number; leftY:number; rightY:number; offset?:number}; asset?: PortableCardAsset; uPulse?: number };
 
 function useDuelSpeech(duel: FieldDuel, asset: PortableCardAsset | undefined, temperament: string, uPulse: number, suspended: boolean) {
@@ -70,7 +70,7 @@ function useDuelSpeech(duel: FieldDuel, asset: PortableCardAsset | undefined, te
 
 // Render inside the live field. CameraRig retains the player's orbit, which
 // resumes on the first frame after the duel. No second canvas or game loop.
-export const WildsFieldDuel = memo(function WildsFieldDuel({duel, reducedMotion, suspended, onImpact, place, asset, uPulse = 0}: Props) {
+export const WildsFieldDuel = memo(function WildsFieldDuel({duel, stick, reducedMotion, suspended, onImpact, place, asset, uPulse = 0}: Props) {
   const [{yaw,leftY,rightY,offset=DUEL_OFFSET}] = useState(() => place?.() ?? {yaw:0,leftY:0,rightY:0,offset:DUEL_OFFSET});
   const player = useWildsBattleActor(), wild = useWildsBattleActor();
   const scene = useMemo(() => projectFieldDuel(duel, asset), [duel, asset]);
@@ -92,11 +92,11 @@ export const WildsFieldDuel = memo(function WildsFieldDuel({duel, reducedMotion,
     </group>
     <WildsBattleMotion battle={scene.frame} player={player} wild={wild}
       playerFormId={scene.player.form?.id} wildFormId={scene.wild.form?.id}
-      duel={scene} onDuelImpact={onImpact} reducedMotion={reducedMotion} suspended={suspended}/>
+      stick={stick} duel={scene} onDuelImpact={onImpact} reducedMotion={reducedMotion} suspended={suspended}/>
   </>;
 }, (a,b) => a.duel.battle.id === b.duel.battle.id && a.duel.selfId === b.duel.selfId
   && a.duel.battle.transcript.at(-1)?.digest === b.duel.battle.transcript.at(-1)?.digest
   && a.duel.challenge?.challengerLook === b.duel.challenge?.challengerLook
   && a.duel.challenge?.opponentLook === b.duel.challenge?.opponentLook
-  && a.asset === b.asset && a.reducedMotion === b.reducedMotion
+  && a.stick === b.stick && a.asset === b.asset && a.reducedMotion === b.reducedMotion
   && a.suspended === b.suspended && a.onImpact === b.onImpact);

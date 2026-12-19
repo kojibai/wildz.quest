@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { canRestoreFocus } from "./focus-recovery";
 import type { WildsRoamingBattle as RoamingBattle, WildsRoamingBattleIntent } from "./wilds-roaming-battle";
+import { BattleGlyph } from "./BattleGlyph";
+import field from "./WildsBattle.module.css";
 import styles from "./WildsRoamingBattle.module.css";
 
 export type WildsRoamingBattleProps = {
@@ -109,18 +111,20 @@ export function WildsRoamingBattle(props: WildsRoamingBattleProps) {
         <div className={styles.health} role="progressbar" aria-label={`${fighter.card.name} health`} aria-valuemin={0} aria-valuemax={fighter.maxHp} aria-valuenow={fighter.hp}><i style={{ width: `${Math.max(0, Math.min(100, fighter.hp / Math.max(1, fighter.maxHp) * 100))}%` }} /></div>
         <small>{fighter.hp}/{fighter.maxHp} HP</small>
       </div>)}</div> : null}
+      <footer>
       <p id={statusId} role="status" aria-live="polite">{status}</p>
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
-      {session?.battle.transcript.length ? <details className={styles.transcript} open><summary>Battle history</summary><ol tabIndex={0} aria-label="Battle turns">{session.battle.transcript.map((turn) => <li key={turn.turn}><strong>Turn {turn.turn}</strong>{turn.actions.map((action, index) => <p key={`${action.playerId}:${index}`}>{session.battle.players[action.playerId]?.card.name ?? "Creature"}: {action.detail}</p>)}</li>)}</ol></details> : null}
-      {active && challenger ? <div className={styles.actions}>
-        {challenger.card.abilities.map((ability, slot) => <button disabled={pending} key={slot} onClick={() => submit(() => onIntent({ type: "ability", slot: slot as 0 | 1 }))} type="button"><strong>{ability.name}</strong><small>{ability.power} power</small></button>)}
-        <button disabled={pending} onClick={() => submit(() => onIntent({ type: "guard" }))} type="button"><strong>Guard</strong><small>Reduce incoming damage</small></button>
-        <button disabled={pending} onClick={() => submit(() => onIntent({ type: "retreat" }))} type="button"><strong>Retreat</strong><small>Leave the creature with its owner</small></button>
+      {session?.battle.transcript.length ? <details className={styles.transcript}><summary>Battle history</summary><ol tabIndex={0} aria-label="Battle turns">{session.battle.transcript.map((turn) => <li key={turn.turn}><strong>Turn {turn.turn}</strong>{turn.actions.map((action, index) => <p key={`${action.playerId}:${index}`}>{session.battle.players[action.playerId]?.card.name ?? "Creature"}: {action.detail}</p>)}</li>)}</ol></details> : null}
+      {active && challenger ? <div className={field.actions}>
+        {challenger.card.abilities.map((ability, slot) => <button disabled={pending} key={slot} onClick={() => submit(() => onIntent({ type: "ability", slot: slot as 0 | 1 }))} type="button"><BattleGlyph move={slot === 0 ? "strike" : "skill"} /><strong>{ability.name}</strong><small>{ability.power} power</small></button>)}
+        <button disabled={pending} onClick={() => submit(() => onIntent({ type: "guard" }))} type="button"><BattleGlyph move="guard" /><strong>Guard</strong><small>Reduce incoming damage</small></button>
+        <button disabled={pending} onClick={() => submit(() => onIntent({ type: "retreat" }))} type="button"><BattleGlyph move="retreat" /><strong>Retreat</strong><small>Leave the creature with its owner</small></button>
       </div> : <div className={styles.actions}>
         {phase === "captured" && !captureRestored ? <button className={styles.primary} disabled={pending} onClick={() => submit(onClaim)} type="button">Restore captured creature</button> : null}
         {offered ? <button className={styles.primary} disabled={pending} onClick={() => submit(onClaim)} type="button">{pending ? "Confirming capture…" : "Capture creature"}</button> : null}
         <button disabled={pending} onClick={onClose} type="button">{phase === "waiting" && !session ? "Cancel encounter" : "Return to world"}</button>
       </div>}
+      </footer>
     </section>
   </div>, document.body);
 }

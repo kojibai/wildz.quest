@@ -26,6 +26,10 @@ export function recordWildsLandingContact(
   contact.speed = -priorJumpVelocity;
 }
 
+export function wildsSplashStrength(speed: number) {
+  return Math.min(1, Math.max(0, speed / 12));
+}
+
 export function wildsLandingCompression(contact: WildsLandingContact, nowMs: number) {
   const age = nowMs - contact.atMs;
   if (age < 0 || age >= 260) return 0;

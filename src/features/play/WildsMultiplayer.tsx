@@ -2,6 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { BattlePad, useBattleButtons } from "./BattlePad";
+import { aimAbility, createBattleStick, type BattleStick } from "./wilds-footwork";
+import { BattleGlyph } from "./BattleGlyph";
+import styles from "./WildsBattle.module.css";
 import { duelReaction } from "./wilds-duel";
 import { Icons } from "@/components/icons";
 import { WILDS_INTERACTION_DISTANCE, presenceDistance } from "./multiplayer-core";
@@ -65,7 +69,7 @@ export function WildsMultiplayer({
   interactionEnabled,
   modalOwned,
   messenger = unavailableMessenger,
-  multiplayer,
+  multiplayer, battleStick,
   onMeet,
   onReport,
   position,
@@ -76,12 +80,15 @@ export function WildsMultiplayer({
   interactionEnabled: boolean;
   modalOwned: boolean;
   messenger?: WildsMessengerController;
+  battleStick?:BattleStick;
   multiplayer: WildsMultiplayerController;
   onReport?: (subjectId: string, reason: string) => Promise<unknown>;
   onMeet?:(id:string)=>void;
   position: { x: number; z: number };
   onRosterOpenChange?: (open: boolean) => void;
 }) {
+  const stick = useMemo(()=>battleStick ?? createBattleStick(),[battleStick]);
+  const buttons = useBattleButtons(stick);
   const {rosterPage, setRosterPage, rosterPlayers, setMessengerOpen} = multiplayer;
   const [rosterOpen,setRosterOpen] = useState(false);
   const directory = multiplayer.atlasPresence?.directory;
@@ -125,12 +132,19 @@ export function WildsMultiplayer({
   async function move(intent: Parameters<WildsMultiplayerController["submitIntent"]>[1]) {
     if (!battle || pending.current === ticket || battle.phase !== "active") return;
     pending.current = ticket;
+    const windup = {
+      seed:battle.seed, turn:battle.turn, began:performance.now(),
+      side:intent.type==="dodge" ? intent.direction : intent.type==="ability" ? intent.flank ?? 0 : 0,
+      guard:intent.type==="guard", dodge:intent.type==="dodge"
+    };
+    if (intent.type!=="concede") stick.windup = windup;
     setSending(ticket);
     setFailed("");
     setLeaving("");
     try {
       await multiplayer.submitIntent(battle.id, intent);
     } catch {
+      if (stick.windup===windup) stick.windup=null;
       setFailed(ticket);
       await multiplayer.refresh();
     } finally {
@@ -315,7 +329,7 @@ export function WildsMultiplayer({
       ), document.body) : null}
 
       {battle && battleModalOwned && typeof document !== "undefined" ? createPortal((
-        <section aria-labelledby="wilds-pvp-battle-title" aria-modal="true" className={`wilds-pvp-battle ${battle.phase}`} ref={battleDialogRef} role="dialog" tabIndex={-1}>
+        <section aria-labelledby="wilds-pvp-battle-title" aria-modal="true" className={`wilds-pvp-battle ${battle.phase} ${styles.duel}`} ref={battleDialogRef} role="dialog" tabIndex={-1}>
           <header>
             <strong id="wilds-pvp-battle-title">Friendly duel · Turn {battle.turn}</strong>
             {battle.phase === "active" && <button type="button" disabled={sending === ticket} onClick={() => setLeaving(ticket)}>Leave</button>}
@@ -349,12 +363,17 @@ export function WildsMultiplayer({
             </div> : <>
               <small role="status">{failed === ticket && !battle.pendingIntents[multiplayer.selfId] ? "Move unconfirmed · Try again"
                 : battle.pendingIntents[multiplayer.selfId] ? "Waiting for opponent" : sending === ticket ? "Playing…" : "Choose your move"}</small>
-              <div className="wilds-pvp-actions">
+              <div className={styles.controls}>
+                <BattlePad stick={stick} enabled={!myIntentPending && !last?.actions.some(a=>a.playerId===multiplayer.selfId && a.type==="dodge")}
+                  hint={last?.actions.some(a=>a.playerId===multiplayer.selfId && a.type==="dodge")?"Recovering":"Flick to dodge"}
+                  onDodge={direction=>void move({type:"dodge",direction})}/>
+              <div {...buttons} className={`wilds-pvp-actions ${styles.actions}`}>
                 {battle.players[multiplayer.selfId]!.card.abilities.map((ability, slot) =>
-                  <button disabled={myIntentPending} key={slot} onClick={() => void move({ type:"ability", slot:slot as 0|1 })} type="button">
-                    <strong>{ability.name}</strong><span>{ability.power} power</span>
+                  <button disabled={myIntentPending} key={slot} onClick={() => void move(aimAbility(stick,slot as 0|1,battle.seed,battle.turn))} type="button">
+                    <BattleGlyph move={slot === 0 ? "strike" : "skill"} /><strong>{ability.name}</strong><span>{ability.power} power</span>
                   </button>)}
-                <button disabled={myIntentPending} onClick={() => void move({type:"guard"})} type="button"><strong>Guard</strong><span>Reduce damage</span></button>
+                <button disabled={myIntentPending} onClick={() => void move({type:"guard"})} type="button"><BattleGlyph move="guard" /><strong>Guard</strong><span>Block</span></button>
+              </div>
               </div>
             </>}
           </footer>

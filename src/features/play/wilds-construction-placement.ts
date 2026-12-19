@@ -2,7 +2,7 @@ import { placementInFrame, stageInFrame } from "./wilds-construction-frame";
 import {gridCacheKey,type WorldPoint,projectWorldPoint} from "./wilds-world-frame";
 import {frameShape} from "./wilds-addressed-terrain";
 import { composeWildsBurrowPhysical } from "./wilds-burrow";
-import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from "./wilds-discovery-sites";
+import { priorWildsConstructionNeighborhood, admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySiteRegionForPosition } from "./wilds-discovery-sites";
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from "./wilds-site-runtime";
 import { previewWildsBlueprintPlacement, createWildsBlueprintPreview, type WildsProductionPlacementEvidence } from "./wilds-world-construction";
 import { verifyWildsConstructionComponent } from "./wilds-construction-component";
@@ -36,19 +36,20 @@ function nearbyCreatedSolids(world:WildsWorldProjection,pointer:WildsConstructio
 }
 
 const placementPhysicalCache = createWildsConstructionLandscapeCache<Map<string, ReturnType<typeof composeWildsConstructionTerrain>>>();
-function physicalForWorld(world: WildsWorldProjection, region: WorldPoint) {
+function physicalForWorld(world: WildsWorldProjection, region: WorldPoint, reliefVersion?: 2) {
   const regions = placementPhysicalCache(world, () => new Map());
-  const key = gridCacheKey(region.x,region.z,region.origin);
+  const key = (reliefVersion === 2 ? "relief:" : "") + gridCacheKey(region.x,region.z,region.origin);
   let physical = regions.get(key);
   if (!physical) {
-    physical = composeWildsConstructionTerrain(composeWildsBurrowPhysical(admitWildsDiscoveryPhysicalNeighborhood(region.x,region.z,region.origin),world.burrows), projectWildsConstructionTerrain(world,region.origin));
+    const landscape = reliefVersion === 2 ? admitWildsDiscoveryPhysicalNeighborhood : priorWildsConstructionNeighborhood;
+    physical = composeWildsConstructionTerrain(composeWildsBurrowPhysical(landscape(region.x,region.z,region.origin),world.burrows), projectWildsConstructionTerrain(world,region.origin));
     regions.set(key, physical);
     if (regions.size > 16) regions.delete(regions.keys().next().value!);
   }
   return physical;
 }
 
-export type WildsConstructionPlacementRequest = Pick<WildsProductionPlacementEvidence, "spaceId" | "pointer" | "rotationQuarterTurns" | "heightStep" | "surfaceSnap" | "snapVersion" | 'landscapeRule'>;
+export type WildsConstructionPlacementRequest = Pick<WildsProductionPlacementEvidence, "spaceId" | "pointer" | "rotationQuarterTurns" | "heightStep" | "surfaceSnap" | "snapVersion" | 'landscapeRule' | 'reliefVersion'>;
 
 function withinPlacementWindow(point: WorldPoint, target: WorldPoint) {
   const p = projectWorldPoint(point, target.origin);
@@ -61,6 +62,7 @@ export function projectWildsProductionPlacementEvidence(world: WildsWorldProject
   if (!project || !verifyWildsConstructionProject(project)) throw new Error("wilds_construction_project_invalid");
   if (!request || !request.pointer || ![request.pointer.x, request.pointer.y, request.pointer.z].every(Number.isFinite)) throw new Error("wilds_construction_request_invalid");
   if(request.landscapeRule!==undefined&&request.landscapeRule!=='wildz.build-ground.v2')throw Error('wilds_construction_landscape_rule_invalid');
+  if (request.reliefVersion !== undefined && request.reliefVersion !== 2) throw Error("wilds_construction_relief_version_invalid");
   const reclaim=request.landscapeRule==='wildz.build-ground.v2';
   // Catalog extents <= 6 and snapping distance <= 8. Include adjacent regions too.
   const nearby = nearbyWildsConstruction(world.constructionComponents, request.pointer, 32)
@@ -76,7 +78,7 @@ export function projectWildsProductionPlacementEvidence(world: WildsWorldProject
   const terrain = sampleWildsTerrain(x,z,shape);
   const region = wildsDiscoverySiteRegionForPosition(request.pointer);
   const spaceId=request.spaceId ?? "wildz.space.outer.v1";
-  const physical=physicalForWorld(world,{...region,origin});
+  const physical=physicalForWorld(world,{...region,origin},request.reliefVersion);
   const interior=spaceId!=="wildz.space.outer.v1";
   const floor=interior?physical.surfaces.find(f=>f.spaceId===spaceId&&Math.abs(f.center.x-request.pointer.x)<=f.halfExtents.x&&Math.abs(f.center.z-request.pointer.z)<=f.halfExtents.z&&Math.abs(f.center.y-request.pointer.y)<=.75):null;
   if(interior&&!floor)throw new Error("wilds_construction_underground_floor_required");

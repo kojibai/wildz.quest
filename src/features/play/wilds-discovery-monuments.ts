@@ -1,3 +1,4 @@
+import { wildsSpillwaySite } from "./wilds-discovery-sites";
 import type { WildsDiscoveryPhysicalNeighborhood, WildsDiscoverySiteProjection } from "./wilds-discovery-sites";
 import { sampleWildsTerrain } from "./wilds-terrain-authority";
 import { WILDS_WATERLINE_ELEVATION } from "./wilds-terrain-rendering";
@@ -131,6 +132,8 @@ export function projectVisibleWildsMonuments(monuments: readonly WildsMonumentDe
 
 export type WildsWaterfallChute = Readonly<{
   crossing?: true;
+  origin?: WildsDiscoverySiteProjection["origin"];
+  current?: number;
   siteKey: string;
   source: Point;
   pool: Point;
@@ -149,7 +152,7 @@ export function projectWildsWaterfallChute(site: WildsDiscoverySiteProjection): 
   const water = site.waterfall, seed = hash(`${site.key}:chute`);
   if (site.crossing) {
     const result = Object.freeze({ siteKey: site.key, source: water.source, pool: water.pool, flowPath: water.flowPath,
-      crossing: true as const, width: 2.22, seed, parts: Object.freeze([]), physicalSolids: Object.freeze([]) });
+      crossing: true as const, current: water.current, width: 2.62, seed, parts: Object.freeze([]), physicalSolids: Object.freeze([]) });
     chuteCache.set(site, result);
     return result;
   }
@@ -162,6 +165,24 @@ export function projectWildsWaterfallChute(site: WildsDiscoverySiteProjection): 
     const solidId = `waterfall-chute:${site.key}:${parts.length}`;
     parts.push(Object.freeze({ shape: "block" as const, material: "stone" as const, position, size, rotation: point(0, 0, 0), tint: stoneTints[(seed + lane) % stoneTints.length]!, solidId }));
     physicalSolids.push(Object.freeze({ id: solidId, siteKey: site.key, spaceId: OUTER, center: point(site.entrance.x + position.x, site.entrance.y + position.y, site.entrance.z + position.z), halfExtents: point(size.x / 2, size.y / 2, size.z / 2) }));
+  }
+  if (water.source.x !== site.entrance.x) {
+    // Split shoulders embedded across the grain of the slope. Keep the
+    // spring itself wide enough for the explorer and companion to land.
+    const head = water.source.x - site.entrance.x;
+    const width = q(1.36 + unit(seed, 2) * 1.26);
+    for (const side of [-1, 1]) {
+      const length = 1.2 + unit(seed, 22 + side) * 1.2;
+      const depth = .74 + unit(seed, 16 + side) * 1.32;
+      const z = side * (1.48 + width * .23 + depth / 2);
+      const x = head - Math.sign(head) * length * .22;
+      const top = sourceHeight + .28 + unit(seed, 8 + side) * .86;
+      rock(x, -2, z, length, top + 2, depth, side + 1);
+    }
+    const result = Object.freeze({ siteKey: site.key, source: water.source, pool: water.pool, flowPath: water.flowPath,
+      origin: site.origin, current: water.current, width, seed, parts: Object.freeze(parts), physicalSolids: Object.freeze(physicalSolids) });
+    chuteCache.set(site, result);
+    return result;
   }
   // Split feet form a pass beneath the chute. The central channel remains clear
   // for the existing safe route; small hills have an open channel instead of a low roof.
@@ -185,7 +206,7 @@ export function projectWildsWaterfallChute(site: WildsDiscoverySiteProjection): 
 export function appendWildsDiscoveryVisualSolids(physical: WildsDiscoveryPhysicalNeighborhood): WildsDiscoveryPhysicalNeighborhood {
   const cached = physicalCache.get(physical);
   if (cached) return cached;
-  const additions = [...projectWildsMonuments(physical.sites).flatMap(monument => monument.physicalSolids), ...physical.sites.flatMap(site => projectWildsWaterfallChute(site)?.physicalSolids ?? [])];
+  const additions = [...projectWildsMonuments(physical.sites).flatMap(monument => monument.physicalSolids), ...physical.sites.flatMap(site => projectWildsWaterfallChute(wildsSpillwaySite(site, physical))?.physicalSolids ?? [])];
   const ids = new Set(physical.solids.map(solid => solid.id));
   const missing = additions.filter(solid => !ids.has(solid.id));
   const next = missing.length ? Object.freeze({ ...physical, solids: Object.freeze([...physical.solids, ...missing]) }) : physical;

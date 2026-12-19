@@ -1,19 +1,23 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type UIEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type UIEvent } from "react";
 import { Icons } from "@/components/icons";
 import { sortWildzCards, type WildzCardSort } from "./card-sort";
 import {
   creatureBookWindow,
   creatureDrawerMetrics,
   creatureRailOffsetForIndex,
+  creatureRailOpeningWindow,
   creatureRailRenderWindow,
   creatureRailSlots,
+  creatureRailWindow,
   drawerHapticPattern,
   settleCreatureDrawer,
   type CreatureDrawerSnap
 } from "./creature-drawer";
 import { creatureForm } from "./creature-catalog";
+import type { PortableCardAsset } from "./portable-card";
+import type { WildsAudioCue } from "./wilds-audio";
 import type { VaultCompanionRosterEntry } from "./vault-companion-roster";
 import { WildsVerifiedBadge } from "./WildsVerifiedBadge";
 import { playHapticPattern } from "./wilds-haptics";
@@ -32,20 +36,24 @@ function useStableEvent<Arguments extends unknown[]>(handler: (...args: Argument
 }
 
 const CreatureChoice = memo(function CreatureChoice({
-  entry,
+  asset,
+  readEntry,
   selectAndClose,
-  buttonRef
+  register
 }: {
-  entry: VaultCompanionRosterEntry;
+  asset: PortableCardAsset;
+  readEntry: (asset: PortableCardAsset) => VaultCompanionRosterEntry | undefined;
   selectAndClose: (assetId: string) => void;
-  buttonRef: (element: HTMLButtonElement | null) => void;
+  register: (id: string, element: HTMLButtonElement | null) => void;
 }) {
+  const entry = useMemo(() => readEntry(asset), [readEntry, asset]);
+  if (!entry) return null;
   return <button
       aria-label={`${entry.name}, level ${entry.level}, ${entry.xp} XP, bond ${entry.bond}, ${entry.conditionLabel}${entry.active ? ", active" : ""}${entry.newlyCaptured ? ", new" : ""}`}
       aria-pressed={entry.active}
       className="wildz-creature-choice"
       onClick={() => selectAndClose(entry.asset.id)}
-      ref={buttonRef}
+      ref={node => register(asset.id, node)}
       type="button"
     >
       <WildsCreatureThumbnail asset={entry.asset} className="wildz-slate-creature-art" />
@@ -63,6 +71,9 @@ const CreatureChoice = memo(function CreatureChoice({
 
 export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
   entries,
+  members,
+  projectMember,
+  onAudioCue,
   cardOrder,
   onCardOrderChange,
   onSelectCard,
@@ -70,51 +81,73 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
   onSnapChange
 }: {
   entries: readonly VaultCompanionRosterEntry[];
+  members?: readonly PortableCardAsset[];
+  projectMember?: (asset: PortableCardAsset) => VaultCompanionRosterEntry | undefined;
+  onAudioCue?: (cue: WildsAudioCue) => void;
   cardOrder: WildzCardSort;
   onCardOrderChange: (order: WildzCardSort) => void;
   onSelectCard: (assetId: string) => void;
   snap: CreatureDrawerSnap;
   onSnapChange: (snap: CreatureDrawerSnap) => void;
 }) {
-  const [viewportHeight, setViewportHeight] = useState(() => typeof window === "undefined" ? 844 : window.innerHeight);
+  const [viewport, setViewport] = useState(() => typeof window === "undefined"
+    ? { width: 390, height: 844 } : { width: window.innerWidth, height: window.innerHeight });
   const [showAffordanceSweep, setShowAffordanceSweep] = useState(false);
-  const [range, setRange] = useState({ start: 0, end: 8 });
+  const [scrollRange, setRange] = useState({ start: 0, end: 8 });
   const [bookPage, setBookPage] = useState(0);
   const drawerRef = useRef<HTMLElement>(null);
   const entryButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const entryFocusFrameRef = useRef<number | null>(null);
   const pendingFocusAssetIdRef = useRef<string | null>(null);
   const previousSnapRef = useRef<CreatureDrawerSnap>(snap);
+  const bookRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const railFrameRef = useRef<number | null>(null);
   const dragHeight = useRef<number | null>(null);
   const drag = useRef<{ startY: number; startHeight: number; lastY: number; lastAt: number; velocityY: number; moved: boolean } | null>(null);
   const suppressHandleClick = useRef(false);
-  const metrics = useMemo(() => creatureDrawerMetrics(viewportHeight), [viewportHeight]);
+  const metrics = useMemo(() => creatureDrawerMetrics(viewport.height), [viewport.height]);
   const height = metrics[snap];
   const mode = snap;
   const drawerOpen = mode !== "closed";
+  // Keep just one sort for this exact membership and order. Closed drawers
+  // never sort, and opening again or changing leader reuses the same order.
+  const orderMembers = useMemo(() => {
+    if (!members) return null;
+    let order: PortableCardAsset[] | undefined;
+    return () => order ??= sortWildzCards(members, cardOrder);
+  }, [members, cardOrder]);
   const sortedEntries = useMemo(() => {
     if (!drawerOpen) return [];
-    const entriesByAssetId = new Map(entries.map((entry) => [entry.asset.id, entry]));
-    return sortWildzCards(entries.map((entry) => entry.asset), cardOrder).map((asset) => entriesByAssetId.get(asset.id)!);
-  }, [cardOrder, drawerOpen, entries]);
-  const bookWindow = useMemo(() => creatureBookWindow(sortedEntries, bookPage, 1), [bookPage, sortedEntries]);
+    return orderMembers ? orderMembers() : sortWildzCards(entries.map((entry) => entry.asset), cardOrder);
+  }, [cardOrder, drawerOpen, entries, orderMembers]);
+  const readEntry = useMemo(() => {
+    if (projectMember) return projectMember;
+    const byId = new Map(entries.map(entry => [entry.asset.id, entry]));
+    return (asset: PortableCardAsset) => byId.get(asset.id);
+  }, [entries, projectMember]);
   const activeEntry = entries.find((entry) => entry.active) ?? null;
-  const activeIndex = sortedEntries.findIndex((entry) => entry.active);
-  const activeWindowRange = useMemo(() => {
-    const targetIndex = activeIndex >= 0 ? activeIndex : 0;
-    const start = Math.max(0, targetIndex - 4);
-    return { start, end: Math.min(sortedEntries.length, start + 12) };
-  }, [activeIndex, sortedEntries.length]);
+  const activeId = activeEntry?.asset.id;
+  const activeIndex = useMemo(() => {
+    const activeIndex = sortedEntries.findIndex(asset => asset.id === activeId);
+    return activeIndex;
+  }, [sortedEntries, activeId]);
+  const opening = drawerOpen && previousSnapRef.current === "closed";
+  const bookWindow = useMemo(() => creatureBookWindow(sortedEntries, bookPage, 1), [bookPage, sortedEntries]);
+  const lastCount = sortedEntries.length % bookWindow.pageSize || bookWindow.pageSize;
+  const activeWindowRange = useMemo(() => creatureRailOpeningWindow(
+    sortedEntries.length, activeIndex, viewport.width, RAIL_CARD_WIDTH + RAIL_CARD_GAP
+  ), [activeIndex, sortedEntries.length, viewport.width]);
+  const range = opening ? activeWindowRange : scrollRange;
   const activeForm = activeEntry ? creatureForm(activeEntry.asset.manifest.formId) : null;
   const changeCardOrder = useStableEvent(onCardOrderChange);
   const selectCard = useStableEvent(onSelectCard);
   const selectAndClose = useCallback((assetId: string) => {
     playHapticPattern([9]);
+    onAudioCue?.("companion-choose");
     selectCard(assetId);
     onSnapChange("closed");
-  }, [onSnapChange, selectCard]);
+  }, [onSnapChange, selectCard, onAudioCue]);
 
   const registerEntryButton = useCallback((assetId: string, element: HTMLButtonElement | null) => {
     if (element) entryButtonRefs.current.set(assetId, element);
@@ -123,7 +156,7 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
 
   useEffect(() => {
     const closeForViewportChange = () => {
-      setViewportHeight(window.innerHeight);
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
       if (snap !== "closed") onSnapChange("closed");
     };
     window.addEventListener("resize", closeForViewportChange, { passive: true });
@@ -145,24 +178,30 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
   }, [snap]);
 
   useEffect(() => {
+    if (drawerOpen) return;
     setRange({ start: 0, end: 8 });
     setBookPage(0);
-  }, [cardOrder]);
+  }, [drawerOpen]);
 
   useEffect(() => () => {
     if (railFrameRef.current !== null) window.cancelAnimationFrame(railFrameRef.current);
     if (entryFocusFrameRef.current !== null) window.cancelAnimationFrame(entryFocusFrameRef.current);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const opened = previousSnapRef.current === "closed" && snap !== "closed";
     previousSnapRef.current = snap;
-    if (!opened) return;
-    const target = activeEntry ?? sortedEntries[0];
-    pendingFocusAssetIdRef.current = target?.asset.id ?? null;
+    if (snap === "closed") {
+      pendingFocusAssetIdRef.current = null;
+      return;
+    }
+    if (opened) pendingFocusAssetIdRef.current = activeId ?? sortedEntries[0]?.id ?? null;
+    if (railRef.current && (!opened || activeIndex > 0)) {
+      railRef.current.scrollLeft = creatureRailOffsetForIndex(activeIndex, RAIL_CARD_WIDTH, RAIL_CARD_GAP);
+    }
     setRange(activeWindowRange);
     if (activeIndex >= 0) setBookPage(Math.floor(activeIndex / bookWindow.pageSize));
-  }, [activeEntry, activeIndex, activeWindowRange, bookWindow.pageSize, snap, sortedEntries]);
+  }, [activeId, activeIndex, activeWindowRange, bookWindow.pageSize, snap, sortedEntries]);
 
   useEffect(() => {
     const assetId = pendingFocusAssetIdRef.current;
@@ -171,9 +210,6 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
       entryFocusFrameRef.current = null;
       const target = entryButtonRefs.current.get(assetId);
       if (!target) return;
-      if (snap === "preview" && activeIndex >= 0 && railRef.current) {
-        railRef.current.scrollLeft = creatureRailOffsetForIndex(activeIndex, RAIL_CARD_WIDTH, RAIL_CARD_GAP);
-      }
       target.focus({ preventScroll: true });
       pendingFocusAssetIdRef.current = null;
     });
@@ -228,11 +264,28 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
     };
   }, [snap]);
 
+  // Align the active spread before paint. Its rows may be taller than the
+  // visible viewport, so use the actual sheet height for paging.
+  useLayoutEffect(() => {
+    const book = bookRef.current;
+    if (!book) return;
+    const page = Math.floor(Math.max(0, activeIndex) / bookWindow.pageSize);
+    const height = book.firstElementChild?.getBoundingClientRect().height;
+    if (height) {
+      // Reveal the lower rows too when the expanded sheet exceeds the screen.
+      const lowerHalf = activeIndex % bookWindow.pageSize >= bookWindow.pageSize / 2;
+      book.scrollTop = page * height + (lowerHalf ? height / 2 : 0);
+    }
+  }, [snap, cardOrder, activeIndex, bookWindow.pageSize]);
+
   const commitSnap = useCallback((next: CreatureDrawerSnap) => {
     const pattern = drawerHapticPattern(snap, next);
-    if (pattern.length) playHapticPattern(pattern);
+    if (pattern.length) {
+      playHapticPattern(pattern);
+      onAudioCue?.(metrics[next] > metrics[snap] ? "companion-lift" : "companion-close");
+    }
     onSnapChange(next);
-  }, [onSnapChange, snap]);
+  }, [onSnapChange, snap, metrics, onAudioCue]);
 
   const finishDrag = (target: HTMLElement, pointerId: number) => {
     const gesture = drag.current;
@@ -295,31 +348,29 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
       railFrameRef.current = window.requestAnimationFrame(() => {
         railFrameRef.current = null;
         if (!target.isConnected) return;
-        const next = creatureRailRenderWindow(sortedEntries.length, target.scrollLeft, target.clientWidth, RAIL_CARD_WIDTH, RAIL_CARD_GAP);
+        const next = creatureRailRenderWindow(sortedEntries.length, target.scrollLeft, target.clientWidth, RAIL_CARD_WIDTH, RAIL_CARD_GAP, 2);
         setRange((previous) => previous.start === next.start && previous.end === next.end ? previous : next);
       });
     }
   };
 
-  const renderChoice = (entry: VaultCompanionRosterEntry) => <CreatureChoice
-    buttonRef={(element) => registerEntryButton(entry.asset.id, element)}
-    entry={entry}
-    selectAndClose={selectAndClose}
-  />;
-
-  const renderChoiceShell = (entry: VaultCompanionRosterEntry, logicalIndex: number, renderContent = true) => <article
+  const longRail = mode === "preview" && sortedEntries.length > 128;
+  const renderChoiceShell = (asset: PortableCardAsset, logicalIndex: number, renderContent = true) => <article
     aria-hidden={renderContent ? undefined : true}
     aria-posinset={logicalIndex + 1}
     aria-setsize={sortedEntries.length}
     className="wildz-creature-choice-shell"
-    data-wildz-card-id={entry.asset.id}
-    key={entry.asset.id}
+    style={longRail ? { position: "absolute", insetBlock: 0, left: creatureRailOffsetForIndex(logicalIndex, RAIL_CARD_WIDTH, RAIL_CARD_GAP) } : undefined}
+    data-wildz-card-id={asset.id}
+    key={asset.id}
     role="listitem"
   >
-    {renderContent ? renderChoice(entry) : null}
+    {renderContent ? <CreatureChoice asset={asset} readEntry={readEntry} register={registerEntryButton} selectAndClose={selectAndClose} /> : null}
   </article>;
 
-  const railSlots = creatureRailSlots(sortedEntries, range.start, range.end, activeIndex);
+  const railSlots = mode !== "preview" ? [] : longRail
+    ? creatureRailWindow(sortedEntries, range.start, range.end, activeIndex)
+    : creatureRailSlots(sortedEntries, range.start, range.end, activeIndex);
 
   return <section
     aria-label="Active creature selector"
@@ -360,7 +411,7 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
     <div aria-hidden={mode === "closed"} className="wildz-creature-drawer-content" id="wildz-creature-drawer-content" inert={mode === "closed" ? true : undefined}>
       {drawerOpen ? <>
       <div className="wildz-creature-drawer-tools">
-        <span>{sortedEntries.length} companion{sortedEntries.length === 1 ? "" : "s"} · {mode}</span>
+        <span><b>{sortedEntries.length}</b> companion{sortedEntries.length === 1 ? "" : "s"}</span>
         <label><span>Sort</span><select aria-label="Sort creature selector" onChange={(event) => changeCardOrder(event.target.value as WildzCardSort)} value={cardOrder}>
           <option value="rarity">Rarity</option>
           <option value="newest">Newest</option>
@@ -370,28 +421,36 @@ export const WildzCreatureDrawer = memo(function WildzCreatureDrawer({
       {mode === "expanded" ? <div
         aria-label={`Creature roster page ${bookWindow.page + 1} of ${bookWindow.pageCount}`}
         className="wildz-creature-book"
+        ref={bookRef}
+        style={{
+          "--wildz-pairs": Math.ceil(lastCount / 2),
+          "--wildz-quads": Math.ceil(lastCount / 4),
+          gridTemplateRows: bookWindow.pageCount === 1 ? "var(--wildz-final-height)"
+            : `repeat(${bookWindow.pageCount - 1}, var(--wildz-spread-height)) var(--wildz-final-height)`
+        } as CSSProperties}
         onScroll={(event) => {
-          const height = Math.max(1, event.currentTarget.clientHeight);
-          setBookPage(Math.max(0, Math.min(bookWindow.pageCount - 1, Math.round(event.currentTarget.scrollTop / height))));
+          const height = Math.max(1, event.currentTarget.firstElementChild?.getBoundingClientRect().height ?? 1);
+          setBookPage(Math.max(0, Math.min(bookWindow.pageCount - 1, Math.floor(event.currentTarget.scrollTop / height))));
         }}
         role="region"
       >
-        {Array.from({ length: bookWindow.pageCount }, (_, page) => {
-          const withinWindow = page >= bookWindow.windowStartPage && page < bookWindow.windowEndPage;
+        {Array.from({ length: bookWindow.windowEndPage - bookWindow.windowStartPage }, (_, offset) => {
+          const page = bookWindow.windowStartPage + offset;
           const start = page * bookWindow.pageSize;
-          return <div className="wildz-creature-spread" key={page} role="list">
-            {withinWindow ? sortedEntries.slice(start, start + bookWindow.pageSize).map((entry, index) => renderChoiceShell(entry, start + index)) : null}
+          return <div className={page === bookWindow.pageCount - 1 ? "wildz-creature-spread is-final" : "wildz-creature-spread"} key={page} style={{ gridRow: page + 1 }} role="list">
+            {sortedEntries.slice(start, start + bookWindow.pageSize).map((entry, index) => renderChoiceShell(entry, start + index))}
           </div>;
         })}
       </div> : <div
         aria-label="Scroll companions horizontally"
         className="wildz-creature-window"
+        style={longRail ? { position: "relative" } : undefined}
         onScroll={updateVirtualRange}
         ref={railRef}
         role="list"
       >
         {railSlots.map((slot) => renderChoiceShell(slot.item, slot.index, slot.renderContent))}
-        {sortedEntries.length ? <span aria-hidden="true" className="wildz-creature-window-end" style={{ flexBasis: RAIL_END_GUTTER }} /> : null}
+        {sortedEntries.length ? <span aria-hidden="true" className="wildz-creature-window-end" style={longRail ? { position: "absolute", left: creatureRailOffsetForIndex(sortedEntries.length, RAIL_CARD_WIDTH, RAIL_CARD_GAP) } : { flexBasis: RAIL_END_GUTTER }} /> : null}
         {!sortedEntries.length ? <p className="wildz-card-rail-empty">No living companions in the Vault yet.</p> : null}
       </div>}
       </> : null}

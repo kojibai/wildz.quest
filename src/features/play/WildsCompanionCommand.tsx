@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   advanceCompanionGesture,
   cancelCompanionGesture,
@@ -12,7 +12,8 @@ import {
   type CompanionGestureResult,
   type CompanionGestureState
 } from "./companion-command-gesture";
-import { companionCarousel, cycleVaultCompanion } from "./companion-command-model";
+import { companionCarousel, type CompanionCarouselProjection } from "./companion-command-model";
+import { scheduleAfterPaint } from "./schedule-after-paint";
 import { playWildsHaptic } from "./wilds-haptics";
 import type { WildsAudioCue } from "./wilds-audio";
 import { WildsCreatureThumbnail } from "./WildsCreatureThumbnail";
@@ -21,6 +22,7 @@ import { canRestoreFocus } from "./focus-recovery";
 
 export function WildsCompanionCommand({
   entries,
+  carousel,
   activeEntry,
   onSelectCard,
   onRequestDrawer,
@@ -31,6 +33,7 @@ export function WildsCompanionCommand({
   onAudioCue,
   cancelSignal = 0
 }: {
+  carousel?: CompanionCarouselProjection;
   entries: readonly VaultCompanionRosterEntry[];
   activeEntry: VaultCompanionRosterEntry | null;
   onSelectCard: (assetId: string) => void;
@@ -47,13 +50,14 @@ export function WildsCompanionCommand({
   const pointerCaptureTargetRef = useRef<HTMLButtonElement | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const renderFrameRef = useRef<number | null>(null);
+  const cancelLift = useRef<(() => void) | null>(null);
   const commandButtonRef = useRef<HTMLButtonElement | null>(null);
   const quickActionsRef = useRef<HTMLDivElement | null>(null);
   const [mode, setMode] = useState<CompanionGestureState["mode"]>("pending");
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const projection = useMemo(
-    () => companionCarousel(entries.map((entry) => ({ id: entry.asset.id })), activeEntry?.asset.id ?? null),
-    [activeEntry?.asset.id, entries]
+    () => carousel ?? companionCarousel(entries.map((entry) => ({ id: entry.asset.id })), activeEntry?.asset.id ?? null),
+    [activeEntry?.asset.id, carousel, entries]
   );
   const clearHold = () => {
     if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
@@ -72,6 +76,7 @@ export function WildsCompanionCommand({
     const pointerId = activePointerIdRef.current;
     const target = pointerCaptureTargetRef.current;
     if (pointerId !== null && target) {
+      target.style.removeProperty("--wildz-lean");
       try {
         if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
       } catch { /* capture is optional */ }
@@ -82,11 +87,12 @@ export function WildsCompanionCommand({
 
   useEffect(() => () => {
     clearHold();
+    cancelLift.current?.();
     if (renderFrameRef.current !== null) window.cancelAnimationFrame(renderFrameRef.current);
   }, []);
 
   const cycle = (direction: -1 | 1) => {
-    const assetId = cycleVaultCompanion(entries.map((entry) => entry.asset.id), activeEntry?.asset.id ?? null, direction);
+    const assetId = direction === 1 ? projection.nextId : projection.previousId;
     if (!assetId || assetId === activeEntry?.asset.id) return;
     playWildsHaptic("cycle");
     onAudioCue?.("companion-detent");
@@ -94,13 +100,24 @@ export function WildsCompanionCommand({
   };
 
   const consume = (result: CompanionGestureResult) => {
+    if (renderFrameRef.current !== null) window.cancelAnimationFrame(renderFrameRef.current);
+    renderFrameRef.current = null;
     if (result.kind === "open-quick-actions") {
       playWildsHaptic("drawer-open");
+      onAudioCue?.(quickActionsOpen ? "companion-close" : "companion-tap");
       setQuickActionsOpen((open) => !open);
     } else if (result.kind === "open-drawer-preview") {
-      playWildsHaptic("drawer-open");
       setQuickActionsOpen(false);
       onRequestDrawer("preview");
+      // Vibration and the first native audio node can block the same
+      // frame. Keep unlock in the gesture and pair both cues at the reveal.
+      cancelLift.current?.();
+      cancelLift.current = scheduleAfterPaint(() => {
+        cancelLift.current = null;
+        if (document.hidden) return;
+        playWildsHaptic("drawer-open");
+        onAudioCue?.("companion-lift");
+      });
     } else if (result.kind === "cycle-next") {
       cycle(1);
     } else if (result.kind === "cycle-previous") {
@@ -134,9 +151,12 @@ export function WildsCompanionCommand({
   const onPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (!gestureRef.current || activePointerIdRef.current !== event.pointerId) return;
     const moved = moveCompanionGesture(gestureRef.current, pointerPoint(event), performance.now());
+    const x = Math.max(-5, Math.min(5, (moved.last.x - moved.origin.x) * .1));
+    const y = Math.max(-6, Math.min(2, (moved.last.y - moved.origin.y) * .1));
+    event.currentTarget.style.setProperty("--wildz-lean", `${x}px ${y}px`);
+    if (gestureRef.current.mode !== moved.mode) renderGesture(moved);
     gestureRef.current = moved;
     if (moved.mode !== "pending") clearHold();
-    renderGesture(moved);
   };
 
   const finishPointer = (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -226,6 +246,7 @@ export function WildsCompanionCommand({
       aria-expanded={quickActionsOpen}
       aria-label={activeEntry ? `${activeEntry.name}. Open character actions. Swipe sideways to change character, flick up for Slate, or hold for character actions.` : "No selectable creature in this Vault."}
       className="wilds-companion-command"
+      style={activeEntry ? { "--companion-light": activeEntry.asset.manifest.variant.traits.palette.glow } as CSSProperties : undefined}
       disabled={!activeEntry}
       onKeyDown={onKeyDown}
       onLostPointerCapture={cancelPointer}

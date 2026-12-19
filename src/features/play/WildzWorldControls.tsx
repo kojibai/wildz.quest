@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type MutableRefObject, type RefObject } from "react";
 import { TrailTalkShortcut } from "./TrailTalkShortcut";
 import shortcuts from "./WildsTrailShortcuts.module.css";
 import { useBuildGesture } from "./creation/use-build-gesture";
@@ -11,13 +11,13 @@ import type { PlayState, WildsInput } from "./game-state";
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsAudioCue } from "./wilds-audio";
 import { canRestoreFocus } from "./focus-recovery";
-import { projectVaultCompanionRoster } from "./vault-companion-roster";
+import { indexVaultCompanions, projectVaultCompanionRoster } from "./vault-companion-roster";
 import { WildsCommandDock, type WildsCommandItem, type WildsCommandKey } from "./WildsCommandDock";
 import { WildsCompanionCommand } from "./WildsCompanionCommand";
 import { WildzCreatureDrawer } from "./WildzCreatureDrawer";
 import { WildzDpad } from "./WildzDpad";
 import type { WildsMovementMode } from "./wilds-movement";
-import type { WorldOverlayEvent, WorldOverlayOwner, WorldOverlayState } from "./world-overlay-state";
+import type { WorldOverlayEvent, WorldOverlayOwner, WorldOverlayStage, WorldOverlayState } from "./world-overlay-state";
 import { WILDS_FLIGHT_RELAUNCH_ENERGY, WILDS_GLIDE_RELAUNCH_ENERGY, type WildsAerialMode } from "./wilds-aerial-traversal";
 import type { WildsTraversalCapability } from "./wilds-traversal-capabilities";
 import type { WildsAquaticPresentation } from "./wilds-aquatic-presentation";
@@ -43,6 +43,8 @@ function useStableEvent<Arguments extends unknown[]>(handler: (...args: Argument
   }, [handler]);
   return useCallback((...args: Arguments) => handlerRef.current(...args), []);
 }
+
+const noSubscription = () => ignore;
 
 export function WildzWorldControls({
   capabilityControls: suppliedCapabilityControls,
@@ -70,7 +72,7 @@ export function WildzWorldControls({
   equipment,
   dismissSignal,
   exclusiveOwner,
-  overlayState,
+  overlayState: overlay,
   overlayDispatch,
   gestureCancelSignal,
   newRosterAssetId,
@@ -119,7 +121,7 @@ export function WildzWorldControls({
   onHandAction?: (hand: WildsPlayerHand, intent: WildsPlayerHandIntent) => void;
   dismissSignal: number;
   exclusiveOwner: WorldOverlayOwner;
-  overlayState: WorldOverlayState;
+  overlayState: WorldOverlayState | WorldOverlayStage;
   overlayDispatch: (event: WorldOverlayEvent) => void;
   gestureCancelSignal: number;
   newRosterAssetId: string | null;
@@ -143,6 +145,10 @@ export function WildzWorldControls({
   traversalCapabilities: readonly WildsTraversalCapability[];
   onAerialToggle: () => void;
 }) {
+  const readControls = "readControls" in overlay ? overlay.readControls : () => overlay;
+  const overlayState = useSyncExternalStore(
+    "subscribe" in overlay ? overlay.subscribe : noSubscription, readControls, readControls
+  );
   const changeCardOrder = useStableEvent(onCardOrderChange);
   const fallbackVerticalIntentRef = useRef<WildsVerticalTraversalIntent>(0);
   const verticalIntentRef = suppliedVerticalIntentRef ?? fallbackVerticalIntentRef;
@@ -267,13 +273,17 @@ export function WildzWorldControls({
   useEffect(() => {
     stopVerticalIntent();
   }, [gestureCancelSignal, stopVerticalIntent]);
-  const companionRoster = useMemo(() => projectVaultCompanionRoster({
-    inventory: nearbyCards,
-    companionProgress,
-    cardConditions,
-    activeAssetId: activeCard?.id ?? null,
-    newAssetId: newRosterAssetId
-  }), [activeCard?.id, cardConditions, companionProgress, nearbyCards, newRosterAssetId]);
+  const { members, carousel } = useMemo(() => indexVaultCompanions(nearbyCards, cardConditions), [nearbyCards, cardConditions]);
+  const activeId = activeCard?.id ?? null;
+  const selection = useMemo(() => carousel(activeId), [carousel, activeId]);
+  const projectMember = useCallback((asset: PortableCardAsset) => projectVaultCompanionRoster({
+    inventory: [asset], companionProgress, cardConditions, activeAssetId: activeId, newAssetId: newRosterAssetId
+  })[0], [activeId, cardConditions, companionProgress, newRosterAssetId]);
+  const companionRoster = useMemo(() => {
+    const selected = selection.activeId === activeId && members[selection.position - 1];
+    const entry = selected && projectMember(selected);
+    return entry ? [entry] : [];
+  }, [activeId, members, projectMember, selection]);
   const capabilityControls = useMemo(() => suppliedCapabilityControls ?? (activeCard
     ? projectWildsQuickCapabilityControls(
         projectWildsCapabilityControls(activeCard, cardConditions[activeCard.id] ?? emptyAdventureCondition(activeCard.id))
@@ -443,6 +453,9 @@ export function WildzWorldControls({
         <WildzCreatureDrawer
           cardOrder={cardOrder}
           entries={companionRoster}
+          members={members}
+          onAudioCue={worldHomesEnabled ? onAudioCue : undefined}
+          projectMember={projectMember}
           onCardOrderChange={changeCardOrder}
           onSelectCard={handleSelectCard}
           snap={controlledDrawerSnap}
@@ -450,6 +463,7 @@ export function WildzWorldControls({
         />
         <WildsCompanionCommand
           activeEntry={activeEntry}
+          carousel={selection}
           cancelSignal={gestureCancelSignal}
           entries={companionRoster}
           onCommandButtonReady={(button) => { companionCommandRef.current = button; }}

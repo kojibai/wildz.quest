@@ -195,3 +195,49 @@ test("six elemental trails stay finite in one bounded draw, including overlappin
   assert.equal(signatures.size,6);
   effects.dispose();
 });
+
+test("a clean sidestep spends energy, carries no impact and must reset before another dodge", async () => {
+  const {wildClearSide} = await import("../src/features/play/battle-engine");
+  const initial = startWildBattle({encounterSeed:"slip",player:companion,wild});
+  const direction = wildClearSide(initial);
+  const next = applyBattleAction(initial,{type:"dodge",direction});
+  assert.equal(next.player.hp,initial.player.hp);
+  assert.equal(next.player.energy,initial.player.energy-12);
+  assert.deepEqual(wildsBattleStrikes(initial,next),["wild"]);
+  const feedback = createWildsBattleFeedback(initial);
+  feedback.prepare(next);
+  assert.equal(feedback.getSnapshot().damage?.wild,0);
+  assert.equal(applyBattleAction(next,{type:"dodge",direction}), next);
+  const wrong = applyBattleAction(initial,{type:"dodge",direction:direction===1?-1:1});
+  assert.ok(wrong.player.hp<initial.player.hp);
+});
+
+test("a steered second move chains only after a quick opener", async () => {
+  const {aimAbility,createBattleStick} = await import("../src/features/play/wilds-footwork");
+  const stick = createBattleStick();
+  const initial = startWildBattle({encounterSeed:"cross",player:companion,wild});
+  const next = applyBattleAction(initial,aimAbility(stick,0));
+  const normal = applyBattleAction(next,aimAbility(stick,1));
+  stick.x=-.8;
+  const cross = applyBattleAction(next,aimAbility(stick,1));
+  assert.ok(cross.wild.hp<normal.wild.hp);
+  assert.equal(normal.player.energy,cross.player.energy);
+  assert.equal(cross.transcript.at(-1)?.flank,-1);
+  assert.equal(stick.used,true);
+  assert.doesNotMatch(applyBattleAction(initial,aimAbility(stick,1)).transcript[0]!.detail,/Cross combo/);
+});
+
+test("a contact-timed cross is one normal directed move scoped to its encounter and turn", async () => {
+  const {aimAbility,createBattleStick,markOpener,CROSS_WINDOW_MS} = await import("../src/features/play/wilds-footwork");
+  const stick = createBattleStick();
+  const tap = (ms:number,seed="one",turn=2) => aimAbility(stick,1,seed,turn,100+ms);
+  const open = () => markOpener(stick,"one",2,1,100);
+  open();
+  assert.deepEqual(tap(CROSS_WINDOW_MS),{type:"ability",slot:1,flank:-1});
+  assert.equal(tap(0).flank,undefined);
+  open(); assert.equal(tap(CROSS_WINDOW_MS+1).flank,undefined);
+  open(); assert.equal(tap(-1).flank,undefined);
+  open(); assert.equal(tap(1,"other").flank,undefined);
+  open(); assert.equal(tap(1,"one",3).flank,undefined);
+  open(); stick.x=.6; assert.equal(tap(40).flank,1);
+});

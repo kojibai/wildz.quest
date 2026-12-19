@@ -54,3 +54,35 @@ export function reduceWorldOverlay(state: WorldOverlayState, event: WorldOverlay
   if (event.type === "tools") return { ...state, drawerSnap: "closed", toolsOpen: event.open, panelKey: null };
   return { ...state, drawerSnap: "closed", toolsOpen: false, panelKey: event.key };
 }
+
+// The campaign reads panel ownership. Only controls need to render each drawer
+// snap. Both snapshots come from the same reducer and change atomically.
+export type WorldOverlayStage = Omit<WorldOverlayState, "drawerSnap"> & {
+  subscribe: (notify: () => void) => () => void;
+  readControls: () => WorldOverlayState;
+};
+
+export function createWorldOverlayStore() {
+  let controls = initialWorldOverlayState;
+  const listeners = new Set<() => void>();
+  const subscribe = (notify: () => void) => {
+    listeners.add(notify);
+    return () => { listeners.delete(notify); };
+  };
+  const readControls = () => controls;
+  const stageSnapshot = (): WorldOverlayStage => ({
+    subscribe, readControls, toolsOpen: controls.toolsOpen,
+    panelKey: controls.panelKey, exclusiveOwner: controls.exclusiveOwner
+  });
+  let stage = stageSnapshot();
+  const reduce = (event: WorldOverlayEvent) => {
+    const next = reduceWorldOverlay(controls, event);
+    const stageChanged = stage.panelKey !== next.panelKey || stage.toolsOpen !== next.toolsOpen
+      || stage.exclusiveOwner !== next.exclusiveOwner;
+    if (!stageChanged && controls.drawerSnap === next.drawerSnap) return;
+    controls = next;
+    if (stageChanged) stage = stageSnapshot();
+    listeners.forEach(notify => notify());
+  };
+  return { subscribe, readControls, readStage: () => stage, reduce };
+}

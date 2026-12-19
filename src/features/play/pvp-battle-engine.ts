@@ -1,3 +1,4 @@
+import { clearSide, crossFinish, isFlank, type Flank, type AimedAbility, type Sidestep } from "./wilds-footwork";
 import type { CreatureStats } from "./creature-catalog";
 import { canonicalPortableCardJson, sha256PortableBasis } from "./portable-card";
 
@@ -9,7 +10,7 @@ export type PvpCard = {
   abilities: [{ name: string; power: number }, { name: string; power: number }];
 };
 
-export type PvpIntent = { type: "ability"; slot: 0 | 1 } | { type: "guard" } | { type: "timeout" };
+export type PvpIntent = AimedAbility | Sidestep | { type: "guard" } | { type: "timeout" };
 
 export type PvpFighter = {
   playerId: string;
@@ -32,7 +33,7 @@ export type PvpBattle = {
   usedIntentIds: string[];
   transcript: Array<{
     turn: number;
-    actions: Array<{ playerId: string; type: PvpIntent["type"] | "concede"; detail: string; damage: number }>;
+    actions: Array<{ playerId: string; type: PvpIntent["type"] | "concede"; detail: string; damage: number; flank?: Flank; slot?: 0|1 }>;
     digest: string;
   }>;
   winnerId: string | null;
@@ -108,6 +109,10 @@ function resolveTurn(battle: PvpBattle): PvpBattle {
       continue;
     }
     actor.missedTurns = 0;
+    if (intent.type === "dodge") {
+      actions.push({ playerId: actorId, type: "dodge", flank:intent.direction, detail: `${actor.card.name} sidestepped.`, damage:0 });
+      continue;
+    }
     if (intent.type === "guard") {
       actions.push({ playerId: actorId, type: "guard", detail: `${actor.card.name} raised its guard.`, damage: 0 });
       continue;
@@ -115,9 +120,16 @@ function resolveTurn(battle: PvpBattle): PvpBattle {
     const opposingIntent = battle.pendingIntents[targetId]!.intent;
     const ability = actor.card.abilities[intent.slot];
     const defense = Math.floor(target.card.stats.guard * (opposingIntent.type === "guard" || opposingIntent.type === "timeout" ? 0.36 : 0.2));
-    const damage = Math.max(4, Math.floor(ability.power * 0.5 + actor.card.stats.power * 0.26 + deterministicBonus(battle, actorId, intent.slot) - defense));
+    const evaded = opposingIntent.type === "dodge" && opposingIntent.direction === clearSide(intent);
+    const prior = battle.transcript.at(-1)?.actions.find(a => a.playerId === actorId);
+    const opener = prior?.type === "ability" && prior.damage > 0 &&
+      (prior.slot === 0 || prior.detail === abilityDetail(actor.card, 0, prior.damage));
+    const finish = crossFinish(opener ? 0 : undefined, intent);
+    const raw = ability.power * 0.5 + actor.card.stats.power * 0.26 + deterministicBonus(battle, actorId, intent.slot) - defense;
+    const damage = evaded ? 0 : Math.max(4, Math.floor(raw * (finish ? 1.15 : 1)));
     target.hp = Math.max(0, target.hp - damage);
-    actions.push({ playerId: actorId, type: "ability", detail: abilityDetail(actor.card, intent.slot, damage), damage });
+    actions.push({ playerId: actorId, type: "ability", ...(intent.flank ? {flank:intent.flank,slot:intent.slot} : evaded ? {slot:intent.slot} : {}),
+      detail: evaded ? `${ability.name} missed.` : (finish ? "Cross combo · " : "") + abilityDetail(actor.card, intent.slot, damage), damage });
   }
 
   const forfeiter = battle.playerOrder.find((id) => players[id]!.missedTurns >= 3);
@@ -148,6 +160,9 @@ export function submitPvpIntent(battle: PvpBattle, actorId: string, intent: PvpI
   if (!battle.players[actorId]) throw new Error("wilds_pvp_actor_invalid");
   if (battle.usedIntentIds.includes(intentId)) throw new Error("wilds_pvp_intent_replayed");
   if (battle.pendingIntents[actorId]) throw new Error("wilds_pvp_intent_already_submitted");
+  if (intent.type === "dodge" && (!isFlank(intent.direction) ||
+    battle.transcript.at(-1)?.actions.some(a => a.playerId === actorId && a.type === "dodge"))) throw new Error("wilds_pvp_intent_invalid");
+  if (intent.type === "ability" && intent.flank !== undefined && !isFlank(intent.flank)) throw new Error("wilds_pvp_intent_invalid");
   const pendingIntents = { ...battle.pendingIntents, [actorId]: { intent, intentId } };
   const waiting = { ...battle, pendingIntents, usedIntentIds: [...battle.usedIntentIds, intentId] };
   return battle.playerOrder.every((id) => pendingIntents[id]) ? resolveTurn(waiting) : waiting;

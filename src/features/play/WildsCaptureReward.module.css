@@ -15,9 +15,9 @@
   justify-items: center;
   gap: 16px;
   text-align: center;
-  background: radial-gradient(ellipse at top, #18403d70, transparent 72%), linear-gradient(158deg,#0a2029,#041217 65%,#092429);
-  border-color: #a3f6dc40;
-  box-shadow: inset 0 1px #fef7ce36, inset 0 0 0 5px #081b1c, inset 0 0 0 6px #ffeab919, 0 25px 90px #0009;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   overflow: clip;
 }
 .dialog :global(.wilds-capture-close) { color: #ebfff8; z-index: 5; }
@@ -270,3 +270,6 @@
   to { transform: none; }
 }
 @keyframes glimmer { from { opacity: .22; } to { opacity: 1; } }
+.backdrop:global(.wilds-capture-backdrop) {
+  background: radial-gradient(ellipse at center, #071d1dcc, #031615ee 72%, #021012fa);
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { companionCarousel, cycleCompanion } from "../src/features/play/companion-command-model";
+import { companionCarousel, cycleCompanion, indexCompanionCarousel } from "../src/features/play/companion-command-model";
 
 const cards = [
   { id: "a" },
@@ -52,4 +52,23 @@ test("ineligible and duplicate roster entries never enter the carousel", () => {
     position: 1,
     total: 2
   });
+});
+
+test("repeated swipes in a large Vault never rescan the roster after indexing", () => {
+  const cards = Array.from({length: 10_000}, (_, i) => ({id: String(i)}));
+  let reads = 0;
+  const at = indexCompanionCarousel([...cards, cards[0]!], card => {
+    reads++;
+    return card.id !== "1";
+  });
+  assert.equal(reads, cards.length);
+  for (let i = 0; i < 1000; i++) {
+    const first = at("0");
+    assert.equal(first.total, 9999);
+    assert.equal(first.nextId, "2");
+    assert.equal(first.previousId, "9999");
+    assert.equal(at(first.previousId).nextId, "0");
+    assert.equal(at(first.nextId).previousId, "0");
+  }
+  assert.equal(reads, cards.length);
 });

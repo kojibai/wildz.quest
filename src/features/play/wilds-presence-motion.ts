@@ -1,3 +1,5 @@
+import { createWildsLandingContact, recordWildsLandingContact, wildsSplashStrength } from "./wilds-contact-motion";
+import type { WildsEmbodiedSound } from "./wilds-embodied-audio";
 import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 import type { WildsFootSurface } from "./wilds-embodied-audio";
 import type { WildsFaunaLifePose } from "./wilds-fauna-motion";
@@ -16,6 +18,7 @@ export const WILDS_CROUCH_EYE_DROP = .36;
 
 export function createWildsPresenceMotion() {
   return {
+    landing: createWildsLandingContact(),
     crouched: false,
     slide: 0,
     contact: { x: 0, y: 0, z: 0, atMs: -Infinity, sequence: 0, spaceId: "", reach: 0, surface: "grass", landing: false } as Contact,
@@ -74,6 +77,22 @@ export function recordWildsPresenceContact(contact: Contact, point: Point, space
   contact.surface = surface;
   contact.landing = landing;
   contact.reach = CONTACT_REACH[surface] * (landing ? 1.25 : crouched ? .31 : running ? 1.12 : .72);
+}
+
+// A resolved flight drop and a ballistic fall share the same contact, water
+// response and effects bus. No asset lookup or asynchronous work on impact.
+export function recordWildsWaterEntry(
+  motion: WildsPresenceMotion, point: Readonly<{ x: number; z: number }>, spaceId: string,
+  nowMs: number, floorY: number, waterY: number, speed: number, play?: (sound: WildsEmbodiedSound) => void
+) {
+  if (!(speed > 0 && waterY > floorY + .025) || !Number.isFinite(waterY)) return;
+  recordWildsLandingContact(motion.landing, nowMs, spaceId, point, -speed, "water", floorY, waterY);
+  recordWildsPresenceContact(motion.contact, motion.landing, spaceId, nowMs, "shallow-water", true, false, false);
+  const strength = wildsSplashStrength(speed);
+  play?.({ assetId: "swim-water-1", group: "effects", gain: .15 + strength * .19,
+    pan: 0, playbackRate: 1.12 - strength * .32, priority: "splash" });
+  if (strength > .4) play?.({ assetId: "step-water-1", group: "effects", gain: .16 * strength,
+    pan: 0, playbackRate: 1.12 });
 }
 
 export function wildsFaunaHearsContact(contact: Contact, point: Point, species: WildsAnimalSpecies, spaceId: string, nowMs: number) {

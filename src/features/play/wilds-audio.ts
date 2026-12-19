@@ -1,5 +1,6 @@
 import type { WildsEcologyFamilyId } from "./wilds-ecology";
 import type { WildsBossFamilyId } from "./wilds-boss-ecology";
+import { KAI_PULSE_DURATION_MS } from "./kai-klok-moment";
 import { WILDS_AUDIO_BY_ID } from "./wilds-audio-catalog";
 import { selectWildsAudioProgram, type WildsAudioMemory } from "./wilds-audio-director";
 import type { WildsAudioScene } from "./wilds-audio-scene";
@@ -60,6 +61,10 @@ export type WildsAudioCue =
   | "boss-defeat"
   | "trainer-challenge"
   | "companion-detent"
+  | "companion-lift"
+  | "companion-close"
+  | "companion-choose"
+  | "companion-tap"
   | "confirm"
   | "error";
 
@@ -163,6 +168,10 @@ type CueVoice = {
   type: "sine" | "triangle" | "square" | "sawtooth";
 };
 
+// The gesture starts the phrase immediately. Only the envelopes and intervals
+// borrow from the Kai breath, so a player's input never waits for a beat.
+const PHI = (1 + Math.sqrt(5)) / 2;
+const tickSeconds = KAI_PULSE_DURATION_MS / 1000 / PHI ** 9;
 const CUE_VOICES: Readonly<Record<WildsAudioCue, CueVoice>> = {
   search: { frequency: 440, endFrequency: 760, duration: 0.28, gain: 0.18, type: "sine" },
   "proximity-warm": { frequency: 520, endFrequency: 620, duration: 0.34, gain: 0.16, type: "triangle" },
@@ -209,7 +218,11 @@ const CUE_VOICES: Readonly<Record<WildsAudioCue, CueVoice>> = {
   "boss-vulnerable": { frequency: 523, endFrequency: 1_397, duration: .6, gain: .18, type: "triangle" },
   "boss-defeat": { frequency: 196, endFrequency: 1_568, duration: 1.35, gain: .22, type: "sine" },
   "trainer-challenge": { frequency: 196, endFrequency: 880, duration: .68, gain: .18, type: "triangle" },
-  "companion-detent": { frequency: 720, endFrequency: 880, duration: .08, gain: .08, type: "sine" },
+  "companion-detent": { frequency: 720, endFrequency: 880, duration: tickSeconds, gain: .065, type: "sine" },
+  "companion-tap": { frequency: 540, endFrequency: 660, duration: tickSeconds, gain: .05, type: "sine" },
+  "companion-lift": { frequency: 440, endFrequency: 440 * PHI, duration: tickSeconds * PHI, gain: .065, type: "sine" },
+  "companion-close": { frequency: 440 * PHI, endFrequency: 440, duration: tickSeconds * PHI, gain: .045, type: "sine" },
+  "companion-choose": { frequency: 440, endFrequency: 554, duration: tickSeconds * PHI ** 2, gain: .085, type: "sine" },
   confirm: { frequency: 540, endFrequency: 760, duration: 0.18, gain: 0.14, type: "sine" },
   error: { frequency: 210, endFrequency: 130, duration: 0.24, gain: 0.16, type: "square" }
 };
@@ -364,8 +377,15 @@ export function createWildsAudioRuntime(
     }));
   };
 
+  let nextTickAt = 0;
   const play = (cue: WildsAudioCue) => {
     if (!context || !unlocked || destroyed || settings.muted) return;
+    const companion = cue.startsWith("companion-");
+    if (companion && (!settings.effects || !settings.master)) return;
+    if (cue === "companion-detent") {
+      if (context.currentTime < nextTickAt) return;
+      nextTickAt = context.currentTime + tickSeconds / PHI;
+    }
     const assetId = audioAssetIdForCue(cue);
     const buffer = assetId ? buffers.get(assetId) : null;
     if (buffer && context.createBufferSource) {
@@ -385,22 +405,29 @@ export function createWildsAudioRuntime(
       return;
     }
     const voice = CUE_VOICES[cue];
+    const onset = context.currentTime;
     const synth = (transpose = 1, delay = 0, gainScale = 1) => {
       const oscillator = context!.createOscillator();
       const gain = context!.createGain();
-      const now = context!.currentTime + delay;
+      const now = onset + delay;
       const volume = Math.max(0.0001, voice.gain * gainScale * settings.master * settings.effects);
       oscillator.type = voice.type;
       oscillator.frequency.setValueAtTime(voice.frequency * transpose, now);
       oscillator.frequency.exponentialRampToValueAtTime(voice.endFrequency * transpose, now + voice.duration);
-      gain.gain.setValueAtTime(volume, now);
+      if (companion) fadeIn(gain.gain, now, voice.duration / PHI ** 5, volume);
+      else gain.gain.setValueAtTime(volume, now);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + voice.duration);
+      oscillator.onended = () => {
+        oscillator.disconnect();
+        gain.disconnect();
+      };
       oscillator.connect(gain);
       gain.connect(context!.destination);
       oscillator.start(now);
       oscillator.stop(now + voice.duration);
     };
     synth();
+    if (cue === "companion-choose") synth(PHI ** 2, voice.duration / PHI ** 2, .16);
     if (cue === "kai-ark") synth(1.5, 0.075, 0.62);
   };
 
@@ -605,6 +632,7 @@ export function createWildsAudioRuntime(
       // An interrupted context keeps its loop positions. Only a closed
       // context needs fresh nodes, and the decoded tracks are reusable.
       if (context?.state === "closed") {
+        nextTickAt = 0;
         sceneRequest++;
         unlocked=false;
         stopAmbience();

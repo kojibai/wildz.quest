@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  advanceWildsPresenceStride, createWildsPresenceMotion, recordWildsPresenceContact,
+  advanceWildsPresenceStride, createWildsPresenceMotion, recordWildsPresenceContact, recordWildsWaterEntry,
   wildsFaunaHearsContact, wildsFaunaSeesActor, wildsFaunaSeesExplorer, writeWildsFaunaAttention
 } from "../src/features/play/wilds-presence-motion";
 import { projectWildsFaunaMotion } from "../src/features/play/wilds-fauna-motion";
-import { wildsContactSound } from "../src/features/play/wilds-embodied-audio";
+import { wildsContactSound, type WildsEmbodiedSound } from "../src/features/play/wilds-embodied-audio";
 import { buildWildsObstacleIndex, type WildsTerrainObstacle } from "../src/features/play/wilds-terrain-obstacles";
 
 test("accepted horizontal strides emit spaced contacts and ignore relocation and airborne travel", () => {
@@ -61,4 +61,28 @@ test("crouching reduces visual exposure and solid cover interrupts the animal's 
   assert.equal(wildsFaunaSeesExplorer(goat, 0, explorer, true), false);
   assert.equal(wildsFaunaSeesExplorer(goat, Math.PI, explorer, false), false);
   assert.equal(wildsFaunaSeesExplorer(goat, 0, explorer, false, buildWildsObstacleIndex([rock])), false);
+});
+
+test("water entry shares one anchored contact with the ripple and scales the splash with impact speed", () => {
+  const motion = createWildsPresenceMotion();
+  const sounds: WildsEmbodiedSound[] = [];
+  const play = (sound: WildsEmbodiedSound) => sounds.push(sound);
+  const point = { x: 4, z: -7 };
+  for (const water of [NaN, -1, 0, .01]) recordWildsWaterEntry(motion, point, "pool", 10, 0, water, 8, play);
+  recordWildsWaterEntry(motion, point, "pool", 20, 0, 2, 0, play);
+  assert.equal(motion.contact.sequence, 0);
+  assert.equal(sounds.length, 0);
+  recordWildsWaterEntry(motion, point, "pool", 100, 0, 2, 3, play);
+  assert.equal(sounds.length, 1);
+  recordWildsWaterEntry(motion, point, "pool", 200, -6, 2, 17, play);
+  point.x += 12;
+  assert.equal(motion.contact.sequence, 2);
+  assert.equal(motion.contact.surface, "shallow-water");
+  assert.equal(motion.contact.landing, true);
+  assert.equal(motion.contact.atMs, motion.landing.atMs);
+  assert.deepEqual(motion.landing, { x: 4, z: -7, y: 2, atMs: 200, speed: 17, spaceId: "pool", surface: "water" });
+  assert.equal(sounds.length, 3);
+  assert.ok(sounds[1]!.gain > sounds[0]!.gain && sounds[1]!.playbackRate < sounds[0]!.playbackRate);
+  assert.equal(sounds[1]!.priority, "splash");
+  assert.ok(sounds.every(sound => sound.group === "effects" && sound.gain <= .35));
 });

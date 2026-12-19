@@ -90,9 +90,10 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     return darkness>.46 && !field?.hand && !field?.activeLight && !closeFire &&
       travel==="ground" && !blocked && field?.enabled ? field.illuminate : undefined;
   }
-  const [line,setLine] = useState<FieldReaction|null>(null);
   const session = field?.session;
   const memory = useMemo(createFieldAttention, [field?.owner, asset?.id]);
+  const [caption,setLine] = useState<{memory: typeof memory; reaction: FieldReaction} | null>(null);
+  const line = caption?.memory === memory ? caption.reaction : null;
   useEffect(() => {
     if (session && asset?.id) return session(asset.id, memory);
   }, [memory, session, asset?.id]);
@@ -163,6 +164,14 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
   const thought = useMemo(createThought,[memory,field?.firstName]);
   useEffect(() => { thought.clear(); }, [thought,asset]);
   const pendingBond = useRef<{moment:number; until:number} | undefined>(undefined);
+  useLayoutEffect(() => {
+    next.current = nextPreview.current = 0;
+    pendingBond.current = undefined;
+    return () => {
+      voice.current?.abort();
+      voice.current = null;
+    };
+  }, [memory]);
   const response = field?.bondResponse;
   const id = asset?.id;
   const cooldown = id ? state.bondCooldowns[id] : undefined;
@@ -371,15 +380,41 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     motion.target = reaction.target;
     // The local name inserted for delivery stays private.
     field.onCaption?.(asset.id,memory.last,motion.end+12000);
-    setLine(reaction);
+    setLine({memory, reaction});
     // The next frame can pick up a freshly unlocked game context.
     next.current = now;
   });
 
+  // Html commits on a separate DOM root. Keep the same nameplate even
+  // while speaking, so a swipe changes the name and retires the previous
+  // speaker's controls on the frame the new model appears.
+  const tag = useRef<HTMLSpanElement | null>(null);
+  const currentName = useRef(label);
+  useLayoutEffect(() => {
+    currentName.current = label;
+    if (tag.current) tag.current.textContent = label;
+  }, [label]);
+  useLayoutEffect(() => {
+    if (anchor.current) anchor.current.hidden = true;
+    if (tag.current?.parentElement) tag.current.parentElement.hidden = false;
+  }, [memory]);
+  const nameplate = useMemo(() => (
+    <div className="wilds-world-label" style={{transform:"translate3d(-50%,-50%,0)"}}>
+      <span ref={node => {
+        tag.current = node;
+        if (node) node.textContent = currentName.current;
+      }} />
+    </div>
+  ), []);
+  const idle = useMemo(() => (
+    <Html occlude={false} position={[0,.96,0]} zIndexRange={[10,0]}>{nameplate}</Html>
+  ), [nameplate]);
+  const balloon = useMemo(() => (node: HTMLDivElement | null) => {
+    anchor.current = node;
+    if (tag.current?.parentElement) tag.current.parentElement.hidden = !!node;
+  }, []);
   if (hideLabel) return null;
-  if (!line || !active) return <Html center className="wilds-world-label" occlude={false} position={[0,.96,0]} zIndexRange={[10,0]}>
-    <span>{label}</span>
-  </Html>;
+  if (!line || !active) return idle;
   const route = line.route;
   const offer = route && field?.track && !known.has(route.companionSite);
   return <Html position={[0,1.42,0]} zIndexRange={[18,12]} style={{pointerEvents:"none"}}
@@ -401,7 +436,8 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       const bottom = Math.max(top,size.height - (size.width < 641 ? 224 : 194));
       return [center, wide ? 153 : THREE.MathUtils.clamp(y,top,bottom)];
     }}>
-    <div ref={anchor} style={{"--accent": accent} as CSSProperties} className={styles.balloon} role="status" data-tone={line.tone}>
+    {nameplate}
+    <div key={id} ref={balloon} style={{"--accent": accent} as CSSProperties} className={styles.balloon} role="status" data-tone={line.tone}>
       <strong>{label}{line.offerLight && offerLight && <button type="button" className={styles.track}
         aria-label={`Use Living Light with ${label}`} onPointerDown={event=>event.stopPropagation()}
         onClick={event=>{

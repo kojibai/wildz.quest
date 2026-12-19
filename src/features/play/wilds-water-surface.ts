@@ -75,7 +75,7 @@ export function createWildsWaterSurface(river = false) {
           float strength = eventWave.w * (1. - age) * (1. - age);
           float ridge = 1. - smoothstep(.0, .14 + age * .08, abs(wave));
           float trough = 1. - smoothstep(.0, .17, abs(wave + .21));
-          wildsFoam += strength * ridge * .19;
+          wildsFoam += strength * (.32 * ridge + .09 * trough);
           return strength * (.24 * ridge - .15 * trough) * offset / r;
         }`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
@@ -107,7 +107,9 @@ export function createWildsWaterSurface(river = false) {
               float track = smoothstep(-.32, .15, behind) * (1.0 - smoothstep(.0, .54, abs(reach)));
               float crestV = cos(reach * 12.0 - t * 3.4 + behind * 3.0);
               slope += weight * (.085 * bow * local / radius + .16 * track * crestV * (across * sign(side) + forward * .41));
-              wildsFoam = weight * (.14 * track * max(0., crestV) + .06 * max(0., bow));
+              // Broken foam along the existing wake, using the wave detail already sampled.
+              float spray = smoothstep(.0, .9, fleck * .5 + ripple * .5 + .35);
+              wildsFoam = weight * (.31 * track * max(0., crestV) + .15 * max(0., bow)) * (.65 + spray);
             }
           }
           if (wildsRecent.w + wildsPrevious.w > .0 && detail > .0) {

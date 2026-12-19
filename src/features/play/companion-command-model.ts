@@ -11,26 +11,30 @@ export type CompanionCarouselProjection = {
   total: number;
 };
 
-function eligibleIds(cards: readonly CompanionCarouselCard[]) {
-  const seen = new Set<string>();
+export function indexCompanionCarousel<T extends CompanionCarouselCard>(
+  cards: readonly T[], selectable?: (card: T) => boolean
+) {
+  const positions = new Map<string, number>();
   const ids: string[] = [];
   for (const card of cards) {
-    if (!card.id || card.eligible === false || seen.has(card.id)) continue;
-    seen.add(card.id);
+    if (!card.id || card.eligible === false || positions.has(card.id) || (selectable && !selectable(card))) continue;
+    positions.set(card.id, ids.length);
     ids.push(card.id);
   }
-  return ids;
+  return (activeId: string | null) => projectCarousel(ids, positions.get(activeId ?? "") ?? 0);
 }
 
 export function companionCarousel(
   cards: readonly CompanionCarouselCard[],
   activeId: string | null
 ): CompanionCarouselProjection {
-  const ids = eligibleIds(cards);
+  return indexCompanionCarousel(cards)(activeId);
+}
+
+function projectCarousel(ids: readonly string[], activeIndex: number): CompanionCarouselProjection {
   if (ids.length === 0) {
     return { activeId: null, previousId: null, nextId: null, position: 0, total: 0 };
   }
-  const activeIndex = Math.max(0, ids.indexOf(activeId ?? ""));
   return {
     activeId: ids[activeIndex]!,
     previousId: ids.length === 1 ? null : ids[(activeIndex - 1 + ids.length) % ids.length]!,
@@ -45,11 +49,8 @@ export function cycleCompanion(
   activeId: string | null,
   direction: -1 | 1
 ): string | null {
-  const ids = eligibleIds(cards);
-  if (ids.length === 0) return null;
-  const activeIndex = ids.indexOf(activeId ?? "");
-  const origin = activeIndex >= 0 ? activeIndex : 0;
-  return ids[(origin + direction + ids.length) % ids.length]!;
+  const carousel = companionCarousel(cards, activeId);
+  return (direction === 1 ? carousel.nextId : carousel.previousId) ?? carousel.activeId;
 }
 
 export function cycleVaultCompanion(

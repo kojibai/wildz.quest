@@ -17,7 +17,7 @@ import type { WildsCardTransferOffer } from "@/lib/receiz/wilds-card-transfer";
 
 export function WildsBalancedStatusHud({
   audio,
-  battleModalOwned,
+  battleModalOwned, battleStick,
   blocked,
   connected,
   presenceUnavailable,
@@ -51,6 +51,7 @@ export function WildsBalancedStatusHud({
     setFieldVoice?: (enabled: boolean) => void;
   };
   battleModalOwned: boolean;
+  battleStick?: import("./wilds-footwork").BattleStick;
   blocked: boolean;
   connected: boolean;
   presenceUnavailable?: boolean;
@@ -107,6 +108,7 @@ export function WildsBalancedStatusHud({
     <div aria-hidden={blocked} className="wilds-map-status-home" inert={blocked ? true : undefined}>
       {blocked ? null : <WildsLivingWorldHud connected={connected} presenceUnavailable={presenceUnavailable} onEnterRaid={onEnterRaid} player={player} world={world} />}
       <WildsMultiplayer
+        battleStick={battleStick}
         battleModalOwned={battleModalOwned}
         dismissSignal={dismissSignal}
         interactionEnabled={homeInteractionEnabled}

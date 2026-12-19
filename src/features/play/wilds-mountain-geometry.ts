@@ -69,5 +69,23 @@ export function createWildsDiscoveryMountainGeometry(surface: WildsDiscoveryMoun
   mesh.computeVertexNormals();
   const flat = mesh.toNonIndexed();
   mesh.dispose();
+  // Keep the mountain's mineral tint in cliff faces. The same upward
+  // triangles that carry footsteps collect moss, then pale scree and snow.
+  const normal = flat.getAttribute('normal'), pos = flat.getAttribute('position');
+  const colors = new Uint8Array(pos.count * 3);
+  const rock = new THREE.Color(surface.rockTone).lerp(new THREE.Color('#c7b798'), .41);
+  const meadow = new THREE.Color('#a7bc72').lerp(rock, .21);
+  const frost = new THREE.Color('#e4efed'), shade = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const up = Math.max(0, normal.getY(i));
+    const height = pos.getY(i) + origin.y;
+    const exposure = .08 * Math.sin(pos.getX(i) * .62 + pos.getZ(i) * .41);
+    const turf = THREE.MathUtils.smoothstep(up + exposure, .81, 1);
+    shade.copy(rock).lerp(meadow, turf).lerp(frost, up * THREE.MathUtils.smoothstep(height + exposure * 10, 17, 26));
+    colors[i * 3] = shade.r * 255;
+    colors[i * 3 + 1] = shade.g * 255;
+    colors[i * 3 + 2] = shade.b * 255;
+  }
+  flat.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
   return applyWildsRockUV(flat);
 }

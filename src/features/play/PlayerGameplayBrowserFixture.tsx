@@ -9,10 +9,12 @@ import { compileCreation } from "./creation/compiler";
 import { createCreationDefinition } from "./creation/definition";
 import { groundCreationCompileContext } from "./creation/ground-placement";
 import { applyWildsInput, createOwnerBoundInitialPlayState, type PlayState } from "./game-state";
+import { deriveKaiKlokMoment } from "./kai-klok-moment";
 import { observeWildsKaiUPulse } from "./wilds-kai-runtime";
 import { PlayCampaign } from "./PlayCampaign";
 import { generateWildzCharacter } from "../identity/wildz-genesis";
 import { admitWildsDiscoveryPhysicalNeighborhood, wildsDiscoverySitesForRegion } from "./wilds-discovery-sites";
+import { wildsSpillwaySite } from "./wilds-discovery-sites";
 import { projectWildsWaterfallCrossing } from './wilds-waterfall-crossing';
 import { WILDS_BUILDING_SHOWCASES } from './wilds-building-showcases';
 import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from "./wilds-site-runtime";
@@ -55,6 +57,10 @@ export default function PlayerGameplayBrowserFixture() {
   return ready ? <PreparedFixture /> : <p>Opening Kai…</p>;
 }
 
+// A repeatable daylight view for offline renderer checks only. Simulation,
+// player history and every action keep the running Kai moment.
+const daylight = deriveKaiKlokMoment({ occurredAt: '2026-12-18T14:09:31.822Z', authority: 'local' });
+
 function PreparedFixture() {
   const [fixture, setFixture] = useState<(ReturnType<typeof createPlacementFixture> & { battle: boolean; building: boolean; shore: boolean; waterfall: boolean; builtLedge: boolean; shelter: "inside" | "outside" | null; start?: { x: number; z: number }; crewCustody?: WildzCrewCustody }) | null>(null);
   const [fixtureError, setFixtureError] = useState("");
@@ -68,7 +74,7 @@ function PreparedFixture() {
     const params = new URLSearchParams(location.search);
     const route = params.get('route');
     const swim = route === 'swim';
-    const waterfall = route === 'waterfall';
+    const waterfall = route === 'waterfall' || route === 'highland';
     const builtLedge = route === 'built-ledge';
     const summit = route === 'summit' ? admitWildsDiscoveryPhysicalNeighborhood(3, 2).climbingLandmarks
       ?.find(value => value.id === 'wildz.climbing-landmark.v1:3:2')?.ridge.nodes.reduce((a,b) => a.topY > b.topY ? a : b) : undefined;
@@ -84,15 +90,23 @@ function PreparedFixture() {
       ? { x: showcase.plans.x, z: showcase.plans.z + 1 } : showcase ? { x: showcase.entrance.x, z: showcase.entrance.z + 2.78 } : undefined;
     const firstLedge = crossing?.ledges[0];
     const vault = crossing?.ledges.find(ledge=>ledge.vault);
-    const waterfallStart = crossing && firstLedge && vault
+    const region = Number(params.get('region') || -3);
+    const falls = waterfall && (checkpoint === 'basin' || checkpoint === 'terrace')
+      ? wildsSpillwaySite(wildsDiscoverySitesForRegion(region, 0)[0]!, admitWildsDiscoveryPhysicalNeighborhood(region, 0)).waterfall : null;
+    const waterfallStart = falls ? checkpoint === 'basin'
+      ? { x: (falls.source.x + falls.pool.x) / 2, z: falls.pool.z + 10 }
+      : { x: falls.source.x + Math.sign(falls.source.x - falls.pool.x) * 2, z: falls.source.z }
+      : crossing && firstLedge && vault
       ? checkpoint === 'trail' ? crossing.approach : checkpoint === 'pool' ? crossing.lowerPortal
-        : checkpoint === 'lookout' ? crossing.lookout : checkpoint === 'vault' ? { x: vault.x + .75, z: vault.z }
+        : checkpoint === 'foot' ? { x: crossing.waterfall.lip.x + 2, z: crossing.waterfall.lip.z + 10 }
+        : checkpoint === 'spring' ? crossing.spring : checkpoint === 'lookout' ? crossing.lookout : checkpoint === 'vault' ? { x: vault.x + .75, z: vault.z }
           : checkpoint === 'slide' ? { x: 531.45, z: 541.80 }
           : { x: firstLedge.x + .57, z: firstLedge.z }
       : undefined;
     const prey = route === 'hunt' ? projectWildsWildAnimals({ player: { x: 4995, z: 4999 }, radius: 25, kaiUPulse: observeWildsKaiUPulse() })[0] : undefined;
     const regionalStart = regionalLedge ? { x: regionalLedge.x + Math.sin(regionalLedge.heading) * .56, z: regionalLedge.z + Math.cos(regionalLedge.heading) * .56 } : undefined;
-    const start = (route === 'moonwater-cap' ? {x:6486,z:-35492} : undefined) ?? (route === 'rock-swap' ? {x:5830,z:-34212} : undefined) ?? (summit && {x:summit.x,z:summit.z}) ?? waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
+    const plateau = route === 'highland' ? { x: 1137.4, z: -850.85 } : undefined;
+    const start = plateau ?? (route === 'moonwater-cap' ? {x:6486,z:-35492} : undefined) ?? (route === 'rock-swap' ? {x:5830,z:-34212} : undefined) ?? (summit && {x:summit.x,z:summit.z}) ?? waterfallStart ?? regionalStart ?? showcaseStart ?? (swim ? { x: 4996, z: 4932 } : route === 'prism' ? { x: 5852, z: -33181 }
       : route === 'echoes' ? { x: MORTAL_ARENA_POSITION.x, z: MORTAL_ARENA_POSITION.z + 3 }
       : route === 'hollow' ? { x: WAYFINDER_HOLLOW.position.x, z: WAYFINDER_HOLLOW.position.z + 8 }
       : route === 'vault-rock' ? { x: 182.230797, z: 209.294679 }
@@ -151,8 +165,10 @@ function PreparedFixture() {
     const reserves = fixture.waterfall || new URLSearchParams(location.search).get('route') === 'rock-swap' ? ['ledgerfox-1','voltray-1','coralbeak-1'].filter(formId=>formId!==fixture.card.manifest.formId).map(formId=>sealCollectedCard({
       formId, ownerReceizId: fixture.owner, encounterId: `fixture:fernveil:${formId}`, capturedAt: '2026-10-09T00:00:00.000Z'
     })) : [];
-    if (new URLSearchParams(location.search).has("largeRoster")) {
-      for (let i = 0; i < 500; i++) reserves.push(sealCollectedCard({
+    const roster = new URLSearchParams(location.search).get("largeRoster");
+    if (roster !== null) {
+      const count = roster === "3000" ? 3000 : 500;
+      for (let i = 0; i < count; i++) reserves.push(sealCollectedCard({
         formId: i % 2 ? "mintcub-1" : "titanseal-1", ownerReceizId: fixture.owner,
         encounterId: `fixture:large-roster:${i}`, capturedAt: "2026-10-09T00:00:00.000Z"
       }));
@@ -204,6 +220,7 @@ function PreparedFixture() {
     </nav>
     {marketOpen?<div className="wildz-app wildz-shell-overlay" role="dialog" aria-modal="true" aria-label="market panel" data-surface="market" data-presentation="popover"><WildzMarketSheet service={marketService} connected={localIdentity} onClose={()=>setMarketOpen(false)} /></div>:null}
     <div className="wildz-app"><PlayCampaign key={`${sleeping}:${movementMode}`} enabled networkEnabled={false} creationController={fixture.building ? undefined : fixture.controller}
+      fixtureDaylight={new URLSearchParams(location.search).has('daylight') ? daylight : undefined}
       ownerReceizId={fixture.owner} initialState={initial} initialWorld={{projection: fixture.queue.current(), mode: "kai_live"}}
       initialPlayerContinuity={continuity} crewCustody={fixture.crewCustody}
       character={generateWildzCharacter({identityRef: fixture.owner, kaiPulse: "1", gender: "female", version: 1})}

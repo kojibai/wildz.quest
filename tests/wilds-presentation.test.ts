@@ -202,3 +202,43 @@ describe("Wilds synthesized audio", () => {
     assert.deepEqual(calls, ["resume", "stop", "close"]);
   });
 });
+
+it("companion gestures sound immediately, coalesce rapid ticks and leave room for selection", async () => {
+  const starts: number[] = [];
+  const stops: number[] = [];
+  const peaks: number[] = [];
+  const param = { setValueAtTime() {}, exponentialRampToValueAtTime() {} };
+  const context = {
+    currentTime: 1, destination: {}, resume: async () => {}, close: async () => {},
+    createOscillator: () => ({
+      type: "sine", frequency: param, connect() {}, disconnect() {},
+      start(at = 0) { starts.push(at); }, stop(at = 0) { stops.push(at); }
+    }),
+    createGain: () => ({
+      gain: { ...param, linearRampToValueAtTime(_value: number, at: number) { peaks.push(at); } },
+      connect() {}, disconnect() {}
+    })
+  };
+  const runtime = createWildsAudioRuntime(() => context);
+  await runtime.unlock();
+  runtime.play("companion-detent");
+  context.currentTime += .01;
+  runtime.play("companion-detent");
+  assert.deepEqual(starts, [1]);
+  assert.ok(peaks[2]! > 1 && peaks[2]! < 1.01);
+  context.currentTime = 1.1;
+  runtime.play("companion-lift");
+  context.currentTime = 1.3;
+  runtime.play("companion-choose");
+  assert.deepEqual(starts.slice(0, 3), [1, 1.1, 1.3]);
+  const phi = (1 + Math.sqrt(5)) / 2;
+  const tick = stops[0]! - 1;
+  assert.ok(Math.abs(stops[1]! - 1.1 - tick * phi) < 1e-6);
+  assert.ok(Math.abs(stops[2]! - 1.3 - tick * phi ** 2) < 1e-6);
+  assert.ok(Math.abs(starts[3]! - 1.3 - tick) < 1e-6);
+  runtime.setSettings({ ...DEFAULT_WILDS_AUDIO_SETTINGS, effects: 0 });
+  runtime.play("companion-tap");
+  runtime.setSettings({ ...DEFAULT_WILDS_AUDIO_SETTINGS, muted: true });
+  runtime.play("companion-close");
+  assert.equal(starts.length, 4);
+});

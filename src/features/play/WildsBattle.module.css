@@ -1,59 +1,108 @@
-.battle { min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.battle .turn { max-width: 100%; font-size: 10px; }
-.battle .turn small { font-size: 10px; }
-.battle .console {
-  justify-self: center;
-  width: min(100%, 740px);
-  min-width: 0;
-  background: linear-gradient(155deg, rgba(18,40,37,.97), rgba(9,23,26,.97));
-  border-color: #a7ebd13b;
+/* The field is the backdrop. Keep the middle clear for contact and telemetry. */
+.battle:global(.wilds-battle), .duel:global(.wilds-pvp-battle) {
+  --wildz-combat-control-clearance: 0px;
+  inset: 0;
+  padding: max(16px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+  color: #fbfff0;
+  background: linear-gradient(#041813eb, #061f1988 11%, transparent 24%, transparent 57%, #051a1699 76%, #021310f5);
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 4px #03130f, 0 0 9px #001511;
+  outline: none;
+  pointer-events: auto;
+  overscroll-behavior: contain;
 }
-.console .cue {
-  --intent: #ffdc93;
-  display: grid;
-  grid-template-columns: minmax(0,.85fr) minmax(0,1.9fr);
-  gap: 8px;
-  padding: 6px 8px;
-  background: linear-gradient(110deg, color-mix(in srgb,var(--intent) 12%,transparent), #ffffff06);
-  border-color: color-mix(in srgb,var(--intent) 30%,transparent);
-  border-left: 3px solid var(--intent);
+.battle { grid-template-columns: minmax(0,1fr); justify-items: center; }
+.heading, .battle .console { width: min(100%, 550px); text-align: center; }
+.battle .turn, .heading .cue, .battle .console, .battle :global(.wilds-battle-capture-transition),
+.duel > footer, .duel :global(.wilds-pvp-fighters) > div {
+  border: 0; box-shadow: none; background: transparent; padding: 0;
 }
-.console .cue[data-mood="focus"] { --intent: #c2d1ff; }
-.console .cue[data-mood="guard"] { --intent: #89e4de; }
-.console .cue[data-mood="defeated"] { --intent: #ffb6a0; }
-.console .cue strong { font-size: 11px; color: var(--intent); overflow-wrap: anywhere; }
-.console .cue span { font-size: 11px; line-height: 1.25; white-space: normal; color: #eef9ef; overflow-wrap: anywhere; }
+.battle .turn {
+  margin: auto; display: flex; justify-content: center; width: 100%;
+  gap: 10px; min-height: 18px; letter-spacing: .13em; text-transform: uppercase;
+}
+.turn span, .turn small { font-size: 11px; font-weight: 850; color: #dcf7e9; }
+.turn small { max-width: 70%; }
+.heading .cue { display: grid; justify-items: center; gap: 4px; margin-top: 10px; }
+.heading .cue strong {
+  display: flex; align-items: center; gap: 12px; color: #ffdf93; font-size: clamp(18px, 5vw, 25px);
+  line-height: 1.12; text-transform: none; text-wrap: balance;
+}
+.cue strong::before, .cue strong::after {
+  content: ""; width: min(13vw,76px); height: 1px;
+  background: linear-gradient(90deg, transparent, #ffe19e);
+}
+.cue strong::after { transform: scaleX(-1); }
+.cue[data-mood="capture"] strong { color: #a6ffda; }
+.cue[data-mood="defeated"] strong { color: #ffb6a0; }
+.heading .cue span { font-size: 13px; line-height: 1.3; font-weight: 600; color: #f3fff6; text-wrap: balance; white-space: normal; }
+.console { gap: 12px; min-width: 0; }
 .console .result {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  font-size: 11px;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-  gap: 8px;
+  display: flex; align-items: baseline; justify-content: center; font-size: 13px;
+  line-height: 1.3; font-weight: 600; color: #f6fff8; text-wrap: balance; gap: 8px;
 }
-.result b { flex-shrink: 0; color: #ffba9d; font-weight: 750; }
-.console .condition { font-size: 9px; text-transform: capitalize; color: #d6e1ec; background: #91b1ca1e; }
-.console .condition[data-state="guard_broken"] { color: #ffe194; background: #e9bd5f20; }
-.console .actions button { min-height: 44px; padding: 6px 3px; align-content: center; }
-.console .actions button strong { font-size: 11px; line-height: 1.18; overflow-wrap: anywhere; }
-.console .actions button span { font-size: 10px; line-height: 1.2; color: #c6dcd9; }
-.console .actions button[data-counter] {
-  color: #baf2e6;
-  border-color: #8eeadc8f;
-  box-shadow: inset 0 -2px #87d9c477;
-  background: #64cdb314;
+.result b { color: #ffbc98; flex-shrink: 0; }
+.console :global(.wilds-battle-conditions) { justify-content: center; }
+.console .condition { color: white; font-size: 11px; background: #173832e8; text-transform: capitalize; }
+.battle :global(.wilds-battle-capture-transition) { justify-items: center; padding-bottom: 3vh; }
+.battle :global(.wilds-battle-capture-progress) { width: min(100%,360px); }
+.console > button { justify-self: center; place-content: center; padding: 0 24px; border-radius: 32px; background:#ffde8f; color:#10251d; font-weight: 850; }
+.actions, .console .actions, .duel .actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); grid-template-columns: none; gap: 2px; }
+.actions button, .console .actions button, .duel .actions button {
+  display: grid; justify-items: center; align-content: start; min-height: 48px;
+  min-width: 0; gap: 4px; padding: 3px 0; color: #f9fff3; background: none; border: none;
+  cursor: pointer; touch-action: manipulation; text-shadow: inherit; font: inherit; text-align: center;
+  -webkit-tap-highlight-color: transparent; outline: none; border-radius: 0;
 }
-.console .actions button[data-ready] {
-  border-color: #f9d576a1;
-  background: linear-gradient(145deg,#f4ce6b35,#ccb5571f);
-  color: #fff2bd;
+.actions button strong, .actions button span, .actions button small { font-size: 12px; font-weight: 850; line-height: 1.12; overflow-wrap:anywhere; text-wrap:balance; }
+.actions button span, .actions button small { font-size: 10.5px; color: #c1dfd4; font-weight: 650; }
+.console .actions button:last-child { order: -1; grid-column: 3; --ink: #ffdf96; }
+.actions button:disabled, .duel .actions button:disabled { cursor: default; opacity: .74; }
+.actions button:disabled .glyph { filter: saturate(.42); }
+.glyph {
+  --light: var(--ink,#91f1ce);
+  position: relative; display: grid; place-items: center; margin-bottom: 3px;
+  width: clamp(46px,13.8vw,62px); aspect-ratio: 1; border-radius: 50%;
+  border: 1px solid color-mix(in srgb,var(--light) 70%, transparent);
+  color: var(--light);
+  background: radial-gradient(ellipse at 45% -12%, #f3ffff47, transparent 56%),
+    linear-gradient(150deg,color-mix(in srgb,var(--light) 23%,#0b2625),#071b18f0 86%);
+  box-shadow: inset 0 2px 1px #ffffff39, inset 0 -4px 7px #00181585, 0 4px 12px #00140f70;
 }
-.energy { display: grid; gap: 3px; }
-.energy b { color: #f8de86; font-size: 11px; }
-.energy[data-low] b { color: #ffbf99; }
-.energy small { color: #c3d8d4; font-size: 10px; }
+.glyph svg { grid-area: 1/1; }
+.glyph::before, .glyph::after { content: ""; position: absolute; border-radius: 50%; pointer-events:none; }
+.glyph::before { inset: 3px; border: 1px solid #e8fff226; border-top-color: var(--light); }
+.glyph::after { inset: -4px; border: 1px solid currentColor; opacity: 0; }
+.glyph:is([data-move="guard"],[data-move="slam"]) { --light: #9fdfff; }
+.glyph:is([data-move="focus"],[data-move="dart"],[data-move="skill"],[data-move="throw"]) { --light: #d5baff; }
+.glyph[data-move="retreat"] { --light: #ffdcb5; }
+.actions button[data-counter] .glyph { box-shadow: 0 0 16px #a6e9ff4a, inset 0 0 10px #b3e6ff55; }
+.actions button[data-counter] .glyph::after { opacity: .65; }
+.actions button[data-ready] .glyph {
+  color: #442d0f; border-color: #fff9c6; background: linear-gradient(165deg,#fff6c2,#f9bf5b);
+  box-shadow: 0 0 21px #ffcb6777, inset 0 -4px 6px #ce7f3e70;
+}
+.actions button[data-ready] :is(strong,span) { color: #ffe6a2; }
+.actions button:focus-visible .glyph { outline: 2px solid white; outline-offset: 4px; }
+.actions button:enabled:active .glyph { background: #365e51; color: white; }
+@media (prefers-reduced-motion:no-preference) {
+  .actions button:enabled:active .glyph { transform: scale(.9); }
+  .actions button[data-press-feedback] .glyph::after, .actions button[data-ready] .glyph::after { animation: crest .46s ease-out; }
+  .result b { animation: impact 260ms ease-out; }
+}
+@keyframes crest { from { opacity: .95; transform:scale(.88); } to { opacity:0; transform:scale(1.38); } }
+@keyframes impact { from { transform:translateY(2px); color:#fff4d7; } }
+.meta { text-align:left; padding-inline: 6px; }
+.energy { display:grid; gap:3px; }
+.energy b { color: #ffe39c; font-size: 13px; }
+.energy[data-low] b { color: #ffbc98; }
+.energy small { color:#c3d8d4; font-size:11px; }
+.meta :global(.wilds-switch) { flex-basis: 142px; }
+.meta :global(.wilds-switch-toggle) { border-radius: 26px; background: #07241db0; gap: 4px; }
+.duel > footer { gap: 8px; }
+.duel :global(.wilds-pvp-fighters) > div { padding: 6px 2px; }
+.duel :global(.wilds-pvp-fighters) [role="progressbar"] { background:#051e1bd9; }
+.duel :global(.wilds-duel-line) { bottom: 29%; }
 .console .reserves {
   max-height: calc(100dvh - var(--wildz-combat-control-clearance) - 84px);
   overflow: auto;
@@ -75,19 +124,100 @@
 }
 .pages button:disabled { opacity: .5; }
 .advantage { color: #ffde95; }
-@media (max-width: 560px) {
-  .actions button:last-child { grid-column: 1 / -1; grid-auto-flow: column; justify-content: center; align-items: center; gap: 10px; }
+@media(max-width:380px) {
+  .actions button strong { font-size:11px; }
+  .actions button span { font-size:10px; }
 }
-@media (max-height: 500px) and (orientation: landscape) {
-  .battle .console { gap: 4px; padding: 5px; }
-  .console .cue { grid-template-columns: auto 1fr; padding: 3px 6px; }
-  .console .actions { grid-template-columns: repeat(5,minmax(0,1fr)); gap: 3px; }
-  .console .actions button:last-child { grid-column: auto; grid-auto-flow: row; gap: 2px; }
-  .console .actions button { padding-block: 3px; }
-  .console .actions button strong { font-size: 10px; }
-  .console .actions button span { font-size: 9px; }
+@media(max-height:620px) {
+  .battle:global(.wilds-battle) { padding-block:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-bottom)); }
+  .heading .cue, .battle .console { gap: 3px; margin-top: 2px; }
+  .glyph { width:44px; margin:0; }
+  .heading .cue strong { font-size:16px; }
+  .heading .cue span, .console .result { font-size:11px; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .result b { animation: impact 260ms ease-out; }
+@media(max-height:520px) and (orientation:landscape) {
+  .battle .console { width:min(100%, 850px); grid-template-columns:minmax(0,1fr) 130px; align-items:center; }
+  .console .result, .console > button, .console :global(.wilds-battle-conditions), .console :global(.wilds-battle-capture-transition) { grid-column:1/-1; }
+  .meta { display:grid; padding:0; gap:2px; }
+  .meta :global(.wilds-switch) { width:128px; }
+  .actions button { gap:2px; }
+  .energy b, .energy small { font-size:10px; }
+  .heading .cue { display:flex; justify-content:center; gap:10px; }
+  .cue strong::before, .cue strong::after { display:none; }
+  .duel:global(.wilds-pvp-battle) { padding-block:max(5px,env(safe-area-inset-top)) max(5px,env(safe-area-inset-bottom)); }
+  .duel .actions button { grid-template-columns:48px 1fr; align-items:center; }
+  .duel .glyph { grid-row: span 2; }
+  .duel > footer > small { position:static; background:none; padding:0; }
 }
-@keyframes impact { from { transform: translateY(2px); color: #fff4d7; } }
+
+/* Two independent thumbs. The pad owns only its captured pointer. */
+.controls {
+  display: grid; align-items:center; grid-template-columns: clamp(94px,28vw,138px) minmax(0,1fr);
+  gap:clamp(6px,4vw,26px);
+}
+.controls .actions, .console .controls .actions, .duel .controls .actions {
+  grid-auto-flow:row; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px 3px;
+}
+.controls .actions button { gap:2px; align-self:center; }
+.controls .actions button strong { font-size:clamp(10px,2.8vw,12px); }
+.controls .actions button span { font-size:10px; }
+.controls .actions .glyph { width:clamp(44px,12.5vw,56px); }
+.console .controls .actions button:last-child { grid-column:3; grid-row:1/3; }
+.console .controls .actions button:last-child .glyph { width:clamp(50px,14vw,66px); }
+.controls .actions button:nth-child(2) .glyph { --light:#e2bcff; }
+.pad { display:grid; justify-items:center; gap:10px; color:#e6fff2; }
+.pad small { font-weight:750; font-size:11px; color:#c9ffec; line-height:1.2; }
+.stick {
+  width:clamp(90px,26vw,120px); aspect-ratio:1; border-radius:50%;
+  display:grid; grid-template-columns:1fr 1fr; align-items:center; position:relative;
+  border:1px solid #d4ffe997; touch-action:none; user-select:none; -webkit-user-select:none;
+  background:radial-gradient(circle,#09201dd9 32%,#225448ba 34%,#122f27de 68%,#baffdfaa 71%);
+  box-shadow:inset 0 0 10px #fff3,0 5px 14px #00151180;
+}
+.stick > svg { position:absolute; left:calc(50% - 7px); top:5px; pointer-events:none; }
+.stick > svg + svg { top:auto; bottom:5px; }
+.stick > button {
+  color:#cdf5df; background:none; display:grid; align-items:center;
+  min-height:44px; min-width:44px; padding:0 4px; border:0; border-radius:22px; touch-action:none;
+}
+.stick > button + button { justify-items:end; }
+.stick > span {
+  position:absolute; inset:30%; border-radius:50%; pointer-events:none;
+  background:radial-gradient(circle at 42% 15%,#b5f0cf,#578c76 43%,#174338 83%);
+  border:1px solid #cbffeb9e; box-shadow:inset 0 2px 2px #fff6,0 4px 10px #001d1be0;
+}
+.stick:active > span { border-color:#ffe299; }
+.duel:global(.wilds-pvp-battle) > :global(.wilds-duel-line) {
+  position:static; width:min(100%,400px); background:none; text-align:center; font-size:13px;
+  border:none; padding:5px; line-height:1.3; color:white;
+}
+.duel :global(.wilds-duel-line) strong { display:inline; margin-right:6px; }
+.duel .controls .actions button { grid-template-columns:1fr; }
+.duel .controls .glyph { grid-row:auto; }
+@media(max-height:680px) and (orientation:portrait) {
+  .controls .actions .glyph, .console .controls .actions button:last-child .glyph { width:44px; }
+  .controls .actions button strong { font-size:10px; }
+  .controls .actions button { gap:1px; }
+  .controls .actions { gap:2px; }
+  .controls .glyph svg:first-child { width:21px; }
+}
+@media(max-height:520px) and (orientation:landscape) {
+  .battle .console { grid-template-columns:1fr; }
+  .controls { grid-template-columns:100px minmax(0,1fr); gap:12px; }
+  .console .controls .actions { grid-template-columns:repeat(5,minmax(0,1fr)); max-width:450px; justify-self:end; width:100%; }
+  .console .controls .actions button:last-child { grid-column:5; grid-row:1; }
+  .console .controls .actions .glyph, .console .controls .actions button:last-child .glyph { width:44px; }
+  .meta { position:absolute; top:max(6px,env(safe-area-inset-top)); right:max(12px,env(safe-area-inset-right)); text-align:right; }
+  .meta :global(.wilds-switch-panel) { top:calc(100% + 4px); bottom:auto; max-height:calc(100dvh - 110px); text-align:left; }
+  .heading { max-width:calc(100% - 270px); }
+  .heading .cue { display:grid; gap:1px; }
+  .heading .cue strong { font-size:14px; }
+  .stick { width:90px; }
+  .pad { gap:3px; }
+  .console .result { position:absolute; bottom:4px; left:25%; width:60%; }
+  .duel > footer { width:100%; gap:1px; }
+  .duel .controls .actions { max-width:310px; justify-self:end; width:100%; }
+  .duel:global(.wilds-pvp-battle) > :global(.wilds-duel-line) { width:24%; position:absolute; left:1%; top:25%; }
+  .duel > footer p, .duel > footer > small { position:absolute; width:27%; left:20%; bottom:52px; text-align:center; }
+  .duel > footer > small { top:auto; bottom:25px; max-width:none; }
+}
