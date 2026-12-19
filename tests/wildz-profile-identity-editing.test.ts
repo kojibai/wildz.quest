@@ -58,7 +58,8 @@ test("profile separates saving an Identity Seal from uploading one for authority
   assert.match(sheet, /aria-label="Copy profile link"/);
   assert.match(sheet, /aria-label="Save game · Save Identity Seal"/);
   assert.match(sheet, /aria-label="Restore game · Upload Identity Seal or Record"/);
-  assert.match(sheet, /This Identity Seal now owns the current Vault/);
+  assert.match(sheet, /await onAuthenticateIdentitySeal\(file\);\s*setRestore\(\{ phase: "success", message: "Welcome back\. Your Vault is open\."/);
+  assert.doesNotMatch(sheet, /This Identity Seal now owns the current Vault/);
   assert.match(sheet, /useIdentitySealDownload\([^;]+onSaveIdentitySeal\)/);
   assert.doesNotMatch(sheet, /aria-label="Save game · Save Identity Seal"[\s\S]{0,500}identityInputRef\.current\?\.click\(\)/);
   assert.match(sheet, /aria-label="Restore game · Upload Identity Seal or Record"[\s\S]{0,500}identityInputRef\.current\?\.click\(\)/);

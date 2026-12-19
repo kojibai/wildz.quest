@@ -34,7 +34,7 @@ const boundedInt = (value: unknown, max = 1_000_000) => Number.isFinite(value) ?
 const WILDZ_PUBLIC_HANDLE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const INLINE_PROFILE_IMAGE = /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i;
 
-function safeAvatarImageUrl(value: unknown) {
+export function safeAvatarImageUrl(value: unknown) {
   if (typeof value !== "string") return null;
   const image = value.trim();
   if (!image || image.length > 220_000) return null;

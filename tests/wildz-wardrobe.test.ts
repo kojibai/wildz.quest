@@ -1295,3 +1295,62 @@ test("nearby published original outfits and portrait changes invalidate the visu
   assert.notEqual(fieldLookHint({portrait}),fieldLookHint({portrait:{...portrait,jaw:.86}}));
   assert.equal(fieldLookHint({portrait}),fieldLookHint({portrait:JSON.parse(JSON.stringify(portrait))}));
 });
+
+test("private appearance reopens offline with exact originals, fit and photo, without rolling back a transfer",async()=>{
+  const {artifacts,encode,purchased,sold}=await fixture();
+  const {studioDigest,PHOTO_FACE_CENTS}=await import("../src/features/wardrobe/primary");
+  const {photoPassDocument,passKey}=await import("../src/features/wardrobe/photo-pass");
+  const {avatarKey,portraitKey}=await import("../src/features/wardrobe/appearance");
+  const from=createMemoryWildzContinuityDatabase(), store=wardrobeStore(from,artifacts);
+  await store.retain(scope,aliceHandle,purchased);
+  await store.saveEquipped(scope,aliceHandle,{outfit:first.id});
+  const settlement={state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:PHOTO_FACE_CENTS,
+    purchaseId:"market:purchase:"+"8".repeat(64),transferId:"55555555-5555-4555-8555-555555555555",
+    receiptDigest:"f".repeat(64),amountPhiMicro:"3385"} as const;
+  const pass=await encode(await photoPassDocument(alice.identityRef,settlement),studioDigest(["photo-face",alice.identityRef]));
+  const portrait={version:"wildz.face-fit.v1",skin:"#996655",jaw:.8,cheek:.98,faceHeight:1,temple:.97,eyeSpacing:.08,
+    eyeSize:.033,eyeHeight:.54,eyeTilt:.02,noseWidth:.03,noseLength:.04,mouthWidth:.05,lipFullness:.01,chin:.011,browTilt:.01} as const;
+  await from.transaction(["meta"],"readwrite",async tx=>{
+    await tx.put("meta",pass,passKey(alice.identityRef));
+    await tx.put("meta",portrait,portraitKey(scope));
+  });
+  const avatar="data:image/png;base64,YWJj";
+  const saved=await store.captureAppearance(scope,aliceHandle,avatar);
+  assert.deepEqual(saved.originals,[purchased]);
+  assert.deepEqual(saved.pass,pass);
+  const to=createMemoryWildzContinuityDatabase(), remote=wardrobeStore(to,artifacts);
+  await assert.rejects(remote.prepareAppearance(scope,bobHandle,saved));
+  await assert.rejects(remote.prepareAppearance(scope,aliceHandle,{...saved,keyId:bob.identityRef}));
+  await assert.rejects(remote.prepareAppearance(scope,aliceHandle,{...saved,originals:[{...purchased,exactBytesB64u:"bad"}]}));
+  assert.equal(to.dump().meta.length,0);
+  const restore=async()=>to.transaction(["meta"],"readwrite",await remote.prepareAppearance(scope,aliceHandle,structuredClone(saved)));
+  await restore();
+  const cold=wardrobeStore(to,artifacts);
+  assert.deepEqual(await cold.readOpeningStyles(scope,aliceHandle),{outfit:first,portrait});
+  assert.equal(await to.read("meta",avatarKey(alice.identityRef)),avatar);
+  await cold.retain(scope,aliceHandle,sold);
+  await restore();
+  assert.deepEqual(await cold.readOpeningStyles(scope,aliceHandle),{portrait});
+});
+
+test("a published outfit recovers only on the matching character after original delivery and honors removal",async()=>{
+  const {createOwnerPublicWildzProfile}=await import("../src/features/profile/public-profile");
+  const {avatarKey}=await import("../src/features/wardrobe/appearance");
+  const {artifacts,purchased}=await fixture();
+  const db=createMemoryWildzContinuityDatabase(), store=wardrobeStore(db,artifacts);
+  const profile=createOwnerPublicWildzProfile({username:"alice",avatarImageUrl:"data:image/jpeg;base64,YWJj",explorer:alice,
+    look:{outfit:first},assets:[]});
+  assert.equal(await store.recoverPublishedAppearance(scope,bobHandle,profile,false),false);
+  assert.equal(await store.recoverPublishedAppearance(alice.identityRef+"/"+bob.digest,aliceHandle,profile,false),false);
+  assert.equal(db.dump().meta.length,0);
+  assert.deepEqual(await store.recoverPublishedAppearance(scope,aliceHandle,profile,false),{changed:true,pending:true});
+  assert.equal(await db.read("meta",avatarKey(alice.identityRef)),profile.avatarImageUrl);
+  assert.deepEqual(await store.readOpeningStyles(scope,aliceHandle),{});
+  await store.retain(scope,aliceHandle,purchased);
+  assert.deepEqual(await store.readOpeningStyles(scope,aliceHandle),{outfit:first});
+  await store.saveEquipped(scope,aliceHandle,{});
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta","",avatarKey(alice.identityRef)));
+  assert.deepEqual(await store.recoverPublishedAppearance(scope,aliceHandle,profile,false),{changed:false,pending:false});
+  assert.deepEqual(await store.readOpeningStyles(scope,aliceHandle),{});
+  assert.equal((await store.captureAppearance(scope,aliceHandle)).avatar,null);
+});

@@ -1,4 +1,4 @@
-import { groupRoot, prepareMergedRuns, readPlayerRuns, uploadGroups } from "./wildz-player-state-segments";
+import { groupRoot, prepareMergedRuns, readPlayerRunPayload, uploadGroups } from "./wildz-player-state-segments";
 import { hasLaterWildsPlayerLedger } from "@/features/play/wilds-play-state-source";
 import { PLAYER_STATE_MAX_BYTES, PLAYER_STATE_PART_CHARS, preparePlayerStateParts, readPlayerStateParts } from "./wildz-player-state-parts";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -28,6 +28,10 @@ export type WildzPlayerStateRecord = {
   sourceDigest: string;
   previousSourceDigest: string | null;
   player: WildsPlayerVaultPayload;
+  // Only an exact signed input can be resumed. The merged player remains
+  // a delivery projection and never inherits an input signature.
+  binding?: import("./wildz-identity-binding").WildzIdentityBinding;
+  boundPlayer?: WildsPlayerVaultPayload;
 };
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -85,8 +89,8 @@ async function openPlayerStateEnvelope(value: unknown, playerId: string, sourceU
   if (draft.segmented) {
     const { groups, root, metadata } = draft.segmented;
     if (draft.compressed || draft.parts || root !== groupRoot(groups)) throw Error("wildz_player_state_source_invalid");
-    const player = await readPlayerRuns(adapter, sourceUrl, playerId, groups);
-    return { state: { ...metadata, player }, draft };
+    const { player, boundPlayer } = await readPlayerRunPayload(adapter, sourceUrl, playerId, groups);
+    return { state: { ...metadata, player, ...(boundPlayer ? {boundPlayer} : {}) }, draft };
   }
   // The signed SDK challenge repeats the feed. Compact the portable Vault
   // before encryption to preserve headroom under the registry's body limit.
@@ -122,16 +126,23 @@ async function readPlayerStateTransport(value: unknown, playerId: string, source
 type PlayerStateSigner = { playerId: string; keyId: string };
 
 export async function prepareSignedWildzPlayerState(request: NextRequest, signer: PlayerStateSigner, incoming: WildsPlayerVaultPayload | undefined,
-  adapter = createReceizCommerceAdapter(), uploaded?: unknown
+  adapter = createReceizCommerceAdapter(), uploaded?: unknown, binding?: WildzPlayerStateRecord["binding"]
 ) {
   const sourceUrl = wildzPlayerStateSourceUrl(request, signer.playerId);
   const held = uploaded === undefined ? undefined : uploadGroups(uploaded, signer);
-  if (held) incoming = await readPlayerRuns(adapter, sourceUrl, signer.playerId, held);
+  if (held) ({player:incoming,binding} = await readPlayerRunPayload(adapter, sourceUrl, signer.playerId, held));
   if (!incoming) throw Error("wildz_player_state_source_required");
   const delivery = await readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), signer.playerId, sourceUrl, adapter);
   const current = delivery?.head ?? null;
-  const next = convergeWildzPlayerState({ actorId: signer.playerId, current, incoming, now: new Date().toISOString() });
-  if (next === current && delivery?.sealed) return { record: current };
+  if (binding && (binding.keyId !== signer.keyId || binding.playerPayloadDigest !== incoming.payloadDigest ||
+    !sameWildzPlayerCoordinate(binding.playerId, signer.playerId))) throw Error("wildz_player_state_source_invalid");
+  const merged = convergeWildzPlayerState({ actorId: signer.playerId, current, incoming, now: new Date().toISOString() });
+  const previous = current?.binding && current.binding.keyId === signer.keyId ? current.boundPlayer ?? current.player : null;
+  const advance = binding && (!previous || hasLaterWildsPlayerLedger(incoming.playState,previous.playState));
+  const source = advance ? incoming : previous;
+  const next = source ? { ...merged, binding:advance ? binding : current!.binding,
+    boundPlayer:source.payloadDigest === merged.sourceDigest ? undefined : source } : merged;
+  if (merged === current && delivery?.sealed && !advance) return { record: current };
   const draft: SealedPlayerStateDraft = {
     schema: "wildz.player-state-draft.v1",
     keyId: signer.keyId,
@@ -146,12 +157,12 @@ export async function prepareSignedWildzPlayerState(request: NextRequest, signer
     draft.compressed = compressed.slice(0, PLAYER_STATE_PART_CHARS);
     if (parts.length) draft.parts = parts.map(part => part.part!);
   } else {
-    const { player, ...metadata } = next;
+    const { player, boundPlayer, ...metadata } = next;
     // Reuse the exact immutable uploads when convergence kept the original
     // payload. A divergent device history still passes the ordinary merger.
-    const runs = held && incoming.payloadDigest === next.sourceDigest
+    const runs = held && !boundPlayer && incoming.payloadDigest === next.sourceDigest
       ? { groups: held, parts: [] }
-      : await prepareMergedRuns(JSON.stringify({ player }), sourceUrl, signer, held ?? []);
+      : await prepareMergedRuns(JSON.stringify({ player, boundPlayer }), sourceUrl, signer, held ?? []);
     parts = runs.parts;
     draft.segmented = { metadata, groups: runs.groups, root: groupRoot(runs.groups) };
   }
@@ -176,7 +187,8 @@ export async function commitSignedWildzPlayerState(request: NextRequest, signer:
     throw new Error("wildz_player_state_publication_invalid");
   }
   const current = await readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), signer.playerId, sourceUrl, adapter);
-  if (current?.sealed && current.head.sourceDigest === next.sourceDigest && current.head.revision === next.revision) return current.head;
+  if (current?.sealed && current.head.sourceDigest === next.sourceDigest && current.head.revision === next.revision
+    && current.head.binding?.playerPayloadDigest === next.binding?.playerPayloadDigest) return current.head;
   if ((draft.parent?.sourceDigest ?? null) !== (current?.head.sourceDigest ?? null)
     || (draft.parent?.revision ?? 0) !== (current?.head.revision ?? 0)) {
     throw new Error("wildz_player_state_source_conflict");
@@ -184,11 +196,12 @@ export async function commitSignedWildzPlayerState(request: NextRequest, signer:
   // The feed and its exact predecessor were prepared by this gateway. The
   // installed SDK submits the held Identity Seal's signature as write authority.
   const result = await adapter.client.publicStore.publishSigned(signed, {
-    idempotencyKey: `wildz:player-state:signed:${signer.playerId}:${next.sourceDigest}`
+    idempotencyKey: `wildz:player-state:signed:${signer.playerId}:${next.sourceDigest}` + (next.binding ? ":" + next.binding.playerPayloadDigest : "")
   });
   if (!result?.ok) throw new Error("wildz_player_state_sync_pending");
   const admitted = await readPlayerStateTransport(await adapter.readAppStateByUrl(sourceUrl), signer.playerId, sourceUrl, adapter);
-  if (!admitted?.sealed || admitted.head.sourceDigest !== next.sourceDigest || admitted.head.revision !== next.revision) {
+  if (!admitted?.sealed || admitted.head.sourceDigest !== next.sourceDigest || admitted.head.revision !== next.revision
+    || admitted.head.binding?.playerPayloadDigest !== next.binding?.playerPayloadDigest) {
     throw new Error("wildz_player_state_sync_unconfirmed");
   }
   return admitted.head;

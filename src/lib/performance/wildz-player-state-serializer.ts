@@ -27,7 +27,7 @@ export type WildzPlayerStateSigningMessage = {
 };
 
 export type WildzPlayerStateSerializer = {
-  serialize(input: WildzPlayerStateProjectionInput): Promise<string | null>;
+  serialize(input: WildzPlayerStateProjectionInput, keyFile?: ReceizKeyFile): Promise<string | null>;
   sign(input: Omit<WildzPlayerStateSigningMessage, "id">): Promise<string | null>;
   close(): void;
 };
@@ -97,7 +97,7 @@ export function createWildzPlayerStateSerializer(options: {
         }
       });
     },
-    serialize(input) {
+    serialize(input, keyFile) {
       const activeWorker = ensureWorker();
       if (!activeWorker) return Promise.resolve(null);
       const id = options.createId?.() ?? crypto.randomUUID();
@@ -137,6 +137,7 @@ export function createWildzPlayerStateSerializer(options: {
           };
           activeWorker.postMessage({
             id,
+            ...(keyFile ? { keyFile } : {}),
             input: playState ? { ...input, playState } : input,
             ...(reuseInventory ? { reuseInventory: true } : {}),
             ...(inventoryDelta ? { inventoryDelta } : {}),

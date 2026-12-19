@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
 import { createReceizClient, createReceizIdIdentity, type ReceizPublicStoreSignedPublish } from "@receiz/sdk";
-import { POST as postPlayerState } from "../app/api/wilds/player-state/route";
+import { GET as getPlayerState, POST as postPlayerState } from "../app/api/wilds/player-state/route";
 import { createOwnerBoundInitialPlayState } from "../src/features/play/game-state";
 import { createWildsPlayerVault, mergeWildsRemotePlayerPlayState, type WildsPlayerVaultPayload } from "../src/features/play/wilds-player-vault";
 import { sealCollectedCard } from "../src/features/play/portable-card";
@@ -198,6 +198,46 @@ test("a verified Identity Seal publishes the same encrypted player source throug
   assert.equal((await post({ signedPublication: newerDraft })).status, 200);
   assert.equal((await post({ signedPublication: olderDraft })).status, 409);
   assert.equal(writes, 2);
+
+  // Browser B has the original key and an older local game. The SDK signs
+  // the exact Browser A state even if convergence adds a separate discovery.
+  const {encodeBoundPlayer}=await import("../src/lib/receiz/wildz-bound-player");
+  const {resumeBoundWildzPlayer}=await import("../src/features/identity/wildz-resume-player");
+  const latest=vault("wildz","2026-08-26T05:00:00.000Z",{beans:23,achievements:["newest"]});
+  const upload=await encodeBoundPlayer(latest,identity.keyFile);
+  assert.doesNotMatch(upload,/privateKeyPkcs8/);
+  const preparation=await post(JSON.parse(upload));
+  assert.equal(preparation.status,202);
+  const packet=await preparation.json();
+  const publicationProof=await signWildzPlayerStatePublication(packet.publication,"wildz","https://wildz.quest",identity.keyFile);
+  assert.equal((await post({signedPublication:publicationProof})).status,200);
+  const delivered=await loadWildzPlayerState(new NextRequest(publication.sourceUrl),{
+    playerId:session.profileHandle, handle:session.profileHandle, receizActorId:session.actorId,practice:false
+  });
+  assert.ok(delivered?.binding);
+  const loginRead=await getPlayerState(new NextRequest("https://wildz.quest/api/wilds/player-state",{
+    headers:{cookie:`${WILDZ_PROOF_SESSION_COOKIE}=${packWildzProofSession(session,secret)}`,"x-wildz-player-state-response":"resume"}
+  }));
+  assert.equal(loginRead.status,200);
+  const loginSave=await loginRead.json();
+  assert.equal(loginSave.record.player.payloadDigest,latest.payloadDigest);
+  assert.equal(loginSave.record.boundPlayer,undefined);
+  assert.equal(loginSave.record.binding.playerPayloadDigest,latest.payloadDigest);
+  assert.equal(delivered.binding.playerPayloadDigest,latest.payloadDigest);
+  assert.ok(delivered.player.playState.achievements.includes("private-discovery"));
+  const source={session:{schema:"receiz.wildz.identity_session.v1" as const,keyId:identity.keyFile.keyId,actorId:"wildz",username:"wildz",
+    displayName:null,portableStateStatus:"missing" as const,localAuthority:"verified" as const,remoteStatus:"connected" as const},
+    playState:player.playState,playerContinuity:player,character:null,restoreEpoch:5};
+  const key=async()=>identity.keyFile;
+  const resumed=await resumeBoundWildzPlayer(source,loginSave.record,key);
+  assert.ok(resumed);
+  assert.equal(resumed.playState.beans,23);
+  assert.deepEqual(new Set(resumed.playState.achievements),new Set(["private-discovery","newest"]));
+  assert.equal(await resumeBoundWildzPlayer(resumed,delivered,key),null);
+  assert.equal(await resumeBoundWildzPlayer(source,{...delivered,binding:undefined},key),null);
+  assert.equal(await resumeBoundWildzPlayer(source,{...delivered,binding:{...delivered.binding,keyId:"other"}},key),null);
+  await assert.rejects(resumeBoundWildzPlayer(source,{...delivered,boundPlayer:player},key),/binding_invalid/);
+  await assert.rejects(resumeBoundWildzPlayer(source,{...delivered,binding:{...delivered.binding,signatureB64Url:"AA"}},key));
 });
 
 test("an admitted collection update preserves local position without remounting the world", async () => {

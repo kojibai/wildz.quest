@@ -199,6 +199,14 @@ export async function requireWildzIdentityBindingFromEnvelope(bytes: Uint8Array)
   }
   const binding = readWildzIdentityBindingFromEnvelope(bytes);
   const keyFile = await readReceizIdentityArtifact(bytes);
+  return requireWildzPlayerBinding(keyFile, verifiedVault, binding);
+}
+
+// The signed player and its inventory can also travel without the private
+// Identity Key or PNG. Both carriers use the same challenge and SDK verifier.
+export async function requireWildzPlayerBinding(keyFile: ReceizKeyFile,
+  verifiedVault: { vaultDigest: string; player: { playerId: string; payloadDigest: string } }, value: unknown) {
+  const binding = strictBinding(value);
   const projection = await projectReceizIdentityAccount(keyFile);
   const username = projection.owner.username;
   if (binding.keyId !== keyFile.keyId

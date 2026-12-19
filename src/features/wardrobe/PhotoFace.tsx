@@ -12,7 +12,8 @@ import {defaultContinuityDatabase as db} from "../../lib/receiz/wildz-active-ide
 import {studioRequest} from "./studio-request";
 import css from "./studio.module.css";
 
-export const portraitKey=(scope:string)=>"wildz:studio:portrait:"+scope;
+import { portraitKey } from "./appearance";
+export { portraitKey } from "./appearance";
 type Member={premium:boolean;picture?:string};
 async function membership(cart:StudioCart,owner:string,keyId:string):Promise<Member>{
   return studioRequest(owner,keyId,cart,"portrait");
@@ -65,7 +66,7 @@ export function PhotoFace({avatar,character,keyId,ownerHandle,scope,busy,onBusy,
   async function apply(value?:FaceFit){
     onBusy(true);
     try{
-      await db.transaction(["meta"],"readwrite",tx=>value?tx.put("meta",value,portraitKey(scope)):tx.delete("meta",portraitKey(scope)));
+      await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",value ?? false,portraitKey(scope)));
       onApply(value);
     } catch {setNotice("Couldn’t save this fit. Your current face is unchanged.");}
     finally{onBusy(false);}

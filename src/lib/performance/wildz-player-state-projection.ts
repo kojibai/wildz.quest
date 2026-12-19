@@ -4,6 +4,7 @@ import type { WildzPlayerStateProjectionInput } from "./wildz-player-state-seria
 
 export type WildzPlayerProjectionMessage = {
   id: string;
+  keyFile?: import("@receiz/sdk").ReceizKeyFile;
   input: WildzPlayerStateProjectionInput;
   reuseInventory?: boolean;
   atlasBaseId?: string;
@@ -11,7 +12,7 @@ export type WildzPlayerProjectionMessage = {
 };
 
 /** Worker-local references reduce copying. The emitted player vault stays complete. */
-export function createWildzPlayerProjectionEncoder() {
+export function createWildzPlayerProjection() {
   let inventory: WildzPlayerStateProjectionInput["playState"]["inventory"] | undefined;
   let lastAtlas: { id: string; owner: string; value: WildsExplorationAtlas } | undefined;
   return (message: WildzPlayerProjectionMessage) => {
@@ -47,6 +48,11 @@ export function createWildzPlayerProjectionEncoder() {
     // Cache only after normalization/verification succeeds.
     inventory = player.playState.inventory;
     lastAtlas = { id: message.id, owner: input.playerId, value: atlas };
-    return JSON.stringify({ player });
+    return player;
   };
+}
+
+export function createWildzPlayerProjectionEncoder() {
+  const project = createWildzPlayerProjection();
+  return (message: WildzPlayerProjectionMessage) => JSON.stringify({player:project(message)});
 }

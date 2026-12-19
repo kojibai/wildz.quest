@@ -44,7 +44,7 @@ export async function prepareMergedRuns(text: string, url: string, signer: Signe
   return { groups, parts: [...pending.values()] };
 }
 
-export async function readPlayerRuns(adapter: Adapter, url: string, owner: string, groups: string[][]) {
+export async function readPlayerRunPayload(adapter: Adapter, url: string, owner: string, groups: string[][]) {
   let json = "";
   let previous = "";
   let ids = "";
@@ -59,5 +59,5 @@ export async function readPlayerRuns(adapter: Adapter, url: string, owner: strin
     }
     json += previous;
   }
-  try { return JSON.parse(json).player; } catch { throw invalid(); }
+  try { return JSON.parse(json); } catch { throw invalid(); }
 }

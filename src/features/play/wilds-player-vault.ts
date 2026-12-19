@@ -34,6 +34,8 @@ export type WildsPlayerVaultPayload = {
   personalEvents: { eventId: string; kind: string; occurredAt: string; receiptDigest?: string }[];
   canonicalCursor: { worldId: typeof WILDS_WORLD_ID; revision: number; eventId: string | null };
   receipts: { eventId: string; digest: string; ownershipClaim?: unknown }[];
+  /** Private Identity Seal only. Absent on legacy files and ordinary sync. */
+  appearance?: import("../wardrobe/appearance").WildzSavedAppearance;
   payloadDigest: string;
 };
 

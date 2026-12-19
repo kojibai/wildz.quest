@@ -1,9 +1,11 @@
 import { defaultContinuityDatabase } from "../../lib/receiz/wildz-active-identity";
 import { createReceizClient } from "@receiz/sdk";
-import type { WildzContinuityDatabase } from "../../lib/storage/wildz-indexed-db";
+import { avatarKey, portraitKey, type WildzSavedAppearance } from "./appearance";
+import { safeAvatarImageUrl, canonicalWildzHandle, type PublicWildzProfile } from "../profile/public-profile";
+import type { WildzContinuityDatabase, WildzContinuityTransaction } from "../../lib/storage/wildz-indexed-db";
 import { followsStyle, openStyle, openStyleTransfer, type StyleOriginal, type StudioSettlement } from "../../lib/receiz/wildz-wardrobe";
 import type { WildsWalletBearerOpenPort } from "../play/wallet/wilds-wallet-bearer-gift-proof";
-import { styleSlots, craftsmanship, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
+import { selectedIds, styleSlots, craftsmanship, designCode, fromDesignCode, lookKey, resolveLook, tailor, type Selection, type Piece } from "./styles";
 import { isFaceFit } from "./face-fit";
 import { openPhotoPass, passKey } from "./photo-pass";
 
@@ -17,6 +19,24 @@ export type StylePurchase = StudioSettlement & {
   issuedPulse:number|null;
   pieces:Pick<Piece,"id"|"name"|"category">[];
 };
+
+// An explicit empty outfit, removed photo or cleared fit is a real choice.
+// Prefer it over an older save or a delayed publication.
+async function applyPreferences(tx:WildzContinuityTransaction,scope:string,
+  value:Pick<WildzSavedAppearance,"avatar"|"selection"|"portrait">, advance=false) {
+  const keyId=scope.split("/")[0];
+  let changed=false;
+  const fill=async (key:string, item:unknown)=>{
+    if(item!==undefined && (advance || await tx.get("meta",key)===null)) {
+      await tx.put("meta",item,key);
+      changed=true;
+    }
+  };
+  await fill(lookKey(scope),value.selection);
+  await fill(portraitKey(scope),value.portrait===null ? false : value.portrait);
+  await fill(avatarKey(keyId),value.avatar===null ? "" : value.avatar);
+  return changed;
+}
 
 // Only locators and appearance preferences are mutable. Each retained original
 // remains byte-exact. Every reopen independently verifies the selected sources.
@@ -259,6 +279,99 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     return {selection:held.selection,heads:held.heads,pieces:pieces.flat()};
   }
 
+  // Read the committed preferences and their exact source bytes in one
+  // snapshot. Do not serialize a preview, a pending purchase or a draft.
+  async function captureAppearance(scope:string, handle:string, avatar?:string|null):Promise<WildzSavedAppearance> {
+    const [keyId,characterDigest] = scope.split("/");
+    const saved = await database.transaction(["meta"],"readonly",async tx=>{
+      const [heads,selection,portrait,pass,picture] = await Promise.all([
+        tx.get<Heads>("meta",headsKey(keyId)), tx.get<Selection>("meta",lookKey(scope)),
+        tx.get("meta",portraitKey(scope)), tx.get<StyleOriginal>("meta",passKey(keyId)),
+        tx.get<string>("meta",avatarKey(keyId))
+      ]);
+      const rows = await Promise.all(Object.entries(heads ?? {}).map(async ([id,sha]) =>
+        ({id,sha,original:await tx.get<StyleOriginal>("meta",sourceKey(sha))})));
+      return {rows,selection,portrait,pass,picture};
+    });
+    const originals:StyleOriginal[] = [];
+    for (let i=0;i<saved.rows.length;i+=4) {
+      const sources=await Promise.all(saved.rows.slice(i,i+4).map(row=>verifyHead(row.id,row.sha,row.original)));
+      for(const source of sources) if(source.derived.ownerReceizId===handle) originals.push(source.original);
+    }
+    const photo = saved.picture ?? avatar;
+    return {
+      keyId, characterDigest, originals,
+      ...(photo !== undefined ? {avatar:safeAvatarImageUrl(photo)} : {}),
+      ...(saved.selection ? {selection:saved.selection} : {}),
+      ...(isFaceFit(saved.portrait) ? {portrait:saved.portrait} : saved.portrait===false ? {portrait:null} : {}),
+      ...(saved.pass ? {pass:await openPhotoPass(saved.pass,keyId,handle,undefined,artifacts)} : {})
+    };
+  }
+
+  // Imported preferences select verified pieces. They never issue a style,
+  // authorize a sale, grant Photo Face, or supersede a later held transfer.
+  async function prepareAppearance(scope:string, handle:string, saved:WildzSavedAppearance) {
+    const [keyId,characterDigest]=scope.split("/");
+    if (saved.keyId!==keyId || saved.characterDigest!==characterDigest || !Array.isArray(saved.originals)
+      || (saved.avatar!=null && safeAvatarImageUrl(saved.avatar)!==saved.avatar)
+      || (saved.portrait!=null && !isFaceFit(saved.portrait))
+      || (saved.selection!==undefined && (!saved.selection || typeof saved.selection!=="object" ||
+        Object.entries(saved.selection).some(([slot,id])=>!styleSlots.some(key=>key===slot) ||
+          typeof id!=="string" || !/^[a-f0-9]{64}$/.test(id))))) throw Error("wildz_restore_appearance_invalid");
+    const pass=saved.pass && await openPhotoPass(saved.pass,keyId,handle,undefined,artifacts);
+    const held=await database.read<Heads>("meta",headsKey(keyId)) ?? {};
+    const accepted=new Map<string,StyleOriginal>();
+    const seen=new Set<string>();
+    for (let i=0;i<saved.originals.length;i+=4) {
+      const sources=await Promise.all(saved.originals.slice(i,i+4).map(value=>openStyle(value,artifacts)));
+      for(const source of sources) {
+        const {item,original,derived,purchase}=source;
+        if (seen.has(item.id) || derived.ownerReceizId!==handle ||
+          (!derived.appendCount && handle!==tailor && purchase?.buyer!==handle)) throw Error("wildz_restore_appearance_invalid");
+        seen.add(item.id);
+        const previous=held[item.id];
+        if (previous===original.artifactSha256) continue;
+        if (previous && !followsStyle(await openHead(item.id,previous),source)) continue;
+        accepted.set(item.id,original);
+      }
+    }
+    // No SDK work inside the owner's atomic activation transaction.
+    return async (tx:WildzContinuityTransaction, advance=false)=>{
+      const heads=await tx.get<Heads>("meta",headsKey(keyId)) ?? {};
+      for (const [id,original] of accepted) {
+        if (heads[id]!==held[id]) throw Error("Wardrobe changed.");
+        await tx.put("meta",original,sourceKey(original.artifactSha256));
+        heads[id]=original.artifactSha256;
+      }
+      if(accepted.size)await tx.put("meta",heads,headsKey(keyId));
+      if(pass && !await tx.get("meta",passKey(keyId)))await tx.put("meta",pass,passKey(keyId));
+      await applyPreferences(tx,scope,saved,advance);
+    };
+  }
+
+  // Legacy publications supply cosmetic hints only. readSelected and
+  // readOpeningStyles still open each original before rendering anything.
+  async function recoverPublishedAppearance(scope:string,handle:string,profile:PublicWildzProfile,hasAvatar:boolean) {
+    const [,digest]=scope.split("/");
+    if(profile.username!==canonicalWildzHandle(handle.replace(/\.receiz\.id$/,"")) || !digest || profile.explorer?.digest!==digest)return false;
+    const look=profile.explorer.look;
+    const avatar=hasAvatar ? null : safeAvatarImageUrl(profile.avatarImageUrl);
+    const selection=look && selectedIds(look);
+    return database.transaction(["meta"],"readwrite",async tx=>{
+      const changed=await applyPreferences(tx,scope,{
+        avatar:avatar??undefined, portrait:isFaceFit(look?.portrait)?look?.portrait:undefined,
+        selection:selection && Object.keys(selection).length ? selection : undefined
+      });
+      const wanted=await tx.get<Selection>("meta",lookKey(scope));
+      const heads=await tx.get<Heads>("meta",closetKey(scope));
+      const pending=selection && styleSlots.some(slot=>{
+        const id=selection[slot];
+        return id && wanted?.[slot]===id && !heads?.[id];
+      });
+      return {changed,pending:Boolean(pending)};
+    });
+  }
+
   async function readEquipped(scope:string,handle:string) {
     const held=await readSelected(scope,handle);
     return held ? resolveLook(held.selection,held.pieces) : {};
@@ -267,10 +380,10 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
   async function readOpeningStyles(scope:string,handle:string) {
     const keyId=scope.slice(0,scope.lastIndexOf("/"));
     const localPortrait=async()=>{
-      const fit=await database.read("meta","wildz:studio:portrait:"+scope);
+      const fit=await database.read("meta",portraitKey(scope));
       if(!isFaceFit(fit))return;
       const pass=await database.read("meta",passKey(keyId));
-      if(pass && await openPhotoPass(pass,keyId,handle))return fit;
+      if(pass && await openPhotoPass(pass,keyId,handle,undefined,artifacts))return fit;
     };
     const [look,portrait]=await Promise.all([
       readEquipped(scope,handle),localPortrait().catch(()=>undefined)
@@ -365,6 +478,6 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const accepted = await openStyleTransfer(previous,next,buyer,artifacts);
     return retainOpened(scope,buyer,accepted);
   }
-  return {restorePurchases,hasStyleHeads,missingPurchases,readOpeningStyles,readStylePurchases,prepareOriginal,retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
+  return {recoverPublishedAppearance,captureAppearance,prepareAppearance,restorePurchases,hasStyleHeads,missingPurchases,readOpeningStyles,readStylePurchases,prepareOriginal,retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
 }
-export const {readOpeningStyles,readStylePurchases,prepareOriginal,retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);
+export const {recoverPublishedAppearance,captureAppearance,readOpeningStyles,readStylePurchases,prepareOriginal,retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);

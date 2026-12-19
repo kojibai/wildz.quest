@@ -104,7 +104,10 @@ export async function publishCurrentWildzProfile(
   profile: PublicWildzProfile,
   assetsOrFetcher: readonly PortableCardAsset[] | typeof fetch = [],
   suppliedFetcher: typeof fetch = globalThis.fetch,
-  options: { ownershipClaims?: readonly unknown[]; ownershipHistory?: readonly unknown[]; confirmExisting?: boolean; confirmMarketCollection?: boolean; requireVaultDelivery?: boolean; signal?: AbortSignal; onProgress?: () => void; proofObjects?: WildzAdmittedVaultProofObjects; prepareBody?: (value: unknown) => Promise<string>; publishSourceProfile?: (profile: PublicWildzProfile, assets: readonly PortableCardAsset[], signal?: AbortSignal) => Promise<PublicWildzProfile>; publishWithIdentityProof?: (profile: PublicWildzProfile, signal?: AbortSignal) => Promise<PublicWildzProfile> } = {}
+  options: {
+    recoverAppearance?: (existing: PublicWildzProfile) => Promise<boolean>;
+    transferredIds?: (missing: readonly string[]) => readonly string[];
+    ownershipClaims?: readonly unknown[]; ownershipHistory?: readonly unknown[]; confirmExisting?: boolean; confirmMarketCollection?: boolean; requireVaultDelivery?: boolean; signal?: AbortSignal; onProgress?: () => void; proofObjects?: WildzAdmittedVaultProofObjects; prepareBody?: (value: unknown) => Promise<string>; publishSourceProfile?: (profile: PublicWildzProfile, assets: readonly PortableCardAsset[], signal?: AbortSignal) => Promise<PublicWildzProfile>; publishWithIdentityProof?: (profile: PublicWildzProfile, signal?: AbortSignal) => Promise<PublicWildzProfile> } = {}
 ) {
   const assets = typeof assetsOrFetcher === "function" ? [] : assetsOrFetcher;
   const fetcher = typeof assetsOrFetcher === "function" ? assetsOrFetcher : suppliedFetcher;
@@ -129,8 +132,22 @@ export async function publishCurrentWildzProfile(
   // Confirm this exact public revision before waiting on unrelated standalone-card
   // uploads. The independent card publisher continues servicing the full Vault.
   if (options.confirmExisting) {
-    const existing = await fetchPublicWildzProfile(profile.username, fetcher, { signal: options.signal }).catch(() => null);
+    const existing = await fetchPublicWildzProfile(profile.username, fetcher, { signal: options.signal }).catch(error => {
+      if (options.recoverAppearance) throw error;
+      return null;
+    });
     options.signal?.throwIfAborted();
+    if (existing && await options.recoverAppearance?.(existing)) throw Error("wildz_profile_publication_superseded");
+    options.signal?.throwIfAborted();
+    // An automatic login publication must not replace a complete gallery
+    // with a partial restore. Missing display rows never grant local custody.
+    if (existing && options.transferredIds) {
+      const missing = existing.vault.map(card => card.id).filter(id => !assetsById.has(id));
+      if (missing.length) {
+        const transferred = new Set(options.transferredIds(missing));
+        if (missing.some(id => !transferred.has(id))) throw Error("wildz_profile_publication_superseded");
+      }
+    }
     const collectionConfirmed = existing ? await confirmCollection(existing) : false;
     if (existing && collectionConfirmed && (!options.requireVaultDelivery || hasWildzProfileVaultDelivery(existing)) && canonicalPortableCardJson(existing) === canonicalPortableCardJson(sanitizePublicWildzProfile(profile))) {
       pendingSourceProfiles.get(fetcher)?.delete(profile.username);

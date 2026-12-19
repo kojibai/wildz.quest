@@ -3,7 +3,9 @@
 import { WILDZ_WORLD_DRAWN } from "../pwa/pwa-events";
 import { watchWildzKai } from "../../lib/receiz/wildz-kai";
 import type { Look } from "../wardrobe/styles";
-import { readOpeningStyles } from "../wardrobe/custody";
+import { useStudioRevision } from "../wardrobe/use-studio-revision";
+import { avatarKey, wardrobeHandle, portraitKey } from "../wardrobe/appearance";
+import { captureAppearance, recoverPublishedAppearance, readOpeningStyles } from "../wardrobe/custody";
 
 import { recordWildzUploadOwnershipClaims, retainVerifiedWildzUploadOwnershipClaims, verifyWildzPublishedOwnershipClaims } from "../../lib/receiz/wildz-upload-ownership";
 import { readWildzOwnerPublishedOwnershipClaims } from "../../lib/receiz/wildz-published-ownership";
@@ -93,7 +95,7 @@ import {
   createWildzPlayStatePersistenceCoordinator,
   type WildzPlayStatePersistenceCoordinator
 } from "@/lib/receiz/wildz-play-state-persistence";
-import { createOwnerPublicWildzProfile, sanitizePublicWildzProfile } from "@/features/profile/public-profile";
+import { createOwnerPublicWildzProfile, safeAvatarImageUrl, sanitizePublicWildzProfile } from "@/features/profile/public-profile";
 import {
   fetchPublicWildzProfile,
   publishCurrentWildzProfile,
@@ -151,18 +153,18 @@ type PendingPlayStateSave = {
 };
 
 function playerVaultInputFromSnapshot(
-  snapshot: WildzContinuitySnapshot,
+  current: WildzContinuitySnapshot,
   playState: PlayState,
   exportedAt = new Date().toISOString()
 ) {
-  const playerContinuity = snapshot.playerContinuity;
+  const playerContinuity = current.playerContinuity;
   return {
-    playerId: snapshot.session.username ?? snapshot.session.actorId,
+    playerId: current.session.username ?? current.session.actorId,
     exportedAt,
     playState,
-    character: snapshot.character,
+    character: current.character,
     settings: playerContinuity?.settings ?? {
-      avatarStyle: snapshot.character?.gender ?? null,
+      avatarStyle: current.character?.gender ?? null,
       movementMode: "walk",
       audio: {},
       cardOrder: "rarity"
@@ -188,8 +190,11 @@ async function readOpeningLook(snapshot: Parameters<typeof projectWildzContinuit
   if(!character)return null;
   const {keyId,username,actorId}=snapshot.session;
   const scope=keyId+"/"+character.digest;
-  const handle=(username??actorId).replace(/\.receiz\.id$/,"")+".receiz.id";
-  return {scope,look:await readOpeningStyles(scope,handle)};
+  const [look,image]=await Promise.all([
+    readOpeningStyles(scope,wardrobeHandle(username??actorId)),
+    defaultContinuityDatabase.read("meta",avatarKey(keyId))
+  ]);
+  return {scope,look,photo:{keyId,image:image==="" ? "" : safeAvatarImageUrl(image)}};
 }
 
 // Renderer and storage progress only change this indicator. Keep those
@@ -366,7 +371,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const readCurrentBodyState = useCallback(() => continuityRef.current?.playState ?? undefined, []);
   const publishableOwnerAssets = ownerPlayState.inventory;
   const ownerUsername = identity?.username ?? identity?.actorId ?? "explorer";
-  const wardrobeOwner = ownerUsername.replace(/\.receiz\.id$/, "") + ".receiz.id";
+  const wardrobeOwner = wardrobeHandle(ownerUsername);
+  const studioRevision = useStudioRevision(identity?.keyId);
+  const [restoredAvatar,setRestoredAvatar] = useState<{keyId:string;image:string|null}|null>(null);
   const [worn, setWorn] = useState<{scope: string; look: Look} | null>(null);
   const wardrobeScope = identity && campaignCharacter ? identity.keyId + "/" + campaignCharacter.digest : "";
   // A paid preview stays local to the active world. Only retainPurchase can
@@ -404,6 +411,17 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     window.addEventListener("online",recover);
     return ()=>{controller.abort();window.removeEventListener("online",recover);};
   },[worldPainted,proofSessionConnected,identity?.keyId,campaignCharacter?.digest,wardrobeOwner,continuity?.restoreEpoch]);
+  useEffect(()=>{
+    const current=continuityRef.current;
+    if(!studioRevision || !current || !wardrobeScope)return;
+    let active=true;
+    void readOpeningLook(current).then(opened=>{
+      if(!active || !opened || opened.scope!==wardrobeScope || !isCurrentWildzGameplaySource(continuityRef.current,current))return;
+      setRestoredAvatar(opened.photo);
+      setWorn(previous=>previous?.scope===wardrobeScope ? {scope:wardrobeScope,look:{...opened.look,...previous.look}} : opened);
+    }).catch(()=>{ /* A missing delivery never clears the local appearance. */ });
+    return ()=>{active=false;};
+  },[studioRevision,wardrobeScope]);
   const hasPortrait = hasLocalLook && "portrait" in worn.look;
   useEffect(() => {
     // Standalone Market also distributes the owner's profile. Read the same
@@ -419,7 +437,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     if(!wardrobeScope || !identity?.keyId || !campaignCharacter || !worldPainted || hasPortrait || standaloneMarket)return;
     let active=true;
     const keyId=identity.keyId;
-    void defaultContinuityDatabase.read("meta","wildz:studio:portrait:"+wardrobeScope).then(async saved=>{
+    void defaultContinuityDatabase.read("meta",portraitKey(wardrobeScope)).then(async saved=>{
       if(!saved||!active)return;
       const {reopenPortrait}=await import("../wardrobe/PhotoFace");
       const portrait=await reopenPortrait(saved,wardrobeOwner,keyId,campaignCharacter);
@@ -427,7 +445,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
         {scope:wardrobeScope,look:{...(previous?.scope===wardrobeScope ? previous.look : {}),portrait}});
     }).catch(()=>{ /* Keep the explorer playable while a membership check is unavailable. */ });
     return ()=>{active=false;};
-  },[wardrobeScope,identity?.keyId,wardrobeOwner,campaignCharacter,worldPainted,hasPortrait,standaloneMarket]);
+  },[wardrobeScope,identity?.keyId,wardrobeOwner,campaignCharacter,worldPainted,hasPortrait,standaloneMarket,studioRevision,proofSessionConnected]);
   // Read both saved fields together on the first frame for this identity.
   // A previous explorer's photo must never follow an account switch.
   const ownerKey = identity?.keyId;
@@ -437,11 +455,12 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     try {
       const storage = window.localStorage;
       const name = readWildzProfileDisplayName(storage, ownerKey);
-      return { keyId: ownerKey, name, avatar: storage.getItem(`wildz:profile-avatar:${ownerKey}`) };
+      return { keyId: ownerKey, name, avatar: storage.getItem(avatarKey(ownerKey)) };
     } catch { return null; }
   }, [ownerKey, profileEdit]);
   const savedProfileName = savedProfile?.name ? savedProfile : null;
-  const avatarImageUrl = savedProfile?.avatar ?? null;
+  const avatarImageUrl = safeAvatarImageUrl(profileEdit && profileEdit.keyId === ownerKey ? profileEdit.avatar
+    : (restoredAvatar?.keyId === ownerKey ? restoredAvatar?.image : null) ?? savedProfile?.avatar);
   const ownerDisplayName=savedProfileName && savedProfileName.keyId === identity?.keyId
     ? savedProfileName.name
     : identity?.displayName;
@@ -829,6 +848,17 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           signal,
           onProgress: progress,
           confirmExisting: true,
+          transferredIds: ids => locallyTransferredWildzAssetIds(window.localStorage,publicationSession.actorId,ids),
+          recoverAppearance: publicationSession.localAuthority === "verified" ? async existing=>{
+            const explorer=projectWildzContinuityExplorer(publicationContinuity)?.character;
+            if(!explorer || !isCurrentWildzGameplaySource(continuityRef.current,publicationContinuity))return true;
+            const keyId=publicationSession.keyId;
+            const result=await recoverPublishedAppearance(keyId+"/"+explorer.digest,publicationSession.username??publicationSession.actorId,
+              existing,window.localStorage.getItem(avatarKey(keyId))!==null);
+            if(!result)return false;
+            if(result.changed)window.dispatchEvent(new Event("wildz:studio:restored:"+keyId));
+            return result.changed || result.pending;
+          } : undefined,
           confirmMarketCollection: identity?.localAuthority === "verified",
           requireVaultDelivery: identity?.localAuthority === "verified",
           proofObjects: profilePublicationRequest.proofObjects,
@@ -928,7 +958,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           };
           const restoredLook = await readOpeningLook(next).catch(() => null);
           if(!active)return;
-          if(restoredLook)setWorn(restoredLook);
+          if(restoredLook){setWorn(restoredLook);setRestoredAvatar(restoredLook.photo);}
           resetCheckpointAfterRestore(next);
           acceptSnapshot(next);
           return;
@@ -978,7 +1008,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       // Keep the complete initial projection together. React may yield
       // between components while mounting the hidden stage.
       startTransition(() => {
-        if (initialLook) setWorn(initialLook);
+        if (initialLook) { setWorn(initialLook); setRestoredAvatar(initialLook.photo); }
         acceptSnapshot(snapshot);
       });
       if (durableOwner) void runtimeCheckpointStore.retainDurableAtlas({ keyId: snapshot.session.keyId, actorId: snapshot.session.actorId,
@@ -1045,8 +1075,14 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     if (!current) throw new Error("wildz_identity_missing");
     const snapshot = await claimWildzProfileIdentity(current, input);
     const savedName = saveWildzProfileDisplayName(window.localStorage,snapshot.session.keyId,input.displayName);
-    if (input.avatarImageUrl) window.localStorage.setItem(`wildz:profile-avatar:${snapshot.session.keyId}`, input.avatarImageUrl);
-    else window.localStorage.removeItem(`wildz:profile-avatar:${snapshot.session.keyId}`);
+    const imageKey=avatarKey(snapshot.session.keyId);
+    if (input.avatarImageUrl || avatarImageUrl) {
+      const image=input.avatarImageUrl ?? "";
+      await defaultContinuityDatabase.transaction(["meta"],"readwrite",tx=>tx.put("meta",image,imageKey));
+      setRestoredAvatar({keyId:snapshot.session.keyId,image});
+      // Older versions used localStorage. A stale copy must not shadow the signed restore.
+      window.localStorage.removeItem(imageKey);
+    }
     setProfileEdit({keyId: snapshot.session.keyId, name: savedName, avatar: input.avatarImageUrl});
     publishedProfileRef.current = "";
     acceptSnapshot(snapshot);
@@ -1064,7 +1100,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     const current = continuityRef.current;
     if (!current) throw new Error("wildz_identity_missing");
     if (current.session.localAuthority !== "verified") throw new Error("wildz_identity_seal_authority_required");
-    const artifact = combinedVaultCoordinator.current!.peek(current) ?? await prepareCombinedVaultForSave(current);
+    const artifact = combinedVaultCoordinator.peek(saveSource(current)) ?? await prepareCombinedVaultForSave(current);
     const live = continuityRef.current;
     if (!live || live.session.keyId !== current.session.keyId || live.session.actorId !== current.session.actorId
       || live.restoreEpoch !== current.restoreEpoch) throw new Error("wildz_identity_changed");
@@ -1072,55 +1108,48 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   };
 
   const [combinedVaultPreparing, setCombinedVaultPreparing] = useState(false);
-  const buildCombinedVault = useCallback((current: WildzContinuitySnapshot, allowPrompt: boolean) => {
-    const playerContinuity = current.playerContinuity;
+  const buildCombinedVault = useCallback(async (current: WildzContinuitySnapshot, allowPrompt: boolean) => {
     const playState = current.playState ?? createOwnerBoundInitialPlayState(current.session.actorId, current.session.createdAt);
-    const player: Parameters<typeof createWildsPlayerVault>[0] = {
-      playerId: current.session.username ?? current.session.actorId,
-      exportedAt: new Date().toISOString(),
-      playState,
-      character: current.character,
-      settings: playerContinuity?.settings ?? {
-        avatarStyle: current.character?.gender ?? null,
-        movementMode: "walk",
-        audio: {},
-        cardOrder: "rarity"
-      },
-      personalEvents: playerContinuity?.personalEvents ?? [],
-      canonicalCursor: playerContinuity?.canonicalCursor ?? { worldId: "wilds:global:v3", revision: 0, eventId: null },
-      receipts: playerContinuity?.receipts ?? []
-    };
+    const player: Parameters<typeof createWildsPlayerVault>[0] = playerVaultInputFromSnapshot(current,playState);
+    const explorer=projectWildzContinuityExplorer(current)?.character;
+    if(explorer) {
+      const {keyId,username,actorId}=current.session;
+      const photo=window.localStorage.getItem(avatarKey(keyId));
+      player.appearance=await captureAppearance(keyId+"/"+explorer.digest,wardrobeHandle(username??actorId),
+        photo===null ? undefined : safeAvatarImageUrl(photo));
+    }
     return prepareWildzBackgroundPlayerVault(current.session, playState.inventory, player, { allowPrompt });
   }, []);
 
-  const combinedVaultCoordinator = useRef<ReturnType<typeof createWildzExportCoordinator<WildzContinuitySnapshot, WildzPreparedIdentityPlayerVault>> | null>(null);
-  if (!combinedVaultCoordinator.current) {
-    combinedVaultCoordinator.current = createWildzExportCoordinator({
+  // An equip, profile edit or Studio delivery can change a save without movement.
+  const saveSource = useCallback((current: WildzContinuitySnapshot) =>
+    ({...current, worn, profileEdit, restoredAvatar, studioRevision}), [worn,profileEdit,restoredAvatar,studioRevision]);
+  const combinedVaultCoordinator = useMemo(()=>createWildzExportCoordinator<ReturnType<typeof saveSource>, WildzPreparedIdentityPlayerVault>({
       sameSnapshot: (left, right) => left.session === right.session
         && left.playState === right.playState && left.playerContinuity === right.playerContinuity
-        && left.character === right.character,
+        && left.character === right.character && left.worn === right.worn && left.profileEdit === right.profileEdit
+        && left.restoredAvatar === right.restoredAvatar && left.studioRevision === right.studioRevision,
       build: buildCombinedVault,
       retryWithPrompt: error => error instanceof Error && [
         "wildz_identity_passphrase_required", "offline_seal_enrollment_required", "wildz_background_export_worker_unavailable"
       ].includes(error.message)
-    });
-  }
+    }),[buildCombinedVault]);
   const prewarmCombinedVault = useCallback(async () => {
     const current = continuityRef.current;
     if (!current || current.session.localAuthority !== "verified") return;
     // Warm only an opened save surface. Do not enroll or prompt in the background.
     if (!await readWildzLocalSealerReadiness()) return;
     if (continuityRef.current?.session.keyId !== current.session.keyId) return;
-    await combinedVaultCoordinator.current!.prepare(current, false);
-  }, []);
+    await combinedVaultCoordinator.prepare(saveSource(current), false);
+  }, [combinedVaultCoordinator,saveSource]);
   // Seal and Vault reuse the exact prepared snapshot; movement never queues backups.
   const prepareCombinedVaultForSave = (current: WildzContinuitySnapshot) =>
-    combinedVaultCoordinator.current!.prepare(current, true);
+    combinedVaultCoordinator.prepare(saveSource(current), true);
 
   const saveCombinedVault = async () => {
     const current = continuityRef.current;
     if (!current) throw new Error("wildz_identity_missing");
-    const held = combinedVaultCoordinator.current!.peek(current);
+    const held = combinedVaultCoordinator.peek(saveSource(current));
     if (held) {
       // No await precedes the native sheet: preserve the Save tap on iOS.
       await savePreparedWildzIdentityPlayerVault(held);
@@ -1165,6 +1194,23 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     await retainVerifiedWildzUploadOwnershipClaims(defaultContinuityDatabase, outcome.playerContinuity.receipts.flatMap(receipt => receipt.ownershipClaim ? [receipt.ownershipClaim] : []));
     await beforeVisible?.(outcome);
     const next = commitWildzArtifactContinuity(outcome);
+    if (intent === "activate-identity") {
+      const [opened,checkpoint] = await Promise.all([
+        readOpeningLook(next).catch(()=>null),
+        runtimeCheckpointStore.read({keyId:next.session.keyId,actorId:next.session.actorId,
+          playState:outcome.playState,durableOwner:true,restoreEpoch:next.restoreEpoch})
+      ]);
+      if(!isCurrentWildzGameplaySource(continuityRef.current,current))throw Error("wildz_identity_changed");
+      if(hasLaterWildsPlayerLedger(checkpoint,outcome.playState)) {
+        next.playState=checkpoint;
+        outcome.playState=checkpoint;
+        await saveWildzContinuityPlayState(next,checkpoint,outcome.playerContinuity,next.character);
+        if(!isCurrentWildzGameplaySource(continuityRef.current,current))throw Error("wildz_identity_changed");
+      }
+      if(opened){setWorn(opened);setRestoredAvatar(opened.photo);}
+      setProfileEdit(null);
+      setIdentityActivationRevision(revision => revision + 1);
+    }
     resetCheckpointAfterRestore(next);
     clearWildzPendingInventoryCheckpoint(window.localStorage, {
       keyId: outcome.session.keyId,
@@ -1175,7 +1221,6 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     if (intent === "activate-identity" || current.session.keyId !== outcome.session.keyId || current.session.actorId !== outcome.session.actorId) {
       publishedProfileRef.current = "";
     }
-    if (intent === "activate-identity") setIdentityActivationRevision(revision => revision + 1);
     acceptSnapshot(next);
     if (intent === "merge-vault" && typeof BroadcastChannel !== "undefined") {
       const channel = new BroadcastChannel("receiz:wildz:ownership:v119");
@@ -1183,7 +1228,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       channel.close();
     }
     return outcome;
-  }, [acceptSnapshot, resetCheckpointAfterRestore]);
+  }, [acceptSnapshot, resetCheckpointAfterRestore, runtimeCheckpointStore]);
 
   const restoreRoamingCapture = useCallback(async (file: File, currentCard: PortableCardAsset, currentPlayState: PlayState) => {
     const current = continuityRef.current;
@@ -1371,12 +1416,15 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       const projectionInput = playerVaultInputFromSnapshot(queued, queued.playState, source.exportedAt);
       playerStateSyncInFlightRef.current = true;
       let retryDelay = 15_000;
-      void wildzPlayerStateSerializer.serialize(projectionInput).then((workerBody) => {
+      const identityFile=readWildzIdentityForSigning(queued.session.keyId);
+      void identityFile.then(async keyFile=>{
+        if (keyFile.keyId !== queued.session.keyId || !isCurrentWildzGameplaySource(continuityRef.current,queued))return null;
+        const workerBody=await wildzPlayerStateSerializer.serialize(projectionInput,keyFile);
         if (workerBody !== null) return workerBody;
         if (navigator.onLine === false || !isCurrentWildzGameplaySource(continuityRef.current, queued)) return null;
-        return wildzGameplayBackground.run(() => {
-          const player = createWildsPlayerVault(projectionInput);
-          return JSON.stringify({ player });
+        return wildzGameplayBackground.run(async () => {
+          const {encodeBoundPlayer}=await import("../../lib/receiz/wildz-bound-player");
+          return encodeBoundPlayer(createWildsPlayerVault(projectionInput),keyFile);
         }, { timeoutMs: 1_500 });
       }).then(async (body) => {
         // A seal can be restored while the worker is preparing an old save.
@@ -1398,9 +1446,8 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           });
         };
         const current = () => navigator.onLine && isCurrentWildzGameplaySource(continuityRef.current, queued);
-        let identityFile: ReturnType<typeof readWildzIdentityForSigning> | undefined;
         return submitWildzPlayerState(body, submit, async publication => {
-          const keyFile = await (identityFile ??= readWildzIdentityForSigning(queued.session.keyId));
+          const keyFile = await identityFile;
           if (!keyFile || keyFile.keyId !== queued.session.keyId || !current()) return null;
           return wildzPlayerStateSerializer.sign({
             publication, actorId: queued.session.actorId, origin: window.location.origin, keyFile
@@ -1447,6 +1494,52 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       playerStateSyncTimerRef.current = null;
     };
   }, [queueGlobalPlayerStateSync]);
+
+  // A single post-paint catch-up on login, never a cold-start dependency.
+  // Reject delayed reads after a local action, account switch or new restore.
+  useEffect(()=>{
+    const source=continuityRef.current;
+    if(!source?.playState || source.session.localAuthority!=="verified" || !worldPainted || !proofSessionConnected || standaloneMarket)return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    let running=false;
+    const resume=async()=>{
+      if(running || navigator.onLine===false || signal.aborted)return;
+      running=true;
+      // The campaign can re-publish the same immutable state while mounting.
+      // A publication count cannot distinguish this echo from a real move.
+      const current=()=>!signal.aborted && isCurrentWildzGameplaySource(continuityRef.current,source)
+        && continuityRef.current?.playState===source.playState;
+      try {
+        const {readWildzLoginSave,resumeBoundWildzPlayer}=await import("../identity/wildz-resume-player");
+        const record=await readWildzLoginSave(signal);
+        if(!current())return;
+        const delivered=record?.boundPlayer ?? record?.player;
+        // Publish an offline advance through the usual coalesced writer.
+        // A delivery without a signature is never used as gameplay.
+        if(source.playState && source.playerContinuity && source.playState.actionHistory.some(event=>event.authority==="local")
+          && (!record || (delivered && (!record.binding || hasLaterWildsPlayerLedger(source.playState,delivered.playState))))) {
+          const snapshot=continuityRef.current!;
+          playerStateSourceTimesRef.current.set(snapshot,{
+            mutation:++playerStateMutationRef.current, exportedAt:new Date().toISOString()
+          });
+          queueGlobalPlayerStateSync(snapshot);
+          return;
+        }
+        if(!record?.binding)return;
+        const next=await wildzGameplayBackground.run(()=>resumeBoundWildzPlayer(source,record,
+          ()=>readWildzIdentityForSigning(source.session.keyId,signal)));
+        if(!next || !current())return;
+        const active={...continuityRef.current!,playState:next.playState,playerContinuity:next.playerContinuity,character:next.character};
+        acceptSnapshot(active);
+        await saveWildzContinuityPlayState(active,next.playState,next.playerContinuity,next.character);
+      } catch { /* Offline and unverifiable deliveries leave the held world open. */ }
+      finally { running=false; }
+    };
+    void resume();
+    window.addEventListener("online",resume);
+    return ()=>{controller.abort();window.removeEventListener("online",resume);};
+  },[worldPainted,proofSessionConnected,standaloneMarket,identity?.keyId,identity?.actorId,identityActivationRevision,acceptSnapshot,queueGlobalPlayerStateSync]);
 
   const persistPlayState = useCallback((playState: PlayState, playerContinuity: NonNullable<WildzContinuitySnapshot["playerContinuity"]>, source: WildzContinuitySnapshot) => {
     const current = continuityRef.current;

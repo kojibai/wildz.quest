@@ -34,6 +34,13 @@ export async function GET(request: NextRequest) {
   try {
     const actor = await resolveWildsMultiplayerActor(request, undefined, { resolveConnectProfile: false });
     const record = await loadWildzPlayerState(request, actor);
+    // Login needs only the original. Do not download a second merged copy
+    // of a large Vault or an unsigned legacy projection on a phone.
+    if (request.headers.get("x-wildz-player-state-response") === "resume") {
+      const source = record?.binding ? { playerId:record.playerId, binding:record.binding,
+        player:record.boundPlayer ?? record.player } : null;
+      return stateResponse({ok:true,record:source}, {headers:{"cache-control":"private, no-store"}});
+    }
     const response = projectWildzPlayerStateResponse(record, { ifNoneMatch: request.headers.get("if-none-match") });
     const headers = { "cache-control": "private, no-store", ...(response.etag ? { etag: response.etag } : {}) };
     return response.status === 304
@@ -54,7 +61,7 @@ export async function POST(request: NextRequest) {
       try { return readWildzProofSessionCookie(request); } catch { return null; }
     })();
     const limit = wantsProof && identity?.authority === "identity-key" ? PLAYER_STATE_MAX_BYTES : PLAYER_STATE_PUBLIC_BYTES;
-    const body = await readUpload(request, limit) as { run?: unknown; index?: unknown; segments?: unknown; part?: string; player?: WildsPlayerVaultPayload; signedPublication?: unknown };
+    const body = await readUpload(request, limit) as { run?: unknown; index?: unknown; segments?: unknown; part?: string; player?: WildsPlayerVaultPayload; binding?: import("@/lib/receiz/wildz-identity-binding").WildzIdentityBinding; signedPublication?: unknown };
     let record;
     if (wantsProof || body.signedPublication !== undefined) {
       if (identity?.authority !== "identity-key") throw new Error("wildz_player_state_identity_required");
@@ -72,7 +79,7 @@ export async function POST(request: NextRequest) {
           const run = await prepareUploadRun(body.run, body.index, wildzPlayerStateSourceUrl(request, signer.playerId), signer);
           return stateResponse(run, { status: 202, headers: { "cache-control": "private, no-store" } });
         }
-        const prepared = await prepareSignedWildzPlayerState(request, signer, body.player, undefined, body.segments);
+        const prepared = await prepareSignedWildzPlayerState(request, signer, body.player, undefined, body.segments, body.binding);
         if (prepared.publication) return stateResponse({ publication: prepared.publication, parts: prepared.parts }, {
           status: 202, headers: { "cache-control": "private, no-store" }
         });

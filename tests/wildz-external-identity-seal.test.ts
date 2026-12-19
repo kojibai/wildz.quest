@@ -120,3 +120,72 @@ test(`a Receiz Seal with ${invalidProof} still fails without changing saved game
   assert.equal((await loadWildzRestoredOwnerState({ ...target, session: original }))?.playState.worldMastery, 37);
 });
 }
+
+test("a bound photo survives cold reopen, an older seal and a plain Receiz login resume the later owner's ledger",async()=>{
+  const {generateIdentityBoundWildzCharacter}=await import("../src/features/identity/wildz-genesis");
+  const {createWildsPlayerVault}=await import("../src/features/play/wilds-player-vault");
+  const {embedPortableVaultInPng}=await import("../src/features/play/card-export");
+  const {createWildzIdentityBoundPlayerVault}=await import("../src/lib/receiz/wildz-identity-vault-binding");
+  const {avatarKey}=await import("../src/features/wardrobe/appearance");
+  const target=setup();
+  const identity=await createReceizIdentityKeyFile({owner:{uid:"returning",username:"returning"}});
+  const session=(await target.repository.prepare(identity.keyFile)).session;
+  const character=generateIdentityBoundWildzCharacter(session);
+  const state=createOwnerBoundInitialPlayState(session.actorId,session.createdAt);
+  const activity=(uPulse:number)=>[{id:"travel",title:"Moving",detail:"Walking",authority:"local" as const,kind:"activity" as const,uPulse}];
+  const avatar="data:image/png;base64,"+Buffer.from(BASE_PNG).toString("base64");
+  const player=createWildsPlayerVault({playerId:session.actorId,character,exportedAt:"2030-01-01T00:00:00Z",
+    playState:{...state,player:{x:1,z:2},actionHistory:activity(10)},personalEvents:[],receipts:[],
+    settings:{avatarStyle:null,movementMode:"walk",audio:{}},canonicalCursor:{worldId:"wilds:global:v3",revision:0,eventId:null},
+    appearance:{keyId:session.keyId,characterDigest:character.digest,avatar,selection:{},originals:[]}});
+  const bytes=await createWildzIdentityBoundPlayerVault({keyFile:identity.keyFile,
+    vaultBytes:embedPortableVaultInPng(BASE_PNG,player.playState.inventory,player)});
+  const login=(bytes:Uint8Array,currentPlayState?:typeof state)=>restoreWildzArtifactForSurface({...target,
+    surface:"card-vault",mimeType:"image/png",confirmCardOnly:false,bytes,carryCurrentVault:true,currentPlayState});
+  const first=await login(bytes);
+  assert.equal(await target.database.read("meta",avatarKey(session.keyId)),avatar);
+  const advanced={...first.playState,player:{x:80,z:125},actionHistory:activity(20)};
+  await saveWildzRestoredPlayState({...target,session,playState:advanced,player:{...first.playerContinuity,
+    settings:{...first.playerContinuity.settings,movementMode:"run"}}});
+  const older=await login(bytes);
+  assert.deepEqual(older.playState.player,advanced.player);
+  assert.equal(older.playerContinuity.settings.movementMode,"run");
+  const other=await createReceizIdentityKeyFile({owner:{uid:"second",username:"second"}});
+  const otherSession=await target.repository.prepare(other.keyFile);
+  await target.database.transaction(["identities","meta"],"readwrite",tx=>target.repository.writePrepared(tx,otherSession,true));
+  const plain=await login(appendReceizIdentityArtifactTrailerToPng(BASE_PNG,identity.keyFile),
+    {...createOwnerBoundInitialPlayState("second"),actionHistory:activity(100)});
+  assert.deepEqual(plain.playState.player,advanced.player);
+  assert.equal(plain.playerContinuity.settings.movementMode,"run");
+  const newer=createWildsPlayerVault({playerId:session.actorId,character,exportedAt:"2024-01-01T00:00:00Z",
+    playState:{...advanced,player:{x:275,z:520},actionHistory:activity(30)},personalEvents:[],receipts:[],
+    settings:player.settings,canonicalCursor:player.canonicalCursor,
+    appearance:{...player.appearance!,avatar:null}});
+  const offline=await createWildzIdentityBoundPlayerVault({keyFile:identity.keyFile,
+    vaultBytes:embedPortableVaultInPng(BASE_PNG,newer.playState.inventory,newer)});
+  const now=await login(offline,plain.playState);
+  assert.deepEqual(now.playState.player,newer.playState.player);
+  assert.equal(await target.database.read("meta",avatarKey(session.keyId)),"");
+  assert.deepEqual((await login(bytes,now.playState)).playState.player,newer.playState.player);
+  assert.deepEqual((await loadWildzRestoredOwnerState({...target,session}))?.playState.player,newer.playState.player);
+  assert.equal(await target.database.read("meta",avatarKey(session.keyId)),"");
+});
+
+test("Profile login with an undated legacy action history cannot rewind a durable same-owner game",async()=>{
+  const target=setup();
+  const {createWildsPlayerVault}=await import("../src/features/play/wilds-player-vault");
+  const original=createOwnerBoundInitialPlayState("timeless","2026-06-14T12:00:00.000Z");
+  const player=createWildsPlayerVault({playerId:"timeless",exportedAt:"2030-01-01T00:00:00Z",
+    playState:{...original,worldMastery:3},settings:{avatarStyle:null,movementMode:"walk",audio:{}},
+    personalEvents:[],receipts:[],canonicalCursor:{worldId:"wilds:global:v3",revision:0,eventId:null}});
+  const identity=await createReceizIdentityKeyFile({owner:{uid:"legacy",username:"timeless"},
+    portableState:{snapshot:{schema:"receiz.app.portable_bundle.v1",objects:[player]}}});
+  const login=()=>restoreWildzArtifactForSurface({...target,surface:"card-vault",confirmCardOnly:false,
+    bytes:new TextEncoder().encode(JSON.stringify(identity.keyFile)),mimeType:"application/json",carryCurrentVault:true});
+  const opened=await login();
+  const progressed={...opened.playState,worldMastery:29,player:{x:800,z:500}};
+  await saveWildzRestoredPlayState({...target,session:opened.session,playState:progressed});
+  const replay=await login();
+  assert.equal(replay.playState.worldMastery,29);
+  assert.deepEqual(replay.playState.player,progressed.player);
+});

@@ -443,3 +443,21 @@ test("a reference-only profile upgrades its public delivery once without waiting
  assert.deepEqual(await publishCurrentWildzProfile(profile, [asset], fetcher, options), profile);
  assert.equal(writes, 1, "the admitted current delivery is reused after upgrade");
 });
+
+test("login recovers appearance before publication and never shrinks an existing gallery to a partial restore",async()=>{
+  const profile=sanitizePublicWildzProfile(fernProfile);
+  const existing={...profile,vault:[{id:"wilds:missing",name:"Fern",visibility:"public",proofDigest:"carried"}]};
+  const fetcher=async()=>Response.json({ok:true,profile:existing});
+  let writes=0, reads=0;
+  const publish=(released:string[])=>publishCurrentWildzProfile(profile,[],fetcher,{
+    confirmExisting:true,
+    recoverAppearance:async value=>{assert.equal(value.username,profile.username);reads++;return false;},
+    transferredIds:()=>released,
+    publishSourceProfile:async value=>{writes++;return value;}
+  });
+  await assert.rejects(publish([]),/superseded/);
+  assert.equal(reads,1);
+  assert.equal(writes,0);
+  await assert.rejects(publish(["wilds:missing"]),/unconfirmed/);
+  assert.equal(writes,1);
+});

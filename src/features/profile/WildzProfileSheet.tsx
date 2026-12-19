@@ -274,7 +274,7 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
         disabled={identitySealSaving || identityAuthenticating || !onAuthenticateIdentitySeal}
         onClick={() => {
           setShareResult(null);
-          setRestore({ phase: "idle", message: "Choose the Identity Seal or Record that activates this Receiz ID." });
+          setRestore({ phase: "idle", message: "Choose your Identity Seal or Record." });
           identityInputRef.current?.click();
         }}
         title="Upload Identity Seal or Record"
@@ -312,10 +312,10 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
           const file = event.target.files?.[0];
           event.currentTarget.value = "";
           if (!file || !onAuthenticateIdentitySeal) return;
-          setRestore({ phase: "working", message: "Verifying Identity Seal or Record authority…" });
+          setRestore({ phase: "working", message: "Finding your trail…" });
           try {
             await onAuthenticateIdentitySeal(file);
-            setRestore({ phase: "success", message: "Receiz ID activated. This Identity Seal now owns the current Vault." });
+            setRestore({ phase: "success", message: "Welcome back. Your Vault is open." });
           } catch (cause) {
             setRestore({ phase: "error", message: friendlyWildzRestoreError(cause) });
           }
