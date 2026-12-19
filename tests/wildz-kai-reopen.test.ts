@@ -38,6 +38,8 @@ test("cold profile opens without a head, rejects an altered receipt and resumes 
   events.dispatchEvent(new Event("online"));
   await prepareReceizKai();
   assert.equal(paints, 1);
+  assert.equal(availableWildzKai("local")?.unobserved, true);
+  assert.equal(availableWildzKai()?.unobserved, undefined);
   assert.ok(receizKaiNow().uPulse >= Number(JSON.parse(receipt).response.kaiUpulse));
   assert.equal(network.mock.callCount(), 1);
   stop();

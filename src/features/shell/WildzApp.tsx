@@ -1,5 +1,6 @@
 "use client";
 
+import { WILDZ_WORLD_DRAWN } from "../pwa/pwa-events";
 import { watchWildzKai } from "../../lib/receiz/wildz-kai";
 import type { Look } from "../wardrobe/styles";
 import { readOpeningStyles } from "../wardrobe/custody";
@@ -1563,7 +1564,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       <div aria-hidden={overlay ? true : undefined} className="wildz-app" data-overlay={overlay?.kind ?? "world"} inert={overlay ? true : undefined}>
         {continuity && identity && campaignCharacter ? <PlayCampaign
           key={`${identity.keyId}:${identity.actorId}:${identityActivationRevision}`}
-          onWorldReady={() => setPaintedWorldKey(worldKey)}
+          onWorldReady={() => {
+            setPaintedWorldKey(worldKey);
+            window.dispatchEvent(new Event(WILDZ_WORLD_DRAWN));
+          }}
           onWorldInitialized={() => progressRef.current?.initialized(worldKey)}
           worldVisible={worldPainted}
           campaignName="Wildz"

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { admitWildsDiscoveryPhysicalNeighborhood } from "../src/features/play/wilds-discovery-sites";
+import { frameShape } from "../src/features/play/wilds-addressed-terrain";
 import { sampleWildsTerrain } from "../src/features/play/wilds-terrain-authority";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -66,4 +68,28 @@ test("authored mask acceleration preserves terrain across distant world coordina
   // Recorded before caching authored mask heights and rejecting distant masks.
   assert.equal(hash.digest("hex"),
     "a57c797de3b8bdb3473c3993e50a4528954c0b0cf325619aad7430844bc722ae");
+});
+
+test("opening ridge heights match full terrain at home and beyond numeric world coordinates", () => {
+  const distant = { worldVersion: 11, regionX: "198765432101234567890", regionZ: "-123456789009876543210", localX: 0, localZ: 0 } as const;
+  for (const origin of [undefined, distant]) {
+    const physical = admitWildsDiscoveryPhysicalNeighborhood(0, 0, origin);
+    assert.ok(physical.mountainFields.length > 0);
+    for (const ridge of physical.mountainFields) {
+      for (const node of ridge.nodes) {
+        const { x, z } = node;
+        assert.equal(node.baseY, frameShape(x, z, origin).elevation);
+      }
+    }
+  }
+});
+
+test("the initial world canvas measures immediately and optional audio follows the world draw", () => {
+  const canvas = readFileSync("src/features/play/WildsWorldCanvas.tsx", "utf8");
+  // react-use-measure connects ResizeObserver to its scroll debounce too.
+  assert.match(canvas, /<Canvas\s[\s\S]*?resize=\{\{ debounce: 0, scroll: false \}\}/);
+  const campaign = readFileSync("src/features/play/PlayCampaign.tsx", "utf8");
+  const presentation = readFileSync("src/features/play/use-wilds-presentation.ts", "utf8");
+  assert.match(campaign, /prepareAudio: worldDrawn && worldVisible/);
+  assert.match(presentation, /const canPrepare = [^;]*audioInputScope\.current\.prepareAudio/);
 });

@@ -132,3 +132,31 @@ test("only visible camera layers hold the first frame and live scene ownership s
   assert.equal(ready, true);
   stop();
 });
+
+test("first draw submits after commit without a paint delay and polls at most once per frame", async () => {
+  const frames = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  const runtime = {
+    queueMicrotask,
+    requestAnimationFrame(callback: FrameRequestCallback) { frames.set(++id, callback); return id; },
+    cancelAnimationFrame(handle: number) { frames.delete(handle); }
+  };
+  const schedule = preparation.scheduleFirstDrawWork(runtime);
+  const events: string[] = [];
+  const cancel = preparation.scheduleFirstDrawWork(runtime)(() => events.push("stale"));
+  cancel();
+  schedule(() => {
+    events.push("submitted");
+    schedule(() => events.push("probe"));
+  });
+  assert.equal(events.length, 0);
+  await Promise.resolve();
+  assert.deepEqual(events, ["submitted"]);
+  assert.equal(frames.size, 1);
+  frames.get(1)!(16);
+  frames.delete(1);
+  assert.deepEqual(events, ["submitted", "probe"]);
+  const stop = schedule(() => events.push("disposed"));
+  stop();
+  assert.equal(frames.size, 0);
+});

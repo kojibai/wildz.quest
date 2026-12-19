@@ -2,6 +2,22 @@ import { LinearSRGBColorSpace, NoToneMapping, Object3D, type Camera, type Scene,
 
 type PrewarmRenderer = Pick<WebGLRenderer, "extensions" | "compile" | "getRenderTarget" | "getActiveCubeFace" | "getActiveMipmapLevel" | "setRenderTarget" | "toneMapping">;
 
+/** Submit as soon as the scene commit unwinds. Subsequent completion probes
+ * yield to the browser, without an additional timer turn after each frame. */
+export function scheduleFirstDrawWork(runtime: Pick<Window, "queueMicrotask" | "requestAnimationFrame" | "cancelAnimationFrame"> = window) {
+  let submitted = false;
+  return (task: () => void) => {
+    if (!submitted) {
+      submitted = true;
+      let cancelled = false;
+      runtime.queueMicrotask(() => { if (!cancelled) task(); });
+      return () => { cancelled = true; };
+    }
+    const frame = runtime.requestAnimationFrame(task);
+    return () => runtime.cancelAnimationFrame(frame);
+  };
+}
+
 /** Prepare only the initial display programs, between paints. Poll native GPU
  * completion without reflecting uniforms or reading mutable material state.
  * The normal renderer still owns the first full draw and world readiness. */

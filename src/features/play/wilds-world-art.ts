@@ -1,4 +1,4 @@
-import { sampleWildsTerrain } from "./wilds-terrain-authority";
+import { wildsTerrainElevation } from "./wilds-terrain-authority";
 import { WILDS_MAJOR_ROUTES } from "./wilds-world-geography";
 
 type WorldPoint = Readonly<{ x: number; z: number }>;
@@ -47,7 +47,7 @@ export function projectWildsRouteGuides(player: WorldPoint, radius = 30): readon
     const relative = { x: quantize(guide.world.x - player.x), z: quantize(guide.world.z - player.z) };
     const distance = quantize(Math.hypot(relative.x, relative.z));
     if (distance > boundedRadius) continue;
-    const elevation = routeGuideElevations[index] ?? (routeGuideElevations[index] = sampleWildsTerrain(guide.world.x, guide.world.z).elevation);
+    const elevation = routeGuideElevations[index] ?? (routeGuideElevations[index] = wildsTerrainElevation(guide.world.x, guide.world.z));
     nearby.push({
       ...guide,
       relative,

@@ -8,6 +8,9 @@ overrides:
   postcss: '>=8.5.10'
 
 patchedDependencies:
+  '@receiz/sdk@130.0.0':
+    hash: f1772bd50c38bb7311526fb03bd009e283b8b6da2a0a39da2b0ffc47ce1113d1
+    path: patches/@receiz__sdk@130.0.0.patch
   three-stdlib@2.36.1:
     hash: 6605061e1f608c64793742815e7e30702997f22d64030bed98ab7b40dd37cc14
     path: patches/three-stdlib@2.36.1.patch
@@ -36,7 +39,7 @@ importers:
         version: 9.6.1(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(three@0.182.0)
       '@receiz/sdk':
         specifier: 130.0.0
-        version: 130.0.0(react@19.2.7)
+        version: 130.0.0(patch_hash=f1772bd50c38bb7311526fb03bd009e283b8b6da2a0a39da2b0ffc47ce1113d1)(react@19.2.7)
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -3085,11 +3088,11 @@ snapshots:
   '@receiz/mcp-server@130.0.0(react@19.2.7)':
     dependencies:
       '@receiz/ai-skills': 130.0.0
-      '@receiz/sdk': 130.0.0(react@19.2.7)
+      '@receiz/sdk': 130.0.0(patch_hash=f1772bd50c38bb7311526fb03bd009e283b8b6da2a0a39da2b0ffc47ce1113d1)(react@19.2.7)
     transitivePeerDependencies:
       - react
 
-  '@receiz/sdk@130.0.0(react@19.2.7)':
+  '@receiz/sdk@130.0.0(patch_hash=f1772bd50c38bb7311526fb03bd009e283b8b6da2a0a39da2b0ffc47ce1113d1)(react@19.2.7)':
     dependencies:
       '@noble/hashes': 2.3.0
       '@receiz/ai-skills': 130.0.0

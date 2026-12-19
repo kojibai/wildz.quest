@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deriveKaiKlokMoment } from "../src/features/play/kai-klok-moment";
 import { receizKaiNow } from "@receiz/sdk";
-import { createWildsKaiRuntimeClock, observeWildsKaiPulse, observeWildsKaiUPulse, resolveWildsRuntimeKaiMoment } from "../src/features/play/wilds-kai-runtime";
+import { applyWildsInput, initialPlayState } from "../src/features/play/game-state";
+import { createWildsKaiRuntimeClock, localTraversalKai, observeWildsKaiPulse, observeWildsKaiUPulse, resolveWildsRuntimeKaiMoment } from "../src/features/play/wilds-kai-runtime";
 
 await prepareTestKai();
 
@@ -66,4 +67,26 @@ test("a local clock is never relabeled as world authority", () => {
   assert.equal(moment.authority, "local");
   assert.equal(moment.uPulse, 4_321_000_000);
   assert.notEqual(moment.uPulse, cursor.uPulse);
+});
+
+test("local traversal spends effort and wakes without charging a missing interval or advancing a future checkpoint", () => {
+  const held = 100_000_000;
+  const asleep = applyWildsInput(initialPlayState, { type: "sleep", kaiUPulse: held });
+  const wake = { type: "wake" } as const;
+  const projection = (uPulse: number) => ({ uPulse, pulse: Math.floor(uPulse / 1_000_000), unobserved: true as const });
+  assert.equal(localTraversalKai(wake, undefined, held), undefined);
+  assert.equal(localTraversalKai(wake, { pulse: 95, uPulse: held - 5_000_000 }, held), undefined);
+  const action = localTraversalKai(wake, projection(held - 5_000_000), asleep.playerBreaths?.lastKaiUPulse);
+  assert.equal(action, held);
+  const awake = applyWildsInput(asleep, { ...wake, kaiUPulse: action });
+  assert.equal(awake.playerBreaths?.mode, "active");
+  assert.equal(awake.playerBreaths?.reserveMicroBreaths, asleep.playerBreaths?.reserveMicroBreaths);
+  const move = { type: "move", direction: "east" } as const;
+  const moved = applyWildsInput(awake, { ...move, kaiUPulse: localTraversalKai(move, projection(held - 1), held) });
+  assert.notDeepEqual(moved.player, awake.player);
+  assert.equal(moved.playerBreaths?.lastKaiUPulse, held);
+  assert.ok(moved.playerBreaths!.reserveMicroBreaths < awake.playerBreaths!.reserveMicroBreaths);
+  assert.equal(localTraversalKai(move, projection(held + 10), held), held + 10);
+  assert.equal(localTraversalKai({ type: "train", at: "test" }, projection(held), held), undefined);
+  assert.throws(() => applyWildsInput(moved, { ...move, kaiUPulse: held - 1 }), /kai_regression/);
 });

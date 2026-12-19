@@ -12,7 +12,8 @@ import {
   WILDS_TERRAIN_TILE_SIZE,
   WILDS_LANDMARK_BLEND_APRON,
   distanceToWildsMajorRoute,
-  sampleWildsTerrain
+  sampleWildsTerrain,
+  wildsTerrainElevation
 } from "./wilds-terrain-authority";
 import {
   WILDS_TRAIL_BRIDGE_HALF_LENGTH,
@@ -44,7 +45,7 @@ export type WildsObstacleIndex = {
 };
 
 function renderedTerrainY(x: number, z: number) {
-  return sampleWildsTerrain(x, z).elevation;
+  return wildsTerrainElevation(x, z);
 }
 
 // These spans are the collision projection of geometry rendered by

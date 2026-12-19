@@ -178,7 +178,7 @@ import { projectWorldProgression } from "@/features/play/world-progression";
 import type { WildsCommandItem, WildsCommandKey } from "@/features/play/WildsCommandDock";
 import { projectWildsCommandCenter, type WildsCommandAction } from "@/features/play/command-center/director";
 import { kaiUPulseToISOString, millisecondsUntilNextKaiPulse,deriveKaiKlokMomentFromUPulse } from "@/features/play/kai-klok-moment";
-import { createWildsKaiRuntimeClock, observeWildsKaiUPulse, resolveWildsRuntimeKaiMoment } from "@/features/play/wilds-kai-runtime";
+import { createWildsKaiRuntimeClock, localTraversalKai, observeWildsKaiUPulse, resolveWildsRuntimeKaiMoment } from "@/features/play/wilds-kai-runtime";
 import { rootWildsInputInKai } from "@/features/play/wilds-input-temporal-root";
 import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
 import { createWildzGameplayPublisher, type WildzGameplayPublisher } from "@/lib/performance/wildz-gameplay-publisher";
@@ -978,6 +978,7 @@ export function PlayCampaign({
   const [trainerEncounter, setTrainerEncounter] = useState<TrainerEncounterState | null>(null);
   const [kaiUPulse, setKaiUPulse] = useState(0);
   const hasLiveKai = kaiUPulse > 0;
+  const [localUPulse, setLocalUPulse] = useState(0);
   const [inspectedNourishmentId, setInspectedNourishmentId] = useState<string | null>(null);
   const [nourishmentActionId, setNourishmentActionId] = useState<string | null>(null);
   const pendingHunt = useRef<WildsAnimalHuntRequest | null>(null);
@@ -2292,10 +2293,10 @@ export function PlayCampaign({
     showWorldFeedback(friendlyWildsGameplayError(error, fallback), true);
   }, [refreshLivingWorld, showWorldFeedback]);
   const kaiMoment = useMemo(() => resolveWildsRuntimeKaiMoment({
-    uPulse: kaiUPulse,
-    mode: livingWorld.mode,
+    uPulse: kaiUPulse || localUPulse,
+    mode: hasLiveKai ? livingWorld.mode : "local",
     cursor: livingWorld.snapshot?.cursor ?? null
-  }), [kaiUPulse, livingWorld.mode, livingWorld.snapshot?.cursor]);
+  }), [kaiUPulse, localUPulse, hasLiveKai, livingWorld.mode, livingWorld.snapshot?.cursor]);
   const livePlayerEnergy=useMemo(()=>projectPlayerBreathState({energy:state.energy,playerBreaths:state.playerBreaths},kaiMoment.uPulse),[state.energy,state.playerBreaths,kaiMoment.uPulse]);
   const presentationState=useMemo(()=>({...state,...livePlayerEnergy}),[state,livePlayerEnergy]);
   const [,refreshName]=useState(0);
@@ -2780,7 +2781,10 @@ export function PlayCampaign({
     const elapsedNow = () => performance.now();
     const updateKaiMoment = () => {
       const observedUPulse = availableWildzKai()?.uPulse;
-      if (observedUPulse === undefined) return;
+      if (observedUPulse === undefined) {
+        setLocalUPulse(availableWildzKai("local")?.uPulse ?? 0);
+        return;
+      }
       const elapsedMs = elapsedNow();
       kaiRuntimeClockRef.current ??= createWildsKaiRuntimeClock({
         baselineUPulse: observedUPulse,
@@ -2788,7 +2792,7 @@ export function PlayCampaign({
       });
       setKaiUPulse(kaiRuntimeClockRef.current.read(elapsedMs, observedUPulse));
     };
-    const stopKai = watchWildzKai(updateKaiMoment);
+    const stopKai = watchWildzKai(updateKaiMoment, updateKaiMoment);
     const displayClock = startWildsVisibleDisplayClock({ hidden: () => document.hidden, read: updateKaiMoment,
       schedule: tick => window.setTimeout(tick, millisecondsUntilNextKaiPulse()), cancel: timer => window.clearTimeout(timer) });
     document.addEventListener("visibilitychange", displayClock.visibilityChanged);
@@ -3677,7 +3681,8 @@ export function PlayCampaign({
 
   const dispatch = (input: WildsInput) => {
     if (!interactionEnabled) return;
-    if (!kaiRuntimeClockRef.current) {
+    const waiting = !kaiRuntimeClockRef.current;
+    if (waiting && localTraversalKai(input, availableWildzKai("local")) === undefined) {
       showWorldFeedback("Reconnect to resume Kai time. Your saved progress is still here.");
       return;
     }
@@ -3694,8 +3699,13 @@ export function PlayCampaign({
     setState((current) => {
       // Read after queued energy updates, so a user wake/move cannot carry
       // an older gesture-time coordinate into the current body checkpoint.
-      const actionUPulse=readActionKaiUPulse();
-      if(current.playerBreaths?.clockRooted&&actionUPulse<current.playerBreaths.lastKaiUPulse)return current;
+      const lastBody = current.playerBreaths?.clockRooted ? current.playerBreaths.lastKaiUPulse : 0;
+      const live = kaiRuntimeClockRef.current ? readActionKaiUPulse() : undefined;
+      // A counterless receipt can reopen before the last movement. Only
+      // the SDK can identify that case. A regressing live reader still fails.
+      const local = live === undefined || live < lastBody;
+      const actionUPulse = local ? localTraversalKai(input, availableWildzKai("local"), lastBody) : live;
+      if (actionUPulse === undefined || actionUPulse < lastBody) return current;
       const rootedInput=rootWildsInputInKai({...input,energyActivity},actionUPulse);
       // Use the current admitted sources only at execution. Never persist
       // the in-memory custody token on an input, a parent or its child.
@@ -3703,7 +3713,7 @@ export function PlayCampaign({
       let next = applyWildsInput(current, rootedInput.type === "fuse-cards"
         ? { ...rootedInput, ownerReceizId: liveCrew.owner, crewCustody: liveCrew.custody }
         : rootedInput);
-      resourceGameplayCapture.captureInput(current,next,rootedInput);
+      if (!local) resourceGameplayCapture.captureInput(current,next,rootedInput);
       if(input.type==='wake'&&current.playerBreaths?.mode==='bed'){
         const bed=selectCreationBedAtPlayer(creationController.snapshot,current.player,current.siteSpace,ownerReceizId,actionUPulse);
         if(bed&&current.playerBedRest?.instanceId===bed.instanceId&&current.playerBedRest.nodeId===bed.nodeId&&current.playerBedRest.componentHead===bed.head){
@@ -4128,7 +4138,7 @@ export function PlayCampaign({
     if (vertical.layer === "ground" && !hasStandingRoom()) return;
     if (vertical.layer === "ground") vertical.worldY = Number.isFinite(state.siteSpace.position.y)
       ? state.siteSpace.position.y : aquaticPresentation.terrainElevation;
-    const result=requestWildsJump(vertical,projectPlayerBreathState(state,readActionKaiUPulse()).energy);
+    const result=requestWildsJump(vertical,projectPlayerBreathState(state,hasLiveKai ? readActionKaiUPulse() : localUPulse).energy);
     if (result.ok) {
       stopSlide();
       if (presenceMotion.crouched) setPlayerStance(false);
@@ -4374,7 +4384,7 @@ export function PlayCampaign({
     }
     if (plan.kind === "takeoff" && !hasStandingRoom()) return;
     const kind = plan.mode;
-    const body = projectPlayerBreathState(state, readActionKaiUPulse());
+    const body = projectPlayerBreathState(state, hasLiveKai ? readActionKaiUPulse() : localUPulse);
     if (body.energy < (kind === "flight" ? 20 : plan.kind === "takeoff" ? 30 : 0)) {
       showWorldFeedback("Your body needs rest before takeoff. Walking and directing creatures are still available.");
       return;

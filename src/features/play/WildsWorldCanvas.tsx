@@ -397,6 +397,9 @@ export function WildsWorldCanvas({
         events={store => ({...createPointerEvents(store), filter: prioritizeWildsLocalPlayerHit})}
         camera={{ fov: 40, near: 0.1, far: 80, position: [4.2, 3.7, 6.6] }}
         dpr={qualityProfile.dpr}
+        // Fiber's default scroll debounce also delays the initial ResizeObserver
+        // measurement. This full-screen stage needs its actual bounds immediately.
+        resize={{ debounce: 0, scroll: false }}
         frameloop={suspended || !startupPrepared ? "never" : "always"}
         gl={{ antialias: true, powerPreference: "high-performance" }}
         onCreated={({ gl, size }) => {

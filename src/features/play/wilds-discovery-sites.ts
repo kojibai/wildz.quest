@@ -620,7 +620,9 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
     for (let column = 0; column < columns; column += 1) {
       const xAmount = column / (columns - 1);
       const x = quantize(centerX - halfX + xAmount * halfX * 2);
-      const terrain = sampleWildsTerrain(x,z,site.origin ? frameShape(x,z,site.origin) : undefined);
+      // Ridge nodes only consume height. The full shape would also sample
+      // four neighbours and classify a surface that the ridge replaces.
+      const baseY = frameHeight(x, z, site.origin);
       terrainSamples += 1;
       const normalizedX = (x - centerX) / halfX;
       const normalizedZ = (z - centerZ) / halfZ;
@@ -634,7 +636,7 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
         Math.hypot(x - site.entrance.x - 5, z - site.entrance.z + 2) / 22 - .65) / .5) : 1;
       const profile = rounded * valley * shoulder * fernveil;
       const rise = height * profile;
-      const topY = terrain.elevation + (nearTown
+      const topY = baseY + (nearTown
         ? Math.min(rise, .68 * Math.max(0, Math.hypot(x - town.x, z - town.z) - apron))
         : rise);
       let surface = topY;
@@ -650,12 +652,12 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
           const peak = back ? grade * (.68 + .25 * ((seed >>> 16) & 255) / 255) : twin ? grade * .58 : 0;
           // A deep valley can put the bench below the local ground. Retain
           // the climbing approach up to one grid step in those cells.
-          surface = Math.max(terrain.elevation + Math.min(rise, grade), benchY + peak);
+          surface = Math.max(baseY + Math.min(rise, grade), benchY + peak);
         } else if (inland < 5 && !distance) {
           surface = Math.max(topY, benchY);
         }
       }
-      nodes.push({ x, z, baseY: quantize(terrain.elevation), topY: quantize(surface) });
+      nodes.push({ x, z, baseY: quantize(baseY), topY: quantize(surface) });
     }
   }
   // Limit the new bench to the grade reachable from the existing foothills.

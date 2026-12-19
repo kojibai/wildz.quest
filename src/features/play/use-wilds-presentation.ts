@@ -176,7 +176,8 @@ export function useWildsPresentation({
     let cancelled = false;
     let cancelPreparation: (() => void) | undefined;
     const stagePointers = new Set<number>();
-    const canPrepare = () => !cancelled && !audioReady && !document.hidden && stagePointers.size === 0;
+    const canPrepare = () => !cancelled && audioInputScope.current.prepareAudio
+      && !audioReady && !document.hidden && stagePointers.size === 0;
     const prepare = () => {
       if (!canPrepare() || cancelPreparation || runtimeRef.current?.isPrepared()) return;
       const run = () => {
@@ -196,7 +197,8 @@ export function useWildsPresentation({
       };
       cancelPreparation = scheduleAfterPaint(run);
     };
-    // The context can warm during startup, before the level accepts input.
+    // The native audio device can take longer to open than the entire scene.
+    // Warm only after the playable frame. Gesture unlock stays synchronous.
     prepare();
     const notePointer = (event: PointerEvent) => {
       if (event.isTrusted && event.target instanceof Element && event.target.closest(".wilds-stage")) {

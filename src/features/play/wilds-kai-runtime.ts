@@ -5,6 +5,7 @@ import {
   type KaiKlokMoment
 } from "./kai-klok-moment";
 import type { WildsWorldProjection } from "./wilds-world-state";
+import type { WildsInput } from "./game-state";
 import { receizKaiNow } from "@receiz/sdk";
 
 type WildsRuntimeMode = "receiz_live" | "kai_live" | "offline" | "local" | string;
@@ -59,4 +60,17 @@ export function resolveWildsRuntimeKaiMoment(input: {
 }): KaiKlokMoment {
   const authority = input.mode === "receiz_live" || input.mode === "kai_live" ? "world" : "local";
   return deriveKaiKlokMomentFromUPulse({ uPulse: safeUPulse(input.uPulse), authority });
+}
+
+// Locomotion can expend effort at the existing body checkpoint while the
+// local SDK observation catches up. Never grant rest for an unseen interval
+// or pass this checkpoint to an asset, shared command or execution reader.
+export function localTraversalKai(input: WildsInput, reading: ReturnType<typeof receizKaiNow> | undefined, lastBody = 0) {
+  if (!reading?.unobserved) return undefined;
+  switch (input.type) {
+    case "move": case "move-vector": case "climb-ledge":
+    case "wake": case "sleep": case "rest":
+      return Math.max(safeUPulse(reading.uPulse), safeUPulse(lastBody));
+    default: return undefined;
+  }
 }

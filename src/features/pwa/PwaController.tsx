@@ -3,6 +3,7 @@
 import { ArrowDownToLine, Check, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
+  WILDZ_WORLD_DRAWN,
   WILDZ_BEFORE_UPDATE_RELOAD,
   WILDZ_CARE_NOTIFICATIONS_READY,
   WILDZ_ENABLE_CARE_NOTIFICATIONS,
@@ -136,9 +137,23 @@ export function PwaController() {
       });
     };
 
-    const idle: number = typeof window.requestIdleCallback === "function"
-      ? window.requestIdleCallback(register)
-      : window.setTimeout(register, 1200);
+    // First install fetches the entire offline shell. An idle slot while
+    // IndexedDB is opening is too early to compete with the first world draw.
+    // Keep update checks and non-game routes on their normal idle path.
+    const firstLaunch = !navigator.serviceWorker.controller && !!document.querySelector(".wildz-opening-progress");
+    let idle: number | undefined;
+    let fallback: number | undefined;
+    const start = () => {
+      window.removeEventListener(WILDZ_WORLD_DRAWN, start);
+      window.clearTimeout(fallback);
+      if (!cancelled) register();
+    };
+    if (firstLaunch) window.addEventListener(WILDZ_WORLD_DRAWN, start);
+    if (firstLaunch || typeof window.requestIdleCallback !== "function") {
+      fallback = window.setTimeout(start, 1200);
+    } else {
+      idle = window.requestIdleCallback(start);
+    }
 
     return () => {
       cleanupLifecycle();
@@ -151,8 +166,9 @@ export function PwaController() {
       window.removeEventListener(WILDZ_ENABLE_CARE_NOTIFICATIONS, enableCareNotifications);
       registration?.removeEventListener("updatefound", handleUpdateFound);
       for (const [worker, listener] of stateListeners) worker.removeEventListener("statechange", listener);
-      if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idle);
-      else window.clearTimeout(idle);
+      window.removeEventListener(WILDZ_WORLD_DRAWN, start);
+      window.clearTimeout(fallback);
+      if (idle !== undefined) window.cancelIdleCallback?.(idle);
     };
   }, []);
 
