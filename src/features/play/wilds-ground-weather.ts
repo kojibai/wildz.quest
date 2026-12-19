@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import { GROUND_CLEARANCE, INV_PHI, wildsSurfaceGLSL } from "./wilds-natural-form";
 import { kaiAirTemperature, kaiTemperatureColumn, kaiPrecipitation } from "./wilds-kai-wind";
 import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from "./wilds-terrain-authority";
 
@@ -25,10 +26,19 @@ export function groundSnowAt(pulse: number, place: number, altitude: number) {
   return depth;
 }
 
+type Route = { points: readonly { x: number; z: number }[] };
+
 // A 9 x 4 strip covers even the widest streamed patch (108 m * .008).
 // Samples snap to the weather field, never to the camera. Both axes
 // interpolate in the existing terrain vertex pass, including patch seams.
-export function createGroundWeather() {
+export function createGroundWeather(routes: readonly Route[] = []) {
+  // Project the atlas routes into the existing ground pass. Upload just
+  // segments touching this patch so distant meadows skip the loop.
+  const paths = routes.flatMap(({ points }) => points.slice(1).map((b, i) => ({ a: points[i]!, b })));
+  const spans = { value: new Float32Array(Math.max(1, paths.length) * 4) };
+  const pathCount = { value: 0 }, pathLight = { value: 0 };
+  const anchor = { value: new Float32Array(2) };
+  let anchorX = NaN, anchorZ = NaN;
   const damp = { value: new Float32Array(9 * 4) };
   const snow = { value: new Float32Array(9 * 4) };
   // Preserve groundSnowAt's double precision until the final shader upload.
@@ -37,6 +47,18 @@ export function createGroundWeather() {
   const offset = { value: 0 }, heat = { value: .5 };
   let lastPulse = -1, lastBase = NaN;
   function update(uPulse: number, x: number, z: number) {
+    if (anchorX !== x || anchorZ !== z) {
+      anchorX = x;
+      anchorZ = z;
+      anchor.value[0] = x % 192;
+      anchor.value[1] = z % 192;
+      pathCount.value = 0;
+      for (const { a, b } of paths) {
+        if (Math.max(a.x,b.x) < x-1 || Math.min(a.x,b.x) > x+109 ||
+            Math.max(a.z,b.z) < z-1 || Math.min(a.z,b.z) > z+109) continue;
+        spans.value.set([a.x-x, a.z-z, b.x-a.x, b.z-a.z], pathCount.value++ * 4);
+      }
+    }
     const pulse = Math.floor(uPulse / 1_000_000);
     const start = (x * .003 + z * .005) * 8;
     const base = Math.floor(start);
@@ -85,15 +107,22 @@ export function createGroundWeather() {
     for (let i = first * 4; i < until * 4; ++i) snow.value[i] = depths[i]!;
   }
   function compile(shader: Parameters<THREE.MeshStandardMaterial["onBeforeCompile"]>[0]) {
-    Object.assign(shader.uniforms, { groundDamp: damp, groundSnow: snow, snowOffset: offset, seaHeat: heat });
+    Object.assign(shader.uniforms, { wildsPatch: anchor, wildsPaths: spans, wildsPathCount: pathCount, wildsPathLight: pathLight,
+      groundDamp: damp, groundSnow: snow, snowOffset: offset, seaHeat: heat });
     shader.vertexShader = `
       uniform vec4 groundDamp[9];
       uniform vec4 groundSnow[9];
       uniform float snowOffset, seaHeat;
       varying vec3 groundClimate;
+      uniform vec2 wildsPatch;
+      varying vec3 vSoil;
       varying float soilDamp;
     ` + shader.vertexShader.replace("#include <begin_vertex>", `
       #include <begin_vertex>
+      vSoil = vec3(position.xz, position.y - ${GROUND_CLEARANCE} - (${WILDS_TERRAIN_WATER_SURFACE_ELEVATION}));
+      #ifdef USE_MAP
+        vMapUv = (position.xz + wildsPatch) / 3.;
+      #endif
       float place = clamp(snowOffset + dot(position.xz, vec2(.024, .040)), 0., 7.999);
       int station = int(place);
       vec4 column = mix(groundSnow[station], groundSnow[station+1], fract(place));
@@ -107,23 +136,50 @@ export function createGroundWeather() {
       float temp = seaHeat - .14 * heightBand;
       groundClimate = vec3(powder * hold, (1. - smoothstep(.13,.31,temp)) * hold, smoothstep(.71,.94,temp) * exposed);
     `);
-    shader.fragmentShader = "varying vec3 groundClimate;\nvarying float soilDamp;\n" + shader.fragmentShader.replace("#include <color_fragment>", `
+    shader.fragmentShader = `varying vec3 groundClimate;
+      varying float soilDamp;
+      varying vec3 vSoil;
+      uniform vec2 wildsPatch;
+      uniform vec4 wildsPaths[${Math.max(1, paths.length)}];
+      uniform int wildsPathCount;
+      uniform float wildsPathLight;
+      ${wildsSurfaceGLSL}
+    ` + shader.fragmentShader.replace("#include <color_fragment>", `
       #include <color_fragment>
       // Retain the existing loam's world-anchored grain under frost and powder.
       float grain = clamp(dot(diffuseColor.rgb, vec3(.52,1.15,.33)),0.,1.);
+      float patchiness = wildsVariation((vSoil.xy + wildsPatch) * (6.28318530718 / 192.));
+      diffuseColor.rgb *= 1. + .16 * patchiness;
+      float waterMargin = ${INV_PHI} * (1. + .36 * patchiness);
+      float strand = 1. - smoothstep(.0, waterMargin, abs(vSoil.z));
+      vec3 sand = vec3(.21, .154, .081) * (.41 + 2.4 * grain);
+      diffuseColor.rgb = mix(diffuseColor.rgb, sand, .82 * strand);
+      float distanceSq = 1.;
+      for (int i = 0; i < wildsPathCount; ++i) {
+        vec4 span = wildsPaths[i];
+        vec2 q = vSoil.xy - span.xy;
+        q -= span.zw * clamp(dot(q, span.zw) / dot(span.zw, span.zw), 0., 1.);
+        distanceSq = min(distanceSq, dot(q,q));
+      }
+      float width = .76 + .16 * patchiness;
+      float path = (1. - smoothstep(.05, width * width, distanceSq)) * smoothstep(.0, .18, vSoil.z);
+      diffuseColor.rgb = mix(diffuseColor.rgb, sand * 1.36, path);
       float cover = smoothstep(.025, .49, groundClimate.x * (.74 + .8 * grain));
       vec3 ice = vec3(.65,.81,.97) * (.84 + .29 * grain);
       diffuseColor.rgb *= 1. - .15 * soilDamp;
       diffuseColor.rgb *= mix(vec3(1.),vec3(1.19,.99,.79),groundClimate.z);
       diffuseColor.rgb = mix(diffuseColor.rgb,ice,groundClimate.y * (.06 + .14 * grain));
       diffuseColor.rgb = mix(diffuseColor.rgb,ice,.94 * cover);
+    `).replace("#include <emissivemap_fragment>", `
+      #include <emissivemap_fragment>
+      totalEmissiveRadiance += vec3(.60, .48, .19) * wildsPathLight * path * (1. - cover);
     `).replace("#include <roughnessmap_fragment>", `
       #include <roughnessmap_fragment>
-      roughnessFactor = mix(roughnessFactor, .52, soilDamp);
+      roughnessFactor = mix(roughnessFactor, .52, max(soilDamp, strand));
       // Thin frost catches the sky. Powder softens the same highlight.
       roughnessFactor = mix(roughnessFactor, .57 + .14 * grain, groundClimate.y);
       roughnessFactor = mix(roughnessFactor, .91, cover);
     `);
   }
-  return { update, compile };
+  return { update, compile, pathLight };
 }

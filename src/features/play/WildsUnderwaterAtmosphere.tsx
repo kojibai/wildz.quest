@@ -62,7 +62,7 @@ export function WildsUnderwaterAtmosphere({
   const surfaceFogColor = useMemo(() => new THREE.Color(surfaceFog), [surfaceFog]);
   const surfaceSkyColor = useMemo(() => new THREE.Color(surfaceSky), [surfaceSky]);
   const underwaterFogColor = useMemo(() => new THREE.Color("#0b5360"), []);
-  const underwaterSkyColor = useMemo(() => new THREE.Color("#063946"), []);
+  // Match the fog at the far limit so the streamed seabed has no visible rim.
   const underwaterLightColor = useMemo(() => new THREE.Color("#72d8ce"), []);
   const blendedFog = useMemo(() => new THREE.Color(), []);
   const blendedSky = useMemo(() => new THREE.Color(), []);
@@ -100,7 +100,7 @@ export function WildsUnderwaterAtmosphere({
     // Keep the local sky luminance through night storms and let mist
     // recede with the wind. Reuse the scene fog, including on resurfacing.
     blendedFog.copy(surfaceFogColor).multiplyScalar(1 + (weather?.snow ? .18 : -.34) * storm);
-    blendedSky.copy(surfaceSkyColor).lerp(blendedFog, .78 * storm).lerp(underwaterSkyColor, amount);
+    blendedSky.copy(surfaceSkyColor).lerp(blendedFog, .78 * storm).lerp(underwaterFogColor, amount);
     blendedFog.lerp(underwaterFogColor, amount);
     if (scene.background instanceof THREE.Color) scene.background.copy(blendedSky);
     if (scene.fog instanceof THREE.Fog) {

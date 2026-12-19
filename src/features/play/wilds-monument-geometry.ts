@@ -1,3 +1,4 @@
+import { INV_PHI, wildsSurfaceGLSL } from "./wilds-natural-form";
 import { spillwayProfile } from "./wilds-spillway-profile";
 import { applyWildsRockUV } from "./wilds-rock-material";
 import { frameHeight } from "./wilds-addressed-terrain";
@@ -227,6 +228,22 @@ function waterGeometry(chute: WildsWaterfallChute, origin: Point, pool: WildsDis
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  // A single fan spans the basin. Distances to each of its six solid
+  // banks interpolate exactly across the fan, including at the corners.
+  // The seventh side is the open outlet shared with the stream.
+  const near = new Float32Array(positions.length), far = new Float32Array(positions.length);
+  for (let j = 1; j < edge.length; j++) {
+    const a = edge[j]!, b = edge[(j + 1) % edge.length]!;
+    const x = b.x - a.x, z = b.z - a.z;
+    const length = Math.hypot(x, z);
+    for (let i = 0; i < kind.length; i++) {
+      if (kind[i] !== 2) continue;
+      const u = uv[2 * i] + pool.x - a.x, v = uv[2 * i + 1] + pool.z - a.z;
+      (j < 4 ? near : far)[3 * i + (j - 1) % 3] = (v * x - u * z) / length;
+    }
+  }
+  geometry.setAttribute("bankA", new THREE.BufferAttribute(near, 3));
+  geometry.setAttribute("bankB", new THREE.BufferAttribute(far, 3));
   geometry.setAttribute("flowKind", new THREE.Float32BufferAttribute(kind, 1));
   geometry.computeVertexNormals(); geometry.computeBoundingSphere();
   const banks = new THREE.BufferGeometry();
@@ -248,9 +265,10 @@ export function createWildsFlowMaterial(time: { value: number }) {
   const material = new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, transparent: true, opacity: .9, roughness: .34, metalness: .04, side: THREE.DoubleSide, depthWrite: false });
   material.onBeforeCompile = shader => {
     shader.uniforms.uWildsFlowTime = time;
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float flowKind;\nvarying vec2 vWildsFlowUv;\nvarying float vWildsFlowKind;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWildsFlowUv = uv;\nvWildsFlowKind = flowKind;");
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uWildsFlowTime;\nvarying vec2 vWildsFlowUv;\nvarying float vWildsFlowKind;")
+    const banks = "varying vec3 vBankA, vBankB;\n";
+    shader.vertexShader = banks + "attribute vec3 bankA, bankB;\n" + shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float flowKind;\nvarying vec2 vWildsFlowUv;\nvarying float vWildsFlowKind;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBankA = bankA; vBankB = bankB; vWildsFlowUv = uv;\nvWildsFlowKind = flowKind;");
+    shader.fragmentShader = banks + wildsSurfaceGLSL + shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uWildsFlowTime;\nvarying vec2 vWildsFlowUv;\nvarying float vWildsFlowKind;")
       .replace("#include <color_fragment>", `#include <color_fragment>
         if (vWildsFlowKind < .5) {
           float along = vWildsFlowUv.y;
@@ -281,13 +299,22 @@ export function createWildsFlowMaterial(time: { value: number }) {
           if (vWildsFlowKind > 2.5) {
             float edge = abs(vWildsFlowUv.x * 2. - 1.);
             diffuseColor.rgb += smoothstep(.62,1.,edge) * (.25 + .2 * current);
-            diffuseColor.a *= 1. - smoothstep(.9,1.,edge);
+            diffuseColor.a *= 1. - smoothstep(.72 + .09 * current, 1., edge);
+          } else {
+            vec3 distances = min(vBankA, vBankB);
+            float bank = min(distances.x, min(distances.y, distances.z));
+            float textureAtBank = wildsVariation(vWildsFlowUv * .12);
+            float margin = ${INV_PHI} * (.81 + .48 * textureAtBank + .08 * current);
+            float wet = smoothstep(.0, margin, bank);
+            vec3 silt = vec3(.104, .112, .076) * (.87 + .28 * textureAtBank);
+            diffuseColor.rgb = mix(silt, diffuseColor.rgb, wet);
+            diffuseColor.a *= mix(.54, 1., wet);
           }
         }
       `);
   };
   material.forceSinglePass = true;
-  material.customProgramCacheKey = () => "wilds-sheet-flow-v5";
+  material.customProgramCacheKey = () => "wilds-sheet-flow-v6";
   return material;
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { INV_PHI, PHI, wildsSurfaceGLSL } from "./wilds-natural-form";
 import type { WildsEnvironmentResponse } from "./wilds-environment-response";
 import type { WildsTerrainWaterProjection } from "./wilds-terrain-rendering";
 import { WILDS_TERRAIN_TILE_SIZE } from "./wilds-terrain-authority";
@@ -42,28 +43,31 @@ export function createWildsWaterSurface(river = false) {
   };
   const swell = { value: river ? .006 : .032 };
   const compile: THREE.Material["onBeforeCompile"] = shader => {
-    Object.assign(shader.uniforms, { wildsOrigin: origin, wildsWaveTime: time, wildsSky: sky, wildsMist: mist, wildsBreeze: wind, wildsSwell: swell, wildsSwimmer: swimmer, wildsActivity: activity, wildsRecent: recent, wildsPrevious: previous });
+    Object.assign(shader.uniforms, { wildsRiver: { value: river }, wildsShallows: { value: shallows }, wildsDepths: { value: depths }, wildsOrigin: origin, wildsWaveTime: time, wildsSky: sky, wildsMist: mist, wildsBreeze: wind, wildsSwell: swell, wildsSwimmer: swimmer, wildsActivity: activity, wildsRecent: recent, wildsPrevious: previous });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
-        varying vec2 vWildsWater;
+        varying vec2 vWildsWater, vWildsBank;
+        uniform bool wildsRiver;
         uniform vec2 wildsOrigin;
         uniform float wildsWaveTime, wildsSwell;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         vec2 waterXZ = position.xz + wildsOrigin;
         vWildsWater = waterXZ * (6.28318530718 / 192.0);
-        vec2 edge = abs(mod(waterXZ, 12.0) - 6.0);
-        // Pin shared boundaries where a fine construction grid meets coarse water.
-        float span = 1.0 - smoothstep(4.25, 6.0, max(edge.x, edge.y));
+        vWildsBank = uv;
+        float span = wildsRiver ? 1. : uv.y * smoothstep(0., .38, uv.x);
         transformed.y += wildsSwell * span * (
           sin(dot(vWildsWater, vec2(14., 7.)) - 1.23 * wildsWaveTime) +
           .52 * sin(dot(vWildsWater, vec2(-8., 21.)) - 1.57 * wildsWaveTime));`);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>
-        varying vec2 vWildsWater;
+        varying vec2 vWildsWater, vWildsBank;
+        uniform bool wildsRiver;
         uniform float wildsWaveTime;
         uniform vec3 wildsSky, wildsMist;
         uniform vec2 wildsBreeze, wildsActivity;
         uniform vec4 wildsSwimmer, wildsRecent, wildsPrevious;
+        uniform vec3 wildsShallows, wildsDepths;
+        ${wildsSurfaceGLSL}
         float wildsFoam = 0.0;
         vec2 wildsContactRing(vec2 local, vec4 eventWave) {
           vec2 offset = local - eventWave.xy;
@@ -78,6 +82,23 @@ export function createWildsWaterSurface(river = false) {
           wildsFoam += strength * (.32 * ridge + .09 * trough);
           return strength * (.24 * ridge - .15 * trough) * offset / r;
         }`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        // Both layers use the same material, bed and waterline. The cell
+        // classification never switches opacity, tint or specular response.
+        if (wildsRiver) {
+          float bank = 2. * abs(vWildsBank.x - .5);
+          float margin = .79 + .17 * wildsVariation(vWildsWater);
+          float endFade = smoothstep(0., .015, min(vWildsBank.y, 1. - vWildsBank.y));
+          diffuseColor.a *= endFade * (1. - smoothstep(margin * ${INV_PHI}, margin, bank));
+        } else {
+          float waterDepth = max(0., vWildsBank.x);
+          float tide = waterDepth < 2.7 ? .18 * wildsVariation(vWildsWater) : 0.;
+          float depthTint = smoothstep(.16, ${PHI * PHI} + tide, waterDepth);
+          diffuseColor.rgb *= mix(wildsShallows, wildsDepths, depthTint);
+          diffuseColor.a *= smoothstep(0., .24 + tide * .6, waterDepth)
+            * mix(.72, 1., smoothstep(.1, 1.35, waterDepth));
+        }
+      `)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         if (gl_FrontFacing) {
           float t = wildsWaveTime;

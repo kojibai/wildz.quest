@@ -1,12 +1,13 @@
 "use client";
 
+import { blendWildsPool } from "./wilds-soft-banks";
 import { WILDS_CAVE_EXTERIOR } from "./wilds-cave-exterior";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { memo, useEffect, useMemo, useRef } from "react";
 import { createPortal } from 'react-dom';
 import * as THREE from "three";
-import { createWildsDiscoveryMountainGeometry } from "./wilds-mountain-geometry";
+import { createWildsDiscoveryMountainGeometry, blendWildsFoothills } from "./wilds-mountain-geometry";
 import { useWildsRockTexture, applyWildsRockUV } from "./wilds-rock-material";
 import { createWildsCaveBatch, naturalWildsCaveWalls } from "./wilds-cave-geometry";
 import type { PlayState } from "./game-state";
@@ -20,7 +21,17 @@ import { wildsSpillwaySite } from "./wilds-discovery-sites";
 import { projectWildsWaterfallCrossing, WILDS_WATERFALL_CROSSING_NAME } from './wilds-waterfall-crossing';
 import { createWildsWaterfallCrossingGeometry } from './wilds-waterfall-crossing-geometry';
 
-type DiscoveryMaterials = Readonly<{ stone: THREE.MeshStandardMaterial; bronze: THREE.MeshStandardMaterial; light: THREE.MeshStandardMaterial; alignedLight: THREE.MeshStandardMaterial; water: THREE.MeshStandardMaterial }>;
+function mountainMaterials(texture: THREE.Texture) {
+  const rock = new THREE.MeshStandardMaterial({
+    map: texture, vertexColors: true, roughness: .98, side: THREE.DoubleSide,
+    transparent: true, forceSinglePass: true, alphaTest: .001
+  });
+  const shadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  rock.onBeforeCompile = shadow.onBeforeCompile = blendWildsFoothills;
+  return { rock, shadow };
+}
+
+type DiscoveryMaterials = ReturnType<typeof mountainMaterials> & Readonly<{ stone: THREE.MeshStandardMaterial; bronze: THREE.MeshStandardMaterial; light: THREE.MeshStandardMaterial; alignedLight: THREE.MeshStandardMaterial; water: THREE.MeshStandardMaterial }>;
 
 export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, player, space, elevation = space.position.y, onPortal, qualityTier = "medium", reducedMotion = false, lightState = null }: {
   runtime: WildsSiteRuntimeProjection;
@@ -35,6 +46,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
   const texture = useWildsRockTexture();
   const flowTime = useMemo(() => ({ value: 0 }), []);
   const materials = useMemo<DiscoveryMaterials>(() => ({
+    ...mountainMaterials(texture),
     stone: createWildsMonumentStoneMaterial(texture),
     bronze: new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, roughness: .6, metalness: .68, side: THREE.DoubleSide }),
     light: createMonumentLightMaterial(flowTime, .18),
@@ -77,7 +89,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
       <CaveSurfaces boxes={interiorGeometry.ceilings} role="ceiling" player={player} elevation={elevation} />
       {interiorGeometry.waters.map((water) => <mesh key={water.id} name={water.id} position={[water.center.x - player.x, water.center.y + water.halfExtents.y - elevation, water.center.z - player.z]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[water.halfExtents.x * 2, water.halfExtents.z * 2]} />
-        <meshPhysicalMaterial color="#197c9d" emissive="#0f4d67" emissiveIntensity={0} opacity={.56} roughness={.16} side={2} transparent />
+        <meshPhysicalMaterial onBeforeCompile={blendWildsPool} alphaTest={.001} color="#197c9d" emissive="#0f4d67" emissiveIntensity={0} opacity={.56} roughness={.16} side={2} transparent />
       </mesh>)}
       {exit && lower ? <>
         <group position={[exit.x - player.x + (crossing ? nearUpper ? -.67 : 1.53 : 0), exit.y - elevation + 1, exit.z - player.z]} rotation={[0, crossing ? nearUpper ? Math.PI / 2 : -Math.PI / 2 : 0, 0]}>
@@ -105,7 +117,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
       const dug = site.key.startsWith("wildz.burrow.site.v1:");
       const visuals = visualsBySite.get(site.key)!;
       return <group key={site.key} name={`discovery-site:${site.key}`} position={[x, site.entrance.y - elevation, z]} userData={{ lod: approach.lod, physical: approach.physical, siteKey: approach.siteKey }}>
-        {site.mountain ? visuals.mountainSurfaces.map((surface) => <MountainSurface distant={approach.lod === "distant"} key={surface.id} site={site} surface={surface} />) : approach.lod === "distant" ? <mesh name={`discovery-site-beacon:${site.key}`} position={[0, 2.4, 0]}>
+        {site.mountain ? visuals.mountainSurfaces.map((surface) => <MountainSurface materials={materials} distant={approach.lod === "distant"} key={surface.id} site={site} surface={surface} />) : approach.lod === "distant" ? <mesh name={`discovery-site-beacon:${site.key}`} position={[0, 2.4, 0]}>
           <ringGeometry args={[.32, .48, 20]} /><meshBasicMaterial color="#7fe8c4" opacity={.58} side={2} transparent /></mesh> : null}
         {crossing && distance < 118 ? <FernveilCrossing site={site} physical={runtime.physical} material={materials.stone} /> : null}
         {crossing && !portalCue && distance >= 13 && distance <= 72 ? <Html center position={[2.2, 7.45, 1.8]} zIndexRange={[6, 0]} pointerEvents="none">
@@ -116,7 +128,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
             <WaterfallFlow site={wildsSpillwaySite(site, runtime.physical)} pool={water} materials={materials} qualityTier={qualityTier} physical={runtime.physical} />
           </group> : <mesh key={water.id} name={water.id} position={[water.x - site.entrance.x, water.y - site.entrance.y, water.z - site.entrance.z]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[water.width, water.depth]} />
-          <meshPhysicalMaterial color="#2395ad" emissive="#155c73" emissiveIntensity={.18} opacity={.58} roughness={.14} side={2} transparent />
+          <meshPhysicalMaterial onBeforeCompile={blendWildsPool} alphaTest={.001} color="#2395ad" emissive="#155c73" emissiveIntensity={.18} opacity={.58} roughness={.14} side={2} transparent />
         </mesh>) : null}
         {portal && approach.lod !== "distant" ? <>
           <group position={[portal.position.x - site.entrance.x - (crossing ? 1.4 : 0), portal.position.y - site.entrance.y + (crossing ? .34 : 1), portal.position.z - site.entrance.z]} rotation={[0, crossing ? Math.PI / 2 : 0, 0]}>
@@ -168,19 +180,16 @@ const FernveilCrossing = memo(function FernveilCrossing({ site, physical, materi
   return <mesh name="fernveil-falls-limestone" geometry={geometry} material={material} castShadow receiveShadow />;
 });
 
-const MountainSurface = memo(function MountainSurface({ distant, site, surface }: {
+const MountainSurface = memo(function MountainSurface({ distant, site, surface, materials }: {
+  materials: DiscoveryMaterials;
   distant: boolean;
   site: WildsDiscoverySiteProjection;
   surface: ReturnType<typeof projectWildsDiscoverySiteVisuals>["mountainSurfaces"][number];
 }) {
-  const texture = useWildsRockTexture();
-  const material = useMemo(() => new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, roughness: .98, side: 2 }), [texture]);
   const geometry = useMemo(() => createWildsDiscoveryMountainGeometry(surface, site.entrance), [site, surface]);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  useEffect(() => () => material.dispose(), [material]);
-  return <mesh castShadow={!distant} geometry={geometry} name={surface.id} receiveShadow>
-    <primitive attach="material" object={material} />
-  </mesh>;
+  return <mesh renderOrder={-2} customDepthMaterial={materials.shadow} material={materials.rock}
+    castShadow={!distant} geometry={geometry} name={surface.id} receiveShadow />;
 });
 
 const WaterfallFlow = memo(function WaterfallFlow({ site, pool, materials, qualityTier,physical }: { pool: WildsDiscoveryWaterSurface; site: WildsDiscoverySiteProjection; materials: DiscoveryMaterials; qualityTier: WildsQualityTier;physical:WildsSiteRuntimeProjection['physical'] }) {

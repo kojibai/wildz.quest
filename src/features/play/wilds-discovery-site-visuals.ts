@@ -10,6 +10,7 @@ export type WildsDiscoveryMountainSurface = Readonly<{
   rows: number;
   positions: readonly number[];
   indices: readonly number[];
+  relief: readonly number[];
 }>;
 
 export type WildsDiscoveryWaterSurface = Readonly<{
@@ -32,9 +33,9 @@ function mountainSurface(field: WildsMountainField): WildsDiscoveryMountainSurfa
   const positions: number[] = [];
   const indices: number[] = [];
   for (const node of field.nodes) positions.push(node.x, node.topY, node.z);
-  function flat(index: number, y: number) {
+  function flat(index: number) {
     const node = field.nodes[index]!;
-    return node.baseY === y && node.topY === y;
+    return node.baseY === node.topY;
   }
   for (let row = 0; row < field.rows - 1; row += 1) {
     for (let column = 0; column < field.columns - 1; column += 1) {
@@ -42,9 +43,9 @@ function mountainSurface(field: WildsMountainField): WildsDiscoveryMountainSurfa
       const northeast = northwest + 1;
       const southwest = northwest + field.columns;
       const southeast = southwest + 1;
-      // Leave flat ground visible instead of drawing coplanar rock over it.
-      const y = field.nodes[northwest]!.topY;
-      if (flat(northwest,y) && flat(northeast,y) && flat(southwest,y) && flat(southeast,y)) continue;
+      // A rolling meadow can have four different heights and no added
+      // relief. Its own ground mesh already covers the entire cell.
+      if (flat(northwest) && flat(northeast) && flat(southwest) && flat(southeast)) continue;
       indices.push(northwest, southwest, northeast, northeast, southwest, southeast);
     }
   }
@@ -55,6 +56,7 @@ function mountainSurface(field: WildsMountainField): WildsDiscoveryMountainSurfa
     columns: field.columns,
     rows: field.rows,
     positions: Object.freeze(positions),
+    relief: Object.freeze(field.nodes.map(node => node.topY - node.baseY)),
     indices: Object.freeze(indices)
   });
 }

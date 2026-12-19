@@ -26,13 +26,12 @@ import {
 import { atlasScaleBar, atlasCameraFrame, atlasCameraOpeningFrame, atlasCameraOpeningLimits, preserveWildsAtlasCameraLimits, rebaseWildsAtlasCameraPose, resolveWildsAtlasCameraPose, translateWildsAtlasCamera, wildsAtlasCameraFar, wildsAtlasRotateSpeed, wildsAtlasTwistDelta } from "./wilds-atlas-camera";
 import { useCreationRenderMaterials, WildsCreationDraftMesh, WildsCreationRenderPages } from "./creation/WildsCreationPreview";
 import type { CreationPoint } from "./creation/types";
+import { GOLDEN_ANGLE } from "./wilds-natural-form";
 import type { WildsAtlasBuildPreview } from "./WildsAtlasBuilder";
 import { selectWildsAtlasBuildingMeshes, type WildsAtlasBuildingMesh, type WildsAtlasBuildingSource } from "./wilds-atlas-building-meshes";
 
 type AtlasInstruments = (north: number, scale: ReturnType<typeof atlasScaleBar>) => void;
 
-const PHI = (1 + Math.sqrt(5)) / 2;
-const GOLDEN_ANGLE = Math.PI * 2 / (PHI * PHI);
 const ATLAS_MAX_TERRAIN_VERTICES = 16_384;
 const ATLAS_MAX_TERRAIN_TILES = 96;
 const ATLAS_MAX_DETAIL_INSTANCES = 384;

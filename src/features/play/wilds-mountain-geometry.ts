@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { INV_PHI, wildsSurfaceGLSL } from "./wilds-natural-form";
 import type { WildsDiscoveryMountainSurface } from "./wilds-discovery-site-visuals";
 import { applyWildsRockUV } from "./wilds-rock-material";
 import { WILDS_TERRAIN_MIN_ELEVATION } from "./wilds-terrain-authority";
@@ -49,11 +50,21 @@ export function createWildsDiscoveryMountainGeometry(surface: WildsDiscoveryMoun
     points[i + 1] = positions[i + 1]! - origin.y;
     points[i + 2] = positions[i + 2]! - origin.z;
   }
+  const radius = new Float32Array(points.length / 3 * 2);
+  for (let i = 0; i < positions.length / 3; i++) {
+    radius[i * 2] = 2 * (i % columns) / (columns - 1) - 1;
+    radius[i * 2 + 1] = 2 * Math.floor(i / columns) / (rows - 1) - 1;
+  }
+  const rise = new Float32Array(points.length / 3);
+  rise.set(surface.relief);
   const triangles = new Uint32Array(indices.length + edges.length * 3);
   triangles.set(indices);
   for (let i = 0; i < edges.length; i++) {
     const source = edges[i]! * 3;
     const target = positions.length + i * 6;
+    // Match each skirt endpoint to its own upper vertex. A genuine
+    // precipice stays closed all the way down, even over a lake.
+    rise[target / 3] = rise[target / 3 + 1] = rise[source / 3]!;
     points[target] = points[target + 3] = points[source]!;
     points[target + 1] = points[source + 1]!;
     points[target + 2] = points[target + 5] = points[source + 2]!;
@@ -65,6 +76,8 @@ export function createWildsDiscoveryMountainGeometry(surface: WildsDiscoveryMoun
   }
   const mesh = new THREE.BufferGeometry();
   mesh.setAttribute("position", new THREE.BufferAttribute(points, 3));
+  mesh.setAttribute("ridgeRadius", new THREE.BufferAttribute(radius, 2));
+  mesh.setAttribute("ridgeRise", new THREE.BufferAttribute(rise, 1));
   mesh.setIndex(new THREE.BufferAttribute(triangles, 1));
   mesh.computeVertexNormals();
   const flat = mesh.toNonIndexed();
@@ -89,3 +102,37 @@ export function createWildsDiscoveryMountainGeometry(surface: WildsDiscoveryMoun
   flat.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
   return applyWildsRockUV(flat);
 }
+
+// Draw over the actual weathered ground before water and other transparent
+// effects. Interpolate metres of rise, not vertex opacity, so a steep first
+// triangle doesn't turn a whole cliff translucent.
+export const blendWildsFoothills: THREE.Material["onBeforeCompile"] = shader => {
+  shader.vertexShader = `attribute float ridgeRise;
+    attribute vec2 ridgeRadius;
+    varying vec3 vFoothill;
+    varying vec2 vRidgeRadius;
+  ` + shader.vertexShader.replace("#include <begin_vertex>", `
+    #include <begin_vertex>
+    vRidgeRadius = ridgeRadius;
+    vFoothill = vec3(position.xz * (6.28318530718 / 192.), ridgeRise);
+  `);
+  shader.fragmentShader = `varying vec3 vFoothill;
+    varying vec2 vRidgeRadius;
+    ${wildsSurfaceGLSL}
+  ` + shader.fragmentShader.replace("#include <alphatest_fragment>", `
+    // Recover the rounded footprint between the sparse physical samples.
+    // Only shallow foothills use the taper. Keep cliffs and skirts solid.
+    float grain = wildsVariation(vFoothill.xy);
+    float shoulder = ${INV_PHI} * (1. + .42 * grain);
+    float rim = smoothstep(.78, .98, length(vRidgeRadius) + .034 * grain);
+    float coverage = smoothstep(.06, shoulder + .1, vFoothill.z)
+      * (1. - rim * (1. - smoothstep(.2, .55, vFoothill.z)));
+    #ifdef DEPTH_PACKING
+      // Shadow maps do not blend. Only cast from the solid inner slope.
+      if (coverage < .95) discard;
+    #else
+      diffuseColor.a *= coverage;
+      #include <alphatest_fragment>
+    #endif
+  `);
+};

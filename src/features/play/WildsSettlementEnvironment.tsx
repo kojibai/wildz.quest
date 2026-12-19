@@ -1,5 +1,7 @@
 "use client";
 
+import { useWildsGroundTexture } from "./wilds-ground-texture";
+import { blendWildsPath, blendWildsPool } from "./wilds-soft-banks";
 import { useFrame } from "@react-three/fiber";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { Html } from "@react-three/drei";
@@ -52,7 +54,7 @@ export function WildsSettlementEnvironment({
 
   return (
     <group name="wayfinder-hollow-settlement" position={[relative.x, 0, relative.z]}>
-      <SettlementPaths material={materials.stone} />
+      <SettlementPaths />
       <TrailGate geometry={geometry} materials={materials} />
       <DawnCommons geometry={geometry} materials={materials} />
       <MosslightAtelier geometry={geometry} materials={materials} includeLight={includeLight} />
@@ -70,15 +72,26 @@ function SharedMesh({ geometry, material, ...props }: { geometry: THREE.BufferGe
   return <mesh {...props}><primitive attach="geometry" object={geometry} /><primitive attach="material" object={material} /></mesh>;
 }
 
-const SettlementPaths = memo(function SettlementPaths({ material }: { material: THREE.Material }) {
+const SettlementPaths = memo(function SettlementPaths() {
+  const grain = useWildsGroundTexture();
+  const [commons, trail] = useMemo(() => [blendWildsPool, blendWildsPath].map((blend, index) => {
+    const paving = new THREE.MeshStandardMaterial({
+      map: grain, color: new THREE.Color(1.62, 1.44, 1.16), roughness: .94,
+      opacity: .86, transparent: true, alphaTest: .001
+    });
+    paving.onBeforeCompile = blend;
+    paving.customProgramCacheKey = () => "wilds-paving-" + index;
+    return paving;
+  }), [grain]);
+  useEffect(() => () => { commons.dispose(); trail.dispose(); }, [commons, trail]);
   return <group name="settlement-path-network">
-    <mesh position={[0, .015, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[3.25, 40]} /><primitive attach="material" object={material} /></mesh>
+    <mesh position={[0, .015, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[3.25, 40]} /><primitive attach="material" object={commons} /></mesh>
     {[
       { position: [3.8, .02, 4.2] as const, rotation: -Math.PI / 4, length: 11 },
       { position: [-3.2, .02, -1.4] as const, rotation: Math.PI / 2.7, length: 7.4 },
       { position: [3.2, .02, -1.6] as const, rotation: -Math.PI / 2.7, length: 7.2 },
       { position: [0, .02, -4.5] as const, rotation: 0, length: 9 }
-    ].map((path, index) => <mesh key={index} position={path.position} rotation={[-Math.PI / 2, 0, path.rotation]}><planeGeometry args={[1.15, path.length]} /><primitive attach="material" object={material} /></mesh>)}
+    ].map((path, index) => <mesh key={index} position={path.position} rotation={[-Math.PI / 2, 0, path.rotation]}><planeGeometry args={[1.42, path.length]} /><primitive attach="material" object={trail} /></mesh>)}
   </group>;
 });
 

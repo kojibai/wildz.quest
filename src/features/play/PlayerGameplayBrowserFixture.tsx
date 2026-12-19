@@ -111,7 +111,8 @@ function PreparedFixture() {
       : undefined;
     const prey = route === 'hunt' ? projectWildsWildAnimals({ player: { x: 4995, z: 4999 }, radius: 25, kaiUPulse: observeWildsKaiUPulse() })[0] : undefined;
     const regionalStart = regionalLedge ? { x: regionalLedge.x + Math.sin(regionalLedge.heading) * .56, z: regionalLedge.z + Math.cos(regionalLedge.heading) * .56 } : undefined;
-    const plateau = route === 'highland' ? { x: 1137.4, z: -850.85 } : undefined;
+    const plateau = route === 'highland' ? { x: 1137.4, z: -850.85 }
+      : route === 'moonwater-meadow' ? { x: 6130, z: -38339 } : undefined;
     const trainerStart = route === 'trainers' ? projectSagaTrainers({
       saga: projectWildsSaga({
         moment: resolveWildsRuntimeKaiMoment({mode:"local",uPulse:observeWildsKaiUPulse(),cursor:null}),

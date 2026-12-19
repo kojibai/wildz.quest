@@ -1,3 +1,4 @@
+import { GROUND_CLEARANCE } from "./wilds-natural-form";
 import type { WildsWorldAddress } from "./wilds-world-address";
 import { originKey } from "./wilds-world-frame";
 import { frameShape } from "./wilds-addressed-terrain";
@@ -19,6 +20,8 @@ export type WildsTerrainMeshVertex = {
 };
 
 export type WildsTerrainWaterLayer = {
+  /** Optional render-only (signed depth, swell amplitude) pairs. */
+  shore?: readonly number[];
   positions: readonly number[];
   normals: readonly number[];
   indices: readonly number[];
@@ -311,7 +314,8 @@ export function buildWildsTerrainWaterProjection(
   radius: number,
   segments: number,
   terrainPads: readonly WildsConstructionTerrainPad[] = [],
-  layout: "cells" | "indexed" = "cells", frame?: WildsWorldAddress
+  layout: "cells" | "indexed" = "cells", frame?: WildsWorldAddress,
+  groundPositions?: Float32Array
 ): WildsTerrainWaterProjection {
   terrainPads = wildsConstructionGradingPads(terrainPads);
   if (!Number.isInteger(radius) || radius < 0 || radius > 4) throw new Error("wilds_terrain_water_radius_invalid");
@@ -321,8 +325,35 @@ export function buildWildsTerrainWaterProjection(
     z: (centerTileZ - radius) * WILDS_TERRAIN_TILE_SIZE
   };
   const waterline = WILDS_WATERLINE_ELEVATION;
-  const shallow = { positions: [] as number[], normals: [] as number[], indices: [] as number[] };
-  const deep = { positions: [] as number[], normals: [] as number[], indices: [] as number[] };
+  const layerBuffers = () => ({
+    positions: [] as number[], normals: [] as number[], indices: [] as number[],
+    ...(groundPositions ? { shore: [] as number[] } : {})
+  });
+  const shallow = layerBuffers(), deep = layerBuffers();
+  // Both projections visit tiles and corners in row-major order, including
+  // the fine graded grid. Read the displayed bed without sampling it again.
+  let base = 0;
+  const size = WILDS_TERRAIN_TILE_SIZE;
+  // Pin only the perimeter of graded tiles. Adjacent coarse tiles must
+  // agree even at a four-way corner, independently of streaming order.
+  const fine = new Set<number>();
+  const span = 2 * radius + 1;
+  if (terrainPads.length && segments < 32) {
+    for (let row = 0; row < span; row++) for (let col = 0; col < span; col++) {
+      const x = origin.x + col * size, z = origin.z + row * size;
+      if (wildsConstructionTerrainPadsInBounds(terrainPads, x, z, x + size, z + size).length) fine.add(row * span + col);
+    }
+  }
+  function pinnedAt(x: number, z: number) {
+    if (!fine.size || (x % size && z % size)) return false;
+    const col = Math.floor(x / size), row = Math.floor(z / size);
+    for (let j = row - (z % size ? 0 : 1); j <= row; j++) {
+      for (let i = col - (x % size ? 0 : 1); i <= col; i++) {
+        if (i >= 0 && i < span && fine.has(j * span + i)) return true;
+      }
+    }
+    return false;
+  }
 
   // Share adjacent corners within each tile and water layer. Store index + 1
   // so the same two scratch tables can be cleared and reused for every tile.
@@ -330,6 +361,12 @@ export function buildWildsTerrainWaterProjection(
   const near = new Uint32Array(capacity), far = new Uint32Array(capacity);
   function corner(layer: typeof shallow, table: Uint32Array, key: number, x: number, z: number) {
     if (table[key]) return table[key] - 1;
+    if (groundPositions && layer.shore) {
+      const bed = groundPositions[(base + key) * 3 + 1]! - GROUND_CLEARANCE;
+      // With grading a fine tile can meet a coarse one. Pin their common
+      // edge only when a second resolution is present.
+      layer.shore.push(waterline - bed, pinnedAt(x, z) ? 0 : 1);
+    }
     layer.normals.push(0,1,0);
     const next = layer.positions.push(x, waterline, z) / 3;
     if (capacity) table[key] = next;
@@ -338,9 +375,8 @@ export function buildWildsTerrainWaterProjection(
 
   for (let tileZ = centerTileZ - radius; tileZ <= centerTileZ + radius; tileZ += 1) {
     for (let tileX = centerTileX - radius; tileX <= centerTileX + radius; tileX += 1) {
-      const affected = wildsConstructionTerrainPadsInBounds(terrainPads, tileX * WILDS_TERRAIN_TILE_SIZE, tileZ * WILDS_TERRAIN_TILE_SIZE,
-        (tileX + 1) * WILDS_TERRAIN_TILE_SIZE, (tileZ + 1) * WILDS_TERRAIN_TILE_SIZE).length > 0;
-      const tileSegments = affected ? Math.max(32, segments) : segments, cellSize = WILDS_TERRAIN_TILE_SIZE / tileSegments;
+      const affected = fine.has((tileZ - centerTileZ + radius) * span + tileX - centerTileX + radius);
+      const tileSegments = affected ? 32 : segments, cellSize = WILDS_TERRAIN_TILE_SIZE / tileSegments;
       const surfaces = cachedWaterSurfaces(tileX, tileZ, tileSegments, cellSize, frame);
       const stride = tileSegments + 1;
       near.fill(0,0,stride*stride);
@@ -361,8 +397,10 @@ export function buildWildsTerrainWaterProjection(
           layer.indices.push(a,b,c,c,b,d);
         }
       }
+      base += stride * stride;
     }
   }
+  if (groundPositions && base * 3 !== groundPositions.length) throw Error("wilds_water_ground_grid_mismatch");
   return { origin, waterline, shallow, deep };
 }
 
