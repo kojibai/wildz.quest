@@ -422,7 +422,7 @@ export function WildsWorldCanvas({
         <WildsGraphicsLifecycle />
         {onFrameSample ? <WildsFrameReporter onFrameSample={onFrameSample} /> : null}
         <Suspense fallback={null}>
-          <WildsFirstDrawPreparation onPrepared={setStartupPrepared} />
+          <WildsFirstDrawPreparation onPrepared={setStartupPrepared} suspended={!!suspended} />
           <WildsFirstFrame onReady={onWorldReady} />
           {startupPrepared ? <WildsShaderPrewarm /> : null}
           <ImmediateMovementScene scene={scene} expedited={expedited} />

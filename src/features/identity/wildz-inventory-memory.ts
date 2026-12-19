@@ -38,9 +38,12 @@ function isKey(value: unknown): value is CryptoKey {
     && algorithm.hash?.name === "SHA-256" && algorithm.length === 256
     && key.usages?.length === 2 && key.usages.includes("sign") && key.usages.includes("verify");
 }
-function digest(value: string) {
-  return crypto.subtle.digest("SHA-256", bytes(value)).then(buffer =>
-    Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, "0")).join(""));
+const hex = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"));
+async function digest(value: string) {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(value)));
+  let result = "";
+  for (let i = 0; i < hash.length; i++) result += hex[hash[i]];
+  return result;
 }
 async function inventoryDigest(inventory: readonly PortableCardAsset[], pinForRestore = false) {
   // Storage clones retain JSON field order. Reordered or changed bytes simply

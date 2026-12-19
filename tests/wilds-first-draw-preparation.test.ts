@@ -4,13 +4,14 @@ import { Camera, Group, Mesh, Scene, type Object3D, type WebGLRenderer } from "t
 import * as preparation from "../src/features/play/wilds-shader-prewarm";
 
 type Prepare = (renderer: WebGLRenderer, scene: Scene, camera: Camera,
-  schedule: (task: () => void) => () => void, prepared: () => void) => () => void;
+  schedule: (task: () => void) => () => void, prepared: (linked: boolean) => void) => () => void;
 function fixture(supported = true) {
   // Only the external GPU boundary is doubled; no WebGL context exists in Node.
   const scene = new Scene(), camera = new Camera();
   const handles = [{}, {}];
   const programs = handles.map(program => ({ program }));
   const ready = new Set<object>(), queries: object[] = [];
+  const outcomes: boolean[] = [];
   const tasks: { run: () => void; cancelled: boolean }[] = [];
   let submitted = 0, prepared = 0, contextLost = false;
   const renderer = {
@@ -42,9 +43,9 @@ function fixture(supported = true) {
   const start = () => {
     assert.ok("prepareWildsFirstDraw" in preparation, "startup must prepare shaders before the first draw");
     return (preparation.prepareWildsFirstDraw as Prepare)(renderer as unknown as WebGLRenderer,
-      scene, camera, schedule, () => { prepared++; });
+      scene, camera, schedule, linked => { outcomes.push(linked); prepared++; });
   };
-  return { renderer, tasks, handles, ready, queries, start, runNext,
+  return { renderer, tasks, handles, ready, queries, start, runNext, outcomes,
     counts: () => ({ submitted, prepared }), loseContext: () => { contextLost = true; } };
 }
 
@@ -57,12 +58,14 @@ test("first draw waits for GPU completion without reading uniforms, drawing, or 
   assert.equal(f.counts().prepared, 0);
   f.ready.add(f.handles[1]!); f.runNext();
   assert.deepEqual(f.counts(), { submitted: 1, prepared: 1 });
+  assert.deepEqual(f.outcomes, [true]);
   assert.equal(f.tasks.length, 0); stop();
 });
 
 test("browsers without parallel shader support keep their original immediate draw path", () => {
   const f = fixture(false); f.start();
   assert.deepEqual(f.counts(), { submitted: 0, prepared: 1 });
+  assert.deepEqual(f.outcomes, [false]);
   assert.equal(f.tasks.length, 0); assert.equal(f.queries.length, 0);
 });
 
@@ -94,6 +97,7 @@ test("optional preparation failures return control to the normal renderer", () =
 
 test("context loss ends preparation instead of polling indefinitely", () => {
   const f = fixture(); f.start(); f.runNext(); f.loseContext(); f.runNext();
+  assert.deepEqual(f.outcomes, [false]);
   assert.equal(f.counts().prepared, 1); assert.equal(f.tasks.length, 0);
 });
 

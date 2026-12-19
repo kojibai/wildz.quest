@@ -1,7 +1,35 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Scene } from "three";
-import { observeWildsFirstFrame } from "../src/features/play/wilds-first-frame";
+import { drawPreparedWildsFrame, observeWildsFirstFrame } from "../src/features/play/wilds-first-frame";
+
+test("a linked canvas can draw in the completion frame without advancing gameplay or unrelated roots", async () => {
+  const scene = new Scene();
+  const calls: unknown[][] = [];
+  let ready = false, lost = false;
+  const stop = observeWildsFirstFrame(scene, () => { ready = true; });
+  const root = {
+    internal: { active: true }, clock: { elapsedTime: 2.5 },
+    gl: { xr: { isPresenting: false }, getContext: () => ({ isContextLost: () => lost }) },
+    frameloop: "never",
+    advance(...args: unknown[]) { calls.push(args); completeDraw(scene); }
+  } as unknown as Parameters<typeof drawPreparedWildsFrame>[0];
+  drawPreparedWildsFrame({ ...root, frameloop: "always" });
+  drawPreparedWildsFrame({ ...root, frameloop: "demand" });
+  root.internal.active = false;
+  drawPreparedWildsFrame(root);
+  root.internal.active = true;
+  lost = true;
+  drawPreparedWildsFrame(root);
+  lost = false;
+  assert.deepEqual(calls, []);
+  drawPreparedWildsFrame(root);
+  assert.deepEqual(calls, [[2.5, false]]);
+  assert.equal(ready, false);
+  await Promise.resolve();
+  assert.equal(ready, true);
+  stop();
+});
 
 function completeDraw(scene: Scene) {
   scene.onAfterRender(...([] as unknown as Parameters<Scene["onAfterRender"]>));

@@ -14,10 +14,10 @@ export function pinPlainProofData(value: unknown): boolean {
 
 function checkPlainData(value: unknown, seen: WeakSet<object>, pin: boolean): boolean {
   if (value === null || value === undefined) return true;
-  if (typeof value !== "object") return ["string", "number", "boolean"].includes(typeof value);
+  if (typeof value !== "object") return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
   if (immutablePlainObjects.has(value)) return true;
   if (pin) Object.freeze(value);
-  if (!Object.isFrozen(value)) return false;
+  else if (!Object.isFrozen(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   if (Array.isArray(value) ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) return false;
   if (seen.has(value)) return false;

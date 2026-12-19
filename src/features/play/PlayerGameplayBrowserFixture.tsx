@@ -1,5 +1,6 @@
 "use client";
 
+import { createReceizIdIdentity } from "@receiz/sdk";
 import { watchWildzKai } from "../../lib/receiz/wildz-kai";
 import { MORTAL_ARENA_POSITION } from "./wilds-landmarks";
 import { WAYFINDER_HOLLOW } from "./wilds-settlements";
@@ -34,8 +35,8 @@ import type {WildzMarketServiceV128} from '../market/wildz-market-service-v128';
 import type { WildzCrewCustody } from '@/lib/receiz/wildz-artifact-codec';
 
 async function admitFixtureUpload(owner: string, card: ReturnType<typeof sealCollectedCard>) {
-  const [{ createReceizIdIdentity }, { defaultIdentityRepository, defaultContinuityDatabase: database }, upload, codec] = await Promise.all([
-    import('@receiz/sdk'), import('@/lib/receiz/wildz-active-identity'), import('@/lib/receiz/wildz-upload-ownership'), import('@/lib/receiz/wildz-artifact-codec')
+  const [{ defaultIdentityRepository, defaultContinuityDatabase: database }, upload, codec] = await Promise.all([
+    import('@/lib/receiz/wildz-active-identity'), import('@/lib/receiz/wildz-upload-ownership'), import('@/lib/receiz/wildz-artifact-codec')
   ]);
   let session = await defaultIdentityRepository.active();
   if (session?.actorId !== owner) {

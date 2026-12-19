@@ -28,11 +28,26 @@ function restoreAudioSettings(initial?: unknown) {
   return initial ? normalizeWildsAudioSettings(initial) : { ...DEFAULT_WILDS_AUDIO_SETTINGS };
 }
 
-function browserAudioContext() {
-  const AudioContextConstructor = window.AudioContext
-    ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioContextConstructor) throw new Error("Web Audio is unavailable in this browser.");
-  return new AudioContextConstructor() as unknown as WildsAudioContextLike;
+function browserAudioFactory() {
+  let useDefaultConstructor = false;
+  return () => {
+    const Constructor = window.AudioContext
+      ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Constructor) throw new Error("Web Audio is unavailable in this browser.");
+    // Some browsers open the hardware synchronously in new AudioContext().
+    // Create the graph first and connect the same default output asynchronously.
+    if (!useDefaultConstructor && "setSinkId" in Constructor.prototype) {
+      useDefaultConstructor = true;
+      let graph: (AudioContext & { setSinkId(id: string): Promise<void> }) | undefined;
+      try {
+        graph = new Constructor({ sinkId: { type: "none" } } as AudioContextOptions) as typeof graph;
+        if (graph) return { context: graph as unknown as WildsAudioContextLike, output: graph.setSinkId("") };
+      } catch {
+        void graph?.close().catch(() => undefined);
+      }
+    }
+    return new Constructor() as unknown as WildsAudioContextLike;
+  };
 }
 
 function eventKindForPhase(phase: string): WildsVisualEventKind | null {
@@ -89,7 +104,7 @@ export function useWildsPresentation({
     if (!enabled) return;
     audioReadyRef.current = false;
     setAudioReady(false);
-    const runtime = createWildsAudioRuntime(browserAudioContext);
+    const runtime = createWildsAudioRuntime(browserAudioFactory());
     runtimeRef.current = runtime;
     resumeAfterUpdate.current ??= consumeUpdateAudio();
     const remember = () => rememberUpdateAudio(audioReadyRef.current && !audioSettingsRef.current.muted);
@@ -176,6 +191,9 @@ export function useWildsPresentation({
     let cancelled = false;
     let cancelPreparation: (() => void) | undefined;
     const stagePointers = new Set<number>();
+    // Treat the first playable paint as activity too. Before any input the
+    // last gesture is -Infinity, which otherwise opens the device immediately.
+    const visibleAt = performance.now();
     const canPrepare = () => !cancelled && audioInputScope.current.prepareAudio
       && !audioReady && !document.hidden && stagePointers.size === 0;
     const prepare = () => {
@@ -185,7 +203,8 @@ export function useWildsPresentation({
         if (!canPrepare()) return;
         // Native context construction can block the main thread. Let a held
         // movement gesture keep its frame budget until the player pauses.
-        const quietIn = 250 - (performance.now() - lastGameplayInput());
+        const asyncOutput = window.AudioContext && "setSinkId" in window.AudioContext.prototype;
+        const quietIn = 250 - (performance.now() - Math.max(asyncOutput ? -Infinity : visibleAt, lastGameplayInput()));
         if (quietIn > 0) {
           const timer = window.setTimeout(() => { cancelPreparation = undefined; prepare(); }, quietIn);
           cancelPreparation = () => window.clearTimeout(timer);

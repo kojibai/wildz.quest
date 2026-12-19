@@ -26,7 +26,13 @@ import { emitWildsPlaytestEvent } from "@/features/play/wilds-playtest-events";
 import { WildzMarketSheet } from "@/features/market/WildzMarketSheet";
 import type { WildzMarketServiceV128 } from "@/features/market/wildz-market-service-v128";
 import {createWildzMarketPublicBrowseService} from "@/features/market/wildz-market-public-browse";
-import { PlayCampaign } from "@/features/play/PlayCampaign";
+import { createPrewarmedPanel } from "@/features/play/prewarmed-panel";
+import { yieldWildzForeground } from "@/lib/performance/wildz-foreground-yield";
+// React can suspend a movement commit behind stylesheet links added by
+// optional panel warmup. Ship their small CSS modules with the shell instead.
+import "../play/WildsCrewPanel.module.css";
+import "../play/WildsJourneyPanel.module.css";
+import "../wardrobe/welcome.module.css";
 import { generateIdentityBoundWildzCharacter, type WildzCharacterGenesis } from "@/features/identity/wildz-genesis";
 import { applyWildsInput, createOwnerBoundInitialPlayState, initialPlayState, type PlayState } from "@/features/play/game-state";
 import { canonicalPortableCardJson, sha256PortableBasis, type PortableCardAsset } from "@/features/play/portable-card";
@@ -121,6 +127,11 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import {useRouter} from "next/navigation";
 
+// Keep the campaign in the entry bundle for offline opening. Evaluate its
+// module in a separate task while the local database is opening.
+const campaign = createPrewarmedPanel(() =>
+  import(/* webpackMode: "eager" */ "@/features/play/PlayCampaign").then(module => module.PlayCampaign));
+const PlayCampaign = campaign.Panel;
 const loadWildzProfileSheet = () => import("@/features/profile/WildzProfileSheet").then((module) => module.WildzProfileSheet);
 const loadWildzVaultSheet = () => import("@/features/profile/WildzVaultSheet").then((module) => module.WildzVaultSheet);
 const WildzProfileSheet = dynamic(loadWildzProfileSheet, { ssr: false });
@@ -892,6 +903,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   useEffect(() => {
     let active = true;
     const initialize = async () => {
+      void yieldWildzForeground().then(() => active ? campaign.load() : undefined).catch(() => {
+        // The mounted component retries through its own loader.
+      });
       const searchParams = new URLSearchParams(window.location.search);
       const resumeId = searchParams.get("wildzResume");
       if (resumeId) {

@@ -320,10 +320,11 @@ export function audioCuesForTransition(
 }
 
 export function createWildsAudioRuntime(
-  factory: () => WildsAudioContextLike,
+  factory: () => WildsAudioContextLike | { context: WildsAudioContextLike; output: Promise<void> },
   fetcher: (path: string) => Promise<WildsAudioFetchResponse> = (path) => fetch(path)
 ) {
   let context: WildsAudioContextLike | null = null;
+  let output: Promise<void> | undefined;
   let unlocked = false;
   let settings = { ...DEFAULT_WILDS_AUDIO_SETTINGS };
   let destroyed = false;
@@ -339,7 +340,20 @@ export function createWildsAudioRuntime(
   let sceneRequest = 0;
 
   const prepare = () => {
-    if (!destroyed) context ??= factory();
+    if (destroyed || context) return;
+    const created = factory();
+    if ("context" in created && "output" in created) {
+      context = created.context;
+      output = created.output.catch(() => {
+        // Never keep a silent device after a failed default-output switch.
+        if (context !== created.context) return;
+        context = null;
+        void created.context.close().catch(() => undefined);
+      });
+    } else {
+      context = created;
+      output = undefined;
+    }
   };
 
   const preload = async (assetIds: readonly string[]) => {
@@ -645,7 +659,10 @@ export function createWildsAudioRuntime(
       prepare();
       const active=context;
       if (!active) return;
+      const connecting = output;
+      // Call resume inside the gesture even while the device is opening.
       if (active.state !== "running") await active.resume();
+      if (connecting) await connecting;
       if (context===active && !destroyed && (!active.state || active.state==="running")) unlocked=true;
     },
     setSettings(next: WildsAudioSettings) {

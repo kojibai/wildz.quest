@@ -30,7 +30,10 @@ async function prepareEdge() {
 const edge = process.argv.includes("--edge") ? await prepareEdge() : null;
 const dense = process.argv.includes("--dense") ? (await import("./benchmark-construction-plans.mjs")).denseAdditions : null;
 const transcript = process.argv.includes("--transcript");
-for (const [mode, formId, player] of dense ? [
+const startup = process.argv.includes("--startup");
+for (const [mode, formId, player] of startup ? [
+  ["startup", "voltray-1", { x: 6176, z: -34860 }]
+] : dense ? [
   ["dense", "voltray-1", { x: 6176, z: -34860 }]
 ] : edge ? [
   ["edge", "voltray-1", edge.site]
@@ -40,7 +43,7 @@ for (const [mode, formId, player] of dense ? [
   ["flight", "voltray-1", { x: 6176, z: -34860 }],
   ["swim", "ledgerfox-1", { x: 4996, z: 4932 }]
 ]) {
-  const inventory = Array.from({ length: 256 }, (_, i) => sealCollectedCard({
+  const inventory = Array.from({ length: startup ? 1000 : 256 }, (_, i) => sealCollectedCard({
     formId, ownerReceizId: "keeper", encounterId: "pressure:" + i, capturedAt: exportedAt
   }));
   inventory[0] = admitLegacyCard(inventory[0], exportedAt);

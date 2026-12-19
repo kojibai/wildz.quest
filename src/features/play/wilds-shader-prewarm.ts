@@ -26,16 +26,16 @@ export function prepareWildsFirstDraw(
   scene: Scene,
   camera: Camera,
   schedule: (task: () => void) => () => void,
-  onPrepared: () => void
+  onPrepared: (linked: boolean) => void
 ): () => void {
   let cancelled = false, finished = false;
   let cancelScheduled: (() => void) | undefined;
   let pending: WebGLProgram[] = [];
-  const finish = () => {
+  const finish = (linked = false) => {
     if (cancelled || finished) return;
     finished = true;
     pending = [];
-    onPrepared();
+    onPrepared(linked);
   };
   const stop = () => { cancelled = true; cancelScheduled?.(); pending = []; };
   try {
@@ -51,7 +51,7 @@ export function prepareWildsFirstDraw(
         const live = new Set(renderer.info.programs?.map(program => program.program));
         pending = pending.filter(program => live.has(program)
           && !context.getProgramParameter(program, extension.COMPLETION_STATUS_KHR));
-        if (pending.length === 0) finish();
+        if (pending.length === 0) finish(true);
         else cancelScheduled = schedule(check);
       } catch { finish(); }
     };

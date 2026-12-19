@@ -7,6 +7,40 @@ import { createWildsAudioRuntime } from "../src/features/play/wilds-audio";
 const memory = { activeProgramId: null, enteredAt: 0, recent: [] } as const;
 
 describe("Wilds adaptive audio director", () => {
+  it("resumes within the gesture and waits for the default device before playback", async () => {
+    for (const fail of [false, true]) {
+      let resumes = 0, closes = 0, attempts = 0;
+      let finish!: () => void;
+      const output = new Promise<void>((resolve, reject) => {
+        finish = () => fail ? reject(Error("device unavailable")) : resolve();
+      });
+      const runtime = createWildsAudioRuntime(() => {
+        const context = {
+          currentTime: 0, destination: {},
+          resume: async () => { resumes++; }, close: async () => { closes++; },
+          createGain: () => assert.fail(), createOscillator: () => assert.fail()
+        };
+        return ++attempts === 1 ? { context, output } : context;
+      });
+      runtime.prepare();
+      const unlocking = runtime.unlock();
+      assert.equal(resumes, 1);
+      await Promise.resolve();
+      assert.equal(runtime.isRunning(), false);
+      finish();
+      await unlocking;
+      assert.equal(runtime.isRunning(), !fail);
+      if (fail) {
+        assert.equal(closes, 1);
+        assert.equal(runtime.isPrepared(), false);
+        await runtime.unlock();
+        assert.equal(runtime.isRunning(), true);
+      }
+      await runtime.destroy();
+      assert.equal(closes, attempts);
+    }
+  });
+
   it("retains fallback ambience and avoids repeated offline scene fetches until reconnect", async () => {
     let online = false, attempts = 0, stopped = 0;
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
