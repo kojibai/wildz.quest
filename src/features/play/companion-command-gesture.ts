@@ -3,7 +3,9 @@ export type CompanionGesturePoint = Readonly<{ x: number; y: number }>;
 export const COMPANION_HOLD_MS = 420;
 export const COMPANION_TAP_SLOP_PX = 10;
 export const COMPANION_AXIS_LOCK_PX = 18;
-export const COMPANION_CYCLE_PX = 44;
+// A thumb starting on the right half can have only ~30px before the
+// viewport edge. Still require a deliberate drag beyond axis lock.
+export const COMPANION_CYCLE_PX = 28;
 export const COMPANION_DRAWER_PX = 54;
 export type CompanionGestureMode = "pending" | "horizontal" | "vertical" | "quick-actions" | "cancelled";
 

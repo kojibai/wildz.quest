@@ -128,10 +128,16 @@ export function WildsCompanionCommand({
     setMode("pending");
   };
 
-  const pointerPoint = (event: ReactPointerEvent<HTMLButtonElement>) => ({ x: event.clientX, y: event.clientY });
+  const pointerPoint = (event: Pick<PointerEvent, "clientX" | "clientY">) => ({ x: event.clientX, y: event.clientY });
 
   const onPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!activeEntry || activePointerIdRef.current !== null) return;
+    if (!activeEntry) return;
+    if (activePointerIdRef.current !== null) {
+      // A new primary touch means the previous touch sequence ended, even
+      // if the OS swallowed its release. Never let a second finger take over.
+      if (event.pointerId !== activePointerIdRef.current && !(event.pointerType === "touch" && event.isPrimary)) return;
+      cancelAllInteractions();
+    }
     event.preventDefault();
     activePointerIdRef.current = event.pointerId;
     pointerCaptureTargetRef.current = event.currentTarget;
@@ -159,25 +165,19 @@ export function WildsCompanionCommand({
     if (moved.mode !== "pending") clearHold();
   };
 
-  const finishPointer = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (activePointerIdRef.current !== event.pointerId) return;
+  const finishPointer = (event?: Pick<PointerEvent, "pointerId" | "clientX" | "clientY" | "type">) => {
+    if (event && activePointerIdRef.current !== event.pointerId) return;
     const gesture = gestureRef.current;
     if (!gesture) return;
     clearHold();
     gestureRef.current = null;
     releaseActivePointerCapture();
-    consume(releaseCompanionGesture(gesture, pointerPoint(event), performance.now()));
+    consume(event?.type === "pointerup"
+      ? releaseCompanionGesture(gesture, pointerPoint(event), performance.now())
+      : cancelCompanionGesture(gesture));
   };
 
-  const cancelPointer = (event?: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event && activePointerIdRef.current !== event.pointerId) return;
-    if (!gestureRef.current) return;
-    clearHold();
-    const gesture = gestureRef.current;
-    gestureRef.current = null;
-    releaseActivePointerCapture();
-    consume(cancelCompanionGesture(gesture));
-  };
+  const cancelPointer = (event?: ReactPointerEvent<HTMLButtonElement>) => finishPointer(event);
 
   const cancelAllInteractions = () => {
     clearHold();
@@ -188,12 +188,30 @@ export function WildsCompanionCommand({
     setQuickActionsOpen(false);
     setMode("pending");
   };
-  const cancelAllInteractionsRef = useRef(cancelAllInteractions);
-  cancelAllInteractionsRef.current = cancelAllInteractions;
+  const handlers = useRef({ finishPointer, cancelAllInteractions });
+  handlers.current = { finishPointer, cancelAllInteractions };
 
   useEffect(() => {
-    cancelAllInteractionsRef.current();
+    handlers.current.cancelAllInteractions();
   }, [cancelSignal]);
+
+  useEffect(() => {
+    // Like the D-pad, own the release even if capture failed and the
+    // finger lifted outside the button. Only the initiating pointer counts.
+    const capture = { capture: true };
+    const end = (event: PointerEvent) => handlers.current.finishPointer(event);
+    const interrupt = () => handlers.current.cancelAllInteractions();
+    document.addEventListener("pointerup", end, capture);
+    document.addEventListener("pointercancel", end, capture);
+    window.addEventListener("blur", interrupt);
+    window.addEventListener("pagehide", interrupt);
+    return () => {
+      document.removeEventListener("pointerup", end, capture);
+      document.removeEventListener("pointercancel", end, capture);
+      window.removeEventListener("blur", interrupt);
+      window.removeEventListener("pagehide", interrupt);
+    };
+  }, []);
 
   useEffect(() => {
     if (!quickActionsOpen) return;
@@ -250,10 +268,8 @@ export function WildsCompanionCommand({
       disabled={!activeEntry}
       onKeyDown={onKeyDown}
       onLostPointerCapture={cancelPointer}
-      onPointerCancel={cancelPointer}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={finishPointer}
       ref={(button) => {
         commandButtonRef.current = button;
         onCommandButtonReady?.(button);

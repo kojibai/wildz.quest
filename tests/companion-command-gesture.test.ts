@@ -57,3 +57,10 @@ test("keyboard activation mirrors tap and keeps roster expansion explicit", () =
   assert.equal(companionCommandKeyResult("ArrowRight"), "cycle-next");
   assert.equal(companionCommandKeyResult("a"), null);
 });
+
+test("edge-limited thumb swipes cycle in either direction without treating small drifts as swipes", () => {
+  const start = createCompanionGesture({ x: 356, y: 790 }, 0);
+  assert.equal(releaseCompanionGesture(start, { x: 389, y: 784 }, 90).kind, "cycle-next");
+  assert.equal(releaseCompanionGesture(start, { x: 324, y: 793 }, 90).kind, "cycle-previous");
+  assert.equal(releaseCompanionGesture(start, { x: 376, y: 791 }, 90).kind, "cancel");
+});
