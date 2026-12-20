@@ -298,7 +298,7 @@ export function verifyWildsWorldAdmittedSource(entry: WildsWorldOutboxEntry, con
   const source = entry.admittedSource;
   if (!source || source.events.length !== 1) throw new Error("wilds_world_admitted_source_required");
   const event = source.events[0]!;
-  const constructionKinds: Record<string, string> = { "creation.construct": "creation.constructed", "creation.evolve": "creation.evolved", "creation.action":"creation.acted", "construction.component.maintain": "construction.component_maintained", "construction.project.create": "construction.project_created", "construction.component.place": "construction.component_placed", "construction.burrow.dig": "construction.burrow_dug", "construction.component.adjust": "construction.component_adjusted", "construction.component.deposit": "construction.material_contributed", "construction.component.work": "construction.work_contributed" };
+  const constructionKinds: Record<string, string> = { "camp.torch.light": "camp.torch_lit", "creation.construct": "creation.constructed", "creation.evolve": "creation.evolved", "creation.action":"creation.acted", "construction.component.maintain": "construction.component_maintained", "construction.project.create": "construction.project_created", "construction.component.place": "construction.component_placed", "construction.burrow.dig": "construction.burrow_dug", "construction.component.adjust": "construction.component_adjusted", "construction.component.deposit": "construction.material_contributed", "construction.component.work": "construction.work_contributed" };
   const command = entry.command;
   const civic = isWildsCivicCommand(command);
   const expectedKind = civic ? wildsCivicEventKind(command) : constructionKinds[command.type];
@@ -309,6 +309,10 @@ export function verifyWildsWorldAdmittedSource(entry: WildsWorldOutboxEntry, con
     if (!payload?.command || canonicalPortableCardJson(payload.command) !== canonicalPortableCardJson(entry.command)) throw new Error("wilds_world_admitted_source_mismatch");
   } else if ((event.payload as { commandDigest?: unknown } | null)?.commandDigest !== constructionProofDigest(entry.command)) {
     throw new Error("wilds_world_admitted_source_mismatch");
+  }
+  if(command.type==="camp.torch.light"){
+    const payload=event.payload as {lotId:string;lotHead:string};
+    if(payload.lotId!==command.lotId || payload.lotHead!==command.lotHead)throw Error("wilds_world_admitted_source_mismatch");
   }
   const base = source.checkpoint ? replayWildsWorld([], source.checkpoint) : context;
   if (!base) throw new Error("wilds_world_source_anchor_missing");
@@ -460,7 +464,8 @@ export function preserveWildsConstructionHistory(current: WildsWorldProjection, 
     if (!next || (!same(prior, next) && !next.priorHeads.includes(prior.head))) return current;
   }
   for (const [lotId, consumption] of Object.entries(current.consumedMaterialLots)) {
-    if (consumption.startsWith("repair:") && candidate.consumedMaterialLots[lotId] !== consumption) return current;
+    if ((consumption.startsWith("repair:") || current.constitutionalCommandReceipts?.[consumption]?.type==="camp.torch.light")
+      && candidate.consumedMaterialLots[lotId] !== consumption) return current;
   }
   for(const [id,p] of Object.entries(current.burrows??{}))if(!same(p,candidate.burrows?.[id]))return current;
   const merged = mergeWildsConstructionPersistence(current,candidate);

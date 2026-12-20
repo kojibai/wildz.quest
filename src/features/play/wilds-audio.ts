@@ -34,6 +34,8 @@ export type WildsAudioCue =
   | "settlement-arrival"
   | "settlement-service"
   | "route-step"
+  | "companion-fold"
+  | "companion-arrive"
   | "route-complete"
   | "foliage-surge"
   | "ecology-rumor"
@@ -192,6 +194,8 @@ const CUE_VOICES: Readonly<Record<WildsAudioCue, CueVoice>> = {
   "settlement-arrival": { frequency: 294, endFrequency: 784, duration: 0.82, gain: 0.16, type: "triangle" },
   "settlement-service": { frequency: 587, endFrequency: 988, duration: 0.42, gain: 0.13, type: "sine" },
   "route-step": { frequency: 440, endFrequency: 554, duration: 0.16, gain: 0.1, type: "triangle" },
+  "companion-fold": { frequency: 98, endFrequency: 1568, duration: .46, gain: .16, type: "triangle" },
+  "companion-arrive": { frequency: 392, endFrequency: 49, duration: .82, gain: .24, type: "sine" },
   "route-complete": { frequency: 523, endFrequency: 1_176, duration: 0.72, gain: 0.17, type: "sine" },
   "foliage-surge": { frequency: 170, endFrequency: 390, duration: 0.34, gain: 0.11, type: "sawtooth" },
   "ecology-rumor": { frequency: 196, endFrequency: 294, duration: 0.55, gain: 0.09, type: "sine" },
@@ -441,6 +445,11 @@ export function createWildsAudioRuntime(
       oscillator.stop(now + voice.duration);
     };
     synth();
+    if (cue === "companion-fold") synth(1.5,.04,.45);
+    if (cue === "companion-arrive") {
+      synth(.5,.13,.64);
+      synth(3,.19,.24);
+    }
     if (cue === "companion-choose") synth(PHI ** 2, voice.duration / PHI ** 2, .16);
     if (cue === "kai-ark") synth(1.5, 0.075, 0.62);
   };

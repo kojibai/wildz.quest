@@ -130,7 +130,6 @@ export function CreatureConsciousnessPanel({
   const pendingPreview=useRef<(()=>void)|null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [quickVoice, setQuickVoice] = useState(false);
   const [voiceOn, setVoiceEnabled] = useState(true);
   const voiceEnabled = voiceOn && (!field || field.volume > 0);
   const [answered,setAnswered] = useState(false);
@@ -153,14 +152,13 @@ export function CreatureConsciousnessPanel({
   const phrases = useRef<ReturnType<typeof createVoicePhraseCache> | null>(null);
   const observerRequest = useRef<AbortController | null>(null);
   const voiceRun = useRef(0);
+  const speakingListener = useRef(onSpeakingChange);
+  useEffect(() => { speakingListener.current = onSpeakingChange; }, [onSpeakingChange]);
   const voicePlayback = useRef<AbortController | null>(null);
 
   useEffect(() => {
     mounted.current = true;
     callGeneration.current++;
-    // Browsing keeps the acoustic model unallocated. An enabled conversation
-    // starts its existing preparation in beginCreatureVoiceStream; the compact
-    // proof instrument still speaks immediately while neural voice prepares.
     return () => {
       mounted.current = false;
       observerRequest.current?.abort();
@@ -183,13 +181,13 @@ export function CreatureConsciousnessPanel({
     voicePlayback.current?.abort();
     // Mounting chat can adopt the current field line. Its controller still
     // owns cancellation on an actual speaker change or dismissal.
-    onSpeakingChange?.(false);
-  }, [asset.id, onSpeakingChange]);
+    speakingListener.current?.(false);
+  }, [asset.id]);
 
   const finishSpeaking = useCallback(() => {
     if (typeof window !== "undefined") emitCreatureMouthMotion(asset.id, 0);
-    if (mounted.current) onSpeakingChange?.(false);
-  }, [asset.id, onSpeakingChange]);
+    if (mounted.current) speakingListener.current?.(false);
+  }, [asset.id]);
 
   const interrupt = useCallback(() => {
     voicePlayback.current?.abort();
@@ -197,7 +195,7 @@ export function CreatureConsciousnessPanel({
     finishSpeaking();
   }, [finishSpeaking]);
   const prepareSpokenReply = () => {
-    if (!quickVoice && !disabled && (voiceEnabled || field?.volume)) {
+    if (!disabled && (voiceEnabled || field?.volume)) {
       warmLocalNeuralVoice();
       if (!field?.voiceContext()) void unlockCreatureVoice().catch(()=>false);
     }
@@ -234,7 +232,7 @@ export function CreatureConsciousnessPanel({
     JSON.stringify([brain.memory.observerHead,words,period,pose.current.x,pose.current.z,pose.current.origin,
       scene.mayAskName,scene.fieldLine,scene.turnCue,scene.conditions,scene.observations,place]),[brain,period]);
   useEffect(()=>opening.clear,[opening,asset,ownerReceizId,firstName]);
-  const callLeads=voiceEnabled && !disabled && !quickVoice && !field?.transmission ? fieldPhrases?.leads : undefined;
+  const callLeads=voiceEnabled && !disabled && !field?.transmission ? fieldPhrases?.leads : undefined;
   const callMood=fieldPhrases ? companionTemperament(asset) ?? "" : undefined;
   const callProfile=brain.performance.neuralInterface;
   const [calling,setCalling]=useState(false);
@@ -271,7 +269,7 @@ export function CreatureConsciousnessPanel({
     const offline = typeof navigator!=="undefined" && navigator.onLine===false;
     // During a call a stable hypothesis can be voiced privately even
     // online. Submission still selects the reply with fresh scene data.
-    const audible = fieldPhrases && !quickVoice && voiceEnabled;
+    const audible = fieldPhrases && voiceEnabled;
     // An exact question about held history is answered here even online.
     // Only an already-running voice worker can preview its private words.
     const typedLocal=audible && liveDraft===null && /[?!.]$/.test(message);
@@ -361,7 +359,7 @@ export function CreatureConsciousnessPanel({
     // Keep a matching acoustic opening through small transcript revisions.
     // No pending speech survives a closed, muted or empty conversation.
     return ()=>{ pendingPreview.current=null; window.clearTimeout(timer); thought.clear(); };
-  },[asset,ownerReceizId,draft,liveDraft,thought,opening,fieldPhrases,voiceEnabled,quickVoice,brain,recent,pending,shelter,quote,sensor,disabled,loading,readScene,thoughtKey,firstName,trailName,journeyMemories]);
+  },[asset,ownerReceizId,draft,liveDraft,thought,opening,fieldPhrases,voiceEnabled,brain,recent,pending,shelter,quote,sensor,disabled,loading,readScene,thoughtKey,firstName,trailName,journeyMemories]);
 
   // Show the current exchange while the normal verified append settles.
   const onObserved = (turn: CreatureObserverMemoryTurn) => {
@@ -369,7 +367,7 @@ export function CreatureConsciousnessPanel({
       trailName?.invited(asset.id);
       // A spoken invitation needs an arbitrary name next. Use the same
       // single acoustic worker while the question plays, never during browsing.
-      if (trailName && field && field.volume > 0 && voiceEnabled && !quickVoice && !document.hidden) {
+      if (trailName && field && field.volume > 0 && voiceEnabled && !document.hidden) {
         prepareLocalNeuralVoice();
       }
     }
@@ -423,14 +421,13 @@ export function CreatureConsciousnessPanel({
           uPulse: kaiMoment.uPulse,
           resonance: creatureVoiceResonance(asset),
           birthMomentMs: Date.parse(asset.manifest.capturedAt),
-          quickVoice,
-          neuralOnly: Boolean(field),
-          conversation: Boolean(field),
+          neuralOnly: true,
+          conversation: true,
           fieldContext,
-          phrases: quickVoice ? undefined : fieldPhrases ? (field?.radioOpening ?? opening).take(fieldPhrases,controller.signal)
+          phrases: fieldPhrases ? (field?.radioOpening ?? opening).take(fieldPhrases,controller.signal)
             : (phrases.current ??= createVoicePhraseCache()),
           performance: delivery,
-          temperament: field ? companionTemperament(asset) ?? "" : brain.memory.innateSelf.temperament
+          temperament: companionTemperament(asset) ?? ""
         }, controller.signal, () => {
           if (mounted.current && run === voiceRun.current) finishSpeaking();
         }, () => {
@@ -697,7 +694,7 @@ export function CreatureConsciousnessPanel({
     }} close={field.mini ? field.finishMini : field.close} busy={loading || disabled} error={error} journal={journalRecollection}
       voice={voiceEnabled} interrupt={interrupt} prepare={calling=>{
         prepareSpokenReply();
-        if (calling && field.volume > 0 && !disabled && !quickVoice) {
+        if (calling && field.volume > 0 && !disabled) {
           const generation=++callGeneration.current;
           void prepareInstalledCallVoice(()=>mounted.current && generation===callGeneration.current);
           setCalling(true);
@@ -736,10 +733,6 @@ export function CreatureConsciousnessPanel({
         >{voiceEnabled ? "Voice on" : "Voice off"}</button>
       </header>
 
-      {voiceEnabled && <label className="wilds-creature-quick-voice">
-        <input type="checkbox" checked={quickVoice} onChange={event => setQuickVoice(event.currentTarget.checked)} />
-        <span>Quick voice <small>Faster replies with a simpler sound</small></span>
-      </label>}
       {journalRecollection ? <aside className="wilds-creature-journal" aria-label="Explorer journal recollection" aria-live="polite"><strong>Shared journey</strong><p>{journalRecollection}</p><small>Explorer notes carried in your Identity Seal; separate from verified creature memory.</small></aside> : null}
 
       <div className="wilds-creature-transcript" aria-live="polite">

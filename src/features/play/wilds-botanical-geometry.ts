@@ -51,9 +51,12 @@ export function createWildsLeafCluster(triangles: 144 | 80): THREE.BufferGeometr
 }
 /** Tightly folded inner blades open outward as they mature. */
 export function createWildsGrassGeometry() {
-  const positions: number[] = [];
+  const positions: number[] = [], colors:number[]=[];
   for (let blade = 0; blade < 6; blade++) {
     const angle = blade * GOLDEN_ANGLE;
+    // Warm transmitted tips and occluded roots in the same twelve faces.
+    const warmth=.83+.18*Math.cos(angle);
+    for(const light of [.4,.5,.9,.4,.9,1.32]) colors.push(light*warmth,light,light*.66);
     const age = Math.sqrt((blade + .5) / 6);
     const radius = age * .42, height = 1.1 - age * .46;
     const x = Math.cos(angle), z = Math.sin(angle);
@@ -66,6 +69,7 @@ export function createWildsGrassGeometry() {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
   return geometry;

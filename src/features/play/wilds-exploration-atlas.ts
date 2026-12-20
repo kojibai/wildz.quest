@@ -187,11 +187,15 @@ export function wildsExplorationContainsRegion(
   regionX: number,
   regionZ: number
 ) {
-  if (!Number.isSafeInteger(regionX) || !Number.isSafeInteger(regionZ)) return false;
+  return !!wildsExplorationRangeAt(atlas,regionX,regionZ);
+}
+
+export function wildsExplorationRangeAt(atlas:WildsExplorationAtlas,regionX:number,regionZ:number) {
+  if (!Number.isSafeInteger(regionX) || !Number.isSafeInteger(regionZ)) return;
   const row = atlas.rows[rowIndexAtOrAfter(atlas.rows, regionZ)];
-  if (row?.z !== regionZ) return false;
+  if (row?.z !== regionZ) return;
   const range = row.ranges[rangeIndexEndingAtOrAfter(row.ranges, regionX)];
-  return !!range && range.minX <= regionX;
+  return range && range.minX <= regionX ? range : undefined;
 }
 
 export function wildsExplorationContainsWorld(

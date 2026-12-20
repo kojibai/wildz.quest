@@ -652,7 +652,7 @@ function EcologyInstances({
   const shrubScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * 0.56, item.scale * 0.38, item.scale * 0.52], []);
   const rockScale = useMemo(() => (item: Placement): [number, number, number] => { const body = item.resourceBody?.rock.scale ?? 1; return [item.scale * 0.32 * body, item.scale * 0.21 * body, item.scale * 0.38 * body]; }, []);
   const flowerScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * 0.09, item.scale * 0.22, item.scale * 0.09], []);
-  const grassScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * .24, item.scale * (qualityProfile.tier === "low" ? .22 : .3), item.scale * .24], [qualityProfile.tier]);
+  const grassScale = useMemo(() => (item: Placement): [number, number, number] => [item.scale * .46, item.scale * (qualityProfile.tier === "low" ? .29 : .36), item.scale * .46], [qualityProfile.tier]);
   // Instance transforms belong to a terrain tile, not each walking sample.
   // Translate their common parent as the player moves; rebuild buffers only
   // when the tile, resource state, or physical ground actually changes.
@@ -660,7 +660,7 @@ function EcologyInstances({
   // only translates the group until the next tile set actually arrives.
   const anchorX = centerX * WILDS_TILE_SIZE;
   const anchorZ = centerZ * WILDS_TILE_SIZE;
-  const instanceAnchor = useMemo(() => ({ x: anchorX, z: anchorZ }), [anchorX, anchorZ]);
+  const instanceAnchor = useMemo(() => ({ x: anchorX, z: anchorZ, origin:player.origin }), [anchorX, anchorZ, player.origin]);
   // Trunk and crown batches share one physical ground sample per tree. This
   // also keeps their work animation rooted on the same construction grade.
   const foliageBreeze = useWildsFoliageBreeze(player, readability.motionScale === 0, kaiUPulse, anchorX, anchorZ, siteSpaceId === "wildz.space.outer.v1", terrainElevation);
@@ -718,7 +718,7 @@ function EcologyInstances({
         <meshStandardMaterial vertexColors side={THREE.DoubleSide} onBeforeCompile={foliageBreeze.flower} customProgramCacheKey={() => "wilds-flower"} color="#ffd66f" emissive="#ff8da6" emissiveIntensity={0.12} roughness={0.7} />
       </instancedMesh>
       <instancedMesh args={[undefined, undefined, flowers.length]} ref={grassMesh} geometry={organic.grass}>
-        <meshStandardMaterial onBeforeCompile={foliageBreeze.grass} customProgramCacheKey={() => "wilds-grass"} side={THREE.DoubleSide} color={leaves.grass} roughness={.96} />
+        <meshStandardMaterial vertexColors onBeforeCompile={foliageBreeze.grass} customProgramCacheKey={() => "wilds-grass"} side={THREE.DoubleSide} color={leaves.grass} roughness={.96} />
       </instancedMesh>
     </group>
   );

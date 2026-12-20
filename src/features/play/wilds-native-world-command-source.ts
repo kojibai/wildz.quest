@@ -14,6 +14,7 @@ export function wildsWorldCommandSource(command: WildsWorldCommand, native: Wild
   switch (command.type) {
     case "grove.observe": case "grove.act": refs = [["groves", command.grove.groveId]]; break;
     case "tool.steward.equip": refs = [["stewardTools", command.toolId]]; break;
+    case "camp.torch.light": refs = [["materialLots", command.lotId]]; break;
     case "storage.material.move": refs = [["materialLots", command.lotId], ["structures", command.cacheId]]; break;
     case "resource.material.harvest": {
       const source: Reference = ["harvestedSources", command.source.sourceId];

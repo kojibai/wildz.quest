@@ -1,8 +1,9 @@
 "use client";
-import {worldCoordinate,type WorldPoint} from "./wilds-world-frame";
+import {projectWorldPoint,worldCoordinate,type WorldPoint} from "./wilds-world-frame";
 
 import { useEffect, useMemo, useRef } from "react";
 import { WILDS_MAJOR_ROUTES } from "./wilds-world-geography";
+import { createMapGround } from "./wilds-map-ground";
 import { WILDS_FLAGSHIP_LANDMARKS } from "./wilds-landmarks";
 
 import { projectWildsCrewMinimapPoint, type WildsCrewMapMarker, type WildsCrewMapSource } from "./wilds-crew-map";
@@ -23,53 +24,45 @@ function mapPoint(worldX: number, worldZ: number, playerX: number, playerZ: numb
   };
 }
 
-export function WildzMinimap({ disabled = false, x, z, origin, heading = 0, onOpen, crewMapSource, remoteCrewMarkers = EMPTY_CREW_MARKERS }: WorldPoint & { remoteCrewMarkers?: readonly WildsCrewMapMarker[]; crewMapSource?: WildsCrewMapSource; disabled?: boolean; x: number; z: number; heading?: number; onOpen: () => void }) {
+export function WildzMinimap({ destination, disabled = false, x, z, origin, heading = 0, onOpen, crewMapSource, remoteCrewMarkers = EMPTY_CREW_MARKERS }: WorldPoint & { destination?:WorldPoint|null; remoteCrewMarkers?: readonly WildsCrewMapMarker[]; crewMapSource?: WildsCrewMapSource; disabled?: boolean; x: number; z: number; heading?: number; onOpen: () => void }) {
   const ownCrewMarkers = useWildsCrewMap(crewMapSource, !disabled);
   const crewMarkers = useMemo(() => [...ownCrewMarkers, ...remoteCrewMarkers], [ownCrewMarkers, remoteCrewMarkers]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const terrain = useRef<{canvas:HTMLCanvasElement; grid:ReturnType<typeof createMapGround>} | null>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return;
     const size = MAP_SIZE;
     context.clearRect(0, 0, size, size);
-    const ground = context.createRadialGradient(size * .48, size * .42, 8, size / 2, size / 2, size * .7);
-    ground.addColorStop(0, "#8bb66b");
-    ground.addColorStop(1, "#557d48");
-    context.fillStyle = ground;
-    context.fillRect(0, 0, size, size);
-    context.save();
-    context.beginPath();
-    context.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
-    context.clip();
-    context.lineCap = "round";
-    for (const route of WILDS_MAJOR_ROUTES) {
-      context.strokeStyle = "#9c8656";
-      context.lineWidth = route.id === "golden-spine" ? 11 : 8;
-      context.beginPath();
-      route.points.forEach((point, index) => {
-        const projected = mapPoint(point.x, point.z, x, z, size);
-        if (index === 0) context.moveTo(projected.x, projected.y);
-        else context.lineTo(projected.x, projected.y);
-      });
-      context.stroke();
-      context.strokeStyle = "#dbc58d";
-      context.lineWidth -= 4;
-      context.stroke();
+    if (!terrain.current) {
+      const grid=createMapGround(VIEW_RADIUS);
+      const layer=document.createElement("canvas");
+      layer.width=layer.height=grid.side;
+      terrain.current={grid,canvas:layer};
     }
-    for (let tileZ = Math.floor((z - VIEW_RADIUS) / 12); tileZ <= Math.ceil((z + VIEW_RADIUS) / 12); tileZ += 1) {
-      for (let tileX = Math.floor((x - VIEW_RADIUS) / 12); tileX <= Math.ceil((x + VIEW_RADIUS) / 12); tileX += 1) {
-        const seed = Math.sin((tileX * 73856093 ^ tileZ * 19349663) * .00001) * 43758.5453;
-        const unit = seed - Math.floor(seed);
-        const projected = mapPoint(tileX * 12 + 2 + unit * 8, tileZ * 12 + 2 + ((unit * 7) % 1) * 8, x, z, size);
-        context.fillStyle = unit > .7 ? "#2f6540" : "#437b49";
+    const {grid,canvas:layer}=terrain.current;
+    if(grid.update(x,z,origin)) {
+      layer.getContext("2d")?.putImageData(new ImageData(grid.pixels,grid.side),0,0);
+    }
+    context.drawImage(layer,2.5+x-Math.floor(x),2.5+z-Math.floor(z),2*VIEW_RADIUS,2*VIEW_RADIUS,0,0,size,size);
+    context.save();
+    if(!origin && Math.abs(x)<210 && Math.abs(z)<200){
+      context.strokeStyle="#ead498b0";
+      context.lineWidth=2.4;
+      for(const route of WILDS_MAJOR_ROUTES){
         context.beginPath();
-        context.arc(projected.x, projected.y, 4 + unit * 5, 0, Math.PI * 2);
-        context.fill();
+        route.points.forEach((point,i)=>{
+          const here=mapPoint(point.x, point.z, x, z, size);
+          if(i===0)context.moveTo(here.x,here.y);else context.lineTo(here.x,here.y);
+        });
+        context.stroke();
       }
     }
     for (const landmark of WILDS_FLAGSHIP_LANDMARKS) {
-      const projected = mapPoint(landmark.position.x, landmark.position.z, x, z, size);
+      const local = projectWorldPoint(landmark.position,origin);
+      if(!local)continue;
+      const projected = mapPoint(local.x, local.z, x, z, size);
       if (projected.x < -8 || projected.x > size + 8 || projected.y < -8 || projected.y > size + 8) continue;
       context.fillStyle = landmark.accent;
       context.beginPath(); context.arc(projected.x, projected.y, 4, 0, Math.PI * 2); context.fill();
@@ -89,8 +82,21 @@ export function WildzMinimap({ disabled = false, x, z, origin, heading = 0, onOp
       context.fill(); context.stroke();
       if (point.distant) { context.fillStyle = "#251c39"; context.fillRect(point.x - 1, point.y - 1, 2, 2); }
     }
+    if (destination) {
+      const dx=destination.x-x,dz=destination.z-z;
+      const scale=(size/2)/Math.max(VIEW_RADIUS,Math.hypot(dx,dz)*1.23);
+      context.translate(size/2,size/2);
+      context.strokeStyle="#e7fff6";context.lineWidth=3;
+      context.setLineDash([4,6]);
+      context.beginPath(); context.moveTo(0,0); context.lineTo(dx*scale,dz*scale); context.stroke();
+      context.setLineDash([]);
+      context.translate(dx*scale,dz*scale);
+      context.rotate(Math.PI/4);
+      context.fillStyle="#193e39";context.strokeStyle="#ffdc74";context.lineWidth=5;
+      context.fillRect(-8,-8,16,16);context.strokeRect(-8,-8,16,16);
+    }
     context.restore();
-  }, [x, z, crewMarkers]);
+  }, [x, z, origin, crewMarkers, destination]);
   const roundedX = Math.round(x), roundedZ = Math.round(z);
   const [east,south] = useMemo(() => {
     const point = {x:roundedX,z:roundedZ,origin};
@@ -99,6 +105,6 @@ export function WildzMinimap({ disabled = false, x, z, origin, heading = 0, onOp
   return <button className="wildz-minimap" aria-label={`Open world map. Current position X ${east}, Z ${south}. ${crewMarkers.length} roaming creatures${crewMarkers.length ? ": " + crewMarkers.map(marker => `${marker.name}${marker.ownerHandle ? ` from ${marker.ownerHandle}` : ""}, ${marker.status}`).join("; ") : ""}` } disabled={disabled} onClick={onOpen} type="button">
     <canvas ref={canvasRef} width={MAP_SIZE} height={MAP_SIZE} />
     <span aria-hidden="true" className="wildz-minimap-heading" style={{ transform: `translate(-50%, -50%) rotate(${heading}rad)` }}>▲</span>
-    <b>X {compactAxis(east)} · Z {compactAxis(south)}</b>
+    {!destination && <b>X {compactAxis(east)} · Z {compactAxis(south)}</b>}
   </button>;
 }

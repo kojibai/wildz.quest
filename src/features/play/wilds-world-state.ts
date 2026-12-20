@@ -247,13 +247,15 @@ export function hasHeldWildsConstructionMaterials(input: Readonly<{
   world: WildsWorldProjection | null;
   actorId: string;
   command: Readonly<{ type: 'construction.component.deposit'; lotIds: readonly string[] }
+    | { type: 'camp.torch.light';lotId:string;lotHead:string }
     | { type: 'creation.construct' | 'creation.evolve'; resources: readonly Readonly<{ id: string; head: string }>[] }>;
   lockedMemberIds: ReadonlySet<string>;
 }>) {
   const { world, actorId, command, lockedMemberIds } = input;
   if (!world) return false;
   const sources = command.type === 'construction.component.deposit'
-    ? command.lotIds.map(id => ({ id, head: null })) : command.resources;
+    ? command.lotIds.map(id => ({ id, head: null })) : command.type==="camp.torch.light"
+      ? [{id:command.lotId,head:command.lotHead}] : command.resources;
   return sources.length > 0 && sources.every(({ id, head }) => {
     const lot = world.materialLots[id];
     return !world.applicationSourceCustody?.[id] && !lockedMemberIds.has(id)
@@ -261,6 +263,19 @@ export function hasHeldWildsConstructionMaterials(input: Readonly<{
       && verifyWildsMaterialLot(lot) && lot.lotId === id && (head === null || lot.head === head)
       && wildsMaterialCustodian(world, lot) === actorId;
   });
+}
+
+/** A loose held lot follows the same local admission as construction.
+ * A transferred or journaled lot must route through existing source custody. */
+export function usesHeldTorchTimber(entry:import("./wilds-world-outbox").WildsWorldOutboxEntry,
+  owner:string,world:WildsWorldProjection|null,source:WildsWorldProjection|null,locks:ReadonlySet<string>) {
+  const {command,actorId}=entry;
+  if(command.type!=="camp.torch.light" || actorId!==owner || !world || entry.admittedSource)return false;
+  const id=command.lotId, lot=world.materialLots[id];
+  return lot?.ownerReceizId===owner && lot.kind==="timber" && !world.materialCustody?.[id] &&
+    !source?.materialLots[id] && !source?.materialCustody?.[id] && !source?.applicationSourceCustody?.[id] &&
+    !source?.consumedMaterialLots[id] && !source?.reservedMaterialLots[id] && !source?.storedMaterialLots[id] &&
+    hasHeldWildsConstructionMaterials({world,actorId,command,lockedMemberIds:locks});
 }
 
 /** Choose the existing edge queue only for the Explorer's own lots.
@@ -877,6 +892,15 @@ export function reduceWildsWorldEvent(state: WildsWorldProjection, event: Compat
       const tool = state.stewardTools[toolId];
       if (!tool || tool.ownerReceizId !== event.actorId || tool.durability.remaining < 1) throw new Error("wilds_world_tool_equip_invalid");
       return appendEvent(state, event, { equippedStewardTools: { ...state.equippedStewardTools, [event.actorId]: toolId } });
+    }
+    case "camp.torch_lit": {
+      const {lotId,lotHead}=payload;
+      const lot=typeof lotId==="string" && state.materialLots[lotId];
+      if (!lot || !verifyWildsMaterialLot(lot) || lot.lotId!==lotId || lot.head!==lotHead || lot.kind!=="timber"
+        || wildsMaterialCustodian(state,lot)!==event.actorId || state.consumedMaterialLots[lot.lotId]
+        || state.storedMaterialLots[lot.lotId] || state.reservedMaterialLots[lot.lotId])
+        throw Error("wilds_torch_timber_unavailable");
+      return appendEvent(state,event,{consumedMaterialLots:{...state.consumedMaterialLots,[lot.lotId]:event.causeId}});
     }
     case "storage.material_moved": {
       const lotId = String(payload.lotId ?? "");

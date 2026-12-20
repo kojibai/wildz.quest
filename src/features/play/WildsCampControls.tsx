@@ -3,8 +3,8 @@ import styles from "./WildsCampControls.module.css";
 import {WildzCommandInsight} from "./WildzCommandInsight";
 import {trailStatus,type CampAction,type CampKit,type TrailConditions} from "./wilds-trail-light";
 
-export function WildsCampControls({kit,conditions,act,notice,track}:{
-  track?:()=>void; kit:CampKit; conditions:TrailConditions; act:(action:CampAction)=>void; notice:string;
+export function WildsCampControls({timber,lighting,kit,conditions,act,notice,track}:{
+  track?:()=>void; timber:boolean; lighting:boolean; kit:CampKit; conditions:TrailConditions; act:(action:CampAction)=>void; notice:string;
 }) {
   const {near,fire,dry,torch,flashlight}=trailStatus(kit,conditions);
   const ready=dry && conditions.handsFree;
@@ -18,7 +18,7 @@ export function WildsCampControls({kit,conditions,act,notice,track}:{
     {!fire && <button type="button" disabled={!ready} onClick={()=>act(kit.kindling?"build":"gather")}>
       {kit.kindling?"Build bonfire":"Gather kindling"}</button>}
     {fire && !near && track && <button type="button" onClick={track}>Find bonfire</button>}
-    {near && !torch && <button type="button" disabled={!ready} onClick={()=>act("light")}>Light a stick</button>}
+    {near && !torch && <button type="button" disabled={!ready || !timber || lighting} onClick={()=>act("light")}>{lighting?"Lighting…":timber?"Light a stick · 1 timber":"Need 1 timber"}</button>}
     {near && <button type="button" onClick={()=>act("douse")}>Put out bonfire</button>}
     {torch || flashlight ? <button type="button" onClick={()=>act("stow")}>{torch?"Put out torch":"Stow flashlight"}</button>
       : conditions.earned ? <button type="button" disabled={!conditions.handsFree} onClick={()=>act("equip")}>Equip flashlight</button>
@@ -29,18 +29,18 @@ export function WildsCampControls({kit,conditions,act,notice,track}:{
 
 // The satchel starts the sequence. Project the next step from the live kit
 // so movement, water and expiry cannot leave an old action on screen.
-export function WildsCampHud({kit,conditions,act,notice,close}:{
-  kit:CampKit; conditions:TrailConditions; act:(action:CampAction)=>void; notice:string; close:()=>void;
+export function WildsCampHud({timber,lighting,kit,conditions,act,notice,close}:{
+  timber:boolean; lighting:boolean; kit:CampKit; conditions:TrailConditions; act:(action:CampAction)=>void; notice:string; close:()=>void;
 }) {
   const {near,fire,dry,torch}=trailStatus(kit,conditions);
   if (fire ? !near : !kit.kindling) return null;
   const action = !fire ? "build" : torch ? "stow" : "light";
-  const label = action==="build" ? "Build bonfire" : action==="stow" ? "Put out torch" : "Light a stick";
+  const label = action==="build" ? "Build bonfire" : action==="stow" ? "Put out torch" :lighting?"Lighting…":timber?"Light a stick · 1 timber":"Need 1 timber";
   const ActionIcon = action==="build" ? FlameKindling : Flame;
   const reason = action==="stow" ? "" : !conditions.handsFree ? "Free your hands first."
     : !dry ? "Move to dry ground." : notice;
   return <div className={styles.actions} role="group" aria-label="Trail lights">
-    <button type="button" className={styles.primary} disabled={action!=="stow" && (!conditions.handsFree || !dry)}
+    <button type="button" className={styles.primary} disabled={lighting || (action==="light" && !timber) || (action!=="stow" && (!conditions.handsFree || !dry))}
       onClick={()=>act(action)}>
       <ActionIcon size={18} aria-hidden="true"/>{label}
     </button>

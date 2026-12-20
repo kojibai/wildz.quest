@@ -1019,6 +1019,12 @@ export function useWildsWorld({onActivity, onAdmittedCommand, admitResourceSourc
     buildTrailCache: (position: WorldPoint, actorPosition: WorldPoint, rotationQuarterTurns: number, lotIds: string[], mandate?: WildsCreatureMandateV1) => buildGroundStewardStructure("trail-cache", position, actorPosition, rotationQuarterTurns, lotIds, mandate),
     craftStewardTool,
     equipStewardTool: (toolId: string) => post({ type: "tool.steward.equip", toolId, commandId: commandId("command:tool:equip") }),
+    lightTorch: async (lotId:string,lotHead:string) => {
+      const id=commandId("command:torch");
+      const admitted=await post({type:"camp.torch.light",lotId,lotHead,commandId:id},null);
+      if(admitted.consumedMaterialLots[lotId]!==id)throw Error("wilds_torch_admission_changed");
+      return admitted;
+    },
     moveStoredMaterial: (lotId: string, cacheId: string, direction: "deposit" | "withdraw", actorPosition: { x: number; z: number }) => post({ type: "storage.material.move", lotId, cacheId, direction, actorPosition, commandId: commandId("command:storage:material") }),
     contributeEcology: (siteId: string, position: { x: number; z: number }, amount: number) => {
       if (!input.activeCard) throw new Error("wilds_world_active_card_required");

@@ -152,7 +152,7 @@ describe("Receiz Wilds rendering contract", () => {
 
     assert.match(map, /onSelectTerrain=\{inspectTerrain\}/);
     assert.match(map, /onSelectLandmark=\{inspectLandmark\}/);
-    assert.match(map, /onClick=\{confirmRift\}[\s\S]*?Rift/);
+    assert.match(map, /onClick=\{confirmRift\}[\s\S]*?Teleport/);
     assert.equal(map.match(/\bonRift\(/g)?.length, 1);
     assert.match(map, /await onRift\(destination\)/);
     assert.doesNotMatch(map, /wilds-atlas-destinations/);
@@ -223,7 +223,7 @@ describe("Receiz Wilds rendering contract", () => {
     assert.match(css, /\.wilds-atlas-pass-through-label\s*\{[^}]*pointer-events:\s*none/);
   });
 
-  it("renders the continuous authoritative world and lets explorers Rift from any terrain coordinate", async () => {
+  it("renders the continuous authoritative world and keeps map pins available without teleportation", async () => {
     const map = await readFile("src/features/play/WildsWorldMap.tsx", "utf8");
     const canvas = await readFile("src/features/play/WildsAtlasCanvas.tsx", "utf8");
 

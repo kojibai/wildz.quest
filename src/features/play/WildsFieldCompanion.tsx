@@ -55,6 +55,7 @@ export type FieldInput = {
   remember?: (note: WildsJourneyInput) => void;
   fire?:TrailLight["fire"]; hand?:TrailLight["hand"]; activeLight?:boolean;
   packFriend?:FieldObservation["packFriend"]; meetDistance?:number; illuminate?:()=>void;
+  destination?: import("./wilds-world-frame").WorldPoint | null;
   track?: (destination: NonNullable<FieldReaction["route"]>) => void;
   owner: string; enabled: boolean; firstName: string; volume: number; voiceContext: () => AudioContext | null;
   memories: FieldObservation["shared"]; capabilities: FieldObservation["capabilities"]; home?: FieldObservation["home"];
@@ -428,16 +429,14 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
         onPointerDown={event=>event.stopPropagation()}
         onClick={event=>{
           event.stopPropagation();
+          if (!active || !field.track || performance.now() >= motion.end) return;
           const site = trails(state.player).find(item=>item.key===route.companionSite);
           const local = projectWorldPoint(route,state.player.origin);
           if (!site || !local || known.has(site.key) || Math.abs(site.entrance.x-local.x)>.000001 || Math.abs(site.entrance.z-local.z)>.000001 ||
               Math.hypot(local.x-state.player.x,local.z-state.player.z)>32 ||
               !projectWildsDiscoveryAccess(site,field.capabilities).ready) return;
           memory.suggestedSite = route.companionSite;
-          field.track?.(route);
-          voice.current?.abort();
-          motion.end = motion.mouth = 0;
-          setLine(null);
+          field.track(route);
         }}>Track ↗</button>}</strong><span>{line.text}</span>
     </div>
   </Html>;

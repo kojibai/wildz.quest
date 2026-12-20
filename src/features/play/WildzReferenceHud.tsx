@@ -12,8 +12,9 @@ import type { WildzHudModel } from "./wildz-gameplay-hud";
 import { WildzDirectionCompass } from "./WildzDirectionCompass";
 import { WildzMinimap } from "./WildzMinimap";
 
-export function WildzReferenceHud({ model, identityKey, avatarImageUrl, crewMapSource, remoteCrewMarkers, heading, character, look, interactionEnabled, modalOwned, onOpenMap, onOpenMission, onOpenProfile }: {
+export function WildzReferenceHud({ model, destination, identityKey, avatarImageUrl, crewMapSource, remoteCrewMarkers, heading, character, look, interactionEnabled, modalOwned, onOpenMap, onOpenMission, onOpenProfile }: {
   model: WildzHudModel;
+  destination?: import("./wilds-world-frame").WorldPoint | null;
   identityKey?: string;
   avatarImageUrl?: string | null;
   crewMapSource?: WildsCrewMapSource;
@@ -65,7 +66,7 @@ export function WildzReferenceHud({ model, identityKey, avatarImageUrl, crewMapS
       <button className="wildz-mission-chip" aria-label={`Open mission details · ${model.mission.progress}% progress`} disabled={!interactionEnabled} onClick={onOpenMission} type="button"><span>★</span><strong>{model.mission.progress}%<small>Mission</small></strong></button>
     </div>
     <div className="wildz-map-home">
-      <WildzMinimap origin={model.location.origin} remoteCrewMarkers={remoteCrewMarkers} crewMapSource={crewMapSource} disabled={!interactionEnabled} x={model.location.x} z={model.location.z} heading={heading} onOpen={onOpenMap} />
+      <WildzMinimap destination={destination} origin={model.location.origin} remoteCrewMarkers={remoteCrewMarkers} crewMapSource={crewMapSource} disabled={!interactionEnabled} x={model.location.x} z={model.location.z} heading={heading} onOpen={onOpenMap} />
     </div>
   </div>;
 }

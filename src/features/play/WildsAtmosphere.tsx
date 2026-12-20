@@ -82,18 +82,18 @@ export function WildsAtmosphere({
   const skyLight = useMemo(() => new THREE.Color("#d8e8e5")
     .lerp(new THREE.Color(expression.sky.tint), .28 + expression.night.amount * .51)
     .getStyle(), [expression.sky.tint, expression.night.amount]);
-  const groundLight = useMemo(() => new THREE.Color("#6c7956")
+  const groundLight = useMemo(() => new THREE.Color("#988667")
     .lerp(new THREE.Color("#344956"), expression.night.amount)
     .getStyle(), [expression.night.amount]);
   // Keep a soft front fill and let it favor the shadow side as the sun travels. Ease through dusk
   // instead of switching the entire scene to blue at a single threshold.
-  const fillColor = useMemo(() => new THREE.Color("#e0edff")
+  const fillColor = useMemo(() => new THREE.Color("#eef4ff")
     .lerp(new THREE.Color("#9fb8ff"), THREE.MathUtils.smoothstep(expression.night.amount, 0, .65)),
   [expression.night.amount]);
   const fill = useRef<THREE.DirectionalLight>(null);
   const daylight = useMemo(() => new THREE.Color(fillColor), [fillColor]);
   const lamplight = useMemo(() => new THREE.Color("#ffd29c"), []);
-  const baseFill = nightRig.characterFill * .6 + nightRig.rim + .54 * (1 - expression.night.amount);
+  const baseFill = nightRig.characterFill * .6 + nightRig.rim + .73 * (1 - expression.night.amount);
   const previous = useRef(-1);
   useLayoutEffect(() => { previous.current = -1; }, [daylight, baseFill, interior, expression.night.amount]);
   useFrame(() => {

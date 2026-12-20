@@ -383,6 +383,8 @@ test("Vault consciousness keeps the local subject Twin immediate and adds qualif
   assert.match(panel, /beginCreatureVoiceStream\(asset\.id, brain\.performance\.neuralInterface, \{/);
   assert.match(panel, /birthMomentMs: Date\.parse\(asset\.manifest\.capturedAt\)/);
   assert.match(panel, /voiceStream\?\.pushText\(event\.delta\)/);
+  assert.match(panel, /neuralOnly: true,\s*conversation: true/);
+  assert.doesNotMatch(panel,/quickVoice|Quick voice/);
   assert.match(panel, /voiceStream\?\.pushAudio\(event\)/);
   assert.match(panel, /event\.type === "reply_reset"/);
   assert.match(panel, /voiceStream\.completed\.then\(\(played\)/);

@@ -98,7 +98,7 @@ describe("Wilds Rift travel", () => {
     assert.equal(moved.partyTravelRevision, (initialPlayState.partyTravelRevision ?? 0) + 1);
     const walked = applyWildsInput(moved, { type: "move", direction: "east" });
     assert.equal(walked.partyTravelRevision, moved.partyTravelRevision);
-    assert.match(moved.lastEvent, /Rift complete.*Walk.*landmark entrance/);
+    assert.match(moved.lastEvent, /The light settles.*companion/);
 
     const incoherent = applyWildsInput(initialPlayState, {
       type: "apply-rift-grant",

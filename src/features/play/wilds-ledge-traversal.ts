@@ -26,6 +26,7 @@ export type WildsLedgeTraversal = {
   landing: Point;
   shimmy: number;
   pending: boolean;
+  vineAssist?: boolean;
 };
 
 export const WILDS_LEDGE_HANG_HEIGHT = 1.43;
@@ -91,8 +92,9 @@ export function startWildsLedgeTraversal(edge: WildsClimbLedge, along: number, f
   return grip;
 }
 
-export function beginWildsMantle(grip: WildsLedgeTraversal) {
+export function beginWildsMantle(grip: WildsLedgeTraversal, vineAssist = false) {
   if (grip.phase === 'mantle') return;
+  grip.vineAssist = vineAssist;
   grip.contact = { x: grip.actorX, y: grip.worldY, z: grip.actorZ };
   grip.landing = wildsLedgeLanding(grip.edge, grip.along);
   grip.phase = 'mantle'; grip.elapsed = 0; grip.progress = 0;
@@ -128,7 +130,7 @@ export function writeWildsLedgePose(grip: WildsLedgeTraversal, deltaSeconds: num
     return false;
   }
 
-  const progress = grip.progress = Math.min(1, grip.elapsed / (edge.vault ? .47 : .76));
+  const progress = grip.progress = Math.min(1, grip.elapsed / (edge.vault ? .47 : grip.vineAssist ? .55 : .76));
   const stepStart = edge.vaultOver ? .30 : edge.vault ? .08 : .44;
   const stepEnd = edge.vaultOver ? .86 : edge.vault ? .90 : .95;
   const raiseEnd = edge.vaultOver ? .33 : edge.vault ? .46 : .59;

@@ -149,7 +149,12 @@ export function createGroundWeather(routes: readonly Route[] = []) {
       // Retain the existing loam's world-anchored grain under frost and powder.
       float grain = clamp(dot(diffuseColor.rgb, vec3(.52,1.15,.33)),0.,1.);
       float patchiness = wildsVariation((vSoil.xy + wildsPatch) * (6.28318530718 / 192.));
-      diffuseColor.rgb *= 1. + .16 * patchiness;
+      // Recover the loam grain in shadow. The red/green difference in the
+      // shared terrain tint distinguishes meadow, exposed soil and rock.
+      float meadow = smoothstep(.0,.13,vColor.g-vColor.r) * smoothstep(0.,.44,vSoil.z);
+      vec3 blades = mix(vec3(.21,.39,.125),vec3(.57,.66,.22),.5+.5*patchiness);
+      diffuseColor.rgb = mix(diffuseColor.rgb,blades*(.12+grain*1.36),meadow*.62);
+      diffuseColor.rgb *= 1.08 + .22 * patchiness;
       float waterMargin = ${INV_PHI} * (1. + .36 * patchiness);
       float strand = 1. - smoothstep(.0, waterMargin, abs(vSoil.z));
       vec3 sand = vec3(.21, .154, .081) * (.41 + 2.4 * grain);

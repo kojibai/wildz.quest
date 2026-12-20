@@ -4,6 +4,7 @@ import { WILDS_AUTHORED_OVERLOOKS, WILDS_MAJOR_ROUTES, WILDS_NAMED_REGIONS } fro
 
 export const WILDS_TERRAIN_VERSION = "wildz.terrain.v1" as const;
 export const WILDS_TERRAIN_TILE_SIZE = 12;
+export const WILDS_SHORE = -1.1;
 export const WILDS_TERRAIN_WATER_SURFACE_ELEVATION = -1.06;
 export const WILDS_LANDMARK_LEVEL_APRON = 4.25;
 export const WILDS_LANDMARK_BLEND_APRON = 6.25;
@@ -185,6 +186,8 @@ const maskExtent = Math.max(
   ...landmarkMasks.map(m => Math.max(Math.abs(m.x), Math.abs(m.z)) + m.outerRadius),
   ...overlookMasks.map(m => Math.max(Math.abs(m.x), Math.abs(m.z)) + 4.4)
 );
+export const terrainMasks = {routeSegments,landmarkMasks,overlookMasks,maskExtent,routeBlend:ROUTE_BLEND};
+
 function localRoute(x: number, z: number) {
   return Math.abs(x) > maskExtent || Math.abs(z) > maskExtent ? null : nearestRouteProjection(x, z, true);
 }
@@ -216,7 +219,7 @@ function regionIdFor(x: number, z: number) {
 
 /** Elevation-only water classification shared by terrain and physical wading admission. */
 export function wildsTerrainWaterSurface(elevation: number): "deep-water" | "shallow-water" | null {
-  return elevation < -2.4 ? "deep-water" : elevation < -1.1 ? "shallow-water" : null;
+  return elevation < -2.4 ? "deep-water" : elevation < WILDS_SHORE ? "shallow-water" : null;
 }
 
 function classifySurface(elevation: number, slope: number, routeDistance: number): WildsTerrainSurface {

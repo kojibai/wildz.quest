@@ -1,7 +1,7 @@
 import { embedWildsMapInPng } from "./wilds-map-image";
 import { wildsExplorationBounds, wildsExplorationContainsWorld, type WildsExplorationAtlas } from "./wilds-exploration-atlas";
 import { WILDS_REGION_SIZE } from "./multiplayer-core";
-import { wildsTerrainElevation } from "./wilds-terrain-authority";
+import { sampleWildsTerrainShape, wildsTerrainElevation, wildsTerrainWaterSurface } from "./wilds-terrain-authority";
 import { WILDS_NAMED_REGIONS } from "./wilds-world-geography";
 
 const pause = () => new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -67,7 +67,8 @@ export async function renderWildsMapImage(atlas: WildsExplorationAtlas): Promise
       const above = y > 0 && mask[index - width] ? elevations[index - width]! : elevation;
       const west = x > 0 && mask[index - 1] ? elevations[index - 1]! : elevation;
       const shade = Math.max(.65, Math.min(1.3, 1 + (above - elevation + west - elevation) * .12));
-      const palette = elevation < -2 ? [23, 77, 96] : elevation < -1.06 ? [48, 126, 139] : elevation < -.25 ? [190, 180, 127] : elevation > 15 ? [166, 174, 150] : elevation > 7 ? [108, 137, 105] : [70, 123, 88];
+      const surface = wildsTerrainWaterSurface(elevation) && sampleWildsTerrainShape(worldX[index]!,worldZ[index]!).surface;
+      const palette = surface === "deep-water" ? [23, 77, 96] : surface === "shallow-water" ? [48, 126, 139] : elevation < -.25 ? [190, 180, 127] : elevation > 15 ? [166, 174, 150] : elevation > 7 ? [108, 137, 105] : [70, 123, 88];
       const contour = elevation > -.25 && Math.abs(elevation / 2 - Math.round(elevation / 2)) < .04 ? .84 : 1;
       for (let channel = 0; channel < 3; channel++) pixels.data[index * 4 + channel] = palette[channel]! * shade * contour;
       pixels.data[index * 4 + 3] = 255;

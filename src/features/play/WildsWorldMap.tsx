@@ -50,9 +50,9 @@ type AtlasPosition = { x: number; z: number };
 type AtlasDestination = AtlasPosition & { label: string };
 type AtlasSelection = { label: string; position: AtlasPosition; landmark?: WildsAtlasLandmark };
 
-function AtlasProfile({ atlas, from, to }: { atlas: WildsExplorationAtlas; from: AtlasPosition; to: AtlasPosition }) {
-  const { x, z } = from;
-  const profile = useMemo(() => atlasElevationProfile(atlas, { x, z }, to), [atlas, x, z, to]);
+function AtlasProfile({ atlas, from, to }: { atlas: WildsExplorationAtlas; from: WorldPoint; to: AtlasPosition }) {
+  const { x, z, origin } = from;
+  const profile = useMemo(() => atlasElevationProfile(atlas, { x, z, origin }, to), [atlas, x, z, origin, to]);
   if (!profile) return null;
   if (!profile.runs.length) return <p>Explore this stretch to reveal its elevation.</p>;
   const { low, high, runs, complete } = profile;
@@ -121,6 +121,9 @@ function WildsWorldMapView({
   onCivicCommand,
   onRefreshWorld,
   onClose,
+  canSwim,
+  teleportMode,
+  teleportCompanion,
   onRift
 }: {
   open: boolean;
@@ -149,6 +152,9 @@ function WildsWorldMapView({
   onCivicCommand?: (command: WildsCityCommand) => Promise<WildsWorldProjection>;
   onRefreshWorld?: () => void | Promise<unknown>;
   onClose: () => void;
+  canSwim?:boolean;
+  teleportMode?: boolean;
+  teleportCompanion?: string;
   onRift: (destination: { x: number; z: number }) => void | Promise<void>;
 }) {
   const { x: playerX, z: playerZ } = currentPosition;
@@ -330,6 +336,7 @@ function WildsWorldMapView({
       return current.length < WILDS_CITY_MAX_CELLS ? [...current, cell] : current;
     });
   };
+  const directTeleport = teleportMode && teleportCompanion && !builder?.active && !directory && !civicMode && layers==="explore";
   const inspectTerrain = (position: AtlasPosition) => {
     if (riftInFlight.current || !wildsExplorationContainsWorld(explorationAtlas, position)) return;
     if (builder?.active) {
@@ -343,6 +350,7 @@ function WildsWorldMapView({
       return;
     }
     inspectPoint(describeWildsPoint(position), position);
+    if (directTeleport) void travel(position);
   };
   const inspectLandmark = (landmarkId: string) => {
     if (riftInFlight.current || builder?.active || civicMode === "found") return;
@@ -350,6 +358,7 @@ function WildsWorldMapView({
     if (!landmark || !wildsExplorationContainsWorld(explorationAtlas, landmark.position)) return;
     setDirectory(null);
     setCivicMode(null);
+    if (directTeleport) void travel(landmarkApproachPoint(landmark));
     setSelection({ label: landmark.name, position: landmark.position,
       landmark: { ...landmark, discovered: discoveredLandmarkIds.includes(landmark.id) } });
     setRiftError("");
@@ -389,15 +398,16 @@ function WildsWorldMapView({
   const ground = useMemo(() => destination && wildsExplorationContainsWorld(explorationAtlas, destination)
     ? sampleWildsTerrain(destination.x, destination.z,frameShape(destination.x,destination.z,currentPosition.origin)) : null, [destination, explorationAtlas,currentPosition.origin]);
   const isTracked = Boolean(destination && trackedDestination?.x === destination.x && trackedDestination.z === destination.z);
-  const confirmRift = async () => {
-    if (!open || !destination || riftInFlight.current) return;
+  const confirmRift = () => { if (destination) void travel(destination); };
+  const travel = async (destination:AtlasPosition) => {
+    if (!open || !teleportCompanion || !canInspect(destination) || riftInFlight.current) return;
     riftInFlight.current = true;
     setRiftBusy(true);
     setRiftError("");
     try {
       await onRift(destination);
     } catch (error) {
-      setRiftError(error instanceof Error && !error.message.startsWith("wilds_") ? error.message : "Rift couldn’t complete. You can try again.");
+      setRiftError(error instanceof Error && !error.message.startsWith("wilds_") ? error.message : "The light faded. Try again.");
     } finally {
       riftInFlight.current = false;
       setRiftBusy(false);
@@ -424,8 +434,8 @@ function WildsWorldMapView({
     >
       <header className="wilds-world-map-header">
         <div>
-          <span className="eyebrow">Living world atlas</span>
-          <h2 id="wilds-world-map-title" ref={headingRef} tabIndex={-1}>{locationName}</h2>
+          <span className="eyebrow">{directTeleport ? "Teleport with "+teleportCompanion : "Living world atlas"}</span>
+          <h2 id="wilds-world-map-title" ref={headingRef} tabIndex={-1}>{directTeleport ? "Tap a place to teleport" : locationName}</h2>
         </div>
         <span ref={scaleBar} className="wilds-atlas-scale" title="Distance at map center" />
         <button aria-label="Close world map" className="wilds-world-map-close" disabled={riftBusy} onClick={onClose} type="button">
@@ -435,6 +445,7 @@ function WildsWorldMapView({
 
       <div className="wilds-world-map-body">
         <div className="wilds-atlas-stage">
+          {riftBusy && <div className="wilds-prism-focus" aria-hidden="true"/>}
           <WildsAtlasCanvas
             active={open}
             crewMarkers={crewMarkers}
@@ -457,7 +468,7 @@ function WildsWorldMapView({
             fitRequest={fitRequest}
             reducedMotion={reducedMotion}
             onReady={() => setAtlasReady(true)}
-            selectedDrop={builder?.active ? builder.position : selection && !selection.landmark ? selection.position : trackedDestination ?? null}
+            selectedDrop={builder?.active ? builder.position : destination ?? trackedDestination ?? null}
             selectedId={selection?.landmark?.id ?? null}
           />
           <div className="wilds-atlas-controls">
@@ -600,8 +611,17 @@ function WildsWorldMapView({
                 </div>
                 <div className="wilds-atlas-inspector-actions">
                   {riftError ? <p className="wilds-atlas-rift-error" role="alert">{riftError}</p> : null}
-                  <button type="button" disabled={riftBusy} onClick={() => isTracked ? onClearDestination?.() : onTrackDestination({ label: selection.label, ...destination })}>{isTracked ? "Clear tracking" : "Track on foot"}</button>
-                  <button type="button" className="wilds-atlas-rift-action" disabled={riftBusy} onClick={confirmRift}>{riftBusy ? "Rifting…" : selection.landmark?.kind === "settlement" ? "Rift to Trail Gate" : "Rift here"}</button>
+                  <button type="button" className="wilds-atlas-walk" disabled={riftBusy} onClick={() => {
+                    if (isTracked) return onClearDestination?.();
+                    onTrackDestination({ label: selection.label, ...destination });
+                    onClose();
+                  }}>{isTracked ? "Clear tracking" : "Place pin"}</button>
+                  {teleportCompanion && ground && (!canSwim && ground.surface==="deep-water"
+                    ? !riftError && <small>Deep water requires a swimmer who can teleport.</small>
+                    : <button type="button" className="wilds-atlas-teleport"
+                    disabled={riftBusy} onClick={confirmRift} aria-label={"Teleport with "+teleportCompanion}>
+                    {riftBusy ? "Folding light…" : "Teleport"}
+                  </button>)}
                 </div>
               </> : null}
             </> : null}

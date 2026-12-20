@@ -62,6 +62,7 @@ export type WildsAtlasWorldAddition = {
 };
 
 export type WildsAtlasProjection = {
+  origin?: import("./wilds-world-frame").WorldPoint["origin"];
   /** Physical region-space origin used to normalize exact world coordinates for rendering. */
   centerRegion: { x: number; z: number };
   /** Region-index center used to choose a bounded Region or Landmark grid window. */

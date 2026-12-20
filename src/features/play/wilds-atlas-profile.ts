@@ -1,12 +1,12 @@
 import { clipWildsAtlasRouteSegments } from "./wilds-atlas-render-tiles";
 import { wildsExplorationContainsWorld, type WildsExplorationAtlas } from "./wilds-exploration-atlas";
-import { wildsTerrainElevation } from "./wilds-terrain-authority";
+import { frameHeight } from "./wilds-addressed-terrain";
 
 type Point = { x: number; z: number };
 
 /** A direct cross-section, never a traversability claim. Preserve gaps even
  * when an uncharted cell is narrower than a single sampling interval. */
-export function atlasElevationProfile(atlas: WildsExplorationAtlas, start: Point, end: Point) {
+export function atlasElevationProfile(atlas: WildsExplorationAtlas, start: import("./wilds-world-frame").WorldPoint, end: Point) {
   const dx = end.x - start.x;
   const dz = end.z - start.z;
   const distance = Math.hypot(dx, dz);
@@ -25,7 +25,7 @@ export function atlasElevationProfile(atlas: WildsExplorationAtlas, start: Point
       const offset = i / steps;
       const point = i === steps ? end : { x: start.x + offset * dx, z: start.z + offset * dz };
       if (!wildsExplorationContainsWorld(atlas, point)) continue;
-      const elevation = wildsTerrainElevation(point.x, point.z);
+      const elevation = frameHeight(point.x, point.z, start.origin);
       low = Math.min(low, elevation);
       high = Math.max(high, elevation);
       run.push({ offset, elevation });

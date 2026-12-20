@@ -2567,9 +2567,9 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       activeAction: "explore",
       partyTravelRevision: nextWildsPartyTravelRevision(state.partyTravelRevision),
       player,
-      siteSpace: normalizeWildsSiteSpaceState(undefined, { x: player.x, y: frameHeight(player.x, player.z,player.origin), z: player.z }),
+      siteSpace: normalizeWildsSiteSpaceState(undefined, { x: player.x, y: frameHeight(player.x, player.z,player.origin), z: player.z },player.origin),
       explorationAtlas: revealWildsExplorationAt(state.explorationAtlas, player),
-      lastEvent: "Rift complete. Walk the surrounding world to reach the landmark entrance."
+      lastEvent: "The light settles. Your companion is beside you."
     };
   }
 

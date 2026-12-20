@@ -48,5 +48,5 @@ export function isWildsEdgeImmediateConstructionCommand(command: Pick<WildsWorld
 }
 
 export function isWildsEdgeAdmittedCommand(command: Pick<WildsWorldCommand, "type">) {
-  return isWildsCivicCommand(command) || isWildsEdgeImmediateConstructionCommand(command);
+  return command.type==="camp.torch.light" || isWildsCivicCommand(command) || isWildsEdgeImmediateConstructionCommand(command);
 }

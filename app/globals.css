@@ -14163,7 +14163,7 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 .wilds-atlas-inspector-coordinates { font-variant-numeric: tabular-nums; }
 .wilds-atlas-inspector-actions { flex-wrap: wrap; padding: 9px 12px; border-top: 1px solid rgb(131 235 207 / 16%); border-bottom: 0; }
 .wilds-atlas-inspector-actions button { flex: 1; padding: 0 7px; }
-.wilds-atlas-inspector-actions .wilds-atlas-rift-action { color: #0c2924; background: linear-gradient(135deg, #f5db79, #8deccd); }
+.wilds-atlas-inspector-actions .wilds-atlas-walk { color: #0c2924; background: linear-gradient(135deg, #f5db79, #8deccd); }
 .wilds-atlas-inspector-actions .wilds-atlas-rift-error { flex: 1 0 100%; margin: 0; color: #ffd8aa; font-size: 12px; }
 .wilds-atlas-directory-list { display: grid; gap: 5px; margin: 0 0 10px; padding: 0; list-style: none; }
 .wilds-atlas-directory-list button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 9px; text-align: left; }
@@ -17890,6 +17890,52 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   }
 }
 
+.wilds-atlas-inspector-actions .wilds-atlas-teleport {
+  background: linear-gradient(115deg,#254249db,#463667c7);
+  border: 1px solid #b8a8ed87; color: #edfffc;
+}
+.wilds-prism-arrival {
+  position: absolute; inset: 0; pointer-events: none; z-index: 4;
+  background: radial-gradient(ellipse at 50% 55%, transparent 30%, #90ffde80 46%, #fff4c7b0 48%, #9385f887 51%, #37667938 61%, transparent 70%);
+  overflow: hidden;
+  animation: wilds-return 820ms cubic-bezier(.2,.68,.28,1) both;
+}
+@keyframes wilds-return {
+  from { transform: scale(.28); opacity: .55; }
+  33% { opacity: 1; }
+  to { transform: scale(1.65); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wilds-prism-arrival { animation: wilds-return-quiet 220ms both; }
+}
+
+.wildz-utility-actions .wilds-teleport-control {
+  border-color: #c1abf597; color: #ead9ff;
+  background: radial-gradient(circle at 45% 60%,#345362 0%,#251b3aef 70%);
+  box-shadow: inset 0 0 12px #b296f644, 0 3px 8px #0517274a;
+}
+.wilds-prism-focus {
+  position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  background: radial-gradient(circle,transparent 8%,#b3fff75e 16%,#4836827d 35%,#04101ada 100%);
+  animation: wilds-gather .45s ease-out both;
+}
+.wilds-prism-arrival > i, .wilds-prism-arrival > b {
+  position: absolute; inset: -20%; border-radius: 50%;
+  background: repeating-conic-gradient(from 30deg,#ddfff9a8 0deg, transparent .68deg 7deg, #ac8dff77 7.25deg, transparent 8deg 21deg);
+  mask-image: radial-gradient(ellipse,transparent 19%,#000 43%,transparent 69%);
+  animation: wilds-streak .74s ease-out both;
+}
+.wilds-prism-arrival > b { animation-delay: .08s; inset: 5%; }
+@keyframes wilds-streak { from {transform:rotate(-17deg) scale(.64)} to {transform:rotate(11deg) scale(1.42)} }
+@keyframes wilds-gather { from {opacity:0;transform:scale(1.7)} to {opacity:1;transform:scale(1)} }
+.wilds-prism-arrival.is-quiet { animation: wilds-return-quiet .22s both; }
+.wilds-prism-arrival.is-quiet > * { display:none; }
+@keyframes wilds-return-quiet { from { opacity: .24; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .wilds-prism-arrival > * { display:none; }
+  .wilds-prism-focus { animation:none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wilds-world-tools-fan,
   .wildz-creature-drawer,
@@ -18718,9 +18764,6 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
 }
 .wilds-recovery strong { color: #ffe6a4; font-size: 14px; }
 
-.wilds-creature-consciousness .wilds-creature-quick-voice { display: flex; gap: 10px; align-items: center; min-height: 44px; font-size: 13px; color: #dffaf2; cursor: pointer; }
-.wilds-creature-quick-voice input { width: 18px; height: 18px; accent-color: #76e9c6; }
-.wilds-creature-quick-voice small { display: block; color: #a8c7c2; font-size: 11px; }
 
 /* Keep every wallet category in reach, including on narrow phones. */
 .wilds-wallet-terminal .wilds-wallet-navigation button { gap: 5px; }
@@ -18957,22 +19000,30 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
   }
 }
 
-/* A companion's trail marker belongs with navigation, above the play controls. */
-.wilds-stage .wilds-tracked-destination[data-companion-route] {
+/* Keep the glass narrow, with a full touch target above and below each control. */
+.wilds-stage .wilds-tracked-destination {
   top: calc(164px + var(--wildz-top-hud-inset, 0px));
   bottom: auto;
-  width: min(266px,calc(100% - 24px));
-  padding: 4px 5px 4px 12px;
-  gap: 5px;
-  background: linear-gradient(140deg,#153c35fa,#081f21fa);
-  border-color: #8ad3b679;
+  width: max-content;
+  height: 30px;
+  padding: 0;
+  gap: 0;
+  border: 1px solid #c3ffe273;
+  border-radius: 24px;
+  background: linear-gradient(164deg,#294e46bc,#061d20dc);
+  box-shadow: inset 0 1px 1px #f4ffec50, 0 3px 9px #031a202e;
+  backdrop-filter: blur(9px) saturate(130%);
 }
-.wilds-tracked-destination[data-companion-route] > svg { display: none; }
+.wilds-stage .wilds-tracked-destination button {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  gap: 5px; padding: 0; min-width: 40px; min-height: 44px; border: 0;
+  font-size: 12px; font-weight: 750; font-variant-numeric: tabular-nums;
+}
+.wilds-stage .wilds-tracked-destination .wilds-bearing { padding: 0 4px 0 12px; color: #ffeda9; }
+.wilds-bearing > span { display: grid; place-items: center; color: #a5ffe1; }
+.wilds-stage .wilds-tracked-destination button:last-child { color: #def8e9cf; }
 @media (orientation: landscape) and (max-height: 560px) {
-  .wilds-stage .wilds-tracked-destination[data-companion-route] {
-    top: max(88px, calc(env(safe-area-inset-top) + 68px));
-    width: min(234px,48vw);
-  }
+  .wilds-stage .wilds-tracked-destination { top: max(88px, calc(env(safe-area-inset-top) + 68px)); }
 }
 
 .wildz-profile-sheet .wildz-studio-trigger {

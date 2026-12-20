@@ -142,6 +142,7 @@ export type WildsWorldCommand = (
   | { type: "structure.trail-cache.build"; position: WorldPoint; actorPosition: WorldPoint; rotationQuarterTurns: number; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
   | { type: "tool.steward.craft"; kind: WildsStewardToolKind; workstationId: string; actorPosition: WorldPoint; lotIds: string[]; mandate?: WildsCreatureMandateV1; cardProofDigest?: string; operation?: WildsLivingOperationPlanV1; emission?: WildsWorldEmissionProofV1; amountPhiMicro?: string; phiAward?: WildsStewardPhiAwardV1; commandId: string }
   | { type: "tool.steward.equip"; toolId: string; commandId: string }
+  | { type: "camp.torch.light"; lotId:string; lotHead:string; commandId:string }
   | { type: "storage.material.move"; lotId: string; cacheId: string; direction: "deposit" | "withdraw"; actorPosition: WorldPoint; commandId: string }
   | { type: "story.contribute"; dayId: string; objectiveId: string; verb: WildsGameplayVerb; amount: number; position?: { x: number; z: number }; cardProofDigest?: string; commandId: string }
   | { type: "story.trainer_battle"; dayId: string; trainerId: string; matchId: string; outcome: "player_victory" | "trainer_victory" | "fled"; cardProofDigest: string; commandId: string }
@@ -904,6 +905,8 @@ export class WildsWorldService {
       const tool = this.projection.stewardTools[command.toolId];
       if (!tool || tool.ownerReceizId !== authority.actorId) throw new Error("wilds_world_tool_equip_invalid");
       events.push(this.append("tool.equipped", { toolId: command.toolId }, authority, command.commandId));
+    } else if (command.type === "camp.torch.light") {
+      events.push(this.append("camp.torch_lit", {lotId:command.lotId,lotHead:command.lotHead,commandDigest}, authority, command.commandId));
     } else if (command.type === "storage.material.move") {
       const cache = resolveWildsMaterialCache(this.projection, command.cacheId);
       if (!cache || cache.ownerReceizId !== authority.actorId) throw new Error("wilds_world_storage_invalid");

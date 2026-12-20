@@ -1,6 +1,8 @@
 "use client";
 import { availableWildzKai, watchWildzKai } from "../../lib/receiz/wildz-kai";
-import {riftCoordinate} from "./wilds-rift-travel";
+import {walkingBearing} from "./wilds-walking";
+import {riftCoordinate, validateRiftGrant} from "./wilds-rift-travel";
+import {canTeleport, teleportMapRange, teleportLanding} from "./wilds-teleport";
 import {frameHeight,frameShape} from "./wilds-addressed-terrain";
 import {creationSnapshotForOrigin} from "./creation/physical-store";
 import {visibleBuildings} from "./wilds-construction-frame";
@@ -111,9 +113,9 @@ import { distantShelter, familiarResidents, indexOwnedHomes, wildsHomeSite, wild
 import { WildsDiscoveryStory } from "./WildsDiscoveryStory";
 import { projectWildsCompanionChapter } from "./wilds-companion-chapter";
 import { WildsCompanionChapter } from "./WildsCompanionChapter";
-import { projectWildsDiscoveryStory } from "./wilds-discovery-story";
+import { projectWildsDiscoveryAccess, projectWildsDiscoveryStory } from "./wilds-discovery-story";
 import { projectWildsNextStep, type WildsNextStepAction } from "./wilds-next-step";
-import { dreamTrail, nextReachableWildsSite, wildsDiscoveryImpression, wildsTrailDirection } from "./wilds-journey-discovery";
+import { dreamTrail, nearestUnvisitedWildsSite, nextReachableWildsSite, wildsDiscoveryImpression, wildsTrailDirection } from "./wilds-journey-discovery";
 import { Icons } from "@/components/icons";
 import { Button, StatusPill } from "@/components/ui";
 import {
@@ -144,7 +146,7 @@ import { useWildsMultiplayer } from "@/features/play/use-wilds-multiplayer";
 import { useWildsMessenger } from "@/features/play/use-wilds-messenger";
 import { scheduleWildsWorldBackgroundSync, useWildsWorld } from "@/features/play/use-wilds-world";
 import { projectWildsOwnedWorldAdditions, sameWildsOwnedWorldAdditions } from "@/features/play/wilds-player-world-additions";
-import { usesHeldCreationMaterials, hasHeldWildsConstructionMaterials, wildsMaterialCustodian, type WildsWorldProjection } from "@/features/play/wilds-world-state";
+import { usesHeldTorchTimber, usesHeldCreationMaterials, hasHeldWildsConstructionMaterials, wildsMaterialCustodian, type WildsWorldProjection } from "@/features/play/wilds-world-state";
 import { WildsBalancedStatusHud } from "@/features/play/WildsBalancedStatusHud";
 import { useWildsPresentation } from "@/features/play/use-wilds-presentation";
 import type { WildsEmbodiedAudioRegistry, WildsEmbodiedSnapshot } from "./wilds-embodied-audio";
@@ -904,8 +906,10 @@ export function PlayCampaign({
   const { cancelForExclusiveOwner: cancelWalletForExclusiveOwner, markObservationPending: markWalletObservationPending } = walletController;
   const cameraHeadingRef = useRef(0);
   const playerFacingRef = useRef(0);
+  const bearingRef = useRef<HTMLSpanElement>(null);
   const updateCameraHeading = useCallback((heading: number) => {
     cameraHeadingRef.current = heading;
+    bearingRef.current?.style.setProperty("--view", heading+"rad");
   }, []);
   const committedPlayerPose = useRef({ ...state.player, heading: 0 });
   const previousPose = projectWorldPoint(committedPlayerPose.current,state.player.origin) ?? state.player;
@@ -938,6 +942,7 @@ export function PlayCampaign({
   const [raidReturnPosition, setRaidReturnPosition] = useState<{ x: number; z: number } | null>(null);
   const [raidError, setRaidError] = useState<string | null>(null);
   const [raidBusyIntent, setRaidBusyIntent] = useState<WildsRaidIntent["type"] | null>(null);
+  const crossingPending=useRef(false);
   const [riftError, setRiftError] = useState("");
   const [worldFeedbackRevision, setWorldFeedbackRevision] = useState(0);
   const worldFeedbackTimerRef = useRef<number | null>(null);
@@ -1136,6 +1141,10 @@ export function PlayCampaign({
     const target = meetId ? meetPoint : destination;
     return target && projectWorldPoint(target,state.player.origin);
   },[meetId,meetPoint,destination,state.player.origin]);
+  const guidance = trackedDestination && walkingBearing(state.player, trackedDestination);
+  useLayoutEffect(() => {
+    bearingRef.current?.style.setProperty("--view", cameraHeadingRef.current+"rad");
+  },[trackedDestination]);
   useEffect(()=>{
     if(!meetId) return;
     const clear=()=>setTrackedDestination(current=>current?.peerId===meetId?null:current);
@@ -1669,6 +1678,8 @@ export function PlayCampaign({
       && command.context.sourceHead === creationWorldSourceHead(sourceWorld);
     const sourceOwnerAction = command.type === "creation.action" && Boolean(sourceWorld?.creations?.[command.actionRequest.instanceId]);
     if (!memberIds.length && !sourceCreation && !sourceOwnerAction) return null;
+    if(command.type==="camp.torch.light" && usesHeldTorchTimber(entry,ownerReceizId,
+      livingWorld.currentSource(),sourceWorld,walletSourceLocksRef.current))return null;
     if (!walletAssetPort || !walletSourceUse || !walletSourceStore) {
       if (!sourceWorld && entry.actorId === ownerReceizId
         && command.type === "construction.component.deposit"
@@ -2116,6 +2127,7 @@ export function PlayCampaign({
   const currentGatherActions=useRef<{food:(plant:WildsNourishmentPlantProjection,hand?:WildsPlayerHand)=>void;material:(source:WildsResourceSource)=>Promise<void>;livestock:(animal:WildsOwnedLivestockProjection)=>void}|null>(null);
   const lastGroundMovement = useRef<{input: WildsJumpMovement; at: number} | null>(null);
   const jumpTravelRef = useRef<WildsJumpTravel | null>(null);
+  const currentRide=useRef<{movement:WildsJumpTravel; remaining:number; assetId:string}|null>(null);
   const slideTravel = useRef<{ movement: WildsJumpTravel; remaining: number; spaceId: string } | null>(null);
   const jumpTravelDispatching = useRef(false);
   const [equipmentHand,setEquipmentHand]=useState<WildsPlayerHand>('right');
@@ -2136,6 +2148,8 @@ export function PlayCampaign({
     handActionsRef.current.left=null;handActionsRef.current.right=null;clearWildsEquipmentControlState(equipmentControlsRef.current);
     jumpTravelRef.current = null;
     slideTravel.current = null;
+    currentRide.current=null;
+    setActiveWorldCapability(family=>family==="current"?null:family);
     presenceMotion.slide = 0;
     lastGroundMovement.current = null;
     const vertical=verticalTraversalRef.current;
@@ -3230,6 +3244,9 @@ export function PlayCampaign({
     dispatchStageOverlay({ type: "panel", key: "construction" });
   };
   const [camp,setCamp]=useState(emptyCamp);
+  const torchRequest=useRef(false);
+  const [lighting,setLighting]=useState(false);
+  const stick=useMemo(()=>availableMaterialLots.find(lot=>lot.kind==="timber"),[availableMaterialLots]);
   const [campNotice,setCampNotice]=useState("");
   const [campOpen,setCampOpen]=useState(false);
   const earned=useMemo(()=>earnedFlashlight({
@@ -3253,7 +3270,30 @@ export function PlayCampaign({
     if(destination?.fireUntil && destination.fireUntil!==fire?.until)
       setTrackedDestination(current=>current?.fireUntil===destination.fireUntil ? null : current);
   },[destination?.fireUntil,fire?.until]);
-  function campAction(action:CampAction){
+  async function campAction(action:CampAction, ember=false){
+    if (torchRequest.current) return;
+    if((action==="build" || action==="light") && !hasLiveKai){
+      showWorldFeedback("Reconnect to resume Kai time.");
+      return;
+    }
+    if (action==="light") {
+      if(!stick || hand==="torch" || !nearFire || applyCampAction(camp,trailConditions,action)===camp)return;
+      torchRequest.current=true;
+      setLighting(true);
+      try {
+        await livingWorld.lightTorch(stick.lotId,stick.head);
+        setCamp(current=>current.fire===camp.fire ? applyCampAction(current,trailConditions,action) : current);
+        setCampNotice("");
+        setCampOpen(true);
+        if(commandPanelOpen) dispatchStageOverlay({type:"dismiss"});
+      } catch {
+        setCampNotice("Couldn’t light the stick. Check your timber and try again.");
+      } finally {
+        torchRequest.current=false;
+        setLighting(false);
+      }
+      return;
+    }
     // Prefer the open sight line beside the explorer's shoulder. The same
     // ring and headroom checks still apply to every fallback site.
     const site=action==="build"?findFireSite(trailConditions.position,
@@ -3264,9 +3304,14 @@ export function PlayCampaign({
           siteRuntime,state.siteSpace.spaceId,x,y,z);
         return wildsTerrainWaterSurface(y) || wildsSiteRuntimeCameraIsFlooded(sample) ? null : y;
       },playerHeadroomIsClear):undefined;
-    const next=applyCampAction(camp,trailConditions,action,site);
+    const kit=ember && !camp.kindling ? applyCampAction(camp,trailConditions,"gather") : camp;
+    const next=applyCampAction(kit,trailConditions,action,site);
+    if (ember && next===kit) {
+      showWorldFeedback("Find a clear patch of level, dry ground and free your hands.");
+      return;
+    }
     setCampNotice(next===camp?"Find a clear patch of level, dry ground and try again.":"");
-    if(action==="build" || (next!==camp && (action==="gather" || action==="light"))) {
+    if(action==="build" || (next!==camp && action==="gather")) {
       setCampOpen(true);
       if(commandPanelOpen) dispatchStageOverlay({type:"dismiss"});
     }
@@ -3620,6 +3665,22 @@ export function PlayCampaign({
   const placingInWorld = creationPlacing || burrowBuilder.open || continuousBuilder.open || !!stewardPlacementMode;
   const campHud = campOpen && fieldAvailable && discoveryActive && !combatSurface && !placingInWorld &&
     !worldOverlayState.toolsOpen && !multiplayerRosterOpen && !conversation && !roamingBattle.dialogProps.open;
+  const [teleportMode,setTeleportMode] = useState(false);
+  const abilityLead = state.siteSpace.spaceId==="wildz.space.outer.v1" &&
+    activeAsset && activeCondition && !activeCondition.retiredAt && activeCondition.life!=="dead" &&
+    canOperateWildzCrewCard(activeAsset,ownerReceizId,crewCustody)
+    ? activeAsset : null;
+  const teleportLead = abilityLead && canTeleport(abilityLead.manifest.formId) ? abilityLead : null;
+  const leadElement = abilityLead && creatureForm(abilityLead.manifest.formId)?.element;
+  const groveGrip = leadElement==="Grove" && !!ledgeStage;
+  const kindle = leadElement==="Ember" &&
+    discoveryActive && !placingInWorld && !combatSurface && !conversation && !campHud;
+  const teleportRef=useRef<typeof teleportLead>(null);
+  useLayoutEffect(()=>{
+    teleportRef.current=mapOpen && modalOwner==="map" ? teleportLead : null;
+    return ()=>{teleportRef.current=null;};
+  },[teleportLead,mapOpen,modalOwner]);
+  const [arrival,setArrival]=useState("");
   const frameFire = campHud && nearFire;
   const trailLight=useMemo(()=>({fire,hand,frameFire}),[fire,hand,frameFire]);
   const fieldVolume = fieldVoice && !presentation.audioSettings.muted
@@ -3770,7 +3831,7 @@ export function PlayCampaign({
       return next;
     });
   };
-  const dispatchWorldInput = (input: WildsInput, approachingFood = false, sliding = false) => {
+  const dispatchWorldInput = (input: WildsInput, approachingFood = false, sliding = false, riding = false) => {
     if (!canUseWorldStage()) return;
     if (input.type === "move" || input.type === "move-vector") {
       const ledge = verticalTraversalRef.current.ledge;
@@ -3806,7 +3867,8 @@ export function PlayCampaign({
         }
         lastGroundMovement.current = {input, at: performance.now()};
       }
-      if (activeWorldCapability === "anchor" || activeWorldCapability === "camouflage" || activeWorldCapability === "track" || activeWorldCapability === "current" || activeWorldCapability === "dive") {
+      if (!riding && currentRide.current) currentRide.current=null;
+      if (activeWorldCapability === "anchor" || activeWorldCapability === "camouflage" || activeWorldCapability === "track" || (!riding && activeWorldCapability === "current") || activeWorldCapability === "dive") {
         setActiveWorldCapability(null);
       }
       if (!horizontalAllowedRef.current) return;
@@ -4056,7 +4118,7 @@ export function PlayCampaign({
     if (!resolveWildsLedgeLanding(ledgeInput(grip), state.siteSpace.spaceId, { ...state.player, y: state.siteSpace.position.y })) {
       showWorldFeedback('There is no standing room above this grip. Move along the ledge or drop.'); return;
     }
-    beginWildsMantle(grip);
+    beginWildsMantle(grip, groveGrip);
     setLedgeStage('mantle');
   };
   const dropLedge = (forced = false) => {
@@ -4141,6 +4203,19 @@ export function PlayCampaign({
   const slideSlope = (x: number, z: number) => {
     const ahead = { x: state.player.x + x * .85, z: state.player.z + z * .85 };
     return state.siteSpace.position.y - wildsSiteRuntimeGroundY(siteRuntime, state.siteSpace.spaceId, ahead.x, ahead.z, frameHeight(ahead.x, ahead.z,state.player.origin));
+  };
+  const advanceCurrent = (delta:number) => {
+    const ride=currentRide.current;
+    if(!ride)return;
+    ride.remaining-=Math.min(delta,.1);
+    if(ride.remaining<=0 || activeWorldCapability!=="current" || !canUseWorldStage() ||
+      activeAsset?.id!==ride.assetId || aquaticPresentation.mode!=="swim" || aerialMode!=="ground" || state.battle) {
+      currentRide.current=null;
+      if(activeWorldCapability==="current")setActiveWorldCapability(null);
+      return;
+    }
+    const steps=advanceWildsJumpTravel(ride.movement,delta);
+    for(let i=0;i<steps;i++) dispatchWorldInput(ride.movement.input,false,false,true);
   };
   const advanceSlide = (delta: number) => {
     const slide = slideTravel.current;
@@ -4490,6 +4565,7 @@ export function PlayCampaign({
     if (!activeAsset) return;
     const control = quickCapabilityControls.find(candidate => candidate.family === family);
     if (!control) return;
+    if(family==="current" && currentRide.current){currentRide.current=null;setActiveWorldCapability(null);return;}
     const ending = (family === "light" && activeWorldCapability === "light") || ((family === "flight" || family === "glide") && aerialStateRef.current.mode === family);
     if (!ending && (!control.runtimeAvailable || control.capacity <= 0)) {
       if (family === "lumber" || family === "quarry") explainWork(family, true);
@@ -4528,9 +4604,11 @@ export function PlayCampaign({
           showWorldFeedback("Enter deep water to read and ride its living current.");
           return;
         }
-        const heading = cameraHeadingRef.current;
-        const ride = beginWildsCurrentRide({ flow: { x: Math.sin(heading), z: Math.cos(heading) }, flowStrength: .72, creaturePower: control.currentPower });
-        dispatchWorldInput({ type: "move-vector", x: ride.velocity.x, z: ride.velocity.z, mode: "run" });
+        const flow=cameraRelativeMovement({x:0,z:-1},cameraHeadingRef.current);
+        const ride=beginWildsCurrentRide({flow,flowStrength:.72,creaturePower:control.currentPower});
+        const input={type:"move-vector" as const,...ride.velocity,mode:"run" as const};
+        dispatchWorldInput(input);
+        currentRide.current={assetId:activeAsset.id,movement:{input,elapsedMs:0},remaining:.85+ride.speed};
         setActiveWorldCapability("current");
         spendWorldCapability("current");
         showWorldFeedback(`${activeAsset.manifest.name} reveals the current and pulls you into its flow.`);
@@ -4588,8 +4666,11 @@ export function PlayCampaign({
     dispatchStageOverlay({ type: "panel", key: null });
     onOpenMarket(origin);
   };
-  const openWorldMap = () => {
+  const openWorldMap = () => { showAtlas("pin"); };
+  const showAtlas = (mode: "pin" | "teleport") => {
     if (!canUseWorldStage()) return;
+    setTeleportMode(mode==="teleport");
+    if (activeAsset && audibleOnTrail) carryCreatureVoice(activeAsset.id,trailSpeech);
     claimPlayModalOwner("map");
     setCommandDismissSignal((signal) => signal + 1);
     setMapVisited(true);
@@ -4597,6 +4678,7 @@ export function PlayCampaign({
   };
   const openWorldMapFromCommandPanel = () => {
     if (modalOwner !== "none" || worldOverlayState.panelKey !== "commandCenter") return;
+    setTeleportMode(false);
     dispatchStageOverlay({ type: "panel", key: null });
     claimPlayModalOwner("map");
     setCommandDismissSignal((signal) => signal + 1);
@@ -4877,64 +4959,54 @@ export function PlayCampaign({
     else if (action.type === "open-map") openWorldMapFromCommandPanel();
     else activatePulseFromCommandPanel();
   };
-  const riftTo = async (destination: { x: number; z: number }) => {
+  const riftTo = async (point: {x:number;z:number}) => {
+    if (!teleportLead || modalOwner!=="map" || crossingPending.current) return;
+    const destination=carryWorldPoint(state.player,point);
+    const territory=teleportMapRange(state.explorationAtlas,destination);
+    if (!territory) throw Error("That place is beyond your map.");
+    const landing=teleportLanding(destination,canSwim);
+    if(!landing)throw Error("Deep water. Choose the shallows or lead with a swimmer who can teleport.");
+    const ready=()=>interactionEnabled && kaiRuntimeClockRef.current &&
+      readActionKaiUPulse()>=(state.playerBreaths?.lastKaiUPulse ?? 0);
+    if(!ready())throw Error("Reconnect to resume Kai time. Your pin is still available.");
+    crossingPending.current=true;
+    presentation.playCue("companion-fold");
+    if (!reducedMotion) playWildsHaptic("fold");
     beginWorldActionFeedback();
     const localRequest = {
       source: riftCoordinate(state.player),
-      destination: riftCoordinate(carryWorldPoint(state.player,destination)),
+      destination: riftCoordinate(destination),
+      territory,
       idempotencyKey: `rift:${crypto.randomUUID()}`
     };
     try {
-      if (!networkEnabled) {
-        const local = authorizeRiftTravel(localRequest, {
-          playerId: multiplayer.selfId,
-          coordinationPulse: String(kaiMoment.uPulse),
-          locked: modalOwner !== "map"
+      const result = !networkEnabled ? authorizeRiftTravel(localRequest, {
+        playerId: multiplayer.selfId, coordinationPulse: String(kaiMoment.uPulse), locked: modalOwner !== "map"
+      }) : await (async () => {
+        const response = await fetch("/api/wilds/rift", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({roomKey:multiplayer.roomKey, guestId:multiplayer.guestId,card:teleportLead,cardAdmission,...localRequest})
         });
-        if (!local.ok) throw new Error(local.error);
-        dispatch({ type: "apply-rift-grant", grant: local.grant, playerId: local.grant.playerId });
-        resetTransientTraversal(local.grant.destination, projectWildsAquaticPresentationAtPosition({
-          ...local.grant.destination,
-        groundElevation: frameHeight(local.grant.destination.x,local.grant.destination.z,local.grant.destination.origin),
-          airborne: false,
-          canSwim
-        }).terrainElevation);
-        multiplayer.selectPlayer(null);
-        setActiveLandmarkId(null);
-        releasePlayModalOwner("map");
-        setMapOpen(false);
-        showWorldFeedback("Rift admitted here. Its shared position will synchronize when connection returns.");
-        return;
-      }
-      const response = await fetch("/api/wilds/rift", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          roomKey: multiplayer.roomKey,
-          guestId: multiplayer.guestId,
-          ...localRequest
-        })
-      });
-      const result = await response.json().catch(() => null) as { ok?: boolean; grant?: RiftTravelGrant; error?: string } | null;
-      if (!response.ok || !result?.ok || !result.grant) throw new Error(result?.error ?? "wilds_rift_failed");
-      dispatch({
-        type: "apply-rift-grant",
-        grant: result.grant,
-        playerId: result.grant.playerId
-      });
-      resetTransientTraversal(result.grant.destination, projectWildsAquaticPresentationAtPosition({
-        ...result.grant.destination,
-        groundElevation: frameHeight(result.grant.destination.x,result.grant.destination.z,result.grant.destination.origin),
-        airborne: false,
-        canSwim
-      }).terrainElevation);
+        if(!response.ok) throw Error("wilds_rift_failed");
+        return await response.json() as {ok:true;grant:RiftTravelGrant};
+      })();
+      if(teleportRef.current?.proof.digest!==teleportLead.proof.digest || !ready()) return;
+      if(!result.ok || !validateRiftGrant(result.grant,{playerId:multiplayer.selfId}).ok ||
+        worldDistance(result.grant.destination,destination)>.000002) throw Error("wilds_rift_failed");
+      dispatch({type: "apply-rift-grant", grant: result.grant, playerId: result.grant.playerId});
+      resetTransientTraversal(result.grant.destination, landing.elevation);
+      presentation.playCue("companion-arrive");
+      if (!reducedMotion) playWildsHaptic("arrive");
       multiplayer.selectPlayer(null);
       setActiveLandmarkId(null);
+      setTrackedDestination(current=>current && worldDistance(current,destination)<1.5 ? null : current);
+      setArrival(result.grant.grantId);
       releasePlayModalOwner("map");
       setMapOpen(false);
-    } catch (error) {
-      showWorldFeedback(error instanceof Error ? error.message : "wilds_rift_failed");
-      throw error;
+    } catch {
+      throw Error(teleportLead.manifest.name+" lost the path. Try again.");
+    } finally {
+      crossingPending.current=false;
     }
   };
   const handleCrewModeChange = async (assetId: string, mode: "follow" | "roam") => {
@@ -5121,7 +5193,7 @@ export function PlayCampaign({
             onEat={eatFood} />
           <WildsResourceExchange items={resourceExchange.items} cards={resourceExchange.cards} actions={resourceExchange.actions} availability={resourceExchange.availability} checkAvailability={resourceExchange.checkAvailability} />
 
-          <WildsCampControls kit={camp} conditions={trailConditions} act={campAction} notice={campNotice}
+          <WildsCampControls timber={!!stick} lighting={lighting} kit={camp} conditions={trailConditions} act={campAction} notice={campNotice}
             track={fire && trailConditions.outdoors ? ()=>{setTrackedDestination({label:"Your bonfire",...burningFire!,fireUntil:fire.until}); dispatchStageOverlay({type:"dismiss"});} : undefined}/>
           <WildzCommandInsight label="Trail preparation" value={`${Math.round(livePlayerEnergy.energy)}% energy`} detail="Use what you gathered now; every action updates the same live explorer state used in the world.">
             <button onClick={() => dispatch({ type: "rest", at: new Date().toISOString() })} type="button">Make camp</button>
@@ -5315,6 +5387,8 @@ export function PlayCampaign({
             ref={gameplaySurfaceRef}
             tabIndex={-1}
           >
+            {arrival && <div key={arrival} aria-hidden="true" className={"wilds-prism-arrival"+(reducedMotion?" is-quiet":"")}
+              onAnimationEnd={event=>{if(event.target===event.currentTarget)setArrival("");}}><i/><b/></div>}
             <WildsWorldCanvas
               underRoof={underRoof}
               field={{
@@ -5330,6 +5404,7 @@ export function PlayCampaign({
                 meetDistance:meetPoint ? Math.hypot(state.player.x-meetPoint.x,state.player.z-meetPoint.z) : undefined,
                 illuminate:!activeWorldCapability && quickCapabilityControls.some(c=>c.family==="light" && c.runtimeAvailable && c.capacity>0)
                   ? ()=>requestWildsCapability("light") : undefined,
+                destination: trackedDestination,
                 track: trackedDestination ? undefined : setTrackedDestination,
                 // A locked output is distinct from mute. Preserve a prepared
                 // greeting across the first tap, while keeping playback gated.
@@ -5375,6 +5450,7 @@ export function PlayCampaign({
               onJumpTravel={delta => {
                 advanceLedge(delta);
                 if (verticalTraversalRef.current.ledge) return;
+                if(currentRide.current)advanceCurrent(delta);
                 advanceSlide(delta);
                 advanceFoodApproach();
                 if (verticalTraversalRef.current.jumpVelocity === undefined || verticalTraversalRef.current.passiveFall) {jumpTravelRef.current = null; return;}
@@ -5427,7 +5503,7 @@ export function PlayCampaign({
               siteSpace={state.siteSpace}
               worldMode={settlementWorldMode}
               kaiMoment={!networkEnabled && fixtureDaylight ? fixtureDaylight : kaiMoment}
-              trailLight={trailLight}
+              groveGrip={groveGrip} trailLight={trailLight}
               visualSettings={visualSettings}
               supportCards={trailSupportCards}
               vistaHeading={activeVistaId && nearbyOverlook?.id === activeVistaId ? nearbyOverlook.viewHeading : activeVistaId&&nearbyMonument?.id===activeVistaId?nearbyMonument.viewHeading:null}
@@ -5512,6 +5588,7 @@ export function PlayCampaign({
                 interactionEnabled={worldInteractionEnabled}
                 modalOwned={exclusiveOwner !== "none"}
                 heading={playerHeading}
+                destination={trackedDestination}
                 model={hudModel}
                 onOpenMap={openWorldMap}
                 onOpenProfile={openProfile}
@@ -5805,6 +5882,26 @@ export function PlayCampaign({
                 else sleepHere();
               } } : undefined}
               onRest={() => dispatchWorldInput({ type: "rest", at: new Date().toISOString() })}
+              onKindle={kindle ? ()=>{
+                if(!canUseWorldStage())return;
+                if(!burningFire)campAction("build",true);
+                else if(nearFire)setCampOpen(true);
+                else setTrackedDestination({label:"Your bonfire",...burningFire,fireUntil:burningFire.until});
+              } : undefined}
+              fireAction={burningFire ? nearFire ? "Tend bonfire" : "Find bonfire" : "Start a fire"}
+              onEcho={leadElement==="Stone" && discoveryActive && !placingInWorld && !combatSurface && !conversation && !campHud ? ()=>{
+                if (!canUseWorldStage()) return;
+                const caves = siteRuntime.sites.filter(site => (site.family==="cave" || site.family==="cavern")
+                  && projectWildsDiscoveryAccess(site,activeTraversalCapabilities).ready);
+                const cave = nearestUnvisitedWildsSite(caves,state.explorationAtlas.siteKeys,state.player);
+                presentation.playContact({assetId:"climb-rock",gain:.24,pan:0,playbackRate:.65,group:"effects"});
+                if (!cave) { showWorldFeedback("The stone falls quiet. No new passage nearby."); return; }
+                const entrance = carryWorldPoint(state.player,{x:cave.entrance.x,z:cave.entrance.z});
+                setTrackedDestination({...entrance,label:"Hollow stone",companionSite:cave.key});
+                if (!reducedMotion) playWildsHaptic("confirm");
+                showWorldFeedback("The stone rings hollow "+wildsTrailDirection(state.player,entrance)+".");
+              } : undefined}
+              onTeleport={teleportLead ? ()=>showAtlas("teleport") : undefined}
               onRequestCapability={requestWildsCapability}
               onSelectCard={(assetId) => dispatchWorldInput({ type: "select-asset", assetId })}
               requestedCommand={requestedCommand}
@@ -5843,16 +5940,20 @@ export function PlayCampaign({
               />
             ) : null}
 
-            {campHud && <WildsCampHud kit={camp} conditions={trailConditions} notice={campNotice}
+            {campHud && <WildsCampHud timber={!!stick} lighting={lighting} kit={camp} conditions={trailConditions} notice={campNotice}
                 close={()=>{setCampOpen(false);setCampNotice("");}}
                 act={action=>{if(canUseWorldStage()) campAction(action);}}/>}
 
             {discoveryActive && !combatSurface ? <div className={`wilds-search-reticle ${state.encounter.phase === "idle" ? "" : activeProximity}`} aria-live="polite">{proximityLabel}</div> : null}
 
-            {trackedDestination && exclusiveOwner === "none" ? <div className="wilds-tracked-destination" role="status" data-companion-route={trackedDestination.companionSite ? "true" : undefined}>
-              <Icons.map size={17} aria-hidden="true" /><span><strong>{trackedDestination.label}</strong><small>{wildsTrailDirection(state.player, trackedDestination)}</small></span>
+            {trackedDestination && guidance && !campHud && exclusiveOwner === "none" ? <div className="wilds-tracked-destination">
+              <button className="wilds-bearing" aria-label={`Show ${trackedDestination.label} on map, ${wildsTrailDirection(state.player, trackedDestination)}`}
+                title={trackedDestination.label} onClick={openWorldMap} type="button">
+                <span ref={bearingRef} aria-hidden="true" style={{transform:guidance.arrived ? "none" : `rotate(calc(${guidance.bearing}rad + var(--view, 0rad)))`}}>
+                  {guidance.arrived ? "◇" : <svg viewBox="0 0 20 20" width="17" height="17"><path fill="currentColor" d="M10 1 18 18 10 14 2 18Z"/></svg>}
+                </span>{guidance.text}
+              </button>
               {trackedDestination.resourceKind === "hay" && Math.hypot(trackedDestination.x - state.player.x, trackedDestination.z - state.player.z) <= 5.5 ? <button className="wilds-resource-gather" disabled={Boolean(livingWorld.pendingCommand) || aerialMode !== "ground"} onClick={() => gatherNearestStewardResource("gather")} type="button">Gather hay</button> : null}
-              <button aria-label="Show tracked destination on map" onClick={openWorldMap} type="button"><Icons.map size={16} /></button>
               <button aria-label="Clear tracked destination" onClick={() => setTrackedDestination(null)} type="button"><Icons.close size={16} /></button>
             </div> : null}
             {!struggle && exclusiveOwner !== "reward" && ((!combatSurface && fieldEvent) || captureToastActive) ? <div className={`wilds-event-toast${captureToastActive ? " is-capture" : ""}`} aria-live="polite">
@@ -5907,6 +6008,10 @@ export function PlayCampaign({
             onTrackSite={() => setTrackedDestination({ ...atlasBuildSite,label: "Build site" })}
           /> : <p>Choose a spot on charted terrain to start.</p>
         }}
+        canSwim={canSwim}
+        teleportMode={teleportMode}
+        teleportCompanion={teleportLead?.manifest.name}
+        onRift={riftTo}
         trackedDestination={trackedDestination}
         onClearDestination={() => setTrackedDestination(null)}
         onTrackDestination={point=>setTrackedDestination(point && state.player.origin ? {...point,origin:state.player.origin} : point)}
@@ -5925,7 +6030,6 @@ export function PlayCampaign({
           releasePlayModalOwner("map");
           setMapOpen(false);
         }}
-        onRift={riftTo}
         open={exclusiveOwner === "map" && mapOpen}
         qualityProfile={qualityProfile}
         reducedMotion={reducedMotion}

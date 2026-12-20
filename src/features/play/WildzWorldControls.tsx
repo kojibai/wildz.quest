@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type MutableRefObject, type RefObject } from "react";
+import { Flame, Mountain } from "lucide-react";
 import { TrailTalkShortcut } from "./TrailTalkShortcut";
 import shortcuts from "./WildsTrailShortcuts.module.css";
 import { useBuildGesture } from "./creation/use-build-gesture";
@@ -86,6 +87,7 @@ export function WildzWorldControls({
   onRest,
   bedSleep,
   capabilityContexts,
+  onKindle, fireAction, onTeleport, onEcho,
   onRequestCapability = ignore,
   onAudioCue,
   aerialEnergy,
@@ -138,6 +140,10 @@ export function WildzWorldControls({
   bedSleep?: Readonly<{ sleeping: boolean; onToggle: () => void }>;
   capabilityControls?: readonly WildsProjectedCapabilityControl[];
   capabilityContexts?: ReadonlyMap<WildsWorldCapabilityFamily, WildsCapabilityContext>;
+  fireAction?: string;
+  onKindle?: () => void;
+  onEcho?: () => void;
+  onTeleport?: () => void;
   onRequestCapability?: (family: WildsWorldCapabilityFamily) => void;
   onAudioCue?: (cue: WildsAudioCue) => void;
   aerialEnergy: number;
@@ -292,7 +298,7 @@ export function WildzWorldControls({
         projectWildsCapabilityControls(activeCard, cardConditions[activeCard.id] ?? emptyAdventureCondition(activeCard.id))
       )
     : []), [suppliedCapabilityControls, activeCard, cardConditions]);
-  const quickActionCount = capabilityControls.length + 1 + Number(Boolean(nourishment)) + Number(Boolean(bedSleep)) + (verticalControlsVisible ? 2 : 0);
+  const quickActionCount = capabilityControls.length + Number(!!onEcho) + Number(!!onTeleport) + Number(!!onKindle) + 1 + Number(Boolean(nourishment)) + Number(Boolean(bedSleep)) + (verticalControlsVisible ? 2 : 0);
   const showShortcuts = worldHomesEnabled && !buildingActive && !overlayState.toolsOpen && controlledDrawerSnap === "closed";
   const activeEntry = companionRoster.find((entry) => entry.active) ?? null;
   const swimSpecialty = useMemo(() => {
@@ -360,6 +366,22 @@ export function WildzWorldControls({
             enabled={worldHomesEnabled}
             onRequest={onRequestCapability}
           />
+          {onEcho && <button type="button" className="wilds-capability-control"
+            aria-label="Listen for a hidden cave" title="Listen for a hidden cave" disabled={!worldHomesEnabled} onClick={onEcho}>
+            <Mountain size={21} aria-hidden="true" color="#ffd493"/>
+          </button>}
+          {onKindle && <button type="button" className="wilds-capability-control wilds-ember-control"
+            aria-label={fireAction} title={fireAction} disabled={!worldHomesEnabled} onClick={onKindle}>
+            <Flame size={21} aria-hidden="true" color="#ffcf82" fill="#ee783655"/>
+          </button>}
+          {onTeleport && <button type="button" className="wilds-capability-control wilds-teleport-control"
+            aria-label="Teleport. Choose a destination on your map" title="Teleport" disabled={!worldHomesEnabled} onClick={onTeleport}>
+            <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.55" aria-hidden="true">
+              <ellipse cx="12" cy="12" rx="6.6" ry="10" transform="rotate(28 12 12)"/>
+              <ellipse cx="12" cy="12" rx="10.8" ry="3.3" transform="rotate(-18 12 12)" stroke="#97ffe2"/>
+              <path d="M12 6.3 14 12 12 17.7 10 12Z" fill="#fff6bd" stroke="none"/>
+            </svg>
+          </button>}
           {verticalControlsVisible ? <div aria-label="Vertical traversal controls" className="wildz-vertical-controls">
             <button
               aria-label={verticalReadout.layer === "water" ? "Ascend toward the water surface" : "Ascend"}

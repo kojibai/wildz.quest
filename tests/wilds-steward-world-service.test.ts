@@ -20,6 +20,8 @@ import {
   projectWildsCreatureWorkFamilies
 } from "../src/features/play/wilds-steward-construction";
 import { admitWildsEmission, previewWildsEmission } from "../src/features/play/wilds-world-emission";
+import {prepareWildsWorldOutboxEntry,verifyWildsWorldAdmittedSource,preserveWildsConstructionHistory} from "../src/features/play/wilds-world-outbox";
+import {usesHeldTorchTimber} from "../src/features/play/wilds-world-state";
 import { WildsWorldService } from "../src/features/play/wilds-world-service";
 import { projectWildsRenderedLivingObstacles } from "../src/features/play/wilds-terrain-obstacles";
 import { sampleWildsTerrain } from "../src/features/play/wilds-terrain-authority";
@@ -480,4 +482,37 @@ describe("shared-world steward commands", () => {
       { actorId, canonical: true, pulse: timestamp, occurredAt: timestamp, uPulse: baseUPulse + 68 });
     assert.equal(service.snapshot().storedMaterialLots[looseLot.lotId], undefined);
   });
+});
+
+it("a torch consumes one owned loose timber exactly once and stays spent on reopen",()=>{
+  const service = new WildsWorldService();
+  service.tickGroves({ pulse:timestamp, occurredAt:timestamp, uPulse:baseUPulse, systemActorId:"receiz:pulse" });
+  const world=soloHarvest(service,sourceOf("timber"),baseUPulse+1,1).projection;
+  const lot=Object.values(world.materialLots).find(l=>l.kind==="timber")!;
+  const cmd={type:"camp.torch.light" as const,lotId:lot.lotId,lotHead:lot.head,commandId:"command:torch:first"};
+  const actor={actorId,canonical:true,pulse:timestamp,occurredAt:timestamp,uPulse:baseUPulse+2};
+  assert.throws(()=>service.execute(cmd,{...actor,actorId:"player:other"}));
+  assert.throws(()=>service.execute({...cmd,lotHead:"changed"},actor));
+  for(const field of ["reservedMaterialLots","storedMaterialLots"]){
+    const held=WildsWorldService.fromLocalProjection({...world,[field]:{[lot.lotId]:"held"}});
+    assert.throws(()=>held.execute(cmd,actor));
+  }
+  assert.equal(service.snapshot(),world);
+  const entry={schema:"receiz.wilds_world_outbox_entry.v1" as const,actorId,guestId:"test-guest",command:cmd,
+    queuedAt:kaiUPulseToISOString(baseUPulse+1000000)};
+  assert.equal(usesHeldTorchTimber(entry,actorId,world,null,new Set()),true);
+  assert.equal(usesHeldTorchTimber(entry,actorId,world,world,new Set()),false);
+  assert.equal(usesHeldTorchTimber(entry,actorId,world,null,new Set([lot.lotId])),false);
+  const saved=prepareWildsWorldOutboxEntry(world,entry);
+  const replay=verifyWildsWorldAdmittedSource(structuredClone(saved.entry));
+  assert.equal(replay.consumedMaterialLots[lot.lotId],cmd.commandId);
+  assert.equal(preserveWildsConstructionHistory(replay,{...world,revision:replay.revision+4}),replay);
+  assert.throws(()=>verifyWildsWorldAdmittedSource({...saved.entry,command:{...cmd,lotHead:"different"}}));
+  const result=service.execute(cmd,actor);
+  assert.equal(result.projection.consumedMaterialLots[lot.lotId],cmd.commandId);
+  assert.deepEqual(result.projection.materialLots[lot.lotId],lot);
+  assert.equal(service.execute(cmd,actor).events.length,0);
+  const reopened=new WildsWorldService({checkpoint:service.checkpoint()});
+  assert.equal(reopened.snapshot().consumedMaterialLots[lot.lotId],cmd.commandId);
+  assert.throws(()=>reopened.execute({...cmd,commandId:"command:torch:again"},actor));
 });

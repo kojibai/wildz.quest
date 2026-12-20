@@ -5,6 +5,8 @@ export type WildsHapticEvent =
   | "cancel"
   | "cycle"
   | "drawer-open"
+  | "fold"
+  | "arrive"
   | "land";
 
 const WILDS_HAPTIC_PATTERNS: Record<WildsHapticEvent, readonly number[]> = {
@@ -14,6 +16,8 @@ const WILDS_HAPTIC_PATTERNS: Record<WildsHapticEvent, readonly number[]> = {
   cancel: [7, 22, 7],
   cycle: [6],
   "drawer-open": [9, 14, 9],
+  fold: [9,18,15],
+  arrive: [18,36,32,110,12],
   land: [12]
 };
 

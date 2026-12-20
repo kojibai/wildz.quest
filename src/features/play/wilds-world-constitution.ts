@@ -37,7 +37,7 @@ export const WILDS_COMMAND_LAW = {
   "construction.site.contribute": "materials.contribute", "construction.site.work": "materials.create",
   "structure.trail-shelter.build": "materials.create", "structure.trail-bridge.build": "materials.create",
   "structure.steward-workbench.build": "materials.create", "structure.trail-cache.build": "materials.create",
-  "tool.steward.craft": "materials.create", "tool.steward.equip": "owner.use", "storage.material.move": "owner.use",
+  "tool.steward.craft": "materials.create", "tool.steward.equip": "owner.use", "storage.material.move": "owner.use", "camp.torch.light": "owner.use",
   "story.contribute": "story.participate", "story.trainer_battle": "story.participate", "story.tournament_enter": "story.participate",
   "story.tournament_battle": "story.participate"
 } as const satisfies Record<WildsWorldCommand["type"], string>;

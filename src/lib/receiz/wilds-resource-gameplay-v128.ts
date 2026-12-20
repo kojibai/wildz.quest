@@ -41,7 +41,7 @@ const worldTypes=new Set(['grove.observe','grove.act','resource.material.harvest
  'structure.trail-shelter.build','structure.trail-bridge.build','structure.steward-workbench.build','structure.trail-cache.build',
  'construction.site.place','construction.site.contribute','construction.site.work','construction.project.create',
  'construction.component.place','construction.component.adjust','construction.component.deposit','construction.component.work',
- 'construction.component.maintain','construction.weather.advance','storage.material.move','creation.construct','creation.evolve','creation.action']);
+ 'construction.component.maintain','construction.weather.advance','storage.material.move','camp.torch.light','creation.construct','creation.evolve','creation.action']);
 export function isWildsResourceGameplayWorldCommandV128(command:Pick<WildsWorldCommand,'type'>){return worldTypes.has(command.type);}
 function fail(reason:string):never{throw Error(`wilds_resource_gameplay_${reason}`);}
 const same=(a:unknown,b:unknown)=>canonicalPortableCardJson(a)===canonicalPortableCardJson(b);

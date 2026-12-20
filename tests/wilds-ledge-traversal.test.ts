@@ -119,3 +119,18 @@ test('an admitted rotated creation supplies exact grips and loses them when its 
   const revised = prepareCreationNavigation([projectCreationPhysical(damaged, definition, compiled.plan)]);
   assert.equal(applyWildsInput(state, { ...input, creationNavigation: revised }), state);
 });
+
+test('Grove vines shorten a pull-up without moving the grip or granting extra reach', () => {
+  const climb = (vine:boolean) => {
+    const grip = startWildsLedgeTraversal(edge, 0, {x:10,y:1.55,z:10.68});
+    for(let i=0;i<12;i++) writeWildsLedgePose(grip,1/60);
+    beginWildsMantle(grip,vine);
+    for(let i=0;i<36;i++) writeWildsLedgePose(grip,1/60);
+    return grip;
+  };
+  const vine=climb(true),ordinary=climb(false);
+  assert.equal(vine.progress,1);
+  assert.ok(ordinary.progress<1);
+  assert.deepEqual(vine.landing,ordinary.landing);
+  assert.deepEqual(vine.contact,ordinary.contact);
+});

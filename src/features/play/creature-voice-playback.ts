@@ -661,7 +661,7 @@ export function speakFieldLine(
     signal.removeEventListener("abort",cancelLookup);
     const replay = fieldAudio && {...fieldAudio,inference:fieldAudio.inference ?? lookupTask};
     const stream = beginCreatureVoiceStream(assetId, profile, {...moment, fieldAudio:replay}, signal, undefined, () => {
-      caption.end = performance.now() + 15000;
+      caption.end = Infinity; // The last buffer owns completion once playback begins.
     });
     void stream.completed.then(played => {
       if (signal.aborted) return;
@@ -986,7 +986,7 @@ export function beginCreatureVoiceStream(
   };
 
   const replay = speakingMoment.fieldAudio;
-  const neuralAvailable = () => !speakingMoment.quickVoice && (speakingMoment.neuralOnly || !!replay?.cached || localNeuralVoiceReady());
+  const neuralAvailable = () => speakingMoment.neuralOnly || (!speakingMoment.quickVoice && (!!replay?.cached || localNeuralVoiceReady()));
   let useLocalNeural = neuralAvailable();
   let neuralTextCursor = 0;
   let neuralChain = Promise.resolve();
@@ -1132,7 +1132,7 @@ export function beginCreatureVoiceStream(
       if (useLocalNeural) queueAvailableNeuralPhrases(false);
     },
     pushAudio(chunk) {
-      if (finishing || settled) return;
+      if (finishing || settled || speakingMoment.neuralOnly || speakingMoment.fieldContext) return;
       decodeChain = decodeChain.then(() => queueChunk(chunk)).catch(() => undefined);
     },
     finish() {

@@ -49,6 +49,7 @@ export type WildsWorldEventKind =
   | "construction.site_worked"
   | "tool.crafted"
   | "tool.equipped"
+  | "camp.torch_lit"
   | "storage.material_moved"
   | "team.created"
   | "team.joined"
@@ -149,6 +150,7 @@ const eventKinds = new Set<WildsWorldEventKind>([
   "construction.site_worked",
   "tool.crafted",
   "tool.equipped",
+  "camp.torch_lit",
   "storage.material_moved",
   "team.created",
   "team.joined",
