@@ -1,6 +1,7 @@
 import {parseWildzPublishedOwnershipClaims} from "./wildz-published-ownership-record";
 import { verifyAnyWildsCard, rememberAdmittedWildsCardVerification, type PortableCardAsset } from "../../features/play/portable-card";
 import { canonicalWildzHandle, canonicalWildzProfilePath, sanitizePublicWildzProfile, type PublicWildzProfile } from "../../features/profile/public-profile";
+import { profileBattleRecord } from "../../features/profile/profile-battle-record";
 import { WILDZ_PRODUCT } from "../wildz/product";
 import { parseWildzProfileVaultPacket, readWildzProfileVaultPacket, type WildzProfileVaultPacket } from "../../features/profile/profile-vault-packet";
 
@@ -49,6 +50,17 @@ export function publicWildzProfileCards(record: PublicWildzProfileRecord): reado
   }
   packets.set(packet.data, { bytes: packet.bytes, cards }); packetBytes += packet.bytes;
   return cards;
+}
+
+/** Older publications wrote 0–0 regardless of the carried battles. Recover the
+ * display only from complete deliveries, leaving the signed record untouched. */
+export function publicWildzProfileForDisplay(record: PublicWildzProfileRecord) {
+  const { profile } = record;
+  if (profile.record.wins || profile.record.losses || !profile.vault.length) return profile;
+  const assets = publicWildzProfileCards(record);
+  if (assets.length !== profile.vault.length) return profile;
+  const battles = profileBattleRecord({ assets });
+  return { ...profile, record: { ...profile.record, ...battles } };
 }
 
 export function verifiedWildzProfileCards(profile: PublicWildzProfile, value: unknown): PortableCardAsset[] {

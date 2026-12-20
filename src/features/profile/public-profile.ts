@@ -1,4 +1,5 @@
 import type { WildzCharacterGenesis } from "@/features/identity/wildz-genesis";
+import { profileBattleRecord, type ProfileBattleHistory } from "./profile-battle-record";
 import { isFaceFit } from "../wardrobe/face-fit";
 import { styleSlots, piece, type Look } from "../wardrobe/styles";
 
@@ -163,7 +164,7 @@ export function sanitizePublicWildzProfile(input: Record<string, unknown>): Publ
     vault,
     achievements: Array.isArray(input.achievements) ? input.achievements.map((item) => clean(item, 64)).filter(Boolean).slice(0, 64) : [],
     discoveries: boundedInt(input.discoveries),
-    record: { wins: boundedInt(record.wins), losses: boundedInt(record.losses), raids: boundedInt(record.raids) },
+    record: { wins: boundedInt(record.wins, Number.MAX_SAFE_INTEGER), losses: boundedInt(record.losses, Number.MAX_SAFE_INTEGER), raids: boundedInt(record.raids) },
     team: clean(input.team, 64) || null,
     league: clean(input.league, 64) || null,
     reputation: boundedInt(input.reputation, 100_000),
@@ -177,19 +178,13 @@ export function sanitizePublicWildzProfile(input: Record<string, unknown>): Publ
   };
 }
 
-export function createOwnerPublicWildzProfile(input: {
+export function createOwnerPublicWildzProfile(input: ProfileBattleHistory & {
   featuredPrints?:WildzPrintPreview[];
   username: string;
   displayName?: string;
   avatarImageUrl?: string | null;
   explorer?: WildzCharacterGenesis | null;
   look?: Look;
-  assets: readonly {
-    id: string;
-    manifest: { name: string };
-    proof: { digest: string };
-    status: string;
-  }[];
 }) {
   return sanitizePublicWildzProfile({
     username: input.username,
@@ -206,6 +201,6 @@ export function createOwnerPublicWildzProfile(input: {
     })),
     discoveries: input.assets.length,
     reputation: input.assets.length * 12,
-    record: { wins: 0, losses: 0, raids: 0 }
+    record: { ...profileBattleRecord(input), raids: 0 }
   });
 }

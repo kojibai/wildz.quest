@@ -509,8 +509,10 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     avatarImageUrl,
     explorer: campaignCharacter ?? character,
     look: hasLocalLook ? worn.look : undefined,
-    assets: ownerPlayState.inventory
-  }), [featuredPrints,avatarImageUrl, character, campaignCharacter, hasLocalLook, worn, ownerDisplayName, ownerPlayState.inventory, ownerUsername]);
+    assets: ownerPlayState.inventory,
+    raidEvents: ownerPlayState.raidEvents,
+    hearttreeReceipts: ownerPlayState.hearttreeReceipts
+  }), [ownerPlayState.raidEvents, ownerPlayState.hearttreeReceipts, featuredPrints,avatarImageUrl, character, campaignCharacter, hasLocalLook, worn, ownerDisplayName, ownerPlayState.inventory, ownerUsername]);
   const profileOwnerKeyId = identity?.keyId ?? "";
   const [ownerProfileSeed, setOwnerProfileSeed] = useState<WildzProfilePageSeed>();
   const ownerSeedSource = useRef({ profile: ownerSourceProfile, assets: ownerPlayState.inventory });

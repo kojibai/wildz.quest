@@ -358,7 +358,14 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,
     <p className="wildz-profile-action-status" aria-live="polite" role="status">{shareResult && !identitySealSaving && !identityAuthenticating
       ? `${shareResult.message}${!shareEnabled && (shareResult.status === "shared" || shareResult.status === "copied") ? " Public profile publication is still syncing." : ""}`
       : restore?.message ?? sealDownload.message}</p>
-    <div className="wildz-profile-stats"><span><b>{profile.discoveries}</b> discoveries</span><span><b>{profile.record.wins}</b> wins</span><span><b>{profile.reputation}</b> reputation</span></div>
+    <div className="wildz-profile-stats">
+      <span><b>{profile.discoveries}</b>Discoveries</span>
+      <div className="wildz-profile-record" role="group" aria-label="Battle record">
+        <span><b>{profile.record.wins}</b>Wins</span>
+        <span><b>{profile.record.losses}</b>Losses</span>
+      </div>
+      <span><b>{profile.reputation}</b>Reputation</span>
+    </div>
     <section className="wildz-profile-impact" aria-label="Explorer impact">
       <span><small>World impact</small><strong>{profile.discoveries + profile.record.wins} admitted milestones</strong></span>
       <p>{profile.reputation > 0 ? `Your choices carry ${profile.reputation} reputation into future encounters.` : "Explore, battle, and help the living world to build a remembered reputation."}</p>

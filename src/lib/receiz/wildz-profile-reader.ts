@@ -1,6 +1,6 @@
 import { createReceizClient, RECEIZ_DEFAULT_BASE_URL } from "@receiz/sdk";
 import { canonicalWildzHandle, type PublicWildzProfile } from "../../features/profile/public-profile";
-import { parsePublicWildzProfileRecord, publicWildzProfileRecoverySourceUrls, type PublicWildzProfileRecord } from "./wildz-profile-record";
+import { publicWildzProfileForDisplay, parsePublicWildzProfileRecord, publicWildzProfileRecoverySourceUrls, type PublicWildzProfileRecord } from "./wildz-profile-record";
 import { WILDZ_PRODUCT } from "../wildz/product";
 import { WILDZ_RECEIZ_APPLICATION_ID } from "./wildz-application";
 import type { WildzPublicProjectionRepository } from "./wildz-public-repository";
@@ -25,7 +25,7 @@ export async function resolvePublicWildzProfileRecord(username: string, options:
     try {
       const value = "readAppStateByUrl" in reader ? await reader.readAppStateByUrl(sourceUrl) : await reader.byUrl(sourceUrl);
       const record = parsePublicWildzProfileRecord(value);
-      if (record?.handle === handle) return record;
+      if (record?.handle === handle) return { ...record, profile: publicWildzProfileForDisplay(record) };
     } catch {
       // Try the canonical production origin before reporting it unavailable.
     }

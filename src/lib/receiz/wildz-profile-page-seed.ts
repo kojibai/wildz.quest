@@ -6,7 +6,7 @@ import {cardPricePreview} from "./wildz-card-price-preview";
 import { calculateWildzMarketLocalSummaryV129 } from "../../features/market/wildz-market-value-local-v129";
 import { profileVaultCardImageUrl } from "../../features/profile/profile-vault-card";
 import { availableWildzKai } from "./wildz-kai";
-import { publicWildzProfileCards } from "./wildz-profile-record";
+import { publicWildzProfileCards, publicWildzProfileForDisplay } from "./wildz-profile-record";
 import { createWildzProfileVaultPacket } from "../../features/profile/profile-vault-packet";
 import { WILDZ_PROFILE_INITIAL_CARDS } from "../../features/profile/profile-viewport";
 
@@ -40,5 +40,5 @@ export async function prepareWildzProfilePageSeed(record: PublicWildzProfileReco
   // Legacy reference-only profiles may recover these cards once. Keep that
   // result too, so opening their chart or flip never repeats the same read.
   vaultPacket ??= createWildzProfileVaultPacket(rows.flatMap(row => row.asset ? [row.asset] : []));
-  return { profile: record.profile, cards: [], values: Object.fromEntries(rows.flatMap(row => row.value ? [[row.id, row.value]] : [])), summaries, artwork: Object.fromEntries(rows.map(row => [row.id, row.artwork])), ...(vaultPacket ? { vaultPacket } : {}) };
+  return { profile: publicWildzProfileForDisplay(record), cards: [], values: Object.fromEntries(rows.flatMap(row => row.value ? [[row.id, row.value]] : [])), summaries, artwork: Object.fromEntries(rows.map(row => [row.id, row.artwork])), ...(vaultPacket ? { vaultPacket } : {}) };
 }
