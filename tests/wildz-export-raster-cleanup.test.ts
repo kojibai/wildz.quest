@@ -17,11 +17,11 @@ function platform() {
   const canvas = { width: 0, height: 0, getContext: () => context, toBlob: (callback: BlobCallback) => { encode = callback; } };
   const images: RasterImage[] = [];
   class RasterImage {
-    decoding = ""; onload: (() => void) | null = null; onerror: (() => void) | null = null; source = "";
+    decoding = ""; onload: (() => void) | null = null; onerror: (() => void) | null = null; source: string | null = null;
     constructor() { images.push(this); }
     set src(value: string) { this.source = value; queueMicrotask(() => this.onload?.()); }
     decode() { return new Promise<void>(() => {}); }
-    removeAttribute(name: string) { if (name === "src") this.source = ""; }
+    removeAttribute(name: string) { if (name === "src") this.source = null; }
   }
   Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => canvas } });
   Object.defineProperty(globalThis, "Image", { configurable: true, value: RasterImage });
@@ -47,7 +47,7 @@ for (const successful of [true, false]) {
       if (successful) assert.deepEqual(new Uint8Array(await (await pending).arrayBuffer()), embedPortableCardInPng(png, asset));
       else await assert.rejects(pending, /raster fallback unavailable/);
       assert.deepEqual([runtime.canvas.width, runtime.canvas.height], [0, 0]);
-      assert.equal(runtime.images[0]!.source, "");
+      assert.equal(runtime.images[0]!.source, "", "leave an explicit empty src so Chromium releases the detached raster");
       assert.equal(runtime.images[0]!.onload, null);
       assert.equal(runtime.images[0]!.onerror, null);
       assert.equal(runtime.urls.length, 1);

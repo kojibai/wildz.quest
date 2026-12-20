@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ReactNode, ReactElement } from "react";
+import { WildsCreatureThumbnail, renderPortableCreatureThumbnail } from "../src/features/play/WildsCreatureThumbnail";
 import { WildsCardBack } from "../src/features/play/WildsCardBack";
 import { projectLivingCardDossier } from "../src/features/play/living-card-dossier";
 import { projectCreatureBrain } from "../src/features/play/creature-consciousness";
@@ -135,4 +136,28 @@ test("closed proof details retain the existing exact prepared Save handler", asy
     await (element(tree, "button", props => props.children === "Download canonical proof").props.onClick as () => void)();
     assert.equal(saved, 1);
   } finally { panel.unmount(); }
+});
+
+test("Vault edits retain existing portrait and foil markup until the selected card changes", () => {
+  const asset = cardFixture("vault-render"), next = cardFixture("vault-render-next");
+  const thumb = mountPanelComponent(WildsCreatureThumbnail);
+  const back = mountPanelComponent(WildsCardBack);
+  const portrait = (card: PortableCardAsset) => element(thumb.render({ asset: card }), "span",
+    props => props.className === "wilds-creature-artwork").props.dangerouslySetInnerHTML;
+  const foil = (card: PortableCardAsset) => element(back.render({ asset: card, origin: "https://wildz.quest", qr: "" }),
+    "div", props => props.className === "wilds-card-foil").props.dangerouslySetInnerHTML;
+  try {
+    const original = portrait(asset), finish = foil(asset);
+    assert.deepEqual(original, { __html: renderPortableCreatureThumbnail(asset) });
+    assert.ok(finish);
+    assert.equal(portrait(asset), original);
+    assert.equal(foil(asset), finish);
+    assert.notEqual(foil(next), finish);
+    assert.deepEqual(portrait(next), { __html: renderPortableCreatureThumbnail(next) });
+    const image = element(thumb.render({ asset: next, asImage: true }), "img", () => true);
+    assert.equal(image.props.src, "data:image/svg+xml," + encodeURIComponent(renderPortableCreatureThumbnail(next)));
+  } finally {
+    thumb.unmount();
+    back.unmount();
+  }
 });

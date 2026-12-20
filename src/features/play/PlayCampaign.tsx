@@ -90,7 +90,9 @@ import { reconcileWildsNourishmentCustody, recoverWildsUnpackedPackageFood, cred
 import {recoverWildsWalletSourceFoodV128,selectWildsWalletSourceLotsV128} from './wallet/wilds-wallet-resource-use-projection-v128';
 import { hasRecoverableWildsNativeFood, recoverWildsNativeFoodFuel } from './wilds-food-fuel-recovery';
 const TrailBeanCheckout=dynamic(()=>import("../wardrobe/TrailBeanCheckout"),{ssr:false});
-const WildsResourceExchange=dynamic(()=>import('./WildsResourceExchange').then(module=>module.WildsResourceExchange),{ssr:false});
+const { Panel: WildsResourceExchange } = createPrewarmedPanel(
+  () => import("./WildsResourceExchange").then(module => module.WildsResourceExchange)
+);
 const creationPanel=createPrewarmedPanel(()=>import("./creation/CreationSession").then(module=>module.default));
 const { Panel: WildsAtlasBuilderPanel } = createPrewarmedPanel(
   () => import("./WildsAtlasBuilder").then(module => module.WildsAtlasBuilderPanel),

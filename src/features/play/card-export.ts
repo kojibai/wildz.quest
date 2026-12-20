@@ -725,7 +725,13 @@ async function svgPngBlob(svg: string, width = 750, height = 1050) {
     const rasterCanvas = canvas;
     return await new Promise<Blob>((resolve, reject) => rasterCanvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("wilds_card_png_failed")), "image/png"));
   } finally {
-    if (image) { image.onload = null; image.onerror = null; image.removeAttribute("src"); }
+    if (image) {
+      image.onload = null;
+      image.onerror = null;
+      // Removing src leaves Chromium tracking this detached image for viewport
+      // changes. An explicit empty source releases it after encoding.
+      image.src = "";
+    }
     if (canvas) { canvas.width = 0; canvas.height = 0; }
     URL.revokeObjectURL(source);
   }

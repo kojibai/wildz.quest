@@ -32,7 +32,9 @@ export function WildsCreatureThumbnail({ asset, className = "", asImage = false 
     // Crew can reuse the decoded, self-contained image across opens instead
     // of parsing thousands of SVG elements on every tap.
     if (asImage) return portrait.image ??= `data:image/svg+xml,${encodeURIComponent(portrait.svg)}`;
-    return portrait.svg;
+    // React rewrites the entire SVG when the innerHTML object changes,
+    // even if the only change in the Vault was a keystroke.
+    return { __html: portrait.svg };
   }, [asset, asImage]);
 
   return (
@@ -44,11 +46,11 @@ export function WildsCreatureThumbnail({ asset, className = "", asImage = false 
         "--creature-glow": asset.manifest.variant.traits.palette.glow
       } as React.CSSProperties}
     >
-      {asImage ? <span className="wilds-creature-artwork">
+      {typeof artwork === "string" ? <span className="wilds-creature-artwork">
         {/* Local generated SVG. No remote image loader or optimization request. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img alt="" width="180" height="180" loading="lazy" decoding="async" src={artwork} />
-      </span> : <span className="wilds-creature-artwork" dangerouslySetInnerHTML={{ __html: artwork }} />}
+      </span> : <span className="wilds-creature-artwork" dangerouslySetInnerHTML={artwork} />}
     </span>
   );
 }

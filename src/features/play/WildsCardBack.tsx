@@ -32,14 +32,16 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
   const [generatingPngProof, setGeneratingPngProof] = useState(false);
 
   const form = creatureForm(asset.manifest.formId);
-  const foil = useMemo(() => form ? wildsCardFoil(asset.proof.digest, form, projectWildsCardFinish(asset).events, "back") : "", [asset,form]);
+  const foil = useMemo(() => ({
+    __html: form ? wildsCardFoil(asset.proof.digest, form, projectWildsCardFinish(asset).events, "back") : ""
+  }), [asset, form]);
   if (!form) return null;
   const stock = cardStock(form);
   const turn = parseInt(asset.proof.digest.slice(7,11),16) % 90;
   return (
     <article aria-label="Living card back" className="wilds-card-back" data-finish={stock.key}
       data-holo={stock.holographic} style={cardSurface(stock) as React.CSSProperties}>
-      <div className="wilds-card-foil" aria-hidden="true" dangerouslySetInnerHTML={{__html:foil}}/>
+      <div className="wilds-card-foil" aria-hidden="true" dangerouslySetInnerHTML={foil}/>
       <div className="wilds-card-back-scroll">
         <header>
           <svg className="wilds-card-crest" aria-hidden="true" viewBox="0 0 48 48">
