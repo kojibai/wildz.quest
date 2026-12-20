@@ -151,6 +151,36 @@ test("a dense village mounts only the visible page and still selects the exact f
   assert.equal(buttons().length,0);
   panel.unmount();
 });
+test("tray and tool taps reuse the current neighborhood and update it on movement and new snapshots", () => {
+  const {world,component} = fixture();
+  let snapshot = world;
+  let player = request.pointer;
+  let builder!: ReturnType<typeof useWildsContinuousBuilder>;
+  const panel = mountPanelComponent(() => {
+    builder = useWildsContinuousBuilder({world: {snapshot} as ReturnType<typeof useWildsWorld>,
+      owner:actorId, player, lots:[], feedback() {}});
+    return null;
+  });
+  const render = () => { panel.render(null); return builder; };
+  render().begin();
+  const {nearbyPieces, localComponents, selectKind} = render();
+  assert.equal(nearbyPieces[0]?.componentId,component.componentId);
+  for (let i=0;i<1000;i++) {
+    selectKind(i%2 ? "wall" : "foundation");
+    render().rotate();
+    assert.equal(builder.selectKind,selectKind);
+    assert.equal(builder.nearbyPieces,nearbyPieces);
+    assert.equal(builder.localComponents,localComponents);
+  }
+  player = {...request.pointer, x: request.pointer.x + 200};
+  assert.equal(render().nearbyPieces.length,0);
+  player = request.pointer;
+  assert.equal(render().nearbyPieces[0]?.componentId,component.componentId);
+  snapshot = {...snapshot, constructionComponents:{}};
+  assert.equal(render().nearbyPieces.length,0);
+  panel.unmount();
+});
+
 test("large satchels stay off the closed builder path and refresh once on selection", () => {
   const {world, component}=fixture();
   let snapshot=world;

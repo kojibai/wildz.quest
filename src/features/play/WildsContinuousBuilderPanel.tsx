@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useWildsFloatingPanel } from "./use-wilds-floating-panel";
 import { WildsConstructionPieceCatalog, WILDS_BUILD_PIECE_GROUPS as groups } from "./WildsConstructionPieceCatalog";
 import { WildsExplainedAction } from "./WildsExplainedAction";
@@ -11,6 +11,7 @@ import { cumulativeWildsConstructionMaterials, wildsConstructionRecipe } from ".
 import type { WildsConstructionKind } from "./wilds-world-construction";
 
 const nearbyPageSize = 24;
+const pieceOptions = groups.map(group => <optgroup key={group.label} label={group.label}>{group.kinds.map(kind => <option key={kind} value={kind}>{wildsConstructionLabel(kind)}</option>)}</optgroup>);
 
 export function WildsNearbyBuilds({ nearbyPieces, selectComponent }: Pick<ReturnType<typeof useWildsContinuousBuilder>, "nearbyPieces" | "selectComponent">) {
   // A village can have hundreds of pieces within reach. Keep the native
@@ -44,6 +45,10 @@ export function WildsContinuousBuilderPanel({ builder, materials, onOpenCatalogu
   const [minimizedAt, setMinimizedAt] = useState<number | null>(null);
   const minimized = minimizedAt !== null && minimizedAt === builder.inspectRequest;
   const [expanded, setExpanded] = useState(false);
+  const selectedKind = builder.selected ? undefined : builder.kind;
+  const {selectKind} = builder;
+  const catalog = useMemo(() => <WildsConstructionPieceCatalog selected={selectedKind}
+    onSelect={kind => { selectKind(kind); setExpanded(false); }} />, [selectedKind, selectKind]);
   // A completed placement or refreshed snapshot must respect a manual minimize.
   useEffect(()=>{if(builder.error)setMinimizedAt(null);},[builder.error]);
   const cost = cumulativeWildsConstructionMaterials(wildsConstructionRecipe(builder.kind), "finished");
@@ -51,7 +56,7 @@ export function WildsContinuousBuilderPanel({ builder, materials, onOpenCatalogu
   const placing = !builder.inspecting && !builder.adjusting && !builder.selected;
   if (minimized || builder.dragging) return <button className="wilds-builder-restore" type="button" aria-label="Restore build panel" onClick={() => setMinimizedAt(null)}><Icons.construction size={18} /><span>Build<small>{wildsConstructionLabel(builder.selected?.kind ?? builder.kind)}</small></span></button>;
   return <aside ref={floating.ref} style={floating.style} className={`wilds-continuous-builder${expanded ? " is-expanded" : " is-compact"}`} aria-label="Build with pieces">
-    <header><button className="wilds-panel-drag-handle" type="button" aria-label="Move build panel" title="Drag to move; arrow keys to reposition; Home to reset" {...floating.handle}><GripHorizontal size={18}/></button><span><small>Living Construction</small><select aria-label="Choose building piece" value={builder.selected ? "" : builder.kind} onChange={event => { builder.selectKind(event.target.value as WildsConstructionKind); setExpanded(false); }}><option value="" disabled>{builder.selected ? `${wildsConstructionLabel(builder.selected.kind)} · selected` : "Choose a piece"}</option>{groups.map(group => <optgroup key={group.label} label={group.label}>{group.kinds.map(kind => <option key={kind} value={kind}>{wildsConstructionLabel(kind)}</option>)}</optgroup>)}</select></span><button className="wilds-builder-tray-toggle" type="button" aria-expanded={expanded} aria-label={expanded ? "Compact build tray" : "Expand build tray"} onClick={() => setExpanded(value => !value)}>{expanded ? "Less" : "More"}</button><button aria-label="Minimize build panel" type="button" onClick={() => setMinimizedAt(builder.inspectRequest)}>−</button><button aria-label="Close piece builder" onClick={builder.close} type="button"><Icons.close size={18} /></button></header>
+    <header><button className="wilds-panel-drag-handle" type="button" aria-label="Move build panel" title="Drag to move; arrow keys to reposition; Home to reset" {...floating.handle}><GripHorizontal size={18}/></button><span><small>Living Construction</small><select aria-label="Choose building piece" value={builder.selected ? "" : builder.kind} onChange={event => { builder.selectKind(event.target.value as WildsConstructionKind); setExpanded(false); }}><option value="" disabled>{builder.selected ? `${wildsConstructionLabel(builder.selected.kind)} · selected` : "Choose a piece"}</option>{pieceOptions}</select></span><button className="wilds-builder-tray-toggle" type="button" aria-expanded={expanded} aria-label={expanded ? "Compact build tray" : "Expand build tray"} onClick={() => setExpanded(value => !value)}>{expanded ? "Less" : "More"}</button><button aria-label="Minimize build panel" type="button" onClick={() => setMinimizedAt(builder.inspectRequest)}>−</button><button aria-label="Close piece builder" onClick={builder.close} type="button"><Icons.close size={18} /></button></header>
     <div className="wilds-builder-resources" aria-label="Carried building materials">
       <span><Icons.products size={15} /><b>{materials.hay}</b><small>Hay</small></span>
       <span><Icons.timber size={15} /><b>{materials.timber}</b><small>Timber</small></span>
@@ -111,7 +116,7 @@ export function WildsContinuousBuilderPanel({ builder, materials, onOpenCatalogu
     </section> : builder.inspecting ? <p role="status">Tap a placed piece to add materials, build, or adjust it.</p> : null}
     {!builder.adjusting && builder.nearbyPieces.length > 0 && <WildsNearbyBuilds nearbyPieces={builder.nearbyPieces} selectComponent={builder.selectComponent} />}
     <details hidden={builder.adjusting} open={!builder.selected} className="wilds-builder-palette"><summary>Choose building pieces</summary>
-      <WildsConstructionPieceCatalog selected={builder.selected ? undefined : builder.kind} onSelect={kind => { builder.selectKind(kind); setExpanded(false); }} />
+      {catalog}
     </details>
   </aside>;
 }

@@ -188,7 +188,17 @@ function WildsWorldMapView({
   const [northRequest, setNorthRequest] = useState(0);
   const [recenterRequest, setRecenterRequest] = useState(0);
   const [fitRequest, setFitRequest] = useState(0);
-  const [atlasReady, setAtlasReady] = useState(false);
+  // Readiness only changes the dialog marker. Rebuilding the entire map to
+  // acknowledge its first draw costs another render before the first paint.
+  const dialog = useRef<HTMLDivElement>(null);
+  const atlasReady = useRef(false);
+  const markReady = useCallback(() => {
+    if (!dialog.current) return;
+    atlasReady.current = true;
+    dialog.current.classList.add("is-ready");
+    dialog.current.removeAttribute("aria-busy");
+  }, []);
+  const preparing = !open && !atlasReady.current && pageVisible && !underground;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const northNeedle = useRef<HTMLSpanElement>(null);
   const scaleBar = useRef<HTMLSpanElement>(null);
@@ -438,10 +448,12 @@ function WildsWorldMapView({
 
   return createPortal((
     <div
+      ref={dialog}
+      aria-busy={surfaceActive && !atlasReady.current || undefined}
       aria-labelledby="wilds-world-map-title"
       aria-modal="true"
       aria-hidden={!open}
-      className={`wilds-world-map${open ? " is-open" : " is-dormant"}${atlasReady ? " is-ready" : ""}`}
+      className={`wilds-world-map${open ? " is-open" : " is-dormant"}${atlasReady.current ? " is-ready" : ""}`}
       inert={!open ? true : undefined}
       role="dialog"
     >
@@ -468,11 +480,12 @@ function WildsWorldMapView({
         }} onImport={a=>{onImportMap(a);if(a.caves)setChart(Object.keys(a.caves)[0]);}}/>}
       {/* A cave chart needs no second WebGL context. Keep an already visited
           surface warm for the same bounded lifetime as the map. */}
-      {(surfaceActive || atlasReady) && <div className="wilds-world-map-body" inert={underground || undefined} style={underground?{visibility:"hidden"}:undefined}>
+      {(surfaceActive || preparing || atlasReady.current) && <div className="wilds-world-map-body" inert={underground || undefined} style={underground?{visibility:"hidden"}:undefined}>
         <div className="wilds-atlas-stage">
           {riftBusy && <div className="wilds-prism-focus" aria-hidden="true"/>}
           <WildsAtlasCanvas
             active={surfaceActive}
+            preparing={preparing}
             discoveries={layers==="explore" && !builder?.active && !teleportMode ? heldAtlas : undefined}
             onOpenCave={setChart}
             sceneryClearance={sceneryClearance}
@@ -497,7 +510,7 @@ function WildsWorldMapView({
             onInstruments={updateInstruments}
             fitRequest={fitRequest}
             reducedMotion={reducedMotion}
-            onReady={() => setAtlasReady(true)}
+            onReady={atlasReady.current ? undefined : markReady}
             selectedDrop={builder?.active ? builder.position : destination ?? trackedDestination ?? null}
             selectedId={selection?.landmark?.id ?? null}
           />

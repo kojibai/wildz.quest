@@ -43,7 +43,7 @@ export function WildzProfileMarketCard({ card, active, focusChart, onBack, profi
   }}>
     <div className={styles.marketScroll} data-market-scroll><div className={styles.content}>
       <WildzMarketOwnedDetail onAsset={setOpenedAsset} card={card} service={service} busy={busy} onBack={onBack} onViewOwner={onBack} backLabel="Back to profile" onChart={scrollToChart}
-        front={<Image alt={`${card.title} · complete creature card`} src={artwork ?? profileVaultCardImageUrl(card.assetId, profileHandle)} width={750} height={1050} unoptimized priority className={styles.cardArtwork} />}
+        front={<Image alt={`${card.title} · complete creature card`} src={artwork ?? profileVaultCardImageUrl(card.assetId, profileHandle)} width={750} height={1050} unoptimized loading="eager" priority={!artwork?.startsWith("data:")} className={styles.cardArtwork} />}
         readCard={readCard} deferCardRead
         onOffer={async request => {
           if (!service?.makeOffer || busy) return;

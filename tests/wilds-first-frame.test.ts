@@ -77,3 +77,32 @@ test("unmount before drawing restores the previous callback without publishing r
   await Promise.resolve();
   assert.equal(ready, 0);
 });
+
+test("the first visible atlas draw advances its own prepared root once and waits for completion", async () => {
+  const {mountFrameComponent} = await import("./support/frame-component-harness");
+  for (const mode of ["prepared", "cold", "lost", "closed"]) {
+    const scene = new Scene();
+    const draws: unknown[][] = [];
+    const root = {
+      scene, clock: {elapsedTime: 7}, internal: {active: mode !== "cold"},
+      gl: {getContext: () => ({isContextLost: () => mode === "lost"})},
+      advance(...args: unknown[]) { draws.push(args); }
+    };
+    const get = () => root;
+    const component = mountFrameComponent("src/features/play/WildsAtlasCanvas.tsx", ["FirstVisibleAtlasFrame"], {
+      observeWildsFirstFrame, useThree: (select: (state: {get: typeof get}) => unknown) => select({get})
+    });
+    let ready = 0;
+    for (let i=0; i<10; i++) {
+      component.render({onReady: () => { ready++; }});
+      component.flushEffects();
+    }
+    assert.deepEqual(draws, mode === "cold" || mode === "lost" ? [] : [[7, false]]);
+    assert.equal(ready,0);
+    completeDraw(scene);
+    if (mode === "closed") component.unmount();
+    await Promise.resolve();
+    assert.equal(ready,mode === "closed" ? 0 : 1);
+    if (mode !== "closed") component.unmount();
+  }
+});

@@ -100,16 +100,25 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
   const selectedEntry = selected ? cards.find(card => card.id === selected.id && card.proofDigest === selected.digest) : undefined;
   const showingDetail = active && detailOpen && Boolean(selectedEntry);
   useEffect(() => {
-    if (!active || showingDetail || !hasMore || !moreRef.current) return;
+    // Only closing the sheet ends the browsing session. Card detail and
+    // chart returns keep the exact scroll position within the open gallery.
+    if (!active) {
+      originRef.current = null;
+      scrollRef.current = [];
+      if (batch && limit > OWNER_CARD_BATCH) setLimit(OWNER_CARD_BATCH);
+      return;
+    }
+    if (showingDetail || !hasMore || !moreRef.current) return;
+    let disposed = false;
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) {
+      if (!disposed && entries.some(entry => entry.isIntersecting)) {
         observer.disconnect();
         setLimit(limit + OWNER_CARD_BATCH);
       }
     }, { rootMargin: "900px" });
     observer.observe(moreRef.current);
-    return () => observer.disconnect();
-  }, [active, hasMore, limit, showingDetail]);
+    return () => { disposed = true; observer.disconnect(); };
+  }, [active, batch, hasMore, limit, showingDetail]);
   const observeTile = useCallback((tile: HTMLElement | null) => {
     if (!tile || !badgeObserver.current) return;
     const badge = tile.querySelector("[data-market-value-asset]");
@@ -268,12 +277,15 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
   };
   const renderTiles = (cards: readonly PublicWildzCard[]) => cards.map((card, index) => {
         const localAsset = ownerAssetsById.get(card.id), artwork = artworkFor(card);
+        // Revisions of the same creature carry new inline artwork. Preloading
+        // those URLs pins every old SVG in the document head until navigation.
+        const eager = index < WILDZ_PROFILE_INITIAL_CARDS;
         return <article ref={observeTile} className="wildz-profile-card-entry" key={card.id}>
           <CardValue card={displayCard(card)} href={`#market-card=${encodeURIComponent(card.id)}&chart`} onChart={() => openCard(card, true)} />
           <a href={`#market-card=${encodeURIComponent(card.id)}`} aria-label={`Open ${card.name} market card`} className="wildz-profile-card-tile" onClick={event => { event.preventDefault(); openCard(card, false, event.currentTarget); }}>
             {localAsset && !artwork
               ? <DeferredProfileCardPreview key={`${card.id}:${card.proofDigest}`} active={active} eager={index < 2}><WildsCard asset={localAsset} compact interactive={false} /></DeferredProfileCardPreview>
-              : <Image alt={`${card.name} card front`} height={700} loading={index < WILDZ_PROFILE_INITIAL_CARDS ? "eager" : "lazy"} priority={index < WILDZ_PROFILE_INITIAL_CARDS} src={artwork ?? profileVaultCardImageUrl(card.id, profileHandle)} unoptimized width={500} />}
+              : <Image alt={`${card.name} card front`} height={700} loading={eager ? "eager" : "lazy"} priority={eager && !artwork?.startsWith("data:")} src={artwork ?? profileVaultCardImageUrl(card.id, profileHandle)} unoptimized width={500} />}
             <span><strong>{card.name}</strong><small>{card.status ?? "verified"}</small></span>
           </a>
         </article>;
@@ -281,7 +293,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
   return <section ref={galleryRef} className="wildz-profile-vault-gallery" data-profile-ready={ready || undefined} aria-label="Companion cards">
     <header className="wildz-profile-vault-heading" hidden={showingDetail}><span>Companion Vault</span><strong>{cards.length} verified card{cards.length === 1 ? "" : "s"}</strong></header>
     <div className="wildz-profile-card-grid" hidden={showingDetail} inert={showingDetail ? true : undefined}>
-      {renderTiles(batch ? cards.slice(0, limit) : cards)}
+      {renderTiles(batch ? cards.slice(0, active ? limit : OWNER_CARD_BATCH) : cards)}
       {hasMore && <button ref={moreRef} type="button" className="wildz-profile-more" onClick={() => setLimit(limit + OWNER_CARD_BATCH)}>More companions</button>}
     </div>
     {!cards.length ? <p className="wildz-sheet-empty">No companion cards yet.</p> : null}

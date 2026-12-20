@@ -136,7 +136,7 @@ import {
   type PlayState,
   type WildsInput
 } from "@/features/play/game-state";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { warmMarketHeader } from "../market/wildz-market-header";
 import { wildzGameplayBackground } from "@/lib/performance/wildz-gameplay-background";
 import { canonicalPortableCardJson, sha256PortableBasis, verifyAnyWildsCard, type PortableCardAsset } from "@/features/play/portable-card";
@@ -869,7 +869,12 @@ export function PlayCampaign({
   const journalScope=journalKey ?? ownerReceizId;
   const [journalCamera,setJournalCamera]=useState<string|null>(null);
   const [destination, setTrackedDestination] = useState<import("./wilds-world-frame").WorldPoint & { peerId?:string; fireUntil?:number; label: string; x: number; z: number; resourceKind?: "hay"; companionSite?: string } | null>(null);
-  const [mapVisited, setMapVisited] = useState(false);
+  const [mapMounted, setMapMounted] = useState(false);
+  const atlasStarted = useRef<"prepared" | "visited" | null>(null);
+  const mountAtlas = () => {
+    atlasStarted.current = "visited";
+    setMapMounted(true);
+  };
   const [roamingDialogOpen, setRoamingDialogOpen] = useState(false);
   const [roamingAuthorizationPending, setRoamingAuthorizationPending] = useState(false);
   const [multiplayerRosterOpen, setMultiplayerRosterOpen] = useState(false);
@@ -1148,11 +1153,15 @@ export function PlayCampaign({
   // Keep rapid reopens warm, but release the closed atlas and its second
   // WebGL context when this tab backgrounds or the player moves on.
   useEffect(()=>{
-    if (!mapVisited || mapOpen) return;
-    if (!multiplayer.pageVisible) { setMapVisited(false); return; }
-    const idle = window.setTimeout(()=>setMapVisited(false), 60_000);
+    if (!mapMounted || mapOpen) return;
+    if (!multiplayer.pageVisible) { setMapMounted(false); return; }
+    // A full walk, build, conversation and return can cross the one-minute
+    // boundary. Give a visited map one more short travel interval, while an
+    // unused preview keeps its original limit. No polling or background draws.
+    const idleMs = atlasStarted.current === "visited" ? 90_000 : 60_000;
+    const idle = window.setTimeout(()=>setMapMounted(false), idleMs);
     return ()=>window.clearTimeout(idle);
-  },[mapVisited,mapOpen,multiplayer.pageVisible]);
+  },[mapMounted,mapOpen,multiplayer.pageVisible]);
   const meetId=destination?.peerId;
   const meetPeer=meetId ? multiplayer.remotePlayers.find(p=>p.playerId===meetId) : undefined;
   const meetPoint=useMemo(()=>meetupDestination(meetPeer,Date.now()),[meetPeer]);
@@ -2688,7 +2697,7 @@ export function PlayCampaign({
       if (current && !document.hidden) {
         // Warm code only after the first world frame. Each panel still reads
         // the latest props on open and can retry a failed background import.
-        await Promise.all([atlasPanel.load(), crewPanel.load(), journeyPanel.load(), sagaPanel.load(), commandCenterPanel.load(), stewardPanel.load()]);
+        await Promise.all([crewPanel.load(), journeyPanel.load(), sagaPanel.load(), commandCenterPanel.load(), stewardPanel.load()]);
       }
     }, { timeoutMs: 2_500 }).catch(() => { /* Panels retry their own modules on open. */ });
     return () => { current = false; };
@@ -2696,6 +2705,33 @@ export function PlayCampaign({
   const presentJoystickMovement = useRef<(() => void) | null>(null);
   const lastGameplayInputRef = useRef(Number.NEGATIVE_INFINITY);
   const lastGameplayInput = useCallback(() => lastGameplayInputRef.current, []);
+  // Let the real atlas spend its first shader compilation in an idle gap
+  // after the world has painted. Never keep remounting after the idle expiry.
+  useEffect(() => {
+    if (!enabled || marketOnly || !worldVisible || !worldDrawn || !multiplayer.pageVisible
+      || state.siteSpace.spaceId !== "wildz.space.outer.v1" || atlasStarted.current) return;
+    let cancelled = false;
+    let retry: number | undefined;
+    const prepare = () => {
+      if (cancelled || atlasStarted.current || document.hidden) return;
+      if (performance.now() - lastGameplayInput() < 250) {
+        retry = window.setTimeout(schedule, 500);
+        return;
+      }
+      atlasStarted.current = "prepared";
+      startTransition(() => setMapMounted(true));
+    };
+    // Avoid creating a second graphics context for a transient world during
+    // profile restore. A real open always takes priority over preparation.
+    const schedule = () => {
+      if (cancelled || atlasStarted.current || document.hidden) return;
+      void wildzGameplayBackground.run(prepare).catch(() => {});
+    };
+    void atlasPanel.load().then(() => {
+      if (!cancelled) retry = window.setTimeout(schedule, 500);
+    }).catch(() => { /* A tap can retry the normal lazy import. */ });
+    return () => { cancelled = true; window.clearTimeout(retry); };
+  }, [enabled, marketOnly, worldVisible, worldDrawn, multiplayer.pageVisible, state.siteSpace.spaceId, lastGameplayInput]);
   const [cast, setCast] = useState<{seed: string; turn: number; origin?: CapsuleOrigin} | null>(null);
   const struggle = useMemo(() => captureMotionFor(state.battle, cast), [state.battle, cast]);
   const presentation = useWildsPresentation({
@@ -4712,7 +4748,7 @@ export function PlayCampaign({
     if (activeAsset && audibleOnTrail) carryCreatureVoice(activeAsset.id,trailSpeech);
     claimPlayModalOwner("map");
     setCommandDismissSignal((signal) => signal + 1);
-    setMapVisited(true);
+    mountAtlas();
     setMapOpen(true);
   };
   const openWorldMapFromCommandPanel = () => {
@@ -4721,7 +4757,7 @@ export function PlayCampaign({
     dispatchStageOverlay({ type: "panel", key: null });
     claimPlayModalOwner("map");
     setCommandDismissSignal((signal) => signal + 1);
-    setMapVisited(true);
+    mountAtlas();
     setMapOpen(true);
   };
   const activeProximity = state.encounter.phase === "idle" ? "cold" : state.encounter.proximity ?? "cold";
@@ -6087,7 +6123,7 @@ export function PlayCampaign({
           sensor:trailSensor,fatigue:activeCondition?.fatigue,transmission:conversation.transmission,volume:fieldVolume,quote:conversation.quote,close:()=>setTalk(null),
           radioOpening:conversation.transmission ? radioOpening : undefined, phrases:trailSpeech, voiceContext:presentation.voiceContext}}
         onObserved={turn=>{fieldCaption.current=null;dispatch({type:"record-creature-observation",turn});}} />}
-      {mapVisited ? <WildsWorldMap
+      {mapMounted ? <WildsWorldMap
         currentCave={state.siteSpace.spaceId==="wildz.space.outer.v1" ? null : state.siteSpace.siteKey}
         pageVisible={multiplayer.pageVisible}
         sceneryClearance={sitePhysical.sceneryClearance}

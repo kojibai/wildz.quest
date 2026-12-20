@@ -7,6 +7,8 @@ import type {WildsExplorationAtlas} from "./wilds-exploration-atlas";
 import { Mountain, Waves, Gem, Move } from "lucide-react";
 import { Html, MapControls, Sparkles } from "@react-three/drei";
 import * as THREE from "three";
+import { WildsFirstDrawPreparation } from "./WildsFirstDrawPreparation";
+import { observeWildsFirstFrame } from "./wilds-first-frame";
 import {WildsGraphicsLifecycle} from "../pwa/WildsGraphicsLifecycle";
 import { WILDS_REGION_SIZE } from "./multiplayer-core";
 import type { WildsCrewMapMarker } from "./wilds-crew-map";
@@ -76,11 +78,12 @@ export function WildsAtlasCanvas({
   fitRequest,
   reducedMotion,
   active = true,
+  preparing = false,
   buildingPreview,
   onDropBuild,
   creationPhysical,
   renderMapLayer,
-  onReady = () => {},
+  onReady,
   onSelectLandmark,
   onSelectTerrain
 }: AtlasSceneryProps & {
@@ -100,6 +103,7 @@ export function WildsAtlasCanvas({
   fitRequest: number;
   reducedMotion: boolean;
   active?: boolean;
+  preparing?: boolean;
   buildingPreview?: WildsAtlasBuildPreview | null;
   onDropBuild?: (position: { x: number; z: number }) => void;
   creationPhysical?: WildsAtlasBuildingSource;
@@ -224,7 +228,6 @@ export function WildsAtlasCanvas({
         <WorldAdditionMarkers projection={projection} renderedBuildingIds={renderedBuildingIds} />
         {buildingMeshes.length ? <AtlasAdmittedBuildings buildings={buildingMeshes} projection={projection} /> : null}
         <CurrentPositionBeam surface={surface} position={currentPosition} projection={projection} compact={detailRecenter} />
-        <AtlasReadySignal onReady={onReady} />
         {/* Resize the group as charted land grows. Drei would otherwise
             replace the position attribute on the live geometry. */}
         <group scale={[sparkleSpan, 1, sparkleSpan]}>
@@ -239,6 +242,7 @@ export function WildsAtlasCanvas({
           />
         </group>
         <AtlasCameraRig
+          preparing={preparing}
           bounds={viewBounds}
           centerRegion={projection.centerRegion}
           currentPosition={currentPosition}
@@ -252,6 +256,9 @@ export function WildsAtlasCanvas({
           onSurfaceCenterChange={focusSurface}
           onRenderCenterRegionChange={setRenderCenterRegion}
         />
+        {/* Draw after layout has applied the latest camera, lights and markers. */}
+        {preparing && !graphicsLost && <WildsFirstDrawPreparation suspended={false} />}
+        {active && !graphicsLost && onReady && <FirstVisibleAtlasFrame onReady={onReady} />}
       </Canvas>
     </div>
   );
@@ -359,17 +366,25 @@ function AtlasBuildingFrame({ position, projection, name, children, frame }: {
   </group>;
 }
 
-function AtlasReadySignal({ onReady }: { onReady: () => void }) {
-  const signaled = useRef(false);
-  useFrame(() => {
-    if (signaled.current) return;
-    signaled.current = true;
-    onReady();
-  });
+function FirstVisibleAtlasFrame({onReady}: {onReady: () => void}) {
+  const get = useThree(state => state.get);
+  const ready = useRef(onReady);
+  ready.current = onReady;
+  useLayoutEffect(() => {
+    const root = get();
+    const stop = observeWildsFirstFrame(root.scene, () => ready.current());
+    // On a prepared root the canvas commit can present the live view now.
+    // A new root still owns its normal first frame. Never advance the world.
+    if (root.internal.active && !root.gl.getContext().isContextLost()) {
+      root.advance(root.clock.elapsedTime, false);
+    }
+    return stop;
+  }, [get]);
   return null;
 }
 
 function AtlasCameraRig({
+  preparing,
   bounds,
   centerRegion,
   currentPosition,
@@ -383,6 +398,7 @@ function AtlasCameraRig({
   onSurfaceCenterChange,
   onRenderCenterRegionChange
 }: {
+  preparing: boolean;
   bounds: WildsAtlasProjection["bounds"];
   centerRegion: WildsAtlasProjection["centerRegion"];
   currentPosition: import("./wilds-world-frame").WorldPoint;
@@ -493,7 +509,7 @@ function AtlasCameraRig({
       lastFitRequest: lastFitRequest.current,
       fitRequest
     });
-    lastFitRequest.current = fitRequest;
+    if (!preparing) lastFitRequest.current = fitRequest;
     if (!pose.fitted) return;
     const floating = rebaseWildsAtlasCameraPose({ centerRegion, current: pose, regionUnit, threshold: 96 });
     camera.position.set(...floating.position);
@@ -501,7 +517,7 @@ function AtlasCameraRig({
     if (floating.rebased) onRenderCenterRegionChange({ ...floating.centerRegion });
     controls.current.update();
     invalidate();
-  }, [camera, centerRegion, fitRequest, frame, invalidate, onRenderCenterRegionChange, openingFrame, regionUnit]);
+  }, [camera, centerRegion, preparing, fitRequest, frame, invalidate, onRenderCenterRegionChange, openingFrame, regionUnit]);
   useLayoutEffect(() => {
     if (!(camera instanceof THREE.PerspectiveCamera) || !controls.current) return;
     if (lastRecenterRequest.current === recenterRequest) return;

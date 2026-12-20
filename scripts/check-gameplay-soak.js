@@ -124,19 +124,37 @@ async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, tra
       });
       await p.addInitScript(timed => {
         const log = window.soak = {phase:"", frames:0, activeMs:0, phases:{}, inputs:{}, clips:[], lost:0, restored:0};
+        // Keep one current sample per input for trend comparisons across
+        // long sessions. Never retain events, DOM nodes or a growing trace.
+        let clicks = 0;
+        if (timed) document.addEventListener("click", () => { clicks++; }, true);
         const record = (series, key, ms) => {
           const stats = series[key] ??= {counts:new Uint32Array(1001),n:0,max:0,over33:0,over50:0};
           stats.counts[Math.min(1000,ms)]++;
           stats.n++;
+          if (series === log.inputs) stats.last = ms;
           stats.max=Math.max(stats.max,ms);
           if (ms>33) stats.over33++;
           if (ms>50) stats.over50++;
         };
-        const summarize = ({counts,n,max,over33,over50}) => {
+        const summarize = ({counts,n,max,over33,over50,last}) => {
           let seen=0;
           const p95=counts.findIndex(count=>(seen+=count)>=Math.ceil(n*.95));
-          return {n,p95,max,over33,over50};
+          return {n,p95,max,over33,over50,last};
         };
+        // Only fixed automation labels reach this probe. Keep bounded timing
+        // histograms and the worst gap per phase, never a list of interactions.
+        const actions = {}, gaps = {};
+        let target, action;
+        log.armAction = label => { target = label; };
+        if (timed) document.addEventListener("click", () => {
+          const label = target;
+          target = undefined;
+          if (!label) return;
+          const start = performance.now();
+          action = {label, start, phase:log.phase};
+          requestAnimationFrame(() => record(actions,label,Math.round(performance.now()-start)));
+        }, true);
         // Only arm probes for the panel being exercised. The next rAF is a
         // rendering opportunity, not a measurement of physical presentation.
         log.probe = (key,selector) => {
@@ -161,9 +179,12 @@ async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, tra
         };
         log.summary = () => ({
           ...(window.soakTrace && {trace:window.soakTrace,gpu:window.soakGpu}),
-          frames:log.frames, activeMs:Math.round(log.activeMs), lost:log.lost, restored:log.restored, lastLoss:log.lastLoss,
+          clicks, frames:log.frames, activeMs:Math.round(log.activeMs), lost:log.lost, restored:log.restored, lastLoss:log.lastLoss,
           phases:Object.entries(log.phases).map(([phase,stats])=>({phase,...summarize(stats)})),
+          gaps,
+          actions:Object.entries(actions).map(([label,stats])=>({label,...summarize(stats)})),
           inputs:Object.entries(log.inputs).map(([input,stats])=>({input,...summarize(stats)})),
+          inlineImagePreloads:document.head.querySelectorAll('link[rel="preload"][as="image"][href^="data:image/"]').length,
           heap:performance.memory?.usedJSHeapSize, nodes:document.getElementsByTagName("*").length,
           canvases:Array.from(document.querySelectorAll("canvas")).slice(0,3).map(c=>[c.clientWidth,c.clientHeight,c.width,c.height])
         });
@@ -183,6 +204,10 @@ async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, tra
             const ms = Math.round(now-last);
             record(log.phases,log.phase,ms);
             if(ms>50) {
+              if (ms > (gaps[log.phase]?.ms ?? 0)) {
+                gaps[log.phase] = {ms, frame:log.frames, at:Math.round(last),
+                  ...(action?.phase === log.phase && {lastClick:action.label, clickOffset:Math.round(action.start-last)})};
+              }
               const slow = window.soakTrace?.slow;
               if (slow && slow.length < 64) slow.push({
                 phase:log.phase, frame:log.frames, at:Math.round(last), ms, callback:Math.round(performance.now())
@@ -219,7 +244,11 @@ async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, tra
       await p.goto(origin, {waitUntil:"domcontentloaded"});
       const button = name => p.getByRole("button",{name}).first();
       const pad = button(/^Movement trackpad/);
-      const tap = async name => { await button(name).tap(); await p.waitForTimeout(200); };
+      const tap = async name => {
+        if (trace) await p.evaluate(label => window.soak.armAction(label), name.source);
+        await button(name).tap();
+        await p.waitForTimeout(200);
+      };
       await pad.waitFor({timeout:30000});
       await tap(/Open profile for/);
       await p.locator(".wildz-profile-proof-actions input[type=file]").setInputFiles("tmp/gameplay-soak-"+mode+".png");
@@ -472,6 +501,7 @@ async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, tra
         }
       }
       const summary = await p.evaluate(()=>window.soak.summary());
+      if (hud && summary.inlineImagePreloads) errors.push("Embedded artwork retained as document preloads");
       results.push({mode, virtualAudio, ...summary, ...(trace && {cardTraffic}), errors, replies, plans, positions:new Set(movements).size, updates, revisits, placements, rounds:round, completed, elapsedMs:Date.now()-started});
     } finally { await context.close(); }
   }

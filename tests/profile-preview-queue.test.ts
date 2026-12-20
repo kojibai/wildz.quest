@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createProfilePreviewQueue } from '../src/features/profile/profile-preview-queue';
+import { createProfilePreviewQueue, createProfilePreviewWindow } from '../src/features/profile/profile-preview-queue';
 
 function fixture() {
   const frames = new Map<number, () => void>(); let nextId = 0;
@@ -44,4 +44,44 @@ test('canceling an offscreen preview preserves the next visible card task', () =
   queue.enqueue(() => rendered.push('visible'));
   cancel(); cancel(); paint();
   assert.deepEqual(rendered, ['visible']);
+});
+
+test("a long profile scroll reuses one observer, drops distant art and cancels queued previews", () => {
+  let notify!: (tile: Element, near: boolean) => void;
+  let created = 0, disconnected = 0;
+  const watched = new Set<Element>(), pending = new Set<() => void>(), live = new Set<Element>();
+  const watch = createProfilePreviewWindow(callback => {
+    created++;
+    notify = callback;
+    return {
+      observe(tile) { watched.add(tile); },
+      unobserve(tile) { watched.delete(tile); },
+      disconnect() { disconnected++; }
+    };
+  }, task => { pending.add(task); return () => { pending.delete(task); }; });
+  const tiles = Array.from({length: 1000}, () => ({} as Element));
+  const stop = tiles.map(tile => watch(tile, visible => {
+    if (visible) live.add(tile);
+    else live.delete(tile);
+  }));
+  for (const tile of tiles) {
+    notify(tile,true);
+    notify(tile,false);
+    assert.equal(pending.size,0);
+    notify(tile,true);
+    notify(tile,true);
+    assert.equal(pending.size,1);
+    for (const draw of pending) draw();
+    pending.clear();
+    assert.equal(live.size,1);
+    notify(tile,false);
+    assert.equal(live.size,0);
+  }
+  assert.equal(created,1);
+  notify(tiles[0]!,true);
+  stop.forEach(cancel => cancel());
+  notify(tiles[0]!,true);
+  assert.equal(watched.size,0);
+  assert.equal(pending.size,0);
+  assert.equal(disconnected,1);
 });

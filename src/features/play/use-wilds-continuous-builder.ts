@@ -2,7 +2,7 @@
 import { indexWildsConstruction } from "./wilds-construction-neighborhood";
 import { projectWildsEarnedPhi } from "./wilds-earned-phi";
 import { formatWildsPhiExact } from "./wallet/wilds-wallet-format";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { useWildsWorld } from "./use-wilds-world";
 import type { WildsConstructionKind } from "./wilds-world-construction";
 import type { WildsInteractionSurfacePoint } from "./wilds-surface-interaction";
@@ -45,7 +45,25 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
   const snapshot = world.snapshot;
   const components = snapshot?.constructionComponents;
   const queryComponents = useMemo(() => components ? indexWildsConstruction(components, player.origin) : null, [components, player.origin]);
-  const localComponents = (queryComponents ? queryComponents({ minX: player.x - 24, maxX: player.x + 24, minZ: player.z - 24, maxZ: player.z + 24 }) : []);
+  // HUD pulses, tray expansion and rotation leave the neighborhood intact.
+  // Retain only this query, invalidating on movement or construction changes.
+  const {x, z, origin} = player;
+  const localComponents = useMemo(() => queryComponents
+    ? queryComponents({minX: x - 24, maxX: x + 24, minZ: z - 24, maxZ: z + 24})
+    : [], [queryComponents, x, z]);
+  const nearbyPieces = useMemo(() => {
+    if (!open) return [];
+    const position = {x, z, origin};
+    return localComponents.filter(component => component.ownerReceizId === owner
+      && (component.evidence.spaceId ?? "wildz.space.outer.v1") === spaceId
+      && worldDistance(component.transform.position, position) <= 24);
+  }, [open, localComponents, owner, spaceId, x, z, origin]);
+  const selectKind = useCallback((next: WildsConstructionKind) => {
+    if (lock.current) return;
+    dragSource.current = null;
+    setDragging(false); setAdjustmentHead(null); setInspecting(false);
+    setKind(next); setPointer(null); setSelectedId(null); setError(null);
+  }, []);
   // Gameplay still needs nearby workbenches. Only the open inspector needs
   // the piece list, contribution history or an exact material selection.
   const selected = open && selectedId ? snapshot?.constructionComponents[selectedId] ?? null : null;
@@ -150,7 +168,7 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
       });
     },
     localComponents,
-    nearbyPieces: open ? localComponents.filter(component => component.ownerReceizId === owner && (component.evidence.spaceId??"wildz.space.outer.v1")===spaceId && worldDistance(component.transform.position, player) <= 24) : [],
+    nearbyPieces,
     snapEnabled, toggleSnap: () => { if (!lock.current && !dragSource.current) setSnapEnabled(value => !value); },
     open, kind, rotation, height, error, adjusting, adjustBlocker, placeBlocker, depositBlocker, workBlocker, preview: adjusting ? adjustment ? {...adjustment.placement, valid:adjustment.placement.valid && !adjustment.blocker} : null : preview?.placement ?? null, selected, progress, busy,
     canPlace: Boolean(preview?.placement.valid && inReach(preview.placement.transform.position)),
@@ -164,7 +182,7 @@ export function useWildsContinuousBuilder({ world, owner, player, lots, feedback
       setDragging(false); setInspecting(false); setSelectedId(null);
       setAdjustmentHead(null); setOpen(false); setPointer(null);
     },
-    selectKind: (next: WildsConstructionKind) => { if (lock.current) return; dragSource.current=null; setDragging(false); setAdjustmentHead(null); setInspecting(false); setKind(next); setPointer(null); setSelectedId(null); setError(null); },
+    selectKind,
     selectComponent: (id: string) => { if (lock.current || adjusting) return; requestInspection(n => n + 1); setInspecting(true); setAdjustmentHead(null); setSelectedId(id); setPointer(null); setOpen(true); setError(null); },
     point: (next: WildsInteractionSurfacePoint) => {
       if (lock.current || inspecting || adjusting) return;

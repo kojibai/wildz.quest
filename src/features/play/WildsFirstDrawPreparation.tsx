@@ -6,7 +6,7 @@ import { prepareWildsFirstDraw, scheduleFirstDrawWork } from "./wilds-shader-pre
 import { drawPreparedWildsFrame } from "./wilds-first-frame";
 
 export function WildsFirstDrawPreparation({ onPrepared, suspended }: {
-  onPrepared: (prepared: boolean) => void;
+  onPrepared?: (prepared: boolean) => void;
   suspended: boolean;
 }) {
   const { gl, scene, camera, get } = useThree();
@@ -15,13 +15,15 @@ export function WildsFirstDrawPreparation({ onPrepared, suspended }: {
   useLayoutEffect(() => {
     let disposed = false;
     const stop = prepareWildsFirstDraw(gl, scene, camera, scheduleFirstDrawWork(), linked => {
-      if (!linked) return onPrepared(true);
+      // The world can fall back to its automatic loop. A dormant atlas has
+      // no loop and still needs one draw on devices without parallel linking.
+      if (!linked && onPrepared) return onPrepared(true);
       // Leave the driver probe before running frame subscribers. The normal
       // Canvas loop takes over after this first frame, including on resume.
       queueMicrotask(() => {
         if (disposed) return;
         if (!paused.current) drawPreparedWildsFrame(get());
-        onPrepared(true);
+        onPrepared?.(true);
       });
     });
     return () => { disposed = true; stop(); };
