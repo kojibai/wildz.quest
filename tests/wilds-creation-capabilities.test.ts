@@ -58,3 +58,20 @@ test('only a session error can reconnect a shared build once, never across Explo
  await assert.rejects(withCreationSessionRecovery(async()=>{attempts++;throw Error('UNAUTHORIZED')},reconnect,()=>true),/UNAUTHORIZED/);
  assert.equal(attempts,5);assert.equal(reconnects,2);
 });
+
+test('atlas crew rows keep card order across unavailable workers and warm verification', () => {
+  const other = (encounterId: string) => sealCollectedCard({
+    ownerReceizId: 'owner', formId: 'mintcub-1', encounterId, capturedAt: '2026-10-05T12:00:00.000Z'
+  });
+  const tired = other('tired-builder');
+  const missing = other('missing-condition');
+  const conditions = {
+    [card.id]: emptyAdventureCondition(card.id),
+    [tired.id]: { ...emptyAdventureCondition(tired.id), fatigue: 80 }
+  };
+  for (const cards of [[tired, card, missing], [missing, tired, card]]) {
+    const workers = projectCreationWorkers(cards, conditions);
+    assert.deepEqual(workers.map(worker => worker.assetId), cards.map(item => item.id));
+    assert.deepEqual(cards.filter((_, index) => workers[index]?.ready), [card]);
+  }
+});

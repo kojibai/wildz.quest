@@ -12,7 +12,7 @@ import { WildzProfileVaultGallery } from "./WildzProfileVaultGallery";
 import { ProfileExplorer } from "./ProfileExplorer";
 import { WildsBodyReadout } from '../play/command-center/WildsBodyReadout';
 import { useWildsBodyReadout, type WildsBodyReadoutInput } from '../play/use-wilds-body-readout';
-import dynamic from "next/dynamic";
+import { createPrewarmedPanel } from "../play/prewarmed-panel";
 import { EditionWelcome } from "../wardrobe/EditionWelcome";
 import type { Piece } from "../wardrobe/styles";
 import type { StudioProps } from "../wardrobe/ExplorerStudio";
@@ -54,7 +54,7 @@ async function profileImageFromFile(file: File) {
   }
 }
 
-const Studio = dynamic(() => import("../wardrobe/ExplorerStudio"), { ssr: false });
+const { Panel: Studio } = createPrewarmedPanel(() => import("../wardrobe/ExplorerStudio").then(module => module.default));
 
 export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,journalHost, standalone, studio, profile, vaultAssets, initialSeed, marketService, bodyState, active = true, publicationStatus = "published", shareEnabled = true, editable = false, signingAvailable = true, identitySaveScope, onAuthenticateIdentitySeal, onSaveIdentitySeal, onSaveProfile, publishing = false, publicationMessage, publicationFailure, onRetryPublication }: {
   galleryOwner?:string;

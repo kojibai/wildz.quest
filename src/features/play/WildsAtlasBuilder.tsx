@@ -56,16 +56,18 @@ export function WildsAtlasBuilderPanel({ actorPosition, actorSpaceId, moving, ca
     commit: commit && ((plan, definition, workerIds, selected, compileContext) => commit(definition, plan, workerIds, selected, compileContext))
   });
   const { state, change, draftReady, draftGeometry } = conversation;
-  const readyWorkers = workers.filter(worker => worker.ready);
+  // projectCreationWorkers returns one verified result per input, in order.
+  // Keep the corresponding cards for labels without a vault scan per row.
+  const readyCards = useMemo(() => cards.filter((_, index) => workers[index]?.ready), [cards, workers]);
   const materialCounts = useMemo(() => lots.reduce<Record<string, number>>((amounts, lot) => {
     amounts[lot.kind] = (amounts[lot.kind] ?? 0) + lot.quantity;
     return amounts;
   }, {}), [lots]);
   useEffect(() => {
-    if (!draftReady || crewChosen || !workers.some(worker => worker.ready)) return;
+    if (!draftReady || crewChosen || !readyCards.length) return;
     setCrewChosen(true);
-    if (!state.workerIds.length) change({ type: "workers", ids: workers.filter(worker => worker.ready).map(worker => worker.assetId).slice(0, 32) });
-  }, [change, crewChosen, draftReady, state.workerIds.length, workers]);
+    if (!state.workerIds.length) change({ type: "workers", ids: readyCards.slice(0, 32).map(card => card.id) });
+  }, [change, crewChosen, draftReady, state.workerIds.length, readyCards]);
 
   const requestedPose = context.pose;
   useEffect(() => {
@@ -83,6 +85,18 @@ export function WildsAtlasBuilderPanel({ actorPosition, actorSpaceId, moving, ca
 
   const committing = state.status === "committing" || state.status === "recovering";
   const planning = state.status === "planning";
+  // Leave the native picker mounted, but don't rebuild it on each draft edit.
+  const crewControls = useMemo(() => {
+    const selected = new Set(state.workerIds);
+    return readyCards.map(({ id, manifest }) => {
+      const checked = selected.has(id);
+      return <label key={id}>
+        <input type="checkbox" checked={checked} disabled={planning || committing || (state.workerIds.length >= 32 && !checked)}
+          onChange={event => change({ type: "workers", ids: event.target.checked ? [...state.workerIds, id] : state.workerIds.filter(other => other !== id) })} />
+        {manifest.name ?? "Companion"}
+      </label>;
+    });
+  }, [readyCards, state.workerIds, planning, committing, change]);
   useEffect(() => { onCommitting(committing); }, [committing, onCommitting]);
   useEffect(() => () => onCommitting(false), [onCommitting]);
   const inReach = Boolean(geometry && actorSpaceId === spaceId && creationBuildInReach(geometry, actorPosition, CREATION_PHYSICAL_BUILD_REACH_RULE.id));
@@ -120,13 +134,9 @@ export function WildsAtlasBuilderPanel({ actorPosition, actorSpaceId, moving, ca
     {state.reason ? <p role="status">{state.reason}</p> : null}
     <details><summary>Build details</summary>
       <p className={styles.coordinates}>X {x.toFixed(1)} · Z {z.toFixed(1)} <span>{Math.round((yaw * 180 / Math.PI + 360) % 360)}°</span></p>
-      {!readyWorkers.length ? <p>Bring a ready creature to design and build with you.</p> : <details>
+      {!readyCards.length ? <p>Bring a ready creature to design and build with you.</p> : <details>
         <summary>Creature crew · {state.workerIds.length} selected</summary>
-        <div className={styles.crew}>{readyWorkers.map(worker => <label key={worker.assetId}>
-          <input type="checkbox" checked={state.workerIds.includes(worker.assetId)} disabled={planning || committing || state.workerIds.length >= 32 && !state.workerIds.includes(worker.assetId)}
-            onChange={event => change({ type: "workers", ids: event.target.checked ? [...state.workerIds, worker.assetId] : state.workerIds.filter(id => id !== worker.assetId) })} />
-          {cards.find(card => card.id === worker.assetId)?.manifest.name ?? "Companion"}
-        </label>)}</div>
+        <div className={styles.crew}>{crewControls}</div>
       </details>}
       {state.quote ? <div className={styles.quote} aria-label="Build cost">
         <strong>Material cost</strong>

@@ -92,10 +92,10 @@ import { hasRecoverableWildsNativeFood, recoverWildsNativeFoodFuel } from './wil
 const TrailBeanCheckout=dynamic(()=>import("../wardrobe/TrailBeanCheckout"),{ssr:false});
 const WildsResourceExchange=dynamic(()=>import('./WildsResourceExchange').then(module=>module.WildsResourceExchange),{ssr:false});
 const creationPanel=createPrewarmedPanel(()=>import("./creation/CreationSession").then(module=>module.default));
-const WildsAtlasBuilderPanel = dynamic(() => import("./WildsAtlasBuilder").then(module => module.WildsAtlasBuilderPanel), {
-  ssr: false,
-  loading: () => <p role="status">Opening build tools…</p>
-});
+const { Panel: WildsAtlasBuilderPanel } = createPrewarmedPanel(
+  () => import("./WildsAtlasBuilder").then(module => module.WildsAtlasBuilderPanel),
+  () => <p role="status">Opening build tools…</p>
+);
 const loadCreationSession=creationPanel.load;
 const CreationSession=creationPanel.Panel;
 import { WildsVisitedSurface } from "./WildsVisitedSurface";
