@@ -21,7 +21,8 @@ import {fieldLookHint} from "../wardrobe/field-look";
 import { dress, type Look } from "../wardrobe/styles";
 import { WildsExplorerPortrait } from "./WildsExplorerPortrait";
 import { projectWildsExplorerAppearance } from "./wilds-explorer-appearance";
-import { flushSync } from "react-dom";
+import Image from "next/image";
+import { createPortal, flushSync } from "react-dom";
 import { wildsFoodConsumptionRoute } from './wilds-native-inventory-display';
 import {useWildsWalletResourceRowsHydration} from "./wallet/useWildsWalletResourceRowsHydration";
 import { createWildzWalletObservationPort, type WildzWalletPresentation } from "../../lib/receiz/wildz-wallet-presentation";
@@ -106,6 +107,7 @@ import type { WildsCrewView } from "./WildsCrewPanel";
 import { recordWildsCrewModeObservation } from "./wilds-crew-observations";
 import { sanitizeWildsCrewPreferences, setWildsCrewPreference } from "./wilds-crew-preferences";
 import { projectWildsEarnedPhi } from "./wilds-earned-phi";
+import {FieldIndex, NearbyForage, SatchelSections} from "./WildsFieldTools";
 import { useWildsJourney } from "./useWildsJourney";
 import { useWildsPlaytest } from "./useWildsPlaytest";
 import { WildsHomeLife } from "./WildsHomeLife";
@@ -148,6 +150,7 @@ import { useWildsMessenger } from "@/features/play/use-wilds-messenger";
 import { scheduleWildsWorldBackgroundSync, useWildsWorld } from "@/features/play/use-wilds-world";
 import { projectWildsOwnedWorldAdditions, sameWildsOwnedWorldAdditions } from "@/features/play/wilds-player-world-additions";
 import { usesHeldTorchTimber, usesHeldCreationMaterials, hasHeldWildsConstructionMaterials, wildsMaterialCustodian, type WildsWorldProjection } from "@/features/play/wilds-world-state";
+import { WildsJournalCamera as JournalCamera, WildsMomentShutter } from "./WildsJournalCamera";
 import { WildsBalancedStatusHud } from "@/features/play/WildsBalancedStatusHud";
 import { useWildsPresentation } from "@/features/play/use-wilds-presentation";
 import type { WildsEmbodiedAudioRegistry, WildsEmbodiedSnapshot } from "./wilds-embodied-audio";
@@ -292,7 +295,7 @@ import { useWildsWalletController, type WildsWalletClientAuthorizationPort } fro
 import { authorizeWildsWalletReadWithIdentity, projectWildsWalletSourceAuthority } from "@/features/play/wallet/wilds-wallet-read-authorization";
 import { authorizeWildsWalletTransferWithIdentity } from "@/features/play/wallet/wilds-wallet-transfer-authorization";
 import { authorizeWildsLivingWorldOperationWithIdentity } from "@/features/play/wilds-living-world-authorization";
-import { projectWildsWalletPlayStateSeed, seedWildsWalletFromPlayState } from "@/features/play/wallet/wilds-wallet-play-state";
+import { projectWildsWalletResourceUnits, projectWildsWalletPlayStateSeed, seedWildsWalletFromPlayState } from "@/features/play/wallet/wilds-wallet-play-state";
 import { canCloseWildsWalletTerminal, WildsWalletTerminal } from "@/features/play/wallet/WildsWalletTerminal";
 import { formatWildsPhiExact } from "@/features/play/wallet/wilds-wallet-format";
 import { projectWildsWalletTradeInbox } from "@/features/play/wallet/wilds-wallet-trade-messaging";
@@ -383,6 +386,8 @@ const stewardPanel = createPrewarmedPanel(() => import("@/features/play/WildsSte
 const WildsStewardCraftPanel = stewardPanel.Panel;
 const journeyPanel = createPrewarmedPanel(() => import("./WildsJourneyPanel").then((mod) => mod.WildsJourneyPanel));
 const WildsJourneyPanel = journeyPanel.Panel;
+const JournalPanel = createPrewarmedPanel(()=>import("./WildsJournal").then(m=>m.WildsJournal)).Panel;
+
 const WildsPlaytestPanel = dynamic(() => import("./WildsPlaytestPanel").then((mod) => mod.WildsPlaytestPanel), { ssr: false });
 
 function PlaytestTools({ playtest }: { playtest: ReturnType<typeof useWildsPlaytest> }) {
@@ -587,6 +592,7 @@ export function PlayCampaign({
   playerAvatarImageUrl,
   onListAsset,
   onMarketServiceChange,
+  profileJournal, returnFromJournal, journalKey,
   shellOverlayOwner = "none",
   onOpenProfile = () => {},
   onOpenMarket = () => {},
@@ -632,6 +638,9 @@ export function PlayCampaign({
   playerAvatarImageUrl?: string | null;
   onListAsset?: (asset: PortableCardAsset, priceCents: number) => Promise<PortableCardAsset | null>;
   onMarketServiceChange?: (service: WildzMarketServiceV128 | null) => void;
+  journalKey?:string;
+  profileJournal?: HTMLDivElement|null;
+  returnFromJournal?: ()=>void;
   shellOverlayOwner?: "none" | "profile" | "market";
   onOpenProfile?: (restoreOrigin: HTMLElement | null) => void;
   onOpenMarket?: (restoreOrigin: HTMLElement | null,offerId?:string) => void;
@@ -857,6 +866,8 @@ export function PlayCampaign({
   const explorerStyle = character.gender;
   const { profile: qualityProfile, reportFrameSample, reducedMotion } = useWildsQualityProfile();
   const [mapOpen, setMapOpen] = useState(false);
+  const journalScope=journalKey ?? ownerReceizId;
+  const [journalCamera,setJournalCamera]=useState<string|null>(null);
   const [destination, setTrackedDestination] = useState<import("./wilds-world-frame").WorldPoint & { peerId?:string; fireUntil?:number; label: string; x: number; z: number; resourceKind?: "hay"; companionSite?: string } | null>(null);
   const [mapVisited, setMapVisited] = useState(false);
   const [roamingDialogOpen, setRoamingDialogOpen] = useState(false);
@@ -973,8 +984,7 @@ export function PlayCampaign({
   const [constructionFocus, setConstructionFocus] = useState<"tools" | "storage" | null>(null);
   const [stewardPlacementMode, setStewardPlacementMode] = useState<WildsStewardBlueprintId | null>(null);
   const [stewardPlacementPreview, setStewardPlacementPreview] = useState<WildsStewardPlacement | null>(null);
-  const [requestedCommand, setRequestedCommand] = useState<WildsCommandKey | null>(null);
-  useEffect(() => { if (requestedCommand) markPlaytest("panel", "success"); }, [requestedCommand, markPlaytest]);
+  const commandOrigin = useRef<HTMLElement | null>(null);
   const [crewCard, setCrewCard] = useState<{owner:string; id:string} | null>(null);
   const [beanCount,setBeanCount]=useState<number>();
   const [openBreeding,setOpenBreeding] = useState(false);
@@ -1096,7 +1106,7 @@ export function PlayCampaign({
     };
   }, [deckCards]);
   const nextHabitat = guideFamilies.find((family) => !discoveredByFamily.has(family.id))?.habitat ?? "the living frontier";
-  const visibleGuideFamilies = guideFamilies.slice(0, 24);
+
   const cardAdmission = useMemo<WildzVaultCardMembershipProof | null>(() => {
     if (!activeAsset) return null;
     try {
@@ -1135,6 +1145,14 @@ export function PlayCampaign({
     supportAdmission: creationCardAdmissions,
     ...walkingReaders
   });
+  // Keep rapid reopens warm, but release the closed atlas and its second
+  // WebGL context when this tab backgrounds or the player moves on.
+  useEffect(()=>{
+    if (!mapVisited || mapOpen) return;
+    if (!multiplayer.pageVisible) { setMapVisited(false); return; }
+    const idle = window.setTimeout(()=>setMapVisited(false), 60_000);
+    return ()=>window.clearTimeout(idle);
+  },[mapVisited,mapOpen,multiplayer.pageVisible]);
   const meetId=destination?.peerId;
   const meetPeer=meetId ? multiplayer.remotePlayers.find(p=>p.playerId===meetId) : undefined;
   const meetPoint=useMemo(()=>meetupDestination(meetPeer,Date.now()),[meetPeer]);
@@ -1386,6 +1404,17 @@ export function PlayCampaign({
     }
     dispatchWorldOverlay(event);
   }, [dispatchWorldOverlay]);
+  // Claim the panel and cancel world input during the triggering event.
+  // No intermediate command render or effect between a tap and the sheet.
+  const setRequestedCommand = (key: WildsCommandKey) => {
+    if (!worldOverlayState.panelKey) {
+      commandOrigin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
+    dispatchStageOverlay({type:"panel",key});
+  };
+  useEffect(() => {
+    if (worldOverlayState.panelKey) markPlaytest("panel","success");
+  }, [worldOverlayState.panelKey, markPlaytest]);
   const openedVaultLink = useRef(false);
   useEffect(() => {
     if (openedVaultLink.current || !interactionEnabled || marketOnly || !worldInteractionEnabled) return;
@@ -1871,20 +1900,28 @@ export function PlayCampaign({
     // window for preparing the same images and service the sheet uses.
     if (marketOnly || !worldVisible) return;
     let cancelled=false;
+    let warmed = false;
     const warm=()=>{
-      if (cancelled || document.hidden) return;
+      if (cancelled || warmed || document.hidden) return;
+      warmed = true;
       warmMarketHeader();
       if (lazyMarket) void import('../market/wildz-market-warmup').then(({getWildzMarketWarmup}) => {
         if (!cancelled) return getWildzMarketWarmup(lazyMarket.service).prepareFirst();
       }).catch(() => { /* Opening Market can retry the same read. */ });
     };
-    const resume=()=>{if (!document.hidden) warm();};
-    document.addEventListener("visibilitychange", resume);
     const idle=typeof window.requestIdleCallback==="function";
-    const job=idle?window.requestIdleCallback(warm,{timeout:600}):window.setTimeout(warm,80);
+    let job:number|undefined;
+    const schedule=()=>{
+      if(warmed || document.hidden || job!==undefined)return;
+      const run=()=>{job=undefined;warm();};
+      job=idle?window.requestIdleCallback(run,{timeout:600}):window.setTimeout(run,80);
+    };
+    document.addEventListener("visibilitychange", schedule);
+    schedule();
     return ()=>{
       cancelled=true;
-      document.removeEventListener("visibilitychange",resume);
+      document.removeEventListener("visibilitychange",schedule);
+      if(job===undefined)return;
       if(idle)window.cancelIdleCallback(job);else window.clearTimeout(job);
     };
   }, [lazyMarket, worldVisible, marketOnly]);
@@ -4386,8 +4423,9 @@ export function PlayCampaign({
     showWorldFeedback(intent==='grab'?'Reach toward your weapon, ripe food, ready farm produce, or a resource your crew can gather.':'Strike ready. Hold a hand near your weapon to equip it, then face an allowed target within reach.');
   };
 
-  const dispatchLayeredSearch = (point: { x: number; z: number; surfaceWorldY?: number }, fromJourney = false) => {
-    if (fromJourney ? (!interactionEnabled || modalOwner !== "none" || worldOverlayState.panelKey !== "mission") : !canUseWorldStage()) return;
+  const dispatchLayeredSearch = (point: { x: number; z: number; surfaceWorldY?: number }, fromPanel?: "mission" | "fieldGuide") => {
+    if (fromPanel ? (!interactionEnabled || modalOwner !== "none" || worldOverlayState.panelKey !== fromPanel) : !canUseWorldStage()) return;
+    if (fromPanel === "fieldGuide") dispatchStageOverlay({type:"dismiss"});
     beginWorldActionFeedback();
     const searchPoint = Number.isFinite(point.surfaceWorldY)
       ? { x: point.x, z: point.z, surfaceWorldY: point.surfaceWorldY! }
@@ -4891,12 +4929,12 @@ export function PlayCampaign({
     if(["sleep","bed"].includes(state.playerBreaths?.mode??"")){showWorldFeedback("Wake up to follow this vision.");return false;}
     return true;
   };
-  const closeJourney = () => { dispatchStageOverlay({ type: "panel", key: null }); setRequestedCommand(null); setCommandDismissSignal(signal=>signal+1); };
+  const closeJourney = () => { dispatchStageOverlay({ type: "panel", key: null }); setCommandDismissSignal(signal=>signal+1); };
   const followJourneyStep = (action: WildsNextStepAction) => {
     if (!interactionEnabled || modalOwner !== "none" || worldOverlayState.panelKey !== "mission") return;
     if (action === "shelter" && unfinishedJourneyShelter) { setTrackedDestination({ label: "Finish your shelter", ...unfinishedJourneyShelter.position }); setRequestedCommand("construction"); showWorldFeedback(`Your shelter site is ${wildsTrailDirection(state.player, unfinishedJourneyShelter.position)}. Approach it to add materials or finish.`, true); return; }
     closeJourney();
-    if (action === "scan") { dispatchLayeredSearch(state.player, true); return; }
+    if (action === "scan") { dispatchLayeredSearch(state.player, "mission"); return; }
     if (action === "gather-timber" || action === "gather-stone") { gatherNearestStewardResource(action === "gather-timber" ? "lumber" : "quarry"); return; }
     if (action === "explore") {
       const site = nextReachableWildsSite(siteRuntime.sites, state.explorationAtlas.siteKeys, state.player, activeTraversalCapabilities);
@@ -5039,6 +5077,32 @@ export function PlayCampaign({
       .catch(() => showWorldFeedback("Movement preference saved; activity history could not be saved."));
   };
 
+  const profileReading=profileJournal && shellOverlayOwner==="profile" && modalOwner==="profile";
+  const leaveJournal=()=>{
+    if(profileReading){
+      profileJournal.closest("dialog")?.close();
+      returnFromJournal?.();
+    }else closeJourney();
+  };
+  const followJournalPlace = state.siteSpace.spaceId === "wildz.space.outer.v1" ? (memory:Pick<typeof journeyMemories[number],"position"|"label"|"kind">) => {
+    if (!interactionEnabled || (!profileReading && (modalOwner!=="none" || !["journal","fieldGuide"].includes(worldOverlayState.panelKey ?? "")))) return;
+    if (!projectWorldPoint(memory.position,state.player.origin)) {
+      showWorldFeedback("That place is beyond your current trail.",true);
+      return;
+    }
+    setTrackedDestination({...memory.position,label:memory.kind==="met" ? "First meeting" : memory.label});
+    leaveJournal();
+  } : undefined;
+  const renderJournal=()=>ownerReceizId ? <JournalPanel key={journalScope} scope={journalScope} owner={ownerReceizId}
+    cards={state.inventory} lead={activeAsset ?? undefined} memories={journeyMemories} locate={followJournalPlace}
+    portrait={playerAvatarImageUrl ? <Image unoptimized width={42} height={42} src={playerAvatarImageUrl} alt=""/> :
+      <WildsExplorerPortrait identityKey={ownerReceizId} digest={character.digest} appearance={dress(projectWildsExplorerAppearance(character),look)}/>}
+    onCamera={()=>{setJournalCamera(ownerReceizId);leaveJournal();}}/> :
+    <p>Open your explorer profile to start a journal.</p>;
+  const inspectCompanion=(id:string)=>{
+    setVaultFocusedAssetId(id);
+    setRequestedCommand("vault");
+  };
   const commandItems: readonly WildsCommandItem[] = [
     {
       key: "crew",
@@ -5079,6 +5143,7 @@ export function PlayCampaign({
       status: `${saga.act.ark} · ${saga.chapter.title}`,
       renderContent: () => (
         <div className="wilds-command-content wilds-mission-content">
+          <button type="button" className="wilds-journal-link" onClick={()=>setRequestedCommand("journal")}><Icons.book size={17}/> Open field journal</button>
           <section className="wilds-saga-grid" aria-label="Explorer progression">
             <article className="wilds-saga-objective">
               <small>Earned explorer progress</small>
@@ -5156,37 +5221,16 @@ export function PlayCampaign({
     {
       key: "fieldGuide",
       label: "Field Guide",
-      icon: <Icons.book size={21} />,
+      icon: <Icons.map size={21} />,
       badge: `${discoveredKaiLineages.size}/∞`,
       status: `${state.inventory.length} unique companions · ${nextHabitat}`,
       renderContent: () => (
         <div className="wilds-command-content wilds-field-guide">
-          <WildzCommandInsight label="Next habitat" value={nextHabitat} detail="Scan from here to update your Guide, Vault and explorer record.">
-            <button onClick={() => dispatchLayeredSearch(state.player)} type="button">Pulse this trail</button>
+          <WildzCommandInsight label="Next habitat" value={nextHabitat} detail="Search the ground, water or sky from where you stand. Follow the signal to meet a companion.">
+            <button onClick={() => dispatchLayeredSearch(state.player, "fieldGuide")} type="button">Pulse this trail</button>
           </WildzCommandInsight>
-          <div className="wilds-command-content-lead">
-            <span><small>Living species lineages</small><strong>{discoveredKaiLineages.size} lineages encountered</strong></span>
-            <b>∞ possible</b>
-          </div>
-          <div className="wilds-field-guide-tip">
-            <Icons.search aria-hidden="true" size={18} />
-            <span><strong>Scan habitat trails</strong><small>Pulse terrain in {nextHabitat} to reveal the next species signal.</small></span>
-          </div>
-          <div className="wilds-field-guide-grid" aria-label="Discovered and undiscovered species">
-            {visibleGuideFamilies.map((family) => {
-              const card = discoveredByFamily.get(family.id);
-              return (
-                <article className={`wilds-field-guide-entry ${card ? "is-discovered" : "is-undiscovered"}`} key={family.id}>
-                  {card ? <WildsCreatureThumbnail asset={card} /> : <span className="wilds-field-guide-mystery" aria-hidden="true"><Icons.help size={19} /></span>}
-                  <div>
-                    <strong>{card?.manifest.name ?? "Undiscovered"}</strong>
-                    <small>{family.habitat} · {family.element}</small>
-                    <em>{card ? "Verified discovery" : "Scan this habitat"}</em>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+          <FieldIndex families={guideFamilies} held={discoveredByFamily} memories={journeyMemories}
+            inspect={inspectCompanion} locate={followJournalPlace}/>
           <small className="wilds-field-guide-limit">No species ceiling · every Kai lineage and evolution form is constructed live from deterministic birth geometry. Showing 24 nearby habitat signals.</small>
         </div>
       )
@@ -5199,6 +5243,7 @@ export function PlayCampaign({
       status: `${state.beans} beans · ${state.fusionSparks} ${state.fusionSparks === 1 ? "spark" : "sparks"}`,
       renderContent: () => (
         <div className="wilds-command-content wilds-satchel">
+          <SatchelSections food={<>
           <WildsBodyReadout body={livePlayerBody} onSleep={sleepHere} onWake={() => dispatch({ type: 'wake' })} />
           <WildsNourishmentPanel nourishment={walletVisibleNourishment} pending={foodSavePending} kaiUPulse={nourishmentKaiUPulse} fuelPercent={livePlayerBody.fuelPercent}
             plants={nourishmentPlants} animals={wildAnimals} livestock={ownedLivestock} player={nourishmentPlayer} inspectedId={inspectedNourishmentId} focusStoredFoodSignal={storedFoodFocusSignal}
@@ -5206,8 +5251,20 @@ export function PlayCampaign({
             captureBlocker={captureBlocker}
             onGather={gatherFood} onHunt={huntAnimal} onCapture={captureLivestock} onProduce={collectLivestockFood}
             onEat={eatFood} />
+          {state.siteSpace.spaceId==="wildz.space.outer.v1" && <NearbyForage plants={nourishmentPlants} player={state.player} track={plant=>{
+            setTrackedDestination({...plant.position,label:plant.label});
+            closeJourney();
+          }}/>}
+          </>} supplies={<>
+          <WildzCommandInsight label="Gather supplies" value={stewardMaterials.timber+" timber · "+stewardMaterials.stone+" stone · "+stewardMaterials.hay+" hay"}
+            detail="Work a source in reach or follow a pin to the nearest available patch.">
+            {(["lumber","quarry","gather"] as const).map((family,i)=><button key={family} type="button"
+              disabled={!!livingWorld.pendingCommand || state.siteSpace.spaceId!=="wildz.space.outer.v1"}
+              onClick={()=>{closeJourney();void gatherNearestStewardResource(family);}}>Gather {["timber","stone","hay"][i]}</button>)}
+          </WildzCommandInsight>
           <WildsResourceExchange items={resourceExchange.items} cards={resourceExchange.cards} actions={resourceExchange.actions} availability={resourceExchange.availability} checkAvailability={resourceExchange.checkAvailability} />
 
+          </>} camp={<>
           <WildsCampControls timber={!!stick} lighting={lighting} kit={camp} conditions={trailConditions} act={campAction} notice={campNotice}
             track={fire && trailConditions.outdoors ? ()=>{setTrackedDestination({label:"Your bonfire",...burningFire!,fireUntil:fire.until}); dispatchStageOverlay({type:"dismiss"});} : undefined}/>
           <WildzCommandInsight label="Trail preparation" value={`${Math.round(livePlayerEnergy.energy)}% energy`} detail="Use what you gathered now; every action updates the same live explorer state used in the world.">
@@ -5238,7 +5295,7 @@ export function PlayCampaign({
             <button onClick={() => dispatchStageOverlay({ type: "panel", key: "mission" })} type="button">Continue expedition</button>
             <button onClick={() => {setOpenBreeding(true); dispatchStageOverlay({ type: "panel", key: "vault" });}} type="button">Open breeding in Card Vault</button>
           </WildzCommandInsight>
-          <WildsStewardCraftPanel onSelectPiece={selectLivingBuildPiece} focusSection={constructionFocus} projection={stewardCraft} nearbySite={nearbyConstructionSite} siteDistance={nearbyConstructionSite ? Math.hypot(nearbyConstructionSite.position.x - state.player.x, nearbyConstructionSite.position.z - state.player.z) : 0} tools={stewardTools} equippedToolId={livingWorld.snapshot?.equippedStewardTools?.[ownerReceizId] ?? null} nearbyWorkbench={Boolean(nearbyStewardWorkbench)} nearbyCache={Boolean(nearbyTrailCache)} stored={{ timber: storedStewardLots.filter((lot) => lot?.kind === "timber").length, stone: storedStewardLots.filter((lot) => lot?.kind === "stone").length }} onContributeSite={(site) => void contributeNearbyConstructionSite(site)} onWorkSite={(site) => void workNearbyConstructionSite(site)} onCraftTool={(kind) => void craftStewardTool(kind)} onEquipTool={(toolId) => { beginWorldActionFeedback(); void livingWorld.equipStewardTool(toolId).then(() => showWorldFeedback("Field tool equipped. Matching work now preserves one higher grade of material while durability remains.")).catch((error) => handleStoryCommandError(error, "That tool could not be equipped.")); }} onStoreMaterial={(kind) => void moveStewardMaterial(kind, "deposit")} onWithdrawMaterial={(kind) => void moveStewardMaterial(kind, "withdraw")} onSelectBlueprint={(blueprintId) => {
+          </>} craft={<WildsStewardCraftPanel onSelectPiece={selectLivingBuildPiece} focusSection={constructionFocus} projection={stewardCraft} nearbySite={nearbyConstructionSite} siteDistance={nearbyConstructionSite ? Math.hypot(nearbyConstructionSite.position.x - state.player.x, nearbyConstructionSite.position.z - state.player.z) : 0} tools={stewardTools} equippedToolId={livingWorld.snapshot?.equippedStewardTools?.[ownerReceizId] ?? null} nearbyWorkbench={Boolean(nearbyStewardWorkbench)} nearbyCache={Boolean(nearbyTrailCache)} stored={{ timber: storedStewardLots.filter((lot) => lot?.kind === "timber").length, stone: storedStewardLots.filter((lot) => lot?.kind === "stone").length }} onContributeSite={(site) => void contributeNearbyConstructionSite(site)} onWorkSite={(site) => void workNearbyConstructionSite(site)} onCraftTool={(kind) => void craftStewardTool(kind)} onEquipTool={(toolId) => { beginWorldActionFeedback(); void livingWorld.equipStewardTool(toolId).then(() => showWorldFeedback("Field tool equipped. Matching work now preserves one higher grade of material while durability remains.")).catch((error) => handleStoryCommandError(error, "That tool could not be equipped.")); }} onStoreMaterial={(kind) => void moveStewardMaterial(kind, "deposit")} onWithdrawMaterial={(kind) => void moveStewardMaterial(kind, "withdraw")} onSelectBlueprint={(blueprintId) => {
             beginWorldActionFeedback();
             continuousBuilder.close();
             setStewardPlacementMode(blueprintId);
@@ -5247,7 +5304,7 @@ export function PlayCampaign({
               ? "Tap a nearby crossing to preview it. Both banks are read before any exact lot can move."
               : "Tap nearby living ground to preview it. No exact lot moves until you confirm.");
             dispatchStageOverlay({ type: "panel", key: null });
-          }} />
+          }} />}/>
         </div>
       )
     },
@@ -5274,6 +5331,12 @@ export function PlayCampaign({
       )
     },
     {
+      key: "journal",
+      label: "Field journal",
+      icon: <Icons.book size={21}/>,
+      renderContent: renderJournal
+    },
+    {
       key: "deck",
       label: "Trail Pack",
       icon: <Icons.assets size={21} />,
@@ -5291,15 +5354,17 @@ export function PlayCampaign({
               return <article className={index === 0 ? "is-leader" : "is-support"} key={card.id}>
                 <WildsCreatureThumbnail asset={card} />
                 <div>
-                  <small>{index === 0 ? "Leader" : `Support ${index}`} · {mastery.primary}</small>
+                  <small>{index === 0 ? "Leader" : `Support ${state.supportAssetIds.indexOf(card.id)+1}`} · {mastery.primary}</small>
                   <strong>{card.manifest.name}</strong>
                   <span>Lv. {progress.level} · {element} · {card.manifest.stats.power} PWR</span>
                   <em>{mood} mood · Bond {progress.bond}</em>
+                  <small>{projectWildsTraversalCapabilities(card,state.adventureConditions[card.id] ?? emptyAdventureCondition(card.id)).capabilities.join(" · ") || "Ground travel"}</small>
+                  <button type="button" className="wilds-pack-inspect" onClick={()=>inspectCompanion(card.id)}>View card</button>
                   {campCounts.has(card.id) && <small>{campCounts.get(card.id)} shared {campCounts.get(card.id)===1?"fire":"fires"}</small>}
                 </div>
               </article>;
             })}
-            {Array.from({ length: Math.max(0, 3 - trailPack.length) }, (_, index) => <div className="wilds-heartbeat-empty" key={`empty:${index}`}><Icons.pulse aria-hidden="true" size={18} /><span><strong>Support trail open</strong><small>Seal another companion to complete the pack.</small></span></div>)}
+            {homeCompanions.length<2 && <div className="wilds-heartbeat-empty"><Icons.pulse aria-hidden="true" size={18} /><span>Meet another companion to travel with support.</span></div>}
           </div>
           <div className="wilds-heartbeat-synergy" aria-label="Pack synergy effects">
             <span><small>Pack synergy</small><strong>{trailSynergy.score}%</strong></span>
@@ -5308,6 +5373,7 @@ export function PlayCampaign({
           </div>
           {homeCompanions.length>1 && <TrailReserve key={ownerReceizId} owner={ownerReceizId} cards={homeCompanions}
             conditions={state.adventureConditions} leader={activeAsset?.id} supports={state.supportAssetIds}
+            promote={id=>dispatch({type:"select-asset",assetId:id,kaiUPulse})}
             assign={(slot,assetId)=>dispatch({ type: "assign-support", slot, assetId })}/>}
           <div className="wilds-heartbeat-echoes">
             <div><small>Pack memory</small><p>{heartbeatMemory}</p></div>
@@ -5331,6 +5397,7 @@ export function PlayCampaign({
             <button className="wilds-open-market" onClick={openMarketFromVault} type="button"><Icons.store size={18} /> Open Market</button>
           </div>
           <WildsInventory
+            journalKey={journalScope}
             initialBreeding={openBreeding}
             buyBeans={beanOwner ? setBeanCount : undefined}
             admittedProofObjects={admittedProofObjects}
@@ -5380,6 +5447,7 @@ export function PlayCampaign({
 
   return (
     <section className="panel play-panel wilds-play-panel" id="play" style={{ visibility: worldVisible ? "visible" : "hidden" }} inert={!worldVisible || undefined}>
+      {profileReading && createPortal(renderJournal(),profileJournal)}
       <div className="play-header wilds-header">
         <div>
           <h2>
@@ -5399,6 +5467,14 @@ export function PlayCampaign({
           <div
             className={`wilds-stage${roamingBattle.dialogProps.open ? " roam-active" : ""}${creationPlacing ? " is-creation-placement" : ""}${state.encounter.phase === "hint" ? ` signal-${state.encounter.proximity}` : ""}${combatSurface === "pvp" ? " pvp-active" : ""}${multiplayerRosterOpen ? " multiplayer-roster-open" : ""}${combatSurface === "wild" || exclusiveOwner === "reward" ? " wild-battle-active" : ""}${commandPanelOpen ? " is-command-panel-open" : ""}${worldOverlayState.toolsOpen ? " is-world-tools-open" : ""}`}
             aria-label="Receiz Wilds playable 3D world"
+            onPointerDownCapture={event=>{
+              if (!event.isPrimary || event.button!==0 || !(event.target instanceof Element)) return;
+              const button=event.target.closest("button:enabled");
+              if (!button || !event.currentTarget.contains(button) ||
+                !button.closest(".wildz-reference-home,.wilds-left-instrument-home,.wilds-map-status-home,.wildz-tools-home,.wildz-construction-control,.wildz-crew-control,.wilds-fernveil-passage-action")) return;
+              if (!reducedMotion) playWildsHaptic("cycle");
+              if (!presentation.audioSettings.muted) presentation.playCue("companion-tap");
+            }}
             ref={gameplaySurfaceRef}
             tabIndex={-1}
           >
@@ -5522,6 +5598,7 @@ export function PlayCampaign({
               visualSettings={visualSettings}
               supportCards={trailSupportCards}
               vistaHeading={activeVistaId && nearbyOverlook?.id === activeVistaId ? nearbyOverlook.viewHeading : activeVistaId&&nearbyMonument?.id===activeVistaId?nearbyMonument.viewHeading:null}
+              pageVisible={multiplayer.pageVisible}
               suspended={callCoversWorld || shouldSuspendWildsWorld(exclusiveOwner, worldOverlayState.panelKey, mapOpen)}
               onSelectPlayer={(player) => {
                 if (canUseWorldStage()) multiplayer.selectPlayer(player);
@@ -5595,6 +5672,9 @@ export function PlayCampaign({
 
             <div aria-hidden={referenceHomeBlocked} className="wildz-reference-home" inert={referenceHomeBlocked ? true : undefined}>
               <WildzReferenceHud
+              interior={state.siteSpace.spaceId === "wildz.space.outer.v1" ? undefined : {
+                chart:state.explorationAtlas.caves?.[state.siteSpace.siteKey??""], physical:sitePhysical, spaceId:state.siteSpace.spaceId, lit:!!hand || activeWorldCapability==="light"
+              }}
                 identityKey={ownerReceizId}
                 avatarImageUrl={playerAvatarImageUrl}
                 remoteCrewMarkers={remoteCrewMarkers}
@@ -5613,6 +5693,11 @@ export function PlayCampaign({
               />
             </div>
 
+            {journalCamera && journalCamera===ownerReceizId && exclusiveOwner==="none" && !worldOverlayState.panelKey &&
+              <JournalCamera key={journalScope} owner={journalScope} card={activeAsset ?? undefined} close={read=>{
+                setJournalCamera(null);
+                if(read)setRequestedCommand("journal");
+              }}/>}
             <WildsRoamingBattle {...roamingBattle.dialogProps} />
             {exclusiveOwner === "none" ? <WildsRoamingNearby players={multiplayer.remotePlayers} selfId={multiplayer.selfId}
               position={state.player} pending={roamingAuthorizationPending || roamingBattle.dialogProps.pending}
@@ -5627,6 +5712,11 @@ export function PlayCampaign({
               }} /> : null}
 
             <WildsBalancedStatusHud
+              camera={ownerReceizId && <WildsMomentShutter key={journalScope} owner={journalScope}
+              available={worldInteractionEnabled && !backgroundHomesBlocked && !worldOverlayState.panelKey && journalCamera!==ownerReceizId
+                && !continuousBuilder.open && !burrowBuilder.open && !fieldGames.playing && !creationOpen}
+              allowed={canUseWorldStage} card={activeAsset ?? undefined} player={state.player}
+              outside={state.siteSpace.spaceId==="wildz.space.outer.v1"} onRead={()=>setRequestedCommand("journal")}/>}
               audio={{
                 onChange: (settings) => { if (canUseWorldStage()) presentation.setAudioSettings(settings); },
                 onUnlock: () => { if (canUseWorldStage()) void presentation.unlockAudio(); },
@@ -5684,9 +5774,10 @@ export function PlayCampaign({
             />
 
             {exclusiveOwner === "wallet" ? <WildsWalletTerminal
+              threads={messenger.conversations} actor={marketOnly ? marketMessengerPrincipal ?? standaloneMessengerHandle ?? "" : multiplayer.selfId}
               resumeFunding={resumeWalletDeposit}
               fundingScope={walletReadIdentityKey && walletTradeOwnerHandle ? { keyId: walletReadIdentityKey, ownerHandle: walletTradeOwnerHandle } : undefined}
-              inventoryCounts={{ resourceUnitsPending: walletSourceRowsPending, resourceUnits: projectWildsWalletPlayStateSeed({ ...state, playerNourishment: walletVisibleNourishment }).resourceUnits + availableMaterialLots.length + availableWalletResourceLots.reduce((total, lot) => total + lot.quantity, 0) + walletPackagedResourceUnits + walletSourcePackedUnits, creatureCards: state.inventory.length }}
+              inventoryCounts={{ resourceUnitsPending: walletSourceRowsPending, resourceUnits: projectWildsWalletResourceUnits(state, walletVisibleNourishment) + availableMaterialLots.length + availableWalletResourceLots.reduce((total, lot) => total + lot.quantity, 0) + walletPackagedResourceUnits + walletSourcePackedUnits, creatureCards: state.inventory.length }}
               actionHistory={state.actionHistory}
               livingOperations={livingWorld.snapshot?.livingOperations}
               cards={state.inventory}
@@ -5859,7 +5950,7 @@ export function PlayCampaign({
               onCrouch={togglePlayerStance}
               onHandAction={state.playerBreaths?.mode==='bed'||state.playerBreaths?.mode==='sleep'?undefined:usePlayerHand}
               onOpenCreation={() => openWorldCreationPanel()}
-              onOpenCrew={() => setRequestedCommand("crew")}
+              onOpenCrew={() => { if (canUseWorldStage()) setRequestedCommand("crew"); }}
               onBeginConstruction={()=>selectLivingBuildPiece(continuousBuilder.kind)}
               buildingActive={continuousBuilder.open||burrowBuilder.open}
               aerialEnergy={aerialEnergy}
@@ -5891,7 +5982,6 @@ export function PlayCampaign({
               onCardOrderChange={setCardOrder}
               onInput={dispatchJoystickInput}
               onMovementModeChange={setMovementMode}
-              onRequestedCommandHandled={() => setRequestedCommand(null)}
               bedSleep={availableBed || availableCreationBed || state.playerBreaths?.mode === 'sleep' ? { sleeping: sleepingInBed || state.playerBreaths?.mode === 'sleep', onToggle: () => {
                 if (sleepingInBed || state.playerBreaths?.mode === 'sleep') dispatchWorldInput({ type: "wake" });
                 else sleepHere();
@@ -5919,7 +6009,7 @@ export function PlayCampaign({
               onTeleport={teleportLead ? ()=>showAtlas("teleport") : undefined}
               onRequestCapability={requestWildsCapability}
               onSelectCard={(assetId) => dispatchWorldInput({ type: "select-asset", assetId })}
-              requestedCommand={requestedCommand}
+              commandOrigin={commandOrigin}
               traversalCapabilities={activeTraversalCapabilities}
             />
 
@@ -5981,7 +6071,7 @@ export function PlayCampaign({
         </div>
       </div>
       {(modalOwner==="talk" || (modalOwner==="none" && (conversation?.mini || (conversation?.transmission && fieldAvailable)))) && conversation && activeAsset && <CreatureConsciousnessPanel
-        key={JSON.stringify([ownerReceizId,activeAsset.id,conversation.sequence])} asset={activeAsset} ownerReceizId={ownerReceizId}
+        key={JSON.stringify([ownerReceizId,activeAsset.id,conversation.sequence])} asset={activeAsset} ownerReceizId={ownerReceizId} journalKey={journalScope}
         firstName={firstName} trailName={trailName} kaiMoment={kaiMoment} playerPosition={state.player} journeyMemories={journeyMemories}
         cardAdmission={cardAdmission} field={{repertoire,observe:observeTrail,setCallCoversWorld,mini:!!conversation.mini,finishMini:()=>{
           if (!document.hidden) {
@@ -5998,6 +6088,10 @@ export function PlayCampaign({
           radioOpening:conversation.transmission ? radioOpening : undefined, phrases:trailSpeech, voiceContext:presentation.voiceContext}}
         onObserved={turn=>{fieldCaption.current=null;dispatch({type:"record-creature-observation",turn});}} />}
       {mapVisited ? <WildsWorldMap
+        currentCave={state.siteSpace.spaceId==="wildz.space.outer.v1" ? null : state.siteSpace.siteKey}
+        pageVisible={multiplayer.pageVisible}
+        sceneryClearance={sitePhysical.sceneryClearance}
+        kaiUPulse={kaiMoment.uPulse}
         viewerOwnerId={ownerReceizId}
         creationPhysical={creationPhysical}
         onCivicCommand={walletReadIdentityKey ? livingWorld.submitCivicCommand : undefined}

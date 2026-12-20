@@ -7,7 +7,7 @@ import { Icons } from "@/components/icons";
 import type { WorldOverlayOwner } from "./world-overlay-state";
 import { canRestoreFocus } from "./focus-recovery";
 
-export type WildsCommandKey = "crew" | "commandCenter" | "mission" | "fieldGuide" | "satchel" | "construction" | "deck" | "vault";
+export type WildsCommandKey = "crew" | "journal" | "commandCenter" | "mission" | "fieldGuide" | "satchel" | "construction" | "deck" | "vault";
 
 export type WildsCommandItem = {
   key: WildsCommandKey;
@@ -50,21 +50,21 @@ export function isWildsCommandButtonSwipeUp(
   return dy <= -COMMAND_BUTTON_SWIPE_UP_PX && Math.abs(dy) >= Math.abs(dx) * WORLD_TOOLS_SWIPE_AXIS_RATIO;
 }
 
-export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange, onPanelKeyChange, requestedKey = null, dismissSignal = 0, exclusiveOwner, onRequestHandled = () => {} }: {
+export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange, onPanelKeyChange, commandOrigin, dismissSignal = 0, exclusiveOwner }: {
   items: readonly WildsCommandItem[];
   toolsOpen: boolean;
   panelKey: WildsCommandKey | null;
   onToolsOpenChange: (open: boolean) => void;
   onPanelKeyChange: (key: WildsCommandKey | null) => void;
-  requestedKey?: WildsCommandKey | null;
+  commandOrigin?: React.MutableRefObject<HTMLElement | null>;
   dismissSignal?: number;
   exclusiveOwner: WorldOverlayOwner;
-  onRequestHandled?: () => void;
 }) {
   const brandId = useId();
   const toolsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const sheetRef = useRef<HTMLElement | null>(null);
-  const originTriggerRef = useRef<HTMLElement | null>(null);
+  const localOrigin = useRef<HTMLElement | null>(null);
+  const originTriggerRef = commandOrigin ?? localOrigin;
   const focusFrameRef = useRef<number | null>(null);
   const toolsGestureRef = useRef<Readonly<{ pointerId: number; x: number; y: number; committed: boolean }> | null>(null);
   const commandGestureRef = useRef<Readonly<{ key: WildsCommandKey; pointerId: number; x: number; y: number; committed: boolean }> | null>(null);
@@ -75,13 +75,14 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
   const priorActiveKey = useRef<WildsCommandKey | null>(panelKey);
   const activeKey = panelKey;
   const activeItem = items.find((item) => item.key === activeKey) ?? null;
+  const requestedItem = activeItem?.key;
   const activeContent = useMemo(() => activeItem?.renderContent(), [activeItem]);
 
   const openCommandItem = useCallback((key: WildsCommandKey) => {
     originTriggerRef.current = toolsTriggerRef.current;
     onToolsOpenChange(false);
     onPanelKeyChange(key);
-  }, [onPanelKeyChange, onToolsOpenChange]);
+  }, [onPanelKeyChange, onToolsOpenChange, originTriggerRef]);
 
   const commitCommandGesture = useCallback((key: WildsCommandKey, pointerId: number, x: number, y: number) => {
     const gesture = commandGestureRef.current;
@@ -121,7 +122,7 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
     originTriggerRef.current = toolsTriggerRef.current;
     onToolsOpenChange(next);
     return true;
-  }, [onToolsOpenChange, toolsOpen]);
+  }, [onToolsOpenChange, toolsOpen, originTriggerRef]);
 
   const restoreOriginFocus = useCallback(() => {
     if (focusFrameRef.current !== null) window.cancelAnimationFrame(focusFrameRef.current);
@@ -130,25 +131,11 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
       const origin = originTriggerRef.current;
       if (exclusiveOwner === "none" && canRestoreFocus(origin)) origin.focus();
     });
-  }, [exclusiveOwner]);
+  }, [exclusiveOwner,originTriggerRef]);
 
   useEffect(() => () => {
     if (focusFrameRef.current !== null) window.cancelAnimationFrame(focusFrameRef.current);
   }, []);
-
-  useEffect(() => {
-    if (!requestedKey) return;
-    originTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : toolsTriggerRef.current;
-    const requestedItem = items.find((item) => item.key === requestedKey);
-    onToolsOpenChange(false);
-    onRequestHandled();
-    if (!requestedItem) {
-      onPanelKeyChange(null);
-      restoreOriginFocus();
-      return;
-    }
-    onPanelKeyChange(requestedKey);
-  }, [items, onPanelKeyChange, onRequestHandled, onToolsOpenChange, requestedKey, restoreOriginFocus]);
 
   const close = useCallback(() => {
     onPanelKeyChange(null);
@@ -184,6 +171,12 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
 
   useEffect(() => {
     if (!activeKey) return;
+    if (!requestedItem) {
+      // A command may disappear when permissions or the active crew change.
+      // Release the overlay so the close transition restores valid focus.
+      close();
+      return;
+    }
     const previousOverflow = document.body.style.overflow;
     document.documentElement.classList.add("wilds-command-open");
     document.body.classList.add("wilds-command-open");
@@ -223,7 +216,7 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
       document.documentElement.classList.remove("wilds-command-open");
       document.body.classList.remove("wilds-command-open");
     };
-  }, [activeKey, close]);
+  }, [activeKey, close, requestedItem]);
 
   return (
     <section className="wilds-command-system" aria-label="Wilds command center">
@@ -321,6 +314,9 @@ export function WildsCommandDock({ items, toolsOpen, panelKey, onToolsOpenChange
                   <span className="wilds-command-icon" aria-hidden="true">
                     {item.icon}
                     {item.badge === undefined ? null : <b className="wilds-command-badge">{item.badge}</b>}
+                  </span>
+                  <span className="wilds-command-name" aria-hidden="true">
+                    {({fieldGuide:"Guide",satchel:"Satchel",deck:"Trail Pack",vault:"Vault",journal:"Journal"} as Partial<Record<WildsCommandKey,string>>)[item.key] ?? item.label}
                   </span>
                 </button>
               );

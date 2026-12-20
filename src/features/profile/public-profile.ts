@@ -11,7 +11,21 @@ export type PublicWildzCard = {
   listedPriceCents?: number;
 };
 
+export type WildzPrintPreview = {digest:string;title:string;image:string};
+export function publicPrints(input:unknown):WildzPrintPreview[]{
+  const prints:WildzPrintPreview[]=[];
+  if(Array.isArray(input))for(const item of input.slice(0,3)){
+    if(!item || typeof item!=="object")continue;
+    const {digest,title,image}=item;
+    if(typeof digest!=="string" || !/^[a-f0-9]{64}$/.test(digest) || prints.some(p=>p.digest===digest)
+      || typeof title!=="string" || !title.trim() || title.length>52 || /[\u0000-\u001f\u007f]/.test(title)
+      || typeof image!=="string" || image.length>55000 || !/^data:image\/jpeg;base64,[a-z0-9+/]+={0,2}$/i.test(image))continue;
+    prints.push({digest,title:title.trim(),image});
+  }
+  return prints;
+}
 export type PublicWildzProfile = {
+  featuredPrints?:WildzPrintPreview[];
   schema: "wildz.public_profile.v1";
   username: string;
   displayName: string;
@@ -131,11 +145,13 @@ export function sanitizePublicWildzProfile(input: Record<string, unknown>): Publ
       ...(Number.isFinite(card.listedPriceCents) ? {listedPriceCents: boundedInt(card.listedPriceCents, 100_000_000)} : {})
     }];
   }) : [];
+  const prints=publicPrints(input.featuredPrints);
   const safeExplorer = sanitizeExplorer(input.explorer);
   const record = input.record && typeof input.record === "object" ? input.record as Record<string, unknown> : {};
 
   return {
     schema: "wildz.public_profile.v1",
+    ...(prints.length?{featuredPrints:prints}:{}),
     username: (() => {
       try { return canonicalWildzHandle(clean(input.username, 64)); }
       catch { return "@explorer"; }
@@ -162,6 +178,7 @@ export function sanitizePublicWildzProfile(input: Record<string, unknown>): Publ
 }
 
 export function createOwnerPublicWildzProfile(input: {
+  featuredPrints?:WildzPrintPreview[];
   username: string;
   displayName?: string;
   avatarImageUrl?: string | null;
@@ -176,6 +193,7 @@ export function createOwnerPublicWildzProfile(input: {
 }) {
   return sanitizePublicWildzProfile({
     username: input.username,
+    featuredPrints:input.featuredPrints,
     displayName: input.displayName,
     avatarImageUrl: input.avatarImageUrl,
     explorer: input.explorer ? { ...input.explorer, look: input.look } : null,

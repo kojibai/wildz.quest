@@ -16,6 +16,7 @@ import { useWildsReadability } from "./WildsReadabilityContext";
 import { creatureForm } from "./creature-catalog";
 import type { TrailLight } from "./wilds-trail-light";
 import type { TrailWeatherPose } from "./wilds-fauna-weather";
+import { creatureCue, type CreatureCue } from "./wilds-creature-cue";
 import { kaiCanopyDay, trailCalendar } from "./wilds-kai-season";
 import { trailInterests, type TrailCharacter } from "./companion-presence";
 import { projectWildsDiscoveryAccess } from "./wilds-discovery-story";
@@ -66,6 +67,7 @@ export type FieldExpression = {
   listening?: ReturnType<typeof import('./call-expression').createListeningPose>;
   weather?: TrailWeatherPose;
   recognition?:number;
+  cue?:CreatureCue;
   audioEndedAt?:number;
   settle?:number; mouth: number; start: number; end: number; tone?: FieldReaction["tone"]; target?: FieldReaction["target"];
 };
@@ -221,7 +223,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       const detail=(event as CustomEvent<{assetId:string;openness:number}>).detail;
       if (detail?.assetId!==asset.id) return;
       const now=performance.now();
-      if (motion.end<now) { motion.start=now; motion.recognition=0; motion.tone="soft"; }
+      if (motion.end<now) { motion.start=now; motion.cue=undefined; motion.recognition=0; motion.tone="soft"; }
       motion.mouth=detail.openness;
       motion.end=now+180;
     };
@@ -373,6 +375,8 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     lineTravel.current = travel;
     motion.audioEndedAt = undefined;
     motion.start = now;
+    motion.cue = !work && travel==="ground" && !sleeping && !character?.tired
+      ? creatureCue(reaction.key,reaction.tone,uPulse,now) : undefined;
     motion.end = now + Math.max(3500, 1500 + reaction.text.length * 67);
     // A remembered place gets a glance back and a small nod. A new
     // discovery keeps its original celebratory pose and pointing time.
@@ -393,6 +397,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     if (anchor.current) anchor.current.hidden = true;
   }, [memory]);
   if (hideLabel || !line || !active) return null;
+  const speechWidth = line.text.length > 58 ? 202 : line.text.length > 28 ? 182 : 164;
   const route = line.route;
   const offer = route && field?.track && !known.has(route.companionSite);
   return <Html position={[0,1.86,0]} zIndexRange={[18,12]} style={{pointerEvents:"none"}}
@@ -402,19 +407,21 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       const y = (1-vector.y)*size.height/2;
       const wide = size.height <= 500 && size.width > size.height;
       const narrow = !wide && size.width <= 360;
-      const half = narrow ? Math.min(122,size.width*.44) : Math.min(108,size.width*.31);
+      const half = Math.min(speechWidth/2,size.width*.28);
       // Leave space for the top instruments. In short landscapes the gap
       // between the two instrument clusters is the only clear sight line.
       const inset = wide ? Math.min(166, size.width/2 - half) : 9;
       const center = THREE.MathUtils.clamp(x, half+inset, size.width-half-inset);
-      anchor.current?.style.setProperty("--tail",THREE.MathUtils.clamp(x-center,17-half,half-17)+"px");
+      const tail = Math.round(THREE.MathUtils.clamp(x-center,17-half,half-17))+"px";
+      const style = anchor.current?.style;
+      if (style && style.getPropertyValue("--tail")!==tail) style.setProperty("--tail",tail);
       // A follower below the camera can project into the joystick, toast or
       // action cluster. Keep the whole bubble above those tap targets.
       const top = narrow ? 237 : size.width < 641 ? 254 : 106;
       const bottom = Math.max(top,size.height - (size.width < 641 ? 224 : 194));
       return [center, wide ? 153 : THREE.MathUtils.clamp(y,top,bottom)];
     }}>
-    <div key={id} ref={anchor} style={{"--accent": accent} as CSSProperties} className={styles.balloon} role="status" data-tone={line.tone}>
+    <div key={id} ref={anchor} style={{"--accent": accent, "--speech-width": speechWidth+"px"} as CSSProperties} className={styles.balloon} role="status" data-tone={line.tone}>
       <strong>{label}{line.offerLight && offerLight && <button type="button" className={styles.track}
         aria-label={`Use Living Light with ${label}`} onPointerDown={event=>event.stopPropagation()}
         onClick={event=>{

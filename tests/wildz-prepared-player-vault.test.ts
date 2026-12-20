@@ -108,7 +108,7 @@ test("a prepared Vault invokes native file sharing synchronously with the exact 
   let invoked = false;
   let file: File | undefined;
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: {
-    canShare: () => true,
+    standalone: true, canShare: () => true,
     share: async (data: ShareData) => { invoked = true; file = data.files?.[0]; }
   } });
   try {

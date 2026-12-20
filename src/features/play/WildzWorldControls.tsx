@@ -78,8 +78,7 @@ export function WildzWorldControls({
   overlayDispatch,
   gestureCancelSignal,
   newRosterAssetId,
-  requestedCommand = null,
-  onRequestedCommandHandled = ignore,
+  commandOrigin,
   onCardOrderChange,
   onInput,
 
@@ -130,8 +129,7 @@ export function WildzWorldControls({
   overlayDispatch: (event: WorldOverlayEvent) => void;
   gestureCancelSignal: number;
   newRosterAssetId: string | null;
-  requestedCommand?: WildsCommandKey | null;
-  onRequestedCommandHandled?: () => void;
+  commandOrigin?: MutableRefObject<HTMLElement | null>;
   onCardOrderChange: (order: WildzCardSort) => void;
   onInput: (input: WildsInput, immediate?: boolean) => void;
   onMovementModeChange: (mode: WildsMovementMode) => void;
@@ -165,7 +163,6 @@ export function WildzWorldControls({
   const forwardInput = useStableEvent(onInput);
   const toggleBedSleep = useStableEvent(bedSleep?.onToggle ?? ignore);
   const rest = useStableEvent(onRest);
-  const requestHandled = useStableEvent(onRequestedCommandHandled);
   const drawerOriginRef = useRef<HTMLElement | null>(null);
   const companionCommandRef = useRef<HTMLButtonElement | null>(null);
   const drawerFocusFrameRef = useRef<number | null>(null);
@@ -343,10 +340,6 @@ export function WildzWorldControls({
       ? `${verticalReadout.value.toFixed(1)} m deep · safe ${(aquaticPresentation.waterDepth - verticalReadout.safeMax).toFixed(1)}–${(aquaticPresentation.waterDepth - verticalReadout.safeMin).toFixed(1)} m`
       : ledgeNearby && aquaticPresentation?.mode !== 'swim' ? 'Jump toward the ledge to catch it' : null;
 
-  useEffect(() => {
-    if (requestedCommand && exclusiveOwner !== "none" && exclusiveOwner !== "command") requestHandled();
-  }, [exclusiveOwner, requestHandled, requestedCommand]);
-
   return (
     <section className={`wildz-world-controls${panelOpen ? " is-panel-open" : ""}${buildingActive ? " is-building" : ""}`} aria-label="World controls">
       <div aria-hidden={movementHomeBlocked} className="wildz-movement-home" inert={movementHomeBlocked ? true : undefined}>
@@ -466,10 +459,9 @@ export function WildzWorldControls({
           panelKey={controlsEnabled ? overlayState.panelKey : null}
           onToolsOpenChange={handleToolsOpenChange}
           onPanelKeyChange={handlePanelKeyChange}
-          requestedKey={controlsEnabled ? requestedCommand : null}
+          commandOrigin={commandOrigin}
           dismissSignal={dismissSignal}
           exclusiveOwner={exclusiveOwner}
-          onRequestHandled={requestHandled}
         />
         {onTalk && activeEntry && !buildingActive && showShortcuts && <TrailTalkShortcut
           key={activeEntry.asset.id} name={activeEntry.name} open={onTalk} prepare={onPrepareTalk} preview={onTalkPreview}/>}

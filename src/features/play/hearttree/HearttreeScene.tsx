@@ -30,6 +30,10 @@ export function HearttreeScene({ cards, definition, reducedMotion, runtime }: { 
   </div>;
 }
 
+const chamberColor = new Float32Array(55*3);
+const glow = new THREE.Color("#9effce");
+for(let i=0;i<55;i++) glow.toArray(chamberColor,3*i);
+
 function HearttreeWorld({ cards, definition, reducedMotion, runtime }: { cards: readonly PortableCardAsset[]; definition: HearttreeExpeditionDefinition; reducedMotion: boolean; runtime: HearttreeRuntimeState }) {
   const activeCard = cards.find((card) => card.id === runtime.activeAssetId) ?? cards[0]!;
   const actor = runtime.cards[runtime.activeAssetId]!;
@@ -64,7 +68,7 @@ function HearttreeWorld({ cards, definition, reducedMotion, runtime }: { cards: 
       />
       <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.48, 0.62, 36]} /><meshBasicMaterial color="#f6df75" transparent opacity={0.7} /></mesh>
     </group>
-    {!reducedMotion ? <Sparkles count={55} scale={[14, 5, 10]} size={1.7} speed={0.18} color="#9effce" opacity={0.5} /> : null}
+    {!reducedMotion ? <Sparkles count={55} scale={[14, 5, 10]} size={1.7} speed={0.18} color={chamberColor} opacity={0.5} /> : null}
     <group name={`expedition-${definition.seedDigest.slice(7, 15)}`} />
   </>;
 }

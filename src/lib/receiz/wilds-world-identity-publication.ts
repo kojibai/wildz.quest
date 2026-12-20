@@ -127,7 +127,7 @@ export async function publishWildsWorldWithIdentityProof(
     if (identityKeyNeedsPassphrase(keyFile) && passphrase === undefined) {
       passphrase = options.requestPassphrase?.()
         ?? (typeof window !== "undefined"
-          ? window.prompt("Enter this Identity Seal's passphrase to publish the Kai world transition.") ?? undefined
+          ? window.prompt("Enter this Identity Record's passphrase to publish the Kai world transition.") ?? undefined
           : undefined);
     }
     if (identityKeyNeedsPassphrase(keyFile) && passphrase === undefined) {

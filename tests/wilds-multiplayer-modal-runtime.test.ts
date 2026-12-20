@@ -70,6 +70,7 @@ function controller(): WildsMultiplayerController {
     submitIntent: async () => null as never,
     dismissBattle: () => {},
     refreshLead: async () => {},
+    pageVisible: true,
     refresh: async () => {}
   };
 }

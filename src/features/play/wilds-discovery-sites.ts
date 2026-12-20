@@ -858,6 +858,34 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
           }));
         }
       }
+      // Keep every original tread and ID. Alternate side galleries off the
+      // spine, level at the join, so returning players can still reach builds.
+      if (!flooded) {
+        const count = site.interior.chambers.length;
+        const wings = count === 1 ? 1 : count === 4 ? 2 : 4;
+        const side = hashUnit(site.regionX,site.regionZ,site.slot,401) < .5 ? -1 : 1;
+        for (let wing = 0; wing < wings; wing++) {
+          const anchor = site.interior.chambers[Math.round(wing * (count-1) / Math.max(1,wings-1))]!;
+          const lane = (n:number) => hashUnit(site.regionX, site.regionZ, site.slot, 405 + 8*wing + n);
+          const sign = wing % 2 ? -side : side;
+          const y = anchor.center.y - 1;
+          const span = 14 + Math.floor(lane(0)*13);
+          const width = 8 + Math.floor(lane(1)*6);
+          const length = 11 + Math.floor(lane(2)*8);
+          const vault = 9 + Math.floor(lane(3)*8);
+          function gallery(part:string, dx:number, dz:number, rx:number, rz:number, height:number) {
+            const center = freezePoint(anchor.center.x+dx,y,anchor.center.z+sign*dz);
+            const id = `${site.key}:gallery:${wing}:${part}`;
+            const common = {siteKey:site.key,spaceId};
+            surfaces.push(Object.freeze({...common,id:`surface:${id}`,kind:"interior-floor" as const,center,halfExtents:freezePoint(rx,.12,rz),flooded:false}));
+            ceilings.push(Object.freeze({...common,id:`ceiling:${id}`,center:freezePoint(center.x,y+height,center.z),halfExtents:freezePoint(rx,.25,rz)}));
+            encounterVolumes.push(Object.freeze({...common,id:`encounter-volume:${id}`,layer:"ground" as const,center:freezePoint(center.x,y+1.5,center.z),halfExtents:freezePoint(rx,2.5,rz)}));
+          }
+          gallery("pass",0,span/2+1,3+lane(4)*1.5,span/2,5.5);
+          gallery("hall",Math.round(lane(5)*6)-3,span+length-1,width,length,vault);
+          gallery("alcove",lane(6)>.5 ? width : -width,span+length+3,6,7,7+lane(7)*4);
+        }
+      }
       const portalPosition = site.waterfall?.hiddenEntrance ?? site.entrance;
       solids.push(...wildsCaveExteriorSolids(site.key, portalPosition));
       portals.push(Object.freeze({
@@ -869,7 +897,7 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
       }));
       const interiorFloors = surfaces.filter((surface) => surface.spaceId === spaceId);
       const firstFloor = interiorFloors[0]!;
-      const lastFloor = interiorFloors.at(-1)!;
+      const lastFloor = interiorFloors[site.interior.chambers.length * 2 - 2]!;
       encounterVolumes.push(Object.freeze({
         id: `encounter-volume:${site.key}:interior`,
         siteKey: site.key,

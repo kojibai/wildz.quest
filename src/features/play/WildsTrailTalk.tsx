@@ -13,7 +13,8 @@ import type { CreatureObserverMemoryTurn } from "./creature-history-types";
 import styles from "./WildsTrailTalk.module.css";
 
 export function WildsTrailTalk({history, olderCount, setCallCoversWorld,mini,resize,portrait,asset, draft, edit, send, callTurn, callPreview, hangUp, close, voice, toggleVoice, interrupt, prepare, exchange,
-  quote, error, busy, journal}: {
+  quote, error, busy, journal, keepMemory}: {
+  keepMemory?:()=>void;
   history:readonly CreatureObserverMemoryTurn[]; olderCount:number;
   setCallCoversWorld?:(covered:boolean)=>void;
   mini:boolean; resize:(mini:boolean)=>void; portrait:React.ReactNode;
@@ -163,7 +164,8 @@ export function WildsTrailTalk({history, olderCount, setCallCoversWorld,mini,res
         <p className={styles.you}>{exchange.user}</p>
         {exchange.reply && <p>{exchange.reply}</p>}
       </> : <p className={styles.invite}>What would you like to ask {name}?</p>}
-      {journal && <small>Trail journal · {journal}</small>}
+      {keepMemory && <button type="button" className={styles.keepMemory} onClick={keepMemory}>✦ Save memory</button>}
+      {journal && <small role="status">Trail journal · {journal}</small>}
       {(error || hint) && <small role="alert">{error || hint}</small>}
     </TrailTranscript>
     <form onSubmit={event=>{event.preventDefault(); if (!busy && !listening && draft.trim()) {

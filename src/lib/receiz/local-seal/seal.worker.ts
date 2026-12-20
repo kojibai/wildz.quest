@@ -1,3 +1,4 @@
+import type {RecoveryBinding} from "./browser";
 import { createReceizOfflineSealer } from "@receiz/sdk/offline";
 import { createWildzBrowserSealStore, sealWithWildzSigner, setupWildzSigner } from "./store";
 import { loadWildzLocalSealResources } from "./resources";
@@ -14,14 +15,39 @@ async function openRuntime(explicitSetup: boolean) {
 }
 // Serialize enrollment and proving to bound memory and prevent duplicate custody.
 let queue = Promise.resolve();
-self.onmessage = (event: MessageEvent<{ id: number; command: "ready" | "enroll" | "seal"; allowEnrollment?: boolean; input?: { bytes: Uint8Array; filename: string; mimeType: string } }>) => {
+self.onmessage = (event: MessageEvent<{ id: number; command: "ready" | "enroll" | "seal" | "checkpoint" | "recover"; recovery?:RecoveryBinding; allowEnrollment?: boolean; input?: { bytes: Uint8Array; filename: string; mimeType: string } }>) => {
   const message = event.data;
   queue = queue.then(async () => {
     try {
       const explicit = message.command === "enroll" || (message.command === "seal" && message.allowEnrollment === true);
       runtime ??= openRuntime(explicit).catch(error => { runtime = undefined; throw error; });
       const { sealer, store } = await runtime;
-      if (message.command === "seal") {
+      if(message.command==="checkpoint" || message.command==="recover"){
+        const binding=message.recovery;
+        const held=await store.load();
+        if(!held || !binding || held.cert.certId!==binding.certId || held.cert.subjectPublicKeyRawB64u!==binding.publicKey)
+          throw Error("deferred_signer_changed");
+        const {verifiedPredecessor,prepareDeferredHistory}=await import("./deferredHistory");
+        const source={cert:held.cert,store:"signer",open:()=>new Promise<IDBDatabase>((resolve,reject)=>{
+          const db=indexedDB.open("receiz-sdk-offline-seal",1);
+          db.onupgradeneeded=()=>db.transaction?.abort();
+          db.onsuccess=()=>resolve(db.result);
+          db.onerror=()=>reject(db.error);
+        })};
+        if(message.command==="checkpoint"){
+          self.postMessage({id:message.id,result:await verifiedPredecessor(source)});
+        }else{
+          if(binding.checkpoint===undefined)throw Error("deferred_history_missing");
+          await prepareDeferredHistory(source,binding.checkpoint);
+          // Reopen the already-held signer in this same SDK realm. Its issuer
+          // reconciles a regressed counter with the verified recovered head.
+          const current=await store.load();
+          if(current?.cert.certId!==binding.certId)throw Error("deferred_signer_changed");
+          await sealer.enroll();
+          if(!await sealer.ready())throw Error("deferred_signer_changed");
+          self.postMessage({id:message.id,result:null});
+        }
+      }else if (message.command === "seal") {
         const { artifactBytes, filename, mimeType } = await sealWithWildzSigner(sealer, store, message.input!, explicit);
         const buffer = artifactBytes.buffer instanceof ArrayBuffer && artifactBytes.byteLength === artifactBytes.buffer.byteLength
           ? artifactBytes.buffer : new Uint8Array(artifactBytes).buffer;

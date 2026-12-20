@@ -166,7 +166,7 @@ async function renderWildzIdentitySealArtwork(identity: WildzIdentitySealArtwork
     context.fillStyle = "#00a58a";
     context.font = "800 18px Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
     context.letterSpacing = "4px";
-    context.fillText("IDENTITY SEAL", 450, 228);
+    context.fillText("IDENTITY RECORD", 450, 228);
 
     context.strokeStyle = "#00a58a";
     context.lineWidth = 18;

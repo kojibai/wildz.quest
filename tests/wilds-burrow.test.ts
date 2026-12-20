@@ -139,3 +139,52 @@ test("a real digging card exposes exactly one Dig action and injuries suppress i
   assert.equal(projectWildsCapabilityControls(card, injured).find(control => control.family === "burrow")?.runtimeAvailable, false);
   assert.equal(projectWildsCapabilityControls(card, { ...condition, fatigue: 95 }).find(control => control.family === "burrow")?.capacity, 0);
 });
+
+test("natural cavern, excavated room and home share a portal, collision floor and replay",async()=>{
+  const {writeWildsSiteRuntimeMovement,forceExitWildsSiteRuntime}=await import("../src/features/play/wilds-site-runtime");
+  const {projectWildsProductionPlacementEvidence}=await import("../src/features/play/wilds-construction-placement");
+  const {previewWildsBlueprintPlacement}=await import("../src/features/play/wilds-world-construction");
+  const physical=admitWildsDiscoveryPhysicalNeighborhood(47,-273);
+  const door=physical.portals.find(d=>Math.hypot(d.position.x-6110.92151,d.position.z+34906.213247)<.01)!;
+  const initial=enterWildsSiteRuntime(prepareWildsSiteRuntime(physical),door.siteKey,door.position)!;
+  const halls=physical.surfaces.filter(s=>s.spaceId===initial.spaceId && s.id.endsWith(":hall"));
+  assert.equal(halls.length,2);
+  for(const hall of halls)assert.ok(hall.halfExtents.x*hall.halfExtents.z*4>=352);
+  const request={kind:"room" as const,pointer:initial.position,heading:3,depth:0,
+    cave:{surfaceId:initial.surfaceId!,spaceId:initial.spaceId}};
+  const actorPosition={...initial.position,spaceId:initial.spaceId};
+  const authority={actorId:owner,canonical:true,card,occurredAt:"2026-09-08T12:00:00.000Z",pulse:"2026-09-08T12:00:00.000Z",uPulse:10};
+  const command={type:"construction.burrow.dig" as const,request,actorPosition,cardProofDigest:card.proof.digest,commandId:"burrow:cavern"};
+  const service=new WildsWorldService();
+  assert.throws(()=>service.execute({...command,actorPosition:{...initial.position}},authority),/inside this cave/);
+  assert.throws(()=>service.execute({...command,request:{...request,cave:{...request.cave,surfaceId:"fake"}}},authority),/dry cave floor/);
+  service.execute(command,authority);
+  const room=Object.values(service.snapshot().burrows!)[0]!;
+  assert.equal(room.parentId,null);
+  const next={kind:"tunnel" as const,parentId:room.id,pointer:room.to,heading:3,depth:0};
+  service.execute({...command,request:next,actorPosition:{...room.to,spaceId:initial.spaceId},commandId:"burrow:branch"},{...authority,uPulse:11});
+  const snapshot=service.snapshot(), sources=burrow.admitWildsBurrows(JSON.parse(JSON.stringify(snapshot.burrows)));
+  assert.deepEqual(sources,snapshot.burrows);
+  const composed=burrow.composeWildsBurrowPhysical(physical,sources);
+  assert.deepEqual(composed.portals,physical.portals);
+  const runtime=prepareWildsSiteRuntime(composed);
+  const step={x:room.from.x,z:room.from.z,floorY:room.from.y,ceilingY:0,surfaceId:null as string|null,flooded:false,blocked:false,blockedByClimb:false};
+  for(let i=0;i<27;i++){
+    writeWildsSiteRuntimeMovement(step,runtime,initial.spaceId,step.x,step.floorY,step.z,step.x-.25,step.z,.38,step.floorY,false,undefined,1.55);
+    assert.equal(step.blocked,false);
+  }
+  const saved={...initial,position:{x:step.x,y:step.floorY,z:step.z},surfaceId:step.surfaceId};
+  assert.ok(saved.surfaceId?.includes(":cell:"));
+  assert.deepEqual(burrow.restoreWildsBurrowSpace(saved,sources),saved);
+  assert.equal(burrow.restoreWildsBurrowSpace(saved,{}),null);
+  assert.equal(forceExitWildsSiteRuntime(runtime,saved,door.siteKey)?.spaceId,"wildz.space.outer.v1");
+  const {regionForPosition}=await import("../src/features/play/multiplayer-core");
+  service.execute({type:"construction.project.create",name:"Cave home",region:regionForPosition(saved.position),commandId:"command:project:underground"},{...authority,uPulse:12});
+  const project=Object.values(service.snapshot().constructionProjects)[0]!;
+  const place={spaceId:initial.spaceId,pointer:saved.position,rotationQuarterTurns:0,heightStep:0,reliefVersion:2 as const,snapVersion:2 as const,surfaceSnap:true,landscapeRule:"wildz.build-ground.v2" as const};
+  const evidence=projectWildsProductionPlacementEvidence(service.snapshot(),project.projectId,place);
+  const placement=previewWildsBlueprintPlacement({blueprint:evidence.sourceBlueprint,kind:"foundation",...evidence});
+  assert.equal(placement.valid,true,JSON.stringify(placement));
+  service.execute({type:"construction.component.place",projectId:project.projectId,request:place,placement,actorPosition:saved.position,commandId:"command:place:underground"},{...authority,uPulse:13});
+  assert.deepEqual(new WildsWorldService({checkpoint:checkpointWildsWorld(service.snapshot())}).snapshot(),service.snapshot());
+});

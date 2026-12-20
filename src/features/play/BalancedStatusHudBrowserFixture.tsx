@@ -104,6 +104,7 @@ export function BalancedStatusHudBrowserFixture() {
     submitIntent: async () => null as never,
     dismissBattle: () => {},
     refreshLead: async () => {},
+    pageVisible: true,
     refresh: async () => {}
   }), [answerChallenge, challenge, selectedPlayer, rosterPage]);
   const closeOwnedModal = () => {

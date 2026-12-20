@@ -231,7 +231,7 @@ export function WildsAtlasCivicPanel({ mode, world, cities, selectedCity, viewer
           <button type="submit" disabled={busy || !submit}>Found clan</button>
         </form>
       </> : null}
-      {!submit && mode !== "territories" ? <p>Restore your Identity Seal to found, join, or vote.</p> : null}
+      {!submit && mode !== "territories" ? <p>Restore your Identity Record to found, join, or vote.</p> : null}
       <p role="status">{busy ? "Recording…" : status}</p>
     </div>
   </>;

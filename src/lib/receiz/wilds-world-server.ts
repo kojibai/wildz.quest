@@ -351,7 +351,7 @@ export function executeWildsWorldCommand(request: NextRequest, body: unknown, de
     || command.type === "resource.transfer.admit" || command.type === "resource.material.transfer.admit";
   if(conditionalResource && (actor.practice || !actor.accessToken))throw Error("wilds_resource_package_authority_required");
   if (command.type === "community.transition") {
-    if (actor.practice) throw new Error("wilds_community:Restore your Identity Seal in Wildz before adopting or changing community rules.");
+    if (actor.practice) throw new Error("wilds_community:Restore your Identity Record in Wildz before adopting or changing community rules.");
   }
   const optionalHarvestCard = command.type === "resource.material.harvest" && value.card
     ? value.card as PortableCardAsset

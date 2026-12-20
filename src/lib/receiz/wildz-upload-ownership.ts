@@ -69,6 +69,9 @@ export async function verifyWildzPublishedOwnershipClaims(values:readonly unknow
   const parsed=parseWildzSignedUploadOwnershipClaim(value);if(!parsed)continue;
   const pin=`${parsed.proof.keyId}:${parsed.proof.signatureB64Url}:${parsed.proof.challengeB64Url}`;
   if(seen.has(pin))continue;seen.add(pin);
+  // Only this exact recursively frozen instance passed the SDK check.
+  // Structured clones, restored receipts and remote rows always verify afresh.
+  if(verifiedProjections.has(parsed)){accepted.push(parsed);continue;}
   const signed=freezeOwnershipClaim(structuredClone(parsed));
   const {keyId,alg,publicKeyRawB64u,challengeB64Url,signatureB64Url}=signed.proof;
   if(!await verifyReceizIdentityPublicKeyProjectionSignature({keyId,alg,publicKeyRawB64u,challengeB64Url,signatureB64Url}))continue;

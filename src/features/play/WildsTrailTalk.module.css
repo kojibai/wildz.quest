@@ -132,3 +132,10 @@
 .panel[data-mini=true] .controls {padding:0;border:0;gap:6px;background:transparent;backdrop-filter:none;}
 .panel[data-mini=true] .controls button {width:44px;height:44px;}
 .panel[data-mini=true] .controls svg {width:19px;}
+
+.panel button.keepMemory {
+  width:max-content;max-width:100%;white-space:nowrap;height:auto;
+  color:#ffe4a9;align-self:start;background:#0a211d88;
+  border:1px solid #ffdf9940;border-radius:16px;
+  font:600 12px system-ui;padding:7px 12px;min-height:44px;cursor:pointer;
+}

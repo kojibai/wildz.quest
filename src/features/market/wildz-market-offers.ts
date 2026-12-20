@@ -4,7 +4,7 @@ import {parseWildzPlayerCoordinate} from '../../lib/receiz/wildz-player-coordina
 import type {WildzMarketOwnedCard} from '../../lib/receiz/wildz-market-collection';
 
 export type WildzMarketOffer=Readonly<{
- schema:'wildz.market-offer.v1';offerId:string;assetId:string;title:string;proofDigest:string;
+ schema:'wildz.market-offer.v1'|'wildz.print-offer.v1';offerId:string;assetId:string;title:string;proofDigest:string;
  buyerHandle:string;ownerHandle:string;claimKaiUPulse:string|null;claimHead:string|null;priceUsdCents:string;
 }>;
 export type WildzMarketOfferMessage=Readonly<{kind:'market-offer';offer:WildzMarketOffer}>|Readonly<{
@@ -19,8 +19,13 @@ const fail=():never=>{throw Error('wildz_market_offer_invalid');};
 export function admitWildzMarketOfferMessage(value:unknown,sender:string,recipient:string):WildzMarketOfferMessage{
  if(!value||typeof value!=='object'||Array.isArray(value))fail();
  const message=value as WildzMarketOfferMessage,offer=message.offer;
+ const print=offer?.schema==="wildz.print-offer.v1";
  if(!offer||!same(Object.keys(offer).sort(),['schema','offerId','assetId','title','proofDigest','buyerHandle','ownerHandle','claimKaiUPulse','claimHead','priceUsdCents'].sort())
-  ||offer.schema!=='wildz.market-offer.v1'||!/^market:offer:[a-zA-Z0-9-]{8,80}$/.test(offer.offerId)||!/^wilds:[a-f0-9]{24}$/.test(offer.assetId)
+  ||typeof offer.offerId!=='string'||!/^market:offer:[a-zA-Z0-9-]{8,80}$/.test(offer.offerId)
+  ||typeof offer.assetId!=='string'||typeof offer.buyerHandle!=='string'||typeof offer.ownerHandle!=='string'
+  ||(print ? message.kind!=='market-offer'||offer.claimHead!==null||offer.claimKaiUPulse!==null||
+     !/^print:[a-f0-9]{64}$/.test(offer.assetId)||offer.proofDigest!=='sha256:'+offer.assetId.slice(6)
+     : offer.schema!=='wildz.market-offer.v1'||!/^wilds:[a-f0-9]{24}$/.test(offer.assetId))
   ||typeof offer.title!=='string'||!offer.title.trim()||offer.title.length>80||/[\u0000-\u001f\u007f]/.test(offer.title)
   ||typeof offer.proofDigest!=='string'||!offer.proofDigest||offer.proofDigest.length>160
   ||parseWildzPlayerCoordinate(offer.buyerHandle)?.profileHandle!==offer.buyerHandle||parseWildzPlayerCoordinate(offer.ownerHandle)?.profileHandle!==offer.ownerHandle
@@ -57,6 +62,8 @@ export function projectWildzMarketOffers(conversations:readonly WildsConversatio
   for(const message of messages){
    try{
     const admitted=admitWildzMarketOfferMessage(message.context,message.senderHandle,message.recipientHandle),offer=admitted.offer;
+    // Signed art reproductions have no creature listing or custody action.
+    if(offer.schema==="wildz.print-offer.v1")continue;
     if(![offer.buyerHandle,offer.ownerHandle].includes(handle)||message.clientMessageId!==wildzMarketOfferMessageId(admitted)
       ||message.conversationId!==conversation.id
       ||!conversation.participants.some(p=>p.id===message.senderId&&p.handle===message.senderHandle)

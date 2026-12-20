@@ -4,14 +4,17 @@ import type { WildzGameImageKind } from "../wildz-game-image-export";
 import { sealWildzCardLocally, type WildzCardSealResult } from "./seal-card";
 
 type Sealer = ReturnType<typeof createReceizOfflineSealer>;
+type Command="ready"|"enroll"|"seal"|"checkpoint"|"recover";
+export type JournalCheckpoint={commitment:string;count:number}|null;
+export type RecoveryBinding={certId:string;publicKey:string;checkpoint?:JournalCheckpoint};
 let worker: Worker | undefined;
 let sequence = 0;
 let retireWhenIdle = false;
-const pending = new Map<number, { command: "ready" | "enroll" | "seal"; resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
+const pending = new Map<number, { command: Command; resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
 function signerStorageAvailable() {
   return typeof window !== "undefined" && !!window.indexedDB;
 }
-function request(command: "ready" | "enroll" | "seal", input?: Parameters<Sealer["seal"]>[0], allowEnrollment = false): Promise<unknown> {
+function request(command: Command, input?: Parameters<Sealer["seal"]>[0], allowEnrollment = false, recovery?:RecoveryBinding): Promise<unknown> {
   if (!signerStorageAvailable()) return Promise.reject(new Error("wildz_local_signer_storage_unavailable"));
   if (!worker) {
     worker = new Worker(new URL("./seal.worker.ts", import.meta.url), { type: "module" });
@@ -21,7 +24,7 @@ function request(command: "ready" | "enroll" | "seal", input?: Parameters<Sealer
       const entry = pending.get(event.data.id);
       if (!entry) return;
       pending.delete(event.data.id); clearTimeout(entry.timer);
-      if (entry.command === "seal") retireWhenIdle = true;
+      if (entry.command === "seal" || entry.command==="checkpoint" || (entry.command==="recover" && event.data.error)) retireWhenIdle = true;
       if (retireWhenIdle && pending.size === 0) {
         activeWorker.terminate();
         worker = undefined;
@@ -41,9 +44,12 @@ function request(command: "ready" | "enroll" | "seal", input?: Parameters<Sealer
     const id = ++sequence;
     const timer = setTimeout(() => reset(new Error("wildz_local_seal_timeout")), 120_000);
     pending.set(id, { command, resolve, reject, timer });
-    try { worker!.postMessage({ id, command, ...(input ? { input, allowEnrollment } : {}) }); }
+    try { worker!.postMessage({ id, command, ...(recovery?{recovery}:{}), ...(input ? { input, allowEnrollment } : {}) }); }
     catch (error) { reset(error instanceof Error ? error : new Error("wildz_local_seal_worker_failed")); }
   });
+}
+export function journalSignerHistory(binding:RecoveryBinding){
+  return request(binding.checkpoint===undefined?"checkpoint":"recover",undefined,false,binding) as Promise<JournalCheckpoint>;
 }
 function reset(error: Error) {
   worker?.terminate(); worker = undefined; retireWhenIdle = false;

@@ -1,6 +1,6 @@
 import { pngCrc32 } from "../../lib/png-crc32";
 import { splitWildzPngEnvelope } from "../../lib/receiz/wildz-png-envelope";
-import { isWildsExplorationCoordinate, mergeWildsExplorationAtlases, type WildsExplorationAtlas, type WildsExplorationRow } from "./wilds-exploration-atlas";
+import { readCaveCharts, isWildsExplorationCoordinate, mergeWildsExplorationAtlases, type WildsExplorationAtlas, type WildsExplorationRow } from "./wilds-exploration-atlas";
 import { WILDS_TERRAIN_VERSION } from "./wilds-terrain-authority";
 
 // Segment the carrier, never the territory. A PNG chunk has a finite wire length.
@@ -13,6 +13,11 @@ const empty: WildsExplorationAtlas = { version: 1, rows: [], siteKeys: [] };
 function validateTerritory(value: unknown): WildsExplorationAtlas {
   if (!value || typeof value !== "object") throw new Error("This image has invalid map data.");
   const atlas = value as Partial<WildsExplorationAtlas>;
+  if (atlas.caves && atlas.version===1 && Array.isArray(atlas.rows) && !atlas.rows.length && !atlas.pages) {
+    const caves=readCaveCharts(atlas.caves);
+    if (!caves || Object.keys(caves).length!==1 || JSON.stringify(caves)!==JSON.stringify(atlas.caves)) throw new Error("This cave chart is damaged.");
+    return {...empty,caves};
+  }
   if (atlas.version !== 1 || !Array.isArray(atlas.rows) || !atlas.rows.length) throw new Error("This map version is not supported.");
   const coordinate = isWildsExplorationCoordinate;
   for (const row of atlas.rows) {
@@ -26,7 +31,7 @@ function validateTerritory(value: unknown): WildsExplorationAtlas {
 
 function chunks(source: Uint8Array) {
   const { pngBasis, trailer } = splitWildzPngEnvelope(source);
-  if (trailer.length) throw new Error("Choose an original Wildz map PNG.");
+  if (trailer.length) throw new Error("Choose an original Wildz map.");
   const view = new DataView(pngBasis.buffer, pngBasis.byteOffset, pngBasis.byteLength);
   const result: Array<{ type: string; offset: number; data: Uint8Array }> = [];
   for (let offset = 8; offset < pngBasis.length;) {
@@ -62,9 +67,9 @@ export function embedWildsMapInPng(source: Uint8Array, atlas: WildsExplorationAt
 
 export function readWildsMapFromPng(source: Uint8Array): WildsExplorationAtlas {
   let parsed: ReturnType<typeof chunks>;
-  try { parsed = chunks(source); } catch { throw new Error("Could not read this map. Choose an intact original Wildz map PNG."); }
+  try { parsed = chunks(source); } catch { throw new Error("Could not read this map. Choose the original Wildz map."); }
   const maps = parsed.filter(chunk => chunk.type === MAP_CHUNK);
-  if (maps.length === 0) throw new Error("This image has no readable Wildz map. Ask for the original saved PNG.");
+  if (maps.length === 0) throw new Error("This image has no readable Wildz map. Ask for the original saved map.");
   let payload;
   try {
     const reader = new TextDecoder("utf-8", { fatal: true });

@@ -16,7 +16,7 @@ import type { WildsWalletPresentationState } from "./wallet/wilds-wallet-control
 import type { WildsCardTransferOffer } from "@/lib/receiz/wilds-card-transfer";
 
 export function WildsBalancedStatusHud({
-  audio,
+  audio, camera,
   battleModalOwned, battleStick,
   blocked,
   connected,
@@ -42,6 +42,7 @@ export function WildsBalancedStatusHud({
   walletEnabled,
   world
 }: {
+  camera?: ReactNode;
   audio: {
     onChange: (settings: WildsAudioSettingsValue) => void;
     onUnlock: () => void;
@@ -120,6 +121,7 @@ export function WildsBalancedStatusHud({
       />
     </div>
     <div ref={instruments} aria-hidden={blocked} className="wilds-left-instrument-home" inert={blocked ? true : undefined}>
+      {camera}
       <>
         <button
           aria-label={`Open living Command Center. Beat step pulse ${kaiMoment.latticeCoordinate}`}

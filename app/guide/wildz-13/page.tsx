@@ -66,12 +66,12 @@ export default function ReleasePage() {
         <p className={styles.label}>04 &nbsp; / &nbsp; Explorer Studio</p>
         <h2>Let them see you coming.</h2>
         <p>Open Style explorer. Flip through 13 categories inspired by your explorer and creatures. Try a Celestial or Sovereign set, spin it around and make it yours piece by piece. Friends can see the finished look. Bring a flying companion and the wings you wear flap in flight. Higher tiers can keep you airborne longer.</p>
-        <p>Studio purchases are optional. If delivery is interrupted after payment, reopen Studio with the same buyer. Keep browsing as your order recovers. The same account can recover available originals after restoring an older Identity Seal.</p>
+        <p>Studio purchases are optional. If delivery is interrupted after payment, reopen Studio with the same buyer. Keep browsing as your order recovers. The same account can recover available originals after restoring an older Identity Record.</p>
       </section>
       <section>
         <p className={styles.label}>05 &nbsp; / &nbsp; Field tests</p>
         <h2>One image. A million creatures.</h2>
-        <p>We packed more than a million distinct test cards into a single Vault PNG, closed the file and asked a separate process to check every card in order. Here’s what held up in the lab.</p>
+        <p>We packed more than a million distinct test cards into a single Vault image, closed the file and asked a separate process to check every card in order. Here’s what held up in the lab.</p>
         <dl className={edition.figures}>
           <div><dt>1,048,576</dt><dd>Synthetic cards verified in one image. The full importer separately opened 50,001.</dd></div>
           <div><dt>0.5 m</dt><dd>Distance between an iPhone and a Mac meeting at a 41-digit coordinate in a local test.</dd></div>

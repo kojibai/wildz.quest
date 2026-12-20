@@ -3,6 +3,7 @@
 import { WildzPrice } from "../market/WildzPrice";
 
 import type { PublicWildzCard } from "@/features/profile/public-profile";
+import { wasSaveCancelled } from "../play/card-download";
 import { useRef, useState } from "react";
 
 export function WildzVaultSheet({ cards, title = "Public Vault", onAddVault, onClaimBearer, onSaveVault, savePreparing = false }: {
@@ -28,9 +29,9 @@ export function WildzVaultSheet({ cards, title = "Public Vault", onAddVault, onC
         setMessage("Saving the combined Vault…");
         try {
           await onSaveVault();
-          setMessage("Combined Vault saved. Its current Identity Seal is now its owner binding.");
+          setMessage("Vault saved with your current Identity Record. Keep it private.");
         } catch (cause) {
-          setMessage(cause instanceof Error ? cause.message : "The combined Vault could not be saved.");
+          setMessage(wasSaveCancelled(cause) ? "Save cancelled. Your Vault is still here." : "The combined Vault could not be saved.");
         } finally {
           setBusy(null);
         }

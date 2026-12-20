@@ -89,7 +89,8 @@ export async function createWildzExportProofObject(input: {
   actor: WildzExportProofObjectActor;
   bytes: Uint8Array;
   filename: string;
-  kind: WildzGameImageKind;
+  // Private journals only use the browser's offline document exporter.
+  kind: Exclude<WildzGameImageKind,"journal">;
   createProofObject: WildzExportProofObjectCreator;
   artifacts: WildzArtifactPort;
 }) {

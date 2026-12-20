@@ -36,7 +36,7 @@ const movesKey = (key: string) => key + ":movement";
 const headKey = (key: string) => key + ":movement:head";
 const deltaKey = (key: string) => key + ":discoveries";
 const exitPrefix = (key: string) => key + ":exit:";
-const hasDiscoveries = (atlas: WildsExplorationAtlas) => atlas.rows.length > 0 || atlas.siteKeys.length > 0 || !!atlas.pages;
+const hasDiscoveries = (atlas: WildsExplorationAtlas) => atlas.rows.length > 0 || atlas.siteKeys.length > 0 || !!atlas.pages || !!atlas.caves;
 
 function matchingBase(saved: StoredBase | null, id: string, owner: Input) {
   if (!saved || saved.id !== id || saved.keyId !== owner.keyId || saved.actorId !== owner.actorId

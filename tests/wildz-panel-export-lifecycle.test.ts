@@ -153,3 +153,23 @@ test("an unavailable warmup preserves the explicit cold Save instead of saving a
     assert.equal(f.count.playerSnapshots,2,'one warm snapshot and one explicit cold snapshot');
   }finally{f.restore();}
 });
+
+test("a closed native card sheet leaves the same prepared card ready and hides transport codes", async()=>{
+  const f=panelFixture();
+  try{
+    const props={...f.props,onExportCard:async()=>{f.count.cardSave++;throw Error("wilds_native_save_cancelled");}};
+    const render=()=>{const tree=f.panel.render(props);f.panel.flushEffects();return panelElements(tree);};
+    render();await f.afterPaint();
+    for(let attempt=1;attempt<=2;attempt++){
+      const button=render().find(e=>e.props["aria-label"]==="Save verified card");
+      assert.ok(button);
+      (button.props.onClick as ()=>void)();
+      await f.afterPaint();
+      const ready=render();
+      assert.ok(ready.some(e=>e.props.children==="Save cancelled. Your card is still in the Vault."));
+      assert.ok(!ready.some(e=>String(e.props.children).includes("wilds_native_save_cancelled")||e.props["aria-label"]==="Retry save"));
+      assert.equal(f.count.cardSave,attempt);
+      assert.equal(f.count.cardPreparation,1);
+    }
+  }finally{f.restore();}
+});

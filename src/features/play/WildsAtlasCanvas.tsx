@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Move } from "lucide-react";
+import { nearbyAtlasDiscoveries } from "./wilds-atlas-discoveries";
+import type {WildsExplorationAtlas} from "./wilds-exploration-atlas";
+import { Mountain, Waves, Gem, Move } from "lucide-react";
 import { Html, MapControls, Sparkles } from "@react-three/drei";
 import * as THREE from "three";
 import {WildsGraphicsLifecycle} from "../pwa/WildsGraphicsLifecycle";
@@ -14,6 +16,9 @@ import { atlasOverview, atlasOverviewHeights, atlasSurface, type AtlasSurface } 
 import { shadeAtlasRelief, shadeAtlasOverview } from "./wilds-atlas-relief";
 import { mapHeight, sampleWildsTerrainForMap, type MapMountainCell } from "./wilds-map-terrain";
 import { packAtlasMountains, overviewMountainCells, type RidgeUniforms } from "./wilds-atlas-mountains";
+import { atlasScenery } from "./wilds-atlas-scenery";
+import { createWildsResourcePlacementProjector } from "./wilds-resource-placements";
+import { projectWildsTreePart } from "./wilds-tree-structure";
 import { scheduleAfterPaint } from "./schedule-after-paint";
 import { WILDS_MAJOR_ROUTES, WILDS_NAMED_REGIONS } from "./wilds-world-geography";
 import {
@@ -39,7 +44,11 @@ const ATLAS_MAX_TERRAIN_TILES = 96;
 const ATLAS_MAX_DETAIL_INSTANCES = 384;
 const ATLAS_MAX_ROUTE_SEGMENTS = 64;
 const ATLAS_CLICK_DRAG_THRESHOLD = 6;
-const ATLAS_REFERENCE_REGION_UNIT = 27 / 20;
+type AtlasSceneryProps = {
+  sceneryClearance?: readonly import("./wilds-build-scenery").WildsBuildSceneryFootprint[];
+  harvestedSources?: import("./wilds-world-state").WildsWorldProjection["harvestedSources"];
+  kaiUPulse?: number;
+};
 
 function atlasTerrainHeightScale(regionUnit: number) {
   // Use the same metre scale on all axes. Exaggerating a high, narrow
@@ -52,7 +61,8 @@ export function atlasTerrainHeight(worldX: number, worldZ: number, regionUnit: n
 }
 
 export function WildsAtlasCanvas({
-  projection: sourceProjection,
+  projection: sourceProjection, discoveries, onOpenCave,
+  sceneryClearance, harvestedSources, kaiUPulse,
   crewMarkers = [],
   currentPosition,
   qualityProfile,
@@ -73,7 +83,9 @@ export function WildsAtlasCanvas({
   onReady = () => {},
   onSelectLandmark,
   onSelectTerrain
-}: {
+}: AtlasSceneryProps & {
+  discoveries?:WildsExplorationAtlas;
+  onOpenCave?:(key:string)=>void;
   projection: WildsAtlasProjection;
   crewMarkers?: readonly WildsCrewMapMarker[];
   currentPosition: import("./wilds-world-frame").WorldPoint;
@@ -102,7 +114,9 @@ export function WildsAtlasCanvas({
   }));
   const projection = useMemo(() => ({ ...sourceProjection, origin:currentPosition.origin, centerRegion: renderCenterRegion }), [sourceProjection, renderCenterRegion,currentPosition.origin]);
   const [surfaceCenter, setSurfaceCenter] = useState(renderCenterRegion);
+  const [sceneryCenter,setSceneryCenter]=useState(renderCenterRegion);
   const focusSurface = useCallback((next: { x:number; z:number }) => {
+    setSceneryCenter(old => Math.max(Math.abs(old.x-next.x),Math.abs(old.z-next.z)) < .5 ? old : next);
     setSurfaceCenter(old => Math.max(Math.abs(old.x-next.x),Math.abs(old.z-next.z)) < 6 ? old : next);
   }, []);
   const territory = projection.territory ?? projection.nodes;
@@ -114,11 +128,22 @@ export function WildsAtlasCanvas({
     const mountains = new Set<MapMountainCell>();
     return { ...atlasSurface(tiles,surfaceCenter.x,surfaceCenter.z,ATLAS_MAX_TERRAIN_VERTICES,currentPosition.origin,mountains), mountains };
   },[tiles,surfaceCenter,currentPosition.origin]);
+  const wonders=useMemo(()=>active && discoveries ? nearbyAtlasDiscoveries(discoveries,{
+    x:sceneryCenter.x*WILDS_REGION_SIZE,z:sceneryCenter.z*WILDS_REGION_SIZE,origin:currentPosition.origin
+  }) : [],[active,discoveries,sceneryCenter,currentPosition.origin]);
   // A pinch or drag must never also select a destination on release.
   const gesture = useRef({ pointers: new Map<number, { x: number; y: number }>(), moved: false });
   const acceptTap = () => !gesture.current.moved;
   const atlasSparkleCount = reducedMotion ? 12 : Math.round(38 * qualityProfile.particles);
-  const atlasSpan = wildsAtlasProjectedSpan(projection.territory ?? projection.nodes, projection.regionUnit);
+  // Drei converts string colors to fresh GPU attributes on each rerender.
+  // Supply exactly one RGB triplet per sparkle for the lifetime of the batch.
+  const sparkleColors = useMemo(()=>{
+    const rgb=new Float32Array(atlasSparkleCount*3), tint=new THREE.Color("#b9fff0");
+    for(let i=0;i<atlasSparkleCount;i++) tint.toArray(rgb,i*3);
+    return rgb;
+  },[atlasSparkleCount]);
+  const atlasSpan = useMemo(()=>wildsAtlasProjectedSpan(territory,projection.regionUnit),[territory,projection.regionUnit]);
+  const sparkleSpan = Math.max(16, Math.min(40, atlasSpan));
   const { gridCenterRegion, worldAdditions } = sourceProjection;
   const detailX = selectedDrop && detailRecenter ? Math.floor(selectedDrop.x / WILDS_REGION_SIZE) : gridCenterRegion.x;
   const detailZ = selectedDrop && detailRecenter ? Math.floor(selectedDrop.z / WILDS_REGION_SIZE) : gridCenterRegion.z;
@@ -168,8 +193,22 @@ export function WildsAtlasCanvas({
         <directionalLight color="#fff2a8" intensity={2.35} position={[4, 10, 3]} />
         <pointLight color="#71e8c3" intensity={24} position={[-5, 3, 2]} distance={16} />
         <pointLight color="#ff72bf" intensity={13} position={[6, 2, -5]} distance={13} />
-        <ContinuousWorldSurface surface={surface} onSelectTerrain={position => { if (acceptTap()) onSelectTerrain(position); }} projection={projection} />
-        <AtlasTerrainDetails surface={surface} projection={projection} qualityProfile={qualityProfile} localDetail={detailRecenter} placingBuild={Boolean(onDropBuild)} />
+        <ContinuousWorldSurface active={active} surface={surface} onSelectTerrain={position => { if (acceptTap()) onSelectTerrain(position); }} projection={projection} />
+        <AtlasTerrainDetails surface={surface} projection={projection} qualityProfile={qualityProfile}
+          center={sceneryCenter} localDetail={detailRecenter} sceneryClearance={sceneryClearance} harvestedSources={harvestedSources} kaiUPulse={kaiUPulse} placingBuild={Boolean(onDropBuild)} />
+        {wonders.map(marker=>{
+          const {x,z}=marker.position;
+          const ground=surface.ground(x,z);
+          if (!ground) return null;
+          const Icon=marker.kind==="cave"?Mountain:marker.kind==="falls"?Waves:Gem;
+          return <Html key={marker.key} center wrapperClass="wilds-atlas-pass-through-label" zIndexRange={[2,1]}
+            position={[atlasLocalCoordinate(x,renderCenterRegion.x,projection.regionUnit),ground.height*atlasTerrainHeightScale(projection.regionUnit)+.04,atlasLocalCoordinate(z,renderCenterRegion.z,projection.regionUnit)]}>
+            <button className="wilds-atlas-wonder" type="button" title={marker.name} aria-label={marker.kind==="cave" ? "Explore "+marker.name : "Inspect "+marker.name}
+              onClick={e=>{e.stopPropagation();if(marker.kind==="cave")onOpenCave?.(marker.key);else onSelectTerrain({x,z});}}>
+              <Icon size={16} aria-hidden="true"/>
+            </button>
+          </Html>;
+        })}
         {renderMapLayer?.(projection)}
         {!currentPosition.origin && (detailRecenter ? <MapRoutes projection={projection} compact /> : <MapRoutes projection={projection} />)}
         {!currentPosition.origin && <RegionNames projection={projection} />}
@@ -184,15 +223,19 @@ export function WildsAtlasCanvas({
         {buildingMeshes.length ? <AtlasAdmittedBuildings buildings={buildingMeshes} projection={projection} /> : null}
         <CurrentPositionBeam surface={surface} position={currentPosition} projection={projection} compact={detailRecenter} />
         <AtlasReadySignal onReady={onReady} />
-        <Sparkles
-          key={`wilds-atlas-sparkles-${atlasSparkleCount}`}
-          count={atlasSparkleCount}
-          color="#b9fff0"
-          opacity={0.45}
-          scale={[Math.max(16, Math.min(40, atlasSpan)), 5, Math.max(16, Math.min(40, atlasSpan))]}
-          size={1.5}
-          speed={reducedMotion ? 0 : 0.2}
-        />
+        {/* Resize the group as charted land grows. Drei would otherwise
+            replace the position attribute on the live geometry. */}
+        <group scale={[sparkleSpan, 1, sparkleSpan]}>
+          <Sparkles
+            key={`wilds-atlas-sparkles-${atlasSparkleCount}`}
+            count={atlasSparkleCount}
+            color={sparkleColors}
+            opacity={0.45}
+            scale={[1, 5, 1]}
+            size={1.5}
+            speed={reducedMotion ? 0 : 0.2}
+          />
+        </group>
         <AtlasCameraRig
           bounds={viewBounds}
           centerRegion={projection.centerRegion}
@@ -608,15 +651,16 @@ function WorldAdditionMarkers({ projection, renderedBuildingIds }: { projection:
   })}</group>;
 }
 
-function ContinuousWorldSurface({ projection, surface, onSelectTerrain }: { surface: AtlasSurface & {mountains:Set<MapMountainCell>}; projection: WildsAtlasProjection; onSelectTerrain: (position: { x: number; z: number }) => void }) {
+function ContinuousWorldSurface({ active, projection, surface, onSelectTerrain }: { active:boolean; surface: AtlasSurface & {mountains:Set<MapMountainCell>}; projection: WildsAtlasProjection; onSelectTerrain: (position: { x: number; z: number }) => void }) {
   const invalidate = useThree(state=>state.invalidate);
+  const expanded = useRef("");
   const ridges = useMemo(() => {
     const {texture,mask} = packAtlasMountains(surface.mountains);
     return {ridgeGrid:{value:texture},ridgeMask:{value:mask}};
   },[surface]);
   useEffect(()=>{
     let cancel: (()=>void) | undefined;
-    if (surface.distant.length) {
+    if (active && surface.distant.length && expanded.current!==ridges.ridgeGrid.value.uuid) {
       const cells = new Set(surface.mountains);
       const remaining = overviewMountainCells(surface,cells);
       const extend = () => {
@@ -626,7 +670,9 @@ function ContinuousWorldSurface({ projection, surface, onSelectTerrain }: { surf
           if (next.done) {
             if (cells.size === surface.mountains.size) return;
             const {texture,mask} = packAtlasMountains(cells);
+            cells.clear();
             ridges.ridgeGrid.value.dispose();
+            expanded.current=texture.uuid;
             ridges.ridgeGrid.value=texture;
             ridges.ridgeMask.value=mask;
             invalidate();
@@ -638,8 +684,9 @@ function ContinuousWorldSurface({ projection, surface, onSelectTerrain }: { surf
       };
       cancel = scheduleAfterPaint(extend);
     }
-    return ()=>{cancel?.(); ridges.ridgeGrid.value.dispose();};
-  },[surface,ridges,invalidate]);
+    return ()=>cancel?.();
+  },[active,surface,ridges,invalidate]);
+  useEffect(()=>()=>ridges.ridgeGrid.value.dispose(),[ridges]);
   const relief = useMemo(() => surface.distant.length && surface.origin ? atlasOverviewHeights(surface) : null,[surface]);
   const nodesByRegion = useMemo(() => new Map(projection.nodes.map((node) => [`${node.regionX}:${node.regionZ}`, node])), [projection.nodes]);
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
@@ -775,81 +822,85 @@ function AtlasInstancedCellFallback({
   </instancedMesh>;
 }
 
-function AtlasTerrainDetails({ surface, projection, qualityProfile, localDetail, placingBuild }: { surface: AtlasSurface; projection: WildsAtlasProjection; qualityProfile: WildsQualityProfile; localDetail: boolean; placingBuild: boolean }) {
+function AtlasTerrainDetails({ surface, projection, qualityProfile, center, localDetail, placingBuild, sceneryClearance,
+  harvestedSources, kaiUPulse=0 }: AtlasSceneryProps & {
+  surface: AtlasSurface; projection: WildsAtlasProjection; qualityProfile: WildsQualityProfile;
+  center: {x:number;z:number}; localDetail: boolean; placingBuild: boolean;
+}) {
   const trunks = useRef<THREE.InstancedMesh>(null);
   const crowns = useRef<THREE.InstancedMesh>(null);
   const understory = useRef<THREE.InstancedMesh>(null);
   const rocks = useRef<THREE.InstancedMesh>(null);
-  const perNode = qualityProfile.tier === "low" ? 2 : qualityProfile.tier === "medium" ? 3 : 4;
-  const sampledNodes = useMemo(() => {
-    const maximumNodes = Math.max(1, Math.floor(ATLAS_MAX_DETAIL_INSTANCES / perNode));
-    const visible = localDetail ? projection.nodes.filter(node =>
-      Math.abs(node.regionX - projection.gridCenterRegion.x) <= 1
-      && Math.abs(node.regionZ - projection.gridCenterRegion.z) <= 1
-    ) : projection.nodes;
-    if (visible.length <= maximumNodes) return visible;
-    return Array.from({ length: maximumNodes }, (_, index) => visible[Math.floor(index * visible.length / maximumNodes)]!);
-  }, [localDetail, perNode, projection.gridCenterRegion, projection.nodes]);
-  const samples = useMemo(() => sampledNodes.flatMap((node) => Array.from({ length: perNode }, (_, index) => {
-    const seed = Math.sin((node.regionX * 97.1 + node.regionZ * 131.7 + index * 41.3)) * 43758.5453;
-    const unit = seed - Math.floor(seed);
-    const angle = index * GOLDEN_ANGLE + unit * Math.PI * 2;
-    const radius = (.18 + Math.sqrt((index + .5) / perNode) * .3) * projection.regionUnit;
-    const worldCenterX = (node.regionX + .5) * WILDS_REGION_SIZE;
-    const worldCenterZ = (node.regionZ + .5) * WILDS_REGION_SIZE;
-    const x = atlasLocalCoordinate(worldCenterX, projection.centerRegion.x, projection.regionUnit) + Math.cos(angle) * radius;
-    const z = atlasLocalCoordinate(worldCenterZ, projection.centerRegion.z, projection.regionUnit) + Math.sin(angle) * radius;
-    const worldX = atlasWorldCoordinate(x, projection.centerRegion.x, projection.regionUnit);
-    const worldZ = atlasWorldCoordinate(z, projection.centerRegion.z, projection.regionUnit);
-    const terrain = sampleWildsTerrainForMap(worldX, worldZ,surface.origin);
-    const water = terrain.surface === "deep-water" || terrain.surface === "shallow-water";
-    const ground = surface.ground(worldX,worldZ);
-    const visualScale = Math.max(.45, Math.min(1, projection.regionUnit / ATLAS_REFERENCE_REGION_UNIT));
-    return {
-      x,
-      z,
-      height: (ground?.height ?? 0) * atlasTerrainHeightScale(projection.regionUnit),
-      scale: (.041 + ((unit * 5.17) % 1) * .036) * visualScale,
-      tint: unit,
-      rock: terrain.surface === "rock",
-      visible: !!ground && ground.elevation > -.85 && terrain.surface !== "trail" && !water
-    };
-  })), [surface, perNode, projection.centerRegion.x, projection.centerRegion.z, projection.regionUnit, sampledNodes]);
-  useLayoutEffect(() => {
-    const matrix = new THREE.Matrix4();
-    const quaternion = new THREE.Quaternion();
-    const canopy = new THREE.Color();
-    const sunlight = new THREE.Color("#80a354");
-    samples.forEach((sample, index) => {
-      canopy.set("#295e47").lerp(sunlight, sample.tint * sample.tint);
-      crowns.current?.setColorAt(index, canopy);
-      understory.current?.setColorAt(index, canopy.multiplyScalar(.72));
-      // World-scale canopy silhouettes would hide the draft at placement zoom.
-      const treeScale = sample.visible && !sample.rock ? Math.min(sample.scale, placingBuild ? .042 : Infinity) : 0;
-      const rockScale = sample.visible && sample.rock ? sample.scale * 1.8 : 0;
-      quaternion.setFromEuler(new THREE.Euler(0, index * GOLDEN_ANGLE, 0));
-      matrix.compose(new THREE.Vector3(sample.x, sample.height + treeScale * 1.34, sample.z), quaternion, new THREE.Vector3(treeScale * .42, treeScale * 2.7, treeScale * .42));
-      trunks.current?.setMatrixAt(index, matrix);
-      matrix.compose(new THREE.Vector3(sample.x, sample.height + treeScale * 3.05, sample.z), quaternion, new THREE.Vector3(treeScale * 1.75, treeScale * 2.6, treeScale * 1.65));
-      crowns.current?.setMatrixAt(index, matrix);
-      matrix.compose(new THREE.Vector3(sample.x + treeScale * .42, sample.height + treeScale * 1.99, sample.z - treeScale * .18), quaternion, new THREE.Vector3(treeScale * 2.15, treeScale * 1.65, treeScale * 2.02));
-      understory.current?.setMatrixAt(index, matrix);
-      quaternion.setFromEuler(new THREE.Euler((index % 3 - 1) * .13, index * GOLDEN_ANGLE, .08));
-      matrix.compose(new THREE.Vector3(sample.x, sample.height + rockScale * .35, sample.z), quaternion, new THREE.Vector3(rockScale * 1.34, rockScale * .72, rockScale));
-      rocks.current?.setMatrixAt(index, matrix);
-    });
-    for (const mesh of [trunks.current, crowns.current, understory.current, rocks.current]) {
-      if (!mesh) continue;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  const budget = ATLAS_MAX_DETAIL_INSTANCES / (qualityProfile.tier==="low" ? 3 : qualityProfile.tier==="medium" ? 2 : 1);
+  const detail = useMemo(()=> localDetail ? projection.nodes.filter(node =>
+    Math.abs(node.regionX - projection.gridCenterRegion.x) <= 1 &&
+    Math.abs(node.regionZ - projection.gridCenterRegion.z) <= 1
+  ) : undefined,[localDetail,projection.gridCenterRegion,projection.nodes]);
+  const obstacles = useMemo(()=>atlasScenery(surface,center.x*WILDS_REGION_SIZE,center.z*WILDS_REGION_SIZE,
+    budget,sceneryClearance,detail),[surface,center.x,center.z,budget,sceneryClearance,detail]);
+  const place = useMemo(createWildsResourcePlacementProjector,[]);
+  const {trees,rocks:stones} = useMemo(()=>place(obstacles,harvestedSources,kaiUPulse,null),
+    [place,obstacles,harvestedSources,kaiUPulse]);
+  const {centerRegion,regionUnit}=projection;
+  useLayoutEffect(()=>{
+    const pose=new THREE.Object3D(), tint=new THREE.Color();
+    const metres=regionUnit/WILDS_REGION_SIZE;
+    let standing=0, leafy=0, stoneCount=0;
+    function root(x:number,z:number) {
+      const ground=surface.ground(x,z);
+      if(!ground)return false;
+      const terrain=sampleWildsTerrainForMap(x,z,surface.origin);
+      if(terrain.surface === "deep-water" || terrain.surface === "shallow-water")return false;
+      pose.position.set(atlasLocalCoordinate(x,centerRegion.x,regionUnit),ground.height*metres,
+        atlasLocalCoordinate(z,centerRegion.z,regionUnit));
+      return true;
     }
-  }, [placingBuild, samples]);
-  if (samples.length === 0) return null;
+    for(const tree of trees){
+      if(!root(tree.x,tree.z))continue;
+      const floor=pose.position.y;
+      const size=placingBuild ? metres*.68 : metres;
+      const trunk=projectWildsTreePart(tree,"trunk");
+      pose.position.y=floor+trunk.y*size;
+      pose.scale.fromArray(trunk.scale).multiplyScalar(size);
+      pose.updateMatrix();
+      trunks.current?.setMatrixAt(standing++,pose.matrix);
+      if(tree.resourceBody.tree.stumpVisible)continue;
+      const top=projectWildsTreePart(tree,"crown");
+      pose.position.y=floor+top.y*size;
+      pose.scale.fromArray(top.scale).multiplyScalar(size);
+      pose.updateMatrix();
+      crowns.current?.setColorAt(leafy,tint.set(tree.variant===1 ? "#458457" : "#669852"));
+      crowns.current?.setMatrixAt(leafy,pose.matrix);
+      const lower=projectWildsTreePart(tree,"lower");
+      pose.position.y=floor+lower.y*size;
+      pose.scale.fromArray(lower.scale).multiplyScalar(size);
+      pose.updateMatrix();
+      understory.current?.setColorAt(leafy,tint.multiplyScalar(.7));
+      understory.current?.setMatrixAt(leafy++,pose.matrix);
+    }
+    for(const rock of stones){
+      if(!root(rock.x,rock.z))continue;
+      const size=rock.scale*rock.resourceBody.rock.scale*metres;
+      pose.position.y+=size*.16;
+      pose.scale.set(.32*size,.21*size,.38*size);
+      pose.rotation.y=rock.variant*GOLDEN_ANGLE;
+      pose.updateMatrix();
+      rocks.current?.setMatrixAt(stoneCount++,pose.matrix);
+    }
+    for(const mesh of [trunks.current,crowns.current,understory.current,rocks.current]){
+      if(!mesh)continue;
+      mesh.count=mesh===rocks.current ? stoneCount : mesh===trunks.current ? standing : leafy;
+      mesh.instanceMatrix.needsUpdate=true;
+      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+      mesh.computeBoundingSphere();
+    }
+  },[surface,centerRegion.x,centerRegion.z,regionUnit,trees,stones,placingBuild,budget]);
+  if (!obstacles.length) return null;
   return <group name="atlas-instanced-terrain-detail">
-    <instancedMesh args={[undefined, undefined, samples.length]} ref={trunks}><cylinderGeometry args={[1, 1.34, 1, 7]} /><meshStandardMaterial color="#493527" roughness={1} /></instancedMesh>
-    <instancedMesh args={[undefined, undefined, samples.length]} ref={crowns}><icosahedronGeometry args={[.88, 1]} /><meshStandardMaterial flatShading roughness={.9} /></instancedMesh>
-    <instancedMesh args={[undefined, undefined, samples.length]} ref={understory}><dodecahedronGeometry args={[.86, 0]} /><meshStandardMaterial flatShading roughness={.92} /></instancedMesh>
-    <instancedMesh args={[undefined, undefined, samples.length]} ref={rocks}><dodecahedronGeometry args={[1, 1]} /><meshStandardMaterial color="#657169" roughness={.99} /></instancedMesh>
+    <instancedMesh args={[undefined, undefined, budget]} ref={trunks}><cylinderGeometry args={[.14,.22,1.2,6]} /><meshStandardMaterial color="#604a33" roughness={1} /></instancedMesh>
+    <instancedMesh args={[undefined, undefined, budget]} ref={crowns}><icosahedronGeometry args={[1,0]} /><meshStandardMaterial flatShading roughness={.9} /></instancedMesh>
+    <instancedMesh args={[undefined, undefined, budget]} ref={understory}><dodecahedronGeometry args={[1,0]} /><meshStandardMaterial flatShading roughness={.92} /></instancedMesh>
+    <instancedMesh args={[undefined, undefined, budget]} ref={rocks}><icosahedronGeometry args={[1,0]} /><meshStandardMaterial color="#92988b" roughness={.99} /></instancedMesh>
   </group>;
 }
 
@@ -1043,7 +1094,7 @@ function CurrentPositionBeam({ surface, position, projection, compact }: { surfa
       <Html center position={[0, 1.9, 0]} wrapperClass="wilds-atlas-pass-through-label" zIndexRange={[3, 2]}>
         <span className="wilds-atlas-you-are-here">You are here</span>
       </Html>
-      <mesh position={[0, .21, 0]}>
+      <mesh position={[0, .21, 0]} renderOrder={4}>
         <capsuleGeometry args={[0.1, 0.22, 4, 10]} />
         <meshStandardMaterial color="#ffffff" emissive="#71e8c3" emissiveIntensity={2} depthTest={false} />
       </mesh>

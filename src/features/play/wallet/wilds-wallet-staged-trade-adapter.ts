@@ -59,7 +59,7 @@ export function createWildsWalletStagedTradeAdapter(input: WildsWalletStagedTrad
     if (!input.marketExecution) throw Error("Open this exact purchase in the marketplace. Generic wallet Trade cannot authorize a marketplace payment or delivery.");
     await input.marketExecution.assert(plan, phase); assertCurrent();
   };
-  const currentBinding = (): WildsWalletStagedTradeBinding => { assertCurrent(); if (!identity) throw Error("Review this staged trade with the held Identity Seal first."); return identity.binding; };
+  const currentBinding = (): WildsWalletStagedTradeBinding => { assertCurrent(); if (!identity) throw Error("Review this staged trade with the held Identity Record first."); return identity.binding; };
   const ensureIdentity = async () => {
     assertCurrent();
     if (identity) return;
@@ -97,7 +97,7 @@ export function createWildsWalletStagedTradeAdapter(input: WildsWalletStagedTrad
       assertCurrent();
       return admitWildsWalletStagedTradeSourceHeads(plan, binding.ownerHandle, descriptors);
     },
-    signApproval: request => { assertCurrent(); if (!identity) throw Error("The held Identity Seal is required."); return identity.signApproval(request); },
+    signApproval: request => { assertCurrent(); if (!identity) throw Error("The held Identity Record is required."); return identity.signApproval(request); },
     verifyApproval: async (approval, challenge) => {
       const basis = JSON.parse(challenge.exactChallenge) as { plan: WildsWalletStagedTradePlan };
       return verifyWildsWalletStagedTradeIdentityApproval(approval, basis.plan);
@@ -254,7 +254,7 @@ export function createWildsWalletStagedTradeAdapter(input: WildsWalletStagedTrad
     async receive(message: unknown, senderHandle: string): Promise<WildsWalletStagedTradeResult> {
       try {
         if (object(message) && object(message.plan) && object(message.plan.agreement) && message.plan.agreement.purpose === "market") await assertMarket(createWildsWalletStagedTradePlan(message.plan.agreement as unknown as WildsWalletTradeAgreement), "observe");
-        if (!identity) return { status: "awaiting-peer", message: "Open the exact staged agreement to approve it with your Identity Seal." };
+        if (!identity) return { status: "awaiting-peer", message: "Open the exact staged agreement to approve it with your Identity Record." };
         if (object(message) && ["trade-bearer-source", "trade-bearer-accepted", "trade-resource-source", "trade-resource-accepted"].includes(String(message.kind))) {
           const entry = admitWildsWalletStagedTradeRecovery(store.load(input.ownerHandle), currentBinding()).trades.find(entry => entry.plan.tradeId === message.tradeId);
           if (!entry?.approvals.some(approval => approval.ownerHandle === input.ownerHandle)) return { status: "awaiting-peer", message: "Approve the exact agreement before opening its delivery." };

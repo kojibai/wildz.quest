@@ -56,7 +56,7 @@ export function WildsJourneyPanel({ vision,step, companionName, memories, home, 
     <section className={styles.memories} aria-label="Shared memories">
       <span className={styles.eyebrow}>{companionName ? `On the trail with ${companionName}` : "Your trail journal"}</span>
       <h4>What you have shared</h4>
-      <p className={styles.empty}>Explorer notes travel with your next saved Identity Seal.</p>
+      <p className={styles.empty}>Explorer notes travel with your next saved Identity Record.</p>
       {recent.length ? <ol>{recent.map((memory) => <li key={memory.id}>
         <span className={styles.marker} aria-hidden="true" />
         <div><p>{memory.label}</p>{memory.companionName && <span className={styles.with}>With {memory.companionName}</span>}

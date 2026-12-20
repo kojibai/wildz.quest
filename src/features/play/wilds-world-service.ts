@@ -105,7 +105,7 @@ export type WildsWorldCommand = (
   | { type: "community.transition"; request: CommunityRequest; commandId: string }
   | { type: "construction.project.create"; name: string; region: { x: number; z: number }; commandId: string }
   | { type: "construction.component.place"; projectId: string; placement: WildsBlueprintPlacement; request: WildsConstructionPlacementRequest; actorPosition: WorldPoint; commandId: string }
-  | { type: "construction.burrow.dig"; request:WildsBurrowRequest; actorPosition:{x:number;y:number;z:number};cardProofDigest:string;commandId:string }
+  | { type: "construction.burrow.dig"; request:WildsBurrowRequest; actorPosition:{x:number;y:number;z:number;spaceId?:string};cardProofDigest:string;commandId:string }
   | { type: "construction.component.adjust"; componentId: string; componentHead: string; placement: WildsBlueprintPlacement; request: WildsConstructionPlacementRequest; actorPosition: WorldPoint; commandId: string }
   | { type: "construction.component.deposit"; componentId: string; componentHead: string; lotIds: string[]; actorPosition: WorldPoint; commandId: string }
   | WildsMaintenanceCommand

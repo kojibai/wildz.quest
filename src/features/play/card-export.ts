@@ -1,7 +1,7 @@
 import { decodeVaultSources, vaultBaseDigest, encodeVaultRun, VAULT_RUN, VAULT_SOURCE_CHUNK, vaultSourceIndex } from "./vault-source-blocks";
 import { decodeCarriedAppend } from "./carried-append-json";
 import { isLivingCardAsset } from "./living-card-types";
-import {downloadBlob, portableCreatureFilename} from "./card-download";
+import {downloadBlob, portableCreatureFilename, usesMobileFilePicker} from "./card-download";
 export {downloadBlob, portableCreatureFilename} from "./card-download";
 import {renderWildsCardSvg} from "./card-svg";
 import {standaloneCardUrl} from "./card-url";
@@ -625,10 +625,9 @@ function verifyVaultSource(getChunks:()=>ReturnType<typeof parsePng>): {
   }
 }
 
-/** Opens the platform save/share sheet when file sharing is available (notably
- * iPhone/iPad), with the classic download rail as the desktop fallback. */
-export async function saveBlobToDevice(blob: Blob, filename: string) {
-  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+/** Saving and explicitly sharing are separate intents on desktop. */
+export async function saveBlobToDevice(blob: Blob, filename: string, intent: "save"|"share" = "save") {
+  if ((intent==="share" || usesMobileFilePicker()) && typeof navigator !== "undefined" && typeof navigator.share === "function") {
     try {
       // Construct synchronously so iOS still sees the Save tap's user activation.
       const file = new File([blob], filename, { type: blob.type || "application/octet-stream" });

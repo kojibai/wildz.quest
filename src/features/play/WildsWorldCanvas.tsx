@@ -282,6 +282,7 @@ export function WildsWorldCanvas({
   onVerticalReadoutChange,
   vistaHeading = null,
   suspended = false,
+  pageVisible = true,
   resourcePending = false,
   resourceCompanionReady = true
 }: {
@@ -369,6 +370,7 @@ export function WildsWorldCanvas({
   onSelectTrainer: (trainer: WildsTrainerProjection) => void;
   onSelectOverlook: (overlookId: WildsOverlookId) => void;
   suspended?: boolean;
+  pageVisible?: boolean;
   resourcePending?: boolean;
   resourceCompanionReady?: boolean;
   onWorldReady?: () => void;
@@ -383,7 +385,7 @@ export function WildsWorldCanvas({
   const expedited = useMemo(createImmediateMovementScene, []);
   const scene = { order: ++order.current, content: <WildsScene underRoof={underRoof} fieldGame={fieldGame} duel={duel} look={look} previewLook={previewLook} crouched={crouched} running={running} presenceMotion={presenceMotion} contactSurfaceAt={contactSurfaceAt} onPresenceSound={onPresenceSound} battleMotion={battleMotion} constructionTerrainPads={constructionTerrainPads} monumentLightState={monumentLightState} nourishment={nourishment} sleepingCreationBed={sleepingCreationBed} suspended={suspended} homeResidents={homeResidents} burrowPreview={burrowPreview} creationPreview={creationPreview} creationNavigation={creationNavigation} creationSource={creationSource} creationWorldId={creationWorldId} constructionPreview={constructionPreview} constructionSelectionEnabled={constructionSelectionEnabled} onSelectConstruction={onSelectConstruction} onDragConstruction={onDragConstruction} activeConstructionId={activeConstructionId} explorerIdentityKey={explorerIdentityKey} activeWorkSource={activeWorkSource} activeCapabilityFamily={activeCapabilityFamily} stewardPlacementPreview={stewardPlacementPreview} state={state} character={character} remotePlayers={remotePlayers} crowd={crowd} qualityProfile={qualityProfile} searchEnabled={searchEnabled} onSleepingPlayerTap={onSleepingPlayerTap} playerTapEnabled={playerTapEnabled} playerFacingRef={playerFacingRef} onJumpTravel={onJumpTravel} onCameraHeadingChange={onCameraHeadingChange} onSelectPlayer={onSelectPlayer} onSelectTrainer={onSelectTrainer} onSelectOverlook={onSelectOverlook} onSearchPoint={onSearchPoint} onInteractResource={onInteractResource} clearancePiles={clearancePiles} onCollectClearance={onCollectClearance} livingWorld={livingWorld} livingPhysicalObstacles={livingPhysicalObstacles} livingStructureSupports={livingStructureSupports} siteRuntime={siteRuntime} siteSpace={siteSpace} onSitePortal={onSitePortal} worldMode={worldMode} kaiMoment={kaiMoment} groveGrip={groveGrip} trailLight={trailLight} visualSettings={visualSettings} supportCards={supportCards} crewModes={crewModes} crewTravelRuntime={crewTravelRuntime} crewTravelMembershipRevision={crewTravelMembershipRevision} trainers={trainers} aerialCapabilities={aerialCapabilities} aerialStateRef={aerialStateRef} verticalTraversalRef={verticalTraversalRef} handActionsRef={handActionsRef} equipmentControlsRef={equipmentControlsRef} heldCreationEquipment={heldCreationEquipment} verticalIntentRef={verticalIntentRef} horizontalAllowedRef={horizontalAllowedRef} flightEndurancePotential={flightEndurancePotential} liftPotential={liftPotential} pressurePotential={pressurePotential} aquaticPresentation={aquaticPresentation} onAerialEnergyChange={onAerialEnergyChange} onAerialModeChange={onAerialModeChange} onLandingRequired={onLandingRequired} onVerticalReadoutChange={onVerticalReadoutChange} vistaHeading={vistaHeading} resourcePending={resourcePending} resourceCompanionReady={resourceCompanionReady} /> };
   useLayoutEffect(() => {
-    if (!presentJoystickMovement || !startupPrepared || suspended) return;
+    if (!pageVisible || !presentJoystickMovement || !startupPrepared || suspended) return;
     // The input handler calls this after the gameplay root commits its accepted
     // move. Commit that same scene before the next draw without running another
     // simulation step or advancing past the normal collision result.
@@ -404,7 +406,7 @@ export function WildsWorldCanvas({
         // Fiber's default scroll debounce also delays the initial ResizeObserver
         // measurement. This full-screen stage needs its actual bounds immediately.
         resize={{ debounce: 0, scroll: false }}
-        frameloop={suspended || !startupPrepared ? "never" : "always"}
+        frameloop={!pageVisible || suspended || !startupPrepared ? "never" : "always"}
         gl={{ antialias: true, powerPreference: "high-performance" }}
         onCreated={({ gl, size }) => {
           // Shader log reads synchronize the GPU on first use. Keep diagnostic
@@ -426,7 +428,7 @@ export function WildsWorldCanvas({
         <WildsGraphicsLifecycle />
         {onFrameSample ? <WildsFrameReporter onFrameSample={onFrameSample} /> : null}
         <OpeningScene outdoor={siteSpace.spaceId === "wildz.space.outer.v1"}>
-          <WildsFirstDrawPreparation onPrepared={setStartupPrepared} suspended={!!suspended} />
+          <WildsFirstDrawPreparation onPrepared={setStartupPrepared} suspended={!pageVisible || !!suspended} />
           <WildsFirstFrame onReady={onWorldReady} />
           {startupPrepared ? <WildsShaderPrewarm /> : null}
           <ImmediateMovementScene scene={scene} expedited={expedited} />
@@ -663,6 +665,7 @@ function WildsScene({
   const handSocket = useMemo(() => ({lens, torch}), []);
   const normalizedVisualSettings = useMemo(() => normalizeWildsVisualSettings(visualSettings), [visualSettings]);
   const interior = siteSpace.spaceId !== "wildz.space.outer.v1";
+  const caveLight = interior && (activeCapabilityFamily === "light" || !!trailLight?.hand);
   const room = useRef(Number(underRoof));
   useFrame((_,dt) => { room.current = roomBlend(room.current, underRoof, dt); }, -2);
   const darkness = projectWildsAuthoredDarkness({
@@ -694,11 +697,28 @@ function WildsScene({
     .lerp(new THREE.Color("#050811"), darkness.amount * 0.72)
     .getStyle(), [darkness.amount, kaiExpression.sky.zenith]);
   const worldSparkleCount = Math.round(54 * qualityProfile.particles);
-  // Drei rebuilds the color buffer whenever Sparkles renders. Keep the
-  // element stable across leader switches while Kai and quality still drive it.
+  // The clock changes speed and tint every pulse. Replacing either
+  // attribute leaves its old WebGL buffer behind until context teardown.
+  const particles = useRef<THREE.Points>(null);
+  const attributes = useMemo(()=>({
+    speed:new Float32Array(worldSparkleCount),
+    color:new Float32Array(3*worldSparkleCount)
+  }),[worldSparkleCount]);
   const worldSparkles = useMemo(() => (
-    <Sparkles key={`wilds-world-sparkles-${worldSparkleCount}`} count={worldSparkleCount} scale={[8, 2.4, 8]} size={2.1} speed={qualityProfile.reducedMotion ? 0 : kaiExpression.particleSpeed} color={kaiExpression.accent} />
-  ), [worldSparkleCount, qualityProfile.reducedMotion, kaiExpression.particleSpeed, kaiExpression.accent]);
+    <Sparkles key={`wilds-world-sparkles-${worldSparkleCount}`} count={worldSparkleCount}
+      ref={particles} scale={[8,2.4,8]} size={2.1} speed={attributes.speed} color={attributes.color} />
+  ), [worldSparkleCount,attributes]);
+  useLayoutEffect(()=>{
+    const speed=qualityProfile.reducedMotion ? 0 : kaiExpression.particleSpeed;
+    const color=new THREE.Color(kaiExpression.accent);
+    attributes.speed.fill(speed);
+    for(let i=0;i<worldSparkleCount;i++)color.toArray(attributes.color,i*3);
+    const geometry=particles.current?.geometry;
+    if (geometry) {
+      geometry.getAttribute("speed").needsUpdate=true;
+      geometry.getAttribute("color").needsUpdate=true;
+    }
+  },[attributes,worldSparkleCount,kaiExpression.accent,kaiExpression.particleSpeed,qualityProfile.reducedMotion]);
   const fogNear = qualityProfile.tier === "low" ? 9 : 10;
   const fogFar = qualityProfile.tier === "low" ? 38 : qualityProfile.tier === "medium" ? 46 : 52;
   // Distance selects the visible group. Stable sibling order keeps each
@@ -843,7 +863,7 @@ function WildsScene({
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
       {!interior && <WildsCelestialSky expression={kaiExpression} combat={!!state.battle || !!duel} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
-      <WildsAtmosphere room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
+      <WildsAtmosphere room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} caveLight={caveLight} crossing={interior && siteRuntime.physical.portals.some(p=>p.toSpaceId===siteSpace.spaceId && p.requiresSubmersion)} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
       <CameraRig camp={trailLight?.frameFire ? trailLight.fire : null} landing={landingContactRef} combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
       <WildsUnderwaterAtmosphere player={state.player} floor={activeFloorY}
         companion={swimming && !suspended && !state.battle ? presenceMotion?.companion : undefined}
@@ -2295,12 +2315,33 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
   const siteAquaticRef = useRef({ mode: "swim" as const, terrainElevation: 0, waterSurfaceY: 0, waterDepth: 0, actorLocalY: 0, actorWorldY: 0, cameraSubmersionAllowed: true, scubaVisible: true });
   const siteDryRef = useRef({ mode: "land" as const, terrainElevation: 0, waterSurfaceY: 0, waterDepth: 0, actorLocalY: 0, actorWorldY: 0, cameraSubmersionAllowed: false, scubaVisible: false });
   const flightControls = useRef(createWildsFlightCameraControlState());
-  const cameraSpace = useRef(siteSpace.spaceId);
+  const cameraSpace = useRef("wildz.space.outer.v1");
+  const surfaceOrbit = useRef<THREE.Vector3 | null>(null);
   useLayoutEffect(() => {
     const previous = cameraSpace.current;
     cameraSpace.current = siteSpace.spaceId;
     const orbit = controls.current;
-    if (!orbit || firstPersonActive.current || previous === siteSpace.spaceId || siteSpace.spaceId !== 'wildz.space.outer.v1') return;
+    if (!orbit || firstPersonActive.current || previous === siteSpace.spaceId) return;
+    if (siteSpace.spaceId !== "wildz.space.outer.v1") {
+      surfaceOrbit.current = desiredCamera.position.clone();
+      if (siteSpace.flooded || !siteRuntime.physical.portals.some(p=>p.toSpaceId===siteSpace.spaceId)) return;
+      const floor = siteRuntime.physical.surfaces.find(f => f.id === siteSpace.surfaceId);
+      const next = siteRuntime.physical.surfaces.find(f => f.spaceId === siteSpace.spaceId && f.id.endsWith(":interior-floor:1"));
+      const dx = floor && next ? next.center.x - floor.center.x : 1;
+      const dz = floor && next ? next.center.z - floor.center.z : 0;
+      const scale = 4.35 / (Math.hypot(dx,dz) || 1);
+      orbit.target.set(0,.9,0);
+      desiredCamera.position.set(-dx*scale,2.35,-dz*scale);
+      orbit.update();
+      return;
+    }
+    if (surfaceOrbit.current) {
+      orbit.maxDistance = 12.5;
+      orbit.target.set(0,.9,0);
+      desiredCamera.position.copy(surfaceOrbit.current);
+      surfaceOrbit.current = null;
+      orbit.update();
+    }
     const exit = siteRuntime.physical.portals.find(portal => portal.toSpaceId === previous)?.returnPassage;
     if (!exit || exit.surfaceId !== siteSpace.surfaceId) return;
     // The cave orbit faces its back wall on exit. Give the revealed shelf its
@@ -2310,7 +2351,7 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
     orbit.target.set(0, .9, 0);
     desiredCamera.position.set(-5, 3, 0);
     orbit.update();
-  }, [desiredCamera, siteRuntime, siteSpace.spaceId, siteSpace.surfaceId]);
+  }, [desiredCamera, siteRuntime, siteSpace.spaceId, siteSpace.surfaceId, siteSpace.flooded]);
   useEffect(() => {
     const orbit = controls.current;
     if (!orbit) return;
@@ -2334,7 +2375,7 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
     if (orbit && vistaHeading === null) {
       const controlState = writeWildsFlightCameraControlState(flightControls.current, verticalTraversalRef.current.layer === "air" && !verticalTraversalRef.current.ledge, delta);
       orbit.dampingFactor = controlState.dampingFactor;
-      orbit.maxDistance = siteSpace.spaceId === "wildz.space.outer.v1" ? controlState.maxDistance : 4;
+      orbit.maxDistance = siteSpace.spaceId === "wildz.space.outer.v1" ? controlState.maxDistance : 7.5;
       orbit.minDistance = firstPersonActive.current ? WILDS_FIRST_PERSON_DISTANCE : siteSpace.spaceId === "wildz.space.outer.v1" && verticalTraversalRef.current.layer === "air" ? controlState.minDistance : .45;
       orbit.minPolarAngle = firstPersonActive.current ? WILDS_EYE_MIN_POLAR : controlState.minPolarAngle;
       const aiming=Boolean(equipmentControlsRef?.current.aiming||equipmentControlsRef?.current.drawingAt!==null&&equipmentControlsRef?.current.drawingAt!==undefined);
@@ -2416,7 +2457,7 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
       const controls = equipmentControlsRef?.current;
       const aiming = controls && (controls.aiming || controls.drawingAt !== null);
       const widen = aiming || vistaHeading !== null || qualityReducedMotion ? 0 : 3 * (room?.current ?? 0);
-      const fov = (firstPersonActive.current ? 64 : thirdPersonFov.current + widen) * (aiming ? .78 : 1);
+      const fov = (firstPersonActive.current ? 64 : siteSpace.spaceId !== "wildz.space.outer.v1" ? 61 : thirdPersonFov.current + widen) * (aiming ? .78 : 1);
       if (desiredCamera.fov !== fov) {
         desiredCamera.fov = camera.fov = fov;
         desiredCamera.updateProjectionMatrix();

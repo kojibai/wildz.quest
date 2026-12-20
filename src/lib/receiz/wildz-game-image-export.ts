@@ -1,6 +1,6 @@
 import { createReceizProofObjectArtifact } from "../../features/play/card-export";
 
-export type WildzGameImageKind = "card" | "vault" | "identity" | "map" | "creation";
+export type WildzGameImageKind = "card" | "vault" | "identity" | "map" | "journal" | "creation";
 
 /** All game-bearing PNG downloads use the enrolled SDK offline runtime. */
 export async function prepareWildzGameImage(input: {

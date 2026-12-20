@@ -6,6 +6,7 @@ import { Icons } from "@/components/icons";
 import { creatureForm } from "./creature-catalog";
 import { inheritedCreatureColor } from "./wilds-inherited-color";
 import { companionTemperament } from "./companion-collection";
+import { wasSaveCancelled } from "./card-download";
 import { triggerCardHaptic } from "./card-save-feedback";
 import { scheduleAfterPaint } from "./schedule-after-paint";
 import type { CapsuleOrigin } from "./capture-motion";
@@ -108,7 +109,7 @@ function Capture({ asset, origin: entry, condition, onClose, onOpenVault, onSave
       setSaveState("success");
       triggerCardHaptic("success");
     } catch (error) {
-      setSaveState(error instanceof Error && error.name === "AbortError" ? "idle" : "error");
+      setSaveState(wasSaveCancelled(error) ? "idle" : "error");
     } finally { saving.current = false; }
   };
   return (

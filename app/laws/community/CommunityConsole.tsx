@@ -96,7 +96,7 @@ export function CommunityConsole({ initialCharter }: { initialCharter?: string }
   return <main className={styles.page}><div className={ui.console}>
     <nav><Link prefetch={false} href="/laws">← World law</Link><Link prefetch={false} href="/">Return to Wildz</Link></nav>
     <header><p className={styles.eyebrow}>THE COMMUNITY RECORD</p><h1>Rules become practice.</h1><p>Explicit adoption. Bounded authority. A recorded path from proposal to completion.</p></header>
-    <p className={ui.status} role="status">{status || (actor ? `Acting as ${actor}` : "Restore your Identity Seal in Wildz to act. Public records remain readable.")}</p>
+    <p className={ui.status} role="status">{status || (actor ? `Acting as ${actor}` : "Restore your Identity Record in Wildz to act. Public records remain readable.")}</p>
     <button type="button" disabled={busy} onClick={() => { void load().then(() => setStatus("Records refreshed.")).catch(e => setStatus(e.message)); }}>Refresh records</button>
     {pending && <aside className={ui.notice}><p>A previous action still needs confirmation. Retrying preserves its exact command ID.</p><button disabled={busy || pending.actor !== actor} onClick={() => void send(pending)}>Retry pending action</button></aside>}
     <section><h2>Choose a community</h2><label>Community<select aria-label="Community" value={selected} onChange={e => { const id = e.target.value; setSelected(id); setAction(actor && communities[id]?.members[actor] ? communities[id].allocations[actor] ? "check-in" : "request-place" : "join"); }}><option value="">Create a new charter</option>{Object.values(communities).map(c => <option key={c.id} value={c.id}>{c.name} · revision {c.revision}</option>)}</select></label>

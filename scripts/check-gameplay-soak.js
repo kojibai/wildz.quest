@@ -11,7 +11,9 @@
 // anonymous card traffic during the simulated 503. Never retain card IDs.
 // immediateBuild minimizes the builder while the local save is still in flight.
 // marketTrips repeats all Market tabs and the return to gameplay in each round.
-async (page, {durationMs=0, marketTrips=1, trace=false, immediateBuild=false, modes=["flight","swim"], virtualAudio=false, deckTrips=1, deckScreenshots=true, report}={}) => {
+// hud=true exercises Mission, crew, map, profile and lead switching. Trace
+// reports live GPU objects without retaining their handles or frame samples.
+async (page, {durationMs=0, marketTrips=1, hud=false, trace=false, immediateBuild=false, modes=["flight","swim"], virtualAudio=false, deckTrips=1, deckScreenshots=true, report}={}) => {
   if (!Number.isSafeInteger(marketTrips) || marketTrips < 1) throw Error("Expected a positive number of Market round trips");
   const origin = "http://127.0.0.1:3197";
   const results = [];
@@ -49,6 +51,23 @@ async (page, {durationMs=0, marketTrips=1, trace=false, immediateBuild=false, mo
         });
         observer.observe({type});
       });
+      if (trace) await p.addInitScript(() => {
+        const prototype = WebGL2RenderingContext.prototype;
+        const gpu = window.soakGpu = {};
+        for (const type of ["Buffer","Texture","VertexArray","Program"]) {
+          const live = new WeakSet();
+          gpu[type] = 0;
+          for (const prefix of ["create","delete"]) {
+            const method = prefix+type, original = prototype[method];
+            prototype[method] = function(...args) {
+              const value = original.apply(this,args);
+              if (prefix==="create" && value) { live.add(value); gpu[type]++; }
+              if (prefix==="delete" && live.delete(args[0])) gpu[type]--;
+              return value;
+            };
+          }
+        }
+      });
       const onLand = mode === "flight" || mode === "dense";
       const start = onLand ? [6176,-34860] : [4996,4932];
       await context.route("**/*", route => {
@@ -78,15 +97,47 @@ async (page, {durationMs=0, marketTrips=1, trace=false, immediateBuild=false, mo
         };
       });
       await p.addInitScript(timed => {
-        const log = window.soak = {phase:"", frames:0, activeMs:0, phases:{}, clips:[], lost:0};
+        const log = window.soak = {phase:"", frames:0, activeMs:0, phases:{}, inputs:{}, clips:[], lost:0};
+        const record = (series, key, ms) => {
+          const stats = series[key] ??= {counts:new Uint32Array(1001),n:0,max:0,over33:0,over50:0};
+          stats.counts[Math.min(1000,ms)]++;
+          stats.n++;
+          stats.max=Math.max(stats.max,ms);
+          if (ms>33) stats.over33++;
+          if (ms>50) stats.over50++;
+        };
+        const summarize = ({counts,n,max,over33,over50}) => {
+          let seen=0;
+          const p95=counts.findIndex(count=>(seen+=count)>=Math.ceil(n*.95));
+          return {n,p95,max,over33,over50};
+        };
+        // Only arm probes for the panel being exercised. The next rAF is a
+        // rendering opportunity, not a measurement of physical presentation.
+        log.probe = (key,selector) => {
+          log.cancelProbe?.();
+          const scope = new AbortController();
+          let start;
+          const observer = new MutationObserver(() => {
+            if (!document.querySelector(selector)) return;
+            observer.disconnect();
+            requestAnimationFrame(()=>record(log.inputs,key+" click to ready frame",Math.round(performance.now()-start)));
+          });
+          const options = {once:true,capture:true,signal:scope.signal};
+          document.addEventListener("pointerdown", () => {
+            const down = performance.now();
+            requestAnimationFrame(()=>record(log.inputs,key+" press to frame",Math.round(performance.now()-down)));
+          },options);
+          document.addEventListener("click", () => {
+            start=performance.now();
+            observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["class"]});
+          },options);
+          log.cancelProbe = () => {scope.abort();observer.disconnect();};
+        };
         log.summary = () => ({
-          ...(window.soakTrace && {trace:window.soakTrace}),
+          ...(window.soakTrace && {trace:window.soakTrace,gpu:window.soakGpu}),
           frames:log.frames, activeMs:Math.round(log.activeMs), lost:log.lost,
-          phases:Object.entries(log.phases).map(([phase, {counts,n,max,over50}])=>{
-            let seen=0;
-            const p95=counts.findIndex(count=>(seen+=count)>=Math.ceil(n*.95));
-            return {phase,n,p95,max,over50};
-          }),
+          phases:Object.entries(log.phases).map(([phase,stats])=>({phase,...summarize(stats)})),
+          inputs:Object.entries(log.inputs).map(([input,stats])=>({input,...summarize(stats)})),
           heap:performance.memory?.usedJSHeapSize, nodes:document.getElementsByTagName("*").length,
           canvases:Array.from(document.querySelectorAll("canvas")).slice(0,3).map(c=>[c.clientWidth,c.clientHeight,c.width,c.height])
         });
@@ -98,12 +149,8 @@ async (page, {durationMs=0, marketTrips=1, trace=false, immediateBuild=false, mo
             // most 250 ms per callback, keeping every gap in the timing data.
             log.activeMs += Math.min(250,now-last);
             const ms = Math.round(now-last);
-            const stats = log.phases[log.phase] ??= {counts:new Uint32Array(1001),n:0,max:0,over50:0};
-            stats.counts[Math.min(1000,ms)]++;
-            stats.n++;
-            stats.max=Math.max(stats.max,ms);
+            record(log.phases,log.phase,ms);
             if(ms>50) {
-              stats.over50++;
               const slow = window.soakTrace?.slow;
               if (slow && slow.length < 64) slow.push({
                 phase:log.phase, frame:log.frames, at:Math.round(last), ms, callback:Math.round(performance.now())
@@ -267,6 +314,35 @@ async (page, {durationMs=0, marketTrips=1, trace=false, immediateBuild=false, mo
         try {
           await phase(mode === "swim" ? "water" : "walk");
           await move(8);
+          if (hud) {
+            await phase("panels");
+            for (const [key,name,selector] of [
+              ["mission",/^Open mission details/,".wilds-command-sheet-mission"],
+              ["crew",/^Open creature crew/,".wilds-command-sheet-crew"],
+              ["map",/^Open world map/,".wilds-world-map.is-ready.is-open"],
+              ["profile",/^Open profile for/,".wildz-profile-handle"]
+            ]) {
+              if (trace) await p.evaluate(args=>window.soak.probe(...args),[key,selector]);
+              await tap(name);
+              await p.locator(selector).first().waitFor();
+              await p.keyboard.press("Escape");
+              await p.locator(selector).first().waitFor({state:"hidden"});
+              await pad.waitFor();
+            }
+            await phase("switch");
+            const lead = p.locator(".wilds-companion-command");
+            const index = () => lead.locator("small").textContent();
+            const first = await index();
+            for (const key of ["ArrowRight","ArrowLeft"]) {
+              const prior = await index();
+              await lead.press(key);
+              await p.waitForFunction(before => {
+                const label = document.querySelector(".wilds-companion-command small")?.textContent;
+                return label && label !== before;
+              },prior);
+            }
+            if (await index() !== first) throw Error("Lead did not return after a round trip");
+          }
           if (onLand && await button(/^Flight\./).isVisible()) {
             await phase("flight");
             await tap(/^Flight\./);

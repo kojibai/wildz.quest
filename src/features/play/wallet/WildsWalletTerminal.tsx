@@ -60,7 +60,7 @@ export type WildsWalletTerminalActions = WildsWalletSendActions & Readonly<{
 const emptyRows: readonly never[] = [];
 const emptyMap = {};
 
-export function WildsWalletTerminal({ fundingScope, resumeFunding, actionHistory, livingOperations, cards = emptyRows, cardConditions = emptyMap, materialLots = emptyRows, ledgerMaterialLots, inventoryCounts, nourishment, resourceLots = emptyRows, resourceCards = emptyRows, stewardPhiAwards = emptyRows, onPrepareCard, onListCard, marketListedAssetIds, onSendCard, onSendMaterial, onSendResource, onSendAsset, onUnpackResourceCard, onProposeTrade, incomingTrades, incomingAgreements, incomingAssets, onAcceptIncomingAsset, nativeTradeResults, onApproveTrade, onRecoverTrade, publicUsername, state, ...actions }: {
+export function WildsWalletTerminal({ threads, actor, fundingScope, resumeFunding, actionHistory, livingOperations, cards = emptyRows, cardConditions = emptyMap, materialLots = emptyRows, ledgerMaterialLots, inventoryCounts, nourishment, resourceLots = emptyRows, resourceCards = emptyRows, stewardPhiAwards = emptyRows, onPrepareCard, onListCard, marketListedAssetIds, onSendCard, onSendMaterial, onSendResource, onSendAsset, onUnpackResourceCard, onProposeTrade, incomingTrades, incomingAgreements, incomingAssets, onAcceptIncomingAsset, nativeTradeResults, onApproveTrade, onRecoverTrade, publicUsername, state, ...actions }: {
   fundingScope?: { keyId: string; ownerHandle: string };
   resumeFunding?: boolean;
   actionHistory?: readonly WildsActivityEntry[];
@@ -81,6 +81,8 @@ export function WildsWalletTerminal({ fundingScope, resumeFunding, actionHistory
   onRecoverTrade?: WildsWalletApproveTrade;
   nativeTradeResults?:Readonly<Record<string,WildsWalletTradeExchangeResult>>;
   materialLots?: readonly WildsMaterialLotV1[];
+  threads?:readonly import("../wilds-messenger-core").WildsConversation[];
+  actor?:string;
   ledgerMaterialLots?: readonly WildsMaterialLotV1[];
   stewardPhiAwards?: readonly WildsStewardPhiAwardV1[];
   onPrepareCard?: (asset: PortableCardAsset) => Promise<WildzPreparedIdentityOwnedCard>;
@@ -145,7 +147,7 @@ export function WildsWalletTerminal({ fundingScope, resumeFunding, actionHistory
         {state.page === "receive" ? <WildsWalletReceive key={JSON.stringify([state.identityKey, publicUsername])} publicUsername={publicUsername} state={state} onRequestReceive={actions.onRequestReceive} /> : null}
         {state.page === "assets" ? <WildsWalletAssets key={JSON.stringify([state.identityKey, publicUsername])} cards={cards} cardConditions={cardConditions} inventoryCounts={inventoryCounts} materialLots={materialLots} nourishment={nourishment} resourceLots={resourceLots} resourceCards={resourceCards} stewardPhiAwards={stewardPhiAwards} publicUsername={publicUsername} onSendAsset={onSendAsset} onUnpackResourceCard={onUnpackResourceCard} onOpenVaultCard={closeAllowed ? actions.onOpenVaultCard : undefined} onPrepareCard={onPrepareCard} onListCard={onListCard} marketListedAssetIds={marketListedAssetIds} onSendCard={onSendCard} onSendMaterial={onSendMaterial} onSendResource={onSendResource} state={state} /> : null}
         {state.page === "trade" ? <WildsWalletTrade key={publicUsername ?? "signed-out"} cards={cards} nourishment={nourishment} materialLots={materialLots} resourceLots={resourceLots} resourceCards={resourceCards} publicUsername={publicUsername} onProposeTrade={onProposeTrade} incomingTrades={incomingTrades} incomingAgreements={incomingAgreements} incomingAssets={incomingAssets} onAcceptIncomingAsset={onAcceptIncomingAsset} nativeTradeResults={nativeTradeResults} onApproveTrade={onApproveTrade} onRecoverTrade={onRecoverTrade} /> : null}
-        {state.page === "ledger" ? <WildsWalletLedger purchases={purchases} actionHistory={actionHistory} livingOperations={livingOperations} cards={cards} materialLots={ledgerMaterialLots ?? materialLots} resourceLots={resourceLots} nourishment={nourishment} resourceCards={resourceCards} state={state} stewardPhiAwards={stewardPhiAwards} /> : null}
+        {state.page === "ledger" ? <WildsWalletLedger threads={threads} actor={actor} purchases={purchases} actionHistory={actionHistory} livingOperations={livingOperations} cards={cards} materialLots={ledgerMaterialLots ?? materialLots} resourceLots={resourceLots} nourishment={nourishment} resourceCards={resourceCards} state={state} stewardPhiAwards={stewardPhiAwards} /> : null}
       </main>
       <footer><span>{`RECEIZ V${RECEIZ_SDK_VERSION} · PROOF-NATIVE CUSTODY`}</span><span>PRIVATE · NO-STORE</span></footer>
     </section>

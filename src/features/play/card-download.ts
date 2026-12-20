@@ -1,3 +1,14 @@
+// File sharing is also available on desktop Safari. A Save there is a
+// download. Touch-first browsers and iOS home-screen installs keep Files.
+export function usesMobileFilePicker() {
+  return (typeof navigator!=="undefined" && (navigator as Navigator & {standalone?:boolean}).standalone===true)
+    || (typeof window!=="undefined" && window.matchMedia?.("(pointer: coarse)").matches===true);
+}
+
+export function wasSaveCancelled(error:unknown) {
+  return error instanceof Error && (error.message==="wilds_native_save_cancelled" || error.name==="AbortError");
+}
+
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

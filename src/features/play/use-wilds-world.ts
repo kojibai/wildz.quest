@@ -823,7 +823,7 @@ export function useWildsWorld({onActivity, onAdmittedCommand, admitResourceSourc
     adoptServerWorld,
     adoptApplicationResourceWorld,
     currentApplicationResourceSource,
-    digBurrow: (request:WildsBurrowRequest,actorPosition:{x:number;y:number;z:number}) => post({type:"construction.burrow.dig",request,actorPosition,cardProofDigest:input.activeCard?.proof.digest??"",commandId:commandId("command:burrow")}),
+    digBurrow: (request:WildsBurrowRequest,actorPosition:{x:number;y:number;z:number;spaceId?:string}) => post({type:"construction.burrow.dig",request,actorPosition,cardProofDigest:input.activeCard?.proof.digest??"",commandId:commandId("command:burrow")}),
     createConstructionProject: (name: string, region: { x: number; z: number }) => post({ type: "construction.project.create", name, region, commandId: commandId("command:construction:project") }, null),
     placeConstructionComponent: (projectId: string, placement: WildsBlueprintPlacement, request: WildsConstructionPlacementRequest, actorPosition: { x: number; z: number }) => post({ type: "construction.component.place", projectId, placement, request, actorPosition, commandId: commandId("command:construction:place") }, null),
     adjustConstructionComponent: (componentId: string, componentHead: string, placement: WildsBlueprintPlacement, request: WildsConstructionPlacementRequest, actorPosition: {x:number;z:number}) => post({type: "construction.component.adjust", componentId, componentHead, placement, request, actorPosition, commandId: commandId("command:construction:adjust")}, null),

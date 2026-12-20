@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { downloadBlob } from "../play/card-export";
+import { downloadBlob, usesMobileFilePicker } from "../play/card-download";
 import { emitWildsPlaytestEvent } from "../play/wilds-playtest-events";
 import { identitySaveErrorMessage } from "./identity-save-error";
 
@@ -8,11 +8,6 @@ type PreparedDownload = { file: File; url: string; canShare: boolean };
 type SavePhase = "idle" | "working" | "ready" | "requested" | "handed" | "cancelled" | "error";
 
 const idleFeedback = { phase: "idle" as SavePhase, message: "", sequence: 0 };
-
-function usesMobileFilePicker() {
-  return (navigator as Navigator & { standalone?: boolean }).standalone === true
-    || window.matchMedia("(pointer: coarse)").matches;
-}
 
 function canShareFile(file: File) {
   try { return typeof navigator.share === "function" && navigator.canShare?.({ files: [file] }) === true; }
@@ -46,18 +41,18 @@ export function useIdentitySealDownload(active: boolean, owner: string, prepare?
     if (!scope || scope.file !== download) return;
     scope.busy = true;
     setBusy(true);
-    report("working", "Choose where to save your Identity Seal…");
+    report("working", "Choose where to save your Identity Record…");
     try {
       await navigator.share({ files: [download.file] });
       if (current.current !== scope) return;
-      report("handed", "Identity Seal handed to the selected destination.");
+      report("handed", "Your Identity Record was sent to the destination you chose.");
       emitWildsPlaytestEvent("identity-save", "success");
     } catch (cause) {
       if (current.current !== scope) return;
       if (cause instanceof Error && cause.name === "AbortError") {
-        report("cancelled", "Save cancelled. Your Identity Seal is ready to download.");
+        report("cancelled", "Save cancelled. Your Identity Record is ready to download.");
       } else {
-        report("error", "The file picker could not open. Use Download Identity Seal to keep the file.");
+        report("error", "The file picker could not open. Use Download Identity Record to keep the file.");
       }
       emitWildsPlaytestEvent("identity-save", "failure");
     } finally {
@@ -68,13 +63,13 @@ export function useIdentitySealDownload(active: boolean, owner: string, prepare?
   async function save() {
     const scope = current.current;
     if (!scope || scope.busy || !prepare) return;
-    if (!window.confirm("This Identity Seal stores this Receiz ID and full Wildz account continuity. Anyone who has it can authenticate this account. Save it now?")) {
+    if (!window.confirm("This Identity Record stores your Receiz ID and full Wildz account continuity. Anyone who has it can authenticate this account. Keep it private. Save now?")) {
       report("cancelled", "Save cancelled.");
       return;
     }
     scope.busy = true;
     setBusy(true);
-    report("working", "Preparing your Identity Seal…");
+    report("working", "Preparing your Identity Record…");
     emitWildsPlaytestEvent("identity-save", "start");
     try {
       const file = await prepare();
@@ -86,7 +81,7 @@ export function useIdentitySealDownload(active: boolean, owner: string, prepare?
       setPrepared(download);
       if (mobile) {
         if (download.canShare && navigator.userActivation?.isActive) await openFiles(download);
-        else report("ready", "Your Identity Seal is ready. Choose where to save it.");
+        else report("ready", "Your Identity Record is ready. Choose where to save it.");
       } else {
         downloadBlob(file, file.name);
         downloadRequested();
@@ -101,7 +96,7 @@ export function useIdentitySealDownload(active: boolean, owner: string, prepare?
   }
 
   function downloadRequested() {
-    report("requested", "Identity Seal download requested. Check your downloads.");
+    report("requested", "Identity Record download requested. Check your downloads.");
     emitWildsPlaytestEvent("identity-save", "success");
   }
 

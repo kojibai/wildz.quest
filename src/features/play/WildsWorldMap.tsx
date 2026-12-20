@@ -1,11 +1,13 @@
 "use client";
 import { visibleAtlas } from "./wilds-exploration-atlas";
 import { sampleWildsTerrainForMap } from "./wilds-map-terrain";
-import { worldCoordinate, type WorldPoint } from "./wilds-world-frame";
+import { projectWorldPoint, worldCoordinate, type WorldPoint } from "./wilds-world-frame";
 
 import { projectWildsCustomBuildingMap } from "./wilds-custom-building-map";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { GripHorizontal } from "lucide-react";
+import { caveName } from "./wilds-cave-chart";
+import { WildsCaveAtlas } from "./WildsCaveAtlas";
+import { Mountain, GripHorizontal } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Icons } from "@/components/icons";
 import { WILDS_REGION_SIZE, regionForPosition, type WildsPresence } from "./multiplayer-core";
@@ -101,7 +103,7 @@ function WildsWorldMapView({
   crewMapSource,
   atlasPresence,
   currentPosition,
-  explorationAtlas: heldAtlas,
+  explorationAtlas: heldAtlas, currentCave,
   onImportMap,
   remotePlayers,
   missionProgress,
@@ -110,6 +112,7 @@ function WildsWorldMapView({
   qualityProfile,
   reducedMotion,
   livingWorld,
+  pageVisible=true, sceneryClearance, kaiUPulse,
   ecologyKnowledge,
   bossKnowledge,
   trainers,
@@ -132,6 +135,7 @@ function WildsWorldMapView({
   crewMapSource?: WildsCrewMapSource;
   atlasPresence: WildsLiveAtlasPresence | null;
   currentPosition: WorldPoint;
+  currentCave?:string|null;
   explorationAtlas: WildsExplorationAtlas;
   onImportMap: (atlas: WildsExplorationAtlas) => void;
   remotePlayers: WildsPresence[];
@@ -141,6 +145,9 @@ function WildsWorldMapView({
   qualityProfile: WildsQualityProfile;
   reducedMotion: boolean;
   livingWorld?: WildsWorldProjection | null;
+  pageVisible?: boolean;
+  sceneryClearance?: readonly import("./wilds-build-scenery").WildsBuildSceneryFootprint[];
+  kaiUPulse?: number;
   ecologyKnowledge?: Record<string, WildsEcologyKnowledge>;
   bossKnowledge?: Record<string, WildsBossKnowledge>;
   trainers: readonly WildsTrainerProjection[];
@@ -158,7 +165,11 @@ function WildsWorldMapView({
 }) {
   const { x: playerX, z: playerZ } = currentPosition;
   const locationName = useMemo(() => describeWildsPoint({ x: playerX, z: playerZ }), [playerX, playerZ]);
-  const ownCrewMarkers = useWildsCrewMap(crewMapSource, open);
+  const [chart,setChart]=useState<string|null|undefined>();
+  const selectedCave=chart===undefined && !teleportMode ? currentCave : chart;
+  const underground=!!(selectedCave && heldAtlas.caves?.[selectedCave]);
+  const surfaceActive = open && pageVisible && !underground;
+  const ownCrewMarkers = useWildsCrewMap(crewMapSource, surfaceActive);
   const remoteCrewMarkers = useMemo(() => projectWildsRemoteRoamingMarkers(remotePlayers, "self"), [remotePlayers]);
   const crewMarkers = [...ownCrewMarkers, ...remoteCrewMarkers];
   const [zoom, setZoom] = useState<WildsAtlasZoom>("world");
@@ -294,6 +305,7 @@ function WildsWorldMapView({
   useEffect(() => {
     if (!open) {
       dismissInspector();
+      setChart(undefined);
       return;
     }
     previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -433,20 +445,37 @@ function WildsWorldMapView({
     >
       <header className="wilds-world-map-header">
         <div>
-          <span className="eyebrow">{directTeleport ? "Teleport with "+teleportCompanion : "Living world atlas"}</span>
-          <h2 id="wilds-world-map-title" ref={headingRef} tabIndex={-1}>{directTeleport ? "Tap a place to teleport" : locationName}</h2>
+          <span className="eyebrow">{directTeleport ? "Teleport with "+teleportCompanion : underground ? "Underground atlas" : "Living world atlas"}</span>
+          <h2 id="wilds-world-map-title" ref={headingRef} tabIndex={-1}>{directTeleport ? "Tap a place to teleport" : underground && selectedCave ? caveName(selectedCave) : locationName}</h2>
         </div>
-        <span ref={scaleBar} className="wilds-atlas-scale" title="Distance at map center" />
+        {heldAtlas.caves && !builder?.active && !teleportMode && <button className="wilds-world-map-close" type="button" aria-label={underground?"Show surface":"Explore cave maps"} aria-pressed={underground} onClick={()=>setChart(underground?null:currentCave??Object.keys(heldAtlas.caves!)[0])}><Mountain size={19}/></button>}
+        <span style={underground?{display:"none"}:undefined} ref={scaleBar} className="wilds-atlas-scale" title="Distance at map center" />
         <button aria-label="Close world map" className="wilds-world-map-close" disabled={riftBusy} onClick={onClose} type="button">
           <Icons.close aria-hidden="true" size={20} />
         </button>
       </header>
 
-      <div className="wilds-world-map-body">
+      {open && underground && selectedCave && <WildsCaveAtlas atlas={heldAtlas} selected={selectedCave} player={currentCave===selectedCave?currentPosition:undefined}
+        select={setChart} burrows={livingWorld?.burrows} showSurface={door=>{
+          setChart(null);
+          const landing=door && projectWorldPoint(door,currentPosition.origin);
+          if(landing && canInspect(landing)){
+            focusDistrict(landing);
+            inspectPoint(caveName(selectedCave),landing);
+          }
+        }} onImport={a=>{onImportMap(a);if(a.caves)setChart(Object.keys(a.caves)[0]);}}/>}
+      {/* A cave chart needs no second WebGL context. Keep an already visited
+          surface warm for the same bounded lifetime as the map. */}
+      {(surfaceActive || atlasReady) && <div className="wilds-world-map-body" inert={underground || undefined} style={underground?{visibility:"hidden"}:undefined}>
         <div className="wilds-atlas-stage">
           {riftBusy && <div className="wilds-prism-focus" aria-hidden="true"/>}
           <WildsAtlasCanvas
-            active={open}
+            active={surfaceActive}
+            discoveries={layers==="explore" && !builder?.active && !teleportMode ? heldAtlas : undefined}
+            onOpenCave={setChart}
+            sceneryClearance={sceneryClearance}
+            harvestedSources={livingWorld?.harvestedSources}
+            kaiUPulse={kaiUPulse}
             crewMarkers={crewMarkers}
             currentPosition={currentPosition}
             onSelectTerrain={inspectTerrain}
@@ -521,11 +550,12 @@ function WildsWorldMapView({
               <Icons.map aria-hidden="true" size={16} />
               Fit
             </button>
-            <WildsMapSharing atlas={heldAtlas} onImport={atlas => {
+            {!underground && <WildsMapSharing atlas={heldAtlas} onImport={atlas => {
               onImportMap(atlas);
+              if(atlas.caves){setChart(Object.keys(atlas.caves)[0]);return;}
               setZoom("world");
               setFitRequest(value => value + 1);
-            }} />
+            }} />}
           </div>
           </div>
           {trackedDestination ? <div className="wilds-atlas-destination"><Icons.map size={16} aria-hidden="true" /><button className="wilds-atlas-destination-focus" type="button" aria-label="Center map on tracked destination" onClick={() => { setDetailCenter(trackedDestination); focusPosition(trackedDestination); }}><strong>{trackedDestination.label}</strong><small>{wildsTrailDirection(currentPosition, trackedDestination)} · X {worldCoordinate({...trackedDestination,origin:currentPosition.origin},"x")} · Z {worldCoordinate({...trackedDestination,origin:currentPosition.origin},"z")}</small></button><button type="button" aria-label="Clear tracked destination" onClick={onClearDestination}><Icons.close size={16} /></button></div> : null}
@@ -628,7 +658,7 @@ function WildsWorldMapView({
           </aside>
         </div>
 
-      </div>
+      </div>}
     </div>
   ), document.body);
 }

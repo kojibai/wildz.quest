@@ -83,7 +83,6 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
       ? { ...lower.position, y: interiorGeometry.floors.find(floor => Math.abs(floor.center.x - lower.position.x) <= floor.halfExtents.x && Math.abs(floor.center.z - lower.position.z) <= floor.halfExtents.z)?.center.y ?? space.position.y }
       : null;
     return <group name="wilds-discovery-interior">
-      {crossing ? <hemisphereLight color="#a5ded2" groundColor="#6c6655" intensity={.68} /> : null}
       <CaveSurfaces boxes={interiorGeometry.walls.length?interiorGeometry.walls:naturalWalls} role="wall" player={player} elevation={elevation} />
       <CaveSurfaces boxes={interiorGeometry.floors} role="floor" player={player} elevation={elevation} />
       <CaveSurfaces boxes={interiorGeometry.ceilings} role="ceiling" player={player} elevation={elevation} />
@@ -94,13 +93,10 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
       {exit && lower ? <>
         <group position={[exit.x - player.x + (crossing ? nearUpper ? -.67 : 1.53 : 0), exit.y - elevation + 1, exit.z - player.z]} rotation={[0, crossing ? nearUpper ? Math.PI / 2 : -Math.PI / 2 : 0, 0]}>
           <CaveEntrance interior ringOnly={crossing} />
-          {!crossing ? <Html center zIndexRange={[20,0]}><span className="wilds-site-portal-control"><button onClick={(event) => { event.stopPropagation(); onPortal(lower.siteKey, "exit"); }} type="button">Return outside</button></span></Html> : null}
         </group>
       </> : null}
       {lower && crossing ? <FernveilPassageAction label={nearUpper ? 'Emerge on the cliff' : exit ? 'Return outside' : 'Leave cave'} onActivate={() => onPortal(lower.siteKey, 'exit')} />
-        : lower ? <Html fullscreen zIndexRange={[30, 0]}>
-        <div className="wilds-cave-exit-escape"><button aria-label="Leave cave and return outside" onClick={() => onPortal(lower.siteKey, "exit")} type="button">Leave cave</button></div>
-      </Html> : null}
+        : lower ? <FernveilPassageAction leaving label="Leave cave" onActivate={() => onPortal(lower.siteKey, "exit")} /> : null}
     </group>;
   }
   return <group name="wilds-discovery-sites">
@@ -133,8 +129,9 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
         {portal && approach.lod !== "distant" ? <>
           <group position={[portal.position.x - site.entrance.x - (crossing ? 1.4 : 0), portal.position.y - site.entrance.y + (crossing ? .34 : 1), portal.position.z - site.entrance.z]} rotation={[0, crossing ? Math.PI / 2 : 0, 0]}>
             <CaveEntrance dug={dug} ringOnly={crossing} />
-            {portalCue && !crossing ? <Html center zIndexRange={[20,0]}><span className="wilds-site-portal-control">{portalCue.action === "enter" ? <button onClick={(event) => { event.stopPropagation(); onPortal(site.key, "enter"); }} type="button">{`Enter ${site.family.replaceAll('-', ' ')}`}</button> : <span className="wilds-cave-entrance-cue">{portalCue.label}</span>}</span></Html> : null}
+            {portalCue && !crossing && portalCue.action !== "enter" ? <Html center zIndexRange={[20,0]}><span className="wilds-cave-entrance-cue">{portalCue.label}</span></Html> : null}
           </group>
+          {!crossing && portalCue?.action === "enter" ? <FernveilPassageAction label={`Enter ${site.family.replaceAll('-', ' ')}`} onActivate={() => onPortal(site.key, "enter")} /> : null}
           {crossing && portalCue ? portalCue.action === 'enter'
             ? <FernveilPassageAction label="Enter submerged passage" onActivate={() => onPortal(site.key, 'enter')} />
             : <FernveilPassageAction label="Swim behind the falls" distance={Math.ceil(portalDistance)} />
@@ -148,7 +145,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
 
 // Both states share the stage so the camera cannot carry the approach cue
 // through the wallet. Only the action accepts input.
-type FernveilPassageProps = { label: string } & ({ onActivate: () => void; distance?: never } | { distance: number; onActivate?: never });
+type FernveilPassageProps = { label: string; leaving?: boolean } & ({ onActivate: () => void; distance?: never } | { distance: number; onActivate?: never });
 function FernveilPassageAction(props: FernveilPassageProps) {
   const stage = useThree(({ gl }) => gl.domElement.closest('.wilds-stage'));
   return stage ? <Html>
@@ -156,10 +153,10 @@ function FernveilPassageAction(props: FernveilPassageProps) {
   </Html> : null;
 }
 
-function FernveilPassageContent({ stage, label, onActivate, distance }: { stage: Element } & FernveilPassageProps) {
+function FernveilPassageContent({ stage, label, onActivate, distance, leaving }: { stage: Element } & FernveilPassageProps) {
   return createPortal(
-    <div className="wilds-site-portal-control wilds-fernveil-passage-action" data-approach={onActivate ? undefined : ""}>
-      {onActivate ? <button type="button" onClick={(event) => { event.stopPropagation(); onActivate(); }}>{label}</button>
+    <div className="wilds-site-portal-control wilds-fernveil-passage-action" data-leaving={leaving || undefined} data-approach={onActivate ? undefined : ""}>
+      {onActivate ? <button aria-label={leaving ? "Leave cave and return outside" : undefined} type="button" onClick={(event) => { event.stopPropagation(); onActivate(); }}>{label}</button>
         : <span className="wilds-cave-entrance-cue"><span role="status">{label}</span><b>{distance} m</b></span>}
     </div>, stage);
 }
@@ -299,6 +296,6 @@ const CaveEntrance = memo(function CaveEntrance({ interior = false, dug = false,
       </mesh>)}
     </group> : null}
     <mesh geometry={geometry}><meshStandardMaterial map={texture} color="#70685a" roughness={.98} /></mesh>
-    {!ringOnly ? <mesh position={[0, 0, -.12]}><circleGeometry args={[1.01, 16]} /><meshBasicMaterial color={interior ? "#31463b" : "#020304"} side={THREE.FrontSide} /></mesh> : null}
+    {!ringOnly && !interior ? <mesh position={[0, 0, -.12]}><circleGeometry args={[1.01, 16]} /><meshBasicMaterial color="#020304" side={THREE.FrontSide} /></mesh> : null}
   </group>;
 });

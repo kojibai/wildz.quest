@@ -15,7 +15,7 @@ import { resolveWildsMultiplayerActor } from "@/lib/receiz/wilds-multiplayer-ser
 
 import { validateResourceOfferMessage } from '@/features/play/wilds-resource-messaging';
 import { decodeWildsPortableClaim } from '@/features/play/wilds-portable-claim';
-import { sameWildzPlayerCoordinate } from '@/lib/receiz/wildz-player-coordinate';
+import { parseWildzPlayerCoordinate, sameWildzPlayerCoordinate } from '@/lib/receiz/wildz-player-coordinate';
 import { createReceizCommerceAdapter } from '@/lib/receiz/adapter';
 import { validateWildsWalletTradeMessage, wildsWalletTradeMessageId } from "@/features/play/wallet/wilds-wallet-trade-messaging";
 import { admitWildsWalletStagedTradeMessage, wildsWalletStagedTradeMessageId } from "@/features/play/wallet/wilds-wallet-staged-trade-messaging";
@@ -74,6 +74,19 @@ export async function POST(request: NextRequest) {
     const peer = peerFrom(body.peer);
     const action = body.action;
     let marketOfferContext;
+    if(action==='print-offer'){
+      const buyerHandle=parseWildzPlayerCoordinate(actor.handle)?.profileHandle;
+      const ownerHandle=parseWildzPlayerCoordinate(peer.handle)?.profileHandle;
+      if(actor.practice || !buyerHandle || !ownerHandle || peer.id!==ownerHandle)throw Error("receiz_wallet_authority_required");
+      const {digest,title,priceUsdCents,offerId}=body;
+      if(typeof digest!=="string")throw Error("wildz_market_offer_invalid");
+      marketOfferContext=admitWildzMarketOfferMessage({kind:"market-offer",offer:{
+        schema:"wildz.print-offer.v1",assetId:"print:"+digest,proofDigest:"sha256:"+digest,offerId,title,
+        buyerHandle,ownerHandle,priceUsdCents,claimHead:null,claimKaiUPulse:null
+      }},actor.handle,peer.handle);
+      body.clientMessageId=wildzMarketOfferMessageId(marketOfferContext);
+      body.message="Offer for one signed copy of “"+marketOfferContext.offer.title+"”.";
+    }
     if(action==='market-offer'){
       if(actor.practice)throw Error('receiz_wallet_authority_required');
       marketOfferContext=admitWildzMarketOfferMessage(body.context,actor.handle,peer.handle);

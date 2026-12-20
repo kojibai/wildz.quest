@@ -254,12 +254,19 @@ export function WildsEnvironment({
   const bushes = useMemo(() => outer ? placements(tiles, "bushCount", 211, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,p.scale)) : EMPTY_PLACEMENTS, [outer, qualityProfile.foliage, tiles,sceneryClearance]);
   const flowers = useMemo(() => outer ? placements(tiles, "flowerCount", 401, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,.2)) : EMPTY_PLACEMENTS, [outer, qualityProfile.foliage, tiles,sceneryClearance]);
 
+  // Keep just the current ground patch while stepping through its doorway.
+  // Never generate outside geometry on a cold interior restore, or chase a
+  // player into deeper chambers. Hidden ground cannot receive a building tap.
+  const doorway = useRef<React.ComponentProps<typeof GroundField> | null>(null);
+  const patch = outer ? {centerX,centerZ,color:tiles[12]?.ground.base ?? "#4f9254",player,qualityProfile,terrainElevation,terrainPads}
+    : doorway.current && Math.hypot(doorway.current.player.x-player.x,doorway.current.player.z-player.z)<16 ? doorway.current : null;
+  useLayoutEffect(()=>{doorway.current=patch;});
   return (
     <group>
-      <group name="world-layer-play">
-        {outer ? <>
-          <GroundField centerX={centerX} centerZ={centerZ} color={tiles[12]?.ground.base ?? "#4f9254"} player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} terrainPads={terrainPads} />
-          <WorldWatercourses player={player} qualityProfile={qualityProfile} terrainElevation={terrainElevation} />
+      <group name="world-layer-play" visible={outer} raycast={outer ? THREE.Group.prototype.raycast : stopHiddenGroundRay}>
+        {patch ? <>
+          <GroundField {...patch} paused={!outer} />
+          <WorldWatercourses player={patch.player} qualityProfile={patch.qualityProfile} terrainElevation={patch.terrainElevation} paused={!outer} />
         </> : null}
       </group>
       <group name="world-layer-mid">
@@ -469,9 +476,10 @@ function mergeDisposableGeometries(parts: THREE.BufferGeometry[]) {
   }
 }
 
-function WorldWatercourses({ player, qualityProfile, terrainElevation }: { player: PlayState["player"]; qualityProfile: WildsQualityProfile; terrainElevation: number }) {
+function stopHiddenGroundRay(){return false;}
+function WorldWatercourses({ player, qualityProfile, terrainElevation, paused }: { paused:boolean; player: PlayState["player"]; qualityProfile: WildsQualityProfile; terrainElevation: number }) {
   const river = useMemo(() => createWildsWaterSurface(true), []);
-  useFrame(({ clock, scene }) => river.update(0, 0, qualityProfile.reducedMotion ? 0 : clock.elapsedTime, scene, foliageWindForScene(scene), wildsFieldForScene(scene), player));
+  useFrame(({ clock, scene }) => !paused && river.update(0, 0, qualityProfile.reducedMotion ? 0 : clock.elapsedTime, scene, foliageWindForScene(scene), wildsFieldForScene(scene), player));
   const geometry = useMemo(() => terrainRibbonGeometry([
     { x: 148, z: -118 }, { x: 116, z: -88 }, { x: 82, z: -61 }, { x: 48, z: -34 },
     { x: 18, z: -12 }, { x: 4, z: 2 }, { x: -21, z: 31 }, { x: -55, z: 66 },
@@ -485,7 +493,7 @@ function WorldWatercourses({ player, qualityProfile, terrainElevation }: { playe
   </group>;
 }
 
-function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainElevation, terrainPads }: { centerX: number; centerZ: number; color: string; player: PlayState["player"]; qualityProfile: WildsQualityProfile; terrainElevation: number; terrainPads: readonly WildsConstructionTerrainPad[] }) {
+function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainElevation, terrainPads, paused }: { paused?:boolean; centerX: number; centerZ: number; color: string; player: PlayState["player"]; qualityProfile: WildsQualityProfile; terrainElevation: number; terrainPads: readonly WildsConstructionTerrainPad[] }) {
   const readability = useWildsReadability();
   const terrainRadius = qualityProfile.tier === "low" ? 2 : qualityProfile.tier === "medium" ? 3 : 4;
   const buildWildsTerrainPatchProjection = useMemo(createWildsTerrainPatchStream, []);
@@ -514,6 +522,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     return biome.multiply(new THREE.Color("#d5efe0")).multiplyScalar(2.1);
   }, [color]);
   useFrame(({ scene }) => {
+    if (paused) return;
     const material = loam.current;
     if (!material) return;
     const field = wildsFieldForScene(scene);
@@ -536,12 +545,13 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     >
       <meshStandardMaterial ref={loam} onBeforeCompile={groundWeather.compile} color={terrainTint} emissive="#183d28" emissiveIntensity={.06 + readability.darkness * .16} map={terrainMap} vertexColors roughness={0.96} />
     </mesh>
-    <TerrainWaterField groundPositions={geometry.positions} centerX={centerX} centerZ={centerZ} player={player}
+    <TerrainWaterField paused={paused} groundPositions={geometry.positions} centerX={centerX} centerZ={centerZ} player={player}
       qualityProfile={qualityProfile} terrainElevation={terrainElevation} terrainPads={terrainPads} />
   </>;
 }
 
-function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainElevation, terrainPads, groundPositions }: {
+function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainElevation, terrainPads, groundPositions, paused }: {
+  paused?:boolean;
   groundPositions: Float32Array;
   centerX: number;
   centerZ: number;
@@ -571,7 +581,7 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
     return surface;
   }, [qualityProfile.tier, water]);
   useEffect(() => () => material.dispose(), [material]);
-  useFrame(({ clock, scene }) => water.update(projection.origin.x, projection.origin.z,
+  useFrame(({ clock, scene }) => !paused && water.update(projection.origin.x, projection.origin.z,
     qualityProfile.reducedMotion ? 0 : clock.elapsedTime, scene, foliageWindForScene(scene), wildsFieldForScene(scene), player));
   useEffect(()=>()=>{shallowGeometry.dispose();deepGeometry.dispose();},[shallowGeometry,deepGeometry]);
   const position: [number, number, number] = [

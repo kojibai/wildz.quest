@@ -201,7 +201,7 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
             <div><dt>Sealed</dt><dd>{asset.proof.sealedAt}</dd></div>
           </dl>
           {proofDetailsOpen ? <pre aria-label="Complete canonical card proof">{dossier.canonicalProofJson}</pre> : null}
-          {pngProof ? <dl className="wilds-png-proof-meta"><div><dt>PNG schema</dt><dd>{pngProof.schema}</dd></div><div><dt>PNG image digest</dt><dd>{pngProof.imageDigest}</dd></div></dl> : null}
+          {pngProof ? <dl className="wilds-png-proof-meta"><div><dt>Card format</dt><dd>{pngProof.schema}</dd></div><div><dt>Image fingerprint</dt><dd>{pngProof.imageDigest}</dd></div></dl> : null}
           <div className="wilds-card-proof-actions">
             <button onClick={async () => {
               try {
@@ -218,13 +218,13 @@ export function WildsCardBack({ asset, origin, qr, condition, onSaveProof }: { a
                 const {portableCardPngBlob,readPortableCardFromPng}=await import("./card-export");
                 const blob = await portableCardPngBlob(asset);
                 setPngProof(readPortableCardFromPng(new Uint8Array(await blob.arrayBuffer())));
-                setCopyStatus("Exact PNG proof metadata generated from the rendered pixels.");
+                setCopyStatus("The fingerprint of this exact card image is ready.");
               } catch {
-                setCopyStatus("PNG proof metadata could not be generated on this device.");
+                setCopyStatus("Couldn’t read this card’s fingerprint here.");
               } finally {
                 setGeneratingPngProof(false);
               }
-            }} type="button">{generatingPngProof ? "Generating…" : "Generate exact PNG proof metadata"}</button>
+            }} type="button">{generatingPngProof ? "Generating…" : "Show image fingerprint"}</button>
           </div>
           <p aria-live="polite">{copyStatus}</p>
         </details>

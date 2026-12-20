@@ -3,13 +3,14 @@
 import {admitWildzMarketOfferMessage,wildzMarketOfferMessageId,type WildzMarketOfferMessage} from '../market/wildz-market-offers';
 import { admitWildsWalletResourceSourceMessageV128, wildsWalletResourceSourceMessageIdV128, type WildsWalletResourceSourceMessageV128 } from "./wallet/wilds-wallet-resource-source-messaging-v128";
 
+import {defaultContinuityDatabase as messageCache} from "../../lib/receiz/wildz-active-identity";
 import { registerMessagePush, supportsMessagePush, readMessagePushConfig, type MessagePushConfig, WILDZ_MESSAGE_PUSH } from "@/features/pwa/message-push-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   wildsConversationId,
   wildsDirectMessageId,
   wildsConversationSummary,
-  mergeWildsConversations,
+  retainWildsMessages, mergeWildsConversations,
   mergeWildsConversationHistory,
   mergeWildsGroupRooms,
   type WildsConversation,
@@ -61,7 +62,8 @@ function writeCache(actorId: string, peers: WildsMessengerParticipant[], convers
   try {
     window.localStorage.setItem(messengerStorageKey(actorId), JSON.stringify({
       peers: peers.slice(0, 80),
-      conversations: conversations.slice(0, 80).map((conversation) => ({ ...conversation, messages: conversation.messages.slice(-120) })),
+      conversations: conversations.slice(-80).map((conversation) => ({ ...conversation,
+        messages: conversation.messages.slice(-120).filter(message=>!message.context && !message.nativeOriginal) })),
       rooms: rooms.slice(0, 40).map((room) => ({ ...room, messages: room.messages.slice(-120) }))
     }));
   } catch {
@@ -149,9 +151,32 @@ export function useWildsMessenger(input: {
     conversationsRef.current=cache.conversations.filter(thread=>thread.participants.some(participant=>participant.id===input.selfId));
     setCacheActor(input.selfId);
     setPeers(cache.peers);
-    setConversations(cache.conversations);
+    setConversations(conversationsRef.current);
+    const actor=input.selfId;
+    if(actor)void messageCache.read<WildsConversation[]>("meta",messengerStorageKey(actor)).then(held=>{
+      if(hydratedActorRef.current!==actor || !held?.length)return;
+      const own=held.filter(thread=>thread.participants.some(p=>p.id===actor));
+      setConversations(current=>hydratedActorRef.current===actor ? mergeWildsConversationHistory(own,current) : current);
+    }).catch(()=>{});
     setRooms(cache.rooms);
   }, [input.selfId]);
+
+  // Keep the admitted context on disk, away from synchronous Web Storage.
+  // Merge within the transaction so a second tab cannot discard an offer.
+  useEffect(()=>{
+    const actor=input.selfId;
+    if(!actor || cacheActor!==actor || !conversations.length)return;
+    const held=conversations.filter(thread=>thread.participants.some(p=>p.id===actor) &&
+      thread.messages.some(message=>message.context || message.nativeOriginal))
+      .map(thread=>({...thread,messages:retainWildsMessages(thread.messages,120)}));
+    if(!held.length)return;
+    const key=messengerStorageKey(actor);
+    void messageCache.transaction(["meta"],"readwrite",async tx=>{
+      const prior=await tx.get<WildsConversation[]>("meta",key) ?? [];
+      const next=mergeWildsConversationHistory(prior,held);
+      await tx.put("meta",next.map(thread=>({...thread,messages:retainWildsMessages(thread.messages,120)})),key);
+    }).catch(()=>{ /* The source inbox can still recover the exact exchange. */ });
+  },[cacheActor,conversations,input.selfId]);
 
   // Movement and new timestamps are not contact changes. Reusing the list also
   // keeps the archive effect from serializing every chat on each walking packet.

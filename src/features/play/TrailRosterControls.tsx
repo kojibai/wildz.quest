@@ -61,14 +61,16 @@ export function TrailFavorites({stars,selected,filter,change}:{
   </div>;
 }
 
-export function TrailReserve({cards,owner,conditions,leader,supports,assign}:{
+export function TrailReserve({cards,owner,conditions,leader,supports,assign,promote}:{
   cards:readonly PortableCardAsset[];owner:string;conditions:HeldConditions;leader?:string;
+  promote?:(id:string)=>void;
   supports:readonly (string|null)[];assign:(slot:0|1,id:string|null)=>void;
 }){
   const stars=useTrailStars(owner);
   const [filter,setFilter]=useState<TrailFilter>("All");
   const [query,setQuery]=useState("");
   const [page,setPage]=useState(0);
+  const [choosingLead,setChoosingLead]=useState(false);
   const [replace,setReplace]=useState<0|1>(0);
   const find=useMemo(()=>trailRoster(cards,conditions),[cards,conditions]);
   const matches=useMemo(()=>find(query,filter,stars.ids,leader),[query,filter,stars.ids,leader,find]);
@@ -76,21 +78,28 @@ export function TrailReserve({cards,owner,conditions,leader,supports,assign}:{
   const current=Math.min(page,pages-1);
   const slot=supports[0]===null?0:supports[1]===null?1:replace;
   return <section className="wilds-heartbeat-reserve" aria-label="Choose Trail Pack supports">
-    <small>Choose support companions · {matches.length.toLocaleString("en-US")}</small>
+    {promote && <section className={css.row}>
+      <button type="button" className={css.button} aria-pressed={!choosingLead} onClick={()=>setChoosingLead(false)}>Assign support</button>
+      <button type="button" className={css.button} aria-pressed={choosingLead} onClick={()=>setChoosingLead(true)}>Change leader</button>
+    </section>}
+    <small>{choosingLead?"Choose your next leader":"Choose support companions"} · {matches.length.toLocaleString("en-US")}</small>
     <section className={css.row}>
-      <input type="search" value={query} aria-label="Find a support companion" placeholder="Name, ability, trait…" onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
+      <input type="search" value={query} aria-label={choosingLead?"Find a leader":"Find a support companion"} placeholder="Name, ability, trait…" onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
       <TrailFilterControl value={filter} change={v=>{setFilter(v);setPage(0);}}/>
     </section>
-    {supports[0] && supports[1] && <section className={css.row}>
+    {!choosingLead && supports[0] && supports[1] && <section className={css.row}>
       {([0,1] as const).map(n=><button key={n} className={css.button} aria-pressed={replace===n} type="button" onClick={()=>setReplace(n)}>Replace slot {n+1}</button>)}
     </section>}
     <div key={current+":"+filter+":"+query}>
       {matches.slice(current*12,current*12+12).map(card=>{
         const index=supports.indexOf(card.id);
         const selected=index>=0;
-        return <button key={card.id} type="button" aria-pressed={selected}
-          aria-label={selected?"Remove "+card.manifest.name+" from slot "+(index+1):"Choose "+card.manifest.name+" for slot "+(slot+1)}
-          onClick={()=>assign(selected?index as 0|1:slot,selected?null:card.id)}>
+        return <button key={card.id} type="button" aria-pressed={choosingLead?undefined:selected}
+          aria-label={choosingLead?"Lead with "+card.manifest.name:selected?"Remove "+card.manifest.name+" from slot "+(index+1):"Choose "+card.manifest.name+" for slot "+(slot+1)}
+          onClick={()=>{
+            if(choosingLead && promote){promote(card.id);setChoosingLead(false);return;}
+            assign(selected?index as 0|1:slot,selected?null:card.id);
+          }}>
           <WildsCreatureThumbnail asset={card}/><span>{selected?(index+1)+" · ":stars.ids.has(card.id)?"★ ":""}{card.manifest.name}</span>
         </button>;
       })}

@@ -269,6 +269,8 @@ describe("Receiz Wilds rendering contract", () => {
     assert.match(statusHud, /BEAT:STEP:PULSE/);
     assert.match(statusHud, /className="wilds-kai-command-pill"/);
     assert.match(campaign, /setRequestedCommand\("commandCenter"\)/);
+    assert.match(campaign, /const setRequestedCommand = \(key: WildsCommandKey\) => \{[\s\S]*?dispatchStageOverlay\(\{type:"panel",key\}\)/);
+    assert.doesNotMatch(campaign, /requestedCommand=\{/);
     assert.match(campaign, /onOpenMap=\{openWorldMap\}/);
     assert.match(referenceHud, /<WildzMinimap[\s\S]*onOpen=\{onOpenMap\}/);
     assert.match(minimap, /<button[\s\S]*aria-label=\{`Open world map\./);
@@ -682,7 +684,7 @@ describe("Receiz Wilds rendering contract", () => {
     assert.match(cardBack, /Complete offline proof/);
     assert.match(cardBack, /Copy canonical proof/);
     assert.match(cardBack, /Download canonical proof/);
-    assert.match(cardBack, /Generate exact PNG proof metadata/);
+    assert.match(cardBack, /portableCardPngBlob\(asset\)[\s\S]*setPngProof\(readPortableCardFromPng[\s\S]*Show image fingerprint/);
     assert.match(cardBack, /Permanent death record/);
     assert.match(cardBack, /Death recorded/);
     assert.match(cardBack, /aria-live="polite"/);

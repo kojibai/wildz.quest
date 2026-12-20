@@ -90,6 +90,7 @@ import {
   createInitialWildsExplorationAtlas,
   discoverWildsExplorationSite,
   normalizeWildsExplorationAtlas,
+  chartWildsCave,
   revealWildsExplorationAt,
   type WildsExplorationAtlas
 } from "./wilds-exploration-atlas";
@@ -921,7 +922,7 @@ function restorePlayStateSource(
       energy: isPlayerBreaths(saved.playerBreaths) ? playerBreathEnergy(saved.playerBreaths) : Math.max(0,Math.min(100,typeof saved.energy==='number'&&Number.isFinite(saved.energy)?saved.energy:84)),
       player: restoredPlayer,
       siteSpace: restoreOwnedConstructionGround(restoredSiteSpace, restoredWorldAdditions, saved.siteSpace, restoredPlayer.origin),
-      explorationAtlas: normalizeWildsExplorationAtlas(sourceAtlas ?? saved.explorationAtlas, restoredPlayer),
+      explorationAtlas: chartWildsCave(normalizeWildsExplorationAtlas(sourceAtlas ?? saved.explorationAtlas, restoredPlayer),restoredSiteSpace.siteKey,restoredSiteSpace.position),
       ownedWorldAdditions: restoredWorldAdditions,
       missionProgress: !foreignExplorer && typeof saved.missionProgress === "number" && Number.isFinite(saved.missionProgress)
         ? Math.max(0, Math.min(99, Math.floor(saved.missionProgress)))
@@ -2094,9 +2095,9 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
 
   if (input.type === "import-card") {
     const source = input.asset;
-    if (!verifyAndAdmitWildsCard(source)) return { ...state, lastEvent: "That PNG did not pass the offline card verifier." };
+    if (!verifyAndAdmitWildsCard(source)) return { ...state, lastEvent: "This card couldn’t be verified. Choose the original card." };
     const asset = isLivingCardAsset(source) ? source : admitLegacyCard(source, source.manifest.capturedAt);
-    if (asset !== source && !verifyAndAdmitWildsCard(asset)) return { ...state, lastEvent: "That PNG did not pass the offline card verifier." };
+    if (asset !== source && !verifyAndAdmitWildsCard(asset)) return { ...state, lastEvent: "This card couldn’t be verified. Choose the original card." };
     const importedCondition = state.adventureConditions[asset.id]
       ?? currentCreatureHistoryProjection(asset).condition;
     const importedConditions = {
@@ -2595,13 +2596,16 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       : exitWildsSiteRuntime(input.siteRuntime, currentSpace, input.siteKey)
         ?? forceExitWildsSiteRuntime(input.siteRuntime, currentSpace, input.siteKey);
     if (!nextSpace) return state;
+    const visited = discoverWildsExplorationSite(state.explorationAtlas, nextSpace.siteKey ?? currentSpace.siteKey ?? input.siteKey);
+    const entrance = input.direction === "enter" && input.siteRuntime.physical.portals.find(p=>p.siteKey===input.siteKey);
+    const chart = entrance ? chartWildsCave(visited,nextSpace.siteKey,entrance.position) : visited;
     return {
       ...state,
       activeAction: "explore",
       partyTravelRevision: nextWildsPartyTravelRevision(state.partyTravelRevision),
       player: { ...state.player, x: nextSpace.position.x, z: nextSpace.position.z },
       siteSpace: nextSpace,
-      explorationAtlas: discoverWildsExplorationSite(state.explorationAtlas, nextSpace.siteKey ?? currentSpace.siteKey ?? input.siteKey),
+      explorationAtlas: chartWildsCave(chart,nextSpace.siteKey,nextSpace.position),
       lastEvent: input.direction === "enter" ? "Entered a persistent hidden world site." : "Returned to the living outer world."
     };
   }
@@ -2725,7 +2729,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     }
     const previousRegion = regionForPosition(state.player);
     const nextRegion = regionForPosition(nextPlayer);
-    let explorationAtlas = previousRegion.x === nextRegion.x && previousRegion.z === nextRegion.z
+    let explorationAtlas = currentSpace.spaceId !== "wildz.space.outer.v1" ? chartWildsCave(state.explorationAtlas,currentSpace.siteKey,nextPlayer) : previousRegion.x === nextRegion.x && previousRegion.z === nextRegion.z
       ? state.explorationAtlas
       : revealWildsExplorationAt(state.explorationAtlas, nextPlayer);
     if (input.siteRuntime) {

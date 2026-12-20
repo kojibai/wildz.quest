@@ -3,6 +3,9 @@ import { worldDistance, type WorldPoint } from "./wilds-world-frame";
 import { selectJourneyMemory, asksAboutJourney, isSummitMemory, sanitizeWildsJourney, journeyScene, type JourneyScene, type WildsJourneyMemory } from "./wilds-journey";
 import type { CreatureBrainProjection } from "./creature-consciousness";
 import type { TrailConversation } from "./creature-conversation";
+import { variation } from "./creature-interests";
+import { questions, reflections } from "./creature-phrasing";
+import { interests } from "./creature-interest-lines";
 
 // A small set of present observations, never an inventory, command or history.
 // Keep the scene closed to user-provided labels and arbitrary model instructions.
@@ -222,5 +225,23 @@ export function trailAnswers(brain:CreatureBrainProjection, message:string, scen
     has("ground-rock") ? "There's a stretch of rock here." : has("ground-grass") ? "I see grass along this stretch." :
     has("ground-trail") ? "There's a trail right here." : has("ground-sand") ? "There's sand here." :
     has("ground-soil") ? "I can see bare earth." : undefined;
-  if (view) return [view + " " + together, view + " What catches your eye?"];
+  if (view) {
+    // Repeated looks can exhaust the two usual answers before the terrain
+    // changes. Keep the observed fact and vary the invitation. Each sentence
+    // can use the companion's existing voice pack and normal reply admission.
+    const offset = variation(brain.performance.neuralInterface.seed, 91, brain.memory.observedTurns.length);
+    const answers: string[] = [];
+    if (!brain.memory.observedTurns.at(-1)?.creatureText.startsWith(view)) answers.push(view + " " + together);
+    const place = has("indoors") ? "cave" : has("in-flight") ? "mountain-pass" :
+      has("shallow-water") || has("deep-water") || scene?.conditions === "underwater" ? "spring" :
+      has("ground-rock") ? "ruin" : has("ground-grass") || has("ground-trail") || has("ground-sand") ? "hidden-valley" : undefined;
+    const interest = interests.find(item => item.place === place);
+    if (interest) {
+      answers.push(view + " " + interest.thought);
+      if (place === "hidden-valley") answers.push(view + " " + interest.offer);
+    }
+    answers.push(view + " What catches your eye?", view + " " + reflections.find(item=>item.place==="ruin")!.reason);
+    for (let i=0; i<questions.length; i++) answers.push(view + " " + questions[(offset+i)%questions.length]);
+    return answers;
+  }
 }

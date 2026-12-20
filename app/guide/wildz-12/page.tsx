@@ -58,7 +58,7 @@ export default function ReleasePage() {
       <section>
         <p className={styles.label}>04 &nbsp; / &nbsp; Creature cards</p>
         <h2>Keep the one you met.</h2>
-        <p>Train, battle and raise a family. Save a verified creature card from your Vault and carry its recorded history with it. Share a public card link to show a friend. Your private Identity Seal restores your account and belongs somewhere safe.</p>
+        <p>Train, battle and raise a family. Save a verified creature card from your Vault and carry its recorded history with it. Share a public card link to show a friend. Your private Identity Record restores your account and belongs somewhere safe.</p>
         <p>Open Market from the trail to browse cards and offers. An estimated dollar value and a seller’s asking price can differ. Live listings, trades and payments require a connection.</p>
       </section>
       <section>

@@ -60,6 +60,8 @@ export function WildsAtmosphere({
   expression,
   nightRig,
   submerged,
+  caveLight = false,
+  crossing = false,
   interior = false
 }: {
   room?: React.RefObject<number>;
@@ -71,6 +73,8 @@ export function WildsAtmosphere({
   expression: KaiWorldExpression;
   nightRig: WildsNightRig;
   submerged?: React.RefObject<boolean>;
+  caveLight?: boolean;
+  crossing?: boolean;
   interior?: boolean;
 }) {
   const readability = useWildsReadability();
@@ -98,22 +102,21 @@ export function WildsAtmosphere({
   useLayoutEffect(() => { previous.current = -1; }, [daylight, baseFill, interior, expression.night.amount]);
   useFrame(() => {
     const mix = room?.current ?? 0;
-    if (!fill.current || mix === previous.current) return;
+    if (interior || !fill.current || mix === previous.current) return;
     previous.current = mix;
     fill.current.color.copy(daylight).lerp(lamplight, .68 * mix);
     fill.current.intensity = baseFill + mix * (.17 + .68 * expression.night.amount);
   });
-  if (interior) return <group name="cave-local-lighting">
-    <ambientLight intensity={.012} color="#5b6770" />
-    <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
-  </group>;
+  // Stable light counts let actors keep their compiled shaders on both
+  // sides of a doorway. Block sunlight and stop shadow-map work below ground.
   return (
-    <group name={`verdant-atmosphere-${biome.weather}`}>
-      <hemisphereLight color={skyLight} groundColor={groundLight} intensity={(expression.lighting.hemisphere + .5 - .24 * expression.night.amount) * biome.luminosity * (1 - readability.darkness * 0.42)} />
+    <group name={interior ? "cave-local-lighting" : `verdant-atmosphere-${biome.weather}`}>
+      <hemisphereLight color={interior ? crossing ? "#a5ded2" : "#fae5c8" : skyLight} groundColor={interior ? crossing ? "#6c6655" : "#a78979" : groundLight} intensity={interior ? (caveLight ? .85 : crossing ? .68 : .012) : (expression.lighting.hemisphere + .5 - .24 * expression.night.amount) * biome.luminosity * (1 - readability.darkness * 0.42)} />
       <directionalLight
         castShadow
         color={celestialKey.color}
-        intensity={celestialKey.intensity * biome.luminosity * (1 - readability.darkness * 0.32)}
+        shadow-autoUpdate={!interior}
+        intensity={interior ? 0 : celestialKey.intensity * biome.luminosity * (1 - readability.darkness * 0.32)}
         position={celestialKey.position}
         shadow-intensity={expression.lighting.shadow}
         shadow-normalBias={.015}
@@ -125,12 +128,21 @@ export function WildsAtmosphere({
         shadow-mapSize-height={qualityProfile.shadowMapSize}
         shadow-mapSize-width={qualityProfile.shadowMapSize}
       />
-      <directionalLight ref={fill} color={fillColor} intensity={baseFill}
+      <directionalLight ref={fill} color={fillColor} intensity={interior ? 0 : baseFill}
         position={[3 - celestialKey.position[0] * .38, 4, 6 - celestialKey.position[2] * .38]} />
+      {/* The outdoor landmark pair leaves with the landscape. Reuse those
+          two light slots for local bounce so skinned actors keep the same
+          shader variant, even when entering with an unlit companion. */}
+      {interior && <>
+        <pointLight color="#ffdfb6" position={[0,3.1,0]} distance={10} intensity={caveLight ? 6 : 0} />
+        <pointLight color="#9edfd4" position={[0,.28,0]} distance={5} intensity={caveLight ? .48 : 0} />
+      </>}
       <WildsLantern intensity={nightRig.lanternIntensity} qualityTier={qualityProfile.tier} visible={nightRig.lanternVisible} />
+      {!interior && <>
       <SunShafts room={room} color={expression.sun.color} strength={(biome.weather === "sun-shower" ? 1 : 0.68) * expression.sun.intensity * (1 - readability.darkness)} />
       <PollenDrift player={player} interior={interior} room={room} submerged={submerged} count={Math.max(10, Math.round(34 * qualityProfile.particles))} speed={expression.particles.speed} tint={expression.accent} weather={biome.weather} />
       {hot ? <FoliageSurge /> : null}
+      </>}
     </group>
   );
 }

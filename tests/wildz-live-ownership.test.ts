@@ -38,10 +38,12 @@ test("polls and notifications cannot overlap; rejected refresh permits the next 
   const stop = startWildzLiveOwnershipRefresh({ ...env, refresh: async () => {
     calls++; if (calls === 1) await new Promise<void>((_resolve, fail) => { reject = fail; });
   } });
-  await flush(); env.tick(); env.notifications.dispatchEvent(new Event(WILDZ_OWNERSHIP_REFRESH_EVENT));
+  await flush(); env.tick();
+  for(let i=0;i<10;i++)env.notifications.dispatchEvent(new Event(WILDZ_OWNERSHIP_REFRESH_EVENT));
   await flush(); assert.equal(calls, 1);
   reject(new Error("temporarily offline")); await flush();
-  env.tick(); await flush(); assert.equal(calls, 2);
+  assert.equal(calls, 2, "coalesce the hints into one immediate follow-up");
+  env.tick(); await flush(); assert.equal(calls, 3);
   stop();
 });
 

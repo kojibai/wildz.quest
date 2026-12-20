@@ -101,6 +101,10 @@
 }
 .panel .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); align-items: start; gap: 12px; }
 .card {
+  /* Keep the full artwork and controls in the document while allowing
+     the browser to skip layout and paint for distant rows. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 275px;
   min-width: 0;
   margin: 0;
   padding: 12px;

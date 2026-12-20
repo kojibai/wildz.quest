@@ -30,13 +30,13 @@ async function openOriginal(original: ReceizPortableSealedArtifactV124) {
   if (!original || Object.keys(original).sort().join(",") !== "artifactSha256,exactBytesB64u,filename,mimeType,payloadSha256,schema"
     || original.schema !== "receiz.sealed-artifact-bytes.v124" || !SHA.test(original.artifactSha256) || !SHA.test(original.payloadSha256)
     || typeof original.exactBytesB64u !== "string" || !/^[A-Za-z0-9_-]+$/.test(original.exactBytesB64u) || original.exactBytesB64u.length > Math.ceil(MAX_ORIGINAL_BYTES * 4 / 3)
-    || typeof original.filename !== "string" || !original.filename || original.filename.length > 256 || typeof original.mimeType !== "string" || !original.mimeType || original.mimeType.length > 128) throw Error("An exact, bounded Identity Seal Original is required for peer consent.");
+    || typeof original.filename !== "string" || !original.filename || original.filename.length > 256 || typeof original.mimeType !== "string" || !original.mimeType || original.mimeType.length > 128) throw Error("An exact, bounded Identity Record is required for peer consent.");
   const bytes = receizBase64UrlDecode(original.exactBytesB64u);
   const verification = await verifyReceizArtifact(new File([bytes.slice().buffer], original.filename, { type: original.mimeType }));
-  if (verification.status !== "verified-artifact" || verification.artifactDigest.value !== original.artifactSha256 || verification.payloadDigest.value !== original.payloadSha256) throw Error("The Identity Seal Original could not be verified by Receiz.");
+  if (verification.status !== "verified-artifact" || verification.artifactDigest.value !== original.artifactSha256 || verification.payloadDigest.value !== original.payloadSha256) throw Error("Identity Record · Original could not be verified by Receiz.");
   // Sharing a recovery export containing a local plaintext key would expose the signer.
   const identity = await readReceizIdentityArtifact(bytes);
-  if (identity.crypto.privateKeyPkcs8B64u) throw Error("This recovery Original contains a private key. Use an encrypted Identity Seal Original for peer consent.");
+  if (identity.crypto.privateKeyPkcs8B64u) throw Error("This recovery Original contains a private key. Use an encrypted Identity Record for peer consent.");
   return { verification, identity };
 }
 
@@ -65,15 +65,15 @@ export async function verifyWildsWalletStagedTradeIdentityApproval(approval: Wil
 export async function verifyWildsWalletStagedTradeIdentityConsent(approval: WildsWalletStagedTradeApproval, plan: WildsWalletStagedTradePlan): Promise<Omit<WildsWalletStagedTradeAdmittedIdentity, "approvalKai">> {
   const admitted = admitWildsWalletStagedTradeApproval(approval, plan);
   const raw = admitted.evidence as WildsWalletStagedTradeIdentityEvidence;
-  if (!raw || !["original,proof,schema", "approvalWitness,original,proof,schema"].includes(Object.keys(raw).sort().join(",")) || raw.schema !== "wildz.wallet.staged-trade-identity-proof.v1") throw Error("The exact Identity Seal consent proof is required.");
+  if (!raw || !["original,proof,schema", "approvalWitness,original,proof,schema"].includes(Object.keys(raw).sort().join(",")) || raw.schema !== "wildz.wallet.staged-trade-identity-proof.v1") throw Error("The exact Identity Record consent proof is required.");
   const { verification, identity } = await openOriginal(raw.original);
-  if (raw.original.artifactSha256 !== admitted.identityArtifactDigest || identity.keyId !== admitted.keyId || !sameWildzPlayerCoordinate(identity.owner.username ?? "", admitted.ownerHandle)) throw Error("The trade approval belongs to a different Identity Seal.");
+  if (raw.original.artifactSha256 !== admitted.identityArtifactDigest || identity.keyId !== admitted.keyId || !sameWildzPlayerCoordinate(identity.owner.username ?? "", admitted.ownerHandle)) throw Error("The trade approval belongs to a different Identity Record.");
   const challenge = wildsWalletStagedTradeApprovalChallenge(plan, admitted);
   const result = await createReceizArtifactAdmissionEngine()(verification, {
     profile: "identity", actorConstraint: identity.owner.uid,
     identityExactChallenge: challenge.exactChallenge, identityProof: raw.proof,
   });
-  if (result.verdict !== "canonical-identity" || result.profile !== "identity") throw Error("Receiz denied the peer's exact Identity Seal consent.");
+  if (result.verdict !== "canonical-identity" || result.profile !== "identity") throw Error("Receiz denied the peer's exact Identity Record consent.");
   const binding = await readReceizIdentityPublicBinding(result);
   if (!binding || binding.keyId !== admitted.keyId || binding.actorId !== identity.owner.uid || binding.publicKeyRawB64u !== identity.crypto.publicKeyRawB64u) throw Error("The admitted peer key does not match the consent proof.");
   if (binding.alg !== "Ed25519" && binding.alg !== "P-256") throw Error("The admitted peer key algorithm is unsupported.");
@@ -83,13 +83,13 @@ export async function verifyWildsWalletStagedTradeIdentityConsent(approval: Wild
 /** An encrypted copy of the SAME signing identity; signed account bytes are
  * preserved. The discarded wrapping password never leaves this device. */
 export async function createSafeWildsWalletStagedTradeIdentityExport(key: ReceizKeyFile): Promise<ReceizKeyFile> {
-  if (await verifyReceizIdentityPortableStateProof(key) !== "verified") throw Error("The signed account state is required for the Identity Seal Original.");
+  if (await verifyReceizIdentityPortableStateProof(key) !== "verified") throw Error("The signed account state is required for the Identity Record.");
   const account = (key.portableState?.snapshot as { account?: { userId?: unknown; username?: unknown } } | null)?.account;
   if (account?.userId !== key.owner.uid || !sameWildzPlayerCoordinate(String(account.username ?? ""), key.owner.username ?? "")) throw Error("The signed account state does not match this Explorer.");
   const wrapped = await readReceizIdentityArtifact((await createWildzIdentityAuthorizationArtifact(key)).artifact);
   const safe = { ...wrapped, portableState: structuredClone(key.portableState), attestation: structuredClone(key.attestation) };
   if (safe.crypto.privateKeyPkcs8B64u || !equalKeys(safe, key) || await verifyReceizIdentityPortableStateProof(safe) !== "verified"
-    || serializeReceizIdentityArtifact(safe).length > MAX_ORIGINAL_BYTES) throw Error("An exact bounded public Identity Seal export is required.");
+    || serializeReceizIdentityArtifact(safe).length > MAX_ORIGINAL_BYTES) throw Error("An exact bounded public Identity Record export is required.");
   return safe;
 }
 
@@ -111,16 +111,16 @@ async function prepareSafeHeldIdentityOriginal(keyId: string, ownerHandle: strin
     const payload = await createWildzIdentitySealPng(safe, session);
     const sealed = await prepareWildzGameImage({ bytes: payload, filename: `wildz-trade-identity-${keyId}.png`, kind: "identity" });
     const verification = await verifyReceizArtifact(new File([sealed.bytes.slice().buffer], sealed.filename, { type: sealed.mimeType }));
-    if (verification.status !== "verified-artifact") throw Error("Receiz could not verify the safely encrypted Identity Seal Original.");
+    if (verification.status !== "verified-artifact") throw Error("Receiz could not verify the safely encrypted Identity Record.");
     const challengeText = `WILDZ-STAGED-IDENTITY-SOURCE-V1\n${verification.artifactDigest.value}\n${keyId}\n${ownerHandle}`;
     const proof = await signReceizIdentityLoginProof({ keyFile: key, challengeText });
     const admitted = await createReceizArtifactAdmissionEngine()(verification, { profile: "identity", actorConstraint: key.owner.uid, identityExactChallenge: challengeText, identityProof: proof });
-    if (admitted.verdict !== "canonical-identity" || (await readReceizIdentityPublicBinding(admitted)).keyId !== keyId) throw Error("Receiz denied the encrypted Identity Seal's existing account binding.");
+    if (admitted.verdict !== "canonical-identity" || (await readReceizIdentityPublicBinding(admitted)).keyId !== keyId) throw Error("Receiz denied the encrypted Identity Record's existing account binding.");
     const sources = createWildzProofSourceRepository(defaultContinuityDatabase);
     const retained = await sources.retain({ bytes: sealed.bytes, filename: sealed.filename, mimeType: sealed.mimeType });
     await defaultContinuityDatabase.transaction(["meta"], "readwrite", tx => tx.put("meta", retained.artifactSha256, identitySourceKey(keyId, ownerHandle)));
     const recovered = await sources.read(retained.artifactSha256);
-    if (!recovered || !equalKeys((await openOriginal(recovered.artifact)).identity, key)) throw Error("The exact approved Identity Seal could not be saved.");
+    if (!recovered || !equalKeys((await openOriginal(recovered.artifact)).identity, key)) throw Error("The exact approved Identity Record could not be saved.");
     return recovered.artifact;
   });
 }
@@ -134,7 +134,7 @@ export async function readHeldWildsWalletStagedTradeIdentityOriginal(keyId: stri
   const retainedSha = await defaultContinuityDatabase.read<string>("meta", identitySourceKey(keyId, ownerHandle));
   if (retainedSha) {
     const retained = await sources.read(retainedSha);
-    if (!retained || !equalKeys((await openOriginal(retained.artifact)).identity, key)) throw Error("The saved Identity Seal Original changed. Reopen this trade.");
+    if (!retained || !equalKeys((await openOriginal(retained.artifact)).identity, key)) throw Error("The saved Identity Record changed. Reopen this trade.");
     return retained.artifact;
   }
   for (const entry of await createWildzArtifactHistory(defaultContinuityDatabase).list()) {
@@ -162,7 +162,7 @@ export async function prepareWildsWalletStagedTradeIdentity(input: {
   const original = structuredClone(await (input.loadOriginal?.() ?? readHeldWildsWalletStagedTradeIdentityOriginal(input.keyId, ownerHandle)));
   const { identity } = await openOriginal(original);
   const key = await (input.loadSigningKey?.() ?? readWildzIdentityForSigning(input.keyId));
-  if (!equalKeys(identity, key) || key.keyId !== input.keyId || !sameWildzPlayerCoordinate(identity.owner.username ?? "", ownerHandle)) throw Error("The held Identity Seal does not match this Explorer's device key.");
+  if (!equalKeys(identity, key) || key.keyId !== input.keyId || !sameWildzPlayerCoordinate(identity.owner.username ?? "", ownerHandle)) throw Error("The held Identity Record does not match this Explorer's device key.");
   const binding: WildsWalletStagedTradeBinding = Object.freeze({ ownerHandle, keyId: input.keyId, identityArtifactDigest: original.artifactSha256 });
   return {
     binding,

@@ -68,10 +68,10 @@ function MarketIdentityControl({username,onImport}:{username:string;onImport(fil
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const mounted=useRef(true);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
- return <div className={styles.identityRow}><span>{username?handle(username):'Your local identity'}</span><label className={styles.identityImport} title="Open your Identity Seal" aria-disabled={busy}>
-  <ScanLine size={18} aria-hidden="true"/><input type="file" accept=".svg,.png,image/svg+xml,image/png" aria-label="Open Identity Seal" disabled={busy} onChange={event=>{
+ return <div className={styles.identityRow}><span>{username?handle(username):'Your local identity'}</span><label className={styles.identityImport} title="Open your Identity Record" aria-disabled={busy}>
+  <ScanLine size={18} aria-hidden="true"/><input type="file" accept=".svg,.png,image/svg+xml,image/png" aria-label="Open Identity Record" disabled={busy} onChange={event=>{
    const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(!file||busy)return;
-   setBusy(true);setError('');void onImport(file).catch(()=>{if(mounted.current)setError('This file could not be opened as a verified Identity Seal.');}).finally(()=>{if(mounted.current)setBusy(false);});
+   setBusy(true);setError('');void onImport(file).catch(()=>{if(mounted.current)setError('This file could not be opened as a verified Identity Record.');}).finally(()=>{if(mounted.current)setBusy(false);});
   }}/></label>{error?<p role="alert">{error}</p>:null}</div>;
 }
 

@@ -14,6 +14,7 @@ import { readWildzIdentityForSigning } from "../../lib/receiz/wildz-identity-sig
 import { saveWildzRestoredPlayState } from "../identity/wildz-restore";
 import { observeWildsKaiUPulse } from "../play/wilds-kai-runtime";
 import {createWildzCreationLibrary} from "@/lib/receiz/wildz-creation-library";
+import {featuredChanged,readFeaturedPrints} from "../profile/featured-prints";
 import {defaultContinuityDatabase} from "@/lib/receiz/wildz-active-identity";
 import { scheduleAfterPaint } from "../play/schedule-after-paint";
 import { readWildzLocalSealerReadiness } from "../../lib/receiz/local-seal/browser";
@@ -47,7 +48,7 @@ import {
   type WildzCardOnlyConfirmation
 } from "@/features/identity/wildz-restore";
 import {
-  locallyTransferredWildzAssetIds,
+  LOCAL_TRANSFER_KEY, locallyTransferredWildzAssetIds,
   recordLocalWildzOwnershipTransfer,
   removeWildzAssetsFromActiveVault
 } from "@/features/identity/wildz-ownership-reconciliation";
@@ -232,6 +233,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   useEffect(() => watchWildzKai(), []);
   const standaloneMarket = marketPresentation === "page";
   const [overlay, setOverlay] = useState<WildzOverlay>(initialOverlay);
+  const [profileJournal,setProfileJournal]=useState<HTMLDivElement|null>(null);
   const [retainedOwnerProfile, setRetainedOwnerProfile] = useState(false);
   const shellOverlayRef = useRef<HTMLElement | null>(null);
   const shellOverlayOriginRef = useRef<HTMLElement | null>(null);
@@ -480,18 +482,35 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     || overlay.kind !== "profile"
     || (overlay.mode !== "public" && overlay.username.toLowerCase() === `@${ownerUsername}`.toLowerCase());
   const ownerProfileOpen = overlay?.kind === 'profile' && viewingOwnProfile;
-  useEffect(() => { setRetainedOwnerProfile(false); }, [identity?.keyId]);
+  useEffect(() => { setRetainedOwnerProfile(false);setProfileJournal(null); }, [identity?.keyId]);
   useEffect(() => { if (ownerProfileOpen) setRetainedOwnerProfile(true); }, [ownerProfileOpen]);
   // Local surfaces always have their complete display data ready. Only the
   // distribution encoding waits for the world draw and background scheduling.
+  const [gallery,setGallery]=useState<{owner:string;prints:Awaited<ReturnType<typeof readFeaturedPrints>>}>();
+  const galleryOwner=identity?.keyId;
+  useEffect(()=>{
+    if(!galleryOwner || !worldPainted)return;
+    let version=0;
+    const load=(event?:Event)=>{
+      if(event && (event as CustomEvent).detail!==galleryOwner)return;
+      const request=++version;
+      void readFeaturedPrints(galleryOwner).then(prints=>{
+        if(request===version)setGallery({owner:galleryOwner,prints});
+      }).catch(()=>{ /* Never publish a blank replacement on a failed gallery read. */ });
+    };
+    load();
+    window.addEventListener(featuredChanged,load);
+    return ()=>{++version;window.removeEventListener(featuredChanged,load);};
+  },[galleryOwner,worldPainted]);
+  const featuredPrints=gallery && gallery.owner===galleryOwner?gallery.prints:undefined;
   const ownerSourceProfile = useMemo(() => createOwnerPublicWildzProfile({
-    username: ownerUsername,
+    featuredPrints,username: ownerUsername,
     displayName: ownerDisplayName ?? undefined,
     avatarImageUrl,
     explorer: campaignCharacter ?? character,
     look: hasLocalLook ? worn.look : undefined,
     assets: ownerPlayState.inventory
-  }), [avatarImageUrl, character, campaignCharacter, hasLocalLook, worn, ownerDisplayName, ownerPlayState.inventory, ownerUsername]);
+  }), [featuredPrints,avatarImageUrl, character, campaignCharacter, hasLocalLook, worn, ownerDisplayName, ownerPlayState.inventory, ownerUsername]);
   const profileOwnerKeyId = identity?.keyId ?? "";
   const [ownerProfileSeed, setOwnerProfileSeed] = useState<WildzProfilePageSeed>();
   const ownerSeedSource = useRef({ profile: ownerSourceProfile, assets: ownerPlayState.inventory });
@@ -533,7 +552,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     ownershipHistory: readonly unknown[];
   } | null>(null);
   useEffect(() => {
-    if (!worldPainted || !profileOwnerKeyId) return;
+    if (!worldPainted || !profileOwnerKeyId || !featuredPrints) return;
     let active = true;
     void wildzGameplayBackground.run(() => {
       if (!active) return;
@@ -550,7 +569,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       });
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [worldPainted, profileOwnerKeyId, ownerSourceProfile, ownerPlayState.inventory, admittedProofObjects, continuity?.playerContinuity?.receipts]);
+  }, [worldPainted, featuredPrints, profileOwnerKeyId, ownerSourceProfile, ownerPlayState.inventory, admittedProofObjects, continuity?.playerContinuity?.receipts]);
   // Keep the preceding complete snapshot until the next encoding is ready.
   // Equivalent content keeps its key, preserving in-flight sync across saves.
   const profilePublicationRequest = preparedProfilePublication?.keyId === profileOwnerKeyId ? preparedProfilePublication : null;
@@ -625,7 +644,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       if (event.target instanceof Node && !shellOverlayRef.current?.contains(event.target)) focusFirst();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (shellOverlayRef.current?.querySelector("[data-wardrobe]")) return;
+      if (shellOverlayRef.current?.querySelector("[data-wardrobe], .wildz-profile-journal[open]")) return;
       if (event.key === "Escape") {
         if (shellOverlayRef.current?.querySelector("[data-profile-card-viewer]")) return;
         event.preventDefault();
@@ -1291,7 +1310,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       || inspection.kind === "unsupported"
       || inspection.kind === "retirement-quarantine") throw new Error(inspection.code);
     if (inspection.kind !== "card-vault" && inspection.kind !== "commerce-vault") {
-      throw new Error("Choose a sealed card or Vault image here. Identity Seals activate from Profile.");
+      throw new Error("Choose a sealed card or Vault image here. Identity Records activate from Profile.");
     }
     const confirmed = typeof confirmCardOnly === "function" ? await confirmCardOnly() : confirmCardOnly;
     if (!confirmed) throw new Error("wildz_restore_confirmation_required");
@@ -1376,10 +1395,16 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       bytes, filename, mimeType, assetId: artifactAssetIds[0]!
     });
     const claimedFile = new File([bytes.slice().buffer], filename, { type: mimeType });
-    const outcome = await restoreArtifact(claimedFile, "card-vault", true, undefined, "merge-vault");
-    recordLocalWildzOwnershipTransfer(window.localStorage, outcome.session.actorId, artifactAssetIds,
-      opened.ownershipWitness.witnessedAt,
-      response.headers.get("x-wildz-ownership-sync") === "admitted" ? "published" : "pending");
+    const witnessedAt=opened.ownershipWitness.witnessedAt;
+    const outcome = await restoreArtifact(claimedFile, "card-vault", true, undefined, "merge-vault", undefined, undefined, async committed=>{
+      // Save the location after custody commits but BEFORE waking the old tab.
+      // A Vault remains one intact source even when multiple cards moved.
+      try {
+        recordLocalWildzOwnershipTransfer(window.localStorage, committed.session.actorId, artifactAssetIds,
+          witnessedAt, response.headers.get("x-wildz-ownership-sync") === "admitted" ? "published" : "pending",
+          opened.artifactSha256);
+      } catch { /* A disabled hint cache cannot undo an admitted transfer. */ }
+    });
     publishedProfileRef.current = "";
     setProfileRetryRevision(revision => revision + 1);
     return outcome;
@@ -1622,30 +1647,50 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     const reconcileActiveVaultOwnership = async () => {
       const current = continuityRef.current;
       if (disposed || reconcileInFlight || !current?.crewCustody || !current.playState) return;
+      const locations=new Map<string,string>();
       const assetIds = locallyTransferredWildzAssetIds(window.localStorage, current.session.actorId,
-        current.playState.inventory.map(card => card.id));
+        current.playState.inventory.map(card => card.id),locations);
       if (!assetIds.length) return;
       const isCurrent = () => !disposed && current.session.keyId === continuityRef.current?.session.keyId
         && current.session.actorId === continuityRef.current?.session.actorId && current.restoreEpoch === continuityRef.current?.restoreEpoch;
       reconcileInFlight = true;
       try {
-        for (const id of assetIds) {
-          if (!isCurrent()) return;
-          const page = await defaultWildzProofSourceRepository.locateAsset(id);
-          for (const sha of page.artifactSha256s) {
-            if (!isCurrent()) return;
+        const pending=new Set(assetIds);
+        const seen=new Set<string>();
+        const examine=async(sha:string)=>{
+          if(!isCurrent() || !pending.size || seen.has(sha))return;
+          seen.add(sha);
+          try {
             const source = await defaultWildzProofSourceRepository.read(sha);
-            if (!source) continue;
+            if (!source || !isCurrent()) return;
             const artifact = source.artifact;
             const file = new File([receizBase64UrlDecode(artifact.exactBytesB64u).slice().buffer], artifact.filename, { type: artifact.mimeType });
             const { inspection } = await prepareWildzRestore(file);
             if (!isCurrent()) return;
             const live = continuityRef.current;
             if (!live?.playState) return;
-            const lost = transferredWildzCrewAssetIds(live.crewCustody, live.playState.inventory.filter(card => card.id === id),
+            const lost = transferredWildzCrewAssetIds(live.crewCustody, live.playState.inventory.filter(card => pending.has(card.id)),
               readWildzArtifactCrewCustody(inspection));
-            if (lost.length) { removeLostVaultAssets(lost); return; }
-          }
+            if (!lost.length) return;
+            removeLostVaultAssets(lost);
+            for(const id of lost)pending.delete(id);
+          } catch { /* A stale locator cannot invalidate held custody or block the next source. */ }
+        };
+        for(const sha of new Set(locations.values()))await examine(sha);
+        for (const id of pending) {
+          let cursor:string|undefined;
+          const cursors=new Set<string>();
+          do {
+            if(!isCurrent())return;
+            if(cursor && cursors.has(cursor))break;
+            if(cursor)cursors.add(cursor);
+            const page=await defaultWildzProofSourceRepository.locateAsset(id,cursor);
+            for (const sha of page.artifactSha256s) {
+              if(!pending.has(id))break;
+              await examine(sha);
+            }
+            cursor=page.nextCursor??undefined;
+          }while(cursor && pending.has(id));
         }
       } catch {
         // An unavailable source leaves the current keeper's cards intact.
@@ -1664,7 +1709,13 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   }, [identity?.keyId, identity?.actorId, identity?.localAuthority, profileRetryRevision, removeLostVaultAssets]);
 
   useEffect(() => {
-    if (typeof BroadcastChannel === "undefined") return;
+    if (typeof BroadcastChannel === "undefined") {
+      const refresh = (event: StorageEvent) => {
+        if(event.key===LOCAL_TRANSFER_KEY)window.dispatchEvent(new Event(WILDZ_OWNERSHIP_REFRESH_EVENT));
+      };
+      window.addEventListener("storage", refresh);
+      return () => window.removeEventListener("storage", refresh);
+    }
     const channel = new BroadcastChannel("receiz:wildz:ownership:v119");
     channel.addEventListener("message", (event: MessageEvent<unknown>) => {
       const message = event.data as { ownerActorId?: unknown; assetIds?: unknown } | null;
@@ -1714,6 +1765,9 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           playerDisplayName={ownerDisplayName ?? `@${ownerUsername}`}
           playerAvatarImageUrl={ownerSourceProfile.avatarImageUrl}
           shellOverlayOwner={shellOverlayOwner}
+          journalKey={identity.keyId}
+          profileJournal={ownerProfileOpen && profileJournal?.isConnected ? profileJournal : null}
+          returnFromJournal={closeShellOverlay}
           onPlayStateChange={(playState, playerContinuity) => persistPlayState(playState, playerContinuity, continuity)}
           onPrepareCard={(asset, player, options) => prepareWildzIdentityOwnedCard(identity, asset, player, { allowPrompt: options?.allowPrompt === true, speculative: options?.speculative === true })}
           onExportCard={(asset, player, prepared) => prepared && matchesPreparedWildzIdentityOwnedCard(prepared, identity, asset)
@@ -1767,7 +1821,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
               setOwnerPublicationFailure(null);
               setProfileRetryRevision((revision) => revision + 1);
             } : undefined}
-            publicationMessage={viewingOwnProfile ? ownerPublicationStatus === "ready" ? "Profile is live" : ownerPublicationStatus === "publishing" ? "Syncing profile in the background" : !proofSessionConnected && identity?.localAuthority !== "verified" ? "Saved here · publishes automatically when connected with your Identity Seal" : !(character ?? campaignCharacter) ? "Saved here · publishes after your explorer is ready" : "Saved here · syncing will retry automatically" : undefined}
+            publicationMessage={viewingOwnProfile ? ownerPublicationStatus === "ready" ? "Profile is live" : ownerPublicationStatus === "publishing" ? "Syncing profile in the background" : !proofSessionConnected && identity?.localAuthority !== "verified" ? "Saved here · publishes automatically when connected with your Identity Record" : !(character ?? campaignCharacter) ? "Saved here · publishes after your explorer is ready" : "Saved here · syncing will retry automatically" : undefined}
             publishing={ownerPublicationStatus === "publishing"}
             studio={viewingOwnProfile && identity && campaignCharacter ? {
               character: campaignCharacter, identityKey: ownerUsername, keyId: identity.keyId,
@@ -1796,6 +1850,8 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
               returning: studioReturn===wardrobeScope ? ()=>setStudioReturn("") : undefined,
               scope: wardrobeScope, equipped, onEquip: look => setWorn({scope: wardrobeScope, look})
             } : undefined}
+            galleryOwner={viewingOwnProfile?identity?.keyId:undefined}
+            journalHost={viewingOwnProfile && !standaloneMarket && campaignCharacter ? setProfileJournal : undefined}
             editable={viewingOwnProfile}
             signingAvailable={identity?.localAuthority === "verified"}
             onAuthenticateIdentitySeal={activateIdentitySeal}

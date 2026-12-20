@@ -44,7 +44,7 @@ export function createWildsWalletBearerGiftController(input: WildsWalletBearerGi
   acceptSource(leg: WildsWalletBearerGiftLeg, descriptor: WildsWalletStagedTradeSourceHead, authority: WildsWalletStagedTradeAssetAuthority): Promise<WildsWalletBearerGiftReceiveResult>;
 }> {
   const store = input.store ?? createWildsWalletBearerGiftRecoveryStore();
-  const assertCurrent = () => { const current = input.currentIdentity(); if (current.keyId !== input.keyId || current.ownerHandle !== input.ownerHandle) throw Error("The Explorer changed. Reopen this exact gift with its matching Identity Seal."); };
+  const assertCurrent = () => { const current = input.currentIdentity(); if (current.keyId !== input.keyId || current.ownerHandle !== input.ownerHandle) throw Error("The Explorer changed. Reopen this exact gift with its matching Identity Record."); };
   const withLock = input.withLock ?? (async <T>(name: string, action: () => Promise<T>): Promise<T> => {
     if (!globalThis.navigator?.locks) throw Error("This browser cannot safely lock the native gift. Use a browser with Web Locks.");
     return navigator.locks.request(name, action);

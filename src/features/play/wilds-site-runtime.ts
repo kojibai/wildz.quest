@@ -439,7 +439,23 @@ export function writeWildsSiteRuntimeMovement(output: WildsSiteMovementOutput, r
     else {
       const zSurface = surfaceAt(runtime, spaceId, sx, targetY, tz);
       if (tx !== sx && tz !== sz && !blockedAt(sx, tz, zSurface, groundAt(sx, tz))) { x = sx; surface = zSurface; }
-      else { x = sx; z = sz; surface = surfaceAt(runtime, spaceId, x, sy, z); }
+      else {
+        x = sx; z = sz; surface = surfaceAt(runtime, spaceId, x, sy, z);
+        // At a rough corner a straight step can snag even with an open
+        // shoulder. Try short forward glances, never crossing a missing floor.
+        const dx=tx-sx, dz=tz-sz;
+        if (interior && !airborne && dx*dx+dz*dz<=.64 && (dx || dz)) {
+          for (let turn=-1; turn<=1; turn+=2) {
+            const cx=sx+dx*.62-dz*.52*turn, cz=sz+dz*.62+dx*.52*turn;
+            const candidate=surfaceAt(runtime,spaceId,cx,sy,cz);
+            if (!candidate || blockedAt(cx,cz,candidate,sy)) continue;
+            const mx=(cx+sx)/2,mz=(cz+sz)/2;
+            if (blockedAt(mx,mz,surfaceAt(runtime,spaceId,mx,sy,mz),sy)) continue;
+            x=cx; z=cz; surface=candidate;
+            break;
+          }
+        }
+      }
     }
   }
   output.x = q(x); output.z = q(z); output.blocked = blocked && x === sx && z === sz; output.blockedByClimb = output.blocked && blockedByClimb;
@@ -516,8 +532,21 @@ export function enterWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, siteK
     const pool = crossingPoolAt(runtime, portal.fromSpaceId, position.x, position.z);
     if (!pool || !Number.isFinite(position.y) || pool.center.y + pool.halfExtents.y - position.y < WILDS_SWIM_SURFACE_CLEARANCE - .002) return null;
   }
-  const surfaces = runtime.physical.surfaces.filter((value) => value.spaceId === portal.toSpaceId);
-  const surface = surfaces.find((value) => Math.abs(portal.position.x - value.center.x) <= value.halfExtents.x && Math.abs(portal.position.z - value.center.z) <= value.halfExtents.z) ?? surfaces[0];
+  const surface = at(indexFor(runtime).surfaces, portal.toSpaceId, portal.position.x, portal.position.z)
+    .find(value => Math.abs(portal.position.x - value.center.x) <= value.halfExtents.x && Math.abs(portal.position.z - value.center.z) <= value.halfExtents.z)
+    ?? runtime.physical.surfaces.find(value => value.spaceId === portal.toSpaceId);
+  // Step through the arch into the first chamber with room behind the player.
+  // Keep the landing inside the return radius and respect existing builds.
+  if (surface && !surface.flooded && surface.id.endsWith(":interior-floor:0")) {
+    const x = (portal.position.x + 3 * surface.center.x) / 4;
+    const z = (portal.position.z + 3 * surface.center.z) / 4;
+    const y = surface.center.y;
+    if (Math.hypot(x-portal.position.x,z-portal.position.z) < WILDS_SITE_PORTAL_INTERACTION_RADIUS
+      && !isBlocked(runtime, portal.toSpaceId, x,y,z,.38)
+      && wildsSiteHeadroomIsClear(runtime,portal.toSpaceId,x,y,z,1.55,.38)) {
+      return Object.freeze({version:"wildz.site-space-state.v1",spaceId:portal.toSpaceId,siteKey:portal.siteKey,surfaceId:surface.id,position:point(x,y,z),flooded:false});
+    }
+  }
   return surface ? Object.freeze({ version: "wildz.site-space-state.v1", spaceId: portal.toSpaceId, siteKey: portal.siteKey, surfaceId: surface.id, position: point(portal.position.x, surface.center.y, portal.position.z), flooded: surface.flooded }) : null;
 }
 export function exitWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, state: WildsSiteSpaceState, requestedSiteKey: string): WildsSiteSpaceState | null {
@@ -715,8 +744,10 @@ export function writeWildsInteriorCameraPosition(output: { x: number; y: number;
       if (floor.id.startsWith("wildz.support.component:")) continue;
       // Fernveil's steps meet edge to edge along x. Keep camera clearance at
       // the long walls without carving an unsupported slit across each riser.
-      const xMargin = floor.id.includes(':interior-crossing:') ? -.000001 : .18;
-      if (Math.abs(x - floor.center.x) <= floor.halfExtents.x - xMargin && Math.abs(z - floor.center.z) <= floor.halfExtents.z - .18 && y >= floor.center.y + .18) { supported = true; break; }
+      const tread = floor.id.includes(":cell:");
+      const xMargin = floor.id.includes(':interior-crossing:') || (tread && floor.halfExtents.x < .3) ? -.000001 : .18;
+      const zMargin = tread && floor.halfExtents.z < .3 ? -.000001 : .18;
+      if (Math.abs(x - floor.center.x) <= floor.halfExtents.x - xMargin && Math.abs(z - floor.center.z) <= floor.halfExtents.z - zMargin && y >= floor.center.y + .18) { supported = true; break; }
     }
     if (!supported) break;
     let blocked = false;

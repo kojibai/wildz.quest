@@ -44,6 +44,11 @@ export async function sealWildzCardLocally(input: {
       const binding = await requireWildzIdentityBindingFromEnvelope(payload);
       if (!sameWildzPlayerCoordinate(binding.playerId, owner)) throw new Error("wildz_proof_object_owner_mismatch");
     }
+  } else if (kind === "journal") {
+    const { readJournalPng } = await import("../../../features/play/wilds-journal-book");
+    const book = readJournalPng(payload);
+    const owner = typeof mapOwner === "function" ? await mapOwner() : mapOwner;
+    if (!owner || !sameWildzPlayerCoordinate(book.author, owner)) throw Error("wildz_proof_object_owner_mismatch");
   } else if (kind === "map") {
     readWildsMapFromPng(payload);
   } else if (kind === "identity") {

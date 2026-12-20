@@ -15,7 +15,7 @@ const BASE_PNG = Uint8Array.from(Buffer.from(
   "base64"
 ));
 
-function installDownloadBrowser() {
+function installDownloadBrowser(coarse=true) {
   const descriptors = new Map<string, PropertyDescriptor | undefined>();
   const remember = (key: string) => descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
   for (const key of ["document", "window", "Image", "fetch", "navigator"]) remember(key);
@@ -74,6 +74,7 @@ function installDownloadBrowser() {
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: {
+      matchMedia: (query:string) => ({matches:coarse && query==="(pointer: coarse)"}),
       location: { origin: "https://wildz.test" },
       setTimeout(callback: () => void, delay: number) {
         assert.ok(delay >= 60_000, "download URL must survive Safari's delayed consumption");
@@ -196,4 +197,23 @@ test("Card export is blocked unless the exact card is readable without owner cre
   } finally {
     browser.restore();
   }
+});
+
+test("desktop Save downloads the exact card even when the system share sheet would abort", async()=>{
+  const browser=installDownloadBrowser(false);
+  let attempts=0;
+  try{
+    Object.defineProperty(globalThis,"navigator",{configurable:true,value:{
+      canShare:()=>true,
+      share:async()=>{attempts++;throw new DOMException("No destination","AbortError");}
+    }});
+    const blob=new Blob([BASE_PNG.slice().buffer],{type:"image/png"});
+    assert.equal(await saveBlobToDevice(blob,"creature.png"),"download");
+    assert.equal(attempts,0);
+    assert.equal(browser.downloadedFilename(),"creature.png");
+    assert.equal(browser.downloaded(),blob);
+    await assert.rejects(saveBlobToDevice(blob,"journal.png","share"),/wilds_native_save_cancelled/);
+    assert.equal(attempts,1);
+    assert.equal(browser.downloadedFilename(),"creature.png");
+  }finally{browser.restore();}
 });

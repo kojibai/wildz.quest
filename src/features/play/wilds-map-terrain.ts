@@ -8,7 +8,10 @@ import { gridCacheKey, sameOrigin, type WorldPoint } from "./wilds-world-frame";
 
 type Origin = WorldPoint["origin"];
 export type MapMountainCell = { x: number; z: number; fields: readonly WildsMountainField[] };
+// Three scanlines of the largest detail window. The open atlas owns its
+// visible cells independently. An old journey must never pin every ridge.
 const cells = new Map<string, MapMountainCell>();
+const MAX_RECENT_CELLS = 32;
 let last: MapMountainCell | undefined;
 let lastOrigin: Origin;
 
@@ -21,7 +24,7 @@ export function mapMountainCell(x: number, z: number, origin?: Origin) {
   if (!cell) {
     cell = { x: rx, z: rz, fields: wildsMountainFieldsInRegion(rx, rz, origin) };
     cells.set(key, cell);
-    if (cells.size > 128) cells.delete(cells.keys().next().value!);
+    if (cells.size > MAX_RECENT_CELLS) cells.delete(cells.keys().next().value!);
   }
   lastOrigin = origin;
   return last = cell;

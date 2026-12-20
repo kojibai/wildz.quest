@@ -42,7 +42,7 @@ export function createWildzIdentityPlayerVaultPreparer(dependencies: {
         if (wildzIdentityKeyNeedsPassphrase(keyFile) && passphrase === undefined) {
           if (options.allowPrompt === false) throw new Error("wildz_identity_passphrase_required");
           passphrase = options.requestPassphrase?.()
-            ?? (typeof window !== "undefined" ? window.prompt("Enter this Identity Seal's passphrase to sign the Vault export.") ?? undefined : undefined);
+            ?? (typeof window !== "undefined" ? window.prompt("Enter this Identity Record's passphrase to sign the Vault export.") ?? undefined : undefined);
         }
         if (wildzIdentityKeyNeedsPassphrase(keyFile) && !passphrase) throw new Error("wildz_identity_passphrase_required");
         const rendered = await dependencies.render(assets, player);

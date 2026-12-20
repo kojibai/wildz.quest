@@ -28,7 +28,7 @@ test('standalone identity upload is compact and appears only on Sell and Activit
  const f=fixture(),identityControl={username:'buyer',onImport:async()=>undefined};
  for(const tab of ['sell','activity'] as const){
   const html=renderToStaticMarkup(<WildzMarketSheet service={f.service} connected initialTab={tab} identityControl={identityControl}/>);
-  assert.match(html,/aria-label="Open Identity Seal"/);assert.match(html,/@buyer/);assert.doesNotMatch(html,/Connect your Receiz ID/);
+  assert.match(html,/aria-label="Open Identity Record"/);assert.match(html,/@buyer/);assert.doesNotMatch(html,/Connect your Receiz ID/);
  }
  const browse=renderToStaticMarkup(<WildzMarketSheet service={f.service} connected identityControl={identityControl}/>);
  const popover=renderToStaticMarkup(<WildzMarketSheet service={f.service} connected initialTab="sell"/>);
@@ -36,7 +36,7 @@ test('standalone identity upload is compact and appears only on Sell and Activit
  assert.doesNotMatch(popover,/View your market activity/);
  assert.match(popover,/Back to world/);
  assert.match(popover,/>Activity</);
- assert.doesNotMatch(browse,/Open Identity Seal/);assert.doesNotMatch(popover,/Open Identity Seal/);assert.equal(f.calls(),0);
+ assert.doesNotMatch(browse,/Open Identity Record/);assert.doesNotMatch(popover,/Open Identity Record/);assert.equal(f.calls(),0);
 });
 
 test('a message’s offer coordinate opens owner Activity with its acceptance action on first paint',()=>{

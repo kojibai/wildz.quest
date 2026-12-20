@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { trailMemoryLines } from "../src/features/play/call-voice-lines";
+import {packedCallEnd} from "../src/features/play/field-voice-pack";
 import { createOwnerBoundInitialPlayState } from "../src/features/play/game-state";
 import { worldAddress } from "../src/features/play/wilds-world-address";
 import { createObservedCreatureTurn, parseCreatureObserverRequest, projectCreatureBrain, proofGroundedCreatureReply } from "../src/features/play/creature-consciousness";
@@ -134,6 +135,30 @@ test("a remembered place cannot be inferred from matching offsets in a different
   const memories=rememberWildsJourney([],{kind:"camp",companionId:card.id,position,subjectId:"fire",label:"camp"},123);
   assert.equal(sharedTrailNote(memories,card.id,position,"on land"),"camp");
   assert.equal(sharedTrailNote(memories,card.id,{...position,origin:worldAddress(1000,0)},"on land"),undefined);
+});
+
+test("repeated looks at the same terrain keep a distinct observation in the companion's voice bank",t=>{
+  const prior=Object.getOwnPropertyDescriptor(globalThis,"window");
+  Object.defineProperty(globalThis,"window",{configurable:true,value:{OfflineAudioContext:class {}}});
+  t.after(()=>{
+    if(prior)Object.defineProperty(globalThis,"window",prior);
+    else Reflect.deleteProperty(globalThis,"window");
+  });
+  const message="What can you see around us?";
+  for (const surface of ["grass","rock","sand"] as const) {
+    let current=brain;
+    const heard=new Set<string>();
+    for(let i=0;i<7;i++){
+      const reply=proofGroundedCreatureReply(current,message,0,{observations:[`ground-${surface}`]},owner);
+      assert.ok(reply.includes(surface) && !heard.has(reply),reply);
+      heard.add(reply);
+      const end=packedCallEnd(reply,0);
+      assert.ok(end,reply);
+      if(end<reply.length)assert.equal(packedCallEnd(reply,end),reply.length,reply);
+      const turn=createObservedCreatureTurn({brain:current,ownerActorId:owner,message,reply,observedAt:"2026-11-02T00:00:00.000Z"});
+      current={...current,memory:{...current.memory,observedTurns:[...current.memory.observedTurns,turn]}};
+    }
+  }
 });
 
 test("a follow-up about our route doesn't echo the invitation from the view",()=>{

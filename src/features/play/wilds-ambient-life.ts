@@ -26,7 +26,9 @@ export type WildsAmbientLifeLod = Readonly<{
 const REGION_CACHE_LIMIT = 256;
 const NEIGHBORHOOD_CACHE_LIMIT = 96;
 const PATH_POINT_COUNT = 8;
+const MAX_GROUP_MEMBERS = 4;
 const QUALITY_CAPS: Readonly<Record<WildsQualityTier, number>> = Object.freeze({ low: 12, medium: 20, high: 28 });
+export const WILDS_AMBIENT_CAPACITY = Math.max(...Object.values(QUALITY_CAPS)) * MAX_GROUP_MEMBERS;
 const EMPTY_LIFE = Object.freeze([]) as readonly WildsAmbientLifeProjection[];
 const regionCache = new Map<string, readonly WildsAmbientLifeProjection[]>();
 const neighborhoodCache = new Map<string, readonly WildsAmbientLifeProjection[]>();
@@ -128,7 +130,7 @@ function makeProjection(regionX: number, regionZ: number, slot: number, medium: 
     id: `wildz.ambient.v1:${medium}:${regionX}:${regionZ}:${slot}:${hash64(regionX, regionZ, slot, medium === "aquatic" ? 71 : 73).toString(16).padStart(16, "0")}`,
     medium,
     variant: Math.floor(hashUnit(regionX, regionZ, slot, 79) * 3),
-    members: 2 + Math.floor(hashUnit(regionX, regionZ, slot, 83) * 3),
+    members: 2 + Math.floor(hashUnit(regionX, regionZ, slot, 83) * (MAX_GROUP_MEMBERS - 1)),
     speed: quantize(.08 + hashUnit(regionX, regionZ, slot, 89) * .1),
     phase: quantize(hashUnit(regionX, regionZ, slot, 97)),
     path

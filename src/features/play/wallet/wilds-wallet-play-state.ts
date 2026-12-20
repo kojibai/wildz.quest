@@ -8,9 +8,13 @@ export type WildsWalletPlayStateSeed = Readonly<{
   unavailableCreatureCards: number;
 }>;
 
+export function projectWildsWalletResourceUnits(state: Pick<PlayState, "beans" | "fusionSparks" | "ascensionCatalysts" | "playerNourishment">, nourishment=state.playerNourishment) {
+  return state.beans + state.fusionSparks + state.ascensionCatalysts.length + availableWildsFood(nourishment).length;
+}
+
 export function projectWildsWalletPlayStateSeed(state: Pick<PlayState, "beans" | "fusionSparks" | "ascensionCatalysts" | "inventory" | "playerNourishment">): WildsWalletPlayStateSeed {
   return Object.freeze({
-    resourceUnits: state.beans + state.fusionSparks + state.ascensionCatalysts.length + availableWildsFood(state.playerNourishment).length,
+    resourceUnits: projectWildsWalletResourceUnits(state),
     creatureCards: state.inventory.length,
     unavailableCreatureCards: state.inventory.filter((asset) => asset.status === "listed" || asset.status === "suspended" || asset.status === "revoked").length
   });

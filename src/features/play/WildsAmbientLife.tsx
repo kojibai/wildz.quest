@@ -10,6 +10,7 @@ import type { WildsQualityProfile } from "./wilds-quality-profile";
 import {
   projectWildsAmbientLifeNeighborhood,
   WILDS_AMBIENT_REGION_SIZE,
+  WILDS_AMBIENT_CAPACITY,
   type WildsAmbientLifeProjection
 } from "./wilds-ambient-life";
 import { wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
@@ -181,12 +182,14 @@ export function WildsAmbientLife({
   const view = useMemo(() => ({
     frustum: new THREE.Frustum(), bounds: new THREE.Sphere(), projection: new THREE.Matrix4()
   }), []);
+  // Three releases only the attributes still attached at disposal. Give
+  // each owned geometry one fixed animation buffer across all region changes.
   useLayoutEffect(() => {
-    fishGeometry.setAttribute("fishSwim", new THREE.InstancedBufferAttribute(new Float32Array(aquatic.length * 2), 2));
-  }, [aquatic.length, fishGeometry]);
+    fishGeometry.setAttribute("fishSwim", new THREE.InstancedBufferAttribute(new Float32Array(WILDS_AMBIENT_CAPACITY * 2), 2));
+  }, [fishGeometry]);
   useLayoutEffect(() => {
-    birdGeometry.setAttribute("birdFlight", new THREE.InstancedBufferAttribute(new Float32Array(aerial.length * 2), 2));
-  }, [aerial.length, birdGeometry]);
+    birdGeometry.setAttribute("birdFlight", new THREE.InstancedBufferAttribute(new Float32Array(WILDS_AMBIENT_CAPACITY * 2), 2));
+  }, [birdGeometry]);
   useEffect(()=>()=>birdGeometry.dispose(),[birdGeometry]);
   useEffect(()=>()=>birdMaterial.dispose(),[birdMaterial]);
   useEffect(()=>()=>fishGeometry.dispose(),[fishGeometry]);
@@ -210,10 +213,10 @@ export function WildsAmbientLife({
   useLayoutEffect(() => {
     aquaticMesh.current?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     aerialMesh.current?.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  }, [aquatic.length, aerial.length]);
+  }, [enabled,birdGeometry]);
 
   useFrame(({ clock, camera, scene }) => {
-    if (!enabled || (!aquatic.length && !aerial.length)) return;
+    if (!enabled) return;
     if (camera) {
       camera.updateMatrixWorld();
       view.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -232,7 +235,7 @@ export function WildsAmbientLife({
 
   if (!enabled) return null;
   return <group name="wilds-ambient-life">
-    <instancedMesh args={[fishGeometry, fishMaterial, aquatic.length]} frustumCulled={false} name="ambient-aquatic-school" ref={aquaticMesh} />
-    <instancedMesh args={[birdGeometry, birdMaterial, aerial.length]} frustumCulled={false} name="ambient-aerial-flock" ref={aerialMesh} />
+    <instancedMesh args={[fishGeometry, fishMaterial, WILDS_AMBIENT_CAPACITY]} frustumCulled={false} name="ambient-aquatic-school" ref={aquaticMesh} />
+    <instancedMesh args={[birdGeometry, birdMaterial, WILDS_AMBIENT_CAPACITY]} frustumCulled={false} name="ambient-aerial-flock" ref={aerialMesh} />
   </group>;
 }

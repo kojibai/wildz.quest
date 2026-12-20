@@ -24,7 +24,7 @@ export function WildsWalletOverview({ fundingScope, resumeFunding, state, stewar
       {summary.displayUsdCents === null ? null : <span className="wilds-wallet-display-quote"><small>USD equivalent</small><b>{formatWildsUsdCents(summary.displayUsdCents)}</b></span>}
     </header>
     {state.observationPending ? <p className="wilds-wallet-state-strip is-pending" role="status">Last observation · checking changes from your pending activity.</p> : null}
-    {state.balanceBasis === "saved" ? <p className="wilds-wallet-state-strip" role="status">Balance carried by your Identity Seal. Checking the current available amount…</p> : null}
+    {state.balanceBasis === "saved" ? <p className="wilds-wallet-state-strip" role="status">Balance carried by your Identity Record. Checking the current available amount…</p> : null}
     {stewardPhiAwards.length ? <p className="wilds-wallet-state-strip"><span>World earnings · <PhiNetworkAmount value={formatWildsPhiExact(earnedPhiMicro)} /></span><br />Lifetime rewards. Your available balance includes settled rewards and reflects spending.</p> : null}
     {state.status === "offline-verified" ? <p className="wilds-wallet-state-strip is-offline" role="status">Offline · showing your last verified balance.</p> : null}
     {summary.pendingCount ? <p className="wilds-wallet-state-strip is-pending" role="status">{summary.pendingCount} exact transfer {summary.pendingCount === 1 ? "attempt requires" : "attempts require"} recovery.</p> : null}

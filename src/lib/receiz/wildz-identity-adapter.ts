@@ -320,7 +320,7 @@ export async function connectWildzProofSession(
   if (identityKeyNeedsPassphrase(keyFile) && passphrase === undefined) {
     passphrase = options.requestPassphrase?.()
       ?? (typeof window !== "undefined"
-        ? window.prompt("Enter this Identity Seal's passphrase to connect Wildz.") ?? undefined
+        ? window.prompt("Enter this Identity Record's passphrase to connect Wildz.") ?? undefined
         : undefined);
   }
   const continuation = await buildReceizIdContinueRequest(
@@ -374,7 +374,7 @@ export async function claimWildzProfileIdentity(
     if (identityKeyNeedsPassphrase(keyFile) && passphrase === undefined) {
       passphrase = options.requestPassphrase?.()
         ?? (typeof window !== "undefined"
-          ? window.prompt("Enter this Identity Seal's passphrase to update your profile.") ?? undefined
+          ? window.prompt("Enter this Identity Record's passphrase to update your profile.") ?? undefined
           : undefined);
     }
     const identity = {
@@ -654,7 +654,7 @@ export async function prepareWildzBackgroundPlayerVault(session: WildzIdentitySe
     let passphrase: string | undefined;
     if (wildzIdentityKeyNeedsPassphrase(keyFile)) {
       if (!options.allowPrompt) throw new Error("wildz_identity_passphrase_required");
-      passphrase = window.prompt("Enter this Identity Seal’s passphrase to sign the Vault export.") ?? undefined;
+      passphrase = window.prompt("Enter this Identity Record’s passphrase to sign the Vault export.") ?? undefined;
       if (!passphrase) throw new Error("wildz_identity_passphrase_required");
     }
     const result = await buildWildzIdentityPlayerCardBundle({ session, assets, player, keyFile, passphrase }, options.allowPrompt === true);
@@ -782,7 +782,7 @@ export function createWildzIdentityOwnedCardPreparer(dependencies: {
           if (options.allowPrompt === false) throw new Error("wildz_identity_passphrase_required");
           passphrase = options.requestPassphrase?.()
             ?? (typeof window !== "undefined"
-              ? window.prompt("Enter this Identity Seal's passphrase to sign the card export.") ?? undefined
+              ? window.prompt("Enter this Identity Record's passphrase to sign the card export.") ?? undefined
               : undefined);
         }
         if (identityKeyNeedsPassphrase(keyFile) && !passphrase) throw new Error("wildz_identity_passphrase_required");
@@ -879,7 +879,7 @@ export async function downloadWildzIdentityPlayerCard(
     if (identityKeyNeedsPassphrase(keyFile) && passphrase === undefined) {
       passphrase = options.requestPassphrase?.()
         ?? (typeof window !== "undefined"
-          ? window.prompt("Enter this Identity Seal's passphrase to sign the Receiz ID Card.") ?? undefined
+          ? window.prompt("Enter this Identity Record's passphrase to sign the Receiz ID Card.") ?? undefined
           : undefined);
     }
     return createWildzIdentityPlayerCard({

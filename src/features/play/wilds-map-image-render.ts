@@ -1,3 +1,4 @@
+import { caveName, drawCaveChart } from "./wilds-cave-chart";
 import { embedWildsMapInPng } from "./wilds-map-image";
 import { wildsExplorationBounds, wildsExplorationContainsWorld, type WildsExplorationAtlas } from "./wilds-exploration-atlas";
 import { WILDS_REGION_SIZE } from "./multiplayer-core";
@@ -20,6 +21,18 @@ export async function renderWildsMapImage(atlas: WildsExplorationAtlas): Promise
   ctx.strokeStyle = "#a9bd9360"; ctx.lineWidth = 1; ctx.strokeRect(28.5, 28.5, 1223, 1223);
   ctx.strokeStyle = "#a9bd9324"; ctx.strokeRect(36.5, 36.5, 1207, 1207);
   ctx.fillStyle = "#c9d8b0"; ctx.font = '600 17px system-ui, sans-serif';
+  const chart = !atlas.rows.length && Object.entries(atlas.caves ?? {})[0];
+  if (chart) {
+    ctx.fillText("W I L D Z   /   U N D E R G R O U N D",76,93);
+    ctx.fillStyle="#eff3df"; ctx.font="48px Georgia, serif";
+    ctx.fillText(caveName(chart[0])+" · "+chart[0].slice(-4).toUpperCase(),72,161);
+    ctx.save(); ctx.translate(166,174);
+    const {scale}=drawCaveChart(ctx,chart[1],948);
+    ctx.restore();
+    ctx.font="22px system-ui";ctx.fillStyle="#a9d6c4";
+    ctx.fillText("N ↑     ·     "+Math.round(948/scale)+" m across     ·     Surveyed passages",76,1180);
+    return encodeMap(canvas,atlas);
+  }
   ctx.fillText("W I L D Z   /   F I E L D   A T L A S", 76, 93);
   ctx.fillStyle = "#eff3df"; ctx.font = '52px Georgia, serif'; ctx.fillText("A world discovered", 72, 166);
   ctx.fillStyle = "#92b9ad"; ctx.font = '17px system-ui, sans-serif';
@@ -86,6 +99,7 @@ export async function renderWildsMapImage(atlas: WildsExplorationAtlas): Promise
   rasterCtx.putImageData(pixels, 0, 0);
   ctx.shadowColor = "#71c5a138"; ctx.shadowBlur = 20;
   ctx.drawImage(raster, left, top, spanX * scale, spanZ * scale);
+  raster.width = raster.height = 0;
   ctx.shadowBlur = 0;
   // Label authored regions only when there is enough room to distinguish them.
   if (scale >= 18) for (const region of WILDS_NAMED_REGIONS) {
@@ -107,8 +121,15 @@ export async function renderWildsMapImage(atlas: WildsExplorationAtlas): Promise
   ctx.fillStyle = "#83a89e"; ctx.font = '13px ui-monospace, monospace';
   ctx.fillText(`X ${bounds.minX * WILDS_REGION_SIZE} … ${(bounds.maxX + 1) * WILDS_REGION_SIZE}   /   Z ${bounds.minZ * WILDS_REGION_SIZE} … ${(bounds.maxZ + 1) * WILDS_REGION_SIZE}`, 76, 1180);
   ctx.textAlign = "right"; ctx.font = '14px system-ui, sans-serif'; ctx.fillText("wildz.quest", 1204, 1150);
-  ctx.font = '12px system-ui, sans-serif'; ctx.fillText("Import the original PNG to add this territory to your atlas.", 1204, 1210);
-  const image = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Could not save the map image.")), "image/png"));
+  ctx.font = '12px system-ui, sans-serif'; ctx.fillText("Open this map in Wildz to add these trails to your atlas.", 1204, 1210);
+  return encodeMap(canvas,atlas);
+}
+
+async function encodeMap(canvas:HTMLCanvasElement,atlas:WildsExplorationAtlas) {
+  // Release WebKit's backing store as soon as the encoder has its copy.
+  const image = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob =>
+    blob ? resolve(blob) : reject(new Error("Could not save the map image.")), "image/png"))
+    .finally(()=>{canvas.width = canvas.height = 0;});
   const bytes = embedWildsMapInPng(new Uint8Array(await image.arrayBuffer()), atlas);
   return new Blob([bytes.slice().buffer], { type: "image/png" });
 }

@@ -87,7 +87,10 @@ test("world actors, routes, atmosphere, and Kai geometry consume one readability
   assert.match(world, /authoredDarkness: interior \? 1 : darkness\.amount/);
   assert.match(world, /darknessSource: darkness\.source/);
   assert.match(world, /reducedMotion: qualityProfile\.reducedMotion/);
-  assert.match(world, /speed=\{qualityProfile\.reducedMotion \? 0 : kaiExpression\.particleSpeed\}/);
+  assert.match(world, /const speed=qualityProfile\.reducedMotion \? 0 : kaiExpression\.particleSpeed;/);
+  assert.match(world, /attributes\.speed\.fill\(speed\)/);
+  assert.match(world, /speed=\{attributes\.speed\} color=\{attributes\.color\}/);
+  assert.match(world, /geometry\.getAttribute\("speed"\)\.needsUpdate=true/);
   assert.match(actor, /useWildsReadability/);
   assert.match(actor, /readability\.actorEmissive/);
   assert.match(explorer, /useWildsReadability/);

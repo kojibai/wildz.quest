@@ -18182,8 +18182,6 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 .wilds-showcase-interaction { position: absolute; z-index: 12; top: 56%; inset-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; pointer-events: none; }
 .wilds-showcase-interaction button { pointer-events: auto; font-size: 13px; box-shadow: 0 6px 24px #031b16aa; }
 .wilds-stage.is-world-tools-open > .wilds-showcase-interaction { display: none; }
-.wilds-cave-exit-escape { position: fixed; right: max(16px, env(safe-area-inset-right)); top: max(72px, calc(var(--wildz-top-hud-inset) + 56px)); z-index: 5; pointer-events: auto; }
-.wilds-cave-exit-escape button { min-height: 46px; padding: 10px 16px; border: 1px solid #9be3c680; border-radius: 24px; background: #102d26ef; color: #e6fff0; font: 800 12px/1.2 system-ui; box-shadow: 0 8px 24px #0008; }
 @media (max-width: 600px) {
   .wildz-world-controls.is-building .wildz-quick-utilities { display: none; }
 }
@@ -19478,3 +19476,229 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
 .wilds-stage:is(.wild-battle-active, .pvp-active, .roam-active) > :is(.wildz-reference-home,.wilds-map-status-home,.wilds-left-instrument-home,.wildz-world-controls) {
   display: none;
 }
+
+.wilds-fernveil-passage-action[data-leaving] {
+  top: calc(158px + var(--wildz-stage-safe-top));
+  inset-inline: auto max(10px, env(safe-area-inset-right));
+}
+.wilds-fernveil-passage-action[data-leaving] button {
+  background: linear-gradient(145deg, #284b41bb, #031d1ed9);
+  border-color: #d1ffec5c;
+  font-size: 12px;
+  box-shadow: inset 0 1px #ffffff25, 0 3px 12px #020b1370;
+}
+@media (max-height: 580px) {
+  .wilds-fernveil-passage-action[data-leaving] { top: 36%; inset-inline: auto 22%; }
+}
+
+.wilds-cave-chart {
+  position:absolute; inset:calc(var(--wildz-atlas-top-inset,0px) + 94px) 12px max(18px, env(safe-area-inset-bottom)); margin:auto;
+  max-width:640px; display:grid; grid-template-rows:auto minmax(0,1fr) auto auto;
+  background:radial-gradient(ellipse at center,#183932,#06171d 74%); border-radius:24px;
+  border:1px solid #9de1c842; color:#c9e3d8; padding:12px; gap:10px; text-align:center;
+}
+.wilds-cave-chart :is(header,footer) { display:flex; align-items:center; justify-content:center; position:relative; gap:6px; }
+.wilds-cave-chart header { z-index:1; }
+.wilds-cave-chart :is(button,select) {display:flex;align-items:center;justify-content:center;gap:7px;min-width:44px;min-height:44px;border-radius:18px;background:#15433999;color:#e1fff1;border:1px solid #a4ffde3d;padding:0 12px;font:600 13px system-ui;}
+.wilds-cave-chart button:disabled {opacity:.45}
+.wilds-cave-chart small {font:500 11px system-ui;}
+.wilds-chart-scroll {overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;align-content:safe center}
+.wilds-chart-scroll canvas { display:block;max-width:none;touch-action:pan-x pan-y; }
+
+.wilds-stage :is(.wildz-reference-home,.wilds-left-instrument-home,.wilds-map-status-home,.wildz-tools-home) button:not(.wilds-world-tools-trigger,[style*="touch-action"]) {
+  touch-action:manipulation;
+}
+.wilds-stage :is(.wildz-reference-home,.wilds-left-instrument-home,.wilds-map-status-home,.wildz-tools-home) button:enabled:active {
+  filter:brightness(1.18);
+}
+
+.wildz-app .wilds-stage {
+  --hud-line:rgba(174,238,221,.32);
+  --hud-glass:linear-gradient(145deg,rgba(52,95,86,.83),rgba(6,29,33,.72) 68%);
+  --hud-shadow:inset 0 1px 1px #ffffff26, 0 4px 14px #02131138;
+}
+.wildz-app .wilds-stage :is(.wildz-explorer-capsule,.wildz-mission-chip,.wildz-construction-control,.wildz-tools-home>button,.wilds-world-tools-trigger,.wildz-crew-control,.wildz-nourishment-count,.wildz-player-action-pad>button:not([aria-pressed="true"]),.wilds-live-pill,.wilds-live-badge,.wilds-live-share,.wilds-kai-command-pill,.wilds-wallet-instrument,.wilds-message-instrument) {
+  background:var(--hud-glass);border:1px solid var(--hud-line);
+  box-shadow:var(--hud-shadow);
+  font-variant-numeric:tabular-nums;
+}
+.wildz-app .wilds-stage :is(.wildz-player-action-pad,.wildz-player-action-pad:before) {
+  background:none;border-color:transparent;box-shadow:none;backdrop-filter:none;
+}
+.wildz-app .wilds-stage :is(.wildz-crew-control,.wildz-nourishment-count,.wildz-player-action-pad>button:not([aria-pressed="true"])) {
+  border-radius:50%;
+}
+.wildz-app .wilds-stage .wildz-player-action-pad button svg {width:21px;height:21px;}
+.wildz-app .wilds-stage .wildz-player-action-pad :is(.wildz-player-jump,.wildz-player-crouch) { border-color:#ffe19580;color:#ffe5a6; }
+.wildz-app .wilds-stage .wildz-minimap {border:2px solid #d4ffdfbd;box-shadow:0 0 0 3px #0b322765,0 4px 18px #02141655;}
+.wildz-app .wilds-stage .wilds-companion-command {border:1px solid #ffda7f99; border-radius:50%; background:radial-gradient(circle at 50% 40%,#b6efd652,#0f302de0 65%,#0a1519 90%);box-shadow:0 0 0 3px #092a26a6,inset 0 0 0 3px #9dbb9c33,0 0 18px #56f8c820; overflow:visible; }
+.wildz-app .wilds-stage .wilds-companion-command small {top:2px;right:0;background:#082321e6;color:#aeefcf;padding:3px 6px;border-radius:12px;}
+.wildz-app .wilds-stage .wilds-companion-real-name {background:#0a2222ef;bottom:0; font-size:9px;max-width:100%;letter-spacing:.01em;padding-inline:2px}
+.wildz-app .wilds-stage .wilds-event-toast:not(.is-capture) {background:linear-gradient(90deg,transparent,#031719b8 20% 80%,transparent);border:none;box-shadow:none;backdrop-filter:none; text-shadow:0 1px 4px #000;}
+.wildz-app .wilds-stage .wildz-direction-compass {height:23px;background:linear-gradient(90deg,transparent,#071b1ba8 30% 70%,transparent);text-shadow:0 1px 3px #000;}
+.wildz-app .wilds-stage .wilds-search-reticle:not(.warm,.hot,.cold) {background:#112826bf;color:#ffe6a5;border:1px solid #ffda7f66;box-shadow:0 2px 8px #0002;}
+.wildz-app .wilds-stage .wildz-mission-chip strong { font-size:clamp(11px,3vw,14px); }
+.wildz-app .wilds-stage .wildz-mission-chip strong small {font-size:clamp(7px,2vw,9px); color:#ffedc1}
+.wildz-app .wilds-stage .wildz-explorer-capsule strong { font-size:12px; }
+.wildz-app .wilds-stage .wildz-explorer-capsule small {font-size:8px; }
+.wildz-app .wilds-stage .wildz-explorer-portrait {border-radius:50%;overflow:hidden; }
+.wildz-app .wilds-stage .wilds-world-tools-trigger {border-color:#ffde8c99;background:linear-gradient(145deg,#305348bf,#032827cf);}
+.wildz-app .wilds-stage .wilds-teleport-control {color:#d7baff;background:linear-gradient(145deg,#554779a6,#132539cc);border-color:#e4bafd77;}
+.wildz-app .wilds-stage .wilds-ember-control {color:#ffbb6e;background:linear-gradient(145deg,#854d2899,#371e13a1);border-color:#ffc57380;}
+@media (min-width:350px) and (max-width:640px) and (orientation:portrait) and (min-height:700px) {
+  .wildz-app .wilds-stage .wildz-mission-home {padding-top:0}
+  .wildz-app .wilds-stage .wildz-mission-chip {height:44px;min-height:44px;}
+  .wildz-app .wilds-stage .wildz-explorer-capsule {min-height:44px;}
+}
+
+.wilds-cave-chart select { min-width:0; flex:1; max-width:300px; text-overflow:ellipsis }
+.wilds-cave-chart .wilds-map-sharing-status {top:calc(100% + 4px);z-index:3}
+.wilds-world-map-header .wilds-world-map-close[aria-pressed=true] {color:#f5d995;border-color:#f5d99577}
+
+.wilds-atlas-wonder {pointer-events:auto;display:grid;place-items:center;color:#ffe39d;background:radial-gradient(circle,#103a38ed 46%,#eedca58a 49%,transparent 52%);border:0;width:44px;height:44px;cursor:pointer;border-radius:50%}
+.wilds-atlas-wonder:focus-visible { outline:2px solid #fff5d6 }
+
+.wilds-burrow-builder .wilds-builder-adjustment > button:last-child {
+  position:sticky;bottom:0;z-index:2;
+  background:linear-gradient(115deg,#f1dd8c,#83eac6);
+  color:#092720;font-weight:800;box-shadow:0 0 0 5px #0b211e;
+}
+.wilds-burrow-builder .wilds-builder-adjustment > button:last-child:disabled {background:#264139;opacity:1;color:#94afa4;}
+@media (orientation:portrait) and (min-height:680px) {
+  .wildz-app .wilds-continuous-builder.wilds-burrow-builder:has(.wilds-builder-adjustment) {max-height:min(50dvh,420px);scroll-padding-block:56px}
+  .wilds-burrow-builder > header strong {font-size:14px}
+  .wilds-burrow-builder select {font-size:16px;max-width:100%;min-width:0;padding-inline:8px}
+}
+
+.wilds-command-sheet.wilds-command-sheet-journal {
+  height: min(90dvh,840px);
+  background: radial-gradient(circle at top left,#183f38,transparent 55%),#081c1e;
+  border-color:#d4b37855;
+}
+.wilds-command-sheet-journal .wilds-command-sheet-header h3 {font: italic 23px Georgia,serif;color:#ffecbe}
+.wilds-mission-content .wilds-journal-link {
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  min-height:44px;border-radius:16px;border:1px solid #ffda8055;
+  background:linear-gradient(120deg,#193732,#112a2d);color:#ffe1ab;font:600 14px system-ui;
+}
+
+/* One glass surface for the W tools. The world stays visible on both sides. */
+.wildz-tools-home .wilds-world-tools-fan .wilds-command-dock{
+  grid-template-columns:repeat(2, minmax(76px,1fr));
+  width:clamp(192px,49vw,218px);padding:8px;gap:5px;
+  border-radius:27px;border:1px solid #bcffdd57;
+  background:linear-gradient(150deg,#184539ee,#081b22f2 80%);
+  box-shadow:0 14px 36px #01101566,inset 0 1px #ffffff24;
+  backdrop-filter:blur(12px);
+}
+.wildz-tools-home .wilds-command-button{
+  width:100%;min-height:69px;padding:8px 3px;gap:3px;border-radius:19px;
+  border-color:#e5ffe01a;background:#d7fff708;backdrop-filter:none;box-shadow:inset 0 1px #f8fff910;
+}
+.wildz-tools-home .wilds-command-icon{color:#a7efd5}
+.wildz-tools-home .wilds-command-badge{top:-5px;right:-24px;font:750 10px/1 system-ui;min-width:21px;height:17px;color:#ffebb4;border:1px solid #dfc47966;background:#152f30}
+.wildz-tools-home .wilds-command-name{font:650 12px/1.1 system-ui;color:#e0f5eb}
+.wildz-tools-home .wilds-command-button[aria-controls="wilds-command-sheet-journal"]{
+  grid-column:1/-1;grid-row:3;display:flex;justify-content:center;align-items:center;gap:6px;min-height:46px;
+  background:linear-gradient(125deg,#59442770,#7a774827);border-color:#e3bd654d;
+}
+.wildz-tools-home .wilds-command-button[aria-controls="wilds-command-sheet-journal"] span{color:#ffe3a4}
+.wilds-stage.is-world-tools-open .wilds-event-toast{bottom:min(72dvh,calc(311px + env(safe-area-inset-bottom)))}
+@media(orientation:landscape) and (max-height:530px){
+  .wildz-tools-home .wilds-world-tools-fan .wilds-command-dock{grid-template-columns:repeat(5,1fr);width:min(400px,67vw);gap:2px;padding:5px}
+  .wildz-tools-home .wilds-command-button{min-height:59px}
+  .wildz-tools-home .wilds-command-button[aria-controls="wilds-command-sheet-journal"]{grid-area:auto;display:grid;gap:3px}
+  .wildz-tools-home .wilds-command-name{font-size:10px}
+}
+.wilds-command-overlay .wilds-command-sheet:is(.wilds-command-sheet-fieldGuide,.wilds-command-sheet-deck,.wilds-command-sheet-vault,.wilds-command-sheet-satchel,.wilds-command-sheet-mission){
+  --tool-accent:#a6f5cf; --tool-metal:#b0ffce3b; --tool-paint:#275147;
+  height:min(89dvh,850px);border:1px solid var(--tool-metal);
+  box-shadow:0 16px 54px #03111585,inset 0 1px #fff2;
+  background:linear-gradient(165deg,#112f2e,#06191e 49%,#0c2223);
+}
+.wilds-command-overlay .wilds-command-sheet.wilds-command-sheet-satchel{--tool-accent:#ffe5a3;--tool-metal:#ffda804d;--tool-paint:#494734}
+.wilds-command-overlay .wilds-command-sheet.wilds-command-sheet-deck{--tool-accent:#bde6ff;--tool-metal:#a6caff4d;--tool-paint:#29425a}
+.wilds-command-overlay .wilds-command-sheet.wilds-command-sheet-vault{--tool-accent:#ffe3a0;--tool-metal:#fdd7955c;--tool-paint:#453b44}
+.wilds-command-sheet{--tool-accent:#a6f5cf;--tool-metal:#b0ffce3b;--tool-paint:#275147}
+.wilds-command-sheet .wilds-command-sheet-chrome{
+  background:radial-gradient(ellipse at top left,var(--tool-paint),transparent 85%),#0a2225;
+  box-shadow:inset 0 1px #fff2;border-bottom-color:var(--tool-metal);
+}
+.wilds-command-sheet-header .wilds-command-sheet-icon{
+  border-radius:15px;border:1px solid var(--tool-metal);background:#06242765;color:var(--tool-accent);
+}
+.wilds-command-sheet-header .wilds-command-close{border-radius:50%;border-color:#b2ddd42b;background:#0b2429a6}
+.wilds-command-sheet .wilds-command-sheet-header small{color:#c5dad1;font-size:12px;line-height:1.25}
+.wilds-command-sheet .wilds-command-insight{
+  padding:15px;border:1px solid var(--tool-metal);border-radius:20px;
+  background:linear-gradient(125deg,var(--tool-paint),#0b2628);
+}
+.wilds-command-sheet .wilds-command-insight>span>strong{font-size:19px;color:#fff2ce}
+.wilds-command-sheet .wilds-command-insight p{color:#d2e4de;line-height:1.45;font-size:13px}
+.wilds-command-sheet .wilds-command-insight-actions{display:flex;flex-wrap:wrap;gap:6px}
+.wilds-command-sheet .wilds-command-insight-actions button,.wilds-command-sheet .wilds-pack-inspect{
+  min-height:44px;flex:1 auto;border-radius:14px;padding:8px 12px;border:1px solid var(--tool-metal);
+  font:650 13px/1.2 system-ui;background:#0b2429a6;color:var(--tool-accent);cursor:pointer;
+}
+.wilds-command-sheet .wilds-command-insight-actions button:disabled{opacity:.6}
+.wilds-command-sheet .wilds-heartbeat-pack article{background:radial-gradient(ellipse at top left,#244552,#0c282d 85%);border:1px solid #9ebeda45;border-radius:21px;padding:12px}
+.wilds-command-sheet .wilds-heartbeat-pack .is-leader{background:linear-gradient(145deg,#324643,#0d282b);border-color:#e5ce7f75}
+.wilds-command-sheet-deck .wilds-heartbeat-pack article>div{min-width:0;display:grid;gap:4px}
+.wilds-command-sheet-deck .wilds-heartbeat-reserve button{min-height:44px}
+.wilds-command-sheet-vault .wilds-vault-sheet-heading{border-radius:16px;padding:10px;background:linear-gradient(130deg,#4236387d,#282c3055);border:1px solid #edc77940}
+.wilds-command-sheet-vault .wilds-inventory-grid button[aria-pressed=true]{border-color:#f5d788;box-shadow:inset 0 0 0 1px #ffd76e55;background:linear-gradient(135deg,#493e2e,#132f32)}
+.wilds-command-sheet-vault .wilds-inventory-grid button:active{filter:brightness(1.15)}
+
+.wilds-command-sheet-deck .wilds-heartbeat-pack{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.wilds-command-sheet-deck .wilds-heartbeat-pack .is-leader,
+.wilds-command-sheet-deck .wilds-heartbeat-pack .is-support:last-child:nth-child(2){
+  grid-column:1/-1;grid-template-columns:minmax(80px,29%) minmax(0,1fr);
+  gap:14px;min-height:0;align-items:center;
+}
+.wilds-command-sheet-deck .wilds-heartbeat-pack .is-leader>div,
+.wilds-command-sheet-deck .wilds-heartbeat-pack .is-support:last-child:nth-child(2)>div{text-align:left}
+.wilds-command-sheet-deck .wilds-heartbeat-pack .is-leader .wilds-creature-thumbnail,
+.wilds-command-sheet-deck .wilds-heartbeat-pack .is-support:last-child:nth-child(2) .wilds-creature-thumbnail{
+  width:min(100%,115px);height:auto;aspect-ratio:1;border:none;
+  background:radial-gradient(circle,#e9d78536,#b4fff117 60%,transparent 70%);
+}
+.wilds-command-sheet-deck .wilds-heartbeat-pack article strong{font-size:16px}
+.wilds-command-sheet-deck .wilds-heartbeat-pack article em,
+.wilds-command-sheet-deck .wilds-heartbeat-pack article span{font-size:12px}
+.wilds-command-sheet-deck .wilds-heartbeat-pack article small{color:#a3d6c4}
+.wilds-command-sheet-deck .wilds-heartbeat-empty{display:flex;grid-column:1/-1;min-height:48px;color:#bbd7ce;font-size:13px}
+.wilds-command-sheet-deck .wilds-heartbeat-reserve>div button span{font-size:12px}
+/* The owner's field journal opens above the profile, keeping its scroll and editing state. */
+.wildz-profile-personal{display:grid;grid-template-columns:1fr auto;align-items:center;gap:9px}
+.wildz-journal-trigger,.wildz-profile-journal>section>header button{
+  width:46px;height:46px;display:grid;place-items:center;color:#ffe8af;
+  background:linear-gradient(130deg,#325847,#112e2c);border:1px solid #ffe2a159;
+  border-radius:15px;box-shadow:inset 0 1px #fff5cf44,0 3px 12px #041c2033;cursor:pointer;
+}
+.wildz-journal-trigger{position:relative}
+.wildz-journal-trigger::after{
+  content:"";position:absolute;width:6px;height:10px;top:0;right:9px;
+  background:#ffe4a5;clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)
+}
+.wildz-profile-journal{
+  padding:0;border:0;background:none;margin:auto;color:#f9eed3;
+  width:min(676px,calc(100vw - 20px));max-width:100%;
+  max-height:calc(100dvh - 18px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  border-radius:25px;overflow:hidden;
+}
+.wildz-profile-journal::backdrop{background:#021317b5;backdrop-filter:blur(5px)}
+.wildz-profile-journal>section{
+  display:grid;grid-template-rows:auto minmax(0,1fr);height:min(86dvh,890px);max-height:inherit;
+  border-radius:inherit;background:radial-gradient(ellipse at 0 0,#254939,#0c292a 45%,#04181c);
+  border:1px solid #ffe4b14a;box-shadow:inset 0 1px #e6ffd836;overflow:hidden;
+}
+.wildz-profile-journal>section>header{
+  display:flex;align-items:center;gap:12px;border-bottom:1px solid #ffeccc23;
+  padding:10px 13px 10px 21px;font:italic 23px Georgia,serif;color:#ffe4ae
+}
+.wildz-profile-journal>section>header button{margin-left:auto;background:#0a2626bb;border-color:#c8e7d930;border-radius:50%;color:#e4fff4}
+.wildz-profile-pages{overscroll-behavior:contain;overflow:auto;padding:0 clamp(10px,3vw,22px) 16px;scrollbar-width:thin}
+@media(prefers-reduced-motion:no-preference){
+  .wildz-profile-journal[open]{animation:wildz-open-book 155ms cubic-bezier(.2,.7,.25,1)}
+}
+@keyframes wildz-open-book{from{opacity:.3;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}

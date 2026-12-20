@@ -88,7 +88,7 @@ export async function proxyWildsWalletSourceSdkV128(request: NextRequest,depende
     // the native exchange independently resolves its registered public key.
     if (key.crypto.privateKeyPkcs8B64u || key.keyId !== proof.keyId
       || normalizeWildsWalletPublicUsername(key.owner.username) !== normalizeWildsWalletPublicUsername(authority.profileHandle)
-      || body.challenge.proof.keyId !== proof.keyId || body.artifact.digest !== await sha256ReceizBytes(bytes)) throw Error("The source grant does not match the current safe Identity Seal.");
+      || body.challenge.proof.keyId !== proof.keyId || body.artifact.digest !== await sha256ReceizBytes(bytes)) throw Error("The source grant does not match the current safe Identity Record.");
     // The upstream SDK service admits the exact device proof/allowed scopes and
     // current key. Its real returned token is not fabricated or persisted here.
   } else if (signedPublish) {

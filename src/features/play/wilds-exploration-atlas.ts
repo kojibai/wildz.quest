@@ -11,6 +11,7 @@ export type WildsExplorationRange = Readonly<{ minX: number; maxX: number }>;
 export type WildsExplorationRow = Readonly<{ z: number; ranges: readonly WildsExplorationRange[] }>;
 export type WildsExplorationAtlas = Readonly<{
   version: typeof WILDS_EXPLORATION_VERSION;
+  caves?: Readonly<Record<string, readonly WildsExplorationRow[]>>;
   pages?: Readonly<Record<string, readonly WildsExplorationRow[]>>;
   rows: readonly WildsExplorationRow[];
   siteKeys: readonly string[];
@@ -101,8 +102,8 @@ function normalizeSiteKeys(values: unknown): string[] {
   ))].sort();
 }
 
-function retainAtlas(rows: WildsExplorationAtlas["rows"], siteKeys: readonly string[], hasStart: boolean, pages?: WildsExplorationAtlas["pages"]): WildsExplorationAtlas {
-  const atlas = Object.freeze({ ...(pages ? {pages:Object.freeze(pages)} : {}), version: WILDS_EXPLORATION_VERSION, rows: Object.freeze(rows), siteKeys: Object.freeze(siteKeys) });
+function retainAtlas(rows: WildsExplorationAtlas["rows"], siteKeys: readonly string[], hasStart: boolean, pages?: WildsExplorationAtlas["pages"], caves?: WildsExplorationAtlas["caves"]): WildsExplorationAtlas {
+  const atlas = Object.freeze({ ...(caves ? {caves:Object.freeze(caves)} : {}), ...(pages ? {pages:Object.freeze(pages)} : {}), version: WILDS_EXPLORATION_VERSION, rows: Object.freeze(rows), siteKeys: Object.freeze(siteKeys) });
   includesStart.set(atlas, hasStart);
   return atlas;
 }
@@ -158,7 +159,8 @@ export function normalizeWildsExplorationAtlas(
 
   const base = atlasFromRows(rows, siteKeys, true);
   const pages = readAtlasPages((value as WildsExplorationAtlas | undefined)?.pages);
-  return revealWildsExplorationAt(pages ? retainAtlas(base.rows,base.siteKeys,true,pages) : base,position);
+  const caves = readCaveCharts((value as WildsExplorationAtlas | undefined)?.caves);
+  return revealWildsExplorationAt(pages || caves ? retainAtlas(base.rows,base.siteKeys,true,pages,caves) : base,position);
 }
 
 // Rows and their disjoint ranges are sorted when admitted or merged.
@@ -215,7 +217,7 @@ export function revealWildsExplorationAt(
     const key = originKey(position.origin);
     const local = atlasForOrigin(atlas,position.origin);
     const updated = revealWildsExplorationAt(local,{x:position.x,z:position.z});
-    return local === updated ? atlas : retainAtlas(atlas.rows,atlas.siteKeys,!!includesStart.get(atlas),{...atlas.pages,[key]:updated.rows});
+    return local === updated ? atlas : retainAtlas(atlas.rows,atlas.siteKeys,!!includesStart.get(atlas),{...atlas.pages,[key]:updated.rows},atlas.caves);
   }
   if (!Number.isFinite(position.x) || !Number.isFinite(position.z)) return atlas;
   let nextRows: WildsExplorationRow[] | undefined;
@@ -245,7 +247,7 @@ export function revealWildsExplorationAt(
   });
   if (!nextRows) return atlas;
   const hasStart = includesStart.get(atlas);
-  return hasStart === undefined ? { ...atlas, rows: nextRows } : retainAtlas(nextRows, atlas.siteKeys, hasStart, atlas.pages);
+  return hasStart === undefined ? { ...atlas, rows: nextRows } : retainAtlas(nextRows, atlas.siteKeys, hasStart, atlas.pages, atlas.caves);
 }
 
 function containsAtlas(held: WildsExplorationAtlas, candidate: WildsExplorationAtlas) {
@@ -276,6 +278,21 @@ export function mergeWildsExplorationAtlases(
   left: WildsExplorationAtlas,
   right: WildsExplorationAtlas
 ): WildsExplorationAtlas {
+  if (left.caves || right.caves) {
+    if (left === right && includesStart.has(left)) return left;
+    const base = mergeWildsExplorationAtlases({...left,caves:undefined},{...right,caves:undefined});
+    const caves = {...(includesStart.has(left) ? left.caves : readCaveCharts(left.caves))};
+    for (const [key, rows] of Object.entries((includesStart.has(right) ? right.caves : readCaveCharts(right.caves)) ?? {})) {
+      if (!caves[key]) caves[key] = rows;
+      else if (caves[key] !== rows) {
+        const merged:MutableRows = new Map();
+        for(const row of caves[key]) addRanges(merged,row.z,row.ranges);
+        for(const row of rows) addRanges(merged,row.z,row.ranges);
+        caves[key] = atlasFromRows(merged,[],false).rows;
+      }
+    }
+    return retainAtlas(base.rows,base.siteKeys,!!(includesStart.get(left)||includesStart.get(right)),base.pages,Object.keys(caves).length ? caves : undefined);
+  }
   if (left.pages || right.pages) {
     if (left === right) return left;
     const base = mergeWildsExplorationAtlases({...left,pages:undefined},{...right,pages:undefined});
@@ -341,8 +358,16 @@ export function wildsExplorationCheckpointDelta(held: WildsExplorationAtlas, cur
   }
   const changed = current.pages && current.pages !== held.pages
     ? Object.entries(current.pages).filter(([key,value]) => value !== held.pages?.[key]) : [];
-  const delta = rows.length || sites.length || changed.length
-    ? retainAtlas(rows, sites, false, changed.length ? Object.fromEntries(changed) : undefined) : emptyCheckpointDelta;
+  const caves:Record<string,WildsExplorationAtlas["rows"]> = {};
+  if (current.caves !== held.caves) for (const [key,chart] of Object.entries(current.caves ?? {})) {
+    const before = held.caves?.[key];
+    if (chart === before) continue;
+    const added = before ? wildsExplorationCheckpointDelta(retainAtlas(before,[],false),retainAtlas(chart,[],false)).rows : chart;
+    if (added.length) caves[key]=added;
+  }
+  const hasCaves = Object.keys(caves).length > 0;
+  const delta = rows.length || sites.length || changed.length || hasCaves
+    ? retainAtlas(rows, sites, false, changed.length ? Object.fromEntries(changed) : undefined, hasCaves ? caves : undefined) : emptyCheckpointDelta;
   if (!byCurrent) { byCurrent = new WeakMap(); checkpointDeltas.set(held, byCurrent); }
   byCurrent.set(current, delta);
   return delta;
@@ -357,7 +382,7 @@ export function discoverWildsExplorationSite(atlas: WildsExplorationAtlas, siteK
   if (normalized.length === 0 || atlas.siteKeys.includes(normalized[0]!)) return atlas;
   const siteKeys = normalizeSiteKeys([...atlas.siteKeys, normalized[0]!]);
   const hasStart = includesStart.get(atlas);
-  return hasStart === undefined ? { ...atlas, siteKeys } : retainAtlas(atlas.rows, siteKeys, hasStart, atlas.pages);
+  return hasStart === undefined ? { ...atlas, siteKeys } : retainAtlas(atlas.rows, siteKeys, hasStart, atlas.pages, atlas.caves);
 }
 
 export function wildsExplorationBounds(atlas: WildsExplorationAtlas): ExplorationBounds {
@@ -427,4 +452,36 @@ export function visibleAtlas(atlas: WildsExplorationAtlas,origin?:WorldPoint["or
     }
   }
   return merged ? atlasFromRows(merged,local.siteKeys,false) : local;
+}
+
+// Cave cells are metres in the site's frame. They never grant surface
+// territory, world edits, or the rewards of personally visiting a site.
+export function readCaveCharts(raw:unknown):WildsExplorationAtlas["caves"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const result:Record<string,WildsExplorationAtlas["rows"]> = {};
+  for (const [key,values] of Object.entries(raw)) {
+    if (!Array.isArray(values) || (!isCanonicalWildsDiscoverySiteKey(key) && !/^wildz\.burrow\.site\.v1:wildz:burrow:[a-f0-9]{64}$/.test(key))) continue;
+    const rows:MutableRows = new Map();
+    for (const row of values) if (row && Array.isArray(row.ranges)) addRanges(rows,row.z,row.ranges);
+    const chart=atlasFromRows(rows,[],false).rows;
+    if (chart.length) result[key]=chart;
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+
+export function chartWildsCave(atlas:WildsExplorationAtlas, key:string|null, position:{x:number;z:number}) {
+  if (!key || !Number.isFinite(position.x) || !Number.isFinite(position.z)) return atlas;
+  const x=Math.floor(position.x), z=Math.floor(position.z);
+  const chart=atlas.caves?.[key] ?? [];
+  const current=chart[rowIndexAtOrAfter(chart,z)];
+  if (current?.z===z) {
+    const range=current.ranges[rangeIndexEndingAtOrAfter(current.ranges,x)];
+    if (range && range.minX<=x) return atlas;
+  }
+  if (!chart.length && !isCanonicalWildsDiscoverySiteKey(key) && !/^wildz\.burrow\.site\.v1:wildz:burrow:[a-f0-9]{64}$/.test(key)) return atlas;
+  const next=chart.slice();
+  const i=rowIndexAtOrAfter(chart,z);
+  const existing=current?.z===z ? current.ranges : [];
+  next.splice(i,existing.length ? 1 : 0,retainedRow(z,normalizeRanges([...existing,{minX:x,maxX:x}])));
+  return retainAtlas(atlas.rows,atlas.siteKeys,!!includesStart.get(atlas),atlas.pages,{...atlas.caves,[key]:Object.freeze(next)});
 }

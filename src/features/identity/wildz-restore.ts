@@ -84,7 +84,7 @@ export function friendlyWildzRestoreError(cause: unknown) {
   if (code === "receiz_key_invalid") return "This file is not a valid Receiz Identity Record or Receiz Key.";
   if (code === "wildz_restore_retirement_authority_untrusted") return "A creature retirement record needs verification. Restore this file through your profile Identity upload to recover the account and preserve that record separately.";
   if (code === "wildz_restore_quarantine_identity_activation_required") return "Use the profile Identity upload to restore this account. A creature retirement record will be preserved separately while its authority is checked.";
-  if (code === "wildz_identity_seal_required") return "Choose the account’s verified Identity Seal or Record.";
+  if (code === "wildz_identity_seal_required") return "Choose the account’s verified Identity Record.";
   if (code === "wildz_restore_confirmation_required") return "Restore cancelled. Your Receiz ID and Card Vault were not changed.";
   if (code === "wildz_restore_owner_mismatch" || code === "wildz_restore_receiz_account_mismatch") return "This player Vault belongs to a different Receiz ID. Sign in with the Receiz account embedded in this Vault.";
   if (code === "wildz_restore_login_required") return "Sign in with Receiz to restore the player and every card sealed in this Vault.";
@@ -94,7 +94,7 @@ export function friendlyWildzRestoreError(cause: unknown) {
   if (code === "wildz_restore_duplicate_card_conflict") return "This Vault contains conflicting versions of the same card, so nothing was restored.";
   if (code === "wildz_restore_card_proof_invalid" || code === "wildz_restore_player_digest_invalid") return "This Vault did not pass its Wildz proof checks, so nothing was restored.";
   if (code === "wildz_restore_artifact_too_large") return "This restore artifact is larger than the 64 MiB safety limit.";
-  if (code === "wildz_artifact_unsupported" || code === "wildz_restore_schema_unsupported") return "This file is not a supported Receiz Identity Seal or verified Vault.";
+  if (code === "wildz_artifact_unsupported" || code === "wildz_restore_schema_unsupported") return "This file is not a supported Receiz Identity Record or verified Vault.";
   if (code === "wildz_restore_storage_failed") return "Wildz could not commit this restore. Nothing was changed; please try again.";
   return code;
 }

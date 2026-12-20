@@ -223,7 +223,11 @@ export function useWildsMultiplayer(input: WalkingInputs & {
   useEffect(() => {
     const updateVisibility = () => setPageVisible(document.visibilityState === "visible");
     document.addEventListener("visibilitychange", updateVisibility);
-    return () => document.removeEventListener("visibilitychange", updateVisibility);
+    window.addEventListener("pageshow", updateVisibility);
+    return () => {
+      window.removeEventListener("pageshow", updateVisibility);
+      document.removeEventListener("visibilitychange", updateVisibility);
+    };
   }, []);
 
   const pendingInvite = snapshot?.challenges.find(c => c.state === "offered" && c.challengerId === selfId);
@@ -747,6 +751,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
     guestId,
     roomKey,
     refreshLead: heartbeat,
+    pageVisible,
     selfId,
     mode,
     error,

@@ -32,7 +32,7 @@ export async function claimWildsWalletBearerGift(request: NextRequest) {
   const own = body.authority.approvals.find(approval => approval.ownerHandle === account.profileHandle);
   if (!own) throw Error("The receiving Explorer's exact approval is required.");
   const admitted = await verifyWildsWalletStagedTradeIdentityApproval(own, body.authority.plan);
-  if (admitted.ownerReceizId !== account.ownerReceizId || admitted.keyId !== proofSession.keyId || admitted.ownerHandle !== session.profileHandle) throw Error("The receiving Identity Seal changed.");
+  if (admitted.ownerReceizId !== account.ownerReceizId || admitted.keyId !== proofSession.keyId || admitted.ownerHandle !== session.profileHandle) throw Error("The receiving Identity Record changed.");
   // Avoid creating a same-pulse successor that cannot meet the strict admitted
   // temporal barrier. The accepted ROOT Kai is still independently enforced.
   await prepareReceizKai();

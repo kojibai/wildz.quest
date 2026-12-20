@@ -113,6 +113,15 @@ test('ambient fish retain two shared instance batches, respect reduced motion, a
   scene.render(props); scene.flushEffects(); scene.frame({ clock: { elapsedTime: 9 } });
   assert.equal(time.value, 0);
   assert.equal((swim as THREE.InstancedBufferAttribute).version, version);
+  const wing=children[1].props.args[0].getAttribute("birdFlight");
+  for (let i=0;i<24;i++) {
+    props.player.x+=life.WILDS_AMBIENT_REGION_SIZE;
+    const updated=scene.render(props).props.children;
+    scene.flushEffects();scene.frame({clock:{elapsedTime:i+10}});
+    assert.equal(updated[0].props.args[0].getAttribute("fishSwim"),swim);
+    assert.equal(updated[1].props.args[0].getAttribute("birdFlight"),wing);
+    for(const child of updated)assert.ok(child.props.ref.current.count<=child.props.args[2]);
+  }
   scene.unmount();
   assert.equal(disposals, resources.length);
 });

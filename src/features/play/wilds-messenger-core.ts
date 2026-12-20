@@ -140,6 +140,15 @@ function earlierIso(left: string, right: string) {
   return Date.parse(left) <= Date.parse(right) ? left : right;
 }
 
+// Ordinary conversation can roll out of the reading window. A gift, reply to
+// an offer, or retained original is still needed to interpret later messages.
+export function retainWildsMessages(messages:WildsDirectMessage[],count:number){
+  const start=messages.length-count;
+  if(start<=0)return messages;
+  return messages.filter((message,index)=>index>=start || message.nativeOriginal ||
+    (message.context && message.context.kind!=="group-invite"));
+}
+
 export function mergeWildsConversations(left: WildsConversation, right: WildsConversation): WildsConversation {
   if (left.id !== right.id) throw new Error("wilds_conversation_mismatch");
   const byId = new Map<string, WildsDirectMessage>();
@@ -160,7 +169,7 @@ export function mergeWildsConversations(left: WildsConversation, right: WildsCon
   return {
     ...newest,
     revision: Math.max(left.revision, right.revision),
-    messages: [...byId.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).slice(-1_000),
+    messages: retainWildsMessages([...byId.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)),1_000),
     readThrough,
     createdAt: earlierIso(left.createdAt, right.createdAt),
     updatedAt: laterIso(left.updatedAt, right.updatedAt)!

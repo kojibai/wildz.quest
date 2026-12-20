@@ -1,4 +1,5 @@
 "use client";
+import {drawCaveChart} from "./wilds-cave-chart";
 import {projectWorldPoint,worldCoordinate,type WorldPoint} from "./wilds-world-frame";
 
 import { useEffect, useMemo, useRef } from "react";
@@ -24,8 +25,20 @@ function mapPoint(worldX: number, worldZ: number, playerX: number, playerZ: numb
   };
 }
 
-export function WildzMinimap({ destination, disabled = false, x, z, origin, heading = 0, onOpen, crewMapSource, remoteCrewMarkers = EMPTY_CREW_MARKERS }: WorldPoint & { destination?:WorldPoint|null; remoteCrewMarkers?: readonly WildsCrewMapMarker[]; crewMapSource?: WildsCrewMapSource; disabled?: boolean; x: number; z: number; heading?: number; onOpen: () => void }) {
-  const ownCrewMarkers = useWildsCrewMap(crewMapSource, !disabled);
+export type InteriorMap = {
+  chart?: readonly import("./wilds-exploration-atlas").WildsExplorationRow[];
+  physical: import("./wilds-discovery-sites").WildsDiscoveryPhysicalNeighborhood;
+  spaceId: string;
+  lit: boolean;
+};
+
+export function WildzMinimap({ interior, destination, disabled = false, x, z, origin, heading = 0, onOpen, crewMapSource, remoteCrewMarkers = EMPTY_CREW_MARKERS }: WorldPoint & { interior?: InteriorMap; destination?:WorldPoint|null; remoteCrewMarkers?: readonly WildsCrewMapMarker[]; crewMapSource?: WildsCrewMapSource; disabled?: boolean; x: number; z: number; heading?: number; onOpen: () => void }) {
+  const ownCrewMarkers = useWildsCrewMap(crewMapSource, !disabled && !interior);
+  const chart = interior?.chart, physical = interior?.physical, spaceId = interior?.spaceId, lit = interior?.lit;
+  const plan = useMemo(() => physical && spaceId ? {
+    floors:physical.surfaces.filter(s=>s.spaceId===spaceId && s.kind==="interior-floor"),
+    exit: physical.portals.find(p => p.toSpaceId === spaceId)
+  } : null,[physical,spaceId]);
   const crewMarkers = useMemo(() => [...ownCrewMarkers, ...remoteCrewMarkers], [ownCrewMarkers, remoteCrewMarkers]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const terrain = useRef<{canvas:HTMLCanvasElement; grid:ReturnType<typeof createMapGround>} | null>(null);
@@ -35,6 +48,30 @@ export function WildzMinimap({ destination, disabled = false, x, z, origin, head
     if (!canvas || !context) return;
     const size = MAP_SIZE;
     context.clearRect(0, 0, size, size);
+    if (plan) {
+      context.fillStyle = "#0c191b";
+      context.fillRect(0,0,size,size);
+      const scale = size / (2 * VIEW_RADIUS);
+      if (chart?.length) drawCaveChart(context,chart,size,{x,z},VIEW_RADIUS*2,plan.floors);
+      const shade = context.createRadialGradient(90,90,lit ? 55 : 10,90,90,lit ? 99 : 37);
+      shade.addColorStop(0,"#07141400");
+      shade.addColorStop(1,"#071414");
+      context.fillStyle = shade;
+      context.fillRect(0,0,size,size);
+      for (const door of [plan.exit?.position,plan.exit?.returnPassage?.position]) {
+        if (!door || door!==plan.exit?.position && !chart?.some(r=>Math.abs(r.z-door.z)<2 && r.ranges.some(v=>v.minX<=door.x+2 && v.maxX>=door.x-2))) continue;
+        const dx=door.x-x, dz=door.z-z;
+        const s=Math.min(scale,76/Math.max(.01,Math.hypot(dx,dz)));
+        context.beginPath();
+        context.arc(90+dx*s,90+dz*s,8,0,Math.PI*2);
+        context.fillStyle="#122221";
+        context.fill();
+        context.lineWidth=4;
+        context.strokeStyle="#ffdc83";
+        context.stroke();
+      }
+      return;
+    }
     if (!terrain.current) {
       const grid=createMapGround(VIEW_RADIUS);
       const layer=document.createElement("canvas");
@@ -96,7 +133,7 @@ export function WildzMinimap({ destination, disabled = false, x, z, origin, head
       context.fillRect(-8,-8,16,16);context.strokeRect(-8,-8,16,16);
     }
     context.restore();
-  }, [x, z, origin, crewMarkers, destination]);
+  }, [x, z, origin, crewMarkers, destination, plan, lit, chart]);
   const roundedX = Math.round(x), roundedZ = Math.round(z);
   const [east,south] = useMemo(() => {
     const point = {x:roundedX,z:roundedZ,origin};
@@ -105,6 +142,6 @@ export function WildzMinimap({ destination, disabled = false, x, z, origin, head
   return <button className="wildz-minimap" aria-label={`Open world map. Current position X ${east}, Z ${south}. ${crewMarkers.length} roaming creatures${crewMarkers.length ? ": " + crewMarkers.map(marker => `${marker.name}${marker.ownerHandle ? ` from ${marker.ownerHandle}` : ""}, ${marker.status}`).join("; ") : ""}` } disabled={disabled} onClick={onOpen} type="button">
     <canvas ref={canvasRef} width={MAP_SIZE} height={MAP_SIZE} />
     <span aria-hidden="true" className="wildz-minimap-heading" style={{ transform: `translate(-50%, -50%) rotate(${heading}rad)` }}>▲</span>
-    {!destination && <b>X {compactAxis(east)} · Z {compactAxis(south)}</b>}
+    {!plan && !destination && <b>X {compactAxis(east)} · Z {compactAxis(south)}</b>}
   </button>;
 }

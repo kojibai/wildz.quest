@@ -1,5 +1,6 @@
 "use client";
 
+import { gestureForCue,sampleCreatureCue } from "./wilds-creature-cue";
 import {callMotion,type CallPose} from "./call-pose";
 import { CallHandset } from "./CallHandset";
 import { useWildsCharacterTexture } from "./wilds-character-material";
@@ -566,12 +567,19 @@ export function WildsCreatureActor({
     const warmth=resting*(fieldExpression?.settle??0);
     const weather = motion && (framePose === "curious" || framePose === "idle") && !strike && motionMode === "ground" ? fieldExpression?.weather : undefined;
     if (weather) faceSurface.blink.value = Math.max(faceSurface.blink.value, weather.squint);
-    const gesture = framePose === "curious" ? expression?.greeting : expression?.gesture;
-    const peak = resting ? Math.max(0, (inhale - .82) / .18) : 0;
-    const accentMotion = speaking
-      ? emphasis * (speaking.tone === "joy" && !injuryCount ? 1 : .26) * (1-movingWeight)
-      : peak * peak * resting * (injuryCount ? .35 : 1);
-    if (ear.current) ear.current.rotation.z = -.36 + recognition * .16 + (gesture === "ear-flick" ? accentMotion * .42 : 0);
+    const cue = speaking?.cue;
+    // A carried phone, fatigue, injuries, and locomotion take priority. Drop
+    // an interrupted gesture instead of replaying it when the player stops.
+    if (cue && (!resting || onCall || call || injuryCount || movingWeight>.35 || now-cue.started>=1350)) {
+      speaking.cue=undefined;
+    }
+    const response=speaking?.cue;
+    const gesture=response && expression ? gestureForCue(response,expression) : undefined;
+    const accentMotion=response && expression
+      ? sampleCreatureCue(response,now,expression,cadenceMs ?? 1400)*resting*(response.kind==="attention"?.36:1)
+      : 0;
+    const flourish=response?.kind==="celebration" ? expression?.celebration : undefined;
+    if (ear.current) ear.current.rotation.z = .36 - recognition * .16 - (gesture === "ear-flick" ? accentMotion * .42 : 0);
     const swimEffort = swimming ? .2 + .8 * movingWeight : 0;
     if (swimming) swimPhase.current = (swimPhase.current + Math.min(delta, .05) * (2.3 + swimEffort * 5.5)) % (2 * Math.PI);
     const paddle = swimming ? Math.sin(swimPhase.current + identity.marking * 3) * swimEffort * motion : 0;
@@ -602,7 +610,7 @@ export function WildsCreatureActor({
       bodyMotion.current.position.x = stepSide * .021 + resting * (expression?.balance ?? 0) * .22;
       bodyMotion.current.position.y = -warmth * .024 -support * .024 - (framePose === "coil" ? .076 : framePose === "brace" ? .032 : 0) * motion;
       bodyMotion.current.rotation.x = -groundedGait * .052 + support * .043;
-      bodyMotion.current.rotation.y = wave * 1.8 + paddle * (hasTail ? .24 : .07);
+      bodyMotion.current.rotation.y = wave * 1.8 + paddle * (hasTail ? .24 : .07) + (flourish==="spin" ? .68*accentMotion : 0);
       bodyMotion.current.rotation.z = identity.asymmetry * .08 - stepSide * .067 + resting * inhale * (expression?.sway ?? 0);
       bodyMotion.current.scale.set(1 + trim * .025, 1 - trim * .12, 1 + trim * .14);
       if (weather) bodyMotion.current.rotation.z += weather.lean - weather.shake * .35;
@@ -697,7 +705,7 @@ export function WildsCreatureActor({
       const lift = motionMode === "air" && wingPlan.kind === "glide-membrane"
         ? .12 + Math.sin(time * 1.35 + identity.marking) * .07 * motion
         : frame.wingAngle;
-      const angle = lift + (strike?.wings ?? 0) * motion + (gesture === "wing-bow" ? accentMotion * .38 : 0);
+      const angle = lift + (flourish==="flutter" ? Math.sin(time*19)*accentMotion*.28 : 0) + (strike?.wings ?? 0) * motion + (gesture === "wing-bow" ? accentMotion * .38 : 0);
       wings.current.children[0]!.rotation.z = -.55 + angle;
       wings.current.children[1]!.rotation.z = .55 - angle;
     }
@@ -706,6 +714,7 @@ export function WildsCreatureActor({
       const celebrating = framePose === "capture";
       const celebration = celebrating ? expression?.celebration : undefined;
       aura.current.rotation.y = (expression?.phase ?? 0) + time * (celebration === "spin" ? 3.5 : celebrating ? 2.4 : .7) * motion;
+      if (!celebrating) aura.current.scale.setScalar(flourish==="glow" ? 1+.28*accentMotion : 1);
       if (celebrating || changed) {
         aura.current.position.y = (legged ? -.448 * identity.height : tuckedFeet ? -.47 * identity.height : -.35) + (celebration === "leap" ? .12 * (1 + inhale) * motion : 0);
         aura.current.rotation.x = (celebration === "bow" ? .22 : celebration === "flutter" ? .17 * inhale : 0) * motion;

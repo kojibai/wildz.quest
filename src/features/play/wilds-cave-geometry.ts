@@ -22,13 +22,15 @@ export function naturalWildsCaveWalls(floors:readonly Box[],ceilings:readonly Bo
 }
 /** One draw per surface role, independent of tunnel length. Built only when source geometry changes. */
 export function createWildsCaveBatch(boxes:readonly Box[], role:"wall"|"floor"|"ceiling") {
-  const unit = new THREE.BoxGeometry(1,1,1,1,role==="wall"?3:1,1).toNonIndexed();
+  const unit = new THREE.BoxGeometry(1,1,1,1,role==="wall"?4:1,1).toNonIndexed();
   const source = unit.getAttribute("position"), normals = unit.getAttribute("normal");
   const positions = new Float32Array(boxes.length * source.count * 3);
   const normal = new Float32Array(positions.length), colors = new Float32Array(positions.length);
   const uv = new Float32Array(boxes.length * source.count * 2);
   const origin = boxes[0]?.center ?? {x:0,y:0,z:0};
   boxes.forEach((box,index)=>{
+    // Vary mineral tint across the wall without another material or draw.
+    const tint = .5 + .5*Math.sin(box.center.x*.22 + box.center.z*.17);
     for(let i=0;i<source.count;i++) {
       const vertex=index*source.count+i,offset=vertex*3;
       let x=box.center.x+source.getX(i)*box.halfExtents.x*2;
@@ -36,17 +38,23 @@ export function createWildsCaveBatch(boxes:readonly Box[], role:"wall"|"floor"|"
       let z=box.center.z+source.getZ(i)*box.halfExtents.z*2;
       const nx=normals.getX(i),ny=normals.getY(i),nz=normals.getZ(i);
       if(role==="wall") {
-        const relief=Math.sin(y*3.7+x*2.1+z*1.3)*.085*Math.sin((source.getY(i)+.5)*Math.PI);
-        x+=nx*relief;z+=nz*relief;
+        const band = source.getY(i)+.5;
+        const relief = Math.sin(y*3.7+x*2.1+z*1.3)*.085*Math.sin(band*Math.PI);
+        // Rock flares inward only overhead. Keep the path and camera clear.
+        const overhang = Math.max(0,band-.66)*Math.max(0,box.halfExtents.y-2)*.7;
+        x+=nx*(relief+overhang);z+=nz*(relief+overhang);
       }
-      positions.set([x-origin.x,y-origin.y,z-origin.z],offset);
-      normal.set([nx,ny,nz],offset);
+      positions[offset]=x-origin.x;positions[offset+1]=y-origin.y;positions[offset+2]=z-origin.z;
+      normal[offset]=nx;normal[offset+1]=ny;normal[offset+2]=nz;
       uv[vertex*2]=(nx ? z : x)/2;
       uv[vertex*2+1]=(ny ? z : y)/2;
       // Baked foot darkening and sediment tint, without extra lights or frame work.
       const shade=role==="wall" ? .68+(source.getY(i)+.5)*.24 : role==="ceiling" ? .72 : .88;
       const sediment = .94 + Math.sin(y * 6.7 + x * .13 + z * .19) * .06;
-      colors.set([shade * sediment,shade*.97 * sediment,shade*.91 * sediment],offset);
+      const vein=role==="wall" && source.getY(i)===0 ? tint*.21 : 0;
+      colors[offset]=shade*sediment*(1-vein);
+      colors[offset+1]=shade*sediment*(.97+vein*.65);
+      colors[offset+2]=shade*sediment*(.91+vein);
     }
   });
   unit.dispose();

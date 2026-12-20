@@ -6,6 +6,7 @@ test("native card sheet opens synchronously with the prepared file and no blob r
   const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   let shared: ShareData | undefined;
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: {
+    standalone: true,
     canShare: () => true,
     share: (data: ShareData) => { shared = data; return Promise.resolve(); }
   } });
@@ -32,7 +33,7 @@ test("a browser rejecting file-share capability still downloads on the first cal
     share: () => { throw new Error("must not share"); }
   } });
   Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => anchor, body: { appendChild: () => {} } } });
-  Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout: (callback: () => void) => { callback(); } } });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { matchMedia: () => ({matches:true}), setTimeout: (callback: () => void) => { callback(); } } });
   try {
     assert.equal(await saveBlobToDevice(new Blob(["proof"]), "identity.png"), "download");
     assert.equal(clicks, 1);

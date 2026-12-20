@@ -1,5 +1,6 @@
 "use client";
 
+import { journalConversation, journalRequest, companionCredit } from "./wilds-journal";
 import { spokenInterest } from "./creature-interests";
 import { isDialogueRecallRequest } from "./creature-dialogue-recall";
 import talkStyles from "./WildsTrailTalk.module.css";
@@ -94,7 +95,7 @@ function observerError(error: string) {
 
 export function CreatureConsciousnessPanel({
   asset,
-  ownerReceizId, firstName, trailName,
+  ownerReceizId, journalKey, firstName, trailName,
   kaiMoment,
   playerPosition,
   journeyMemories = [],
@@ -105,6 +106,7 @@ export function CreatureConsciousnessPanel({
 }: {
   asset: PortableCardAsset;
   ownerReceizId: string;
+  journalKey?:string;
   firstName?: string;
   trailName?: TrailName;
   kaiMoment: KaiKlokMoment;
@@ -276,7 +278,7 @@ export function CreatureConsciousnessPanel({
     const typedTopic=audible && liveDraft===null ? conversationTopic(message,brain,ownerReceizId) : undefined;
     const typedRecall=typedLocal && isDialogueRecallRequest(message);
     const localTopic=isTrailGuidance(typedTopic) || typedLocal && (typedTopic==="visit" || typedTopic==="travel");
-    if (loading || disabled || !message || (!mind && !(audible && (liveDraft!==null || offline || privateLine?.direct || typedLocal || localTopic)))) {
+    if (loading || disabled || !message || journalRequest(message)!==undefined || (!mind && !(audible && (liveDraft!==null || offline || privateLine?.direct || typedLocal || localTopic)))) {
       opening.clear();
       return;
     }
@@ -397,9 +399,29 @@ export function CreatureConsciousnessPanel({
     if (!voiceStream) finishSpeaking();
   };
 
+  const keepMemory = async (words:string) => {
+    const page = words ? {id:crypto.randomUUID(),kind:"note" as const,at:Date.now(),text:words.slice(0,4000),...companionCredit(asset)}
+      : journalConversation(ownerReceizId,asset,sealed.at(-1));
+    if(!page){setJournalRecollection("Wait for your exchange to finish or add a few words after “Save to my journal”.");return;}
+    try{
+      const {journalLibrary}=await import("./wilds-journal-library");
+      await journalLibrary(journalKey ?? ownerReceizId).keep(page);
+      if(mounted.current)setJournalRecollection("Kept with "+asset.manifest.name+" in your field journal.");
+    }catch{if(mounted.current)setError("Couldn’t keep this memory. Check device storage.");}
+  };
+
   const submit = async (message = draft, handsFree=false) => {
     const normalized = message.replace(/\s+/g, " ").trim();
     if (!normalized || loading || disabled) return;
+    // Private notebook commands never become a prompt, an observer turn, or
+    // a proof append. A spoken command and a typed one take the same path.
+    const note=journalRequest(normalized);
+    if(note!==undefined && !field?.transmission){
+      setError("");
+      if(liveDraft===null)setDraft("");
+      await keepMemory(note);
+      return;
+    }
     const question=conversationTopic(normalized,brain,ownerReceizId);
     const journalNote=isTrailGuidance(question) ? null : selectJourneyMemory(journeyMemories,asset.id,normalized,playerPosition);
     setJournalRecollection(describeJourneyMemory(journalNote, playerPosition));
@@ -669,7 +691,7 @@ export function CreatureConsciousnessPanel({
       (exchange?.user===transmission && exchange.reply) || transmission}</output>;
     const currentQuote = answered ? undefined : field.quote;
     const showingLast = !currentQuote && !streamingExchange && !address?.direct && !pending && !!last;
-    return <WildsTrailTalk history={sealed} olderCount={sealed.length - Number(showingLast)}
+    return <WildsTrailTalk keepMemory={!pending && !currentQuote && lastSpeech && !loading && !disabled ? ()=>void keepMemory("") : undefined} history={sealed} olderCount={sealed.length - Number(showingLast)}
       setCallCoversWorld={field.setCallCoversWorld} mini={field.mini} resize={field.resize} portrait={field.portrait} callPreview={(words,listening,settled)=>{
       settledDraft.current=settled ? words : null;
       if (settled && words===liveDraft) pendingPreview.current?.();
@@ -733,7 +755,7 @@ export function CreatureConsciousnessPanel({
         >{voiceEnabled ? "Voice on" : "Voice off"}</button>
       </header>
 
-      {journalRecollection ? <aside className="wilds-creature-journal" aria-label="Explorer journal recollection" aria-live="polite"><strong>Shared journey</strong><p>{journalRecollection}</p><small>Explorer notes carried in your Identity Seal; separate from verified creature memory.</small></aside> : null}
+      {journalRecollection ? <aside className="wilds-creature-journal" aria-label="Explorer journal recollection" aria-live="polite"><strong>Shared journey</strong><p>{journalRecollection}</p><small>These travel notes come from your Identity Record. Your companion keeps their own memories.</small></aside> : null}
 
       <div className="wilds-creature-transcript" aria-live="polite">
         {transcript.length ? transcript.slice(-6).map((turn) => (

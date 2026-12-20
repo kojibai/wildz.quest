@@ -38,7 +38,7 @@ test("explicit Map Save retains the requested atlas while later discovery warmup
     setTimeout(callback: () => void) { tasks.set(++id, callback); return id; },
     clearTimeout: (handle: number) => tasks.delete(handle)
   } });
-  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { canShare: () => true, share: async (data: ShareData) => { files.push(...data.files ?? []); } } });
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { standalone:true, canShare: () => true, share: async (data: ShareData) => { files.push(...data.files ?? []); } } });
   const paint = () => { const work = [...frames.values()]; frames.clear(); work.forEach(callback => callback(0)); const later = [...tasks.values()]; tasks.clear(); later.forEach(callback => callback()); };
   const { WildsMapSharing } = await import("../src/features/play/WildsMapSharing");
   const panel = mountPanelComponent(WildsMapSharing);

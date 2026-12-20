@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { History } from "lucide-react";
+import { WildsExchangeHistory } from "./WildsExchangeHistory";
 import { createPortal } from "react-dom";
 import { Icons } from "@/components/icons";
 import type { WildsRoomMessage } from "./multiplayer-core";
@@ -76,8 +78,11 @@ export function WildsMessenger({
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const dialogRef = useRef<HTMLElement | null>(null);
   const composerSendingRef = useRef(false);
+  const [visibleCount,setVisibleCount]=useState(60);
+  const [historyFor,setHistoryFor]=useState<string|null>(null);
+  const historyOpen=!!messenger.selectedPeer && historyFor===messenger.selectedPeer.id;
   const selectedPeerId = messenger.selectedPeer?.id ?? null;
-  useEffect(() => setResourcesOpen(false), [selectedPeerId]);
+  useEffect(() => {setResourcesOpen(false);setHistoryFor(null);setVisibleCount(60);}, [selectedPeerId,messenger.open]);
   const closeMessenger = messenger.closeMessenger;
   const selectConversation = messenger.selectConversation;
   const selectRoom = messenger.selectRoom;
@@ -94,6 +99,11 @@ export function WildsMessenger({
     for (const message of messenger.conversation?.messages ?? []) byClientMessageId.set(message.clientMessageId, message);
     return [...byClientMessageId.values()].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
   }, [messenger.open, selectedPeerId, messenger.conversation?.messages, messenger.pending]);
+  const replies=useMemo(()=>new Map(messages.map(message=>[message.id,message])),[messages]);
+  const claimedParcels=useMemo(()=>new Set(messages.flatMap(message=>
+    message.context?.kind==="portable-claim"?[message.context.claimId]:[])),[messages]);
+  const receivedTransfers = useMemo(() => new Set(messages.flatMap(message =>
+    message.context?.kind === "card-transfer" ? [message.context.transferId] : [])), [messages]);
   const byPeer = useMemo(() => inboxVisible
     ? new Map(messenger.summaries.map(summary => [summary.peer.id, summary]))
     : null, [inboxVisible, messenger.summaries]);
@@ -136,6 +146,7 @@ export function WildsMessenger({
       if (event.key === "Escape") {
         event.preventDefault();
         if (notificationSettingsOpen) setNotificationSettingsOpen(false);
+        else if(historyOpen)setHistoryFor(null);
         else if (selectedPeer) selectConversation(null);
         else if (roomEditor) setRoomEditor(null);
         else if (selectedRoom) selectRoom(null);
@@ -157,7 +168,7 @@ export function WildsMessenger({
       window.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = priorOverflow;
     };
-  }, [closeMessenger, messenger.open, notificationSettingsOpen, roomEditor, roomOpen, selectConversation, selectedPeer, selectedRoom, selectRoom]);
+  }, [closeMessenger, messenger.open, notificationSettingsOpen, historyOpen, roomEditor, roomOpen, selectConversation, selectedPeer, selectedRoom, selectRoom]);
 
   useEffect(() => {
     if (messenger.open) return;
@@ -206,10 +217,12 @@ export function WildsMessenger({
     <section aria-label="Wildz messages" aria-modal="true" className="wilds-messenger" ref={dialogRef} role="dialog">
       {messageAlert}
       <header className="wilds-messenger-header">
-        {messenger.selectedPeer || messenger.selectedRoom || roomOpen || roomEditor ? <button aria-label="Back to conversations" className="wilds-messenger-back" onClick={() => { messenger.selectConversation(null); messenger.selectRoom(null); setRoomOpen(false); setRoomEditor(null); }} type="button"><Icons.chevronLeft size={20} /></button> : <span className="wilds-messenger-mark"><Icons.send size={18} /></span>}
+        {messenger.selectedPeer || messenger.selectedRoom || roomOpen || roomEditor ? <button aria-label="Back to conversations" className="wilds-messenger-back" onClick={() => { if(historyOpen){setHistoryFor(null);return;} messenger.selectConversation(null); messenger.selectRoom(null); setRoomOpen(false); setRoomEditor(null); }} type="button"><Icons.chevronLeft size={20} /></button> : <span className="wilds-messenger-mark"><Icons.send size={18} /></span>}
         <div><small>{messenger.selectedRoom ? `${messenger.selectedRoom.members.length} members` : roomOpen ? "Shared live connection" : messenger.selectedPeer ? "Private connection" : roomEditor ? "New private room" : "Receiz ID messenger"}</small><strong>{messenger.selectedRoom?.name ?? (roomOpen ? "World room" : messenger.selectedPeer?.handle ?? (roomEditor ? "Create room" : "Messages"))}</strong></div>
         <span className="wilds-messenger-header-status">
-        <span className={`wilds-messenger-sync${messenger.syncing ? " is-syncing" : ""}`} title={messenger.syncing ? "Synchronizing" : "Source verified"}><i />{messenger.syncing ? "Syncing" : "Verified"}</span>
+        {selectedPeer?<button type="button" className="wilds-messenger-notification-toggle" aria-label="Transactions with this explorer"
+          aria-pressed={historyOpen} title="Transactions" onClick={()=>{setNotificationSettingsOpen(false);setHistoryFor(historyOpen?null:selectedPeer.id);}}>
+          <History size={19}/></button>:<span className={`wilds-messenger-sync${messenger.syncing ? " is-syncing" : ""}`} title={messenger.syncing ? "Synchronizing" : "Source verified"}><i />{messenger.syncing ? "Syncing" : "Verified"}</span>}
           <button type="button" className={`wilds-messenger-notification-toggle${messenger.notificationsEnabled ? " is-enabled" : ""}`} aria-label="Message notification settings" aria-expanded={notificationSettingsOpen} aria-controls="wilds-message-notification-settings" title="Message notifications" onClick={() => setNotificationSettingsOpen((current) => !current)}><Icons.bell size={17} /></button>
         </span>
         {notificationSettingsOpen ? <div className="wilds-message-notification-settings" id="wilds-message-notification-settings" role="group" aria-label="Message notifications">
@@ -286,30 +299,34 @@ export function WildsMessenger({
           <div className="wilds-messenger-composer-row"><textarea aria-label="Message shared room" maxLength={280} onChange={(event) => setRoomDraft(event.target.value)} placeholder="Message everyone live…" rows={1} value={roomDraft} /><button aria-label="Send room message" disabled={!roomDraft.trim()} type="submit"><Icons.send size={19} /></button></div>
           <small>Shared with explorers in this live room</small>
         </form>
-      </div> : <div className="wilds-messenger-thread">
+      </div> : historyOpen ? <WildsExchangeHistory key={selectedPeerId} actor={selfId} threads={conversation?[conversation]:[]} close={()=>setHistoryFor(null)}/> : <div className="wilds-messenger-thread">
         <div className="wilds-messenger-messages" ref={listRef}>
           {!messages.length ? <div className="wilds-messenger-thread-start"><span className="wilds-messenger-avatar">{avatarLetters(selectedPeer?.handle ?? "Explorer")}</span><strong>Start something real.</strong><p>This is your private thread with {selectedPeer?.handle ?? "this explorer"}. Be yourself.</p></div> : null}
-          {messages.map((message, index) => {
+          {messages.length>visibleCount && <button type="button" onClick={()=>setVisibleCount(count=>count+60)}>Earlier messages</button>}
+          {messages.slice(-visibleCount).map((message, index, windowMessages) => {
             const mine = message.senderId === selfId;
-            const prior = messages[index - 1];
+            const prior = windowMessages[index - 1];
             const showDay = !prior || new Date(prior.createdAt).toDateString() !== new Date(message.createdAt).toDateString();
-            const reply = message.replyToId ? messages.find((candidate) => candidate.id === message.replyToId) : null;
+            const reply = message.replyToId ? replies.get(message.replyToId) : null;
             const pending = messenger.pending.find((item) => item.message.clientMessageId === message.clientMessageId);
             const offerContext = message.context?.kind === "card-offer" ? message.context : null;
             const offer = offerContext?.offer ?? null;
-            const offerClaimed = offer ? messages.some((candidate) => candidate.context?.kind === "card-transfer"
-              && candidate.context.transferId === offer.instrument.plan.transferId) : false;
+            const offerClaimed = offer ? receivedTransfers.has(offer.instrument.plan.transferId) : false;
             return <div className="wilds-message-block" key={message.id}>
               {showDay ? <div className="wilds-message-day"><span>{dayLabel(message.createdAt)}</span></div> : null}
               <div className={`wilds-message-row${mine ? " is-mine" : ""}`}>
                 <div aria-label={`Message from ${message.senderHandle}. Tap for reactions`} className="wilds-message-bubble" onClick={() => setReactionFor((current) => current === message.id ? null : message.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") setReactionFor((current) => current === message.id ? null : message.id); }} role="button" tabIndex={0}>
                   {reply ? <span className="wilds-message-reply"><b>{reply.senderId === selfId ? "You" : reply.senderHandle}</b>{reply.body}</span> : null}
-                  {message.context?.kind === "phi-transfer" ? <span className="wilds-message-phi-transfer"><small>WALLET TRANSACTION</small><strong><PhiNetworkAmount value={formatWildsPhiExact(message.context.amountPhiMicro)} /></strong><em>Committed by source proof object</em></span>
+                  {message.context?.kind === "phi-transfer" ? <span className="wilds-message-phi-transfer"><small>WALLET TRANSACTION</small><strong><PhiNetworkAmount value={formatWildsPhiExact(message.context.amountPhiMicro)} /></strong><em>Payment recorded</em></span>
+                    : message.context?.kind === "market-offer" && message.context.offer.schema==="wildz.print-offer.v1"
+                      ? <span className="wilds-message-card-transfer"><small>FIELD PRINT · OFFER</small><strong>{message.context.offer.title}</strong>
+                        <em><WildzPrice cents={message.context.offer.priceUsdCents}/> · {mine?"Offer sent":"Offer received"}</em>
+                        <small>For one signed copy · No payment taken</small></span>
                     : message.context?.kind === 'market-offer' || message.context?.kind === 'market-offer-response' ? <span className="wilds-message-card-transfer"><small>MARKET OFFER</small><strong>{message.context.offer.title}</strong><em><WildzPrice cents={message.context.offer.priceUsdCents}/> · {message.context.kind==='market-offer-response'?message.context.outcome:mine?'Offer sent':'Offer received'}</em>{onOpenMarket?<button type="button" onClick={event=>{event.stopPropagation();messenger.closeMessenger();onOpenMarket(event.currentTarget,(message.context?.kind==='market-offer'||message.context?.kind==='market-offer-response')?message.context.offer.offerId:undefined);}}>Review in Market</button>:null}</span>
-                    : message.context?.kind === "resource-offer" ? <span className="wilds-message-card-transfer"><small>RESOURCE CARD</small><strong>{message.context.title}</strong><em>{receivedResourceClaims.includes(message.context.claimId) || messages.some(candidate => candidate.context?.kind === 'portable-claim' && candidate.context.claimId === (message.context?.kind === 'resource-offer' ? message.context.claimId : '')) ? 'Received · contents added to Satchel' : mine ? 'Ready for your recipient' : 'Food and resources · import to use'}</em>{!mine && onClaimResource && !receivedResourceClaims.includes(message.context.claimId) ? <button disabled={claimingTransferId === message.context.claimId} type="button" onClick={event => { event.stopPropagation(); const offer = message.context; if (offer?.kind !== 'resource-offer') return; setClaimingTransferId(offer.claimId); void onClaimResource(offer.claimProof).then(() => setReceivedResourceClaims(current => [...current, offer.claimId])).catch(error => setRoomError(error instanceof Error ? error.message.replaceAll('_', ' ') : 'Resource card could not be received.')).finally(() => setClaimingTransferId(null)); }}>{claimingTransferId === message.context.claimId ? 'Receiving…' : 'Receive & use'}</button> : null}{mine ? <button type="button" onClick={event => { event.stopPropagation(); const offer = message.context; if (offer?.kind === 'resource-offer') void shareClaim(offer.claimId, offer.claimProof, offer.title); }}>Share claim</button> : null}</span>
-                    : message.context?.kind === "portable-claim" ? <span className="wilds-message-phi-transfer"><small>PLAYABLE PROOF CLAIM</small><strong>{message.context.title}</strong><em>{message.context.claimKind.replaceAll("-", " ")} · committed by source proof object</em></span>
-                    : offer ? <span className="wilds-message-card-transfer"><small>ONE-USE CARD CLAIM</small><span className="wilds-message-card-scene"><WildsCardScene asset={offer.card} origin="https://wildz.quest" qr="" tapToFlip /></span><strong>{offer.card.manifest.name}</strong><em>{offerClaimed ? "Claimed · custody moved exactly once" : mine ? `Awaiting ${offer.targetHandle}` : "Source verified · accept into your Vault"}</em>{mine && !offerClaimed && offerContext?.claimId && offerContext.claimProof ? <button onClick={(event) => { event.stopPropagation(); void shareClaim(offerContext.claimId!, offerContext.claimProof!, offer.card.manifest.name); }} type="button">{sharedClaimId === offerContext.claimId ? "Claim link ready" : "Share claim"}</button> : null}{!mine && !offerClaimed && onClaimCard ? <button disabled={claimingTransferId === offer.instrument.plan.transferId} onClick={(event) => { event.stopPropagation(); setClaimingTransferId(offer.instrument.plan.transferId); void onClaimCard(offer).finally(() => setClaimingTransferId(null)); }} type="button">{claimingTransferId === offer.instrument.plan.transferId ? "Claiming…" : "Claim card"}</button> : null}</span>
-                    : message.context?.kind === "card-transfer" ? <span className="wilds-message-card-transfer"><small>CARD TRANSFER COMMITTED</small><span className="wilds-message-card-scene"><WildsCardScene asset={message.context.card} origin="https://wildz.quest" qr="" tapToFlip /></span><strong>{message.context.card.manifest.name}</strong><em>Receiver admitted · sender Vault reconciled</em></span>
+                    : message.context?.kind === "resource-offer" ? <span className="wilds-message-card-transfer"><small>RESOURCE CARD</small><strong>{message.context.title}</strong><em>{receivedResourceClaims.includes(message.context.claimId) || claimedParcels.has(message.context.claimId) ? 'Received · contents added to Satchel' : mine ? 'Ready for your recipient' : 'Food and resources · import to use'}</em>{!mine && onClaimResource && !receivedResourceClaims.includes(message.context.claimId) ? <button disabled={claimingTransferId === message.context.claimId} type="button" onClick={event => { event.stopPropagation(); const offer = message.context; if (offer?.kind !== 'resource-offer') return; setClaimingTransferId(offer.claimId); void onClaimResource(offer.claimProof).then(() => setReceivedResourceClaims(current => [...current, offer.claimId])).catch(error => setRoomError(error instanceof Error ? error.message.replaceAll('_', ' ') : 'Resource card could not be received.')).finally(() => setClaimingTransferId(null)); }}>{claimingTransferId === message.context.claimId ? 'Receiving…' : 'Receive & use'}</button> : null}{mine ? <button type="button" onClick={event => { event.stopPropagation(); const offer = message.context; if (offer?.kind === 'resource-offer') void shareClaim(offer.claimId, offer.claimProof, offer.title); }}>Share claim</button> : null}</span>
+                    : message.context?.kind === "portable-claim" ? <span className="wilds-message-phi-transfer"><small>PLAYABLE PROOF CLAIM</small><strong>{message.context.title}</strong><em>{message.context.claimKind.replaceAll("-", " ")} · Committed by source proof object</em></span>
+                    : offer ? <span className="wilds-message-card-transfer"><small>COMPANION OFFER</small><span className="wilds-message-card-scene"><WildsCardScene asset={offer.card} origin="https://wildz.quest" qr="" tapToFlip /></span><strong>{offer.card.manifest.name}</strong><em>{offerClaimed ? "Received" : mine ? `Awaiting ${offer.targetHandle}` : "Accept into your Vault"}</em>{mine && !offerClaimed && offerContext?.claimId && offerContext.claimProof ? <button onClick={(event) => { event.stopPropagation(); void shareClaim(offerContext.claimId!, offerContext.claimProof!, offer.card.manifest.name); }} type="button">{sharedClaimId === offerContext.claimId ? "Claim link ready" : "Share claim"}</button> : null}{!mine && !offerClaimed && onClaimCard ? <button disabled={claimingTransferId === offer.instrument.plan.transferId} onClick={(event) => { event.stopPropagation(); setClaimingTransferId(offer.instrument.plan.transferId); void onClaimCard(offer).finally(() => setClaimingTransferId(null)); }} type="button">{claimingTransferId === offer.instrument.plan.transferId ? "Claiming…" : "Claim card"}</button> : null}</span>
+                    : message.context?.kind === "card-transfer" ? <span className="wilds-message-card-transfer"><small>COMPANION RECEIVED</small><span className="wilds-message-card-scene"><WildsCardScene asset={message.context.card} origin="https://wildz.quest" qr="" tapToFlip /></span><strong>{message.context.card.manifest.name}</strong><em>{message.context.sourceHandle} → {message.context.targetHandle}</em></span>
                       : <span>{message.deletedAt ? "Message removed" : message.body}</span>}
                   <small>{shortTime(message.createdAt)}{message.editedAt ? " · edited" : ""}{mine ? ` · ${pending?.state === "failed" ? "not sent" : pending ? "sending" : conversation ? wildsMessageDeliveryState(message, conversation, selfId) : "sent"}` : ""}</small>
                 </div>

@@ -34,7 +34,8 @@ export function atlasSurface(tiles: readonly WildsAtlasRenderTile[], centerX: nu
     else for (const cell of tile.cells) split(cell.regionX,cell.regionZ,cell.regionX+(cell.spanX??1),cell.regionZ+(cell.spanZ??1));
   }
   const available = limit - (distant.length ? 4 : 0);
-  let steps = 8;
+  // Spend spare vertices on small charts, keeping the same hard budget.
+  let steps = mountains && count > 0 && count <= 32 ? 12 : 8;
   while (steps > 1 && Math.min((width*steps+1)**2,count*(steps+1)**2)>available) steps--;
   const stride = width*steps+1;
   // With a distant address, the tile coordinates are relative to that address.

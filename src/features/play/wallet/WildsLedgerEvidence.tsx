@@ -16,6 +16,7 @@ import type { StylePurchase } from "../../wardrobe/custody";
 import { formatWildsPhiExact, formatWildsUsdCents } from "./wilds-wallet-format";
 
 export type LedgerSource =
+  | { exchange: import("../wilds-exchange-history").ExchangeNote }
   | { purchase: StylePurchase }
   | { card: PortableCardAsset } | { award: WildsStewardPhiAwardV1 } | { material: WildsMaterialLotV1 }
   | { resource: WildsResourceLotV1 } | { food: WildsFoodItem } | { transfer: WalletLedgerEntryProjection }
@@ -27,6 +28,11 @@ type Evidence = { heading:string; fields:Fields; check?:()=>boolean; note?:strin
 // Only display public coordinates and digests supplied by the corresponding
 // projection. Never serialize a whole artifact, claim, observer turn or signer.
 export function ledgerEvidence(source: LedgerSource): Evidence {
+  if ("exchange" in source) {
+    const row=source.exchange;
+    return {heading:"From Messages",fields:{From:row.sender,To:row.recipient,Status:row.status,...row.fields},
+      note:"This is a record of the conversation. Your Vault follows the verified transfer."};
+  }
   if ("purchase" in source) {
     const order=source.purchase;
     return {heading:"Style Studio receipt",fields:{

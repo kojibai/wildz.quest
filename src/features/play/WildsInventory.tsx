@@ -2,6 +2,7 @@
 import type { WildzPreparedIdentityPlayerVault } from "../../lib/receiz/wildz-prepared-player-vault";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usesMobileFilePicker, wasSaveCancelled } from "./card-download";
 import { flushSync } from "react-dom";
 import { scheduleAfterPaint } from "./schedule-after-paint";
 import styles from "./WildsInventory.module.css";
@@ -76,7 +77,7 @@ import { friendlyWildzRestoreError } from "@/features/identity/wildz-restore";
 export function WildsInventory({
   initialBreeding = false, buyBeans,
   state,
-  ownerReceizId, firstName, trailName, crewCustody, admittedProofObjects,
+  ownerReceizId, journalKey, firstName, trailName, crewCustody, admittedProofObjects,
   kaiMoment,
   focusedAssetId,
   cardOrder,
@@ -97,6 +98,7 @@ export function WildsInventory({
   readCrewHistory?: WildsCrewTravelHistory;
   state: PlayState;
   ownerReceizId: string;
+  journalKey?:string;
   admittedProofObjects?: import("../../lib/receiz/wildz-vault-card-admission").WildzAdmittedVaultProofObjects;
   crewCustody?: import("../../lib/receiz/wildz-artifact-codec").WildzCrewCustody | null;
   firstName?: string;
@@ -411,12 +413,12 @@ export function WildsInventory({
 
   const saveVerifiedVault = async () => {
     setVaultSaving(true);
-      setVaultMessage("Opening your Vault save panel…");
+    setVaultMessage(usesMobileFilePicker()?"Opening your Vault save panel…":"Preparing your Vault…");
     try {
       await onExportVault();
-      setVaultMessage("Signed Vault opened in your device save panel for Photos, Files, or sharing.");
+      setVaultMessage(usesMobileFilePicker() ? "Signed Vault opened in your device save panel for Photos, Files, or sharing." : "Vault download requested. Check your downloads.");
     } catch (error) {
-      setVaultMessage(error instanceof Error ? `Vault save failed: ${error.message}` : "Vault save failed. Try again from this browser.");
+      setVaultMessage(wasSaveCancelled(error) ? "Save cancelled. Your Vault is still here." : "Couldn’t save your Vault. Try again.");
     } finally {
       setVaultSaving(false);
     }
@@ -431,7 +433,7 @@ export function WildsInventory({
     try {
       flushSync(() => {
         setCardSaveState("saving");
-        setDownloadMessage(cardSavePresentation("saving").message);
+        setDownloadMessage(usesMobileFilePicker()?cardSavePresentation("saving").message:"Preparing your card…");
       });
       const prepared = preparedIdentityCard.current?.assetId === asset.id
         && preparedIdentityCard.current.cardFingerprint === (asset === selected ? selectedArtifactFingerprint : cardArtifactFingerprint(asset))
@@ -443,7 +445,7 @@ export function WildsInventory({
       await onExportCard(asset, playerVault, prepared);
       emitWildsPlaytestEvent("card-save", "success");
       setCardSaveState("success");
-      setDownloadMessage(cardSavePresentation("success").message);
+      setDownloadMessage(usesMobileFilePicker()?cardSavePresentation("success").message:"Card download requested. Check your downloads.");
       triggerCardHaptic("success");
       saveResetTimer.current = window.setTimeout(() => {
         setCardSaveState("idle");
@@ -451,14 +453,17 @@ export function WildsInventory({
       }, 2_400);
     } catch (error) {
       emitWildsPlaytestEvent("card-save", "failure");
+      if(wasSaveCancelled(error)){
+        setCardSaveState("idle");
+        setDownloadMessage("Save cancelled. Your card is still in the Vault.");
+        return;
+      }
       setCardSaveState("error");
       triggerCardHaptic("error");
-      const setupRequired = error instanceof Error && error.message.startsWith("wildz_local_signer_setup_failed");
+      const setupRequired = error instanceof Error && /^(wildz_local_signer_setup_failed|offline_seal_enrollment|offline_seal_certificate_invalid|KAI_RECONNECT_REQUIRED)/.test(error.message);
       setDownloadMessage(setupRequired
-        ? "Connect to the internet once to set up signing on this device, then save offline. Your creature remains in the Vault."
-        : error instanceof Error
-          ? `Card save failed: ${error.message}. Try again.`
-          : "Card save failed. Try again from this browser.");
+        ? "Connect once to finish setting up this device, then try Save again. Your card is still in the Vault."
+        : "Couldn’t save this card. It’s still in your Vault. Try again.");
     } finally {
       cardSaveInFlight.current = false;
     }
@@ -662,7 +667,7 @@ export function WildsInventory({
             <CreatureConsciousnessPanel
               firstName={firstName} trailName={trailName}
               asset={selected}
-              ownerReceizId={ownerReceizId}
+              ownerReceizId={ownerReceizId} journalKey={journalKey}
               kaiMoment={kaiMoment}
               playerPosition={state.player}
               journeyMemories={state.journeyJournal?.ownerId === ownerReceizId ? state.journeyJournal.memories : undefined}

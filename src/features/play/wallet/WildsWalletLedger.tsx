@@ -1,5 +1,6 @@
 "use client";
 
+import { exchangesFor } from "../wilds-exchange-history";
 import { useWildsPageTurn } from "../use-wilds-page-turn";
 import React, { useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
@@ -43,6 +44,8 @@ function LedgerRow({entry, preview}:{entry:LocalEntry;preview:boolean}) {
 }
 
 export type WildsWalletLedgerProps = {
+  threads?:readonly import("../wilds-messenger-core").WildsConversation[];
+  actor?:string;
   purchases?: readonly StylePurchase[];
   actionHistory?: readonly WildsActivityEntry[];
   livingOperations?: Readonly<Record<string, WildsLivingOperationPlanV1>>;
@@ -60,7 +63,7 @@ export type WildsWalletLedgerProps = {
 const emptyRows: readonly never[] = [];
 const emptyMap = {};
 
-export function WildsWalletLedger({ purchases = emptyRows, actionHistory = emptyRows, livingOperations = emptyMap, cards = emptyRows, materialLots = emptyRows, resourceLots = emptyRows, nourishment, resourceCards = emptyRows, state, stewardPhiAwards = emptyRows, preview = false, onOpenLedger }: WildsWalletLedgerProps) {
+export function WildsWalletLedger({ threads=emptyRows, actor, purchases = emptyRows, actionHistory = emptyRows, livingOperations = emptyMap, cards = emptyRows, materialLots = emptyRows, resourceLots = emptyRows, nourishment, resourceCards = emptyRows, state, stewardPhiAwards = emptyRows, preview = false, onOpenLedger }: WildsWalletLedgerProps) {
   const [filter, setFilter] = useState<LedgerFilter>("all");
   const [index,setIndex] = useState(0);
   const [query,setQuery] = useState("");
@@ -87,8 +90,13 @@ export function WildsWalletLedger({ purchases = emptyRows, actionHistory = empty
     value: entry.amountPhiMicro ? formatWildsPhiExact(entry.amountPhiMicro) : "—",
     uPulse:recordedPulse(entry.createdAt), source:{transfer:entry}
   })), [state.ledger]);
+  const exchanges=useMemo(()=>actor && !preview ? exchangesFor(threads,actor)
+    .filter(row=>row.creature).map((row):LocalEntry=>({
+      id:"message:"+row.id,kind:"creatures",title:row.title,detail:row.sender+" → "+row.recipient,
+      value:row.status,uPulse:recordedPulse(row.at),source:{exchange:row}
+    })) : [],[actor,threads,preview]);
   const entries = useMemo(() => {
-    const rows = [...localEntries, ...remoteEntries, ...orders].reverse();
+    const rows = [...localEntries, ...remoteEntries, ...orders, ...exchanges].reverse();
     const byTime = (a:LocalEntry,b:LocalEntry) => (b.uPulse ?? -1) - (a.uPulse ?? -1);
     if (!preview) return rows.sort(byTime);
     // Maintain just the three visible rows, preserving the full ledger tie order.
@@ -100,7 +108,7 @@ export function WildsWalletLedger({ purchases = emptyRows, actionHistory = empty
       if (top.length > 3) top.pop();
     }
     return top;
-  }, [localEntries,remoteEntries,orders,preview]);
+  }, [localEntries,remoteEntries,orders,exchanges,preview]);
   const term = query.trim().toLowerCase();
   const hex = /^(?:sha256:)?([a-f0-9]{8,64})$/.exec(term)?.[1];
   const filtered = useMemo(() => filter === "all" && !term ? entries : entries.filter(row => (filter==="all" || filter===row.kind || (filter==="value" && row.kind==="purchases")) &&

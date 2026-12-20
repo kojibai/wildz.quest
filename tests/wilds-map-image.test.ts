@@ -67,3 +67,37 @@ test("large discovery payloads span PNG chunks without a metadata-size cap", () 
   assert.deepEqual(readWildsMapFromPng(encoded), atlas);
   assert.equal(splitWildzPngEnvelope(encoded).trailer.length, 0);
 });
+
+test("underground charts union only walked ground across imports and offline checkpoint replay",async()=>{
+  const {chartWildsCave,normalizeWildsExplorationAtlas,mergeWildsExplorationAtlases,wildsExplorationCheckpointDelta}=await import("../src/features/play/wilds-exploration-atlas");
+  const {wildsDiscoverySitesForRegion}=await import("../src/features/play/wilds-discovery-sites");
+  const {nearbyAtlasDiscoveries}=await import("../src/features/play/wilds-atlas-discoveries");
+  const first=wildsDiscoverySitesForRegion(47,-273)[1]!, second=wildsDiscoverySitesForRegion(47,-272)[1]!;
+  const base=normalizeWildsExplorationAtlas(null,first.entrance);
+  assert.ok(!nearbyAtlasDiscoveries(base,first.entrance).some(m=>m.kind==="cave"));
+  let local=chartWildsCave(base,first.key,first.entrance);
+  assert.equal(chartWildsCave(local,first.key,first.entrance),local);
+  const before=local;
+  for (let n=1;n<=14;n++){
+    const next=chartWildsCave(base,first.key,{x:first.entrance.x+n,z:first.entrance.z});
+    const single={version:1 as const,rows:[],siteKeys:[first.key],caves:next.caves};
+    const carried=readWildsMapFromPng(embedWildsMapInPng(png,single));
+    assert.deepEqual(carried.siteKeys,[]);
+    local=mergeWildsMapDiscovery(local,carried);
+  }
+  local=chartWildsCave(local,second.key,second.entrance);
+  assert.deepEqual(local.rows,base.rows);
+  assert.deepEqual(local.siteKeys,[]);
+  assert.equal(local.caves![first.key].length,1);
+  const range=local.caves![first.key][0].ranges[0];
+  assert.equal(range.maxX-range.minX,14);
+  assert.ok(nearbyAtlasDiscoveries(local,first.entrance).some(m=>m.key===first.key && m.kind==="cave"));
+  const restored=normalizeWildsExplorationAtlas(JSON.parse(JSON.stringify(local)),first.entrance);
+  assert.deepEqual(restored,local);
+  const delta=wildsExplorationCheckpointDelta(before,restored);
+  assert.equal(delta.caves![first.key][0].ranges[0].minX,range.minX+1);
+  assert.deepEqual(mergeWildsExplorationAtlases(before,delta),restored);
+  assert.equal(wildsExplorationCheckpointDelta(restored,normalizeWildsExplorationAtlas(JSON.parse(JSON.stringify(local)),first.entrance)).caves,undefined);
+  assert.equal(readWildsMapFromPng(embedWildsMapInPng(png,local)).caves,undefined);
+  assert.throws(()=>embedWildsMapInPng(png,{...local,rows:[],caves:{forged:local.caves![first.key]}}));
+});

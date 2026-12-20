@@ -1,4 +1,5 @@
 "use client";
+import { WildzPrintGallery } from "./WildzPrintGallery";
 import { friendlyWildzRestoreError } from "../identity/wildz-restore";
 import { useIdentitySealDownload } from "./use-identity-seal-download";
 
@@ -15,7 +16,7 @@ import dynamic from "next/dynamic";
 import { EditionWelcome } from "../wardrobe/EditionWelcome";
 import type { Piece } from "../wardrobe/styles";
 import type { StudioProps } from "../wardrobe/ExplorerStudio";
-import { Shirt, Camera, Check, CloudUpload, Download, FolderOpen, Link, Pencil, Share2, Upload, X } from "lucide-react";
+import { BookOpen, Shirt, Camera, Check, CloudUpload, Download, FolderOpen, Link, Pencil, Share2, Upload, X } from "lucide-react";
 import Image from "next/image";
 import { memo, useEffect, useRef, useState } from "react";
 import {
@@ -26,7 +27,7 @@ import {
 } from "./profile-sharing";
 
 async function profileImageFromFile(file: File) {
-  if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 8 * 1024 * 1024) throw new Error("Choose a PNG, JPEG, or WebP under 8 MB.");
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 8 * 1024 * 1024) throw new Error("Choose a smaller photo from your gallery.");
   const source = URL.createObjectURL(file);
   try {
     const image = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -55,7 +56,9 @@ async function profileImageFromFile(file: File) {
 
 const Studio = dynamic(() => import("../wardrobe/ExplorerStudio"), { ssr: false });
 
-export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, studio, profile, vaultAssets, initialSeed, marketService, bodyState, active = true, publicationStatus = "published", shareEnabled = true, editable = false, signingAvailable = true, identitySaveScope, onAuthenticateIdentitySeal, onSaveIdentitySeal, onSaveProfile, publishing = false, publicationMessage, publicationFailure, onRetryPublication }: {
+export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,journalHost, standalone, studio, profile, vaultAssets, initialSeed, marketService, bodyState, active = true, publicationStatus = "published", shareEnabled = true, editable = false, signingAvailable = true, identitySaveScope, onAuthenticateIdentitySeal, onSaveIdentitySeal, onSaveProfile, publishing = false, publicationMessage, publicationFailure, onRetryPublication }: {
+  galleryOwner?:string;
+  journalHost?:(host:HTMLDivElement|null)=>void;
   standalone?: boolean;
   studio?: StudioProps;
   profile: PublicWildzProfile;
@@ -77,6 +80,11 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
   onSaveIdentitySeal?: () => Promise<File>;
   onSaveProfile?: (input: { username: string; displayName: string; avatarImageUrl: string | null }) => Promise<void>;
 }) {
+  const journal=useRef<HTMLDialogElement>(null);
+  const pages=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if (!active && journal.current?.open) journal.current.close();
+  },[active]);
   const body = useWildsBodyReadout(active ? bodyState : undefined);
   const [shareResult, setShareResult] = useState<WildzShareResult | null>(null);
   const [profileLinkAction, setProfileLinkAction] = useState<{ kind: "share" | "copy"; phase: "working" | "success" | "error" } | null>(null);
@@ -213,10 +221,27 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
     </div>{editable ? <button className="wildz-profile-edit-trigger" aria-label="Edit profile" aria-pressed={editing} onClick={() => setEditing((value) => !value)} type="button"><Pencil aria-hidden="true" size={18} /></button> : null}</header>
 
     {editable && studio && <>
+      <div className="wildz-profile-personal">
       <button className="wildz-studio-trigger" style={{position:"relative"}} type="button" aria-haspopup="dialog"
         onClick={() => {setDelivery(undefined);setStyling(true);}}><Shirt size={18}/> {studio.delivering?"View wardrobe · Paid":"Style explorer"}
         {delivery?.scope===studio.scope && <EditionWelcome pieces={delivery.pieces}/>}
       </button>
+      {journalHost && <button type="button" data-wildz-press="" className="wildz-journal-trigger"
+        title="Field journal" aria-label="Open my field journal" aria-haspopup="dialog"
+        onClick={()=>{journal.current?.showModal();journalHost(pages.current);}}>
+        <BookOpen size={21} aria-hidden="true"/>
+      </button>}
+      </div>
+      {journalHost && <dialog ref={journal} aria-label="My field journal" className="wildz-profile-journal"
+        onClose={()=>journalHost(null)}
+        onClick={event=>{if(event.target===event.currentTarget)journal.current?.close();}}>
+        <section>
+          <header><BookOpen size={20}/><strong>Field journal</strong>
+            <button type="button" onClick={()=>journal.current?.close()} aria-label="Return to profile"><X size={19}/></button>
+          </header>
+          <div className="wildz-profile-pages" ref={pages}/>
+        </section>
+      </dialog>}
       {active && styling && <Studio key={studio.scope} {...studio} creatures={vaultAssets} deliveryStatus={deliveryStatus} onDeliveryStatus={setDeliveryStatus} onAcquired={pieces=>setDelivery({scope:studio.scope,pieces})} avatar={profile.avatarImageUrl} onClose={() => setStyling(false)} />}
     </>}
     {body ? <WildsBodyReadout body={body} /> : null}
@@ -268,16 +293,16 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
       {editable ? <>
       <button
         aria-busy={identityAuthenticating}
-        aria-label="Restore game · Upload Identity Seal or Record"
+        aria-label="Restore game · Upload Identity Record"
         data-action="restore"
         data-state={restore?.phase ?? "idle"}
         disabled={identitySealSaving || identityAuthenticating || !onAuthenticateIdentitySeal}
         onClick={() => {
           setShareResult(null);
-          setRestore({ phase: "idle", message: "Choose your Identity Seal or Record." });
+          setRestore({ phase: "idle", message: "Choose your Identity Record." });
           identityInputRef.current?.click();
         }}
-        title="Upload Identity Seal or Record"
+        title="Upload Identity Record"
         type="button"
       >
         <span className="wildz-save-mark" aria-hidden="true">
@@ -288,12 +313,12 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
       </button>
       <button
         aria-busy={identitySealSaving}
-        aria-label="Save game · Save Identity Seal"
+        aria-label="Save game · Save Identity Record"
         data-action="save"
         data-state={savePhase}
         disabled={identitySealSaving || identityAuthenticating || !signingAvailable || !onSaveIdentitySeal}
         onClick={() => { startSaveFeedback(); void sealDownload.save(); }}
-        title="Save Identity Seal"
+        title="Save Identity Record"
         type="button"
       >
         <span key={sealDownload.sequence} className="wildz-save-mark" aria-hidden="true">
@@ -328,7 +353,7 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
       {sealDownload.prepared.canShare ? <button type="button" disabled={identitySealSaving}
         onClick={() => { startSaveFeedback(); if (sealDownload.prepared) void sealDownload.openFiles(sealDownload.prepared); }}><FolderOpen aria-hidden="true" size={16} />Save to Files…</button> : null}
       <a href={sealDownload.prepared.url} download={sealDownload.prepared.file.name} target="_blank" rel="noopener noreferrer"
-        onClick={() => { startSaveFeedback(); sealDownload.downloadRequested(); }}><Download aria-hidden="true" size={16} />Download Identity Seal</a>
+        onClick={() => { startSaveFeedback(); sealDownload.downloadRequested(); }}><Download aria-hidden="true" size={16} />Download Identity Record</a>
     </div> : null}
     <p className="wildz-profile-action-status" aria-live="polite" role="status">{shareResult && !identitySealSaving && !identityAuthenticating
       ? `${shareResult.message}${!shareEnabled && (shareResult.status === "shared" || shareResult.status === "copied") ? " Public profile publication is still syncing." : ""}`
@@ -339,6 +364,7 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ standalone, s
       <p>{profile.reputation > 0 ? `Your choices carry ${profile.reputation} reputation into future encounters.` : "Explore, battle, and help the living world to build a remembered reputation."}</p>
     </section>
     {profile.explorer && (!standalone || profile.explorer.look) ? <p className="wildz-profile-traits">{profile.explorer.look?.outfit?.name ?? profile.explorer.traits.outfit.replaceAll("-", " ")} · {profile.explorer.traits.trail.replaceAll("-", " ")} trail</p> : null}
+    {!!profile.featuredPrints?.length && <WildzPrintGallery username={profile.username} prints={profile.featuredPrints} owner={editable?galleryOwner:undefined}/>}
     <WildzProfileVaultGallery cards={profile.vault} ownerAssets={vaultAssets} profileHandle={profile.username} active={active} initialSeed={initialSeed} marketService={marketService} />
   </div>;
 }, (previous, next) => previous.active === false && next.active === false && previous.profile.username === next.profile.username);

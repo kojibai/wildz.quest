@@ -15,6 +15,56 @@ import { indexWildsConstruction, constructionGeometryForCollections } from "./wi
 import { CREATION_KIT_RADIUS, CREATION_KIT_WORLD_LIMIT, constructionKitModel, type CreationKitFit } from './creation/creation-kit';
 import { CreationKitMesh, useCreationKitModel } from './creation/CreationKitMesh';
 
+type Plan = WildsBlueprintPlacement["geometry"] & { id: string };
+
+// One draw for all stakes, one for their translucent footprints. The active
+// drag target keeps its own pointer capture and remains outside this batch.
+function PlanMarkers({ plans, select }: {
+  plans: Plan[];
+  select?: (id: string, event: ThreeEvent<MouseEvent>) => void;
+}) {
+  const stakes = useRef<THREE.InstancedMesh>(null);
+  const bases = useRef<THREE.InstancedMesh>(null);
+  const previous = useRef<Plan[]>([]);
+  const capacity = THREE.MathUtils.ceilPowerOfTwo(Math.max(4, plans.length));
+  const origin = plans[0]!.center;
+  useLayoutEffect(() => {
+    const old = previous.current;
+    if (plans.length === old.length && plans.every((p, i) =>
+      p.center === old[i]!.center && p.halfExtents === old[i]!.halfExtents)) return;
+    previous.current = plans;
+    const matrix = new THREE.Matrix4();
+    plans.forEach(({ center, halfExtents: half }, i) => {
+      // Keep instance translations small even far from the world origin.
+      const x = center.x - origin.x, z = center.z - origin.z;
+      const y = center.y - origin.y - half.y;
+      bases.current!.setMatrixAt(i, matrix.makeScale(half.x * 2, .05, half.z * 2).setPosition(x, y + .025, z));
+      for (let corner = 0; corner < 4; corner++) {
+        stakes.current!.setMatrixAt(i * 4 + corner, matrix.makeTranslation(
+          x + (corner & 2 ? half.x : -half.x), y + .3, z + (corner & 1 ? half.z : -half.z)));
+      }
+    });
+    bases.current!.count = plans.length;
+    stakes.current!.count = plans.length * 4;
+    for (const mesh of [bases.current!, stakes.current!]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+  }, [origin, plans]);
+  const pick = (stride: number) => select && ((event: ThreeEvent<MouseEvent>) => {
+    const plan = event.instanceId === undefined ? undefined : plans[Math.floor(event.instanceId / stride)];
+    if (plan) select(plan.id, event);
+  });
+  return <group name="construction-plan-stakes" position={[origin.x,origin.y,origin.z]}>
+    <instancedMesh args={[undefined, undefined, capacity * 4]} ref={stakes} onClick={pick(4)}>
+      <boxGeometry args={[.09,.6,.09]} /><meshStandardMaterial color="#9dddbf" />
+    </instancedMesh>
+    <instancedMesh args={[undefined, undefined, capacity]} ref={bases} onClick={pick(1)}>
+      <boxGeometry /><meshStandardMaterial color="#72d9b7" transparent opacity={.32} depthWrite={false} />
+    </instancedMesh>
+  </group>;
+}
+
 function ConstructionSurface({ position, geometry, material, fit, groupRef }: {
   position: [number, number, number]; geometry: THREE.BufferGeometry; material: THREE.Material;
   fit?: CreationKitFit; groupRef?: Ref<THREE.Object3D>;
@@ -121,18 +171,29 @@ export function WildsContinuousConstruction({ world, player, terrainElevation, p
       secondDistance = nearestDistance; nearestDistance = distance; interiorLights[0] = component;
     } else { secondDistance = distance; interiorLights[1] = component; }
   }
+  const plans: Plan[] = [];
+  const individual = pieces.filter(component => {
+    if (!projectGeometry || activeComponentId === component.componentId || projectGeometry(component).stage !== "planned") return true;
+    plans.push({id:component.componentId, center:centerOf!(component), halfExtents:component.placement.geometry.halfExtents});
+    return false;
+  });
+  const selectPiece = (id: string, event: ThreeEvent<MouseEvent>) => {
+    if (suppressClick.current) {event.stopPropagation(); suppressClick.current=false; return;}
+    if (selectable) {event.stopPropagation(); onSelect?.(id);}
+  };
   return <group ref={root} name="continuous-construction" position={[-player.x, -terrainElevation, -player.z]}>
+    {plans.length > 0 && <PlanMarkers plans={plans} select={selectable ? selectPiece : undefined} />}
     {interiorLights.map(component => <pointLight key={`light:${component.componentId}`} castShadow={false}
       color={component.kind === "hearth" ? "#ffb76a" : "#ffe5ad"} intensity={component.kind === "hearth" ? 7 : 5}
       distance={9} decay={2} position={[centerOf!(component).x, component.placement.geometry.center.y + component.placement.geometry.halfExtents.y + .1, centerOf!(component).z]} />)}
-    {pieces.map(component => {
+    {individual.map(component => {
       if (!projectGeometry) return null;
       const geometry = projectGeometry(component);
       const box = {...component.placement.geometry, center:centerOf!(component)};
       const planned = geometry.stage === "planned";
       // R3F recursively raycasts every group with a move handler during orbit.
       const canDrag = onDrag && activeComponentId === component.componentId;
-      const select = (event: ThreeEvent<MouseEvent>) => { if(suppressClick.current){event.stopPropagation();suppressClick.current=false;return;} if (selectable) { event.stopPropagation(); onSelect?.(component.componentId); } };
+      const select = (event: ThreeEvent<MouseEvent>) => selectPiece(component.componentId, event);
       return <group key={component.componentId} name={`construction-stage-${geometry.stage}`} visible={!(preview&&activeComponentId===component.componentId)} onClick={select}
         onPointerDown={event=>{if(!onDrag||activeComponentId!==component.componentId||event.button!==0||drag.current)return;suppressClick.current=false;event.stopPropagation();if(controls){controlsEnabled.current=controls.enabled;controls.enabled=false;}const origin={x:component.evidence.pointer.x,z:component.evidence.pointer.z,surfaceWorldY:component.evidence.pointer.y};drag.current={id:component.componentId,pointerId:event.pointerId,clientX:event.clientX,clientY:event.clientY,start:event.point.clone(),origin,last:origin,plane:new THREE.Plane(new THREE.Vector3(0,1,0),-event.point.y),moved:false};(event.target as Element).setPointerCapture(event.pointerId);}}
         onPointerMove={canDrag ? event=>{const d=drag.current;if(!d||d.pointerId!==event.pointerId||d.id!==component.componentId)return;event.stopPropagation();if(!d.moved&&Math.hypot(event.clientX-d.clientX,event.clientY-d.clientY)<6)return;const hit=event.ray.intersectPlane(d.plane,new THREE.Vector3());if(!hit)return;d.moved=true;suppressClick.current=true;const next={...d.origin,x:Math.round((d.origin.x+hit.x-d.start.x)*2)/2,z:Math.round((d.origin.z+hit.z-d.start.z)*2)/2};if(next.x===d.last.x&&next.z===d.last.z)return;d.last=next;onDrag(d.id,d.last,"move");} : undefined}

@@ -5,6 +5,7 @@ import { Download, Upload } from "lucide-react";
 import type { WildsExplorationAtlas } from "./wilds-exploration-atlas";
 import { prepareWildzGameImage } from "../../lib/receiz/wildz-game-image-export";
 import { openWildzSealedCard } from "../../lib/receiz/wildz-sealed-card";
+import { wasSaveCancelled } from "./card-download";
 import { saveBlobToDevice } from "./card-export";
 import { scheduleAfterPaint } from "./schedule-after-paint";
 import { createWildzExportCoordinator } from "../../lib/receiz/wildz-export-coordinator";
@@ -20,7 +21,7 @@ export function WildsMapSharing({ atlas, onImport }: {
       const { renderWildsMapImage } = await import("./wilds-map-image-render");
       const blob = await renderWildsMapImage(snapshot);
       return prepareWildzGameImage({ bytes: new Uint8Array(await blob.arrayBuffer()),
-        filename: "wildz-discovered-map.png", kind: "map", allowEnrollment });
+        filename: snapshot.caves && !snapshot.rows.length ? "wildz-cave-map.png" : "wildz-discovered-map.png", kind: "map", allowEnrollment });
     }
   }), []);
   useEffect(() => scheduleAfterPaint(() => {
@@ -46,9 +47,9 @@ export function WildsMapSharing({ atlas, onImport }: {
         throw error;
       });
       await saveBlobToDevice(artifact.blob, artifact.filename);
-      setStatus("Map saved. Share the original PNG so others can import it.");
+      setStatus("Map saved. Send the original so a friend can add your trails to their atlas.");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not save your map. Try again.");
+      setStatus(wasSaveCancelled(error) ? "Save cancelled. Your atlas is unchanged." : "Couldn’t save your map. Try again.");
     } finally { busyRef.current = false; setBusy(null); }
   };
   const upload = async (file: File) => {
@@ -67,7 +68,7 @@ export function WildsMapSharing({ atlas, onImport }: {
     <span className="wilds-map-sharing" role="group" aria-label="Share discovered territory" aria-busy={busy !== null}>
       <button className="wilds-map-share-button" aria-busy={busy === "save"} aria-label="Save map image" title="Save map image" disabled={busy !== null} onClick={() => void save()} type="button"><Download size={16} strokeWidth={1.7} aria-hidden="true" /></button>
       <button className="wilds-map-share-button" aria-busy={busy === "import"} aria-label="Import map image" title="Import map image" disabled={busy !== null} onClick={() => input.current?.click()} type="button"><Upload size={16} strokeWidth={1.7} aria-hidden="true" /></button>
-      <input ref={input} type="file" accept="image/png,.png,.receizbundle,.receized" hidden aria-label="Choose a saved Wildz map PNG" onChange={event => {
+      <input ref={input} type="file" accept="image/png,.png,.receizbundle,.receized" hidden aria-label="Choose a saved Wildz map" onChange={event => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = "";
         if (file) void upload(file);
