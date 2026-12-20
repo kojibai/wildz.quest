@@ -845,7 +845,9 @@ function WildsScene({
       {!interior && <WildsCelestialSky expression={kaiExpression} combat={!!state.battle || !!duel} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
       <WildsAtmosphere room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
       <CameraRig camp={trailLight?.frameFire ? trailLight.fire : null} landing={landingContactRef} combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
-      <WildsUnderwaterAtmosphere vertical={verticalTraversalRef} flow={flow} surfaceY={aquaticPresentation.waterSurfaceY}
+      <WildsUnderwaterAtmosphere player={state.player} floor={activeFloorY}
+        companion={swimming && !suspended && !state.battle ? presenceMotion?.companion : undefined}
+        vertical={verticalTraversalRef} flow={flow} surfaceY={aquaticPresentation.waterSurfaceY}
         cameraSubmergedRef={actualCameraSubmergedRef} qualityProfile={qualityProfile} surfaceFog={interior ? "#020304" : kaiFog} surfaceFogFar={interior ? 22 : fogFar} surfaceFogNear={interior ? 2 : fogNear} surfaceSky={interior ? "#020304" : kaiSky} />
       {WILDS_DIAGNOSTICS_ENABLED ? <WildsDiagnostics environment={{
         authoredDarkness: interior ? 1 : darkness.amount,
@@ -1817,9 +1819,10 @@ function ActiveCompanion({ traffic, homeVisit, cover, asset, appearance, presenc
   const capabilityPresentation = useMemo(() => activeCapabilityFamily
     ? projectWildsCapabilityPresentation({ family: activeCapabilityFamily, targetId: activeWorkSource?.sourceId ?? null })
     : null, [activeCapabilityFamily, activeWorkSource?.sourceId]);
-  const wake = suspended || hunting || combatant || mode!=="follow" ? null :
+  const wake = suspended || hunting || combatant || mode!=="follow" || locomotion==="swim" ||
+    activeCapabilityFamily==="dive" || activeCapabilityFamily==="current" || activeCapabilityFamily==="swim" ? null :
     activeWorkSource ? activeWorkSource.kind==="stone" ? "quarry" : "lumber" :
-    activeCapabilityFamily ?? (locomotion==="swim" ? "swim" : locomotion==="air" ? "flight" : null);
+    activeCapabilityFamily ?? (locomotion==="air" ? "flight" : null);
   return (
     <group name="active-companion" ref={group} scale={0.82}>
       <group ref={huntMotion}>

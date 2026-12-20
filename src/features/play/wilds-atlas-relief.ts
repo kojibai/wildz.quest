@@ -1,20 +1,23 @@
 import type { MeshBasicMaterial } from "three";
+import { atlasMountainGLSL, type RidgeUniforms } from "./wilds-atlas-mountains";
 import { atlasCoastGLSL } from "./wilds-atlas-coast";
 import { WILDS_SHORE } from "./wilds-terrain-authority";
 type Anchor = [number,number] | null;
 
 // Tile-local coordinates keep the grain stable through floating-origin changes.
 // Elevation and exposed rock come directly from the same samples as the mesh.
-export const shadeAtlasRelief = (anchor:Anchor): MeshBasicMaterial["onBeforeCompile"] => shader => {
+export const shadeAtlasRelief = (anchor:Anchor, ridges:RidgeUniforms): MeshBasicMaterial["onBeforeCompile"] => shader => {
   shader.vertexShader = "attribute float atlasEdge; varying float edgeWeight; attribute vec4 atlasSample; varying vec4 relief;\n" +
     shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nedgeWeight = atlasEdge; relief = atlasSample;");
-  applyRelief(shader,anchor);
+  applyRelief(shader,anchor,ridges);
 };
 
-function applyRelief(shader: Parameters<MeshBasicMaterial["onBeforeCompile"]>[0], anchor:Anchor, sample = "#include <color_fragment>\n float h = relief.z;") {
+function applyRelief(shader: Parameters<MeshBasicMaterial["onBeforeCompile"]>[0], anchor:Anchor, ridges:RidgeUniforms, sample = "#include <color_fragment>\n float h = relief.z;") {
+  Object.assign(shader.uniforms,ridges);
   if(anchor) shader.uniforms.atlasAnchor={value:anchor};
   shader.fragmentShader = `
     ${anchor ? atlasCoastGLSL : ""}
+    ${atlasMountainGLSL}
     varying float edgeWeight;
     varying vec4 relief;
     float grainHash(vec2 p) {
@@ -36,6 +39,8 @@ function applyRelief(shader: Parameters<MeshBasicMaterial["onBeforeCompile"]>[0]
       h=atlasLand(pos,route);
     ` : ""}
     ${anchor && sample==="float h=0.;" ? "diffuseColor.rgb=mix(vec3(.064,.19,.088),vec3(.35,.41,.14),smoothstep(1.,11.,h));" : ""}
+    float baseHeight = h;
+    h = ridgeHeight(relief.xy,h);
     float footprint = max(.001, fwidth(h));
     float coast = h - (${WILDS_SHORE});
     float aa = clamp(footprint, .035, .5);
@@ -58,6 +63,12 @@ function applyRelief(shader: Parameters<MeshBasicMaterial["onBeforeCompile"]>[0]
       float slope=length(vec2(grad.x*dz.y-grad.y*dx.y,grad.y*dx.x-grad.x*dz.x))/max(.00000001,abs(det));
       exposed=route>.55 && pixel<1.5 ? step(.62,slope) : 0.;
     ` : ""}
+    if (h>baseHeight) {
+      // Submerged mountains grade from deep water to shallows before dry
+      // rock. The slope of the buried seabed cannot turn this into land.
+      exposed = 0.;
+      land = mix(land,vec3(.40,.39,.29),.45*smoothstep(.4,6.,h-baseHeight));
+    }
     float shore = 1. - smoothstep(aa, aa * 2. + .06, abs(coast));
     land = mix(land, vec3(.58,.49,.27), (1. - exposed) * (1. - smoothstep(0.,.52,coast)) * .82);
     diffuseColor.rgb = mix(water, land, max(exposed, smoothstep(-aa, aa, coast)));
@@ -74,7 +85,7 @@ function applyRelief(shader: Parameters<MeshBasicMaterial["onBeforeCompile"]>[0]
 
 // Each strip is a coverage mask. The fragment's position in the shared
 // elevation grid determines its color, independent of how the route was split.
-export function shadeAtlasOverview(growth:number, regionUnit:number, anchor:Anchor): MeshBasicMaterial["onBeforeCompile"] {
+export function shadeAtlasOverview(growth:number, regionUnit:number, anchor:Anchor, ridges:RidgeUniforms): MeshBasicMaterial["onBeforeCompile"] {
   return shader => {
     shader.uniforms.atlasGrid = {value:[growth,regionUnit]};
     shader.vertexShader = "uniform vec2 atlasGrid; varying float edgeWeight; varying vec4 relief;\n" +
@@ -85,7 +96,7 @@ export function shadeAtlasOverview(growth:number, regionUnit:number, anchor:Anch
         relief = vec4(region * 48., 0., 0.);
       `);
     shader.fragmentShader = "uniform vec2 atlasGrid;\n" + shader.fragmentShader.replace("#include <map_fragment>", "");
-    applyRelief(shader,anchor,anchor ? "float h=0.;" : `
+    applyRelief(shader,anchor,ridges,anchor ? "float h=0.;" : `
         vec2 region = relief.xy / 48.;
         vec2 size = vec2(textureSize(map,0));
         float last = size.y / size.x - 1.;

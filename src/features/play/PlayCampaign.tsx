@@ -1,8 +1,9 @@
 "use client";
 import { availableWildzKai, watchWildzKai } from "../../lib/receiz/wildz-kai";
 import {walkingBearing} from "./wilds-walking";
+import { wildzJsonUploadBody } from "../../lib/performance/wildz-json-upload";
 import {riftCoordinate, validateRiftGrant} from "./wilds-rift-travel";
-import {canTeleport, teleportMapRange, teleportLanding} from "./wilds-teleport";
+import {teleportFailure, canTeleport, teleportMapRange, teleportLanding} from "./wilds-teleport";
 import {frameHeight,frameShape} from "./wilds-addressed-terrain";
 import {creationSnapshotForOrigin} from "./creation/physical-store";
 import {visibleBuildings} from "./wilds-construction-frame";
@@ -4983,15 +4984,29 @@ export function PlayCampaign({
       const result = !networkEnabled ? authorizeRiftTravel(localRequest, {
         playerId: multiplayer.selfId, coordinationPulse: String(kaiMoment.uPulse), locked: modalOwner !== "map"
       }) : await (async () => {
-        const response = await fetch("/api/wilds/rift", {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({roomKey:multiplayer.roomKey, guestId:multiplayer.guestId,card:teleportLead,cardAdmission,...localRequest})
-        });
-        if(!response.ok) throw Error("wilds_rift_failed");
-        return await response.json() as {ok:true;grant:RiftTravelGrant};
+        const body=wildzJsonUploadBody(JSON.stringify({roomKey:multiplayer.roomKey, guestId:multiplayer.guestId,
+          card:teleportLead,cardAdmission,style:explorerStyle,...localRequest}));
+        const send=async()=>{
+          const response=await fetch("/api/wilds/rift",{
+            method:"POST",headers:{"content-type":"application/json"},body
+          });
+          const reply=await response.json().catch(()=>null);
+          if(!response.ok || !reply?.ok || !reply.grant) throw Error(reply?.error ?? "wilds_rift_failed");
+          return reply as {ok:true;grant:RiftTravelGrant};
+        };
+        try { return await send(); }
+        catch(error) {
+          // A party change can race the movement heartbeat. Only retry a
+          // rejected pose, with the same key and after the real lead refreshes.
+          if (!(error instanceof Error) || !["wilds_rift_lead_changed","wilds_rift_source_mismatch"].includes(error.message))
+            throw error;
+          await multiplayer.refreshLead();
+          if(teleportRef.current?.proof.digest!==teleportLead.proof.digest || !ready()) throw error;
+          return send();
+        }
       })();
       if(teleportRef.current?.proof.digest!==teleportLead.proof.digest || !ready()) return;
-      if(!result.ok || !validateRiftGrant(result.grant,{playerId:multiplayer.selfId}).ok ||
+      if(!result.ok || !validateRiftGrant(result.grant,{playerId:multiplayer.selfId || result.grant.playerId}).ok ||
         worldDistance(result.grant.destination,destination)>.000002) throw Error("wilds_rift_failed");
       dispatch({type: "apply-rift-grant", grant: result.grant, playerId: result.grant.playerId});
       resetTransientTraversal(result.grant.destination, landing.elevation);
@@ -5003,8 +5018,8 @@ export function PlayCampaign({
       setArrival(result.grant.grantId);
       releasePlayModalOwner("map");
       setMapOpen(false);
-    } catch {
-      throw Error(teleportLead.manifest.name+" lost the path. Try again.");
+    } catch (error) {
+      throw Error(teleportFailure(error,teleportLead.manifest.name));
     } finally {
       crossingPending.current=false;
     }

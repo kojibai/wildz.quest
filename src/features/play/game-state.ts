@@ -1,6 +1,7 @@
 import { carryWorldPoint, worldDistance, readWorldPoint, gridPoint, FRAME_EDGE, type WorldPoint } from "./wilds-world-frame";
 import { creationFrameOffset, offsetCreationProjection } from "./creation/frame";
 import { frameHeight } from "./wilds-addressed-terrain";
+import { mapHeight } from "./wilds-map-terrain";
 import { NUMERIC_SPAN, WORLD_CELL, type WildsWorldAddress } from "./wilds-world-address";
 import { noteTrailContact } from "./wilds-trail-guidance";
 import { trailCard } from "./trail-card-index";
@@ -2567,7 +2568,7 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
       activeAction: "explore",
       partyTravelRevision: nextWildsPartyTravelRevision(state.partyTravelRevision),
       player,
-      siteSpace: normalizeWildsSiteSpaceState(undefined, { x: player.x, y: frameHeight(player.x, player.z,player.origin), z: player.z },player.origin),
+      siteSpace: normalizeWildsSiteSpaceState(undefined, { x: player.x, y: mapHeight(player.x, player.z,player.origin), z: player.z },player.origin),
       explorationAtlas: revealWildsExplorationAt(state.explorationAtlas, player),
       lastEvent: "The light settles. Your companion is beside you."
     };

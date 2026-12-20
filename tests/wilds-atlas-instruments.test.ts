@@ -4,6 +4,8 @@ import { atlasScaleBar } from "../src/features/play/wilds-atlas-camera";
 import { atlasElevationProfile } from "../src/features/play/wilds-atlas-profile";
 import { createInitialWildsExplorationAtlas, type WildsExplorationAtlas } from "../src/features/play/wilds-exploration-atlas";
 import { wildsTerrainElevation } from "../src/features/play/wilds-terrain-authority";
+import { admitWildsDiscoveryPhysicalNeighborhood } from "../src/features/play/wilds-discovery-sites";
+import { prepareWildsSiteRuntime, wildsSiteRuntimeGroundY } from "../src/features/play/wilds-site-runtime";
 
 test("the scale bar represents projected distance in CSS pixels through zoom and resize", () => {
   for (const distance of [1, 10, 100, 1000, 10000]) {
@@ -23,8 +25,13 @@ test("cross-sections use real terrain, including negative coordinates and the ex
   const start = { x: -31, z: 27 }, end = { x: 180, z: -102 };
   const profile = atlasElevationProfile(atlas, start, end)!;
   assert.ok(profile.complete);
-  assert.equal(profile.runs[0]![0]!.elevation, wildsTerrainElevation(start.x, start.z));
-  assert.equal(profile.runs[0]!.at(-1)!.elevation, wildsTerrainElevation(end.x, end.z));
+  for(const [p,sample] of [[start,profile.runs[0]![0]!],[end,profile.runs[0]!.at(-1)!]] as const){
+    const runtime=prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(Math.floor(p.x/128),Math.floor(p.z/128)));
+    const base=wildsTerrainElevation(p.x,p.z);
+    const floor=wildsSiteRuntimeGroundY(runtime,"wildz.space.outer.v1",p.x,p.z,base);
+    assert.ok(floor>base);
+    assert.equal(sample.elevation,floor);
+  }
   assert.equal(atlasElevationProfile(atlas, start, start), null);
 });
 

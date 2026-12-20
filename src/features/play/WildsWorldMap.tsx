@@ -1,6 +1,6 @@
 "use client";
 import { visibleAtlas } from "./wilds-exploration-atlas";
-import {frameShape} from "./wilds-addressed-terrain";
+import { sampleWildsTerrainForMap } from "./wilds-map-terrain";
 import { worldCoordinate, type WorldPoint } from "./wilds-world-frame";
 
 import { projectWildsCustomBuildingMap } from "./wilds-custom-building-map";
@@ -23,7 +23,6 @@ import type { WildsQualityProfile } from "./wilds-quality-profile";
 import { WildsMapSharing } from "./WildsMapSharing";
 import { atlasElevationProfile } from "./wilds-atlas-profile";
 import type { atlasScaleBar } from "./wilds-atlas-camera";
-import { sampleWildsTerrain } from "./wilds-terrain-authority";
 import { WildsAtlasCanvas, atlasTerrainHeight } from "./WildsAtlasCanvas";
 import type { WildsAtlasBuilder } from "./WildsAtlasBuilder";
 import type { CreationPhysicalSnapshot } from "./creation/physical-store";
@@ -396,7 +395,7 @@ function WildsWorldMapView({
   });
   const destination = useMemo(() => selection && (selection.landmark ? landmarkApproachPoint(selection.landmark) : selection.position), [selection]);
   const ground = useMemo(() => destination && wildsExplorationContainsWorld(explorationAtlas, destination)
-    ? sampleWildsTerrain(destination.x, destination.z,frameShape(destination.x,destination.z,currentPosition.origin)) : null, [destination, explorationAtlas,currentPosition.origin]);
+    ? sampleWildsTerrainForMap(destination.x, destination.z, currentPosition.origin) : null, [destination, explorationAtlas,currentPosition.origin]);
   const isTracked = Boolean(destination && trackedDestination?.x === destination.x && trackedDestination.z === destination.z);
   const confirmRift = () => { if (destination) void travel(destination); };
   const travel = async (destination:AtlasPosition) => {

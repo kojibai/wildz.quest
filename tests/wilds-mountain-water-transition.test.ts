@@ -96,3 +96,57 @@ test("an overlapping water volume below the mountain floor cannot flood movement
     assert.equal(projection.flooded, false);
   }
 });
+
+import { mapHeight, sampleWildsTerrainForMap, mapWater, type MapMountainCell } from "../src/features/play/wilds-map-terrain";
+import { createMapGround } from "../src/features/play/wilds-map-ground";
+import { teleportLanding } from "../src/features/play/wilds-teleport";
+import { atlasSurface } from "../src/features/play/wilds-atlas-surface";
+import { packAtlasMountains, overviewMountainCells } from "../src/features/play/wilds-atlas-mountains";
+import { atlasElevationProfile } from "../src/features/play/wilds-atlas-profile";
+import { buildWildsAtlasRenderTiles } from "../src/features/play/wilds-atlas-render-tiles";
+import { createInitialWildsExplorationAtlas, revealWildsExplorationAt } from "../src/features/play/wilds-exploration-atlas";
+
+test("map, profile, minimap, export and teleport distinguish a dry summit, a submerged shoulder and deep water",()=>{
+  const runtime=prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(-6,-6));
+  const atlas=revealWildsExplorationAt(createInitialWildsExplorationAtlas(),position);
+  const grid=createMapGround(22);
+  for (const [x,z,expected] of [
+    [position.x,position.z,"rock"],
+    [-756.507372,-743.781128,"shallow-water"],
+    [-760,-744,"deep-water"]
+  ] as const) {
+    const base=sampleWildsTerrain(x,z);
+    assert.equal(base.surface,"deep-water");
+    const ground=wildsSiteRuntimeGroundY(runtime,outer,x,z,base.elevation);
+    const actual=sampleWildsTerrainForMap(x,z);
+    assert.equal(actual.surface,expected);
+    assert.equal(actual.elevation,ground);
+    assert.equal(mapHeight(x,z),ground);
+    assert.equal(mapWater(x,z,base.elevation,actual.elevation),expected==="rock"?null:expected);
+    assert.equal(teleportLanding({x,z},false)?.surface,expected==="deep-water"?undefined:expected);
+    assert.equal(teleportLanding({x,z},true)?.surface,expected);
+    assert.equal(atlasElevationProfile(atlas,{x:x-8,z},{x,z})?.runs.at(-1)?.at(-1)?.elevation,ground);
+    grid.update(x,z);
+    const at=(24*grid.side+24)*4;
+    assert.equal(grid.pixels[at+2]>grid.pixels[at+1],expected!=="rock");
+  }
+});
+
+test("the detail mesh and overview both carry the exact traversable ridge triangles",()=>{
+  const atlas=revealWildsExplorationAt(createInitialWildsExplorationAtlas(),position);
+  const tiles=buildWildsAtlasRenderTiles(atlas,{maxVertices:16384});
+  const cells=new Set<MapMountainCell>();
+  const grid=atlasSurface(tiles,-16,-16,16384,undefined,cells);
+  assert.ok(grid.ground(position.x,position.z)!.elevation>-1.1);
+  const far=atlasSurface(tiles,0,0,16384);
+  const distant=new Set(overviewMountainCells(far,new Set()));
+  for(const area of [cells,distant]){
+    const field=[...area].find(cell=>cell.x===-6 && cell.z===-6)?.fields.find(f=>f.siteKey.includes(':-6:-6:0:') && f.id.endsWith(':west'));
+    assert.ok(field);
+    const {texture}=packAtlasMountains(area);
+    const data=texture.image.data as Float32Array;
+    const peak=Math.max(...field.nodes.map(n=>n.topY));
+    assert.ok(data.includes(Math.fround(peak)));
+    texture.dispose();
+  }
+});

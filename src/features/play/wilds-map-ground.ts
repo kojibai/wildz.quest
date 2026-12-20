@@ -1,5 +1,5 @@
-import { wildsTerrainWaterSurface } from "./wilds-terrain-authority";
-import { frameHeight, frameShape } from "./wilds-addressed-terrain";
+import { mapMountainCell, mapFloor, mapWater } from "./wilds-map-terrain";
+import { frameHeight } from "./wilds-addressed-terrain";
 import type { WildsWorldAddress } from "./wilds-world-address";
 import { sameOrigin } from "./wilds-world-frame";
 
@@ -25,10 +25,11 @@ export function createMapGround(radius:number) {
       }
       for(let i=0;i<side;i++){
         if(i>=start && i<end)continue;
-        const elevation=frameHeight(nextX+i,nextZ+j,origin);
-        // Only a submerged sample can require the rock / route exception.
-        const surface=wildsTerrainWaterSurface(elevation) ? frameShape(nextX+i,nextZ+j,origin).surface
-          : elevation<.25 ? "soil" : "grass";
+        const wx=nextX+i,wz=nextZ+j;
+        const base=frameHeight(wx,wz,origin);
+        const elevation=mapFloor(mapMountainCell(wx,wz,origin),wx,wz,base);
+        const surface=mapWater(wx,wz,base,elevation,origin) ??
+          (elevation>base || elevation>10 ? "rock" : elevation<.25 ? "soil" : "grass");
         reads++;
         const rgb=surface==="deep-water"?0x155477:surface==="shallow-water"?0x42b9bc:
           surface==="rock"?0x938d78:surface==="soil"?0xada069:0x78a563;

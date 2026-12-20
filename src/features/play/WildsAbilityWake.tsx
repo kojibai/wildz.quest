@@ -12,28 +12,22 @@ export function WildsAbilityWake({family,seed,tint,cadence,still}:{
   const mesh=useRef<THREE.InstancedMesh>(null);
   const pose=useMemo(()=>new THREE.Object3D(),[]);
   const time=useRef(0);
-  const water=family==="dive" || family==="swim" || family==="current";
   const earth=family==="burrow" || family==="quarry" || family==="lumber" || family==="climb";
-  const color=useMemo(()=>new THREE.Color(water?"#83ecff":earth?"#ffce78":family==="light"?"#fff6a2":"#8effcf")
-    .lerp(new THREE.Color(tint),.28),[water,earth,tint,family]);
+  const color=useMemo(()=>new THREE.Color(earth?"#ffce78":family==="light"?"#fff6a2":"#8effcf")
+    .lerp(new THREE.Color(tint),.28),[earth,tint,family]);
   useFrame((_,dt)=>{
     const batch=mesh.current;
     if(!batch || still && time.current>0)return;
     time.current+=still ? .33 : Math.min(dt,.06);
     const t=time.current*1200/Math.max(600,cadence);
     for(let i=0;i<24;i++){
-      const p=(i*.618033989+t*(water?1.2:earth?1.65:.56))%1;
+      const p=(i*.618033989+t*(earth?1.65:.56))%1;
       const a=seed%32+i*GOLDEN_ANGLE;
       const side=i%2?1:-1;
       const size=.014+.028*Math.sin(Math.PI*p);
       pose.scale.setScalar(size);
       pose.rotation.set(0,a,0);
-      if(water){
-        const wake=family==="current";
-        pose.position.set(side*(.38+p*.42)+.08*Math.sin(a+6*p),.12+p*(family==="dive"?1.55:.36),-p*(wake?2.25:1.1));
-        pose.scale.z*=wake?5:1.2;
-        pose.rotation.y=0;
-      }else if(earth){
+      if(earth){
         const rise=family==="climb"?p*1.45:4*p*(1-p)*(family==="quarry"?.65:.37);
         pose.position.set(Math.sin(a)*(.35+p*.55),.04+rise,Math.cos(a)*(.35+p*.55));
         pose.rotation.x=p*5;

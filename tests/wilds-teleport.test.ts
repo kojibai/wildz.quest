@@ -7,7 +7,9 @@ import {mergeWildsMapDiscovery,embedWildsMapInPng,readWildsMapFromPng} from "../
 import {initialPlayState,restorePlayState,serializePlayState} from "../src/features/play/game-state";
 import {createMapGround} from "../src/features/play/wilds-map-ground";
 import {walkingBearing,walkingSteps} from "../src/features/play/wilds-walking";
-import {frameShape} from "../src/features/play/wilds-addressed-terrain";
+import {admitWildsDiscoveryPhysicalNeighborhood,wildsDiscoverySiteRegionForPosition} from "../src/features/play/wilds-discovery-sites";
+import {prepareWildsSiteRuntime,wildsSiteRuntimeGroundY} from "../src/features/play/wilds-site-runtime";
+import {sampleWildsTerrainAtGroundElevation} from "../src/features/play/wilds-terrain-authority";
 import {buildWildsObstacleIndex} from "../src/features/play/wilds-terrain-obstacles";
 
 test("teleportation belongs to rare Prism leads independently of wings",()=>{
@@ -45,7 +47,10 @@ test("scrolling minimap samples only exposed strips with no terrain drift",()=>{
     const fresh=createMapGround(22);fresh.update(x,z);
     assert.deepEqual(grid.pixels,fresh.pixels);
     const at=(24*48+24)*4;
-    assert.equal(grid.pixels[at+2]>grid.pixels[at+1],frameShape(x,z).surface.endsWith("water"));
+    const region=wildsDiscoverySiteRegionForPosition({x,z});
+    const runtime=prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(region.x,region.z));
+    const y=wildsSiteRuntimeGroundY(runtime,"wildz.space.outer.v1",x,z,NaN);
+    assert.equal(grid.pixels[at+2]>grid.pixels[at+1],sampleWildsTerrainAtGroundElevation(x,z,y).surface.endsWith("water"));
   }
 });
 test("walking preview points north, bends around a solid and stops at deep water",()=>{

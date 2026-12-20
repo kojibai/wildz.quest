@@ -1,4 +1,4 @@
-import { frameShape } from "./wilds-addressed-terrain";
+import { sampleWildsTerrainForMap } from "./wilds-map-terrain";
 import { creatureForm } from "./creature-catalog";
 import { atlasForOrigin, wildsExplorationRangeAt, isWildsExplorationCoordinate, type WildsExplorationAtlas } from "./wilds-exploration-atlas";
 import { regionForPosition } from "./multiplayer-core";
@@ -27,6 +27,21 @@ export function containsTeleportPoint(value:unknown, destination:WorldPoint) {
 
 // Wading is always available. Only deep water requires propulsion by this lead.
 export function teleportLanding(destination:WorldPoint,swims:boolean){
-  const terrain=frameShape(destination.x,destination.z,destination.origin);
+  const terrain=sampleWildsTerrainForMap(destination.x,destination.z,destination.origin);
   return terrain.surface==="deep-water" && !swims ? null : terrain;
+}
+
+export function teleportFailure(error: unknown, name: string) {
+  if (error instanceof TypeError) return "The connection faded. Your destination is still marked.";
+  switch (error instanceof Error ? error.message : "") {
+    case "wilds_rift_activity_locked": return "Finish the encounter before teleporting.";
+    case "wilds_rift_uncharted": return "That place is beyond your map.";
+    case "wilds_rift_deep_water": return "Deep water. Choose the shallows or lead with a swimmer who can teleport.";
+    case "wilds_rift_lead_changed": return "Your lead changed. Reopen the map with "+name+".";
+    case "wilds_rift_lead_unavailable": return name+" can’t teleport right now.";
+    case "wilds_rift_source_mismatch": return "Your position has changed. Tap again from where you are.";
+    case "wilds_multiplayer_card_owner_invalid":
+    case "wilds_multiplayer_card_verification_failed": return "Couldn’t verify "+name+" in your crew.";
+    default: return "Couldn’t confirm the crossing. Tap to try again.";
+  }
 }

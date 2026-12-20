@@ -746,6 +746,7 @@ export function useWildsMultiplayer(input: WalkingInputs & {
   return {
     guestId,
     roomKey,
+    refreshLead: heartbeat,
     selfId,
     mode,
     error,

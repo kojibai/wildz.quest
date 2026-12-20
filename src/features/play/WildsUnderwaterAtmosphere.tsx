@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { stormStrength } from "./wilds-snow";
 import { FieldContext } from "./WildsFieldCompanion";
 import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
-import { createDiveSample, writeDiveSample, type localWaterFlow } from "./wilds-dive";
+import { createSwimWake, writeSwimWake, createDiveSample, writeDiveSample, type localWaterFlow } from "./wilds-dive";
 import type { WildsVerticalTraversalState } from "./wilds-vertical-traversal";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
 
@@ -31,7 +31,7 @@ function bubbleMap() {
 }
 
 export function WildsUnderwaterAtmosphere({
-  vertical, surfaceY, flow,
+  vertical, surfaceY, flow, player, floor, companion,
   cameraSubmergedRef,
   qualityProfile,
   surfaceFog,
@@ -39,6 +39,9 @@ export function WildsUnderwaterAtmosphere({
   surfaceFogNear,
   surfaceSky
 }: {
+  player: {x:number;z:number};
+  floor: number;
+  companion?: import("./wilds-presence-motion").WildsPresenceMotion["companion"];
   vertical: MutableRefObject<WildsVerticalTraversalState>;
   surfaceY: number;
   flow: ReturnType<typeof localWaterFlow>;
@@ -67,6 +70,7 @@ export function WildsUnderwaterAtmosphere({
   const blendedFog = useMemo(() => new THREE.Color(), []);
   const blendedSky = useMemo(() => new THREE.Color(), []);
   const particleCount = qualityProfile.tier === "low" ? 18 : qualityProfile.tier === "medium" ? 28 : 40;
+  const wake = useMemo(createSwimWake, []);
   const positions = useMemo(() => new Float32Array(particleCount * 3), [particleCount]);
 
   useEffect(() => () => {
@@ -113,16 +117,19 @@ export function WildsUnderwaterAtmosphere({
       fill.current.color.copy(underwaterLightColor);
       fill.current.intensity = amount * 0.42;
     }
+    if (!dive.bubbles || !companion) wake.space="";
     if (particles.current) {
       particles.current.visible = amount > 0.01;
       if (amount > .01) {
         const time = qualityProfile.reducedMotion ? 0 : clock.elapsedTime;
         const height = Math.max(.2, dive.depth || 3);
         const base = swimmer.layer === "water" ? swimmer.offset : 0;
-        for (let i = 0; i < particleCount; i++) {
+        const fresh = companion && performance.now()-companion.atMs<160 ? companion : undefined;
+        const count = writeSwimWake(wake,fresh,dive,surfaceY,delta,player,floor,positions);
+        for (let i = count; i < particleCount; i++) {
           const age = (i * .618034 + time * (.28 + i % 5 * .035)) % 1;
           const phase = i * 2.399963 + age * .62;
-          const radius = i % 3 ? .35 + (i % 7) * .48 : .18 + age * .26;
+          const radius = .68 + (i % 7) * .48 + age * .15;
           positions[i*3] = Math.cos(phase) * radius + dive.dx * age * 2;
           positions[i*3+1] = base + age * Math.min(height, 4);
           positions[i*3+2] = Math.sin(phase) * radius + dive.dz * age * 2;

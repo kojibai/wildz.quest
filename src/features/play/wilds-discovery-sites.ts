@@ -1013,6 +1013,25 @@ export function wildsSpillwaySite(site: WildsDiscoverySiteProjection, physical: 
   return surface;
 }
 
+/** The chart uses the same cached node grids as traversal. A ridge can extend
+ * into the next region. Read just the intersecting grids, without constructing
+ * a physical scene, portals, encounters or buildings for every map cell. */
+export function wildsMountainFieldsInRegion(rx: number, rz: number, origin?: WorldPoint["origin"]) {
+  const size = WILDS_DISCOVERY_SITE_REGION_SIZE;
+  const left = rx * size, top = rz * size;
+  const fields: WildsMountainField[] = [];
+  if (rx < MIN_SITE_REGION || rx > MAX_SITE_REGION || rz < MIN_SITE_REGION || rz > MAX_SITE_REGION) return fields;
+  for (const site of admitWildsDiscoveryNeighborhood(rx, rz, origin)) {
+    for (const ridge of mountainRidgesForSite(site)) {
+      if (ridge.minX <= left + size && ridge.maxX >= left && ridge.minZ <= top + size && ridge.maxZ >= top)
+        fields.push(readMountainField(site, ridge));
+    }
+  }
+  const landmark = projectWildsRegionClimbingLandmark(rx, rz, size, wildsDiscoverySitesForRegion(rx, rz, origin));
+  if (landmark) fields.push(landmark.ridge);
+  return fields;
+}
+
 export function wildsDiscoveryMountainSurfaceAt(x: number, z: number, origin?: WorldPoint["origin"]) {
   const region = wildsDiscoverySiteRegionForPosition({ x, z });
   const fields: WildsMountainField[] = [];

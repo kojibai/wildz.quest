@@ -1,6 +1,6 @@
 import { clipWildsAtlasRouteSegments } from "./wilds-atlas-render-tiles";
 import { wildsExplorationContainsWorld, type WildsExplorationAtlas } from "./wilds-exploration-atlas";
-import { frameHeight } from "./wilds-addressed-terrain";
+import { mapHeight } from "./wilds-map-terrain";
 
 type Point = { x: number; z: number };
 
@@ -25,7 +25,7 @@ export function atlasElevationProfile(atlas: WildsExplorationAtlas, start: impor
       const offset = i / steps;
       const point = i === steps ? end : { x: start.x + offset * dx, z: start.z + offset * dz };
       if (!wildsExplorationContainsWorld(atlas, point)) continue;
-      const elevation = frameHeight(point.x, point.z, start.origin);
+      const elevation = mapHeight(point.x, point.z, start.origin);
       low = Math.min(low, elevation);
       high = Math.max(high, elevation);
       run.push({ offset, elevation });

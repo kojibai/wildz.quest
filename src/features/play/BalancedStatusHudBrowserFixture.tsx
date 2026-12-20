@@ -103,6 +103,7 @@ export function BalancedStatusHudBrowserFixture() {
     sendField: async () => { throw Error("No duel in this fixture"); },
     submitIntent: async () => null as never,
     dismissBattle: () => {},
+    refreshLead: async () => {},
     refresh: async () => {}
   }), [answerChallenge, challenge, selectedPlayer, rosterPage]);
   const closeOwnedModal = () => {

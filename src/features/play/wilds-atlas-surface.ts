@@ -1,5 +1,6 @@
 import { WILDS_REGION_SIZE } from "./multiplayer-core";
 import type { WildsAtlasRenderTile } from "./wilds-atlas-render-tiles";
+import { mapFloor, mapMountainCell, type MapMountainCell } from "./wilds-map-terrain";
 import { addressedTerrainWindow, frameHeight } from "./wilds-addressed-terrain";
 import { shiftWorldAddress, worldAddress, worldDistanceBands, type WildsWorldAddress } from "./wilds-world-address";
 
@@ -7,7 +8,7 @@ type Cell = { regionX: number; regionZ: number; spanX: number; spanZ: number };
 
 /** Split only the camera neighborhood out of compact, possibly enormous runs.
  * Every neighboring patch uses the same integer grid and the same vertex IDs. */
-export function atlasSurface(tiles: readonly WildsAtlasRenderTile[], centerX: number, centerZ: number, limit: number, origin?: WildsWorldAddress) {
+export function atlasSurface(tiles: readonly WildsAtlasRenderTile[], centerX: number, centerZ: number, limit: number, origin?: WildsWorldAddress, mountains?: Set<MapMountainCell>) {
   const radius = 12, width = radius * 2 + 1;
   const left = Math.floor(centerX) - radius, top = Math.floor(centerZ) - radius;
   const right = left + width, bottom = top + width;
@@ -47,7 +48,13 @@ export function atlasSurface(tiles: readonly WildsAtlasRenderTile[], centerX: nu
     const key = z*stride+x;
     if (vertexMap[key]) return vertexMap[key]-1;
     const rx=x/steps, rz=z/steps, worldX=rx*WILDS_REGION_SIZE, worldZ=rz*WILDS_REGION_SIZE;
-    const elevation=sample.height(worldX,worldZ);
+    let elevation=sample.height(worldX,worldZ);
+    if (mountains) {
+      const wx=worldX+left*WILDS_REGION_SIZE, wz=worldZ+top*WILDS_REGION_SIZE;
+      const cell=mapMountainCell(wx,wz,origin);
+      mountains.add(cell);
+      elevation=mapFloor(cell,wx,wz,elevation);
+    }
     const distance = Math.min(rx,rz,width-rx,width-rz);
     // The far overview is a single plane. Ease the final region down to its
     // exact edge so even kilometer-long neighboring runs cannot leave cracks.

@@ -1,7 +1,8 @@
 import { embedWildsMapInPng } from "./wilds-map-image";
 import { wildsExplorationBounds, wildsExplorationContainsWorld, type WildsExplorationAtlas } from "./wilds-exploration-atlas";
 import { WILDS_REGION_SIZE } from "./multiplayer-core";
-import { sampleWildsTerrainShape, wildsTerrainElevation, wildsTerrainWaterSurface } from "./wilds-terrain-authority";
+import { wildsTerrainElevation } from "./wilds-terrain-authority";
+import { mapMountainCell, mapFloor, mapWater } from "./wilds-map-terrain";
 import { WILDS_NAMED_REGIONS } from "./wilds-world-geography";
 
 const pause = () => new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -58,22 +59,29 @@ export async function renderWildsMapImage(atlas: WildsExplorationAtlas): Promise
     if (rowIndex % 128 === 0) await pause();
   }
   const elevations = new Float32Array(width * height);
+  let yieldAt = performance.now() + 4;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const index = y * width + x;
       if (!mask[index]) continue;
-      const elevation = wildsTerrainElevation(worldX[index]!, worldZ[index]!);
+      if (performance.now() >= yieldAt) {
+        await pause();
+        yieldAt = performance.now() + 4;
+      }
+      const wx = worldX[index]!, wz = worldZ[index]!;
+      const base = wildsTerrainElevation(wx, wz);
+      const elevation = mapFloor(mapMountainCell(wx, wz), wx, wz, base);
       elevations[index] = elevation;
       const above = y > 0 && mask[index - width] ? elevations[index - width]! : elevation;
       const west = x > 0 && mask[index - 1] ? elevations[index - 1]! : elevation;
       const shade = Math.max(.65, Math.min(1.3, 1 + (above - elevation + west - elevation) * .12));
-      const surface = wildsTerrainWaterSurface(elevation) && sampleWildsTerrainShape(worldX[index]!,worldZ[index]!).surface;
+      const surface = mapWater(wx, wz, base, elevation);
       const palette = surface === "deep-water" ? [23, 77, 96] : surface === "shallow-water" ? [48, 126, 139] : elevation < -.25 ? [190, 180, 127] : elevation > 15 ? [166, 174, 150] : elevation > 7 ? [108, 137, 105] : [70, 123, 88];
       const contour = elevation > -.25 && Math.abs(elevation / 2 - Math.round(elevation / 2)) < .04 ? .84 : 1;
       for (let channel = 0; channel < 3; channel++) pixels.data[index * 4 + channel] = palette[channel]! * shade * contour;
       pixels.data[index * 4 + 3] = 255;
     }
-    if (y % 8 === 0) await pause();
+
   }
   rasterCtx.putImageData(pixels, 0, 0);
   ctx.shadowColor = "#71c5a138"; ctx.shadowBlur = 20;

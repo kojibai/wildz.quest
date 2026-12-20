@@ -12,7 +12,9 @@ import { wildsAtlasMapBounds, type WildsAtlasProjection } from "./wilds-world-at
 import type { WildsQualityProfile } from "./wilds-quality-profile";
 import { atlasOverview, atlasOverviewHeights, atlasSurface, type AtlasSurface } from "./wilds-atlas-surface";
 import { shadeAtlasRelief, shadeAtlasOverview } from "./wilds-atlas-relief";
-import { frameShape as sampleWildsTerrainShape, frameHeight } from "./wilds-addressed-terrain";
+import { mapHeight, sampleWildsTerrainForMap, type MapMountainCell } from "./wilds-map-terrain";
+import { packAtlasMountains, overviewMountainCells, type RidgeUniforms } from "./wilds-atlas-mountains";
+import { scheduleAfterPaint } from "./schedule-after-paint";
 import { WILDS_MAJOR_ROUTES, WILDS_NAMED_REGIONS } from "./wilds-world-geography";
 import {
   atlasLocalCoordinate,
@@ -40,11 +42,13 @@ const ATLAS_CLICK_DRAG_THRESHOLD = 6;
 const ATLAS_REFERENCE_REGION_UNIT = 27 / 20;
 
 function atlasTerrainHeightScale(regionUnit: number) {
-  return Math.max(.018, Math.min(.072, regionUnit / ATLAS_REFERENCE_REGION_UNIT * .072));
+  // Use the same metre scale on all axes. Exaggerating a high, narrow
+  // coastal formation hides the far shore behind a spike.
+  return regionUnit / WILDS_REGION_SIZE;
 }
 
 export function atlasTerrainHeight(worldX: number, worldZ: number, regionUnit: number, origin?:WildsAtlasProjection["origin"]) {
-  return frameHeight(worldX, worldZ,origin) * atlasTerrainHeightScale(regionUnit);
+  return mapHeight(worldX, worldZ,origin) * atlasTerrainHeightScale(regionUnit);
 }
 
 export function WildsAtlasCanvas({
@@ -106,7 +110,10 @@ export function WildsAtlasCanvas({
     maxTiles: ATLAS_MAX_TERRAIN_TILES, maxSegmentsPerAxis: 1,
     maxVertices: ATLAS_MAX_TERRAIN_VERTICES
   }), [territory]);
-  const surface = useMemo(() => atlasSurface(tiles,surfaceCenter.x,surfaceCenter.z,ATLAS_MAX_TERRAIN_VERTICES,currentPosition.origin),[tiles,surfaceCenter,currentPosition.origin]);
+  const surface = useMemo(() => {
+    const mountains = new Set<MapMountainCell>();
+    return { ...atlasSurface(tiles,surfaceCenter.x,surfaceCenter.z,ATLAS_MAX_TERRAIN_VERTICES,currentPosition.origin,mountains), mountains };
+  },[tiles,surfaceCenter,currentPosition.origin]);
   // A pinch or drag must never also select a destination on release.
   const gesture = useRef({ pointers: new Map<number, { x: number; y: number }>(), moved: false });
   const acceptTap = () => !gesture.current.moved;
@@ -168,14 +175,14 @@ export function WildsAtlasCanvas({
         {!currentPosition.origin && <RegionNames projection={projection} />}
         {!detailRecenter ? <LandmarkBeacons projection={projection} selectedId={selectedId} onSelect={(id, keyboard) => { if (keyboard || acceptTap()) onSelectLandmark(id); }} /> : null}
         {buildingPreview ? <AtlasBuildingPreview preview={buildingPreview} projection={projection} onDropBuild={onDropBuild} />
-          : <DropPin position={selectedDrop} projection={projection} compact={detailRecenter} onDropBuild={onDropBuild} />}
+          : <DropPin surface={surface} position={selectedDrop} projection={projection} compact={detailRecenter} onDropBuild={onDropBuild} />}
         <CrewLights projection={projection} markers={crewMarkers} reducedMotion={reducedMotion} />
         <ExactPlayerLights projection={projection} />
         <PresenceLights projection={projection} />
         <TrainerLights projection={projection} />
         <WorldAdditionMarkers projection={projection} renderedBuildingIds={renderedBuildingIds} />
         {buildingMeshes.length ? <AtlasAdmittedBuildings buildings={buildingMeshes} projection={projection} /> : null}
-        <CurrentPositionBeam position={currentPosition} projection={projection} compact={detailRecenter} />
+        <CurrentPositionBeam surface={surface} position={currentPosition} projection={projection} compact={detailRecenter} />
         <AtlasReadySignal onReady={onReady} />
         <Sparkles
           key={`wilds-atlas-sparkles-${atlasSparkleCount}`}
@@ -601,7 +608,38 @@ function WorldAdditionMarkers({ projection, renderedBuildingIds }: { projection:
   })}</group>;
 }
 
-function ContinuousWorldSurface({ projection, surface, onSelectTerrain }: { surface: AtlasSurface; projection: WildsAtlasProjection; onSelectTerrain: (position: { x: number; z: number }) => void }) {
+function ContinuousWorldSurface({ projection, surface, onSelectTerrain }: { surface: AtlasSurface & {mountains:Set<MapMountainCell>}; projection: WildsAtlasProjection; onSelectTerrain: (position: { x: number; z: number }) => void }) {
+  const invalidate = useThree(state=>state.invalidate);
+  const ridges = useMemo(() => {
+    const {texture,mask} = packAtlasMountains(surface.mountains);
+    return {ridgeGrid:{value:texture},ridgeMask:{value:mask}};
+  },[surface]);
+  useEffect(()=>{
+    let cancel: (()=>void) | undefined;
+    if (surface.distant.length) {
+      const cells = new Set(surface.mountains);
+      const remaining = overviewMountainCells(surface,cells);
+      const extend = () => {
+        const until = performance.now()+3;
+        do {
+          const next = remaining.next();
+          if (next.done) {
+            if (cells.size === surface.mountains.size) return;
+            const {texture,mask} = packAtlasMountains(cells);
+            ridges.ridgeGrid.value.dispose();
+            ridges.ridgeGrid.value=texture;
+            ridges.ridgeMask.value=mask;
+            invalidate();
+            return;
+          }
+          cells.add(next.value);
+        } while(performance.now()<until);
+        cancel = scheduleAfterPaint(extend);
+      };
+      cancel = scheduleAfterPaint(extend);
+    }
+    return ()=>{cancel?.(); ridges.ridgeGrid.value.dispose();};
+  },[surface,ridges,invalidate]);
   const relief = useMemo(() => surface.distant.length && surface.origin ? atlasOverviewHeights(surface) : null,[surface]);
   const nodesByRegion = useMemo(() => new Map(projection.nodes.map((node) => [`${node.regionX}:${node.regionZ}`, node])), [projection.nodes]);
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
@@ -615,12 +653,13 @@ function ContinuousWorldSurface({ projection, surface, onSelectTerrain }: { surf
     onSelectTerrain(destination);
   };
   return <group name="continuous-world-map">
-    {surface.vertices.length > 0 && <AtlasTerrainTile relief={relief} handleClick={handleClick} nodesByRegion={nodesByRegion} projection={projection} grid={surface} />}
-    {surface.distant.length > 0 && <AtlasInstancedCellFallback relief={relief} handleClick={handleClick} surface={surface} projection={projection} />}
+    {surface.vertices.length > 0 && <AtlasTerrainTile ridges={ridges} relief={relief} handleClick={handleClick} nodesByRegion={nodesByRegion} projection={projection} grid={surface} />}
+    {surface.distant.length > 0 && <AtlasInstancedCellFallback ridges={ridges} relief={relief} handleClick={handleClick} surface={surface} projection={projection} />}
   </group>;
 }
 
-function AtlasTerrainTile({handleClick,nodesByRegion,projection,grid,relief}: {
+function AtlasTerrainTile({handleClick,nodesByRegion,projection,grid,relief,ridges}: {
+  ridges: Omit<RidgeUniforms,"ridgeAnchor">;
   relief: ReturnType<typeof atlasOverviewHeights> | null;
   handleClick: (event: ThreeEvent<MouseEvent>) => void;
   nodesByRegion: ReadonlyMap<string, WildsAtlasProjection["nodes"][number]>;
@@ -667,14 +706,17 @@ function AtlasTerrainTile({handleClick,nodesByRegion,projection,grid,relief}: {
     return next;
   }, [nodesByRegion, projection.regionUnit, grid, relief]);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  const shade=useMemo(()=>shadeAtlasRelief(grid.origin ? null : [grid.left*WILDS_REGION_SIZE,grid.top*WILDS_REGION_SIZE]),[grid]);
+  const shade=useMemo(()=>{
+    const anchor:[number,number]=[grid.left*WILDS_REGION_SIZE,grid.top*WILDS_REGION_SIZE];
+    return shadeAtlasRelief(grid.origin ? null : anchor,{...ridges,ridgeAnchor:{value:anchor}});
+  },[grid,ridges]);
   return <mesh position={[(grid.left - projection.centerRegion.x) * projection.regionUnit, 0, (grid.top - projection.centerRegion.z) * projection.regionUnit]} geometry={geometry} name="continuous-world-surface" onClick={handleClick} receiveShadow>
-    <meshBasicMaterial vertexColors toneMapped={false} key={grid.left+":"+grid.top+":"+!!grid.origin} onBeforeCompile={shade} customProgramCacheKey={()=>grid.origin?"addressed":"numeric"} />
+    <meshBasicMaterial vertexColors toneMapped={false} key={ridges.ridgeGrid.value.uuid} onBeforeCompile={shade} customProgramCacheKey={()=>grid.origin?"addressed":"numeric"} />
   </mesh>;
 }
 
 function AtlasInstancedCellFallback({
-  relief,
+  relief, ridges,
   handleClick,
   projection,
   surface
@@ -682,6 +724,7 @@ function AtlasInstancedCellFallback({
   handleClick: (event: ThreeEvent<MouseEvent>) => void;
   projection: WildsAtlasProjection;
   surface: AtlasSurface;
+  ridges: Omit<RidgeUniforms,"ridgeAnchor">;
   relief: ReturnType<typeof atlasOverviewHeights> | null;
 }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
@@ -721,11 +764,14 @@ function AtlasInstancedCellFallback({
     return { map, growth };
   }, [relief]);
   useEffect(() => () => heights?.map.dispose(), [heights]);
-  const shade = useMemo(() => shadeAtlasOverview(heights?.growth ?? 2, regionUnit, heights ? null : [focusX*WILDS_REGION_SIZE,focusZ*WILDS_REGION_SIZE]), [heights, regionUnit,focusX,focusZ]);
+  const shade = useMemo(() => {
+    const anchor:[number,number]=[focusX*WILDS_REGION_SIZE,focusZ*WILDS_REGION_SIZE];
+    return shadeAtlasOverview(heights?.growth ?? 2, regionUnit, heights ? null : anchor,{...ridges,ridgeAnchor:{value:anchor}});
+  }, [heights,regionUnit,focusX,focusZ,ridges]);
   return <instancedMesh position={[(focusX-centerRegion.x)*regionUnit,0,(focusZ-centerRegion.z)*regionUnit]}
     args={[undefined, undefined, overview.length]} name="continuous-world-surface" onClick={handleClick} ref={mesh}>
     <planeGeometry args={[1, 1]} />
-    <meshBasicMaterial key={focusX+":"+focusZ+":"+heights?.growth+":"+regionUnit} map={heights?.map ?? null} toneMapped={false} onBeforeCompile={shade} />
+    <meshBasicMaterial key={ridges.ridgeGrid.value.uuid+":"+regionUnit} map={heights?.map ?? null} toneMapped={false} onBeforeCompile={shade} />
   </instancedMesh>;
 }
 
@@ -755,7 +801,7 @@ function AtlasTerrainDetails({ surface, projection, qualityProfile, localDetail,
     const z = atlasLocalCoordinate(worldCenterZ, projection.centerRegion.z, projection.regionUnit) + Math.sin(angle) * radius;
     const worldX = atlasWorldCoordinate(x, projection.centerRegion.x, projection.regionUnit);
     const worldZ = atlasWorldCoordinate(z, projection.centerRegion.z, projection.regionUnit);
-    const terrain = sampleWildsTerrainShape(worldX, worldZ,surface.origin);
+    const terrain = sampleWildsTerrainForMap(worldX, worldZ,surface.origin);
     const water = terrain.surface === "deep-water" || terrain.surface === "shallow-water";
     const ground = surface.ground(worldX,worldZ);
     const visualScale = Math.max(.45, Math.min(1, projection.regionUnit / ATLAS_REFERENCE_REGION_UNIT));
@@ -823,7 +869,8 @@ function MapRoutes({ projection, compact = false }: { projection: WildsAtlasProj
   </mesh>)}</group>;
 }
 
-function DropPin({ position, projection, compact, onDropBuild }: {
+function DropPin({ surface, position, projection, compact, onDropBuild }: {
+  surface: AtlasSurface;
   position: { x: number; z: number } | null; projection: WildsAtlasProjection; compact: boolean;
   onDropBuild?: (position: { x: number; z: number }) => void;
 }) {
@@ -831,7 +878,7 @@ function DropPin({ position, projection, compact, onDropBuild }: {
   if (!position) return null;
   const x = atlasLocalCoordinate(position.x, projection.centerRegion.x, projection.regionUnit);
   const z = atlasLocalCoordinate(position.z, projection.centerRegion.z, projection.regionUnit);
-  return <group ref={frame} name="atlas-drop-pin" position={[x, atlasTerrainHeight(position.x, position.z, projection.regionUnit,projection.origin) + (compact ? .015 : .18), z]} scale={compact ? .18 : 1}>
+  return <group ref={frame} name="atlas-drop-pin" position={[x, (surface.ground(position.x,position.z)?.height ?? 0) * atlasTerrainHeightScale(projection.regionUnit) + (compact ? .015 : .10), z]} scale={compact ? .18 : 1}>
     <mesh position={[0, .24, 0]}><sphereGeometry args={[.16, 16, 12]} /><meshStandardMaterial color="#fff3a0" emissive="#f7c948" emissiveIntensity={2.2} depthTest={false} /></mesh>
     <mesh position={[0, .06, 0]}><cylinderGeometry args={[.035, .055, .32, 10]} /><meshStandardMaterial color="#f7d25b" roughness={.44} /></mesh>
     <mesh rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[.38, .03, 8, 32]} /><meshBasicMaterial color="#fff3a0" /></mesh>
@@ -982,24 +1029,26 @@ function ExactPlayerLights({ projection }: { projection: WildsAtlasProjection })
   </group>;
 }
 
-function CurrentPositionBeam({ position, projection, compact }: { position: { x: number; z: number }; projection: WildsAtlasProjection; compact: boolean }) {
+function CurrentPositionBeam({ surface, position, projection, compact }: { surface: AtlasSurface; position: { x: number; z: number }; projection: WildsAtlasProjection; compact: boolean }) {
   const x = atlasLocalCoordinate(position.x, projection.centerRegion.x, projection.regionUnit);
   const z = atlasLocalCoordinate(position.z, projection.centerRegion.z, projection.regionUnit);
-  if (compact) return <mesh name="atlas-current-position" position={[x, atlasTerrainHeight(position.x, position.z, projection.regionUnit,projection.origin) + .035, z]}>
+  // Stick to the displayed triangle, including the flat distant overview.
+  const y = (surface.ground(position.x,position.z)?.height ?? 0) * atlasTerrainHeightScale(projection.regionUnit);
+  if (compact) return <mesh name="atlas-current-position" position={[x, y + .035, z]}>
     <sphereGeometry args={[.033, 12, 8]} />
     <meshBasicMaterial color="#cdffe2" />
   </mesh>;
   return (
-    <group name="atlas-current-position" position={[x, atlasTerrainHeight(position.x, position.z, projection.regionUnit,projection.origin) + .12, z]}>
+    <group name="atlas-current-position" position={[x, y + .015, z]}>
       <Html center position={[0, 1.9, 0]} wrapperClass="wilds-atlas-pass-through-label" zIndexRange={[3, 2]}>
         <span className="wilds-atlas-you-are-here">You are here</span>
       </Html>
-      <mesh position={[0, 0.48, 0]}>
+      <mesh position={[0, .21, 0]}>
         <capsuleGeometry args={[0.1, 0.22, 4, 10]} />
         <meshStandardMaterial color="#ffffff" emissive="#71e8c3" emissiveIntensity={2} depthTest={false} />
       </mesh>
-      <mesh position={[0, 1.25, 0]}>
-        <cylinderGeometry args={[0.012, 0.05, 1.5, 8]} />
+      <mesh position={[0, 1.10, 0]}>
+        <cylinderGeometry args={[0.012, 0.05, 1.65, 8]} />
         <meshBasicMaterial color="#71e8c3" transparent opacity={0.45} />
       </mesh>
     </group>

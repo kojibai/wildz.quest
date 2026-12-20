@@ -23,3 +23,32 @@ test("bubble drift and companion share local current, safe depth and surface att
   writeDiveSample(sample,{...vertical,worldY:-5},0,undefined,wind,false);
   assert.ok(sample.dx < shallow);
 });
+
+import { createSwimWake, writeSwimWake } from "../src/features/play/wilds-dive";
+
+test("swim wake follows travel, floats free after a turn and clears on surfacing or teleport",()=>{
+  const water={...createDiveSample(),bubbles:true,dx:.1};
+  const actor={x:2,y:-2,z:1,spaceId:"outer"};
+  const player={x:0,z:0};
+  const wake=createSwimWake(),positions=new Float32Array(30);
+  const frame=()=>writeSwimWake(wake,actor,water,0,1/60,player,-3,positions);
+  for(let i=0;i<180;i++)assert.equal(frame(),0);
+  for(let i=0;i<5;i++){actor.x+=.05;frame();}
+  assert.equal(frame(),1);
+  const x=positions[0]!,y=positions[1]!,z=positions[2]!;
+  actor.z+=.25;
+  assert.equal(frame(),2);
+  assert.ok(positions[1]!>y && positions[0]!>x && Math.abs(positions[2]!-z)<.01);
+  for(let i=0;i<70;i++)frame();
+  assert.equal(frame(),0);
+  actor.x+=.3;
+  assert.equal(frame(),1);
+  actor.x+=30;
+  assert.equal(frame(),0);
+  actor.y=.1;
+  assert.equal(frame(),0);
+  actor.y=-2;
+  water.bubbles=false;
+  actor.x+=.6;
+  assert.equal(frame(),0);
+});
