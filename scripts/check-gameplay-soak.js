@@ -13,9 +13,76 @@
 // recoverGraphics=true deliberately loses and restores each active canvas in isolation.
 // marketTrips repeats all Market tabs and the return to gameplay in each round.
 // hud="panels" isolates repeated taps in a stationary scene for memory comparisons.
+// For a local shared room prepare --seat=N for each player starting at 1.
+// Pass {players:4, staggerMs:10000, durationMs:180000} to duel in pairs,
+// then build and explore. Use an isolated server with external writes blocked.
+// Local guests share live room activity. Their plans remain in local custody.
 // hud=true exercises Mission, crew, map, profile and lead switching. Trace
 // reports live GPU objects without retaining their handles or frame samples.
-async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, trace=false, immediateBuild=false, modes=["flight","swim"], virtualAudio=false, deckTrips=1, deckScreenshots=true, report}={}) => {
+(async function gameplay(page, {players=0, staggerMs=0, durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, trace=false, immediateBuild=false, modes=["flight","swim"], virtualAudio=false, deckTrips=1, deckScreenshots=true, report, seat=0, rendezvous}={}) {
+  if (players) {
+    if (![2,4,6,8].includes(players) || !Number.isSafeInteger(staggerMs) || staggerMs < 0) throw Error("Expected 2, 4, 6 or 8 players and nonnegative staggerMs");
+    const handles = new Map();
+    const outcomes = new Map();
+    const meet = async ({p, seat, button, tap, pad, phase}) => {
+      await phase("together");
+      const heartbeat = await p.waitForResponse(r => r.url().endsWith("/api/wilds/multiplayer/session") && r.ok(), {timeout:15_000});
+      const {actor} = await heartbeat.json();
+      if (!actor?.practice || !actor.handle) throw Error("Expected a disposable guest");
+      handles.set(seat, actor.handle);
+      const peer = seat % 2 ? seat + 1 : seat - 1;
+      const limit = Date.now() + 45_000 + players * staggerMs;
+      while (handles.size < players && Date.now() < limit) await p.waitForTimeout(125);
+      if (new Set(handles.values()).size !== players) throw Error("Missing or duplicate guest in the shared room");
+      await tap(/^Open global live explorers/);
+      const row = p.locator(".wilds-live-player-list button").filter({hasText:handles.get(peer)});
+      await row.waitFor({timeout:12_000});
+      if (seat % 2) {
+        await row.tap();
+        await tap(/^Friendly battle/);
+      } else {
+        await tap(/^Close live roster/);
+        await button(/^Accept battle/).waitFor({timeout:16_000});
+        await tap(/^Accept battle/);
+      }
+      await phase("duel");
+      const duel = p.locator(".wilds-pvp-battle");
+      const done = button(/^Return to world/);
+      await duel.waitFor({timeout:20_000});
+      const attacks = duel.locator(".wilds-pvp-actions button");
+      for (let i=0; i<18 && !await done.isVisible(); i++) {
+        const strike = attacks.nth(i%3 ? 0 : 1);
+        if (await strike.isEnabled({timeout:700}).catch(()=>false)) {
+          await strike.tap({timeout:750}).catch(async error => { if (!await done.isVisible()) throw error; });
+        }
+        await p.waitForTimeout(380);
+      }
+      if (seat % 2 && await button(/^Leave$/).isVisible()) {
+        await tap(/^Leave$/);
+        await tap(/^Forfeit duel$/);
+      }
+      await done.waitFor({timeout:20_000});
+      outcomes.set(seat,await duel.locator(".wilds-pvp-result strong").innerText());
+      await tap(/^Return to world/);
+      await pad.waitFor();
+    };
+    const games = await Promise.allSettled(Array.from({length:players}, async (_,index) => {
+      const seat = index + 1;
+      if (staggerMs) await page.waitForTimeout(index * staggerMs);
+      const [result] = await gameplay(page,{seat, modes:["flight"], hud:true, trace:true, durationMs,
+        marketTrips, virtualAudio, immediateBuild, rendezvous:meet, report});
+      return {...result, seat, outcome:outcomes.get(seat)};
+    }));
+    const failures = games.filter(game => game.status === "rejected").map(game => game.reason);
+    if (failures.length) throw new AggregateError(failures,"Player session failed");
+    const results = games.map(game => game.value);
+    for (let i=0; i<players; i+=2) {
+      const pair=results.slice(i,i+2).map(game=>game.outcome).sort().join("/");
+      if (pair!=="Duel complete/Victory" && pair!=="Draw/Draw") throw Error("Duel results disagree for seats "+(i+1)+" and "+(i+2));
+    }
+    return results;
+  }
+  if (!Number.isInteger(seat) || seat < 0 || seat > 8 || (seat && (modes.length !== 1 || modes[0] !== "flight"))) throw Error("Expected a flight seat from 1 to 8");
   if (!Number.isSafeInteger(marketTrips) || marketTrips < 1) throw Error("Expected a positive number of Market round trips");
   const origin = "http://127.0.0.1:3197";
   const results = [];
@@ -103,6 +170,12 @@ async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, tra
         if (trace && url.pathname.startsWith("/api/cards/")) {
           if (route.request().method() === "GET") cardTraffic.reads++;
           else cardTraffic.writes++;
+        }
+        if (seat) {
+          if (url.pathname === "/api/wilds/atlas") updates++;
+          if (url.pathname.startsWith("/api/wilds/multiplayer/") || url.pathname === "/api/wilds/atlas"
+            || (url.pathname === "/api/auth/wildz/session" && route.request().method() === "GET")) return route.continue();
+          return route.fulfill({status:503, json:{ok:false}});
         }
         if (url.pathname !== "/api/wilds/atlas") return route.fulfill({status:503, json:{ok:false}});
         updates++;
@@ -241,7 +314,9 @@ async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, tra
           setTimeout(() => post.call(this, message, ...args), 5000);
         };
       });
-      await p.goto(origin, {waitUntil:"domcontentloaded"});
+      const entering = Date.now();
+      await p.goto(origin, {waitUntil:"domcontentloaded", timeout:30_000});
+      const navigationMs = Date.now() - entering;
       const button = name => p.getByRole("button",{name}).first();
       const pad = button(/^Movement trackpad/);
       const tap = async name => {
@@ -251,8 +326,8 @@ async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, tra
       };
       await pad.waitFor({timeout:30000});
       await tap(/Open profile for/);
-      await p.locator(".wildz-profile-proof-actions input[type=file]").setInputFiles("tmp/gameplay-soak-"+mode+".png");
-      await p.waitForFunction(() => document.querySelector(".wildz-profile-handle")?.textContent.trim().startsWith("@keeper"), null, {timeout:40000});
+      await p.locator(".wildz-profile-proof-actions input[type=file]").setInputFiles("tmp/gameplay-soak-"+(seat ? "seat-"+seat : mode)+".png");
+      await p.waitForFunction(owner => document.querySelector(".wildz-profile-handle")?.textContent.trim().startsWith(owner), seat ? "@keeper"+seat : "@keeper", {timeout:40000});
       await p.waitForTimeout(2500);
       await p.keyboard.press("Escape");
       await pad.waitFor();
@@ -418,6 +493,7 @@ async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, tra
       let round=0, completed=0;
       for (; await p.evaluate(ms => ms ? window.soak.activeMs < ms : window.soak.frames < 10000, durationMs); round++) {
         try {
+          if (seat && rendezvous && !round) await rendezvous({seat, round, p, tap, button, phase, pad});
           if (hud !== "panels") {
             await phase(mode === "swim" ? "water" : "walk");
             await move(8);
@@ -495,15 +571,15 @@ async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, tra
           // An unresponsive session is a failure. Never reload or reset to hide it.
           await pad.waitFor({timeout:10000});
         } finally {
-          if (report) await report(p, {mode,round:round+1,completed,elapsedMs:Date.now()-started,updates,revisits,placements,
+          if (report) await report(p, {mode,seat,navigationMs,round:round+1,completed,elapsedMs:Date.now()-started,updates,revisits,placements,
             ...await p.evaluate(()=>window.soak.summary()),positions:new Set(movements).size,
             plans:plans.length,replies:replies.length,lastAudioMs:replies.at(-1)?.firstMs,errors:errors.length,lastError:errors.at(-1)});
         }
       }
       const summary = await p.evaluate(()=>window.soak.summary());
       if (hud && summary.inlineImagePreloads) errors.push("Embedded artwork retained as document preloads");
-      results.push({mode, virtualAudio, ...summary, ...(trace && {cardTraffic}), errors, replies, plans, positions:new Set(movements).size, updates, revisits, placements, rounds:round, completed, elapsedMs:Date.now()-started});
+      results.push({mode, navigationMs, virtualAudio, ...summary, ...(trace && {cardTraffic}), errors, replies, plans, positions:new Set(movements).size, updates, revisits, placements, rounds:round, completed, elapsedMs:Date.now()-started});
     } finally { await context.close(); }
   }
   return results;
-}
+})

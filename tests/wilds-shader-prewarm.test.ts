@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ACESFilmicToneMapping, Camera, DoubleSide, LinearSRGBColorSpace, Mesh, MeshStandardMaterial, NoToneMapping, PointLight, Scene, Texture, WebGLRenderTarget } from "three";
+import { ACESFilmicToneMapping, Camera, DoubleSide, Group, Vector3, LinearSRGBColorSpace, Mesh, MeshStandardMaterial, NoToneMapping, PointLight, Scene, Texture, WebGLRenderTarget } from "three";
+import { followCompanionLight } from "../src/features/play/wilds-companion-light";
 import { prewarmWildsSceneShaders, wildsSceneShaderSignature } from "../src/features/play/wilds-shader-prewarm";
 
 function fixture() {
@@ -72,4 +73,39 @@ describe("background shader link preparation", () => {
     assert.notEqual(wildsSceneShaderSignature(scene), initial);
     mesh.geometry.dispose(); material.dispose();
   });
+});
+
+it("duel and travel visibility changes do not change the world's companion light count", () => {
+  const scene = new Scene();
+  const party = new Group();
+  const companion = new Group();
+  const light = new PointLight();
+  scene.add(party, light);
+  party.add(companion);
+  party.position.set(7, 4, 3);
+  party.rotation.set(.5, 1, .4);
+  companion.scale.setScalar(.82);
+  companion.position.set(2, 3, -1);
+  const assertLightCount = () => {
+    let count = 0;
+    scene.traverseVisible(object => { if (object instanceof PointLight) count++; });
+    assert.equal(count, 1);
+  };
+  followCompanionLight(light, companion, 4);
+  const location = companion.localToWorld(new Vector3(0, .75, 0));
+  assert.deepEqual(light.position, location);
+  const original = wildsSceneShaderSignature(scene);
+  for (const hidden of [party, companion]) {
+    hidden.visible = false;
+    followCompanionLight(light, companion, 4);
+    assertLightCount();
+    assert.equal(light.intensity, 0);
+    assert.equal(wildsSceneShaderSignature(scene), original);
+    hidden.visible = true;
+    followCompanionLight(light, companion, 4);
+    assert.equal(light.intensity, 4);
+  }
+  followCompanionLight(light, null, 4);
+  assertLightCount();
+  assert.equal(light.intensity, 0);
 });

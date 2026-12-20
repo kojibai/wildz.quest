@@ -772,7 +772,14 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     };
   }, [runtimeCheckpointStore]);
 
+  // Rebuilding the inventory for a move or bond can create a new admission
+  // object for the same verified membership. Keep the latest inputs without
+  // restarting the connection and its backoff on every render. Publication
+  // still receives the exact admitted objects above.
+  const reconnectInputs = useRef({ identity, vaultAdmission });
+  useEffect(() => { reconnectInputs.current = { identity, vaultAdmission }; }, [identity, vaultAdmission]);
   useEffect(() => {
+    const { identity, vaultAdmission } = reconnectInputs.current;
     // Local proofs already authorize play. Connected services start only
     // after the world is drawn and stay dormant while the device is offline.
     if (!worldPainted || !identity || !vaultAdmission) return;
@@ -826,7 +833,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       window.removeEventListener("online", reconnect.wake);
       window.removeEventListener("offline", reconnect.wake);
     };
-  }, [worldPainted, acceptSnapshot, identity, vaultAdmission, identityActivationRevision, standaloneMarket]);
+  }, [worldPainted, acceptSnapshot, worldKey, identity?.localAuthority, vaultAdmission?.root, standaloneMarket]);
 
   useEffect(() => {
     setOwnerPublicationFailure(null);

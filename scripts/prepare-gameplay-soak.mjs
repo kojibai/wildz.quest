@@ -8,10 +8,15 @@ import { sealCollectedCard } from "../.test-build/src/features/play/portable-car
 import { createRetainedPortableVaultWriter } from "../.test-build/src/features/play/card-export.js";
 import { createWildzIdentityBoundPreparedVault } from "../.test-build/src/lib/receiz/wildz-identity-vault-binding.js";
 
-const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: "pressure-test", username: "keeper" } });
+// A separate local Identity Record and card history for each seat.
+const seatArg = process.argv.find(arg => arg.startsWith("--seat="));
+const seat = seatArg ? Number(seatArg.slice(7)) : 0;
+if (seatArg && (!Number.isInteger(seat) || seat < 1 || seat > 8)) throw Error("Use --seat=1 through --seat=8");
+const owner = seat ? "keeper" + seat : "keeper";
+const { keyFile } = await createReceizIdentityKeyFile({ owner: { uid: seat ? "pressure-test-" + seat : "pressure-test", username: owner } });
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
 const exportedAt = "2026-09-15T00:00:00.000Z";
-const initial = createOwnerBoundInitialPlayState("keeper", exportedAt);
+const initial = createOwnerBoundInitialPlayState(owner, exportedAt);
 await mkdir("tmp", { recursive: true });
 // Optional crossing fixture uses the same held material and work records
 // as the component tests. It never publishes the synthetic world.
@@ -21,9 +26,9 @@ async function prepareEdge() {
   const {projectWildsOwnedWorldAdditions} = await import("../.test-build/src/features/play/wilds-player-world-additions.js");
   const {projectWildsStructureSupports} = await import("../.test-build/src/features/play/wilds-structure-support.js");
   const site = readWorldCoordinates(String(FRAME_EDGE - 1), "0");
-  const {finish, request} = constructionFixture("keeper");
+  const {finish, request} = constructionFixture(owner);
   const {world} = finish("foundation", {...request, pointer:{...site,y:0}, snapVersion:2, landscapeRule:"wildz.build-ground.v2"});
-  const ownedWorldAdditions = projectWildsOwnedWorldAdditions(world,"keeper");
+  const ownedWorldAdditions = projectWildsOwnedWorldAdditions(world,owner);
   const {deckY} = projectWildsStructureSupports(world)[0];
   return {site, deckY, ownedWorldAdditions};
 }
@@ -31,7 +36,9 @@ const edge = process.argv.includes("--edge") ? await prepareEdge() : null;
 const dense = process.argv.includes("--dense") ? (await import("./benchmark-construction-plans.mjs")).denseAdditions : null;
 const transcript = process.argv.includes("--transcript");
 const startup = process.argv.includes("--startup");
-for (const [mode, formId, player] of startup ? [
+for (const [mode, formId, player] of seat ? [
+  ["seat-" + seat, "voltray-1", { x: 6176 + (seat - 1) % 4 * 3, z: -34860 + Math.floor((seat - 1) / 4) * 3 }]
+] : startup ? [
   ["startup", "voltray-1", { x: 6176, z: -34860 }]
 ] : dense ? [
   ["dense", "voltray-1", { x: 6176, z: -34860 }]
@@ -44,7 +51,7 @@ for (const [mode, formId, player] of startup ? [
   ["swim", "ledgerfox-1", { x: 4996, z: 4932 }]
 ]) {
   const inventory = Array.from({ length: startup ? 1000 : 256 }, (_, i) => sealCollectedCard({
-    formId, ownerReceizId: "keeper", encounterId: "pressure:" + i, capturedAt: exportedAt
+    formId, ownerReceizId: owner, encounterId: (seat ? "seat:" + seat + ":" : "pressure:") + i, capturedAt: exportedAt
   }));
   inventory[0] = admitLegacyCard(inventory[0], exportedAt);
   inventory[1] = initial.inventory[0];
@@ -53,7 +60,7 @@ for (const [mode, formId, player] of startup ? [
       selectedCardId:inventory[0].manifest.familyId};
     for (let i=1;i<=80;i++) {
       const turn = createObservedCreatureTurn({
-        brain:projectCreatureBrain(state.inventory[0]),ownerActorId:"keeper",observer:"receiz-twin-local",
+        brain:projectCreatureBrain(state.inventory[0]),ownerActorId:owner,observer:"receiz-twin-local",
         observedAt:new Date(Date.parse(exportedAt)+i*1000).toISOString(),
         message:"Trail "+i+" · Which way now?",
         reply:i%3 ? "Let's follow the river." : "The river bends past those trees. We can follow the water back if we get lost."
@@ -64,7 +71,7 @@ for (const [mode, formId, player] of startup ? [
     inventory[0]=state.inventory[0];
   }
   const { prepared } = createRetainedPortableVaultWriter().prepare(new Uint8Array(png), inventory, {
-    playerId: "keeper", exportedAt,
+    playerId: owner, exportedAt,
     playState: {
       ...initial, inventory, player, ...(edge || dense ? {ownedWorldAdditions:dense ?? edge.ownedWorldAdditions} : {}),
       siteSpace: { ...initial.siteSpace, position: { ...player, y: edge?.deckY ?? .8 } },

@@ -22,6 +22,7 @@ import {
 import { admitWildsEmission, previewWildsEmission } from "../src/features/play/wilds-world-emission";
 import {prepareWildsWorldOutboxEntry,verifyWildsWorldAdmittedSource,preserveWildsConstructionHistory} from "../src/features/play/wilds-world-outbox";
 import {usesHeldTorchTimber} from "../src/features/play/wilds-world-state";
+import { settleWildsBuild } from "../src/features/play/wilds-steward-build-settlement";
 import { WildsWorldService } from "../src/features/play/wilds-world-service";
 import { projectWildsRenderedLivingObstacles } from "../src/features/play/wilds-terrain-obstacles";
 import { sampleWildsTerrain } from "../src/features/play/wilds-terrain-authority";
@@ -175,6 +176,48 @@ describe("shared-world steward commands", () => {
     assert.equal(lots.every((lot) => lot.contributors.creatureSubjectId === undefined), true);
     assert.equal(Object.keys(stoneResult.projection.stewardPhiAwards).length, 2);
     assert.notEqual(stoneResult.projection.worldEmission?.head, timberResult.projection.worldEmission?.head);
+  });
+
+  it("two helpers racing to finish another explorer's site consume each lot only once across reopen", () => {
+    const service = new WildsWorldService();
+    service.tickGroves({ pulse: timestamp, occurredAt: timestamp, uPulse: baseUPulse, systemActorId: "receiz:pulse" });
+    const timber = sourceOf("timber");
+    soloHarvest(service, timber, baseUPulse + 1, 1);
+    soloHarvest(service, timber, baseUPulse + 2, 2);
+    soloHarvest(service, sourceOf("stone"), baseUPulse + 3, 3);
+    const position = { x: timber.position.x + 2, z: timber.position.z + 2 };
+    const lots = Object.values(service.snapshot().materialLots);
+    const authority = { actorId, canonical: true, pulse: timestamp, occurredAt: timestamp, uPulse: baseUPulse + 4 };
+    const { projection } = service.execute({
+      type: "construction.site.place", blueprint: "trail-shelter", position, actorPosition: position,
+      rotationQuarterTurns: 0, lotIds: lots.map(lot => lot.lotId), commandId: "site:place"
+    }, authority);
+    const site = Object.values(projection.constructionSites)[0]!;
+    const work = (workerReceizId: string) => {
+      const uPulse = baseUPulse + 5;
+      const { structure } = completeWildsConstructionSite({
+        site, expectedSiteHead: site.head, lots, workerReceizId, existingStructures: [], kaiUPulse: uPulse
+      });
+      const operation = createWildsStewardStructureOperation({
+        structure, lots, ownerReceizId: actorId, actorReceizId: workerReceizId, playerHead: sha256PortableBasis(workerReceizId)
+      });
+      const settlement = settleWildsBuild({ operation, currentEmission: projection.worldEmission!, actorId: workerReceizId });
+      return () => service.execute({
+        type: "construction.site.work", siteId: site.siteId, siteHead: site.head, actorPosition: position,
+        ...settlement, commandId: "site:work:" + workerReceizId
+      }, { ...authority, actorId: workerReceizId, uPulse });
+    };
+    const first = work("player:one");
+    const competing = work("player:two");
+    const result = first().projection;
+    assert.throws(competing, /wilds_construction_site_stale/);
+    const restored = new WildsWorldService({ checkpoint: service.checkpoint(), events: service.events() }).snapshot();
+    assert.deepEqual(restored, result);
+    assert.equal(restored.constructionSites[site.siteId]!.stage, "complete");
+    assert.equal(Object.keys(restored.structures).length, 1);
+    assert.equal(Object.values(restored.structures)[0]!.ownerReceizId, actorId);
+    assert.deepEqual(Object.keys(restored.consumedMaterialLots).sort(), lots.map(lot => lot.lotId).sort());
+    assert.equal(Object.keys(restored.reservedMaterialLots).length, 0);
   });
 
   it("reserves exact materials during placement before companion work can complete the site", () => {
