@@ -14,4 +14,7 @@
 .page ol { padding-left: 24px; }.page li { padding-left: 12px; margin-block: 26px; }.page li::marker { color: #c6c995; }
 .page details { padding-block: 15px; border-top: 1px solid #526b454d; }.page summary { cursor: pointer; font-weight: 600; min-height: 32px; }.page details p { margin-bottom: 0; }
 .page footer { padding-top: 30px; }.page :focus-visible { outline: 2px solid #e3d99c; outline-offset: 5px; }
+.page .technical { margin-top: 18px; padding: 12px 16px; border: 1px solid #80ebca29; border-radius: 16px; background: #09232066; font-size: .93em; }
+.technical summary { color: #b5dfc9; display: list-item; align-content: center; }
+.technical a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; }
 @media(max-width:540px) { .page { font-size: 15px; }.page header { padding-top: 34px; }.page nav { gap: 12px; font-size: 12px; }.page h2 { font-size: 26px; } }

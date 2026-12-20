@@ -565,7 +565,7 @@ function WildsWorldMapView({
               <Icons.map aria-hidden="true" size={16} />
               Fit
             </button>
-            {!underground && <WildsMapSharing atlas={heldAtlas} onImport={atlas => {
+            {!underground && <WildsMapSharing active={open} atlas={heldAtlas} onImport={atlas => {
               onImportMap(atlas);
               if(atlas.caves){setChart(Object.keys(atlas.caves)[0]);return;}
               setZoom("world");

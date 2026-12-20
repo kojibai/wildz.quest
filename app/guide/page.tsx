@@ -1,5 +1,6 @@
 import { WildzTrailer } from "./WildzTrailer";
 import Link from "next/link";
+import { Radio } from "lucide-react";
 import { WildzHomeLink } from "./WildzHomeLink";
 import { publicPageMetadata } from "@/lib/wildz/search-metadata";
 import styles from "./reader.module.css";
@@ -36,6 +37,18 @@ export default function GuidePage() {
       <details><summary>How do I build my first home?</summary><p>Open Create and describe a small shelter. Send the request to preview it. Check the materials, move or rotate the plan, then select Build here when the spot is clear. Start small if you’re short on timber or stone.</p></details>
       <details><summary>What happens when I sleep?</summary><p>Open the clock and choose Sleep here on dry ground. Tap your sleeping explorer with a companion selected. Drag or steer with the arrow keys, fly through gates, and call your companion for cover. Clear nine gates for a vision. When you wake, check Mission for ideas you can use in the world.</p></details>
       <details><summary>How do I play with friends?</summary><p>Use Share Wildz invite to invite a friend. When you’re together, try a race or a duel. To show someone your explorer without giving them access, use Share or Copy in Profile.</p></details>
+      <details id="nearby">
+        <summary>Can I share a trail or a keepsake without signal?</summary>
+        <p>Open a world or cave map, a book from your Library, or a field print. When you’re offline and the file is ready, look for <Radio size={17} color="#80ebca" aria-label="the nearby icon" />. On a phone it takes the place of the usual share or save symbol. Choose your friend in the device’s sharing menu if nearby sharing is available.</p>
+        <p>Your friend can use <strong>Import</strong> in the atlas to add your discoveries or <strong>Collect</strong> in the journal Library to keep a copy. If you don’t see a nearby option, save the original file and send it later. Keep your Identity Record private.</p>
+        <details className={styles.technical}>
+          <summary>Advanced · Pair devices for public Receiz history</summary>
+          <p>Only use this if you already have a public Ledger Original and want to carry verified history between devices. Playing, updating, restoring your explorer and sharing game files all work independently of this tool.</p>
+          <p>Save the tool on both devices before going offline. Open the saved file in a compatible browser on each device and join the same Wi-Fi. Open your public Original, choose <strong>Invite</strong> and exchange the invitation and reply privately. Compare the codes on both screens before approving.</p>
+          <p><strong>Send history</strong> shares every public Ledger Original and standalone KaiSigil held in the tool. Both people must agree. The tool runs separately from Wildz and can’t restore a save or approve a trade.</p>
+          <a href="/guide/local-kai" download="receiz-local-kai.html">Save the Receiz pairing tool ↓</a>
+        </details>
+      </details>
       <details><summary>Where do I change my look?</summary><p>Tap your portrait, then Style explorer. Try pieces on and check Owned before you buy. Purchases are optional. With a flying companion, equipped custom wings flap in flight.</p></details>
     </section>
     <section><h2>Questions before you play</h2>

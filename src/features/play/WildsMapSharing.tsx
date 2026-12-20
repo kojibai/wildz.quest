@@ -1,17 +1,19 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Upload } from "lucide-react";
+import { Download, Radio, Upload } from "lucide-react";
 import type { WildsExplorationAtlas } from "./wilds-exploration-atlas";
 import { prepareWildzGameImage } from "../../lib/receiz/wildz-game-image-export";
 import { openWildzSealedCard } from "../../lib/receiz/wildz-sealed-card";
-import { wasSaveCancelled } from "./card-download";
+import { usesMobileFilePicker, wasSaveCancelled } from "./card-download";
+import { canShareNearby, useOfflineShare } from "./use-nearby-share";
 import { saveBlobToDevice } from "./card-export";
 import { scheduleAfterPaint } from "./schedule-after-paint";
 import { createWildzExportCoordinator } from "../../lib/receiz/wildz-export-coordinator";
 import { readWildsMapFromPng } from "./wilds-map-image";
 
-export function WildsMapSharing({ atlas, onImport }: {
+export function WildsMapSharing({ atlas, onImport, active = true }: {
+  active?: boolean;
   atlas: WildsExplorationAtlas;
   onImport: (atlas: WildsExplorationAtlas) => void;
 }) {
@@ -24,9 +26,22 @@ export function WildsMapSharing({ atlas, onImport }: {
         filename: snapshot.caves && !snapshot.rows.length ? "wildz-cave-map.png" : "wildz-discovered-map.png", kind: "map", allowEnrollment });
     }
   }), []);
-  useEffect(() => scheduleAfterPaint(() => {
-    void prepared.prepare(atlas, false).catch(() => undefined);
-  }), [atlas, prepared]);
+  const offline = useOfflineShare(active);
+  // Keep the export coordinator as the only holder of the snapshot and
+  // file. A connectivity change must never enqueue a draw or a signature.
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const cancel = scheduleAfterPaint(() => {
+      void prepared.prepare(atlas, false).then(() => {
+        if (live && navigator.onLine === false && typeof navigator.share === "function") refresh(n => n + 1);
+      }).catch(() => undefined);
+    });
+    return () => { live = false; cancel(); };
+  }, [atlas, prepared]);
+  const ready = offline ? prepared.peek(atlas) : null;
+  const nearby = useMemo(() => !!ready && canShareNearby(ready.blob, ready.filename), [ready]);
+  const mobileShare = nearby && usesMobileFilePicker();
   const input = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState<"save" | "import" | null>(null);
@@ -37,7 +52,7 @@ export function WildsMapSharing({ atlas, onImport }: {
     return () => clearTimeout(timer);
   }, [busy, status]);
 
-  const save = async () => {
+  const save = async (share = false) => {
     if (busyRef.current) return;
     busyRef.current = true; setBusy("save"); setStatus("Drawing your discovered territory…");
     try {
@@ -46,8 +61,9 @@ export function WildsMapSharing({ atlas, onImport }: {
         if (error instanceof Error && error.message === "offline_seal_enrollment_required") return prepared.prepare(atlas, true);
         throw error;
       });
-      await saveBlobToDevice(artifact.blob, artifact.filename);
-      setStatus("Map saved. Send the original so a friend can add your trails to their atlas.");
+      const result = await saveBlobToDevice(artifact.blob, artifact.filename, share ? "share" : "save");
+      setStatus(result === "native-share" ? "Your friend can add this file from their atlas." :
+        "Map downloaded. Send the original so a friend can add your trails to their atlas.");
     } catch (error) {
       setStatus(wasSaveCancelled(error) ? "Save cancelled. Your atlas is unchanged." : "Couldn’t save your map. Try again.");
     } finally { busyRef.current = false; setBusy(null); }
@@ -66,7 +82,10 @@ export function WildsMapSharing({ atlas, onImport }: {
   };
   return <>
     <span className="wilds-map-sharing" role="group" aria-label="Share discovered territory" aria-busy={busy !== null}>
-      <button className="wilds-map-share-button" aria-busy={busy === "save"} aria-label="Save map image" title="Save map image" disabled={busy !== null} onClick={() => void save()} type="button"><Download size={16} strokeWidth={1.7} aria-hidden="true" /></button>
+      <button className="wilds-map-share-button" aria-busy={busy === "save"} aria-label={mobileShare ? "Save map or share nearby" : "Save map image"} title={mobileShare ? "Save map or share nearby" : "Save map image"} disabled={busy !== null} onClick={() => void save()} type="button">
+        {mobileShare ? <Radio color="#80ebca" size={18} aria-hidden="true" /> : <Download size={16} strokeWidth={1.7} aria-hidden="true" />}
+      </button>
+      {nearby && !mobileShare && <button className="wilds-map-share-button" aria-label="Share map nearby" title="Share map nearby" disabled={busy !== null} onClick={() => void save(true)} type="button"><Radio color="#80ebca" size={18} aria-hidden="true" /></button>}
       <button className="wilds-map-share-button" aria-busy={busy === "import"} aria-label="Import map image" title="Import map image" disabled={busy !== null} onClick={() => input.current?.click()} type="button"><Upload size={16} strokeWidth={1.7} aria-hidden="true" /></button>
       <input ref={input} type="file" accept="image/png,.png,.receizbundle,.receized" hidden aria-label="Choose a saved Wildz map" onChange={event => {
         const file = event.currentTarget.files?.[0];

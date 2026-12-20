@@ -3,7 +3,8 @@
 import {changeFeaturedPrint,previewPrint} from "../profile/featured-prints";
 import { Attachment, MemoryMedia, Moment, PrintStudio } from "./WildsMoments";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Camera, ChevronLeft, ChevronRight, Feather, Library, Mic, Share2, Square, Star, Upload, Video as VideoMark } from "lucide-react";
+import { BookOpen, Camera, ChevronLeft, ChevronRight, Feather, Library, Mic, Radio, Share2, Square, Star, Upload, Video as VideoMark } from "lucide-react";
+import { canShareNearby, useOfflineShare } from "./use-nearby-share";
 import { saveBlobToDevice } from "./card-export";
 import {journalRecovery,signJournal,type JournalNotice} from "./wilds-journal-recovery";
 import type { PortableCardAsset } from "./portable-card";
@@ -147,7 +148,6 @@ export function WildsJournal({scope,owner,cards,lead,memories,onCamera,locate,po
     const next=await library.open(digest);
     if(active.current){setVolume(next);setPage(-1);go("volume");}
   };
-  const share=(file:Blob,by:string,edition?:string)=>saveBlobToDevice(file,"wildz-"+by.replace(/[^a-z\d_-]/gi,"").slice(0,40)+(edition?"-print.png":"-journal.png"),"share");
   const publish=(art?:{page:JournalPage;title:string;canvas:HTMLCanvasElement})=>run(async()=>{
     if(art)setShelf(await library.rememberPrintTitle(art.page.id,art.title));
     const selected=art?[art.page]:shown.filter(p=>chosen.has(p.id));
@@ -164,6 +164,12 @@ export function WildsJournal({scope,owner,cards,lead,memories,onCamera,locate,po
     setNotice("On your shelf. Send a copy whenever you like.");
   });
   const held=view==="volume" && volume;
+  const filename=held ? "wildz-"+held.book.author.replace(/[^a-z\d_-]/gi,"").slice(0,40)+(held.book.edition?"-print.png":"-journal.png") : "";
+  const offline=useOfflineShare(!!held);
+  // An opened private memory may include a recording. Only editions and
+  // prints on the shared shelf get the nearby hint.
+  const nearby=useMemo(()=>offline && held && shelf.books.some(item=>item.digest===held.digest)
+    && canShareNearby(held.file,filename),[offline,held,shelf.books,filename]);
   const reading=held?held.book.pages:shown;
   const current=reading[page];
   const place=view==="read" && locate ? memories.find(m=>"trail:"+m.id===shown[page]?.id) : undefined;
@@ -190,7 +196,9 @@ export function WildsJournal({scope,owner,cards,lead,memories,onCamera,locate,po
       <button disabled={busy} aria-pressed={view==="library"} onClick={()=>{setQuery("");go("library");}}><Library size={17}/> Library · {shelf.books.length}</button>
     </nav>:<div className={styles.row}>
       <button disabled={busy} onClick={()=>go(back)}><ChevronLeft size={16}/>{back==="library"?"Library":back==="moments"?"Moments":"My journal"}</button>
-      {held && <button disabled={busy} onClick={()=>void run(async()=>{await share(held.file,held.book.author,held.book.edition);})}><Share2 size={16}/> Save / share</button>}
+      {held && <button disabled={busy} onClick={()=>void run(async()=>{await saveBlobToDevice(held.file,filename,"share");})}>
+        {nearby ? <><Radio size={17} color="#80ebca" aria-hidden="true"/> Save / share nearby</> : <><Share2 size={16}/> Save / share</>}
+      </button>}
     </div>}
     {pending.map(item=><div key={item.id} className={styles.row}>
       <small role="status">{item.label} · {item.phase==="waiting"?"Kept here until you reconnect":item.phase==="signing"?"Signing…":item.phase==="ready"?"Signed · Keeping original":"Check your saved files before trying again"}</small>

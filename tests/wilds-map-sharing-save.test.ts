@@ -32,13 +32,15 @@ test("explicit Map Save retains the requested atlas while later discovery warmup
   let id = 0;
   const frames = new Map<number, FrameRequestCallback>(), tasks = new Map<number, () => void>();
   const files: File[] = [];
-  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+  const events = new EventTarget();
+  Object.defineProperty(globalThis, "window", { configurable: true, value: Object.assign(events, {
     requestAnimationFrame(callback: FrameRequestCallback) { frames.set(++id, callback); return id; },
     cancelAnimationFrame: (handle: number) => frames.delete(handle),
     setTimeout(callback: () => void) { tasks.set(++id, callback); return id; },
     clearTimeout: (handle: number) => tasks.delete(handle)
-  } });
-  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { standalone:true, canShare: () => true, share: async (data: ShareData) => { files.push(...data.files ?? []); } } });
+  }) });
+  const device = { onLine:true, standalone:true, canShare: () => true, share: async (data: ShareData) => { files.push(...data.files ?? []); } };
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: device });
   const paint = () => { const work = [...frames.values()]; frames.clear(); work.forEach(callback => callback(0)); const later = [...tasks.values()]; tasks.clear(); later.forEach(callback => callback()); };
   const { WildsMapSharing } = await import("../src/features/play/WildsMapSharing");
   const panel = mountPanelComponent(WildsMapSharing);
@@ -50,12 +52,43 @@ test("explicit Map Save retains the requested atlas while later discovery warmup
     const tree = panel.render({ atlas: requested, onImport }); panel.flushEffects();
     const save = panelElements(tree).find(element => element.type === "button" && element.props["aria-label"] === "Save map image");
     assert.ok(save); (save.props.onClick as () => void)();
-    panel.render({ atlas: atlas("new discovery"), onImport }); panel.flushEffects(); paint();
+    const latest = atlas("new discovery");
+    panel.render({ atlas: latest, onImport }); panel.flushEffects(); paint();
     release();
     for (let turn = 0; turn < 8; turn++) await new Promise(resolve => setImmediate(resolve));
     assert.equal(files.length, 1, "the explicit requested Map Save must reach device sharing");
     assert.equal(await files[0]!.text(), "requested");
     assert.deepEqual(built, ["old", "requested", "new discovery"]);
+
+    function controls(active = true, current = latest) {
+      const tree = panel.render({ atlas: current, onImport, active });
+      panel.flushEffects();
+      return panelElements(tree).filter(el => el.type === "button");
+    }
+    const nearby = () => controls().find(el => /nearby/.test(String(el.props["aria-label"])));
+    assert.equal(nearby(), undefined);
+    device.onLine = false;
+    events.dispatchEvent(new Event("offline"));
+    assert.equal(controls().length, 2, "the phone toolbar keeps both existing slots");
+    const mobile = nearby();
+    assert.equal(mobile?.props["aria-label"], "Save map or share nearby");
+    (mobile!.props.onClick as () => void)();
+    assert.equal(files.length, 2, "the native sheet opens inside the tap");
+    assert.equal(await files[1]!.text(), "new discovery");
+    device.standalone = false;
+    assert.equal(nearby()?.props["aria-label"], "Share map nearby");
+    assert.ok(controls().some(el => el.props["aria-label"] === "Save map image"));
+    device.onLine = true;
+    events.dispatchEvent(new Event("online"));
+    assert.equal(nearby(), undefined);
+    device.canShare = () => false;
+    device.onLine = false;
+    events.dispatchEvent(new Event("offline"));
+    assert.equal(nearby(), undefined);
+    assert.equal(controls(false).length, 2);
+    paint();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(built, ["old", "requested", "new discovery"], "offline and online events never reseal the map");
   } finally {
     release(); panel.unmount(); hook.deregister(); delete globals[portKey];
     if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor); else Reflect.deleteProperty(globalThis, "window");
