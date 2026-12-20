@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { MORTAL_ARENA_POSITION, WILDS_FLAGSHIP_LANDMARKS, landmarkAtPosition, landmarkApproachPoint, projectVisibleLandmarkEntrances } from "../src/features/play/wilds-landmarks";
-import { filterWildsAtlasPresence, projectWildsAtlas, projectWildsAtlasPresence, WILDS_ATLAS_REGION_UNIT } from "../src/features/play/wilds-world-atlas";
+import { prepareWildsAtlasTerrain, filterWildsAtlasPresence, projectWildsAtlas, projectWildsAtlasPresence, WILDS_ATLAS_REGION_UNIT } from "../src/features/play/wilds-world-atlas";
 import { atlasLocalCoordinate } from "../src/features/play/wilds-atlas-render-tiles";
 import type { WildsPresence } from "../src/features/play/multiplayer-core";
 import { createInitialWildsExplorationAtlas, revealWildsExplorationAt } from "../src/features/play/wilds-exploration-atlas";
@@ -83,6 +83,12 @@ describe("Wilds world atlas", () => {
       now: Date.parse("2026-07-15T12:00:00.000Z")
     };
     const world = projectWildsAtlas({ ...input, zoom: "world" });
+    const layers = prepareWildsAtlasTerrain({ ...input, zoom: "world" });
+    const before = layers(input);
+    const after = layers({...input, discoveredLandmarkIds: []});
+    assert.equal(before.nodes, after.nodes);
+    assert.deepEqual(after, projectWildsAtlas({...input, zoom:"world", discoveredLandmarkIds: []}));
+    assert.notDeepEqual(before.landmarks, after.landmarks);
     const region = projectWildsAtlas({ ...input, zoom: "region" });
     const landmark = projectWildsAtlas({ ...input, zoom: "landmark" });
 

@@ -6,11 +6,12 @@ type Restart = "first-known-start" | "requested-reload" | "browser-reported-disc
 export type WildzLifecycleRecord = Readonly<{
  event: LifecycleEvent; at: number; reason?: "apply-update" | "launch-link";
  navigation?: "navigate" | "reload" | "back_forward"; wasDiscarded?: boolean;
- persisted?: boolean; restart?: Restart; geometries?: number; textures?: number;
+ surface?: "world" | "atlas"; persisted?: boolean; restart?: Restart; geometries?: number; textures?: number;
 }>;
 
 function clean(input: WildzLifecycleRecord): WildzLifecycleRecord {
- const result: {event:LifecycleEvent;at:number;reason?:WildzLifecycleRecord["reason"];navigation?:WildzLifecycleRecord["navigation"];wasDiscarded?:boolean;persisted?:boolean;restart?:Restart;geometries?:number;textures?:number}={event:events.includes(input.event)?input.event:"boot",at:Number.isFinite(input.at)?input.at:0};
+ const result: {event:LifecycleEvent;at:number;reason?:WildzLifecycleRecord["reason"];navigation?:WildzLifecycleRecord["navigation"];wasDiscarded?:boolean;surface?:WildzLifecycleRecord["surface"];persisted?:boolean;restart?:Restart;geometries?:number;textures?:number}={event:events.includes(input.event)?input.event:"boot",at:Number.isFinite(input.at)?input.at:0};
+ if(input.surface==="world"||input.surface==="atlas")result.surface=input.surface;
  if(input.reason==="apply-update"||input.reason==="launch-link")result.reason=input.reason;
  if(input.navigation==="navigate"||input.navigation==="reload"||input.navigation==="back_forward")result.navigation=input.navigation;
  if(typeof input.wasDiscarded==="boolean")result.wasDiscarded=input.wasDiscarded;

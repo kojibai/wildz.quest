@@ -108,6 +108,7 @@ export function WildsAtlasCanvas({
   onSelectLandmark: (landmarkId: string) => void;
   onSelectTerrain: (position: { x: number; z: number }) => void;
 }) {
+  const [graphicsLost, setGraphicsLost] = useState(false);
   const [renderCenterRegion, setRenderCenterRegion] = useState(() => ({
     x: Math.floor(currentPosition.x / WILDS_REGION_SIZE) + .5,
     z: Math.floor(currentPosition.z / WILDS_REGION_SIZE) + .5
@@ -174,7 +175,8 @@ export function WildsAtlasCanvas({
       <Canvas
         camera={{ fov: 40, near: 0.1, far: atlasCameraOpeningLimits(projection.regionUnit).far, position: [0, 9.6, 11.5] }}
         dpr={qualityProfile.dpr}
-        frameloop={active && !reducedMotion ? "always" : "demand"}
+        resize={{ debounce: 0, scroll: false }}
+        frameloop={!active || graphicsLost ? "never" : reducedMotion ? "demand" : "always"}
         gl={{ antialias: true, powerPreference: "high-performance", logarithmicDepthBuffer: true }}
         onCreated={({ gl }) => {
           // Shader log reads synchronize the GPU on first use, as in the world.
@@ -185,7 +187,7 @@ export function WildsAtlasCanvas({
         }}
         shadows={false}
       >
-        <WildsGraphicsLifecycle />
+        <WildsGraphicsLifecycle surface="atlas" onLossChange={setGraphicsLost} />
         <color attach="background" args={["#061820"]} />
         {/* Atlas terrain must remain readable at every zoom; gameplay fog does not belong here. */}
         <ambientLight intensity={1.12} />

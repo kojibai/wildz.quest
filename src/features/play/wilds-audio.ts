@@ -336,7 +336,34 @@ export function createWildsAudioRuntime(
   const buffers = new Map<string, unknown>();
   const loading = new Map<string, Promise<void>>();
   const unavailableOffline = new Set<string>();
-  const activeSources = new Set<AudioBufferSourceLike>();
+  // A stalled output device can delay ended events indefinitely. Bound only
+  // transient effects. Speech, music and environmental loops are independent.
+  type EffectSource = AudioBufferSourceLike | OscillatorLike;
+  const activeSources = new Map<EffectSource, GainLike>();
+  const releaseEffect = (source: EffectSource, stop = false) => {
+    const gain = activeSources.get(source);
+    if (!gain) return;
+    activeSources.delete(source);
+    source.onended = null;
+    // Synthesized tones already schedule their stop at creation. Disconnect
+    // them immediately without scheduling a second stop on teardown.
+    if (stop && "buffer" in source) {
+      try { source.stop(); } catch { /* The device may already have closed. */ }
+    }
+    source.disconnect();
+    gain.disconnect();
+  };
+  const stopEffects = () => {
+    for (const source of activeSources.keys()) releaseEffect(source, true);
+  };
+  const trackEffect = (source: EffectSource, gain: GainLike) => {
+    if (activeSources.size >= 16) {
+      const oldest = activeSources.keys().next().value;
+      if (oldest) releaseEffect(oldest, true);
+    }
+    activeSources.set(source, gain);
+    source.onended = () => releaseEffect(source);
+  };
   const embodiedSources = new Map<AudioBufferSourceLike, { cleanup: () => void; gain: GainLike; sound: WildsEmbodiedSound }>();
   let airflowSource: AudioBufferSourceLike | null = null;
   let programSources: Array<{ source: AudioBufferSourceLike; gain: GainLike; kind: "music" | "ambience" }> = [];
@@ -397,9 +424,9 @@ export function createWildsAudioRuntime(
 
   let nextTickAt = 0;
   const play = (cue: WildsAudioCue) => {
-    if (!context || !unlocked || destroyed || settings.muted) return;
+    if (!context || !unlocked || destroyed || settings.muted || !settings.effects || !settings.master) return;
+    if (context.state && context.state !== "running") return;
     const companion = cue.startsWith("companion-");
-    if (companion && (!settings.effects || !settings.master)) return;
     if (cue === "companion-detent") {
       if (context.currentTime < nextTickAt) return;
       nextTickAt = context.currentTime + tickSeconds / PHI;
@@ -413,12 +440,7 @@ export function createWildsAudioRuntime(
       gain.gain.setValueAtTime(Math.max(0.0001, settings.master * settings.effects), context.currentTime);
       source.connect(gain);
       gain.connect(context.destination);
-      source.onended = () => {
-        activeSources.delete(source);
-        source.disconnect();
-        gain.disconnect();
-      };
-      activeSources.add(source);
+      trackEffect(source, gain);
       source.start(context.currentTime);
       return;
     }
@@ -435,10 +457,7 @@ export function createWildsAudioRuntime(
       if (companion) fadeIn(gain.gain, now, voice.duration / PHI ** 5, volume);
       else gain.gain.setValueAtTime(volume, now);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + voice.duration);
-      oscillator.onended = () => {
-        oscillator.disconnect();
-        gain.disconnect();
-      };
+      trackEffect(oscillator, gain);
       oscillator.connect(gain);
       gain.connect(context!.destination);
       oscillator.start(now);
@@ -661,8 +680,7 @@ export function createWildsAudioRuntime(
         stopAmbience();
         stopEmbodied();
         stopProgram();
-        activeSources.forEach(source=>source.disconnect());
-        activeSources.clear();
+        stopEffects();
         context=null;
       }
       prepare();
@@ -677,6 +695,7 @@ export function createWildsAudioRuntime(
     setSettings(next: WildsAudioSettings) {
       const previous = settings;
       settings = normalizeWildsAudioSettings(next);
+      if (settings.muted || !settings.effects || !settings.master) stopEffects();
       if (settings.muted) {
         sceneRequest += 1;
         stopAmbience();
@@ -729,11 +748,7 @@ export function createWildsAudioRuntime(
       sceneRequest += 1;
       stopAmbience();
       stopEmbodied();
-      activeSources.forEach((source) => {
-        try { source.stop(); } catch { /* The decoded source may already have ended. */ }
-        source.disconnect();
-      });
-      activeSources.clear();
+      stopEffects();
       stopProgram();
       outdoor?.filter.disconnect();
       outdoor?.gain.disconnect();

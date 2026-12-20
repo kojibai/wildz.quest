@@ -125,6 +125,13 @@ test("a harvest keeps one rooted transform across a dense batch and restores it 
   now = 730;
   mounted.frame();
   assert.deepEqual(read(200), b);
+  const buffer = mesh.instanceMatrix;
+  for (const length of [990, 999, 997, 1000, 0, 1000]) {
+    render(batch.slice(0, length));
+    assert.equal(mesh.instanceMatrix, buffer);
+    assert.equal(mesh.count, length);
+    assert.deepEqual(buffer.updateRanges, length ? [{start: 0, count: length * 16}] : []);
+  }
   mounted.unmount();
   mesh.dispose();
   mesh.geometry.dispose();

@@ -10,10 +10,12 @@
 // Set trace=true to correlate slow frames with browser tasks and check
 // anonymous card traffic during the simulated 503. Never retain card IDs.
 // immediateBuild minimizes the builder while the local save is still in flight.
+// recoverGraphics=true deliberately loses and restores each active canvas in isolation.
 // marketTrips repeats all Market tabs and the return to gameplay in each round.
+// hud="panels" isolates repeated taps in a stationary scene for memory comparisons.
 // hud=true exercises Mission, crew, map, profile and lead switching. Trace
 // reports live GPU objects without retaining their handles or frame samples.
-async (page, {durationMs=0, marketTrips=1, hud=false, trace=false, immediateBuild=false, modes=["flight","swim"], virtualAudio=false, deckTrips=1, deckScreenshots=true, report}={}) => {
+async (page, {durationMs=0, marketTrips=1, hud=false, recoverGraphics=false, trace=false, immediateBuild=false, modes=["flight","swim"], virtualAudio=false, deckTrips=1, deckScreenshots=true, report}={}) => {
   if (!Number.isSafeInteger(marketTrips) || marketTrips < 1) throw Error("Expected a positive number of Market round trips");
   const origin = "http://127.0.0.1:3197";
   const results = [];
@@ -54,15 +56,39 @@ async (page, {durationMs=0, marketTrips=1, hud=false, trace=false, immediateBuil
       if (trace) await p.addInitScript(() => {
         const prototype = WebGL2RenderingContext.prototype;
         const gpu = window.soakGpu = {};
+        // On loss every resource in that context is invalid, including when
+        // Fiber retires a detached canvas. Other contexts remain live.
+        const contexts = new WeakMap();
+        const resources = gl => {
+          let tracked = contexts.get(gl);
+          if (tracked) return tracked;
+          tracked = {};
+          contexts.set(gl,tracked);
+          gl.canvas.addEventListener("webglcontextlost", () => {
+            for (const [type, objects] of Object.entries(tracked)) {
+              gpu[type] -= objects.count;
+              delete tracked[type];
+            }
+          });
+          return tracked;
+        };
         for (const type of ["Buffer","Texture","VertexArray","Program"]) {
-          const live = new WeakSet();
           gpu[type] = 0;
           for (const prefix of ["create","delete"]) {
             const method = prefix+type, original = prototype[method];
             prototype[method] = function(...args) {
               const value = original.apply(this,args);
-              if (prefix==="create" && value) { live.add(value); gpu[type]++; }
-              if (prefix==="delete" && live.delete(args[0])) gpu[type]--;
+              const tracked = resources(this);
+              if (prefix==="create" && value) {
+                const objects = tracked[type] ??= {live:new WeakSet(),count:0};
+                objects.live.add(value);
+                objects.count++;
+                gpu[type]++;
+              }
+              if (prefix==="delete" && tracked[type]?.live.delete(args[0])) {
+                tracked[type].count--;
+                gpu[type]--;
+              }
               return value;
             };
           }
@@ -97,7 +123,7 @@ async (page, {durationMs=0, marketTrips=1, hud=false, trace=false, immediateBuil
         };
       });
       await p.addInitScript(timed => {
-        const log = window.soak = {phase:"", frames:0, activeMs:0, phases:{}, inputs:{}, clips:[], lost:0};
+        const log = window.soak = {phase:"", frames:0, activeMs:0, phases:{}, inputs:{}, clips:[], lost:0, restored:0};
         const record = (series, key, ms) => {
           const stats = series[key] ??= {counts:new Uint32Array(1001),n:0,max:0,over33:0,over50:0};
           stats.counts[Math.min(1000,ms)]++;
@@ -135,13 +161,19 @@ async (page, {durationMs=0, marketTrips=1, hud=false, trace=false, immediateBuil
         };
         log.summary = () => ({
           ...(window.soakTrace && {trace:window.soakTrace,gpu:window.soakGpu}),
-          frames:log.frames, activeMs:Math.round(log.activeMs), lost:log.lost,
+          frames:log.frames, activeMs:Math.round(log.activeMs), lost:log.lost, restored:log.restored, lastLoss:log.lastLoss,
           phases:Object.entries(log.phases).map(([phase,stats])=>({phase,...summarize(stats)})),
           inputs:Object.entries(log.inputs).map(([input,stats])=>({input,...summarize(stats)})),
           heap:performance.memory?.usedJSHeapSize, nodes:document.getElementsByTagName("*").length,
           canvases:Array.from(document.querySelectorAll("canvas")).slice(0,3).map(c=>[c.clientWidth,c.clientHeight,c.width,c.height])
         });
-        document.addEventListener("webglcontextlost", () => log.lost++, true);
+        document.addEventListener("webglcontextlost", event => {
+          const surface = event.target.closest(".wilds-world-map") ? "atlas"
+            : event.target.closest(".wilds-canvas-wrap") ? "world" : "other";
+          log.lost++;
+          log.lastLoss = {surface, phase:log.phase, frame:log.frames, at:Math.round(performance.now())};
+        }, true);
+        document.addEventListener("webglcontextrestored", () => log.restored++, true);
         let last;
         function frame(now) {
           if (last && log.phase) {
@@ -196,6 +228,51 @@ async (page, {durationMs=0, marketTrips=1, hud=false, trace=false, immediateBuil
       await p.keyboard.press("Escape");
       await pad.waitFor();
       const phase = label => p.evaluate(label => window.soak.phase = label, label);
+      if (recoverGraphics) {
+        const recover = async selector => p.locator(selector).evaluate(async canvas => {
+          const gl = canvas.getContext("webgl2");
+          const extension = gl?.getExtension("WEBGL_lose_context");
+          if (!extension) throw Error("Context loss extension unavailable");
+          const wait = type => new Promise((resolve,reject) => {
+            const timer = setTimeout(()=>reject(Error(type+" timed out")),5000);
+            canvas.addEventListener(type,()=>{ clearTimeout(timer); resolve(); }, {once:true});
+          });
+          const original = gl.drawElements;
+          let draws = 0;
+          gl.drawElements = function(...args) { draws++; return original.apply(this,args); };
+          try {
+            const lost = wait("webglcontextlost");
+            extension.loseContext();
+            await lost;
+            await new Promise(resolve=>setTimeout(resolve,200));
+            const restored = wait("webglcontextrestored");
+            extension.restoreContext();
+            await restored;
+            draws = 0;
+            const start = performance.now();
+            while (!draws && performance.now()-start < 5000) await new Promise(requestAnimationFrame);
+            if (!canvas.isConnected || gl.isContextLost() || !draws) throw Error("Original canvas did not resume drawing");
+            return window.soak.summary();
+          } finally { gl.drawElements = original; }
+        }, undefined, {timeout:12000});
+        await phase("world");
+        const world = await recover(".wilds-canvas-wrap canvas");
+        await tap(/^Open world map/);
+        await phase("atlas");
+        await p.locator(".wilds-world-map.is-ready.is-open").waitFor();
+        const atlas = await recover(".wilds-world-map canvas");
+        await p.keyboard.press("Escape");
+        await pad.waitFor();
+        await tap(/^Open world map/);
+        await p.locator(".wilds-world-map.is-ready.is-open").waitFor();
+        await p.keyboard.press("Escape");
+        await pad.waitFor();
+        if (errors.length || world.lastLoss?.surface !== "world" || atlas.lastLoss?.surface !== "atlas"
+          || atlas.lost !== 2 || atlas.restored !== 2) throw Error(JSON.stringify({world,atlas,errors}));
+        results.push({mode,world,atlas,errors});
+        if (report) await report(p, {mode,world,atlas,errors});
+        continue;
+      }
       if (mode === "edge") {
         await phase("deck");
         const edge = 805306368;
@@ -312,8 +389,10 @@ async (page, {durationMs=0, marketTrips=1, hud=false, trace=false, immediateBuil
       let round=0, completed=0;
       for (; await p.evaluate(ms => ms ? window.soak.activeMs < ms : window.soak.frames < 10000, durationMs); round++) {
         try {
-          await phase(mode === "swim" ? "water" : "walk");
-          await move(8);
+          if (hud !== "panels") {
+            await phase(mode === "swim" ? "water" : "walk");
+            await move(8);
+          }
           if (hud) {
             await phase("panels");
             for (const [key,name,selector] of [
@@ -328,6 +407,10 @@ async (page, {durationMs=0, marketTrips=1, hud=false, trace=false, immediateBuil
               await p.keyboard.press("Escape");
               await p.locator(selector).first().waitFor({state:"hidden"});
               await pad.waitFor();
+            }
+            if (hud === "panels") {
+              completed++;
+              continue;
             }
             await phase("switch");
             const lead = p.locator(".wilds-companion-command");
@@ -382,10 +465,11 @@ async (page, {durationMs=0, marketTrips=1, hud=false, trace=false, immediateBuil
           }
           // An unresponsive session is a failure. Never reload or reset to hide it.
           await pad.waitFor({timeout:10000});
+        } finally {
+          if (report) await report(p, {mode,round:round+1,completed,elapsedMs:Date.now()-started,updates,revisits,placements,
+            ...await p.evaluate(()=>window.soak.summary()),positions:new Set(movements).size,
+            plans:plans.length,replies:replies.length,lastAudioMs:replies.at(-1)?.firstMs,errors:errors.length,lastError:errors.at(-1)});
         }
-        if (report) await report(p, {mode,round:round+1,completed,elapsedMs:Date.now()-started,updates,revisits,placements,
-          ...await p.evaluate(()=>window.soak.summary()),positions:new Set(movements).size,
-          plans:plans.length,replies:replies.length,lastAudioMs:replies.at(-1)?.firstMs,errors:errors.length,lastError:errors.at(-1)});
       }
       const summary = await p.evaluate(()=>window.soak.summary());
       results.push({mode, virtualAudio, ...summary, ...(trace && {cardTraffic}), errors, replies, plans, positions:new Set(movements).size, updates, revisits, placements, rounds:round, completed, elapsedMs:Date.now()-started});

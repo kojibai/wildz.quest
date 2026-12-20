@@ -12,8 +12,9 @@ import {currentCreatureHistoryProjection} from "./living-card-proof";
 import styles from "./WildsCrewPanel.module.css";
 
 /** Both Vault and the HUD issue commands to the campaign's expedition controller. */
-export function WildsCrewCreatureControls({ card, mode, leader, condition, accompanying, report, disabled = false, onOpenCard, onModeChange, readHistory }: {
+export function WildsCrewCreatureControls({ card, compactPortrait, mode, leader, condition, accompanying, report, disabled = false, onOpenCard, onModeChange, readHistory }: {
   card: PortableCardAsset;
+  compactPortrait?: boolean;
   leader?: {id: string; capabilities: readonly WildsTraversalCapability[]} | null;
   condition?: AdventureCardCondition;
   mode?: WildsCrewMode;
@@ -37,7 +38,7 @@ export function WildsCrewCreatureControls({ card, mode, leader, condition, accom
   return <fieldset className={`wilds-expedition-card ${styles.card}`} data-accompanying={accompanying} aria-label={name}>
     <>
     <div className={styles.identity}>
-      <WildsCreatureThumbnail asset={card} className={styles.portrait} />
+      <WildsCreatureThumbnail asset={card} asImage={compactPortrait} className={styles.portrait} />
       <div>
         <small>{accompanying ? "With you" : mode === "roam" ? "Roam mode" : "Trail companion"}</small>
         <strong>{name}</strong>

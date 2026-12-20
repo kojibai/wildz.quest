@@ -15229,7 +15229,8 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 
 .wilds-creature-thumbnail { position: relative; display: grid; place-items: center; overflow: hidden; background: radial-gradient(circle at 50% 42%, var(--creature-glow), var(--creature-primary) 72%); }
 .wilds-creature-artwork { position: absolute; inset: 0; display: grid; place-items: center; }
-.wilds-creature-artwork > svg { width: 128%; height: 128%; max-width: none; transform: translateY(4%); filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .28)); }
+.wilds-creature-artwork > img { position: absolute; inset: -14%; }
+.wilds-creature-artwork > :is(svg,img) { width: 128%; height: 128%; max-width: none; transform: translateY(4%); filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .28)); }
 .wilds-vault-creature-art,
 .wildz-slate-creature-art { width: 52px; height: 52px; overflow: visible; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .wilds-vault-creature-art .wilds-creature-artwork,

@@ -51,22 +51,33 @@ test("name and newest browsing sort a copy while keeping exact creature referenc
   assert.equal(newest.cards[0],cards[29]);assert.deepEqual(cards,snapshot);
 });
 
+function crewPortraits(html:string) {
+  const portraits = Array.from(html.matchAll(/<img [^>]*src="data:image\/svg\+xml,([^"]+)"/g), match => decodeURIComponent(match[1]!));
+  assert.equal(portraits.length,12);
+  for (const svg of portraits) {
+    assert.match(svg, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    assert.match(svg, /data-identity-signature=/);
+  }
+  return portraits;
+}
+
 test("the paw panel shows bounded actual identity portraits with search, filters and direct page navigation",()=>{
   const cards=Array.from({length:25},(_,index)=>sealCollectedCard({formId:"mintcub-1",ownerReceizId:"crew-owner",encounterId:`crew-portrait-${index}`,capturedAt:new Date(Date.UTC(2026,9,7,12,index)).toISOString()}));
   const html=renderToStaticMarkup(<WildsCrewPanel cards={cards} modes={{}} accompanyingAssetIds={[cards[0]!.id]} onModeChange={()=>{}} />);
   assert.match(html,/Search creature crew/);assert.match(html,/Filter creature crew/);assert.match(html,/Sort creature crew/);
   assert.match(html,/Crew page/);assert.match(html,/Next crew page/);assert.match(html,/1–12 of 25/);
-  assert.equal((html.match(/data-identity-signature=/g)??[]).length,12);
+  const portraits = crewPortraits(html);
   assert.doesNotMatch(html,/<canvas/);
   const exact=renderPortableCreatureThumbnail(cards[0]!);
-  assert.ok(html.includes(exact));
+  assert.ok(portraits.includes(exact));
+  assert.deepEqual(portraits, cards.slice(0,12).map(renderPortableCreatureThumbnail));
   const cardHtml=renderToStaticMarkup(<WildsCrewCreatureControls card={cards[0]!} accompanying onModeChange={()=>{}} />);
   assert.ok(cardHtml.includes(exact));assert.match(cardHtml,/With you/);assert.match(cardHtml,/Follow \/ recall/);assert.match(cardHtml,/Roam &amp; explore/);
 });
 
 test("empty eligible crew stays a useful empty state without fake selectable creatures",()=>{
   const html=renderToStaticMarkup(<WildsCrewPanel cards={[]} modes={{}} accompanyingAssetIds={["stale"]} onModeChange={()=>{}} />);
-  assert.match(html,/Find a creature to start your crew/);assert.doesNotMatch(html,/data-identity-signature=|Follow \/ recall/);
+  assert.match(html,/Find a creature to start your crew/);assert.doesNotMatch(html,/<img|data-identity-signature=|Follow \/ recall/);
 });
 
 test("crew opening and paging reuse eligible cards without searching or re-sorting the roster", () => {
@@ -114,7 +125,7 @@ test("24,001 companions use bounded controls, exact page jumps and composable ha
   const input=options(cards);
   const html=renderToStaticMarkup(<WildsCrewPanel cards={cards} modes={{}} accompanyingAssetIds={[]} onModeChange={()=>{}} />);
   assert.ok((html.match(/<option/g)??[]).length < 12);
-  assert.equal((html.match(/data-identity-signature=/g)??[]).length,12);
+  crewPortraits(html);
   assert.equal(browseWildsCrewCards({...input,page:2000}).cards[0],cards[24000]);
   const result=browseWildsCrewCards({...input,habitat:"Titan Gate",query:"titanseal",page:1000});
   assert.equal(result.total,12001);

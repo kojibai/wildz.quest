@@ -239,7 +239,12 @@ export function projectWildsAtlasPresence(
   return { exactPlayers, playerClusters: [...clusters.values()] };
 }
 
-export function projectWildsAtlas(input: WildsAtlasInput): WildsAtlasProjection {
+type AtlasTerrainInput = Pick<WildsAtlasInput, "center" | "atlasOrigin" | "zoom" | "missionProgress" | "worldMastery" | "explorationAtlas">;
+
+// One terrain projection per mounted view. Live markers, discoveries and
+// buildings can change independently without rebuilding the GPU terrain.
+export function prepareWildsAtlasTerrain({center, atlasOrigin, zoom, missionProgress, worldMastery, explorationAtlas}: AtlasTerrainInput) {
+  const input = {center, atlasOrigin, zoom, missionProgress, worldMastery, explorationAtlas};
   const bounds = wildsExplorationBounds(input.explorationAtlas);
   const gridCenterRegion = input.zoom === "world"
     ? { x: (bounds.minX + bounds.maxX) / 2, z: (bounds.minZ + bounds.maxZ) / 2 }
@@ -265,6 +270,17 @@ export function projectWildsAtlas(input: WildsAtlasInput): WildsAtlasProjection 
   }
 
   const nodeKeys = visibleRegionKeys(nodes);
+  const terrain = {centerRegion, gridCenterRegion, bounds, regionUnit, nodes, territory, nodeKeys};
+  return (live: Omit<WildsAtlasInput, keyof AtlasTerrainInput>) =>
+    projectAtlasLayers({...live, ...input}, terrain);
+}
+
+export function projectWildsAtlas(input: WildsAtlasInput): WildsAtlasProjection {
+  return prepareWildsAtlasTerrain(input)(input);
+}
+
+function projectAtlasLayers(input: WildsAtlasInput, terrain: Pick<WildsAtlasProjection, "centerRegion" | "gridCenterRegion" | "bounds" | "regionUnit" | "nodes" | "territory"> & {nodeKeys: ReturnType<typeof visibleRegionKeys>}): WildsAtlasProjection {
+  const {centerRegion, gridCenterRegion, bounds, regionUnit, nodes, territory, nodeKeys} = terrain;
   const knownPosition = (position: { x: number; z: number }) => territory ? wildsExplorationContainsWorld(territory, position) : worldPositionBelongsToNodes(position, nodeKeys);
   const presence = projectWildsAtlasPresence({ ...input, visibleRegions: territory ? undefined : nodes });
 

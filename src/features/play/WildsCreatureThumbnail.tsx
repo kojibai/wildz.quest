@@ -5,23 +5,35 @@ import {renderWildsCollectibleArt} from "./wilds-collectible-art";
 import type { PortableCardAsset } from "./portable-card";
 
 // Share the same immutable revision across the HUD, drawer, Crew and Vault.
-let portraits = new WeakMap<PortableCardAsset, string>();
+type Portrait = {svg: string; image?: string};
+let portraits = new WeakMap<PortableCardAsset, Portrait>();
 let portraitCount = 0;
-export function renderPortableCreatureThumbnail(asset: PortableCardAsset) {
+function portraitFor(asset: PortableCardAsset): Portrait {
   const cached = portraits.get(asset);
   if (cached !== undefined) return cached;
   const svg = renderWildsCollectibleArt(asset, {width: 180, height: 180, habitat: "transparent"});
+  const portrait = {svg};
   if (Object.isFrozen(asset)) {
     // The roster itself keeps visited cards alive. Bound the SVG cache too.
     if (portraitCount >= 120) { portraits = new WeakMap(); portraitCount = 0; }
-    portraits.set(asset, svg);
+    portraits.set(asset, portrait);
     portraitCount++;
   }
-  return svg;
+  return portrait;
 }
 
-export function WildsCreatureThumbnail({ asset, className = "" }: { asset: PortableCardAsset; className?: string }) {
-  const artwork = useMemo(() => renderPortableCreatureThumbnail(asset), [asset]);
+export function renderPortableCreatureThumbnail(asset: PortableCardAsset) {
+  return portraitFor(asset).svg;
+}
+
+export function WildsCreatureThumbnail({ asset, className = "", asImage = false }: { asset: PortableCardAsset; className?: string; asImage?: boolean }) {
+  const artwork = useMemo(() => {
+    const portrait = portraitFor(asset);
+    // Crew can reuse the decoded, self-contained image across opens instead
+    // of parsing thousands of SVG elements on every tap.
+    if (asImage) return portrait.image ??= `data:image/svg+xml,${encodeURIComponent(portrait.svg)}`;
+    return portrait.svg;
+  }, [asset, asImage]);
 
   return (
     <span
@@ -32,7 +44,11 @@ export function WildsCreatureThumbnail({ asset, className = "" }: { asset: Porta
         "--creature-glow": asset.manifest.variant.traits.palette.glow
       } as React.CSSProperties}
     >
-      <span className="wilds-creature-artwork" dangerouslySetInnerHTML={{ __html: artwork }} />
+      {asImage ? <span className="wilds-creature-artwork">
+        {/* Local generated SVG. No remote image loader or optimization request. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img alt="" width="180" height="180" loading="lazy" decoding="async" src={artwork} />
+      </span> : <span className="wilds-creature-artwork" dangerouslySetInnerHTML={{ __html: artwork }} />}
     </span>
   );
 }

@@ -82,6 +82,13 @@ function placements(tiles: Tile[], kind: keyof Tile["ecology"], salt: number, de
   });
 }
 
+// Changing an R3F constructor argument destroys the old mesh, including
+// its GPU instance buffers. A small amount of spare capacity absorbs local
+// changes. Crossing a band in either direction also releases the old buffer.
+function instanceCapacity(count: number) {
+  return Math.max(16, Math.ceil(count / 32) * 32);
+}
+
 function useInstances(
   mesh: React.RefObject<THREE.InstancedMesh | null>,
   items: Placement[],
@@ -143,13 +150,24 @@ function useInstances(
       }
     });
     if (mesh.current) {
+      // Only the active prefix may be drawn, hit-tested or used for culling.
+      mesh.current.count = items.length;
+      mesh.current.boundingSphere = null;
+      mesh.current.boundingBox = null;
       const attribute = mesh.current.instanceMatrix;
       // Keep the full placement upload pending even if work starts before
       // this batch re-enters the camera frustum.
       attribute.clearUpdateRanges();
-      if (items.length) attribute.addUpdateRange(0, items.length * 16);
-      attribute.needsUpdate = true;
-      if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true;
+      if (items.length) {
+        attribute.addUpdateRange(0, items.length * 16);
+        attribute.needsUpdate = true;
+      }
+      const colors = mesh.current.instanceColor;
+      if (colors && items.length) {
+        colors.clearUpdateRanges();
+        colors.addUpdateRange(0, items.length * 3);
+        colors.needsUpdate = true;
+      }
     }
   }, [clearRadius, items, mesh, motionKind, player, sampledGround, scratch, shape, siteRuntime, siteSpaceId, terrainElevation, y]);
   useFrame(() => {
@@ -706,28 +724,28 @@ function EcologyInstances({
 
   return (
     <group position={[anchorX - player.x, -terrainElevation, anchorZ - player.z]}>
-      <instancedMesh args={[undefined, undefined, trees.length]} castShadow geometry={organic.trunk} name="ecology-trunk" ref={trunks}>
+      <instancedMesh args={[undefined, undefined, instanceCapacity(trees.length)]} castShadow geometry={organic.trunk} name="ecology-trunk" ref={trunks}>
         <meshStandardMaterial vertexColors map={barkTexture} color="#806449" roughness={0.94} />
       </instancedMesh>
-      <instancedMesh args={[undefined, undefined, trees.length]} geometry={organic.lower} name="ecology-lower" ref={lowerCrowns}>
+      <instancedMesh args={[undefined, undefined, instanceCapacity(trees.length)]} geometry={organic.lower} name="ecology-lower" ref={lowerCrowns}>
         <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={leaves.deep} emissive="#123c27" emissiveIntensity={.05 + readability.darkness * .15} roughness={0.82} />
       </instancedMesh>
-      <instancedMesh args={[undefined, undefined, trees.length]} geometry={organic.upper} name="ecology-upper" ref={upperCrowns}>
+      <instancedMesh args={[undefined, undefined, instanceCapacity(trees.length)]} geometry={organic.upper} name="ecology-upper" ref={upperCrowns}>
         <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={leaves.mid} emissive="#174c2d" emissiveIntensity={.05 + readability.darkness * .16} roughness={0.78} />
       </instancedMesh>
-      <instancedMesh args={[undefined, undefined, trees.length]} geometry={organic.crown} name="ecology-crown" ref={middleCrowns}>
+      <instancedMesh args={[undefined, undefined, instanceCapacity(trees.length)]} geometry={organic.crown} name="ecology-crown" ref={middleCrowns}>
         <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={leaves.crown} emissive="#1b512d" emissiveIntensity={.04 + readability.darkness * .14} roughness={.8} />
       </instancedMesh>
-      <instancedMesh args={[undefined, undefined, bushes.length]} geometry={organic.shrub} name="ecology-shrub" ref={shrubMesh}>
+      <instancedMesh args={[undefined, undefined, instanceCapacity(bushes.length)]} geometry={organic.shrub} name="ecology-shrub" ref={shrubMesh}>
         <meshStandardMaterial side={THREE.DoubleSide} alphaTest={.42} onBeforeCompile={foliageBreeze.canopy} vertexColors map={leafTexture} color={leaves.crown} emissive="#174329" emissiveIntensity={.04 + readability.darkness * .12} roughness={0.88} />
       </instancedMesh>
-      <instancedMesh args={[undefined, undefined, rocks.length]} receiveShadow geometry={organic.stone} name="ecology-stone" ref={rockMesh}>
+      <instancedMesh args={[undefined, undefined, instanceCapacity(rocks.length)]} receiveShadow geometry={organic.stone} name="ecology-stone" ref={rockMesh}>
         <meshStandardMaterial vertexColors map={rockTexture} color="#92988b" roughness={0.98} />
       </instancedMesh>
-      <instancedMesh args={[undefined, undefined, flowers.length]} ref={flowerMesh} geometry={organic.flower}>
+      <instancedMesh args={[undefined, undefined, instanceCapacity(flowers.length)]} ref={flowerMesh} geometry={organic.flower}>
         <meshStandardMaterial vertexColors side={THREE.DoubleSide} onBeforeCompile={foliageBreeze.flower} customProgramCacheKey={() => "wilds-flower"} color="#ffd66f" emissive="#ff8da6" emissiveIntensity={0.12} roughness={0.7} />
       </instancedMesh>
-      <instancedMesh args={[undefined, undefined, flowers.length]} ref={grassMesh} geometry={organic.grass}>
+      <instancedMesh args={[undefined, undefined, instanceCapacity(flowers.length)]} ref={grassMesh} geometry={organic.grass}>
         <meshStandardMaterial vertexColors onBeforeCompile={foliageBreeze.grass} customProgramCacheKey={() => "wilds-grass"} side={THREE.DoubleSide} color={leaves.grass} roughness={.96} />
       </instancedMesh>
     </group>

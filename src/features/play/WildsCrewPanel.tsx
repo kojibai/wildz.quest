@@ -134,7 +134,7 @@ export function WildsCrewPanel({ owner, viewRef, cards, modes, leaderId, cardCon
           onClick={() => { setExperience(experience === term ? undefined : term); goToPage(0); }}>{term}</button>)}
     </div>}
     {cards.length === 0 ? <p className="wilds-expedition-empty">Your next companion begins the story. Find a creature to start your crew.</p> : browse.total===0 ? <div className={styles.empty}><Icons.search size={25} aria-hidden="true" /><strong>No creatures found.</strong><p>Try another name or switch back to all creatures.</p><button type="button" onClick={reset}>Show all creatures</button></div> : <div className={`wilds-expedition-list ${styles.grid}`} {...pageTurn}>
-      {browse.cards.map(card => <WildsCrewCreatureControls key={card.id} leader={leader} condition={cardConditions?.[card.id]} card={card} mode={modes[card.id]}
+      {browse.cards.map(card => <WildsCrewCreatureControls compactPortrait key={card.id} leader={leader} condition={cardConditions?.[card.id]} card={card} mode={modes[card.id]}
         accompanying={accompanying.has(card.id)} report={reports[card.id]}
         onOpenCard={onOpenCard} onModeChange={onModeChange} readHistory={readHistory} />)}
     </div>}

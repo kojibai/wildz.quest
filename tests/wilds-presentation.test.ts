@@ -242,3 +242,44 @@ it("companion gestures sound immediately, coalesce rapid ticks and leave room fo
   runtime.play("companion-close");
   assert.equal(starts.length, 4);
 });
+
+it("keeps tap and decoded effect nodes bounded when the device delays ended events", async () => {
+  let sources = 0, gains = 0, started = 0;
+  const param = {setValueAtTime() {}, exponentialRampToValueAtTime() {}};
+  const live = new Set<{onended?: (()=>void) | null}>();
+  const makeSource = () => {
+    sources++;
+    const source = {
+      onended: null as (()=>void) | null, connect() {}, start() { started++; }, stop() {},
+      disconnect() { sources--; live.delete(source); }
+    };
+    live.add(source);
+    return source;
+  };
+  const context = {
+    state:"running", currentTime: 1, destination: {}, resume: async () => {}, close: async () => {},
+    createOscillator: () => Object.assign(makeSource(), {type:"sine",frequency:param}),
+    createBufferSource: () => Object.assign(makeSource(), {buffer:null}),
+    decodeAudioData: async () => ({}),
+    createGain() { gains++; return {gain:param,connect(){},disconnect(){gains--;}}; }
+  };
+  const runtime = createWildsAudioRuntime(() => context, async () => ({ok:true,arrayBuffer:async()=>new ArrayBuffer(1)}));
+  await runtime.unlock();
+  await runtime.preload(["strike-slice"]);
+  for (let i=0;i<10_000;i++) runtime.play(i%2 ? "companion-tap" : "battle-hit");
+  assert.equal(started,10_000);
+  assert.equal(sources,16);
+  assert.equal(gains,16);
+  for (const source of live) source.onended?.();
+  assert.equal(sources,0);
+  assert.equal(gains,0);
+  context.state="interrupted";
+  for (let i=0;i<1_000;i++) runtime.play("companion-tap");
+  assert.equal(started,10_000);
+  context.state="running";
+  runtime.play("companion-tap");
+  assert.equal(started,10_001);
+  await runtime.destroy();
+  assert.equal(sources,0);
+  assert.equal(gains,0);
+});

@@ -380,6 +380,7 @@ export function WildsWorldCanvas({
 }) {
   const session = useMemo(createFieldSession, [field?.owner]);
   const dive = useMemo(createDiveSample, []);
+  const [graphicsLost, setGraphicsLost] = useState(false);
   const [startupPrepared, setStartupPrepared] = useState(false);
   const order = useRef(0);
   const expedited = useMemo(createImmediateMovementScene, []);
@@ -406,7 +407,7 @@ export function WildsWorldCanvas({
         // Fiber's default scroll debounce also delays the initial ResizeObserver
         // measurement. This full-screen stage needs its actual bounds immediately.
         resize={{ debounce: 0, scroll: false }}
-        frameloop={!pageVisible || suspended || !startupPrepared ? "never" : "always"}
+        frameloop={!pageVisible || suspended || graphicsLost || !startupPrepared ? "never" : "always"}
         gl={{ antialias: true, powerPreference: "high-performance" }}
         onCreated={({ gl, size }) => {
           // Shader log reads synchronize the GPU on first use. Keep diagnostic
@@ -425,7 +426,7 @@ export function WildsWorldCanvas({
       >
         <FieldContext.Provider value={field && { ...field, session, dive }}>
         <WildsEmbodiedAudioContext.Provider value={embodiedAudioSources ?? null}>
-        <WildsGraphicsLifecycle />
+        <WildsGraphicsLifecycle surface="world" onLossChange={setGraphicsLost} />
         {onFrameSample ? <WildsFrameReporter onFrameSample={onFrameSample} /> : null}
         <OpeningScene outdoor={siteSpace.spaceId === "wildz.space.outer.v1"}>
           <WildsFirstDrawPreparation onPrepared={setStartupPrepared} suspended={!pageVisible || !!suspended} />

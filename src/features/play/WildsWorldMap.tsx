@@ -15,7 +15,7 @@ import type { WildsLiveAtlasPresence } from "./use-wilds-multiplayer";
 import { landmarkApproachPoint, WILDS_FLAGSHIP_LANDMARKS, type WildsLandmarkId } from "./wilds-landmarks";
 import {
   filterWildsAtlasPresence,
-  projectWildsAtlas,
+  prepareWildsAtlasTerrain,
   projectWildsAtlasPresence,
   type WildsAtlasLandmark,
   type WildsAtlasZoom
@@ -250,17 +250,19 @@ function WildsWorldMapView({
   const customBuildings = useMemo(() => customProjects && customComponents ? projectWildsCustomBuildingMap({ constructionProjects: customProjects, constructionComponents: customComponents, creations: customCreations },currentPosition.origin) : [], [customProjects, customComponents, customCreations,currentPosition.origin]);
   // Only the region changes static terrain. Exact movement still updates presence and the player beacon.
   const region = regionForPosition(zoom === "world" ? currentPosition : detailCenter ?? currentPosition);
-  const staticProjection = useMemo(() => projectWildsAtlas({
+  const projectLayers = useMemo(() => prepareWildsAtlasTerrain({
     center: { x: region.x * WILDS_REGION_SIZE, z: region.z * WILDS_REGION_SIZE },
     atlasOrigin: atlasOrigin.current,
     zoom,
     missionProgress,
     worldMastery,
+    explorationAtlas
+  }), [region.x, region.z, zoom, missionProgress, worldMastery, explorationAtlas]);
+  const staticProjection = useMemo(() => projectLayers({
     discoveredLandmarkIds,
     selfId: "self",
     viewerOwnerId,
     players: [],
-    explorationAtlas,
     dynamicSites: Object.values(livingWorld?.sites ?? {}),
     ecologySites: Object.values(livingWorld?.ecologySites ?? {}),
     ecologyKnowledge,
@@ -270,7 +272,7 @@ function WildsWorldMapView({
     customBuildings,
     constructionSites: Object.values(livingWorld?.constructionSites ?? {}),
     structures: Object.values(livingWorld?.structures ?? {})
-  }), [customBuildings, bossKnowledge, region.x, region.z, discoveredLandmarkIds, ecologyKnowledge, explorationAtlas, livingWorld?.bosses, livingWorld?.constructionSites, livingWorld?.ecologySites, livingWorld?.sites, livingWorld?.structures, missionProgress, trainers, viewerOwnerId, worldMastery, zoom]);
+  }), [customBuildings, bossKnowledge, projectLayers, discoveredLandmarkIds, ecologyKnowledge, livingWorld?.bosses, livingWorld?.constructionSites, livingWorld?.ecologySites, livingWorld?.sites, livingWorld?.structures, trainers, viewerOwnerId]);
   const cities = useMemo(() => Object.values(livingWorld?.cities ?? {})
     .filter(city => wildsExplorationContainsWorld(explorationAtlas, city.anchor.position) || (viewerOwnerId && (
       city.founderId === viewerOwnerId || sameWildzPlayerCoordinate(city.founderId, viewerOwnerId)
