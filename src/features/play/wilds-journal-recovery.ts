@@ -1,4 +1,3 @@
-import {createReceizIndexedDbSealStore} from "@receiz/sdk/offline";
 import {defaultIdentityRepository} from "../../lib/receiz/wildz-active-identity";
 import {journalSignerHistory,type JournalCheckpoint} from "../../lib/receiz/local-seal/browser";
 import {deferredSeals,isKaiGap,type SealNotice} from "../../lib/receiz/local-seal/deferredSeal";
@@ -10,6 +9,9 @@ type Output={bytes:Uint8Array;pageId?:string};
 export type JournalNotice=SealNotice<Output>;
 
 async function binding(scope:string){
+  // Empty queues never ask for a binding. Load the SDK here, then read
+  // the current identity and held signer together on every owner check.
+  const {createReceizIndexedDbSealStore}=await import("@receiz/sdk/offline");
   const [identity,held]=await Promise.all([defaultIdentityRepository.active(),createReceizIndexedDbSealStore().load()]);
   if(!identity || identity.keyId!==scope || !held)return;
   const {certId,subjectPublicKeyRawB64u:publicKey}=held.cert;

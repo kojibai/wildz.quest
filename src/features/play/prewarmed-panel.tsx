@@ -1,21 +1,43 @@
 'use client';
-import dynamic from 'next/dynamic';
-import {createElement,useState,type ComponentType,type ReactNode} from 'react';
+import { createElement, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 
-/** Warm module bytes before a tap, then skip the lazy component's first-mount
- * promise when already loaded. Choose one component for each mounted lifetime
- * so a cold import finishing never replaces a form or loses its local state. */
-export function createPrewarmedPanel<Props extends object>(loader:()=>Promise<ComponentType<Props>>,loading?:()=>ReactNode){
- let ready:ComponentType<Props>|null=null,pending:Promise<ComponentType<Props>>|null=null;
- const load=()=>{
-  if(ready)return Promise.resolve(ready);
-  if(!pending)pending=loader().then(component=>{ready=component;return component;}).catch(cause=>{pending=null;throw cause;});
-  return pending;
- };
- const Lazy=dynamic(load,{ssr:false,...(loading?{loading}:{})});
- function Panel(props:Props){
-  const [Mounted]=useState<ComponentType<Props>>(()=>ready??Lazy);
-  return createElement(Mounted,props);
- }
- return {Panel,load};
+/** Share one module request between background preparation and a real open.
+ * Keep only the component, never a player's props or a mounted form. */
+export function createPrewarmedPanel<Props extends object>(loader: () => Promise<ComponentType<Props>>, Loading?: () => ReactNode) {
+  let ready: ComponentType<Props> | null = null;
+  let pending: Promise<ComponentType<Props>> | null = null;
+
+  function load() {
+    return pending ??= loader().then(component => {
+      ready = component;
+      return component;
+    }).catch(cause => {
+      pending = null;
+      throw cause;
+    });
+  }
+
+  // Start cold imports only on the client. Reveal the resolved component
+  // directly, without a second lazy/Suspense reveal after the bytes arrive.
+  function Cold(props: Props) {
+    const [result, setResult] = useState<{ component: ComponentType<Props> } | { error: unknown } | null>(null);
+    useEffect(() => {
+      let active = true;
+      load().then(
+        component => { if (active) setResult({ component }); },
+        error => { if (active) setResult({ error }); }
+      );
+      return () => { active = false; };
+    }, []);
+    if (!result) return Loading ? createElement(Loading) : null;
+    if ('error' in result) throw result.error;
+    return createElement(result.component, props);
+  }
+
+  function Panel(props: Props) {
+    // Keep the same parent for this mount so later renders retain form state.
+    const [Mounted] = useState<ComponentType<Props>>(() => ready ?? Cold);
+    return createElement(Mounted, props);
+  }
+  return { Panel, load };
 }
