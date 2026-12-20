@@ -14,7 +14,7 @@ Wildz is an open-source 3D creature collecting game for mobile and desktop brows
 
 [![CI](https://github.com/kojibai/wildz.quest/actions/workflows/ci.yml/badge.svg)](https://github.com/kojibai/wildz.quest/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](LICENSE)
-[![Receiz SDK](https://img.shields.io/badge/Receiz%20SDK-130.1.0-6f42c1.svg)](https://www.npmjs.com/package/@receiz/sdk)
+[![Receiz SDK](https://img.shields.io/badge/Receiz%20SDK-130.2.0-6f42c1.svg)](https://www.npmjs.com/package/@receiz/sdk)
 [![Next.js](https://img.shields.io/badge/Next.js-15-black.svg)](https://nextjs.org/)
 
 > Wildz is both a product and a reference implementation. The game is the product; the repository is the evidence that the Receiz application model can be reshaped into something genuinely different without replacing its proof authority.
@@ -28,11 +28,11 @@ It demonstrates four layers working together:
 | Layer | What Wildz uses it for | Authority boundary |
 |---|---|---|
 | [Receiz Commerce Kit](https://github.com/kojibai/Receiz-commerce) | The forkable application kernel and original commerce architecture | Starting point, not a runtime dependency |
-| `@receiz/sdk@130.1.0` | Identity, proof objects, durable subjects, authority sessions, durable execution, recipient resolution, and executable Phi value rails | The typed application/runtime boundary |
-| `@receiz/mcp-server@130.1.0` | Capability inspection and authorized operator workflows | Tooling only; it cannot manufacture proof or authority |
-| `@receiz/ai-skills@130.1.0` plus the checked-in Wildz skills | Proof-aware build, market, and release procedures for coding agents | Operating guidance only; verification still wins |
+| `@receiz/sdk@130.2.0` | Identity, proof objects, durable subjects, authority sessions, durable execution, recipient resolution, and executable Phi value rails | The typed application/runtime boundary |
+| `@receiz/mcp-server@130.2.0` | Capability inspection and authorized operator workflows | Tooling only; it cannot manufacture proof or authority |
+| `@receiz/ai-skills@130.2.0` plus the checked-in Wildz skills | Proof-aware build, market, and release procedures for coding agents | Operating guidance only; verification still wins |
 
-All three Receiz packages resolve at exact version `130.1.0` from the public npm registry, with their published SHA-512 integrity values pinned by `pnpm-lock.yaml`. This release uses the retained v127 constitutional ruleset with the v130 package release, whose registry digest is `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest is `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`. The application contract in [`receiz.app.json`](receiz.app.json) selects artifact-first authority, declares the complete 60-operation V130 matrix, and explicitly disables database authority. See the [V124 runtime composition](docs/RECEIZ_V124_RUNTIME.md) for qualified Twin enrichment, proof memory, authority sessions, durable execution, replay/private additions, and MCP custody boundaries.
+All three Receiz packages resolve at exact version `130.2.0` from the public npm registry, with their published SHA-512 integrity values pinned by `pnpm-lock.yaml`. This release uses the retained v127 constitutional ruleset with the v130 package release, whose registry digest is `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest is `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`. The application contract in [`receiz.app.json`](receiz.app.json) selects artifact-first authority, declares the complete 60-operation V130 matrix, and explicitly disables database authority. See the [V124 runtime composition](docs/RECEIZ_V124_RUNTIME.md) for qualified Twin enrichment, proof memory, authority sessions, durable execution, replay/private additions, and MCP custody boundaries.
 
 V123 keeps that source-first continuity and adds exact proof-authority exchange, scope introspection, namespace resolution, Settlement/Reserve execution, and idempotent value-execution recovery to the retained V122 planning rails. Wildz uses only the exact SDK-custodied primitives that the published client exposes; missing durable application dependencies remain fail-closed instead of being recreated locally.
 
@@ -172,7 +172,7 @@ V121 exposes direct bearer transfer preview, instrument issue, inspection, claim
 
 ## Release status
 
-Wildz **13.0.0** uses installed worker `v13.0.0-r1` and the coordinated Receiz `130.1.0` toolchain. See the [release notes](docs/release/v13.0.0.md), [complete source ledger](docs/release/v13.0.0-ledger.md), [test results and limits](docs/release/v13.0.0-qualification.md) and [v130 integration record](docs/release/receiz-v130-integration.md).
+Wildz **13.0.0** uses installed worker `v13.0.0-r1` and the coordinated Receiz `130.2.0` toolchain. See the [release notes](docs/release/v13.0.0.md), [complete source ledger](docs/release/v13.0.0-ledger.md), [test results and limits](docs/release/v13.0.0-qualification.md) and [v130 integration record](docs/release/receiz-v130-integration.md).
 
 Read the [v12.0.0 release notes](docs/release/v12.0.0.md), [v11.0.0 release notes and complete source ledger](docs/release/v11.0.0.md), [v10.1.0 release notes and complete post-v10.0.0 commit ledger](docs/release/v10.1.0.md), [v10.0.0 release recap](docs/release/v10.0.0.md), [v128 integration evidence](docs/release/receiz-v128-integration.md), [game-image verification boundaries](docs/game-image-export-verification.md), and [changelog](CHANGELOG.md).
 

@@ -1,4 +1,4 @@
-// Adapted from Receiz v130.1.0 app/lib/offline/deferredHistory.ts. Keep in sync with the pinned SDK.
+// Adapted from Receiz v130.2.0 app/lib/offline/deferredHistory.ts. Keep in sync with the pinned SDK.
 import { sealHistoryId, verifySealAppend } from "../../../../node_modules/@receiz/sdk/dist/sealCrystalKai.js";
 import { indexedSealCrystal, type SealAppend } from "../../../../node_modules/@receiz/sdk/dist/sealCrystalStore.js";
 import { receizCurrentPinnedSignatureV4Roots } from "../../../../node_modules/@receiz/sdk/dist/verifier/roots.js";

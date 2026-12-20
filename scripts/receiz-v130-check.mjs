@@ -14,7 +14,7 @@ import {
 } from "@receiz/sdk";
 import { checkReceizIntegration } from "@receiz/sdk/compiler";
 
-const TARGET_PACKAGE_VERSION = "130.1.0";
+const TARGET_PACKAGE_VERSION = "130.2.0";
 const TARGET_RULESET_VERSION = "127.0.0";
 const TARGET_REGISTRY_DIGEST = "8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065";
 const TARGET_OPERATION_MATRIX_DIGEST = "90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0";

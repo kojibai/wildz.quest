@@ -1,6 +1,6 @@
-# Wildz and Receiz 130.1.0
+# Wildz and Receiz 130.2.0
 
-Wildz pins the public npm releases of `@receiz/sdk`, `@receiz/mcp-server` and `@receiz/ai-skills` to 130.1.0. The SDK and the full MCP package both resolve the same skills. The full MCP package resolves the application SDK. The published SDK now includes local Kai projection. Its Kai reader and recovery modules match the implementation Wildz previously patched into 130.0.0. Wildz uses the unmodified SDK. The 129.5.0 patch supplied identity projection verification, replay sealing, grant derivation and challenge binding now provided by the published SDK. Wildz consumes the public replay capture and its challenge callback.
+Wildz pins the unmodified public npm releases of `@receiz/sdk`, `@receiz/mcp-server` and `@receiz/ai-skills` to 130.2.0. Both tools resolve the same SDK and skills versions as the application. Existing signed files, identity custody, history and wire formats stay intact. Wildz continues to use the SDK's public replay capture and challenge callback.
 
 | Contract | Installed value |
 | --- | --- |
@@ -8,11 +8,19 @@ Wildz pins the public npm releases of `@receiz/sdk`, `@receiz/mcp-server` and `@
 | Registry | `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` |
 | 60 application operations | `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0` |
 | SDK compatibility | `>=130.0.0 <131.0.0` |
-| 715 public functions | `98f97191e2abcec23be498dcb40aad9fa478a4e22d51767cf452a8bb0817308c` |
+| 715 public functions | `77a2fe58d2f901a4763deb559d32824582914d59c4b171d830440f1bd58b5016` |
 | Full inventory | 437 client methods, 366 MCP tools, 43 skills |
 | Marketplace nonfinancial profile | 195 tools |
 
 [Thirteen actual checkout, custody and valuation schemas](receiz-v130-mcp-market-tools.json) come from the installed full MCP library. A desktop host has its own tool inventory. This upgrade applies to the Wildz repository. The original V123, V124, V125, V128 and V129 protocol identifiers and historical release records remain unchanged.
+
+## Recovery policy
+
+The live game starts the SDK's default `prepareReceizKai()` without waiting for it before rendering. This preserves the existing signed challenge, receipt recovery and reconnect path for players. Use the local projection for traversal and display. An unobserved interval earns no elapsed credit. No additional request, pairing prompt or proof generation runs on game entry.
+
+Version 130.2.0 also supports `prepareReceizKai({ ledgerOriginal })` in a separate reader. It takes the exact public Ledger Original and verifies both the enclosure and the signed statement. An Identity Record, game save, resumption receipt or projected Ledger row cannot substitute for that file. Recovery policy is fixed per JavaScript realm. Selecting local-only recovery in the game would disable hosted recovery for later actions in that realm.
+
+Keep each independent Ledger in its own reader. Reopen the strongest exact Original after a restart and verify the complete predecessor before continuing a local KaiSigil chain. This scope grants no authority over expiry, ownership or settlement. The SDK's peer example requires explicit pairing and approval by both holders. Wildz keeps its existing sharing controls.
 
 ## Runtime
 
@@ -26,7 +34,7 @@ Run `pnpm receiz:architecture-lock`, `pnpm receiz:check`, `pnpm receiz:conforman
 
 ## Interrupted submissions
 
-The 130.1.0 offline sealing guide documents local drafts for Receiz Record, Seal and Offline Studio. Custom Wildz screens remain responsible for their own drafts. The upgrade does not retry uncertain writes or turn local dialogue into verified history. A pending invitation can inform the next spoken answer only while it is visible to the same player at the same conversation head.
+The 130.2.0 offline sealing guide documents local drafts for Receiz Record, Seal and Offline Studio. Custom Wildz screens remain responsible for their own drafts. The upgrade does not retry uncertain writes or turn local dialogue into verified history. A pending invitation can inform the next spoken answer only while it is visible to the same player at the same conversation head.
 
 ## Disposable offline sealing
 

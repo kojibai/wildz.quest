@@ -1,6 +1,6 @@
 # Wildz Receiz SDK, MCP, and AI-skills contract
 
-Wildz pins `@receiz/sdk@130.1.0` as the application/runtime boundary and `@receiz/mcp-server@130.1.0` plus `@receiz/ai-skills@130.1.0` as development tooling. All three exact packages resolve from the public npm registry, and `pnpm-lock.yaml` pins their published SHA-512 integrity values. The release adopts the coordinated v130 registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`. No fork, package patch, third-party database, or external database is introduced.
+Wildz pins `@receiz/sdk@130.2.0` as the application/runtime boundary and `@receiz/mcp-server@130.2.0` plus `@receiz/ai-skills@130.2.0` as development tooling. All three exact packages resolve from the public npm registry, and `pnpm-lock.yaml` pins their published SHA-512 integrity values. The release adopts the coordinated v130 registry digest `8d0b5b839d02d9efbd4306cc99410595a183705c2670b76d2567eaaaade99065` and operation-matrix digest `90335baab542a0bcba812f1229effdde8245e0e63db3b69436055b2a794027a0`. No fork, package patch, third-party database, or external database is introduced.
 
 The packaged MCP runtime remains operator tooling, and the packaged AI skills remain doctrine for builders and agents. Neither outranks verified artifact continuity or server admission.
 
@@ -9,6 +9,10 @@ The repository-wide [Receiz-first engineering law](RECEIZ_FIRST_ENGINEERING.md) 
 Run MCP from an agent host with `pnpm exec receiz-mcp`. Public reads need no bearer token. Delegated writes require a Receiz-issued Connect/OIDC token supplied to the MCP process as `RECEIZ_ACCESS_TOKEN` or `RECEIZ_CONNECT_ACCESS_TOKEN`. Keep MCP imports out of `app/`, `src/`, client components, and browser bundles.
 
 V130 aligns complete source custody, first-seal ownership, deterministic coordinates, and verified append continuity. It retains the V125 lawful-action and edge-value tools with their original protocol names. Wildz retains the existing V124 runtime methods under the V130 package; historical proofs require no byte migration. Declaring an operation in the contract does not activate a new gameplay payout or authorize a database migration.
+
+### Offline Kai in a separate MCP host
+
+A standalone host can set `RECEIZ_KAI_LEDGER_ORIGINAL` to the absolute path of a held public Ledger Original before launch. Explicit signer or identity configuration takes precedence. Call `receiz_offline_kai_proof` with `{}` for the first proof and pass its full coordinate as `previousCoordinate` to continue. The host selects the file. The model cannot supply a path, clock, endpoint or trust root. Keep this local proof separate from the live game and wallet.
 
 ### Checking the installed release
 
@@ -26,7 +30,7 @@ V130 coordinates the SDK, MCP, AI manifests, ruleset, registry, operation matrix
 
 V124 remains source-first and non-breaking for Wildz: sealed proof objects remain authority, projections only accelerate distribution and restoration, and weaker partial projections cannot erase stronger verified fields.
 
-Run `pnpm receiz:check` to invoke the official v130 repository checker against package target `130.1.0` and verify the coordinated release, `127.0.0` ruleset, registry digest, 60-operation matrix, protocol limits, and authority flags. The command is also part of the release gate. A clean checker result confirms that the declared repository integration requirements have evidence; it is not a substitute for artifact verification, strict-live qualification, or remote mutation evidence.
+Run `pnpm receiz:check` to invoke the official v130 repository checker against package target `130.2.0` and verify the coordinated release, `127.0.0` ruleset, registry digest, 60-operation matrix, protocol limits, and authority flags. The command is also part of the release gate. A clean checker result confirms that the declared repository integration requirements have evidence; it is not a substitute for artifact verification, strict-live qualification, or remote mutation evidence.
 
 The command runs `scripts/receiz-v130-check.mjs`. The current matrix range is `>=130.0.0 <131.0.0`. V124/V125/V128 protocol schemas and historical application coordinates remain unchanged.
 
@@ -128,4 +132,4 @@ The [v130 integration record](release/receiz-v130-integration.md) records packag
 Historical HTTP compatibility remains disabled without a real explicitly
 configured compatibility host; no default Receiz route is invented.
 
-Receiz package release 130.1.0 retains constitutional ruleset 127.0.0; package and ruleset versions are deliberately distinct.
+Receiz package release 130.2.0 retains constitutional ruleset 127.0.0; package and ruleset versions are deliberately distinct.

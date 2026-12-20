@@ -1,4 +1,4 @@
-// Adapted from Receiz v130.1.0 app/lib/offline/deferredSeal.ts. Keep in sync with the pinned SDK.
+// Adapted from Receiz v130.2.0 app/lib/offline/deferredSeal.ts. Keep in sync with the pinned SDK.
 // Unsigned, local input only. Never replay a signed action or a network request.
 // This module also ships inside the self-contained Offline Studio.
 export type SealDownload = {
