@@ -1,9 +1,10 @@
+import { validSong } from "./wildz-radio";
 import { receizBase64UrlDecode, receizBase64UrlEncode } from "@receiz/sdk";
 import { readWildzPngPayloadChunks, withWildzPngPayloadChunk } from "./card-export";
 import { splitWildzPngEnvelope } from "../../lib/receiz/wildz-png-envelope";
 import { pageTitles, pageKinds, type JournalPage } from "./wilds-journal";
 
-export type BookPage=Pick<JournalPage,"at"|"kind"|"name"|"text"> & {media?:{type:string; data:string}};
+export type BookPage=Pick<JournalPage,"at"|"kind"|"name"|"text"|"song"> & {media?:{type:string; data:string}};
 export type JournalBook={schema:"wildz.journal.v1"; author:string; title:string; pages:BookPage[]; edition?:"print"};
 const keyword="wildz.journal.v1";
 export const journalMediaLimit=8*1024*1024;
@@ -20,8 +21,9 @@ function checkBook(book:JournalBook){
   if(book.pages.length>5000)throw Error(tooLarge);
   let size=0;
   for(const p of book.pages){
-    if(!p || typeof p!=="object" || Object.keys(p).some(k=>!["at","kind","name","text","media"].includes(k)) || !pageKinds.includes(p.kind) || !Number.isSafeInteger(p.at) || p.at<0 || p.at>8640000000000000 ||
+    if(!p || typeof p!=="object" || Object.keys(p).some(k=>!["at","kind","name","text","media","song"].includes(k)) || !pageKinds.includes(p.kind) || !Number.isSafeInteger(p.at) || p.at<0 || p.at>8640000000000000 ||
       !validString(p.text,8192) || (p.name!==undefined && !validString(p.name,160)))throw Error(invalid);
+    if(p.song!==undefined && (book.edition || !["photo","clip"].includes(p.kind) || !validSong(p.song)))throw Error(invalid);
     const media = p.media;
     // The visible PNG itself is the print. Never embed the private negative,
     // voice note, full caption, coordinates or another copy of the frame.
@@ -42,7 +44,7 @@ function checkBook(book:JournalBook){
 
 // A publication contains only the chosen pages. Never serialize a game card,
 // account, transcript collection, position, draft key, or another held book.
-export async function makeJournalBook(author:string,title:string,selection:readonly JournalPage[],read:(id:string)=>Promise<Blob|null>,edition?:"print"){
+export async function makeJournalBook(author:string,title:string,selection:readonly JournalPage[],read:(id:string)=>Promise<Blob|null>,edition?:"print",privateMemory=false){
   const pages:BookPage[]=[];
   let size=0;
   for(const p of selection){
@@ -51,6 +53,7 @@ export async function makeJournalBook(author:string,title:string,selection:reado
       continue;
     }
     const page:BookPage={at:p.at,kind:p.kind,name:p.name,text:p.text};
+    if(privateMemory && p.song)page.song=p.song;
     if(p.kind==="photo"||p.kind==="voice"||p.kind==="clip"){
       const blob=await read(p.id);
       if(!blob?.size)throw Error("This page is missing its recording or photograph.");
@@ -70,7 +73,7 @@ export function makeMemoryBook(author:string, page:JournalPage, read:(id:string)
   if(page.hasVoice && page.kind==="photo")pages.push({
     kind:"voice",id:page.id+":voice",text:"Voice caption",at:page.at,name:page.name
   });
-  return makeJournalBook(author,page.printTitle || page.name || pageTitles[page.kind],pages,read);
+  return makeJournalBook(author,page.printTitle || page.name || pageTitles[page.kind],pages,read,undefined,true);
 }
 
 export function journalMedia(page:Pick<BookPage,'media'>){

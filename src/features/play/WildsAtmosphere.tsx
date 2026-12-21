@@ -5,6 +5,7 @@ import { foliageWindForScene, wildsFieldForScene } from './use-wilds-foliage-bre
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { canopySeason, kaiCanopyDay, seasonalPollination } from "./wilds-kai-season";
+import { radioPulse } from "./wildz-radio-signal";
 import { twilightLights, stormStrength, showAmbientMotes, createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
 import type { PlayState } from "@/features/play/game-state";
 import { projectWildsBiome } from "@/features/play/wilds-biome";
@@ -244,7 +245,9 @@ function PollenDrift({ count, weather, speed, tint, submerged, room, player, int
       return;
     }
     const wind = foliageWindForScene(scene);
-    drift.seconds.value += Math.min(.05,delta);
+    const pulse = !intensity && !interior && weather==="pollen-drift" ? radioPulse(delta) : 0;
+    drift.opacity.value *= 1 + .13 * pulse;
+    drift.seconds.value += Math.min(.05,delta) * (1 + .09 * pulse);
     air.z += Math.min(.05, delta) * (weather === "pollen-drift" ? 3.5 : 2.4) * speed;
     const lift = 30 + 26 * Math.sin(air.z * .55);
     air.x = (wind?.x ?? 0) * lift;

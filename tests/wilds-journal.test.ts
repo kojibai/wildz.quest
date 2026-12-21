@@ -122,7 +122,8 @@ test("personal keepsakes seal each page and its original media, including both t
   const voice=new Blob(["private voice"],{type:"audio/mp4"});
   const clip=new Blob(["private film"],{type:"video/webm"});
   for(const kind of ["photo","clip","voice","note","conversation"] as const){
-    const item={...page,kind,id:"private-"+kind};
+    const item={...page,kind,id:"private-"+kind,...(kind==="photo"||kind==="clip"?
+      {song:{id:"field-1",artist:"Artist",title:"Field song",second:76}}:{})};
     const media=kind==="photo"?photo:kind==="clip"?clip:kind==="voice"?voice:undefined;
     const draft=(await lib.note(item,media,kind==="photo"?voice:undefined)).notes[0]!;
     const memory=await makeMemoryBook("keeper",draft,lib.readMedia);
@@ -143,3 +144,23 @@ test("personal keepsakes seal each page and its original media, including both t
   }
 });
 
+
+test("a private photograph keeps the song and playback time offline without publishing listening history", async()=>{
+  const {makeMemoryBook}=await import("../src/features/play/wilds-journal-book");
+  const song={id:"field-1",artist:"Artist",title:"Field song",second:76};
+  const input={...page,song};
+  const database=createMemoryWildzContinuityDatabase();
+  await journalLibrary("one",database).note(input,photo);
+  const reopened=journalLibrary("one",database);
+  const draft=(await reopened.read()).notes[0]!;
+  const book=await makeMemoryBook("one",draft,reopened.readMedia);
+  assert.deepEqual(readJournalPng(embedJournal(png,book)).pages[0]?.song,song);
+  assert.deepEqual(new Uint8Array(await (await reopened.readMedia(input.id))!.arrayBuffer()),png);
+  assert.equal((await journalLibrary("two",database).read()).notes.length,0);
+  const selected=await makeJournalBook("one","Selected",[input],reopened.readMedia);
+  const print=await makeJournalBook("one","Art",[input],reopened.readMedia,"print");
+  assert.equal(selected.pages[0]?.song,undefined);
+  assert.equal(print.pages[0]?.song,undefined);
+  assert.throws(()=>embedJournal(png,{...print,pages:[{...print.pages[0]!,song}]}));
+  assert.throws(()=>embedJournal(png,{...book,pages:[{...book.pages[0]!,song:{...song,second:-1}}]}));
+});

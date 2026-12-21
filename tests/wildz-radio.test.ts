@@ -1,0 +1,162 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GET } from "../app/api/wildz/radio/route";
+import { lyricAt, songTime, validSong, type Lines } from "../src/features/play/wildz-radio";
+import { connectRadio, companionSpeaking, heardAtShutter, radioPulse, bassEnvelope } from "../src/features/play/wildz-radio-signal";
+import { createWildsAudioRuntime, DEFAULT_WILDS_AUDIO_SETTINGS } from "../src/features/play/wilds-audio";
+import { projectWildsAudioScene } from "../src/features/play/wilds-audio-scene";
+
+const song={id:"track-101",title:"Field song",artist:"Artist",second:80};
+test("lyrics follow playback in either direction, including gaps and instrumental endings",()=>{
+  const lines:Lines=[[1000,"one"],[1600,"two"],[9600,"three"]];
+  assert.deepEqual([0,1000,1800,8100,9600,99999,1020].map(t=>lyricAt(lines,t)),["","one","two","","three","","one"]);
+  assert.equal(songTime(song.second),"1:20");
+  assert.ok(validSong(song));
+  assert.ok(!validSong({...song,id:"https://example.com"}));
+  assert.ok(!validSong({...song,second:-1}));
+});
+
+test("only the current explorer hears music at capture, and overlapping voices share one duck",()=>{
+  const changes:boolean[]=[];
+  const release=connectRadio({scope:"one",memory:()=>song,duck:on=>changes.push(on),pulse:()=>.4});
+  assert.equal(heardAtShutter("two"),undefined);
+  assert.deepEqual(heardAtShutter("one"),song);
+  companionSpeaking(true);companionSpeaking(true);companionSpeaking(false);companionSpeaking(false);
+  assert.deepEqual(changes,[false,true,false]);
+  assert.equal(radioPulse(.016),.4);
+  release();
+  assert.equal(heardAtShutter("one"),undefined);
+  assert.equal(radioPulse(.016),0);
+});
+
+test("drift follows the actual low end with one reusable buffer and bounded samples",()=>{
+  const buffers=new Set<Uint8Array>();
+  let samples=0;
+  const pulse=bassEnvelope({getByteFrequencyData(data:Uint8Array){buffers.add(data);data.fill(++samples===1?255:0);}} as AnalyserNode);
+  let peak=0;
+  for(let i=0;i<60;i++)peak=Math.max(peak,pulse(1/60));
+  assert.ok(peak>0 && peak<1);
+  assert.ok(pulse(.01)<peak*.1);
+  assert.ok(samples<=13);
+  assert.equal(buffers.size,1);
+});
+
+test("radio fades just the score, survives scene changes, and restores the latest mix",async()=>{
+  const levels:number[]=[];
+  const runtime=createWildsAudioRuntime(()=>({
+    currentTime:0,destination:{},resume:async()=>{},close:async()=>{},
+    createBufferSource:()=>({buffer:null,loop:false,onended:null,start(){},stop(){},connect(){},disconnect(){}}),
+    createGain(){
+      const id=levels.length;
+      levels.push(0);
+      const put=(v:number)=>{levels[id]=v;};
+      return {gain:{setValueAtTime:put,linearRampToValueAtTime:put,exponentialRampToValueAtTime:put},connect(){},disconnect(){}};
+    },
+    createOscillator:()=>assert.fail(),decodeAudioData:async()=>({})
+  }),async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(2)}));
+  const scene=projectWildsAudioScene({position:{x:80,z:80}});
+  await runtime.unlock();await runtime.setScene(scene);
+  const ambience=levels[1];
+  assert.ok(ambience && levels[0]);
+  runtime.setRadio(true);
+  assert.deepEqual(levels,[0,ambience]);
+  runtime.setSettings({...DEFAULT_WILDS_AUDIO_SETTINGS,music:.6});
+  assert.equal(levels[0],0);
+  await runtime.setScene({...scene,landmark:"mortal-arena",activity:"combat"});
+  assert.equal(levels[2],0);
+  runtime.setRadio(false);
+  assert.equal(levels[2],.6*DEFAULT_WILDS_AUDIO_SETTINGS.master);
+  await runtime.destroy();
+});
+
+test("radio shares a catalog read, limits media to catalog IDs, and passes through ranges without buffering",async()=>{
+  const saved=globalThis.fetch;
+  let reads=0,streams=0;
+  const original="https://receiz.com/api/storage/object?bucket=receiz-profile-originals&path=a.mp3";
+  const audio=new Uint8Array([1,2,3]);
+  globalThis.fetch=async(input,options)=>{
+    if(String(input)==="https://bjklock.com/music.json"){
+      reads++;
+      const row={...song,album:"One",lyrics:[[23,"opening"]],src:original,cover:"/song-art/one.jpg"};
+      return Response.json([row,{...row,id:"bad",src:"https://example.net/music"}]);
+    }
+    streams++;
+    assert.equal(String(input),original);
+    assert.equal(options?.redirect,"error");
+    assert.equal(new Headers(options?.headers).get("range"),"bytes=3-5");
+    return new Response(audio,{status:206,headers:{"content-type":"audio/mpeg","content-range":"bytes 3-5/12"}});
+  };
+  const get=(query="",range?:string)=>GET(new Request("https://wildz.quest/api/wildz/radio"+query,{headers:range?{Range:range}:{}}));
+  try{
+    const [list,lyrics]=await Promise.all([get(),get("?lyrics=track-101")]);
+    assert.equal(reads,1);
+    assert.deepEqual(await list.json(),[{id:song.id,title:song.title,artist:song.artist,album:"One",lyrics:true}]);
+    assert.deepEqual(await lyrics.json(),[[23,"opening"]]);
+    assert.equal((await get("?audio=bad")).status,404);
+    assert.equal((await get("?audio=track-101","bytes=0-2,4-6")).status,416);
+    assert.equal(streams,0);
+    const response=await get("?audio=track-101","bytes=3-5");
+    assert.equal(response.status,206);
+    assert.equal(response.headers.get("content-range"),"bytes 3-5/12");
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()),audio);
+    assert.equal(streams,1);
+  }finally{globalThis.fetch=saved;}
+});
+
+test("long sessions reuse one deck, release it on teardown and recover on a replaced context",async()=>{
+  const {createDeck}=await import("../src/features/play/wildz-radio-deck");
+  let elements=0,sources=0,connections=0;
+  class FakeAudio {
+    constructor(){elements++;}
+    paused=true;
+    currentTime=0;
+    onplaying?:()=>void;
+    play(){this.paused=false;this.onplaying?.();return Promise.resolve();}
+    pause(){this.paused=true;}
+    load(){}
+    removeAttribute(){}
+  }
+  const createContext=()=>{
+    const node=()=>({connect(){connections++;},disconnect(){connections--;}});
+    return Object.assign(new EventTarget(),{
+      state:"running",currentTime:0,
+      createGain:()=>({...node(),gain:{value:0,setTargetAtTime(){},cancelScheduledValues(){}}}),
+      createAnalyser:node,createMediaElementSource:()=>{sources++;return node();}
+    });
+  };
+  const local=new EventTarget();
+  const globals={window:local,document:local,Audio:FakeAudio};
+  const prior=Object.getOwnPropertyDescriptors(globalThis);
+  for(const [key,value] of Object.entries(globals))Object.defineProperty(globalThis,key,{value,configurable:true});
+  try{
+    let context=createContext();
+    let playing=false;
+    const deck=createDeck("owner",()=>({voiceContext:()=>context as unknown as import("../src/features/play/wilds-audio").WildsAudioContextLike,
+      setRadio:on=>{playing=on;}}),DEFAULT_WILDS_AUDIO_SETTINGS,{state(){},save(){},speech(){},next(){}});
+    const track={...song,album:"Album",lyrics:true};
+    for(let i=0;i<1000;i++){
+      deck.play({...track,id:"track-"+i},i);
+      assert.equal(heardAtShutter("owner")?.second,i);
+      deck.pause();
+      assert.equal(heardAtShutter("owner"),undefined);
+    }
+    assert.deepEqual({elements,sources,connections},{elements:1,sources:1,connections:3});
+    deck.play(track);
+    context.state="closed";context.dispatchEvent(new Event("statechange"));
+    assert.equal(playing,false);
+    context=createContext();
+    deck.play(track);
+    assert.equal(playing,true);
+    assert.deepEqual({elements,sources,connections},{elements:2,sources:2,connections:3});
+    deck.settings({...DEFAULT_WILDS_AUDIO_SETTINGS,muted:true});
+    assert.equal(deck.audio.paused,true);
+    deck.destroy();
+    assert.equal(connections,0);
+    assert.equal(heardAtShutter("owner"),undefined);
+  }finally{
+    for(const key of Object.keys(globals)){
+      if(prior[key])Object.defineProperty(globalThis,key,prior[key]!);
+      else Reflect.deleteProperty(globalThis,key);
+    }
+  }
+});

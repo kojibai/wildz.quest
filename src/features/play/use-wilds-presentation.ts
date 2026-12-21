@@ -378,11 +378,13 @@ export function useWildsPresentation({
     runtimeRef.current?.playEmbodied(sound);
   }, []);
 
+  const radioMixer = useCallback(() => runtimeRef.current, []);
   const voiceContext = useCallback(() => {
     const audio = runtimeRef.current?.voiceContext() as unknown as AudioContext | undefined;
     return audio?.state === "running" ? audio : null;
   }, []);
   return {
+    radioMixer,
     voiceContext,
     audioSettings,
     setAudioSettings,

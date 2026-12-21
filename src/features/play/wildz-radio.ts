@@ -1,0 +1,33 @@
+export type SongMemory = { id:string; title:string; artist:string; second:number };
+export type Track = Omit<SongMemory,"second"> & {album:string; lyrics:boolean};
+export type Lines = [number,string][];
+
+export function validSong(song:SongMemory) {
+  return song && typeof song==="object" && Object.keys(song).sort().join(",")==="artist,id,second,title"
+    && typeof song.id==="string" && /^[a-zA-Z0-9_-]{1,128}$/.test(song.id)
+    && typeof song.title==="string" && !!song.title.trim() && song.title.length<=160
+    && typeof song.artist==="string" && !!song.artist.trim() && song.artist.length<=100
+    && Number.isSafeInteger(song.second) && song.second>=0 && song.second<86400;
+}
+
+export function songTime(seconds:number) {
+  const value=Math.floor(Math.max(0,seconds));
+  return Math.floor(value/60)+":"+String(value%60).padStart(2,"0");
+}
+
+// Cue times are milliseconds in the artist's catalog. Seek and resume use
+// the media clock directly, so a stalled connection can't advance the words.
+export function lyricAt(lines:Lines,ms:number) {
+  let lo=0,hi=lines.length;
+  while(lo<hi) {
+    const mid=(lo+hi)>>>1;
+    if(lines[mid]![0]<=ms)lo=mid+1;
+    else hi=mid;
+  }
+  const line=lines[lo-1];
+  return line && ms-line[0]<6500 ? line[1] : "";
+}
+
+export function radioUrl(id:string,part:"audio"|"cover"|"lyrics") {
+  return "/api/wildz/radio?"+part+"="+encodeURIComponent(id);
+}

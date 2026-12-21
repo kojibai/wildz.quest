@@ -22,6 +22,8 @@ import { filterSample, hushAudio, resonator, seededNoise } from "./voice-hush";
 import {createCallLeads, addressAudio, callAddress, callQuotation, pendingCallQuotation, installedCallAudio, packedCallAudio, packedCallEnd, type AddressFrame} from "./field-voice-pack";
 import { createFieldVoiceLookup, type FieldVoiceAudio } from "./field-voice-cache";
 
+import { companionSpeaking } from "./wildz-radio-signal";
+
 let sharedAudioContext: AudioContext | null = null;
 let activeSpeech: {
   assetId: string;
@@ -762,6 +764,7 @@ export function beginCreatureVoiceStream(
   const settle = (played: boolean) => {
     if (settled) return;
     settled = true;
+    if (started) companionSpeaking(false);
     signal.removeEventListener("abort", abort);
     if (activeSpeech?.abort === abort) activeSpeech = undefined;
     context?.removeEventListener?.("statechange", interrupted);
@@ -916,6 +919,7 @@ export function beginCreatureVoiceStream(
       source.start(startAt);
       if (!started) {
         started = true;
+        companionSpeaking(true);
         onStarted?.();
         const ttfaMs = firstTextAt ? Math.max(0, performance.now() - firstTextAt) : 0;
         window.dispatchEvent(new CustomEvent("wildz-creature-voice-latency", {

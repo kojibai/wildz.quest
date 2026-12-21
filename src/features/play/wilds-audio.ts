@@ -557,6 +557,22 @@ export function createWildsAudioRuntime(
     ambience = [];
   };
 
+  let radio=false;
+  const programVolume=(kind:"music"|"ambience")=>kind==="music" && radio ? 0 : settings.master*settings[kind];
+  function setRadio(playing:boolean) {
+    if(radio===playing)return;
+    radio=playing;
+    if(!context)return;
+    const now=context.currentTime;
+    for(const {kind,gain} of programSources) {
+      if(kind!=="music")continue;
+      holdGain(gain.gain,now,playing?settings.master*settings.music:0);
+      const target=programVolume(kind);
+      if(gain.gain.linearRampToValueAtTime)gain.gain.linearRampToValueAtTime(target,now+.32);
+      else gain.gain.setValueAtTime(target,now);
+    }
+  }
+
   const stopProgram = () => {
     programSources.forEach(({ source, gain }) => {
       try { source.stop(); } catch { /* The loop may already be stopped. */ }
@@ -636,10 +652,11 @@ export function createWildsAudioRuntime(
       if (!asset || !buffer || !context.createBufferSource || (asset.kind !== "music" && asset.kind !== "ambience")) continue;
       const source = context.createBufferSource();
       const gain = context.createGain();
-      const volume = Math.max(0.0001, settings.master * (asset.kind === "music" ? settings.music : settings.ambience));
+      const volume = Math.max(.0001,programVolume(asset.kind));
       source.buffer = buffer;
       source.loop = asset.loop;
-      if (!oldSources.length) fadeIn(gain.gain, now, next.crossfadeSeconds, volume);
+      if (radio && asset.kind==="music") gain.gain.setValueAtTime(0,now);
+      else if (!oldSources.length) fadeIn(gain.gain, now, next.crossfadeSeconds, volume);
       else {
         gain.gain.setValueAtTime(0.0001, now);
         gain.gain.exponentialRampToValueAtTime(volume, end);
@@ -651,7 +668,7 @@ export function createWildsAudioRuntime(
       programSources.push({ source, gain, kind: asset.kind });
     }
     oldSources.forEach(({ source, gain, kind }) => {
-      holdGain(gain.gain, now, settings.master * settings[kind]);
+      holdGain(gain.gain, now, programVolume(kind));
       if (gain.gain.value === 0 && gain.gain.linearRampToValueAtTime) gain.gain.linearRampToValueAtTime(0, end);
       else gain.gain.exponentialRampToValueAtTime(0.0001, end);
       try { source.stop(end); } catch { /* A completed loop needs no further cleanup. */ }
@@ -666,6 +683,7 @@ export function createWildsAudioRuntime(
 
   return {
     prepare,
+    setRadio,
     isPrepared: () => context !== null,
     isRunning: () => unlocked && !destroyed && !!context && (!context.state || context.state === "running"),
     // Reuse the gesture-unlocked stage. A caption never constructs or resumes audio.
@@ -707,6 +725,7 @@ export function createWildsAudioRuntime(
           gain.gain.setValueAtTime(Math.min(.35, sound.gain * settings.master * (sound.group === "effects" ? settings.effects : settings.ambience)),context!.currentTime);
         });
         programSources.forEach(({ gain, kind }) => {
+          if (kind==="music" && radio) return;
           if (previous.master === settings.master && previous[kind] === settings[kind]) return;
           const now = context!.currentTime;
           const volume = Math.max(.0001, settings.master * settings[kind]);

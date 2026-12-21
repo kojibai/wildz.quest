@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { heardAtShutter } from "./wildz-radio-signal";
+import type { SongMemory } from "./wildz-radio";
 import { addAfterEffect } from "@react-three/fiber";
 import Image from "next/image";
 import { Camera, Video, Square, X, BookOpen, Mic, Check } from "lucide-react";
@@ -85,7 +87,7 @@ export function WildsJournalCamera({owner,card,close}:{owner:string;card?:Portab
   const [saving,setSaving]=useState(false);
   const task=useRef<AbortController|null>(null);
   useEffect(()=>()=>task.current?.abort(),[]);
-  async function keep(kind:"photo"|"clip", capture:(signal:AbortSignal)=>Promise<Blob>){
+  async function keep(kind:"photo"|"clip", at:number, song:SongMemory|undefined, capture:(signal:AbortSignal)=>Promise<Blob>){
     if(task.current)return;
     const action=task.current=new AbortController();
     setSaving(true);setMessage("");
@@ -93,7 +95,7 @@ export function WildsJournalCamera({owner,card,close}:{owner:string;card?:Portab
       const data=await capture(action.signal);
       if(action.signal.aborted)return;
       const {journalLibrary}=await import("./wilds-journal-library");
-      await journalLibrary(owner).keep({id:crypto.randomUUID(),at:Date.now(),kind,...companionCredit(card),
+      await journalLibrary(owner).keep({id:crypto.randomUUID(),at,kind,...(song?{song}:{}),...companionCredit(card),
         text:(kind==="photo"?"A still moment":"A glimpse of the wilds")+(card?" with "+card.manifest.name:"")},data);
       setMessage("Kept in your journal");
     }catch{setMessage("Couldn’t keep this memory. Check device storage and try again.");}
@@ -103,8 +105,9 @@ export function WildsJournalCamera({owner,card,close}:{owner:string;card?:Portab
     const canvas=document.querySelector<HTMLCanvasElement>(".wilds-canvas-wrap canvas");
     if(!canvas)return;
     setMessage("");
-    if(movie)void recorder.start(canvas,clip=>void keep("clip",async()=>clip));
-    else void keep("photo",signal=>photograph(canvas,signal));
+    const at=Date.now(),song=heardAtShutter(owner);
+    if(movie)void recorder.start(canvas,clip=>void keep("clip",at,song,async()=>clip));
+    else void keep("photo",at,song,signal=>photograph(canvas,signal));
   };
   const busy=recorder.recording || recorder.pending || saving;
   return <div className={styles.camera} role="group" aria-label="Journal camera">
@@ -196,12 +199,12 @@ export function WildsMomentShutter({owner,card,available,allowed,player,outside,
     if(!canvas){setMessage("Face the world and try again.");return;}
     const task=active.current=new AbortController();
     setMessage("");setCapturing(true);
-    const at=Date.now();
+    const at=Date.now(),song=heardAtShutter(owner);
     try{
       const photo=await photograph(canvas,task.signal);
       if(task.signal.aborted)return;
       const place=outside?describeWildsPoint(player):"Within an inner world";
-      setShot({photo,page:{at,id:crypto.randomUUID(),kind:"photo",...companionCredit(card),
+      setShot({photo,page:{at,...(song?{song}:{}),id:crypto.randomUUID(),kind:"photo",...companionCredit(card),
         position:outside?readWorldPoint(player)??undefined:undefined,place,
         text:place+(card?" with "+card.manifest.name:"")}});
     }catch{if(!task.signal.aborted)setMessage("Couldn't take that shot. Try again.");}

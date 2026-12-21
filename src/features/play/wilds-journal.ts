@@ -9,6 +9,7 @@ export const pageKinds = ["arrival","evolution","milestone","trail","note","conv
 export type PageKind = typeof pageKinds[number];
 export type JournalPage = {
   id:string; at:number; kind:PageKind; text:string; name?:string; companion?:string;
+  song?:import("./wildz-radio").SongMemory;
   // Private capture context, excluded from every published edition.
   originalDigest?:string; hasVoice?:boolean; place?:string; printTitle?:string; position?:import("./wilds-world-frame").WorldPoint;
 };

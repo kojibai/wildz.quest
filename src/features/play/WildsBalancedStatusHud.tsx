@@ -44,6 +44,7 @@ export function WildsBalancedStatusHud({
 }: {
   camera?: ReactNode;
   audio: {
+    radio?: import("./WildsAudioSettings").RadioOptions;
     onChange: (settings: WildsAudioSettingsValue) => void;
     onUnlock: () => void;
     ready: boolean;
@@ -138,7 +139,8 @@ export function WildsBalancedStatusHud({
           <small>BEAT:STEP:PULSE</small>
           <span>{kaiMoment.latticeCoordinate}</span>
         </button>
-        <WildsAudioSettings
+        <WildsAudioSettings key={audio.radio?.scope}
+          radio={audio.radio}
           onChange={audio.onChange}
           onUnlock={audio.onUnlock}
           ready={audio.ready}

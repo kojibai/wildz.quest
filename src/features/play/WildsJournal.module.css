@@ -182,3 +182,11 @@
 .print canvas{max-width:100%;max-height:44dvh;width:auto;height:auto;box-shadow:0 6px 14px #0006}
 .print input{text-align:center}
 
+.paper .soundtrack {
+  display: block;
+  padding: .75em 0;
+  border-top: 1px solid #815b2a38;
+  color: #705432;
+  font: italic 15px/1.5 Georgia, serif;
+  overflow-wrap: anywhere;
+}

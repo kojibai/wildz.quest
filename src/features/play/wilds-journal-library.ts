@@ -58,6 +58,8 @@ export function journalLibrary(owner:string, database:WildzContinuityDatabase=de
           const note=shelf?.notes.find(n=>n.id===id);
           const first=book.pages[0]!;
           if(!note || !shelf || book.edition || first.at!==note.at || first.kind!==note.kind ||
+            first.song?.id!==note.song?.id || first.song?.title!==note.song?.title ||
+            first.song?.artist!==note.song?.artist || first.song?.second!==note.song?.second ||
             first.text!==note.text || first.name!==note.name || book.pages.length!==(note.hasVoice?2:1) ||
             (note.hasVoice && book.pages[1]?.kind!=="voice"))throw Error("wildz_memory_mismatch");
           if(note.originalDigest && note.originalDigest!==opened.sealedArtifactSha256)throw Error("wildz_memory_already_signed");

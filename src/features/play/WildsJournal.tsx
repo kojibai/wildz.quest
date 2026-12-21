@@ -10,6 +10,7 @@ import {journalRecovery,signJournal,type JournalNotice} from "./wilds-journal-re
 import type { PortableCardAsset } from "./portable-card";
 import type { WildsJourneyMemory } from "./wilds-journey";
 
+import { songTime } from "./wildz-radio";
 import { companionCredit, journalTimeline, pageTitles, type JournalPage } from "./wilds-journal";
 import { journalLibrary, journalChanged } from "./wilds-journal-library";
 import { makeJournalBook, embedJournal, type BookPage } from "./wilds-journal-book";
@@ -41,6 +42,7 @@ function Reader({page,load,gesture}:{page:BookPage & {id?:string};load:(id:strin
     {page.name && <h4>{page.name}</h4>}
     <MemoryMedia page={page} load={load}/>
     <p>{page.text}</p>
+    {page.song && <small className={styles.soundtrack}>♫　{page.song.title} · {page.song.artist}　{songTime(page.song.second)}</small>}
 
     <div aria-hidden="true">✦</div>
   </article>;

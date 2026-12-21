@@ -5760,6 +5760,7 @@ export function PlayCampaign({
               allowed={canUseWorldStage} card={activeAsset ?? undefined} player={state.player}
               outside={state.siteSpace.spaceId==="wildz.space.outer.v1"} onRead={()=>setRequestedCommand("journal")}/>}
               audio={{
+                radio:{scope:journalScope,mixer:presentation.radioMixer,showLine:worldVisible && worldInteractionEnabled && !worldOverlayState.panelKey && !journalCamera && !continuousBuilder.open && !burrowBuilder.open && !creationOpen},
                 onChange: (settings) => { if (canUseWorldStage()) presentation.setAudioSettings(settings); },
                 onUnlock: () => { if (canUseWorldStage()) void presentation.unlockAudio(); },
                 ready: presentation.audioReady,

@@ -17,3 +17,9 @@ The local adaptations of deferredSeal and deferredHistory come from the Receiz a
 ## Display and offers
 
 A profile can feature up to three deliberately chosen framed previews. Publishing re-encodes the visible print into a bounded thumbnail. It never includes the original document, voice, exact position, account, or private caption. An offer identifies the exact signed print by digest. Deliver the proposal through the existing private Receiz market conversation. A proposal alone conveys no payment, purchase, creature listing or ownership change.
+
+## Wildz Radio
+
+When the player takes a photograph or starts a clip, the camera samples the active explorer's audible song once. Keep the catalog ID, title, artist and whole second in the private draft and individual keepsake. A silent, muted, interrupted or unavailable radio contributes nothing. Caption edits and later song changes cannot change the captured credit.
+
+The existing journal document reader validates the optional credit with the page. A private credit describes a listening moment. It carries no track bytes, lyrics, playback URL or ownership claim. Reading a book requires no music service. Keep the credit out of prints, profile previews and selected anthologies. A held original remains byte-for-byte intact when explicitly shared.

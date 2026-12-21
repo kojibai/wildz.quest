@@ -5,7 +5,7 @@ import type { WildsChallenge } from "./multiplayer-challenge";
 import type { WildsPresence } from "./multiplayer-core";
 import type { PvpCard } from "./pvp-battle-engine";
 import type { WildsMultiplayerController } from "./use-wilds-multiplayer";
-import { DEFAULT_WILDS_AUDIO_SETTINGS } from "./wilds-audio";
+import { createWildsAudioRuntime, DEFAULT_WILDS_AUDIO_SETTINGS } from "./wilds-audio";
 import { WildsAudioSettings } from "./WildsAudioSettings";
 import { WildsMultiplayer } from "./WildsMultiplayer";
 import { usePlayModalLifecycle } from "./use-play-modal-lifecycle";
@@ -53,6 +53,12 @@ export function BalancedStatusHudBrowserFixture() {
   const [escapeRevision, setEscapeRevision] = useState<number | null>(null);
   const [pollRevision, setPollRevision] = useState(0);
   const [selectedPlayer, setSelectedPlayer] = useState<WildsPresence | null>(null);
+  const runtime=useRef<ReturnType<typeof createWildsAudioRuntime>|null>(null);
+  useEffect(()=>{
+    const mixer=createWildsAudioRuntime(()=>new AudioContext() as unknown as import("./wilds-audio").WildsAudioContextLike);
+    runtime.current=mixer;
+    return ()=>{runtime.current=null;void mixer.destroy();};
+  },[]);
   const [audio, setAudio] = useState(DEFAULT_WILDS_AUDIO_SETTINGS);
   const originRef = useRef<HTMLElement | null>(null);
   const modalOwned = challenge !== null;
@@ -128,7 +134,9 @@ export function BalancedStatusHudBrowserFixture() {
         multiplayer={multiplayer as WildsMultiplayerController}
         position={{ x: 0, z: 0 }}
       />
-      <WildsAudioSettings onChange={setAudio} onUnlock={() => {}} ready settings={audio} />
+      <div className="wilds-left-instrument-home" style={{position:"relative",inset:"auto"}}>
+        <WildsAudioSettings radio={{scope:"fixture",mixer:()=>runtime.current,showLine:!modalOwned}} onChange={setAudio} onUnlock={()=>void runtime.current?.unlock()} ready settings={audio}/>
+      </div>
       <button onClick={() => setChallenge(fixtureChallenge)} type="button">Receive fixture challenge</button>
     </div>
     <output data-poll-revision={pollRevision} id="fixture-poll-revision">Polls: {pollRevision}</output>
