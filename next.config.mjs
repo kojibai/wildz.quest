@@ -8,11 +8,12 @@ import {isolateMarketValueWorker} from './scripts/market-value-worker-bundle.mjs
 
 const root = dirname(fileURLToPath(import.meta.url));
 
-export function contentSecurityPolicy(environment) {
+export function contentSecurityPolicy(environment, game = false) {
+  const music = game ? " https://m4s3cyatbgcduvfo.public.blob.vercel-storage.com/catalog/v1/" : "";
   const scripts = environment === "development"
     ? "script-src 'self' blob: 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'"
     : "script-src 'self' blob: 'unsafe-inline' 'wasm-unsafe-eval'";
-  return `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https:; ${scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self' blob:`;
+  return `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https:; ${scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self' blob:${music}`;
 }
 
 const securityHeaders = [
@@ -125,7 +126,8 @@ const nextConfig = {
         source,
         headers: [
           { key: "Permissions-Policy", value: source === "/" ? "camera=(self), microphone=(self), geolocation=()" : "camera=(self), microphone=(), geolocation=()" },
-          { key: "Content-Security-Policy", value: contentSecurityPolicy(process.env.NODE_ENV) + "; frame-src 'self' https://receiz.com" }
+          { key: "Content-Security-Policy", value: contentSecurityPolicy(process.env.NODE_ENV, source === "/")
+            + "; frame-src 'self' https://receiz.com" }
         ]
       })),
       {

@@ -1,5 +1,5 @@
 import { bassEnvelope, connectRadio } from "./wildz-radio-signal";
-import { radioUrl, type SongMemory, type Track } from "./wildz-radio";
+import { publicRecording, radioUrl, type SongMemory, type Track } from "./wildz-radio";
 import type { RadioOptions } from "./WildsAudioSettings";
 import type { WildsAudioSettings } from "./wilds-audio";
 
@@ -89,7 +89,7 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
     audio.pause();
     change("error");
   }
-  function play(next:Track,second=0){
+  function play(next:Track,second=0,relay=false){
     if(disposed || !level())return;
     const request=++sequence;
     const context=mixer()?.voiceContext() as unknown as AudioContext|null;
@@ -107,19 +107,33 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
       }
       graph??=wire(context);
       change("tuning");
-      if(track?.id!==next.id || audio.error){
+      const direct=publicRecording(next.catalogKey);
+      if(relay || track?.id!==next.id || audio.error){
         track=next;
-        audio.src=radioUrl(next.id,"audio");
+        if(!audio.crossOrigin)audio.crossOrigin="anonymous";
+        audio.src=(!relay && direct) || radioUrl(next.id,"audio");
       }
+      // A failed stream can report both an error event and a rejected play.
+      // Only the current request may retry, once, using the same element.
+      const recover=()=>{
+        if(sequence!==request)return;
+        if(!relay && direct && audio.src===direct && !document.hidden && level()){
+          play(next,audio.currentTime||second,true);
+        }else fail();
+      };
+      audio.onerror=()=>{if(audio.error)recover();};
       audio.currentTime=second;
-      void audio.play().catch(()=>{if(sequence===request)fail();});
+      void audio.play().catch(error=>{
+        if(sequence!==request)return;
+        if(audio.error || error?.name==="NotSupportedError")recover();
+        else fail();
+      });
     }catch{fail();}
   }
   function listen(){
     audio.onplaying=()=>{if(!audio.paused)change("playing");};
     audio.onwaiting=()=>{if(!audio.paused)change("tuning");};
-    audio.onerror=()=>{if(audio.error)fail();};
-    audio.onpause=()=>{if(audio.paused && !audio.ended && playing)pause();};
+    audio.onpause=()=>{if(audio.paused && !audio.ended && !audio.error && playing)pause();};
     audio.onended=()=>{if(audio.ended){change("idle");events.next();}};
   }
   listen();

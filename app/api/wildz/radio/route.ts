@@ -1,4 +1,4 @@
-import { validSong, type Lines, type Track } from "../../../../src/features/play/wildz-radio";
+import { publicRecording, RADIO_CATALOG, validSong, type Lines, type Track } from "../../../../src/features/play/wildz-radio";
 
 const origin="https://bjklock.com";
 type Entry={track:Track; audio:URL; cover:URL|null; lyrics:Lines};
@@ -12,7 +12,7 @@ function media(value:unknown,cover=false) {
     const url=new URL(value,origin);
     if(url.username || url.password)return null;
     if(url.origin===origin && cover && url.pathname.startsWith("/song-art/"))return url;
-    if(url.origin==="https://m4s3cyatbgcduvfo.public.blob.vercel-storage.com" && url.pathname.startsWith("/catalog/v1/"))return url;
+    if(url.href.startsWith(RADIO_CATALOG))return url;
     if(url.origin==="https://receiz.com" && /^\/api\/(storage\/object|profile\/(showcase\/imported-source|originals\/media)|proof-material\/packages\/[a-f0-9]{64}\/artifact)$/.test(url.pathname))return url;
   } catch { /* Ignore an individual malformed asset. */ }
   return null;
@@ -32,7 +32,12 @@ async function readCatalog() {
       if(Array.isArray(line) && Number.isSafeInteger(line[0]) && line[0]>=(lyrics.at(-1)?.[0]??0)
         && typeof line[1]==="string" && line[1].length<=512)lyrics.push([line[0],line[1]]);
     }
-    catalog.set(id,{track:{id,title,artist,album,lyrics:lyrics.length>0},audio,cover:media(row.cover,true),lyrics});
+    const track:Track={id,title,artist,album,lyrics:lyrics.length>0};
+    // Only exact public catalog files can stream directly. Receiz originals
+    // and signed/query-bearing URLs stay behind the ID-based range reader.
+    const key=audio.href.slice(RADIO_CATALOG.length,-4);
+    if(publicRecording(key)===audio.href)track.catalogKey=key;
+    catalog.set(id,{track,audio,cover:media(row.cover,true),lyrics});
   }
   if(!catalog.size)throw Error("catalog");
   return catalog;

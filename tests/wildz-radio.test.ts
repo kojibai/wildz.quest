@@ -1,12 +1,28 @@
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GET } from "../app/api/wildz/radio/route";
-import { lyricAt, songTime, validSong, type Lines } from "../src/features/play/wildz-radio";
+import { lyricAt, publicRecording, RADIO_CATALOG, songTime, validSong, type Lines } from "../src/features/play/wildz-radio";
 import { connectRadio, companionSpeaking, heardAtShutter, radioPulse, bassEnvelope } from "../src/features/play/wildz-radio-signal";
 import { createWildsAudioRuntime, DEFAULT_WILDS_AUDIO_SETTINGS } from "../src/features/play/wilds-audio";
 import { projectWildsAudioScene } from "../src/features/play/wilds-audio-scene";
 
 const song={id:"track-101",title:"Field song",artist:"Artist",second:80};
+const catalogKey="a".repeat(64);
+const direct=RADIO_CATALOG+catalogKey+".mp3";
+
+test("the game permits only the public catalog prefix for direct music",async()=>{
+  const config=(await import(pathToFileURL("next.config.mjs").href)).default as {
+    headers():Promise<{source:string;headers:{key:string;value:string}[]}[]>
+  };
+  const rules=await config.headers();
+  const music=rules.filter(rule=>rule.headers.some(h=>h.key==="Content-Security-Policy" && h.value.includes(RADIO_CATALOG)));
+  assert.deepEqual(music.map(r=>r.source),["/"]);
+  assert.ok(music[0]?.headers.some(h=>h.value.includes("media-src 'self' blob: "+RADIO_CATALOG+";")));
+  assert.equal(publicRecording(catalogKey),direct);
+  for(const key of [direct,catalogKey+"?token",catalogKey+"/../",catalogKey.slice(1),"X".repeat(64)])
+    assert.equal(publicRecording(key),undefined);
+});
 test("lyrics follow playback in either direction, including gaps and instrumental endings",()=>{
   const lines:Lines=[[1000,"one"],[1600,"two"],[9600,"three"]];
   assert.deepEqual([0,1000,1800,8100,9600,99999,1020].map(t=>lyricAt(lines,t)),["","one","two","","three","","one"]);
@@ -78,7 +94,8 @@ test("radio shares a catalog read, limits media to catalog IDs, and passes throu
     if(String(input)==="https://bjklock.com/music.json"){
       reads++;
       const row={...song,album:"One",lyrics:[[23,"opening"]],src:original,cover:"/song-art/one.jpg"};
-      return Response.json([row,{...row,id:"bad",src:"https://example.net/music"}]);
+      return Response.json([row,{...row,id:"bad",src:"https://example.net/music"},
+        {...row,id:"public",src:direct},{...row,id:"query",src:direct+"?token=private"}]);
     }
     streams++;
     assert.equal(String(input),original);
@@ -90,7 +107,8 @@ test("radio shares a catalog read, limits media to catalog IDs, and passes throu
   try{
     const [list,lyrics]=await Promise.all([get(),get("?lyrics=track-101")]);
     assert.equal(reads,1);
-    assert.deepEqual(await list.json(),[{id:song.id,title:song.title,artist:song.artist,album:"One",lyrics:true}]);
+    const entry={id:song.id,title:song.title,artist:song.artist,album:"One",lyrics:true};
+    assert.deepEqual(await list.json(),[entry,{...entry,id:"public",catalogKey},{...entry,id:"query"}]);
     assert.deepEqual(await lyrics.json(),[[23,"opening"]]);
     assert.equal((await get("?audio=bad")).status,404);
     assert.equal((await get("?audio=track-101","bytes=0-2,4-6")).status,416);
@@ -134,6 +152,24 @@ test("long sessions reuse one deck, release it on teardown and recover on a repl
     const deck=createDeck("owner",()=>({voiceContext:()=>context as unknown as import("../src/features/play/wilds-audio").WildsAudioContextLike,
       setRadio:on=>{playing=on;}}),DEFAULT_WILDS_AUDIO_SETTINGS,{state(){},save(){},speech(){},next(){}});
     const track={...song,album:"Album",lyrics:true};
+    deck.play({...track,catalogKey},13);
+    assert.equal(deck.audio.src,direct);
+    assert.equal(deck.audio.crossOrigin,"anonymous");
+    assert.deepEqual(heardAtShutter("owner"),{...song,second:13});
+    const trigger=deck.audio.onerror!;
+    Object.defineProperty(deck.audio,"error",{value:{code:2},configurable:true});
+    trigger.call(deck.audio,new Event("error"));
+    assert.equal(deck.audio.src,"/api/wildz/radio?audio=track-101");
+    assert.equal(deck.audio.currentTime,13);
+    Reflect.deleteProperty(deck.audio,"error");
+    deck.play({...track,id:"replacement",catalogKey});
+    Object.defineProperty(deck.audio,"error",{value:{code:2},configurable:true});
+    trigger.call(deck.audio,new Event("error"));
+    assert.equal(deck.audio.src,direct);
+    deck.pause();
+    deck.audio.onerror!.call(deck.audio,new Event("error"));
+    assert.ok(deck.audio.paused);
+    Reflect.deleteProperty(deck.audio,"error");
     for(let i=0;i<1000;i++){
       deck.play({...track,id:"track-"+i},i);
       assert.equal(heardAtShutter("owner")?.second,i);

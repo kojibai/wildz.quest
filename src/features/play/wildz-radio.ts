@@ -1,6 +1,14 @@
 export type SongMemory = { id:string; title:string; artist:string; second:number };
-export type Track = Omit<SongMemory,"second"> & {album:string; lyrics:boolean};
+export type Track = Omit<SongMemory,"second"> & {album:string; lyrics:boolean; catalogKey?:string};
 export type Lines = [number,string][];
+
+// Transport only. Never pass a catalog-supplied URL to the player, or put
+// delivery details in the explorer's private SongMemory.
+export const RADIO_CATALOG = "https://m4s3cyatbgcduvfo.public.blob.vercel-storage.com/catalog/v1/";
+
+export function publicRecording(key?:string) {
+  return key && /^[a-f0-9]{64}$/.test(key) ? RADIO_CATALOG+key+".mp3" : undefined;
+}
 
 export function validSong(song:SongMemory) {
   return song && typeof song==="object" && Object.keys(song).sort().join(",")==="artist,id,second,title"
