@@ -92,7 +92,7 @@ export function piece(origin: string, category: Category, pattern: number): Piec
     ...(secondary ? {contrast: tint(secondary,id.slice(6))} : {}), ...(profile ? {profile} : {}) };
 }
 
-export function collection(character: WildzCharacterGenesis) {
+export function collection(character: {digest:string; traits:Pick<WildzCharacterGenesis["traits"],"hair">}) {
   const styles: Piece[] = [];
   for (const [index, category] of categories.entries()) {
     const start = parseInt(character.digest.slice(index*4,index*4+4),16) % designs[category].length;

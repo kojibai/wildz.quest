@@ -49,7 +49,7 @@ function preparedPage(handle: string, delivered?: PublicWildzProfileRecord) {
     preparing.set(username, { record, work });
     try { return await work; }
     finally { if (preparing.get(username)?.work === work) preparing.delete(username); }
-  }, ["wildz-profile-page-v7", username], { revalidate: 60, tags: [`wildz-profile-page:${username}`] })();
+  }, ["wildz-profile-page-v8", username], { revalidate: 60, tags: [`wildz-profile-page:${username}`] })();
 }
 export const loadWildzProfilePageSeed = cache((handle: string) => preparedPage(handle));
 

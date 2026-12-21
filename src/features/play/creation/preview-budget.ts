@@ -16,7 +16,7 @@ export function creationQuote(result:CreationCompileResult):CreationResourceQuot
 /** Compile with the real owned ceiling, then bind the final plan to its exact
  * automatic allocation. Manual ceilings are never increased. No draft changes. */
 export async function compileCreationPreview(input:{definition:CreationDefinition;context:CreationCompileContext;owned:CreationResourceBudget;mode:'automatic'|'manual';current:()=>boolean;bindAutomaticBudget?:boolean;compile:(definition:CreationDefinition,context:CreationCompileContext,options:{bindAutomaticBudget:boolean})=>Promise<CreationCompileResult>}):Promise<{result:CreationCompileResult;budget:CreationResourceBudget}|null> {
- const context=groundCreationCompileContext(input.definition,input.context);
+ const context=groundCreationCompileContext(input.definition,input.context,'surface-preview');
  const budget=input.mode==='automatic'?input.owned:Object.fromEntries(Object.entries(input.context.budget).map(([kind,amount])=>[kind,Math.min(amount,input.owned[kind]||0)]));
  const bindAutomaticBudget=input.mode==='automatic'&&input.bindAutomaticBudget===true;
  let result=await input.compile(input.definition,{...context,budget},{bindAutomaticBudget});if(!input.current())return null;

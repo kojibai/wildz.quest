@@ -14,6 +14,8 @@ export async function GET(request:NextRequest) {
   const query=request.nextUrl.searchParams;
   const editions=query.getAll("edition");
   const discover=query.get("discover")==="1";
+  const cursor=query.get("cursor");
+  if(cursor!==null && !/^\d{1,20}$/.test(cursor))return unavailable(400);
   if((!editions.length && !discover) || editions.length>21 || editions.some(id=>!/^[a-f0-9]{64}$/.test(id)))return unavailable(400);
   let session;
   try {
@@ -25,10 +27,16 @@ export async function GET(request:NextRequest) {
   try {
     // Run the locator read alongside the original catalog request. An
     // unavailable index must not prevent legacy Studio recovery.
-    const hints=discover ? pushRedis(["SMEMBERS",studioLocatorKey(query.get("keyId")!)])
-      .then(ids=>Array.isArray(ids)?ids.filter(id=>typeof id==="string" && /^[a-f0-9]{64}$/.test(id)):[])
-      .catch(()=>[]) : null;
-    if(!editions.length)return Response.json({originals:[],hints:await hints},{headers});
+    const key=studioLocatorKey(query.get("keyId")!);
+    // Older installed clients expect all hints in one response. Updated
+    // clients traverse the same set in small batches, ignoring duplicates.
+    const hints=discover ? pushRedis(cursor===null?["SMEMBERS",key]:["SSCAN",key,cursor,"COUNT",512])
+      .then(result=>{
+        const [next,ids]=cursor!==null && Array.isArray(result)?result:[null,result];
+        const hints=Array.isArray(ids)?ids.filter(id=>typeof id==="string" && /^[a-f0-9]{64}$/.test(id)):[];
+        return {hints,next:typeof next==="string" && /^\d{1,20}$/.test(next)?next:null};
+      }).catch(()=>({hints:[],next:null})) : null;
+    if(!editions.length)return Response.json({originals:[],...await hints},{headers});
     const url=new URL("/api/sdk/v1/assets/studio",session.origin);
     for(const id of new Set(editions))url.searchParams.append("edition",id);
     const result=await fetch(url,{headers:{cookie:"receiz_session="+session.cookie},
@@ -37,7 +45,7 @@ export async function GET(request:NextRequest) {
       !result.headers.get("content-type")?.startsWith("application/json"))return unavailable(503);
     if(hints){
       const {originals}=await result.json();
-      return Response.json({originals,hints:await hints},{headers});
+      return Response.json({originals,...await hints},{headers});
     }
     return new Response(result.body,{headers:{...headers,"content-type":"application/json"}});
   } catch {return unavailable(503);}

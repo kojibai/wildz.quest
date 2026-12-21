@@ -1465,3 +1465,228 @@ test("Studio opens one hosted deposit on a double tap, reopens offline and stage
   assert.deepEqual([quotes,creates,checks,sends],[2,1,4,0]);
   ui.unmount();
 });
+
+test("Owned keeps verified pieces and the equipped look when another original cannot open",async()=>{
+  const {artifacts,encode,purchased}=await fixture();
+  const db=createMemoryWildzContinuityDatabase();
+  const store=wardrobeStore(db,artifacts);
+  await store.retain(scope,aliceHandle,purchased);
+  await store.saveEquipped(scope,aliceHandle,{outfit:first.id});
+  const next=pieces[4]!;
+  const order={state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:craftsmanship(next).cents,
+    purchaseId:"market:purchase:"+"4".repeat(64),transferId:"65555555-5555-4555-8555-555555555555",
+    receiptDigest:"a".repeat(64),amountPhiMicro:"3385"} as const;
+  const original=await encode(await styleDocument(next,order),next.id);
+  await store.retain(scope,aliceHandle,original);
+  const damaged="wildz:styles:original:"+original.artifactSha256;
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",purchased,damaged));
+  const reopened=wardrobeStore(db,artifacts);
+  const held=await reopened.loadCloset(scope,aliceHandle);
+  assert.deepEqual(held.pieces,[first]);
+  assert.deepEqual(held.equipped,{outfit:first});
+  assert.equal(held.incompleteLook,false);
+  assert.deepEqual([...held.unavailable],[next.id]);
+  assert.ok(held.issued.has(next.id));
+  await assert.rejects(reopened.saveEquipped(scope,aliceHandle,{cut:next.id}));
+  await assert.rejects(reopened.captureAppearance(scope,aliceHandle));
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",original,damaged));
+  assert.deepEqual((await reopened.loadCloset(scope,aliceHandle)).pieces,[first,next]);
+  await assert.rejects(reopened.loadCloset(scope,aliceHandle,AbortSignal.abort()),{name:"AbortError"});
+});
+
+test("Owned reuses only byte-identical verified originals and never follows an old head after a sale",async()=>{
+  const {artifacts,purchased,sold}=await fixture();
+  const db=createMemoryWildzContinuityDatabase();
+  const writer=wardrobeStore(db,artifacts);
+  await writer.retain(scope,aliceHandle,purchased);
+  let opens=0;
+  const reader=wardrobeStore(db,{async verifyAndOpen(file){
+    opens++;
+    return artifacts.verifyAndOpen(file);
+  }});
+  assert.deepEqual((await reader.loadCloset(scope,aliceHandle)).pieces,[first]);
+  let reads=0;
+  const transact=db.transaction.bind(db);
+  db.transaction=(stores,mode,run)=>{reads++;return transact(stores,mode,run);};
+  for(let i=0;i<50;i++)assert.deepEqual((await reader.loadCloset(scope,aliceHandle)).pieces,[first]);
+  assert.equal(reads,50,"one snapshot per reopen");
+  db.transaction=transact;
+  assert.equal(opens,1);
+  assert.deepEqual((await reader.loadCloset(scope,bobHandle)).pieces,[]);
+  await reader.saveEquipped(scope,aliceHandle,{outfit:first.id});
+  assert.equal(opens,2,"a command always opens the original");
+  const key="wildz:styles:original:"+purchased.artifactSha256;
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",{...purchased,exactBytesB64u:sold.exactBytesB64u},key));
+  const changed=await reader.loadCloset(scope,aliceHandle);
+  assert.equal(changed.incompleteLook,true);
+  assert.deepEqual(changed.pieces,[]);
+  await db.transaction(["meta"],"readwrite",tx=>tx.put("meta",purchased,key));
+  await writer.retain(scope,aliceHandle,sold);
+  assert.deepEqual((await reader.loadCloset(scope,aliceHandle)).pieces,[]);
+  assert.deepEqual((await wardrobeStore(db,artifacts).loadCloset(scope,aliceHandle)).pieces,[]);
+});
+
+test("recovery completes a paid order split between a held original and a later delivery",async()=>{
+  const {restoreStudio}=await import("../src/features/wardrobe/restore-studio");
+  const {artifacts,encode}=await fixture();
+  const db=createMemoryWildzContinuityDatabase(),store=wardrobeStore(db,artifacts);
+  const other=pieces[4]!;
+  const order={state:"committed",recipient:tailor,buyer:aliceHandle,
+    totalCents:craftsmanship(first).cents+craftsmanship(other).cents,
+    purchaseId:"market:purchase:"+"5".repeat(64),transferId:"65555555-5555-4555-8555-555555555555",
+    receiptDigest:"a".repeat(64),amountPhiMicro:"3385"} as const;
+  const held=await encode(await styleDocument(first,order),first.id);
+  await store.retain(scope,aliceHandle,held);
+  await store.saveEquipped(scope,aliceHandle,{outfit:first.id});
+  const recover=async(receiptDigest:string)=>{
+    const source=await encode(await styleDocument(other,{...order,receiptDigest}),other.id);
+    return restoreStudio(alice,aliceHandle,new AbortController().signal,store,async url=>{
+      const ids=new URL(String(url),"https://wildz.quest").searchParams.getAll("edition");
+      assert.ok(!ids.includes(first.id));
+      return Response.json({originals:ids.includes(other.id)
+        ? [{id:other.id,payloadSha256:source.payloadSha256,bytes:source.exactBytesB64u}]:[]});
+    });
+  };
+  assert.equal(await recover("b".repeat(64)),false);
+  assert.equal(await recover(order.receiptDigest),true);
+  const cold=await wardrobeStore(db,artifacts).loadCloset(scope,aliceHandle);
+  assert.deepEqual(cold.pieces,[first,other]);
+  assert.deepEqual(cold.equipped,{outfit:first});
+  assert.deepEqual(await db.read("meta","wildz:styles:original:"+held.artifactSha256),held);
+});
+
+test("a saved wing locates a missing purchase without an index but cannot grant it",async()=>{
+  const {restoreStudio}=await import("../src/features/wardrobe/restore-studio");
+  const {createOwnerPublicWildzProfile}=await import("../src/features/profile/public-profile");
+  const {inspiration}=await import("../src/features/wardrobe/atelier");
+  const {styleSet}=await import("../src/features/wardrobe/studio-catalog");
+  const {artifacts,encode}=await fixture();
+  const db=createMemoryWildzContinuityDatabase(),store=wardrobeStore(db,artifacts);
+  const wings=styleSet(alice.digest,inspiration(alice),{},new Set(),new Set(),16,undefined,()=>0).wings!;
+  const profile=createOwnerPublicWildzProfile({username:"alice",explorer:alice,look:{wings},assets:[]});
+  await store.recoverPublishedAppearance(scope,aliceHandle,profile,false);
+  assert.deepEqual((await store.loadCloset(scope,aliceHandle)).pieces,[]);
+  const order={state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:craftsmanship(wings).cents,
+    purchaseId:"market:purchase:"+"8".repeat(64),transferId:"65555555-5555-4555-8555-555555555555",
+    receiptDigest:"b".repeat(64),amountPhiMicro:"3385"} as const;
+  const original=await encode(await styleDocument(wings,order),wings.id);
+  let reads=0;
+  const recover=()=>restoreStudio(alice,aliceHandle,new AbortController().signal,store,async url=>{
+    const ids=new URL(String(url),"https://wildz.quest").searchParams.getAll("edition");
+    if(!ids.includes(wings.id))return Response.json({originals:[]});
+    reads++;
+    return Response.json({originals:[{id:wings.id,payloadSha256:original.payloadSha256,bytes:original.exactBytesB64u}]});
+  });
+  assert.equal(await recover(),true);
+  assert.equal(await recover(),false);
+  assert.equal(reads,1);
+  assert.deepEqual(await wardrobeStore(db,artifacts).readOpeningStyles(scope,aliceHandle),{wings});
+});
+
+test("Studio opens one indexed page and the worn item, without losing sort, off-page custody or legacy originals",async()=>{
+  const {sortEditions,pageSize}=await import("../src/features/wardrobe/studio-catalog");
+  const {piece}=await import("../src/features/wardrobe/styles");
+  const {artifacts,encode,purchased,sold}=await fixture();
+  const db=createMemoryWildzContinuityDatabase(),writer=wardrobeStore(db,artifacts);
+  await db.transaction(["meta"],"readwrite",async tx=>{
+    await tx.put("meta",purchased,"wildz:styles:original:"+purchased.artifactSha256);
+    await tx.put("meta",{[first.id]:purchased.artifactSha256},"wildz:styles:heads:"+alice.identityRef);
+  });
+  const base={source:0,sort:"featured",page:0,include:[]} as const;
+  assert.deepEqual((await writer.loadCloset(scope,aliceHandle,undefined,{...base,include:[]})).pieces,[first]);
+  await writer.saveEquipped(scope,aliceHandle,{outfit:first.id});
+  const editions=[first];
+  for(let i=0;i<40;i++){
+    const item=piece(alice.digest,i%2?"wings":"boots",1000+i);
+    const order={state:"committed",recipient:tailor,buyer:aliceHandle,totalCents:craftsmanship(item).cents,
+      purchaseId:"market:purchase:"+item.id,transferId:"65555555-5555-4555-8555-"+String(i).padStart(12,"0"),
+      receiptDigest:"b".repeat(64),amountPhiMicro:"3385"} as const;
+    const original=await encode(await styleDocument(item,order),item.id);
+    await writer.retain(scope,aliceHandle,original);
+    editions.push(item);
+  }
+  let opens=0;
+  const cold=wardrobeStore(db,{async verifyAndOpen(file){opens++;return artifacts.verifyAndOpen(file);}});
+  const recent=await cold.readStylePurchases(alice.identityRef,aliceHandle,undefined,true);
+  assert.equal(opens,3);
+  assert.deepEqual(recent.flatMap(order=>order.pieces.map(piece=>piece.id)),editions.slice(-3).map(piece=>piece.id));
+  opens=0;
+  const query={...base,include:[],page:2};
+  const page=await cold.loadCloset(scope,aliceHandle,undefined,query);
+  assert.equal(opens,pageSize+1);
+  assert.equal(page.shelf?.total,41);
+  assert.deepEqual(page.equipped,{outfit:first});
+  assert.deepEqual(page.shelf?.ids,editions.slice(24,36).map(p=>p.id));
+  assert.equal(page.issued.size,41);
+  await cold.loadCloset(scope,aliceHandle,undefined,query);
+  assert.equal(opens,pageSize+1);
+  for(const sort of ["price","rare"] as const){
+    const result=await cold.loadCloset(scope,aliceHandle,undefined,{...query,page:1,slot:"wings",sort,include:[editions[1].id]});
+    const wings=sortEditions(editions.filter(e=>e.category==="wings"),sort);
+    assert.equal(result.shelf?.filtered,20);
+    assert.deepEqual(result.shelf?.ids,wings.slice(12).map(e=>e.id));
+    assert.ok(result.pieces.some(p=>p.id===editions[1].id));
+  }
+  await writer.retain(scope,aliceHandle,sold);
+  const after=await cold.loadCloset(scope,aliceHandle,undefined,{...query,page:0});
+  assert.equal(after.shelf?.total,40);
+  assert.deepEqual(after.equipped,{});
+  assert.ok(!after.pieces.some(item=>item.id===first.id));
+  assert.equal((await cold.captureAppearance(scope,aliceHandle)).originals.length,40);
+});
+
+test("jumping to the millionth locator seeks into its block and reads only one page",async()=>{
+  const {shelfWindow}=await import("../src/features/wardrobe/wardrobe-index");
+  const total=1_000_000;
+  const blockCounts:Record<number,number>={};
+  for(let i=0;i<total;i+=1024)blockCounts[i/1024]=Math.min(1024,total-i);
+  let ranges=0;
+  const tx={
+    async get(_store:string,key:string){
+      if(key.endsWith(":totals"))return {seq:total,counts:{[aliceHandle+"/all"]:total}};
+      return key.startsWith("blocks:")?blockCounts:null;
+    },
+    async getAllByPrefix(_store:string,prefix:string,limit:number,after:string,skip:number){
+      ranges++;
+      assert.ok(skip<1024);
+      assert.equal(limit,12);
+      const start=Number(after.slice(prefix.length))+skip;
+      return Array.from({length:Math.min(limit,total-start)},(_,i)=>String(start+i+1));
+    }
+  } as unknown as import("../src/lib/storage/wildz-indexed-db").WildzContinuityTransaction;
+  const page=await shelfWindow(tx,"example",aliceHandle,alice.digest,{source:0,sort:"featured",page:83333,include:[]});
+  assert.deepEqual(page?.ids,["999997","999998","999999","1000000"]);
+  assert.equal(ranges,1);
+});
+
+test("sign-in discovery handles overlapping pages, complete orders across pages and a warm device",async()=>{
+  const {restoreStudio}=await import("../src/features/wardrobe/restore-studio");
+  const {piece}=await import("../src/features/wardrobe/styles");
+  const {artifacts,encode}=await fixture();
+  const db=createMemoryWildzContinuityDatabase(),store=wardrobeStore(db,artifacts);
+  const items=[piece(alice.digest,"wings",1032),piece(alice.digest,"boots",1027)];
+  const order={state:"committed",recipient:tailor,buyer:aliceHandle,
+    totalCents:items.reduce((n,p)=>n+craftsmanship(p).cents,0),
+    purchaseId:"market:purchase:"+"b".repeat(64),transferId:"65555555-5555-4555-8555-555555555555",
+    receiptDigest:"a".repeat(64),amountPhiMicro:"3385"} as const;
+  const rows=await Promise.all(items.map(async item=>{
+    const original=await encode(await styleDocument(item,order),item.id);
+    return {id:item.id,payloadSha256:original.payloadSha256,bytes:original.exactBytesB64u};
+  }));
+  const fetched:string[]=[];
+  const recover=()=>restoreStudio(alice,aliceHandle,new AbortController().signal,store,async url=>{
+    const params=new URL(String(url),"https://wildz.quest").searchParams;
+    const ids=params.getAll("edition");
+    if(params.has("discover")){
+      if(params.get("cursor")==="0")return Response.json({originals:[],hints:[items[0].id],next:"18181818181818181818"});
+      assert.equal(params.get("cursor"),"18181818181818181818");
+      return Response.json({originals:[],hints:items.map(item=>item.id),next:"0"});
+    }
+    fetched.push(...ids);
+    return Response.json({originals:rows.filter(row=>ids.includes(row.id))});
+  });
+  assert.ok(await recover());
+  assert.equal(await recover(),false);
+  assert.deepEqual(fetched,items.map(p=>p.id));
+  assert.deepEqual((await wardrobeStore(db,artifacts).loadCloset(scope,aliceHandle)).pieces,items);
+});

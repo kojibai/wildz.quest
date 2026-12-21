@@ -1,7 +1,7 @@
 import type { PublicWildzProfileRecord } from "./wildz-profile-record";
 import type { WildzProfilePageSeed } from "../../features/profile/profile-page-seed";
 import type { PublicWildzCard } from "../../features/profile/public-profile";
-import { verifyAnyWildsCard, type PortableCardAsset } from "../../features/play/portable-card";
+import type { PortableCardAsset } from "../../features/play/portable-card";
 import {cardPricePreview} from "./wildz-card-price-preview";
 import { calculateWildzMarketLocalSummaryV129 } from "../../features/market/wildz-market-value-local-v129";
 import { profileVaultCardImageUrl } from "../../features/profile/profile-vault-card";
@@ -9,6 +9,7 @@ import { availableWildzKai } from "./wildz-kai";
 import { publicWildzProfileCards, publicWildzProfileForDisplay } from "./wildz-profile-record";
 import { createWildzProfileVaultPacket } from "../../features/profile/profile-vault-packet";
 import { WILDZ_PROFILE_INITIAL_CARDS } from "../../features/profile/profile-viewport";
+import { verifiedProfileCard } from "./wildz-profile-card-revision";
 
 /** Every held card supplies a settled badge; only the first viewport needs
  * prepared charts and artwork. Never recover offscreen Originals before paint. */
@@ -24,13 +25,13 @@ export async function prepareWildzProfilePageSeed(record: PublicWildzProfileReco
   let vaultPacket = record.vaultPacket ?? record.vaultPreview ?? createWildzProfileVaultPacket(held);
   const prepared = await Promise.allSettled(record.profile.vault.slice(0, WILDZ_PROFILE_INITIAL_CARDS).map(async card => {
     const candidate = byId.get(card.id) ?? await readCard?.(card);
-    if (!candidate || candidate.id !== card.id || !verifyAnyWildsCard(candidate).ok) return null;
-    const artworkAsset = candidate;
+    const verified = candidate && verifiedProfileCard(card, record.publishedAt, candidate);
+    if (!verified) return null;
+    const { asset, artworkAsset } = verified;
     // Preview storage is optional. A failed cache write cannot discard a
     // verified Original, its value or the direct, revision-bound image URL.
     try { await prepareArtwork?.(artworkAsset); } catch { /* Render on demand. */ }
     const artwork = `${profileVaultCardImageUrl(card.id, record.handle)}&digest=${encodeURIComponent(artworkAsset.proof.digest)}`;
-    const asset = candidate.manifest.name === card.name && candidate.proof.digest === card.proofDigest ? candidate : null;
     // The image route already displays the latest verified public front. Reuse
     // that read when an older profile references another proof, without using
     // the different revision for values, custody or the carried Vault packet.

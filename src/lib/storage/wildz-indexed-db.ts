@@ -6,7 +6,7 @@ export interface WildzContinuityTransaction {
   getAllKeys?(store: WildzStoreName): Promise<IDBValidKey[]>;
   getAllKeysByPrefix?(store: WildzStoreName, prefix: string, limit: number): Promise<IDBValidKey[]>;
   /** Bounded string-key range; filtering happens before IndexedDB clones values. */
-  getAllByPrefix?<T>(store: WildzStoreName, prefix: string, limit: number): Promise<T[]>;
+  getAllByPrefix?<T>(store: WildzStoreName, prefix: string, limit: number, after?: string, skip?: number): Promise<T[]>;
   put<T>(store: WildzStoreName, value: T, key?: IDBValidKey): Promise<void>;
   delete(store: WildzStoreName, key: IDBValidKey): Promise<void>;
   /** Optional for in-memory adapters. Production deletes by expiry keys without cloning upload bytes. */
@@ -59,9 +59,27 @@ function transactionPort(transaction: IDBTransaction): WildzContinuityTransactio
     getAllKeys(store) { return requestResult(transaction.objectStore(store).getAllKeys()); },
     getAllKeysByPrefix: typeof IDBKeyRange === "undefined" ? undefined : (store, prefix, limit) =>
       requestResult(transaction.objectStore(store).getAllKeys(prefixRange(prefix, limit), limit)),
-    async getAllByPrefix<T>(store: WildzStoreName, prefix: string, limit: number) {
+    async getAllByPrefix<T>(store: WildzStoreName, prefix: string, limit: number, after?:string, skip=0) {
       if (typeof IDBKeyRange === "undefined") throw Error("wildz_indexed_db_key_range_unavailable");
-      return requestResult(transaction.objectStore(store).getAll(prefixRange(prefix, limit), limit)) as Promise<T[]>;
+      const source=transaction.objectStore(store);
+      const bounds=prefixRange(prefix,limit);
+      if((after!==undefined && !after.startsWith(prefix)) || !Number.isInteger(skip) || skip<0 || skip>1023)
+        throw Error("wildz_indexed_db_range_invalid");
+      const range=after===undefined?bounds:IDBKeyRange.bound(after,bounds.upper,true);
+      if(!skip)return requestResult(source.getAll(range,limit)) as Promise<T[]>;
+      // Skip in the storage engine. Only clone values on the requested page.
+      return new Promise<T[]>((resolve,reject)=>{
+        const request=source.openKeyCursor(range);
+        let skipped=false;
+        request.onerror=()=>reject(request.error);
+        request.onsuccess=()=>{
+          const cursor=request.result;
+          if(!cursor)return resolve([]);
+          if(!skipped){skipped=true;cursor.advance(skip);return;}
+          const page=IDBKeyRange.bound(cursor.key,range.upper);
+          resolve(requestResult(source.getAll(page,limit)) as Promise<T[]>);
+        };
+      });
     },
     async put<T>(store: WildzStoreName, value: T, key?: IDBValidKey) {
       const objectStore = transaction.objectStore(store);

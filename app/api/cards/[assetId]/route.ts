@@ -10,7 +10,7 @@ import {
 import { verifyAnyWildsCard, type PortableCardAsset } from "@/features/play/portable-card";
 import { WILDZ_PRODUCT } from "@/lib/wildz/product";
 import { createReceizCommerceAdapter } from "@/lib/receiz/adapter";
-import { resolvePublicWildsCardRecord } from "@/lib/receiz/wildz-public-card-resolver";
+import { resolvePublicWildsCardRecord, resolveProfileDisplayRevision } from "@/lib/receiz/wildz-public-card-resolver";
 import { resolveWildzCookieActor } from "@/lib/receiz/wildz-cookie-actor";
 import { parseWildzPlayerCoordinate, sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
 
@@ -117,7 +117,17 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ass
     if (expectedDigest !== null && !/^sha256:[a-f0-9]{64}$/.test(expectedDigest)) {
       return NextResponse.json({ ok: false, error: "wildz_public_card_digest_invalid" }, { status: 400, headers: { "cache-control": "no-store" } });
     }
-    const record = await resolvePublicWildsCardRecord(assetId, requestOrigin(request), request.nextUrl.searchParams.get("profile") ?? undefined);
+    const profile = request.nextUrl.searchParams.get("profile") ?? undefined;
+    const record = await resolvePublicWildsCardRecord(assetId, requestOrigin(request), profile);
+    // A gallery refresh may need an earlier exact display revision. Never
+    // answer a registration or standalone read with this historical view.
+    if (profile && expectedDigest && request.nextUrl.searchParams.get("view") === "profile" &&
+        record?.asset.proof.digest !== expectedDigest) {
+      const display = await resolveProfileDisplayRevision(profile, assetId, expectedDigest, record?.asset);
+      if (display) return NextResponse.json({
+        ok: true, record: createPublicWildsCardRecord(display.asset, requestOrigin(request), display.publishedAt)
+      }, { headers: { "cache-control": "no-store" } });
+    }
     if (!record) {
       return NextResponse.json({ ok: false, error: "wildz_public_card_not_found" }, { status: 404, headers: { "cache-control": "no-store" } });
     }

@@ -5,7 +5,7 @@ import { watchWildzKai } from "../../lib/receiz/wildz-kai";
 import type { Look } from "../wardrobe/styles";
 import { useStudioRevision } from "../wardrobe/use-studio-revision";
 import { avatarKey, wardrobeHandle, portraitKey } from "../wardrobe/appearance";
-import { captureAppearance, recoverPublishedAppearance, readOpeningStyles } from "../wardrobe/custody";
+import { captureAppearance, clearWardrobeDisplay, recoverPublishedAppearance, readOpeningStyles } from "../wardrobe/custody";
 
 import { recordWildzUploadOwnershipClaims, retainVerifiedWildzUploadOwnershipClaims, verifyWildzPublishedOwnershipClaims } from "../../lib/receiz/wildz-upload-ownership";
 import { readWildzOwnerPublishedOwnershipClaims } from "../../lib/receiz/wildz-published-ownership";
@@ -377,6 +377,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const ownerUsername = identity?.username ?? identity?.actorId ?? "explorer";
   const wardrobeOwner = wardrobeHandle(ownerUsername);
   const studioRevision = useStudioRevision(identity?.keyId);
+  useEffect(()=>clearWardrobeDisplay,[identity?.keyId]);
   const [restoredAvatar,setRestoredAvatar] = useState<{keyId:string;image:string|null}|null>(null);
   const [worn, setWorn] = useState<{scope: string; look: Look} | null>(null);
   const wardrobeScope = identity && campaignCharacter ? identity.keyId + "/" + campaignCharacter.digest : "";

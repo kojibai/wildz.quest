@@ -5649,7 +5649,11 @@ export function PlayCampaign({
               trainers={sagaTrainers}
               onSelectTrainer={(trainer) => openTrainerEncounter(trainer, "world")}
               onSearchPoint={(point) => {
-                if(creationPlacing){creationPoint.current?.({x:point.x,y:point.surfaceWorldY,z:point.z});return;}
+                if (creationPlacing) {
+                  creationPoint.current?.({ x: point.x, y: point.surfaceWorldY, z: point.z,
+                    ...(state.player.origin ? { origin: state.player.origin } : {}) });
+                  return;
+                }
                 if (burrowBuilder.open) { burrowBuilder.point(point); return; }
                 if (continuousBuilder.open) { continuousBuilder.point(point); return; }
                 if (stewardPlacementMode) {

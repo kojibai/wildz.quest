@@ -227,7 +227,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
         initialSeed.profile.vault.slice(0, WILDZ_PROFILE_INITIAL_CARDS).some(row => row.id === assetId && row.proofDigest === card.proofDigest);
       if (!asset && missingPreview) asset = await source().catch(() => null);
       if (!asset && profileHandle && !options.signal.aborted) {
-        asset = await request(`${path}?profile=${encodeURIComponent(profileHandle)}&${revision}`).catch(() => null);
+        asset = await request(`${path}?profile=${encodeURIComponent(profileHandle)}&${revision}&view=profile`).catch(() => null);
         if (!asset && !missingPreview) asset = await source().catch(() => null);
       }
       if (!asset && !options.signal.aborted) asset = await request(`${path}?${revision}`).catch(() => null);
@@ -316,7 +316,8 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
 
   const displayCard = (card: PublicWildzCard): WildzMarketOwnedCard => {
     const retained = values.get(card.id);
-    const read = retained?.digest === card.proofDigest ? retained : initialValues.get(card.id);
+    const matching = retained?.digest === card.proofDigest ? retained : undefined;
+    const read = matching?.value ? matching : initialValues.get(card.id) ?? matching;
     const carried = delivery && delivery.source === initialSeed ? delivery.assets.get(card.id) : undefined;
     const asset = collection.get(card.id)?.asset ?? recovered.current.get(`${card.id}:${card.proofDigest}`)
       ?? (carried?.proof.digest === card.proofDigest && carried.manifest.name === card.name ? carried : undefined);

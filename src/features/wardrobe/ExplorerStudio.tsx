@@ -48,6 +48,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   const modal = useRef<HTMLDialogElement>(null);
   const [original, setOriginal] = useState<Look>(props.equipped ?? {});
   const [look, setLook] = useState<Look>(original);
+  const [shelf,setShelf]=useState<Awaited<ReturnType<typeof loadCloset>>["shelf"]>(null);
   const [owned, setOwned] = useState<Piece[]>([]);
   const [issued, setIssued] = useState(new Set<string>());
   const [draft, setDraft] = useState<{ids:Selection;designs?:string[]}|null>(null);
@@ -62,6 +63,10 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   const resuming=!!resumeOrder && (review || photo);
   const browsingDelivery=useRef(!!props.delivering);
   const [closet, setCloset] = useState(!!props.delivering);
+  const [allSlots,setAllSlots]=useState(true);
+  const allOwned=closet && allSlots;
+  const [readIssue,setReadIssue]=useState("");
+  const [retry,setRetry]=useState(0);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState("");
@@ -84,19 +89,33 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
     </optgroup>),[vault]);
   const fitted=useMemo(()=>({...look,...(house?{[house.category]:house}:{}),portrait}),[look,house,portrait]);
   const source=useMemo(()=>inspiration(character,muse,firstSeries),[character,muse,firstSeries]);
-  const catalog = useMemo(() => collection(character), [character]);
+  // Reprojecting the same explorer during gameplay must not restart an open wardrobe.
+  const {digest,traits:{hair}}=character;
+  const catalog = useMemo(() => collection({digest,traits:{hair}}), [digest,hair]);
   const fresh = useMemo(()=>catalog.filter(piece => !issued.has(piece.id)),[catalog,issued]);
+  const shelfSlot=shelf && closet && !allOwned ? slot : undefined;
+  const shelfPage=shelf && closet ? page : 0;
+  const shelfSort=shelf && closet ? sort : "featured";
+  const query=useMemo(()=>({slot:shelfSlot,page:shelfPage,sort:shelfSort,source}),[shelfSlot,shelfPage,shelfSort,source]);
+  const previewIds=useRef<string[]>([]);
+  useLayoutEffect(()=>{previewIds.current=Object.values(selectedIds(look));},[look]);
+  const ownedCount=shelf?.total??owned.length;
   const {visible,count,currentPage,pages}=useMemo(()=>{
+    if(closet && shelf){
+      const pages=Math.max(1,Math.ceil(shelf.filtered/pageSize));
+      const visible=owned.filter(item=>shelf.ids.includes(item.id));
+      return {visible,count:shelf.filtered,currentPage:Math.min(page,pages-1),pages};
+    }
     const paged=!closet && sort==="featured" && theme<0 && !issued.size;
     const classic=muse?[]:catalog;
-    const choices=sortEditions(closet?owned.filter(item=>item.category===slot):
+    const choices=sortEditions(closet?(allOwned?owned:owned.filter(item=>item.category===slot)):
       browseEditions(character.digest,source,slot,classic,issued,theme,paged?page:undefined),sort);
     const count=paged?patternsPerSource+classic.filter(item=>item.category===slot).length:choices.length;
     const pages=Math.max(1,Math.ceil(count/pageSize));
     const currentPage=Math.min(page,pages-1);
     const visible=paged?choices:choices.slice(currentPage*pageSize,(currentPage+1)*pageSize);
     return {visible,count,currentPage,pages};
-  },[closet,owned,slot,character.digest,source,muse,catalog,issued,theme,sort,page]);
+  },[closet,shelf,allOwned,owned,slot,character.digest,source,muse,catalog,issued,theme,sort,page]);
   const rack=useRef<HTMLElement>(null);
   const grid=useRef<HTMLDivElement>(null);
   const pageTurn=useWildsPageTurn(currentPage,pages,setPage);
@@ -112,20 +131,21 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
     }
   },[currentPage]);
   function chooseSlot(key:Category){
-    setPage(0); setSlot(key); setFull(false);
+    setPage(0); setSlot(key); setAllSlots(false); setFull(false);
   }
   useEffect(()=>{
     const button=rack.current?.querySelector<HTMLElement>('[aria-pressed=true]');
     button?.scrollIntoView({block:"nearest",inline:"nearest"});
-  },[slot,review,photo,house]);
+  },[slot,allOwned,review,photo,house]);
   const {total,items} = priceLook(look, owned);
   const reserved = items.some(item => issued.has(item.id));
   const selected = house ?? look[slot];
   const grade = selected && craftsmanship(selected);
   const dirty = styleSlots.some(key => original[key]?.id !== look[key]?.id);
+  const tiles=useMemo(()=>allOwned || (closet && !ready) ? visible : [undefined,...visible],[allOwned,closet,ready,visible]);
   const samples=useMemo(()=>{
-    const Icon=icons[slot];
-    return [undefined,...visible].map(item=>{
+    return tiles.map(item=>{
+      const Icon=icons[item?.category ?? slot];
       const finish=item && craftsmanship(item);
       return <>
         <span className={css.sample} data-finish={item?luxury(item.pattern):0}><Icon size={24}/></span>
@@ -136,7 +156,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
         </span>
       </>;
     });
-  },[slot,visible,closet]);
+  },[slot,tiles,closet]);
 
   // Close while still mounted so the browser can return focus to the profile trigger.
   const { onStudioVisible } = props;
@@ -148,14 +168,29 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   }, [onStudioVisible]);
 
   useEffect(() => {
-    let current = true;
-    void Promise.all([loadCloset(scope, ownerHandle), ownerHandle === tailor ? pendingDesign(scope) : null,readStudioOrder(scope)])
-      .then(([{pieces, equipped, issued, draft, designs}, unfinished, order]) => {
-      if (!current) return;
-      setPending(unfinished);
+    const controller=new AbortController();
+    const {signal}=controller;
+    void Promise.allSettled([loadCloset(scope, ownerHandle,signal,{...query,include:previewIds.current}), ownerHandle === tailor ? pendingDesign(scope) : null,readStudioOrder(scope)])
+      .then(([held, pendingRead, orderRead]) => {
+      if (signal.aborted) return;
+      if (held.status==="rejected") {
+        setReady(false);
+        setReadIssue("Couldn’t open your wardrobe. Your saved look is unchanged.");
+        return;
+      }
+      const {pieces,equipped,issued,draft,designs,unavailable,incompleteLook}=held.value;
+      setShelf(held.value.shelf);
       setOwned(pieces);
       setIssued(issued);
       setDraft(draft?{ids:draft,designs}:null);
+      if (incompleteLook || pendingRead.status==="rejected" || orderRead.status==="rejected") {
+        setReadIssue("Some pieces are still being checked. Your saved look is unchanged.");
+        setReady(false);
+        return;
+      }
+      setReadIssue(unavailable.size ? "Some pieces couldn’t be opened." : "");
+      const order=orderRead.value;
+      setPending(pendingRead.value);
       setOriginal(equipped);
       setResumeOrder(order);
       if (!changed.current) {
@@ -167,9 +202,9 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
         }
       }
       setReady(true);
-    }).catch(() => { if (current) setNotice("Couldn’t open your wardrobe. Your saved look is unchanged."); });
-    return () => { current = false; };
-  }, [scope, ownerHandle,catalog,studioRevision,character.digest,props.delivering]);
+    }).catch(() => { if (!signal.aborted) setReadIssue("Couldn’t open your wardrobe. Your saved look is unchanged."); });
+    return () => controller.abort();
+  }, [scope, ownerHandle,catalog,studioRevision,character.digest,props.delivering,retry,query]);
 
   async function issue() {
     if (ownerHandle !== tailor || !house || busy || !ready || issued.has(house.id)) return;
@@ -189,6 +224,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
       setIssued(prev=>new Set(prev).add(house.id));
       setOwned(prev=>[house,...prev.filter(entry=>entry.id!==house.id)]);
       setCloset(true);
+      setRetry(n=>n+1);
       chooseSlot(house.category);
       preview({...look,[house.category]:house});
       setNotice(house.name+" · Original verified and saved for @wildz.");
@@ -211,9 +247,14 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
     setBusy(true);
     try {
       const item = await retain(scope,ownerHandle,await readStyleFile(file));
-      const saved = await loadCloset(scope,ownerHandle);
+      const saved = await loadCloset(scope,ownerHandle,undefined,{...query,slot:item.category,page:0,include:[...previewIds.current,item.id]});
+      setShelf(saved.shelf);
       setOwned(saved.pieces);
       setIssued(saved.issued);
+      if (saved.incompleteLook) {
+        setReadIssue("Some pieces couldn’t be opened. Your saved look is unchanged.");
+        return;
+      }
       setOriginal(saved.equipped);
       onEquip({...saved.equipped,portrait:props.equipped?.portrait});
       chooseSlot(item.category);
@@ -256,7 +297,23 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
     finally { setBusy(false); }
   }
 
-  function coordinate(anchor?:Piece) {
+  async function coordinate(anchor?:Piece) {
+    if(closet && shelf){
+      if(busy)return;
+      setBusy(true);
+      try{
+        const result=await loadCloset(scope,ownerHandle,undefined,{...query,include:previewIds.current,shuffle:true});
+        const picks=result.pieces.filter(item=>!result.shelf || result.shelf.random.includes(item.id));
+        const next=randomLook(picks,look);
+        for(const key of locked)next[key]=look[key];
+        setOwned(result.pieces);
+        setIssued(result.issued);
+        preview(next);
+        setFull(true);
+      }catch{setNotice("Couldn’t open your wardrobe. Your saved look is unchanged.");}
+      finally{setBusy(false);}
+      return;
+    }
     const next=closet?randomLook(owned,look):styleSet(character.digest,source,look,locked,issued,theme,anchor);
     if(closet)for(const key of locked)next[key]=look[key];
     preview(next);
@@ -297,7 +354,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
         }}><Bookmark size={18}/></button>}
         <button title="Reset to current look" aria-label="Reset to current look" disabled={!dirty} onClick={() => preview(original)}><RotateCcw size={18}/></button></div>
         {selected && !closet && <button data-wildz-press disabled={busy} onClick={()=>coordinate(selected)}><WandSparkles size={17}/> Try set</button>}
-        <button disabled={busy || (closet && !owned.length)} onClick={()=>coordinate()}><Dices size={18}/> Shuffle</button>
+        <button disabled={busy || (closet && !ownedCount)} onClick={()=>coordinate()}><Dices size={18}/> Shuffle</button>
       </div>}
     </section>
     <div className={house || photo ? css.houseWrap : css.rack}>
@@ -319,18 +376,22 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
         <div className={css.tabs}>
           <button aria-pressed={!closet} onClick={() => {setCloset(false);setPage(0);}}>For you</button>
           <button disabled={!ready || props.delivering} onClick={()=>setPhoto(true)}>Photo Face</button>
-          <button aria-pressed={closet} onClick={() => {setCloset(true);setPage(0);}}>Owned · {ready?owned.length:'…'}</button>
+          <button aria-pressed={closet} onClick={() => {setCloset(true);setAllSlots(true);setPage(0);}}>Owned · {ready || ownedCount?ownedCount:'…'}</button>
         </div>
         <div className={css.rail}>
           <label className={css.jump} title="Browse all categories">
             <span>All<br/>{styleSlots.length}</span>
-            <select aria-label="Browse all categories" value={slot} onChange={e=>chooseSlot(e.target.value as Category)}>
+            <select aria-label="Browse all categories" value={allOwned?"all":slot} onChange={e=>{
+              if(e.target.value==="all"){setAllSlots(true);setPage(0);}
+              else chooseSlot(e.target.value as Category);
+            }}>
+              {closet && <option value="all">All owned pieces</option>}
               {styleSlots.map(key=><option key={key} value={key}>{labels[key]}{look[key]?" · ✓":""}</option>)}
             </select>
           </label>
           <nav ref={rack} aria-label="Style categories">{styleSlots.map(key => {
             const Symbol = icons[key];
-            return <button key={key} aria-pressed={slot===key} onClick={() => chooseSlot(key)}>
+            return <button key={key} aria-pressed={!allOwned && slot===key} onClick={() => chooseSlot(key)}>
               <Symbol size={18}/>{labels[key]}{look[key] && <i style={{background:look[key]?.color}}/>}
               {locked.has(key) && <Lock size={11}/>}
             </button>;
@@ -358,7 +419,10 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
             <option value="featured">Featured</option><option value="price">Low price</option><option value="rare">Rarest</option>
           </select>
         </div>
-        <div ref={grid} className={css.grid} key={[slot,closet,source,theme,sort].join("-")}>
+        <div ref={grid} className={css.grid} key={[allOwned?"all":slot,closet,source,theme,sort].join("-")}>
+          {readIssue && <div className={css.stories}><span role="status">{readIssue}</span>
+            <button onClick={()=>setRetry(n=>n+1)}>Try again</button></div>}
+          {closet && !ready && !readIssue && <p role="status">Opening your wardrobe…</p>}
           {!closet && <div className={css.stories}>
             <span>{count} pieces{pages>1 && <small className={css.folio}>Page {currentPage+1}/{pages}</small>}</span>
             {[16,17].map(i=><button key={i} aria-pressed={theme===i} onClick={()=>{setTheme(theme===i?-1:i);setPage(0);}}>
@@ -372,13 +436,16 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
             }}>{pending ? "Resume house edition" : "Create house edition"}</button>}
           <div className={css.pieces} {...pageTurn}>
             {closet && <button data-wildz-press disabled={!ready || busy || props.delivering} onClick={() => importer.current?.click()}><Upload size={18}/> Restore piece</button>}
-            {[undefined,...visible].map((item,index) =>
-              <button key={item?.id ?? "base"} aria-pressed={item?.id === selected?.id}
+            {tiles.map((item,index) => {
+              const category=item?.category ?? slot;
+              const wearing=item?.id === look[category]?.id;
+              return <button key={item?.id ?? "base"} aria-pressed={wearing}
                 style={{"--ink":item?.color ?? "#b5cbc4", "--shade":item?.contrast ?? "#192729"} as CSSProperties}
-                onClick={() => {setFull(false);preview({...look,[slot]:item});}}>
+                onClick={() => {setFull(false);setSlot(category);preview({...look,[category]:item});}}>
                 {samples[index]}
-                {item?.id === selected?.id && <Check className={css.tick} size={15}/>}
-              </button>)}
+                {wearing && <Check className={css.tick} size={15}/>}
+              </button>;
+            })}
           </div>
           {pages>1 && <div className={css.pager} role="navigation" aria-label="Collection pages">
             <button aria-label="Previous pieces" disabled={!currentPage} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={17}/> Back</button>
@@ -408,7 +475,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
             <p>Trail 1–500 · 1×<br/>Uncommon 501–800 · 1.5×<br/>Rare 801–950 · 3×<br/>Mythic 951–990 · 6×<br/>Eternal 991–1,000 · 12×</p>
             <p>Celestial · 25×<br/>Sovereign · 50×</p>
           </details>
-          {closet && ready && !count && <p>Your {labels[slot].toLowerCase()} will appear here.</p>}
+          {closet && ready && !count && !readIssue && <p>{allOwned?"Your pieces will appear here.":"Your "+labels[slot].toLowerCase()+" will appear here."}</p>}
         </div>
       </>}
     </div>

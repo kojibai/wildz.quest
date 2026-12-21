@@ -385,3 +385,19 @@ test("an unavailable chart cannot trigger its own recovery loop", async context 
   assert.equal(reads,1);
   assert.match(view.text(),/Value unavailable/);
 });
+
+test("a failed badge read cannot mask an exact value delivered later", async context => {
+  const record = createPublicWildzProfileRecord({ username: "@profile-values", vault: [card] }, "https://wildz.quest/u/profile-values");
+  record.vaultCards = [asset];
+  const seed = await prepareWildzProfilePageSeed(record);
+  const env = browser();
+  globalThis.fetch = async () => Response.json({ ok: false }, { status: 503 });
+  const view = await mountMutableReact(<WildzProfileVaultGallery cards={[card]} />, env);
+  context.after(async () => { await view.unmount(); env.restore(); });
+  env.notify(true);
+  for (let frame = 0; frame < 20 && !view.text().includes("Value unavailable"); frame++) await view.flush();
+  assert.match(view.text(), /Value unavailable/);
+  await view.update(<WildzProfileVaultGallery cards={[card]} initialSeed={seed} />);
+  assert.doesNotMatch(view.text(), /Value unavailable/);
+  assert.match(view.text(), /\$[\d,.]+/);
+});

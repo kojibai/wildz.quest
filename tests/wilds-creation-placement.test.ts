@@ -24,7 +24,7 @@ import * as crewFit from '../src/features/play/creation/crew-fit';
 import * as capabilities from '../src/features/play/creation/capabilities';
 import { createWorldCreationController } from '../src/features/play/creation/world-controller';
 import { projectCreationPhysical } from '../src/features/play/creation/projection';
-import { creationWorldSourceHead,type WildsCreationSourceRecord } from '../src/features/play/creation/world-source';
+import { assertWorldCreationPlacement, creationWorldSourceHead,type WildsCreationSourceRecord } from '../src/features/play/creation/world-source';
 import { sealCollectedCard } from '../src/features/play/portable-card';
 import { emptyAdventureCondition } from '../src/features/play/adventure/card-condition';
 import { projectWildsResourceRegion } from '../src/features/play/wilds-resource-authority';
@@ -466,4 +466,34 @@ test('an inventory change fences a delayed phase and prevents stale paid preview
     session.input.context={...session.input.context,budget:{timber:0}};await session.settle();release!();await session.settle();
     assert.equal(session.current().canBuild,false);assert.equal(session.current().state.definition?.digest,goal.digest);assert.equal(session.current().state.plan,null);assert.equal(session.commits(),0);
   }finally{session.unmount();}
+});
+
+test('builder chat grounds a restored house and subsequent taps on the mountain before quoting or spending', async () => {
+  const world = initialWildsWorldProjection(), spaceId = 'wildz.space.outer.v1';
+  const position = { x: -445.5, y: 9.341337, z: -604 };
+  const context = creationContextFixture({
+    worldId: world.worldId, spaceId, sourceHead: creationWorldSourceHead(world),
+    pose: { position, yaw: 0 }, physical: [{ chunkId: groundPlacement.CREATION_TERRAIN_CLEARANCE_CHUNK_ID,
+      head: 'sha256:' + 'a'.repeat(64), terrain: [], solids: [], walkable: [], portals: [] }]
+  });
+  const saved = JSON.stringify({ ownerId: 'owner', spaceId, draft: '', definition: creationDefinitionFixture(), instance: null,
+    workerIds: ['worker'], budget: { timber: 10000 }, placement: { position: { ...position, y: -3 }, yaw: 0 } });
+  const session = await mountConversation(saved, { spaceId, context, validatePlacement(plan) {
+    try { assertWorldCreationPlacement(world, plan, context); return null; }
+    catch (error) { return String(error); }
+  } });
+  try {
+    const restored = session.current();
+    assert.equal(restored.canBuild, true, restored.state.reason ?? 'restored placement blocked');
+    assert.deepEqual(restored.state.plan?.pose.position, position);
+    const moved = await session.change({ type: 'placement', pose: { position: { ...position, y: -2 }, yaw: Math.PI / 2 } });
+    assert.equal(moved.canBuild, true, moved.state.reason ?? 'tap blocked');
+    assert.deepEqual(moved.state.plan?.pose.position, position);
+    assert.equal(moved.state.plan?.pose.yaw, Math.PI / 2);
+    assert.equal(session.plannerCalls(), 0);
+    assert.equal(session.commits(), 0);
+    await moved.build();
+    await session.settle();
+    assert.equal(session.commits(), 1);
+  } finally { session.unmount(); }
 });

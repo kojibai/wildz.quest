@@ -93,3 +93,19 @@ export async function resolvePublicWildsCardRecord(
   }
   return createPublicWildsCardRecord(asset, requestOrigin, registeredAt);
 }
+
+/** Only for rendering a public gallery. Never confirm a publication, claim
+ * custody or replace the independently registered card with this view. */
+export async function resolveProfileDisplayRevision(
+  handle: string, assetId: string, digest: string, current?: PortableCardAsset | null
+) {
+  const { resolvePublicWildzProfileRecord } = await import("./wildz-profile-reader");
+  const gallery = await resolvePublicWildzProfileRecord(handle);
+  const row = gallery?.profile.vault.find(card => card.id === assetId && card.proofDigest === digest);
+  if (!gallery || !row) return null;
+  const { publicWildzProfileCards } = await import("./wildz-profile-record");
+  const { verifiedProfileCard } = await import("./wildz-profile-card-revision");
+  const source = publicWildzProfileCards(gallery).find(card => card.id === assetId) ?? current;
+  const asset = source && verifiedProfileCard(row, gallery.publishedAt, source)?.asset;
+  return asset ? { asset, publishedAt: gallery.publishedAt } : null;
+}

@@ -12,7 +12,7 @@ export function prepareAffordableCreation(input:CreationDefinition,context:Creat
  const reject=(message:string):CreationPhaseResult=>({status:'blocked',blockers:[{code:'phase',nodeId:null,message}]});
  try{
   const target=parseCreationDefinition(input),previous=context.evolution?parseCreationDefinition(context.evolution.definition):null;
-  context=groundCreationCompileContext(target,context);
+  context=groundCreationCompileContext(target,context,'surface-preview');
   if(previous&&!creationContainsParts(target,previous))return reject('The saved design no longer contains every built part unchanged. Prepare your changes through the normal construction flow.');
   const options={bindAutomaticBudget:mode==='automatic'};
   const full=compileCreation(target,context,options),targetQuote=full.status==='ready'?{definitionDigest:target.digest,requiredResources:full.plan.requiredResources,requiredWork:full.plan.requiredWork}:full.quote||null;

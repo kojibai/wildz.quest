@@ -100,16 +100,16 @@ export function WildsWalletTerminal({ threads, actor, fundingScope, resumeFundin
   const studioRevision=useStudioRevision(state.open ? keyId : undefined);
   const [history,setHistory]=useState<{keyId:string;owner:string;orders:StylePurchase[]}|null>(null);
   useEffect(()=>{
-    if(!state.open || !keyId || !owner){setHistory(null);return;}
+    if(!state.open || !keyId || !owner || (state.page!=="overview" && state.page!=="ledger")){setHistory(null);return;}
     const controller=new AbortController();
     const {signal}=controller;
     void import("../../wardrobe/custody").then(async({readStylePurchases})=>{
       if(signal.aborted)return;
-      const orders=await readStylePurchases(keyId,owner,signal);
+      const orders=await readStylePurchases(keyId,owner,signal,state.page==="overview");
       if(!signal.aborted)setHistory({keyId,owner,orders});
     }).catch(()=>{ /* Local receipts can reopen independently of the wallet feed. */ });
     return ()=>controller.abort();
-  },[state.open,keyId,owner,studioRevision]);
+  },[state.open,state.page,keyId,owner,studioRevision]);
   const purchases=history && history.keyId===keyId && history.owner===owner ? history.orders : emptyRows;
   if (!state.open) return null;
   const moveTab = (event: ReactKeyboardEvent<HTMLButtonElement>) => {

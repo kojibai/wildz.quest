@@ -31,15 +31,17 @@ function definitionSolids(definition: CreationDefinition, pose: CreationPose): r
   return definition.nodes.flatMap(node => deriveCreationGeometry(node, nodePose(node.id)).solids);
 }
 
-function contextGroundY(context: CreationCompileContext) {
+function contextGroundY(context: CreationCompileContext, elevation: number) {
   const { x, z } = context.pose.position;
   const planes = context.physical.find(chunk => chunk.chunkId === CREATION_TERRAIN_SUPPORT_CHUNK_ID || chunk.chunkId === CREATION_TERRAIN_CLEARANCE_CHUNK_ID)?.walkable ?? [];
-  return wildsBuildPlacementGroundY(x, z, sampleWildsBuildGrading(planes, x, z, sampleWildsBuildGround(x, z,context.pose.position.origin).elevation));
+  return wildsBuildPlacementGroundY(x, z, sampleWildsBuildGrading(planes, x, z, elevation));
 }
 
 /** New surface drafts are levelled before quotation and sealing. Historical
  * compiler inputs and the fixed pose of an existing creation stay untouched. */
-export function groundCreationCompileContext(definition: CreationDefinition, context: CreationCompileContext): CreationCompileContext {
+export function groundCreationCompileContext(
+  definition: CreationDefinition, context: CreationCompileContext, mode: 'fixed' | 'surface-preview' = 'fixed'
+): CreationCompileContext {
   if (!creationUsesTerrainSupport(context)) return context;
   // Portable assemblies do not buy an earth foundation. Their authored pose
   // and ordinary physical collision checks remain the placement contract.
@@ -53,10 +55,11 @@ export function groundCreationCompileContext(definition: CreationDefinition, con
   const footing = groundSolids(definitionSolids(definition, context.pose));
   if (!footing.solids.length) return context;
   const contact = sampleWildsBuildGround(context.pose.position.x, context.pose.position.z,context.pose.position.origin);
-  const target = contextGroundY(context);
-  // A deliberate height offset must still fail the contact check, rather than
-  // quietly moving a suspended preview down to the ground.
-  if (Math.abs(footing.bottom - contact.elevation) > .65 && Math.abs(footing.bottom - target) > .65) return context;
+  const target = contextGroundY(context, contact.elevation);
+  // The chat preview picks X/Z and yaw. A tap or restored draft can carry a
+  // height from a different surface. Only the preview can snap to the actual
+  // footing. A submitted plan with an arbitrary vertical offset must fail.
+  if (mode === 'fixed' && Math.abs(footing.bottom - contact.elevation) > .65 && Math.abs(footing.bottom - target) > .65) return context;
   return { ...context, pose: { ...context.pose, position: { ...context.pose.position,
     y: Math.round((context.pose.position.y + target - footing.bottom) * 1_000_000) / 1_000_000 } } };
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { renderWildsCardSvg } from "@/features/play/card-export";
 import { parsePublicCardParam } from "@/features/play/public-card-registry";
-import { resolvePublicWildsCardArtwork } from "@/lib/receiz/wildz-public-card-resolver";
+import { resolvePublicWildsCardArtwork, resolveProfileDisplayRevision } from "@/lib/receiz/wildz-public-card-resolver";
 import { WILDZ_PRODUCT } from "@/lib/wildz/product";
 import { retainedWildzCardArtwork } from "@/lib/receiz/wildz-prepared-card-artwork";
 
@@ -21,7 +21,11 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ass
     if (prepared) return new NextResponse(prepared, {
       headers: {"cache-control": "public, max-age=60, stale-while-revalidate=86400", "content-type": "image/svg+xml; charset=utf-8"}
     });
-    const asset = await resolvePublicWildsCardArtwork(assetId, WILDZ_PRODUCT.origin, request.nextUrl.searchParams.get("profile") ?? undefined);
+    const profile = request.nextUrl.searchParams.get("profile") ?? undefined;
+    let asset = await resolvePublicWildsCardArtwork(assetId, WILDZ_PRODUCT.origin, profile);
+    if (profile && expectedDigest && asset?.proof.digest !== expectedDigest) {
+      asset = (await resolveProfileDisplayRevision(profile, assetId, expectedDigest, asset))?.asset ?? asset;
+    }
     if (!asset) return NextResponse.json({ok: false, error: "wildz_public_card_not_found"}, {status: 404, headers: {"cache-control": "no-store"}});
     if (expectedDigest !== null && asset.proof.digest !== expectedDigest) {
       return NextResponse.json({ok: false, error: "wildz_public_card_revision_changed"}, {status: 409, headers: {"cache-control": "no-store"}});

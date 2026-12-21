@@ -1,3 +1,5 @@
+import { allHeads, findHeads, indexStyles, previewHeads, receiptHeads, shelfWindow, type Heads, type ShelfQuery, type VerifiedStyle } from "./wardrobe-index";
+import { sameProofContents } from "../play/same-proof-contents";
 import { defaultContinuityDatabase } from "../../lib/receiz/wildz-active-identity";
 import { createReceizClient } from "@receiz/sdk";
 import { avatarKey, portraitKey, type WildzSavedAppearance } from "./appearance";
@@ -14,7 +16,6 @@ const closetKey = (scope:string) => headsKey(scope.slice(0,scope.lastIndexOf("/"
 const draftKey = (scope:string) => "wildz:styles:draft:" + scope;
 const pendingKey = (scope:string) => "wildz:styles:issue:" + scope;
 const sourceKey = (digest:string) => "wildz:styles:original:" + digest;
-type Heads = Record<string,string>;
 export type StylePurchase = StudioSettlement & {
   issuedPulse:number|null;
   pieces:Pick<Piece,"id"|"name"|"category">[];
@@ -41,6 +42,8 @@ async function applyPreferences(tx:WildzContinuityTransaction,scope:string,
 // Only locators and appearance preferences are mutable. Each retained original
 // remains byte-exact. Every reopen independently verifies the selected sources.
 export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: WildsWalletBearerOpenPort) {
+  const lookup=(key:string,ids:readonly string[])=>database.transaction(["meta"],"readonly",tx=>findHeads(tx,key,ids));
+
   // Start the same SDK open when a stream row lands. Consume it once for
   // this exact immutable transport object. Nothing is indexed by edition.
   const opening=new WeakMap<StyleOriginal,ReturnType<typeof openStyle>>();
@@ -57,6 +60,49 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     opening.delete(original);
     return task??openStyle(original,artifacts);
   }
+  // Rendering only. Compare the entire held carrier, including the exact
+  // bytes, before reusing an SDK-opened piece. Commands always reopen it.
+  const displayed=new Map<string,VerifiedStyle>();
+
+  let displaySize=0;
+  function clearWardrobeDisplay(){
+    displayed.clear();
+    displaySize=0;
+  }
+  function rememberDisplay({original,item,derived,purchase,acceptedKai}:VerifiedStyle) {
+    const key=original.artifactSha256;
+    const entry={original,item:Object.freeze({...item}),derived,purchase,acceptedKai};
+    if(displayed.has(key) || original.exactBytesB64u.length>175000)return entry;
+    while(displayed.size>=96 || displaySize+original.exactBytesB64u.length>2_000_000){
+      const first=displayed.keys().next().value!;
+      displaySize-=displayed.get(first)!.original.exactBytesB64u.length;
+      displayed.delete(first);
+    }
+    displayed.set(key,entry);
+    displaySize+=original.exactBytesB64u.length;
+    return entry;
+  }
+
+  async function readDisplayed(tx:WildzContinuityTransaction,heads:Heads){
+    const pieces=new Map<string,VerifiedStyle>();
+    const checks:Promise<void>[]=[];
+    for(const [sha,held] of displayed){
+      const id=held.item.id;
+      if(!heads[id])continue;
+      if(heads[id]!==sha){
+        displayed.delete(sha);
+        displaySize-=held.original.exactBytesB64u.length;
+        continue;
+      }
+      checks.push(tx.get("meta",sourceKey(sha)).then(original=>{
+        if(sameProofContents(original,held.original))
+          pieces.set(id,held);
+      }));
+    }
+    await Promise.all(checks);
+    return pieces;
+  }
+
   async function verifyHead(id:string, sha:string, original:unknown) {
     const source = await openStyle(original,artifacts);
     if (source.original.artifactSha256 !== sha || source.item.id !== id)
@@ -69,8 +115,10 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
 
   // Rebuild receipts from the same held originals used by Owned. A five-piece
   // order carries one settlement five times. Never sum those copies.
-  async function readStylePurchases(keyId:string,handle:string,signal?:AbortSignal) {
-    const heads=Object.entries(await database.read<Heads>("meta",headsKey(keyId))??{});
+  async function readStylePurchases(keyId:string,handle:string,signal?:AbortSignal,preview=false) {
+    const key=headsKey(keyId);
+    const heads=Object.entries(await database.transaction(["meta"],"readonly",tx=>
+      preview ? previewHeads(tx,key,handle) : allHeads(tx,key)));
     const orders=new Map<string,StylePurchase>();
     for(let i=0;i<heads.length&&!signal?.aborted;i+=4){
       const sources=await Promise.allSettled(heads.slice(i,i+4).map(([id,sha])=>openHead(id,sha)));
@@ -98,20 +146,20 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
   async function retainOpened(scope:string, handle:string, source:Awaited<ReturnType<typeof openStyle>>) {
     const {id} = source.item;
     const key = closetKey(scope);
-    const before = (await database.read<Heads>("meta",key))?.[id];
+    const before = (await lookup(key,[id]))[id];
     const previous = before && await openHead(id,before);
     if ((!source.derived.appendCount && handle !== tailor && source.purchase?.buyer!==handle) || (source.derived.ownerReceizId !== handle && (!previous || previous.derived.ownerReceizId !== handle))
       || (previous && !followsStyle(previous,source))) throw Error("This original cannot replace the current wardrobe piece.");
     await database.transaction(["meta"],"readwrite",async tx => {
-      const heads = await tx.get<Heads>("meta",key) ?? {};
+      const heads = await findHeads(tx,key,[id]);
       if (handle === tailor && await tx.get("meta",pendingKey(scope)) === designCode(source.item))
         await tx.delete("meta",pendingKey(scope));
       if (heads[id] === source.original.artifactSha256) return;
       if (heads[id] !== before) throw Error("Wardrobe changed.");
       await tx.put("meta",source.original,sourceKey(source.original.artifactSha256));
-      heads[id] = source.original.artifactSha256;
-      await tx.put("meta",heads,key);
+      await indexStyles(tx,key,[source]);
     });
+    rememberDisplay(source);
     return source.item;
   }
 
@@ -127,7 +175,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const selection=equip && {...equip.selection};
     const carried=selection && Object.values(selection).some(id=>!order.editions.includes(id))
       ? readSelected(scope,owner,selection,order.editions).catch(()=>null) : null;
-    const held=originals==="held"?await database.read<Heads>("meta",key):undefined;
+    const held=originals==="held"?await lookup(key,order.editions):undefined;
     const [opened,previous]=await Promise.all([
       Promise.all(order.editions.map((id,i)=>originals==="held"
         ? openHead(id,held?.[id]??"") : openDelivered(originals[i]))),
@@ -148,7 +196,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     equip?.checkCurrent();
     const equipped=await database.transaction(["meta"],"readwrite",async tx=>{
       const pending="wildz:studio:order:"+scope;
-      const [stored,saved]=await Promise.all([tx.get<Heads>("meta",key),tx.get<{purchaseId:string}>("meta",pending)]);
+      const [stored,saved]=await Promise.all([findHeads(tx,key,[...order.editions,...Object.keys(previous?.heads??{})]),tx.get<{purchaseId:string}>("meta",pending)]);
       const heads=stored??{};
       const complete=selection && look && Object.keys(look).length===Object.keys(selection).length
         && !previous?.pieces.some(item=>heads[item.id]!==previous.heads[item.id]);
@@ -161,12 +209,13 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         heads[item.id]=original.artifactSha256;
         return tx.put("meta",original,sourceKey(original.artifactSha256));
       });
-      if(!held)writes.push(tx.put("meta",heads,key));
+      if(!held)writes.push(indexStyles(tx,key,opened));
       if(complete)writes.push(tx.put("meta",selection,lookKey(scope)));
       if(saved?.purchaseId===order.purchaseId)writes.push(tx.delete("meta",pending));
       await Promise.all(writes);
       return complete ? look : undefined;
     });
+    opened.forEach(rememberDisplay);
     if(equip && !equipped)throw Error("Your purchase is saved. Revisit Studio to choose an available look.");
     return equipped;
   }
@@ -198,6 +247,33 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         orders.set(transfer,group);
       }
     }
+    // Discovery deliberately omits held editions. For a split delivery use
+    // the exact held originals to complete the receipt, never a saved outfit.
+    const short=new Set([...orders].filter(([,group])=>
+      group.reduce((sum,s)=>sum+craftsmanship(s.item).cents,0)<group[0].purchase!.totalCents
+    ).map(([transfer])=>transfer));
+    const local=new Set<string>();
+    if(short.size){
+      const held=Object.entries(await database.transaction(["meta"],"readonly",tx=>receiptHeads(tx,headsKey(keyId),short)))
+        .filter(([id])=>!originals.has(id));
+      for(let i=0;i<held.length && short.size;i+=4){
+        signal.throwIfAborted();
+        const opened=await Promise.allSettled(held.slice(i,i+4).map(([id,sha])=>openHead(id,sha)));
+        for(const result of opened){
+          if(result.status!=="fulfilled")continue;
+          const source=result.value;
+          const {purchase,derived}=source;
+          if(purchase?.buyer!==owner || derived.ownerReceizId!==owner || derived.appendCount!==0 ||
+             !short.has(purchase.transferId))continue;
+          const group=orders.get(purchase.transferId)!;
+          group.push(source);
+          local.add(source.item.id);
+          if(group.reduce((sum,s)=>sum+craftsmanship(s.item).cents,0)>=purchase.totalCents)
+            short.delete(purchase.transferId);
+        }
+      }
+      signal.throwIfAborted();
+    }
     const complete=[...orders.values()].filter(group=>{
       const first=group[0].purchase!;
       return group.every(({purchase})=>purchase?.purchaseId===first.purchaseId &&
@@ -207,19 +283,23 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         group.reduce((total,s)=>total+craftsmanship(s.item).cents,0)===first.totalCents;
     });
     if(!complete.length && !pass)return false;
-    return database.transaction(["meta"],"readwrite",async tx=>{
-      const heads=await tx.get<Heads>("meta",headsKey(keyId))??{};
+    const restored=await database.transaction(["meta"],"readwrite",async tx=>{
+      const key=headsKey(keyId);
+      const heads=await findHeads(tx,key,complete.flat().map(s=>s.item.id));
+      const added:VerifiedStyle[]=[];
       let changed=false;
       for(const group of complete){
-        if(group.some(({item,original})=>heads[item.id] && heads[item.id]!==original.artifactSha256))continue;
-        for(const {item,original} of group){
+        if(group.some(({item,original})=>(local.has(item.id) || heads[item.id]) && heads[item.id]!==original.artifactSha256))continue;
+        for(const source of group){
+          const {item,original}=source;
           if(heads[item.id])continue;
           await tx.put("meta",original,sourceKey(original.artifactSha256));
           heads[item.id]=original.artifactSha256;
+          added.push(source);
           changed=true;
         }
       }
-      if(changed)await tx.put("meta",heads,headsKey(keyId));
+      await indexStyles(tx,key,added);
       if(pass && !await tx.get("meta",passKey(keyId))){
         await tx.put("meta",pass,passKey(keyId));
         changed=true;
@@ -227,34 +307,57 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
       signal.throwIfAborted();
       return changed;
     });
+    if(restored)for(const order of complete)order.forEach(rememberDisplay);
+    return restored;
   }
 
   async function hasStyleHeads(keyId:string,ids:readonly string[]){
-    const heads=await database.read<Heads>("meta",headsKey(keyId));
+    const heads=await lookup(headsKey(keyId),ids);
     return ids.length>0 && ids.every(id=>!!heads?.[id]);
   }
 
-  async function missingPurchases(keyId:string,ids:readonly string[],photoId:string){
-    const [heads,photo]=await Promise.all([database.read<Heads>("meta",headsKey(keyId)),database.read("meta",passKey(keyId))]);
-    const missing=ids.filter(id=>!heads?.[id]);
-    if(!photo)missing.push(photoId);
-    return new Set(missing);
+  async function missingPurchases(keyId:string,ids:readonly string[],photoId?:string,characterDigest?:string){
+    return database.transaction(["meta"],"readonly",async tx=>{
+      const [photo,selection]=await Promise.all([
+        photoId ? tx.get("meta",passKey(keyId)) : null,
+        characterDigest ? tx.get<Selection>("meta",lookKey(keyId+"/"+characterDigest)) : null
+      ]);
+      // Saved preferences can locate editions but cannot grant them.
+      const wanted=new Set(ids);
+      for(const id of Object.values(selection??{}))if(/^[a-f0-9]{64}$/.test(id))wanted.add(id);
+      const heads=await findHeads(tx,headsKey(keyId),[...wanted]);
+      for(const id of Object.keys(heads))wanted.delete(id);
+      if(photoId && !photo)wanted.add(photoId);
+      return wanted;
+    });
   }
 
-  async function readPieces(heads:Heads,handle:string,ids:string[]) {
-    const pieces: Piece[] = [];
+  async function readPieces(heads:Heads,handle:string,known:Map<string,VerifiedStyle>,signal?:AbortSignal) {
+    const ids=Object.keys(heads).filter(id=>!known.has(id));
+    const unavailable=new Set<string>();
     // Use the same bounded verification window as receipt reconstruction.
     // Preserve order and never reuse evidence across deliveries.
     for(let i=0;i<ids.length;i+=4){
-      const batch=await Promise.all(ids.slice(i,i+4).map(async id=>{
-        const digest=heads[id];
-        if(!digest)return;
-        const source=await openHead(id,digest);
-        if(source.derived.ownerReceizId===handle)return source.item;
+      signal?.throwIfAborted();
+      const batch=ids.slice(i,i+4);
+      const originals=await database.transaction(["meta"],"readonly",tx=>
+        Promise.all(batch.map(id=>tx.get("meta",sourceKey(heads[id]!)))));
+      signal?.throwIfAborted();
+      const results=await Promise.allSettled(batch.map(async (id,index)=>{
+        const source=await verifyHead(id,heads[id]!,originals[index]);
+        signal?.throwIfAborted();
+        return rememberDisplay(source);
       }));
-      for(const item of batch)if(item)pieces.push(item);
+      results.forEach((result,index)=>{
+        if(result.status==="rejected")unavailable.add(batch[index]!);
+        else if(result.value)known.set(batch[index]!,result.value);
+      });
     }
-    return pieces;
+    const pieces=Object.keys(heads).flatMap(id=>{
+      const held=known.get(id);
+      return held?.derived.ownerReceizId===handle?[held.item]:[];
+    });
+    return {pieces,unavailable};
   }
 
   async function readSelected(scope:string,handle:string,requested?:Selection,exclude:readonly string[]=[]) {
@@ -263,7 +366,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const held=await database.transaction(["meta"],"readonly",async tx=>{
       const selection=requested??await tx.get<Selection>("meta",lookKey(scope));
       if(!selection)return null;
-      const heads=await tx.get<Heads>("meta",closetKey(scope))??{};
+      const heads=await findHeads(tx,closetKey(scope),Object.values(selection));
       const rows=await Promise.all(styleSlots.map(async slot=>{
         const id=selection[slot], sha=id && !exclude.includes(id) && heads[id];
         if(id && sha)return {id,sha,original:await tx.get("meta",sourceKey(sha))};
@@ -274,28 +377,27 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const pieces=await Promise.all(held.rows.map(async row=>{
       if(!row)return [];
       const source=await verifyHead(row.id,row.sha,row.original);
+      if(!requested)rememberDisplay(source);
       return source.derived.ownerReceizId===handle ? [source.item] : [];
     }));
     return {selection:held.selection,heads:held.heads,pieces:pieces.flat()};
   }
 
-  // Read the committed preferences and their exact source bytes in one
-  // snapshot. Do not serialize a preview, a pending purchase or a draft.
+  // Snapshot the preferences and immutable source addresses together. Open
+  // four originals at a time rather than queuing a request per item at once.
   async function captureAppearance(scope:string, handle:string, avatar?:string|null):Promise<WildzSavedAppearance> {
     const [keyId,characterDigest] = scope.split("/");
     const saved = await database.transaction(["meta"],"readonly",async tx=>{
       const [heads,selection,portrait,pass,picture] = await Promise.all([
-        tx.get<Heads>("meta",headsKey(keyId)), tx.get<Selection>("meta",lookKey(scope)),
+        allHeads(tx,headsKey(keyId)), tx.get<Selection>("meta",lookKey(scope)),
         tx.get("meta",portraitKey(scope)), tx.get<StyleOriginal>("meta",passKey(keyId)),
         tx.get<string>("meta",avatarKey(keyId))
       ]);
-      const rows = await Promise.all(Object.entries(heads ?? {}).map(async ([id,sha]) =>
-        ({id,sha,original:await tx.get<StyleOriginal>("meta",sourceKey(sha))})));
-      return {rows,selection,portrait,pass,picture};
+      return {rows:Object.entries(heads),selection,portrait,pass,picture};
     });
     const originals:StyleOriginal[] = [];
     for (let i=0;i<saved.rows.length;i+=4) {
-      const sources=await Promise.all(saved.rows.slice(i,i+4).map(row=>verifyHead(row.id,row.sha,row.original)));
+      const sources=await Promise.all(saved.rows.slice(i,i+4).map(([id,sha])=>openHead(id,sha)));
       for(const source of sources) if(source.derived.ownerReceizId===handle) originals.push(source.original);
     }
     const photo = saved.picture ?? avatar;
@@ -319,11 +421,12 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         Object.entries(saved.selection).some(([slot,id])=>!styleSlots.some(key=>key===slot) ||
           typeof id!=="string" || !/^[a-f0-9]{64}$/.test(id))))) throw Error("wildz_restore_appearance_invalid");
     const pass=saved.pass && await openPhotoPass(saved.pass,keyId,handle,undefined,artifacts);
-    const held=await database.read<Heads>("meta",headsKey(keyId)) ?? {};
-    const accepted=new Map<string,StyleOriginal>();
+    const held:Heads={};
+    const accepted=new Map<string,VerifiedStyle>();
     const seen=new Set<string>();
     for (let i=0;i<saved.originals.length;i+=4) {
       const sources=await Promise.all(saved.originals.slice(i,i+4).map(value=>openStyle(value,artifacts)));
+      Object.assign(held,await lookup(headsKey(keyId),sources.map(s=>s.item.id)));
       for(const source of sources) {
         const {item,original,derived,purchase}=source;
         if (seen.has(item.id) || derived.ownerReceizId!==handle ||
@@ -332,18 +435,18 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         const previous=held[item.id];
         if (previous===original.artifactSha256) continue;
         if (previous && !followsStyle(await openHead(item.id,previous),source)) continue;
-        accepted.set(item.id,original);
+        accepted.set(item.id,{item,original,derived,purchase,acceptedKai:source.acceptedKai});
       }
     }
     // No SDK work inside the owner's atomic activation transaction.
     return async (tx:WildzContinuityTransaction, advance=false)=>{
-      const heads=await tx.get<Heads>("meta",headsKey(keyId)) ?? {};
-      for (const [id,original] of accepted) {
+      const heads=await findHeads(tx,headsKey(keyId),[...accepted.keys()]);
+      for (const [id,{original}] of accepted) {
         if (heads[id]!==held[id]) throw Error("Wardrobe changed.");
         await tx.put("meta",original,sourceKey(original.artifactSha256));
         heads[id]=original.artifactSha256;
       }
-      if(accepted.size)await tx.put("meta",heads,headsKey(keyId));
+      await indexStyles(tx,headsKey(keyId),[...accepted.values()]);
       if(pass && !await tx.get("meta",passKey(keyId)))await tx.put("meta",pass,passKey(keyId));
       await applyPreferences(tx,scope,saved,advance);
     };
@@ -363,7 +466,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
         selection:selection && Object.keys(selection).length ? selection : undefined
       });
       const wanted=await tx.get<Selection>("meta",lookKey(scope));
-      const heads=await tx.get<Heads>("meta",closetKey(scope));
+      const heads=await findHeads(tx,closetKey(scope),Object.values(wanted??{}));
       const pending=selection && styleSlots.some(slot=>{
         const id=selection[slot];
         return id && wanted?.[slot]===id && !heads?.[id];
@@ -391,17 +494,48 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     return portrait?{...look,portrait}:look;
   }
 
-  async function loadCloset(scope:string,handle:string) {
-    const [storedHeads,selected,saved]=await database.transaction(["meta"],"readonly",tx=>Promise.all([
-      tx.get<Heads>("meta",closetKey(scope)),
-      tx.get<Selection>("meta",lookKey(scope)),
-      tx.get<Selection & {designs?:string[]}>("meta",draftKey(scope))
-    ]));
-    const heads=storedHeads??{};
-    const pieces = await readPieces(heads,handle,Object.keys(heads));
+  async function migrateLegacy(key:string,legacy:Heads,known:Map<string,VerifiedStyle>){
+    const entries=Object.keys(legacy);
+    for(let i=0;i<entries.length;i+=24){
+      const sources=entries.slice(i,i+24).map(id=>known.get(id)).filter((s):s is VerifiedStyle=>!!s);
+      await database.transaction(["meta"],"readwrite",async tx=>{
+        const current=await tx.get<Heads>("meta",key);
+        await indexStyles(tx,key,sources.filter(s=>current?.[s.item.id]===s.original.artifactSha256));
+      });
+    }
+  }
+
+  async function loadCloset(scope:string,handle:string,signal?:AbortSignal,query?:ShelfQuery) {
+    signal?.throwIfAborted();
+    const key=closetKey(scope);
+    const {heads,selected,saved,known,shelf,legacy}=await database.transaction(["meta"],"readonly",async tx=>{
+      const [legacy,selected,saved]=await Promise.all([
+        tx.get<Heads>("meta",key),
+        tx.get<Selection>("meta",lookKey(scope)),
+        tx.get<Selection & {designs?:string[]}>("meta",draftKey(scope))
+      ]);
+      const shelf=query && !legacy ? await shelfWindow(tx,key,handle,scope.split("/")[1],query) : null;
+      const order=shelf && await tx.get<{selection?:Selection}>("meta","wildz:studio:order:"+scope);
+      const heads=shelf && query ? await findHeads(tx,key,[...new Set([
+        ...Object.values(order?.selection??{}),
+        ...shelf.ids,...shelf.random,...query.include,...Object.values(selected??{}),
+        ...styleSlots.flatMap(slot=>saved?.[slot]?[saved[slot]!]:[])
+      ])]) : await allHeads(tx,key);
+      return {heads,selected,saved,known:await readDisplayed(tx,heads),shelf,legacy};
+    });
+    const {pieces,unavailable} = await readPieces(heads,handle,known,signal);
+    signal?.throwIfAborted();
+    if(legacy && !unavailable.size){
+      // Move legacy locators only after opening the corresponding originals.
+      // A failed index update leaves the previous readable collection intact.
+      void migrateLegacy(key,legacy,known).catch(()=>{});
+    }
     const {designs,...ids}=saved??{};
     const draft=saved?ids:null;
-    return {pieces,issued:new Set(Object.keys(heads)),equipped:resolveLook(selected??{},pieces),draft,designs};
+    // A temporarily unreadable original stays reserved. Never offer it again
+    // or overwrite the saved selection with a partial look.
+    const incompleteLook=Object.values(selected??{}).some(id=>unavailable.has(id));
+    return {pieces,shelf,issued:new Set([...Object.keys(heads),...shelf?.issued??[]]),equipped:resolveLook(selected??{},pieces),draft,designs,unavailable,incompleteLook};
   }
 
   async function saveEquipped(scope:string,handle:string,requested:Selection) {
@@ -412,7 +546,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const look = resolveLook(selection,pieces);
     if (Object.keys(look).length !== Object.keys(selection).length) throw Error("Missing wardrobe originals.");
     await database.transaction(["meta"],"readwrite",async tx => {
-      const current = await tx.get<Heads>("meta",key);
+      const current = await findHeads(tx,key,Object.keys(heads));
       if (pieces.some(item => current?.[item.id] !== heads[item.id])) throw Error("Wardrobe changed.");
       await tx.put("meta",selection,lookKey(scope));
     });
@@ -434,7 +568,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const digest = await database.transaction(["meta"],"readwrite",async tx => {
       const pending = await tx.get<string>("meta",pendingKey(scope));
       if (pending && pending !== code) throw Error("Resolve the previous edition first.");
-      const held = (await tx.get<Heads>("meta",closetKey(scope)))?.[item.id];
+      const held = (await findHeads(tx,closetKey(scope),[item.id]))[item.id];
       if (!held) await tx.put("meta",code,pendingKey(scope));
       else if (pending === code) await tx.delete("meta",pendingKey(scope));
       return held;
@@ -450,7 +584,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     }
   }
   async function heldStyle(scope:string, handle:string, id:string) {
-    const digest = (await database.read<Heads>("meta",closetKey(scope)))?.[id];
+    const digest = (await lookup(closetKey(scope),[id]))[id];
     if (!digest) throw Error("Missing piece.");
     const source = await openHead(id,digest);
     const seal = source.opened.sealedArtifact;
@@ -465,7 +599,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
 
   async function receivedTransfer(scope:string, buyer:string, source:Awaited<ReturnType<typeof openStyle>>) {
     const id = source.item.id;
-    const digest = (await database.read<Heads>("meta",closetKey(scope)))?.[id];
+    const digest = (await lookup(closetKey(scope),[id]))[id];
     if (!digest) return false;
     const previous = await openHead(id,digest);
     // The buyer can buy back a piece that they previously sold.
@@ -478,6 +612,7 @@ export function wardrobeStore(database: WildzContinuityDatabase, artifacts?: Wil
     const accepted = await openStyleTransfer(previous,next,buyer,artifacts);
     return retainOpened(scope,buyer,accepted);
   }
-  return {recoverPublishedAppearance,captureAppearance,prepareAppearance,restorePurchases,hasStyleHeads,missingPurchases,readOpeningStyles,readStylePurchases,prepareOriginal,retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
+  return {clearWardrobeDisplay,recoverPublishedAppearance,captureAppearance,prepareAppearance,restorePurchases,hasStyleHeads,missingPurchases,readOpeningStyles,readStylePurchases,prepareOriginal,retainPurchase,heldStyle, receivedTransfer, retainTransfer, retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal};
 }
-export const {recoverPublishedAppearance,captureAppearance,readOpeningStyles,readStylePurchases,prepareOriginal,retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = wardrobeStore(defaultContinuityDatabase);
+export const defaultWardrobeStore=wardrobeStore(defaultContinuityDatabase);
+export const {clearWardrobeDisplay,recoverPublishedAppearance,captureAppearance,readOpeningStyles,readStylePurchases,prepareOriginal,retainPurchase,retain, readEquipped, loadCloset, saveEquipped, saveDraft, generate, pendingDesign, backupOriginal} = defaultWardrobeStore;

@@ -1,14 +1,13 @@
 import { receizBase64UrlDecode, sha256ReceizBytes } from "@receiz/sdk";
 import type { StyleOriginal } from "../../lib/receiz/wildz-wardrobe";
-import { defaultContinuityDatabase } from "../../lib/receiz/wildz-active-identity";
 import type { WildzCharacterGenesis } from "../identity/wildz-genesis";
-import { wardrobeStore } from "./custody";
+import { defaultWardrobeStore } from "./custody";
 import { collection, tailor } from "./styles";
 import { studioDigest } from "./primary";
 
-async function readPage(keyId:string,owner:string,ids:string[],signal:AbortSignal,fetcher:typeof fetch,discover=false) {
+async function readPage(keyId:string,owner:string,ids:string[],signal:AbortSignal,fetcher:typeof fetch,cursor?:string) {
   const query=new URLSearchParams({keyId,owner});
-  if(discover)query.set("discover","1");
+  if(cursor!==undefined){query.set("discover","1");query.set("cursor",cursor);}
   for(const id of ids)query.append("edition",id);
   const response=await fetcher("/api/wilds/wardrobe/restore?"+query,{
     credentials:"same-origin",cache:"no-store",redirect:"error",signal
@@ -45,7 +44,7 @@ async function decodeOriginals(originals:Row[],missing:ReadonlySet<string>){
 // order and checks the original owner, settlement and editions in both cases.
 export function watchPaidStyles(keyId:string,owner:string,ids:string[],signal:AbortSignal,
   ready:(originals:"held"|unknown[])=>void,parts:ReadonlyMap<string,unknown>,events:EventTarget=window,
-  store=wardrobeStore(defaultContinuityDatabase),fetcher=fetch){
+  store=defaultWardrobeStore,fetcher=fetch){
   if(signal.aborted || !ids.length)return;
   const event="wildz:studio:restored:"+keyId;
   let timer:ReturnType<typeof setTimeout>,attempt=0;
@@ -77,35 +76,45 @@ export function watchPaidStyles(keyId:string,owner:string,ids:string[],signal:Ab
 }
 
 export async function restoreStudio(character:WildzCharacterGenesis,owner:string,signal:AbortSignal,
-  store=wardrobeStore(defaultContinuityDatabase),fetcher=fetch) {
+  store=defaultWardrobeStore,fetcher=fetch) {
   const keyId=character.identityRef;
   if(owner===tailor)return false;
   const photoId=studioDigest(["photo-face",keyId]);
   const missing=await store.missingPurchases(keyId,collection(character).map(item=>item.id),photoId);
   if(signal.aborted)return false;
-  const read=(ids:string[],discover=false)=>readPage(keyId,owner,ids,signal,fetcher,discover);
-  const initial=await read([...missing],true);
-  if(!initial)return false;
-  const {originals,hints}=initial;
-  if(Array.isArray(hints) && hints.length){
-    const ids=hints.filter(id=>typeof id==="string" && /^[a-f0-9]{64}$/.test(id) && !missing.has(id));
-    const extra=await store.missingPurchases(keyId,ids,photoId);
-    extra.delete(photoId);
-    const pending=[...extra];
-    // A single payment may span pages, including the original collection.
-    // Gather all parts before the custody reader verifies complete orders.
-    const pageSize=21;
-    for(let offset=0;offset<pending.length;offset+=2*pageSize){
-      signal.throwIfAborted();
-      const batches=[pending.slice(offset,offset+pageSize),pending.slice(offset+pageSize,offset+2*pageSize)];
-      const pages=await Promise.all(batches.map(ids=>ids.length ? read(ids).catch(()=>null) : null));
-      signal.throwIfAborted();
-      for(const [i,page] of pages.entries()){
-        if(!page)continue;
-        for(const id of batches[i])missing.add(id);
-        originals.push(...page.originals);
+  const read=(ids:string[],cursor?:string)=>readPage(keyId,owner,ids,signal,fetcher,cursor);
+  let page=await read([...missing],"0");
+  if(!page)return false;
+  const originals:Row[]=page.originals;
+  let cursor="0";
+  for(;;){
+    signal.throwIfAborted();
+    const hints=Array.isArray(page.hints)?page.hints:[];
+    // Older servers may return a single large set. Keep the database
+    // request queue bounded even during a rolling client upgrade.
+    for(let offset=0;offset<Math.max(1,hints.length);offset+=512){
+      const ids=hints.slice(offset,offset+512).filter((id:unknown)=>typeof id==="string" && /^[a-f0-9]{64}$/.test(id));
+      const extra=await store.missingPurchases(keyId,ids,undefined,cursor==="0" && !offset?character.digest:undefined);
+      const pending=[...extra].filter(id=>!missing.has(id));
+      // A single purchase may span discovery pages. Only the existing
+      // complete-order reader can retain the returned originals.
+      const size=21;
+      for(let i=0;i<pending.length;i+=2*size){
+        signal.throwIfAborted();
+        const batches=[pending.slice(i,i+size),pending.slice(i+size,i+2*size)];
+        const pages=await Promise.all(batches.map(batch=>batch.length?read(batch).catch(()=>null):null));
+        signal.throwIfAborted();
+        for(const [index,response] of pages.entries()){
+          if(!response)continue;
+          for(const id of batches[index])missing.add(id);
+          originals.push(...response.originals);
+        }
       }
     }
+    if(typeof page.next!=="string" || !/^\d{1,20}$/.test(page.next) || page.next==="0" || page.next===cursor)break;
+    cursor=page.next;
+    page=await read([],cursor).catch(()=>null);
+    if(!page)break;
   }
   const deliveries=await decodeOriginals(originals,missing);
   if(!deliveries)return false;
