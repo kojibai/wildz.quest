@@ -9,10 +9,12 @@
   flex-direction: column;
   color: #f3f4e9;
   color-scheme: dark;
-  background: linear-gradient(155deg, #192b22, #0c1913 65%);
-  border: 1px solid #b9c68a54;
-  border-radius: 20px;
-  box-shadow: 0 16px 40px #0006, inset 0 1px #f3efd51c;
+  background: var(--wildz-glass-panel);
+  -webkit-backdrop-filter: var(--wildz-glass-filter);
+  backdrop-filter: var(--wildz-glass-filter);
+  border: 1px solid var(--wildz-glass-edge);
+  border-radius: 24px;
+  box-shadow: var(--wildz-glass-shadow);
   font-size: 14px;
   line-height: 1.45;
   pointer-events: auto;
@@ -23,9 +25,9 @@
   align-items: center;
   flex-shrink: 0;
   padding: 5px 9px;
-  border-bottom: 1px solid #b9c68a24;
-  border-radius: 20px 20px 0 0;
-  background: linear-gradient(100deg, #b7cc9610, transparent 75%);
+  border-bottom: 1px solid #c6ffef30;
+  border-radius: 24px 24px 0 0;
+  background: linear-gradient(100deg, #b8ffef13, transparent 75%);
 }
 .header > div { display: flex; gap: 4px; align-items: center; }
 .header strong { font-size: 13px; letter-spacing: .025em; }
@@ -58,13 +60,13 @@
   touch-action: none;
   user-select: none;
 }
-.dragHandle > svg:last-of-type { color: #cbdba0; }
+.dragHandle > svg:last-of-type { color: #ffe5a6; }
 .panel .dragHandle:active { cursor: grabbing; }
 .body { display: flex; flex-direction: column; min-height: 0; padding: 10px 12px; border-radius: 0 0 20px 20px; }
 .welcome { flex-shrink: 0; }
 .welcome p { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
 .welcome small { font-size: 11px; }
-.panel small { color: #aebfae; }
+.panel small { color: #c1ddd3; }
 .menus {
   position: relative;
   display: flex;
@@ -89,10 +91,10 @@
   height: 44px;
   min-height: 44px;
   padding: 0 9px;
-  color: #bed3bc;
-  border: 1px solid #bcd0b52b;
+  color: #cbf8e9;
+  border: 1px solid #c8ffeb35;
   border-radius: 12px;
-  background: linear-gradient(155deg, #2947358c, #0d2117);
+  background: var(--wildz-glass-control);
   box-shadow: inset 0 1px #e0eadb14, inset 0 -1px #0003;
   list-style: none;
   cursor: pointer;
@@ -143,7 +145,7 @@
   color-scheme: dark;
   border: 1px solid #bac78b70;
   border-radius: 16px;
-  background: linear-gradient(150deg, #1c3024, #0a1811 80%);
+  background: linear-gradient(150deg, #1b443b, #081e23 80%);
   box-shadow: 0 12px 32px #0008, inset 0 1px #e2e4bd20;
   scrollbar-width: thin;
   scrollbar-color: #668366 #102219;
@@ -156,7 +158,7 @@
 .roster button > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .roster small { display: block; font-size: 10px; }
 .portrait { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border: 1px solid #bacf9a45; border-radius: 50%; background: radial-gradient(circle at 35% 25%, #779e61, #203d2b); color: #f8f8d5; font-size: 17px; }
-.portrait :global(.wilds-creature-thumbnail) { width: 32px; height: 32px; }
+.portrait :global(.wilds-creature-thumbnail) { width: 32px; height: 32px; border-radius: 50%; background: transparent; }
 .portrait :global(svg) { width: 100%; height: 100%; }
 .resources { padding: 12px; }
 .resources label { display: flex; gap: 10px; align-items: center; margin: 6px 0; padding: 7px 9px; background: #c0d6a708; border: 1px solid #c0d6a71f; border-radius: 12px; text-transform: capitalize; }
@@ -185,16 +187,16 @@
 .objects p[role=status] { margin: 0; font-size: 11px; color: #cee2bb; }
 .composerArea { min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: 4px; }
 .composer { position: relative; }
-.composer textarea { display: block; resize: vertical; min-height: 112px; max-height: 180px; width: 100%; box-sizing: border-box; padding: 11px 56px 11px 12px; color: #f0f3e3; color-scheme: dark; background: #08150e; border: 1px solid #bfd1aa3b; border-radius: 14px; box-shadow: inset 0 2px 8px #0003; font: inherit; font-size: 16px; line-height: 1.4; caret-color: #d4edac; }
-.composer textarea::placeholder { color: #94aa94; }
-.composer textarea:focus { border-color: #c7d49a8a; }
-.composer textarea:focus-visible { outline-offset: -3px; outline-color: #c7d49a66; }
-.composer button { position: absolute; right: 7px; bottom: 8px; width: 44px; padding: 0; display: grid; place-items: center; color: #152618; background: linear-gradient(145deg, #dce5b7, #a9c480); border-color: #e1e6b366; box-shadow: inset 0 1px #fff4, 0 2px 6px #0003; }
+.composer textarea { display: block; resize: vertical; min-height: 112px; max-height: 180px; width: 100%; box-sizing: border-box; padding: 11px 56px 11px 12px; color: #f0f3e3; color-scheme: dark; background: #02171b87; border: 1px solid #c1ffe13d; border-radius: 14px; box-shadow: inset 0 2px 8px #0003; font: inherit; font-size: 16px; line-height: 1.4; caret-color: #d4edac; }
+.composer textarea::placeholder { color: #acc7bf; }
+.composer textarea:focus { border-color: #95f9d699; }
+.composer textarea:focus-visible { outline-offset: -3px; outline-color: #95f9d680; }
+.composer button { position: absolute; right: 7px; bottom: 8px; width: 44px; padding: 0; display: grid; place-items: center; color: #152618; background: linear-gradient(145deg, #ffeda9, #82e4bd); border-color: #e1e6b366; box-shadow: inset 0 1px #fff4, 0 2px 6px #0003; }
 .composer button:disabled { opacity: .45; }
-.binding { display: block; flex-shrink: 0; margin-top: 0; font-size: 11px; color: #aebfae; }
-.response { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; margin: 8px 0; border: 1px solid #b8cb9c33; border-radius: 12px; background: #21392b; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.binding { display: block; flex-shrink: 0; margin-top: 0; font-size: 11px; color: #c1ddd3; }
+.response { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; margin: 8px 0; border: 1px solid #b8cb9c33; border-radius: 12px; background: #05232370; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .response p { margin: 0 0 8px; }
-.response [data-speaker=user] { color: #b7cfab; }
+.response [data-speaker=user] { color: #a3f2d5; }
 .response:focus-visible { outline: 2px solid #d5e7a8; outline-offset: 2px; }
 .status { margin: 8px 0 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .costs { margin-top: 8px; }

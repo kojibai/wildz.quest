@@ -17288,6 +17288,24 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   right: 7px;
 }
 
+/* The builder lives in a body portal. Both popovers use one glass layer,
+   with a solid backing where blur is unavailable or transparency is reduced. */
+:root {
+  --wildz-glass-panel: linear-gradient(145deg, #214b42, #091e23 76%);
+  --wildz-glass-filter: none;
+  --wildz-glass-edge: #bdffe15c;
+  --wildz-glass-shadow: inset 0 1px 1px #ffffff36, inset 0 -1px #04191e70, 0 12px 30px #01191650;
+  --wildz-glass-control: linear-gradient(150deg, #d4fff41c, #a1f9d907);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media not all and (prefers-reduced-transparency: reduce) {
+    :root {
+      --wildz-glass-panel: linear-gradient(145deg, #245548d9, #081e23d9 76%);
+      --wildz-glass-filter: blur(10px) saturate(125%);
+    }
+  }
+}
+
 .wilds-companion-quick-actions {
   position: absolute;
   z-index: var(--wildz-layer-expanded-controls);
@@ -17297,11 +17315,13 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
   width: min(286px, calc(100vw - 24px));
   gap: 10px;
   padding: 11px;
-  border: 1px solid rgba(226, 230, 215, .24);
-  border-radius: 20px;
+  border: 1px solid var(--wildz-glass-edge);
+  border-radius: 24px;
   color: #eff8ef;
-  background: linear-gradient(145deg, rgba(23, 35, 31, .98), rgba(8, 20, 17, .98));
-  box-shadow: 0 20px 48px rgba(0, 0, 0, .44), inset 0 1px rgba(255, 255, 255, .08);
+  background: var(--wildz-glass-panel);
+  box-shadow: var(--wildz-glass-shadow);
+  -webkit-backdrop-filter: var(--wildz-glass-filter);
+  backdrop-filter: var(--wildz-glass-filter);
   pointer-events: auto;
 }
 
@@ -17315,10 +17335,37 @@ body.wilds-command-open { background: #09110d !important; color-scheme: dark; }
 .wilds-companion-quick-actions > header > span { display: grid; min-width: 0; gap: 2px; }
 .wilds-companion-quick-actions > header strong { overflow: hidden; color: #fff2a7; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .wilds-companion-quick-actions > header small,
-.wilds-companion-quick-actions > header b { color: #adc3b5; font-size: 9px; font-weight: 800; }
-.wilds-companion-quick-portrait { width: 52px; height: 52px; }
+.wilds-companion-quick-actions > header b { color: #c3e2d8; font-size: 10px; font-weight: 800; }
+.wilds-companion-quick-portrait {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #defbe72b, #08252740);
+  box-shadow: inset 0 1px 2px #d7fff644;
+}
 .wilds-companion-quick-actions > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.wilds-companion-quick-actions > div > button { min-width: 0; min-height: 44px; padding: 5px 7px; border: 1px solid rgba(122, 225, 177, .25); border-radius: 13px; color: #effff5; background: rgba(75, 151, 112, .14); font: inherit; font-size: 9px; font-weight: 900; }
+.wilds-companion-quick-actions > div > button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px;
+  border: 1px solid #c8ffeb35;
+  border-radius: 15px;
+  color: #effff5;
+  background: var(--wildz-glass-control);
+  box-shadow: inset 0 1px #ffffff21;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+}
+.wilds-companion-quick-actions > div > button:first-child {
+  color: #fff1bb;
+  border-color: #fada8161;
+  background: linear-gradient(155deg, #ffe9a12b, #ffce600a);
+}
+.wilds-companion-quick-actions > div > button:active {
+  background: #aaffdf38;
+  box-shadow: inset 0 2px 5px #03272342;
+}
 
 .wildz-companion-home .wilds-companion-ability-wheel {
   right: -4px;
