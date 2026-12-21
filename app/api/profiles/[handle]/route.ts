@@ -14,6 +14,7 @@ import {
 } from "@/lib/receiz/wildz-public-ownership";
 import { publishPublicWildzProfile, resolvePublicWildzProfileRecord } from "@/lib/receiz/wildz-profile-adapter";
 import { parseSignedWildzProfilePublication } from "@/lib/receiz/wildz-profile-publication-envelope";
+import type { PublicWildzProfileRecord } from "@/lib/receiz/wildz-profile-record";
 import {parseSignedWildzMarketCollection} from '@/lib/receiz/wildz-market-collection';
 import { resolveSdkPublicWildzCard } from "@/lib/receiz/wildz-market-public-card";
 import { WILDZ_PRODUCT } from "@/lib/wildz/product";
@@ -48,6 +49,13 @@ function profileError(cause: unknown) {
   return json({ ok: false, error }, 400);
 }
 
+function prepareAfterResponse(record: PublicWildzProfileRecord) {
+  after(async () => {
+    const { prepareDeliveredWildzProfilePage } = await import("@/lib/receiz/wildz-profile-page-server");
+    await prepareDeliveredWildzProfilePage(record);
+  });
+}
+
 export async function GET(_request: NextRequest, context: { params: Promise<{ handle: string }> }) {
   try {
     const { handle } = await context.params;
@@ -64,10 +72,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ ha
     // The confirmation read already has the public profile. Warm the same
     // tagged page after responding, even when a large Vault travels by
     // reference. Only the first visible row can trigger separate card reads.
-    if (record) after(async () => {
-      const { prepareDeliveredWildzProfilePage } = await import("@/lib/receiz/wildz-profile-page-server");
-      await prepareDeliveredWildzProfilePage(record);
-    });
+    if (record) prepareAfterResponse(record);
     return profile
       ? json({ ok: true, profile, deliveryVersion: record?.vaultDeliveryVersion ?? (record?.vaultPacket || !profile.vault.length ? 1 : 0) }, 200, true)
       : json({ ok: false, error: "wildz_public_profile_not_found" }, 404);
@@ -142,6 +147,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ha
     for (const path of new Set([canonicalWildzProfilePath(requestedHandle), publicWildzProfilePath(requestedHandle)])) {
       revalidatePath(path);
     }
+    // Prepare the accepted signed projection for the next visitor, even for
+    // handles created after deployment. The client's public readback still
+    // independently confirms delivery. Never warm from an unsigned request.
+    if (signed) prepareAfterResponse(signed.record);
     return json({ ok: true, published: true, profile, ...(collection?{collectionPublished}:{}) }, 201);
   } catch (cause) {
     return profileError(cause);

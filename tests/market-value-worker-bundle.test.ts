@@ -44,6 +44,12 @@ test("startup sharing ignores fixture splits and preserves separate pages, lazy 
     return group.test(source, { chunkGraph: { getModuleChunksIterable: () => chunks } }) ? group.name(source) : null;
   }
   const common = ["app/page", "app/market/page"];
+  const profile = ["app/[username]/page", "app/u/[handle]/page"];
+  assert.ok(key(profile));
+  assert.equal(key(profile), key(["app/test-fixtures/profile-preview/page", ...profile]));
+  assert.notEqual(key(profile), key([...profile, ...common]));
+  assert.equal(key([profile[0]]), null);
+  assert.equal(key([...profile, "lazy"]), null);
   assert.ok(key(common));
   assert.equal(key(common), key(["app/test-fixtures/bed-rest/page", ...common.slice().reverse()]));
   assert.notEqual(key(common), key([...common, "app/claim/page"]));

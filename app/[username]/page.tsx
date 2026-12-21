@@ -1,8 +1,12 @@
-import WildzPlayerPage, { generateMetadata as profileMetadata } from "../u/[handle]/page";
+import WildzPlayerPage, { generateMetadata as profileMetadata, generateStaticParams as knownProfiles } from "../u/[handle]/page";
+import { publicWildzProfilePath } from "@/features/profile/public-profile";
 
 // Render the same document directly, without a redirect or a second profile read.
 export const revalidate = 60;
-export function generateStaticParams() { return []; }
+export async function generateStaticParams() {
+  return (await knownProfiles()).flatMap(({ handle }) =>
+    publicWildzProfilePath(handle) === `/${handle}` ? [{ username: handle }] : []);
+}
 type Props = { params: Promise<{ username: string }> };
 const profileParams = ({ params }: Props) => ({ params: params.then(({ username }) => ({ handle: username })) });
 

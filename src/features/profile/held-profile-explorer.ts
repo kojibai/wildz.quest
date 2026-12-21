@@ -28,11 +28,23 @@ export async function readHeldProfileExplorer(
   return { gender, traits, digest: heldDigest, look };
 }
 
-export async function openHeldProfileExplorer(username: string, digest: string) {
+async function hasLocalGame() {
   // A first-time visitor shouldn't create a database or fetch the game SDK.
-  if (typeof indexedDB === "undefined") return null;
+  if (typeof indexedDB === "undefined") return false;
   const databases = await indexedDB.databases?.().catch(() => undefined);
-  if (databases && !databases.some(db => db.name === DEFAULT_DATABASE_NAME)) return null;
+  return !databases || databases.some(db => db.name === DEFAULT_DATABASE_NAME);
+}
+
+export async function openHeldProfileCards(username: string) {
+  if (!await hasLocalGame()) return null;
+  const { defaultIdentityRepository } = await import("../../lib/receiz/wildz-active-identity");
+  const owner = await defaultIdentityRepository.active();
+  if (!owner || !sameWildzPlayerCoordinate(username, owner.username ?? owner.actorId)) return null;
+  return (await import("../../lib/receiz/wildz-local-card-resolver")).localProfileCardReader(username);
+}
+
+export async function openHeldProfileExplorer(username: string, digest: string) {
+  if (!await hasLocalGame()) return null;
   const { defaultIdentityRepository } = await import("../../lib/receiz/wildz-active-identity");
   return readHeldProfileExplorer(username, digest, () => defaultIdentityRepository.active(),
     async (scope, handle) => (await import("../wardrobe/custody")).readOpeningStyles(scope, handle));

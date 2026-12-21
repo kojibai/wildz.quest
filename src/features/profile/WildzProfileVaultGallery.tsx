@@ -1,5 +1,6 @@
 "use client";
 
+import { openHeldProfileCards } from "./held-profile-explorer";
 import { ProfileCardFront } from "./ProfileCardFront";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PortableCardAsset } from "@/features/play/portable-card";
@@ -178,6 +179,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
     const controller = new AbortController();
     const visible = new Set<string>(), pending = new Set<string>();
     const pendingAssets = new Map<string, Promise<PortableCardAsset | null>>();
+    let localReader: ReturnType<typeof openHeldProfileCards> | undefined;
     // One complete server-admitted public delivery supplies every later local
     // calculation and flip, including cards outside the first viewport.
     const carriedCards = initialSeed?.vaultPacket
@@ -198,6 +200,7 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
       const path = `/api/cards/${encodeURIComponent(assetId)}`;
       const options = { cache: "no-store", credentials: "omit", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) } as const;
       const expected = { id: assetId, name: card.title, proofDigest: card.proofDigest, visibility: "public" as const };
+      const revision = `digest=${encodeURIComponent(card.proofDigest)}`;
       const request = async (url: string) => {
         const response = await fetch(url, options);
         return response.ok ? parseProfileVaultPublicAsset(expected, await response.json()) : null;
@@ -210,14 +213,24 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
         const exact = await recoverPublishedProfileCard(assetId, profileHandle, options.signal);
         return exact?.asset.proof.digest === card.proofDigest && exact.asset.manifest.name === card.title ? exact.asset : null;
       };
+      // A signed index can arrive before the separate card publication.
+      // On the keeper's own device the exact held proof is already usable.
+      // Never put it in the public seed or run a second publisher here.
+      let asset: PortableCardAsset | null = null;
+      if (profileHandle && !ownerAssets && typeof indexedDB !== "undefined") {
+        localReader ??= openHeldProfileCards(profileHandle).catch(() => null);
+        const read = await localReader;
+        if (read && !controller.signal.aborted) asset = await read(assetId, card.title, card.proofDigest).catch(() => null);
+        if (controller.signal.aborted) return null;
+      }
       const missingPreview = initialSeed && !initialSeed.artwork[assetId] &&
         initialSeed.profile.vault.slice(0, WILDZ_PROFILE_INITIAL_CARDS).some(row => row.id === assetId && row.proofDigest === card.proofDigest);
-      let asset = missingPreview ? await source().catch(() => null) : null;
+      if (!asset && missingPreview) asset = await source().catch(() => null);
       if (!asset && profileHandle && !options.signal.aborted) {
-        asset = await request(`${path}?profile=${encodeURIComponent(profileHandle)}`).catch(() => null);
+        asset = await request(`${path}?profile=${encodeURIComponent(profileHandle)}&${revision}`).catch(() => null);
         if (!asset && !missingPreview) asset = await source().catch(() => null);
       }
-      if (!asset && !options.signal.aborted) asset = await request(path).catch(() => null);
+      if (!asset && !options.signal.aborted) asset = await request(`${path}?${revision}`).catch(() => null);
       if (!asset || controller.signal.aborted) return null;
       recovered.current.set(key, asset);
       while (recovered.current.size > 48) recovered.current.delete(recovered.current.keys().next().value!);

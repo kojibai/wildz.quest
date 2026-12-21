@@ -17,7 +17,9 @@ export function groupGameEntryModules(splitChunks) {
         if (!chunk.canBeInitial() || !chunk.name?.startsWith("app/")) return false;
         if (!chunk.name.startsWith("app/test-fixtures/")) pages.push(chunk.name);
       }
-      if (!pages.includes("app/page") || !pages.includes("app/market/page")) return false;
+      const game = pages.includes("app/page") && pages.includes("app/market/page");
+      const profile = pages.includes("app/[username]/page") && pages.includes("app/u/[handle]/page");
+      if (!game && !profile) return false;
       groups.set(module, createHash("sha256").update(pages.sort().join("|")).digest("hex").slice(0, 16));
       return true;
     },

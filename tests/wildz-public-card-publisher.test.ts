@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { sealCollectedCard } from "../src/features/play/portable-card.js";
+import { sealCollectedCard, type PortableCardAsset } from "../src/features/play/portable-card.js";
 import * as vaultAdmission from "../src/lib/receiz/wildz-vault-card-admission.js";
 import {
   publicCardPublicationBatches,
@@ -184,4 +184,44 @@ test("a changed older card joins the first publication batch without duplicating
   assert.deepEqual(batches[0]?.map(card=>card.id),["93","1","61"]);
   assert.equal(batches.flat().length,94);
   assert.deepEqual(new Set(batches.flat()),new Set(inventory));
+});
+
+test("a cold 94-card Vault repairs two older companions and never sends their predecessors back", async () => {
+  const { admitLegacyCard, appendLivingCardHistory } = await import("../src/features/play/living-card-proof");
+  const { recentlyActivePublicCards } = await import("../src/features/play/use-public-card-publisher");
+  const { createPublicWildsCardRecord, requireGloballyAvailablePublicWildsCard } = await import("../src/features/play/public-card-registry");
+  const capturedAt = "2026-08-11T13:00:00.000Z", occurredAt = "2026-08-11T13:10:00.000Z";
+  const owner = "vault_keeper";
+  const inventory = Array.from({ length: 94 }, (_, i) => admitLegacyCard(sealCollectedCard({
+    formId: "voltray-1", ownerReceizId: owner, encounterId: `cold-return-${i}`, capturedAt
+  }), capturedAt));
+  const old = [inventory[61]!, inventory[66]!];
+  for (const index of [61, 66]) {
+    inventory[index] = appendLivingCardHistory({ asset: inventory[index]!, event: {
+      eventId: "training:one", rulesetVersion: "wildz.progression.v1", occurredAt,
+      source: { mode: "training", activityId: "training", actorId: owner, authority: "local" },
+      evidence: {}, effects: [{ kind: "progress", xpDelta: 45,
+        growthEvents: [{ eventId: "bond:one", kind: "bond_moment", path: "bond", amount: 4, occurredAt }] }]
+    } });
+  }
+  const priority = recentlyActivePublicCards(inventory);
+  const batches = [...publicCardPublicationBatches(inventory, priority)];
+  assert.equal(batches.flat().length, 94);
+  assert.equal(new Set(batches.flat()).size, 94);
+  for (const previous of old) {
+    const current = batches[0]!.find(a => a.id === previous.id)!;
+    assert.ok(current);
+    const scoped = (card: PortableCardAsset) => ({
+      ...createPublicWildsCardRecord(card, "https://wildz.quest", occurredAt),
+      sourceUrl: `https://wildz.quest/u/${owner}/cards/${encodeURIComponent(card.id)}`
+    });
+    let live = scoped(previous), sends = 0;
+    const fetcher: typeof fetch = async () => Response.json({ ok: true, record: live });
+    const options = { profileHandle: owner, backgroundRead: fetcher,
+      publishWithIdentityProof: async () => { sends++; live = scoped(current); return live; } };
+    assert.equal((await requireGloballyAvailablePublicWildsCard(current, fetcher, options)).asset.proof.digest, current.proof.digest);
+    await requireGloballyAvailablePublicWildsCard(current, fetcher, options);
+    await assert.rejects(requireGloballyAvailablePublicWildsCard(previous, fetcher, options), /newer_revision/);
+    assert.equal(sends, 1);
+  }
 });

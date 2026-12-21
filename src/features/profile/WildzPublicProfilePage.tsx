@@ -6,6 +6,9 @@ import { canonicalPortableCardJson } from "../play/portable-card";
 import type { PublicWildzProfile } from "./public-profile";
 import { fetchPublicWildzProfile } from "./public-profile-reader";
 import { profileExplorerForDisplay, refreshedWildzProfilePage, retainWildzProfilePage, retainedWildzProfilePage, type WildzProfilePageSeed } from "./profile-page-seed";
+// Load the 3D preview alongside the public route. The in-game sheet already
+// has an explorer in its world and should never fetch a second renderer.
+import { ProfileExplorer } from "./ProfileExplorer";
 import { WildzProfileSheet } from "./WildzProfileSheet";
 import { openHeldProfileExplorer } from "./held-profile-explorer";
 
@@ -87,7 +90,8 @@ export function WildzPublicProfilePage({ username, initialSeed = null }: { usern
     ? { ...profile, explorer: local } : profile;
   return <main className="wildz-public-profile-page">
     <nav aria-label="Profile navigation"><Link href="/">← Enter Wildz</Link><span>{username}</span></nav>
-    {visible ? <WildzProfileSheet standalone key={visible.username} profile={visible} initialSeed={carriedSeed ?? undefined} /> : <section className="wildz-public-profile-empty"><h1>{username}</h1><p role="status">{status}</p>{status !== "Loading explorer…" && <button type="button" onClick={() => setAttempt(value => value + 1)}>Try again</button>}</section>}
+    {visible ? <WildzProfileSheet standalone key={visible.username} profile={visible} initialSeed={carriedSeed ?? undefined}
+      explorerPreview={visible.explorer && <ProfileExplorer explorer={visible.explorer} username={visible.username} />} /> : <section className="wildz-public-profile-empty"><h1>{username}</h1><p role="status">{status}</p>{status !== "Loading explorer…" && <button type="button" onClick={() => setAttempt(value => value + 1)}>Try again</button>}</section>}
     <footer className="wildz-public-profile-links"><Link prefetch={false} href="/guide">How to play Wildz</Link><Link prefetch={false} href="/about">About the game</Link><Link prefetch={false} href="/laws">World law</Link></footer>
   </main>;
 }

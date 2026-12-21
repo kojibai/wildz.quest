@@ -9,6 +9,7 @@ import { useEffect, useRef } from "react";
 import { wildzGameplayBackground } from "../../lib/performance/wildz-gameplay-background";
 import { requireGloballyAvailablePublicWildsCard } from "./public-card-registry";
 import { verifyAnyWildsCard, type PortableCardAsset } from "./portable-card";
+import { isLivingCardAsset } from "./living-card-types";
 import {
   wildzVaultAdmissionCarriesProofObject,
   type WildzAdmittedVaultProofObjects
@@ -93,6 +94,23 @@ export async function ownerCardPublicationOptions(
     publishWithIdentityProof: (card: PortableCardAsset, signal?: AbortSignal) =>
       publishWildzCardWithIdentityProof(card, { signal, custody, ownershipClaims, profileHandle })
   };
+}
+
+// A cold reopen has no prior digest map. Give the most recently active
+// companions an early read even if they were caught long ago. Kai orders
+// work only. The exact verified revision still decides publication.
+export function recentlyActivePublicCards(assets: readonly PortableCardAsset[]) {
+  const recent: { id: string; pulse: number }[] = [];
+  for (const asset of assets) {
+    if (!isLivingCardAsset(asset)) continue;
+    const pulse = asset.manifest.history?.events?.at(-1)?.kai?.uPulse;
+    if (pulse === undefined || !Number.isSafeInteger(pulse)) continue;
+    const index = recent.findIndex(item => item.pulse < pulse);
+    if (index < 0 && recent.length === 4) continue;
+    recent.splice(index < 0 ? recent.length : index, 0, { id: asset.id, pulse });
+    if (recent.length > 4) recent.pop();
+  }
+  return new Set(recent.map(item => item.id));
 }
 
 /** Captures and fusion children append to inventory. Read the newest first
@@ -196,12 +214,17 @@ export function usePublicCardPublisher(
         let batchIndex = 0;
         // Keep only revision identifiers, never the previous inventory.
         // Interrupted work stays prioritized until the anonymous read succeeds.
-        if (revisions.current.size) {
+        if (!revisions.current.size) {
+          changed.current = recentlyActivePublicCards(assets);
+          // Snapshot every ID before yielding. A gameplay update may cancel
+          // this pass before we reach a changed card in a later batch.
+          for (const asset of assets) revisions.current.set(asset.id, asset.proof.digest);
+        } else {
           const previous = revisions.current;
           const next = new Map<string, string>();
           for (const asset of assets) {
             next.set(asset.id, asset.proof.digest);
-            if (previous.has(asset.id) && previous.get(asset.id) !== asset.proof.digest) changed.current.add(asset.id);
+            if (previous.get(asset.id) !== asset.proof.digest) changed.current.add(asset.id);
           }
           for (const [id, digest] of previous) {
             if (next.get(id) === digest) continue;
@@ -216,7 +239,6 @@ export function usePublicCardPublisher(
           if (cancelled) return;
           if (serviceRetryAt.current > Date.now()) break;
           if (++batchIndex % 16 === 0) await yieldToBrowser();
-          if (revisions.current.size < assets.length) for (const asset of batch) revisions.current.set(asset.id, asset.proof.digest);
           const waiting = await publicCardPublicationQueueCooperatively(batch, publishedPins.current, { proofObjects });
           await publishVaultBatch(waiting, async asset => {
             const pin = `${asset.id}:${asset.proof.digest}`;
@@ -234,8 +256,13 @@ export function usePublicCardPublisher(
               publishedPins.current.add(pin);
               changed.current.delete(asset.id);
               retryAt.current.delete(pin);
-            } catch {
+            } catch (error) {
               if (cancelled) return;
+              if (error instanceof Error && error.message === "wildz_public_card_newer_revision") {
+                changed.current.delete(asset.id);
+                retryAt.current.delete(pin);
+                return;
+              }
               const retry = Date.now() + RETRY_AFTER_MS;
               retryAt.current.set(pin, retry);
               nextRetryAt = Math.min(nextRetryAt, retry);

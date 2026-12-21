@@ -56,7 +56,7 @@ export async function publicWildzProfileBuildParams(readDirectory?: (namespace: 
       const row = candidate as Record<string, unknown>;
       if (row.appNamespace !== WILDZ_MARKET_COLLECTION_NAMESPACE || row.appProjectionState !== "published" || typeof row.sourceUrl !== "string") continue;
       const coordinate = typeof row.externalCreatorId === "string" ? parseWildzPlayerCoordinate(row.externalCreatorId) : null;
-      if (coordinate && row.externalCreatorId === coordinate.profileHandle && row.sourceUrl === wildzMarketCollectionUrl(coordinate.actorId)) handles.add(coordinate.actorId);
+      if (coordinate && !coordinate.actorId.startsWith("_") && row.externalCreatorId === coordinate.profileHandle && row.sourceUrl === wildzMarketCollectionUrl(coordinate.actorId)) handles.add(coordinate.actorId);
     }
     return [...handles].sort().slice(0, 1000).map(handle => ({ handle }));
   } catch { return []; }

@@ -236,3 +236,28 @@ test("failed non-public navigation renders offline guidance while APIs remain er
 
   await assert.rejects(worker.dispatchFetch(request("/api/wilds/world/snapshot", "cors")), /offline/);
 });
+
+test("public navigation, profile and card responses never wait for storage to open", async () => {
+  for (const [path, mode, type] of [
+    ["/fern", "navigate", "text/html"],
+    ["/u/fern", "navigate", "text/html"],
+    ["/api/profiles/fern", "cors", "application/json"],
+    ["/api/cards/fern/image", "cors", "image/png"]
+  ]) {
+    const worker = createWorkerHarness({ release: RELEASE, fetch: async () => new Response("fresh", {
+      headers: { "content-type": type, "cache-control": "public", "x-wildz-public-projection": "sanitized" }
+    }) });
+    const open = worker.caches.open;
+    let release!: () => void;
+    const locked = new Promise<void>(resolve => { release = resolve; });
+    worker.caches.open = async name => { await locked; return open(name); };
+    const input = mode === "navigate" ? request(path) : new Request(`https://wildz.quest${path}`, { credentials: "omit" });
+    const pending = worker.dispatchFetch(input, { waitForBackground: false });
+    const delivered = await Promise.race([pending, new Promise<null>(resolve => setTimeout(() => resolve(null), 250))]);
+    release();
+    await (await pending).background;
+    assert.equal(await delivered?.response?.text(), "fresh", path);
+    assert.equal(await (await worker.readCached(PUBLIC_CACHE, input))?.text(), "fresh", path);
+    assert.equal(worker.fetchCalls.length, 1);
+  }
+});

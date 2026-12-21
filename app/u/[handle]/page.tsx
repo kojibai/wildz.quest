@@ -9,7 +9,8 @@ import { publicWildzProfileBuildParams } from "@/lib/receiz/wildz-profile-reader
 // as its seed. Prepare known public profiles before the first visitor; new
 // players retain on-demand generation. Publications invalidate both layers.
 export const revalidate = 60;
-export function generateStaticParams() { return publicWildzProfileBuildParams(); }
+let directory: ReturnType<typeof publicWildzProfileBuildParams> | undefined;
+export function generateStaticParams() { return directory ??= publicWildzProfileBuildParams(); }
 
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
   const { handle } = await params;

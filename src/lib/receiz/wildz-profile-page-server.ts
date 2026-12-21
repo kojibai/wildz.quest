@@ -1,10 +1,12 @@
 import "server-only";
+import { isDeepStrictEqual } from "node:util";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { resolvePublicWildzProfileRecord } from "./wildz-profile-reader";
 import { WILDZ_PRODUCT } from "../wildz/product";
 import { createPublicWildzProfileRecord } from "./wildz-profile-record";
 import type { PublicWildzProfileRecord } from "./wildz-profile-record";
+import type { WildzProfilePageSeed } from "../../features/profile/profile-page-seed";
 import { canonicalWildzHandle, canonicalWildzProfilePath } from "../../features/profile/public-profile";
 
 // Public page display only. The confirmation API and transaction authority
@@ -21,6 +23,9 @@ const publicRecord = cache(async (username: string) => {
   record.vaultCards = profile.vault.flatMap(card => state.cards[card.id]?.proof.digest === card.proofDigest ? [state.cards[card.id]!] : []);
   return record;
 });
+// A publication, readback and first visitor can overlap. Join only identical
+// public records, including the carried proofs. Never retain a settled job.
+const preparing = new Map<string, { record: PublicWildzProfileRecord; work: Promise<WildzProfilePageSeed> }>();
 function preparedPage(handle: string, delivered?: PublicWildzProfileRecord) {
   const username = canonicalWildzHandle(handle);
   return unstable_cache(async () => {
@@ -30,11 +35,16 @@ function preparedPage(handle: string, delivered?: PublicWildzProfileRecord) {
     const preparation = Promise.all([import("./wildz-profile-page-seed"), import("./wildz-prepared-card-artwork")]);
     const [record, [{ prepareWildzProfilePageSeed }, { persistVerifiedWildzCardArtwork }]] = await Promise.all([delivered ?? publicRecord(username), preparation]);
     if (!record) throw new Error("wildz_public_profile_not_found");
-    return prepareWildzProfilePageSeed(record, async card => {
+    const current = preparing.get(username);
+    if (current && isDeepStrictEqual(current.record, record)) return current.work;
+    const work = prepareWildzProfilePageSeed(record, async card => {
       const { resolvePublicWildsCardRecord } = await import("./wildz-public-card-resolver");
       return (await resolvePublicWildsCardRecord(card.id, WILDZ_PRODUCT.origin, username).catch(() => null))?.asset ?? null;
     },
     asset => persistVerifiedWildzCardArtwork(asset, WILDZ_PRODUCT.origin));
+    preparing.set(username, { record, work });
+    try { return await work; }
+    finally { if (preparing.get(username)?.work === work) preparing.delete(username); }
   }, ["wildz-profile-page-v7", username], { revalidate: 60, tags: [`wildz-profile-page:${username}`] })();
 }
 export const loadWildzProfilePageSeed = cache((handle: string) => preparedPage(handle));

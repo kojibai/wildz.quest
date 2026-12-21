@@ -301,39 +301,22 @@ async function shellCacheFirst(request, url, event) {
   return response;
 }
 
-async function publicDocumentNetworkFirst(request, event) {
-  const cache = await caches.open(PUBLIC_CACHE);
+// Public delivery never waits for storage, including a cold or denied open.
+// Clone before returning the stream, then persist only eligible responses.
+async function publicNetworkFirst(request, event, cacheable) {
+  let response;
   try {
-    const response = await fetch(request);
-    // Pass the current document straight to the browser. Cache.put consumes the
-    // whole body; offline persistence must not hold its first visible frame.
-    if (isCacheableDocument(response)) saveInBackground(event, cache, request, response);
-    return response;
+    response = await fetch(request);
   } catch {
-    return await cache.match(request) || await offlineResponse();
+    const cached = await caches.open(PUBLIC_CACHE).then(cache => cache.match(request)).catch(() => undefined);
+    if (cached) return cached;
+    return request.mode === "navigate" ? offlineResponse() : Response.error();
   }
-}
-
-async function publicCardNetworkFirst(request, event) {
-  const cache = await caches.open(PUBLIC_CACHE);
-  try {
-    const response = await fetch(request);
-    if (isCacheableCard(response)) saveInBackground(event, cache, request, response);
-    return response;
-  } catch {
-    return await cache.match(request) || Response.error();
+  if (cacheable(response)) {
+    const copy = response.clone();
+    event.waitUntil(caches.open(PUBLIC_CACHE).then(cache => cache.put(request, copy)).catch(() => undefined));
   }
-}
-
-async function publicProfileNetworkFirst(request, event) {
-  const cache = await caches.open(PUBLIC_CACHE);
-  try {
-    const response = await fetch(request);
-    if (isCacheablePublicProfile(response)) saveInBackground(event, cache, request, response);
-    return response;
-  } catch {
-    return await cache.match(request) || Response.error();
-  }
+  return response;
 }
 
 async function networkOnly(request) {
@@ -575,13 +558,13 @@ self.addEventListener("fetch", (event) => {
       event.respondWith(shellCacheFirst(request, url, event));
       return;
     case "public-document":
-      event.respondWith(publicDocumentNetworkFirst(request, event));
+      event.respondWith(publicNetworkFirst(request, event, isCacheableDocument));
       return;
     case "public-profile-get":
-      event.respondWith(publicProfileNetworkFirst(request, event));
+      event.respondWith(publicNetworkFirst(request, event, isCacheablePublicProfile));
       return;
     case "card-get":
-      event.respondWith(publicCardNetworkFirst(request, event));
+      event.respondWith(publicNetworkFirst(request, event, isCacheableCard));
       return;
     case "audio":
       event.respondWith(audioCacheFirst(request, event));

@@ -12,6 +12,7 @@ import {
 
 export type PublicWildsCardRegistrationOptions = {
   signal?: AbortSignal;
+  backgroundRead?: typeof fetch;
   profileHandle?: string;
   ownershipClaims?: readonly unknown[];
   prepareBody?: (value: unknown) => Promise<string>;
@@ -99,7 +100,9 @@ export async function registerPublicWildsCard(
   const registration = waitForPublicCardRegistration(
     registerPublicWildsCardRevision(asset, fetcher, options), options.signal
   ).then(record => {
-    state.admitted.set(pin, record);
+    // The background publisher keeps its own confirmed digest pins. Do not
+    // retain a second full copy of every revision it repairs during play.
+    if (!options.backgroundRead) state.admitted.set(pin, record);
     return record;
   }).finally(() => {
     if (state.inFlight.get(pin) === registration) state.inFlight.delete(pin);
@@ -200,7 +203,7 @@ export function publicCardNeedsClientVerification(
 export async function requireGloballyAvailablePublicWildsCard(
   asset: PortableCardAsset,
   fetcher: typeof fetch = globalThis.fetch,
-  options: PublicWildsCardRegistrationOptions & { readOnly?: boolean; backgroundRead?: typeof fetch } = {}
+  options: PublicWildsCardRegistrationOptions & { readOnly?: boolean } = {}
 ) {
   const readPublicRevision = async (confirm = false) => {
     options.signal?.throwIfAborted();
@@ -215,6 +218,15 @@ export async function requireGloballyAvailablePublicWildsCard(
     const payload = await response.json().catch(() => null) as { ok?: boolean; record?: PublicWildsCardRecord } | null;
     const record = parsePublicWildsCardRecord(payload?.record,
       publicCardNeedsClientVerification(asset, options.proofObjects) ? undefined : asset);
+    if (!confirm && options.backgroundRead && response.ok && record?.asset.proof.digest !== asset.proof.digest) {
+      // A previously opened device may hold an ancestor. Never send it
+      // over an already verified successor at this keeper's coordinate.
+      const other = record ?? parsePublicWildsCardRecord(payload?.record);
+      if (other?.assetId === asset.id && publicCardMatchesRequestedOwner(other, asset, options)) {
+        const { isVerifiedWildzCardDescendant } = await import("../../lib/receiz/wildz-card-descendant");
+        if (isVerifiedWildzCardDescendant(asset, other.asset)) throw new Error("wildz_public_card_newer_revision");
+      }
+    }
     return response.ok && payload?.ok === true && record?.assetId === asset.id
       && record.asset.proof.digest === asset.proof.digest && publicCardMatchesRequestedOwner(record,asset,options) ? record : null;
   };

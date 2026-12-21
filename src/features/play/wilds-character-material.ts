@@ -42,13 +42,27 @@ async function loadCharacterTexture(role: WildsCharacterSurface, target: THREE.T
   finally { loaded?.dispose(); }
 }
 
+function requestCharacterTexture(role: WildsCharacterSurface) {
+  const pending = requests.get(role);
+  if (pending) return pending;
+  const request = loadCharacterTexture(role, characterTexture(role));
+  requests.set(role, request);
+  return request;
+}
+
+// Public profiles know the explorer's surfaces before WebGL measures the
+// stage. Share the same textures and promises as the in-world character.
+export function prepareExplorerTextures() {
+  return Promise.all([requestCharacterTexture("cloth"), requestCharacterTexture("leather"), requestCharacterTexture("fur")]);
+}
+
 /** Four bounded, shared, mapped assets. Loading never suspends the world. */
 export function useWildsCharacterTexture(role: WildsCharacterSurface): THREE.Texture;
 export function useWildsCharacterTexture(role: WildsCharacterSurface | null): THREE.Texture | null;
 export function useWildsCharacterTexture(role: WildsCharacterSurface | null) {
   const texture = role ? characterTexture(role) : null;
   useEffect(() => {
-    if (role && texture && !requests.has(role)) requests.set(role, loadCharacterTexture(role, texture));
+    if (role && texture) void requestCharacterTexture(role);
   }, [role, texture]);
   return texture;
 }

@@ -9,7 +9,7 @@ test("known public profiles are discovered once for preparation before the first
   let reads = 0;
   assert.deepEqual(await discover(async namespace => {
     reads++; assert.equal(namespace, "wildz.market-collection.v1");
-    return { ok: true, records: [row("fern"), row("alex"), row("fern"), { ...row("wrong"), externalCreatorId: "fern.receiz.id" }, { ...row("hidden"), appProjectionState: "draft" }, { ...row("foreign"), sourceUrl: "https://other.example/receiz/market-collection/foreign" }, { ...row("other"), appNamespace: "other" }] };
+    return { ok: true, records: [row("fern"), row("alex"), row("fern"), row("_invalid"), { ...row("wrong"), externalCreatorId: "fern.receiz.id" }, { ...row("hidden"), appProjectionState: "draft" }, { ...row("foreign"), sourceUrl: "https://other.example/receiz/market-collection/foreign" }, { ...row("other"), appNamespace: "other" }] };
   }), [{ handle: "alex" }, { handle: "fern" }]);
   assert.equal(reads, 1);
   assert.deepEqual(await discover(async () => { throw Error("directory unavailable"); }), [], "unavailable discovery must preserve on-demand profile routing");

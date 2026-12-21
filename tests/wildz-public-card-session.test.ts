@@ -177,6 +177,17 @@ test("local standalone recovery returns only the exact proof-verified card", asy
   assert.notEqual(resolved, asset);
   assert.equal(await resolveLocalWildzCard("wilds:ffffffffffffffffffffffff", dependencies), null);
 
+  const profile = { handle: "vault_keeper", name: asset.manifest.name, proofDigest: asset.proof.digest };
+  const owner = { ...session, actorId: profile.handle };
+  const scoped = { ...dependencies, profile, repository: { active: async () => owner } };
+  assert.deepEqual(await resolveLocalWildzCard(asset.id, scoped), asset);
+  assert.equal(await resolveLocalWildzCard(asset.id, { ...scoped, profile: { ...profile, proofDigest: "another" } }), null);
+  assert.equal(await resolveLocalWildzCard(asset.id, { ...scoped, profile: { ...profile, handle: "other_keeper" } }), null);
+  let reads = 0;
+  assert.equal(await resolveLocalWildzCard(asset.id, {
+    ...scoped, repository: { active: async () => ++reads === 1 ? owner : null }
+  }), null);
+
   const tampered = structuredClone(asset);
   tampered.proof.digest = "sha256:" + "0".repeat(64);
   assert.equal(await resolveLocalWildzCard(asset.id, {

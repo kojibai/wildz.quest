@@ -9,7 +9,6 @@ import type { PortableCardAsset } from "@/features/play/portable-card";
 import type { WildzProfilePageSeed } from "./profile-page-seed";
 import type { WildzMarketServiceV128 } from "../market/wildz-market-service-v128";
 import { WildzProfileVaultGallery } from "./WildzProfileVaultGallery";
-import { ProfileExplorer } from "./ProfileExplorer";
 import { WildsBodyReadout } from '../play/command-center/WildsBodyReadout';
 import { useWildsBodyReadout, type WildsBodyReadoutInput } from '../play/use-wilds-body-readout';
 import { createPrewarmedPanel } from "../play/prewarmed-panel";
@@ -18,7 +17,7 @@ import type { Piece } from "../wardrobe/styles";
 import type { StudioProps } from "../wardrobe/ExplorerStudio";
 import { BookOpen, Shirt, Camera, Check, CloudUpload, Download, FolderOpen, Link, Pencil, Share2, Upload, X } from "lucide-react";
 import Image from "next/image";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   copyWildzProfileLink,
   shareWildzProfile,
@@ -56,10 +55,11 @@ async function profileImageFromFile(file: File) {
 
 const { Panel: Studio } = createPrewarmedPanel(() => import("../wardrobe/ExplorerStudio").then(module => module.default));
 
-export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,journalHost, standalone, studio, profile, vaultAssets, initialSeed, marketService, bodyState, active = true, publicationStatus = "published", shareEnabled = true, editable = false, signingAvailable = true, identitySaveScope, onAuthenticateIdentitySeal, onSaveIdentitySeal, onSaveProfile, publishing = false, publicationMessage, publicationFailure, onRetryPublication }: {
+export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,journalHost, standalone, explorerPreview, studio, profile, vaultAssets, initialSeed, marketService, bodyState, active = true, publicationStatus = "published", shareEnabled = true, editable = false, signingAvailable = true, identitySaveScope, onAuthenticateIdentitySeal, onSaveIdentitySeal, onSaveProfile, publishing = false, publicationMessage, publicationFailure, onRetryPublication }: {
   galleryOwner?:string;
   journalHost?:(host:HTMLDivElement|null)=>void;
   standalone?: boolean;
+  explorerPreview?: ReactNode;
   studio?: StudioProps;
   profile: PublicWildzProfile;
   initialSeed?: WildzProfilePageSeed;
@@ -213,7 +213,7 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,
   }, [active,returning,editable]);
   const visibleAvatar = editing ? draftAvatar : profile.avatarImageUrl;
   return <div className="wildz-profile-sheet" hidden={!active} aria-hidden={!active ? true : undefined} inert={!active ? true : undefined}>
-    {standalone && profile.explorer && <ProfileExplorer explorer={profile.explorer} username={profile.username} />}
+    {standalone && explorerPreview}
     <header className="wildz-profile-head"><div className="wildz-profile-avatar">{visibleAvatar ? <Image alt="" height={58} src={visibleAvatar} unoptimized loading="eager" priority={!visibleAvatar.startsWith("data:")} width={58} /> : profile.displayName.slice(0, 2).toUpperCase()}</div><div>
       <span>Explorer profile</span><h2>{profile.displayName}</h2><p className="wildz-profile-handle">{profile.username}{editable ? <span className="wildz-profile-sync" data-state={publishing ? "syncing" : publicationStatus} role="status" aria-live="polite" aria-label={publicationMessage} title={publicationMessage}>
         {publicationStatus === "published" ? <NextLink aria-label="Open public profile" title="Profile is live · open public profile" href={publicWildzProfilePath(profile.username)}><Check aria-hidden="true" size={16} /></NextLink> : <button type="button" className="wildz-profile-sync-details" aria-label="Profile sync details" aria-expanded={publicationDetailsOpen} title={publicationFailure || publicationMessage} onClick={() => setPublicationDetailsOpen(value => !value)}><CloudUpload aria-hidden="true" size={16} /></button>}
