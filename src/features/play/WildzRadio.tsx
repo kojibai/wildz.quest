@@ -1,12 +1,13 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Captions, Heart, Music2, Pause, Play, Repeat1, Search, Shuffle, SkipBack, SkipForward, Waves } from "lucide-react";
 import type { RadioOptions } from "./WildsAudioSettings";
 import type { WildsAudioSettings } from "./wilds-audio";
-import { lyricAt, radioUrl, songTime, validSong, type Lines, type SongMemory, type Track } from "./wildz-radio";
+import { lyricAt, radioUrl, songTime, radioBookmark, type Lines, type Track } from "./wildz-radio";
 import { createDeck, type Playback } from "./wildz-radio-deck";
+import { soundtrackKey } from "./wildz-soundtrack";
 import css from "./WildzRadio.module.css";
 
 type Prefs={favorites:string[]; lyrics:boolean; shuffle:boolean; repeat:boolean};
@@ -100,17 +101,15 @@ function Library({tracks,prefs,select,close,current}:{tracks:Track[];prefs:Prefs
   </>;
 }
 
-type Props=RadioOptions & {settings:WildsAudioSettings;active:boolean;indicate:(playing:boolean)=>void;back:()=>void};
-export const WildzRadio=memo(function WildzRadio({scope,mixer,settings,showLine,active,indicate,back}:Props){
-  const key="wildz:radio:v1:"+encodeURIComponent(scope);
+type Props=RadioOptions & {settings:WildsAudioSettings;active:boolean;indicate:(playing:boolean)=>void;back:()=>void;
+  autoPlay:boolean;choose:(enabled:boolean)=>void};
+export const WildzRadio=memo(function WildzRadio({scope,mixer,settings,showLine,active,indicate,back,autoPlay,choose}:Props){
+  const key=soundtrackKey(scope);
   const [prefs,setPrefs]=useState<Prefs>(()=>{
     const saved=read<Prefs>(key);
     return {favorites:Array.isArray(saved?.favorites)?saved.favorites:[],lyrics:saved?.lyrics!==false,shuffle:!!saved?.shuffle,repeat:!!saved?.repeat};
   });
-  const [bookmark]=useState(()=>{
-    const saved=read<SongMemory>(key+":song");
-    return saved && validSong(saved) ? saved : undefined;
-  });
+  const [bookmark]=useState(()=>radioBookmark(read(key+":song")));
   const [tracks,setTracks]=useState<Track[]>([]);
   const [track,setTrack]=useState<Track>();
   const [state,setState]=useState<Playback>("idle");
@@ -126,7 +125,7 @@ export const WildzRadio=memo(function WildzRadio({scope,mixer,settings,showLine,
   const next=useRef<()=>void>(()=>{});
   const blocked=settings.muted || !settings.music || !settings.master;
   const running=state==="playing" || state==="tuning";
-  const offset=bookmark && track?.id===bookmark.id ? bookmark.second : 0;
+  const offset=bookmark && track?.id===bookmark.id ? bookmark.position : 0;
   useEffect(()=>{
     const controller=new AbortController();
     void fetch("/api/wildz/radio",{signal:controller.signal}).then(async response=>{
@@ -136,27 +135,46 @@ export const WildzRadio=memo(function WildzRadio({scope,mixer,settings,showLine,
       if(controller.signal.aborted)return;
       queue.current=all;
       setTracks(all);
-      setTrack(all.find(t=>t.id===bookmark?.id)??all[0]);
+      const saved=all.find(t=>t.id===bookmark?.id);
+      if(bookmark && !saved)setState("error");
+      setTrack(saved??all[0]);
     }).catch(()=>{if(!controller.signal.aborted)setOffline(true);});
     return ()=>controller.abort();
   },[retry,bookmark]);
+  useEffect(()=>{
+    if(!offline)return;
+    const reconnect=()=>{setOffline(false);setRetry(n=>n+1);};
+    window.addEventListener("online",reconnect);
+    return ()=>window.removeEventListener("online",reconnect);
+  },[offline]);
   useEffect(()=>()=>{deck.current?.destroy();deck.current=null;indicate(false);},[indicate]);
   useEffect(()=>{deck.current?.settings(settings);},[settings]);
-  useEffect(()=>{indicate(state==="playing");},[indicate,state]);
+  useEffect(()=>{
+    if(offline || state==="error")mixer()?.setRadio(false);
+  },[mixer,offline,state]);
+  useEffect(()=>{if(state!=="tuning")indicate(state==="playing");},[indicate,state]);
 
   function update(change:Partial<Prefs>){
     const value={...prefs,...change};
     setPrefs(value);
     store(key,value);
   }
-  function play(song:Track,second=0){
+  const play=useCallback((song:Track,second=0)=>{
     if(blocked)return back();
+    if(!autoPlay)choose(true);
     deck.current??=createDeck(scope,mixer,settings,{
-      state:setState,speech:setSpeaking,next:()=>next.current(),save:s=>store(key+":song",s)
+      state:setState,speech:setSpeaking,next:()=>next.current(),save:(s,position)=>store(key+":song",{...s,position})
     });
     setTrack(song);
     deck.current.play(song,second);
-  }
+  },[autoPlay,back,blocked,choose,key,mixer,scope,settings]);
+  useEffect(()=>{
+    if(!autoPlay || !track || deck.current || state!=="idle")return;
+    const start=()=>{if(!document.hidden && !deck.current)play(track,offset);};
+    if(!document.hidden)return start();
+    document.addEventListener("visibilitychange",start);
+    return ()=>document.removeEventListener("visibilitychange",start);
+  },[autoPlay,track,offset,play,state]);
   function step(direction:number){
     const list=queue.current;
     if(!track || !list.length)return;
@@ -174,7 +192,9 @@ export const WildzRadio=memo(function WildzRadio({scope,mixer,settings,showLine,
     {track?.lyrics && prefs.lyrics && deck.current &&
       <Words key={track.id} track={track} audio={deck.current.audio} visible={state==="playing" && showLine && !speaking}/>}
     {active && <section aria-label="Wildz Radio" className={css.player} onKeyDown={e=>e.stopPropagation()}>
-      <div className={css.heading}><Waves size={16}/> Wildz Radio</div>
+      <div className={css.heading}><Waves size={16}/> Wildz Radio
+        <button className={css.score} type="button" onClick={()=>{choose(false);back();}}>World Score</button>
+      </div>
       {!track ? offline ? <button type="button" className={css.link} onClick={()=>{setOffline(false);setRetry(n=>n+1);}}>Radio unavailable · Retry</button> :
         <p role="status">Tuning in…</p> :
       browse ? <Library tracks={tracks} prefs={prefs} current={track.id} close={()=>setBrowse(false)}
@@ -199,7 +219,10 @@ export const WildzRadio=memo(function WildzRadio({scope,mixer,settings,showLine,
         <div className={css.controls}>
           <button type="button" aria-label="Shuffle" aria-pressed={prefs.shuffle} onClick={()=>update({shuffle:!prefs.shuffle})}><Shuffle size={17}/></button>
           <button type="button" aria-label="Previous song" onClick={()=>step(-1)}><SkipBack size={19} fill="currentColor"/></button>
-          <button type="button" className={css.play} aria-label={running?"Pause radio":"Play radio"} onClick={()=>running?deck.current?.pause():play(track,deck.current?.audio.currentTime??offset)}>
+          <button type="button" className={css.play} aria-label={running?"Pause radio":"Play radio"} onClick={()=>{
+            if(running){deck.current?.pause();choose(false);}
+            else play(track,deck.current?.audio.currentTime??offset);
+          }}>
             {running?<Pause size={21} fill="currentColor"/>:<Play size={21} fill="currentColor"/>}
           </button>
           <button type="button" aria-label="Next song" onClick={()=>step(1)}><SkipForward size={19} fill="currentColor"/></button>

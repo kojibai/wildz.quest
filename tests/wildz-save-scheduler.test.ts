@@ -2,6 +2,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createLatestOnlySaveScheduler } from "../src/lib/receiz/wildz-save-scheduler";
+import { audioSilenceChanged } from "../src/features/play/wildz-soundtrack";
+
+test("cold reopen retains silence without durable writes on ordinary slider steps",()=>{
+  const audible={muted:false,music:.3,master:.7};
+  assert.equal(audioSilenceChanged(undefined,audible),false);
+  assert.equal(audioSilenceChanged(audible,{...audible,music:.2,master:.4}),false);
+  for(const quiet of [{...audible,muted:true},{...audible,music:0},{...audible,master:0}]){
+    assert.ok(audioSilenceChanged(audible,quiet));
+    assert.ok(audioSilenceChanged(quiet,audible));
+    assert.equal(audioSilenceChanged(quiet,{...quiet}),false);
+  }
+});
 
 type FakeTimer = { active: boolean; callback: () => void };
 

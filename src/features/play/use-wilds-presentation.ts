@@ -23,6 +23,7 @@ import { wildzGameplayBackground } from "../../lib/performance/wildz-gameplay-ba
 import { WILDZ_BEFORE_UPDATE_RELOAD } from "../pwa/pwa-events";
 import { consumeUpdateAudio, rememberUpdateAudio } from "./wilds-update-audio";
 import { scheduleAfterPaint } from "./schedule-after-paint";
+import { quietMix } from "./wildz-soundtrack";
 
 function restoreAudioSettings(initial?: unknown) {
   return initial ? normalizeWildsAudioSettings(initial) : { ...DEFAULT_WILDS_AUDIO_SETTINGS };
@@ -69,6 +70,7 @@ export function useWildsPresentation({
   lastGameplayInput,
   embodiedEnabled = false,
   readEmbodiedSnapshot,
+  audioScope,
   initialAudioSettings
 }: {
   encounter: WildsEncounterAudioState;
@@ -79,9 +81,10 @@ export function useWildsPresentation({
   lastGameplayInput: () => number;
   embodiedEnabled?: boolean;
   readEmbodiedSnapshot?: () => WildsEmbodiedSnapshot;
+  audioScope:string;
   initialAudioSettings?: unknown;
 }) {
-  const [audioSettings, setAudioSettingsState] = useState<WildsAudioSettings>(() => restoreAudioSettings(initialAudioSettings));
+  const [audioSettings, setAudioSettingsState] = useState<WildsAudioSettings>(() => quietMix(audioScope,restoreAudioSettings(initialAudioSettings)));
   const [audioReady, setAudioReady] = useState(false);
   const [visualEvents, setVisualEvents] = useState<WildsVisualEvent[]>([]);
   const runtimeRef = useRef<ReturnType<typeof createWildsAudioRuntime> | null>(null);

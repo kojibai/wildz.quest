@@ -19774,14 +19774,21 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
   backdrop-filter: saturate(140%) blur(14px);
   overscroll-behavior: contain;
 }
-.wilds-audio-settings .wilds-audio-sheet .wildz-radio-entry,
+.wilds-audio-settings .wilds-audio-sheet .wildz-soundtrack button,
 .wilds-audio-settings .wilds-audio-sheet .wildz-radio-back {
   display:flex; align-items:center; gap:10px; min-height:44px; width:auto; padding:0;
   font:650 14px system-ui,sans-serif; color:#b4ffe0; background:transparent; border:0; box-shadow:none;
 }
-.wilds-audio-settings .wilds-audio-sheet .wildz-radio-entry {
-  grid-column:1/-1; padding:0 12px; margin:4px 0; border-radius:14px;
+.wildz-soundtrack {
+  display:flex; grid-column:1/-1; margin:4px 0; padding:3px; border-radius:17px;
   background:linear-gradient(120deg,#93ffd31c,#d1fdf908); border:1px solid #b4ffe02b;
+}
+.wilds-audio-settings .wilds-audio-sheet .wildz-soundtrack button {
+  gap:6px; padding:0 9px; border-radius:14px; font-size:12px; color:#bad3c9;
+}
+.wildz-soundtrack .wildz-radio-entry {flex:1;}
+.wilds-audio-settings .wilds-audio-sheet .wildz-soundtrack button[aria-pressed="true"] {
+  color:#beffe3; background:#96ffd619; box-shadow:inset 0 1px 1px #dcfff631;
 }
 .wildz-radio-entry span { margin-left:auto; font-size:13px; color:#b4e1d3; }
 @media (prefers-reduced-motion: reduce) {

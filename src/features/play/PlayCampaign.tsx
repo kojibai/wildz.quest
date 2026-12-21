@@ -2752,6 +2752,7 @@ export function PlayCampaign({
     prepareAudio: worldDrawn && worldVisible && (worldInteractionEnabled || combatSurface === "wild"),
     embodiedEnabled: enabled && worldVisible && worldInteractionEnabled,
     readEmbodiedSnapshot,
+    audioScope: journalScope,
     initialAudioSettings: initialPlayerContinuity?.settings.audio
   });
   const [fieldVoice, setFieldVoice] = useState(true);

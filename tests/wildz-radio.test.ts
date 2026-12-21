@@ -2,14 +2,45 @@ import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GET } from "../app/api/wildz/radio/route";
-import { lyricAt, publicRecording, RADIO_CATALOG, songTime, validSong, type Lines } from "../src/features/play/wildz-radio";
+import { lyricAt, publicRecording, RADIO_CATALOG, radioBookmark, songTime, validSong, type Lines } from "../src/features/play/wildz-radio";
 import { connectRadio, companionSpeaking, heardAtShutter, radioPulse, bassEnvelope } from "../src/features/play/wildz-radio-signal";
 import { createWildsAudioRuntime, DEFAULT_WILDS_AUDIO_SETTINGS } from "../src/features/play/wilds-audio";
 import { projectWildsAudioScene } from "../src/features/play/wilds-audio-scene";
+import { quietMix, rememberSilence } from "../src/features/play/wildz-soundtrack";
 
 const song={id:"track-101",title:"Field song",artist:"Artist",second:80};
 const catalogKey="a".repeat(64);
 const direct=RADIO_CATALOG+catalogKey+".mp3";
+
+test("immediate restart preserves local silence by explorer without unmuting held settings",()=>{
+  const prior=Object.getOwnPropertyDescriptor(globalThis,"localStorage");
+  const values=new Map<string,string>();
+  const storage={getItem:values.get.bind(values),setItem:values.set.bind(values),removeItem:values.delete.bind(values)};
+  Object.defineProperty(globalThis,"localStorage",{configurable:true,value:storage});
+  const audible=DEFAULT_WILDS_AUDIO_SETTINGS;
+  const quiet={...audible,music:0};
+  try{
+    rememberSilence("first",audible,quiet);
+    assert.deepEqual(quietMix("first",audible),quiet);
+    assert.deepEqual(quietMix("other",audible),audible);
+    assert.deepEqual(quietMix("first",{...audible,muted:true}),{...quiet,muted:true});
+    rememberSilence("first",quiet,audible);
+    assert.equal(values.size,0);
+    assert.deepEqual(quietMix("first",quiet),quiet);
+  }finally{
+    if(prior)Object.defineProperty(globalThis,"localStorage",prior);
+    else Reflect.deleteProperty(globalThis,"localStorage");
+  }
+});
+
+test("resume accepts old bookmarks and keeps precise progress separate from a journal credit",()=>{
+  assert.deepEqual(radioBookmark(song),{id:song.id,position:80});
+  assert.deepEqual(radioBookmark({...song,position:80.714}),{id:song.id,position:80.714});
+  for(const position of [-1,Infinity,1234,null,"80.1"])assert.equal(radioBookmark({...song,position})?.position,80);
+  assert.equal(radioBookmark({...song,src:direct}),undefined);
+  assert.equal(radioBookmark(null),undefined);
+  assert.equal(validSong({...song,position:80.1} as typeof song),false);
+});
 
 test("the game permits only the public catalog prefix for direct music",async()=>{
   const config=(await import(pathToFileURL("next.config.mjs").href)).default as {
@@ -121,11 +152,14 @@ test("radio shares a catalog read, limits media to catalog IDs, and passes throu
   }finally{globalThis.fetch=saved;}
 });
 
-test("long sessions reuse one deck, release it on teardown and recover on a replaced context",async()=>{
+test("long sessions reuse one deck and at most two crossfade channels, then release on context replacement",async()=>{
   const {createDeck}=await import("../src/features/play/wildz-radio-deck");
   let elements=0,sources=0,connections=0;
+  const gains:{value:number;ramps:number[][]}[]=[];
   class FakeAudio {
     constructor(){elements++;}
+    readyState=0;
+    duration=100;
     paused=true;
     currentTime=0;
     onplaying?:()=>void;
@@ -138,7 +172,15 @@ test("long sessions reuse one deck, release it on teardown and recover on a repl
     const node=()=>({connect(){connections++;},disconnect(){connections--;}});
     return Object.assign(new EventTarget(),{
       state:"running",currentTime:0,
-      createGain:()=>({...node(),gain:{value:0,setTargetAtTime(){},cancelScheduledValues(){}}}),
+      createGain:()=>{
+        const gain={value:0,ramps:[] as number[][],setTargetAtTime(){},
+          setValueAtTime(v:number){this.value=v;return this;},
+          cancelScheduledValues(){this.ramps=[];},
+          linearRampToValueAtTime(v:number,t:number){this.ramps.push([v,t]);return this;}
+        };
+        gains.push(gain);
+        return {...node(),gain};
+      },
       createAnalyser:node,createMediaElementSource:()=>{sources++;return node();}
     });
   };
@@ -149,13 +191,30 @@ test("long sessions reuse one deck, release it on teardown and recover on a repl
   try{
     let context=createContext();
     let playing=false;
+    let advances=0;
+    const saves:number[]=[];
+    const changes:boolean[]=[];
     const deck=createDeck("owner",()=>({voiceContext:()=>context as unknown as import("../src/features/play/wilds-audio").WildsAudioContextLike,
-      setRadio:on=>{playing=on;}}),DEFAULT_WILDS_AUDIO_SETTINGS,{state(){},save(){},speech(){},next(){}});
+      setRadio:on=>{playing=on;changes.push(on);}}),DEFAULT_WILDS_AUDIO_SETTINGS,{state(){},save:(_,position)=>saves.push(position),speech(){},next(){
+        advances++;deck.play({...track,id:"next"});
+      }});
     const track={...song,album:"Album",lyrics:true};
     deck.play({...track,catalogKey},13);
     assert.equal(deck.audio.src,direct);
     assert.equal(deck.audio.crossOrigin,"anonymous");
     assert.deepEqual(heardAtShutter("owner"),{...song,second:13});
+    for(const position of [13,13.2,13.5,24.2,24.8]){
+      deck.audio.currentTime=position;
+      deck.audio.ontimeupdate!.call(deck.audio,new Event("timeupdate"));
+    }
+    local.dispatchEvent(new Event("pagehide"));
+    local.dispatchEvent(new Event("pagehide"));
+    assert.deepEqual(saves,[13,24.2,24.8]);
+    assert.equal(heardAtShutter("owner"),undefined);
+    local.dispatchEvent(new Event("pageshow"));
+    assert.equal(deck.audio.currentTime,24.8);
+    assert.deepEqual(heardAtShutter("owner"),{...song,second:24});
+    deck.audio.currentTime=13;
     const trigger=deck.audio.onerror!;
     Object.defineProperty(deck.audio,"error",{value:{code:2},configurable:true});
     trigger.call(deck.audio,new Event("error"));
@@ -167,6 +226,9 @@ test("long sessions reuse one deck, release it on teardown and recover on a repl
     trigger.call(deck.audio,new Event("error"));
     assert.equal(deck.audio.src,direct);
     deck.pause();
+    local.dispatchEvent(new Event("pagehide"));
+    local.dispatchEvent(new Event("pageshow"));
+    assert.ok(deck.audio.paused);
     deck.audio.onerror!.call(deck.audio,new Event("error"));
     assert.ok(deck.audio.paused);
     Reflect.deleteProperty(deck.audio,"error");
@@ -176,14 +238,48 @@ test("long sessions reuse one deck, release it on teardown and recover on a repl
       deck.pause();
       assert.equal(heardAtShutter("owner"),undefined);
     }
-    assert.deepEqual({elements,sources,connections},{elements:1,sources:1,connections:3});
+    assert.deepEqual({elements,sources,connections},{elements:1,sources:1,connections:4});
+    changes.length=0;
+    deck.play(track);
+    const first=deck.audio;
+    Object.assign(first,{readyState:4,currentTime:95});
+    first.ontimeupdate!.call(first,new Event("timeupdate"));
+    const second=deck.audio;
+    assert.notEqual(first,second);
+    assert.equal(advances,1);
+    assert.equal(first.paused,false);
+    assert.equal(heardAtShutter("owner")?.id,track.id);
+    const down=gains[1]!,up=gains[2]!;
+    assert.equal(down.ramps.length,16);
+    assert.equal(up.ramps.length,16);
+    for(const [index,[v,t]] of down.ramps.entries()){
+      const pair=up.ramps[index]!;
+      assert.equal(t,pair[1]);
+      assert.ok(Math.abs(v!**2+pair[0]!**2-1)<1e-6);
+    }
+    assert.equal(up.ramps.at(-1)?.[1],4.5);
+    second.onwaiting!.call(second,new Event("waiting"));
+    assert.equal(heardAtShutter("owner")?.id,track.id);
+    second.onplaying!.call(second,new Event("playing"));
+    Object.assign(second,{readyState:4});
+    down.value=.1;up.value=.99;
+    assert.equal(heardAtShutter("owner")?.id,"next");
+    context.currentTime=5;
+    second.ontimeupdate!.call(second,new Event("timeupdate"));
+    assert.ok(first.paused);
+    for(let i=0;i<1000;i++)deck.play({...track,id:"skip-"+i});
+    assert.deepEqual(changes,[true]);
+    assert.deepEqual({elements,sources,connections},{elements:2,sources:2,connections:6});
+    deck.pause();
+    assert.ok(first.paused && second.paused);
+    assert.deepEqual(changes,[true,false]);
     deck.play(track);
     context.state="closed";context.dispatchEvent(new Event("statechange"));
     assert.equal(playing,false);
     context=createContext();
     deck.play(track);
     assert.equal(playing,true);
-    assert.deepEqual({elements,sources,connections},{elements:2,sources:2,connections:3});
+    assert.deepEqual({elements,sources,connections},{elements:3,sources:3,connections:4});
     deck.settings({...DEFAULT_WILDS_AUDIO_SETTINGS,muted:true});
     assert.equal(deck.audio.paused,true);
     deck.destroy();

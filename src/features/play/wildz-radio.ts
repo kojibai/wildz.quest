@@ -18,6 +18,14 @@ export function validSong(song:SongMemory) {
     && Number.isSafeInteger(song.second) && song.second>=0 && song.second<86400;
 }
 
+// Fractional playback progress stays local. Journal credits keep whole seconds.
+export function radioBookmark(value:unknown) {
+  if(!value || typeof value!=="object")return;
+  const {position,...song}=value as SongMemory & {position?:number};
+  if(!validSong(song))return;
+  return {id:song.id,position:typeof position==="number" && Math.floor(position)===song.second ? position : song.second};
+}
+
 export function songTime(seconds:number) {
   const value=Math.floor(Math.max(0,seconds));
   return Math.floor(value/60)+":"+String(value%60).padStart(2,"0");

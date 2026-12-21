@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WildsAudioSettings as WildsAudioSettingsValue } from "@/features/play/wilds-audio";
+import { rememberSilence, soundtrackKey } from "./wildz-soundtrack";
 
 export type RadioOptions={
   scope:string;
@@ -36,11 +37,45 @@ export function WildsAudioSettings({
   const [Player,setPlayer]=useState<typeof import("./WildzRadio").WildzRadio>();
   const [failure,setFailure]=useState(false);
   const [playing,setPlaying]=useState(false);
+  const [enabled,setEnabled]=useState<boolean | null>(null);
+  const modeKey=radio && soundtrackKey(radio.scope)+":mode";
+  function adjust(next:WildsAudioSettingsValue){
+    if(radio)rememberSilence(radio.scope,settings,next);
+    onChange(next);
+  }
+  const audible=ready && !settings.muted && settings.master>0 && settings.music>0;
+  const needsPlayer=!!radio && audible && (enabled || station) && enabled!==null;
+  const mixer=radio?.mixer;
+  useEffect(()=>{
+    if(!enabled || !audible || failure)return;
+    const runtime=mixer?.();
+    // Keep the score out of the first bars while the station tunes in.
+    runtime?.setRadio(true);
+    return ()=>runtime?.setRadio(false);
+  },[enabled,audible,failure,mixer]);
+  // The HUD keys this component by the current explorer's identity.
+  useEffect(()=>{
+    if(!modeKey)return;
+    try{setEnabled(localStorage.getItem(modeKey)!=="score");}
+    catch{setEnabled(true);}
+  },[modeKey]);
+  const choose=useCallback((on:boolean)=>{
+    setEnabled(on);
+    if(modeKey)try{localStorage.setItem(modeKey,on?"radio":"score");}catch{ /* Session only. */ }
+  },[modeKey]);
+  useEffect(()=>{
+    if(!needsPlayer || Player || failure)return;
+    let cancelled=false;
+    void import("./WildzRadio").then(m=>{if(!cancelled)setPlayer(()=>m.WildzRadio);})
+      .catch(()=>{if(!cancelled)setFailure(true);});
+    return ()=>{cancelled=true;};
+  },[needsPlayer,Player,failure]);
   const back=useCallback(()=>setStation(false),[]);
   function tune(){
     setStation(true);
     setFailure(false);
-    if(!Player)void import("./WildzRadio").then(m=>setPlayer(()=>m.WildzRadio)).catch(()=>setFailure(true));
+    if(!enabled)choose(true);
+    onUnlock();
   }
   function close() {
     const details = toggle.current?.closest("details");
@@ -85,14 +120,19 @@ export function WildsAudioSettings({
           </span>}
           <button type="button" aria-label="Close sound settings" onClick={close}>×</button>
         </div>
-        {radio && !station && <button className="wildz-radio-entry" type="button" onClick={tune}>
+        {radio && !station && <div className="wildz-soundtrack">
+        <button className="wildz-radio-entry" type="button" onClick={tune} aria-pressed={!!enabled}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
             <path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>
           </svg>
-          Wildz Radio <span>{playing?"Playing ":""}›</span>
-        </button>}
-        {station && !Player && (failure?<button type="button" onClick={tune}>Retry Wildz Radio</button>:<small role="status">Tuning in…</small>)}
-        {Player && radio && <Player key={radio.scope} {...radio} settings={settings} active={open && station}
+          Wildz Radio <span>›</span>
+        </button>
+        <button type="button" className="wildz-score" aria-pressed={enabled===false} onClick={()=>choose(false)}>World Score</button>
+        </div>}
+        {station && !audible && <button type="button" className="wildz-radio-back" onClick={back}>Turn up music in Sound</button>}
+        {station && audible && !Player && (failure?<button type="button" onClick={tune}>Retry Wildz Radio</button>:<small role="status">Tuning in…</small>)}
+        {Player && radio && needsPlayer && <Player key={radio.scope} {...radio} settings={settings} active={open && station}
+          autoPlay={!!enabled} choose={choose}
           showLine={!open && radio.showLine} indicate={setPlaying} back={back}/>}
         {!station && <>
         {volumeControls.map(([key, label]) => (
@@ -103,7 +143,7 @@ export function WildsAudioSettings({
               aria-label={label}
               max="1"
               min="0"
-              onChange={(event) => onChange({ ...settings, [key]: Number(event.currentTarget.value) })}
+              onChange={(event) => adjust({ ...settings, [key]: Number(event.currentTarget.value) })}
               step="0.05"
               type="range"
               value={settings[key]}
@@ -117,7 +157,7 @@ export function WildsAudioSettings({
         <label className="wilds-audio-mute">
           <input
             checked={settings.muted}
-            onChange={(event) => onChange({ ...settings, muted: event.currentTarget.checked })}
+            onChange={(event) => adjust({ ...settings, muted: event.currentTarget.checked })}
             type="checkbox"
           />
           <span>Mute Wilds audio</span>

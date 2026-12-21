@@ -19,6 +19,7 @@ import {defaultContinuityDatabase} from "@/lib/receiz/wildz-active-identity";
 import { scheduleAfterPaint } from "../play/schedule-after-paint";
 import { readWildzLocalSealerReadiness } from "../../lib/receiz/local-seal/browser";
 import { hasLaterWildsPlayerLedger } from "@/features/play/wilds-play-state-source";
+import { audioSilenceChanged } from "../play/wildz-soundtrack";
 import { isCurrentWildzGameplaySource } from "../identity/wildz-gameplay-source";
 import { validateWildsRoamingHandoffCard } from "../../lib/receiz/wilds-roaming-handoff";
 import { readWildzArtifactCrewCustody, transferredWildzCrewAssetIds, pruneWildzCrewCustody, mergeWildzCrewCustody, admitWildzUploadClaimCrewCustody, retainWildzCrewCustodyMemory } from "../../lib/receiz/wildz-artifact-codec";
@@ -1597,6 +1598,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     const worldTruthChanged = current.playState?.ownedWorldAdditions !== playState.ownedWorldAdditions;
     const beansChanged=current.playState?.beanPurchases!==playState.beanPurchases;
     const identityTruthChanged = cardTruthChanged || worldTruthChanged || beansChanged;
+    const silenceChanged = audioSilenceChanged(current.playerContinuity?.settings.audio, playerContinuity.settings.audio);
     // A restored Vault can itself carry a sealed reward. A movement-only
     // dismissal would replay it whenever a movement checkpoint is unavailable.
     const captureClosed = playState.encounter.phase === "idle" &&
@@ -1609,7 +1611,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       playerContinuity
     };
     playStateSaveSchedulerRef.current?.schedule(pendingSave, {
-      durableChanged: identityTruthChanged || captureClosed,
+      durableChanged: identityTruthChanged || captureClosed || silenceChanged,
       inventoryChanged: cardTruthChanged
     });
     continuityRef.current = snapshot;

@@ -30,6 +30,8 @@
 .player small { color:#a9c9bc; font-size:11px; font-weight:500; }
 .player > small { text-align:center; }
 .heading { display:flex; align-items:center; gap:8px; font-size:11px; color:var(--mint); text-transform:uppercase; letter-spacing:.2em; }
+.heading .score {margin-left:auto; padding:0 8px; font:600 11px system-ui,sans-serif; color:#cfdfd7;}
+.heading .score::before {content:""; width:6px; height:6px; border-radius:50%; background:#fbebb6;}
 .song { display:grid; grid-template-columns:64px minmax(0,1fr) 44px; align-items:center; gap:10px; touch-action:pan-y; user-select:none; }
 .song img { display:block; width:64px; height:64px; border-radius:14px; object-fit:cover; box-shadow:0 4px 14px #0004,0 0 0 1px #fffa; }
 .song strong { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; font-size:14px; line-height:1.23; text-wrap:balance; }
