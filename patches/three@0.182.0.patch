@@ -1,0 +1,101 @@
+diff --git a/build/three.module.js b/build/three.module.js
+--- a/build/three.module.js
++++ b/build/three.module.js
+@@ -4019 +4019 @@
+-		geometry.removeEventListener( 'dispose', onGeometryDispose );
++		info.unlistenForDispose( geometry, onGeometryDispose );
+@@ -4050 +4050 @@
+-		geometry.addEventListener( 'dispose', onGeometryDispose );
++		info.listenForDispose( geometry, onGeometryDispose );
+@@ -4275,1 +4275,55 @@
+-
++
++	// Shared resources (including the global DFG lookup texture) outlive a
++	// renderer. Their dispose listeners must not keep its canvas alive.
++	// Track only registrations, never draws, and never own the resources.
++	const subscriptions = new Map();
++
++	function listenForDispose( resource, listener ) {
++
++		resource.addEventListener( 'dispose', listener );
++		if ( typeof WeakRef === 'undefined' || typeof FinalizationRegistry === 'undefined' ) return;
++
++		let group = subscriptions.get( listener );
++
++		if ( group === undefined ) {
++
++			const refs = new Map();
++			group = { refs, registry: new FinalizationRegistry( id => refs.delete( id ) ) };
++			subscriptions.set( listener, group );
++
++		}
++
++		if ( group.refs.has( resource.id ) ) return;
++		group.refs.set( resource.id, new WeakRef( resource ) );
++		group.registry.register( resource, resource.id, resource );
++
++	}
++
++	function unlistenForDispose( resource, listener ) {
++
++		resource.removeEventListener( 'dispose', listener );
++		const group = subscriptions.get( listener );
++		if ( group === undefined ) return;
++		group.refs.delete( resource.id );
++		group.registry.unregister( resource );
++
++	}
++
++	function releaseDisposeListeners() {
++
++		for ( const [ listener, group ] of subscriptions ) {
++
++			for ( const ref of group.refs.values() ) {
++
++				const resource = ref.deref();
++				if ( resource !== undefined ) resource.removeEventListener( 'dispose', listener );
++
++			}
++
++		}
++
++		subscriptions.clear();
++
++	}
++
++
+@@ -4332,1 +4386,4 @@
+-	return {
++	return {
++		listenForDispose,
++		unlistenForDispose,
++		releaseDisposeListeners,
+@@ -4529 +4586 @@
+-				object.addEventListener( 'dispose', onInstancedMeshDispose );
++				info.listenForDispose( object, onInstancedMeshDispose );
+@@ -4577 +4634 @@
+-		instancedMesh.removeEventListener( 'dispose', onInstancedMeshDispose );
++		info.unlistenForDispose( instancedMesh, onInstancedMeshDispose );
+@@ -11012 +11069 @@
+-		texture.removeEventListener( 'dispose', onTextureDispose );
++		info.unlistenForDispose( texture, onTextureDispose );
+@@ -11385 +11442 @@
+-			texture.addEventListener( 'dispose', onTextureDispose );
++			info.listenForDispose( texture, onTextureDispose );
+@@ -12380 +12437 @@
+-				renderTarget.depthTexture.addEventListener( 'dispose', onTextureDispose );
++				info.listenForDispose( renderTarget.depthTexture, onTextureDispose );
+@@ -16590,1 +16647,2 @@
+-			animation.stop();
++			animation.stop();
++			info.releaseDisposeListeners();
+@@ -16602,1 +16660,2 @@
+-			_isContextLost = true;
++			_isContextLost = true;
++			info.releaseDisposeListeners();
+@@ -16638 +16697 @@
+-			material.removeEventListener( 'dispose', onMaterialDispose );
++			info.unlistenForDispose( material, onMaterialDispose );
+@@ -17667 +17726 @@
+-				material.addEventListener( 'dispose', onMaterialDispose );
++				info.listenForDispose( material, onMaterialDispose );

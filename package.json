@@ -96,6 +96,7 @@
       "postcss": ">=8.5.10"
     },
     "patchedDependencies": {
+      "three@0.182.0": "patches/three@0.182.0.patch",
       "three-stdlib@2.36.1": "patches/three-stdlib@2.36.1.patch"
     }
   }
