@@ -22,6 +22,8 @@ export type WildzSignedUploadOwnershipClaim=Readonly<{
 const verifiedProjections=new WeakMap<object,WildzOwnershipSyncProjection>();
 const digest=(value:unknown)=>sha256PortableBasis(canonicalPortableCardJson(value));
 const headKey=(id:string)=>JSON.stringify([WILDZ_UPLOAD_OWNERSHIP_SCHEMA,'head',id]);
+// Stop before the opening quote so even IDs starting with \uffff are in range.
+const headPrefix = JSON.stringify([WILDZ_UPLOAD_OWNERSHIP_SCHEMA, 'head']).slice(0, -1) + ',';
 const attemptKey=(keyId:string,id:string,attemptId:string)=>JSON.stringify([WILDZ_UPLOAD_OWNERSHIP_SCHEMA,keyId,id,attemptId]);
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const closed=(value:Record<string,unknown>,keys:string)=>Object.keys(value).sort().join(',')===keys.split(',').sort().join(',');
@@ -88,10 +90,25 @@ export async function readWildzUploadOwnershipHeads(database:WildzContinuityData
  // A database.read opens a transaction, timer and completion listener. Bound
  // the number of outstanding reads, preserving order and per-head history.
  const values: unknown[] = [];
+ let dense = false;
  for (let start = 0; start < assetIds.length; start += 64) {
   const batch = assetIds.slice(start, start + 64);
-  const rows = await database.transaction(['meta'], 'readonly', tx =>
-   Promise.all(batch.map(id => tx.get<unknown>('meta', headKey(id)))));
+  const rows = await database.transaction(['meta'], 'readonly', async tx => {
+   // Only skip absent keys in this transaction's complete snapshot. Never
+   // carry absence across batches, imports or tabs. A full probe falls back
+   // to the original exact reads, including keys beyond the probe.
+   let keys = batch.map(headKey);
+   if (!dense && keys.length >= 8 && tx.getAllKeysByPrefix) {
+    const limit = 64;
+    const found = await tx.getAllKeysByPrefix('meta', headPrefix, limit);
+    dense = found.length >= limit;
+    if (!dense) {
+     const present = new Set(found);
+     keys = keys.filter(key => present.has(key));
+    }
+   }
+   return Promise.all(keys.map(key => tx.get<unknown>('meta', key)));
+  });
   for (const row of rows) {
    if (Array.isArray(row)) {
     for (const entry of row) values.push(entry);

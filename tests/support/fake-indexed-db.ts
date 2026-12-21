@@ -230,8 +230,10 @@ class FakeObjectStore {
     });
   }
 
-  getAllKeys() {
-    return this.transaction.request(() => [...this.values.keys()].map(key => clone(key)));
+  getAllKeys(range?: IDBKeyRange, count?: number) {
+    return this.transaction.request(() => range
+      ? [...this.values.keys()].filter(key => range.includes(key)).sort().slice(0, count).map(key => clone(key))
+      : [...this.values.keys()].map(key => clone(key)));
   }
 
   getAll(range?: IDBKeyRange, count?: number) {

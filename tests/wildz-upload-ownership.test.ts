@@ -4,6 +4,8 @@ import {createReceizIdIdentity} from '@receiz/sdk';
 import * as ownership from '../src/lib/receiz/wildz-ownership-reconcile';
 import {sealCollectedCard,canonicalPortableCardJson} from '../src/features/play/portable-card';
 import {createMemoryWildzContinuityDatabase} from './support/memory-wildz-continuity-database';
+import {createFakeIndexedDb} from './support/fake-indexed-db';
+import {createWildzContinuityDatabase, type WildzContinuityDatabase} from '../src/lib/storage/wildz-indexed-db';
 import {createPublicWildzProfileRecord} from '../src/lib/receiz/wildz-profile-record';
 import {projectWildzMarketCollection,projectWildzMarketTransfers} from '../src/lib/receiz/wildz-market-collection';
 
@@ -87,6 +89,45 @@ test('a restored signed receipt preserves the newest exact claim without stampin
  assert.deepEqual(transactions, Array(4).fill('readonly'));
  assert.ok(Object.isFrozen(recovered[0]));assert.ok(Object.isFrozen(recovered[0]?.claim.cardRoot));
  const forged={...newer[0]!,claim:{...newer[0]!.claim,ownerReceizId:'forged_keeper.receiz.id'}};assert.deepEqual(await retain!(cold,[forged]),[]);
+});
+
+test('sparse Vault reads skip only absent heads and immediately see restored claims, including beyond a full key range', async () => {
+ const upload = await import('../src/lib/receiz/wildz-upload-ownership');
+ const original = globalThis.IDBKeyRange;
+ globalThis.IDBKeyRange = {bound: (lower: string, upper: string) => ({
+  includes: (key: IDBValidKey) => typeof key === 'string' && key >= lower && key <= upper
+ })} as unknown as typeof IDBKeyRange;
+ try {
+  const fake = createFakeIndexedDb();
+  const open = () => createWildzContinuityDatabase({factory: fake.factory, name: 'sparse-ownership'});
+  const database = open();
+  let reads = 0, probes = 0;
+  const observed: WildzContinuityDatabase = {...database, transaction(stores, mode, operation) {
+   return database.transaction(stores, mode, tx => operation({
+    ...tx,
+    get(store, key) { reads++; return tx.get(store, key); },
+    getAllKeysByPrefix(store, prefix, limit) { probes++; return tx.getAllKeysByPrefix!(store, prefix, limit); }
+   }));
+  }};
+  const card = sealCollectedCard({formId:'mintcub-1',ownerReceizId:'first_keeper',encounterId:'sparse',capturedAt:'2026-09-09T11:00:00.000Z'});
+  const ids = Array.from({length:256}, (_, i) => 'missing-' + i);
+  ids[190] = card.id;
+  assert.deepEqual(await upload.readWildzUploadOwnershipHeads(observed, ids), []);
+  assert.deepEqual([probes, reads], [4, 0]);
+  const {keyFile} = await createReceizIdIdentity({username:'sparse_keeper',displayName:'Keeper'});
+  const session = {keyId:keyFile.keyId, actorId:'sparse_keeper', localAuthority:'verified' as const, remoteStatus:'offline' as const};
+  const claims = await upload.recordWildzUploadOwnershipClaims({database:open(), session, keyFile, assets:[card],
+   sourceBytes:new Uint8Array([1]), attemptId:'sparse-one', kaiUPulse:'123000001', uploadedAt:'2026-10-12T12:00:00.000Z'});
+  assert.equal(claims.length, 1);
+  assert.deepEqual(await upload.readWildzUploadOwnershipHeads(observed, ids), claims);
+  assert.deepEqual([probes, reads], [8, 1]);
+  await database.transaction(['meta'], 'readwrite', async tx => {
+   for (let n=0; n<64; n++) await tx.put('meta', [], JSON.stringify([upload.WILDZ_UPLOAD_OWNERSHIP_SCHEMA, 'head', '!' + n]));
+  });
+  assert.deepEqual(await upload.readWildzUploadOwnershipHeads(observed, ids), claims);
+  assert.deepEqual([probes, reads], [9, 257]);
+  assert.deepEqual(await upload.readWildzUploadOwnershipHeads(open(), ids), claims);
+ } finally { globalThis.IDBKeyRange = original; }
 });
 
 test('signed public receivers bind the upload claim to the publisher key and exact card root',async()=>{
