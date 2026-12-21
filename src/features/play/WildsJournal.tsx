@@ -2,7 +2,7 @@
 
 import {changeFeaturedPrint,previewPrint} from "../profile/featured-prints";
 import { Attachment, MemoryMedia, Moment, PrintStudio } from "./WildsMoments";
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type HTMLAttributes } from "react";
 import { BookOpen, Camera, ChevronLeft, ChevronRight, Feather, Library, Mic, Radio, Share2, Square, Star, Upload, Video as VideoMark } from "lucide-react";
 import { canShareNearby, useOfflineShare } from "./use-nearby-share";
 import { saveBlobToDevice } from "./card-export";
@@ -35,8 +35,8 @@ function Cover({jacket}:{jacket:Jacket}){
   return <canvas ref={canvas} width={540} height={720} aria-label={"Field journal by @"+jacket.author}/>;
 }
 
-function Reader({page,load}:{page:BookPage & {id?:string};load:(id:string)=>Promise<Blob|null>}){
-  return <article className={styles.paper}>
+function Reader({page,load,gesture}:{page:BookPage & {id?:string};load:(id:string)=>Promise<Blob|null>;gesture:HTMLAttributes<HTMLElement>}){
+  return <article className={styles.paper} {...gesture}>
     <small>{day.format(page.at)}　·　{pageTitles[page.kind]}</small>
     {page.name && <h4>{page.name}</h4>}
     <MemoryMedia page={page} load={load}/>
@@ -183,10 +183,34 @@ export function WildsJournal({scope,owner,cards,lead,memories,onCamera,locate,po
     setNotice("Private original · Sharing includes the full memory and its recordings.");
   })}>{entry.originalDigest?"Open original":"Sign memory"}</button>;
   const studio=(p:JournalPage)=>{setPrint(p);go("print");};
+  const swipe=useRef<{pointer:number;x:number;y:number}|null>(null);
+  const [backward,setBackward]=useState(false);
   function turn(next:number){
+    if(busy || next < (held ? -1 : 0) || next >= reading.length || next===page)return;
+    setBackward(next < page);
     setPage(next);
     root.current?.closest(".wilds-command-sheet-content, .wildz-profile-pages")?.scrollTo(0,0);
   }
+  const gesture:HTMLAttributes<HTMLElement> & {"data-backward"?:boolean}=held && held.book.edition ? {} : {
+    "data-backward":backward || undefined,
+    onPointerDown(event){
+      swipe.current=null;
+      if(!event.isPrimary || event.button!==0 || busy ||
+        (event.target as Element).closest("button,a,audio,video,input,textarea,select,[contenteditable]"))return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      swipe.current={pointer:event.pointerId,x:event.clientX,y:event.clientY};
+    },
+    onPointerCancel(){swipe.current=null;},
+    onLostPointerCapture(){swipe.current=null;},
+    onDragStart(event){event.preventDefault();},
+    onPointerUp(event){
+      const start=swipe.current;
+      swipe.current=null;
+      if(!start || start.pointer!==event.pointerId)return;
+      const dx=event.clientX-start.x,dy=event.clientY-start.y;
+      if(Math.abs(dx)>=40 && Math.abs(dx)>1.5*Math.abs(dy))turn(page+(dx<0?1:-1));
+    }
+  };
   const home=view==="home",listing=home||view==="edition";
   const star=(id:string)=>void run(async()=>setShelf(await library.star(id)));
   return <div className={styles.journal} ref={root}>
@@ -284,7 +308,7 @@ export function WildsJournal({scope,owner,cards,lead,memories,onCamera,locate,po
     </div>}
     {(view==="read"||held) && <>
       {held && <small>{held.book.title}　·　@{held.book.author}</small>}
-      {held && page===-1 && <div className={styles.original}><Attachment blob={held.file} kind="cover"/></div>}
+      {held && page===-1 && <div className={styles.original} {...gesture}><Attachment blob={held.file} kind="cover"/></div>}
       {held && <small>Verified offline with Receiz</small>}
       {held && held.book.edition==="print" && held.book.author===author && shelf.books.some(item=>item.digest===held.digest && item.madeHere) && <>
         <small>Show this framed preview and title publicly. Visitors can offer to buy a signed copy. Your original stays private.</small>
@@ -295,14 +319,14 @@ export function WildsJournal({scope,owner,cards,lead,memories,onCamera,locate,po
         })}>Show on profile</button>
       </>}
       {!held && shown[page] && original(shown[page]!)}
-      {current && <Reader key={page} page={current} load={library.readMedia}/>}
+      {current && <Reader key={page} page={current} gesture={gesture} load={library.readMedia}/>}
       {!held && shown[page]?.kind==="photo" && <div className={styles.row}>
         {guide(shown[page]!)}<button onClick={()=>studio(shown[page]!)}>Art print</button>
       </div>}
       {place && locate && <button type="button" onClick={()=>locate(place)}>Guide me back</button>}
       {held && held.book.edition?<small>Field print · {day.format(held.book.pages[0]!.at)}</small>:<div className={styles.row}>
         <button disabled={page<=(held?-1:0)} aria-label="Previous page" onClick={()=>turn(page-1)}><ChevronLeft/></button>
-        <small>{page===-1?"Cover":"Page "+(page+1)+" of "+reading.length}</small>
+        <small aria-live="polite">{page===-1?"Cover":"Page "+(page+1)+" of "+reading.length}</small>
         <button disabled={page>=reading.length-1} aria-label="Next page" onClick={()=>turn(page+1)}><ChevronRight/></button>
       </div>}
     </>}

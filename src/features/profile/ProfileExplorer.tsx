@@ -5,7 +5,9 @@ import dynamic from "next/dynamic";
 import { GripHorizontal } from "lucide-react";
 import type { PublicWildzProfile } from "./public-profile";
 
-const Preview = dynamic(() => import("../wardrobe/StudioPreview").then(module => module.StudioPreview), { ssr: false });
+// Expose the preview's chunks and sized canvas shell in the public document.
+// Fiber creates its actual WebGL renderer only when the canvas mounts.
+const Preview = dynamic(() => import("../wardrobe/StudioPreview").then(module => module.StudioPreview), { loading: () => null });
 
 type Props = { explorer: NonNullable<PublicWildzProfile["explorer"]>; username: string };
 const emptyLook = {};

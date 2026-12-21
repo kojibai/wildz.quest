@@ -16,6 +16,18 @@ export type WildzProfilePageSeed = Readonly<{
 
 const profiles = new Map<string, WildzProfilePageSeed>();
 
+// A refresh supplies a new index. Artwork (including an owner's inline SVG)
+// has no proof field of its own, so keep its original revision association.
+export function refreshedWildzProfilePage(profile: PublicWildzProfile, prior?: WildzProfilePageSeed | null): WildzProfilePageSeed {
+  if (!prior || prior.profile.username !== profile.username) return { profile, cards: [], values: {}, artwork: {} };
+  const artwork: Record<string, string> = {};
+  for (const [id, src] of Object.entries(prior.artwork)) {
+    const before = prior.profile.vault.find(card => card.id === id);
+    if (before && profile.vault.some(card => card.id === id && card.proofDigest === before.proofDigest)) artwork[id] = src;
+  }
+  return { ...prior, profile, artwork };
+}
+
 // Display only. A legacy response omits the wardrobe, whereas a deliberate
 // reset carries an empty look. Keep the signed profile and its Vault intact.
 export function profileExplorerForDisplay(profile: PublicWildzProfile, previous?: PublicWildzProfile) {

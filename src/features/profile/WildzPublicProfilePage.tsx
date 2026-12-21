@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { canonicalPortableCardJson } from "../play/portable-card";
 import type { PublicWildzProfile } from "./public-profile";
 import { fetchPublicWildzProfile } from "./public-profile-reader";
-import { profileExplorerForDisplay, retainWildzProfilePage, retainedWildzProfilePage, type WildzProfilePageSeed } from "./profile-page-seed";
+import { profileExplorerForDisplay, refreshedWildzProfilePage, retainWildzProfilePage, retainedWildzProfilePage, type WildzProfilePageSeed } from "./profile-page-seed";
 import { WildzProfileSheet } from "./WildzProfileSheet";
 import { openHeldProfileExplorer } from "./held-profile-explorer";
 
@@ -38,7 +38,7 @@ export function WildzPublicProfilePage({ username, initialSeed = null }: { usern
     if (carried) {
       const explorer = profileExplorerForDisplay(carried.profile, retainedWildzProfilePage(username)?.profile);
       retainWildzProfilePage(carried);
-      setProfile({ ...carried.profile, explorer });
+      setProfile(explorer === carried.profile.explorer ? carried.profile : { ...carried.profile, explorer });
     }
     else { setProfile(null); setStatus("Loading explorer…"); }
     const isVisible = () => document.visibilityState !== "hidden";
@@ -52,7 +52,7 @@ export function WildzPublicProfilePage({ username, initialSeed = null }: { usern
         const value = await fetchPublicWildzProfile(username, globalThis.fetch, { signal: controller.signal });
         if (!active) return;
         if (value) {
-          retainWildzProfilePage({ profile: value, cards: carried?.cards ?? [], values: carried?.values ?? {}, summaries: carried?.summaries, artwork: carried?.artwork ?? {}, ...(carried?.vaultPacket ? { vaultPacket: carried.vaultPacket } : {}) });
+          retainWildzProfilePage(refreshedWildzProfilePage(value, carried));
           setProfile(previous => {
             const next = { ...value, explorer: profileExplorerForDisplay(value, previous ?? undefined) };
             return canonicalPortableCardJson(previous) === canonicalPortableCardJson(next) ? previous : next;

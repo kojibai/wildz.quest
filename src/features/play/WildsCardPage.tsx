@@ -64,10 +64,15 @@ function CardSource({assetId, profileHandle, initialRecord = null}: CardRequest)
         if (controller.signal.aborted) return;
         const response = await fetch(`/api/cards/${encodeURIComponent(assetId)}` +
           (profileHandle ? `?profile=${encodeURIComponent(profileHandle)}` : ""),
-          { signal: controller.signal, cache: "no-store", credentials: "omit" });
-        const result = response.ok ? await response.json() : null;
+          { signal: controller.signal, cache: "no-store", credentials: "omit" }).catch(() => null);
+        const result = response?.ok ? await response.json().catch(() => null) : null;
         if (controller.signal.aborted) return;
-        if (result?.ok !== true) { setFallback(null); return; }
+        if (result?.ok !== true) {
+          const record = profileHandle ? await import("../../lib/receiz/wildz-public-card-reader")
+            .then(({ recoverPublishedProfileCard }) => recoverPublishedProfileCard(assetId, profileHandle, controller.signal)) : null;
+          if (!controller.signal.aborted) setFallback(record);
+          return;
+        }
         const {parsePublicWildsCardRecord} = await import("../../lib/receiz/wildz-local-card-resolver-browser");
         if (controller.signal.aborted) return;
         const record = parsePublicWildsCardRecord(result.record);

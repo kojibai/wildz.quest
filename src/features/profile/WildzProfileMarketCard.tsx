@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { ProfileCardFront } from "./ProfileCardFront";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WildzMarketOwnedCard } from "../../lib/receiz/wildz-market-collection";
 import type { WildzMarketServiceV128 } from "../market/wildz-market-service-v128";
@@ -43,7 +43,7 @@ export function WildzProfileMarketCard({ card, active, focusChart, onBack, profi
   }}>
     <div className={styles.marketScroll} data-market-scroll><div className={styles.content}>
       <WildzMarketOwnedDetail onAsset={setOpenedAsset} card={card} service={service} busy={busy} onBack={onBack} onViewOwner={onBack} backLabel="Back to profile" onChart={scrollToChart}
-        front={<Image alt={`${card.title} · complete creature card`} src={artwork ?? profileVaultCardImageUrl(card.assetId, profileHandle)} width={750} height={1050} unoptimized loading="eager" priority={!artwork?.startsWith("data:")} className={styles.cardArtwork} />}
+        front={<ProfileCardFront full active={active} card={card} readCard={readCard} alt={`${card.title} · complete creature card`} src={artwork ?? profileVaultCardImageUrl(card.assetId, profileHandle)} width={750} height={1050} unoptimized loading="eager" priority={!artwork?.startsWith("data:")} className={styles.cardArtwork} />}
         readCard={readCard} deferCardRead
         onOffer={async request => {
           if (!service?.makeOffer || busy) return;

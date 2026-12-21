@@ -61,9 +61,10 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ ha
     }
     const profile = record?.profile
       ?? (await repository.load()).state.profiles[username.toLowerCase()] ?? null;
-    // Publication already confirms through this fresh read. Prepare the public
-    // document from its held complete delivery after returning the response.
-    if (record && (record.vaultPacket || record.vaultCards?.length === record.profile.vault.length || !record.profile.vault.length)) after(async () => {
+    // The confirmation read already has the public profile. Warm the same
+    // tagged page after responding, even when a large Vault travels by
+    // reference. Only the first visible row can trigger separate card reads.
+    if (record) after(async () => {
       const { prepareDeliveredWildzProfilePage } = await import("@/lib/receiz/wildz-profile-page-server");
       await prepareDeliveredWildzProfilePage(record);
     });

@@ -310,7 +310,12 @@ test('a creator fallback cannot confirm a collector-scoped publication',async()=
  const asset=initialPlayState.inventory[0]!,canonical=createPublicWildsCardRecord(asset,'https://wildz.quest','2026-10-07T06:00:00.000Z');
  const scoped={...canonical,sourceUrl:`https://wildz.quest/u/new_keeper/cards/${encodeURIComponent(asset.id)}`};
  let published=false,uploads=0;
- const fetcher=(async()=>Response.json({ok:true,record:published?scoped:canonical})) as typeof fetch;
+ const fetcher=(async(url:RequestInfo|URL)=>{
+   const request=new URL(String(url),"https://wildz.quest");
+   assert.equal(request.searchParams.get("profile"),"new_keeper");
+   assert.equal(request.searchParams.get("digest"),published?asset.proof.digest:null);
+   return Response.json({ok:true,record:published?scoped:canonical});
+ }) as typeof fetch;
  const result=await publicCardRegistry.requireGloballyAvailablePublicWildsCard(asset,fetcher,{profileHandle:'new_keeper',publishWithIdentityProof:async()=>{uploads++;published=true;return scoped;}});
  assert.equal(uploads,1);assert.equal(result.sourceUrl,scoped.sourceUrl);
 });

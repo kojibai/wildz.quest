@@ -176,3 +176,12 @@ test("one slow QR read leaves a second lane for other IDs and serializes revisio
   assert.deepEqual(seen, ["a","b","c","a"]);
   await publishVaultBatch(waiting, async () => assert.fail("published after identity changed"), () => true);
 });
+
+test("a changed older card joins the first publication batch without duplicating work", () => {
+  const asset=sealCollectedCard({formId:"voltray-1",ownerReceizId:"publisher",encounterId:"revised",capturedAt:"2026-07-17T14:00:00.000Z"});
+  const inventory=Array.from({length:94},(_,i)=>({...asset,id:String(i)}));
+  const batches=[...publicCardPublicationBatches(inventory,new Set(["1","61","93"]))];
+  assert.deepEqual(batches[0]?.map(card=>card.id),["93","1","61"]);
+  assert.equal(batches.flat().length,94);
+  assert.deepEqual(new Set(batches.flat()),new Set(inventory));
+});

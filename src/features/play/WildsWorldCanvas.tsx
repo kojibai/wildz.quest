@@ -18,7 +18,7 @@ import { createTrailWeather, shelterGlance, trailWeatherAt } from "./wilds-fauna
 import { wildsEcologyView } from "./wilds-nearby-ecology";
 import { createTrailPause, writeTrailPause } from "./trail-pause";
 import { trailCharacter, trailCheckIn, trailOutlook, trailWildlifeGaze, writeTrailLead } from "./companion-presence";
-import { GroveVine, WildsAbilityWake } from "./WildsAbilityWake";
+import { FlightWake, GroveVine, WildsAbilityWake } from "./WildsAbilityWake";
 import { WildsWalkingLights } from "./WildsWalkingLights";
 import { WildsFieldCompanion, FieldContext, type FieldInput, type FieldExpression } from "./WildsFieldCompanion";
 import type { WildsObstacleIndex } from "./wilds-terrain-obstacles";
@@ -1869,7 +1869,9 @@ function ActiveCompanion({ companionLight, traffic, homeVisit, cover, asset, app
           ) : null}
         </group>
       </group>
-      {wake && <WildsAbilityWake key={wake+seed} family={wake} cadence={fighterAppearance?.cadenceMs ?? 1200}
+      {wake==="flight" || wake==="glide"
+        ? locomotion==="air" && !!readability.motionScale && <FlightWake gait={gait} glide={wake==="glide"} />
+        : wake && <WildsAbilityWake key={wake+seed} family={wake} cadence={fighterAppearance?.cadenceMs ?? 1200}
         seed={seed} tint={fighterAppearance?.palette.glow ?? card.accent} still={!readability.motionScale}/>}
       <mesh position={[0, .025, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={locomotion !== "swim"}>
         <torusGeometry args={[0.46, 0.035, 8, 36]} />

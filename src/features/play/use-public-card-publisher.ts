@@ -97,12 +97,17 @@ export async function ownerCardPublicationOptions(
 
 /** Captures and fusion children append to inventory. Read the newest first
  * even on cold reopen, without sorting or copying the whole collection. */
-export function* publicCardPublicationBatches(assets: readonly PortableCardAsset[]) {
+export function* publicCardPublicationBatches(assets: readonly PortableCardAsset[], changed?: ReadonlySet<string>) {
   const newest = assets.at(-1);
   if (!newest) return;
-  yield [newest];
+  if (changed?.size) {
+    // A revision of an older companion can be anywhere in inventory. Start
+    // it beside the newest card, without queuing either one a second time.
+    yield [newest, ...assets.filter(card => card !== newest && changed.has(card.id))];
+  } else yield [newest];
   for (let end = assets.length - 1; end > 0; end -= 32) {
-    yield assets.slice(Math.max(0, end - 32), end);
+    const batch = assets.slice(Math.max(0, end - 32), end);
+    yield changed?.size ? batch.filter(card => !changed.has(card.id)) : batch;
   }
 }
 
@@ -164,13 +169,15 @@ export function usePublicCardPublisher(
 ) {
   const publishedPins = useRef(new Set<string>());
   const publicationScope = useRef("");
+  const revisions = useRef(new Map<string, string>());
+  const changed = useRef(new Set<string>());
   const serviceRetryAt = useRef(0);
   const retryAt = useRef(new Map<string, number>());
 
   useEffect(() => {
     if (!enabled) return;
     const scope = `${profileHandle ?? ""}:${claimRevision}`;
-    if (publicationScope.current !== scope) { publicationScope.current = scope; serviceRetryAt.current = 0; publishedPins.current.clear(); retryAt.current.clear(); }
+    if (publicationScope.current !== scope) { publicationScope.current = scope; serviceRetryAt.current = 0; publishedPins.current.clear(); retryAt.current.clear(); revisions.current.clear(); changed.current.clear(); }
     let cancelled = false;
     let publishing = false;
     const controllers = new Set<AbortController>();
@@ -187,10 +194,29 @@ export function usePublicCardPublisher(
           if (!cancelled) serviceRetryAt.current = Date.now() + RETRY_AFTER_MS;
         });
         let batchIndex = 0;
-        for (const batch of publicCardPublicationBatches(assets)) {
+        // Keep only revision identifiers, never the previous inventory.
+        // Interrupted work stays prioritized until the anonymous read succeeds.
+        if (revisions.current.size) {
+          const previous = revisions.current;
+          const next = new Map<string, string>();
+          for (const asset of assets) {
+            next.set(asset.id, asset.proof.digest);
+            if (previous.has(asset.id) && previous.get(asset.id) !== asset.proof.digest) changed.current.add(asset.id);
+          }
+          for (const [id, digest] of previous) {
+            if (next.get(id) === digest) continue;
+            if (!next.has(id)) changed.current.delete(id);
+            publishedPins.current.delete(`${id}:${digest}`);
+            retryAt.current.delete(`${id}:${digest}`);
+          }
+          revisions.current = next;
+        }
+        const priority = changed.current.size ? new Set(changed.current) : undefined;
+        for (const batch of publicCardPublicationBatches(assets, priority)) {
           if (cancelled) return;
           if (serviceRetryAt.current > Date.now()) break;
           if (++batchIndex % 16 === 0) await yieldToBrowser();
+          if (revisions.current.size < assets.length) for (const asset of batch) revisions.current.set(asset.id, asset.proof.digest);
           const waiting = await publicCardPublicationQueueCooperatively(batch, publishedPins.current, { proofObjects });
           await publishVaultBatch(waiting, async asset => {
             const pin = `${asset.id}:${asset.proof.digest}`;
@@ -206,6 +232,7 @@ export function usePublicCardPublisher(
               await requireGloballyAvailablePublicWildsCard(asset, globalThis.fetch, { ...options, backgroundRead, signal: request.signal });
               if (cancelled) return;
               publishedPins.current.add(pin);
+              changed.current.delete(asset.id);
               retryAt.current.delete(pin);
             } catch {
               if (cancelled) return;

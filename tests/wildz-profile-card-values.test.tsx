@@ -9,7 +9,7 @@ import { mountMutableReact } from "./helpers/react-mutation-renderer";
 import { prepareWildzProfilePageSeed } from "../src/lib/receiz/wildz-profile-page-seed";
 import { createPublicWildzProfileRecord } from "../src/lib/receiz/wildz-profile-record";
 import { WildzPublicProfilePage } from "../src/features/profile/WildzPublicProfilePage";
-import { profileExplorerForDisplay } from "../src/features/profile/profile-page-seed";
+import { profileExplorerForDisplay, refreshedWildzProfilePage } from "../src/features/profile/profile-page-seed";
 import { createOwnerPublicWildzProfile } from "../src/features/profile/public-profile";
 import { generateIdentityBoundWildzCharacter } from "../src/features/identity/wildz-genesis";
 import { piece } from "../src/features/wardrobe/styles";
@@ -62,6 +62,27 @@ test("offscreen card recovery cannot hold the first settled profile document", a
   assert.equal((html.match(/loading="lazy"/g) ?? []).length, 4);
 });
 
+test("a public refresh cannot relabel held artwork as a new revision on reopen", () => {
+  const profile = createOwnerPublicWildzProfile({ username: "@fern", assets: [asset] });
+  const seed = { profile, cards: [asset], values: {}, artwork: { [asset.id]: "original" } };
+  assert.deepEqual(refreshedWildzProfilePage(profile, seed).artwork, seed.artwork);
+  const refreshed = refreshedWildzProfilePage({ ...profile, vault: [{ ...card, proofDigest: "sha256:" + "0".repeat(64) }] }, seed);
+  assert.deepEqual(refreshed.artwork, {});
+  assert.equal(refreshed.cards, seed.cards);
+  assert.equal(refreshedWildzProfilePage({ ...profile, username: "@other" }, seed).cards.length, 0);
+});
+
+test("a large reference-only public Vault mounts a bounded row window and keeps its whole index", () => {
+  for (const size of [94, 1000]) {
+    const cards = Array.from({ length: size }, (_, i) => ({ ...card, id: `wilds:${i.toString(16).padStart(24, "0")}` }));
+    const html = renderToStaticMarkup(<WildzProfileVaultGallery cards={cards} profileHandle="@trailkeeper" />);
+    assert.ok(html.includes(`${size} verified cards`));
+    assert.equal((html.match(/class="wildz-profile-card-entry"/g) ?? []).length, 12);
+    assert.equal((html.match(/loading="eager"/g) ?? []).length, 2);
+    assert.match(html, /More companions/);
+  }
+});
+
 test("profile artwork and proof value open the Market card view without a document navigation", () => {
   const html = renderToStaticMarkup(<WildzProfileVaultGallery cards={[card]} profileHandle="profile-owner" />);
   assert.match(html, /aria-label="Open .* market card"/);
@@ -109,7 +130,7 @@ function browser() {
     terminate() { this.stopped = true; }
   }
   Object.defineProperties(globalThis, {
-    window: { configurable: true, value: { location: { origin: "https://wildz.quest", href: "https://wildz.quest/u/profile-values" }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, setTimeout: (callback: () => void) => { tick = callback; return 1; }, clearTimeout: () => { cleared = true; } } },
+    window: { configurable: true, value: Object.assign(new EventTarget(), { location: { origin: "https://wildz.quest", href: "https://wildz.quest/u/profile-values" }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, setTimeout: (callback: () => void) => { tick = callback; return 1; }, clearTimeout: () => { cleared = true; } }) },
     document: { configurable: true, value: doc },
     self: { configurable: true, value: { setTimeout } },
     Worker: { configurable: true, value: ValueWorker },
@@ -330,4 +351,37 @@ test("opening a card while its profile value is recovering shares the exact pend
   for (let frame = 0; frame < 30 && !view.nodes().some(node => String(node.props?.className).startsWith("wilds-card-scene")); frame++) await view.flush();
   assert.ok(view.nodes().some(node => String(node.props?.className).startsWith("wilds-card-scene")), "the verified card back becomes available");
   assert.equal(requests, 1);
+});
+
+test("a failed front cache write cannot discard the verified card, history or value", async () => {
+  const record = createPublicWildzProfileRecord({username:"@profile-owner",vault:[card]}, "https://wildz.quest/u/profile-owner");
+  const seed = await prepareWildzProfilePageSeed(record, async () => asset, async () => { throw Error("cache unavailable"); });
+  assert.equal(seed.values[card.id]?.status,"ready");
+  assert.ok(seed.artwork[card.id]?.includes(encodeURIComponent(card.proofDigest)));
+  assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(seed.vaultPacket!.data, "base64")).toString()), [asset]);
+});
+
+test("owner detail keeps the held card front without requesting a public replacement", async context => {
+  const env = browser();
+  const view = await mountMutableReact(<WildzProfileVaultGallery cards={[card]} ownerAssets={[asset]} profileHandle="profile-owner" />, env);
+  context.after(async () => { await view.unmount(); env.restore(); });
+  const tile = view.nodes().find(node => node.props?.["aria-label"] === `Open ${card.name} market card`)!;
+  (tile.props!.onClick as (event: unknown) => void)({ currentTarget: { isConnected: false }, preventDefault() {} });
+  await view.flush();
+  assert.ok(view.nodes().some(node => String(node.props?.className).startsWith("wilds-collectible-card")));
+  assert.ok(!view.nodes().some(node => node.type === "img" && String(node.props?.src).includes("/api/cards/")));
+  assert.equal(env.fetches(),0);
+});
+
+test("an unavailable chart cannot trigger its own recovery loop", async context => {
+  const env = browser();
+  let reads = 0;
+  globalThis.fetch = async () => { reads++; return Response.json({ok:false}, {status:503}); };
+  const view = await mountMutableReact(<WildzProfileVaultGallery cards={[card]} />, env);
+  context.after(async () => { await view.unmount(); env.restore(); });
+  const tile = view.nodes().find(node => node.props?.["aria-label"] === `Open ${card.name} market card`)!;
+  (tile.props!.onClick as (event: unknown) => void)({ currentTarget: { isConnected: false }, preventDefault() {} });
+  for (let frame=0;frame<12;frame++) await view.flush();
+  assert.equal(reads,1);
+  assert.match(view.text(),/Value unavailable/);
 });

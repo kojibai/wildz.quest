@@ -75,6 +75,7 @@
 .entry strong{font:18px/1.23 Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .entry em{color:#8ee7c5;font-size:12px;font-weight:450}
 .entry button+button{border:0;min-width:44px;background:none;color:#acc0b3}
+.paper,.original{touch-action:pan-y pinch-zoom}
 .paper,.write{display:grid;min-width:0;gap:16px}
 .paper{
   background:radial-gradient(ellipse at 40% 30%,#fff9e1,#ead9b3 85%,#d8bb87);
@@ -173,9 +174,10 @@
 .paper:before{content:"";position:absolute;right:24px;top:0;width:15px;height:30px;clip-path:polygon(0 0,100% 0,100% 100%,50% 75%,0 100%);background:linear-gradient(90deg,#1b493d,#326c52,#204f44)}
 .paper>small:first-child{padding-right:25px}
 @media(prefers-reduced-motion:no-preference){
+  .paper[data-backward]{transform-origin:right center;--page-angle:10deg}
   .paper{transform-origin:left center;animation:turnPage 180ms cubic-bezier(.2,.72,.25,1)}
 }
-@keyframes turnPage{from{opacity:.65;transform:perspective(1100px) rotateY(-7deg)}to{opacity:1;transform:none}}
+@keyframes turnPage{from{opacity:.65;transform:perspective(1100px) rotateY(var(--page-angle,-10deg))}to{opacity:1;transform:none}}
 .journal .print{display:grid;gap:14px;justify-items:center}
 .print canvas{max-width:100%;max-height:44dvh;width:auto;height:auto;box-shadow:0 6px 14px #0006}
 .print input{text-align:center}

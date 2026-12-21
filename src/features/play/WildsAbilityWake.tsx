@@ -1,8 +1,34 @@
 import { useMemo,useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { createFlightWake, writeFlightWake } from "./flight-wake";
 import { GOLDEN_ANGLE } from "./wilds-natural-form";
 import type { WildsWorldCapabilityFamily } from "./wilds-world-capability-registry";
+
+type FlightMotion = { current: { speed: number; distance: number } };
+
+export function FlightWake({ gait, glide }: { gait: FlightMotion; glide: boolean }) {
+  const buffers = useMemo(createFlightWake, []);
+  const mesh = useRef<THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>>(null);
+  useFrame(() => {
+    const wake = mesh.current;
+    if (!wake) return;
+    const { speed, distance } = gait.current;
+    const opacity = writeFlightWake(buffers.positions, speed, distance, glide);
+    wake.visible = opacity > 0;
+    if (!wake.visible) return;
+    wake.material.opacity = opacity;
+    wake.geometry.getAttribute("position").needsUpdate = true;
+  });
+  return <mesh name="wingtip-wake" ref={mesh} frustumCulled={false}>
+    <bufferGeometry>
+      <bufferAttribute attach="index" args={[buffers.indices, 1]} />
+      <bufferAttribute attach="attributes-position" args={[buffers.positions, 3]} usage={THREE.DynamicDrawUsage} />
+      <bufferAttribute attach="attributes-color" args={[buffers.colors, 4]} />
+    </bufferGeometry>
+    <meshBasicMaterial vertexColors transparent side={THREE.DoubleSide} forceSinglePass depthWrite={false} toneMapped={false} />
+  </mesh>;
+}
 
 // One transparent batch replaces the fixed capability ring. All motion is
 // local to the actual companion and shares the creature's breathing cadence.
@@ -23,7 +49,6 @@ export function WildsAbilityWake({family,seed,tint,cadence,still}:{
     for(let i=0;i<24;i++){
       const p=(i*.618033989+t*(earth?1.65:.56))%1;
       const a=seed%32+i*GOLDEN_ANGLE;
-      const side=i%2?1:-1;
       const size=.014+.028*Math.sin(Math.PI*p);
       pose.scale.setScalar(size);
       pose.rotation.set(0,a,0);
@@ -36,10 +61,6 @@ export function WildsAbilityWake({family,seed,tint,cadence,still}:{
         const r=.48+1.65*(t%1);
         pose.position.set(Math.sin(a)*r,.08,Math.cos(a)*r);
         pose.scale.set(.11,.017,.022);
-      }else if(family==="flight" || family==="glide"){
-        pose.position.set(side*(.48+.22*Math.sin(a)+p*.25),.45+.14*Math.cos(a+t*4),-p*1.85);
-        pose.scale.set(.014,.014,size*5);
-        pose.rotation.y=0;
       }else{
         const r=.45+.22*Math.cos(a+3*t);
         pose.position.set(Math.sin(a+t)*r,.12+p*1.32,Math.cos(a+t)*r);

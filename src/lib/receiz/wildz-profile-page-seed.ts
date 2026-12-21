@@ -26,14 +26,17 @@ export async function prepareWildzProfilePageSeed(record: PublicWildzProfileReco
     const candidate = byId.get(card.id) ?? await readCard?.(card);
     if (!candidate || candidate.id !== card.id || !verifyAnyWildsCard(candidate).ok) return null;
     const artworkAsset = candidate;
-    await prepareArtwork?.(artworkAsset);
+    // Preview storage is optional. A failed cache write cannot discard a
+    // verified Original, its value or the direct, revision-bound image URL.
+    try { await prepareArtwork?.(artworkAsset); } catch { /* Render on demand. */ }
     const artwork = `${profileVaultCardImageUrl(card.id, record.handle)}&digest=${encodeURIComponent(artworkAsset.proof.digest)}`;
     const asset = candidate.manifest.name === card.name && candidate.proof.digest === card.proofDigest ? candidate : null;
     // The image route already displays the latest verified public front. Reuse
     // that read when an older profile references another proof, without using
     // the different revision for values, custody or the carried Vault packet.
     if (!asset) return { id: card.id, asset: null, artwork };
-    const value = at ? await cardPricePreview(asset,at) : undefined;
+    const coordinate = at ?? availableWildzKai()?.uPulse.toString();
+    const value = coordinate ? await cardPricePreview(asset, coordinate).catch(() => undefined) : undefined;
     return { id: card.id, asset, value, artwork };
   }));
   const rows = prepared.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);

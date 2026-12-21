@@ -1,4 +1,5 @@
 import "server-only";
+import { publicCardReader } from "./wildz-public-card-reader";
 import { readWildzMarketCollection } from "./wildz-market-collection-reader";
 import { sameWildzPlayerCoordinate } from "./wildz-player-coordinate";
 import { WILDZ_PRODUCT } from "../wildz/product";
@@ -14,7 +15,7 @@ import { createReceizWildzPublicRepository } from "./wildz-public-repository";
 export async function resolvePublicWildsCardArtwork(rawAssetId: string, requestOrigin: string, profileHandle?: string) {
   const {assetId} = parsePublicCardParam(rawAssetId);
   if (profileHandle) {
-    const scoped = await resolveSdkPublicWildzCardArtwork(assetId, {adapter: createReceizCommerceAdapter(), requestOrigin, profileHandle});
+    const scoped = await resolveSdkPublicWildzCardArtwork(assetId, {adapter: publicCardReader(), requestOrigin, profileHandle});
     if (scoped) return scoped;
   }
   return (await resolvePublicWildsCardRecord(assetId, requestOrigin))?.asset ?? null;
@@ -48,6 +49,7 @@ export async function resolvePublicWildsCardRecord(
   profileHandle?: string
 ): Promise<PublicWildsCardRecord | null> {
   const { assetId } = parsePublicCardParam(rawAssetId);
+  if (profileHandle) return resolveSdkPublicWildzCardRecord(assetId, {adapter: publicCardReader(), requestOrigin, profileHandle});
   const adapter = createReceizCommerceAdapter();
   // The exact-record reader and legacy recovery can visit the same URL.
   // Reuse successful transport reads for this request only. A failed read
@@ -66,7 +68,6 @@ export async function resolvePublicWildsCardRecord(
   };
   const exact = await resolveSdkPublicWildzCardRecord(assetId,{adapter:transport,requestOrigin,profileHandle});
   if (exact) return exact;
-  if (profileHandle) return null;
   // A profile-scoped registration must still confirm its own exact URL.
   // Only unscoped display reads may follow the Market directory.
   const recovered = await recoverMarketCard(assetId, adapter, transport).catch(() => null);

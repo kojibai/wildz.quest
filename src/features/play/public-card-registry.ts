@@ -202,9 +202,13 @@ export async function requireGloballyAvailablePublicWildsCard(
   fetcher: typeof fetch = globalThis.fetch,
   options: PublicWildsCardRegistrationOptions & { readOnly?: boolean; backgroundRead?: typeof fetch } = {}
 ) {
-  const readPublicRevision = async () => {
+  const readPublicRevision = async (confirm = false) => {
     options.signal?.throwIfAborted();
-    const response = await (options.backgroundRead ?? fetcher)(`/api/cards/${encodeURIComponent(asset.id)}${options.profileHandle ? `?profile=${encodeURIComponent(options.profileHandle)}` : ""}`, {
+    const profile = options.profileHandle ? `?profile=${encodeURIComponent(options.profileHandle)}` : "";
+    // A just-published profile revision must not be confirmed through the
+    // cached response that told us to publish it in the first place.
+    const revision = confirm && profile ? `&digest=${encodeURIComponent(asset.proof.digest)}` : "";
+    const response = await (options.backgroundRead ?? fetcher)(`/api/cards/${encodeURIComponent(asset.id)}${profile}${revision}`, {
       method: "GET", signal: options.signal, credentials: "omit", cache: "no-store",
       headers: { accept: "application/json", "cache-control": "no-cache" }
     });
@@ -223,7 +227,7 @@ export async function requireGloballyAvailablePublicWildsCard(
   // and never republishes a revision that is missing from the public projection.
   publicCardRegistrationState(fetcher).admitted.delete(publicCardRegistrationPin(asset,options));
   await registerPublicWildsCard(asset, fetcher, options);
-  const record = await waitForPublicCardRegistration(readPublicRevision(), options.signal);
+  const record = await waitForPublicCardRegistration(readPublicRevision(true), options.signal);
   if (!record) throw new Error("wildz_public_card_anonymous_read_required");
   return record;
 }
