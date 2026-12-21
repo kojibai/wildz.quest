@@ -77,20 +77,20 @@ function challengeEnvelope(value: unknown): ChallengeEnvelope | null {
     ? candidate as ChallengeEnvelope : null;
 }
 
-export function authorizeWildsWalletReadWithIdentity(keyId: string, dependencies: ReadAuthorizationDependencies = DEFAULT_DEPENDENCIES, purpose: WildsIdentityAuthorityPurpose = "wallet-read") {
-  const authorize = () => completeWildsWalletReadAuthorization(keyId, dependencies, purpose);
+export function authorizeWildsWalletReadWithIdentity(keyId: string, dependencies: ReadAuthorizationDependencies = DEFAULT_DEPENDENCIES, purpose: WildsIdentityAuthorityPurpose = "wallet-read", studioChallenge?: unknown) {
+  const authorize = () => completeWildsWalletReadAuthorization(keyId, dependencies, purpose, studioChallenge);
   return dependencies === DEFAULT_DEPENDENCIES
     ? coordinateReadAuthorization(JSON.stringify([keyId, purpose]), authorize)
     : authorize();
 }
 
-async function completeWildsWalletReadAuthorization(keyId: string, dependencies: ReadAuthorizationDependencies, purpose: WildsIdentityAuthorityPurpose) {
+async function completeWildsWalletReadAuthorization(keyId: string, dependencies: ReadAuthorizationDependencies, purpose: WildsIdentityAuthorityPurpose, studioChallenge?: unknown) {
   const purposeQuery = purpose === "wallet-read" ? "" : `&purpose=${purpose}`;
   const completionPath = `/api/auth/wildz/wallet-authority${purpose === "wallet-read" ? "" : `?purpose=${purpose}`}`;
   const identity = await dependencies.loadIdentity(keyId);
   if (identity.keyId !== keyId) return false;
-  const attempt = async (mayReconnect: boolean): Promise<boolean> => {
-    const issued = await dependencies.request(`/api/auth/wildz/wallet-authority?keyId=${encodeURIComponent(keyId)}&artifactDigest=${identity.artifactDigest}${purposeQuery}`);
+  const attempt = async (mayReconnect: boolean, prepared?: ChallengeEnvelope | null): Promise<boolean> => {
+    const issued = prepared ? {ok:true,value:prepared} : await dependencies.request(`/api/auth/wildz/wallet-authority?keyId=${encodeURIComponent(keyId)}&artifactDigest=${identity.artifactDigest}${purposeQuery}`);
     if (!issued.ok) throw new WildsWalletAuthorizationError(walletAuthorizationFailureCode(issued.value));
     const envelope = issued.ok ? challengeEnvelope(issued.value) : null;
     if (!envelope || envelope.keyId !== keyId || !envelope.applicationId || envelope.unsigned.audience !== envelope.applicationId
@@ -103,12 +103,16 @@ async function completeWildsWalletReadAuthorization(keyId: string, dependencies:
     });
     const challengeB64Url = receizBase64UrlEncode(new TextEncoder().encode(dependencies.challengeText(basis)));
     const proof = await identity.sign(challengeB64Url);
-    const completed = await dependencies.request(completionPath, {
+    const completed = await dependencies.request(prepared ? completionPath+"&studio=1" : completionPath, {
       artifact: identity.artifact,
       challenge: { ...envelope.unsigned, proof }
     });
     if (!completed.ok) {
       const code = walletAuthorizationFailureCode(completed.value);
+      // Another preview may have replaced the short-lived ticket. Only
+      // refresh the unsigned challenge, never retry a checkout or debit.
+      if (prepared && ["receiz_wallet_identity_authority_ticket_required","receiz_wallet_identity_authority_challenge_invalid","CHALLENGE_EXPIRED"].includes(code))
+        return attempt(mayReconnect);
       if (code === "IDENTITY_NOT_BOUND" && mayReconnect && dependencies.reconnect
         && await dependencies.reconnect(keyId)) return attempt(false);
       throw new WildsWalletAuthorizationError(code);
@@ -117,5 +121,5 @@ async function completeWildsWalletReadAuthorization(keyId: string, dependencies:
     return completed.ok && value?.status === "connected" && Array.isArray(value.scopes)
       && hasExactWildsIdentityAuthorityScopes(value.scopes, purpose);
   };
-  return attempt(true);
+  return attempt(true, purpose==="market-funding" ? challengeEnvelope(studioChallenge) : null);
 }

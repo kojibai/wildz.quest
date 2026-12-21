@@ -86,7 +86,7 @@ export function PhotoFace({avatar,character,keyId,ownerHandle,scope,busy,onBusy,
     {equipped?.portrait&&<button disabled={busy} onClick={()=>apply()}>Restore original face</button>}
   </div>
   {owned||member?.premium ? <footer><div><button className={css.primary} disabled={busy||!fitted} onClick={()=>apply(fitted)}>Wear this face</button></div></footer>
-    : owned===false && member && (fitted || resuming) ? <StudioPurchase resuming={resuming} cart={cart} selection={{}} owner={ownerHandle} scope={scope} keyId={keyId} busy={busy} onBusy={onBusy}
+    : owned===false && member && (fitted || resuming) ? <StudioPurchase prepareOnOpen resuming={resuming} cart={cart} selection={{}} owner={ownerHandle} scope={scope} keyId={keyId} busy={busy} onBusy={onBusy}
       onComplete={()=>{setOwned(true);setNotice("Photo Face is yours. Apply your fit below.");}}/>
     : <footer><div><button className={css.primary} disabled={busy||!!member&&owned!==undefined||!notice} onClick={()=>{setNotice("");setRetry(retry+1);}}>{member&&owned!==undefined?"Choose a photo":notice?"Retry":"Checking Premium…"}</button></div></footer>}
   </>;

@@ -263,3 +263,20 @@
   box-shadow:inset 0 0 0 1px var(--foil),inset 0 0 0 3px #03131780;
   background:linear-gradient(125deg,transparent 30%,#ffffff3b 44%,transparent 55%),linear-gradient(160deg,var(--ink) 48%,var(--shade));
 }
+
+/* Keep the price and the full card action together, even in narrow webviews. */
+.studio footer.cardFunding {
+  background:linear-gradient(120deg,#25524866,#102c2b33),#0a1e1d;
+  box-shadow:inset 0 1px #c8ffec12;
+}
+.studio footer.cardFunding p {color:#c0dfd3;font-size:13px;line-height:1.35;margin:0 0 8px}
+.studio footer.cardFunding .primary {min-height:48px;touch-action:manipulation;box-shadow:inset 0 1px #efffffa6,0 3px 12px #04171442}
+.studio footer.cardFunding .primary:not(:disabled)::before {
+  content:"";flex:none;width:16px;height:11px;border:1.5px solid;border-radius:3px;
+  background:linear-gradient(currentColor,currentColor) 0 2px/100% 2px no-repeat;
+}
+.studio footer.cardFunding .primary:active {transform:scale(.98)}
+@media(max-width:480px){
+  .studio footer.cardFunding > div {flex-wrap:wrap}
+  .studio footer.cardFunding .primary {flex-basis:100%}
+}

@@ -38,6 +38,10 @@ A saved preview stores choices on the device. It grants no ownership and reserve
 
 Wildz displays a local estimate in Φ and a smaller USD price. The buyer approves the exact Connect amount for the selected new pieces. Hosted checkout funds the buyer’s wallet in dollars, with any excess over the shortfall remaining in the wallet. Returning from checkout never approves the purchase.
 
+Studio shows the card button only after an authenticated wallet read confirms a shortfall. The button names the exact deposit in dollars. Receiz Connect rechecks the wallet before opening checkout in the same tab. A change in the Φ rate can leave the deposit unchanged. If the dollar amount changes, Studio shows the new amount for approval. A missing or incomplete balance cannot stand in for an empty wallet.
+
+The return link locates the saved order for the current explorer. Studio checks the original session and wallet credit before presenting a fresh purchase review. A cancellation can reopen the same unpaid session. A lost checkout reply cannot start a second deposit. The buyer must still confirm the exact payment to @wildz.
+
 The [Studio route](../app/api/wilds/wardrobe/purchase/route.ts) rebuilds the selection from the buyer’s character. It uses the existing Redis service to serialize competing submissions for the same edition before payment. A lock conveys no ownership. The server checks the original sender-side Connect transfer to @wildz before requesting any seals. The authenticated buyer’s Receiz session issues each design directly into that buyer’s custody. No house inventory or house session participates. A retry uses the same order, transfer and per-piece native idempotency keys. The browser reopens all returned originals before storing the full set in one local transaction. The selected look reopens offline from those same bytes.
 
 Photo Face is a separate $4.99 permanent upgrade for an identity, included while eligible for Premium. Only the local device stores the fitted image. The purchase contains no photo.

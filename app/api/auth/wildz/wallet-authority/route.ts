@@ -16,6 +16,7 @@ import {
 } from "@/lib/receiz/wildz-proof-session";
 import {
   completeWildsWalletIdentityAuthority,
+  STUDIO_FUNDING_TICKET, walletTicketCookieOptions as cookieOptions,
   issueWildsWalletIdentityAuthorityChallenge,
   wildsWalletIdentitySessionForChallenge
 } from "@/lib/receiz/wilds-wallet-identity-authority";
@@ -43,11 +44,8 @@ function authorityPurpose(request: NextRequest) {
   return purpose === "market-funding" ? "market-funding" as const : purpose === "artifact-claim" ? "artifact-claim" as const : "wallet-read" as const;
 }
 function ticketCookie(request: NextRequest) {
+  if (authorityPurpose(request) === "market-funding" && request.method === "POST" && request.nextUrl.searchParams.get("studio") === "1") return STUDIO_FUNDING_TICKET;
   return authorityPurpose(request) === "market-funding" ? "wildz_market_funding_authority_ticket" : authorityPurpose(request) === "artifact-claim" ? "wildz_artifact_claim_authority_ticket" : "wildz_wallet_authority_ticket";
-}
-
-function cookieOptions(maxAge = 180) {
-  return { httpOnly: true, maxAge, path: "/api/auth/wildz/wallet-authority", sameSite: "strict" as const, secure: process.env.NODE_ENV === "production" };
 }
 
 function proofSession(request: NextRequest) {

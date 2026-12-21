@@ -26,10 +26,13 @@ export function marketFundingStore(database:WildzContinuityDatabase):WildzMarket
 };
 }
 const store=marketFundingStore(defaultContinuityDatabase);
-export function createWildzMarketFundingBrowserV128(input:Readonly<{keyId:string;ownerHandle:string;currentIdentity():Readonly<{keyId:string;ownerHandle:string}>}>){
- return createWildzMarketFundingPortV128({...input,store,authorize:()=>authorizeWildsWalletReadWithIdentity(input.keyId,undefined,'market-funding'),
+export function createWildzMarketFundingBrowserV128(input:Readonly<{keyId:string;ownerHandle:string;studioChallenge?:unknown;currentIdentity():Readonly<{keyId:string;ownerHandle:string}>}>){
+ return createWildzMarketFundingPortV128({...input,store,authorize:()=>authorizeWildsWalletReadWithIdentity(input.keyId,undefined,'market-funding',input.studioChallenge),
   request:async body=>{
-   const response=await fetch('/api/market/purchases/funding',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'content-type':'application/json','x-wildz-checkout':'embedded','x-wildz-market-return':window.location.pathname==='/market'?'/market':'/'},body:JSON.stringify(body)});
+   const studio=body.action==='create' && body.topupUsdCents!==undefined;
+   const response=await fetch('/api/market/purchases/funding',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+    headers:{'content-type':'application/json','x-wildz-checkout':studio?'hosted':'embedded','x-wildz-market-return':!studio && window.location.pathname==='/market'?'/market':'/'},
+    body:JSON.stringify(body)});
    const result=await response.json();
    if(!response.ok){
     const message=typeof result?.error==='string'?result.error:'The original card checkout could not be checked.';

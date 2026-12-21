@@ -21,7 +21,10 @@ export function wildzMarketFundingReferenceV128(ownerHandle:string,purchaseId:st
 function admitRequest(value:WildzMarketFundingRequestV128){
  const keys=Object.keys(value).sort().join(',');
  if(!object(value)||!/^market:purchase:[a-f0-9]{64}$/.test(value.purchaseId)
-  ||(value.action==='create'||value.action==='read'?keys!=='action,purchaseId,quote':value.action!=='check'||keys!=='action,purchaseId,quote,sessionId,topupUsdCents'||!sessionId(value.sessionId)||!positiveCents(value.topupUsdCents)))throw Error('The exact saved purchase checkout is required.');
+  ||!( (value.action==='read'||value.action==='create') && keys==='action,purchaseId,quote'
+    || value.action==='create' && keys==='action,purchaseId,quote,topupUsdCents' && positiveCents(value.topupUsdCents)
+    || value.action==='check' && keys==='action,purchaseId,quote,sessionId,topupUsdCents' && sessionId(value.sessionId) && positiveCents(value.topupUsdCents)
+  ))throw Error('The exact saved purchase checkout is required.');
  return admitWildzMarketConnectQuoteV128(value.quote);
 }
 
@@ -98,20 +101,26 @@ export async function prepareWildzMarketFundingV128(request:WildzMarketFundingRe
  }
  const wallet=await deps.walletSummary(),now=deps.currentKai();
  const actual=deriveWildzMarketConnectQuoteV128(wallet,{ownerUserId:owner.ownerReceizId,ownerHandle:owner.profileHandle,priceUsdCents:quote.priceUsdCents,currentKai:now});
- const stale=quote.expiresAtKai<=now||!sameWildzMarketConnectQuoteV128(quote,actual);
+ const stale=quote.issuedAtKai>now||quote.expiresAtKai<=now||!sameWildzMarketConnectQuoteV128(quote,actual);
  // A wallet deposit can outlive the purchase quote. Keep the original
  // session while it is needed, but never approve a debit on a stale quote.
  const open=checked?.isPaid===false;
  const review={status:'review-required' as const,message:checked?.isPaid===true?'Your card funded your wallet. Review the current price and Phi amount before approving this purchase.':'Review the current price and Phi amount before opening card checkout.'};
- if(stale && !open)return review;
+ // Studio's card button approves only the displayed USD deposit. Price it
+ // from the current authenticated wallet. The old order remains the return
+ // locator, never authority for a different deposit or a seller transfer.
+ const deposit=request.action==='create' && request.topupUsdCents!==undefined;
+ if(stale && !open && !deposit && !checked?.isPaid)return review;
  const topup=marketFundingShortfallV128(wallet,actual);
+ if(deposit && (quote.issuedAtKai>now || topup.toString()!==request.topupUsdCents))
+  return {status:'review-required',message:'Your balance changed. Check the updated total.'};
+ if(checked?.isPaid===true && topup)return {status:'pending',message:'Your card payment is confirmed. Check this same purchase again while the spendable wallet balance updates.'};
  if(stale && !topup)return review;
  if(open && topup && topup.toString()!==request.topupUsdCents)
   return {status:'pending',message:'Your balance changed. The open card checkout no longer matches the shortfall. Check again after it expires or your wallet updates.'};
  if(!topup)return {status:'ready',message:'Your wallet covers the exact purchase. Payment and delivery still require their original approvals.'};
  if(request.action==='read')return {status:'pending',needsFunding:true,topupUsdCents:topup.toString(),message:'Your wallet is short. Open Market and resume this purchase to fund your wallet by card.'};
  if(checked){
-  if(checked.isPaid===true)return {status:'pending',message:'Your card payment is confirmed. Check this same purchase again while the spendable wallet balance updates.'};
   if(checked.state==='open' && checked.mode==='embedded' && deps.embedded && checked.embedUrl)
    return {status:'checkout',message:'Continue the original wallet deposit.',sessionId:request.sessionId,topupUsdCents:request.topupUsdCents,embedded:readBankeizCheckout(checked,deps.origin)};
   if(checked.state==='open'&&typeof checked.checkoutUrl==='string')return {status:'checkout',message:'Your wallet is short. Continue the same saved card checkout; funds stay in your wallet until you approve the purchase.',sessionId:request.sessionId,topupUsdCents:request.topupUsdCents,checkoutUrl:validateWildzCardCheckoutUrlV128(checked.checkoutUrl,request.sessionId)};
@@ -121,7 +130,7 @@ export async function prepareWildzMarketFundingV128(request:WildzMarketFundingRe
  const success=new URL(returnUrl);success.searchParams.set('cardCheckout','returned');
  const cancel=new URL(returnUrl);cancel.searchParams.set('cardCheckout','cancelled');
  const response=await deps.checkout({accountFunding:true,amountUsd:`${topup/100n}.${(topup%100n).toString().padStart(2,'0')}`,currency:'usd',...(deps.embedded?embeddedCheckoutOptions(deps.origin):{uiMode:'hosted' as const}),referenceId,
-  description:'Fund your Receiz wallet for a Wildz Market purchase',successUrl:success.toString(),cancelUrl:cancel.toString()});
+  description:deposit?'Add funds to your Receiz wallet for Wildz Studio':'Fund your Receiz wallet for a Wildz Market purchase',successUrl:success.toString(),cancelUrl:cancel.toString()});
  if(!object(response)||response.ok!==true||!object(response.checkout))throw Error('The card checkout response is uncertain. Check your wallet before trying again.');
  const checkout=response.checkout;
  if(deps.embedded && checkout.mode==='embedded' && sessionId(checkout.sessionId) && checkout.amountUsdCents===topup.toString() && checkout.currency==='usd' && checkout.referenceId===referenceId)

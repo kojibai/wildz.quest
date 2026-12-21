@@ -16,6 +16,11 @@ import { WILDZ_RECEIZ_APPLICATION_ID } from "./wildz-application";
 const APPLICATION_ID = WILDZ_RECEIZ_APPLICATION_ID;
 const TICKET_PURPOSE = "receiz.wildz.wallet_read_authority.v1";
 const TICKET_VERSION = "v1";
+// A pricing preview must never overwrite an in-flight Market authorization.
+export const STUDIO_FUNDING_TICKET = "wildz_studio_funding_authority_ticket";
+export function walletTicketCookieOptions(maxAge = 180) {
+  return { httpOnly: true, maxAge, path: "/api/auth/wildz/wallet-authority", sameSite: "strict" as const, secure: process.env.NODE_ENV === "production" };
+}
 
 export type WildsWalletIdentitySession = Readonly<{
   keyId: string;
@@ -188,12 +193,13 @@ export async function completeWildsWalletIdentityAuthority(input: Readonly<{
     || !hasExactWildsIdentityAuthorityScopes(authority.grantedScopes, purpose)) {
     throw new Error("receiz_wallet_identity_authority_response_invalid");
   }
-  const profile = await dependencies.loadProfile(authority.accessToken);
+  const [profile, introspectionValue] = await Promise.all([
+    dependencies.loadProfile(authority.accessToken), dependencies.introspect(authority.accessToken)
+  ]);
   const coordinate = profile?.handle ? parseWildzPlayerCoordinate(profile.handle) : null;
   if (!profile?.id || !coordinate || (ticket.profileHandle && !sameWildzPlayerCoordinate(coordinate.profileHandle, ticket.profileHandle))) {
     throw new Error("receiz_wallet_identity_authority_profile_invalid");
   }
-  const introspectionValue = await dependencies.introspect(authority.accessToken);
   if (!introspectionValue || typeof introspectionValue !== "object" || Array.isArray(introspectionValue)) {
     throw new Error("receiz_wallet_identity_authority_token_invalid");
   }

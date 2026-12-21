@@ -5,6 +5,8 @@ import {createReceizCommerceAdapter} from "@/lib/receiz/adapter";
 import {canonicalWildzAppOrigin} from "@/lib/receiz/wildz-auth-url";
 import {resolveWildsWalletReadAuthority,wildsWalletAuthorityStatusFor} from "@/lib/receiz/wilds-wallet-route-authority";
 import {readWildzProofSessionCookie} from "@/lib/receiz/wildz-proof-session";
+import {receizOAuthSecret} from "@/lib/receiz/oauth-state";
+import {issueWildsWalletIdentityAuthorityChallenge,STUDIO_FUNDING_TICKET,walletTicketCookieOptions} from "@/lib/receiz/wilds-wallet-identity-authority";
 import {readWildzReceizChatSession} from "@/lib/receiz/wildz-receiz-chat-session";
 import {createWildzReceizBearerClient} from "@/lib/receiz/wildz-receiz-bearer-session";
 import {marketFundingShortfallV128,walletFundingAllocation} from "@/lib/receiz/wildz-market-funding-v128";
@@ -67,7 +69,19 @@ export async function POST(request: NextRequest) {
         priceUsdCents:String(terms.total),currentKai:receizKaiNow().pulse});
       const topupUsdCents=marketFundingShortfallV128(wallet,quote).toString();
       const allocation=walletFundingAllocation(wallet,quote);
-      if(topupUsdCents!=="0")return json({quote,topupUsdCents,allocation});
+      if(topupUsdCents!=="0"){
+        // Same unsigned challenge as wallet-authority GET. No signer,
+        // funding grant or checkout until the buyer taps the dollar amount.
+        const applicationId=process.env.RECEIZ_CLIENT_ID?.trim();
+        if(applicationId && typeof artifactDigest==="string" && /^[a-f0-9]{64}$/.test(artifactDigest)){
+          const issued=issueWildsWalletIdentityAuthorityChallenge({applicationId,purpose:"market-funding",
+            session:{keyId,actorId:authority.actorId,profileHandle:owner},artifactDigest},receizOAuthSecret());
+          const response=json({quote,topupUsdCents,allocation,fundingChallenge:issued.challenge});
+          response.cookies.set(STUDIO_FUNDING_TICKET,issued.ticket,walletTicketCookieOptions());
+          return response;
+        }
+        return json({quote,topupUsdCents,allocation});
+      }
       // The authenticated balance can move between review and consent. Bind
       // both the displayed order and its Connect preview to this one read.
       // No reservation or transfer happens while the buyer reviews the look.

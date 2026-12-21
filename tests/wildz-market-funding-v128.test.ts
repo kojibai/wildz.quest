@@ -174,3 +174,55 @@ test('an expired purchase quote cannot replace an open deposit or approve a stal
  assert.equal((await check()).status,'expired');
  assert.equal(f.count(),0);
 });
+
+test('Studio funds the exact displayed dollars from a fresh wallet despite Phi drift, never a stale purchase',async()=>{
+ const f=fixture();
+ const fresh={ok:true,wallet:{...wallet().wallet,quote:{usdPerPhiMicrocents:'10530000000'}}};
+ const studio={action:'create' as const,purchaseId,quote,topupUsdCents:'125'};
+ const deps={...f.deps,walletSummary:async()=>fresh};
+ assert.equal((await prepareWildzMarketFundingV128({action:'create',purchaseId,quote},owner,deps)).status,'review-required');
+ const started=await prepareWildzMarketFundingV128(studio,owner,deps);
+ assert.equal(started.status,'checkout');
+ assert.equal(f.calls[0].amountUsd,'1.25');
+ assert.equal(f.calls[0].uiMode,'hosted');
+ assert.equal(f.count(),1);
+ const check={...studio,action:'check' as const,sessionId:started.sessionId};
+ const paid={sessionId:started.sessionId,isPaid:true,state:'paid',currency:'usd',amountUsdCents:'125',referenceId:f.calls[0].referenceId};
+ f.session({ok:true,session:paid,settlement:null});
+ assert.equal((await prepareWildzMarketFundingV128(check,owner,deps)).status,'pending');
+ f.session({ok:true,session:paid,settlement:{userId:owner.ownerReceizId,amountUsdCents:'125',amountPhiMicro:'11871'}});
+ assert.equal((await prepareWildzMarketFundingV128(check,owner,deps)).status,'pending');
+ const credited={ok:true,wallet:{...fresh.wallet,balancePhiMicro:'11871',balanceUsd:'1.25'}};
+ assert.equal((await prepareWildzMarketFundingV128(check,owner,{...deps,walletSummary:async()=>credited})).status,'review-required');
+ assert.equal(f.count(),1);
+});
+
+test('Studio never changes the approved deposit or treats incomplete funds as zero',async()=>{
+ const f=fixture('100000');
+ const request={action:'create' as const,purchaseId,quote,topupUsdCents:'125'};
+ assert.equal((await prepareWildzMarketFundingV128(request,owner,f.deps)).status,'review-required');
+ f.funds('0');
+ assert.equal((await prepareWildzMarketFundingV128({...request,topupUsdCents:'100'},owner,f.deps)).status,'review-required');
+ const partial={ok:true,wallet:{...wallet().wallet,sync:{projectionComplete:false,lawfulActionProjectionAvailable:false}}};
+ await assert.rejects(prepareWildzMarketFundingV128(request,owner,{...f.deps,walletSummary:async()=>partial}),/updating your available balance/);
+ await assert.rejects(prepareWildzMarketFundingV128({...request,topupUsdCents:'0'},owner,f.deps));
+ assert.equal(f.count(),0);
+});
+
+test('the $45.06 Studio look opens at the shown amount after a rate tick and stops if funded elsewhere', async()=>{
+ const f=fixture();
+ const before={ok:true,wallet:{...wallet().wallet,quote:{usdPerPhiMicrocents:String(Math.round(4506e12/427916))}}};
+ const saved=deriveWildzMarketConnectQuoteV128(before,{ownerUserId:owner.ownerReceizId,ownerHandle:owner.profileHandle,priceUsdCents:'4506',currentKai:100});
+ assert.equal(saved.amountPhiMicro,'427916');
+ const request={action:'create' as const,purchaseId,quote:saved,topupUsdCents:'4506'};
+ const after={...before,wallet:{...before.wallet,quote:{usdPerPhiMicrocents:String(Number(saved.usdPerPhiMicrocents)+1)}}};
+ const deps={...f.deps,walletSummary:async()=>after,checkout:async(input:{amountUsd:string;uiMode:string;referenceId:string})=>{
+   f.calls.push(input);
+   return {ok:true,checkout:{mode:'hosted',sessionId:'cs_test_12345678',url:'https://checkout.stripe.com/c/pay/cs_test_12345678',amountUsdCents:'4506',currency:'usd',referenceId:input.referenceId}};
+ }};
+ assert.equal((await prepareWildzMarketFundingV128(request,owner,deps)).status,'checkout');
+ assert.equal(f.calls[0].amountUsd,'45.06');
+ const funded={...after,wallet:{...after.wallet,balanceUsd:'45.06',balancePhiMicro:'427916'}};
+ assert.equal((await prepareWildzMarketFundingV128(request,owner,{...deps,walletSummary:async()=>funded})).status,'review-required');
+ assert.equal(f.calls.length,1);
+});

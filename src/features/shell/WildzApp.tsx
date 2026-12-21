@@ -935,33 +935,37 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   }, [overlay, ownerSourceProfile, viewingOwnProfile]);
 
   useEffect(() => {
-    if (!identity || !worldPainted || !proofSessionConnected || !marketService
-      || marketService.binding.keyId !== identity.keyId
-      || !sameWildzPlayerCoordinate(marketService.binding.ownerHandle, ownerUsername)) return;
+    if (!identity) return;
     const url = new URL(window.location.href);
     if (!/^market:purchase:[a-f0-9]{64}$/.test(url.searchParams.get('marketPurchase') ?? '')) return;
     const purchaseId=url.searchParams.get('marketPurchase');
     let active=true;
     const resume = async () => {
-      const [pending,beans]=await Promise.all([wardrobeScope,wardrobeScope+"/beans"].map(scope=>
-        defaultContinuityDatabase.read<{purchaseId:string}>("meta","wildz:studio:order:"+scope)));
+      // A Studio return only reopens this explorer's saved order. Its own
+      // authenticated session check must succeed before purchase approval.
+      const [pending,beans]=wardrobeScope && campaignCharacter?.identityRef===identity.keyId
+        ? await Promise.all([wardrobeScope,wardrobeScope+"/beans"].map(scope=>
+          defaultContinuityDatabase.read<{purchaseId:string;quote:{ownerHandle:string}}>("meta","wildz:studio:order:"+scope)))
+        : [];
       if(!active)return;
-      if(beans?.purchaseId===purchaseId) {
+      if(beans?.purchaseId===purchaseId && beans.quote.ownerHandle===wardrobeOwner) {
         setBeanReturn(wardrobeScope);
-      } else if(pending?.purchaseId===purchaseId) {
+      } else if(pending?.purchaseId===purchaseId && pending.quote.ownerHandle===wardrobeOwner) {
         setStudioReturn(wardrobeScope);
         openShellOverlay({kind:"profile",username:"@"+ownerUsername});
       } else {
+        if (!worldPainted || !proofSessionConnected || !marketService || marketService.binding.keyId !== identity.keyId
+          || !sameWildzPlayerCoordinate(marketService.binding.ownerHandle, ownerUsername)) return;
         setMarketCardReturn(true);
         openShellOverlay({kind:'market'});
       }
-    url.searchParams.delete('marketPurchase');
-    url.searchParams.delete('cardCheckout');
-    window.history.replaceState(window.history.state,'',`${url.pathname}${url.search}${url.hash}`);
+      url.searchParams.delete('marketPurchase');
+      url.searchParams.delete('cardCheckout');
+      window.history.replaceState(window.history.state,'',`${url.pathname}${url.search}${url.hash}`);
     };
     void resume().catch(()=>undefined);
     return ()=>{active=false;};
-  }, [identity, ownerUsername, worldPainted, proofSessionConnected, marketService, openShellOverlay,wardrobeScope]);
+  }, [identity, ownerUsername, worldPainted, proofSessionConnected, marketService, openShellOverlay,wardrobeScope,wardrobeOwner,campaignCharacter?.identityRef]);
 
   useEffect(() => {
     let active = true;

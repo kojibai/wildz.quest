@@ -1354,3 +1354,85 @@ test("a published outfit recovers only on the matching character after original 
   assert.deepEqual(await store.readOpeningStyles(scope,aliceHandle),{});
   assert.equal((await store.captureAppearance(scope,aliceHandle)).avatar,null);
 });
+
+test("Studio opens one hosted deposit on a double tap, reopens offline and stages the funded look without sending",async()=>{
+  const {mountFrameComponent}=await import("./support/frame-component-harness");
+  const {primaryDesigns,studioOrder}=await import("../src/features/wardrobe/primary");
+  const {deriveWildzMarketConnectQuoteV128}=await import("../src/lib/receiz/wildz-market-quote-v128");
+  const {marketFundingShortfallV128,prepareWildzMarketFundingV128}=await import("../src/lib/receiz/wildz-market-funding-v128");
+  const {marketFundingStore}=await import("../src/features/market/wildz-market-funding-browser-v128");
+  const {createWildzMarketFundingPortV128}=await import("../src/features/market/wildz-market-funding-port-v128");
+  const {formatWildsUsdCents}=await import("../src/features/play/wallet/wilds-wallet-format");
+  const db=createMemoryWildzContinuityDatabase(),store=marketFundingStore(db);
+  const pendingKey=()=>"wildz:studio:order:"+scope;
+  const readStudioOrder=()=>db.read<{purchaseId:string;staged?:{attempt:string}}>("meta",pendingKey());
+  const selection=selectedIds(randomLook(pieces,{},()=>.4));
+  const ids=Object.values(selection),cents=reviewPrimary(alice,ids,new Set()).total;
+  const cart={character:alice,ids,photo:false,cents};
+  const owner={ownerReceizId:"alice",profileHandle:aliceHandle};
+  const sessionId="cs_test_12345678",url="https://checkout.stripe.com/c/pay/"+sessionId;
+  let referenceId="",paid=false,offline=false,creates=0,quotes=0,checks=0,sends=0;
+  const navigations:string[]=[];
+  const wallet=()=>({ok:true,wallet:{userId:"alice",balanceUsd:paid?(cents/100).toFixed(2):"0.00",
+    balancePhiMicro:paid?String(cents*4000):"0",quote:{usdPerPhiMicrocents:quotes?"249999999":"250000000"}}});
+  const mount=()=>mountFrameComponent("src/features/wardrobe/StudioPurchase.tsx",["StudioPurchase"],{
+    Error,db,pendingKey,readStudioOrder,primaryDesigns,studioOrder,css:{},WildzPrice:"price",formatWildsUsdCents,
+    window:{location:{assign:(target:string)=>navigations.push(target)}},
+    createWildsWalletConnectPhiPort:()=>({submissionPhase:()=>"none",sendPhi:()=>{sends++;throw Error("unexpected send");}}),
+    createWildzMarketFundingBrowserV128:()=>createWildzMarketFundingPortV128({store,keyId:alice.identityRef,ownerHandle:aliceHandle,
+      currentIdentity:()=>({keyId:alice.identityRef,ownerHandle:aliceHandle}),authorize:async()=>true,
+      request:r=>prepareWildzMarketFundingV128(r,owner,{
+        origin:"https://wildz.quest",currentKai:()=>102,walletSummary:async()=>wallet(),
+        checkout:async input=>{
+          creates++;assert.equal(input.uiMode,"hosted");assert.equal(input.amountUsd,(cents/100).toFixed(2));
+          assert.equal((await readStudioOrder())?.purchaseId,r.purchaseId);
+          referenceId=input.referenceId;
+          return {ok:true,checkout:{mode:"hosted",sessionId,url,amountUsdCents:String(cents),currency:"usd",referenceId}};
+        },
+        checkoutSession:async()=>{
+          if(offline)throw Error("offline");
+          checks++;
+          return {ok:true,session:{sessionId,referenceId,amountUsdCents:String(cents),currency:"usd",isPaid:paid,state:paid?"paid":"open",checkoutUrl:url},
+            settlement:paid?{userId:"alice",amountUsdCents:String(cents),amountPhiMicro:String(cents*4000)}:null};
+        }
+      })}),
+    studioRequest:async(_owner:string,_key:string,_cart:unknown,action:string)=>{
+      assert.equal(action,"quote");
+      const w=wallet();
+      const quote=deriveWildzMarketConnectQuoteV128(w,{ownerUserId:"alice",ownerHandle:aliceHandle,priceUsdCents:String(cents),currentKai:100+quotes++});
+      return {quote,topupUsdCents:marketFundingShortfallV128(w,quote).toString(),staged:paid?{attempt:"funded"}:undefined};
+    }
+  });
+  let ui=mount(),resuming=false;
+  const render=()=>{
+    const tree=ui.render({cart,selection,owner:aliceHandle,keyId:alice.identityRef,scope,busy:false,onBusy(){},resuming,prepareOnOpen:true});
+    ui.flushEffects();
+    return {button:tree.props.children[1].props.children.at(-1).props,note:tree.props.children[0].props.children};
+  };
+  const settle=async()=>{
+    render();
+    for(let i=0;i<50 && render().button.disabled;i++)await new Promise(resolve=>setTimeout(resolve,2));
+    return render();
+  };
+  const initial=await settle();
+  assert.equal(initial.button.children,"Add "+formatWildsUsdCents(String(cents))+" by card",initial.note);
+  assert.equal(creates,0);
+  await Promise.all([initial.button.onClick(),initial.button.onClick()]);
+  assert.deepEqual(navigations,[url]);
+  const original=await readStudioOrder();
+  ui.unmount();resuming=true;offline=true;ui=mount();
+  assert.equal((await settle()).note,"offline");
+  assert.deepEqual(await readStudioOrder(),original);
+  ui.unmount();offline=false;ui=mount();
+  const cancelled=await settle();
+  assert.equal(cancelled.button.children,initial.button.children,cancelled.note);
+  assert.deepEqual(navigations,[url]);
+  await cancelled.button.onClick();
+  assert.deepEqual(navigations,[url,url]);
+  ui.unmount();paid=true;ui=mount();
+  const funded=await settle();
+  assert.equal(funded.button.children,"Confirm purchase",funded.note);
+  assert.equal((await readStudioOrder())?.staged?.attempt,"funded");
+  assert.deepEqual([quotes,creates,checks,sends],[2,1,3,0]);
+  ui.unmount();
+});

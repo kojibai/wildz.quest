@@ -38,7 +38,7 @@ export default function TrailBeanCheckout({quantity,character,owner,keyId,close,
       <button type="button" aria-label="Close Bean checkout" disabled={busy} onClick={close}>×</button></header>
     <section>{order ? <><p>{order.resume?"Finish this saved order before buying more Beans.":"Top up just what this pair needs."}</p>
       <p>Beans go to your explorer. You’ll review the parents again before spending them.</p></> : <p role="status">{note}</p>}</section>
-    {order && <StudioPurchase cart={order.cart} resuming={order.resume} scope={scope} selection={{}} keyId={keyId} owner={owner}
+    {order && <StudioPurchase prepareOnOpen cart={order.cart} resuming={order.resume} scope={scope} selection={{}} keyId={keyId} owner={owner}
       busy={busy} onBusy={setBusy} onBeans={delivery=>credit(delivery.credit)} onComplete={close}/>}
   </dialog>;
 }

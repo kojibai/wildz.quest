@@ -15,13 +15,13 @@ export async function POST(request:NextRequest){
  try{
   const origin=canonicalWildzAppOrigin(request.nextUrl.origin);
   if(request.headers.get('origin')!==origin)throw Error('The card checkout must start from Wildz.');
-  const authority=await resolveWildzMarketFundingAuthority(request);
-  const text=await readBoundedRequestText(request,4096);
+  const [authority,text]=await Promise.all([
+   resolveWildzMarketFundingAuthority(request),readBoundedRequestText(request,4096),prepareReceizKai()
+  ]);
   const adapter=createReceizCommerceAdapter({accessToken:authority.accessToken});
   // A display destination never changes the saved purchase or funding
   // authority. Restrict it to the two same-origin Market entry surfaces.
   const returnPath=request.headers.get('x-wildz-market-return')==='/market'?'/market':'/';
-  await prepareReceizKai();
   const result=await prepareWildzMarketFundingV128(JSON.parse(text) as WildzMarketFundingRequestV128,authority,{
    origin,embedded:request.headers.get("x-wildz-checkout")==="embedded",returnPath,currentKai:()=>receizKaiNow().pulse,walletSummary:()=>adapter.walletSummary(),checkoutSession:input=>adapter.checkoutSession(input),
    checkout:input=>{checkoutDispatched=true;return adapter.checkout(input);}

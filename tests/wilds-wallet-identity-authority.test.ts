@@ -341,3 +341,23 @@ describe("wallet remote binding recovery", () => {
     });
   }
 });
+
+for(const stale of [false,true])it("Studio funding reuses only the exact unsigned preview and renews a replaced ticket once · "+(stale?"replaced":"fresh"),async()=>{
+  const issue=()=>issueWildsWalletIdentityAuthorityChallenge({session:{keyId:H.key},artifactDigest:H.artifact,purpose:"market-funding"},"s".repeat(32)).challenge;
+  const challenge=issue();
+  const calls:string[]=[];
+  const authorized=await authorizeWildsWalletReadWithIdentity(H.key,{
+    loadIdentity:async()=>({artifact:"public-artifact",artifactDigest:H.artifact,keyId:H.key,
+      sign:async()=>({schema:"receiz.identity.login_proof.v1",keyId:H.key,alg:"Ed25519",challengeB64Url:"challenge",signatureB64Url:"signature"})}),
+    challengeText:()=>"canonical-challenge",
+    request:async(path,body)=>{
+      assert.match(path,/purpose=market-funding/);
+      calls.push(body?path.endsWith("&studio=1")?"preview":"complete":"get");
+      if(!body)return {ok:true,value:issue()};
+      if(stale && calls.length===1)return {ok:false,value:{error:"receiz_wallet_identity_authority_challenge_invalid"}};
+      return {ok:true,value:{status:"connected",scopes:challenge.scopes}};
+    }
+  },"market-funding",challenge);
+  assert.equal(authorized,true);
+  assert.deepEqual(calls,stale?["preview","get","complete"]:["preview"]);
+});

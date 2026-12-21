@@ -67,3 +67,21 @@ test('only a user action reopens an embedded shortfall, and no secret enters dur
  assert.deepEqual((await open().ensure(purchase,true)).embedded,embedded);
  assert.deepEqual(calls,["create","check","check"]);
 });
+
+test('an uncertain deposit survives rate changes and offline reopen without another create',async()=>{
+ const f=fixture();
+ const actions:string[]=[];
+ const identity={keyId:'k',ownerHandle:quote.ownerHandle};
+ const reopen=()=>createWildzMarketFundingPortV128({...identity,currentIdentity:()=>identity,store:f.store,authorize:async()=>true,
+  request:async r=>{
+   actions.push(r.action);
+   if(r.action==='create'){assert.equal(r.topupUsdCents,'125');throw Error('lost response');}
+   if(actions.length===2)throw Error('offline');
+   return {status:'review-required',message:'rate changed'};
+  }});
+ assert.equal((await reopen().ensure(purchase,true,'125')).status,'pending');
+ await assert.rejects(reopen().ensure(purchase,false),/offline/);
+ assert.equal((await reopen().ensure(purchase,true,'125')).status,'pending');
+ assert.equal(f.saved().phase,'creating');
+ assert.deepEqual(actions,['create','read','read']);
+});
