@@ -19,7 +19,14 @@ import { WildzPrice } from "../market/WildzPrice";
 import { StudioPreview } from "./StudioPreview";
 import css from "./studio.module.css";
 
+// A wardrobe refresh can observe our own pending write before the funding
+// response arrives. Remounting here would cancel the only active checkout.
+export function studioPanelKey(scope:string,owner:string,selection:Selection,saved?:string,submitted?:string) {
+  return JSON.stringify([scope,owner,saved && saved!==submitted ? saved : selection]);
+}
+
 export type StudioProps = {
+  onStudioVisible?(visible:boolean):void;
   delivering?:boolean;
   deliveryStatus?:string;
   onDeliveryStatus?(status:string):void;
@@ -50,6 +57,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   const [portrait,setPortrait]=useState(props.equipped?.portrait);
   const [reviewRate,setReviewRate]=useState<string>();
   const [resumeOrder,setResumeOrder]=useState<Awaited<ReturnType<typeof readStudioOrder>>>();
+  const [submittedPreview,setSubmittedPreview]=useState<string>();
   const [review, setReview] = useState(false);
   const resuming=!!resumeOrder && (review || photo);
   const browsingDelivery=useRef(!!props.delivering);
@@ -131,11 +139,13 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
   },[slot,visible,closet]);
 
   // Close while still mounted so the browser can return focus to the profile trigger.
+  const { onStudioVisible } = props;
   useLayoutEffect(() => {
     const dialog = modal.current!;
     dialog.showModal();
-    return () => dialog.close();
-  }, []);
+    onStudioVisible?.(true);
+    return () => { dialog.close(); onStudioVisible?.(false); };
+  }, [onStudioVisible]);
 
   useEffect(() => {
     let current = true;
@@ -193,6 +203,7 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
 
   function preview(next: Look) {
     if (ready) setNotice("");
+    setSubmittedPreview(undefined);
     changed.current = true;
     setLook(next);
   }
@@ -425,12 +436,18 @@ export default function ExplorerStudio(props: StudioProps & {onClose():void}) {
           }
         };
       })}
-      key={JSON.stringify([scope,ownerHandle,resumeOrder?.purchaseId??selectedIds(look)])} prepareOnOpen resuming={resuming}
+      key={studioPanelKey(scope,ownerHandle,selectedIds(look),resumeOrder?.purchaseId,submittedPreview)} prepareOnOpen resuming={resuming}
       details={review || resuming ? undefined : reviewOrSave} notice={notice}
       held={resumeOrder?.cart.ids.every(id=>owned.some(item=>item.id===id))}
       onRate={setReviewRate} cart={resumeOrder?.cart??{character,ids:items.map(item=>item.id),designs:extendedCodes(items),photo:false,cents:total}} owner={ownerHandle}
       scope={scope} keyId={props.keyId} selection={resumeOrder?.selection??selectedIds(look)} busy={busy}
-      onBusy={value=>{setBusy(value);if(value)setReview(true);}}
+      onBusy={(value,id)=>{
+        setBusy(value);
+        if(value){
+          if(!resumeOrder)setSubmittedPreview(id);
+          setReview(true);
+        }
+      }}
       onComplete={saved=>{
         if(!saved)return;
         onEquip({...saved,portrait:props.equipped?.portrait});

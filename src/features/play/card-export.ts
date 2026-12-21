@@ -20,7 +20,7 @@ import {
 } from "./public-card-registry";
 import { WILDZ_PRODUCT } from "../../lib/wildz/product";
 import {
-  canonicalPortableCardJson, canonicalHistoryParts, dialogueStreamingThreshold, digestCarriedHistory,
+  canonicalPortableCardJson, canonicalHistoryParts, dialogueStreamingThreshold, digestCarriedHistory, matchesPlayerVaultDigest,
   portableCardBaseProofAsset,
   requiresPortableCardProofAppend,
   sha256PortableBasis,
@@ -391,7 +391,7 @@ function expandVault(chunks: ReturnType<typeof parsePng>) {
   const inventory = decodeVaultSources(chunks, header.sourceBlocks);
   const player = { ...header.player, playState: { ...header.player.playState, inventory } };
   const { payloadDigest, ...basis } = player;
-  if (digestCarriedHistory(basis) !== payloadDigest) throw Error("wilds_player_vault_invalid");
+  if (!matchesPlayerVaultDigest(basis,payloadDigest)) throw Error("wilds_player_vault_invalid");
   const appends: WildzProofAppendV1[] = [];
   const assets = inventory.map(asset => {
     if (!verifyAndAdmitWildsCard(asset)) throw Error("wilds_vault_cards_invalid");

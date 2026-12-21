@@ -1,6 +1,6 @@
 import { isAdmittedWildsCard, verifyAndAdmitWildsCard } from "./admitted-inventory";
 import { mergeWildsJourneyJournal, sanitizeWildsJourneyJournal } from "./wilds-journey";
-import { digestCarriedHistory } from "./portable-card";
+import { comparePortableFields, digestCarriedHistory, matchesPlayerVaultDigest } from "./portable-card";
 import { normalizeWildsRuntimePlayState, type PlayState } from "./game-state";
 import { mergeWildsExplorationAtlases } from "./wilds-exploration-atlas";
 import { parseWildzCharacter, type WildzCharacterGenesis } from "../identity/wildz-genesis";
@@ -114,8 +114,8 @@ export function normalizeWildsPlayerVaultInput(input: PlayerVaultInput): Normali
       ...(visual ? { visual } : {})
     },
     personalEvents: [...events.values()]
-      .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt) || left.eventId.localeCompare(right.eventId)),
-    receipts: [...receipts.values()].sort((left, right) => left.eventId.localeCompare(right.eventId))
+      .sort((left, right) => comparePortableFields(left.occurredAt,right.occurredAt) || comparePortableFields(left.eventId,right.eventId)),
+    receipts: [...receipts.values()].sort((left, right) => comparePortableFields(left.eventId,right.eventId))
   };
 }
 
@@ -148,8 +148,7 @@ export function verifyWildsPlayerVault(value: WildsPlayerVaultPayload, options?:
     // Verify the exact sealed payload before normalization. A later save parser
     // may add defaults, but that must not invalidate a correctly sealed V3 file.
     const { payloadDigest, schema, ...payload } = value;
-    const expectedDigest = digestCarriedHistory({ schema, ...payload });
-    if (schema !== "receiz.wilds_player_vault.v3" || payloadDigest !== expectedDigest) {
+    if (!matchesPlayerVaultDigest({ schema, ...payload },payloadDigest)) {
       errors.push("wilds_player_vault_digest_invalid");
     } else if (options?.admitImportedCards) {
       // Only the importer owns these decoded objects. Pin and verify each

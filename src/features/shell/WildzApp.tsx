@@ -234,6 +234,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
   const standaloneMarket = marketPresentation === "page";
   const [overlay, setOverlay] = useState<WildzOverlay>(initialOverlay);
   const [profileJournal,setProfileJournal]=useState<HTMLDivElement|null>(null);
+  const [studioVisible,setStudioVisible]=useState(false);
   const [retainedOwnerProfile, setRetainedOwnerProfile] = useState(false);
   const shellOverlayRef = useRef<HTMLElement | null>(null);
   const shellOverlayOriginRef = useRef<HTMLElement | null>(null);
@@ -1778,6 +1779,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
           playerDisplayName={ownerDisplayName ?? `@${ownerUsername}`}
           playerAvatarImageUrl={ownerSourceProfile.avatarImageUrl}
           shellOverlayOwner={shellOverlayOwner}
+          studioVisible={ownerProfileOpen && studioVisible}
           journalKey={identity.keyId}
           profileJournal={ownerProfileOpen && profileJournal?.isConnected ? profileJournal : null}
           returnFromJournal={closeShellOverlay}
@@ -1837,6 +1839,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             publicationMessage={viewingOwnProfile ? ownerPublicationStatus === "ready" ? "Profile is live" : ownerPublicationStatus === "publishing" ? "Syncing profile in the background" : !proofSessionConnected && identity?.localAuthority !== "verified" ? "Saved here · publishes automatically when connected with your Identity Record" : !(character ?? campaignCharacter) ? "Saved here · publishes after your explorer is ready" : "Saved here · syncing will retry automatically" : undefined}
             publishing={ownerPublicationStatus === "publishing"}
             studio={viewingOwnProfile && identity && campaignCharacter ? {
+              onStudioVisible:setStudioVisible,
               character: campaignCharacter, identityKey: ownerUsername, keyId: identity.keyId,
               ownerHandle: wardrobeOwner,
               delivering:!!delivery?.preview,

@@ -41,8 +41,9 @@ export const initialWorldOverlayState: WorldOverlayState = Object.freeze({
 });
 
 /** Keep the scene mounted while full-screen browsing surfaces own the view. */
-export function shouldSuspendWildsWorld(owner: WorldOverlayOwner, panelKey: WildsCommandKey | null, mapOpen: boolean) {
+export function shouldSuspendWildsWorld(owner: WorldOverlayOwner, panelKey: WildsCommandKey | null, mapOpen: boolean, studioVisible = false) {
   return (owner === "map" && mapOpen) || owner === "dream" || owner === "market"
+    || (owner === "profile" && studioVisible)
     || (owner === "command" && (panelKey === "vault" || panelKey === "journal"));
 }
 

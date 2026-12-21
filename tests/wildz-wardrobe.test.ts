@@ -1372,6 +1372,9 @@ test("Studio opens one hosted deposit on a double tap, reopens offline and stage
   const owner={ownerReceizId:"alice",profileHandle:aliceHandle};
   const sessionId="cs_test_12345678",url="https://checkout.stripe.com/c/pay/"+sessionId;
   let referenceId="",paid=false,offline=false,creates=0,quotes=0,checks=0,sends=0;
+  const panelKey=mountFrameComponent("src/features/wardrobe/ExplorerStudio.tsx",["studioPanelKey"]).invoke;
+  const previewKey=panelKey(scope,aliceHandle,selection);
+  let submitted:string|undefined;
   const navigations:string[]=[];
   const page=new EventTarget(),visibility=Object.assign(new EventTarget(),{hidden:false});
   const wallet=()=>({ok:true,wallet:{userId:"alice",balanceUsd:paid?(cents/100).toFixed(2):"0.00",
@@ -1381,7 +1384,19 @@ test("Studio opens one hosted deposit on a double tap, reopens offline and stage
     document:visibility,window:Object.assign(page,{location:{assign:(target:string)=>navigations.push(target)}}),
     createWildsWalletConnectPhiPort:()=>({submissionPhase:()=>"none",sendPhi:()=>{sends++;throw Error("unexpected send");}}),
     createWildzMarketFundingBrowserV128:()=>createWildzMarketFundingPortV128({store,keyId:alice.identityRef,ownerHandle:aliceHandle,
-      currentIdentity:()=>({keyId:alice.identityRef,ownerHandle:aliceHandle}),authorize:async()=>true,
+      currentIdentity:()=>({keyId:alice.identityRef,ownerHandle:aliceHandle}),authorize:async()=>{
+        if(!resuming && !creates){
+          // Refresh the parent from the real pending write before auth finishes.
+          const saved=(await readStudioOrder())!.purchaseId;
+          assert.equal(submitted,saved);
+          assert.equal(panelKey(scope,aliceHandle,selection,saved,submitted),previewKey);
+          assert.notEqual(panelKey(scope,aliceHandle,selection,saved,undefined),previewKey);
+          assert.notEqual(panelKey(scope,aliceHandle,selection,"different",submitted),previewKey);
+          assert.notEqual(panelKey(scope,bobHandle,selection,saved,submitted),previewKey);
+          assert.notEqual(panelKey(scope,aliceHandle,{},saved,submitted),previewKey);
+        }
+        return true;
+      },
       request:r=>prepareWildzMarketFundingV128(r,owner,{
         origin:"https://wildz.quest",currentKai:()=>102,walletSummary:async()=>wallet(),
         checkout:async input=>{
@@ -1406,7 +1421,8 @@ test("Studio opens one hosted deposit on a double tap, reopens offline and stage
   });
   let ui=mount(),resuming=false;
   const render=()=>{
-    const tree=ui.render({cart,selection,owner:aliceHandle,keyId:alice.identityRef,scope,busy:false,onBusy(){},resuming,prepareOnOpen:true});
+    const tree=ui.render({cart,selection,owner:aliceHandle,keyId:alice.identityRef,scope,busy:false,
+      onBusy(value:boolean,id?:string){if(value && !resuming)submitted=id;},resuming,prepareOnOpen:true});
     ui.flushEffects();
     return {button:tree.props.children[1].props.children.at(-1).props,note:tree.props.children[0].props.children};
   };

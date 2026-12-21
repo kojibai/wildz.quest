@@ -1,9 +1,10 @@
 "use client";
 
 import { Canvas, useThree } from "@react-three/fiber";
-import { Component, memo, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Component, memo, Suspense, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Rotate3D } from "lucide-react";
 import { WildsExplorer } from "../play/WildsExplorer";
+import { WildsFirstDrawPreparation } from "../play/WildsFirstDrawPreparation";
 import { prepareExplorerTextures } from "../play/wilds-character-material";
 import { WildsExplorerPortrait } from "../play/WildsExplorerPortrait";
 import { projectWildsExplorerAppearance } from "../play/wilds-explorer-appearance";
@@ -49,6 +50,11 @@ export function StudioPreview({ character, identityKey, look, focus, profile = f
   character: ExplorerVisual; identityKey: string; look: Look; focus: Category; profile?: boolean;
 }) {
   const [angle, setAngle] = useState(-.22);
+  // An outfit can introduce several new programs at once. Keep the last
+  // frame visible while the driver links them, including during checkout.
+  const [prepared, setPrepared] = useState<Look>();
+  const ready = profile || prepared === look;
+  const finish = useCallback(() => setPrepared(look), [look]);
   useLayoutEffect(() => {
     if (profile) void prepareExplorerTextures();
   }, [profile]);
@@ -78,12 +84,15 @@ export function StudioPreview({ character, identityKey, look, focus, profile = f
     {!profile && <div className={css.arc}/>}
     {focus === "outfit" && <div className={css.plinth}/>}
     <WebGLBoundary fallback={portrait}>
-      <Canvas resize={profile ? profileResize : undefined} fallback={portrait} camera={{position:[0,1,-3.65],fov:36}} dpr={[1,1.6]} frameloop="demand" gl={{alpha:true,antialias:true}}>
+      <Canvas resize={profileResize} fallback={portrait} camera={{position:[0,1,-3.65],fov:36}} dpr={[1,1.6]}
+        frameloop={ready ? "demand" : "never"} gl={{alpha:true,antialias:true}}
+        onCreated={({gl}) => { gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production"; }}>
         <Lens focus={focus} profile={profile}/>
         <hemisphereLight intensity={1.55} color="#fff3e9" groundColor="#adc8ce"/>
         <directionalLight position={[-3,4,-4]} intensity={2.6} color="#fff2dc"/>
         <directionalLight position={[2,2,2]} intensity={3.3} color="#8fffea"/>
         <Suspense fallback={null}>
+          {!ready && <WildsFirstDrawPreparation suspended={false} onPrepared={finish}/>}
           <group rotation={[0,angle+turn,0]}>
             <PreviewExplorer character={character} look={look} identityKey={identityKey} style={character.gender} worldPosition={origin}/>
           </group>

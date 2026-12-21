@@ -596,6 +596,7 @@ export function PlayCampaign({
   onMarketServiceChange,
   profileJournal, returnFromJournal, journalKey,
   shellOverlayOwner = "none",
+  studioVisible = false,
   onOpenProfile = () => {},
   onOpenMarket = () => {},
   initialState = initialPlayState,
@@ -644,6 +645,7 @@ export function PlayCampaign({
   profileJournal?: HTMLDivElement|null;
   returnFromJournal?: ()=>void;
   shellOverlayOwner?: "none" | "profile" | "market";
+  studioVisible?: boolean;
   onOpenProfile?: (restoreOrigin: HTMLElement | null) => void;
   onOpenMarket?: (restoreOrigin: HTMLElement | null,offerId?:string) => void;
   initialState?: PlayState;
@@ -2710,7 +2712,9 @@ export function PlayCampaign({
   // Let the real atlas spend its first shader compilation in an idle gap
   // after the world has painted. Never keep remounting after the idle expiry.
   useEffect(() => {
-    if (!enabled || marketOnly || !worldVisible || !worldDrawn || !multiplayer.pageVisible
+    // The modal Studio owns a 3D preview. Starting a third graphics context
+    // here can block a card tap. Keep an already mounted atlas intact.
+    if (!enabled || marketOnly || studioVisible || !worldVisible || !worldDrawn || !multiplayer.pageVisible
       || state.siteSpace.spaceId !== "wildz.space.outer.v1" || atlasStarted.current) return;
     let cancelled = false;
     let retry: number | undefined;
@@ -2733,7 +2737,7 @@ export function PlayCampaign({
       if (!cancelled) retry = window.setTimeout(schedule, 500);
     }).catch(() => { /* A tap can retry the normal lazy import. */ });
     return () => { cancelled = true; window.clearTimeout(retry); };
-  }, [enabled, marketOnly, worldVisible, worldDrawn, multiplayer.pageVisible, state.siteSpace.spaceId, lastGameplayInput]);
+  }, [enabled, marketOnly, studioVisible, worldVisible, worldDrawn, multiplayer.pageVisible, state.siteSpace.spaceId, lastGameplayInput]);
   const [cast, setCast] = useState<{seed: string; turn: number; origin?: CapsuleOrigin} | null>(null);
   const struggle = useMemo(() => captureMotionFor(state.battle, cast), [state.battle, cast]);
   const presentation = useWildsPresentation({
@@ -5637,7 +5641,7 @@ export function PlayCampaign({
               supportCards={trailSupportCards}
               vistaHeading={activeVistaId && nearbyOverlook?.id === activeVistaId ? nearbyOverlook.viewHeading : activeVistaId&&nearbyMonument?.id===activeVistaId?nearbyMonument.viewHeading:null}
               pageVisible={multiplayer.pageVisible}
-              suspended={callCoversWorld || shouldSuspendWildsWorld(exclusiveOwner, worldOverlayState.panelKey, mapOpen)}
+              suspended={callCoversWorld || shouldSuspendWildsWorld(exclusiveOwner, worldOverlayState.panelKey, mapOpen, studioVisible)}
               onSelectPlayer={(player) => {
                 if (canUseWorldStage()) multiplayer.selectPlayer(player);
               }}

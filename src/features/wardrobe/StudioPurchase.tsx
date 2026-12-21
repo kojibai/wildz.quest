@@ -32,7 +32,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
   details?():void;notice?:string;held?:boolean;
   onBeans?(credit:Awaited<ReturnType<typeof openBeanDelivery>>):Promise<void>;
   prepareOnOpen?:boolean;resuming?:boolean;cart:StudioCart;scope:string;keyId:string;owner:string;selection:Selection;busy:boolean;
-  onComplete(look?:Look):void;onBusy(value:boolean):void;save?():Promise<void>;onRate?(rate?:string):void;
+  onComplete(look?:Look):void;onBusy(value:boolean,previewId?:string):void;save?():Promise<void>;onRate?(rate?:string):void;
 }) {
   const [phase,setPhase]=useState<"review"|"pay"|"fund"|"resume">(resuming?"resume":"review");
   const [panel,setPanel]=useState<BankeizCheckout>();
@@ -82,7 +82,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
     if(busy||running.current)return;
     running.current=true;
     if(hosted)setHosted(false);
-    if(!background)onBusy(true);
+    if(!background)onBusy(true,preview.current?.purchaseId);
     setStep(phase==="pay"?"Authorizing…":phase==="resume"?"Finding order…":phase==="fund"?"Opening card…":details?"Pricing…":"Reviewing…");
     setNote(phase==="fund"?"Opening secure checkout · Your order is saved here.":phase==="pay"?"Confirming the payment to @wildz…":phase==="resume"?"Checking your saved order…":"Checking your wallet and the selected pieces…");
     let deliveryHost:StudioDelivery|undefined;

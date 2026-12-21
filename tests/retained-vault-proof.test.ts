@@ -1,9 +1,9 @@
 import { admittedInventoryDiagnostics } from "../src/features/play/admitted-inventory";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canonicalPortableCardJson, sealCollectedCard } from "../src/features/play/portable-card";
+import { canonicalPortableCardJson, canonicalHistoryParts, sealCollectedCard, sha256PortableBasis } from "../src/features/play/portable-card";
 import { initialPlayState } from "../src/features/play/game-state";
-import { createWildsPlayerVault } from "../src/features/play/wilds-player-vault";
+import { createWildsPlayerVault, verifyWildsPlayerVault } from "../src/features/play/wilds-player-vault";
 import { createRetainedProofJson, freezeProofValue, encodeProofJson } from "../src/features/play/retained-proof-json";
 import { createRetainedPortableVaultWriter, embedPortableVaultInPng, withPreparedPortableVaultPng, readWildzPlayerVaultAppendFromPng } from "../src/features/play/card-export";
 import { createWildzIdentityBoundPreparedVault } from "../src/lib/receiz/wildz-identity-vault-binding";
@@ -13,6 +13,32 @@ import { requireWildzIdentityBindingFromEnvelope } from "../src/lib/receiz/wildz
 const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
 const card = (id: string) => sealCollectedCard({ formId: "mintcub-1", ownerReceizId: "keeper", encounterId: id, capturedAt: "2026-09-15T00:00:00.000Z" });
 const inputFor = (inventory: ReturnType<typeof card>[]) => ({ playerId: "keeper", exportedAt: "2026-09-15T00:00:00.000Z", playState: { ...initialPlayState, inventory }, settings: { avatarStyle: null, movementMode: "walk" as const, audio: {} }, personalEvents: [], canonicalCursor: { worldId: "wilds:global:v3" as const, revision: 0, eventId: null }, receipts: [] });
+
+test("portable field order survives a POSIX reopen and preserves historical player bytes", () => {
+  const input = inputFor([card("locale")]);
+  const player = createWildsPlayerVault(input);
+  const { payloadDigest, ...basis } = player;
+  const posix = new Intl.Collator("en-US-u-va-posix").compare;
+  // Reproduce the old writer independently, including JSON integer keys.
+  const legacy = JSON.stringify(basis, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort(posix).map(key => [key, value[key]])) : value);
+  const historical = { ...basis, payloadDigest: sha256PortableBasis(legacy) };
+  assert.notEqual(historical.payloadDigest, payloadDigest);
+  assert.equal(verifyWildsPlayerVault(historical).ok, true);
+  const bytes = canonicalPortableCardJson(basis);
+  assert.equal(sha256PortableBasis(bytes), payloadDigest);
+  const original = String.prototype.localeCompare;
+  try {
+    String.prototype.localeCompare = function(other: string) { return posix(String(this),other); };
+    const reopened = JSON.parse(JSON.stringify(player));
+    assert.equal(verifyWildsPlayerVault(reopened, {admitImportedCards:true}).ok, true);
+    assert.equal(createWildsPlayerVault(input).payloadDigest,payloadDigest);
+    assert.equal([...canonicalHistoryParts(basis)].join(""),bytes);
+    assert.equal(createRetainedProofJson()(basis),bytes);
+    assert.equal(verifyWildsPlayerVault({...historical, playerId:"other"}).ok,false);
+    assert.equal(verifyWildsPlayerVault({...player, playerId:"other"}).ok,false);
+  } finally { String.prototype.localeCompare = original; }
+});
 
 test("retained canonical proof representation is byte-identical and never retains mutable caller data", () => {
   const serialize = createRetainedProofJson();

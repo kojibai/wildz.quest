@@ -1,3 +1,5 @@
+import { comparePortableFields } from "./portable-card";
+
 const immutableProofValues = new WeakSet<object>();
 
 /** Take immutable custody before retaining an exact canonical representation. */
@@ -22,8 +24,8 @@ export function createRetainedProofJson() {
     if (Array.isArray(value)) text = `[${Array.from(value, child => encode(child, shared) ?? "null").join(",")}]`;
     else {
       const record = value as Record<string, unknown>;
-      // JSON's integer-key ordering applies after locale-sorted insertion.
-      const ordered = Object.keys(Object.fromEntries(Object.keys(record).sort((a, b) => a.localeCompare(b)).map(key => [key, true])));
+      // JSON's integer-key ordering applies after portable field ordering.
+      const ordered = Object.keys(Object.fromEntries(Object.keys(record).sort(comparePortableFields).map(key => [key, true])));
       text = `{${ordered.flatMap(key => {
         const encoded = encode(record[key], shared);
         return encoded === undefined ? [] : [`${JSON.stringify(key)}:${encoded}`];

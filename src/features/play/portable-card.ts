@@ -126,21 +126,26 @@ export function wildsCardVerificationDiagnostics() {
   });
 }
 
+// Wildz v1 portable JSON predates the SDK's v122 encoding. Keep the
+// original US-English field order and JSON's integer-index ordering on
+// every host. Never use a device's default language for proof bytes.
+export const comparePortableFields = new Intl.Collator("en-US").compare;
+
 // Replaying each growing projection repeatedly sorts the same immutable
 // turns. Only reuse the private sorted value, never a digest or admission.
 // The final JSON encoding and every digest comparison still run in full.
 const sortedHistoryValues = new WeakMap<object, unknown>();
-function canonicalValue(value: unknown, retain = true): unknown {
-  if (Array.isArray(value)) return value.map(child => canonicalValue(child, retain));
+function canonicalValue(value: unknown, retain = true, compare = comparePortableFields): unknown {
+  if (Array.isArray(value)) return value.map(child => canonicalValue(child, retain, compare));
   if (value && typeof value === "object") {
-    const prior = sortedHistoryValues.get(value);
+    const prior = compare === comparePortableFields && sortedHistoryValues.get(value);
     if (prior) return prior;
     const sorted = Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, child]) => [key, canonicalValue(child, retain)])
+        .sort(([left], [right]) => compare(left,right))
+        .map(([key, child]) => [key, canonicalValue(child, retain, compare)])
     );
-    if (retain && (sorted.schema === "receiz.wildz.creature_observer_turn.v1"
+    if (retain && compare === comparePortableFields && (sorted.schema === "receiz.wildz.creature_observer_turn.v1"
       || sorted.schema === "receiz.wildz.creature_history_event.v1")
       && isDeeplyFrozenPlainProofData(value)) sortedHistoryValues.set(value,sorted);
     return sorted;
@@ -159,40 +164,48 @@ export const dialogueStreamingThreshold = 4096;
 const historyBranches = new Set(["player", "playState", "inventory", "personalEvents", "receipts", "asset","manifest","history","projection","observerMemory","memory",
   "events","eventLedger","effects","turns","observedTurns"]);
 
-export function* canonicalHistoryParts(value: unknown, key = ""): Generator<string> {
+export function canonicalHistoryParts(value: unknown, key = "") {
+  return historyParts(value, key, comparePortableFields);
+}
+
+function* historyParts(value: unknown, key: string, compare: typeof comparePortableFields): Generator<string> {
   if (Array.isArray(value)) {
     yield "[";
     if (key === "turns" || key === "observedTurns") {
       for (let i = 0; i < value.length; i += 64) {
-        const run = JSON.stringify(canonicalValue(value.slice(i,i+64),false));
+        const run = JSON.stringify(canonicalValue(value.slice(i,i+64),false,compare));
         yield (i ? "," : "") + run.slice(1,-1);
       }
     } else {
       for (let i = 0; i < value.length; i++) {
         if (i) yield ",";
-        yield* canonicalHistoryParts(value[i] ?? null);
+        yield* historyParts(value[i] ?? null,"",compare);
       }
     }
     yield "]";
   } else if (value && typeof value === "object") {
-    const fields = Object.fromEntries(Object.entries(value).sort(([a],[b]) => a.localeCompare(b)));
+    const fields = Object.fromEntries(Object.entries(value).sort(([a],[b]) => compare(a,b)));
     yield "{";
     let comma = "";
     for (const [field, child] of Object.entries(fields)) {
       if (child === undefined || typeof child === "function" || typeof child === "symbol") continue;
       yield comma + JSON.stringify(field) + ":";
-      if (historyBranches.has(field)) yield* canonicalHistoryParts(child,field);
-      else yield canonicalPortableCardJson(child);
+      if (historyBranches.has(field)) yield* historyParts(child,field,compare);
+      else yield JSON.stringify(canonicalValue(child,true,compare));
       comma = ",";
     }
     yield "}";
   } else yield canonicalPortableCardJson(value);
 }
 
-export function* carriedHistoryDigestSteps(value: unknown): Generator<undefined,string> {
+export function carriedHistoryDigestSteps(value: unknown) {
+  return digestSteps(historyParts(value, "", comparePortableFields));
+}
+
+function* digestSteps(parts: Generator<string>): Generator<undefined,string> {
   let prefix = portableShaPrefix("");
   let pending = "";
-  for (const part of canonicalHistoryParts(value)) {
+  for (const part of parts) {
     pending += part;
     if (pending.length >= 32768) {
       prefix = prefix.append(pending);
@@ -204,7 +217,21 @@ export function* carriedHistoryDigestSteps(value: unknown): Generator<undefined,
 }
 
 export function digestCarriedHistory(value: unknown) {
-  const steps = carriedHistoryDigestSteps(value);
+  return finishDigest(carriedHistoryDigestSteps(value));
+}
+
+// Some v3 players were written with the POSIX host order. Only read this
+// historical format on mismatch. Preserve the original bytes and digest,
+// and never mix a legacy traversal with the immutable English cache.
+export function matchesPlayerVaultDigest(value: {schema: string}, digest: string) {
+  if (value.schema !== "receiz.wilds_player_vault.v3" || !/^sha256:[a-f0-9]{64}$/.test(digest)) return false;
+  if (digestCarriedHistory(value) === digest) return true;
+  const posix = new Intl.Collator("en-US-u-va-posix");
+  return posix.resolvedOptions().locale.includes("posix")
+    && finishDigest(digestSteps(historyParts(value, "", posix.compare))) === digest;
+}
+
+function finishDigest(steps: Generator<undefined,string>) {
   let next = steps.next();
   while (!next.done) next = steps.next();
   return next.value;
