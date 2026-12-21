@@ -1373,11 +1373,12 @@ test("Studio opens one hosted deposit on a double tap, reopens offline and stage
   const sessionId="cs_test_12345678",url="https://checkout.stripe.com/c/pay/"+sessionId;
   let referenceId="",paid=false,offline=false,creates=0,quotes=0,checks=0,sends=0;
   const navigations:string[]=[];
+  const page=new EventTarget(),visibility=Object.assign(new EventTarget(),{hidden:false});
   const wallet=()=>({ok:true,wallet:{userId:"alice",balanceUsd:paid?(cents/100).toFixed(2):"0.00",
     balancePhiMicro:paid?String(cents*4000):"0",quote:{usdPerPhiMicrocents:quotes?"249999999":"250000000"}}});
   const mount=()=>mountFrameComponent("src/features/wardrobe/StudioPurchase.tsx",["StudioPurchase"],{
     Error,db,pendingKey,readStudioOrder,primaryDesigns,studioOrder,css:{},WildzPrice:"price",formatWildsUsdCents,
-    window:{location:{assign:(target:string)=>navigations.push(target)}},
+    document:visibility,window:Object.assign(page,{location:{assign:(target:string)=>navigations.push(target)}}),
     createWildsWalletConnectPhiPort:()=>({submissionPhase:()=>"none",sendPhi:()=>{sends++;throw Error("unexpected send");}}),
     createWildzMarketFundingBrowserV128:()=>createWildzMarketFundingPortV128({store,keyId:alice.identityRef,ownerHandle:aliceHandle,
       currentIdentity:()=>({keyId:alice.identityRef,ownerHandle:aliceHandle}),authorize:async()=>true,
@@ -1420,6 +1421,18 @@ test("Studio opens one hosted deposit on a double tap, reopens offline and stage
   await Promise.all([initial.button.onClick(),initial.button.onClick()]);
   assert.deepEqual(navigations,[url]);
   const original=await readStudioOrder();
+  // An in-app browser may foreground the existing document and fire both
+  // signals. Only observe the same session once, without navigating again.
+  render();
+  visibility.hidden=true;
+  visibility.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(checks,0);
+  visibility.hidden=false;
+  visibility.dispatchEvent(new Event("visibilitychange"));
+  page.dispatchEvent(Object.assign(new Event("pageshow"),{persisted:true}));
+  assert.equal((await settle()).button.children,initial.button.children);
+  assert.equal(checks,1);
+  assert.deepEqual(navigations,[url]);
   ui.unmount();resuming=true;offline=true;ui=mount();
   assert.equal((await settle()).note,"offline");
   assert.deepEqual(await readStudioOrder(),original);
@@ -1433,6 +1446,6 @@ test("Studio opens one hosted deposit on a double tap, reopens offline and stage
   const funded=await settle();
   assert.equal(funded.button.children,"Confirm purchase",funded.note);
   assert.equal((await readStudioOrder())?.staged?.attempt,"funded");
-  assert.deepEqual([quotes,creates,checks,sends],[2,1,3,0]);
+  assert.deepEqual([quotes,creates,checks,sends],[2,1,4,0]);
   ui.unmount();
 });

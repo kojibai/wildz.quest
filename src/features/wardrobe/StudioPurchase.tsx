@@ -3,6 +3,7 @@ import type { BankeizCheckout } from "@bankeiz/payments/embedded";
 import { BankeizCardPanel } from "../play/wallet/BankeizCardPanel";
 import {useEffect,useRef,useState} from "react";
 import {defaultContinuityDatabase as db} from "../../lib/receiz/wildz-active-identity";
+import {prepareCardSigningWorker} from "../../lib/receiz/wildz-identity-signing-read";
 import {createWildzMarketFundingBrowserV128} from "../market/wildz-market-funding-browser-v128";
 import {createWildsWalletConnectPhiPort} from "../play/wallet/wilds-wallet-connect-phi-port";
 import {authorizeWildsWalletReadWithIdentity} from "../play/wallet/wilds-wallet-read-authorization";
@@ -35,6 +36,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
 }) {
   const [phase,setPhase]=useState<"review"|"pay"|"fund"|"resume">(resuming?"resume":"review");
   const [panel,setPanel]=useState<BankeizCheckout>();
+  const [hosted,setHosted]=useState(false);
   const [exact,setExact]=useState<string>();
   const [topup,setTopup]=useState<string>(); // Exact USD cents shown on the card button.
   const [step,setStep]=useState(details?"Pricing…":"");
@@ -44,7 +46,25 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
   const fundingChallenge=useRef<unknown>(undefined);
   const preview=useRef<Pending|null>(null);
   const live=useRef(true), running=useRef(false);
+  useEffect(()=>{
+    if(phase==="fund" && typeof Worker!=="undefined")return prepareCardSigningWorker();
+  },[phase]);
   useEffect(()=>{ live.current=true; return ()=>{live.current=false;}; },[]);
+  // Some mobile hosts keep this document alive behind a checkout window.
+  // Back/foreground is only a signal to observe the original saved order.
+  useEffect(()=>{
+    if(!hosted || busy || phase!=="resume" || typeof document==="undefined")return;
+    const resume=()=>{
+      if(!document.hidden && !running.current)void proceed(true);
+    };
+    const restore=(event:PageTransitionEvent)=>{if(event.persisted)resume();};
+    document.addEventListener("visibilitychange",resume);
+    window.addEventListener("pageshow",restore);
+    return ()=>{
+      document.removeEventListener("visibilitychange",resume);
+      window.removeEventListener("pageshow",restore);
+    };
+  });
   // ExplorerStudio keys this panel to the exact selection. Opening it can
   // price a new cart or read an existing transfer, never authorize a send.
   const initialReview=useRef({run:(signal?:AbortSignal)=>proceed(true,signal),defer:!!details && !resuming});
@@ -61,6 +81,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
   async function proceed(background=false,quoteSignal?:AbortSignal) {
     if(busy||running.current)return;
     running.current=true;
+    if(hosted)setHosted(false);
     if(!background)onBusy(true);
     setStep(phase==="pay"?"Authorizing…":phase==="resume"?"Finding order…":phase==="fund"?"Opening card…":details?"Pricing…":"Reviewing…");
     setNote(phase==="fund"?"Opening secure checkout · Your order is saved here.":phase==="pay"?"Confirming the payment to @wildz…":phase==="resume"?"Checking your saved order…":"Checking your wallet and the selected pieces…");
@@ -244,6 +265,7 @@ export function StudioPurchase({cart,scope,keyId,owner,selection,onComplete,onBu
         }
         if(status.status==="checkout" && status.checkoutUrl){
           setPhase("resume");
+          setHosted(true);
           setNote("Your order is saved. Return here to confirm it.");
           window.location.assign(status.checkoutUrl);
           return;

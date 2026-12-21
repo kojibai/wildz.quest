@@ -61,3 +61,30 @@ test("an unavailable signing worker retains the original local signing portion",
   assert.deepEqual(result, { ...identity.keyFile, portableState: null });
   assert.equal(localReads, 1);
 });
+
+test("card preparation loads one empty worker and only the tap asks for a key",async()=>{
+  const runtime=await import(new URL("../src/lib/receiz/wildz-identity-signing-read.js",import.meta.url).href);
+  const {keyFile}=await createReceizIdIdentity({displayName:"Synthetic card test"});
+  const messages:unknown[]=[];
+  let starts=0,stops=0;
+  const worker={onmessage:null as ((event:{data:unknown})=>void)|null,onerror:null,onmessageerror:null,
+    postMessage(value:unknown){messages.push(value);},terminate(){stops++;}};
+  const create=()=>{starts++;return worker;};
+  const dismiss=runtime.prepareCardSigningWorker(create);
+  assert.equal(runtime.prepareCardSigningWorker(create),undefined);
+  assert.equal(starts,1);
+  assert.deepEqual(messages,[]);
+  const read=runtime.readWildzIdentityForSigning(keyFile.keyId,undefined,{cardFunding:true});
+  dismiss();
+  assert.equal(stops,0);
+  assert.deepEqual(messages,[{command:"signing-key",keyId:keyFile.keyId}]);
+  worker.onmessage!({data:{ok:true,text:serializeReceizIdentityArtifact({...keyFile,portableState:null})}});
+  assert.equal((await read).keyId,keyFile.keyId);
+  assert.equal(stops,1);
+  for(let i=0;i<100;i++){
+    const close=runtime.prepareCardSigningWorker(create);
+    close();close();
+  }
+  assert.equal(stops,101);
+  assert.equal(messages.length,1);
+});

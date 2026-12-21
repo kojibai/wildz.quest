@@ -27,7 +27,7 @@ type ChallengeEnvelope = Readonly<{
 }>;
 
 type ReadAuthorizationDependencies = Readonly<{
-  loadIdentity(keyId: string): Promise<Readonly<{
+  loadIdentity(keyId: string, purpose: WildsIdentityAuthorityPurpose): Promise<Readonly<{
     artifact: string;
     artifactDigest: string;
     keyId: string;
@@ -39,8 +39,8 @@ type ReadAuthorizationDependencies = Readonly<{
 }>;
 
 const DEFAULT_DEPENDENCIES: ReadAuthorizationDependencies = {
-  loadIdentity: async (keyId) => {
-    const keyFile = await readWildzIdentityForSigning(keyId);
+  loadIdentity: async (keyId, purpose) => {
+    const keyFile = await readWildzIdentityForSigning(keyId, undefined, {cardFunding:purpose==="market-funding"});
     const transport = await createWildzIdentityAuthorizationArtifact(keyFile);
     return {
       ...transport,
@@ -87,7 +87,7 @@ export function authorizeWildsWalletReadWithIdentity(keyId: string, dependencies
 async function completeWildsWalletReadAuthorization(keyId: string, dependencies: ReadAuthorizationDependencies, purpose: WildsIdentityAuthorityPurpose, studioChallenge?: unknown) {
   const purposeQuery = purpose === "wallet-read" ? "" : `&purpose=${purpose}`;
   const completionPath = `/api/auth/wildz/wallet-authority${purpose === "wallet-read" ? "" : `?purpose=${purpose}`}`;
-  const identity = await dependencies.loadIdentity(keyId);
+  const identity = await dependencies.loadIdentity(keyId, purpose);
   if (identity.keyId !== keyId) return false;
   const attempt = async (mayReconnect: boolean, prepared?: ChallengeEnvelope | null): Promise<boolean> => {
     const issued = prepared ? {ok:true,value:prepared} : await dependencies.request(`/api/auth/wildz/wallet-authority?keyId=${encodeURIComponent(keyId)}&artifactDigest=${identity.artifactDigest}${purposeQuery}`);

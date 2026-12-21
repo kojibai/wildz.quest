@@ -4,8 +4,37 @@ import { wildzGameplayBackground } from "../performance/wildz-gameplay-backgroun
 
 type SigningWorker = Pick<Worker, "onmessage" | "onerror" | "onmessageerror" | "postMessage" | "terminate">;
 
+function newSigningWorker(): SigningWorker {
+  return new Worker(new URL("./wildz-identity-signing-read.worker.ts", import.meta.url), { type: "module" });
+}
+
+// One empty worker while the card action is visible. No identifier or
+// message is sent until the existing authorization code asks for a read.
+let waiting: { worker: SigningWorker; release(): void } | undefined;
+export function prepareCardSigningWorker(create = newSigningWorker) {
+  if (waiting || (typeof document !== "undefined" && document.hidden)) return;
+  let worker: SigningWorker;
+  try { worker = create(); } catch { return; }
+  const timer = setTimeout(dispose, 30_000);
+  function release() {
+    clearTimeout(timer);
+    if (typeof window !== "undefined") window.removeEventListener("pagehide", dispose);
+    waiting = undefined;
+  }
+  function dispose() {
+    if (waiting?.worker !== worker) return;
+    release();
+    worker.terminate();
+  }
+  waiting = {worker, release};
+  worker.onerror = dispose;
+  if (typeof window !== "undefined") window.addEventListener("pagehide", dispose);
+  return dispose;
+}
+
 /** The private signing portion is small; decoding its account archive is not. */
 export async function readWildzIdentityForSigning(keyId: string, signal?: AbortSignal, options: {
+  cardFunding?: boolean;
   createWorker?: () => SigningWorker;
   readLocally?: (keyId: string) => Promise<ReceizKeyFile>;
 } = {}): Promise<ReceizKeyFile> {
@@ -19,8 +48,12 @@ export async function readWildzIdentityForSigning(keyId: string, signal?: AbortS
   let worker: SigningWorker;
   try {
     if (options.createWorker) worker = options.createWorker();
+    else if (options.cardFunding && waiting) {
+      worker = waiting.worker;
+      waiting.release();
+    }
     else if (typeof Worker === "undefined") return fallback();
-    else worker = new Worker(new URL("./wildz-identity-signing-read.worker.ts", import.meta.url), { type: "module" });
+    else worker = newSigningWorker();
   } catch { return fallback(); }
   const result = await new Promise<ReceizKeyFile | null>((resolve, reject) => {
     let finished = false;

@@ -480,3 +480,19 @@ test("parallel startup scripts share the cache open, keep separate contents and 
   assert.equal(opens, 3);
   assert.equal(worker.fetchCalls.length, 0);
 });
+
+test("card funding and Studio wallet checks go straight to the network and never enter PWA caches",async()=>{
+  const worker=createWorkerHarness({release:RELEASE});
+  for(const [method,path] of [
+    ["POST","market/purchases/funding"],["POST","wilds/wardrobe/purchase"],
+    ["GET","auth/wildz/wallet-authority?purpose=market-funding"],
+    ["POST","auth/wildz/wallet-authority?purpose=market-funding&studio=1"]
+  ] as const){
+    const result=await worker.dispatchFetch({method,mode:"cors",url:"https://wildz.quest/api/"+path});
+    assert.equal(result.response,undefined);
+    assert.equal(result.waitCount,0);
+  }
+  assert.equal(worker.fetchCalls.length,0);
+  assert.deepEqual(await worker.cacheKeys(PUBLIC_CACHE),[]);
+  assert.deepEqual(await worker.cacheKeys(SHELL_CACHE),[]);
+});

@@ -545,12 +545,13 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // These frequent presence requests are already network-only. Let the
-  // browser send them directly so they cannot keep the old worker busy
-  // while a waiting release takes control. Keep navigation fallback below.
+  // Network-only presence and checkout requests need no worker round trip.
+  // Keep navigation fallback below.
   if (request.mode !== "navigate" && (
     (request.method === "GET" && url.pathname === "/api/wilds/atlas") ||
-    (request.method === "POST" && url.pathname === "/api/wilds/multiplayer/session")
+    (request.method === "POST" && (url.pathname === "/api/wilds/multiplayer/session"
+      || url.pathname === "/api/market/purchases/funding" || url.pathname === "/api/wilds/wardrobe/purchase")) ||
+    ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/auth/wildz/wallet-authority")
   )) return;
 
   switch (classifyWildzRequest(request, url)) {
