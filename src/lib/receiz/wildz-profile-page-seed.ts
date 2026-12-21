@@ -21,7 +21,7 @@ export async function prepareWildzProfilePageSeed(record: PublicWildzProfileReco
     const value = calculateWildzMarketLocalSummaryV129(asset, { valuationKaiUPulse: at });
     return value ? [[card.id, value]] : [];
   }));
-  let vaultPacket = record.vaultPacket ?? createWildzProfileVaultPacket(held);
+  let vaultPacket = record.vaultPacket ?? record.vaultPreview ?? createWildzProfileVaultPacket(held);
   const prepared = await Promise.allSettled(record.profile.vault.slice(0, WILDZ_PROFILE_INITIAL_CARDS).map(async card => {
     const candidate = byId.get(card.id) ?? await readCard?.(card);
     if (!candidate || candidate.id !== card.id || !verifyAnyWildsCard(candidate).ok) return null;

@@ -444,6 +444,16 @@ test("a reference-only profile upgrades its public delivery once without waiting
  assert.equal(writes, 1, "the admitted current delivery is reused after upgrade");
 });
 
+test("an old delivery marker without card data upgrades once even if no card has changed", async () => {
+ const asset = sealCollectedCard({ formId: "mintcub-1", ownerReceizId: "fern", encounterId: "profile-row-upgrade", capturedAt: "2026-09-13T12:00:00.000Z" });
+ const profile = sanitizePublicWildzProfile({ ...fernProfile, vault: [{ id: asset.id, name: asset.manifest.name, proofDigest: asset.proof.digest, visibility: "public" }] });
+ let writes = 0;
+ const fetcher = (async () => Response.json({ ok: true, profile, deliveryVersion: 1, previewMissing: writes === 0 })) as typeof fetch;
+ const options = { confirmExisting: true, requireVaultDelivery: true, publishSourceProfile: async () => { writes++; return profile; } };
+ for (let i = 0; i < 2; i++) assert.deepEqual(await publishCurrentWildzProfile(profile, [asset], fetcher, options), profile);
+ assert.equal(writes, 1);
+});
+
 test("login recovers appearance before publication and never shrinks an existing gallery to a partial restore",async()=>{
   const profile=sanitizePublicWildzProfile(fernProfile);
   const existing={...profile,vault:[{id:"wilds:missing",name:"Fern",visibility:"public",proofDigest:"carried"}]};

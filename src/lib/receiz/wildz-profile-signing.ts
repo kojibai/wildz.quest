@@ -8,6 +8,7 @@ import { parseWildzPlayerCoordinate, sameWildzPlayerCoordinate } from "./wildz-p
 import type { WildzIdentitySession } from "./wildz-identity-repository";
 import {wildzMarketCollectionInput} from './wildz-market-collection';
 import {createWildzProfileVaultPacket} from '../../features/profile/profile-vault-packet';
+import { WILDZ_PROFILE_INITIAL_CARDS } from '../../features/profile/profile-viewport';
 
 export type WildzProfileSigningInput = {
   profile: PublicWildzProfile;
@@ -44,6 +45,11 @@ export async function signWildzProfilePublication(input: WildzProfileSigningInpu
     if (!admittedCards) verifiedWildzProfileCards(record.profile, gallery);
     const packet = createWildzProfileVaultPacket(gallery);
     if (packet) record.vaultPacket = packet;
+    // An oversized Vault still travels by reference. Carry the exact first
+    // row in the same signed publication so the independent card publisher
+    // can catch up without splitting the artwork and valuation revisions.
+    else if (gallery.length) record.vaultPreview = gallery.length > WILDZ_PROFILE_INITIAL_CARDS
+      ? createWildzProfileVaultPacket(gallery.slice(0, WILDZ_PROFILE_INITIAL_CARDS)) : null;
     record.vaultDeliveryVersion = 1;
   }
   record.publisherKeyId = session.keyId;

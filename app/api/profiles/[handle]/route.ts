@@ -73,9 +73,13 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ ha
     // tagged page after responding, even when a large Vault travels by
     // reference. Only the first visible row can trigger separate card reads.
     if (record) prepareAfterResponse(record);
-    return profile
-      ? json({ ok: true, profile, deliveryVersion: record?.vaultDeliveryVersion ?? (record?.vaultPacket || !profile.vault.length ? 1 : 0) }, 200, true)
-      : json({ ok: false, error: "wildz_public_profile_not_found" }, 404);
+    if (!profile) return json({ ok: false, error: "wildz_public_profile_not_found" }, 404);
+    // Older large galleries marked delivery complete even with only references.
+    // Let an updated owner refresh them once without triggering older clients.
+    const previewMissing = record?.vaultDeliveryVersion === 1 && profile.vault.length > 0 &&
+      !record.vaultPacket && !record.vaultCards && record.vaultPreview === undefined;
+    return json({ ok: true, profile, deliveryVersion: record?.vaultDeliveryVersion ?? (record?.vaultPacket || !profile.vault.length ? 1 : 0),
+      ...(previewMissing ? { previewMissing: true } : {}) }, 200, true);
   } catch (cause) {
     return profileError(cause);
   }

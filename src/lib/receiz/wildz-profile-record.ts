@@ -2,6 +2,7 @@ import {parseWildzPublishedOwnershipClaims} from "./wildz-published-ownership-re
 import { verifyAnyWildsCard, rememberAdmittedWildsCardVerification, type PortableCardAsset } from "../../features/play/portable-card";
 import { canonicalWildzHandle, canonicalWildzProfilePath, sanitizePublicWildzProfile, type PublicWildzProfile } from "../../features/profile/public-profile";
 import { profileBattleRecord } from "../../features/profile/profile-battle-record";
+import { WILDZ_PROFILE_INITIAL_CARDS } from "../../features/profile/profile-viewport";
 import { WILDZ_PRODUCT } from "../wildz/product";
 import { parseWildzProfileVaultPacket, readWildzProfileVaultPacket, type WildzProfileVaultPacket } from "../../features/profile/profile-vault-packet";
 
@@ -16,6 +17,8 @@ export type PublicWildzProfileRecord = {
    * This projection is not a native transfer or command authorization. */
   vaultCards?: readonly PortableCardAsset[];
   vaultPacket?: WildzProfileVaultPacket;
+  /** Only for reference galleries. Null means even the first row exceeded the packet budget. */
+  vaultPreview?: WildzProfileVaultPacket | null;
   vaultDeliveryVersion?: 1;
   ownershipClaims?: readonly unknown[];
   ownershipHistory?: readonly unknown[];
@@ -27,15 +30,18 @@ export type PublicWildzProfileRecord = {
 const packets = new Map<string, { bytes: number; cards: readonly PortableCardAsset[] }>();
 let packetBytes = 0;
 export function publicWildzProfileCards(record: PublicWildzProfileRecord): readonly PortableCardAsset[] {
-  if (!record.vaultPacket) return record.vaultCards ?? [];
-  const packet = parseWildzProfileVaultPacket(record.vaultPacket), held = packets.get(packet.data);
+  const delivery = record.vaultPacket ?? record.vaultPreview;
+  if (!delivery) return record.vaultCards ?? [];
+  const profile = record.vaultPacket ? record.profile :
+    { ...record.profile, vault: record.profile.vault.slice(0, WILDZ_PROFILE_INITIAL_CARDS) };
+  const packet = parseWildzProfileVaultPacket(delivery), held = packets.get(packet.data);
   if (held?.bytes === packet.bytes) {
     const byId = new Map(held.cards.map(card => [card.id, card]));
-    if (held.cards.length !== record.profile.vault.length || record.profile.vault.some(card => byId.get(card.id)?.proof.digest !== card.proofDigest)) throw new Error("wildz_public_profile_card_unverified");
+    if (held.cards.length !== profile.vault.length || profile.vault.some(card => byId.get(card.id)?.proof.digest !== card.proofDigest)) throw new Error("wildz_public_profile_card_unverified");
     packets.delete(packet.data); packets.set(packet.data, held);
-    return record.profile.vault.map(card => byId.get(card.id)!);
+    return profile.vault.map(card => byId.get(card.id)!);
   }
-  const cards = verifiedWildzProfileCards(record.profile, readWildzProfileVaultPacket(packet));
+  const cards = verifiedWildzProfileCards(profile, readWildzProfileVaultPacket(packet));
   // These freshly decoded public objects are display-only. Keep the cache's
   // verified bytes immutable so subsequent source reads cannot mutate them.
   const freeze = (value: unknown): void => {
@@ -158,6 +164,11 @@ export function parsePublicWildzProfileRecord(value: unknown): PublicWildzProfil
         if (candidate.vaultPacket !== undefined) {
           record.vaultPacket = parseWildzProfileVaultPacket(candidate.vaultPacket);
           publicWildzProfileCards(record);
+        }
+        if (candidate.vaultPreview !== undefined) {
+          if (record.vaultPacket || record.vaultCards) throw new Error("wildz_public_profile_card_packet_invalid");
+          record.vaultPreview = candidate.vaultPreview === null ? null : parseWildzProfileVaultPacket(candidate.vaultPreview);
+          if (record.vaultPreview) publicWildzProfileCards(record);
         }
         if (candidate.vaultDeliveryVersion !== undefined) {
           if (candidate.vaultDeliveryVersion !== 1) throw new Error("wildz_public_profile_card_packet_invalid");

@@ -16,6 +16,6 @@ export async function fetchPublicWildzProfile(username: string, fetcher: typeof 
     throw new Error(typeof value?.error === "string" ? value.error : "wildz_public_profile_recovery_failed");
   }
   const profile = sanitizePublicWildzProfile(value.profile as Record<string, unknown>);
-  if (value.deliveryVersion === 1) vaultDeliveries.add(profile);
+  if (value.deliveryVersion === 1 && value.previewMissing !== true) vaultDeliveries.add(profile);
   return profile.username === handle ? profile : null;
 }
