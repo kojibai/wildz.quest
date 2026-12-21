@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Captions, Heart, Music2, Pause, Play, Repeat1, Search, Shuffle, SkipBack, SkipForward, Waves } from "lucide-react";
 import type { RadioOptions } from "./WildsAudioSettings";
@@ -43,25 +43,30 @@ function Timeline({audio,start}:{audio?:HTMLAudioElement;start:number}){
 }
 
 function Words({audio,track,visible}:{audio:HTMLAudioElement;track:Track;visible:boolean}){
-  const [line,setLine]=useState("");
+  // The track key bounds this to one song, even across pauses and speech.
+  const [lines,setLines]=useState<Lines>();
   useEffect(()=>{
+    if(!visible || lines)return;
     const controller=new AbortController();
-    let lines:Lines=[];
-    let last="";
-    const update=()=>{
-      const text=lyricAt(lines,audio.currentTime*1000);
-      if(last!==text){last=text;setLine(text);}
-    };
     void fetch(radioUrl(track.id,"lyrics"),{signal:controller.signal}).then(async response=>{
       if(!response.ok)return;
-      lines=await response.json();
-      if(controller.signal.aborted)return;
-      update();
-      audio.addEventListener("timeupdate",update);
+      const cues:Lines=await response.json();
+      if(!controller.signal.aborted)setLines(cues);
     }).catch(()=>{ /* Lyrics never gate audio. */ });
-    return ()=>{controller.abort();audio.removeEventListener("timeupdate",update);};
-  },[track,audio]);
-  return visible && line ? createPortal(<span key={line} className={css.line}>{line}</span>,document.body) : null;
+    return ()=>controller.abort();
+  },[track.id,visible,lines]);
+  return visible && lines ? <SyncedLine audio={audio} lines={lines}/> : null;
+}
+
+function SyncedLine({audio,lines}:{audio:HTMLAudioElement;lines:Lines}){
+  const [line,setLine]=useState(()=>lyricAt(lines,audio.currentTime*1000));
+  useEffect(()=>{
+    const update=()=>setLine(lyricAt(lines,audio.currentTime*1000));
+    update();
+    audio.addEventListener("timeupdate",update);
+    return ()=>audio.removeEventListener("timeupdate",update);
+  },[audio,lines]);
+  return line ? createPortal(<span key={line} className={css.line}>{line}</span>,document.body) : null;
 }
 
 function Library({tracks,prefs,select,close,current}:{tracks:Track[];prefs:Prefs;select:(t:Track,list:Track[])=>void;close:()=>void;current:string}){
@@ -96,13 +101,16 @@ function Library({tracks,prefs,select,close,current}:{tracks:Track[];prefs:Prefs
 }
 
 type Props=RadioOptions & {settings:WildsAudioSettings;active:boolean;indicate:(playing:boolean)=>void;back:()=>void};
-export function WildzRadio({scope,mixer,settings,showLine,active,indicate,back}:Props){
+export const WildzRadio=memo(function WildzRadio({scope,mixer,settings,showLine,active,indicate,back}:Props){
   const key="wildz:radio:v1:"+encodeURIComponent(scope);
   const [prefs,setPrefs]=useState<Prefs>(()=>{
     const saved=read<Prefs>(key);
     return {favorites:Array.isArray(saved?.favorites)?saved.favorites:[],lyrics:saved?.lyrics!==false,shuffle:!!saved?.shuffle,repeat:!!saved?.repeat};
   });
-  const [bookmark]=useState(()=>read<SongMemory>(key+":song"));
+  const [bookmark]=useState(()=>{
+    const saved=read<SongMemory>(key+":song");
+    return saved && validSong(saved) ? saved : undefined;
+  });
   const [tracks,setTracks]=useState<Track[]>([]);
   const [track,setTrack]=useState<Track>();
   const [state,setState]=useState<Playback>("idle");
@@ -118,7 +126,7 @@ export function WildzRadio({scope,mixer,settings,showLine,active,indicate,back}:
   const next=useRef<()=>void>(()=>{});
   const blocked=settings.muted || !settings.music || !settings.master;
   const running=state==="playing" || state==="tuning";
-  const offset=bookmark && validSong(bookmark) && track?.id===bookmark.id ? bookmark.second : 0;
+  const offset=bookmark && track?.id===bookmark.id ? bookmark.second : 0;
   useEffect(()=>{
     const controller=new AbortController();
     void fetch("/api/wildz/radio",{signal:controller.signal}).then(async response=>{
@@ -163,8 +171,8 @@ export function WildzRadio({scope,mixer,settings,showLine,active,indicate,back}:
   useEffect(()=>{next.current=()=>{if(prefs.repeat && track)play(track);else step(1);};});
   const favorite=!!track && prefs.favorites.includes(track.id);
   return <>
-    {track?.lyrics && prefs.lyrics && state==="playing" && deck.current &&
-      <Words key={track.id} track={track} audio={deck.current.audio} visible={showLine && !speaking}/>}
+    {track?.lyrics && prefs.lyrics && deck.current &&
+      <Words key={track.id} track={track} audio={deck.current.audio} visible={state==="playing" && showLine && !speaking}/>}
     {active && <section aria-label="Wildz Radio" className={css.player} onKeyDown={e=>e.stopPropagation()}>
       <div className={css.heading}><Waves size={16}/> Wildz Radio</div>
       {!track ? offline ? <button type="button" className={css.link} onClick={()=>{setOffline(false);setRetry(n=>n+1);}}>Radio unavailable · Retry</button> :
@@ -205,4 +213,4 @@ export function WildzRadio({scope,mixer,settings,showLine,active,indicate,back}:
       </>}
     </section>}
   </>;
-}
+});

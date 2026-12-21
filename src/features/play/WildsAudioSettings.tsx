@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { WildsAudioSettings as WildsAudioSettingsValue } from "@/features/play/wilds-audio";
 
 export type RadioOptions={
@@ -36,6 +36,7 @@ export function WildsAudioSettings({
   const [Player,setPlayer]=useState<typeof import("./WildzRadio").WildzRadio>();
   const [failure,setFailure]=useState(false);
   const [playing,setPlaying]=useState(false);
+  const back=useCallback(()=>setStation(false),[]);
   function tune(){
     setStation(true);
     setFailure(false);
@@ -78,7 +79,7 @@ export function WildsAudioSettings({
       </summary>
       <div className="wilds-audio-sheet" data-radio={station}>
         <div className="wilds-audio-sheet-head">
-          {station ? <button className="wildz-radio-back" type="button" onClick={()=>setStation(false)} aria-label="Back to sound settings">‹　Sound</button> :
+          {station ? <button className="wildz-radio-back" type="button" onClick={back} aria-label="Back to sound settings">‹　Sound</button> :
           <span><strong>Wilds sound</strong>
             <span aria-live="polite">{settings.muted ? "Muted" : ready ? "Sound ready" : "Tap world for sound"}</span>
           </span>}
@@ -92,7 +93,7 @@ export function WildsAudioSettings({
         </button>}
         {station && !Player && (failure?<button type="button" onClick={tune}>Retry Wildz Radio</button>:<small role="status">Tuning in…</small>)}
         {Player && radio && <Player key={radio.scope} {...radio} settings={settings} active={open && station}
-          showLine={!open && radio.showLine} indicate={setPlaying} back={()=>setStation(false)}/>}
+          showLine={!open && radio.showLine} indicate={setPlaying} back={back}/>}
         {!station && <>
         {volumeControls.map(([key, label]) => (
           <label key={key}>
