@@ -1,4 +1,6 @@
-import { publicRecording, RADIO_CATALOG, validSong, type Lines, type Track } from "../../../../src/features/play/wildz-radio";
+import points from "./mix-points.json" with {type:"json"};
+import { releaseGenre } from "./genres";
+import { inRotation, publicRecording, RADIO_CATALOG, validSong, type Lines, type Track } from "../../../../src/features/play/wildz-radio";
 
 const origin="https://bjklock.com";
 type Entry={track:Track; audio:URL; cover:URL|null; lyrics:Lines};
@@ -26,17 +28,23 @@ async function readCatalog() {
     if(!row)continue;
     const {id,title,artist,album}=row;
     const audio=media(row.src);
-    if(!audio || !validSong({id,title,artist,second:0}) || typeof album!=="string" || catalog.has(id))continue;
+    if(!audio || !inRotation(id) || !validSong({id,title,artist,second:0}) || typeof album!=="string" || catalog.has(id))continue;
     const lyrics:Lines=[];
     if(Array.isArray(row.lyrics))for(const line of row.lyrics) {
       if(Array.isArray(line) && Number.isSafeInteger(line[0]) && line[0]>=(lyrics.at(-1)?.[0]??0)
         && typeof line[1]==="string" && line[1].length<=512)lyrics.push([line[0],line[1]]);
     }
     const track:Track={id,title,artist,album,lyrics:lyrics.length>0};
+    const genre=releaseGenre(row);
+    if(genre)track.genre=genre;
+    if(typeof row.albumTrack?.album==="string" && row.albumTrack.album.length<=160)track.alsoOn=row.albumTrack.album;
     // Only exact public catalog files can stream directly. Receiz originals
     // and signed/query-bearing URLs stay behind the ID-based range reader.
     const key=audio.href.slice(RADIO_CATALOG.length,-4);
     if(publicRecording(key)===audio.href)track.catalogKey=key;
+    const digest=track.catalogKey??(typeof row.record?.media==="string"?row.record.media.toLowerCase():"");
+    const measured=id+":"+digest;
+    if(Object.hasOwn(points,measured))track.mix=points[measured as keyof typeof points];
     catalog.set(id,{track,audio,cover:media(row.cover,true),lyrics});
   }
   if(!catalog.size)throw Error("catalog");

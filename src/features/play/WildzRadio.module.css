@@ -72,3 +72,25 @@
   .line {top:40dvh; left:calc(env(safe-area-inset-left) + 19vw); width:26vw; font-size:13px;}
 }
 @media (prefers-reduced-motion:reduce) { .line {animation:none;} }
+.row {display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:center;}
+.list .row button:last-child {justify-content:center; color:var(--mint); min-height:100%;}
+.caption, .player > small {overflow-wrap:anywhere;}
+.search button {color:var(--mint);}
+.filters select {min-width:0; flex:1;}
+.filters button {flex-shrink:0;}
+.bottom button[aria-label="Save to playlist"] {min-width:44px;}
+.tuner {
+  display:grid;
+  grid-template-columns:44px minmax(0,1fr) 44px;
+  align-items:center;
+  color:var(--mint);
+  background:linear-gradient(105deg,#9ff1d213,#d8ffe908);
+  border:1px solid #befce72b;
+  border-radius:16px;
+}
+.dial { position:relative; display:grid; min-height:44px; align-content:center; gap:1px; text-align:center; }
+.dial > div { display:flex; justify-content:center; align-items:center; gap:4px; min-width:0; }
+.dial strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dial svg { flex:none; }
+.dial select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.dial:focus-within { outline:2px solid var(--mint); border-radius:10px; }

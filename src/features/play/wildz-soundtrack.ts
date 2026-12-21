@@ -4,6 +4,12 @@ export function soundtrackKey(scope:string){
   return "wildz:radio:v1:"+encodeURIComponent(scope);
 }
 
+// A bookmark records playback progress, never permission to start streaming.
+export function radioSelected(modeKey:string){
+  try{return localStorage.getItem(modeKey)==="radio";}
+  catch{return false;}
+}
+
 // Runtime movement checkpoints don't carry player settings. Persist crossing
 // into or out of silence without writing a whole Vault for each slider step.
 type AudioLevels = Readonly<Record<string, number | boolean>>;

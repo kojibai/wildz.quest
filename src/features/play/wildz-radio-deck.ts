@@ -43,6 +43,9 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
   speech:(active:boolean)=>void;
   save:(song:SongMemory,position:number)=>void;
   next:()=>void;
+  heard?:(id:string)=>void;
+  restored?:(track:Track)=>void;
+  transition?:(now:number,position:number)=>boolean;
 }) {
   let current=channel(),other:Channel|undefined;
   let mix=initial,graph:ReturnType<typeof wire>|undefined;
@@ -51,6 +54,12 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
   let started=false,requestedPosition=0,resumeOnReturn=false;
   let savedId="",savedPosition=-1;
   let disconnect:(()=>void)|undefined;
+  let waiting:ReturnType<typeof setTimeout>|undefined;
+
+  function cancelWait(){
+    if(waiting!==undefined)clearTimeout(waiting);
+    waiting=undefined;
+  }
 
   function clear(slot:Channel){
     const {audio}=slot;
@@ -127,11 +136,10 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
   function change(value:Playback){
     if(disposed)return;
     playing=value==="playing";
-    // Buffering or switching songs must never briefly unmute the world score.
+    // Keep the outgoing track connected to the world during a transition.
     const active=playing || (onAir && value==="tuning");
     if(onAir!==active){
       onAir=active;
-      mixer()?.setRadio(active);
       disconnect?.();
       disconnect=undefined;
       if(active)disconnect=connectRadio({
@@ -153,6 +161,7 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
     fadeEnd=0;
   }
   function stop(reason:"paused"|"error"){
+    cancelWait();
     cancelUnlock();
     ++sequence;
     retire();
@@ -171,6 +180,7 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
 
   function play(next:Track,second=0){
     if(disposed || !level())return;
+    cancelWait();
     cancelUnlock();
     resumeOnReturn=false;
     requestedPosition=second;
@@ -208,7 +218,7 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
     }catch{stop("error");}
   }
 
-  function start(next:Track,second:number,automatic:boolean,relay:boolean){
+  function start(next:Track,second:number,automatic:boolean,relay:boolean,continuing=false){
     const request=sequence;
     const {audio}=current;
     const direct=publicRecording(next.catalogKey);
@@ -219,20 +229,39 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
     // Both the media error and the play promise may report one failed load.
     const recover=()=>{
       if(sequence!==request)return;
+      cancelWait();
       if(!relay && direct && audio.src===direct && !document.hidden && level()){
         ++sequence;
         change("tuning");
         start(next,audio.currentTime||second,automatic,true);
+      }else if(automatic && other?.song && !other.audio.paused && !other.audio.ended && !other.audio.error){
+        // Both transports missed the incoming track. Keep the working
+        // decoder and its position, without retrying on every timeupdate.
+        ++sequence;
+        const outgoing=other.song;
+        [current,other]=[other,current];
+        retire();
+        const now=graph!.context.currentTime;
+        faderAt(current,current.fader!.gain.value,now).linearRampToValueAtTime(1,now+.06);
+        requestedPosition=current.audio.currentTime;
+        started=true;
+        events.restored?.(outgoing);
+        start(outgoing,requestedPosition,false,false,true);
       }else stop("error");
     };
     audio.onerror=()=>{if(audio.error)recover();};
     audio.onplaying=()=>{
       if(sequence!==request || audio.paused)return;
+      cancelWait();
+      if(!started)events.heard?.(next.id);
       started=true;
       if(other?.song && !fadeEnd){
         const tail=other.audio,now=graph!.context.currentTime;
         const remaining=tail.duration-tail.currentTime;
-        const duration=Math.min(automatic?4.5:1.2,Number.isFinite(remaining)?remaining-.08:1.2);
+        const tempo=other.song.mix?.[0];
+        const bars=tempo?Math.min(6,480/tempo):4.5;
+        const voice=next.mix?Math.max(1.5,next.mix[4]!/25):bars;
+        const duration=Math.min(automatic?Math.min(bars,voice):1.2,Number.isFinite(remaining)?remaining-.08:1.2);
         if(tail.paused || tail.ended || duration<=.05){
           retire();
           faderAt(current,1,now);
@@ -252,6 +281,15 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
         fadeEnd=0;
       }
       change("tuning");
+      // WebKit may wait indefinitely without an error. Only watch an actual
+      // wait. One relay attempt at this position, never a polling loop.
+      if(waiting===undefined && !relay && direct && audio.src===direct){
+        waiting=setTimeout(()=>{
+          waiting=undefined;
+          if(sequence===request && !audio.paused && !document.hidden && level() &&
+             audio.readyState<3 && graph?.context.state==="running")recover();
+        },started?1800:3500);
+      }
     };
     audio.onpause=()=>{if(sequence===request && audio.paused && !audio.ended && !audio.error && playing)pause();};
     audio.onended=()=>{if(sequence===request && audio.ended)advance();};
@@ -260,13 +298,20 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
       if(fadeEnd && graph!.context.currentTime>=fadeEnd)retire();
       if(!other?.song && (savedId!==next.id || Math.abs(audio.currentTime-savedPosition)>=10))save();
       const remaining=audio.duration-audio.currentTime;
-      if(!other?.song && remaining>0 && remaining<=Math.min(5,audio.duration*.25))advance();
+      if(other?.song || remaining<=0 || continuing)return;
+      const lead=next.mix?7+next.mix[3]!/25:5;
+      if(remaining<=Math.min(lead,audio.duration*.25) ||
+        (!speaking && remaining>lead+5 && events.transition?.(graph!.context.currentTime,audio.currentTime)))advance();
     };
     // Some mobile players discard a seek issued before metadata is available.
     audio.onloadedmetadata=()=>{
       if(sequence!==request || !second || started || audio.seeking)return;
       if(second<audio.duration && audio.currentTime<.1)audio.currentTime=second;
     };
+    if(continuing){
+      change("playing");
+      return;
+    }
     // Keep the existing decoder position on a warm return. Even seeking
     // to the same timestamp can rewind to an earlier frame on WebKit.
     if(audio.currentTime!==second)audio.currentTime=second;
@@ -312,6 +357,7 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
     },
     destroy(){
       disposed=true;
+      cancelWait();
       ++sequence;
       cancelUnlock();
       document.removeEventListener("visibilitychange",visibility);
@@ -319,7 +365,6 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
       window.removeEventListener("pageshow",show);
       save();
       disconnect?.();
-      if(onAir)mixer()?.setRadio(false);
       releaseAudio();
     }
   };

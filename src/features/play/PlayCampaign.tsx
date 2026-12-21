@@ -5765,7 +5765,17 @@ export function PlayCampaign({
               allowed={canUseWorldStage} card={activeAsset ?? undefined} player={state.player}
               outside={state.siteSpace.spaceId==="wildz.space.outer.v1"} onRead={()=>setRequestedCommand("journal")}/>}
               audio={{
-                radio:{scope:journalScope,mixer:presentation.radioMixer,showLine:worldVisible && worldInteractionEnabled && !worldOverlayState.panelKey && !journalCamera && !continuousBuilder.open && !burrowBuilder.open && !creationOpen},
+                radio:{scope:journalScope,mixer:presentation.radioMixer,scene:presentation.radioScene,
+                  phase:kaiExpression.dayPhase,weekday:kaiMoment.weekday,beatKey:kaiExpression.transitionKey.beat,sides:kaiMoment.sides,
+                  place:memorialAssetId || state.battle?.phase==="defeated"?"Still waters":
+                    state.transformation || state.lineageReveal?"New beginnings":
+                    aerialMode!=="ground"?"In flight":aquaticPresentation.mode==="swim"?"Below the waves":
+                    state.siteSpace.spaceId.endsWith(":interior")?"Cavern echoes":
+                    currentLandmark?.id==="hearttree-sanctum"?"Hearttree Sanctum":
+                    currentLandmark?.id==="arena-of-echoes"?"Arena of Echoes":
+                    currentLandmark?.id==="prism-arcade"?"Prism Arcade":
+                    currentLandmark?.id==="wayfinder-hollow"?"Wayfinder Hollow":undefined,
+                  showLine:worldVisible && worldInteractionEnabled && !worldOverlayState.panelKey && !journalCamera && !continuousBuilder.open && !burrowBuilder.open && !creationOpen},
                 onChange: (settings) => { if (canUseWorldStage()) presentation.setAudioSettings(settings); },
                 onUnlock: () => { if (canUseWorldStage()) void presentation.unlockAudio(); },
                 ready: presentation.audioReady,

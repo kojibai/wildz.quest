@@ -1,6 +1,18 @@
 export type SongMemory = { id:string; title:string; artist:string; second:number };
-export type Track = Omit<SongMemory,"second"> & {album:string; lyrics:boolean; catalogKey?:string};
+export type Track = Omit<SongMemory,"second"> & {album:string; mix?:number[]; genre?:string; alsoOn?:string; lyrics:boolean; catalogKey?:string};
 export type Lines = [number,string][];
+
+// Wildz rotation only. Keep historical song credits valid. Both the API and
+// player check IDs so an older cached catalog cannot reintroduce a recording.
+const excluded=new Set([
+  "948204aa-373a-4eed-af3f-bde312854281", // Love With Order shares Mercy Under Pressure's recording
+  "1560128830","1560129277", // Equity
+  "1560104121","1560103701","1560104120", // Ingenuity
+  "1569458680","1569458676", // Kelestial
+  "1560097925","1560098360","1560098363","1560098361","1560098348", // Calling to Say
+  "1584409561","1579067875","1559887732" // Singles
+]);
+export function inRotation(id:string){return !excluded.has(id);}
 
 // Transport only. Never pass a catalog-supplied URL to the player, or put
 // delivery details in the explorer's private SongMemory.

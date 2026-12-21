@@ -2,11 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WildsAudioSettings as WildsAudioSettingsValue } from "@/features/play/wilds-audio";
-import { rememberSilence, soundtrackKey } from "./wildz-soundtrack";
+import { rememberSilence, radioSelected, soundtrackKey } from "./wildz-soundtrack";
 
 export type RadioOptions={
   scope:string;
   showLine:boolean;
+  place?:import("./wildz-radio-mixes").Place;
+  beatKey?:string;
+  sides?:number;
+  phase?:import("./kai-moment-expression").KaiDayPhase;
+  weekday?:import("./kai-klok-moment").KaiWeekday;
+  scene?:()=>import("./wilds-audio-scene").WildsAudioScene|undefined;
   mixer:()=>Pick<ReturnType<typeof import("./wilds-audio").createWildsAudioRuntime>,"voiceContext"|"setRadio"> | null;
 };
 
@@ -37,30 +43,32 @@ export function WildsAudioSettings({
   const [Player,setPlayer]=useState<typeof import("./WildzRadio").WildzRadio>();
   const [failure,setFailure]=useState(false);
   const [playing,setPlaying]=useState(false);
-  const [enabled,setEnabled]=useState<boolean | null>(null);
+  const [enabled,setEnabled]=useState(false);
   const modeKey=radio && soundtrackKey(radio.scope)+":mode";
   function adjust(next:WildsAudioSettingsValue){
     if(radio)rememberSilence(radio.scope,settings,next);
     onChange(next);
   }
-  const audible=ready && !settings.muted && settings.master>0 && settings.music>0;
-  const needsPlayer=!!radio && audible && (enabled || station) && enabled!==null;
+  const musicOn=!settings.muted && settings.master>0 && settings.music>0;
+  const audible=ready && musicOn;
+  const needsPlayer=!!radio && audible && enabled;
   const mixer=radio?.mixer;
   useEffect(()=>{
-    if(!enabled || !audible || failure)return;
+    if(!needsPlayer)return;
     const runtime=mixer?.();
-    // Keep the score out of the first bars while the station tunes in.
+    // Only the selected soundtrack controls the score. Pausing, buffering
+    // and track changes leave the world ambience playing on its own.
     runtime?.setRadio(true);
     return ()=>runtime?.setRadio(false);
-  },[enabled,audible,failure,mixer]);
+  },[needsPlayer,mixer]);
   // The HUD keys this component by the current explorer's identity.
   useEffect(()=>{
     if(!modeKey)return;
-    try{setEnabled(localStorage.getItem(modeKey)!=="score");}
-    catch{setEnabled(true);}
+    setEnabled(radioSelected(modeKey));
   },[modeKey]);
   const choose=useCallback((on:boolean)=>{
     setEnabled(on);
+    if(!on)setStation(false);
     if(modeKey)try{localStorage.setItem(modeKey,on?"radio":"score");}catch{ /* Session only. */ }
   },[modeKey]);
   useEffect(()=>{
@@ -74,7 +82,7 @@ export function WildsAudioSettings({
   function tune(){
     setStation(true);
     setFailure(false);
-    if(!enabled)choose(true);
+    if(!enabled && musicOn)choose(true);
     onUnlock();
   }
   function close() {
@@ -120,19 +128,17 @@ export function WildsAudioSettings({
           </span>}
           <button type="button" aria-label="Close sound settings" onClick={close}>×</button>
         </div>
-        {radio && !station && <div className="wildz-soundtrack">
-        <button className="wildz-radio-entry" type="button" onClick={tune} aria-pressed={!!enabled}>
+        {radio && !station && <button className="wildz-radio-entry" type="button" onClick={tune}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
             <path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>
           </svg>
-          Wildz Radio <span>›</span>
-        </button>
-        <button type="button" className="wildz-score" aria-pressed={enabled===false} onClick={()=>choose(false)}>World Score</button>
-        </div>}
+          Wildz Radio <span>{playing?"Playing ":""}›</span>
+        </button>}
         {station && !audible && <button type="button" className="wildz-radio-back" onClick={back}>Turn up music in Sound</button>}
-        {station && audible && !Player && (failure?<button type="button" onClick={tune}>Retry Wildz Radio</button>:<small role="status">Tuning in…</small>)}
+        {station && audible && !Player && (failure?<><button type="button" onClick={tune}>Retry Wildz Radio</button>
+          <button type="button" className="wildz-radio-back" onClick={()=>choose(false)}>World Score</button></>:<small role="status">Tuning in…</small>)}
         {Player && radio && needsPlayer && <Player key={radio.scope} {...radio} settings={settings} active={open && station}
-          autoPlay={!!enabled} choose={choose}
+          choose={choose}
           showLine={!open && radio.showLine} indicate={setPlaying} back={back}/>}
         {!station && <>
         {volumeControls.map(([key, label]) => (
