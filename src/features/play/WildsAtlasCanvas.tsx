@@ -16,7 +16,7 @@ import type { WildsCrewMapMarker } from "./wilds-crew-map";
 import { wildsAtlasMapBounds, type WildsAtlasProjection } from "./wilds-world-atlas";
 import type { WildsQualityProfile } from "./wilds-quality-profile";
 import { atlasOverview, atlasOverviewHeights, atlasSurface, type AtlasSurface } from "./wilds-atlas-surface";
-import { shadeAtlasRelief, shadeAtlasOverview } from "./wilds-atlas-relief";
+import { createAtlasReliefBinding } from "./wilds-atlas-relief";
 import { mapHeight, sampleWildsTerrainForMap, type MapMountainCell } from "./wilds-map-terrain";
 import { packAtlasMountains, overviewMountainCells, type RidgeUniforms } from "./wilds-atlas-mountains";
 import { atlasScenery } from "./wilds-atlas-scenery";
@@ -794,12 +794,13 @@ function AtlasTerrainTile({handleClick,nodesByRegion,projection,grid,relief,ridg
     return next;
   }, [nodesByRegion, projection.regionUnit, grid, relief]);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  const shade=useMemo(()=>{
-    const anchor:[number,number]=[grid.left*WILDS_REGION_SIZE,grid.top*WILDS_REGION_SIZE];
-    return shadeAtlasRelief(grid.origin ? null : anchor,{...ridges,ridgeAnchor:{value:anchor}});
-  },[grid,ridges]);
+  const [binding] = useState(() => createAtlasReliefBinding(ridges));
+  const mode = grid.origin ? "addressed" : "numeric";
+  useLayoutEffect(() => {
+    binding.update(ridges, grid.left * WILDS_REGION_SIZE, grid.top * WILDS_REGION_SIZE);
+  }, [binding, ridges, grid.left, grid.top]);
   return <mesh position={[(grid.left - projection.centerRegion.x) * projection.regionUnit, 0, (grid.top - projection.centerRegion.z) * projection.regionUnit]} geometry={geometry} name="continuous-world-surface" onClick={handleClick} receiveShadow>
-    <meshBasicMaterial vertexColors toneMapped={false} key={ridges.ridgeGrid.value.uuid} onBeforeCompile={shade} customProgramCacheKey={()=>grid.origin?"addressed":"numeric"} />
+    <meshBasicMaterial vertexColors toneMapped={false} key={mode} onBeforeCompile={binding[mode]} customProgramCacheKey={() => mode} />
   </mesh>;
 }
 
@@ -852,14 +853,15 @@ function AtlasInstancedCellFallback({
     return { map, growth };
   }, [relief]);
   useEffect(() => () => heights?.map.dispose(), [heights]);
-  const shade = useMemo(() => {
-    const anchor:[number,number]=[focusX*WILDS_REGION_SIZE,focusZ*WILDS_REGION_SIZE];
-    return shadeAtlasOverview(heights?.growth ?? 2, regionUnit, heights ? null : anchor,{...ridges,ridgeAnchor:{value:anchor}});
-  }, [heights,regionUnit,focusX,focusZ,ridges]);
+  const [binding] = useState(() => createAtlasReliefBinding(ridges));
+  const mode = heights ? "overviewAddressed" : "overviewNumeric";
+  useLayoutEffect(() => {
+    binding.update(ridges, focusX * WILDS_REGION_SIZE, focusZ * WILDS_REGION_SIZE, heights?.growth, regionUnit);
+  }, [binding, ridges, focusX, focusZ, heights, regionUnit]);
   return <instancedMesh position={[(focusX-centerRegion.x)*regionUnit,0,(focusZ-centerRegion.z)*regionUnit]}
     args={[undefined, undefined, overview.length]} name="continuous-world-surface" onClick={handleClick} ref={mesh}>
     <planeGeometry args={[1, 1]} />
-    <meshBasicMaterial key={ridges.ridgeGrid.value.uuid+":"+regionUnit} map={heights?.map ?? null} toneMapped={false} onBeforeCompile={shade} />
+    <meshBasicMaterial key={mode} map={heights?.map ?? null} toneMapped={false} onBeforeCompile={binding[mode]} customProgramCacheKey={() => mode} />
   </instancedMesh>;
 }
 

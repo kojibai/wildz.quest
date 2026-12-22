@@ -24,7 +24,7 @@ import { createWildsFaceMaterial } from "./wilds-face-geometry";
 import { projectWildsBlinkProfile, sampleWildsBlink } from "./wilds-face-motion";
 import { useWildsCharacterTexture } from "./wilds-character-material";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
-import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { createWildsExplorerGait, recordWildsExplorerStep, wildsWalkingFootLift, writeWildsExplorerGait, writeWildsWalkingShoulder } from "./wilds-explorer-gait";
 import { WILDS_EXPLORER_BOOT_SOLE, WILDS_EXPLORER_HIP_HALF_WIDTH, WILDS_EXPLORER_SHIN, WILDS_EXPLORER_THIGH, writeWildsExplorerFoot, writeWildsRollingFoot, writeWildsStopPose, wildsPlantedLegTilt, wildsSlopingAnkleDrop } from "./wilds-explorer-footing";
@@ -56,6 +56,8 @@ import {WildsHeldCreationEquipmentMesh,type WildsHeldCreationEquipment} from './
 import { createWildsAppleGeometry } from './wilds-nourishment-materials';
 
 type ExplorerStyle = "female" | "male";
+
+const defaultAerialPalette = { primary: "#c9fff0", accent: "#f5d46c", glow: "#76f3cf" };
 
 const palette = {
   skin: "#b97856",
@@ -127,7 +129,7 @@ function useTextile<T extends THREE.BufferGeometry>(base:T,item?:Piece,color?:st
   return cloth;
 }
 
-function ExplorerHair({ detail, anatomy, profile, color, seed, texture, rank=0 }: ReturnType<typeof projectWildsExplorerHair> & {
+const ExplorerHair = memo(function ExplorerHair({ detail, anatomy, profile, color, seed, texture, rank=0 }: ReturnType<typeof projectWildsExplorerHair> & {
   anatomy: ReturnType<typeof projectWildsExplorerAnatomy>; texture: THREE.Texture; rank?:number; detail?:Piece
 }) {
   const geometry = useMemo(() => createWildsExplorerHair(anatomy, profile, seed), [anatomy, profile, seed]);
@@ -138,7 +140,7 @@ function ExplorerHair({ detail, anatomy, profile, color, seed, texture, rank=0 }
       <meshStandardMaterial vertexColors map={texture} color={styled===geometry?color:"#ffffff"} roughness={.74-rank*.10} emissive={rank===2?"#dd7924":color} emissiveIntensity={[0,.02,.095,.16,.24][rank]} />
     </mesh>
   );
-}
+});
 
 function LimbSegment({
   fabric, color,
@@ -236,7 +238,7 @@ function makeTrailPack(leather: THREE.Texture, badge: THREE.Texture) {
 }
 let sharedTrailPack: ReturnType<typeof makeTrailPack> | undefined;
 
-function ExplorerBackpack({
+const ExplorerBackpack = memo(function ExplorerBackpack({
   remote,
   customWings,
   accent,
@@ -290,7 +292,7 @@ function ExplorerBackpack({
       </group>}
     </group>
   );
-}
+});
 
 function mergedScubaKitGeometry() {
   const parts = [
@@ -305,7 +307,7 @@ function mergedScubaKitGeometry() {
   return merged;
 }
 
-function ExplorerScubaKit({ accent, kitRef }: { accent: string; kitRef: React.RefObject<THREE.Group | null> }) {
+const ExplorerScubaKit = memo(function ExplorerScubaKit({ accent, kitRef }: { accent: string; kitRef: React.RefObject<THREE.Group | null> }) {
   const geometry = useMemo(mergedScubaKitGeometry, []);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return <group name="wilds-scuba-kit" ref={kitRef} visible={false}>
@@ -313,7 +315,7 @@ function ExplorerScubaKit({ accent, kitRef }: { accent: string; kitRef: React.Re
       <meshStandardMaterial color="#8debd7" emissive={accent} emissiveIntensity={0.24} metalness={0.16} roughness={0.38} />
     </mesh>
   </group>;
-}
+});
 
 export function WildsExplorer({
   onCall,
@@ -344,7 +346,7 @@ export function WildsExplorer({
   firstPerson = false,
   handLight,
   heldCreationEquipment,
-  aerialPalette = { primary: "#c9fff0", accent: "#f5d46c", glow: "#76f3cf" }
+  aerialPalette = defaultAerialPalette
 }: {
   onCall?:CallPose;
   character?: ExplorerVisual;
@@ -1099,7 +1101,7 @@ export function writeExplorerFruitGrip(wrist: THREE.Mesh | null, fruit: THREE.Me
   }
 }
 
-function Arm({
+const Arm = memo(function Arm({
   fabric, phone,
   lamp,
   equipment,
@@ -1147,7 +1149,7 @@ function Arm({
       </group>
     </group>
   );
-}
+});
 
 let bootGeometry: THREE.SphereGeometry | undefined;
 
@@ -1172,7 +1174,7 @@ function wildsExplorerBootGeometry() {
   return boot;
 }
 
-function Leg({ shoes, calf, boots, side, knee, shin, boot, trousers, rank=0 }: { shoes:THREE.BufferGeometry; calf?:THREE.BufferGeometry; boots: string; rank?:number; side: -1 | 1; knee: React.RefObject<THREE.Group | null>; shin: React.RefObject<THREE.Group | null>; boot: React.RefObject<THREE.Group | null>; trousers: string }) {
+const Leg = memo(function Leg({ shoes, calf, boots, side, knee, shin, boot, trousers, rank=0 }: { shoes:THREE.BufferGeometry; calf?:THREE.BufferGeometry; boots: string; rank?:number; side: -1 | 1; knee: React.RefObject<THREE.Group | null>; shin: React.RefObject<THREE.Group | null>; boot: React.RefObject<THREE.Group | null>; trousers: string }) {
   const leather = useWildsCharacterTexture("leather");
   return (
     <group name={side < 0 ? "leftKnee" : "rightKnee"} position={[side * WILDS_EXPLORER_HIP_HALF_WIDTH, -0.06, 0]} ref={knee}>
@@ -1187,4 +1189,4 @@ function Leg({ shoes, calf, boots, side, knee, shin, boot, trousers, rank=0 }: {
       </group>
     </group>
   );
-}
+});

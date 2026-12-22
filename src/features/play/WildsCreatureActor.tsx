@@ -5,7 +5,7 @@ import {callMotion,type CallPose} from "./call-pose";
 import { CallHandset } from "./CallHandset";
 import { useWildsCharacterTexture } from "./wilds-character-material";
 import { useWildsNaturalTexture } from "./wilds-natural-material";
-import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { companionFootRows, companionFootStep, writeWildsCompanionAnimation, type WildsCompanionGait } from "./wilds-companion-gait";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -292,7 +292,9 @@ export function createCreatureSurfaceWindow() {
   };
 }
 
-export function WildsCreatureActor({
+// Frame callbacks read live gait, expression and battle refs. A HUD update
+// with the same actor inputs need not reconcile the rig and its materials.
+export const WildsCreatureActor = memo(function WildsCreatureActor({
   fieldExpression, viewer, onCall, injuryCount = 0, leaderId,
   formId,
   familyId,
@@ -810,7 +812,7 @@ export function WildsCreatureActor({
       </group>
     </group>
   );
-}
+});
 
 function CreatureIdentityDetail({ ear, expression, texture, accent, glow, hasCrest, hasEars, hasFrills, hasHorns, hasVoltrayCrown, secondary }: { ear: React.RefObject<THREE.Mesh | null>; expression: CardKaiAppearance["anatomy"]["expression"]; texture: THREE.Texture; accent: string; glow: string; hasCrest: boolean; hasEars: boolean; hasFrills: boolean; hasHorns: boolean; hasVoltrayCrown: boolean; secondary: string}) {
   return <>

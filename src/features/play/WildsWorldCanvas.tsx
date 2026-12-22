@@ -971,11 +971,7 @@ function WildsScene({
             if (playerSleeping) onSleepingPlayerTap?.(); else setFirstPerson(true);
           }}>
           <WildsExplorer onCall={onCall} handLight={trailLight?.hand} onBootPlant={animatedSteps ? plantBoot : undefined} presenceMotion={presenceMotion} crouched={crouched} running={running} firstPerson={firstPerson} facingRef={playerFacingRef} eyePoseRef={eyePoseRef}
-          aerialPalette={{
-            primary: activeAppearance?.palette.primary ?? "#c9fff0",
-            accent: activeAppearance?.palette.accent ?? "#f5d46c",
-            glow: activeAppearance?.palette.glow ?? "#76f3cf"
-          }}
+          aerialPalette={activeAppearance?.palette}
           aerialStateRef={aerialStateRef}
           verticalTraversalRef={verticalTraversalRef}
           landingContactRef={landingContactRef}

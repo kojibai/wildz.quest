@@ -3,16 +3,42 @@ import { atlasMountainGLSL, type RidgeUniforms } from "./wilds-atlas-mountains";
 import { atlasCoastGLSL } from "./wilds-atlas-coast";
 import { WILDS_SHORE } from "./wilds-terrain-authority";
 type Anchor = [number,number] | null;
+type ReliefShader = Pick<Parameters<MeshBasicMaterial["onBeforeCompile"]>[0], "uniforms" | "vertexShader" | "fragmentShader">;
+
+// A new surface changes the uniforms, not the program. Read the live pair
+// because the distant mountain pass can replace both after the first draw.
+export function createAtlasReliefBinding(source: Omit<RidgeUniforms, "ridgeAnchor">) {
+  const anchor: [number, number] = [0, 0];
+  const grid: [number, number] = [2, 1];
+  const uniforms: RidgeUniforms = {
+    ridgeAnchor: { value: anchor },
+    ridgeGrid: { get value() { return source.ridgeGrid.value; } },
+    ridgeMask: { get value() { return source.ridgeMask.value; } }
+  };
+  return {
+    numeric: shadeAtlasRelief(anchor, uniforms),
+    addressed: shadeAtlasRelief(null, uniforms),
+    overviewNumeric: shadeAtlasOverview(grid, anchor, uniforms),
+    overviewAddressed: shadeAtlasOverview(grid, null, uniforms),
+    update(next: typeof source, x: number, z: number, growth = 2, regionUnit = 1) {
+      source = next;
+      anchor[0] = x;
+      anchor[1] = z;
+      grid[0] = growth;
+      grid[1] = regionUnit;
+    }
+  };
+}
 
 // Tile-local coordinates keep the grain stable through floating-origin changes.
 // Elevation and exposed rock come directly from the same samples as the mesh.
-export const shadeAtlasRelief = (anchor:Anchor, ridges:RidgeUniforms): MeshBasicMaterial["onBeforeCompile"] => shader => {
+export const shadeAtlasRelief = (anchor:Anchor, ridges:RidgeUniforms) => (shader: ReliefShader) => {
   shader.vertexShader = "attribute float atlasEdge; varying float edgeWeight; attribute vec4 atlasSample; varying vec4 relief;\n" +
     shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nedgeWeight = atlasEdge; relief = atlasSample;");
   applyRelief(shader,anchor,ridges);
 };
 
-function applyRelief(shader: Parameters<MeshBasicMaterial["onBeforeCompile"]>[0], anchor:Anchor, ridges:RidgeUniforms, sample = "#include <color_fragment>\n float h = relief.z;") {
+function applyRelief(shader: ReliefShader, anchor:Anchor, ridges:RidgeUniforms, sample = "#include <color_fragment>\n float h = relief.z;") {
   Object.assign(shader.uniforms,ridges);
   if(anchor) shader.uniforms.atlasAnchor={value:anchor};
   shader.fragmentShader = `
@@ -85,9 +111,9 @@ function applyRelief(shader: Parameters<MeshBasicMaterial["onBeforeCompile"]>[0]
 
 // Each strip is a coverage mask. The fragment's position in the shared
 // elevation grid determines its color, independent of how the route was split.
-export function shadeAtlasOverview(growth:number, regionUnit:number, anchor:Anchor, ridges:RidgeUniforms): MeshBasicMaterial["onBeforeCompile"] {
-  return shader => {
-    shader.uniforms.atlasGrid = {value:[growth,regionUnit]};
+function shadeAtlasOverview(grid: [number, number], anchor:Anchor, ridges:RidgeUniforms) {
+  return (shader: ReliefShader) => {
+    shader.uniforms.atlasGrid = {value:grid};
     shader.vertexShader = "uniform vec2 atlasGrid; varying float edgeWeight; varying vec4 relief;\n" +
       shader.vertexShader.replace("#include <begin_vertex>", `
         #include <begin_vertex>
