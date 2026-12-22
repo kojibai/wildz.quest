@@ -167,9 +167,19 @@ function isCacheablePublicProfile(response) {
 
 async function installPublicShell() {
   const cache = await caches.open(SHELL_CACHE);
-  await cache.addAll(SHELL_URLS.filter((url) => url !== "/" && url !== "/offline"));
+  const [shellDocuments] = await Promise.all([
+    fetchShellDocuments(),
+    cache.addAll(SHELL_URLS.filter((url) => url !== "/" && url !== "/offline"))
+  ]);
+  await Promise.all([
+    cacheShellBuildAssets(cache, shellDocuments.map(document => document.html).join("\n")).then(() => cacheLazyShellAssets(cache)),
+    cacheWorldSurfaces(cache)
+  ]);
+  await Promise.all(shellDocuments.map(({ pathname, response }) => cache.put(pathname, response)));
+}
 
-  const shellDocuments = await Promise.all(["/", "/offline"].map(async (pathname) => {
+async function fetchShellDocuments() {
+  return Promise.all(["/", "/offline"].map(async (pathname) => {
     const request = new Request(`${self.location.origin}${pathname}`, {
       cache: "no-store",
       credentials: "omit"
@@ -181,9 +191,6 @@ async function installPublicShell() {
     const html = await response.clone().text();
     return { pathname, response, html };
   }));
-  await cacheShellBuildAssets(cache, shellDocuments.map(document => document.html).join("\n"));
-  await Promise.all([cacheLazyShellAssets(cache), cacheWorldSurfaces(cache)]);
-  await Promise.all(shellDocuments.map(({ pathname, response }) => cache.put(pathname, response)));
 }
 
 async function cacheWorldSurfaces(cache) {
@@ -204,6 +211,13 @@ async function cacheWorldSurfaces(cache) {
   }));
 }
 
+// Reuse the browser's HTTP cache only for content-addressed Next assets.
+// Each release still populates its own complete offline cache before activation.
+function shellAssetRequest(url) {
+  const immutable = /[.-][a-f0-9]{16,}\.(?:js|css)$/.test(new URL(url).pathname);
+  return new Request(url, { cache: immutable ? "default" : "reload", credentials: "omit" });
+}
+
 async function cacheLazyShellAssets(cache) {
   const path = new URL(self.location.href).searchParams.get("shellAssets");
   if (!path) return;
@@ -218,7 +232,7 @@ async function cacheLazyShellAssets(cache) {
     while (remaining.length) {
       const path = remaining.pop();
       if (await cache.match(path)) continue;
-      const asset = await fetch(new Request(new URL(path, self.location.origin), { cache: "reload", credentials: "omit" }));
+      const asset = await fetch(shellAssetRequest(new URL(path, self.location.origin)));
       if (!isBaseCacheable(asset)) throw new Error("wildz_shell_asset_unavailable");
       await cache.put(path, asset);
     }
@@ -247,7 +261,7 @@ async function cacheShellBuildAssets(cache, html) {
   await Promise.all([...new Set(assets)].map(async (assetUrl) => {
     const cacheKey = new URL(assetUrl).pathname;
     if (await cache.match(cacheKey)) return;
-    const assetRequest = new Request(assetUrl, { cache: "reload", credentials: "omit" });
+    const assetRequest = shellAssetRequest(assetUrl);
     const asset = await fetch(assetRequest);
     if (!isBaseCacheable(asset)) throw new Error("wildz_shell_asset_unavailable");
     await cache.put(cacheKey, asset);

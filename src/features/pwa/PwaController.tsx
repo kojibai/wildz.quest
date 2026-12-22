@@ -187,8 +187,6 @@ export function PwaController() {
     if (!waiting || applyingUpdateRef.current) return;
     applyingUpdateRef.current = true;
     setUpdateStatus("applying");
-    window.dispatchEvent(new Event("wildz:preserve-state"));
-    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
 
     try {
       const registration = registrationRef.current
@@ -200,6 +198,7 @@ export function PwaController() {
         renderedWorker: waiting,
         message: { type: WILDZ_APPLY_UPDATE_MESSAGE }
       });
+      window.dispatchEvent(new Event("wildz:preserve-state"));
       setUpdateStatus("applied");
     } catch {
       // A failed activation must leave the current game running.

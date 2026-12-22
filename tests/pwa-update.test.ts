@@ -97,3 +97,20 @@ test("one update action continues automatically when the replacement is still in
 
   assert.deepEqual(installingWorker.messages, [{ type: "WILDZ_APPLY_UPDATE" }]);
 });
+
+test("an early controller change leaves the game live until the requested release activates", async () => {
+  const worker = new FakeWorker("activating");
+  const registration = { scope: "/", waiting: worker, installing: null, active: null, update: async () => undefined };
+  const serviceWorkers = Object.assign(new EventTarget(), { controller: worker, getRegistration: async () => registration });
+  let done = false;
+  const activation = activateWaitingUpdate({ serviceWorkers, registration, renderedWorker: worker, message: {} })
+    .then(() => { done = true; });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  serviceWorkers.dispatchEvent(new Event("controllerchange"));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(done, false);
+  worker.state = "activated";
+  worker.dispatchEvent(new Event("statechange"));
+  await activation;
+  assert.equal(done, true);
+});

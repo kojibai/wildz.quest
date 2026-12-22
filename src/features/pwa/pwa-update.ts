@@ -74,12 +74,12 @@ export async function activateWaitingUpdate({
     const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
-      serviceWorkers.removeEventListener("controllerchange", handleControllerChange);
       worker.removeEventListener("statechange", handleStateChange);
       if (error) reject(error);
       else resolve();
     };
-    const handleControllerChange = () => finish();
+    // controllerchange can precede activation by a full second. Keep the game
+    // live until this release can actually serve the next navigation.
     const handleStateChange = () => {
       if (worker.state === "activated") finish();
       else if (worker.state === "redundant") finish(new Error("wildz_update_worker_replaced"));
@@ -95,7 +95,6 @@ export async function activateWaitingUpdate({
       }
     };
 
-    serviceWorkers.addEventListener("controllerchange", handleControllerChange, { once: true });
     worker.addEventListener("statechange", handleStateChange);
 
     if (worker.state === "installed") requestActivation();
