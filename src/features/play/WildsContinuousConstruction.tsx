@@ -141,6 +141,21 @@ export function WildsContinuousConstruction({ world, player, terrainElevation, p
       return geometry;
     };
   }, [components, materialContributions, workContributions, player.origin]);
+  // The first solid switches from untextured stakes to a bump-mapped surface.
+  // Let the driver link that variant while the player supplies the plan. Use
+  // the same cached material as the solid and never attach a second mesh.
+  const camera = useThree(state => state.camera);
+  const scene = useThree(state => state.scene);
+  const plannedKind = active && projectGeometry?.(active).stage === "planned" ? active.kind : null;
+  useEffect(() => {
+    if (!plannedKind || !gl.extensions.has("KHR_parallel_shader_compile")) return;
+    const mesh = new THREE.Mesh(undefined, surfaces.material(plannedKind, "framed"));
+    try {
+      gl.compile(mesh, camera, scene);
+      gl.getContext().flush();
+    } catch { /* A lost context will prepare the surface on its normal first draw. */ }
+    finally { mesh.geometry.dispose(); }
+  }, [plannedKind, gl, surfaces, camera, scene]);
   const queryComponents = useMemo(() => components ? indexWildsConstruction(components, player.origin) : null, [components, player.origin]);
   const centerOf = queryComponents?.position;
   const pieces = queryComponents && centerOf ? queryComponents({ minX: player.x - 64, maxX: player.x + 64, minZ: player.z - 64, maxZ: player.z + 64 })

@@ -1,5 +1,6 @@
-import { useMemo } from "react";
-import { Color, DoubleSide } from "three";
+import { useEffect, useMemo } from "react";
+import { useThree } from "@react-three/fiber";
+import { Color, DoubleSide, Mesh, ShaderMaterial } from "three";
 
 // Shade the enamel, recessed band and machined bezel in a single program.
 // The reflected sky and key light follow the viewing angle without rendering
@@ -58,4 +59,26 @@ export function CapsuleFinish({color, metal = false}: {color: string; metal?: bo
     tint: {value: new Color(color)}, metal: {value: Number(metal)}, shell: {value: Number(!metal)}
   }), [color, metal]);
   return <shaderMaterial uniforms={uniforms} vertexShader={vertex} fragmentShader={fragment} side={DoubleSide} />;
+}
+
+// Link the enamel once during the encounter. Keep the program referenced until
+// the real capsule has finished, without rendering a hidden capsule or polling.
+export function PrepareCapsuleFinish() {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    if (!gl.extensions.has("KHR_parallel_shader_compile")) return;
+    const material = new ShaderMaterial({ vertexShader: vertex, fragmentShader: fragment, side: DoubleSide });
+    const mesh = new Mesh(undefined, material);
+    try {
+      gl.compile(mesh, camera, scene);
+      gl.getContext().flush();
+    } catch {
+      material.dispose();
+      return;
+    } finally {
+      mesh.geometry.dispose();
+    }
+    return () => material.dispose();
+  }, [gl, scene, camera]);
+  return null;
 }

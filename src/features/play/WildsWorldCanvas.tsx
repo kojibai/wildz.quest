@@ -67,6 +67,7 @@ import { WildsFieldGameProps } from "./WildsFieldGameProps";
 import type { FieldGameScene } from "./wilds-field-games";
 import { WildsContinuousConstruction } from "./WildsContinuousConstruction";
 import type { WildsBlueprintPlacement } from "./wilds-world-construction";
+import { PrepareCapsuleFinish } from "./CapsuleFinish";
 import { CaptureCapsule } from "./CaptureCapsule";
 import { createBattleMeterLayout } from "./battle-meter-layout";
 import { createContext, startTransition, Suspense, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type MutableRefObject, type ReactNode } from "react";
@@ -2851,6 +2852,7 @@ function EncounterSequence({ motion, battleActor, feedback, state, terrainElevat
     <group position={position} userData={{ encounterLayer: placement?.layer ?? "ground", encounterWorldY: encounterWorldY ?? null, placementIdentity: placement?.identity ?? null, siteKey: encounter.siteContext?.siteKey ?? siteEncounter?.siteKey ?? null, siteSpaceId: encounter.siteContext?.spaceId ?? siteEncounter?.spaceId ?? siteSpace.spaceId }}>
       <SearchPulse hint position={[0, 0, 0]} />
       <HabitatCover cover={encounter.cover} open={encounter.phase !== "emerging"} />
+      <PrepareCapsuleFinish />
       <group ref={battleActor.node} name="wilds-battle-wild-motion">
         <group ref={creature} visible={encounter.phase !== "revealed"}>
           <Creature card={localCard} formId={opponent.formId} identity={opponent.discoveryIdentity} layer={placement?.layer} pose={pose} battleActor={battleActor} />
