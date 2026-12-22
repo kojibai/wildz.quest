@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { paceConversationSpeech, shortenSpeechPauses, joinSpeech } from "../src/features/play/speech-cadence";
-import { trimNeuralPadding } from "../src/features/play/creature-voice-playback";
+import { createFieldOpening, trimNeuralPadding } from "../src/features/play/creature-voice-playback";
 import { type FieldVoiceAudio, addressLeadDelay, createFieldVoiceLookup, fieldVoiceCache } from "../src/features/play/field-voice-cache";
 import { localVoiceAssets, primeVoiceGraph, voiceCache, voiceGraph, voiceModelId } from "../src/features/play/local-voice-assets";
 import { fieldTrailParts, trailClips, trailPlaces } from "../src/features/play/field-trail-lines";
@@ -84,10 +84,13 @@ test("a changing route only decodes the difference, and only the current name ca
     else Reflect.deleteProperty(globalThis,"window");
   });
   const profile=wildzStreamingVoiceProfile("expression:0000000100000000");
-  const lookup=createFieldVoiceLookup({name:"Ari",render:async name=>{
+  const lookup=createFieldOpening(async (name,voice,mood,signal)=>{
+    assert.equal(voice,profile);
+    assert.equal(mood,"gentle");
+    assert.equal(signal.aborted,false);
     names.push(name);
     return {samples:new Float32Array(8000).fill(.1),sampleRate:24000};
-  }});
+  },"Ari");
   const take=(text:string)=>lookup.take("leader",profile,"gentle",text,false,new AbortController().signal);
   for (const m of [14,15]){
     const line="A path in the trees "+m+" m west. Want to peek?";

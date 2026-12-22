@@ -125,6 +125,17 @@ export function createVoicePhraseCache():PhraseCache {
   return Object.assign(cache,{leads:createCallLeads(),has:(key:string)=>entries.has(key)});
 }
 
+// Keep the cached renderer outside the React render scope. A leader can
+// outlive many movement updates, and capturing that scope links the lookup
+// to the previous weather reader and earlier leaders' game states.
+export function createFieldOpening(phrases: PhraseCache, firstName: string) {
+  return createFieldVoiceLookup({
+    name: firstName,
+    render: (name, profile, mood, signal, onRendering) => phrases(name, profile, mood, signal,
+      () => renderLocalNeuralVoice(name, profile, signal, mood, true, onRendering))
+  });
+}
+
 function addressKey(voice:ProofVoiceProfile, temperament:string|undefined, recall:AddressFrame) {
   return JSON.stringify([voice.signature,temperament,recall]);
 }

@@ -7,9 +7,8 @@ import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { wildzStreamingVoiceProfile } from "@/lib/receiz/wildz-voice-lock";
-import { localNeuralVoiceStarted, renderLocalNeuralVoice } from "./local-neural-voice";
-import { createFieldVoiceLookup } from "./field-voice-cache";
-import { prepareFieldOpening, speakFieldLine, creatureVoiceBusy, createVoicePhraseCache } from "./creature-voice-playback";
+import { localNeuralVoiceStarted } from "./local-neural-voice";
+import { createFieldOpening, prepareFieldOpening, speakFieldLine, creatureVoiceBusy, createVoicePhraseCache } from "./creature-voice-playback";
 import { trailDelivery } from "./creature-voice-expression";
 import { creatureVoiceResonance, creatureVoiceSignature } from "./creature-voice-signature";
 import { useWildsReadability } from "./WildsReadabilityContext";
@@ -187,11 +186,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
       next.current = 0;
     }
   }, [response, id, cooldown]);
-  const opening = useMemo(()=>createFieldVoiceLookup({
-    name:field?.firstName ?? "",
-    render:(name,profile,mood,signal,onRendering)=>phrases(name,profile,mood,signal,
-      ()=>renderLocalNeuralVoice(name,profile,signal,mood,true,onRendering))
-  }), [phrases, field?.firstName]);
+  const opening = useMemo(() => createFieldOpening(phrases, field?.firstName ?? ""), [phrases, field?.firstName]);
   useEffect(()=>()=>opening.clear(),[opening,volume,temperament]);
 
   useEffect(() => {
