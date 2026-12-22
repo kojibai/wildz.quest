@@ -1825,6 +1825,8 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
             active={overlay?.kind === 'profile'}
             profile={(viewingOwnProfile ? ownerSourceProfile : remoteProfile)!}
             vaultAssets={viewingOwnProfile ? ownerPlayState.inventory : undefined}
+            raidEvents={viewingOwnProfile ? ownerPlayState.raidEvents : undefined}
+            hearttreeReceipts={viewingOwnProfile ? ownerPlayState.hearttreeReceipts : undefined}
             initialSeed={viewingOwnProfile && ownerProfileSeed?.profile.username === ownerSourceProfile.username ? ownerProfileSeed : undefined}
             marketService={marketService && marketService.binding.keyId === identity?.keyId
               && sameWildzPlayerCoordinate(marketService.binding.ownerHandle, ownerUsername) ? marketService : null}

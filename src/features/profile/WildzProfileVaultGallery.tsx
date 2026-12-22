@@ -30,8 +30,14 @@ const closedValue = (): Promise<WildzMarketValueRead> => Promise.resolve({ statu
 
 const CARD_BATCH = 12;
 
-export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({ cards, ownerAssets, profileHandle, active = true, initialSeed, marketService = null }: {
+export type BattleCardReader = {
+  held: (id: string) => PortableCardAsset | undefined;
+  read: (id: string) => Promise<PortableCardAsset | null>;
+};
+
+export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({ cards, battleReader, ownerAssets, profileHandle, active = true, initialSeed, marketService = null }: {
   cards: readonly PublicWildzCard[];
+  battleReader?: { current: BattleCardReader | null };
   profileHandle?: string;
   ownerAssets?: readonly PortableCardAsset[];
   active?: boolean;
@@ -244,6 +250,13 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
       return operation;
     };
     assetReaderRef.current = readAsset;
+    if (battleReader) battleReader.current = {
+      held: id => {
+        const card = collection.get(id);
+        return card?.asset ?? recovered.current.get(`${id}:${card?.proofDigest}`);
+      },
+      read: readAsset
+    };
     const port = createWildzMarketValueBrowserPortV129({ card: readAsset, artwork: false });
     const nextPulse = Date.now() + millisecondsUntilNextKaiPulse();
     const preparedUntil = new Map(cards.filter(card => exactValue(card, initialSeed?.values[card.id])).map(card => [card.id, nextPulse]));
@@ -309,10 +322,11 @@ export const WildzProfileVaultGallery = memo(function WildzProfileVaultGallery({
       badgeObserver.current = null;
       controller.abort(); observer?.disconnect(); stop();
       if (readerRef.current === valueReader) readerRef.current = null;
+      if (battleReader?.current?.read === readAsset) battleReader.current = null;
       if (assetReaderRef.current === readAsset) assetReaderRef.current = null;
       port.dispose?.();
     };
-  }, [active, batch, collection, profileHandle, cards, initialSeed, initialValues, ownerAssets]);
+  }, [active, batch, collection, profileHandle, cards, initialSeed, initialValues, ownerAssets, battleReader]);
 
   const displayCard = (card: PublicWildzCard): WildzMarketOwnedCard => {
     const retained = values.get(card.id);

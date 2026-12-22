@@ -1287,12 +1287,12 @@ body > .wilds-popover-layer > .wilds-popover-surface.is-dragging { transform: tr
 @keyframes wildz-check-ink { from { stroke-dasharray: 24; stroke-dashoffset: 24; } to { stroke-dasharray: 24; stroke-dashoffset: 0; } }
 .wildz-profile-stats { display: grid; grid-template-columns: 1fr 1.55fr 1fr; gap: clamp(4px, 1.5vw, 8px); }
 .wildz-profile-stats > * { min-width: 0; border-radius: 14px; background: rgba(255,255,255,.06); }
-.wildz-profile-stats span { display: grid; align-content: center; justify-items: center; gap: 3px; padding: 11px 2px; color: #b4ccbf; font-size: clamp(10px, 2.8vw, 12px); font-weight: 600; }
+.wildz-profile-stats span, .wildz-profile-record button { display: grid; align-content: center; justify-items: center; gap: 3px; padding: 11px 2px; color: #b4ccbf; font-size: clamp(10px, 2.8vw, 12px); font-weight: 600; }
 .wildz-profile-stats b { color: #f8f5e9; font-size: 18px; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .wildz-profile-record { display: grid; grid-template-columns: repeat(2, 1fr); position: relative; background: linear-gradient(105deg, rgba(121,239,185,.12), rgba(255,216,178,.08)); box-shadow: inset 0 0 0 1px rgba(177,230,196,.13); }
 .wildz-profile-record::after { content: ""; position: absolute; inset: 24% auto 24% 50%; width: 1px; background: rgba(220,246,227,.18); }
-.wildz-profile-record span:first-child b { color: #a3f5c8; }
-.wildz-profile-record span:last-child b { color: #ffd3b4; }
+.wildz-profile-record button:first-child b { color: #a3f5c8; }
+.wildz-profile-record button:last-child b { color: #ffd3b4; }
 .wildz-profile-traits { margin: -7px 0 0; color: #d8c989; text-transform: capitalize; }
 .wildz-profile-impact,
 .wildz-market-consequence { display: grid; gap: 3px; padding: 9px 10px; border: 1px solid rgba(151,226,155,.18); border-radius: 13px; background: rgba(118,199,134,.07); }
@@ -19805,3 +19805,23 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
 .wilds-place-editor input[type=checkbox] { width:18px; height:18px; accent-color:#90ebc9; }
 .wilds-place-editor label { margin-right:auto; }
 .wilds-place-editor button[type=submit] { color:#082921; background:#9bf1cd; }
+
+.wildz-profile-record button { border: 0; background: transparent; border-radius: 14px; cursor: pointer; font-family: inherit; }
+.wildz-profile-record button:is(:hover,:focus-visible,:active) { background: #b5ffdb12; }
+.wildz-battle-proofs { --accent: #a3f5c8; width: min(91vw, 390px); padding: 0; margin: auto; color: #f8f5e9; background: linear-gradient(145deg,#1b433df7,#071d1bfa); border: 1px solid #d8fff433; box-shadow: 0 24px 80px #0008, inset 0 1px #ffffff17; border-radius: 24px; overflow: hidden; }
+.wildz-battle-proofs[data-outcome="losses"] { --accent: #ffd3b4; }
+.wildz-battle-proofs::backdrop { background: #00141099; }
+.wildz-battle-proofs header { display:flex; align-items:center; justify-content:space-between; padding: 18px 16px 14px 22px; border-bottom: 1px solid #ffffff1a; }
+.wildz-battle-proofs h2 { color:var(--accent); font-size:23px; margin:4px 0 0; }
+.wildz-battle-proofs button { background:#ffffff09; border: 1px solid #ffffff30; color: inherit; border-radius: 22px; min-height:44px; min-width:44px; cursor:pointer; }
+.wildz-battle-proofs header button { font-size:24px; }
+.wildz-battle-pages { max-height:min(56dvh,500px); overflow:auto; overscroll-behavior:contain; padding:0 22px 12px; font-size:13px; }
+.wildz-battle-proofs small { display:block; font-size:12px; color:#bbd5cc; margin-top:4px; }
+.wildz-battle-pages details + details { border-top:1px solid #ffffff14; }
+.wildz-battle-pages summary { display:block; cursor:pointer; padding:14px 0; font-size:16px; }
+.wildz-battle-pages summary::-webkit-details-marker { display:none; }
+.wildz-battle-pages summary::before { content:"›"; float:right; color:var(--accent); font-size:21px; margin:5px; }
+.wildz-battle-pages details[open] summary::before { transform:rotate(90deg); }
+.wildz-battle-pages code { display:block; user-select:text; -webkit-user-select:text; overflow-wrap:anywhere; font-size:12px; color:var(--accent); padding:5px 0 14px; }
+.wildz-battle-pages button { width:100%; }
+.wildz-battle-pages p:empty { display:none; }

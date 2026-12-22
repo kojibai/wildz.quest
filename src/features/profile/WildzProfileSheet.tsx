@@ -8,7 +8,9 @@ import NextLink from "next/link";
 import type { PortableCardAsset } from "@/features/play/portable-card";
 import type { WildzProfilePageSeed } from "./profile-page-seed";
 import type { WildzMarketServiceV128 } from "../market/wildz-market-service-v128";
-import { WildzProfileVaultGallery } from "./WildzProfileVaultGallery";
+import { BattleProofs } from "./BattleProofs";
+import type { BattleOutcome, ProfileBattleHistory } from "./profile-battle-record";
+import { WildzProfileVaultGallery, type BattleCardReader } from "./WildzProfileVaultGallery";
 import { WildsBodyReadout } from '../play/command-center/WildsBodyReadout';
 import { useWildsBodyReadout, type WildsBodyReadoutInput } from '../play/use-wilds-body-readout';
 import { createPrewarmedPanel } from "../play/prewarmed-panel";
@@ -55,7 +57,7 @@ async function profileImageFromFile(file: File) {
 
 const { Panel: Studio } = createPrewarmedPanel(() => import("../wardrobe/ExplorerStudio").then(module => module.default));
 
-export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,journalHost, standalone, explorerPreview, studio, profile, vaultAssets, initialSeed, marketService, bodyState, active = true, publicationStatus = "published", shareEnabled = true, editable = false, signingAvailable = true, identitySaveScope, onAuthenticateIdentitySeal, onSaveIdentitySeal, onSaveProfile, publishing = false, publicationMessage, publicationFailure, onRetryPublication }: {
+export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,journalHost, standalone, explorerPreview, studio, profile, vaultAssets, raidEvents, hearttreeReceipts, initialSeed, marketService, bodyState, active = true, publicationStatus = "published", shareEnabled = true, editable = false, signingAvailable = true, identitySaveScope, onAuthenticateIdentitySeal, onSaveIdentitySeal, onSaveProfile, publishing = false, publicationMessage, publicationFailure, onRetryPublication }: {
   galleryOwner?:string;
   journalHost?:(host:HTMLDivElement|null)=>void;
   standalone?: boolean;
@@ -70,6 +72,8 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,
   publicationFailure?: string;
   onRetryPublication?: () => void;
   vaultAssets?: readonly PortableCardAsset[];
+  raidEvents?: ProfileBattleHistory["raidEvents"];
+  hearttreeReceipts?: ProfileBattleHistory["hearttreeReceipts"];
   bodyState?: WildsBodyReadoutInput;
   publicationStatus?: "local" | "published";
   shareEnabled?: boolean;
@@ -80,6 +84,9 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,
   onSaveIdentitySeal?: () => Promise<File>;
   onSaveProfile?: (input: { username: string; displayName: string; avatarImageUrl: string | null }) => Promise<void>;
 }) {
+  const battleReader = useRef<BattleCardReader | null>(null);
+  const [battle, setBattle] = useState<BattleOutcome | null>(null);
+  useEffect(() => { if (!active) setBattle(null); }, [active]);
   const journal=useRef<HTMLDialogElement>(null);
   const pages=useRef<HTMLDivElement>(null);
   useEffect(()=>{
@@ -361,17 +368,20 @@ export const WildzProfileSheet = memo(function WildzProfileSheet({ galleryOwner,
     <div className="wildz-profile-stats">
       <span><b>{profile.discoveries}</b>Discoveries</span>
       <div className="wildz-profile-record" role="group" aria-label="Battle record">
-        <span><b>{profile.record.wins}</b>Wins</span>
-        <span><b>{profile.record.losses}</b>Losses</span>
+        <button type="button" aria-haspopup="dialog" onClick={() => setBattle("wins")}><b>{profile.record.wins}</b>Wins</button>
+        <button type="button" aria-haspopup="dialog" onClick={() => setBattle("losses")}><b>{profile.record.losses}</b>Losses</button>
       </div>
       <span><b>{profile.reputation}</b>Reputation</span>
     </div>
+    {active && battle && <BattleProofs key={profile.username + battle} profile={profile} reader={battleReader}
+      assets={vaultAssets} raidEvents={raidEvents} hearttreeReceipts={hearttreeReceipts}
+      outcome={battle} dismiss={() => setBattle(null)} />}
     <section className="wildz-profile-impact" aria-label="Explorer impact">
       <span><small>World impact</small><strong>{profile.discoveries + profile.record.wins} admitted milestones</strong></span>
       <p>{profile.reputation > 0 ? `Your choices carry ${profile.reputation} reputation into future encounters.` : "Explore, battle, and help the living world to build a remembered reputation."}</p>
     </section>
     {profile.explorer && (!standalone || profile.explorer.look) ? <p className="wildz-profile-traits">{profile.explorer.look?.outfit?.name ?? profile.explorer.traits.outfit.replaceAll("-", " ")} · {profile.explorer.traits.trail.replaceAll("-", " ")} trail</p> : null}
     {!!profile.featuredPrints?.length && <WildzPrintGallery username={profile.username} prints={profile.featuredPrints} owner={editable?galleryOwner:undefined}/>}
-    <WildzProfileVaultGallery cards={profile.vault} ownerAssets={vaultAssets} profileHandle={profile.username} active={active} initialSeed={initialSeed} marketService={marketService} />
+    <WildzProfileVaultGallery battleReader={battleReader} cards={profile.vault} ownerAssets={vaultAssets} profileHandle={profile.username} active={active} initialSeed={initialSeed} marketService={marketService} />
   </div>;
 }, (previous, next) => previous.active === false && next.active === false && previous.profile.username === next.profile.username);

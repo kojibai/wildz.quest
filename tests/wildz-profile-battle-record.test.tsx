@@ -14,6 +14,7 @@ import { sealArenaReceipt } from "../src/features/play/arena/receipt";
 import { createArenaTranscript } from "../src/features/play/arena/transcript";
 import { createOwnerPublicWildzProfile, sanitizePublicWildzProfile } from "../src/features/profile/public-profile";
 import { createWildzProfileVaultPacket, readWildzProfileVaultPacket } from "../src/features/profile/profile-vault-packet";
+import { profileBattleRecord, type BattleProof } from "../src/features/profile/profile-battle-record";
 import { WildzProfileSheet } from "../src/features/profile/WildzProfileSheet";
 import { createPublicWildzProfileRecord } from "../src/lib/receiz/wildz-profile-record";
 import { resolvePublicWildzProfileRecord } from "../src/lib/receiz/wildz-profile-reader";
@@ -57,6 +58,12 @@ test("the owner and cold public profile include offscreen victories and a termin
   const cold = restorePlayState(serializePlayState({ ...state, inventory: assets, raidEvents: [raid, raid] }), username);
   const reopened = createOwnerPublicWildzProfile({ username, assets: cold.inventory, raidEvents: cold.raidEvents });
   assert.deepEqual(reopened.record, { wins: 4, losses: 1, raids: 0 });
+  const proofs: BattleProof[] = [];
+  profileBattleRecord({ assets: cold.inventory, raidEvents: cold.raidEvents }, proof => proofs.push(proof));
+  assert.deepEqual(proofs.map(row => row.outcome), ["wins", "wins", "wins", "losses", "wins"]);
+  assert.equal(proofs.at(-1)?.digest, raid.receiptDigest);
+  assert.equal(new Set(proofs.map(row => row.digest)).size, 5);
+  assert.ok(proofs.slice(0, 4).every(row => row.receipt?.startsWith("sha256:")));
   const original = createPublicWildzProfileRecord({ ...profile, record: { wins: 0, losses: 0, raids: 2 } }, "https://wildz.quest/u/player");
   original.vaultPacket = createWildzProfileVaultPacket(assets)!;
   const read = () => resolvePublicWildzProfileRecord(username, { adapter: {
@@ -66,6 +73,11 @@ test("the owner and cold public profile include offscreen victories and a termin
   assert.deepEqual(published.profile.record, { wins: 3, losses: 1, raids: 2 });
   const seed = await prepareWildzProfilePageSeed(published, async () => assert.fail("Already held"));
   assert.deepEqual(readWildzProfileVaultPacket(seed.vaultPacket!), assets);
+  const publicRows: BattleProof[] = [];
+  const retained = readWildzProfileVaultPacket(seed.vaultPacket!);
+  assert.ok(Array.isArray(retained));
+  profileBattleRecord({ assets: retained }, proof => publicRows.push(proof));
+  assert.deepEqual(publicRows, proofs.slice(0, 4));
   assert.equal(JSON.stringify(assets), before);
   for (const visible of [profile, seed.profile]) {
     const html = renderToStaticMarkup(<WildzProfileSheet profile={visible} />);
@@ -98,5 +110,9 @@ test("one replayed team Arena victory counts once across both living cards", () 
     cards, result, playerSide: 0, completedAt, canonicalReceipt, verification: session.verification
   }), session.verification);
   for (const asset of settlement.cards) assert.equal(owner([asset]).record.wins, 1);
+  const rows: BattleProof[] = [];
+  profileBattleRecord({ assets: settlement.cards }, proof => rows.push(proof));
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.event, settlement.id);
   assert.deepEqual(owner(settlement.cards).record, { wins: 1, losses: 0, raids: 0 });
 });

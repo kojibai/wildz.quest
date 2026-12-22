@@ -10,9 +10,22 @@ export type ProfileBattleHistory = {
   hearttreeReceipts?: readonly HearttreeReceipt[];
 };
 
+export type BattleOutcome = "wins" | "losses";
+export type BattleProof = {
+  outcome: BattleOutcome;
+  title: string;
+  companion?: string;
+  at: string;
+  digest: string;
+  receipt?: string;
+  event?: string;
+  revision?: number;
+  pulse?: string;
+};
+
 /** Read the owner's admitted inventory and gameplay history. Public readers can
  * also recover the card portion from an older complete verified Vault delivery. */
-export function profileBattleRecord({ assets, raidEvents, hearttreeReceipts }: ProfileBattleHistory) {
+export function profileBattleRecord({ assets, raidEvents, hearttreeReceipts }: ProfileBattleHistory, show?: (proof: BattleProof) => void) {
   let wins = 0, losses = 0;
   const cards = new Set<string>();
   const settlements = new Set<string>();
@@ -27,19 +40,51 @@ export function profileBattleRecord({ assets, raidEvents, hearttreeReceipts }: P
     // Arena writes the same settlement to every surviving teammate. Only
     // discount the counter that advanced at that revision, never later heals,
     // transformations or an earlier battle carried through the same history.
-    if (growth.life?.eventIds.some(id => id.startsWith("arena-settlement:"))) {
+    let remainingWins = record.wins, remainingLosses = record.losses;
+    if (show || growth.life?.eventIds.some(id => id.startsWith("arena-settlement:"))) {
       const { revisions } = card.manifest;
       for (const [index, revision] of revisions.entries()) {
         const life = revision.growth.life;
         const id = life?.eventIds.at(-1);
-        if (!life || !id?.startsWith("arena-settlement:")) continue;
+        if (!life || !id) continue;
         const before = revisions[index - 1]?.growth.life;
         if (before?.eventIds.at(-1) === id) continue;
-        if (settlements.has(id)) {
-          if (life.victories > (before?.victories ?? 0)) wins--;
-          if (life.losses > (before?.losses ?? 0)) losses--;
+        const win = life.victories > (before?.victories ?? 0);
+        const loss = life.losses > (before?.losses ?? 0);
+        const arena = id.startsWith("arena-settlement:");
+        const duplicate = arena && settlements.has(id);
+        if (arena) settlements.add(id);
+        if (duplicate) {
+          if (win) wins--;
+          if (loss) losses--;
         }
-        settlements.add(id);
+        if (!show || (!arena && !id.startsWith("wild-battle:"))) continue;
+        const outcome = win && remainingWins > 0 ? "wins" : loss && remainingLosses > 0 ? "losses" : null;
+        if (!outcome) continue;
+        if (outcome === "wins") remainingWins--;
+        else remainingLosses--;
+        if (!duplicate) show({
+          outcome, companion: card.manifest.name, title: arena ? "Mortal Arena" : "Wild encounter",
+          at: revision.sealedAt, revision: revision.revision, pulse: revision.kaiPulse,
+          digest: revision.digest, event: id, receipt: arena ? undefined : id.slice("wild-battle:".length)
+        });
+      }
+    }
+
+    // Some histories carry an admitted result directly instead of a life revision.
+    // An aggregate checkpoint alone cannot tell us which battle was played.
+    if (show && (remainingWins || remainingLosses)) {
+      for (const event of card.manifest.history?.events ?? []) {
+        for (const effect of event.effects) {
+          if (effect.kind !== "record") continue;
+          const outcome = effect.counters.wins === 1 && remainingWins > 0 ? "wins"
+            : effect.counters.losses === 1 && remainingLosses > 0 ? "losses" : null;
+          if (!outcome) continue;
+          if (outcome === "wins") remainingWins--;
+          else remainingLosses--;
+          show({ outcome, title: "Battle history", companion: card.manifest.name,
+            at: event.occurredAt, digest: event.digest, receipt: event.evidence.receiptDigest, event: event.eventId });
+        }
       }
     }
 
@@ -49,18 +94,28 @@ export function profileBattleRecord({ assets, raidEvents, hearttreeReceipts }: P
     if (final?.teamOutcome === "defeat" && !receipts.has(final.matchReceiptDigest)) {
       receipts.add(final.matchReceiptDigest);
       losses++;
+      show?.({ outcome: "losses", title: final.cause === "hearttree-mortal-death" ? "Hearttree"
+        : final.cause === "mortal-arena-zero-vitality" ? "Mortal Arena" : "Wild encounter",
+        companion: card.manifest.name, at: final.retiredAt, digest: final.sealDigest, receipt: final.matchReceiptDigest });
     }
   }
 
   for (const receipt of hearttreeReceipts ?? []) {
     if (receipts.has(receipt.digest)) continue;
     receipts.add(receipt.digest);
-    if (receipt.consequences.outcome === "completed") wins++;
-    if (receipt.consequences.outcome === "squad-defeated") losses++;
+    const outcome = receipt.consequences.outcome === "completed" ? "wins"
+      : receipt.consequences.outcome === "squad-defeated" ? "losses" : null;
+    if (!outcome) continue;
+    if (outcome === "wins") wins++;
+    else losses++;
+    show?.({ outcome, title: "Hearttree", at: receipt.createdAt, digest: receipt.digest });
   }
   const victories = new Set<string>();
   for (const event of raidEvents ?? []) {
-    if (event.result === "victory") victories.add(event.sourceEventId);
+    if (event.result !== "victory" || victories.has(event.sourceEventId)) continue;
+    victories.add(event.sourceEventId);
+    show?.({ outcome: "wins", title: "Raid · " + event.familyId.replaceAll("-", " "),
+      at: event.occurredAt, digest: event.receiptDigest, event: event.sourceEventId });
   }
   return { wins: wins + victories.size, losses };
 }
