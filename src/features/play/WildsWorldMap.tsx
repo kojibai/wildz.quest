@@ -7,7 +7,8 @@ import { projectWildsCustomBuildingMap } from "./wilds-custom-building-map";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { caveName } from "./wilds-cave-chart";
 import { WildsCaveAtlas } from "./WildsCaveAtlas";
-import { Mountain, GripHorizontal } from "lucide-react";
+import { localPlaces, placeKey, type SavedPlaces, type SavedPlace } from "./wilds-saved-places";
+import { Bookmark, House, Mountain, GripHorizontal } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Icons } from "@/components/icons";
 import { WILDS_REGION_SIZE, regionForPosition, type WildsPresence } from "./multiplayer-core";
@@ -49,7 +50,35 @@ import type { WildsCrewMapSource } from "./wilds-crew-map";
 const zoomLevels: readonly WildsAtlasZoom[] = ["world", "region", "landmark"];
 type AtlasPosition = { x: number; z: number };
 type AtlasDestination = AtlasPosition & { label: string };
-type AtlasSelection = { label: string; position: AtlasPosition; landmark?: WildsAtlasLandmark };
+type AtlasSelection = { label: string; position: AtlasPosition; markHere?: boolean; landmark?: WildsAtlasLandmark };
+
+function PlaceEditor({ position, name, markHere, saved, onSave }: {
+  position: WorldPoint;
+  name: string;
+  markHere?: boolean;
+  saved?: SavedPlace | null;
+  onSave: (place: SavedPlace, remove?: boolean) => void;
+}) {
+  return <details className="wilds-place-editor" open={markHere && !saved}>
+    <summary>
+      {saved?.home ? <House size={16}/> : <Bookmark size={16} fill={saved ? "currentColor" : "none"}/>}
+      {saved ? saved.home ? "Home · Edit" : "Saved · Edit" : "Save for later"}
+    </summary>
+    <form key={(saved?.label ?? "") + (saved?.home ? "/home" : "")} onSubmit={event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const label = String(data.get("label") ?? "").trim() || name.slice(0,48);
+      const editor = event.currentTarget.closest("details");
+      if (editor) editor.open = false;
+      onSave({position, label, ...(data.has("home") ? {home:true} : {})});
+    }}>
+      <input aria-label="Place name" name="label" type="text" placeholder={name} maxLength={48} defaultValue={saved?.label}/>
+      <label><input name="home" type="checkbox" defaultChecked={saved?.home}/> My home</label>
+      <button type="submit">Save</button>
+      {saved && <button type="button" onClick={() => onSave(saved,true)}>Remove</button>}
+    </form>
+  </details>;
+}
 
 function AtlasProfile({ atlas, from, to }: { atlas: WildsExplorationAtlas; from: WorldPoint; to: AtlasPosition }) {
   const { x, z, origin } = from;
@@ -103,7 +132,7 @@ function WildsWorldMapView({
   crewMapSource,
   atlasPresence,
   currentPosition,
-  explorationAtlas: heldAtlas, currentCave,
+  explorationAtlas: heldAtlas, currentCave, savedPlaces, onSavePlace,
   onImportMap,
   remotePlayers,
   missionProgress,
@@ -136,6 +165,8 @@ function WildsWorldMapView({
   atlasPresence: WildsLiveAtlasPresence | null;
   currentPosition: WorldPoint;
   currentCave?:string|null;
+  savedPlaces?: SavedPlaces;
+  onSavePlace?: (place: SavedPlace, remove?: boolean) => void;
   explorationAtlas: WildsExplorationAtlas;
   onImportMap: (atlas: WildsExplorationAtlas) => void;
   remotePlayers: WildsPresence[];
@@ -342,11 +373,11 @@ function WildsWorldMapView({
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [open]);
 
-  const inspectPoint = (label: string, position: AtlasPosition) => {
-    if (riftInFlight.current || !wildsExplorationContainsWorld(explorationAtlas, position)) return;
+  const inspectPoint = (label: string, {x, z}: AtlasPosition, markHere = false) => {
+    if (riftInFlight.current || !wildsExplorationContainsWorld(explorationAtlas, {x, z})) return;
     setDirectory(null);
     setCivicMode(null);
-    setSelection({ label, position: { x: position.x, z: position.z } });
+    setSelection({ label, position: {x, z}, markHere });
     setRiftError("");
   };
   const canInspect = (position: AtlasPosition) => wildsExplorationContainsWorld(explorationAtlas, position);
@@ -420,6 +451,10 @@ function WildsWorldMapView({
   const destination = useMemo(() => selection && (selection.landmark ? landmarkApproachPoint(selection.landmark) : selection.position), [selection]);
   const ground = useMemo(() => destination && wildsExplorationContainsWorld(explorationAtlas, destination)
     ? sampleWildsTerrainForMap(destination.x, destination.z, currentPosition.origin) : null, [destination, explorationAtlas,currentPosition.origin]);
+  const places = useMemo(() => surfaceActive ? localPlaces(savedPlaces,viewerOwnerId,currentPosition.origin)
+    .filter(({position:{x,z}})=>wildsExplorationContainsWorld(explorationAtlas,{x,z})) : [],
+    [savedPlaces,viewerOwnerId,currentPosition.origin,explorationAtlas,surfaceActive]);
+  const bookmark = destination && places.find(row=>row.position.x===destination.x && row.position.z===destination.z);
   const isTracked = Boolean(destination && trackedDestination?.x === destination.x && trackedDestination.z === destination.z);
   const confirmRift = () => { if (destination) void travel(destination); };
   const travel = async (destination:AtlasPosition) => {
@@ -488,6 +523,8 @@ function WildsWorldMapView({
             preparing={preparing}
             discoveries={layers==="explore" && !builder?.active && !teleportMode ? heldAtlas : undefined}
             onOpenCave={setChart}
+            savedPlaces={layers==="explore" && !builder?.active ? places : undefined}
+            onPlace={({label,position:{x,z}})=>{inspectPoint(label,{x,z});if(directTeleport)void travel({x,z});}}
             sceneryClearance={sceneryClearance}
             harvestedSources={livingWorld?.harvestedSources}
             kaiUPulse={kaiUPulse}
@@ -613,11 +650,13 @@ function WildsWorldMapView({
                   : <button type="button" onClick={() => { dismissInspector(); setDirectory("places"); }} disabled={riftBusy}>Atlas index</button>}
                 <button type="button" aria-label="Close atlas details" disabled={riftBusy} onClick={() => { builder?.onClose(); dismissInspector(); indexButton.current?.focus(); }}><Icons.close aria-hidden="true" size={16} /></button>
               </div>
-              {directory ? <WildsAtlasDirectory tab={directory} onTabChange={setDirectory}
+              {directory ? <WildsAtlasDirectory places={places}
+                onMarkHere={onSavePlace && !currentCave ? ()=>inspectPoint(locationName,currentPosition,true) : undefined}
+                tab={directory} onTabChange={setDirectory}
                 landmarks={WILDS_FLAGSHIP_LANDMARKS.filter(landmark => wildsExplorationContainsWorld(explorationAtlas, landmark.position))}
                 projection={projection} crewMarkers={crewMarkers.filter(marker => wildsExplorationContainsWorld(explorationAtlas, marker.position))}
                 communities={livingWorld?.communities} cities={cities} onLandmark={inspectLandmark} onCity={inspectCity} canInspect={canInspect}
-                onPoint={(label, position) => { inspectPoint(label, position); setDetailCenter(position); focusPosition(position); }} /> : null}
+                onPoint={(label, {x,z}) => { inspectPoint(label, {x,z}); setDetailCenter({x,z}); focusPosition({x,z}); }} /> : null}
               {civicMode ? <WildsAtlasCivicPanel mode={civicMode} world={livingWorld} cities={cities} selectedCity={selectedCity}
                 viewer={viewerOwnerId} anchor={foundingAnchor} draft={draftCells} onBuild={openBuilder} submit={onCivicCommand} canInspect={canInspect} onTogglePlot={togglePlot}
                 buildings={selectedCity ? projection.worldAdditions.filter(build => {
@@ -640,7 +679,11 @@ function WildsWorldMapView({
               {selection && destination ? <>
                 <div className="wilds-atlas-inspector-scroll" key={selection.landmark?.id ?? "point"}>
                   <p className="wilds-atlas-inspector-kicker">{selection.landmark?.kind === "settlement" ? "Settlement" : selection.landmark ? "Landmark" : "Charted location"}</p>
-                  <h3 tabIndex={-1}>{selection.label}</h3>
+                  <h3 tabIndex={-1}>{bookmark?.label ?? selection.label}</h3>
+                  {onSavePlace && ground && <PlaceEditor
+                    key={placeKey({...destination, origin: currentPosition.origin})}
+                    position={currentPosition.origin ? {...destination, origin: currentPosition.origin} : destination}
+                    name={selection.label} markHere={selection.markHere} saved={bookmark} onSave={onSavePlace} />}
                   <p>{selection.landmark?.subtitle}</p>
                   <p className="wilds-atlas-inspector-coordinates">X {worldCoordinate({...selection.position,origin:currentPosition.origin},"x")} · Z {worldCoordinate({...selection.position,origin:currentPosition.origin},"z")} · {wildsTrailDirection(currentPosition, {...destination,origin:currentPosition.origin})}</p>
                   {ground ? <dl className="wilds-atlas-ground" aria-label="Destination terrain">
@@ -657,7 +700,7 @@ function WildsWorldMapView({
                   {riftError ? <p className="wilds-atlas-rift-error" role="alert">{riftError}</p> : null}
                   <button type="button" className="wilds-atlas-walk" disabled={riftBusy} onClick={() => {
                     if (isTracked) return onClearDestination?.();
-                    onTrackDestination({ label: selection.label, ...destination });
+                    onTrackDestination({ ...destination, label: bookmark?.label ?? selection.label });
                     onClose();
                   }}>{isTracked ? "Clear tracking" : "Place pin"}</button>
                   {teleportCompanion && ground && (!canSwim && ground.surface==="deep-water"

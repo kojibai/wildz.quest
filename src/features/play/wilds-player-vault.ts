@@ -1,3 +1,5 @@
+import { prepareWildsInventoryCardConvergence } from "./wilds-inventory-convergence";
+import { pinPlainProofData } from "./immutable-proof-data";
 import { isAdmittedWildsCard, verifyAndAdmitWildsCard } from "./admitted-inventory";
 import { mergeWildsJourneyJournal, sanitizeWildsJourneyJournal } from "./wilds-journey";
 import { comparePortableFields, digestCarriedHistory, matchesPlayerVaultDigest } from "./portable-card";
@@ -143,8 +145,20 @@ export function createWildsPlayerVault(input: PlayerVaultInput): WildsPlayerVaul
 }
 
 export function verifyWildsPlayerVault(value: WildsPlayerVaultPayload, options?: { admitImportedCards: true }) {
+  const steps = verifyWildsPlayerVaultSteps(value, options);
+  let result = steps.next();
+  while (!result.done) result = steps.next();
+  return result.value;
+}
+
+// Only a pinned, importer-owned payload can span browser turns. Admission,
+// normalization and error reporting stay identical for synchronous readers.
+export function* verifyWildsPlayerVaultSteps(
+  value: WildsPlayerVaultPayload, options?: { admitImportedCards: true; cooperative?: boolean }
+) {
   const errors: string[] = [];
   try {
+    const sliced = options?.cooperative && pinPlainProofData(value);
     // Verify the exact sealed payload before normalization. A later save parser
     // may add defaults, but that must not invalidate a correctly sealed V3 file.
     const { payloadDigest, schema, ...payload } = value;
@@ -155,8 +169,15 @@ export function verifyWildsPlayerVault(value: WildsPlayerVaultPayload, options?:
       // exact card after checking the enclosing payload. Do not admit the
       // array as a runtime checkpoint. It still needs owner migration and
       // causal merging, which can now reuse the same verified objects.
+      if (sliced) yield;
       for (const card of value.playState.inventory) {
         if (!isAdmittedWildsCard(card) && !verifyAndAdmitWildsCard(card)) throw new Error("wilds_vault_cards_invalid");
+        if (sliced) {
+          // Only the exact verified card can carry its migration to the parser.
+          // On failure, let normal parsing apply its existing recovery rules.
+          try { prepareWildsInventoryCardConvergence(card); } catch { /* retry in parser */ }
+          yield;
+        }
       }
     }
     normalizeWildsPlayerVaultInput({

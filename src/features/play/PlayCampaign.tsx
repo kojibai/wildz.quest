@@ -6,6 +6,7 @@ import {riftCoordinate, validateRiftGrant} from "./wilds-rift-travel";
 import {teleportFailure, canTeleport, teleportMapRange, teleportLanding} from "./wilds-teleport";
 import {frameHeight,frameShape} from "./wilds-addressed-terrain";
 import {creationSnapshotForOrigin} from "./creation/physical-store";
+import { editPlaces, homeVisit, placeKey, type SavedPlace } from "./wilds-saved-places";
 import {visibleBuildings} from "./wilds-construction-frame";
 import {worldDistance,worldCoordinate,readWorldPoint,sameOrigin,carryWorldPoint,projectWorldPoint,readWorldCoordinates} from "./wilds-world-frame";
 
@@ -2126,14 +2127,16 @@ export function PlayCampaign({
   const aquaticPresentation = useMemo(() => {
     const x = state.player.x, z = state.player.z;
     const spaceId = state.siteSpace.spaceId;
-    const localWater = state.siteSpace.flooded || spaceId === 'wildz.space.outer.v1' ? writeWildsSiteRuntimeCamera({ floorY: 0, ceilingY: Infinity, flooded: false, waterSurfaceY: NaN },
-      siteRuntime, spaceId, x, state.siteSpace.position.y, z) : undefined;
+    const outside = spaceId === 'wildz.space.outer.v1';
+    const localWater = writeWildsSiteRuntimeCamera({ floorY: 0, ceilingY: Infinity, flooded: false, waterSurfaceY: NaN },
+      siteRuntime, spaceId, x, state.siteSpace.position.y, z);
     return projectWildsAquaticPresentationAtPosition({ x, z, canSwim, airborne: aerialMode !== 'ground',
-      groundElevation: spaceId === 'wildz.space.outer.v1' ? wildsSiteRuntimeGroundY(siteRuntime, spaceId, x, z, NaN) : null,
+      interiorFloorY: outside ? undefined : localWater.floorY,
+      groundElevation: outside ? wildsSiteRuntimeGroundY(siteRuntime, spaceId, x, z, NaN) : null,
       supportElevation: playerStructureSupport?.deckY ?? null,
-      siteWater: localWater && wildsSiteRuntimeCameraIsFlooded(localWater) ? localWater : undefined });
+      siteWater: wildsSiteRuntimeCameraIsFlooded(localWater) ? localWater : undefined });
   }, [aerialMode, canSwim, playerStructureSupport?.deckY, siteRuntime, state.player.x, state.player.z,
-    state.siteSpace.spaceId, state.siteSpace.flooded, state.siteSpace.position.y]);
+    state.siteSpace.spaceId, state.siteSpace.position.y]);
   const [initialAerialState] = useState(() => createGroundedWildsAerialState(
     state.player,
     aquaticPresentation.terrainElevation
@@ -2386,6 +2389,9 @@ export function PlayCampaign({
     ?? wildAnimals.find(animal => animal.animalId === nourishmentActionId && animal.status === 'wild')
     ?? ownedLivestock.find(animal => animal.animalId === nourishmentActionId) ?? null : null;
   const wildAnimalActionsOpen = Boolean(nourishmentActionSource && 'status' in nourishmentActionSource);
+  const visit = useMemo(() => missionOpen && state.siteSpace.spaceId === "wildz.space.outer.v1"
+    ? homeVisit(state.savedPlaces, ownerReceizId, nourishmentPlayer, nourishmentPlants, ownedLivestock) : null,
+    [missionOpen, state.siteSpace.spaceId, state.savedPlaces, ownerReceizId, nourishmentPlayer, nourishmentPlants, ownedLivestock]);
   const farmCaptureOpen = Boolean(nourishmentActionSource && 'status' in nourishmentActionSource && nourishmentActionSource.capturable);
   const selectLivestockShelter = useMemo(createWildsLivestockShelterSelector, []);
   const livestockShelter = useMemo(() => (worldOverlayState.panelKey === 'satchel' || farmCaptureOpen) && livingWorld.snapshot ? selectLivestockShelter(livingWorld.snapshot, state.player, ownerReceizId, state.siteSpace.spaceId) : null, [worldOverlayState.panelKey, farmCaptureOpen, livingWorld.snapshot, state.player, ownerReceizId, state.siteSpace.spaceId, selectLivestockShelter]);
@@ -2643,6 +2649,7 @@ export function PlayCampaign({
     const hpRatio = state.battle?.player.hpRatio ?? 1;
     const encounterProximity = "proximity" in state.encounter ? state.encounter.proximity : "cold";
     return projectWildsAudioScene({
+      underground:state.siteSpace.spaceId !== "wildz.space.outer.v1",
       underRoof,
       position: state.player,
       biome: biome.chapterId,
@@ -2657,7 +2664,7 @@ export function PlayCampaign({
       memorial: false,
       reducedMotion
     });
-  }, [underRoof, activeDistrictId, activeLandmarkId, kaiExpression.dayPhase, reducedMotion, state.battle, state.encounter, state.missionProgress, state.player, state.worldMastery]);
+  }, [underRoof, state.siteSpace.spaceId, activeDistrictId, activeLandmarkId, kaiExpression.dayPhase, reducedMotion, state.battle, state.encounter, state.missionProgress, state.player, state.worldMastery]);
   const embodiedCanopy = useMemo(() => siteRuntime.sites.some(site => site.key === state.siteSpace.siteKey && site.family === "canopy-route"), [siteRuntime.sites, state.siteSpace.siteKey]);
   const embodiedSnapshot: WildsEmbodiedSnapshot = {
     listener: aquaticPresentation.mode === "swim" ? { ...state.siteSpace.position, y: aquaticPresentation.actorWorldY } : state.siteSpace.position,
@@ -2952,7 +2959,7 @@ export function PlayCampaign({
     };
     const previous = scheduledSourceStateRef.current;
     scheduledSourceStateRef.current = state;
-    const sourceTruthChanged = previous.inventory !== state.inventory
+    const sourceTruthChanged = previous.inventory !== state.inventory || previous.savedPlaces !== state.savedPlaces
       || (previous.encounter.phase === "revealed" && state.encounter.phase === "idle")
       || previous.ownedWorldAdditions !== state.ownedWorldAdditions || previous.beanPurchases !== state.beanPurchases;
     playStatePublisherRef.current?.schedule({ state, continuity, onChange: onPlayStateChangeRef.current }, sourceTruthChanged);
@@ -3410,15 +3417,22 @@ export function PlayCampaign({
       }
     }
   }
+  function placementPoint(point: CreationCompileContext["pose"]["position"], spaceId: string) {
+    const deck = creationNavigation && creationFloorSupportAt(creationNavigation,spaceId,state.siteSpace.position);
+    // Aim on the explorer's storey even when the first ray hits a lower
+    // floor through a cutaway. The preview validates the whole footprint.
+    if (deck) return {...point,y:deck.deckY};
+    return wildsBuildGroundPoint(point,spaceId,sampleWildsConstructionTerrainAt(constructionTerrainPads,
+      point.x,point.z,sampleWildsBuildGround(point.x,point.z,state.player.origin).elevation));
+  }
   const openWorldCreationPanel = (starterPrompt?: string) => {
     continuousBuilder.close(); burrowBuilder.close(); dispatchStageOverlay({ type: 'dismiss' });
     setShowcasePanelId(null);
     setShowcaseStarterPrompt(starterPrompt);
     const forward = cameraRelativeMovement({ x: 0, z: -3 }, cameraHeadingRef.current);
     const point = { ...state.player,x: state.player.x + forward.x, y: state.siteSpace.position.y, z: state.player.z + forward.z };
-    const ground = sampleWildsConstructionTerrainAt(constructionTerrainPads, point.x, point.z, sampleWildsBuildGround(point.x, point.z,state.player.origin).elevation);
     setCreationContext({ worldId: 'wilds:global:v3', spaceId: state.siteSpace.spaceId,
-      pose: { position: wildsBuildGroundPoint(point, state.siteSpace.spaceId, ground), yaw: 0 },
+      pose: { position: placementPoint(point, state.siteSpace.spaceId), yaw: 0 },
       budget: { ...stewardMaterials }, techniques: [], quality: qualityProfile.tier === 'low' ? 'low' : 'high' });
     setCreationOpen(true);
   };
@@ -3900,6 +3914,13 @@ export function PlayCampaign({
         ? { ...rootedInput, ownerReceizId: liveCrew.owner, crewCustody: liveCrew.custody }
         : rootedInput);
       if (!local) resourceGameplayCapture.captureInput(current,next,rootedInput);
+      // Both actions still enter the ledger, in order, on the scan's Kai
+      // coordinate. Avoid committing an intro that the layout effect would
+      // immediately replace before paint. Reopened encounters use that effect.
+      if (rootedInput.type === "search-point" && !local && !marketOnly && hasLiveKai
+        && next.encounter !== current.encounter && next.encounter.phase === "battle_intro") {
+        next = applyWildsInput(next, rootWildsInputInKai({type:"start-battle", at: rootedInput.searchedAt}, actionUPulse));
+      }
       if(input.type==='wake'&&current.playerBreaths?.mode==='bed'){
         const bed=selectCreationBedAtPlayer(creationController.snapshot,current.player,current.siteSpace,ownerReceizId,actionUPulse);
         if(bed&&current.playerBedRest?.instanceId===bed.instanceId&&current.playerBedRest.nodeId===bed.nodeId&&current.playerBedRest.componentHead===bed.head){
@@ -4974,6 +4995,11 @@ export function PlayCampaign({
     return true;
   };
   const closeJourney = () => { dispatchStageOverlay({ type: "panel", key: null }); setCommandDismissSignal(signal=>signal+1); };
+  const guideToPlace = (place: { label: string; position: PlayState["player"] }) => {
+    if (!interactionEnabled || modalOwner !== "none" || worldOverlayState.panelKey !== "mission") return;
+    setTrackedDestination({ ...place.position, label: place.label });
+    closeJourney();
+  };
   const followJourneyStep = (action: WildsNextStepAction) => {
     if (!interactionEnabled || modalOwner !== "none" || worldOverlayState.panelKey !== "mission") return;
     if (action === "shelter" && unfinishedJourneyShelter) { setTrackedDestination({ label: "Finish your shelter", ...unfinishedJourneyShelter.position }); setRequestedCommand("construction"); showWorldFeedback(`Your shelter site is ${wildsTrailDirection(state.player, unfinishedJourneyShelter.position)}. Approach it to add materials or finish.`, true); return; }
@@ -5137,8 +5163,20 @@ export function PlayCampaign({
     setTrackedDestination({...memory.position,label:memory.kind==="met" ? "First meeting" : memory.label});
     leaveJournal();
   } : undefined;
+  const savePlace = (place: SavedPlace, remove = false) => {
+    setState(current => ({...current, savedPlaces: editPlaces(current.savedPlaces, ownerReceizId, place, remove)}));
+  };
   const renderJournal=()=>ownerReceizId ? <JournalPanel key={journalScope} scope={journalScope} owner={ownerReceizId}
     cards={state.inventory} lead={activeAsset ?? undefined} memories={journeyMemories} locate={followJournalPlace}
+    bookmark={followJournalPlace && ((position, label) => {
+      if (!wildsExplorationContainsWorld(state.explorationAtlas, position)) return null;
+      const key = placeKey(position);
+      const saved = state.savedPlaces?.places.find(place => placeKey(place.position) === key);
+      return <button type="button" disabled={!!saved}
+        onClick={() => savePlace({position, label: label.trim().slice(0,48) || "Journal memory"})}>
+        {saved ? "Place saved" : "Save place"}
+      </button>;
+    })}
     portrait={playerAvatarImageUrl ? <Image unoptimized width={42} height={42} src={playerAvatarImageUrl} alt=""/> :
       <WildsExplorerPortrait identityKey={ownerReceizId} digest={character.digest} appearance={dress(projectWildsExplorerAppearance(character),look)}/>}
     onCamera={()=>{setJournalCamera(ownerReceizId);leaveJournal();}}/> :
@@ -5197,7 +5235,29 @@ export function PlayCampaign({
               <p>{hudModel.xp.remaining ? `${hudModel.xp.remaining} XP to level ${hudModel.player.level + 1}.` : "Maximum explorer level reached."} Complete captures, battles, companion milestones, and story objectives to grow.</p>
             </article>
           </section>
-          {nextJourneyStep && <WildsJourneyPanel vision={vision ? {
+          {nextJourneyStep && <WildsJourneyPanel visit={visit ? {
+            label: visit.home.label,
+            detail: !visit.nearby ? wildsTrailDirection(state.player, visit.home.position)
+              : visit.tasks.length ? "Ready nearby · " + visit.tasks.map(task => task.label).join(" · ")
+              : "A quiet moment to grow your garden or work on your home.",
+            actions: [
+              ...(visit.distance > 3 ? [{label:"Guide me home", run: () => guideToPlace(visit.home)}] : []),
+              ...visit.tasks.map(task => ({
+                label: (task.inReach ? "See " : "Find ") + task.label,
+                run: () => {
+                  if (!task.inReach) return guideToPlace(task);
+                  setStoredFoodFocusSignal(0);
+                  setInspectedNourishmentId(task.id);
+                  setRequestedCommand("satchel");
+                },
+              })),
+              ...(visit.nearby ? [{label:"Plan a garden", run: () => {
+                if (!interactionEnabled || modalOwner !== "none" || state.battle) return;
+                closeJourney();
+                openWorldCreationPanel("Create a timber garden bed");
+              }}] : []),
+            ],
+          } : undefined} vision={vision ? {
             title:vision.title,prompt:vision.prompt,
             hint:vision.site ? wildsDiscoveryImpression(vision.site) : undefined,
             onTrack:vision.site ? ()=>{
@@ -5474,6 +5534,7 @@ export function PlayCampaign({
               setState(restoredPlayState);
               resetTransientTraversal(restoredPlayState.player, projectWildsAquaticPresentationAtPosition({
                 ...restoredPlayState.player,
+                interiorFloorY: restoredPlayState.siteSpace.spaceId === "wildz.space.outer.v1" ? undefined : restoredPlayState.siteSpace.position.y,
                 airborne: false,
                 canSwim: false
               }).terrainElevation);
@@ -5651,7 +5712,7 @@ export function PlayCampaign({
               onSelectTrainer={(trainer) => openTrainerEncounter(trainer, "world")}
               onSearchPoint={(point) => {
                 if (creationPlacing) {
-                  creationPoint.current?.({ x: point.x, y: point.surfaceWorldY, z: point.z,
+                  creationPoint.current?.({ x: point.x, y: (creationNavigation && creationFloorSupportAt(creationNavigation,state.siteSpace.spaceId,state.siteSpace.position)?.deckY) ?? point.surfaceWorldY, z: point.z,
                     ...(state.player.origin ? { origin: state.player.origin } : {}) });
                   return;
                 }
@@ -5933,7 +5994,7 @@ export function PlayCampaign({
                 const position = runtime.position();
                 const forward=cameraRelativeMovement({x:0,z:-3},cameraHeadingRef.current);
                 const p={...position,x:position.x+forward.x,z:position.z+forward.z};
-                return {position:wildsBuildGroundPoint(p,liveCreationContext.spaceId,sampleWildsConstructionTerrainAt(constructionTerrainPads,p.x,p.z,sampleWildsBuildGround(p.x,p.z,state.player.origin).elevation)),yaw:liveCreationContext.pose.yaw};
+                return {position:placementPoint(p,liveCreationContext.spaceId),yaw:liveCreationContext.pose.yaw};
               }}
               recover={suppliedCreationController ? undefined : localCreation.controller.recover}
               validatePlacement={suppliedCreationController ? undefined : validateWorldCreation}
@@ -6188,6 +6249,8 @@ export function PlayCampaign({
         currentPosition={state.player}
         discoveredLandmarkIds={discoveredLandmarkIds}
         explorationAtlas={state.explorationAtlas}
+        savedPlaces={state.savedPlaces}
+        onSavePlace={savePlace}
         onImportMap={atlas => setState(current => ({
           ...current,
           explorationAtlas: mergeWildsMapDiscovery(current.explorationAtlas, atlas)

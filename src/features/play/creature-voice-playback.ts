@@ -70,6 +70,7 @@ type SpeakingMoment = Readonly<{
   conversation?: boolean;
   resonance?: ReturnType<typeof import("./creature-voice-signature").creatureVoiceResonance>;
   fieldContext?: AudioContext;
+  fieldPosition?: (out: { pan: number; distance: number }) => void;
   fieldAudio?: FieldVoiceAudio;
   onMouth?: (value: number) => void;
   phrases?: ReturnType<typeof createVoicePhraseCache>;
@@ -734,6 +735,29 @@ export function beginCreatureVoiceStream(
   let warmth: BiquadFilterNode | undefined;
   const resonance = speakingMoment.resonance;
   let gain: GainNode | null = null;
+  let pan: StereoPannerNode | undefined;
+  const position = { pan: 0, distance: 0 };
+  let lastMix = -Infinity;
+  // Keep the voice lock and performance intact. Trim the final mix by
+  // 6 dB, then let speech recede gently beyond normal walking distance.
+  const speakingGain = .5 * neural.volume * (delivery?.presence ?? 1);
+  const placeVoice = (now: number) => {
+    if (!gain || now - lastMix < .08) return;
+    const priorDistance = position.distance, priorPan = position.pan;
+    if (speakingMoment.fieldPosition && !carried) speakingMoment.fieldPosition(position);
+    else { position.pan = 0; position.distance = 0; }
+    const distanceGain = 1 / (1 + .09 * Math.max(0, position.distance - 1.6));
+    // Equal-power mono panning splits the signal across two speakers.
+    const level = speakingGain * distanceGain * (pan ? Math.SQRT2 : 1);
+    if (lastMix === -Infinity) {
+      gain.gain.value = level;
+      if (pan) pan.pan.value = position.pan;
+    } else {
+      if (position.distance !== priorDistance) gain.gain.setTargetAtTime(level, now, .055);
+      if (position.pan !== priorPan) pan?.pan.setTargetAtTime(position.pan, now, .055);
+    }
+    lastMix = now;
+  };
   let firstTextAt = 0;
   let finishing = false;
   let settled = false;
@@ -773,6 +797,7 @@ export function beginCreatureVoiceStream(
     analyser?.disconnect();
     filter?.disconnect();
     gain?.disconnect();
+    pan?.disconnect();
     resolveCompleted(played);
     if (played) onEnded?.();
   };
@@ -803,9 +828,10 @@ export function beginCreatureVoiceStream(
       }
       analyser.getByteTimeDomainData(waveform);
       const now=context!.currentTime;
+      if (speakingMoment.fieldPosition) placeVoice(now);
       while (accents.length && accents[0]!.until<=now) accents.shift();
       const accent=accents[0];
-      readSpeechFrame(frame,waveform,context!.sampleRate,delivery?.presence ?? 1,neural.mouthResponse,
+      readSpeechFrame(frame,waveform,context!.sampleRate,1,neural.mouthResponse,
         accent ? accent.until-now : 0,accent?.ending ?? 0);
       mouth(frame.openness,frame);
       animationFrame = requestAnimationFrame(animate);
@@ -860,7 +886,8 @@ export function beginCreatureVoiceStream(
     filter.Q.value = resonance?.focus ?? .72;
     filter.gain.value = (neural.pitch - 1) * 28 + (delivery?.air ?? 0) + (resonance?.air ?? 0);
     gain = context.createGain();
-    gain.gain.value = neural.volume * (delivery?.presence ?? 1);
+    if (speakingMoment.fieldPosition) pan = context.createStereoPanner?.();
+    placeVoice(context.currentTime);
     if (resonance) {
       warmth = context.createBiquadFilter();
       warmth.type = "peaking";
@@ -868,10 +895,14 @@ export function beginCreatureVoiceStream(
       warmth.Q.value = .88;
       warmth.gain.value = resonance.warmthDb;
       filter.connect(warmth);
-      warmth.connect(gain);
-    } else filter.connect(gain);
-    gain.connect(analyser);
-    analyser.connect(context.destination);
+      warmth.connect(analyser);
+    } else filter.connect(analyser);
+    // Meter articulation before distance, panning and volume changes.
+    analyser.connect(gain);
+    if (pan) {
+      gain.connect(pan);
+      pan.connect(context.destination);
+    } else gain.connect(context.destination);
     return { context, analyser, filter, gain };
   };
 

@@ -15,6 +15,11 @@ export type WildsJourneyPanelMemory = Readonly<{
 }>;
 
 export type WildsJourneyPanelProps = Readonly<{
+  visit?: {
+    label: string;
+    detail: string;
+    actions: readonly {label: string; run: () => void}[];
+  };
   vision?:{title:string;prompt:string;hint?:string;onTrack?:()=>void;onBuild:()=>void};
   step: WildsNextStep;
   companionName?: string;
@@ -26,7 +31,7 @@ export type WildsJourneyPanelProps = Readonly<{
   canRest?: boolean;
 }>;
 
-export function WildsJourneyPanel({ vision,step, companionName, memories, home, onAction, onReturnHome, onRest, canRest = false }: WildsJourneyPanelProps) {
+export function WildsJourneyPanel({ visit, vision,step, companionName, memories, home, onAction, onReturnHome, onRest, canRest = false }: WildsJourneyPanelProps) {
   const recent = [...memories].sort((a, b) => b.timestamp - a.timestamp).slice(0, 5);
   return <section className={styles.journey} aria-label="Your shared journey">
     {vision && <section className={styles.home} aria-label="Dream inspiration">
@@ -37,6 +42,13 @@ export function WildsJourneyPanel({ vision,step, companionName, memories, home, 
         <button type="button" onClick={vision.onBuild}>Preview idea</button>
       </div>
     </section>}
+    {visit && <section className={styles.visit} aria-label="My home">
+      <span className={styles.eyebrow}>Home</span>
+      <h4>{visit.label}</h4>
+      <p>{visit.detail}</p>
+      <div className={styles.actions}>{visit.actions.map(action =>
+        <button key={action.label} type="button" onClick={action.run}>{action.label}</button>)}</div>
+    </section>}
     <span className={styles.eyebrow}>Your next adventure</span>
     <h3 className={styles.title}>{step.title}</h3>
     <p className={styles.reason}>{step.reason}</p>
@@ -45,10 +57,10 @@ export function WildsJourneyPanel({ vision,step, companionName, memories, home, 
     {step.action !== "explore" && <div className={styles.actions}><button type="button" onClick={() => onAction("explore")}>Find a discovery instead</button></div>}
 
     {home && <section className={styles.home} aria-label="Your home">
-      <div><span className={styles.eyebrow}>A place to return to</span><h4>{home.label}</h4>
+      <div><span className={styles.eyebrow}>{visit ? "Rest stop" : "A place to return to"}</span><h4>{home.label}</h4>
         <p>{Number.isFinite(home.distance) ? `${Math.round(Math.max(0, home.distance))} m away` : "Beyond the local map"}{canRest ? " · Close enough to rest" : " · Rest when you arrive"}</p></div>
       <div className={styles.actions}>
-        {onReturnHome && <button type="button" onClick={onReturnHome}>Find home</button>}
+        {onReturnHome && <button type="button" onClick={onReturnHome}>{visit ? "Find shelter" : "Find home"}</button>}
         {onRest && <button type="button" onClick={onRest} disabled={!canRest}>Rest together</button>}
       </div>
     </section>}

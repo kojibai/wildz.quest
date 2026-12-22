@@ -1,3 +1,6 @@
+import { worldCoordinate } from "./wilds-world-frame";
+import { Bookmark, House, MapPinPlus } from "lucide-react";
+import type { SavedPlace } from "./wilds-saved-places";
 import Link from "next/link";
 import { useState } from "react";
 import { Icons } from "@/components/icons";
@@ -22,7 +25,9 @@ const cityChange: Partial<Record<WildsCityCommand["type"], string>> = {
   "city.proposal.vote": "Council activity"
 };
 
-export function WildsAtlasDirectory({ tab, onTabChange, landmarks, projection, crewMarkers, communities, cities = [], onLandmark, onCity, onPoint, canInspect }: {
+export function WildsAtlasDirectory({ places, onMarkHere, tab, onTabChange, landmarks, projection, crewMarkers, communities, cities = [], onLandmark, onCity, onPoint, canInspect }: {
+  places?: readonly SavedPlace[];
+  onMarkHere?: () => void;
   tab: WildsAtlasDirectoryTab;
   onTabChange: (tab: WildsAtlasDirectoryTab) => void;
   landmarks: readonly WildsLandmarkDefinition[];
@@ -45,6 +50,18 @@ export function WildsAtlasDirectory({ tab, onTabChange, landmarks, projection, c
     </div>
     <div className="wilds-atlas-inspector-scroll" key={tab}>
       {tab === "places" ? <>
+        {(onMarkHere || !!places?.length) && <>
+          <h3 tabIndex={-1}>My places</h3>
+          <ul className="wilds-atlas-directory-list">
+            {onMarkHere && <li><button type="button" onClick={onMarkHere}><strong>Mark where I am</strong><MapPinPlus size={17}/></button></li>}
+            {places?.map(({position,label,home})=><li key={position.x+"/"+position.z}>
+              <button type="button" onClick={()=>onPoint(label,position)}>
+                <span><strong>{label}</strong><small>{home && "Home · "}X {worldCoordinate(position,"x")} · Z {worldCoordinate(position,"z")}</small></span>
+                {home ? <House size={17}/> : <Bookmark size={16}/>}
+              </button>
+            </li>)}
+          </ul>
+        </>}
         <h3 tabIndex={-1}>Charted places</h3>
         {landmarks.length ? <ul className="wilds-atlas-directory-list">
           {landmarks.map(landmark => <li key={landmark.id}>

@@ -99,7 +99,7 @@ export function createWorldCreationController(input: WorldCreationControllerInpu
       if (closed || !world || world.worldId !== plan.worldId || scope.worldId !== plan.worldId || scope.spaceId !== plan.spaceId
         || plan.sourceHead !== creationWorldSourceHead(world) || !verifyCreationPlan(plan)) return 'The world changed. Prepare this placement again before building.';
       const selected = context ?? input.compileContext(plan) ?? undefined;
-      try { assertWorldCreationPlacement(world, plan, definition && selected ? groundCreationCompileContext(definition, selected) : selected); return null; }
+      try { assertWorldCreationPlacement(world, plan, definition && selected ? groundCreationCompileContext(definition, { ...selected, pose: plan.pose }) : selected, scope.ownerId); return null; }
       catch (error) { return creationPlacementMessage(error instanceof Error ? error.message : 'This placement could not be checked. Try moving it.'); }
     },
     async restore() {

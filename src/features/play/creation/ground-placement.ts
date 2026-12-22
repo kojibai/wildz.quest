@@ -18,6 +18,29 @@ function groundSolids(solids: readonly CreationSolid[]) {
   const bottom = Math.min(...solids.map(solid => solid.center.y - solid.halfExtents.y));
   return { bottom, solids: solids.filter(solid => solid.center.y - solid.halfExtents.y <= bottom + .025) };
 }
+// Keep the admitted instance and head in the existing physical context.
+// This reference requests a floor check. Only the held world can supply it.
+const FLOOR_CHUNK = 'wildz.creation.floor-support.v1';
+export function creationFloorReference(context: CreationCompileContext) {
+  return context.physical.find(chunk => chunk.chunkId === FLOOR_CHUNK);
+}
+
+function covers(base: CreationSolid, foot: CreationSolid, centerOnly = false) {
+  const dx = foot.center.x - base.center.x, dz = foot.center.z - base.center.z;
+  const c = Math.cos(base.yaw), s = Math.sin(base.yaw);
+  if (centerOnly) return Math.abs(dx*c-dz*s) <= base.halfExtents.x && Math.abs(dx*s+dz*c) <= base.halfExtents.z;
+  const u = Math.abs(Math.cos(foot.yaw-base.yaw)), v = Math.abs(Math.sin(foot.yaw-base.yaw));
+  const { x, z } = foot.halfExtents;
+  return Math.abs(dx*c-dz*s) + x*u + z*v <= base.halfExtents.x + .00001
+    && Math.abs(dx*s+dz*c) + x*v + z*u <= base.halfExtents.z + .00001;
+}
+
+export function creationFloorSupports(solids: readonly CreationSolid[], bases: readonly CreationSolid[]) {
+  const footing = groundSolids(solids);
+  return footing.solids.length > 0 && footing.solids.every(foot => bases.some(base =>
+    Math.abs(base.center.y + base.halfExtents.y - footing.bottom) <= .00001 && covers(base, foot)));
+}
+
 function definitionSolids(definition: CreationDefinition, pose: CreationPose): readonly CreationSolid[] {
   const poses = new Map<string, CreationPose>(), nodes = new Map(definition.nodes.map(node => [node.id, node]));
   const nodePose = (id: string): CreationPose => {
@@ -47,13 +70,42 @@ export function groundCreationCompileContext(
   // and ordinary physical collision checks remain the placement contract.
   if (definition.nodes.some(node => node.behaviors.some(behavior => behavior.id === 'tool' || behavior.id === 'weapon')))
     return { ...context, physical: context.physical.filter(chunk => chunk.chunkId !== CREATION_TERRAIN_SUPPORT_CHUNK_ID && chunk.chunkId !== CREATION_TERRAIN_CLEARANCE_CHUNK_ID) };
+  const footing = groundSolids(definitionSolids(definition, context.pose));
+  if (!footing.solids.length) return context;
+  // A building surface is independent of earth grading. Select only the
+  // current storey and never clear vegetation or buy a second foundation.
+  let support: CreationCompileContext['physical'][number] | undefined;
+  let distance = .26, surface = 0, supportedCenter = false;
+  for (const chunk of context.physical) {
+    if (!chunk.instanceId || chunk.instanceId === context.evolution?.instanceId) continue;
+    for (const base of chunk.solids) {
+      const top = base.center.y + base.halfExtents.y, gap = Math.abs(top - footing.bottom);
+      if (gap > distance || !covers(base, footing.solids[0], true)) continue;
+      supportedCenter = true;
+      if (!covers(base, footing.solids[0])) continue;
+      if (!footing.solids.every(foot => context.physical.some(part => part.instanceId === chunk.instanceId &&
+        part.solids.some(other => Math.abs(other.center.y + other.halfExtents.y - top) <= .00001 && covers(other, foot))))) continue;
+      support = chunk;
+      surface = top;
+      distance = gap;
+    }
+  }
+  // An overhanging preview must not drop through a storey to the earth.
+  // Keep its pose for the ordinary terrain / overlap checks to reject.
+  if (supportedCenter && !support) return context;
+  if (support && (!context.evolution || distance <= .00001)) {
+    const reference = {chunkId:FLOOR_CHUNK,instanceId:support.instanceId,head:support.head,terrain:[],solids:[],walkable:[],portals:[]};
+    const physical = context.physical.map(chunk => chunk.chunkId === CREATION_TERRAIN_SUPPORT_CHUNK_ID ||
+      chunk.chunkId === CREATION_TERRAIN_CLEARANCE_CHUNK_ID ? reference : chunk);
+    const pose = context.evolution ? context.pose : {...context.pose,position:{...context.pose.position,
+      y:Math.round((context.pose.position.y + surface - footing.bottom)*1e6)/1e6}};
+    return {...context,physical,pose};
+  }
   if (creationClearsNaturalScenery(context)) context = {...context, physical: context.physical.map(chunk => {
     const solids = chunk.solids.filter(solid => !isWildsNaturalSceneryId(solid.id));
     return solids.length === chunk.solids.length ? chunk : {...chunk, solids};
   })};
   if (context.evolution) return context;
-  const footing = groundSolids(definitionSolids(definition, context.pose));
-  if (!footing.solids.length) return context;
   const contact = sampleWildsBuildGround(context.pose.position.x, context.pose.position.z,context.pose.position.origin);
   const target = contextGroundY(context, contact.elevation);
   // The chat preview picks X/Z and yaw. A tap or restored draft can carry a

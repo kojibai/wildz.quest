@@ -186,14 +186,16 @@ test('a levelled preview becomes the saved placement pose before build or reload
 
 const pulse = '2026-10-10T12:00:00.000Z';
 function paidHouse(position: { x: number; y: number; z: number }, terrainSupport: boolean | 'clear-scenery' = true,
-  shape: CreationShape = { kind: 'shell', width: 2, height: 2.2, depth: 2, thickness: .03, doorway: { width: .9, height: 1.9 } }, materialCount = 1) {
+  shape: CreationShape = { kind: 'shell', width: 2, height: 2.2, depth: 2, thickness: .03, doorway: { width: .9, height: 1.9 } }, materialCount = 1, upstairs = false) {
   const resources = Array.from({ length: materialCount > 1 ? 100 : 25 }, (_, index) => projectWildsResourceRegion(index - 12, 0)).flat().filter(source => source.kind === 'timber').slice(0, materialCount);
   const harvested = resources.map(source => createWildsMaterialHarvest({ source, current: initialWildsHarvestedSourceState(source), ownerReceizId: 'owner', actorPosition: source.position, kaiUPulse: 10 }));
   const original = { ...initialWildsWorldProjection(), materialLots: Object.fromEntries(harvested.map(item => [item.lot.lotId, item.lot])), harvestedSources: Object.fromEntries(harvested.map((item, index) => [resources[index].sourceId, item.source])) };
   const card = sealCollectedCard({ capturedAt: pulse, encounterId: 'mountain-house-crew', formId: 'mintcub-1', ownerReceizId: 'owner' });
   const condition = emptyAdventureCondition(card.id);
   const node = house().definition.nodes[0];
-  const definition = creationDefinitionFixture({ nodes: [{ ...node, shape }] });
+  const definition = creationDefinitionFixture({ nodes: [{ ...node, shape }, ...(upstairs ? [{
+    ...node, id:'upstairs',shape, supports:[node.id],pose:{position:{x:0,y:shape.height,z:0},yaw:0}
+  }] : [])] });
   const context = groundCreationCompileContext(definition, creationContextFixture({ worldId: original.worldId, spaceId: outer,
     sourceHead: creationWorldSourceHead(original), pose: { position, yaw: 0 }, budget: { timber: materialCount },
     techniques: combineCreationTechniques(projectCreationWorkers([card], { [card.id]: condition })), physical: terrainSupport ? [{...supportChunk,
@@ -469,4 +471,88 @@ for (const [caseName, neighbor] of [
   assert.equal(v2.valid, false);
   assert.ok(v2.cues.includes('blocked'));
   assert.deepEqual(v2.geometry, legacy.geometry, 'protection uses the actual final placed geometry');
+});
+
+test('companions choose the inside of a restored mountain house even against the far wall', async()=>{
+  const {createCreatureTraffic}=await import('../src/features/play/wilds-creature-traffic');
+  const {buildWildsObstacleIndex}=await import('../src/features/play/wilds-terrain-obstacles');
+  const {creationPositionIsClear}=await import('../src/features/play/creation/navigation');
+  const point={x:-751.915372,y:.603307,z:-739.954461};
+  const built=paidHouse(point,true,{kind:'shell',width:28,height:3,depth:24,thickness:.03,doorway:{width:1.2,height:2.2}},50);
+  const restored=replayWildsWorld([],checkpointWildsWorld(built.projection));
+  const source=restored.creations![built.command.instanceId],plan=compileWorldCreationSource(source);
+  const runtime=prepareWildsSiteRuntime(composeWildsConstructionTerrain(
+    admitWildsDiscoveryPhysicalNeighborhood(-6,-6),projectWildsConstructionTerrain(restored)));
+  const navigation=prepareCreationNavigation([projectCreationPhysical(source.instance,source.command.definition,plan)]);
+  const cover={...buildWildsObstacleIndex(projectWildsRenderedLivingObstacles(restored)),navigation};
+  for(const direction of [-1,1])for(const size of [.82,.62,.54]){
+    const traffic=createCreatureTraffic(),radius=size*.58,height=size*1.62;
+    // The companion's usual shoulder lands on the solid front wall.
+    // Follow the explorer in and back out without skipping the doorway.
+    const crossing=createCreatureTraffic();
+    for(let i=0;i<150;i++){
+      const z=-Math.min(1.2,Math.max(-3,1.2-i*.1,(i-117)*.1));
+      const leader={x:point.x,y:point.y+(z>=0?.03:0),z:point.z-12+z};
+      const goal={x:leader.x+direction*1.08,z:leader.z+.42,y:point.y};
+      const p=crossing.move('friend',goal,radius,height,45*i,runtime,outer,cover,leader);
+      assert.ok(p);
+      assert.ok(creationPositionIsClear(navigation,outer,p,radius,height));
+      if(i===70)assert.ok(p.z>point.z-11,'left outside');
+      if(i===149)assert.ok(p.z<point.z-12-radius,'left inside');
+    }
+    let previous;
+    for(let i=0;i<85;i++){
+      const leader={x:point.x+direction*(14-Math.max(.42,2-i*.08)),y:point.y+.03,z:point.z};
+      const goal={x:leader.x+direction*1.08,z:point.z+.42,y:point.y};
+      const p=traffic.move('friend',goal,radius,height,16*i,runtime,outer,cover,leader);
+      assert.ok(p);
+      assert.ok(creationPositionIsClear(navigation,outer,p,radius,height),'body touches a wall or floor');
+      assert.ok(Math.abs(p.x-point.x)<14-radius,'outside');
+      assert.ok(Math.abs(p.y-leader.y)<.00001,'feet not on house floor');
+      if(i>65){
+        assert.ok(Math.hypot(p.x-leader.x,p.z-leader.z)>=radius+.38,'overlaps player');
+        if(previous)assert.deepEqual({x:p.x,y:p.y,z:p.z},previous);
+        previous={x:p.x,y:p.y,z:p.z};
+      }
+    }
+  }
+});
+
+test('a later bed can rest on either storey or the roof without regrading the house', async () => {
+  const base={x:-751.915372,y:.603307,z:-739.954461};
+  const built=paidHouse(base,true,{kind:'shell',width:6,height:3,depth:6,thickness:.15,doorway:{width:1.2,height:2.2}},60,true);
+  const world=replayWildsWorld([],checkpointWildsWorld(built.projection));
+  const host=world.creations![built.command.instanceId];
+  const plan=compileWorldCreationSource(host);
+  const physical=projectCreationCompilePhysical({...built.context,obstacles:[],sites:admitWildsDiscoveryPhysicalNeighborhood(-6,-6),
+    projections:[projectCreationPhysical(host.instance,host.command.definition,plan)]});
+  const bed=creationDefinitionFixture({nodes:[{...built.definition.nodes[0],id:'bed',shape:{kind:'box',width:.9,depth:2,height:.3},
+    behaviors:[{id:'bed',version:1,parameters:{}}]}]});
+  for (const height of [.15,3.15,6]){
+    const point={...plan.pose.position,y:plan.pose.position.y+height};
+    const raw={...built.context,sourceHead:creationWorldSourceHead(world),pose:{position:point,yaw:.2},physical};
+    const context=groundCreationCompileContext(bed,raw,'surface-preview');
+    const compiled=compileCreation(bed,context);
+    if(compiled.status!=='ready')throw Error(JSON.stringify(compiled.blockers));
+    assert.ok(Math.abs(compiled.plan.pose.position.y-point.y)<1e-6);
+    assert.deepEqual(groundCreationCompileContext(bed,{...raw,pose:compiled.plan.pose}),context);
+    assertWorldCreationPlacement(world,compiled.plan,context);
+    assert.throws(()=>assertWorldCreationPlacement(world,compiled.plan,context,"other"),/floor_required/);
+    const selected=selectCreationResources(Object.values(world.materialLots),context.budget,compiled.plan.requiredResources,creationWorldAvailability(world,'owner'));
+    const command:WildsCreationConstructCommand={...built.command,instanceId:'creation:indoor-bed',commandId:'creation:add-bed',
+      definition:bed,context,resources:selected.lots,planDigest:compiled.plan.digest,actorPosition:{...point,x:point.x+1.5}};
+    const admitted=new WildsWorldService({checkpoint:checkpointWildsWorld(world)}).execute(command,{actorId:'owner',canonical:true,pulse,occurredAt:pulse,uPulse:40});
+    assert.equal(admitted.constitution.result,'VALID');
+    const restored=replayWildsWorld([],checkpointWildsWorld(admitted.projection));
+    assert.equal(restored.creations![host.instance.instanceId].instance.head,host.instance.head);
+    assert.ok(Math.abs(restored.creations![command.instanceId].instance.pose.position.y-point.y)<1e-6);
+    assert.deepEqual(projectWildsConstructionTerrain(restored),projectWildsConstructionTerrain(world));
+    assert.throws(()=>assertWorldCreationPlacement(restored,compiled.plan,context),/overlap/);
+    assert.throws(()=>assertWorldCreationPlacement({...world,creations:{}},compiled.plan,context));
+    const wall={...raw,pose:{...raw.pose,position:{...point,x:point.x+2.9}}};
+    const edge = groundCreationCompileContext(bed,wall,'surface-preview');
+    assert.equal(edge.pose.position.y,point.y);
+    const invalid=compileCreation(bed,edge);
+    if(invalid.status==='ready')assert.throws(()=>assertWorldCreationPlacement(world,invalid.plan,wall));
+  }
 });

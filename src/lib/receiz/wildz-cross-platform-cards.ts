@@ -1,3 +1,4 @@
+import { yieldWildzForeground } from "../performance/wildz-foreground-yield";
 import { isVerifiedWildzCardDescendant, sameLivingOrigin } from "./wildz-card-descendant";
 import { admitLocallySealedWildsInventory } from "../../features/play/admitted-inventory";
 import { readWildzRestoreSections } from "../../features/play/card-export";
@@ -17,7 +18,7 @@ import {
 import { isLivingCardAsset, type LivingCardAsset } from "../../features/play/living-card-types";
 import type { CreatureHistoryAuthorityVerifier, CreatureRetirementAuthorityVerifier } from "../../features/play/creature-history-types";
 import {
-  verifyWildsPlayerVault,
+  verifyWildsPlayerVaultSteps,
   type WildsPlayerVaultPayload
 } from "../../features/play/wilds-player-vault";
 import { isWildzPng, splitWildzPngEnvelope } from "./wildz-png-envelope";
@@ -77,14 +78,36 @@ function isCardLike(value: unknown): value is PortableCardAsset {
       || proofKind === "receiz.wilds_living_seal.v2");
 }
 
-export function extractVerifiedWildzCards(input: {
+type ExtractionInput = {
   pngBasis: Uint8Array | null;
   verifiedPortableSnapshot: unknown | null;
   restoredVaultFiles: readonly RestoredReceizVaultFile[];
   proofObjectPayload?: WildzPortableProofObjectPayload | null;
   historyAuthorityVerifier?: CreatureHistoryAuthorityVerifier;
   retirementAuthorityVerifier?: CreatureRetirementAuthorityVerifier;
-}): WildzCrossPlatformCardExtraction {
+};
+
+export function extractVerifiedWildzCards(input: ExtractionInput): WildzCrossPlatformCardExtraction {
+  const steps = extractCardSteps(input, false);
+  let result = steps.next();
+  while (!result.done) result = steps.next();
+  return result.value;
+}
+
+export async function extractVerifiedWildzCardsCooperatively(input: ExtractionInput): Promise<WildzCrossPlatformCardExtraction> {
+  const steps = extractCardSteps(input, true);
+  let start = performance.now();
+  for (;;) {
+    const result = steps.next();
+    if (result.done) return result.value;
+    if (performance.now() - start >= 4) {
+      await yieldWildzForeground();
+      start = performance.now();
+    }
+  }
+}
+
+function* extractCardSteps(input: ExtractionInput, cooperative: boolean): Generator<void, WildzCrossPlatformCardExtraction> {
   if (input.restoredVaultFiles.length > MAX_RESTORED_FILES) throw new Error("wildz_restore_schema_unsupported");
   const restoredBytes = input.restoredVaultFiles.reduce((total, file) => total + file.bytes.byteLength, 0);
   if (restoredBytes > MAX_RESTORED_BYTES) throw new Error("wildz_restore_artifact_too_large");
@@ -193,16 +216,19 @@ export function extractVerifiedWildzCards(input: {
     rememberSchema(schemaOf(asset.proof));
   };
 
-  const rememberPlayer = (
+  function* rememberPlayer(
     candidate: WildsPlayerVaultPayload | null,
     source: Exclude<WildzCrossPlatformCardExtraction["playerSource"], null>
-  ) => {
+  ) {
     if (!candidate) return;
     try {
-      const verified = verifyWildsPlayerVault(candidate, { admitImportedCards: true });
+      const verified = yield* verifyWildsPlayerVaultSteps(candidate, { admitImportedCards: true, cooperative });
       if (!verified.ok) throw new Error(verified.errors[0]);
       if (player && player !== candidate && canonicalPortableCardJson(player) !== canonicalPortableCardJson(candidate)) throw new Error("wildz_restore_player_digest_invalid");
-      candidate.playState.inventory.forEach(admit);
+      for (const asset of candidate.playState.inventory) {
+        admit(asset);
+        if (cooperative) yield;
+      }
     } catch (error) {
       if (error instanceof Error && error.message === "wildz_restore_duplicate_card_conflict") throw error;
       throw new Error("wildz_restore_player_digest_invalid");
@@ -214,23 +240,24 @@ export function extractVerifiedWildzCards(input: {
     rememberSchema(candidate.schema);
   };
 
-  const rememberPlayerAppend = (
+  function* rememberPlayerAppend(
     candidate: WildsPlayerVaultPayload | null,
     basesById: Map<string, string>
-  ) => {
+  ) {
     if (!candidate) return;
     try {
-      const verified = verifyWildsPlayerVault(candidate, { admitImportedCards: true });
+      const verified = yield* verifyWildsPlayerVaultSteps(candidate, { admitImportedCards: true, cooperative });
       if (!verified.ok) throw new Error(verified.errors[0]);
       if (player && player !== candidate && canonicalPortableCardJson(player) !== canonicalPortableCardJson(candidate)) throw new Error("wildz_restore_player_digest_invalid");
-      candidate.playState.inventory.forEach((asset) => {
+      for (const asset of candidate.playState.inventory) {
         const base = portableCardBaseProofAsset(asset);
         if (basesById.get(base.id) === base.proof.digest) {
           admitBoundAppend(asset, basesById);
         } else {
           admit(asset);
         }
-      });
+        if (cooperative) yield;
+      }
     } catch (error) {
       if (error instanceof Error && error.message === "wildz_restore_duplicate_card_conflict") throw error;
       throw new Error("wildz_restore_player_digest_invalid");
@@ -240,7 +267,7 @@ export function extractVerifiedWildzCards(input: {
     rememberSchema(candidate.schema);
   };
 
-  const inspectPng = (bytes: Uint8Array, primary = false) => {
+  function* inspectPng(bytes: Uint8Array, primary = false) {
     const basesById = new Map<string, string>();
     let sections: ReturnType<typeof readWildzRestoreSections>;
     try {
@@ -273,12 +300,13 @@ export function extractVerifiedWildzCards(input: {
       }
       rememberSchema(verified.schema ?? null);
       admitLocallySealedWildsInventory(verified.assets);
-      verified.assets.forEach((asset) => {
+      for (const asset of verified.assets) {
         admit(asset);
         basesById.set(asset.id, asset.proof.digest);
         if (primary) primaryPngAssetIds.add(asset.id);
-      });
-      rememberPlayer(verified.player, "png");
+        if (cooperative) yield;
+      }
+      yield* rememberPlayer(verified.player, "png");
     }
 
     try {
@@ -288,7 +316,7 @@ export function extractVerifiedWildzCards(input: {
           if (!vaultDigest || append.base.vaultDigest !== vaultDigest) {
             throw new Error("wildz_restore_card_proof_invalid");
           }
-          rememberPlayerAppend(append.player, basesById);
+          yield* rememberPlayerAppend(append.player, basesById);
           continue;
         }
         if (basesById.get(append.base.assetId) !== append.base.proofDigest) {
@@ -309,11 +337,11 @@ export function extractVerifiedWildzCards(input: {
 
   const seen = new WeakSet<object>();
   let visitedNodes = 0;
-  const traverse = (
+  function* traverse(
     value: unknown,
     depth: number,
     source: "portable-snapshot" | "restored-file" | "proof-object"
-  ) => {
+  ) {
     // A verified Receiz account carries every app's history, not just a Wildz
     // Vault. Its byte bound applies to the complete signed snapshot; unrelated
     // account history must not exhaust the smaller generic Vault scan budget.
@@ -332,7 +360,7 @@ export function extractVerifiedWildzCards(input: {
         }
       }
       if (schemaOf(candidate) === "receiz.wilds_player_vault.v3") {
-        rememberPlayer(candidate as WildsPlayerVaultPayload, source);
+        yield* rememberPlayer(candidate as WildsPlayerVaultPayload, source);
         continue;
       }
       if (isCardLike(candidate)) {
@@ -346,16 +374,16 @@ export function extractVerifiedWildzCards(input: {
     }
   };
 
-  if (input.pngBasis) inspectPng(input.pngBasis, true);
+  if (input.pngBasis) yield* inspectPng(input.pngBasis, true);
   if (input.verifiedPortableSnapshot !== null) {
     if (new TextEncoder().encode(JSON.stringify(input.verifiedPortableSnapshot)).byteLength > MAX_RESTORED_BYTES) {
       throw new Error("wildz_restore_artifact_too_large");
     }
-    traverse(input.verifiedPortableSnapshot, 0, "portable-snapshot");
+    yield* traverse(input.verifiedPortableSnapshot, 0, "portable-snapshot");
   }
   if (input.proofObjectPayload) {
     if (isWildzPng(input.proofObjectPayload.bytes)) {
-      inspectPng(splitWildzPngEnvelope(input.proofObjectPayload.bytes).pngBasis);
+      yield* inspectPng(splitWildzPngEnvelope(input.proofObjectPayload.bytes).pngBasis);
     } else if (input.proofObjectPayload.mimeType === "application/json"
       || input.proofObjectPayload.mimeType.endsWith("+json")) {
       let parsed: unknown;
@@ -364,14 +392,14 @@ export function extractVerifiedWildzCards(input: {
       } catch {
         throw new Error("wildz_restore_schema_unsupported");
       }
-      traverse(parsed, 0, "proof-object");
+      yield* traverse(parsed, 0, "proof-object");
     } else {
       throw new Error("wildz_restore_schema_unsupported");
     }
   }
   for (const file of input.restoredVaultFiles) {
     if (isWildzPng(file.bytes)) {
-      inspectPng(splitWildzPngEnvelope(file.bytes).pngBasis);
+      yield* inspectPng(splitWildzPngEnvelope(file.bytes).pngBasis);
       continue;
     }
     if (file.mimeType === "application/json" || file.name.toLowerCase().endsWith(".json") || file.path.toLowerCase().endsWith(".json")) {
@@ -381,7 +409,7 @@ export function extractVerifiedWildzCards(input: {
       } catch {
         throw new Error("wildz_restore_schema_unsupported");
       }
-      traverse(parsed, 0, "restored-file");
+      yield* traverse(parsed, 0, "restored-file");
     }
   }
 

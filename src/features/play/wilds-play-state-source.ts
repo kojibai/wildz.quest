@@ -1,3 +1,4 @@
+import { sameWildzPlayerCoordinate } from "@/lib/receiz/wildz-player-coordinate";
 import type { PlayState } from "./game-state";
 import { idleEncounterState } from "./encounter-state";
 import { trailCard } from "./trail-card-index";
@@ -17,6 +18,12 @@ export function createWildsPlayStateSourceAdmission() {
 /** The player ledger orders movement. Same-owner discoveries accumulate across
  * admitted states, including those observed between shell publications. */
 export function retainWildsExploration(selected: PlayState, other: PlayState): PlayState {
+  // Older records predate private places. An explicitly empty list, on the
+  // other hand, means the player removed the last mark.
+  const owner = selected.explorerProgress?.ownerReceizId;
+  if (!selected.savedPlaces && owner && other.savedPlaces && sameWildzPlayerCoordinate(owner, other.savedPlaces.owner)) {
+    selected = {...selected, savedPlaces: other.savedPlaces};
+  }
   if (selected.explorationAtlas === other.explorationAtlas) return selected;
   const explorationAtlas = mergeWildsExplorationAtlases(selected.explorationAtlas, other.explorationAtlas);
   return explorationAtlas === selected.explorationAtlas ? selected : { ...selected, explorationAtlas };
@@ -25,7 +32,11 @@ export function retainWildsExploration(selected: PlayState, other: PlayState): P
 /** Background collection/profile updates cannot relocate an active player.
  * Explicit restores enter through their own handler or a new campaign identity. */
 export function retainWildsLocalPosition(incoming: PlayState, current: PlayState): PlayState {
-  return { ...retainWildsExploration(incoming, current), player: current.player, siteSpace: current.siteSpace, partyTravelRevision: current.partyTravelRevision };
+  const places = current.savedPlaces;
+  const owner = incoming.explorerProgress?.ownerReceizId;
+  return { ...retainWildsExploration(incoming, current),
+    ...(places && owner && sameWildzPlayerCoordinate(owner, places.owner) ? {savedPlaces: places} : {}),
+    player: current.player, siteSpace: current.siteSpace, partyTravelRevision: current.partyTravelRevision };
 }
 
 /** Only player actions advance the player ledger; world observations and export

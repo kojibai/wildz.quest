@@ -1,3 +1,4 @@
+import { encodeWildsCanvasPng } from "./wilds-canvas-png";
 import { renderWildsCollectibleArt } from "./wilds-collectible-art";
 import { journalMedia, type JournalBook } from "./wilds-journal-book";
 import { pageTitles } from "./wilds-journal";
@@ -158,7 +159,7 @@ export async function journalJacket(jacket:Jacket){
   canvas.width=1080;canvas.height=1440;
   try {
     await drawJournalCover(canvas,jacket);
-    const image=await new Promise<Blob>((ok,fail)=>canvas.toBlob(b=>b?ok(b):fail(Error("Cover unavailable.")),"image/png"));
+    const image=await encodeWildsCanvasPng(canvas,"Cover unavailable.");
     return new Uint8Array(await image.arrayBuffer());
   }finally{canvas.width=canvas.height=0;}
 }
@@ -218,7 +219,7 @@ export async function memoryCover(book:JournalBook){
     image.src=url;
     await image.decode();
     drawJournalPrint(canvas,image,book.author,book.title,page.at,page.name);
-    const imageFile=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("Photo unavailable.")),"image/png"));
+    const imageFile=await encodeWildsCanvasPng(canvas,"Photo unavailable.");
     return new Uint8Array(await imageFile.arrayBuffer());
   }finally{
     URL.revokeObjectURL(url);canvas.width=canvas.height=0;

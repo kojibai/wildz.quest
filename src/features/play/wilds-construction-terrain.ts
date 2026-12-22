@@ -11,7 +11,7 @@ import { constructionGeometryForCollections } from './wilds-construction-neighbo
 import { wildsMountainFieldValue, WILDS_DISCOVERY_SITE_REGION_SIZE, type WildsMountainField, type WildsDiscoveryPhysicalNeighborhood } from './wilds-discovery-sites';
 import type { CreationSolid } from './creation/geometry';
 import { projectCreationPhysical } from './creation/projection';
-import { creationUsesTerrainSupport, creationClearsNaturalScenery } from './creation/ground-placement';
+import { creationFloorReference, creationUsesTerrainSupport, creationClearsNaturalScenery } from './creation/ground-placement';
 import { frameHeight } from './wilds-addressed-terrain';
 import { constructionProofDigest, freezeConstructionProof } from './wilds-construction-project';
 import { canonicalPortableCardJson } from './portable-card';
@@ -124,7 +124,7 @@ function projectWildsConstructionTerrainUncached(world: WildsWorldProjection,ori
   const pads: WildsConstructionTerrainPad[] = [], protectedPads: WildsConstructionTerrainPad[] = [];
   const creations = projectWildsCreationPersistence(world).creations;
   for (const source of Object.values(creations)) {
-    if (!creationSupportsTerrain(source)) continue;
+    if (!creationSupportsTerrain(source) || creationFloorReference(source.command.context)) continue;
     const delta = creationFrameOffset(source.instance.pose.position,origin);
     if (!delta) continue;
     const plan = compileWorldCreationSource(source);

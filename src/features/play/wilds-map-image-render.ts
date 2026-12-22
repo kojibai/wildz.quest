@@ -1,3 +1,4 @@
+import { encodeWildsCanvasPng } from "./wilds-canvas-png";
 import { caveName, drawCaveChart } from "./wilds-cave-chart";
 import { embedWildsMapInPng } from "./wilds-map-image";
 import { wildsExplorationBounds, wildsExplorationContainsWorld, type WildsExplorationAtlas } from "./wilds-exploration-atlas";
@@ -127,8 +128,7 @@ export async function renderWildsMapImage(atlas: WildsExplorationAtlas): Promise
 
 async function encodeMap(canvas:HTMLCanvasElement,atlas:WildsExplorationAtlas) {
   // Release WebKit's backing store as soon as the encoder has its copy.
-  const image = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob =>
-    blob ? resolve(blob) : reject(new Error("Could not save the map image.")), "image/png"))
+  const image = await encodeWildsCanvasPng(canvas,"Could not save the map image.")
     .finally(()=>{canvas.width = canvas.height = 0;});
   const bytes = embedWildsMapInPng(new Uint8Array(await image.arrayBuffer()), atlas);
   return new Blob([bytes.slice().buffer], { type: "image/png" });

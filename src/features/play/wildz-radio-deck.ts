@@ -111,7 +111,9 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
     if(!graph)return;
     const param=graph.gain.gain,now=graph.context.currentTime;
     param.cancelScheduledValues(now);
-    param.setTargetAtTime(onAir ? level()*(speaking ? .22 : 1) : 0,now,speaking ? .035 : .095);
+    // Keep the music audible through conversation and ease it back in
+    // across short breaths. Both decks share this one fader.
+    param.setTargetAtTime(onAir ? level()*(speaking ? .34 : 1) : 0,now,speaking ? .055 : .18);
   }
   function memory(slot:Channel):SongMemory|undefined{
     if(!slot.song)return;

@@ -1,3 +1,4 @@
+import { restorePlaces, type SavedPlaces } from "./wilds-saved-places";
 import { carryWorldPoint, worldDistance, readWorldPoint, gridPoint, FRAME_EDGE, type WorldPoint } from "./wilds-world-frame";
 import { creationFrameOffset, offsetCreationProjection } from "./creation/frame";
 import { frameHeight } from "./wilds-addressed-terrain";
@@ -279,6 +280,7 @@ export type PlayState = {
   ownedWorldAdditions: WildsOwnedWorldAdditions;
   lastSearchPoint: WorldPoint | null;
   player: WorldPoint;
+  savedPlaces?: SavedPlaces;
   explorationAtlas: WildsExplorationAtlas;
   siteSpace: WildsSiteSpaceState;
   pendingSyncAssetIds: string[];
@@ -905,6 +907,7 @@ function restorePlayStateSource(
     return withWorldProgress({
       ...fallback,
       ...saved,
+      ...(saved.savedPlaces !== undefined ? {savedPlaces: foreignExplorer ? undefined : restorePlaces(saved.savedPlaces, explorerOwner)} : {}),
       ...(foreignExplorer && saved.beanPurchases ? {beanPurchases: undefined} : {}),
       beans: foreignExplorer ? fallback.beans : restoreWildsTrailResourceBalance(saved.beans, fallback.beans),
       fusionSparks: foreignExplorer ? fallback.fusionSparks : restoreWildsTrailResourceBalance(saved.fusionSparks, fallback.fusionSparks),

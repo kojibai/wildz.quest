@@ -47,6 +47,15 @@ test("explicit Map Save retains the requested atlas while later discovery warmup
   const atlas = (label: string): WildsExplorationAtlas => ({ version: 1, rows: [], siteKeys: [label] });
   const onImport = () => {};
   try {
+    const hidden = atlas("restored");
+    panel.render({ atlas: hidden, onImport, active: false }); panel.flushEffects(); paint();
+    panel.render({ atlas: hidden, onImport, active: true }); panel.flushEffects();
+    panel.render({ atlas: hidden, onImport, active: false }); panel.flushEffects(); paint();
+    for (let i = 0; i < 100; i++) {
+      panel.render({ atlas: atlas("walk-" + i), onImport, active: false }); panel.flushEffects(); paint();
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(built, [], "hidden updates and closing before paint cannot start an export");
     panel.render({ atlas: atlas("old"), onImport }); panel.flushEffects(); paint(); await firstStarted;
     const requested = atlas("requested");
     const tree = panel.render({ atlas: requested, onImport }); panel.flushEffects();

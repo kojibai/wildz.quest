@@ -281,9 +281,14 @@ it("crossing a doorway filters the ambience without restarting any sources",asyn
   assert.ok(initial>=2);
   for(let i=0;i<100;i++)await runtime.setScene({...scene,underRoof:true});
   await runtime.setScene(scene);
+  const cave=projectWildsAudioScene({...scene,underground:true});
+  assert.equal(cave.underRoof,undefined);
+  await runtime.setScene(cave);
+  await runtime.setScene(cave);
+  await runtime.setScene(scene);
   assert.equal(starts,initial);
   assert.equal(filters,1);
-  assert.deepEqual(frequencies,[1650,20000]);
+  assert.deepEqual(frequencies,[1650,20000,1650,20000]);
   await runtime.destroy();
   assert.equal(disconnected,1);
 });

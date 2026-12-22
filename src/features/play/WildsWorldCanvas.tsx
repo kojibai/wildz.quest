@@ -140,7 +140,7 @@ import {
 } from "@/features/play/wilds-night-readability";
 import { projectWildsTerrainActorPosition, writeWildsTerrainActorPosition } from "@/features/play/wilds-terrain-rendering";
 import { wildsEncounterActorLocomotion, writeWildsEncounterActorOuterFrame, type WildsEncounterLayer } from "@/features/play/wilds-layered-encounters";
-import type { WildsAquaticPresentation } from "@/features/play/wilds-aquatic-presentation";
+import { WILDS_SITE_SWIM_DEPTH, type WildsAquaticPresentation } from "@/features/play/wilds-aquatic-presentation";
 import {
   createWildsAerialRuntimeResult,
   writeWildsAerialRuntimeStep,
@@ -668,6 +668,8 @@ function WildsScene({
   const handSocket = useMemo(() => ({lens, torch}), []);
   const normalizedVisualSettings = useMemo(() => normalizeWildsVisualSettings(visualSettings), [visualSettings]);
   const interior = siteSpace.spaceId !== "wildz.space.outer.v1";
+  const hasSky = useRef(!interior);
+  useLayoutEffect(()=>{ if(!interior) hasSky.current=true; },[interior]);
   const caveLight = interior && (activeCapabilityFamily === "light" || !!trailLight?.hand);
   const room = useRef(Number(underRoof));
   useFrame((_,dt) => { room.current = roomBlend(room.current, underRoof, dt); }, -2);
@@ -737,8 +739,7 @@ function WildsScene({
   const wings=look?.wings;
   const wingBonusPercent=useMemo(()=>wings?craftsmanship(wings).flightBonusPercent:0,[wings]);
   const activeAppearance = useMemo(() => activeAsset ? projectCardKaiAppearance(activeAsset) : null, [activeAsset]);
-  const swimming = (siteSpace.spaceId === "wildz.space.outer.v1" ? aquaticPresentation.mode === "swim" : siteSpace.flooded)
-    && aerialCapabilities.includes("swim");
+  const swimming = aquaticPresentation.scubaVisible && aerialCapabilities.includes("swim");
   const sleepingBed = useMemo(() => {
     const marker = state.playerBedRest;
     if (!livingWorld || !marker || state.playerBreaths?.mode !== "bed" || swimming) return null;
@@ -789,12 +790,24 @@ function WildsScene({
   );
   const crewObstacles = useMemo(() => [...WILDS_RENDERED_PHYSICAL_OBSTACLES, ...terrainObstacleNeighborhood.obstacles, ...livingPhysicalObstacles], [terrainObstacleNeighborhood, livingPhysicalObstacles]);
   const wildlifeCover = useMemo(() => ({
-    ...buildWildsObstacleIndex(crewObstacles), supports: livingStructureSupports
-  }), [crewObstacles, livingStructureSupports]);
+    ...buildWildsObstacleIndex(crewObstacles), supports: livingStructureSupports, navigation: creationNavigation
+  }), [crewObstacles, livingStructureSupports, creationNavigation]);
   const traffic = useMemo(createCreatureTraffic, []);
   const playerBattleActor = useWildsBattleActor();
   const wildBattleActor = useWildsBattleActor();
+  // Submit the actual mounted fighter's materials together before its first
+  // shadow pass. No duplicate rig, render target, draw, or uniform readback.
+  const readRenderer = useThree(store => store.get);
   const inWildBattle = !!state.battle;
+  const previousCombat = useRef(inWildBattle);
+  useLayoutEffect(() => {
+    const changed = previousCombat.current !== inWildBattle;
+    previousCombat.current = inWildBattle;
+    if (!changed) return;
+    const fighter = (inWildBattle ? wildBattleActor : playerBattleActor).node.current;
+    const { gl, scene, camera } = readRenderer();
+    if (fighter && gl.extensions.has("KHR_parallel_shader_compile")) gl.compile(fighter, camera, scene);
+  }, [inWildBattle, playerBattleActor, wildBattleActor, readRenderer]);
   const meterLayout = useMemo(() => inWildBattle ? createBattleMeterLayout() : null, [inWildBattle]);
   const battleFighterId = state.battle?.player.id;
   const playerBattleForm = useMemo(() => battleFighterId
@@ -865,7 +878,7 @@ function WildsScene({
     <MeterLayout.Provider value={battleMotion?.capsuleMotion ? null : meterLayout}>
       <color attach="background" args={[interior ? "#020304" : kaiSky]} />
       <fog attach="fog" args={[interior ? "#020304" : kaiFog, interior ? 2 : fogNear, interior ? 22 : fogFar]} />
-      {!interior && <WildsCelestialSky expression={kaiExpression} combat={!!state.battle || !!duel} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
+      {(!interior || hasSky.current) && <WildsCelestialSky paused={interior} expression={kaiExpression} combat={!!state.battle || !!duel} player={state.player} floorY={activeFloorY} celestialKey={celestialKey} qualityProfile={qualityProfile} submerged={actualCameraSubmergedRef} />}
       <WildsAtmosphere room={room} submerged={actualCameraSubmergedRef} celestialKey={celestialKey} interior={interior} caveLight={caveLight} crossing={interior && siteRuntime.physical.portals.some(p=>p.toSpaceId===siteSpace.spaceId && p.requiresSubmersion)} encounter={state.encounter} expression={kaiExpression} missionProgress={state.missionProgress} nightRig={nightRig} player={state.player} qualityProfile={qualityProfile} />
       <CameraRig camp={trailLight?.frameFire ? trailLight.fire : null} landing={landingContactRef} combat={!!state.battle} qualityReducedMotion={qualityProfile.reducedMotion} room={room} equipmentControlsRef={equipmentControlsRef} firstPerson={firstPerson} eyeHeight={eyeHeight} eyePoseRef={eyePoseRef} onExitFirstPerson={() => setFirstPerson(false)} terrainElevation={activeFloorY} actualCameraSubmergedRef={actualCameraSubmergedRef} verticalTraversalRef={verticalTraversalRef} aquaticPresentation={aquaticPresentation} onCameraHeadingChange={onCameraHeadingChange} vistaHeading={vistaHeading} siteRuntime={siteRuntime} siteSpace={siteSpace} player={state.player} />
       <WildsUnderwaterAtmosphere player={state.player} floor={activeFloorY}
@@ -1126,8 +1139,9 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
 
     const activeGroundElevation = typeof siteCollision.floorY === "number" && Number.isFinite(siteCollision.floorY) ? siteCollision.floorY : groundElevation;
     const activeWaterSurfaceY = typeof siteCollision.waterSurfaceY === "number" && Number.isFinite(siteCollision.waterSurfaceY) ? siteCollision.waterSurfaceY : aquaticPresentation.waterSurfaceY;
-    const siteFlooded = siteCollision.flooded && activeGroundElevation <= activeWaterSurfaceY + .05
-      && (siteInterior || activeWaterSurfaceY - activeGroundElevation > 1.35);
+    const siteFlooded = siteCollision.flooded && Number.isFinite(siteCollision.waterSurfaceY)
+      && activeWaterSurfaceY - activeGroundElevation > WILDS_SITE_SWIM_DEPTH
+      && (!siteInterior || aquaticPresentation.scubaVisible);
     const aerialInput = runtimeStep.current;
     aerialInput.weatherLoad = 0;
     if (!siteInterior && runtime.current.mode !== "ground") {
@@ -1157,7 +1171,7 @@ function AerialPlayerFrame({ animatedSteps, sceneFloorY, running, presenceMotion
     const advanced = writeWildsAerialRuntimeStep(runtime.current, aerialInput, runtimeResult.current);
     let layer = runtime.current.mode !== "ground"
       ? "air" as const
-      : (siteFlooded || aquaticPresentation.mode === "swim") && hasSwim
+      : (siteFlooded || (!siteInterior && aquaticPresentation.mode === "swim")) && hasSwim
         ? "water" as const
         : "ground" as const;
     const verticalInput = verticalStep.current;
@@ -1590,6 +1604,11 @@ function useCrewFollower(input: {
       const place = !follow.initialized || distance >= 3 || moved >= 3 || !current.enabled;
       const planted = !grounded || !!targetFloor.current.perch || now >= follow.movingUntil;
       writeWildsShoulderPresentation(gait.current, local, moved, delta, place, planted);
+      // A filtered shoulder can lag behind its swept body by 18 cm. At
+      // walls and ledges keep the exact foothold, still easing yaw and stride.
+      if ("constrained" in point && point.constrained) {
+        gait.current.x=local.x; gait.current.y=local.y; gait.current.z=local.z;
+      }
       group.current.position.set(gait.current.x, gait.current.y, gait.current.z);
       follow.initialized = true;
       resetPresentation.current = true;
@@ -2407,6 +2426,7 @@ function CameraRig({ camp, landing, combat, qualityReducedMotion, room, equipmen
       const projection = cameraProjection.current;
       let activeAquatic = aquaticPresentation;
       if (wildsSiteRuntimeCameraIsFlooded(siteCamera) && siteWorldY <= siteCamera.waterSurfaceY + .05
+        && (siteSpace.spaceId === "wildz.space.outer.v1" || aquaticPresentation.cameraSubmersionAllowed)
         && !(traversal.layer === "air" && traversal.worldY > siteCamera.waterSurfaceY)) {
           const siteAquatic = siteAquaticRef.current;
           siteAquatic.terrainElevation = siteCamera.floorY;

@@ -19548,7 +19548,7 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
 
 .wilds-cave-chart {
   position:absolute; inset:calc(var(--wildz-atlas-top-inset,0px) + 94px) 12px max(18px, env(safe-area-inset-bottom)); margin:auto;
-  max-width:640px; display:grid; grid-template-rows:auto minmax(0,1fr) auto auto;
+  max-width:640px; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto auto;
   background:radial-gradient(ellipse at center,#183932,#06171d 74%); border-radius:24px;
   border:1px solid #9de1c842; color:#c9e3d8; padding:12px; gap:10px; text-align:center;
 }
@@ -19556,9 +19556,13 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
 .wilds-cave-chart header { z-index:1; }
 .wilds-cave-chart :is(button,select) {display:flex;align-items:center;justify-content:center;gap:7px;min-width:44px;min-height:44px;border-radius:18px;background:#15433999;color:#e1fff1;border:1px solid #a4ffde3d;padding:0 12px;font:600 13px system-ui;}
 .wilds-cave-chart button:disabled {opacity:.45}
-.wilds-cave-chart small {font:500 11px system-ui;}
-.wilds-chart-scroll {overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;align-content:safe center}
-.wilds-chart-scroll canvas { display:block;max-width:none;touch-action:pan-x pan-y; }
+.wilds-cave-chart small {font:500 12px system-ui; color:#cce4dd; display:flex; flex-wrap:wrap; justify-content:center; gap:4px 12px;}
+.wilds-cave-chart small span:first-child {color:#ffdf91}
+.wilds-cave-chart small span+span {color:#a5ffdc}
+.wilds-cave-terrain {display:block; min-width:0; min-height:0; width:100%; height:100%; border-radius:16px; background:radial-gradient(ellipse,#14333a66,#031118bf); box-shadow:inset 0 0 0 1px #b1ecd921;touch-action:none;cursor:grab;}
+.wilds-cave-terrain:active {cursor:grabbing}
+.wilds-cave-chart footer button {padding:0 8px;justify-content:center}
+@media(max-width:359px){.wilds-cave-chart footer {gap:2px}.wilds-cave-chart footer button {padding:0 4px}}
 
 .wilds-stage :is(.wildz-reference-home,.wilds-left-instrument-home,.wilds-map-status-home,.wildz-tools-home) button:not(.wilds-world-tools-trigger,[style*="touch-action"]) {
   touch-action:manipulation;
@@ -19791,3 +19795,13 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
 @media (prefers-reduced-motion: reduce) {
   .wilds-audio-settings > summary[data-playing="true"] svg { animation:none; }
 }
+
+.wilds-atlas-wonder.wilds-saved-marker { color:#aaffd4; filter:drop-shadow(0 2px 4px #061a1b83); }
+.wilds-place-editor { margin:0 0 8px; color:#aef5d6; font-size:13px; }
+.wilds-place-editor summary,.wilds-place-editor label { display:inline-flex; align-items:center; gap:7px; min-height:40px; font-weight:700; cursor:pointer; }
+.wilds-place-editor summary::-webkit-details-marker { display:none; }
+.wilds-place-editor form { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.wilds-place-editor input[type=text] { flex:1 0 100%; box-sizing:border-box; width:100%; min-width:0; background:#061c1fb0; border:1px solid #92ecc85c; border-radius:12px; font:inherit; font-size:16px; color:#f0fff5; padding:10px; }
+.wilds-place-editor input[type=checkbox] { width:18px; height:18px; accent-color:#90ebc9; }
+.wilds-place-editor label { margin-right:auto; }
+.wilds-place-editor button[type=submit] { color:#082921; background:#9bf1cd; }

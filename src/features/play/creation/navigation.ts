@@ -1,16 +1,76 @@
 import type {CreationPhysicalProjection} from './projection';
 import type {CreationPoint} from './types';
-import type {CreationSolid,CreationSurface} from './geometry';
+import type {CreationConnection,CreationSolid,CreationSurface} from './geometry';
 import { WILDS_PLAYER_BODY_HEIGHT as HEIGHT } from '../wilds-player-body';
 const CELL=16,STEP=.26;
-type Entry<T>=Readonly<{instanceId:string;value:T}>;
-type SpaceIndex=Readonly<{solids:Map<string,Entry<CreationSolid>[]>;surfaces:Map<string,Entry<CreationSurface>[]>}>;
+type Entry<T>=Readonly<{instanceId:string;value:T;c:number;s:number}>;
+type SpaceIndex=Readonly<{solids:Map<string,Entry<CreationSolid>[]>;surfaces:Map<string,Entry<CreationSurface>[]>;openings:Map<string,CreationConnection[]>}>;
 export type CreationNavigation=Readonly<{instanceCount:number;spaces:ReadonlyMap<string,SpaceIndex>}>;
 const key=(x:number,z:number)=>`${Math.floor(x/CELL)}:${Math.floor(z/CELL)}`;
-function insert<T extends CreationSolid|CreationSurface>(map:Map<string,Entry<T>[]>,entry:Entry<T>){const v=entry.value,c=Math.abs(Math.cos(v.yaw)),s=Math.abs(Math.sin(v.yaw)),x=c*v.halfExtents.x+s*v.halfExtents.z+.5,z=s*v.halfExtents.x+c*v.halfExtents.z+.5;const minX=Math.floor((v.center.x-x)/CELL),maxX=Math.floor((v.center.x+x)/CELL),minZ=Math.floor((v.center.z-z)/CELL),maxZ=Math.floor((v.center.z+z)/CELL);if((maxX-minX+1)*(maxZ-minZ+1)>4096)throw Error('creation_navigation_residency_required');for(let ix=minX;ix<=maxX;ix++)for(let iz=minZ;iz<=maxZ;iz++){const k=`${ix}:${iz}`,bucket=map.get(k)||[];bucket.push(entry);map.set(k,bucket);}}
-export function prepareCreationNavigation(projections:readonly CreationPhysicalProjection[]):CreationNavigation{const instances=new Map<string,string>(),spaces=new Map<string,SpaceIndex>();for(const p of projections){const previous=instances.get(p.instanceId);if(previous){if(previous!==p.head)throw Error('creation_projection_head_conflict');continue;}instances.set(p.instanceId,p.head);const index=spaces.get(p.spaceId)||{solids:new Map(),surfaces:new Map()};p.solids.forEach(value=>insert(index.solids,{instanceId:p.instanceId,value}));p.walkable.forEach(value=>insert(index.surfaces,{instanceId:p.instanceId,value}));spaces.set(p.spaceId,index);}return {instanceCount:instances.size,spaces};}
+function insert<T extends CreationSolid|CreationSurface>(map:Map<string,Entry<T>[]>,source:{instanceId:string;value:T}){
+ const v=source.value,entry={...source,c:Math.cos(v.yaw),s:Math.sin(v.yaw)};
+ const c=Math.abs(entry.c),s=Math.abs(entry.s),x=c*v.halfExtents.x+s*v.halfExtents.z+.5,z=s*v.halfExtents.x+c*v.halfExtents.z+.5;const minX=Math.floor((v.center.x-x)/CELL),maxX=Math.floor((v.center.x+x)/CELL),minZ=Math.floor((v.center.z-z)/CELL),maxZ=Math.floor((v.center.z+z)/CELL);if((maxX-minX+1)*(maxZ-minZ+1)>4096)throw Error('creation_navigation_residency_required');for(let ix=minX;ix<=maxX;ix++)for(let iz=minZ;iz<=maxZ;iz++){const k=`${ix}:${iz}`,bucket=map.get(k)||[];bucket.push(entry);map.set(k,bucket);}}
+export function prepareCreationNavigation(projections:readonly CreationPhysicalProjection[]):CreationNavigation {
+ const instances=new Map<string,string>(),spaces=new Map<string,SpaceIndex>();
+ for(const p of projections){
+  const previous=instances.get(p.instanceId);
+  if(previous){if(previous!==p.head)throw Error('creation_projection_head_conflict');continue;}
+  instances.set(p.instanceId,p.head);
+  const index:SpaceIndex=spaces.get(p.spaceId)||{solids:new Map(),surfaces:new Map(),openings:new Map()};
+  p.solids.forEach(value=>insert(index.solids,{instanceId:p.instanceId,value}));
+  p.walkable.forEach(value=>insert(index.surfaces,{instanceId:p.instanceId,value}));
+  for(const opening of p.connections){
+   const k=key(opening.position.x,opening.position.z);
+   const bucket=index.openings.get(k);
+   if(bucket)bucket.push(opening);
+   else index.openings.set(k,[opening]);
+  }
+  spaces.set(p.spaceId,index);
+ }
+ return {instanceCount:instances.size,spaces};
+}
+
+/** Follow the opening the explorer actually crossed, even after they turn.
+ * Only narrow passages need single-file travel. */
+export function crossedCreationOpening(runtime:CreationNavigation,space:string,x:number,z:number,
+  to:CreationPoint,radius:number,height:number){
+ const openings=runtime.spaces.get(space)?.openings;
+ if(!openings?.size)return;
+ for(let i=Math.floor((to.x-3)/CELL);i<=Math.floor((to.x+3)/CELL);i++){
+  for(let j=Math.floor((to.z-3)/CELL);j<=Math.floor((to.z+3)/CELL);j++){
+   for(const gate of openings.get(i+':'+j)??[]){
+    const p=gate.position;
+    if(gate.width<2*radius || gate.width>4 || gate.height<height || Math.abs(p.y-to.y)>STEP)continue;
+    const nx=Math.sin(gate.yaw),nz=Math.cos(gate.yaw);
+    const from=(x-p.x)*nx+(z-p.z)*nz, end=(to.x-p.x)*nx+(to.z-p.z)*nz;
+    if((from<0)===(end<0))continue;
+    const t=from/(from-end);
+    if(Math.abs((x-p.x+t*(to.x-x))*nz-(z-p.z+t*(to.z-z))*nx)>gate.width/2)continue;
+    const sign=end<0?-1:1;
+    return {x:p.x,z:p.z,nx:nx*sign,nz:nz*sign};
+   }
+  }
+ }
+}
 function local(v:CreationSolid|CreationSurface,p:CreationPoint){const x=p.x-v.center.x,z=p.z-v.center.z,c=Math.cos(v.yaw),s=Math.sin(v.yaw);return {x:x*c-z*s,z:x*s+z*c};}
-function floor(index:SpaceIndex,p:CreationPoint,baseY:number,radius:number){let y=baseY;for(const {value:s} of index.surfaces.get(key(p.x,p.z))||[]){const q=local(s,p);if(Math.abs(q.x)<=s.halfExtents.x+radius&&Math.abs(q.z)<=s.halfExtents.z+radius&&s.center.y<=p.y+STEP&&s.center.y>=baseY)y=Math.max(y,s.center.y);}return y;}
+// Stair flights share a bucket with rooms above and below. Reject
+// unreachable heights before doing any horizontal footprint work.
+function floor(index:SpaceIndex,p:CreationPoint,baseY:number,radius:number){
+ let y=baseY;
+ for(const {value:v,c,s} of index.surfaces.get(key(p.x,p.z))??[]){
+  if(v.center.y<=y || v.center.y>p.y+STEP)continue;
+  const x=p.x-v.center.x,z=p.z-v.center.z;
+  if(Math.abs(x*c-z*s)<=v.halfExtents.x+radius && Math.abs(x*s+z*c)<=v.halfExtents.z+radius)y=v.center.y;
+ }
+ return y;
+}
+
+/** At a threshold the leading edge of the body steps onto the deck
+ * before its centre. Use the same support as the movement sweep. */
+export function creationStandingY(runtime:CreationNavigation,spaceId:string,point:CreationPoint,ground:number,radius:number){
+ const index=runtime.spaces.get(spaceId);
+ return index ? floor(index,point,ground,radius) : ground;
+}
 
 /** Beds have a solid body. The existing spatial buckets include .5m of
  * padding, plus .1m here for the diagonal of a rotated .4m interaction rim. */
@@ -47,22 +107,27 @@ export function creationFloorSupportAt(runtime:CreationNavigation,spaceId:string
 }
 /** Circle against an oriented footprint gives rounded doorway corners and a
  * wall normal for sliding. Vertically separated floors and ceilings stay clear. */
-function contact(s:CreationSolid,p:CreationPoint,radius:number,height=HEIGHT){
+function contact({value:s,c,s:sn}:Entry<CreationSolid>,p:CreationPoint,radius:number,height=HEIGHT){
  if(p.y>=s.center.y+s.halfExtents.y-.00001||p.y+height<=s.center.y-s.halfExtents.y+.00001)return null;
- const q=local(s,p),hx=s.halfExtents.x,hz=s.halfExtents.z;
- const dx=q.x-Math.max(-hx,Math.min(hx,q.x)),dz=q.z-Math.max(-hz,Math.min(hz,q.z)),distance=Math.hypot(dx,dz);
+ const x=p.x-s.center.x,z=p.z-s.center.z,hx=s.halfExtents.x,hz=s.halfExtents.z;
+ const qx=x*c-z*sn,qz=x*sn+z*c;
+ if(Math.abs(qx)>hx+radius || Math.abs(qz)>hz+radius)return null;
+ const dx=qx-Math.max(-hx,Math.min(hx,qx)),dz=qz-Math.max(-hz,Math.min(hz,qz)),distance=Math.hypot(dx,dz);
  let nx:number,nz:number,depth:number;
  if(distance>0){if(distance>=radius-.000001)return null;nx=dx/distance;nz=dz/distance;depth=radius-distance;}
- else {const x=hx-Math.abs(q.x),z=hz-Math.abs(q.z);if(x<z){nx=q.x<0?-1:1;nz=0;depth=x+radius;}else{nx=0;nz=q.z<0?-1:1;depth=z+radius;}}
- const c=Math.cos(s.yaw),sn=Math.sin(s.yaw);
+ else {const x=hx-Math.abs(qx),z=hz-Math.abs(qz);if(x<z){nx=qx<0?-1:1;nz=0;depth=x+radius;}else{nx=0;nz=qz<0?-1:1;depth=z+radius;}}
+
  return {x:nx*c+nz*sn,z:nz*c-nx*sn,depth};
 }
-function blocked(index:SpaceIndex,p:CreationPoint,radius:number,height=HEIGHT){return (index.solids.get(key(p.x,p.z))||[]).some(({value:s})=>contact(s,p,radius,height)!==null);}
+function blocked(index:SpaceIndex,p:CreationPoint,radius:number,height=HEIGHT){
+ for(const entry of index.solids.get(key(p.x,p.z))??[])if(contact(entry,p,radius,height))return true;
+ return false;
+}
 export function creationPositionIsClear(runtime:CreationNavigation,spaceId:string,p:CreationPoint,radius=.35,height=HEIGHT){
  if(![p.x,p.y,p.z,radius,height].every(Number.isFinite)||radius<0||radius>.5||height<=0)return false;
  const index=runtime.spaces.get(spaceId);return !index||!blocked(index,p,radius,height);
 }
-export function resolveCreationMovement(runtime:CreationNavigation,spaceId:string,from:CreationPoint,to:CreationPoint,radius=.35,height=HEIGHT){
+export function resolveCreationMovement(runtime:CreationNavigation,spaceId:string,from:CreationPoint,to:CreationPoint,radius=.35,height=HEIGHT,stopAtContact=false){
  if(![from.x,from.y,from.z,to.x,to.y,to.z,radius,height].every(Number.isFinite)||radius<0||radius>.5||height<=0)throw Error('creation_movement_invalid');
  const index=runtime.spaces.get(spaceId);if(!index)return {position:to,blocked:false};
  const distance=Math.hypot(to.x-from.x,to.z-from.z),steps=Math.max(1,Math.ceil(distance/.08));
@@ -71,10 +136,15 @@ export function resolveCreationMovement(runtime:CreationNavigation,spaceId:strin
  for(let i=1;i<=steps;i++){
   const next={x:position.x+dx,y:position.y,z:position.z+dz},baseY=from.y+(to.y-from.y)*i/steps;
   next.y=floor(index,next,baseY,radius);
+  if(stopAtContact){
+   if(blocked(index,next,radius,height))return {position,blocked:true};
+   position=next;
+   continue;
+  }
   for(let pass=0;pass<4;pass++){
    let adjusted=false;
-   for(const {value:s} of index.solids.get(key(next.x,next.z))||[]){
-    const overlap=contact(s,next,radius,height);if(!overlap)continue;
+   for(const entry of index.solids.get(key(next.x,next.z))||[]){
+    const overlap=contact(entry,next,radius,height);if(!overlap)continue;
     // Recover small landing/restore overlaps without teleporting out of a large solid.
     if(overlap.depth>radius+.08)return {position,blocked:true};
     next.x+=overlap.x*(overlap.depth+.00001);next.z+=overlap.z*(overlap.depth+.00001);hit=true;adjusted=true;

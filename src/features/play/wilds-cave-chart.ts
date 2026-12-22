@@ -1,6 +1,6 @@
 import type { WildsExplorationRow } from "./wilds-exploration-atlas";
 import { gridPoint } from "./wilds-world-frame";
-import { admitWildsDiscoveryPhysicalNeighborhood, type WildsSiteSurface, wildsDiscoverySitesForRegion, WILDS_DISCOVERY_SITE_REGION_SIZE } from "./wilds-discovery-sites";
+import { type WildsSiteSurface, wildsDiscoverySitesForRegion, WILDS_DISCOVERY_SITE_REGION_SIZE } from "./wilds-discovery-sites";
 
 export function caveEntrance(key:string) {
   const [,x,z,slot] = key.split(":");
@@ -10,17 +10,6 @@ export function caveEntrance(key:string) {
   const site=wildsDiscoverySitesForRegion(cell.x,cell.z,cell.origin)[Number(slot)];
   if (site?.key!==key || site.interior.kind!=="cave") return;
   return {...(site.waterfall?.hiddenEntrance ?? site.entrance),origin:cell.origin};
-}
-
-export function caveSurvey(key:string) {
-  const entrance=caveEntrance(key);
-  if (!entrance) return;
-  const [,x,z]=key.split(":");
-  const region=gridPoint(x,z,WILDS_DISCOVERY_SITE_REGION_SIZE)!;
-  const physical=admitWildsDiscoveryPhysicalNeighborhood(region.x,region.z,region.origin);
-  const portal=physical.portals.find(p=>p.siteKey===key);
-  if(!portal)return;
-  return {door:{...portal.position,origin:region.origin},floors:physical.surfaces.filter(s=>s.spaceId===portal.toSpaceId)};
 }
 
 export function caveName(key:string) {

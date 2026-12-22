@@ -4,11 +4,13 @@ import {
   createReceizIdentityKeyFile,
   serializeReceizIdentityArtifact
 } from "@receiz/sdk";
+import { extractVerifiedWildzCards, extractVerifiedWildzCardsCooperatively } from "../src/lib/receiz/wildz-cross-platform-cards";
 import JSZip from "jszip";
 import { embedPortableVaultInPng } from "../src/features/play/card-export";
 import { createWildsPlayerVault } from "../src/features/play/wilds-player-vault";
 import { revealWildsExplorationAt, wildsExplorationContainsWorld } from "../src/features/play/wilds-exploration-atlas";
 import {
+  digestCarriedHistory,
   sealCollectedCard,
   type PortableCardAsset
 } from "../src/features/play/portable-card";
@@ -615,4 +617,29 @@ test("an older queued database save cannot rewind a later committed Kai ledger",
  assert.deepEqual(result.player, newer.player);
  const reopened = await loadWildzRestoredPlayState({ database, session });
  assert.ok(reopened && wildsExplorationContainsWorld(reopened.explorationAtlas, distant));
+});
+
+test("sliced restore keeps the exact legacy inventory and rejects a corrupt final card", async () => {
+  const player = createWildsPlayerVault({
+    playerId: "cross_platform_owner", exportedAt: "2026-07-15T13:00:00.000Z",
+    playState: initialPlayState, settings: { avatarStyle: null, movementMode: "walk", audio: {} },
+    personalEvents: [], canonicalCursor: { worldId: "wilds:global:v3", revision: 0, eventId: null }, receipts: []
+  });
+  const { payloadDigest, ...basis } = player;
+  assert.ok(payloadDigest);
+  const legacy = { ...basis, playState: { ...basis.playState, inventory: verifiedAssets(24) } };
+  const input = () => ({
+    pngBasis: null, restoredVaultFiles: [],
+    verifiedPortableSnapshot: structuredClone({ ...legacy, payloadDigest: digestCarriedHistory(legacy) })
+  });
+  const expected = extractVerifiedWildzCards(input());
+  const pending = input();
+  const result = await extractVerifiedWildzCardsCooperatively(pending);
+  assert.deepEqual(result, expected);
+  assert.equal(result.assets.length, 24);
+  assert.ok(Object.isFrozen(pending.verifiedPortableSnapshot.playState.inventory));
+  legacy.playState.inventory = structuredClone(legacy.playState.inventory);
+  legacy.playState.inventory[23]!.proof.digest = "sha256:" + "0".repeat(64);
+  assert.throws(() => extractVerifiedWildzCards(input()), /wildz_restore_player_digest_invalid/);
+  await assert.rejects(extractVerifiedWildzCardsCooperatively(input()), /wildz_restore_player_digest_invalid/);
 });

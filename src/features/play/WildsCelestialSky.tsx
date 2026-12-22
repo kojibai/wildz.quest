@@ -89,7 +89,7 @@ export function WildsCelestialSky({
   expression,
   celestialKey,
   qualityProfile,
-  player, floorY, submerged, combat
+  player, floorY, submerged, combat, paused
 }: {
   expression: KaiWorldExpression;
   celestialKey: ReturnType<typeof useWildsCelestialKey>;
@@ -97,6 +97,7 @@ export function WildsCelestialSky({
   player: { x: number; z: number };
   floorY: number;
   combat?: boolean;
+  paused?: boolean;
   submerged?: RefObject<boolean>;
 }) {
   const sky = useRef<THREE.Group>(null);
@@ -110,7 +111,7 @@ export function WildsCelestialSky({
   const mist = useMemo(() => new THREE.Color(), []);
   useFrame(({ scene, camera }, delta) => {
     if (!sky.current) return;
-    sky.current.visible = !submerged?.current;
+    sky.current.visible = !paused && !submerged?.current;
     if (!sky.current.visible) return;
     sky.current.position.copy(camera.position);
     if (scene.fog) mist.copy(scene.fog.color); else mist.set(expression.sky.horizon);

@@ -230,7 +230,7 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
     window.addEventListener("wildz-creature-mouth",animate);
     return ()=>{window.removeEventListener("wildz-creature-mouth",animate);motion.mouth=motion.end=0;};
   },[field?.talking,asset?.id,motion]);
-  useFrame((_,delta) => {
+  useFrame(({camera},delta) => {
     const settle=active && closeFire && travel==="ground" ? 1 : 0;
     if(settle || motion.settle) {
       motion.settle=THREE.MathUtils.damp(motion.settle??0,settle,settle?1.8:6,Math.min(delta,.1));
@@ -283,6 +283,14 @@ export function WildsFieldCompanion({asset, condition, actor, motion, world, sta
         voice.current = controller;
         speakFieldLine(asset.id, speaker, line.text, {
           uPulse, resonance: creatureVoiceResonance(asset), birthMomentMs: Date.parse(asset.manifest.capturedAt), fieldContext: context, temperament, phrases,
+          fieldPosition: out => {
+            const follower = actor.current;
+            if (!follower) return;
+            // Use the already rendered camera and follower transforms.
+            vector.setFromMatrixPosition(follower.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+            out.pan = .55 * vector.x / Math.max(1, Math.hypot(vector.x, vector.z));
+            out.distance = follower.position.length();
+          },
           onMouth: amount => { motion.mouth = Math.min(1, amount / Math.max(.15, volume)); },
           performance: trailDelivery(condition.fatigue, volume, line.tone, speaker.seed)
         }, controller.signal, motion, opening);

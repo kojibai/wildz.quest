@@ -5,15 +5,16 @@ import { WILDS_FAUNA_BODY } from "./wilds-fauna-contact";
 import { nearbyWildsSiteSolids, wildsMountainFootprintTop, wildsSiteRuntimeGroundY, type WildsSiteRuntimeProjection } from "./wilds-site-runtime";
 import { queryWildsObstacles, type WildsObstacleIndex } from "./wilds-terrain-obstacles";
 import { frameHeight } from "./wilds-addressed-terrain";
+import { creationFloorSupportAt, creationStandingY, creationPositionIsClear, crossedCreationOpening, hasNearbyCreationSolid, resolveCreationMovement, type CreationNavigation } from "./creation/navigation";
 import { creationFrameOffset } from "./creation/frame";
 import { sameOrigin, type WorldPoint } from "./wilds-world-frame";
 import type { WildsAnimalSpecies } from "./wilds-animal-ecology";
 
 type Point = { x: number; y: number; z: number };
-type Walk = { x:number; z:number; movingUntil:number; passing:boolean };
+type Walk = { x:number; z:number; movingUntil:number; passing:boolean; opening?:ReturnType<typeof crossedCreationOpening> };
 type Roam = Readonly<{heading:number;speed:number}>;
 type Detour = {x:number; z:number; heading:number; distance:number; retry:number; moving:boolean};
-type Body = Point & { detour?: Detour; slopeX?: number; slopeZ?: number; radius: number; height: number; at: number; side: number; turned: boolean; restingBy?: Point; walk?: Walk };
+type Body = Point & { constrained?: boolean; detour?: Detour; slopeX?: number; slopeZ?: number; radius: number; height: number; at: number; side: number; turned: boolean; restingBy?: Point; walk?: Walk };
 const rockRings=18;
 const outer = "wildz.space.outer.v1";
 const directions = [1, .707, 0, -.707, -1, -.707, 0, .707];
@@ -31,12 +32,13 @@ export function createCreatureTraffic() {
   const bodies = new Map<string,Body>();
   const cache = new WeakMap<Body, {
     x:number; z:number; runtime: WildsSiteRuntimeProjection; cover?:WildsObstacleIndex;
+    room?: {leader:Point; target:Point; slot?:Point; radius:number; height:number};
     walls: ReturnType<typeof nearbyWildsSiteSolids>; terrain: ReturnType<typeof queryWildsObstacles>;
   }>();
   let space = "", pruneAt = 0;
   let origin: WorldPoint["origin"];
   function move(id:string, goal:Readonly<Point>, radius:number, height:number, now:number, runtime:WildsSiteRuntimeProjection,
-    spaceId:string, cover?:WildsObstacleIndex & {supports?: readonly WildsStructureSupport[]}, leader?:Readonly<Point>, silhouette?:number, sleeper?:Readonly<Point>,roam?:Roam) {
+    spaceId:string, cover?:WildsObstacleIndex & {supports?: readonly WildsStructureSupport[];navigation?:CreationNavigation}, leader?:Readonly<Point>, silhouette?:number, sleeper?:Readonly<Point>,roam?:Roam) {
     const frame = spaceId === outer ? runtime.physical.origin : undefined;
     if (spaceId !== space) { space = spaceId; origin = frame; bodies.clear(); }
     else if (!sameOrigin(origin, frame)) {
@@ -48,7 +50,7 @@ export function createCreatureTraffic() {
       else for (const pose of bodies.values()) {
         pose.x += delta.x; pose.z += delta.z;
         if (pose.detour) { pose.detour.x += delta.x; pose.detour.z += delta.z; }
-        if (pose.walk) { pose.walk.x += delta.x; pose.walk.z += delta.z; }
+        if (pose.walk) { pose.walk.x += delta.x; pose.walk.z += delta.z; pose.walk.opening=undefined; }
         if (pose.restingBy) { pose.restingBy.x += delta.x; pose.restingBy.z += delta.z; }
         cache.delete(pose);
       }
@@ -87,16 +89,72 @@ export function createCreatureTraffic() {
     // The grade below a foundation can be too low for a safe step. Follow the
     // same admitted walking surface as the leader, still sweeping every wall.
     const supports = leader && space === outer ? cover?.supports : undefined;
+    const navigation = leader && cover?.navigation?.spaces.has(space) ? cover.navigation : undefined;
+    const onRock = leader && space===outer && (runtime.physical.mountainFields.length || runtime.physical.climbingLandmarks?.length);
+    const nearBuilding = leader && navigation && (hasNearbyCreationSolid(navigation,space,leader.x,leader.z)
+      || hasNearbyCreationSolid(navigation,space,goal.x,goal.z));
+    b.constrained = !!leader && (!!nearBuilding || !!walls.length || terrain.some(o=>o.kind==="structure"));
+    // Both the avatar and the companions use the admitted builder projection.
+    // Look up the deck at foot height, never the roof or the soil below it.
     function supportedFloor(point:Readonly<{x:number;z:number}>, ground:number) {
-      if (!supports?.length) return ground;
-      const deck = wildsStructureSupportAt(point,supports,0,y);
+      const deck = supports?.length ? wildsStructureSupportAt(point,supports,0,y) : undefined;
+      if (navigation) ground=creationStandingY(navigation,space,{x:point.x,y,z:point.z},ground,radius);
       return deck && Math.abs(deck.deckY-y)<=.55 ? Math.max(ground,deck.deckY) : ground;
+    }
+    // A clear endpoint can still be outside the room. Test the path from
+    // the explorer too. Cache one choice per body until either anchor moves.
+    if (nearBuilding && navigation && leader) {
+      const room=local.room;
+      if (!room || room.radius!==radius || room.height!==height || room.leader.x!==leader.x || room.leader.y!==leader.y ||
+          room.leader.z!==leader.z || room.target.x!==goal.x || room.target.y!==goal.y || room.target.z!==goal.z) {
+        const choice:NonNullable<typeof local.room>={leader:{...leader},target:{...goal},radius,height};
+        local.room=choice;
+        const slot={...goal};
+        const deck=creationFloorSupportAt(navigation,space,leader);
+        const angle=Math.atan2(goal.z-leader.z,goal.x-leader.x);
+        const distance=radius+WILDS_PLAYER_BODY_RADIUS+.14;
+        for(let i=0;i<12;i++) {
+          if (i) {
+            const turn=angle+(i%2 ? 1 : -1)*Math.ceil(i/2)*Math.PI/6;
+            slot.x=leader.x+Math.cos(turn)*distance;
+            slot.z=leader.z+Math.sin(turn)*distance;
+          }
+          slot.y=leader.y;
+          const floor=creationFloorSupportAt(navigation,space,slot);
+          if (deck && !floor) continue;
+          slot.y=floor?.deckY ?? (i ? wildsSiteRuntimeGroundY(runtime,space,slot.x,slot.z,
+            space===outer ? frameHeight(slot.x,slot.z,frame) : leader.y) : goal.y);
+          if (Math.abs(slot.y-leader.y)>.55 || !creationPositionIsClear(navigation,space,slot,radius,height)) continue;
+          // At a wall the explorer can stand closer than a larger follower.
+          // The travel sweep below still checks the follower's own radius.
+          if (!resolveCreationMovement(navigation,space,leader,slot,Math.min(radius,WILDS_PLAYER_BODY_RADIUS),height,true).blocked) {
+            choice.slot=slot;
+            break;
+          }
+        }
+      }
+      goal=local.room?.slot ?? goal;
     }
     const goalY = supportedFloor(goal,goal.y);
     let slopeX=0, slopeZ=0;
     function clear(sx:number,sz:number,tx:number,tz:number,ty:number,placing=false) {
       if (sleeper && ty<sleeper.y+.55 && ty+height>sleeper.y &&
           crossesDisk(sx,sz,tx-sx,tz-sz,sleeper.x,sleeper.z,radius+.88)) return false;
+      if (onRock) {
+        const top=wildsMountainFootprintTop(runtime,space,tx,tz,radius);
+        if (Number.isFinite(top)) {
+          b.constrained=true;
+          if (top>ty+radius*.4 || (!placing && ty-y>1.2)) return false;
+        }
+      }
+      if (navigation && (nearBuilding || hasNearbyCreationSolid(navigation,space,sx,sz) ||
+          hasNearbyCreationSolid(navigation,space,tx,tz))) {
+        b.constrained=true;
+        const to={x:tx,y:ty,z:tz};
+        if (!creationPositionIsClear(navigation,space,to,radius,height)) return false;
+        if (!placing && !(fresh && local?.room?.slot===goal && tx===goal.x && tz===goal.z) && (sx!==tx || sz!==tz) &&
+            resolveCreationMovement(navigation,space,{x:sx,y,z:sz},to,radius,height,true).blocked) return false;
+      }
       if (checkRock) {
         slopeX=slopeZ=0;
         const top = wildsMountainFootprintTop(runtime,space,tx,tz,rockRadius);
@@ -147,7 +205,7 @@ export function createCreatureTraffic() {
     function step(tx:number,tz:number,placing=false,probe=false) {
       const fallback = space===outer ? frameHeight(tx,tz,frame) : y;
       const grade = wildsSiteRuntimeGroundY(runtime,space,tx,tz,fallback);
-      const ty = supports?.length ? supportedFloor({x:tx,z:tz},grade) : grade;
+      const ty = navigation || supports?.length ? supportedFloor({x:tx,z:tz},grade) : grade;
       // Prefer the same ledge on spawn. Only widen the search once the
       // nearby points have failed. Live steps always keep the step limit.
       if (Math.abs(ty-y)>.55 && !(placing && checkRock && Math.hypot(tx-x,tz-z)>1.45)) return false;
@@ -216,7 +274,37 @@ export function createCreatureTraffic() {
     if (leader) {
       const walk = b.walk ??= { x:leader.x, z:leader.z, movingUntil:0, passing:false };
       const mx=leader.x-walk.x, mz=leader.z-walk.z;
+      if (navigation && (mx || mz) && mx*mx+mz*mz<1) {
+        walk.opening=crossedCreationOpening(navigation,space,walk.x,walk.z,leader,radius,height) ?? walk.opening;
+      }
       walk.x=leader.x; walk.z=leader.z;
+      if (walk.opening) {
+        const gate=walk.opening;
+        const depth=(x-gate.x)*gate.nx+(z-gate.z)*gate.nz;
+        const ahead=(leader.x-gate.x)*gate.nx+(leader.z-gate.z)*gate.nz;
+        const clearance=radius+.16;
+        if (!navigation || depth>=clearance-.001 || ahead<-.05 || Math.hypot(x-gate.x,z-gate.z)>5) {
+          walk.opening=undefined;
+        } else {
+          // Line up outside the jamb, then walk the centreline. Respect
+          // the explorer's space and sweep every step against other bodies.
+          b.restingBy=undefined;
+          walk.passing=false;
+          const across=(x-gate.x)*gate.nz-(z-gate.z)*gate.nx;
+          const forward=depth<0 && Math.abs(across)>.04 ? -clearance
+            : Math.min(clearance,ahead-radius-WILDS_PLAYER_BODY_RADIUS-.06);
+          const ox=gate.x+gate.nx*forward-x, oz=gate.z+gate.nz*forward-z;
+          const distance=Math.hypot(ox,oz);
+          if (!dt) return b;
+          if (distance<.001) {
+            if (depth<=0) return b;
+            walk.opening=undefined;
+          } else {
+            const amount=Math.min(1,dt*5.5/distance);
+            if (step(x+ox*amount,z+oz*amount)) return b;
+          }
+        }
+      }
       if (mx || mz) {
         b.restingBy=undefined;
         travel=Math.hypot(mx,mz);
@@ -251,19 +339,20 @@ export function createCreatureTraffic() {
     }
     // If the shoulder is occupied, settle beside the explorer instead of
     // alternating between the blocked goal and the explorer every frame.
-    const occupied = leader && !clear(goal.x,goal.z,goal.x,goal.z,goalY,true);
+    const occupied = leader && (!clear(goal.x,goal.z,goal.x,goal.z,goalY,true) ||
+      (nearBuilding && d2<=reach*reach) || (onRock && goalY-y>1.2));
     if (leader && occupied) {
       const gap=Math.hypot(x-leader.x,z-leader.z);
       const separation=radius+WILDS_PLAYER_BODY_RADIUS+.06;
-      if (!walking && !fresh && gap>=separation && gap<1.65 && clear(x,z,x,z,y,true)) {
+      if (!walking && !fresh && gap>=separation-1e-6 && gap<1.65 && clear(x,z,x,z,y,true)) {
         b.restingBy={...leader};
         return b;
       }
-      if (fresh) {
-        const angle=Math.atan2(dz,dx);
+      if (fresh || (!walking && gap<separation)) {
+        const angle=Math.atan2(goal.z-leader.z,goal.x-leader.x);
         for (let i=1;i<12;i++) {
           const turn=angle+(i%2 ? 1 : -1)*Math.ceil(i/2)*Math.PI/6;
-          if (step(x+Math.cos(turn)*separation,z+Math.sin(turn)*separation)) {
+          if (step(leader.x+Math.cos(turn)*separation,leader.z+Math.sin(turn)*separation)) {
             b.restingBy={...leader};
             return b;
           }

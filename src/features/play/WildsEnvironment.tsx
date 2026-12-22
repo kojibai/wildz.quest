@@ -102,7 +102,8 @@ function useInstances(
   siteSpaceId = "wildz.space.outer.v1",
   motionKind?: "timber" | "stone",
   reducedMotion = false,
-  sampledGround?: readonly number[]
+  sampledGround?: readonly number[],
+  paused = false
 ) {
   // Placement and harvest run in different phases and share this batch's scratch.
   // The instanced mesh already owns the rest pose of every inactive source.
@@ -173,7 +174,7 @@ function useInstances(
   }, [clearRadius, items, mesh, motionKind, player, sampledGround, scratch, shape, siteRuntime, siteSpaceId, terrainElevation, y]);
   useFrame(() => {
     const rest = work.current;
-    if (!motionKind || !mesh.current || !rest || rest.index < 0) return;
+    if (!motionKind || paused || !mesh.current || !rest || rest.index < 0) return;
     const item = items[rest.index]!;
     const now = performance.now();
     const { matrix, position, scale, quaternion, euler } = scratch;
@@ -273,19 +274,27 @@ export function WildsEnvironment({
   const bushes = useMemo(() => outer ? placements(tiles, "bushCount", 211, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,p.scale)) : EMPTY_PLACEMENTS, [outer, qualityProfile.foliage, tiles,sceneryClearance]);
   const flowers = useMemo(() => outer ? placements(tiles, "flowerCount", 401, qualityProfile.foliage).filter(p=>!wildsBuildSceneryClearedAt(sceneryClearance,p.x,p.z,.2)) : EMPTY_PLACEMENTS, [outer, qualityProfile.foliage, tiles,sceneryClearance]);
 
-  // Keep just the current ground patch while stepping through its doorway.
-  // Never generate outside geometry on a cold interior restore, or chase a
-  // player into deeper chambers. Hidden ground cannot receive a building tap.
-  const doorway = useRef<React.ComponentProps<typeof GroundField> | null>(null);
-  const patch = outer ? {centerX,centerZ,color:tiles[12]?.ground.base ?? "#4f9254",player,qualityProfile,terrainElevation,terrainPads}
-    : doorway.current && Math.hypot(doorway.current.player.x-player.x,doorway.current.player.z-player.z)<16 ? doorway.current : null;
+  // Keep one entrance patch, never a cache per cave. Its actual buffers and
+  // programs can be drawn on the first frame back. A cold cave restore
+  // mounts none of these resources. No outdoor interaction below ground.
+  const doorway = useRef<{
+    ground: React.ComponentProps<typeof GroundField>;
+    ecology: React.ComponentProps<typeof EcologyInstances>;
+    trail: WildsBiomeTile["trail"];
+  } | null>(null);
+  const patch = outer ? {
+    ground: {centerX,centerZ,color:tiles[12]?.ground.base ?? "#4f9254",player,qualityProfile,terrainElevation,terrainPads},
+    ecology: {centerX,centerZ,kaiUPulse,bushes,flowers,palette:tiles[12]?.canopy,player,qualityProfile,rocks,
+      siteRuntime,siteSpaceId:siteSpace.spaceId,terrainElevation,trees},
+    trail: tiles[12]?.trail ?? {base:"#cbb778",edge:"#9b8b56"}
+  } : doorway.current;
   useLayoutEffect(()=>{doorway.current=patch;});
   return (
     <group>
       <group name="world-layer-play" visible={outer} raycast={outer ? THREE.Group.prototype.raycast : stopHiddenGroundRay}>
         {patch ? <>
-          <GroundField {...patch} paused={!outer} />
-          <WorldWatercourses player={patch.player} qualityProfile={patch.qualityProfile} terrainElevation={patch.terrainElevation} paused={!outer} />
+          <GroundField {...patch.ground} paused={!outer} />
+          <WorldWatercourses player={patch.ground.player} qualityProfile={patch.ground.qualityProfile} terrainElevation={patch.ground.terrainElevation} paused={!outer} />
         </> : null}
       </group>
       <group name="world-layer-mid">
@@ -293,7 +302,10 @@ export function WildsEnvironment({
         {outer && siteRuntime.physical.climbingLandmarks?.length ? <WildsClimbingLandmarks landmarks={siteRuntime.physical.climbingLandmarks} player={player} elevation={terrainElevation} /> : null}
         {outer && siteRuntime.physical.buildingShowcases?.length ? <WildsBuildingShowcases buildings={siteRuntime.physical.buildingShowcases}
           player={player} elevation={terrainElevation} /> : null}
-        {outer ? <><EcologyInstances centerX={centerX} centerZ={centerZ} kaiUPulse={kaiUPulse} bushes={bushes} flowers={flowers} palette={tiles[12]?.canopy} player={player} qualityProfile={qualityProfile} rocks={rocks} siteRuntime={siteRuntime} siteSpaceId={siteSpace.spaceId} terrainElevation={terrainElevation} trees={trees} />
+        <group visible={outer} raycast={outer ? THREE.Group.prototype.raycast : stopHiddenGroundRay}>
+          {patch && <EcologyInstances {...patch.ecology} paused={!outer}/>}
+        </group>
+        {outer ? <>
         <FlagshipLandmarkEntrances detail={qualityProfile.tier !== "low"} livingWorld={livingWorld} player={player} terrainElevation={terrainElevation} worldMode={worldMode} />
         <LivingWorldSites player={player} terrainElevation={terrainElevation} world={livingWorld} />
         <AuthoredOverlooks onSelect={onSelectOverlook} player={player} terrainElevation={terrainElevation} />
@@ -301,13 +313,9 @@ export function WildsEnvironment({
           <Landmark key={`landmark:${tile.key}`} player={player} terrainElevation={terrainElevation} tile={tile} />
         ))}</> : null}
       </group>
-      <group name="world-layer-far">
-        {outer ? <WildsWorldArt
-          player={player}
-          qualityProfile={qualityProfile}
-          terrainElevation={terrainElevation}
-          trail={tiles[12]?.trail ?? { base: "#cbb778", edge: "#9b8b56" }}
-        /> : null}
+      <group name="world-layer-far" visible={outer} raycast={outer ? THREE.Group.prototype.raycast : stopHiddenGroundRay}>
+        {patch && <WildsWorldArt player={patch.ground.player} qualityProfile={patch.ground.qualityProfile}
+          terrainElevation={patch.ground.terrainElevation} trail={patch.trail}/>}
       </group>
     </group>
   );
@@ -643,6 +651,7 @@ function waterLayerGeometry(layer: WildsTerrainWaterLayer) {
 }
 
 function EcologyInstances({
+  paused,
   centerX, centerZ,
   kaiUPulse,
   bushes,
@@ -656,6 +665,7 @@ function EcologyInstances({
   terrainElevation,
   trees
 }: {
+  paused?: boolean;
   centerX: number;
   centerZ: number;
   kaiUPulse: number;
@@ -710,7 +720,7 @@ function EcologyInstances({
   const instanceAnchor = useMemo(() => ({ x: anchorX, z: anchorZ, origin:player.origin }), [anchorX, anchorZ, player.origin]);
   // Trunk and crown batches share one physical ground sample per tree. This
   // also keeps their work animation rooted on the same construction grade.
-  const foliageBreeze = useWildsFoliageBreeze(player, readability.motionScale === 0, kaiUPulse, anchorX, anchorZ, siteSpaceId === "wildz.space.outer.v1", terrainElevation);
+  const foliageBreeze = useWildsFoliageBreeze(player, readability.motionScale === 0, kaiUPulse, anchorX, anchorZ, !paused && siteSpaceId === "wildz.space.outer.v1", terrainElevation);
   const day = kaiCanopyDay(kaiUPulse);
   const leaves = useMemo(() => {
     const {season,progress} = canopySeason(day);
@@ -732,12 +742,12 @@ function EcologyInstances({
   const treeGround = useMemo(() => trees.map(({ x, z }) => wildsSiteRuntimeGroundY(siteRuntime, siteSpaceId, x, z,
     wildsTerrainRelativeElevation(x, z, instanceAnchor, { anchorElevation: 0 }))), [trees, siteRuntime, siteSpaceId, instanceAnchor]);
   const treeClearRadius = 13.6;
-  useInstances(trunks, trees, instanceAnchor, 0, .64, treeScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
-  useInstances(lowerCrowns, trees, instanceAnchor, 0, 1.65, crownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
-  useInstances(upperCrowns, trees, instanceAnchor, 0, 2.16, upperCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
-  useInstances(middleCrowns, trees, instanceAnchor, 0, 2.68, middleCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround);
+  useInstances(trunks, trees, instanceAnchor, 0, .64, treeScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround, paused);
+  useInstances(lowerCrowns, trees, instanceAnchor, 0, 1.65, crownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround, paused);
+  useInstances(upperCrowns, trees, instanceAnchor, 0, 2.16, upperCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround, paused);
+  useInstances(middleCrowns, trees, instanceAnchor, 0, 2.68, middleCrownScale, treeClearRadius, siteRuntime, siteSpaceId, "timber", readability.motionScale === 0, treeGround, paused);
   useInstances(shrubMesh, bushes, instanceAnchor, 0, 0.23, shrubScale, 1.45, siteRuntime, siteSpaceId);
-  useInstances(rockMesh, rocks, instanceAnchor, 0, 0.13, rockScale, 1.2, siteRuntime, siteSpaceId, "stone", readability.motionScale === 0);
+  useInstances(rockMesh, rocks, instanceAnchor, 0, 0.13, rockScale, 1.2, siteRuntime, siteSpaceId, "stone", readability.motionScale === 0, undefined, paused);
   useInstances(flowerMesh, flowers, instanceAnchor, 0, 0.15, flowerScale, 0, siteRuntime, siteSpaceId, undefined, false, meadowGround);
   useInstances(grassMesh, flowers, instanceAnchor, 0, -GROUND_CLEARANCE - .025, grassScale, .8, siteRuntime, siteSpaceId, undefined, false, meadowGround);
 

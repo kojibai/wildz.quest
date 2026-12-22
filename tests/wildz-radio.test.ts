@@ -381,6 +381,7 @@ test("long sessions reuse one deck and at most two crossfade channels, then rele
   t.mock.timers.enable({apis:["setTimeout"]});
   let elements=0,sources=0,connections=0;
   const gains:{value:number;ramps:number[][]}[]=[];
+  const mix:number[][]=[];
   class FakeAudio {
     constructor(){elements++;}
     readyState=0;
@@ -398,7 +399,7 @@ test("long sessions reuse one deck and at most two crossfade channels, then rele
     return Object.assign(new EventTarget(),{
       state:"running",currentTime:0,
       createGain:()=>{
-        const gain={value:0,ramps:[] as number[][],setTargetAtTime(){},
+        const gain={value:0,ramps:[] as number[][],setTargetAtTime(v:number,_now:number,seconds:number){mix.push([v,seconds]);},
           setValueAtTime(v:number){this.value=v;return this;},
           cancelScheduledValues(){this.ramps=[];},
           linearRampToValueAtTime(v:number,t:number){this.ramps.push([v,t]);return this;}
@@ -427,6 +428,11 @@ test("long sessions reuse one deck and at most two crossfade channels, then rele
     const track={...song,album:"Album",lyrics:true};
     deck.play({...track,catalogKey},13);
     assert.equal(deck.audio.src,direct);
+    const music = DEFAULT_WILDS_AUDIO_SETTINGS.music * DEFAULT_WILDS_AUDIO_SETTINGS.master;
+    companionSpeaking(true);
+    assert.deepEqual(mix.at(-1),[music*.34,.055]);
+    companionSpeaking(false);
+    assert.deepEqual(mix.at(-1),[music,.18]);
     assert.equal(deck.audio.crossOrigin,"anonymous");
     assert.deepEqual(heardAtShutter("owner"),{...song,second:13});
     for(const position of [13,13.2,13.5,24.2,24.8]){

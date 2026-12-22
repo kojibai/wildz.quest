@@ -31,6 +31,9 @@ export function WildsMapSharing({ atlas, onImport, active = true }: {
   // file. A connectivity change must never enqueue a draw or a signature.
   const [, refresh] = useState(0);
   useEffect(() => {
+    // The atlas stays mounted for fast reopening. Walking and restoring
+    // update it while hidden, but only an open toolbar needs an export.
+    if (!active) return;
     let live = true;
     const cancel = scheduleAfterPaint(() => {
       void prepared.prepare(atlas, false).then(() => {
@@ -38,7 +41,7 @@ export function WildsMapSharing({ atlas, onImport, active = true }: {
       }).catch(() => undefined);
     });
     return () => { live = false; cancel(); };
-  }, [atlas, prepared]);
+  }, [active, atlas, prepared]);
   const ready = offline ? prepared.peek(atlas) : null;
   const nearby = useMemo(() => !!ready && canShareNearby(ready.blob, ready.filename), [ready]);
   const mobileShare = nearby && usesMobileFilePicker();

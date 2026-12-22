@@ -21,12 +21,18 @@ test("walking speech waits off the game loop for local neural audio and never fa
   }
   const node = {connect(){},disconnect(){}};
   const starts:number[]=[];
+  let animate: () => void = () => {};
+  const location = {distance:1,pan:-.25};
+  const param = () => ({ value:0, setTargetAtTime(v:number){this.value=v;} });
+  const gain = param(), pan = param();
+  let spatialOutputs = 0;
   const sources: {onended?:()=>void; buffer?:AudioBuffer}[] = [];
   const context = Object.assign(new EventTarget(), {
     state:"running",currentTime:0,sampleRate:48_000,destination:{},
     createAnalyser:()=>({...node,getByteTimeDomainData:(bytes:Uint8Array)=>bytes.fill(128)}),
     createBiquadFilter:()=>({...node,frequency:{},Q:{},gain:{}}),
-    createGain:()=>({...node,gain:{}}),
+    createGain:()=>({...node,gain}),
+    createStereoPanner:()=>({pan,connect(){spatialOutputs++;},disconnect(){spatialOutputs--;}}),
     createBuffer:(_channels:number,size:number,rate:number)=>{
       const channel = new Float32Array(size);
       return {duration:size/rate,getChannelData:()=>channel};
@@ -44,13 +50,14 @@ test("walking speech waits off the game loop for local neural audio and never fa
     const caption: { end:number; audioEndedAt?:number } = { end: expiresAt };
     speakFieldLine("held-leader",profile,text,{
       uPulse:1000000,birthMomentMs:1,fieldContext:context as unknown as AudioContext,
+      fieldPosition: out => Object.assign(out,location),
       onMouth:()=>{}
     },controller.signal,caption);
     return {controller,caption};
   };
   Object.defineProperties(globalThis,{
     window:{configurable:true,value:platform}, document:{configurable:true,value:{hidden:false}},
-    Worker:{configurable:true,value:WorkerStub},requestAnimationFrame:{configurable:true,value:()=>1},
+    Worker:{configurable:true,value:WorkerStub},requestAnimationFrame:{configurable:true,value:(fn:()=>void)=>{animate=fn;return 1;}},
     cancelAnimationFrame:{configurable:true,value:()=>{}}
   });
   try {
@@ -88,9 +95,21 @@ test("walking speech waits off the game loop for local neural audio and never fa
     assert.deepEqual(engines,["receiz-proof-neural-offline"]);
     assert.ok(replay.caption.end>performance.now()+8000);
     assert.equal(replay.caption.audioEndedAt,undefined);
+    assert.equal(spatialOutputs,1);
+    assert.equal(pan.value,-.25);
+    const near = gain.value;
+    assert.ok(Math.abs(near / Math.SQRT2 - .5 * profile.volume) < 1e-6);
+    location.distance=7;
+    location.pan=.32;
+    context.currentTime += .1;
+    animate();
+    assert.equal(pan.value,.32);
+    assert.ok(gain.value < near && gain.value > near * .6);
+    context.currentTime=0;
     sources[0]!.onended!();
     await tick();
     assert.equal(creatureVoiceBusy(),false);
+    assert.equal(spatialOutputs,0);
     const endedAt = Number(replay.caption.audioEndedAt);
     assert.ok(endedAt > 0 && endedAt <= performance.now());
     assert.ok(replay.caption.end > endedAt);

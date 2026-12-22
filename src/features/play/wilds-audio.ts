@@ -657,7 +657,7 @@ export function createWildsAudioRuntime(
 
   const setScene = async (scene: WildsAudioScene) => {
     if (!context || !unlocked || destroyed || settings.muted) return programMemory.activeProgramId;
-    setSheltered(!!scene.underRoof, context.currentTime);
+    setSheltered(!!scene.underRoof || !!scene.underground, context.currentTime);
     const request = ++sceneRequest;
     const nowMs = Date.now();
     const next = selectWildsAudioProgram(scene, programMemory, nowMs);

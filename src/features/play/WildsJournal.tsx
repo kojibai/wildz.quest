@@ -66,8 +66,9 @@ function Write({card,keep,busy}:{card?:PortableCardAsset;keep:(text:string,voice
   </section>;
 }
 
-export function WildsJournal({scope,owner,cards,lead,memories,onCamera,locate,portrait}:{
+export function WildsJournal({scope,owner,cards,lead,memories,onCamera,locate,portrait,bookmark}:{
   portrait?:ReactNode;scope:string;owner:string;cards:readonly PortableCardAsset[];lead?:PortableCardAsset;memories:readonly WildsJourneyMemory[];onCamera:()=>void;
+  bookmark?:(position:WildsJourneyMemory["position"], label:string)=>ReactNode;
   locate?:(memory:Pick<WildsJourneyMemory,"position"|"label"|"kind">)=>void;
 }){
   const library=useMemo(()=>journalLibrary(scope),[scope]);
@@ -323,9 +324,14 @@ export function WildsJournal({scope,owner,cards,lead,memories,onCamera,locate,po
       {!held && shown[page] && original(shown[page]!)}
       {current && <Reader key={page} page={current} gesture={gesture} load={library.readMedia}/>}
       {!held && shown[page]?.kind==="photo" && <div className={styles.row}>
-        {guide(shown[page]!)}<button onClick={()=>studio(shown[page]!)}>Art print</button>
+        {guide(shown[page]!)}
+        {shown[page]?.position && bookmark?.(shown[page]!.position!, shown[page]!.place || shown[page]!.printTitle || "Photograph")}
+        <button onClick={()=>studio(shown[page]!)}>Art print</button>
       </div>}
-      {place && locate && <button type="button" onClick={()=>locate(place)}>Guide me back</button>}
+      {!held && place && locate && <div className={styles.row}>
+        <button type="button" onClick={()=>locate(place)}>Guide me back</button>
+        {bookmark?.(place.position, place.label)}
+      </div>}
       {held && held.book.edition?<small>Field print · {day.format(held.book.pages[0]!.at)}</small>:<div className={styles.row}>
         <button disabled={page<=(held?-1:0)} aria-label="Previous page" onClick={()=>turn(page-1)}><ChevronLeft/></button>
         <small aria-live="polite">{page===-1?"Cover":"Page "+(page+1)+" of "+reading.length}</small>

@@ -11,7 +11,10 @@
 .journey .primary:hover { background: #dbefc9; color: #172c21; }
 .home, .memories { margin-top: 20px; padding-top: 18px; border-top: 1px solid #354d43; }
 .journey h4 { margin: 5px 0 8px; font-size: 15px; line-height: 1.4; }
-.home p { margin: 0; color: #b5cabe; font-size: 12px; font-variant-numeric: tabular-nums; }
+.visit { margin: 0 0 18px; padding: 14px; border-radius: 14px; background: linear-gradient(115deg, #66d29d20, #efcc850b); border: 1px solid #a6e4bb38; }
+.home + .visit { margin-top: 18px; }
+.visit .eyebrow { color: #eed497; }
+.visit p, .home p { margin: 0; color: #b5cabe; font-size: 12px; font-variant-numeric: tabular-nums; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .memories ol { list-style: none; padding: 0; margin: 12px 0 0; }
 .memories li { display: flex; align-items: flex-start; gap: 11px; padding: 8px 0; }

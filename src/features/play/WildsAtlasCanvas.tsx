@@ -4,7 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { nearbyAtlasDiscoveries } from "./wilds-atlas-discoveries";
 import type {WildsExplorationAtlas} from "./wilds-exploration-atlas";
-import { Mountain, Waves, Gem, Move } from "lucide-react";
+import type { SavedPlace } from "./wilds-saved-places";
+import { House, Bookmark, Mountain, Waves, Gem, Move } from "lucide-react";
 import { Html, MapControls, Sparkles } from "@react-three/drei";
 import * as THREE from "three";
 import { WildsFirstDrawPreparation } from "./WildsFirstDrawPreparation";
@@ -63,7 +64,7 @@ export function atlasTerrainHeight(worldX: number, worldZ: number, regionUnit: n
 }
 
 export function WildsAtlasCanvas({
-  projection: sourceProjection, discoveries, onOpenCave,
+  projection: sourceProjection, discoveries, onOpenCave, savedPlaces, onPlace,
   sceneryClearance, harvestedSources, kaiUPulse,
   crewMarkers = [],
   currentPosition,
@@ -89,6 +90,8 @@ export function WildsAtlasCanvas({
 }: AtlasSceneryProps & {
   discoveries?:WildsExplorationAtlas;
   onOpenCave?:(key:string)=>void;
+  savedPlaces?: readonly SavedPlace[];
+  onPlace?: (place: SavedPlace)=>void;
   projection: WildsAtlasProjection;
   crewMarkers?: readonly WildsCrewMapMarker[];
   currentPosition: import("./wilds-world-frame").WorldPoint;
@@ -133,6 +136,15 @@ export function WildsAtlasCanvas({
     const mountains = new Set<MapMountainCell>();
     return { ...atlasSurface(tiles,surfaceCenter.x,surfaceCenter.z,ATLAS_MAX_TERRAIN_VERTICES,currentPosition.origin,mountains), mountains };
   },[tiles,surfaceCenter,currentPosition.origin]);
+  const visiblePlaces = useMemo(() => {
+    const markers: {place: SavedPlace; height: number}[] = [];
+    if (active && savedPlaces) for (const place of savedPlaces) {
+      const ground = surface.ground(place.position.x, place.position.z);
+      if (ground) markers.push({place, height: ground.height});
+      if (markers.length === 12) break;
+    }
+    return markers;
+  }, [active, savedPlaces, surface]);
   const wonders=useMemo(()=>active && discoveries ? nearbyAtlasDiscoveries(discoveries,{
     x:sceneryCenter.x*WILDS_REGION_SIZE,z:sceneryCenter.z*WILDS_REGION_SIZE,origin:currentPosition.origin
   }) : [],[active,discoveries,sceneryCenter,currentPosition.origin]);
@@ -202,6 +214,17 @@ export function WildsAtlasCanvas({
         <ContinuousWorldSurface active={active} surface={surface} onSelectTerrain={position => { if (acceptTap()) onSelectTerrain(position); }} projection={projection} />
         <AtlasTerrainDetails surface={surface} projection={projection} qualityProfile={qualityProfile}
           center={sceneryCenter} localDetail={detailRecenter} sceneryClearance={sceneryClearance} harvestedSources={harvestedSources} kaiUPulse={kaiUPulse} placingBuild={Boolean(onDropBuild)} />
+        {visiblePlaces.map(({place, height})=>{
+          const {x,z}=place.position;
+          const Icon=place.home?House:Bookmark;
+          return <Html key={"saved/"+x+"/"+z} center wrapperClass="wilds-atlas-pass-through-label" zIndexRange={[3,2]}
+            position={[atlasLocalCoordinate(x,renderCenterRegion.x,projection.regionUnit),height*atlasTerrainHeightScale(projection.regionUnit)+.12,atlasLocalCoordinate(z,renderCenterRegion.z,projection.regionUnit)]}>
+            <button className="wilds-atlas-wonder wilds-saved-marker" type="button" title={place.label} aria-label={"Show "+place.label}
+              onClick={e=>{e.stopPropagation();if(!e.detail || acceptTap())onPlace?.(place);}}>
+              <Icon size={16} aria-hidden="true"/>
+            </button>
+          </Html>;
+        })}
         {wonders.map(marker=>{
           const {x,z}=marker.position;
           const ground=surface.ground(x,z);

@@ -68,3 +68,37 @@ test("one admitted position projection records one analytical terrain sample", (
   assert.equal(after.terrainProjections, before.terrainProjections + 1);
   assert.ok(Number.isFinite(projection.terrainElevation));
 });
+
+test("a dry cave beside a wall never inherits the sea above it",async()=>{
+  const {admitWildsDiscoveryPhysicalNeighborhood}=await import("../src/features/play/wilds-discovery-sites");
+  const {prepareWildsSiteRuntime,writeWildsSiteRuntimeCamera}=await import("../src/features/play/wilds-site-runtime");
+  const runtime=prepareWildsSiteRuntime(admitWildsDiscoveryPhysicalNeighborhood(3,2));
+  for(const [x,y,z,key] of [
+    [347.927951,-2.770969,179.37223,"2:1:1:a10a0f2fa7304f31"],
+    [600.054876,-1.289787,197.229675,"4:1:1:c9da4998041035c5"]
+  ] as const){
+    const point={x,z,canSwim:true,airborne:false};
+    assert.equal(projectWildsAquaticPresentationAtPosition(point).mode,"swim");
+    const before=wildsAquaticPresentationDiagnostics();
+    const local=writeWildsSiteRuntimeCamera({floorY:0,ceilingY:Infinity,flooded:false,waterSurfaceY:NaN},
+      runtime,"wildz.space.v1:wildz.site.v1:"+key+":interior",x,y,z);
+    assert.equal(local.flooded,false);
+    const dry=projectWildsAquaticPresentationAtPosition({...point,interiorFloorY:local.floorY});
+    assert.equal(dry.mode,"land");
+    assert.equal(dry.terrainElevation,y);
+    assert.equal(dry.scubaVisible,false);
+    assert.equal(dry.cameraSubmersionAllowed,false);
+    assert.deepEqual(wildsAquaticPresentationDiagnostics(),before);
+  }
+});
+
+test("a flooded gallery uses the depth above the actual footing",()=>{
+  const water={x:297,z:360,canSwim:true,airborne:false,interiorFloorY:-4.526907,
+    siteWater:{floorY:-4.526907,waterSurfaceY:-1.626907}};
+  for(const [supportElevation,mode] of [[null,"swim"],[-2,"wade"],[-1,"land"]] as const){
+    const p=projectWildsAquaticPresentationAtPosition({...water,supportElevation});
+    assert.equal(p.mode,mode);
+    assert.equal(p.scubaVisible,mode==="swim");
+    assert.equal(p.terrainElevation,supportElevation??water.siteWater.floorY);
+  }
+});

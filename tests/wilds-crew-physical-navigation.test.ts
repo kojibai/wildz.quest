@@ -462,3 +462,22 @@ test("a one-person pinnacle leaves a clear shelf for the companion on either sid
     }
   }
 });
+
+test("a companion beside a vertical mountain skirt chooses the same side of the cliff", async()=>{
+  const {createCreatureTraffic}=await import("../src/features/play/wilds-creature-traffic");
+  const space="wildz.space.outer.v1",radius=.58*.82;
+  const ridge={id:"ridge",siteKey:"mountain",spaceId:space as typeof space,center:{x:2,y:5,z:0},
+    halfExtents:{x:2,y:5,z:4},columns:2,rows:2,
+    nodes:[-4,4].flatMap(z=>[0,4].map(x=>({x,z,baseY:0,topY:from.y+3})))};
+  const cliff=prepareWildsSiteRuntime({...runtime.physical,mountainFields:[ridge],climbingLandmarks:[]});
+  const leader={x:-.8,z:0,y:wildsTerrainElevation(-.8,0)};
+  for(const x of [-.15,.28]){
+    const traffic=createCreatureTraffic();
+    const goal={x,z:.42,y:x<0?wildsTerrainElevation(x,.42):from.y+3};
+    for(let i=0;i<15;i++){
+      const p=traffic.move("friend",goal,radius,1.62*.82,i*16,cliff,space,undefined,leader);
+      assert.ok(p && p.x<=-radius && p.y<from.y+1);
+      assert.ok(Math.hypot(p.x-leader.x,p.z-leader.z)>=radius+.38);
+    }
+  }
+});

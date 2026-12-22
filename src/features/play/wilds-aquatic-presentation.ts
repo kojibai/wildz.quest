@@ -27,8 +27,12 @@ export type WildsAquaticPositionInput = Readonly<{
   airborne: boolean;
   groundElevation?: number | null;
   supportElevation?: number | null;
+  /** Inside a separate space the terrain at the same outdoor X/Z is unrelated. */
+  interiorFloorY?: number;
   siteWater?: Readonly<{ floorY: number; waterSurfaceY: number }>;
 }>;
+
+export const WILDS_SITE_SWIM_DEPTH = 1.35;
 
 let terrainProjections = 0;
 
@@ -64,26 +68,29 @@ export function projectWildsAquaticPresentation(input: WildsAquaticPresentationI
 }
 
 export function projectWildsAquaticPresentationAtPosition(input: WildsAquaticPositionInput) {
-  terrainProjections += 1;
-  const projected = projectWildsAquaticPresentation({
-    terrain: sampleWildsTerrainAtGroundElevation(input.x, input.z, input.groundElevation),
-    canSwim: input.canSwim,
-    airborne: input.airborne
-  });
   if (input.siteWater && (input.supportElevation ?? -Infinity) < input.siteWater.waterSurfaceY) {
-    const { floorY: terrainElevation, waterSurfaceY } = input.siteWater;
+    const { floorY, waterSurfaceY } = input.siteWater;
+    const terrainElevation = Math.max(floorY, input.supportElevation ?? -Infinity);
     const waterDepth = Math.max(0, waterSurfaceY - terrainElevation);
-    const mode = input.airborne || waterDepth <= .05 ? 'land' : waterDepth <= 1.35 ? 'wade' : input.canSwim ? 'swim' : 'blocked';
+    const mode = input.airborne || waterDepth <= .05 ? 'land' : waterDepth <= WILDS_SITE_SWIM_DEPTH ? 'wade' : input.canSwim ? 'swim' : 'blocked';
     const actorLocalY = mode === 'swim' ? Math.max(.32, waterDepth - Math.min(2.1, Math.max(1.35, waterDepth * .42))) : 0;
     return Object.freeze({ mode, terrainElevation, waterSurfaceY, waterDepth, actorLocalY, actorWorldY: terrainElevation + actorLocalY,
       cameraSubmersionAllowed: mode === 'swim' || mode === 'blocked', scubaVisible: mode === 'swim' });
   }
-  if (input.supportElevation === null || input.supportElevation === undefined || !Number.isFinite(input.supportElevation)) return projected;
-  const elevation = quantize(input.supportElevation);
+  const floor = Number.isFinite(input.supportElevation) ? input.supportElevation! : input.interiorFloorY;
+  if (floor === undefined) {
+    terrainProjections += 1;
+    return projectWildsAquaticPresentation({
+      terrain: sampleWildsTerrainAtGroundElevation(input.x, input.z, input.groundElevation),
+      canSwim: input.canSwim,
+      airborne: input.airborne
+    });
+  }
+  const elevation = quantize(floor);
   return Object.freeze({
     mode: "land" as const,
     terrainElevation: elevation,
-    waterSurfaceY: projected.waterSurfaceY,
+    waterSurfaceY: input.interiorFloorY === undefined ? WILDS_WATERLINE_ELEVATION : elevation,
     waterDepth: 0,
     actorLocalY: 0,
     actorWorldY: elevation,

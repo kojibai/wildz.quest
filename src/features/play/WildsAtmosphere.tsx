@@ -101,14 +101,25 @@ export function WildsAtmosphere({
   const lamplight = useMemo(() => new THREE.Color("#ffd29c"), []);
   const baseFill = nightRig.characterFill * .6 + nightRig.rim + .73 * (1 - expression.night.amount);
   const previous = useRef(-1);
+  // Let the eye adjust to the sky after crossing the threshold. Reuse the
+  // existing fill, scaled by actual daylight. Never obscure the first step.
+  const below = useRef(interior);
+  const emerging = useRef(0);
+  useLayoutEffect(()=>{
+    if(interior) emerging.current=0;
+    else if(below.current && !qualityProfile.reducedMotion) emerging.current=.48;
+    below.current=interior;
+  },[interior,qualityProfile.reducedMotion]);
   useLayoutEffect(() => { previous.current = -1; }, [daylight, baseFill, interior, expression.night.amount]);
   useFrame((_,delta) => {
     if(interior && readability.motionScale)radioPulse(delta,false);
     const mix = room?.current ?? 0;
-    if (interior || !fill.current || mix === previous.current) return;
+    if (interior || !fill.current || (!emerging.current && mix === previous.current)) return;
+    emerging.current = submerged?.current || qualityProfile.reducedMotion ? 0 : Math.max(0,emerging.current-delta);
+    const light = (emerging.current/.48)**2 * (1-expression.night.amount) * (1-mix);
     previous.current = mix;
     fill.current.color.copy(daylight).lerp(lamplight, .68 * mix);
-    fill.current.intensity = baseFill + mix * (.17 + .68 * expression.night.amount);
+    fill.current.intensity = baseFill + .65*light + mix * (.17 + .68 * expression.night.amount);
   });
   // Stable light counts let actors keep their compiled shaders on both
   // sides of a doorway. Block sunlight and stop shadow-map work below ground.

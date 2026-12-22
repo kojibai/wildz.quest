@@ -12,6 +12,7 @@ export type WildsAudioScene = {
   arenaProximity: "inside" | "near" | "far";
   weather: WildsWeather;
   underRoof?: boolean;
+  underground?: boolean;
   time: "day" | "night";
   activity: WildsAudioActivity;
   threat: number;
@@ -35,6 +36,7 @@ export function projectWildsAudioScene(input: WildsAudioSceneInput): WildsAudioS
   const arenaProximity = distanceToArena <= ARENA_RADIUS ? "inside" : distanceToArena <= ARENA_APPROACH_RADIUS ? "near" : "far";
   return {
     position: input.position,
+    ...(input.underground ? { underground:true } : {}),
     ...(input.underRoof ? { underRoof:true } : {}),
     biome: input.biome ?? "heartwood",
     districtId: input.districtId ?? null,

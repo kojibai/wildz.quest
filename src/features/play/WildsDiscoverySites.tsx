@@ -2,7 +2,7 @@
 
 import { WildsSiteWildlife } from "./WildsSiteWildlife";
 import { sightingRange } from "./wilds-sightings";
-import { blendWildsPool } from "./wilds-soft-banks";
+import { blendWildsPool, cavePoolSurface } from "./wilds-soft-banks";
 import { WILDS_CAVE_EXTERIOR } from "./wilds-cave-exterior";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -47,6 +47,8 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
 }) {
   const texture = useWildsRockTexture();
   const flowTime = useMemo(() => ({ value: 0 }), []);
+  const poolAnchor = useMemo(() => ({value: new THREE.Vector2()}), []);
+  const cavePool = useMemo(() => cavePoolSurface(flowTime, poolAnchor), [flowTime, poolAnchor]);
   const materials = useMemo<DiscoveryMaterials>(() => ({
     ...mountainMaterials(texture),
     stone: createWildsMonumentStoneMaterial(texture),
@@ -57,7 +59,10 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
   }), [flowTime, texture]);
   useEffect(() => () => { for (const material of Object.values(materials)) material.dispose(); }, [materials]);
   // One shared uniform drives water and prism glow. No objects or geometry are rebuilt in frame work.
-  useFrame(({ clock }) => { flowTime.value = reducedMotion ? 0 : clock.elapsedTime; });
+  useFrame(({ clock }) => {
+    flowTime.value = reducedMotion ? 0 : clock.elapsedTime;
+    if (interior) poolAnchor.value.set(player.x, player.z);
+  });
   const monuments = useMemo(() => projectWildsMonuments(runtime.sites), [runtime.sites]);
   const nearbyMonuments = useMemo(() => projectVisibleWildsMonuments(monuments, player), [monuments, player]);
   const portalsBySite = useMemo(() => new Map(runtime.physical.portals.map((portal) => [portal.siteKey, portal])), [runtime]);
@@ -90,7 +95,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
       <CaveSurfaces boxes={interiorGeometry.ceilings} role="ceiling" player={player} elevation={elevation} />
       {interiorGeometry.waters.map((water) => <mesh key={water.id} name={water.id} position={[water.center.x - player.x, water.center.y + water.halfExtents.y - elevation, water.center.z - player.z]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[water.halfExtents.x * 2, water.halfExtents.z * 2]} />
-        <meshPhysicalMaterial onBeforeCompile={blendWildsPool} alphaTest={.001} color="#197c9d" emissive="#0f4d67" emissiveIntensity={0} opacity={.56} roughness={.16} side={2} transparent />
+        <meshPhysicalMaterial onBeforeCompile={cavePool} color="#197c9d" emissive="#12617a" emissiveIntensity={.26} opacity={.59} roughness={.22} side={THREE.DoubleSide} transparent forceSinglePass />
       </mesh>)}
       {exit && lower ? <>
         <group position={[exit.x - player.x + (crossing ? nearUpper ? -.67 : 1.53 : 0), exit.y - elevation + 1, exit.z - player.z]} rotation={[0, crossing ? nearUpper ? Math.PI / 2 : -Math.PI / 2 : 0, 0]}>

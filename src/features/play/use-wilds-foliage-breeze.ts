@@ -60,8 +60,9 @@ export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedM
   useLayoutEffect(() => () => {
     if (breeze.scene && winds.get(breeze.scene) === breeze) winds.delete(breeze.scene);
     breeze.scene = null;
-  }, [breeze]);
+  }, [breeze,outer]);
   useFrame(({ scene, clock }) => {
+    if (!outer) return;
     if (scene !== breeze.scene) {
       breeze.scene = scene;
       winds.set(scene, breeze);

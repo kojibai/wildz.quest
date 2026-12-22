@@ -319,6 +319,17 @@
       const navigationMs = Date.now() - entering;
       const button = name => p.getByRole("button",{name}).first();
       const pad = button(/^Movement trackpad/);
+      // A level-up may be waiting behind a panel. Finish only that specific
+      // ceremony and still require the controls to return without a reload.
+      const transformation = p.getByRole("dialog", {name:"Living card transformation"});
+      const resumeMovement = async () => {
+        await pad.or(transformation).first().waitFor();
+        if (await transformation.isVisible()) {
+          await transformation.getByRole("button", {name:"Continue the journey", exact:true}).tap();
+          await transformation.waitFor({state:"hidden"});
+        }
+        await pad.waitFor();
+      };
       const tap = async name => {
         if (trace) await p.evaluate(label => window.soak.armAction(label), name.source);
         await button(name).tap();
@@ -330,7 +341,7 @@
       await p.waitForFunction(owner => document.querySelector(".wildz-profile-handle")?.textContent.trim().startsWith(owner), seat ? "@keeper"+seat : "@keeper", {timeout:40000});
       await p.waitForTimeout(2500);
       await p.keyboard.press("Escape");
-      await pad.waitFor();
+      await resumeMovement();
       const phase = label => p.evaluate(label => window.soak.phase = label, label);
       if (recoverGraphics) {
         const recover = async selector => p.locator(selector).evaluate(async canvas => {
@@ -511,7 +522,7 @@
               await p.locator(selector).first().waitFor();
               await p.keyboard.press("Escape");
               await p.locator(selector).first().waitFor({state:"hidden"});
-              await pad.waitFor();
+              await resumeMovement();
             }
             if (hud === "panels") {
               completed++;
