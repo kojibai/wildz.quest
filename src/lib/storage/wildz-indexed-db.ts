@@ -14,6 +14,7 @@ export interface WildzContinuityTransaction {
 }
 
 export interface WildzContinuityDatabase {
+  prepare?: () => Promise<void>;
   read<T>(store: WildzStoreName, key: IDBValidKey): Promise<T | null>;
   transaction<T>(
     stores: readonly WildzStoreName[],
@@ -169,6 +170,7 @@ export function createWildzContinuityDatabase(options: {
   };
 
   const continuityDatabase: WildzContinuityDatabase = {
+    async prepare() { await open(); },
     async read<T>(store: WildzStoreName, key: IDBValidKey) {
       return continuityDatabase.transaction([store], "readonly", (tx) => tx.get<T>(store, key));
     },

@@ -449,7 +449,11 @@ export async function bootstrapWildzContinuity(
       );
     }
     onProgress?.("identity", session);
-    let ownerState = await loadWildzRestoredOwnerState({ database: defaultContinuityDatabase, session });
+    const [restoredOwner, walletPresentation] = await Promise.all([
+      loadWildzRestoredOwnerState({ database: defaultContinuityDatabase, session }),
+      loadWildzWalletPresentation(defaultContinuityDatabase, session)
+    ]);
+    let ownerState = restoredOwner;
     let playState = ownerState?.playState ?? null;
     const legacyRaw = playState === null ? legacyStorage?.getItem(LEGACY_PLAY_STATE_STORAGE_KEY) ?? null : null;
     if (legacyRaw !== null) {
@@ -464,12 +468,8 @@ export async function bootstrapWildzContinuity(
       ownerState = await loadWildzRestoredOwnerState({ database: defaultContinuityDatabase, session });
     }
     onProgress?.("owner-state", session);
-    // These readers share only the admitted session. Publish one complete
-    // snapshot after both the wallet and the matching crew have reopened.
-    const [walletPresentation, crewCustody] = await Promise.all([
-      loadWildzWalletPresentation(defaultContinuityDatabase, session),
-      playState ? restoreWildzCrewCustodyMemory(defaultContinuityDatabase, session, playState.inventory) : null
-    ]);
+    const crewCustody = playState
+      ? await restoreWildzCrewCustodyMemory(defaultContinuityDatabase, session, playState.inventory) : null;
     const snapshot = commitWildzBootstrapContinuity({
       walletPresentation,
       session,

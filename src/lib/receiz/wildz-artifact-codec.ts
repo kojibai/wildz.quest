@@ -326,7 +326,7 @@ export async function restoreWildzCrewCustodyMemory(database: WildzContinuityDat
     if (!memory?.coordinates.length) return null;
     const byId = new Map(inventory.map(card => [card.id, card]));
     const entries: CrewCustodyEntry[] = [];
-    for (const coordinate of memory.coordinates) {
+    const reopen = async (coordinate: string): Promise<CrewCustodyEntry> => {
       const [id, sha, rawKind, heldWitness] = JSON.parse(coordinate) as unknown[];
       const kind = rawKind === null ? undefined : rawKind;
       const card = typeof id === "string" ? byId.get(id) : null;
@@ -336,7 +336,7 @@ export async function restoreWildzCrewCustodyMemory(database: WildzContinuityDat
         const token = await admitWildzUploadClaimCrewCustody({session: owner, cards: [card], claims});
         const entry = token && crewAdmissions.get(token)?.[0];
         if (!entry || entry.artifactSha256 !== sha) throw Error("wildz_custody_memory_invalid");
-        entries.push(entry); continue;
+        return entry;
       }
       let witness: WildzOwnershipWitness | null = null;
       if (heldWitness !== undefined && heldWitness !== null) {
@@ -354,8 +354,14 @@ export async function restoreWildzCrewCustodyMemory(database: WildzContinuityDat
       }
       const reopenedWitness = restored && crewAdmissions.get(restored.crewCustody)?.[0]?.ownershipWitness;
       if (reopenedWitness && witness && canonicalPortableCardJson(reopenedWitness) !== canonicalPortableCardJson(witness)) throw Error("wildz_custody_memory_invalid");
-      entries.push({ card, artifactSha256: sha, ownershipWitness: reopenedWitness ?? witness,
-        ...(restored ? { nativeBearer: true as const } : {}) });
+      return { card, artifactSha256: sha, ownershipWitness: reopenedWitness ?? witness,
+        ...(restored ? { nativeBearer: true as const } : {}) };
+    };
+    // Bound simultaneous artifact clones. Promise.all preserves the authenticated
+    // coordinate order even when some entries reopen before earlier ones.
+    const batchSize = 8;
+    for (let start = 0; start < memory.coordinates.length; start += batchSize) {
+      entries.push(...await Promise.all(memory.coordinates.slice(start, start + batchSize).map(reopen)));
     }
     if (!await matchesWildzInventoryMemoryHead(memory, entries.map(entry => entry.card))) return null;
     return issueCrewCustody(owner.actorId, entries);

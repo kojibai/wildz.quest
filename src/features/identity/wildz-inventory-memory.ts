@@ -155,13 +155,13 @@ export async function retainWildzInventoryMemory(database: WildzContinuityDataba
 
 export async function readWildzInventoryMemoryHead(database: WildzContinuityDatabase, owner: Owner, kind = "inventory") {
   try {
-    const source = await database.read<Memory>("meta", wildzInventoryMemoryKey(owner, kind));
+    const [source, key] = await database.transaction(["meta", "wrappingKeys"], "readonly", tx =>
+      Promise.all([tx.get<Memory>("meta", wildzInventoryMemoryKey(owner, kind)), tx.get<unknown>("wrappingKeys", KEY)]));
     if (!source || source.schema !== SCHEMA || source.verifier !== VERIFIER || source.kind !== kind || source.keyId !== owner.keyId
       || source.actorId !== owner.actorId || !/^[a-f0-9]{64}$/.test(source.digest) || !Array.isArray(source.coordinates)
       || source.coordinates.some(value => typeof value !== "string" || value.length > MAX_COORDINATE_CHARS)
       || !(source.signature instanceof Uint8Array) || source.signature.length !== 32) return null;
     const memory = Object.freeze({ ...source, coordinates: Object.freeze([...source.coordinates]) });
-    const key = await database.read<unknown>("wrappingKeys", KEY);
     if (!isKey(key) || !await crypto.subtle.verify("HMAC", key, new Uint8Array(memory.signature).buffer, head(memory))) return null;
     authenticatedHeads.add(memory);
     return memory;

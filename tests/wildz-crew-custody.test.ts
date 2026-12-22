@@ -17,14 +17,14 @@ const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC
 const card = sealCollectedCard({ formId: "mintcub-1", ownerReceizId: "original", encounterId: "received-crew", capturedAt: "2026-07-15T12:00:00.000Z" });
 const sourceBytes = new TextEncoder().encode(JSON.stringify({ kind: "receiz.bundle.v1" }));
 const sourceSha = "a".repeat(64);
-function fixture() {
+function fixture(held = card, sha = sourceSha) {
   let opens = 0;
   const codec = createWildzArtifactCodec({ identityRepository: createWildzIdentityRepository({ database: createMemoryWildzContinuityDatabase() }),
     commerceVaultReader: { async inspect() { return null; } }, artifactOpener: { async open() { opens++;
-      return { artifactBytes: sourceBytes, artifactSha256: sourceSha, payloadBytes: embedPortableCardInPng(png, card), payloadSha256: "b".repeat(64),
+      return { artifactBytes: sourceBytes, artifactSha256: sha, payloadBytes: embedPortableCardInPng(png, held), payloadSha256: "b".repeat(64),
         filename: "card.receiz", mimeType: "image/png", ownerReceizId: "keeper", claimId: "claim", verifyPath: "/verify", recordId: "record", compatibility: "current-native" as const };
     } } });
-  const history = { async read(): Promise<WildzArtifactHistoryEntry> { return { schema: "receiz.wildz.artifact_history.v119", artifactSha256: sourceSha, payloadSha256: "b".repeat(64), artifactBytes: sourceBytes,
+  const history = { async read(): Promise<WildzArtifactHistoryEntry> { return { schema: "receiz.wildz.artifact_history.v119", artifactSha256: sha, payloadSha256: "b".repeat(64), artifactBytes: sourceBytes,
     filename: "card.receiz", mimeType: "application/json", ownerReceizId: "keeper", claimId: "claim", verifyPath: "/verify", recordId: "record", compatibility: "current-native" }; } };
   return { codec, history, opens: () => opens };
 }
@@ -365,4 +365,40 @@ test("a received parent and a home parent can breed for 60 Beans after offline c
   assert.equal(canOperateWildzCrewCard(reopened.find(c=>c.id===first.id)!,"keeper",restored),true);
   assert.deepEqual(reopened.map(c=>c.proof.digest),next.inventory.map(c=>c.proof.digest));
   assert.equal(f.opens(),1);
+});
+
+test("large crews reopen in bounded batches without reordering or accepting a partial read", async () => {
+  const owner = { keyId: "keeper-key", actorId: "keeper" };
+  const database = createMemoryWildzContinuityDatabase();
+  const cards = Array.from({length: 19}, (_, index) => sealCollectedCard({
+    formId: "mintcub-1", ownerReceizId: "original", encounterId: "crew-batch-" + index, capturedAt: "2026-07-15T12:00:00.000Z"
+  }));
+  const inventory = await prepareWildsIncomingInventory(cards);
+  const tokens = await Promise.all(cards.map(async (asset, index) => {
+    const f = fixture(asset, index.toString(16).padStart(64, "0"));
+    return readWildzArtifactCrewCustody(await f.codec.inspect({ bytes: sourceBytes, mimeType: "application/json" }));
+  }));
+  const original = mergeWildzCrewCustody(owner.actorId, tokens, inventory);
+  assert.equal(wildzCrewCustodySources(original).length, cards.length);
+  await retainWildzInventoryMemory(database, owner, inventory);
+  await retainWildzCrewCustodyMemory(database, owner, original, inventory);
+  const cold = await restoreWildzInventoryMemory(database, owner, structuredClone(inventory));
+  assert.ok(cold);
+  let active = 0, peak = 0, reads = 0, failAt = 0;
+  const delayed: typeof database = { ...database, async read(store, key) {
+    if (store === "artifacts") {
+      const id = ++reads;
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setTimeout(resolve, id % 3));
+      active--;
+      if (id === failAt) throw Error("unavailable");
+    }
+    return database.read(store, key);
+  }};
+  const reopened = await restoreWildzCrewCustodyMemory(delayed, owner, cold);
+  assert.deepEqual(wildzCrewCustodySources(reopened), wildzCrewCustodySources(original));
+  assert.equal(reads, cards.length);
+  assert.ok(peak > 1 && peak <= 8);
+  failAt = reads + 12;
+  assert.equal(await restoreWildzCrewCustodyMemory(delayed, owner, cold), null);
 });
