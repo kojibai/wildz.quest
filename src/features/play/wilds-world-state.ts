@@ -286,15 +286,20 @@ export function usesHeldCreationMaterials(
   locks: ReadonlySet<string>
 ) {
   const { command, actorId } = entry;
-  if (actorId !== owner || !world || entry.admittedSource ||
-      (command.type !== "creation.construct" && command.type !== "creation.evolve") ||
-      command.definition?.creatorId !== owner || command.context?.worldId !== world.worldId ||
-      source?.creations?.[command.instanceId]) return false;
-  // Any lot already in the shared journal must still win its reservation check.
-  if (!Array.isArray(command.resources) || command.resources.some(({id}) =>
-      world.materialLots[id]?.ownerReceizId !== owner || world.materialCustody?.[id] ||
-      source?.materialLots[id] || source?.materialCustody?.[id] || source?.applicationSourceCustody?.[id] ||
-      source?.consumedMaterialLots[id] || source?.reservedMaterialLots[id] || source?.storedMaterialLots[id])) return false;
+  if (actorId !== owner || !world || entry.admittedSource) return false;
+  const held = (id: string) => world.materialLots[id]?.ownerReceizId === owner && !world.materialCustody?.[id]
+    && !source?.materialLots[id] && !source?.materialCustody?.[id] && !source?.applicationSourceCustody?.[id]
+    && !source?.consumedMaterialLots[id] && !source?.reservedMaterialLots[id] && !source?.storedMaterialLots[id];
+  if (command.type === "construction.component.deposit") {
+    const component = world.constructionComponents[command.componentId];
+    if (!component || component.head !== command.componentHead || source?.constructionComponents[command.componentId]
+      || !Array.isArray(command.lotIds) || !command.lotIds.every(held)) return false;
+  } else {
+    if ((command.type !== "creation.construct" && command.type !== "creation.evolve") ||
+        command.definition?.creatorId !== owner || command.context?.worldId !== world.worldId ||
+        source?.creations?.[command.instanceId] || !Array.isArray(command.resources) ||
+        !command.resources.every(({ id }) => held(id))) return false;
+  }
   return hasHeldWildsConstructionMaterials({world,actorId,command,lockedMemberIds:locks});
 }
 

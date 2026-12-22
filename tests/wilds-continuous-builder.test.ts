@@ -1,7 +1,7 @@
 import { resolveWildsGroundMovement } from "../src/features/play/wilds-grounded-movement";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { initialWildsWorldProjection, checkpointWildsWorld, hasHeldWildsConstructionMaterials } from "../src/features/play/wilds-world-state";
+import { initialWildsWorldProjection, checkpointWildsWorld, usesHeldCreationMaterials, hasHeldWildsConstructionMaterials } from "../src/features/play/wilds-world-state";
 import { WildsWorldService } from "../src/features/play/wilds-world-service";
 import { previewWildsContinuousBuild, selectWildsConstructionDeposit } from "../src/features/play/wilds-continuous-builder";
 import { projectWildsConstructionObstacles } from "../src/features/play/wilds-construction-physics";
@@ -462,4 +462,20 @@ test("closing a pending plan detaches its inspector without cancelling or duplic
   assert.equal(fresh.inspecting,false);
   assert.equal(fresh.selected,null);
   panel.unmount();
+});
+
+test("a freshly harvested deposit follows local construction even when the wallet is present", () => {
+  const { component, world } = fixture();
+  const stone = lot(1, "stone"), id = stone.lotId;
+  const held = { ...world, materialLots: { [id]: stone } };
+  const command = { type: "construction.component.deposit" as const, componentId: component.componentId,
+    componentHead: component.head, lotIds: [id], actorPosition: request.pointer, commandId: "deposit:local" };
+  const entry = { schema: "receiz.wilds_world_outbox_entry.v1" as const, actorId, guestId: "deposit",
+    command, queuedAt: "2026-10-10T00:00:00.000Z" };
+  assert.ok(usesHeldCreationMaterials(entry, actorId, held, null, new Set()));
+  assert.ok(!usesHeldCreationMaterials(entry, actorId, held, world, new Set()));
+  assert.ok(!usesHeldCreationMaterials(entry, actorId, held, null, new Set([id])));
+  assert.ok(!usesHeldCreationMaterials(entry, actorId, held, { ...initialWildsWorldProjection(), materialLots: held.materialLots }, new Set()));
+  assert.ok(!usesHeldCreationMaterials({ ...entry, command: { ...command, componentHead: "stale" } }, actorId, held, null, new Set()));
+  assert.ok(!usesHeldCreationMaterials({ ...entry, command: { ...command, lotIds: [id, "missing"] } }, actorId, held, null, new Set()));
 });

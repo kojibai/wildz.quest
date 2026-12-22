@@ -300,11 +300,12 @@ for (const retirement of ["restore", "logout"] as const) test(`material pending 
 import { assertWildsMaterialPublicationOpenV128 } from '../src/lib/receiz/wilds-material-publication-fence-v128';
 import type { WildsWorldOutboxEntry } from '../src/features/play/wilds-world-outbox';
 
-for (const prepared of [false, true]) test(`restored build checkpoint is fenced atomically, prepared=${prepared}`, async () => {
+for (const type of ["creation.construct", "construction.component.deposit"])
+for (const prepared of [false, true]) test(`restored ${type} build checkpoint is fenced atomically, prepared=${prepared}`, async () => {
   const f = await fixture(), owner = 'bob.receiz.id', actor = 'explorer';
   const request = (commandId: string) => ({
     schema:'receiz.wilds_world_outbox_entry.v1',actorId:actor,guestId:'checkpoint',queuedAt:'2026-10-10T00:00:00.000Z',
-    command:{type:'creation.construct',commandId,kai:{uPulse:123}}
+    command:{type,commandId,kai:{uPulse:123}}
   } as unknown as WildsWorldOutboxEntry);
   const first = request('creation:house'), farm = request('creation:farm'), attempt = 'material-replay:creation:house';
   assert.equal(await f.store().releaseUnpreparedBuild(actor,()=>true),true);

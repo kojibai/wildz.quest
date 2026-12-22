@@ -152,7 +152,7 @@ import { useWildsMultiplayer } from "@/features/play/use-wilds-multiplayer";
 import { useWildsMessenger } from "@/features/play/use-wilds-messenger";
 import { scheduleWildsWorldBackgroundSync, useWildsWorld } from "@/features/play/use-wilds-world";
 import { projectWildsOwnedWorldAdditions, sameWildsOwnedWorldAdditions } from "@/features/play/wilds-player-world-additions";
-import { usesHeldTorchTimber, usesHeldCreationMaterials, hasHeldWildsConstructionMaterials, wildsMaterialCustodian, type WildsWorldProjection } from "@/features/play/wilds-world-state";
+import { usesHeldTorchTimber, usesHeldCreationMaterials, wildsMaterialCustodian, type WildsWorldProjection } from "@/features/play/wilds-world-state";
 import { WildsJournalCamera as JournalCamera, WildsMomentShutter } from "./WildsJournalCamera";
 import { WildsBalancedStatusHud } from "@/features/play/WildsBalancedStatusHud";
 import { useWildsPresentation } from "@/features/play/use-wilds-presentation";
@@ -1706,7 +1706,7 @@ export function PlayCampaign({
     if (command.type === "creation.evolve" || command.type === "construction.component.adjust" ||
         command.type === "construction.component.work" || command.type === "construction.component.deposit")
       await clearanceBeforeConstructionRef.current?.();
-    if (command.type === "creation.construct" || command.type === "creation.evolve") {
+    if (command.type === "creation.construct" || command.type === "creation.evolve" || command.type === "construction.component.deposit") {
       const held = (candidate: WildsWorldOutboxEntry) => usesHeldCreationMaterials(candidate,
         ownerReceizId, livingWorld.currentSource(), livingWorld.currentApplicationResourceSource(), walletSourceLocksRef.current);
       if (held(entry) && (!walletSourceStore || await walletSourceStore.releaseUnpreparedBuild(entry.actorId, held))) {
@@ -1726,9 +1726,6 @@ export function PlayCampaign({
     if(command.type==="camp.torch.light" && usesHeldTorchTimber(entry,ownerReceizId,
       livingWorld.currentSource(),sourceWorld,walletSourceLocksRef.current))return null;
     if (!walletAssetPort || !walletSourceUse || !walletSourceStore) {
-      if (!sourceWorld && entry.actorId === ownerReceizId
-        && command.type === "construction.component.deposit"
-        && hasHeldWildsConstructionMaterials({ world: livingWorld.currentSource(), actorId: entry.actorId, command, lockedMemberIds: walletSourceLocksRef.current })) return null;
       throw Error("Unlock the same Explorer before using received materials.");
     }
     const expectedIdentity = {...walletTradeIdentityRef.current};

@@ -157,7 +157,8 @@ export function createWildsWalletResourceProjectionStoreV128(input: WildsWalletR
         if (!saved) return true;
         if (saved.schema !== "receiz.wilds_world_outbox_entry.v1" || saved.actorId !== actorId ||
             saved.admittedSource || !saved.command?.commandId || !saved.command.kai ||
-            (saved.command.type !== "creation.construct" && saved.command.type !== "creation.evolve") ||
+            (saved.command.type !== "creation.construct" && saved.command.type !== "creation.evolve" &&
+              saved.command.type !== "construction.component.deposit") ||
             !eligible(saved)) return false;
         await currentPersisted(tx);
         current();
