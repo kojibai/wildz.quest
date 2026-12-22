@@ -55,7 +55,9 @@ export class WildsFieldPresence {
   private directory: Entry[] = [];
 
   private remove(entry: Entry, reuseSlot = false) {
-    this.latest.delete(entry.player.playerId);
+    // A public pose refresh overwrites this same key synchronously. Removing
+    // and reinserting every moving explorer forces the global map to rehash.
+    if (!reuseSlot) this.latest.delete(entry.player.playerId);
     if (entry.slot !== undefined && !reuseSlot) {
       const tail = this.directory.pop()!;
       if (tail !== entry) {
@@ -135,8 +137,21 @@ export class WildsFieldPresence {
       throw new Error("wilds_atlas_position_invalid");
     }
     const cutoff = now - WILDS_PRESENCE_TTL_MS;
-    for (const [bucket,rows] of this.buckets) {
-      if ((bucket+1)*1000 <= cutoff) for (const entry of rows) this.remove(entry);
+    let expired = 0;
+    for (const [bucket, rows] of this.buckets) {
+      if ((bucket+1)*1000 <= cutoff) expired += rows.size;
+    }
+    if (expired && expired === this.latest.size) {
+      // After a completely idle world, release the disposable indexes in one
+      // operation. A single live lease still requires ordinary slot repair.
+      this.latest.clear();
+      this.cells.clear();
+      this.buckets.clear();
+      this.directory = [];
+    } else if (expired) {
+      for (const [bucket, rows] of this.buckets) {
+        if ((bucket+1)*1000 <= cutoff) for (const entry of rows) this.remove(entry);
+      }
     }
     const pinned = new Set(retain.slice(0,16));
     const players: WildsPresence[] = [];

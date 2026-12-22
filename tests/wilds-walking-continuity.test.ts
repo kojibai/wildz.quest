@@ -17,6 +17,26 @@ const peer = (playerId:string,x:number,z=0):WildsPresence => ({playerId,handle:p
   x,z,heading:0,status:"available",lastSeenAt:at,practice:false,activeCard});
 const center = {x:0,z:0};
 
+test("an idle field releases expired buckets while a renewed explorer keeps its lease and directory slot", () => {
+  const field = new WildsFieldPresence();
+  const atSecond = (id:string, second:number) => ({...peer(id,2),lastSeenAt:new Date(now+second*1000).toISOString()});
+  field.update("west", atSecond("one",0));
+  field.update("west", atSecond("two",1));
+  field.update("west", {...atSecond("hidden",0), status:"private"});
+  const moved = atSecond("one",4);
+  field.update("east",moved);
+  field.replace("west",[peer("one",0)],[]);
+  const end = now+WILDS_PRESENCE_TTL_MS;
+  assert.deepEqual(field.read("viewer",center,end+2000).players,[moved]);
+  assert.deepEqual(field.page("viewer",0,end+2000).players,[moved]);
+  field.update("east",atSecond("three",5));
+  assert.equal(field.read("viewer",center,end+6000).total,0);
+  assert.deepEqual(field.page("viewer",0,end+6000).players,[]);
+  const back = atSecond("two",30);
+  field.update("east",back);
+  assert.deepEqual(field.read("viewer",center,now+30000).players,[back]);
+});
+
 test("a walking pair survives repeated near-ties without preventing a real departure", () => {
   let shown = new Set<string>();
   for (let i=0; i<100; i++) {
