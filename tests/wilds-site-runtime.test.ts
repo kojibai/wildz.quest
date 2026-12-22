@@ -410,3 +410,26 @@ it("resamples the actual outdoor floor after collision slides away from the requ
   assert.equal(output.floorY, wildsTerrainElevation(-33,-21));
   assert.notEqual(output.floorY, wildsTerrainElevation(-33,-20));
 });
+
+it("exposes a cave underneath a neighboring ridge without moving its chart or buried rooms",()=>{
+  const physical=admitWildsDiscoveryPhysicalNeighborhood(1,5);
+  const runtime=prepareWildsSiteRuntime(physical);
+  const door=physical.portals.find(p=>p.siteKey==="wildz.site.v1:1:5:1:9a283e5134f33cf5")!;
+  const mouth=door.threshold!;
+  assert.ok(mouth.y>door.position.y+10);
+  assert.equal(mouth.x,door.position.x);
+  assert.equal(mouth.z,door.position.z);
+  assert.equal(door.turns,2);
+  const wall=physical.solids.find(s=>s.id==="cave-exterior:"+door.siteKey+":0")!;
+  assert.ok(wall.center.z>mouth.z && wall.center.y>mouth.y);
+  for(const x of [mouth.x-.5,mouth.x,mouth.x+.5])for(let z=mouth.z;z>=mouth.z-3;z-=.25){
+    const y=wildsSiteRuntimeGroundY(runtime,door.fromSpaceId,x,z,wildsTerrainElevation(x,z));
+    assert.ok(y<mouth.y+.5);
+  }
+  const found=writeWildsSiteRuntimeDiscovery({siteKey:null},runtime,door.fromSpaceId,mouth.x,mouth.y,mouth.z);
+  assert.equal(found.siteKey,door.siteKey);
+  const inside=enterWildsSiteRuntime(runtime,door.siteKey,mouth)!;
+  assert.deepEqual(inside,enterWildsSiteRuntime(runtime,door.siteKey,door.position));
+  assert.equal(enterWildsSiteRuntime(runtime,door.siteKey,{...mouth,y:mouth.y+4}),null);
+  assert.deepEqual(exitWildsSiteRuntime(runtime,inside,door.siteKey)?.position,mouth);
+});

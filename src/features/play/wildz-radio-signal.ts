@@ -23,7 +23,16 @@ export function companionSpeaking(start:boolean) {
   voices=Math.max(0,voices+(start?1:-1));
   if(!!before!==!!voices)active?.duck(voices>0);
 }
-export function radioPulse(delta:number) {
+// Only the open sound sheet owns the indicator. Reuse the world's bass
+// reading, including in a cave or storm where there is no pollen drift.
+type Meter=(bins:Uint8Array)=>void;
+let meter:Meter|undefined;
+export function watchRadioWave(read:Meter){
+  meter=read;
+  return ()=>{if(meter===read)meter=undefined;};
+}
+export function radioPulse(delta:number,drift=true) {
+  if(!drift && !meter)return 0;
   return active?.pulse(delta)??0;
 }
 
@@ -40,6 +49,7 @@ export function bassEnvelope(analyser:AnalyserNode) {
     if(elapsed>=.08) {
       elapsed=0;
       analyser.getByteFrequencyData(bins);
+      meter?.(bins);
       target=((bins[1]!+bins[2]!+bins[3]!+bins[4]!)/1020)**3;
     }
     level+=(target-level)*(1-Math.exp(-delta*(target>level?14:5)));

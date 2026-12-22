@@ -287,3 +287,30 @@ it("crossing a doorway filters the ambience without restarting any sources",asyn
   await runtime.destroy();
   assert.equal(disconnected,1);
 });
+
+it("dream effects use the existing gesture, bounded effect budget and mute even when offline",async()=>{
+  let starts=0,active=0;
+  const param={setValueAtTime(){},exponentialRampToValueAtTime(){}};
+  const runtime=createWildsAudioRuntime(()=>({
+    currentTime:1,destination:{},resume:async()=>{},close:async()=>{},
+    createGain:()=>({gain:param,connect(){},disconnect(){}}),
+    createOscillator:()=>({type:"sine",frequency:param,connect(){active++;},disconnect(){active--;},start(){starts++;},stop(){}})
+  }),async()=>assert.fail("dream effects do not fetch audio"));
+  const settings={master:1,music:0,ambience:0,effects:1,muted:false};
+  runtime.play("dream-enter");
+  assert.equal(starts,0);
+  await runtime.unlock();
+  runtime.setSettings(settings);
+  runtime.play("dream-enter");
+  assert.equal(starts,4);
+  for(let i=0;i<500;i++)runtime.play("dream-center");
+  assert.equal(active,16);
+  const before=starts;
+  runtime.setSettings({...settings,effects:0});
+  runtime.play("dream-break");
+  assert.equal(active,0);
+  runtime.setSettings({...settings,muted:true});
+  runtime.play("dream-vision");
+  assert.equal(starts,before);
+  await runtime.destroy();
+});

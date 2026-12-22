@@ -20,3 +20,23 @@
 .world footer small{margin-top:6px;font-size:10px;letter-spacing:.06em;color:#cbcce9}
 .world[data-hurt=true]::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 85px #e7386b99;pointer-events:none}
 @media(max-height:560px){.world header{padding-top:8px}.world h2{font-size:20px}.progress{margin-top:1px;width:250px}.world footer{padding:0 var(--pad) max(8px,env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:12px}.world footer small{display:none}.world footer p{font-size:12px;max-width:220px;margin:0}.status{font-size:14px;gap:5px;flex-direction:column}.world footer button{font-size:13px;padding:6px 13px}}
+
+.recall{position:relative;pointer-events:none;margin:10px var(--pad);color:#fff1cc;font:italic 16px/1.35 Georgia,serif;text-shadow:0 1px 4px #000,0 0 12px #170c30;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.horizon{position:absolute;width:100%;height:100%;inset:0;pointer-events:none}
+.world .tide,.orchard{position:absolute;top:55%;left:50%;width:min(92%,42vh,440px);aspect-ratio:1;transform:translate(-50%,-50%)}
+.world .tide,.world .orchard button{background:none;border:none;box-shadow:none;padding:0;touch-action:manipulation;opacity:1;-webkit-tap-highlight-color:transparent}
+.world .tide{border-radius:50%}
+.tide svg,.orchard svg{display:block;width:100%;pointer-events:none}
+.orchard{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:4%}
+.world .orchard button{position:relative;width:100%;height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.orchard svg{height:calc(100% - 21px);opacity:.78}
+.orchard span{background:#090e2bd9;color:#fff7e6;padding:3px 10px;font-size:12px;line-height:15px;border-radius:32px;letter-spacing:.03em}
+.orchard button[data-bloom=true] svg{opacity:1;filter:brightness(1.52) drop-shadow(0 0 10px currentColor);transform:scale(1.12)}
+.orchard button[data-bloom=true] span{color:#0c1731;background:#fff7cb}
+@media(prefers-reduced-motion:no-preference){
+  .island{animation:dreamFloat 6s ease-in-out infinite alternate}
+  .orchard svg{transition:transform .13s,opacity .12s}
+}
+@keyframes dreamFloat{from{transform:translate(300px,218px)}to{transform:translate(300px,230px)}}
+@media(min-aspect-ratio:4/5){.horizon{width:100%;height:135%;top:-15%}.world .tide,.orchard{top:49%;width:min(45vh,420px)}}
+@media(max-height:560px){.recall{margin:3px var(--pad);font-size:12px;max-width:30%}.world .tide,.orchard{top:52%;width:56vh}.orchard span{font-size:10px;padding:1px 6px}}

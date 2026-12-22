@@ -2,12 +2,13 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Captions, Check, ChevronDown, ChevronLeft, ChevronRight, ListPlus, Plus, Heart, Music2, Pause, Play, Repeat1, Search, Shuffle, SkipBack, SkipForward, Waves } from "lucide-react";
+import { Captions, Check, ChevronDown, ChevronLeft, ChevronRight, ListPlus, Plus, Heart, Music2, Pause, Play, Repeat1, Search, Shuffle, SkipBack, SkipForward } from "lucide-react";
 import type { RadioOptions } from "./WildsAudioSettings";
 import type { WildsAudioSettings } from "./wilds-audio";
 import { lyricAt, radioUrl, songTime, radioBookmark, type Lines, type Track } from "./wildz-radio";
+import { RadioWave } from "./RadioWave";
 import { createDeck, type Playback } from "./wildz-radio-deck";
-import { indexMusic, isMood, mixName, moods, nextTrack, savedPlaylists, songsFor, stationDescription, rotation, worldCue, worldTrack, worldTransitions,
+import { indexMusic, isMood, mixName, moods, nextTrack, savedPlaylists, songsFor, stationDescription, rotation, passageThemes, worldCue, worldTrack, worldTransitions,
   type LibraryState, type MusicIndex, type Playlist } from "./wildz-radio-mixes";
 import { soundtrackKey } from "./wildz-soundtrack";
 import css from "./WildzRadio.module.css";
@@ -45,7 +46,8 @@ function Timeline({audio,start}:{audio?:HTMLAudioElement;start:number}){
   </div>;
 }
 
-function Words({audio,track,visible}:{audio:HTMLAudioElement;track:Track;visible:boolean}){
+type HeardLines={current:{id:string;lines:Lines}|null};
+function Words({audio,track,visible,heard}:{audio:HTMLAudioElement;track:Track;visible:boolean;heard:HeardLines}){
   // The track key bounds this to one song, even across pauses and speech.
   const [lines,setLines]=useState<Lines>();
   useEffect(()=>{
@@ -58,6 +60,11 @@ function Words({audio,track,visible}:{audio:HTMLAudioElement;track:Track;visible
     }).catch(()=>{ /* Lyrics never gate audio. */ });
     return ()=>controller.abort();
   },[track.id,visible,lines]);
+  useEffect(()=>{
+    if(!lines)return;
+    heard.current={id:track.id,lines};
+    return ()=>{heard.current=null;};
+  },[lines,track.id,heard]);
   return visible && lines ? <SyncedLine audio={audio} lines={lines}/> : null;
 }
 
@@ -170,7 +177,7 @@ function Library({index,prefs,select,close,current,save,remove,mood}:{
   </>;
 }
 
-type Props=RadioOptions & {settings:WildsAudioSettings;active:boolean;indicate:(playing:boolean)=>void;back:()=>void;
+type Props=RadioOptions & {settings:WildsAudioSettings;active:boolean;indicate:(title?:string)=>void;back:()=>void;
   choose:(enabled:boolean)=>void};
 export const WildzRadio=memo(function WildzRadio({scope,mixer,scene,place,phase,weekday,beatKey,sides,settings,showLine,active,indicate,back,choose}:Props){
   const key=soundtrackKey(scope);
@@ -198,6 +205,7 @@ export const WildzRadio=memo(function WildzRadio({scope,mixer,scene,place,phase,
   const [badArt,setBadArt]=useState("");
 
   const history=useRef<Track[]>([]);
+  const heard=useRef<HeardLines["current"]>(null);
   const touch=useRef<{x:number;y:number}|null>(null);
   const deck=useRef<ReturnType<typeof createDeck>|null>(null);
   const next=useRef<()=>void>(()=>{});
@@ -222,7 +230,7 @@ export const WildzRadio=memo(function WildzRadio({scope,mixer,scene,place,phase,
     const cue=worldCue(scene?.(),place);
     director.begin(cue,false);
     const first=()=>prefs.mix==="world"?worldTrack(played.current!.world(),undefined,[],{cue,phase,weekday,sides,beatKey:prefs.shuffle?beatKey:undefined}):
-      nextTrack(songsFor(index,prefs,prefs.mix),undefined,[],prefs.shuffle);
+      nextTrack(played.current!.available(songsFor(index,prefs,prefs.mix)),undefined,[],prefs.shuffle);
     setTrack(saved??first()??index.groups.get("all")![0]);
   },[index,bookmark,track,prefs,scene,place,phase,weekday,beatKey,sides,director]);
   useEffect(()=>{
@@ -231,9 +239,13 @@ export const WildzRadio=memo(function WildzRadio({scope,mixer,scene,place,phase,
     window.addEventListener("online",reconnect);
     return ()=>window.removeEventListener("online",reconnect);
   },[offline]);
-  useEffect(()=>()=>{deck.current?.destroy();deck.current=null;indicate(false);},[indicate]);
+  useEffect(()=>()=>{deck.current?.destroy();deck.current=null;indicate();},[indicate]);
   useEffect(()=>{deck.current?.settings(settings);},[settings]);
-  useEffect(()=>{if(state!=="tuning")indicate(state==="playing");},[indicate,state]);
+  // Hold the audible title while the other decoder tunes. A pending
+  // request must never replace the name of the song still playing.
+  useEffect(()=>{
+    if(state!=="tuning")indicate(state==="playing"?track?.title:undefined);
+  },[indicate,state,track]);
 
   function update(change:Partial<Prefs>){
     const value={...prefs,...change};
@@ -250,8 +262,8 @@ export const WildzRadio=memo(function WildzRadio({scope,mixer,scene,place,phase,
         setTrack(song);
       },
       heard:id=>{
-        const ids=played.current?.remember(id);
-        if(ids)store(key+":played",ids);
+        const order=played.current?.remember(id);
+        if(order)store(key+":played",order);
       },
       save:(s,position)=>store(key+":song",{...s,position})
     });
@@ -265,12 +277,16 @@ export const WildzRadio=memo(function WildzRadio({scope,mixer,scene,place,phase,
     document.addEventListener("visibilitychange",start);
     return ()=>document.removeEventListener("visibilitychange",start);
   },[track,offset,play,state]);
-  function pick(mix:string,shuffle:boolean,direction=1){
+  function pick(mix:string,shuffle:boolean,direction=1,automatic=false){
     if(!index || !played.current)return;
     const cue=worldCue(scene?.(),place);
     const world=mix==="world";
     const list=world?played.current.world(track):songsFor(index,prefs,mix);
-    if(world && direction>0)return worldTrack(list,track,history.current,{cue,phase,weekday,sides,beatKey:shuffle?beatKey:undefined});
+    if(world && direction>0){
+      const passage=automatic && heard.current && heard.current.id===track?.id && deck.current ?
+        passageThemes(heard.current.lines,deck.current.audio.currentTime):undefined;
+      return worldTrack(list,track,history.current,{cue,phase,weekday,sides,passage,beatKey:shuffle?beatKey:undefined});
+    }
     const pool=!world && shuffle && direction>0?played.current.available(list,track):list;
     if(isMood(mix) && shuffle && direction>0)return worldTrack(pool,track,history.current,{cue:mix,phase,weekday,sides,beatKey});
     return nextTrack(pool,track,history.current,shuffle,direction);
@@ -279,7 +295,7 @@ export const WildzRadio=memo(function WildzRadio({scope,mixer,scene,place,phase,
     if(!track || !index)return;
     director.begin(worldCue(scene?.(),place),!automatic);
     if(direction<0 && history.current.length)return play(history.current.pop()!);
-    const song=pick(prefs.mix,prefs.shuffle,direction);
+    const song=pick(prefs.mix,prefs.shuffle,direction,automatic);
     if(!song)return deck.current?.pause();
     if(direction>0){
       history.current.push(track);
@@ -306,9 +322,9 @@ export const WildzRadio=memo(function WildzRadio({scope,mixer,scene,place,phase,
   const favorite=!!track && prefs.favorites.includes(track.id);
   return <>
     {track?.lyrics && prefs.lyrics && deck.current &&
-      <Words key={track.id} track={track} audio={deck.current.audio} visible={state==="playing" && showLine && !speaking}/>}
+      <Words key={track.id} heard={heard} track={track} audio={deck.current.audio} visible={state==="playing" && showLine && !speaking}/>}
     {active && <section aria-label="Wildz Radio" className={css.player} onKeyDown={e=>e.stopPropagation()}>
-      <div className={css.heading}><Waves size={16}/> Wildz Radio
+      <div className={css.heading}><RadioWave playing={state==="playing" && !speaking} size={18}/> {state==="playing"?"Now playing":"Wildz Radio"}
         <button className={css.score} type="button" onClick={()=>choose(false)}>World Score</button>
       </div>
       {temporary && <small role="status">Changes are available for this session only.</small>}

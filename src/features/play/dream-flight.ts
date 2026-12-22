@@ -2,6 +2,9 @@ import { dreamSeed, createWildsDreamTrial, WILDS_DREAM_ECHO_UPULSES, WILDS_DREAM
 import {deriveKaiKlokMomentFromUPulse,KAI_BREATH_INHALE_SHARE} from "./kai-klok-moment";
 import {deriveKaiMomentExpression} from "./kai-klok-teachings";
 
+import type {DreamCue} from "./wilds-audio";
+export type DreamSound=(cue:DreamCue)=>void;
+
 export const dreamRealms=["The Opal Sea","Emberfall","The Violet Crown","Jade Aurora","Rose Eclipse","The Sunken Sun"] as const;
 export const dreamColors=["#80ffba","#68eaff","#ff995f","#ffea96"];
 export function dreamAtmosphere(now:number){
@@ -10,35 +13,41 @@ export function dreamAtmosphere(now:number){
   return {moment,light:expression.day.visual[1],color:expression.ark.visual[0]};
 }
 export function startFlight(trial:WildsDreamTrial) {
+  const sky=dreamAtmosphere(trial.enteredUPulse);
   const seed=dreamSeed(trial.id);
+  const realm=(seed+sky.moment.arkIndex+sky.moment.sides)%dreamRealms.length;
   return {trial, route:trial.rounds.flat(), taps:[] as WildsDreamTap[], x:0,y:-.36,aimX:0,aimY:-.36,
     vx:0,vy:0,gateX:0,gateY:0,approach:0,misses:0,burst:0,shield:0,charge:1,
-    elapsed:0,leg:0,realm:seed%6,seed,streak:0,phase:"flying" as "flying"|"lost",
-    sky:dreamAtmosphere(trial.enteredUPulse),breath:0,total:0,shards:0,foes:0,
+    elapsed:0,leg:0,realm,seed,bearing:seed,landscape:seed,streak:0,centers:0,perfect:0,sounded:false,phase:"flying" as "flying"|"lost",
+    sky,breath:0,total:0,shards:0,foes:0,
     shardX:0,shardY:0,collected:false,enemy:false,locked:false,damage:0,hit:0,
     lastCheckpoint:0,lastShard:0,level:0};
 }
 export type Flight=ReturnType<typeof startFlight>;
 export const clampAim=(v:number)=>Math.min(.82,Math.max(-.82,v));
-export function callCompanion(f:Flight){
-  if(f.phase==="flying" && f.charge>=1){f.shield=5.1;f.charge=0;}
+export function callCompanion(f:Flight,sound?:DreamSound){
+  if(f.phase==="flying" && f.charge>=1){f.shield=5.1;f.charge=0;sound?.("dream-guide");}
 }
 
 function newPattern(f:Flight,now:number){
   f.trial=createWildsDreamTrial(f.trial.assetId,now);
   f.route=f.trial.rounds.flat();f.taps=[];
 }
-function cross(f:Flight,now:number){
+function cross(f:Flight,now:number,passed=false){
   f.seed=dreamSeed([f.trial.id,now,f.streak,f.shards,f.foes,f.misses].join("/"));
   f.sky=dreamAtmosphere(now);
-  if(f.total && f.total%3===0)f.realm=(f.realm+1+f.seed%5)%6;
+  if(passed && f.total%3===0){
+    f.realm=(f.realm+1+(f.seed+f.sky.moment.beat)%5)%6;
+    f.landscape=f.seed;
+  }
+  f.sounded=false;
   f.enemy=f.total>=2 && (f.total%3===2 || (f.seed%7===0 && !f.enemy));
   f.leg=0;f.approach=0;f.damage=0;f.locked=false;f.collected=false;f.shield=0;
 }
 
 // Gate positions use normalized camera coordinates. Contacts use the shorter
 // side of the viewport so a round gate remains round at every aspect ratio.
-export function stepFlight(f:Flight,delta:number,aspect:number,now:number) {
+export function stepFlight(f:Flight,delta:number,aspect:number,now:number,sound?:DreamSound) {
   if(f.phase!=="flying")return;
   // Only the reward proof has a time window. Returning from a suspended tab
   // continues the same flight without minting an expired reward or taking a life.
@@ -47,7 +56,10 @@ export function stepFlight(f:Flight,delta:number,aspect:number,now:number) {
   }
   const index=f.taps.length,rune=f.route[index];
   const t=Math.min(delta,.1);
+  if(!f.elapsed && t>0)sound?.("dream-enter");
   f.elapsed+=t; f.leg+=t;
+  f.perfect=Math.max(0,f.perfect-t);
+  if(f.enemy && f.leg>=.36 && f.leg-t<.36)sound?.("dream-threat");
   f.shield=Math.max(0,f.shield-t); f.charge=Math.min(1,f.charge+t/8);
   f.burst=Math.max(0,f.burst-t);f.hit=Math.max(0,f.hit-t);
   // Day, Ark and gate geometry follow the same Kai read used for play.
@@ -73,6 +85,18 @@ export function stepFlight(f:Flight,delta:number,aspect:number,now:number) {
   else if(current===3)f.gateX+=.25*swell;
   else if(current===4)f.gateY*=1-.36*swell;
   else {f.gateX+=.16*swell*Math.sin(angle);f.gateY+=.16*swell*Math.cos(angle);}
+  // The horizon shapes the route. Ease the sweep away as the ring
+  // reaches the pilot so even a fast leg has a readable final approach.
+  const sweep=Math.sin(Math.PI*f.approach)*(.095+.055*intensity);
+  const wave=f.approach*Math.PI*2+angle;
+  switch(f.realm){
+    case 0: f.gateY+=sweep*Math.sin(wave);break;
+    case 1: f.gateY+=sweep;f.gateX+=sweep*Math.sin(wave);break;
+    case 2: f.gateX+=sweep*Math.cos(wave);f.gateY+=sweep*Math.sin(wave);break;
+    case 3: f.gateX+=sweep*Math.sin(wave)*1.35;break;
+    case 4: f.gateX-=sweep*Math.sin(wave);f.gateY+=sweep*Math.cos(wave);break;
+    case 5: f.gateY-=sweep;f.gateX+=sweep*Math.cos(wave);break;
+  }
   f.gateX=clampAim(f.gateX);f.gateY=clampAim(f.gateY);
   f.shardX=clampAim(-.54*f.gateX+.19*Math.sin(angle+f.leg));
   f.shardY=-.47*f.gateY+.11*Math.cos(f.leg*1.4);
@@ -85,28 +109,39 @@ export function stepFlight(f:Flight,delta:number,aspect:number,now:number) {
   const distance=Math.hypot((f.x-f.gateX)*sx,(f.y-f.gateY)*sy);
   if(!f.collected && f.approach<.76 && Math.hypot((f.x-f.shardX)*sx,(f.y-f.shardY)*sy)<.2){
     f.collected=true;f.shards++;f.lastShard=f.elapsed;f.charge=Math.min(1,f.charge+.35);
-    if(f.shards%3===0)f.misses=Math.max(0,f.misses-1);
+    if(f.shards%3===0 && f.misses){f.misses--;sound?.("dream-mend");}
+    else sound?.("dream-shard");
   }
   f.locked=f.enemy && f.damage<1 && distance<.34;
   if(f.locked){
+    if(!f.sounded){f.sounded=true;sound?.("dream-lock");}
     f.damage=Math.min(1,f.damage+t*(f.shield?2.7:1.15));
-    if(f.damage===1){f.burst=.75;f.foes++;}
+    if(f.damage===1){f.burst=.75;f.foes++;f.locked=false;sound?.("dream-break");}
   }
   if(f.approach<1)return;
   const prior=f.taps.at(-1)?.uPulse??f.trial.enteredUPulse;
   if(now<=prior || ((index===0||index===2||index===5) && now<prior+WILDS_DREAM_PREVIEW_UPULSES))return;
   let completed;
-  if(distance<.29 && (!f.enemy || f.damage>=1)){
+  const passed=distance<.29 && (!f.enemy || f.damage>=1);
+  if(passed){
+    // Only a manually flown center earns extra guidance. Automatic
+    // tracking after a nightmare cannot feed itself.
+    if(!guide && distance<.115){
+      f.centers++;f.perfect=1.12;
+      f.charge=Math.min(1,f.charge+.22);
+    }else f.centers=0;
     f.taps.push({rune,uPulse:now}); f.burst=.9; f.streak++; f.total++;
     if(f.taps.length===f.route.length){
       completed={trial:f.trial,taps:f.taps};
       f.lastCheckpoint=f.elapsed;f.level++;
       newPattern(f,now);
-    }
+      sound?.("dream-vision");
+    }else sound?.(f.perfect?"dream-center":"dream-gate");
   }else {
-    f.streak=0;f.hit=.85;
+    f.streak=0;f.centers=0;f.hit=.85;
     if(++f.misses>=3)f.phase="lost";
+    sound?.(f.phase==="lost"?"dream-lost":"dream-miss");
   }
-  cross(f,now);
+  cross(f,now,passed);
   return completed;
 }

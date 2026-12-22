@@ -5,6 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { KAI_PULSE_DURATION_MS } from "./kai-klok-moment";
 import { createWildsEnvironmentResponse, settleWildsPassages, type WildsEnvironmentResponse } from "./wilds-environment-response";
+import { wildsPhiContour } from "./wilds-natural-form";
 import { writeWildsKaiWeather } from "./wilds-kai-wind";
 
 // One sample per scene supplies plants, clothing, drifting pollen and water.
@@ -81,10 +82,15 @@ export function useWildsFoliageBreeze(player: { x: number; z: number }, reducedM
     breeze.field.visualSeconds = visualPulse * (KAI_PULSE_DURATION_MS / 1e9);
     writeWildsKaiWeather(breeze.vector, visualPulse, player.x, player.z, elevation);
     // Keep the world facts available for captions even when visual motion is disabled.
-    if (reducedMotion) { breeze.field.rain = 0; breeze.wind.value.set(0, 0); return; }
+    if (reducedMotion) { breeze.field.gust = breeze.field.rain = 0; breeze.wind.value.set(0, 0); return; }
     breeze.field.rain = breeze.vector.precipitation * THREE.MathUtils.smoothstep(breeze.vector.temperature, .30, .34);
-    breeze.phase.value = (anchorX * .71 + anchorZ * .34 - clock.elapsedTime * 2.05) % (Math.PI * 2);
-    breeze.wind.value.set(breeze.vector.windX * .003, breeze.vector.windZ * .003);
+    // One bounded modulation for the entire scene. The wind direction,
+    // flight load, weather and all physical surfaces remain authoritative.
+    const gust = wildsPhiContour(breeze.field.visualSeconds * .19, breeze.vector.windSpeed * .12) * .44;
+    breeze.field.gust = gust;
+    breeze.phase.value = (anchorX * .71 + anchorZ * .34 - clock.elapsedTime * 2.05 + gust * .3) % (Math.PI * 2);
+    const strength = .003 * (1 + gust * .13);
+    breeze.wind.value.set(breeze.vector.windX * strength, breeze.vector.windZ * strength);
   }, -.45);
   return breeze;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { shutterRequests, type SightingCaption } from "./wilds-sighting-caption";
 import { heardAtShutter } from "./wildz-radio-signal";
 import type { SongMemory } from "./wildz-radio";
 import { addAfterEffect } from "@react-three/fiber";
@@ -68,11 +69,14 @@ export function useJournalRecorder() {
 
 // Read the same frame the player sees, before WebGL discards it. No permanent
 // draw hook, secondary renderer or preserveDrawingBuffer on the gameplay canvas.
-function photograph(canvas:HTMLCanvasElement,signal:AbortSignal){
+function photograph(canvas:HTMLCanvasElement,signal:AbortSignal,caption?:SightingCaption){
   return new Promise<Blob>((resolve,reject)=>{
+    if(caption)shutterRequests.set(canvas,caption);
     const fail=()=>{cleanup();reject(Error("Face the world and try again."));};
     const timer=window.setTimeout(fail,1800);
-    const cleanup=()=>{window.clearTimeout(timer);remove();signal.removeEventListener("abort",fail);};
+    const cleanup=()=>{
+      if(caption && shutterRequests.get(canvas)===caption)shutterRequests.delete(canvas);
+      window.clearTimeout(timer);remove();signal.removeEventListener("abort",fail);};
     const remove=addAfterEffect(()=>{
       cleanup();
       try{canvas.toBlob(blob=>blob?.size?resolve(blob):fail(),"image/jpeg",.92);}catch{fail();}
@@ -120,7 +124,7 @@ export function WildsJournalCamera({owner,card,close}:{owner:string;card?:Portab
   </div>;
 }
 
-type Exposure={photo:Blob;page:JournalPage};
+type Exposure={photo:Blob;page:JournalPage;sighting?:string};
 
 function MomentCaption({shot,owner,discard,kept,available}:{
   shot:Exposure;owner:string;discard:()=>void;kept:()=>void;available:boolean;
@@ -161,7 +165,7 @@ function MomentCaption({shot,owner,discard,kept,available}:{
     onSubmit={e=>{e.preventDefault();void save();}}>
     {preview && <Image unoptimized src={preview} alt="Captured moment" width={90} height={112}/>}
     <div>
-      <small>{shot.page.place}{shot.page.name?"  ·  "+shot.page.name:""}</small>
+      <small>{shot.sighting && shot.sighting+" · "}{shot.page.place}{shot.page.name?"  ·  "+shot.page.name:""}</small>
       <input value={text} disabled={saving} aria-label="Photo caption" placeholder="Write a caption…" maxLength={1200} onChange={e=>setText(e.target.value)}/>
       <div className={styles.row}>
         <button type="button" disabled={saving} onClick={discard} aria-label="Discard moment"><X size={17}/></button>
@@ -201,12 +205,13 @@ export function WildsMomentShutter({owner,card,available,allowed,player,outside,
     setMessage("");setCapturing(true);
     const at=Date.now(),song=heardAtShutter(owner);
     try{
-      const photo=await photograph(canvas,task.signal);
+      const sighting:SightingCaption={};
+      const photo=await photograph(canvas,task.signal,outside?sighting:undefined);
       if(task.signal.aborted)return;
       const place=outside?describeWildsPoint(player):"Within an inner world";
-      setShot({photo,page:{at,...(song?{song}:{}),id:crypto.randomUUID(),kind:"photo",...companionCredit(card),
+      setShot({photo,sighting:sighting.name,page:{at,...(song?{song}:{}),id:crypto.randomUUID(),kind:"photo",...companionCredit(card),
         position:outside?readWorldPoint(player)??undefined:undefined,place,
-        text:place+(card?" with "+card.manifest.name:"")}});
+        text:(sighting.name?sighting.name+" · ":"")+place+(card?" with "+card.manifest.name:"")}});
     }catch{if(!task.signal.aborted)setMessage("Couldn't take that shot. Try again.");}
     finally{active.current=null;setCapturing(false);}
   }

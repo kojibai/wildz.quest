@@ -36,7 +36,7 @@ export function createGroundWeather(routes: readonly Route[] = []) {
   // segments touching this patch so distant meadows skip the loop.
   const paths = routes.flatMap(({ points }) => points.slice(1).map((b, i) => ({ a: points[i]!, b })));
   const spans = { value: new Float32Array(Math.max(1, paths.length) * 4) };
-  const pathCount = { value: 0 }, pathLight = { value: 0 };
+  const pathCount = { value: 0 }, pathLight = { value: 0 }, tide = { value: 0 };
   const anchor = { value: new Float32Array(2) };
   let anchorX = NaN, anchorZ = NaN;
   const damp = { value: new Float32Array(9 * 4) };
@@ -107,7 +107,7 @@ export function createGroundWeather(routes: readonly Route[] = []) {
     for (let i = first * 4; i < until * 4; ++i) snow.value[i] = depths[i]!;
   }
   function compile(shader: Parameters<THREE.MeshStandardMaterial["onBeforeCompile"]>[0]) {
-    Object.assign(shader.uniforms, { wildsPatch: anchor, wildsPaths: spans, wildsPathCount: pathCount, wildsPathLight: pathLight,
+    Object.assign(shader.uniforms, { seabedTime: tide, wildsPatch: anchor, wildsPaths: spans, wildsPathCount: pathCount, wildsPathLight: pathLight,
       groundDamp: damp, groundSnow: snow, snowOffset: offset, seaHeat: heat });
     shader.vertexShader = `
       uniform vec4 groundDamp[9];
@@ -142,7 +142,7 @@ export function createGroundWeather(routes: readonly Route[] = []) {
       uniform vec2 wildsPatch;
       uniform vec4 wildsPaths[${Math.max(1, paths.length)}];
       uniform int wildsPathCount;
-      uniform float wildsPathLight;
+      uniform float wildsPathLight, seabedTime;
       ${wildsSurfaceGLSL}
     ` + shader.fragmentShader.replace("#include <color_fragment>", `
       #include <color_fragment>
@@ -159,6 +159,19 @@ export function createGroundWeather(routes: readonly Route[] = []) {
       float strand = 1. - smoothstep(.0, waterMargin, abs(vSoil.z));
       vec3 sand = vec3(.21, .154, .081) * (.41 + 2.4 * grain);
       diffuseColor.rgb = mix(diffuseColor.rgb, sand, .82 * strand);
+      if (vSoil.z < 0.) {
+        // The same 192 m period as the water. Ripples stay in the sand
+        // as the refracted light travels across them.
+        vec2 p = (vSoil.xy + wildsPatch) * (6.28318530718 / 192.);
+        float ripple = sin(dot(p,vec2(233.,377.)) + patchiness * 4.);
+        float bend = sin(dot(p,vec2(55.,-34.)) + seabedTime * .43);
+        float a = sin(dot(p,vec2(89.,144.)) + bend + seabedTime * .31);
+        float b = sin(dot(p,vec2(-144.,55.)) + a - seabedTime * .53);
+        float caustic = 1. - smoothstep(.0,.24,abs(a + b + .36*bend));
+        vec3 bed = mix(vec3(.34,.38,.26),vec3(.043,.127,.15),smoothstep(.06,.72,patchiness));
+        bed *= .65 + grain + .08*ripple + caustic * .68 * (1.-smoothstep(1.,8.,-vSoil.z));
+        diffuseColor.rgb = mix(diffuseColor.rgb,bed,smoothstep(.0,.62,-vSoil.z));
+      }
       float distanceSq = 1.;
       for (int i = 0; i < wildsPathCount; ++i) {
         vec4 span = wildsPaths[i];
@@ -186,5 +199,5 @@ export function createGroundWeather(routes: readonly Route[] = []) {
       roughnessFactor = mix(roughnessFactor, .91, cover);
     `);
   }
-  return { update, compile, pathLight };
+  return { update, compile, pathLight, tide };
 }

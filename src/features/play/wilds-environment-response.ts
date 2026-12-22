@@ -9,7 +9,8 @@ const emptyRing = () => ({ x: 0, z: 0, atMs: -Infinity, impulse: 0 });
  * explorer, regardless of how many other players or animals are in view. */
 export function createWildsEnvironmentResponse() {
   return {
-    weather: createWildsKaiWeatherSample(), visualPulse: 0, visualSeconds: 0,
+    weather: createWildsKaiWeatherSample(), visualPulse: 0, visualSeconds: 0, gust: 0,
+    lift:{x:0,y:0,z:0,groundedAt:-Infinity,started:-Infinity}, flying:false, radioEnergy:0,
     passages:[emptyPassage(),emptyPassage(),emptyPassage()], frameMs:0,
     contactSequence: -1, contactAt: -Infinity, nowMs: 0,
     newestRing: emptyRing(), olderRing: emptyRing(),
@@ -85,12 +86,42 @@ export function wildsSplashResponse(field: WildsEnvironmentResponse, x: number, 
   return weight * weight * (3 - 2 * weight) * ring.impulse * (1 - distanceSquared / 12.25);
 }
 
+// A short push through the meadow on powered lift. Hold the last real
+// foot contact in world space, even as the explorer starts to move away.
+export function writeWildsDownwash(field:WildsEnvironmentResponse,player:{x:number;z:number},y:number,
+  grounded:boolean,powered:boolean,motion:number){
+  const lift=field.lift,now=field.frameMs;
+  field.flying=!grounded && powered && motion>0;
+  if(grounded && motion>0){
+    lift.x=player.x;lift.y=y;lift.z=player.z;
+    lift.groundedAt=now;lift.started=-Infinity;
+    return;
+  }
+  if(now-lift.groundedAt>150 && now-lift.started>=360)return;
+  if(!field.flying || y<lift.y || y-lift.y>2.5 || (player.x-lift.x)**2+(player.z-lift.z)**2>9){
+    lift.groundedAt=lift.started=-Infinity;
+    return;
+  }
+  if(now-lift.groundedAt<=150 && y>lift.y+.025){
+    lift.started=now;
+    lift.groundedAt=-Infinity;
+  }
+  const age=(now-lift.started)/360;
+  if(age>=0 && age<1)recordWildsPassage(field,"takeoff",lift,player,motion*(1-age*age));
+}
+
 /** Three nearby moving bodies feed the meadow and low-flying birds. Hold
  * the last footprint in world coordinates briefly as the plants spring up.
  * The scene consumes the completed frame so draw order never picks a winner. */
 export function settleWildsPassages(field:WildsEnvironmentResponse, now:number, enabled:boolean) {
   const delta=now-field.frameMs;
   field.frameMs=now;
+  // The local explorer republishes only while in powered flight.
+  field.flying=false;
+  if(!enabled || delta>300 || delta<0){
+    field.lift.groundedAt=field.lift.started=-Infinity;
+    field.radioEnergy=0;
+  }
   for (const p of field.passages) {
     if (!enabled || delta>300 || delta<0 || now-p.seen>550) {
       p.id=""; p.power=p.score=p.effort=0;

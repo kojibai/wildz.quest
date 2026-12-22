@@ -938,6 +938,7 @@ export function PlayCampaign({
   const deltaZ = state.player.z - previousPose.z;
   const travelDistance = Math.hypot(deltaX, deltaZ);
   const playerHeading = travelDistance > .0001 ? Math.atan2(deltaX, -deltaZ) : committedPlayerPose.current.heading;
+  const [lastDream,setLastDream]=useState<import("./dream-echoes").DreamKind>();
   const [dreamTrial, setDreamTrial] = useState<WildsDreamTrial | null>(null);
   useEffect(() => { setDreamTrial(null); }, [ownerReceizId, state.siteSpace.spaceId]);
   useEffect(() => {
@@ -5622,7 +5623,7 @@ export function PlayCampaign({
               playerTapEnabled={worldInteractionEnabled && !placingInWorld}
               onSleepingPlayerTap={() => {
                 if (!canUseWorldStage() || !["bed", "sleep"].includes(state.playerBreaths?.mode ?? "")) return;
-                if (!activeAsset) {showWorldFeedback("Choose a companion to fly with you in your dream."); return;}
+                if (!activeAsset) {showWorldFeedback("Choose a companion to dream with."); return;}
                 claimPlayModalOwner("dream");
                 setDreamTrial(createWildsDreamTrial(activeAsset.id, readActionKaiUPulse()));
               }}
@@ -6231,6 +6232,14 @@ export function PlayCampaign({
       </WildsVisitedSurface>
       {exclusiveOwner === "dream" && dreamTrial ? <WildsDreamWorld
         key={dreamTrial.id}
+        memories={journeyMemories}
+        traceMemory={state.siteSpace.spaceId==="wildz.space.outer.v1"?memory=>{
+          if(!journeyMemories.some(row=>row.id===memory.id) || !projectWorldPoint(memory.position,state.player.origin))return;
+          setTrackedDestination({...memory.position,label:memory.kind==="met"?"First meeting":memory.label});
+        }:undefined}
+        previousKind={lastDream}
+        onDream={setLastDream}
+        sound={presentation.playCue}
         trial={dreamTrial}
         party={{character,look,identityKey:ownerReceizId,cards:[dreamTrial.assetId,...accompanyingAssetIds.filter(id=>id!==dreamTrial.assetId)].slice(0,3)
           .flatMap(id=>trailCard(state.inventory,id)??[])}}

@@ -1,5 +1,7 @@
 "use client";
 
+import { WildsSiteWildlife } from "./WildsSiteWildlife";
+import { sightingRange } from "./wilds-sightings";
 import { blendWildsPool } from "./wilds-soft-banks";
 import { WILDS_CAVE_EXTERIOR } from "./wilds-cave-exterior";
 import { Html } from "@react-three/drei";
@@ -9,7 +11,7 @@ import { createPortal } from 'react-dom';
 import * as THREE from "three";
 import { createWildsDiscoveryMountainGeometry, blendWildsFoothills } from "./wilds-mountain-geometry";
 import { useWildsRockTexture, applyWildsRockUV } from "./wilds-rock-material";
-import { createWildsCaveBatch, naturalWildsCaveWalls } from "./wilds-cave-geometry";
+import { createWildsCaveMouth, createWildsCaveBatch, naturalWildsCaveWalls } from "./wilds-cave-geometry";
 import type { PlayState } from "./game-state";
 import { projectWildsDiscoverySiteVisuals, type WildsDiscoveryWaterSurface } from "./wilds-discovery-site-visuals";
 import { projectWildsDiscoverySiteApproach, type WildsDiscoverySiteProjection, type WildsSiteSpaceState } from "./wilds-discovery-sites";
@@ -99,6 +101,10 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
         : lower ? <FernveilPassageAction leaving label="Leave cave" onActivate={() => onPortal(lower.siteKey, "exit")} /> : null}
     </group>;
   }
+  // The existing approach pass already computes distance. Keep the closest
+  // open habitat and never mark hidden waterfall doors or player burrows.
+  let habitat:WildsDiscoverySiteProjection|undefined;
+  let range=sightingRange;
   return <group name="wilds-discovery-sites">
     {runtime.sites.map((site) => {
       const x = site.entrance.x - player.x;
@@ -111,6 +117,9 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
       const portalCue = projectWildsSitePortalCue(portalDistance);
       const crossing = site.crossing;
       const dug = site.key.startsWith("wildz.burrow.site.v1:");
+      if(distance<range && !dug && !site.waterfall?.hiddenEntrance && !site.crossing){
+        habitat=site;range=distance;
+      }
       const visuals = visualsBySite.get(site.key)!;
       return <group key={site.key} name={`discovery-site:${site.key}`} position={[x, site.entrance.y - elevation, z]} userData={{ lod: approach.lod, physical: approach.physical, siteKey: approach.siteKey }}>
         {site.mountain ? visuals.mountainSurfaces.map((surface) => <MountainSurface materials={materials} distant={approach.lod === "distant"} key={surface.id} site={site} surface={surface} />) : approach.lod === "distant" ? <mesh name={`discovery-site-beacon:${site.key}`} position={[0, 2.4, 0]}>
@@ -127,8 +136,8 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
           <meshPhysicalMaterial onBeforeCompile={blendWildsPool} alphaTest={.001} color="#2395ad" emissive="#155c73" emissiveIntensity={.18} opacity={.58} roughness={.14} side={2} transparent />
         </mesh>) : null}
         {portal && approach.lod !== "distant" ? <>
-          <group position={[portal.position.x - site.entrance.x - (crossing ? 1.4 : 0), portal.position.y - site.entrance.y + (crossing ? .34 : 1), portal.position.z - site.entrance.z]} rotation={[0, crossing ? Math.PI / 2 : 0, 0]}>
-            <CaveEntrance dug={dug} ringOnly={crossing} />
+          <group position={[portal.position.x - site.entrance.x - (crossing ? 1.4 : 0), (portal.threshold ?? portal.position).y - site.entrance.y + (crossing ? .34 : 1), portal.position.z - site.entrance.z]} rotation={[0, crossing ? Math.PI / 2 : (portal.turns ?? 0)*Math.PI/2, 0]}>
+            {portal.threshold && !dug && !crossing ? <CaveMouth siteKey={site.key} /> : <CaveEntrance dug={dug} ringOnly={crossing} />}
             {portalCue && !crossing && portalCue.action !== "enter" ? <Html center zIndexRange={[20,0]}><span className="wilds-cave-entrance-cue">{portalCue.label}</span></Html> : null}
           </group>
           {!crossing && portalCue?.action === "enter" ? <FernveilPassageAction label={`Enter ${site.family.replaceAll('-', ' ')}`} onActivate={() => onPortal(site.key, "enter")} /> : null}
@@ -139,6 +148,7 @@ export const WildsDiscoverySites = memo(function WildsDiscoverySites({ runtime, 
         </> : null}
       </group>;
     })}
+    <WildsSiteWildlife site={habitat} runtime={runtime} player={player} elevation={elevation} reducedMotion={reducedMotion}/>
     {nearbyMonuments.map(({ monument, distance }) => <DiscoveryMonument key={monument.id} monument={monument} materials={materials} player={player} elevation={elevation} qualityTier={distance <= WILDS_MONUMENT_DETAIL_RADIUS ? qualityTier : "low"} lightState={lightState?.id === monument.id ? lightState : null} reducedMotion={reducedMotion} />)}
   </group>;
 });
@@ -270,6 +280,15 @@ function CaveSurfaces({boxes,role,player,elevation}:{boxes:Parameters<typeof cre
   </mesh>:null;
 }
 
+
+const CaveMouth = memo(function CaveMouth({siteKey}:{siteKey:string}){
+  const texture=useWildsRockTexture();
+  const geometry=useMemo(()=>applyWildsRockUV(createWildsCaveMouth(siteKey)),[siteKey]);
+  useEffect(()=>()=>geometry.dispose(),[geometry]);
+  return <mesh name="cave-rock-threshold" geometry={geometry}>
+    <meshStandardMaterial map={texture} vertexColors roughness={.98}/>
+  </mesh>;
+});
 
 const CaveEntrance = memo(function CaveEntrance({ interior = false, dug = false, ringOnly = false }: { interior?: boolean; dug?: boolean; ringOnly?: boolean }) {
   const texture = useWildsRockTexture();

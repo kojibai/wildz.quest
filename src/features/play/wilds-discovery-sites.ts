@@ -1,7 +1,7 @@
 import {gridCacheKey,gridPoint,worldGridKey,sameOrigin,type WorldPoint} from "./wilds-world-frame";
 import {frameShape,frameHeight} from "./wilds-addressed-terrain";
 import { NUMERIC_SPAN } from "./wilds-world-address";
-import { wildsCaveExteriorSolids } from "./wilds-cave-exterior";
+import { caveDirections, wildsCaveExteriorSolids } from "./wilds-cave-exterior";
 import { sampleWildsTerrain, WILDS_LANDMARK_LEVEL_APRON } from "./wilds-terrain-authority";
 import { WAYFINDER_HOLLOW } from "./wilds-settlements";
 import type { WildsTraversalCapability } from "./wilds-traversal-capabilities";
@@ -144,6 +144,7 @@ export type WildsDiscoveryPhysicalNeighborhood = Readonly<{
   mountainFields: readonly WildsMountainField[];
   ceilings: readonly Readonly<{ id: string; siteKey: string; spaceId: string; center: Point3; halfExtents: Point3 }>[];
   portals: readonly Readonly<{ id: string; siteKey: string; position: Point3; fromSpaceId: "wildz.space.outer.v1"; toSpaceId: string;
+    threshold?: Point3; turns?: number;
     requiresSubmersion?: boolean;
     returnPassage?: Readonly<{ position: Point3; destination: Point3; surfaceId: string }>;
     emergencyLanding?: Point3; }>[];
@@ -725,6 +726,34 @@ function readMountainField(site: WildsDiscoverySiteProjection, ridge: MountainRi
   return field;
 }
 
+// Keep the charted doorway and interior origin immutable. Only the exposed
+// mouth follows the live relief. Use the same triangles as the walking floor.
+function caveMouth(anchor:Point3,fields:readonly WildsMountainField[],origin?:WorldPoint["origin"]){
+  const nearby=fields.filter(field=>Math.abs(field.center.x-anchor.x)<=field.halfExtents.x+3.5 &&
+    Math.abs(field.center.z-anchor.z)<=field.halfExtents.z+3.5);
+  function floor(dx:number,dz:number){
+    const x=anchor.x+dx,z=anchor.z+dz;
+    let y=frameHeight(x,z,origin);
+    for(const field of nearby){
+      const top=wildsMountainFieldValue(field,x,z,"topY");
+      if(top>y)y=top;
+    }
+    return y;
+  }
+  const y=Math.max(anchor.y,floor(0,0));
+  let best=Infinity,turns=0;
+  for(let turn=0;turn<4;turn++){
+    const [dx,dz]=caveDirections[turn]!;
+    const near=floor(dx,dz)-y,far=floor(3*dx,3*dz)-y;
+    const obstruction=Math.max(0,near,far,floor(dx+.5*dz,dz-.5*dx)-y,floor(dx-.5*dz,dz+.5*dx)-y);
+    // Prefer an open, gently descending approach with rock behind the arch.
+    const score=obstruction*5+Math.abs(near)+.3*Math.abs(far)-Math.min(1,floor(-dx,-dz)-y);
+    if(score<best){turns=turn;best=score;}
+    if(!turn && obstruction<.24 && near>-.48 && far>-.95)break;
+  }
+  return {threshold:freezePoint(anchor.x,y,anchor.z),turns};
+}
+
 function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTraversal: boolean, origin?:WorldPoint["origin"], relief = includeTraversal): WildsDiscoveryPhysicalNeighborhood {
   const admitted = admitWildsDiscoveryNeighborhood(regionX, regionZ,origin);
   const sites = includeTraversal || !admitted.some(site => site.crossing) ? admitted : Object.freeze(admitted.map(site =>
@@ -740,6 +769,11 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
   const waterVolumes: Array<WildsDiscoveryPhysicalNeighborhood["waterVolumes"][number]> = [];
   const encounterVolumes: Array<WildsDiscoveryPhysicalNeighborhood["encounterVolumes"][number]> = [];
 
+  // A later site can bury an earlier doorway. Resolve the complete field
+  // list first, in the same order used for the collision envelopes below.
+  for (const site of sites) for (const ridge of mountainRidgesForSite(site))
+    mountainFields.push(readMountainField(site,ridge,relief));
+  let fieldIndex=0;
   for (const site of sites) {
     const outerId = outerSpaceId();
     const crossing = site.crossing ? projectWildsWaterfallCrossing(site, relief) : null;
@@ -777,8 +811,7 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
     }));
 
     for (const ridge of mountainRidgesForSite(site)) {
-      const field = readMountainField(site, ridge, relief);
-      mountainFields.push(field);
+      const field = mountainFields[fieldIndex++]!;
       solids.push(Object.freeze({
         id: `solid:${site.key}:ridge-${ridge.side < 0 ? "west" : "east"}`,
         siteKey: site.key,
@@ -887,10 +920,12 @@ function buildPhysicalNeighborhood(regionX: number, regionZ: number, includeTrav
         }
       }
       const portalPosition = site.waterfall?.hiddenEntrance ?? site.entrance;
-      solids.push(...wildsCaveExteriorSolids(site.key, portalPosition));
+      const mouth = relief ? caveMouth(portalPosition,mountainFields,origin) : undefined;
+      solids.push(...wildsCaveExteriorSolids(site.key, mouth?.threshold ?? portalPosition,mouth?.turns));
       portals.push(Object.freeze({
         id: `portal:${site.key}:entrance`,
         siteKey: site.key,
+        ...mouth,
         position: freezePoint(portalPosition.x, portalPosition.y, portalPosition.z),
         fromSpaceId: outerId,
         toSpaceId: spaceId

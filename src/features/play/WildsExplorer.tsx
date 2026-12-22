@@ -12,7 +12,7 @@ import { firstPattern } from "../wardrobe/atelier";
 import { dress, type Piece, type Look } from "../wardrobe/styles";
 import type {WildsEquipmentControlState} from './wilds-equipment-controls';
 
-import { writeWildsExplorerDisturbance, writeWildsWaterContacts } from "./wilds-environment-response";
+import { writeWildsDownwash, writeWildsExplorerDisturbance, writeWildsWaterContacts } from "./wilds-environment-response";
 import { foliageWindForScene, wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { playerBodyBreathExpansion } from "./player-breath-energy";
 
@@ -592,6 +592,8 @@ export function WildsExplorer({
     const wet = sleeping ? 0 : swim.blend;
     if (vertical && !remote && motion && !sleeping) {
       const field = wildsFieldForScene(scene);
+      if (field) writeWildsDownwash(field,worldPosition,vertical.worldY,grounded,
+        airborne && aerialMode==="flight" && vertical.layer==="air",motion);
       if (field && presenceMotion) writeWildsWaterContacts(field, presenceMotion.contact, now, motion);
       if (field) writeWildsExplorerDisturbance(field, vertical.worldY,
         swimming ? vertical.safeMax - vertical.offset : undefined,

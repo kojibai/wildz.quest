@@ -5,7 +5,7 @@ import {generateWildzCharacter} from "../identity/wildz-genesis";
 import {applyWildsInput,initialPlayState} from "./game-state";
 import {createWildsDreamTrial} from "./wilds-dream-trial";
 import {observeWildsKaiUPulse} from "./wilds-kai-runtime";
-import WildsDreamWorld from "./WildsDreamWorld";
+import {AstralFlight} from "./WildsDreamWorld";
 const character=generateWildzCharacter({identityRef:"a".repeat(64),kaiPulse:"1000",gender:"female",version:1});
 export function DreamFlightFixture() {
   const [ready, setReady] = useState(false);
@@ -20,7 +20,7 @@ function PreparedFixture(){
   return <main style={{position:"fixed",inset:0}}>
     <button onClick={fly}>Enter dream</button>
     <p>{state.lastEvent}</p>
-    {trial && <WildsDreamWorld key={trial.id} trial={trial} party={{character,identityKey:character.identityRef,cards:state.inventory.slice(0,3)}}
+    {trial && <AstralFlight key={trial.id} trial={trial} party={{character,identityKey:character.identityRef,cards:state.inventory.slice(0,3)}}
       readKaiUPulse={observeWildsKaiUPulse} companionName={state.inventory[0].manifest.name} onExit={()=>{set(current=>applyWildsInput(current,{type:"wake",kaiUPulse:observeWildsKaiUPulse()}));start(null);}}
       resultMessage={state.lastEvent} onComplete={(trial,taps)=>set(current=>applyWildsInput(current,{type:"dream-trial",trial,taps,kaiUPulse:observeWildsKaiUPulse()}))}/>}
   </main>;

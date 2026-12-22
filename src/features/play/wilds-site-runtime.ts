@@ -20,6 +20,7 @@ type RuntimeIndex = Readonly<{
   waters: Index<WildsDiscoveryPhysicalNeighborhood["waterVolumes"][number]>;
   mountains: Index<WildsMountainField>;
   discoveries: Map<number, Map<number, readonly WildsDiscoverySiteProjection[]>>;
+  thresholds: ReadonlyMap<string,Point3>;
   interiorSites: ReadonlyMap<string, WildsDiscoverySiteProjection>;
 }>;
 export type WildsSiteRuntimeProjection = Readonly<{ version: "wildz.site-runtime.v1"; physical: WildsDiscoveryPhysicalNeighborhood; sites: readonly WildsDiscoverySiteProjection[] }>;
@@ -61,6 +62,8 @@ function buildIndex(physical: WildsDiscoveryPhysicalNeighborhood): RuntimeIndex 
   const waters: Index<WildsDiscoveryPhysicalNeighborhood["waterVolumes"][number]> = new Map();
   const mountains: Index<WildsMountainField> = new Map();
   const discoveries = new Map<number, Map<number, readonly WildsDiscoverySiteProjection[]>>();
+  const thresholds = new Map<string,Point3>();
+  for(const portal of physical.portals)if(portal.threshold)thresholds.set(portal.siteKey,portal.threshold);
   const interiorSites = new Map<string, WildsDiscoverySiteProjection>();
   physical.surfaces.forEach((v) => add(surfaces, v)); physical.solids.forEach((v) => add(solids, v)); physical.ceilings.forEach((v) => add(ceilings, v, WILDS_PLAYER_BODY_RADIUS)); physical.encounterVolumes.forEach((v) => add(encounters, v)); physical.waterVolumes.forEach((v) => add(waters, v)); physical.mountainFields.forEach((v) => add(mountains, v));
   physical.climbingLandmarks?.forEach(landmark => add(mountains, landmark.ridge));
@@ -73,7 +76,7 @@ function buildIndex(physical: WildsDiscoveryPhysicalNeighborhood): RuntimeIndex 
     }
     for (const portal of physical.portals) if (portal.siteKey === site.key) interiorSites.set(portal.toSpaceId, site);
   });
-  indexBuilds += 1; return { surfaces, solids, ceilings, encounters, waters, mountains, discoveries, interiorSites };
+  indexBuilds += 1; return { surfaces, solids, ceilings, encounters, waters, mountains, discoveries, thresholds, interiorSites };
 }
 export function prepareWildsSiteRuntime(physical: WildsDiscoveryPhysicalNeighborhood): WildsSiteRuntimeProjection {
   const cached = cache.get(physical); if (cached) return cached;
@@ -504,8 +507,9 @@ export function writeWildsSiteRuntimeDiscovery(output: WildsSiteDiscoveryOutput,
   let nearest = Number.POSITIVE_INFINITY;
   const bucket = index.discoveries.get(Math.floor(x / CELL))?.get(Math.floor(z / CELL)) ?? EMPTY;
   for (const site of bucket) {
-    const distance = Math.hypot(site.entrance.x - x, site.entrance.z - z);
-    if (distance <= radius && distance < nearest && Math.abs(site.entrance.y - y) <= Math.max(6, site.collisionEnvelope.halfExtents.y)) { output.siteKey = site.key; nearest = distance; }
+    const entrance = index.thresholds.get(site.key) ?? site.entrance;
+    const distance = Math.hypot(entrance.x - x, entrance.z - z);
+    if (distance <= radius && distance < nearest && Math.abs(entrance.y - y) <= Math.max(6, site.collisionEnvelope.halfExtents.y)) { output.siteKey = site.key; nearest = distance; }
   }
   return output;
 }
@@ -527,7 +531,13 @@ export function writeWildsSiteRuntimeLanding(output: { x: number; z: number; flo
 }
 export function enterWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, siteKey: string, position: Point3): WildsSiteSpaceState | null {
   const portal = runtime.physical.portals.find((value) => value.siteKey === siteKey);
-  if (!portal || Math.hypot(portal.position.x - position.x, portal.position.z - position.z) > WILDS_SITE_PORTAL_INTERACTION_RADIUS || Math.abs(portal.position.y - position.y) > 3) return null;
+  if (!portal || !Number.isFinite(position.x+position.y+position.z)) return null;
+  // Existing charts and excavation replays refer to the exact original
+  // point. Live approaches use the exposed mouth, including its elevation.
+  const door=portal.threshold ?? portal.position;
+  const original=position.x===portal.position.x && position.y===portal.position.y && position.z===portal.position.z;
+  if (!original && (Math.hypot(door.x-position.x,door.z-position.z)>WILDS_SITE_PORTAL_INTERACTION_RADIUS ||
+    Math.abs(door.y-position.y)>3)) return null;
   if (portal.requiresSubmersion) {
     const pool = crossingPoolAt(runtime, portal.fromSpaceId, position.x, position.z);
     if (!pool || !Number.isFinite(position.y) || pool.center.y + pool.halfExtents.y - position.y < WILDS_SWIM_SURFACE_CLEARANCE - .002) return null;
@@ -560,8 +570,8 @@ export function exitWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, state:
     return Object.freeze({ version: 'wildz.site-space-state.v1', spaceId: OUTER, siteKey: null, surfaceId: landing.id,
       position: point(passage.destination.x, landing.center.y, passage.destination.z), flooded: false });
   }
-  if (!portal || Math.hypot(portal.position.x - state.position.x, portal.position.z - state.position.z) > WILDS_SITE_PORTAL_INTERACTION_RADIUS || Math.abs((enterWildsSiteRuntime(runtime, portal.siteKey, portal.position)?.position.y ?? portal.position.y) - state.position.y) > 3) return null;
-  const landing = portal.emergencyLanding ?? portal.position;
+  if (!portal || Math.hypot(portal.position.x - state.position.x, portal.position.z - state.position.z) > WILDS_SITE_PORTAL_INTERACTION_RADIUS || Math.abs((enterWildsSiteRuntime(runtime, portal.siteKey, portal.threshold ?? portal.position)?.position.y ?? portal.position.y) - state.position.y) > 3) return null;
+  const landing = portal.emergencyLanding ?? portal.threshold ?? portal.position;
   return Object.freeze({ version: "wildz.site-space-state.v1", spaceId: OUTER, siteKey: null, surfaceId: null, position: point(landing.x, landing.y, landing.z), flooded: false });
 }
 
@@ -570,7 +580,7 @@ export function forceExitWildsSiteRuntime(runtime: WildsSiteRuntimeProjection, s
   if (!state.siteKey || state.spaceId === OUTER || state.siteKey !== requestedSiteKey) return null;
   const portal = runtime.physical.portals.find((value) => value.siteKey === state.siteKey && value.toSpaceId === state.spaceId);
   if (!portal || !Number.isFinite(portal.position.x + portal.position.y + portal.position.z)) return null;
-  const landing = portal.emergencyLanding ?? portal.position;
+  const landing = portal.emergencyLanding ?? portal.threshold ?? portal.position;
   return Object.freeze({ version: "wildz.site-space-state.v1", spaceId: OUTER, siteKey: null, surfaceId: null, position: point(landing.x, landing.y, landing.z), flooded: false });
 }
 export function wildsSiteRuntimeDiagnostics() { const a = wildsDiscoverySiteDiagnostics(); return Object.freeze({ runtimeBuilds, indexBuilds, movementWrites, aerialWrites, cameraWrites, encounterWrites, discoveryWrites, landingWrites, authorityBuilds: a.regionsBuilt + a.neighborhoodsBuilt + a.physicalNeighborhoodsBuilt + a.surfaceIndexesBuilt }); }

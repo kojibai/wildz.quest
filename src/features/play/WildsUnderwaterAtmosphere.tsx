@@ -64,7 +64,9 @@ export function WildsUnderwaterAtmosphere({
   const mix = useRef(0);
   const surfaceFogColor = useMemo(() => new THREE.Color(surfaceFog), [surfaceFog]);
   const surfaceSkyColor = useMemo(() => new THREE.Color(surfaceSky), [surfaceSky]);
-  const underwaterFogColor = useMemo(() => new THREE.Color("#0b5360"), []);
+  const shallows = useMemo(() => new THREE.Color("#116673"), []);
+  const depths = useMemo(() => new THREE.Color("#102947"), []);
+  const underwaterFogColor = useMemo(() => new THREE.Color(), []);
   // Match the fog at the far limit so the streamed seabed has no visible rim.
   const underwaterLightColor = useMemo(() => new THREE.Color("#72d8ce"), []);
   const blendedFog = useMemo(() => new THREE.Color(), []);
@@ -84,7 +86,7 @@ export function WildsUnderwaterAtmosphere({
   }, [gl, scene, surfaceFogColor, surfaceFogFar, surfaceFogNear, surfaceSkyColor]);
 
   useEffect(() => { dry.current = false; }, [surfaceSky, surfaceFog, surfaceFogNear, surfaceFogFar]);
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, camera }, delta) => {
     const target = cameraSubmergedRef.current ? 1 : 0;
     const swimmer = vertical.current;
     const weather = wildsFieldForScene(scene)?.weather;
@@ -101,6 +103,8 @@ export function WildsUnderwaterAtmosphere({
       dive.depth = dive.clearance = dive.dx = dive.dz = 0;
     }
     const amount = mix.current;
+    const depth = THREE.MathUtils.smoothstep(surfaceY - floor - camera.position.y, .75, 7);
+    underwaterFogColor.copy(shallows).lerp(depths, depth).multiplyScalar(1 - .27 * storm);
     // Keep the local sky luminance through night storms and let mist
     // recede with the wind. Reuse the scene fog, including on resurfacing.
     blendedFog.copy(surfaceFogColor).multiplyScalar(1 + (weather?.snow ? .18 : -.34) * storm);
@@ -110,12 +114,12 @@ export function WildsUnderwaterAtmosphere({
     if (scene.fog instanceof THREE.Fog) {
       scene.fog.color.copy(blendedFog);
       scene.fog.near = THREE.MathUtils.lerp(surfaceFogNear * (1 - .65 * storm), UNDERWATER_FOG_NEAR, amount);
-      scene.fog.far = THREE.MathUtils.lerp(surfaceFogFar * (1 - .42 * storm), UNDERWATER_FOG_FAR, amount);
+      scene.fog.far = THREE.MathUtils.lerp(surfaceFogFar * (1 - .42 * storm), UNDERWATER_FOG_FAR - 4 * depth, amount);
     }
     gl.toneMappingExposure = THREE.MathUtils.lerp(1.08, 0.76, amount);
     if (fill.current) {
       fill.current.color.copy(underwaterLightColor);
-      fill.current.intensity = amount * 0.42;
+      fill.current.intensity = amount * (.46 - .21 * depth);
     }
     if (!dive.bubbles || !companion) wake.space="";
     if (particles.current) {

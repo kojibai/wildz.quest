@@ -84,3 +84,43 @@ export function createWildsCaveBatch(boxes:readonly Box[], role:"wall"|"floor"|"
   for(const detail of details)detail.dispose();
   merged.computeBoundingSphere();return {geometry:merged,origin};
 }
+
+/** A continuous, recessed opening. Coordinates are relative to the center
+ * of the doorway, one metre above the approach. The skirt beds into rock. */
+export function createWildsCaveMouth(siteKey:string){
+  const seed=parseInt(siteKey.slice(siteKey.lastIndexOf(":")+1).slice(-8),16) || 1;
+  const slices=18;
+  const positions:number[]=[],colors:number[]=[],indices:number[]=[];
+  // Radius, crown, footing, depth and reflected light, from throat to back.
+  const bands=[
+    [0,0,0,-.38,.006],[.65,.66,1.08,-.34,.012],
+    [.79,.8,1.11,.09,.16],[1.04,1.11,1.36,.27,.68],
+    [1.51,1.47,1.83,-.28,1],[1.58,1.41,2.08,-1.29,.84],
+    [1.2,1.04,1.96,-2.13,.62],[0,0,0,-2.21,.54]
+  ] as const;
+  const lean=.13*Math.sin(seed);
+  for(const [row,[radius,crown,foot,z,shade]] of bands.entries()){
+    for(let i=0;i<slices;i++){
+      const theta=i*Math.PI*2/slices;
+      const rough=Math.sin(seed+i*13.41+row*1.73);
+      const s=Math.sin(theta),c=Math.cos(theta);
+      const x=c*radius*(1+.085*rough)+lean*radius*Math.max(0,s);
+      const y=s*(s>0?crown:foot)*(1+.09*Math.sin(i*32.5+seed));
+      positions.push(x,y,z+radius*.1*rough);
+      const k=shade*(.95+.11*rough);
+      colors.push(.24*k,.217*k,.189*k);
+      if(row===0)continue;
+      const a=row*slices+i,b=row*slices+(i+1)%slices;
+      if(row>1)indices.push(a-slices,a,b-slices);
+      if(row<bands.length-1)indices.push(b-slices,a,b);
+    }
+  }
+  const mesh=new THREE.BufferGeometry();
+  mesh.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+  mesh.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  mesh.setIndex(indices);
+  const flat=mesh.toNonIndexed();
+  mesh.dispose();
+  flat.computeVertexNormals();
+  return flat;
+}

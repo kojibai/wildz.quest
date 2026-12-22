@@ -60,3 +60,48 @@ test("collecting a third shard repairs one life exactly once",()=>{
   assert.equal(f.misses,1);
   assert.ok(f.charge>.35);
 });
+
+test("Kai entries vary the planet and terrain even when they revisit the same realm",async()=>{
+  const {dreamLandscape}=await import("../src/features/play/dream-landscape");
+  const sky=new Set<string>(),ground=new Set<string>(),realms=new Set<number>();
+  for(let i=0;i<120;i++){
+    const run=createWildsDreamTrial(trial.assetId,trial.enteredUPulse+i);
+    const flight=startFlight(run),a=dreamLandscape(flight);
+    assert.deepEqual(a,dreamLandscape(startFlight(run)));
+    realms.add(flight.realm);
+    sky.add([a.x,a.y,a.tilt,a.radius,a.moons,a.stripe].join("/"));
+    ground.add([a.offset,a.roughness,a.peaks,a.horizon].join("/"));
+    assert.equal(a.facets,flight.sky.moment.sides);
+  }
+  assert.equal(realms.size,6);
+  assert.equal(sky.size,120);
+  assert.equal(ground.size,120);
+});
+
+test("dream sounds follow contacts once and the guide cannot recharge itself with perfect centers",()=>{
+  const f=startFlight(trial),events:string[]=[];
+  const sound=(id:string)=>events.push(id);
+  f.charge=0;
+  let now=trial.enteredUPulse;
+  stepFlight(f,0,.49,now,sound);
+  for(let i=0;i<4200 && !f.level;i++){
+    f.aimX=f.gateX;f.aimY=f.gateY;
+    stepFlight(f,1/60,.49,now+=3200,sound);
+    if(f.total===1 && !f.leg){
+      assert.equal(f.centers,1);
+      assert.ok(f.charge>=.79);
+      f.charge=1;
+      callCompanion(f,sound);callCompanion(f,sound);
+    }
+    if(f.total===2 && !f.leg)assert.equal(f.centers,0);
+  }
+  const count=(cue:string)=>events.filter(id=>id===cue).length;
+  assert.equal(count("dream-enter"),1);
+  assert.equal(count("dream-vision"),1);
+  assert.equal(count("dream-guide"),1);
+  assert.equal(count("dream-lock"),f.foes);
+  assert.equal(count("dream-threat"),f.foes);
+  assert.equal(count("dream-break"),f.foes);
+  assert.equal(count("dream-center")+count("dream-gate"),8);
+  assert.equal(f.total,9);
+});

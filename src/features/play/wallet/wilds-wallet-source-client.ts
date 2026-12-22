@@ -16,7 +16,7 @@ export async function projectWildsWalletSourceAuthority(keyId: string, options: 
   try {
     if (options.createWorker) worker = options.createWorker();
     else if (typeof Worker === "undefined") return fallback();
-    else worker = new Worker(new URL("./wilds-wallet-source.worker.ts", import.meta.url), { type: "module" });
+    else worker = new Worker(new URL("./wilds-wallet-source.worker.ts", import.meta.url), { type: "module", name: "wildz-wallet-source" });
   } catch { return fallback(); }
   const outcome = await new Promise<{ result: WildsWalletReadResponse | null } | null>((resolve, reject) => {
     let finished = false;

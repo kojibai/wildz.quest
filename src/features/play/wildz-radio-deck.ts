@@ -291,7 +291,29 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
         },started?1800:3500);
       }
     };
-    audio.onpause=()=>{if(sequence===request && audio.paused && !audio.ended && !audio.error && playing)pause();};
+    // Our own stops invalidate request before pausing. WebKit can also
+    // pause a fully buffered decoder during an output interruption.
+    let resumedAt=-Infinity;
+    audio.onpause=()=>{
+      if(sequence!==request || !audio.paused || audio.ended || audio.error || !onAir || !level())return;
+      if(document.hidden){hide();return;}
+      requestedPosition=audio.currentTime || second;
+      const defer=()=>{
+        if(sequence!==request)return;
+        stop("paused");
+        document.addEventListener("click",unlock,true);
+        document.addEventListener("keydown",unlock,true);
+      };
+      // Retry in place once. Require real playback progress to rearm
+      // so a device refusing playback cannot create a retry loop.
+      if(requestedPosition-resumedAt<5){defer();return;}
+      resumedAt=requestedPosition;
+      cancelWait();
+      change("tuning");
+      const context=graph!.context;
+      if(context.state==="suspended")void context.resume().catch(defer);
+      void audio.play().catch(defer);
+    };
     audio.onended=()=>{if(sequence===request && audio.ended)advance();};
     audio.ontimeupdate=()=>{
       if(sequence!==request || !playing || audio.paused || audio.seeking)return;
@@ -331,8 +353,8 @@ export function createDeck(scope:string,mixer:RadioOptions["mixer"],initial:Mix,
     if(current.song)play(current.song,requestedPosition);
   }
   function cancelUnlock(){
-    document.removeEventListener("click",unlock,true);
-    document.removeEventListener("keydown",unlock,true);
+    document.removeEventListener("click",unlock,{capture:true});
+    document.removeEventListener("keydown",unlock,{capture:true});
   }
   function hide(){
     if(!onAir && current.audio.paused)return;

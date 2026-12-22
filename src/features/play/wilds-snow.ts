@@ -1,6 +1,22 @@
 import { KAI_N_DAY_MICRO } from "./kai-klok-moment";
 import * as THREE from "three";
 import type { WildsKaiWeatherSample } from "./wilds-kai-wind";
+import { GOLDEN_ANGLE } from "./wilds-natural-form";
+import { WORLD_CELL } from "./wilds-world-address";
+import type { WorldPoint } from "./wilds-world-frame";
+
+// Fixed-point turns keep the field aligned across chart shifts, even for
+// addresses beyond Number precision. Only the origin changes need BigInt.
+const turns=2**32;
+const stride=Math.round(turns*GOLDEN_ANGLE/(2*Math.PI))|1;
+export function pollenOrigin(region="0"){
+  return Number(BigInt.asUintN(32,BigInt(region)*BigInt(WORLD_CELL/12)*BigInt(stride)));
+}
+export function placePollen(offset:THREE.Vector2,phase:THREE.Vector2,player:WorldPoint,x0:number,z0:number){
+  const x=Math.floor(player.x/12),z=Math.floor(player.z/12);
+  offset.set(player.x-12*x,player.z-12*z);
+  phase.set(((x0+Math.imul(x,stride))>>>0)/turns,((z0+Math.imul(z,stride))>>>0)/turns);
+}
 
 // The sky accents and the weather share one air column. In freezing air
 // keep the accent sprites out even between individual snow showers.
@@ -31,6 +47,7 @@ export function stormStrength(weather?: WildsKaiWeatherSample) {
 export const driftVertex = /* glsl */ `
 uniform vec3 air;
 uniform vec2 trailOffset;
+uniform vec2 meadowPhase;
 uniform float twilight;
 uniform float snowfall;
 uniform float rainfall;
@@ -64,19 +81,30 @@ void main() {
     // Project the wind into the camera plane to slant the drops.
     angle = dot(vec3(air.x,0.,air.y),vec3(viewMatrix[0].x,viewMatrix[1].x,viewMatrix[2].x)) * (.55 + .45 * squall);
     p.xz += air.xy * (1. - phase * 2.) * squall;
+  } else {
+    // Anchor pollen and twilight lights to the same patch. The local
+    // cell shift cancels the player's at a boundary. Only recycle a
+    // particle after it has faded beyond the visible radius.
+    vec2 relative = instanceMatrix[3].xz - trailOffset;
+    vec2 shift = floor((relative+6.)/12.);
+    vec2 patchPoint = relative - 12.*shift;
+    vec2 turn = 6.2831853 * fract(meadowPhase - shift * .381966);
+    float bend = sin(turn.x+seed);
+    vec2 curl = vec2(bend,cos(turn.y+seed+bend));
+    p.xz += patchPoint - instanceMatrix[3].xz + curl*.82;
+    p.y += .26 * curl.y;
+    fade *= 1.-smoothstep(4.3,5.95,length(patchPoint));
   }
   if (twilight > 0. && variant < .48) {
     // Fade the drifting mote out before switching to an anchored light.
     if (twilight < .15) {
       fade *= 1. - smoothstep(0.,.15,twilight);
     } else {
-      // The 12 metre lattice divides the world stride exactly. Fade before wrap.
       vec2 flutter = vec2(sin(seed + seconds*.71),cos(seed*2. + seconds*.47))*.33;
-      vec2 field = mod(instanceMatrix[3].xz + flutter - trailOffset + 6.,12.) - 6.;
       float light = smoothstep(.22,.92,sin(seed*7. + seconds*(1.1+variant)));
-      p.xz = field;
+      p.xz += flutter;
       p.y = .48 + variant*2. + .19*sin(seconds*.82 + seed);
-      fade *= smoothstep(.15,.92,twilight) * (.18 + .82*light) * (1.-smoothstep(4.,5.9,length(field)));
+      fade *= smoothstep(.15,.92,twilight) * (.18 + .82*light);
       radius *= 1.6 + light;
     }
   }
@@ -132,6 +160,6 @@ void main() {
 `;
 
 export function createDriftUniforms(tint: string) {
-  return { trailOffset: {value:new THREE.Vector2()}, twilight:{value:0}, air: {value:new THREE.Vector3()}, tint:{value:new THREE.Color(tint)},
+  return { trailOffset: {value:new THREE.Vector2()}, meadowPhase:{value:new THREE.Vector2()}, twilight:{value:0}, air: {value:new THREE.Vector3()}, tint:{value:new THREE.Color(tint)},
     rainfall:{value:0}, snowfall:{value:0}, squall:{value:0}, opacity:{value:.72}, seconds:{value:0} };
 }

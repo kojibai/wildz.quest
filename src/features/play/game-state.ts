@@ -2590,7 +2590,8 @@ function reduceWildsInput(state: PlayState, input: WildsInput): PlayState {
     const nextSpace = input.direction === "enter"
       ? enterWildsSiteRuntime(input.siteRuntime, input.siteKey, {
         x: state.player.x,
-        y: submergedEntry ? input.verticalWorldY! : frameHeight(state.player.x, state.player.z,state.player.origin),
+        y: submergedEntry ? input.verticalWorldY! : wildsSiteRuntimeGroundY(input.siteRuntime,currentSpace.spaceId,
+          state.player.x,state.player.z,frameHeight(state.player.x, state.player.z,state.player.origin)),
         z: state.player.z
       })
       : exitWildsSiteRuntime(input.siteRuntime, currentSpace, input.siteKey)

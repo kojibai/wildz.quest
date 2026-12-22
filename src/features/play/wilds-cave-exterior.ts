@@ -6,10 +6,13 @@ export const WILDS_CAVE_EXTERIOR = Object.freeze([
   { center: { x: 0, y: 2.12, z: -.85 }, halfExtents: { x: 1.3, y: .4, z: .85 } }
 ]);
 
-export function wildsCaveExteriorSolids(siteKey: string, position: { x: number; y: number; z: number }) {
+export const caveDirections=[[0,1],[1,0],[0,-1],[-1,0]] as const;
+
+export function wildsCaveExteriorSolids(siteKey: string, position: { x: number; y: number; z: number }, turns=0) {
+  const [s,c]=caveDirections[turns]!;
   return WILDS_CAVE_EXTERIOR.map((box, index) => Object.freeze({
     id: `cave-exterior:${siteKey}:${index}`, siteKey, spaceId: "wildz.space.outer.v1",
-    center: Object.freeze({ x: position.x + box.center.x, y: position.y + box.center.y, z: position.z + box.center.z }),
-    halfExtents: Object.freeze({ ...box.halfExtents })
+    center: Object.freeze({ x: position.x + c*box.center.x + s*box.center.z, y: position.y + box.center.y, z: position.z + c*box.center.z - s*box.center.x }),
+    halfExtents: Object.freeze(s ? { x:box.halfExtents.z, y:box.halfExtents.y, z:box.halfExtents.x } : { ...box.halfExtents })
   }));
 }

@@ -19780,8 +19780,12 @@ body:has(> [data-clear-build-hud], .wilds-stage > .wilds-builder-restore) .wildz
   font:650 14px system-ui,sans-serif; color:#b4ffe0; background:transparent; border:0; box-shadow:none;
 }
 .wilds-audio-settings .wilds-audio-sheet .wildz-radio-entry {
-  grid-column:1/-1; padding:0 12px; margin:4px 0; border-radius:14px;
+  grid-column:1/-1; min-width:0; padding:0 12px; margin:4px 0; border-radius:14px;
   background:linear-gradient(120deg,#93ffd31c,#d1fdf908); border:1px solid #b4ffe02b;
+}
+.wildz-radio-entry svg { flex:none; }
+.wildz-radio-entry strong {
+  min-width:0; text-align:left; font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 .wildz-radio-entry span { margin-left:auto; font-size:13px; color:#b4e1d3; }
 @media (prefers-reduced-motion: reduce) {

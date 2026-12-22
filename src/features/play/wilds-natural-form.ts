@@ -6,6 +6,19 @@ export const INV_PHI = 1 / PHI;
 export const GROUND_CLEARANCE = .04;
 export const GOLDEN_ANGLE = Math.PI * 2 / (PHI * PHI);
 
+// Each finer contour inherits the previous bend. Four terms make a fixed
+// amount of work independent of how long the world has been running.
+export function wildsPhiContour(x:number,phase:number){
+  let bend=0,weight=1;
+  for(let i=0;i<4;i++){
+    bend+=weight*Math.sin(x+phase+bend);
+    weight*=INV_PHI;
+    x*=PHI;
+    phase+=GOLDEN_ANGLE;
+  }
+  return bend;
+}
+
 // Successive Fibonacci frequencies keep the field periodic after a patch
 // rebases by 192 m. Input is in radians, output stays in [-1, 1].
 export const wildsSurfaceGLSL = `

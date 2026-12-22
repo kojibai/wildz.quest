@@ -201,13 +201,14 @@ test("mounted precipitation changes the live shader after Fiber copies scalar un
   const {mountFrameComponent} = await import("./support/frame-component-harness");
   const snow = await import("../src/features/play/wilds-snow");
   const season = await import("../src/features/play/wilds-kai-season");
-  const field = {visualPulse:day*222,weather:createWildsKaiWeatherSample()};
+  const field = {visualPulse:day*222,gust:0,weather:createWildsKaiWeatherSample()};
   const readability = {motionScale:1};
   const mounted = mountFrameComponent("src/features/play/WildsAtmosphere.tsx",["PollenDrift"],{
-    ...snow,...season,useWildsReadability:()=>readability, wildsFieldForScene:()=>field, foliageWindForScene:()=>undefined
+    ...snow,...season,...await import("../src/features/play/wilds-natural-form"),...await import("../src/features/play/wildz-radio-signal"),
+    useWildsReadability:()=>readability, wildsFieldForScene:()=>field, foliageWindForScene:()=>undefined
   });
   const submerged = {current:false};
-  const group=mounted.render({count:12,weather:"clear",speed:1,tint:"#f23a33",submerged});
+  const group=mounted.render({player:{x:25,z:-2},count:12,weather:"clear",speed:1,tint:"#f23a33",submerged});
   const batch=group.props.children;
   const props=batch.props.children[1].props;
   const uniforms=Object.fromEntries(Object.entries(props.uniforms as Record<string,THREE.IUniform>)
@@ -242,6 +243,7 @@ test("mounted precipitation changes the live shader after Fiber copies scalar un
     field.weather.precipitation=0;
     mounted.frame();
     assert.equal(material.uniforms.rainfall!.value,0);
+    assert.deepEqual(material.uniforms.trailOffset!.value.toArray(),[1,10]);
     submerged.current=true;
     mounted.frame();
     assert.equal(mesh.visible,false);
@@ -251,4 +253,19 @@ test("mounted precipitation changes the live shader after Fiber copies scalar un
     material.dispose();
     mesh.dispose();
   }
+});
+
+test("pollen follows the same place across chart shifts and varies between neighbouring patches",async()=>{
+  const {pollenOrigin,placePollen}=await import("../src/features/play/wilds-snow");
+  const {Vector2}=await import("three");
+  const offset=new Vector2(),phase=new Vector2();
+  const sample=(x:number,z:number,regionX="0",regionZ="0")=>{
+    placePollen(offset,phase,{x,z},pollenOrigin(regionX),pollenOrigin(regionZ));
+    return [...offset.toArray(),...phase.toArray()];
+  };
+  assert.deepEqual(sample(3,-5),sample(3-49152,-5+49152,"2048","-2048"));
+  assert.notDeepEqual(sample(3,-5),sample(15,-5));
+  assert.notDeepEqual(sample(3,-5),sample(3,7));
+  const far=2n**130n;
+  assert.deepEqual(sample(3,-5,String(far)),sample(3-49152,-5,String(far+2048n)));
 });

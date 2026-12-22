@@ -3,7 +3,7 @@ import { memo, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { Look } from "../wardrobe/styles";
 import { projectCardKaiAppearance } from "./card-kai-appearance";
-import { clampAim, dreamColors, stepFlight, type Flight } from "./dream-flight";
+import { clampAim, dreamColors, stepFlight, type DreamSound, type Flight } from "./dream-flight";
 import { DreamSky } from "./DreamSky";
 import type { PortableCardAsset } from "./portable-card";
 import { WildsCreatureActor } from "./WildsCreatureActor";
@@ -30,7 +30,7 @@ const Companion=memo(function Companion({card,index,f}:{card:PortableCardAsset;i
   </group>;
 });
 
-export const DreamFlightScene=memo(function DreamFlightScene({flight:f,party,keys,read,update,sides}:{sides:number;flight:Flight;party:DreamParty;keys:Set<string>;read:()=>number;update:(completed:ReturnType<typeof stepFlight>)=>void}){
+export const DreamFlightScene=memo(function DreamFlightScene({flight:f,party,keys,read,update,sides,sound}:{sound?:DreamSound;sides:number;flight:Flight;party:DreamParty;keys:Set<string>;read:()=>number;update:(completed:ReturnType<typeof stepFlight>)=>void}){
   const gate=useRef<THREE.Group>(null),pilot=useRef<THREE.Group>(null),burst=useRef<THREE.Group>(null);
   const shard=useRef<THREE.Group>(null), foe=useRef<THREE.Group>(null),beam=useRef<THREE.Mesh>(null);
   const trail=useRef<THREE.InstancedMesh>(null);
@@ -52,7 +52,7 @@ export const DreamFlightScene=memo(function DreamFlightScene({flight:f,party,key
       const sample=t-last.current>.12;
       if(sample || f.approach>.96)pulse.current=read();
       if(sample)last.current=t;
-      const completed=stepFlight(f,dt,viewport.aspect,pulse.current);
+      const completed=stepFlight(f,dt,viewport.aspect,pulse.current,sound);
       if(f.taps.length!==prev || f.misses!==misses || f.phase!=="flying" || sample)update(completed);
     }
     const halfX=viewport.width*.5,halfY=viewport.height*.5,s=Math.min(halfX,halfY);
@@ -67,7 +67,7 @@ export const DreamFlightScene=memo(function DreamFlightScene({flight:f,party,key
     target.scale.setScalar(s*.29*(1.7-.7*f.approach));
     tint.color.set(dreamColors[f.route[f.taps.length]??3]);
     halo.current!.color.copy(tint.color);
-    halo.current!.opacity=.16+.25*f.breath;
+    halo.current!.opacity=.16+.25*f.breath+.18*f.perfect;
     const jewel=shard.current!;
     jewel.visible=!f.collected && f.approach<.76;
     jewel.position.set(f.shardX*halfX,f.shardY*halfY,0);

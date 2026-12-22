@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WildsAudioSettings as WildsAudioSettingsValue } from "@/features/play/wilds-audio";
+import { RadioWave } from "./RadioWave";
 import { rememberSilence, radioSelected, soundtrackKey } from "./wildz-soundtrack";
 
 export type RadioOptions={
@@ -42,7 +43,7 @@ export function WildsAudioSettings({
   const [station,setStation]=useState(false);
   const [Player,setPlayer]=useState<typeof import("./WildzRadio").WildzRadio>();
   const [failure,setFailure]=useState(false);
-  const [playing,setPlaying]=useState(false);
+  const [nowPlaying,setNowPlaying]=useState<string>();
   const [enabled,setEnabled]=useState(false);
   const modeKey=radio && soundtrackKey(radio.scope)+":mode";
   function adjust(next:WildsAudioSettingsValue){
@@ -114,7 +115,7 @@ export function WildsAudioSettings({
   }, []);
   return (
     <details className="wilds-audio-settings">
-      <summary ref={toggle} aria-label="Wilds audio settings" onClick={onUnlock} title="Audio settings" data-playing={playing}>
+      <summary ref={toggle} aria-label="Wilds audio settings" onClick={onUnlock} title="Audio settings" data-playing={!!nowPlaying}>
         <svg aria-hidden="true" viewBox="0 0 24 24">
           <path d="M4 9v6h4l5 4V5L8 9H4Z" />
           <path d="M16 8.2a5 5 0 0 1 0 7.6M18.7 5.5a9 9 0 0 1 0 13" />
@@ -128,18 +129,17 @@ export function WildsAudioSettings({
           </span>}
           <button type="button" aria-label="Close sound settings" onClick={close}>×</button>
         </div>
-        {radio && !station && <button className="wildz-radio-entry" type="button" onClick={tune}>
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-            <path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/>
-          </svg>
-          Wildz Radio <span>{playing?"Playing ":""}›</span>
+        {radio && !station && <button className="wildz-radio-entry" type="button" onClick={tune}
+          aria-label={nowPlaying?"Wildz Radio · Now playing "+nowPlaying:"Wildz Radio"} title={nowPlaying}>
+          <RadioWave playing={open && !!nowPlaying}/>
+          <strong>{nowPlaying || "Wildz Radio"}</strong><span aria-hidden="true">›</span>
         </button>}
         {station && !audible && <button type="button" className="wildz-radio-back" onClick={back}>Turn up music in Sound</button>}
         {station && audible && !Player && (failure?<><button type="button" onClick={tune}>Retry Wildz Radio</button>
           <button type="button" className="wildz-radio-back" onClick={()=>choose(false)}>World Score</button></>:<small role="status">Tuning in…</small>)}
         {Player && radio && needsPlayer && <Player key={radio.scope} {...radio} settings={settings} active={open && station}
           choose={choose}
-          showLine={!open && radio.showLine} indicate={setPlaying} back={back}/>}
+          showLine={!open && radio.showLine} indicate={setNowPlaying} back={back}/>}
         {!station && <>
         {volumeControls.map(([key, label]) => (
           <label key={key}>

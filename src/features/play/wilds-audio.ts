@@ -14,7 +14,31 @@ export type WildsAudioSettings = {
   muted: boolean;
 };
 
+// Short, layered phrases. These use the shared effect budget and audio
+// clock, so entering a dream never starts a second mixer or music loop.
+const dreamVoices = {
+  "dream-root": { frequency: 294, endFrequency: 294, duration: .48, gain: .13, type: "sine" },
+  "dream-flow": { frequency: 370, endFrequency: 370, duration: .48, gain: .12, type: "sine" },
+  "dream-flame": { frequency: 440, endFrequency: 440, duration: .48, gain: .115, type: "sine" },
+  "dream-light": { frequency: 587, endFrequency: 587, duration: .48, gain: .1, type: "sine" },
+  "dream-enter": { frequency: 147, endFrequency: 294, duration: .95, gain: .115, type: "sine" },
+  "dream-wake": { frequency: 587, endFrequency: 294, duration: .74, gain: .105, type: "sine" },
+  "dream-guide": { frequency: 294, endFrequency: 880, duration: .56, gain: .095, type: "triangle" },
+  "dream-shard": { frequency: 1175, endFrequency: 1173, duration: .38, gain: .09, type: "sine" },
+  "dream-mend": { frequency: 587, endFrequency: 588, duration: .68, gain: .11, type: "sine" },
+  "dream-threat": { frequency: 146, endFrequency: 73, duration: .8, gain: .14, type: "triangle" },
+  "dream-lock": { frequency: 196, endFrequency: 784, duration: .34, gain: .07, type: "triangle" },
+  "dream-break": { frequency: 390, endFrequency: 55, duration: .46, gain: .16, type: "triangle" },
+  "dream-gate": { frequency: 440, endFrequency: 441, duration: .47, gain: .105, type: "sine" },
+  "dream-center": { frequency: 587, endFrequency: 588, duration: .56, gain: .11, type: "sine" },
+  "dream-vision": { frequency: 294, endFrequency: 294, duration: 1.32, gain: .135, type: "sine" },
+  "dream-miss": { frequency: 220, endFrequency: 98, duration: .45, gain: .135, type: "triangle" },
+  "dream-lost": { frequency: 196, endFrequency: 49, duration: 1.08, gain: .15, type: "sine" }
+} as const;
+export type DreamCue = keyof typeof dreamVoices;
+
 export type WildsAudioCue =
+  | DreamCue
   | "search"
   | "proximity-warm"
   | "proximity-hot"
@@ -175,6 +199,7 @@ type CueVoice = {
 const PHI = (1 + Math.sqrt(5)) / 2;
 const tickSeconds = KAI_PULSE_DURATION_MS / 1000 / PHI ** 9;
 const CUE_VOICES: Readonly<Record<WildsAudioCue, CueVoice>> = {
+  ...dreamVoices,
   search: { frequency: 440, endFrequency: 760, duration: 0.28, gain: 0.18, type: "sine" },
   "proximity-warm": { frequency: 520, endFrequency: 620, duration: 0.34, gain: 0.16, type: "triangle" },
   "proximity-hot": { frequency: 620, endFrequency: 920, duration: 0.42, gain: 0.2, type: "triangle" },
@@ -426,6 +451,7 @@ export function createWildsAudioRuntime(
   const play = (cue: WildsAudioCue) => {
     if (!context || !unlocked || destroyed || settings.muted || !settings.effects || !settings.master) return;
     if (context.state && context.state !== "running") return;
+    const dream = cue.startsWith("dream-");
     const companion = cue.startsWith("companion-");
     if (cue === "companion-detent") {
       if (context.currentTime < nextTickAt) return;
@@ -454,7 +480,8 @@ export function createWildsAudioRuntime(
       oscillator.type = voice.type;
       oscillator.frequency.setValueAtTime(voice.frequency * transpose, now);
       oscillator.frequency.exponentialRampToValueAtTime(voice.endFrequency * transpose, now + voice.duration);
-      if (companion) fadeIn(gain.gain, now, voice.duration / PHI ** 5, volume);
+      if (dream) fadeIn(gain.gain, now, Math.min(.014,voice.duration*.025), volume);
+      else if (companion) fadeIn(gain.gain, now, voice.duration / PHI ** 5, volume);
       else gain.gain.setValueAtTime(volume, now);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + voice.duration);
       trackEffect(oscillator, gain);
@@ -464,6 +491,21 @@ export function createWildsAudioRuntime(
       oscillator.stop(now + voice.duration);
     };
     synth();
+    if (dream) {
+      switch (cue) {
+        case "dream-enter": case "dream-vision": case "dream-mend":
+          synth(1.5,.08,.66); synth(2,.16,.48); synth(3,.26,.24); break;
+        case "dream-root": case "dream-flow": case "dream-flame": case "dream-light":
+          synth(2,.008,.33); synth(3,.022,.12); break;
+        case "dream-shard": case "dream-center":
+          synth(2.01,.012,.28); synth(1.5,.066,.56); break;
+        case "dream-guide": case "dream-lock": case "dream-gate":
+          synth(1.5,.025,.5); synth(.5,0,.52); break;
+        case "dream-threat": case "dream-break":
+          synth(1.046,0,.63); synth(.5,.044,.72); break;
+        default: synth(.75,.084,.55);
+      }
+    }
     if (cue === "companion-fold") synth(1.5,.04,.45);
     if (cue === "companion-arrive") {
       synth(.5,.13,.64);

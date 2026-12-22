@@ -7,6 +7,7 @@ import { indexWildsPoints } from "./wilds-ordered-spatial-index";
 import { projectWildsTreePart } from "./wilds-tree-structure";
 import { WILDS_TERRAIN_WATER_SURFACE_ELEVATION } from "./wilds-terrain-authority";
 import { GOLDEN_ANGLE, GROUND_CLEARANCE, INV_PHI } from "./wilds-natural-form";
+import { createReef, createReefGeometry, reefCapacity } from "./wilds-seabed";
 import { createWildsWaterSurface } from "./wilds-water-surface";
 import { createWildsTerrainPatchStream, visibleTerrainCenter } from "./wilds-terrain-stream";
 import { useWildsGroundTexture } from "./wilds-ground-texture";
@@ -545,6 +546,7 @@ function GroundField({ centerX, centerZ, color, player, qualityProfile, terrainE
     if (!material) return;
     const field = wildsFieldForScene(scene);
     if (field) groundWeather.update(field.visualPulse, (centerX - terrainRadius) * WILDS_TILE_SIZE, (centerZ - terrainRadius) * WILDS_TILE_SIZE);
+    groundWeather.tide.value = field && !qualityProfile.reducedMotion ? field.visualSeconds % (Math.PI * 200) : 0;
     groundWeather.pathLight.value = readability.pathEmissive;
     const wetness = field?.rain ?? 0;
     const roughness = .96 - .37 * wetness;
@@ -599,8 +601,22 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
     return surface;
   }, [qualityProfile.tier, water]);
   useEffect(() => () => material.dispose(), [material]);
-  useFrame(({ clock, scene }) => !paused && water.update(projection.origin.x, projection.origin.z,
-    qualityProfile.reducedMotion ? 0 : clock.elapsedTime, scene, foliageWindForScene(scene), wildsFieldForScene(scene), player));
+  const reef = useMemo(createReef, []);
+  const plants = useRef<THREE.InstancedMesh>(null);
+  const wet = projection.deep.positions.length > 0 || projection.shallow.positions.length > 0;
+  const kelp = useMemo(() => wet ? createReefGeometry() : null, [wet]);
+  useEffect(() => () => kelp?.dispose(), [kelp]);
+  useLayoutEffect(() => {
+    if (plants.current) reef.place(plants.current, groundPositions, projection.origin.x,
+      projection.origin.z, (terrainRadius * 2 + 1) * WILDS_TILE_SIZE);
+  }, [reef, groundPositions, projection, terrainRadius]);
+  useFrame(({ clock, scene }) => {
+    if (paused) return;
+    const field = wildsFieldForScene(scene);
+    if (plants.current?.count) reef.update(field, qualityProfile.reducedMotion);
+    water.update(projection.origin.x, projection.origin.z,
+      qualityProfile.reducedMotion ? 0 : clock.elapsedTime, scene, foliageWindForScene(scene), field, player);
+  });
   useEffect(()=>()=>{shallowGeometry.dispose();deepGeometry.dispose();},[shallowGeometry,deepGeometry]);
   const position: [number, number, number] = [
     projection.origin.x - player.x,
@@ -608,6 +624,9 @@ function TerrainWaterField({ centerX, centerZ, player, qualityProfile, terrainEl
     projection.origin.z - player.z
   ];
   return <group name="world-physical-water" position={position}>
+    {kelp && <instancedMesh name="reef-gardens" ref={plants} args={[kelp, undefined, reefCapacity]} frustumCulled={false}>
+      <meshBasicMaterial vertexColors side={THREE.DoubleSide} onBeforeCompile={reef.compile} />
+    </instancedMesh>}
     <mesh geometry={shallowGeometry} name="world-shallow-water" receiveShadow material={material} />
     <mesh geometry={deepGeometry} name="world-deep-water" receiveShadow material={material} />
   </group>;

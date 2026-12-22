@@ -168,12 +168,20 @@ export function createWildsWaterSurface(river = false) {
           #endif
         } else {
           vec2 p = vWildsWater;
-          float ripple = sin(p.x * 88. + sin(p.y * 44. + wildsWaveTime * .54))
-            * sin(p.y * 105. + sin(p.x * 29. - wildsWaveTime * .63));
-          float attenuation = 1.0 - smoothstep(4.0, 22.0, length(vViewPosition));
-          float light = smoothstep(.56, .98, ripple) * attenuation;
-          outgoingLight = mix(vec3(.011, .082, .105), outgoingLight, .25)
-            + vec3(.015, .13, .16) * light;
+          float swell = sin(dot(p,vec2(14.,7.))-1.23*wildsWaveTime);
+          float bend = sin(dot(p,vec2(43.,95.))-1.17*wildsWaveTime + 1.6*swell);
+          float ripple = sin(dot(p,vec2(116.,-203.))+1.81*wildsWaveTime+2.2*bend);
+          float fine = sin(dot(p,vec2(286.,413.))-2.61*wildsWaveTime+2.8*ripple);
+          float attenuation = 1. - smoothstep(2.,14.,length(vViewPosition));
+          float facets = .44*bend + .36*ripple + .20*fine;
+          // A diver sees sky through a window overhead. Outside the
+          // critical angle the surface reflects the water below.
+          float up = dot(normalize(vViewPosition), -viewMatrix[1].xyz);
+          float windowLight = smoothstep(.62,.71,up + .16*facets);
+          float glints = smoothstep(.56,.91,facets);
+          outgoingLight = mix(vec3(.011,.082,.105),outgoingLight,.19)
+            + attenuation * (vec3(.013,.064,.085)*(facets+.46 + glints)
+            + windowLight * (wildsSky*.64 + vec3(.034,.15,.175)) * (1.+.37*facets));
         }
         #include <opaque_fragment>`);
   };

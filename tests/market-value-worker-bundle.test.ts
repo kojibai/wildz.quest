@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-test('production value worker keeps its SDK dependencies in its own runtime rather than page-only shared chunks',async()=>{
+test('production value and wallet workers keep their SDK dependencies in their own runtimes rather than page-only shared chunks',async()=>{
  const config=(await import(pathToFileURL(resolve('next.config.mjs')).href)).default;
  const make=(name:string,initial=false)=>({name,canBeInitial:()=>initial});
  const original=(chunk:{name:string})=>chunk.name!=='page-excluded';
@@ -18,11 +18,13 @@ test('production value worker keeps its SDK dependencies in its own runtime rath
  const split=configured.optimization.splitChunks;
  const chunks=split.chunks as (chunk:ReturnType<typeof make>)=>boolean;
  assert.equal(chunks(make('wildz-market-value')),false);
+ assert.equal(chunks(make('wildz-wallet-source')),false);
  assert.equal(chunks(make('page-excluded')),false);
  assert.equal(chunks(make('market-page')),true);
  for(const group of [split.cacheGroups.default,split.cacheGroups.lazy]){
   const admits=group.chunks as unknown as (chunk:ReturnType<typeof make>)=>boolean;
   assert.equal(admits(make('wildz-market-value')),false);
+  assert.equal(admits(make('wildz-wallet-source')),false);
  }
  const asyncChunks=split.cacheGroups.lazy.chunks as unknown as (chunk:ReturnType<typeof make>)=>boolean;
  assert.equal(asyncChunks(make('another-worker')),true);

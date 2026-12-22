@@ -5,8 +5,9 @@ import { foliageWindForScene, wildsFieldForScene } from './use-wilds-foliage-bre
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { canopySeason, kaiCanopyDay, seasonalPollination } from "./wilds-kai-season";
+import { GOLDEN_ANGLE } from "./wilds-natural-form";
 import { radioPulse } from "./wildz-radio-signal";
-import { twilightLights, stormStrength, showAmbientMotes, createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
+import { placePollen, pollenOrigin, twilightLights, stormStrength, showAmbientMotes, createDriftUniforms, driftFragment, driftVertex } from "./wilds-snow";
 import type { PlayState } from "@/features/play/game-state";
 import { projectWildsBiome } from "@/features/play/wilds-biome";
 import type { WildsQualityProfile } from "@/features/play/wilds-quality-profile";
@@ -101,7 +102,8 @@ export function WildsAtmosphere({
   const baseFill = nightRig.characterFill * .6 + nightRig.rim + .73 * (1 - expression.night.amount);
   const previous = useRef(-1);
   useLayoutEffect(() => { previous.current = -1; }, [daylight, baseFill, interior, expression.night.amount]);
-  useFrame(() => {
+  useFrame((_,delta) => {
+    if(interior && readability.motionScale)radioPulse(delta,false);
     const mix = room?.current ?? 0;
     if (interior || !fill.current || mix === previous.current) return;
     previous.current = mix;
@@ -194,17 +196,23 @@ function PollenDrift({ count, weather, speed, tint, submerged, room, player, int
   const readability = useWildsReadability();
   const uniforms = useMemo(() => createDriftUniforms("#ffffff"), []);
   const material = useRef<THREE.ShaderMaterial>(null);
+  const regionX=player.origin?.regionX,regionZ=player.origin?.regionZ;
+  const originX=useMemo(()=>pollenOrigin(regionX),[regionX]);
+  const originZ=useMemo(()=>pollenOrigin(regionZ),[regionZ]);
   const pollen = useRef({day:-1, intensity:1});
   useLayoutEffect(() => {
     uniforms.tint.value.set(weather === "sun-shower" ? "#d8fbff" : tint);
   }, [uniforms,tint,weather]);
   const mesh = useRef<THREE.InstancedMesh>(null);
-  const motes = useMemo(() => Array.from({ length: count * 3 }, (_, index) => ({
-    x: Math.sin(index * 91.7) * (index < count ? 5.6 : 2.6 + (index % 11) * .43),
-    y: 0.45 + ((index * 37) % 100) / 100 * 3.4,
-    z: Math.cos(index * 47.3) * (index < count ? 5.6 : 3.2 + (index % 7) * .64),
-    scale: 0.018 + (index % 5) * 0.006
-  })), [count]);
+  const motes = useMemo(() => Array.from({ length: count * 3 }, (_, index) => {
+    const radius = (index < count ? 5.6 : 7) * Math.sqrt(((index % count) + .5) / count);
+    const angle = index * GOLDEN_ANGLE;
+    return {
+      x: Math.sin(angle) * radius, z: Math.cos(angle) * radius,
+      y: .45 + ((index * 37) % 100) / 100 * 3.4,
+      scale: .018 + (index % 5) * .006
+    };
+  }), [count]);
   useLayoutEffect(() => {
     const matrix = new THREE.Matrix4();
     motes.forEach(({x,y,z,scale}, index) => {
@@ -217,6 +225,9 @@ function PollenDrift({ count, weather, speed, tint, submerged, room, player, int
     const visible = !submerged?.current && !!field && (field.weather.snow ||
       field.weather.precipitation >= .22 || showAmbientMotes(field.weather));
     if (mesh.current) mesh.current.visible = visible;
+    const driftWithRadio=visible && weather==="pollen-drift" && !field.weather.snow && field.weather.precipitation<.22;
+    const pulse=readability.motionScale ? radioPulse(delta,driftWithRadio || field?.flying===true) : 0;
+    if(field)field.radioEnergy=pulse;
     if (!visible || !material.current) return;
     // R3F copies each uniform wrapper when mounting a ShaderMaterial.
     // Always write animated scalars to the actual material.
@@ -236,7 +247,7 @@ function PollenDrift({ count, weather, speed, tint, submerged, room, player, int
     drift.squall.value = readability.motionScale ? squall : 0;
     drift.twilight.value = !intensity && readability.motionScale && !interior && weather === "pollen-drift"
       ? twilightLights(field.visualPulse, field.weather, pollen.current.intensity) : 0;
-    if (drift.twilight.value) drift.trailOffset.value.set(player.x % 12, player.z % 12);
+    if (!intensity) placePollen(drift.trailOffset.value,drift.meadowPhase.value,player,originX,originZ);
     drift.snowfall.value = snow;
     drift.rainfall.value = rain;
     drift.opacity.value = (1 - (room?.current ?? 0)) * (snow ? .66 + .32 * snow : rain ? .36 + .45 * rain : .68 * pollen.current.intensity);
@@ -245,11 +256,10 @@ function PollenDrift({ count, weather, speed, tint, submerged, room, player, int
       return;
     }
     const wind = foliageWindForScene(scene);
-    const pulse = !intensity && !interior && weather==="pollen-drift" ? radioPulse(delta) : 0;
-    drift.opacity.value *= 1 + .13 * pulse;
-    drift.seconds.value += Math.min(.05,delta) * (1 + .09 * pulse);
+    if(driftWithRadio)drift.opacity.value *= 1 + .13 * pulse;
+    drift.seconds.value += Math.min(.05,delta) * (driftWithRadio ? 1 + .09 * pulse : 1);
     air.z += Math.min(.05, delta) * (weather === "pollen-drift" ? 3.5 : 2.4) * speed;
-    const lift = 30 + 26 * Math.sin(air.z * .55);
+    const lift = 30 + 26 * field.gust;
     air.x = (wind?.x ?? 0) * lift;
     air.y = (wind?.y ?? 0) * lift;
   });

@@ -1,7 +1,8 @@
 import type { WildsAudioScene } from "./wilds-audio-scene";
 import type { KaiDayPhase } from "./kai-moment-expression";
 import type { KaiWeekday } from "./kai-klok-moment";
-import { inRotation, type Track } from "./wildz-radio";
+import {themes} from "./wildz-radio-themes";
+import { inRotation, lyricEnd, type Lines, type Track } from "./wildz-radio";
 
 export const moods=["Open skies","Campfire","Heart to heart","After dark","Battle cry","Golden hour"] as const;
 type Mood=typeof moods[number];
@@ -40,7 +41,7 @@ group("After dark","Remembered Itself","The Seal Remains","Children of Light","K
 group("Battle cry","Sons of the Flame","Eternal Flex","Klock","Rah Veh Yah Dah");
 group("Golden hour","Eclipse","Harmonia","Equity");
 
-function station(track:Track):Mood {
+function editorialStation(track:Track):Mood {
   const title=track.title.toLowerCase();
   if(title==="mercy under pressure")return "Campfire";
   if(/war outside|to war|blade|pressure|thunder|missiles|force of will|fearless|no more cages|backing down|no escape|fight/.test(title))return "Battle cry";
@@ -49,6 +50,18 @@ function station(track:Track):Mood {
   if(/love|wife|my chest|your skin|squeeze|vow|hold me|be there|my lips|my name|with you|your eyes|more than a body/.test(title))return "Heart to heart";
   if(/dance|funk|jump|we got today|coconut|glow|gold|blessed|move |drum|pulse|rhythm/.test(title))return "Golden hour";
   return albums.get(track.album)??"Open skies";
+}
+
+// A word in the title can describe what the singer is leaving behind.
+// Override a title/album placement only when the recording disagrees.
+function station(track:Track):Mood {
+  const base=editorialStation(track);
+  if(!track.mix)return base;
+  const [tempo,energy]=track.mix;
+  const motifs=track.mix[7]??0;
+  if(base==="Battle cry" && energy<85 && (motifs&(quiet|care|heart)))return "Heart to heart";
+  if((base==="After dark" || base==="Campfire") && tempo>120 && energy>128)return "Golden hour";
+  return base;
 }
 
 export function indexMusic(tracks:Track[]){
@@ -168,7 +181,17 @@ const phases:Record<KaiDayPhase,[number,number]>={
 const weekdays:Record<KaiWeekday,number>={
   Solhara:garden|home,Aquaris:water,Flamora:fire,Verdari:heart,Sonari:dance,Kaelith:sky|quiet
 };
-type Moment={cue:Cue;phase?:KaiDayPhase;weekday?:KaiWeekday;beatKey?:string;sides?:number};
+// Never scan the whole song on a handoff. If the lyric layer hasn't
+// loaded or the passage is instrumental, the catalog still has an ending.
+export function passageThemes(lines:Lines,seconds:number){
+  const ms=seconds*1000;
+  const end=lyricEnd(lines,ms);
+  if(!end || ms-lines[end-1]![0]>12000)return;
+  const from=Math.max(end-16,lyricEnd(lines,ms-45000));
+  return themes(lines.slice(from,end)) || undefined;
+}
+
+type Moment={passage?:number;cue:Cue;phase?:KaiDayPhase;weekday?:KaiWeekday;beatKey?:string;sides?:number};
 function variation(text:string,seed:number){
   for(let i=0;i<text.length;i++)seed=Math.imul(seed^text.charCodeAt(i),16777619);
   return seed>>>0;
@@ -176,6 +199,8 @@ function variation(text:string,seed:number){
 
 export function worldTrack(list:Track[],current:Track|undefined,history:Track[],moment:Moment){
   const prior=current?.mix;
+  const previous=history.at(-1)?.mix?.[1];
+  const movement=prior && previous!==undefined ? prior[1]!-previous : 0;
   const {cue,phase,weekday,beatKey}=moment;
   const [theme,density]=phase?phases[phase]:[0,100];
   const day=weekday?weekdays[weekday]:0;
@@ -192,18 +217,32 @@ export function worldTrack(list:Track[],current:Track|undefined,history:Track[],
     const bpm=mix?.[0],from=prior?.[0];
     const distance=bpm && from?Math.min(Math.abs(bpm-from),Math.abs(2*bpm-from),Math.abs(bpm-2*from)):0;
     const recent=history.lastIndexOf(item);
-    const shared=(prior?.[6]??0)&(mix?.[5]??0);
+    const shared=(moment.passage??prior?.[6]??0)&(mix?.[5]??0);
     const motifs=mix?.[7]??0;
     const songMood=station(item);
     const clash=(mood==="Campfire" || mood==="After dark") && songMood==="Battle cry";
-    const affinity=(motifs&focus?28:0)+(songMood===mood?7:0)+(motifs&theme?10:0)+
+    const reflective=(motifs&(quiet|care)) && (mix?.[1]??100)<85;
+    const relaxed=mood==="Campfire" || mood==="After dark";
+    const contrast=mood==="Battle cry" && reflective ? 24 :
+      relaxed && (bpm??0)>120 ? Math.max(0,(mix?.[1]??100)-120)*.85 : 0;
+    const affinity=(motifs&focus?(prior?36:28):0)+(songMood===mood?7:0)+(motifs&theme?10:0)+
       (motifs&day?4:0)+((mix?.[8]??0)&cycle?5:0)-(clash?30:0);
     // Vary close matches across Kai beats, without letting variety overwhelm
     // the setting or letting an unmatched tempo appear to be a perfect fit.
     const variety=seed?(variation(item.id,seed)%1000)/65:0;
-    const cost=(from && !bpm?10:Math.min(20,distance))-(shared?7:0)-affinity-variety+
-      Math.abs((mix?.[1]??100)-target)*.38+
-      (prior?Math.abs((mix?.[1]??100)-(prior[1]??100))*.26:0)+
+    // Density is measured from the recording's 25 Hz envelope. Let small
+    // changes breathe. A large leap followed by a large reversal is costly
+    // in either direction, even when both songs match the new location.
+    const energy=mix?.[1]??100;
+    const change=energy-(prior?.[1]??energy);
+    const gap=Math.abs(change);
+    const reversal=movement*change<0 ? Math.min(gap,Math.abs(movement)) : 0;
+    // Give quieter and louder outliers a chance while their neighbours are
+    // still available, instead of stranding them together at the very end.
+    const arc=prior && mix ? Math.max(0,gap-22)*.8+Math.max(0,reversal-12)*.65
+      -Math.max(0,Math.abs(energy-104)-24)*.35 : 0;
+    const cost=arc+contrast+(from && !bpm?10:Math.min(20,distance)*1.3)-(shared?9:0)-affinity-variety+
+      Math.abs(energy-target)*.38+gap*.26+
       (prior?Math.max(0,5-(mix?.[4]??125)/25)*2:0)+
       (recent<0?0:Math.max(0,9-(history.length-recent))*80);
     if(cost<lowest){best=item;lowest=cost;}
@@ -238,41 +277,50 @@ export function worldTransitions(){
   };
 }
 
-// One ordered set per explorer, bounded by the catalog. A new track becomes
-// heard only once the media element starts, never on a failed request.
+// Keep one copy of each heard ID, oldest first. The two sets partition
+// that order at the start of the current rotation. Legacy saves carry only
+// the current rotation. A failed start never moves either boundary.
 export function rotation(index:MusicIndex,stored:unknown){
-  const heard=new Set<string>();
+  const saved=stored as {previous?:unknown;heard?:unknown}|null;
+  const previous=new Set<string>(),heard=new Set<string>();
+  if(Array.isArray(saved?.previous))for(const id of saved.previous){
+    if(index.byId.has(id))previous.add(id);
+  }
+  const currentRound=Array.isArray(stored)?stored:saved?.heard;
   let last:string|undefined;
-  if(Array.isArray(stored))for(const id of stored)if(index.byId.has(id)){
+  if(Array.isArray(currentRound))for(const id of currentRound)if(index.byId.has(id)){
+    previous.delete(id);
     heard.add(id);
     last=id;
   }
   function remember(id:string){
     if(!index.byId.has(id) || id===last)return;
     last=id;
-    if(heard.size===index.byId.size)heard.clear();
+    if(heard.size===index.byId.size){
+      for(const song of heard)previous.add(song);
+      heard.clear();
+    }
+    previous.delete(id);
     heard.delete(id);
     heard.add(id);
-    return Array.from(heard);
+    return {previous:[...previous],heard:[...heard]};
   }
   function available(list:Track[],current?:Track){
-    const fresh=list.filter(t=>t!==current && !heard.has(t.id));
-    if(fresh.length || !list.length)return fresh;
-    // Once the entire selection has played, start its next cycle with the
-    // least recently heard titles. Keep the rest in order across restarts.
+    if(list.length<2)return list;
+    const fresh=list.filter(t=>t!==current && !heard.has(t.id) && !previous.has(t.id));
+    if(fresh.length)return fresh;
+    // Reopen just the oldest fifth at a time. The DJ can choose a musical
+    // match without reaching into the recent end of the last rotation.
     const ids=new Set(list.map(t=>t.id));
     const oldest:Track[]=[];
-    for(const id of heard){
-      if(ids.has(id) && id!==current?.id)oldest.push(index.byId.get(id)!);
-      if(oldest.length>=Math.ceil(list.length/5))break;
+    for(const round of [previous,heard]){
+      for(const id of round){
+        if(ids.has(id) && id!==current?.id)oldest.push(index.byId.get(id)!);
+        if(oldest.length>=Math.ceil(list.length/5))break;
+      }
+      if(oldest.length)return oldest;
     }
-    return oldest.length?oldest:list;
+    return list;
   }
-  function world(current?:Track){
-    const all=index.groups.get("all")!;
-    if(heard.size===index.byId.size)return all;
-    const fresh=all.filter(t=>t!==current && !heard.has(t.id));
-    return fresh.length?fresh:all;
-  }
-  return {remember,available,world};
+  return {remember,available,world:(current?:Track)=>available(index.groups.get("all")!,current)};
 }

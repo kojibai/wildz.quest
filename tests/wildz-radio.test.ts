@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { releaseGenre } from "../app/api/wildz/radio/genres";
 import { GET } from "../app/api/wildz/radio/route";
 import { lyricAt, publicRecording, RADIO_CATALOG, radioBookmark, songTime, validSong, type Lines } from "../src/features/play/wildz-radio";
-import { indexMusic, moods, nextTrack, rotation, savedPlaylists, sceneMood, songsFor, stationDescription, worldCue, worldTrack, worldTransitions } from "../src/features/play/wildz-radio-mixes";
+import { indexMusic, moods, nextTrack, passageThemes, rotation, savedPlaylists, sceneMood, songsFor, stationDescription, worldCue, worldTrack, worldTransitions } from "../src/features/play/wildz-radio-mixes";
 import { deriveKaiKlokMomentFromUPulse, KAI_N_DAY_MICRO } from "../src/features/play/kai-klok-moment";
 import { projectKaiWorldExpression } from "../src/features/play/kai-moment-expression";
 import type { Track } from "../src/features/play/wildz-radio";
@@ -66,6 +66,48 @@ function measured(id:string,motifs:number,cycles=0):Track{
   return {...song,id,album:"Studio",lyrics:true,mix:[100,100,0,0,150,0,0,motifs,cycles]};
 }
 
+test("mid-song blends follow the words just sung, with a recorded ending for gaps and missing lyrics",()=>{
+  const lines:Lines=[[1000,"Waves"],[4000,"water"],[55000,"sky"],[56000,"stars"]];
+  const prior=measured("prior",0),sky=measured("sky",0),sea=measured("sea",0);
+  prior.mix![6]=sky.mix![5]=1;
+  sea.mix![5]=2;
+  const choose=(passage?:number)=>worldTrack([sky,sea],prior,[],{cue:"Campfire",passage});
+  assert.equal(choose(passageThemes(lines,4)),sea);
+  assert.equal(passageThemes(lines,3),undefined);
+  assert.equal(passageThemes(lines,30),undefined);
+  assert.equal(passageThemes(lines,55),undefined);
+  assert.equal(passageThemes(lines,56),1);
+  assert.equal(choose(passageThemes([],56)),sky);
+  assert.equal(choose(),sky);
+});
+
+test("a gentle recording and a driving one can depart from their title's mood",()=>{
+  const soft=measured("soft",256|8192),fast=measured("fast",0);
+  soft.title="War Outside";soft.mix![1]=67;
+  fast.title="Dream";fast.mix![0]=142;fast.mix![1]=145;
+  const original={...soft,id:"original",mix:undefined};
+  const {groups}=indexMusic([soft,fast,original]);
+  assert.deepEqual(groups.get("Heart to heart"),[soft]);
+  assert.deepEqual(groups.get("Golden hour"),[fast]);
+  assert.deepEqual(groups.get("Battle cry"),[original]);
+});
+
+test("old listening order carries through station changes, new releases and deliberate replays",()=>{
+  const tracks=Array.from({length:10},(_,i)=>measured(String(i),1));
+  const index=indexMusic(tracks);
+  const r=rotation(index,tracks.map(t=>t.id));
+  assert.deepEqual(r.world(),tracks.slice(0,2));
+  const saved=r.remember("1")!;
+  assert.deepEqual(rotation(index,saved).available(tracks.slice(5)),[tracks[5]]);
+  const replay=r.remember("9")!;
+  assert.deepEqual(replay.heard,["1","9"]);
+  assert.ok(!replay.previous.includes("9"));
+  const added=measured("new",1);
+  const changed=rotation(indexMusic([...tracks.slice(1),added]),replay);
+  assert.deepEqual(changed.world(),[added]);
+  assert.deepEqual(changed.available([tracks[1]!],tracks[1]),[tracks[1]]);
+});
+
 test("the same flight changes with Kai light, geometry only breaks close matches, and recovery takes priority",()=>{
   const dawn=deriveKaiKlokMomentFromUPulse({uPulse:0,authority:"world"});
   const evening=deriveKaiKlokMomentFromUPulse({uPulse:Number(KAI_N_DAY_MICRO)-1,authority:"world"});
@@ -88,6 +130,27 @@ test("the same flight changes with Kai light, geometry only breaks close matches
   assert.equal(worldCue({...combat,memorial:true},"Prism Arcade"),"Still waters");
 });
 
+test("Follow the world eases out of a build or descent and can still turn toward the new scene",()=>{
+  function at(id:string,density:number,motif=1){
+    const track=measured(id,motif);
+    track.mix![1]=density;
+    return track;
+  }
+  const moment={cue:"Open skies" as const};
+  for(const sign of [-1,1]){
+    const previous=at("previous",100),current=at("now",100+sign*20);
+    const turn=at("turn",100),ease=at("ease",100+sign*15);
+    assert.equal(worldTrack([turn,ease],current,[],moment),turn);
+    assert.equal(worldTrack([turn,ease],current,[previous],moment),ease);
+    assert.equal(worldTrack([turn],ease,[previous,current],moment),turn);
+  }
+  const quiet=at("quiet",70),step=at("step",90),peak=at("peak",135,1024);
+  const combat={cue:"Battle cry" as const};
+  assert.equal(worldTrack([step,peak],quiet,[],combat),step);
+  assert.equal(worldTrack([step,peak],at("driving",115),[],combat),peak);
+  assert.equal(worldTrack([peak],quiet,[],combat),peak);
+});
+
 test("Follow the world waits for a measured break, ignores passing borders, and leaves a requested song alone",()=>{
   const director=worldTransitions(),track=measured("song",1,1<<6);
   track.mix!.push(25*45,25*75);
@@ -108,7 +171,8 @@ test("Follow the world waits for a measured break, ignores passing borders, and 
 test("unheard recordings survive reload, a missed start, repeated visits and multiple complete rotations",()=>{
   const tracks=Array.from({length:53},(_,i)=>measured(String(i),i%3?1:2));
   const index=indexMusic(tracks);
-  let saved=["missing-id"],current:Track|undefined;
+  let saved:unknown=["missing-id"],current:Track|undefined;
+  const lastPlayed=new Map<string,number>();
   for(let cycle=0;cycle<4;cycle++){
     const ids=new Set<string>();
     for(let i=0;i<tracks.length;i++){
@@ -120,8 +184,13 @@ test("unheard recordings survive reload, a missed start, repeated visits and mul
       assert.equal(worldTrack(rotation(index,saved).world(current),current,[],moment),next);
       assert.notEqual(current,next);
       ids.add(next.id);
-      saved=r.remember(next.id)!;
-      assert.ok(saved.length<=tracks.length);
+      const position=cycle*tracks.length+i;
+      const prior=lastPlayed.get(next.id);
+      if(prior!==undefined)assert.ok(position-prior>tracks.length*.8,"separate repeats across the wrap");
+      lastPlayed.set(next.id,position);
+      const snapshot=r.remember(next.id)!;
+      assert.ok(snapshot.heard.length+snapshot.previous.length<=tracks.length);
+      saved=JSON.parse(JSON.stringify(snapshot));
       current=next;
     }
     assert.equal(ids.size,tracks.length);
@@ -371,6 +440,18 @@ test("long sessions reuse one deck and at most two crossfade channels, then rele
     local.dispatchEvent(new Event("pageshow"));
     assert.equal(deck.audio.currentTime,24.8);
     assert.deepEqual(heardAtShutter("owner"),{...song,second:24});
+    const interrupted=deck.audio;
+    interrupted.pause();
+    interrupted.onpause!.call(interrupted,new Event("pause"));
+    assert.equal(deck.audio,interrupted);
+    assert.equal(interrupted.paused,false);
+    assert.equal(interrupted.currentTime,24.8);
+    interrupted.pause();
+    interrupted.onpause!.call(interrupted,new Event("pause"));
+    assert.equal(interrupted.paused,true);
+    local.dispatchEvent(new Event("click"));
+    assert.equal(interrupted.paused,false);
+    assert.equal(interrupted.currentTime,24.8);
     deck.audio.onwaiting!.call(deck.audio,new Event("waiting"));
     t.mock.timers.tick(800);
     deck.audio.onplaying!.call(deck.audio,new Event("playing"));
@@ -397,6 +478,8 @@ test("long sessions reuse one deck and at most two crossfade channels, then rele
     trigger.call(deck.audio,new Event("error"));
     assert.equal(deck.audio.src,direct);
     deck.pause();
+    deck.audio.onpause!.call(deck.audio,new Event("pause"));
+    local.dispatchEvent(new Event("click"));
     local.dispatchEvent(new Event("pagehide"));
     local.dispatchEvent(new Event("pageshow"));
     assert.ok(deck.audio.paused);
@@ -423,6 +506,7 @@ test("long sessions reuse one deck and at most two crossfade channels, then rele
     const down=gains[1]!,up=gains[2]!;
     assert.equal(down.ramps.length,16);
     assert.equal(up.ramps.length,16);
+    assert.equal(up.ramps[0]![0],Math.sin(Math.PI/32),"preserve the original equal-power fade");
     for(const [index,[v,t]] of down.ramps.entries()){
       const pair=up.ramps[index]!;
       assert.equal(t,pair[1]);
@@ -478,4 +562,24 @@ test("long sessions reuse one deck and at most two crossfade channels, then rele
       else Reflect.deleteProperty(globalThis,key);
     }
   }
+});
+
+test("the visible sound sheet shares one bass sample and releases it when hidden",async()=>{
+  const {watchRadioWave}=await import("../src/features/play/wildz-radio-signal");
+  let reads=0,writes=0;
+  const pulse=bassEnvelope({getByteFrequencyData(data:Uint8Array){reads++;data[1]=173;}} as AnalyserNode);
+  const release=connectRadio({scope:"meter",memory:()=>undefined,duck(){},pulse});
+  const old=watchRadioWave(()=>assert.fail("the previous view was replaced"));
+  const close=watchRadioWave(bins=>{writes++;assert.equal(bins[1],173);});
+  old();
+  try{
+    radioPulse(.09,false);
+    radioPulse(.01);
+    assert.deepEqual([reads,writes],[1,1]);
+    close();
+    for(let frame=0;frame<600;frame++)radioPulse(.016,false);
+    assert.equal(reads,1);
+    radioPulse(.09);
+    assert.deepEqual([reads,writes],[2,1]);
+  }finally{close();release();}
 });

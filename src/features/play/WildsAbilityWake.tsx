@@ -1,6 +1,7 @@
 import { useMemo,useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { wildsFieldForScene } from "./use-wilds-foliage-breeze";
 import { createFlightWake, writeFlightWake } from "./flight-wake";
 import { GOLDEN_ANGLE } from "./wilds-natural-form";
 import type { WildsWorldCapabilityFamily } from "./wilds-world-capability-registry";
@@ -10,14 +11,15 @@ type FlightMotion = { current: { speed: number; distance: number } };
 export function FlightWake({ gait, glide }: { gait: FlightMotion; glide: boolean }) {
   const buffers = useMemo(createFlightWake, []);
   const mesh = useRef<THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>>(null);
-  useFrame(() => {
+  useFrame(({scene}) => {
     const wake = mesh.current;
     if (!wake) return;
     const { speed, distance } = gait.current;
     const opacity = writeFlightWake(buffers.positions, speed, distance, glide);
     wake.visible = opacity > 0;
     if (!wake.visible) return;
-    wake.material.opacity = opacity;
+    const field=wildsFieldForScene(scene);
+    wake.material.opacity = field?.flying ? opacity*(1+.18*field.radioEnergy) : opacity;
     wake.geometry.getAttribute("position").needsUpdate = true;
   });
   return <mesh name="wingtip-wake" ref={mesh} frustumCulled={false}>

@@ -6,6 +6,7 @@ import { projectWildsFaunaMotion } from "../src/features/play/wilds-fauna-motion
 import { buildWildsObstacleIndex } from "../src/features/play/wilds-terrain-obstacles";
 import { createWildsEnvironmentResponse, settleWildsPassages, recordWildsPassage, wildsPassingBirdResponse } from "../src/features/play/wilds-environment-response";
 import { mountFrameComponent } from "./support/frame-component-harness";
+import { wildsPhiContour } from "../src/features/play/wilds-natural-form";
 import { createWildsFoliageBreeze } from "../src/features/play/use-wilds-foliage-breeze";
 import { writeWildsKaiWeather } from "../src/features/play/wilds-kai-wind";
 import { KAI_PULSE_DURATION_MS } from "../src/features/play/kai-klok-moment";
@@ -76,7 +77,7 @@ test("a moving creature disturbs nearby low birds only and leaves a bounded fadi
 test("mounted grass and flower shaders share tile-relative contacts, keep roots fixed and clear on reduced motion",()=>{
   let now=1000;
   const mounted=mountFrameComponent("src/features/play/use-wilds-foliage-breeze.ts",["useWildsFoliageBreeze"],{
-    createWildsFoliageBreeze,settleWildsPassages,writeWildsKaiWeather,KAI_PULSE_DURATION_MS,
+    createWildsFoliageBreeze,settleWildsPassages,writeWildsKaiWeather,wildsPhiContour,KAI_PULSE_DURATION_MS,
     winds:new WeakMap(),performance:{now:()=>now}
   });
   const scene=new THREE.Scene();
@@ -145,4 +146,42 @@ test("an obscured neighbour cannot block a visible greeting, and the last pair y
   for(let t=1250;t<=5500;t+=250)draw(t,false);
   assert.equal(group.first?.id,"a");
   assert.equal(group.second?.id,"c");
+});
+
+test("powered takeoff uses a single grounded passage and cannot restart in midair",async()=>{
+  const {writeWildsDownwash}=await import("../src/features/play/wilds-environment-response");
+  const field=createWildsEnvironmentResponse(),start={x:12,z:23};
+  function step(at:number,y:number,grounded:boolean,powered:boolean,motion=1){
+    settleWildsPassages(field,at,!!motion);
+    writeWildsDownwash(field,start,y,grounded,powered,motion);
+  }
+  step(10,2,true,false);
+  step(30,2.45,false,true);
+  start.x+=1;
+  step(80,2.5,false,true);
+  const push=field.passages.find(p=>p.id==="takeoff")!;
+  assert.deepEqual([push.x,push.y,push.z],[12,2,23]);
+  assert.ok(push.power>0);
+  for(let t=100;t<=1200;t+=20)step(t,2.9,false,true);
+  assert.equal(field.passages.length,3);
+  assert.ok(field.passages.every(p=>p.power===0));
+  step(1220,2,true,false);step(1240,2.5,false,false);
+  step(1260,2.7,false,true);
+  step(1280,2,true,false);step(1850,2.6,false,true);
+  step(1870,2,true,false);step(1890,2.5,false,true,0);
+  assert.ok(field.passages.every(p=>!p.id));
+});
+
+test("the wind contour stays continuous and bounded over long Kai sessions",()=>{
+  const start=15900000000000*KAI_PULSE_DURATION_MS/1e9;
+  let max=-1,min=1,last=0;
+  for(let n=0;n<7200;n++){
+    const time=start+n;
+    const gust=wildsPhiContour(time*.19,.6)*.44;
+    assert.ok(Math.abs(gust)<1);
+    assert.ok(Math.abs(gust-wildsPhiContour((time+1/60)*.19,.6)*.44)<.04);
+    min=Math.min(gust,min);max=Math.max(gust,max);last=gust;
+  }
+  assert.ok(min<-.5 && max>.5);
+  assert.equal(last,wildsPhiContour((start+7199)*.19,.6)*.44);
 });

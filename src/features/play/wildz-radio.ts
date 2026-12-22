@@ -45,14 +45,17 @@ export function songTime(seconds:number) {
 
 // Cue times are milliseconds in the artist's catalog. Seek and resume use
 // the media clock directly, so a stalled connection can't advance the words.
-export function lyricAt(lines:Lines,ms:number) {
+export function lyricEnd(lines:Lines,ms:number) {
   let lo=0,hi=lines.length;
   while(lo<hi) {
     const mid=(lo+hi)>>>1;
     if(lines[mid]![0]<=ms)lo=mid+1;
     else hi=mid;
   }
-  const line=lines[lo-1];
+  return lo;
+}
+export function lyricAt(lines:Lines,ms:number) {
+  const line=lines[lyricEnd(lines,ms)-1];
   return line && ms-line[0]<6500 ? line[1] : "";
 }
 
