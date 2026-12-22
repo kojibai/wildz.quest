@@ -486,7 +486,11 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     || (overlay.mode !== "public" && overlay.username.toLowerCase() === `@${ownerUsername}`.toLowerCase());
   const ownerProfileOpen = overlay?.kind === 'profile' && viewingOwnProfile;
   useEffect(() => { setRetainedOwnerProfile(false);setProfileJournal(null); }, [identity?.keyId]);
-  useEffect(() => { if (ownerProfileOpen) setRetainedOwnerProfile(true); }, [ownerProfileOpen]);
+  // The tap already retains the sheet. Direct opens (including restore)
+  // still need to retain it after the local identity becomes available.
+  useEffect(() => {
+    if (ownerProfileOpen && !retainedOwnerProfile) setRetainedOwnerProfile(true);
+  }, [ownerProfileOpen, retainedOwnerProfile]);
   // Local surfaces always have their complete display data ready. Only the
   // distribution encoding waits for the world draw and background scheduling.
   const [gallery,setGallery]=useState<{owner:string;prints:Awaited<ReturnType<typeof readFeaturedPrints>>}>();
@@ -914,20 +918,19 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
     };
   }, [worldPainted, profilePublicationReadiness, profilePublicationKey, proofSessionConnected, proofSessionGeneration, identityActivationRevision, profileRetryRevision, identity?.keyId, identity?.localAuthority, identity?.remoteStatus]);
 
+  // The owner's sheet reads ownerSourceProfile directly. Keep its open,
+  // close and local updates out of the remote profile request lifecycle.
+  const remoteRequest = overlay?.kind === "profile" && !viewingOwnProfile ? overlay : null;
   useEffect(() => {
-    if (overlay?.kind !== "profile") {
+    if (!remoteRequest) {
       setRemoteProfile(null);
       setProfileStatus("idle");
       return;
     }
     let active = true;
-    if (viewingOwnProfile) {
-      setRemoteProfile(ownerSourceProfile);
-      return () => { active = false; };
-    }
     setRemoteProfile(null);
     setProfileStatus("loading");
-    void fetchPublicWildzProfile(overlay.username).then((profile) => {
+    void fetchPublicWildzProfile(remoteRequest.username).then((profile) => {
       if (!active) return;
       setRemoteProfile(profile);
       setProfileStatus(profile ? "ready" : "missing");
@@ -935,7 +938,7 @@ export function WildzApp({ initialOverlay = null, marketPresentation = "popover"
       if (active) setProfileStatus("error");
     });
     return () => { active = false; };
-  }, [overlay, ownerSourceProfile, viewingOwnProfile]);
+  }, [remoteRequest]);
 
   useEffect(() => {
     if (!identity) return;
